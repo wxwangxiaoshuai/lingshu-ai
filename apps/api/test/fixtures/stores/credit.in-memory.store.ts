@@ -226,6 +226,18 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
       }
     },
 
+    async listPendingFeeEvidencePlatform() {
+      throw new Error('待核费用需要真实 PostgreSQL');
+    },
+    async bindModelDispatch() {
+      throw new Error('模型派发保护需要真实 PostgreSQL');
+    },
+    async pendingFeeClock() {
+      throw new Error('待核费用需要真实 PostgreSQL');
+    },
+    async updatePendingFee() {
+      throw new Error('待核费用需要真实 PostgreSQL');
+    },
     async markHoldReleased(_tx, tenantId, holdId, reason, settledAt) {
       const h = state.creditHolds.get(holdId);
       if (h && h.tenantId === tenantId) {

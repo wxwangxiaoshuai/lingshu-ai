@@ -144,6 +144,10 @@
 }
 
 .cashier-order-list {
+  container-type: inline-size;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: clip;
   display: flex;
   flex-direction: column;
 }
@@ -168,22 +172,33 @@
   display: grid;
   grid-template-columns: minmax(210px, 1.85fr) 1fr 0.85fr 0.95fr 1fr 126px;
   align-items: center;
-  padding: 15px 2px;
+  padding: 15px 18px;
   font-size: var(--text-body);
   border-bottom: 1px solid var(--color-hairline);
   gap: 10px;
 }
 
-.cashier-order-row:hover {
-  background: var(--color-surface-hover);
+.cashier-order-row:last-child { border-bottom: 0; }
+.cashier-order-id b { font-weight: 500; }
+.cashier-order-row.is-head .cashier-order-date { color: inherit; }
+.cashier-order-row:hover, .cashier-order-row:focus-within {
+  background: color-mix(in srgb, var(--color-brand) 4%, transparent);
 }
 
 .cashier-order-row.is-head,
 .cashier-order-row.is-head:hover {
   font-size: var(--text-label);
-  padding: 9px 2px;
+  padding: 11px 18px;
   color: var(--color-content-muted);
-  background: transparent;
+  background: var(--color-surface-subtle);
+}
+
+.cashier-order-row > :nth-child(2) {
+  text-align: right;
+}
+
+.cashier-order-row > :is(:nth-child(3), :nth-child(4)) {
+  justify-self: center;
 }
 
 .cashier-order-row > :last-child {
@@ -213,6 +228,8 @@
   color: var(--color-hue-turquoise-fg);
 }
 
+.cashier-order-id { overflow-wrap: anywhere; }
+
 .cashier-order-id small {
   display: block;
   margin-top: 3px;
@@ -240,7 +257,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 18px 0;
+  margin: 0 0 4px;
 }
 
 .cashier-order-ops {
@@ -257,6 +274,20 @@
   gap: 6px;
   color: var(--color-content-muted);
   white-space: nowrap;
+}
+
+.cashier-order-row > :nth-child(3) .cashier-order-status,
+.cashier-order-bill .cashier-order-status:first-child {
+  background: color-mix(in srgb, currentColor 8%, var(--color-surface));
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: var(--text-label);
+  font-weight: 500;
+}
+
+.cashier-order-row > :nth-child(4) .cashier-order-status::before,
+.cashier-order-bill .cashier-order-status + .cashier-order-status::before {
+  display: none;
 }
 
 .cashier-order-status::before {
@@ -295,14 +326,39 @@
   color: var(--color-content-muted);
 }
 
-.cashier-order-when {
+.cashier-order-id .cashier-order-when {
   display: none;
 }
 
 .cashier-order-bill {
-  padding: 15px 18px;
-  border-radius: 12px;
-  background: linear-gradient(120deg, var(--color-brand-subtle), color-mix(in srgb, var(--color-accent) 12%, var(--color-surface)));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.cashier-order-total {
+  font-size: var(--text-label);
+  color: var(--color-content-muted);
+  text-align: right;
+  margin-left: auto;
+}
+
+.cashier-order-total strong {
+  display: block;
+  font-size: 24px;
+  color: var(--color-content);
+  font-variant-numeric: tabular-nums;
+}
+
+.cashier-order-pricing {
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--color-border);
 }
 
 .cashier-order-bill h3 {
@@ -317,7 +373,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 0;
+  padding: 6px 0;
   font-size: var(--text-body);
   flex-wrap: wrap;
 }
@@ -327,6 +383,8 @@
 }
 
 .cashier-order-kv > :last-child {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-weight: 500;
   color: var(--color-content);
   font-variant-numeric: tabular-nums;
@@ -342,7 +400,7 @@
   line-height: 1.7;
 }
 
-@media (max-width: 920px) {
+@container (max-width: 890px) {
   .cashier-order-row {
     grid-template-columns: 1.75fr 0.76fr 0.83fr 1fr 78px;
   }
@@ -351,7 +409,7 @@
     display: none;
   }
 
-  .cashier-order-when {
+  .cashier-order-id .cashier-order-when {
     display: block;
   }
 
@@ -385,6 +443,9 @@
     height: 132px;
   }
 
+}
+
+@container (max-width: 640px) {
   .cashier-order-row {
     grid-template-columns: 1.3fr 1fr auto;
     gap: 6px;

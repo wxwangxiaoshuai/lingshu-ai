@@ -9,7 +9,6 @@ import {
   Text,
 } from '@lingshu/ui';
 import {
-  canBuyCreditPackStatus,
   PLAN_DISPLAY_NAMES,
   SUBSCRIPTION_STATUS_META,
 } from '../../layout/subscription-banner';
@@ -22,7 +21,6 @@ export interface SubscriptionOverviewCardProps {
   readonly onOpenPricing: () => void;
   readonly onOpenUpgrade: () => void;
   readonly onOpenRenewal: () => void;
-  readonly onOpenCreditPack: () => void;
   readonly onOpenDowngrade: () => void;
   readonly onCancelDowngrade: () => void;
   readonly onOpenAdvisor: () => void;
@@ -36,7 +34,6 @@ const CYCLE_LABELS: Readonly<Record<BillingCycle, string>> = {
 
 function formatDiscountLabel(bps: number): string {
   if (bps >= 10000) return '标准价';
-  if (bps % 100 === 0) return `${bps / 100} 折`;
   return `${(bps / 1000).toFixed(1)} 折`;
 }
 
@@ -90,7 +87,7 @@ export function SubscriptionOverviewCard(props: SubscriptionOverviewCardProps) {
           { label: '团队与门店', value: '全免费' },
           { label: '面试体验礼包', value: '¥9.9' },
           { label: '轻量获客组首月', value: '¥99' },
-          { label: '年付礼遇', value: '8 折赠 1 月' },
+          { label: '年付礼遇', value: '8 折赠 1 个月积分' },
         ]}
       />
     );
@@ -102,7 +99,6 @@ export function SubscriptionOverviewCard(props: SubscriptionOverviewCardProps) {
   const isEnterprise = sub.planCode === 'ENTERPRISE';
   const isTrial = sub.planCode === 'TRIAL';
   const isPro = sub.planCode === 'PRO';
-  const canBuyPack = canBuyCreditPackStatus(sub.status);
   const carryoverPct = Math.round(view.quota.carryoverRateBps / 100);
 
   const subtitleParts = [
@@ -122,11 +118,6 @@ export function SubscriptionOverviewCard(props: SubscriptionOverviewCardProps) {
   } else if (isEnterprise) {
     actions = (
       <>
-        {canBuyPack ? (
-          <Button type="button" size="sm" variant="secondary" onClick={props.onOpenCreditPack}>
-            购买加油包
-          </Button>
-        ) : null}
         <Button type="button" size="sm" variant="primary" onClick={props.onOpenAdvisor}>
           联系专属顾问
         </Button>
@@ -138,10 +129,10 @@ export function SubscriptionOverviewCard(props: SubscriptionOverviewCardProps) {
         升级正式方案
       </Button>
     );
-  } else if (sub.status === 'FROZEN_READONLY') {
+  } else if (sub.status === 'FROZEN_READONLY' || sub.status === 'GRACE_PERIOD') {
     actions = (
       <Button type="button" size="sm" variant="primary" onClick={props.onOpenRenewal}>
-        续费并恢复服务
+        {sub.status === 'GRACE_PERIOD' ? '立即续费' : '续费并恢复服务'}
       </Button>
     );
   } else if (isPro) {
@@ -164,7 +155,7 @@ export function SubscriptionOverviewCard(props: SubscriptionOverviewCardProps) {
   } else {
     actions = (
       <>
-        <Button type="button" size="sm" variant="secondary" onClick={props.onOpenPricing}>
+        <Button type="button" size="sm" variant="text" onClick={props.onOpenPricing}>
           查看全部方案
         </Button>
         <Button type="button" size="sm" variant="secondary" onClick={props.onOpenRenewal}>

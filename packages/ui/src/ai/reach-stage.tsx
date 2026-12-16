@@ -8,6 +8,7 @@ export interface ReachCapabilityItem {
   readonly roleCode: string;
   readonly title: string;
   readonly description: string;
+  readonly unavailableReason?: string;
   readonly action: string;
   readonly onEnable: () => void;
 }
@@ -18,7 +19,8 @@ export interface ReachNotice {
 }
 
 export interface ReachCapabilityBoardProps {
-  readonly certified: boolean;
+  readonly certified: boolean | null;
+  readonly verificationLabel?: string;
   readonly notice?: ReachNotice | null;
   readonly items: readonly ReachCapabilityItem[];
 }
@@ -50,7 +52,7 @@ function ReachArt({ kind, roleCode }: { readonly kind: 'outbound' | 'live'; read
 
 function ReachCard({ item, certified, primary }: {
   readonly item: ReachCapabilityItem;
-  readonly certified: boolean;
+  readonly certified: boolean | null;
   readonly primary: boolean;
 }) {
   return (
@@ -58,27 +60,28 @@ function ReachCard({ item, certified, primary }: {
       <ReachArt kind={item.kind} roleCode={item.roleCode} />
       <h2>{item.title}</h2>
       <p>{item.description}</p>
-      <Button
+      {item.unavailableReason || certified !== false ? (
+        <p>{item.unavailableReason ?? (certified ? '尚未确认服务配置' : '正在查询企业状态')}</p>
+      ) : <Button
         type="button"
-        variant={certified || !primary ? 'secondary' : 'primary'}
-        className={certified ? 'ops-cta ops-ready' : primary ? 'ops-cta' : 'ops-cta ops-cta-outline'}
-        disabled={certified}
+        variant={primary ? 'primary' : 'secondary'}
+        className={primary ? 'ops-cta' : 'ops-cta ops-cta-outline'}
         onClick={item.onEnable}
       >
-        {certified ? '已就绪' : item.action}
-      </Button>
+        {item.action}
+      </Button>}
     </article>
   );
 }
 
 /** 直播与外呼双能力卡：认证条、声波 / 直播框与机甲同框 */
-export function ReachCapabilityBoard({ certified, notice, items }: ReachCapabilityBoardProps) {
+export function ReachCapabilityBoard({ certified, verificationLabel, notice, items }: ReachCapabilityBoardProps) {
   return (
     <div className="ops-reach">
       <div className="ops-gate">
         <ShieldCheck aria-hidden="true" />
-        <b>{certified ? '企业已认证' : '需企业实名认证'}</b>
-        <span>{certified ? '两项能力均已就绪' : '认证一次，即可使用直播和外呼。'}</span>
+        <b>{verificationLabel ?? (certified === null ? '企业状态查询中' : certified ? '企业已认证' : '需企业实名认证')}</b>
+        <span>直播与外呼分别核对套餐和服务配置。</span>
       </div>
       <div className="ops-reach-grid">
         {items.map((item, index) => (

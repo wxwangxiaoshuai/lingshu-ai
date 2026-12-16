@@ -175,6 +175,10 @@ export interface CreditStorePort {
       readonly settledAt: Date;
     },
   ): Promise<void>;
+  bindModelDispatch(tx: CreditTxHandle, tenantId: TenantId, holdId: HoldId, actionId: string): Promise<boolean>;
+  pendingFeeClock(tx: CreditTxHandle): Promise<Date>;
+  updatePendingFee(tx: CreditTxHandle, tenantId: TenantId, holdId: HoldId,
+    pendingFee: Record<string, unknown>, expiresAt: Date): Promise<void>;
   markHoldReleased(
     tx: CreditTxHandle,
     tenantId: TenantId,
@@ -226,6 +230,7 @@ export interface CreditStorePort {
     tenantId: TenantId,
   ): Promise<{ activeBucketsSum: number; activeHoldsSum: number; ledgerDeltaSum: number }>;
 
+  listPendingFeeEvidencePlatform(tx: CreditTxHandle, limit: number, tenantId?: TenantId): Promise<CreditHoldEntity[]>;
   findExpiredHoldKeys(
     tx: CreditTxHandle,
     input: { readonly now: Date; readonly limit: number; readonly tenantId?: TenantId },
@@ -261,6 +266,7 @@ export interface CreditStorePort {
     filter: {
       readonly sourceDomain: string;
       readonly sourceType: string;
+      readonly tenantIds?: readonly TenantId[];
       readonly expiredAfter: Date;
       readonly expiredBefore: Date;
       readonly excludeMetaFlag?: string;
@@ -442,6 +448,11 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
     },
     countActiveHolds: (tx, tenantId) => creditRepository.countActiveHolds(asPg(tx), tenantId),
     markHoldCommitted: (tx, tenantId, input) => creditRepository.markHoldCommitted(asPg(tx), tenantId, input),
+    bindModelDispatch: (tx, tenantId, holdId, actionId) =>
+      creditRepository.bindModelDispatch(asPg(tx), tenantId, holdId, actionId),
+    pendingFeeClock: tx => creditRepository.pendingFeeClock(asPg(tx)),
+    updatePendingFee: (tx, tenantId, holdId, pendingFee, expiresAt) =>
+      creditRepository.updatePendingFee(asPg(tx), tenantId, holdId, pendingFee, expiresAt),
     markHoldReleased: (tx, tenantId, holdId, reason, settledAt) =>
       creditRepository.markHoldReleased(asPg(tx), tenantId, holdId, reason, settledAt),
     async markHoldExpiredIfStillHeld(tx, tenantId, holdId, now) {
@@ -477,6 +488,8 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
     },
 
     computeInvariantAggregates: (tx, tenantId) => creditRepository.computeInvariantAggregates(asPg(tx), tenantId),
+    listPendingFeeEvidencePlatform: async (tx, limit, tenantId) =>
+      (await creditRepository.listPendingFeeEvidencePlatform(asPlatformPg(tx), limit, tenantId)).map(toHold),
     findExpiredHoldKeys: (tx, input) => creditRepository.findExpiredHoldKeys(asPg(tx), input),
     findTenantIdsWithExpiredBuckets: (tx, now, limit) =>
       creditRepository.findTenantIdsWithExpiredBuckets(asPg(tx), now, limit),

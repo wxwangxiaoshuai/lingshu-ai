@@ -102,18 +102,8 @@ export interface StoreQuotaSummaryDto {
   readonly planName: string;
 }
 
-export interface TeamMemberDto {
-  readonly id: UserId;
-  readonly mobile: string;
-  readonly displayName: string;
-  readonly role: UserRole;
-  readonly roleLabel: string;
-  readonly storeId: StoreId | null;
-  readonly storeName: string | null;
-  readonly storeStatus: StoreStatus | null;
-  readonly status: UserStatus;
-  readonly createdAt: string;
-}
+import type { TeamMemberDto } from '@lingshu/shared';
+export type { TeamMemberDto } from '@lingshu/shared';
 
 export interface TeamInviteDto {
   readonly id: TeamInviteId;

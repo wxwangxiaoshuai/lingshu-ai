@@ -33,6 +33,7 @@ import {
 } from './domain/subscription.types.js';
 import type { EntitlementSyncTxPort } from './tenant-entitlement.port.js';
 import type { SubscriptionStore } from './subscription.store.js';
+import { recordFulfilledSegmentInTx } from './subscription-segment-sync.js';
 
 export interface SubscriptionFulfillmentDeps {
   readonly subStore: SubscriptionStore;
@@ -346,6 +347,19 @@ export async function applyFulfillmentInTx(
       sourceType: 'PLAN_YEARLY_BONUS',
       meta: { skuCode: line.skuCode },
     });
+    await recordFulfilledSegmentInTx(params.tx, params.tenantId, {
+      subscriptionId: sub.id,
+      orderId: params.sourceRefId,
+      planCode: line.planCode!,
+      billingCycle: cycle,
+      startAt: params.anchorTime,
+      endAt: periodEnd,
+      anchorAt: params.anchorTime,
+      state: 'ACTIVE',
+      paidMicros: line.payAmountMicros,
+      purchasePrices: line.purchasePrices ?? null,
+      monthlyGrantPoints: line.monthlyGrantPoints,
+    });
   } else if (params.bizType === 'PLAN_UPGRADE') {
     const line = planLine!;
     const upg = params.snapshot.upgradeContext!;
@@ -400,6 +414,21 @@ export async function applyFulfillmentInTx(
         expiresAt: sub.currentPeriodEnd,
         sourceType: 'PLAN_UPGRADE_YEARLY_BONUS',
         meta: { skuCode: line.skuCode },
+      });
+      await recordFulfilledSegmentInTx(params.tx, params.tenantId, {
+        subscriptionId: sub.id,
+        orderId: params.sourceRefId,
+        planCode: line.planCode!,
+        billingCycle: targetCycle,
+        startAt: params.anchorTime,
+        endAt: sub.currentPeriodEnd,
+        anchorAt: sub.currentPeriodStart,
+        state: 'ACTIVE',
+        paidMicros: line.payAmountMicros,
+        purchasePrices: line.purchasePrices ?? null,
+        monthlyGrantPoints: line.monthlyGrantPoints,
+        carryOverFromOrderId: sub.lastOrderId,
+        carryOverResidualMicros: upg.oldResidualMicros,
       });
     } else {
       // SHORT_TO_LONG：取消原未发计划（记录 cancelledByOrderId 支撑退款精准恢复），开启新长周期
@@ -465,6 +494,21 @@ export async function applyFulfillmentInTx(
         expiresAt: newPeriodEnd,
         sourceType: 'PLAN_YEARLY_BONUS',
         meta: { skuCode: line.skuCode },
+      });
+      await recordFulfilledSegmentInTx(params.tx, params.tenantId, {
+        subscriptionId: sub.id,
+        orderId: params.sourceRefId,
+        planCode: line.planCode!,
+        billingCycle: targetCycle,
+        startAt: params.anchorTime,
+        endAt: newPeriodEnd,
+        anchorAt: params.anchorTime,
+        state: 'ACTIVE',
+        paidMicros: line.payAmountMicros,
+        purchasePrices: line.purchasePrices ?? null,
+        monthlyGrantPoints: line.monthlyGrantPoints,
+        carryOverFromOrderId: sub.lastOrderId,
+        carryOverResidualMicros: upg.oldResidualMicros,
       });
     }
   } else if (params.bizType === 'PLAN_RENEWAL') {
@@ -539,6 +583,19 @@ export async function applyFulfillmentInTx(
         includeYearlyBonusSchedule: true,
       });
       await deps.subStore.insertCreditSchedulesIdempotent(params.tx, params.tenantId, schedules);
+      await recordFulfilledSegmentInTx(params.tx, params.tenantId, {
+        subscriptionId: sub.id,
+        orderId: params.sourceRefId,
+        planCode: targetPlan,
+        billingCycle: targetCycle,
+        startAt: period.newPeriodStart,
+        endAt: period.newPeriodEnd,
+        anchorAt: sub.currentPeriodStart,
+        state: 'SCHEDULED',
+        paidMicros: line.payAmountMicros,
+        purchasePrices: line.purchasePrices ?? null,
+        monthlyGrantPoints: line.monthlyGrantPoints,
+      });
     } else {
       // 宽限期/冻结期恢复续费：立即切换为目标套餐并重启新周期，降级无损不冻结门店或子账号
       assertValidSubscriptionTransition(sub.status, 'ACTIVE');
@@ -596,6 +653,19 @@ export async function applyFulfillmentInTx(
         sourceType: 'PLAN_YEARLY_BONUS',
         meta: { skuCode: line.skuCode },
       });
+      await recordFulfilledSegmentInTx(params.tx, params.tenantId, {
+        subscriptionId: sub.id,
+        orderId: params.sourceRefId,
+        planCode: targetPlan,
+        billingCycle: targetCycle,
+        startAt: period.newPeriodStart,
+        endAt: period.newPeriodEnd,
+        anchorAt: period.newPeriodStart,
+        state: 'ACTIVE',
+        paidMicros: line.payAmountMicros,
+        purchasePrices: line.purchasePrices ?? null,
+        monthlyGrantPoints: line.monthlyGrantPoints,
+      });
     }
   }
 
@@ -611,6 +681,7 @@ export function registerSubscriptionFulfillmentHandlers(
   deps: SubscriptionFulfillmentDeps & {
     readonly beforeRefundCreate?: OrderFulfillmentHandler['beforeRefundCreate'];
     readonly onOrderRefunded?: OrderFulfillmentHandler['onOrderRefunded'];
+    readonly onOrderRefundFailed?: OrderFulfillmentHandler['onOrderRefundFailed'];
   },
 ): void {
   const handler: OrderFulfillmentHandler = {
@@ -634,6 +705,7 @@ export function registerSubscriptionFulfillmentHandlers(
 
     beforeRefundCreate: deps.beforeRefundCreate,
     onOrderRefunded: deps.onOrderRefunded,
+    onOrderRefundFailed: deps.onOrderRefundFailed,
   };
 
   for (const bizType of SUBSCRIPTION_ORDER_BIZ_TYPES) {

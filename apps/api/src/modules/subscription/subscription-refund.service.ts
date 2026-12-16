@@ -1,17 +1,24 @@
+import { createRefundQuotes } from './refund-quote.service.js';
+import { createEntitlementRecovery } from './recover-entitlements.js';
 import {
   addCalendarMonths,
+  allocateRefundPayments,
   billingCycleToMonths,
   evaluateSubscriptionRefundPolicy,
   PLAN_CATALOG,
+  serviceMonthBoundary,
+  subscriptionRefundValue,
+  unusedPackValue,
+  unusedServiceValue,
   type SubscriptionRefundPreviewResult,
 } from '@lingshu/billing';
-import type { TenantTx } from '@lingshu/db';
+import { subscriptionSegmentRepository as segRepo, type TenantTx } from '@lingshu/db';
 import {
   AppError,
   SUBSCRIPTION_BIZ_DOMAIN,
   SYSTEM_PAYMENT_ACTOR_ID,
-  type AdminSubscriptionRefundCreateBody,
-  type AdminSubscriptionRefundPreviewBody,
+  type RefundQuoteRequest,
+  type RefundConfirmation,
   type Logger,
   type TenantContext,
 } from '@lingshu/shared';
@@ -25,7 +32,9 @@ import type {
 import type { OrderService } from '@lingshu/core-domains/order';
 import type { RefundService } from '@lingshu/core-domains/order';
 import {
+  createPlanRefundHooks,
   runAllAfterCommits,
+  type RefundPlanService,
   type SubscriptionOrderBizSnapshot,
 } from '@lingshu/core-domains/subscription';
 import type { EntitlementSyncService } from './entitlement-sync.service.js';
@@ -39,6 +48,8 @@ export interface SubscriptionRefundServiceDeps {
   readonly creditQueryPort: CreditQueryPort;
   readonly entitlementSync: EntitlementSyncService;
   readonly logger: Logger;
+  /** 预约退款计划服务：联合/预约退款成功后撤销服务段并重排 */
+  readonly refundPlanService?: RefundPlanService;
 }
 
 export type SubscriptionRefundService = ReturnType<typeof createSubscriptionRefundService>;
@@ -67,6 +78,28 @@ function resolveOrderServicePeriod(
   return null;
 }
 
+/** 把精确分数结果经支付分摊取整为分；存在无法补足的尾差（manualReview）时阻断并转人工（P1-2） */
+function finalizeStandard(
+  basePreview: SubscriptionRefundPreviewResult,
+  order: OrderEntity,
+  raw: ReturnType<typeof subscriptionRefundValue>,
+  paidMicros: bigint,
+  returnedMicros: bigint,
+  paymentRemainingMicros: bigint,
+): SubscriptionRefundPreviewResult {
+  const allocated = allocateRefundPayments([
+    {
+      paymentId: order.id,
+      paidAt: order.paidAt ?? order.createdAt,
+      paymentRemainingMicros,
+      ranges: [{ raw, inheritedCapMicros: paidMicros, returnedMicros, pendingMicros: 0n }],
+    },
+  ]);
+  if (allocated.manualReviewMicros > 0n) return { ...basePreview, allowed: false, maxRefundableMicros: 0 };
+  const maxMicros = Number(allocated.payments[0]?.amountMicros ?? 0n);
+  return { ...basePreview, allowed: maxMicros > 0, maxRefundableMicros: maxMicros };
+}
+
 /**
  * 984 商业退款试算、客诉折让旁路与逆向回滚服务（商业模式 v2：零 Add-on、零门店/子账号阻断、退款不恢复首月特惠资格）
  */
@@ -75,10 +108,11 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
     adminCtx: TenantContext,
     order: OrderEntity,
     input: {
-      readonly refundMode: AdminSubscriptionRefundPreviewBody['refundMode'];
+      readonly refundMode: RefundQuoteRequest['refundMode'];
       readonly targetLineItemIds?: readonly string[];
     },
     now: Date = new Date(),
+    tx?: TenantTx,
   ): Promise<SubscriptionRefundPreviewResult> {
     if (order.bizDomain !== SUBSCRIPTION_BIZ_DOMAIN) {
       throw AppError.of({
@@ -96,18 +130,28 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
       });
     }
 
+    // 禁止把越界段静默过滤成另一份可提交的报价，也不能把显式空集合扩大为整单。
+    const requested = input.targetLineItemIds;
+    const valid = new Set(snapshot.lineItems.map(line => line.lineItemId));
+    if (requested && (!requested.length || new Set(requested).size !== requested.length ||
+      requested.some(id => !valid.has(id)) || input.refundMode === 'GOODWILL_ALLOWANCE')) {
+      throw AppError.validation({ targetLineItemIds: ['退款明细重复、不属于本单或与退款方式不匹配'] });
+    }
+
     // 管理端上下文 tenantId 为 tn_platform，调用 995 前必须显式覆写为 order.tenantId
     const targetTenantCtx: TenantContext = { ...adminCtx, tenantId: order.tenantId };
-    const [creditUsage, prevRecords] = await Promise.all([
-      deps.creditQueryPort.getSourceBatchUsage(targetTenantCtx, SUBSCRIPTION_BIZ_DOMAIN, order.id),
-      deps.subStore.listRefundRecordsByOrder(order.tenantId, order.id),
-    ]);
+    const creditUsage = await deps.creditQueryPort.getSourceBatchUsage(targetTenantCtx, SUBSCRIPTION_BIZ_DOMAIN, order.id, tx);
+    const prevRecords = await deps.subStore.listRefundRecordsByOrder(order.tenantId, order.id, tx);
 
     const alreadyRefundedLineItemIds = prevRecords
       .filter((r) => r.rollbackStatus === 'ROLLED_BACK')
       .flatMap((r) => r.targetLineItemIds);
 
-    return evaluateSubscriptionRefundPolicy({
+    if (requested?.some(id => alreadyRefundedLineItemIds.includes(id))) {
+      throw AppError.conflict('所选明细已退款，请刷新订单');
+    }
+    const period = resolveOrderServicePeriod(order, snapshot);
+    const basePreview = evaluateSubscriptionRefundPolicy({
       refundMode: input.refundMode,
       orderPayableMicros: order.payableAmountMicros,
       orderRefundedMicros: order.refundedAmountMicros,
@@ -118,81 +162,149 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
         grantedPoints: creditUsage.grantedPoints,
         remainingPoints: creditUsage.remainingPoints,
       },
-      orderServicePeriod: resolveOrderServicePeriod(order, snapshot),
+      orderServicePeriod: period,
       now,
     });
-  }
 
-  async function previewRefund(
-    adminCtx: TenantContext,
-    input: AdminSubscriptionRefundPreviewBody,
-  ): Promise<SubscriptionRefundPreviewResult> {
-    const { order } = await deps.orderService.getAdminOrderDetail(input.orderId);
-    return previewWithOrder(adminCtx, order, input);
-  }
+    // 952 R1/R4/BR-02/03/06：标准退订若具备购买定价快照，使用精确分数与季度封顶算法覆盖可退上限
+    if (input.refundMode === 'STANDARD_REVOKE' && basePreview.allowed) {
+      const effectiveLines = snapshot.lineItems.filter((l) =>
+        basePreview.effectiveLineItemIds.includes(l.lineItemId),
+      );
+      const singleLine = effectiveLines.length === 1 ? effectiveLines[0] : null;
+      const paidMicros = BigInt(order.payableAmountMicros);
+      const returnedMicros = BigInt(order.refundedAmountMicros);
+      const paymentRemainingMicros = paidMicros > returnedMicros ? paidMicros - returnedMicros : 0n;
+      const buckets = await deps.creditQueryPort.listSourceBuckets(targetTenantCtx, SUBSCRIPTION_BIZ_DOMAIN, order.id, tx);
 
-  async function createRefund(adminCtx: TenantContext, input: AdminSubscriptionRefundCreateBody) {
-    const { order } = await deps.orderService.getAdminOrderDetail(input.orderId);
-    const preview = await previewWithOrder(adminCtx, order, input);
-
-    if (input.amountMicros > preview.maxRefundableMicros) {
-      throw AppError.of({
-        code: 'REFUND_AMOUNT_EXCEEDED',
-        httpStatus: 422,
-        message: `申请退款金额超出策略允许上限（最大可退 ${preview.maxRefundableMicros} 微元）`,
-        meta: { maxRefundableMicros: preview.maxRefundableMicros },
-      });
-    }
-
-    const record = await deps.subStore.upsertRefundRecordInitiated(order.tenantId, {
-      orderId: order.id,
-      idempotencyKey: input.idempotencyKey,
-      refundMode: input.refundMode,
-      targetLineItemIds: preview.effectiveLineItemIds,
-      amountMicros: input.amountMicros,
-      reason: input.reason,
-      calcSnapshot: preview as unknown as Record<string, unknown>,
-      operatorUserId: adminCtx.userId,
-    });
-
-    try {
-      const res = await deps.refundService.createRefund(adminCtx, {
-        orderId: order.id,
-        amountMicros: input.amountMicros,
-        reason: input.reason,
-        idempotencyKey: input.idempotencyKey,
-      });
-      await deps.subStore.bindRefundOrderId(order.tenantId, record.id, res.refund.id);
-      return {
-        refund: res.refund,
-        order: res.order,
-        refundRecordId: record.id,
-        refundMode: input.refundMode,
-      };
-    } catch (err) {
-      const isExplicit4xx =
-        err instanceof AppError && !err.retryable && err.httpStatus >= 400 && err.httpStatus < 500;
-      if (isExplicit4xx) {
-        await deps.subStore.markRefundRecordFailedIfPending(order.tenantId, record.id);
+      // P1-2 / AC-10：同周期升档仅按补差金额与增量配额的未用价值退款，不走全周期价
+      if (
+        order.bizType === 'PLAN_UPGRADE' &&
+        snapshot.upgradeContext?.upgradeMode === 'SAME_CYCLE' &&
+        period
+      ) {
+        const delta = buckets.find((b) => b.sourceType === 'PLAN_UPGRADE_DELTA');
+        if (delta && delta.totalPoints > 0) {
+          const raw = unusedServiceValue(paidMicros, period.start, period.end, now, {
+            base: BigInt(delta.totalPoints),
+            netUsed: BigInt(Math.max(0, delta.totalPoints - delta.remainingPoints)),
+          });
+          return finalizeStandard(basePreview, order, raw, paidMicros, returnedMicros, paymentRemainingMicros);
+        }
       }
-      throw err;
+
+      if (
+        singleLine?.skuType === 'PLAN' &&
+        singleLine.billingCycle &&
+        singleLine.purchasePrices &&
+        singleLine.purchasePrices.standardMonthlyMicros > 0 &&
+        singleLine.purchasePrices.standardQuarterlyMicros > 0 &&
+        period
+      ) {
+        const monthCount = billingCycleToMonths(singleLine.billingCycle);
+        if (monthCount === 1 || monthCount === 3 || monthCount === 12) {
+          const monthlyBase = BigInt(Math.max(0, singleLine.monthlyGrantPoints));
+          // 仅当前服务月的基础月赠净消耗参与比例；历史已结束月按完整月价，未来月为零（不再把整单历史过期桶当作当月消耗）
+          const months = Array.from({ length: monthCount }, (_, idx) => {
+            const start = serviceMonthBoundary(period.start, idx);
+            const end = serviceMonthBoundary(period.start, idx + 1);
+            const inCurrentMonth = now >= start && now < end;
+            const bucket = buckets.find(
+              (b) => b.sourceType === 'PLAN_MONTHLY_GRANT' && Number(b.meta?.periodIndex) === idx + 1,
+            );
+            const used = bucket ? BigInt(Math.max(0, bucket.totalPoints - bucket.remainingPoints)) : 0n;
+            return { base: monthlyBase, netUsed: inCurrentMonth ? (used > monthlyBase ? monthlyBase : used) : 0n };
+          });
+          // 额外赠分按购买时月价折价；缺折价约定（无赠分基数）时若已使用赠分则转人工
+          const bonus = buckets.find((b) => b.sourceType === 'PLAN_YEARLY_BONUS');
+          const bonusUsed = bonus ? BigInt(Math.max(0, bonus.totalPoints - bonus.remainingPoints)) : 0n;
+          if (bonusUsed > 0n && monthlyBase === 0n) {
+            return { ...basePreview, allowed: false, maxRefundableMicros: 0 };
+          }
+          const raw = subscriptionRefundValue({
+            anchor: period.start,
+            at: now,
+            paidMicros,
+            monthlyMicros: BigInt(singleLine.purchasePrices.standardMonthlyMicros),
+            quarterlyMicros: BigInt(singleLine.purchasePrices.standardQuarterlyMicros),
+            months,
+            ...(bonusUsed > 0n ? { gift: { used: bonusUsed, agreedMonthlyBase: monthlyBase } } : {}),
+          });
+          return finalizeStandard(basePreview, order, raw, paidMicros, returnedMicros, paymentRemainingMicros);
+        }
+      }
+
+      if (
+        (singleLine?.skuType === 'CREDIT_PACK' || singleLine?.skuType === 'TRIAL_PACK') &&
+        creditUsage.grantedPoints > 0
+      ) {
+        const raw = unusedPackValue(
+          paidMicros,
+          BigInt(creditUsage.grantedPoints),
+          BigInt(Math.max(0, creditUsage.remainingPoints)),
+        );
+        const allocated = allocateRefundPayments([
+          {
+            paymentId: order.id,
+            paidAt: order.paidAt ?? order.createdAt,
+            paymentRemainingMicros,
+            ranges: [{ raw, inheritedCapMicros: paidMicros, returnedMicros, pendingMicros: 0n }],
+          },
+        ]);
+        const maxMicros = Number(allocated.payments[0]?.amountMicros ?? 0n);
+        return { ...basePreview, allowed: maxMicros > 0, maxRefundableMicros: maxMicros };
+      }
     }
+
+    return basePreview;
   }
 
-  /** 994 常规退款前置钩子，彻底阻断绕过 984 策略门禁直调 994 裸退款接口 */
+  const planHooks = () => {
+    if (!deps.refundPlanService) throw AppError.conflict('退款计划服务不可用');
+    return createPlanRefundHooks({
+      subStore: deps.subStore,
+      refundPlanService: deps.refundPlanService,
+    });
+  };
+  const quotes = createRefundQuotes(deps, previewWithOrder);
+  async function confirmRefund(ctx: TenantContext, command: RefundConfirmation) {
+    const { request } = await quotes.resolve(ctx, command);
+    const { tenantId, quoteId, reason, idempotencyKey } = command;
+    const result = await deps.refundService.createRefund(ctx, {
+      orderId: request.orderId, amountMicros: Number(command.amountMicros), reason, idempotencyKey,
+    }, quoteId);
+    // 资金单可幂等回放，仍须校验商业请求，防止不同报价共用一个退款键。
+    const record = await deps.subStore.runInTenantTx(tenantId, tx =>
+      deps.subStore.findRefundRecordByIdempotencyKey(tx, tenantId, idempotencyKey));
+    if (!record || record.calcSnapshot.quoteId !== quoteId || record.operatorUserId !== ctx.userId ||
+      record.reason !== reason || record.refundOrderId !== result.refund.id || result.refund.isDuplicatePaymentRefund) {
+      throw AppError.conflict('该退款幂等键已绑定不同请求');
+    }
+    return { ...result, refundRecordId: record.id, refundMode: record.refundMode };
+  }
+
   async function beforeRefundCreate(ctx: OrderBeforeRefundCreateContext): Promise<void> {
-    const pgTx = ctx.tx as TenantTx;
-    const record = await deps.subStore.findRefundRecordByIdempotencyKey(
-      pgTx,
-      ctx.order.tenantId,
-      ctx.idempotencyKey,
-    );
-    if (!record || record.orderId !== ctx.order.id || record.amountMicros !== ctx.amountMicros) {
-      throw AppError.of({
-        code: 'REFUND_NOT_ALLOWED',
-        httpStatus: 400,
-        message: '订阅商业订单必须通过订阅商业退款入口（/api/v1/admin/subscriptions/refunds）经策略门禁发起退款',
-      });
+    const tx = ctx.tx as TenantTx;
+    const { tenantId } = ctx.order;
+    const { businessQuoteId: quoteId, operatorUserId, reason, idempotencyKey, amountMicros } = ctx;
+    if (ctx.refundPlanId) return planHooks().beforeRefundCreate(ctx);
+    if (!quoteId) throw AppError.of({
+      code: 'REFUND_NOT_ALLOWED', httpStatus: 400, message: '缺少有效退款报价，请重新试算',
+    });
+    // 复核、消费报价、绑定商业记录与创建资金单共享订单事务，任何失败都不能留下占额。
+    const { request, result } = await quotes.accept(tx, ctx.order, {
+      tenantId, userId: operatorUserId, role: 'platform_admin', traceId: ctx.traceId,
+    }, { tenantId, quoteId, amountMicros: String(amountMicros), idempotencyKey, reason });
+    const record = await deps.subStore.upsertRefundRecordInitiated(tx, tenantId, {
+      orderId: ctx.order.id, idempotencyKey, refundMode: request.refundMode, amountMicros, reason,
+      targetLineItemIds: result.effectiveLineItemIds, calcSnapshot: { ...result }, operatorUserId,
+    });
+    if (record.calcSnapshot.quoteId !== quoteId || record.refundOrderId || record.rollbackStatus !== 'PENDING') {
+      throw AppError.conflict('该退款键已被占用');
+    }
+    await deps.subStore.updateRefundRecordStatus(tx, tenantId, record.id, 'PENDING', { refundOrderId: ctx.refundId });
+    if (request.refundMode === 'STANDARD_REVOKE' && deps.refundPlanService) {
+      await deps.refundPlanService.pauseOrderSegmentsInTx(tx, tenantId, ctx.order.id, `pause:${ctx.refundId}`, await segRepo.clock(tx));
     }
   }
 
@@ -205,6 +317,7 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
   }) => {
     const pgTx = tx as TenantTx;
     const now = refund.refundedAt ?? new Date();
+    if (refund.refundPlanId) return planHooks().onOrderRefunded({ tx, order, refund, traceId });
     const record = await deps.subStore.findRefundRecordByIdempotencyKey(
       pgTx,
       order.tenantId,
@@ -259,6 +372,13 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
         ? await deps.subStore.ensureAndLockSubscription(pgTx, order.tenantId, now)
         : null;
 
+    const liveSegments = deps.refundPlanService
+      ? await deps.refundPlanService.listLiveSegmentIds(pgTx, order.tenantId, order.id)
+      : [];
+    if (sub && order.bizType !== 'TRIAL_PACK_PURCHASE' && sub.lastOrderId !== order.id && !liveSegments.length) {
+      throw AppError.conflict('订阅来源已变化，需核对后续订单再回收');
+    }
+
     // 回收该订单来源的所有未用积分桶（含衍生月赠结转桶，因结转桶继承了 sourceRefId = order.id）
     await deps.subStore.cancelPendingSchedulesBySourceOrder(pgTx, order.tenantId, order.id, refund.id);
     const revokeRes = await deps.creditService.revokeBySource(targetTenantCtx, {
@@ -271,8 +391,15 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
     });
     if (revokeRes.afterCommit) afterCommits.push(revokeRes.afterCommit);
 
-    if (order.bizType === 'TRIAL_PACK_PURCHASE' || order.bizType === 'PLAN_PURCHASE') {
-      if (sub) {
+    const segmentHandled = liveSegments.length > 0 && deps.refundPlanService
+      ? (await deps.refundPlanService.applyImmediateSegmentRefundInTx(pgTx, order.tenantId, {
+          orderId: order.id, now, sourceKey: `refund:${refund.id}`,
+        })).handled
+      : false;
+
+    if (!segmentHandled && (order.bizType === 'TRIAL_PACK_PURCHASE' || order.bizType === 'PLAN_PURCHASE')) {
+      // 体验包与正式套餐可先后购买，旧体验退款只撤销该来源剩余积分。
+      if (sub && sub.lastOrderId === order.id) {
         // BR-04：绝不重置 hasEverSubscribedFormal，防止退款后重复享受首月 ¥99 特惠
         await deps.subStore.updateSubscription(pgTx, order.tenantId, {
           status: 'FROZEN_READONLY',
@@ -285,7 +412,7 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
           pendingOrderId: null,
         });
       }
-    } else if (order.bizType === 'PLAN_UPGRADE' && snapshot.upgradeContext && sub) {
+    } else if (!segmentHandled && order.bizType === 'PLAN_UPGRADE' && snapshot.upgradeContext && sub) {
       const prev = snapshot.upgradeContext.previousSnapshot;
       await deps.subStore.updateSubscription(pgTx, order.tenantId, {
         planCode: prev.planCode,
@@ -306,7 +433,7 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
         const prevMonthlyPts = prev.monthlyGrantPoints ?? PLAN_CATALOG[prev.planCode].monthlyGrantPoints;
         await deps.subStore.updatePendingMonthlyGrantPoints(pgTx, order.tenantId, sub.id, prevMonthlyPts);
       }
-    } else if (order.bizType === 'PLAN_RENEWAL' && snapshot.renewalContext && sub) {
+    } else if (!segmentHandled && order.bizType === 'PLAN_RENEWAL' && snapshot.renewalContext && sub) {
       const renew = snapshot.renewalContext;
       await deps.subStore.updateSubscription(pgTx, order.tenantId, {
         planCode: renew.previousPlanCode,
@@ -352,9 +479,20 @@ export function createSubscriptionRefundService(deps: SubscriptionRefundServiceD
   };
 
   return {
-    previewRefund,
-    createRefund,
+    recoverEntitlements: createEntitlementRecovery(deps.orderService, deps.subStore, onOrderRefunded),
+    quoteRefund: quotes.quote,
+    confirmRefund,
     beforeRefundCreate,
     onOrderRefunded,
+    onOrderRefundFailed: async (ctx: Parameters<NonNullable<OrderFulfillmentHandler['onOrderRefundFailed']>>[0]) => {
+      if (ctx.refund.refundPlanId) return planHooks().onOrderRefundFailed(ctx);
+      if (!deps.refundPlanService) return;
+      const tx = ctx.tx as TenantTx;
+      // 恢复暂停并顺延订阅终点、积分有效期，补发被拦住的到期发放（BR-20 / AC-40）
+      const afterCommit = await deps.refundPlanService.recoverOrderPauseInTx(
+        tx, ctx.order.tenantId, ctx.order.id, `resume:${ctx.refund.id}`, await segRepo.clock(tx),
+      );
+      return { afterCommit };
+    },
   };
 }

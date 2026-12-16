@@ -1,5 +1,7 @@
 import type {
   MerchantSubRole,
+  TraceId,
+  PasswordNotice,
   StoreId,
   StoreStatus,
   TeamInviteId,
@@ -13,6 +15,7 @@ import type {
 } from '@lingshu/shared';
 
 export interface TeamMemberEntity {
+  readonly passwordNotice?: PasswordNotice;
   readonly id: UserId;
   readonly tenantId: TenantId;
   readonly storeId: StoreId | null;
@@ -72,18 +75,15 @@ export interface TeamMembersFilter {
   readonly storeId?: StoreId;
 }
 
-export interface TeamMemberDto {
-  readonly id: UserId;
-  readonly mobile: string;
-  readonly displayName: string;
-  readonly role: UserRole;
-  readonly roleLabel: string;
-  readonly storeId: StoreId | null;
-  readonly storeName: string | null;
-  readonly storeStatus: StoreStatus | null;
-  readonly status: UserStatus;
-  readonly createdAt: string;
+export type { TeamMemberDto } from '@lingshu/shared';
+export interface PasswordNoticeContext {
+  actorUserId: UserId;
+  traceId: TraceId;
 }
+export interface DeliveryReceipt {
+  recordDelivery?: (sent: boolean) => Promise<void>;
+}
+
 
 export interface TeamDataStorePort {
   listMembersWithQuota(
@@ -96,7 +96,8 @@ export interface TeamDataStorePort {
   createSubAccountAtomic(
     tenantId: TenantId,
     input: { mobile: string; displayName: string; role: MerchantSubRole; storeId: StoreId; passwordHash: string },
-  ): Promise<{ member: TeamMemberEntity; tenantName: string }>;
+    actor: PasswordNoticeContext,
+  ): Promise<{ member: TeamMemberEntity; tenantName: string } & DeliveryReceipt>;
   updateSubAccount(
     tenantId: TenantId,
     userId: UserId,
@@ -104,7 +105,8 @@ export interface TeamDataStorePort {
   ): Promise<{ member: TeamMemberEntity; shouldRevokeSessions: boolean }>;
   disableSubAccount(tenantId: TenantId, userId: UserId): Promise<TeamMemberEntity>;
   enableSubAccountAtomic(tenantId: TenantId, userId: UserId): Promise<TeamMemberEntity>;
-  resetSubAccountPassword(tenantId: TenantId, userId: UserId, passwordHash: string): Promise<{ userId: UserId; mobile: string }>;
+  resetSubAccountPassword(tenantId: TenantId, userId: UserId, passwordHash: string,
+    actor: PasswordNoticeContext): Promise<{ userId: UserId; mobile: string } & DeliveryReceipt>;
   listInvites(tenantId: TenantId): Promise<readonly TeamInviteEntity[]>;
   createInvite(
     tenantId: TenantId,

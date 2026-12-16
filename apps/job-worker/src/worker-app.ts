@@ -33,6 +33,8 @@ import {
 } from '@lingshu/core-domains/infra/storage';
 import {
   createOrderFulfillmentRegistry,
+  createRefundService,
+  type RefundService,
   createOrderService,
   createOrderTimeoutSweepJob,
   createPgOrderStore,
@@ -41,6 +43,8 @@ import {
 import {
   createPgSubscriptionStore,
   createPgTenantEntitlementPort,
+  createPlanRefundHooks,
+  createRefundPlanService,
   createSubscriptionLifecycleJobs,
   createTenantEntitlementSyncer,
   registerSubscriptionFulfillmentHandlers,
@@ -61,6 +65,7 @@ import { createAgentColdArchiveJob } from './handlers/agent-cold-archive.handler
 import { createAgentHandsCompletionHandler } from './handlers/agent-hands-completion.handler.js';
 import { createAgentWaitDeadlineSweepJob } from './handlers/agent-wait-deadline-sweep.handler.js';
 import { createModelDriftSweepJob } from './handlers/model-drift-sweep.handler.js';
+import { createRecoveryScanJob } from './handlers/recovery-scan.job.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -232,10 +237,33 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   // 注册订阅/加油包履约处理器，保障 order.timeout-sweep 遇渠道已付时自动完成补单履约（P0-1）
   const orderStore = createPgOrderStore(dbPool.db);
   const orderFulfillmentRegistry = createOrderFulfillmentRegistry();
+  // 预约退款派发需要订单退款服务与计划钩子；refundService 在下方 orderStore 就绪后装配（延迟引用打破循环）
+  let refundServiceRef: RefundService | undefined;
+  const refundPlanService = createRefundPlanService({
+    db: dbPool.db,
+    subStore,
+    entitlementSync,
+    logger,
+    creditService,
+    get refundService() {
+      return refundServiceRef;
+    },
+  });
+  const planRefundHooks = createPlanRefundHooks({ subStore, refundPlanService });
   registerSubscriptionFulfillmentHandlers(orderFulfillmentRegistry, {
     subStore,
     creditService,
     entitlementSync,
+    logger,
+    beforeRefundCreate: planRefundHooks.beforeRefundCreate,
+    onOrderRefunded: planRefundHooks.onOrderRefunded,
+    onOrderRefundFailed: planRefundHooks.onOrderRefundFailed,
+  });
+  refundServiceRef = createRefundService({
+    orderStore,
+    channelRegistry,
+    fulfillmentRegistry: orderFulfillmentRegistry,
+    lock,
     logger,
   });
   const orderSyncThrottle = createRedisOrderSyncThrottle(redisGeneral.client);
@@ -422,6 +450,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     modelRuntime: modelRuntime.client,
     logger,
   });
+  const recoveryScanJob = createRecoveryScanJob({
+    db: dbPool.db,
+    logger,
+  });
 
   const maintenanceHandlers = new Map<string, JobHandler>([
     [
@@ -452,9 +484,24 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         return creditJobs.reconciliationJob.runOnce({ ...p, traceId: ctx.envelope.traceId });
       },
     ],
-    [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_MONTHLY_GRANT, () => subscriptionLifecycleJobs.runMonthlyGrantJob()],
+    [
+      MAINTENANCE_JOB_NAMES.SUBSCRIPTION_MONTHLY_GRANT,
+      async () => {
+        // 952 §3.3：按月发分前先复核到期预约退款，避免撤销期被误发分
+        await refundPlanService.replayDueScheduledRefundPlans();
+        return subscriptionLifecycleJobs.runMonthlyGrantJob();
+      },
+    ],
     [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_CREDIT_CARRYOVER, () => subscriptionLifecycleJobs.runCreditCarryoverJob()],
-    [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_DOWNGRADE_SWITCH, () => subscriptionLifecycleJobs.runDowngradeSwitchJob()],
+    [
+      MAINTENANCE_JOB_NAMES.SUBSCRIPTION_DOWNGRADE_SWITCH,
+      async () => {
+        // 952 §3.3：先回放到期预约退款，再执行降档切换，避免已受理退订被降档覆盖
+        const replay = await refundPlanService.replayDueScheduledRefundPlans();
+        const res = await subscriptionLifecycleJobs.runDowngradeSwitchJob();
+        return { ...res, scheduledRefundReplay: replay };
+      },
+    ],
     [MAINTENANCE_JOB_NAMES.SUBSCRIPTION_LIFECYCLE_EXPIRY, () => subscriptionLifecycleJobs.runLifecycleExpiryJob()],
     [
       MAINTENANCE_JOB_NAMES.STORAGE_ORPHAN_SWEEP,
@@ -497,6 +544,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       MAINTENANCE_JOB_NAMES.MODEL_DRIFT_SWEEP,
       () => modelDriftSweepJob.runOnce(),
     ],
+    [MAINTENANCE_JOB_NAMES.KB_VECTOR_SWEEP, kbHandlers.vectorSweep],
     [MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE, kbHandlers.searchLogPurge],
     [
       MAINTENANCE_JOB_NAMES.AGENT_ZOMBIE_RUN_SWEEP,
@@ -517,6 +565,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       (ctx) => {
         const p = extractMaintenancePayload(ctx.envelope.payload);
         return agentWaitDeadlineSweepJob.runOnce({ batchSize: p.batchSize });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.RECOVERY_RECONCILE_SCAN,
+      (ctx) => {
+        const p = extractMaintenancePayload(ctx.envelope.payload);
+        return recoveryScanJob.runOnce({ batchSize: p.batchSize });
       },
     ],
   ]);

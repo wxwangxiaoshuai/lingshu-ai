@@ -5,7 +5,6 @@ import {
   agentThreadRepository,
   agentTurnRepository,
   createDbPool,
-  withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
@@ -20,6 +19,9 @@ describe.skipIf(!testDbUrl)('CHG-03 orphan RUNNING agent_run sweep (PG integrati
   const tenantId = IdFactory.tenant();
   const userId = IdFactory.user();
   const sessionId = IdFactory.session();
+  const threadIdRef = { value: '' };
+  const finishedTurnIdRef = { value: '' };
+  const runningTurnIdRef = { value: '' };
 
   beforeAll(async () => {
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
@@ -59,12 +61,8 @@ describe.skipIf(!testDbUrl)('CHG-03 orphan RUNNING agent_run sweep (PG integrati
         content: '已完成的 Turn',
         fileIds: [],
       });
-      await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
-        turnId: finishedTurn.turnId,
-        fencingToken: 0,
-        targetStatus: 'COMPLETED',
-      });
-
+      threadIdRef.value = finishedTurn.threadId;
+      finishedTurnIdRef.value = finishedTurn.turnId;
       const runningTurn = await agentTurnRepository.intakeMessage(tx, tenantId, {
         sessionId,
         thread,
@@ -76,6 +74,7 @@ describe.skipIf(!testDbUrl)('CHG-03 orphan RUNNING agent_run sweep (PG integrati
         fileIds: [],
       });
 
+      runningTurnIdRef.value = runningTurn.turnId;
       await agentRunRepository.create(tx, tenantId, {
         id: orphanRunId,
         sessionId,
@@ -109,14 +108,28 @@ describe.skipIf(!testDbUrl)('CHG-03 orphan RUNNING agent_run sweep (PG integrati
       });
     });
 
-    // 模拟 runningTurn 处于 RUNNING 租约态
-    await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
-      await agentTurnRepository.claimNextRunnableTurnPlatform(tx, {
-        workerId: 'worker_alive',
-        leaseTtlMs: 30_000,
-        capabilities: [{ agentCode: '*', minStateSchemaVersion: 1, maxStateSchemaVersion: 1 }],
-      });
-    });
+    // 确定性构造 Turn 状态（不依赖全局 claim，避免共享库中其他排队 Turn 干扰）：
+    // finishedTurn -> COMPLETED，runningTurn -> 持有有效租约的 RUNNING
+    const turns = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      agentTurnRepository.listByThread(tx, tenantId, threadIdRef.value as never),
+    );
+    expect(turns.length).toBe(2);
+    const client = await dbHandle.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.is_platform_admin', 'true', true)");
+      await client.query("UPDATE agent_turns SET status = 'COMPLETED', finished_at = now() WHERE tenant_id = $1 AND id = $2", [tenantId, finishedTurnIdRef.value]);
+      await client.query(
+        "UPDATE agent_turns SET status = 'RUNNING', lease_owner = 'worker_alive', lease_expires_at = now() + interval '30 seconds', lease_fencing_token = 1 WHERE tenant_id = $1 AND id = $2",
+        [tenantId, runningTurnIdRef.value],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
 
     const job = createAgentZombieRunSweepJob({ db: dbHandle.db, logger });
     const res = await job.runOnce({ staleThresholdMs: 5 * 60 * 1000 });

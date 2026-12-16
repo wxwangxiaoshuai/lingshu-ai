@@ -259,6 +259,8 @@ function MemberList(props: {
                 <StatusMark tone={member.status === 'ACTIVE' ? 'live' : 'dim'}>
                   {member.status === 'ACTIVE' ? '正常' : '已停用'}
                 </StatusMark>
+                {member.passwordNotice === 'FAILED' && <Text as="div" size="label" tone="warning">旧密码已失效，新密码短信未发出。</Text>}
+                {member.passwordNotice === 'PENDING' && <Text as="div" size="label" tone="warning">密码短信结果待确认</Text>}
               </DirectoryCell>
               <DirectoryCell ops>
                 {member.role === 'tenant_owner' ? (
@@ -298,9 +300,11 @@ function MemberActions(props: {
       <Button type="button" variant="brand-outline" size="sm" disabled={props.frozen} onClick={() => props.onEdit(props.member)}>
         编辑
       </Button>
-      <Button type="button" variant="brand-outline" size="sm" disabled={props.frozen} onClick={() => props.onReset(props.member)}>
-        重置密码
-      </Button>
+      {stopped ? null : (
+        <Button type="button" variant="brand-outline" size="sm" disabled={props.frozen} onClick={() => props.onReset(props.member)}>
+          {props.member.passwordNotice === 'FAILED' ? '再次重置' : '重置密码'}
+        </Button>
+      )}
       {stopped ? (
         <Button
           type="button"

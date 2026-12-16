@@ -183,6 +183,17 @@ describe('商家端订单中心与双形态收银台（AC-03 ~ AC-06）', () => 
     expect(detailSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('人工处置不宣称已开通，刷新只查询原单', async () => {
+    const order = makeOrder({ paymentStatus: 'PAID', fulfillmentStatus: 'MANUAL_RESOLVED' });
+    const read = vi.spyOn(merchantOrderApi, 'getOrderDetail').mockResolvedValue(makeDetail(order));
+    const pay = vi.spyOn(merchantOrderApi, 'initiatePayment');
+    renderMerchant('/cashier/' + order.id);
+    expect(await screen.findByText(/尚未确认权益开通/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '刷新进度' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(pay).not.toHaveBeenCalled();
+  });
+
   it('AC-06: store_manager 只读隐藏支付按钮，store_operator 拦截 403，风控冻结禁用写操作', async () => {
     const unpaid = makeOrder();
     vi.spyOn(merchantOrderApi, 'listOrders').mockResolvedValue({

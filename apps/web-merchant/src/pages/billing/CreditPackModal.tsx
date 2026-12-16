@@ -17,7 +17,7 @@ export interface CreditPackModalProps {
   readonly onOrderCreated: (order: OrderSummaryDto) => void;
 }
 
-/** 商家端能量点加油包选购弹窗（FR-03：阶梯包 + PRO 85 折/大客定制折扣 + 百点单价） */
+/** 商家端能量点加油包选购弹窗（FR-03：阶梯包 + PRO 8.5 折/大客定制折扣 + 百点单价） */
 export function CreditPackModal(props: CreditPackModalProps) {
   const [packs, setPacks] = useState<readonly PublicCatalogSkuDto[]>([]);
   const [loadingPacks, setLoadingPacks] = useState(false);
@@ -29,7 +29,8 @@ export function CreditPackModal(props: CreditPackModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const idemKeyRef = useRef(`sub_pack_${Date.now()}`);
 
-  const parsedQty = Math.min(100, Math.max(1, Number.parseInt(quantityText, 10) || 1));
+  const parsedQty = Number(quantityText);
+  const validQty = Number.isInteger(parsedQty) && parsedQty >= 1 && parsedQty <= 100;
   const discountBps = props.view?.quota.creditPackDiscountBps ?? 10000;
   const hasDiscount = discountBps < 10000;
   const planName = props.view ? PLAN_DISPLAY_NAMES[props.view.subscription.planCode] : '当前方案';
@@ -62,11 +63,13 @@ export function CreditPackModal(props: CreditPackModalProps) {
   }, [props.open]);
 
   useEffect(() => {
-    if (!props.open || !selectedSkuCode) {
+    if (!props.open || !selectedSkuCode || !validQty) {
+      setQuoteLoading(false);
       setQuote(null);
       return;
     }
     idemKeyRef.current = `sub_pack_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    setQuote(null);
     setQuoteLoading(true);
     setError(null);
     let cancelled = false;
@@ -87,10 +90,10 @@ export function CreditPackModal(props: CreditPackModalProps) {
     return () => {
       cancelled = true;
     };
-  }, [props.open, selectedSkuCode, parsedQty]);
+  }, [props.open, selectedSkuCode, parsedQty, validQty]);
 
   async function handleConfirm() {
-    if (!selectedSkuCode || !quote || submitting) return;
+    if (!selectedSkuCode || !validQty || !quote || quoteLoading || submitting) return;
     setSubmitting(true);
     try {
       const res = await merchantSubscriptionApi.createPurchaseOrder({
@@ -137,7 +140,7 @@ export function CreditPackModal(props: CreditPackModalProps) {
             variant="primary"
             size="lg"
             loading={submitting}
-            disabled={!quote || quoteLoading}
+            disabled={!quote || !validQty || quoteLoading || submitting}
             onClick={() => void handleConfirm()}
           >
             确认并去支付
@@ -148,7 +151,7 @@ export function CreditPackModal(props: CreditPackModalProps) {
       <div className="space-y-5">
         <BillingShopTitle
           title="为数字员工补充能量"
-          description={`全门店共享 · 有效期 12 个月 · ${hasDiscount ? `当前套餐享 ${discountBps % 100 === 0 ? discountBps / 100 : (discountBps / 1000).toFixed(1)} 折` : '一次购买，按需使用'}`}
+          description={`全门店共享 · 有效期 12 个月 · ${hasDiscount ? `当前套餐享 ${discountBps / 1000} 折` : '一次购买，按需使用'}`}
         />
 
         {loadingPacks ? (
@@ -164,7 +167,7 @@ export function CreditPackModal(props: CreditPackModalProps) {
               const points = sku.payload.grantPoints ?? 0;
               const listMicros = sku.basePriceMicros ?? 0;
               const discountedMicros = hasDiscount
-                ? Math.round((listMicros * discountBps) / 10000)
+                ? Number((BigInt(listMicros) * BigInt(discountBps) + 9999n) / 10000n)
                 : listMicros;
               const per100PointsMicros = points > 0 ? Math.round((discountedMicros * 100) / points) : 0;
               const coinCount = (Math.min(3, Math.max(1, index + 1)) as 1 | 2 | 3);
@@ -173,6 +176,7 @@ export function CreditPackModal(props: CreditPackModalProps) {
                 <BillingOfferCard
                   key={sku.skuCode}
                   packs
+                  disabled={submitting}
                   name={`${points.toLocaleString()} 点`}
                   description={per100PointsMicros > 0 ? `每 100 点约 ¥${microsToYuanString(per100PointsMicros)}` : sku.description}
                   tint={index === 0 ? 'blue' : index === 1 ? 'teal' : 'gold'}
@@ -193,6 +197,7 @@ export function CreditPackModal(props: CreditPackModalProps) {
             <div className="w-36">
               <TextInput
                 {...control}
+                disabled={submitting}
                 type="number"
                 min={1}
                 max={100}
@@ -203,7 +208,9 @@ export function CreditPackModal(props: CreditPackModalProps) {
           )}
         </FormField>
 
-        {quoteLoading ? (
+        {!validQty ? (
+          <Text tone="muted" role="status">请输入 1 至 100 之间的整数</Text>
+        ) : quoteLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : error ? (
           <InlineCallout tone="error">{error}</InlineCallout>

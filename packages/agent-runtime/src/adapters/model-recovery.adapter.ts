@@ -45,7 +45,7 @@ export function createModelRecoveryAdapter(deps: ModelRecoveryAdapterDeps): LlmR
         modelInvocationLogRepository.findLatestByIdempotencyKey(tx, tenantId, idempotencyKey),
       );
       if (!row) {
-        return { state: 'NOT_COMPLETED', unsettledHoldId: null };
+        return { state: 'NOT_COMPLETED', unsettledHoldId: null, dispatched: false };
       }
 
       if (row.status === 'SUCCEEDED') {
@@ -59,12 +59,12 @@ export function createModelRecoveryAdapter(deps: ModelRecoveryAdapterDeps): LlmR
         }
       }
 
-      // 未完成且尚未生成 ledgerId 结算时，回传可能滞留的活跃 holdId 供恢复器安全释放
+      // 已产生调用日志即视为已派发；未完成且尚未生成 ledgerId 结算时回传 holdId 供恢复器转入待核
       const unsettledHoldId = row.holdId && !row.ledgerId ? row.holdId : null;
-      return { state: 'NOT_COMPLETED', unsettledHoldId };
+      return { state: 'NOT_COMPLETED', unsettledHoldId, dispatched: true };
     },
 
-    async releaseStaleHold(ctx: TenantContext, holdId: string, reason: string): Promise<void> {
+    async markStaleHoldUnknown(ctx: TenantContext, holdId: string, reason: string): Promise<void> {
       if (!deps.releaseHold) return;
       try {
         await deps.releaseHold(ctx, holdId, reason);

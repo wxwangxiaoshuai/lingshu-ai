@@ -31,6 +31,7 @@ import {
 } from '@lingshu/db';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import { acquireKbIngestSlot, type KbIngestSlotLease } from './kb-ingest-concurrency.js';
+import { switchReadyKbIndex } from './kb-reindex-switch.js';
 
 export interface KbReindexServiceDeps {
   readonly db: LingShuDb;
@@ -56,6 +57,22 @@ function isReindexActiveConflict(err: unknown): boolean {
   const code = rec.code ?? rec.cause?.code;
   const constraint = rec.constraint ?? rec.cause?.constraint;
   return code === '23505' && constraint === 'uq_kb_reindex_jobs_active';
+}
+
+async function enqueueRetiredIndexCleanup(
+  jobQueue: JobQueuePort,
+  traceId: TraceId,
+  { tenantId, kbId }: KbReindexJobPayload,
+  targetIndexVersion: number,
+): Promise<void> {
+  const payload: KbCleanupDeletedJobPayload = { tenantId, kbId, obsoleteIndexVersionBelow: targetIndexVersion };
+  await jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, {
+    traceId,
+    tenantId,
+    idempotencyKey: `kb_cleanup_idx:${kbId}:below_${targetIndexVersion}`,
+    triggerSource: 'event',
+    payload,
+  });
 }
 
 /**
@@ -165,7 +182,10 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
       const job = await withTenantTransaction(deps.db, tenantId, (tx) =>
         kbRepository.findReindexJobById(tx, tenantId, reindexJobId),
       );
-      if (!job || job.status === 'COMPLETED' || job.status === 'FAILED') return;
+      if (!job || job.kbId !== kbId || job.status === 'FAILED') return;
+      const enqueueCleanup = () => enqueueRetiredIndexCleanup(deps.jobQueue, traceId, payload, job.targetIndexVersion);
+      // 切换已经提交时，重试只补投清理，无需重新获取向量化配额。
+      if (job.status === 'COMPLETED') return enqueueCleanup();
 
       // 租户级 Re-index 纳入 kb_ingest 并发池，防止大库重建挤占租户正常入库资源（FR-09 / FR-13）
       let lease: KbIngestSlotLease | undefined;
@@ -197,21 +217,20 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
         };
 
         let processed = job.processedChunks;
-        try {
-          // 1) 分批拉取尚未生成 targetIndexVersion 向量的子块并向量化
-          const processBatchLoop = async () => {
-            while (true) {
-              const batch = await withTenantTransaction(deps.db, tenantId, (tx) =>
-                kbDocumentRepository.listMissingVectorChildrenBatch(tx, tenantId, kbId, job.targetIndexVersion, 64),
-              );
-              if (batch.length === 0) break;
+        // 1) 分批拉取尚未生成目标索引向量的子块并向量化。
+        const processBatchLoop = async () => {
+          while (true) {
+            const batch = await withTenantTransaction(deps.db, tenantId, (tx) =>
+              kbDocumentRepository.listMissingVectorChildrenBatch(tx, tenantId, kbId, job.targetIndexVersion, 64),
+            );
+            if (batch.length === 0) break;
 
-              const embRes = await deps.modelRuntime.embedding.embedBatch(embedCtx, {
-                target: resolveReindexEmbeddingTarget(job.targetModelKey),
-                idempotencyKey: `kb_reindex:${reindexJobId}:batch:${processed}:${batch[0]!.id}`,
-                texts: batch.map((c) => c.content),
-                dimensions: job.targetDimensions,
-              });
+            const embRes = await deps.modelRuntime.embedding.embedBatch(embedCtx, {
+              target: resolveReindexEmbeddingTarget(job.targetModelKey),
+              idempotencyKey: `kb_reindex:${reindexJobId}:batch:${processed}:${batch[0]!.id}`,
+              texts: batch.map((c) => c.content),
+              dimensions: job.targetDimensions,
+            });
 
             await withTenantTransaction(deps.db, tenantId, async (tx) => {
               await kbDocumentRepository.insertChunkVectors(
@@ -243,33 +262,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
         // 2) 收尾 catch-up 与 FOR UPDATE 原子翻切（最多 2 轮差集补扫防并发入库遗漏）
         let switched = false;
         for (let round = 0; round < 3; round++) {
-          const needsMore = await withTenantTransaction(deps.db, tenantId, async (tx) => {
-            const lockedKb = await kbRepository.findByIdForUpdate(tx, tenantId, kbId);
-            if (!lockedKb) {
-              throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库已被删除' });
-            }
-            const remaining = await kbDocumentRepository.listMissingVectorChildrenBatch(
-              tx,
-              tenantId,
-              kbId,
-              job.targetIndexVersion,
-              1,
-            );
-            if (remaining.length > 0) return true;
-
-            await kbRepository.update(tx, tenantId, kbId, {
-              activeIndexVersion: job.targetIndexVersion,
-              embeddingModelKey: job.targetModelKey,
-              embeddingDimensions: job.targetDimensions,
-            });
-            await kbRepository.updateReindexJob(tx, tenantId, reindexJobId, {
-              status: 'COMPLETED',
-              processedChunks: processed,
-              totalChunks: processed,
-              completedAt: new Date(),
-            });
-            return false;
-          });
+          const needsMore = await switchReadyKbIndex(deps.db, payload, job, processed);
 
           if (!needsMore) {
             switched = true;
@@ -281,20 +274,6 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
         if (!switched) {
           throw AppError.internal('Re-index 收尾并发增量持续涌入，请稍后重试');
         }
-
-        // 3) 投递异步清理旧索引版本向量
-        const cleanupPayload: KbCleanupDeletedJobPayload = {
-          tenantId,
-          kbId,
-          obsoleteIndexVersionBelow: job.targetIndexVersion,
-        };
-        await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, {
-          traceId,
-          tenantId,
-          idempotencyKey: `kb_cleanup_idx:${kbId}:below_${job.targetIndexVersion}`,
-          triggerSource: 'event',
-          payload: cleanupPayload,
-        });
       } catch (err) {
         const msg = err instanceof Error ? err.message.slice(0, 240) : '向量重建失败';
         await withTenantTransaction(deps.db, tenantId, (tx) =>
@@ -306,10 +285,11 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
         );
         deps.logger.error({ traceId, tenantId, kbId, reindexJobId, err }, '知识库 Re-index 执行失败（旧版零中断）');
         throw err;
-      }
       } finally {
         await lease?.release();
       }
+      // 清理投递失败由队列重试，已提交的切换状态继续作为补投依据。
+      await enqueueCleanup();
     },
   };
 }

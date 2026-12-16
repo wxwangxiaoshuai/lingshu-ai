@@ -266,6 +266,8 @@ export interface RevokeBySourceInput {
   readonly idempotencyKey: string;
   readonly tx?: CreditTxHandle;
   readonly meta?: Record<string, unknown>;
+  /** 只回收这些桶。传入空数组表示本次不回收；不传则仍按整批来源回收 */
+  readonly onlyBucketIds?: readonly BucketId[];
 }
 
 export interface RevokeBySourceResult {

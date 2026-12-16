@@ -13,7 +13,7 @@ import {
   type AuthIdentityTenant,
   type AuthIdentityUser,
 } from '../../infra/session/auth-identity.js';
-import { hashPassword, isStrongPassword, verifyPassword } from '../../infra/security/password.js';
+import { credentialVersion, hashPassword, isStrongPassword, verifyPassword } from '../../infra/security/password.js';
 import type { SessionRecord, SessionStorePort } from '../../infra/session/session.store.js';
 import { maskMobile } from '../../infra/sms/sms.port.js';
 import type { SmsService } from '../../infra/sms/sms.service.js';
@@ -42,6 +42,7 @@ export function createAuthService(deps: {
 
     const session = await deps.sessionStore.createSession({
       scope: 'merchant',
+      credentialVersion: credentialVersion(user.passwordHash),
       userId: user.id,
       tenantId: tenant.id,
       role: user.role,
@@ -122,6 +123,7 @@ export function createAuthService(deps: {
 
       const session = await deps.sessionStore.createSession({
         scope: 'merchant',
+        credentialVersion: credentialVersion(user.passwordHash),
         userId: user.id,
         tenantId: tenant.id,
         role: user.role,

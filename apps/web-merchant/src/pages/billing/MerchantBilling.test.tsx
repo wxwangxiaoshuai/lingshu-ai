@@ -142,7 +142,8 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
         expect.objectContaining({ expiringWithinDays: 7, status: 'ACTIVE' }),
       );
     });
-    // P1-03：顶部活跃积分桶构成图不因表格筛选为空而失真（环形占比）
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '积分趋势' }));
+    // P1-03：活跃积分桶构成图不因表格筛选为空而失真（环形占比）
     expect(screen.getByRole('img', { name: /活跃积分桶构成/ })).toBeTruthy();
     expect(screen.getByText('1,200')).toBeTruthy();
   });
@@ -154,8 +155,8 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
     });
 
     const ledgerTab = screen.getByRole('tab', { name: '变动流水' });
-    fireEvent.mouseDown(ledgerTab);
-    fireEvent.click(ledgerTab);
+    expect(ledgerTab.getAttribute('aria-selected')).toBe('true');
+
     await waitFor(() => {
       expect(screen.getByText('AI 图文与脚本生成')).toBeTruthy();
     });
@@ -266,6 +267,9 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
     await waitFor(() => {
       expect(screen.getByText('轻量获客组')).toBeTruthy();
       expect(screen.getByRole('region', { name: '轻量获客组' })).toBeTruthy();
+    });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '积分构成' }));
+    await waitFor(() => {
       expect(screen.getByText('上期结转 · 优先消耗')).toBeTruthy();
       expect(screen.getAllByText(/结转 50%/).length).toBeGreaterThanOrEqual(1);
     });

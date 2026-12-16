@@ -1,7 +1,7 @@
 /* 订阅账本舞台：对齐 957 billing.html。色值只引用 tokens 语义变量。 */
 
 .billing-hero {
-  padding: 18px 22px 15px;
+  padding: 14px 18px 12px;
   border-radius: var(--radius-xl);
   background:
     radial-gradient(ellipse at 68% 0%, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent 50%),
@@ -83,8 +83,8 @@
 .billing-benefits {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 15px;
-  padding-top: 12px;
+  margin-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--color-brand) 12%, var(--color-hairline));
   gap: 9px;
 }
@@ -110,7 +110,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 9px;
-  margin: 22px 0 10px;
+  margin: 12px 0 6px;
 }
 
 .billing-ledger-bar h2 {
@@ -126,7 +126,7 @@
 .billing-money {
   align-items: stretch;
   gap: 22px;
-  padding: 5px 0 16px;
+  padding: 0 0 10px;
   border-bottom: 1px solid var(--color-hairline);
 }
 
@@ -423,7 +423,10 @@
 }
 
 .billing-offer-price small {
-  font: 400 var(--text-label) / 1.4 inherit;
+  font-family: inherit;
+  font-size: var(--text-label);
+  font-weight: 400;
+  line-height: 1.4;
   letter-spacing: 0;
   color: var(--color-content-muted);
 }
@@ -470,6 +473,7 @@
 }
 
 .billing-shop-buy {
+  width: 100%;
   gap: 16px;
   padding: 18px 0 0;
   margin-top: 18px;
@@ -492,6 +496,29 @@
   font: 600 24px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   color: var(--color-brand-action);
   font-variant-numeric: tabular-nums;
+}
+
+/* 计费周期切换时预留服务期、金额和折扣文案的空间，避免弹窗重新居中。 */
+.billing-shop-body:has(.billing-plan-grid) {
+  scrollbar-gutter: stable both-edges;
+}
+
+.billing-plan-grid .billing-offer-desc {
+  max-width: calc(100% - 64px);
+}
+
+.billing-plan-grid .billing-offer:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (min-width: 681px) {
+  .billing-shop-dialog:has(.billing-plan-grid) {
+    height: min(790px, calc(100dvh - 2rem));
+  }
+  .billing-shop-dialog:has(.billing-plan-grid) .billing-shop-buy > div:nth-child(2) {
+    min-width: 9ch;
+  }
 }
 
 .billing-coins {

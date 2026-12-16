@@ -3,6 +3,7 @@ import {
   assertValidSubscriptionTransition,
   buildTenantEntitlementsSnapshot,
 } from '@lingshu/billing';
+import { subscriptionSegmentRepository as segRepo } from '@lingshu/db';
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
   IdFactory,
@@ -38,6 +39,17 @@ const GRACE_PERIOD_DAYS = 7;
 const ARCHIVE_AFTER_FROZEN_DAYS = 90;
 const CARRYOVER_SCAN_WINDOW_DAYS = 35;
 
+// 全平台任务只能使用真实时间。指定业务时间时必须显式绑定租户，防止时间快进误改其他订阅。
+type JobScope = { readonly now: Date; readonly tenantIds: readonly TenantId[] };
+
+function jobWindow(scope?: JobScope) {
+  if (scope === undefined) return { now: new Date(), tenantIds: undefined };
+  if (!Array.isArray(scope?.tenantIds) || !scope.tenantIds.length || !Number.isFinite(scope.now?.getTime())) {
+    throw new Error('指定订阅任务时间时必须提供有效时间与租户范围');
+  }
+  return { now: scope.now, tenantIds: [...new Set(scope.tenantIds)] };
+}
+
 function groupBucketsByTenant(buckets: readonly CreditBucketEntity[]): Map<TenantId, CreditBucketEntity[]> {
   const map = new Map<TenantId, CreditBucketEntity[]>();
   for (const b of buckets) {
@@ -55,7 +67,8 @@ function groupBucketsByTenant(buckets: readonly CreditBucketEntity[]): Map<Tenan
  */
 export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsDeps) {
   /** 按月发分与提前续费到期发分守护任务 */
-  async function runMonthlyGrantJob(now: Date = new Date()) {
+  async function runMonthlyGrantJob(scope?: JobScope) {
+    const { now, tenantIds: scopeIds } = jobWindow(scope);
     const traceId = IdFactory.trace();
     const handle = await deps.lock.acquire({
       target: { scope: 'system', resource: 'subscription:job:monthly_grant' },
@@ -68,8 +81,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
     }
 
     try {
-      const dueItems = await deps.subStore.listDueCreditScheduleTenantsPlatform(now, 200);
-      const tenantIds = [...new Set(dueItems.map((i) => i.tenantId))];
+      const dueItems = scopeIds ? [] : await deps.subStore.listDueCreditScheduleTenantsPlatform(now, 200);
+      const tenantIds = scopeIds ?? [...new Set(dueItems.map((i) => i.tenantId))];
       let grantedCount = 0;
       let skippedCount = 0;
       let failedCount = 0;
@@ -84,6 +97,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
               skippedCount += schedules.length;
               return;
             }
+            // 退款已受理的订单暂停发分，恢复或失败后再按原计划补一次
+            const pausedOrders = new Set(await segRepo.listPausedOrderIds(tx, tenantId));
 
             const ctx: TenantContext = {
               traceId,
@@ -93,6 +108,10 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
             };
 
             for (const sched of schedules) {
+              if (pausedOrders.has(sched.sourceOrderId)) {
+                skippedCount += 1;
+                continue;
+              }
               const grantRes = await deps.creditService.grantCredits(ctx, {
                 tx,
                 now,
@@ -138,7 +157,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
    * 3. 统一以 EXPIRE 流水 abs(deltaPoints) 为权威过期余量，彻底免疫 995 惰性过期抢先清零竞态
    * 4. 事务内先锁 subscriptions 再按 carryoverRateBps 发放单周期结转桶（有效期 min(30天, 1自然月)-1秒，继承 sourceRefId）
    */
-  async function runCreditCarryoverJob(now: Date = new Date()) {
+  async function runCreditCarryoverJob(scope?: JobScope) {
+    const { now, tenantIds: scopeIds } = jobWindow(scope);
     const traceId = IdFactory.trace();
     const handle = await deps.lock.acquire({
       target: { scope: 'system', resource: 'subscription:job:credit_carryover' },
@@ -152,6 +172,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
 
     try {
       const candidates = await deps.creditQueryPort.listExpiredBucketsBySourcePlatform({
+        ...(scopeIds ? { tenantIds: scopeIds } : {}),
         sourceDomain: SUBSCRIPTION_BIZ_DOMAIN,
         sourceType: 'PLAN_MONTHLY_GRANT',
         expiredAfter: addDays(now, -CARRYOVER_SCAN_WINDOW_DAYS),
@@ -159,7 +180,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
         excludeMetaFlag: 'isCarryover',
         limit: 500,
       });
-      const byTenant = groupBucketsByTenant(candidates);
+      const allowed = scopeIds && new Set(scopeIds);
+      const byTenant = groupBucketsByTenant(allowed ? candidates.filter(b => allowed.has(b.tenantId)) : candidates);
       let grantedCount = 0;
       let skippedCount = 0;
       let failedCount = 0;
@@ -284,7 +306,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
   }
 
   /** FR-CHG-03 / BR-09：预约降级生效日无损自动切换（绝不冻结门店、绝不禁用子账号、绝不踢会话） */
-  async function runDowngradeSwitchJob(now: Date = new Date()) {
+  async function runDowngradeSwitchJob(scope?: JobScope) {
+    const { now, tenantIds: scopeIds } = jobWindow(scope);
     const traceId = IdFactory.trace();
     const handle = await deps.lock.acquire({
       target: { scope: 'system', resource: 'subscription:job:downgrade_switch' },
@@ -297,7 +320,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
     }
 
     try {
-      const tenantIds = await deps.subStore.listDueDowngradeTenantsPlatform(now, 200);
+      const tenantIds = scopeIds ?? await deps.subStore.listDueDowngradeTenantsPlatform(now, 200);
       let switchedCount = 0;
       let failedCount = 0;
 
@@ -367,7 +390,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
   }
 
   /** 体验期直转冻结、正式订阅宽限→冻结→90天冷归档守护任务 */
-  async function runLifecycleExpiryJob(now: Date = new Date()) {
+  async function runLifecycleExpiryJob(scope?: JobScope) {
+    const { now, tenantIds: scopeIds } = jobWindow(scope);
     const traceId = IdFactory.trace();
     const handle = await deps.lock.acquire({
       target: { scope: 'system', resource: 'subscription:job:lifecycle_expiry' },
@@ -381,7 +405,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
 
     try {
       const archiveCutoff = addDays(now, -ARCHIVE_AFTER_FROZEN_DAYS);
-      const tenantIds = await deps.subStore.listDueLifecycleTenantsPlatform(now, archiveCutoff, 200);
+      const tenantIds = scopeIds ?? await deps.subStore.listDueLifecycleTenantsPlatform(now, archiveCutoff, 200);
       let transitionedCount = 0;
       let failedCount = 0;
 

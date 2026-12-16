@@ -25,6 +25,9 @@ export interface NarrowPricingService {
 }
 
 export interface NarrowMeteringService {
+  bindModelDispatch(ctx: TenantContext, input: { holdId: HoldId; actionId: string }): Promise<boolean>;
+  markFeeUnknown(ctx: TenantContext, input: { holdId: HoldId; kind: 'model'; actionId: string }): Promise<boolean>;
+
   estimateAndHold(
     ctx: TenantContext,
     input: {
@@ -80,6 +83,14 @@ export function createModelBillingAdapter(deps: {
   readonly calculateUsageMetering: CalculateUsageMeteringFn;
 }): ModelBillingPort {
   return {
+    bindModelDispatch: (ctx, input) => deps.meteringService.bindModelDispatch(ctx, {
+      holdId: input.holdId as HoldId, actionId: input.actionId,
+    }),
+
+    markInterrupted: (ctx, input) => deps.meteringService.markFeeUnknown(ctx, {
+      holdId: input.holdId as HoldId, actionId: input.actionId, kind: 'model',
+    }),
+
     async getActiveMeterPolicy(meterKey) {
       try {
         const meter = await deps.pricingService.getActiveMeterByKey(meterKey);

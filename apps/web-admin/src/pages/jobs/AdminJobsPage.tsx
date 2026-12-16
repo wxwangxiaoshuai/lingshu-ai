@@ -1,3 +1,4 @@
+import { RecoveryTab } from './RecoveryTab';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { JOB_QUEUE_LABELS, type JobQueueName, type QueueOverviewDto } from '@lingshu/shared';
@@ -20,7 +21,7 @@ import { QueueOverviewCards } from './QueueOverviewCards';
 import { SchedulersTab } from './SchedulersTab';
 import { usePolling, type PollingIntervalMs } from './use-polling';
 
-type JobsTabKey = 'queues' | 'schedulers' | 'dlq';
+type JobsTabKey = 'queues' | 'schedulers' | 'dlq' | 'recovery';
 
 const POLL_OPTIONS = [
   { value: '0', label: '自动轮询：关闭' },
@@ -180,6 +181,7 @@ export function AdminJobsPage() {
             items={[
               { value: 'queues', label: '队列与任务' },
               { value: 'schedulers', label: '定时守护任务' },
+              { value: 'recovery', label: '异常待办' },
               {
                 value: 'dlq',
                 label: totalDlq > 0 ? `死信队列（${totalDlq}）` : '死信队列',
@@ -211,6 +213,7 @@ export function AdminJobsPage() {
             />
           ) : null}
 
+          {activeTab === 'recovery' && <RecoveryTab manage={canManageJobs} tick={refreshTick} />}
           {activeTab === 'dlq' ? (
             <DlqTab
               canManageJobs={canManageJobs}

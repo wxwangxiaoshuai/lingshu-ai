@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>灵枢 AI · 订单与经营任务</title>
+<link rel="stylesheet" href="../../../_ui/base.css">
+<link rel="stylesheet" href="../../../../docs/design/fonts/harmonyos-sans-sc.css">
+<style>
+body{font-family:"HarmonyOS Sans SC",sans-serif;font-variant-numeric:tabular-nums;padding-bottom:140px}
+header,.line,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{background:white;padding:16px 4%;border-bottom:1px solid var(--hairline)}
+header b{color:var(--brand-action);font-size:18px}main{max-width:760px;margin:5vh auto;padding:0 16px}
+section,dialog{padding:26px}h1{margin:12px 0 20px;font-size:22px}h2{font-size:17px;margin:0 0 14px}
+.line{padding:12px 0;border-bottom:1px solid var(--hairline)}.line span{color:var(--muted)}strong{text-align:right;font-weight:500}
+p{line-height:1.8}footer{justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+dialog{width:min(520px,94vw);border:none;border-radius:16px;box-shadow:var(--shadow-3);color:inherit}
+dialog::backdrop{background:rgba(31,35,41,.32)}.total{background:var(--workspace);border-radius:12px;padding:18px;margin:16px 0}
+.total b{font-size:28px;display:block;color:var(--brand-action)}.field{margin-top:14px}
+summary{cursor:pointer;color:var(--brand-action)}:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+.proto-bar{max-height:24vh;overflow:auto}.proto-bar button{height:30px}.proto-bar button:focus-visible{outline-color:white}
+@media(max-width:540px){section{padding:16px}body{padding-bottom:26vh}.line{flex-wrap:wrap}header{font-size:12px}}
+</style>
+<header><b>灵枢 AI</b><span id="org"></span></header>
+<main><div id="crumb" class="muted"></div><h1 id="title" tabindex="-1"></h1>
+<section class="canvas-card" id="card"></section><p role="status" id="msg"></p></main>
+<nav class="proto-bar" aria-label="原型状态"><span>静态演示，未接真实接口</span></nav>
+<dialog aria-labelledby="ask"><h2 id="ask"></h2><p id="info"></p><footer><button class="btn" autofocus onclick="box.close()">取消</button><button class="btn primary" id="ok"></button></footer></dialog>
+<script>
+const $=id=>document.getElementById(id),box=document.querySelector('dialog'),bar=document.querySelector('nav')
+const row=(a,b)=>'<div class="line"><span>'+a+'</span><strong>'+b+'</strong></div>'
+const tip=t=>'<p class="banner warn">'+t+'</p>'
+const btn=(t,k)=>'<button class="btn primary" data-to="'+k+'">'+t+'</button>'
+const more=(a,b)=>'<details><summary>'+a+'</summary><p>'+b+'</p></details>'
+const plan=row('轻量获客组 · 年付','¥1,910.40')+row('原服务期','2026-11-01 至 2027-11-01')
+const quote=plan+row('保留至第三个服务月结束','2027-02-01 00:00')+row('前三月费用 · 季付封顶','− ¥537.30')+row('额外赠分已用 0 / 15,000','¥0.00')+'<div class="total">预计原路退回<b>¥1,373.10</b>退订后转只读，取消后续 9 期发分，收回本单未用积分。独立加油包保留。</div>'
+let period=0,reduce=false,adjust=0,base=137310,cut='',savedValue='',existing=null
+const money=n=>'¥'+(n/100).toLocaleString('zh-CN',{minimumFractionDigits:2})
+function form(v){
+ cut=period?'2027-03-01 00:00':'2027-02-01 00:00'
+ base=(period?117410:137310)-adjust
+ return '<label class="field">退订时间<select class="input" id="period"><option>第三个服务月末</option><option '+(period?'selected':'')+'>第四个服务月末</option></select></label>'+
+ quote.replace('第三个服务月结束','服务月结束').replace('2027-02-01 00:00',cut).replace('前三月费用 · 季付封顶',period?'前四月费用':'前三月费用 · 季付封顶').replace('537.30',period?'736.30':'537.30').replace('¥1,373.10',money(base)).replace('9 期',period?'8 期':'9 期').replace('已用 0 /',adjust?'已用 7,500 /':'已用 0 /').replace('¥0.00',money(adjust))+
+ '<p><label><input type="checkbox" id="reduce" '+(reduce?'checked':'')+'> 允许退款金额减少</label></p>'+
+ (reduce?'<label class="field">最低可退金额（元）<input id="floor" class="input" inputmode="decimal" aria-describedby="error" value="'+v+'"></label><div id="error" role="alert" class="err-text"></div><p id="gap" role="status"></p>':'<p>仅退款金额不减少时自动办理。</p>')+tip('到期金额低于约定或权益范围变化时，将保留服务并重新核对。')+btn('核对预约','预约确认')
+}
+const chat='<h2>经营总管家</h2><p>滨江店冬季双人套餐为 268 元，含两份主菜和</p>'+tip('回答中断，已保留收到的内容。')
+const views={
+'试算':['预约退订',()=>form('1300.00')],
+'校验':['预约退订',()=>form('1400.00')],
+'已预约':['已预约退订',()=>plan+row('复核时间',existing.cut)+row('最低可退金额',existing.saved)+btn('修改预约','修改')+btn('取消预约','撤销')],
+'待复核':['服务已保留',()=>row('最低可退金额','¥1,300.00')+row('当前可退','¥1,273.60')+tip('额外赠分已使用 7,500 点，未发起退款。')+more('查看差异','赠分抵扣 ¥99.50。请与商家重新确认金额及终止时间。')+btn('重新试算','复算')],
+'联合退款':['关联订单退订',()=>more('查看关联原因','月付实付 ¥300.00，其中 ¥150.00 抵扣年付。年付新增实付 ¥2,850.00，两笔共同构成当前服务。')+row('月付抵扣部分','¥120.00')+row('年付新增实付部分','¥2,280.00')+row('合计原路退回','¥2,400.00')+tip('终止两笔关联服务，收回剩余积分。已退资金无法撤回。')+btn('核对退款','退款确认')],
+'部分成功':['退款进度',()=>row('年付订单 · 已退','¥2,280.00')+row('月付订单 · 结果待确认','¥120.00')+tip('正在核对原支付渠道，共享权益待核算。')+btn('查询结果','查单')],
+'补办':['退款详情',()=>row('原路退款 · 12 月 15 日 10:00','¥1,711.40')+tip('钱已退回，套餐权益待处理。')+row('待回收本单积分','15,000 点')+btn('补办权益','补办确认')],
+'已完成':['退款详情',()=>row('已退回','¥1,711.40')+row('已回收','15,000 点')+row('订阅','只读 · 后续发分已取消')],
+'加载':['订单详情',()=>'<p role="status">正在核对订单与积分…</p><button disabled class="btn">核对退款</button>'],
+'空态':['待处理订单',()=>'<p>当前没有待处理的订单。</p>'],
+'无权限':['订单详情',()=>'<p>当前账号无权处理退款，请联系订单管理员。</p>'],
+'零可退':['退订试算',()=>row('本单可退','¥0.00')+'<p>已使用服务达到订单实付金额，服务将保留至原到期日。</p>'],
+'对账':['待处理订单',()=>row('已付款待开通 · 最久 18 分钟','2 笔')+row('已退款待回收 · 最久 12 分钟','1 笔')+row('失败仍扣积分','0 次')+row('已完成待结算','2 次')+row('冻结超时','0 次')+row('文档排队超时 / 旧版待清理','1 / 2')+row('月赠逾期','0 家')+btn('查看待回收订单','补办')+btn('查看异常列表','异常列表')],
+'立即退订':['标准退款',()=>row('轻量获客组 · 年付实付','¥1,910.40')+row('已用一个月','− ¥199.00')+row('原路退回','¥1,711.40')+tip('受理后暂停套餐执行及本单积分使用。失败恢复并补足停用时长。')+btn('核对退款','退单')],
+'客诉折让':['客诉折让',()=>row('青禾餐饮 · 轻量获客组','¥1,910.40')+row('原因','服务延迟补偿')+row('本次折让','¥100.00')+tip('保留服务、积分与发放计划。')+btn('核对折让','折让')],
+'撤销升档':['撤销最近一次升档',()=>row('升级补差 · 剩余 15 / 20 天','¥200.00')+row('原路退回','¥150.00')+tip('恢复轻量获客组，收回升级增量，原到期日不变。')+btn('核对撤销','降回')],
+'重排':['退回中间续费',()=>row('撤销二月续费','¥199.00')+row('三月服务开始','03-01 → 02-01')+row('四月服务开始','04-01 → 03-01')+row('服务截止','05-01 → 04-01')+btn('核对重排','移期')],
+'异常列表':['待核查事项',()=>row('青禾餐饮 · 已执行待结算','12 点')+row('等待 18 分钟','计费管理员')+btn('接管异常','接管')],
+'接管':['费用核查',()=>row('青禾餐饮 · 回复已发出','待结算 12 点')+row('处理人','当前管理员')+tip('发送已确认，原流水尚未扣费。只补费用，不再次发送。')+btn('补办结算','结算')],
+'复核':['核对处理结果',()=>row('发送回执','1 次')+row('实际扣费','12 点 · 1 笔')+btn('复核关闭','关闭')],
+'购买':['确认年付',()=>plan+'<p>提前退订按购买时月价累计，每个服务季度以季付价为上限。当月按时间和基础积分使用比例较高者计算。已用额外赠分按购买时月价乘以已用赠分占一个月基础积分的比例抵扣。</p>'+more('查看退款规则','月价 ¥199.00，季付上限 ¥537.30。每月基础 15,000 点，额外赠送 15,000 点。')],
+'退款凭证':['订单详情 · 退款到账',()=>row('轻量获客组 · 实付','¥1,910.40')+row('已用服务费','¥199.00')+row('赠分抵扣 / 此前已退','¥0.00 / ¥0.00')+row('原支付渠道 · 已到账','¥1,711.40')+row('申请 / 本单服务截止','12 月 15 日 10:00')+row('完成 / 回收积分','10:15 · 15,000 点')+row('后购套餐生效及首期发分','12 月 15 日 10:00')+row('下次发分','1 月 15 日 10:00')],
+'商家预约':['订单详情 · 已预约',()=>plan+row('复核时间','2027-02-01 00:00')+row('最低可退','¥1,300.00')+tip('到期金额低于约定或权益范围变化时，将保留服务并重新核对。')],
+'待结算':['滨江店 · 回复已发送',()=>row('发送时间','10:00')+tip('费用待确认，无需再次发送。')],
+'中断':['滨江店 · 顾客回复',()=>chat+row('本次模型调用','已扣 12 点')+'<p>继续生成将按实际用量计费。</p>'+btn('继续生成','继续')],
+'核对中':['滨江店 · 顾客回复',()=>chat+'<p>用量待确认，最晚于12 月 16 日 10:00完成核对。</p>'+more('查看费用','本次冻结 30 点。核实后按实际用量结算。')+'<p>继续生成将按实际用量计费。</p>'+btn('继续生成','继续')],
+'超时':['滨江店 · 顾客回复',()=>chat+'<p>未能核实用量，已解除冻结，本次模型调用不扣积分。</p>'+more('查看费用','模型 0 点，已完成的工具调用 5 点。')+'<p>继续生成将按实际用量计费。</p>'+btn('继续生成','继续')],
+'外发':['滨江店 · 发送回复',()=>tip('暂时无法确认是否已发送，请先查询结果。')+btn('查询结果','查询外发')],
+'执行失败':['滨江店 · 发送回复',()=>tip('发送失败，本次未扣积分。')+row('冻结积分','已释放')+more('查看费用','本次工具调用 0 点。')],
+'积分异常':['滨江店 · 发送回复',()=>tip('暂时无法确认积分，本次未执行。')+btn('重新检查','检查')],
+'知识库':['滨江店 · 冬季价目表',()=>'<span class="pill ok">可检索</span><p>新版已可用，费用待确认。</p>'+row('双人套餐 · 第 2 版','¥268.00')+more('查看版本','12 月 15 日 09:30 生效。可正常查询。')],
+'开通':['订阅进度',()=>plan+'<p>已付款，正在开通。</p>'+btn('刷新进度','刷新')],
+'核验失败':['企业认证',()=>tip('暂时无法确认认证结果。')+btn('重新查询','已认证')],
+'已认证':['企业认证已完成',()=>row('数字人直播','暂未开放')+row('智能外呼','暂未开放')],
+'团队':['团队设置',()=>row('林夏 · 滨江店','运营')+tip('旧密码已失效，新密码短信未发出。')+'<p>员工可用短信验证码登录。</p>'+more('查看登录方式','在登录页选择验证码登录，输入已注册手机号获取验证码。')+btn('再次重置','改密确认').replace('btn primary','btn ghost')]
+}
+let saved='¥1,300.00'
+const notes={'处理中':'已受理，正在确认原渠道退款结果。','关闭':'已复核关闭，处理记录已保留。','检查':'积分已确认，请重新核对发送内容。','撤销':'预约已取消，原服务期保持不变。','查单':'渠道仍在确认，请勿再次退款。','继续':'已开始新一轮生成，正在检查可用积分。','查询外发':'仍未收到发送结果，已交由管理员核对。','刷新':'套餐已开通，可前往企业认证。','重置完成':'密码已再次重置，短信已提交发送。','提交':'已提交两笔关联订单的退款申请。'}
+function show(k){
+ if(k==='试算'||k==='校验'){period=0;reduce=k==='校验';adjust=0}
+ if(k==='修改'){period=existing.period;reduce=existing.reduce;adjust=existing.adjust;$('card').innerHTML=form(existing.value);$('title').textContent='修改预约';valid(false);$('period').focus();return}
+ if(k==='复算'){period=0;adjust=9950;reduce=false;$('card').innerHTML=form('');$('title').textContent='重新试算';$('period').focus();return}
+ if(k==='已预约'){existing??={period:0,reduce:false,adjust:0,value:'1373.10',cut:'2027-02-01 00:00',saved:'¥1,373.10'}}
+ if(k==='撤销')existing=null
+ if(notes[k]){
+ $('msg').textContent=notes[k]
+ if(['处理中','关闭','撤销','提交','重置完成','刷新'].includes(k)){$('card').textContent=notes[k];$('msg').textContent='';$('title').textContent='处理进度';$('title').focus()}
+ if(k==='继续')$('card').querySelector('button').disabled=true
+ return
+}
+ const admin=Object.keys(views).indexOf(k)<Object.keys(views).indexOf('购买')
+ $('org').textContent=admin?'管理端 · 订单管理':'青禾餐饮 · 商家端'
+ $('crumb').textContent=admin?'青禾餐饮管理有限公司 / 订阅订单':'青禾餐饮 / '+views[k][0].split(' · ')[0]
+ $('title').textContent=views[k][0];$('card').innerHTML=views[k][1]();$('msg').textContent=''
+ for(const b of bar.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.textContent===k))
+ if(k==='校验'){valid();return}
+ $('title').focus({preventScroll:true});window.scrollTo(0,0)
+}
+function valid(focus=true){
+ const el=$('floor'),v=el?el.value.trim():(base/100).toFixed(2)
+ const cents=Math.round(Number(v)*100)
+ if(el&&(!/^\d+(\.\d{1,2})?$/.test(v)||cents>base)){
+ $('gap').textContent='';$('error').textContent='请输入 0 至 '+money(base)+'，最多两位小数。';el.setAttribute('aria-invalid','true');if(focus)el.focus();return false}
+ savedValue=v;saved=money(cents)
+ if(el){$('error').textContent='';el.removeAttribute('aria-invalid');$('gap').textContent='最多减少 '+money(base-cents)}
+ return true
+}
+$('card').oninput=e=>{if(e.target.id==='floor')valid(false)}
+$('card').onchange=e=>{
+ const id=e.target.id
+ if(!['period','reduce'].includes(id))return
+ if(id==='period')period=e.target.selectedIndex
+ else reduce=e.target.checked
+ $('card').innerHTML=form('');$(id).focus()
+}
+function act(k){
+ if(k==='预约确认'&&!valid())return
+ const ask={
+ '退单':['确认退订','青禾餐饮原路退回 ¥1,711.40，终止年付服务，提交后无法撤回。','处理中'],
+ '折让':['确认折让','青禾餐饮退回 ¥100.00，权益不变，提交后无法撤回。','处理中'],
+ '降回':['确认撤销升档','青禾餐饮退回 ¥150.00，恢复原档，提交后无法撤回。','处理中'],
+ '移期':['确认重排','青禾餐饮退回 ¥199.00，后购服务前移一个月，提交后无法撤回。','处理中'],
+ '结算':['确认补结算','青禾餐饮仅扣 12 点，不重复发送。','复核'],
+ '预约确认':['确认预约','青禾餐饮将于 '+cut+' 复核。最低可退 '+saved+'，符合条件时按最新试算全额退订，退订后转只读。','已预约'],
+ '退款确认':['确认退款','青禾餐饮两笔关联订单共退 ¥2,400.00，终止服务并收回剩余积分，提交后无法撤回。','提交'],
+ '补办确认':['确认补办','仅回收青禾餐饮本单 15,000 点并取消剩余服务，不会再次退款。','已完成'],
+ '改密确认':['确认重置','林夏 · 滨江店。再次重置后，上一份密码将失效。','重置完成']
+ }[k]
+ if(!ask)return show(k)
+ $('ask').textContent=ask[0];$('info').textContent=ask[1];$('ok').textContent=ask[0]
+ $('ok').onclick=()=>{box.close();if(k==='预约确认')existing={period,reduce,adjust,value:savedValue,cut,saved};show(ask[2])};box.showModal()
+}
+$('card').onclick=e=>{if(e.target.dataset.to)act(e.target.dataset.to)}
+for(const k of Object.keys(views)){const b=document.createElement('button');b.textContent=k;b.onclick=()=>show(k);bar.append(b)}
+show('试算')
+</script></html>

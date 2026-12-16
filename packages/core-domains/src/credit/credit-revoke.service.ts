@@ -11,6 +11,7 @@ export function createCreditRevokeService(deps: CreditServiceDeps, helpers: Cred
         sourceDomain: input.sourceDomain,
         sourceRefId: input.sourceRefId,
         mode: input.mode,
+        onlyBucketIds: input.onlyBucketIds ? [...input.onlyBucketIds].sort() : undefined,
       });
 
       const runInTx = async (tx: CreditTxHandle) => {
@@ -45,9 +46,11 @@ export function createCreditRevokeService(deps: CreditServiceDeps, helpers: Cred
           now,
         });
 
+        const allowed = input.onlyBucketIds ? new Set(input.onlyBucketIds) : null;
+        const scopedBuckets = allowed ? batchBuckets.filter((bucket) => allowed.has(bucket.id)) : batchBuckets;
         const plan = planSourceRevoke({
           mode: input.mode,
-          batchBuckets,
+          batchBuckets: scopedBuckets,
           repaidOverdraftPoints,
           signedNetAvailable: signedNetBefore,
           now,

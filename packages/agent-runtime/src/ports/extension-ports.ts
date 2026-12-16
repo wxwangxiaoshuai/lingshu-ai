@@ -224,16 +224,31 @@ export interface ToolAuthGatePort {
   }): Promise<Extract<ToolAuthCheckDecision, { decision: 'SUSPEND_AUTH' }>>;
 }
 
-/** 985 官方付费工具最前置逾额预检与原子预冻结窄端口（BR-09 / P1-1） */
+/** 952 AC-23/24：计费/配额阻断精细分类，避免把预算不足或服务故障误报为缺钱 */
+export type BillingBlockReason =
+  | 'INSUFFICIENT_BALANCE'
+  | 'RUN_BUDGET_EXCEEDED'
+  | 'QUOTA_EXHAUSTED'
+  | 'ACCOUNT_RESTRICTED'
+  | 'SINGLE_LIMIT_EXCEEDED'
+  | 'DUPLICATE_CONFLICT'
+  | 'SERVICE_UNAVAILABLE';
+
+/** 985 官方付费工具最前置逾额预检与原子预冻结窄端口（BR-09 / P1-1 / BR-11） */
 export interface ToolQuotaPreCheckResult {
   readonly allowed: boolean;
-  readonly requiredPoints: number;
-  readonly availablePoints: number;
+  readonly requiredPoints?: number;
+  readonly availablePoints?: number;
+  readonly blockReason?: BillingBlockReason;
+  readonly recoveryAction?: string;
   readonly a2uiCard?: A2UIV1Message;
   readonly message?: string;
 }
 
 export interface ToolBillingGatePort {
+  claimWriteDispatch?(ctx: TenantContext, holdId: string | null, actionId: string): Promise<boolean>;
+  releaseConfirmedFailure?(ctx: TenantContext, holdId: string, actionId: string, reason: string): Promise<void>;
+
   preCheckQuota(input: {
     readonly ctx: TenantContext;
     readonly meterKey: string;
@@ -252,9 +267,12 @@ export interface ToolBillingGatePort {
     | { readonly ok: true; readonly holdId: string; readonly estimatedPoints: number }
     | {
         readonly ok: false;
-        readonly requiredPoints: number;
-        readonly availablePoints: number;
-        readonly a2uiCard: A2UIV1Message;
+        readonly requiredPoints?: number;
+        readonly availablePoints?: number;
+        readonly blockReason?: BillingBlockReason;
+        readonly recoveryAction?: string;
+        readonly a2uiCard?: A2UIV1Message;
+        readonly message?: string;
       }
   >;
 

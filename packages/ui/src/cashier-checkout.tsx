@@ -206,14 +206,14 @@ export function OrderRecordList({
       {rows.map((row) => (
         <div key={row.id} className="cashier-order-row" role="row">
           <div className="cashier-order-id" role="cell">
-            <OrderIdentityMark energy={row.energy} />
+            {row.energy && <OrderIdentityMark energy />}
             <div className="min-w-0">
               <b>
                 {row.subject}
                 {row.bizLabel ? ` · ${row.bizLabel}` : ''}
               </b>
               <small title={row.id}>{row.id}</small>
-              {row.dateLabel ? <small className="cashier-order-when">{row.dateLabel}</small> : null}
+              {row.dateLabel ? <small className="cashier-order-when">{row.dateLabel} {row.timeLabel}</small> : null}
             </div>
           </div>
           <b className="cashier-order-amount" role="cell">
@@ -224,7 +224,7 @@ export function OrderRecordList({
             <OrderStatusDot label={row.paymentLabel} tone={row.paymentTone} />
           </div>
           <div role="cell">
-            <OrderStatusDot label={row.fulfillmentLabel} tone={row.fulfillmentTone} />
+            {row.fulfillmentLabel ? <OrderStatusDot label={row.fulfillmentLabel} tone={row.fulfillmentTone} /> : '—'}
           </div>
           <span className="cashier-order-date" role="cell">
             {row.dateLabel}
@@ -242,23 +242,23 @@ export function OrderRecordList({
 export interface OrderBillHeaderProps {
   readonly title: string;
   readonly payment: ReactNode;
+  readonly amount?: string;
   readonly fulfillment: ReactNode;
   readonly className?: string;
 }
 
-/** 详情抽屉顶部账单卡，对齐 `.bill` */
-export function OrderBillHeader({ title, payment, fulfillment, className }: OrderBillHeaderProps) {
+/** 金额和商品放在同一行，支付与履约结果独立展示。 */
+export function OrderBillHeader({ title, payment, fulfillment, amount, className }: OrderBillHeaderProps) {
   return (
     <div className={cn('cashier-order-bill', className)}>
-      <h3>{title}</h3>
-      <div className="cashier-order-kv">
-        <span>支付状态</span>
-        {payment}
+      <div>
+        <h3>{title}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          {payment}
+          {fulfillment}
+        </div>
       </div>
-      <div className="cashier-order-kv">
-        <span>履约状态</span>
-        {fulfillment}
-      </div>
+      {amount && <div className="cashier-order-total">应付金额<strong>{amount}</strong></div>}
     </div>
   );
 }

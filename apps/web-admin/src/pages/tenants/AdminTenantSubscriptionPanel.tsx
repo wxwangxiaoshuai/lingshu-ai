@@ -1,5 +1,7 @@
+import { useAdminSession } from '../../session/admin-session';
+import { RefundRecovery } from './RefundRecovery';
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import type { AdminSubscriptionDetailViewDto } from '@lingshu/shared';
 import { microsToYuanString } from '@lingshu/shared/money';
 import { getAiAgentDisplay } from '@lingshu/shared/subscription-views';
@@ -44,7 +46,7 @@ const REFUND_ROLLBACK_LABELS: Readonly<Record<string, { readonly label: string; 
 
 /** 管理端 /tenants 租户详情「订阅与权益」Tab（FR-12 / FR-13） */
 export function AdminTenantSubscriptionPanel(props: AdminTenantSubscriptionPanelProps) {
-  const navigate = useNavigate();
+  const canRecover = useAdminSession().permissions.includes('admin.orders.manage');
   const [detail, setDetail] = useState<AdminSubscriptionDetailViewDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -218,14 +220,10 @@ export function AdminTenantSubscriptionPanel(props: AdminTenantSubscriptionPanel
                     <td><StatusBadge tone={st.tone}>{st.label}</StatusBadge></td>
                     <td><Text size="label" mono tone="muted">{formatAdminDateTime(rec.createdAt)}</Text></td>
                     <td>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void navigate(`/orders?orderId=${encodeURIComponent(rec.orderId)}`)}
-                      >
-                        查看订单
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to={`/orders?orderId=${encodeURIComponent(rec.orderId)}`}>查看订单</Link>
                       </Button>
+                      {canRecover && <RefundRecovery tenantId={props.tenantId} record={rec} reload={loadDetail} />}
                     </td>
                   </tr>
                 );

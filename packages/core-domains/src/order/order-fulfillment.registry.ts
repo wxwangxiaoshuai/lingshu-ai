@@ -13,6 +13,11 @@ export interface OrderPaidFulfillmentResult {
 }
 
 export interface OrderBeforeRefundCreateContext {
+  readonly refundId: RefundOrderEntity['id'];
+  readonly businessQuoteId: string | undefined;
+  readonly refundPlanId?: string | undefined;
+  readonly operatorUserId: RefundOrderEntity['operatorUserId'];
+  readonly reason: string;
   readonly tx: OrderTxHandle;
   readonly order: OrderEntity;
   readonly amountMicros: number;
@@ -27,6 +32,10 @@ export interface OrderFulfillmentHandler {
   beforeRefundCreate?(ctx: OrderBeforeRefundCreateContext): Promise<void>;
   /** 对齐 onOrderPaid 支持可选返回 { afterCommit }，在 PG 事务提交后执行 Redis 刷新与会话强踢 */
   onOrderRefunded?(
+    ctx: OrderFulfillmentContext & { readonly refund: RefundOrderEntity },
+  ): Promise<OrderPaidFulfillmentResult | void>;
+  /** 952 P1-4：常规退款渠道明确 FAILED 时触发，用于解除服务段暂停、等时顺延与补发被跳过权益 */
+  onOrderRefundFailed?(
     ctx: OrderFulfillmentContext & { readonly refund: RefundOrderEntity },
   ): Promise<OrderPaidFulfillmentResult | void>;
 }

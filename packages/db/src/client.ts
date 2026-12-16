@@ -1,3 +1,7 @@
+import * as quoteSchema from './schema/refund-quote.js';
+import * as subscriptionSegmentSchema from './schema/subscription-segments.js';
+import * as connectorDispatchSchema from './schema/connector-dispatch.js';
+import * as recoverySchema from './schema/recovery.js';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import { Pool } from 'pg';
@@ -22,6 +26,10 @@ import {
 
 export const schema = {
   ...tenantSchema,
+  ...quoteSchema,
+  ...subscriptionSegmentSchema,
+  ...recoverySchema,
+  ...connectorDispatchSchema,
   ...billingSchema,
   ...creditSchema,
   ...orderSchema,

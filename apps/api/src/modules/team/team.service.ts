@@ -55,7 +55,8 @@ export function createTeamService(deps: {
           conflictMessage: '团队成员变更处理中，请稍后重试',
           traceId: ctx.traceId,
         },
-        () => deps.teamStore.createSubAccountAtomic(ctx.tenantId, { ...input, passwordHash }),
+        () => deps.teamStore.createSubAccountAtomic(ctx.tenantId, { ...input, passwordHash },
+          { actorUserId: ctx.userId, traceId: ctx.traceId }),
       );
 
       let smsSent = true;
@@ -78,6 +79,9 @@ export function createTeamService(deps: {
         );
       }
 
+      await created.recordDelivery?.(smsSent).catch(() => {
+        deps.logger.warn({ traceId: ctx.traceId, tenantId: ctx.tenantId }, '短信结果未能登记，保留待确认状态');
+      });
       deps.logger.info(
         { traceId: ctx.traceId, tenantId: ctx.tenantId, userId: created.member.id, role: input.role, smsSent },
         '主理人直接创建子账号成功',
@@ -129,8 +133,13 @@ export function createTeamService(deps: {
     ): Promise<{ userId: UserId; smsSent: boolean; revokedSessions: number }> {
       const plainPassword = generateReadableInitialPassword(10);
       const passwordHash = await hashPassword(plainPassword);
-      const res = await deps.teamStore.resetSubAccountPassword(ctx.tenantId, userId, passwordHash);
-      const revokedSessions = await deps.sessionStore.revokeUserSessions('merchant', userId);
+      const res = await deps.teamStore.resetSubAccountPassword(ctx.tenantId, userId, passwordHash,
+        { actorUserId: ctx.userId, traceId: ctx.traceId });
+      const revokedSessions = await deps.sessionStore.revokeUserSessions('merchant', userId).catch(() => {
+        // 新凭据已提交，旧会话被版本校验拒绝。缓存清除失败也要发送本次通知。
+        deps.logger.warn({ traceId: ctx.traceId, tenantId: ctx.tenantId, userId }, '旧会话缓存清理失败');
+        return 0;
+      });
 
       let smsSent = true;
       try {
@@ -148,6 +157,9 @@ export function createTeamService(deps: {
         );
       }
 
+      await res.recordDelivery?.(smsSent).catch(() => {
+        deps.logger.warn({ traceId: ctx.traceId, tenantId: ctx.tenantId }, '短信结果未能登记，保留待确认状态');
+      });
       deps.logger.info(
         { traceId: ctx.traceId, tenantId: ctx.tenantId, userId, smsSent, revokedSessions },
         '主理人已重置子账号密码并强踢旧会话',

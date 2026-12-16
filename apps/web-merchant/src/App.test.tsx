@@ -312,7 +312,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     cleanup();
 
     renderMerchantApp('/reach', { tenant: unverifiedTenant });
-    fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
+    fireEvent.click(await screen.findByRole('button', { name: '查看认证要求（外呼）' }));
     expect(await screen.findByRole('dialog', { name: '开通外呼需完成企业认证' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: '暂不开通' })).toBeTruthy();
     cleanup();
@@ -321,13 +321,13 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       user: { id: 'usr_mgr_02' as UserId, name: '周店长', role: 'store_manager' },
       tenant: unverifiedTenant,
     });
-    fireEvent.click(screen.getByRole('button', { name: '开通 AI 外呼' }));
+    fireEvent.click(await screen.findByRole('button', { name: '查看认证要求（外呼）' }));
     expect(await screen.findByText('仅企业主理人可办理认证，请联系主理人。')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '查看原件' })).toBeNull();
     expect(screen.getByRole('button', { name: '我知道了' })).toBeTruthy();
   });
 
-  it('987 AC-07: 商业账号未认证但企业认证已通过时，外呼显示已就绪且不再打开弹窗', async () => {
+  it('987 AC-07: 企业认证通过但无有效套餐时，两项能力均不可执行', async () => {
     const unverifiedTenant = {
       id: 'tn_unverified_01' as TenantId,
       name: '新注册餐饮',
@@ -340,16 +340,15 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     };
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       ok: true,
-      data: { verified: true },
+      data: { kybStatus: 'APPROVED' },
       traceId: 'trc_ok',
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
 
     renderMerchantApp('/reach', { tenant: unverifiedTenant });
     expect(await screen.findByText('企业已认证')).toBeTruthy();
-    const readyButtons = screen.getAllByRole('button', { name: '已就绪' });
-    expect(readyButtons).toHaveLength(2);
-    expect(readyButtons.every((btn) => (btn as HTMLButtonElement).disabled)).toBe(true);
-    expect(screen.queryByRole('button', { name: '开通 AI 外呼' })).toBeNull();
+    expect(screen.getByText('外呼需要有效的付费套餐')).toBeTruthy();
+    expect(screen.getByText('直播需要有效的付费套餐')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '已就绪' })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

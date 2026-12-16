@@ -515,6 +515,9 @@ export interface ModerationCheckResult {
 
 /** 985/995 计费对接 Port（由 apps/api 显式注入，避免循环依赖） */
 export interface ModelBillingPort {
+  bindModelDispatch?(ctx: TenantContext, input: { holdId: string; actionId: string }): Promise<boolean>;
+  markInterrupted?(ctx: TenantContext, input: { holdId: string; actionId: string }): Promise<boolean>;
+
   getActiveMeterPolicy(meterKey: string): Promise<{
     readonly active: boolean;
     readonly freeOnFailure: boolean;

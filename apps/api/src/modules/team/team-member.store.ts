@@ -1,3 +1,5 @@
+import { credentialVersion } from '../../infra/security/password.js';
+import { pendingNotice, readNotices } from './password-notice.js';
 import {
   teamInviteRepository,
   userRepository,
@@ -32,16 +34,16 @@ export function createPgTeamMemberStore(
   return {
     async listMembersWithQuota(tenantId, filter) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const [storeMap, userRows, pendingJoinRequestCount] = await Promise.all([
-          deps.storeQuery.listStoresMap(tenantId, tx),
-          userRepository.listByTenant(tx, tenantId),
-          teamInviteRepository.countPendingJoinRequests(tx, tenantId),
-        ]);
-
+        const storeMap = await deps.storeQuery.listStoresMap(tenantId, tx);
+        const userRows = await userRepository.listByTenant(tx, tenantId);
+        const pendingJoinRequestCount = await teamInviteRepository.countPendingJoinRequests(tx, tenantId);
+        const versions = new Map(userRows.filter(u => u.role !== 'tenant_owner').map(u => [u.id, credentialVersion(u.passwordHash)]));
+        const notices = await readNotices(tx, tenantId, versions);
         const allMembers: TeamMemberEntity[] = userRows.map((u) => {
           const st = u.storeId ? storeMap.get(u.storeId as StoreId) ?? null : null;
           return {
             id: u.id as UserId,
+            passwordNotice: notices.get(u.id),
             tenantId: u.tenantId as TenantId,
             storeId: (u.storeId as StoreId | null) ?? null,
             storeName: st?.name ?? null,
@@ -61,7 +63,7 @@ export function createPgTeamMemberStore(
       });
     },
 
-    async createSubAccountAtomic(tenantId, input) {
+    async createSubAccountAtomic(tenantId, input, actor) {
       try {
         return await withTenantTransaction(db, tenantId, async (tx) => {
           // 串行化同租户建号（防手机号竞态）；子账号人数不再做套餐硬上限校验
@@ -82,6 +84,7 @@ export function createPgTeamMemberStore(
           });
 
           return {
+            recordDelivery: await pendingNotice(db, tx, tenantId, created.id as UserId, credentialVersion(input.passwordHash), actor),
             tenantName,
             member: {
               id: created.id as UserId,
@@ -203,7 +206,7 @@ export function createPgTeamMemberStore(
       });
     },
 
-    async resetSubAccountPassword(tenantId, userId, passwordHash) {
+    async resetSubAccountPassword(tenantId, userId, passwordHash, actor) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const existing = await userRepository.findById(tx, tenantId, userId);
         if (!existing) throw AppError.notFound('目标成员不存在');
@@ -211,7 +214,8 @@ export function createPgTeamMemberStore(
           throw AppError.forbidden('不可重置企业主理人密码');
         }
         await userRepository.updatePasswordHash(tx, tenantId, userId, passwordHash);
-        return { userId: existing.id as UserId, mobile: existing.mobile };
+        const recordDelivery = await pendingNotice(db, tx, tenantId, userId, credentialVersion(passwordHash), actor);
+        return { userId: existing.id as UserId, mobile: existing.mobile, recordDelivery };
       });
     },
 

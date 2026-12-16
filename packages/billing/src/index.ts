@@ -9,3 +9,7 @@ export * from './domain/state-machine.js';
 export * from './domain/buckets.js';
 export * from './ports/credit-gate.port.js';
 export * from './adapters/redis-lua-hold.adapter.js';
+export * from './domain/refund-value.js';
+export * from './domain/pending-fee.js';
+export * from './domain/segment-reschedule.js';
+export * from './domain/refund-credit-scope.js';

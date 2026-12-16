@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
   createDbPool,
+  deleteCapabilityTestFixtures,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
@@ -14,6 +15,7 @@ import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/r
 import {
   createLogger,
   IdFactory,
+  RedisKeys,
   type TenantContext,
   type TenantId,
   type UserId,
@@ -77,14 +79,121 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
     });
 
+    const testTenants = new Set<TenantId>();
+    function registerTestTenant(tenantId = IdFactory.tenant()): TenantId {
+      testTenants.add(tenantId);
+      return tenantId;
+    }
+
     afterAll(async () => {
-      await app.close();
-      await redisHandle.close();
-      await dbHandle.close();
+      try {
+        const tables = [
+          'credit_ledger_allocations', 'credit_ledger', 'credit_holds', 'credit_buckets',
+          'credit_accounts', 'audit_logs', 'users', 'stores', 'tenants',
+        ];
+        await deleteCapabilityTestFixtures(dbHandle.db, [...testTenants].flatMap(value =>
+          tables.map(table => ({ table, column: table === 'tenants' ? 'id' : 'tenant_id', value })),
+        ));
+      } finally {
+        try {
+          for (const tenantId of testTenants) {
+            const keys = await redisHandle.client.keys(`ls:${tenantId}:*`);
+            if (keys.length) await redisHandle.client.del(...keys);
+          }
+        } finally {
+          await app?.close();
+          await redisHandle?.close();
+          await dbHandle?.close();
+        }
+      }
+    });
+
+    it('待核费用保留冻结并校验原回执，过期释放禁止迟到扣费', async () => {
+      const tenantId = registerTestTenant();
+      const ctx = makeCtx(tenantId);
+      const { creditService, creditGate } = app.creditCenter;
+      const jobs = createCreditMaintenanceJobs({
+        store: createPgCreditStore(dbHandle.db),
+        gate: creditGate,
+        creditService,
+        lock: createRedisLock(redisHandle.client, createLogger('test-995-jobs', 'silent')),
+        logger: createLogger('test-995-jobs', 'silent'),
+        redisAvailTtlSeconds: 21_600,
+      });
+      await creditService.grantCredits(ctx, {
+        points: 100, bucketCategory: 'TOPUP', priority: 3, unitValueMicros: 1000,
+        sourceDomain: 'order', sourceType: 'TOPUP', sourceRefId: 'pending-fee', idempotencyKey: 'grant',
+      });
+      for (const actionId of ['timely', 'expired']) {
+        const hold = await creditService.holdCredits(ctx, {
+          estimatedPoints: 30, meterKey: 'llm.pending', idempotencyKey: actionId,
+        });
+        const holdId = hold.holdId;
+        if (actionId === 'timely') {
+          const claim = { holdId, actionId, kind: 'write_tool', claimDispatch: true } as const;
+          const results = await Promise.all([creditService.markFeeUnknown(ctx, claim), creditService.markFeeUnknown(ctx, claim)]);
+          expect(results.sort()).toEqual([false, true]);
+        } else {
+          expect(await creditService.bindModelDispatch(ctx, { holdId, actionId })).toBe(true);
+          expect(await creditService.bindModelDispatch(ctx, { holdId, actionId })).toBe(false);
+          await creditService.markFeeUnknown(ctx, { holdId, actionId, kind: 'model' });
+        }
+        expect((await creditService.releaseHold(ctx, { holdId, reason: 'RECOVERY' })).status).toBe('HELD');
+        const charge = { holdId, actualPoints: 12, costCnyMicros: 100, meta: { receiptId: 'receipt' } };
+        await expect(creditService.commitHold(ctx, charge)).rejects.toMatchObject({ httpStatus: 409 });
+        if (actionId === 'timely') {
+          await creditService.recordPendingFeeEvidence(ctx, { ...charge, actionId, receiptId: 'receipt' });
+          await jobs.holdExpirySweepJob.runOnce({ tenantId });
+          expect(await creditService.commitHold(ctx, charge)).toMatchObject({ actualPoints: 12, replayed: true });
+          continue;
+        }
+        const client = await dbHandle.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query("SELECT set_config('app.current_tenant_id', $1, true)", [tenantId]);
+          await client.query(`UPDATE credit_holds SET expires_at = now() - interval '1 second',
+            meta = jsonb_set(meta, '{pendingFee,deadlineMs}', '1') WHERE tenant_id = $1 AND id = $2`, [tenantId, holdId]);
+          await client.query('COMMIT');
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+        expect((await jobs.holdExpirySweepJob.runOnce({ tenantId })).expiredCount).toBe(1);
+        await expect(creditService.commitHold(ctx, charge)).rejects.toMatchObject({ code: 'CREDIT_HOLD_ALREADY_RELEASED' });
+      }
+    });
+
+    it('P0-5：已派发模型流但未物化待核时 releaseHold 不得释放；恢复期 markFeeUnknown 的 24h 截止锚定首次派发时刻，不随恢复时刻漂移', async () => {
+      const tenantId = registerTestTenant();
+      const ctx = makeCtx(tenantId);
+      const { creditService, creditQueryPort } = app.creditCenter;
+      await creditService.grantCredits(ctx, {
+        points: 100, bucketCategory: 'TOPUP', priority: 3, unitValueMicros: 1000,
+        sourceDomain: 'order', sourceType: 'TOPUP', sourceRefId: 'p05', idempotencyKey: 'p05_grant',
+      });
+      const hold = await creditService.holdCredits(ctx, {
+        estimatedPoints: 20, meterKey: 'llm.p05', idempotencyKey: 'p05_hold',
+      });
+      const holdId = hold.holdId;
+      expect(await creditService.bindModelDispatch(ctx, { holdId, actionId: 'act_p05' })).toBe(true);
+
+      // 崩溃恢复路径：仅有 modelDispatch、尚无 pendingFee 时直接 releaseHold，必须保留冻结
+      const released = await creditService.releaseHold(ctx, { holdId, reason: 'RECOVERY' });
+      expect(released.status).toBe('HELD');
+
+      // 模拟恢复延后：markFeeUnknown 的截止以 modelDispatch.atMs 为锚，而非当前时间
+      await new Promise((r) => setTimeout(r, 50));
+      await creditService.markFeeUnknown(ctx, { holdId, actionId: 'act_p05', kind: 'model' });
+      const row = await creditQueryPort.getHoldById(ctx, holdId);
+      const meta = row!.meta as { modelDispatch: { atMs: number }; pendingFee: { deadlineMs: number } };
+      const day = 24 * 3_600_000;
+      expect(meta.pendingFee.deadlineMs - meta.modelDispatch.atMs).toBeGreaterThanOrEqual(day);
+      // 若按恢复时刻重算，差值会 > 24h + 50ms；锚定派发时刻时必须恰好等于模型待核窗口，不含恢复延迟
+      expect(meta.pendingFee.deadlineMs - meta.modelDispatch.atMs).toBeLessThan(day + 50);
     });
 
     it('TC-01：PG17 真实外部事务 tx 提交/回滚零脏数据、透支自动先还债与幂等重放', async () => {
-      const tenantId = IdFactory.tenant();
+      const tenantId = registerTestTenant();
       const ctx = makeCtx(tenantId);
       const { creditService, creditQueryPort, creditGate } = app.creditCenter;
 
@@ -171,9 +280,9 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect((await creditService.reconcileAccount(null, tenantId)).invariantsOk).toBe(true);
     });
 
-    it('TC-02 & NFR-04：Redis 7 FLUSHDB 冷启动自愈、15 并发防穿仓、余额见底幂等重放与热路径耗时观测', async () => {
-      const tenantA = IdFactory.tenant();
-      const tenantB = IdFactory.tenant();
+    it('TC-02 & NFR-04：Redis 余额缓存冷启动自愈、15 并发防穿仓、余额见底幂等重放与热路径耗时观测', async () => {
+      const tenantA = registerTestTenant();
+      const tenantB = registerTestTenant();
       const ctxA = makeCtx(tenantA);
       const ctxB = makeCtx(tenantB);
       const { creditService, creditGate } = app.creditCenter;
@@ -197,8 +306,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         overdraftLimitPoints: 50,
       });
 
-      // 清空 Redis 模拟冷启动/驱逐
-      await redisHandle.client.flushdb();
+      // 仅驱逐本用例的余额缓存，模拟冷启动。
+      await redisHandle.client.del(RedisKeys.creditAvail(tenantA), RedisKeys.creditAvail(tenantB));
 
       // 租户 A 15 并发 hold(100) -> 恰 10 成功、5 失败(402)
       const results = await Promise.allSettled(
@@ -256,7 +365,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(holdB10.netAvailableAfterHold).toBe(-50);
 
       // NFR-04 热路径 Redis Lua tryHold 观测（50 次真实 Redis EVAL P99）
-      const perfTenant = IdFactory.tenant();
+      const perfTenant = registerTestTenant();
       await creditGate.syncAvailable(perfTenant, 100_000, 1, 3600);
       const samples: number[] = [];
       for (let i = 0; i < 50; i += 1) {
@@ -276,7 +385,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     });
 
     it('TC-03 ~ TC-08 & TC-10：真机跨桶分摊、直扣隔离、回冲、来源双模式回收、三守护任务、风控调账与红队版本守卫', async () => {
-      const tenantId = IdFactory.tenant();
+      const tenantId = registerTestTenant();
       const ctx = makeCtx(tenantId);
       const adminCtx = makeCtx('tn_platform' as TenantId, 'platform_admin');
       const { creditService, creditGate } = app.creditCenter;
@@ -451,7 +560,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         displayName: '真机主理人',
         industry: 'retail',
       });
-      const tenantId = reg.tenant.id as TenantId;
+      const tenantId = registerTestTenant(reg.tenant.id as TenantId);
       const summary = await app.creditCenter.creditQueryPort.getAccountSummary(makeCtx(tenantId, 'tenant_owner', reg.user.id as UserId));
       // 未初始化租户返回零值视图且不隐式写库
       expect(summary.availablePoints).toBe(0);

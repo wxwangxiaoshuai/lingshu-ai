@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt);
@@ -54,4 +54,11 @@ export async function verifyPassword(plain: string, stored: string): Promise<boo
   const actual = (await scryptAsync(plain, salt, expected.length)) as Buffer;
   if (actual.length !== expected.length) return false;
   return timingSafeEqual(actual, expected);
+}
+
+// 每次改密都会生成全新随机盐。仅对盐做单向摘要作为不透明版本，不向会话或审计记录写入密码及其校验值。
+export function credentialVersion(stored: string): string {
+  const salt = stored.split('$')[4];
+  if (!salt) return createHash('sha256').update('legacy-credential:' + stored).digest('hex');
+  return createHash('sha256').update('credential-version:' + salt).digest('hex');
 }

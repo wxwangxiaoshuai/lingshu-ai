@@ -84,7 +84,7 @@ export function DowngradeDialog(props: DowngradeDialogProps) {
           </div>
           <div className="flex items-center justify-between">
             <Text size="label" tone="muted">加油包折扣</Text>
-            <Text size="label">85 折 → 标准阶梯价</Text>
+            <Text size="label">8.5 折 → 标准阶梯价</Text>
           </div>
         </Surface>
       </div>

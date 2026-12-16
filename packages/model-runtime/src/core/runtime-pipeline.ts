@@ -181,18 +181,8 @@ export async function cleanupUnsettledHold(input: {
     return ZERO_SETTLEMENT;
   }
 
-  // 分支 ②：有真实 usage → 主动 Abort 必按真实用量结算；非 Abort 异常失败按 freeOnFailure 决定免扣或实扣
+  // 分支 ②：有可信真实 usage → 不论错误中断还是主动停止，一律按真实用量实扣一次（BR-13：中断原因不改价格，freeOnFailure 不参与）
   if (input.producedUsage) {
-    if (!input.aborted && activeHold.freeOnFailure) {
-      await input.billingPort
-        .releaseHold(input.ctx, {
-          holdId: activeHold.holdId,
-          failureReason: 'FAILURE_FREE_POLICY',
-          forceCancel: false,
-        })
-        .catch((e) => logger.warn({ traceId: input.ctx.traceId, err: e }, '免扣策略释放 Hold 失败'));
-      return ZERO_SETTLEMENT;
-    }
     const settled = await input.billingPort
       .settleCommit(input.ctx, {
         holdId: activeHold.holdId,
@@ -333,6 +323,8 @@ export async function executeSyncWithGovernance<T>(
   });
 
   let activeHold: ActiveHoldState | null = null;
+  let dispatchedHoldId: string | null = null;
+  let unresolvedHoldId: string | null = null;
   let lastAttemptCostOnly = isPlatform;
   let lastCandidateMeterMode: PricingMeterMode = 'LLM_TOKEN';
   let producedOutputChars = 0;
@@ -486,7 +478,14 @@ export async function executeSyncWithGovernance<T>(
       const attemptBudgetMs = Math.min(candidate.mergedParams.attemptTimeoutMs, remainingMs);
       const attemptSignal = AbortSignal.any([effectiveSignal, AbortSignal.timeout(attemptBudgetMs)]);
 
+      producedUsage = null;
+      producedOutputChars = 0;
       try {
+        if (activeHold && deps.billingPort.bindModelDispatch &&
+            !await deps.billingPort.bindModelDispatch(params.ctx, { holdId: activeHold.holdId, actionId: invocationId })) {
+          throw AppError.conflict('模型请求已派发，等待原调用结果');
+        }
+        if (deps.billingPort.bindModelDispatch) dispatchedHoldId = activeHold?.holdId ?? null;
         const outcome = await params.executeAttempt(candidate, attemptSignal);
         producedOutputChars = outcome.outputChars;
         producedUsage = outcome.usage;
@@ -650,6 +649,12 @@ export async function executeSyncWithGovernance<T>(
         if (classified.countsAsCircuitFailure) {
           await deps.circuitBreaker.recordFailure(candidate.modelKey, plan.circuitPolicy);
         }
+        if (activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage && deps.billingPort.markInterrupted) {
+          await deps.billingPort.markInterrupted(params.ctx, { holdId: activeHold.holdId, actionId: invocationId });
+          unresolvedHoldId = activeHold.holdId;
+          activeHold = null;
+          dispatchedHoldId = null;
+        }
         lastError = classified.appError;
         if (!classified.retryable || classified.code === 'MODEL_ABORTED') {
           throw classified.appError;
@@ -666,7 +671,10 @@ export async function executeSyncWithGovernance<T>(
   } finally {
     await deps.rateLimiter.release(params.ctx.tenantId, plan.pool, invocationId);
     if (finalStatus !== 'SUCCEEDED') {
-      const holdIdBeforeCleanup = activeHold?.holdId ?? null;
+      const holdIdBeforeCleanup = activeHold?.holdId ?? unresolvedHoldId;
+      const pending = activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage && deps.billingPort.markInterrupted
+        ? await deps.billingPort.markInterrupted(params.ctx, { holdId: activeHold.holdId, actionId: invocationId })
+        : false;
       const failedBillingMode: ModelBillingMode =
         lastAttemptCostOnly && !isAggregated
           ? 'COST_ONLY'
@@ -676,7 +684,7 @@ export async function executeSyncWithGovernance<T>(
       const cleanupSettlement = await cleanupUnsettledHold({
         billingPort: deps.billingPort,
         ctx: params.ctx,
-        activeHold,
+        activeHold: pending ? null : activeHold,
         producedOutputChars,
         producedUsage,
         estimatedInputTokens: plan.estimatedInputTokens,

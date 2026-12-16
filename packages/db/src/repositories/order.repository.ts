@@ -1,4 +1,4 @@
-import { and, count, desc, eq, getTableColumns, gte, inArray, lt, lte, sql, type SQL } from 'drizzle-orm';
+import { notExists, notInArray, or, and, count, desc, eq, getTableColumns, gte, inArray, lt, lte, ne, sql, type SQL } from 'drizzle-orm';
 import type {
   OrderFulfillmentStatus,
   OrderId,
@@ -20,6 +20,7 @@ import {
   type PaymentTransactionRow,
   type RefundOrderRow,
 } from '../schema/order.js';
+import { subscriptionSegments } from '../schema/subscription-segments.js';
 
 /**
  * 内部受控最小列集系统级反查事务（严禁对外导出）：
@@ -75,6 +76,8 @@ export interface ListOrdersFilter {
 export type OrderListRow = OrderRow & { readonly hasDuplicatePaid?: boolean };
 
 export interface HasPaidOrderFilter {
+  /** 指定时仅保留已履约且未撤销的订单，折让只认商业域核实的原退款单。 */
+  readonly retainedRefundIds?: readonly RefundOrderId[];
   readonly bizDomain?: string;
   readonly bizTypes?: readonly string[];
   readonly bizRefId?: string;
@@ -306,10 +309,40 @@ export const orderRepository = {
     tenantId: TenantId,
     filter: HasPaidOrderFilter = {},
   ): Promise<boolean> {
-    const paymentStatuses = filter.paymentStatuses ?? ['PAID'];
+    const paymentStatuses = filter.paymentStatuses ?? (filter.retainedRefundIds ? ['PAID', 'PARTIAL_REFUNDED'] : ['PAID']);
     const fulfillmentStatuses = filter.fulfillmentStatuses ?? ['SUCCEEDED'];
     const conditions: SQL[] = [eq(orders.tenantId, tenantId)];
 
+    if (filter.retainedRefundIds) {
+      const r = refundOrders;
+      const seg = subscriptionSegments;
+      const matches = and(eq(r.tenantId, tenantId), eq(r.orderId, orders.id), eq(r.isDuplicatePaymentRefund, false));
+      // 952 P1-12：逐订单排除在途退款；部分标准退款后若订单仍处于 PARTIAL_REFUNDED 且存在未撤销的有效服务段，保留 KYB/付费资格
+      const retained: string[] = [...filter.retainedRefundIds];
+      const hasRetainedSegment = sql`exists (${tx.select({ id: seg.id }).from(seg).where(and(
+        eq(seg.tenantId, tenantId),
+        eq(seg.orderId, orders.id),
+        ne(seg.state, 'REVOKED'),
+      ))})`;
+      const revoked = retained.length
+        ? and(eq(r.status, 'SUCCEEDED'), notInArray(r.id, retained))
+        : eq(r.status, 'SUCCEEDED');
+      conditions.push(notExists(tx.select({ id: r.id }).from(r).where(and(matches, eq(r.status, 'PENDING')))));
+      const noUnretainedRevoke = notExists(tx.select({ id: r.id }).from(r).where(and(matches, revoked)));
+      const keptByGoodwill = retained.length
+        ? sql`exists (${tx.select({ id: r.id }).from(r).where(and(
+            matches, eq(r.status, 'SUCCEEDED'), inArray(r.id, retained),
+          ))})`
+        : sql`false`;
+      const keptByPartialService = and(eq(orders.paymentStatus, 'PARTIAL_REFUNDED'), hasRetainedSegment)!;
+      conditions.push(
+        or(
+          and(eq(orders.paymentStatus, 'PAID'), noUnretainedRevoke),
+          and(keptByGoodwill, noUnretainedRevoke),
+          keptByPartialService,
+        )!,
+      );
+    }
     if (paymentStatuses.length > 0) {
       conditions.push(inArray(orders.paymentStatus, [...paymentStatuses]));
     }

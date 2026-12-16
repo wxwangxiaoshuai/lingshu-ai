@@ -1,5 +1,5 @@
-import { computeSignedNetAvailable, DEFAULT_OVERDRAFT_LIMIT_POINTS } from '@lingshu/billing';
-import { AppError, IdFactory, type TenantContext } from '@lingshu/shared';
+import { computeSignedNetAvailable, DEFAULT_OVERDRAFT_LIMIT_POINTS, pendingFeeDeadline } from '@lingshu/billing';
+import { AppError, IdFactory, type HoldId, type TenantContext } from '@lingshu/shared';
 import { creditFingerprint, type CreditHelpers, type CreditServiceDeps } from './credit-helpers.js';
 import type {
   HoldCreditsInput,
@@ -12,6 +12,13 @@ import type {
 
 const DEFAULT_MAX_HOLD_LIFETIME_SECONDS = 7_200;
 const HARD_MAX_HOLD_LIFETIME_SECONDS = 86_400;
+
+import { getPendingFee } from './credit-pending-fee.js';
+import {
+  assertNotBlockedByRefundPause,
+  bucketsSpendableDuringRefundPause,
+  lockSubscriptionBeforeCredits,
+} from './credit-spend-guard.js';
 
 /** FR-03：高并发双层防穿仓预冻结与幂等释放 */
 export function createCreditHoldService(deps: CreditServiceDeps, helpers: CreditHelpers) {
@@ -98,6 +105,7 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
       const gateVersion = gateRes.gateVersion;
       try {
         const txOut = await deps.store.withTenantTx(ctx.tenantId, async (tx) => {
+          await lockSubscriptionBeforeCredits(tx, ctx.tenantId);
           const account = await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
 
           const existingHold = await deps.store.findHoldByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
@@ -139,8 +147,18 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
 
           const now = new Date();
           const activeBuckets = await deps.store.listActiveBuckets(tx, ctx.tenantId);
+          const spendable = await bucketsSpendableDuringRefundPause(tx, ctx.tenantId, activeBuckets);
+          assertNotBlockedByRefundPause({
+            all: activeBuckets,
+            spendable,
+            heldPoints: account.heldPoints,
+            overdraftPoints: account.overdraftPoints,
+            requiredPoints: input.estimatedPoints,
+            overdraftLimit,
+            now,
+          });
           const signedNetBefore = computeSignedNetAvailable({
-            activeBuckets,
+            activeBuckets: spendable,
             heldPoints: account.heldPoints,
             overdraftPoints: account.overdraftPoints,
             now,
@@ -207,10 +225,88 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
       }
     },
 
+    async bindModelDispatch(ctx: TenantContext, input: { holdId: HoldId; actionId: string }) {
+      return deps.store.withTenantTx(ctx.tenantId, async tx => {
+        await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
+        return deps.store.bindModelDispatch(tx, ctx.tenantId, input.holdId, input.actionId);
+      });
+    },
+
+    async markFeeUnknown(ctx: TenantContext, input: {
+      readonly holdId: HoldId; readonly kind: 'model' | 'write_tool'; readonly actionId: string; readonly claimDispatch?: boolean;
+    }) {
+      return deps.store.withTenantTx(ctx.tenantId, async tx => {
+        await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
+        const hold = await deps.store.findHoldById(tx, ctx.tenantId, input.holdId);
+        if (!hold || hold.status !== 'HELD') return false;
+        const actionId = input.kind === 'model' ? hold.bizRefId ?? input.actionId : input.actionId;
+        if (hold.meta.pendingFee !== undefined) {
+          const { snapshot } = getPendingFee(hold, await deps.store.pendingFeeClock(tx));
+          if (snapshot.actionId !== actionId || snapshot.kind !== input.kind) {
+            throw AppError.conflict('预冻结已绑定其他待核动作');
+          }
+          return !input.claimDispatch;
+        }
+        const now = await deps.store.pendingFeeClock(tx);
+        // P0-5：模型动作的 24h 截止必须锚定首次派发时刻 modelDispatch.atMs，崩溃重启不得漂移
+        const dispatch = hold.meta.modelDispatch;
+        const anchorMs = input.kind === 'model' && dispatch && typeof dispatch === 'object' &&
+          'atMs' in dispatch && typeof dispatch.atMs === 'number' ? dispatch.atMs : now.getTime();
+        const deadlineMs = Number(pendingFeeDeadline(input.kind, BigInt(anchorMs)));
+        await deps.store.updatePendingFee(tx, ctx.tenantId, hold.id, {
+          kind: input.kind, actionId, deadlineMs,
+        }, new Date(deadlineMs));
+        return true;
+      });
+    },
+
+    async recordPendingFeeEvidence(ctx: TenantContext, input: {
+      readonly holdId: HoldId; readonly actionId: string; readonly receiptId: string;
+      readonly actualPoints: number; readonly costCnyMicros: number;
+    }) {
+      if (!input.receiptId.trim() || ![input.actualPoints, input.costCnyMicros]
+        .every(value => Number.isSafeInteger(value) && value >= 0)) {
+        throw AppError.validation({ evidence: ['费用凭据缺少回执或有效计量'] });
+      }
+      return deps.store.withTenantTx(ctx.tenantId, async tx => {
+        await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
+        const hold = await deps.store.findHoldById(tx, ctx.tenantId, input.holdId);
+        if (!hold || hold.meta.pendingFee === undefined) throw AppError.conflict('待核冻结不存在');
+        const now = await deps.store.pendingFeeClock(tx);
+        const { snapshot } = getPendingFee(hold, now);
+        if (snapshot.actionId !== input.actionId) throw AppError.conflict('凭据与待核动作不匹配');
+        const previous = snapshot.evidence;
+        if (previous) {
+          if (previous.receiptId !== input.receiptId || previous.actualPoints !== input.actualPoints ||
+              previous.costCnyMicros !== input.costCnyMicros) throw AppError.conflict('费用凭据冲突');
+          return getPendingFee(hold, now).decision;
+        }
+        if (hold.status !== 'HELD') {
+          // P1-9：平台承担释放后的迟到回执只追加核对记录，不改计费状态
+          const prior = (snapshot as { readonly lateEvidence?: readonly unknown[] }).lateEvidence ?? [];
+          await deps.store.updatePendingFee(tx, ctx.tenantId, hold.id, {
+            ...snapshot,
+            lateEvidence: [...prior, {
+              receiptId: input.receiptId, actualPoints: input.actualPoints,
+              costCnyMicros: input.costCnyMicros, receivedAtMs: now.getTime(),
+            }],
+          }, hold.expiresAt);
+          return 'read_ledger';
+        }
+        const evidence = {
+          receiptId: input.receiptId, actualPoints: input.actualPoints,
+          costCnyMicros: input.costCnyMicros, receivedAtMs: now.getTime(),
+        };
+        const pendingFee = { ...snapshot, evidence };
+        await deps.store.updatePendingFee(tx, ctx.tenantId, hold.id, pendingFee, hold.expiresAt);
+        return getPendingFee({ ...hold, meta: { ...hold.meta, pendingFee } }, now).decision;
+      });
+    },
+
     async releaseHold(ctx: TenantContext, input: ReleaseHoldInput): Promise<ReleaseHoldResult> {
       const txOut = await deps.store.withTenantTx(ctx.tenantId, async (tx) => {
         const account = await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
-        const hold = await deps.store.findHoldById(tx, ctx.tenantId, input.holdId);
+        let hold = await deps.store.findHoldById(tx, ctx.tenantId, input.holdId);
         if (!hold) {
           throw AppError.of({ code: 'CREDIT_HOLD_NOT_FOUND', httpStatus: 404, message: '预冻结记录不存在' });
         }
@@ -224,7 +320,25 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
           };
         }
 
-        const now = new Date();
+        // P0-5：已派发模型流但尚未物化 pendingFee 的冻结，先物化待核，再交由 decidePendingFee 判定
+        const dispatched = hold.meta.modelDispatch;
+        if (hold.meta.pendingFee === undefined && dispatched && typeof dispatched === 'object' &&
+            'actionId' in dispatched && typeof dispatched.actionId === 'string' &&
+            'atMs' in dispatched && typeof dispatched.atMs === 'number') {
+          const deadlineMs = Number(pendingFeeDeadline('model', BigInt(dispatched.atMs)));
+          await deps.store.updatePendingFee(tx, ctx.tenantId, hold.id, {
+            actionId: dispatched.actionId, kind: 'model', deadlineMs,
+          }, new Date(deadlineMs));
+          hold = { ...hold, meta: { ...hold.meta, pendingFee: { actionId: dispatched.actionId, kind: 'model', deadlineMs } } };
+        }
+        const pending = hold.meta.pendingFee !== undefined;
+        const now = pending ? await deps.store.pendingFeeClock(tx) : new Date();
+        if (pending) {
+          const { decision } = getPendingFee(hold, now);
+          if (decision !== 'release' && decision !== 'release_platform_paid') {
+            return { holdId: hold.id, releasedPoints: 0, status: hold.status, replayed: true, syncPayload: null };
+          }
+        }
         await deps.store.markHoldReleased(tx, ctx.tenantId, hold.id, input.reason, now);
         const nextHeld = Math.max(0, account.heldPoints - hold.estimatedPoints);
         const updatedAcc = await deps.store.updateAccountSnapshot(tx, ctx.tenantId, {

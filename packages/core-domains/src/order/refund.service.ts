@@ -3,6 +3,7 @@ import {
   AppError,
   IdFactory,
   SYSTEM_PAYMENT_ACTOR_ID,
+  SUBSCRIPTION_BIZ_DOMAIN,
   type Logger,
   type OrderId,
   type PaymentTransactionId,
@@ -34,6 +35,8 @@ export interface CreateRefundInput {
   readonly amountMicros: number;
   readonly reason: string;
   readonly idempotencyKey: string;
+  readonly refundPlanId?: string;
+  readonly dispatchState?: 'READY' | 'SENT';
 }
 
 export interface RefundServiceDeps {
@@ -72,7 +75,7 @@ export function createRefundService(deps: RefundServiceDeps) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }
       const refund = await deps.orderStore.findRefundById(tx, params.tenantId, params.refundId);
-      if (!refund) {
+      if (!refund || refund.orderId !== order.id) {
         throw AppError.notFound('退款单不存在');
       }
 
@@ -113,6 +116,40 @@ export function createRefundService(deps: RefundServiceDeps) {
 
       // 双付独立退款或退款失败：严禁改变原正常订单的有效 PAID 状态与 refundedAmountMicros
       if (updatedRefund.status !== 'SUCCEEDED' || refund.isDuplicatePaymentRefund) {
+        // 952 P1-4：常规退款明确失败时触发业务域 onOrderRefundFailed 钩子（解除暂停/等时顺延/补发），SAVEPOINT 隔离异常
+        if (updatedRefund.status === 'FAILED' && !refund.isDuplicatePaymentRefund) {
+          const handler = deps.fulfillmentRegistry.getOptional(order.bizDomain, order.bizType);
+          if (handler?.onOrderRefundFailed) {
+            try {
+              const hookRes = await deps.orderStore.runInSavepoint(tx, async (spTx) =>
+                handler.onOrderRefundFailed!({
+                  tx: spTx,
+                  order,
+                  refund: updatedRefund,
+                  traceId: params.traceId,
+                }),
+              );
+              if (hookRes && typeof hookRes === 'object' && typeof hookRes.afterCommit === 'function') {
+                refundAfterCommit = hookRes.afterCommit;
+              }
+            } catch (err) {
+              const errMsg = err instanceof Error ? err.message : '退款失败恢复钩子异常';
+              deps.logger.error(
+                { err, traceId: params.traceId, orderId: order.id, refundId: refund.id },
+                'onOrderRefundFailed 执行失败，已在 SAVEPOINT 内隔离',
+              );
+              await deps.orderStore.appendAudit(tx, {
+                tenantId: params.tenantId,
+                actorUserId: params.actorUserId,
+                action: 'order.refund.fail_hook_error',
+                targetType: 'refund_order',
+                targetId: refund.id,
+                traceId: params.traceId,
+                afterSnapshot: { severity: 'HIGH', error: errMsg },
+              });
+            }
+          }
+        }
         await deps.orderStore.appendAudit(tx, {
           tenantId: params.tenantId,
           actorUserId: params.actorUserId,
@@ -236,6 +273,7 @@ export function createRefundService(deps: RefundServiceDeps) {
   async function createRefund(
     adminCtx: TenantContext,
     input: CreateRefundInput,
+    businessQuoteId?: string,
   ): Promise<{ refund: RefundOrderEntity; order: OrderEntity }> {
     const tenantId = await deps.orderStore.lookupOrderTenantById(input.orderId);
     if (!tenantId) {
@@ -294,6 +332,7 @@ export function createRefundService(deps: RefundServiceDeps) {
           }
           validateChannelAmount(input.amountMicros, channel.minUnitMicros);
 
+          const refundId = IdFactory.refundOrder();
           const isDuplicatePaymentRefund = targetTx.status === 'DUPLICATE_PAID';
           if (isDuplicatePaymentRefund) {
             const used = await deps.orderStore.sumActiveRefundsByTx(tx, tenantId, targetTx.id);
@@ -321,7 +360,10 @@ export function createRefundService(deps: RefundServiceDeps) {
               });
             }
             const used = await deps.orderStore.sumActiveRegularRefundsByOrder(tx, tenantId, order.id);
-            if (input.amountMicros > order.payableAmountMicros - used) {
+            if (businessQuoteId && used > order.refundedAmountMicros) {
+              throw AppError.conflict('已有在途退款，请先查原单');
+            }
+            if (input.amountMicros > Math.min(order.payableAmountMicros, targetTx.amountMicros) - used) {
               throw AppError.of({
                 code: 'REFUND_AMOUNT_EXCEEDED',
                 httpStatus: 400,
@@ -331,8 +373,16 @@ export function createRefundService(deps: RefundServiceDeps) {
 
             // P1-1：常规退款创建前调用业务域可选校验钩子（防绕过商业策略门禁）
             const handler = deps.fulfillmentRegistry.getOptional(order.bizDomain, order.bizType);
+            if (order.bizDomain === SUBSCRIPTION_BIZ_DOMAIN && !handler?.beforeRefundCreate) {
+              throw AppError.conflict('订阅退款校验服务不可用');
+            }
             if (handler?.beforeRefundCreate) {
               await handler.beforeRefundCreate({
+                refundId,
+                businessQuoteId,
+                refundPlanId: input.refundPlanId,
+                operatorUserId: adminCtx.userId,
+                reason: input.reason,
                 tx,
                 order,
                 amountMicros: input.amountMicros,
@@ -342,7 +392,6 @@ export function createRefundService(deps: RefundServiceDeps) {
             }
           }
 
-          const refundId = IdFactory.refundOrder();
           const created = await deps.orderStore.insertRefund(tx, {
             id: refundId,
             tenantId,
@@ -353,6 +402,8 @@ export function createRefundService(deps: RefundServiceDeps) {
             channelCode: targetTx.channelCode,
             outRefundNo: refundId,
             amountMicros: input.amountMicros,
+            refundPlanId: input.refundPlanId ?? null,
+            dispatchState: input.dispatchState ?? 'SENT',
             reason: input.reason,
             operatorUserId: adminCtx.userId,
           });
@@ -385,47 +436,31 @@ export function createRefundService(deps: RefundServiceDeps) {
 
         // 2. 铁律：在 PG 事务外调用外部渠道发起退款
         const channel = deps.channelRegistry.getByCode(prepared.targetTx.channelCode);
-        try {
-          const channelRes = await channel.createRefund({
-            outTradeNo: prepared.targetTx.outTradeNo,
-            outRefundNo: prepared.refund.outRefundNo,
-            totalAmountMicros: prepared.targetTx.amountMicros,
-            refundAmountMicros: prepared.refund.amountMicros,
-            reason: prepared.refund.reason,
+        // 派发后仅以渠道明确终态释放占额。网络异常、解析失败和本地校验异常均保留原单待查。
+        const channelRes = await channel.createRefund({
+          outTradeNo: prepared.targetTx.outTradeNo,
+          outRefundNo: prepared.refund.outRefundNo,
+          totalAmountMicros: prepared.targetTx.amountMicros,
+          refundAmountMicros: prepared.refund.amountMicros,
+          reason: prepared.refund.reason,
+        });
+        // P1-4：若渠道同步返回终态，在已持锁下直接调用无锁内层收敛，杜绝自死锁
+        if (channelRes.status !== 'PENDING') {
+          return settleRefundResultLocked({
+            tenantId,
+            orderId: prepared.order.id,
+            refundId: prepared.refund.id,
+            result: channelRes,
+            traceId: adminCtx.traceId,
+            actorUserId: adminCtx.userId,
           });
-
-          // P1-4：若渠道同步返回终态，在已持锁下直接调用无锁内层收敛，杜绝自死锁
-          if (channelRes.status !== 'PENDING') {
-            return settleRefundResultLocked({
-              tenantId,
-              orderId: prepared.order.id,
-              refundId: prepared.refund.id,
-              result: channelRes,
-              traceId: adminCtx.traceId,
-              actorUserId: adminCtx.userId,
-            });
-          }
-
-          const updated = (await deps.orderStore.runInTenantTx(tenantId, (tx) =>
-            deps.orderStore.updateRefund(tx, tenantId, prepared.refund.id, {
-              providerRefundId: channelRes.providerRefundId || null,
-            }),
-          ))!;
-          return { refund: updated, order: prepared.order };
-        } catch (err) {
-          // 明确 4xx 业务拒绝才置 FAILED 释放可退额度；网络超时/5xx 保留 PENDING 由 sync-status 查单确认
-          const isExplicit4xx =
-            err instanceof AppError && !err.retryable && err.httpStatus >= 400 && err.httpStatus < 500;
-          if (isExplicit4xx) {
-            await deps.orderStore.runInTenantTx(tenantId, (tx) =>
-              deps.orderStore.updateRefund(tx, tenantId, prepared.refund.id, {
-                status: 'FAILED',
-                failReason: err.message,
-              }),
-            );
-          }
-          throw err;
         }
+        const updated = (await deps.orderStore.runInTenantTx(tenantId, (tx) =>
+          deps.orderStore.updateRefund(tx, tenantId, prepared.refund.id, {
+            providerRefundId: channelRes.providerRefundId || null,
+          }),
+        ))!;
+        return { refund: updated, order: prepared.order };
       },
     );
   }

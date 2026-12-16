@@ -3,6 +3,7 @@ import {
   AppError,
   PLATFORM_TENANT_ID,
   type Logger,
+  type HoldId,
   type MeteringUsageInput,
   type PricingMeterRuleSnapshot,
   type TenantContext,
@@ -91,6 +92,14 @@ export function createMeteringService(deps: MeteringServiceDeps) {
   }
 
   return {
+    bindModelDispatch: deps.creditService.bindModelDispatch,
+    markFeeUnknown: deps.creditService.markFeeUnknown,
+    async releaseConfirmedFailure(ctx: TenantContext, holdId: HoldId, actionId: string, reason: string) {
+      await deps.creditService.recordPendingFeeEvidence(ctx, {
+        holdId, actionId, receiptId: reason, actualPoints: 0, costCnyMicros: 0,
+      });
+      return deps.creditService.releaseHold(ctx, { holdId, reason });
+    },
     async estimateAndHold(ctx: TenantContext, input: EstimateAndHoldInput): Promise<EstimateAndHoldResult> {
       await assertTenantCanConsumeCompute(ctx);
       const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
@@ -169,6 +178,12 @@ export function createMeteringService(deps: MeteringServiceDeps) {
       });
 
       const rateCardVersion = lockedMeta?.rateCardVersion ?? rule.version;
+      const receipt = input.recoveryReceipt;
+      if (receipt && hold.meta.pendingFee !== undefined && hold.status === 'HELD') {
+        await deps.creditService.recordPendingFeeEvidence(ctx, {
+          holdId: hold.id, ...receipt, actualPoints: calc.points, costCnyMicros: calc.costCnyMicros,
+        });
+      }
 
       // BR-14：全零实际用量自动转调 995 releaseHold，不写入 0 分无效扣款流水；
       // P1-1：若 Hold 已处于 COMMITTED 终态，严禁伪装成 RELEASED_ZERO_USAGE 掩盖已扣款冲突
@@ -199,6 +214,7 @@ export function createMeteringService(deps: MeteringServiceDeps) {
         meterKey: hold.meterKey,
         meta: {
           ...(input.meta ?? {}),
+          ...(receipt ? { receiptId: receipt.receiptId } : {}),
           metering: {
             rateCardVersion,
             isOffPeak: calc.isOffPeak,

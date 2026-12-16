@@ -1,4 +1,7 @@
 import {
+  AppError,
+  isConnectorFailure,
+  validateArgsByRawJsonSchema,
   assertPermission,
   clampAgentToolTimeoutMs,
   formatAgentToolStepLabel,
@@ -57,29 +60,46 @@ function failOutcome(startedAt: number, errorCode: string, message: string, retr
 function buildQuotaBlockedOutcome(
   startedAt: number,
   info: {
-    readonly requiredPoints: number;
-    readonly availablePoints: number;
+    readonly requiredPoints?: number;
+    readonly availablePoints?: number;
+    readonly blockReason?: string;
+    readonly recoveryAction?: string;
     readonly a2uiCard?: A2UIV1Message;
     readonly message?: string;
   },
 ): ToolExecutionOutcome {
-  const msg = info.message ?? '当前积分余额或本轮预算不足，无法执行该付费工具';
+  const blockReason = info.blockReason ?? 'INSUFFICIENT_BALANCE';
+  const errorCode =
+    blockReason === 'SERVICE_UNAVAILABLE'
+      ? 'BILLING_SERVICE_UNAVAILABLE'
+      : blockReason === 'ACCOUNT_RESTRICTED'
+        ? 'BILLING_ACCOUNT_RESTRICTED'
+        : blockReason === 'RUN_BUDGET_EXCEEDED'
+          ? 'BILLING_RUN_BUDGET_EXCEEDED'
+          : blockReason === 'SINGLE_LIMIT_EXCEEDED'
+            ? 'BILLING_SINGLE_LIMIT_EXCEEDED'
+            : blockReason === 'DUPLICATE_CONFLICT'
+              ? 'BILLING_DUPLICATE_CONFLICT'
+              : 'BILLING_INSUFFICIENT_CREDITS';
+  const msg = info.message ?? '可用积分不足。';
+  const hasKnownPoints = typeof info.requiredPoints === 'number' && typeof info.availablePoints === 'number';
   return {
     ok: false,
     output: JSON.stringify({
       ok: false,
-      errorCode: 'BILLING_INSUFFICIENT_CREDITS',
-      requiredPoints: info.requiredPoints,
-      availablePoints: info.availablePoints,
+      errorCode,
+      blockReason,
+      ...(info.recoveryAction ? { recoveryAction: info.recoveryAction } : {}),
+      ...(hasKnownPoints ? { requiredPoints: info.requiredPoints, availablePoints: info.availablePoints } : {}),
       message: msg,
-      retryable: false,
+      retryable: blockReason === 'SERVICE_UNAVAILABLE',
     }),
     durationMs: Date.now() - startedAt,
     spilled: false,
-    errorCode: 'BILLING_INSUFFICIENT_CREDITS',
+    errorCode,
     quotaBlocked: {
-      requiredPoints: info.requiredPoints,
-      availablePoints: info.availablePoints,
+      ...(typeof info.requiredPoints === 'number' ? { requiredPoints: info.requiredPoints } : {}),
+      ...(typeof info.availablePoints === 'number' ? { availablePoints: info.availablePoints } : {}),
       a2uiCard: info.a2uiCard,
       message: msg,
     },
@@ -122,40 +142,6 @@ function extractRuntimeAuthError(err: unknown): {
     requiredScopes: Array.isArray(candidate.requiredScopes) ? (candidate.requiredScopes as string[]) : [],
     isStepUp: candidate.isStepUp === true,
   };
-}
-
-/** 轻量 JSON Schema 校验器（供动态连接器工具入参校验，零外部依赖 D7/P0-2） */
-function validateArgsByRawJsonSchema(
-  schema: Record<string, unknown>,
-  rawArgs: unknown,
-): { readonly ok: true; readonly data: Record<string, unknown> } | { readonly ok: false; readonly issues: string[] } {
-  if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
-    return { ok: false, issues: ['工具入参必须为 JSON 对象'] };
-  }
-  const args = rawArgs as Record<string, unknown>;
-  const issues: string[] = [];
-  const required = Array.isArray(schema.required) ? (schema.required as string[]) : [];
-  for (const key of required) {
-    if (args[key] === undefined || args[key] === null) issues.push(`缺少必填参数 ${key}`);
-  }
-  const props = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
-  for (const [key, val] of Object.entries(args)) {
-    const propSchema = props[key];
-    if (!propSchema || val === undefined || val === null) continue;
-    const expected = propSchema.type;
-    if (expected === 'string' && typeof val !== 'string') issues.push(`参数 ${key} 必须为 string`);
-    if (expected === 'number' && typeof val !== 'number') issues.push(`参数 ${key} 必须为 number`);
-    if (expected === 'integer' && (!Number.isInteger(val))) issues.push(`参数 ${key} 必须为 integer`);
-    if (expected === 'boolean' && typeof val !== 'boolean') issues.push(`参数 ${key} 必须为 boolean`);
-    if (expected === 'array' && !Array.isArray(val)) issues.push(`参数 ${key} 必须为 array`);
-    if (expected === 'object' && (typeof val !== 'object' || Array.isArray(val))) {
-      issues.push(`参数 ${key} 必须为 object`);
-    }
-    if (Array.isArray(propSchema.enum) && !propSchema.enum.includes(val)) {
-      issues.push(`参数 ${key} 必须为允许枚举值之一`);
-    }
-  }
-  return issues.length === 0 ? { ok: true, data: args } : { ok: false, issues };
 }
 
 function validateToolArgs(
@@ -286,8 +272,18 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
     const combinedSignal = AbortSignal.any([params.runSignal, AbortSignal.timeout(timeoutMs)]);
 
     try {
+      // 先以冻结单领取一次外发权，再发请求。重复动作交回执路径处理。
+      if (spec.connectorId && spec.isWriteExternal && deps.toolBillingGate?.claimWriteDispatch) {
+        if (!await deps.toolBillingGate.claimWriteDispatch(ctx, activeHoldId, idemScope)) {
+          throw AppError.conflict('写工具已领取派发，等待核对原结果');
+        }
+      }
       // ⑨ 执行工具
       const rawResult = await spec.execute(ctx, params.args, combinedSignal);
+      // 只识别连接器回传的结构化失败，不从普通工具正文推断执行状态。
+      if (spec.connectorId && isConnectorFailure(rawResult)) {
+        throw AppError.of({ code: rawResult.reason, httpStatus: 422, message: '连接器工具执行失败' });
+      }
       // 异步 Hands 派发：不在此处同步 commitHold，由 Hands 终态回调或核实闭环结算/释放
       if (isAsyncHandsDispatchMarker(rawResult)) {
         return {
@@ -316,9 +312,26 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           },
         };
       }
+      // P0-4（BR-10 / AC-20）：业务拒绝必须先于 commitHold 判定，命中即释放冻结，失败净扣零
+      const businessRejected =
+        typeof rawResult === 'object' &&
+        rawResult !== null &&
+        (rawResult as { readonly ok?: unknown }).ok === false;
+      if (businessRejected && activeHoldId && deps.toolBillingGate) {
+        if (spec.connectorId && spec.isWriteExternal && deps.toolBillingGate.claimWriteDispatch) {
+          await deps.toolBillingGate.releaseConfirmedFailure?.(ctx, activeHoldId, idemScope, 'CONNECTOR_TOOL_FAILED');
+        } else {
+          await deps.toolBillingGate.releaseHold(ctx, {
+            holdId: activeHoldId,
+            idempotencyKey: releaseIdemKey,
+            reason: 'TOOL_BUSINESS_REJECTED',
+            forceCancel: true,
+          });
+        }
+      }
       // ⑩ 结算实扣 + 超长 Spill
       let chargedPoints = 0;
-      if (activeHoldId && deps.toolBillingGate) {
+      if (!businessRejected && activeHoldId && deps.toolBillingGate) {
         const settled = await deps.toolBillingGate.commitHold(ctx, {
           holdId: activeHoldId,
           idempotencyKey: commitIdemKey,
@@ -336,10 +349,6 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         logger: deps.logger,
       });
       const durationMs = Date.now() - startedAt;
-      const businessRejected =
-        typeof rawResult === 'object' &&
-        rawResult !== null &&
-        (rawResult as { readonly ok?: unknown }).ok === false;
       if (businessRejected) {
         const rec = rawResult as Record<string, unknown>;
         const errorCode =
@@ -391,14 +400,22 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       };
     } catch (err) {
       const runtimeAuthErr = extractRuntimeAuthError(err);
-      if (activeHoldId && deps.toolBillingGate) {
+      const confirmedFailure = runtimeAuthErr || (err instanceof AppError && err.code === 'CONNECTOR_TOOL_FAILED');
+      if (spec.connectorId && spec.isWriteExternal && activeHoldId && deps.toolBillingGate?.claimWriteDispatch) {
+        if (confirmedFailure) {
+          await deps.toolBillingGate.releaseConfirmedFailure?.(
+            ctx, activeHoldId, idemScope, runtimeAuthErr ? 'RUNTIME_AUTH_REQUIRED' : 'CONNECTOR_TOOL_FAILED',
+          );
+        }
+      } else if (activeHoldId && deps.toolBillingGate) {
         await deps.toolBillingGate
           .releaseHold(ctx, {
             holdId: activeHoldId,
             idempotencyKey: releaseIdemKey,
             reason: runtimeAuthErr ? 'RUNTIME_AUTH_REQUIRED' : 'TOOL_EXECUTION_FAILED',
-            // P1-1：运行期 401 未产生外部成功调用，强制释放防止 985 409 拦截
-            forceCancel: runtimeAuthErr ? true : undefined,
+            // 运行期鉴权失败或明确失败均无应收费用。
+            forceCancel: runtimeAuthErr || (err instanceof AppError && err.code === 'CONNECTOR_TOOL_FAILED')
+              ? true : undefined,
           })
           .catch((relErr) => {
             deps.logger.error(
@@ -734,6 +751,9 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         });
       } catch (err) {
         if (isFatalDurableError(err)) throw err;
+        if (err instanceof AppError && err.code === 'CONNECTOR_TOOL_FAILED') {
+          return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', err.message, false);
+        }
         const durationMs = Date.now() - startedAt;
         const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
         const errorCode = isTimeout ? 'TOOL_TIMEOUT' : 'TOOL_EXECUTION_FAILED';
@@ -746,7 +766,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           { traceId: input.ctx.traceId, tenantId: input.ctx.tenantId, toolName: spec.name, errorCode, durationMs },
           'Agent 工具执行失败，已降级回传模型',
         );
-        return failOutcome(startedAt, errorCode, message, isTimeout ? true : Boolean(spec.retryable));
+        return failOutcome(startedAt, errorCode, message, !spec.isWriteExternal && (isTimeout || Boolean(spec.retryable)));
       }
     },
 

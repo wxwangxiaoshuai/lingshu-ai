@@ -462,4 +462,89 @@ describe('5-step deterministic turn recovery & 4-level side-effect matrix (T4)',
     expect(displayed[0]?.a2uiSurfaces).toHaveLength(1);
     expect(displayed[0]?.a2uiSurfaces?.[0]).toEqual(cardV2);
   });
+
+  it('P0-2：已派发 LLM_STEP 崩溃后两次重启均保持 NEEDS_RECONCILE/WAITING 且禁止重放，未派发才可标 FAILED', async () => {
+    const dispatchedEntry = makeLedgerEntry({
+      entryKind: 'LLM_STEP',
+      status: 'DISPATCHED',
+      billingHoldId: 'hld_llm_crash_1' as HoldId,
+      toolCallId: null,
+      toolName: null,
+    });
+    const fakeStore = createFakeDurableStore([dispatchedEntry]);
+    const releaseSpy = vi.fn().mockResolvedValue(undefined);
+    const llmRecovery: LlmRecoveryPort = {
+      async lookupByIdempotencyKey() {
+        return { state: 'NOT_COMPLETED', unsettledHoldId: 'hld_llm_crash_1', dispatched: true };
+      },
+      markStaleHoldUnknown: releaseSpy,
+    };
+
+    const runOnce = () =>
+      runDeterministicTurnRecovery({
+        ctx,
+        turn: makeTurn(),
+        runId,
+        agentCode: 'orchestrator',
+        fencingToken: 2,
+        durableStore: fakeStore.port,
+        llmRecovery,
+        toolPlane: createCoreToolPlane({
+          tools: [],
+          hitlGate: { async evaluateBeforeTool() { return { decision: 'ALLOW' }; } },
+          logger,
+        }),
+        signal: new AbortController().signal,
+        logger,
+      });
+
+    // 第一次重启：登记待核，挂起等待，不写成可重试 FAILED
+    const first = await runOnce();
+    expect(first.action).toBe('SUSPEND_TURN');
+    if (first.action === 'SUSPEND_TURN') {
+      expect(first.targetStatus).toBe('WAITING');
+    }
+    expect(fakeStore.entries[0]?.status).toBe('NEEDS_RECONCILE');
+    expect(fakeStore.entries[0]?.resultJson).toMatchObject({ feeState: 'PENDING_UNKNOWN', noReplay: true });
+    expect(releaseSpy).toHaveBeenCalledTimes(1);
+
+    // 第二次重启：条目已处于 NEEDS_RECONCILE，直接挂起，不重复调用恢复释放或重放
+    const second = await runOnce();
+    expect(second.action).toBe('SUSPEND_TURN');
+    expect(fakeStore.entries[0]?.status).toBe('NEEDS_RECONCILE');
+    expect(releaseSpy).toHaveBeenCalledTimes(1);
+
+    // 对照：确定未派发的 LLM_STEP（无 holdId 且 dispatched: false）才允许标 FAILED 并继续
+    const unDispatchedStore = createFakeDurableStore([
+      makeLedgerEntry({
+        entryKind: 'LLM_STEP',
+        status: 'DISPATCHED',
+        billingHoldId: null,
+        toolCallId: null,
+        toolName: null,
+      }),
+    ]);
+    const third = await runDeterministicTurnRecovery({
+      ctx,
+      turn: makeTurn(),
+      runId,
+      agentCode: 'orchestrator',
+      fencingToken: 2,
+      durableStore: unDispatchedStore.port,
+      llmRecovery: {
+        async lookupByIdempotencyKey() {
+          return { state: 'NOT_COMPLETED', unsettledHoldId: null, dispatched: false };
+        },
+      },
+      toolPlane: createCoreToolPlane({
+        tools: [],
+        hitlGate: { async evaluateBeforeTool() { return { decision: 'ALLOW' }; } },
+        logger,
+      }),
+      signal: new AbortController().signal,
+      logger,
+    });
+    expect(third.action).toBe('RESUME_LOOP');
+    expect(unDispatchedStore.entries[0]?.status).toBe('FAILED');
+  });
 });

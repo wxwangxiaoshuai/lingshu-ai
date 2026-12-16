@@ -456,9 +456,11 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
           appendProjectedEvent(loopMessages, evt);
         } else {
           const staleHoldId = entry.billingHoldId ?? lookup.unsettledHoldId ?? null;
-          if (staleHoldId && llmRecovery.releaseStaleHold) {
-            await llmRecovery.releaseStaleHold(ctx, staleHoldId, 'LLM_STEP_CRASH_RECOVERY');
+          const wasDispatched = Boolean(staleHoldId) || lookup.dispatched === true;
+          if (staleHoldId && llmRecovery.markStaleHoldUnknown) {
+            await llmRecovery.markStaleHoldUnknown(ctx, staleHoldId, 'LLM_STEP_CRASH_RECOVERY');
           }
+          // P0-2 / BR-23：已派发且未完整结束的模型步骤不得写回可重放 FAILED，必须保留原动作并挂起待核
           await durableStore.commitMilestone(ctx, {
             sessionId,
             threadId,
@@ -466,8 +468,24 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
             runId,
             fencingToken,
             events: [],
-            ledgerMutations: [{ entryId, status: 'FAILED', resultJson: { recoveredFromCrash: true } }],
+            ledgerMutations: [
+              wasDispatched
+                ? {
+                    entryId,
+                    status: 'NEEDS_RECONCILE',
+                    resultJson: {
+                      recoveredFromCrash: true,
+                      feeState: 'PENDING_UNKNOWN',
+                      noReplay: true,
+                      ...(staleHoldId ? { holdId: staleHoldId } : {}),
+                    },
+                  }
+                : { entryId, status: 'FAILED', resultJson: { recoveredFromCrash: true, dispatched: false } },
+            ],
           });
+          if (wasDispatched) {
+            hasBlockingWaitOrReconcile = true;
+          }
         }
         continue;
       }

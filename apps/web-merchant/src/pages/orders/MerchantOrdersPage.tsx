@@ -20,7 +20,6 @@ import {
   DateRange,
   EmptyState,
   InlineCallout,
-  OrderListTopline,
   OrderRecordList,
   Pagination,
   SelectInput,
@@ -63,7 +62,6 @@ function toRecordRow(row: OrderSummaryDto): OrderRecordRowData {
   return {
     id: row.id,
     subject: row.subject,
-    bizLabel: row.bizType || undefined,
     energy: isEnergy,
     amountLabel: formatMicrosCurrency(row.payableAmountMicros),
     refundLabel: row.refundedAmountMicros > 0
@@ -71,7 +69,7 @@ function toRecordRow(row: OrderSummaryDto): OrderRecordRowData {
       : undefined,
     paymentLabel: payMeta.label,
     paymentTone: payMeta.tone,
-    fulfillmentLabel: fulMeta.label,
+    fulfillmentLabel: row.paymentStatus === 'CLOSED' && row.fulfillmentStatus === 'PENDING' ? '' : fulMeta.label,
     fulfillmentTone: fulMeta.tone,
     dateLabel: date,
     timeLabel: time || undefined,
@@ -139,21 +137,12 @@ export function MerchantOrdersPage() {
   const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-3">
       {isRiskFrozen ? (
         <InlineCallout tone="error">
           当前企业账号已冻结，暂不可发起支付或取消订单，请联系平台客服处理。
         </InlineCallout>
       ) : null}
-
-      <OrderListTopline
-        action={
-          <Button size="sm" variant="link" loading={loading} onClick={() => void loadOrders()}>
-            <RefreshCw className="size-3.5" aria-hidden="true" />
-            刷新
-          </Button>
-        }
-      />
 
       <div className="cashier-order-filters">
         <div className="w-40">
@@ -194,6 +183,10 @@ export function MerchantOrdersPage() {
             重置
           </Button>
         ) : null}
+        <Button className="ml-auto" size="sm" variant="secondary" loading={loading} onClick={() => void loadOrders()}>
+          <RefreshCw className="size-3.5" aria-hidden="true" />
+          刷新
+        </Button>
       </div>
 
       {error ? (
@@ -240,7 +233,7 @@ export function MerchantOrdersPage() {
               source?.paymentStatus === 'UNPAID' && !isExpired && canManageBilling && !isRiskFrozen;
             return (
               <>
-                <Button size="sm" variant="link" onClick={() => setDetailOrderId(row.id as OrderId)}>
+                <Button size="sm" variant="text" onClick={() => setDetailOrderId(row.id as OrderId)}>
                   查看详情
                 </Button>
                 {showPay ? (

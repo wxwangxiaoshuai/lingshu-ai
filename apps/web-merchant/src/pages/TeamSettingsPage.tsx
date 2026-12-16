@@ -205,16 +205,17 @@ export function TeamSettingsPage() {
 
   const resetPwdMutation = useMutation({
     mutationFn: (member: TeamMemberDto) => merchantTeamApi.resetPassword(member.id),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
       if (!res.smsSent) {
-        toast.warning('密码已重置并强制下线，但通知短信发送失败，请稍后重试');
+        toast.warning('密码已更换，短信发送失败。再次重置将生成新密码');
       } else {
         toast.success('新密码已发送至员工手机号，旧会话已强制下线');
       }
       setResetPwdTarget(null);
+      await invalidateTeam();
     },
     onError: (err) => {
-      toast.error(err instanceof MerchantApiError ? err.message : '重置密码失败，请稍后重试');
+      toast.error(err instanceof MerchantApiError ? err.message : '暂时无法确认结果，请刷新成员列表');
     },
   });
 
@@ -687,7 +688,7 @@ export function TeamSettingsPage() {
           </div>
         }
       >
-        <Text as="p" size="label" tone="muted">出于安全考虑，系统不会向您展示新密码明文。</Text>
+        <Text as="p" size="label" tone="muted">再次重置会使上一次生成的密码失效，系统不会展示密码明文。</Text>
       </Modal>
 
       {/* 审批通过弹窗 */}

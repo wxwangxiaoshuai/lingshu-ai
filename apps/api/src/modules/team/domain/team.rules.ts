@@ -32,6 +32,7 @@ export function applyMemberFilter(
 export function toMaskedMemberDto(entity: TeamMemberEntity): TeamMemberDto {
   return {
     id: entity.id,
+    passwordNotice: entity.passwordNotice,
     mobile: maskMobile(entity.mobile),
     displayName: entity.displayName,
     role: entity.role,

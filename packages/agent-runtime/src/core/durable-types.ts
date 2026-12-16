@@ -160,11 +160,13 @@ export type LlmRecoveryLookupResult =
   | {
       readonly state: 'NOT_COMPLETED';
       readonly unsettledHoldId?: string | null;
+      /** 是否存在已派发证据（有 invocation 日志或已绑定冻结）；已派发失联不得回写成可重放 FAILED */
+      readonly dispatched?: boolean;
     };
 
 export interface LlmRecoveryPort {
   lookupByIdempotencyKey(tenantId: TenantId, idempotencyKey: string): Promise<LlmRecoveryLookupResult>;
-  releaseStaleHold?(ctx: TenantContext, holdId: string, reason: string): Promise<void>;
+  markStaleHoldUnknown?(ctx: TenantContext, holdId: string, reason: string): Promise<void>;
 }
 
 /** L3 VERIFY_BEFORE_RETRY 工具核实返回契约 */

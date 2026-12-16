@@ -100,6 +100,7 @@ describe('国产 OpenAI 兼容协议驱动（openai-compat-driver）', () => {
       'data: {"choices":[{"delta":{"content":"回答"}}]}\n\n',
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tc_9","function":{"name":"calc","arguments":"{\\"n\\":"}}]}}]}\n\n',
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"42\\"}"}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n',
       'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":80,"prompt_cache_hit_tokens":60,"completion_tokens_details":{"reasoning_tokens":50}}}\n\n',
       'data: [DONE]\n\n',
     ];
@@ -151,5 +152,39 @@ describe('国产 OpenAI 兼容协议驱动（openai-compat-driver）', () => {
         },
       },
     ]);
+  });
+});
+
+describe('流式结束证据', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function consume(body: string, parts: ProtocolStreamPart[]) {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(body));
+    for await (const part of streamOpenAiCompatibleChat({
+      provider: mockProvider, providerModelId: 'test', messages: [{ role: 'user', content: '测试' }],
+      params: baseParams, signal: AbortSignal.timeout(1000),
+    })) parts.push(part);
+  }
+
+  const text = 'data: {"choices":[{"delta":{"content":"部分正文"}}]}\r\n\r\n';
+  it('识别无换行结束帧及多行事件', async () => {
+    const parts: ProtocolStreamPart[] = [];
+    await consume(text + 'data: {"choices":\ndata: [{"finish_reason":"stop"}]}', parts);
+    expect(parts.map(p => p.type)).toEqual(['text-delta', 'finish']);
+  });
+
+  it.each(['', 'data: [DONE]', 'data: {"choices":[{"finish_reason":"length"}]}',
+    'event: error\ndata: {}', 'data: {"error":{}}', 'data: {'])('保留部分正文，拒绝错误或截断尾帧 %s', async tail => {
+    const parts: ProtocolStreamPart[] = [];
+    await expect(consume(text + tail, parts)).rejects.toThrow();
+    expect(parts).toEqual([{ type: 'text-delta', delta: '部分正文' }]);
+  });
+
+  it('后一项参数残缺时不交出第一项', async () => {
+    const parts: ProtocolStreamPart[] = [];
+    const calls = ['{}', '{'].map((args, index) => ({ index, id: String(index), function: { name: 'write', arguments: args } }));
+    const body = JSON.stringify({ choices: [{ finish_reason: 'tool_calls', delta: { tool_calls: calls } }] });
+    await expect(consume('data: ' + body, parts)).rejects.toThrow();
+    expect(parts).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { cleanupStaleVectors } from './services/kb-vector-cleanup.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
@@ -11,6 +12,7 @@ import {
   type KbChunkAssetId,
   type KbDocumentId,
   type KbId,
+  type KbReindexJobId,
   type KbParentChunkId,
   type StoreId,
   type TenantContext,
@@ -486,15 +488,33 @@ describe.skipIf(!SHOULD_RUN)('Feature 976: @lingshu/kb 真机 PG16 + Redis 全�
     ).rejects.toBeInstanceOf(KbIngestConcurrencyLimitedError);
     await occupiedLease.release();
 
-    await reindex.executeReindexJob(
-      IdFactory.trace(),
-      {
-        tenantId: tenantA,
-        kbId: kbGlobalA.id as KbId,
-        reindexJobId: rJob.id as never,
-      },
-      { entitlements: { planCode: 'PRO' } },
+    const reindexPayload = {
+      tenantId: tenantA,
+      kbId: kbGlobalA.id as KbId,
+      reindexJobId: rJob.id as KbReindexJobId,
+    };
+    vi.mocked(fakeJobQueue.enqueue).mockRejectedValueOnce(new Error('清理队列暂不可用'));
+    await expect(reindex.executeReindexJob(IdFactory.trace(), reindexPayload, {
+      entitlements: { planCode: 'PRO' },
+    })).rejects.toThrow('清理队列暂不可用');
+
+    const completedJob = await withTenantTransaction(dbHandle.db, tenantA, (tx) =>
+      kbRepository.findReindexJobById(tx, tenantA, reindexPayload.reindexJobId),
     );
+    expect(completedJob?.status).toBe('COMPLETED');
+    // 模拟清理消息丢失，补扫只处理本轮测试库，重复消费不影响新版本。
+    const stale = () => withPlatformAdminTransaction(dbHandle.db, tx => kbRepository.listStaleVectorsPlatform(tx));
+    const target = { tenantId: tenantA, kbId: kbGlobalA.id };
+    expect(await stale()).toContainEqual(target);
+    await cleanupStaleVectors(dbHandle.db, tenantA, reindexPayload.kbId);
+    await cleanupStaleVectors(dbHandle.db, tenantA, reindexPayload.kbId);
+    expect(await stale()).not.toContainEqual(target);
+    const embedCalls = embedTargetHistory.length;
+    await reindex.executeReindexJob(IdFactory.trace(), reindexPayload);
+    expect(embedTargetHistory).toHaveLength(embedCalls);
+    expect(fakeJobQueue.enqueue).toHaveBeenLastCalledWith(expect.anything(), 'kb.cleanup-deleted', expect.objectContaining({
+      idempotencyKey: `kb_cleanup_idx:${kbGlobalA.id}:below_2`,
+    }));
     expect(embedTargetHistory.some((t) => t.mode === 'model' && t.modelKey === 'emb.openai.large')).toBe(true);
 
     const updatedKb = await withTenantTransaction(dbHandle.db, tenantA, (tx) =>

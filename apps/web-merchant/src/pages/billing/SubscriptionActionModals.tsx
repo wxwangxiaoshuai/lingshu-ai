@@ -1,14 +1,16 @@
+import { hasActivationReceipt } from '@lingshu/shared/orders';
 import {useEffect, useState} from 'react';
 import {useLocation, useNavigate} from 'react-router';
 import type { MerchantSubscriptionViewDto, OrderId, OrderSummaryDto } from '@lingshu/shared';
 import {toast} from '@lingshu/ui';
 import {OrderCashierModal} from '../../components/cashier/OrderCashierModal';
+import {merchantSubscriptionApi} from '../../api/subscription-api';
+import {canStartPlan, resolveEntry} from './subscription-routing';
 import {CreditPackModal} from './CreditPackModal';
 import {CancelDowngradeDialog, DowngradeDialog} from './DowngradeDialog';
 import {EnterpriseAdvisorModal} from './EnterpriseAdvisorModal';
 import {PricingCatalogModal} from './PricingCatalogModal';
-import {SubscriptionRenewalModal} from './SubscriptionRenewalModal';
-import {SubscriptionUpgradeModal} from './SubscriptionUpgradeModal';
+import {SubscriptionPlanModal} from './SubscriptionPlanModal';
 
 export type SubscriptionModalAction =
   | 'pricing'
@@ -34,11 +36,34 @@ export interface SubscriptionActionModalsProps {
  * - 支付成功时仅静默刷新全局订阅态与 991 双账本，不关闭收银台弹窗，确保成交回执态完整展示。
  */
 export function SubscriptionActionModals(props: SubscriptionActionModalsProps) {
-  const { action, onActionChange, onRefreshAll } = props;
+  const { action: requested, onActionChange, onRefreshAll } = props;
   const location = useLocation();
   const navigate = useNavigate();
   const [cashierOrderId, setCashierOrderId] = useState<OrderId | null>(null);
   const [cashierPaid, setCashierPaid] = useState(false);
+
+  const [current, setCurrent] = useState<MerchantSubscriptionViewDto | null>(null);
+  const needsView = props.canManage && !!requested && requested !== 'advisor';
+
+  // 深链可能早于会话加载，或来自另一标签页变更前的状态。一次操作链只核验一次。
+  useEffect(() => {
+    if (!needsView) {
+      setCurrent(null);
+      return;
+    }
+    let active = true;
+    void merchantSubscriptionApi.getCurrent().then(view => {
+      if (active) setCurrent(view);
+    }).catch(() => {
+      if (!active) return;
+      toast.error('暂时无法获取订阅信息，请稍后重试');
+      onActionChange(null);
+    });
+    return () => { active = false; };
+  }, [needsView, onActionChange]);
+
+  const action = requested === 'advisor' ? requested :
+    current && needsView ? resolveEntry(current.subscription, requested) : null;
 
   // D-03：消费全站 TopBanner 跳转携带的 ?action= 参数并立即清除，防止刷新重复弹出
   useEffect(() => {
@@ -60,7 +85,7 @@ export function SubscriptionActionModals(props: SubscriptionActionModalsProps) {
 
   function handleOrderCreated(order: OrderSummaryDto) {
     onActionChange(null);
-    if (order.paymentStatus === 'PAID') {
+    if (hasActivationReceipt(order)) {
       // 0 元直通单即时完成开通：立即刷新全局订阅态，并打开收银台直接呈现成交仪式感回执态
       onRefreshAll();
       setCashierPaid(true);
@@ -74,58 +99,43 @@ export function SubscriptionActionModals(props: SubscriptionActionModalsProps) {
   function handleCashierOpenChange(open: boolean) {
     if (!open) {
       if (!cashierPaid && cashierOrderId) {
-        toast.info('订单已为您保留，可随时在「订单与账单」继续支付');
+        toast.info('可在「订单与账单」查看最新进度');
       }
       setCashierOrderId(null);
       setCashierPaid(false);
     }
   }
 
+  if (!props.canManage) return null;
   return (
     <>
-      <PricingCatalogModal
-        open={action === 'pricing'}
-        onOpenChange={(open) => {
-          if (!open) onActionChange(null);
-        }}
-        view={props.view}
-        onOrderCreated={handleOrderCreated}
-        onOpenAdvisor={() => onActionChange('advisor')}
-      />
+      {current && (action === 'pricing' || action === 'renewal' || action === 'upgrade') && (
+        canStartPlan(current.subscription) ? (
+          <PricingCatalogModal open view={current} onOrderCreated={handleOrderCreated}
+            onOpenChange={open => { if (!open) onActionChange(null); }}
+            onOpenAdvisor={() => onActionChange('advisor')} />
+        ) : (
+          <SubscriptionPlanModal sub={current.subscription} entry={action} close={() => onActionChange(null)}
+            advisor={() => onActionChange('advisor')} cancelDowngrade={() => onActionChange('cancel-downgrade')}
+            onOrderCreated={handleOrderCreated} />
+        )
+      )}
 
-      <SubscriptionUpgradeModal
-        open={action === 'upgrade'}
+      {action === 'credit-pack' && <CreditPackModal
+        open
         onOpenChange={(open) => {
           if (!open) onActionChange(null);
         }}
-        view={props.view}
+        view={current}
         onOrderCreated={handleOrderCreated}
-      />
-
-      <SubscriptionRenewalModal
-        open={action === 'renewal'}
-        onOpenChange={(open) => {
-          if (!open) onActionChange(null);
-        }}
-        view={props.view}
-        onOrderCreated={handleOrderCreated}
-      />
-
-      <CreditPackModal
-        open={action === 'credit-pack'}
-        onOpenChange={(open) => {
-          if (!open) onActionChange(null);
-        }}
-        view={props.view}
-        onOrderCreated={handleOrderCreated}
-      />
+      />}
 
       <DowngradeDialog
         open={action === 'downgrade'}
         onOpenChange={(open) => {
           if (!open) onActionChange(null);
         }}
-        view={props.view}
+        view={current}
         onSuccess={onRefreshAll}
       />
 

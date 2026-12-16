@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { calculateUsageMetering } from '@lingshu/billing';
 import {
+  AppError,
+  connectorFailure,
   hasPermission,
   IdFactory,
   PLATFORM_TENANT_ID,
@@ -18,6 +20,7 @@ import {
 } from '@lingshu/shared';
 import {
   capabilityAuditRepository,
+  connectorDispatchRepository,
   capabilityAuthRequestRepository,
   capabilityConnectorRepository,
   withTenantTransaction,
@@ -281,6 +284,8 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             },
           });
 
+          // 成功传输也可能携带业务失败，正文不能作为收费依据。
+          const failed = 'isError' in execRes && execRes.isError === true;
           const preview = buildAuditedResponsePreview(execRes.text);
           await withTenantTransaction(deps.db, execCtx.tenantId, (tx) =>
             capabilityAuditRepository.create(tx, execCtx.tenantId, {
@@ -293,7 +298,8 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
               transportType: row.transportType,
               isSandbox: false,
               dryRun: false,
-              status: 'SUCCESS',
+              status: failed ? 'FAILED' : 'SUCCESS',
+              errorCode: failed ? 'CONNECTOR_TOOL_FAILED' : null,
               durationMs: Date.now() - startedAt,
               responseBytes: execRes.bytes,
               requestPayload: redactAuditRequestPayload(args),
@@ -303,7 +309,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
               chargedPoints: 0,
             }),
           ).catch(() => undefined);
-          return execRes.text;
+          return failed ? connectorFailure : execRes.text;
         } catch (err) {
           await withTenantTransaction(deps.db, execCtx.tenantId, (tx) =>
             capabilityAuditRepository.create(tx, execCtx.tenantId, {
@@ -598,6 +604,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         ) {
           return { allowed: true, requiredPoints: 0, availablePoints: Number.MAX_SAFE_INTEGER };
         }
+        try {
         const rule = await deps.pricingService.getActiveMeterByKey(input.meterKey);
         if (rule.chargeConfig.strategy === 'PLATFORM_ABSORBED') {
           return { allowed: true, requiredPoints: 0, availablePoints: Number.MAX_SAFE_INTEGER };
@@ -610,21 +617,48 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         });
         const requiredPoints = calc.points;
         const summary = await deps.creditQueryPort.getAccountSummary(input.ctx);
-        const availablePoints = summary.availablePoints;
+        // 预检必须扣掉在途冻结和透支，避免冻结占满后仍放行到授权或人工确认。
+        const availablePoints = summary.signedNetAvailablePoints;
 
-        if (requiredPoints > availablePoints || requiredPoints > input.remainingRunCredits) {
+        if (summary.status && summary.status !== 'ACTIVE') {
+          return {
+            allowed: false,
+            blockReason: 'ACCOUNT_RESTRICTED' as const,
+            recoveryAction: '联系管理员',
+            message: '账户受限，请联系管理员。',
+          };
+        }
+        if (requiredPoints > availablePoints) {
+          const canRecharge = input.ctx.role === 'tenant_owner';
           return {
             allowed: false,
             requiredPoints,
             availablePoints,
-            a2uiCard: buildCreditInsufficientCard(requiredPoints, availablePoints),
-            message:
-              requiredPoints > availablePoints
-                ? `调用官方工具「${input.toolDisplayName}」需消耗 ${requiredPoints} 积分，当前可用 ${availablePoints} 积分`
-                : `调用官方工具「${input.toolDisplayName}」超出本轮单次执行积分上限（剩余 ${input.remainingRunCredits} 积分）`,
+            blockReason: 'INSUFFICIENT_BALANCE' as const,
+            recoveryAction: canRecharge ? '立即充值' : '联系老板',
+            ...(canRecharge ? { a2uiCard: buildCreditInsufficientCard(requiredPoints, availablePoints) } : {}),
+            message: `可用积分不足。调用官方工具「${input.toolDisplayName}」需消耗 ${requiredPoints} 积分，当前可用 ${availablePoints} 积分`,
+          };
+        }
+        if (requiredPoints > input.remainingRunCredits) {
+          return {
+            allowed: false,
+            requiredPoints,
+            availablePoints,
+            blockReason: 'RUN_BUDGET_EXCEEDED' as const,
+            recoveryAction: '调整任务',
+            message: `本轮预算不足，请缩小任务范围（调用「${input.toolDisplayName}」需 ${requiredPoints} 积分，本轮剩余预算 ${input.remainingRunCredits} 积分）。`,
           };
         }
         return { allowed: true, requiredPoints, availablePoints };
+        } catch {
+          return {
+            allowed: false,
+            blockReason: 'SERVICE_UNAVAILABLE' as const,
+            recoveryAction: '重新检查',
+            message: '暂时无法确认积分，本次未执行。',
+          };
+        }
       },
 
       async holdCredits(input: {
@@ -653,16 +687,81 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
           });
           return { ok: true as const, holdId: hold.holdId, estimatedPoints: hold.estimatedPoints };
         } catch (err) {
-          const availablePoints = deps.creditQueryPort
-            ? (await deps.creditQueryPort.getAccountSummary(input.ctx).catch(() => ({ availablePoints: 0 }))).availablePoints
-            : 0;
+          // 952 AC-24 / BR-11：按真实错误分类返回恢复动作，不把服务异常误报为缺钱，未知金额绝不伪造 0 点
+          const code = err instanceof AppError ? err.code : '';
+          if (code === 'BILLING_INSUFFICIENT_CREDITS') {
+            const summary = deps.creditQueryPort
+              ? await deps.creditQueryPort.getAccountSummary(input.ctx).catch(() => null)
+              : null;
+            const rule = deps.pricingService
+              ? await deps.pricingService.getActiveMeterByKey(input.meterKey).catch(() => null)
+              : null;
+            const requiredPoints = rule
+              ? calculateUsageMetering({
+                  rule: toPricingMeterRuleSnapshot(rule),
+                  usage: { mode: 'FLAT_UNIT', quantity: 1 },
+                  occurredAt: new Date(),
+                  planCode: input.ctx.entitlements?.planCode,
+                }).points
+              : undefined;
+            const canRecharge = input.ctx.role === 'tenant_owner';
+            return {
+              ok: false as const,
+              ...(typeof requiredPoints === 'number' ? { requiredPoints } : {}),
+              ...(summary ? { availablePoints: summary.availablePoints } : {}),
+              blockReason: 'INSUFFICIENT_BALANCE' as const,
+              recoveryAction: canRecharge ? '立即充值' : '联系老板',
+              ...(canRecharge && typeof requiredPoints === 'number' && summary
+                ? { a2uiCard: buildCreditInsufficientCard(requiredPoints, summary.availablePoints) }
+                : {}),
+              message: '可用积分不足。',
+            };
+          }
+          if (code === 'CREDIT_ACCOUNT_FROZEN' || code === 'TENANT_FROZEN_READONLY' || code === 'AUTH_FORBIDDEN') {
+            return {
+              ok: false as const,
+              blockReason: 'ACCOUNT_RESTRICTED' as const,
+              recoveryAction: '联系管理员',
+              message: '账户受限，请联系管理员。',
+            };
+          }
+          if (code === 'CREDIT_HOLD_LIMIT_EXCEEDED' || code === 'VALIDATION_FAILED') {
+            return {
+              ok: false as const,
+              blockReason: 'SINGLE_LIMIT_EXCEEDED' as const,
+              recoveryAction: '拆分任务',
+              message: '单次任务预估消耗超过限额，请拆分任务后重试。',
+            };
+          }
+          if (code === 'BILLING_IDEMPOTENCY_CONFLICT' || code === 'RESOURCE_CONFLICT') {
+            return {
+              ok: false as const,
+              blockReason: 'DUPLICATE_CONFLICT' as const,
+              recoveryAction: '查看原进度',
+              message: '存在重复执行冲突，请先查看原任务进度。',
+            };
+          }
           return {
             ok: false as const,
-            requiredPoints: 0,
-            availablePoints,
-            a2uiCard: buildCreditInsufficientCard(0, availablePoints),
+            blockReason: 'SERVICE_UNAVAILABLE' as const,
+            recoveryAction: '重新检查',
+            message: '暂时无法确认积分，本次未执行。',
           };
         }
+      },
+
+      async claimWriteDispatch(ctx: TenantContext, holdId: string | null, actionId: string) {
+        if (holdId) {
+          if (!deps.meteringService || !await deps.meteringService.markFeeUnknown(ctx, {
+            holdId: holdId as never, actionId, kind: 'write_tool', claimDispatch: true,
+          })) return false;
+        }
+        return withTenantTransaction(deps.db, ctx.tenantId, tx =>
+          connectorDispatchRepository.claim(tx, ctx.tenantId, actionId, holdId));
+      },
+
+      async releaseConfirmedFailure(ctx: TenantContext, holdId: string, actionId: string, reason: string) {
+        await deps.meteringService?.releaseConfirmedFailure(ctx, holdId as never, actionId, reason);
       },
 
       async commitHold(
@@ -672,6 +771,10 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         if (!input.holdId || !deps.meteringService) return { chargedPoints: 0 };
         const res = await deps.meteringService.settleCommit(ctx, {
           holdId: input.holdId as never,
+          recoveryReceipt: {
+            actionId: input.idempotencyKey.replace(/^tool_commit:/, ''),
+            receiptId: input.idempotencyKey,
+          },
           actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
         });
         return { chargedPoints: res.actualPoints };

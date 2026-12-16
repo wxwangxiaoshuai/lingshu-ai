@@ -4,6 +4,7 @@ import {
   KB_CONSTANTS,
   PLATFORM_TENANT_ID,
   type JobQueuePort,
+  type KbId,
   type KbCleanupDeletedJobPayload,
   type KbIngestJobPayload,
   type KbReindexJobPayload,
@@ -15,12 +16,13 @@ import {
 import {
   kbDocumentRepository,
   kbSearchRepository,
+  kbRepository,
   tenantRepository,
   withPlatformAdminTransaction,
-  withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
 import {
+  cleanupStaleVectors,
   KbIngestConcurrencyLimitedError,
   type KbIngestPipeline,
   type KbReindexService,
@@ -36,6 +38,7 @@ export function createKbWorkerHandlers(deps: {
 }): {
   readonly ingestDocument: JobHandler;
   readonly reindex: JobHandler;
+  readonly vectorSweep: JobHandler;
   readonly cleanupDeleted: JobHandler;
   readonly searchLogPurge: JobHandler;
 } {
@@ -137,19 +140,55 @@ export function createKbWorkerHandlers(deps: {
     cleanupDeleted: async (ctx) => {
       const payload = ctx.envelope.payload as unknown as KbCleanupDeletedJobPayload;
       if (!payload?.kbId || !payload?.tenantId) return { skipped: true };
-      await withTenantTransaction(deps.db, payload.tenantId, async (tx) => {
-        if (payload.obsoleteIndexVersionBelow !== undefined) {
-          await kbDocumentRepository.deleteObsoleteIndexVectors(
-            tx,
-            payload.tenantId,
-            payload.kbId,
-            payload.obsoleteIndexVersionBelow,
-          );
-        } else {
-          await kbDocumentRepository.deleteVectorsByKb(tx, payload.tenantId, payload.kbId);
-        }
-      });
+      await cleanupStaleVectors(deps.db, payload.tenantId, payload.kbId);
       return { ok: true, kbId: payload.kbId };
+    },
+
+    vectorSweep: async (ctx) => {
+      const targets = await withPlatformAdminTransaction(deps.db, tx => kbRepository.listStaleVectorsPlatform(tx));
+      // 四路并发限制数据库连接占用，单库失败不影响其他库清理。
+      const failures: unknown[] = [];
+      for (let i = 0; i < targets.length; i += 4) {
+        const batch = targets.slice(i, i + 4);
+        const results = await Promise.allSettled(batch.map(row =>
+          cleanupStaleVectors(deps.db, row.tenantId as TenantId, row.kbId as KbId)));
+        for (const result of results) {
+          if (result.status === 'rejected') failures.push(result.reason);
+        }
+      }
+      // 952 AC-30：同步补投超时仍处于 QUEUED 的漏投文档，稳定幂等键防并发重复入库
+      const staleQueued = await withPlatformAdminTransaction(deps.db, tx =>
+        kbDocumentRepository.listStaleQueuedDocumentsPlatform(tx, new Date(Date.now() - 120_000), 100));
+      let requeued = 0;
+      for (const doc of staleQueued) {
+        // 仅 FILE/IMAGE 依赖存储文件；PLAIN_TEXT/QA_SET 无 storageFileId 也必须补投
+        const needsFile = doc.sourceType === 'FILE' || doc.sourceType === 'IMAGE';
+        if (needsFile && !doc.storageFileId) continue;
+        // 与上传/入库入队一致，目标版本取 latestVersion
+        const targetVersion = doc.latestVersion;
+        try {
+          await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, {
+            traceId: ctx.envelope.traceId,
+            tenantId: doc.tenantId as TenantId,
+            idempotencyKey: `kb_ingest:${doc.id}:v${targetVersion}`,
+            triggerSource: 'schedule',
+            payload: {
+              tenantId: doc.tenantId,
+              kbId: doc.kbId,
+              documentId: doc.id,
+              targetVersion,
+              sourceType: doc.sourceType,
+              storageFileId: doc.storageFileId,
+            } as KbIngestJobPayload,
+          });
+          requeued += 1;
+        } catch (err) {
+          failures.push(err);
+        }
+      }
+      const resettled = await deps.kbIngestPipeline.resettleReadyHolds();
+      if (failures.length) throw new AggregateError(failures, '知识库残留向量补清或漏投补扫失败');
+      return { scanned: targets.length, requeued, resettled: resettled.settled };
     },
 
     searchLogPurge: async (ctx) => {

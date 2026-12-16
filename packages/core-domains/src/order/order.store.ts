@@ -23,6 +23,7 @@ import type {
   PaymentChannelCode,
   PaymentTransactionId,
   PaymentTxStatus,
+  RefundDispatchState,
   RefundOrderId,
   RefundOrderStatus,
   TenantId,
@@ -77,6 +78,8 @@ export interface CreateRefundRecordInput {
   readonly channelCode: PaymentChannelCode;
   readonly outRefundNo: string;
   readonly amountMicros: number;
+  readonly refundPlanId?: string | null;
+  readonly dispatchState?: RefundDispatchState;
   readonly reason: string;
   readonly operatorUserId: UserId;
 }
@@ -194,6 +197,7 @@ export interface OrderStorePort {
     refundId: RefundOrderId,
     patch: Partial<{
       status: RefundOrderStatus;
+      dispatchState: RefundDispatchState;
       providerRefundId: string | null;
       failReason: string | null;
       refundedAt: Date | null;
@@ -274,6 +278,8 @@ function toRefundEntity(row: RefundOrderRow): RefundOrderEntity {
     providerRefundId: row.providerRefundId ?? null,
     amountMicros: Number(row.amountMicros),
     status: row.status,
+    refundPlanId: row.refundPlanId ?? null,
+    dispatchState: row.dispatchState,
     reason: row.reason,
     failReason: row.failReason ?? null,
     operatorUserId: row.operatorUserId as UserId,
@@ -417,6 +423,8 @@ export function createPgOrderStore(db: LingShuDb): OrderStorePort {
         channelCode: input.channelCode,
         outRefundNo: input.outRefundNo,
         amountMicros: input.amountMicros,
+        refundPlanId: input.refundPlanId ?? null,
+        dispatchState: input.dispatchState ?? 'SENT',
         reason: input.reason,
         operatorUserId: input.operatorUserId,
       });

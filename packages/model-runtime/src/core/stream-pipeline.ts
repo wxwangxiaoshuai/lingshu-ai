@@ -1,3 +1,4 @@
+import { validateArgsByRawJsonSchema } from '@lingshu/shared';
 import {
   AppError,
   IdFactory,
@@ -16,7 +17,7 @@ import type {
   ResolvedModelCandidate,
 } from '../types.js';
 import { RUNTIME_HARD_CAPS } from '../domain/param-merger.js';
-import { ZERO_TOKEN_USAGE, type NormalizedTokenUsage } from '../domain/token-normalizer.js';
+import { readAttachedStreamUsage, ZERO_TOKEN_USAGE, type NormalizedTokenUsage } from '../domain/token-normalizer.js';
 import { parseStructuredWithRepair, tryParsePartialObject } from '../domain/json-repair.js';
 import { redactPayload } from '../domain/redactor.js';
 import { classifyProviderError } from '../domain/error-classifier.js';
@@ -85,6 +86,8 @@ export async function* executeStreamWithGovernance<T = string>(
   });
 
   let activeHold: { holdId: string; modelKey: string; freeOnFailure: boolean } | null = null;
+  let dispatchedHoldId: string | null = null;
+  let unresolvedHoldId: string | null = null;
   let producedOutputChars = 0;
   let producedUsage: NormalizedTokenUsage | null = null;
   let hasYieldedOutput = false;
@@ -203,8 +206,15 @@ export async function* executeStreamWithGovernance<T = string>(
       let reasoningText = '';
       const toolCalls: ChatToolCall[] = [];
       fullText = '';
+      producedUsage = null;
+      producedOutputChars = 0;
 
       try {
+        if (activeHold && deps.billingPort.bindModelDispatch &&
+            !await deps.billingPort.bindModelDispatch(ctx, { holdId: activeHold.holdId, actionId: invocationId })) {
+          throw AppError.conflict('模型请求已派发，等待原调用结果');
+        }
+        if (deps.billingPort.bindModelDispatch) dispatchedHoldId = activeHold?.holdId ?? null;
         const stream = executor.streamText({
           provider: candidate.provider,
           providerModelId: candidate.providerModelId,
@@ -243,10 +253,24 @@ export async function* executeStreamWithGovernance<T = string>(
           } else if (part.type === 'tool-call') {
             hasYieldedOutput = true;
             toolCalls.push(part.toolCall);
-            yield { type: 'tool-call', toolCall: part.toolCall };
           } else if (part.type === 'finish') {
             producedUsage = part.usage;
           }
+        }
+
+        // 任一工具参数残缺都必须拦截整组，避免先执行同组中的写操作。
+        if (attemptSignal.aborted) throw attemptSignal.reason;
+        if (!producedUsage || (!fullText.trim() && !toolCalls.length)) throw new Error('模型流式输出未完整结束');
+        const definitions = new Map(req.tools?.map(tool => [tool.name, tool]));
+        const ids = new Set<string>();
+        for (const call of toolCalls) {
+          const def = definitions.get(call.toolName);
+          if (!def || !call.toolCallId || ids.has(call.toolCallId)) throw new Error('工具调用无效或重复');
+          ids.add(call.toolCallId);
+          const valid = def.rawJsonSchema
+            ? validateArgsByRawJsonSchema(def.rawJsonSchema, call.args).ok
+            : def.parameters.safeParse(call.args).success;
+          if (!valid) throw new Error('工具参数未通过校验');
         }
 
         // 流尾结构化校验 + L1/L2 轻量修复（流式不做 L3 二次上游调用）
@@ -266,13 +290,7 @@ export async function* executeStreamWithGovernance<T = string>(
           repairLevel = parsed.repairLevel;
         }
 
-        const finalUsage = producedUsage ?? {
-          inputUncachedTokens: plan.estimatedInputTokens,
-          inputCachedTokens: 0,
-          cacheWriteTokens: 0,
-          outputTokens: Math.max(1, Math.ceil(producedOutputChars / 2)),
-          reasoningTokens: 0,
-        };
+        const finalUsage = producedUsage;
         await deps.circuitBreaker.recordSuccess(candidate.modelKey);
 
         const holdIdForLog = activeHold?.holdId ?? null;
@@ -372,6 +390,7 @@ export async function* executeStreamWithGovernance<T = string>(
           tierDecisionLatencyMs: plan.tierDecisionLatencyMs ?? null,
         });
 
+        for (const toolCall of toolCalls) yield { type: 'tool-call', toolCall };
         yield {
           type: 'finish',
           text: fullText,
@@ -396,6 +415,9 @@ export async function* executeStreamWithGovernance<T = string>(
         };
         return;
       } catch (err) {
+        // 驱动在中断/截断前透传的可信用量：有则视为已产出用量，后续统一按实扣一次
+        const attachedUsage = producedUsage ? null : readAttachedStreamUsage(err);
+        if (attachedUsage) producedUsage = attachedUsage;
         const classified = classifyProviderError(err, req.signal);
         lastErrorCode = classified.code;
         if (classified.code === 'MODEL_ABORTED') finalStatus = 'ABORTED';
@@ -410,6 +432,12 @@ export async function* executeStreamWithGovernance<T = string>(
         });
         if (classified.countsAsCircuitFailure) {
           await deps.circuitBreaker.recordFailure(candidate.modelKey, plan.circuitPolicy);
+        }
+        if (activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage && deps.billingPort.markInterrupted) {
+          await deps.billingPort.markInterrupted(ctx, { holdId: activeHold.holdId, actionId: invocationId });
+          unresolvedHoldId = activeHold.holdId;
+          activeHold = null;
+          dispatchedHoldId = null;
         }
         lastError = classified.appError;
         // F-01 硬不变量：首字已吐出后严禁 Fallback 切换备模型，直接向上抛错
@@ -433,11 +461,15 @@ export async function* executeStreamWithGovernance<T = string>(
   } finally {
     await deps.rateLimiter.release(ctx.tenantId, plan.pool, invocationId);
     if (finalStatus !== 'SUCCEEDED') {
-      const holdIdBeforeCleanup = activeHold?.holdId ?? null;
+      const holdIdBeforeCleanup = activeHold?.holdId ?? unresolvedHoldId;
+      const pending = activeHold && (hasYieldedOutput || activeHold.holdId === dispatchedHoldId) && !producedUsage && deps.billingPort.markInterrupted
+        ? await deps.billingPort.markInterrupted(ctx, { holdId: activeHold.holdId, actionId: invocationId })
+        : false;
+      // 中断且没有可信用量时保留冻结，等待凭据或到期决议。
       const cleanupSettlement = await cleanupUnsettledHold({
         billingPort: deps.billingPort,
         ctx,
-        activeHold,
+        activeHold: pending ? null : activeHold,
         producedOutputChars,
         producedUsage,
         estimatedInputTokens: plan.estimatedInputTokens,

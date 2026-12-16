@@ -4,6 +4,9 @@ import { creditFingerprint, type CreditHelpers, type CreditServiceDeps } from '.
 import type { InsertAllocationRecord } from './credit.store.js';
 import type { CommitHoldInput, CommitHoldResult } from './domain/credit.types.js';
 
+import { getPendingFee } from './credit-pending-fee.js';
+import { bucketsSpendableDuringRefundPause, lockSubscriptionBeforeCredits } from './credit-spend-guard.js';
+
 /** FR-04：两阶段跨桶分摊结算（支持实耗超预估入透支 + EXPIRED 迟到结算 Late Commit） */
 export function createCreditCommitService(deps: CreditServiceDeps, helpers: CreditHelpers) {
   return {
@@ -16,6 +19,7 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
       }
 
       const txOut = await deps.store.withTenantTx(ctx.tenantId, async (tx) => {
+        await lockSubscriptionBeforeCredits(tx, ctx.tenantId);
         await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
         const hold = await deps.store.findHoldById(tx, ctx.tenantId, input.holdId);
         if (!hold) {
@@ -50,14 +54,24 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
           });
         }
 
+        if (hold.meta.pendingFee !== undefined) {
+          const { snapshot, decision } = getPendingFee(hold, await deps.store.pendingFeeClock(tx));
+          if (decision !== 'settle_by_original_key' || snapshot.evidence?.actualPoints !== input.actualPoints ||
+              snapshot.evidence.costCnyMicros !== input.costCnyMicros ||
+              snapshot.evidence.receiptId !== input.meta?.receiptId || hold.meterKey !== (input.meterKey ?? hold.meterKey)) {
+            throw AppError.conflict('待核费用缺少期限内凭据或结算参数不一致');
+          }
+        }
+
         const now = new Date();
         const { account: locked } = await helpers.lazyExpireBuckets(tx, ctx.tenantId, now);
         const isLateCommit = hold.status === 'EXPIRED';
         const nextHeld = isLateCommit ? locked.heldPoints : Math.max(0, locked.heldPoints - hold.estimatedPoints);
         const activeBuckets = await deps.store.listActiveBuckets(tx, ctx.tenantId);
+        const spendable = await bucketsSpendableDuringRefundPause(tx, ctx.tenantId, activeBuckets);
 
         const plan = planBucketDeductions({
-          buckets: activeBuckets,
+          buckets: spendable,
           requiredPoints: input.actualPoints,
           now,
           mode: 'FORCE_COMMIT',

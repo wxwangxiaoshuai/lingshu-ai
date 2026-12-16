@@ -1,4 +1,4 @@
-import { computeSignedNetAvailable, type CreditGatePort } from '@lingshu/billing';
+import { pendingFeeDeadline, computeSignedNetAvailable, type CreditGatePort } from '@lingshu/billing';
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
   IdFactory,
@@ -8,6 +8,7 @@ import {
   type TenantId,
   type TraceId,
 } from '@lingshu/shared';
+import { getPendingFee } from './credit-pending-fee.js';
 import type { CreditService } from './credit.service.js';
 import type { CreditStorePort } from './credit.store.js';
 
@@ -59,6 +60,29 @@ export function createCreditMaintenanceJobs(deps: {
   readonly logger: Logger;
   readonly redisAvailTtlSeconds: number;
 }): CreditMaintenanceJobs {
+  async function settlePendingFees(opts: CreditJobRunOptions, now: Date, traceId: TraceId) {
+    const holds = await deps.store.withAdminTx(tx =>
+      deps.store.listPendingFeeEvidencePlatform(tx, opts.batchSize ?? 200, opts.tenantId));
+    for (const hold of holds) {
+      try {
+        const { snapshot, decision } = getPendingFee(hold, now);
+        const evidence = snapshot.evidence;
+        if (!evidence) continue;
+        const ctx = { tenantId: hold.tenantId, userId: SYSTEM_CREDIT_ACTOR_ID, role: 'tenant_owner' as const, traceId };
+        if (decision === 'release') {
+          await deps.creditService.releaseHold(ctx, { holdId: hold.id, reason: 'PENDING_FEE_NO_CHARGE' });
+        } else if (decision === 'settle_by_original_key') {
+          await deps.creditService.commitHold(ctx, {
+            holdId: hold.id, actualPoints: evidence.actualPoints, costCnyMicros: evidence.costCnyMicros,
+            meterKey: hold.meterKey, meta: { receiptId: evidence.receiptId },
+          });
+        }
+      } catch (err) {
+        deps.logger.warn({ traceId, tenantId: hold.tenantId, holdId: hold.id }, '待核费用结算失败，等待重试');
+      }
+    }
+  }
+
   return {
     holdExpirySweepJob: {
       async runOnce(opts: CreditJobRunOptions = {}) {
@@ -75,6 +99,7 @@ export function createCreditMaintenanceJobs(deps: {
 
         try {
           const now = new Date();
+          await settlePendingFees(opts, now, traceId);
           const expired = await deps.store.withAdminTx((tx) =>
             deps.store.findExpiredHoldKeys(tx, {
               now,
@@ -99,6 +124,16 @@ export function createCreditMaintenanceJobs(deps: {
                 const acc = await deps.store.ensureAndLockAccount(tx, tenantId);
                 let releasedSum = 0;
                 for (const holdId of holdIds) {
+                  const hold = await deps.store.findHoldById(tx, tenantId, holdId);
+                  const dispatch = hold?.meta.modelDispatch;
+                  if (hold?.status === 'HELD' && !hold.meta.pendingFee && dispatch && typeof dispatch === 'object' &&
+                      'actionId' in dispatch && typeof dispatch.actionId === 'string' &&
+                      'atMs' in dispatch && typeof dispatch.atMs === 'number') {
+                    const deadlineMs = Number(pendingFeeDeadline('model', BigInt(dispatch.atMs)));
+                    await deps.store.updatePendingFee(tx, tenantId, holdId, {
+                      actionId: dispatch.actionId, kind: 'model', deadlineMs,
+                    }, new Date(deadlineMs));
+                  }
                   const updated = await deps.store.markHoldExpiredIfStillHeld(tx, tenantId, holdId, now);
                   if (updated) {
                     releasedSum += updated.estimatedPoints;

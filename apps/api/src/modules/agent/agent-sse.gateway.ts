@@ -17,6 +17,7 @@ const NON_NEGATIVE_INT_RE = /^\d+$/;
 async function flushCommittedFromPg(
   deps: {
     readonly reply: FastifyReply;
+    readonly verifyAccess?: () => Promise<boolean>;
     readonly loadEventsAfterSeq: (
       afterSeq: number,
       limit: number,
@@ -28,10 +29,18 @@ async function flushCommittedFromPg(
   },
   initialCursor: number,
   isClosed: () => boolean,
+  onRevoked: () => void,
 ): Promise<number> {
   let cursor = initialCursor;
   while (!isClosed()) {
     const { frames, nextCursor, hasMore } = await deps.loadEventsAfterSeq(cursor, 50);
+    if (frames.length > 0 && deps.verifyAccess) {
+      const ok = await deps.verifyAccess().catch(() => false);
+      if (!ok) {
+        onRevoked();
+        break;
+      }
+    }
     for (const item of frames) {
       if (isClosed()) break;
       if (item.seq <= cursor) continue;
@@ -71,6 +80,7 @@ export async function streamSessionDualTrack(deps: {
     readonly nextCursor: number;
     readonly hasMore: boolean;
   }>;
+  readonly verifyAccess?: () => Promise<boolean>;
   readonly keepaliveIntervalMs?: number;
 }): Promise<void> {
   // 1. 校验 Last-Event-ID 必须为非负整数 seq
@@ -90,21 +100,44 @@ export async function streamSessionDualTrack(deps: {
   let closed = false;
   let liveReady = false;
   const disconnectCtrl = new AbortController();
+  const closeRevoked = () => {
+    closed = true;
+    liveReady = false;
+    disconnectCtrl.abort();
+  };
 
   try {
     // 3. 先订阅双频道再读 PG，彻底消除追平窗口漏帧竞态
     const committedSub = await deps.hub.subscribeChannel(committedChannel);
     let unsubscribeLive: (() => Promise<void>) | null = null;
     try {
+      // 预览帧经 Promise 队列串行处理，保证 text-delta 严格保序；
+      // 鉴权结果做 PREVIEW_ACCESS_TTL_MS 短 TTL 缓存，避免每帧 2 次 PG 查询（事实轨仍逐批严格复验）。
+      const PREVIEW_ACCESS_TTL_MS = 1_500;
+      let previewQueue: Promise<void> = Promise.resolve();
+      let accessOkUntil = 0;
       unsubscribeLive = await deps.hub.subscribeChannelPayload(liveChannel, (raw) => {
         if (!liveReady || closed || deps.reply.raw.writableEnded) return;
-        try {
+        const sendPreview = async () => {
+          if (!liveReady || closed || deps.reply.raw.writableEnded) return;
+          if (deps.verifyAccess && Date.now() >= accessOkUntil) {
+            const ok = await deps.verifyAccess().catch(() => false);
+            if (!ok) {
+              closeRevoked();
+              return;
+            }
+            accessOkUntil = Date.now() + PREVIEW_ACCESS_TTL_MS;
+          }
+          if (!liveReady || closed || deps.reply.raw.writableEnded) return;
           const frame = JSON.parse(raw) as SessionLivePreviewFrame;
           if (!frame || typeof frame.event !== 'string') return;
           deps.reply.raw.write(SseEvent.formatPreview(frame));
-        } catch {
-          // 忽略畸形预览帧，不影响事实轨
-        }
+        };
+        previewQueue = previewQueue
+          .then(sendPreview)
+          .catch(() => {
+            // 忽略畸形预览帧，不影响事实轨与后续帧
+          });
       });
 
       deps.reply.hijack();
@@ -136,7 +169,8 @@ export async function streamSessionDualTrack(deps: {
       }
 
       // 5. 首次追平 cursor 之后的新提交事实，完成后开启预览轨透传
-      cursor = await flushCommittedFromPg(deps, cursor, () => closed);
+      cursor = await flushCommittedFromPg(deps, cursor, () => closed, closeRevoked);
+      if (closed) return;
       liveReady = true;
 
       // 6. 稳态双轨循环：:committed 唤醒读 PG + 15s keepalive 与兜底扫 PG
@@ -144,10 +178,17 @@ export async function streamSessionDualTrack(deps: {
       while (!closed) {
         const reason = await committedSub.wait(keepaliveMs, disconnectCtrl.signal);
         if (reason === 'aborted' || closed) break;
+        if (deps.verifyAccess) {
+          const ok = await deps.verifyAccess().catch(() => false);
+          if (!ok) {
+            closeRevoked();
+            break;
+          }
+        }
         if (reason === 'timeout') {
           deps.reply.raw.write(': keepalive\n\n');
         }
-        cursor = await flushCommittedFromPg(deps, cursor, () => closed);
+        cursor = await flushCommittedFromPg(deps, cursor, () => closed, closeRevoked);
       }
     } finally {
       liveReady = false;

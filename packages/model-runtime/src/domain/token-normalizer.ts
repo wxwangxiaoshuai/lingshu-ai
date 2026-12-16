@@ -69,3 +69,35 @@ export function addTokenUsage(a: NormalizedTokenUsage, b: NormalizedTokenUsage):
     reasoningTokens: a.reasoningTokens + b.reasoningTokens,
   };
 }
+
+/** 流式中断错误上附带的可信用量字段名（仅内部约定，不序列化给外部） */
+const ATTACHED_USAGE_KEY = 'providerUsage';
+
+/** 是否为供应方已返回的可信用量（任一维度 > 0；全零视为未返回，不可据此扣费） */
+export function isTrustedTokenUsage(usage: NormalizedTokenUsage): boolean {
+  return (
+    usage.inputUncachedTokens > 0 ||
+    usage.inputCachedTokens > 0 ||
+    usage.cacheWriteTokens > 0 ||
+    usage.outputTokens > 0
+  );
+}
+
+/**
+ * 流式中断/截断/工具参数残缺抛错前，把供应方已回传的可信用量挂到错误上，
+ * 供上层管线捕获后按实扣一次（BR-13：中断原因不改变价格）。
+ */
+export function attachStreamUsage(err: unknown, usage: NormalizedTokenUsage): unknown {
+  if (!isTrustedTokenUsage(usage) || typeof err !== 'object' || err === null) return err;
+  (err as Record<string, unknown>)[ATTACHED_USAGE_KEY] = usage;
+  return err;
+}
+
+/** 读取错误上附带的可信用量；无则返回 null */
+export function readAttachedStreamUsage(err: unknown): NormalizedTokenUsage | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const v = (err as Record<string, unknown>)[ATTACHED_USAGE_KEY];
+  if (typeof v !== 'object' || v === null) return null;
+  const u = v as NormalizedTokenUsage;
+  return typeof u.outputTokens === 'number' && isTrustedTokenUsage(u) ? u : null;
+}

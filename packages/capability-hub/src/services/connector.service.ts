@@ -920,12 +920,19 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
 
       // 商家端真实试跑官方付费工具：逾额预校验最前置（严禁先外调或弹窗再报余额不足）
       if (isBillableOfficialTool && estimatedPoints > 0 && deps.creditQueryPort) {
-        const summary = await deps.creditQueryPort.getAccountSummary(ctx);
-        if (estimatedPoints > summary.availablePoints) {
+        let summary;
+        try {
+          summary = await deps.creditQueryPort.getAccountSummary(ctx);
+        } catch (err) {
+          if (err instanceof AppError) throw err;
+          throw AppError.internal();
+        }
+        const availablePoints = summary.signedNetAvailablePoints;
+        if (estimatedPoints > availablePoints) {
           throw AppError.of({
             code: 'BILLING_INSUFFICIENT_CREDITS',
             httpStatus: 402,
-            message: `试跑官方工具「${snap.displayName}」需消耗 ${estimatedPoints} 积分，当前可用 ${summary.availablePoints} 积分`,
+            message: `试跑官方工具「${snap.displayName}」需消耗 ${estimatedPoints} 积分，当前可用 ${availablePoints} 积分`,
           });
         }
       }
@@ -995,6 +1002,10 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           },
         });
 
+        // 明确失败沿用失败审计与解冻路径，禁止先结算再冲正。
+        if ('isError' in execRes && execRes.isError === true) {
+          throw AppError.of({ code: 'CONNECTOR_TOOL_FAILED', httpStatus: 422, message: '连接器工具执行失败' });
+        }
         let chargedPoints = 0;
         if (holdId && deps.meteringService) {
           const settled = await deps.meteringService.settleCommit(ctx, {
@@ -1045,6 +1056,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           await deps.meteringService
             .releaseHold(ctx, {
               holdId: holdId as never,
+              forceCancel: code === 'CONNECTOR_TOOL_FAILED',
               failureReason: `sandbox_tool_failed:${code}`,
             })
             .catch(() => undefined);

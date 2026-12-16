@@ -264,3 +264,10 @@ export function localDateToIsoBoundary(dateStr: string, boundary: 'start' | 'end
 export function isValidOrderId(raw: string | undefined): raw is OrderId {
   return typeof raw === 'string' && /^(?:LS\d{14}[A-Z0-9]{6,12}|ord_[a-zA-Z0-9_-]{2,64})$/.test(raw);
 }
+
+// 支付成功只说明已收款。人工处置、履约等待和撤销查询中均不能触发开通回执。
+export function hasActivationReceipt(order: Pick<OrderSummaryDto, 'paymentStatus' | 'fulfillmentStatus'>,
+  refunds: readonly Pick<RefundOrderDto, 'isDuplicatePaymentRefund' | 'status'>[] = []) {
+  return order.paymentStatus === 'PAID' && order.fulfillmentStatus === 'SUCCEEDED' &&
+    !refunds.some(refund => !refund.isDuplicatePaymentRefund && refund.status === 'PENDING');
+}

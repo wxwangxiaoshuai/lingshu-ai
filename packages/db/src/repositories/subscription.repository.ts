@@ -25,6 +25,8 @@ import {
   subscriptionRefundRecords,
   subscriptions,
 } from '../schema/billing.js';
+import { orders, refundOrders } from '../schema/order.js';
+import { subscriptionSegments } from '../schema/subscription-segments.js';
 
 export type SubscriptionRow = typeof subscriptions.$inferSelect;
 export type SubscriptionCreditCarryoverRow = typeof subscriptionCreditCarryovers.$inferSelect;
@@ -98,6 +100,16 @@ export const subscriptionRepository = {
   },
 
   /** 租户内行锁（FOR UPDATE），确保跨表写事务统一锁序：subscriptions -> schedules -> credit_accounts */
+  /** 已有订阅时加行锁；没有订阅不插入，避免积分扣费旁路创建试用订阅 */
+  async lockByTenantIfPresent(tx: TenantTx, tenantId: TenantId): Promise<void> {
+    await tx
+      .select({ id: subscriptions.id })
+      .from(subscriptions)
+      .where(eq(subscriptions.tenantId, tenantId))
+      .for('update')
+      .limit(1);
+  },
+
   async ensureAndLockByTenant(tx: TenantTx, tenantId: TenantId, anchorTime: Date): Promise<SubscriptionRow> {
     const existing = await tx
       .select()
@@ -296,6 +308,25 @@ export const subscriptionRepository = {
       );
   },
 
+  async cancelPendingSchedulesByIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    scheduleIds: readonly string[],
+    cancelledByOrderId: string,
+  ): Promise<void> {
+    if (!scheduleIds.length) return;
+    await tx
+      .update(subscriptionCreditSchedules)
+      .set({ status: 'CANCELLED', cancelledByOrderId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(subscriptionCreditSchedules.tenantId, tenantId),
+          inArray(subscriptionCreditSchedules.id, [...scheduleIds]),
+          eq(subscriptionCreditSchedules.status, 'PENDING'),
+        ),
+      );
+  },
+
   async cancelPendingSchedulesBySourceOrder(
     tx: TenantTx,
     tenantId: TenantId,
@@ -354,18 +385,6 @@ export const subscriptionRepository = {
     tenantId: TenantId,
     input: UpsertRefundRecordInput,
   ): Promise<SubscriptionRefundRecordRow> {
-    const existing = await tx
-      .select()
-      .from(subscriptionRefundRecords)
-      .where(
-        and(
-          eq(subscriptionRefundRecords.tenantId, tenantId),
-          eq(subscriptionRefundRecords.idempotencyKey, input.idempotencyKey),
-        ),
-      )
-      .limit(1);
-    if (existing[0]) return existing[0];
-
     const rows = await tx
       .insert(subscriptionRefundRecords)
       .values({
@@ -381,8 +400,13 @@ export const subscriptionRepository = {
         rollbackStatus: 'PENDING',
         operatorUserId: input.operatorUserId,
       })
+      .onConflictDoNothing({ target: [subscriptionRefundRecords.tenantId, subscriptionRefundRecords.idempotencyKey] })
       .returning();
-    return rows[0]!;
+    if (rows[0]) return rows[0];
+    // 并发首次提交由唯一索引裁决，败方读取已提交的原请求供业务层比对。
+    const prior = await subscriptionRepository.findRefundRecordByIdempotencyKey(tx, tenantId, input.idempotencyKey);
+    if (!prior) throw new Error('退款幂等记录不存在');
+    return prior;
   },
 
   async findRefundRecordByIdempotencyKey(
@@ -399,7 +423,7 @@ export const subscriptionRepository = {
           eq(subscriptionRefundRecords.idempotencyKey, idempotencyKey),
         ),
       )
-      .limit(1);
+      .limit(1).for('update');
     return rows[0] ?? null;
   },
 
@@ -420,7 +444,25 @@ export const subscriptionRepository = {
       .orderBy(asc(subscriptionRefundRecords.createdAt));
   },
 
-  /** 按租户查询近期商业退款记录（管理端租户详情展示，显式租户隔离） */
+  /** 按租户查询保留商业权益的退款单 ID（含折让不回收与部分退款仍保留有效服务段的记录） */
+  async listRetainedRefundIds(tx: TenantTx, tenantId: TenantId): Promise<RefundOrderId[]> {
+    const r = subscriptionRefundRecords;
+    const rows = await tx.select({ id: r.refundOrderId }).from(r).where(and(
+      eq(r.tenantId, tenantId), eq(r.refundMode, 'GOODWILL_ALLOWANCE'),
+      eq(r.rollbackStatus, 'SKIPPED_GOODWILL'), isNotNull(r.refundOrderId),
+    ));
+    const partial = await tx.select({ id: refundOrders.id }).from(refundOrders).innerJoin(orders, and(
+      eq(orders.tenantId, tenantId), eq(orders.id, refundOrders.orderId),
+    )).where(and(
+      eq(refundOrders.tenantId, tenantId),
+      eq(refundOrders.status, 'SUCCEEDED'),
+      eq(refundOrders.isDuplicatePaymentRefund, false),
+      eq(orders.paymentStatus, 'PARTIAL_REFUNDED'),
+      sql`exists (select 1 from ${subscriptionSegments} s where s.tenant_id = ${tenantId} and s.order_id = ${orders.id} and s.state <> 'REVOKED')`,
+    ));
+    return [...rows.map(row => row.id as RefundOrderId), ...partial.map(row => row.id as RefundOrderId)];
+  },
+
   async listRefundRecordsByTenant(
     tx: TenantTx,
     tenantId: TenantId,
@@ -582,6 +624,32 @@ export const subscriptionRepository = {
       set.add(r.tenantId as TenantId);
     }
     return [...set];
+  },
+
+  /** 暂停恢复后顺延待发计划的积分桶有效期，未到期计划同步顺延发放时间；暂停期间已到期的计划保持立即可补发 */
+  async extendPendingScheduleExpiryAfter(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: { readonly sourceOrderIds: readonly string[]; readonly after: Date; readonly now: Date; readonly extraMs: number },
+  ): Promise<number> {
+    if (input.sourceOrderIds.length === 0 || input.extraMs <= 0) return 0;
+    const rows = await tx
+      .update(subscriptionCreditSchedules)
+      .set({
+        bucketExpiresAt: sql`${subscriptionCreditSchedules.bucketExpiresAt} + (${input.extraMs} * interval '1 millisecond')`,
+        scheduledAt: sql`CASE WHEN ${subscriptionCreditSchedules.scheduledAt} > ${input.now} THEN ${subscriptionCreditSchedules.scheduledAt} + (${input.extraMs} * interval '1 millisecond') ELSE ${subscriptionCreditSchedules.scheduledAt} END`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(subscriptionCreditSchedules.tenantId, tenantId),
+          eq(subscriptionCreditSchedules.status, 'PENDING'),
+          inArray(subscriptionCreditSchedules.sourceOrderId, [...input.sourceOrderIds]),
+          sql`${subscriptionCreditSchedules.bucketExpiresAt} > ${input.after}`,
+        ),
+      )
+      .returning({ id: subscriptionCreditSchedules.id });
+    return rows.length;
   },
 
   /** 避免未使用的 ne 警告 */

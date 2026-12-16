@@ -81,7 +81,7 @@ export function MerchantBillingPage() {
   const [loadingInit, setLoadingInit] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'buckets' | 'ledger'>('buckets');
+  const [activeTab, setActiveTab] = useState<'buckets' | 'ledger' | 'trend'>('ledger');
 
   // 积分构成筛选态
   const [bucketCategory, setBucketCategory] = useState<string>('all');
@@ -389,14 +389,13 @@ export function MerchantBillingPage() {
 
   return (
     <TooltipProvider>
-    <div className="space-y-5">
+    <div className="space-y-3">
       <SubscriptionOverviewCard
         view={subscriptionView}
         canManage={canManageBilling}
         onOpenPricing={() => setRequestedAction('pricing')}
         onOpenUpgrade={() => setRequestedAction('upgrade')}
         onOpenRenewal={() => setRequestedAction('renewal')}
-        onOpenCreditPack={() => setRequestedAction('credit-pack')}
         onOpenDowngrade={() => setRequestedAction('downgrade')}
         onCancelDowngrade={() => setRequestedAction('cancel-downgrade')}
         onOpenAdvisor={() => setRequestedAction('advisor')}
@@ -441,18 +440,18 @@ export function MerchantBillingPage() {
         title="算力积分账本"
         actions={
           <>
-            <Button type="button" size="sm" variant="secondary" onClick={() => void navigate('/settings/orders')}>
+            <Button type="button" size="sm" variant="text" onClick={() => void navigate('/settings/orders')}>
               查看历史订单
             </Button>
             {canManageBilling ? (
               canBuyCreditPack ? (
-                <Button type="button" size="sm" variant="primary" onClick={() => setRequestedAction('credit-pack')}>
+                <Button type="button" size="sm" variant="secondary" onClick={() => setRequestedAction('credit-pack')}>
                   购买加油包
                 </Button>
               ) : (
                 <Tooltip content="开通正式方案后即可随时按需补充能量点加油包。">
                   <span className="inline-flex">
-                    <Button type="button" size="sm" variant="primary" disabled>
+                    <Button type="button" size="sm" variant="secondary" disabled>
                       购买加油包
                     </Button>
                   </span>
@@ -472,52 +471,55 @@ export function MerchantBillingPage() {
         telecomHint="外呼专用 · 明细接入中"
       />
 
-      <BillingChartHead
-        title="积分趋势"
-        periodControl={
-          <SegmentedControl
-            aria-label="选择统计周期"
-            value={trendDays}
-            onValueChange={(v) => setTrendDays(v as '7' | '30')}
-            options={[
-              { value: '7', label: '近 7 天' },
-              { value: '30', label: '近 30 天' },
-            ]}
-          />
-        }
-      />
-      <BillingGraphs>
-        <ChartTrend
-          ariaLabel={`近 ${trendDays} 天算力消耗与入账趋势`}
-          data={(trend?.points ?? []) as unknown as readonly Record<string, unknown>[]}
-          xKey="date"
-          series={[
-            { key: 'consumedPoints', label: '每日消耗', colorIndex: 1 },
-            { key: 'grantedPoints', label: '每日入账', colorIndex: 2, dashed: true },
-          ]}
-          emptyText={`近 ${trendDays} 天暂无算力积分变动`}
-          valueFormatter={(n) => `${n.toLocaleString()} 点`}
-        />
-        <CreditBucketMixRing
-          ariaLabel="活跃积分桶构成"
-          totalPoints={summary.availablePoints}
-          segments={bucketRatioSegments}
-        />
-      </BillingGraphs>
-
       {/* 积分构成 / 变动流水 */}
       <Card className="space-y-4">
         <Tabs
           ariaLabel="算力积分明细切换"
           value={activeTab}
-          onChange={(v) => setActiveTab(v as 'buckets' | 'ledger')}
+          onChange={(v) => setActiveTab(v as 'buckets' | 'ledger' | 'trend')}
           items={[
-            { value: 'buckets', label: '积分构成' },
             { value: 'ledger', label: '变动流水' },
+            { value: 'buckets', label: '积分构成' },
+            { value: 'trend', label: '积分趋势' },
           ]}
         />
 
-        {activeTab === 'buckets' ? (
+        {activeTab === 'trend' ? (
+          <>
+            <BillingChartHead
+              title="积分趋势"
+              periodControl={
+                <SegmentedControl
+                  aria-label="选择统计周期"
+                  value={trendDays}
+                  onValueChange={(v) => setTrendDays(v as '7' | '30')}
+                  options={[
+                    { value: '7', label: '近 7 天' },
+                    { value: '30', label: '近 30 天' },
+                  ]}
+                />
+              }
+            />
+            <BillingGraphs>
+              <ChartTrend
+                ariaLabel={`近 ${trendDays} 天算力消耗与入账趋势`}
+                data={(trend?.points ?? []) as unknown as readonly Record<string, unknown>[]}
+                xKey="date"
+                series={[
+                  { key: 'consumedPoints', label: '每日消耗', colorIndex: 1 },
+                  { key: 'grantedPoints', label: '每日入账', colorIndex: 2, dashed: true },
+                ]}
+                emptyText={`近 ${trendDays} 天暂无算力积分变动`}
+                valueFormatter={(n) => `${n.toLocaleString()} 点`}
+              />
+              <CreditBucketMixRing
+                ariaLabel="活跃积分桶构成"
+                totalPoints={summary.availablePoints}
+                segments={bucketRatioSegments}
+              />
+            </BillingGraphs>
+          </>
+        ) : activeTab === 'buckets' ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
               <div className="w-40">

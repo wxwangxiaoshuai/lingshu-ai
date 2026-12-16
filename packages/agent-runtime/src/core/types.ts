@@ -111,8 +111,8 @@ export interface ToolExecutionOutcome {
     readonly summary?: string;
   };
   readonly quotaBlocked?: {
-    readonly requiredPoints: number;
-    readonly availablePoints: number;
+    readonly requiredPoints?: number;
+    readonly availablePoints?: number;
     readonly a2uiCard?: A2UIV1Message;
     readonly message?: string;
   };

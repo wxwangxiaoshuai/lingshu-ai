@@ -12,6 +12,7 @@ import {
 type RedisClient = RedisHandle['client'];
 
 export interface SessionRecord {
+  readonly credentialVersion?: string;
   readonly sid: string;
   readonly scope: SessionScope;
   readonly userId: UserId;

@@ -2,8 +2,8 @@ import type {
   AdminManualActivateBody,
   AdminManualExtendBody,
   AdminSubscriptionDetailViewDto,
-  AdminSubscriptionRefundCreateBody,
-  AdminSubscriptionRefundPreviewBody,
+  RefundConfirmation,
+  RefundQuoteRequest,
   CatalogSkuEntity,
   CatalogSkuType,
   CatalogSkuVersionEntity,
@@ -49,13 +49,8 @@ export interface MarginSimulationReportDto {
 }
 
 /** 与 packages/billing/src/domain/refund-policy.ts 的 SubscriptionRefundPreviewResult 严格对齐 */
-export interface SubscriptionRefundPreviewDto {
-  readonly allowed: boolean;
-  readonly maxRefundableMicros: number;
-  readonly willRevokeEntitlements: boolean;
-  readonly willRevokeCredits: boolean;
-  readonly effectiveLineItemIds: readonly string[];
-}
+import type { SubscriptionRefundPreviewDto } from '@lingshu/shared';
+export type { SubscriptionRefundPreviewDto } from '@lingshu/shared';
 
 export const adminBillingApi = {
   // === 商品目录 SKU ===
@@ -174,14 +169,27 @@ export const adminBillingApi = {
     );
   },
 
-  previewSubscriptionRefund(body: AdminSubscriptionRefundPreviewBody): Promise<SubscriptionRefundPreviewDto> {
+  previewSubscriptionRefund(body: RefundQuoteRequest): Promise<SubscriptionRefundPreviewDto> {
     return adminFetch<SubscriptionRefundPreviewDto>('/api/v1/admin/subscriptions/refunds/preview', {
       method: 'POST',
       body: JSON.stringify(body),
     });
   },
 
-  createSubscriptionRefund(body: AdminSubscriptionRefundCreateBody): Promise<unknown> {
+  listOrderSegments(tenantId: string, orderId: string): Promise<{ id: string; planCode: string; state: string; startAt: string; endAt: string }[]> {
+    return adminFetch(`/api/v1/admin/subscriptions/${encodeURIComponent(tenantId)}/orders/${encodeURIComponent(orderId)}/segments`);
+  },
+
+  createScheduledRefund(body: {
+    tenantId: string; orderId: string; targetSegmentIds: string[]; cutoffMonthIndex: number;
+    floorMicros?: string; reason: string; idempotencyKey: string;
+  }): Promise<unknown> {
+    return adminFetch('/api/v1/admin/subscriptions/refund-plans/scheduled', {
+      method: 'POST', body: JSON.stringify(body),
+    });
+  },
+
+  createSubscriptionRefund(body: RefundConfirmation): Promise<unknown> {
     return adminFetch<unknown>('/api/v1/admin/subscriptions/refunds', {
       method: 'POST',
       body: JSON.stringify(body),

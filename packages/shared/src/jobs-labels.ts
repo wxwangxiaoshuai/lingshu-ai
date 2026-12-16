@@ -44,10 +44,12 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'model.invocation-body-purge': '模型调用正文滚动清理',
   'model-runtime.reconcile-stale-async-jobs': '异步模型作业失联巡检',
   'model.drift.sweep': '上游模型漂移每日巡检',
+  'kb.vector-sweep': '知识库残留向量补清',
   'kb.search-log-purge': '知识库检索日志清理',
   'agent.zombie-run-sweep': '僵尸 Agent 运行记录清扫',
   'agent.cold-archive': '静默会话 COS 异步冷归档',
   'agent.wait-deadline-sweep': '统一等待截止时间扫描与收口',
+  'recovery.reconcile-scan': '七组业务一致性对账与异常复核',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {

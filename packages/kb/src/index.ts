@@ -11,3 +11,4 @@ export * from './services/kb-ingest.pipeline.js';
 export * from './services/kb-management.service.js';
 export * from './services/kb-reindex.service.js';
 export * from './services/kb-search.service.js';
+export * from './services/kb-vector-cleanup.js';

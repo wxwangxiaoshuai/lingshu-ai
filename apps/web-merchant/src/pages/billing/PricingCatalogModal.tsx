@@ -9,6 +9,8 @@ import type {
 } from '@lingshu/shared';
 import {microsToYuanString} from '@lingshu/shared/money';
 import {AgentMechaAvatar, BillingOfferCard, BillingOffersGrid, BillingShopTitle, Button, Icon, InlineCallout, Modal, SegmentedControl, Skeleton, Surface, Tag, Text, toast, type AgentMechaRole, } from '@lingshu/ui';
+import {canStartPlan} from './subscription-routing';
+import {YearlyRefundNotice} from './YearlyRefundNotice';
 import {MerchantApiError} from '../../api-client';
 import {merchantSubscriptionApi, type PurchaseQuoteDto} from '../../api/subscription-api';
 
@@ -23,7 +25,7 @@ export interface PricingCatalogModalProps {
 const CYCLE_OPTIONS = [
   { value: 'MONTHLY', label: '按月付费' },
   { value: 'QUARTERLY', label: '按季 · 9 折' },
-  { value: 'YEARLY', label: '按年 · 省 20% 赠 1 月' },
+  { value: 'YEARLY', label: '年付 · 8折赠1月积分' },
 ];
 
 function createIdempotencyKey(prefix: string): string {
@@ -43,14 +45,16 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
   const [quote, setQuote] = useState<PurchaseQuoteDto | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [quoteRetryTick, setQuoteRetryTick] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitConflict, setSubmitConflict] = useState(false);
   const idemKeyRef = useRef<string>(createIdempotencyKey('sub_buy'));
 
   const sub = props.view?.subscription;
+  const canPurchase = !!sub && canStartPlan(sub);
   const isFirstTimeFormal = !sub?.hasEverSubscribedFormal;
-  const showTrialPack = (!sub || sub.status === 'INACTIVE') && isFirstTimeFormal;
+  const showTrialPack = (sub?.status === 'INACTIVE') && isFirstTimeFormal;
 
   const trialSku = useMemo(() => skus.find((s) => s.skuType === 'TRIAL_PACK') ?? null, [skus]);
   const planSkus = useMemo(
@@ -61,7 +65,9 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
 
   useEffect(() => {
     if (!props.open) return;
-    setCycle('MONTHLY');
+    setSelectedSkuCode('');
+    setSkus([]);
+    setCycle(canPurchase ? 'MONTHLY' : sub?.billingCycle ?? 'MONTHLY');
     setSubmitConflict(false);
     setQuoteError(null);
     setLoadingSkus(true);
@@ -74,7 +80,7 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
         const defaultPlan =
           list.find((s) => s.skuType === 'PLAN' && s.planCode === 'LITE') ??
           list.find((s) => s.skuType === 'PLAN' && s.purchaseChannel === 'SELF_SERVE');
-        if (defaultPlan) setSelectedSkuCode(defaultPlan.skuCode);
+        if (canPurchase && defaultPlan) setSelectedSkuCode(defaultPlan.skuCode);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -87,7 +93,7 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
     return () => {
       cancelled = true;
     };
-  }, [props.open]);
+  }, [props.open, canPurchase, sub?.billingCycle, catalogAttempt]);
 
   const selectedSku = useMemo(
     () => skus.find((s) => s.skuCode === selectedSkuCode) ?? null,
@@ -95,12 +101,13 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
   );
 
   useEffect(() => {
-    if (!props.open || !selectedSku || selectedSku.purchaseChannel === 'CONTACT_SALES') {
+    if (!props.open || !canPurchase || !selectedSku || selectedSku.purchaseChannel === 'CONTACT_SALES') {
       setQuote(null);
       return;
     }
     idemKeyRef.current = createIdempotencyKey('sub_buy');
     setSubmitConflict(false);
+    setQuote(null);
     setQuoteLoading(true);
     setQuoteError(null);
     let cancelled = false;
@@ -124,10 +131,10 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
     return () => {
       cancelled = true;
     };
-  }, [props.open, selectedSku, cycle, quoteRetryTick]);
+  }, [props.open, canPurchase, selectedSku, cycle, quoteRetryTick]);
 
   async function handleSubmit() {
-    if (!selectedSku || selectedSku.purchaseChannel === 'CONTACT_SALES' || submitting) return;
+    if (!canPurchase || !quote || quoteLoading || !selectedSku || selectedSku.purchaseChannel === 'CONTACT_SALES' || submitting) return;
     setSubmitting(true);
     setSubmitConflict(false);
     setQuoteError(null);
@@ -215,11 +222,13 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
             <SegmentedControl
               aria-label="选择计费周期"
               value={cycle}
-              onValueChange={(v) => setCycle(v as BillingCycle)}
+              onValueChange={(v) => { if (!submitting) setCycle(v as BillingCycle); }}
               options={CYCLE_OPTIONS}
             />
           }
         />
+
+        {cycle === 'YEARLY' ? <YearlyRefundNotice /> : null}
 
         {showTrialPack && trialSku ? (
           <Surface
@@ -249,6 +258,7 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                 type="button"
                 size="sm"
                 variant={selectedSkuCode === trialSku.skuCode ? 'primary' : 'text'}
+                disabled={submitting}
                 onClick={() => setSelectedSkuCode(trialSku.skuCode)}
               >
                 {selectedSkuCode === trialSku.skuCode ? '已选择体验礼包' : '选择体验礼包'}
@@ -283,7 +293,7 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                 `${sku.payload.freeStorageGb ?? 0} GB 素材空间`,
                 `${sku.payload.cloudConcurrencyLimit ?? 1} 路云端并发`,
                 (sku.payload.creditPackDiscountBps ?? 10000) < 10000
-                  ? `加油包 ${(sku.payload.creditPackDiscountBps! % 100 === 0 ? sku.payload.creditPackDiscountBps! / 100 : (sku.payload.creditPackDiscountBps! / 1000).toFixed(1))} 折`
+                  ? `加油包 ${(sku.payload.creditPackDiscountBps! / 1000)} 折`
                   : '加油包标准价',
               ];
 
@@ -291,8 +301,9 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                 <BillingOfferCard
                   key={sku.skuCode}
                   name={sku.displayName}
-                  description={sku.description}
+                  description={isContactSales ? '多店与专属部署' : planCode === 'PRO' ? '多渠道协同经营' : '日常内容与获客'}
                   tint={PLAN_TINT[planCode] ?? 'blue'}
+                  disabled={submitting}
                   selected={isSelected}
                   bust={
                     <AgentMechaAvatar
@@ -360,9 +371,9 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                     type="button"
                     size="sm"
                     variant="secondary"
-                    onClick={() => setQuoteRetryTick((n) => n + 1)}
+                    onClick={() => selectedSku ? setQuoteRetryTick(n => n + 1) : setCatalogAttempt(n => n + 1)}
                   >
-                    重新算价
+                    重试
                   </Button>
                 )}
               </div>

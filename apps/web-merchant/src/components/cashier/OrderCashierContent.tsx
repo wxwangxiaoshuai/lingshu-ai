@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import QRCode from 'qrcode';
 import {
+  hasActivationReceipt,
   formatMicrosCurrency,
   getFulfillmentStatusMeta,
   ORDER_PAYMENT_STATUS_META,
@@ -92,6 +93,12 @@ export function OrderCashierContent({
   const autoInitiatedRef = useRef<string | null>(null);
   const paidNotifiedRef = useRef(false);
   const lastPayableMicrosRef = useRef<number | null>(null);
+  // P0-6：回调与已加载详情走 ref，避免父组件内联回调使 refreshDetail 变更而重置轮询 deadline
+  const onPaidSuccessRef = useRef(onPaidSuccess);
+  onPaidSuccessRef.current = onPaidSuccess;
+  const refreshSubscriptionRef = useRef(refreshSubscription);
+  refreshSubscriptionRef.current = refreshSubscription;
+  const detailRef = useRef<OrderDetailDto | null>(null);
 
   const renderQrFromUrl = useCallback(async (codeUrl: string) => {
     const dataUrl = await QRCode.toDataURL(codeUrl, { width: 200, margin: 2 });
@@ -109,19 +116,23 @@ export function OrderCashierContent({
         toast.info(`订单应付金额已更新为 ${formatMicrosCurrency(nextPayable)}`);
       }
       lastPayableMicrosRef.current = nextPayable;
+      detailRef.current = next;
       setDetail(next);
       setLoadError(null);
-      if (next.order.paymentStatus === 'PAID' && !paidNotifiedRef.current) {
+      if (hasActivationReceipt(next.order, next.refunds) && !paidNotifiedRef.current) {
         paidNotifiedRef.current = true;
-        void refreshSubscription();
-        onPaidSuccess?.(next.order);
+        void refreshSubscriptionRef.current();
+        onPaidSuccessRef.current?.(next.order);
       }
       return next;
     } catch (err) {
-      handleMerchantApiError(err, { onFallback: (msg) => setLoadError(msg) });
+      // BR-16 / UI-05：已有可信订单状态时，轮询偶发失败只做行内提示，不清空收银台
+      handleMerchantApiError(err, {
+        onFallback: (msg) => (detailRef.current ? setInlineError(msg) : setLoadError(msg)),
+      });
       return null;
     }
-  }, [orderId, onPaidSuccess, refreshSubscription]);
+  }, [orderId]);
 
   const handleInitiatePay = useCallback(
     async (channelCode: 'WECHAT_NATIVE' | 'ZERO_AMOUNT') => {
@@ -166,6 +177,7 @@ export function OrderCashierContent({
     paidNotifiedRef.current = false;
     autoInitiatedRef.current = null;
     lastPayableMicrosRef.current = null;
+    detailRef.current = null;
     setQrDataUrl(null);
     setInlineError(null);
     setLoading(true);
@@ -199,7 +211,8 @@ export function OrderCashierContent({
   const isExpired = order ? remainingMs <= 0 : false;
   // 零元单也需驱动时钟以实时感知超时失效（CR-05）；仅需线上扫码付款的订单才启动 3s 轮询
   const isActiveUnpaid = Boolean(order && order.paymentStatus === 'UNPAID' && !isExpired);
-  const shouldPoll = Boolean(isActiveUnpaid && order && order.payableAmountMicros > 0);
+  const activating = order?.paymentStatus === 'PAID' && order.fulfillmentStatus === 'PENDING';
+  const shouldPoll = activating || Boolean(isActiveUnpaid && order && order.payableAmountMicros > 0);
 
   // 倒计时每秒刷新 + 主动查单冷却每秒递减
   useEffect(() => {
@@ -211,19 +224,24 @@ export function OrderCashierContent({
     return () => window.clearInterval(timer);
   }, [isActiveUnpaid, syncCooldown]);
 
-  // 待支付扫码期间每 3 秒轮询，状态变更/超时/卸载立即清理（BR-05）
+  // 开通等待只读取订单，30 秒后交还手动刷新。页面不可见或断网时不请求，防止慢请求重叠与请求泄漏。
   useEffect(() => {
     if (!shouldPoll) return;
-    let cancelled = false;
+    let pending = false;
+    const deadline = activating ? Date.now() + 30_000 : Infinity;
+    const stop = () => window.clearInterval(timer);
     const timer = window.setInterval(() => {
-      if (cancelled) return;
-      void refreshDetail();
+      if (Date.now() > deadline) return stop();
+      if (document.hidden || !navigator.onLine || pending) return;
+      pending = true;
+      void refreshDetail().finally(() => { pending = false; });
     }, POLL_INTERVAL_MS);
+    window.addEventListener('offline', stop);
     return () => {
-      cancelled = true;
-      window.clearInterval(timer);
+      stop();
+      window.removeEventListener('offline', stop);
     };
-  }, [shouldPoll, refreshDetail]);
+  }, [shouldPoll, activating, refreshDetail]);
 
   async function handleSyncStatus() {
     if (syncCooldown > 0 || syncing) return;
@@ -296,9 +314,8 @@ export function OrderCashierContent({
     order.paymentStatus === 'PAID' ||
     order.paymentStatus === 'PARTIAL_REFUNDED' ||
     order.paymentStatus === 'REFUNDED';
-  const isFulfilledSuccess =
-    order.paymentStatus === 'PAID' &&
-    (order.fulfillmentStatus === 'SUCCEEDED' || order.fulfillmentStatus === 'MANUAL_RESOLVED');
+  const isFulfilledSuccess = hasActivationReceipt(order, detail?.refunds);
+  const refundPending = detail?.refunds.some(r => !r.isDuplicatePaymentRefund && r.status === 'PENDING');
   const fulfillmentMeta = getFulfillmentStatusMeta(order.paymentStatus, order.fulfillmentStatus);
   const benefit = extractCashierBenefitInfo(order);
   const showCheckout =
@@ -383,13 +400,16 @@ export function OrderCashierContent({
             </StatusBadge>
             <StatusBadge tone={fulfillmentMeta.tone}>{fulfillmentMeta.label}</StatusBadge>
           </div>
-          <Text as="p" size="label" tone="muted">
-            {order.fulfillmentStatus === 'PENDING'
-              ? '支付已完成，正在为您开通权益，请稍候片刻。'
-              : order.paymentStatus === 'REFUNDED' || order.paymentStatus === 'PARTIAL_REFUNDED'
-                ? '该订单已发生退款，请前往订单与账单查看详情。'
-                : '支付已完成，权益开通异常，请联系客服处理，上方订单号可一键复制。'}
+          <Text as="p" size="label" tone="muted" aria-live="polite">
+            {refundPending ? '退款正在确认，请查看原订单进度。'
+              : order.paymentStatus !== 'PAID' ? '该订单已发生退款，请前往订单与账单查看详情。'
+              : activating ? '已付款，正在开通。'
+              : order.fulfillmentStatus === 'MANUAL_RESOLVED' ? '订单已人工处理，尚未确认权益开通。'
+              : '未能确认权益开通，请联系客服并提供订单号。'}
           </Text>
+          {order.paymentStatus === 'PAID' && (
+            <Button type="button" size="sm" variant="secondary" onClick={() => void refreshDetail()}>刷新进度</Button>
+          )}
           {onViewOrderList ? (
             <Button size="sm" variant="primary" onClick={onViewOrderList}>
               返回订单与账单

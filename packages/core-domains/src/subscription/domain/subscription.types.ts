@@ -110,6 +110,11 @@ export interface SubscriptionOrderLineItem {
   readonly validDays: number | null;
   readonly effectiveUnitValueMicros: number | null;
   readonly quotaSnapshot: Record<string, unknown>;
+  /** 下单时的目录价快照，供退款核算证据使用。历史订单可缺失。 */
+  readonly purchasePrices?: {
+    readonly standardMonthlyMicros: number;
+    readonly standardQuarterlyMicros: number;
+  };
 }
 
 /** 商业订单不可变业务快照（固化在 orders.biz_snapshot） */

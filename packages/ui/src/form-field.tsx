@@ -82,6 +82,8 @@ export function FormField({
 }
 
 export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
+  /** React 19 函数组件 ref 直传内部 input，用于校验失败聚焦首个错误字段 */
+  readonly ref?: import('react').Ref<HTMLInputElement>;
   readonly prefixIcon?: ReactNode;
   readonly suffix?: ReactNode;
   /** 控件高度：md=32 / lg=40（默认 lg，与登录等表单页一致） */

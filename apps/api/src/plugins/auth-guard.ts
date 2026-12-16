@@ -1,3 +1,4 @@
+import { credentialVersion } from '../infra/security/password.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { PLAN_CATALOG, resolveTenantQuota } from '@lingshu/billing';
 import {
@@ -62,6 +63,8 @@ declare module 'fastify' {
     authUser?: AuthIdentityUser;
     authTenant?: AuthIdentityTenant;
     authStores?: AuthIdentityStore[];
+    /** 952 P1-5：长连接/SSE 每批发送前实时复验当前成员状态、凭据版本与门店授权 */
+    reverifyAuth?: () => Promise<boolean>;
   }
 }
 
@@ -118,6 +121,30 @@ export function createAuthGuards(deps: {
         if (!identity || identity.user.status === 'DISABLED') {
           throw AppError.accountDisabled('当前账号已停用，请联系管理员');
         }
+        // 改密提交即使缓存撤销失败，旧会话也无法通过当前凭据与门店校验（老板同样校验凭据版本）。
+        if (session.credentialVersion && session.credentialVersion !== credentialVersion(identity.user.passwordHash)) {
+          throw AppError.sessionExpired('账号凭据已变更，请重新登录');
+        }
+        if (identity.user.role !== 'tenant_owner' && (session.role !== identity.user.role ||
+          session.storeId !== identity.user.storeId)) {
+          throw AppError.sessionExpired('账号角色或门店已变更，请重新登录');
+        }
+        req.reverifyAuth = async () => {
+          const latest = await deps.dataStore.getUserAndTenant(session.tenantId, session.userId);
+          if (!latest || latest.user.status === 'DISABLED' || !latest.tenant || latest.tenant.status === 'ARCHIVED') {
+            return false;
+          }
+          if (session.credentialVersion && session.credentialVersion !== credentialVersion(latest.user.passwordHash)) {
+            return false;
+          }
+          if (latest.user.role !== 'tenant_owner') {
+            if (session.role !== latest.user.role || session.storeId !== latest.user.storeId) return false;
+            if (!latest.boundStore || latest.boundStore.deletedAt !== null || latest.boundStore.status === 'FROZEN') {
+              return false;
+            }
+          }
+          return true;
+        };
         if (!identity.tenant || identity.tenant.status === 'ARCHIVED') {
           throw AppError.forbidden('当前企业账号已归档，无法访问');
         }

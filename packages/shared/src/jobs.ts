@@ -67,10 +67,12 @@ export const MAINTENANCE_JOB_NAMES = {
   MODEL_INVOCATION_BODY_PURGE: 'model.invocation-body-purge',
   MODEL_ASYNC_RECONCILE: 'model-runtime.reconcile-stale-async-jobs',
   MODEL_DRIFT_SWEEP: 'model.drift.sweep',
+  KB_VECTOR_SWEEP: 'kb.vector-sweep',
   KB_SEARCH_LOG_PURGE: 'kb.search-log-purge',
   AGENT_ZOMBIE_RUN_SWEEP: 'agent.zombie-run-sweep',
   AGENT_COLD_ARCHIVE: 'agent.cold-archive',
   AGENT_WAIT_DEADLINE_SWEEP: 'agent.wait-deadline-sweep',
+  RECOVERY_RECONCILE_SCAN: 'recovery.reconcile-scan',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -100,10 +102,12 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.MODEL_INVOCATION_BODY_PURGE,
   MAINTENANCE_JOB_NAMES.MODEL_ASYNC_RECONCILE,
   MAINTENANCE_JOB_NAMES.MODEL_DRIFT_SWEEP,
+  MAINTENANCE_JOB_NAMES.KB_VECTOR_SWEEP,
   MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE,
   MAINTENANCE_JOB_NAMES.AGENT_ZOMBIE_RUN_SWEEP,
   MAINTENANCE_JOB_NAMES.AGENT_COLD_ARCHIVE,
   MAINTENANCE_JOB_NAMES.AGENT_WAIT_DEADLINE_SWEEP,
+  MAINTENANCE_JOB_NAMES.RECOVERY_RECONCILE_SCAN,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -220,6 +224,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     description: '每日定时巡检 ACTIVE 渠道上游 /models 清单并识别下线与能力漂移',
   },
   {
+    schedulerId: 'sched_kb_vector_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.KB_VECTOR_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '补清已删除知识库和已退役索引的残留向量',
+  },
+  {
     schedulerId: 'sched_kb_search_log_purge',
     jobName: MAINTENANCE_JOB_NAMES.KB_SEARCH_LOG_PURGE,
     queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
@@ -250,6 +262,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '* * * * *',
     tz: 'Asia/Shanghai',
     description: '统一扫描到期 WAITING/NEEDS_RECONCILE 等待账本并分类收口或唤醒',
+  },
+  {
+    schedulerId: 'sched_recovery_reconcile_scan',
+    jobName: MAINTENANCE_JOB_NAMES.RECOVERY_RECONCILE_SCAN,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/10 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '七组业务一致性对账扫描与异常案件复核核验',
   },
 ] as const;
 

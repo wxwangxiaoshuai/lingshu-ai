@@ -219,6 +219,15 @@ export function createPgSubscriptionStore(db: LingShuDb) {
       );
     },
 
+    cancelPendingSchedulesByIds(
+      tx: TenantTx,
+      tenantId: TenantId,
+      scheduleIds: readonly string[],
+      cancelledByOrderId: string,
+    ): Promise<void> {
+      return subscriptionRepository.cancelPendingSchedulesByIds(tx, tenantId, scheduleIds, cancelledByOrderId);
+    },
+
     cancelPendingSchedulesBySourceOrder(
       tx: TenantTx,
       tenantId: TenantId,
@@ -251,14 +260,8 @@ export function createPgSubscriptionStore(db: LingShuDb) {
       return subscriptionRepository.markScheduleGranted(tx, tenantId, scheduleId, creditLedgerId, grantedAt);
     },
 
-    async upsertRefundRecordInitiated(
-      tenantId: TenantId,
-      input: UpsertRefundRecordInput,
-    ): Promise<SubscriptionRefundRecordEntity> {
-      return withTenantTransaction(db, tenantId, async (tx) => {
-        const row = await subscriptionRepository.upsertRefundRecordInitiated(tx, tenantId, input);
-        return mapRefundRecord(row);
-      });
+    async upsertRefundRecordInitiated(tx: TenantTx, tenantId: TenantId, input: UpsertRefundRecordInput) {
+      return mapRefundRecord(await subscriptionRepository.upsertRefundRecordInitiated(tx, tenantId, input));
     },
 
     async findRefundRecordByIdempotencyKey(
@@ -268,6 +271,10 @@ export function createPgSubscriptionStore(db: LingShuDb) {
     ): Promise<SubscriptionRefundRecordEntity | null> {
       const row = await subscriptionRepository.findRefundRecordByIdempotencyKey(tx, tenantId, idempotencyKey);
       return row ? mapRefundRecord(row) : null;
+    },
+
+    listRetainedRefundIds(tenantId: TenantId) {
+      return withTenantTransaction(db, tenantId, tx => subscriptionRepository.listRetainedRefundIds(tx, tenantId));
     },
 
     async listRefundRecordsByOrder(

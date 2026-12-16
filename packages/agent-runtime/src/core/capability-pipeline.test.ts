@@ -203,6 +203,25 @@ describe('agent-runtime 10-step capability pipeline (T5)', () => {
     expect(okOutcome.chargedPoints).toBe(30);
     expect(commitHold).toHaveBeenCalledTimes(1);
 
+    const failedTool = makeDynamicPaidL2Tool(async () => ({ kind: 'failed', reason: 'CONNECTOR_TOOL_FAILED' }));
+    const failed = await toolPlane.executeApprovedTool({
+      ctx: mockCtx,
+      requestedBy: 'usr_test001',
+      toolName: failedTool.name,
+      args: { sku: 'A1', qty: 1 },
+      signal: new AbortController().signal,
+      sessionId: 'ses_1' as SessionId,
+      runId: 'arun_3' as AgentRunId,
+      toolCallId: 'tc_3',
+      dynamicTools: new Map([[failedTool.name, failedTool]]),
+    });
+    expect(failed.errorCode).toBe('TOOL_EXECUTION_FAILED');
+    expect(commitHold).toHaveBeenCalledTimes(1);
+    expect(releaseHold).toHaveBeenCalledWith(
+      mockCtx,
+      expect.objectContaining({ holdId: 'hld_test01', reason: 'TOOL_EXECUTION_FAILED', forceCancel: true }),
+    );
+
     // 2. 审批通过后执行遇运行期 401：必须 releaseHold(forceCancel: true) 并转 AUTH_SUSPENDED
     const authErrTool = makeDynamicPaidL2Tool(async () => {
       throw Object.assign(new Error('401'), {
@@ -228,6 +247,67 @@ describe('agent-runtime 10-step capability pipeline (T5)', () => {
       mockCtx,
       expect.objectContaining({ holdId: 'hld_test01', reason: 'RUNTIME_AUTH_REQUIRED', forceCancel: true }),
     );
+  });
+
+  it('AC-23/24：按预算不足、账户受限与计费服务异常精细分类阻断，不把故障误报为缺钱且不伪造 0 点', async () => {
+    const dynTool = makeDynamicPaidL2Tool(async () => ({ ok: true }));
+    const cases = [
+      {
+        blockReason: 'RUN_BUDGET_EXCEEDED' as const,
+        recoveryAction: '调整任务',
+        message: '本轮预算不足，请缩小任务范围。',
+        expectedCode: 'BILLING_RUN_BUDGET_EXCEEDED',
+      },
+      {
+        blockReason: 'ACCOUNT_RESTRICTED' as const,
+        recoveryAction: '联系管理员',
+        message: '账户受限，请联系管理员。',
+        expectedCode: 'BILLING_ACCOUNT_RESTRICTED',
+      },
+      {
+        blockReason: 'SERVICE_UNAVAILABLE' as const,
+        recoveryAction: '重新检查',
+        message: '暂时无法确认积分，本次未执行。',
+        expectedCode: 'BILLING_SERVICE_UNAVAILABLE',
+      },
+    ];
+
+    for (const c of cases) {
+      const toolPlane = createCoreToolPlane({
+        tools: [],
+        hitlGate: { async evaluateBeforeTool() { return { decision: 'ALLOW' }; } },
+        toolBillingGate: {
+          async preCheckQuota() {
+            return { allowed: true, requiredPoints: 10, availablePoints: 100 };
+          },
+          async holdCredits() {
+            return { ok: false as const, blockReason: c.blockReason, recoveryAction: c.recoveryAction, message: c.message };
+          },
+          async commitHold() { return { chargedPoints: 0 }; },
+          async releaseHold() {},
+        },
+        logger,
+      });
+      const out = await toolPlane.executeTool({
+        ctx: mockCtx,
+        sessionId: 'ses_1' as SessionId,
+        runId: 'arun_1' as AgentRunId,
+        agentCode: 'ops',
+        toolCallId: `tc_${c.blockReason}`,
+        toolName: dynTool.name,
+        rawArgs: { sku: 'A1', qty: 1 },
+        runSignal: new AbortController().signal,
+        dynamicTools: new Map([[dynTool.name, dynTool]]),
+      });
+      expect(out.ok).toBe(false);
+      expect(out.errorCode).toBe(c.expectedCode);
+      const parsed = JSON.parse(out.output) as Record<string, unknown>;
+      expect(parsed.blockReason).toBe(c.blockReason);
+      expect(parsed.recoveryAction).toBe(c.recoveryAction);
+      expect(parsed.requiredPoints).toBeUndefined();
+      expect(parsed.availablePoints).toBeUndefined();
+      expect(out.quotaBlocked?.a2uiCard).toBeUndefined();
+    }
   });
 
   it('preloads dynamic tool on Auth Resume and early-suspends on secondary HITL with COMPLETED status (P0-3, P1-2)', async () => {
@@ -314,5 +394,43 @@ describe('agent-runtime 10-step capability pipeline (T5)', () => {
 
     expect(outcome.ok).toBe(false);
     expect(outcome.suspendedHitl?.approvalId).toBe('hitl_second01');
+  });
+
+  it('P0-4 / BR-10: 付费工具返回 { ok:false } 业务拒绝时不得 commitHold，必须强制释放，净扣为零', async () => {
+    const releaseHold = vi.fn(async () => undefined);
+    const commitHold = vi.fn(async () => ({ chargedPoints: 30 }));
+    const billingGate: ToolBillingGatePort = {
+      async preCheckQuota() {
+        return { allowed: true, requiredPoints: 30, availablePoints: 500 };
+      },
+      async holdCredits() {
+        return { ok: true, holdId: 'hld_rej01', estimatedPoints: 30 };
+      },
+      commitHold,
+      releaseHold,
+    };
+    const toolPlane = createCoreToolPlane({
+      tools: [],
+      hitlGate: { async evaluateBeforeTool() { return { decision: 'ALLOW' }; } },
+      toolBillingGate: billingGate,
+      logger,
+    });
+    const rejected = makeDynamicPaidL2Tool(async () => ({ ok: false, errorCode: 'ORDER_REJECTED' }));
+    const outcome = await toolPlane.executeApprovedTool({
+      ctx: mockCtx,
+      requestedBy: 'usr_test001',
+      toolName: rejected.name,
+      args: { sku: 'A1', qty: 1 },
+      signal: new AbortController().signal,
+      sessionId: 'ses_1' as SessionId,
+      runId: 'arun_rej' as AgentRunId,
+      toolCallId: 'tc_rej',
+      dynamicTools: new Map([[rejected.name, rejected]]),
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.errorCode).toBe('ORDER_REJECTED');
+    expect(outcome.chargedPoints ?? 0).toBe(0);
+    expect(commitHold).not.toHaveBeenCalled();
+    expect(releaseHold).toHaveBeenCalledWith(mockCtx, expect.objectContaining({ holdId: 'hld_rej01', forceCancel: true }));
   });
 });

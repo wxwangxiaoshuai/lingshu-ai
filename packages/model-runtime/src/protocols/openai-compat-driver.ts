@@ -1,3 +1,4 @@
+import { readStreamEvents } from './stream-events.js';
 import { zodSchema } from 'ai';
 import type {
   ChatContentPart,
@@ -10,7 +11,7 @@ import type {
 } from '../types.js';
 import type { MergedParams } from '../domain/param-merger.js';
 import { buildOpenAiCompatThinkingBodyFields } from '../domain/thinking-params.js';
-import { normalizeTokenUsage, ZERO_TOKEN_USAGE } from '../domain/token-normalizer.js';
+import { attachStreamUsage, normalizeTokenUsage, ZERO_TOKEN_USAGE } from '../domain/token-normalizer.js';
 import { normalizeToolArguments } from '../domain/json-repair.js';
 
 interface OpenAiCompatUsagePayload {
@@ -265,79 +266,89 @@ export async function* streamOpenAiCompatibleChat(
     throw err;
   }
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
   let finalUsage = ZERO_TOKEN_USAGE;
+  let finishReason: string | undefined;
+  let hasText = false;
   const toolAcc = new Map<number, { id: string; name: string; rawArgs: string }>();
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    const lines = buf.split('\n');
-    buf = lines.pop() ?? '';
+  try {
+  for await (const payload of readStreamEvents(res.body)) {
+    if (!payload || payload.trim() === '[DONE]') continue;
+    let chunk: {
+      error?: unknown;
+      choices?: Array<{
+        finish_reason?: string | null;
+        delta?: {
+          content?: string | null;
+          reasoning_content?: string | null;
+          reasoning?: string | null;
+          tool_calls?: Array<{
+            index?: number;
+            id?: string;
+            function?: { name?: string; arguments?: string };
+          }>;
+        };
+      }>;
+      usage?: OpenAiCompatUsagePayload;
+    };
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      throw new Error('模型流式事件格式错误');
+    }
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === '[DONE]') continue;
-
-      let chunk: {
-        choices?: Array<{
-          delta?: {
-            content?: string | null;
-            reasoning_content?: string | null;
-            reasoning?: string | null;
-            tool_calls?: Array<{
-              index?: number;
-              id?: string;
-              function?: { name?: string; arguments?: string };
-            }>;
-          };
-        }>;
-        usage?: OpenAiCompatUsagePayload;
-      };
-      try {
-        chunk = JSON.parse(payload);
-      } catch {
-        continue;
+    if (chunk.error) throw new Error('模型返回错误事件');
+    const reason = chunk.choices?.[0]?.finish_reason;
+    if (reason) {
+      if (finishReason) throw new Error('模型重复结束');
+      finishReason = reason;
+    }
+    const delta = chunk.choices?.[0]?.delta;
+    const reasoningDelta = delta?.reasoning_content ?? delta?.reasoning;
+    if (reasoningDelta) {
+      yield { type: 'reasoning-delta', delta: reasoningDelta };
+    }
+    if (delta?.content) {
+      if (delta.content.trim()) hasText = true;
+      yield { type: 'text-delta', delta: delta.content };
+    }
+    if (delta?.tool_calls) {
+      for (const tc of delta.tool_calls) {
+        const idx = tc.index ?? 0;
+        const prev = toolAcc.get(idx) ?? { id: tc.id ?? '', name: '', rawArgs: '' };
+        if (tc.id) prev.id = tc.id;
+        if (tc.function?.name) prev.name += tc.function.name;
+        if (tc.function?.arguments) prev.rawArgs += tc.function.arguments;
+        toolAcc.set(idx, prev);
       }
-
-      const delta = chunk.choices?.[0]?.delta;
-      const reasoningDelta = delta?.reasoning_content ?? delta?.reasoning;
-      if (reasoningDelta) {
-        yield { type: 'reasoning-delta', delta: reasoningDelta };
-      }
-      if (delta?.content) {
-        yield { type: 'text-delta', delta: delta.content };
-      }
-      if (delta?.tool_calls) {
-        for (const tc of delta.tool_calls) {
-          const idx = tc.index ?? 0;
-          const prev = toolAcc.get(idx) ?? { id: tc.id ?? `call_${idx}`, name: '', rawArgs: '' };
-          if (tc.id) prev.id = tc.id;
-          if (tc.function?.name) prev.name += tc.function.name;
-          if (tc.function?.arguments) prev.rawArgs += tc.function.arguments;
-          toolAcc.set(idx, prev);
-        }
-      }
-      if (chunk.usage) {
-        finalUsage = normalizeCompatUsage(input.provider.protocol, chunk.usage);
-      }
+    }
+    if (chunk.usage) {
+      finalUsage = normalizeCompatUsage(input.provider.protocol, chunk.usage);
     }
   }
 
+  // 传输结束不能证明业务完成。整组校验通过前禁止交出任何工具。
+  if (input.signal?.aborted) throw input.signal.reason;
+  if (finishReason === 'length') throw new Error('模型输出达到长度限制');
+  if (finishReason !== (toolAcc.size ? 'tool_calls' : 'stop')) throw new Error('模型流式输出中断');
+  if (!toolAcc.size && !hasText) throw new Error('模型未返回正文');
   if (toolAcc.size > 0) {
     const ordered = [...toolAcc.entries()]
       .sort(([a], [b]) => a - b)
-      .map(([, v]) => v)
-      .filter((v) => v.name);
+      .map(([, v]) => v);
+    for (const call of ordered) {
+      if (!call.name || !call.id || !call.rawArgs) throw new Error('工具调用不完整');
+      const args: unknown = JSON.parse(call.rawArgs);
+      if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具参数无效');
+    }
     for (const tc of normalizeParsedToolCalls(ordered, input.tools)) {
       yield { type: 'tool-call', toolCall: tc };
     }
   }
 
   yield { type: 'finish', usage: finalUsage };
+  } catch (err) {
+    // 中断/截断/残缺等抛错前透传供应方已返回的可信用量，由管线按实扣一次
+    throw attachStreamUsage(err, finalUsage);
+  }
 }

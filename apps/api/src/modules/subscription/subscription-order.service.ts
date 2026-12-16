@@ -37,6 +37,7 @@ import {
 } from '@lingshu/core-domains/subscription';
 import type { EntitlementSyncService } from './entitlement-sync.service.js';
 import type { SubscriptionStore } from '@lingshu/core-domains/subscription';
+import { subscriptionSegmentRepository as segRepo } from '@lingshu/db';
 
 export interface SubscriptionOrderServiceDeps {
   readonly subStore: SubscriptionStore;
@@ -48,6 +49,14 @@ export interface SubscriptionOrderServiceDeps {
 }
 
 export type SubscriptionOrderService = ReturnType<typeof createSubscriptionOrderService>;
+
+function capturePurchasePrices(sku: CatalogSkuEntity) {
+  const pricing = toPricingSkuView(sku);
+  return {
+    standardMonthlyMicros: calculateSkuCycleQuote(pricing, 'MONTHLY').payAmountMicros,
+    standardQuarterlyMicros: calculateSkuCycleQuote(pricing, 'QUARTERLY').payAmountMicros,
+  };
+}
 
 function toPricingSkuView(sku: CatalogSkuEntity): PricingCatalogSkuView {
   return {
@@ -127,6 +136,23 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
     return deps.subStore.runInTenantTx(tenantId, async (tx) => {
       const sub = await deps.subStore.findByTenant(tx, tenantId);
       return { sub, status: sub?.status ?? 'INACTIVE' };
+    });
+  }
+
+  /**
+   * 退款受理期间（服务段已 PAUSED）拒绝升级与续费（BR-20 / AC-39）。
+   * 受理后订阅本身仍是 ACTIVE，必须额外读服务段；独立加油包与新购不走此校验。
+   */
+  async function assertNoPausedSegments(tenantId: TenantContext['tenantId']): Promise<void> {
+    const paused = await deps.subStore.runInTenantTx(tenantId, async (tx) => {
+      const rows = await segRepo.listSegmentsByTenant(tx, tenantId);
+      return rows.some((seg) => seg.state === 'PAUSED');
+    });
+    if (!paused) return;
+    throw AppError.of({
+      code: 'SUBSCRIPTION_REFUND_BLOCKED',
+      httpStatus: 409,
+      message: '退款处理中，暂不能升级或续费，请待退款完成后再操作',
     });
   }
 
@@ -285,6 +311,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       validDays: sku.payload.validDays ?? null,
       effectiveUnitValueMicros,
       quotaSnapshot: { ...sku.payload },
+      ...(sku.skuType === 'PLAN' ? { purchasePrices: capturePurchasePrices(sku) } : {}),
     };
 
     const bizSnapshot: SubscriptionOrderBizSnapshot = {
@@ -330,6 +357,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       });
     }
     assertNotEnterpriseContract(sub.planCode);
+    await assertNoPausedSegments(ctx.tenantId);
 
     const [fromSku, toSku] = await Promise.all([
       sub.skuCode
@@ -379,6 +407,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       validDays: null,
       effectiveUnitValueMicros: null,
       quotaSnapshot: { ...toSku.payload },
+      purchasePrices: capturePurchasePrices(toSku),
     };
 
     const servicePeriodStart = now.toISOString();
@@ -449,6 +478,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       });
     }
     assertNotEnterpriseContract(sub.planCode);
+    await assertNoPausedSegments(ctx.tenantId);
 
     const targetPlanCode = input.targetPlanCode ?? sub.pendingPlanCode ?? sub.planCode;
     if (targetPlanCode === 'TRIAL') {
@@ -493,6 +523,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
       validDays: null,
       effectiveUnitValueMicros: null,
       quotaSnapshot: { ...planSku.payload },
+      purchasePrices: capturePurchasePrices(planSku),
     };
 
     const bizSnapshot: SubscriptionOrderBizSnapshot = {

@@ -198,6 +198,11 @@ export function registerMerchantAgentRoutes(
       tenantId: ctx.tenantId,
       sessionId,
       lastEventIdRaw,
+      verifyAccess: async () => {
+        if (req.reverifyAuth && !(await req.reverifyAuth())) return false;
+        await deps.agentService.requireReadableSession(ctx, sessionId);
+        return true;
+      },
       loadLastEventSeq: () => deps.agentService.getSessionLastEventSeq(ctx, sessionId),
       loadSnapshot: () => deps.agentService.getSessionSnapshot(ctx, sessionId),
       loadEventsAfterSeq: (afterSeq, limit) =>

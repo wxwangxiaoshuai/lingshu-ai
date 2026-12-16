@@ -238,8 +238,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     logger,
     ...(opts.creditService
       ? {
-          releaseHold: async (ctx, holdId, reason) => {
-            await opts.creditService!.releaseHold(ctx, { holdId: holdId as HoldId, reason });
+          releaseHold: async (ctx, holdId) => {
+            await opts.creditService!.markFeeUnknown(ctx, { holdId: holdId as HoldId, kind: 'model', actionId: holdId });
           },
         }
       : {}),

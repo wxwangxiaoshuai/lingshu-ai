@@ -74,6 +74,19 @@ export interface ListCreditHoldsFilter {
   readonly pageSize: number;
 }
 
+// 同一过滤条件用于领取及落定，避免待结算冻结占满扫描页。
+function canExpireHold(now: Date): SQL {
+  // 知识库发布已写入计量快照的冻结必须等补结，不能按默认租期免单
+  return sql`not (${creditHolds.meta} ? 'kbMetering') and (not (${creditHolds.meta} ? 'pendingFee') or (
+            (${creditHolds.meta}->'pendingFee'->>'deadlineMs')::bigint <= ${now.getTime()}
+            and coalesce(
+              (${creditHolds.meta}->'pendingFee'->'evidence'->>'receivedAtMs')::bigint <
+              (${creditHolds.meta}->'pendingFee'->>'deadlineMs')::bigint
+              and (${creditHolds.meta}->'pendingFee'->'evidence'->>'actualPoints')::bigint > 0, false
+            ) = false
+          ))`;
+}
+
 export const creditRepository = {
   async findAccount(tx: TenantTx, tenantId: TenantId): Promise<CreditAccountRow | null> {
     const rows = await tx.select().from(creditAccounts).where(eq(creditAccounts.tenantId, tenantId)).limit(1);
@@ -135,6 +148,36 @@ export const creditRepository = {
       .where(eq(creditAccounts.tenantId, tenantId))
       .returning();
     return rows[0]!;
+  },
+
+  /**
+   * 暂停恢复后顺延积分桶有效期：只动订阅来源订单名下、有效期晚于暂停起点的有效桶。
+   * 暂停前已到期的桶不受影响。
+   */
+  async extendBucketsExpiryAfter(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: { readonly sourceRefIds: readonly string[]; readonly after: Date; readonly extraMs: number },
+  ): Promise<number> {
+    if (input.sourceRefIds.length === 0 || input.extraMs <= 0) return 0;
+    const rows = await tx
+      .update(creditBuckets)
+      .set({
+        expiresAt: sql`${creditBuckets.expiresAt} + (${input.extraMs} * interval '1 millisecond')`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(creditBuckets.tenantId, tenantId),
+          eq(creditBuckets.status, 'ACTIVE'),
+          eq(creditBuckets.sourceDomain, 'subscription'),
+          inArray(creditBuckets.sourceRefId, [...input.sourceRefIds]),
+          isNotNull(creditBuckets.expiresAt),
+          sql`${creditBuckets.expiresAt} > ${input.after}`,
+        ),
+      )
+      .returning({ id: creditBuckets.id });
+    return rows.length;
   },
 
   async insertBucket(tx: TenantTx, row: InsertCreditBucketRow): Promise<CreditBucketRow> {
@@ -308,6 +351,87 @@ export const creditRepository = {
       .where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId)));
   },
 
+  async bindModelDispatch(tx: TenantTx, tenantId: TenantId, holdId: HoldId, actionId: string) {
+    const rows = await tx.update(creditHolds).set({
+      meta: sql`jsonb_set(${creditHolds.meta}, '{modelDispatch}', jsonb_build_object(
+        'actionId', ${actionId}::text, 'atMs', floor(extract(epoch from clock_timestamp()) * 1000)::bigint))`,
+    }).where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId),
+      eq(creditHolds.status, 'HELD'), sql`not (${creditHolds.meta} ? 'modelDispatch')`)).returning({ id: creditHolds.id });
+    return rows.length === 1;
+  },
+
+  async updatePendingFee(
+    tx: TenantTx, tenantId: TenantId, holdId: HoldId, pendingFee: Record<string, unknown>, expiresAt: Date,
+  ) {
+    await tx.update(creditHolds).set({
+      meta: sql`jsonb_set(${creditHolds.meta}, '{pendingFee}', ${JSON.stringify(pendingFee)}::jsonb)`,
+      expiresAt,
+    }).where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId), eq(creditHolds.status, 'HELD')));
+  },
+
+  async pendingFeeClock(tx: TenantTx): Promise<Date> {
+    const result = await tx.execute<{ now: string }>(sql`select clock_timestamp() as now`);
+    return new Date(result.rows[0]!.now);
+  },
+
+  /** 截止后是否仍有来源桶的消费或冲正，供预约回放发现停调度期间的使用 */
+  async hasBucketMovementAfter(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sourceRefIds: readonly string[],
+    after: Date,
+  ): Promise<boolean> {
+    if (!sourceRefIds.length) return false;
+    const buckets = await tx.select({ id: creditBuckets.id }).from(creditBuckets).where(and(
+      eq(creditBuckets.tenantId, tenantId),
+      inArray(creditBuckets.sourceRefId, [...sourceRefIds]),
+    ));
+    if (!buckets.length) return false;
+    const [row] = await tx.select({ id: creditLedgerAllocations.id }).from(creditLedgerAllocations).innerJoin(
+      creditLedger,
+      and(eq(creditLedger.id, creditLedgerAllocations.ledgerId), eq(creditLedger.tenantId, tenantId)),
+    ).where(and(
+      eq(creditLedgerAllocations.tenantId, tenantId),
+      inArray(creditLedgerAllocations.bucketId, buckets.map((b) => b.id)),
+      inArray(creditLedger.entryType, ['CONSUME', 'REFUND']),
+      sql`${creditLedger.createdAt} > ${after}`,
+    )).limit(1);
+    return Boolean(row);
+  },
+
+  /** 知识库发布事务内落最少计量凭据，结算失败后仍可独立补结 */
+  async saveHoldMeteringSnapshot(
+    tx: TenantTx,
+    tenantId: TenantId,
+    holdId: HoldId,
+    snapshot: { readonly actualPoints: number; readonly costCnyMicros: number; readonly breakdown: readonly unknown[] },
+  ): Promise<void> {
+    await tx.update(creditHolds).set({
+      meta: sql`jsonb_set(coalesce(${creditHolds.meta}, '{}'::jsonb), '{kbMetering}', ${JSON.stringify(snapshot)}::jsonb)`,
+      updatedAt: new Date(),
+    }).where(and(eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId), eq(creditHolds.status, 'HELD')));
+  },
+
+  async readHoldMeteringSnapshot(
+    tx: TenantTx,
+    tenantId: TenantId,
+    holdId: HoldId,
+  ): Promise<{ actualPoints: number; costCnyMicros: number; breakdown: readonly Record<string, unknown>[]; held: boolean; status: CreditHoldStatus } | null> {
+    const [row] = await tx.select({ meta: creditHolds.meta, status: creditHolds.status }).from(creditHolds).where(and(
+      eq(creditHolds.tenantId, tenantId), eq(creditHolds.id, holdId),
+    )).limit(1);
+    if (!row) return null;
+    const snap = (row.meta as { kbMetering?: { actualPoints?: number; costCnyMicros?: number; breakdown?: Record<string, unknown>[] } }).kbMetering;
+    if (!snap || !Number.isInteger(snap.actualPoints) || !Number.isInteger(snap.costCnyMicros)) return null;
+    return {
+      actualPoints: snap.actualPoints!,
+      costCnyMicros: snap.costCnyMicros!,
+      breakdown: snap.breakdown ?? [],
+      held: row.status === 'HELD',
+      status: row.status,
+    };
+  },
+
   async markHoldExpiredIfStillHeld(
     tx: TenantTx,
     tenantId: TenantId,
@@ -317,8 +441,8 @@ export const creditRepository = {
     const rows = await tx
       .update(creditHolds)
       .set({
-        status: 'EXPIRED',
-        releaseReason: 'HOLD_TIMEOUT_SWEEP',
+        status: sql`case when ${creditHolds.meta} ? 'pendingFee' then 'RELEASED' else 'EXPIRED' end`,
+        releaseReason: sql`case when ${creditHolds.meta} ? 'pendingFee' then 'PENDING_FEE_PLATFORM_PAID' else 'HOLD_TIMEOUT_SWEEP' end`,
         settledAt: now,
         updatedAt: now,
       })
@@ -328,6 +452,8 @@ export const creditRepository = {
           eq(creditHolds.id, holdId),
           eq(creditHolds.status, 'HELD'),
           lte(creditHolds.expiresAt, now),
+          canExpireHold(now),
+          sql`not (${creditHolds.meta} ? 'modelDispatch') or ${creditHolds.meta} ? 'pendingFee'`,
         ),
       )
       .returning();
@@ -454,11 +580,20 @@ export const creditRepository = {
     };
   },
 
+  listPendingFeeEvidencePlatform(tx: PlatformTx, limit: number, tenantId?: TenantId) {
+    return tx.select().from(creditHolds).where(and(
+      eq(creditHolds.status, 'HELD'),
+      tenantId ? eq(creditHolds.tenantId, tenantId) : undefined,
+      sql`(${creditHolds.meta}->'pendingFee'->'evidence'->>'receivedAtMs')::bigint <
+        (${creditHolds.meta}->'pendingFee'->>'deadlineMs')::bigint`,
+    )).orderBy(asc(creditHolds.updatedAt), asc(creditHolds.id)).limit(limit);
+  },
+
   async findExpiredHoldKeys(
-    tx: TenantTx,
+    tx: AnyDbTx,
     input: { readonly now: Date; readonly limit: number; readonly tenantId?: TenantId },
   ): Promise<{ readonly tenantId: TenantId; readonly holdId: HoldId }[]> {
-    const conds: SQL[] = [eq(creditHolds.status, 'HELD'), lte(creditHolds.expiresAt, input.now)];
+    const conds: SQL[] = [eq(creditHolds.status, 'HELD'), lte(creditHolds.expiresAt, input.now), canExpireHold(input.now)];
     if (input.tenantId) conds.push(eq(creditHolds.tenantId, input.tenantId));
     const rows = await tx
       .select({ tenantId: creditHolds.tenantId, holdId: creditHolds.id })
@@ -688,6 +823,7 @@ export const creditRepository = {
     filter: {
       readonly sourceDomain: string;
       readonly sourceType: string;
+      readonly tenantIds?: readonly TenantId[];
       readonly expiredAfter: Date;
       readonly expiredBefore: Date;
       readonly excludeMetaFlag?: string;
@@ -702,6 +838,8 @@ export const creditRepository = {
       gte(creditBuckets.expiresAt, filter.expiredAfter),
       lte(creditBuckets.expiresAt, filter.expiredBefore),
     ];
+    // 在排序和分页前限定范围，避免其他租户的过期桶占满批次。
+    if (filter.tenantIds) conds.push(inArray(creditBuckets.tenantId, [...filter.tenantIds]));
     if (filter.excludeMetaFlag) {
       conds.push(sql`COALESCE(${creditBuckets.meta}->>${filter.excludeMetaFlag}, 'false') <> 'true'`);
     }

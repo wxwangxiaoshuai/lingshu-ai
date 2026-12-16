@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type {
   FileId,
   KbAssetMediaType,
@@ -17,7 +17,7 @@ import type {
   TenantId,
   UserId,
 } from '@lingshu/shared';
-import type { AnyDbTx } from '../client.js';
+import type { AnyDbTx, PlatformTx } from '../client.js';
 import {
   kbChildChunks,
   kbChunkAssets,
@@ -181,6 +181,14 @@ export const kbDocumentRepository = {
       .where(tenantWhere(kbDocuments, tenantId, eq(kbDocuments.id, docId), isNull(kbDocuments.deletedAt)))
       .returning();
     return row ?? null;
+  },
+
+  /** 结算完成后摘掉冻结指针。已删除文档也要摘，否则补结会反复命中同一快照 */
+  async clearActiveHoldId(tx: AnyDbTx, tenantId: TenantId, docId: KbDocumentId): Promise<void> {
+    await tx
+      .update(kbDocuments)
+      .set({ activeHoldId: null, updatedAt: new Date() })
+      .where(tenantWhere(kbDocuments, tenantId, eq(kbDocuments.id, docId)));
   },
 
   async softDeleteDocument(tx: AnyDbTx, tenantId: TenantId, docId: KbDocumentId): Promise<boolean> {
@@ -675,6 +683,40 @@ export const kbDocumentRepository = {
       .from(kbDocuments)
       .where(tenantWhere(kbDocuments, tenantId, isNull(kbDocuments.deletedAt), sql`${kbDocuments.hitCount} > 0`))
       .orderBy(desc(kbDocuments.hitCount))
+      .limit(limit);
+  },
+
+  /** 952 AC-30 / AC-34：跨租户扫描超时仍停留在 QUEUED 的漏投文档 */
+  async listStaleQueuedDocumentsPlatform(
+    tx: PlatformTx,
+    olderThan: Date,
+    limit = 100,
+  ): Promise<KbDocumentRow[]> {
+    return tx
+      .select()
+      .from(kbDocuments)
+      .where(and(eq(kbDocuments.status, 'QUEUED'), isNull(kbDocuments.deletedAt), lt(kbDocuments.updatedAt, olderThan)))
+      .orderBy(asc(kbDocuments.updatedAt))
+      .limit(limit);
+  },
+
+  /** 952 AC-29 / AC-34：跨租户扫描已发布 READY（含已删留痕）但仍保留未结 activeHoldId 的文档 */
+  async listPendingSettlementDocumentsPlatform(
+    tx: PlatformTx,
+    olderThan: Date,
+    limit = 100,
+    tenantId?: TenantId,
+  ): Promise<KbDocumentRow[]> {
+    return tx
+      .select()
+      .from(kbDocuments)
+      .where(and(
+        eq(kbDocuments.status, 'READY'),
+        isNotNull(kbDocuments.activeHoldId),
+        lt(kbDocuments.updatedAt, olderThan),
+        tenantId ? eq(kbDocuments.tenantId, tenantId) : undefined,
+      ))
+      .orderBy(asc(kbDocuments.updatedAt))
       .limit(limit);
   },
 };

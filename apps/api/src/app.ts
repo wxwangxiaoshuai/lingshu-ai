@@ -41,6 +41,7 @@ import {
   createOtelGenAiTracer,
   type JobControlPort,
 } from '@lingshu/shared';
+import { registerRecoveryRoutes } from './modules/job-control/recovery.routes.js';
 import { registerAdminJobRoutes } from './modules/job-control/admin-job.routes.js';
 import { loadEnv, type ApiEnv } from './config/env.js';
 import {
@@ -166,7 +167,11 @@ import {
   type EntitlementSyncService,
 } from './modules/subscription/entitlement-sync.service.js';
 import { registerMerchantSubscriptionRoutes } from './modules/subscription/merchant-subscription.routes.js';
-import { registerSubscriptionFulfillmentHandlers } from '@lingshu/core-domains/subscription';
+import {
+  createRefundPlanService,
+  registerSubscriptionFulfillmentHandlers,
+  type RefundPlanService,
+} from '@lingshu/core-domains/subscription';
 import {
   createSubscriptionManualService,
   type SubscriptionManualService,
@@ -303,6 +308,7 @@ export interface CatalogPricingCenterRuntime {
 export interface SubscriptionCenterRuntime {
   readonly orderService: SubscriptionOrderService;
   readonly refundService: SubscriptionRefundService;
+  readonly refundPlanService: RefundPlanService;
   readonly manualService: SubscriptionManualService;
   readonly entitlementSync: EntitlementSyncService;
 }
@@ -738,13 +744,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
       const kybStore = createPgKybStore(dbHandle.db);
       const faceSessionStore = createRedisFaceSessionStore(redisHandle.client);
+      const purchases = createPgSubscriptionStore(dbHandle.db);
       const kybService = createKybService({
         kybStore,
         faceSessionStore,
         enterpriseRegistry,
         faceRegistry,
         fileQueryPort,
-        orderQueryPort,
+        hasEligiblePurchase: async tenantId => orderQueryPort.hasPaidOrder(tenantId, {
+          minOriginalAmountMicros: 1,
+          paymentStatuses: ['PAID', 'PARTIAL_REFUNDED', 'REFUNDED'],
+          retainedRefundIds: await purchases.listRetainedRefundIds(tenantId),
+        }),
         smsService,
         lock,
         env,
@@ -931,7 +942,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         tenantEntitlementPort,
         entitlementSync,
       });
+      const refundPlanService = createRefundPlanService({
+        db: dbHandle.db,
+        subStore,
+        entitlementSync,
+        logger,
+        refundService,
+        creditService,
+      });
       const subscriptionRefundService = createSubscriptionRefundService({
+        refundPlanService,
         subStore,
         orderService,
         refundService,
@@ -950,6 +970,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         ...fulfillmentDeps,
         beforeRefundCreate: subscriptionRefundService.beforeRefundCreate,
         onOrderRefunded: subscriptionRefundService.onOrderRefunded,
+        onOrderRefundFailed: subscriptionRefundService.onOrderRefundFailed,
       });
       const subscriptionManualService = createSubscriptionManualService({
         ...fulfillmentDeps,
@@ -958,6 +979,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       subscriptionCenter = {
         orderService: subscriptionOrderService,
         refundService: subscriptionRefundService,
+        refundPlanService,
         manualService: subscriptionManualService,
         entitlementSync,
       };
@@ -1258,6 +1280,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerAdminOverviewRoutes(adminApp, { tenantQueryPort, guards });
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
       registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, guards });
+      if (dbHandle) registerRecoveryRoutes(adminApp, dbHandle.db, guards);
       if (jobControl) {
         registerAdminJobRoutes(adminApp, { jobControl, guards });
       }
@@ -1278,6 +1301,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         registerAdminSubscriptionRoutes(adminApp, {
           entitlementSync: subscriptionCenter.entitlementSync,
           refundService: subscriptionCenter.refundService,
+          refundPlanService: subscriptionCenter.refundPlanService,
           manualService: subscriptionCenter.manualService,
           guards,
         });

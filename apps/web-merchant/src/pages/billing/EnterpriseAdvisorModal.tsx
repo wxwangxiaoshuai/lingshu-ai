@@ -1,6 +1,6 @@
-import { Check, Copy, Headphones, PhoneCall, QrCode, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Headphones, PhoneCall, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
-import { Button, Divider, Icon, Modal, Surface, Tag, Text, toast } from '@lingshu/ui';
+import { BillingHero, Button, Divider, Icon, Modal, Surface, Text, toast } from '@lingshu/ui';
 import { useMerchantSession } from '../../session/merchant-session';
 
 export interface EnterpriseAdvisorModalProps {
@@ -8,7 +8,7 @@ export interface EnterpriseAdvisorModalProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
-/** 大客户专属顾问联系弹窗（FR-02 / FR-C04：二维码、热线与一键复制企业信息） */
+/** 大客户专属顾问联系弹窗（FR-02 / FR-C04：热线与一键复制企业信息） */
 export function EnterpriseAdvisorModal(props: EnterpriseAdvisorModalProps) {
   const { tenant } = useMerchantSession();
   const [copied, setCopied] = useState(false);
@@ -32,8 +32,8 @@ export function EnterpriseAdvisorModal(props: EnterpriseAdvisorModalProps) {
     <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title="联系企业定制专属顾问"
-      description="支持对公签约、专属配额定制、多店协同部署与能量点阶梯折扣配置"
+      title="联系专属顾问"
+      size="md"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <Button type="button" variant="secondary" onClick={() => void handleCopyInfo()}>
@@ -47,36 +47,13 @@ export function EnterpriseAdvisorModal(props: EnterpriseAdvisorModalProps) {
             {copied ? '已复制企业信息' : '一键复制企业信息'}
           </Button>
           <Button type="button" variant="primary" onClick={() => props.onOpenChange(false)}>
-            我知道了
+            完成
           </Button>
         </div>
       }
     >
       <div className="space-y-4">
-        <Surface tone="subtle" radius="lg" padding="md" className="flex flex-col items-center gap-3 text-center">
-          <Surface
-            tone="plain"
-            border="outline"
-            radius="lg"
-            padding="md"
-            className="flex h-36 w-36 flex-col items-center justify-center gap-2"
-          >
-            <Icon tone="brand">
-              <QrCode className="h-10 w-10" strokeWidth={1.5} aria-hidden="true" />
-            </Icon>
-            <Text size="label" tone="muted">企业微信扫码添加</Text>
-          </Surface>
-          <div className="space-y-1">
-            <div className="flex items-center justify-center gap-2">
-              <Text weight="semibold">灵枢企业定制顾问团队</Text>
-              <Tag tone="turquoise">1 对 1 专属服务</Tag>
-            </div>
-            <Text size="label" tone="muted">
-              工作日 09:00–21:00 · 15 分钟内响应对公报价与方案定制
-            </Text>
-          </div>
-        </Surface>
-
+        <BillingHero title="灵枢企业定制顾问团队" subtitle="专属配额 · 多店部署 · 对公签约" crewRoles={['legal']} />
         <Surface tone="plain" border="outline" radius="md" padding="sm" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">

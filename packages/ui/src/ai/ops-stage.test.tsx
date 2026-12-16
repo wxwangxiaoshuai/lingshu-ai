@@ -59,7 +59,7 @@ describe('ApprovalQueue', () => {
 });
 
 describe('ReachCapabilityBoard', () => {
-  it('未认证可开通，已认证按钮禁用且保持可读', () => {
+  it('未认证可申请认证，已认证不代表服务已开通', () => {
     const onEnable = vi.fn();
     const { rerender } = render(
       <ReachCapabilityBoard
@@ -96,9 +96,8 @@ describe('ReachCapabilityBoard', () => {
         }]}
       />,
     );
-    const ready = screen.getByRole('button', { name: '已就绪' });
-    expect((ready as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(ready);
+    expect(screen.getByText('尚未确认服务配置')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
     expect(onEnable).toHaveBeenCalledTimes(1);
   });
 });

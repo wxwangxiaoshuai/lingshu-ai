@@ -26,7 +26,6 @@ import {
 import { maskMobile } from '../../infra/sms/sms.port.js';
 import type { SmsService } from '../../infra/sms/sms.service.js';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
-import type { OrderQueryPort } from '@lingshu/core-domains/order';
 import {
   assertCanSubmitAuto,
   assertCanSubmitManualReview,
@@ -136,7 +135,7 @@ export interface KybServiceDeps {
   readonly enterpriseRegistry: ProviderRegistry<EnterpriseVerifyProviderPort>;
   readonly faceRegistry: ProviderRegistry<FaceVerifyProviderPort>;
   readonly fileQueryPort: FileQueryPort;
-  readonly orderQueryPort: OrderQueryPort;
+  readonly hasEligiblePurchase: (tenantId: TenantId) => Promise<boolean>;
   readonly smsService: SmsService;
   readonly lock: DistributedLockPort;
   readonly env: ApiEnv;
@@ -208,7 +207,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
 
   async function requirePaidOrder(tenantId: TenantId): Promise<void> {
     // 用原价 > 0 认定“已开通套餐”：排除 ZERO_AMOUNT 原价 0 元单，同时放行管理端改价 / 全额优惠后实付为 0 的已履约正式单
-    const ok = await deps.orderQueryPort.hasPaidOrder(tenantId, { minOriginalAmountMicros: 1 });
+    const ok = await deps.hasEligiblePurchase(tenantId);
     if (!ok) {
       throw AppError.of({
         code: 'KYB_PAYMENT_REQUIRED',
@@ -223,7 +222,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
     async getMerchantStatus(ctx, tenantMeta) {
       const now = nowFn();
       const [hasPaidOrder, state] = await Promise.all([
-        deps.orderQueryPort.hasPaidOrder(ctx.tenantId, { minOriginalAmountMicros: 1 }),
+        deps.hasEligiblePurchase(ctx.tenantId),
         deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
           const [verification, allVerifications, allAttempts, lastRevoke] = await Promise.all([
             deps.kybStore.findByTenant(tx, ctx.tenantId),

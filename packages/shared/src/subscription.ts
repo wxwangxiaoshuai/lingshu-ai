@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BillingCycleSchema, PlanCodeSchema } from './enums.js';
-import { OrderIdSchema, type OrderId } from './ids.js';
+import { TenantIdSchema, RefundOrderIdSchema, SubscriptionRefundRecordIdSchema, OrderIdSchema } from './ids.js';
 
 /**
  * 984 订阅生命周期、商业履约与权益中心共享契约（SSOT）
@@ -118,44 +118,6 @@ export const SubscriptionDowngradeBodySchema = z.object({
 });
 export type SubscriptionDowngradeBody = z.infer<typeof SubscriptionDowngradeBodySchema>;
 
-/** 管理端：商业退款试算预览 */
-export interface AdminSubscriptionRefundPreviewBody {
-  readonly orderId: OrderId;
-  readonly refundMode: SubscriptionRefundMode;
-  readonly targetLineItemIds?: string[];
-}
-export const AdminSubscriptionRefundPreviewBodySchema: z.ZodType<
-  AdminSubscriptionRefundPreviewBody,
-  z.ZodTypeDef,
-  unknown
-> = z.object({
-  orderId: OrderIdSchema,
-  refundMode: SubscriptionRefundModeSchema.default('STANDARD_REVOKE'),
-  targetLineItemIds: z.array(z.string().trim().min(1)).optional(),
-});
-
-/** 管理端：发起商业退款 */
-export interface AdminSubscriptionRefundCreateBody {
-  readonly orderId: OrderId;
-  readonly refundMode: SubscriptionRefundMode;
-  readonly amountMicros: number;
-  readonly reason: string;
-  readonly idempotencyKey: string;
-  readonly targetLineItemIds?: string[];
-}
-export const AdminSubscriptionRefundCreateBodySchema: z.ZodType<
-  AdminSubscriptionRefundCreateBody,
-  z.ZodTypeDef,
-  unknown
-> = z.object({
-  orderId: OrderIdSchema,
-  refundMode: SubscriptionRefundModeSchema.default('STANDARD_REVOKE'),
-  amountMicros: z.number().int().positive('退款金额必须大于 0'),
-  reason: z.string().trim().min(2, '退款原因至少 2 个字符').max(500, '退款原因最长 500 字符'),
-  idempotencyKey: IdempotencyKeySchema,
-  targetLineItemIds: z.array(z.string().trim().min(1)).optional(),
-});
-
 /** 管理端：人工开通按租户定制权益覆写 Schema（BR-02 严格边界校验，绝不污染全局 catalog_skus） */
 export const CustomEntitlementsOverrideSchema = z.object({
   monthlyGrantPoints: z.number().int().min(0).max(100_000_000).optional(),
@@ -193,3 +155,13 @@ export const AdminManualExtendBodySchema = z.object({
 export type AdminManualExtendBody = z.infer<typeof AdminManualExtendBodySchema>;
 
 export * from './subscription-views.js';
+
+// 补办只绑定既有资金单和商业记录，不接受金额或渠道参数。
+export const RecoverEntitlementsSchema = z.object({
+  tenantId: TenantIdSchema,
+  orderId: OrderIdSchema,
+  refundId: RefundOrderIdSchema,
+  recordId: SubscriptionRefundRecordIdSchema,
+  idempotencyKey: IdempotencyKeySchema,
+}).strict();
+export type RecoverEntitlements = z.infer<typeof RecoverEntitlementsSchema>;

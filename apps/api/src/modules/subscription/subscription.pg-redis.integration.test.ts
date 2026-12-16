@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
   createDbPool,
+  deleteCapabilityTestFixtures as deleteTestFixtures,
   storeRepository,
   tenantRepository,
   userRepository,
@@ -20,6 +21,7 @@ import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/r
 import {
   createLogger,
   IdFactory,
+  RedisKeys,
   type OrderId,
   type TenantContext,
   type TenantId,
@@ -108,8 +110,18 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
     let app: FastifyInstance;
+    let quoteDb: DbPoolHandle;
+    let quoteApp: FastifyInstance;
+    async function standardQuote(tenantId: TenantId, orderId: OrderId) {
+      const result = await quoteApp.subscriptionCenter!.refundService.quoteRefund(makeAdminCtx(adminUserId), {
+        tenantId, orderId, refundMode: 'STANDARD_REVOKE', idempotencyKey: IdFactory.trace(),
+      });
+      return { tenantId, quoteId: result.quoteId, amountMicros: result.maxRefundableMicros };
+    }
     let lifecycleJobs: SubscriptionLifecycleJobs;
-    let adminUserId: UserId;
+    // 直接构造服务上下文，避免覆盖共享环境里已有的管理员账号。
+    const adminUserId = IdFactory.user();
+    const created = new Set<TenantId>();
     let mobileSeq = Math.floor(Date.now() % 1_000_000);
 
     function nextMobile(): string {
@@ -125,6 +137,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         displayName: '测试老板',
         industry: 'retail',
       });
+      created.add(reg.tenant.id as TenantId);
       return {
         tenantId: reg.tenant.id as TenantId,
         ownerId: reg.user.id as UserId,
@@ -162,6 +175,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
       app = await buildApp({ env: PG_INT_ENV, db: dbHandle, redis: redisHandle });
       await app.ready();
+      // 会话临时表与真实业务表共用同一数据库，专用连接关闭时自动清理。
+      quoteDb = createDbPool({ connectionString: testDbUrl!, max: 1, idleTimeoutMillis: 0 });
+      const ddl = readFileSync(new URL('../../../../../packages/db/migrations/0032_refund_quotes.sql', import.meta.url), 'utf8');
+      await quoteDb.pool.query(ddl.replace('CREATE TABLE ', 'CREATE TEMP TABLE '));
+      quoteApp = await buildApp({ env: PG_INT_ENV, db: quoteDb, redis: redisHandle });
+      quoteApp.orderCenter.mockWechatState!.syncRefundTerminal = true;
       lifecycleJobs = createSubscriptionLifecycleJobs({
         subStore: createPgSubscriptionStore(dbHandle.db),
         creditService: app.creditCenter.creditService,
@@ -172,20 +191,96 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
       app.orderCenter.mockWechatState!.syncRefundTerminal = true;
 
-      const admin = await authRepository.upsertPlatformAdmin(dbHandle.db, {
-        mobile: '18800009820',
-        displayName: '982平台管理员',
-        passwordHash: 'test_admin_hash',
-      });
-      adminUserId = admin.id as UserId;
-
       await seedCatalogAndPricing(dbHandle.db, logger);
     }, 30_000);
 
     afterAll(async () => {
-      await app?.close();
-      await redisHandle?.close();
-      await dbHandle?.close();
+      try {
+        if (!created.size) return;
+        // 仅按本轮注册返回的 ID 清理，避免按企业名称或手机号误删。
+        const tables = [
+          'segment_events', 'segment_sources', 'refund_plans', 'subscription_segments',
+          'subscription_credit_carryovers', 'subscription_credit_schedules', 'subscription_refund_records',
+          'subscriptions', 'credit_ledger_allocations', 'credit_ledger', 'credit_buckets', 'credit_accounts',
+          'refund_orders', 'payment_transactions', 'orders', 'audit_logs', 'users', 'stores', 'tenants',
+        ];
+        const ids = [...created];
+        await deleteTestFixtures(dbHandle.db, ids.flatMap(value => tables.map(table => ({
+          table, column: table === 'tenants' ? 'id' : 'tenant_id', value,
+        }))));
+        await redisHandle.client.del(...ids.map(id => RedisKeys.creditAvail(id)));
+      } finally {
+        await quoteApp?.close();
+        await quoteDb?.close();
+        await app?.close();
+        await redisHandle?.close();
+        await dbHandle?.close();
+      }
+    }, 30_000);
+
+    it('报价重放、主体隔离、确认精度、单次受理及过期拒绝', async () => {
+      const m = await createFreshMerchant('quote');
+      const { order } = await app.subscriptionCenter!.orderService.createPurchaseOrder(m.ownerCtx, {
+        skuCode: 'PLAN_LITE', billingCycle: 'MONTHLY', idempotencyKey: IdFactory.trace(),
+      });
+      await payOrderViaMockWechat(m.ownerCtx, order.id);
+      const admin = makeAdminCtx(adminUserId);
+      const service = quoteApp.subscriptionCenter!.refundService;
+      const request = { tenantId: m.tenantId, orderId: order.id, refundMode: 'STANDARD_REVOKE' as const,
+        idempotencyKey: IdFactory.trace() };
+      const quote = await service.quoteRefund(admin, request);
+      expect(await service.quoteRefund(admin, request)).toEqual(quote);
+      await expect(service.quoteRefund(admin, { ...request, refundMode: 'GOODWILL_ALLOWANCE' })).rejects.toThrow('其他请求');
+      const cmd = { tenantId: m.tenantId, quoteId: quote.quoteId, reason: '原单撤销',
+        idempotencyKey: IdFactory.trace(), amountMicros: quote.maxRefundableMicros };
+      await expect(service.confirmRefund(makeAdminCtx(IdFactory.user()), cmd)).rejects.toThrow('未找到报价');
+      await expect(service.confirmRefund(admin, { ...cmd, amountMicros: '10000' })).rejects.toThrow();
+      const expired = await standardQuote(m.tenantId, order.id);
+      const client = await quoteDb.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.current_tenant_id', $1, true)", [m.tenantId]);
+        await client.query(`UPDATE pg_temp.subscription_refund_quotes SET evidence =
+          jsonb_set(evidence, '{result,expiresAt}', to_jsonb(clock_timestamp() - interval '1 second'))
+          WHERE tenant_id = $1 AND id = $2`, [m.tenantId, expired.quoteId]);
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+      await expect(service.confirmRefund(admin, { ...cmd, ...expired })).rejects.toThrow('失效');
+      const first = await service.confirmRefund(admin, cmd);
+      expect(first.refund.status).toBe('SUCCEEDED');
+      expect((await service.confirmRefund(admin, cmd)).refund.id).toBe(first.refund.id);
+      await expect(service.confirmRefund(admin, { ...cmd, idempotencyKey: IdFactory.trace() })).rejects.toThrow('已使用');
+    }, 20000);
+
+    it('试算后发生消费则整笔回滚，全额折让仍保留认证资格', async () => {
+      const m = await createFreshMerchant('allowance');
+      const { order } = await app.subscriptionCenter!.orderService.createPurchaseOrder(m.ownerCtx, {
+        skuCode: 'PLAN_LITE', billingCycle: 'MONTHLY', idempotencyKey: IdFactory.trace(),
+      });
+      await payOrderViaMockWechat(m.ownerCtx, order.id);
+      const service = quoteApp.subscriptionCenter!.refundService;
+      const admin = makeAdminCtx(adminUserId);
+      const old = await standardQuote(m.tenantId, order.id);
+      await app.creditCenter.creditService.consumeDirect(m.ownerCtx, {
+        points: 100, costCnyMicros: 0, meterKey: 'test.quote', idempotencyKey: IdFactory.trace(),
+      });
+      const originalCalls = quoteApp.orderCenter.mockWechatState!.calls.createRefund;
+      await expect(service.confirmRefund(admin, { ...old, idempotencyKey: IdFactory.trace(), reason: '旧报价' }))
+        .rejects.toThrow('变化');
+      expect(quoteApp.orderCenter.mockWechatState!.calls.createRefund).toBe(originalCalls);
+      expect(await createPgSubscriptionStore(dbHandle.db).listRefundRecordsByOrder(m.tenantId, order.id)).toEqual([]);
+      const quote = await service.quoteRefund(admin, { tenantId: m.tenantId, orderId: order.id,
+        refundMode: 'GOODWILL_ALLOWANCE', idempotencyKey: IdFactory.trace() });
+      const result = await service.confirmRefund(admin, { tenantId: m.tenantId, quoteId: quote.quoteId,
+        amountMicros: quote.maxRefundableMicros, idempotencyKey: IdFactory.trace(), reason: '全额折让保留服务' });
+      expect(result.order.paymentStatus).toBe('REFUNDED');
+      const state = await app.kybCenter!.kybService.getMerchantStatus(m.ownerCtx, { status: 'ACTIVE', isFrozen: false });
+      expect(state.eligibility.eligible).toBe(true);
     });
 
     it('AC-01: 新注册商家直购 PRO 年付，即时发第 1 期(55k)+年付赠分(55k)并生成 11 期计划，freeStorageGb=100', async () => {
@@ -194,6 +289,11 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         skuCode: 'PLAN_PRO',
         billingCycle: 'YEARLY',
         idempotencyKey: `ac01_pro_y_${IdFactory.trace()}`,
+      });
+      expect(order.bizSnapshot).toMatchObject({
+        lineItems: [expect.objectContaining({
+          purchasePrices: { standardMonthlyMicros: expect.any(Number), standardQuarterlyMicros: expect.any(Number) },
+        })],
       });
       await payOrderViaMockWechat(m.ownerCtx, order.id);
 
@@ -379,6 +479,24 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       // 完成第 1 笔支付
       await payOrderViaMockWechat(mA.ownerCtx, promo1.id);
 
+      const adminCtx = makeAdminCtx(adminUserId);
+      const trialRefund = quoteApp.subscriptionCenter!.refundService;
+      await expect(trialRefund.quoteRefund(adminCtx, { tenantId: mA.tenantId, idempotencyKey: IdFactory.trace(),
+        orderId: trialOrd.id, refundMode: 'STANDARD_REVOKE', targetLineItemIds: ['unknown'],
+      })).rejects.toThrow();
+      const trialResult = trialRefund.confirmRefund(adminCtx, {
+        ...await standardQuote(mA.tenantId, trialOrd.id),
+        reason: '正式开通后撤销体验包', idempotencyKey: 'trial_' + IdFactory.trace(),
+      });
+      // 本地目录允许零元体验，零元单不可创建资金退款。
+      if (trialOrd.payableAmountMicros === 0) {
+        await expect(trialResult).rejects.toThrow();
+      } else {
+        expect((await trialResult).refund.status).toBe('SUCCEEDED');
+      }
+      const formal = await app.subscriptionCenter!.entitlementSync.getCurrentSubscriptionView(mA.tenantId);
+      expect(formal.subscription).toMatchObject({ status: 'ACTIVE', planCode: 'LITE' });
+
       // 推进时间将当期设为剩余约一半天数，验证升档 PRO 与同档转 LITE 年付均按实付 ¥99 折算残值（≤ ¥99）
       const upgradeProPreview = await app.subscriptionCenter!.orderService.previewUpgrade(mA.ownerCtx, {
         targetSkuCode: 'PLAN_PRO',
@@ -401,7 +519,6 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       // 场景 B：首月特惠 ¥99 全额撤销退款后，再次购买 LITE 月付按标准价 ¥199（不恢复特惠）
       const mB = await createFreshMerchant('ac03_promo_b');
-      const adminCtx = makeAdminCtx(adminUserId);
       const { order: promoB } = await app.subscriptionCenter!.orderService.createPurchaseOrder(mB.ownerCtx, {
         skuCode: 'PLAN_LITE',
         billingCycle: 'MONTHLY',
@@ -410,13 +527,32 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(promoB.payableAmountMicros).toBe(99_000_000);
       await payOrderViaMockWechat(mB.ownerCtx, promoB.id);
 
-      await app.subscriptionCenter!.refundService.createRefund(adminCtx, {
-        orderId: promoB.id,
-        refundMode: 'STANDARD_REVOKE',
-        amountMicros: 99_000_000,
+      const refundRequest = {
+        ...await standardQuote(mB.tenantId, promoB.id),
         reason: 'AC-03 首月特惠退款防套利验证',
         idempotencyKey: `ac03_rfd_${IdFactory.trace()}`,
-      });
+      } as const;
+
+      const service = quoteApp.subscriptionCenter!.refundService;
+      // 模拟渠道成功后权益写入故障，独立补办不得再次触发渠道。
+      const revoke = vi.spyOn(quoteApp.creditCenter.creditService, 'revokeBySource')
+        .mockRejectedValueOnce(new Error('模拟回收失败'));
+      const original = await service.confirmRefund(adminCtx, refundRequest).finally(() => revoke.mockRestore());
+      expect(original.refund.status).toBe('SUCCEEDED');
+      const readRecords = () => createPgSubscriptionStore(dbHandle.db).listRefundRecordsByOrder(mB.tenantId, promoB.id);
+      expect((await readRecords())[0]?.rollbackStatus).toBe('PENDING');
+      const recovery = { tenantId: mB.tenantId, orderId: promoB.id, refundId: original.refund.id,
+        recordId: original.refundRecordId, idempotencyKey: refundRequest.idempotencyKey };
+      await expect(service.recoverEntitlements(adminCtx, { ...recovery, tenantId: IdFactory.tenant() }))
+        .rejects.toThrow('退款单不存在');
+      const results = await Promise.all([service.recoverEntitlements(adminCtx, recovery),
+        service.recoverEntitlements(adminCtx, recovery)]);
+      expect(results[0]).toEqual(results[1]);
+      expect((await readRecords())[0]?.rollbackStatus).toBe('ROLLED_BACK');
+      const replay = await service.confirmRefund(adminCtx, refundRequest);
+      expect(replay.refund.id).toBe(original.refund.id);
+      await expect(service.confirmRefund(adminCtx, { ...refundRequest, reason: '改动原因' })).rejects.toThrow('不同请求');
+      await expect(service.confirmRefund(adminCtx, { ...refundRequest, amountMicros: '10000' })).rejects.toThrow();
 
       const quoteAfterRefund = await app.subscriptionCenter!.orderService.previewPurchase(mB.ownerCtx, {
         skuCode: 'PLAN_LITE',
@@ -506,6 +642,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
 
       // 推进时间至第 1 个月过期后（+32 天）
+      const tenantIds = [mActive.tenantId, mGrace.tenantId];
       const tMonth2 = new Date(Date.now() + 32 * 86_400_000);
       // 关键竞态验证：先显式执行 995 expireTenantBuckets 将原桶核销为 EXPIRED（模拟 995 惰性过期抢先执行）
       const expiredActive = await app.creditCenter.creditService.expireTenantBuckets(
@@ -517,14 +654,18 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       await app.creditCenter.creditService.expireTenantBuckets(mGrace.tenantId, IdFactory.trace(), tMonth2);
 
       // 再跑生命周期到期使 mGrace 进入 GRACE_PERIOD，并跑月度发分给 mActive 发第 2 月 15,000 点
-      await lifecycleJobs.runLifecycleExpiryJob(tMonth2);
-      await lifecycleJobs.runMonthlyGrantJob(tMonth2);
+      // 同期到期但不在本次任务范围的商家必须保持有效。
+      await lifecycleJobs.runLifecycleExpiryJob({ now: tMonth2, tenantIds: [mActive.tenantId] });
+      const outside = await app.subscriptionCenter!.entitlementSync.getCurrentSubscriptionView(mGrace.tenantId);
+      expect(outside.subscription.status).toBe('ACTIVE');
+      await lifecycleJobs.runLifecycleExpiryJob({ now: tMonth2, tenantIds });
+      await lifecycleJobs.runMonthlyGrantJob({ now: tMonth2, tenantIds });
 
       // 再跑 984 runCreditCarryoverJob（并幂等重跑 1 次）
-      const carryRes1 = await lifecycleJobs.runCreditCarryoverJob(tMonth2);
+      const carryRes1 = await lifecycleJobs.runCreditCarryoverJob({ now: tMonth2, tenantIds });
       expect(carryRes1.skipped).toBe(false);
       expect(carryRes1.grantedCount).toBeGreaterThanOrEqual(1);
-      const carryRes2 = await lifecycleJobs.runCreditCarryoverJob(tMonth2);
+      const carryRes2 = await lifecycleJobs.runCreditCarryoverJob({ now: tMonth2, tenantIds });
       expect(carryRes2.grantedCount).toBe(0);
 
       // 校验 mActive 精确收到 floor(5001 * 50%) = 2500 点结转桶，且 mGrace 为 0
@@ -562,10 +703,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       expect(carryAfterConsume!.remainingPoints).toBe(1_500);
 
       // 原订单发起 STANDARD_REVOKE 退款 -> 结转桶因继承 sourceRefId 一并被回收
-      await app.subscriptionCenter!.refundService.createRefund(adminCtx, {
-        orderId: ordActive.id,
-        refundMode: 'STANDARD_REVOKE',
-        amountMicros: 10_000_000,
+      await quoteApp.subscriptionCenter!.refundService.confirmRefund(adminCtx, {
+        ...await standardQuote(mActive.tenantId, ordActive.id),
         reason: 'AC-05 退款连带回收结转桶',
         idempotencyKey: `ac05_rfd_${IdFactory.trace()}`,
       });
@@ -607,11 +746,12 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
 
       // T+32d：TRIAL 过期、mNoDoubleCarry 第 1 月过期并发放第 2 月 15,000 点 + 结转 2,500 点
+      tenantIds.push(mTrialNoCarry.tenantId, mNoDoubleCarry.tenantId);
       await app.creditCenter.creditService.expireTenantBuckets(mTrialNoCarry.tenantId, IdFactory.trace(), tMonth2);
       await app.creditCenter.creditService.expireTenantBuckets(mNoDoubleCarry.tenantId, IdFactory.trace(), tMonth2);
-      await lifecycleJobs.runLifecycleExpiryJob(tMonth2);
-      await lifecycleJobs.runMonthlyGrantJob(tMonth2);
-      await lifecycleJobs.runCreditCarryoverJob(tMonth2);
+      await lifecycleJobs.runLifecycleExpiryJob({ now: tMonth2, tenantIds });
+      await lifecycleJobs.runMonthlyGrantJob({ now: tMonth2, tenantIds });
+      await lifecycleJobs.runCreditCarryoverJob({ now: tMonth2, tenantIds });
 
       // TRIAL 绝不产生结转桶
       const trialBuckets = await app.creditCenter.creditQueryPort.listBuckets(mTrialNoCarry.ownerCtx, {
@@ -623,8 +763,8 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       // T+63d：第 1 次结转桶（2,500 点未消耗）与第 2 月月赠桶（15,000 点未消耗）均到期
       const tMonth3 = new Date(Date.now() + 63 * 86_400_000);
       await app.creditCenter.creditService.expireTenantBuckets(mNoDoubleCarry.tenantId, IdFactory.trace(), tMonth3);
-      await lifecycleJobs.runMonthlyGrantJob(tMonth3);
-      await lifecycleJobs.runCreditCarryoverJob(tMonth3);
+      await lifecycleJobs.runMonthlyGrantJob({ now: tMonth3, tenantIds });
+      await lifecycleJobs.runCreditCarryoverJob({ now: tMonth3, tenantIds });
 
       const doubleCarryBuckets = await app.creditCenter.creditQueryPort.listBuckets(mNoDoubleCarry.ownerCtx, {
         page: 1,
@@ -684,7 +824,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
 
       // 推进时间至生效日，触发 downgrade_switch
       const tSwitch = new Date(Date.now() + 35 * 86_400_000);
-      await lifecycleJobs.runDowngradeSwitchJob(tSwitch);
+      await lifecycleJobs.runDowngradeSwitchJob({ now: tSwitch, tenantIds: [mPro.tenantId] });
 
       const viewAfter = await app.subscriptionCenter!.entitlementSync.getCurrentSubscriptionView(mPro.tenantId);
       expect(viewAfter.subscription.planCode).toBe('LITE');

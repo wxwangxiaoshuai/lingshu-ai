@@ -329,6 +329,9 @@ export function createVercelProtocolExecutor(): ProtocolExecutor {
             yield { type: 'tool-call', toolCall: normalized[0] };
           }
         } else if (part.type === 'finish') {
+          if (part.finishReason !== 'stop' && part.finishReason !== 'tool-calls') {
+            throw new Error(part.finishReason === 'length' ? '模型输出达到长度限制' : '模型流式输出中断');
+          }
           finishedUsage = normalizeTokenUsage(
             input.provider.protocol,
             extractRawUsage(part.usage, part.providerMetadata as Record<string, Record<string, unknown>> | undefined),

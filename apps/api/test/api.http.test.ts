@@ -71,6 +71,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
         ALIYUN_SMS_TEMPLATE_CODE: 'SMS_123456',
         KYB_ID_HASH_SALT: 'prod-kyb-id-hash-salt-123456',
         MODEL_CREDENTIAL_SECRET: 'prod-model-credential-secret-at-least-32-chars!',
+        AGENT_INTERNAL_TOKEN: 'prod-agent-internal-token-at-least-32-chars!',
       }),
     ).not.toThrow();
   });

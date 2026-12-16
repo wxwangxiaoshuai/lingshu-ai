@@ -1,4 +1,5 @@
 import type {
+  TenantTx,
   ListCreditAccountsFilter,
   ListCreditBucketsFilter,
   ListCreditHoldsFilter,
@@ -42,7 +43,10 @@ export interface CreditQueryPort {
     ctx: TenantContext,
     filter: Omit<ListCreditLedgerFilter, 'tenantId'>,
   ): Promise<PagedResult<CreditLedgerWithAllocations>>;
-  getSourceBatchUsage(ctx: TenantContext, sourceDomain: string, sourceRefId: string): Promise<SourceBatchUsage>;
+  lockRefundAccount(tx: TenantTx, tenantId: TenantId): Promise<CreditAccountEntity>;
+  getSourceBatchUsage(ctx: TenantContext, sourceDomain: string, sourceRefId: string, tx?: TenantTx): Promise<SourceBatchUsage>;
+  /** 按来源列出积分桶（退款试算按服务月/额外赠分拆分净消耗，P1-2） */
+  listSourceBuckets(ctx: TenantContext, sourceDomain: string, sourceRefId: string, tx?: TenantTx): Promise<CreditBucketEntity[]>;
   getUsageTrend(ctx: TenantContext, days: 7 | 30): Promise<CreditUsageTrendResult>;
   getHoldById(ctx: TenantContext, holdId: HoldId): Promise<CreditHoldEntity | null>;
 
@@ -57,6 +61,7 @@ export interface CreditQueryPort {
   listExpiredBucketsBySourcePlatform(filter: {
     readonly sourceDomain: string;
     readonly sourceType: string;
+    readonly tenantIds?: readonly TenantId[];
     readonly expiredAfter: Date;
     readonly expiredBefore: Date;
     readonly excludeMetaFlag?: string;
@@ -164,27 +169,35 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
       return PagedResult.of(res.items, { page: filter.page, pageSize: filter.pageSize, total: res.total });
     },
 
-    async getSourceBatchUsage(ctx, sourceDomain, sourceRefId) {
+    lockRefundAccount: (tx, tenantId) => store.ensureAndLockAccount(tx, tenantId),
+    async getSourceBatchUsage(ctx, sourceDomain, sourceRefId, currentTx) {
       const now = new Date();
-      return store.withTenantTx(ctx.tenantId, async (tx) => {
-        const [buckets, repaidOverdraftPoints] = await Promise.all([
-          store.findBucketsBySource(tx, ctx.tenantId, sourceDomain, sourceRefId),
-          store.sumOverdraftRepaidBySource(tx, ctx.tenantId, sourceDomain, sourceRefId),
-        ]);
+      const read = async (tx: import('./domain/credit.types.js').CreditTxHandle) => {
+        const buckets = await store.findBucketsBySource(tx, ctx.tenantId, sourceDomain, sourceRefId);
+        const repaidOverdraftPoints = await store.sumOverdraftRepaidBySource(tx, ctx.tenantId, sourceDomain, sourceRefId);
         const bucketTotal = buckets.reduce((s, b) => s + b.totalPoints, 0);
         const remainingPoints = buckets
           .filter((b) => b.status === 'ACTIVE' && b.remainingPoints > 0 && (b.expiresAt === null || b.expiresAt.getTime() > now.getTime()))
           .reduce((s, b) => s + b.remainingPoints, 0);
         const grantedPoints = bucketTotal + repaidOverdraftPoints;
+        // 已过期未用积分不是消耗。消耗只计各桶 total - remaining，避免第 2 月首日把上月过期余额当成 100% 使用。
+        const consumedPoints = buckets.reduce((s, b) => s + Math.max(0, b.totalPoints - b.remainingPoints), 0);
         return {
           sourceDomain,
           sourceRefId,
           grantedPoints,
           repaidOverdraftPoints,
-          consumedPoints: Math.max(0, bucketTotal - remainingPoints),
+          consumedPoints,
           remainingPoints,
         };
-      });
+      };
+      return currentTx ? read(currentTx) : store.withTenantTx(ctx.tenantId, read);
+    },
+
+    async listSourceBuckets(ctx, sourceDomain, sourceRefId, currentTx) {
+      const read = (tx: import('./domain/credit.types.js').CreditTxHandle) =>
+        store.findBucketsBySource(tx, ctx.tenantId, sourceDomain, sourceRefId);
+      return currentTx ? read(currentTx) : store.withTenantTx(ctx.tenantId, read);
     },
 
     async getUsageTrend(ctx, days) {

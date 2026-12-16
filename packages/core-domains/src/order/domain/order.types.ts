@@ -6,6 +6,7 @@ import type {
   PaymentChannelCode,
   PaymentTransactionId,
   PaymentTxStatus,
+  RefundDispatchState,
   RefundOrderId,
   RefundOrderStatus,
   TenantId,
@@ -83,6 +84,8 @@ export interface RefundOrderEntity {
   readonly providerRefundId: string | null;
   readonly amountMicros: number;
   readonly status: RefundOrderStatus;
+  readonly refundPlanId?: string | null;
+  readonly dispatchState?: RefundDispatchState;
   readonly reason: string;
   readonly failReason: string | null;
   readonly operatorUserId: UserId;

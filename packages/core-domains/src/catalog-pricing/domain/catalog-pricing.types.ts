@@ -156,6 +156,7 @@ export interface EstimateAndHoldResult {
 }
 
 export interface SettleCommitInput {
+  readonly recoveryReceipt?: { readonly actionId: string; readonly receiptId: string };
   readonly holdId: HoldId;
   readonly actualUsage: MeteringUsageInput;
   /** 建议显式传入确定性调用时间；缺失时兜底取 hold.createdAt 防止重试跨峰谷边界引发幂等冲突（F-02） */

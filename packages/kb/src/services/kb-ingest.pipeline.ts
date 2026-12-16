@@ -4,6 +4,7 @@ import {
   IdFactory,
   KB_CONSTANTS,
   PLATFORM_TENANT_ID,
+  SYSTEM_PAYMENT_ACTOR_ID,
   SYSTEM_ROUTING_PROFILE_KEYS,
   type FileId,
   type HoldId,
@@ -14,7 +15,7 @@ import {
   type Logger,
   type TenantContext,
 } from '@lingshu/shared';
-import { kbDocumentRepository, kbRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import { creditRepository, kbDocumentRepository, kbRepository, withPlatformAdminTransaction, withTenantTransaction, type LingShuDb } from '@lingshu/db';
 import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
 import type { AggregatedSubCallBreakdownItem, MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import type { ModelRuntimeClient, ModerationItem, SubCallBillingContext } from '@lingshu/model-runtime';
@@ -510,7 +511,39 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
     });
   }
 
+  async function resettleReadyHolds(limit = 20, tenantId?: TenantContext['tenantId']) {
+    const docs = await withPlatformAdminTransaction(deps.db, (tx) =>
+      kbDocumentRepository.listPendingSettlementDocumentsPlatform(tx, new Date(Date.now() - 60_000), limit, tenantId));
+    let settled = 0;
+    for (const doc of docs) {
+      if (!doc.activeHoldId) continue;
+      const tenantId = doc.tenantId as TenantContext['tenantId'];
+      const snap = await withTenantTransaction(deps.db, tenantId, (tx) =>
+        creditRepository.readHoldMeteringSnapshot(tx, tenantId, doc.activeHoldId as HoldId));
+      if (!snap) continue;
+      const ctx: TenantContext = {
+        tenantId, userId: SYSTEM_PAYMENT_ACTOR_ID, role: 'platform_admin', traceId: IdFactory.trace(),
+      };
+      // 已发布或已删除的文档都按快照结算一次；过期或仍冻结都要扣，已扣过的只摘指针
+      if (snap.status === 'HELD' || snap.status === 'EXPIRED') {
+        await deps.meteringService.settleAggregatedCommit(ctx, {
+          holdId: doc.activeHoldId as HoldId,
+          actualPoints: snap.actualPoints,
+          costCnyMicros: snap.costCnyMicros,
+          breakdown: snap.breakdown as unknown as AggregatedSubCallBreakdownItem[],
+        });
+      } else if (snap.status !== 'COMMITTED') {
+        continue;
+      }
+      await withTenantTransaction(deps.db, tenantId, (tx) =>
+        kbDocumentRepository.clearActiveHoldId(tx, tenantId, doc.id as KbDocumentId));
+      settled += 1;
+    }
+    return { settled };
+  }
+
   return {
+    resettleReadyHolds,
     async executeIngestJob(ctx: TenantContext, payload: KbIngestJobPayload): Promise<void> {
       const isPlatform = ctx.tenantId === PLATFORM_TENANT_ID;
       const slot = isPlatform
@@ -520,12 +553,15 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
       const breakdown: AggregatedSubCallBreakdownItem[] = [];
       let holdId: HoldId | null = null;
       let renewTimer: ReturnType<typeof setInterval> | null = null;
+      let published = false;
 
       try {
-        const kb = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          kbRepository.findById(tx, ctx.tenantId, payload.kbId),
-        );
-        if (!kb) return;
+        const { kb, doc } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => ({
+          kb: await kbRepository.findById(tx, ctx.tenantId, payload.kbId),
+          doc: await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, payload.documentId),
+        }));
+        // AC-30 / AC-49：文档已删除或目标版本已被同版/新版覆盖，直接幂等退出，绝不复活或重复计费
+        if (!kb || !doc || doc.activeVersion >= payload.targetVersion) return;
 
         const loadedFile = payload.storageFileId ? await loadFileBuffer(ctx, payload.storageFileId) : undefined;
         const estimatedPages = await estimatePages(ctx, payload, loadedFile);
@@ -664,11 +700,24 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           });
         }
 
-        // 4) 单事务原子落库父/子切片、向量、资产 + 切换 active_version + 淘汰旧版本
-        await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        // 4) 单事务锁定知识库行，校验并发切换/删除/版本覆盖后原子发布，保留 activeHoldId 供独立结算解耦（AC-28/29/49）
+        const didPublish = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const currentKb = await kbRepository.findByIdForUpdate(tx, ctx.tenantId, payload.kbId);
           const currentDoc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, payload.documentId);
-          if (!currentDoc) return;
+          if (!currentKb || !currentDoc || currentDoc.activeVersion >= payload.targetVersion) return false;
+          if (
+            currentKb.activeIndexVersion !== kb.activeIndexVersion &&
+            (currentKb.embeddingModelKey !== resolvedModelKey || currentKb.embeddingDimensions !== resolvedDimensions)
+          ) {
+            throw AppError.of({
+              code: 'KB_REINDEX_IN_PROGRESS',
+              httpStatus: 409,
+              retryable: true,
+              message: '知识库索引模型在解析期间已切换，需按新维度重跑入库',
+            });
+          }
           const isFirstReady = currentDoc.activeVersion === 0;
+          const targetIndexVersion = currentKb.activeIndexVersion;
 
           await kbDocumentRepository.insertParentChunks(
             tx,
@@ -724,7 +773,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
                 documentId: payload.documentId,
                 childChunkId: c.id,
                 docVersion: payload.targetVersion,
-                indexVersion: kb.activeIndexVersion,
+                indexVersion: targetIndexVersion,
                 embeddingModelKey: resolvedModelKey,
                 embeddingDimensions: resolvedDimensions,
                 embedding: vectorsByChildId.get(c.id)!,
@@ -748,12 +797,20 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           );
           await kbDocumentRepository.insertChunkAssets(tx, ctx.tenantId, assetsToInsert);
 
+          if (holdId) {
+            const actualPoints = breakdown.reduce((sum, item) => sum + item.points, 0);
+            const costCnyMicros = breakdown.reduce((sum, item) => sum + item.costCnyMicros, 0);
+            await creditRepository.saveHoldMeteringSnapshot(tx, ctx.tenantId, holdId, {
+              actualPoints, costCnyMicros, breakdown,
+            });
+          }
           await kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
             status: 'READY',
             activeVersion: payload.targetVersion,
             pageCount,
             charCount,
-            activeHoldId: null,
+            // 保持 activeHoldId 直到步骤 5 独立结算成功后清零，计量凭据已写入冻结元数据
+            activeHoldId: holdId,
           });
           await kbDocumentRepository.retirePreviousVersions(tx, ctx.tenantId, payload.documentId, payload.targetVersion);
 
@@ -762,11 +819,35 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
             chunkCount: parentRows.length,
             storageBytes: isFirstReady ? currentDoc.fileSizeBytes : 0,
           });
+          return true;
         });
 
-        // 5) 聚合结算（方案 A 单笔多退少补）
-        if (holdId) await settleAggregated(ctx, holdId, breakdown);
+        if (!didPublish) {
+          if (holdId) {
+            await deps.meteringService
+              .releaseHold(ctx, { holdId, failureReason: 'KB_INGEST_SUPERSEDED_OR_DELETED' })
+              .catch(() => undefined);
+          }
+          return;
+        }
+        published = true;
+
+        // 5) 独立聚合结算（AC-29 / AC-49）：结算异常绝不覆写已发布 READY 文档，也不释放冻结，保留 activeHoldId 待补结
+        if (holdId) {
+          try {
+            await settleAggregated(ctx, holdId, breakdown);
+            await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+              kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { activeHoldId: null }),
+            ).catch(() => undefined);
+          } catch (settleErr) {
+            deps.logger.error(
+              { traceId: ctx.traceId, tenantId: ctx.tenantId, documentId: payload.documentId, holdId, err: settleErr },
+              'kb.ingest 文档已发布 READY 但聚合结算失败，保留可用版本与 activeHoldId 待独立补结',
+            );
+          }
+        }
       } catch (err) {
+        if (published) throw err;
         const described = describeKbIngestFailure(err);
         const errorCode = described.errorCode;
         const errorMessage = described.errorMessage;

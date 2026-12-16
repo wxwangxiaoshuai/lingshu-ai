@@ -16,6 +16,7 @@ import type {
 } from '@lingshu/shared';
 import type { AnyDbTx, PlatformTx } from '../client.js';
 import {
+  kbChunkVectors,
   kbDocuments,
   kbReindexJobs,
   kbSearchLogs,
@@ -35,6 +36,22 @@ function escapeLikePattern(raw: string): string {
 
 /** 知识库主表、平台库挂载与 Re-index 任务仓储（严格显式 tenantId 与 PlatformTx 隔离） */
 export const kbRepository = {
+  // 仅枚举存在残留向量的库，已完成清理的记录自然退出下轮扫描。
+  listStaleVectorsPlatform(tx: PlatformTx) {
+    const k = knowledgeBases;
+    const v = kbChunkVectors;
+    return tx.select({ tenantId: k.tenantId, kbId: k.id }).from(k)
+      .where(sql`exists (select 1 from ${v} where ${v.tenantId} = ${k.tenantId}
+        and ${v.kbId} = ${k.id} and (${k.deletedAt} is not null or ${v.indexVersion} < ${k.activeIndexVersion}))`)
+      .orderBy(k.updatedAt, k.id).limit(100);
+  },
+
+  async lockCleanupTarget(tx: AnyDbTx, tenantId: TenantId, kbId: KbId) {
+    const [row] = await tx.select().from(knowledgeBases)
+      .where(tenantWhere(knowledgeBases, tenantId, eq(knowledgeBases.id, kbId))).for('update');
+    return row;
+  },
+
   async countActiveByTenant(tx: AnyDbTx, tenantId: TenantId): Promise<number> {
     const [row] = await tx
       .select({ count: sql<number>`count(*)::int` })
@@ -276,7 +293,9 @@ export const kbRepository = {
     const [row] = await tx
       .update(kbReindexJobs)
       .set({ ...patch, updatedAt: new Date() })
-      .where(tenantWhere(kbReindexJobs, tenantId, eq(kbReindexJobs.id, jobId)))
+      // 切换成功后状态不可回退，迟到的消费者不能覆盖已完成记录。
+      .where(tenantWhere(kbReindexJobs, tenantId, eq(kbReindexJobs.id, jobId),
+        inArray(kbReindexJobs.status, ['QUEUED', 'RUNNING'])))
       .returning();
     return row ?? null;
   },

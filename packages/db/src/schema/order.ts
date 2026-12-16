@@ -14,6 +14,7 @@ import type {
   OrderPaymentStatus,
   PaymentChannelCode,
   PaymentTxStatus,
+  RefundDispatchState,
   RefundOrderStatus,
 } from '@lingshu/shared';
 
@@ -124,6 +125,8 @@ export const refundOrders = pgTable(
     providerRefundId: text('provider_refund_id'),
     amountMicros: bigint('amount_micros', { mode: 'number' }).notNull(),
     status: text('status').$type<RefundOrderStatus>().notNull().default('PENDING'),
+    refundPlanId: text('refund_plan_id'),
+    dispatchState: text('dispatch_state').$type<RefundDispatchState>().notNull().default('SENT'),
     reason: text('reason').notNull(),
     failReason: text('fail_reason'),
     operatorUserId: text('operator_user_id').notNull(),
@@ -139,6 +142,9 @@ export const refundOrders = pgTable(
       .where(sql`${t.providerRefundId} IS NOT NULL`),
     index('idx_refund_orders_tenant_order').on(t.tenantId, t.orderId, t.createdAt),
     index('idx_refund_orders_tx_id').on(t.paymentTransactionId, t.status),
+    index('idx_refund_orders_tenant_plan')
+      .on(t.tenantId, t.refundPlanId)
+      .where(sql`${t.refundPlanId} IS NOT NULL`),
   ],
 );
 
