@@ -185,6 +185,8 @@ export {
 } from './ai/agent-conversation-canvas.js';
 export {
   AgentMechaAvatar,
+  computeMechaEyelidProgress,
+  type AgentMechaAvatarSize,
   type AgentMechaRole,
   type AgentMechaAvatarProps,
 } from './ai/agent-mecha-avatar.js';
@@ -200,7 +202,18 @@ export {
   type AgentCollabStep,
   type AgentCollabStageProps,
 } from './ai/agent-collab-stage.js';
-export { AgentTeamBoard, AgentTeamCard, type AgentTeamBoardProps, type AgentTeamCardProps } from './ai/agent-team-card.js';
+export {
+  AgentTeamBoard,
+  AgentTeamCard,
+  type AgentTeamBoardProps,
+  type AgentTeamCardFeaturedSkill,
+  type AgentTeamCardProps,
+} from './ai/agent-team-card.js';
+export {
+  AgentDossierModal,
+  type AgentDossierModalProps,
+  type AgentDossierTabKey,
+} from './ai/agent-dossier-modal.js';
 export {
   LibraryBoard,
   LibraryEntry,

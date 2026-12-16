@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ConnectorCapabilityCategory } from './agent-capability-catalog.js';
 import type { HitlLevel } from './hitl-handoff.js';
 import type {
   ConnectorAuditId,
@@ -12,11 +13,9 @@ export const CONNECTOR_OWNER_SCOPES = ['PLATFORM', 'TENANT', 'USER'] as const;
 export const ConnectorOwnerScopeSchema = z.enum(CONNECTOR_OWNER_SCOPES);
 export type ConnectorOwnerScope = z.infer<typeof ConnectorOwnerScopeSchema>;
 
-/** 云端严禁 stdio（BR-05），DESKTOP_BRIDGE 本期仅预留不可创建 */
+/** 云端严禁 stdio（BR-05），MCP 仅支持 Streamable HTTP（官方已废弃 SSE），DESKTOP_BRIDGE 本期仅预留不可创建 */
 export const CONNECTOR_TRANSPORT_TYPES = [
-  'NATIVE',
   'MCP_STREAMABLE_HTTP',
-  'MCP_SSE',
   'HTTP_BRIDGE',
   'DESKTOP_BRIDGE',
 ] as const;
@@ -161,7 +160,7 @@ export interface ConnectorDto {
   readonly name: string;
   readonly description: string;
   readonly icon: string | null;
-  readonly category: string;
+  readonly category: ConnectorCapabilityCategory;
   readonly transportType: ConnectorTransportType;
   readonly endpointConfig: Record<string, unknown>;
   readonly authScope: ConnectorAuthScope;
@@ -256,9 +255,7 @@ export const CONNECTOR_AUTH_SCOPE_LABELS: Readonly<Record<ConnectorAuthScope, st
 
 /** 连接器传输协议人话中文标签 */
 export const CONNECTOR_TRANSPORT_LABELS: Readonly<Record<ConnectorTransportType, string>> = {
-  NATIVE: '内置能力',
   MCP_STREAMABLE_HTTP: '标准 MCP',
-  MCP_SSE: '标准 MCP',
   HTTP_BRIDGE: 'HTTP 接口桥接',
   DESKTOP_BRIDGE: '桌面端桥接',
 };

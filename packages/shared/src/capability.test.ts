@@ -11,6 +11,7 @@ import {
   ConnectorCredentialIdSchema,
   ConnectorIdSchema,
   ConnectorInstallIdSchema,
+  ConnectorTransportTypeSchema,
   hasPermission,
   IdFactory,
   OAUTH_BROADCAST_CHANNEL,
@@ -171,6 +172,10 @@ describe('capability shared contracts (T1)', () => {
     expect(CONNECTOR_OWNER_SCOPE_LABELS.USER).toBe('仅我可用');
     expect(CONNECTOR_AUTH_SCOPE_LABELS.USER_PERSONAL).toBe('个人账号授权');
     expect(CONNECTOR_TRANSPORT_LABELS.MCP_STREAMABLE_HTTP).toBe('标准 MCP');
+    expect(ConnectorTransportTypeSchema.safeParse('NATIVE').success).toBe(false);
+    expect(ConnectorTransportTypeSchema.safeParse('MCP_SSE').success).toBe(false);
+    expect(ConnectorTransportTypeSchema.safeParse('MCP_STREAMABLE_HTTP').success).toBe(true);
+    expect(ConnectorTransportTypeSchema.safeParse('HTTP_BRIDGE').success).toBe(true);
     expect(CONNECTOR_STATUS_LABELS.DISABLED).toBe('已停用 / 草稿');
     expect(CONNECTOR_HITL_LABELS.L2_INLINE_CONFIRM).toBe('执行前需确认');
     expect(OAUTH_BROADCAST_CHANNEL).toBe('lingshu_oauth_callback');

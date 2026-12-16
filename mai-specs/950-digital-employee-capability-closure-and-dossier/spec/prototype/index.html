@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>950 原型 · 数字员工四元能力闭环与职业档案</title>
+  <link rel="stylesheet" href="../../../_ui/base.css">
+  <style>
+    :root {
+      --signal: #0085ff;
+      --brand: #0073eb;
+      --action: #0065ce;
+      --accent: #00d6b9;
+      --selected: #ebf4ff;
+      --ink: #172438;
+      --sub: #475b74;
+      --muted: #5d6b7e;
+      --line: #e1e9f3;
+      --edge: #cbd8e9;
+      --ok: #07967c;
+      --warn: #d87710;
+      --off: #8596ac;
+      --danger: #d93025;
+      --danger-bg: #fef2f2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding-bottom: 68px;
+      background: linear-gradient(135deg, #eaf3ff, #f4f8fe 45%, #eaf9f7) fixed;
+      font: 13px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+    }
+    main { max-width: 1140px; margin: 0 auto; padding: 18px 20px 32px; }
+    h1, h2, h3, p { margin: 0; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid transparent;
+      background: transparent; color: var(--action); cursor: pointer;
+    }
+    button:hover { background: var(--selected); }
+    button:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+    .btn-primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .btn-primary:hover { background: var(--action); border-color: var(--action); }
+    .btn-outline { border-color: var(--edge); color: var(--sub); background: #fff; }
+    .btn-outline:hover { border-color: var(--signal); color: var(--action); background: var(--selected); }
+    .btn-danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .btn-danger:hover { background: #b7231a; }
+    .btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    .top-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+    .top-tabs button {
+      height: 40px; padding: 0; border-radius: 0; color: var(--sub);
+      border-bottom: 2px solid transparent; font-size: 14px; font-weight: 500;
+    }
+    .top-tabs button[aria-selected="true"] {
+      color: var(--action); border-bottom-color: var(--brand); background: transparent;
+    }
+    .canvas-card {
+      background: #fff; border: 1px solid var(--line); border-radius: 16px;
+      padding: 20px 22px; margin-bottom: 16px;
+      box-shadow: 0 4px 20px rgba(41, 86, 140, 0.04);
+    }
+    /* Hero 协作舞台 */
+    .hero { display: grid; grid-template-columns: 1.05fr 1.25fr; gap: 20px; align-items: center; }
+    .hero-left { display: flex; align-items: center; gap: 16px; }
+    .hero-left canvas { width: 88px; height: 88px; flex: none; }
+    .hero-title { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .hero-title h1 { font-size: 19px; font-weight: 600; }
+    .hero-desc { color: var(--sub); margin-bottom: 12px; line-height: 1.6; }
+    .hero-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .collab-rail {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: #f8fbff;
+    }
+    .rail-step { font-size: 12px; }
+    .rail-step b { display: block; color: var(--ink); margin-bottom: 3px; font-weight: 600; }
+    .rail-step span { color: var(--muted); display: block; line-height: 1.45; }
+    /* 团队工具栏与卡片网格 */
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .section-head h2 { font-size: 16px; font-weight: 600; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin: 14px 0 16px;
+    }
+    .cat-nav { display: flex; gap: 16px; flex-wrap: wrap; }
+    .cat-nav button {
+      height: 32px; padding: 0; border-radius: 0; color: var(--sub);
+      border-bottom: 2px solid transparent;
+    }
+    .cat-nav button[aria-pressed="true"] {
+      color: var(--action); border-bottom-color: var(--brand); font-weight: 500; background: transparent;
+    }
+    .search-box {
+      display: flex; align-items: center; gap: 7px; border: 1px solid var(--edge);
+      border-radius: 6px; height: 32px; padding: 0 10px; background: #fff; color: var(--sub);
+    }
+    .search-box:focus-within {
+      border-color: var(--signal); box-shadow: 0 0 0 3px rgba(0, 133, 255, 0.11);
+    }
+    .search-box input { border: none; outline: none; width: 170px; background: transparent; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .card {
+      display: flex; flex-direction: column; gap: 12px; padding: 16px;
+      border: 1px solid var(--line); border-radius: 12px; background: #fff;
+      position: relative; transition: border-color .15s ease;
+    }
+    .card:hover, .card:focus-within { border-color: #9cbeeb; }
+    .identity { display: flex; align-items: center; gap: 12px; }
+    .identity canvas { width: 76px; height: 76px; flex: none; }
+    .identity h3 { font-size: 15px; font-weight: 600; margin-bottom: 3px; }
+    .dot { font-size: 12px; color: var(--sub); display: inline-flex; align-items: center; gap: 6px; }
+    .dot::before {
+      content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, var(--ok));
+    }
+    .card-bio { color: var(--sub); min-height: 40px; }
+    .skill-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .skill-tags span {
+      padding: 3px 8px; border-radius: 5px; background: #f0f5fa;
+      font-size: 12px; color: #36516e;
+    }
+    .skill-tags .pinned { background: #e8f3ff; color: var(--action); }
+    .card-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-top: 1px solid var(--line); padding-top: 10px; margin-top: auto;
+    }
+    .card-more { padding: 0; height: 28px; color: var(--action); }
+    .card-more::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+    .card-more:hover { background: transparent; text-decoration: underline; }
+    .card-go { position: relative; z-index: 1; background: var(--selected); color: var(--action); height: 28px; padding: 0 10px; font-size: 12px; }
+    .card-go:hover { background: var(--brand); color: #fff; }
+    .card-static { position: relative; z-index: 1; font-size: 12px; color: var(--muted); }
+    .empty { text-align: center; padding: 48px 16px; }
+    .empty b { display: block; font-size: 15px; margin-bottom: 6px; }
+    .empty p { color: var(--muted); margin-bottom: 14px; }
+    /* 固定视口 4 Tab 居中职业档案弹窗（951 规范） */
+    dialog.dossier {
+      width: min(760px, 95vw); height: min(646px, 94dvh);
+      padding: 0; border: 1px solid var(--line); border-radius: 16px;
+      box-shadow: 0 12px 36px rgba(20, 52, 94, 0.18); overflow: hidden;
+      color: var(--ink);
+    }
+    dialog.dossier[open] { display: flex; flex-direction: column; }
+    dialog::backdrop { background: rgba(16, 36, 67, 0.32); }
+    .d-head {
+      flex: none; display: flex; align-items: center; gap: 16px;
+      padding: 14px 24px; background: linear-gradient(110deg, #f2f8ff, #f7fcff 60%, #eafbf9);
+    }
+    .d-head canvas { width: 92px; height: 92px; flex: none; }
+    .d-head h2 { font-size: 18px; font-weight: 600; margin-bottom: 3px; }
+    .d-head p { color: var(--sub); margin-bottom: 4px; }
+    .d-close { margin-left: auto; align-self: flex-start; font-size: 20px; color: var(--sub); width: 32px; padding: 0; }
+    .d-tabs {
+      flex: none; display: flex; gap: 24px; padding: 0 24px;
+      border-bottom: 1px solid var(--line); background: #fff;
+    }
+    .d-tabs button {
+      height: 44px; padding: 0; border-radius: 0; font-size: 14px; color: var(--sub);
+      border-bottom: 2px solid transparent;
+    }
+    .d-tabs button[aria-selected="true"] {
+      color: var(--action); border-bottom-color: var(--brand); font-weight: 500; background: transparent;
+    }
+    .d-body {
+      flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 16px; background: #fff;
+      scrollbar-width: thin; scrollbar-color: #cbd8e9 transparent;
+    }
+    .d-block { padding: 16px 0; border-bottom: 1px solid var(--line); }
+    .d-block:last-child { border-bottom: none; }
+    .d-block-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .d-block h3 { font-size: 13px; font-weight: 600; color: var(--sub); margin: 0 0 10px; }
+    .d-block-head h3 { margin: 0; }
+    .skill-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .skill-pills button {
+      height: 30px; border: 1px solid var(--edge); color: var(--sub); background: #fff; font-size: 13px;
+    }
+    .skill-pills button[aria-pressed="true"] {
+      border-color: #99c6fa; background: var(--selected); color: var(--action); font-weight: 500;
+    }
+    .sample-box {
+      margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff;
+    }
+    .sample-box-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .sample-box p { white-space: pre-line; line-height: 1.75; color: var(--ink); }
+    dl { display: grid; grid-template-columns: 92px 1fr; gap: 8px 12px; margin: 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; color: var(--ink); }
+    .item-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 10px 0; border-bottom: 1px solid var(--line);
+    }
+    .item-row:last-child { border-bottom: none; }
+    .item-row b { display: block; font-size: 14px; font-weight: 600; }
+    .item-row p { color: var(--sub); font-size: 12px; margin-top: 2px; }
+    .item-right { display: flex; align-items: center; gap: 10px; flex: none; }
+    .kb-editor {
+      margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f8fbff;
+    }
+    .kb-check { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+    .step-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .step-row:last-child { border-bottom: none; }
+    .step-row canvas { width: 54px; height: 54px; flex: none; }
+    .step-row b { font-size: 14px; }
+    .step-row p { color: var(--sub); margin-top: 2px; }
+    .d-foot {
+      flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 24px; border-top: 1px solid var(--line); background: #fff;
+    }
+    /* 二次确认 AlertDialog 与管理端装配预览 */
+    dialog.alert {
+      width: min(460px, 92vw); padding: 20px 22px; border: 1px solid var(--line);
+      border-radius: 14px; box-shadow: 0 12px 32px rgba(20, 52, 94, 0.2);
+    }
+    dialog.alert h3 { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+    dialog.alert p { color: var(--sub); margin-bottom: 12px; line-height: 1.6; }
+    .impact-box {
+      padding: 10px 12px; border-radius: 8px; background: var(--danger-bg);
+      border: 1px solid #fecaca; color: #991b1b; font-size: 12px; margin-bottom: 16px;
+    }
+    .alert-foot { display: flex; justify-content: flex-end; gap: 8px; }
+    .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--sub); margin-bottom: 5px; }
+    .field input, .field select, .field textarea {
+      width: 100%; border: 1px solid var(--edge); border-radius: 6px; padding: 7px 10px; background: #fff; outline: none;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: var(--signal); box-shadow: 0 0 0 3px rgba(0, 133, 255, 0.11);
+    }
+    .seg { display: inline-flex; border: 1px solid var(--edge); border-radius: 7px; overflow: hidden; }
+    .seg button { height: 30px; border-radius: 0; border: none; color: var(--sub); padding: 0 12px; }
+    .seg button[aria-pressed="true"] { background: var(--selected); color: var(--action); font-weight: 500; }
+    .toast {
+      position: fixed; top: 16px; right: 20px; z-index: 50;
+      padding: 10px 14px; border-radius: 8px; background: #172438; color: #fff;
+      font-size: 13px; box-shadow: 0 8px 24px rgba(23, 36, 56, 0.2);
+    }
+    /* 原型演示底部状态切换栏（与业务 UI 视觉隔离） */
+    .proto-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 8px 18px; background: #172438; color: #e2ecf8; font-size: 12px;
+    }
+    .proto-bar .group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .proto-bar button {
+      height: 26px; padding: 0 9px; font-size: 12px; color: #d1e2f7;
+      border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 5px;
+    }
+    .proto-bar button[aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
+    [hidden] { display: none !important; }
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: 1fr; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .admin-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .grid { grid-template-columns: 1fr; }
+      .collab-rail { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <main id="merchantView">
+    <nav class="top-tabs" aria-label="数字员工工作台分区">
+      <button type="button" aria-selected="true">数字员工</button>
+      <button type="button" aria-selected="false">技能库</button>
+      <button type="button" aria-selected="false">连接器</button>
+    </nav>
+
+    <section class="canvas-card hero" aria-label="AI 经营总管家">
+      <div class="hero-left">
+        <canvas id="heroCanvas"></canvas>
+        <div>
+          <div class="hero-title">
+            <h1>AI 经营总管家</h1>
+            <span class="dot" style="--dot: var(--ok)">套餐已含</span>
+          </div>
+          <p class="hero-desc">告诉我经营目标，我来拆解任务、调度专业数字员工协同推进并汇总成果交你确认。</p>
+          <div class="hero-actions">
+            <button type="button" class="btn-primary" id="enterWorkbench">进入工作台</button>
+            <button type="button" class="btn-outline" id="openOrchestratorDossier">查看档案</button>
+          </div>
+        </div>
+      </div>
+      <div class="collab-rail" aria-label="多员工协作示意">
+        <div class="rail-step"><b>1. 分工</b><span>总管家明确目标与门店范围，指派获客官。</span></div>
+        <div class="rail-step"><b>2. 撰写</b><span>获客官结合门店资料起草活动邀约初稿。</span></div>
+        <div class="rail-step"><b>3. 审校</b><span>法务官核对宣传用语，给出合规改写建议。</span></div>
+        <div class="rail-step"><b>4. 汇总</b><span>总管家整合定稿，交付你确认后推进。</span></div>
+      </div>
+    </section>
+
+    <section class="canvas-card" aria-label="我的团队">
+      <div class="section-head">
+        <h2>我的团队</h2>
+        <span class="muted" id="agentCount" role="status"></span>
+      </div>
+      <div class="toolbar">
+        <div class="cat-nav" id="catNav" role="group" aria-label="按职责筛选"></div>
+        <label class="search-box">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索员工或招式" aria-label="搜索员工或招式">
+        </label>
+      </div>
+      <div class="grid" id="teamGrid"></div>
+      <div class="empty" id="emptyState" hidden>
+        <b>没有匹配的员工</b>
+        <p>试试其他任务关键词，或清除筛选条件。</p>
+        <button type="button" class="btn-outline" id="resetFilter">清除筛选</button>
+      </div>
+    </section>
+  </main>
+
+  <main id="adminView" hidden>
+    <section class="canvas-card">
+      <div class="section-head" style="margin-bottom: 14px;">
+        <h2>管理端 · 先能力、后员工快速配置化装配（预览）</h2>
+        <span class="muted">配置发布后，商家端团队页与 4 Tab 档案即时生效</span>
+      </div>
+      <div class="admin-grid">
+        <div>
+          <div class="field">
+            <label>员工名称与职责分类</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <input value="获客官" aria-label="员工名称">
+              <select aria-label="职责分类">
+                <option selected>内容获客</option>
+                <option>客户跟进</option>
+                <option>销售转化</option>
+                <option>经营分析</option>
+                <option>合规风控</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label>连接器权限上界</label>
+            <div class="seg" role="group">
+              <button type="button" aria-pressed="false">禁止连接</button>
+              <button type="button" aria-pressed="false">全部已启用</button>
+              <button type="button" aria-pressed="true">指定分类/白名单</button>
+            </div>
+            <p class="muted" style="margin-top:6px;">已选能力分类：社媒与内容平台 · 未接入外部连接器时不伪造假项</p>
+          </div>
+          <div class="field">
+            <label>知识库检索策略</label>
+            <div class="seg" role="group">
+              <button type="button" aria-pressed="false">不检索</button>
+              <button type="button" aria-pressed="false">允许全部</button>
+              <button type="button" aria-pressed="true">按分类/推荐库</button>
+            </div>
+            <p class="muted" style="margin-top:6px;">推荐业务分类：品牌与产品服务、活动与营销素材 · 官方库按商家所属行业自动过滤</p>
+          </div>
+        </div>
+        <div>
+          <div class="field">
+            <label>精选招式投影（展示前 3–4 项）</label>
+            <div class="skill-tags" style="margin-bottom:8px;">
+              <span class="pinned">1. 活动策划（含示例）</span>
+              <span class="pinned">2. 推广文案（含示例）</span>
+              <span class="pinned">3. 邀约话术（含示例）</span>
+            </div>
+          </div>
+          <div class="field">
+            <label>档案「开始前需要什么」摘要</label>
+            <textarea rows="3" aria-label="开始前需要什么">你需要提供：门店卖点、活动时间和预约方式
+执行边界：仅生成草稿，对外发布需你确认内容与账号。</textarea>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="btn-outline">保存草稿</button>
+            <button type="button" class="btn-primary" id="adminPublishBtn">发布版本</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 固定视口 4 Tab 居中职业档案弹窗 -->
+  <dialog class="dossier" id="dossierDialog" aria-labelledby="dName">
+    <div class="d-head">
+      <canvas id="dCanvas"></canvas>
+      <div>
+        <h2 id="dName"></h2>
+        <p id="dBio"></p>
+        <span class="dot" id="dState"></span>
+      </div>
+      <button type="button" class="d-close" id="dClose" aria-label="关闭档案">×</button>
+    </div>
+    <div class="d-tabs" id="dTabs" role="tablist" aria-label="数字员工职业档案"></div>
+    <div class="d-body" id="dBody">
+      <div id="tabPanel0" role="tabpanel">
+        <div class="d-block">
+          <h3>能帮你做什么</h3>
+          <div class="skill-pills" id="dSkillPills"></div>
+          <div class="sample-box" aria-live="polite">
+            <div class="sample-box-head"><b id="dSampleTitle"></b><span class="muted">交付示例</span></div>
+            <p id="dSampleBody"></p>
+          </div>
+        </div>
+        <div class="d-block">
+          <h3>开始前需要什么</h3>
+          <dl id="dPrereq"></dl>
+        </div>
+      </div>
+      <div id="tabPanel1" role="tabpanel" hidden></div>
+      <div id="tabPanel2" role="tabpanel" hidden></div>
+      <div id="tabPanel3" role="tabpanel" hidden></div>
+    </div>
+    <div class="d-foot">
+      <span class="muted" id="dFootHint"></span>
+      <div id="dFootAction"></div>
+    </div>
+  </dialog>
+
+  <!-- 防脏关联解除确认弹窗 -->
+  <dialog class="alert" id="impactDialog" aria-labelledby="impactTitle">
+    <h3 id="impactTitle">禁用技能「周末快闪活动模板」？</h3>
+    <p>该技能已归属至以下数字员工，禁用将同步解除关联，保持配置干净：</p>
+    <div class="impact-box">
+      • 获客官（当前已设为常用招式，将移出置顶并由官方招式顺位补齐）<br>
+      • 体验数字员工（将同步解除归属关联）
+    </div>
+    <div class="alert-foot">
+      <button type="button" class="btn-outline" id="impactCancel">取消</button>
+      <button type="button" class="btn-danger" id="impactConfirm">解除关联并禁用</button>
+    </div>
+  </dialog>
+
+  <!-- UI-04 新建知识库（行业+业务分类）预览弹窗 -->
+  <dialog class="alert" id="kbModalDialog" aria-labelledby="kbModalTitle" style="width:min(500px,94vw);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <h3 id="kbModalTitle" style="margin:0;">新建知识库（分类维护预览）</h3>
+      <div class="seg" role="group" aria-label="切换双端视角">
+        <button type="button" id="kbViewAdmin" aria-pressed="true">管理端官方库</button>
+        <button type="button" id="kbViewMerchant" aria-pressed="false">商家端门店库</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>知识库名称</label>
+      <input id="kbNameInput" value="本地餐饮广告合规指南">
+    </div>
+    <div class="field" id="kbIndustryField">
+      <label>所属行业（控制商家可见与挂载范围）</label>
+      <select aria-label="所属行业">
+        <option value="">全行业通用（所有商家可见）</option>
+        <option value="local_food" selected>本地餐饮</option>
+        <option value="beauty_health">美业丽人</option>
+        <option value="retail">零售商超</option>
+        <option value="education">教育培训</option>
+        <option value="home_service">家居生活服务</option>
+        <option value="culture_tourism">文旅休闲</option>
+        <option value="b2b_service">企业服务</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>业务分类（与数字员工按岗精准匹配）</label>
+      <select id="kbScopeSelect" aria-label="业务分类">
+        <option value="general">通用资料（默认）</option>
+        <option value="brand_product">品牌与产品服务</option>
+        <option value="marketing_campaign">活动与营销素材</option>
+        <option value="service_faq">接待规范与常见问答</option>
+        <option value="sales_script">销售与回访话术</option>
+        <option value="compliance_legal" selected>合规与合同条款</option>
+        <option value="store_operations">门店经营与复盘指标</option>
+      </select>
+    </div>
+    <p class="muted" id="kbModalTip" style="margin-bottom:14px;">仅注册为「本地餐饮」的商家在官方库列表与员工档案中可见，避免无关行业库干扰。</p>
+    <div class="alert-foot">
+      <button type="button" class="btn-outline" id="kbModalCancel">取消</button>
+      <button type="button" class="btn-primary" id="kbModalSave">保存知识库</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" hidden role="status"></div>
+
+  <!-- 原型状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型演示状态切换">
+    <div class="group">
+      <strong>950 静态原型（未接真实接口）</strong>
+      <button type="button" id="modeBoss" aria-pressed="true">老板/店长视图</button>
+      <button type="button" id="modeOp" aria-pressed="false">专员只读视图</button>
+      <button type="button" id="modeAdmin" aria-pressed="false">管理端装配预览</button>
+    </div>
+    <div class="group">
+      <button type="button" id="showKbModalBtn">预览：新建知识库（行业+分类）</button>
+      <button type="button" id="showImpactBtn">预览：禁用技能防脏确认</button>
+      <button type="button" id="triggerEmptyBtn">预览：筛选空态</button>
+    </div>
+  </div>
+
+  <script src="../../../../docs/design/dossier/portrait.js"></script>
+  <script>
+    const q = (s) => document.querySelector(s);
+    const all = (s) => [...document.querySelectorAll(s)];
+    const stateColors = { INCLUDED: '#07967c', TEMP_HIRE_ALLOWED: '#d87710', DENIED: '#8596ac' };
+    const stateLabels = { INCLUDED: '套餐已含', TEMP_HIRE_ALLOWED: '按次雇佣', DENIED: '未包含' };
+    const categories = ['全部', '内容获客', '客户跟进', '销售转化', '经营分析', '合规风控'];
+
+    const agents = [
+      {
+        code: 'orchestrator', artId: 0, cat: '全局统筹', access: 'INCLUDED',
+        name: 'AI 经营总管家', bio: '全局统筹经营目标、拆解多岗任务并汇总成果交你确认。',
+        need: '经营目标、时间范围与关注门店', auth: '可检索门店全部已授权知识库与已启用连接器。', limit: '对外发送、外呼或涉及扣费前必须由你确认。',
+        skills: [
+          { title: '经营目标拆解', sampleTitle: '本周增长拆解单', sampleBody: '1. 获客官起草周末到店活动与推广笔记\n2. 法务官核对活动表述与价格说明\n3. 企微客服准备到店预约答疑口径', prompt: '帮我拆解本周门店拉新与到店转化任务，安排团队分工。' },
+          { title: '跨岗任务编排', sampleTitle: '协同推进清单', sampleBody: '步骤 1：获客官出初稿 → 步骤 2：法务官复核 → 步骤 3：总管家汇总待确认。', prompt: '请安排获客官与法务官协同完成新品活动方案。' },
+          { title: '经营日报汇总', sampleTitle: '今日经营摘要', sampleBody: '新增咨询 28 条，预约到店 9 组，待确认活动文案 1 篇。', prompt: '汇总今天门店的咨询、预约与待办事项。' }
+        ],
+        kbs: [{ id: 'kb1', name: '品牌与产品选型手册', bound: true }, { id: 'kb2', name: '到店接待与预约规范', bound: true }],
+        connectorPolicy: 'ALL',
+        connectors: [{ name: '活动素材库', status: '已连接', desc: '仅读取获准使用的门店素材。' }],
+        partner: { artId: 1, name: '获客官', desc: '承接专项获客文案与活动策划任务。' },
+        trusts: [{ id: 't1', label: '每日经营摘要归档', active: true }]
+      },
+      {
+        code: 'acquisition', artId: 1, cat: '内容获客', access: 'INCLUDED',
+        name: '获客官', bio: '把门店卖点写成引流内容，邀请顾客到店。',
+        need: '门店卖点、活动时间和预约方式', auth: '优先检索已绑定的品牌与活动资料，也可直接提供信息。', limit: '仅生成草稿，对外发布需你确认内容与账号。',
+        skills: [
+          { title: '周末快闪模板', pinned: true, sampleTitle: '本店快闪活动稿', sampleBody: '本周末 14:00 滨江店限定体验，预约即赠空间收纳诊断。', prompt: '套用本店周末快闪模板，为滨江店写一篇推广笔记。' },
+          { title: '活动策划', sampleTitle: '周末到店活动方案', sampleBody: '周六 14:00–17:00 · 户型咨询日\n顾客带上户型图，设计师现场给出两种收纳布局，每小时开放 3 个名额。', prompt: '为滨江店策划一场周末到店活动，列出流程、分工和预约方式。' },
+          { title: '推广文案', sampleTitle: '门店推广笔记', sampleBody: '客厅留给孩子玩，还是多做一排柜子？\n这个周末，带着户型图来滨江店，我们一起画两版布局。', prompt: '围绕小户型收纳，写一篇滨江店周末活动推广笔记。' },
+          { title: '邀约话术', sampleTitle: '客户邀约消息', sampleBody: '上次您提到玄关收纳不够，周六下午设计师在店，两点和四点哪个时间方便？', prompt: '为咨询过收纳方案的客户写两条到店邀约消息。' }
+        ],
+        kbs: [{ id: 'kb1', name: '品牌与产品选型手册', bound: true }, { id: 'kb3', name: '季度活动素材集', bound: true }, { id: 'kb2', name: '到店接待与预约规范', bound: false }],
+        connectorPolicy: 'ALLOWLIST',
+        connectors: [{ name: '活动素材库', status: '已连接', desc: '仅可读取获准使用的产品图片和介绍。' }, { name: '社媒发布通道', status: '未连接', desc: '未连接时仅生成文案草稿，接通后支持确认发布。' }],
+        partner: { artId: 2, name: 'AI 法务官', desc: '检查活动文案中的价格承诺和限制条件。' },
+        trusts: [{ id: 't2', label: '生成活动初稿并保存至草稿箱', active: true }]
+      },
+      {
+        code: 'legal', artId: 2, cat: '合规风控', access: 'INCLUDED',
+        name: 'AI 法务官', bio: '标出推广文案和合同中值得复核的表述，给出合规替代建议。',
+        need: '待审原文及适用平台/场景', auth: '检索合规指南与合同模板，无需连接任何外部系统。', limit: '仅提供审阅建议，不代签合同或作出法律承诺。',
+        skills: [
+          { title: '文案审校', sampleTitle: '原文与合规建议', sampleBody: '原文：全城最低价\n建议：改为具体活动价格，并补充适用范围与截止时间。', prompt: '检查这段活动文案，逐句给出合规修改建议。' },
+          { title: '合同初审', sampleTitle: '待核对条款', sampleBody: '第 3 条提到“及时交付”，未写明交付日期。建议双方核对时间与验收方式。', prompt: '找出合同中交付时间和验收范围不明确的条款。' },
+          { title: '改写建议', sampleTitle: '合规修改稿', sampleBody: '周末到店可体验设计咨询，请提前预约，可选时段以门店确认为准。', prompt: '保留活动原意，改写过度承诺的段落。' }
+        ],
+        kbs: [{ id: 'kb4', name: '家装行业合规指南（官方库）', bound: true }],
+        connectorPolicy: 'NONE',
+        connectors: [],
+        partner: { artId: 1, name: '获客官', desc: '按审阅意见重写文案，保留原活动信息。' },
+        trusts: []
+      },
+      {
+        code: 'wecom_basic', artId: 3, cat: '客户跟进', access: 'INCLUDED',
+        name: '企微基础客服', bio: '根据门店资料准备答复，整理需要跟进的私域咨询。',
+        need: '客户问题与接待规则', auth: '检索接待规范与产品手册；未接客户系统时可粘贴脱敏问题。', limit: '发送给客户前需核对接收对象与消息内容。',
+        skills: [
+          { title: '咨询回复', sampleTitle: '回复草稿', sampleBody: '周六可预约到店，建议带上户型图。您上午还是下午方便？', prompt: '根据门店预约规则，拟一条客户回复。' },
+          { title: '问题归类', sampleTitle: '高频问题清单', sampleBody: '预约时段 · 8 次\n停车位置 · 5 次\n量房费用 · 3 次', prompt: '归类本周客户问题并按频次排列。' },
+          { title: '跟进摘要', sampleTitle: '交接摘要', sampleBody: '客户希望周末到店，尚未确认时间。下一步：核对周六下午预约余量。', prompt: '将以下咨询整理为客服交接摘要。' }
+        ],
+        kbs: [{ id: 'kb2', name: '到店接待与预约规范', bound: true }],
+        connectorPolicy: 'ALLOWLIST',
+        connectors: [{ name: '企微客户通道', status: '未连接', desc: '可先整理脱敏问题，接通前无法读取客户档案。' }],
+        partner: { artId: 1, name: '获客官', desc: '为有明确到店意愿的客户起草邀约消息。' },
+        trusts: []
+      },
+      {
+        code: 'voice_outbound', artId: 7, cat: '客户跟进', access: 'TEMP_HIRE_ALLOWED',
+        name: 'AI 外呼专员', bio: '整理客户回访顺序，准备电话沟通提纲与通话跟进摘要。',
+        need: '已获同意的回访范围与回访目标', auth: '检索回访规范；实际呼叫需有可用线路与相应权限。', limit: '按次雇佣，实际呼叫前需确认范围、授权与费用。',
+        skills: [
+          { title: '回访计划', sampleTitle: '回访安排', sampleBody: '优先处理已约定回拨时间的客户，其次核对未确认到店时段的预约。', prompt: '帮我安排本周客户回访顺序。' },
+          { title: '电话提纲', sampleTitle: '通话提纲', sampleBody: '确认是否方便接听 → 核对预约意愿 → 记录方便到店时段。', prompt: '写一份预约确认电话提纲。' },
+          { title: '结果整理', sampleTitle: '回访摘要', sampleBody: '已确认到店 6 位，待改约 2 位，其余按客户意愿结束跟进。', prompt: '按到店意愿整理本次回访结果。' }
+        ],
+        kbs: [{ id: 'kb5', name: '客户回访规范', bound: true }],
+        connectorPolicy: 'ALLOWLIST',
+        connectors: [{ name: '语音外呼线路', status: '未连接', desc: '可先准备提纲，接通线路前不能发起呼叫。' }],
+        partner: { artId: 3, name: '企微基础客服', desc: '将待跟进事项整理为客服接待摘要。' },
+        trusts: []
+      },
+      {
+        code: 'multi_store_brain', artId: 9, cat: '经营分析', access: 'DENIED',
+        name: '多店经营大脑', bio: '对比各门店线索和到店转化情况，定位经营差异并给出复盘建议。',
+        need: '统计时间、门店范围及统一指标口径', auth: '需有相应门店的数据权限。', limit: '当前套餐未包含，仅可浏览示例与能力边界。',
+        skills: [
+          { title: '门店对比', sampleTitle: '到店率对比', sampleBody: '滨江店 24 / 80，到店率 30%\n总店 20 / 100，到店率 20%', prompt: '比较本周两家门店的到店率。' },
+          { title: '趋势分析', sampleTitle: '预约变化', sampleBody: '本周 45 次预约，上周 36 次，增加 9 次。', prompt: '汇总近两周的预约变化。' },
+          { title: '经营复盘', sampleTitle: '复盘建议', sampleBody: '先核对周末预约取消原因，再检查到店前提醒是否按时送达。', prompt: '整理本月门店复盘要点。' }
+        ],
+        kbs: [{ id: 'kb6', name: '门店经营指标说明', bound: false }],
+        connectorPolicy: 'ALLOWLIST',
+        connectors: [{ name: '门店经营报表', status: '不可用', desc: '当前套餐未包含，无法读取门店经营数据。' }],
+        partner: { artId: 1, name: '获客官', desc: '根据门店差异制定下一周活动计划。' },
+        trusts: []
+      },
+      {
+        code: 'private_skill', artId: 10, cat: '销售转化', access: 'INCLUDED',
+        name: '销冠私有技能', bio: '沉淀企业头部销冠的成交话术、异议处理方法与跟单复盘模板。',
+        need: '成交录音/聊天脱敏样本与常见异议场景', auth: '检索销售话术与品牌产品资料，配合企业自有连接器。', limit: '仅在企业内部沉淀与调用，不自动对外发布。',
+        skills: [
+          { title: '销冠话术提炼', sampleTitle: '高转化应答模板', sampleBody: '客户问“价格还能再低吗” → 先锚定质保与售后价值，再给出到店体验专属权益。', prompt: '从以下成交记录提炼 3 条可复用的报价异议应答话术。' },
+          { title: '异议处理清单', sampleTitle: '高频异议应对', sampleBody: '1. 嫌工期长：拆分关键节点可视化交付\n2. 对比低价竞品：突出隐蔽工程标准', prompt: '整理本周客户最常提出的 5 个成交异议及标准应对。' },
+          { title: '成交复盘模板', sampleTitle: '成单关键路径', sampleBody: '首次到店体验 → 24 小时内给两版方案 → 锁定周末签约。', prompt: '复盘本月高客单成交案例的关键转化动作。' }
+        ],
+        kbs: [{ id: 'kb1', name: '品牌与产品选型手册', bound: true }, { id: 'kb5', name: '销冠成交话术库', bound: true }],
+        connectorPolicy: 'ALL',
+        connectors: [{ name: '活动素材库', status: '已连接', desc: '可读取获准使用的产品资料与案例。' }],
+        partner: null,
+        trusts: []
+      }
+    ];
+
+    let activeCat = '全部';
+    let roleMode = 'boss'; // boss | operator
+    let activeAgent = null;
+    let activeTab = 0;
+    let activeSkillIdx = 0;
+    let editingKb = false;
+
+    function paintPortrait(canvas, artId, blink = 0, lift = 0) {
+      if (window.teamArt && typeof window.teamArt.paint === 'function') {
+        window.teamArt.paint(canvas, artId, 1, blink, lift);
+      } else {
+        canvas.width = 160; canvas.height = 160;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ebf4ff';
+        ctx.beginPath(); ctx.arc(80, 80, 68, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0073eb';
+        ctx.font = '600 44px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('AI', 80, 82);
+      }
+    }
+
+    function showToast(msg) {
+      const el = q('#toast');
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+
+    function renderCats() {
+      q('#catNav').replaceChildren(...categories.map((c) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = c; b.setAttribute('aria-pressed', c === activeCat);
+        b.onclick = () => { activeCat = c; renderCats(); renderGrid(); };
+        return b;
+      }));
+    }
+
+    function renderGrid() {
+      const kw = q('#searchInput').value.trim();
+      const specialists = agents.filter((a) => a.code !== 'orchestrator');
+      const list = specialists.filter((a) => {
+        const catOk = activeCat === '全部' || a.cat === activeCat;
+        const hay = [a.name, a.bio, ...a.skills.map((s) => s.title)].join(' ');
+        return catOk && (!kw || hay.includes(kw));
+      });
+      q('#agentCount').textContent = `共 ${list.length} 位员工`;
+      q('#emptyState').hidden = list.length > 0;
+      q('#teamGrid').hidden = list.length === 0;
+      q('#teamGrid').replaceChildren(...list.map((a) => {
+        const card = document.createElement('article');
+        card.className = 'card';
+        const top3 = a.skills.slice(0, 3);
+        const footRight = a.access === 'DENIED'
+          ? (roleMode === 'boss'
+            ? `<button type="button" class="card-go" data-upgrade="1">升级套餐</button>`
+            : `<span class="card-static">联系管理员升级</span>`)
+          : `<button type="button" class="card-go" data-go="1">让总管家安排</button>`;
+        card.innerHTML = `
+          <div class="identity">
+            <canvas></canvas>
+            <div>
+              <h3>${a.name}</h3>
+              <span class="dot" style="--dot:${stateColors[a.access]}">${stateLabels[a.access]}</span>
+            </div>
+          </div>
+          <p class="card-bio">${a.bio}</p>
+          <div class="skill-tags">${top3.map((s) => `<span class="${s.pinned ? 'pinned' : ''}">${s.pinned ? '常用 · ' : ''}${s.title}</span>`).join('')}</div>
+          <div class="card-foot">
+            <button type="button" class="card-more" aria-label="查看${a.name}的档案">查看档案</button>
+            ${footRight}
+          </div>`;
+        const c = card.querySelector('canvas');
+        paintPortrait(c, a.artId);
+        card.querySelector('.card-more').onclick = () => openDossier(a, 0);
+        const goBtn = card.querySelector('[data-go]');
+        if (goBtn) goBtn.onclick = (e) => { e.stopPropagation(); showToast(`已跳 /workbench 预填「让${a.name}处理任务」（不自动发送、不扣分）`); };
+        const upBtn = card.querySelector('[data-upgrade]');
+        if (upBtn) upBtn.onclick = (e) => { e.stopPropagation(); showToast('前往订阅中心升级套餐'); };
+        return card;
+      }));
+      startBlinkLoop();
+    }
+
+    function openDossier(agent, initialTab = 0) {
+      activeAgent = agent;
+      activeTab = initialTab;
+      activeSkillIdx = 0;
+      editingKb = false;
+      q('#dName').textContent = agent.name;
+      q('#dBio').textContent = agent.bio;
+      q('#dState').textContent = stateLabels[agent.access];
+      q('#dState').style.setProperty('--dot', stateColors[agent.access]);
+      paintPortrait(q('#dCanvas'), agent.artId);
+      renderDossierTabs();
+      renderDossierContent();
+      q('#dossierDialog').showModal();
+      wakeHeaderPortrait(agent.artId);
+    }
+
+    function renderDossierTabs() {
+      const names = ['能力示例', '技能与资料', '团队协作', '权限与费用'];
+      q('#dTabs').replaceChildren(...names.map((label, i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.role = 'tab'; b.textContent = label;
+        b.setAttribute('aria-selected', i === activeTab);
+        b.tabIndex = i === activeTab ? 0 : -1;
+        b.onclick = () => { activeTab = i; renderDossierTabs(); renderDossierContent(); q('#dBody').scrollTop = 0; };
+        b.onkeydown = (e) => {
+          const map = { ArrowRight: (i + 1) % 4, ArrowLeft: (i + 3) % 4, Home: 0, End: 3 };
+          if (map[e.key] === undefined) return;
+          e.preventDefault();
+          activeTab = map[e.key];
+          renderDossierTabs(); renderDossierContent();
+          q('#dTabs').children[activeTab].focus();
+        };
+        return b;
+      }));
+    }
+
+    function renderDossierContent() {
+      const a = activeAgent;
+      const canManage = roleMode === 'boss' && a.access !== 'DENIED';
+      [0, 1, 2, 3].forEach((i) => { q(`#tabPanel${i}`).hidden = i !== activeTab; });
+
+      // Tab 1: 能力示例
+      q('#dSkillPills').replaceChildren(...a.skills.slice(0, 4).map((s, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = s.pinned ? `常用 · ${s.title}` : s.title;
+        b.setAttribute('aria-pressed', i === activeSkillIdx);
+        b.onclick = () => { activeSkillIdx = i; renderDossierContent(); };
+        return b;
+      }));
+      const curSkill = a.skills[activeSkillIdx] || a.skills[0];
+      q('#dSampleTitle').textContent = curSkill.sampleTitle;
+      q('#dSampleBody').textContent = curSkill.sampleBody;
+      q('#dPrereq').innerHTML = `<dt>你需要提供</dt><dd>${a.need}</dd><dt>可用资料</dt><dd>${a.auth}</dd><dt>执行边界</dt><dd>${a.limit}</dd>`;
+
+      // Tab 2: 技能与资料
+      const isOrchestrator = a.code === 'orchestrator';
+      const boundKbs = a.kbs.filter((k) => k.bound);
+      const kbRows = isOrchestrator
+        ? `<div class="item-row"><div><b>全局可见（系统级中枢锁定）</b><p>总管家自动调阅企业全部已授权知识库与已启用连接器，无需单独限定，也不可收窄。</p></div><span class="dot" style="--dot:var(--ok)">全库可检索</span></div>`
+        : (boundKbs.length > 0
+          ? boundKbs.map((k) => `<div class="item-row"><div><b>${k.name}</b><p>${a.access === 'DENIED' ? '演示资料，当前无权检索。' : '回答时优先检索该库已授权内容。'}</p></div><span class="dot" style="--dot:${a.access === 'DENIED' ? 'var(--off)' : 'var(--ok)'}">${a.access === 'DENIED' ? '不可用' : '可检索'}</span></div>`).join('')
+          : `<div class="item-row"><div><b>当前未单独限定知识库</b><p>将按员工默认范围自动检索可见知识库。</p></div><span class="dot" style="--dot:var(--ok)">默认范围</span></div>`);
+      const kbEditorHtml = (!isOrchestrator && editingKb) ? `
+        <div class="kb-editor">
+          ${a.kbs.map((k, idx) => `<label class="kb-check"><input type="checkbox" data-kb-idx="${idx}" ${k.bound ? 'checked' : ''}><span>${k.name}</span></label>`).join('')}
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+            <button type="button" class="btn-outline btn-sm" id="cancelKbBtn">取消</button>
+            <button type="button" class="btn-primary btn-sm" id="saveKbBtn">保存绑定</button>
+          </div>
+        </div>` : '';
+      const connRows = a.connectorPolicy === 'NONE'
+        ? `<div class="item-row"><div><b>无需连接外部系统</b><p>直接提供原文或资料即可完成，不访问外部账号。</p></div><span class="dot" style="--dot:var(--ok)">无需连接</span></div>`
+        : a.connectors.map((c) => {
+            const dotColor = c.status === '已连接' ? 'var(--ok)' : (c.status === '不可用' ? 'var(--off)' : 'var(--warn)');
+            const actionHtml = c.status === '未连接'
+              ? (canManage ? `<button type="button" class="btn-outline btn-sm" data-connect="${c.name}">去连接</button>` : `<span class="muted">联系管理员连接</span>`)
+              : '';
+            return `<div class="item-row"><div><b>${c.name}</b><p>${c.desc}</p></div><div class="item-right"><span class="dot" style="--dot:${dotColor}">${c.status}</span>${actionHtml}</div></div>`;
+          }).join('');
+
+      q('#tabPanel1').innerHTML = `
+        <div class="d-block">
+          <h3>已掌握的技能</h3>
+          <div class="skill-tags">${a.skills.map((s) => `<span class="${s.pinned ? 'pinned' : ''}">${s.pinned ? '常用 · ' : ''}${s.title}</span>`).join('')}</div>
+        </div>
+        <div class="d-block">
+          <div class="d-block-head">
+            <h3>关联知识库</h3>
+            ${(canManage && !isOrchestrator) ? `<button type="button" class="btn-outline btn-sm" id="toggleKbEdit">${editingKb ? '收起' : '调整绑定'}</button>` : ''}
+          </div>
+          ${kbRows}${kbEditorHtml}
+        </div>
+        <div class="d-block">
+          <h3>所需连接器</h3>
+          ${connRows}
+        </div>`;
+
+      if (q('#toggleKbEdit')) q('#toggleKbEdit').onclick = () => { editingKb = !editingKb; renderDossierContent(); };
+      if (q('#cancelKbBtn')) q('#cancelKbBtn').onclick = () => { editingKb = false; renderDossierContent(); };
+      if (q('#saveKbBtn')) q('#saveKbBtn').onclick = () => {
+        all('[data-kb-idx]').forEach((el) => { a.kbs[Number(el.dataset.kbIdx)].bound = el.checked; });
+        editingKb = false;
+        renderDossierContent();
+        showToast('已更新该员工的知识库精准绑定');
+      };
+      all('[data-connect]').forEach((btn) => {
+        btn.onclick = () => showToast(`发起「${btn.dataset.connect}」授权/配置流程`);
+      });
+
+      // Tab 3: 团队协作
+      const stages = a.code === 'orchestrator'
+        ? [[0, '拆解与汇总', a.bio], [a.partner.artId, '专项执行', a.partner.desc]]
+        : (a.partner
+          ? [[0, '拆解目标', '确认要解决的问题、门店范围和所需材料。'], [a.artId, '完成专项任务', a.bio], [a.partner.artId, '配合复核或跟进', a.partner.desc]]
+          : [[0, '拆解目标', '确认要解决的问题、门店范围和所需材料。'], [a.artId, '完成专项任务', a.bio]]);
+      q('#tabPanel2').innerHTML = `
+        <div class="d-block">
+          <h3>一次协作示例</h3>
+          ${stages.map((st, idx) => `<div class="step-row"><canvas data-step-canvas="${idx}"></canvas><div><b>${idx === 0 ? 'AI 经营总管家' : (st[0] === a.artId ? a.name : a.partner.name)}</b> <span class="muted">${st[1]}</span><p>${st[2]}</p></div></div>`).join('')}
+          <p class="muted" style="margin-top:12px;">总管家汇总成果交给你确认。实际分工取决于任务目标与可用权限。</p>
+        </div>`;
+      all('[data-step-canvas]').forEach((c, idx) => paintPortrait(c, stages[idx][0]));
+
+      // Tab 4: 权限与费用
+      const feeDesc = {
+        INCLUDED: '当前套餐已包含该员工使用权。具体执行仍按实际消耗计分，任务前可预览。',
+        TEMP_HIRE_ALLOWED: '支持按次临时雇佣。任务开始前展示费用，确认后才执行。',
+        DENIED: '当前套餐未包含该员工，仅可浏览档案，请联系管理员了解升级。'
+      }[a.access];
+      const activeTrusts = a.trusts.filter((t) => t.active);
+      const trustHtml = activeTrusts.length > 0
+        ? activeTrusts.map((t) => `<div class="item-row"><div><b>已自动信任：${t.label}</b><p>后续同类操作将免确认直接执行。</p></div>${canManage ? `<button type="button" class="btn-outline btn-sm" data-revoke="${t.id}">收回自动信任</button>` : `<span class="muted">仅管理员可收回</span>`}</div>`).join('')
+        : `<p class="muted">当前暂无自动信任项，所有受控动作均需人工确认。</p>`;
+      q('#tabPanel3').innerHTML = `
+        <div class="d-block"><h3>使用条件</h3><div class="item-row"><div><b>${stateLabels[a.access]}</b><p>${feeDesc}</p></div></div></div>
+        <div class="d-block"><h3>资料范围</h3><div class="item-row"><div><b>${a.connectorPolicy === 'NONE' ? '无外部连接器权限' : '受岗位权限上界约束'}</b><p>${a.auth}</p></div></div></div>
+        <div class="d-block"><h3>需要你决定的事</h3><div class="item-row"><div><b>人工确认红线</b><p>${a.limit}</p></div></div>${trustHtml}</div>`;
+      all('[data-revoke]').forEach((btn) => {
+        btn.onclick = () => {
+          const item = a.trusts.find((t) => t.id === btn.dataset.revoke);
+          if (item) item.active = false;
+          renderDossierContent();
+          showToast('已收回自动信任，下次执行前将重新请你确认');
+        };
+      });
+
+      // Footer 动态主按钮
+      if (a.access === 'DENIED') {
+        q('#dFootHint').textContent = '升级后即可通过总管家调用该员工';
+        q('#dFootAction').innerHTML = roleMode === 'boss'
+          ? `<button type="button" class="btn-primary" id="dMainBtn">升级套餐</button>`
+          : `<span class="muted">联系管理员升级</span>`;
+      } else {
+        q('#dFootHint').textContent = a.access === 'TEMP_HIRE_ALLOWED' ? '任务开始前确认费用，点击试用不会扣分' : '跳转工作台预填指令，不自动发送、不扣分';
+        const btnLabel = activeTab === 0 ? `试用「${curSkill.title}」示例` : '让总管家安排';
+        q('#dFootAction').innerHTML = `<button type="button" class="btn-primary" id="dMainBtn">${btnLabel}</button>`;
+      }
+      if (q('#dMainBtn')) {
+        q('#dMainBtn').onclick = () => {
+          if (a.access === 'DENIED') {
+            showToast('前往订阅中心升级套餐');
+          } else if (activeTab === 0) {
+            q('#dossierDialog').close();
+            showToast(`已跳 /workbench 预填「${curSkill.prompt}」并挂载技能胶囊`);
+          } else {
+            q('#dossierDialog').close();
+            showToast(`已跳 /workbench 预填「让总管家安排${a.name}」`);
+          }
+        };
+      }
+    }
+
+    // 自然眨眼微动效（严格遵循 prefers-reduced-motion，无调试按钮）
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let blinkTimer = null;
+    function eyelid(t) {
+      const ease = (v) => v * v * (3 - 2 * v);
+      if (t <= 0 || t >= 520) return 0;
+      if (t < 170) return ease(t / 170);
+      if (t <= 260) return 1;
+      return 1 - ease((t - 260) / 260);
+    }
+    function animateBlink(canvas, artId, wake = false) {
+      if (reducedMotion.matches) return;
+      const start = performance.now();
+      function frame(now) {
+        const dt = now - start;
+        const blink = eyelid(dt - (wake ? 140 : 0));
+        const lift = wake && dt < 560 ? Math.sin(Math.PI * Math.max(0, dt) / 560) ** 2 : 0;
+        paintPortrait(canvas, artId, blink, lift);
+        if (dt < 700) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }
+    function wakeHeaderPortrait(artId) { animateBlink(q('#dCanvas'), artId, true); }
+    function startBlinkLoop() {
+      clearInterval(blinkTimer);
+      if (reducedMotion.matches) return;
+      blinkTimer = setInterval(() => {
+        if (document.hidden || q('#dossierDialog').open) return;
+        const canvases = all('#teamGrid canvas');
+        if (!canvases.length) return;
+        const idx = Math.floor(Math.random() * canvases.length);
+        const card = canvases[idx].closest('.card');
+        const name = card?.querySelector('h3')?.textContent;
+        const found = agents.find((a) => a.name === name);
+        if (found) animateBlink(canvases[idx], found.artId, false);
+      }, 3600);
+    }
+
+    // 事件绑定
+    paintPortrait(q('#heroCanvas'), 0);
+    q('#openOrchestratorDossier').onclick = () => openDossier(agents[0], 0);
+    q('#enterWorkbench').onclick = () => showToast('进入 /workbench AI 经营总管家工作台');
+    q('#dClose').onclick = () => q('#dossierDialog').close();
+    q('#searchInput').oninput = renderGrid;
+    q('#resetFilter').onclick = () => { activeCat = '全部'; q('#searchInput').value = ''; renderCats(); renderGrid(); };
+    q('#adminPublishBtn').onclick = () => showToast('已发布新版本，商家端团队页与职业档案同步更新');
+    q('#showKbModalBtn').onclick = () => q('#kbModalDialog').showModal();
+    q('#kbModalCancel').onclick = () => q('#kbModalDialog').close();
+    q('#kbModalSave').onclick = () => { q('#kbModalDialog').close(); showToast('已按标准行业与业务分类保存知识库'); };
+    function switchKbModal(isAdmin) {
+      q('#kbViewAdmin').setAttribute('aria-pressed', isAdmin);
+      q('#kbViewMerchant').setAttribute('aria-pressed', !isAdmin);
+      q('#kbIndustryField').hidden = !isAdmin;
+      q('#kbNameInput').value = isAdmin ? '本地餐饮广告合规指南' : '滨江店接待与预约规范';
+      q('#kbScopeSelect').value = isAdmin ? 'compliance_legal' : 'service_faq';
+      q('#kbModalTip').textContent = isAdmin
+        ? '仅注册为「本地餐饮」的商家在官方库列表与员工档案中可见，避免无关行业库干扰。'
+        : '商家自建门店库统一选择标准业务分类（默认通用资料），自动与数字员工按岗检索匹配。';
+    }
+    q('#kbViewAdmin').onclick = () => switchKbModal(true);
+    q('#kbViewMerchant').onclick = () => switchKbModal(false);
+    q('#showImpactBtn').onclick = () => q('#impactDialog').showModal();
+    q('#impactCancel').onclick = () => q('#impactDialog').close();
+    q('#impactConfirm').onclick = () => { q('#impactDialog').close(); showToast('已同事务解除 2 位员工关联并禁用技能（零脏数据）'); };
+    q('#triggerEmptyBtn').onclick = () => {
+      q('#merchantView').hidden = false; q('#adminView').hidden = true;
+      q('#searchInput').value = '不存在的招式关键词'; renderGrid();
+    };
+    function setProtoMode(mode) {
+      q('#modeBoss').setAttribute('aria-pressed', mode === 'boss');
+      q('#modeOp').setAttribute('aria-pressed', mode === 'operator');
+      q('#modeAdmin').setAttribute('aria-pressed', mode === 'admin');
+      if (mode === 'admin') {
+        q('#merchantView').hidden = true; q('#adminView').hidden = false;
+      } else {
+        roleMode = mode;
+        q('#merchantView').hidden = false; q('#adminView').hidden = true;
+        q('#searchInput').value = '';
+        renderGrid();
+      }
+    }
+    q('#modeBoss').onclick = () => setProtoMode('boss');
+    q('#modeOp').onclick = () => setProtoMode('operator');
+    q('#modeAdmin').onclick = () => setProtoMode('admin');
+
+    renderCats();
+    renderGrid();
+  </script>
+</body>
+</html>

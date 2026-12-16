@@ -8,7 +8,7 @@ import {
   Text,
   TextInput,
 } from '@lingshu/ui';
-import { MessageSquarePlus, Search } from 'lucide-react';
+import { MessageSquarePlus, PanelLeft, Search } from 'lucide-react';
 import { useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
@@ -85,15 +85,31 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
           返回对话
         </Button>
       ) : null}
-      <Button type="button" variant="rail" size="md" onClick={props.onCreateNew}>
-        <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
-        新对话
-      </Button>
+      <div className="flex items-center gap-1">
+        <Button type="button" variant="rail" size="md" onClick={props.onCreateNew} className="min-w-0 flex-1">
+          <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
+          新对话
+        </Button>
+        {props.onCollapse ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="收起会话列表"
+            title="收起会话列表"
+            onClick={props.onCollapse}
+            className="hidden shrink-0 sm:inline-flex"
+          >
+            <PanelLeft className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
 
       <TextInput
         aria-label="搜索历史会话"
         prefixIcon={<Search className="size-4" />}
         controlSize="md"
+        className="workbench-rail-find"
         placeholder="搜索对话…"
         value={props.keyword}
         onChange={(e) => props.onKeywordChange(e.target.value)}

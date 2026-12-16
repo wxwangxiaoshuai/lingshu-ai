@@ -1,5 +1,7 @@
 import {
   AGENT_BUILTIN_TOOL_MAP,
+  AGENT_CONNECTOR_POLICY_MODE_LABELS,
+  AGENT_KB_POLICY_MODE_LABELS,
   type AdminTestRunMetricDto,
   type AdminTestSessionDto,
   type AgentBuiltinToolCode,
@@ -519,7 +521,16 @@ export function AgentTestRunTab({
                           .join('、')
                       : '无',
                 },
-                { key: 'connectors', label: '外部连接器', value: snapshot.allowExternalConnectors ? '允许' : '已关闭' },
+                {
+                  key: 'connectors',
+                  label: '连接器策略',
+                  value: AGENT_CONNECTOR_POLICY_MODE_LABELS[snapshot.connectorPolicy.mode],
+                },
+                {
+                  key: 'kbPolicy',
+                  label: '知识库策略',
+                  value: AGENT_KB_POLICY_MODE_LABELS[snapshot.kbPolicy.mode],
+                },
                 {
                   key: 'limits',
                   label: '最大步数 / 积分',

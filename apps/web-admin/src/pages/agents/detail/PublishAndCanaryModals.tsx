@@ -1,5 +1,7 @@
-import type {
-  AgentPresetDto,
+import {
+  AGENT_CONNECTOR_POLICY_MODE_LABELS,
+  AGENT_KB_POLICY_MODE_LABELS,
+  type AgentPresetDto,
   AgentPresetVersionDto,
   ChatRoutingProfileSummaryDto,
 } from '@lingshu/shared';
@@ -218,8 +220,11 @@ function buildPublishChangeSummary(
   if (addedTools > 0 || removedTools > 0) {
     items.push(`工具调整（+${addedTools} / -${removedTools}）`);
   }
-  if (published.allowExternalConnectors !== target.allowExternalConnectors) {
-    items.push(target.allowExternalConnectors ? '已开启外部连接器' : '已关闭外部连接器');
+  if (JSON.stringify(published.connectorPolicy) !== JSON.stringify(target.connectorPolicy)) {
+    items.push(`连接器策略已调整为「${AGENT_CONNECTOR_POLICY_MODE_LABELS[target.connectorPolicy.mode]}」`);
+  }
+  if (JSON.stringify(published.kbPolicy) !== JSON.stringify(target.kbPolicy)) {
+    items.push(`知识库策略已调整为「${AGENT_KB_POLICY_MODE_LABELS[target.kbPolicy.mode]}」`);
   }
   if (JSON.stringify(published.harnessPolicy ?? {}) !== JSON.stringify(target.harnessPolicy ?? {})) {
     items.push('运行护栏参数已调整');

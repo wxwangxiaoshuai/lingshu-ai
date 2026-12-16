@@ -1,19 +1,28 @@
-import { AssetIconPicker } from '@lingshu/ui';
-import type { ConnectorDto } from '@lingshu/shared';
 import {
+  MERCHANT_VISIBLE_SKILL_CATEGORIES,
+  SKILL_CATEGORY_LABELS,
+  TENANT_AGENT_PINNED_SKILL_MAX,
+  type ConnectorDto,
+  type MerchantAgentTeamItemDto,
+  type MerchantSkillCategory,
+} from '@lingshu/shared';
+import {
+  AssetIconPicker,
   Button,
   Checkbox,
-  ModalFormFooter,
-  Modal,
   FormField,
   InlineCallout,
+  Modal,
+  ModalFormFooter,
+  SelectInput,
   StatusBadge,
+  Switch,
   Text,
   Textarea,
   TextInput,
   toast,
 } from '@lingshu/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
 import { canUserConnectConnector, isConnectorReady } from './connector-permissions';
 
@@ -21,30 +30,40 @@ interface TenantSkillModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly editingSkill: AgentSkillItemDto | null;
+  readonly presets: readonly MerchantAgentTeamItemDto[];
   readonly connectors: readonly ConnectorDto[];
   readonly canManageConnectors?: boolean;
   readonly onSaved: () => void;
   readonly onJumpConnector?: (connectorId: string) => void;
 }
 
-/** 租户自建 Skill 2.0 极简 4 项表单弹窗（Modal lg，不暴露底层 skillCode） */
+/** 租户自建 Skill 弹窗（含 6 类纯中文业务分类、归属数字员工多选与常用招式置顶上限 2 席） */
 export function TenantSkillModal({
   open,
   onOpenChange,
   editingSkill,
+  presets,
   connectors,
   canManageConnectors = false,
   onSaved,
   onJumpConnector,
 }: TenantSkillModalProps) {
   const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<MerchantSkillCategory>('general');
   const [icon, setIcon] = useState('document');
   const [iconBusy, setIconBusy] = useState(false);
   const [summary, setSummary] = useState('');
   const [content, setContent] = useState('');
   const [selectedSlugs, setSelectedSlugs] = useState<readonly string[]>([]);
+  const [assignedAgentCodes, setAssignedAgentCodes] = useState<readonly string[]>([]);
+  const [pinnedAgentCodes, setPinnedAgentCodes] = useState<readonly string[]>([]);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const specialistPresets = useMemo(
+    () => presets.filter((p) => p.interactionMode !== 'orchestrator_hub'),
+    [presets],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -53,14 +72,24 @@ export function TenantSkillModal({
     setErrorMsg(null);
     if (editingSkill) {
       setTitle(editingSkill.title);
+      setCategory(
+        editingSkill.category && editingSkill.category !== 'system_ops'
+          ? editingSkill.category
+          : 'general',
+      );
       setSummary(editingSkill.summary);
       setContent(editingSkill.content ?? '');
       setSelectedSlugs(editingSkill.requiredConnectors ?? []);
+      setAssignedAgentCodes(editingSkill.assignedAgentCodes ?? []);
+      setPinnedAgentCodes(editingSkill.pinnedAgentCodes ?? []);
     } else {
       setTitle('');
+      setCategory('general');
       setSummary('');
       setContent('');
       setSelectedSlugs([]);
+      setAssignedAgentCodes([]);
+      setPinnedAgentCodes([]);
     }
   }, [open, editingSkill]);
 
@@ -73,6 +102,24 @@ export function TenantSkillModal({
     });
   };
 
+  const toggleAssignedAgent = (agentCode: string, checked: boolean) => {
+    setAssignedAgentCodes((prev) =>
+      checked ? (prev.includes(agentCode) ? prev : [...prev, agentCode]) : prev.filter((c) => c !== agentCode),
+    );
+    if (!checked) {
+      setPinnedAgentCodes((prev) => prev.filter((c) => c !== agentCode));
+    }
+  };
+
+  const togglePinnedAgent = (agentCode: string, checked: boolean) => {
+    if (checked && !assignedAgentCodes.includes(agentCode)) {
+      setAssignedAgentCodes((prev) => [...prev, agentCode]);
+    }
+    setPinnedAgentCodes((prev) =>
+      checked ? (prev.includes(agentCode) ? prev : [...prev, agentCode]) : prev.filter((c) => c !== agentCode),
+    );
+  };
+
   const handleSubmit = async () => {
     if (!title.trim() || !summary.trim() || !content.trim()) {
       setErrorMsg('请完整填写技能名称、触发场景与操作指令。');
@@ -83,22 +130,28 @@ export function TenantSkillModal({
     try {
       if (editingSkill) {
         await merchantAgentApi.updateSkill(editingSkill.id, {
+          category,
           title: title.trim(),
           icon,
           summary: summary.trim(),
           content: content.trim(),
           requiredConnectors: selectedSlugs,
+          assignedAgentCodes,
+          pinnedAgentCodes,
         });
         toast.success('技能已更新');
       } else {
         const autoSkillCode = `skill_${Date.now().toString(36)}`;
         await merchantAgentApi.createSkill({
           skillCode: autoSkillCode,
+          category,
           title: title.trim(),
           icon,
           summary: summary.trim(),
           content: content.trim(),
           requiredConnectors: selectedSlugs,
+          assignedAgentCodes,
+          pinnedAgentCodes,
           enabled: true,
         });
         toast.success('门店自建技能已创建');
@@ -118,7 +171,7 @@ export function TenantSkillModal({
       onOpenChange={onOpenChange}
       size="lg"
       title={editingSkill ? '编辑门店技能' : '新建门店技能'}
-      description="用自然语言沉淀门店专属工作流，数字员工会在匹配场景下自动调用。"
+      description="用自然语言沉淀门店专属工作流，并指定归属的数字员工与常用招式置顶。"
       footer={
         <ModalFormFooter
           onCancel={() => onOpenChange(false)}
@@ -132,16 +185,31 @@ export function TenantSkillModal({
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
         <AssetIconPicker value={icon} fallback="document" onChange={setIcon} onBusy={setIconBusy} />
-        <FormField id="tenant-skill-title" label="技能名称">
-          {(control) => (
-            <TextInput
-              {...control}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：周末促销活动复盘"
-            />
-          )}
-        </FormField>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField id="tenant-skill-title" label="技能名称">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="例如：周末促销活动复盘"
+              />
+            )}
+          </FormField>
+          <FormField id="tenant-skill-category" label="技能分类">
+            {(control) => (
+              <SelectInput
+                id={control.id}
+                value={category}
+                options={MERCHANT_VISIBLE_SKILL_CATEGORIES.map((code) => ({
+                  value: code,
+                  label: SKILL_CATEGORY_LABELS[code],
+                }))}
+                onValueChange={(v) => setCategory(v as MerchantSkillCategory)}
+              />
+            )}
+          </FormField>
+        </div>
 
         <FormField id="tenant-skill-summary" label="触发场景">
           {(control) => (
@@ -165,6 +233,46 @@ export function TenantSkillModal({
             />
           )}
         </FormField>
+
+        {specialistPresets.length > 0 ? (
+          <FormField
+            label="归属数字员工与常用招式置顶（可选）"
+            description={`归属后该员工可调用此技能；开启置顶将优先展示在员工卡片与档案首位（每位员工最多置顶 ${TENANT_AGENT_PINNED_SKILL_MAX} 个私有招式；总管家默认全局可用）。`}
+          >
+            {() => (
+              <div className="space-y-2">
+                {specialistPresets.map((agent) => {
+                  const isAssigned = assignedAgentCodes.includes(agent.agentCode);
+                  const isPinned = pinnedAgentCodes.includes(agent.agentCode);
+                  const currentPinnedCount = (agent.featuredSkills ?? []).filter(
+                    (s) => s.isPinned && s.skillCode !== editingSkill?.skillCode,
+                  ).length;
+                  const usedAfter = currentPinnedCount + (isPinned ? 1 : 0);
+                  return (
+                    <div key={agent.agentCode} className="flex items-center justify-between gap-3">
+                      <Checkbox
+                        checked={isAssigned}
+                        onCheckedChange={(v) => toggleAssignedAgent(agent.agentCode, v === true)}
+                        label={agent.name}
+                      />
+                      <div className="flex items-center gap-2">
+                        <Text size="label" tone="muted" mono>
+                          置顶 {usedAfter}/{TENANT_AGENT_PINNED_SKILL_MAX}
+                        </Text>
+                        <Switch
+                          checked={isPinned}
+                          disabled={!isAssigned}
+                          aria-label={`将技能置顶到 ${agent.name} 常用招式`}
+                          onCheckedChange={(v) => togglePinnedAgent(agent.agentCode, v)}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </FormField>
+        ) : null}
 
         <FormField label="需联动的连接器（可选）" description="勾选该技能执行时需要访问的外部系统。">
           {() =>

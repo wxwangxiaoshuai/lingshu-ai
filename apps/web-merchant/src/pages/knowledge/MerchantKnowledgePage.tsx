@@ -47,7 +47,18 @@ export function MerchantKnowledgePage() {
   const [editingKb, setEditingKb] = useState<MerchantKbDto | null>(null);
   const [deletingKb, setDeletingKb] = useState<MerchantKbDto | null>(null);
   const [unmountingKb, setUnmountingKb] = useState<MerchantKbDto | null>(null);
+  const [kbRefNames, setKbRefNames] = useState<readonly string[]>([]);
   const [busyAction, setBusyAction] = useState(false);
+
+  const loadKbRefs = async (kbId: MerchantKbDto['id']) => {
+    setKbRefNames([]);
+    try {
+      const refs = await merchantKbApi.getKbReferences(kbId);
+      setKbRefNames(refs.affectedAgents.map((a) => a.agentName));
+    } catch {
+      setKbRefNames([]);
+    }
+  };
   const [sandboxPresetQuery, setSandboxPresetQuery] = useState<string | undefined>(undefined);
 
   const roleCtx: KbRoleContext = useMemo(
@@ -88,6 +99,16 @@ export function MerchantKnowledgePage() {
   const openCreateModal = () => {
     setEditingKb(null);
     setFormOpen(true);
+  };
+
+  const requestDeleteKb = (kb: MerchantKbDto) => {
+    setDeletingKb(kb);
+    void loadKbRefs(kb.id);
+  };
+
+  const requestUnmountKb = (kb: MerchantKbDto) => {
+    setUnmountingKb(kb);
+    void loadKbRefs(kb.id);
   };
 
   const handleDeleteKb = async () => {
@@ -226,13 +247,13 @@ export function MerchantKnowledgePage() {
                       >
                         编辑信息
                       </Button>
-                      <Button type="button" variant="danger-outline" size="sm" onClick={() => setDeletingKb(selectedKb)}>
+                      <Button type="button" variant="danger-outline" size="sm" onClick={() => requestDeleteKb(selectedKb)}>
                         删除知识库
                       </Button>
                     </>
                   ) : null}
                   {mountedIds.has(selectedKb.id) && canMountPlatformCatalog(roleCtx.role) ? (
-                    <Button type="button" variant="danger-outline" size="sm" onClick={() => setUnmountingKb(selectedKb)}>
+                    <Button type="button" variant="danger-outline" size="sm" onClick={() => requestUnmountKb(selectedKb)}>
                       取消挂载
                     </Button>
                   ) : null}
@@ -279,8 +300,8 @@ export function MerchantKnowledgePage() {
                 setEditingKb(kb);
                 setFormOpen(true);
               }}
-              onDelete={setDeletingKb}
-              onUnmount={setUnmountingKb}
+              onDelete={requestDeleteKb}
+              onUnmount={requestUnmountKb}
             />
           )
         ) : activeTab === 'platform' ? (
@@ -327,12 +348,19 @@ export function MerchantKnowledgePage() {
       <AlertDialog
         open={Boolean(deletingKb)}
         onOpenChange={(open) => {
-          if (!open) setDeletingKb(null);
+          if (!open) {
+            setDeletingKb(null);
+            setKbRefNames([]);
+          }
         }}
         tone="danger"
         title="确认删除知识库"
-        description={`删除《${deletingKb?.name ?? ''}》后，库内全部文档与切片索引将一并移除且不可恢复。`}
-        confirmLabel="确认删除"
+        description={
+          kbRefNames.length > 0
+            ? `知识库《${deletingKb?.name ?? ''}》当前被 ${kbRefNames.join('、')} 精准绑定。删除后将自动解除绑定并回退默认知识库策略，全部文档与切片索引将一并移除且不可恢复。`
+            : `删除《${deletingKb?.name ?? ''}》后，库内全部文档与切片索引将一并移除且不可恢复。`
+        }
+        confirmLabel={kbRefNames.length > 0 ? '解除绑定并删除' : '确认删除'}
         loading={busyAction}
         onConfirm={() => void handleDeleteKb()}
       />
@@ -340,11 +368,18 @@ export function MerchantKnowledgePage() {
       <AlertDialog
         open={Boolean(unmountingKb)}
         onOpenChange={(open) => {
-          if (!open) setUnmountingKb(null);
+          if (!open) {
+            setUnmountingKb(null);
+            setKbRefNames([]);
+          }
         }}
         title="确认取消挂载平台行业库"
-        description={`取消挂载《${unmountingKb?.name ?? ''}》后，数字员工将不再检索该官方行业库；后续可随时重新挂载。`}
-        confirmLabel="取消挂载"
+        description={
+          kbRefNames.length > 0
+            ? `官方行业库《${unmountingKb?.name ?? ''}》当前被 ${kbRefNames.join('、')} 精准绑定。取消挂载后将自动解除绑定并回退默认策略，后续可随时重新挂载。`
+            : `取消挂载《${unmountingKb?.name ?? ''}》后，数字员工将不再检索该官方行业库；后续可随时重新挂载。`
+        }
+        confirmLabel={kbRefNames.length > 0 ? '解除绑定并取消挂载' : '取消挂载'}
         loading={busyAction}
         onConfirm={() => void handleUnmountPlatform()}
       />

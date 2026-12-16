@@ -3,6 +3,7 @@ import {
   PLATFORM_TENANT_ID,
   type ConnectorAuthScope,
   type ConnectorAuthType,
+  type ConnectorCapabilityCategory,
   type ConnectorId,
   type ConnectorInstallId,
   type ConnectorOwnerScope,
@@ -28,7 +29,7 @@ export interface CreateConnectorInput {
   readonly name: string;
   readonly description?: string;
   readonly icon?: string | null;
-  readonly category?: string;
+  readonly category?: ConnectorCapabilityCategory;
   readonly transportType: ConnectorTransportType;
   readonly endpointConfig: Record<string, unknown>;
   readonly authScope: ConnectorAuthScope;
@@ -44,7 +45,7 @@ export interface UpdateConnectorInput {
   readonly name?: string;
   readonly description?: string;
   readonly icon?: string | null;
-  readonly category?: string;
+  readonly category?: ConnectorCapabilityCategory;
   readonly endpointConfig?: Record<string, unknown>;
   readonly authScope?: ConnectorAuthScope;
   readonly authType?: ConnectorAuthType;
@@ -178,7 +179,7 @@ export const capabilityConnectorRepository = {
         name: input.name,
         description: input.description ?? '',
         icon: input.icon ?? null,
-        category: input.category ?? 'GENERAL',
+        category: input.category ?? 'office_general',
         transportType: input.transportType,
         endpointConfig: input.endpointConfig,
         authScope: input.authScope,

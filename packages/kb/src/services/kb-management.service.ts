@@ -8,6 +8,9 @@ import {
   KB_FILE_SCENES,
   PLATFORM_TENANT_ID,
   SYSTEM_ROUTING_PROFILE_KEYS,
+  TenantIndustrySchema,
+  type AdminKbReferenceCheckDto,
+  type AgentReferenceCheckDto,
   type CreateKbBody,
   type CreateKbDocumentBody,
   type CreateKbQaBatchBody,
@@ -33,9 +36,12 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import {
+  agentPresetRepository,
   auditRepository,
   kbDocumentRepository,
   kbRepository,
+  tenantAgentBindingRepository,
+  tenantRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type KbDocumentRow,
@@ -167,7 +173,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           description: body.description ?? null,
           scope,
           icon: body.icon ?? null,
-          bizScope: body.bizScope ?? null,
+          bizScope: body.bizScope ?? 'general',
           status: 'ACTIVE',
           metadataJson: body.metadata ?? {},
           embeddingModelKey: body.embeddingModelKey ?? 'embedding.default',
@@ -205,6 +211,10 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
         if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
         assertCanWriteKb(ctx, kb);
+        // 归档知识库时同事务原子剔除员工精准绑定，防止残留脏引用
+        if (body.status === 'ARCHIVED') {
+          await tenantAgentBindingRepository.removeKbIdReferences(tx, ctx.tenantId, kbId, ctx.userId);
+        }
         const updated = await kbRepository.update(tx, ctx.tenantId, kbId, {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined ? { description: body.description } : {}),
@@ -217,11 +227,31 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
+    /** 商家端只读预检：查询本租户下有哪些数字员工精准绑定了指定知识库 */
+    async getMerchantKbReferences(ctx: TenantContext, kbId: KbId): Promise<AgentReferenceCheckDto> {
+      const [agentCodes, presets] = await Promise.all([
+        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          tenantAgentBindingRepository.listAgentCodesReferencingKb(tx, ctx.tenantId, kbId),
+        ),
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          agentPresetRepository.listPresetsPlatform(tx, {}),
+        ),
+      ]);
+      const nameMap = new Map(presets.map((p) => [p.agentCode, p.name]));
+      return {
+        affectedAgents: agentCodes.map((agentCode) => ({
+          agentCode,
+          agentName: nameMap.get(agentCode) ?? agentCode,
+        })),
+      };
+    },
+
     async deleteMerchantKb(ctx: TenantContext, kbId: KbId): Promise<void> {
       await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
         if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
         assertCanWriteKb(ctx, kb);
+        await tenantAgentBindingRepository.removeKbIdReferences(tx, ctx.tenantId, kbId, ctx.userId);
         await kbRepository.softDelete(tx, ctx.tenantId, kbId);
       });
       const cleanupPayload: KbCleanupDeletedJobPayload = { tenantId: ctx.tenantId, kbId };
@@ -236,14 +266,20 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
     },
 
     async listPlatformCatalog(ctx: TenantContext): Promise<Array<KnowledgeBaseRow & { mounted: boolean }>> {
-      const [published, mountedIds] = await Promise.all([
-        withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
-          kbRepository.listByTenant(tx, PLATFORM_TENANT_ID, { scope: 'PLATFORM_SHARED', status: 'PUBLISHED' }),
-        ),
-        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+      const { tenantIndustry, mountedIds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const [tenant, mounted] = await Promise.all([
+          tenantRepository.findById(tx, ctx.tenantId),
           kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
-        ),
-      ]);
+        ]);
+        return { tenantIndustry: tenant?.industry ?? null, mountedIds: mounted };
+      });
+      const parsedIndustry = TenantIndustrySchema.safeParse(tenantIndustry);
+      const published = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+        kbRepository.listPlatformKbsForTenant(tx, PLATFORM_TENANT_ID, {
+          tenantIndustry: parsedIndustry.success ? parsedIndustry.data : null,
+          mountedKbIds: mountedIds,
+        }),
+      );
       const mountedSet = new Set<string>(mountedIds);
       return published.map((kb) => ({ ...kb, mounted: mountedSet.has(kb.id) }));
     },
@@ -258,22 +294,34 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       if (!platformKb || platformKb.scope !== 'PLATFORM_SHARED' || platformKb.status !== 'PUBLISHED') {
         throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '目标平台官方知识库不存在或尚未发布' });
       }
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        kbRepository.mountPlatformKb(tx, ctx.tenantId, {
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        if (platformKb.industry !== null) {
+          const tenant = await tenantRepository.findById(tx, ctx.tenantId);
+          const tenantIndustry = tenant?.industry ?? null;
+          if (
+            !tenantIndustry ||
+            tenantIndustry === 'general' ||
+            platformKb.industry !== tenantIndustry
+          ) {
+            throw AppError.forbidden('当前企业行业无权挂载该行业专属官方知识库');
+          }
+        }
+        await kbRepository.mountPlatformKb(tx, ctx.tenantId, {
           id: IdFactory.kbMount(),
           kbId,
           mountedBy: ctx.userId,
-        }),
-      );
+        });
+      });
     },
 
     async unmountPlatformKb(ctx: TenantContext, kbId: KbId): Promise<void> {
       if (ctx.role !== 'tenant_owner') {
         throw AppError.forbidden('仅企业老板（tenant_owner）可挂载或卸载平台官方行业知识库');
       }
-      await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        kbRepository.unmountPlatformKb(tx, ctx.tenantId, kbId),
-      );
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        await tenantAgentBindingRepository.removeKbIdReferences(tx, ctx.tenantId, kbId, ctx.userId);
+        await kbRepository.unmountPlatformKb(tx, ctx.tenantId, kbId);
+      });
     },
 
     async submitDocument(ctx: TenantContext, kbId: KbId, body: CreateKbDocumentBody): Promise<KbDocumentRow> {
@@ -894,7 +942,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           description: body.description ?? null,
           scope: 'PLATFORM_SHARED',
           icon: body.icon ?? null,
-          bizScope: body.bizScope ?? null,
+          industry: body.industry ?? null,
+          bizScope: body.bizScope ?? 'general',
           status: 'ACTIVE',
           metadataJson: body.metadata ?? {},
           embeddingModelKey: body.embeddingModelKey ?? 'embedding.default',
@@ -914,12 +963,28 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
+    /** 管理端只读预检：查询引用该平台官方库的员工预设与跨租户绑定数量 */
+    async getPlatformKbReferencesAdmin(kbId: KbId): Promise<AdminKbReferenceCheckDto> {
+      return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const [affectedPresets, affectedTenantBindingCount] = await Promise.all([
+          agentPresetRepository.listPresetsReferencingPlatformKbPlatform(tx, kbId),
+          tenantAgentBindingRepository.countTenantsReferencingKbPlatform(tx, kbId),
+        ]);
+        return { affectedPresets, affectedTenantBindingCount };
+      });
+    },
+
     async updatePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId }, kbId: KbId, body: UpdateKbBody) {
       return withPlatformAdminTransaction(deps.db, async (tx) => {
+        if (body.status === 'ARCHIVED') {
+          await agentPresetRepository.removePlatformKbFromVersionsPlatform(tx, kbId);
+          await tenantAgentBindingRepository.removeKbIdReferencesPlatform(tx, kbId);
+        }
         const updated = await kbRepository.update(tx, PLATFORM_TENANT_ID, kbId, {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined ? { description: body.description } : {}),
           ...(body.icon !== undefined ? { icon: body.icon } : {}),
+          ...(body.industry !== undefined ? { industry: body.industry } : {}),
           ...(body.bizScope !== undefined ? { bizScope: body.bizScope } : {}),
           ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
           ...(body.status !== undefined ? { status: body.status } : {}),
@@ -932,7 +997,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           targetType: 'knowledge_base',
           targetId: kbId,
           traceId: actor.traceId,
-          afterSnapshot: { status: updated.status, name: updated.name },
+          afterSnapshot: { status: updated.status, name: updated.name, industry: updated.industry },
         });
         return updated;
       });
@@ -948,6 +1013,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         if (existing.status === 'PUBLISHED') {
           throw AppError.conflict('已发布的平台行业库请先归档下线后再删除');
         }
+        await agentPresetRepository.removePlatformKbFromVersionsPlatform(tx, kbId);
+        await tenantAgentBindingRepository.removeKbIdReferencesPlatform(tx, kbId);
         await kbRepository.softDeletePlatformMountsByKbPlatform(tx, kbId);
         await kbRepository.softDelete(tx, PLATFORM_TENANT_ID, kbId);
         await auditRepository.append(tx, {

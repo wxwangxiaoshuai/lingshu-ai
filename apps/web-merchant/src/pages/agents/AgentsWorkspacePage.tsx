@@ -123,12 +123,15 @@ export function AgentsWorkspacePage() {
               skills={skills}
               connectors={connectors}
               canViewBilling={canViewBilling}
+              onJumpConnector={handleJumpConnector}
+              onRefresh={() => void loadAll()}
             />
           )
         ) : activeTab === 'skills' ? (
           <SkillsLibraryTab
             layout={skillLayout}
             onLayoutChange={setSkillLayout}
+            presets={presets}
             skills={skills}
             connectors={connectors}
             canManageSkills={canManageSkills}

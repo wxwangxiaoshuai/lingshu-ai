@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>数字员工四元能力闭环与职业档案升级 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块与接口</a>
+        <a href="#sec-code">变更文件与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">数字员工四元能力闭环与职业档案升级</h1>
+          <p class="hero-lead">以四组统一标准分类字典为基座，打通「数字员工 × 技能 × 连接器 × 知识库」四元能力闭环，彻底修复 3 项 P0 运行时越权与委派断链缺陷，并交付双端真数据配置与 4 Tab 固定视口职业档案。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="数字员工四元能力与运行时交集架构示意图">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="16" y="66" width="142" height="88" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="87" y="96" text-anchor="middle" fill="var(--doc-text)" font-size="14" font-weight="600">数字员工</text>
+              <text x="87" y="116" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.75">岗位定位 · 协作白名单</text>
+              <text x="87" y="134" text-anchor="middle" fill="var(--doc-brand)" font-size="11">安全边界上界</text>
+
+              <rect x="208" y="14" width="152" height="56" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.5" opacity="0.85"/>
+              <text x="284" y="37" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">技能 (Skill)</text>
+              <text x="284" y="56" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.72">SOP + 交付示例 + 试用指令</text>
+
+              <rect x="208" y="82" width="152" height="56" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="284" y="105" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">连接器 (Connector)</text>
+              <text x="284" y="124" text-anchor="middle" fill="var(--doc-brand)" font-size="11">NONE / ALL / ALLOWLIST</text>
+
+              <rect x="208" y="150" width="152" height="56" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.5" opacity="0.85"/>
+              <text x="284" y="173" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">知识库 (KB)</text>
+              <text x="284" y="192" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.72">行业隔离 + 租户精准绑定</text>
+
+              <rect x="404" y="42" width="140" height="136" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2" stroke-dasharray="5 3"/>
+              <text x="474" y="74" text-anchor="middle" fill="var(--doc-brand)" font-size="13" font-weight="600">Runtime 护栏</text>
+              <text x="474" y="98" text-anchor="middle" fill="var(--doc-text)" font-size="11">连接器三方交集</text>
+              <text x="474" y="118" text-anchor="middle" fill="var(--doc-text)" font-size="11">技能白名单 &amp; 隔离</text>
+              <text x="474" y="138" text-anchor="middle" fill="var(--doc-text)" font-size="11">委派透传保留工具</text>
+              <text x="474" y="158" text-anchor="middle" fill="var(--doc-text)" font-size="11">分岗精准检索</text>
+
+              <line x1="158" y1="92" x2="204" y2="46" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+              <line x1="158" y1="110" x2="204" y2="110" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+              <line x1="158" y1="128" x2="204" y2="174" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+              <line x1="360" y1="42" x2="400" y2="86" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+              <line x1="360" y1="110" x2="400" y2="110" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+              <line x1="360" y1="178" x2="400" y2="136" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+            </svg>
+          </div>
+          <figcaption>四元能力分层模型与运行时四重安全护栏</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>先能力、后员工与单源真值</strong>：在 <code>@lingshu/shared</code> 统一定义职责（6 类）、技能（7 类，含仅管理端可见并默认绑定总管家的 <code>system_ops</code>）、连接器能力（7 类）与知识库业务（6+1 类）四组中文标准字典；严禁向界面暴露英文枚举或裸内部 ID，严禁伪造未实现的外部连接器。</li>
+            <li><strong>MVP 最小增量与四重隔离</strong>：仅新增 1 张租户级绑定表 <code>tenant_agent_bindings</code>（启用 <code>FORCE RLS</code>，配合 <code>createTenantScope</code> 与 GIN 索引），其余能力平滑增量扩展至既有表；严格零物理外键、零新增 RBAC 权限码。</li>
+            <li><strong>总管家系统级中枢硬锁定</strong>：<code>orchestrator</code> 锁定 <code>kbPolicy=ALL</code>、<code>connectorPolicy=ALL</code>、<code>boundSkillCodes=null</code>，商家端不可收窄或绑定，独占承接 <code>system_ops</code> 系统操作技能（执行时仍受用户 RBAC 与 HITL 红线约束）。</li>
+            <li><strong>防脏数据零残留</strong>：禁用/删除/卸载任何被引用技能、知识库或连接器前先只读预检，确认后后端同事务原子剔除关联与置顶记录。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨子系统依赖与四元能力闭环架构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 四元能力闭环整体架构
+    subgraph Shared["@lingshu/shared (契约真源)"]
+        DICT["四组标准分类字典 · 策略 Schema · 职业档案 DTO"]
+    end
+    subgraph DB["@lingshu/db (Migration 0036 + 仓储 + 幂等 Seed)"]
+        SCHEMA["agent_preset_versions / agent_skills / knowledge_bases 增量扩展&lt;br/&gt;新增 tenant_agent_bindings (FORCE RLS + GIN)"]
+        SEED["11 官方员工差异化 Seed + 轻量真实官方技能 Seed"]
+    end
+    subgraph RT["agent-runtime + capability-hub + agent-worker"]
+        P01["P0-1: connectorPolicy 三方交集阻断越权"]
+        P02["P0-2: selectedSkillCodes 不收窄 + skill_load 白名单与 system_ops 隔离"]
+        P03["P0-3: delegate_to_agent 透传上下文 + 保留专项工具 + 分岗 kb_search"]
+    end
+    subgraph API["apps/api (BFF &amp; Control Plane)"]
+        DOSSIER["团队名录 &amp; 4 Tab 档案聚合 (≤4次DB往返)&lt;br/&gt;租户绑定写接口 · 官方库行业隔离 · 防脏预检/原子清理"]
+    end
+    subgraph UI["@lingshu/ui + web-merchant + web-admin"]
+        COMP["AgentMechaAvatar (自然眨眼/唤醒/抬头) · AgentDossierModal (4 Tab 固定视口)"]
+        PAGES["商家端 /agents + /workbench 预填 + 管理端四元装配工作台"]
+    end
+    Shared --&gt; DB &amp; RT &amp; API &amp; UI
+    DB --&gt; RT &amp; API
+    API --&gt; PAGES
+    COMP --&gt; PAGES</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>遵循零物理外键铁律（逻辑外键均建索引，迁移脚本含全量中文 <code>COMMENT</code>）。遵循零兼容零技术债原则：Migration <code>0036</code> 先回填 <code>connector_policy</code> 并直接 <code>DROP COLUMN IF EXISTS allow_external_connectors</code>，同步一次性清洗旧分类与非标准 <code>biz_scope</code>，应用层零兼容逻辑。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>四元能力核心实体与租户绑定表 ER 关系（逻辑外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 四元能力数据库结构关系
+    agent_presets {
+        text id PK "主键"
+        text agent_code UK "员工编码"
+        text category "6类标准职责分类"
+        boolean is_protected "总管家硬锁定标记"
+        text interaction_mode "交互模式"
+    }
+    agent_preset_versions {
+        text id PK "版本主键"
+        text agent_code FK "逻辑关联员工编码"
+        jsonb featured_skill_codes "新增: Top 3-4 精选招式"
+        jsonb connector_policy "新增: NONE/ALL/ALLOWLIST"
+        jsonb kb_policy "新增: NONE/ALL/SCOPED"
+        jsonb profile_guide "新增: 开始前需要什么摘要"
+        jsonb bound_skill_codes "官方技能白名单(null=自动发现)"
+    }
+    agent_skills {
+        text id PK "技能主键"
+        text tenant_id FK "租户ID(tn_platform或租户)"
+        text skill_code "技能编码"
+        text category "新增: 7类标准分类(含system_ops)"
+        text sample_output_title "新增: 交付示例标题"
+        text sample_output_content "新增: 交付示例正文"
+        text starter_prompt "新增: 一键试用指令"
+    }
+    knowledge_bases {
+        text id PK "知识库主键"
+        text tenant_id FK "租户ID"
+        text scope "TENANT_GLOBAL/STORE_SCOPED/PLATFORM_SHARED"
+        text industry "新增: 官方库所属行业(null=全行业通用)"
+        text biz_scope "6+1标准业务分类"
+    }
+    tenant_agent_bindings {
+        text id PK "新增表主键(abind_*)"
+        text tenant_id UK "强制RLS租户隔离列"
+        text agent_code UK "逻辑关联员工编码"
+        jsonb bound_kb_ids "GIN索引: 商家精准绑定KB"
+        jsonb assigned_skill_codes "GIN索引: 归属门店私有技能"
+        jsonb pinned_skill_codes "置顶常用招式(上限2席)"
+    }
+    agent_presets ||--o{ agent_preset_versions : "版本历史(逻辑关联)"
+    agent_presets ||--o{ tenant_agent_bindings : "按租户个性化绑定(逻辑关联)"
+    tenant_agent_bindings }o--o{ agent_skills : "归属与置顶私有技能(逻辑关联)"
+    tenant_agent_bindings }o--o{ knowledge_bases : "精准限定知识库(逻辑关联)"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与防脏事务</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>职业档案试用预填 → 总管家委派专项员工安全执行闭环</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 档案试用与总管家安全委派时序
+    participant U as 商家用户
+    participant FE as 商家端 (/agents &amp; /workbench)
+    participant API as apps/api 档案服务
+    participant RT as agent-worker 运行时
+    participant DB as PostgreSQL (RLS)
+
+    U-&gt;&gt;FE: 点击员工卡片 / 查看档案
+    FE-&gt;&gt;API: GET /merchant/agent/presets/:agentCode/dossier
+    API-&gt;&gt;DB: 批量查询 (≤4 次 DB 往返，过滤 system_ops 与异行业官方库)
+    API--&gt;&gt;FE: 4 Tab 真数据聚合 DTO
+    U-&gt;&gt;FE: Tab 1 点击「试用『XX』示例」
+    FE-&gt;&gt;FE: 跳 /workbench 一次性注入 prefillPrompt + prefillSkillCodes 后清空 state
+    U-&gt;&gt;RT: 确认发送任务
+    RT-&gt;&gt;RT: 总管家首轮直载 selectedSkillCodes 且不收窄自动发现 (P0-2)
+    RT-&gt;&gt;RT: delegate_to_agent 透传 selectedSkillCodes / selectedConnectorIds (P0-3)
+    RT-&gt;&gt;RT: 专项员工保留自身 allowedTools，注入分岗 kb_search 与 connectorPolicy
+    RT-&gt;&gt;RT: skill_load / connector_load 强制执行三方交集，越界返回降级提示 (P0-1)</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>技能 / 知识库 / 连接器禁用与删除时的防脏原子清理路径</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: 防脏关联预检与原子清理流程
+    A["点击禁用 / 删除 / 卸载"] --&gt; B["GET .../references 只读预检&lt;br/&gt;(命中 GIN 索引)"]
+    B --&gt; C{"存在关联数字员工?"}
+    C --&gt;|"无关联"| D["常规二次确认 AlertDialog"]
+    C --&gt;|"有关联"| E["高风险 AlertDialog:&lt;br/&gt;明示受影响员工名称与回退说明"]
+    E --&gt;|"取消"| F["中止，数据不变"]
+    D --&gt; G["进入同一数据库事务"]
+    E --&gt;|"确认解除并执行"| G
+    G --&gt; H["1. 原子剔除绑定/置顶引用&lt;br/&gt;2. 执行禁用/软删/卸载"]
+    H --&gt; I["前端刷新: 招式顺位补齐 /&lt;br/&gt;KB清空无感回退默认策略"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键决策</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>核心模块</th>
+                  <th>职责与边界</th>
+                  <th>关键约束 / 权限</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>四元标准字典</strong><br><code>@lingshu/shared</code></td>
+                  <td>统一职责、技能、连接器能力、知识库业务 4 组中文分类及 <code>AgentConnectorPolicy</code> / <code>AgentKbPolicy</code> / <code>AgentDossierDto</code>。</td>
+                  <td><code>MerchantSkillCategorySchema</code> 入口排除 <code>system_ops</code>；只认最新标准枚举，零历史分类映射；全仓删除 <code>allowExternalConnectors</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>租户绑定与幂等 Seed</strong><br><code>@lingshu/db</code></td>
+                  <td><code>tenantAgentBindingRepository</code> 承接绑定读写与单条原子 SQL 批量防脏清理；新增官方轻量技能 Seed 与 11 位官方员工差异化 Seed。</td>
+                  <td>强制 <code>createTenantScope(tx, tenantId)</code>；行锁校验置顶上限 2 席；单条 JSONB 原子 SQL 消除并发丢更新。</td>
+                </tr>
+                <tr>
+                  <td><strong>运行时安全与委派</strong><br><code>agent-runtime</code> / <code>capability-hub</code></td>
+                  <td>修复 3 项 P0 缺陷：连接器三方交集、技能白名单与 <code>system_ops</code> 隔离、委派透传保留工具与分岗 <code>kb_search</code>（<code>SCOPED</code> 并集）。</td>
+                  <td>基于 <code>availableTools</code> 检测静态工具并向 <code>runToolSession</code> 覆写包装实例（<code>NONE</code> 模式直接移除 <code>kb_search</code>），彻底删除 <code>narrowedAllowedTools</code> 与 <code>intersectTools</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>档案聚合与防脏服务</strong><br><code>apps/api</code> / <code>@lingshu/kb</code></td>
+                  <td>提供团队名录、4 Tab 职业档案聚合、<code>boundKbIds</code> 更新、行业正交过滤与引用预检。</td>
+                  <td>零新增权限码，复用 <code>agent.config.manage</code> / <code>connector.manage</code> / <code>kb.manage</code>；单次聚合 ≤ 4 次 DB 往返。</td>
+                </tr>
+                <tr>
+                  <td><strong>机甲微动效与 4 Tab 档案</strong><br><code>@lingshu/ui</code> / 双端前端</td>
+                  <td>下沉自然眨眼/唤醒/抬头机甲与固定视口 <code>AgentDossierModal</code>；升级双端配置面与 <code>/workbench</code> 一次性预填。</td>
+                  <td>登记画廊 <code>registry.ts</code>；响应 <code>prefers-reduced-motion</code>；零紫色、零原生控件、零抽屉、零裸 ID。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/agent-capability-catalog.ts   # 四元标准中文分类字典与策略 Schema（零旧分类映射）
+! packages/shared/src/agent-preset.ts             # 删除 allowExternalConnectors，切换 connectorPolicy / kbPolicy
+! packages/shared/src/agent-team.ts               # 4 Tab 职业档案 DTO 与人话 HITL 映射
++ packages/db/migrations/0036_digital_employee_capability_closure.sql  # 绑定表(RLS+GIN)、删旧列与数据清洗
++ packages/db/src/repositories/tenant-agent-binding.repo.ts            # 租户绑定与单条原子 SQL 防脏清理
++ packages/db/src/seeds/agent-skills.seed.ts      # 轻量真实官方技能 Seed (零假连接器)
+! packages/db/src/seeds/agent-presets.seed.ts     # 11 位官方员工差异化幂等 Seed
+! packages/capability-hub/src/services/runtime-bridge.service.ts       # P0-1 连接器上界三方交集
+! packages/agent-runtime/src/core/engine.ts                            # P0-1/3 切换 connectorPolicy、删 collab.allowedTools
+! packages/agent-runtime/src/core/step-loop-tools.ts                   # P0-1 skill_load 强制校验上界
+! packages/agent-runtime/src/adapters/db-skill-catalog.ts              # P0-2 白名单与 system_ops 隔离
+! packages/agent-runtime/src/core/engine-prepare.ts                    # P0-2/3 基于 availableTools 重绑定 skill_load/kb_search
+! packages/agent-runtime/src/core/collaboration-call.ts                # P0-3 委派透传技能/连接器上下文
+! apps/agent-worker/src/adapters/pg-delegation-handoff.adapter.ts      # P0-3 删 narrowedAllowedTools/intersectTools、透传上下文
+! apps/agent-worker/src/turn-poller.ts                                 # P0-3 删除 narrowedAllowedTools 透传
+! packages/kb/src/services/kb-search.service.ts                        # P0-3 SCOPED 模式 bizScopes OR platformKbIds 并集
++ apps/api/src/modules/agent/agent-dossier.service.ts                  # 名录升级与 4 Tab 档案聚合服务
+! apps/api/src/modules/agent/merchant-agent-governance.routes.ts       # 档案/绑定/预检路由
+! apps/api/src/modules/agent/agent-preset-helpers.ts                   # 删除 allowExternalConnectors 映射
+! apps/api/src/modules/agent/admin-agent-test.service.ts               # 试跑快照切换 connectorPolicy
+! packages/kb/src/services/kb-management.service.ts                    # 官方库行业过滤与防脏清理
++ packages/ui/src/ai/agent-dossier-modal.tsx      # 4 Tab 固定视口职业档案弹窗
+! packages/ui/src/ai/mecha-canvas.ts              # 机甲 lift 轻抬头渲染参数
+! packages/ui/src/ai/agent-mecha-avatar.tsx       # 自然眨眼/唤醒/悬停状态机与动态减弱
+! apps/web-merchant/src/pages/agents/AgentsPresetsTab.tsx              # 职责筛选/搜索/Top3卡/档案接入
+! apps/web-merchant/src/pages/agents/SkillsLibraryTab.tsx              # 私有技能禁用/删除防脏预检
+! apps/web-merchant/src/pages/agents/CustomConnectorWizardModal.tsx    # 7 类标准连接器分类下拉
+! apps/web-admin/src/pages/agents/detail/VersionOrchestrationTab.tsx   # 四元装配台、总管家锁定及详情页7文件切换</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button type="button" role="tab" aria-selected="true">P0-1 连接器上界</button>
+              <button type="button" role="tab" aria-selected="false">P0-2 技能与隔离</button>
+              <button type="button" role="tab" aria-selected="false">P0-3 委派与 KB 分流</button>
+              <button type="button" role="tab" aria-selected="false">精选招式防打架</button>
+            </div>
+            <div role="tabpanel">
+              <p><strong>拟议代码</strong>（<code>step-loop-tools.ts</code> + <code>runtime-bridge.service.ts</code>）：封堵 <code>skill_load</code> 绕过员工连接器权限上界。</p>
+              <pre><code class="language-typescript">export function isConnectorAllowedByPolicy(
+  connector: { readonly id: string; readonly slug: string; readonly category: string },
+  policy: AgentConnectorPolicy,
+): boolean {
+  if (policy.mode === 'NONE') return false;
+  if (policy.mode === 'ALL') return true;
+  return (
+    policy.allowedConnectorIds.includes(connector.id) ||
+    policy.allowedConnectorIds.includes(connector.slug) ||
+    policy.allowedCategories.includes(connector.category as ConnectorCapabilityCategory)
+  );
+}
+
+// step-loop-tools.ts: skill_load 自动联动 requiredConnectors 时强制过策略交集
+if (connectorPolicy.mode === 'NONE') {
+  return JSON.stringify({
+    ...parsed,
+    mountedTools: [],
+    blockedByPolicyConnectors: reqConns,
+    degradedMessage: '当前数字员工岗位权限禁止接入外部系统，已跳过外部工具挂载；请基于已有资料先产出草稿。',
+  });
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong>（<code>db-skill-catalog.ts</code> + <code>engine-prepare.ts</code>）：点选技能首轮直载但不收窄自动发现，且非总管家严禁加载 <code>system_ops</code>。</p>
+              <pre><code class="language-typescript">export function filterSkillsForAgent(
+  mergedSkills: readonly EffectiveSkill[],
+  opts?: SkillResolveOptions,
+): EffectiveSkill[] {
+  const visibilityFiltered = opts?.isOrchestrator === true
+    ? mergedSkills
+    : mergedSkills.filter((s) =&gt; s.category !== 'system_ops');
+
+  if (opts?.boundSkillCodes === null || opts?.boundSkillCodes === undefined) {
+    return visibilityFiltered; // 自动发现不因 selectedSkillCodes 被收窄
+  }
+  const allowedSet = new Set&lt;string&gt;([
+    ...opts.boundSkillCodes,
+    ...(opts.tenantAssignedSkillCodes ?? []),
+  ]);
+  return visibilityFiltered.filter((s) =&gt; allowedSet.has(s.skillCode));
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong>（<code>engine-prepare.ts</code> + <code>kb-search.service.ts</code>）：基于 <code>availableTools</code> 重绑定或移除静态工具 <code>kb_search</code>；<code>SCOPED</code> 模式下已挂载平台库按 <code>bizScopes OR recommendedPlatformKbIds</code> 取并集。</p>
+              <pre><code class="language-typescript">const kbScope = resolveEffectiveKbSearchScope(preset.kbPolicy, tenantBinding?.boundKbIds ?? [], isOrchestrator);
+if (kbScope.mode === 'NONE') {
+  pluginCtx.availableTools = pluginCtx.availableTools.filter((t) =&gt; t.name !== 'kb_search');
+  pluginCtx.runToolSession.delete('kb_search');
+} else if (
+  (kbScope.mode === 'EXPLICIT_IDS' || kbScope.mode === 'SCOPED') &amp;&amp;
+  pluginCtx.availableTools.some((t) =&gt; t.name === 'kb_search') &amp;&amp;
+  deps.kbSearchPort
+) {
+  pluginCtx.runToolSession.set('kb_search', createScopedKbSearchTool(deps.kbSearchPort, kbScope));
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong>（<code>agent-dossier.service.ts</code>）：卡片 Top 3 / 档案 Tab 1 Top 4 精选招式投影，置顶私有技能上限 2 席，总管家不平铺全平台技能。</p>
+              <pre><code class="language-typescript">// 1. 非总管家优先商家置顶私有技能（最多 2 席）
+if (!input.isOrchestrator) {
+  for (const code of input.pinnedSkillCodes.slice(0, TENANT_AGENT_PINNED_SKILL_MAX)) {
+    pushIfValid(code, true);
+  }
+}
+// 2. 官方版本显式配置的 featuredSkillCodes 有序补齐
+for (const code of input.featuredSkillCodes ?? []) {
+  pushIfValid(code, false);
+}
+// 3. 兜底仅面向显式 boundSkillCodes 数组（有 sampleOutput 优先）
+if (result.length &lt; input.maxCount &amp;&amp; input.boundSkillCodes) {
+  const ordered = [
+    ...input.boundSkillCodes.filter((c) =&gt; Boolean(input.visibleSkillsByCode.get(c)?.sampleOutputContent)),
+    ...input.boundSkillCodes.filter((c) =&gt; !input.visibleSkillsByCode.get(c)?.sampleOutputContent),
+  ];
+  for (const code of ordered) pushIfValid(code, false);
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小必要变更（新增 1 张 <code>tenant_agent_bindings</code> 强租户表 + 3 张表增量列）打通四元能力模型与双端职业档案闭环，并在运行时一次根治 3 项 P0 越权与委派断链缺陷。</p>
+          <p>关键取舍聚焦在：单表 JSONB + GIN 索引替代多张关联表以降低查询与事务清理复杂度、零兼容层直接删除 <code>allow_external_connectors</code> 与旧分类枚举（不留技术债）、基于 <code>availableTools</code> 按 Run 作用域动态包装或移除 <code>skill_load</code>/<code>kb_search</code> 防止模型绕过岗位边界，以及通过「只读预检 + 单条原子 SQL 批量剔除」彻底杜绝失效引用与并发竞态。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

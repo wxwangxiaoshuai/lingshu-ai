@@ -1,13 +1,19 @@
 import type {
+  AdminConnectorReferenceCheckDto,
+  AdminSkillReferenceCheckDto,
   AdminTestRunMetricDto,
   AdminTestSessionDto,
   AgentBuiltinToolCode,
+  AgentConnectorPolicy,
   AgentInteractionMode,
+  AgentKbPolicy,
   AgentPresetDraft,
   AgentPresetDto,
   AgentPresetListItem,
   AgentPresetStatus,
   AgentPresetVersionDto,
+  AgentProfileGuide,
+  AgentRoleCategory,
   AgentSessionDetailDto,
   AgentSkillScope,
   AgentThinkingMode,
@@ -15,6 +21,7 @@ import type {
   ChatRoutingProfileSummaryDto,
   ConnectorAuthScope,
   ConnectorAuthType,
+  ConnectorCapabilityCategory,
   ConnectorDto,
   ConnectorId,
   ConnectorSandboxResultDto,
@@ -25,8 +32,29 @@ import type {
   HitlActionCatalogDto,
   HitlLevel,
   PresetTestSnapshotDto,
+  SkillCategory,
 } from '@lingshu/shared';
 import { adminFetch } from '../api-client';
+
+export interface AdminParsedHttpToolDto {
+  readonly rawToolName: string;
+  readonly displayName: string;
+  readonly description: string;
+  readonly inputJsonSchema: Record<string, unknown>;
+  readonly isWriteExternal: boolean;
+  readonly hitlLevel: 'L1_AUTO' | 'L2_INLINE_CONFIRM' | 'L3_STRONG_APPROVAL';
+  readonly inferenceSource:
+    | 'PROTOCOL_ANNOTATION'
+    | 'SEMANTIC_HEURISTIC'
+    | 'CONSERVATIVE_DEFAULT'
+    | 'USER_OVERRIDE';
+  readonly httpSpec: {
+    readonly method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    readonly urlTemplate: string;
+    readonly headers?: Record<string, string>;
+    readonly bodyTemplate?: unknown;
+  };
+}
 
 export interface AdminPaginationMeta {
   readonly page: number;
@@ -41,11 +69,14 @@ export interface AdminSkillDto {
   readonly skillCode: string;
   readonly scope: AgentSkillScope;
   readonly industryCode?: string | null;
-  readonly category?: string | null;
+  readonly category?: SkillCategory;
   readonly title: string;
   readonly icon?: string | null;
   readonly summary: string;
   readonly content: string;
+  readonly sampleOutputTitle?: string | null;
+  readonly sampleOutputContent?: string | null;
+  readonly starterPrompt?: string | null;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
   readonly enabled: boolean;
@@ -65,7 +96,7 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 export const adminCapabilityApi = {
   listPresets(params?: {
     readonly status?: AgentPresetStatus;
-    readonly category?: string;
+    readonly category?: AgentRoleCategory;
     readonly keyword?: string;
     readonly page?: number;
     readonly pageSize?: number;
@@ -90,7 +121,7 @@ export const adminCapabilityApi = {
       readonly name?: string;
       readonly description?: string;
       readonly icon?: string | null;
-      readonly category?: string;
+      readonly category?: AgentRoleCategory;
       readonly status?: AgentPresetStatus;
       readonly interactionMode?: AgentInteractionMode;
       readonly delegationPrompt?: string | null;
@@ -116,7 +147,10 @@ export const adminCapabilityApi = {
       readonly systemPrompt: string;
       readonly modelProfileKey?: string;
       readonly allowedTools: readonly AgentBuiltinToolCode[];
-      readonly allowExternalConnectors?: boolean;
+      readonly featuredSkillCodes?: readonly string[] | null;
+      readonly connectorPolicy?: AgentConnectorPolicy;
+      readonly kbPolicy?: AgentKbPolicy;
+      readonly profileGuide?: AgentProfileGuide | null;
       readonly delegateTargetCodes?: readonly string[] | null;
       readonly handoffTargetCodes?: readonly string[] | null;
       readonly boundSkillCodes?: readonly string[] | null;
@@ -140,7 +174,10 @@ export const adminCapabilityApi = {
       readonly systemPrompt?: string;
       readonly modelProfileKey?: string;
       readonly allowedTools?: readonly AgentBuiltinToolCode[];
-      readonly allowExternalConnectors?: boolean;
+      readonly featuredSkillCodes?: readonly string[] | null;
+      readonly connectorPolicy?: AgentConnectorPolicy;
+      readonly kbPolicy?: AgentKbPolicy;
+      readonly profileGuide?: AgentProfileGuide | null;
       readonly delegateTargetCodes?: readonly string[] | null;
       readonly handoffTargetCodes?: readonly string[] | null;
       readonly boundSkillCodes?: readonly string[] | null;
@@ -274,7 +311,7 @@ export const adminCapabilityApi = {
     readonly name: string;
     readonly icon?: string | null;
     readonly description?: string;
-    readonly category?: string;
+    readonly category?: ConnectorCapabilityCategory;
     readonly transportType: ConnectorTransportType;
     readonly endpointConfig?: Record<string, unknown>;
     readonly authScope?: ConnectorAuthScope;
@@ -289,13 +326,24 @@ export const adminCapabilityApi = {
     });
   },
 
+  parseHttp(body: {
+    readonly mode: 'curl' | 'openapi';
+    readonly curl?: string;
+    readonly openApiSpec?: unknown;
+  }): Promise<{ readonly tools: readonly AdminParsedHttpToolDto[] }> {
+    return adminFetch('/api/v1/admin/connectors/parse-http', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
   updateConnector(
     id: ConnectorId,
     body: {
       readonly name?: string;
       readonly icon?: string | null;
       readonly description?: string;
-      readonly category?: string;
+      readonly category?: ConnectorCapabilityCategory;
       readonly endpointConfig?: Record<string, unknown>;
       readonly authScope?: ConnectorAuthScope;
       readonly authType?: ConnectorAuthType;
@@ -308,6 +356,10 @@ export const adminCapabilityApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     });
+  },
+
+  getConnectorReferences(id: ConnectorId): Promise<AdminConnectorReferenceCheckDto> {
+    return adminFetch(`/api/v1/admin/connectors/${encodeURIComponent(id)}/references`);
   },
 
   deleteConnector(id: ConnectorId): Promise<{ readonly deleted: true }> {
@@ -378,15 +430,22 @@ export const adminCapabilityApi = {
     return adminFetch(`/api/v1/admin/agent/skills${buildQuery(params ?? {})}`);
   },
 
+  getSkillReferences(id: string): Promise<AdminSkillReferenceCheckDto> {
+    return adminFetch(`/api/v1/admin/agent/skills/${encodeURIComponent(id)}/references`);
+  },
+
   createSkill(body: {
     readonly skillCode: string;
     readonly scope: 'PLATFORM' | 'INDUSTRY';
-    readonly industryCode?: string;
-    readonly category?: string;
+    readonly industryCode?: string | null;
+    readonly category?: SkillCategory;
     readonly title: string;
     readonly icon?: string | null;
     readonly summary: string;
     readonly content: string;
+    readonly sampleOutputTitle?: string | null;
+    readonly sampleOutputContent?: string | null;
+    readonly starterPrompt?: string | null;
     readonly requiredConnectors?: readonly string[];
     readonly requiredTools?: readonly string[];
     readonly enabled?: boolean;
@@ -404,8 +463,11 @@ export const adminCapabilityApi = {
       readonly icon?: string | null;
       readonly summary?: string;
       readonly content?: string;
-      readonly category?: string;
-      readonly industryCode?: string;
+      readonly sampleOutputTitle?: string | null;
+      readonly sampleOutputContent?: string | null;
+      readonly starterPrompt?: string | null;
+      readonly category?: SkillCategory;
+      readonly industryCode?: string | null;
       readonly requiredConnectors?: readonly string[];
       readonly requiredTools?: readonly string[];
       readonly enabled?: boolean;

@@ -20,7 +20,8 @@ function makePlatformKb(overrides: Partial<AdminPlatformKbDto>): AdminPlatformKb
     scope: 'PLATFORM_SHARED',
     storeId: null,
     icon: 'store',
-    bizScope: '餐饮连锁',
+    industry: null,
+    bizScope: 'brand_product',
     status: 'PUBLISHED',
     docCount: 5,
     chunkCount: 28,
@@ -34,11 +35,11 @@ function makePlatformKb(overrides: Partial<AdminPlatformKbDto>): AdminPlatformKb
 }
 
 describe('AdminPlatformKbList', () => {
-  const publishedKb = makePlatformKb({ id: 'kb_plat_pub' as KbId, name: '医美合规话术库', bizScope: '医美合规' });
+  const publishedKb = makePlatformKb({ id: 'kb_plat_pub' as KbId, name: '医美合规话术库', bizScope: 'compliance_legal' });
   const archivedKb = makePlatformKb({
     id: 'kb_plat_arch' as KbId,
     name: '旧版美业话术库',
-    bizScope: '美业',
+    bizScope: 'brand_product',
     status: 'ARCHIVED',
   });
 
@@ -125,6 +126,64 @@ describe('AdminKbSandboxPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始测试' }));
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('向量检索服务暂不可用');
+    });
+  });
+
+  it('AdminPlatformKbTab 快捷归档与详情页删除均先调用引用预检并弹出高风险确认弹窗', async () => {
+    const { TooltipProvider } = await import('@lingshu/ui');
+    const { AdminPlatformKbTab } = await import('./AdminPlatformKbTab');
+    const pubKb = {
+      id: 'kb_plat_ref_01' as KbId,
+      tenantId: 'ten_platform',
+      name: '美业门店合规库',
+      description: '合规资料',
+      scope: 'PLATFORM_SHARED' as const,
+      storeId: null,
+      industry: 'beauty_health' as const,
+      bizScope: 'compliance_legal' as const,
+      status: 'PUBLISHED' as const,
+      icon: 'book',
+      docCount: 3,
+      chunkCount: 20,
+      storageBytes: 2048,
+      embeddingModelKey: 'default',
+      embeddingDimensions: 1024,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    vi.spyOn(adminKbApi, 'listPlatformKbs').mockResolvedValue([pubKb]);
+    vi.spyOn(adminKbApi, 'listPlatformDocuments').mockResolvedValue({
+      items: [],
+      pagination: { page: 1, pageSize: 20, total: 0, totalPages: 1, hasMore: false },
+    });
+    const refSpy = vi.spyOn(adminKbApi, 'getPlatformKbReferences').mockResolvedValue({
+      affectedPresets: [{ agentCode: 'legal', agentName: 'AI 法务官' }],
+      affectedTenantBindingCount: 3,
+    });
+    const updateSpy = vi.spyOn(adminKbApi, 'updatePlatformKb').mockResolvedValue({
+      ...pubKb,
+      status: 'ARCHIVED',
+    });
+
+    render(
+      <TooltipProvider>
+        <AdminPlatformKbTab canManage />
+      </TooltipProvider>,
+    );
+
+    // 进入详情页并点击归档下线
+    fireEvent.click(await screen.findByText('美业门店合规库'));
+    fireEvent.click(await screen.findByRole('button', { name: '归档下线' }));
+
+    await waitFor(() => {
+      expect(refSpy).toHaveBeenCalledWith('kb_plat_ref_01');
+    });
+    expect(await screen.findByText(/员工预设：AI 法务官；3 条商家精准绑定/)).toBeTruthy();
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '解除引用并归档' }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith('kb_plat_ref_01', { status: 'ARCHIVED' });
     });
   });
 });

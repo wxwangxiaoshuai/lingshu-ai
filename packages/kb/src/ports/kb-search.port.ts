@@ -1,4 +1,5 @@
 import type {
+  KbBizScopeCategory,
   KbId,
   KbMetadata,
   KbSearchCallerSource,
@@ -11,7 +12,9 @@ export interface KbSearchInput {
   readonly query: string;
   readonly storeId?: StoreId;
   readonly kbIds?: readonly KbId[];
-  readonly bizScopes?: readonly string[];
+  readonly bizScopes?: readonly KbBizScopeCategory[];
+  /** SCOPED 策略下额外推荐的已挂载平台官方库 ID（与 bizScopes 取并集，不互相收窄） */
+  readonly recommendedPlatformKbIds?: readonly KbId[];
   readonly includePlatformShared?: boolean;
   readonly metadataFilter?: KbMetadata;
   readonly topK?: number;

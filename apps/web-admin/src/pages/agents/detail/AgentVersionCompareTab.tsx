@@ -1,7 +1,14 @@
 import {
   AGENT_BUILTIN_TOOL_MAP,
+  AGENT_CONNECTOR_POLICY_MODE_LABELS,
+  AGENT_KB_POLICY_MODE_LABELS,
+  CONNECTOR_CAPABILITY_CATEGORY_LABELS,
+  formatHitlActionTypeLabel,
+  KB_BIZ_SCOPE_CATEGORY_LABELS,
   resolveHarnessRunPolicy,
   type AgentBuiltinToolCode,
+  type AgentConnectorPolicy,
+  type AgentKbPolicy,
   type AgentPresetListItem,
   type AgentPresetVersionDto,
   type ChatRoutingProfileSummaryDto,
@@ -30,6 +37,7 @@ export interface AgentVersionCompareTabProps {
   readonly versions: readonly AgentPresetVersionDto[];
   readonly chatProfiles: readonly ChatRoutingProfileSummaryDto[];
   readonly allPresets: readonly AgentPresetListItem[];
+  readonly skills?: readonly { readonly skillCode: string; readonly title: string }[];
   readonly initialRightVersion: number | null;
 }
 
@@ -44,6 +52,28 @@ function formatTools(tools: readonly string[]): string {
   return tools.map((c) => AGENT_BUILTIN_TOOL_MAP[c as AgentBuiltinToolCode]?.label ?? c).join('、');
 }
 
+function formatConnectorPolicy(policy: AgentConnectorPolicy): string {
+  const base = AGENT_CONNECTOR_POLICY_MODE_LABELS[policy.mode];
+  if (policy.mode !== 'ALLOWLIST') return base;
+  const cats = policy.allowedCategories.map((c) => CONNECTOR_CAPABILITY_CATEGORY_LABELS[c]);
+  const detail = [
+    ...(cats.length > 0 ? [`分类：${cats.join('、')}`] : []),
+    ...(policy.allowedConnectorIds.length > 0 ? [`指定连接器 ${policy.allowedConnectorIds.length} 个`] : []),
+  ];
+  return detail.length > 0 ? `${base}（${detail.join('；')}）` : base;
+}
+
+function formatKbPolicy(policy: AgentKbPolicy): string {
+  const base = AGENT_KB_POLICY_MODE_LABELS[policy.mode];
+  if (policy.mode !== 'SCOPED') return base;
+  const scopes = policy.recommendedBizScopes.map((s) => KB_BIZ_SCOPE_CATEGORY_LABELS[s]);
+  const detail = [
+    ...(scopes.length > 0 ? [`分类：${scopes.join('、')}`] : []),
+    ...(policy.recommendedPlatformKbIds.length > 0 ? [`指定官方库 ${policy.recommendedPlatformKbIds.length} 个`] : []),
+  ];
+  return detail.length > 0 ? `${base}（${detail.join('；')}）` : base;
+}
+
 function formatAgentWhitelist(
   codes: readonly string[] | null | undefined,
   agentNameByCode: ReadonlyMap<string, string>,
@@ -52,16 +82,19 @@ function formatAgentWhitelist(
   return codes.map((c) => agentNameByCode.get(c) ?? c).join('、');
 }
 
-function formatSkillWhitelist(codes: readonly string[] | null | undefined): string {
+function formatSkillWhitelist(
+  codes: readonly string[] | null | undefined,
+  skillTitleByCode: ReadonlyMap<string, string>,
+): string {
   if (!codes || codes.length === 0) return '不限（全部可用技能）';
-  return codes.join('、');
+  return codes.map((c) => skillTitleByCode.get(c) ?? c).join('、');
 }
 
 function formatHitlSummary(map: Readonly<Record<string, string>>): string {
   const entries = Object.entries(map);
   if (entries.length === 0) return '无自定义覆写';
   return entries
-    .map(([k, v]) => `${k} → ${HITL_LEVEL_SHORT_LABELS[v as keyof typeof HITL_LEVEL_SHORT_LABELS] ?? v}`)
+    .map(([k, v]) => `${formatHitlActionTypeLabel(k)} → ${HITL_LEVEL_SHORT_LABELS[v as keyof typeof HITL_LEVEL_SHORT_LABELS] ?? v}`)
     .join('；');
 }
 
@@ -70,6 +103,7 @@ export function AgentVersionCompareTab({
   versions,
   chatProfiles,
   allPresets,
+  skills,
   initialRightVersion,
 }: AgentVersionCompareTabProps) {
   const publishedVer = versions.find((v) => v.status === 'PUBLISHED');
@@ -96,6 +130,10 @@ export function AgentVersionCompareTab({
   const agentNameByCode = useMemo(
     () => new Map(allPresets.map((p) => [p.agentCode, p.name])),
     [allPresets],
+  );
+  const skillTitleByCode = useMemo(
+    () => new Map((skills ?? []).map((s) => [s.skillCode, s.title])),
+    [skills],
   );
 
   const leftObj = versions.find((v) => v.version === leftVersion) ?? null;
@@ -135,11 +173,18 @@ export function AgentVersionCompareTab({
         changed: !sameStringSet(leftObj.allowedTools, rightObj.allowedTools),
       },
       {
-        key: 'allowExternalConnectors',
-        label: '外部连接器总开关',
-        before: leftObj.allowExternalConnectors ? '允许' : '关闭',
-        after: rightObj.allowExternalConnectors ? '允许' : '关闭',
-        changed: leftObj.allowExternalConnectors !== rightObj.allowExternalConnectors,
+        key: 'connectorPolicy',
+        label: '连接器权限策略',
+        before: formatConnectorPolicy(leftObj.connectorPolicy),
+        after: formatConnectorPolicy(rightObj.connectorPolicy),
+        changed: formatConnectorPolicy(leftObj.connectorPolicy) !== formatConnectorPolicy(rightObj.connectorPolicy),
+      },
+      {
+        key: 'kbPolicy',
+        label: '知识库默认策略',
+        before: formatKbPolicy(leftObj.kbPolicy),
+        after: formatKbPolicy(rightObj.kbPolicy),
+        changed: formatKbPolicy(leftObj.kbPolicy) !== formatKbPolicy(rightObj.kbPolicy),
       },
       {
         key: 'delegateTargetCodes',
@@ -158,8 +203,8 @@ export function AgentVersionCompareTab({
       {
         key: 'boundSkillCodes',
         label: '绑定 SOP 技能',
-        before: formatSkillWhitelist(leftObj.boundSkillCodes),
-        after: formatSkillWhitelist(rightObj.boundSkillCodes),
+        before: formatSkillWhitelist(leftObj.boundSkillCodes, skillTitleByCode),
+        after: formatSkillWhitelist(rightObj.boundSkillCodes, skillTitleByCode),
         changed: !sameStringSet(leftObj.boundSkillCodes, rightObj.boundSkillCodes),
       },
       {
@@ -247,7 +292,7 @@ export function AgentVersionCompareTab({
       },
     ];
     return onlyChanges ? allRows.filter((r) => r.changed) : allRows;
-  }, [leftObj, rightObj, onlyChanges, chatProfiles, agentNameByCode]);
+  }, [leftObj, rightObj, onlyChanges, chatProfiles, agentNameByCode, skillTitleByCode]);
 
   if (versions.length < 2) {
     return (

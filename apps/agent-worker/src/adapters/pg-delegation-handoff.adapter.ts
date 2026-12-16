@@ -1,7 +1,6 @@
 import {
   allocateChildBudgets,
   deliverChildOutcomeInTx,
-  intersectTools,
   validateCollaborationTarget,
   type DelegationDispatchPort,
   type PresetResolverPort,
@@ -192,8 +191,6 @@ export function createPgDelegationDispatchAdapter(deps: PgDelegationAdapterDeps)
           const resolvedPreset = deps.presetResolver
             ? await deps.presetResolver.resolve(ctx, task.toAgentCode).catch(() => null)
             : null;
-          const childAllowed = resolvedPreset?.allowedTools ?? [];
-          const narrowedTools = intersectTools(childAllowed, [], input.parentAllowedTools);
 
           const deterministicIdemKey = `delegation:${input.parentTurnId}:${input.parentStepSeq}:${input.toolCallId}:${i}`;
           const newDelegationId = IdFactory.agentDelegation();
@@ -275,10 +272,11 @@ export function createPgDelegationDispatchAdapter(deps: PgDelegationAdapterDeps)
             fileIds: [],
             executionOptions: {
               entitlements: ctx.entitlements,
-              narrowedAllowedTools: narrowedTools,
               maxRunCredits: childBudget,
               delegationId: newDelegationId,
               delegationMode: input.mode,
+              ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
+              ...(input.selectedConnectorIds?.length ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
               ...(ctx.traceparent ? { traceparent: ctx.traceparent } : {}),
             },
             now,

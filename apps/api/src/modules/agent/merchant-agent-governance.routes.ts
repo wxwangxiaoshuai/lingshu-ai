@@ -8,12 +8,15 @@ import {
   AppError,
   HitlApprovalIdSchema,
   HitlApprovalStatusSchema,
+  KbIdSchema,
+  MerchantSkillCategorySchema,
   SessionIdSchema,
   StoreIdSchema,
   TenantAgentMemoryIdSchema,
   TenantAgentMemoryScopeSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
+import type { AgentDossierService } from './agent-dossier.service.js';
 import type { AgentHitlService } from './agent-hitl.service.js';
 import type { AgentMemoryService } from './agent-memory.service.js';
 import type { AgentPresetService } from './agent-preset.service.js';
@@ -55,23 +58,33 @@ const PutProgressiveTrustBodySchema = z.object({
 
 const CreateTenantSkillBodySchema = z.object({
   skillCode: z.string().trim().regex(/^[a-z][a-z0-9_-]{1,63}$/, 'skillCode 格式无效'),
+  category: MerchantSkillCategorySchema.optional(),
   title: z.string().trim().min(1).max(100),
   icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300),
   content: z.string().trim().min(1).max(10_000),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
+  assignedAgentCodes: z.array(AiAgentCodeSchema).max(50).optional(),
+  pinnedAgentCodes: z.array(AiAgentCodeSchema).max(50).optional(),
   enabled: z.boolean().optional(),
 });
 
 const UpdateTenantSkillBodySchema = z.object({
+  category: MerchantSkillCategorySchema.optional(),
   title: z.string().trim().min(1).max(100).optional(),
   icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300).optional(),
   content: z.string().trim().min(1).max(10_000).optional(),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
+  assignedAgentCodes: z.array(AiAgentCodeSchema).max(50).optional(),
+  pinnedAgentCodes: z.array(AiAgentCodeSchema).max(50).optional(),
   enabled: z.boolean().optional(),
+});
+
+const UpdateAgentBindingBodySchema = z.object({
+  boundKbIds: z.array(KbIdSchema).max(100),
 });
 
 const CreateMemoryBodySchema = z.object({
@@ -97,6 +110,7 @@ export function registerMerchantAgentGovernanceRoutes(
   deps: {
     readonly guards: AuthGuards;
     readonly presetService: AgentPresetService;
+    readonly dossierService?: AgentDossierService;
     readonly hitlService: AgentHitlService;
     readonly skillService: AgentSkillService;
     readonly memoryService: AgentMemoryService;
@@ -108,7 +122,32 @@ export function registerMerchantAgentGovernanceRoutes(
   const configReadAuth = deps.guards.requireMerchantAuth({ permission: 'agent.config.manage', allowFrozenReadonly: true });
 
   app.get('/agent/presets', { preHandler: [chatReadAuth] }, async (req, reply) => {
-    const data = await deps.presetService.listVisiblePresetsForMerchant(req.tenantContext!);
+    const data = deps.dossierService
+      ? await deps.dossierService.listTeamDirectoryForMerchant(req.tenantContext!)
+      : await deps.presetService.listVisiblePresetsForMerchant(req.tenantContext!);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/presets/:agentCode/dossier', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    if (!deps.dossierService) {
+      throw AppError.internal('档案服务未就绪');
+    }
+    const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
+    const data = await deps.dossierService.getAgentDossierForMerchant(req.tenantContext!, agentCode);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.put('/agent/presets/:agentCode/binding', { preHandler: [configManageAuth] }, async (req, reply) => {
+    if (!deps.dossierService) {
+      throw AppError.internal('绑定服务未就绪');
+    }
+    const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
+    const body = parseOrThrow(UpdateAgentBindingBodySchema, req.body ?? {});
+    const data = await deps.dossierService.updateAgentKbBindingForMerchant(
+      req.tenantContext!,
+      agentCode,
+      body.boundKbIds,
+    );
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -183,6 +222,12 @@ export function registerMerchantAgentGovernanceRoutes(
     const body = parseOrThrow(CreateTenantSkillBodySchema, req.body ?? {});
     const data = await deps.skillService.createTenantSkill(req.tenantContext!, body);
     return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/skills/:skillId/references', { preHandler: [configReadAuth] }, async (req, reply) => {
+    const { skillId } = parseOrThrow(z.object({ skillId: AgentSkillIdSchema }), req.params);
+    const data = await deps.skillService.getTenantSkillReferences(req.tenantContext!, skillId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
   app.patch('/agent/skills/:skillId', { preHandler: [configManageAuth] }, async (req, reply) => {

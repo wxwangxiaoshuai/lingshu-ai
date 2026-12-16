@@ -17,7 +17,7 @@ function makeConnector(overrides: Partial<ConnectorDto> = {}): ConnectorDto {
     name: '测试连接器',
     description: '',
     icon: null,
-    category: 'GENERAL',
+    category: 'office_general',
     transportType: 'HTTP_BRIDGE',
     endpointConfig: {},
     authScope: 'TENANT_SHARED',

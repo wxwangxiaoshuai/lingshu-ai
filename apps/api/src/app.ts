@@ -209,6 +209,7 @@ import { registerHandsWebhookRoutes } from './modules/agent/hands-webhook.routes
 import { createAgentDelegationService } from './modules/agent/agent-delegation.service.js';
 import { createAgentHandoffService } from './modules/agent/agent-handoff.service.js';
 import { registerMerchantAgentCollabRoutes } from './modules/agent/merchant-agent-collab.routes.js';
+import { createAgentDossierService } from './modules/agent/agent-dossier.service.js';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
 import { registerMerchantAgentTurnRoutes } from './modules/agent/merchant-agent-turn.routes.js';
@@ -1233,6 +1234,19 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           delegationService: agentDelegationService,
           handoffService: agentHandoffService,
         });
+        const merchantCapability = createCapabilityModule({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          pricingService: catalogPricingCenter?.pricingService,
+          meteringService: catalogPricingCenter?.meteringService,
+          creditQueryPort,
+          workerClient: agentWorkerClient,
+          logger,
+        });
+        const agentDossierService = createAgentDossierService({
+          db: dbHandle.db,
+          connectorService: merchantCapability.connectorService,
+        });
         if (complianceCenter) {
           const agentHitlService = createAgentHitlService({
             db: dbHandle.db,
@@ -1249,20 +1263,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           registerMerchantAgentGovernanceRoutes(merchantApp, {
             guards,
             presetService: agentPresetService,
+            dossierService: agentDossierService,
             hitlService: agentHitlService,
             skillService: agentSkillService,
             memoryService: agentMemoryService,
           });
         }
-        const merchantCapability = createCapabilityModule({
-          db: dbHandle.db,
-          redis: redisHandle.client,
-          pricingService: catalogPricingCenter?.pricingService,
-          meteringService: catalogPricingCenter?.meteringService,
-          creditQueryPort,
-          workerClient: agentWorkerClient,
-          logger,
-        });
         registerMerchantCapabilityRoutes(merchantApp, {
           db: dbHandle.db,
           guards,

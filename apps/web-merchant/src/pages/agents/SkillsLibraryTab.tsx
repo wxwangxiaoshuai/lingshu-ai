@@ -1,4 +1,4 @@
-import type { ConnectorDto } from '@lingshu/shared';
+import type { AgentReferenceCheckDto, ConnectorDto, MerchantAgentTeamItemDto } from '@lingshu/shared';
 import {
   AlertDialog,
   Button,
@@ -16,6 +16,7 @@ import { canUserConnectConnector, isConnectorReady } from './connector-permissio
 import { TenantSkillModal } from './TenantSkillModal';
 
 interface SkillsLibraryTabProps {
+  readonly presets?: readonly MerchantAgentTeamItemDto[];
   readonly skills: readonly AgentSkillItemDto[];
   readonly connectors: readonly ConnectorDto[];
   readonly canManageSkills: boolean;
@@ -43,6 +44,7 @@ function scopeHue(scope: AgentSkillItemDto['scope']): LibraryStampHue {
 
 /** 商家端「技能库」Tab（FR-02：官方/行业/门店自建技能展示、缺连接器微标与角色权限隔离） */
 export function SkillsLibraryTab({
+  presets = [],
   skills,
   connectors,
   canManageSkills,
@@ -59,6 +61,7 @@ export function SkillsLibraryTab({
   const [skillModalOpen, setSkillModalOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<AgentSkillItemDto | null>(null);
   const [deletingSkill, setDeletingSkill] = useState<AgentSkillItemDto | null>(null);
+  const [deleteRefs, setDeleteRefs] = useState<AgentReferenceCheckDto | null>(null);
   const [lastTrigger, setLastTrigger] = useState(createTriggerCount);
 
   if (createTriggerCount !== lastTrigger) {
@@ -94,12 +97,24 @@ export function SkillsLibraryTab({
     [searched, filter],
   );
 
+  const openDeleteConfirm = async (skill: AgentSkillItemDto) => {
+    setDeleteRefs(null);
+    setDeletingSkill(skill);
+    try {
+      const refs = await merchantAgentApi.getSkillReferences(skill.id);
+      setDeleteRefs(refs);
+    } catch {
+      setDeleteRefs({ affectedAgents: [] });
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deletingSkill) return;
     try {
       await merchantAgentApi.deleteSkill(deletingSkill.id);
       toast.success('已删除门店技能');
       setDeletingSkill(null);
+      setDeleteRefs(null);
       onRefresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除技能失败');
@@ -182,7 +197,7 @@ export function SkillsLibraryTab({
                       key: 'delete',
                       label: '删除',
                       kind: 'danger' as const,
-                      onClick: () => setDeletingSkill(skill),
+                      onClick: () => void openDeleteConfirm(skill),
                     },
                   ]
                 : []),
@@ -211,6 +226,7 @@ export function SkillsLibraryTab({
         open={skillModalOpen}
         onOpenChange={setSkillModalOpen}
         editingSkill={editingSkill}
+        presets={presets}
         connectors={connectors}
         canManageConnectors={canManageConnectors}
         onSaved={onRefresh}
@@ -220,11 +236,20 @@ export function SkillsLibraryTab({
       <AlertDialog
         open={Boolean(deletingSkill)}
         onOpenChange={(open) => {
-          if (!open) setDeletingSkill(null);
+          if (!open) {
+            setDeletingSkill(null);
+            setDeleteRefs(null);
+          }
         }}
         title="确认删除门店技能"
-        description={`删除「${deletingSkill?.title ?? ''}」后，数字员工将不再调用该技能，此操作不可恢复。`}
-        confirmLabel="确认删除"
+        description={
+          deleteRefs && deleteRefs.affectedAgents.length > 0
+            ? `该技能当前被 ${deleteRefs.affectedAgents.map((a) => `${a.agentName}${a.isPinned ? '（已置顶）' : ''}`).join('、')} 引用。确认删除后将自动解除关联并顺位补齐常用招式，且不可恢复。`
+            : `删除「${deletingSkill?.title ?? ''}」后，数字员工将不再调用该技能，此操作不可恢复。`
+        }
+        confirmLabel={
+          deleteRefs && deleteRefs.affectedAgents.length > 0 ? '解除关联并删除' : '确认删除'
+        }
         tone="danger"
         onConfirm={() => void handleConfirmDelete()}
       />

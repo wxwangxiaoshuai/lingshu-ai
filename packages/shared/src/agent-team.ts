@@ -1,5 +1,16 @@
 import { z } from 'zod';
-import type { OfficialAiAgentCode } from './hitl-handoff.js';
+import type {
+  AgentConnectorPolicyMode,
+  AgentKbPolicyMode,
+  AgentProfileGuide,
+  AgentRoleCategory,
+  ConnectorCapabilityCategory,
+  KbBizScopeCategory,
+  SkillCategory,
+} from './agent-capability-catalog.js';
+import type { AgentSkillScope } from './agent.js';
+import type { HitlLevel, OfficialAiAgentCode } from './hitl-handoff.js';
+import type { KbScope } from './kb.js';
 
 /**
  * 商家端数字员工交互模式、团队名录 DTO 与默认引导语（SSOT）
@@ -39,17 +50,186 @@ export const AgentWorkspaceEntrySchema = z.object({
 });
 export type AgentWorkspaceEntry = z.infer<typeof AgentWorkspaceEntrySchema>;
 
+/** 商家端团队卡片与档案 Tab 1 精选招式卡片 DTO */
+export interface FeaturedSkillCardDto {
+  readonly skillCode: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly sampleOutputTitle: string | null;
+  readonly sampleOutputContent: string | null;
+  readonly starterPrompt: string | null;
+  readonly isTenantPrivate: boolean;
+  readonly isPinned: boolean;
+}
+
 /** 商家端数字员工团队名录项 DTO（GET /api/v1/merchant/agent/presets 唯一契约） */
 export interface MerchantAgentTeamItemDto {
   readonly agentCode: string;
   readonly name: string;
   readonly icon?: string | null;
   readonly description: string;
-  readonly category: string;
+  readonly category: AgentRoleCategory;
+  readonly roleCategory: AgentRoleCategory;
+  readonly roleCategoryLabel: string;
+  readonly featuredSkills: readonly FeaturedSkillCardDto[];
   readonly accessDecision: MerchantAgentAccessDecision;
   readonly interactionMode: AgentInteractionMode;
   readonly delegationPrompt: string | null;
   readonly workspaceEntry: AgentWorkspaceEntry | null;
+}
+
+/** 档案 Tab 2 技能项 DTO（已过滤 system_ops） */
+export interface DossierSkillItemDto {
+  readonly id: string;
+  readonly skillCode: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly scope: AgentSkillScope;
+  readonly category: SkillCategory;
+  readonly categoryLabel: string;
+  readonly isPinned: boolean;
+  readonly hasSampleOutput: boolean;
+  readonly requiredConnectors: readonly string[];
+}
+
+/** 档案 Tab 2 知识库项 DTO */
+export interface DossierKbItemDto {
+  readonly id: string;
+  readonly name: string;
+  readonly scope: KbScope;
+  readonly storeId: string | null;
+  readonly storeName: string | null;
+  readonly bizScope: KbBizScopeCategory;
+  readonly bizScopeLabel: string;
+  readonly docCount: number;
+  readonly isBound: boolean;
+  readonly isRecommendedByPolicy: boolean;
+}
+
+/** 档案 Tab 2 所需连接器项 DTO（仅真实连接器，严禁伪造） */
+export interface DossierConnectorItemDto {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly category: ConnectorCapabilityCategory;
+  readonly categoryLabel: string;
+  readonly authType: string;
+  readonly status: 'READY' | 'NEEDS_AUTH' | 'DISABLED';
+  readonly degradedHint: string | null;
+  readonly canConnect: boolean;
+}
+
+/** 档案 Tab 3 协作链路节点 DTO */
+export interface DossierCollabStepDto {
+  readonly stepOrder: number;
+  readonly roleLabel: string;
+  readonly agentCode: string;
+  readonly agentName: string;
+  readonly description: string;
+}
+
+/** 档案 Tab 4 HITL 审批红线项 DTO */
+export interface DossierHitlBoundaryDto {
+  readonly actionType: string;
+  readonly actionLabel: string;
+  readonly level: HitlLevel;
+  readonly levelLabel: string;
+}
+
+/** 档案 Tab 4 渐进授权项 DTO */
+export interface DossierProgressiveTrustItemDto {
+  readonly id: string;
+  readonly scope: 'TENANT' | 'STORE';
+  readonly storeId: string | null;
+  readonly storeName: string | null;
+  readonly actionType: string;
+  readonly actionLabel: string;
+  readonly consecutiveApprovedCount: number;
+  readonly upgradedAt: string | null;
+  readonly canRevoke: boolean;
+}
+
+/** 商家端 4 Tab 数字员工职业档案聚合 DTO（GET /api/v1/merchant/agent/presets/:agentCode/dossier） */
+export interface AgentDossierDto {
+  readonly header: {
+    readonly agentCode: string;
+    readonly name: string;
+    readonly icon: string | null;
+    readonly description: string;
+    readonly roleCategory: AgentRoleCategory;
+    readonly roleCategoryLabel: string;
+    readonly interactionMode: AgentInteractionMode;
+    readonly accessDecision: MerchantAgentAccessDecision;
+    readonly isOrchestrator: boolean;
+    readonly delegationPrompt: string | null;
+    readonly workspaceEntry: AgentWorkspaceEntry | null;
+  };
+  readonly tab1_capabilities: {
+    readonly featuredSkills: readonly FeaturedSkillCardDto[];
+    readonly profileGuide: AgentProfileGuide | null;
+  };
+  readonly tab2_skillsAndData: {
+    readonly skills: readonly DossierSkillItemDto[];
+    readonly kbPolicyMode: AgentKbPolicyMode;
+    readonly kbPolicySummary: string;
+    readonly isUsingExplicitKbBinding: boolean;
+    readonly canAdjustKbBinding: boolean;
+    readonly boundKbIds: readonly string[];
+    readonly availableKbs: readonly DossierKbItemDto[];
+    readonly connectorPolicyMode: AgentConnectorPolicyMode;
+    readonly connectorPolicySummary: string;
+    readonly allowedCategoryLabels: readonly string[];
+    readonly connectors: readonly DossierConnectorItemDto[];
+  };
+  readonly tab3_collaboration: {
+    readonly summary: string;
+    readonly steps: readonly DossierCollabStepDto[];
+  };
+  readonly tab4_permissionsAndBilling: {
+    readonly accessDecision: MerchantAgentAccessDecision;
+    readonly billingNote: string;
+    readonly hitlBoundaries: readonly DossierHitlBoundaryDto[];
+    readonly progressiveTrustItems: readonly DossierProgressiveTrustItemDto[];
+  };
+}
+
+/** 商家端防脏引用预检 DTO（技能禁用/删除、知识库删除/归档/卸载共用） */
+export interface AgentReferenceCheckDto {
+  readonly affectedAgents: readonly {
+    readonly agentCode: string;
+    readonly agentName: string;
+    readonly isPinned?: boolean;
+  }[];
+}
+
+/** 管理端平台技能引用预检 DTO */
+export interface AdminSkillReferenceCheckDto {
+  readonly affectedPresets: readonly {
+    readonly agentCode: string;
+    readonly agentName: string;
+    readonly inFeatured: boolean;
+  }[];
+}
+
+/** 管理端连接器引用预检 DTO */
+export interface AdminConnectorReferenceCheckDto {
+  readonly affectedPresets: readonly {
+    readonly agentCode: string;
+    readonly agentName: string;
+  }[];
+  readonly affectedSkills: readonly {
+    readonly skillCode: string;
+    readonly title: string;
+  }[];
+}
+
+/** 管理端平台官方知识库引用预检 DTO */
+export interface AdminKbReferenceCheckDto {
+  readonly affectedPresets: readonly {
+    readonly agentCode: string;
+    readonly agentName: string;
+  }[];
+  readonly affectedTenantBindingCount: number;
 }
 
 /** 10 位官方专项员工默认引导语（供 Seed 与服务端兜底复用，与 PRD COPY-06 对齐） */

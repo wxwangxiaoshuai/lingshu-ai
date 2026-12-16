@@ -178,8 +178,11 @@ export function AdminAgentDetailPage() {
       const created = await adminCapabilityApi.createPresetVersion(agentCode, {
         systemPrompt: source?.systemPrompt ?? `你是「${preset?.name ?? agentCode}」，请结合业务目标提供专业协助。`,
         modelProfileKey: defaultProfile,
-        allowedTools: (source?.allowedTools ?? ['kb_search', 'memory_search']) as never,
-        allowExternalConnectors: source?.allowExternalConnectors ?? true,
+        allowedTools: (source?.allowedTools ?? ['kb_search', 'skill_load']) as never,
+        featuredSkillCodes: source?.featuredSkillCodes ?? null,
+        connectorPolicy: source?.connectorPolicy ?? { mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] },
+        kbPolicy: source?.kbPolicy ?? { mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] },
+        profileGuide: source?.profileGuide ?? null,
         delegateTargetCodes: source?.delegateTargetCodes ?? null,
         handoffTargetCodes: source?.handoffTargetCodes ?? null,
         boundSkillCodes: source?.boundSkillCodes ?? null,
@@ -406,6 +409,7 @@ export function AdminAgentDetailPage() {
                   versions={versions}
                   chatProfiles={chatProfiles}
                   allPresets={allPresets}
+                  skills={skills}
                   initialRightVersion={compareTargetVersion ?? selectedVersion?.version ?? null}
                 />
               </div>

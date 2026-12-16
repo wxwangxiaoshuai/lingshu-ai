@@ -126,7 +126,7 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
       systemPrompt: '初始提示词 v1',
       modelProfileKey: 'chat.default',
       allowedTools: ['kb_search', 'delegate_to_agent'],
-      allowExternalConnectors: false,
+      connectorPolicy: { mode: 'NONE', allowedCategories: [], allowedConnectorIds: [] },
       delegateTargetCodes: ['geo'],
       harnessPolicy: { memoryEnabled: false, keepRecentMessages: 8 },
       hitlActionOverrides: { 'agent.handoff': 'L3_STRONG_APPROVAL' },

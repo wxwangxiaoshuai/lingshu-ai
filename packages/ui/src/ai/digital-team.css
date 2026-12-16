@@ -65,6 +65,7 @@
 .team-intro,
 .team-example {
   position: relative;
+  z-index: 2;
   width: min(48%, 520px);
   min-height: 234px;
   box-sizing: border-box;
@@ -285,6 +286,8 @@
 
 .team-platform {
   position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
   width: 28%;
   height: 22%;
   top: 57%;

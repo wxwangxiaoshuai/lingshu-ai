@@ -1,11 +1,13 @@
 import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
+  DEFAULT_AGENT_CONNECTOR_POLICY,
   resolveHarnessRunPolicy,
   type EffectiveCapabilities,
   type Logger,
 } from '@lingshu/shared';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
+import type { KbSearchPort } from '@lingshu/kb';
 import type { InputMaterializerPort } from '../adapters/input-materializer.js';
 import {
   createDefaultPresetResolverPort,
@@ -16,6 +18,7 @@ import {
   type MemorySlotPort,
   type PresetResolverPort,
   type SkillCatalogPort,
+  type TenantAgentBindingPort,
   type TenantProfilePort,
 } from '../ports/extension-ports.js';
 import {
@@ -67,6 +70,8 @@ export interface AgentRuntimeEngineDeps {
   readonly presetResolver?: PresetResolverPort;
   readonly capabilityProvider?: CapabilityProviderPort;
   readonly skillCatalog?: SkillCatalogPort;
+  readonly kbSearchPort?: KbSearchPort;
+  readonly tenantAgentBindingPort?: TenantAgentBindingPort;
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
   readonly tempHireGate?: TempHireGatePort;
@@ -155,7 +160,8 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         });
       };
 
-      const allowExternal = preset.allowExternalConnectors !== false;
+      const connectorPolicy = preset.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY;
+      const allowExternal = connectorPolicy.mode !== 'NONE';
       const baseAllowedTools = allowExternal
         ? preset.allowedTools
         : preset.allowedTools.filter((t) => t !== 'connector_load');
@@ -168,6 +174,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
           : baseAllowedTools;
 
       const initialStateEntries: Array<[string, unknown]> = [
+        ['agentConnectorPolicy', connectorPolicy],
         [
           'presetCollaborationMeta',
           {
@@ -199,11 +206,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
       };
       const collab = input.collaboration;
       if (collab && !input.dryRun) {
-        // 子任务只保留父、子预设共同授权的工具；空交集不能退化为全量。
-        if (collab.allowedTools) {
-          pluginCtx.availableTools = pluginCtx.availableTools.filter((t) => collab.allowedTools?.includes(t.name));
-        }
-        // 协同工具不再无条件注入，必须受 preset.allowedTools 显式授权（FR-02）
+        // P0-3：保留子员工自身版本 allowedTools，不再用父员工工具交集误杀专项工具
         const tools = [];
         if (preset.allowedTools.includes('handoff_to_agent')) {
           tools.push(createHandoffToAgentTool());
@@ -211,10 +214,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         if (collab.depth < 2 && preset.allowedTools.includes('delegate_to_agent')) {
           tools.push(createDelegateToAgentTool());
         }
-        mountDynamicToolsIntoRun(
-          pluginCtx,
-          tools.filter((t) => !collab.allowedTools || collab.allowedTools.includes(t.name)),
-        );
+        mountDynamicToolsIntoRun(pluginCtx, tools);
       }
       await pluginPipeline.runBeforeRun(pluginCtx);
 
@@ -268,6 +268,8 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         toolPlane: deps.toolPlane,
         capabilityProvider: deps.capabilityProvider,
         skillCatalog,
+        kbSearchPort: deps.kbSearchPort,
+        tenantAgentBindingPort: deps.tenantAgentBindingPort,
         memorySlot,
         tenantProfile,
         attachmentResolver: deps.attachmentResolver,

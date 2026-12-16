@@ -44,6 +44,41 @@ export function PlatformSkillsTab({
   const [skillModalOpen, setSkillModalOpen] = useState(false);
   const [editing, setEditing] = useState<AdminSkillDto | null>(null);
   const [deleting, setDeleting] = useState<AdminSkillDto | null>(null);
+  const [deleteRefNames, setDeleteRefNames] = useState<readonly string[]>([]);
+  const [disabling, setDisabling] = useState<AdminSkillDto | null>(null);
+  const [disableRefsSummary, setDisableRefsSummary] = useState<string | null>(null);
+  const [disablingBusy, setDisablingBusy] = useState(false);
+
+  const formatSkillRefs = (res: {
+    readonly affectedPresets: readonly { readonly agentName: string; readonly inFeatured?: boolean }[];
+    readonly affectedTenantBindingCount?: number;
+  }): string | null => {
+    const parts: string[] = [];
+    if (res.affectedPresets.length > 0) {
+      parts.push(
+        res.affectedPresets
+          .map((p) => `${p.agentName}${p.inFeatured ? '（精选招式）' : ''}`)
+          .join('、'),
+      );
+    }
+    if ((res.affectedTenantBindingCount ?? 0) > 0) {
+      parts.push(`${res.affectedTenantBindingCount} 条商家精准绑定`);
+    }
+    return parts.length > 0 ? parts.join('；') : null;
+  };
+
+  const requestDelete = (skill: AdminSkillDto) => {
+    setDeleting(skill);
+    setDeleteRefNames([]);
+    void adminCapabilityApi
+      .getSkillReferences(skill.id)
+      .then((res) =>
+        setDeleteRefNames(
+          res.affectedPresets.map((p) => `${p.agentName}${p.inFeatured ? '（精选招式）' : ''}`),
+        ),
+      )
+      .catch(() => setDeleteRefNames([]));
+  };
   const [lastTrigger, setLastTrigger] = useState(createTriggerCount);
 
   if (createTriggerCount !== lastTrigger) {
@@ -91,13 +126,44 @@ export function PlatformSkillsTab({
     return map;
   }, [connectors]);
 
-  const handleToggleEnabled = async (skill: AdminSkillDto, enabled: boolean) => {
+  const executeToggleEnabled = async (skill: AdminSkillDto, enabled: boolean) => {
     try {
       await adminCapabilityApi.updateSkill(skill.id, { enabled });
       toast.success(enabled ? '技能已启用' : '技能已停用');
       void loadPage();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '更新状态失败');
+    }
+  };
+
+  const handleToggleEnabled = async (skill: AdminSkillDto, enabled: boolean) => {
+    if (!enabled && skill.enabled) {
+      try {
+        const refs = await adminCapabilityApi.getSkillReferences(skill.id);
+        const summary = formatSkillRefs(refs);
+        if (summary) {
+          setDisabling(skill);
+          setDisableRefsSummary(summary);
+          return;
+        }
+      } catch {
+        setDisabling(skill);
+        setDisableRefsSummary(null);
+        return;
+      }
+    }
+    await executeToggleEnabled(skill, enabled);
+  };
+
+  const handleConfirmDisable = async () => {
+    if (!disabling) return;
+    setDisablingBusy(true);
+    try {
+      await executeToggleEnabled(disabling, false);
+      setDisabling(null);
+      setDisableRefsSummary(null);
+    } finally {
+      setDisablingBusy(false);
     }
   };
 
@@ -206,7 +272,7 @@ export function PlatformSkillsTab({
                   type="button"
                   variant="text"
                   size="sm"
-                  onClick={() => setDeleting(row)}
+                  onClick={() => requestDelete(row)}
                 >
                   <Text as="span" size="label" tone="danger">删除</Text>
                 </Button>
@@ -316,13 +382,40 @@ export function PlatformSkillsTab({
       <AlertDialog
         open={Boolean(deleting)}
         onOpenChange={(open) => {
-          if (!open) setDeleting(null);
+          if (!open) {
+            setDeleting(null);
+            setDeleteRefNames([]);
+          }
         }}
         title="确认删除平台/行业技能"
-        description={`删除「${deleting?.title ?? ''}」后，商家端技能库将同步移除该技能，此操作不可恢复。`}
-        confirmLabel="确认删除"
+        description={
+          deleteRefNames.length > 0
+            ? `技能「${deleting?.title ?? ''}」当前被 ${deleteRefNames.join('、')} 引用。删除后将自动解除版本引用并从商家端移除，此操作不可恢复。`
+            : `删除「${deleting?.title ?? ''}」后，商家端技能库将同步移除该技能，此操作不可恢复。`
+        }
+        confirmLabel={deleteRefNames.length > 0 ? '解除引用并删除' : '确认删除'}
         tone="danger"
         onConfirm={() => void handleConfirmDelete()}
+      />
+
+      <AlertDialog
+        open={Boolean(disabling)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDisabling(null);
+            setDisableRefsSummary(null);
+          }
+        }}
+        title="确认停用平台/行业技能"
+        description={
+          disableRefsSummary
+            ? `技能「${disabling?.title ?? ''}」当前被 ${disableRefsSummary} 引用。停用后将自动解除数字员工关联与置顶配置，且商家端不可再调用。`
+            : `停用「${disabling?.title ?? ''}」后，将自动解除相关数字员工引用且商家端不可再调用。`
+        }
+        confirmLabel={disableRefsSummary ? '解除引用并停用' : '确认停用'}
+        tone="danger"
+        loading={disablingBusy}
+        onConfirm={() => void handleConfirmDisable()}
       />
     </div>
   );

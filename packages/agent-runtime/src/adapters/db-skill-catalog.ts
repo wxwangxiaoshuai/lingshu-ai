@@ -8,15 +8,21 @@ import {
 import {
   PLATFORM_TENANT_ID,
   type AgentSkillScope,
+  type SkillCategory,
   type TenantContext,
 } from '@lingshu/shared';
 import type { ToolSpec } from '../core/types.js';
-import type { SkillCatalogPort, TenantProfilePort } from '../ports/extension-ports.js';
+import type {
+  SkillCatalogPort,
+  SkillResolveOptions,
+  TenantProfilePort,
+} from '../ports/extension-ports.js';
 
 export interface EffectiveAgentSkill {
   readonly id: string;
   readonly skillCode: string;
   readonly scope: AgentSkillScope;
+  readonly category: SkillCategory;
   readonly title: string;
   readonly summary: string;
   readonly content: string;
@@ -30,6 +36,7 @@ function toEffectiveSkill(row: AgentSkillRow): EffectiveAgentSkill {
     id: row.id,
     skillCode: row.skillCode,
     scope: row.scope,
+    category: row.category ?? 'general',
     title: row.title,
     summary: row.summary,
     content: row.content,
@@ -40,16 +47,42 @@ function toEffectiveSkill(row: AgentSkillRow): EffectiveAgentSkill {
 }
 
 /**
+ * 员工级技能白名单与 system_ops 隔离过滤纯函数（P0-2 / BR-10）：
+ * 1. 非总管家一律过滤 category='system_ops' 系统操作技能；
+ * 2. boundSkillCodes 为 null/undefined 时放行全部可见技能；
+ * 3. boundSkillCodes 为数组时仅放行「官方白名单 ∪ 门店归属给该员工的私有技能」。
+ */
+export function filterSkillsForAgent(
+  mergedSkills: readonly EffectiveAgentSkill[],
+  opts?: SkillResolveOptions,
+): EffectiveAgentSkill[] {
+  const isOrchestrator = opts?.isOrchestrator === true;
+  const visibilityFiltered = isOrchestrator
+    ? [...mergedSkills]
+    : mergedSkills.filter((s) => s.category !== 'system_ops');
+
+  if (opts?.boundSkillCodes === null || opts?.boundSkillCodes === undefined) {
+    return visibilityFiltered;
+  }
+
+  const allowedSet = new Set<string>([
+    ...opts.boundSkillCodes,
+    ...(opts.tenantAssignedSkillCodes ?? []),
+  ]);
+  return visibilityFiltered.filter((s) => allowedSet.has(s.skillCode));
+}
+
+/**
  * 三层 Skill 合并纯函数（TENANT > INDUSTRY > PLATFORM，受 PLATFORM locked=true 保护）：
- * - 显式配置 boundSkillCodes=[] 表示不加载任何平台/行业 Skill（仅保留租户私有 Skill）；
- * - 仅 boundSkillCodes=undefined 时不限制；
  * - 按 skillCode ASCII 升序稳定输出，保障层 2 Prompt Cache 字节级稳定。
  */
 export function resolveEffectiveSkills(input: {
   readonly platformSkills: readonly AgentSkillRow[];
   readonly industrySkills: readonly AgentSkillRow[];
   readonly tenantSkills: readonly AgentSkillRow[];
-  readonly boundSkillCodes?: readonly string[];
+  readonly boundSkillCodes?: readonly string[] | null;
+  readonly tenantAssignedSkillCodes?: readonly string[];
+  readonly isOrchestrator?: boolean;
 }): EffectiveAgentSkill[] {
   const lockedCodes = new Set<string>();
   const merged = new Map<string, EffectiveAgentSkill>();
@@ -68,18 +101,24 @@ export function resolveEffectiveSkills(input: {
     merged.set(row.skillCode, toEffectiveSkill(row));
   }
 
-  const boundSet = input.boundSkillCodes !== undefined ? new Set(input.boundSkillCodes) : null;
-  return [...merged.values()]
-    .filter((s) => !boundSet || boundSet.has(s.skillCode) || s.scope === 'TENANT')
-    .sort((a, b) => (a.skillCode < b.skillCode ? -1 : a.skillCode > b.skillCode ? 1 : 0));
+  const filtered = filterSkillsForAgent([...merged.values()], {
+    boundSkillCodes: input.boundSkillCodes,
+    tenantAssignedSkillCodes: input.tenantAssignedSkillCodes,
+    isOrchestrator: input.isOrchestrator,
+  });
+  return filtered.sort((a, b) => (a.skillCode < b.skillCode ? -1 : a.skillCode > b.skillCode ? 1 : 0));
 }
 
 export interface DbSkillCatalogAdapter extends SkillCatalogPort {
   resolveForTenant(
     ctx: TenantContext,
-    opts?: { readonly boundSkillCodes?: readonly string[] },
+    opts?: SkillResolveOptions,
   ): Promise<EffectiveAgentSkill[]>;
-  loadSkillContent(ctx: TenantContext, skillCode: string): Promise<EffectiveAgentSkill | null>;
+  loadSkillContent(
+    ctx: TenantContext,
+    skillCode: string,
+    opts?: SkillResolveOptions,
+  ): Promise<EffectiveAgentSkill | null>;
 }
 
 /** 双事务强隔离查询（PLATFORM_TENANT_ID + ctx.tenantId）并合并三层 Skill */
@@ -89,7 +128,7 @@ export function createDbSkillCatalogAdapter(deps: {
 }): DbSkillCatalogAdapter {
   async function resolveForTenant(
     ctx: TenantContext,
-    opts?: { readonly boundSkillCodes?: readonly string[] },
+    opts?: SkillResolveOptions,
   ): Promise<EffectiveAgentSkill[]> {
     const [platformAll, tenantAll, profile] = await Promise.all([
       withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
@@ -114,6 +153,8 @@ export function createDbSkillCatalogAdapter(deps: {
       industrySkills,
       tenantSkills: tenantAll,
       boundSkillCodes: opts?.boundSkillCodes,
+      tenantAssignedSkillCodes: opts?.tenantAssignedSkillCodes,
+      isOrchestrator: opts?.isOrchestrator,
     });
   }
 
@@ -130,15 +171,18 @@ export function createDbSkillCatalogAdapter(deps: {
       return lines.join('\n');
     },
 
-    async loadSkillContent(ctx, skillCode) {
-      const skills = await resolveForTenant(ctx);
+    async loadSkillContent(ctx, skillCode, opts) {
+      const skills = await resolveForTenant(ctx, opts);
       return skills.find((s) => s.skillCode === skillCode) ?? null;
     },
   };
 }
 
-/** 内置按需披露工具：skill_load（层 2 仅放摘要，推理需要时再加载完整方法论正文） */
-export function createSkillLoadTool(skillCatalog: DbSkillCatalogAdapter): ToolSpec {
+/** 构造按当前 Run 作用域绑定的 skill_load 工具（强制受白名单与 system_ops 约束，模型无法越权加载） */
+export function createScopedSkillLoadTool(
+  skillCatalog: Pick<SkillCatalogPort, 'loadSkillContent'>,
+  opts?: SkillResolveOptions,
+): ToolSpec {
   return {
     name: 'skill_load',
     description: '按需加载指定 skillCode 的完整方法论技能正文（先从层 2 技能目录中选择需要的 skillCode）。',
@@ -149,12 +193,14 @@ export function createSkillLoadTool(skillCatalog: DbSkillCatalogAdapter): ToolSp
     timeoutMs: 8_000,
     retryable: true,
     async execute(ctx, args) {
-      const skill = await skillCatalog.loadSkillContent(ctx, args.skillCode);
+      const skill = skillCatalog.loadSkillContent
+        ? await skillCatalog.loadSkillContent(ctx, args.skillCode, opts)
+        : null;
       if (!skill) {
         return {
           ok: false,
           errorCode: 'AGENT_SKILL_NOT_FOUND',
-          message: `未找到可用技能：${args.skillCode}`,
+          message: `未找到可用技能或当前员工无权加载该技能：${args.skillCode}`,
         };
       }
       return {
@@ -168,4 +214,9 @@ export function createSkillLoadTool(skillCatalog: DbSkillCatalogAdapter): ToolSp
       };
     },
   };
+}
+
+/** 内置按需披露工具：skill_load（静态注册默认实例，运行期由 engine-prepare 按员工作用域覆写） */
+export function createSkillLoadTool(skillCatalog: DbSkillCatalogAdapter): ToolSpec {
+  return createScopedSkillLoadTool(skillCatalog);
 }

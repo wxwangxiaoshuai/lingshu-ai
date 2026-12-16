@@ -1,4 +1,5 @@
 import type {
+  AdminKbReferenceCheckDto,
   AdminKbTenantsOverviewDto,
   AdminTenantKbDocItem,
   CreateKbDocumentBody,
@@ -96,6 +97,10 @@ export const adminKbApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     });
+  },
+
+  getPlatformKbReferences(kbId: KbId): Promise<AdminKbReferenceCheckDto> {
+    return adminFetch(`${BASE}/platform/${encodeURIComponent(kbId)}/references`);
   },
 
   deletePlatformKb(kbId: KbId): Promise<{ readonly deleted: true }> {

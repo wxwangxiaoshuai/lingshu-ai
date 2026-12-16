@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import type { KbStatus, StoreId } from '@lingshu/shared';
 import {
+  KB_BIZ_SCOPE_CATEGORIES,
+  KB_BIZ_SCOPE_CATEGORY_LABELS,
+  type KbBizScopeCategory,
+  type KbStatus,
+  type StoreId,
+} from '@lingshu/shared';
+import {
+  AlertDialog,
   AssetIconPicker,
   Button,
   FormField,
@@ -37,24 +44,28 @@ export function KbFormModal(props: KbFormModalProps) {
   const [iconBusy, setIconBusy] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [bizScope, setBizScope] = useState('');
+  const [bizScope, setBizScope] = useState<KbBizScopeCategory>('general');
   const [scope, setScope] = useState<'TENANT_GLOBAL' | 'STORE_SCOPED'>('TENANT_GLOBAL');
   const [storeId, setStoreId] = useState<string>('');
   const [status, setStatus] = useState<KbStatus>('ACTIVE');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [billingBlocked, setBillingBlocked] = useState<string | null>(null);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [archiveRefNames, setArchiveRefNames] = useState<readonly string[]>([]);
 
   useEffect(() => {
     if (!props.open) return;
     setError(null);
     setBillingBlocked(null);
+    setArchiveConfirmOpen(false);
+    setArchiveRefNames([]);
     setIcon(props.editingKb?.icon ?? 'book');
     setIconBusy(false);
     if (props.editingKb) {
       setName(props.editingKb.name);
       setDescription(props.editingKb.description ?? '');
-      setBizScope(props.editingKb.bizScope ?? '');
+      setBizScope(props.editingKb.bizScope ?? 'general');
       setScope(props.editingKb.scope === 'STORE_SCOPED' ? 'STORE_SCOPED' : 'TENANT_GLOBAL');
       setStoreId(props.editingKb.storeId ?? '');
       setStatus(props.editingKb.status);
@@ -62,23 +73,13 @@ export function KbFormModal(props: KbFormModalProps) {
     }
     setName('');
     setDescription('');
-    setBizScope('');
+    setBizScope('general');
     setScope(isManager ? 'STORE_SCOPED' : 'TENANT_GLOBAL');
     setStoreId(props.roleCtx.currentStoreId ?? props.stores[0]?.id ?? '');
     setStatus('ACTIVE');
   }, [props.open, props.editingKb, isManager, props.roleCtx.currentStoreId, props.stores]);
 
-  const handleSubmit = async () => {
-    if (iconBusy || submitting) return;
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setError('请输入知识库名称');
-      return;
-    }
-    if (!isEdit && scope === 'STORE_SCOPED' && !storeId) {
-      setError('请选择归属门店');
-      return;
-    }
+  const executeSubmit = async (trimmedName: string) => {
     setSubmitting(true);
     setError(null);
     setBillingBlocked(null);
@@ -88,14 +89,14 @@ export function KbFormModal(props: KbFormModalProps) {
             name: trimmedName,
             icon,
             description: description.trim() || null,
-            bizScope: bizScope.trim() || null,
+            bizScope,
             status,
           })
         : await merchantKbApi.createKb({
             name: trimmedName,
             icon,
             description: description.trim() || undefined,
-            bizScope: bizScope.trim() || undefined,
+            bizScope,
             scope: isManager ? 'STORE_SCOPED' : collapseStore ? 'TENANT_GLOBAL' : scope,
             storeId:
               (isManager || (!collapseStore && scope === 'STORE_SCOPED')) && storeId
@@ -103,6 +104,7 @@ export function KbFormModal(props: KbFormModalProps) {
                 : undefined,
           });
       toast.success(isEdit ? '知识库信息已更新' : '知识库创建成功');
+      setArchiveConfirmOpen(false);
       props.onSaved(saved);
       props.onOpenChange(false);
     } catch (err) {
@@ -117,9 +119,38 @@ export function KbFormModal(props: KbFormModalProps) {
     }
   };
 
+  const handleSubmit = async () => {
+    if (iconBusy || submitting) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError('请输入知识库名称');
+      return;
+    }
+    if (!isEdit && scope === 'STORE_SCOPED' && !storeId) {
+      setError('请选择归属门店');
+      return;
+    }
+    if (isEdit && props.editingKb && props.editingKb.status !== 'ARCHIVED' && status === 'ARCHIVED') {
+      try {
+        const refs = await merchantKbApi.getKbReferences(props.editingKb.id);
+        if (refs.affectedAgents.length > 0) {
+          setArchiveRefNames(refs.affectedAgents.map((a) => a.agentName));
+          setArchiveConfirmOpen(true);
+          return;
+        }
+      } catch {
+        setArchiveRefNames([]);
+        setArchiveConfirmOpen(true);
+        return;
+      }
+    }
+    await executeSubmit(trimmedName);
+  };
+
   const storeOptions = props.stores.map((s) => ({ value: s.id, label: s.name }));
 
   return (
+    <>
     <Modal
       size="lg"
       open={props.open}
@@ -205,15 +236,16 @@ export function KbFormModal(props: KbFormModalProps) {
           </FormField>
         ) : null}
 
-        <FormField label="业务标签" description="选填，便于按售后、价目、活动等维度检索筛选">
+        <FormField label="业务分类" description="按标准业务分类归档，便于数字员工自动精准检索">
           {(control) => (
-            <TextInput
-              {...control}
+            <SelectInput
+              id={control.id}
               value={bizScope}
-              maxLength={64}
-              autoComplete="off"
-              placeholder="例如：售后政策、价目表"
-              onChange={(e) => setBizScope(e.target.value)}
+              options={KB_BIZ_SCOPE_CATEGORIES.map((code) => ({
+                value: code,
+                label: KB_BIZ_SCOPE_CATEGORY_LABELS[code],
+              }))}
+              onValueChange={(v) => setBizScope(v as KbBizScopeCategory)}
             />
           )}
         </FormField>
@@ -248,5 +280,21 @@ export function KbFormModal(props: KbFormModalProps) {
         ) : null}
       </div>
     </Modal>
+
+    <AlertDialog
+      open={archiveConfirmOpen}
+      onOpenChange={setArchiveConfirmOpen}
+      tone="danger"
+      title="确认归档知识库"
+      description={
+        archiveRefNames.length > 0
+          ? `知识库《${props.editingKb?.name ?? ''}》当前已绑定到数字员工：${archiveRefNames.join('、')}。归档后将自动解除这些员工的绑定并停止检索。`
+          : `归档《${props.editingKb?.name ?? ''}》后，该知识库将停止检索并自动解除关联的数字员工绑定。`
+      }
+      confirmLabel={archiveRefNames.length > 0 ? '解除绑定并归档' : '确认归档'}
+      loading={submitting}
+      onConfirm={() => void executeSubmit(name.trim())}
+    />
+    </>
   );
 }

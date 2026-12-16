@@ -1,6 +1,11 @@
 import {
   AppError,
+  DEFAULT_AGENT_CONNECTOR_POLICY,
+  DEFAULT_AGENT_KB_POLICY,
   type A2UIV1Message,
+  type AgentConnectorPolicy,
+  type AgentInteractionMode,
+  type AgentKbPolicy,
   type AgentRunId,
   type AgentSessionVisibility,
   type AgentSpawnSource,
@@ -15,6 +20,7 @@ import {
   type HitlLevel,
   type PermissionCode,
   type SessionId,
+  type SkillCategory,
   type StoreId,
   type TenantContext,
   type TenantId,
@@ -110,16 +116,18 @@ export interface HitlGatePort {
   evaluateBeforeTool(input: HitlEvaluateInput): Promise<HitlBeforeToolDecision>;
 }
 
-/** 数字员工人设解析结果（DR-11：统一 number 版本号，补齐绑定 Skill 与动作级 HITL 覆写） */
+/** 数字员工人设解析结果（DR-11：统一 number 版本号，补齐四元策略与动作级 HITL 覆写） */
 export interface ResolvedAgentPreset {
   readonly agentCode: string;
   readonly presetVersion: number;
+  readonly interactionMode?: AgentInteractionMode;
   readonly prompt: string;
   readonly allowedTools: readonly string[];
-  readonly allowExternalConnectors?: boolean;
+  readonly connectorPolicy?: AgentConnectorPolicy;
+  readonly kbPolicy?: AgentKbPolicy;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
-  readonly boundSkillCodes?: readonly string[];
+  readonly boundSkillCodes?: readonly string[] | null;
   readonly harnessPolicy?: HarnessRunPolicyInput;
   readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
   readonly modelProfileKey?: string;
@@ -136,13 +144,50 @@ export interface PresetResolverPort {
   exists?(ctx: TenantContext, agentCode: string): Promise<boolean>;
 }
 
+/** 技能可见范围解析参数（P0-2：白名单 + 租户私有归属 + system_ops 隔离） */
+export interface SkillResolveOptions {
+  /** null/undefined = 自动发现全部可见技能（如总管家）；string[] = 官方显式白名单 */
+  readonly boundSkillCodes?: readonly string[] | null;
+  /** 门店在 tenant_agent_bindings 中归属给当前员工的私有技能 code */
+  readonly tenantAssignedSkillCodes?: readonly string[];
+  /** 是否为 AI 经营总管家（仅总管家可发现/加载 category='system_ops' 技能） */
+  readonly isOrchestrator?: boolean;
+}
+
+/** 技能正文精简视图（供首轮预载与 scoped skill_load 复用） */
+export interface LoadedAgentSkillContent {
+  readonly skillCode: string;
+  readonly scope: 'PLATFORM' | 'INDUSTRY' | 'TENANT';
+  readonly category: SkillCategory;
+  readonly title: string;
+  readonly content: string;
+  readonly requiredConnectors: readonly string[];
+  readonly requiredTools: readonly string[];
+}
+
 /** 三层 Skill 目录注入挂点 */
 export interface SkillCatalogPort {
   buildCatalogSummary(
     ctx: TenantContext,
     agentCode: string,
-    opts?: { readonly boundSkillCodes?: readonly string[] },
+    opts?: SkillResolveOptions,
   ): Promise<string | undefined>;
+  loadSkillContent?(
+    ctx: TenantContext,
+    skillCode: string,
+    opts?: SkillResolveOptions,
+  ): Promise<LoadedAgentSkillContent | null>;
+}
+
+/** 租户级员工能力绑定查询窄端口（供运行时获取 boundKbIds 与 assignedSkillCodes） */
+export interface TenantAgentBindingSnapshot {
+  readonly boundKbIds: readonly string[];
+  readonly assignedSkillCodes: readonly string[];
+  readonly pinnedSkillCodes: readonly string[];
+}
+
+export interface TenantAgentBindingPort {
+  findByAgentCode(tenantId: TenantId, agentCode: string): Promise<TenantAgentBindingSnapshot | null>;
 }
 
 /** 预留给 W2-5b（971）L3 长期记忆注入挂点 */
@@ -165,18 +210,32 @@ export interface TenantProfilePort {
 
 /** 能力中台动态连接器与工具解析窄端口（D1 / NFR-05：替代旧 McpToolProvider，零外部协议耦合） */
 export interface CapabilityProviderPort {
-  buildCatalogSummary(ctx: TenantContext, allowedConnectorIds?: readonly string[]): Promise<string>;
+  buildCatalogSummary(
+    ctx: TenantContext,
+    allowedConnectorIds?: readonly string[],
+    connectorPolicy?: AgentConnectorPolicy,
+  ): Promise<string>;
   resolveConnectorTools(
     ctx: TenantContext,
     connectorIdsOrSlugs: readonly string[],
     allowedConnectorIds?: readonly string[],
-  ): Promise<{ readonly tools: readonly ToolSpec[]; readonly missingConnectors: readonly string[] }>;
+    connectorPolicy?: AgentConnectorPolicy,
+  ): Promise<{
+    readonly tools: readonly ToolSpec[];
+    readonly missingConnectors: readonly string[];
+    readonly blockedByPolicyConnectors?: readonly string[];
+  }>;
   resolveToolsForSkill(
     ctx: TenantContext,
     requiredConnectors: readonly string[],
     requiredTools: readonly string[],
     allowedConnectorIds?: readonly string[],
-  ): Promise<{ readonly tools: readonly ToolSpec[]; readonly missingConnectors: readonly string[] }>;
+    connectorPolicy?: AgentConnectorPolicy,
+  ): Promise<{
+    readonly tools: readonly ToolSpec[];
+    readonly missingConnectors: readonly string[];
+    readonly blockedByPolicyConnectors?: readonly string[];
+  }>;
   resolveSingleTool(ctx: TenantContext, connectorId: string, rawToolName: string): Promise<ToolSpec | null>;
 }
 
@@ -339,8 +398,11 @@ export function createDefaultPresetResolverPort(): PresetResolverPort {
       return {
         agentCode: agentCode || 'orchestrator',
         presetVersion: 1,
+        interactionMode: (agentCode || 'orchestrator') === 'orchestrator' ? 'orchestrator_hub' : 'orchestrator_delegated',
         prompt: DEFAULT_ORCHESTRATOR_PROMPT,
         allowedTools: ['kb_search', 'compliance_check', 'compliance_rewrite', 'read_attachment', 'skill_load'],
+        connectorPolicy: DEFAULT_AGENT_CONNECTOR_POLICY,
+        kbPolicy: DEFAULT_AGENT_KB_POLICY,
         modelProfileKey: 'chat.default',
       };
     },

@@ -1,6 +1,11 @@
 import { optionalAssetIcon } from './asset-icon.js';
 import { z } from 'zod';
 import {
+  KbBizScopeCategorySchema,
+  type KbBizScopeCategory,
+} from './agent-capability-catalog.js';
+import { TenantIndustrySchema, type TenantIndustry } from './enums.js';
+import {
   FileIdSchema,
   KbDocumentIdSchema,
   KbIdSchema,
@@ -121,7 +126,8 @@ export interface KnowledgeBaseDto {
   readonly scope: KbScope;
   readonly storeId: StoreId | null;
   readonly icon?: string | null;
-  readonly bizScope: string | null;
+  readonly industry: TenantIndustry | null;
+  readonly bizScope: KbBizScopeCategory;
   readonly status: KbStatus;
   readonly docCount: number;
   readonly chunkCount: number;
@@ -138,7 +144,7 @@ export const CreateKbBodySchema = z.object({
   scope: z.enum(['TENANT_GLOBAL', 'STORE_SCOPED']).default('TENANT_GLOBAL'),
   storeId: StoreIdSchema.optional(),
   icon: optionalAssetIcon(),
-  bizScope: z.string().trim().max(64).optional(),
+  bizScope: KbBizScopeCategorySchema.optional(),
   metadata: KbMetadataSchema.optional(),
   embeddingModelKey: z.string().trim().max(128).optional(),
   embeddingDimensions: z.number().int().min(128).max(4096).optional(),
@@ -150,7 +156,8 @@ export const CreatePlatformKbBodySchema = z.object({
   name: z.string().trim().min(1, '知识库名称不能为空').max(100),
   description: z.string().trim().max(500).optional(),
   icon: optionalAssetIcon(),
-  bizScope: z.string().trim().max(64).optional(),
+  industry: TenantIndustrySchema.nullable().optional(),
+  bizScope: KbBizScopeCategorySchema.optional(),
   metadata: KbMetadataSchema.optional(),
   embeddingModelKey: z.string().trim().max(128).optional(),
   embeddingDimensions: z.number().int().min(128).max(4096).optional(),
@@ -162,7 +169,8 @@ export const UpdateKbBodySchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: z.string().trim().max(500).nullable().optional(),
   icon: optionalAssetIcon(),
-  bizScope: z.string().trim().max(64).nullable().optional(),
+  industry: TenantIndustrySchema.nullable().optional(),
+  bizScope: KbBizScopeCategorySchema.optional(),
   metadata: KbMetadataSchema.optional(),
   status: KbStatusSchema.optional(),
 });
@@ -245,7 +253,8 @@ export const KbSearchBodySchema = z.object({
   query: z.string().trim().min(1, '检索问题不能为空').max(2000),
   storeId: StoreIdSchema.optional(),
   kbIds: z.array(KbIdSchema).max(50).optional(),
-  bizScopes: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  bizScopes: z.array(KbBizScopeCategorySchema).max(20).optional(),
+  recommendedPlatformKbIds: z.array(KbIdSchema).max(50).optional(),
   includePlatformShared: z.boolean().default(true),
   metadataFilter: KbMetadataSchema.optional(),
   topK: z.number().int().min(1).max(KB_CONSTANTS.MAX_TOP_K).default(KB_CONSTANTS.DEFAULT_TOP_K),

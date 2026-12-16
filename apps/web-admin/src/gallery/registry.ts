@@ -177,6 +177,7 @@ export const covers: readonly string[] = [
   'KnowledgeImportTable',
   'RangeSlider',
   'TextLineDiff',
+  'AgentDossierModal',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {
@@ -194,4 +195,5 @@ export const exempt: Readonly<Record<string, string>> = {
   'WorkbenchHero': '工作台空态首屏主视觉，依赖输入舞台子节点；由 workbench.test.tsx 覆盖',
   'WorkbenchLayout': '整屏工作台双栏布局容器，无法内嵌；由 workbench.test.tsx 覆盖',
   'resolveKnowledgeHue': '纯函数：根据知识库图标编码解析语义色相，由 knowledge-stage.test.tsx 覆盖',
+  'computeMechaEyelidProgress': '纯函数：计算 560ms 机甲自然眨眼眼睑进度，由 agent-dossier-modal.test.tsx 覆盖',
 };

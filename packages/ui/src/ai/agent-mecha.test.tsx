@@ -38,45 +38,39 @@ describe('AgentMechaAvatar', () => {
 });
 
 describe('AgentCollabStage', () => {
-  it('初始静止，点击「看协作示例」后自动步进，手选步骤停步，按 Esc 关闭并归还焦点', async () => {
-    vi.useFakeTimers();
+  it('默认静止不自动流转，鼠标移入对应机甲触发高亮与眨眼，移出恢复静止，并始终保留主次入口', () => {
     const onPrimary = vi.fn();
-    render(
+    const onSecondary = vi.fn();
+    const { container } = render(
       <AgentCollabStage
         title="AI 经营总管家"
         description="统筹拆解经营目标"
-        primaryActionLabel="找 TA 干活"
+        primaryActionLabel="进入工作台"
         onPrimaryAction={onPrimary}
-        steps={COLLAB_STEPS}
+        secondaryActionLabel="查看档案"
+        onSecondaryAction={onSecondary}
       />,
     );
 
-    const demoBtn = screen.getByRole('button', { name: '看协作示例' });
-    expect(screen.queryByRole('tablist', { name: '协作步骤' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '看协作示例' })).toBeNull();
+    const section = container.querySelector('section.team-lead');
+    expect(section?.getAttribute('data-active')).toBeNull();
 
-    fireEvent.click(demoBtn);
-    expect(screen.getByText('总管家拆解目标')).toBeTruthy();
+    const leftPlatform = container.querySelector('[data-platform-index="1"]')!;
+    const rightPlatform = container.querySelector('[data-platform-index="2"]')!;
+    fireEvent.pointerEnter(leftPlatform);
+    expect(section?.getAttribute('data-active')).toBe('1');
 
-    act(() => {
-      vi.advanceTimersByTime(3800);
-    });
-    expect(screen.getByText('获客官撰写初稿')).toBeTruthy();
+    fireEvent.pointerEnter(rightPlatform);
+    expect(section?.getAttribute('data-active')).toBe('2');
 
-    // 手选第 3 步后停止自动推进
-    fireEvent.click(screen.getByRole('tab', { name: '审校' }));
-    expect(screen.getByText('法务官合规审校')).toBeTruthy();
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(screen.getByText('法务官合规审校')).toBeTruthy();
+    fireEvent.pointerLeave(rightPlatform);
+    expect(section?.getAttribute('data-active')).toBeNull();
 
-    // 按 Esc 关闭示例并归还焦点
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(screen.queryByRole('tablist', { name: '协作步骤' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: '看协作示例' }));
+    fireEvent.click(screen.getByRole('button', { name: /进入工作台/ }));
+    fireEvent.click(screen.getByRole('button', { name: /查看档案/ }));
+    expect(onPrimary).toHaveBeenCalledTimes(1);
+    expect(onSecondary).toHaveBeenCalledTimes(1);
   });
 });
 

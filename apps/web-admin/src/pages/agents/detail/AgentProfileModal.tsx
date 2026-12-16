@@ -1,9 +1,16 @@
 import {
   AGENT_BUILTIN_TOOL_CATALOG,
+  AGENT_CONNECTOR_POLICY_MODE_LABELS,
+  AGENT_CONNECTOR_POLICY_MODES,
+  AGENT_KB_POLICY_MODE_LABELS,
+  AGENT_KB_POLICY_MODES,
   AgentWorkspaceEntrySchema,
   type AgentBuiltinToolCode,
+  type AgentConnectorPolicyMode,
   type AgentInteractionMode,
+  type AgentKbPolicyMode,
   type AgentPresetListItem,
+  type AgentRoleCategory,
   type ChatRoutingProfileSummaryDto,
 } from '@lingshu/shared';
 import {
@@ -47,7 +54,7 @@ export function AgentProfileModal({
   const [agentCode, setAgentCode] = useState('');
   const [name, setName] = useState('');
   const [icon, setIcon] = useState<string | null>(null);
-  const [category, setCategory] = useState('GENERAL');
+  const [category, setCategory] = useState<AgentRoleCategory>('CONTENT_GROWTH');
   const [description, setDescription] = useState('');
   const [active, setActive] = useState(true);
   const [systemPrompt, setSystemPrompt] = useState('');
@@ -57,7 +64,8 @@ export function AgentProfileModal({
     'read_attachment',
     'skill_load',
   ]);
-  const [allowExternalConnectors, setAllowExternalConnectors] = useState(true);
+  const [connectorPolicyMode, setConnectorPolicyMode] = useState<AgentConnectorPolicyMode>('ALLOWLIST');
+  const [kbPolicyMode, setKbPolicyMode] = useState<AgentKbPolicyMode>('SCOPED');
   const [interactionMode, setInteractionMode] = useState<AgentInteractionMode>('orchestrator_delegated');
   const [delegationPrompt, setDelegationPrompt] = useState('');
   const [workspaceRoutePath, setWorkspaceRoutePath] = useState('');
@@ -76,7 +84,7 @@ export function AgentProfileModal({
       setAgentCode(preset.agentCode);
       setName(preset.name);
       setIcon(preset.icon ?? null);
-      setCategory(preset.category ?? 'GENERAL');
+      setCategory(preset.category ?? 'CONTENT_GROWTH');
       setDescription(preset.description ?? '');
       setActive((preset.status ?? 'ACTIVE') === 'ACTIVE');
       setInteractionMode(preset.interactionMode ?? 'orchestrator_delegated');
@@ -87,13 +95,16 @@ export function AgentProfileModal({
       setAgentCode('');
       setName('');
       setIcon('mecha:orchestrator');
-      setCategory('GENERAL');
+      setCategory('CONTENT_GROWTH');
+      setConnectorPolicyMode('ALLOWLIST');
+      setKbPolicyMode('SCOPED');
       setDescription('');
       setActive(true);
       setSystemPrompt('');
       setModelProfileKey(activeChatProfiles[0]?.profileKey ?? 'chat.default');
       setAllowedTools(['kb_search', 'read_attachment', 'skill_load']);
-      setAllowExternalConnectors(true);
+      setConnectorPolicyMode('ALLOWLIST');
+      setKbPolicyMode('SCOPED');
       setInteractionMode('orchestrator_delegated');
       setDelegationPrompt('');
       setWorkspaceRoutePath('');
@@ -176,7 +187,8 @@ export function AgentProfileModal({
           systemPrompt: systemPrompt.trim(),
           modelProfileKey,
           allowedTools,
-          allowExternalConnectors,
+          connectorPolicy: { mode: connectorPolicyMode, allowedCategories: [], allowedConnectorIds: [] },
+          kbPolicy: { mode: kbPolicyMode, recommendedBizScopes: [], recommendedPlatformKbIds: [] },
           ...(interactionPatch ?? {}),
         });
         toast.success(`已创建数字员工「${res.preset.name}」，正在进入编排工作台`);
@@ -285,7 +297,7 @@ export function AgentProfileModal({
                 value={category}
                 options={AGENT_CATEGORY_OPTIONS}
                 onValueChange={(v) => {
-                  setCategory(v);
+                  setCategory(v as AgentRoleCategory);
                   setDirty(true);
                 }}
               />
@@ -414,23 +426,39 @@ export function AgentProfileModal({
                 )}
               </FormField>
 
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <Text as="p" size="body" weight="medium">
-                    允许调用外部连接器
-                  </Text>
-                  <Text as="p" size="label" tone="muted">
-                    开启后可在运行期按需发现并调用已授权的外部 MCP / 平台连接器工具。
-                  </Text>
-                </div>
-                <Switch
-                  checked={allowExternalConnectors}
-                  aria-label="允许调用外部连接器"
-                  onCheckedChange={(checked) => {
-                    setAllowExternalConnectors(checked);
-                    setDirty(true);
-                  }}
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="初始连接器权限策略">
+                  {(control) => (
+                    <SelectInput
+                      id={control.id}
+                      value={connectorPolicyMode}
+                      options={AGENT_CONNECTOR_POLICY_MODES.map((m) => ({
+                        value: m,
+                        label: AGENT_CONNECTOR_POLICY_MODE_LABELS[m],
+                      }))}
+                      onValueChange={(v) => {
+                        setConnectorPolicyMode(v as AgentConnectorPolicyMode);
+                        setDirty(true);
+                      }}
+                    />
+                  )}
+                </FormField>
+                <FormField label="初始知识库默认策略">
+                  {(control) => (
+                    <SelectInput
+                      id={control.id}
+                      value={kbPolicyMode}
+                      options={AGENT_KB_POLICY_MODES.map((m) => ({
+                        value: m,
+                        label: AGENT_KB_POLICY_MODE_LABELS[m],
+                      }))}
+                      onValueChange={(v) => {
+                        setKbPolicyMode(v as AgentKbPolicyMode);
+                        setDirty(true);
+                      }}
+                    />
+                  )}
+                </FormField>
               </div>
             </>
           ) : null}

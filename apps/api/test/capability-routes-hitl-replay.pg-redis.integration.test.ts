@@ -252,6 +252,97 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
     expect(found.statusCode).toBe(200);
     expect(found.json().data.status).toBe('PENDING');
     expect((await readStatus(other)).statusCode).toBe(404);
+
+    // 管理端 HTTP 接口桥接闭环：支持 parse-http 解析、携带 httpTools 创建与编辑（保留显式 HITL 级别），且拦截重复工具与废弃协议
+    const badParseRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/connectors/parse-http',
+      headers: adminHeaders,
+      payload: { mode: 'curl' },
+    });
+    expect(badParseRes.statusCode).toBe(422);
+
+    const parseRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/connectors/parse-http',
+      headers: adminHeaders,
+      payload: { mode: 'curl', curl: 'curl -X GET "https://api.example.com/v1/company?name={{name}}"' },
+    });
+    expect(parseRes.statusCode, parseRes.body).toBe(200);
+    const parsedTools = parseRes.json().data.tools as Array<Record<string, unknown>>;
+    expect(parsedTools).toHaveLength(1);
+
+    // P1-1 回归断言：GET 接口由管理员显式配置为 L2_INLINE_CONFIRM，新建与编辑均不可被静默重置回 L1_AUTO
+    const createBridgeRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/connectors',
+      headers: adminHeaders,
+      payload: {
+        slug: `hb_${connectorId.slice(-10)}`,
+        name: '管理端 HTTP 桥接验收',
+        transportType: 'HTTP_BRIDGE',
+        endpointConfig: {},
+        authScope: 'NONE',
+        authType: 'NONE',
+        httpTools: [{ ...parsedTools[0], hitlLevel: 'L2_INLINE_CONFIRM' }],
+      },
+    });
+    expect(createBridgeRes.statusCode, createBridgeRes.body).toBe(201);
+    const createdBridge = createBridgeRes.json().data as {
+      id: string;
+      toolCount: number;
+      toolsSnapshot: Array<{ hitlLevel: string }>;
+    };
+    createdPlatformConnIds.push(createdBridge.id);
+    expect(createdBridge.toolCount).toBe(1);
+    expect(createdBridge.toolsSnapshot[0]?.hitlLevel).toBe('L2_INLINE_CONFIRM');
+
+    const patchBridgeRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/connectors/${createdBridge.id}`,
+      headers: adminHeaders,
+      payload: {
+        toolsSnapshot: createdBridge.toolsSnapshot,
+      },
+    });
+    expect(patchBridgeRes.statusCode, patchBridgeRes.body).toBe(200);
+    expect((patchBridgeRes.json().data as { toolsSnapshot: Array<{ hitlLevel: string }> }).toolsSnapshot[0]?.hitlLevel).toBe(
+      'L2_INLINE_CONFIRM',
+    );
+
+    // P1-3 回归断言：重复 rawToolName 拦截
+    const dupToolRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/connectors',
+      headers: adminHeaders,
+      payload: {
+        slug: `hbdup_${connectorId.slice(-8)}`,
+        name: '重复工具拦截',
+        transportType: 'HTTP_BRIDGE',
+        endpointConfig: {},
+        authScope: 'NONE',
+        authType: 'NONE',
+        httpTools: [parsedTools[0], parsedTools[0]],
+      },
+    });
+    expect(dupToolRes.statusCode).toBe(422);
+
+    for (const removedTransport of ['NATIVE', 'MCP_SSE']) {
+      const rejected = await app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/connectors',
+        headers: adminHeaders,
+        payload: {
+          slug: `rej_${removedTransport.toLowerCase()}`,
+          name: '废弃协议拦截',
+          transportType: removedTransport,
+          endpointConfig: {},
+          authScope: 'NONE',
+          authType: 'NONE',
+        },
+      });
+      expect(rejected.statusCode).toBe(422);
+    }
   });
 
   it('P0-1 HTTP 路由级：商家端调用 PLATFORM_SHARED 官方连接器 oauth/authorize 与 credentials 返回 403', async () => {

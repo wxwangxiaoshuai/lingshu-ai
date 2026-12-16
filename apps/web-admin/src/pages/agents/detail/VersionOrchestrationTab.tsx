@@ -1,11 +1,23 @@
 import {
   AGENT_BUILTIN_TOOL_CATALOG,
+  AGENT_CONNECTOR_POLICY_MODE_LABELS,
+  AGENT_CONNECTOR_POLICY_MODES,
+  AGENT_KB_POLICY_MODE_LABELS,
+  AGENT_KB_POLICY_MODES,
+  CONNECTOR_CAPABILITY_CATEGORIES,
+  CONNECTOR_CAPABILITY_CATEGORY_LABELS,
+  KB_BIZ_SCOPE_CATEGORIES,
+  KB_BIZ_SCOPE_CATEGORY_LABELS,
   type AgentBuiltinToolCode,
+  type AgentConnectorPolicyMode,
+  type AgentKbPolicyMode,
   type AgentPresetDto,
   type AgentPresetListItem,
   type AgentPresetVersionDto,
   type ChatRoutingProfileSummaryDto,
+  type ConnectorCapabilityCategory,
   type HitlActionCatalogDto,
+  type KbBizScopeCategory,
 } from '@lingshu/shared';
 import {
   AlertDialog,
@@ -15,10 +27,10 @@ import {
   FormField,
   InlineCallout,
   linkClassName,
+  SegmentedControl,
   SelectInput,
   StatusBadge,
   Surface,
-  Switch,
   Tag,
   Text,
   Textarea,
@@ -126,7 +138,20 @@ export function VersionOrchestrationTab({
     if (!form) return;
     const current = form.boundSkillCodes ?? [];
     const next = checked ? [...new Set([...current, skillCode])] : current.filter((c) => c !== skillCode);
-    onFormChange({ ...form, boundSkillCodes: next.length > 0 ? next : null }, 'IMMEDIATE');
+    const nextBound = next.length > 0 ? next : null;
+    // 取消绑定且仍处于白名单模式时，同步移出精选招式，避免出现未绑定却展示的“幽灵精选”
+    const nextFeatured =
+      !checked && nextBound !== null && form.featuredSkillCodes
+        ? form.featuredSkillCodes.filter((c) => c !== skillCode)
+        : form.featuredSkillCodes;
+    onFormChange(
+      {
+        ...form,
+        boundSkillCodes: nextBound,
+        featuredSkillCodes: nextFeatured && nextFeatured.length > 0 ? nextFeatured : null,
+      },
+      'IMMEDIATE',
+    );
   };
 
   return (
@@ -512,42 +537,248 @@ export function VersionOrchestrationTab({
               )}
             </FormField>
 
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <Text as="p" size="body" weight="medium">
-                  允许调用外部连接器
-                </Text>
-                <Text as="p" size="label" tone="muted">
-                  关闭后将剥离 connector_load 并跳过外部连接器目录注入。
-                </Text>
-              </div>
-              <Switch
-                checked={form.allowExternalConnectors}
-                disabled={!isEditable}
-                aria-label="允许调用外部连接器"
-                onCheckedChange={(checked) =>
-                  onFormChange({ ...form, allowExternalConnectors: checked }, 'IMMEDIATE')
-                }
-              />
-            </div>
+            {(() => {
+              const isOrchestratorLocked =
+                Boolean(preset.isProtected) ||
+                preset.interactionMode === 'orchestrator_hub' ||
+                preset.agentCode === 'orchestrator';
 
-            {skills.length > 0 ? (
-              <FormField label="绑定平台 / 行业 SOP 技能（不选表示不限）">
-                {() => (
-                  <div className="flex flex-wrap gap-3">
-                    {skills.map((sk) => (
-                      <Checkbox
-                        key={sk.skillCode}
-                        checked={(form.boundSkillCodes ?? []).includes(sk.skillCode)}
-                        disabled={!isEditable}
-                        label={sk.title}
-                        onCheckedChange={(c) => toggleSkill(sk.skillCode, Boolean(c))}
-                      />
-                    ))}
+              const toggleConnectorCat = (cat: ConnectorCapabilityCategory, checked: boolean) => {
+                const next = checked
+                  ? Array.from(new Set([...form.connectorPolicy.allowedCategories, cat]))
+                  : form.connectorPolicy.allowedCategories.filter((c) => c !== cat);
+                onFormChange(
+                  { ...form, connectorPolicy: { ...form.connectorPolicy, allowedCategories: next } },
+                  'IMMEDIATE',
+                );
+              };
+
+              const toggleKbScope = (scope: KbBizScopeCategory, checked: boolean) => {
+                const next = checked
+                  ? Array.from(new Set([...form.kbPolicy.recommendedBizScopes, scope]))
+                  : form.kbPolicy.recommendedBizScopes.filter((s) => s !== scope);
+                onFormChange(
+                  { ...form, kbPolicy: { ...form.kbPolicy, recommendedBizScopes: next } },
+                  'IMMEDIATE',
+                );
+              };
+
+              const toggleFeaturedSkill = (code: string, checked: boolean) => {
+                const current = form.featuredSkillCodes ?? [];
+                const next = checked
+                  ? Array.from(new Set([...current, code])).slice(0, 4)
+                  : current.filter((c) => c !== code);
+                onFormChange({ ...form, featuredSkillCodes: next.length > 0 ? next : null }, 'IMMEDIATE');
+              };
+
+              return (
+                <div className="space-y-4">
+                  {isOrchestratorLocked ? (
+                    <InlineCallout tone="info">
+                      AI 经营总管家为系统全局统筹中枢，已锁定「允许全部连接器」「检索全部知识库」「自动发现全部可用技能（含系统操作）」。
+                    </InlineCallout>
+                  ) : null}
+
+                  <FormField
+                    label="外部连接器权限上界"
+                    description="运行时与门店已启用连接器及技能依赖强取交集，超界连接器禁止挂载。"
+                  >
+                    {() => (
+                      <div className="space-y-2.5">
+                        <SegmentedControl<AgentConnectorPolicyMode>
+                          aria-label="连接器权限策略"
+                          value={form.connectorPolicy.mode}
+                          onValueChange={(mode) => {
+                            if (!isEditable || isOrchestratorLocked) return;
+                            onFormChange(
+                              { ...form, connectorPolicy: { ...form.connectorPolicy, mode } },
+                              'IMMEDIATE',
+                            );
+                          }}
+                          options={AGENT_CONNECTOR_POLICY_MODES.map((m) => ({
+                            value: m,
+                            label: AGENT_CONNECTOR_POLICY_MODE_LABELS[m],
+                            disabled: !isEditable || isOrchestratorLocked,
+                          }))}
+                        />
+                        {form.connectorPolicy.mode === 'ALLOWLIST' && !isOrchestratorLocked ? (
+                          <div className="flex flex-wrap gap-3">
+                            {CONNECTOR_CAPABILITY_CATEGORIES.map((cat) => (
+                              <Checkbox
+                                key={cat}
+                                checked={form.connectorPolicy.allowedCategories.includes(cat)}
+                                disabled={!isEditable}
+                                label={CONNECTOR_CAPABILITY_CATEGORY_LABELS[cat]}
+                                onCheckedChange={(c) => toggleConnectorCat(cat, Boolean(c))}
+                              />
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </FormField>
+
+                  <FormField
+                    label="知识库默认检索策略"
+                    description="商家未在档案中做精准绑定时，按此默认策略自动分流知识库检索。"
+                  >
+                    {() => (
+                      <div className="space-y-2.5">
+                        <SegmentedControl<AgentKbPolicyMode>
+                          aria-label="知识库默认策略"
+                          value={form.kbPolicy.mode}
+                          onValueChange={(mode) => {
+                            if (!isEditable || isOrchestratorLocked) return;
+                            onFormChange({ ...form, kbPolicy: { ...form.kbPolicy, mode } }, 'IMMEDIATE');
+                          }}
+                          options={AGENT_KB_POLICY_MODES.map((m) => ({
+                            value: m,
+                            label: AGENT_KB_POLICY_MODE_LABELS[m],
+                            disabled: !isEditable || isOrchestratorLocked,
+                          }))}
+                        />
+                        {form.kbPolicy.mode === 'SCOPED' && !isOrchestratorLocked ? (
+                          <div className="flex flex-wrap gap-3">
+                            {KB_BIZ_SCOPE_CATEGORIES.map((sc) => (
+                              <Checkbox
+                                key={sc}
+                                checked={form.kbPolicy.recommendedBizScopes.includes(sc)}
+                                disabled={!isEditable}
+                                label={KB_BIZ_SCOPE_CATEGORY_LABELS[sc]}
+                                onCheckedChange={(c) => toggleKbScope(sc, Boolean(c))}
+                              />
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </FormField>
+
+                  {skills.length > 0 && !isOrchestratorLocked ? (
+                    <FormField
+                      label="运行态绑定技能（不选表示不限）"
+                      description="决定该员工运行时允许调用的平台 / 行业 SOP 技能，并在商家端「职业档案 · 技能与资料」中展示为已掌握技能。"
+                    >
+                      {() => (
+                        <div className="flex flex-wrap gap-3">
+                          {skills.map((sk) => (
+                            <Checkbox
+                              key={sk.skillCode}
+                              checked={(form.boundSkillCodes ?? []).includes(sk.skillCode)}
+                              disabled={!isEditable}
+                              label={sk.title}
+                              onCheckedChange={(c) => toggleSkill(sk.skillCode, Boolean(c))}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </FormField>
+                  ) : null}
+
+                  {skills.length > 0 ? (() => {
+                    const boundCodes = form.boundSkillCodes ?? [];
+                    const hasExplicitBound = !isOrchestratorLocked && boundCodes.length > 0;
+                    const nonSystemSkills = skills.filter((sk) => sk.category !== 'system_ops');
+                    const candidateSkills = hasExplicitBound
+                      ? nonSystemSkills.filter((sk) => boundCodes.includes(sk.skillCode))
+                      : nonSystemSkills;
+                    const featuredCodes = form.featuredSkillCodes ?? [];
+                    if (candidateSkills.length === 0) return null;
+                    return (
+                      <FormField
+                        label={`商家端精选招式展示（${featuredCodes.length}/4${hasExplicitBound ? ' · 仅从上方已绑定技能中选择' : ''}）`}
+                        description={
+                          hasExplicitBound
+                            ? '用于商家端「AI 团队卡片」与「职业档案 · 能做什么」首屏展示；不选时自动按已绑定技能中带交付示例的条目兜底展示。'
+                            : '当前未限制绑定技能，可在此指定最多 4 项招式展示于商家端「AI 团队卡片」与「职业档案 · 能做什么」首屏。'
+                        }
+                      >
+                        {() => (
+                          <div className="flex flex-wrap gap-3">
+                            {candidateSkills.map((sk) => {
+                              const isChecked = featuredCodes.includes(sk.skillCode);
+                              const reachedMax = !isChecked && featuredCodes.length >= 4;
+                              return (
+                                <Checkbox
+                                  key={`featured-${sk.skillCode}`}
+                                  checked={isChecked}
+                                  disabled={!isEditable || reachedMax}
+                                  label={sk.title}
+                                  onCheckedChange={(c) => toggleFeaturedSkill(sk.skillCode, Boolean(c))}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                      </FormField>
+                    );
+                  })() : null}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <FormField label="开始前需要什么 · 商家提供">
+                      {(control) => (
+                        <TextInput
+                          {...control}
+                          disabled={!isEditable}
+                          maxLength={200}
+                          value={form.profileGuide?.userProvides ?? ''}
+                          placeholder="例如：门店卖点、活动时间与目标客群"
+                          onChange={(e) =>
+                            onFormChange(
+                              {
+                                ...form,
+                                profileGuide: { ...form.profileGuide, userProvides: e.target.value },
+                              },
+                              'DEBOUNCED',
+                            )
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="开始前需要什么 · 参考资料">
+                      {(control) => (
+                        <TextInput
+                          {...control}
+                          disabled={!isEditable}
+                          maxLength={200}
+                          value={form.profileGuide?.dataScopeSummary ?? ''}
+                          placeholder="例如：品牌产品手册、活动营销素材库"
+                          onChange={(e) =>
+                            onFormChange(
+                              {
+                                ...form,
+                                profileGuide: { ...form.profileGuide, dataScopeSummary: e.target.value },
+                              },
+                              'DEBOUNCED',
+                            )
+                          }
+                        />
+                      )}
+                    </FormField>
+                    <FormField label="开始前需要什么 · 安全边界">
+                      {(control) => (
+                        <TextInput
+                          {...control}
+                          disabled={!isEditable}
+                          maxLength={200}
+                          value={form.profileGuide?.boundarySummary ?? ''}
+                          placeholder="例如：对外发布与群发动作均需老板确认"
+                          onChange={(e) =>
+                            onFormChange(
+                              {
+                                ...form,
+                                profileGuide: { ...form.profileGuide, boundarySummary: e.target.value },
+                              },
+                              'DEBOUNCED',
+                            )
+                          }
+                        />
+                      )}
+                    </FormField>
                   </div>
-                )}
-              </FormField>
-            ) : null}
+                </div>
+              );
+            })()}
 
             <FormField label="版本变更说明（可选）">
               {(control) => (

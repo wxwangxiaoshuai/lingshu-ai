@@ -201,14 +201,23 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
 
     // 1) 在租户事务内解析本租户活跃知识库与已挂载平台库 ID
     const isPlatformCaller = ctx.tenantId === PLATFORM_TENANT_ID;
+    // SCOPED 模式下若仅配置了推荐平台库且未配置 bizScopes，则跳过租户自有库检索
+    const skipOwnForScopedPlatformOnly =
+      !isPlatformCaller &&
+      !input.kbIds?.length &&
+      input.bizScopes !== undefined &&
+      input.bizScopes.length === 0 &&
+      Boolean(input.recommendedPlatformKbIds?.length);
     const { tenantKbs, mountedPlatformKbIds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-      const ownKbs = await kbRepository.listByTenant(tx, ctx.tenantId, {
-        // 平台官方库发布态是 PUBLISHED，管理端试跑按指定库读取，不套用商家 ACTIVE 过滤
-        status: isPlatformCaller ? undefined : 'ACTIVE',
-        scope: isPlatformCaller ? 'PLATFORM_SHARED' : undefined,
-        bizScopes: input.bizScopes,
-        kbIds: input.kbIds,
-      });
+      const ownKbs = skipOwnForScopedPlatformOnly
+        ? []
+        : await kbRepository.listByTenant(tx, ctx.tenantId, {
+            // 平台官方库发布态是 PUBLISHED，管理端试跑按指定库读取，不套用商家 ACTIVE 过滤
+            status: isPlatformCaller ? undefined : 'ACTIVE',
+            scope: isPlatformCaller ? 'PLATFORM_SHARED' : undefined,
+            bizScopes: input.bizScopes,
+            kbIds: input.kbIds,
+          });
       const visibleOwn = ownKbs.filter((kb) => {
         if (isPlatformCaller) return kb.status === 'PUBLISHED' || kb.status === 'ACTIVE';
         if (kb.scope === 'TENANT_GLOBAL') return true;
@@ -221,21 +230,31 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
       return { tenantKbs: visibleOwn, mountedPlatformKbIds: mounted };
     });
 
-    // 2) 若有挂载平台库，在 PLATFORM_TENANT_ID 事务内筛选 PUBLISHED 平台库
+    // 2) 若有挂载平台库，在 PLATFORM_TENANT_ID 事务内筛选 PUBLISHED 平台库（SCOPED 模式下按 bizScopes ∪ recommendedPlatformKbIds 取并集）
     let platformKbs: KnowledgeBaseRow[] = [];
     if (mountedPlatformKbIds.length > 0) {
       const targetMountedIds = input.kbIds?.length
         ? mountedPlatformKbIds.filter((id) => input.kbIds!.includes(id))
         : mountedPlatformKbIds;
       if (targetMountedIds.length > 0) {
-        platformKbs = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+        const mountedPublished = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
           kbRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
             scope: 'PLATFORM_SHARED',
             status: 'PUBLISHED',
-            bizScopes: input.bizScopes,
             kbIds: targetMountedIds,
           }),
         );
+        const hasScopedFilter =
+          (input.bizScopes !== undefined && input.bizScopes.length > 0) ||
+          (input.recommendedPlatformKbIds !== undefined && input.recommendedPlatformKbIds.length > 0) ||
+          (input.bizScopes !== undefined && input.bizScopes.length === 0 && input.recommendedPlatformKbIds !== undefined);
+        platformKbs = hasScopedFilter
+          ? mountedPublished.filter(
+              (kb) =>
+                Boolean(input.bizScopes?.includes(kb.bizScope)) ||
+                Boolean(input.recommendedPlatformKbIds?.includes(kb.id as KbId)),
+            )
+          : mountedPublished;
       }
     }
 

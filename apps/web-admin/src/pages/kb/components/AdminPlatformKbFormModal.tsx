@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
-import type { KbStatus } from '@lingshu/shared';
+import {
+  KB_BIZ_SCOPE_CATEGORIES,
+  KB_BIZ_SCOPE_CATEGORY_LABELS,
+  TENANT_INDUSTRIES,
+  TENANT_INDUSTRY_LABELS,
+  type KbBizScopeCategory,
+  type KbStatus,
+  type TenantIndustry,
+} from '@lingshu/shared';
 import { KB_PLATFORM_STATUS_LABELS } from '@lingshu/shared/kb-labels';
 import {
+  AlertDialog,
   AssetIconPicker,
   Button,
   FormField,
@@ -21,52 +30,60 @@ interface AdminPlatformKbFormModalProps {
   readonly onSaved: (saved: AdminPlatformKbDto, isEdit: boolean) => void;
 }
 
-/** 管理端新建 / 编辑平台官方行业库弹窗 */
+const ALL_INDUSTRY_VALUE = '__ALL__';
+
+/** 管理端新建 / 编辑平台官方行业库弹窗（所属行业 + 业务分类双下拉正交配置） */
 export function AdminPlatformKbFormModal(props: AdminPlatformKbFormModalProps) {
   const [icon, setIcon] = useState('book');
   const [iconBusy, setIconBusy] = useState(false);
   const [name, setName] = useState('');
-  const [bizScope, setBizScope] = useState('');
+  const [industry, setIndustry] = useState<string>(ALL_INDUSTRY_VALUE);
+  const [bizScope, setBizScope] = useState<KbBizScopeCategory>('general');
   const [desc, setDesc] = useState('');
   const [status, setStatus] = useState<KbStatus>('ACTIVE');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [archiveRefsSummary, setArchiveRefsSummary] = useState<string | null>(null);
 
   useEffect(() => {
     if (!props.open) return;
     setFormError('');
+    setArchiveConfirmOpen(false);
+    setArchiveRefsSummary(null);
     setIcon(props.editingKb?.icon ?? 'book');
     setIconBusy(false);
     setName(props.editingKb?.name ?? '');
-    setBizScope(props.editingKb?.bizScope ?? '');
+    setIndustry(props.editingKb?.industry ?? ALL_INDUSTRY_VALUE);
+    setBizScope(props.editingKb?.bizScope ?? 'general');
     setDesc(props.editingKb?.description ?? '');
     setStatus(props.editingKb?.status ?? 'ACTIVE');
   }, [props.open, props.editingKb]);
 
-  const handleSave = async () => {
-    if (iconBusy || saving) return;
-    if (!name.trim()) {
-      setFormError('请输入知识库名称');
-      return;
-    }
+  const executeSave = async () => {
     setSaving(true);
     setFormError('');
+    const resolvedIndustry: TenantIndustry | null =
+      industry === ALL_INDUSTRY_VALUE ? null : (industry as TenantIndustry);
     try {
       const saved = props.editingKb
         ? await adminKbApi.updatePlatformKb(props.editingKb.id, {
             name: name.trim(),
             icon,
-            bizScope: bizScope.trim() || null,
+            industry: resolvedIndustry,
+            bizScope,
             description: desc.trim() || null,
             status,
           })
         : await adminKbApi.createPlatformKb({
             name: name.trim(),
             icon,
-            bizScope: bizScope.trim() || undefined,
+            industry: resolvedIndustry,
+            bizScope,
             description: desc.trim() || undefined,
           });
       toast.success(props.editingKb ? '平台官方库已更新' : '平台官方库已创建（草稿态）');
+      setArchiveConfirmOpen(false);
       props.onOpenChange(false);
       props.onSaved(saved, Boolean(props.editingKb));
     } catch (err) {
@@ -76,7 +93,38 @@ export function AdminPlatformKbFormModal(props: AdminPlatformKbFormModalProps) {
     }
   };
 
+  const handleSave = async () => {
+    if (iconBusy || saving) return;
+    if (!name.trim()) {
+      setFormError('请输入知识库名称');
+      return;
+    }
+    if (props.editingKb && props.editingKb.status !== 'ARCHIVED' && status === 'ARCHIVED') {
+      try {
+        const refs = await adminKbApi.getPlatformKbReferences(props.editingKb.id);
+        const parts: string[] = [];
+        if (refs.affectedPresets.length > 0) {
+          parts.push(`员工预设：${refs.affectedPresets.map((p) => p.agentName).join('、')}`);
+        }
+        if (refs.affectedTenantBindingCount > 0) {
+          parts.push(`${refs.affectedTenantBindingCount} 条商家精准绑定`);
+        }
+        if (parts.length > 0) {
+          setArchiveRefsSummary(parts.join('；'));
+          setArchiveConfirmOpen(true);
+          return;
+        }
+      } catch {
+        setArchiveRefsSummary(null);
+        setArchiveConfirmOpen(true);
+        return;
+      }
+    }
+    await executeSave();
+  };
+
   return (
+    <>
     <Modal
       size="lg"
       open={props.open}
@@ -107,17 +155,37 @@ export function AdminPlatformKbFormModal(props: AdminPlatformKbFormModalProps) {
           )}
         </FormField>
         <AssetIconPicker knowledgeName={name} value={icon} fallback="book" onChange={setIcon} onBusy={setIconBusy} />
-        <FormField label="行业标签">
-          {(c) => (
-            <TextInput
-              {...c}
-              maxLength={64}
-              value={bizScope}
-              placeholder="例如：家装合规、餐饮连锁"
-              onChange={(e) => setBizScope(e.target.value)}
-            />
-          )}
-        </FormField>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField label="所属行业" description="「全行业通用」对全部商家可见；指定行业仅对应行业商家可见">
+            {(c) => (
+              <SelectInput
+                id={c.id}
+                value={industry}
+                options={[
+                  { value: ALL_INDUSTRY_VALUE, label: '全行业通用' },
+                  ...TENANT_INDUSTRIES.map((ind) => ({
+                    value: ind,
+                    label: TENANT_INDUSTRY_LABELS[ind],
+                  })),
+                ]}
+                onValueChange={setIndustry}
+              />
+            )}
+          </FormField>
+          <FormField label="业务分类" description="匹配数字员工默认推荐检索分类">
+            {(c) => (
+              <SelectInput
+                id={c.id}
+                value={bizScope}
+                options={KB_BIZ_SCOPE_CATEGORIES.map((code) => ({
+                  value: code,
+                  label: KB_BIZ_SCOPE_CATEGORY_LABELS[code],
+                }))}
+                onValueChange={(v) => setBizScope(v as KbBizScopeCategory)}
+              />
+            )}
+          </FormField>
+        </div>
         <FormField label="简介">
           {(c) => <Textarea {...c} maxLength={500} value={desc} rows={3} onChange={(e) => setDesc(e.target.value)} />}
         </FormField>
@@ -139,5 +207,21 @@ export function AdminPlatformKbFormModal(props: AdminPlatformKbFormModalProps) {
         ) : null}
       </div>
     </Modal>
+
+    <AlertDialog
+      open={archiveConfirmOpen}
+      onOpenChange={setArchiveConfirmOpen}
+      tone="danger"
+      title="确认归档平台官方行业库"
+      description={
+        archiveRefsSummary
+          ? `行业库《${props.editingKb?.name ?? ''}》当前存在引用（${archiveRefsSummary}）。归档后将自动解除所有关联引用并停止商家端检索。`
+          : `归档《${props.editingKb?.name ?? ''}》后，该行业库将停止商家端检索并解除相关推荐引用。`
+      }
+      confirmLabel={archiveRefsSummary ? '解除引用并归档' : '确认归档'}
+      loading={saving}
+      onConfirm={() => void executeSave()}
+    />
+    </>
   );
 }

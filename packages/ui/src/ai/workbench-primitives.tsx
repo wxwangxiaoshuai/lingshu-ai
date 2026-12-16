@@ -13,7 +13,7 @@ export interface WorkbenchLayoutProps {
   readonly className?: string;
 }
 
-/** 工作台双栏画布：206px 会话轨道 + 纯白阅读区；窄屏轨道展开时独占主区 */
+/** 工作台双栏画布：202px 会话轨道 + 纯白阅读区；窄屏轨道展开时独占主区 */
 export function WorkbenchLayout({ sidebar, sidebarOpen = false, children, className }: WorkbenchLayoutProps) {
   const railOpen = Boolean(sidebar && sidebarOpen);
   return (

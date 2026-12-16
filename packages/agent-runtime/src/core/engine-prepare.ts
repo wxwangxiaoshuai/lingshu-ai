@@ -1,4 +1,6 @@
 import {
+  DEFAULT_AGENT_CONNECTOR_POLICY,
+  DEFAULT_AGENT_KB_POLICY,
   IdFactory,
   SignalKeys,
   WAIT_DEFAULT_DEADLINE_MS,
@@ -10,12 +12,20 @@ import {
   type Logger,
 } from '@lingshu/shared';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
+import type { KbSearchPort } from '@lingshu/kb';
+import {
+  createScopedKbSearchTool,
+  resolveEffectiveKbSearchScope,
+} from '../adapters/builtin-tools.js';
+import { createScopedSkillLoadTool } from '../adapters/db-skill-catalog.js';
 import {
   DEFAULT_PLATFORM_BASELINE_PROMPT,
   type CapabilityProviderPort,
   type MemorySlotPort,
   type ResolvedAgentPreset,
   type SkillCatalogPort,
+  type SkillResolveOptions,
+  type TenantAgentBindingPort,
   type TenantProfilePort,
 } from '../ports/extension-ports.js';
 import { compactHistoryIfNeeded } from './compaction.js';
@@ -160,6 +170,8 @@ export async function prepareRunContext(deps: {
   readonly toolPlane: CoreToolPlane;
   readonly capabilityProvider?: CapabilityProviderPort;
   readonly skillCatalog: SkillCatalogPort;
+  readonly kbSearchPort?: KbSearchPort;
+  readonly tenantAgentBindingPort?: TenantAgentBindingPort;
   readonly memorySlot: MemorySlotPort;
   readonly tenantProfile: TenantProfilePort;
   readonly attachmentResolver: AttachmentResolverPort;
@@ -314,18 +326,58 @@ export async function prepareRunContext(deps: {
     ? `${formatHandoffPrefix(input.handoffPacket)}\n\n${baseText}`
     : baseText;
 
-  const allowExternal = preset.allowExternalConnectors !== false;
-  const mergedBoundSkills = input.selectedSkillCodes?.length
-    ? [...new Set([...(preset.boundSkillCodes ?? []), ...input.selectedSkillCodes])]
-    : preset.boundSkillCodes;
+  const isOrchestrator =
+    preset.interactionMode === 'orchestrator_hub' || agentCode === 'orchestrator';
+  const connectorPolicy = preset.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY;
+  const kbPolicy = preset.kbPolicy ?? DEFAULT_AGENT_KB_POLICY;
+  const allowExternal = connectorPolicy.mode !== 'NONE';
+  pluginCtx.state.set('agentConnectorPolicy', connectorPolicy);
+
+  const tenantBinding = deps.tenantAgentBindingPort
+    ? await deps.tenantAgentBindingPort.findByAgentCode(input.ctx.tenantId, agentCode).catch(() => null)
+    : null;
+
+  // P0-2：绝不用 input.selectedSkillCodes 覆盖或收窄 boundSkillCodes=null，同时注入 system_ops 隔离与租户归属私有技能
+  const skillResolveOpts: SkillResolveOptions = {
+    boundSkillCodes: isOrchestrator ? null : (preset.boundSkillCodes ?? null),
+    tenantAssignedSkillCodes: isOrchestrator ? undefined : (tenantBinding?.assignedSkillCodes ?? []),
+    isOrchestrator,
+  };
+
+  // 按当前 run 作用域重绑定 skill_load（静态工具初始 runToolSession 为空，必须检测 availableTools）
+  if (
+    pluginCtx.availableTools.some((t) => t.name === 'skill_load') &&
+    deps.skillCatalog.loadSkillContent
+  ) {
+    pluginCtx.runToolSession.set(
+      'skill_load',
+      createScopedSkillLoadTool(deps.skillCatalog, skillResolveOpts),
+    );
+  }
+
+  // P0-3：分岗 kb_search 作用域注入（NONE 时从 availableTools 直接移除；EXPLICIT_IDS/SCOPED 时覆写 runToolSession）
+  const kbScope = resolveEffectiveKbSearchScope(kbPolicy, tenantBinding?.boundKbIds ?? [], isOrchestrator);
+  if (kbScope.mode === 'NONE') {
+    pluginCtx.availableTools = pluginCtx.availableTools.filter((t) => t.name !== 'kb_search');
+    pluginCtx.runToolSession.delete('kb_search');
+  } else if (
+    (kbScope.mode === 'EXPLICIT_IDS' || kbScope.mode === 'SCOPED') &&
+    pluginCtx.availableTools.some((t) => t.name === 'kb_search') &&
+    deps.kbSearchPort
+  ) {
+    pluginCtx.runToolSession.set('kb_search', createScopedKbSearchTool(deps.kbSearchPort, kbScope));
+  }
+
   const [skillSummary, memorySummary, profileSnapshot, connectorCatalogSummary] = await Promise.all([
-    deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, { boundSkillCodes: mergedBoundSkills }),
+    deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, skillResolveOpts),
     scope.policy.memoryEnabled === false
       ? Promise.resolve(undefined)
       : deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
     deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
     allowExternal && deps.capabilityProvider
-      ? deps.capabilityProvider.buildCatalogSummary(input.ctx, input.selectedConnectorIds).catch(() => '')
+      ? deps.capabilityProvider
+          .buildCatalogSummary(input.ctx, input.selectedConnectorIds, connectorPolicy)
+          .catch(() => '')
       : Promise.resolve(''),
   ]);
 
@@ -414,15 +466,36 @@ export async function prepareRunContext(deps: {
     pluginCtx.systemPromptExtras.push(connectorCatalogSummary);
   }
   if (input.selectedSkillCodes?.length) {
-    pluginCtx.systemPromptExtras.push(
-      `本轮用户显式点选了以下技能，请优先遵循对应技能规范执行：${input.selectedSkillCodes.join(', ')}`,
-    );
+    // P0-2：白名单内首轮直载技能正文，减少 1 轮推理且绝不绕过白名单与 system_ops 隔离
+    if (deps.skillCatalog.loadSkillContent) {
+      const preloadedContents: string[] = [];
+      for (const code of input.selectedSkillCodes) {
+        const skill = await deps.skillCatalog
+          .loadSkillContent(input.ctx, code, skillResolveOpts)
+          .catch(() => null);
+        if (skill) {
+          preloadedContents.push(`### [已预载技能] ${skill.title} (${skill.skillCode})\n${skill.content}`);
+        }
+      }
+      if (preloadedContents.length > 0) {
+        pluginCtx.systemPromptExtras.push(preloadedContents.join('\n\n'));
+      }
+    } else {
+      pluginCtx.systemPromptExtras.push(
+        `本轮用户显式点选了以下技能，请优先遵循对应技能规范执行：${input.selectedSkillCodes.join(', ')}`,
+      );
+    }
   }
-  // 若用户显式勾选连接器，首轮直接预挂载其工具 Schema 至 runToolSession 与 availableTools
+  // 若用户显式勾选连接器，首轮按 connectorPolicy 三方交集预挂载其工具 Schema
   if (allowExternal && deps.capabilityProvider && input.selectedConnectorIds?.length) {
     const preMounted = await deps.capabilityProvider
-      .resolveConnectorTools(input.ctx, input.selectedConnectorIds, input.selectedConnectorIds)
-      .catch(() => ({ tools: [], missingConnectors: [] }));
+      .resolveConnectorTools(
+        input.ctx,
+        input.selectedConnectorIds,
+        input.selectedConnectorIds,
+        connectorPolicy,
+      )
+      .catch(() => ({ tools: [], missingConnectors: [], blockedByPolicyConnectors: [] }));
     if (preMounted.tools.length > 0) {
       mountDynamicToolsIntoRun(pluginCtx, preMounted.tools);
     }

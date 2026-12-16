@@ -4,9 +4,10 @@ import { extendTailwindMerge } from 'tailwind-merge';
 const customTwMerge = extendTailwindMerge({
   extend: {
     classGroups: {
-      // 显式注册自定义字号 Token，防止 tailwind-merge 将 text-body/text-label 误判为 text-color 从而吞掉 text-on-action 等颜色类
+      // 显式注册自定义字号与控件尺寸 Token，防止 tailwind-merge 漏合并或误判颜色类
       'font-size': [{ text: ['label', 'body', 'section', 'heading', 'metric'] }],
       h: [{ h: ['control-sm', 'control-md', 'control-lg', 'control-auth'] }],
+      size: [{ size: ['control-sm', 'control-md', 'control-lg', 'control-auth'] }],
     },
   },
 });

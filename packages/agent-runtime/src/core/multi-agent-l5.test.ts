@@ -24,7 +24,6 @@ import { containsUnredactedSensitivePattern, redactSensitiveData } from './redac
 import { projectAdminTaskGraph, projectMerchantTaskGraph } from './task-graph-projector.js';
 import {
   allocateChildBudgets,
-  intersectTools,
   type DelegationDispatchPort,
   type HandoffDispatchPort,
 } from '../ports/delegation-handoff.port.js';
@@ -75,7 +74,7 @@ describe('L5 Multi-Agent core primitives (T3)', () => {
     expect(normalizeToolArgsForPinning({ b: 2, a: 1 })).toBe('{"a":1,"b":2}');
   });
 
-  it('allocates child budgets without exceeding parent remaining credits and narrows tool permissions', () => {
+  it('allocates child budgets without exceeding parent remaining credits', () => {
     const budgets = allocateChildBudgets(100, [
       { requestedMaxCredits: 30 },
       { requestedMaxCredits: 70 },
@@ -83,13 +82,6 @@ describe('L5 Multi-Agent core primitives (T3)', () => {
     ]);
     expect(budgets.reduce((a, b) => a + b, 0)).toBe(100);
     expect(budgets.every((b) => b > 0)).toBe(true);
-
-    const narrowed = intersectTools(
-      ['kb_search', 'publish_post', 'compliance_check'],
-      ['kb_search', 'compliance_check', 'read_attachment'],
-      ['kb_search', 'publish_post'],
-    );
-    expect(narrowed).toEqual(['kb_search']);
   });
 
   it('detects coldArchivedPurged accurately without false positives when hot events exist', () => {

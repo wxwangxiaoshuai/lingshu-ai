@@ -37,7 +37,7 @@ export const buttonVariants = cva(
         /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变，禁用保留雾蓝青渐变 */
         ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:bg-ai-disabled disabled:text-ai-disabled-fg',
         link: 'rounded-sm px-2 py-0 text-brand enabled:hover:bg-surface-selected/80 enabled:active:bg-surface-selected-hover disabled:text-content-disabled',
-        /** 会话轨道「新对话」：蓝底白字，居中 */
+        /** 会话轨道「新对话」：白底蓝字，左对齐 */
         rail: 'workbench-rail-new',
       },
       size: {

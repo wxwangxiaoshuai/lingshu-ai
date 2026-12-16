@@ -1,4 +1,5 @@
 import type {
+  AgentReferenceCheckDto,
   CreateKbBody,
   CreateKbDocumentBody,
   CreateKbQaBatchBody,
@@ -105,6 +106,10 @@ export const merchantKbApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     });
+  },
+
+  getKbReferences(kbId: KbId): Promise<AgentReferenceCheckDto> {
+    return merchantFetch(`${BASE}/${encodeURIComponent(kbId)}/references`, { skipAuthRedirect: true });
   },
 
   deleteKb(kbId: KbId): Promise<{ deleted: true; kbId: KbId }> {

@@ -3,10 +3,11 @@ import {
   PLATFORM_TENANT_ID,
   type AgentSkillId,
   type AgentSkillScope,
+  type SkillCategory,
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import type { PlatformTx, TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import { agentSkills } from '../schema/agent.js';
 
@@ -16,11 +17,15 @@ export interface CreateAgentSkillInput {
   readonly id: AgentSkillId;
   readonly skillCode: string;
   readonly scope: AgentSkillScope;
+  readonly category?: SkillCategory;
   readonly industryCode?: string | null;
   readonly title: string;
   readonly icon?: string | null;
   readonly summary: string;
   readonly content: string;
+  readonly sampleOutputTitle?: string | null;
+  readonly sampleOutputContent?: string | null;
+  readonly starterPrompt?: string | null;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
   readonly locked?: boolean;
@@ -29,10 +34,14 @@ export interface CreateAgentSkillInput {
 }
 
 export interface UpdateAgentSkillInput {
+  readonly category?: SkillCategory;
   readonly title?: string;
   readonly icon?: string | null;
   readonly summary?: string;
   readonly content?: string;
+  readonly sampleOutputTitle?: string | null;
+  readonly sampleOutputContent?: string | null;
+  readonly starterPrompt?: string | null;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
   readonly locked?: boolean;
@@ -42,14 +51,19 @@ export interface UpdateAgentSkillInput {
 
 /** 三层 Skill Plane 仓储（沿用 976 KB 范式：PLATFORM/INDUSTRY 统一归属 PLATFORM_TENANT_ID + FORCE RLS） */
 export const agentSkillRepository = {
-  /** 租户事务查询指定租户（含 PLATFORM_TENANT_ID 双事务调用）下全部未删除技能 */
+  /** 租户事务查询指定租户（含 PLATFORM_TENANT_ID 双事务调用）下技能列表（默认排除软删记录） */
   async listByTenant(
     tx: TenantTx,
     tenantId: TenantId,
-    filter?: { readonly scope?: AgentSkillScope; readonly enabledOnly?: boolean },
+    filter?: {
+      readonly scope?: AgentSkillScope;
+      readonly enabledOnly?: boolean;
+      readonly includeDeleted?: boolean;
+    },
   ): Promise<AgentSkillRow[]> {
     const scope = createTenantScope(tx, tenantId);
-    const conds = [isNull(agentSkills.deletedAt)];
+    const conds = [];
+    if (!filter?.includeDeleted) conds.push(isNull(agentSkills.deletedAt));
     if (filter?.scope) conds.push(eq(agentSkills.scope, filter.scope));
     if (filter?.enabledOnly) conds.push(eq(agentSkills.enabled, true));
     return scope
@@ -73,7 +87,7 @@ export const agentSkillRepository = {
   },
 
   async findById(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantId: TenantId,
     skillId: AgentSkillId,
   ): Promise<AgentSkillRow | null> {
@@ -98,11 +112,15 @@ export const agentSkillRepository = {
         tenantId,
         skillCode: input.skillCode,
         scope: input.scope,
+        category: input.category ?? 'general',
         industryCode: input.industryCode ?? null,
         title: input.title,
         icon: input.icon,
         summary: input.summary,
         content: input.content,
+        sampleOutputTitle: input.sampleOutputTitle ?? null,
+        sampleOutputContent: input.sampleOutputContent ?? null,
+        starterPrompt: input.starterPrompt ?? null,
         requiredConnectors: [...(input.requiredConnectors ?? [])],
         requiredTools: [...(input.requiredTools ?? [])],
         locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
@@ -117,7 +135,7 @@ export const agentSkillRepository = {
   },
 
   async update(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantId: TenantId,
     skillId: AgentSkillId,
     input: UpdateAgentSkillInput,
@@ -127,10 +145,14 @@ export const agentSkillRepository = {
       updatedBy: input.actorUserId,
       updatedAt: new Date(),
     };
+    if (input.category !== undefined) setValues.category = input.category;
     if (input.title !== undefined) setValues.title = input.title;
     if (input.icon !== undefined) setValues.icon = input.icon;
     if (input.summary !== undefined) setValues.summary = input.summary;
     if (input.content !== undefined) setValues.content = input.content;
+    if (input.sampleOutputTitle !== undefined) setValues.sampleOutputTitle = input.sampleOutputTitle;
+    if (input.sampleOutputContent !== undefined) setValues.sampleOutputContent = input.sampleOutputContent;
+    if (input.starterPrompt !== undefined) setValues.starterPrompt = input.starterPrompt;
     if (input.requiredConnectors !== undefined) setValues.requiredConnectors = [...input.requiredConnectors];
     if (input.requiredTools !== undefined) setValues.requiredTools = [...input.requiredTools];
     if (input.locked !== undefined) setValues.locked = input.locked;
@@ -143,7 +165,7 @@ export const agentSkillRepository = {
   },
 
   async softDelete(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantId: TenantId,
     skillId: AgentSkillId,
     actorUserId: UserId,
@@ -232,5 +254,55 @@ export const agentSkillRepository = {
         .offset((filter.page - 1) * filter.pageSize),
     ]);
     return { items, total: countRows[0]?.cnt ?? 0 };
+  },
+
+  /** 预检：查询 required_connectors 引用指定连接器 ID/slug 的未删除技能 */
+  async listSkillsReferencingConnectorPlatform(
+    tx: PlatformTx,
+    connectorId: string,
+    slug: string,
+  ): Promise<Array<{ readonly skillCode: string; readonly title: string }>> {
+    const idArr = JSON.stringify([connectorId]);
+    const slugArr = JSON.stringify([slug]);
+    return tx
+      .select({
+        skillCode: agentSkills.skillCode,
+        title: agentSkills.title,
+      })
+      .from(agentSkills)
+      .where(
+        and(
+          isNull(agentSkills.deletedAt),
+          sql`(${agentSkills.requiredConnectors} @> ${idArr}::jsonb
+              OR ${agentSkills.requiredConnectors} @> ${slugArr}::jsonb)`,
+        ),
+      );
+  },
+
+  /** 单条原子 SQL 批量从 agent_skills.required_connectors 剔除指定连接器 ID/slug */
+  async removeConnectorFromSkillsPlatform(
+    tx: PlatformTx,
+    connectorId: string,
+    slug: string,
+  ): Promise<number> {
+    const idArr = JSON.stringify([connectorId]);
+    const slugArr = JSON.stringify([slug]);
+    const updated = await tx
+      .update(agentSkills)
+      .set({
+        requiredConnectors: sql<string[]>`COALESCE(
+          (SELECT jsonb_agg(elem)
+           FROM jsonb_array_elements_text(${agentSkills.requiredConnectors}) AS elem
+           WHERE elem <> ${connectorId} AND elem <> ${slug}),
+          '[]'::jsonb
+        )`,
+        updatedAt: new Date(),
+      })
+      .where(
+        sql`${agentSkills.requiredConnectors} @> ${idArr}::jsonb
+            OR ${agentSkills.requiredConnectors} @> ${slugArr}::jsonb`,
+      )
+      .returning({ id: agentSkills.id });
+    return updated.length;
   },
 };

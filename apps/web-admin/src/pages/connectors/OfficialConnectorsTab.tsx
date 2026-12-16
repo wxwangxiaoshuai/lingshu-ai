@@ -50,6 +50,24 @@ export function OfficialConnectorsTab({
   const [sandboxTarget, setSandboxTarget] = useState<ConnectorDto | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<ConnectorDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ConnectorDto | null>(null);
+  const [refSummary, setRefSummary] = useState<string | null>(null);
+
+  const loadConnRefs = (conn: ConnectorDto) => {
+    setRefSummary(null);
+    void adminCapabilityApi
+      .getConnectorReferences(conn.id)
+      .then((res) => {
+        const parts: string[] = [];
+        if (res.affectedPresets.length > 0) {
+          parts.push(`数字员工：${res.affectedPresets.map((p) => p.agentName).join('、')}`);
+        }
+        if (res.affectedSkills.length > 0) {
+          parts.push(`技能：${res.affectedSkills.map((s) => s.title).join('、')}`);
+        }
+        setRefSummary(parts.length > 0 ? parts.join('；') : null);
+      })
+      .catch(() => setRefSummary(null));
+  };
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [lastTrigger, setLastTrigger] = useState(createTriggerCount);
@@ -168,7 +186,9 @@ export function OfficialConnectorsTab({
     {
       key: 'transport',
       header: '协议类型',
-      cell: (row) => <Text size="label">{CONNECTOR_TRANSPORT_LABELS[row.transportType]}</Text>,
+      cell: (row) => (
+        <Text size="label">{CONNECTOR_TRANSPORT_LABELS[row.transportType] ?? '已废弃协议'}</Text>
+      ),
     },
     {
       key: 'auth',
@@ -248,7 +268,7 @@ export function OfficialConnectorsTab({
                 >
                   编辑
                 </Button>
-                {row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE' ? (
+                {row.transportType === 'MCP_STREAMABLE_HTTP' ? (
                   <Button
                     type="button"
                     variant="text"
@@ -264,7 +284,10 @@ export function OfficialConnectorsTab({
                     type="button"
                     variant="text"
                     size="sm"
-                    onClick={() => setSuspendTarget(row)}
+                    onClick={() => {
+                      setSuspendTarget(row);
+                      loadConnRefs(row);
+                    }}
                   >
                     <Text as="span" size="label" tone="danger">紧急下线</Text>
                   </Button>
@@ -283,7 +306,10 @@ export function OfficialConnectorsTab({
                   type="button"
                   variant="text"
                   size="sm"
-                  onClick={() => setDeleteTarget(row)}
+                  onClick={() => {
+                    setDeleteTarget(row);
+                    loadConnRefs(row);
+                  }}
                 >
                   <Text as="span" size="label" tone="muted">删除</Text>
                 </Button>
@@ -401,11 +427,18 @@ export function OfficialConnectorsTab({
       <AlertDialog
         open={Boolean(suspendTarget)}
         onOpenChange={(open) => {
-          if (!open) setSuspendTarget(null);
+          if (!open) {
+            setSuspendTarget(null);
+            setRefSummary(null);
+          }
         }}
         title="确认紧急下线官方连接器"
-        description={`下线后所有正在使用「${suspendTarget?.name ?? ''}」的商家将立即暂停调用该连接器能力，已授权凭证会保留。`}
-        confirmLabel="确认紧急下线"
+        description={
+          refSummary
+            ? `连接器「${suspendTarget?.name ?? ''}」当前存在引用（${refSummary}）。下线后将自动清理关联引用，所有商家立即暂停调用，已授权凭证会保留。`
+            : `下线后所有正在使用「${suspendTarget?.name ?? ''}」的商家将立即暂停调用该连接器能力，已授权凭证会保留。`
+        }
+        confirmLabel={refSummary ? '解除引用并紧急下线' : '确认紧急下线'}
         tone="danger"
         onConfirm={() => void handleConfirmSuspend()}
       />
@@ -413,11 +446,18 @@ export function OfficialConnectorsTab({
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+          if (!open) {
+            setDeleteTarget(null);
+            setRefSummary(null);
+          }
         }}
         title="确认删除官方连接器"
-        description={`删除「${deleteTarget?.name ?? ''}」后，商家端将不再可见且依赖该连接器的技能无法调用，此操作不可恢复。`}
-        confirmLabel="确认删除"
+        description={
+          refSummary
+            ? `连接器「${deleteTarget?.name ?? ''}」当前存在引用（${refSummary}）。删除后将自动解除所有引用且商家端不可见，此操作不可恢复。`
+            : `删除「${deleteTarget?.name ?? ''}」后，商家端将不再可见且依赖该连接器的技能无法调用，此操作不可恢复。`
+        }
+        confirmLabel={refSummary ? '解除引用并删除' : '确认删除'}
         tone="danger"
         onConfirm={() => void handleConfirmDelete()}
       />

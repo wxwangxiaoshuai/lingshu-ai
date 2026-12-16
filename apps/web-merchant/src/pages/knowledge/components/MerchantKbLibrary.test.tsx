@@ -15,7 +15,8 @@ function makeKb(overrides: Partial<MerchantKbDto>): MerchantKbDto {
     scope: 'TENANT_GLOBAL',
     storeId: null,
     icon: 'faq',
-    bizScope: '客服话术',
+    industry: null,
+    bizScope: 'service_faq',
     status: 'ACTIVE',
     docCount: 0,
     chunkCount: 0,
@@ -29,13 +30,13 @@ function makeKb(overrides: Partial<MerchantKbDto>): MerchantKbDto {
 }
 
 describe('MerchantKbLibrary', () => {
-  const ownEmptyKb = makeKb({ id: 'kb_own_1' as KbId, name: '门店售后规范', bizScope: '售后', docCount: 0 });
+  const ownEmptyKb = makeKb({ id: 'kb_own_1' as KbId, name: '门店售后规范', bizScope: 'service_faq', docCount: 0 });
   const storeKb = makeKb({
     id: 'kb_store_1' as KbId,
     name: '静安店价目表',
     scope: 'STORE_SCOPED',
     storeId: 'st_jingan' as StoreId,
-    bizScope: '价目',
+    bizScope: 'brand_product',
     docCount: 3,
     chunkCount: 12,
   });
@@ -44,7 +45,7 @@ describe('MerchantKbLibrary', () => {
     tenantId: 'tn_platform',
     name: '医美合规行业库',
     scope: 'PLATFORM_SHARED',
-    bizScope: '医美合规',
+    bizScope: 'compliance_legal',
     status: 'PUBLISHED',
     docCount: 8,
     chunkCount: 45,
@@ -99,5 +100,72 @@ describe('MerchantKbLibrary', () => {
     fireEvent.click(screen.getByRole('button', { name: '列表' }));
     expect(screen.getByRole('button', { name: '列表', pressed: true })).toBeTruthy();
     expect(window.localStorage.getItem('ls.merchant.kb.view')).toBe('list');
+  });
+
+  it('KbFormModal 将已绑定知识库切换为已归档保存时，先调用 getKbReferences 并弹出高风险确认弹窗', async () => {
+    const { MemoryRouter } = await import('react-router');
+    const { waitFor } = await import('@testing-library/react');
+    const { merchantKbApi } = await import('../../../api/kb-api');
+    const { KbFormModal } = await import('./KbFormModal');
+
+    const editingKb = {
+      id: 'kb_own_ref_01' as KbId,
+      tenantId: 'ten_01',
+      name: '门店爆款价目表',
+      description: '价格资料',
+      scope: 'TENANT_GLOBAL' as const,
+      storeId: null,
+      industry: null,
+      bizScope: 'brand_product' as const,
+      status: 'ACTIVE' as const,
+      icon: 'book',
+      docCount: 5,
+      chunkCount: 18,
+      storageBytes: 1024,
+      embeddingModelKey: 'default',
+      embeddingDimensions: 1024,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const refSpy = vi.spyOn(merchantKbApi, 'getKbReferences').mockResolvedValue({
+      affectedAgents: [{ agentCode: 'acquisition', agentName: 'AI 获客官' }],
+    });
+    const updateSpy = vi.spyOn(merchantKbApi, 'updateKb').mockResolvedValue({
+      ...editingKb,
+      status: 'ARCHIVED',
+    });
+
+    render(
+      <MemoryRouter>
+        <KbFormModal
+          open
+          onOpenChange={vi.fn()}
+          editingKb={editingKb}
+          roleCtx={{ role: 'tenant_owner', currentStoreId: null, storeCount: 1 }}
+          stores={[]}
+          onSaved={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    // 切换状态为 ARCHIVED
+    const statusTrigger = screen.getByLabelText('状态');
+    fireEvent.click(statusTrigger);
+    fireEvent.click(await screen.findByText('已归档（停止检索）'));
+
+    fireEvent.click(screen.getByRole('button', { name: '保存更改' }));
+    await waitFor(() => {
+      expect(refSpy).toHaveBeenCalledWith('kb_own_ref_01');
+    });
+    expect(await screen.findByText(/AI 获客官/)).toBeTruthy();
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '解除绑定并归档' }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        'kb_own_ref_01',
+        expect.objectContaining({ status: 'ARCHIVED' }),
+      );
+    });
   });
 });

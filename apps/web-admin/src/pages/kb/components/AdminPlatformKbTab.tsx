@@ -23,7 +23,34 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
   const [kbModalOpen, setKbModalOpen] = useState(false);
   const [editingKb, setEditingKb] = useState<AdminPlatformKbDto | null>(null);
   const [deletingKb, setDeletingKb] = useState<AdminPlatformKbDto | null>(null);
+  const [deleteRefsSummary, setDeleteRefsSummary] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [archivingKb, setArchivingKb] = useState<AdminPlatformKbDto | null>(null);
+  const [archiveRefsSummary, setArchiveRefsSummary] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
+
+  const formatPlatformKbRefs = (refs: {
+    readonly affectedPresets: readonly { readonly agentName: string }[];
+    readonly affectedTenantBindingCount: number;
+  }): string | null => {
+    const parts: string[] = [];
+    if (refs.affectedPresets.length > 0) {
+      parts.push(`员工预设：${refs.affectedPresets.map((p) => p.agentName).join('、')}`);
+    }
+    if (refs.affectedTenantBindingCount > 0) {
+      parts.push(`${refs.affectedTenantBindingCount} 条商家精准绑定`);
+    }
+    return parts.length > 0 ? parts.join('；') : null;
+  };
+
+  const requestDeleteKb = (kb: AdminPlatformKbDto) => {
+    setDeletingKb(kb);
+    setDeleteRefsSummary(null);
+    void adminKbApi
+      .getPlatformKbReferences(kb.id)
+      .then((refs) => setDeleteRefsSummary(formatPlatformKbRefs(refs)))
+      .catch(() => setDeleteRefsSummary(null));
+  };
 
   const loadKbs = useCallback(async (preferredId?: KbId | null) => {
     try {
@@ -52,13 +79,45 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
     setKbModalOpen(true);
   };
 
-  const handleQuickStatus = async (kb: AdminPlatformKbDto, nextStatus: KbStatus) => {
+  const executeQuickStatus = async (kb: AdminPlatformKbDto, nextStatus: KbStatus) => {
     try {
       await adminKbApi.updatePlatformKb(kb.id, { status: nextStatus });
       toast.success(`已切换为「${KB_PLATFORM_STATUS_LABELS[nextStatus]}」`);
       await loadKbs(kb.id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '状态切换失败');
+    }
+  };
+
+  const handleQuickStatus = async (kb: AdminPlatformKbDto, nextStatus: KbStatus) => {
+    if (nextStatus === 'ARCHIVED' && kb.status !== 'ARCHIVED') {
+      try {
+        const refs = await adminKbApi.getPlatformKbReferences(kb.id);
+        const summary = formatPlatformKbRefs(refs);
+        if (summary) {
+          setArchivingKb(kb);
+          setArchiveRefsSummary(summary);
+          return;
+        }
+      } catch {
+        // 预检失败时仍降级展示归档确认弹窗，避免无确认直接归档
+        setArchivingKb(kb);
+        setArchiveRefsSummary(null);
+        return;
+      }
+    }
+    await executeQuickStatus(kb, nextStatus);
+  };
+
+  const handleConfirmArchive = async () => {
+    if (!archivingKb) return;
+    setArchiving(true);
+    try {
+      await executeQuickStatus(archivingKb, 'ARCHIVED');
+      setArchivingKb(null);
+      setArchiveRefsSummary(null);
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -109,7 +168,7 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
             subView={subView}
             onSubViewChange={setSubView}
             onEditKb={openKbModal}
-            onDeleteKb={setDeletingKb}
+            onDeleteKb={requestDeleteKb}
             onQuickStatus={(kb, next) => void handleQuickStatus(kb, next)}
             onStatsChanged={() => void loadKbs(selectedKb.id)}
           />
@@ -128,7 +187,7 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
             setSubView('SANDBOX');
           }}
           onEdit={openKbModal}
-          onDelete={setDeletingKb}
+          onDelete={requestDeleteKb}
         />
       ) : null}
 
@@ -144,13 +203,42 @@ export function AdminPlatformKbTab(props: AdminPlatformKbTabProps) {
 
       <AlertDialog
         open={Boolean(deletingKb)}
-        onOpenChange={(open) => { if (!open) setDeletingKb(null); }}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeletingKb(null);
+            setDeleteRefsSummary(null);
+          }
+        }}
         tone="danger"
         title="确认删除平台官方行业库"
-        description={`删除《${deletingKb?.name ?? ''}》后，库内全部官方文档、切片与挂载记录将被移除且不可恢复。`}
-        confirmLabel="确认删除"
+        description={
+          deleteRefsSummary
+            ? `行业库《${deletingKb?.name ?? ''}》当前存在引用（${deleteRefsSummary}）。删除后将自动解除所有关联引用并移除文档与切片，且不可恢复。`
+            : `删除《${deletingKb?.name ?? ''}》后，库内全部官方文档、切片与挂载记录将被移除且不可恢复。`
+        }
+        confirmLabel={deleteRefsSummary ? '解除引用并删除' : '确认删除'}
         loading={deleting}
         onConfirm={() => void handleDeleteKb()}
+      />
+
+      <AlertDialog
+        open={Boolean(archivingKb)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setArchivingKb(null);
+            setArchiveRefsSummary(null);
+          }
+        }}
+        tone="danger"
+        title="确认归档平台官方行业库"
+        description={
+          archiveRefsSummary
+            ? `行业库《${archivingKb?.name ?? ''}》当前存在引用（${archiveRefsSummary}）。归档后将自动解除所有关联引用并停止商家端检索。`
+            : `归档《${archivingKb?.name ?? ''}》后，该行业库将停止商家端检索并解除相关推荐引用。`
+        }
+        confirmLabel={archiveRefsSummary ? '解除引用并归档' : '确认归档'}
+        loading={archiving}
+        onConfirm={() => void handleConfirmArchive()}
       />
     </div>
   );

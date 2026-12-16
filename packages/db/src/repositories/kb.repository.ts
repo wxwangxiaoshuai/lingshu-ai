@@ -1,6 +1,7 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import type {
   AdminKbTenantsOverviewDto,
+  KbBizScopeCategory,
   KbDocumentStatus,
   KbId,
   KbMetadata,
@@ -12,6 +13,7 @@ import type {
   KbStatus,
   StoreId,
   TenantId,
+  TenantIndustry,
   UserId,
 } from '@lingshu/shared';
 import type { AnyDbTx, PlatformTx } from '../client.js';
@@ -70,7 +72,8 @@ export const kbRepository = {
       description?: string | null;
       scope: KbScope;
       icon?: string | null;
-      bizScope?: string | null;
+      industry?: TenantIndustry | null;
+      bizScope?: KbBizScopeCategory;
       status: KbStatus;
       metadataJson?: KbMetadata;
       embeddingModelKey: string;
@@ -88,7 +91,8 @@ export const kbRepository = {
         description: input.description ?? null,
         scope: input.scope,
         icon: input.icon ?? null,
-        bizScope: input.bizScope ?? null,
+        industry: input.industry ?? null,
+        bizScope: input.bizScope ?? 'general',
         status: input.status,
         metadataJson: input.metadataJson ?? {},
         embeddingModelKey: input.embeddingModelKey,
@@ -125,7 +129,7 @@ export const kbRepository = {
       scope?: KbScope;
       status?: KbStatus;
       storeId?: StoreId;
-      bizScopes?: readonly string[];
+      bizScopes?: readonly KbBizScopeCategory[];
       kbIds?: readonly KbId[];
     },
   ): Promise<KnowledgeBaseRow[]> {
@@ -150,7 +154,8 @@ export const kbRepository = {
       name?: string;
       description?: string | null;
       icon?: string | null;
-      bizScope?: string | null;
+      industry?: TenantIndustry | null;
+      bizScope?: KbBizScopeCategory;
       metadataJson?: KbMetadata;
       status?: KbStatus;
       activeIndexVersion?: number;
@@ -308,6 +313,38 @@ export const kbRepository = {
       .where(and(eq(knowledgeBases.id, kbId), isNull(knowledgeBases.deletedAt)))
       .limit(1);
     return row ?? null;
+  },
+
+  /** 商家端按租户行业正交过滤平台官方库（BR-09：全行业通用 OR 同行业 OR 历史已挂载） */
+  async listPlatformKbsForTenant(
+    tx: AnyDbTx,
+    platformTenantId: TenantId,
+    input: {
+      readonly tenantIndustry: TenantIndustry | null;
+      readonly mountedKbIds: readonly KbId[];
+    },
+  ): Promise<KnowledgeBaseRow[]> {
+    const visibilityClauses = [isNull(knowledgeBases.industry)];
+    if (input.tenantIndustry && input.tenantIndustry !== 'general') {
+      visibilityClauses.push(eq(knowledgeBases.industry, input.tenantIndustry));
+    }
+    if (input.mountedKbIds.length > 0) {
+      visibilityClauses.push(inArray(knowledgeBases.id, [...input.mountedKbIds]));
+    }
+    return tx
+      .select()
+      .from(knowledgeBases)
+      .where(
+        tenantWhere(
+          knowledgeBases,
+          platformTenantId,
+          eq(knowledgeBases.scope, 'PLATFORM_SHARED'),
+          eq(knowledgeBases.status, 'PUBLISHED'),
+          isNull(knowledgeBases.deletedAt),
+          or(...visibilityClauses)!,
+        ),
+      )
+      .orderBy(desc(knowledgeBases.createdAt));
   },
 
   /** 管理端跨租户：聚合租户知识库运行态概览（含全局 summary 与各租户明细） */

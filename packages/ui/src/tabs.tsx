@@ -16,13 +16,19 @@ interface TabsProps<T extends string> {
   readonly onChange: (next: T) => void;
   /** 渲染在 Tab 列表与面板之间（如网关就绪引导条） */
   readonly beforeContent?: ReactNode;
+  readonly className?: string;
+  readonly contentClassName?: string;
 }
 
 /** 下划线 Tab 切换条（基于 Radix Tabs）：通栏 1px 基线 + 激活态品牌蓝底条；items 带 content 时同时渲染面板 */
 export function UnderlineTabs<T extends string>(props: TabsProps<T>) {
   return (
-    <TabsPrimitive.Root value={props.value} onValueChange={(next) => props.onChange(next as T)}>
-      <TabsPrimitive.List aria-label={props.ariaLabel} className="flex items-center gap-6 border-b border-hairline">
+    <TabsPrimitive.Root
+      value={props.value}
+      onValueChange={(next) => props.onChange(next as T)}
+      className={props.className}
+    >
+      <TabsPrimitive.List aria-label={props.ariaLabel} className="flex shrink-0 items-center gap-6 border-b border-hairline">
         {props.items.map((item) => {
           const active = item.value === props.value;
           return (
@@ -43,7 +49,7 @@ export function UnderlineTabs<T extends string>(props: TabsProps<T>) {
       {props.beforeContent ? <div className="pt-3">{props.beforeContent}</div> : null}
       {props.items.map((item) =>
         item.content === undefined ? null : (
-          <TabsPrimitive.Content key={item.value} value={item.value} className="pt-4">
+          <TabsPrimitive.Content key={item.value} value={item.value} className={cn('pt-4', props.contentClassName)}>
             {item.content}
           </TabsPrimitive.Content>
         ),

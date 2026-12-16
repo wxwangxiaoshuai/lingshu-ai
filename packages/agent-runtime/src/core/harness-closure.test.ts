@@ -107,7 +107,7 @@ describe('Feature 953 Runtime Harness 与协同闭环单测', () => {
             presetVersion: 1,
             prompt: '测试人设',
             allowedTools: ['kb_search', 'connector_load'],
-            allowExternalConnectors: false,
+            connectorPolicy: { mode: 'NONE', allowedCategories: [], allowedConnectorIds: [] },
             harnessPolicy: { memoryEnabled: false, keepRecentMessages: 4 },
           };
         },

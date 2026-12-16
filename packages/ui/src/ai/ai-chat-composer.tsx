@@ -63,8 +63,8 @@ export interface AiChatComposerProps {
 }
 
 const CAPSULE_META = {
-  skill: { icon: Sparkles, style: 'bg-brand-subtle text-brand-action border-brand/15' },
-  connector: { icon: Plug, style: 'bg-hue-turquoise-bg text-hue-turquoise-fg border-hue-turquoise/20' },
+  skill: { icon: Sparkles, style: 'bg-brand-subtle/80 text-brand-action border-brand/25' },
+  connector: { icon: Plug, style: 'bg-hue-turquoise-bg text-hue-turquoise-fg border-hue-turquoise/25' },
   file: { icon: Paperclip, style: 'bg-surface-subtle text-content border-outline/70' },
 } as const;
 
@@ -214,7 +214,7 @@ export function AiChatComposer({
       ) : null}
 
       {capsules && capsules.length > 0 ? (
-        <div className="mb-2 flex flex-wrap gap-1.5">
+        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
           {capsules.map((cap) => {
             const meta = CAPSULE_META[cap.kind];
             const CapIcon = meta.icon;
@@ -225,7 +225,7 @@ export function AiChatComposer({
                 key={cap.id}
                 title={cap.hint ?? cap.label}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full border py-0.5 pl-2 pr-1 text-label font-medium',
+                  'inline-flex h-6 items-center gap-1 rounded-md border pl-2 pr-1 text-label font-medium leading-none',
                   isDanger ? 'border-danger/60 bg-danger-subtle text-danger' : meta.style,
                 )}
               >
@@ -236,20 +236,20 @@ export function AiChatComposer({
                     size="icon"
                     aria-label={isPlaying ? `暂停试听 ${cap.label}` : `试听 ${cap.label}`}
                     onClick={() => toggleAudioPreview(cap.id, cap.audioPreviewUrl!)}
-                    className="size-4 rounded-full p-0"
+                    className="size-4 rounded-sm p-0 text-current opacity-80 enabled:hover:bg-current/10 enabled:hover:opacity-100"
                   >
                     {isPlaying ? (
-                      <Pause className="h-3 w-3" aria-hidden="true" />
+                      <Pause className="h-2.5 w-2.5" aria-hidden="true" />
                     ) : (
-                      <Play className="h-3 w-3" aria-hidden="true" />
+                      <Play className="h-2.5 w-2.5" aria-hidden="true" />
                     )}
                   </Button>
                 ) : (
-                  <CapIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <CapIcon className="h-3 w-3 shrink-0 opacity-85" aria-hidden="true" />
                 )}
-                <span className="max-w-44 truncate">{cap.label}</span>
+                <span className="max-w-40 truncate">{cap.label}</span>
                 {cap.subtitle ? (
-                  <span className="num text-caption opacity-80">{cap.subtitle}</span>
+                  <span className="num text-caption opacity-75">{cap.subtitle}</span>
                 ) : null}
                 <Button
                   type="button"
@@ -257,7 +257,7 @@ export function AiChatComposer({
                   size="icon"
                   aria-label={`移除 ${cap.label}`}
                   onClick={cap.onRemove}
-                  className="size-4 rounded-full p-0"
+                  className="size-4 rounded-sm p-0 text-current opacity-65 enabled:hover:bg-current/10 enabled:hover:opacity-100"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </Button>

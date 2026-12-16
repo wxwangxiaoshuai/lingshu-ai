@@ -12,6 +12,7 @@ import type {
   UserId,
 } from '@lingshu/shared';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { merchantAgentApi } from '../../api/agent-api';
@@ -19,6 +20,7 @@ import { merchantCapabilityApi } from '../../api/capability-api';
 import * as runSse from '../../api/sse-stream';
 import { useWorkbenchController } from './useWorkbenchController';
 import { MerchantApiError, registerMerchantForbiddenHandler } from '../../api-client';
+import { MerchantTopbarSlotProvider } from '../../layout/merchant-topbar-context';
 import { MerchantSessionProvider } from '../../session/merchant-session';
 import { WorkbenchPage } from '../WorkbenchPage';
 import { WorkbenchComposer } from './WorkbenchComposer';
@@ -510,8 +512,8 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
           name: '官方客户系统',
           description: '客户管理',
           icon: null,
-          category: 'crm',
-          transportType: 'NATIVE',
+          category: 'crm_im',
+          transportType: 'MCP_STREAMABLE_HTTP',
           endpointConfig: {},
           authScope: 'NONE',
           authType: 'NONE',
@@ -535,7 +537,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
           name: '门店进销存',
           description: '库存查询',
           icon: null,
-          category: 'erp',
+          category: 'data_bi',
           transportType: 'HTTP_BRIDGE',
           endpointConfig: {},
           authScope: 'TENANT_SHARED',
@@ -857,5 +859,106 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
 
     expect(await screen.findByText('委派执行未完成，请回到主会话让总管家重新安排')).toBeTruthy();
     expect(screen.queryByText(/HANDOFF_EXECUTION_FAILED/)).toBeNull();
+  });
+
+  it('会话栏默认收起，历史按钮可展开并再从列表收起', async () => {
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+
+    function TopbarHarness(props: { readonly children: ReactNode }) {
+      const [slot, setSlot] = useState<ReactNode>(null);
+      const value = useMemo(() => ({ setSlot }), []);
+      return (
+        <MerchantTopbarSlotProvider value={value}>
+          <div>{slot}</div>
+          {props.children}
+        </MerchantTopbarSlotProvider>
+      );
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider
+          initialOverride={{
+            user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+            stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+            pendingApprovalCount: 0,
+          }}
+        >
+          <TopbarHarness>
+            <WorkbenchPage />
+          </TopbarHarness>
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole('complementary', { name: '历史会话列表' })).toBeNull();
+    expect(await screen.findByRole('button', { name: '新对话' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '展开历史会话栏' }));
+    expect(await screen.findByRole('complementary', { name: '历史会话列表' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '新对话' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '收起会话列表' }));
+    expect(screen.queryByRole('complementary', { name: '历史会话列表' })).toBeNull();
+    expect(screen.getByRole('button', { name: '展开历史会话栏' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('从职业档案跳转 /workbench 且 listSkills 异步延迟返回时，自动补齐预填技能胶囊且不自动发送', async () => {
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+    const createSessionSpy = vi.spyOn(merchantAgentApi, 'createSession');
+
+    let resolveSkills!: (val: { items: Array<{ id: string; skillCode: string; scope: 'PLATFORM'; title: string; summary: string; enabled: boolean }> }) => void;
+    vi.spyOn(merchantAgentApi, 'listSkills').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSkills = resolve as typeof resolveSkills;
+        }) as never,
+    );
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/workbench',
+            state: {
+              prefillPrompt: '请按小红书种草笔记招式，为本店写一篇周末焕肤活动笔记',
+              prefillSkillCodes: ['xhs_note_copy'],
+            },
+          },
+        ]}
+      >
+        <MerchantSessionProvider
+          initialOverride={{
+            user: { id: 'usr_owner' as UserId, name: '王总', role: 'tenant_owner' },
+            stores: [{ id: 'st_01' as StoreId, name: '静安旗舰店' }],
+            pendingApprovalCount: 0,
+          }}
+        >
+          <WorkbenchPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    const input = (await screen.findByLabelText('输入经营目标')) as HTMLTextAreaElement;
+    expect(input.value).toBe('请按小红书种草笔记招式，为本店写一篇周末焕肤活动笔记');
+
+    resolveSkills({
+      items: [
+        {
+          id: 'askl_xhs',
+          skillCode: 'xhs_note_copy',
+          scope: 'PLATFORM',
+          title: '小红书种草笔记',
+          summary: '生成爆款笔记',
+          enabled: true,
+        },
+      ],
+    });
+
+    expect(await screen.findByText('/小红书种草笔记')).toBeTruthy();
+    expect(createSessionSpy).not.toHaveBeenCalled();
   });
 });

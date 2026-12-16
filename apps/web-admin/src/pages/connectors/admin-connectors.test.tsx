@@ -25,7 +25,7 @@ const MOCK_OFFICIAL: ConnectorDto = {
   name: '工商企查官方连接器',
   description: '查询企业工商注册信息',
   icon: null,
-  category: 'data',
+  category: 'data_bi',
   transportType: 'MCP_STREAMABLE_HTTP',
   endpointConfig: { url: 'https://mcp.example.com/biz' },
   authScope: 'PLATFORM_SHARED',
@@ -104,7 +104,10 @@ describe('AdminConnectorsPage (T6)', () => {
         systemPrompt: '制作日报',
         modelProfileKey: 'chat.default',
         allowedTools: ['read_attachment', 'skill_load'],
-        allowExternalConnectors: true,
+        featuredSkillCodes: null,
+        connectorPolicy: { mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] },
+        kbPolicy: { mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] },
+        profileGuide: null,
         delegateTargetCodes: null,
         handoffTargetCodes: null,
         boundSkillCodes: null,
@@ -324,6 +327,136 @@ describe('AdminConnectorsPage (T6)', () => {
         expect.objectContaining({
           requiredConnectors: [],
           requiredTools: [],
+        }),
+      );
+    });
+  });
+
+  it('停用已被数字员工引用的平台技能前先弹出引用预检确认弹窗', async () => {
+    const { PlatformSkillsTab } = await import('./PlatformSkillsTab');
+    vi.spyOn(adminCapabilityApi, 'listConnectors').mockResolvedValue({ items: [MOCK_OFFICIAL] });
+    vi.spyOn(adminCapabilityApi, 'listSkills').mockResolvedValue({
+      items: [
+        {
+          id: 'sk_plat_ref',
+          skillCode: 'xhs_note_copy',
+          scope: 'PLATFORM',
+          title: '小红书种草笔记',
+          summary: '生成爆款笔记',
+          content: 'SOP',
+          requiredConnectors: [],
+          requiredTools: [],
+          enabled: true,
+        },
+      ],
+      pagination: { page: 1, pageSize: 10, total: 1, totalPages: 1, hasMore: false },
+    });
+    const refSpy = vi.spyOn(adminCapabilityApi, 'getSkillReferences').mockResolvedValue({
+      affectedPresets: [{ agentCode: 'acquisition', agentName: 'AI 获客官', inFeatured: true }],
+    });
+    const updateSpy = vi.spyOn(adminCapabilityApi, 'updateSkill').mockResolvedValue({
+      id: 'sk_plat_ref',
+      skillCode: 'xhs_note_copy',
+      scope: 'PLATFORM',
+      title: '小红书种草笔记',
+      summary: '生成爆款笔记',
+      content: 'SOP',
+      requiredConnectors: [],
+      requiredTools: [],
+      enabled: false,
+    });
+
+    render(<PlatformSkillsTab canManage createTriggerCount={0} />);
+
+    const toggle = await screen.findByRole('switch', { name: '启用小红书种草笔记' });
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(refSpy).toHaveBeenCalledWith('sk_plat_ref');
+    });
+    expect(await screen.findByText(/AI 获客官（精选招式）/)).toBeTruthy();
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '解除引用并停用' }));
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith('sk_plat_ref', { enabled: false });
+    });
+  });
+
+  it('新建官方连接器仅支持标准 MCP Streamable HTTP 与 HTTP 接口桥接，并完成 HTTP 桥接解析建连闭环', async () => {
+    const { ConnectorFormModal } = await import('./ConnectorFormModal');
+    vi.spyOn(adminBillingApi, 'listMeters').mockResolvedValue({
+      items: [],
+      pagination: { page: 1, pageSize: 100, total: 0, totalPages: 1, hasMore: false },
+    });
+    const parseSpy = vi.spyOn(adminCapabilityApi, 'parseHttp').mockResolvedValue({
+      tools: [
+        {
+          rawToolName: 'get_company',
+          displayName: '查询企业信息',
+          description: 'GET https://api.example.com/v1/company',
+          inputJsonSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+          isWriteExternal: false,
+          hitlLevel: 'L1_AUTO',
+          inferenceSource: 'SEMANTIC_HEURISTIC',
+          httpSpec: {
+            method: 'GET',
+            urlTemplate: 'https://api.example.com/v1/company?name={{name}}',
+          },
+        },
+      ],
+    });
+    const createSpy = vi.spyOn(adminCapabilityApi, 'createConnector').mockResolvedValue({
+      ...MOCK_OFFICIAL,
+      transportType: 'HTTP_BRIDGE',
+    });
+
+    render(
+      <ConnectorFormModal
+        open
+        onOpenChange={() => undefined}
+        editingConnector={null}
+        onSaved={() => undefined}
+      />,
+    );
+
+    // 打开传输协议下拉，确认不包含已移除的「内置能力」与「标准 MCP（SSE）」
+    const transportTrigger = screen.getByRole('combobox', { name: '传输协议' });
+    fireEvent.click(transportTrigger);
+    expect(screen.queryByRole('option', { name: '内置能力' })).toBeNull();
+    expect(screen.queryByRole('option', { name: '标准 MCP（SSE）' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'HTTP 接口桥接' }));
+
+    // 切换为 HTTP_BRIDGE 后隐藏 MCP 服务端点地址，展示 cURL/OpenAPI 导入区
+    expect(screen.queryByLabelText('服务端点地址')).toBeNull();
+    fireEvent.change(screen.getByLabelText('连接器中文名'), { target: { value: '企查 HTTP 官方版' } });
+    fireEvent.change(screen.getByLabelText(/连接器标识/), { target: { value: 'biz_http' } });
+    fireEvent.change(screen.getByLabelText('cURL 命令'), {
+      target: { value: 'curl "https://api.example.com/v1/company?name={{name}}"' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '解析并加入接口列表' }));
+
+    await waitFor(() => {
+      expect(parseSpy).toHaveBeenCalledWith({
+        mode: 'curl',
+        curl: 'curl "https://api.example.com/v1/company?name={{name}}"',
+      });
+    });
+    expect(await screen.findByDisplayValue('查询企业信息')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          slug: 'biz_http',
+          transportType: 'HTTP_BRIDGE',
+          endpointConfig: {},
+          httpTools: [
+            expect.objectContaining({
+              rawToolName: 'get_company',
+              displayName: '查询企业信息',
+            }),
+          ],
         }),
       );
     });

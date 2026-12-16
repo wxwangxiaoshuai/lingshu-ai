@@ -397,7 +397,6 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           collaboration: {
             delegation: deps.delegation, handoff: deps.handoff, depth: meta.thread.depth,
             parentThreadId: meta.thread.parentThreadId as AgentThreadId | null,
-            allowedTools: opts.narrowedAllowedTools as string[] | undefined,
           },
         } : {}),
         ctx,

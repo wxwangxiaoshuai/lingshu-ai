@@ -60,7 +60,7 @@ describeDb('agentPresetRepository 单草稿并发与版本治理真机集成测�
         status: 'DRAFT',
         systemPrompt: 'v1 prompt',
         allowedTools: ['kb_search', 'delegate_to_agent'],
-        allowExternalConnectors: false,
+        connectorPolicy: { mode: 'NONE', allowedCategories: [], allowedConnectorIds: [] },
         delegateTargetCodes: ['geo'],
         handoffTargetCodes: null,
         createIdempotencyKey: 'idem-v1',
@@ -70,7 +70,7 @@ describeDb('agentPresetRepository 单草稿并发与版本治理真机集成测�
     expect(v1.version).toBe(1);
     expect(v1.configRevision).toBe(1);
     expect(v1.delegateTargetCodes).toEqual(['geo']);
-    expect(v1.allowExternalConnectors).toBe(false);
+    expect(v1.connectorPolicy).toEqual({ mode: 'NONE', allowedCategories: [], allowedConnectorIds: [] });
 
     // 幂等键查询命中
     const byIdem = await withPlatformAdminTransaction(handle.db, (tx) =>

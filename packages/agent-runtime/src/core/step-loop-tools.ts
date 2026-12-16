@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
+  DEFAULT_AGENT_CONNECTOR_POLICY,
   IdFactory,
   SignalKeys,
   WAIT_DEFAULT_DEADLINE_MS,
   type AgentAbortTiming,
+  type AgentConnectorPolicy,
   type AgentLedgerEntryId,
   type AgentThreadId,
   type AgentTurnEndReason,
@@ -94,45 +96,85 @@ async function maybeMountToolsFromMetaOutput(
   }
   if (parsed.ok !== true) return rawOutput;
 
+  const connectorPolicy =
+    (pluginCtx.state.get('agentConnectorPolicy') as AgentConnectorPolicy | undefined) ??
+    DEFAULT_AGENT_CONNECTOR_POLICY;
+
   if (toolName === 'connector_load') {
     const ids = Array.isArray(parsed.connectorIds) ? (parsed.connectorIds as string[]) : [];
     if (ids.length === 0) return rawOutput;
+    if (connectorPolicy.mode === 'NONE') {
+      return JSON.stringify({
+        ...parsed,
+        mountedTools: [],
+        blockedByPolicyConnectors: ids,
+        degradedMessage:
+          '当前数字员工岗位权限禁止接入外部系统，已跳过外部工具挂载；请基于已有资料直接产出草稿或建议。',
+      });
+    }
     const resolved = await capabilityProvider.resolveConnectorTools(
-      pluginCtx.scope.tenantContext, ids, pluginCtx.input.selectedConnectorIds,
+      pluginCtx.scope.tenantContext,
+      ids,
+      pluginCtx.input.selectedConnectorIds,
+      connectorPolicy,
     );
     const mounted = mountDynamicToolsIntoRun(pluginCtx, resolved.tools);
+    const blocked = resolved.blockedByPolicyConnectors ?? [];
+    const degradedParts: string[] = [];
+    if (blocked.length > 0) {
+      degradedParts.push(
+        `受岗位权限边界限制，未挂载外部连接器：${blocked.join(', ')}；请先基于已有资料降级产出草稿。`,
+      );
+    }
+    if (resolved.missingConnectors.length > 0) {
+      degradedParts.push(`以下连接器不可用或已停用，已跳过挂载：${resolved.missingConnectors.join(', ')}`);
+    }
     return JSON.stringify({
       ...parsed,
       mountedTools: mounted,
-      ...(resolved.missingConnectors.length > 0
-        ? {
-            missingConnectors: resolved.missingConnectors,
-            degradedMessage: `以下连接器不可用或已停用，已跳过挂载：${resolved.missingConnectors.join(', ')}`,
-          }
-        : {}),
+      ...(blocked.length > 0 ? { blockedByPolicyConnectors: blocked } : {}),
+      ...(resolved.missingConnectors.length > 0 ? { missingConnectors: resolved.missingConnectors } : {}),
+      ...(degradedParts.length > 0 ? { degradedMessage: degradedParts.join('；') } : {}),
     });
   }
 
-  // skill_load 2.0：自动联动挂载 Skill 声明的 requiredConnectors / requiredTools
+  // skill_load 2.0：自动联动挂载 Skill 声明的 requiredConnectors / requiredTools（P0-1 强制过 connectorPolicy 三方交集）
   const reqConns = Array.isArray(parsed.requiredConnectors) ? (parsed.requiredConnectors as string[]) : [];
   const reqTools = Array.isArray(parsed.requiredTools) ? (parsed.requiredTools as string[]) : [];
   if (reqConns.length === 0) return rawOutput;
+  if (connectorPolicy.mode === 'NONE') {
+    return JSON.stringify({
+      ...parsed,
+      mountedTools: [],
+      blockedByPolicyConnectors: reqConns,
+      degradedMessage:
+        '当前数字员工岗位权限禁止接入外部系统，已跳过外部工具挂载；请基于已有资料直接产出草稿或建议。',
+    });
+  }
   const resolved = await capabilityProvider.resolveToolsForSkill(
     pluginCtx.scope.tenantContext,
     reqConns,
     reqTools,
     pluginCtx.input.selectedConnectorIds,
+    connectorPolicy,
   );
   const mounted = mountDynamicToolsIntoRun(pluginCtx, resolved.tools);
+  const blocked = resolved.blockedByPolicyConnectors ?? [];
+  const degradedParts: string[] = [];
+  if (blocked.length > 0) {
+    degradedParts.push(
+      `受岗位权限边界限制，未挂载外部连接器：${blocked.join(', ')}；请先基于已有资料降级产出草稿。`,
+    );
+  }
+  if (resolved.missingConnectors.length > 0) {
+    degradedParts.push(`该技能依赖的连接器当前未启用或不可用：${resolved.missingConnectors.join(', ')}`);
+  }
   return JSON.stringify({
     ...parsed,
     mountedTools: mounted,
-    ...(resolved.missingConnectors.length > 0
-      ? {
-          missingConnectors: resolved.missingConnectors,
-          degradedMessage: `该技能依赖的连接器当前未启用或不可用：${resolved.missingConnectors.join(', ')}`,
-        }
-      : {}),
+    ...(blocked.length > 0 ? { blockedByPolicyConnectors: blocked } : {}),
+    ...(resolved.missingConnectors.length > 0 ? { missingConnectors: resolved.missingConnectors } : {}),
+    ...(degradedParts.length > 0 ? { degradedMessage: degradedParts.join('；') } : {}),
   });
 }
 

@@ -14,12 +14,14 @@ import {
   Modal,
   StatusBadge,
   Text,
+  Tooltip,
+  TooltipProvider,
   TopBanner,
   toast,
   type LiquidActionHostAdapter,
   type PulseStripItem,
 } from '@lingshu/ui';
-import { ChevronRight, History, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, History, Plus, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { previewUploadedFile } from '../api/file-api';
@@ -70,16 +72,16 @@ export function WorkbenchPage() {
     setSearchParams(next, { replace: true });
   }, [hasLegacyAgentCode, searchParams, setSearchParams]);
 
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-    return window.matchMedia('(min-width: 640px)').matches;
-  });
+  // 对齐工作台原型：会话栏默认收起，由顶栏历史按钮展开；窄屏切回时收起，避免轨道盖住对话
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setSidebarOpen(!mq.matches);
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
+    const closeOnNarrow = () => {
+      if (mq.matches) setSidebarOpen(false);
+    };
+    mq.addEventListener('change', closeOnNarrow);
+    return () => mq.removeEventListener('change', closeOnNarrow);
   }, []);
   const [prefOpen, setPrefOpen] = useState(false);
   const [highlightMemoryId, setHighlightMemoryId] = useState<string | null>(null);
@@ -105,17 +107,27 @@ export function WorkbenchPage() {
     onRefreshPendingBadge: refreshPendingApprovalCount,
   });
 
-  // FR-03：消费团队页传入的一次性预填引导语，切回新对话草稿并立即清空导航状态防刷新覆盖
-  const prefillPrompt = (location.state as { readonly prefillPrompt?: unknown } | null)?.prefillPrompt;
+  // FR-03 / 950 FR-04：消费团队页或职业档案传入的一次性预填引导语与技能胶囊，切回新对话草稿并立即清空导航状态防刷新覆盖
+  const navState = location.state as {
+    readonly prefillPrompt?: unknown;
+    readonly prefillSkillCodes?: unknown;
+  } | null;
+  const prefillPrompt = navState?.prefillPrompt;
+  const prefillSkillCodesKey = Array.isArray(navState?.prefillSkillCodes)
+    ? navState.prefillSkillCodes
+        .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+        .join('\0')
+    : '';
   useEffect(() => {
     if (typeof prefillPrompt !== 'string') return;
     const trimmed = prefillPrompt.trim();
+    const skillCodes = prefillSkillCodesKey ? prefillSkillCodesKey.split('\0') : undefined;
     if (trimmed.length > 0) {
-      ctrl.applyDelegationPrefill(trimmed);
+      ctrl.applyDelegationPrefill(trimmed, skillCodes);
       setFocusEndToken((n) => n + 1);
     }
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
-  }, [prefillPrompt, ctrl.applyDelegationPrefill, location.pathname, location.search, navigate]);
+  }, [prefillPrompt, prefillSkillCodesKey, ctrl.applyDelegationPrefill, location.pathname, location.search, navigate]);
 
   const activeAgentCode = AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
   const {
@@ -315,42 +327,60 @@ export function WorkbenchPage() {
 
   const headerTitle = ctrl.activeSession?.title ?? agentLabel;
 
-  /** 对齐 merchant-shell.js：总管家页将历史会话切换、标题与 AI 偏好融合至壳层顶栏 .where 区域 */
+  /** 对齐 merchant-shell.js：总管家页将历史会话切换、新对话、标题与 AI 偏好融合至壳层顶栏 .where 区域 */
   const topbarNode = useMemo(
     () => (
-      <div className="flex min-w-0 items-center gap-1.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
-          aria-pressed={sidebarOpen}
-          onClick={() => setSidebarOpen((v) => !v)}
-        >
-          <History className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
-        </Button>
-        <Heading level={1} size="section" className="max-w-52 truncate max-sm:sr-only">
-          {headerTitle}
-        </Heading>
-        {ctrl.activeSession ? (
-          <span className="max-[840px]:hidden"><StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge></span>
-        ) : null}
-        <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setHighlightMemoryId(null);
-            setPrefOpen(true);
-          }}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="max-sm:sr-only">AI 偏好</span>
-        </Button>
-      </div>
+      <TooltipProvider>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Tooltip content={sidebarOpen ? '收起历史会话' : '历史会话'}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
+              aria-pressed={sidebarOpen}
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen((v) => !v)}
+            >
+              <History className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          {sidebarOpen ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="新对话"
+              onClick={() => ctrl.startNewSession()}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="max-sm:sr-only">新对话</span>
+            </Button>
+          )}
+          <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
+          <Heading level={1} size="section" className="max-w-52 truncate max-sm:sr-only">
+            {headerTitle}
+          </Heading>
+          {ctrl.activeSession ? (
+            <span className="max-[840px]:hidden"><StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge></span>
+          ) : null}
+          <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setHighlightMemoryId(null);
+              setPrefOpen(true);
+            }}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="max-sm:sr-only">AI 偏好</span>
+          </Button>
+        </div>
+      </TooltipProvider>
     ),
-    [sidebarOpen, headerTitle, ctrl.activeSession],
+    [sidebarOpen, headerTitle, ctrl.activeSession, ctrl.startNewSession],
   );
   useMerchantTopbarSlot(topbarNode);
 

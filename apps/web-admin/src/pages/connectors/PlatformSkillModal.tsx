@@ -1,5 +1,13 @@
 import { AssetIconPicker } from '@lingshu/ui';
-import type { ConnectorDto } from '@lingshu/shared';
+import {
+  SKILL_CATEGORIES,
+  SKILL_CATEGORY_LABELS,
+  TENANT_INDUSTRIES,
+  TENANT_INDUSTRY_LABELS,
+  type ConnectorDto,
+  type SkillCategory,
+  type TenantIndustry,
+} from '@lingshu/shared';
 import {
   Button,
   Checkbox,
@@ -35,13 +43,17 @@ export function PlatformSkillModal({
   onSaved,
 }: PlatformSkillModalProps) {
   const [scope, setScope] = useState<'PLATFORM' | 'INDUSTRY'>('PLATFORM');
+  const [industryCode, setIndustryCode] = useState<TenantIndustry>('local_food');
   const [skillCode, setSkillCode] = useState('');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState<SkillCategory>('general');
   const [title, setTitle] = useState('');
   const [icon, setIcon] = useState('document');
   const [iconBusy, setIconBusy] = useState(false);
   const [summary, setSummary] = useState('');
   const [content, setContent] = useState('');
+  const [sampleOutputTitle, setSampleOutputTitle] = useState('');
+  const [sampleOutputContent, setSampleOutputContent] = useState('');
+  const [starterPrompt, setStarterPrompt] = useState('');
   const [selectedConnectors, setSelectedConnectors] = useState<readonly string[]>([]);
   const [selectedTools, setSelectedTools] = useState<readonly string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -54,20 +66,28 @@ export function PlatformSkillModal({
     setErrorMsg(null);
     if (editingSkill) {
       setScope(editingSkill.scope === 'INDUSTRY' ? 'INDUSTRY' : 'PLATFORM');
+      setIndustryCode((editingSkill.industryCode as TenantIndustry | null) ?? 'local_food');
       setSkillCode(editingSkill.skillCode);
-      setCategory(editingSkill.category ?? '');
+      setCategory(editingSkill.category ?? 'general');
       setTitle(editingSkill.title);
       setSummary(editingSkill.summary);
       setContent(editingSkill.content ?? '');
+      setSampleOutputTitle(editingSkill.sampleOutputTitle ?? '');
+      setSampleOutputContent(editingSkill.sampleOutputContent ?? '');
+      setStarterPrompt(editingSkill.starterPrompt ?? '');
       setSelectedConnectors(editingSkill.requiredConnectors ?? []);
       setSelectedTools(editingSkill.requiredTools ?? []);
     } else {
       setScope('PLATFORM');
+      setIndustryCode('local_food');
       setSkillCode('');
-      setCategory('');
+      setCategory('general');
       setTitle('');
       setSummary('');
       setContent('');
+      setSampleOutputTitle('');
+      setSampleOutputContent('');
+      setStarterPrompt('');
       setSelectedConnectors([]);
       setSelectedTools([]);
     }
@@ -109,7 +129,10 @@ export function PlatformSkillModal({
           icon,
           summary: summary.trim(),
           content: content.trim(),
-          category: category.trim() || undefined,
+          category,
+          sampleOutputTitle: sampleOutputTitle.trim() || null,
+          sampleOutputContent: sampleOutputContent.trim() || null,
+          starterPrompt: starterPrompt.trim() || null,
           requiredConnectors: selectedConnectors,
           requiredTools: selectedTools,
         });
@@ -119,11 +142,15 @@ export function PlatformSkillModal({
         await adminCapabilityApi.createSkill({
           skillCode: finalCode,
           scope,
-          category: category.trim() || undefined,
+          industryCode: scope === 'INDUSTRY' ? industryCode : null,
+          category,
           title: title.trim(),
           icon,
           summary: summary.trim(),
           content: content.trim(),
+          sampleOutputTitle: sampleOutputTitle.trim() || null,
+          sampleOutputContent: sampleOutputContent.trim() || null,
+          starterPrompt: starterPrompt.trim() || null,
           requiredConnectors: selectedConnectors,
           requiredTools: selectedTools,
           enabled: true,
@@ -160,8 +187,9 @@ export function PlatformSkillModal({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="技能层级">
-            {() => (
+            {(control) => (
               <SelectInput
+                id={control.id}
                 disabled={Boolean(editingSkill)}
                 value={scope}
                 onValueChange={(v) => setScope(v as 'PLATFORM' | 'INDUSTRY')}
@@ -173,17 +201,37 @@ export function PlatformSkillModal({
             )}
           </FormField>
 
-          <FormField id="admin-skill-category" label="业务分类">
+          <FormField id="admin-skill-category" label="技能分类" description="「系统操作」仅平台维护，不对商家展示并默认由总管家独占。">
             {(control) => (
-              <TextInput
-                {...control}
+              <SelectInput
+                id={control.id}
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                placeholder="例如：私域转化 / 门店复盘"
+                options={SKILL_CATEGORIES.map((code) => ({
+                  value: code,
+                  label: SKILL_CATEGORY_LABELS[code],
+                }))}
+                onValueChange={(v) => setCategory(v as SkillCategory)}
               />
             )}
           </FormField>
         </div>
+
+        {scope === 'INDUSTRY' ? (
+          <FormField id="admin-skill-industry" label="适用行业">
+            {(control) => (
+              <SelectInput
+                id={control.id}
+                disabled={Boolean(editingSkill)}
+                value={industryCode}
+                options={TENANT_INDUSTRIES.map((ind) => ({
+                  value: ind,
+                  label: TENANT_INDUSTRY_LABELS[ind],
+                }))}
+                onValueChange={(v) => setIndustryCode(v as TenantIndustry)}
+              />
+            )}
+          </FormField>
+        ) : null}
 
         <AssetIconPicker value={icon} fallback="document" onChange={setIcon} onBusy={setIconBusy} />
         <FormField id="admin-skill-title" label="技能中文名">
@@ -217,6 +265,41 @@ export function PlatformSkillModal({
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="一句话说明在什么对话场景下自动唤起"
+            />
+          )}
+        </FormField>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField id="admin-skill-sample-title" label="交付示例标题（给老板看）">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={sampleOutputTitle}
+                onChange={(e) => setSampleOutputTitle(e.target.value)}
+                placeholder="例如：周末焕肤活动小红书种草笔记示例"
+              />
+            )}
+          </FormField>
+          <FormField id="admin-skill-starter-prompt" label="一键试用指令（预填给总管家）">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={starterPrompt}
+                onChange={(e) => setStarterPrompt(e.target.value)}
+                placeholder="例如：请用该招式为本店写一篇周末促销笔记"
+              />
+            )}
+          </FormField>
+        </div>
+
+        <FormField id="admin-skill-sample-content" label="交付示例正文（保留换行，展示在档案 Tab 1）">
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={4}
+              value={sampleOutputContent}
+              onChange={(e) => setSampleOutputContent(e.target.value)}
+              placeholder="粘贴一段真实高质量的业务交付样张，帮助商家老板直观理解效果…"
             />
           )}
         </FormField>

@@ -1,5 +1,12 @@
 import { AssetIconPicker } from '@lingshu/ui';
-import type { ConnectorAuthType, ConnectorId, ConnectorTransportType } from '@lingshu/shared';
+import {
+  CONNECTOR_CAPABILITY_CATEGORIES,
+  CONNECTOR_CAPABILITY_CATEGORY_LABELS,
+  type ConnectorAuthType,
+  type ConnectorCapabilityCategory,
+  type ConnectorId,
+  type ConnectorTransportType,
+} from '@lingshu/shared';
 import {
   Button,
   Checkbox,
@@ -51,6 +58,7 @@ export function CustomConnectorWizardModal({
   const [parsedTools, setParsedTools] = useState<readonly EditableToolItem[]>([]);
 
   const [name, setName] = useState('');
+  const [category, setCategory] = useState<ConnectorCapabilityCategory>('office_general');
   const [icon, setIcon] = useState('plug');
   const [iconBusy, setIconBusy] = useState(false);
   const [description, setDescription] = useState('');
@@ -83,6 +91,7 @@ export function CustomConnectorWizardModal({
     setMcpUrl('');
     setParsedTools([]);
     setName('');
+    setCategory('office_general');
     setDescription('');
     setOwnerScope(canManageTeam ? 'TENANT' : 'USER');
     setAuthType('NONE');
@@ -152,6 +161,7 @@ export function CustomConnectorWizardModal({
       ownerScope,
       slug,
       name: name.trim(),
+      category,
       icon,
       description: description.trim() || undefined,
       transportType,
@@ -405,6 +415,20 @@ export function CustomConnectorWizardModal({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="一句话告诉数字员工它能做什么"
+                />
+              )}
+            </FormField>
+
+            <FormField id="wizard-conn-category" label="能力分类">
+              {(control) => (
+                <SelectInput
+                  id={control.id}
+                  value={category}
+                  options={CONNECTOR_CAPABILITY_CATEGORIES.map((code) => ({
+                    value: code,
+                    label: CONNECTOR_CAPABILITY_CATEGORY_LABELS[code],
+                  }))}
+                  onValueChange={(v) => setCategory(v as ConnectorCapabilityCategory)}
                 />
               )}
             </FormField>

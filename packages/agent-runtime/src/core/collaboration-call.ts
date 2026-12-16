@@ -30,7 +30,9 @@ export function bindCollaborationCall(run: RunPluginContext, call: CoreToolCall,
           parentDepth: collaboration.depth,
           parentAgentCode: agentCode,
           delegateTargetCodes: collabMeta?.delegateTargetCodes ?? null,
-          parentAllowedTools: run.availableTools.map((tool) => tool.name),
+          // P0-3：透传本轮用户点选的技能与连接器上下文，不再用父工具集交集裁剪子员工能力
+          selectedSkillCodes: input.selectedSkillCodes,
+          selectedConnectorIds: input.selectedConnectorIds,
           remainingParentCredits: credits, mode, tasks,
         });
         waiting = result.ok && result.mode === 'SYNC_WAIT';

@@ -61,7 +61,8 @@ export interface DelegationDispatchPort {
       readonly parentDepth: number;
       readonly parentAgentCode?: string;
       readonly delegateTargetCodes?: readonly string[] | null;
-      readonly parentAllowedTools: readonly string[];
+      readonly selectedSkillCodes?: readonly string[];
+      readonly selectedConnectorIds?: readonly string[];
       readonly remainingParentCredits: number;
       readonly mode: DelegationMode;
       readonly tasks: readonly DelegateSubtaskRequest[];
@@ -153,25 +154,6 @@ export function allocateChildBudgets(
     remainder -= 1;
   }
   return allocations;
-}
-
-/**
- * 子 Thread 权限严格交集收窄纯函数（BR-03）：
- * 子 Preset allowedTools ∩ 租户套餐工具 ∩ 父 Thread 当前可用工具（空数组表示未限制，仅对非空集合求交）
- */
-export function intersectTools(
-  childPresetTools: readonly string[],
-  tenantPlanTools: readonly string[],
-  parentAllowedTools: readonly string[],
-): string[] {
-  const sets: Set<string>[] = [];
-  if (childPresetTools.length > 0) sets.push(new Set(childPresetTools));
-  if (tenantPlanTools.length > 0) sets.push(new Set(tenantPlanTools));
-  if (parentAllowedTools.length > 0) sets.push(new Set(parentAllowedTools));
-  if (sets.length === 0) return [];
-
-  const [first, ...rest] = sets;
-  return [...first!].filter((tool) => rest.every((s) => s.has(tool)));
 }
 
 /**

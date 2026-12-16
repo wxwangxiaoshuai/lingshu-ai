@@ -20,6 +20,7 @@ export function WorkbenchHero({ greeting, description, children }: WorkbenchHero
         <div className="workbench-home-column mx-auto flex w-full max-w-[760px] flex-col px-4 py-8">
           <div className="mb-6 flex w-full flex-col items-center text-center">
             <div className="workbench-hero-art" aria-hidden="true">
+              <WorkbenchHeroWave />
               <div className="workbench-hero-orbit" />
               <AgentMechaAvatar
                 roleCode="orchestrator"
@@ -29,7 +30,7 @@ export function WorkbenchHero({ greeting, description, children }: WorkbenchHero
               />
             </div>
             <h2 className="text-workbench-greeting">{greeting}</h2>
-            <p className="mt-1 text-section text-content-muted">{description}</p>
+            <p className="mt-1 text-workbench-lead">{description}</p>
           </div>
           {children}
         </div>
@@ -56,6 +57,43 @@ export interface IntentStarterItem {
   readonly description: string;
   readonly prompt: string;
   readonly icon?: IntentStarterIcon;
+}
+
+/** 与设计稿同一组曲线：左右声波，中心留白给总管家。 */
+function WorkbenchHeroWave() {
+  const gradientId = useId().replace(/:/g, '');
+  const lines = Array.from({ length: 36 }, (_, index) => {
+    const t = index / 35;
+    const d = `M-10 ${50 + t * 150} C200 ${310 - 350 * t} 306 ${20 + 280 * t} 550 155 S850 ${320 - t * 345} 950 ${154 - 60 * t} S1140 ${45 + t * 256} 1220 ${74 + 110 * t}`;
+    return (
+      <path
+        key={index}
+        d={d}
+        strokeWidth={index % 8 === 0 ? 1.4 : 0.75}
+        opacity={0.17 + 0.25 * t}
+      />
+    );
+  });
+  return (
+    <svg
+      viewBox="0 0 1200 280"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      className="workbench-hero-wave"
+    >
+      <defs>
+        <linearGradient id={gradientId}>
+          <stop stopColor="var(--ref-wb-ribbon-0)" />
+          <stop offset="0.46" stopColor="var(--ref-wb-ribbon-1)" />
+          <stop offset="0.78" stopColor="var(--ref-wb-ribbon-2)" />
+          <stop offset="1" stopColor="var(--ref-wb-ribbon-3)" />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke={`url(#${gradientId})`} className="workbench-hero-wave-lines">
+        {lines}
+      </g>
+    </svg>
+  );
 }
 
 const ART_BY_ICON: Record<IntentStarterIcon, 'megaphone' | 'growth' | 'shield'> = {

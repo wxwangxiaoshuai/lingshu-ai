@@ -4,10 +4,15 @@ import {
   AgentWorkspaceEntrySchema,
   AppError,
   BUILTIN_HITL_ACTION_CATALOG,
+  DEFAULT_AGENT_CONNECTOR_POLICY,
+  DEFAULT_AGENT_KB_POLICY,
   HITL_CATEGORY_WILDCARD_CATALOG,
   resolveHarnessRunPolicy,
+  type AgentConnectorPolicy,
   type AgentInteractionMode,
+  type AgentKbPolicy,
   type AgentPresetVersionDto,
+  type AgentProfileGuide,
   type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
@@ -96,17 +101,102 @@ export function normalizeAndValidatePresetInteractionConfig(
   };
 }
 
+/**
+ * 总管家全局视野与能力上界硬锁定校验（BR-10）：
+ * 受保护总管家（isProtected / orchestrator_hub）必须保持 connectorPolicy=ALL、kbPolicy=ALL、boundSkillCodes=null。
+ */
+export function assertOrchestratorNotNarrowed(
+  target: { readonly agentCode: string; readonly isProtected?: boolean; readonly interactionMode?: AgentInteractionMode },
+  config: {
+    readonly connectorPolicy?: AgentConnectorPolicy;
+    readonly kbPolicy?: AgentKbPolicy;
+    readonly boundSkillCodes?: readonly string[] | null;
+  },
+): void {
+  const isOrchestrator =
+    target.isProtected === true ||
+    target.interactionMode === 'orchestrator_hub' ||
+    target.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+  if (!isOrchestrator) return;
+
+  if (config.connectorPolicy && config.connectorPolicy.mode !== 'ALL') {
+    throw AppError.of({
+      code: 'AGENT_ORCHESTRATOR_LOCKED',
+      httpStatus: 422,
+      message: 'AI 经营总管家的连接器策略锁定为「允许全部已启用连接器」，不可收窄',
+    });
+  }
+  if (config.kbPolicy && config.kbPolicy.mode !== 'ALL') {
+    throw AppError.of({
+      code: 'AGENT_ORCHESTRATOR_LOCKED',
+      httpStatus: 422,
+      message: 'AI 经营总管家的知识库策略锁定为「允许检索全部可见知识库」，不可收窄',
+    });
+  }
+  if (config.boundSkillCodes !== undefined && config.boundSkillCodes !== null) {
+    throw AppError.of({
+      code: 'AGENT_ORCHESTRATOR_LOCKED',
+      httpStatus: 422,
+      message: 'AI 经营总管家锁定为全局自动发现全部可用技能，不可收窄为技能白名单',
+    });
+  }
+}
+
 export interface DraftVersionPatchFields {
   readonly systemPrompt?: string;
   readonly modelProfileKey?: string;
   readonly allowedTools?: readonly string[];
-  readonly allowExternalConnectors?: boolean;
+  readonly featuredSkillCodes?: readonly string[] | null;
+  readonly connectorPolicy?: AgentConnectorPolicy;
+  readonly kbPolicy?: AgentKbPolicy;
+  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
   readonly harnessPolicy?: HarnessRunPolicyInput;
   readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
   readonly changeNote?: string;
+}
+
+function areOrderedArraysEqual(
+  a: readonly string[] | null | undefined,
+  b: readonly string[] | null | undefined,
+): boolean {
+  if (a === null || a === undefined) return b === null || b === undefined;
+  if (b === null || b === undefined) return false;
+  if (a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
+function areConnectorPoliciesEqual(a: AgentConnectorPolicy, b: AgentConnectorPolicy): boolean {
+  return (
+    a.mode === b.mode &&
+    areStringSetsEqual(a.allowedCategories, b.allowedCategories) &&
+    areStringSetsEqual(a.allowedConnectorIds, b.allowedConnectorIds)
+  );
+}
+
+function areKbPoliciesEqual(a: AgentKbPolicy, b: AgentKbPolicy): boolean {
+  return (
+    a.mode === b.mode &&
+    areStringSetsEqual(a.recommendedBizScopes, b.recommendedBizScopes) &&
+    areStringSetsEqual(a.recommendedPlatformKbIds, b.recommendedPlatformKbIds)
+  );
+}
+
+function areProfileGuidesEqual(
+  a: AgentProfileGuide | null | undefined,
+  b: AgentProfileGuide | null | undefined,
+): boolean {
+  const na = a ?? null;
+  const nb = b ?? null;
+  if (na === null && nb === null) return true;
+  if (na === null || nb === null) return false;
+  return (
+    (na.userProvides ?? '') === (nb.userProvides ?? '') &&
+    (na.dataScopeSummary ?? '') === (nb.dataScopeSummary ?? '') &&
+    (na.boundarySummary ?? '') === (nb.boundarySummary ?? '')
+  );
 }
 
 function normalizeStringSet(arr: readonly string[] | null | undefined): string[] | null {
@@ -140,7 +230,28 @@ export function isPresetVersionConfigEqual(
 ): boolean {
   if (patch.systemPrompt !== undefined && patch.systemPrompt !== row.systemPrompt) return false;
   if (patch.modelProfileKey !== undefined && patch.modelProfileKey !== row.modelProfileKey) return false;
-  if (patch.allowExternalConnectors !== undefined && patch.allowExternalConnectors !== row.allowExternalConnectors) {
+  if (
+    patch.featuredSkillCodes !== undefined &&
+    !areOrderedArraysEqual(row.featuredSkillCodes, patch.featuredSkillCodes)
+  ) {
+    return false;
+  }
+  if (
+    patch.connectorPolicy !== undefined &&
+    !areConnectorPoliciesEqual(row.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY, patch.connectorPolicy)
+  ) {
+    return false;
+  }
+  if (
+    patch.kbPolicy !== undefined &&
+    !areKbPoliciesEqual(row.kbPolicy ?? DEFAULT_AGENT_KB_POLICY, patch.kbPolicy)
+  ) {
+    return false;
+  }
+  if (
+    patch.profileGuide !== undefined &&
+    !areProfileGuidesEqual(row.profileGuide, patch.profileGuide)
+  ) {
     return false;
   }
   if (patch.changeNote !== undefined && patch.changeNote !== row.changeNote) return false;
@@ -192,7 +303,10 @@ export function toAgentPresetVersionDto(row: AgentPresetVersionRow): AgentPreset
     systemPrompt: row.systemPrompt,
     modelProfileKey: row.modelProfileKey,
     allowedTools: Array.isArray(row.allowedTools) ? row.allowedTools : [],
-    allowExternalConnectors: row.allowExternalConnectors,
+    featuredSkillCodes: Array.isArray(row.featuredSkillCodes) ? row.featuredSkillCodes : null,
+    connectorPolicy: row.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
+    kbPolicy: row.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
+    profileGuide: row.profileGuide ?? null,
     delegateTargetCodes: Array.isArray(row.delegateTargetCodes) ? row.delegateTargetCodes : null,
     handoffTargetCodes: Array.isArray(row.handoffTargetCodes) ? row.handoffTargetCodes : null,
     boundSkillCodes: Array.isArray(row.boundSkillCodes) ? row.boundSkillCodes : null,

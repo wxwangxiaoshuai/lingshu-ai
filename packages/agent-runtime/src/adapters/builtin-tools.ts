@@ -2,9 +2,90 @@ import { z } from 'zod';
 import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import type { KbSearchPort } from '@lingshu/kb';
+import type { AgentKbPolicy, KbBizScopeCategory, KbId } from '@lingshu/shared';
 import type { ToolSpec } from '../core/types.js';
 import { createSkillLoadTool, type DbSkillCatalogAdapter } from './db-skill-catalog.js';
 import { createReadAttachmentTool, type ReadAttachmentParseCachePort } from './read-attachment.tool.js';
+
+/** 员工运行期生效的知识库检索作用域（P0-3 / D3） */
+export type EffectiveKbSearchScope =
+  | { readonly mode: 'NONE' }
+  | { readonly mode: 'ALL' }
+  | { readonly mode: 'EXPLICIT_IDS'; readonly kbIds: readonly string[] }
+  | {
+      readonly mode: 'SCOPED';
+      readonly bizScopes: readonly KbBizScopeCategory[];
+      readonly platformKbIds: readonly string[];
+    };
+
+/** 解析单员工本轮生效的知识库检索边界：总管家恒 ALL；租户精准绑定优先；否则回退平台 kbPolicy */
+export function resolveEffectiveKbSearchScope(
+  kbPolicy: AgentKbPolicy,
+  boundKbIds: readonly string[],
+  isOrchestrator: boolean,
+): EffectiveKbSearchScope {
+  if (isOrchestrator) return { mode: 'ALL' };
+  if (boundKbIds.length > 0) return { mode: 'EXPLICIT_IDS', kbIds: boundKbIds };
+  if (kbPolicy.mode === 'NONE') return { mode: 'NONE' };
+  if (kbPolicy.mode === 'ALL') return { mode: 'ALL' };
+  return {
+    mode: 'SCOPED',
+    bizScopes: kbPolicy.recommendedBizScopes,
+    platformKbIds: kbPolicy.recommendedPlatformKbIds,
+  };
+}
+
+/** 按当前员工作用域构造 kb_search 工具（模型参数无法绕过或放大已锁定的检索范围） */
+export function createScopedKbSearchTool(
+  kbPort: KbSearchPort,
+  scope: Exclude<EffectiveKbSearchScope, { readonly mode: 'NONE' }> = { mode: 'ALL' },
+): ToolSpec {
+  return {
+    name: 'kb_search',
+    description: '检索当前企业或门店的知识库文档与业务规则，返回最相关的知识片段、文档溯源 ID 与内嵌图引用。',
+    parameters: z.object({
+      query: z.string().trim().min(1, '检索词不能为空').max(500),
+      topK: z.number().int().min(1).max(10).optional().default(5),
+      includePlatformShared: z.boolean().optional().default(true),
+    }),
+    requiredPermission: 'workspace.chat',
+    timeoutMs: 15_000,
+    retryable: true,
+    async execute(ctx, args) {
+      const res = await kbPort.search(ctx, {
+        query: args.query,
+        storeId: ctx.storeId,
+        topK: args.topK,
+        includePlatformShared: args.includePlatformShared,
+        callerSource: 'agent_chat',
+        ...(scope.mode === 'EXPLICIT_IDS'
+          ? { kbIds: scope.kbIds as readonly KbId[] }
+          : scope.mode === 'SCOPED'
+            ? {
+                bizScopes: scope.bizScopes,
+                recommendedPlatformKbIds: scope.platformKbIds as readonly KbId[],
+              }
+            : {}),
+      });
+      // H-10：完整透出文档/分块溯源与内嵌图引用字段
+      return {
+        ok: true,
+        hitCount: res.hits.length,
+        hits: res.hits.map((h) => ({
+          documentId: h.documentId,
+          chunkId: h.parentChunkId,
+          matchedChildChunkId: h.matchedChildChunkId,
+          documentTitle: h.documentTitle,
+          score: h.score,
+          content: h.content,
+          ...(h.pageNo !== undefined ? { pageNo: h.pageNo } : {}),
+          ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath } : {}),
+          ...(h.attachments.length > 0 ? { attachments: h.attachments } : {}),
+        })),
+      };
+    },
+  };
+}
 
 /** 构造灵枢内置生产工具集：kb_search（含溯源）、compliance_check、compliance_rewrite、read_attachment、skill_load */
 export function createBuiltinAgentTools(deps: {
@@ -17,44 +98,7 @@ export function createBuiltinAgentTools(deps: {
   const tools: ToolSpec[] = [];
 
   if (deps.kbSearchPort) {
-    const kbPort = deps.kbSearchPort;
-    tools.push({
-      name: 'kb_search',
-      description: '检索当前企业或门店的知识库文档与业务规则，返回最相关的知识片段、文档溯源 ID 与内嵌图引用。',
-      parameters: z.object({
-        query: z.string().trim().min(1, '检索词不能为空').max(500),
-        topK: z.number().int().min(1).max(10).optional().default(5),
-        includePlatformShared: z.boolean().optional().default(true),
-      }),
-      requiredPermission: 'workspace.chat',
-      timeoutMs: 15_000,
-      retryable: true,
-      async execute(ctx, args) {
-        const res = await kbPort.search(ctx, {
-          query: args.query,
-          storeId: ctx.storeId,
-          topK: args.topK,
-          includePlatformShared: args.includePlatformShared,
-          callerSource: 'agent_chat',
-        });
-        // H-10：完整透出文档/分块溯源与内嵌图引用字段
-        return {
-          ok: true,
-          hitCount: res.hits.length,
-          hits: res.hits.map((h) => ({
-            documentId: h.documentId,
-            chunkId: h.parentChunkId,
-            matchedChildChunkId: h.matchedChildChunkId,
-            documentTitle: h.documentTitle,
-            score: h.score,
-            content: h.content,
-            ...(h.pageNo !== undefined ? { pageNo: h.pageNo } : {}),
-            ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath } : {}),
-            ...(h.attachments.length > 0 ? { attachments: h.attachments } : {}),
-          })),
-        };
-      },
-    });
+    tools.push(createScopedKbSearchTool(deps.kbSearchPort, { mode: 'ALL' }));
   }
 
   if (deps.fileQueryPort) {

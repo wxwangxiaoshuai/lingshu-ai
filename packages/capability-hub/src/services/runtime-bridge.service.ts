@@ -7,9 +7,11 @@ import {
   IdFactory,
   PLATFORM_TENANT_ID,
   type A2UIV1Message,
+  type AgentConnectorPolicy,
   type AgentRunId,
   type AgentTurnId,
   type ConnectorAuthMode,
+  type ConnectorCapabilityCategory,
   type ConnectorId,
   type HitlLevel,
   type Logger,
@@ -144,6 +146,19 @@ function buildCreditInsufficientCard(requiredPoints: number, availablePoints: nu
   };
 }
 
+/** 判定连接器是否在员工连接器权限上界策略（connectorPolicy）允许范围内（P0-1） */
+export function isConnectorAllowedByPolicy(
+  connector: { readonly id: string; readonly slug: string; readonly category: string },
+  policy?: AgentConnectorPolicy,
+): boolean {
+  if (!policy || policy.mode === 'ALL') return true;
+  if (policy.mode === 'NONE') return false;
+  if (policy.allowedConnectorIds.includes(connector.id) || policy.allowedConnectorIds.includes(connector.slug)) {
+    return true;
+  }
+  return policy.allowedCategories.includes(connector.category as ConnectorCapabilityCategory);
+}
+
 /**
  * 面向 @lingshu/agent-runtime 的三窄 Port 统一适配器（CapabilityProvider / ToolAuthGate / ToolBillingGate）
  */
@@ -265,7 +280,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
                   signal: combinedSignal,
                 });
               }
-              if (row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE') {
+              if (row.transportType === 'MCP_STREAMABLE_HTTP') {
                 const url = typeof row.endpointConfig.url === 'string' ? row.endpointConfig.url : '';
                 return callMcpTool({
                   transportType: row.transportType,
@@ -339,19 +354,31 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
     };
   }
 
-  async function loadScopedConnectors(ctx: TenantContext, allowedIds?: readonly string[]) {
+  async function loadScopedConnectors(
+    ctx: TenantContext,
+    allowedIds?: readonly string[],
+    connectorPolicy?: AgentConnectorPolicy,
+  ) {
+    if (connectorPolicy?.mode === 'NONE') return [];
     if (allowedIds?.length === 0) return [];
     const enabled = await loadEnabledConnectors(ctx);
-    if (!allowedIds) return enabled;
+    const policyFiltered = connectorPolicy
+      ? enabled.filter(({ row }) => isConnectorAllowedByPolicy(row, connectorPolicy))
+      : enabled;
+    if (!allowedIds) return policyFiltered;
     const allowed = new Set(allowedIds);
-    return enabled.filter(({ row }) => allowed.has(row.id));
+    return policyFiltered.filter(({ row }) => allowed.has(row.id));
   }
 
   return {
     /** 1. CapabilityProviderPort 实现 */
     capabilityProvider: {
-      async buildCatalogSummary(ctx: TenantContext, allowedIds?: readonly string[]): Promise<string> {
-        const items = await loadScopedConnectors(ctx, allowedIds);
+      async buildCatalogSummary(
+        ctx: TenantContext,
+        allowedIds?: readonly string[],
+        connectorPolicy?: AgentConnectorPolicy,
+      ): Promise<string> {
+        const items = await loadScopedConnectors(ctx, allowedIds, connectorPolicy);
         if (items.length === 0) return '';
         const lines = items.map(
           ({ row }) =>
@@ -364,12 +391,29 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         ctx: TenantContext,
         connectorIdsOrSlugs: readonly string[],
         allowedIds?: readonly string[],
-      ): Promise<{ readonly tools: DynamicResolvedToolSpec[]; readonly missingConnectors: string[] }> {
-        const enabled = await loadScopedConnectors(ctx, allowedIds);
-        const byId = new Map(enabled.map((x) => [x.row.id, x]));
-        const bySlug = new Map(enabled.map((x) => [x.row.slug, x]));
+        connectorPolicy?: AgentConnectorPolicy,
+      ): Promise<{
+        readonly tools: DynamicResolvedToolSpec[];
+        readonly missingConnectors: string[];
+        readonly blockedByPolicyConnectors: string[];
+      }> {
+        if (connectorPolicy?.mode === 'NONE') {
+          return {
+            tools: [],
+            missingConnectors: [],
+            blockedByPolicyConnectors: [...connectorIdsOrSlugs],
+          };
+        }
+        const enabled = await loadEnabledConnectors(ctx);
+        const allowedSet = allowedIds ? new Set(allowedIds) : null;
+        const tenantScoped = allowedSet
+          ? enabled.filter(({ row }) => allowedSet.has(row.id))
+          : enabled;
+        const byId = new Map(tenantScoped.map((x) => [x.row.id, x]));
+        const bySlug = new Map(tenantScoped.map((x) => [x.row.slug, x]));
         const tools: DynamicResolvedToolSpec[] = [];
         const missingConnectors: string[] = [];
+        const blockedByPolicyConnectors: string[] = [];
 
         for (const ref of connectorIdsOrSlugs) {
           const hit = byId.get(ref) ?? bySlug.get(ref);
@@ -377,12 +421,16 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             missingConnectors.push(ref);
             continue;
           }
+          if (connectorPolicy && !isConnectorAllowedByPolicy(hit.row, connectorPolicy)) {
+            blockedByPolicyConnectors.push(ref);
+            continue;
+          }
           for (const snap of hit.row.toolsSnapshot) {
             const spec = buildToolSpec(ctx, hit.row, hit.install, snap);
             if (spec) tools.push(spec);
           }
         }
-        return { tools, missingConnectors };
+        return { tools, missingConnectors, blockedByPolicyConnectors };
       },
 
       async resolveToolsForSkill(
@@ -390,14 +438,24 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         requiredConnectors: readonly string[],
         requiredTools: readonly string[],
         allowedIds?: readonly string[],
-      ): Promise<{ readonly tools: DynamicResolvedToolSpec[]; readonly missingConnectors: string[] }> {
-        const { tools, missingConnectors } = await this.resolveConnectorTools(ctx, requiredConnectors, allowedIds);
-        if (requiredTools.length === 0) return { tools, missingConnectors };
+        connectorPolicy?: AgentConnectorPolicy,
+      ): Promise<{
+        readonly tools: DynamicResolvedToolSpec[];
+        readonly missingConnectors: string[];
+        readonly blockedByPolicyConnectors: string[];
+      }> {
+        const { tools, missingConnectors, blockedByPolicyConnectors } = await this.resolveConnectorTools(
+          ctx,
+          requiredConnectors,
+          allowedIds,
+          connectorPolicy,
+        );
+        if (requiredTools.length === 0) return { tools, missingConnectors, blockedByPolicyConnectors };
         const allowSet = new Set(requiredTools);
         const filtered = tools.filter(
           (t) => allowSet.has(t.rawToolName) || allowSet.has(t.name),
         );
-        return { tools: filtered, missingConnectors };
+        return { tools: filtered, missingConnectors, blockedByPolicyConnectors };
       },
 
       async resolveSingleTool(

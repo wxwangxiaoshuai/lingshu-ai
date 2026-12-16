@@ -1,10 +1,16 @@
-import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   AppError,
+  DEFAULT_AGENT_CONNECTOR_POLICY,
+  DEFAULT_AGENT_KB_POLICY,
+  type AgentConnectorPolicy,
   type AgentInteractionMode,
+  type AgentKbPolicy,
   type AgentPresetId,
   type AgentPresetStatus,
   type AgentPresetVersionId,
+  type AgentProfileGuide,
+  type AgentRoleCategory,
   type AgentWorkspaceEntry,
   type HarnessRunPolicyInput,
   type HitlLevel,
@@ -22,7 +28,7 @@ export interface CreateAgentPresetInput {
   readonly name: string;
   readonly description?: string;
   readonly icon?: string | null;
-  readonly category?: string;
+  readonly category?: AgentRoleCategory;
   readonly isOfficial?: boolean;
   readonly isProtected?: boolean;
   readonly status?: AgentPresetStatus;
@@ -40,7 +46,10 @@ export interface CreateAgentPresetVersionInput {
   readonly systemPrompt: string;
   readonly modelProfileKey?: string;
   readonly allowedTools: readonly string[];
-  readonly allowExternalConnectors?: boolean;
+  readonly featuredSkillCodes?: readonly string[] | null;
+  readonly connectorPolicy?: AgentConnectorPolicy;
+  readonly kbPolicy?: AgentKbPolicy;
+  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
@@ -59,7 +68,10 @@ export interface UpdateDraftVersionInput {
   readonly systemPrompt?: string;
   readonly modelProfileKey?: string;
   readonly allowedTools?: readonly string[];
-  readonly allowExternalConnectors?: boolean;
+  readonly featuredSkillCodes?: readonly string[] | null;
+  readonly connectorPolicy?: AgentConnectorPolicy;
+  readonly kbPolicy?: AgentKbPolicy;
+  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
@@ -89,7 +101,7 @@ export const agentPresetRepository = {
     tx: PlatformTx,
     filter: {
       readonly status?: AgentPresetStatus;
-      readonly category?: string;
+      readonly category?: AgentRoleCategory;
       readonly keyword?: string;
       readonly page: number;
       readonly pageSize: number;
@@ -164,7 +176,7 @@ export const agentPresetRepository = {
         name: input.name,
         description: input.description ?? '',
         icon: input.icon ?? null,
-        category: input.category ?? 'GENERAL',
+        category: input.category ?? 'CONTENT_GROWTH',
         isOfficial: input.isOfficial ?? false,
         isProtected: input.isProtected ?? false,
         status: input.status ?? 'ACTIVE',
@@ -187,7 +199,7 @@ export const agentPresetRepository = {
       readonly name?: string;
       readonly description?: string;
       readonly icon?: string | null;
-      readonly category?: string;
+      readonly category?: AgentRoleCategory;
       readonly status?: AgentPresetStatus;
       readonly interactionMode?: AgentInteractionMode;
       readonly delegationPrompt?: string | null;
@@ -245,7 +257,15 @@ export const agentPresetRepository = {
         systemPrompt: input.systemPrompt,
         modelProfileKey: input.modelProfileKey ?? 'chat.default',
         allowedTools: [...input.allowedTools],
-        allowExternalConnectors: input.allowExternalConnectors ?? true,
+        featuredSkillCodes:
+          input.featuredSkillCodes === undefined
+            ? null
+            : input.featuredSkillCodes
+              ? [...input.featuredSkillCodes]
+              : null,
+        connectorPolicy: input.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
+        kbPolicy: input.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
+        profileGuide: input.profileGuide ?? null,
         delegateTargetCodes:
           input.delegateTargetCodes === undefined
             ? null
@@ -320,8 +340,25 @@ export const agentPresetRepository = {
     if (input.systemPrompt !== undefined) setValues.systemPrompt = input.systemPrompt;
     if (input.modelProfileKey !== undefined) setValues.modelProfileKey = input.modelProfileKey;
     if (input.allowedTools !== undefined) setValues.allowedTools = [...input.allowedTools];
-    if (input.allowExternalConnectors !== undefined) {
-      setValues.allowExternalConnectors = input.allowExternalConnectors;
+    if (input.featuredSkillCodes !== undefined) {
+      setValues.featuredSkillCodes = input.featuredSkillCodes ? [...input.featuredSkillCodes] : null;
+    }
+    if (input.connectorPolicy !== undefined) {
+      setValues.connectorPolicy = {
+        mode: input.connectorPolicy.mode,
+        allowedCategories: [...input.connectorPolicy.allowedCategories],
+        allowedConnectorIds: [...input.connectorPolicy.allowedConnectorIds],
+      };
+    }
+    if (input.kbPolicy !== undefined) {
+      setValues.kbPolicy = {
+        mode: input.kbPolicy.mode,
+        recommendedBizScopes: [...input.kbPolicy.recommendedBizScopes],
+        recommendedPlatformKbIds: [...input.kbPolicy.recommendedPlatformKbIds],
+      };
+    }
+    if (input.profileGuide !== undefined) {
+      setValues.profileGuide = input.profileGuide ? { ...input.profileGuide } : null;
     }
     if (input.delegateTargetCodes !== undefined) {
       setValues.delegateTargetCodes = input.delegateTargetCodes ? [...input.delegateTargetCodes] : null;
@@ -476,5 +513,188 @@ export const agentPresetRepository = {
       .where(and(eq(agentPresets.agentCode, agentCode), isNull(agentPresets.deletedAt)))
       .returning();
     return rows[0] ?? null;
+  },
+
+  /** 批量列出指定状态（如 PUBLISHED）的数字员工版本（供团队页/档案零 N+1 读取） */
+  async listVersionsByStatusPlatform(
+    tx: PlatformTx,
+    status: 'DRAFT' | 'PUBLISHED' | 'CANARY' | 'ARCHIVED',
+  ): Promise<AgentPresetVersionRow[]> {
+    return tx
+      .select()
+      .from(agentPresetVersions)
+      .where(eq(agentPresetVersions.status, status));
+  },
+
+  /** 预检：查询在非 ARCHIVED 版本中引用指定平台技能的数字员工列表 */
+  async listPresetsReferencingSkillCodePlatform(
+    tx: PlatformTx,
+    skillCode: string,
+  ): Promise<Array<{ readonly agentCode: string; readonly agentName: string; readonly inFeatured: boolean }>> {
+    const skillArr = JSON.stringify([skillCode]);
+    const rows = await tx
+      .select({
+        agentCode: agentPresets.agentCode,
+        agentName: agentPresets.name,
+        featuredSkillCodes: agentPresetVersions.featuredSkillCodes,
+      })
+      .from(agentPresetVersions)
+      .innerJoin(agentPresets, eq(agentPresetVersions.agentCode, agentPresets.agentCode))
+      .where(
+        and(
+          isNull(agentPresets.deletedAt),
+          inArray(agentPresetVersions.status, ['DRAFT', 'PUBLISHED', 'CANARY']),
+          sql`(${agentPresetVersions.boundSkillCodes} @> ${skillArr}::jsonb
+              OR ${agentPresetVersions.featuredSkillCodes} @> ${skillArr}::jsonb)`,
+        ),
+      );
+    const byCode = new Map<string, { agentCode: string; agentName: string; inFeatured: boolean }>();
+    for (const r of rows) {
+      const inFeatured = Boolean(r.featuredSkillCodes?.includes(skillCode));
+      const prev = byCode.get(r.agentCode);
+      byCode.set(r.agentCode, {
+        agentCode: r.agentCode,
+        agentName: r.agentName,
+        inFeatured: (prev?.inFeatured ?? false) || inFeatured,
+      });
+    }
+    return Array.from(byCode.values());
+  },
+
+  /** 单条原子 SQL 批量从 agent_preset_versions 的 bound_skill_codes / featured_skill_codes 剔除指定 skillCode */
+  async removeSkillCodeFromVersionsPlatform(tx: PlatformTx, skillCode: string): Promise<number> {
+    const skillArr = JSON.stringify([skillCode]);
+    const updated = await tx
+      .update(agentPresetVersions)
+      .set({
+        boundSkillCodes: sql<string[] | null>`CASE
+          WHEN ${agentPresetVersions.boundSkillCodes} IS NULL THEN NULL
+          ELSE COALESCE(
+            (SELECT jsonb_agg(elem) FROM jsonb_array_elements_text(${agentPresetVersions.boundSkillCodes}) AS elem WHERE elem <> ${skillCode}),
+            '[]'::jsonb
+          )
+        END`,
+        featuredSkillCodes: sql<string[] | null>`CASE
+          WHEN ${agentPresetVersions.featuredSkillCodes} IS NULL THEN NULL
+          ELSE COALESCE(
+            (SELECT jsonb_agg(elem) FROM jsonb_array_elements_text(${agentPresetVersions.featuredSkillCodes}) AS elem WHERE elem <> ${skillCode}),
+            '[]'::jsonb
+          )
+        END`,
+        updatedAt: new Date(),
+      })
+      .where(
+        sql`${agentPresetVersions.boundSkillCodes} @> ${skillArr}::jsonb
+            OR ${agentPresetVersions.featuredSkillCodes} @> ${skillArr}::jsonb`,
+      )
+      .returning({ id: agentPresetVersions.id });
+    return updated.length;
+  },
+
+  /** 预检：查询在非 ARCHIVED 版本中通过 connector_policy.allowedConnectorIds 引用指定连接器的员工 */
+  async listPresetsReferencingConnectorPlatform(
+    tx: PlatformTx,
+    connectorId: string,
+    slug: string,
+  ): Promise<Array<{ readonly agentCode: string; readonly agentName: string }>> {
+    const idArr = JSON.stringify([connectorId]);
+    const slugArr = JSON.stringify([slug]);
+    const rows = await tx
+      .select({
+        agentCode: agentPresets.agentCode,
+        agentName: agentPresets.name,
+      })
+      .from(agentPresetVersions)
+      .innerJoin(agentPresets, eq(agentPresetVersions.agentCode, agentPresets.agentCode))
+      .where(
+        and(
+          isNull(agentPresets.deletedAt),
+          inArray(agentPresetVersions.status, ['DRAFT', 'PUBLISHED', 'CANARY']),
+          sql`((${agentPresetVersions.connectorPolicy}->'allowedConnectorIds') @> ${idArr}::jsonb
+              OR (${agentPresetVersions.connectorPolicy}->'allowedConnectorIds') @> ${slugArr}::jsonb)`,
+        ),
+      );
+    const byCode = new Map<string, { agentCode: string; agentName: string }>();
+    for (const r of rows) byCode.set(r.agentCode, r);
+    return Array.from(byCode.values());
+  },
+
+  /** 单条原子 SQL 批量从 agent_preset_versions.connector_policy.allowedConnectorIds 剔除指定连接器 ID/slug */
+  async removeConnectorFromVersionsPlatform(
+    tx: PlatformTx,
+    connectorId: string,
+    slug: string,
+  ): Promise<number> {
+    const idArr = JSON.stringify([connectorId]);
+    const slugArr = JSON.stringify([slug]);
+    const updated = await tx
+      .update(agentPresetVersions)
+      .set({
+        connectorPolicy: sql<AgentConnectorPolicy>`jsonb_set(
+          ${agentPresetVersions.connectorPolicy},
+          '{allowedConnectorIds}',
+          COALESCE(
+            (SELECT jsonb_agg(elem)
+             FROM jsonb_array_elements_text(COALESCE(${agentPresetVersions.connectorPolicy}->'allowedConnectorIds', '[]'::jsonb)) AS elem
+             WHERE elem <> ${connectorId} AND elem <> ${slug}),
+            '[]'::jsonb
+          )
+        )`,
+        updatedAt: new Date(),
+      })
+      .where(
+        sql`(${agentPresetVersions.connectorPolicy}->'allowedConnectorIds') @> ${idArr}::jsonb
+            OR (${agentPresetVersions.connectorPolicy}->'allowedConnectorIds') @> ${slugArr}::jsonb`,
+      )
+      .returning({ id: agentPresetVersions.id });
+    return updated.length;
+  },
+
+  /** 预检：查询在非 ARCHIVED 版本中通过 kb_policy.recommendedPlatformKbIds 引用指定平台官方库的员工 */
+  async listPresetsReferencingPlatformKbPlatform(
+    tx: PlatformTx,
+    kbId: string,
+  ): Promise<Array<{ readonly agentCode: string; readonly agentName: string }>> {
+    const idArr = JSON.stringify([kbId]);
+    const rows = await tx
+      .select({
+        agentCode: agentPresets.agentCode,
+        agentName: agentPresets.name,
+      })
+      .from(agentPresetVersions)
+      .innerJoin(agentPresets, eq(agentPresetVersions.agentCode, agentPresets.agentCode))
+      .where(
+        and(
+          isNull(agentPresets.deletedAt),
+          inArray(agentPresetVersions.status, ['DRAFT', 'PUBLISHED', 'CANARY']),
+          sql`(${agentPresetVersions.kbPolicy}->'recommendedPlatformKbIds') @> ${idArr}::jsonb`,
+        ),
+      );
+    const byCode = new Map<string, { agentCode: string; agentName: string }>();
+    for (const r of rows) byCode.set(r.agentCode, r);
+    return Array.from(byCode.values());
+  },
+
+  /** 单条原子 SQL 批量从 agent_preset_versions.kb_policy.recommendedPlatformKbIds 剔除指定平台官方库 ID */
+  async removePlatformKbFromVersionsPlatform(tx: PlatformTx, kbId: string): Promise<number> {
+    const idArr = JSON.stringify([kbId]);
+    const updated = await tx
+      .update(agentPresetVersions)
+      .set({
+        kbPolicy: sql<AgentKbPolicy>`jsonb_set(
+          ${agentPresetVersions.kbPolicy},
+          '{recommendedPlatformKbIds}',
+          COALESCE(
+            (SELECT jsonb_agg(elem)
+             FROM jsonb_array_elements_text(COALESCE(${agentPresetVersions.kbPolicy}->'recommendedPlatformKbIds', '[]'::jsonb)) AS elem
+             WHERE elem <> ${kbId}),
+            '[]'::jsonb
+          )
+        )`,
+        updatedAt: new Date(),
+      })
+      .where(sql`(${agentPresetVersions.kbPolicy}->'recommendedPlatformKbIds') @> ${idArr}::jsonb`)
+      .returning({ id: agentPresetVersions.id });
+    return updated.length;
   },
 };

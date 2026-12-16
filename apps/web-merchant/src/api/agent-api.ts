@@ -1,7 +1,9 @@
 import type {
   A2UIUserAction,
   AgentCapabilitiesDto,
+  AgentDossierDto,
   AgentLedgerEntryId,
+  AgentReferenceCheckDto,
   AgentSessionDetailDto,
   AgentSessionDto,
   AgentSessionStatus,
@@ -15,12 +17,14 @@ import type {
   HitlApprovalStatus,
   HitlApprovalViewDto,
   MerchantAgentTeamItemDto,
+  MerchantSkillCategory,
   MerchantTaskGraphDto,
   ProgressiveTrustViewDto,
   ReconcileDecision,
   SendMessageReceiptDto,
   SessionHistoryPageDto,
   SessionId,
+  SkillCategory,
   StoreId,
   TenantAgentMemoryCategory,
   TenantAgentMemoryScope,
@@ -31,12 +35,15 @@ export interface AgentSkillItemDto {
   readonly id: string;
   readonly skillCode: string;
   readonly scope: AgentSkillScope;
+  readonly category?: SkillCategory;
   readonly title: string;
   readonly icon?: string | null;
   readonly summary: string;
   readonly content?: string;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
+  readonly assignedAgentCodes?: readonly string[];
+  readonly pinnedAgentCodes?: readonly string[];
   readonly enabled: boolean;
   readonly locked?: boolean;
 }
@@ -323,6 +330,21 @@ export const merchantAgentApi = {
     return merchantFetch('/api/v1/merchant/agent/presets');
   },
 
+  getPresetDossier(agentCode: string): Promise<AgentDossierDto> {
+    return merchantFetch(`/api/v1/merchant/agent/presets/${encodeURIComponent(agentCode)}/dossier`);
+  },
+
+  updatePresetBinding(
+    agentCode: string,
+    body: { readonly boundKbIds: readonly string[] },
+  ): Promise<{ readonly agentCode: string; readonly boundKbIds: readonly string[] }> {
+    return merchantFetch(`/api/v1/merchant/agent/presets/${encodeURIComponent(agentCode)}/binding`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+      skipAuthRedirect: true,
+    });
+  },
+
   listSkills(params?: {
     readonly includeOfficial?: boolean;
     readonly enabledOnly?: boolean;
@@ -330,14 +352,23 @@ export const merchantAgentApi = {
     return merchantFetch(`/api/v1/merchant/agent/skills${buildQuery(params ?? {})}`);
   },
 
+  getSkillReferences(skillId: string): Promise<AgentReferenceCheckDto> {
+    return merchantFetch(`/api/v1/merchant/agent/skills/${encodeURIComponent(skillId)}/references`, {
+      skipAuthRedirect: true,
+    });
+  },
+
   createSkill(body: {
     readonly skillCode: string;
+    readonly category?: MerchantSkillCategory;
     readonly title: string;
     readonly icon?: string | null;
     readonly summary: string;
     readonly content: string;
     readonly requiredConnectors?: readonly string[];
     readonly requiredTools?: readonly string[];
+    readonly assignedAgentCodes?: readonly string[];
+    readonly pinnedAgentCodes?: readonly string[];
     readonly enabled?: boolean;
   }): Promise<AgentSkillItemDto> {
     return merchantFetch('/api/v1/merchant/agent/skills', {
@@ -350,12 +381,15 @@ export const merchantAgentApi = {
   updateSkill(
     skillId: string,
     body: {
+      readonly category?: MerchantSkillCategory;
       readonly title?: string;
       readonly icon?: string | null;
       readonly summary?: string;
       readonly content?: string;
       readonly requiredConnectors?: readonly string[];
       readonly requiredTools?: readonly string[];
+      readonly assignedAgentCodes?: readonly string[];
+      readonly pinnedAgentCodes?: readonly string[];
       readonly enabled?: boolean;
     },
   ): Promise<AgentSkillItemDto> {

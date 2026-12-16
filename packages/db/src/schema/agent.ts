@@ -1,10 +1,14 @@
-import { boolean, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type {
   AgentAbortTiming,
+  AgentConnectorPolicy,
   AgentInteractionMode,
+  AgentKbPolicy,
   AgentOutputComplianceMode,
   AgentPresetStatus,
   AgentPresetVersionStatus,
+  AgentProfileGuide,
+  AgentRoleCategory,
   AgentRunStatus,
   AgentSessionStatus,
   AgentSessionTitleSource,
@@ -19,6 +23,7 @@ import type {
   HitlLevel,
   PermissionCode,
   PresetTestSnapshotDto,
+  SkillCategory,
   TenantAgentMemoryCategory,
   TenantAgentMemoryScope,
   TenantAgentMemorySourceType,
@@ -164,7 +169,7 @@ export const agentPresets = pgTable('agent_presets', {
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   icon: text('icon'),
-  category: text('category').notNull().default('GENERAL'),
+  category: text('category').$type<AgentRoleCategory>().notNull().default('CONTENT_GROWTH'),
   isOfficial: boolean('is_official').notNull().default(false),
   isProtected: boolean('is_protected').notNull().default(false),
   status: text('status').$type<AgentPresetStatus>().notNull().default('ACTIVE'),
@@ -194,7 +199,16 @@ export const agentPresetVersions = pgTable('agent_preset_versions', {
   systemPrompt: text('system_prompt').notNull(),
   modelProfileKey: text('model_profile_key').notNull().default('chat.default'),
   allowedTools: jsonb('allowed_tools').$type<string[]>().notNull().default([]),
-  allowExternalConnectors: boolean('allow_external_connectors').notNull().default(true),
+  featuredSkillCodes: jsonb('featured_skill_codes').$type<string[] | null>(),
+  connectorPolicy: jsonb('connector_policy')
+    .$type<AgentConnectorPolicy>()
+    .notNull()
+    .default({ mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] }),
+  kbPolicy: jsonb('kb_policy')
+    .$type<AgentKbPolicy>()
+    .notNull()
+    .default({ mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] }),
+  profileGuide: jsonb('profile_guide').$type<AgentProfileGuide | null>(),
   delegateTargetCodes: jsonb('delegate_target_codes').$type<string[] | null>(),
   handoffTargetCodes: jsonb('handoff_target_codes').$type<string[] | null>(),
   boundSkillCodes: jsonb('bound_skill_codes').$type<string[] | null>(),
@@ -217,10 +231,14 @@ export const agentSkills = pgTable('agent_skills', {
   icon: text('icon'),
   skillCode: text('skill_code').notNull(),
   scope: text('scope').$type<AgentSkillScope>().notNull(),
+  category: text('category').$type<SkillCategory>().notNull().default('general'),
   industryCode: text('industry_code'),
   title: text('title').notNull(),
   summary: text('summary').notNull(),
   content: text('content').notNull(),
+  sampleOutputTitle: text('sample_output_title'),
+  sampleOutputContent: text('sample_output_content'),
+  starterPrompt: text('starter_prompt'),
   requiredConnectors: jsonb('required_connectors').$type<string[]>().notNull().default([]),
   requiredTools: jsonb('required_tools').$type<string[]>().notNull().default([]),
   locked: boolean('locked').notNull().default(false),
@@ -253,5 +271,25 @@ export const tenantAgentMemories = pgTable('tenant_agent_memories', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 8. 租户级数字员工能力绑定表（KB 精准绑定、门店私有技能归属与置顶 + FORCE RLS，零物理外键） */
+export const tenantAgentBindings = pgTable(
+  'tenant_agent_bindings',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull(),
+    agentCode: text('agent_code').notNull(),
+    boundKbIds: jsonb('bound_kb_ids').$type<string[]>().notNull().default([]),
+    assignedSkillCodes: jsonb('assigned_skill_codes').$type<string[]>().notNull().default([]),
+    pinnedSkillCodes: jsonb('pinned_skill_codes').$type<string[]>().notNull().default([]),
+    updatedBy: text('updated_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('ux_tenant_agent_bindings_tenant_agent').on(table.tenantId, table.agentCode),
+    index('idx_tenant_agent_bindings_tenant').on(table.tenantId),
+  ],
+);
 
 export * from './agent-durable.js';

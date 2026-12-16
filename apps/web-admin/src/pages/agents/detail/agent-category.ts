@@ -1,18 +1,16 @@
-import type { AgentPresetVersionDto, AgentPresetVersionStatus, HitlLevel } from '@lingshu/shared';
+import {
+  AGENT_ROLE_CATEGORIES,
+  AGENT_ROLE_CATEGORY_LABELS,
+  type AgentPresetVersionDto,
+  type AgentPresetVersionStatus,
+  type HitlLevel,
+} from '@lingshu/shared';
 
-export const AGENT_CATEGORY_LABELS: Readonly<Record<string, string>> = {
-  GENERAL: '通用协同',
-  ACQUISITION: '获客增长',
-  CONTENT: '内容创作',
-  CUSTOMER_SERVICE: '客户服务',
-  COMPLIANCE: '合规风控',
-  OPERATIONS: '门店运营',
-  ANALYTICS: '经营分析',
-};
+export const AGENT_CATEGORY_LABELS: Readonly<Record<string, string>> = AGENT_ROLE_CATEGORY_LABELS;
 
-export const AGENT_CATEGORY_OPTIONS = Object.entries(AGENT_CATEGORY_LABELS).map(([value, label]) => ({
+export const AGENT_CATEGORY_OPTIONS = AGENT_ROLE_CATEGORIES.map((value) => ({
   value,
-  label,
+  label: AGENT_ROLE_CATEGORY_LABELS[value],
 }));
 
 export const VERSION_STATUS_META: Readonly<

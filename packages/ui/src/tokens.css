@@ -302,7 +302,8 @@
   --ref-shell-avatar-ring: #cbdef6;
   --ref-shell-plan-a: #edf4ff;
   --ref-shell-plan-b: #edfcfa;
-  --ref-shell-rail: #ffffff;
+  --ref-shell-rail: #f8fbff;
+  --ref-wb-rail-line: #e7eef7;
   --ref-fb-glow-mint: #d8fff6;
   --ref-fb-glow-sky: #daedff;
   --ref-fb-tile-a1: #9dece2;
@@ -350,12 +351,34 @@
   --ref-wb-orbit-mint: #16cdb8;
   --ref-wb-orbit-blue: #539aff;
   --ref-wb-mecha-shadow: #1364a51f;
-  --ref-wb-composer-a: #8bb6ff;
-  --ref-wb-composer-b: #b8d5ff;
-  --ref-wb-composer-c: #66dbc9;
-  --ref-wb-composer-focus: #d6eaff;
-  --ref-wb-composer-halo: #dfedff70;
-  --ref-wb-composer-shadow: #186cf012;
+  --ref-wb-composer-a: #91d6ff;
+  --ref-wb-composer-b: #468fff;
+  --ref-wb-composer-c: #36e0d0;
+  --ref-wb-composer-d: #a4f6ed;
+  --ref-wb-composer-focus: #b2dfff55;
+  --ref-wb-composer-halo: #b2dfff30;
+  --ref-wb-composer-shadow: #1374e21a;
+  --ref-wb-composer-shadow-focus: #1374e229;
+  --ref-wb-greeting: #12335e;
+  --ref-wb-lead: #536781;
+  --ref-wb-stage-core: #d5f8ff96;
+  --ref-wb-stage-left: #e0efff99;
+  --ref-wb-stage-right: #d2fdfa88;
+  --ref-wb-ribbon-0: #0085ff;
+  --ref-wb-ribbon-1: #64dafa;
+  --ref-wb-ribbon-2: #04d6bf;
+  --ref-wb-ribbon-3: #0099ee;
+  --ref-wb-starter-line: #e4effb;
+  --ref-wb-starter-fill: #f8fcff;
+  --ref-wb-starter-hover: #93cef9;
+  --ref-wb-rail-new-border: #d2e4fa;
+  --ref-wb-send-a: #0f84ff;
+  --ref-wb-send-b: #0074f0;
+  --ref-wb-send-hover-a: #1a8dff;
+  --ref-wb-send-hover-b: #087ef5;
+  --ref-wb-send-shine: #ffffff2e;
+  --ref-wb-send-shade: #005ad61c;
+  --ref-wb-send-glow: #0076f526;
   --ref-wb-bubble-a: #eff5ff;
   --ref-wb-bubble-b: #e9f3ff;
   --ref-wb-bubble-ink: #15335a;
@@ -922,20 +945,31 @@
   background-image: linear-gradient(115deg, var(--ref-shell-plan-a), var(--ref-shell-plan-b));
 }
 
-/* 总管家左侧历史会话栏浅底（对齐 workbench.html .rail，宽 206px） */
+/* 总管家左侧历史会话栏浅底（对齐 merchant-shell .rail，宽 202px） */
 @utility bg-workbench-rail {
   background-color: var(--ref-shell-rail);
-  border-color: var(--ref-shell-canvas-border);
+  && { border-color: var(--ref-wb-rail-line); }
   --ref-gray-350: var(--ref-wb-new-border);
   --ref-gray-600: var(--ref-wb-quote-ink);
   --ref-gray-550: var(--ref-wb-quote-ink);
 }
 
 @utility w-workbench-rail {
-  width: 206px;
-  @media (max-width: 1120px) { width: 184px; }
-  @media (max-width: 840px) { width: 171px; }
-  @media (max-width: 625px) { width: 100%; }
+  width: 202px;
+  @media (max-width: 1000px) { width: 178px; }
+  @media (max-width: 600px) { width: 100%; }
+}
+
+@utility workbench-rail-find {
+  && {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  &&:focus-within {
+    border-color: transparent;
+    box-shadow: none;
+  }
 }
 
 /* 会话轨道副文案：比标题（12px）再轻一档，避免相对时间抢标题 */
@@ -946,22 +980,31 @@
 }
 
 @utility workbench-rail-new {
-  width: 100%;
-  justify-content: center;
-  border: 1px solid transparent;
-  background-color: var(--color-brand-action);
-  color: var(--ref-white);
-  font-weight: 600;
-  border-radius: 9px;
-  &:enabled:hover { background-color: var(--ref-blue-900); }
+  && {
+    width: 100%;
+    height: auto;
+    min-height: 32px;
+    justify-content: flex-start;
+    border: 1px solid var(--ref-wb-rail-new-border);
+    background-color: var(--ref-white);
+    color: var(--color-brand-action);
+    font-weight: 600;
+    border-radius: 6px;
+    padding: 9px 12px;
+  }
+  &&:enabled:hover { background-color: var(--ref-wb-tool-hover-bg); }
 }
 
-/* 仅在欢迎区打光，向阅读区自然过渡至纯白。 */
+/* 欢迎区只在待输入时铺开左右冷暖光，协作内容仍用白底。 */
 @utility workbench-home-stage {
   --ref-gray-600: var(--ref-wb-quote-ink);
+  position: relative;
+  isolation: isolate;
   background:
-    radial-gradient(ellipse 42% 36% at 53% 32%, var(--ref-wb-stage-glow), transparent),
-    linear-gradient(180deg, var(--ref-shell-backdrop-c), var(--ref-white) 56%);
+    radial-gradient(ellipse 33% 36% at 50% 26%, var(--ref-wb-stage-core), transparent),
+    radial-gradient(ellipse 62% 68% at 3% 16%, var(--ref-wb-stage-left), transparent),
+    radial-gradient(ellipse 58% 46% at 98% 37%, var(--ref-wb-stage-right), transparent),
+    var(--color-surface);
 }
 
 @utility workbench-home-column {
@@ -970,6 +1013,7 @@
 
 @utility workbench-hero-art {
   position: relative;
+  isolation: isolate;
   width: 256px;
   height: 125px;
   margin: 0 auto 10px;
@@ -1065,11 +1109,49 @@
 }
 
 @utility text-workbench-greeting {
-  font-size: 26px;
+  font-size: 27px;
   line-height: 1.35;
   letter-spacing: -0.7px;
-  font-weight: 650;
-  color: var(--ref-wb-mark);
+  font-weight: 600;
+  color: var(--ref-wb-greeting);
+}
+
+@utility text-workbench-lead {
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ref-wb-lead);
+}
+
+/* 左右声波，中心被遮罩留白给人物与标题。 */
+@utility workbench-hero-wave {
+  display: block;
+  position: absolute;
+  z-index: -1;
+  width: 110cqw;
+  height: 245px;
+  top: -58px;
+  left: 50%;
+  overflow: visible;
+  pointer-events: none;
+  transform: translateX(-50%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 21%, transparent 46% 54%, #000 79%);
+}
+
+@utility workbench-hero-wave-lines {
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workbench-hero-wave-lines {
+    animation: workbench-wave-breathe 9s ease-in-out infinite alternate;
+  }
+  .workbench-home-stage:focus-within .workbench-hero-wave-lines {
+    animation-duration: 4s;
+  }
+}
+
+@keyframes workbench-wave-breathe {
+  to { transform: scaleY(0.74) translateY(12px); }
 }
 
 @utility workbench-starter-grid {
@@ -1089,10 +1171,10 @@
   justify-content: center;
   gap: 11px;
   width: 100%;
-  padding: 12px 0;
-  border: 0;
-  border-radius: 24px;
-  background: transparent;
+  padding: 12px 10px;
+  border: 1px solid var(--ref-wb-starter-line);
+  border-radius: 12px;
+  background: linear-gradient(115deg, var(--ref-white), var(--ref-wb-starter-fill));
   text-align: left;
   color: var(--color-content-muted);
   font-size: 14px;
@@ -1103,12 +1185,12 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    border-radius: 22px;
+    border-radius: 12px;
     background: radial-gradient(ellipse 44% 67% at 25% 56%, var(--starter-wash), transparent);
   }
-  &:hover::before,
-  &:focus-visible::before {
-    background: linear-gradient(110deg, var(--starter-wash), var(--ref-white));
+  &:hover,
+  &:focus-visible {
+    border-color: var(--ref-wb-starter-hover);
   }
   &:hover .workbench-starter-mark,
   &:focus-visible .workbench-starter-mark {
@@ -1149,19 +1231,7 @@
   z-index: 0;
   color: var(--ref-wb-mark);
   font-weight: 600;
-  &::after {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    bottom: 1px;
-    left: -2px;
-    right: 4px;
-    height: 6px;
-    border-radius: 70% 20% 60% 30%;
-    background: var(--starter-ink, var(--color-brand));
-    opacity: 0.14;
-    transform: rotate(-2deg);
-  }
+  &::after { display: none; }
 }
 
 @container (max-width: 620px) {
@@ -1214,8 +1284,8 @@
   color: var(--ref-wb-tool-ink);
   & button {
     height: auto;
-    min-height: 0;
-    border-radius: 8px;
+    min-height: 32px;
+    border-radius: 6px;
     padding: 6px 8px;
     font-size: 13px;
     font-weight: 400;
@@ -1246,14 +1316,14 @@
   border-radius: 18px;
   background:
     linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
-    linear-gradient(110deg, var(--ref-wb-composer-a), var(--ref-wb-composer-b) 52%, var(--ref-wb-composer-c)) border-box;
+    linear-gradient(115deg, var(--ref-wb-composer-a), var(--ref-wb-composer-b) 40%, var(--ref-wb-composer-c) 80%, var(--ref-wb-composer-d)) border-box;
   box-shadow:
-    0 8px 26px var(--ref-wb-composer-shadow),
-    0 0 0 4px var(--ref-wb-composer-halo);
+    0 12px 42px var(--ref-wb-composer-shadow),
+    0 0 0 5px var(--ref-wb-composer-halo);
   &:focus-within {
     box-shadow:
-      0 0 0 4px var(--ref-wb-composer-focus),
-      0 8px 28px var(--ref-wb-composer-shadow);
+      0 12px 42px var(--ref-wb-composer-shadow-focus),
+      0 0 0 5px var(--ref-wb-composer-focus);
   }
 }
 
@@ -1264,12 +1334,16 @@
     min-height: 0;
     padding: 0;
     border-radius: 11px;
-    background-color: var(--ref-blue-600);
+    background-color: transparent;
+    background-image: linear-gradient(180deg, var(--ref-wb-send-a), var(--ref-wb-send-b));
     color: var(--ref-white);
-    box-shadow: none;
+    box-shadow:
+      inset 0 1px 0 var(--ref-wb-send-shine),
+      0 1px 2px var(--ref-wb-send-shade),
+      0 4px 10px -2px var(--ref-wb-send-glow);
   }
   &&:hover:not(:disabled) {
-    background-color: var(--ref-blue-700);
+    background-image: linear-gradient(180deg, var(--ref-wb-send-hover-a), var(--ref-wb-send-hover-b));
   }
 }
 

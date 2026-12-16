@@ -215,9 +215,16 @@ function drawHeadBase(d: DrawCtx, k: number, blink: number): void {
   c.shadowColor = light;
   c.shadowBlur = 14;
   for (const x of [84, 125]) {
-    if (k === 6 || k === 3) line(`M${x - 8} 91 q8 -14 16 0`, light, 6);
-    else if (k === 2) box(x - 7, 84, 15, 8, 4, light);
-    else box(x - 5, 77 + 9 * blink, 11, 21 - 18 * blink, 6, grad(0, 77, 0, 98, tok('eye-top'), light));
+    if (k === 6 || k === 3) {
+      // 企微客服与体验员工的弯弯笑眼：眨眼时平滑压平为闭眼线，再弹回笑眼
+      const arc = -14 * (1 - blink);
+      line(`M${x - 8} ${91 - 2 * blink} q8 ${arc} 16 0`, light, Math.max(2.5, 6 - 2.5 * blink));
+    } else if (k === 2) {
+      // AI 法务官镜片后的横向电子眼：眨眼时平滑收窄闭合
+      box(x - 7, 83 + 4 * blink, 15, Math.max(2, 9 - 7 * blink), 4, light);
+    } else {
+      box(x - 5, 77 + 9 * blink, 11, 21 - 18 * blink, 6, grad(0, 77, 0, 98, tok('eye-top'), light));
+    }
   }
   if (k === 0 || k === 3 || k === 6) line('M99 101 q6 6 12 0', light, 3);
   c.shadowColor = 'transparent';
@@ -225,7 +232,7 @@ function drawHeadBase(d: DrawCtx, k: number, blink: number): void {
 }
 
 /** 10 位专项数字员工专属装备（帽子/眼镜盾徽/耳麦/护目镜/放大镜/声波/摄像头/三叉天线/皇冠） */
-function drawRoleAccessory(d: DrawCtx, k: number): void {
+function drawRoleAccessory(d: DrawCtx, k: number, blink: number): void {
   const { tok, blue, light, enamel, grad, oval, box, line, shape } = d;
   if (k === 1) {
     shape('M31 65 C40 12 139 14 164 60 Q111 40 31 65', grad(66, 20, 81, 58, tok('cap-top'), blue));
@@ -253,7 +260,8 @@ function drawRoleAccessory(d: DrawCtx, k: number): void {
   } else if (k === 7) {
     const heights = [8, 19, 28, 19, 8];
     for (let i = -2; i <= 2; i++) {
-      const h = heights[i + 2] ?? 8;
+      const baseH = heights[i + 2] ?? 8;
+      const h = Math.max(4, baseH * (1 - 0.35 * blink));
       box(95 + i * 8, 92 - h / 2, 4, h, 2, light);
     }
     line('M158 57 Q189 83 166 119 L136 124', blue, 5);
@@ -282,12 +290,14 @@ function drawRoleAccessory(d: DrawCtx, k: number): void {
  * @param role 角色编码
  * @param face 水平朝向（1 默认向右，-1 镜像）
  * @param blink 眨眼进度 0（睁眼）~ 1（闭眼）
+ * @param lift 轻抬头进度 0（静息）~ 1（悬停/聚焦/唤醒）
  */
 export function paintMechaCanvas(
   canvas: HTMLCanvasElement,
   role: AgentMechaRole,
   face: 1 | -1 = 1,
   blink = 0,
+  lift = 0,
 ): void {
   if (typeof Path2D === 'undefined') return;
   const c = canvas.getContext('2d');
@@ -305,10 +315,12 @@ export function paintMechaCanvas(
   c.translate(-100, 0);
 
   drawBody(d, k);
-  d.rot(100, 91, HEAD_TILTS[k] ?? 0, () => {
+  const clampedLift = Math.max(0, Math.min(1, lift));
+  const baseTilt = HEAD_TILTS[k] ?? 0;
+  d.rot(100, 91 - 3.5 * clampedLift, baseTilt * (1 - 0.55 * clampedLift) - 0.03 * clampedLift, () => {
     c.translate(-100, -91);
     drawHeadBase(d, k, blink);
-    drawRoleAccessory(d, k);
+    drawRoleAccessory(d, k, blink);
   });
 
   c.restore();

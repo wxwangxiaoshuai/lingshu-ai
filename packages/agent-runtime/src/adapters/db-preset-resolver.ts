@@ -7,6 +7,8 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  DEFAULT_AGENT_CONNECTOR_POLICY,
+  DEFAULT_AGENT_KB_POLICY,
   PLATFORM_TENANT_ID,
   type TenantId,
 } from '@lingshu/shared';
@@ -84,13 +86,15 @@ export function createDbPresetResolverAdapter(deps: { readonly db: LingShuDb }):
         return {
           agentCode: preset.agentCode,
           presetVersion: verRow.version,
+          interactionMode: preset.interactionMode,
           prompt: verRow.systemPrompt,
           modelProfileKey: verRow.modelProfileKey || 'chat.default',
           allowedTools: Array.isArray(verRow.allowedTools) ? verRow.allowedTools : [],
-          allowExternalConnectors: verRow.allowExternalConnectors ?? true,
+          connectorPolicy: verRow.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
+          kbPolicy: verRow.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
           delegateTargetCodes: Array.isArray(verRow.delegateTargetCodes) ? verRow.delegateTargetCodes : null,
           handoffTargetCodes: Array.isArray(verRow.handoffTargetCodes) ? verRow.handoffTargetCodes : null,
-          ...(verRow.boundSkillCodes !== null ? { boundSkillCodes: verRow.boundSkillCodes } : {}),
+          boundSkillCodes: verRow.boundSkillCodes ?? null,
           harnessPolicy: verRow.harnessPolicy ?? {},
           hitlActionOverrides: verRow.hitlActionOverrides ?? {},
         };

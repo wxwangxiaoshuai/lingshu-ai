@@ -113,6 +113,7 @@ export function useWorkbenchController(opts: {
   } | null>(null);
   const activeOAuthWatchersRef = useRef<Map<string, () => void>>(new Map());
   const initialSkillAppliedRef = useRef<string | null>(null);
+  const pendingPrefillSkillCodesRef = useRef<readonly string[]>([]);
 
   const draftsRef = useRef<Map<string, ComposerDraft>>(new Map());
   const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
@@ -197,6 +198,27 @@ export function useWorkbenchController(opts: {
         : { ...prev, skills: [...prev.skills, found] },
     );
   }, [initialSkillCode, availableSkills, updateDraft]);
+
+  // 职业档案首次跳转 /workbench 时 availableSkills 尚未加载完成，待列表返回后补齐预填技能胶囊
+  useEffect(() => {
+    const pending = pendingPrefillSkillCodesRef.current;
+    if (pending.length === 0 || availableSkills.length === 0) return;
+    pendingPrefillSkillCodesRef.current = [];
+    const matched = pending
+      .map((code) => availableSkills.find((s) => s.skillCode === code))
+      .filter((s): s is AgentSkillItemDto => Boolean(s));
+    if (matched.length === 0) return;
+    const base = draftsRef.current.get('__new__') ?? EMPTY_DRAFT;
+    const mergedSkills = matched.reduce(
+      (acc, item) => (acc.some((s) => s.skillCode === item.skillCode) ? acc : [...acc, item]),
+      [...base.skills],
+    );
+    const next: ComposerDraft = { ...base, skills: mergedSkills };
+    draftsRef.current.set('__new__', next);
+    if (activeSessionIdRef.current === null) {
+      setDraft(next);
+    }
+  }, [availableSkills]);
 
   // 活跃 Turn 消失或进入 CANCELLING 时自动复位为默认排队模式
   useEffect(() => {
@@ -459,14 +481,28 @@ export function useWorkbenchController(opts: {
   }, [stopSse]);
 
   const applyDelegationPrefill = useCallback(
-    (prompt: string) => {
+    (prompt: string, skillCodes?: readonly string[]) => {
       startNewSession();
       const base = draftsRef.current.get('__new__') ?? EMPTY_DRAFT;
-      const next: ComposerDraft = { ...base, text: prompt };
+      const matchedSkills: AgentSkillItemDto[] = [];
+      const unmatchedCodes: string[] = [];
+      for (const code of skillCodes ?? []) {
+        const found = availableSkills.find((s) => s.skillCode === code);
+        if (found) matchedSkills.push(found);
+        else unmatchedCodes.push(code);
+      }
+      pendingPrefillSkillCodesRef.current = unmatchedCodes;
+      const nextSkills = matchedSkills.length > 0
+        ? matchedSkills.reduce(
+            (acc, item) => (acc.some((s) => s.skillCode === item.skillCode) ? acc : [...acc, item]),
+            [...base.skills],
+          )
+        : base.skills;
+      const next: ComposerDraft = { ...base, text: prompt, skills: nextSkills };
       draftsRef.current.set('__new__', next);
       setDraft(next);
     },
-    [startNewSession],
+    [startNewSession, availableSkills],
   );
 
   const selectSession = useCallback(

@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import type {
+  AgentConnectorPolicy,
+  AgentKbPolicy,
+  AgentProfileGuide,
+  AgentRoleCategory,
+} from './agent-capability-catalog.js';
 import type { HitlLevel } from './hitl-handoff.js';
 import type { AgentInteractionMode, AgentWorkspaceEntry } from './agent-team.js';
 export * from './agent-team.js';
@@ -122,7 +128,7 @@ export const AGENT_BUILTIN_TOOL_CATALOG: readonly AgentBuiltinToolSpec[] = [
     code: 'connector_load',
     label: '外部连接器加载',
     category: 'CONNECTOR',
-    description: '按需发现并调用外部 MCP / 平台连接器工具（受外部连接器总开关约束）',
+    description: '按需发现并调用外部 MCP / 平台连接器工具（受员工连接器权限策略约束）',
   },
   {
     code: 'delegate_to_agent',
@@ -149,12 +155,15 @@ export interface AgentPresetDraft {
   readonly agentCode: string;
   readonly name: string;
   readonly icon?: string | null;
-  readonly category?: string;
+  readonly category?: AgentRoleCategory;
   readonly description?: string;
   readonly systemPrompt: string;
   readonly modelProfileKey?: string;
   readonly allowedTools?: readonly AgentBuiltinToolCode[];
-  readonly allowExternalConnectors?: boolean;
+  readonly featuredSkillCodes?: readonly string[] | null;
+  readonly connectorPolicy?: AgentConnectorPolicy;
+  readonly kbPolicy?: AgentKbPolicy;
+  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
@@ -178,7 +187,7 @@ export interface AgentPresetListItem {
   readonly name: string;
   readonly description?: string;
   readonly icon: string | null;
-  readonly category?: string;
+  readonly category?: AgentRoleCategory;
   readonly isOfficial?: boolean;
   readonly isProtected?: boolean;
   readonly status?: AgentPresetStatus;
@@ -206,7 +215,10 @@ export interface AgentPresetVersionDto {
   readonly systemPrompt: string;
   readonly modelProfileKey: string;
   readonly allowedTools: readonly string[];
-  readonly allowExternalConnectors: boolean;
+  readonly featuredSkillCodes: readonly string[] | null;
+  readonly connectorPolicy: AgentConnectorPolicy;
+  readonly kbPolicy: AgentKbPolicy;
+  readonly profileGuide: AgentProfileGuide | null;
   readonly delegateTargetCodes: readonly string[] | null;
   readonly handoffTargetCodes: readonly string[] | null;
   readonly boundSkillCodes: readonly string[] | null;
@@ -254,7 +266,10 @@ export interface PresetTestSnapshotDto {
   readonly modelProfileKey: string;
   readonly modelProfileDisplayName: string;
   readonly allowedTools: readonly string[];
-  readonly allowExternalConnectors: boolean;
+  readonly featuredSkillCodes: readonly string[] | null;
+  readonly connectorPolicy: AgentConnectorPolicy;
+  readonly kbPolicy: AgentKbPolicy;
+  readonly profileGuide: AgentProfileGuide | null;
   readonly delegateTargetCodes: readonly string[] | null;
   readonly handoffTargetCodes: readonly string[] | null;
   readonly boundSkillCodes: readonly string[] | null;

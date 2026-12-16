@@ -13,16 +13,23 @@ import {
 import { selectPresetVersionForNewSession } from '@lingshu/agent-runtime';
 import type { RedisHandle } from '@lingshu/redis';
 import {
+  AGENT_ROLE_CATEGORY_LABELS,
   AgentWorkspaceEntrySchema,
   AppError,
   buildDefaultDelegationPrompt,
+  DEFAULT_AGENT_CONNECTOR_POLICY,
+  DEFAULT_AGENT_KB_POLICY,
   IdFactory,
   PLATFORM_TENANT_ID,
   RedisKeys,
   resolveHarnessRunPolicy,
+  type AgentConnectorPolicy,
   type AgentInteractionMode,
+  type AgentKbPolicy,
   type AgentPresetPlanSummary,
   type AgentPresetStatus,
+  type AgentProfileGuide,
+  type AgentRoleCategory,
   type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
@@ -33,6 +40,7 @@ import {
   type TenantContext,
 } from '@lingshu/shared';
 import {
+  assertOrchestratorNotNarrowed,
   buildHitlActionCatalogFromConnectors,
   isPresetVersionConfigEqual,
   normalizeAndValidatePresetInteractionConfig,
@@ -200,6 +208,9 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           icon: p.icon,
           description: p.description,
           category: p.category,
+          roleCategory: p.category,
+          roleCategoryLabel: AGENT_ROLE_CATEGORY_LABELS[p.category],
+          featuredSkills: [],
           accessDecision: access.decision,
           interactionMode,
           delegationPrompt,
@@ -212,7 +223,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
     /** 管理端：分页查询平台数字员工主记录（支持状态/领域筛选与关键词搜索） */
     async listPresetsAdmin(filter?: {
       readonly status?: AgentPresetStatus;
-      readonly category?: string;
+      readonly category?: AgentRoleCategory;
       readonly keyword?: string;
       readonly page?: number;
       readonly pageSize?: number;
@@ -252,11 +263,14 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly name: string;
         readonly description?: string;
         readonly icon?: string | null;
-        readonly category?: string;
+        readonly category?: AgentRoleCategory;
         readonly systemPrompt: string;
         readonly modelProfileKey?: string;
         readonly allowedTools?: readonly string[];
-        readonly allowExternalConnectors?: boolean;
+        readonly featuredSkillCodes?: readonly string[] | null;
+        readonly connectorPolicy?: AgentConnectorPolicy;
+        readonly kbPolicy?: AgentKbPolicy;
+        readonly profileGuide?: AgentProfileGuide | null;
         readonly delegateTargetCodes?: readonly string[] | null;
         readonly handoffTargetCodes?: readonly string[] | null;
         readonly boundSkillCodes?: readonly string[] | null;
@@ -276,6 +290,14 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           interactionMode: input.interactionMode,
           delegationPrompt: input.delegationPrompt,
           workspaceEntry: input.workspaceEntry,
+        },
+      );
+      assertOrchestratorNotNarrowed(
+        { agentCode: input.agentCode, interactionMode: interactionConfig.interactionMode },
+        {
+          connectorPolicy: input.connectorPolicy,
+          kbPolicy: input.kbPolicy,
+          boundSkillCodes: input.boundSkillCodes,
         },
       );
       const clampedPolicy = resolveHarnessRunPolicy(input.harnessPolicy);
@@ -305,7 +327,10 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           systemPrompt: input.systemPrompt,
           modelProfileKey: targetProfileKey,
           allowedTools: input.allowedTools ?? ['read_attachment', 'skill_load'],
-          allowExternalConnectors: input.allowExternalConnectors ?? true,
+          featuredSkillCodes: input.featuredSkillCodes ?? null,
+          connectorPolicy: input.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
+          kbPolicy: input.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
+          profileGuide: input.profileGuide ?? null,
           delegateTargetCodes: input.delegateTargetCodes ?? null,
           handoffTargetCodes: input.handoffTargetCodes ?? null,
           boundSkillCodes: input.boundSkillCodes ?? null,
@@ -342,7 +367,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly name?: string;
         readonly description?: string;
         readonly icon?: string | null;
-        readonly category?: string;
+        readonly category?: AgentRoleCategory;
         readonly status?: AgentPresetStatus;
         readonly interactionMode?: AgentInteractionMode;
         readonly delegationPrompt?: string | null;
@@ -438,7 +463,10 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly systemPrompt: string;
         readonly modelProfileKey?: string;
         readonly allowedTools: readonly string[];
-        readonly allowExternalConnectors?: boolean;
+        readonly featuredSkillCodes?: readonly string[] | null;
+        readonly connectorPolicy?: AgentConnectorPolicy;
+        readonly kbPolicy?: AgentKbPolicy;
+        readonly profileGuide?: AgentProfileGuide | null;
         readonly delegateTargetCodes?: readonly string[] | null;
         readonly handoffTargetCodes?: readonly string[] | null;
         readonly boundSkillCodes?: readonly string[] | null;
@@ -457,6 +485,11 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         if (!preset) {
           throw AppError.of({ code: 'AGENT_PRESET_INVALID', httpStatus: 404, message: '数字员工不存在' });
         }
+        assertOrchestratorNotNarrowed(preset, {
+          connectorPolicy: input.connectorPolicy,
+          kbPolicy: input.kbPolicy,
+          boundSkillCodes: input.boundSkillCodes,
+        });
         // 幂等重放命中直接返回已创建草稿
         if (input.createIdempotencyKey) {
           const idemRow = await agentPresetRepository.findVersionByCreateIdempotencyKeyPlatform(
@@ -486,7 +519,10 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           systemPrompt: input.systemPrompt,
           modelProfileKey: targetProfileKey,
           allowedTools: input.allowedTools,
-          allowExternalConnectors: input.allowExternalConnectors ?? true,
+          featuredSkillCodes: input.featuredSkillCodes ?? null,
+          connectorPolicy: input.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
+          kbPolicy: input.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
+          profileGuide: input.profileGuide ?? null,
           delegateTargetCodes: input.delegateTargetCodes ?? null,
           handoffTargetCodes: input.handoffTargetCodes ?? null,
           boundSkillCodes: input.boundSkillCodes ?? null,
@@ -522,6 +558,11 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         if (!preset) {
           throw AppError.of({ code: 'AGENT_PRESET_NOT_FOUND', httpStatus: 404, message: `数字员工 ${agentCode} 不存在` });
         }
+        assertOrchestratorNotNarrowed(preset, {
+          connectorPolicy: normalizedPatch.connectorPolicy,
+          kbPolicy: normalizedPatch.kbPolicy,
+          boundSkillCodes: normalizedPatch.boundSkillCodes,
+        });
         const row = await agentPresetRepository.findVersionPlatform(tx, agentCode, version);
         if (!row) {
           throw AppError.of({
@@ -814,7 +855,10 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
                 systemPrompt: sourceVer.systemPrompt,
                 modelProfileKey: sourceVer.modelProfileKey,
                 allowedTools: sourceVer.allowedTools,
-                allowExternalConnectors: sourceVer.allowExternalConnectors,
+                featuredSkillCodes: sourceVer.featuredSkillCodes,
+                connectorPolicy: sourceVer.connectorPolicy,
+                kbPolicy: sourceVer.kbPolicy,
+                profileGuide: sourceVer.profileGuide,
                 delegateTargetCodes: sourceVer.delegateTargetCodes,
                 handoffTargetCodes: sourceVer.handoffTargetCodes,
                 boundSkillCodes: sourceVer.boundSkillCodes,

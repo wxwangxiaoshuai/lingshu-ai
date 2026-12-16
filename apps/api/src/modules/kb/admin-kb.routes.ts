@@ -62,6 +62,12 @@ export function registerAdminKbRoutes(
     return reply.status(201).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.get('/kb/platform/:kbId/references', { preHandler: [kbRead] }, async (req) => {
+    const { kbId } = KbIdParamsSchema.parse(req.params);
+    const data = await deps.managementService.getPlatformKbReferencesAdmin(kbId);
+    return ApiResult.ok(data, req.traceId);
+  });
+
   app.patch('/kb/platform/:kbId', { preHandler: [kbManage] }, async (req) => {
     const { kbId } = KbIdParamsSchema.parse(req.params);
     const body = UpdateKbBodySchema.parse(req.body);

@@ -77,7 +77,7 @@ export function AdminDigitalEmployeesPage() {
         page,
         pageSize,
         status: statusFilter === 'ALL' ? undefined : (statusFilter as AgentPresetStatus),
-        category: categoryFilter === 'ALL' ? undefined : categoryFilter,
+        category: categoryFilter === 'ALL' ? undefined : (categoryFilter as never),
         keyword: keyword || undefined,
       });
       setPresets(presetRes.items);

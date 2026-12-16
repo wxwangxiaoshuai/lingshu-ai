@@ -17,6 +17,7 @@ import {
   toast,
   type AppShellNavGroup,
   type ErrorPageVariant,
+  type RenderNavLink,
 } from './index.js';
 
 afterEach(() => {
@@ -203,6 +204,35 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(drawerTrigger);
     });
+  });
+
+  it('普通画布的顶部横幅占独立一行，沉浸式画布仍浮在内容之上', () => {
+    const navLink: RenderNavLink = ({ item, className, children }) => (
+      <a href={item.path} className={className}>{children}</a>
+    );
+    const shell = (canvasMode: 'standard' | 'immersive') => (
+      <AppShell
+        sidebarVariant="merchant"
+        storageKey={`test.banner.${canvasMode}`}
+        navAriaLabel="商家端导航"
+        brand={<span>灵枢 AI</span>}
+        navGroups={SAMPLE_GROUPS}
+        activePath="/settings/stores"
+        canvasMode={canvasMode}
+        topBanner={<div role="status">方案已到期，宽限期还剩 3 天</div>}
+        renderNavLink={navLink}
+      >
+        <nav aria-label="设置子导航">门店管理</nav>
+      </AppShell>
+    );
+
+    const { rerender } = render(shell('standard'));
+    const status = screen.getByRole('status');
+    expect(status.parentElement?.className).not.toContain('absolute');
+    expect(status.compareDocumentPosition(screen.getByRole('navigation', { name: '设置子导航' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    rerender(shell('immersive'));
+    expect(screen.getByRole('status').parentElement?.className).toContain('absolute');
   });
 
   it('AuthLayout、PageSkeleton、EmptyState 与 ComingSoonState 应正常渲染', () => {

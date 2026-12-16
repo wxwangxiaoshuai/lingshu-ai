@@ -4,8 +4,12 @@ import { z } from 'zod';
 import {
   AgentBuiltinToolCodeSchema,
   AgentCircuitBreakerTargetSchema,
+  AgentConnectorPolicySchema,
   AgentInteractionModeSchema,
+  AgentKbPolicySchema,
   AgentPresetStatusSchema,
+  AgentProfileGuideSchema,
+  AgentRoleCategorySchema,
   AgentRunIdSchema,
   AgentSkillIdSchema,
   AgentThinkingModeSchema,
@@ -19,6 +23,7 @@ import {
   HarnessRunPolicyInputSchema,
   HitlActionOverrideMapSchema,
   SessionIdSchema,
+  SkillCategorySchema,
   StoreIdSchema,
   TenantIdSchema,
 } from '@lingshu/shared';
@@ -51,11 +56,14 @@ const CreatePresetBodySchema = z.object({
   name: z.string().trim().min(1).max(64),
   description: z.string().trim().max(500).optional(),
   icon: optionalAssetIcon(64),
-  category: z.string().trim().min(1).max(32).optional(),
+  category: AgentRoleCategorySchema.optional(),
   systemPrompt: z.string().trim().min(1).max(20_000),
   modelProfileKey: z.string().trim().min(1).max(64).optional(),
   allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50).optional(),
-  allowExternalConnectors: z.boolean().optional(),
+  featuredSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).nullable().optional(),
+  connectorPolicy: AgentConnectorPolicySchema.optional(),
+  kbPolicy: AgentKbPolicySchema.optional(),
+  profileGuide: AgentProfileGuideSchema.nullable().optional(),
   delegateTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   handoffTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
@@ -70,7 +78,7 @@ const UpdatePresetBodySchema = z.object({
   name: z.string().trim().min(1).max(64).optional(),
   description: z.string().trim().max(500).optional(),
   icon: optionalAssetIcon(64),
-  category: z.string().trim().min(1).max(32).optional(),
+  category: AgentRoleCategorySchema.optional(),
   status: AgentPresetStatusSchema.optional(),
   interactionMode: AgentInteractionModeSchema.optional(),
   delegationPrompt: z.string().trim().max(500).nullable().optional(),
@@ -81,7 +89,10 @@ const CreatePresetVersionBodySchema = z.object({
   systemPrompt: z.string().trim().min(1).max(20_000),
   modelProfileKey: z.string().trim().min(1).max(64).optional(),
   allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50),
-  allowExternalConnectors: z.boolean().optional(),
+  featuredSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).nullable().optional(),
+  connectorPolicy: AgentConnectorPolicySchema.optional(),
+  kbPolicy: AgentKbPolicySchema.optional(),
+  profileGuide: AgentProfileGuideSchema.nullable().optional(),
   delegateTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   handoffTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
@@ -97,7 +108,10 @@ const UpdateDraftVersionBodySchema = z.object({
   systemPrompt: z.string().trim().min(1).max(20_000).optional(),
   modelProfileKey: z.string().trim().min(1).max(64).optional(),
   allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50).optional(),
-  allowExternalConnectors: z.boolean().optional(),
+  featuredSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).nullable().optional(),
+  connectorPolicy: AgentConnectorPolicySchema.optional(),
+  kbPolicy: AgentKbPolicySchema.optional(),
+  profileGuide: AgentProfileGuideSchema.nullable().optional(),
   delegateTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   handoffTargetCodes: z.array(AiAgentCodeSchema).max(100).nullable().optional(),
   boundSkillCodes: z.array(z.string().trim().min(1).max(64)).max(50).nullable().optional(),
@@ -122,11 +136,15 @@ const CanaryBodySchema = z.object({
 const CreatePlatformSkillBodySchema = z.object({
   skillCode: z.string().trim().regex(/^[a-z][a-z0-9_-]{1,63}$/, 'skillCode 格式无效'),
   scope: z.enum(['PLATFORM', 'INDUSTRY']),
+  category: SkillCategorySchema.optional(),
   industryCode: z.string().trim().min(1).max(64).nullable().optional(),
   title: z.string().trim().min(1).max(100),
   icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300),
   content: z.string().trim().min(1).max(20_000),
+  sampleOutputTitle: z.string().trim().max(120).nullable().optional(),
+  sampleOutputContent: z.string().trim().max(4_000).nullable().optional(),
+  starterPrompt: z.string().trim().max(500).nullable().optional(),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   locked: z.boolean().optional(),
@@ -134,10 +152,14 @@ const CreatePlatformSkillBodySchema = z.object({
 });
 
 const UpdatePlatformSkillBodySchema = z.object({
+  category: SkillCategorySchema.optional(),
   title: z.string().trim().min(1).max(100).optional(),
   icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300).optional(),
   content: z.string().trim().min(1).max(20_000).optional(),
+  sampleOutputTitle: z.string().trim().max(120).nullable().optional(),
+  sampleOutputContent: z.string().trim().max(4_000).nullable().optional(),
+  starterPrompt: z.string().trim().max(500).nullable().optional(),
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   locked: z.boolean().optional(),
@@ -239,7 +261,7 @@ export function registerAdminAgentRoutes(
     const q = parseOrThrow(
       z.object({
         status: AgentPresetStatusSchema.optional(),
-        category: z.string().trim().min(1).max(32).optional(),
+        category: AgentRoleCategorySchema.optional(),
         keyword: z.string().trim().max(100).optional(),
         page: z.coerce.number().int().min(1).optional(),
         pageSize: z.coerce.number().int().min(1).max(100).optional(),
@@ -370,6 +392,12 @@ export function registerAdminAgentRoutes(
     const body = parseOrThrow(CreatePlatformSkillBodySchema, req.body ?? {});
     const data = await deps.skillService.createPlatformSkill(req.tenantContext!, body);
     return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/agent/skills/:skillId/references', { preHandler: [readAuth] }, async (req, reply) => {
+    const { skillId } = parseOrThrow(z.object({ skillId: AgentSkillIdSchema }), req.params);
+    const data = await deps.skillService.getPlatformSkillReferences(skillId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
   app.patch('/agent/skills/:skillId', { preHandler: [manageAuth] }, async (req, reply) => {

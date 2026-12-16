@@ -8,9 +8,11 @@ import {
   PLATFORM_TENANT_ID,
   RedisKeys,
   validateConnectorAuthCombination,
+  type AdminConnectorReferenceCheckDto,
   type ConnectorAuditDto,
   type ConnectorAuthScope,
   type ConnectorAuthType,
+  type ConnectorCapabilityCategory,
   type ConnectorDto,
   type ConnectorId,
   type ConnectorOwnerScope,
@@ -25,6 +27,8 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import {
+  agentPresetRepository,
+  agentSkillRepository,
   capabilityAuditRepository,
   capabilityAuthRequestRepository,
   capabilityConnectorRepository,
@@ -81,7 +85,7 @@ export interface CreateConnectorParams {
   readonly name: string;
   readonly description?: string;
   readonly icon?: string | null;
-  readonly category?: string;
+  readonly category?: ConnectorCapabilityCategory;
   readonly transportType: ConnectorTransportType;
   readonly endpointConfig: Record<string, unknown>;
   readonly authScope: ConnectorAuthScope;
@@ -96,7 +100,7 @@ export interface UpdateConnectorParams {
   readonly name?: string;
   readonly description?: string;
   readonly icon?: string | null;
-  readonly category?: string;
+  readonly category?: ConnectorCapabilityCategory;
   readonly endpointConfig?: Record<string, unknown>;
   readonly authScope?: ConnectorAuthScope;
   readonly authType?: ConnectorAuthType;
@@ -222,51 +226,76 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
     assertPermission(ctx, 'connector.manage', '仅老板或店长可管理租户共享连接器');
   }
 
+  /** 标准化并校验 HTTP_BRIDGE 工具列表（新建与编辑共用，含 SSRF 校验、去重、命名空间生成与工具上限拦截） */
+  function normalizeHttpBridgeTools(
+    connectorId: ConnectorId,
+    slug: string,
+    ownerScope: ConnectorOwnerScope,
+    rawList: readonly Partial<ConnectorToolSnapshot>[],
+  ): ConnectorToolSnapshot[] {
+    if (rawList.length > limits.maxToolsPerConnector) {
+      throw AppError.of({
+        code: 'CONNECTOR_LIMIT_EXCEEDED',
+        httpStatus: 400,
+        message: `单个连接器工具数超过上限（${limits.maxToolsPerConnector}）`,
+      });
+    }
+    const seenToolNames = new Set<string>();
+    return rawList.map((item, idx) => {
+      const rawToolName = item.rawToolName?.trim() || `http_tool_${idx + 1}`;
+      if (seenToolNames.has(rawToolName)) {
+        throw AppError.validation(
+          { httpTools: [`存在重复的工具标识：${rawToolName}`] },
+          `存在重复的工具标识：${rawToolName}`,
+        );
+      }
+      seenToolNames.add(rawToolName);
+      const urlTemplate = item.httpSpec?.urlTemplate?.trim() ?? '';
+      if (!urlTemplate) {
+        throw AppError.validation(
+          { httpTools: [`工具 ${rawToolName} 缺少合法的 httpSpec.urlTemplate`] },
+          `工具 ${rawToolName} 缺少合法的接口地址模板`,
+        );
+      }
+      assertSafeRemoteUrl(urlTemplate.replace(/\{\{[^}]+\}\}/g, 'placeholder'), deps.allowLocalhostDev);
+      // 仅平台官方连接器允许管理员在建连/编辑时显式指定 L1/L2 默认确认级别（L3 不可降级）
+      const explicitOverride =
+        ownerScope === 'PLATFORM' &&
+        (item.hitlLevel === 'L1_AUTO' || item.hitlLevel === 'L2_INLINE_CONFIRM')
+          ? item.hitlLevel
+          : undefined;
+      const gov = inferToolGovernance({
+        rawToolName,
+        httpMethod: item.httpSpec?.method,
+        httpPath: urlTemplate,
+        baseHitlLevel: item.hitlLevel,
+        overrideLevel: explicitOverride,
+      });
+      return {
+        rawToolName,
+        namespacedToolName: buildNamespacedToolName(connectorId, slug, rawToolName),
+        displayName: item.displayName?.trim() || rawToolName,
+        description: item.description?.trim() || rawToolName,
+        inputJsonSchema: normalizeToolJsonSchema(item.inputJsonSchema),
+        isWriteExternal: gov.isWriteExternal,
+        hitlLevel: gov.hitlLevel,
+        inferenceSource: gov.inferenceSource,
+        meterKey: ownerScope === 'PLATFORM' ? (item.meterKey ?? null) : null,
+        httpSpec: item.httpSpec,
+      };
+    });
+  }
+
   async function discoverInitialTools(
     ctx: TenantContext,
     connectorId: ConnectorId,
     params: CreateConnectorParams,
   ): Promise<ConnectorToolSnapshot[]> {
     if (params.transportType === 'HTTP_BRIDGE') {
-      const rawList = params.httpTools ?? [];
-      if (rawList.length > limits.maxToolsPerConnector) {
-        throw AppError.of({
-          code: 'CONNECTOR_LIMIT_EXCEEDED',
-          httpStatus: 400,
-          message: `单个连接器工具数超过上限（${limits.maxToolsPerConnector}）`,
-        });
-      }
-      return rawList.map((item, idx) => {
-        const rawToolName = item.rawToolName?.trim() || `http_tool_${idx + 1}`;
-        const urlTemplate = item.httpSpec?.urlTemplate ?? '';
-        if (urlTemplate) {
-          assertSafeRemoteUrl(urlTemplate.replace(/\{\{[^}]+\}\}/g, 'placeholder'), deps.allowLocalhostDev);
-        }
-        const gov = inferToolGovernance({
-          rawToolName,
-          httpMethod: item.httpSpec?.method,
-          httpPath: urlTemplate,
-          baseHitlLevel: item.hitlLevel,
-        });
-        return {
-          rawToolName,
-          namespacedToolName: buildNamespacedToolName(connectorId, params.slug, rawToolName),
-          displayName: item.displayName?.trim() || rawToolName,
-          description: item.description?.trim() || rawToolName,
-          inputJsonSchema: normalizeToolJsonSchema(item.inputJsonSchema),
-          isWriteExternal: gov.isWriteExternal,
-          hitlLevel: gov.hitlLevel,
-          inferenceSource: gov.inferenceSource,
-          meterKey: params.ownerScope === 'PLATFORM' ? (item.meterKey ?? null) : null,
-          httpSpec: item.httpSpec,
-        };
-      });
+      return normalizeHttpBridgeTools(connectorId, params.slug, params.ownerScope, params.httpTools ?? []);
     }
 
-    if (
-      (params.transportType === 'MCP_STREAMABLE_HTTP' || params.transportType === 'MCP_SSE') &&
-      !params.skipDiscovery
-    ) {
+    if (params.transportType === 'MCP_STREAMABLE_HTTP' && !params.skipDiscovery) {
       const url = typeof params.endpointConfig.url === 'string' ? params.endpointConfig.url : '';
       assertSafeRemoteUrl(url, deps.allowLocalhostDev);
       if (params.authScope === 'NONE') {
@@ -503,7 +532,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           name: params.name.trim(),
           description: params.description?.trim() ?? '',
           icon: params.icon ?? null,
-          category: params.category ?? 'GENERAL',
+          category: params.category ?? 'office_general',
           transportType: params.transportType,
           endpointConfig: params.endpointConfig,
           authScope: params.authScope,
@@ -542,10 +571,19 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         assertSafeRemoteUrl(params.endpointConfig.url, deps.allowLocalhostDev);
       }
 
-      if (params.toolsSnapshot) {
+      let normalizedToolsSnapshot = params.toolsSnapshot;
+      if (normalizedToolsSnapshot) {
+        if (row.transportType === 'HTTP_BRIDGE') {
+          normalizedToolsSnapshot = normalizeHttpBridgeTools(
+            connectorId,
+            row.slug,
+            row.ownerScope,
+            normalizedToolsSnapshot,
+          );
+        }
         if (row.ownerScope === 'PLATFORM') {
-          await validatePlatformMeterKeys(params.toolsSnapshot);
-        } else if (params.toolsSnapshot.some((t) => Boolean(t.meterKey))) {
+          await validatePlatformMeterKeys(normalizedToolsSnapshot);
+        } else if (normalizedToolsSnapshot.some((t) => Boolean(t.meterKey))) {
           throw AppError.of({
             code: 'CONNECTOR_METER_INVALID',
             httpStatus: 400,
@@ -553,47 +591,79 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           });
         }
       }
+      const nextParams =
+        normalizedToolsSnapshot !== undefined
+          ? { ...params, toolsSnapshot: normalizedToolsSnapshot }
+          : params;
 
       const expireReason =
         params.status === 'SUSPENDED_BY_PLATFORM' ? '连接器已被平台紧急下线' : '连接器已停用';
-      const updated = await withTenantTransaction(deps.db, storageTenantId, async (tx) => {
-        const res = await capabilityConnectorRepository.update(tx, storageTenantId, connectorId, {
-          ...params,
-          actorUserId: ctx.userId,
-        });
-        if (!res) {
-          throw AppError.of({ code: 'CONNECTOR_NOT_FOUND', httpStatus: 404, message: '连接器不存在' });
-        }
-        // 非平台连接器停用时，在当前租户事务内级联收敛待授权请求为 EXPIRED（BR-08）
-        if (
-          row.ownerScope !== 'PLATFORM' &&
-          (params.status === 'DISABLED' || params.status === 'SUSPENDED_BY_PLATFORM')
-        ) {
-          await capabilityAuthRequestRepository.expirePendingByConnector(
-            tx,
-            storageTenantId,
-            connectorId,
-            expireReason,
-          );
-        }
-        return res;
-      });
-      // 平台官方连接器停用/紧急下线时，必须跨全部商家租户收敛 PENDING 挂起请求（BR-08）
-      if (
+      const isPlatformDeactivating =
         row.ownerScope === 'PLATFORM' &&
-        (params.status === 'DISABLED' || params.status === 'SUSPENDED_BY_PLATFORM')
-      ) {
-        await withPlatformAdminTransaction(deps.db, (ptx) =>
-          capabilityAuthRequestRepository.expirePendingByConnectorPlatform(
-            ptx,
-            connectorId,
-            expireReason,
-          ),
-        );
-      }
+        (params.status === 'DISABLED' || params.status === 'SUSPENDED_BY_PLATFORM');
+
+      const updated = isPlatformDeactivating
+        ? await withPlatformAdminTransaction(deps.db, async (ptx) => {
+            const res = await capabilityConnectorRepository.update(ptx, storageTenantId, connectorId, {
+              ...nextParams,
+              actorUserId: ctx.userId,
+            });
+            if (!res) {
+              throw AppError.of({ code: 'CONNECTOR_NOT_FOUND', httpStatus: 404, message: '连接器不存在' });
+            }
+            // 同事务原子清理员工版本 connectorPolicy 与技能 requiredConnectors 引用，并收敛跨租户挂起授权
+            await agentPresetRepository.removeConnectorFromVersionsPlatform(ptx, connectorId, row.slug);
+            await agentSkillRepository.removeConnectorFromSkillsPlatform(ptx, connectorId, row.slug);
+            await capabilityAuthRequestRepository.expirePendingByConnectorPlatform(
+              ptx,
+              connectorId,
+              expireReason,
+            );
+            return res;
+          })
+        : await withTenantTransaction(deps.db, storageTenantId, async (tx) => {
+            const res = await capabilityConnectorRepository.update(tx, storageTenantId, connectorId, {
+              ...nextParams,
+              actorUserId: ctx.userId,
+            });
+            if (!res) {
+              throw AppError.of({ code: 'CONNECTOR_NOT_FOUND', httpStatus: 404, message: '连接器不存在' });
+            }
+            // 非平台连接器停用时，在当前租户事务内级联收敛待授权请求为 EXPIRED（BR-08）
+            if (
+              row.ownerScope !== 'PLATFORM' &&
+              (params.status === 'DISABLED' || params.status === 'SUSPENDED_BY_PLATFORM')
+            ) {
+              await capabilityAuthRequestRepository.expirePendingByConnector(
+                tx,
+                storageTenantId,
+                connectorId,
+                expireReason,
+              );
+            }
+            return res;
+          });
 
       await invalidateCache(storageTenantId);
       return toConnectorDto(updated, undefined, undefined);
+    },
+
+    /** 管理端只读预检：查询引用该平台官方连接器的数字员工与技能列表 */
+    async getPlatformConnectorReferences(
+      ctx: TenantContext,
+      connectorId: ConnectorId,
+    ): Promise<AdminConnectorReferenceCheckDto> {
+      const { row } = await loadVisibleRow(ctx, connectorId);
+      if (row.ownerScope !== 'PLATFORM') {
+        return { affectedPresets: [], affectedSkills: [] };
+      }
+      return withPlatformAdminTransaction(deps.db, async (ptx) => {
+        const [affectedPresets, affectedSkills] = await Promise.all([
+          agentPresetRepository.listPresetsReferencingConnectorPlatform(ptx, connectorId, row.slug),
+          agentSkillRepository.listSkillsReferencingConnectorPlatform(ptx, connectorId, row.slug),
+        ]);
+        return { affectedPresets, affectedSkills };
+      });
     },
 
     async softDeleteConnector(
@@ -603,26 +673,27 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
     ): Promise<void> {
       const { row, storageTenantId } = await loadVisibleRow(ctx, connectorId);
       assertManagePermission(ctx, row, opts?.isAdminApi ?? false);
-      await withTenantTransaction(deps.db, storageTenantId, async (tx) => {
-        await capabilityConnectorRepository.softDelete(tx, storageTenantId, connectorId, ctx.userId);
-        if (row.ownerScope !== 'PLATFORM') {
+      if (row.ownerScope === 'PLATFORM') {
+        await withPlatformAdminTransaction(deps.db, async (ptx) => {
+          await agentPresetRepository.removeConnectorFromVersionsPlatform(ptx, connectorId, row.slug);
+          await agentSkillRepository.removeConnectorFromSkillsPlatform(ptx, connectorId, row.slug);
+          await capabilityConnectorRepository.softDelete(ptx, storageTenantId, connectorId, ctx.userId);
+          await capabilityAuthRequestRepository.expirePendingByConnectorPlatform(
+            ptx,
+            connectorId,
+            '平台官方连接器已删除',
+          );
+        });
+      } else {
+        await withTenantTransaction(deps.db, storageTenantId, async (tx) => {
+          await capabilityConnectorRepository.softDelete(tx, storageTenantId, connectorId, ctx.userId);
           await capabilityAuthRequestRepository.expirePendingByConnector(
             tx,
             storageTenantId,
             connectorId,
             '连接器已删除',
           );
-        }
-      });
-      // 平台官方连接器删除时，跨全部租户批量收敛挂起授权请求
-      if (row.ownerScope === 'PLATFORM') {
-        await withPlatformAdminTransaction(deps.db, (ptx) =>
-          capabilityAuthRequestRepository.expirePendingByConnectorPlatform(
-            ptx,
-            connectorId,
-            '平台官方连接器已删除',
-          ),
-        );
+        });
       }
       await invalidateCache(storageTenantId);
     },
@@ -634,7 +705,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
     ): Promise<ConnectorDto> {
       const { row, storageTenantId } = await loadVisibleRow(ctx, connectorId);
       assertManagePermission(ctx, row, opts?.isAdminApi ?? false);
-      if (row.transportType !== 'MCP_STREAMABLE_HTTP' && row.transportType !== 'MCP_SSE') {
+      if (row.transportType !== 'MCP_STREAMABLE_HTTP') {
         return toConnectorDto(row, undefined, undefined);
       }
       const url = typeof row.endpointConfig.url === 'string' ? row.endpointConfig.url : '';
@@ -758,11 +829,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         assertManagePermission(ctx, row, false);
       }
 
-      if (row.transportType === 'NATIVE') {
-        return { ok: true, durationMs: Date.now() - startedAt };
-      }
-
-      if (row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE') {
+      if (row.transportType === 'MCP_STREAMABLE_HTTP') {
         if (row.status === 'DISABLED') {
           const synced = await this.syncConnectorTools(ctx, connectorId);
           if (synced.toolsSnapshot.length === 0) {
@@ -979,7 +1046,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
                 signal,
               });
             }
-            if (row.transportType === 'MCP_STREAMABLE_HTTP' || row.transportType === 'MCP_SSE') {
+            if (row.transportType === 'MCP_STREAMABLE_HTTP') {
               const url = typeof row.endpointConfig.url === 'string' ? row.endpointConfig.url : '';
               return callMcpTool({
                 transportType: row.transportType,

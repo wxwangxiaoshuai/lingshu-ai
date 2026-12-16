@@ -26,6 +26,7 @@ export * from './multimodal-capabilities.js';
 export * from './kb.js';
 export * from './kb-labels.js';
 export * from './agent.js';
+export * from './agent-capability-catalog.js';
 export * from './agent-durable.js';
 export * from './agent-collab.js';
 export * from './agent-labels.js';

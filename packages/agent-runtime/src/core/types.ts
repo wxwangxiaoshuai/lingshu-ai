@@ -316,7 +316,6 @@ export interface ExecuteAgentRunInput {
     readonly handoff: import('../ports/delegation-handoff.port.js').HandoffDispatchPort;
     readonly parentThreadId: AgentThreadId | null;
     readonly depth: number;
-    readonly allowedTools?: readonly string[];
   };
   readonly ctx: TenantContext;
   readonly sessionId: SessionId;

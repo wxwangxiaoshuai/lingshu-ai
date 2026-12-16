@@ -87,8 +87,7 @@ export function ConnectorDetailModal({
   const isUserPrivate = detail.ownerScope === 'USER';
   const canEditDefinition = canUserEditConnectorDefinition(detail, canManageTeam);
   const canEditGovernance = canUserEditConnectorGovernance(detail, canManageTeam);
-  const isMcpTransport =
-    detail.transportType === 'MCP_STREAMABLE_HTTP' || detail.transportType === 'MCP_SSE';
+  const isMcpTransport = detail.transportType === 'MCP_STREAMABLE_HTTP';
   const hasCredential = isConnectorCredentialConfigured(detail);
   // 仅自定义 MCP 且非平台暂停、凭证已就绪时展示「同步工具」，杜绝点击后触发 401/403
   const canSyncTools =

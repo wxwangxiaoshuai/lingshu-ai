@@ -1,6 +1,8 @@
 import {
+  agentPresetRepository,
   agentSkillRepository,
   auditRepository,
+  tenantAgentBindingRepository,
   tenantRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
@@ -8,51 +10,140 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import {
+  AGENT_KERNEL_INVARIANTS,
   AGENT_PRIVATE_SKILL_MAX_CHARS,
   AGENT_PRIVATE_SKILL_MAX_COUNT,
   AppError,
   IdFactory,
   PLATFORM_TENANT_ID,
+  type AdminSkillReferenceCheckDto,
+  type AgentReferenceCheckDto,
   type AgentSkillId,
+  type MerchantSkillCategory,
+  type SkillCategory,
   type TenantContext,
 } from '@lingshu/shared';
 
+export type MerchantSkillListItem = AgentSkillRow & {
+  readonly assignedAgentCodes: readonly string[];
+  readonly pinnedAgentCodes: readonly string[];
+};
+
+function assertNotAssigningToOrchestrator(
+  agentCodes: readonly string[] | undefined,
+  protectedCodes: ReadonlySet<string>,
+): void {
+  if (!agentCodes?.length) return;
+  for (const code of agentCodes) {
+    if (code === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE || protectedCodes.has(code)) {
+      throw AppError.of({
+        code: 'AGENT_ORCHESTRATOR_LOCKED',
+        httpStatus: 422,
+        message: 'AI 经营总管家自动掌握全门店可用技能，无需也不支持单独归属或置顶',
+      });
+    }
+  }
+}
+
 /** 三层 Skill Plane 业务服务（商家端私有 TENANT Skill + 管理端 PLATFORM/INDUSTRY Skill） */
 export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
+  async function loadPresetNameAndProtectedMaps(): Promise<{
+    readonly nameMap: Map<string, string>;
+    readonly protectedCodes: Set<string>;
+  }> {
+    const presets = await withPlatformAdminTransaction(deps.db, (tx) =>
+      agentPresetRepository.listPresetsPlatform(tx, {}),
+    );
+    const nameMap = new Map<string, string>();
+    const protectedCodes = new Set<string>();
+    for (const p of presets) {
+      nameMap.set(p.agentCode, p.name);
+      if (p.isProtected || p.interactionMode === 'orchestrator_hub') {
+        protectedCodes.add(p.agentCode);
+      }
+    }
+    return { nameMap, protectedCodes };
+  }
+
   return {
-    /** 商家端：列出本租户私有技能；支持 includeOfficial=true 合并平台/行业官方技能（D-04 向后兼容） */
+    /** 商家端：列出本租户私有技能；支持 includeOfficial=true 合并平台/行业官方技能（过滤 system_ops） */
     async listTenantSkills(
       ctx: TenantContext,
       opts?: { readonly includeOfficial?: boolean; readonly enabledOnly?: boolean },
-    ): Promise<{ readonly items: AgentSkillRow[] }> {
+    ): Promise<{ readonly items: MerchantSkillListItem[] }> {
       if (!opts?.includeOfficial) {
-        const items = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          agentSkillRepository.listByTenant(tx, ctx.tenantId, { scope: 'TENANT' }),
+        const { items, bindings } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const [skills, rows] = await Promise.all([
+            agentSkillRepository.listByTenant(tx, ctx.tenantId, { scope: 'TENANT' }),
+            tenantAgentBindingRepository.listByTenant(tx, ctx.tenantId),
+          ]);
+          return { items: skills, bindings: rows };
+        });
+        const assignedBySkill = new Map<string, string[]>();
+        const pinnedBySkill = new Map<string, string[]>();
+        for (const b of bindings) {
+          for (const code of b.assignedSkillCodes) {
+            const arr = assignedBySkill.get(code) ?? [];
+            arr.push(b.agentCode);
+            assignedBySkill.set(code, arr);
+          }
+          for (const code of b.pinnedSkillCodes) {
+            const arr = pinnedBySkill.get(code) ?? [];
+            arr.push(b.agentCode);
+            pinnedBySkill.set(code, arr);
+          }
+        }
+        const filtered = (opts?.enabledOnly ? items.filter((s) => s.enabled) : items).filter(
+          (s) => s.category !== 'system_ops',
         );
-        return { items: opts?.enabledOnly ? items.filter((s) => s.enabled) : items };
+        return {
+          items: filtered.map((s) => ({
+            ...s,
+            assignedAgentCodes: assignedBySkill.get(s.skillCode) ?? [],
+            pinnedAgentCodes: pinnedBySkill.get(s.skillCode) ?? [],
+          })),
+        };
       }
 
-      const [{ tenantSkills, industryCode }, platformSkills] = await Promise.all([
+      const [{ tenantSkills, industryCode, bindings }, platformSkills] = await Promise.all([
         withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-          const [skills, tenant] = await Promise.all([
+          const [skills, tenant, rows] = await Promise.all([
             agentSkillRepository.listByTenant(tx, ctx.tenantId, { scope: 'TENANT' }),
             tenantRepository.findById(tx, ctx.tenantId),
+            tenantAgentBindingRepository.listByTenant(tx, ctx.tenantId),
           ]);
-          return { tenantSkills: skills, industryCode: tenant?.industry ?? null };
+          return { tenantSkills: skills, industryCode: tenant?.industry ?? null, bindings: rows };
         }),
         withPlatformAdminTransaction(deps.db, (ptx) =>
           agentSkillRepository.listPlatformSkillsPlatform(ptx, {}),
         ),
       ]);
 
-      // 按 skillCode 合并：PLATFORM < INDUSTRY（匹配本租户行业）< TENANT（非锁定允许同名覆盖）
+      const assignedBySkill = new Map<string, string[]>();
+      const pinnedBySkill = new Map<string, string[]>();
+      for (const b of bindings) {
+        for (const code of b.assignedSkillCodes) {
+          const arr = assignedBySkill.get(code) ?? [];
+          arr.push(b.agentCode);
+          assignedBySkill.set(code, arr);
+        }
+        for (const code of b.pinnedSkillCodes) {
+          const arr = pinnedBySkill.get(code) ?? [];
+          arr.push(b.agentCode);
+          pinnedBySkill.set(code, arr);
+        }
+      }
+
+      // 按 skillCode 合并：PLATFORM < INDUSTRY（匹配本租户行业）< TENANT（非锁定允许同名覆盖），过滤 system_ops
       const merged = new Map<string, AgentSkillRow>();
       for (const s of platformSkills) {
+        if (s.category === 'system_ops') continue;
         if (s.scope === 'PLATFORM') {
           merged.set(s.skillCode, s);
         }
       }
       for (const s of platformSkills) {
+        if (s.category === 'system_ops') continue;
         if (s.scope === 'INDUSTRY' && (!s.industryCode || s.industryCode === industryCode)) {
           const prev = merged.get(s.skillCode);
           if (!prev?.locked) {
@@ -61,6 +152,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         }
       }
       for (const s of tenantSkills) {
+        if (s.category === 'system_ops') continue;
         const prev = merged.get(s.skillCode);
         if (!prev?.locked) {
           merged.set(s.skillCode, s);
@@ -68,23 +160,40 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
       }
 
       const items = [...merged.values()];
-      return { items: opts.enabledOnly ? items.filter((s) => s.enabled) : items };
+      const filtered = opts.enabledOnly ? items.filter((s) => s.enabled) : items;
+      return {
+        items: filtered.map((s) => ({
+          ...s,
+          assignedAgentCodes: s.scope === 'TENANT' ? (assignedBySkill.get(s.skillCode) ?? []) : [],
+          pinnedAgentCodes: s.scope === 'TENANT' ? (pinnedBySkill.get(s.skillCode) ?? []) : [],
+        })),
+      };
     },
 
-    /** 商家端：创建租户私有技能（受平台 locked=true 防覆写、字数 <= 8000 与数量 <= 50 保护） */
+    /** 商家端：创建租户私有技能（受平台 locked=true 防覆写、字数 <= 8000 与数量 <= 50 保护，同事务写入归属与置顶） */
     async createTenantSkill(
       ctx: TenantContext,
       input: {
         readonly skillCode: string;
+        readonly category?: MerchantSkillCategory;
         readonly title: string;
         readonly icon?: string | null;
         readonly summary: string;
         readonly content: string;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
+        readonly assignedAgentCodes?: readonly string[];
+        readonly pinnedAgentCodes?: readonly string[];
         readonly enabled?: boolean;
       },
-    ): Promise<AgentSkillRow> {
+    ): Promise<MerchantSkillListItem> {
+      if ((input.category as string | undefined) === 'system_ops') {
+        throw AppError.of({
+          code: 'SKILL_CATEGORY_FORBIDDEN',
+          httpStatus: 422,
+          message: '商家端不允许创建「系统操作」分类技能',
+        });
+      }
       if (input.content.length > AGENT_PRIVATE_SKILL_MAX_CHARS) {
         throw AppError.of({
           code: 'AGENT_SKILL_LIMIT_EXCEEDED',
@@ -93,9 +202,12 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         });
       }
 
-      const isLocked = await withPlatformAdminTransaction(deps.db, (tx) =>
-        agentSkillRepository.isLockedPlatformSkillPlatform(tx, input.skillCode),
-      );
+      const [{ isLocked }, { nameMap, protectedCodes }] = await Promise.all([
+        withPlatformAdminTransaction(deps.db, async (tx) => ({
+          isLocked: await agentSkillRepository.isLockedPlatformSkillPlatform(tx, input.skillCode),
+        })),
+        loadPresetNameAndProtectedMaps(),
+      ]);
       if (isLocked) {
         throw AppError.of({
           code: 'AGENT_SKILL_LOCKED',
@@ -103,8 +215,14 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           message: `技能编码 ${input.skillCode} 已被平台锁定，禁止租户覆写`,
         });
       }
+      assertNotAssigningToOrchestrator(input.assignedAgentCodes, protectedCodes);
+      assertNotAssigningToOrchestrator(input.pinnedAgentCodes, protectedCodes);
 
-      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const enabled = input.enabled ?? true;
+      const effectiveAssigned = enabled ? (input.assignedAgentCodes ?? []) : [];
+      const effectivePinned = enabled ? (input.pinnedAgentCodes ?? []) : [];
+
+      const created = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const count = await agentSkillRepository.countActiveByTenant(tx, ctx.tenantId);
         if (count >= AGENT_PRIVATE_SKILL_MAX_COUNT) {
           throw AppError.of({
@@ -113,35 +231,61 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
             message: `单个企业最多维护 ${AGENT_PRIVATE_SKILL_MAX_COUNT} 条私有技能`,
           });
         }
-        return agentSkillRepository.create(tx, ctx.tenantId, {
+        const row = await agentSkillRepository.create(tx, ctx.tenantId, {
           id: IdFactory.agentSkill(),
           skillCode: input.skillCode,
           scope: 'TENANT',
+          category: input.category ?? 'general',
           title: input.title,
           icon: input.icon,
           summary: input.summary,
           content: input.content,
           requiredConnectors: input.requiredConnectors,
           requiredTools: input.requiredTools,
-          enabled: input.enabled ?? true,
+          enabled,
           actorUserId: ctx.userId,
         });
+        if (effectiveAssigned.length > 0 || effectivePinned.length > 0) {
+          await tenantAgentBindingRepository.syncSkillBindingForAgents(tx, ctx.tenantId, {
+            skillCode: row.skillCode,
+            assignedAgentCodes: effectiveAssigned,
+            pinnedAgentCodes: effectivePinned,
+            agentNameMap: nameMap,
+            actorUserId: ctx.userId,
+          });
+        }
+        return row;
       });
+      return {
+        ...created,
+        assignedAgentCodes: effectiveAssigned,
+        pinnedAgentCodes: effectivePinned.filter((c) => effectiveAssigned.includes(c)),
+      };
     },
 
     async updateTenantSkill(
       ctx: TenantContext,
       skillId: AgentSkillId,
       input: {
+        readonly category?: MerchantSkillCategory;
         readonly title?: string;
         readonly icon?: string | null;
         readonly summary?: string;
         readonly content?: string;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
+        readonly assignedAgentCodes?: readonly string[];
+        readonly pinnedAgentCodes?: readonly string[];
         readonly enabled?: boolean;
       },
-    ): Promise<AgentSkillRow> {
+    ): Promise<MerchantSkillListItem> {
+      if ((input.category as string | undefined) === 'system_ops') {
+        throw AppError.of({
+          code: 'SKILL_CATEGORY_FORBIDDEN',
+          httpStatus: 422,
+          message: '商家端不允许将技能设为「系统操作」分类',
+        });
+      }
       if (input.content !== undefined && input.content.length > AGENT_PRIVATE_SKILL_MAX_CHARS) {
         throw AppError.of({
           code: 'AGENT_SKILL_LIMIT_EXCEEDED',
@@ -149,13 +293,13 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           message: `租户私有技能正文长度不能超过 ${AGENT_PRIVATE_SKILL_MAX_CHARS} 字`,
         });
       }
+      const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        agentSkillRepository.findById(tx, ctx.tenantId, skillId),
+      );
+      if (!existing) {
+        throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '技能不存在' });
+      }
       if (input.enabled === true) {
-        const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          agentSkillRepository.findById(tx, ctx.tenantId, skillId),
-        );
-        if (!existing) {
-          throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '技能不存在' });
-        }
         const isLocked = await withPlatformAdminTransaction(deps.db, (tx) =>
           agentSkillRepository.isLockedPlatformSkillPlatform(tx, existing.skillCode),
         );
@@ -167,22 +311,113 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           });
         }
       }
-      const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSkillRepository.update(tx, ctx.tenantId, skillId, {
-          ...input,
+
+      const hasBindingPatch =
+        input.assignedAgentCodes !== undefined || input.pinnedAgentCodes !== undefined;
+      const { nameMap, protectedCodes } = hasBindingPatch
+        ? await loadPresetNameAndProtectedMaps()
+        : { nameMap: new Map<string, string>(), protectedCodes: new Set<string>() };
+      if (hasBindingPatch) {
+        assertNotAssigningToOrchestrator(input.assignedAgentCodes, protectedCodes);
+        assertNotAssigningToOrchestrator(input.pinnedAgentCodes, protectedCodes);
+      }
+
+      const { updated, refs } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const row = await agentSkillRepository.update(tx, ctx.tenantId, skillId, {
+          category: input.category,
+          title: input.title,
+          icon: input.icon,
+          summary: input.summary,
+          content: input.content,
+          requiredConnectors: input.requiredConnectors,
+          requiredTools: input.requiredTools,
+          enabled: input.enabled,
           actorUserId: ctx.userId,
+        });
+        if (!row) {
+          throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '技能不存在' });
+        }
+        if (input.enabled === false) {
+          // 禁用技能时同事务原子剔除员工归属与置顶引用，消除脏数据
+          await tenantAgentBindingRepository.removeSkillCodeReferences(
+            tx,
+            ctx.tenantId,
+            row.skillCode,
+            ctx.userId,
+          );
+        } else if (hasBindingPatch) {
+          const currentRefs = await tenantAgentBindingRepository.listAgentRefsBySkillCode(
+            tx,
+            ctx.tenantId,
+            row.skillCode,
+          );
+          const nextAssigned = input.assignedAgentCodes ?? currentRefs.map((r) => r.agentCode);
+          const nextPinned =
+            input.pinnedAgentCodes ?? currentRefs.filter((r) => r.isPinned).map((r) => r.agentCode);
+          await tenantAgentBindingRepository.syncSkillBindingForAgents(tx, ctx.tenantId, {
+            skillCode: row.skillCode,
+            assignedAgentCodes: nextAssigned,
+            pinnedAgentCodes: nextPinned,
+            agentNameMap: nameMap,
+            actorUserId: ctx.userId,
+          });
+        }
+        const finalRefs = await tenantAgentBindingRepository.listAgentRefsBySkillCode(
+          tx,
+          ctx.tenantId,
+          row.skillCode,
+        );
+        return { updated: row, refs: finalRefs };
+      });
+      return {
+        ...updated,
+        assignedAgentCodes: refs.map((r) => r.agentCode),
+        pinnedAgentCodes: refs.filter((r) => r.isPinned).map((r) => r.agentCode),
+      };
+    },
+
+    /** 商家端只读预检：查询本租户下有哪些数字员工归属或置顶了该私有技能 */
+    async getTenantSkillReferences(
+      ctx: TenantContext,
+      skillId: AgentSkillId,
+    ): Promise<AgentReferenceCheckDto> {
+      const [{ skill, refs }, { nameMap }] = await Promise.all([
+        withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const row = await agentSkillRepository.findById(tx, ctx.tenantId, skillId);
+          if (!row) return { skill: null, refs: [] };
+          const list = await tenantAgentBindingRepository.listAgentRefsBySkillCode(
+            tx,
+            ctx.tenantId,
+            row.skillCode,
+          );
+          return { skill: row, refs: list };
         }),
-      );
-      if (!updated) {
+        loadPresetNameAndProtectedMaps(),
+      ]);
+      if (!skill) {
         throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '技能不存在' });
       }
-      return updated;
+      return {
+        affectedAgents: refs.map((r) => ({
+          agentCode: r.agentCode,
+          agentName: nameMap.get(r.agentCode) ?? r.agentCode,
+          isPinned: r.isPinned,
+        })),
+      };
     },
 
     async deleteTenantSkill(ctx: TenantContext, skillId: AgentSkillId): Promise<{ readonly deleted: true }> {
-      const deleted = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        agentSkillRepository.softDelete(tx, ctx.tenantId, skillId, ctx.userId),
-      );
+      const deleted = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const existing = await agentSkillRepository.findById(tx, ctx.tenantId, skillId);
+        if (!existing) return false;
+        await tenantAgentBindingRepository.removeSkillCodeReferences(
+          tx,
+          ctx.tenantId,
+          existing.skillCode,
+          ctx.userId,
+        );
+        return agentSkillRepository.softDelete(tx, ctx.tenantId, skillId, ctx.userId);
+      });
       if (!deleted) {
         throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '技能不存在' });
       }
@@ -230,11 +465,15 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
       input: {
         readonly skillCode: string;
         readonly scope: 'PLATFORM' | 'INDUSTRY';
+        readonly category?: SkillCategory;
         readonly industryCode?: string | null;
         readonly title: string;
         readonly icon?: string | null;
         readonly summary: string;
         readonly content: string;
+        readonly sampleOutputTitle?: string | null;
+        readonly sampleOutputContent?: string | null;
+        readonly starterPrompt?: string | null;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
         readonly locked?: boolean;
@@ -261,11 +500,15 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           id: IdFactory.agentSkill(),
           skillCode: input.skillCode,
           scope: input.scope,
+          category: input.category ?? 'general',
           industryCode: input.scope === 'INDUSTRY' ? input.industryCode!.trim() : null,
           title: input.title,
           icon: input.icon,
           summary: input.summary,
           content: input.content,
+          sampleOutputTitle: input.sampleOutputTitle ?? null,
+          sampleOutputContent: input.sampleOutputContent ?? null,
+          starterPrompt: input.starterPrompt ?? null,
           requiredConnectors: input.requiredConnectors,
           requiredTools: input.requiredTools,
           locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
@@ -279,9 +522,29 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           targetType: 'agent_skill',
           targetId: created.id,
           traceId: adminCtx.traceId,
-          afterSnapshot: { skillCode: created.skillCode, scope: created.scope, locked: created.locked },
+          afterSnapshot: {
+            skillCode: created.skillCode,
+            scope: created.scope,
+            category: created.category,
+            locked: created.locked,
+          },
         });
         return created;
+      });
+    },
+
+    /** 管理端只读预检：查询引用该平台技能的数字员工预设列表 */
+    async getPlatformSkillReferences(skillId: AgentSkillId): Promise<AdminSkillReferenceCheckDto> {
+      return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const skill = await agentSkillRepository.findById(tx, PLATFORM_TENANT_ID, skillId);
+        if (!skill) {
+          throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '平台技能不存在' });
+        }
+        const affectedPresets = await agentPresetRepository.listPresetsReferencingSkillCodePlatform(
+          tx,
+          skill.skillCode,
+        );
+        return { affectedPresets };
       });
     },
 
@@ -289,22 +552,30 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
       adminCtx: TenantContext,
       skillId: AgentSkillId,
       input: {
+        readonly category?: SkillCategory;
         readonly title?: string;
         readonly icon?: string | null;
         readonly summary?: string;
         readonly content?: string;
+        readonly sampleOutputTitle?: string | null;
+        readonly sampleOutputContent?: string | null;
+        readonly starterPrompt?: string | null;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
         readonly locked?: boolean;
         readonly enabled?: boolean;
       },
     ): Promise<AgentSkillRow> {
-      const updated = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, async (tx) => {
+      const updated = await withPlatformAdminTransaction(deps.db, async (tx) => {
         const row = await agentSkillRepository.update(tx, PLATFORM_TENANT_ID, skillId, {
           ...input,
           actorUserId: adminCtx.userId,
         });
         if (!row) return null;
+        if (input.enabled === false) {
+          // 平台技能停用时同事务原子清理员工版本的 boundSkillCodes / featuredSkillCodes
+          await agentPresetRepository.removeSkillCodeFromVersionsPlatform(tx, row.skillCode);
+        }
         await auditRepository.append(tx, {
           tenantId: PLATFORM_TENANT_ID,
           actorUserId: adminCtx.userId,
@@ -323,9 +594,12 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
     },
 
     async deletePlatformSkill(adminCtx: TenantContext, skillId: AgentSkillId): Promise<{ readonly deleted: true }> {
-      const ok = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
-        agentSkillRepository.softDelete(tx, PLATFORM_TENANT_ID, skillId, adminCtx.userId),
-      );
+      const ok = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const existing = await agentSkillRepository.findById(tx, PLATFORM_TENANT_ID, skillId);
+        if (!existing) return false;
+        await agentPresetRepository.removeSkillCodeFromVersionsPlatform(tx, existing.skillCode);
+        return agentSkillRepository.softDelete(tx, PLATFORM_TENANT_ID, skillId, adminCtx.userId);
+      });
       if (!ok) {
         throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '平台技能不存在' });
       }

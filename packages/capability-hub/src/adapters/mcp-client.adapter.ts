@@ -6,7 +6,6 @@
  * 4. 严禁 import 或支持 stdio 传输协议（云端硬红线 BR-05）。
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { AppError, type ConnectorToolSnapshot } from '@lingshu/shared';
 import { inferToolGovernance } from '../domain/inference.js';
@@ -16,7 +15,7 @@ import { MAX_TOOL_RESPONSE_BYTES } from '../security/ssrf-fetch.js';
 import { ConnectorAuthRequiredError, parseWwwAuthenticateHeader } from './errors.js';
 
 export interface McpConnectionParams {
-  readonly transportType: 'MCP_STREAMABLE_HTTP' | 'MCP_SSE';
+  readonly transportType: 'MCP_STREAMABLE_HTTP';
   readonly endpointUrl: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly fetchImpl: typeof fetch;
@@ -69,13 +68,7 @@ function buildTransport(params: McpConnectionParams) {
   const guardedFetch = wrapFetchWithAuthAndSizeGuard(params.fetchImpl, params.headers);
   const url = new URL(params.endpointUrl);
   const requestInit: RequestInit = params.headers ? { headers: { ...params.headers } } : {};
-  if (params.transportType === 'MCP_STREAMABLE_HTTP') {
-    return new StreamableHTTPClientTransport(url, {
-      requestInit,
-      fetch: guardedFetch,
-    });
-  }
-  return new SSEClientTransport(url, {
+  return new StreamableHTTPClientTransport(url, {
     requestInit,
     fetch: guardedFetch,
   });

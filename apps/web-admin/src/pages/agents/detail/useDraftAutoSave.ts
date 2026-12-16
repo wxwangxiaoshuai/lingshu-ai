@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  AgentBuiltinToolCode,
-  AgentPresetVersionDto,
-  HarnessRunPolicyInput,
-  HitlLevel,
+import {
+  DEFAULT_AGENT_CONNECTOR_POLICY,
+  DEFAULT_AGENT_KB_POLICY,
+  type AgentBuiltinToolCode,
+  type AgentConnectorPolicy,
+  type AgentKbPolicy,
+  type AgentPresetVersionDto,
+  type AgentProfileGuide,
+  type HarnessRunPolicyInput,
+  type HitlLevel,
 } from '@lingshu/shared';
 import { adminCapabilityApi } from '../../../api/capability-api';
 
@@ -11,7 +16,10 @@ export interface EditableVersionFormState {
   readonly systemPrompt: string;
   readonly modelProfileKey: string;
   readonly allowedTools: readonly AgentBuiltinToolCode[];
-  readonly allowExternalConnectors: boolean;
+  readonly featuredSkillCodes: readonly string[] | null;
+  readonly connectorPolicy: AgentConnectorPolicy;
+  readonly kbPolicy: AgentKbPolicy;
+  readonly profileGuide: AgentProfileGuide | null;
   readonly delegateTargetCodes: readonly string[] | null;
   readonly handoffTargetCodes: readonly string[] | null;
   readonly boundSkillCodes: readonly string[] | null;
@@ -25,7 +33,10 @@ export function versionToFormState(ver: AgentPresetVersionDto): EditableVersionF
     systemPrompt: ver.systemPrompt,
     modelProfileKey: ver.modelProfileKey,
     allowedTools: ver.allowedTools as readonly AgentBuiltinToolCode[],
-    allowExternalConnectors: ver.allowExternalConnectors,
+    featuredSkillCodes: ver.featuredSkillCodes ?? null,
+    connectorPolicy: ver.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
+    kbPolicy: ver.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
+    profileGuide: ver.profileGuide ?? null,
     delegateTargetCodes: ver.delegateTargetCodes ?? null,
     handoffTargetCodes: ver.handoffTargetCodes ?? null,
     boundSkillCodes: ver.boundSkillCodes ?? null,

@@ -309,6 +309,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     capabilityProvider: runtimeBridge.capabilityProvider,
     presetResolver,
     skillCatalog,
+    kbSearchPort: opts.kbSearchPort,
     memorySlot,
     tenantProfile,
     tempHireGate,

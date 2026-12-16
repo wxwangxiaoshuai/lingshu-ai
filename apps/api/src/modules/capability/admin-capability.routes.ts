@@ -1,4 +1,5 @@
 import { optionalAssetIcon } from '@lingshu/shared';
+import { parseCurlCommand, parseOpenApiSpec } from '@lingshu/capability-hub';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -6,6 +7,7 @@ import {
   AppError,
   ConnectorAuthScopeSchema,
   ConnectorAuthTypeSchema,
+  ConnectorCapabilityCategorySchema,
   ConnectorIdSchema,
   ConnectorSlugSchema,
   ConnectorStatusSchema,
@@ -41,7 +43,7 @@ const CreatePlatformConnectorSchema = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(300).optional(),
   icon: optionalAssetIcon(256),
-  category: z.string().trim().max(40).optional(),
+  category: ConnectorCapabilityCategorySchema.optional(),
   transportType: ConnectorTransportTypeSchema,
   endpointConfig: z.record(z.unknown()).default({}),
   authScope: ConnectorAuthScopeSchema.default('NONE'),
@@ -55,7 +57,7 @@ const UpdatePlatformConnectorSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(300).optional(),
   icon: optionalAssetIcon(256),
-  category: z.string().trim().max(40).optional(),
+  category: ConnectorCapabilityCategorySchema.optional(),
   endpointConfig: z.record(z.unknown()).optional(),
   authScope: ConnectorAuthScopeSchema.optional(),
   authType: ConnectorAuthTypeSchema.optional(),
@@ -102,6 +104,34 @@ export function registerAdminCapabilityRoutes(
     return reply.code(201).send(ApiResult.ok(data, req.traceId));
   });
 
+  // 管理端 HTTP 接口桥接解析（支持 cURL 与 OpenAPI 3.x JSON，与商家端共享同一解析器）
+  app.post('/connectors/parse-http', { preHandler: [writeAuth] }, async (req, reply) => {
+    const body = parseOrThrow(
+      z
+        .object({
+          mode: z.enum(['curl', 'openapi']),
+          curl: z.string().trim().min(1).optional(),
+          openApiSpec: z.unknown().optional(),
+        })
+        .superRefine((val, ctx) => {
+          if (val.mode === 'curl' && !val.curl) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['curl'], message: '请提供 cURL 命令内容' });
+          }
+          if (val.mode === 'openapi' && val.openApiSpec === undefined) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['openApiSpec'],
+              message: '请提供 OpenAPI JSON 文档',
+            });
+          }
+        }),
+      req.body ?? {},
+    );
+    const tools =
+      body.mode === 'curl' ? [parseCurlCommand(body.curl!)] : parseOpenApiSpec(body.openApiSpec);
+    return reply.code(200).send(ApiResult.ok({ tools }, req.traceId));
+  });
+
   // 管理端同域 OAuth 2.1 回调（强校验管理端 ls_sid 登录态）
   app.get('/connectors/oauth/callback', { preHandler: [writeAuth] }, async (req, reply) => {
     const query = parseOrThrow(
@@ -115,6 +145,15 @@ export function registerAdminCapabilityRoutes(
       code: query.code,
       error: query.error,
     });
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/connectors/:id/references', { preHandler: [readAuth] }, async (req, reply) => {
+    const { id } = parseOrThrow(z.object({ id: ConnectorIdSchema }), req.params);
+    const data = await deps.capability.connectorService.getPlatformConnectorReferences(
+      asPlatformCtx(req.tenantContext!),
+      id,
+    );
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 

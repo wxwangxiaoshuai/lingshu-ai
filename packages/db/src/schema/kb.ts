@@ -10,6 +10,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   KbAssetMediaType,
+  KbBizScopeCategory,
   KbChunkType,
   KbDocumentStatus,
   KbMetadata,
@@ -20,6 +21,7 @@ import type {
   KbSourceChannel,
   KbSourceType,
   KbStatus,
+  TenantIndustry,
 } from '@lingshu/shared';
 
 const tsvectorColumn = customType<{ data: string; driverData: string }>({
@@ -53,7 +55,8 @@ export const knowledgeBases = pgTable('knowledge_bases', {
   description: text('description'),
   scope: text('scope').$type<KbScope>().notNull().default('TENANT_GLOBAL'),
   icon: text('icon'),
-  bizScope: text('biz_scope'),
+  industry: text('industry').$type<TenantIndustry | null>(),
+  bizScope: text('biz_scope').$type<KbBizScopeCategory>().notNull().default('general'),
   status: text('status').$type<KbStatus>().notNull().default('ACTIVE'),
   metadataJson: jsonb('metadata_json').$type<KbMetadata>().notNull().default({}),
   embeddingModelKey: text('embedding_model_key').notNull().default('embedding.default'),

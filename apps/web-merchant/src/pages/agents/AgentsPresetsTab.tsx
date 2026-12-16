@@ -1,15 +1,31 @@
-import type { ConnectorDto, MerchantAgentTeamItemDto } from '@lingshu/shared';
+import {
+  AGENT_ROLE_CATEGORY_LABELS,
+  MERCHANT_FILTERABLE_AGENT_ROLE_CATEGORIES,
+  type AgentDossierDto,
+  type AgentRoleCategory,
+  type ConnectorDto,
+  type DossierConnectorItemDto,
+  type DossierProgressiveTrustItemDto,
+  type FeaturedSkillCardDto,
+  type MerchantAgentTeamItemDto,
+  type StoreId,
+} from '@lingshu/shared';
 import {
   AgentCollabStage,
+  AgentDossierModal,
   AgentTeamBoard,
   AgentTeamCard,
+  AlertDialog,
+  Button,
   EmptyState,
-  Tag,
-  type AgentCollabStep,
+  SegmentedControl,
+  TextInput,
+  toast,
 } from '@lingshu/ui';
 import { Bot } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import type { AgentSkillItemDto } from '../../api/agent-api';
+import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
 import { resolveTeamCardAction } from './team-card-rules';
 
 interface AgentsPresetsTabProps {
@@ -17,51 +33,74 @@ interface AgentsPresetsTabProps {
   readonly skills: readonly AgentSkillItemDto[];
   readonly connectors: readonly ConnectorDto[];
   readonly canViewBilling: boolean;
+  readonly onJumpConnector?: (connectorId: string) => void;
+  readonly onRefresh?: () => void;
 }
 
-const DEFAULT_COLLAB_STEPS: readonly AgentCollabStep[] = [
-  {
-    id: 'assign',
-    label: '分工',
-    activeRole: 'orchestrator',
-    headline: '总管家明确活动目标，把门店特色和活动时间交给获客官。',
-    deliverable: '门店特色、时间与到店目标',
-  },
-  {
-    id: 'draft',
-    label: '撰写',
-    activeRole: 'acquisition',
-    headline: '获客官写好邀约文案，交给法务官检查宣传用语。',
-    deliverable: '活动邀约初稿',
-  },
-  {
-    id: 'review',
-    label: '审校',
-    activeRole: 'legal',
-    headline: '法务官标出有风险的表述，把修改建议交回总管家。',
-    deliverable: '有风险的表述和替换建议',
-  },
-  {
-    id: 'summary',
-    label: '汇总',
-    activeRole: 'orchestrator',
-    headline: '总管家汇总文案和修改建议，等你确认。',
-    deliverable: '交还商家确认的文案',
-  },
-];
+type RoleFilterValue = 'ALL' | AgentRoleCategory;
 
-function isConnectorReady(c: ConnectorDto): boolean {
-  return (
-    c.status === 'ACTIVE' &&
-    c.installedEnabled &&
-    (c.authScope === 'NONE' || c.credentialStatus === 'CONFIGURED')
-  );
-}
-
-/** 商家端「数字员工」Tab：100% 由后端团队名录驱动，总管家为主入口，专项员工按声明式模式分流 */
-export function AgentsPresetsTab({ presets, connectors, canViewBilling }: AgentsPresetsTabProps) {
+/** 商家端「数字员工」Tab：总管家 Hero + 职责筛选/搜索 + Top 3 招式卡片 + 4 Tab 真数据职业档案弹窗 */
+export function AgentsPresetsTab({
+  presets,
+  canViewBilling,
+  onJumpConnector,
+  onRefresh,
+}: AgentsPresetsTabProps) {
   const navigate = useNavigate();
-  const readyConnectors = connectors.filter(isConnectorReady);
+  const [roleFilter, setRoleFilter] = useState<RoleFilterValue>('ALL');
+  const [keyword, setKeyword] = useState('');
+
+  const [dossierOpen, setDossierOpen] = useState(false);
+  const [dossierAgentCode, setDossierAgentCode] = useState<string | null>(null);
+  const [dossier, setDossier] = useState<AgentDossierDto | null>(null);
+  const [dossierLoading, setDossierLoading] = useState(false);
+  const [dossierError, setDossierError] = useState<string | null>(null);
+
+  const [revokingTarget, setRevokingTarget] = useState<{
+    readonly item: DossierProgressiveTrustItemDto;
+    readonly agentCode: string;
+  } | null>(null);
+  const [revokingBusy, setRevokingBusy] = useState(false);
+
+  const loadDossier = useCallback(async (agentCode: string) => {
+    setDossierLoading(true);
+    setDossierError(null);
+    try {
+      const data = await merchantAgentApi.getPresetDossier(agentCode);
+      setDossier(data);
+    } catch (err) {
+      setDossierError(err instanceof Error ? err.message : '加载数字员工职业档案失败');
+    } finally {
+      setDossierLoading(false);
+    }
+  }, []);
+
+  const openDossier = useCallback(
+    (agentCode: string) => {
+      setDossierAgentCode(agentCode);
+      setDossier(null);
+      setDossierOpen(true);
+      void loadDossier(agentCode);
+    },
+    [loadDossier],
+  );
+
+  const orchestrator = presets.find((a) => a.interactionMode === 'orchestrator_hub') ?? null;
+  const specialistAgents = useMemo(
+    () => (orchestrator ? presets.filter((a) => a.agentCode !== orchestrator.agentCode) : presets),
+    [orchestrator, presets],
+  );
+
+  const filteredSpecialists = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    return specialistAgents.filter((agent) => {
+      if (roleFilter !== 'ALL' && agent.roleCategory !== roleFilter) return false;
+      if (!kw) return true;
+      const inName = agent.name.toLowerCase().includes(kw) || agent.description.toLowerCase().includes(kw);
+      const inSkill = (agent.featuredSkills ?? []).some((s) => s.title.toLowerCase().includes(kw));
+      return inName || inSkill;
+    });
+  }, [specialistAgents, roleFilter, keyword]);
 
   if (presets.length === 0) {
     return (
@@ -73,15 +112,81 @@ export function AgentsPresetsTab({ presets, connectors, canViewBilling }: Agents
     );
   }
 
-  const orchestrator = presets.find((a) => a.interactionMode === 'orchestrator_hub') ?? null;
-  const specialistAgents = orchestrator
-    ? presets.filter((a) => a.agentCode !== orchestrator.agentCode)
-    : presets;
   const allIncluded =
     specialistAgents.length > 0 && specialistAgents.every((a) => a.accessDecision === 'INCLUDED');
 
+  const filterOptions: Array<{ readonly value: RoleFilterValue; readonly label: string }> = [
+    { value: 'ALL', label: `全部 (${specialistAgents.length})` },
+    ...MERCHANT_FILTERABLE_AGENT_ROLE_CATEGORIES.map((cat) => {
+      const count = specialistAgents.filter((a) => a.roleCategory === cat).length;
+      return { value: cat as RoleFilterValue, label: `${AGENT_ROLE_CATEGORY_LABELS[cat]} (${count})` };
+    }),
+  ];
+
+  const handleTrySkill = (skill: FeaturedSkillCardDto) => {
+    setDossierOpen(false);
+    void navigate('/workbench', {
+      state: {
+        prefillPrompt: skill.starterPrompt || `请使用「${skill.title}」帮我完成这项任务：`,
+        prefillSkillCodes: [skill.skillCode],
+      },
+    });
+  };
+
+  const handleDossierPrimaryAction = (data: AgentDossierDto) => {
+    setDossierOpen(false);
+    if (data.header.isOrchestrator) {
+      void navigate('/workbench');
+      return;
+    }
+    if (data.header.interactionMode === 'dedicated_workspace' && data.header.workspaceEntry) {
+      void navigate(data.header.workspaceEntry.routePath);
+      return;
+    }
+    void navigate('/workbench', {
+      state: data.header.delegationPrompt ? { prefillPrompt: data.header.delegationPrompt } : undefined,
+    });
+  };
+
+  const handleSaveKbBinding = async (agentCode: string, boundKbIds: readonly string[]) => {
+    try {
+      await merchantAgentApi.updatePresetBinding(agentCode, { boundKbIds });
+      toast.success(boundKbIds.length > 0 ? '已更新数字员工知识库绑定' : '已恢复平台默认知识库策略');
+      await loadDossier(agentCode);
+      onRefresh?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存知识库绑定失败');
+    }
+  };
+
+  const handleConnectConnector = (connector: DossierConnectorItemDto) => {
+    setDossierOpen(false);
+    onJumpConnector?.(connector.id);
+  };
+
+  const handleConfirmRevokeTrust = async () => {
+    if (!revokingTarget) return;
+    setRevokingBusy(true);
+    try {
+      await merchantAgentApi.setProgressiveTrust({
+        storeId: (revokingTarget.item.storeId as StoreId | null) ?? undefined,
+        agentCode: revokingTarget.agentCode,
+        actionType: revokingTarget.item.actionType,
+        upgradedToAuto: false,
+      });
+      toast.success(`已收回「${revokingTarget.item.actionLabel}」自动信任`);
+      const code = revokingTarget.agentCode;
+      setRevokingTarget(null);
+      await loadDossier(code);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '收回自动信任失败');
+    } finally {
+      setRevokingBusy(false);
+    }
+  };
+
   return (
-    <div>
+    <div className="space-y-6">
       {orchestrator ? (
         <AgentCollabStage
           title={orchestrator.name || 'AI 经营总管家'}
@@ -91,58 +196,135 @@ export function AgentsPresetsTab({ presets, connectors, canViewBilling }: Agents
           availability={orchestrator.accessDecision === 'TEMP_HIRE_ALLOWED' ? 'metered' : 'ready'}
           primaryActionLabel="进入工作台"
           onPrimaryAction={() => void navigate('/workbench')}
-          steps={DEFAULT_COLLAB_STEPS}
+          secondaryActionLabel="查看档案"
+          onSecondaryAction={() => openDossier(orchestrator.agentCode)}
+          paused={dossierOpen}
         />
       ) : null}
 
       {specialistAgents.length > 0 ? (
-        <AgentTeamBoard subtitle={allIncluded ? '已包含在当前套餐' : undefined}>
-          {specialistAgents.map((agent) => {
-            const spec = resolveTeamCardAction(agent, canViewBilling);
-            const handleAction = spec.navigation
-              ? () => {
-                  const nav = spec.navigation!;
-                  if (nav.type === 'workbench_prefill') {
-                    void navigate('/workbench', {
-                      state: nav.prompt ? { prefillPrompt: nav.prompt } : undefined,
-                    });
-                  } else {
-                    void navigate(nav.path);
-                  }
-                }
-              : undefined;
-
-            return (
-              <AgentTeamCard
-                key={agent.agentCode}
-                roleCode={agent.agentCode}
-                icon={agent.icon}
-                name={agent.name || '数字员工'}
-                description={agent.description || '协助处理日常经营与获客任务。'}
-                availability={spec.availability}
-                actionLabel={spec.actionLabel}
-                actionAriaLabel={spec.actionAriaLabel}
-                onAction={handleAction}
-                staticHint={'staticHint' in spec ? spec.staticHint : undefined}
-                extra={
-                  readyConnectors.length > 0 ? (
-                    <>
-                      {readyConnectors.slice(0, 3).map((c) => (
-                        <Tag key={c.id} tone="gray">
-                          {c.name}
-                        </Tag>
-                      ))}
-                      {readyConnectors.length > 3 ? (
-                        <Tag tone="gray">+{readyConnectors.length - 3}</Tag>
-                      ) : null}
-                    </>
-                  ) : undefined
-                }
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedControl<RoleFilterValue>
+              aria-label="按职责筛选数字员工"
+              variant="catalog"
+              wrap
+              value={roleFilter}
+              onValueChange={setRoleFilter}
+              options={filterOptions}
+            />
+            <div className="w-full sm:w-64">
+              <TextInput
+                name="agentSearch"
+                autoComplete="off"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="搜索员工或招式…"
+                aria-label="搜索员工或招式"
               />
-            );
-          })}
-        </AgentTeamBoard>
+            </div>
+          </div>
+
+          {filteredSpecialists.length === 0 ? (
+            <EmptyState
+              icon={<Bot className="h-6 w-6" aria-hidden="true" />}
+              title="没有找到匹配的数字员工"
+              description="请更换关键词或清除职责筛选查看全部专项员工。"
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setRoleFilter('ALL');
+                    setKeyword('');
+                  }}
+                >
+                  清除筛选
+                </Button>
+              }
+            />
+          ) : (
+            <AgentTeamBoard
+              subtitle={
+                allIncluded
+                  ? `共 ${filteredSpecialists.length} 位专项员工 · 已包含在当前套餐`
+                  : `共 ${filteredSpecialists.length} 位专项员工`
+              }
+            >
+              {filteredSpecialists.map((agent, idx) => {
+                const spec = resolveTeamCardAction(agent, canViewBilling);
+                const handleAction = spec.navigation
+                  ? () => {
+                      const nav = spec.navigation!;
+                      if (nav.type === 'workbench_prefill') {
+                        void navigate('/workbench', {
+                          state: nav.prompt ? { prefillPrompt: nav.prompt } : undefined,
+                        });
+                      } else {
+                        void navigate(nav.path);
+                      }
+                    }
+                  : undefined;
+
+                return (
+                  <AgentTeamCard
+                    key={agent.agentCode}
+                    roleCode={agent.agentCode}
+                    icon={agent.icon}
+                    name={agent.name || '数字员工'}
+                    roleCategoryLabel={agent.roleCategoryLabel}
+                    description={agent.description || '协助处理日常经营与获客任务。'}
+                    availability={spec.availability}
+                    featuredSkills={agent.featuredSkills}
+                    actionLabel={spec.actionLabel}
+                    actionAriaLabel={spec.actionAriaLabel}
+                    onAction={handleAction}
+                    onInspect={() => openDossier(agent.agentCode)}
+                    staggerIndex={idx}
+                    paused={dossierOpen}
+                    staticHint={'staticHint' in spec ? spec.staticHint : undefined}
+                  />
+                );
+              })}
+            </AgentTeamBoard>
+          )}
+        </div>
       ) : null}
+
+      <AgentDossierModal
+        open={dossierOpen}
+        onOpenChange={setDossierOpen}
+        dossier={dossier}
+        loading={dossierLoading}
+        errorMessage={dossierError}
+        onRetry={dossierAgentCode ? () => void loadDossier(dossierAgentCode) : undefined}
+        onTrySkill={handleTrySkill}
+        onPrimaryAction={handleDossierPrimaryAction}
+        onUpgrade={
+          canViewBilling
+            ? () => {
+                setDossierOpen(false);
+                void navigate('/settings/billing');
+              }
+            : undefined
+        }
+        onSaveKbBinding={handleSaveKbBinding}
+        onConnectConnector={handleConnectConnector}
+        onRevokeTrust={(item, data) => setRevokingTarget({ item, agentCode: data.header.agentCode })}
+        revokingTrustId={revokingBusy ? revokingTarget?.item.id ?? null : null}
+      />
+
+      <AlertDialog
+        open={Boolean(revokingTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRevokingTarget(null);
+        }}
+        title="收回自动信任"
+        description={`收回「${revokingTarget?.item.actionLabel ?? ''}」的自动执行信任后，后续触发该操作将恢复为您审批确认。`}
+        confirmLabel="确认收回"
+        loading={revokingBusy}
+        onConfirm={() => void handleConfirmRevokeTrust()}
+      />
     </div>
   );
 }

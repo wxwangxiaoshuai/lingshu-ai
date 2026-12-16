@@ -88,6 +88,12 @@ export function registerMerchantKbRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
+  app.get('/kb/:kbId/references', { preHandler: [manageRead] }, async (req) => {
+    const { kbId } = z.object({ kbId: KbIdSchema }).parse(req.params);
+    const data = await deps.managementService.getMerchantKbReferences(req.tenantContext!, kbId);
+    return ApiResult.ok(data, req.traceId);
+  });
+
   app.get('/kb/:kbId', { preHandler: [authRead] }, async (req) => {
     const { kbId } = z.object({ kbId: KbIdSchema }).parse(req.params);
     const data = await deps.managementService.getKbDetail(req.tenantContext!, kbId);

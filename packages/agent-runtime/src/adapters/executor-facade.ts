@@ -2,7 +2,14 @@ import { Readable } from 'node:stream';
 import type { Redis } from 'ioredis';
 import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
-import { agentRunRepository, fileParseCacheRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import {
+  agentRunRepository,
+  fileParseCacheRepository,
+  tenantAgentBindingRepository,
+  withTenantTransaction,
+  type LingShuDb,
+} from '@lingshu/db';
+import type { KbSearchPort } from '@lingshu/kb';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import type { Logger, MaterializeProgressItem } from '@lingshu/shared';
 import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js';
@@ -25,6 +32,7 @@ import type {
   MemorySlotPort,
   PresetResolverPort,
   SkillCatalogPort,
+  TenantAgentBindingPort,
   TenantProfilePort,
   ToolAuthGatePort,
   ToolBillingGatePort,
@@ -111,6 +119,8 @@ export interface AgentRunExecutorDeps {
   readonly capabilityProvider?: CapabilityProviderPort;
   readonly presetResolver?: PresetResolverPort;
   readonly skillCatalog?: SkillCatalogPort;
+  readonly kbSearchPort?: KbSearchPort;
+  readonly tenantAgentBindingPort?: TenantAgentBindingPort;
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
   readonly tempHireGate?: TempHireGatePort;
@@ -126,6 +136,19 @@ export interface AgentRunExecutorDeps {
 export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
   const llmPort = createModelRuntimeLlmAdapter(deps.modelRuntime);
   const tenantProfile = deps.tenantProfile ?? createPgTenantProfileAdapter({ db: deps.db, logger: deps.logger });
+  const tenantAgentBindingPort: TenantAgentBindingPort = deps.tenantAgentBindingPort ?? {
+    async findByAgentCode(tenantId, agentCode) {
+      const row = await withTenantTransaction(deps.db, tenantId, (tx) =>
+        tenantAgentBindingRepository.findByAgentCode(tx, tenantId, agentCode),
+      );
+      if (!row) return null;
+      return {
+        boundKbIds: row.boundKbIds ?? [],
+        assignedSkillCodes: row.assignedSkillCodes ?? [],
+        pinnedSkillCodes: row.pinnedSkillCodes ?? [],
+      };
+    },
+  };
   const inputMaterializer = createInputMaterializer({
     db: deps.db,
     redis: deps.redis,
@@ -219,6 +242,8 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
     createStreamSink,
     presetResolver: deps.presetResolver,
     skillCatalog: deps.skillCatalog,
+    kbSearchPort: deps.kbSearchPort,
+    tenantAgentBindingPort,
     memorySlot: deps.memorySlot,
     tenantProfile,
     tempHireGate: deps.tempHireGate,

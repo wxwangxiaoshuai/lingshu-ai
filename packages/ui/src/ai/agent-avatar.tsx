@@ -13,6 +13,10 @@ export interface AgentAvatarProps {
   readonly icon?: string | null;
   readonly size?: 'sm' | 'md' | 'lg' | 'card' | 'chat';
   readonly animated?: boolean;
+  readonly staggerIndex?: number;
+  readonly lifted?: boolean;
+  readonly wakeToken?: number;
+  readonly paused?: boolean;
   readonly decorative?: boolean;
   readonly className?: string;
 }
@@ -47,6 +51,10 @@ export function AgentAvatar({
   icon,
   size = 'md',
   animated = false,
+  staggerIndex,
+  lifted,
+  wakeToken,
+  paused,
   decorative = true,
   className,
 }: AgentAvatarProps) {
@@ -57,6 +65,10 @@ export function AgentAvatar({
         roleCode={mechaRole}
         size={size}
         animated={animated}
+        staggerIndex={staggerIndex}
+        lifted={lifted}
+        wakeToken={wakeToken}
+        paused={paused}
         decorative={decorative}
         className={className}
       />
@@ -81,6 +93,10 @@ export function AgentAvatar({
       roleCode={roleCode}
       size={size}
       animated={animated}
+      staggerIndex={staggerIndex}
+      lifted={lifted}
+      wakeToken={wakeToken}
+      paused={paused}
       decorative={decorative}
       className={className}
     />

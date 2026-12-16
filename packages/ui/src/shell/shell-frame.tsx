@@ -16,6 +16,8 @@ export interface ShellFrameProps {
 /** 商家端渐变底板 + 纯白圆角画布 / 管理端冷灰蓝平铺底板 */
 export function ShellFrame(props: ShellFrameProps) {
   const isMerchant = props.variant === 'merchant';
+  // 沉浸式工作台横幅浮在画布上，避免把首屏输入区往下挤；普通页（企业设置等）横幅占一行，避免盖住页签
+  const floatBanner = props.canvasMode === 'immersive';
   const main = (
     <main
       id="main-content"
@@ -46,11 +48,13 @@ export function ShellFrame(props: ShellFrameProps) {
                 : 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
             }
           >
-            {/* 横幅浮在画布最上层，不进入文档流，避免把页面内容整体下推 */}
-            {props.topBanner ? (
+            {props.topBanner && floatBanner ? (
               <div className="pointer-events-none absolute inset-x-0 top-0 z-30 [&_[role=alert]]:pointer-events-auto [&_[role=status]]:pointer-events-auto">
                 {props.topBanner}
               </div>
+            ) : null}
+            {props.topBanner && !floatBanner ? (
+              <div className="shrink-0">{props.topBanner}</div>
             ) : null}
             {main}
           </div>
