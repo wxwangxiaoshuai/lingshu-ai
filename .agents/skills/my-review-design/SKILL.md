@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-review-design/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)按级独立反证设计。缺契约时报告缺口，不假定满足。
+
 # 评审技术方案
 
 默认采用 MVP 思维，判断方案能否以最少必要复杂度完成当前可用、可验收的业务闭环。主动识别过度设计与高代价错误，按变更规模和实际风险选择审查深度。

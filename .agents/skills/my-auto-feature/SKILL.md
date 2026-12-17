@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)复核风险并调度独立评审。缺契约时报告缺口，不假定满足。
+
 针对本次需求，默认按完整流程编排：my-create-feature → my-create-prd → my-create-design → my-review-design（安排方案修复并复评）→ my-create-test-plan → my-implement-code → my-review-code（安排代码修复并复评）→ 实际验收。新 Feature 默认使用注册表 default（standard）。复用已存在且仍有效的产物，不重复执行已经满足的工作。
 
 先读取当前作用域 my-create-feature 的 `references/stage-contracts.md`、`references/FEATURE_PROFILES.json` 和实际 Skill、项目规则、已有 Feature。Skill 负责单阶段产物，当前 Skill / 主 Agent 负责选择输入和模板、调度、修复复评、阶段状态与最终判断。有效需求来源与 AC 保持唯一；无 PRD 的充分输入可支持直接设计，但完整流程的默认 PRD 阶段仍保留。用户明确指定 simple 或允许裁剪时据实际需要调整阶段；显式完整 SDD 不被自动裁剪，单阶段或仅探索授权停在其范围。

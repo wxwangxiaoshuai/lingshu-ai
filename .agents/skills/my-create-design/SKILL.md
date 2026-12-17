@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-create-design/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)列明复用、失败状态与恢复证据。缺契约时报告缺口，不假定满足。
+
 # 技术方案
 
 把已明确的产品行为转成可实施、可验证的设计与文件级任务。默认采用 MVP 思维：以最少必要复杂度完成当前可用、可验收的业务闭环，优先复用项目已有能力。

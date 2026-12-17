@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-create-feature/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](references/risk-review.md)登记风险依据。缺契约时报告缺口，不假定满足。
+
 # 脚本初始化 Feature
 
 确认需求与输入，通过 [初始化脚本](scripts/init-feature.mjs) 一次完成 Feature 创建、素材归档、索引登记和校验。

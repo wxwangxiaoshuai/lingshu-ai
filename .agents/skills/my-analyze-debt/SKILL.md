@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-analyze-debt/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 时，按项目入口核对历史案例复发与防复发缺口，保持独立分析，不启动修复或评审。
+
 # 分析技术债
 
 以持续成本机制判断债务：说明下一次什么变化，会让谁额外理解、修改、验证或协调。结论要有可定位的证据、成立条件和反例检查；风格、文件大小、相似度和 AI 生成身份仅可作为调查线索。

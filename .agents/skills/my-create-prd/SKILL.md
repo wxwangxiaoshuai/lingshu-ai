@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-create-prd/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)关联业务不变量与 AC 反例。缺契约时报告缺口，不假定满足。
+
 # 编写产品规格
 
 基于 Feature 上下文与现有产品行为，生成可评审、可指导研发的 PRD。内容结构按 Profile 和实际模板选择，交互与原型细则按需读取引用。

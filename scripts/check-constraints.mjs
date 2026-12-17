@@ -11,6 +11,7 @@
  * 7. 代码命名去外部品牌化（严禁在源码标识符/注释中使用 Feishu/Lark/ChatGPT/Notion 等第三方设计参考品牌）
  */
 import fs from 'node:fs';
+import { runGovernance } from './constraints/governance.mjs';
 import path from 'node:path';
 import { runTenantIsolationGate } from './constraints/tenant-isolation-rules.mjs';
 
@@ -337,6 +338,8 @@ for (const dir of ['apps', 'packages']) {
     }
   }
 }
+
+errors.push(...runGovernance(ROOT, tsFiles));
 
 if (errors.length > 0) {
   process.stderr.write(`L3 工程约束门禁未通过（共 ${errors.length} 项）：\n` + errors.map((e) => `  - ${e}`).join('\n') + '\n');

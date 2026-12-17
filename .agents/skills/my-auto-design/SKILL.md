@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)复核风险并调度独立评审。缺契约时报告缺口，不假定满足。
+
 针对已明确的需求，默认编排 my-create-design（已有有效方案则复用）→ my-review-design（安排方案修复并复评）→ my-implement-code → my-review-code（安排代码修复并复评）→ 实际验收。存在业务测试缺口时由当前编排者安排 my-create-test-plan，遵守其内部独立委派约定并回收结果。
 
 先读取当前作用域 my-create-feature 的 `references/stage-contracts.md`、`references/FEATURE_PROFILES.json`、实际 Skill、项目规则及有效上下文。有 PRD 用 PRD；无 PRD 但目标、范围、行为、可判定 AC 和约束充分时直接设计，持久化来源与 AC。不足时安排产品规格梳理或回传关键业务问题；不补占位 PRD。仅请求方案时停在方案；显式完整 SDD 则补足所要求阶段。

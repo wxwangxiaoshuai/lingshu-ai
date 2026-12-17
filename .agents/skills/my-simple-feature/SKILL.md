@@ -8,6 +8,8 @@ metadata:
 disable-model-invocation: true
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)按实际风险补齐评审，简版不降级。缺契约时报告缺口，不假定满足。
+
 针对本次需求，使用原子 Skill 组合完成已授权范围，默认新 Feature 为 simple。先读取当前作用域 my-create-feature 的 `references/stage-contracts.md` 与 `references/FEATURE_PROFILES.json`、项目规则和已有上下文；其他能力也从同作用域读取。缺资源明确返回受影响阶段及路径，不借另一作用域或占位文档补缺。
 
 依据风险、复杂度和输入充分性，用一句话说明阶段选择，并在实际 Feature 的 BRIEF 留下简短理由、有效需求/AC 来源和实际状态：

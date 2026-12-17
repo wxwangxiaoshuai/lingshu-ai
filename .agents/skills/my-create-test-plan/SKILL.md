@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-create-test-plan/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)覆盖容量边界、故障恢复与清理。缺契约时报告缺口，不假定满足。
+
 # 编写业务测试计划
 
 从用户或系统调用方的视角，明确如何验证本次业务结果。按需求成熟度和已有测试覆盖，生成供人或 AI 执行的用例；同一 Feature 可在需求、开发、提测和变更后重复调用。

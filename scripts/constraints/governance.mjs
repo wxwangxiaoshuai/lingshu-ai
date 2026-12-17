@@ -1,0 +1,164 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import ts from 'typescript';
+
+const rules = {
+  T3: '禁止断言事务品牌，请从对应事务工厂获取',
+  T4: '租户仓储参数 tenantId 必填，跨租户请拆分 *Platform + PlatformTx',
+  S1: '禁止清空 Redis 库，请按本次运行的唯一标识回收键',
+  S2: '禁止新增内存中间件替身，请使用真实中间件',
+  Q2: '禁止在原幂等键上递归追加延迟后缀，请分离业务身份与投递身份',
+  P1: '确认限量查询是否需要稳定遍历全部记录',
+  P2: '循环等待 I/O 请核对批量能力或有界规模',
+  R1: '检查空异常处理的降级依据、可观测性及恢复路径',
+  C1: '核实查询缓存的身份隔离与失效边界',
+  C2: '确认响应契约是否已在共享包定义',
+  B1: '确认读价异常不会回退到硬编码积分继续扣费',
+  B2: '确认金额或积分运算满足整数精度约束',
+  Q1: '核实队列幂等键的租户、任务作用域及重放语义',
+};
+
+function nameOf(expr) {
+  if (ts.isElementAccessExpression(expr)) return expr.argumentExpression?.text;
+  return expr.name?.text ?? expr.text;
+}
+
+function enclosingName(node) {
+  for (let p = node.parent; p; p = p.parent) {
+    if (ts.isFunctionLike(p) && p.name) return p.name.getText();
+    if (ts.isVariableDeclaration(p)) return p.name.getText();
+  }
+  return '<module>';
+}
+
+function directRules(node, file, emit) {
+  if (ts.isCallExpression(node)) {
+    const fn = nameOf(node.expression);
+    const first = node.arguments[0];
+    const raw = fn === 'sendCommand' && first && ts.isArrayLiteralExpression(first) ? first.elements[0] : first;
+    const command = ['call', 'sendCommand'].includes(fn) ? raw?.text : fn;
+    if (/^flush(db|all)$/i.test(command)) emit('S1', command);
+  }
+  const name = ts.isCallExpression(node) || ts.isNewExpression(node) ? nameOf(node.expression) : node.name?.text;
+  if (/^(?:create|make|build)?InMemory\w*(?:Store|Session|Lock|Redis|Queue|Database|CreditGate|Throttle)/.test(name)
+    && (ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)
+      || ts.isCallExpression(node) || ts.isNewExpression(node))) emit('S2', name);
+  if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
+    const target = node.type.getText().split('.').at(-1);
+    const factory = target === 'TenantTx' ? 'withTenantTransaction' : 'withPlatformAdminTransaction';
+    const allowed = file === 'packages/db/src/client.ts' && enclosingName(node) === factory
+      && node.expression.getText() === 'rawTx';
+    if (['TenantTx', 'PlatformTx'].includes(target) && !allowed) {
+      emit('T3', target + ':' + node.expression.getText().replace(/\s/g, ''));
+    }
+  }
+  if (file.startsWith('packages/db/src/repositories/') && ts.isParameter(node)
+    && node.name.getText() === 'tenantId' && (node.questionToken || node.initializer)
+    && !(node.parent.name?.getText().endsWith('Platform')
+      && node.parent.parameters.some(param => param.type?.getText().split('.').at(-1) === 'PlatformTx'))) emit('T4', 'tenantId');
+  if (ts.isPropertyAssignment(node) && name === 'idempotencyKey' && ts.isTemplateExpression(node.initializer)
+    && node.initializer.templateSpans.some(span =>
+      nameOf(span.expression) === 'idempotencyKey' && span.literal.text.startsWith(':delay:'))) {
+    emit('Q2', 'delay');
+  }
+}
+
+// 语义线索只提示，不以匹配次数判定业务违规。
+function hints(node, file, emit) {
+  if (ts.isCallExpression(node)) {
+    const fn = nameOf(node.expression);
+    if (fn === 'limit' && /job|sweep|maintenance|handler/i.test(file)) emit('P1');
+    if (fn === 'enqueue') emit('Q1');
+    if (fn === 'catch' && /(?:price|meter|points)/i.test(node.expression.getText())
+      && /=>\s*\d/.test(node.arguments[0]?.getText() ?? '')) emit('B1');
+    if (fn === 'catch' && node.arguments[0]?.body?.statements?.length === 0) emit('R1');
+  }
+  if (ts.isCatchClause(node) && !node.block.statements.length) emit('R1');
+  if (ts.isAwaitExpression(node)) {
+    for (let p = node.parent; p && !ts.isFunctionLike(p); p = p.parent) {
+      if (ts.isIterationStatement(p, false)) return emit('P2');
+    }
+  }
+  if (ts.isPropertyAssignment(node) && node.name.getText() === 'queryKey'
+    && !/tenant|session|storeId|userId/i.test(node.initializer.getText())) emit('C1');
+  if ((ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node))
+    && file.startsWith('apps/') && /^Api(Success|Error|Result)/.test(node.name.text)) emit('C2');
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.SlashToken
+    && /(?:\b(?:amount|points|micros|cents)|Amount|Points|Micros|Cents)\b/.test(node.getText())) emit('B2');
+}
+
+export function inspect(file, content) {
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
+  const issues = [];
+  function visit(node) {
+    const emit = (code, identity) => {
+      const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+      const key = identity && [file, code, enclosingName(node), identity].join('|');
+      issues.push({ key, line, message: '[' + code + '] ' + file + ':' + line + ' ' + rules[code] });
+    };
+    directRules(node, file, emit);
+    if (!/\.test\.|\.spec\.|\/test\//.test(file)) hints(node, file, emit);
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return issues;
+}
+
+// 存量按文件、作用域、规则及操作分别计数，删除旧命中不能抵扣异地新增。
+export function ratchet(issues, baseline) {
+  const remaining = new Map(Object.entries(baseline));
+  const errors = [];
+  for (const issue of issues) {
+    if (!issue.key) continue;
+    const available = remaining.get(issue.key) ?? 0;
+    if (available > 0) remaining.set(issue.key, available - 1);
+    else errors.push(issue.message);
+  }
+  const stale = [...remaining].filter(([, count]) => count > 0).map(([key]) => key);
+  return { errors, stale };
+}
+
+function changedLines(root) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 ** 2 });
+  const changes = new Map();
+  try {
+    for (const file of git('ls-files', '-oz', '--exclude-standard', '--', 'apps', 'packages').split('\0')) {
+      if (file) changes.set(file, [[1, Infinity]]);
+    }
+    let file;
+    // 合并请求可通过 SHA 指定对比基点，本地默认仅提示工作区变化。
+    const base = process.env.GOVERNANCE_BASE_SHA ?? 'HEAD';
+    if (base !== 'HEAD' && !/^[a-f0-9]{7,64}$/i.test(base)) throw new Error('无效对比提交');
+    for (const line of git('diff', '--no-ext-diff', '--no-color', '-U0', base, '--', 'apps', 'packages').split('\n')) {
+      if (line.startsWith('+++ b/')) file = line.slice(6);
+      const hunk = /^@@ .*?\+(\d+)(?:,(\d+))? @@/.exec(line);
+      if (!file || !hunk) continue;
+      const start = Number(hunk[1]);
+      if (!changes.has(file)) changes.set(file, []);
+      changes.get(file).push([start, start + Number(hunk[2] ?? 1) - 1]);
+    }
+    return changes;
+  } catch {
+    process.stderr.write('无法获取工作区差异，只执行全量硬约束。\n');
+    return new Map();
+  }
+}
+
+export function runGovernance(root, files) {
+  const baseline = JSON.parse(fs.readFileSync(new URL('./governance-baseline.json', import.meta.url), 'utf8'));
+  const changed = changedLines(root);
+  const hard = [];
+  const notes = new Set();
+  for (const full of files) {
+    const file = path.relative(root, full).split(path.sep).join('/');
+    for (const issue of inspect(file, fs.readFileSync(full, 'utf8'))) {
+      if (issue.key) hard.push(issue);
+      else if (changed.get(file)?.some(([a, b]) => a <= issue.line && issue.line <= b)) notes.add(issue.message);
+    }
+  }
+  const { errors, stale } = ratchet(hard, baseline);
+  for (const key of stale) process.stderr.write('[请收紧历史基线] ' + key + '\n');
+  for (const note of notes) process.stderr.write('[待评审] ' + note + '\n');
+  return errors;
+}

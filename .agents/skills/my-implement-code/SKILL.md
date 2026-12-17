@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-implement-code/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)检查前置评审、复用入口和项目门禁。缺契约时报告缺口，不假定满足。
+
 # 按方案实施代码
 
 - **设计保真**：遵循当前有效设计及必要评审结论。实现细节自主决定，需求、契约或关键设计变更先让用户选择。

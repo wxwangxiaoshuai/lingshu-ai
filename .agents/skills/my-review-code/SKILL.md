@@ -7,6 +7,8 @@ metadata:
   source: "assets/skills/my-review-code/SKILL.md"
 ---
 
+项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)按级独立复核并裁决证据。缺契约时报告缺口，不假定满足。
+
 # 对照契约审查代码
 
 从需求与设计意图建立预期行为，沿真实执行路径审查实现，以证据支持修复、验证和合并决策。按风险与变更规模调整深度，简单变更保持简洁。

@@ -1,0 +1,80 @@
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { inspect, ratchet } from './governance.mjs';
+
+const file = 'apps/api/test/fixture.ts';
+const repo = 'packages/db/src/repositories/example.repo.ts';
+
+test('S1/S2 覆盖测试夹具、可选链、括号访问与清库命令，忽略注释、普通文本及外部模拟', () => {
+  const items = inspect(file, [
+    'await client?.flushdb();',
+    'await redis["flushAll"]();',
+    'await client.call("FLUSHDB");',
+    'const lock = createInMemoryLock();',
+    'class InMemorySessionStore {}',
+    '// redis.flushdb()',
+    'const help = "flushall()"; createMockSmsAdapter();',
+  ].join('\n'));
+  assert.deepEqual(items.map(i => i.line), [1, 2, 3, 4, 5]);
+  assert.ok(items.every(i => i.key));
+});
+
+test('T3/T4 识别双重断言与租户可选参数，保留合法品牌工厂与平台方法', () => {
+  const code = 'function read(tenantId?: TenantId) { return tx as unknown as TenantTx; }';
+  assert.equal(inspect(repo, code).length, 2);
+  assert.equal(inspect(repo, 'const tx = <PlatformTx>raw;').length, 1);
+  assert.deepEqual(inspect('packages/db/src/client.ts', 'function withTenantTransaction(){fn(rawTx as TenantTx)}'), []);
+  assert.deepEqual(inspect(repo, 'function listPlatform(tx: PlatformTx, tenantId?: TenantId) {}'), []);
+});
+
+test('Q2 只拦截在原键上继续追加 delay 的写法', () => {
+  const bad = 'send({idempotencyKey: `${ctx.envelope.idempotencyKey}:delay:${Date.now()}`})';
+  assert.equal(inspect(file, bad).length, 1);
+  assert.deepEqual(inspect(file, bad.replace('.idempotencyKey}', '.documentId}')), []);
+});
+
+test('棘轮不受插入空行影响，新增、同文件换作用域和超量被拒，删除可收紧', () => {
+  const code = 'function clean() { redis.flushdb(); }';
+  const [issue] = inspect(file, code);
+  const baseline = { [issue.key]: 1 };
+  assert.deepEqual(ratchet(inspect(file, '\n' + code), baseline).errors, []);
+  assert.equal(ratchet([issue, issue], baseline).errors.length, 1);
+  assert.equal(ratchet(inspect(file, code.replace('clean', 'other')), baseline).errors.length, 1);
+  assert.equal(ratchet(inspect(repo, code), baseline).errors.length, 1);
+  assert.deepEqual(ratchet([], baseline).stale, [issue.key]);
+});
+
+test('语义提示均不阻断交付', () => {
+  const hints = inspect('apps/api/src/jobs.ts', [
+    'query.limit(100); for(const x of rows) await save(x); try {} catch {}',
+    'const opts = { queryKey: ["user"] }; interface ApiResult {}',
+    'const points = amount / 100; getMeter().catch(() => 50); queue.enqueue();',
+  ].join('\n'));
+  assert.equal(hints.length, 8);
+  assert.deepEqual(ratchet(hints, {}).errors, []);
+});
+
+test('数组清库命令与仅命名为 Platform 的租户方法不能绕过检查', () => {
+  assert.equal(inspect(file, 'redis.sendCommand(["FLUSHALL"]);').length, 1);
+  assert.equal(inspect(repo, 'function listPlatform(tx: TenantTx, tenantId?: TenantId) {}').length, 1);
+});
+
+// 同步后即使装配检查健康，也要核对本项目实际依赖的阶段入口和定制段。
+test('SDD 风险契约、项目 UI 定制与离线双审入口在同步后仍可用', () => {
+  const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+  assert.match(read('.agents/rules/sdd-governance.md'), /risk-review\.md/);
+  assert.match(read('.agents/skills/my-create-feature/references/risk-review.md'), /L4/);
+  for (const stage of ['create-prd', 'create-design', 'review-design', 'implement-code', 'review-code']) {
+    const body = read('.agents/skills/my-' + stage + '/SKILL.md');
+    assert.match(body, /sdd-governance\.md.*risk-review\.md/, stage);
+    const gate = body.split('## 项目 UI 门禁')[1] ?? '';
+    assert.match(gate, /lingshu-ui-ux/, stage);
+    if (stage !== 'review-design') assert.match(gate, /web-design-guidelines/, stage);
+    if (['implement-code', 'review-code'].includes(stage)) assert.match(gate, /command\.md/, stage);
+  }
+  for (const path of ['.agents/skills/lingshu-ui-ux/SKILL.md',
+    '.agents/skills/web-design-guidelines/references/command.md', 'docs/design/lingshu-design-v4.html']) {
+    assert.ok(read(path).length > 0, path);
+  }
+});

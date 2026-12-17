@@ -1,7 +1,7 @@
 # 灵枢 AI（LingShu AI）工程宪章（AGENTS.md）
 
 > 面向 AI Coding 的精简常驻宪章（严格控制体积以节约 Token）。细则按域拆分在 `.agents/rules/` 与 `.agents/skills/`，**仅在处理对应任务时按需读取**。
-> SDD 开发流采用 [`shanggqm/my-ai-infra`](https://github.com/shanggqm/my-ai-infra)（规格与交付记录存放于 `mai-specs/`）。
+> SDD 开发流采用 [`wxwangxiaoshuai/my-ai-infra`](https://github.com/wxwangxiaoshuai/my-ai-infra/tree/codex/sdd-governance)（规格与交付记录存放于 `mai-specs/`）。
 
 ## 1. 项目概览与技术栈
 
@@ -67,6 +67,6 @@ packages/
 | **总技术架构 / 基础协议 / 异常处理** | `docs/system-technical-architecture.md`（可视化图：`docs/system-technical-architecture.html`） |
 | 产品蓝图 / Phase 1 架构 / 计费细则 | `docs/phase1-engineering-architecture.md`、`docs/subscription-billing-design.md` |
 
-> **SDD 技能维护约定**：本项目已在 `.agents/skills/my-*` 嵌入双 UI Skill 门禁。升级前备份本地资产与旧版上游基线，再安装最新稳定版 `npm install --global @easyuseai/my-ai-infra@latest`；在项目根目录依次执行 `mai plan --project . --conflict merge`、`mai sync --project . --conflict merge --yes`、`mai doctor --project .`，禁止 `--conflict replace`。`merge` 保留本地正文并保存上游候选，不自动做语义合并；须对照旧版基线、项目定制与新版候选核对差异，保留双 UI 门禁后再验证，不能仅凭 doctor 健康就认定已吸收上游更新。
+> **SDD 治理**：按 [项目入口](.agents/rules/sdd-governance.md) 分级，L2/L3/L4 评审分别要求 1/2/3 位独立评审者。按变更加载 06–11，核查不变量、故障恢复、规模、上下文失效及复用，重要修复补回归。升级保留双 UI 门禁，仅用 merge。
 >
 > **Feature 结项自动提交约定**：凡将某个 Feature 改为已完成（更新其 `BRIEF.md` 为 `Phase: done` 并移入 `mai-specs/ROADMAP.md` 已完成区）时，自动将当前 Feature 相关全部改动执行本地 `git commit` 提交（不纳入无关未提交文件），**但严禁自动 `git push`**，推送一律由用户手动触发或单独授权。
