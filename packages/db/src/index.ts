@@ -67,3 +67,7 @@ export * from './repositories/refund-quote.repository.js';
 export * from './schema/refund-quote.js';
 export * from './schema/subscription-segments.js';
 export * from './repositories/subscription-segment.repository.js';
+export * from './schema/proactive-routine.js';
+export * from './repositories/proactive-routine.repository.js';
+export * from './repositories/proactive-broadcast.repository.js';
+export * from './repositories/proactive-metrics.repository.js';

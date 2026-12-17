@@ -7,7 +7,16 @@ import type {
   AgentReferenceCheckDto,
   BusinessProfileKey,
   BusinessProfileViewDto,
+  CreateProactiveRoutineInput,
   MemoryTokenBreakdownDto,
+  ProactiveBroadcastItemDto,
+  ProactiveBroadcastItemId,
+  ProactiveBroadcastSummaryDto,
+  ProactiveRoutineDto,
+  ProactiveRoutineId,
+  ProactiveRoutineRunDto,
+  TestRunProactiveRoutineResponseDto,
+  UpdateProactiveRoutineInput,
   AgentSessionDetailDto,
   AgentSessionDto,
   AgentSessionStatus,
@@ -515,5 +524,107 @@ export const merchantAgentApi = {
 
   getHandoffDetail(handoffId: string): Promise<HandoffViewDto> {
     return merchantFetch(`/api/v1/merchant/agent/handoffs/${encodeURIComponent(handoffId)}`);
+  },
+
+  /* ── Feature 946：主动托管与管家播报收件箱 API ─────────────────────────────────── */
+
+  listRoutines(scopeFilter: 'ALL' | 'TEAM' | 'MINE' = 'ALL'): Promise<{
+    readonly items: ProactiveRoutineDto[];
+    readonly isSingleStore: boolean;
+    readonly reachWindow: { readonly startHm: string; readonly endHm: string };
+  }> {
+    return merchantFetch(
+      `/api/v1/merchant/agent/routines?scopeFilter=${encodeURIComponent(scopeFilter)}`,
+    );
+  },
+
+  createRoutine(input: CreateProactiveRoutineInput): Promise<{
+    readonly routine: ProactiveRoutineDto;
+    readonly adjustedQuietHint?: string;
+  }> {
+    return merchantFetch('/api/v1/merchant/agent/routines', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateRoutine(
+    routineId: ProactiveRoutineId,
+    input: UpdateProactiveRoutineInput,
+  ): Promise<{
+    readonly routine: ProactiveRoutineDto;
+    readonly adjustedQuietHint?: string;
+  }> {
+    return merchantFetch(`/api/v1/merchant/agent/routines/${encodeURIComponent(routineId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  pauseRoutine(
+    routineId: ProactiveRoutineId,
+    reason?: string,
+  ): Promise<{ readonly routine: ProactiveRoutineDto }> {
+    return merchantFetch(`/api/v1/merchant/agent/routines/${encodeURIComponent(routineId)}/pause`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    });
+  },
+
+  resumeRoutine(
+    routineId: ProactiveRoutineId,
+  ): Promise<{ readonly routine: ProactiveRoutineDto }> {
+    return merchantFetch(`/api/v1/merchant/agent/routines/${encodeURIComponent(routineId)}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
+
+  testRunRoutine(routineId: ProactiveRoutineId): Promise<TestRunProactiveRoutineResponseDto> {
+    return merchantFetch(
+      `/api/v1/merchant/agent/routines/${encodeURIComponent(routineId)}/test-run`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+
+  deleteRoutine(routineId: ProactiveRoutineId): Promise<{ readonly deleted: boolean }> {
+    return merchantFetch(`/api/v1/merchant/agent/routines/${encodeURIComponent(routineId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  listRoutineRuns(
+    routineId: ProactiveRoutineId,
+    limit = 5,
+  ): Promise<{ readonly items: ProactiveRoutineRunDto[] }> {
+    return merchantFetch(
+      `/api/v1/merchant/agent/routines/${encodeURIComponent(routineId)}/runs?limit=${limit}`,
+    );
+  },
+
+  getBroadcastSummary(): Promise<ProactiveBroadcastSummaryDto> {
+    return merchantFetch('/api/v1/merchant/agent/broadcasts/summary', {
+      skipAuthRedirect: true,
+    });
+  },
+
+  listBroadcasts(opts?: {
+    readonly cursor?: string;
+    readonly limit?: number;
+  }): Promise<{ readonly items: ProactiveBroadcastItemDto[]; readonly nextCursor: string | null }> {
+    const qs = new URLSearchParams();
+    if (opts?.cursor) qs.set('cursor', opts.cursor);
+    if (opts?.limit) qs.set('limit', String(opts.limit));
+    const q = qs.toString();
+    return merchantFetch(`/api/v1/merchant/agent/broadcasts${q ? `?${q}` : ''}`);
+  },
+
+  markBroadcastsRead(
+    upToId?: ProactiveBroadcastItemId,
+  ): Promise<{ readonly markedCount: number }> {
+    return merchantFetch('/api/v1/merchant/agent/broadcasts/mark-read', {
+      method: 'POST',
+      body: JSON.stringify(upToId ? { upToId } : {}),
+    });
   },
 };

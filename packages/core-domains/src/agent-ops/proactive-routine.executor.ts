@@ -1,0 +1,632 @@
+import {
+  proactiveRoutineRepository,
+  subscriptionRepository,
+  tenantRepository,
+  withTenantTransaction,
+  type LingShuDb,
+  type ProactiveRoutineRow,
+  type TenantTx,
+} from '@lingshu/db';
+import type { DistributedLockPort } from '@lingshu/redis';
+import {
+  AppError,
+  PROACTIVE_ROUTINE_LIMITS,
+  formatChinaShortDateTime,
+  type ProactiveBroadcastItemId,
+  type ProactiveBriefProps,
+  type ProactiveRoutineId,
+  type ProactiveRoutineRunId,
+  type TenantContext,
+  type TenantId,
+  type TestRunProactiveRoutineResponseDto,
+  type UserId,
+} from '@lingshu/shared';
+import type { ProactiveBriefAggregator } from './proactive-brief.aggregator.js';
+import type { ProactiveProbeRunner } from './proactive-probe.runner.js';
+import { canManageRoutine, isSubscriptionUsable } from './proactive-routine.policy.js';
+import type {
+  ProactiveCreditQueryPort,
+  ProactiveRoutineService,
+} from './proactive-routine.service.js';
+import {
+  computeNextReachWindowStartUtc,
+  isNowInReachWindow,
+} from './proactive-schedule.domain.js';
+
+export interface ProactiveConcurrencySlotPort {
+  acquire(
+    tenantId: TenantId,
+    runSlotId: string,
+    limit: number,
+    ttlMs: number,
+  ): Promise<boolean>;
+  release(tenantId: TenantId, runSlotId: string): Promise<void>;
+}
+
+export interface CustomRoutineTurnDispatchPort {
+  dispatchReadOnlyTurn(input: {
+    readonly ctx: TenantContext;
+    readonly routine: ProactiveRoutineRow;
+    readonly runId: ProactiveRoutineRunId;
+    readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
+    readonly recipientUserIds: readonly UserId[];
+  }): Promise<{ readonly turnId: string; readonly sessionId: string }>;
+}
+
+export interface ProactiveExecutorDeps {
+  readonly db: LingShuDb;
+  readonly lock: Pick<DistributedLockPort, 'acquire'>;
+  readonly routineService: ProactiveRoutineService;
+  readonly creditQueryPort: ProactiveCreditQueryPort;
+  readonly briefAggregator: ProactiveBriefAggregator;
+  readonly probeRunner: ProactiveProbeRunner;
+  readonly concurrencySlot?: ProactiveConcurrencySlotPort;
+  readonly customRoutineTurnDispatch?: CustomRoutineTurnDispatchPort;
+}
+
+export interface ExecuteRoutineOptions {
+  readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
+  readonly windowKey: string;
+  readonly bypassQuietWindow: boolean;
+  readonly now?: Date;
+}
+
+export type ExecuteRoutineResult =
+  | {
+      readonly mode: 'SYNC';
+      readonly status: string;
+      readonly summaryText: string;
+      readonly broadcastId?: ProactiveBroadcastItemId;
+      readonly runId?: ProactiveRoutineRunId;
+    }
+  | {
+      readonly mode: 'ASYNC_DISPATCHED';
+      readonly status: 'RUNNING';
+      readonly runId: ProactiveRoutineRunId;
+      readonly summaryText: string;
+    }
+  | {
+      readonly mode: 'CONCURRENCY_REQUEUE';
+      readonly delayMs: number;
+      readonly summaryText: string;
+    };
+
+export interface FinalizeCustomRoutineTurnInput {
+  readonly routineId: ProactiveRoutineId;
+  readonly runId: ProactiveRoutineRunId;
+  readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
+  readonly recipientUserIds: readonly UserId[];
+  readonly agentRunId: string | null;
+  readonly succeeded: boolean;
+  readonly finalText: string;
+  readonly consumedCredits: number;
+  readonly errorMessage?: string | null;
+  readonly now?: Date;
+}
+
+function truncateText(input: string, maxLen: number): string {
+  return input.length <= maxLen ? input : `${input.slice(0, maxLen - 1)}…`;
+}
+
+function sanitizeErrorMessage(err: unknown): string {
+  if (err instanceof AppError) return err.message;
+  if (err instanceof Error) return err.message.slice(0, 200) || '执行发生未知异常';
+  return '执行发生未知异常';
+}
+
+function buildCreditSkipOrAutoPauseBroadcast(
+  routine: ProactiveRoutineRow,
+  runId: ProactiveRoutineRunId,
+  minPoints: number,
+  autoPaused: boolean,
+  now: Date,
+) {
+  const title = autoPaused
+    ? `「${routine.name}」因能量点不足已自动暂停`
+    : `「${routine.name}」因能量点不足已跳过`;
+  const summaryText = autoPaused
+    ? `「${routine.name}」已连续 3 次因能量点不足跳过，现已自动暂停。本次跳过未扣费，充值后可一键恢复。`
+    : `当前可用能量点不足（最低需 ${minPoints} 点），本次「${routine.name}」已跳过且未扣费。`;
+  const cardPayload: ProactiveBriefProps = {
+    broadcastKind: autoPaused ? 'AUTO_PAUSED' : 'CREDIT_SKIP',
+    routineId: routine.id,
+    routineType: routine.routineType,
+    routineName: routine.name,
+    title,
+    timestampLabel: formatChinaShortDateTime(now),
+    metaHint: '0 积分 · 未扣费',
+    tone: 'warning',
+    summaryText,
+    primaryNavPath: '/settings/billing',
+    primaryNavLabel: '前往充值',
+    allowResumeRoutine: autoPaused,
+  };
+  return {
+    routineId: routine.id,
+    runId,
+    broadcastKind: cardPayload.broadcastKind,
+    title,
+    cardPayload,
+  };
+}
+
+function buildErrorAutoPauseBroadcast(
+  routine: ProactiveRoutineRow,
+  runId: ProactiveRoutineRunId,
+  safeReason: string,
+  now: Date,
+) {
+  const title = `「${routine.name}」连续异常已自动暂停`;
+  const cardPayload: ProactiveBriefProps = {
+    broadcastKind: 'AUTO_PAUSED',
+    routineId: routine.id,
+    routineType: routine.routineType,
+    routineName: routine.name,
+    title,
+    timestampLabel: formatChinaShortDateTime(now),
+    metaHint: '连续 3 次失败已保护暂停',
+    tone: 'danger',
+    summaryText: `「${routine.name}」已连续 3 次执行失败（最近原因：${safeReason}），系统已自动暂停避免反复报错。`,
+    allowResumeRoutine: true,
+  };
+  return {
+    routineId: routine.id,
+    runId,
+    broadcastKind: 'AUTO_PAUSED' as const,
+    title,
+    cardPayload,
+  };
+}
+
+/** 三端共享主动托管执行核（apps/job-worker、apps/api、apps/agent-worker 共同复用） */
+export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
+  async function recordFailureAndAutoPauseInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    routine: ProactiveRoutineRow,
+    runId: ProactiveRoutineRunId,
+    recipients: readonly UserId[],
+    triggerMode: 'SCHEDULED' | 'MANUAL_TEST',
+    safeMsg: string,
+    agentRunId: string | null,
+    now: Date,
+  ): Promise<void> {
+    await proactiveRoutineRepository.finishRun(tx, tenantId, runId, {
+      status: 'FAILED',
+      consumedPoints: 0,
+      errorMessage: truncateText(safeMsg, 300),
+      summaryText: truncateText(`执行失败：${safeMsg}`, 400),
+      agentRunId,
+    });
+    if (triggerMode === 'SCHEDULED') {
+      const nextErrors = routine.consecutiveErrors + 1;
+      const shouldAutoPause = nextErrors >= PROACTIVE_ROUTINE_LIMITS.MAX_CONSECUTIVE_ERRORS;
+      await proactiveRoutineRepository.recordErrorOutcome(
+        tx,
+        tenantId,
+        routine.id,
+        nextErrors,
+        shouldAutoPause,
+        truncateText(safeMsg, 180),
+      );
+      if (shouldAutoPause) {
+        await deps.routineService.fanoutBroadcastInTx(
+          tx,
+          tenantId,
+          recipients,
+          buildErrorAutoPauseBroadcast(routine, runId, safeMsg, now),
+        );
+      }
+    }
+  }
+
+  async function executeScheduledRoutine(
+    tenantId: TenantId,
+    routineId: ProactiveRoutineId,
+    options: ExecuteRoutineOptions,
+  ): Promise<ExecuteRoutineResult> {
+    const now = options.now ?? new Date();
+    const safeWindow = options.windowKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    const lock = await deps.lock.acquire({
+      target: { scope: 'tenant', tenantId, resource: `proactive_exec_${routineId}_${safeWindow}` },
+      ttlMs: 60_000,
+      autoRenew: true,
+      waitTimeoutMs: 0,
+    });
+    if (!lock) {
+      return { mode: 'SYNC', status: 'DUPLICATE_SKIPPED', summaryText: '同窗口任务正在执行中，已幂等跳过' };
+    }
+
+    let slotRunKey: string | null = null;
+    try {
+      const preflight = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+        const [tenant, sub] = await Promise.all([
+          tenantRepository.findById(tx, tenantId),
+          subscriptionRepository.findByTenant(tx, tenantId),
+        ]);
+        if (
+          !tenant ||
+          tenant.status === 'FROZEN_READONLY' ||
+          tenant.status === 'ARCHIVED' ||
+          tenant.status === 'INACTIVE' ||
+          !isSubscriptionUsable(sub)
+        ) {
+          return { action: 'TENANT_INACTIVE' as const };
+        }
+        const routine = await proactiveRoutineRepository.findById(tx, tenantId, routineId);
+        if (!routine || routine.deletedAt || (options.triggerMode === 'SCHEDULED' && routine.status !== 'ACTIVE')) {
+          return { action: 'ROUTINE_INACTIVE' as const };
+        }
+        const authCheck = await deps.routineService.verifyOwnerAndScopeInTx(tx, tenantId, routine);
+        if (!authCheck.valid) {
+          await proactiveRoutineRepository.markPausedPermissionRevoked(
+            tx,
+            tenantId,
+            routine.id,
+            authCheck.reason,
+          );
+          await deps.routineService.deliverPermissionPausedNoticeInTx(tx, tenantId, routine);
+          return { action: 'PERMISSION_REVOKED' as const };
+        }
+
+        const reachWindow = await deps.routineService.getReachWindowInTx(tx, tenantId);
+        if (!options.bypassQuietWindow && !isNowInReachWindow(now, reachWindow)) {
+          const nextAt = computeNextReachWindowStartUtc(now, reachWindow);
+          await proactiveRoutineRepository.rescheduleNextRunAt(tx, tenantId, routine.id, nextAt);
+          await proactiveRoutineRepository.tryInsertRun(tx, tenantId, {
+            routineId: routine.id,
+            windowKey: options.windowKey,
+            triggerMode: options.triggerMode,
+            status: 'SKIPPED_QUIET',
+            consumedPoints: 0,
+            summaryText: '命中东八区静默时段，已自动顺延至下一触达窗口执行',
+          });
+          return { action: 'DEFERRED_QUIET' as const };
+        }
+
+        const recipients = await deps.routineService.resolveAuthorizedRecipientsInTx(
+          tx,
+          tenantId,
+          routine,
+        );
+        const snap = (tenant.entitlementsSnapshot ?? {}) as { cloudConcurrencyLimit?: number };
+        const ownerCtx: TenantContext = {
+          ...authCheck.ownerCtx,
+          entitlements: {
+            ...authCheck.ownerCtx.entitlements,
+            cloudConcurrencyLimit: snap.cloudConcurrencyLimit,
+          },
+        };
+        return { action: 'PROCEED' as const, routine, ownerCtx, recipients };
+      });
+
+      if (preflight.action !== 'PROCEED') {
+        return { mode: 'SYNC', status: preflight.action, summaryText: '前置校验已拦截或顺延' };
+      }
+
+      if (
+        preflight.routine.routineType === 'BUSINESS_BRIEF' &&
+        options.triggerMode === 'SCHEDULED' &&
+        deps.concurrencySlot
+      ) {
+        const concLimit = preflight.ownerCtx.entitlements?.cloudConcurrencyLimit ?? 2;
+        const runSlotId = `prtn_${routineId}_${safeWindow}`;
+        const acquired = await deps.concurrencySlot.acquire(tenantId, runSlotId, concLimit, 60_000);
+        if (!acquired) {
+          return {
+            mode: 'CONCURRENCY_REQUEUE',
+            delayMs: 3_000 + Math.floor(Math.random() * 2_000),
+            summaryText: '租户云端并发槽已满，延迟重入队等待',
+          };
+        }
+        slotRunKey = runSlotId;
+      }
+
+      const run = await withTenantTransaction(deps.db, tenantId, (tx) =>
+        proactiveRoutineRepository.tryInsertRun(tx, tenantId, {
+          routineId: preflight.routine.id,
+          windowKey: options.windowKey,
+          triggerMode: options.triggerMode,
+          status: 'RUNNING',
+        }),
+      );
+      if (!run) {
+        return { mode: 'SYNC', status: 'DUPLICATE', summaryText: '同窗口运行记录已存在，已幂等跳过' };
+      }
+
+      // 最前置定量只读余额预检（零 Hold、零 LLM）
+      const creditSummary = await deps.creditQueryPort.getAccountSummary(preflight.ownerCtx);
+      const minPoints = PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS;
+      if (creditSummary.signedNetAvailablePoints < minPoints) {
+        let firstBroadcastId: ProactiveBroadcastItemId | undefined;
+        await withTenantTransaction(deps.db, tenantId, async (tx) => {
+          const nextSkips =
+            options.triggerMode === 'SCHEDULED'
+              ? preflight.routine.consecutiveCreditSkips + 1
+              : preflight.routine.consecutiveCreditSkips;
+          const shouldAutoPause =
+            options.triggerMode === 'SCHEDULED' &&
+            nextSkips >= PROACTIVE_ROUTINE_LIMITS.MAX_CONSECUTIVE_CREDIT_SKIPS;
+          await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+            status: 'SKIPPED_CREDIT',
+            consumedPoints: 0,
+            summaryText: truncateText(
+              `可用能量点 ${creditSummary.signedNetAvailablePoints} 低于最低准入门槛 ${minPoints} 点，已跳过且未扣费`,
+              400,
+            ),
+          });
+          if (options.triggerMode === 'SCHEDULED') {
+            await proactiveRoutineRepository.recordCreditSkipOutcome(
+              tx,
+              tenantId,
+              preflight.routine.id,
+              nextSkips,
+              shouldAutoPause,
+            );
+          }
+          const ids = await deps.routineService.fanoutBroadcastInTx(
+            tx,
+            tenantId,
+            preflight.recipients,
+            buildCreditSkipOrAutoPauseBroadcast(
+              preflight.routine,
+              run.id,
+              minPoints,
+              shouldAutoPause,
+              now,
+            ),
+          );
+          firstBroadcastId = ids[0];
+        });
+        return {
+          mode: 'SYNC',
+          status: 'SKIPPED_CREDIT',
+          summaryText: '能量点不足，已跳过且未扣费',
+          broadcastId: firstBroadcastId,
+          runId: run.id,
+        };
+      }
+
+      if (preflight.routine.routineType === 'CUSTOM_ROUTINE') {
+        if (!deps.customRoutineTurnDispatch) {
+          throw new Error('自定义周期任务派发端口未配置');
+        }
+        try {
+          await deps.customRoutineTurnDispatch.dispatchReadOnlyTurn({
+            ctx: preflight.ownerCtx,
+            routine: preflight.routine,
+            runId: run.id,
+            triggerMode: options.triggerMode,
+            recipientUserIds: preflight.recipients,
+          });
+          return {
+            mode: 'ASYNC_DISPATCHED',
+            status: 'RUNNING',
+            runId: run.id,
+            summaryText: '已提交至 AI 总管家后台试跑，完成后将自动投递至「管家播报」',
+          };
+        } catch (err) {
+          const safeMsg = sanitizeErrorMessage(err);
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              safeMsg,
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: `派发失败：${safeMsg}`, runId: run.id };
+        }
+      }
+
+      // BUSINESS_BRIEF
+      try {
+        const execOutput = await deps.briefAggregator.runBusinessBrief(
+          preflight.ownerCtx,
+          preflight.routine,
+          now,
+        );
+        let firstBroadcastId: ProactiveBroadcastItemId | undefined;
+        await withTenantTransaction(deps.db, tenantId, async (tx) => {
+          await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+            status: 'SUCCEEDED',
+            consumedPoints: execOutput.consumedPoints,
+            summaryText: truncateText(execOutput.summaryText, 400),
+            agentRunId: null,
+          });
+          if (options.triggerMode === 'SCHEDULED') {
+            await proactiveRoutineRepository.resetFailureCountersAndMarkRan(
+              tx,
+              tenantId,
+              preflight.routine.id,
+              now,
+              'SUCCEEDED',
+            );
+          }
+          const ids = await deps.routineService.fanoutBroadcastInTx(
+            tx,
+            tenantId,
+            preflight.recipients,
+            {
+              routineId: preflight.routine.id,
+              runId: run.id,
+              broadcastKind: 'BRIEF',
+              title: execOutput.broadcastTitle,
+              cardPayload: execOutput.cardPayload,
+            },
+          );
+          firstBroadcastId = ids[0];
+        });
+        return {
+          mode: 'SYNC',
+          status: 'SUCCEEDED',
+          summaryText: execOutput.summaryText,
+          broadcastId: firstBroadcastId,
+          runId: run.id,
+        };
+      } catch (err) {
+        const safeMsg = sanitizeErrorMessage(err);
+        await withTenantTransaction(deps.db, tenantId, (tx) =>
+          recordFailureAndAutoPauseInTx(
+            tx,
+            tenantId,
+            preflight.routine,
+            run.id,
+            preflight.recipients,
+            options.triggerMode,
+            safeMsg,
+            null,
+            now,
+          ),
+        );
+        return { mode: 'SYNC', status: 'FAILED', summaryText: `执行失败：${safeMsg}`, runId: run.id };
+      }
+    } finally {
+      if (slotRunKey && deps.concurrencySlot) {
+        await deps.concurrencySlot.release(tenantId, slotRunKey).catch(() => {});
+      }
+      await lock.release();
+    }
+  }
+
+  /** 方案 A 终态同事务回调：由 apps/agent-worker turn-poller 在 Durable Turn 结束时调用 */
+  async function finalizeCustomRoutineTurnInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: FinalizeCustomRoutineTurnInput,
+  ): Promise<void> {
+    const now = input.now ?? new Date();
+    const routine = await proactiveRoutineRepository.findById(tx, tenantId, input.routineId);
+    if (!routine) return;
+
+    if (!input.succeeded) {
+      await recordFailureAndAutoPauseInTx(
+        tx,
+        tenantId,
+        routine,
+        input.runId,
+        input.recipientUserIds,
+        input.triggerMode,
+        input.errorMessage ?? '自定义例行任务执行异常',
+        input.agentRunId,
+        now,
+      );
+      return;
+    }
+
+    const cleanText = input.finalText.trim() || '本次自定义周期任务已完成巡检，暂无异常发现。';
+    const bullets = cleanText
+      .split(/\n+/)
+      .map((line) => line.replace(/^[-*•\d.]+\s*/, '').trim())
+      .filter((line) => line.length > 0)
+      .slice(0, 5);
+    const summaryText = truncateText(bullets[0] ?? cleanText, 400);
+
+    await proactiveRoutineRepository.finishRun(tx, tenantId, input.runId, {
+      status: 'SUCCEEDED',
+      consumedPoints: Math.max(0, Math.round(input.consumedCredits)),
+      summaryText,
+      agentRunId: input.agentRunId,
+    });
+    if (input.triggerMode === 'SCHEDULED') {
+      await proactiveRoutineRepository.resetFailureCountersAndMarkRan(
+        tx,
+        tenantId,
+        routine.id,
+        now,
+        'SUCCEEDED',
+      );
+    }
+
+    const title = `${routine.name} · 定时播报`;
+    const cardPayload: ProactiveBriefProps = {
+      broadcastKind: 'BRIEF',
+      routineId: routine.id,
+      routineType: routine.routineType,
+      routineName: routine.name,
+      title,
+      timestampLabel: formatChinaShortDateTime(now),
+      metaHint:
+        input.consumedCredits > 0 ? `消耗 ${Math.round(input.consumedCredits)} 能量点` : '自定义巡检',
+      tone: 'brand',
+      summaryText: truncateText(cleanText, 900),
+      bullets: bullets.length > 1 ? bullets : undefined,
+      allowDraftChat: true,
+      allowPauseRoutine: true,
+    };
+    await deps.routineService.fanoutBroadcastInTx(tx, tenantId, input.recipientUserIds, {
+      routineId: routine.id,
+      runId: input.runId,
+      broadcastKind: 'BRIEF',
+      title,
+      cardPayload,
+    });
+  }
+
+  /** 统一人工「立即试跑」入口（豁免静默时段与冷却期，不影响 next_run_at / last_triggered_at） */
+  async function testRunRoutine(
+    ctx: TenantContext,
+    routineId: ProactiveRoutineId,
+    now: Date = new Date(),
+  ): Promise<TestRunProactiveRoutineResponseDto> {
+    const routine = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+      proactiveRoutineRepository.findById(tx, ctx.tenantId, routineId),
+    );
+    if (!routine || routine.deletedAt) {
+      throw AppError.of({ code: 'ROUTINE_NOT_FOUND', httpStatus: 404, message: '该托管任务已删除' });
+    }
+    if (!canManageRoutine(ctx, routine)) {
+      throw AppError.forbidden('当前账号无权试跑此主动托管任务');
+    }
+
+    if (routine.kind === 'THRESHOLD') {
+      const probeRes = await deps.probeRunner.testRunThresholdProbe(ctx, routine, now);
+      const runs = await deps.routineService.listRoutineRuns(ctx, routine.id, 1);
+      return {
+        mode: 'SYNC',
+        run: runs[0] ?? null,
+        triggered: probeRes.triggered,
+        summaryText: probeRes.summaryText,
+        broadcastId: probeRes.broadcastId,
+      };
+    }
+
+    const windowKey = `manual_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const res = await executeScheduledRoutine(ctx.tenantId, routine.id, {
+      triggerMode: 'MANUAL_TEST',
+      windowKey,
+      bypassQuietWindow: true,
+      now,
+    });
+    const runs = await deps.routineService.listRoutineRuns(ctx, routine.id, 1);
+    if (res.mode === 'ASYNC_DISPATCHED') {
+      return {
+        mode: 'ASYNC_DISPATCHED',
+        run: runs[0] ?? null,
+        triggered: true,
+        summaryText: res.summaryText,
+      };
+    }
+    return {
+      mode: 'SYNC',
+      run: runs[0] ?? null,
+      triggered: res.mode === 'SYNC' && res.status === 'SUCCEEDED',
+      summaryText: res.summaryText,
+      broadcastId: res.mode === 'SYNC' ? res.broadcastId : undefined,
+    };
+  }
+
+  return {
+    executeScheduledRoutine,
+    finalizeCustomRoutineTurnInTx,
+    testRunRoutine,
+  };
+}
+
+export type ProactiveRoutineExecutor = ReturnType<typeof createProactiveRoutineExecutor>;

@@ -144,7 +144,8 @@ export interface HitlCustomCardResult {
     | 'business_profile_update'
     | 'kb_chunk_edit_confirm'
     | 'temp_hire_confirm'
-    | 'hitl_approval';
+    | 'hitl_approval'
+    | 'routine_config_confirm';
   /** 追加写入 hitl_approvals.checkpoint_ref 的元数据（如 sys_memory 的 memoryScope / targetStoreId） */
   readonly checkpointRefExtra?: Readonly<Record<string, unknown>>;
 }

@@ -1,9 +1,11 @@
 import {
+  DraftChatPayloadSchema,
   evaluateA2UIActionGuard,
   isAllowedMerchantPath,
   type A2UICatalogId,
   type A2UIDirectApiKey,
   type A2UIUserAction,
+  type DraftChatPayload,
   type LiquidActionSpec,
   type LiquidInspectModalKind,
   type SurfaceId,
@@ -22,6 +24,7 @@ export interface LiquidDirectApiMeta {
 export interface LiquidActionHostAdapter {
   readonly onInspectModal?: (req: { readonly modalKind: LiquidInspectModalKind; readonly refId: string }) => void;
   readonly onSafeNavigate?: (path: string) => void;
+  readonly onDraftChat?: (payload: DraftChatPayload) => void;
   readonly onAgentContinue?: (action: A2UIUserAction, readableIntent: string) => Promise<void>;
   readonly directApiHandlers?: Readonly<
     Partial<
@@ -71,6 +74,15 @@ export function LiquidActionProvider({
         case 'LOCAL_UI': {
           if (action.op === 'copy' && typeof action.payload === 'string') {
             await navigator.clipboard?.writeText(action.payload).catch(() => {});
+            return { ok: true };
+          }
+          if (action.op === 'draft_chat') {
+            if (catalogId !== 'lingshu.business') {
+              throw new Error('开放液态组件禁止发起带上下文的新会话草稿');
+            }
+            const parsed = DraftChatPayloadSchema.parse(action.payload);
+            adapter.onDraftChat?.(parsed);
+            return { ok: true };
           }
           return { ok: true };
         }

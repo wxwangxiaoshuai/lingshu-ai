@@ -33,9 +33,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { merchantAgentApi, type AgentMemoryItemDto } from '../../api/agent-api';
 import type { MerchantRole, StoreSummary } from '../../session/merchant-session';
 import { BusinessProfileTab } from './BusinessProfileTab';
+import { ProactiveRoutinesTab } from './ProactiveRoutinesTab';
 import { estimateMemoryTokens, resolveMemoryPermission } from './workbench-rules';
 
-export type MemoryManagerTab = 'profile' | 'team' | 'personal';
+export type MemoryManagerTab = 'profile' | 'team' | 'personal' | 'routines';
 type TeamRuleCategory = Exclude<TenantAgentMemoryCategory, 'PROGRESSIVE_TRUST'>;
 
 export interface AiPreferenceModalProps {
@@ -48,12 +49,15 @@ export interface AiPreferenceModalProps {
   readonly highlightMemoryId?: string | null;
   readonly initialTab?: MemoryManagerTab;
   readonly onStartProfileChat?: () => void;
+  readonly onStartRoutineChat?: () => void;
+  readonly onRoutinesChanged?: () => void;
 }
 
 const MODAL_TABS: readonly { readonly value: MemoryManagerTab; readonly label: string }[] = [
   { value: 'profile', label: '经营画像' },
   { value: 'team', label: '团队规范' },
   { value: 'personal', label: '个人偏好' },
+  { value: 'routines', label: '主动托管' },
 ];
 
 const TOKEN_NUMBER_FORMATTER = new Intl.NumberFormat('zh-CN');
@@ -81,6 +85,8 @@ export function AiPreferenceModal({
   highlightMemoryId,
   initialTab = 'profile',
   onStartProfileChat,
+  onStartRoutineChat,
+  onRoutinesChanged,
 }: AiPreferenceModalProps) {
   const perm = resolveMemoryPermission({ role, isSingleStore });
   const [activeTab, setActiveTab] = useState<MemoryManagerTab>(initialTab);
@@ -294,8 +300,8 @@ export function AiPreferenceModal({
             onOpenChange(true);
           }
         }}
-        title="画像与偏好"
-        description="企业经营画像与团队规范由全员共享，个人偏好仅对您本人的会话与委派员工生效。"
+        title="管家设置"
+        description="统一管理企业经营画像、团队规范、个人偏好与 AI 总管家主动托管任务。"
         size="lg"
         viewport="stable"
         scroll="pane"
@@ -313,7 +319,7 @@ export function AiPreferenceModal({
                   {saving ? '保存中…' : '保存经营画像'}
                 </Button>
               ) : null}
-              {activeTab !== 'profile' && canCreateInCurrentTab && !creating ? (
+              {activeTab !== 'profile' && activeTab !== 'routines' && canCreateInCurrentTab && !creating ? (
                 <Button type="button" variant="primary" size="sm" onClick={() => setCreating(true)}>
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   {activeTab === 'personal' ? '新增个人偏好' : '新增团队规范'}
@@ -333,27 +339,29 @@ export function AiPreferenceModal({
       >
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="shrink-0 space-y-2.5">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Text size="label" tone="muted">
-                  经营画像 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.profile)}</Text>
-                  {' · '}团队规范 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.team)}</Text>
-                  {' · '}个人偏好 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.personal)}</Text>
-                </Text>
-                <Text size="label" mono>
-                  {TOKEN_NUMBER_FORMATTER.format(tokenStats.total)} / {TOKEN_NUMBER_FORMATTER.format(tokenStats.budget)} Tokens
-                </Text>
+            {activeTab !== 'routines' ? (
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Text size="label" tone="muted">
+                    经营画像 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.profile)}</Text>
+                    {' · '}团队规范 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.team)}</Text>
+                    {' · '}个人偏好 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.personal)}</Text>
+                  </Text>
+                  <Text size="label" mono>
+                    {TOKEN_NUMBER_FORMATTER.format(tokenStats.total)} / {TOKEN_NUMBER_FORMATTER.format(tokenStats.budget)} Tokens
+                  </Text>
+                </div>
+                <Progress aria-label="记忆注入容量占用" value={tokenPercent} />
+                {tokenPercent >= 85 ? (
+                  <InlineCallout tone="warn">
+                    已启用记忆接近单轮注入上限（{tokenStats.budget} Tokens），建议精简低频条目以防末尾记忆被裁剪。
+                  </InlineCallout>
+                ) : null}
               </div>
-              <Progress aria-label="记忆注入容量占用" value={tokenPercent} />
-              {tokenPercent >= 85 ? (
-                <InlineCallout tone="warn">
-                  已启用记忆接近单轮注入上限（{tokenStats.budget} Tokens），建议精简低频条目以防末尾记忆被裁剪。
-                </InlineCallout>
-              ) : null}
-            </div>
+            ) : null}
 
             <Tabs
-              ariaLabel="切换画像与偏好分区"
+              ariaLabel="切换管家设置分区"
               value={activeTab}
               onChange={(v) => {
                 const next = v as MemoryManagerTab;
@@ -368,8 +376,20 @@ export function AiPreferenceModal({
             />
           </div>
 
-          <ScrollArea ariaLabel="画像与偏好内容" className="min-h-0 flex-1">
-            {activeTab === 'profile' ? (
+          <ScrollArea ariaLabel="管家设置内容" className="min-h-0 flex-1">
+            {activeTab === 'routines' ? (
+              <ProactiveRoutinesTab
+                role={role}
+                isSingleStore={isSingleStore}
+                stores={stores}
+                currentStoreId={currentStoreId}
+                onAskOrchestratorSetup={() => {
+                  onOpenChange(false);
+                  onStartRoutineChat?.();
+                }}
+                onChanged={onRoutinesChanged}
+              />
+            ) : activeTab === 'profile' ? (
               <BusinessProfileTab
                 profile={profile}
                 loading={loading}

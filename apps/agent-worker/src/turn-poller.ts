@@ -53,6 +53,7 @@ import {
   type UserId,
   type UserRole,
 } from '@lingshu/shared';
+import type { ProactiveRoutineExecutor } from '@lingshu/core-domains/agent-ops';
 import type { AgentWorkerEnv } from './config/env.js';
 import type { InFlightRegistry } from './in-flight-registry.js';
 
@@ -74,6 +75,7 @@ export interface TurnPollerDeps {
     toolName: string,
   ) => Promise<import('@lingshu/agent-runtime').ToolSpec | null>;
   readonly executor: AgentRunExecutor;
+  readonly proactiveRoutineExecutor?: ProactiveRoutineExecutor;
   readonly inFlight: InFlightRegistry;
   readonly workerId?: string;
   readonly capabilities?: readonly WorkerCapabilitySpec[];
@@ -423,6 +425,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         selectedConnectorIds: opts['selectedConnectorIds'] as readonly string[] | undefined,
         selectedSkillCodes: opts['selectedSkillCodes'] as readonly string[] | undefined,
         a2uiAction: opts['a2uiAction'] as A2UIUserAction | undefined,
+        unattendedReadOnlyMode: opts['unattendedReadOnlyMode'] === true,
         policy,
         publishToStream: true,
         skipLockCheck: true,
@@ -473,6 +476,29 @@ export function createTurnPoller(deps: TurnPollerDeps) {
                 completedAt: new Date().toISOString(),
               },
               completedAt: new Date(),
+            });
+          }
+
+          // 4. 方案 A 收口：CUSTOM_ROUTINE Durable Turn 终态同事务回写 proactive_routine_runs 并扇出播报
+          const proactiveMeta = opts['proactiveRoutineRun'] as
+            | {
+                readonly routineId: import('@lingshu/shared').ProactiveRoutineId;
+                readonly runId: import('@lingshu/shared').ProactiveRoutineRunId;
+                readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
+                readonly recipientUserIds: readonly UserId[];
+              }
+            | undefined;
+          if (proactiveMeta && deps.proactiveRoutineExecutor) {
+            await deps.proactiveRoutineExecutor.finalizeCustomRoutineTurnInTx(tx, tenantId, {
+              routineId: proactiveMeta.routineId,
+              runId: proactiveMeta.runId,
+              triggerMode: proactiveMeta.triggerMode,
+              recipientUserIds: proactiveMeta.recipientUserIds,
+              agentRunId: runId,
+              succeeded: targetTurnStatus === 'COMPLETED',
+              finalText: res.finalText,
+              consumedCredits: res.consumedCredits,
+              errorMessage: res.errorCode ?? null,
             });
           }
         }
@@ -534,6 +560,28 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           errorCode: 'SYS_INTERNAL_ERROR',
         });
         await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
+        // P1-1：CUSTOM_ROUTINE 未捕获异常同样同事务回写 proactive_routine_runs 为 FAILED 并推进连续失败计数，避免永久卡在 RUNNING
+        const proactiveMeta = opts['proactiveRoutineRun'] as
+          | {
+              readonly routineId: import('@lingshu/shared').ProactiveRoutineId;
+              readonly runId: import('@lingshu/shared').ProactiveRoutineRunId;
+              readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
+              readonly recipientUserIds: readonly UserId[];
+            }
+          | undefined;
+        if (proactiveMeta && deps.proactiveRoutineExecutor) {
+          await deps.proactiveRoutineExecutor.finalizeCustomRoutineTurnInTx(tx, tenantId, {
+            routineId: proactiveMeta.routineId,
+            runId: proactiveMeta.runId,
+            triggerMode: proactiveMeta.triggerMode,
+            recipientUserIds: proactiveMeta.recipientUserIds,
+            agentRunId: runId,
+            succeeded: false,
+            finalText: '',
+            consumedCredits: 0,
+            errorMessage: 'SYS_INTERNAL_ERROR',
+          });
+        }
         return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, runId, {
           turnId,
           threadId,

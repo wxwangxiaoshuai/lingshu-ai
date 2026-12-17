@@ -34,6 +34,8 @@ export const A2UI_DIRECT_API_KEYS = [
   'delegation.retry',
   'delegation.cancel',
   'memory.undo_personal',
+  'routine.pause',
+  'routine.resume',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -71,10 +73,21 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;
 
+/** LOCAL_UI: 'draft_chat' 受控载荷 Schema（仅限 lingshu.business 轨道触发） */
+export const DraftChatPayloadSchema = z
+  .object({
+    broadcastId: z.string().min(1).max(64),
+    briefTitle: z.string().trim().min(1).max(160),
+    briefSummary: z.string().trim().min(1).max(1000),
+    routineId: z.string().min(1).max(64).optional(),
+  })
+  .strict();
+export type DraftChatPayload = z.infer<typeof DraftChatPayloadSchema>;
+
 export const LiquidActionSpecSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('LOCAL_UI'),
-    op: z.enum(['copy', 'toggle', 'tab', 'anchor', 'sort']),
+    op: z.enum(['copy', 'toggle', 'tab', 'anchor', 'sort', 'draft_chat']),
     payload: z.unknown().optional(),
   }),
   z.object({

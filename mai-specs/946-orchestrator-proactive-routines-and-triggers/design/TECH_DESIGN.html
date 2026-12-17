@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI 总管家主动托管与定时事件驱动例行任务 — 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-db">数据结构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块与接口</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">AI 总管家主动托管与定时事件驱动例行任务</h1>
+          <p class="hero-lead">基于既有 job-worker 调度底座、compliance 东八区触达时段与 A2UI 五类动作契约，以独立只读播报收件箱、0 积分轻量探针与双层无人值守只读红线，将 AI 总管家从被动问答升级为 7×24 主动值守管家。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="双轨配置、调度与纯净播报架构示意">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <!-- 左：双轨配置 -->
+              <rect x="14" y="20" width="150" height="76" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="89" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">对话建管 (sys_routine)</text>
+              <text x="89" y="70" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">L2 确认卡 · 自然语言</text>
+
+              <rect x="14" y="122" width="150" height="76" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="89" y="150" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">弹窗直配 (管家设置)</text>
+              <text x="89" y="172" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">0 LLM · 零 Cron 表单</text>
+
+              <!-- 中：核心调度与安全护栏 -->
+              <rect x="206" y="34" width="156" height="150" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" stroke-dasharray="4 3"/>
+              <text x="284" y="64" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">调度与安全护栏</text>
+              <text x="284" y="90" text-anchor="middle" font-size="11" fill="var(--doc-text)">东八区触达时段 / 晨间合并</text>
+              <text x="284" y="112" text-anchor="middle" font-size="11" fill="var(--doc-text)">0 积分探针 / 余额前置预检</text>
+              <text x="284" y="134" text-anchor="middle" font-size="11" fill="var(--doc-text)">双层无人值守只读红线</text>
+              <text x="284" y="156" text-anchor="middle" font-size="11" fill="var(--doc-text)">人事/门店变动同事务暂停</text>
+
+              <!-- 右：纯净播报 -->
+              <rect x="404" y="54" width="142" height="110" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="475" y="88" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">管家播报收件箱</text>
+              <text x="475" y="112" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.75">只读时间线 · 按人隔离</text>
+              <text x="475" y="134" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.75">一键深聊 / 直达 / 静音</text>
+
+              <line x1="164" y1="58" x2="202" y2="86" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow)"/>
+              <line x1="164" y1="160" x2="202" y2="132" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow)"/>
+              <line x1="362" y1="109" x2="400" y2="109" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow)"/>
+            </svg>
+          </div>
+          <figcaption>双轨配置统一收敛至核心领域服务，经东八区时段、余额预检与无人值守只读护栏后，扇出投递至按人隔离的纯净播报时间线</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>既有资产最大复用与方案 A 跨进程分工</strong>：触达时段复用 <code>compliance_tenant_policies</code>（东八区默认 08:30–20:00）；核心服务与 <code>ProactiveRoutineExecutor</code> 统一落位 <code>packages/core-domains/src/agent-ops/</code> 供三端共享，严禁跨 app 互引；<code>BUSINESS_BRIEF</code> 走 SQL 聚合 + <code>modelRuntime</code> 单轮总结，<code>CUSTOM_ROUTINE</code> 经 Durable <code>agent_turns</code> 交由 <code>apps/agent-worker</code> 消费并在 Turn 终态同事务回写；弹窗复用 947 居中锁高大弹窗极薄挂载第 4 Tab「主动托管」。</li>
+            <li><strong>四重多租户隔离与无状态</strong>：全表强制 <code>tenant_id</code>、无物理外键 DDL、字符串列统一 <code>text</code>（Zod 与截断兜底）、全中文注释；租户仓储显式必填 <code>tenantId</code> 并经 <code>createTenantScope</code>/<code>tenantWhere</code>；跨租户扫描方法以 <code>*Platform</code> + <code>PlatformTx</code> 隔离，并按 50 租户分批单租户独立容错。</li>
+            <li><strong>逾额预检最前置与白名单只读双层兜底</strong>：周期 AI 任务先执行只读余额预检（最低门槛 50 点），不足零扣费零 LLM 调用；无人值守采用显式 <code>ToolSpec.isReadOnly === true</code> 白名单（缺省非只读），通过「<code>pruneForContext</code> + <code>engine-prepare.ts</code> 前置剪枝」与「<code>tool-plane.ts</code> Step 4 执行期硬闸门」双层锁死。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>全链路模块职责、边界与方案 A 跨进程协作关系</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: 主动托管系统整体架构
+    subgraph Web["apps/web-merchant（工作台）"]
+        WB_Chat["对话流 + RoutineConfigConfirmCard"]
+        WB_Inbox["置顶「管家播报」+ ProactiveBriefCard"]
+        WB_Modal["居中弹窗「管家设置 → 主动托管」"]
+    end
+    subgraph Api["apps/api"]
+        R_Api["/agent/routines/* &amp; /agent/broadcasts/*"]
+    end
+    subgraph Core["packages/core-domains（三端共享）"]
+        S_Routine["agent-ops/ProactiveRoutineService + Executor"]
+        S_Org["org/team-member.store &amp; store.store（Store层同事务联动）"]
+    end
+    subgraph AgentWorker["apps/agent-worker"]
+        Pack["sys_routine 能力包"]
+        Poller["turn-poller（消费 CUSTOM_ROUTINE Turn + 终态回写）"]
+        RT["AgentRuntime 白名单只读双层闸门"]
+    end
+    subgraph JobWorker["apps/job-worker"]
+        Sweep["Sweep / Execute(租户并发槽) / Probe / MorningFlush"]
+    end
+    subgraph Infra["PG 16 + Redis"]
+        DB["proactive_* 4 张新表 + agent_turns + compliance/credit"]
+        MQ["Redis 租户锁(autoRenew) + 并发槽 + BullMQ"]
+    end
+    WB_Modal --&gt; R_Api
+    WB_Inbox --&gt; R_Api
+    WB_Chat --&gt; Pack
+    R_Api --&gt; S_Routine
+    Pack --&gt; S_Routine
+    S_Org --&gt;|"停用/降级/冻结同事务暂停"| S_Routine
+    Sweep --&gt; MQ
+    Sweep --&gt; S_Routine
+    S_Routine --&gt; DB
+    S_Routine --&gt;|"CUSTOM_ROUTINE 写 Durable Turn"| DB
+    DB --&gt; Poller
+    Poller --&gt; RT
+    Poller --&gt;|"Turn 终态同事务回写"| S_Routine</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-db" aria-labelledby="h-db">
+          <h2 id="h-db"><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>新增 4 张强租户隔离业务表（迁移脚本 <code>0043_proactive_routines_and_broadcasts.sql</code>），所有字符串列与仓库保持一致统一采用 <code>text</code>（长度边界由 Zod 与落库前显式截断保障），表间关系由应用层事务维护，严禁物理外键 DDL，所有逻辑外键均建复合索引。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>主动托管核心实体关系（全部逻辑外键，全 text 字符串列，强租户隔离）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: 主动托管数据库表关系图
+    proactive_routines {
+        text id PK "prtn_* 托管任务主键"
+        text tenant_id UK "所属租户 ID"
+        text scope "TENANT / STORE / USER"
+        text store_id "指定门店 ID(可空)"
+        text owner_user_id "创建人/个人视角所有者"
+        text recipient_policy "CREATOR_ONLY / SCOPE_MANAGERS"
+        text kind "SCHEDULED / THRESHOLD"
+        text routine_type "5类场景枚举"
+        text name "人类可读任务名称"
+        jsonb schedule_config_json "东八区结构化频次(零Cron)"
+        jsonb threshold_config_json "阈值与冷却分钟数"
+        text status "ACTIVE / 4类PAUSED态"
+        int consecutive_credit_skips "连续余额不足计数"
+        int consecutive_errors "连续异常失败计数"
+        timestamptz next_run_at "下次计划执行UTC"
+        timestamptz last_triggered_at "探针正式冷却基准"
+        timestamptz deleted_at "软删除时间"
+    }
+    proactive_routine_runs {
+        text id PK "prun_* 执行记录主键"
+        text tenant_id UK "所属租户 ID"
+        text routine_id UK "逻辑外键指向任务"
+        text window_key UK "幂等窗口键(联合唯一)"
+        text trigger_mode "SCHEDULED / PROBE / MANUAL_TEST"
+        text status "RUNNING / SUCCEEDED / SKIPPED_* / FAILED"
+        int consumed_points "消耗整数能量点(探针为0)"
+        text summary_text "中文执行摘要(截断400字)"
+        text error_message "脱敏失败原因(截断300字)"
+        text agent_run_id "关联Agent执行ID(可空)"
+    }
+    proactive_broadcast_items {
+        text id PK "pbc_* 播报条目主键"
+        text tenant_id "所属租户 ID"
+        text user_id "接收人ID(按人物理隔离)"
+        text routine_id "关联任务ID(可空)"
+        text run_id "关联执行ID(可空)"
+        text broadcast_kind "BRIEF / THRESHOLD_ALERT / MORNING_DIGEST 等"
+        text title "播报标题(截断120字)"
+        jsonb card_payload_json "ProactiveBriefCard标准载荷"
+        timestamptz read_at "已读时间(NULL为未读)"
+    }
+    proactive_quiet_alert_buffers {
+        text id PK "pqbf_* 静默缓冲主键"
+        text tenant_id UK "所属租户 ID"
+        text routine_id UK "PENDING态联合唯一去重"
+        text routine_type "探针类型(供二次核验)"
+        jsonb recipient_user_ids_json "拟接收人快照"
+        timestamptz first_triggered_at "首次命中时间"
+        timestamptz flush_after_at "次日东八区窗口开启UTC"
+        text status "PENDING / FLUSHED / RESOLVED_SILENTLY"
+    }
+    proactive_routines ||--o{ proactive_routine_runs : "1:N 执行历史与幂等"
+    proactive_routines ||--o{ proactive_broadcast_items : "1:N 扇出投递"
+    proactive_routines ||--o{ proactive_quiet_alert_buffers : "1:N 夜间静默暂存"</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <p>周期任务通过「乐观更新推进 <code>next_run_at</code> + 无冒号 BullMQ <code>jobId</code> 去重 + 租户级 <code>autoRenew</code> Redis 锁 + <code>proactive_routine_runs</code> 唯一索引」四重防重；消费入口按 <code>entitlements.cloudConcurrencyLimit</code> 做租户并发槽保护（槽满延迟重入队，不计失败）；执行前严格按「租户/订阅有效 → 权限/门店复检 → 东八区触达时段（顺延记 <code>SKIPPED_QUIET</code>）→ 只读余额预检（&lt; 50 点跳过）」顺序门禁；模型/派发异常完整 <code>try/catch</code> 落库 <code>FAILED</code>，连续 3 次自动置 <code>PAUSED_ERROR</code>。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>周期例行任务幂等调度、租户并发保护与方案 A 跨进程执行时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: 周期任务调度与方案A跨进程执行时序图
+    participant Sweep as job-worker: Sweep(每分钟)
+    participant Queue as BullMQ: async_workload
+    participant Exec as core-domains: ProactiveRoutineExecutor
+    participant DB as PG(TenantTx)
+    participant Model as modelRuntime(BUSINESS_BRIEF)
+    participant AW as agent-worker: turn-poller(CUSTOM_ROUTINE)
+
+    Sweep-&gt;&gt;DB: PlatformTx 查 ACTIVE 且 next_run_at &lt;= now
+    Sweep-&gt;&gt;DB: 乐观更新 next_run_at 至下一东八区周期
+    Sweep-&gt;&gt;Queue: enqueue(jobId = prtn_exec_{id}_{safeWindow})
+    Queue-&gt;&gt;Exec: 消费执行(先检租户并发槽, 满则延迟重入队)
+    Exec-&gt;&gt;DB: 抢租户锁(autoRenew) + 核验租户/权限/静默时段(顺延记SKIPPED_QUIET) + 唯一占位
+    alt 余额只读预检 availablePoints &lt; 50
+        Exec-&gt;&gt;DB: 累计跳过次数(达3置PAUSED_INSUFFICIENT_CREDITS) + 推0积分提示卡
+    else BUSINESS_BRIEF(SQL聚合 + modelRuntime)
+        Exec-&gt;&gt;Model: 冷启动0 LLM跳过 或 单轮只读总结(try/catch防僵尸RUNNING)
+        Exec-&gt;&gt;DB: 成功归零计数并扇出播报 / 异常记FAILED(达3置PAUSED_ERROR)
+    else CUSTOM_ROUTINE(方案A Durable Turn)
+        Exec-&gt;&gt;DB: 建 PRIVATE/SCHEDULED_JOB 会话与 agent_turn(unattendedReadOnlyMode=true) + Wake
+        AW-&gt;&gt;AW: turn-poller 按租户并发槽认领 + 白名单只读双层闸门执行
+        AW-&gt;&gt;DB: Turn 终态同事务回调 finalizeCustomRoutineTurnInTx(落库run/计数/播报)
+    end</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-modules" aria-labelledby="h-modules">
+          <h2 id="h-modules"><span data-icon="module" aria-hidden="true"></span>模块边界与契约约束</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>模块</th><th>核心职责与接口边界</th><th>关键不变量 / 兼容性约束</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>共享契约</strong><br><code>packages/shared</code></td>
+                  <td>托管枚举/常量/Zod Schema；扩展 <code>A2UI_DIRECT_API_KEYS</code>（<code>routine.pause</code> / <code>routine.resume</code>）、<code>LOCAL_UI.op</code>（<code>draft_chat</code>，用户已批准）与 2 张 <code>lingshu.business</code> 业务卡。</td>
+                  <td>严格收口于五类动作；<code>draft_chat</code> 零网络请求且在 <code>LiquidActionProvider</code> 强校验 <code>catalogId === 'lingshu.business'</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>共享领域与执行核</strong><br><code>packages/core-domains</code></td>
+                  <td>东八区纯函数调度；三角色权限矩阵与去重；<code>ProactiveRoutineExecutor</code> 下沉三端复用；<code>org</code> Store 层（<code>team-member.store.ts</code> / <code>store.store.ts</code>）注入同事务联动端口；<code>DesktopStatusQueryPort</code> 窄端口。</td>
+                  <td>严禁跨 app 互引；<code>apps/api</code> 统一复用 <code>core-domains/org</code> Store 消除双副本；已删任务 <code>pause/resume</code> 返回 <code>404 ROUTINE_NOT_FOUND</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>Agent 白名单红线</strong><br><code>packages/agent-runtime</code> &amp; <code>apps/agent-worker</code></td>
+                  <td><code>ExecuteAgentRunInput.unattendedReadOnlyMode</code> + <code>ToolSpec.isReadOnly</code> 白名单；覆盖 <code>pruneForContext</code>、<code>engine-prepare.ts</code> 与 <code>tool-plane.ts</code> Step 4；<code>turn-poller.ts</code> 终态回写；<code>sys_routine</code> L2 确认卡透传服务端 <code>nextRunAtIso</code>。</td>
+                  <td>缺省 <code>isReadOnly</code> 视为非只读，彻底阻断 L1 写库与 L2/L3 强写；无人值守严禁创建悬空 <code>hitl_approvals</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>前端工作台与 UI</strong><br><code>packages/ui</code> &amp; <code>apps/web-merchant</code></td>
+                  <td><code>RoutineConfigConfirmCard</code> &amp; <code>ProactiveBriefCard</code>；左侧固定「管家播报」只读时间线（窄屏 <code>&lt; 640px</code> 自动收起侧栏）；<code>AiPreferenceModal</code> 极薄挂载第 4 Tab「主动托管」。</td>
+                  <td>零抽屉、零叠弹窗、零紫色、零原生表单/按钮控件、单店隐藏门店选择；新卡登记画廊 <code>registry.ts</code> 并过 <code>web-design-guidelines</code> 审计。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码示意</h2>
+          <pre><code class="language-diff">+ packages/shared/src/proactive-routine.ts                                          # 枚举、常量、Zod Schema 与 DTO
+! packages/shared/src/{ids,jobs,a2ui-actions,a2ui-catalog,tenant}.ts               # Branded ID、队列与 A2UI 契约(draft_chat)
++ packages/db/src/schema/proactive-routine.ts                                       # 4 张全 text 强租户隔离业务表
++ packages/db/migrations/0043_proactive_routines_and_broadcasts.sql                 # 无物理外键、全中文 COMMENT 迁移
++ packages/db/src/repositories/proactive-routine.repository.ts                      # TenantTx 显式隔离与 *Platform 扫描仓储
++ packages/core-domains/src/agent-ops/proactive-{schedule.domain,routine.service,routine.executor,brief.aggregator,probe.runner}.ts
++ packages/core-domains/src/org/proactive-revocation.port.ts                        # Store 层同事务人事/门店联动端口
+! packages/core-domains/src/org/{team-member.store,store.store}.ts                  # withTenantTransaction 内同步暂停失权任务
+! packages/agent-runtime/src/core/{types,system-capability-pack,engine-prepare,tool-plane}.ts # 白名单只读双层红线
+! apps/agent-worker/src/{turn-poller,worker-app}.ts                                 # 消费 CUSTOM_ROUTINE Turn 并同事务回写
++ apps/agent-worker/src/system-packs/sys-routine.pack.ts                            # sys_routine 能力包与 L2 确认卡
++ apps/job-worker/src/handlers/proactive/{sweep,execute,threshold-probe,morning-flush}.ts # 薄调度 Handler + 并发槽/分批隔离
++ apps/api/src/modules/agent/merchant-agent-routine.routes.ts                       # REST API（同步/202 试跑、404 容错）
+! apps/api/src/app.ts                                                               # 统一复用 core-domains/org Store 消除副本
+! packages/ui/src/ai/liquid-action-button.tsx                                       # draft_chat 限定 lingshu.business 轨道
++ packages/ui/src/ai/{routine-config-confirm-card,proactive-brief-card}.tsx         # 2 张 A2UI 业务卡 + 画廊 registry.ts
+! apps/web-merchant/src/pages/workbench/{WorkbenchPage,WorkbenchSidebarPanel,AiPreferenceModal}.tsx
++ apps/web-merchant/src/pages/workbench/{ProactiveBroadcastView,ProactiveRoutinesTab,ProactiveRoutineForm}.tsx</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button type="button" role="tab" aria-selected="true">双层白名单无人值守红线（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">东八区月末顺齐计算（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">Store 层人事/门店同事务联动（拟议代码）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-ts">// [拟议代码] packages/agent-runtime/src/core/tool-plane.ts
+export function isAllowedInUnattendedReadOnlyMode(
+  spec: ToolSpec,
+  effectiveHitlLevel: HitlLevel,
+): boolean {
+  // 显式白名单：缺省 isReadOnly 视为非只读，彻底杜绝 L1 写库工具漏防
+  return (
+    spec.isReadOnly === true &amp;&amp;
+    effectiveHitlLevel === 'L1_AUTO' &amp;&amp;
+    spec.isWriteExternal !== true
+  );
+}
+// 第一层：system-capability-pack.ts(pruneForContext) + engine-prepare.ts 前置剪枝；
+// 第二层：tool-plane.ts executeTool Step 4 执行前硬拦截返回 TOOL_DENIED_BY_POLICY。</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] packages/core-domains/src/agent-ops/proactive-schedule.domain.ts
+// MONTHLY 设 29/30/31 号在小月自动顺齐至当月最后一天
+const desiredDay = schedule.dayOfMonth ?? 1;
+let year = cal.year;
+let month = cal.month;
+let clampedDay = Math.min(desiredDay, daysInMonth(year, month));
+let candidate = fromChinaCalendar(year, month, clampedDay, effH, effM);
+if (candidate.getTime() &lt;= afterUtc.getTime()) {
+  month += 1;
+  if (month &gt; 12) { month = 1; year += 1; }
+  clampedDay = Math.min(desiredDay, daysInMonth(year, month));
+  candidate = fromChinaCalendar(year, month, clampedDay, effH, effM);
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] packages/core-domains/src/org/proactive-revocation.port.ts
+export interface ProactiveRoutineRevocationPort {
+  revokeOnMemberChangeInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly userId: UserId;
+      readonly changeKind: 'DISABLED' | 'ROLE_CHANGED' | 'STORE_CHANGED';
+      readonly newRole?: UserRole;
+      readonly newStoreId?: StoreId | null;
+    },
+  ): Promise&lt;{ readonly pausedCount: number }&gt;;
+
+  revokeOnStoreFrozenInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    storeId: StoreId,
+  ): Promise&lt;{ readonly pausedCount: number }&gt;;
+}
+// 注入 createPgTeamMemberStore &amp; createPgStoreDataStore 的 withTenantTransaction 内同步执行</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>Round 2 修订版通过将 <code>ProactiveRoutineExecutor</code> 下沉至 <code>packages/core-domains/src/agent-ops/</code> 并落地「方案 A」跨进程分工（<code>BUSINESS_BRIEF</code> 走 SQL + <code>modelRuntime</code>，<code>CUSTOM_ROUTINE</code> 经 Durable <code>agent_turns</code> 交由 <code>apps/agent-worker</code> 执行并终态回写），彻底消除跨 app 依赖与双进程重型装配；同时以显式 <code>ToolSpec.isReadOnly</code> 白名单堵死 L1 写库工具漏防，将人事/门店联动下沉至 <code>org</code> Store 层事务并收口 <code>apps/api</code> 副本，补齐租户并发槽、合法租户锁、无冒号 <code>jobId</code> 与 <code>try/catch</code> 异常状态机，使整套方案达到零阻塞、可落地实施状态。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

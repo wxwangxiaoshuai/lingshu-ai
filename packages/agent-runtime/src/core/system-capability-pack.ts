@@ -10,6 +10,7 @@ import {
   type TenantContext,
 } from '@lingshu/shared';
 import type { ToolSpec } from './types.js';
+import { isAllowedInUnattendedReadOnlyMode } from './tool-plane.js';
 
 /** 存放在 pluginCtx.state 中，隔离保存当前 Turn 剪枝后的系统能力包视图 */
 export const SYSTEM_PACK_PRUNED_VIEW_STATE_KEY = 'systemPackPrunedView';
@@ -41,11 +42,19 @@ export interface PrunedPackView {
   readonly catalogSummaryLines: readonly string[];
 }
 
+export interface PrunePackOptions {
+  readonly unattendedReadOnlyMode?: boolean;
+}
+
 export interface SystemCapabilityPackRegistry {
   register(pack: SystemCapabilityPack): void;
   getPack(packCode: SystemCapabilityPackCode): SystemCapabilityPack | undefined;
   listAllPacks(): readonly SystemCapabilityPack[];
-  pruneForContext(ctx: TenantContext, tenantPlanCode: PlanCode): PrunedPackView;
+  pruneForContext(
+    ctx: TenantContext,
+    tenantPlanCode: PlanCode,
+    options?: PrunePackOptions,
+  ): PrunedPackView;
   /** 跨 Worker 恢复按需系统能力包单工具（二次强制校验角色权限与套餐等级） */
   resolveToolForContext(
     ctx: TenantContext,
@@ -75,6 +84,7 @@ export function prunePacksForContext(
   allPacks: readonly SystemCapabilityPack[],
   ctx: TenantContext,
   tenantPlanCode: PlanCode,
+  options?: PrunePackOptions,
 ): PrunedPackView {
   const preloadedTools: ToolSpec[] = [];
   const onDemandPacks = new Map<SystemCapabilityPackCode, SystemCapabilityPack>();
@@ -98,6 +108,12 @@ export function prunePacksForContext(
         }
         if (tool.allowedRoles && tool.allowedRoles.length > 0 && !tool.allowedRoles.includes(ctx.role)) {
           return false;
+        }
+        if (options?.unattendedReadOnlyMode) {
+          const effectiveLevel = tool.dynamicGovernance?.hitlLevel ?? tool.hitlLevel ?? 'L1_AUTO';
+          if (!isAllowedInUnattendedReadOnlyMode(tool, effectiveLevel)) {
+            return false;
+          }
         }
         return !tool.requiredPermission || hasAllPermissions(ctx.role, [tool.requiredPermission]);
       })
@@ -151,8 +167,8 @@ export function createSystemCapabilityPackRegistry(
     listAllPacks() {
       return [...packs.values()];
     },
-    pruneForContext(ctx, tenantPlanCode) {
-      return prunePacksForContext([...packs.values()], ctx, tenantPlanCode);
+    pruneForContext(ctx, tenantPlanCode, options) {
+      return prunePacksForContext([...packs.values()], ctx, tenantPlanCode, options);
     },
     resolveToolForContext(ctx, tenantPlanCode, packCode, toolName) {
       const pack = packs.get(packCode);
@@ -182,6 +198,7 @@ export function createSystemPackLoadTool(prunedView: PrunedPackView): ToolSpec<t
       '按需解锁 AI 总管家的系统能力包（如 sys_kb、sys_approval）。仅在需要执行对应系统操作时调用。',
     parameters: SYSTEM_PACK_LOAD_PARAMS_SCHEMA,
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 5_000,
     retryable: true,
     async execute(_ctx, args) {

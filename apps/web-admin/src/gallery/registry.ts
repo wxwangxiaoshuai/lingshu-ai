@@ -186,6 +186,8 @@ export const covers: readonly string[] = [
   'TextLineDiff',
   'AgentDossierModal',
   'SkillPreparationEditor',
+  'RoutineConfigConfirmCard',
+  'ProactiveBriefCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

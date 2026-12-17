@@ -8,6 +8,7 @@ import { AppError, IdFactory, type StoreId, type StoreStatus, type TenantId } fr
 import type { TenantQueryPort } from './tenant-query.port.js';
 import type { StoreBasicInfo, StoreDataStorePort, StoreManageEntity } from './domain/store.types.js';
 import type { StoreMemberPort } from './store-query.port.js';
+import type { ProactiveRoutineRevocationPort } from './proactive-revocation.port.js';
 
 function toStoreEntity(
   row: {
@@ -36,7 +37,11 @@ function toStoreEntity(
 
 export function createPgStoreDataStore(
   db: LingShuDb,
-  deps: { tenantQuery: TenantQueryPort; storeMember: StoreMemberPort },
+  deps: {
+    tenantQuery: TenantQueryPort;
+    storeMember: StoreMemberPort;
+    proactiveRevocation?: ProactiveRoutineRevocationPort;
+  },
 ): StoreDataStorePort {
   async function attachMemberCounts(
     tx: TenantTx,
@@ -124,6 +129,9 @@ export function createPgStoreDataStore(
         }
 
         const updated = await storeRepository.updateStatus(tx, tenantId, storeId, 'FROZEN');
+        if (deps.proactiveRevocation) {
+          await deps.proactiveRevocation.revokeOnStoreFrozenInTx(tx, tenantId, storeId);
+        }
         const [affectedUserIds, statsMap] = await Promise.all([
           deps.storeMember.listNonOwnerIdsByStore(tenantId, storeId, tx),
           deps.storeMember.countStoreMembersMap(tenantId, tx),

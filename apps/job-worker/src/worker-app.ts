@@ -1,3 +1,13 @@
+import { createRedisAgentCoordinator } from '@lingshu/agent-runtime';
+import {
+  createNotConnectedDesktopStatusPort,
+  createPgCustomRoutineTurnDispatchAdapter,
+  createProactiveBriefAggregator,
+  createProactiveCreditQueryAdapter,
+  createProactiveProbeRunner,
+  createProactiveRoutineExecutor,
+  createProactiveRoutineService,
+} from '@lingshu/core-domains/agent-ops';
 import { calculateUsageMetering, createRedisCreditGateAdapter } from '@lingshu/billing';
 import {
   createMeteringService,
@@ -66,6 +76,12 @@ import { createAgentHandsCompletionHandler } from './handlers/agent-hands-comple
 import { createAgentWaitDeadlineSweepJob } from './handlers/agent-wait-deadline-sweep.handler.js';
 import { createModelDriftSweepJob } from './handlers/model-drift-sweep.handler.js';
 import { createRecoveryScanJob } from './handlers/recovery-scan.job.js';
+import {
+  createProactiveMorningFlushHandler,
+  createProactiveRoutineExecuteHandler,
+  createProactiveRoutineSweepHandler,
+  createProactiveThresholdProbeHandler,
+} from './handlers/proactive/index.js';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -455,6 +471,67 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     logger,
   });
 
+  const agentCoordinator = createRedisAgentCoordinator(redisGeneral.client);
+  const proactiveCreditQueryAdapter = createProactiveCreditQueryAdapter({
+    db: dbPool.db,
+    creditQueryPort,
+  });
+  const proactiveDesktopPort = createNotConnectedDesktopStatusPort();
+  const proactiveRoutineService = createProactiveRoutineService({
+    db: dbPool.db,
+    creditQueryPort: proactiveCreditQueryAdapter,
+  });
+  const proactiveBriefAggregator = createProactiveBriefAggregator({
+    db: dbPool.db,
+    creditQueryPort: proactiveCreditQueryAdapter,
+    desktopStatusPort: proactiveDesktopPort,
+  });
+  const proactiveProbeRunner = createProactiveProbeRunner({
+    db: dbPool.db,
+    routineService: proactiveRoutineService,
+    creditQueryPort: proactiveCreditQueryAdapter,
+    desktopStatusPort: proactiveDesktopPort,
+  });
+  const proactiveRoutineExecutor = createProactiveRoutineExecutor({
+    db: dbPool.db,
+    lock,
+    routineService: proactiveRoutineService,
+    creditQueryPort: proactiveCreditQueryAdapter,
+    briefAggregator: proactiveBriefAggregator,
+    probeRunner: proactiveProbeRunner,
+    concurrencySlot: {
+      acquire: (tenantId, runSlotId, limit, ttlMs) =>
+        agentCoordinator.acquireConcurrencySlot({
+          tenantId,
+          runId: runSlotId as import('@lingshu/shared').AgentRunId,
+          limit,
+          leaseMs: ttlMs,
+        }),
+      release: (tenantId, runSlotId) =>
+        agentCoordinator.releaseConcurrencySlot(
+          tenantId,
+          runSlotId as import('@lingshu/shared').AgentRunId,
+        ),
+    },
+    customRoutineTurnDispatch: createPgCustomRoutineTurnDispatchAdapter({
+      db: dbPool.db,
+      publishTurnWake: async (turnId) => {
+        await agentCoordinator.publishTurnWake(turnId as import('@lingshu/shared').AgentTurnId);
+      },
+    }),
+  });
+  const proactiveSweepHandler = createProactiveRoutineSweepHandler({
+    db: dbPool.db,
+    queuePort: queueRegistry,
+    logger,
+  });
+  const proactiveExecuteHandler = createProactiveRoutineExecuteHandler({
+    executor: proactiveRoutineExecutor,
+    queuePort: queueRegistry,
+  });
+  const proactiveProbeHandler = createProactiveThresholdProbeHandler(proactiveProbeRunner);
+  const proactiveMorningFlushHandler = createProactiveMorningFlushHandler(proactiveProbeRunner);
+
   const maintenanceHandlers = new Map<string, JobHandler>([
     [
       MAINTENANCE_JOB_NAMES.ORDER_TIMEOUT_SWEEP,
@@ -574,6 +651,9 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         return recoveryScanJob.runOnce({ batchSize: p.batchSize });
       },
     ],
+    [MAINTENANCE_JOB_NAMES.PROACTIVE_ROUTINE_SWEEP, proactiveSweepHandler],
+    [MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE, proactiveProbeHandler],
+    [MAINTENANCE_JOB_NAMES.PROACTIVE_MORNING_FLUSH, proactiveMorningFlushHandler],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([
@@ -589,6 +669,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, kbHandlers.ingestDocument],
     [ASYNC_WORKLOAD_JOB_NAMES.KB_REINDEX, kbHandlers.reindex],
     [ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, kbHandlers.cleanupDeleted],
+    [ASYNC_WORKLOAD_JOB_NAMES.PROACTIVE_ROUTINE_EXECUTE, proactiveExecuteHandler],
   ]);
   if (opts.asyncWorkloadHandlers) {
     for (const [name, handler] of opts.asyncWorkloadHandlers) {

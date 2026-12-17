@@ -100,6 +100,7 @@ export function createSysOverviewPack(deps: SysOverviewPackDeps): SystemCapabili
       '只读查询当前企业的积分健康态、知识库概况、可用技能、门店组织或桌面端在线状态。各子维度自动按当前账号权限裁剪。',
     parameters: SYS_OVERVIEW_SNAPSHOT_PARAMS,
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 10_000,
     retryable: true,
     async execute(ctx, args) {

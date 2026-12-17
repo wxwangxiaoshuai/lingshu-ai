@@ -73,6 +73,9 @@ export const MAINTENANCE_JOB_NAMES = {
   AGENT_COLD_ARCHIVE: 'agent.cold-archive',
   AGENT_WAIT_DEADLINE_SWEEP: 'agent.wait-deadline-sweep',
   RECOVERY_RECONCILE_SCAN: 'recovery.reconcile-scan',
+  PROACTIVE_ROUTINE_SWEEP: 'proactive.routine-sweep',
+  PROACTIVE_THRESHOLD_PROBE: 'proactive.threshold-probe',
+  PROACTIVE_MORNING_FLUSH: 'proactive.morning-flush',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -81,6 +84,7 @@ export const ASYNC_WORKLOAD_JOB_NAMES = {
   KB_INGEST_DOCUMENT: 'kb.ingest-document',
   KB_REINDEX: 'kb.reindex',
   KB_CLEANUP_DELETED: 'kb.cleanup-deleted',
+  PROACTIVE_ROUTINE_EXECUTE: 'proactive.routine-execute',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -108,6 +112,9 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.AGENT_COLD_ARCHIVE,
   MAINTENANCE_JOB_NAMES.AGENT_WAIT_DEADLINE_SWEEP,
   MAINTENANCE_JOB_NAMES.RECOVERY_RECONCILE_SCAN,
+  MAINTENANCE_JOB_NAMES.PROACTIVE_ROUTINE_SWEEP,
+  MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE,
+  MAINTENANCE_JOB_NAMES.PROACTIVE_MORNING_FLUSH,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -270,6 +277,30 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/10 * * * *',
     tz: 'Asia/Shanghai',
     description: '七组业务一致性对账扫描与异常案件复核核验',
+  },
+  {
+    schedulerId: 'sched_proactive_routine_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.PROACTIVE_ROUTINE_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '扫描到期周期主动托管任务并幂等派发异步执行',
+  },
+  {
+    schedulerId: 'sched_proactive_threshold_probe',
+    jobName: MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '0 积分确定性阈值探针巡检（积分预警/审批临期/桌面端离线）',
+  },
+  {
+    schedulerId: 'sched_proactive_morning_flush',
+    jobName: MAINTENANCE_JOB_NAMES.PROACTIVE_MORNING_FLUSH,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '夜间静默异常次日触达窗口二次核验与晨间合并播报',
   },
 ] as const;
 

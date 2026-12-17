@@ -64,7 +64,10 @@ import type { TempHireGatePort } from './hitl-types.js';
 import type { AgentPluginPipeline, RunPluginContext } from './plugin.js';
 import { projectHistoryWithSeqs } from './session-format.js';
 import { mountDynamicToolsIntoRun, type DurableStepContext } from './step-loop-tools.js';
-import type { CoreToolPlane } from './tool-plane.js';
+import {
+  isAllowedInUnattendedReadOnlyMode,
+  type CoreToolPlane,
+} from './tool-plane.js';
 import type { StepLoopCounters } from './step-loop.js';
 import type {
   AttachmentResolverPort,
@@ -351,10 +354,13 @@ export async function prepareRunContext(deps: {
   pluginCtx.state.set('isOrchestrator', isOrchestrator);
   pluginCtx.state.set('agentConnectorPolicy', connectorPolicy);
 
-  // 总管家专属 SystemCapabilityPack 前置剪枝与预载工具挂载（FR-01：专项员工 100% 隔离）
+  // 总管家专属 SystemCapabilityPack 前置剪枝与预载工具挂载（FR-01：专项员工 100% 隔离；无人值守模式仅放行白名单只读工具）
+  const unattendedReadOnlyMode = input.unattendedReadOnlyMode === true;
   if (isOrchestrator && deps.systemPackRegistry) {
     const tenantPlanCode = input.ctx.entitlements?.planCode ?? 'LITE';
-    const prunedView = deps.systemPackRegistry.pruneForContext(input.ctx, tenantPlanCode);
+    const prunedView = deps.systemPackRegistry.pruneForContext(input.ctx, tenantPlanCode, {
+      unattendedReadOnlyMode,
+    });
     pluginCtx.state.set(SYSTEM_PACK_PRUNED_VIEW_STATE_KEY, prunedView);
     const toolsToMount = [
       ...prunedView.preloadedTools,
@@ -562,6 +568,25 @@ export async function prepareRunContext(deps: {
     }
   }
   await deps.plugins.runAssembleContext(pluginCtx);
+
+  // D3 第一层前置剪枝：无人值守只读模式过滤所有非白名单工具（覆盖静态工具、runToolSession 与插件注入工具）
+  if (unattendedReadOnlyMode) {
+    for (const [name, spec] of [...pluginCtx.runToolSession.entries()]) {
+      const level = spec.dynamicGovernance?.hitlLevel ?? spec.hitlLevel ?? 'L1_AUTO';
+      if (!isAllowedInUnattendedReadOnlyMode(spec, level)) {
+        pluginCtx.runToolSession.delete(name);
+      }
+    }
+    pluginCtx.availableTools = pluginCtx.availableTools.filter((def) => {
+      const spec = deps.toolPlane.getToolSpec(def.name, pluginCtx.runToolSession);
+      if (!spec) return false;
+      const level = spec.dynamicGovernance?.hitlLevel ?? spec.hitlLevel ?? 'L1_AUTO';
+      return isAllowedInUnattendedReadOnlyMode(spec, level);
+    });
+    pluginCtx.systemPromptExtras.push(
+      '【无人值守主动托管模式】本轮由定时托管自动触发，仅允许使用只读分析工具并输出中文播报/草稿建议，严禁执行任何写操作或发起审批挂起。如发现需要人工处理的事项，请直接在播报正文中给出清晰建议与操作指引。',
+    );
+  }
 
   const assembled = assembleFiveLayerMessages({
     platformBaselinePrompt: DEFAULT_PLATFORM_BASELINE_PROMPT,

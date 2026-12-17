@@ -10,6 +10,10 @@ import { isAllowedMerchantPath } from './a2ui-actions.js';
 import { BusinessProfileKeySchema } from './agent.js';
 import { PlanBoardStepSchema } from './system-capability-pack.js';
 import {
+  ProactiveBriefPropsSchema,
+  RoutineConfigConfirmPropsSchema,
+} from './proactive-routine.js';
+import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
   A2UIBindableStringSchema,
@@ -63,6 +67,8 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'system_op_confirm',
   'business_profile_update',
   'personal_memory_notice',
+  'routine_config_confirm',
+  'proactive_brief',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -442,6 +448,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   system_op_confirm: SystemOpConfirmCardPropsSchema,
   business_profile_update: BusinessProfileUpdateCardPropsSchema,
   personal_memory_notice: PersonalMemoryNoticeBarPropsSchema,
+  routine_config_confirm: RoutineConfigConfirmPropsSchema,
+  proactive_brief: ProactiveBriefPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

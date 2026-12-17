@@ -515,3 +515,5 @@ export { DeepLinkNavCard } from './ai/deep-link-nav-card.js';
 export { SystemOpConfirmCard, type SystemOpConfirmCardComponentProps } from './ai/system-op-confirm-card.js';
 export { BusinessProfileUpdateCard, type BusinessProfileUpdateCardComponentProps } from './ai/business-profile-update-card.js';
 export { PersonalMemoryNoticeBar, type PersonalMemoryNoticeBarComponentProps } from './ai/personal-memory-notice-bar.js';
+export { RoutineConfigConfirmCard, type RoutineConfigConfirmCardComponentProps } from './ai/routine-config-confirm-card.js';
+export { ProactiveBriefCard, type ProactiveBriefCardComponentProps } from './ai/proactive-brief-card.js';

@@ -45,6 +45,8 @@ export interface ListVisibleAgentSessionsFilter extends AgentSessionVisibilityAc
   readonly status?: AgentSessionStatus;
   readonly agentCode?: string;
   readonly includeStoreShared?: boolean;
+  /** 默认过滤 SCHEDULED_JOB 后台例行任务会话，避免污染左侧普通对话列表（Feature 946 P2-1） */
+  readonly includeScheduledJobs?: boolean;
   readonly keyword?: string;
   readonly cursor?: { readonly lastActiveAt: Date; readonly id: SessionId };
   readonly limit: number;

@@ -1,6 +1,7 @@
 import {
   AGENT_KERNEL_INVARIANTS,
   AGENT_VISIBILITY_LABELS,
+  type ProactiveBroadcastSummaryDto,
   type SessionId,
 } from '@lingshu/shared';
 import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
@@ -22,8 +23,9 @@ import {
   type PulseStripItem,
 } from '@lingshu/ui';
 import { ChevronRight, History, Plus, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { merchantAgentApi } from '../api/agent-api';
 import { previewUploadedFile } from '../api/file-api';
 import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
@@ -36,6 +38,7 @@ import {
   findTaskSummary,
 } from './workbench/CollabInspectModals';
 import { ConnectorQuickPicker } from './workbench/ConnectorQuickPicker';
+import { ProactiveBroadcastView } from './workbench/ProactiveBroadcastView';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
 import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
@@ -86,6 +89,19 @@ export function WorkbenchPage() {
   const [prefOpen, setPrefOpen] = useState(false);
   const [prefInitialTab, setPrefInitialTab] = useState<MemoryManagerTab>('profile');
   const [highlightMemoryId, setHighlightMemoryId] = useState<string | null>(null);
+  const [broadcastViewOpen, setBroadcastViewOpen] = useState(false);
+  const [broadcastSummary, setBroadcastSummary] = useState<ProactiveBroadcastSummaryDto | null>(null);
+
+  const refreshBroadcastSummary = useCallback(() => {
+    void merchantAgentApi
+      .getBroadcastSummary()
+      .then((res) => setBroadcastSummary(res))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshBroadcastSummary();
+  }, [refreshBroadcastSummary]);
   const [inspectApprovalId, setInspectApprovalId] = useState<string | null>(
     () => searchParams.get('approvalId'),
   );
@@ -200,6 +216,16 @@ export function WorkbenchPage() {
       canDecide: canApprove,
       readonlyMode: Boolean(disabledReason),
       onSafeNavigate: (path) => navigate(path),
+      onDraftChat: (payload) => {
+        setBroadcastViewOpen(false);
+        ctrl.startNewSession();
+        ctrl.updateDraft((prev) => ({
+          ...prev,
+          text: `围绕「${payload.briefTitle}」进一步分析：\n${payload.briefSummary}\n\n请帮我拆解原因并给出下一步可执行建议。`,
+          suggested: undefined,
+        }));
+        setFocusEndToken((n) => n + 1);
+      },
       onInspectModal: (req) => {
         if (req.modalKind === 'approval_diff') {
           setInspectApprovalId(req.refId);
@@ -209,7 +235,9 @@ export function WorkbenchPage() {
           setPrefOpen(true);
         } else if (req.modalKind === 'memory_manager') {
           const targetTab: MemoryManagerTab =
-            req.refId === 'team' || req.refId === 'personal' ? req.refId : 'profile';
+            req.refId === 'team' || req.refId === 'personal' || req.refId === 'routines'
+              ? req.refId
+              : 'profile';
           setHighlightMemoryId(null);
           setPrefInitialTab(targetTab);
           setPrefOpen(true);
@@ -231,7 +259,7 @@ export function WorkbenchPage() {
       directApiHandlers: ctrl.directApiHandlers,
       onHitlDecide: ctrl.handleHitlDecide,
     }),
-    [canApprove, disabledReason, navigate, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
+    [canApprove, disabledReason, navigate, ctrl.startNewSession, ctrl.updateDraft, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
   );
 
   const asyncInboxItems = ctrl.activeSession?.asyncInboxItems ?? [];
@@ -372,7 +400,10 @@ export function WorkbenchPage() {
               variant="ghost"
               size="sm"
               aria-label="新对话"
-              onClick={() => ctrl.startNewSession()}
+              onClick={() => {
+                setBroadcastViewOpen(false);
+                ctrl.startNewSession();
+              }}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="max-sm:sr-only">新对话</span>
@@ -392,16 +423,22 @@ export function WorkbenchPage() {
             size="sm"
             onClick={() => {
               setHighlightMemoryId(null);
+              setPrefInitialTab(
+                (broadcastSummary?.pausedAttentionCount ?? 0) > 0 ? 'routines' : 'profile',
+              );
               setPrefOpen(true);
             }}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="max-sm:sr-only">画像与偏好</span>
+            <span className="max-sm:sr-only">管家设置</span>
+            {(broadcastSummary?.pausedAttentionCount ?? 0) > 0 ? (
+              <StatusBadge tone="orange">{broadcastSummary!.pausedAttentionCount}</StatusBadge>
+            ) : null}
           </Button>
         </div>
       </TooltipProvider>
     ),
-    [sidebarOpen, headerTitle, ctrl.activeSession, ctrl.startNewSession],
+    [sidebarOpen, headerTitle, ctrl.activeSession, ctrl.startNewSession, broadcastSummary],
   );
   useMerchantTopbarSlot(topbarNode);
 
@@ -426,9 +463,16 @@ export function WorkbenchPage() {
             pageAgentLabel={agentLabel}
             onKeywordChange={ctrl.setKeyword}
             onStatusFilterChange={ctrl.setStatusFilter}
-            onCreateNew={ctrl.startNewSession}
+            onCreateNew={() => {
+              setBroadcastViewOpen(false);
+              ctrl.startNewSession();
+            }}
+            broadcastSelected={broadcastViewOpen}
+            broadcastUnreadCount={broadcastSummary?.unreadCount ?? 0}
+            onSelectBroadcast={() => setBroadcastViewOpen(true)}
             onCollapse={() => setSidebarOpen(false)}
             onSelectSession={(id) => {
+              setBroadcastViewOpen(false);
               void ctrl.selectSession(id);
               if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches) {
                 setSidebarOpen(false);
@@ -441,7 +485,7 @@ export function WorkbenchPage() {
             onDelete={ctrl.deleteSession}
           />
         }
-        hasMessages={Boolean(ctrl.activeSession)}
+        hasMessages={broadcastViewOpen || Boolean(ctrl.activeSession)}
         emptyCanvas={
           <WorkbenchEmptyCanvas
             userName={user?.name}
@@ -453,7 +497,29 @@ export function WorkbenchPage() {
           />
         }
         messageStream={
-          ctrl.activeSession ? (
+          broadcastViewOpen ? (
+            <ProactiveBroadcastView
+              summary={broadcastSummary}
+              adapter={a2uiAdapter}
+              onOpenSidebar={() => setSidebarOpen(true)}
+              onOpenManageRoutines={() => {
+                setHighlightMemoryId(null);
+                setPrefInitialTab('routines');
+                setPrefOpen(true);
+              }}
+              onAskOrchestratorSetup={() => {
+                setBroadcastViewOpen(false);
+                ctrl.startNewSession();
+                ctrl.updateDraft((prev) => ({
+                  ...prev,
+                  text: '帮我配置一个每周一早上 9 点的经营周报主动托管任务',
+                  suggested: undefined,
+                }));
+                setFocusEndToken((n) => n + 1);
+              }}
+              onSummaryRefresh={refreshBroadcastSummary}
+            />
+          ) : ctrl.activeSession ? (
             <WorkbenchMessageFeed
               agentCode={activeAgentCode}
               agentLabel={agentLabel}
@@ -474,7 +540,7 @@ export function WorkbenchPage() {
             />
           ) : null
         }
-        composer={composerElement}
+        composer={broadcastViewOpen ? null : composerElement}
         composerNotice={
           ctrl.oauthFallbackUrl ? (
             <InlineCallout tone="warn">
@@ -504,6 +570,17 @@ export function WorkbenchPage() {
             suggested: undefined,
           }));
         }}
+        onStartRoutineChat={() => {
+          setBroadcastViewOpen(false);
+          ctrl.startNewSession();
+          ctrl.updateDraft((prev) => ({
+            ...prev,
+            text: '帮我配置一个主动托管任务：每周一早上 9 点给我发一份上周经营周报',
+            suggested: undefined,
+          }));
+          setFocusEndToken((n) => n + 1);
+        }}
+        onRoutinesChanged={refreshBroadcastSummary}
       />
 
       <ApprovalInspectModal

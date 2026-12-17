@@ -1006,6 +1006,36 @@ export function useWorkbenchController(opts: {
           toast.success('已撤销该条个人偏好');
           return res;
         },
+        'routine.pause': async (payload: Record<string, unknown>) => {
+          const routineId = String(payload.routineId ?? '') as import('@lingshu/shared').ProactiveRoutineId;
+          try {
+            const res = await merchantAgentApi.pauseRoutine(routineId);
+            toast.success('已暂停该主动托管任务');
+            return res;
+          } catch (err) {
+            const code = (err as { code?: string })?.code;
+            if (code === 'ROUTINE_NOT_FOUND') {
+              toast.info('该托管任务已删除');
+              throw new Error('该托管任务已删除');
+            }
+            throw err;
+          }
+        },
+        'routine.resume': async (payload: Record<string, unknown>) => {
+          const routineId = String(payload.routineId ?? '') as import('@lingshu/shared').ProactiveRoutineId;
+          try {
+            const res = await merchantAgentApi.resumeRoutine(routineId);
+            toast.success('已恢复该主动托管任务');
+            return res;
+          } catch (err) {
+            const code = (err as { code?: string })?.code;
+            if (code === 'ROUTINE_NOT_FOUND') {
+              toast.info('该托管任务已删除');
+              throw new Error('该托管任务已删除');
+            }
+            throw err;
+          }
+        },
         'connector.oauth_start': async (payload: Record<string, unknown>) => {
           const connectorId = String(payload.connectorId ?? '') as ConnectorId;
           const authRequestId = payload.authRequestId

@@ -55,7 +55,7 @@
 
 | 动作类（`LiquidActionKind`） | 允许来源（Track） | 允许副作用 | 必填契约字段 | 统一运行时行为（框架强制托管） | 严禁红线 |
 |---|---|---|---|---|---|
-| **`LOCAL_UI`**<br>前端原地交互 | `basic` & `business` | **零网络请求**、仅限当前卡片/页面纯前端状态 | `kind: 'LOCAL_UI'`, `op: 'copy' \| 'toggle' \| 'tab' \| 'anchor' \| 'sort'` | 复制自动切 `✓ 已复制`（1.5s 恢复）；Tab/折叠受控键盘可访问 | 禁发请求、禁改 URL、禁弹窗 |
+| **`LOCAL_UI`**<br>前端原地交互 | `basic` & `business`（`draft_chat` 仅限 `business`） | **零网络请求**、仅限当前卡片/页面纯前端状态 | `kind: 'LOCAL_UI'`, `op: 'copy' \| 'toggle' \| 'tab' \| 'anchor' \| 'sort' \| 'draft_chat'` | 复制自动切 `✓ 已复制`（1.5s 恢复）；Tab/折叠受控键盘可访问；`draft_chat` 仅限 `lingshu.business` 轨道切回新会话草稿态并预填受控 `DraftChatPayload` | 禁发请求、禁改 URL、禁弹窗；严禁 `lingshu.basic` 触发 `draft_chat` |
 | **`INSPECT_NAV`**<br>居中检视与白名单导航 | `business`（`basic` 仅限只读 Modal 检视） | 仅限打开工作台**居中 `Modal`** 或跳转**白名单站内路由** | `kind: 'INSPECT_NAV'`, `target: { modalKind, refId } \| { routePath }` | 强制过 `isAllowedMerchantPath(path)` 白名单；工作台内强制只唤起居中 `Modal` | **禁外链/`javascript:`**；**工作台内严禁唤起 `Drawer`** |
 | **`AGENT_CONTINUE`**<br>意图续聊 | `basic` & `business` | 仅限调用 `sendMessage + a2uiAction` 开启下一轮 Agent SSE | `kind: 'AGENT_CONTINUE'`, `actionName`, `readableIntent`, `collectForm?: boolean` | 强制过 `A2UIUserActionSchema` + `evaluateA2UIActionGuard`；自动生成 `idempotencyKey`；点击后**原地锁定「已触发」防连点** | 禁命中 8 个高危写域黑名单；禁透传 `amount/credits/role/approved` 等特权键 |
 | **`DIRECT_API`**<br>白名单直调业务接口 | **仅限 `business`** | 仅限调用 `@lingshu/shared` 登记的白名单 `DirectApiActionKey` | `kind: 'DIRECT_API'`, `handlerKey`（联合枚举）, `payload`, `idempotencyKey?` | 框架统一托管 Loading、原位错误提示、卡片原地刷新；完成后可声明式衔接 `AGENT_CONTINUE` | 严禁 `basic` 触发；严禁自由拼 URL/Method；严禁跳过合规/幂等直接落不可逆写 |

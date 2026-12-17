@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type {
   AgentSessionVisibility,
   FileId,
@@ -106,6 +106,10 @@ export const agentSessionRepository = {
 
     if (filter.agentCode) {
       conditions.push(eq(agentSessions.agentCode, filter.agentCode));
+    }
+
+    if (filter.includeScheduledJobs !== true) {
+      conditions.push(ne(agentSessions.spawnSource, 'SCHEDULED_JOB'));
     }
 
     const trimmedKw = filter.keyword?.trim();

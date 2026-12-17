@@ -15,6 +15,13 @@ import {
   createAgentDossierOpsService,
   createAgentMemoryService,
   createAgentSkillService,
+  createNotConnectedDesktopStatusPort,
+  createPgCustomRoutineTurnDispatchAdapter,
+  createProactiveBriefAggregator,
+  createProactiveCreditQueryAdapter,
+  createProactiveProbeRunner,
+  createProactiveRoutineExecutor,
+  createProactiveRoutineService,
   type AgentOpsConnectorQueryPort,
 } from '@lingshu/core-domains/agent-ops';
 import {
@@ -289,14 +296,24 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     countStoreMembersMap: (tenantId, tx) =>
       resolvedStoreMember!.countStoreMembersMap(tenantId, tx),
   };
+  const proactiveCreditQueryAdapter = createProactiveCreditQueryAdapter({
+    db: dbHandle.db,
+    creditQueryPort: opts.creditQueryPort,
+  });
+  const proactiveRoutineService = createProactiveRoutineService({
+    db: dbHandle.db,
+    creditQueryPort: proactiveCreditQueryAdapter,
+  });
   const storeStore = createPgStoreDataStore(dbHandle.db, {
     tenantQuery: tenantQueryPort,
     storeMember: storeMemberProxy,
+    proactiveRevocation: proactiveRoutineService.revocationPort,
   });
   const storeQueryPort = createStoreQueryPort(storeStore);
   const teamStore = createPgTeamDataStore(dbHandle.db, {
     storeQuery: storeQueryPort,
     tenantQuery: tenantQueryPort,
+    proactiveRevocation: proactiveRoutineService.revocationPort,
   });
   resolvedStoreMember = createStoreMemberAdapter(teamStore);
   const storeService = createStoreService({
@@ -369,6 +386,32 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     db: dbHandle.db,
     connectorQueryPort,
   });
+  const desktopStatusPort = createNotConnectedDesktopStatusPort();
+  const proactiveBriefAggregator = createProactiveBriefAggregator({
+    db: dbHandle.db,
+    creditQueryPort: proactiveCreditQueryAdapter,
+    desktopStatusPort,
+  });
+  const proactiveProbeRunner = createProactiveProbeRunner({
+    db: dbHandle.db,
+    routineService: proactiveRoutineService,
+    creditQueryPort: proactiveCreditQueryAdapter,
+    desktopStatusPort,
+  });
+  const proactiveRoutineExecutor = createProactiveRoutineExecutor({
+    db: dbHandle.db,
+    lock: redisLock,
+    routineService: proactiveRoutineService,
+    creditQueryPort: proactiveCreditQueryAdapter,
+    briefAggregator: proactiveBriefAggregator,
+    probeRunner: proactiveProbeRunner,
+    customRoutineTurnDispatch: createPgCustomRoutineTurnDispatchAdapter({
+      db: dbHandle.db,
+      publishTurnWake: async (turnId) => {
+        await coordinator.publishTurnWake(turnId as import('@lingshu/shared').AgentTurnId);
+      },
+    }),
+  });
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     db: dbHandle.db,
     creditQueryPort: opts.creditQueryPort,
@@ -383,6 +426,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     connectorQueryPort,
     complianceMerchantService,
     agentMemoryService,
+    proactiveRoutineService,
+    proactiveRoutineExecutor,
   });
   const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
   const planBoardStore = createDbPlanBoardStore(dbHandle.db);
@@ -553,6 +598,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     resolveSystemPackTool: async (ctx, packCode, toolName) =>
       systemPackRegistry.resolveToolForContext(ctx, ctx.entitlements?.planCode ?? 'LITE', packCode, toolName),
     executor,
+    proactiveRoutineExecutor,
     inFlight,
     logger,
   });

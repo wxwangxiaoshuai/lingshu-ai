@@ -37,6 +37,7 @@ import {
   ASYNC_WORKLOAD_JOB_NAMES,
   ApiResult,
   JOB_QUEUES,
+  RedisKeys,
   createLogger,
   createOtelGenAiTracer,
   type JobControlPort,
@@ -211,7 +212,18 @@ import { createAgentDelegationService } from './modules/agent/agent-delegation.s
 import { createAgentHandoffService } from './modules/agent/agent-handoff.service.js';
 import { registerMerchantAgentCollabRoutes } from './modules/agent/merchant-agent-collab.routes.js';
 import { createAgentDossierService } from './modules/agent/agent-dossier.service.js';
+import {
+  createNotConnectedDesktopStatusPort,
+  createPgCustomRoutineTurnDispatchAdapter,
+  createProactiveBriefAggregator,
+  createProactiveCreditQueryAdapter,
+  createProactiveProbeRunner,
+  createProactiveRoutineExecutor,
+  createProactiveRoutineService,
+} from '@lingshu/core-domains/agent-ops';
+import type { ProactiveRoutineRevocationPort } from '@lingshu/core-domains/org';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
+import { registerMerchantAgentRoutineRoutes } from './modules/agent/merchant-agent-routine.routes.js';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
 import { registerMerchantAgentTurnRoutes } from './modules/agent/merchant-agent-turn.routes.js';
 import { createCapabilityModule } from './modules/capability/capability.module.js';
@@ -437,11 +449,25 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     countStoreMembersMap: (tenantId, tx) => storeMemberImpl!.countStoreMembersMap(tenantId, tx),
   };
 
+  // 通过延迟代理注入 ProactiveRoutineRevocationPort，使成员停用/降级/门店冻结同事务暂停失权托管任务（D6）
+  let proactiveRevocationImpl: ProactiveRoutineRevocationPort | undefined;
+  const proactiveRevocationProxy: ProactiveRoutineRevocationPort = {
+    revokeOnMemberChangeInTx: (tx, tenantId, input) =>
+      proactiveRevocationImpl
+        ? proactiveRevocationImpl.revokeOnMemberChangeInTx(tx, tenantId, input)
+        : Promise.resolve({ pausedCount: 0 }),
+    revokeOnStoreFrozenInTx: (tx, tenantId, storeId) =>
+      proactiveRevocationImpl
+        ? proactiveRevocationImpl.revokeOnStoreFrozenInTx(tx, tenantId, storeId)
+        : Promise.resolve({ pausedCount: 0 }),
+  };
+
   const storeDataStore: StoreDataStorePort =
     opts.storeDataStore ??
     createPgStoreDataStore(requireDb('storeDataStore').db, {
       tenantQuery: tenantQueryPort,
       storeMember: storeMemberProxy,
+      proactiveRevocation: proactiveRevocationProxy,
     });
   const storeQueryPort = createStoreQueryPort(storeDataStore);
 
@@ -450,6 +476,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     createPgTeamDataStore(requireDb('teamDataStore').db, {
       tenantQuery: tenantQueryPort,
       storeQuery: storeQueryPort,
+      proactiveRevocation: proactiveRevocationProxy,
     });
   storeMemberImpl = createStoreMemberAdapter(teamDataStore);
 
@@ -1275,6 +1302,48 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           db: dbHandle.db,
           guards,
           capability: merchantCapability,
+        });
+
+        // Feature 946：主动托管服务、执行器、人事门店同事务联动与 REST 路由
+        const proactiveCreditAdapter = createProactiveCreditQueryAdapter({
+          db: dbHandle.db,
+          creditQueryPort,
+        });
+        const proactiveRoutineService = createProactiveRoutineService({
+          db: dbHandle.db,
+          creditQueryPort: proactiveCreditAdapter,
+        });
+        proactiveRevocationImpl = proactiveRoutineService.revocationPort;
+        const proactiveDesktopPort = createNotConnectedDesktopStatusPort();
+        const proactiveBriefAggregator = createProactiveBriefAggregator({
+          db: dbHandle.db,
+          creditQueryPort: proactiveCreditAdapter,
+          desktopStatusPort: proactiveDesktopPort,
+        });
+        const proactiveProbeRunner = createProactiveProbeRunner({
+          db: dbHandle.db,
+          routineService: proactiveRoutineService,
+          creditQueryPort: proactiveCreditAdapter,
+          desktopStatusPort: proactiveDesktopPort,
+        });
+        const proactiveRoutineExecutor = createProactiveRoutineExecutor({
+          db: dbHandle.db,
+          lock,
+          routineService: proactiveRoutineService,
+          creditQueryPort: proactiveCreditAdapter,
+          briefAggregator: proactiveBriefAggregator,
+          probeRunner: proactiveProbeRunner,
+          customRoutineTurnDispatch: createPgCustomRoutineTurnDispatchAdapter({
+            db: dbHandle.db,
+            publishTurnWake: async (turnId) => {
+              await redisHandle.client.publish(RedisKeys.agentTurnWakeChannel(), turnId);
+            },
+          }),
+        });
+        registerMerchantAgentRoutineRoutes(merchantApp, {
+          guards,
+          routineService: proactiveRoutineService,
+          routineExecutor: proactiveRoutineExecutor,
         });
       }
     },

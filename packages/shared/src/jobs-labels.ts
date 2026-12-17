@@ -50,6 +50,9 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'agent.cold-archive': '静默会话 COS 异步冷归档',
   'agent.wait-deadline-sweep': '统一等待截止时间扫描与收口',
   'recovery.reconcile-scan': '七组业务一致性对账与异常复核',
+  'proactive.routine-sweep': '到期周期主动托管任务扫描派发',
+  'proactive.threshold-probe': '0 积分主动托管阈值巡检',
+  'proactive.morning-flush': '夜间静默异常晨间二次核验合并',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
@@ -57,6 +60,7 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'kb.ingest-document': '知识库文档解析入库',
   'kb.reindex': '知识库向量重建',
   'kb.cleanup-deleted': '知识库已删文档清理',
+  'proactive.routine-execute': '主动托管周期任务异步执行',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

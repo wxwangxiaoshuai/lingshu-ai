@@ -2,7 +2,10 @@ import { z } from 'zod';
 import {
   BUSINESS_PROFILE_KEYS,
   COMPLIANCE_CHAT_BATCH_MAX_WORDS,
+  CreateProactiveRoutineInputSchema,
   KbBizScopeCategorySchema,
+  ProactiveRoutineIdSchema,
+  UpdateProactiveRoutineInputSchema,
 } from '@lingshu/shared';
 import type {
   AgentToolGovernanceRegistry,
@@ -441,12 +444,54 @@ export const SYS_MEMORY_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   },
 ];
 
+/** sys_routine 治理契约（3 L2 确认工具：创建/修改/删除均走 RoutineConfigConfirmCard） */
+export const SYS_ROUTINE_PROPOSE_CREATE_ARGS_SCHEMA = CreateProactiveRoutineInputSchema;
+
+export const SYS_ROUTINE_PROPOSE_UPDATE_ARGS_SCHEMA = UpdateProactiveRoutineInputSchema.extend({
+  routineId: ProactiveRoutineIdSchema,
+});
+
+export const SYS_ROUTINE_PROPOSE_DELETE_ARGS_SCHEMA = z.object({
+  routineId: ProactiveRoutineIdSchema,
+});
+
+export const SYS_ROUTINE_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'sys_routine_propose_create',
+    description: '创建主动托管任务（周期简报、自定义周期指令或 0 积分阈值巡检）',
+    parameters: SYS_ROUTINE_PROPOSE_CREATE_ARGS_SCHEMA,
+    requiredPermission: 'workspace.chat',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_routine.create',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_routine_propose_update',
+    description: '修改已有主动托管任务的频次、阈值或接收人配置',
+    parameters: SYS_ROUTINE_PROPOSE_UPDATE_ARGS_SCHEMA,
+    requiredPermission: 'workspace.chat',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_routine.update',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_routine_propose_delete',
+    description: '删除指定主动托管任务并停止后续调度',
+    parameters: SYS_ROUTINE_PROPOSE_DELETE_ARGS_SCHEMA,
+    requiredPermission: 'workspace.chat',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_routine.delete',
+    isHardRedline: false,
+  },
+];
+
 const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_KB_GOVERNANCE_SPECS,
   ...SYS_STORE_TEAM_GOVERNANCE_SPECS,
   ...SYS_AGENT_OPS_GOVERNANCE_SPECS,
   ...SYS_COMPLIANCE_GOVERNANCE_SPECS,
   ...SYS_MEMORY_GOVERNANCE_SPECS,
+  ...SYS_ROUTINE_GOVERNANCE_SPECS,
 ];
 
 /** 将全部系统能力包共享声明式治理契约注册到目标注册表（api 与 agent-worker 共同调用） */

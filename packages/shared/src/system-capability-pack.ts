@@ -15,6 +15,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_agent_ops',
   'sys_compliance',
   'sys_memory',
+  'sys_routine',
 ] as const;
 export const SystemCapabilityPackCodeSchema = z.enum(SYSTEM_CAPABILITY_PACK_CODES);
 export type SystemCapabilityPackCode = z.infer<typeof SystemCapabilityPackCodeSchema>;

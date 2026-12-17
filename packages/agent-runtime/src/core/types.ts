@@ -71,6 +71,8 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   beforeHitlGuard?(ctx: TenantContext, args: z.infer<TParams>): Promise<void>;
   readonly timeoutMs?: number;
   readonly retryable?: boolean;
+  /** 无人值守只读安全红线显式白名单标记：仅标注 true 且 L1_AUTO 且非外部写的工具允许在无人值守模式下运行 */
+  readonly isReadOnly?: boolean;
   readonly complianceCheckInput?: boolean;
   readonly connectorId?: string;
   /** 可选：从运行时工具入参动态解析连接器 ID（供 sys_connector_request_oauth 复用 ToolPlane 步骤 ⑤ SUSPEND_AUTH） */
@@ -348,6 +350,8 @@ export interface ExecuteAgentRunInput {
   readonly selectedSkillCodes?: readonly string[];
   readonly a2uiAction?: A2UIUserAction;
   readonly isHeadless?: boolean;
+  /** 无人值守主动托管只读模式：双层白名单剪枝 + Step 4 硬拦截所有非只读工具与写能力包 */
+  readonly unattendedReadOnlyMode?: boolean;
   readonly userText: string;
   readonly fileIds?: readonly FileId[];
   readonly policy?: HarnessRunPolicyInput;

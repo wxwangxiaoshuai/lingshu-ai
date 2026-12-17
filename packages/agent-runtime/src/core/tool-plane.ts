@@ -160,6 +160,21 @@ function validateToolArgs(
   return { ok: true, data: (parsed.data ?? {}) as Record<string, unknown> };
 }
 
+/**
+ * 无人值守主动任务只读白名单判定（D3 / BR-03）：
+ * 显式白名单机制——缺省 isReadOnly 视为非只读，彻底杜绝 L1 写库工具与 L2/L3 写工具漏防。
+ */
+export function isAllowedInUnattendedReadOnlyMode(
+  spec: ToolSpec,
+  effectiveHitlLevel: HitlLevel,
+): boolean {
+  return (
+    spec.isReadOnly === true &&
+    effectiveHitlLevel === 'L1_AUTO' &&
+    spec.isWriteExternal !== true
+  );
+}
+
 /** 计算工具实际生效的崩溃恢复策略（写工具未显式配置或误配 SAFE_RETRY 视为非法） */
 export function resolveEffectiveRecoveryPolicy(spec: ToolSpec): ToolRecoveryPolicy {
   if (spec.isWriteExternal) {
@@ -551,6 +566,11 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       return deps.toolBillingGate.commitHold(ctx, input);
     },
 
+    /** 解析指定工具的完整声明（供 engine-prepare 无人值守白名单过滤使用） */
+    getToolSpec(toolName: string, dynamicTools?: ReadonlyMap<string, ToolSpec>): ToolSpec | undefined {
+      return resolveSpec(toolName, dynamicTools);
+    },
+
     /** 判断某工具是否为潜在 L2/L3 HITL 候选（支持无状态动态工具表） */
     isPotentialHitlTool(
       toolName: string,
@@ -576,6 +596,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly runSignal: AbortSignal;
       readonly dryRun?: boolean;
       readonly isHeadless?: boolean;
+      readonly unattendedReadOnlyMode?: boolean;
       readonly remainingRunCredits?: number;
       readonly dynamicTools?: ReadonlyMap<string, ToolSpec>;
       readonly hitlActionOverrides?: Readonly<Record<string, HitlLevel>>;
@@ -635,7 +656,20 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           return failOutcome(startedAt, 'TOOL_VALIDATION_FAILED', `工具参数校验失败：${validated.message}`, true);
         }
 
-        // ④ 非可代批工具前置 RBAC & 合规检查
+        // ④ 非可代批工具前置 RBAC & 无人值守只读硬闸门 & 合规检查
+        if (input.unattendedReadOnlyMode === true) {
+          const override = spec.actionType ? input.hitlActionOverrides?.[spec.actionType] : undefined;
+          const effectiveLevel: HitlLevel =
+            override ?? spec.dynamicGovernance?.hitlLevel ?? spec.hitlLevel ?? 'L1_AUTO';
+          if (!isAllowedInUnattendedReadOnlyMode(spec, effectiveLevel)) {
+            return failOutcome(
+              startedAt,
+              'TOOL_DENIED_BY_POLICY',
+              '当前为无人值守主动任务模式，仅允许只读分析工具，禁止任何写操作或审批挂起；请改为在播报中输出文字建议。',
+              false,
+            );
+          }
+        }
         const skipSandboxReadonlyPerm =
           input.dryRun === true &&
           input.ctx.role === 'platform_admin' &&

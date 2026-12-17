@@ -3,6 +3,8 @@ import type {
   AgentMemoryService,
   AgentOpsConnectorQueryPort,
   AgentSkillService,
+  ProactiveRoutineExecutor,
+  ProactiveRoutineService,
 } from '@lingshu/core-domains/agent-ops';
 import type { ComplianceMerchantService } from '@lingshu/core-domains/compliance';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
@@ -23,6 +25,7 @@ import { createSysKbPack } from './sys-kb.pack.js';
 import { createSysMemoryCardBuilders, createSysMemoryPack } from './sys-memory.pack.js';
 import { createSysNavPack } from './sys-nav.pack.js';
 import { createSysOverviewPack } from './sys-overview.pack.js';
+import { createSysRoutineCardBuilders, createSysRoutinePack } from './sys-routine.pack.js';
 import { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 import { createSysStoreTeamPack } from './sys-store-team.pack.js';
 
@@ -40,6 +43,8 @@ export interface AssembleSystemPacksDeps {
   readonly connectorQueryPort?: AgentOpsConnectorQueryPort;
   readonly complianceMerchantService?: ComplianceMerchantService;
   readonly agentMemoryService?: AgentMemoryService;
+  readonly proactiveRoutineService?: ProactiveRoutineService;
+  readonly proactiveRoutineExecutor?: ProactiveRoutineExecutor;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -81,6 +86,11 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       agentMemoryService: deps.agentMemoryService,
       storeService: deps.storeService,
     }),
+    createSysRoutinePack({
+      db: deps.db,
+      routineService: deps.proactiveRoutineService,
+      routineExecutor: deps.proactiveRoutineExecutor,
+    }),
   ]);
 
   const customCardBuilders = new Map<string, HitlCustomCardBuilder>([
@@ -105,6 +115,11 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       agentMemoryService: deps.agentMemoryService,
       storeService: deps.storeService,
     }),
+    ...createSysRoutineCardBuilders({
+      db: deps.db,
+      routineService: deps.proactiveRoutineService,
+      routineExecutor: deps.proactiveRoutineExecutor,
+    }),
   ]);
 
   return { registry, customCardBuilders };
@@ -118,5 +133,6 @@ export { createSysKbChunkEditCardBuilder } from './sys-kb.helpers.js';
 export { createSysStoreTeamPack } from './sys-store-team.pack.js';
 export { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 export { createSysAgentOpsPack, createSysAgentOpsCardBuilders } from './sys-agent-ops.pack.js';
+export { createSysRoutinePack, createSysRoutineCardBuilders } from './sys-routine.pack.js';
 export { createSysCompliancePack, createSysComplianceCardBuilders } from './sys-compliance.pack.js';
 export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.pack.js';

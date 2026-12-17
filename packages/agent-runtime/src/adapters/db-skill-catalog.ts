@@ -192,6 +192,7 @@ export function createScopedSkillLoadTool(
       skillCode: z.string().trim().min(1, 'skillCode 不能为空').max(64),
     }),
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 8_000,
     retryable: true,
     async execute(ctx, args) {

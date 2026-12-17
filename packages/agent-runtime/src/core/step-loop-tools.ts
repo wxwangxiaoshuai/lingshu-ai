@@ -459,6 +459,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             runSignal: scope.signal,
             dryRun: input.dryRun,
             isHeadless: input.isHeadless,
+            unattendedReadOnlyMode: input.unattendedReadOnlyMode,
             remainingRunCredits,
             dynamicTools: bound.tools,
             hitlActionOverrides: hitlOverrides,

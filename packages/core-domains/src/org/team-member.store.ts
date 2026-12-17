@@ -10,6 +10,7 @@ import {
 import { AppError, IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import type { StoreQueryPort } from './store-query.port.js';
 import type { TenantQueryPort } from './tenant-query.port.js';
+import type { ProactiveRoutineRevocationPort } from './proactive-revocation.port.js';
 import { applyMemberFilter, COPY_MOBILE_CONFLICT, isPgUniqueViolation } from './domain/team.rules.js';
 import type { TeamDataStorePort, TeamMemberEntity } from './domain/team.types.js';
 
@@ -29,7 +30,11 @@ export type TeamMemberStoreMethods = Pick<
 
 export function createPgTeamMemberStore(
   db: LingShuDb,
-  deps: { tenantQuery: TenantQueryPort; storeQuery: StoreQueryPort },
+  deps: {
+    tenantQuery: TenantQueryPort;
+    storeQuery: StoreQueryPort;
+    proactiveRevocation?: ProactiveRoutineRevocationPort;
+  },
 ): TeamMemberStoreMethods {
   return {
     async listMembersWithQuota(tenantId, filter) {
@@ -125,6 +130,15 @@ export function createPgTeamMemberStore(
         const storeChanged = input.storeId !== undefined && input.storeId !== existing.storeId;
         const row = (await userRepository.updateSubAccount(tx, tenantId, userId, input)) ?? existing;
 
+        if ((roleChanged || storeChanged) && deps.proactiveRevocation) {
+          await deps.proactiveRevocation.revokeOnMemberChangeInTx(tx, tenantId, {
+            userId,
+            changeKind: roleChanged ? 'ROLE_CHANGED' : 'STORE_CHANGED',
+            newRole: row.role,
+            newStoreId: (row.storeId as StoreId | null) ?? null,
+          });
+        }
+
         return {
           shouldRevokeSessions: roleChanged || storeChanged,
           member: {
@@ -151,6 +165,12 @@ export function createPgTeamMemberStore(
           throw AppError.forbidden('不可停用企业主理人账号');
         }
         const updated = (await userRepository.updateStatus(tx, tenantId, userId, 'DISABLED')) ?? existing;
+        if (deps.proactiveRevocation) {
+          await deps.proactiveRevocation.revokeOnMemberChangeInTx(tx, tenantId, {
+            userId,
+            changeKind: 'DISABLED',
+          });
+        }
         const st = updated.storeId
           ? await deps.storeQuery.findStoreBasic(tenantId, updated.storeId as StoreId, tx)
           : null;

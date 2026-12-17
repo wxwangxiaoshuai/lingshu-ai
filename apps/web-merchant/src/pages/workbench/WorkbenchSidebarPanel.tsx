@@ -2,13 +2,15 @@ import type { AgentSessionDto, AgentSessionStatus, AgentSessionVisibility, Sessi
 import {
   AlertDialog,
   Button,
+  Divider,
   Modal,
   SegmentedControl,
   SessionListItem,
+  StatusBadge,
   Text,
   TextInput,
 } from '@lingshu/ui';
-import { MessageSquarePlus, PanelLeft, Search } from 'lucide-react';
+import { Bell, MessageSquarePlus, PanelLeft, Search } from 'lucide-react';
 import { useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
@@ -28,6 +30,10 @@ export interface WorkbenchSidebarPanelProps {
   readonly onKeywordChange: (val: string) => void;
   readonly onStatusFilterChange: (val: 'ALL' | 'ACTIVE' | 'ARCHIVED') => void;
   readonly onCreateNew: () => void;
+  /** 左侧置顶固定「管家播报」收件箱入口状态与未读数（UI-01） */
+  readonly broadcastSelected?: boolean;
+  readonly broadcastUnreadCount?: number;
+  readonly onSelectBroadcast?: () => void;
   /** 窄屏轨道展开时，返回对话并收起轨道 */
   readonly onCollapse?: () => void;
   readonly onSelectSession: (id: SessionId) => void;
@@ -104,6 +110,38 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
           </Button>
         ) : null}
       </div>
+
+      {props.onSelectBroadcast ? (
+        <>
+          <Button
+            type="button"
+            variant={props.broadcastSelected ? 'secondary' : 'ghost'}
+            size="md"
+            aria-current={props.broadcastSelected ? 'page' : undefined}
+            onClick={() => {
+              props.onSelectBroadcast?.();
+              if (
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia('(max-width: 639px)').matches
+              ) {
+                props.onCollapse?.();
+              }
+            }}
+            className="w-full justify-between"
+          >
+            <span className="flex items-center gap-2">
+              <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>管家播报</span>
+            </span>
+            {props.broadcastUnreadCount && props.broadcastUnreadCount > 0 ? (
+              <StatusBadge tone="blue">
+                {props.broadcastUnreadCount > 99 ? '99+' : props.broadcastUnreadCount}
+              </StatusBadge>
+            ) : null}
+          </Button>
+          <Divider />
+        </>
+      ) : null}
 
       <TextInput
         aria-label="搜索历史会话"

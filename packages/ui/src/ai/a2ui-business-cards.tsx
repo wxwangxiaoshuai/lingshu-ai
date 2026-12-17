@@ -15,6 +15,8 @@ import {
   type ManualReconcileCardProps as SharedManualReconcileCardProps,
   type PersonalMemoryNoticeBarProps,
   type PlanBoardCardProps,
+  type ProactiveBriefProps,
+  type RoutineConfigConfirmProps,
   type SystemOpConfirmCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles } from 'lucide-react';
@@ -38,6 +40,8 @@ import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.j
 import { ManualReconcileCard } from './manual-reconcile-card.js';
 import { PersonalMemoryNoticeBar } from './personal-memory-notice-bar.js';
 import { PlanBoardCard } from './plan-board-card.js';
+import { ProactiveBriefCard } from './proactive-brief-card.js';
+import { RoutineConfigConfirmCard } from './routine-config-confirm-card.js';
 import { SystemOpConfirmCard } from './system-op-confirm-card.js';
 
 function resolveAgentName(code: string): string {
@@ -513,7 +517,33 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       return <PersonalMemoryNoticeBar {...p} readonlyMode={readonlyMode} />;
     },
   });
+
+  // 19. routine_config_confirm：主动托管配置 L2 确认卡（946 UI-02）
+  registerA2UIBusinessCard('routine_config_confirm', {
+    allowedActionKinds: ['HITL_DECISION'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as RoutineConfigConfirmProps;
+      const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
+      return (
+        <RoutineConfigConfirmCard
+          {...p}
+          canDecide={effectiveCanDecide}
+          cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
+          readonlyMode={readonlyMode}
+        />
+      );
+    },
+  });
+
+  // 20. proactive_brief：管家播报简报与阈值预警卡（946 UI-03）
+  registerA2UIBusinessCard('proactive_brief', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as ProactiveBriefProps;
+      return <ProactiveBriefCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
 }
 
-// 模块加载即完成内置 18 张业务卡注册
+// 模块加载即完成内置 20 张业务卡注册
 ensureDefaultA2UIBusinessCardsRegistered();

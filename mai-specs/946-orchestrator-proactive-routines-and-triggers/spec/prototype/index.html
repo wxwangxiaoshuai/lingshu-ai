@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI 总管家主动托管与定时事件驱动例行任务 — 高保真交互原型（Round 2）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --signal: #0085ff;
+      --brand-v4: #0073eb;
+      --action-v4: #0065ce;
+      --selected-bg: #eef5ff;
+      --selected-border: #bfdcff;
+    }
+    body { padding-bottom: 52px; }
+    .app-shell {
+      display: grid;
+      grid-template-columns: 248px 1fr;
+      min-height: calc(100vh - 52px);
+      background: var(--canvas);
+    }
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--hairline);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .new-chat-btn {
+      width: 100%; height: 36px; border-radius: 7px;
+      border: 1px solid var(--outline); background: var(--surface);
+      color: var(--content); font-weight: 500;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer;
+    }
+    .new-chat-btn:hover { background: var(--surface-hover); }
+    .pinned-broadcast {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 11px; border-radius: 8px;
+      border: 1px solid var(--outline); background: var(--surface);
+      cursor: pointer; transition: background 140ms ease, border-color 140ms ease;
+    }
+    .pinned-broadcast:hover { background: var(--surface-hover); }
+    .pinned-broadcast.active { background: var(--selected-bg); border-color: var(--selected-border); }
+    .pinned-broadcast .name { font-weight: 600; font-size: 13px; color: var(--content); }
+    .pinned-broadcast .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 164px; }
+    .unread-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: var(--signal); color: #fff; font-size: 11px; font-weight: 600;
+    }
+    .sidebar-sep { height: 1px; background: var(--hairline); margin: 2px 0; }
+    .sidebar-group-label { font-size: 11px; color: var(--subtle); padding: 0 4px; }
+    .session-item { padding: 8px 10px; border-radius: 7px; cursor: pointer; display: grid; gap: 2px; }
+    .session-item:hover { background: var(--surface-hover); }
+    .session-item.active { background: var(--selected-bg); }
+    .session-item .s-title { font-size: 13px; font-weight: 500; color: var(--content); }
+    .session-item .s-sub { font-size: 12px; color: var(--muted); }
+
+    .workspace-wrap { display: flex; flex-direction: column; min-width: 0; padding: 12px; }
+    .workspace-canvas {
+      flex: 1; background: var(--surface); border: 1px solid var(--hairline);
+      border-radius: 16px; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .topbar {
+      min-height: 56px; padding: 10px 20px; border-bottom: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .topbar-left { display: grid; gap: 2px; }
+    .topbar-sub { font-size: 12px; color: var(--muted); }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+    .warn-dot-wrap { position: relative; display: inline-flex; }
+    .warn-dot {
+      position: absolute; top: -2px; right: -2px;
+      width: 8px; height: 8px; border-radius: 999px;
+      background: #e67e22; border: 1.5px solid #fff;
+    }
+
+    .feed { flex: 1; overflow: auto; padding: 24px 24px 24px; }
+    .feed-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .date-divider { display: flex; align-items: center; gap: 12px; color: var(--subtle); font-size: 12px; margin: 4px 0; }
+    .date-divider::before, .date-divider::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
+    .user-bubble {
+      align-self: flex-end; max-width: 78%; background: var(--selected-bg);
+      color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; font-size: 14px;
+    }
+    .ai-prose { color: var(--content); font-size: 14px; line-height: 1.65; }
+
+    /* A2UI LiquidSurfaceFrame：白底 1px 轻描边、每卡头最多 1 个主状态胶囊 */
+    .a2ui-card {
+      background: var(--surface); border: 1px solid var(--outline);
+      border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .a2ui-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .a2ui-title-block { display: grid; gap: 3px; }
+    .a2ui-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .a2ui-title { font-size: 15px; font-weight: 600; color: var(--content); }
+    .a2ui-submeta { font-size: 12px; color: var(--subtle); }
+    .a2ui-time { font-size: 12px; color: var(--subtle); flex-shrink: 0; }
+
+    .metric-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+      padding: 12px 0; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline);
+    }
+    .metric-cell { display: grid; gap: 2px; }
+    .metric-label { font-size: 12px; color: var(--muted); }
+    .metric-val { font-size: 18px; font-weight: 600; color: var(--content); }
+    .kv-list { display: grid; gap: 8px; }
+    .kv-row { display: grid; grid-template-columns: 104px 1fr; gap: 10px; font-size: 13px; align-items: baseline; }
+    .kv-k { color: var(--muted); }
+    .kv-v { color: var(--content); }
+    .bullet-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--content); }
+    .inline-callout { padding: 10px 12px; border-radius: 7px; font-size: 13px; background: var(--warning-bg); color: var(--warning); }
+    .inline-preview { padding: 10px 12px; border-radius: 7px; font-size: 12px; background: var(--workspace); border: 1px solid var(--hairline); color: var(--muted); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .a2ui-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+    .converged-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--success); padding-top: 10px; border-top: 1px solid var(--hairline); }
+    .converged-row.muted-done { color: var(--muted); }
+
+    .btn-v4 {
+      height: 32px; padding: 0 13px; border-radius: 7px;
+      border: 1px solid var(--control-outline); background: var(--surface);
+      color: var(--content); font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .btn-v4:hover { background: var(--surface-hover); }
+    .btn-v4.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    .btn-v4.primary { background: var(--action-v4); border-color: var(--action-v4); color: #fff; }
+    .btn-v4.primary:hover { background: var(--brand-v4); }
+    .btn-v4.danger { background: var(--danger-solid); border-color: var(--danger-solid); color: #fff; }
+    .btn-v4.ghost { border-color: transparent; background: transparent; color: var(--action-v4); }
+    .btn-v4.ghost:hover { background: var(--selected-bg); }
+    .btn-v4.ghost-muted { border-color: transparent; background: transparent; color: var(--muted); }
+    .btn-v4.ghost-muted:hover { background: var(--surface-hover); color: var(--content); }
+    .btn-v4:focus-visible, .composer-input:focus-visible, .form-control:focus-visible {
+      outline: none; border-color: var(--brand-v4); box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.14);
+    }
+
+    .composer { padding: 12px 24px 18px; border-top: 1px solid var(--hairline); }
+    .composer-box { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; align-items: center; }
+    .composer-input { flex: 1; height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--control-outline); font: inherit; background: var(--surface); }
+
+    /* 固定视口居中大弹窗（严禁抽屉与叠弹窗） */
+    .modal-backdrop {
+      position: fixed; inset: 0 0 42px 0; background: rgba(31, 35, 41, 0.34);
+      display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 40;
+    }
+    .modal-box {
+      width: 780px; max-width: 100%; height: 600px; max-height: 100%;
+      background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-3);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-header { padding: 16px 22px 0; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 12px; }
+    .modal-header-top { display: flex; align-items: center; justify-content: space-between; }
+    .tab-row { display: flex; gap: 20px; }
+    .tab-btn { background: transparent; border: 0; padding: 0 2px 10px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+    .tab-btn.active { color: var(--action-v4); font-weight: 600; border-bottom-color: var(--action-v4); }
+    .modal-body { flex: 1; overflow: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+    .modal-footer { padding: 12px 22px; border-top: 1px solid var(--hairline); display: flex; justify-content: flex-end; gap: 8px; }
+
+    .seg-bar { display: inline-flex; background: var(--surface-subtle); padding: 2px; border-radius: 7px; gap: 2px; width: fit-content; }
+    .seg-btn { border: 0; background: transparent; padding: 4px 12px; border-radius: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
+    .seg-btn.active { background: var(--surface); color: var(--content); font-weight: 500; box-shadow: var(--shadow-1); }
+
+    .routine-row { border: 1px solid var(--outline); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; }
+    .routine-row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .routine-main { display: grid; gap: 5px; min-width: 0; }
+    .routine-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .routine-name { font-size: 14px; font-weight: 600; color: var(--content); }
+    .routine-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 12px; }
+    .routine-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+
+    .history-panel {
+      border-top: 1px solid var(--hairline); padding-top: 10px;
+      display: grid; gap: 6px;
+    }
+    .history-item {
+      display: grid; grid-template-columns: 112px 78px 66px 1fr; gap: 8px;
+      font-size: 12px; align-items: center; color: var(--muted);
+    }
+
+    .switch { width: 34px; height: 20px; border-radius: 999px; border: 0; background: var(--control-outline); position: relative; cursor: pointer; padding: 0; }
+    .switch[aria-checked="true"] { background: var(--action-v4); }
+    .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: #fff; transition: transform 140ms ease; }
+    .switch[aria-checked="true"]::after { transform: translateX(14px); }
+
+    /* 原地新建/编辑表单 */
+    .type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .type-card {
+      border: 1px solid var(--outline); border-radius: 8px; padding: 10px 12px;
+      text-align: left; background: var(--surface); cursor: pointer; display: grid; gap: 3px;
+    }
+    .type-card:hover { background: var(--surface-hover); }
+    .type-card.selected { border-color: var(--brand-v4); background: var(--selected-bg); }
+    .type-card .tc-name { font-size: 13px; font-weight: 600; color: var(--content); }
+    .type-card .tc-desc { font-size: 11px; color: var(--muted); }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .form-field { display: grid; gap: 5px; }
+    .form-field.full { grid-column: 1 / -1; }
+    .form-label { font-size: 12px; font-weight: 500; color: var(--content); }
+    .form-control {
+      height: 34px; padding: 0 10px; border: 1px solid var(--control-outline);
+      border-radius: 7px; background: var(--surface); font: inherit; font-size: 13px; color: var(--content);
+    }
+    textarea.form-control { height: 70px; padding: 8px 10px; resize: none; }
+
+    /* 删除二次确认 AlertDialog */
+    .alert-backdrop {
+      position: fixed; inset: 0 0 42px 0; background: rgba(31, 35, 41, 0.42);
+      display: flex; align-items: center; justify-content: center; z-index: 60; padding: 20px;
+    }
+    .alert-box {
+      width: 400px; max-width: 100%; background: var(--surface); border-radius: 14px;
+      padding: 20px 22px; box-shadow: var(--shadow-3); display: grid; gap: 12px;
+    }
+
+    .empty-box { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 32px 20px; }
+    .quick-chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+    .chip-btn { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--outline); background: var(--surface); font-size: 12px; color: var(--content); cursor: pointer; }
+    .chip-btn:hover { background: var(--selected-bg); border-color: var(--selected-border); color: var(--action-v4); }
+    .toast-bar { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: #1f2329; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; z-index: 80; box-shadow: var(--shadow-3); }
+
+    @media (max-width: 860px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .metric-grid, .type-grid, .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左侧会话栏 -->
+    <aside class="sidebar" aria-label="会话列表">
+      <button type="button" class="new-chat-btn" onclick="switchScene('config')">+ 新对话</button>
+
+      <!-- UI-01 固定置顶管家播报入口 -->
+      <div id="nav-broadcast" class="pinned-broadcast active" role="button" tabindex="0" onclick="openBroadcast()">
+        <div style="min-width:0">
+          <div class="name">管家播报</div>
+          <div class="sub">每周经营周报 · 2 项待关注</div>
+        </div>
+        <span id="broadcast-unread" class="unread-badge mono">3</span>
+      </div>
+
+      <div class="sidebar-sep"></div>
+      <div class="sidebar-group-label">最近对话</div>
+
+      <div id="nav-config" class="session-item" role="button" tabindex="0" onclick="switchScene('config')">
+        <span class="s-title">配置经营周报与巡检</span>
+        <span class="s-sub">总管家 · 刚刚</span>
+      </div>
+      <div id="nav-deep-chat" class="session-item" hidden role="button" tabindex="0" onclick="switchScene('config')">
+        <span class="s-title">深聊 · 12/17 经营周报</span>
+        <span class="s-sub">总管家 · 刚刚</span>
+      </div>
+      <div class="session-item" role="button" tabindex="0" onclick="showToast('已切换至历史会话：新品小红书种草策划')">
+        <span class="s-title">新品小红书种草策划</span>
+        <span class="s-sub">获客官 · 昨天</span>
+      </div>
+    </aside>
+
+    <!-- 主工作台画布 -->
+    <main class="workspace-wrap">
+      <section class="workspace-canvas">
+        <header class="topbar">
+          <div class="topbar-left">
+            <h1 class="h2" id="page-title">管家播报</h1>
+            <span class="topbar-sub mono" id="page-sub">运行中 3 项 · 触达时段 08:30–20:00</span>
+          </div>
+          <div class="topbar-right">
+            <span class="warn-dot-wrap">
+              <button type="button" class="btn-v4" id="btn-manage-top" onclick="openModal('list')">管理托管</button>
+              <span class="warn-dot" id="top-warn-dot" title="有任务因余额不足已暂停"></span>
+            </span>
+          </div>
+        </header>
+
+        <!-- 场景 1：纯净管家播报收件箱（无底部自由聊天框） -->
+        <div id="scene-broadcast" class="feed">
+          <div class="feed-inner">
+            <div class="date-divider mono">12 月 17 日 · 08:30</div>
+
+            <article class="a2ui-card" aria-label="晨间经营提醒">
+              <div class="a2ui-head">
+                <div class="a2ui-title-block">
+                  <div class="a2ui-title-row">
+                    <span class="a2ui-title">晨间经营提醒（2 项待关注）</span>
+                    <span class="pill info">晨间汇总</span>
+                  </div>
+                  <span class="a2ui-submeta">0 积分探针巡检 · 已完成次日二次核验</span>
+                </div>
+                <span class="a2ui-time mono">12-17 08:30</span>
+              </div>
+              <ul class="bullet-list">
+                <li><strong>积分余额预警</strong>：当前可用 <span class="mono">820</span> 点，低于预警线 <span class="mono">1,000</span> 点（夜间 <span class="mono">23:15</span> 首次命中）。</li>
+                <li><strong>审批临期提醒</strong>：有 <span class="mono">2</span> 条待处理审批将在 <span class="mono">2</span> 小时内超时（含「西湖店 · 修改触达时段」）。</li>
+              </ul>
+              <div class="a2ui-footer">
+                <button type="button" class="btn-v4" onclick="showToast('白名单跳转：/approvals?status=PENDING')">去处理审批</button>
+                <button type="button" class="btn-v4 primary" onclick="showToast('白名单跳转：/settings/billing')">前往充值</button>
+              </div>
+            </article>
+
+            <div class="date-divider mono">12 月 17 日 · 09:00</div>
+
+            <article class="a2ui-card" id="brief-card" aria-label="每周经营周报">
+              <div class="a2ui-head">
+                <div class="a2ui-title-block">
+                  <div class="a2ui-title-row">
+                    <span class="a2ui-title">每周经营周报</span>
+                    <span class="pill info">周期简报</span>
+                  </div>
+                  <span class="a2ui-submeta" id="brief-submeta">统计周期 12/08–12/14 · 全租户</span>
+                </div>
+                <span class="a2ui-time mono">12-17 09:00</span>
+              </div>
+              <div class="metric-grid">
+                <div class="metric-cell"><span class="metric-label">可用能量点</span><span class="metric-val mono">820</span></div>
+                <div class="metric-cell"><span class="metric-label">待办审批</span><span class="metric-val mono">2 条</span></div>
+                <div class="metric-cell"><span class="metric-label">桌面端在线</span><span class="metric-val mono">3 / 3 台</span></div>
+              </div>
+              <ul class="bullet-list">
+                <li>上周完成 <span class="mono">14</span> 次智能体协同任务，合规自动改写通过率 <span class="mono">100%</span>。</li>
+                <li>知识库「冬季新品话术库」新增 <span class="mono">6</span> 份文档并完成入库。</li>
+                <li>建议尽快补充能量点，避免后续定时周报因余额不足被跳过。</li>
+              </ul>
+              <div class="a2ui-footer" id="brief-footer">
+                <button type="button" class="btn-v4 ghost-muted" onclick="muteBriefTask()">暂停此任务</button>
+                <button type="button" class="btn-v4 primary" onclick="startDeepChat()">围绕简报深聊</button>
+              </div>
+            </article>
+
+            <article class="a2ui-card" aria-label="任务自动暂停通知">
+              <div class="a2ui-head">
+                <div class="a2ui-title-block">
+                  <div class="a2ui-title-row">
+                    <span class="a2ui-title">每日审批与线索日报</span>
+                    <span class="pill warn" id="paused-card-badge">余额不足暂停</span>
+                  </div>
+                  <span class="a2ui-submeta">连续 3 次低于单次最低准入门槛（50 点）</span>
+                </div>
+                <span class="a2ui-time mono">12-17 09:05</span>
+              </div>
+              <div class="inline-callout">
+                「每日审批与线索日报」已连续 3 次因能量点不足跳过，现已自动暂停。本次跳过未扣费，充值后可一键恢复。
+              </div>
+              <div class="a2ui-footer" id="paused-card-actions">
+                <button type="button" class="btn-v4" onclick="resumeFromCard()">恢复任务</button>
+                <button type="button" class="btn-v4 primary" onclick="showToast('白名单跳转：/settings/billing')">前往充值</button>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- 场景 2：对话流自然语言配置确认卡 -->
+        <div id="scene-config" class="feed" hidden>
+          <div class="feed-inner">
+            <div class="user-bubble">每天凌晨 2 点给我发一份经营日报</div>
+            <div class="ai-prose">
+              已为你整理配置方案。由于租户当前东八区触达时段为 <span class="mono">08:30–20:00</span>，触发时刻已自动调整至窗口开启时刻 <span class="mono">08:30</span>：
+            </div>
+
+            <article class="a2ui-card" aria-label="主动托管配置确认">
+              <div class="a2ui-head">
+                <div class="a2ui-title-block">
+                  <div class="a2ui-title-row">
+                    <span class="a2ui-title">启用主动托管 · 每日经营日报</span>
+                    <span class="pill info" id="confirm-badge">L2 需确认</span>
+                  </div>
+                  <span class="a2ui-submeta">周期例行任务 · 统计昨日 00:00–23:59</span>
+                </div>
+              </div>
+              <div class="inline-callout">
+                原定 <span class="mono">02:00</span> 超出租户触达时段（<span class="mono">08:30–20:00</span>），已自动调整为 <span class="mono">08:30</span>。
+              </div>
+              <div class="kv-list">
+                <div class="kv-row"><span class="kv-k">执行频次</span><span class="kv-v">每天 <span class="mono">08:30</span>（东八区）</span></div>
+                <div class="kv-row"><span class="kv-k">下次执行</span><span class="kv-v mono">12/18 08:30</span></div>
+                <div class="kv-row" data-store-row><span class="kv-k">适用范围</span><span class="kv-v">全租户 · 仅发送给我</span></div>
+                <div class="kv-row"><span class="kv-k">算力与安全</span><span class="kv-v">最低准入门槛 <span class="mono">50</span> 点，不足自动跳过不扣费；仅只读汇总与草稿</span></div>
+              </div>
+              <div class="a2ui-footer" id="confirm-footer">
+                <button type="button" class="btn-v4" onclick="decideConfirm('cancel')">取消</button>
+                <button type="button" class="btn-v4 primary" onclick="decideConfirm('approve')">确认并启用</button>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- 仅普通对话场景展示输入框；纯净播报收件箱隐藏 -->
+        <footer class="composer" id="chat-composer" hidden>
+          <div class="composer-box">
+            <input id="composer-input" class="composer-input" type="text" placeholder="直接对总管家说，如：每周一早上 9 点给我发上周经营周报…" />
+            <button type="button" class="btn-v4 primary" onclick="showToast('静态演示：已提交自然语言指令')">发送</button>
+          </div>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <!-- UI-04 居中大弹窗：管家设置（支持原地切换列表 ↔ 新建/编辑表单） -->
+  <div id="settings-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="modal-header-top">
+          <h2 id="modal-title" class="h2">管家设置</h2>
+          <button type="button" class="btn-v4 ghost-muted" onclick="closeModal()">关闭</button>
+        </div>
+        <div class="tab-row" role="tablist">
+          <button type="button" class="tab-btn" role="tab" onclick="showToast('已有 Tab：经营画像（947）')">经营画像</button>
+          <button type="button" class="tab-btn" role="tab" onclick="showToast('已有 Tab：团队规范（947）')">团队规范</button>
+          <button type="button" class="tab-btn" role="tab" onclick="showToast('已有 Tab：个人偏好（947）')">个人偏好</button>
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true">主动托管</button>
+        </div>
+      </div>
+
+      <!-- 子视图 A：任务列表 -->
+      <div class="modal-body" id="modal-list-view">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div class="seg-bar" id="scope-filter">
+            <button type="button" class="seg-btn active" onclick="filterRoutines('ALL', this)">全部</button>
+            <button type="button" class="seg-btn" onclick="filterRoutines('TEAM', this)">团队托管</button>
+            <button type="button" class="seg-btn" onclick="filterRoutines('USER', this)">我的托管</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn-v4" onclick="prefillCreate()">让总管家代配</button>
+            <button type="button" class="btn-v4 primary" onclick="openFormView(null)">+ 新建托管</button>
+          </div>
+        </div>
+
+        <div id="routine-list-wrap" style="display:grid;gap:10px"></div>
+
+        <!-- 空态 -->
+        <div id="routine-empty" class="empty-box" hidden>
+          <div class="h2">还没有配置主动托管任务</div>
+          <div class="muted" style="max-width:420px;font-size:13px">
+            你可以直接新建，或告诉总管家你的巡检与汇报节奏，结果将按时送达「管家播报」。
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn-v4 primary" onclick="openFormView(null)">新建托管任务</button>
+            <button type="button" class="btn-v4" onclick="prefillCreate()">让总管家帮我建一个</button>
+          </div>
+          <div class="quick-chips">
+            <button type="button" class="chip-btn" onclick="openFormView(null, 'BUSINESS_BRIEF')">每周一经营周报</button>
+            <button type="button" class="chip-btn" data-billing-chip onclick="openFormView(null, 'CREDIT_LOW_ALERT')">积分低水位预警</button>
+            <button type="button" class="chip-btn" onclick="openFormView(null, 'APPROVAL_EXPIRY_ALERT')">审批临期提醒</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 子视图 B：原地新建 / 编辑轻量表单（零 Cron、0 LLM 消耗） -->
+      <div class="modal-body" id="modal-form-view" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <button type="button" class="btn-v4 ghost sm" onclick="backToList()">← 返回托管列表</button>
+          <span class="label" id="form-mode-label">新建主动托管 · 保存后立即生效</span>
+        </div>
+
+        <div class="form-field">
+          <span class="form-label">1. 选择托管场景</span>
+          <div class="type-grid" id="type-grid"></div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-field full">
+            <label class="form-label" for="f-name">2. 任务名称</label>
+            <input id="f-name" class="form-control" type="text" placeholder="例如：每周经营周报" />
+          </div>
+
+          <!-- 周期类字段 -->
+          <div class="form-field" id="f-freq-wrap">
+            <label class="form-label" for="f-freq">执行频次</label>
+            <select id="f-freq" class="form-control" onchange="updateFormPreview()">
+              <option value="DAILY">每天</option>
+              <option value="WEEKLY_MON" selected>每周一</option>
+              <option value="WEEKLY_FRI">每周五</option>
+              <option value="MONTHLY_1">每月 1 号</option>
+              <option value="MONTHLY_31">每月 31 号（小月顺齐月末）</option>
+            </select>
+          </div>
+          <div class="form-field" id="f-time-wrap">
+            <label class="form-label" for="f-time">触发时刻（东八区）</label>
+            <select id="f-time" class="form-control" onchange="updateFormPreview()">
+              <option value="02:00">02:00（静默时段演示）</option>
+              <option value="08:30">08:30</option>
+              <option value="09:00" selected>09:00</option>
+              <option value="09:30">09:30</option>
+              <option value="16:00">16:00</option>
+              <option value="18:00">18:00</option>
+            </select>
+          </div>
+
+          <!-- 阈值类字段 -->
+          <div class="form-field" id="f-threshold-wrap" hidden>
+            <label class="form-label" for="f-threshold" id="f-threshold-label">预警阈值</label>
+            <input id="f-threshold" class="form-control mono" type="number" value="1000" oninput="updateFormPreview()" />
+          </div>
+          <div class="form-field" id="f-cooldown-wrap" hidden>
+            <label class="form-label" for="f-cooldown">防打扰冷却期</label>
+            <select id="f-cooldown" class="form-control" onchange="updateFormPreview()">
+              <option value="2">2 小时</option>
+              <option value="4">4 小时</option>
+              <option value="24" selected>24 小时</option>
+            </select>
+          </div>
+
+          <!-- 自定义指令字段 -->
+          <div class="form-field full" id="f-prompt-wrap" hidden>
+            <label class="form-label" for="f-prompt">托管指令（仅只读汇总与草稿生成，不执行高危写操作）</label>
+            <textarea id="f-prompt" class="form-control" placeholder="例如：每天上午 9:30 为我生成 3 条今日门店小红书种草选题草稿"></textarea>
+          </div>
+
+          <!-- 多店范围与接收人（单店/专员自动隐藏） -->
+          <div class="form-field" id="f-scope-wrap">
+            <label class="form-label" for="f-scope">适用范围</label>
+            <select id="f-scope" class="form-control" onchange="updateFormPreview()">
+              <option value="TENANT">全租户</option>
+              <option value="STORE">西湖店</option>
+              <option value="USER">仅本人</option>
+            </select>
+          </div>
+          <div class="form-field" id="f-recipient-wrap">
+            <label class="form-label" for="f-recipient">播报接收人</label>
+            <select id="f-recipient" class="form-control">
+              <option value="CREATOR_ONLY">仅发送给我</option>
+              <option value="SCOPE_MANAGERS">发送给本范围管理者</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="f-quiet-warn" class="inline-callout" hidden>
+          原定 <span class="mono">02:00</span> 超出租户触达时段（<span class="mono">08:30–20:00</span>），保存时将自动调整为 <span class="mono">08:30</span>。
+        </div>
+        <div class="inline-preview" id="f-preview"></div>
+      </div>
+
+      <div class="modal-footer" id="modal-form-footer" hidden>
+        <button type="button" class="btn-v4" onclick="backToList()">取消</button>
+        <button type="button" class="btn-v4 primary" onclick="saveRoutineForm()">保存并启用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 删除二次确认 AlertDialog -->
+  <div id="delete-alert" class="alert-backdrop" hidden role="alertdialog" aria-modal="true" aria-labelledby="del-title">
+    <div class="alert-box">
+      <div id="del-title" class="h2">确认删除托管任务？</div>
+      <div class="muted" id="del-desc" style="font-size:13px">删除后将立即停止后续定时调度，历史已投递的播报记录仍保留在「管家播报」中。</div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button type="button" class="btn-v4" onclick="closeDeleteAlert()">取消</button>
+        <button type="button" class="btn-v4 danger" onclick="confirmDeleteRoutine()">确认删除</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast-bar" hidden role="status"></div>
+
+  <!-- 原型状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换">
+    <strong>静态演示，未接真实接口</strong>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="setProtoView('broadcast', this)">1. 纯净管家播报</button>
+    <button type="button" aria-pressed="false" onclick="setProtoView('config', this)">2. 对话配置确认卡</button>
+    <button type="button" aria-pressed="false" onclick="setProtoView('modal', this)">3. 弹窗·任务列表</button>
+    <button type="button" aria-pressed="false" onclick="setProtoView('form', this)">4. 弹窗·新建/编辑表单</button>
+    <button type="button" aria-pressed="false" onclick="setProtoView('empty', this)">5. 弹窗空态</button>
+    <span class="sep">|</span>
+    <button type="button" id="btn-single-store" aria-pressed="false" onclick="toggleSingleStore()">单店降噪</button>
+    <button type="button" id="btn-operator-role" aria-pressed="false" onclick="toggleOperatorRole()">执行专员视角</button>
+  </div>
+
+  <script>
+    let singleStore = false;
+    let operatorRole = false;
+    let scopeFilter = 'ALL';
+    let editingId = null;
+    let pendingDeleteId = null;
+    let selectedType = 'BUSINESS_BRIEF';
+    const expandedHistory = new Set();
+
+    const TYPES = [
+      { code: 'BUSINESS_BRIEF', kind: 'SCHEDULED', name: '经营简报', desc: '自然日/周/月经营汇总', defaultName: '每周经营周报' },
+      { code: 'CUSTOM_ROUTINE', kind: 'SCHEDULED', name: '自定义周期指令', desc: '按节奏巡检或出草稿', defaultName: '每日种草选题草稿' },
+      { code: 'CREDIT_LOW_ALERT', kind: 'THRESHOLD', name: '积分余额预警', desc: '0 积分探针 · 需财务权限', defaultName: '积分余额预警', needsBilling: true, thLabel: '低于点数（点）', thVal: 1000 },
+      { code: 'APPROVAL_EXPIRY_ALERT', kind: 'THRESHOLD', name: '审批临期提醒', desc: '0 积分探针 · 临近超时', defaultName: '审批临期提醒', thLabel: '距超时不足（小时）', thVal: 2 },
+      { code: 'DESKTOP_OFFLINE_ALERT', kind: 'THRESHOLD', name: '桌面端离线巡检', desc: '0 积分探针 · 持续离线', defaultName: '桌面端离线巡检', thLabel: '持续离线超过（分钟）', thVal: 15 },
+    ];
+
+    let routines = [
+      {
+        id: 'r1', type: 'BUSINESS_BRIEF', name: '每周经营周报', kind: '周期', scope: 'TENANT', scopeLabel: '全租户',
+        freq: '每周一 09:00', nextRun: '12/21 09:00', status: 'ACTIVE',
+        history: [
+          { time: '12-17 09:00', state: '已投递', pts: '38 点', note: '已送达管家播报' },
+          { time: '12-10 09:00', state: '已投递', pts: '42 点', note: '已送达管家播报' },
+        ],
+      },
+      {
+        id: 'r2', type: 'CREDIT_LOW_ALERT', name: '积分余额预警', kind: '0 积分巡检', scope: 'TENANT', scopeLabel: '全租户',
+        freq: '余额 < 1,000 点 · 冷却 24h', nextRun: '持续值守', status: 'ACTIVE', needsBilling: true,
+        history: [
+          { time: '12-17 08:30', state: '已预警', pts: '0 点', note: '晨间合并提醒（当前 820 点）' },
+        ],
+      },
+      {
+        id: 'r3', type: 'CUSTOM_ROUTINE', name: '每日审批与线索日报', kind: '周期', scope: 'STORE', scopeLabel: '西湖店',
+        freq: '每天 09:05', nextRun: '已暂停', status: 'PAUSED_INSUFFICIENT_CREDITS',
+        history: [
+          { time: '12-17 09:05', state: '已暂停', pts: '0 点', note: '连续 3 次低于 50 点自动暂停' },
+          { time: '12-16 09:05', state: '已跳过', pts: '0 点', note: '可用余额 30 点不足' },
+          { time: '12-15 09:05', state: '已跳过', pts: '0 点', note: '可用余额 30 点不足' },
+        ],
+      },
+      {
+        id: 'r4', type: 'CUSTOM_ROUTINE', name: '每日小红书选题草稿', kind: '周期', scope: 'USER', scopeLabel: '仅本人',
+        freq: '每天 09:30', nextRun: '12/18 09:30', status: 'ACTIVE',
+        history: [
+          { time: '12-17 09:30', state: '已投递', pts: '24 点', note: '已生成 3 条种草选题草稿' },
+        ],
+      },
+    ];
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+    }
+
+    function openBroadcast() {
+      switchScene('broadcast');
+      document.getElementById('broadcast-unread').hidden = true;
+      showToast('已进入纯净管家播报，未读角标已清除');
+    }
+
+    function switchScene(name) {
+      const isBroadcast = name === 'broadcast';
+      document.getElementById('scene-broadcast').hidden = !isBroadcast;
+      document.getElementById('scene-config').hidden = isBroadcast;
+      document.getElementById('chat-composer').hidden = isBroadcast;
+      document.getElementById('nav-broadcast').classList.toggle('active', isBroadcast);
+      document.getElementById('nav-config').classList.toggle('active', !isBroadcast);
+      document.getElementById('page-title').textContent = isBroadcast ? '管家播报' : '配置经营周报与巡检';
+      document.getElementById('btn-manage-top').textContent = isBroadcast ? '管理托管' : '管家设置';
+      updateTopSummary();
+    }
+
+    function updateTopSummary() {
+      const activeCount = routines.filter(r => r.status === 'ACTIVE' && (!operatorRole || r.scope === 'USER')).length;
+      const hasPausedWarn = routines.some(r => r.status.startsWith('PAUSED_') && r.status !== 'PAUSED_MANUAL' && (!operatorRole || r.scope === 'USER'));
+      document.getElementById('page-sub').textContent =
+        `运行中 ${activeCount} 项 · 触达时段 08:30–20:00` + (operatorRole ? ' · 个人视角' : (singleStore ? ' · 单店模式' : ''));
+      document.getElementById('top-warn-dot').hidden = !hasPausedWarn;
+    }
+
+    function startDeepChat() {
+      document.getElementById('nav-deep-chat').hidden = false;
+      switchScene('config');
+      document.getElementById('composer-input').value = '基于 12/17 每周经营周报，帮我拆解一下本周待办审批和能量点补充优先级';
+      document.getElementById('composer-input').focus();
+      showToast('已携带简报摘要新开独立对话「深聊 · 12/17 经营周报」');
+    }
+
+    function muteBriefTask() {
+      const r = routines.find(x => x.id === 'r1');
+      if (r) { r.status = 'PAUSED_MANUAL'; r.nextRun = '已暂停'; }
+      const footer = document.getElementById('brief-footer');
+      footer.className = 'converged-row muted-done';
+      footer.innerHTML = '<span>已暂停「每周经营周报」 · 可在管家设置中随时恢复</span>';
+      updateTopSummary();
+    }
+
+    function decideConfirm(action) {
+      const footer = document.getElementById('confirm-footer');
+      const badge = document.getElementById('confirm-badge');
+      if (action === 'approve') {
+        badge.className = 'pill ok'; badge.textContent = '已启用';
+        footer.className = 'converged-row';
+        footer.innerHTML = '<span>✓ 已启用「每日经营日报」 · 下次执行 <span class="mono">12/18 08:30</span></span>';
+      } else {
+        badge.className = 'pill mute'; badge.textContent = '已取消';
+        footer.className = 'converged-row muted-done';
+        footer.innerHTML = '<span>已取消本次托管配置</span>';
+      }
+    }
+
+    function resumeFromCard() {
+      const r = routines.find(x => x.id === 'r3');
+      if (r) { r.status = 'ACTIVE'; r.nextRun = '12/18 09:05'; }
+      document.getElementById('paused-card-badge').className = 'pill ok';
+      document.getElementById('paused-card-badge').textContent = '已恢复';
+      const actions = document.getElementById('paused-card-actions');
+      actions.className = 'converged-row';
+      actions.innerHTML = '<span>✓ 已恢复「每日审批与线索日报」 · 下次执行 <span class="mono">12/18 09:05</span></span>';
+      updateTopSummary();
+    }
+
+    function openModal(mode) {
+      document.getElementById('settings-modal').hidden = false;
+      if (mode === 'form') { openFormView(null); return; }
+      backToList(mode === 'empty');
+    }
+
+    function closeModal() { document.getElementById('settings-modal').hidden = true; }
+
+    function backToList(forceEmpty = false) {
+      document.getElementById('modal-list-view').hidden = false;
+      document.getElementById('modal-form-view').hidden = true;
+      document.getElementById('modal-form-footer').hidden = true;
+      renderRoutines(forceEmpty);
+    }
+
+    function openFormView(id, presetType) {
+      editingId = id;
+      const existing = id ? routines.find(r => r.id === id) : null;
+      selectedType = existing ? existing.type : (presetType || (operatorRole ? 'CUSTOM_ROUTINE' : 'BUSINESS_BRIEF'));
+      if (operatorRole && selectedType === 'CREDIT_LOW_ALERT') selectedType = 'CUSTOM_ROUTINE';
+
+      document.getElementById('modal-list-view').hidden = true;
+      document.getElementById('modal-form-view').hidden = false;
+      document.getElementById('modal-form-footer').hidden = false;
+      document.getElementById('form-mode-label').textContent = existing ? `编辑「${existing.name}」` : '新建主动托管 · 保存后立即生效（0 LLM 延迟）';
+      document.getElementById('f-name').value = existing ? existing.name : (TYPES.find(t => t.code === selectedType)?.defaultName || '');
+      renderTypeCards();
+      syncFormFields();
+    }
+
+    function renderTypeCards() {
+      const grid = document.getElementById('type-grid');
+      const allowed = TYPES.filter(t => !(operatorRole && t.needsBilling));
+      grid.innerHTML = allowed.map(t => `
+        <button type="button" class="type-card ${t.code === selectedType ? 'selected' : ''}" onclick="selectType('${t.code}')">
+          <span class="tc-name">${t.name}</span>
+          <span class="tc-desc">${t.desc}</span>
+        </button>
+      `).join('');
+    }
+
+    function selectType(code) {
+      selectedType = code;
+      const meta = TYPES.find(t => t.code === code);
+      if (!editingId && meta) document.getElementById('f-name').value = meta.defaultName;
+      if (meta && meta.thVal) document.getElementById('f-threshold').value = meta.thVal;
+      renderTypeCards();
+      syncFormFields();
+    }
+
+    function syncFormFields() {
+      const meta = TYPES.find(t => t.code === selectedType);
+      const isThreshold = meta.kind === 'THRESHOLD';
+      document.getElementById('f-freq-wrap').hidden = isThreshold;
+      document.getElementById('f-time-wrap').hidden = isThreshold;
+      document.getElementById('f-threshold-wrap').hidden = !isThreshold;
+      document.getElementById('f-cooldown-wrap').hidden = !isThreshold;
+      document.getElementById('f-prompt-wrap').hidden = selectedType !== 'CUSTOM_ROUTINE';
+      if (isThreshold && meta.thLabel) document.getElementById('f-threshold-label').textContent = meta.thLabel;
+
+      const hideScope = singleStore || operatorRole;
+      document.getElementById('f-scope-wrap').hidden = hideScope;
+      document.getElementById('f-recipient-wrap').hidden = operatorRole;
+      updateFormPreview();
+    }
+
+    function updateFormPreview() {
+      const meta = TYPES.find(t => t.code === selectedType);
+      const preview = document.getElementById('f-preview');
+      const quietWarn = document.getElementById('f-quiet-warn');
+      if (meta.kind === 'THRESHOLD') {
+        quietWarn.hidden = true;
+        const th = document.getElementById('f-threshold').value || meta.thVal;
+        const cd = document.getElementById('f-cooldown').value;
+        preview.innerHTML = `<span>0 积分轻量探针 · 命中后冷却 <span class="mono">${cd}h</span></span><span>夜间命中将静默暂存，次日 <span class="mono">08:30</span> 合并提醒</span>`;
+      } else {
+        const time = document.getElementById('f-time').value;
+        const isQuiet = time === '02:00';
+        quietWarn.hidden = !isQuiet;
+        const effTime = isQuiet ? '08:30' : time;
+        preview.innerHTML = `<span>下次预计执行：<strong class="mono">12/18 ${effTime}</strong>（东八区）</span><span>单次最低准入 <span class="mono">50</span> 点，不足自动跳过</span>`;
+      }
+    }
+
+    function saveRoutineForm() {
+      const meta = TYPES.find(t => t.code === selectedType);
+      const name = document.getElementById('f-name').value.trim() || meta.defaultName;
+      const isThreshold = meta.kind === 'THRESHOLD';
+      const time = document.getElementById('f-time').value === '02:00' ? '08:30' : document.getElementById('f-time').value;
+      const freqText = isThreshold
+        ? `阈值 ${document.getElementById('f-threshold').value} · 冷却 ${document.getElementById('f-cooldown').value}h`
+        : `${document.getElementById('f-freq').selectedOptions[0].textContent.split('（')[0]} ${time}`;
+      const scopeVal = operatorRole ? 'USER' : (singleStore ? 'TENANT' : document.getElementById('f-scope').value);
+      const scopeLabel = scopeVal === 'USER' ? '仅本人' : (scopeVal === 'STORE' ? '西湖店' : '全租户');
+
+      if (editingId) {
+        const idx = routines.findIndex(r => r.id === editingId);
+        if (idx >= 0) {
+          routines[idx] = { ...routines[idx], type: selectedType, name, kind: isThreshold ? '0 积分巡检' : '周期', freq: freqText, scope: scopeVal, scopeLabel, nextRun: isThreshold ? '持续值守' : `12/18 ${time}` };
+        }
+        showToast(`已更新「${name}」并立即生效`);
+      } else {
+        routines.unshift({
+          id: 'r' + Date.now(), type: selectedType, name, kind: isThreshold ? '0 积分巡检' : '周期',
+          scope: scopeVal, scopeLabel, freq: freqText, nextRun: isThreshold ? '持续值守' : `12/18 ${time}`,
+          status: 'ACTIVE', needsBilling: !!meta.needsBilling,
+          history: [{ time: '刚刚', state: '已启用', pts: '0 点', note: '通过弹窗表单创建' }],
+        });
+        showToast(`已新建并启用「${name}」`);
+      }
+      updateTopSummary();
+      backToList(false);
+    }
+
+    function prefillCreate() {
+      closeModal();
+      switchScene('config');
+      const input = document.getElementById('composer-input');
+      input.value = operatorRole ? '每天上午 9:30 给我生成 3 条今日小红书种草选题草稿' : '每周一早上 9 点给我发一份上周经营周报';
+      input.focus();
+      showToast('已预填引导语到输入框，发送即可让总管家代配');
+    }
+
+    function filterRoutines(scope, btn) {
+      scopeFilter = scope;
+      document.querySelectorAll('#scope-filter .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderRoutines(false);
+    }
+
+    function toggleRoutine(id) {
+      const item = routines.find(r => r.id === id);
+      if (!item) return;
+      if (item.status === 'ACTIVE') {
+        item.status = 'PAUSED_MANUAL'; item.nextRun = '已暂停';
+        showToast(`已暂停「${item.name}」`);
+      } else {
+        item.status = 'ACTIVE'; item.nextRun = item.kind === '0 积分巡检' ? '持续值守' : '12/18 09:00';
+        showToast(`已恢复「${item.name}」`);
+      }
+      updateTopSummary();
+      renderRoutines(false);
+    }
+
+    function toggleHistory(id) {
+      if (expandedHistory.has(id)) expandedHistory.delete(id);
+      else expandedHistory.add(id);
+      renderRoutines(false);
+    }
+
+    function askDeleteRoutine(id) {
+      pendingDeleteId = id;
+      const item = routines.find(r => r.id === id);
+      document.getElementById('del-title').textContent = `确认删除「${item ? item.name : ''}」？`;
+      document.getElementById('delete-alert').hidden = false;
+    }
+
+    function closeDeleteAlert() { pendingDeleteId = null; document.getElementById('delete-alert').hidden = true; }
+
+    function confirmDeleteRoutine() {
+      if (!pendingDeleteId) return;
+      const item = routines.find(r => r.id === pendingDeleteId);
+      routines = routines.filter(r => r.id !== pendingDeleteId);
+      closeDeleteAlert();
+      updateTopSummary();
+      renderRoutines(false);
+      showToast(`已删除托管任务「${item ? item.name : ''}」`);
+    }
+
+    function renderRoutines(forceEmpty) {
+      const listWrap = document.getElementById('routine-list-wrap');
+      const emptyEl = document.getElementById('routine-empty');
+      document.getElementById('scope-filter').hidden = operatorRole;
+      document.querySelectorAll('[data-billing-chip]').forEach(el => { el.hidden = operatorRole; });
+
+      const visible = forceEmpty ? [] : routines.filter(r => {
+        if (operatorRole) return r.scope === 'USER';
+        if (scopeFilter === 'TEAM') return r.scope !== 'USER';
+        if (scopeFilter === 'USER') return r.scope === 'USER';
+        return true;
+      });
+
+      if (visible.length === 0) { listWrap.innerHTML = ''; emptyEl.hidden = false; return; }
+      emptyEl.hidden = true;
+      listWrap.innerHTML = visible.map(r => {
+        const badgeClass = r.status === 'ACTIVE' ? 'ok' : (r.status === 'PAUSED_MANUAL' ? 'mute' : 'warn');
+        const badgeText = r.status === 'ACTIVE' ? '运行中' : (r.status === 'PAUSED_MANUAL' ? '已暂停' : '余额不足暂停');
+        const scopeMeta = singleStore && r.scope !== 'USER' ? '' : ` · ${r.scopeLabel}`;
+        const primaryToggle = r.status === 'PAUSED_INSUFFICIENT_CREDITS'
+          ? `<button type="button" class="btn-v4 primary sm" onclick="toggleRoutine('${r.id}')">重新启用</button>`
+          : `<button type="button" class="switch" role="switch" aria-checked="${r.status === 'ACTIVE'}" aria-label="启停 ${r.name}" onclick="toggleRoutine('${r.id}')"></button>`;
+        const showHist = expandedHistory.has(r.id);
+        const histHtml = showHist ? `
+          <div class="history-panel">
+            ${(r.history || []).map(h => `
+              <div class="history-item">
+                <span class="mono">${h.time}</span>
+                <span>${h.state}</span>
+                <span class="mono">${h.pts}</span>
+                <span>${h.note}</span>
+              </div>
+            `).join('')}
+          </div>` : '';
+        return `
+          <div class="routine-row">
+            <div class="routine-row-top">
+              <div class="routine-main">
+                <div class="routine-title-line">
+                  <span class="routine-name">${r.name}</span>
+                  <span class="pill ${badgeClass}">${badgeText}</span>
+                </div>
+                <div class="routine-meta">
+                  <span>${r.kind}${scopeMeta}</span>
+                  <span>规则：${r.freq}</span>
+                  <span>下次：<span class="mono">${r.nextRun}</span></span>
+                </div>
+              </div>
+              <div class="routine-actions">
+                ${primaryToggle}
+                <button type="button" class="btn-v4 sm" onclick="openFormView('${r.id}')">编辑</button>
+                <button type="button" class="btn-v4 sm" onclick="showToast('试跑已即时触发（豁免静默与冷却）：结果将送达管家播报')">试跑</button>
+                <button type="button" class="btn-v4 ghost-muted sm" onclick="toggleHistory('${r.id}')">${showHist ? '收起记录' : '最近记录'}</button>
+                <button type="button" class="btn-v4 ghost-muted sm" onclick="askDeleteRoutine('${r.id}')">删除</button>
+              </div>
+            </div>
+            ${histHtml}
+          </div>`;
+      }).join('');
+    }
+
+    function applyContextFlags() {
+      document.getElementById('brief-submeta').textContent = singleStore ? '统计周期 12/08–12/14' : '统计周期 12/08–12/14 · 全租户';
+      document.querySelectorAll('[data-store-row]').forEach(el => { el.hidden = singleStore; });
+      updateTopSummary();
+      if (!document.getElementById('settings-modal').hidden) {
+        if (!document.getElementById('modal-form-view').hidden) { renderTypeCards(); syncFormFields(); }
+        else renderRoutines(false);
+      }
+    }
+
+    function toggleSingleStore() {
+      singleStore = !singleStore;
+      document.getElementById('btn-single-store').setAttribute('aria-pressed', String(singleStore));
+      applyContextFlags();
+    }
+
+    function toggleOperatorRole() {
+      operatorRole = !operatorRole;
+      document.getElementById('btn-operator-role').setAttribute('aria-pressed', String(operatorRole));
+      applyContextFlags();
+    }
+
+    function setProtoView(view, btn) {
+      document.querySelectorAll('.proto-bar button[onclick^="setProtoView"]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+      btn.setAttribute('aria-pressed', 'true');
+      if (view === 'broadcast') { closeModal(); switchScene('broadcast'); }
+      if (view === 'config') { closeModal(); switchScene('config'); }
+      if (view === 'modal') { openModal('list'); }
+      if (view === 'form') { openModal('form'); }
+      if (view === 'empty') { openModal('empty'); }
+    }
+
+    updateTopSummary();
+  </script>
+</body>
+</html>

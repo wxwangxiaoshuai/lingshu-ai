@@ -1,25 +1,12 @@
-import type { LingShuDb } from '@lingshu/db';
-import type { StoreQueryPort } from '../store/store-query.port.js';
-import type { TenantQueryPort } from '../tenant/tenant-query.port.js';
-import type { TeamDataStorePort } from './domain/team.types.js';
-import { createPgTeamInviteStore } from './team-invite.store.js';
-import { createPgTeamMemberStore } from './team-member.store.js';
-
-export type {
-  PublicInviteMeta,
-  TeamDataStorePort,
-  TeamInviteEntity,
-  TeamJoinRequestEntity,
-  TeamMemberEntity,
-  TeamMembersFilter,
-} from './domain/team.types.js';
-
-export function createPgTeamDataStore(
-  db: LingShuDb,
-  deps: { tenantQuery: TenantQueryPort; storeQuery: StoreQueryPort },
-): TeamDataStorePort {
-  return {
-    ...createPgTeamMemberStore(db, deps),
-    ...createPgTeamInviteStore(db, deps),
-  };
-}
+/**
+ * 统一复用 @lingshu/core-domains/org 的团队仓储实现（D6：消除双份副本，确保网页与 AI 对话共享同事务联动钩子）
+ */
+export {
+  createPgTeamDataStore,
+  type PublicInviteMeta,
+  type TeamDataStorePort,
+  type TeamInviteEntity,
+  type TeamJoinRequestEntity,
+  type TeamMemberEntity,
+  type TeamMembersFilter,
+} from '@lingshu/core-domains/org';

@@ -140,6 +140,7 @@ export function createScopedKbSearchTool(
       bizScopes: z.array(KbBizScopeCategorySchema).max(10).optional(),
     }),
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 15_000,
     retryable: true,
     async execute(ctx, args) {
@@ -241,6 +242,7 @@ export function createBuiltinAgentTools(deps: {
       text: z.string().trim().min(1, '待改写文本不能为空').max(10_000),
     }),
     requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     timeoutMs: 15_000,
     retryable: true,
     async execute(ctx, args) {

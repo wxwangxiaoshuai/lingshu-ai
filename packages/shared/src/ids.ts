@@ -85,6 +85,10 @@ export type ConnectorInstallId = Brand<string, 'ConnectorInstallId'>;
 export type ConnectorCredentialId = Brand<string, 'ConnectorCredentialId'>;
 export type ConnectorAuthRequestId = Brand<string, 'ConnectorAuthRequestId'>;
 export type ConnectorAuditId = Brand<string, 'ConnectorAuditId'>;
+export type ProactiveRoutineId = Brand<string, 'ProactiveRoutineId'>;
+export type ProactiveRoutineRunId = Brand<string, 'ProactiveRoutineRunId'>;
+export type ProactiveBroadcastItemId = Brand<string, 'ProactiveBroadcastItemId'>;
+export type ProactiveQuietAlertBufferId = Brand<string, 'ProactiveQuietAlertBufferId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -185,6 +189,10 @@ export const ConnectorInstallIdSchema = brandedIdSchema<ConnectorInstallId>('cin
 export const ConnectorCredentialIdSchema = brandedIdSchema<ConnectorCredentialId>('ccred', '连接器凭证 ID');
 export const ConnectorAuthRequestIdSchema = brandedIdSchema<ConnectorAuthRequestId>('cauth', '连接器授权挂起请求 ID');
 export const ConnectorAuditIdSchema = brandedIdSchema<ConnectorAuditId>('caud', '连接器调用审计 ID');
+export const ProactiveRoutineIdSchema = brandedIdSchema<ProactiveRoutineId>('prtn', '主动托管任务 ID');
+export const ProactiveRoutineRunIdSchema = brandedIdSchema<ProactiveRoutineRunId>('prun', '主动托管执行记录 ID');
+export const ProactiveBroadcastItemIdSchema = brandedIdSchema<ProactiveBroadcastItemId>('pbc', '管家播报条目 ID');
+export const ProactiveQuietAlertBufferIdSchema = brandedIdSchema<ProactiveQuietAlertBufferId>('pqbf', '静默异常暂存 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -286,4 +294,8 @@ export const IdFactory = {
   connectorCredential: () => createPrefixedId<ConnectorCredentialId>('ccred'),
   connectorAuthRequest: () => createPrefixedId<ConnectorAuthRequestId>('cauth'),
   connectorAudit: () => createPrefixedId<ConnectorAuditId>('caud'),
+  proactiveRoutine: () => createPrefixedId<ProactiveRoutineId>('prtn'),
+  proactiveRoutineRun: () => createPrefixedId<ProactiveRoutineRunId>('prun'),
+  proactiveBroadcastItem: () => createPrefixedId<ProactiveBroadcastItemId>('pbc'),
+  proactiveQuietAlertBuffer: () => createPrefixedId<ProactiveQuietAlertBufferId>('pqbf'),
 } as const;
