@@ -224,7 +224,9 @@ export function applyCardStateEvent(
         if (
           (payload.cardKind === 'hitl_approval' ||
             payload.cardKind === 'temp_hire_confirm' ||
-            payload.cardKind === 'kb_chunk_edit_confirm') &&
+            payload.cardKind === 'kb_chunk_edit_confirm' ||
+            payload.cardKind === 'system_op_confirm' ||
+            payload.cardKind === 'business_profile_update') &&
           comp.component === payload.cardKind &&
           comp.props.approvalId === payload.refId &&
           payload.resolvedState

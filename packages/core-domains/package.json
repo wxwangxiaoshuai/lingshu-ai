@@ -8,9 +8,33 @@
       "types": "./dist/infra/payment/index.d.ts",
       "import": "./dist/infra/payment/index.js"
     },
+    "./infra/security": {
+      "types": "./dist/infra/security/index.d.ts",
+      "import": "./dist/infra/security/index.js"
+    },
+    "./infra/session": {
+      "types": "./dist/infra/session/index.d.ts",
+      "import": "./dist/infra/session/index.js"
+    },
+    "./infra/sms": {
+      "types": "./dist/infra/sms/index.d.ts",
+      "import": "./dist/infra/sms/index.js"
+    },
     "./infra/storage": {
       "types": "./dist/infra/storage/index.d.ts",
       "import": "./dist/infra/storage/index.js"
+    },
+    "./org": {
+      "types": "./dist/org/index.d.ts",
+      "import": "./dist/org/index.js"
+    },
+    "./agent-ops": {
+      "types": "./dist/agent-ops/index.d.ts",
+      "import": "./dist/agent-ops/index.js"
+    },
+    "./compliance": {
+      "types": "./dist/compliance/index.d.ts",
+      "import": "./dist/compliance/index.js"
     },
     "./credit": {
       "types": "./dist/credit/index.d.ts",
@@ -40,6 +64,7 @@
   },
   "dependencies": {
     "@lingshu/billing": "workspace:*",
+    "@lingshu/compliance": "workspace:*",
     "@lingshu/db": "workspace:*",
     "@lingshu/redis": "workspace:*",
     "@lingshu/shared": "workspace:*",

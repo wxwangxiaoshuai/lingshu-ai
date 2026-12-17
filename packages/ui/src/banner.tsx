@@ -8,15 +8,21 @@ const CALLOUT_STYLES = {
   error: { cls: 'border border-danger/20 bg-danger-subtle/75 text-danger', Icon: AlertCircle },
 } as const;
 
-export function InlineCallout({ tone = 'info', children }: {
+export function InlineCallout({
+  tone = 'info',
+  children,
+  'aria-live': ariaLive,
+}: {
   tone?: 'info' | 'success' | 'warn' | 'error';
   children: ReactNode;
+  'aria-live'?: 'polite' | 'assertive' | 'off';
 }) {
   const { cls, Icon } = CALLOUT_STYLES[tone];
   return (
     <div
       className={`flex items-start gap-2 rounded-md px-3 py-2 text-body ${cls}`}
       role={tone === 'error' ? 'alert' : 'status'}
+      aria-live={ariaLive}
     >
       <Icon className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
       <div className="min-w-0 flex-1">{children}</div>

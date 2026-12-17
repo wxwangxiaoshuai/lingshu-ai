@@ -251,11 +251,12 @@ export const agentSkills = pgTable('agent_skills', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** 7. L3 租户偏好记忆与渐进授权状态主表（TENANT / STORE 双作用域 + FORCE RLS） */
+/** 7. L3 租户偏好记忆与渐进授权状态主表（TENANT / STORE / USER 三作用域 + FORCE RLS） */
 export const tenantAgentMemories = pgTable('tenant_agent_memories', {
   id: text('id').primaryKey(),
   tenantId: text('tenant_id').notNull(),
   storeId: text('store_id'),
+  ownerUserId: text('owner_user_id'),
   scope: text('scope').$type<TenantAgentMemoryScope>().notNull(),
   category: text('category').$type<TenantAgentMemoryCategory>().notNull(),
   agentCode: text('agent_code'),

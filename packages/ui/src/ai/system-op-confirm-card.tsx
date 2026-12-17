@@ -1,0 +1,212 @@
+import {
+  HITL_APPROVAL_STATUS_LABELS,
+  type HitlApprovalResolvedState,
+  type SystemOpConfirmCardProps,
+} from '@lingshu/shared';
+import { AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
+import { InlineCallout } from '../banner.js';
+import { StatusBadge } from '../tag.js';
+import { resolveShareableUrl } from '../utils/resolve-url.js';
+import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+
+export interface SystemOpConfirmCardComponentProps extends SystemOpConfirmCardProps {
+  readonly readonlyMode?: boolean;
+}
+
+/**
+ * UI-01：系统写操作分级确认与执行回执卡（system_op_confirm）
+ * - CONFIRM 模式：展示 L2 需确认 / L3 强审批徽章、变更对比明细、L3 强影响提示（禁渐进授权）、唯一底部操作栏；
+ * - RECEIPT 模式：执行完成后的轻量回执（如邀请链接 LOCAL_UI 一键复制、或 smsSent=false COPY-05 暖橙降级提示）。
+ */
+export function SystemOpConfirmCard({
+  mode = 'CONFIRM',
+  approvalId = '',
+  level = 'L2_INLINE_CONFIRM',
+  operationTitle,
+  targetDisplayName,
+  diffRows = [],
+  riskNotice,
+  affectedNames = [],
+  confirmLabel = '确认并执行',
+  confirmTone = 'primary',
+  canDecide = true,
+  cannotDecideReason,
+  resolvedState,
+  receiptSummary,
+  copyableLink,
+  copyableLinkLabel = '复制邀请链接',
+  degradedNotice,
+  fallbackRoutePath,
+  fallbackRouteLabel = '前往团队管理页',
+  readonlyMode = false,
+}: SystemOpConfirmCardComponentProps) {
+  const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (mode === 'RECEIPT') {
+    // 相对路径（如 /invite/xxx）在浏览器环境自动拼接当前站点 origin，确保复制给员工可直接点击打开
+    const fullLink = resolveShareableUrl(copyableLink);
+    return (
+      <LiquidSurfaceFrame
+        state="interactive"
+        title={operationTitle}
+        headerExtra={
+          degradedNotice ? (
+            <StatusBadge tone="orange">短信发送失败</StatusBadge>
+          ) : (
+            <StatusBadge tone="green">已完成</StatusBadge>
+          )
+        }
+        footerActions={
+          <>
+            {fullLink ? (
+              <LiquidActionButton
+                label={copyableLinkLabel}
+                variant="primary"
+                action={{ kind: 'LOCAL_UI', op: 'copy', payload: fullLink }}
+              />
+            ) : null}
+            {fallbackRoutePath ? (
+              <LiquidActionButton
+                label={fallbackRouteLabel}
+                variant="secondary"
+                action={{ kind: 'INSPECT_NAV', target: { routePath: fallbackRoutePath } }}
+              />
+            ) : null}
+          </>
+        }
+      >
+        {receiptSummary ? <p className="text-body text-content-muted leading-relaxed">{receiptSummary}</p> : null}
+        {degradedNotice ? <InlineCallout tone="warn">{degradedNotice}</InlineCallout> : null}
+      </LiquidSurfaceFrame>
+    );
+  }
+
+  const effectiveResolved = resolvedState ?? localResolved;
+  if (effectiveResolved) {
+    const statusText = HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已处理';
+    const headline = targetDisplayName ? `${operationTitle} · ${targetDisplayName}` : operationTitle;
+    return (
+      <LiquidSurfaceFrame
+        state="converged"
+        convergedSummary={
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+            <span>
+              {headline} · {statusText}
+            </span>
+          </span>
+        }
+      />
+    );
+  }
+
+  const isL3 = level === 'L3_STRONG_APPROVAL';
+  const showButtons = canDecide && !readonlyMode && Boolean(approvalId);
+  const displayTitle = targetDisplayName ? `${operationTitle} · ${targetDisplayName}` : operationTitle;
+
+  return (
+    <LiquidSurfaceFrame
+      state="interactive"
+      title={displayTitle}
+      headerExtra={
+        <StatusBadge tone={isL3 ? 'red' : 'blue'}>{isL3 ? 'L3 强审批' : 'L2 需确认'}</StatusBadge>
+      }
+      footerActions={
+        showButtons ? (
+          <>
+            <LiquidActionButton
+              label="取消操作"
+              variant="secondary"
+              action={{
+                kind: 'HITL_DECISION',
+                approvalId,
+                decision: 'REJECTED',
+                idempotencyKey: `sys_op_${approvalId}_reject`,
+              }}
+              onSuccess={() => {
+                setErrorMsg(null);
+                setLocalResolved({ status: 'REJECTED', decidedAt: new Date().toISOString() });
+              }}
+              onError={(err) => setErrorMsg(err instanceof Error ? err.message : '提交失败，请稍后重试')}
+            />
+            <LiquidActionButton
+              label={confirmLabel}
+              variant={confirmTone === 'danger' ? 'danger' : 'primary'}
+              action={{
+                kind: 'HITL_DECISION',
+                approvalId,
+                decision: 'APPROVED',
+                idempotencyKey: `sys_op_${approvalId}_approve`,
+              }}
+              onSuccess={() => {
+                setErrorMsg(null);
+                setLocalResolved({ status: 'APPROVED', decidedAt: new Date().toISOString() });
+              }}
+              onError={(err) => setErrorMsg(err instanceof Error ? err.message : '提交失败，请稍后重试')}
+            />
+          </>
+        ) : null
+      }
+    >
+      {diffRows.length > 0 ? (
+        <dl className="space-y-2 text-label">
+          {diffRows.map((row, idx) => (
+            <div key={`${row.label}-${idx}`} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0">
+              <dt className="shrink-0 text-content-muted">{row.label}</dt>
+              <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right font-medium text-content">
+                {row.before ? (
+                  <>
+                    <span className="text-content-muted line-through">{row.before}</span>
+                    <ArrowRight className="h-3 w-3 shrink-0 text-content-muted" aria-hidden="true" />
+                  </>
+                ) : null}
+                <span className={row.highlight ? 'font-semibold text-brand' : 'text-content'}>{row.after}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+
+      {affectedNames.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="text-label text-content-muted">受影响对象：</span>
+          {affectedNames.slice(0, 8).map((name) => (
+            <StatusBadge key={name} tone="orange">
+              {name}
+            </StatusBadge>
+          ))}
+          {affectedNames.length > 8 ? (
+            <span className="text-label text-content-muted">等 {affectedNames.length} 项</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {riskNotice ? (
+        <InlineCallout tone={isL3 ? 'error' : 'warn'}>
+          <span className="inline-flex items-start gap-1.5">
+            {isL3 ? (
+              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{riskNotice}</span>
+          </span>
+        </InlineCallout>
+      ) : null}
+
+      {!canDecide ? (
+        <InlineCallout tone="warn">
+          {cannotDecideReason || '当前账号角色无权执行此操作，请联系门店店长或企业主处理'}
+        </InlineCallout>
+      ) : null}
+
+      {errorMsg ? (
+        <InlineCallout tone="error" aria-live="polite">
+          {errorMsg}
+        </InlineCallout>
+      ) : null}
+    </LiquidSurfaceFrame>
+  );
+}

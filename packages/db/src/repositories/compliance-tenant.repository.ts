@@ -170,6 +170,53 @@ export const complianceTenantRepository = {
     return rows[0]!;
   },
 
+  /** 批量创建租户词条时使用 ON CONFLICT DO NOTHING 跳过并发重复词，避免事务内抛出 23505 导致 PG 事务中止（25P02） */
+  async createTenantEntryIgnoreDuplicate(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly dictionaryId: ComplianceDictId;
+      readonly word: string;
+      readonly normalizedWord: string;
+      readonly matchMode: ComplianceMatchMode;
+      readonly safePhrases: string[];
+      readonly severity: ComplianceSeverity;
+      readonly category: string;
+      readonly legalBasis: string;
+      readonly suggestedReplacement: string | null;
+      readonly qualificationNote: string | null;
+      readonly qualificationFileId: FileId | null;
+      readonly expiresAt: Date | null;
+      readonly createdBy: UserId;
+    },
+  ): Promise<ComplianceWordEntryRow | null> {
+    const rows = await tx
+      .insert(complianceWordEntries)
+      .values({
+        id: IdFactory.complianceWord(),
+        dictionaryId: input.dictionaryId,
+        ownerScope: 'TENANT',
+        tenantId,
+        word: input.word,
+        normalizedWord: input.normalizedWord,
+        matchMode: input.matchMode,
+        safePhrases: input.safePhrases,
+        severity: input.severity,
+        allowTenantWhitelist: false,
+        category: input.category,
+        legalBasis: input.legalBasis,
+        suggestedReplacement: input.suggestedReplacement,
+        qualificationNote: input.qualificationNote,
+        qualificationFileId: input.qualificationFileId,
+        expiresAt: input.expiresAt,
+        isActive: true,
+        createdBy: input.createdBy,
+      })
+      .onConflictDoNothing()
+      .returning();
+    return rows[0] ?? null;
+  },
+
   async updateTenantEntry(
     tx: TenantTx,
     tenantId: TenantId,

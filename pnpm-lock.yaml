@@ -343,6 +343,9 @@ importers:
       '@lingshu/billing':
         specifier: workspace:*
         version: link:../billing
+      '@lingshu/compliance':
+        specifier: workspace:*
+        version: link:../compliance
       '@lingshu/db':
         specifier: workspace:*
         version: link:../db

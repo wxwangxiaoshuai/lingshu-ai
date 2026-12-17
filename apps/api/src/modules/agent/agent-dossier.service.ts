@@ -310,7 +310,7 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
               (ctx.role === 'store_manager' && row.scope === 'STORE' && row.storeId === ctx.storeId));
           return {
             id: row.id,
-            scope: row.scope,
+            scope: row.scope === 'STORE' ? 'STORE' : 'TENANT',
             storeId: row.storeId ?? null,
             storeName: row.storeId ? (storeNameMap.get(row.storeId) ?? null) : null,
             actionType: row.memoryKey,

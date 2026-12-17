@@ -21,6 +21,8 @@ describe('管理端受控文件直传路由 /api/v1/admin/files/*（CHG-03）', 
     confirmUpload,
     getDownloadUrl: vi.fn(),
     ingestServerStream: vi.fn(),
+    validateChatAttachmentForScene: vi.fn(),
+    promoteChatAttachmentToScene: vi.fn(),
   };
 
   let allowAdmin = true;

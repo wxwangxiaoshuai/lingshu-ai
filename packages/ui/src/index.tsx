@@ -512,3 +512,6 @@ export { PlanBoardCard } from './ai/plan-board-card.js';
 export { KbIngestSummaryCard } from './ai/kb-ingest-summary-card.js';
 export { KbChunkEditConfirmCard } from './ai/kb-chunk-edit-confirm-card.js';
 export { DeepLinkNavCard } from './ai/deep-link-nav-card.js';
+export { SystemOpConfirmCard, type SystemOpConfirmCardComponentProps } from './ai/system-op-confirm-card.js';
+export { BusinessProfileUpdateCard, type BusinessProfileUpdateCardComponentProps } from './ai/business-profile-update-card.js';
+export { PersonalMemoryNoticeBar, type PersonalMemoryNoticeBarComponentProps } from './ai/personal-memory-notice-bar.js';

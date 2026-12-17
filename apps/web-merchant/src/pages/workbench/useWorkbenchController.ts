@@ -999,6 +999,13 @@ export function useWorkbenchController(opts: {
           if (actionSessionId) void refreshSessionDetail(actionSessionId);
           return res;
         },
+        'memory.undo_personal': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const memoryId = String(payload.memoryId ?? '');
+          const idempotencyKey = meta?.idempotencyKey ?? `undo_pm_${memoryId}`;
+          const res = await merchantAgentApi.undoPersonalMemory(memoryId, idempotencyKey);
+          toast.success('已撤销该条个人偏好');
+          return res;
+        },
         'connector.oauth_start': async (payload: Record<string, unknown>) => {
           const connectorId = String(payload.connectorId ?? '') as ConnectorId;
           const authRequestId = payload.authRequestId

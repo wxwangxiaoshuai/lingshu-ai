@@ -1,4 +1,4 @@
-import { Transform, type Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import {
   AppError,
   assertPermission,
@@ -93,6 +93,33 @@ export interface IngestServerStreamOutput {
   readonly mimeType: string;
 }
 
+export interface ValidateChatAttachmentInput {
+  readonly sourceFileId: FileId;
+  readonly targetBizDomain: 'compliance';
+  readonly targetBizScene: 'qualification_doc';
+}
+
+export interface ValidateChatAttachmentOutput {
+  readonly fileId: FileId;
+  readonly originalName: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+}
+
+export interface PromoteChatAttachmentInput {
+  readonly sourceFileId: FileId;
+  readonly targetBizDomain: 'compliance';
+  readonly targetBizScene: 'qualification_doc';
+  readonly idempotencyKey: string;
+}
+
+export interface PromoteChatAttachmentOutput {
+  readonly fileId: FileId;
+  readonly originalName: string;
+}
+
+const COMPLIANCE_PROMOTE_ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 export interface FileService {
   presignUpload(
     ctx: TenantContext,
@@ -125,6 +152,16 @@ export interface FileService {
     ctx: TenantContext,
     input: IngestServerStreamInput,
   ): Promise<IngestServerStreamOutput>;
+  /** 只读预检聊天图片附件（chat_attachment）是否满足受控转存目标场景的归属/状态/MIME/大小要求 */
+  validateChatAttachmentForScene(
+    ctx: TenantContext,
+    input: ValidateChatAttachmentInput,
+  ): Promise<ValidateChatAttachmentOutput>;
+  /** 将聊天图片附件（chat_attachment）受控转存至合规资质文件场景（复用 getObjectBuffer + ingestServerStream） */
+  promoteChatAttachmentToScene(
+    ctx: TenantContext,
+    input: PromoteChatAttachmentInput,
+  ): Promise<PromoteChatAttachmentOutput>;
 }
 
 function isStorageIdemUniqueViolation(err: unknown): boolean {
@@ -581,6 +618,79 @@ export function createFileService(deps: {
         fileId: (finalRecord?.id as FileId | undefined) ?? fileId,
         sizeBytes: uploaded.contentLength,
         mimeType: normalizedMime,
+      };
+    },
+
+    async validateChatAttachmentForScene(ctx, input) {
+      const targetPolicy = deps.policyRegistry.getOrThrow(input.targetBizDomain, input.targetBizScene);
+      const sourceFile = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
+        deps.fileStore.findById(tx, ctx.tenantId, input.sourceFileId),
+      );
+      if (!sourceFile) {
+        throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '原聊天附件不存在或无权访问' });
+      }
+      if (sourceFile.status !== 'CONFIRMED') {
+        throw AppError.of({ code: 'FILE_NOT_CONFIRMED', httpStatus: 409, message: '附件尚未上传确认完成，无法转存' });
+      }
+      if (sourceFile.bizScene !== 'chat_attachment') {
+        throw AppError.of({
+          code: 'FILE_POLICY_VIOLATION',
+          httpStatus: 422,
+          message: '仅允许转存工作台聊天附件（chat_attachment）',
+        });
+      }
+      const actualMime = normalizeMimeType(sourceFile.actualMimeType ?? sourceFile.declaredMimeType);
+      if (!COMPLIANCE_PROMOTE_ALLOWED_MIMES.has(actualMime) || !targetPolicy.allowedMimeTypes.includes(actualMime)) {
+        throw AppError.of({
+          code: 'FILE_POLICY_VIOLATION',
+          httpStatus: 422,
+          message: `资质证明仅支持 PNG / JPG / WEBP 图片格式，当前文件类型为 ${actualMime}`,
+        });
+      }
+      const actualSize = sourceFile.actualSizeBytes ?? sourceFile.declaredSizeBytes;
+      if (actualSize > targetPolicy.maxSizeBytes) {
+        throw AppError.of({
+          code: 'FILE_POLICY_VIOLATION',
+          httpStatus: 422,
+          message: `资质图片超出大小上限（最大 ${Math.round(targetPolicy.maxSizeBytes / (1024 * 1024))} MB）`,
+        });
+      }
+      return {
+        fileId: sourceFile.id as FileId,
+        originalName: sourceFile.originalFileName,
+        mimeType: actualMime,
+        sizeBytes: actualSize,
+      };
+    },
+
+    async promoteChatAttachmentToScene(ctx, input) {
+      const validated = await this.validateChatAttachmentForScene(ctx, {
+        sourceFileId: input.sourceFileId,
+        targetBizDomain: input.targetBizDomain,
+        targetBizScene: input.targetBizScene,
+      });
+      const sourceFile = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
+        deps.fileStore.findById(tx, ctx.tenantId, input.sourceFileId),
+      );
+      if (!sourceFile) {
+        throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '原聊天附件不存在或无权访问' });
+      }
+
+      const provider = deps.storageRegistry.get(sourceFile.providerCode);
+      const buffer = await provider.getObjectBuffer(sourceFile.objectKey);
+      const ingested = await this.ingestServerStream(ctx, {
+        bizDomain: input.targetBizDomain,
+        bizScene: input.targetBizScene,
+        fileName: validated.originalName,
+        mimeType: validated.mimeType,
+        stream: Readable.from(buffer),
+        contentLength: buffer.byteLength,
+        idempotencyKey: input.idempotencyKey,
+      });
+
+      return {
+        fileId: ingested.fileId,
+        originalName: validated.originalName,
       };
     },
   };

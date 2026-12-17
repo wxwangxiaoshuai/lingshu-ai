@@ -27,6 +27,15 @@ const envSchema = z.object({
   TENCENT_COS_ENDPOINT: z.string().url().optional(),
   MODEL_CREDENTIAL_SECRET: z.string().min(16).default(DEV_MODEL_CREDENTIAL_SECRET),
   MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().url().optional(),
+  SMS_PROVIDER: z.enum(['dev', 'aliyun']).default('dev'),
+  SMS_DEV_FIXED_CODE: z.string().default('123456'),
+  ALIYUN_SMS_ACCESS_KEY_ID: z.string().optional(),
+  ALIYUN_SMS_ACCESS_KEY_SECRET: z.string().optional(),
+  ALIYUN_SMS_SIGN_NAME: z.string().optional(),
+  ALIYUN_SMS_TEMPLATE_CODE: z.string().optional(),
+  ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_MEMBER_CREATED: z.string().optional(),
+  ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_PASSWORD_RESET: z.string().optional(),
+  ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_JOIN_APPROVED: z.string().optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().trim().url().optional(),
   OTEL_SERVICE_NAME: z.string().trim().min(1).optional(),
 });
@@ -59,6 +68,21 @@ export function loadAgentWorkerEnv(raw: NodeJS.ProcessEnv = process.env): AgentW
     ) {
       throw new Error(
         'TENCENT_COS_MODE=prod 时必须配置 TENCENT_COS_SECRET_ID/SECRET_KEY/BUCKET/REGION',
+      );
+    }
+  }
+  if (parsed.SMS_PROVIDER === 'aliyun') {
+    if (
+      !parsed.ALIYUN_SMS_ACCESS_KEY_ID ||
+      !parsed.ALIYUN_SMS_ACCESS_KEY_SECRET ||
+      !parsed.ALIYUN_SMS_SIGN_NAME ||
+      !parsed.ALIYUN_SMS_TEMPLATE_CODE ||
+      !parsed.ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_MEMBER_CREATED ||
+      !parsed.ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_PASSWORD_RESET ||
+      !parsed.ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_JOIN_APPROVED
+    ) {
+      throw new Error(
+        'SMS_PROVIDER=aliyun 时必须完整配置 ALIYUN_SMS_ACCESS_KEY_ID/SECRET/SIGN_NAME/TEMPLATE_CODE 及 3 项 NOTIFY_TEMPLATE_CODE',
       );
     }
   }

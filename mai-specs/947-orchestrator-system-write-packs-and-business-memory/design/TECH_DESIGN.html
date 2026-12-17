@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI 总管家全域系统写操作包与租户经营画像记忆 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与契约</a>
+        <a href="#sec-flow">核心数据流程</a>
+        <a href="#sec-modules">分模块设计</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">AI 总管家全域系统写操作包与租户经营画像记忆</h1>
+          <p class="hero-lead">基于 SystemCapabilityPack 底座按需装配门店团队、数字员工、合规与双层记忆 4 大系统能力包，复用共享领域服务与分级 HITL 强约束，并将 6 维经营画像与个人偏好稳定透传给全部专项数字员工。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="总管家四大能力包与双层记忆透传架构示意">
+              <rect x="16" y="18" width="150" height="184" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="91" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">工作台 A2UI 交互层</text>
+              <rect x="28" y="56" width="126" height="32" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.3"/>
+              <text x="91" y="76" text-anchor="middle" font-size="11" fill="var(--doc-text)">SystemOpConfirmCard</text>
+              <rect x="28" y="98" width="126" height="32" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.3"/>
+              <text x="91" y="118" text-anchor="middle" font-size="11" fill="var(--doc-text)">BusinessProfileCard</text>
+              <rect x="28" y="140" width="126" height="46" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.3"/>
+              <text x="91" y="160" text-anchor="middle" font-size="11" fill="var(--doc-text)">画像与偏好三 Tab 弹窗</text>
+              <text x="91" y="176" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">1500 Tokens · 零抽屉</text>
+
+              <line x1="166" y1="110" x2="200" y2="110" stroke="var(--doc-brand)" stroke-width="1.6"/>
+
+              <rect x="200" y="18" width="172" height="184" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="286" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">总管家 4 大按需能力包</text>
+              <rect x="214" y="54" width="144" height="28" rx="6" fill="none" stroke="var(--doc-brand)" stroke-opacity="0.5"/>
+              <text x="286" y="72" text-anchor="middle" font-size="11" fill="var(--doc-text)">sys_store_team（L2/L3）</text>
+              <rect x="214" y="90" width="144" height="28" rx="6" fill="none" stroke="var(--doc-brand)" stroke-opacity="0.5"/>
+              <text x="286" y="108" text-anchor="middle" font-size="11" fill="var(--doc-text)">sys_agent_ops（OAuth）</text>
+              <rect x="214" y="126" width="144" height="28" rx="6" fill="none" stroke="var(--doc-brand)" stroke-opacity="0.5"/>
+              <text x="286" y="144" text-anchor="middle" font-size="11" fill="var(--doc-text)">sys_compliance（转存）</text>
+              <rect x="214" y="162" width="144" height="28" rx="6" fill="none" stroke="var(--doc-brand)" stroke-opacity="0.5"/>
+              <text x="286" y="180" text-anchor="middle" font-size="11" fill="var(--doc-text)">sys_memory（L1/L2）</text>
+
+              <line x1="372" y1="74" x2="404" y2="74" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <line x1="372" y1="154" x2="404" y2="154" stroke="var(--doc-brand)" stroke-width="1.6"/>
+
+              <rect x="404" y="18" width="140" height="86" rx="12" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4"/>
+              <text x="474" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">共享领域包</text>
+              <text x="474" y="64" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.8">core-domains/org</text>
+              <text x="474" y="80" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.8">agent-ops · compliance</text>
+              <text x="474" y="95" text-anchor="middle" font-size="10" fill="var(--doc-brand)">api 与 worker 同源复用</text>
+
+              <rect x="404" y="118" width="140" height="84" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="474" y="140" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">Layer 3 记忆透传</text>
+              <text x="474" y="160" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.85">经营画像（店覆写品牌）</text>
+              <text x="474" y="176" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.85">团队规范 + 个人偏好</text>
+              <text x="474" y="192" text-anchor="middle" font-size="10" fill="var(--doc-brand)">全部子 Agent 自动共享</text>
+            </svg>
+          </div>
+          <figcaption>总管家四大系统能力包、下沉共享领域服务与 Layer 3 双层记忆透传关系</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>共享领域服务单向依赖下沉复用</strong>：严禁 <code>apps/agent-worker</code> 直引 <code>apps/api</code>，将 <code>store</code> / <code>team</code> / <code>invite</code>、<code>agent-skill</code> / <code>agent-dossier</code> / <code>agent-memory</code> 与 <code>compliance-merchant</code> 统一下沉至 <code>packages/core-domains</code>（<code>org/</code>、<code>agent-ops/</code>、<code>compliance/</code>），保持 <code>packages/compliance</code> 纯引擎零 DB 依赖，<code>agent-ops</code> 通过窄端口解耦杜绝循环依赖。</li>
+            <li><strong>最小 Schema 增量与零数据迁移</strong>：复用 <code>tenant_agent_memories</code> 表，仅追加 <code>owner_user_id TEXT NULL</code> 列、重建包含 <code>COALESCE(owner_user_id, '')</code> 的主唯一索引 <code>uq_tenant_agent_memories_key</code> 并新增 1 个 <code>USER</code> 隔离索引，存量历史 <code>PROFILE</code> 记录平滑共存。</li>
+            <li><strong>三层权限与 L3 不可降级红线</strong>：Turn 初始化按 <code>ROLE_PERMISSIONS ∩ 套餐 ∩ allowedRoles</code> 前置剪枝，ToolPlane 逾额预检最前置，<code>beforeHitlGuard</code> 完成对象级与配额预检；冻结门店、停用成员、改角色、重置密码、删私有技能固定 <code>L3_STRONG_APPROVAL</code> + <code>isHardRedline: true</code> 永久禁降级。</li>
+            <li><strong>零明文凭证与工作台五类动作收口</strong>：全链路零明文密码与 API Key；全部新卡片严格收口在 <code>LOCAL_UI</code> / <code>INSPECT_NAV</code> / <code>AGENT_CONTINUE</code> / <code>DIRECT_API</code> / <code>HITL_DECISION</code> 五类动作契约内，工作台零抽屉、零紫色、零原生表单控件。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨进程整体架构与共享领域包依赖边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 跨进程整体架构与共享领域包依赖边界
+  subgraph Web["apps/web-merchant + packages/ui"]
+    WB["WorkbenchPage 与「画像与偏好」弹窗"]
+    Cards["A2UI 业务卡：SystemOpConfirm / BusinessProfile / PersonalNotice"]
+    Disp["useWorkbenchController 五类动作分发"]
+  end
+  subgraph API["apps/api"]
+    MemAPI["记忆与经营画像路由"]
+    HitlAPI["审批裁决与会话回放终态补丁"]
+  end
+  subgraph Worker["apps/agent-worker"]
+    Packs["4 大按需 SystemCapabilityPack"]
+    Gate["DbHitlGateAdapter 摘要同步"]
+    Slot["DbMemorySlotAdapter 三段式注入"]
+  end
+  subgraph Shared["packages/* 共享层"]
+    Org["core-domains/org（store/team/invite）"]
+    AgentOps["core-domains/agent-ops（skill/dossier/memory，窄端口无循环依赖）"]
+    CompDomain["core-domains/compliance（merchant-service + FileService 资质转存）"]
+    CompEngine["compliance（纯合规引擎，零 DB 依赖）"]
+    DB["db（tenant_agent_memories + 迁移 0042）"]
+  end
+  WB --&gt; Cards --&gt; Disp
+  Disp --&gt; MemAPI &amp; HitlAPI
+  MemAPI --&gt; AgentOps
+  HitlAPI --&gt; AgentOps
+  Packs --&gt; Org &amp; AgentOps &amp; CompDomain
+  Gate --&gt; DB
+  Slot --&gt; DB
+  CompDomain --&gt; CompEngine
+  Org &amp; AgentOps &amp; CompDomain --&gt; DB</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与契约设计</h2>
+          <p>增量迁移 <code>0042_tenant_business_profile_and_user_memory.sql</code> 在现有 <code>tenant_agent_memories</code> 表追加 <code>owner_user_id</code>（逻辑外键，零物理外键 DDL），重建主唯一索引 <code>uq_tenant_agent_memories_key</code> 纳入 <code>COALESCE(owner_user_id, '')</code>（支持同租户跨用户同 <code>topicKey</code> 零冲突并天然覆盖 6 维经营画像原子 upsert），同时建立 <code>USER</code> 作用域隔离索引。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>tenant_agent_memories 增量结构与作用域隔离模型</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: tenant_agent_memories 增量结构与作用域隔离模型
+  tenant_agent_memories {
+    text id PK "记忆主键 mem_xxx"
+    text tenant_id "租户逻辑外键（强制隔离）"
+    text store_id "门店逻辑外键（仅 STORE 非空）"
+    text owner_user_id "新增：个人偏好归属用户 ID（仅 USER 必填）"
+    text scope "TENANT | STORE | USER（新增 USER）"
+    text category "TONE | TABOO | HABIT | PROFILE | PROGRESSIVE_TRUST"
+    text memory_key "6 维画像固定 profile.* 键 / 个人偏好 topicKey"
+    text content "记忆正文"
+    text source_type "MANUAL | HITL_EDIT | PROGRESSIVE_TRUST | CHAT_EXTRACTED"
+    boolean enabled "是否启用注入"
+    timestamptz deleted_at "软删除时间戳"
+  }</pre>
+            </details>
+          </figure>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>作用域（scope）</th>
+                  <th>关联列不变量</th>
+                  <th>写入权限</th>
+                  <th>生效与隔离边界</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>TENANT</code></td>
+                  <td><code>store_id IS NULL</code> 且 <code>owner_user_id IS NULL</code></td>
+                  <td>仅老板（<code>tenant_owner</code>）</td>
+                  <td>全租户员工共享；作为多店经营画像默认继承底座</td>
+                </tr>
+                <tr>
+                  <td><code>STORE</code></td>
+                  <td><code>store_id IS NOT NULL</code> 且 <code>owner_user_id IS NULL</code></td>
+                  <td>老板或所属本店店长</td>
+                  <td>仅当前门店生效；6 维经营画像逐字段覆写品牌值</td>
+                </tr>
+                <tr>
+                  <td><code>USER</code>（新增）</td>
+                  <td><code>store_id IS NULL</code> 且 <code>owner_user_id IS NOT NULL</code></td>
+                  <td>全角色仅限本人（<code>owner_user_id = ctx.userId</code>）</td>
+                  <td>仅注入本人发起的会话及委派子 Agent，跨用户 100% 物理隔离；活跃软上限 20 条</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流程</h2>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>系统写操作前置预检、审批摘要同步与执行收敛时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 系统写操作前置预检、审批摘要同步与执行收敛时序
+  autonumber
+  participant U as 商家工作台
+  participant W as agent-worker（Pack + ToolPlane）
+  participant G as DbHitlGateAdapter
+  participant API as apps/api（/approvals/decide）
+  participant S as 共享领域 Service
+
+  U-&gt;&gt;W: 发出系统写指令（如直建成员/冻结门店/改合规词）
+  W-&gt;&gt;W: Turn 权限套餐剪枝 -&gt; system_pack_load 解锁
+  W-&gt;&gt;W: 逾额预检最前置 -&gt; beforeHitlGuard 对象与配额校验
+  alt 预检失败或受限高危动作
+    W--&gt;&gt;U: 原位返回中文原因或 DeepLinkNavCard（不建审批单）
+  else 预检通过（L2/L3）
+    W-&gt;&gt;G: 调用 customCardBuilder 产出可读 title/summary 与确认卡
+    G-&gt;&gt;G: 写入 hitl_approvals（审批中心复用同一摘要）
+    G--&gt;&gt;U: 推送 SystemOpConfirmCard
+    U-&gt;&gt;API: HITL_DECISION（带 idempotencyKey）
+    API-&gt;&gt;API: 裁决人权限/作用域强校验 + Zod 校验 -&gt; 推送 card/state_updated
+    W-&gt;&gt;S: 恢复 execute() 落库、踢下线或发短信、写审计
+    S--&gt;&gt;U: 若需复制邀请链接或 smsSent=false，经 ToolA2uiResultMarker 输出轻量 RECEIPT 回执卡 + 完成摘要
+  end</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双层记忆分层写入、撤销防复活与子 Agent 透传路径</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+  accTitle: 双层记忆分层写入、撤销防复活与子 Agent 透传路径
+  A["对话表达经营事实或个人习惯"] --&gt; B{"识别记忆层级"}
+  B --&gt;|经营画像 / 团队规范| C["校验老板或本店店长写入权"]
+  C --&gt;|通过| D["L2 BusinessProfileUpdateCard（勾选/微调/多店切换）"]
+  D --&gt; E["APPROVED_WITH_EDITS 原子 upsert TENANT/STORE"]
+  B --&gt;|个人工作偏好| F["L1 同 topicKey 原位覆写或新增 USER（上限 20）"]
+  F --&gt; G["回复末尾附 PersonalMemoryNoticeBar"]
+  G --&gt;|点击撤销| H["DIRECT_API memory.undo_personal 幂等软删"]
+  H --&gt; I["刷新回放查 deletedAt 补丁 UNDONE 终态"]
+  E &amp; F --&gt; J["Layer 3 确定性三段注入（&lt;=1500 Tokens，零时间戳）"]
+  J --&gt; K["总管家与全部委派子 Agent 自动共享"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>分模块关键设计</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块 / 能力包</th>
+                  <th>权限与安全边界</th>
+                  <th>核心能力与失败恢复策略</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>sys_store_team</code><br>门店与团队（16 工具）</td>
+                  <td>仅 <code>tenant_owner</code>（按单工具细剪 <code>store.manage</code> / <code>team.manage</code>）</td>
+                  <td>L1 查店/成员/邀请/申请（4）；L2 建改复门店、生成邀请链接（执行后输出 <code>RECEIPT</code> 附 <code>LOCAL_UI</code> 复制）、直建成员（系统发密短信，<code>smsSent=false</code> 输出 <code>RECEIPT</code> 暖橙降级提示）、改资料/启用（8）；L3 强审批冻结门店（禁冻唯一主店、披露受影响成员）、停用/改角色/重置密码（禁操作老板本人、共享 <code>SessionStorePort</code> 强踢在线会话，4）；物理删店引导 <code>/settings/stores</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>sys_agent_ops</code><br>数字员工·技能·连接器（7 工具）</td>
+                  <td><code>tenant_owner</code> / <code>store_manager</code>（细剪 <code>agent.config.manage</code> / <code>connector.manage</code>）</td>
+                  <td>L1 查档案/技能/连接器（3）；L2 改 KB 绑定（多店店长保留他店绑定）、管私有技能（校验总管家禁配、置顶 ≤ 2 席，2）；官方 OAuth 连接器通过 <code>ToolSpec.resolveDynamicConnectorId</code> 走 <code>ToolPlane</code> <code>SUSPEND_AUTH</code> 落库 <code>capability_auth_requests</code> 并在授权回调后经 <code>SignalKeys.auth</code> 自动恢复后续任务（1）；L3 删私有技能前置引用检查披露影响员工（1）；API Key 与自定义编排引导 <code>/settings/connectors</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>sys_compliance</code><br>合规词库与时段（8 工具）</td>
+                  <td><code>compliance.manage</code></td>
+                  <td>L1 查黑白名单/可豁免词/时段与即时检测（4）；L2 批量增黑名单（上限 50 词，前置归一化去重与剩余配额预检，卡片标注跳过重复数）、改东八区触达时段；L2 提交白名单需命中平台可豁免词 + <code>qualificationNote</code> + <code>CONFIRMED</code> 聊天图片由 <code>FileService.promoteChatAttachmentToScene</code>（复用 <code>getObjectBuffer</code> + <code>ingestServerStream</code>）受控转存为 <code>compliance / qualification_doc</code> 后落库并递增缓存版本号（4）。</td>
+                </tr>
+                <tr>
+                  <td><code>sys_memory</code> &amp;<br>Layer 3 记忆（5 工具）</td>
+                  <td>Pack <code>workspace.chat</code>；L2 画像/团队规范限 <code>agent.config.manage</code> + 裁决人作用域强校验</td>
+                  <td>经营画像 L2 确认支持勾选微调与多店老板作用域切换，<code>evaluateCanDecideApproval</code> 与 <code>decideApproval</code> 按裁决人强校验原始及 <code>editedArgs</code> 作用域；个人偏好 L1 同 <code>topicKey</code> 原位覆写、软上限 20 条、附 <code>PersonalMemoryNoticeBar</code> 一键撤销；Layer 3 确定性三段拼接（<code>1500 Tokens</code>，经营画像 &gt; 团队规范 &gt; 个人偏好，零动态时间戳），委派子 Agent 沿用发起人 <code>userId</code> 与 <code>storeId</code> 自动透传。</td>
+                </tr>
+                <tr>
+                  <td>工作台 A2UI 卡与<br>「画像与偏好」弹窗</td>
+                  <td>严格遵守五类动作契约、零抽屉、零紫色、零原生表单控件</td>
+                  <td>新增 <code>system_op_confirm</code>（含 <code>CONFIRM</code>/<code>RECEIPT</code> 态）、<code>business_profile_update</code>、<code>personal_memory_notice</code> 三张业务卡并登记画廊，审批卡透传 <code>canDecide</code>/<code>cannotDecideReason</code>/<code>readonlyMode</code> 且回放态水合权限；升级 <code>AiPreferenceModal</code> 为固定视口三 Tab 弹窗（经营画像 / 团队规范 / 个人偏好），单店隐藏门店切换，顶部单行三段容量条，支持冷启动预填与未保存防丢字。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/db/migrations/0042_tenant_business_profile_and_user_memory.sql  # 新增 owner_user_id 列、重建含 owner_user_id 的主唯一索引与 USER 隔离索引
+! packages/shared/src/{system-capability-pack,agent,a2ui-actions,a2ui-catalog,agent-durable}.ts  # 扩展 4 Pack、USER 作用域、1500 预算、card/state_updated 与 3 张 A2UI 业务卡契约
+! packages/db/src/{schema/agent,repositories/tenant-agent-memory.repo}.ts  # 个人偏好隔离查询与 6 维画像原子 upsert
++ packages/core-domains/src/org/*                                         # 下沉 store / team / invite 共享领域服务
++ packages/core-domains/src/agent-ops/*                                   # 下沉 agent-skill / dossier / memory &amp; profile（窄端口零循环依赖）
++ packages/core-domains/src/compliance/compliance-merchant.service.ts     # 下沉合规服务至 core-domains（保持 packages/compliance 零 DB 依赖）
+! packages/core-domains/src/file/file.service.ts                          # 新增 promoteChatAttachmentToScene（CONFIRMED + getObjectBuffer + ingestServerStream）
+! packages/agent-runtime/src/{adapters/db-hitl-gate,adapters/approval-policy,adapters/db-memory-slot,core/system-pack-governance,core/tool-plane}.ts  # 审批摘要与 cardKind 同步、裁决人作用域强鉴权、动态 SUSPEND_AUTH 与三段式记忆注入
++ apps/agent-worker/src/system-packs/sys-{store-team,agent-ops,compliance,memory}.pack.ts  # 4 个总管家按需能力包与确认卡构建器
+! apps/agent-worker/src/{config/env,worker-app}.ts                        # 补齐 SMS_PROVIDER/阿里云短信配置、SessionStorePort、SmsProviderPort 与合规文件场景策略注册
+! apps/api/src/modules/agent/{merchant-agent.routes,agent-hitl.service,agent-session-snapshot.service}.ts  # 画像/撤销接口、裁决人二次鉴权、cardKind 透传与回放态权限水合
++ packages/ui/src/ai/{system-op-confirm-card,business-profile-update-card,personal-memory-notice-bar}.tsx  # 3 个 A2UI 业务卡（登记画廊，透传 canDecide/readonlyMode）
+! apps/web-merchant/src/pages/workbench/{AiPreferenceModal,useWorkbenchController,workbench-sse-reducer}.tsx  # 固定视口三 Tab 弹窗与 memory.undo_personal 分发</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button type="button" role="tab" aria-selected="true" data-tab="tab-sql">拟议代码：DB 迁移 0042</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-hitl">拟议代码：HITL 摘要同步</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-mem">拟议代码：Layer 3 确定性拼接</button>
+            </div>
+            <div role="tabpanel" data-panel="tab-sql">
+              <pre><code class="language-sql">-- 拟议代码：packages/db/migrations/0042_tenant_business_profile_and_user_memory.sql
+ALTER TABLE tenant_agent_memories
+  ADD COLUMN IF NOT EXISTS owner_user_id TEXT NULL;
+
+COMMENT ON COLUMN tenant_agent_memories.owner_user_id
+  IS '个人偏好归属用户 ID（逻辑外键 -&gt; users.id；仅 scope=USER 时必填）';
+
+DROP INDEX IF EXISTS uq_tenant_agent_memories_key;
+
+CREATE UNIQUE INDEX uq_tenant_agent_memories_key
+  ON tenant_agent_memories (
+    tenant_id, scope, COALESCE(store_id, ''), category,
+    COALESCE(agent_code, ''), COALESCE(owner_user_id, ''), memory_key
+  )
+  WHERE deleted_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_tenant_agent_memories_tenant_user
+  ON tenant_agent_memories (tenant_id, owner_user_id, scope)
+  WHERE deleted_at IS NULL AND scope = 'USER';</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-hitl" hidden>
+              <pre><code class="language-typescript">// 拟议代码：packages/agent-runtime/src/adapters/db-hitl-gate.ts
+export interface HitlCustomCardResult {
+  readonly a2uiCard: A2UIV1Message;
+  readonly title?: string;
+  readonly summary?: string;
+  readonly cardKind?: 'system_op_confirm' | 'business_profile_update' | 'kb_chunk_edit_confirm' | 'temp_hire_confirm';
+  readonly checkpointRefExtra?: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+}
+
+// 关键顺序：先生成 approvalId -&gt; 调用 customBuilder 获取可读 title/summary、cardKind 与 checkpointRefExtra
+// -&gt; 写入 hitlApprovalRepository.replacePendingAndCreate（同步审批中心摘要与 card/state_updated 透传，供裁决人作用域强校验）</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-mem" hidden>
+              <pre><code class="language-typescript">// 拟议代码：packages/agent-runtime/src/adapters/db-memory-slot.ts
+// 确定性三段拼接（零动态时间戳，总预算 &lt;= 1500 Tokens）：
+// 1. [品牌与门店经营画像]：6 维固定顺序，同维度 STORE 覆写 TENANT
+// 2. [企业与门店偏好规范]：TONE/TABOO/HABIT + 历史非标准 PROFILE（STORE &gt; TENANT -&gt; weight DESC -&gt; id ASC）
+// 3. [当前用户工作偏好]：USER 作用域（ownerUserId = ctx.userId，跨用户 100% 物理隔离）
+export function formatMemorySlotSummary(
+  rows: readonly TenantAgentMemoryRow[],
+  options?: { readonly currentAgentCode?: string; readonly tokenBudget?: number },
+): string | undefined { /* 详见 CODE_DESIGN.md §4 */ }</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小增量完成 AI 总管家 Phase 2 的系统写操作闭环与双层记忆升级：通过将现有成熟业务服务单向依赖下沉至 <code>packages/core-domains</code>（<code>org/</code>、<code>agent-ops/</code>、<code>compliance/</code>）并保持 <code>packages/compliance</code> 纯引擎零 DB 依赖，消除跨进程重复逻辑与循环依赖；通过复用 <code>tenant_agent_memories</code> 仅新增 <code>owner_user_id</code> 列、重建含 <code>owner_user_id</code> 的主唯一索引与 1 个 <code>USER</code> 隔离索引，零迁移风险实现 6 维经营画像多店覆写与 <code>USER</code> 个人偏好跨用户零冲突隔离透传；通过扩展 <code>HitlCustomCardBuilder</code> 摘要/<code>cardKind</code> 回写、裁决人作用域强鉴权、动态 <code>SUSPEND_AUTH</code> 自动恢复与五类 A2UI 动作收口，在保障权限安全与双 UI 门禁的前提下提供一致的对话流与弹窗维护体验。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

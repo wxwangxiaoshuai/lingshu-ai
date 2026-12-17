@@ -134,7 +134,22 @@ function buildEditableFields(
   }));
 }
 
-/** Worker 侧按工具名注入的自定义 L2 HITL 确认卡构建器（不污染跨进程纯声明式 AgentToolGovernanceSpec） */
+/** 自定义 HITL 确认卡富返回结构（同步审批中心可读 title/summary 与 cardKind / checkpointRefExtra） */
+export interface HitlCustomCardResult {
+  readonly a2uiCard: A2UIV1Message;
+  readonly title?: string;
+  readonly summary?: string;
+  readonly cardKind?:
+    | 'system_op_confirm'
+    | 'business_profile_update'
+    | 'kb_chunk_edit_confirm'
+    | 'temp_hire_confirm'
+    | 'hitl_approval';
+  /** 追加写入 hitl_approvals.checkpoint_ref 的元数据（如 sys_memory 的 memoryScope / targetStoreId） */
+  readonly checkpointRefExtra?: Readonly<Record<string, unknown>>;
+}
+
+/** Worker 侧按工具名注入的自定义 L2/L3 HITL 确认卡构建器（向后兼容直接返回 A2UIV1Message） */
 export type HitlCustomCardBuilder = (
   ctx: TenantContext,
   input: {
@@ -144,7 +159,18 @@ export type HitlCustomCardBuilder = (
     readonly level: Exclude<HitlLevel, 'L1_AUTO'>;
     readonly estimatedCreditPoints?: number;
   },
-) => Promise<A2UIV1Message>;
+) => Promise<A2UIV1Message | HitlCustomCardResult>;
+
+function isHitlCustomCardResult(value: A2UIV1Message | HitlCustomCardResult): value is HitlCustomCardResult {
+  return typeof value === 'object' && value !== null && 'a2uiCard' in value;
+}
+
+function inferCardKindFromA2ui(card: A2UIV1Message): string | undefined {
+  if ('updateComponents' in card) {
+    return card.updateComponents.components[0]?.component;
+  }
+  return undefined;
+}
 
 /** 生产级分级 HITL 门禁适配器：渐进授权降级判定 -> 方案 A+ 去重落库 -> 构建 A2UI 卡 */
 export function createDbHitlGateAdapter(deps: {
@@ -206,11 +232,48 @@ export function createDbHitlGateAdapter(deps: {
 
         const approvalId = IdFactory.hitlApproval();
         const toolDisplay = dynGov?.rawToolName ?? staticSpec?.description.slice(0, 24) ?? input.toolName;
-        const title = `确认执行：${toolDisplay}`;
-        const summary = `数字员工「${getAiAgentDisplay(input.agentCode).name}」请求执行 ${toolDisplay}，需人工审批确认`;
+        const defaultTitle = `确认执行：${toolDisplay}`;
+        const defaultSummary = `数字员工「${getAiAgentDisplay(input.agentCode).name}」请求执行 ${toolDisplay}，需人工审批确认`;
         const requiredPermission: PermissionCode =
           dynGov?.requiredPermission ?? staticSpec?.requiredPermission ?? 'workspace.chat';
         const expiresAt = new Date(Date.now() + HITL_DEFAULT_TTL_MS);
+
+        const consecutive = trustState?.consecutiveApprovedCount ?? 0;
+        const progressiveTrust: HitlProgressiveTrustSignal | undefined =
+          !isPlatformTest && effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
+            ? {
+                consecutiveApprovedCount: consecutive,
+                eligibleForUpgradeToAuto: consecutive >= HITL_PROGRESSIVE_TRUST_THRESHOLD,
+              }
+            : undefined;
+
+        // D3：前置调用 customCardBuilder，使对话流确认卡与 /approvals 审批中心共用同一可读 title/summary 与 cardKind
+        const customBuilder = deps.customCardBuilders?.get(input.toolName);
+        let customCard: A2UIV1Message | undefined;
+        let effectiveTitle = defaultTitle;
+        let effectiveSummary = defaultSummary;
+        let customCardKind: string | undefined;
+        let checkpointRefExtra: Readonly<Record<string, unknown>> | undefined;
+
+        if (customBuilder) {
+          const built = await customBuilder(input.ctx, {
+            approvalId,
+            toolName: input.toolName,
+            args: rawArgs,
+            level: effectiveLevel,
+            estimatedCreditPoints,
+          });
+          if (isHitlCustomCardResult(built)) {
+            customCard = built.a2uiCard;
+            if (built.title) effectiveTitle = built.title;
+            if (built.summary) effectiveSummary = built.summary;
+            customCardKind = built.cardKind ?? inferCardKindFromA2ui(built.a2uiCard);
+            checkpointRefExtra = built.checkpointRefExtra;
+          } else {
+            customCard = built;
+            customCardKind = inferCardKindFromA2ui(built);
+          }
+        }
 
         const baseCheckpointRef: Record<string, unknown> = input.checkpointRef
           ? { ...input.checkpointRef }
@@ -228,6 +291,8 @@ export function createDbHitlGateAdapter(deps: {
           ...baseCheckpointRef,
           hitlMatchSource: resolved.matchSource,
           hitlMatchedKey: resolved.matchedKey,
+          ...(customCardKind ? { cardKind: customCardKind } : {}),
+          ...(checkpointRefExtra ?? {}),
         };
 
         await hitlApprovalRepository.replacePendingAndCreate(tx, input.ctx.tenantId, {
@@ -242,54 +307,38 @@ export function createDbHitlGateAdapter(deps: {
           toolCallId: input.toolCallId,
           level: effectiveLevel,
           requiredPermission,
-          title,
-          summary,
+          title: effectiveTitle,
+          summary: effectiveSummary,
           originalArgs: rawArgs,
           checkpointRef: mergedCheckpointRef,
           requestedBy: input.ctx.userId,
           expiresAt,
         });
 
-        const consecutive = trustState?.consecutiveApprovedCount ?? 0;
-        const progressiveTrust: HitlProgressiveTrustSignal | undefined =
-          !isPlatformTest && effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
-            ? {
-                consecutiveApprovedCount: consecutive,
-                eligibleForUpgradeToAuto: consecutive >= HITL_PROGRESSIVE_TRUST_THRESHOLD,
-              }
-            : undefined;
-
-        const customBuilder = deps.customCardBuilders?.get(input.toolName);
-        const a2uiCard = customBuilder
-          ? await customBuilder(input.ctx, {
-              approvalId,
-              toolName: input.toolName,
-              args: rawArgs,
-              level: effectiveLevel,
-              estimatedCreditPoints,
-            })
-          : buildHitlApprovalA2uiCard({
-              approvalId,
-              level: effectiveLevel,
-              title,
-              summary,
-              estimatedCreditPoints,
-              editableFields: staticSpec ? buildEditableFields(staticSpec, rawArgs) : undefined,
-              progressiveTrust,
-              allowAutoApproveOverride: isPlatformTest
-                ? false
-                : effectiveLevel === 'L2_INLINE_CONFIRM'
-                  ? dynGov?.allowAutoApproveOverride
-                  : false,
-              hitlMatchSource: resolved.matchSource,
-              hitlMatchedKey: resolved.matchedKey,
-            });
+        const a2uiCard =
+          customCard ??
+          buildHitlApprovalA2uiCard({
+            approvalId,
+            level: effectiveLevel,
+            title: effectiveTitle,
+            summary: effectiveSummary,
+            estimatedCreditPoints,
+            editableFields: staticSpec ? buildEditableFields(staticSpec, rawArgs) : undefined,
+            progressiveTrust,
+            allowAutoApproveOverride: isPlatformTest
+              ? false
+              : effectiveLevel === 'L2_INLINE_CONFIRM'
+                ? dynGov?.allowAutoApproveOverride
+                : false,
+            hitlMatchSource: resolved.matchSource,
+            hitlMatchedKey: resolved.matchedKey,
+          });
 
         return {
           decision: 'SUSPEND_HITL' as const,
           approvalId,
           a2uiCard,
-          summary,
+          summary: effectiveSummary,
         };
       });
     },

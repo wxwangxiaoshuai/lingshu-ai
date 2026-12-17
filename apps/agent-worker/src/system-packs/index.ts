@@ -1,4 +1,12 @@
+import type {
+  AgentDossierOpsService,
+  AgentMemoryService,
+  AgentOpsConnectorQueryPort,
+  AgentSkillService,
+} from '@lingshu/core-domains/agent-ops';
+import type { ComplianceMerchantService } from '@lingshu/core-domains/compliance';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
+import type { InviteService, StoreService, TeamService } from '@lingshu/core-domains/org';
 import type { LingShuDb } from '@lingshu/db';
 import type { KbManagementService, KbSearchPort } from '@lingshu/kb';
 import {
@@ -7,11 +15,16 @@ import {
   type HitlCustomCardBuilder,
   type SystemCapabilityPackRegistry,
 } from '@lingshu/agent-runtime';
+import { createSysAgentOpsCardBuilders, createSysAgentOpsPack } from './sys-agent-ops.pack.js';
 import { createSysApprovalPack } from './sys-approval.pack.js';
+import { createSysComplianceCardBuilders, createSysCompliancePack } from './sys-compliance.pack.js';
 import { createSysKbChunkEditCardBuilder } from './sys-kb.helpers.js';
 import { createSysKbPack } from './sys-kb.pack.js';
+import { createSysMemoryCardBuilders, createSysMemoryPack } from './sys-memory.pack.js';
 import { createSysNavPack } from './sys-nav.pack.js';
 import { createSysOverviewPack } from './sys-overview.pack.js';
+import { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
+import { createSysStoreTeamPack } from './sys-store-team.pack.js';
 
 export interface AssembleSystemPacksDeps {
   readonly db: LingShuDb;
@@ -19,9 +32,17 @@ export interface AssembleSystemPacksDeps {
   readonly skillCatalog?: DbSkillCatalogAdapter;
   readonly kbSearchPort?: KbSearchPort;
   readonly kbManagementService?: KbManagementService;
+  readonly storeService?: StoreService;
+  readonly teamService?: TeamService;
+  readonly inviteService?: InviteService;
+  readonly agentDossierOpsService?: AgentDossierOpsService;
+  readonly agentSkillService?: AgentSkillService;
+  readonly connectorQueryPort?: AgentOpsConnectorQueryPort;
+  readonly complianceMerchantService?: ComplianceMerchantService;
+  readonly agentMemoryService?: AgentMemoryService;
 }
 
-/** 统一装配商家端 AI 总管家首批 4 个标杆系统能力包与自定义 HITL 卡片构建器 */
+/** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
 export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
   readonly registry: SystemCapabilityPackRegistry;
   readonly customCardBuilders: ReadonlyMap<string, HitlCustomCardBuilder>;
@@ -39,10 +60,51 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       kbSearchPort: deps.kbSearchPort,
       kbManagementService: deps.kbManagementService,
     }),
+    createSysStoreTeamPack({
+      db: deps.db,
+      storeService: deps.storeService,
+      teamService: deps.teamService,
+      inviteService: deps.inviteService,
+    }),
+    createSysAgentOpsPack({
+      db: deps.db,
+      agentDossierOpsService: deps.agentDossierOpsService,
+      agentSkillService: deps.agentSkillService,
+      connectorQueryPort: deps.connectorQueryPort,
+    }),
+    createSysCompliancePack({
+      db: deps.db,
+      complianceMerchantService: deps.complianceMerchantService,
+    }),
+    createSysMemoryPack({
+      db: deps.db,
+      agentMemoryService: deps.agentMemoryService,
+      storeService: deps.storeService,
+    }),
   ]);
 
   const customCardBuilders = new Map<string, HitlCustomCardBuilder>([
     ['sys_kb_update_chunk', createSysKbChunkEditCardBuilder({ db: deps.db })],
+    ...createSysStoreTeamCardBuilders({
+      storeService: deps.storeService,
+      teamService: deps.teamService,
+      inviteService: deps.inviteService,
+    }),
+    ...createSysAgentOpsCardBuilders({
+      db: deps.db,
+      agentDossierOpsService: deps.agentDossierOpsService,
+      agentSkillService: deps.agentSkillService,
+      connectorQueryPort: deps.connectorQueryPort,
+    }),
+    ...createSysComplianceCardBuilders({
+      db: deps.db,
+      complianceMerchantService: deps.complianceMerchantService,
+    }),
+    ...createSysMemoryCardBuilders({
+      db: deps.db,
+      agentMemoryService: deps.agentMemoryService,
+      storeService: deps.storeService,
+    }),
   ]);
 
   return { registry, customCardBuilders };
@@ -53,3 +115,8 @@ export { createSysNavPack, buildDeepLinkNavSurfaceMessage } from './sys-nav.pack
 export { createSysApprovalPack } from './sys-approval.pack.js';
 export { createSysKbPack } from './sys-kb.pack.js';
 export { createSysKbChunkEditCardBuilder } from './sys-kb.helpers.js';
+export { createSysStoreTeamPack } from './sys-store-team.pack.js';
+export { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
+export { createSysAgentOpsPack, createSysAgentOpsCardBuilders } from './sys-agent-ops.pack.js';
+export { createSysCompliancePack, createSysComplianceCardBuilders } from './sys-compliance.pack.js';
+export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.pack.js';

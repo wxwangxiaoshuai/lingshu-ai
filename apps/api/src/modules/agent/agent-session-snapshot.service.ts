@@ -7,6 +7,7 @@ import {
   agentTurnRepository,
   capabilityAuthRequestRepository,
   hitlApprovalRepository,
+  tenantAgentMemoryRepository,
   toLingshuSessionEvent,
   withTenantTransaction,
   type AgentEventRow,
@@ -39,6 +40,7 @@ import {
   type SessionHistoryPageDto,
   type SessionId,
   type SessionSnapshotPayload,
+  type TenantAgentMemoryId,
   type TenantContext,
   type TurnInputSegment,
 } from '@lingshu/shared';
@@ -98,8 +100,19 @@ function mergeReplayCardStates(input: {
   readonly reconcileEntries: readonly AgentLedgerEntryRow[];
   readonly turnTriggeredByMap: ReadonlyMap<string, string>;
   readonly userNames: ReadonlyMap<string, string>;
+  readonly personalMemoryDeletedAtMap?: ReadonlyMap<string, string>;
 }): ProjectedSessionMessage[] {
-  const { ctx, session, rawMessages, authStatusMap, approvals, reconcileEntries, turnTriggeredByMap, userNames } = input;
+  const {
+    ctx,
+    session,
+    rawMessages,
+    authStatusMap,
+    approvals,
+    reconcileEntries,
+    turnTriggeredByMap,
+    userNames,
+    personalMemoryDeletedAtMap,
+  } = input;
   const approvalById = new Map(approvals.map((a) => [a.id, a]));
   const reconcileById = new Map(reconcileEntries.map((r) => [r.id, r]));
   const nowMs = Date.now();
@@ -115,11 +128,29 @@ function mergeReplayCardStates(input: {
           if (!latestStatus || latestStatus === comp.props.status) return comp;
           return { ...comp, props: { ...comp.props, status: latestStatus } };
         }
+        if (comp.component === 'personal_memory_notice') {
+          const memoryId = typeof comp.props.memoryId === 'string' ? comp.props.memoryId : '';
+          const undoneAt = personalMemoryDeletedAtMap?.get(memoryId);
+          if (!undoneAt) return comp;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              resolvedState: { status: 'UNDONE', undoneAt },
+            },
+          };
+        }
         if (
           comp.component === 'hitl_approval' ||
           comp.component === 'temp_hire_confirm' ||
-          comp.component === 'kb_chunk_edit_confirm'
+          comp.component === 'kb_chunk_edit_confirm' ||
+          comp.component === 'system_op_confirm' ||
+          comp.component === 'business_profile_update'
         ) {
+          // system_op_confirm 的 RECEIPT 执行回执模式无审批单，保持原样直出
+          if (comp.component === 'system_op_confirm' && comp.props.mode === 'RECEIPT') {
+            return comp;
+          }
           const approvalId = typeof comp.props.approvalId === 'string' ? comp.props.approvalId : '';
           const approvalRow = approvalById.get(approvalId);
           if (!approvalRow) return comp;
@@ -128,7 +159,9 @@ function mergeReplayCardStates(input: {
               ? 'EXPIRED'
               : approvalRow.status;
           const decisionCheck =
-            comp.component === 'hitl_approval'
+            comp.component === 'hitl_approval' ||
+            comp.component === 'system_op_confirm' ||
+            comp.component === 'business_profile_update'
               ? evaluateCanDecideApproval(ctx, approvalRow, nowMs)
               : null;
           if (effectiveStatus === 'PENDING') {
@@ -384,7 +417,7 @@ export function createAgentSessionSnapshotService(deps: {
           })
         : rawMessages;
 
-    const { authRequests, sessionApprovals, reconcileEntries, turnsForCards } = await withTenantTransaction(
+    const { authRequests, sessionApprovals, reconcileEntries, turnsForCards, personalMemoryDeletedAtMap } = await withTenantTransaction(
       deps.db,
       ctx.tenantId,
       async (tx) => {
@@ -395,6 +428,7 @@ export function createAgentSessionSnapshotService(deps: {
         ]);
         const turnIds = new Set<AgentTurnId>();
         const referencedApprovalIds = new Set<HitlApprovalId>();
+        const referencedMemoryIds = new Set<TenantAgentMemoryId>();
         for (const r of reconciles) turnIds.add(r.turnId as AgentTurnId);
         for (const m of rawMessages) {
           for (const s of m.a2uiSurfaces ?? []) {
@@ -403,10 +437,15 @@ export function createAgentSessionSnapshotService(deps: {
               if (c.component === 'manual_reconcile' && typeof c.props.turnId === 'string') {
                 turnIds.add(c.props.turnId as AgentTurnId);
               }
+              if (c.component === 'personal_memory_notice' && typeof c.props.memoryId === 'string' && c.props.memoryId) {
+                referencedMemoryIds.add(c.props.memoryId as TenantAgentMemoryId);
+              }
               if (
                 (c.component === 'hitl_approval' ||
                   c.component === 'temp_hire_confirm' ||
-                  c.component === 'kb_chunk_edit_confirm') &&
+                  c.component === 'kb_chunk_edit_confirm' ||
+                  c.component === 'system_op_confirm' ||
+                  c.component === 'business_profile_update') &&
                 typeof c.props.approvalId === 'string' &&
                 c.props.approvalId.startsWith('hitl_')
               ) {
@@ -418,14 +457,27 @@ export function createAgentSessionSnapshotService(deps: {
         // F-04：扫描窗口消息中跨会话引用的审批卡（如总管家 sys_approval_list 渲染的他会话待审批单），批量水合最新终态
         const existingApprovalIds = new Set(approvals.map((a) => a.id));
         const extraApprovalIds = [...referencedApprovalIds].filter((id) => !existingApprovalIds.has(id));
-        const [turns, crossSessionApprovals] = await Promise.all([
+        const [turns, crossSessionApprovals, personalMemories] = await Promise.all([
           agentTurnRepository.findByIds(tx, ctx.tenantId, [...turnIds]),
           extraApprovalIds.length > 0
             ? hitlApprovalRepository.findByIds(tx, ctx.tenantId, extraApprovalIds).catch(() => [])
             : Promise.resolve([]),
+          referencedMemoryIds.size > 0
+            ? tenantAgentMemoryRepository.listByIdsIncludeDeleted(tx, ctx.tenantId, [...referencedMemoryIds]).catch(() => [])
+            : Promise.resolve([]),
         ]);
+        const deletedMap = new Map<string, string>();
+        for (const pm of personalMemories) {
+          if (pm.deletedAt) deletedMap.set(pm.id, pm.deletedAt.toISOString());
+        }
         const mergedApprovals = [...approvals, ...crossSessionApprovals];
-        return { authRequests: auths, sessionApprovals: mergedApprovals, reconcileEntries: reconciles, turnsForCards: turns };
+        return {
+          authRequests: auths,
+          sessionApprovals: mergedApprovals,
+          reconcileEntries: reconciles,
+          turnsForCards: turns,
+          personalMemoryDeletedAtMap: deletedMap,
+        };
       },
     );
 
@@ -452,6 +504,7 @@ export function createAgentSessionSnapshotService(deps: {
       reconcileEntries,
       turnTriggeredByMap,
       userNames: lookup.users,
+      personalMemoryDeletedAtMap,
     });
     const nowMs = Date.now();
     const hasPendingApproval = sessionApprovals.some(

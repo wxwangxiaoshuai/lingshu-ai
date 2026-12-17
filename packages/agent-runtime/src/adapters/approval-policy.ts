@@ -34,6 +34,27 @@ export function evaluateCanDecideApproval(
       reason: '个人授权操作仅限发起人本人确认，不支持他人代批',
     };
   }
+  const memoryScope =
+    cpRef?.memoryScope === 'TENANT' || cpRef?.memoryScope === 'STORE' ? cpRef.memoryScope : null;
+  const targetStoreId = typeof cpRef?.targetStoreId === 'string' ? cpRef.targetStoreId : null;
+  if (memoryScope === 'TENANT' && ctx.role !== 'tenant_owner') {
+    return {
+      canDecide: false,
+      authScope,
+      reason: '品牌级经营画像/规范仅限企业老板审批',
+    };
+  }
+  if (
+    memoryScope === 'STORE' &&
+    ctx.role !== 'tenant_owner' &&
+    (!targetStoreId || ctx.storeId !== targetStoreId)
+  ) {
+    return {
+      canDecide: false,
+      authScope,
+      reason: '门店级经营画像/规范仅限企业老板或本店店长审批',
+    };
+  }
   if (!hasPermission(ctx.role, row.requiredPermission)) {
     return { canDecide: false, authScope, reason: '当前账号角色无权审批该操作' };
   }

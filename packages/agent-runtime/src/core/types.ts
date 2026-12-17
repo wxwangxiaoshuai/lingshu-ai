@@ -73,6 +73,8 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   readonly retryable?: boolean;
   readonly complianceCheckInput?: boolean;
   readonly connectorId?: string;
+  /** 可选：从运行时工具入参动态解析连接器 ID（供 sys_connector_request_oauth 复用 ToolPlane 步骤 ⑤ SUSPEND_AUTH） */
+  readonly resolveDynamicConnectorId?: (args: Record<string, unknown>) => string | undefined;
   readonly rawToolName?: string;
   readonly meterKey?: string | null;
   /** 计量实扣归属：TOOL_PLANE（默认）由 ToolPlane Hold/Commit；DOWNSTREAM_SERVICE 仅在 Step 1 只读预检，由下游服务唯一扣费防双扣 */

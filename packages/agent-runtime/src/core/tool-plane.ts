@@ -677,15 +677,16 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
             }
           : undefined;
 
-        // ⑤ Auth Pre-Check（早于 HITL，缺凭证或刷新失败直接 SUSPEND_AUTH）
-        if (spec.connectorId && !input.dryRun && deps.toolAuthGate) {
+        // ⑤ Auth Pre-Check（早于 HITL，缺凭证或刷新失败直接 SUSPEND_AUTH；支持静态 connectorId 或动态解析）
+        const targetConnectorId = spec.connectorId ?? spec.resolveDynamicConnectorId?.(validated.data);
+        if (targetConnectorId && !input.dryRun && deps.toolAuthGate) {
           const authRes = await deps.toolAuthGate.ensureCredentialReady({
             ctx: input.ctx,
             sessionId: input.sessionId,
             runId: input.runId,
             turnId: input.turnId,
             agentCode: input.agentCode,
-            connectorId: spec.connectorId,
+            connectorId: targetConnectorId,
             toolCallId: input.toolCallId,
             toolName: spec.name,
             rawToolName: spec.rawToolName ?? spec.name,

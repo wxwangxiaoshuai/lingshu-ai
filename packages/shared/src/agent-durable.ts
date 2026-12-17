@@ -368,16 +368,21 @@ export interface TurnStateEventPayload {
   readonly removedFromQueue?: boolean;
 }
 
+/** card/state_updated 卡片类型联合 */
+export type CardStateEventKind =
+  | 'hitl_approval'
+  | 'temp_hire_confirm'
+  | 'connector_auth'
+  | 'manual_reconcile'
+  | 'delegation_task_graph'
+  | 'handoff_receipt'
+  | 'kb_chunk_edit_confirm'
+  | 'system_op_confirm'
+  | 'business_profile_update';
+
 /** card/state_updated 事实事件与 SSE card.state 帧载荷 */
 export interface CardStateEventPayload {
-  readonly cardKind:
-    | 'hitl_approval'
-    | 'temp_hire_confirm'
-    | 'connector_auth'
-    | 'manual_reconcile'
-    | 'delegation_task_graph'
-    | 'handoff_receipt'
-    | 'kb_chunk_edit_confirm';
+  readonly cardKind: CardStateEventKind;
   readonly refId: string;
   readonly status: string;
   readonly resolvedState?: Record<string, unknown>;

@@ -33,6 +33,7 @@ export const A2UI_DIRECT_API_KEYS = [
   'turn.reconcile_decide',
   'delegation.retry',
   'delegation.cancel',
+  'memory.undo_personal',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -65,6 +66,7 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'subagent_result',
   'handoff_detail',
   'async_inbox_preview',
+  'memory_manager',
 ] as const;
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;

@@ -114,6 +114,20 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
     if (cpRef?.authScope === 'USER_PERSONAL' && approval.requestedBy !== ctx.userId) {
       throw AppError.forbidden('个人授权工具仅限发起人本人确认，不支持他人代批');
     }
+    // F-02：记忆作用域裁决人强鉴权（防店长/专员越权审批老板 TENANT 级或他店 STORE 级审批单）
+    const memoryScope =
+      cpRef?.memoryScope === 'TENANT' || cpRef?.memoryScope === 'STORE' ? cpRef.memoryScope : null;
+    const targetStoreId = typeof cpRef?.targetStoreId === 'string' ? cpRef.targetStoreId : null;
+    if (memoryScope === 'TENANT' && ctx.role !== 'tenant_owner') {
+      throw AppError.forbidden('品牌级经营画像/规范仅限企业老板审批');
+    }
+    if (
+      memoryScope === 'STORE' &&
+      ctx.role !== 'tenant_owner' &&
+      (!targetStoreId || ctx.storeId !== targetStoreId)
+    ) {
+      throw AppError.forbidden('门店级经营画像/规范仅限企业老板或本店店长审批');
+    }
     assertPermission(ctx, approval.requiredPermission, '当前账号角色无权审批该高风险操作');
     return approval;
   }
@@ -360,6 +374,22 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 throw AppError.validation(fieldErrors, '改稿参数不符合工具契约');
               }
               validatedEditedArgs = parsed.data as Record<string, unknown>;
+              // F-02：当 APPROVED_WITH_EDITS 涉及记忆作用域时，按裁决人 ctx 强校验 editedArgs.scope / storeId 防提权篡改
+              if (cpRef?.memoryScope === 'TENANT' || cpRef?.memoryScope === 'STORE') {
+                const editedScope = validatedEditedArgs.scope;
+                const editedStoreId =
+                  typeof validatedEditedArgs.storeId === 'string' ? validatedEditedArgs.storeId : null;
+                if (editedScope === 'TENANT' && ctx.role !== 'tenant_owner') {
+                  throw AppError.forbidden('仅企业老板可将经营画像/规范写入品牌通用作用域');
+                }
+                if (
+                  editedScope === 'STORE' &&
+                  ctx.role !== 'tenant_owner' &&
+                  (!editedStoreId || editedStoreId !== ctx.storeId)
+                ) {
+                  throw AppError.forbidden('店长仅可将经营画像/规范写入所属门店作用域');
+                }
+              }
               textToCheck = toolSpec.extractComplianceText
                 ? toolSpec.extractComplianceText(parsed.data)
                 : JSON.stringify(parsed.data);
@@ -535,11 +565,13 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                   eventType: 'card/state_updated',
                   payloadJson: {
                     cardKind:
-                      approval.actionType === 'agent.temp_hire'
-                        ? 'temp_hire_confirm'
-                        : approval.actionType === 'sys_kb.update_chunk'
-                          ? 'kb_chunk_edit_confirm'
-                          : 'hitl_approval',
+                      typeof cpRef?.cardKind === 'string' && cpRef.cardKind.length > 0
+                        ? cpRef.cardKind
+                        : approval.actionType === 'agent.temp_hire'
+                          ? 'temp_hire_confirm'
+                          : approval.actionType === 'sys_kb.update_chunk'
+                            ? 'kb_chunk_edit_confirm'
+                            : 'hitl_approval',
                     refId: approvalId,
                     status: updated.status,
                     resolvedState: {

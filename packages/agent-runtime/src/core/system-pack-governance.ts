@@ -1,12 +1,16 @@
 import { z } from 'zod';
-import { KbBizScopeCategorySchema } from '@lingshu/shared';
+import {
+  BUSINESS_PROFILE_KEYS,
+  COMPLIANCE_CHAT_BATCH_MAX_WORDS,
+  KbBizScopeCategorySchema,
+} from '@lingshu/shared';
 import type {
   AgentToolGovernanceRegistry,
   AgentToolGovernanceSpec,
 } from './tool-governance-registry.js';
 
 /**
- * sys_kb L2 HITL 工具入参 Schema（跨 apps/api 与 apps/agent-worker 共享，零 I/O）
+ * 跨 apps/api 与 apps/agent-worker 共享的纯声明式系统能力包 HITL 工具入参 Schema（零 I/O）
  */
 
 export const SYS_KB_UPDATE_CHUNK_ARGS_SCHEMA = z.object({
@@ -41,12 +45,140 @@ export const SYS_KB_DELETE_DOCUMENT_ARGS_SCHEMA = z.object({
   docId: z.string().trim().min(1, '文档 ID 不能为空'),
 });
 
-/**
- * 跨进程共享的纯声明式系统能力包 L2 治理契约：
- * - apps/api 用于 POST /approvals/:id/decide 的 APPROVED_WITH_EDITS 行内改稿 Zod 校验与硬红线禁降级判定；
- * - apps/agent-worker 用于 ToolPlane 治理与 HITL 审批单创建。
- * 破坏性写操作（删文档、卸载官方库）强制标记 isHardRedline: true，禁止渐进降级为 L1。
- */
+/* ── sys_store_team 写工具入参 Schema（严禁明文密码字段） ─────────────────────────── */
+
+export const SYS_STORE_CREATE_ARGS_SCHEMA = z.object({
+  name: z.string().trim().min(1, '门店名称不能为空').max(64),
+  city: z.string().trim().max(32).optional(),
+  address: z.string().trim().max(200).optional(),
+});
+
+export const SYS_STORE_UPDATE_ARGS_SCHEMA = z.object({
+  storeId: z.string().trim().min(1, '门店 ID 不能为空'),
+  name: z.string().trim().min(1, '门店名称不能为空').max(64),
+  city: z.string().trim().max(32).optional(),
+  address: z.string().trim().max(200).optional(),
+});
+
+export const SYS_STORE_ID_ARGS_SCHEMA = z.object({
+  storeId: z.string().trim().min(1, '门店 ID 不能为空'),
+});
+
+export const SYS_TEAM_CREATE_INVITE_ARGS_SCHEMA = z.object({
+  storeId: z.string().trim().min(1, '门店 ID 不能为空'),
+  role: z.enum(['store_manager', 'store_operator']),
+  expiresInDays: z.number().int().min(1).max(30).optional(),
+});
+
+export const SYS_TEAM_CREATE_MEMBER_DIRECT_ARGS_SCHEMA = z.object({
+  displayName: z.string().trim().min(1, '成员姓名不能为空').max(64),
+  mobile: z.string().trim().regex(/^1[3-9]\d{9}$/, '请输入有效的 11 位中国大陆手机号'),
+  role: z.enum(['store_manager', 'store_operator']),
+  storeId: z.string().trim().min(1, '所属门店不能为空'),
+});
+
+export const SYS_TEAM_REVIEW_JOIN_REQUEST_ARGS_SCHEMA = z.object({
+  requestId: z.string().trim().min(1, '申请单 ID 不能为空'),
+  decision: z.enum(['APPROVE', 'REJECT']),
+  rejectReason: z.string().trim().max(200).optional(),
+});
+
+export const SYS_TEAM_UPDATE_MEMBER_ARGS_SCHEMA = z.object({
+  userId: z.string().trim().min(1, '成员 ID 不能为空'),
+  displayName: z.string().trim().min(1).max(64).optional(),
+  storeId: z.string().trim().min(1).optional(),
+});
+
+export const SYS_TEAM_MEMBER_ID_ARGS_SCHEMA = z.object({
+  userId: z.string().trim().min(1, '成员 ID 不能为空'),
+});
+
+export const SYS_TEAM_CHANGE_ROLE_ARGS_SCHEMA = z.object({
+  userId: z.string().trim().min(1, '成员 ID 不能为空'),
+  role: z.enum(['store_manager', 'store_operator']),
+});
+
+/* ── sys_agent_ops 写工具入参 Schema ───────────────────────────────────────────── */
+
+export const SYS_AGENT_UPDATE_KB_BINDING_ARGS_SCHEMA = z.object({
+  agentCode: z.string().trim().min(1, '数字员工标识不能为空'),
+  boundKbIds: z.array(z.string().trim().min(1)).max(50),
+});
+
+export const SYS_AGENT_UPSERT_PRIVATE_SKILL_ARGS_SCHEMA = z.object({
+  skillId: z.string().trim().min(1).optional(),
+  skillCode: z.string().trim().min(1).max(64).optional(),
+  title: z.string().trim().min(1, '技能名称不能为空').max(80),
+  summary: z.string().trim().min(1, '技能简介不能为空').max(300),
+  content: z.string().trim().min(1, '技能正文不能为空').max(8000),
+  category: z.enum(['general', 'content', 'leads', 'operations', 'compliance']).optional(),
+  enabled: z.boolean().optional(),
+  assignedAgentCodes: z.array(z.string().trim().min(1)).max(20).optional(),
+  pinnedAgentCodes: z.array(z.string().trim().min(1)).max(20).optional(),
+});
+
+export const SYS_AGENT_DELETE_SKILL_ARGS_SCHEMA = z.object({
+  skillId: z.string().trim().min(1, '技能 ID 不能为空'),
+});
+
+/* ── sys_compliance 写工具入参 Schema ──────────────────────────────────────────── */
+
+export const SYS_COMPLIANCE_BATCH_ADD_BLACKLIST_ARGS_SCHEMA = z.object({
+  words: z
+    .array(z.string().trim().min(1).max(64))
+    .min(1, '请至少提供 1 个禁用词')
+    .max(COMPLIANCE_CHAT_BATCH_MAX_WORDS, `单次最多批量添加 ${COMPLIANCE_CHAT_BATCH_MAX_WORDS} 个禁用词`),
+  severity: z.enum(['BLOCK', 'WARN']).optional(),
+  note: z.string().trim().max(200).optional(),
+});
+
+export const SYS_COMPLIANCE_UPDATE_OR_DELETE_BLACKLIST_ARGS_SCHEMA = z.object({
+  entryId: z.string().trim().min(1, '词条 ID 不能为空'),
+  operation: z.enum(['UPDATE', 'DELETE']),
+  severity: z.enum(['BLOCK', 'WARN']).optional(),
+  isActive: z.boolean().optional(),
+  suggestedReplacement: z.string().trim().max(120).nullable().optional(),
+});
+
+export const SYS_COMPLIANCE_UPDATE_REACH_POLICY_ARGS_SCHEMA = z.object({
+  reachStartMinute: z.number().int().min(0).max(1439),
+  reachEndMinute: z.number().int().min(1).max(1440),
+});
+
+export const SYS_COMPLIANCE_SUBMIT_WHITELIST_ARGS_SCHEMA = z.object({
+  word: z.string().trim().min(1, '申请豁免词不能为空').max(64),
+  qualificationNote: z.string().trim().min(1, '请提供资质说明').max(500),
+  chatFileId: z.string().trim().min(1, '请附带已上传的资质图片'),
+  expiresAt: z.string().datetime().optional(),
+});
+
+/* ── sys_memory 写工具入参 Schema ──────────────────────────────────────────────── */
+
+export const SYS_MEMORY_PROPOSE_PROFILE_ARGS_SCHEMA = z.object({
+  scope: z.enum(['TENANT', 'STORE']),
+  storeId: z.string().trim().min(1).nullable().optional(),
+  updates: z
+    .array(
+      z.object({
+        key: z.enum(BUSINESS_PROFILE_KEYS),
+        value: z.string().trim().min(1).max(400),
+      }),
+    )
+    .min(1)
+    .max(6),
+  selectedKeys: z.array(z.enum(BUSINESS_PROFILE_KEYS)).optional(),
+});
+
+export const SYS_MEMORY_PROPOSE_TEAM_RULE_ARGS_SCHEMA = z.object({
+  scope: z.enum(['TENANT', 'STORE']),
+  storeId: z.string().trim().min(1).nullable().optional(),
+  category: z.enum(['TONE', 'TABOO', 'HABIT']),
+  memoryKey: z.string().trim().min(1).max(64),
+  content: z.string().trim().min(1).max(500),
+  agentCode: z.string().trim().min(1).max(64).nullable().optional(),
+});
+
+/** sys_kb 治理契约 */
 export const SYS_KB_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   {
     name: 'sys_kb_update_chunk',
@@ -103,9 +235,223 @@ export const SYS_KB_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   },
 ];
 
+/** sys_store_team 治理契约（8 L2 + 4 L3 硬红线禁降级） */
+export const SYS_STORE_TEAM_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'sys_store_create',
+    description: '新建门店',
+    parameters: SYS_STORE_CREATE_ARGS_SCHEMA,
+    requiredPermission: 'store.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.create_store',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_store_update',
+    description: '修改门店基础信息',
+    parameters: SYS_STORE_UPDATE_ARGS_SCHEMA,
+    requiredPermission: 'store.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.update_store',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_store_restore',
+    description: '恢复已冻结门店',
+    parameters: SYS_STORE_ID_ARGS_SCHEMA,
+    requiredPermission: 'store.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.restore_store',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_store_freeze',
+    description: '冻结门店并强制下线在线成员',
+    parameters: SYS_STORE_ID_ARGS_SCHEMA,
+    requiredPermission: 'store.manage',
+    hitlLevel: 'L3_STRONG_APPROVAL',
+    actionType: 'sys_store_team.freeze_store',
+    isHardRedline: true,
+  },
+  {
+    name: 'sys_team_create_invite',
+    description: '生成团队邀请链接',
+    parameters: SYS_TEAM_CREATE_INVITE_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.create_invite',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_team_create_member_direct',
+    description: '直接创建团队成员（系统生成初始密码并短信下发）',
+    parameters: SYS_TEAM_CREATE_MEMBER_DIRECT_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.create_member_direct',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_team_review_join_request',
+    description: '审批成员加入申请',
+    parameters: SYS_TEAM_REVIEW_JOIN_REQUEST_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.review_join_request',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_team_update_member',
+    description: '修改团队成员姓名或所属门店',
+    parameters: SYS_TEAM_UPDATE_MEMBER_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.update_member',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_team_enable_member',
+    description: '启用已停用成员账号',
+    parameters: SYS_TEAM_MEMBER_ID_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_store_team.enable_member',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_team_disable_member',
+    description: '停用团队成员账号并强制下线会话',
+    parameters: SYS_TEAM_MEMBER_ID_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L3_STRONG_APPROVAL',
+    actionType: 'sys_store_team.disable_member',
+    isHardRedline: true,
+  },
+  {
+    name: 'sys_team_change_role',
+    description: '变更团队成员角色并强制下线会话',
+    parameters: SYS_TEAM_CHANGE_ROLE_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L3_STRONG_APPROVAL',
+    actionType: 'sys_store_team.change_role',
+    isHardRedline: true,
+  },
+  {
+    name: 'sys_team_reset_password',
+    description: '重置团队成员密码并强制下线会话',
+    parameters: SYS_TEAM_MEMBER_ID_ARGS_SCHEMA,
+    requiredPermission: 'team.manage',
+    hitlLevel: 'L3_STRONG_APPROVAL',
+    actionType: 'sys_store_team.reset_password',
+    isHardRedline: true,
+  },
+];
+
+/** sys_agent_ops 治理契约（2 L2 + 1 L3 硬红线禁降级） */
+export const SYS_AGENT_OPS_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'sys_agent_update_kb_binding',
+    description: '更新数字员工精准知识库绑定',
+    parameters: SYS_AGENT_UPDATE_KB_BINDING_ARGS_SCHEMA,
+    requiredPermission: 'agent.config.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_agent_ops.update_kb_binding',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_agent_upsert_private_skill',
+    description: '新建或更新租户私有技能及员工分配',
+    parameters: SYS_AGENT_UPSERT_PRIVATE_SKILL_ARGS_SCHEMA,
+    requiredPermission: 'agent.config.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_agent_ops.upsert_private_skill',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_agent_delete_skill',
+    description: '删除租户私有技能',
+    parameters: SYS_AGENT_DELETE_SKILL_ARGS_SCHEMA,
+    requiredPermission: 'agent.config.manage',
+    hitlLevel: 'L3_STRONG_APPROVAL',
+    actionType: 'sys_agent_ops.delete_skill',
+    isHardRedline: true,
+  },
+];
+
+/** sys_compliance 治理契约（4 L2） */
+export const SYS_COMPLIANCE_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'sys_compliance_batch_add_blacklist',
+    description: '批量新增企业黑名单禁用词',
+    parameters: SYS_COMPLIANCE_BATCH_ADD_BLACKLIST_ARGS_SCHEMA,
+    requiredPermission: 'compliance.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_compliance.batch_add_blacklist',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_compliance_update_or_delete_blacklist',
+    description: '修改或删除单条企业黑名单禁用词',
+    parameters: SYS_COMPLIANCE_UPDATE_OR_DELETE_BLACKLIST_ARGS_SCHEMA,
+    requiredPermission: 'compliance.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_compliance.update_or_delete_blacklist',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_compliance_update_reach_policy',
+    description: '修改东八区私域触达时段策略',
+    parameters: SYS_COMPLIANCE_UPDATE_REACH_POLICY_ARGS_SCHEMA,
+    requiredPermission: 'compliance.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_compliance.update_reach_policy',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_compliance_submit_whitelist',
+    description: '提交企业持证白名单豁免词申请',
+    parameters: SYS_COMPLIANCE_SUBMIT_WHITELIST_ARGS_SCHEMA,
+    requiredPermission: 'compliance.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_compliance.submit_whitelist',
+    isHardRedline: false,
+  },
+];
+
+/** sys_memory 治理契约（2 L2，requiredPermission=agent.config.manage 拦截专员） */
+export const SYS_MEMORY_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'sys_memory_propose_business_profile',
+    description: '提炼并更新企业/门店 6 维经营画像',
+    parameters: SYS_MEMORY_PROPOSE_PROFILE_ARGS_SCHEMA,
+    requiredPermission: 'agent.config.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_memory.propose_business_profile',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_memory_propose_team_rule',
+    description: '沉淀企业/门店团队话术与禁忌规范',
+    parameters: SYS_MEMORY_PROPOSE_TEAM_RULE_ARGS_SCHEMA,
+    requiredPermission: 'agent.config.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_memory.propose_team_rule',
+    editableFieldDefs: [{ key: 'content', label: '团队规范内容', multiline: true, maxLength: 500 }],
+    isHardRedline: false,
+  },
+];
+
+const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  ...SYS_KB_GOVERNANCE_SPECS,
+  ...SYS_STORE_TEAM_GOVERNANCE_SPECS,
+  ...SYS_AGENT_OPS_GOVERNANCE_SPECS,
+  ...SYS_COMPLIANCE_GOVERNANCE_SPECS,
+  ...SYS_MEMORY_GOVERNANCE_SPECS,
+];
+
 /** 将全部系统能力包共享声明式治理契约注册到目标注册表（api 与 agent-worker 共同调用） */
 export function registerSystemPackGovernanceSpecs(registry: AgentToolGovernanceRegistry): void {
-  for (const spec of SYS_KB_GOVERNANCE_SPECS) {
+  for (const spec of ALL_SYSTEM_PACK_GOVERNANCE_SPECS) {
     registry.register(spec);
   }
 }

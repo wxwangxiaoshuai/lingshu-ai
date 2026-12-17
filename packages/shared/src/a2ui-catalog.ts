@@ -7,6 +7,7 @@ import {
 } from './hitl-handoff.js';
 import { HitlOverrideMatchSourceSchema } from './hitl-override.js';
 import { isAllowedMerchantPath } from './a2ui-actions.js';
+import { BusinessProfileKeySchema } from './agent.js';
 import { PlanBoardStepSchema } from './system-capability-pack.js';
 import {
   A2UIBindableBooleanSchema,
@@ -59,6 +60,9 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'kb_ingest_summary',
   'kb_chunk_edit_confirm',
   'deep_link_nav',
+  'system_op_confirm',
+  'business_profile_update',
+  'personal_memory_notice',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -277,6 +281,101 @@ export const DeepLinkNavCardPropsSchema = z
   .strict();
 export type DeepLinkNavCardProps = z.infer<typeof DeepLinkNavCardPropsSchema>;
 
+/** 系统写操作分级确认与回执卡对比行 Schema（UI-01） */
+export const SystemOpConfirmDiffRowSchema = z
+  .object({
+    label: z.string().min(1).max(64),
+    before: z.string().max(500).optional(),
+    after: z.string().min(1).max(500),
+    highlight: z.boolean().optional(),
+  })
+  .strict();
+export type SystemOpConfirmDiffRow = z.infer<typeof SystemOpConfirmDiffRowSchema>;
+
+/** 系统写操作分级确认 / 执行回执卡片 Props Schema（UI-01） */
+export const SystemOpConfirmCardPropsSchema = z
+  .object({
+    /** CONFIRM=挂起确认卡，RECEIPT=执行完成轻量回执（复制邀请链接 / 短信失败暖橙降级） */
+    mode: z.enum(['CONFIRM', 'RECEIPT']).default('CONFIRM'),
+    approvalId: z.string().startsWith('hitl_').optional(),
+    level: z.enum(['L2_INLINE_CONFIRM', 'L3_STRONG_APPROVAL']).optional(),
+    operationTitle: z.string().min(1).max(120),
+    targetDisplayName: z.string().min(1).max(120).optional(),
+    diffRows: z.array(SystemOpConfirmDiffRowSchema).max(20).optional(),
+    riskNotice: z.string().max(400).optional(),
+    affectedNames: z.array(z.string().min(1).max(80)).max(30).optional(),
+    confirmLabel: z.string().min(1).max(40).optional(),
+    confirmTone: z.enum(['primary', 'danger']).optional(),
+    allowProgressiveTrust: z.boolean().optional(),
+    canDecide: z.boolean().optional(),
+    cannotDecideReason: z.string().max(200).optional(),
+    resolvedState: HitlApprovalResolvedStateSchema.optional(),
+    /** RECEIPT 模式字段：执行完成摘要、可复制链接与短信降级提示 */
+    receiptSummary: z.string().max(400).optional(),
+    copyableLink: z.string().max(500).optional(),
+    copyableLinkLabel: z.string().max(40).optional(),
+    degradedNotice: z.string().max(300).optional(),
+    fallbackRoutePath: z.string().refine(isAllowedMerchantPath, '必须是商家端白名单站内路由').optional(),
+    fallbackRouteLabel: z.string().max(40).optional(),
+  })
+  .strict();
+export type SystemOpConfirmCardProps = z.infer<typeof SystemOpConfirmCardPropsSchema>;
+
+/** 经营画像更新单维 Diff 项 Schema（UI-02） */
+export const BusinessProfileUpdateItemSchema = z
+  .object({
+    key: BusinessProfileKeySchema,
+    label: z.string().min(1).max(64),
+    beforeValue: z.string().max(400).nullable(),
+    afterValue: z.string().min(1).max(400),
+    maxLength: z.number().int().min(1).max(400),
+  })
+  .strict();
+export type BusinessProfileUpdateItem = z.infer<typeof BusinessProfileUpdateItemSchema>;
+
+/** 经营画像 L2 确认更新卡片 Props Schema（UI-02） */
+export const BusinessProfileUpdateCardPropsSchema = z
+  .object({
+    approvalId: z.string().startsWith('hitl_'),
+    scope: z.enum(['TENANT', 'STORE']),
+    storeId: z.string().min(1).max(64).nullable().optional(),
+    storeName: z.string().min(1).max(120).nullable().optional(),
+    canSwitchScope: z.boolean().optional(),
+    availableStores: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1).max(64),
+            name: z.string().min(1).max(120),
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
+    items: z.array(BusinessProfileUpdateItemSchema).min(1).max(6),
+    canDecide: z.boolean().optional(),
+    cannotDecideReason: z.string().max(200).optional(),
+    resolvedState: HitlApprovalResolvedStateSchema.optional(),
+  })
+  .strict();
+export type BusinessProfileUpdateCardProps = z.infer<typeof BusinessProfileUpdateCardPropsSchema>;
+
+/** 个人偏好 L1 静默记住轻提示条 Props Schema（UI-03） */
+export const PersonalMemoryNoticeBarPropsSchema = z
+  .object({
+    memoryId: z.string().min(1).max(64),
+    summary: z.string().min(1).max(300),
+    actionMode: z.enum(['CREATED', 'UPDATED']),
+    resolvedState: z
+      .object({
+        status: z.literal('UNDONE'),
+        undoneAt: z.string().datetime(),
+      })
+      .optional(),
+  })
+  .strict();
+export type PersonalMemoryNoticeBarProps = z.infer<typeof PersonalMemoryNoticeBarPropsSchema>;
+
 /** lingshu.business 15 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
@@ -340,6 +439,9 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   kb_ingest_summary: KbIngestSummaryCardPropsSchema,
   kb_chunk_edit_confirm: KbChunkEditConfirmCardPropsSchema,
   deep_link_nav: DeepLinkNavCardPropsSchema,
+  system_op_confirm: SystemOpConfirmCardPropsSchema,
+  business_profile_update: BusinessProfileUpdateCardPropsSchema,
+  personal_memory_notice: PersonalMemoryNoticeBarPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

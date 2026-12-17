@@ -27,7 +27,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { previewUploadedFile } from '../api/file-api';
 import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
-import { AiPreferenceModal } from './workbench/AiPreferenceModal';
+import { AiPreferenceModal, type MemoryManagerTab } from './workbench/AiPreferenceModal';
 import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
 import {
   AsyncInboxPreviewModal,
@@ -84,6 +84,7 @@ export function WorkbenchPage() {
     return () => mq.removeEventListener('change', closeOnNarrow);
   }, []);
   const [prefOpen, setPrefOpen] = useState(false);
+  const [prefInitialTab, setPrefInitialTab] = useState<MemoryManagerTab>('profile');
   const [highlightMemoryId, setHighlightMemoryId] = useState<string | null>(null);
   const [inspectApprovalId, setInspectApprovalId] = useState<string | null>(
     () => searchParams.get('approvalId'),
@@ -204,6 +205,13 @@ export function WorkbenchPage() {
           setInspectApprovalId(req.refId);
         } else if (req.modalKind === 'preference_highlight') {
           setHighlightMemoryId(req.refId);
+          setPrefInitialTab('team');
+          setPrefOpen(true);
+        } else if (req.modalKind === 'memory_manager') {
+          const targetTab: MemoryManagerTab =
+            req.refId === 'team' || req.refId === 'personal' ? req.refId : 'profile';
+          setHighlightMemoryId(null);
+          setPrefInitialTab(targetTab);
           setPrefOpen(true);
         } else if (req.modalKind === 'image') {
           void previewUploadedFile(req.refId)
@@ -388,7 +396,7 @@ export function WorkbenchPage() {
             }}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="max-sm:sr-only">AI 偏好</span>
+            <span className="max-sm:sr-only">画像与偏好</span>
           </Button>
         </div>
       </TooltipProvider>
@@ -488,6 +496,14 @@ export function WorkbenchPage() {
         stores={stores}
         currentStoreId={currentStoreId}
         highlightMemoryId={highlightMemoryId}
+        initialTab={prefInitialTab}
+        onStartProfileChat={() => {
+          ctrl.updateDraft((prev) => ({
+            ...prev,
+            text: '帮我梳理一下门店的经营画像（行业品类、主打产品、客单价、目标客群、品牌调性和核心 KPI），你来一步步问我吧',
+            suggested: undefined,
+          }));
+        }}
       />
 
       <ApprovalInspectModal

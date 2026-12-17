@@ -201,8 +201,12 @@ export interface ProjectedSessionMessage {
   readonly createdAt: string;
 }
 
-/** L3 偏好记忆层 3 注入 Token 预算硬上限 */
-export const AGENT_MEMORY_TOKEN_BUDGET = 1_000;
+/** L3 偏好记忆层 3 注入 Token 预算硬上限（升级为三段式 1500 Tokens） */
+export const AGENT_MEMORY_TOKEN_BUDGET = 1_500;
+/** 单用户活跃个人偏好软上限 */
+export const AGENT_PERSONAL_MEMORY_SOFT_LIMIT = 20;
+/** 对话流合规黑名单单次批量新增词数上限 */
+export const COMPLIANCE_CHAT_BATCH_MAX_WORDS = 50;
 /** 租户私有 Skill 单条正文字数上限与单租户最大条数 */
 export const AGENT_PRIVATE_SKILL_MAX_CHARS = 8_000;
 export const AGENT_PRIVATE_SKILL_MAX_COUNT = 50;
@@ -224,8 +228,8 @@ export const AGENT_SKILL_SCOPES = ['PLATFORM', 'INDUSTRY', 'TENANT'] as const;
 export const AgentSkillScopeSchema = z.enum(AGENT_SKILL_SCOPES);
 export type AgentSkillScope = z.infer<typeof AgentSkillScopeSchema>;
 
-/** L3 偏好记忆双作用域 */
-export const TENANT_AGENT_MEMORY_SCOPES = ['TENANT', 'STORE'] as const;
+/** L3 偏好记忆三作用域（TENANT 品牌级 / STORE 门店级 / USER 个人级） */
+export const TENANT_AGENT_MEMORY_SCOPES = ['TENANT', 'STORE', 'USER'] as const;
 export const TenantAgentMemoryScopeSchema = z.enum(TENANT_AGENT_MEMORY_SCOPES);
 export type TenantAgentMemoryScope = z.infer<typeof TenantAgentMemoryScopeSchema>;
 
@@ -245,9 +249,107 @@ export const TENANT_AGENT_MEMORY_SOURCE_TYPES = [
   'MANUAL',
   'HITL_EDIT',
   'PROGRESSIVE_TRUST',
+  'CHAT_EXTRACTED',
 ] as const;
 export const TenantAgentMemorySourceTypeSchema = z.enum(TENANT_AGENT_MEMORY_SOURCE_TYPES);
 export type TenantAgentMemorySourceType = z.infer<typeof TenantAgentMemorySourceTypeSchema>;
+
+/** 6 维结构化经营画像 SSOT 键名（前后端共享顺序、字数上限与 memory_key） */
+export const BUSINESS_PROFILE_KEYS = [
+  'industry',
+  'mainProducts',
+  'priceBand',
+  'targetAudience',
+  'brandTone',
+  'businessKpi',
+] as const;
+export const BusinessProfileKeySchema = z.enum(BUSINESS_PROFILE_KEYS);
+export type BusinessProfileKey = z.infer<typeof BusinessProfileKeySchema>;
+
+export interface BusinessProfileDimensionMeta {
+  readonly key: BusinessProfileKey;
+  readonly memoryKey: string;
+  readonly label: string;
+  readonly maxLength: number;
+  readonly placeholder: string;
+}
+
+export const BUSINESS_PROFILE_META: Readonly<Record<BusinessProfileKey, BusinessProfileDimensionMeta>> = {
+  industry: {
+    key: 'industry',
+    memoryKey: 'profile.industry',
+    label: '行业与品类',
+    maxLength: 200,
+    placeholder: '如：高端轻医美 / 现制茶饮连锁 / 亲子摄影工作室',
+  },
+  mainProducts: {
+    key: 'mainProducts',
+    memoryKey: 'profile.mainProducts',
+    label: '主打产品与核心卖点',
+    maxLength: 400,
+    placeholder: '如：热玛吉与超光子抗衰套餐，院长亲诊、术前皮肤检测透明报价',
+  },
+  priceBand: {
+    key: 'priceBand',
+    memoryKey: 'profile.priceBand',
+    label: '客单价区间',
+    maxLength: 100,
+    placeholder: '如：单次 800-1500 元，疗程卡 3000-8000 元',
+  },
+  targetAudience: {
+    key: 'targetAudience',
+    memoryKey: 'profile.targetAudience',
+    label: '目标客群画像',
+    maxLength: 300,
+    placeholder: '如：25-42 岁一线城市注重抗衰与私密体验的女性职场人群',
+  },
+  brandTone: {
+    key: 'brandTone',
+    memoryKey: 'profile.brandTone',
+    label: '品牌调性与表达风格',
+    maxLength: 300,
+    placeholder: '如：专业克制、温和有同理心，少用夸张营销感叹号',
+  },
+  businessKpi: {
+    key: 'businessKpi',
+    memoryKey: 'profile.businessKpi',
+    label: '核心经营目标（KPI）',
+    maxLength: 300,
+    placeholder: '如：本季度重点提升小红书引流到店率与老客复购率',
+  },
+};
+
+export const BUSINESS_PROFILE_DIMENSIONS: readonly BusinessProfileDimensionMeta[] = BUSINESS_PROFILE_KEYS.map(
+  (key) => BUSINESS_PROFILE_META[key],
+);
+
+export type BusinessProfileFields = Readonly<Record<BusinessProfileKey, string | null>>;
+export type BusinessProfileFieldSource = 'BRAND' | 'STORE' | 'EMPTY';
+
+export interface BusinessProfileViewDto {
+  readonly storeId: string | null;
+  readonly storeName: string | null;
+  readonly brandProfile: BusinessProfileFields;
+  readonly storeProfile: BusinessProfileFields;
+  readonly effectiveProfile: BusinessProfileFields;
+  readonly fieldSources: Readonly<Record<BusinessProfileKey, BusinessProfileFieldSource>>;
+  readonly lastUpdated: {
+    readonly byUserId: string | null;
+    readonly byName: string | null;
+    readonly sourceType: TenantAgentMemorySourceType | null;
+    readonly updatedAt: string | null;
+  } | null;
+  readonly canEditBrand: boolean;
+  readonly canEditStore: boolean;
+}
+
+export interface MemoryTokenBreakdownDto {
+  readonly profile: number;
+  readonly team: number;
+  readonly personal: number;
+  readonly total: number;
+  readonly budget: number;
+}
 
 /** 管理端实时熔断目标类型 */
 export const AGENT_CIRCUIT_BREAKER_TARGETS = ['TENANT', 'AGENT_PRESET'] as const;

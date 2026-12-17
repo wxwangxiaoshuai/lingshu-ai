@@ -1,6 +1,7 @@
 import {
   HITL_APPROVAL_STATUS_LABELS,
   OFFICIAL_AI_AGENT_CATALOG,
+  type BusinessProfileUpdateCardProps,
   type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
   type HandoffReceiptCardProps,
@@ -12,7 +13,9 @@ import {
   type KbChunkEditConfirmCardProps,
   type KbIngestSummaryCardProps,
   type ManualReconcileCardProps as SharedManualReconcileCardProps,
+  type PersonalMemoryNoticeBarProps,
   type PlanBoardCardProps,
+  type SystemOpConfirmCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles } from 'lucide-react';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
@@ -22,6 +25,7 @@ import { StepRail } from '../surfaces.js';
 import { StatusBadge } from '../tag.js';
 import { resolveBindableString, resolveJsonPointer } from './a2ui-basic-primitives.js';
 import { registerA2UIBusinessCard } from './a2ui-renderer.js';
+import { BusinessProfileUpdateCard } from './business-profile-update-card.js';
 import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-rewrite-card.js';
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { DeepLinkNavCard } from './deep-link-nav-card.js';
@@ -32,7 +36,9 @@ import { KbChunkEditConfirmCard } from './kb-chunk-edit-confirm-card.js';
 import { KbIngestSummaryCard } from './kb-ingest-summary-card.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 import { ManualReconcileCard } from './manual-reconcile-card.js';
+import { PersonalMemoryNoticeBar } from './personal-memory-notice-bar.js';
 import { PlanBoardCard } from './plan-board-card.js';
+import { SystemOpConfirmCard } from './system-op-confirm-card.js';
 
 function resolveAgentName(code: string): string {
   const found = OFFICIAL_AI_AGENT_CATALOG[code as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
@@ -464,7 +470,50 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       return <DeepLinkNavCard {...p} />;
     },
   });
+
+  // 16. system_op_confirm：系统写操作分级确认与执行回执卡（947 UI-01）
+  registerA2UIBusinessCard('system_op_confirm', {
+    allowedActionKinds: ['HITL_DECISION', 'LOCAL_UI', 'INSPECT_NAV'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as SystemOpConfirmCardProps;
+      const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
+      return (
+        <SystemOpConfirmCard
+          {...p}
+          canDecide={effectiveCanDecide}
+          cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
+          readonlyMode={readonlyMode}
+        />
+      );
+    },
+  });
+
+  // 17. business_profile_update：经营画像 L2 确认更新卡（947 UI-02）
+  registerA2UIBusinessCard('business_profile_update', {
+    allowedActionKinds: ['HITL_DECISION', 'LOCAL_UI'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as BusinessProfileUpdateCardProps;
+      const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
+      return (
+        <BusinessProfileUpdateCard
+          {...p}
+          canDecide={effectiveCanDecide}
+          cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
+          readonlyMode={readonlyMode}
+        />
+      );
+    },
+  });
+
+  // 18. personal_memory_notice：个人偏好 L1 静默记住轻提示条（947 UI-03）
+  registerA2UIBusinessCard('personal_memory_notice', {
+    allowedActionKinds: ['DIRECT_API', 'INSPECT_NAV'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as PersonalMemoryNoticeBarProps;
+      return <PersonalMemoryNoticeBar {...p} readonlyMode={readonlyMode} />;
+    },
+  });
 }
 
-// 模块加载即完成内置 15 张业务卡注册
+// 模块加载即完成内置 18 张业务卡注册
 ensureDefaultA2UIBusinessCardsRegistered();

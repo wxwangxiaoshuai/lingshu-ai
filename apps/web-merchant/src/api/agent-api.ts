@@ -5,6 +5,9 @@ import type {
   AgentDossierDto,
   AgentLedgerEntryId,
   AgentReferenceCheckDto,
+  BusinessProfileKey,
+  BusinessProfileViewDto,
+  MemoryTokenBreakdownDto,
   AgentSessionDetailDto,
   AgentSessionDto,
   AgentSessionStatus,
@@ -419,12 +422,37 @@ export const merchantAgentApi = {
     });
   },
 
+  getBusinessProfile(params?: { readonly storeId?: StoreId }): Promise<BusinessProfileViewDto> {
+    return merchantFetch(`/api/v1/merchant/agent/business-profile${buildQuery(params ?? {})}`);
+  },
+
+  upsertBusinessProfile(body: {
+    readonly scope: 'TENANT' | 'STORE';
+    readonly storeId?: StoreId | null;
+    readonly fields: Partial<Record<BusinessProfileKey, string | null>>;
+  }): Promise<BusinessProfileViewDto> {
+    return merchantFetch('/api/v1/merchant/agent/business-profile', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
   listMemories(params?: {
     readonly scope?: TenantAgentMemoryScope;
     readonly storeId?: StoreId;
     readonly category?: Exclude<TenantAgentMemoryCategory, 'PROGRESSIVE_TRUST'>;
-  }): Promise<{ readonly items: AgentMemoryItemDto[] }> {
+  }): Promise<{ readonly items: AgentMemoryItemDto[]; readonly tokenBreakdown?: MemoryTokenBreakdownDto }> {
     return merchantFetch(`/api/v1/merchant/agent/memories${buildQuery(params ?? {})}`);
+  },
+
+  undoPersonalMemory(
+    memoryId: string,
+    idempotencyKey?: string,
+  ): Promise<{ readonly undone: true; readonly memoryId: string }> {
+    return merchantFetch(`/api/v1/merchant/agent/memories/${encodeURIComponent(memoryId)}/undo-personal`, {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    });
   },
 
   createMemory(body: {

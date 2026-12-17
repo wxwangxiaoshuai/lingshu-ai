@@ -7,6 +7,7 @@ import {
   AiAgentCodeSchema,
   ApiResult,
   AppError,
+  BUSINESS_PROFILE_KEYS,
   HitlApprovalIdSchema,
   HitlApprovalStatusSchema,
   KbIdSchema,
@@ -106,6 +107,12 @@ const UpdateMemoryBodySchema = z.object({
   content: z.string().trim().min(1).max(2000).optional(),
   weight: z.number().int().min(0).max(1000).optional(),
   enabled: z.boolean().optional(),
+});
+
+const UpsertBusinessProfileBodySchema = z.object({
+  scope: z.enum(['TENANT', 'STORE']),
+  storeId: StoreIdSchema.nullable().optional(),
+  fields: z.record(z.enum(BUSINESS_PROFILE_KEYS), z.string().max(400).nullable()),
 });
 
 /** 注册商家端 Agent 治理路由（可用员工、HITL 审批裁决、渐进授权、私有技能、L3 偏好记忆） */
@@ -247,6 +254,23 @@ export function registerMerchantAgentGovernanceRoutes(
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.get('/agent/business-profile', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const q = parseOrThrow(z.object({ storeId: StoreIdSchema.optional() }), req.query ?? {});
+    const data = await deps.memoryService.getBusinessProfile(req.tenantContext!, q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.put('/agent/business-profile', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    const body = parseOrThrow(UpsertBusinessProfileBodySchema, req.body ?? {});
+    const data = await deps.memoryService.upsertBusinessProfile(req.tenantContext!, {
+      scope: body.scope,
+      storeId: body.storeId ?? null,
+      fields: body.fields,
+      sourceType: 'MANUAL',
+    });
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
   app.get('/agent/memories', { preHandler: [chatReadAuth] }, async (req, reply) => {
     const q = parseOrThrow(
       z.object({
@@ -257,6 +281,12 @@ export function registerMerchantAgentGovernanceRoutes(
       req.query ?? {},
     );
     const data = await deps.memoryService.listMemories(req.tenantContext!, q);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/memories/:memoryId/undo-personal', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    const { memoryId } = parseOrThrow(z.object({ memoryId: TenantAgentMemoryIdSchema }), req.params);
+    const data = await deps.memoryService.undoPersonalPreference(req.tenantContext!, memoryId);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
