@@ -1084,6 +1084,32 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         action: 'TOPUP_CREDITS',
       });
 
+      // 同一幂等键重放不重复落库；历史详情仍能回放用户消息与积分不足卡
+      const zeroCreditReplay = await app.inject({
+        method: 'POST',
+        url: `/api/v1/merchant/agent/sessions/${sessBId}/messages`,
+        headers: { cookie: cookieB },
+        payload: { content: '你好', idempotencyKey: `zero_cred_${seq}` },
+      });
+      expect(zeroCreditReplay.statusCode).toBe(402);
+      const zeroDetail = await app.inject({
+        method: 'GET',
+        url: `/api/v1/merchant/agent/sessions/${sessBId}`,
+        headers: { cookie: cookieB },
+      });
+      expect(zeroDetail.statusCode).toBe(200);
+      const zeroMessages = (
+        zeroDetail.json() as {
+          data: { messages: Array<{ role: string; content: string; a2uiSurfaces?: unknown[] }> };
+        }
+      ).data.messages;
+      expect(zeroMessages.filter((m) => m.role === 'user' && m.content === '你好')).toHaveLength(1);
+      expect(
+        zeroMessages.some(
+          (m) => m.role === 'assistant' && JSON.stringify(m.a2uiSurfaces ?? []).includes('credit_insufficient'),
+        ),
+      ).toBe(true);
+
       // 2. 多角色可见性：在租户 A 下创建两个门店的 store_manager 并登录
       const storesRes = await app.inject({
         method: 'GET',
@@ -1245,6 +1271,17 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
         code: 'AGENT_CONCURRENCY_LIMITED',
         action: 'UPGRADE_PLAN',
       });
+      const blockedDetail = await app.inject({
+        method: 'GET',
+        url: `/api/v1/merchant/agent/sessions/${sessC2}`,
+        headers: { cookie: ownerCookie },
+      });
+      expect(blockedDetail.statusCode).toBe(200);
+      const blockedMessages = (
+        blockedDetail.json() as { data: { messages: Array<{ role: string; content: string }> } }
+      ).data.messages;
+      expect(blockedMessages.some((m) => m.role === 'user' && m.content === '触发并发上限')).toBe(true);
+      expect(blockedMessages.some((m) => m.role === 'assistant' && m.content.includes('没有开始执行'))).toBe(true);
 
       // 等待 c1 跑完释放并发槽
       await pollUntil(

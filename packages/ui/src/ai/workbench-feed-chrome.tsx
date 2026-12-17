@@ -19,7 +19,6 @@ export interface WorkbenchUserBubbleAttachment {
 export interface WorkbenchUserBubbleProps {
   readonly content: string;
   readonly senderMark?: string;
-  readonly skillTags?: readonly string[];
   readonly attachments?: readonly WorkbenchUserBubbleAttachment[];
   readonly onPreviewAttachment?: (id: string) => void;
   readonly onRefill?: (content: string) => void;
@@ -51,7 +50,6 @@ function getAttachmentBadge(att: WorkbenchUserBubbleAttachment): { readonly text
 export function WorkbenchUserBubble({
   content,
   senderMark = '我',
-  skillTags,
   attachments,
   onPreviewAttachment,
   onRefill,
@@ -66,15 +64,6 @@ export function WorkbenchUserBubble({
         <span className="workbench-sender" role="img" aria-label="我的头像">
           {senderMark.slice(0, 1)}
         </span>
-        {skillTags && skillTags.length > 0 ? (
-          <div className="mb-1.5 flex flex-wrap gap-1">
-            {skillTags.map((tag) => (
-              <span key={tag} className="rounded-sm bg-surface px-1.5 py-0.5 text-caption font-medium text-brand">
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : null}
         {content.trim().length > 0 ? (
           <p className={cn('whitespace-pre-wrap break-words', long && !expanded && 'line-clamp-4')}>{content}</p>
         ) : null}

@@ -886,6 +886,9 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         idempotencyKey: `idem_cb_${Date.now()}`,
       }),
     ).rejects.toMatchObject({ code: 'AGENT_CIRCUIT_OPEN', httpStatus: 503 });
+    const circuitDetail = await merchantAgentService.getSessionDetail(ownerCtx, targetSessionId);
+    expect(circuitDetail.messages.some((m) => m.role === 'user' && m.content === '熔断期间发消息')).toBe(true);
+    expect(circuitDetail.messages.some((m) => m.role === 'assistant' && m.content.includes('没有开始执行'))).toBe(true);
     await opsService.setCircuitBreaker(adminCtx, {
       targetType: 'TENANT',
       targetId: tenantId,

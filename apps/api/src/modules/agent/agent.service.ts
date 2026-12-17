@@ -39,6 +39,12 @@ import {
   type SessionId,
   type TenantContext,
 } from '@lingshu/shared';
+import {
+  blockedAssistantText,
+  persistFailureThenThrow,
+  rememberCreditInsufficientExchange,
+  writeBlockedReceipt,
+} from './credit-insufficient-record.js';
 import { toQueuedTurnViewDto } from './agent-session-snapshot.service.js';
 import { createMerchantAgentSessionOperations } from './agent-session.service.js';
 import type { AgentWorkerClient } from './agent-worker.client.js';
@@ -160,26 +166,58 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       }
 
       const session = await sessionOps.requireWritableSession(ctx, sessionId);
-      await circuitBreaker.assertNotCircuitOpen(ctx.tenantId, session.agentCode);
+      const failureDeps = {
+        db: deps.db,
+        coordinator,
+        logger: deps.logger,
+        ctx,
+        session,
+        sessionId,
+        input: { content: input.content, threadId: input.threadId, fileIds: input.fileIds, clientRequestId },
+      };
+      try {
+        await circuitBreaker.assertNotCircuitOpen(ctx.tenantId, session.agentCode);
+      } catch (err) {
+        if (err instanceof AppError && err.code === 'AGENT_CIRCUIT_OPEN') {
+          await persistFailureThenThrow(failureDeps, err);
+        }
+        throw err;
+      }
       if (session.status === 'ARCHIVED') {
-        throw AppError.of({
-          code: 'AGENT_SESSION_ARCHIVED',
-          httpStatus: 409,
-          message: '该会话已归档，仅支持只读查看',
-        });
+        await persistFailureThenThrow(
+          failureDeps,
+          AppError.of({
+            code: 'AGENT_SESSION_ARCHIVED',
+            httpStatus: 409,
+            message: '该会话已归档，仅支持只读查看',
+          }),
+        );
       }
 
-      // 【BR-01 铁律】最前置 985 积分账户状态与余额只读预检（严禁在预检前写/合并 agent_turns）
+      // 【BR-01】积分预检仍在任何可执行 Turn 之前；余额不足时只落一条已完成回执，供历史回放，不入队
       const balance = await deps.creditQueryPort.getAccountSummary(ctx);
       if (balance.status === 'FROZEN') {
-        throw AppError.of({
-          code: 'CREDIT_ACCOUNT_FROZEN',
-          httpStatus: 403,
-          message: '积分账户已冻结，暂无法发起对话',
-        });
+        await persistFailureThenThrow(
+          failureDeps,
+          AppError.of({
+            code: 'CREDIT_ACCOUNT_FROZEN',
+            httpStatus: 403,
+            message: '积分账户已冻结，暂无法发起对话',
+          }),
+        );
       }
       if (balance.signedNetAvailablePoints <= 0) {
-        throw AppError.insufficientCredits('算力积分不足，请先充值后再发起对话');
+        const availablePoints = Math.max(0, Math.trunc(balance.availablePoints));
+        await rememberCreditInsufficientExchange({ ...failureDeps, availablePoints }).catch((err: unknown) => {
+          deps.logger.error({ err, tenantId: ctx.tenantId, sessionId }, '积分不足对话回执落库失败');
+        });
+        throw AppError.of({
+          code: 'BILLING_INSUFFICIENT_CREDITS',
+          httpStatus: 402,
+          message: '算力积分不足，请先充值后再发起对话',
+          action: 'TOPUP_CREDITS',
+          meta: { availablePoints, requiredPoints: 0 },
+        });
       }
 
       // ③ 批量校验附件租户归属 + CONFIRMED + 有效能力契约（单次 IN 查询，无 N+1）与思考模式归一化
@@ -202,12 +240,15 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         } catch (err) {
           // 仅纯文本对话允许能力自省异常降级放行；携带附件必须 fail-closed 拦截（BR-04）
           if (fileIds.length > 0) {
-            if (err instanceof AppError) throw err;
-            throw AppError.of({
-              code: 'MODEL_CAPABILITY_UNAVAILABLE',
-              httpStatus: 503,
-              message: '当前数字员工多模态能力校验暂时不可用，请稍后重试',
-            });
+            const capabilityErr =
+              err instanceof AppError
+                ? err
+                : AppError.of({
+                    code: 'MODEL_CAPABILITY_UNAVAILABLE',
+                    httpStatus: 503,
+                    message: '当前数字员工多模态能力校验暂时不可用，请稍后重试',
+                  });
+            await persistFailureThenThrow(failureDeps, capabilityErr);
           }
           capabilities = null;
         }
@@ -216,20 +257,30 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       let firstAttachmentName: string | undefined;
       if (fileIds.length > 0) {
         if (capabilities && fileIds.length > capabilities.maxAttachmentsPerMessage) {
-          throw AppError.validation({
-            fileIds: [`单条消息最多附带 ${capabilities.maxAttachmentsPerMessage} 个附件`],
-          });
+          const limitMessage = `单条消息最多附带 ${capabilities.maxAttachmentsPerMessage} 个附件`;
+          await persistFailureThenThrow(
+            failureDeps,
+            AppError.of({
+              code: 'VALIDATION_FAILED',
+              httpStatus: 422,
+              message: limitMessage,
+              fieldErrors: { fileIds: [limitMessage] },
+            }),
+          );
         }
         const uniqueIds = [...new Set(fileIds)];
         const confirmedFiles = deps.fileQueryPort.getConfirmedFilesBatch
           ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, uniqueIds)
           : await Promise.all(uniqueIds.map((fid) => deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid)));
         if (confirmedFiles.length !== uniqueIds.length) {
-          throw AppError.of({
-            code: 'FILE_NOT_FOUND',
-            httpStatus: 404,
-            message: '附件不存在或尚未完成上传',
-          });
+          await persistFailureThenThrow(
+            failureDeps,
+            AppError.of({
+              code: 'FILE_NOT_FOUND',
+              httpStatus: 404,
+              message: '附件不存在或尚未完成上传',
+            }),
+          );
         }
         firstAttachmentName = confirmedFiles[0]?.originalFileName;
 
@@ -246,11 +297,14 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
               capabilities,
             );
             if (!verdict.ok) {
-              throw AppError.of({
-                code: 'MODEL_CAPABILITY_MISMATCH',
-                httpStatus: 400,
-                message: verdict.reason,
-              });
+              await persistFailureThenThrow(
+                failureDeps,
+                AppError.of({
+                  code: 'MODEL_CAPABILITY_MISMATCH',
+                  httpStatus: 400,
+                  message: verdict.reason,
+                }),
+              );
             }
           }
         }
@@ -268,7 +322,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           : null;
 
       // 单 PG 租户事务内：锁定 Thread -> 校验幂等 -> 按 intakePolicy 排队或防抖合并 -> 追加 turn/state_changed
-      const { receipt, committedSeq } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const outcome = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         if (immediateTitle) {
           await agentSessionRepository.updateImmediateTitleIfDefault(tx, ctx.tenantId, sessionId, immediateTitle);
         }
@@ -297,13 +351,22 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           thread.id as AgentThreadId,
         );
         if (activeOtherThreads >= concLimit) {
-          throw AppError.of({
-            code: 'AGENT_CONCURRENCY_LIMITED',
-            httpStatus: 429,
-            message: `当前企业同时运行的 AI 对话已达套餐并发上限（${concLimit}），请稍候或升级套餐`,
-            retryable: true,
-            action: 'UPGRADE_PLAN',
+          const limitMessage = `当前企业同时运行的 AI 对话已达套餐并发上限（${concLimit}），请稍候或升级套餐`;
+          const blockedSeq = await writeBlockedReceipt(tx, failureDeps, {
+            assistantText: blockedAssistantText(limitMessage),
+            errorCode: 'AGENT_CONCURRENCY_LIMITED',
           });
+          return {
+            receipt: null,
+            committedSeq: blockedSeq,
+            blocked: AppError.of({
+              code: 'AGENT_CONCURRENCY_LIMITED',
+              httpStatus: 429,
+              message: limitMessage,
+              retryable: true,
+              action: 'UPGRADE_PLAN',
+            }),
+          };
         }
 
         const intakeReceipt = await agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
@@ -350,15 +413,19 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           });
           lastSeq = seqs[seqs.length - 1] ?? null;
         }
-        return { receipt: intakeReceipt, committedSeq: lastSeq };
+        return { receipt: intakeReceipt, committedSeq: lastSeq, blocked: null };
       });
 
-      // 事务提交后发轻量 Redis Pub/Sub 唤醒提示与 Session :committed 广播
-      if (committedSeq !== null) {
-        await coordinator.publishSessionCommitted(ctx.tenantId, sessionId, committedSeq).catch(() => {});
+      if (outcome.committedSeq !== null) {
+        await coordinator.publishSessionCommitted(ctx.tenantId, sessionId, outcome.committedSeq).catch(() => {});
       }
-      await coordinator.publishTurnWake(receipt.turnId).catch(() => {});
-      return receipt;
+      if (outcome.blocked) throw outcome.blocked;
+      if (!outcome.receipt) {
+        throw AppError.internal();
+      }
+      // 事务提交后才唤醒执行器，中断回执不会入队
+      await coordinator.publishTurnWake(outcome.receipt.turnId).catch(() => {});
+      return outcome.receipt;
     },
   };
 }

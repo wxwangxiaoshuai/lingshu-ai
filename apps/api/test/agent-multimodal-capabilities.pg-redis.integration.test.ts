@@ -264,6 +264,9 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
         idempotencyKey: `msg_vid_off_${Date.now()}`,
       }),
     ).rejects.toMatchObject({ httpStatus: 400, code: 'MODEL_CAPABILITY_MISMATCH' });
+    const mismatchDetail = await agentService.getSessionDetail(ctxA, session.id);
+    expect(mismatchDetail.messages.some((m) => m.role === 'user' && m.content === '看视频')).toBe(true);
+    expect(mismatchDetail.messages.some((m) => m.role === 'assistant' && m.content.includes('没有开始执行'))).toBe(true);
 
     // 5. 纯附件直发（content='' + audioFileA）成功入队 QUEUED
     const receipt = await agentService.sendMessage(ctxA, session.id, {

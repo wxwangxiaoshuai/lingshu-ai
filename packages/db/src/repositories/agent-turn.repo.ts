@@ -12,8 +12,9 @@ import { createTenantScope } from '../tenant-scope.js';
 import { agentLedgerEntries, agentTurns, type AgentTurnRow } from '../schema/agent-durable.js';
 import { agentTurnControlOps, type ResumeTurnTxResult, type TurnControlSnapshot } from './agent-turn-control.repo.js';
 import { intakeTurnMessage, type IntakeMessageInput } from './agent-turn-intake.repo.js';
+import { recordCreditBlockedExchange, type CreditBlockedExchangeInput } from './agent-turn-credit-block.repo.js';
 
-export type { AgentTurnRow, IntakeMessageInput, ResumeTurnTxResult, TurnControlSnapshot };
+export type { AgentTurnRow, CreditBlockedExchangeInput, IntakeMessageInput, ResumeTurnTxResult, TurnControlSnapshot };
 
 export interface WorkerCapabilitySpec {
   readonly agentCode: string;
@@ -40,6 +41,8 @@ const IN_FLIGHT_TURN_STATUSES: AgentTurnStatus[] = ['RUNNING', 'WAITING', 'PAUSE
 export const agentTurnRepository = {
   /** 在已锁定 Thread 的租户事务内受理新消息（幂等 + 工作台独立排队 / 私域防抖合并） */
   intakeMessage: intakeTurnMessage,
+  /** 积分不足：写入已完成回执，供历史回放，不进入执行队列 */
+  recordCreditBlockedExchange,
   ...agentTurnControlOps,
 
   /**

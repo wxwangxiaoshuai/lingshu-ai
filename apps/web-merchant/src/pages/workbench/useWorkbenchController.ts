@@ -41,6 +41,7 @@ import {
   applyCardStateEvent,
   applyCommittedMessage,
   applyComplianceAnnotateEvent,
+  messageHasCreditInsufficientCard,
   applySnapshotReset,
   applyTurnStateEvent,
 } from './workbench-sse-reducer';
@@ -800,7 +801,10 @@ export function useWorkbenchController(opts: {
             a2uiSurfaces: creditFrames,
             createdAt: new Date().toISOString(),
           };
-          setActiveSession((prev) => (prev ? { ...prev, messages: [...prev.messages, creditMsg] } : prev));
+          setActiveSession((prev) => {
+            if (!prev || prev.messages.some(messageHasCreditInsufficientCard)) return prev;
+            return { ...prev, messages: [...prev.messages, creditMsg] };
+          });
           setStreaming(null);
         } else {
           const displayError = isConcurrencyLimited
@@ -818,6 +822,7 @@ export function useWorkbenchController(opts: {
           });
           if (optimisticSeq !== null && !override?.a2uiAction && !override?.fileIds) {
             draftsRef.current.set(targetSessionId, snapshotDraft);
+            if (activeSessionIdRef.current === targetSessionId) setDraft(snapshotDraft);
           }
         }
       } finally {
