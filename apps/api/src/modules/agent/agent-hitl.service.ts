@@ -534,7 +534,12 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 {
                   eventType: 'card/state_updated',
                   payloadJson: {
-                    cardKind: approval.actionType === 'agent.temp_hire' ? 'temp_hire_confirm' : 'hitl_approval',
+                    cardKind:
+                      approval.actionType === 'agent.temp_hire'
+                        ? 'temp_hire_confirm'
+                        : approval.actionType === 'sys_kb.update_chunk'
+                          ? 'kb_chunk_edit_confirm'
+                          : 'hitl_approval',
                     refId: approvalId,
                     status: updated.status,
                     resolvedState: {

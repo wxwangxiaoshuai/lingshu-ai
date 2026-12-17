@@ -17,9 +17,11 @@ export interface FiveLayerAssembleInput {
   readonly extraSystemSections?: readonly string[];
   /** 层 4：历史消息与 Compaction 滚动摘要 */
   readonly historyMessages: readonly CoreChatMessage[];
-  /** 层 5：本轮瞬时尾注（东八区时间、门店上下文、文档附件指针）与用户多模态输入 */
+  /** 层 5：本轮瞬时尾注（东八区时间、门店上下文、动态经营脉搏、文档附件指针）与用户多模态输入 */
   readonly shanghaiNowIso: string;
   readonly storeRuntimeHint?: string;
+  /** 动态尾注（如实时经营脉搏、活跃规划白板锚点），仅进入 Layer 5，不影响 stablePrefixHash */
+  readonly dynamicTailHints?: readonly string[];
   readonly documentAttachments: readonly {
     readonly fileId: string;
     readonly fileName: string;
@@ -90,6 +92,7 @@ export function assembleFiveLayerMessages(input: FiveLayerAssembleInput): FiveLa
   const layer5TailNote = [
     `[当前上下文时间(Asia/Shanghai)] ${input.shanghaiNowIso}`,
     input.storeRuntimeHint ? `[当前门店] ${input.storeRuntimeHint}` : null,
+    ...(input.dynamicTailHints?.filter((h) => h.trim().length > 0) ?? []),
     input.documentAttachments.length > 0
       ? `[本轮引用文档（如需查阅内容，请按需调用 read_attachment 工具并传入对应 fileId，支持 meta/range/search 模式）] ${input.documentAttachments
           .map((d) => {

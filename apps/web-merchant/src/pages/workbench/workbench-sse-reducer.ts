@@ -37,6 +37,14 @@ export function applySnapshotReset(
   };
 }
 
+export function messageHasCreditInsufficientCard(msg: ProjectedSessionMessage): boolean {
+  return (msg.a2uiSurfaces ?? []).some(
+    (frame) =>
+      'updateComponents' in frame &&
+      frame.updateComponents.components.some((component) => component.component === 'credit_insufficient'),
+  );
+}
+
 function sameFileIdSet(a?: readonly string[], b?: readonly string[]): boolean {
   const listA = [...(a ?? [])].sort();
   const listB = [...(b ?? [])].sort();
@@ -60,6 +68,15 @@ export function applyCommittedMessage(
         m.seq > 1_000_000_000_000 &&
         m.content === msg.content &&
         sameFileIdSet(m.fileIds, msg.fileIds),
+    );
+    if (optIdx >= 0) {
+      nextMessages[optIdx] = msg;
+      return { ...prev, messages: nextMessages };
+    }
+  }
+  if (msg.role === 'assistant' && messageHasCreditInsufficientCard(msg)) {
+    const optIdx = nextMessages.findIndex(
+      (m) => m.role === 'assistant' && m.seq > 1_000_000_000_000 && messageHasCreditInsufficientCard(m),
     );
     if (optIdx >= 0) {
       nextMessages[optIdx] = msg;
@@ -205,7 +222,9 @@ export function applyCardStateEvent(
           return { ...comp, props: { ...comp.props, status: payload.status } };
         }
         if (
-          (payload.cardKind === 'hitl_approval' || payload.cardKind === 'temp_hire_confirm') &&
+          (payload.cardKind === 'hitl_approval' ||
+            payload.cardKind === 'temp_hire_confirm' ||
+            payload.cardKind === 'kb_chunk_edit_confirm') &&
           comp.component === payload.cardKind &&
           comp.props.approvalId === payload.refId &&
           payload.resolvedState

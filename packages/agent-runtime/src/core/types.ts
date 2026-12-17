@@ -18,6 +18,7 @@ import type {
   PermissionCode,
   ResolvedHarnessRunPolicy,
   SessionId,
+  SystemCapabilityPackCode,
   TenantContext,
   TenantId,
   ToolRecoveryPolicy,
@@ -64,12 +65,20 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   readonly parameters: TParams;
   readonly rawJsonSchema?: Record<string, unknown>;
   readonly requiredPermission?: PermissionCode;
+  /** 可选角色白名单（如仅限 tenant_owner 的系统工具），在能力包剪枝与 ToolPlane Step 4 双重生效 */
+  readonly allowedRoles?: readonly TenantContext['role'][];
+  /** 可选只读前置业务守卫（在 ToolPlane Step 4、HITL 挂起前执行，拦截对象级越权避免先建垃圾审批单） */
+  beforeHitlGuard?(ctx: TenantContext, args: z.infer<TParams>): Promise<void>;
   readonly timeoutMs?: number;
   readonly retryable?: boolean;
   readonly complianceCheckInput?: boolean;
   readonly connectorId?: string;
   readonly rawToolName?: string;
   readonly meterKey?: string | null;
+  /** 计量实扣归属：TOOL_PLANE（默认）由 ToolPlane Hold/Commit；DOWNSTREAM_SERVICE 仅在 Step 1 只读预检，由下游服务唯一扣费防双扣 */
+  readonly billingOwnership?: 'TOOL_PLANE' | 'DOWNSTREAM_SERVICE';
+  /** 归属的系统能力包代码（由 prunePacksForContext 自动打标，供跨 Worker 恢复重装） */
+  readonly systemPackCode?: SystemCapabilityPackCode;
   readonly dynamicGovernance?: DynamicToolGovernanceSnapshot;
   /** 崩溃恢复副作用核实级别（D6：isWriteExternal=true 的工具严禁缺省或声明为 SAFE_RETRY） */
   readonly recoveryPolicy?: ToolRecoveryPolicy;
@@ -90,6 +99,8 @@ export interface ToolExecutionOutcome {
   readonly spillFileId?: FileId;
   readonly errorCode?: string;
   readonly chargedPoints?: number;
+  /** 服务端工具产出的受信任 lingshu.business A2UI 业务卡帧（由 step-loop-tools 统一推流并落盘） */
+  readonly emittedA2uiCards?: readonly A2UIV1Message[];
   readonly suspendedHitl?: {
     readonly approvalId: string;
     readonly a2uiCard?: A2UIV1Message;

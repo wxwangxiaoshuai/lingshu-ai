@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI 总管家插件化能力底座、全局自省与首批系统操作闭环 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与契约</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-modules">模块与接口</a>
+        <a href="#sec-code">变更文件与代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">AI 总管家插件化能力底座、全局自省与首批系统操作闭环</h1>
+          <p class="hero-lead">基于现有 Durable Agent Runtime v2 与 A2UI 五类动作契约，构建商家端总管家 SystemCapabilityPack 权限前置剪枝与双轨加载底座、动静分离全局自省、多步规划白板，并装配全域只读、知识库治理、审批办理、深链导航 4 个标杆能力包。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="AI 总管家插件化能力底座四层架构图">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="16" y="14" width="528" height="44" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5" />
+              <text x="280" y="34" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">工作台 A2UI 呈现层（apps/web-merchant + packages/ui）</text>
+              <text x="280" y="50" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.72">plan_board · kb_ingest_summary · kb_chunk_edit_confirm · HitlApprovalCard · deep_link_nav</text>
+
+              <line x1="280" y1="58" x2="280" y2="76" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)" />
+
+              <rect x="16" y="78" width="256" height="58" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5" />
+              <text x="144" y="100" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text)">SystemCapabilityPack 底座</text>
+              <text x="144" y="117" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.72">权限∩套餐前置剪枝 · system_pack_load</text>
+              <text x="144" y="130" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.72">ToolA2uiResultMarker · sync / async_hands</text>
+
+              <rect x="288" y="78" width="256" height="58" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5" />
+              <text x="416" y="100" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text)">动静分离自省 &amp; 规划白板</text>
+              <text x="416" y="117" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.72">Layer 3 静态花名册 + Layer 5 动态脉搏</text>
+              <text x="416" y="130" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.72">kb_search 安全交集 · agent_thread_states</text>
+
+              <line x1="144" y1="136" x2="144" y2="156" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)" />
+              <line x1="416" y1="136" x2="416" y2="156" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)" />
+
+              <rect x="16" y="158" width="122" height="46" rx="7" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.2" />
+              <text x="77" y="178" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">sys_overview</text>
+              <text x="77" y="194" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">预载 · L0 只读</text>
+
+              <rect x="151" y="158" width="122" height="46" rx="7" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.2" />
+              <text x="212" y="178" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">sys_nav</text>
+              <text x="212" y="194" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">预载 · 白名单深链</text>
+
+              <rect x="286" y="158" width="122" height="46" rx="7" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.2" />
+              <text x="347" y="178" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">sys_kb</text>
+              <text x="347" y="194" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">按需 · L0/L1/L2</text>
+
+              <rect x="421" y="158" width="123" height="46" rx="7" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.2" />
+              <text x="482" y="178" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">sys_approval</text>
+              <text x="482" y="194" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">按需 · 仅查+原位卡</text>
+            </svg>
+          </div>
+          <figcaption>总管家能力包底座、动静分离自省与 4 个首批标杆能力包的分层协作关系</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>复用优先与最小侵入</strong>：复用既有 <code>CoreToolPlane</code> 10 步治理管线、<code>mountDynamicToolsIntoRun</code>、<code>agent_thread_states</code>（CAS）、<code>agent_approvals</code> 与 <code>@lingshu/kb</code> 领域服务，全库仅 <code>agent_skills</code> 新增 1 列。</li>
+            <li><strong>权限双防线与零越权</strong>：Turn 初始化按 <code>ROLE_PERMISSIONS ∩ 套餐等级</code> 前置剪枝（无权 Pack 与单工具不进入模型视野）；工具执行层二次强制 <code>assertPermission</code>、<code>assertCanWriteKb</code> 与 <code>TenantTx</code> 隔离。</li>
+            <li><strong>动静分离保前缀缓存</strong>：角色/门店形态/套餐/团队与知识库花名册放 Layer 3（≤ 800 Token 吃 Prompt Cache）；待审批数、失败文档数、积分健康态放 Layer 5 瞬时尾注，不破坏 <code>stablePrefixHash</code>。</li>
+            <li><strong>安全红线、防双重扣费与 UI 契约不可降级</strong>：逾额预检最前置且通过 <code>billingOwnership: 'DOWNSTREAM_SERVICE'</code> 消除下游已计费工具的双重扣费；<code>sys_approval</code> 严禁暴露批/驳写工具；所有工作台新卡包裹 <code>LiquidSurfaceFrame</code>，严格收口在 5 类预置动作内，工作台零抽屉、零紫色、零裸 ID。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨端与运行时模块边界及依赖方向</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: AI 总管家能力底座整体架构
+    subgraph Web["apps/web-merchant + packages/ui"]
+      WB["WorkbenchPage &amp; SSE Reducer"]
+      CARDS["4 张新 A2UI 业务卡 + HitlApprovalCard"]
+      PAGES["/knowledge /approvals 白名单 Query 落位"]
+    end
+    subgraph Runtime["packages/agent-runtime"]
+      REG["SystemCapabilityPackRegistry&lt;br/&gt;权限∩套餐剪枝 / system_pack_load"]
+      INTRO["OrchestratorIntrospectionPlugin&lt;br/&gt;Layer3 静态 + Layer5 脉搏"]
+      KBTOOL["kb_search 安全交集"]
+      PLAN["plan_write / plan_step_update"]
+      TP["CoreToolPlane&lt;br/&gt;billingOwnership 防双扣 + A2UI 落盘"]
+    end
+    subgraph Worker["apps/agent-worker"]
+      P1["sys_overview (preload)"]
+      P2["sys_nav (preload)"]
+      P3["sys_kb (on-demand)"]
+      P4["sys_approval (on-demand)"]
+    end
+    subgraph Domain["packages/kb + packages/db"]
+      KBS["KbManagementService&lt;br/&gt;chat_attachment 受控转接"]
+      PG["agent_thread_states / agent_skills&lt;br/&gt;agent_approvals / audit_logs"]
+    end
+    WB &lt;--&gt;|SSE Committed/Preview| Runtime
+    WB --&gt; CARDS
+    CARDS --&gt;|INSPECT_NAV| PAGES
+    Worker --&gt; REG
+    REG --&gt; P1 &amp; P2 &amp; P3 &amp; P4
+    P3 --&gt; KBS
+    P1 &amp; P4 &amp; PLAN --&gt; PG
+    KBS --&gt; PG</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与契约设计</h2>
+          <p>数据库仅对 <code>agent_skills</code> 做单列向后兼容增量迁移，其余状态与花名册全部复用现有表结构。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>涉及的核心持久化表与增量字段（无物理外键，均带 tenant_id 隔离）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: 核心持久化表结构关系
+    agent_skills {
+      text id PK
+      text tenant_id "租户ID"
+      text skill_code "技能编码"
+      text category "含 system_ops"
+      jsonb required_connectors "依赖连接器"
+      jsonb required_tools "依赖工具"
+      jsonb required_system_packs "新增: 依赖系统能力包数组(默认空)"
+    }
+    agent_thread_states {
+      text id PK
+      text tenant_id "租户ID"
+      text thread_id "线程ID"
+      text namespace "复用: plan_board / async_inbox"
+      int revision "CAS 乐观锁版本号"
+      jsonb state_json "PlanBoardState 快照"
+    }
+    knowledge_bases {
+      text id PK
+      text tenant_id "租户ID"
+      text store_id "门店ID(可空)"
+      text name "可读名称(零改表投影花名册)"
+      text scope "TENANT_GLOBAL/STORE_SCOPED/PLATFORM_SHARED"
+      text biz_scope "业务域分类"
+      text description "职责描述"
+      int doc_count "文档数"
+    }</pre></details>
+          </figure>
+
+          <h3>新增 A2UI 业务卡契约（<code>lingshu.business</code>）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>组件名</th><th>核心展示字段（均带可读名称）</th><th>允许动作（严格收口 5 类）</th><th>收敛/回放机制</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>plan_board</code></td><td><code>planId</code>, <code>goal</code>, <code>steps[]</code>, <code>collapsedByDefault</code></td><td><code>LOCAL_UI</code>（折叠）, <code>AGENT_CONTINUE</code>（重试/跳过单步）</td><td>固定 <code>surfaceId</code> 原地更新；全部完成自动折叠；刷新从 <code>agent_thread_states</code> 还原</td></tr>
+                <tr><td><code>kb_ingest_summary</code></td><td><code>status(INGESTED|PROCESSING)</code>, <code>kbName</code>, <code>sourceKind</code>, <code>itemCount</code>, <code>previewItems</code></td><td><code>AGENT_CONTINUE</code>（查进度/补充）, <code>INSPECT_NAV</code>（直达 <code>/knowledge?kbId=...</code>）</td><td>L1 轻量直出；文档入库提交即返回不挂起会话</td></tr>
+                <tr><td><code>kb_chunk_edit_confirm</code></td><td><code>approvalId</code>, <code>kbName</code>, <code>docTitle</code>, <code>chunkLocation</code>, <code>beforeContent</code>, <code>afterContent</code>, <code>estimatedCredits?</code>, <code>resolvedState(HitlApprovalResolvedState)</code></td><td><code>LOCAL_UI</code>（展开行内微调）, <code>HITL_DECISION</code>（确认/微调确认/驳回）</td><td>走标准 <code>/approvals/:id/decide</code> 与 <code>card.state</code> SSE 原位收敛，跨 Worker 经 <code>systemPackCode</code> 恢复，刷新不复活按钮</td></tr>
+                <tr><td><code>deep_link_nav</code></td><td><code>pageKey</code>, <code>pageTitle</code>, <code>contextBadge?</code>, <code>reason</code>, <code>ctaLabel</code>, <code>routePath</code></td><td><code>INSPECT_NAV</code>（过 <code>isAllowedMerchantPath</code> 白名单）</td><td>无目标页权限时不产出此卡，仅返回纯文本说明</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心业务与失败恢复流程</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>知识库切片原位微调（逾额预检最前置 + L2 对比确认 + 向量重算收敛）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: 切片原位微调 L2 HITL 时序图
+    actor User as 老板/店长
+    participant WB as 工作台前端
+    participant TP as CoreToolPlane
+    participant Billing as ToolBillingGate
+    participant HITL as DbHitlGate
+    participant KB as KbManagementService
+    User-&gt;&gt;WB: 要求把退换货切片从 7 天改为 15 天
+    WB-&gt;&gt;TP: 总管家调用 sys_kb_update_chunk
+    TP-&gt;&gt;Billing: Step 1 只读逾额预检 (kb.ingest)
+    alt 积分不足
+      Billing--&gt;&gt;WB: 直接返回 credit_insufficient 拦截卡（不建审批）
+    else 积分充足
+      TP-&gt;&gt;TP: Step 4 校验 kb.manage + assertCanWriteKb
+      TP-&gt;&gt;HITL: Step 6 挂起并调用 Worker customCardBuilders
+      HITL--&gt;&gt;WB: 推送标准 A2UI v1.0 kb_chunk_edit_confirm + 账本落 systemPackCode
+      User-&gt;&gt;WB: 行内微调并点击「确认更新切片」(HITL_DECISION)
+      WB-&gt;&gt;TP: POST /approvals/:id/decide 校验共享声明式治理并唤醒新 Worker
+      TP-&gt;&gt;TP: ensureDynamicToolLoaded 重装 sys_kb；因 DOWNSTREAM_SERVICE 跳过 Hold/Commit
+      TP-&gt;&gt;KB: updateChunk 唯一扣费 kb.ingest + 重算向量 + 写 audit_logs
+      KB--&gt;&gt;WB: card.state (kb_chunk_edit_confirm) 原位收敛，刷新不复活按钮
+    end</pre></details>
+          </figure>
+          <p><strong>关键失败与边界兜底</strong>：① <code>chat_attachment</code> 入库命中 SHA-256 409 重复时绝不静默覆盖，返回已有文档可读名并引导转 L2 <code>sys_kb_override_document</code>（<code>overrideDocument</code> 同样执行 <code>resolveConfirmedKbUploadFile</code> 校验）；② <code>kb_search</code> 在 <code>SCOPED</code> 空 <code>bizScopes</code> + 显式 <code>kbIds</code> 下由 <code>intersectKbSearchScope</code> 与 <code>kb-search.service.ts</code> 双重拦截，绝不越权召回租户自有库；③ <code>plan_board</code> 并发写入触发 CAS 409 时自动重试最多 3 次；④ <code>sys_approval</code> 待审超 5 条时单轮仅渲染 5 张带 <code>canDecide</code> 透传的 <code>HitlApprovalCard</code> 并附 <code>deep_link_nav</code>，刷新经 <code>hitlApprovalRepository.findByIds</code> 跨会话批量水合终态。</p>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键决策</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>决策/模块</th><th>推荐设计</th><th>取舍与边界</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>工具产出 A2UI 落盘与 L2 卡片解耦</strong></td><td>引入 <code>ToolA2uiResultMarker</code> 剥离后同步 <code>sink.emitA2ui</code> + 写入 <code>a2ui/surface</code> 随 <code>commitMilestone</code> 落盘；纯声明式 <code>sys_kb</code> 治理下沉 <code>@lingshu/agent-runtime</code>，Worker 侧通过 <code>customCardBuilders</code> 注入 <code>kb_chunk_edit_confirm</code></td><td>防止 LLM 伪造卡片与刷新丢卡；保持跨进程 <code>AgentToolGovernanceSpec</code> 零 I/O 依赖，且破坏性写操作设为 <code>isHardRedline: true</code> 禁降级</td></tr>
+                <tr><td><strong>防双重扣费（billingOwnership）</strong></td><td><code>ToolSpec</code> 新增 <code>billingOwnership: 'TOOL_PLANE' | 'DOWNSTREAM_SERVICE'</code>；<code>sys_kb</code> 写工具声明 <code>DOWNSTREAM_SERVICE</code></td><td>保留 Step 1 只读逾额预检最前置与 HITL 预估积分，跳过 Step 8/10 重复扣费，由 <code>KbManagementService</code> / <code>kb-ingest</code> 唯一结算</td></tr>
+                <tr><td><strong>审批策略共享与跨会话水合</strong></td><td>将 <code>evaluateCanDecideApproval</code> 下沉至 <code>packages/agent-runtime/src/adapters/approval-policy.ts</code>；<code>agent-session-snapshot.service.ts</code> 对跨会话审批卡批量 <code>findByIds</code> 水合</td><td>消除 <code>apps/*</code> 互引；保证总管家会话中渲染的他会话历史审批单在批准并刷新后绝不复活按钮，且他人 <code>USER_PERSONAL</code> 单不暴露无效按钮</td></tr>
+                <tr><td><strong>三轨视觉收口</strong></td><td><code>WorkbenchMessageFeed</code> 检测到本轮含 <code>plan_board</code> 时，常规 <code>StepRail</code> 默认折叠为单行紧凑脉搏</td><td>避免 <code>plan_board</code>、<code>StepRail</code> 与 <code>DelegationTaskGraphCard</code> 同时三轨堆叠破坏 V4 留白</td></tr>
+                <tr><td><strong>白名单深链与落位</strong></td><td><code>MERCHANT_DEEP_LINK_REGISTRY</code> 统一维护 14 个页面路径、权限门槛与合法 query 键；<code>/knowledge</code> 与 <code>/approvals</code> 启动时读取并静默兜底非法参数</td><td>无权用户不生成跳转卡（零 403 死链），非法路径被 <code>isAllowedMerchantPath</code> 彻底拦截</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/system-capability-pack.ts                 # Pack/PlanBoard 契约与 14 页白名单深链注册表
+! packages/shared/src/permissions.ts                            # 补导出 hasAllPermissions
+! packages/shared/src/a2ui-catalog.ts                           # 新增 4 张 Business Card strict Schema（复用 HitlApprovalResolvedStateSchema）
+! packages/shared/src/agent-durable.ts                          # CardStateEventPayload 增补 kb_chunk_edit_confirm
+! packages/db/src/schema/agent.ts                               # agent_skills 新增 required_system_packs(jsonb) + 迁移 SQL；hitlApprovalRepository 补 findByIds
++ packages/agent-runtime/src/core/system-capability-pack.ts     # Pack 注册表、权限∩套餐前置剪枝、ToolA2uiResultMarker
++ packages/agent-runtime/src/core/system-pack-governance.ts     # 跨 api/worker 共享纯声明式 sys_kb L2 治理（含 isHardRedline）
+! packages/agent-runtime/src/core/tool-plane.ts                 # billingOwnership 防双扣 + 剥离 ToolA2uiResultMarker
+! packages/agent-runtime/src/core/step-loop-tools.ts            # 系统包前置挂载 + systemPackCode 证据 + a2ui/surface 持久化落盘
+! packages/agent-runtime/src/core/turn-recovery-signals.ts      # ensureDynamicToolLoaded 按 systemPackCode 跨 Worker 恢复
+! packages/agent-runtime/src/adapters/db-hitl-gate.ts           # Worker customCardBuilders 注入 + canDecide 透传
+! packages/agent-runtime/src/core/context.ts                    # FiveLayerAssembleInput 新增 dynamicTailHints(Layer 5)
++ packages/agent-runtime/src/plugins/orchestrator-introspection.plugin.ts # 动静分离自省插件
++ packages/agent-runtime/src/ports/kb-roster.port.ts            # 知识库花名册只读 Port（零改表）
+! packages/agent-runtime/src/adapters/builtin-tools.ts          # kb_search 增量 kbIds/bizScopes 安全交集（SCOPED 空域平台库截断）
+! packages/kb/src/services/kb-search.service.ts                 # 修复 SCOPED 空 bizScopes + 显式 kbIds 跨库越权
++ packages/agent-runtime/src/adapters/plan-board-tools.ts       # plan_write / plan_step_update CAS 持久化（标准 A2UI v1.0 帧）
++ packages/agent-runtime/src/adapters/approval-policy.ts        # 下沉审批角色分流与 USER_PERSONAL 禁代批纯函数
+! packages/kb/src/services/kb-management.service.ts             # submitDocument 与 overrideDocument 统一受控复用 chat_attachment
+! apps/api/src/modules/agent/{agent-hitl,agent-session-snapshot}.service.ts # kb_chunk_edit_confirm 收敛 + 跨会话审批卡 findByIds 水合
++ apps/agent-worker/src/system-packs/sys-{overview,nav,approval,kb}.pack.ts # 首批 4 个标杆能力包 + customCardBuilders
++ packages/ui/src/ai/{plan-board,kb-ingest-summary,kb-chunk-edit-confirm,deep-link-nav}-card.tsx # 4 张新业务卡
+! apps/web-merchant/src/pages/workbench/{WorkbenchMessageFeed,workbench-sse-reducer}.tsx # 三轨收口 + kb_chunk_edit_confirm 收敛
+! apps/web-merchant/src/pages/{knowledge/MerchantKnowledgePage,approvals/ApprovalsPage}.tsx # 白名单 URL Query 落位
+! apps/web-admin/src/gallery/registry.ts                        # 登记 4 个新增 @lingshu/ui 组件与多态演示</code></pre>
+
+          <div data-tabs>
+            <div data-tab="权限前置剪枝（拟议代码）">
+              <pre><code class="language-ts">// 拟议代码：packages/agent-runtime/src/core/system-capability-pack.ts
+export function prunePacksForContext(
+  allPacks: readonly SystemCapabilityPack[],
+  ctx: TenantContext,
+  tenantPlanCode: PlanCode,
+): PrunedPackView {
+  const preloadedTools: ToolSpec[] = [];
+  const onDemandPacks = new Map&lt;SystemCapabilityPackCode, SystemCapabilityPack&gt;();
+  const catalogSummaryLines: string[] = [];
+
+  for (const pack of allPacks) {
+    if (PLAN_CODE_RANKS[tenantPlanCode] &lt; PLAN_CODE_RANKS[pack.minPlanCode]) continue;
+    if (pack.requiredPermissions.length &gt; 0 &amp;&amp; !hasAllPermissions(ctx.role, pack.requiredPermissions)) continue;
+
+    const allowedTools = pack.tools.filter((tool) =&gt; {
+      if (pack.executionMode === 'async_hands' &amp;&amp; tool.executionMode !== 'ASYNC_HANDS') {
+        throw new Error(`Async pack ${pack.packCode} tool ${tool.name} must declare executionMode='ASYNC_HANDS'`);
+      }
+      return !tool.requiredPermission || hasAllPermissions(ctx.role, [tool.requiredPermission]);
+    });
+    if (allowedTools.length === 0) continue;
+
+    const prunedPack: SystemCapabilityPack = { ...pack, tools: allowedTools };
+    if (pack.preload) {
+      preloadedTools.push(...allowedTools);
+      catalogSummaryLines.push(`- [${pack.packCode}] ${pack.displayName}（已预载）：${pack.description}`);
+    } else {
+      onDemandPacks.set(pack.packCode, prunedPack);
+      catalogSummaryLines.push(`- [${pack.packCode}] ${pack.displayName}（按需加载，调 system_pack_load 解锁）：${pack.description}`);
+    }
+  }
+  return { preloadedTools, onDemandPacks, catalogSummaryLines };
+}</code></pre>
+            </div>
+            <div data-tab="kb_search 安全交集（拟议代码）">
+              <pre><code class="language-ts">// 拟议代码：packages/agent-runtime/src/adapters/builtin-tools.ts
+export function intersectKbSearchScope(
+  authorized: EffectiveKbSearchScope,
+  requestedKbIds?: readonly string[],
+  requestedBizScopes?: readonly KbBizScopeCategory[],
+): IntersectedKbScope {
+  if (authorized.mode === 'NONE') return { empty: true, reason: '当前员工未配置知识库检索权限' };
+  const reqIds = requestedKbIds?.length ? [...new Set(requestedKbIds)] : undefined;
+  const reqBiz = requestedBizScopes?.length ? [...new Set(requestedBizScopes)] : undefined;
+
+  if (authorized.mode === 'ALL') {
+    return { empty: false, ...(reqIds ? { kbIds: reqIds } : {}), ...(reqBiz ? { bizScopes: reqBiz } : {}) };
+  }
+  if (authorized.mode === 'EXPLICIT_IDS') {
+    const allowedSet = new Set(authorized.kbIds);
+    const effectiveIds = reqIds ? reqIds.filter((id) =&gt; allowedSet.has(id)) : authorized.kbIds;
+    if (effectiveIds.length === 0) return { empty: true, reason: '指定的知识库不在当前员工授权范围内' };
+    return { empty: false, kbIds: effectiveIds, ...(reqBiz ? { bizScopes: reqBiz } : {}) };
+  }
+  const allowedBizSet = new Set(authorized.bizScopes);
+  const effectiveBiz = reqBiz ? reqBiz.filter((b) =&gt; allowedBizSet.has(b)) : authorized.bizScopes;
+  if (effectiveBiz.length === 0) {
+    if (authorized.platformKbIds.length === 0) return { empty: true, reason: '指定的知识库业务域不在当前员工授权范围内' };
+    if (reqIds) {
+      const allowedPlatformSet = new Set(authorized.platformKbIds);
+      const effectivePlatformIds = reqIds.filter((id) =&gt; allowedPlatformSet.has(id));
+      if (effectivePlatformIds.length === 0) return { empty: true, reason: '指定的知识库不在当前员工授权的平台知识库范围内' };
+      return { empty: false, kbIds: effectivePlatformIds, bizScopes: [], platformKbIds: effectivePlatformIds };
+    }
+    return { empty: false, bizScopes: [], platformKbIds: authorized.platformKbIds };
+  }
+  return { empty: false, ...(reqIds ? { kbIds: reqIds } : {}), bizScopes: effectiveBiz, platformKbIds: authorized.platformKbIds };
+}</code></pre>
+            </div>
+            <div data-tab="chat_attachment 受控转接（拟议代码）">
+              <pre><code class="language-ts">// 拟议代码：packages/kb/src/services/kb-management.service.ts（submitDocument 与 overrideDocument 共用）
+async function resolveConfirmedKbUploadFile(
+  fileQueryPort: FileQueryPort,
+  ctx: TenantContext,
+  storageFileId: FileId,
+  sourceType: KbDocumentSourceType,
+  internalOpts?: SubmitDocumentInternalOptions,
+): Promise&lt;ConfirmedFileInfo&gt; {
+  const expectedScene = sourceType === 'IMAGE' ? KB_FILE_SCENES.IMAGE : KB_FILE_SCENES.DOCUMENT;
+  try {
+    return await fileQueryPort.getConfirmedFile(ctx.tenantId, storageFileId, expectedScene);
+  } catch (err) {
+    if (!internalOpts?.allowChatAttachment || !isAppErrorCode(err, 'FILE_POLICY_VIOLATION')) throw err;
+    const fileInfo = await fileQueryPort.getConfirmedFile(ctx.tenantId, storageFileId, {
+      bizDomain: 'agent',
+      bizScene: 'chat_attachment',
+    });
+    assertSupportedKbFileMimeAndSize(fileInfo, sourceType);
+    return fileInfo;
+  }
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小增量在现有 Durable Agent Runtime v2 上搭好 <code>SystemCapabilityPack</code> 双轨能力底座、动静分离自省与 <code>plan_board</code> 持久化白板，仅对 <code>agent_skills</code> 新增 1 列且完全复用既有 <code>ToolPlane</code> 逾额预检、<code>agent_approvals</code> L2 HITL 与 A2UI 五类动作契约。上线顺序建议先执行 DB 迁移，再发前端 <code>@lingshu/ui</code> 与 <code>apps/web-merchant</code>，最后发布 <code>apps/agent-worker</code>，全程向后兼容。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

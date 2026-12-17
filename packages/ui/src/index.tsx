@@ -508,3 +508,7 @@ export { AsyncInboxCapsule, type AsyncInboxCapsuleProps } from './ai/async-inbox
 export { DocumentPreview, type PreviewDocument } from './document-preview.js';
 export { formatBytes } from './file-uploader.js';
 export { SkillPreparationEditor } from './ai/skill-preparation-editor.js';
+export { PlanBoardCard } from './ai/plan-board-card.js';
+export { KbIngestSummaryCard } from './ai/kb-ingest-summary-card.js';
+export { KbChunkEditConfirmCard } from './ai/kb-chunk-edit-confirm-card.js';
+export { DeepLinkNavCard } from './ai/deep-link-nav-card.js';

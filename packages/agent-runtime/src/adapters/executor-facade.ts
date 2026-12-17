@@ -16,6 +16,9 @@ import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js
 import { createAgentRuntimeEngine } from '../core/engine.js';
 import type { DurableCommitPort } from '../core/durable-types.js';
 import type { TempHireGatePort } from '../core/hitl-types.js';
+import type { SystemCapabilityPackRegistry } from '../core/system-capability-pack.js';
+import type { KbRosterPort } from '../ports/kb-roster.port.js';
+import type { PlanBoardStorePort } from './plan-board-tools.js';
 import type { AgentHarnessPlugin } from '../core/plugin.js';
 import { createCoreToolPlane, type CoreToolPlane } from '../core/tool-plane.js';
 import type {
@@ -120,6 +123,9 @@ export interface AgentRunExecutorDeps {
   readonly presetResolver?: PresetResolverPort;
   readonly skillCatalog?: SkillCatalogPort;
   readonly kbSearchPort?: KbSearchPort;
+  readonly kbRosterPort?: KbRosterPort;
+  readonly systemPackRegistry?: SystemCapabilityPackRegistry;
+  readonly planBoardStore?: PlanBoardStorePort;
   readonly tenantAgentBindingPort?: TenantAgentBindingPort;
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
@@ -243,6 +249,9 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
     presetResolver: deps.presetResolver,
     skillCatalog: deps.skillCatalog,
     kbSearchPort: deps.kbSearchPort,
+    kbRosterPort: deps.kbRosterPort,
+    systemPackRegistry: deps.systemPackRegistry,
+    planBoardStore: deps.planBoardStore,
     tenantAgentBindingPort,
     memorySlot: deps.memorySlot,
     tenantProfile,

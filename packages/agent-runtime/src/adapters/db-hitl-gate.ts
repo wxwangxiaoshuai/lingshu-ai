@@ -51,6 +51,8 @@ export function buildHitlApprovalA2uiCard(input: {
   readonly editableFields?: readonly HitlEditableField[];
   readonly progressiveTrust?: HitlProgressiveTrustSignal;
   readonly allowAutoApproveOverride?: boolean;
+  readonly canDecide?: boolean;
+  readonly cannotDecideReason?: string;
   readonly hitlMatchSource?: HitlOverrideMatchSource;
   readonly hitlMatchedKey?: string | null;
 }): A2UIV1Message {
@@ -78,6 +80,8 @@ export function buildHitlApprovalA2uiCard(input: {
             ...(input.allowAutoApproveOverride !== undefined
               ? { allowAutoApproveOverride: input.allowAutoApproveOverride }
               : {}),
+            ...(input.canDecide !== undefined ? { canDecide: input.canDecide } : {}),
+            ...(input.cannotDecideReason ? { cannotDecideReason: input.cannotDecideReason } : {}),
             ...(input.hitlMatchSource ? { hitlMatchSource: input.hitlMatchSource } : {}),
             ...(input.hitlMatchedKey !== undefined ? { hitlMatchedKey: input.hitlMatchedKey } : {}),
           },
@@ -130,11 +134,25 @@ function buildEditableFields(
   }));
 }
 
+/** Worker 侧按工具名注入的自定义 L2 HITL 确认卡构建器（不污染跨进程纯声明式 AgentToolGovernanceSpec） */
+export type HitlCustomCardBuilder = (
+  ctx: TenantContext,
+  input: {
+    readonly approvalId: string;
+    readonly toolName: string;
+    readonly args: Record<string, unknown>;
+    readonly level: Exclude<HitlLevel, 'L1_AUTO'>;
+    readonly estimatedCreditPoints?: number;
+  },
+) => Promise<A2UIV1Message>;
+
 /** 生产级分级 HITL 门禁适配器：渐进授权降级判定 -> 方案 A+ 去重落库 -> 构建 A2UI 卡 */
 export function createDbHitlGateAdapter(deps: {
   readonly db: LingShuDb;
   readonly toolGovernanceRegistry: AgentToolGovernanceRegistry;
   readonly estimateMeterPoints?: (meterKey: string) => Promise<number | undefined>;
+  /** 可选：按工具名定制专用 L2 确认卡（如 sys_kb_update_chunk -> kb_chunk_edit_confirm） */
+  readonly customCardBuilders?: ReadonlyMap<string, HitlCustomCardBuilder>;
 }): HitlGatePort {
   return {
     async evaluateBeforeTool(input) {
@@ -241,22 +259,31 @@ export function createDbHitlGateAdapter(deps: {
               }
             : undefined;
 
-        const a2uiCard = buildHitlApprovalA2uiCard({
-          approvalId,
-          level: effectiveLevel,
-          title,
-          summary,
-          estimatedCreditPoints,
-          editableFields: staticSpec ? buildEditableFields(staticSpec, rawArgs) : undefined,
-          progressiveTrust,
-          allowAutoApproveOverride: isPlatformTest
-            ? false
-            : effectiveLevel === 'L2_INLINE_CONFIRM'
-              ? dynGov?.allowAutoApproveOverride
-              : false,
-          hitlMatchSource: resolved.matchSource,
-          hitlMatchedKey: resolved.matchedKey,
-        });
+        const customBuilder = deps.customCardBuilders?.get(input.toolName);
+        const a2uiCard = customBuilder
+          ? await customBuilder(input.ctx, {
+              approvalId,
+              toolName: input.toolName,
+              args: rawArgs,
+              level: effectiveLevel,
+              estimatedCreditPoints,
+            })
+          : buildHitlApprovalA2uiCard({
+              approvalId,
+              level: effectiveLevel,
+              title,
+              summary,
+              estimatedCreditPoints,
+              editableFields: staticSpec ? buildEditableFields(staticSpec, rawArgs) : undefined,
+              progressiveTrust,
+              allowAutoApproveOverride: isPlatformTest
+                ? false
+                : effectiveLevel === 'L2_INLINE_CONFIRM'
+                  ? dynGov?.allowAutoApproveOverride
+                  : false,
+              hitlMatchSource: resolved.matchSource,
+              hitlMatchedKey: resolved.matchedKey,
+            });
 
         return {
           decision: 'SUSPEND_HITL' as const,

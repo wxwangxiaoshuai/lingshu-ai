@@ -201,13 +201,11 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
 
     // 1) 在租户事务内解析本租户活跃知识库与已挂载平台库 ID
     const isPlatformCaller = ctx.tenantId === PLATFORM_TENANT_ID;
-    // SCOPED 模式下若仅配置了推荐平台库且未配置 bizScopes，则跳过租户自有库检索
+    // F-02 修复：只要 bizScopes 显式为空数组，无论调用方是否传了 input.kbIds，一律跳过租户自有库检索（防跨库越权）
     const skipOwnForScopedPlatformOnly =
       !isPlatformCaller &&
-      !input.kbIds?.length &&
       input.bizScopes !== undefined &&
-      input.bizScopes.length === 0 &&
-      Boolean(input.recommendedPlatformKbIds?.length);
+      input.bizScopes.length === 0;
     const { tenantKbs, mountedPlatformKbIds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
       const ownKbs = skipOwnForScopedPlatformOnly
         ? []

@@ -10,10 +10,10 @@ import {
   type LingShuDb,
   type TenantTx,
 } from '@lingshu/db';
+import { evaluateCanDecideApproval } from '@lingshu/agent-runtime';
 import {
   AGENT_KERNEL_INVARIANTS,
   formatHitlActionTypeLabel,
-  hasPermission,
   HitlEditableFieldSchema,
   OFFICIAL_AI_AGENT_CATALOG,
   type HitlApprovalViewDto,
@@ -83,37 +83,7 @@ export async function resolveAgentDisplayNames(
   return { users, stores, agents };
 }
 
-/**
- * 单一事实来源：判定当前登录用户是否有权裁决某条 PENDING 审批单。
- * 同时用于 listApprovals / getApproval / pending-count，确保三处口径 100% 一致。
- */
-export function evaluateCanDecideApproval(
-  ctx: Pick<TenantContext, 'userId' | 'role' | 'storeId'>,
-  row: Pick<HitlApprovalRow, 'status' | 'storeId' | 'requestedBy' | 'requiredPermission' | 'checkpointRef' | 'expiresAt'>,
-  nowMs: number = Date.now(),
-): { readonly canDecide: boolean; readonly authScope: 'TENANT' | 'USER_PERSONAL'; readonly reason?: string } {
-  const cpRef = (row.checkpointRef ?? null) as Record<string, unknown> | null;
-  const authScope: 'TENANT' | 'USER_PERSONAL' =
-    cpRef?.authScope === 'USER_PERSONAL' ? 'USER_PERSONAL' : 'TENANT';
-
-  if (row.status !== 'PENDING' || row.expiresAt.getTime() <= nowMs) {
-    return { canDecide: false, authScope, reason: '该审批单已处理或已过期' };
-  }
-  if (ctx.role !== 'tenant_owner' && row.storeId && row.storeId !== ctx.storeId) {
-    return { canDecide: false, authScope, reason: '仅限所属门店负责人审批' };
-  }
-  if (authScope === 'USER_PERSONAL' && row.requestedBy !== ctx.userId) {
-    return {
-      canDecide: false,
-      authScope,
-      reason: '个人授权操作仅限发起人本人确认，不支持他人代批',
-    };
-  }
-  if (!hasPermission(ctx.role, row.requiredPermission)) {
-    return { canDecide: false, authScope, reason: '当前账号角色无权审批该操作' };
-  }
-  return { canDecide: true, authScope };
-}
+export { evaluateCanDecideApproval };
 
 function extractEditableFields(cpRef: Record<string, unknown> | null): readonly HitlEditableField[] {
   const raw = cpRef?.editableFields;

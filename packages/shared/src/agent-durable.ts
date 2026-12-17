@@ -376,7 +376,8 @@ export interface CardStateEventPayload {
     | 'connector_auth'
     | 'manual_reconcile'
     | 'delegation_task_graph'
-    | 'handoff_receipt';
+    | 'handoff_receipt'
+    | 'kb_chunk_edit_confirm';
   readonly refId: string;
   readonly status: string;
   readonly resolvedState?: Record<string, unknown>;

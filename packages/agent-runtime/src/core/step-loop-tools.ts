@@ -26,6 +26,10 @@ import { extractPinnedEvidences } from './evidence-pinning.js';
 import type { DelegationDispatchPort } from '../ports/delegation-handoff.port.js';
 import { bindCollaborationCall } from './collaboration-call.js';
 import type { CoreToolCall, LingshuSessionEvent, ToolSpec } from './types.js';
+import {
+  SYSTEM_PACK_PRUNED_VIEW_STATE_KEY,
+  type PrunedPackView,
+} from './system-capability-pack.js';
 
 export interface DurableStepContext {
   readonly durableStore: DurableCommitPort;
@@ -78,14 +82,64 @@ export function mountDynamicToolsIntoRun(
   return mountedNames;
 }
 
-/** 根据 connector_load 或 skill_load 输出动态挂载关联工具（FR-10 / FR-11 / BR-08） */
+/** 挂载按需系统能力包（支持 system_pack_load 直接解锁与 skill_load requiredSystemPacks 联动） */
+function maybeMountSystemPacksFromMetaOutput(
+  pluginCtx: RunPluginContext,
+  toolName: 'system_pack_load' | 'skill_load',
+  parsed: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const rawCodes =
+    toolName === 'system_pack_load'
+      ? parsed.packCodes
+      : parsed.requiredSystemPacks;
+  if (!Array.isArray(rawCodes) || rawCodes.length === 0) return null;
+
+  const prunedView = pluginCtx.state.get(SYSTEM_PACK_PRUNED_VIEW_STATE_KEY) as PrunedPackView | undefined;
+  const mountedPacks: string[] = [];
+  const mountedTools: string[] = [];
+  const usageGuides: Record<string, string> = {};
+  const deniedPacks: Array<{ readonly packCode: string; readonly reason: string }> = Array.isArray(parsed.deniedPacks)
+    ? [...(parsed.deniedPacks as Array<{ readonly packCode: string; readonly reason: string }>)]
+    : [];
+
+  for (const code of rawCodes) {
+    if (typeof code !== 'string') continue;
+    const pack = prunedView?.onDemandPacks.get(code as never);
+    if (!pack) {
+      if (!deniedPacks.some((d) => d.packCode === code)) {
+        deniedPacks.push({
+          packCode: code,
+          reason: '当前员工非 AI 总管家，或当前账号角色/套餐无权解锁该系统能力包',
+        });
+      }
+      continue;
+    }
+    const mounted = mountDynamicToolsIntoRun(pluginCtx, pack.tools);
+    mountedPacks.push(pack.packCode);
+    mountedTools.push(...mounted);
+    if (pack.usageGuide) {
+      usageGuides[pack.packCode] = pack.usageGuide;
+    }
+  }
+
+  return {
+    ...parsed,
+    mountedPacks,
+    mountedSystemTools: mountedTools,
+    ...(toolName === 'system_pack_load' ? { mountedTools } : {}),
+    ...(Object.keys(usageGuides).length > 0 ? { usageGuides } : {}),
+    ...(deniedPacks.length > 0 ? { deniedPacks } : {}),
+  };
+}
+
+/** 根据 system_pack_load、connector_load 或 skill_load 输出动态挂载关联工具（FR-01 / FR-10 / FR-11 / F-07） */
 async function maybeMountToolsFromMetaOutput(
   pluginCtx: RunPluginContext,
   capabilityProvider: CapabilityProviderPort | undefined,
   toolName: string,
   rawOutput: string,
 ): Promise<string> {
-  if (!capabilityProvider || (toolName !== 'connector_load' && toolName !== 'skill_load')) {
+  if (toolName !== 'system_pack_load' && toolName !== 'connector_load' && toolName !== 'skill_load') {
     return rawOutput;
   }
   let parsed: Record<string, unknown>;
@@ -96,16 +150,32 @@ async function maybeMountToolsFromMetaOutput(
   }
   if (parsed.ok !== true) return rawOutput;
 
+  // 1) 系统能力包挂载位于 !capabilityProvider 判定之前，避免无外部连接器环境误跳过（F-07）
+  let working = parsed;
+  if (toolName === 'system_pack_load' || toolName === 'skill_load') {
+    const withSystemPacks = maybeMountSystemPacksFromMetaOutput(pluginCtx, toolName, working);
+    if (withSystemPacks) {
+      working = withSystemPacks;
+    }
+    if (toolName === 'system_pack_load') {
+      return JSON.stringify(working);
+    }
+  }
+
+  if (!capabilityProvider) {
+    return JSON.stringify(working);
+  }
+
   const connectorPolicy =
     (pluginCtx.state.get('agentConnectorPolicy') as AgentConnectorPolicy | undefined) ??
     DEFAULT_AGENT_CONNECTOR_POLICY;
 
   if (toolName === 'connector_load') {
-    const ids = Array.isArray(parsed.connectorIds) ? (parsed.connectorIds as string[]) : [];
-    if (ids.length === 0) return rawOutput;
+    const ids = Array.isArray(working.connectorIds) ? (working.connectorIds as string[]) : [];
+    if (ids.length === 0) return JSON.stringify(working);
     if (connectorPolicy.mode === 'NONE') {
       return JSON.stringify({
-        ...parsed,
+        ...working,
         mountedTools: [],
         blockedByPolicyConnectors: ids,
         degradedMessage:
@@ -130,7 +200,7 @@ async function maybeMountToolsFromMetaOutput(
       degradedParts.push(`以下连接器不可用或已停用，已跳过挂载：${resolved.missingConnectors.join(', ')}`);
     }
     return JSON.stringify({
-      ...parsed,
+      ...working,
       mountedTools: mounted,
       ...(blocked.length > 0 ? { blockedByPolicyConnectors: blocked } : {}),
       ...(resolved.missingConnectors.length > 0 ? { missingConnectors: resolved.missingConnectors } : {}),
@@ -139,12 +209,12 @@ async function maybeMountToolsFromMetaOutput(
   }
 
   // skill_load 2.0：自动联动挂载 Skill 声明的 requiredConnectors / requiredTools（P0-1 强制过 connectorPolicy 三方交集）
-  const reqConns = Array.isArray(parsed.requiredConnectors) ? (parsed.requiredConnectors as string[]) : [];
-  const reqTools = Array.isArray(parsed.requiredTools) ? (parsed.requiredTools as string[]) : [];
-  if (reqConns.length === 0) return rawOutput;
+  const reqConns = Array.isArray(working.requiredConnectors) ? (working.requiredConnectors as string[]) : [];
+  const reqTools = Array.isArray(working.requiredTools) ? (working.requiredTools as string[]) : [];
+  if (reqConns.length === 0) return JSON.stringify(working);
   if (connectorPolicy.mode === 'NONE') {
     return JSON.stringify({
-      ...parsed,
+      ...working,
       mountedTools: [],
       blockedByPolicyConnectors: reqConns,
       degradedMessage:
@@ -170,7 +240,7 @@ async function maybeMountToolsFromMetaOutput(
     degradedParts.push(`该技能依赖的连接器当前未启用或不可用：${resolved.missingConnectors.join(', ')}`);
   }
   return JSON.stringify({
-    ...parsed,
+    ...working,
     mountedTools: mounted,
     ...(blocked.length > 0 ? { blockedByPolicyConnectors: blocked } : {}),
     ...(resolved.missingConnectors.length > 0 ? { missingConnectors: resolved.missingConnectors } : {}),
@@ -208,15 +278,24 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
   }
   const orderedCalls = [...l1Calls, ...hitlCandidates];
 
-  /** 构建工具动态连接器元信息（供跨 Worker 恢复期预加载动态工具） */
+  /** 构建动态工具元信息（同时覆盖外部连接器 connectorId 与按需系统能力包 systemPackCode，供跨 Worker 恢复重装） */
   const extractDynamicConnectorEvidence = (toolName: string): Record<string, unknown> | undefined => {
     const dynSpec = pluginCtx.runToolSession.get(toolName);
-    if (!dynSpec?.connectorId) return undefined;
-    return {
-      connectorId: dynSpec.connectorId,
-      rawToolName: dynSpec.rawToolName ?? dynSpec.name,
-      ...(dynSpec.dynamicGovernance?.authScope === 'USER_PERSONAL' ? { personalOnly: true } : {}),
-    };
+    if (!dynSpec) return undefined;
+    if (dynSpec.connectorId) {
+      return {
+        connectorId: dynSpec.connectorId,
+        rawToolName: dynSpec.rawToolName ?? dynSpec.name,
+        ...(dynSpec.dynamicGovernance?.authScope === 'USER_PERSONAL' ? { personalOnly: true } : {}),
+      };
+    }
+    if (dynSpec.systemPackCode) {
+      return {
+        systemPackCode: dynSpec.systemPackCode,
+        rawToolName: dynSpec.name,
+      };
+    }
+    return undefined;
   };
 
   /** 统一挂起落账辅助：严禁写假 tool/result，不调用 closeDeferredCalls（FR-02 / D4） */
@@ -573,6 +652,16 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
       ? await maybeMountToolsFromMetaOutput(pluginCtx, deps.capabilityProvider, tc.toolName, outcome.output)
       : outcome.output;
 
+    // 工具成功产出受信任 A2UI 业务卡时：实时推送 + 写入 a2ui/surface 持久化事件（确保刷新回放不丢卡，F-06）
+    const a2uiDurableEvents: NewDurableEvent[] = [];
+    if (outcome.ok && outcome.emittedA2uiCards?.length) {
+      for (const card of outcome.emittedA2uiCards) {
+        await sink.emitA2ui(card);
+        deps.pushEvent('a2ui/surface', { message: card }, { ignorable: true });
+        a2uiDurableEvents.push({ type: 'a2ui/surface', payload: { message: card }, ignorable: true });
+      }
+    }
+
     counters.toolCallCount += 1;
     counters.toolTotalMs += outcome.durationMs;
     if (outcome.ok) counters.toolSuccessCount += 1;
@@ -599,7 +688,10 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
         turnId: durableCtx.turnId,
         runId: input.runId,
         fencingToken: durableCtx.fencingToken,
-        events: [{ type: 'tool/result', payload: toolResultPayload, surfaceOp: 'append' }],
+        events: [
+          { type: 'tool/result', payload: toolResultPayload, surfaceOp: 'append' },
+          ...a2uiDurableEvents,
+        ],
         ledgerMutations: toolLedgerDispatched
           ? [
               {

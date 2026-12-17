@@ -31,13 +31,25 @@ import { canMountPlatformCatalog, canWriteKb, getReadOnlyReason, type KbRoleCont
 type TopTab = 'kbs' | 'platform' | 'sandbox' | 'analytics';
 type DetailSubView = 'DOCS' | 'QA';
 
+const ALLOWED_KB_TABS = new Set<TopTab>(['kbs', 'platform', 'sandbox', 'analytics']);
+const ALLOWED_KB_SUBVIEWS = new Set<DetailSubView>(['DOCS', 'QA']);
+
 /** 商家端 /knowledge 知识库工作台（1:1 对齐 957 knowledge.html 4 Tab 与书架/单库详情） */
 export function MerchantKnowledgePage() {
+  const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const initialTabParam = searchParams.get('tab') as TopTab | null;
+  const initialSubViewParam = searchParams.get('subView') as DetailSubView | null;
+  const initialKbIdParam = searchParams.get('kbId') as KbId | null;
+
   const { user, stores, currentStoreId } = useMerchantSession();
   const [loadError, setLoadError] = useState('');
   const [testKb, setTestKb] = useState<MerchantKbDto | null>(null);
-  const [activeTab, setActiveTab] = useState<TopTab>('kbs');
-  const [subView, setSubView] = useState<DetailSubView>('DOCS');
+  const [activeTab, setActiveTab] = useState<TopTab>(
+    initialTabParam && ALLOWED_KB_TABS.has(initialTabParam) ? initialTabParam : 'kbs',
+  );
+  const [subView, setSubView] = useState<DetailSubView>(
+    initialSubViewParam && ALLOWED_KB_SUBVIEWS.has(initialSubViewParam) ? initialSubViewParam : 'DOCS',
+  );
   const [ownKbs, setOwnKbs] = useState<readonly MerchantKbDto[]>([]);
   const [mountedPlatformKbs, setMountedPlatformKbs] = useState<readonly MerchantKbDto[]>([]);
   const [selectedKbId, setSelectedKbId] = useState<KbId | null>(null);
@@ -88,8 +100,8 @@ export function MerchantKnowledgePage() {
   }, []);
 
   useEffect(() => {
-    void loadKbs();
-  }, [loadKbs]);
+    void loadKbs(initialKbIdParam);
+  }, [loadKbs, initialKbIdParam]);
 
   const selectedKb = useMemo(() => allKbs.find((k) => k.id === selectedKbId) ?? null, [allKbs, selectedKbId]);
   const selectedCanWrite = selectedKb ? canWriteKb(roleCtx, selectedKb) : false;

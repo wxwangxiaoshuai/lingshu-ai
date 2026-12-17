@@ -31,6 +31,7 @@ import {
   type AsyncInboxItem,
   type CommittedSseFrame,
   type FileId,
+  type HitlApprovalId,
   type HitlEditDiff,
   type ProjectedMessageAttachment,
   type ProjectedSessionMessage,
@@ -41,7 +42,11 @@ import {
   type TenantContext,
   type TurnInputSegment,
 } from '@lingshu/shared';
-import { resolveAgentDisplayNames, type AgentDisplayNameLookup } from './agent-projection.helpers.js';
+import {
+  evaluateCanDecideApproval,
+  resolveAgentDisplayNames,
+  type AgentDisplayNameLookup,
+} from './agent-projection.helpers.js';
 
 /** 判断当前请求用户是否有权操作某条 Turn / 异常核实卡（与 assertTurnOperatorPermission 严格一致） */
 export function evaluateCanOperateTurn(input: {
@@ -110,7 +115,11 @@ function mergeReplayCardStates(input: {
           if (!latestStatus || latestStatus === comp.props.status) return comp;
           return { ...comp, props: { ...comp.props, status: latestStatus } };
         }
-        if (comp.component === 'hitl_approval' || comp.component === 'temp_hire_confirm') {
+        if (
+          comp.component === 'hitl_approval' ||
+          comp.component === 'temp_hire_confirm' ||
+          comp.component === 'kb_chunk_edit_confirm'
+        ) {
           const approvalId = typeof comp.props.approvalId === 'string' ? comp.props.approvalId : '';
           const approvalRow = approvalById.get(approvalId);
           if (!approvalRow) return comp;
@@ -118,11 +127,31 @@ function mergeReplayCardStates(input: {
             approvalRow.status === 'PENDING' && approvalRow.expiresAt.getTime() <= nowMs
               ? 'EXPIRED'
               : approvalRow.status;
-          if (effectiveStatus === 'PENDING') return comp;
+          const decisionCheck =
+            comp.component === 'hitl_approval'
+              ? evaluateCanDecideApproval(ctx, approvalRow, nowMs)
+              : null;
+          if (effectiveStatus === 'PENDING') {
+            if (!decisionCheck) return comp;
+            return {
+              ...comp,
+              props: {
+                ...comp.props,
+                canDecide: decisionCheck.canDecide,
+                ...(decisionCheck.reason ? { cannotDecideReason: decisionCheck.reason } : {}),
+              },
+            };
+          }
           return {
             ...comp,
             props: {
               ...comp.props,
+              ...(decisionCheck
+                ? {
+                    canDecide: false,
+                    ...(decisionCheck.reason ? { cannotDecideReason: decisionCheck.reason } : {}),
+                  }
+                : {}),
               resolvedState: {
                 status: effectiveStatus,
                 decidedByName: approvalRow.decidedBy ? (userNames.get(approvalRow.decidedBy) ?? '企业成员') : null,
@@ -365,6 +394,7 @@ export function createAgentSessionSnapshotService(deps: {
           agentLedgerRepository.listReconcileEntriesBySession(tx, ctx.tenantId, sessionId).catch(() => []),
         ]);
         const turnIds = new Set<AgentTurnId>();
+        const referencedApprovalIds = new Set<HitlApprovalId>();
         for (const r of reconciles) turnIds.add(r.turnId as AgentTurnId);
         for (const m of rawMessages) {
           for (const s of m.a2uiSurfaces ?? []) {
@@ -373,11 +403,29 @@ export function createAgentSessionSnapshotService(deps: {
               if (c.component === 'manual_reconcile' && typeof c.props.turnId === 'string') {
                 turnIds.add(c.props.turnId as AgentTurnId);
               }
+              if (
+                (c.component === 'hitl_approval' ||
+                  c.component === 'temp_hire_confirm' ||
+                  c.component === 'kb_chunk_edit_confirm') &&
+                typeof c.props.approvalId === 'string' &&
+                c.props.approvalId.startsWith('hitl_')
+              ) {
+                referencedApprovalIds.add(c.props.approvalId as HitlApprovalId);
+              }
             }
           }
         }
-        const turns = await agentTurnRepository.findByIds(tx, ctx.tenantId, [...turnIds]);
-        return { authRequests: auths, sessionApprovals: approvals, reconcileEntries: reconciles, turnsForCards: turns };
+        // F-04：扫描窗口消息中跨会话引用的审批卡（如总管家 sys_approval_list 渲染的他会话待审批单），批量水合最新终态
+        const existingApprovalIds = new Set(approvals.map((a) => a.id));
+        const extraApprovalIds = [...referencedApprovalIds].filter((id) => !existingApprovalIds.has(id));
+        const [turns, crossSessionApprovals] = await Promise.all([
+          agentTurnRepository.findByIds(tx, ctx.tenantId, [...turnIds]),
+          extraApprovalIds.length > 0
+            ? hitlApprovalRepository.findByIds(tx, ctx.tenantId, extraApprovalIds).catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        const mergedApprovals = [...approvals, ...crossSessionApprovals];
+        return { authRequests: auths, sessionApprovals: mergedApprovals, reconcileEntries: reconciles, turnsForCards: turns };
       },
     );
 

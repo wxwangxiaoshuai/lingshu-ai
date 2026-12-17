@@ -4,6 +4,9 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 947 | [AI 总管家全域系统写操作包与租户经营画像记忆](947-orchestrator-system-write-packs-and-business-memory/BRIEF.md) | standard | P1 | 【AI总管家 Phase 2 · 承接 948】基于 SystemCapabilityPack 底座批量装入商家端剩余核心系统写操作能力包（门店与团队、数字员工/技能/连接器配置、合规黑白名单与触达时段），并升级双层记忆（租户经营画像 + 个人偏好）透传全部子 Agent。 |
+| 946 | [AI 总管家主动托管与定时事件驱动例行任务](946-orchestrator-proactive-routines-and-triggers/BRIEF.md) | standard | P1 | 【AI总管家 Phase 3 · 承接 948/947】复用 job-worker 与 TimerScheduledMarker，支持商家自然语言配置周期例行任务（经营周报/日报汇总）与阈值事件巡检（积分预警/审批临期提醒），向工作台主动投递结构化简报与卡片。 |
+| 945 | [AI 总管家开放式执行插件生态（联网搜索、媒资、沙箱与桌面端）](945-orchestrator-open-execution-plugin-ecosystem/BRIEF.md) | standard | P2 | 【AI总管家 Phase 4 · 承接 948】基于同步 ToolPack 与异步 HandsDispatchPort 双轨插件契约，分批接入联网搜索与网页读取、AIGC 异步媒资生成、多租户安全代码/报表沙箱及桌面端 WSS 指纹浏览器执行等开放式动手能力插件。 |
 
 ## 进行中
 
@@ -14,6 +17,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 948 | [AI 总管家插件化能力底座、全局自省与首批系统操作闭环](948-orchestrator-capability-platform-and-system-ops/BRIEF.md) | standard | P1 | **【AI总管家 Phase 1】**搭建商家端 AI 总管家插件化能力底座、全局自省与首批系统操作闭环：落地 `0041_skill_required_system_packs.sql` 迁移（`agent_skills.required_system_packs` 与中文注释）；在 `@lingshu/shared`、`@lingshu/agent-runtime` 交付 `SystemCapabilityPack` 注册表（同步 ToolPack + 异步 Hands 双轨、按 `ROLE_PERMISSIONS ∩ 套餐 ∩ allowedRoles` 前置剪枝与 `system_pack_load` 渐进解锁、`ToolPlane` Step 4 `beforeHitlGuard` 对象级预检、`billingOwnership='DOWNSTREAM_SERVICE'` 防双扣、`systemPackCode` 跨 Worker 恢复重装）、动静分离全局自省插件与多知识库花名册、`kb_search` 受控 `kbIds`/`bizScopes` 授权交集收窄及 `agent_thread_states` CAS 持久化多步规划白板；在 `apps/agent-worker`、`@lingshu/kb`、`apps/api` 装配 `kbManagementService` 与首批 4 个标杆能力包（`sys_overview`、`sys_nav` 白名单深链、`sys_approval` 只读查审与跨会话 `findByIds` 回放水合、`sys_kb` Q&A/PDF+图片 `chat_attachment` 入库/409 重复拦截/切片原位微调 L2 闭环）；在 `@lingshu/ui`、`apps/web-merchant` 与 `apps/web-admin` 交付 `PlanBoardCard`/`KbIngestSummaryCard`/`KbChunkEditConfirmCard`/`DeepLinkNavCard` 四张 A2UI 业务卡、三轨视觉收口、目标页深链落位与画廊多态矩阵；已通过二轮代码复评（CR-01~CR-04 与双 UI/a11y 门禁全闭环）、`pnpm check:constraints`（16/16）、9 包 `typecheck`、22/22 单元测试及本地真机 PG 16 + Redis 7 全链路集成验收（含 V-01~V-03，零数据残留）。 |
 | 949 | [数字员工任务准备、技能交付与双端体验升级](949-digital-employee-task-readiness/BRIEF.md) | standard | P1 | 承接 950，交付员工三 Tab 精修与资源双视图、四区档案及工作台技能联动，打通结构化任务准备、真实授权与审批提示、Markdown 样例和手动档案配置。 |
 | 950 | [数字员工四元能力闭环与职业档案升级](950-digital-employee-capability-closure-and-dossier/BRIEF.md) | standard | P1 | 落地数字员工×技能×连接器×知识库四元能力模型（D1–D4）与职业档案全链路闭环：交付 `0036_digital_employee_capability_closure.sql` 迁移（零物理外键/全中文注释/FORCE RLS，新增 `tenant_agent_bindings`、结构化 `connector_policy`/`kb_policy`/`featured_skill_codes`/`profile_guide`、技能交付示例与官方库 `industry`/`biz_scope`，并彻底移除旧 `allow_external_connectors`）；在 `@lingshu/shared` 沉淀四组标准分类字典（员工职责/技能 7 类含 `system_ops`/连接器 7 类/知识库 6+1）与 4 Tab 职业档案 DTO SSOT；在 `@lingshu/agent-runtime` 修复 3 项 P0 缺陷（`connectorPolicy` 三方交集、`skill_load` 白名单与 `system_ops` 隔离、`delegate_to_agent` 透传与分岗 `kb_search`）；在 `@lingshu/db`/`@lingshu/kb`/`apps/api` 实现 11 位官方员工差异化框架与轻量真实官方技能幂等 Seed（含 `includeDeleted` 防复活、零假连接器）、总管家全局中枢硬锁定、官方库行业正交隔离与 403 挂载门禁、多店店长保存保留他店私域绑定、置顶 2 席行锁上限及同事务原子防脏清理；在 `@lingshu/ui`、`apps/web-merchant` 与 `apps/web-admin` 升级数字员工团队页（职责筛选/搜索/Top 3 精选招式/机甲自然眨眼微动效）、951 固定视口 4 Tab 职业档案居中 `Modal`（含 `billing.view` 降级与 `prefillSkillCodes` 异步挂载）及双端防脏引用预检弹窗与管理端配置装配台；已通过二轮代码复评（3 P0 + 6 阻断性 P1 及双 UI 门禁 P0/P1 清零）、`pnpm check:constraints`、`pnpm typecheck`（27/27）、双端单测与本地真机 PG + Redis 集成验收（零数据残留）。 |
 | 951 | [弹窗固定视口与内部细滚动](951-modal-stable-viewport/BRIEF.md) | standard | P1 | 按内容规划并固定 Modal 高度，切换内部 Tab 时不再因高度变化抖动；超出部分在弹窗内用细滚动条滚动。画廊已核实锁高弹窗切换页签外壳不变，组件与订单单测及约束门禁通过。 |

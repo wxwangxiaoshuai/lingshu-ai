@@ -17,7 +17,21 @@ import {
   createScopedKbSearchTool,
   resolveEffectiveKbSearchScope,
 } from '../adapters/builtin-tools.js';
+import {
+  createPlanBoardTools,
+  formatActivePlanBoardTailHint,
+  type PlanBoardStorePort,
+} from '../adapters/plan-board-tools.js';
 import { createScopedSkillLoadTool } from '../adapters/db-skill-catalog.js';
+import {
+  formatKbRosterPromptSection,
+  type KbRosterPort,
+} from '../ports/kb-roster.port.js';
+import {
+  SYSTEM_PACK_PRUNED_VIEW_STATE_KEY,
+  createSystemPackLoadTool,
+  type SystemCapabilityPackRegistry,
+} from './system-capability-pack.js';
 import {
   DEFAULT_PLATFORM_BASELINE_PROMPT,
   type CapabilityProviderPort,
@@ -171,6 +185,9 @@ export async function prepareRunContext(deps: {
   readonly capabilityProvider?: CapabilityProviderPort;
   readonly skillCatalog: SkillCatalogPort;
   readonly kbSearchPort?: KbSearchPort;
+  readonly kbRosterPort?: KbRosterPort;
+  readonly systemPackRegistry?: SystemCapabilityPackRegistry;
+  readonly planBoardStore?: PlanBoardStorePort;
   readonly tenantAgentBindingPort?: TenantAgentBindingPort;
   readonly memorySlot: MemorySlotPort;
   readonly tenantProfile: TenantProfilePort;
@@ -331,7 +348,39 @@ export async function prepareRunContext(deps: {
   const connectorPolicy = preset.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY;
   const kbPolicy = preset.kbPolicy ?? DEFAULT_AGENT_KB_POLICY;
   const allowExternal = connectorPolicy.mode !== 'NONE';
+  pluginCtx.state.set('isOrchestrator', isOrchestrator);
   pluginCtx.state.set('agentConnectorPolicy', connectorPolicy);
+
+  // 总管家专属 SystemCapabilityPack 前置剪枝与预载工具挂载（FR-01：专项员工 100% 隔离）
+  if (isOrchestrator && deps.systemPackRegistry) {
+    const tenantPlanCode = input.ctx.entitlements?.planCode ?? 'LITE';
+    const prunedView = deps.systemPackRegistry.pruneForContext(input.ctx, tenantPlanCode);
+    pluginCtx.state.set(SYSTEM_PACK_PRUNED_VIEW_STATE_KEY, prunedView);
+    const toolsToMount = [
+      ...prunedView.preloadedTools,
+      ...(prunedView.onDemandPacks.size > 0 ? [createSystemPackLoadTool(prunedView)] : []),
+    ];
+    if (toolsToMount.length > 0) {
+      mountDynamicToolsIntoRun(pluginCtx, toolsToMount);
+    }
+  }
+
+  // 总管家专属多步规划白板：仅在存在 threadId 时挂载工具并注入活跃白板尾注（Layer 5）
+  if (isOrchestrator && deps.planBoardStore && deps.durableCtx?.threadId) {
+    mountDynamicToolsIntoRun(
+      pluginCtx,
+      createPlanBoardTools({ store: deps.planBoardStore, threadId: deps.durableCtx.threadId }),
+    );
+    const activePlan = await deps.planBoardStore
+      .getPlanBoard(input.ctx, deps.durableCtx.threadId)
+      .catch(() => null);
+    if (activePlan) {
+      const planHint = formatActivePlanBoardTailHint(activePlan);
+      if (planHint) {
+        pluginCtx.dynamicTailHints.push(planHint);
+      }
+    }
+  }
 
   const tenantBinding = deps.tenantAgentBindingPort
     ? await deps.tenantAgentBindingPort.findByAgentCode(input.ctx.tenantId, agentCode).catch(() => null)
@@ -355,20 +404,19 @@ export async function prepareRunContext(deps: {
     );
   }
 
-  // P0-3：分岗 kb_search 作用域注入（NONE 时从 availableTools 直接移除；EXPLICIT_IDS/SCOPED 时覆写 runToolSession）
+  // P0-3 & FR-03：分岗 kb_search 作用域注入（NONE 直接移除；其余统一覆写新版支持受控 kbIds/bizScopes 收窄的 kb_search）
   const kbScope = resolveEffectiveKbSearchScope(kbPolicy, tenantBinding?.boundKbIds ?? [], isOrchestrator);
   if (kbScope.mode === 'NONE') {
     pluginCtx.availableTools = pluginCtx.availableTools.filter((t) => t.name !== 'kb_search');
     pluginCtx.runToolSession.delete('kb_search');
   } else if (
-    (kbScope.mode === 'EXPLICIT_IDS' || kbScope.mode === 'SCOPED') &&
     pluginCtx.availableTools.some((t) => t.name === 'kb_search') &&
     deps.kbSearchPort
   ) {
     pluginCtx.runToolSession.set('kb_search', createScopedKbSearchTool(deps.kbSearchPort, kbScope));
   }
 
-  const [skillSummary, memorySummary, profileSnapshot, connectorCatalogSummary] = await Promise.all([
+  const [skillSummary, memorySummary, profileSnapshot, connectorCatalogSummary, kbRosterResult] = await Promise.all([
     deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, skillResolveOpts),
     scope.policy.memoryEnabled === false
       ? Promise.resolve(undefined)
@@ -379,7 +427,20 @@ export async function prepareRunContext(deps: {
           .buildCatalogSummary(input.ctx, input.selectedConnectorIds, connectorPolicy)
           .catch(() => '')
       : Promise.resolve(''),
+    kbScope.mode !== 'NONE' && deps.kbRosterPort
+      ? deps.kbRosterPort.listAuthorizedKbs(input.ctx, kbScope, isOrchestrator).catch(() => null)
+      : Promise.resolve(null),
   ]);
+  if (kbRosterResult && kbRosterResult.items.length > 0) {
+    const rosterSection = formatKbRosterPromptSection(
+      kbRosterResult.items,
+      kbRosterResult.totalCount,
+      isOrchestrator,
+    );
+    if (rosterSection) {
+      pluginCtx.systemPromptExtras.push(rosterSection);
+    }
+  }
 
   let materialized: MaterializedAttachmentsResult | null = null;
   let fallbackAttachments: {
@@ -512,6 +573,7 @@ export async function prepareRunContext(deps: {
     extraSystemSections: pluginCtx.systemPromptExtras,
     historyMessages: finalHistoryMessages,
     shanghaiNowIso: formatShanghaiNowIso(),
+    dynamicTailHints: pluginCtx.dynamicTailHints,
     storeRuntimeHint: profileSnapshot.storeName
       ? `${profileSnapshot.storeName}(${profileSnapshot.storeId})`
       : input.ctx.storeId

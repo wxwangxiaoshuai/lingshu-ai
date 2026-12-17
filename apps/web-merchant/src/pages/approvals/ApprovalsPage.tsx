@@ -1,7 +1,7 @@
 import type { HitlApprovalStatus, HitlApprovalViewDto, StoreId } from '@lingshu/shared';
 import { hasAnyPermission } from '@lingshu/shared/permissions';
 import { PageContainer, Tabs, TeamPageFrame } from '@lingshu/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { merchantAgentApi } from '../../api/agent-api';
 import { useMerchantSession } from '../../session/merchant-session';
 import { ApprovalDetailModal } from './ApprovalDetailModal';
@@ -9,16 +9,36 @@ import { ApprovalsTableSection } from './ApprovalsTableSection';
 import { ProgressiveTrustTab } from './ProgressiveTrustTab';
 
 type ApprovalsTabKey = 'pending' | 'all' | 'trust';
+const ALLOWED_APPROVAL_TABS = new Set<ApprovalsTabKey>(['pending', 'all', 'trust']);
+const ALLOWED_APPROVAL_STATUSES = new Set<HitlApprovalStatus>([
+  'PENDING',
+  'APPROVED',
+  'APPROVED_WITH_EDITS',
+  'REJECTED',
+  'EXPIRED',
+  'CANCELLED',
+]);
 
 /** 商家端 /approvals 审批中心：老板/店长三 Tab 处理 + 门店执行专员「我发起的审批」只读视图 */
 export function ApprovalsPage() {
+  const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const { user, stores, currentStoreId, pendingApprovalCount, refreshPendingApprovalCount } = useMerchantSession();
   const role = user?.role ?? 'store_operator';
   const canApprove = hasAnyPermission(role, ['content.publish', 'lead.handoff']);
   const isMultiStore = stores.length > 1;
   const isOwner = role === 'tenant_owner';
 
-  const [activeTab, setActiveTab] = useState<ApprovalsTabKey>(canApprove ? 'pending' : 'all');
+  const tabParam = searchParams.get('tab') as ApprovalsTabKey | null;
+  const statusParam = searchParams.get('status') as HitlApprovalStatus | null;
+  const approvalIdParam = searchParams.get('approvalId');
+  const resolvedInitialTab: ApprovalsTabKey =
+    tabParam && ALLOWED_APPROVAL_TABS.has(tabParam) && (canApprove || tabParam === 'all')
+      ? tabParam
+      : canApprove
+        ? 'pending'
+        : 'all';
+
+  const [activeTab, setActiveTab] = useState<ApprovalsTabKey>(resolvedInitialTab);
   const [items, setItems] = useState<HitlApprovalViewDto[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -27,8 +47,12 @@ export function ApprovalsPage() {
   const [error, setError] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
   const [selectedStoreId, setSelectedStoreId] = useState<StoreId | ''>('');
-  const [selectedStatus, setSelectedStatus] = useState<HitlApprovalStatus | ''>('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedStatus, setSelectedStatus] = useState<HitlApprovalStatus | ''>(
+    statusParam && ALLOWED_APPROVAL_STATUSES.has(statusParam) ? statusParam : '',
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(
+    approvalIdParam && approvalIdParam.startsWith('hitl_') ? approvalIdParam : null,
+  );
 
   const loadApprovals = useCallback(async () => {
     if (canApprove && activeTab === 'trust') return;

@@ -10,6 +10,7 @@ import {
   type FileId,
   type HoldId,
   type SessionId,
+  type SystemCapabilityPackCode,
   type TenantContext,
   type UserId,
   type UserRole,
@@ -79,7 +80,7 @@ export function buildToolResultEvent(
   };
 }
 
-/** 跨 Worker 恢复动态连接器工具预加载辅助（P0-2：防止新 Worker runToolSession 为空触发 TOOL_NOT_FOUND） */
+/** 跨 Worker 恢复动态工具预加载辅助（支持外部连接器与按需 SystemCapabilityPack，防止新 Worker 报 TOOL_NOT_FOUND） */
 export async function ensureDynamicToolLoaded(
   deps: TurnRecoveryDeps,
   toolName: string,
@@ -91,6 +92,19 @@ export async function ensureDynamicToolLoaded(
     recoveredDynamicTools.set(toolName, deps.dynamicTools.get(toolName)!);
     return;
   }
+  // 分支 A：按需 SystemCapabilityPack 跨 Worker 恢复（二次校验角色权限与套餐等级）
+  const packCode =
+    typeof evidenceRefsJson?.['systemPackCode'] === 'string'
+      ? (evidenceRefsJson['systemPackCode'] as SystemCapabilityPackCode)
+      : null;
+  if (packCode && deps.resolveSystemPackTool) {
+    const spec = await deps.resolveSystemPackTool(deps.ctx, packCode, toolName);
+    if (spec) {
+      recoveredDynamicTools.set(spec.name, spec);
+    }
+    return;
+  }
+  // 分支 B：既有外部连接器恢复
   const connectorId = typeof evidenceRefsJson?.['connectorId'] === 'string' ? evidenceRefsJson['connectorId'] : null;
   const rawToolName = typeof evidenceRefsJson?.['rawToolName'] === 'string' ? evidenceRefsJson['rawToolName'] : null;
   if (!connectorId || !rawToolName || !deps.capabilityProvider) return;
@@ -101,29 +115,41 @@ export async function ensureDynamicToolLoaded(
   }
 }
 
-/** 步骤 4.5 剩余工具闭合前，按历史 connector_load 账本补齐动态工具 */
+/** 步骤 4.5 剩余工具闭合前，按历史 system_pack_load / connector_load / skill_load 账本补齐动态工具 */
 export async function preloadDynamicToolsForPendingCalls(
   deps: TurnRecoveryDeps,
   entries: readonly AgentLedgerEntryRow[],
   pendingToolCalls: readonly CoreToolCall[],
   recoveredDynamicTools: Map<string, ToolSpec>,
 ): Promise<void> {
-  if (!deps.capabilityProvider) return;
   const missingNames = pendingToolCalls
     .map((tc) => tc.toolName)
     .filter((name) => !deps.toolPlane.hasStaticTool(name) && !recoveredDynamicTools.has(name));
   if (missingNames.length === 0) return;
 
   const connectorIds = new Set<string>();
+  const systemPackCodes = new Set<SystemCapabilityPackCode>();
   for (const e of entries) {
-    if (e.toolName === 'connector_load' && e.resultJson) {
+    if ((e.toolName === 'connector_load' || e.toolName === 'system_pack_load' || e.toolName === 'skill_load') && e.resultJson) {
       const outStr = typeof e.resultJson['output'] === 'string' ? e.resultJson['output'] : null;
       if (outStr) {
         try {
-          const parsed = JSON.parse(outStr) as { connectorIds?: unknown };
+          const parsed = JSON.parse(outStr) as {
+            connectorIds?: unknown;
+            mountedPacks?: unknown;
+            packCodes?: unknown;
+            requiredSystemPacks?: unknown;
+          };
           if (Array.isArray(parsed.connectorIds)) {
             for (const cid of parsed.connectorIds) {
               if (typeof cid === 'string') connectorIds.add(cid);
+            }
+          }
+          for (const rawList of [parsed.mountedPacks, parsed.packCodes, parsed.requiredSystemPacks]) {
+            if (Array.isArray(rawList)) {
+              for (const pc of rawList) {
+                if (typeof pc === 'string') systemPackCodes.add(pc as SystemCapabilityPackCode);
+              }
             }
           }
         } catch {
@@ -133,12 +159,28 @@ export async function preloadDynamicToolsForPendingCalls(
     }
     const evCid = typeof e.evidenceRefsJson?.['connectorId'] === 'string' ? e.evidenceRefsJson['connectorId'] : null;
     if (evCid) connectorIds.add(evCid);
+    const evPack = typeof e.evidenceRefsJson?.['systemPackCode'] === 'string' ? e.evidenceRefsJson['systemPackCode'] : null;
+    if (evPack) systemPackCodes.add(evPack as SystemCapabilityPackCode);
   }
-  if (connectorIds.size === 0) return;
 
-  const resolved = await deps.capabilityProvider.resolveConnectorTools(deps.ctx, [...connectorIds]);
-  for (const spec of resolved.tools) {
-    recoveredDynamicTools.set(spec.name, spec);
+  if (systemPackCodes.size > 0 && deps.resolveSystemPackTool) {
+    for (const toolName of missingNames) {
+      if (recoveredDynamicTools.has(toolName)) continue;
+      for (const packCode of systemPackCodes) {
+        const spec = await deps.resolveSystemPackTool(deps.ctx, packCode, toolName);
+        if (spec) {
+          recoveredDynamicTools.set(spec.name, spec);
+          break;
+        }
+      }
+    }
+  }
+
+  if (connectorIds.size > 0 && deps.capabilityProvider) {
+    const resolved = await deps.capabilityProvider.resolveConnectorTools(deps.ctx, [...connectorIds]);
+    for (const spec of resolved.tools) {
+      recoveredDynamicTools.set(spec.name, spec);
+    }
   }
 }
 

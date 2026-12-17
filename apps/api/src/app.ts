@@ -191,6 +191,7 @@ import {
   AgentToolGovernanceRegistry,
   createDbPresetResolverAdapter,
   createModelAsyncHandsAdapter,
+  registerSystemPackGovernanceSpecs,
   type HandsDispatchPort,
 } from '@lingshu/agent-runtime';
 import { createAgentHitlService } from './modules/agent/agent-hitl.service.js';
@@ -1155,6 +1156,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           });
         const agentToolGovernanceRegistry =
           opts.agentToolGovernanceRegistry ?? new AgentToolGovernanceRegistry();
+        registerSystemPackGovernanceSpecs(agentToolGovernanceRegistry);
         const agentPresetService = createAgentPresetService({
           db: dbHandle.db,
           redis: redisHandle.client,

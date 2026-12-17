@@ -158,6 +158,18 @@ export const hitlApprovalRepository = {
     return rows[0] ?? null;
   },
 
+  /** 租户侧按 ID 列表批量查询审批单（供跨会话审批卡刷新回放批量水合） */
+  async findByIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    approvalIds: readonly HitlApprovalId[],
+  ): Promise<HitlApprovalRow[]> {
+    const uniqueIds = [...new Set(approvalIds)];
+    if (uniqueIds.length === 0) return [];
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(hitlApprovals, inArray(hitlApprovals.id, uniqueIds));
+  },
+
   async findByDecisionIdempotencyKey(
     tx: TenantTx,
     tenantId: TenantId,

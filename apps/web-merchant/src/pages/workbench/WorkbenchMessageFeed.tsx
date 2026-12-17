@@ -50,6 +50,16 @@ export interface WorkbenchMessageFeedProps {
   readonly onRetryLast?: () => void;
 }
 
+/** 判断当前轮次 A2UI 卡片是否包含多步规划白板（用于三轨视觉收口：存在 plan_board 时默认折叠常规 StepRail） */
+function hasPlanBoardSurface(surfaces?: readonly A2UIV1Message[]): boolean {
+  if (!surfaces?.length) return false;
+  return surfaces.some(
+    (frame) =>
+      'updateComponents' in frame &&
+      frame.updateComponents.components.some((c) => c.component === 'plan_board'),
+  );
+}
+
 const HistoryMessageItem = memo(function HistoryMessageItem({
   msg,
   agentCode,
@@ -85,7 +95,6 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
       <WorkbenchUserBubble
         content={msg.content}
         senderMark={senderMark}
-        skillTags={msg.selectedSkillCodes}
         attachments={mappedAttachments}
         onPreviewAttachment={onPreviewAttachment}
         onRefill={onRefillPrompt}
@@ -98,6 +107,8 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
     label: formatAgentToolStepLabel(tc.toolName),
     status: 'complete',
   }));
+  const hasPlanBoard = hasPlanBoardSurface(msg.a2uiSurfaces);
+  const [expandSteps, setExpandSteps] = useState(false);
 
   return (
     <WorkbenchAssistantTurn
@@ -107,7 +118,15 @@ const HistoryMessageItem = memo(function HistoryMessageItem({
       usagePoints={msg.usagePoints}
     >
       {msg.thinking ? <AiReasoningBlock content={msg.thinking} defaultOpen={false} /> : null}
-      {toolSteps.length > 0 ? <StepRail label="工具执行步骤" steps={toolSteps} /> : null}
+      {toolSteps.length > 0 && (!hasPlanBoard || expandSteps) ? (
+        <StepRail label="工具执行步骤" steps={toolSteps} />
+      ) : toolSteps.length > 0 && hasPlanBoard ? (
+        <div>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setExpandSteps(true)}>
+            查看底层工具轨迹（{toolSteps.length} 步）
+          </Button>
+        </div>
+      ) : null}
       {msg.content ? <ComplianceHighlightedText content={msg.content} annotations={msg.annotations} /> : null}
       {msg.a2uiSurfaces && msg.a2uiSurfaces.length > 0 ? (
         <A2UISurfaceRenderer frames={msg.a2uiSurfaces} adapter={adapter} />
@@ -239,7 +258,7 @@ export function WorkbenchMessageFeed({
           {streaming.thinking ? (
             <AiReasoningBlock content={streaming.thinking} streaming={!streaming.content} defaultOpen />
           ) : null}
-          {streaming.steps.length > 0 ? (
+          {streaming.steps.length > 0 && !hasPlanBoardSurface(streaming.a2uiSurfaces) ? (
             <StepRail
               label="当前执行进度"
               steps={streaming.steps.map((s) => ({

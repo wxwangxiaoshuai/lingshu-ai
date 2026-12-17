@@ -28,6 +28,7 @@ export interface EffectiveAgentSkill {
   readonly content: string;
   readonly requiredConnectors: readonly string[];
   readonly requiredTools: readonly string[];
+  readonly requiredSystemPacks?: readonly string[];
   readonly locked: boolean;
 }
 
@@ -42,6 +43,7 @@ function toEffectiveSkill(row: AgentSkillRow): EffectiveAgentSkill {
     content: row.content,
     requiredConnectors: Array.isArray(row.requiredConnectors) ? row.requiredConnectors : [],
     requiredTools: Array.isArray(row.requiredTools) ? row.requiredTools : [],
+    requiredSystemPacks: Array.isArray(row.requiredSystemPacks) ? row.requiredSystemPacks : [],
     locked: row.locked,
   };
 }
@@ -211,6 +213,9 @@ export function createScopedSkillLoadTool(
         content: skill.content,
         requiredConnectors: skill.requiredConnectors,
         requiredTools: skill.requiredTools,
+        ...(skill.requiredSystemPacks && skill.requiredSystemPacks.length > 0
+          ? { requiredSystemPacks: skill.requiredSystemPacks }
+          : {}),
       };
     },
   };

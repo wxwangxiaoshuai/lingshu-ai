@@ -24,7 +24,7 @@ import {
   createStorageProviderRegistry,
 } from '@lingshu/core-domains/infra/storage';
 import { createDbPool } from '@lingshu/db';
-import { createJiebaTokenizer, createKbSearchService } from '@lingshu/kb';
+import { createJiebaTokenizer, createKbManagementService, createKbSearchService } from '@lingshu/kb';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -126,11 +126,22 @@ async function main(): Promise<void> {
     },
   });
 
-  // 装配 976 企业知识库检索端口，确保独立部署 agent-worker 具备 kb_search 工具能力
+  // 装配 976 企业知识库检索与管理端口，确保独立部署 agent-worker 具备 kb_search 与 sys_kb 完整读写能力
+  const kbTokenizer = createJiebaTokenizer();
   const kbSearchPort = createKbSearchService({
     db: mrDb.db,
     modelRuntime: modelRuntime.client,
-    tokenizer: createJiebaTokenizer(),
+    tokenizer: kbTokenizer,
+    logger,
+  });
+  const kbManagementService = createKbManagementService({
+    db: mrDb.db,
+    jobQueue: queueRegistry,
+    fileService,
+    fileQueryPort,
+    modelRuntime: modelRuntime.client,
+    meteringService,
+    tokenizer: kbTokenizer,
     logger,
   });
 
@@ -144,6 +155,7 @@ async function main(): Promise<void> {
     meteringService,
     modelRuntime: modelRuntime.client,
     kbSearchPort,
+    kbManagementService,
     logger,
   });
 

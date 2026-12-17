@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>948 原型 · AI 总管家插件化能力与系统操作闭环</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --signal: #0085ff;
+      --brand: #0073eb;
+      --brand-action: #0065ce;
+      --brand-subtle: #e8f3ff;
+    }
+    body {
+      padding: 20px 20px 84px;
+      background: var(--canvas);
+    }
+    .workbench-shell {
+      max-width: 960px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: var(--r-2xl);
+      min-height: calc(100vh - 110px);
+      display: flex;
+      flex-direction: column;
+    }
+    .wb-header {
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .wb-title-group { display: flex; align-items: center; gap: 10px; }
+    .wb-stream {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 24px 20px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      flex: 1;
+    }
+    /* 用户指令轻气泡（右对齐） */
+    .user-msg {
+      align-self: flex-end;
+      max-width: 82%;
+      background: var(--brand-subtle);
+      color: var(--content);
+      padding: 10px 14px;
+      border-radius: 12px 12px 4px 12px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    /* AI 回复无外框，文档流共生 */
+    .ai-turn {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ai-prose {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--content);
+    }
+    /* A2UI 极轻容器：白底 + 1px outline + 8px 圆角，无阴影 */
+    .a2ui-card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: var(--r-lg);
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .card-meta {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      flex-wrap: wrap;
+    }
+    .btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn { height: 32px; font-size: 13px; border-radius: 6px; }
+    .btn:focus-visible, textarea.input:focus-visible {
+      outline: none;
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.14);
+    }
+    .btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    /* 竖向步骤轨（Plan Board） */
+    .plan-rail {
+      display: flex;
+      flex-direction: column;
+      padding-left: 4px;
+    }
+    .plan-step {
+      display: grid;
+      grid-template-columns: 20px 1fr;
+      gap: 10px;
+      position: relative;
+      padding-bottom: 14px;
+    }
+    .plan-step:last-child { padding-bottom: 0; }
+    .plan-step::before {
+      content: "";
+      position: absolute;
+      left: 7px;
+      top: 18px;
+      bottom: 0;
+      width: 1px;
+      background: var(--hairline);
+    }
+    .plan-step:last-child::before { display: none; }
+    .dot {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      margin-top: 3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      border: 1.5px solid var(--outline);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .dot.done { border-color: var(--success); background: var(--success-bg); color: var(--success); }
+    .dot.running { border-color: var(--signal); background: var(--brand-subtle); color: var(--brand-action); }
+    .dot.wait { border-color: var(--warning); background: var(--warning-bg); color: var(--warning); }
+    .dot.failed { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+    .step-title { font-weight: 600; font-size: 13px; color: var(--content); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .step-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .step-actions { margin-top: 8px; display: flex; gap: 8px; }
+    /* Diff 对比块 */
+    .diff-box {
+      border: 1px solid var(--hairline);
+      border-radius: var(--r-md);
+      overflow: hidden;
+      font-size: 13px;
+    }
+    .diff-row { padding: 8px 12px; display: flex; gap: 8px; line-height: 1.6; }
+    .diff-old { background: var(--danger-bg); color: var(--danger); border-bottom: 1px solid var(--hairline); }
+    .diff-new { background: var(--success-bg); color: var(--success); }
+    .diff-tag { font-weight: 600; flex-shrink: 0; width: 16px; }
+    /* Q&A 列表 */
+    .qa-list { display: flex; flex-direction: column; gap: 8px; }
+    .qa-item {
+      padding: 10px 12px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--hairline);
+      background: var(--workspace);
+      font-size: 13px;
+    }
+    .qa-q { font-weight: 600; color: var(--content); }
+    .qa-a { color: var(--muted); margin-top: 2px; }
+    /* 紧凑深链导航卡 */
+    .nav-card {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+    }
+    .converged-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--success);
+      font-weight: 500;
+    }
+    .narrow-sim { max-width: 390px !important; }
+  </style>
+</head>
+<body>
+  <main class="workbench-shell" id="shell">
+    <header class="wb-header">
+      <div class="wb-title-group">
+        <span class="h2">AI 经营总管家</span>
+        <span class="pill info">朝阳旗舰店</span>
+      </div>
+      <span class="label">静态演示，未接真实接口</span>
+    </header>
+
+    <section class="wb-stream" id="stream">
+      <!-- 场景 1：多步任务规划白板（含展开 / 折叠 / 失败重试） -->
+      <div class="scene" data-scene="plan-running">
+        <div class="user-msg">先查一下退换货政策为什么刚才答成 7 天了，帮我改成 15 天，顺便看看有没有待我处理的审批。</div>
+        <div class="ai-turn">
+          <div class="a2ui-card">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span class="pill info">执行中</span>
+                <span>排查退换货切片并核查待办审批</span>
+                <span class="label mono">2/4</span>
+              </div>
+              <button class="btn btn-sm ghost" type="button" onclick="togglePlanBody('planBody1', this)">收起</button>
+            </div>
+            <div class="plan-rail" id="planBody1">
+              <div class="plan-step">
+                <span class="dot done">✓</span>
+                <div>
+                  <div class="step-title">检索「退换货政策」命中切片 <span class="pill mute">知识库治理</span></div>
+                  <div class="step-desc">已定位「售后与退换货规范 / 门店服务承诺」第 2 页旧切片（召回分 0.91）</div>
+                </div>
+              </div>
+              <div class="plan-step">
+                <span class="dot wait">!</span>
+                <div>
+                  <div class="step-title">确认更新切片内容（7 天 → 15 天） <span class="pill warn">待确认</span></div>
+                  <div class="step-desc">已生成修改前后对比，等待下方确认后重算向量生效</div>
+                </div>
+              </div>
+              <div class="plan-step">
+                <span class="dot running">·</span>
+                <div>
+                  <div class="step-title">拉取待本人处理审批清单 <span class="pill mute">审批办理</span></div>
+                  <div class="step-desc">正在核对当前门店与个人审批队列…</div>
+                </div>
+              </div>
+              <div class="plan-step">
+                <span class="dot">4</span>
+                <div>
+                  <div class="step-title">汇总结果与后续建议 <span class="pill mute">总管家</span></div>
+                  <div class="step-desc">等待前置步骤完成</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="ai-prose">已定位到导致答错的旧切片，先请你核对下方修改内容；同时我已开始为你整理待处理审批。</p>
+        </div>
+      </div>
+
+      <!-- 场景 1B：规划白板完成自动折叠 -->
+      <div class="scene" data-scene="plan-done" hidden>
+        <div class="user-msg">先查一下退换货政策为什么刚才答成 7 天了，帮我改成 15 天，顺便看看有没有待我处理的审批。</div>
+        <div class="ai-turn">
+          <div class="a2ui-card" style="padding: 12px 16px;">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span class="pill ok">已完成</span>
+                <span>已完成 <span class="mono">4/4</span> 步 · 排查退换货切片并核查待办审批</span>
+              </div>
+              <button class="btn btn-sm ghost" type="button" onclick="togglePlanBody('planBodyDone', this)">展开</button>
+            </div>
+            <div class="plan-rail" id="planBodyDone" hidden>
+              <div class="plan-step"><span class="dot done">✓</span><div><div class="step-title">检索「退换货政策」命中切片</div></div></div>
+              <div class="plan-step"><span class="dot done">✓</span><div><div class="step-title">确认更新切片内容并重新生效</div></div></div>
+              <div class="plan-step"><span class="dot done">✓</span><div><div class="step-title">拉取待本人处理审批清单（2 条）</div></div></div>
+              <div class="plan-step"><span class="dot done">✓</span><div><div class="step-title">汇总结果与后续建议</div></div></div>
+            </div>
+          </div>
+          <p class="ai-prose">切片已更新为「15 天无理由退换货」并立即生效；你名下还有 2 条待审批事项，已列在下方。</p>
+        </div>
+      </div>
+
+      <!-- 场景 1C：规划白板单步失败原位重试 -->
+      <div class="scene" data-scene="plan-failed" hidden>
+        <div class="user-msg">帮我把新版价目表入库，并重试昨天失败的会员手册。</div>
+        <div class="ai-turn">
+          <div class="a2ui-card">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span class="pill bad">步骤异常</span>
+                <span>更新价目表并修复失败文档</span>
+                <span class="label mono">1/2</span>
+              </div>
+            </div>
+            <div class="plan-rail">
+              <div class="plan-step">
+                <span class="dot done">✓</span>
+                <div>
+                  <div class="step-title">提交新版价目表入库 <span class="pill mute">知识库治理</span></div>
+                  <div class="step-desc">已提交至「门店价目与套餐表」，解析入库中</div>
+                </div>
+              </div>
+              <div class="plan-step">
+                <span class="dot failed">×</span>
+                <div>
+                  <div class="step-title">重试失败文档「2026 会员权益手册.pdf」 <span class="pill bad">失败</span></div>
+                  <div class="step-desc">解析服务暂时超时，未消耗积分，可原位重试或跳过。</div>
+                  <div class="step-actions">
+                    <button class="btn btn-sm primary" type="button" onclick="lockTriggered(this, '已触发重试')">重试此步</button>
+                    <button class="btn btn-sm" type="button" onclick="lockTriggered(this, '已跳过')">跳过继续</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 场景 2：知识库 L1 已入库摘要卡（Q&A + 文档解析中） -->
+      <div class="scene" data-scene="kb-ingest" hidden>
+        <div class="user-msg">记住：以后客户问停车怎么收费，就说消费满 100 免 2 小时，存到门店常见问题库。顺便把刚传的价目表 PDF 也存进去。</div>
+        <div class="ai-turn">
+          <p class="ai-prose">已为你完成两项入库操作：</p>
+          <div class="a2ui-card">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span class="pill ok">已入库</span>
+                <span>已存入「门店常见问题库」</span>
+              </div>
+              <span class="label mono">新增 1 条 Q&amp;A</span>
+            </div>
+            <div class="qa-list">
+              <div class="qa-item">
+                <div class="qa-q">问：到店消费停车怎么收费？</div>
+                <div class="qa-a">答：单笔消费满 100 元可免费停车 2 小时，结账时向前台领取停车券即可。</div>
+              </div>
+            </div>
+            <div class="card-footer">
+              <span class="label mono">ID: kb_faq_01</span>
+              <div class="btn-row">
+                <button class="btn btn-sm" type="button" onclick="lockTriggered(this, '已触发续聊')">补充一条</button>
+                <button class="btn btn-sm primary" type="button" onclick="alert('INSPECT_NAV → /knowledge?kbId=kb_faq_01')">前往知识库查看</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="a2ui-card">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span class="pill info">解析入库中</span>
+                <span>已提交至「门店价目与套餐表」，解析完成后自动生效</span>
+              </div>
+              <span class="label mono">2.4 MB · PDF</span>
+            </div>
+            <div class="card-meta">
+              <span>文件：2026春季门店价目表.pdf</span>
+              <span>来源：工作台对话附件</span>
+            </div>
+            <div class="card-footer">
+              <span class="label mono">ID: kb_price_02</span>
+              <div class="btn-row">
+                <button class="btn btn-sm" type="button" onclick="lockTriggered(this, '正在查询进度')">查看解析进度</button>
+                <button class="btn btn-sm" type="button" onclick="alert('INSPECT_NAV → /knowledge?kbId=kb_price_02')">前往知识库查看</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 场景 3：切片原位微调 L2 HITL 确认卡 -->
+      <div class="scene" data-scene="chunk-edit" hidden>
+        <div class="user-msg">刚才客服把退换货答成 7 天了，帮我改成 15 天。</div>
+        <div class="ai-turn">
+          <p class="ai-prose">已通过检索诊断定位到旧切片，请确认以下修改内容：</p>
+          <div class="a2ui-card" id="chunkCard">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span>售后与退换货规范 / 门店服务承诺</span>
+                <span class="pill warn">L2 需确认</span>
+              </div>
+              <span class="label">第 2 页 · 退换货说明</span>
+            </div>
+            <div class="card-meta">
+              <span class="mono">知识库 ID: kb_aftersale_03</span>
+              <span>预计消耗：<span class="mono">2</span> 积分</span>
+            </div>
+            <div class="diff-box">
+              <div class="diff-row diff-old"><span class="diff-tag">-</span><span>本店所有商品均支持 7 天无理由退换货，需保持包装完好。</span></div>
+              <div class="diff-row diff-new"><span class="diff-tag">+</span><span id="chunkNewText">本店所有商品均支持 15 天无理由退换货，需保持包装完好并出示消费小票。</span></div>
+            </div>
+            <div id="chunkInlineEditor" hidden class="field">
+              <label class="label" for="chunkTextarea">行内微调修改后内容</label>
+              <textarea id="chunkTextarea" class="input">本店所有商品均支持 15 天无理由退换货，需保持包装完好并出示消费小票。</textarea>
+            </div>
+            <div class="card-footer" id="chunkFooter">
+              <button class="btn btn-sm" type="button" onclick="toggleChunkEditor()">微调内容</button>
+              <div class="btn-row">
+                <button class="btn btn-sm" type="button" onclick="convergeChunk('已取消修改，保留原切片内容', false)">暂不修改</button>
+                <button class="btn btn-sm primary" type="button" onclick="convergeChunk('已更新切片并重新生效 · 售后与退换货规范 / 门店服务承诺', true)">确认更新切片</button>
+              </div>
+            </div>
+            <div class="converged-row" id="chunkConverged" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 场景 4：审批对话原位办理卡 -->
+      <div class="scene" data-scene="approval" hidden>
+        <div class="user-msg">看看我还有哪些待审批的事项？</div>
+        <div class="ai-turn">
+          <p class="ai-prose">你当前共有 <span class="mono">6</span> 条待处理审批，已为你优先列出最临期的 2 条，可在此直接确认：</p>
+          <div class="a2ui-card" id="apprCard1">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span>小红书春季焕新笔记发布</span>
+                <span class="pill warn">L2 需确认</span>
+                <span class="pill ok">合规通过</span>
+              </div>
+              <span class="label">预计消耗 <span class="mono">35</span> 积分 · 剩余 <span class="mono">2h</span></span>
+            </div>
+            <div class="card-meta">
+              <span>发起人：林晓（运营专员）</span>
+              <span>目标账号：灵枢美业朝阳店</span>
+            </div>
+            <div class="card-footer" id="apprFooter1">
+              <button class="btn btn-sm ghost" type="button" onclick="alert('INSPECT_NAV → 居中 Modal 查看详情')">查看详情</button>
+              <div class="btn-row">
+                <button class="btn btn-sm" type="button" onclick="convergeApproval('已驳回该发布申请')">驳回</button>
+                <button class="btn btn-sm primary" type="button" onclick="convergeApproval('已批准并继续派发执行 · 侧栏待审批角标已更新')">确认批准</button>
+              </div>
+            </div>
+            <div class="converged-row" id="apprConverged1" hidden></div>
+          </div>
+
+          <div class="a2ui-card nav-card">
+            <div>
+              <div class="card-title-row">审批中心 · 待我处理（共 <span class="mono">6</span> 条）</div>
+              <div class="label">还有 4 条待审批事项，可前往审批中心连续处理</div>
+            </div>
+            <button class="btn btn-sm" type="button" onclick="alert('INSPECT_NAV → /approvals?status=PENDING')">前往审批中心</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 场景 5：页面深链导航与无权限降级 -->
+      <div class="scene" data-scene="nav-and-perm" hidden>
+        <div class="user-msg">帮我把去年的旧活动知识库整个删掉，再带我去合规设置页加个白名单。</div>
+        <div class="ai-turn">
+          <p class="ai-prose">删除整个知识库会影响已绑定的数字员工，建议在知识库页面核对引用关系后再确认删除：</p>
+          <div class="a2ui-card nav-card">
+            <div>
+              <div class="card-title-row">知识库 · 2025 年度活动素材库</div>
+              <div class="label">直达该知识库详情并检查数字员工引用关系</div>
+            </div>
+            <button class="btn btn-sm primary" type="button" onclick="alert('INSPECT_NAV → /knowledge?kbId=kb_2025_promo')">前往知识库</button>
+          </div>
+          <p class="ai-prose">关于合规白名单设置：当前账号暂未开通「合规管理」权限，请联系老板或店长处理。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="proto-bar" aria-label="原型状态切换栏">
+    <span>948 原型态：</span>
+    <button type="button" aria-pressed="true" onclick="switchScene('plan-running', this)">1. 规划白板·执行中</button>
+    <button type="button" aria-pressed="false" onclick="switchScene('plan-done', this)">1B. 白板·完成折叠</button>
+    <button type="button" aria-pressed="false" onclick="switchScene('plan-failed', this)">1C. 白板·单步失败</button>
+    <button type="button" aria-pressed="false" onclick="switchScene('kb-ingest', this)">2. 知识库已入库卡</button>
+    <button type="button" aria-pressed="false" onclick="switchScene('chunk-edit', this)">3. 切片微调 L2 对比卡</button>
+    <button type="button" aria-pressed="false" onclick="switchScene('approval', this)">4. 审批原位办理</button>
+    <button type="button" aria-pressed="false" onclick="switchScene('nav-and-perm', this)">5. 深链导航与无权降级</button>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="false" id="narrowBtn" onclick="toggleNarrow(this)">390px 窄屏预览</button>
+  </nav>
+
+  <script>
+    function switchScene(name, btn) {
+      document.querySelectorAll('.scene').forEach(el => {
+        el.hidden = el.dataset.scene !== name;
+      });
+      document.querySelectorAll('.proto-bar button[onclick^="switchScene"]').forEach(b => {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+    }
+    function toggleNarrow(btn) {
+      const shell = document.getElementById('shell');
+      const active = shell.classList.toggle('narrow-sim');
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    function togglePlanBody(id, btn) {
+      const body = document.getElementById(id);
+      body.hidden = !body.hidden;
+      btn.textContent = body.hidden ? '展开' : '收起';
+    }
+    function lockTriggered(btn, label) {
+      btn.disabled = true;
+      btn.textContent = label;
+    }
+    function toggleChunkEditor() {
+      const editor = document.getElementById('chunkInlineEditor');
+      editor.hidden = !editor.hidden;
+      if (!editor.hidden) document.getElementById('chunkTextarea').focus();
+    }
+    function convergeChunk(text, isOk) {
+      const textarea = document.getElementById('chunkTextarea');
+      if (textarea) document.getElementById('chunkNewText').textContent = textarea.value;
+      document.getElementById('chunkInlineEditor').hidden = true;
+      document.getElementById('chunkFooter').hidden = true;
+      const row = document.getElementById('chunkConverged');
+      row.hidden = false;
+      row.style.color = isOk ? 'var(--success)' : 'var(--muted)';
+      row.textContent = (isOk ? '✓ ' : '· ') + text;
+    }
+    function convergeApproval(text) {
+      document.getElementById('apprFooter1').hidden = true;
+      const row = document.getElementById('apprConverged1');
+      row.hidden = false;
+      row.textContent = '✓ ' + text;
+    }
+  </script>
+</body>
+</html>

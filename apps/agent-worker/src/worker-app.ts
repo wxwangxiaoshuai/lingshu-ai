@@ -45,12 +45,14 @@ import {
   createCircuitBreakerPlugin,
   createDbHitlGateAdapter,
   createDbMemorySlotAdapter,
+  createDbPlanBoardStore,
   createDbPresetResolverAdapter,
   createDbSkillCatalogAdapter,
   createDbTempHireGateAdapter,
   createDualChannelOutputPipeline,
   createModelRecoveryAdapter,
   createModelRuntimeLlmAdapter,
+  createOrchestratorIntrospectionPlugin,
   createPgDurableStore,
   createPgReadOnlyArchiveStore,
   createPgTenantProfileAdapter,
@@ -58,11 +60,12 @@ import {
   createSessionReplayQueryAdapter,
   createToolPlane,
   executeForkSandboxRun,
+  registerSystemPackGovernanceSpecs,
   type AgentSessionLauncherPort,
   type HitlGatePort,
   type ToolSpec,
 } from '@lingshu/agent-runtime';
-import type { KbSearchPort } from '@lingshu/kb';
+import type { KbManagementService, KbSearchPort } from '@lingshu/kb';
 import {
   createModelRuntimeComplianceRewriteAdapter,
   createModelRuntimeSemanticReviewAdapter,
@@ -86,7 +89,12 @@ import {
 import { createTurnPoller } from './turn-poller.js';
 import { checkAgentAccess } from '@lingshu/billing';
 import { createPgDelegationDispatchAdapter } from './adapters/pg-delegation-handoff.adapter.js';
+import {
+  createWorkerIntrospectionPort,
+  createWorkerKbRosterPort,
+} from './introspection-adapter.js';
 import { loadWorkerPlanAgentPolicy, loadWorkerTempHireUnitPoints } from './plan-policy.js';
+import { assembleWorkerSystemPacks } from './system-packs/index.js';
 
 export interface BuildAgentWorkerAppOptions {
   readonly env: AgentWorkerEnv;
@@ -98,6 +106,7 @@ export interface BuildAgentWorkerAppOptions {
   readonly pricingService?: PricingService;
   readonly meteringService?: MeteringService;
   readonly kbSearchPort?: KbSearchPort;
+  readonly kbManagementService?: KbManagementService;
   readonly complianceGuard?: ComplianceGuardService;
   readonly hitlGate?: HitlGatePort;
   readonly toolGovernanceRegistry?: AgentToolGovernanceRegistry;
@@ -218,7 +227,29 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   const skillCatalog = createDbSkillCatalogAdapter({ db: dbHandle.db, tenantProfile });
   const memorySlot = createDbMemorySlotAdapter({ db: dbHandle.db });
   const toolGovernanceRegistry = opts.toolGovernanceRegistry ?? new AgentToolGovernanceRegistry();
-  const hitlGate = opts.hitlGate ?? createDbHitlGateAdapter({ db: dbHandle.db, toolGovernanceRegistry });
+  registerSystemPackGovernanceSpecs(toolGovernanceRegistry);
+  const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
+    db: dbHandle.db,
+    creditQueryPort: opts.creditQueryPort,
+    skillCatalog,
+    kbSearchPort: opts.kbSearchPort,
+    kbManagementService: opts.kbManagementService,
+  });
+  const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
+  const planBoardStore = createDbPlanBoardStore(dbHandle.db);
+  const introspectionPlugin = createOrchestratorIntrospectionPlugin({
+    introspectionPort: createWorkerIntrospectionPort({
+      db: dbHandle.db,
+      creditQueryPort: opts.creditQueryPort,
+    }),
+  });
+  const hitlGate =
+    opts.hitlGate ??
+    createDbHitlGateAdapter({
+      db: dbHandle.db,
+      toolGovernanceRegistry,
+      customCardBuilders,
+    });
   const tempHireGate = createDbTempHireGateAdapter({
     db: dbHandle.db,
     getPlanAgentPolicy: (planCode) => loadWorkerPlanAgentPolicy(dbHandle.db, planCode),
@@ -310,10 +341,13 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     presetResolver,
     skillCatalog,
     kbSearchPort: opts.kbSearchPort,
+    kbRosterPort,
+    systemPackRegistry,
+    planBoardStore,
     memorySlot,
     tenantProfile,
     tempHireGate,
-    plugins: [createCircuitBreakerPlugin(circuitBreaker)],
+    plugins: [createCircuitBreakerPlugin(circuitBreaker), introspectionPlugin],
     logger,
   });
 
@@ -367,6 +401,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     llmRecovery,
     toolPlane,
     capabilityProvider: runtimeBridge.capabilityProvider,
+    resolveSystemPackTool: async (ctx, packCode, toolName) =>
+      systemPackRegistry.resolveToolForContext(ctx, ctx.entitlements?.planCode ?? 'LITE', packCode, toolName),
     executor,
     inFlight,
     logger,

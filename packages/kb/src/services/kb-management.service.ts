@@ -108,6 +108,85 @@ function resolveEmbeddingTarget(modelKey: string) {
 }
 
 /** 知识库管理、平台库发布挂载、文档/Q&A/切片编排与双端观测服务 */
+export interface SubmitDocumentInternalOptions {
+  /** 仅允许受信任服务端能力包（如总管家 sys_kb）受控转接同租户已确认对话附件，不暴露给外部 HTTP DTO */
+  readonly allowChatAttachment?: boolean;
+}
+
+const ALLOWED_KB_DOCUMENT_MIMES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'text/html',
+]);
+
+const ALLOWED_KB_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function assertSupportedKbFileMimeAndSize(
+  fileInfo: { readonly mimeType: string; readonly sizeBytes: number },
+  sourceType: 'FILE' | 'IMAGE',
+): void {
+  const maxBytes = sourceType === 'IMAGE' ? KB_CONSTANTS.MAX_IMAGE_BYTES : KB_CONSTANTS.MAX_DOCUMENT_BYTES;
+  if (fileInfo.sizeBytes > maxBytes) {
+    throw AppError.of({
+      code: 'KB_GUARDRAIL_EXCEEDED',
+      httpStatus: 422,
+      message: `文件体积超出上限（${Math.round(maxBytes / (1024 * 1024))}MB）`,
+    });
+  }
+  const normalizedMime = fileInfo.mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+  const allowedMimes = sourceType === 'IMAGE' ? ALLOWED_KB_IMAGE_MIMES : ALLOWED_KB_DOCUMENT_MIMES;
+  if (!allowedMimes.has(normalizedMime)) {
+    throw AppError.of({
+      code: 'FILE_POLICY_VIOLATION',
+      httpStatus: 422,
+      message: `不支持的入库文件类型：${fileInfo.mimeType}`,
+    });
+  }
+}
+
+async function resolveConfirmedKbUploadFile(
+  fileQueryPort: FileQueryPort,
+  ctx: TenantContext,
+  storageFileId: FileId,
+  sourceType: 'FILE' | 'IMAGE',
+  internalOpts?: SubmitDocumentInternalOptions,
+): Promise<{ originalFileName: string; mimeType: string; sizeBytes: number; resolvedSourceType: 'FILE' | 'IMAGE' }> {
+  const expectedScene = sourceType === 'IMAGE' ? KB_FILE_SCENES.IMAGE : KB_FILE_SCENES.DOCUMENT;
+  try {
+    const confirmed = await fileQueryPort.getConfirmedFile(ctx.tenantId, storageFileId, expectedScene);
+    const maxBytes = sourceType === 'IMAGE' ? KB_CONSTANTS.MAX_IMAGE_BYTES : KB_CONSTANTS.MAX_DOCUMENT_BYTES;
+    if (confirmed.sizeBytes > maxBytes) {
+      throw AppError.of({
+        code: 'KB_GUARDRAIL_EXCEEDED',
+        httpStatus: 422,
+        message: `文件体积超出上限（${Math.round(maxBytes / (1024 * 1024))}MB）`,
+      });
+    }
+    return { ...confirmed, resolvedSourceType: sourceType };
+  } catch (err) {
+    const isSceneViolation = err instanceof AppError && err.code === 'FILE_POLICY_VIOLATION';
+    if (!internalOpts?.allowChatAttachment || !isSceneViolation) {
+      throw err;
+    }
+    // FR-C03 & F-05 / CR-03：受控降级复用同租户已确认的 agent/chat_attachment，
+    // 按真实 MIME 自动区分图片（IMAGE）与文档（FILE），强制校验各自白名单与体积上限。
+    const chatFile = await fileQueryPort.getConfirmedFile(ctx.tenantId, storageFileId, {
+      bizDomain: 'agent',
+      bizScene: 'chat_attachment',
+    });
+    const normalizedMime = chatFile.mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+    const resolvedSourceType: 'FILE' | 'IMAGE' = ALLOWED_KB_IMAGE_MIMES.has(normalizedMime)
+      ? 'IMAGE'
+      : 'FILE';
+    assertSupportedKbFileMimeAndSize(chatFile, resolvedSourceType);
+    return { ...chatFile, resolvedSourceType };
+  }
+}
+
 export function createKbManagementService(deps: KbManagementServiceDeps) {
   async function enqueueIngest(ctx: TenantContext, payload: KbIngestJobPayload, idempotencyKey: string): Promise<void> {
     await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, {
@@ -324,7 +403,12 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
-    async submitDocument(ctx: TenantContext, kbId: KbId, body: CreateKbDocumentBody): Promise<KbDocumentRow> {
+    async submitDocument(
+      ctx: TenantContext,
+      kbId: KbId,
+      body: CreateKbDocumentBody,
+      internalOpts?: SubmitDocumentInternalOptions,
+    ): Promise<KbDocumentRow> {
       const kb = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         kbRepository.findById(tx, ctx.tenantId, kbId),
       );
@@ -332,21 +416,20 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       assertCanWriteKb(ctx, kb);
 
       let fileInfo: { originalFileName: string; mimeType: string; sizeBytes: number } | undefined;
+      let effectiveSourceType = body.sourceType;
       let contentHash: string | null = null;
       if (body.sourceType === 'FILE' || body.sourceType === 'IMAGE') {
         if (!body.storageFileId) {
           throw AppError.validation({ storageFileId: ['文件或图片入库必须提供已确认的 storageFileId'] });
         }
-        const expectedScene = body.sourceType === 'IMAGE' ? KB_FILE_SCENES.IMAGE : KB_FILE_SCENES.DOCUMENT;
-        const confirmed = await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, body.storageFileId, expectedScene);
-        const maxBytes = body.sourceType === 'IMAGE' ? KB_CONSTANTS.MAX_IMAGE_BYTES : KB_CONSTANTS.MAX_DOCUMENT_BYTES;
-        if (confirmed.sizeBytes > maxBytes) {
-          throw AppError.of({
-            code: 'KB_GUARDRAIL_EXCEEDED',
-            httpStatus: 422,
-            message: `文件体积超出上限（${Math.round(maxBytes / (1024 * 1024))}MB）`,
-          });
-        }
+        const confirmed = await resolveConfirmedKbUploadFile(
+          deps.fileQueryPort,
+          ctx,
+          body.storageFileId,
+          body.sourceType,
+          internalOpts,
+        );
+        effectiveSourceType = confirmed.resolvedSourceType;
         fileInfo = confirmed;
         contentHash = sha256Text(`${confirmed.originalFileName}:${confirmed.sizeBytes}:${confirmed.mimeType}`);
       } else {
@@ -375,15 +458,21 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
             },
           });
         }
-        return this.overrideDocument(ctx, kbId, existingDup.id as KbDocumentId, {
-          title: body.title,
-          storageFileId: body.storageFileId,
-          plainText: body.plainText,
-          forceOcr: body.forceOcr,
-          imageParseMode: body.imageParseMode,
-          effectiveFrom: body.effectiveFrom,
-          expiresAt: body.expiresAt,
-        });
+        return this.overrideDocument(
+          ctx,
+          kbId,
+          existingDup.id as KbDocumentId,
+          {
+            title: body.title,
+            storageFileId: body.storageFileId,
+            plainText: body.plainText,
+            forceOcr: body.forceOcr,
+            imageParseMode: body.imageParseMode,
+            effectiveFrom: body.effectiveFrom,
+            expiresAt: body.expiresAt,
+          },
+          internalOpts,
+        );
       }
 
       const doc = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -391,7 +480,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           id: IdFactory.kbDocument(),
           kbId,
           title: body.title,
-          sourceType: body.sourceType,
+          sourceType: effectiveSourceType,
           sourceChannel: body.sourceChannel,
           storageFileId: body.storageFileId ?? null,
           originalFileName: fileInfo?.originalFileName ?? null,
@@ -412,7 +501,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           kbId,
           documentId: doc.id as KbDocumentId,
           targetVersion: 1,
-          sourceType: body.sourceType,
+          sourceType: effectiveSourceType,
           storageFileId: body.storageFileId,
           plainText: body.plainText,
           forceOcr: body.forceOcr,
@@ -429,11 +518,32 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       kbId: KbId,
       docId: KbDocumentId,
       body: OverrideKbDocumentBody,
+      internalOpts?: SubmitDocumentInternalOptions,
     ): Promise<KbDocumentRow> {
-      const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const existingDoc = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
         if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
         assertCanWriteKb(ctx, kb);
+        const doc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, docId);
+        if (!doc || doc.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        }
+        return doc;
+      });
+
+      // F-05 修复：当 overrideDocument 携带新 storageFileId 时，同样强制执行文件归属/场景/MIME/体积校验
+      let verifiedFileInfo: { originalFileName: string; mimeType: string; sizeBytes: number } | undefined;
+      if (body.storageFileId && (existingDoc.sourceType === 'FILE' || existingDoc.sourceType === 'IMAGE')) {
+        verifiedFileInfo = await resolveConfirmedKbUploadFile(
+          deps.fileQueryPort,
+          ctx,
+          body.storageFileId,
+          existingDoc.sourceType,
+          internalOpts,
+        );
+      }
+
+      const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const doc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, docId);
         if (!doc || doc.kbId !== kbId) {
           throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
@@ -443,6 +553,13 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         return kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
           ...(body.title ? { title: body.title } : {}),
           ...(body.storageFileId ? { storageFileId: body.storageFileId } : {}),
+          ...(verifiedFileInfo
+            ? {
+                originalFileName: verifiedFileInfo.originalFileName,
+                mimeType: verifiedFileInfo.mimeType,
+                fileSizeBytes: verifiedFileInfo.sizeBytes,
+              }
+            : {}),
           ...(body.effectiveFrom !== undefined
             ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
             : {}),

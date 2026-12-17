@@ -163,6 +163,7 @@ export interface LoadedAgentSkillContent {
   readonly content: string;
   readonly requiredConnectors: readonly string[];
   readonly requiredTools: readonly string[];
+  readonly requiredSystemPacks?: readonly string[];
 }
 
 /** 三层 Skill 目录注入挂点 */

@@ -22,6 +22,8 @@ export interface RunPluginContext {
   readonly events: LingshuSessionEvent[];
   readonly loadedEventCount: number;
   systemPromptExtras: string[];
+  /** 本轮动态瞬时尾注（写入 Layer 5，绝不混入 Layer 1-3，保护 Prompt Cache） */
+  dynamicTailHints: string[];
   modelProfileKey: string;
   /** 归一化后的本轮深度思考生效开关（结合 thinkingPolicy 与用户 thinkingMode，避免 always_on 丢弃思考流） */
   effectiveEnableThinking: boolean;

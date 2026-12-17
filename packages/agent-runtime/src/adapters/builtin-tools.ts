@@ -2,7 +2,12 @@ import { z } from 'zod';
 import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import type { KbSearchPort } from '@lingshu/kb';
-import type { AgentKbPolicy, KbBizScopeCategory, KbId } from '@lingshu/shared';
+import {
+  KbBizScopeCategorySchema,
+  type AgentKbPolicy,
+  type KbBizScopeCategory,
+  type KbId,
+} from '@lingshu/shared';
 import type { ToolSpec } from '../core/types.js';
 import { createSkillLoadTool, type DbSkillCatalogAdapter } from './db-skill-catalog.js';
 import { createReadAttachmentTool, type ReadAttachmentParseCachePort } from './read-attachment.tool.js';
@@ -35,37 +40,129 @@ export function resolveEffectiveKbSearchScope(
   };
 }
 
-/** 按当前员工作用域构造 kb_search 工具（模型参数无法绕过或放大已锁定的检索范围） */
+export type IntersectedKbScope =
+  | { readonly empty: true; readonly reason: string }
+  | {
+      readonly empty: false;
+      readonly kbIds?: readonly string[];
+      readonly bizScopes?: readonly KbBizScopeCategory[];
+      readonly platformKbIds?: readonly string[];
+    };
+
+/**
+ * 服务端强制计算：有效检索范围 = 员工法定授权范围 ∩ 模型请求收窄范围（FR-03 / FR-C01 / F-02）。
+ * 绝不允许通过模型传参放大权限；若显式请求 kbIds/bizScopes 与法定集合交集为空，返回 empty=true 直接拦截。
+ */
+export function intersectKbSearchScope(
+  authorized: EffectiveKbSearchScope,
+  requestedKbIds?: readonly string[],
+  requestedBizScopes?: readonly KbBizScopeCategory[],
+): IntersectedKbScope {
+  if (authorized.mode === 'NONE') {
+    return { empty: true, reason: '当前员工未配置知识库检索权限' };
+  }
+
+  const reqIds = requestedKbIds?.length ? [...new Set(requestedKbIds)] : undefined;
+  const reqBiz = requestedBizScopes?.length ? [...new Set(requestedBizScopes)] : undefined;
+
+  if (authorized.mode === 'ALL') {
+    return {
+      empty: false,
+      ...(reqIds ? { kbIds: reqIds } : {}),
+      ...(reqBiz ? { bizScopes: reqBiz } : {}),
+    };
+  }
+
+  if (authorized.mode === 'EXPLICIT_IDS') {
+    const allowedSet = new Set(authorized.kbIds);
+    const effectiveIds = reqIds ? reqIds.filter((id) => allowedSet.has(id)) : authorized.kbIds;
+    if (effectiveIds.length === 0) {
+      return { empty: true, reason: '指定的知识库不在当前员工授权范围内' };
+    }
+    return {
+      empty: false,
+      kbIds: effectiveIds,
+      ...(reqBiz ? { bizScopes: reqBiz } : {}),
+    };
+  }
+
+  // mode === 'SCOPED'（按 bizScopes + platformKbIds 授权）
+  const allowedBizSet = new Set(authorized.bizScopes);
+  const effectiveBiz = reqBiz ? reqBiz.filter((b) => allowedBizSet.has(b)) : authorized.bizScopes;
+
+  // F-02 修复：当有效业务域为空时，绝不可放通租户自有库；若传了 reqIds 仅允许与 platformKbIds 取交集
+  if (effectiveBiz.length === 0) {
+    if (authorized.platformKbIds.length === 0) {
+      return { empty: true, reason: '指定的知识库业务域不在当前员工授权范围内' };
+    }
+    if (reqIds) {
+      const allowedPlatformSet = new Set(authorized.platformKbIds);
+      const effectivePlatformIds = reqIds.filter((id) => allowedPlatformSet.has(id));
+      if (effectivePlatformIds.length === 0) {
+        return { empty: true, reason: '指定的知识库不在当前员工授权的平台知识库范围内' };
+      }
+      return {
+        empty: false,
+        kbIds: effectivePlatformIds,
+        bizScopes: [],
+        platformKbIds: effectivePlatformIds,
+      };
+    }
+    return {
+      empty: false,
+      bizScopes: [],
+      platformKbIds: authorized.platformKbIds,
+    };
+  }
+
+  return {
+    empty: false,
+    ...(reqIds ? { kbIds: reqIds } : {}),
+    bizScopes: effectiveBiz,
+    platformKbIds: authorized.platformKbIds,
+  };
+}
+
+/** 按当前员工作用域构造 kb_search 工具（支持受控 kbIds/bizScopes 收窄，服务端强制交集截断） */
 export function createScopedKbSearchTool(
   kbPort: KbSearchPort,
   scope: Exclude<EffectiveKbSearchScope, { readonly mode: 'NONE' }> = { mode: 'ALL' },
 ): ToolSpec {
   return {
     name: 'kb_search',
-    description: '检索当前企业或门店的知识库文档与业务规则，返回最相关的知识片段、文档溯源 ID 与内嵌图引用。',
+    description:
+      '检索当前企业或门店的知识库文档与业务规则，返回最相关的知识片段、文档溯源 ID 与内嵌图引用。可按花名册传入 kbIds 或 bizScopes 精准收窄检索范围。',
     parameters: z.object({
       query: z.string().trim().min(1, '检索词不能为空').max(500),
       topK: z.number().int().min(1).max(10).optional().default(5),
       includePlatformShared: z.boolean().optional().default(true),
+      kbIds: z.array(z.string().trim().min(1)).max(10).optional(),
+      bizScopes: z.array(KbBizScopeCategorySchema).max(10).optional(),
     }),
     requiredPermission: 'workspace.chat',
     timeoutMs: 15_000,
     retryable: true,
     async execute(ctx, args) {
+      const intersected = intersectKbSearchScope(scope, args.kbIds, args.bizScopes);
+      if (intersected.empty) {
+        return {
+          ok: true,
+          hitCount: 0,
+          hits: [],
+          notice: intersected.reason,
+        };
+      }
       const res = await kbPort.search(ctx, {
         query: args.query,
         storeId: ctx.storeId,
         topK: args.topK,
         includePlatformShared: args.includePlatformShared,
         callerSource: 'agent_chat',
-        ...(scope.mode === 'EXPLICIT_IDS'
-          ? { kbIds: scope.kbIds as readonly KbId[] }
-          : scope.mode === 'SCOPED'
-            ? {
-                bizScopes: scope.bizScopes,
-                recommendedPlatformKbIds: scope.platformKbIds as readonly KbId[],
-              }
-            : {}),
+        ...(intersected.kbIds ? { kbIds: intersected.kbIds as readonly KbId[] } : {}),
+        ...(intersected.bizScopes !== undefined ? { bizScopes: intersected.bizScopes } : {}),
+        ...(intersected.platformKbIds
+          ? { recommendedPlatformKbIds: intersected.platformKbIds as readonly KbId[] }
+          : {}),
       });
       // H-10：完整透出文档/分块溯源与内嵌图引用字段
       return {

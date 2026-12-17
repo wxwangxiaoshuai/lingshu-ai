@@ -1,6 +1,7 @@
 import {
   HITL_APPROVAL_STATUS_LABELS,
   OFFICIAL_AI_AGENT_CATALOG,
+  type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
   type HandoffReceiptCardProps,
   type HitlApprovalResolvedState,
@@ -8,7 +9,10 @@ import {
   type HitlLevel,
   type HitlOverrideMatchSource,
   type HitlProgressiveTrustSignal,
+  type KbChunkEditConfirmCardProps,
+  type KbIngestSummaryCardProps,
   type ManualReconcileCardProps as SharedManualReconcileCardProps,
+  type PlanBoardCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles } from 'lucide-react';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
@@ -20,11 +24,15 @@ import { resolveBindableString, resolveJsonPointer } from './a2ui-basic-primitiv
 import { registerA2UIBusinessCard } from './a2ui-renderer.js';
 import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-rewrite-card.js';
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
+import { DeepLinkNavCard } from './deep-link-nav-card.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { HandoffReceiptCard } from './handoff-receipt-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
+import { KbChunkEditConfirmCard } from './kb-chunk-edit-confirm-card.js';
+import { KbIngestSummaryCard } from './kb-ingest-summary-card.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 import { ManualReconcileCard } from './manual-reconcile-card.js';
+import { PlanBoardCard } from './plan-board-card.js';
 
 function resolveAgentName(code: string): string {
   const found = OFFICIAL_AI_AGENT_CATALOG[code as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
@@ -420,7 +428,43 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       return <HandoffReceiptCard {...p} />;
     },
   });
+
+  // 12. plan_board：AI 总管家多步任务规划白板卡（UI-01）
+  registerA2UIBusinessCard('plan_board', {
+    allowedActionKinds: ['LOCAL_UI', 'AGENT_CONTINUE'],
+    render: ({ component }) => {
+      const p = component.props as unknown as PlanBoardCardProps;
+      return <PlanBoardCard {...p} />;
+    },
+  });
+
+  // 13. kb_ingest_summary：知识库 L1 自动写回执摘要卡（UI-02）
+  registerA2UIBusinessCard('kb_ingest_summary', {
+    allowedActionKinds: ['AGENT_CONTINUE', 'INSPECT_NAV'],
+    render: ({ component }) => {
+      const p = component.props as unknown as KbIngestSummaryCardProps;
+      return <KbIngestSummaryCard {...p} />;
+    },
+  });
+
+  // 14. kb_chunk_edit_confirm：知识库切片原位微调 L2 确认卡（UI-03）
+  registerA2UIBusinessCard('kb_chunk_edit_confirm', {
+    allowedActionKinds: ['LOCAL_UI', 'HITL_DECISION'],
+    render: ({ component }) => {
+      const p = component.props as unknown as KbChunkEditConfirmCardProps;
+      return <KbChunkEditConfirmCard {...p} />;
+    },
+  });
+
+  // 15. deep_link_nav：权限感知站内深链直达卡（UI-05）
+  registerA2UIBusinessCard('deep_link_nav', {
+    allowedActionKinds: ['INSPECT_NAV'],
+    render: ({ component }) => {
+      const p = component.props as unknown as DeepLinkNavCardProps;
+      return <DeepLinkNavCard {...p} />;
+    },
+  });
 }
 
-// 模块加载即完成内置 11 张业务卡注册
+// 模块加载即完成内置 15 张业务卡注册
 ensureDefaultA2UIBusinessCardsRegistered();

@@ -6,6 +6,8 @@ import {
   HitlProgressiveTrustSignalSchema,
 } from './hitl-handoff.js';
 import { HitlOverrideMatchSourceSchema } from './hitl-override.js';
+import { isAllowedMerchantPath } from './a2ui-actions.js';
+import { PlanBoardStepSchema } from './system-capability-pack.js';
 import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
@@ -53,6 +55,10 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'manual_reconcile',
   'delegation_task_graph',
   'handoff_receipt',
+  'plan_board',
+  'kb_ingest_summary',
+  'kb_chunk_edit_confirm',
+  'deep_link_nav',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -206,7 +212,72 @@ export const HandoffReceiptCardPropsSchema = z
   .strict();
 export type HandoffReceiptCardProps = z.infer<typeof HandoffReceiptCardPropsSchema>;
 
-/** lingshu.business 11 张 server_only 强事务业务卡 Props Schema */
+/** AI 总管家多步任务规划白板卡片 Props Schema（UI-01） */
+export const PlanBoardCardPropsSchema = z
+  .object({
+    planId: z.string().min(1).max(64),
+    goal: z.string().min(1).max(200),
+    steps: z.array(PlanBoardStepSchema).min(1).max(12),
+    collapsedByDefault: z.boolean().optional(),
+  })
+  .strict();
+export type PlanBoardCardProps = z.infer<typeof PlanBoardCardPropsSchema>;
+
+/** 知识库入库结果摘要卡片 Props Schema（UI-02，L1 自动写回执） */
+export const KbIngestSummaryCardPropsSchema = z
+  .object({
+    status: z.enum(['INGESTED', 'PROCESSING']),
+    kbId: z.string().min(1).max(64),
+    kbName: z.string().min(1).max(120),
+    sourceKind: z.enum(['QA', 'DOCUMENT']),
+    itemCount: z.number().int().min(1),
+    previewItems: z
+      .array(
+        z
+          .object({
+            title: z.string().max(120),
+            subtitle: z.string().max(240).optional(),
+          })
+          .strict(),
+      )
+      .max(3),
+    targetRoutePath: z.string().refine(isAllowedMerchantPath, '必须是商家端白名单站内路由'),
+  })
+  .strict();
+export type KbIngestSummaryCardProps = z.infer<typeof KbIngestSummaryCardPropsSchema>;
+
+/** 知识库切片原位微调 L2 确认卡片 Props Schema（UI-03，复用 HitlApprovalResolvedStateSchema） */
+export const KbChunkEditConfirmCardPropsSchema = z
+  .object({
+    approvalId: z.string().startsWith('hitl_'),
+    kbId: z.string().min(1).max(64),
+    kbName: z.string().min(1).max(120),
+    docTitle: z.string().min(1).max(200),
+    chunkId: z.string().min(1).max(64),
+    chunkLocation: z.string().max(120).optional(),
+    beforeContent: z.string().min(1).max(8000),
+    afterContent: z.string().min(1).max(8000),
+    hitlLevel: z.literal('L2_INLINE_CONFIRM'),
+    estimatedCredits: z.number().int().min(0).optional(),
+    resolvedState: HitlApprovalResolvedStateSchema.optional(),
+  })
+  .strict();
+export type KbChunkEditConfirmCardProps = z.infer<typeof KbChunkEditConfirmCardPropsSchema>;
+
+/** 权限感知站内深链直达卡片 Props Schema（UI-05） */
+export const DeepLinkNavCardPropsSchema = z
+  .object({
+    pageKey: z.string().min(1).max(64),
+    pageTitle: z.string().min(1).max(80),
+    contextBadge: z.string().max(80).optional(),
+    reason: z.string().min(1).max(240),
+    ctaLabel: z.string().min(1).max(32),
+    routePath: z.string().refine(isAllowedMerchantPath, '必须是商家端白名单站内路由'),
+  })
+  .strict();
+export type DeepLinkNavCardProps = z.infer<typeof DeepLinkNavCardPropsSchema>;
+
+/** lingshu.business 15 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
   hitl_approval: z
@@ -265,6 +336,10 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   manual_reconcile: ManualReconcileCardPropsSchema,
   delegation_task_graph: DelegationTaskGraphCardPropsSchema,
   handoff_receipt: HandoffReceiptCardPropsSchema,
+  plan_board: PlanBoardCardPropsSchema,
+  kb_ingest_summary: KbIngestSummaryCardPropsSchema,
+  kb_chunk_edit_confirm: KbChunkEditConfirmCardPropsSchema,
+  deep_link_nav: DeepLinkNavCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

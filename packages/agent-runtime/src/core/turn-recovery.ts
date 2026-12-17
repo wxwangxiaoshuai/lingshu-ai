@@ -10,6 +10,7 @@ import {
   type HoldId,
   type Logger,
   type SessionId,
+  type SystemCapabilityPackCode,
   type TenantContext,
   type ToolRecoveryPolicy,
 } from '@lingshu/shared';
@@ -75,6 +76,12 @@ export interface TurnRecoveryDeps {
   readonly llmRecovery: LlmRecoveryPort;
   readonly toolPlane: CoreToolPlane;
   readonly capabilityProvider?: CapabilityProviderPort;
+  /** 跨 Worker 恢复按需 SystemCapabilityPack 单工具（二次复核权限与套餐） */
+  readonly resolveSystemPackTool?: (
+    ctx: TenantContext,
+    packCode: SystemCapabilityPackCode,
+    toolName: string,
+  ) => Promise<ToolSpec | null>;
   readonly signal: AbortSignal;
   readonly dryRun?: boolean;
   readonly isHeadless?: boolean;

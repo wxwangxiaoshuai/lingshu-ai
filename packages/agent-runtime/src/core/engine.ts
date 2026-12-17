@@ -40,6 +40,9 @@ import { executeAgentStepLoop, type StepLoopCounters } from './step-loop.js';
 import { createDelegateToAgentTool, createHandoffToAgentTool } from '../adapters/builtin-tools.js';
 import { mountDynamicToolsIntoRun, type DurableStepContext } from './step-loop-tools.js';
 import type { CoreToolPlane } from './tool-plane.js';
+import type { PlanBoardStorePort } from '../adapters/plan-board-tools.js';
+import type { KbRosterPort } from '../ports/kb-roster.port.js';
+import type { SystemCapabilityPackRegistry } from './system-capability-pack.js';
 import type {
   ArchiveStorePort,
   AttachmentResolverPort,
@@ -71,6 +74,9 @@ export interface AgentRuntimeEngineDeps {
   readonly capabilityProvider?: CapabilityProviderPort;
   readonly skillCatalog?: SkillCatalogPort;
   readonly kbSearchPort?: KbSearchPort;
+  readonly kbRosterPort?: KbRosterPort;
+  readonly systemPackRegistry?: SystemCapabilityPackRegistry;
+  readonly planBoardStore?: PlanBoardStorePort;
   readonly tenantAgentBindingPort?: TenantAgentBindingPort;
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
@@ -196,6 +202,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         events,
         loadedEventCount: loaded.events.length,
         systemPromptExtras: [],
+        dynamicTailHints: [],
         modelProfileKey: preset.modelProfileKey ?? 'chat.default',
         effectiveEnableThinking: policy.thinkingMode === 'DEEP',
         availableTools: deps.toolPlane.getToolDefinitions(effectiveAllowedTools),
@@ -269,6 +276,9 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         capabilityProvider: deps.capabilityProvider,
         skillCatalog,
         kbSearchPort: deps.kbSearchPort,
+        kbRosterPort: deps.kbRosterPort,
+        systemPackRegistry: deps.systemPackRegistry,
+        planBoardStore: deps.planBoardStore,
         tenantAgentBindingPort: deps.tenantAgentBindingPort,
         memorySlot,
         tenantProfile,

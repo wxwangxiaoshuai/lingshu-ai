@@ -23,6 +23,7 @@ import type {
   ToolBillingGatePort,
 } from '../ports/extension-ports.js';
 import { isAsyncHandsDispatchMarker, isTimerScheduledMarker } from '../ports/hands-dispatch.port.js';
+import { isToolA2uiResultMarker } from './system-capability-pack.js';
 import { spillToolResultIfNeeded } from './compaction.js';
 import type { ToolBeforeExecuteMeta, ToolVerifyResult } from './durable-types.js';
 import type { DryRunInterceptRecord, HitlCheckpointRef } from './hitl-types.js';
@@ -228,8 +229,14 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
     let activeHoldId: string | null = params.existingBillingHoldId ?? null;
     let createdFreshHold = false;
 
-    // ⑧ 985 原子预冻结 Hold（恢复期传入 existingBillingHoldId 则跳过，零二次预冻结）
-    if (!activeHoldId && spec.meterKey && !params.dryRun && ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
+    // ⑧ 985 原子预冻结 Hold（恢复期传入 existingBillingHoldId 或 billingOwnership='DOWNSTREAM_SERVICE' 时跳过，零二次预冻结/零双重扣费）
+    const shouldBillInToolPlane =
+      Boolean(spec.meterKey) &&
+      spec.billingOwnership !== 'DOWNSTREAM_SERVICE' &&
+      !params.dryRun &&
+      ctx.tenantId !== PLATFORM_TENANT_ID &&
+      Boolean(deps.toolBillingGate);
+    if (!activeHoldId && shouldBillInToolPlane && spec.meterKey && deps.toolBillingGate) {
       const hold = await deps.toolBillingGate.holdCredits({
         ctx,
         meterKey: spec.meterKey,
@@ -312,11 +319,15 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           },
         };
       }
+      // 剥离 ToolA2uiResultMarker：__a2uiSurfaces 走受信任通道下发，仅将 data 序列化给模型
+      const emittedA2uiCards = isToolA2uiResultMarker(rawResult) ? rawResult.__a2uiSurfaces : undefined;
+      const payloadForModel = isToolA2uiResultMarker(rawResult) ? rawResult.data : rawResult;
+
       // P0-4（BR-10 / AC-20）：业务拒绝必须先于 commitHold 判定，命中即释放冻结，失败净扣零
       const businessRejected =
-        typeof rawResult === 'object' &&
-        rawResult !== null &&
-        (rawResult as { readonly ok?: unknown }).ok === false;
+        typeof payloadForModel === 'object' &&
+        payloadForModel !== null &&
+        (payloadForModel as { readonly ok?: unknown }).ok === false;
       if (businessRejected && activeHoldId && deps.toolBillingGate) {
         if (spec.connectorId && spec.isWriteExternal && deps.toolBillingGate.claimWriteDispatch) {
           await deps.toolBillingGate.releaseConfirmedFailure?.(ctx, activeHoldId, idemScope, 'CONNECTOR_TOOL_FAILED');
@@ -338,7 +349,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         });
         chargedPoints = settled.chargedPoints;
       }
-      const serialized = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
+      const serialized = typeof payloadForModel === 'string' ? payloadForModel : JSON.stringify(payloadForModel);
       const spilledRes = await spillToolResultIfNeeded({
         ctx,
         spillStorage: deps.spillStorage,
@@ -350,7 +361,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       });
       const durationMs = Date.now() - startedAt;
       if (businessRejected) {
-        const rec = rawResult as Record<string, unknown>;
+        const rec = payloadForModel as Record<string, unknown>;
         const errorCode =
           typeof rec.errorCode === 'string'
             ? rec.errorCode
@@ -397,6 +408,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         spilled: spilledRes.spilled,
         spillFileId: spilledRes.spillFileId,
         chargedPoints,
+        ...(emittedA2uiCards && emittedA2uiCards.length > 0 ? { emittedA2uiCards } : {}),
       };
     } catch (err) {
       const runtimeAuthErr = extractRuntimeAuthError(err);
@@ -632,6 +644,12 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         if (spec.requiredPermission && !spec.delegatable && !skipSandboxReadonlyPerm) {
           assertPermission(input.ctx, spec.requiredPermission);
         }
+        if (spec.allowedRoles && spec.allowedRoles.length > 0 && !spec.allowedRoles.includes(input.ctx.role)) {
+          throw AppError.forbidden('当前账号角色无权执行该操作');
+        }
+        if (spec.beforeHitlGuard && !input.dryRun) {
+          await spec.beforeHitlGuard(input.ctx, validated.data);
+        }
         if (spec.complianceCheckInput && deps.inputComplianceChecker) {
           const blocked = await deps.inputComplianceChecker.checkInputBlocked(
             input.ctx,
@@ -751,8 +769,13 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         });
       } catch (err) {
         if (isFatalDurableError(err)) throw err;
-        if (err instanceof AppError && err.code === 'CONNECTOR_TOOL_FAILED') {
-          return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', err.message, false);
+        if (err instanceof AppError) {
+          if (err.code === 'CONNECTOR_TOOL_FAILED') {
+            return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', err.message, false);
+          }
+          if (err.httpStatus === 403 || err.httpStatus === 404 || err.httpStatus === 409 || err.httpStatus === 422) {
+            return failOutcome(startedAt, err.code, err.message, false);
+          }
         }
         const durationMs = Date.now() - startedAt;
         const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
@@ -811,9 +834,15 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         if (spec.requiredPermission) {
           assertPermission(input.ctx, spec.requiredPermission);
         }
+        if (spec.allowedRoles && spec.allowedRoles.length > 0 && !spec.allowedRoles.includes(input.ctx.role)) {
+          throw AppError.forbidden('当前账号角色无权执行该操作');
+        }
         const validated = validateToolArgs(spec, input.args);
         if (!validated.ok) {
           return failOutcome(startedAt, 'TOOL_VALIDATION_FAILED', `审批后工具参数校验失败：${validated.message}`, false);
+        }
+        if (spec.beforeHitlGuard) {
+          await spec.beforeHitlGuard(input.ctx, validated.data);
         }
         const toolCallId = input.toolCallId ?? `approved_${Date.now()}`;
         // ⑤ 审批等待期间 OAuth Token 可能失效，重新检查凭证就绪态

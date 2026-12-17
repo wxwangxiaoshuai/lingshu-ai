@@ -1,4 +1,5 @@
 import { CollaborationSpecimen } from './CollaborationSpecimen';
+import { OrchestratorSystemCardsSpecimen } from './OrchestratorSystemCardsSpecimen';
 import type { SkillPreparation, A2UIV1Message, SurfaceId } from '@lingshu/shared';
 import {
   A2UISurfaceRenderer,
@@ -362,6 +363,7 @@ export function AiTeamSection() {
         <SkillPreparationEditor value={guide} onChange={setGuide} title="合同初审"
           sample={'### 核对范围\n**授权期限**需补充。'} />
       </Specimen>
+      <OrchestratorSystemCardsSpecimen />
     </Section>
   );
 }

@@ -68,6 +68,11 @@ export interface TurnPollerDeps {
   readonly llmRecovery: LlmRecoveryPort;
   readonly toolPlane: CoreToolPlane;
   readonly capabilityProvider?: CapabilityProviderPort;
+  readonly resolveSystemPackTool?: (
+    ctx: TenantContext,
+    packCode: import('@lingshu/shared').SystemCapabilityPackCode,
+    toolName: string,
+  ) => Promise<import('@lingshu/agent-runtime').ToolSpec | null>;
   readonly executor: AgentRunExecutor;
   readonly inFlight: InFlightRegistry;
   readonly workerId?: string;
@@ -339,6 +344,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           llmRecovery: deps.llmRecovery,
           toolPlane: deps.toolPlane,
           capabilityProvider: deps.capabilityProvider,
+          resolveSystemPackTool: deps.resolveSystemPackTool,
           signal: abortCtrl.signal,
           logger: deps.logger,
         });

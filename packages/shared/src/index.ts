@@ -41,3 +41,4 @@ export * from './refund-quote.js';
 export * from './team-member.js';
 export * from './refund-plan.js';
 export * from './skill-preparation.js';
+export * from './system-capability-pack.js';

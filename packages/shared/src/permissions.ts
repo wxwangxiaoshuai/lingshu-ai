@@ -141,6 +141,15 @@ export function hasAnyPermission(
   return permissions.some((permission) => hasPermission(role, permission));
 }
 
+/** 判断角色是否同时拥有给定权限列表中的全部权限（空列表或未传表示不限权限） */
+export function hasAllPermissions(
+  role: UserRole,
+  permissions?: readonly PermissionCode[],
+): boolean {
+  if (!permissions || permissions.length === 0) return true;
+  return permissions.every((permission) => hasPermission(role, permission));
+}
+
 /** 校验当前执行上下文是否具备指定权限，缺失时抛出标准 403 AppError */
 export function assertPermission(
   ctx: Pick<TenantContext, 'role'>,
