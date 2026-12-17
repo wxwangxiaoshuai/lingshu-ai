@@ -28,6 +28,12 @@ const SAMPLE_DOSSIER: AgentDossierDto = {
     featuredSkills: [
       {
         skillCode: 'xhs_note_copy',
+        guide: {
+          userProvides: '门店核心卖点与活动价格',
+          dataScopeSummary: '参考品牌与营销素材知识库',
+          boundarySummary: '对外发布前需您确认',
+        },
+
         title: '小红书种草笔记',
         summary: '结合门店卖点生成爆款图文笔记',
         sampleOutputTitle: '周末焕肤卡种草笔记示例',
@@ -47,11 +53,6 @@ const SAMPLE_DOSSIER: AgentDossierDto = {
         isPinned: true,
       },
     ],
-    profileGuide: {
-      userProvides: '门店核心卖点与活动价格',
-      dataScopeSummary: '参考品牌与营销素材知识库',
-      boundarySummary: '对外发布前需您确认',
-    },
   },
   tab2_skillsAndData: {
     skills: [
@@ -163,6 +164,7 @@ describe('AgentDossierModal 与机甲自然眨眼曲线', () => {
     expect(screen.getByRole('button', { name: /试用「小红书种草笔记」示例/ })).toBeInTheDocument();
 
     const tablist = screen.getByRole('tablist', { name: '精选招式列表' });
+    expect(screen.getByText('门店核心卖点与活动价格')).toBeInTheDocument();
     fireEvent.keyDown(tablist, { key: 'ArrowDown' });
 
     const tabs = screen.getAllByRole('tab');
@@ -173,6 +175,7 @@ describe('AgentDossierModal 与机甲自然眨眼曲线', () => {
     expect(skillPanel).toHaveAttribute('role', 'tabpanel');
     expect(skillPanel).toHaveAttribute('aria-labelledby', secondSkillTab?.id);
 
+    expect(screen.queryByText('开始前需要什么')).toBeNull();
     expect(screen.getByText('短视频口播脚本示例')).toBeInTheDocument();
     const tryBtn = screen.getByRole('button', { name: /试用「短视频前3秒脚本」示例/ });
     fireEvent.click(tryBtn);
@@ -230,5 +233,16 @@ describe('AgentDossierModal 与机甲自然眨眼曲线', () => {
     fireEvent.click(tab4);
     fireEvent.click(screen.getByRole('button', { name: '收回自动信任' }));
     expect(onRevokeTrust).toHaveBeenCalledTimes(1);
+  });
+
+  it('刷新中和刷新失败时不能继续操作旧档案', () => {
+    const props = { open: true, dossier: SAMPLE_DOSSIER, onOpenChange: vi.fn(), onRetry: vi.fn() };
+    const { rerender } = render(<AgentDossierModal {...props} loading />);
+    expect(screen.queryByRole('tab')).toBeNull();
+    rerender(<AgentDossierModal {...props} errorMessage="刷新失败" />);
+    expect(screen.getByRole('alert').textContent).toBe('刷新失败');
+    expect(screen.getAllByRole('button').every(b => /关闭|重新加载|Close/.test(b.textContent || b.getAttribute('aria-label') || ''))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    expect(props.onRetry).toHaveBeenCalledOnce();
   });
 });

@@ -4,7 +4,6 @@ import {
   OFFICIAL_AI_AGENT_CATALOG,
   type AgentConnectorPolicy,
   type AgentKbPolicy,
-  type AgentProfileGuide,
   type AgentRoleCategory,
   type OfficialAiAgentCode,
   type UserId,
@@ -31,7 +30,6 @@ interface OfficialPresetSeedSpec {
   readonly kbPolicy: AgentKbPolicy;
   readonly delegateTargetCodes: readonly string[] | null;
   readonly handoffTargetCodes: readonly string[] | null;
-  readonly profileGuide: AgentProfileGuide;
 }
 
 const SPECIALIST_CODES: readonly OfficialAiAgentCode[] = [
@@ -70,11 +68,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: { mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] },
     delegateTargetCodes: [...SPECIALIST_CODES],
     handoffTargetCodes: [...SPECIALIST_CODES],
-    profileGuide: {
-      userProvides: '说出您本周的经营目标、活动想法或遇到的门店难题即可开始',
-      dataScopeSummary: '可读取全店已启用知识库、已授权外部工具及全部专项员工能力',
-      boundarySummary: '对外发布、群发、外呼及临时雇佣等动作执行前均须由您确认',
-    },
   },
   {
     agentCode: 'acquisition',
@@ -100,11 +93,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['legal'],
-    profileGuide: {
-      userProvides: '门店主打产品/活动主题、目标平台及希望突出的卖点或优惠',
-      dataScopeSummary: '默认参考「品牌与产品服务」「活动与营销素材」知识库',
-      boundarySummary: '默认仅产出内容与活动方案草稿，对外发布须经您人工确认',
-    },
   },
   {
     agentCode: 'geo',
@@ -129,11 +117,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['legal'],
-    profileGuide: {
-      userProvides: '门店所在商圈地标、核心服务类目及近期主推亮点',
-      dataScopeSummary: '默认参考「品牌与产品服务」「接待规范与常见问答」知识库',
-      boundarySummary: '涉及公开平台词条与问答修改前会先提供完整草稿供确认',
-    },
   },
   {
     agentCode: 'live_host',
@@ -158,11 +141,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['legal'],
-    profileGuide: {
-      userProvides: '本场直播主推团购/商品清单、优惠机制与预计开播时长',
-      dataScopeSummary: '默认参考「品牌与产品服务」「活动与营销素材」知识库',
-      boundarySummary: '脚本与促单口令先出定稿供确认，不擅自修改直播间商品价格',
-    },
   },
   {
     agentCode: 'growth_trial',
@@ -176,11 +154,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: { mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] },
     delegateTargetCodes: null,
     handoffTargetCodes: ['acquisition'],
-    profileGuide: {
-      userProvides: '粘贴一条真实客户咨询、同行爆款内容或门店简介即可体验',
-      dataScopeSummary: '可读取当前门店全部已启用知识库，无需连接外部系统',
-      boundarySummary: '仅产出诊断与预览方案，不触发任何外部发布或外呼操作',
-    },
   },
   {
     agentCode: 'wecom_basic',
@@ -205,11 +178,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['acquisition'],
-    profileGuide: {
-      userProvides: '客户咨询原话、门店常见问答或营业/预约规则',
-      dataScopeSummary: '默认参考「接待规范与常见问答」「品牌与产品服务」知识库',
-      boundarySummary: '对客发送或批量触达前遵循审批规则，不擅自承诺未备案优惠',
-    },
   },
   {
     agentCode: 'radar',
@@ -234,11 +202,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['wecom_basic'],
-    profileGuide: {
-      userProvides: '粘贴近期评论区留言或提供待跟进的内容帖子主题',
-      dataScopeSummary: '默认参考「品牌与产品服务」「接待规范与常见问答」知识库',
-      boundarySummary: '回复建议严格避开违规引流字眼，对外回复须经您确认',
-    },
   },
   {
     agentCode: 'voice_outbound',
@@ -267,11 +230,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['wecom_basic'],
-    profileGuide: {
-      userProvides: '回访目标客群、核心活动权益及方便接听的回访时段要求',
-      dataScopeSummary: '默认参考「销售与回访话术」「接待规范与常见问答」知识库',
-      boundarySummary: '实际发起外呼属于高风险强审批动作，须经企业实名与人工审批',
-    },
   },
   {
     agentCode: 'private_skill',
@@ -289,11 +247,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: null,
-    profileGuide: {
-      userProvides: '优秀销冠的真实成交聊天记录、客户高频异议或录音转写文本',
-      dataScopeSummary: '默认参考「销售与回访话术」「品牌与产品服务」知识库',
-      boundarySummary: '提炼出的话术会交由您审阅后再决定是否保存为门店私有技能',
-    },
   },
   {
     agentCode: 'multi_store_brain',
@@ -317,11 +270,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['acquisition'],
-    profileGuide: {
-      userProvides: '各门店经营报表、对比周期或重点关注的转化指标',
-      dataScopeSummary: '默认参考「门店经营与复盘指标」知识库与门店数据系统',
-      boundarySummary: '专注数据分析与复盘建议，不直接修改门店业务配置或对外发消息',
-    },
   },
   {
     agentCode: 'legal',
@@ -346,11 +294,6 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['acquisition'],
-    profileGuide: {
-      userProvides: '待发布的推广文案、活动细则或需要初审的合作合同文件',
-      dataScopeSummary: '默认参考「合规与合同条款」知识库，无需连接外部系统',
-      boundarySummary: '仅提供合规风控与改写建议，重大合同决策仍建议由执业律师复核',
-    },
   },
 ];
 
@@ -404,7 +347,6 @@ export async function seedOfficialAgentPresets(
         featuredSkillCodes: spec.featuredSkillCodes,
         connectorPolicy: spec.connectorPolicy,
         kbPolicy: spec.kbPolicy,
-        profileGuide: spec.profileGuide,
         delegateTargetCodes: spec.delegateTargetCodes,
         handoffTargetCodes: spec.handoffTargetCodes,
         boundSkillCodes: spec.boundSkillCodes,

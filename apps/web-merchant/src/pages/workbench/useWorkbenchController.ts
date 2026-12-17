@@ -46,6 +46,7 @@ import {
 } from './workbench-sse-reducer';
 
 interface ComposerDraft {
+  readonly suggested?: { code: string; text: string } | undefined;
   readonly text: string;
   readonly skills: readonly AgentSkillItemDto[];
   readonly attachments: readonly UploadedAttachmentItem[];
@@ -498,7 +499,12 @@ export function useWorkbenchController(opts: {
             [...base.skills],
           )
         : base.skills;
-      const next: ComposerDraft = { ...base, text: prompt, skills: nextSkills };
+      // 试用只填充空白或尚未编辑的示例，保留用户手写内容及附件。
+      const mayPrefill = !base.text.trim() || base.suggested?.text === base.text;
+      const next: ComposerDraft = {
+        ...base, text: mayPrefill ? prompt : base.text, skills: nextSkills,
+        suggested: mayPrefill && skillCodes?.length === 1 && skillCodes[0] ? { code: skillCodes[0], text: prompt } : undefined,
+      };
       draftsRef.current.set('__new__', next);
       setDraft(next);
     },

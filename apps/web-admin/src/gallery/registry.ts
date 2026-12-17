@@ -178,6 +178,7 @@ export const covers: readonly string[] = [
   'RangeSlider',
   'TextLineDiff',
   'AgentDossierModal',
+  'SkillPreparationEditor',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

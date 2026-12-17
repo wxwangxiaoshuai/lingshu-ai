@@ -1,3 +1,5 @@
+import { SkillPreparationSchema, type SkillPreparation } from '@lingshu/shared';
+import { SkillPreparationEditor } from '@lingshu/ui';
 import {
   MERCHANT_VISIBLE_SKILL_CATEGORIES,
   SKILL_CATEGORY_LABELS,
@@ -48,6 +50,9 @@ export function TenantSkillModal({
   onSaved,
   onJumpConnector,
 }: TenantSkillModalProps) {
+  const [preparation, setPreparation] = useState<SkillPreparation>({});
+  const [sampleOutputTitle, setSampleOutputTitle] = useState('');
+  const [sampleOutputContent, setSampleOutputContent] = useState('');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<MerchantSkillCategory>('general');
   const [icon, setIcon] = useState('document');
@@ -67,6 +72,9 @@ export function TenantSkillModal({
 
   useEffect(() => {
     if (!open) return;
+    setPreparation(editingSkill?.preparation ?? {});
+    setSampleOutputTitle(editingSkill?.sampleOutputTitle ?? '');
+    setSampleOutputContent(editingSkill?.sampleOutputContent ?? '');
     setIcon(editingSkill?.icon ?? 'document');
     setIconBusy(false);
     setErrorMsg(null);
@@ -125,16 +133,25 @@ export function TenantSkillModal({
       setErrorMsg('请完整填写技能名称、触发场景与操作指令。');
       return;
     }
+    const parsed = SkillPreparationSchema.safeParse(preparation);
+    if (!parsed.success) {
+      setErrorMsg(parsed.error.issues[0]?.message ?? '请检查任务准备信息');
+      return;
+    }
     setSaving(true);
     setErrorMsg(null);
     try {
       if (editingSkill) {
         await merchantAgentApi.updateSkill(editingSkill.id, {
+          expectedUpdatedAt: editingSkill.updatedAt,
           category,
           title: title.trim(),
           icon,
           summary: summary.trim(),
           content: content.trim(),
+          preparation: parsed.data,
+          sampleOutputTitle: sampleOutputTitle.trim() || null,
+          sampleOutputContent: sampleOutputContent.trim() || null,
           requiredConnectors: selectedSlugs,
           assignedAgentCodes,
           pinnedAgentCodes,
@@ -149,6 +166,9 @@ export function TenantSkillModal({
           icon,
           summary: summary.trim(),
           content: content.trim(),
+          preparation: parsed.data,
+          sampleOutputTitle: sampleOutputTitle.trim() || null,
+          sampleOutputContent: sampleOutputContent.trim() || null,
           requiredConnectors: selectedSlugs,
           assignedAgentCodes,
           pinnedAgentCodes,
@@ -211,17 +231,6 @@ export function TenantSkillModal({
           </FormField>
         </div>
 
-        <FormField id="tenant-skill-summary" label="触发场景">
-          {(control) => (
-            <TextInput
-              {...control}
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="例如：当老板询问活动转化效果或核销数据时使用"
-            />
-          )}
-        </FormField>
-
         <FormField id="tenant-skill-content" label="自然语言操作指令">
           {(control) => (
             <Textarea
@@ -234,6 +243,23 @@ export function TenantSkillModal({
           )}
         </FormField>
 
+        <FormField id="tenant-skill-summary" label="触发场景">
+          {(control) => (
+            <TextInput
+              {...control}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="例如：当老板询问活动转化效果或核销数据时使用"
+            />
+          )}
+        </FormField>
+
+        <TextInput aria-label="交付样例标题" placeholder="交付样例标题…" maxLength={120} value={sampleOutputTitle}
+          onChange={e => setSampleOutputTitle(e.target.value)} />
+        <Textarea aria-label="交付样例正文（Markdown）" placeholder="用 Markdown 填写交付样例…" maxLength={4000} value={sampleOutputContent}
+          onChange={e => setSampleOutputContent(e.target.value)} />
+        <SkillPreparationEditor value={preparation} onChange={setPreparation} sample={sampleOutputContent}
+          title={sampleOutputTitle} />
         {specialistPresets.length > 0 ? (
           <FormField
             label="归属数字员工与常用招式置顶（可选）"

@@ -9,7 +9,6 @@ import {
   type AgentPresetId,
   type AgentPresetStatus,
   type AgentPresetVersionId,
-  type AgentProfileGuide,
   type AgentRoleCategory,
   type AgentWorkspaceEntry,
   type HarnessRunPolicyInput,
@@ -49,7 +48,6 @@ export interface CreateAgentPresetVersionInput {
   readonly featuredSkillCodes?: readonly string[] | null;
   readonly connectorPolicy?: AgentConnectorPolicy;
   readonly kbPolicy?: AgentKbPolicy;
-  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
@@ -71,7 +69,6 @@ export interface UpdateDraftVersionInput {
   readonly featuredSkillCodes?: readonly string[] | null;
   readonly connectorPolicy?: AgentConnectorPolicy;
   readonly kbPolicy?: AgentKbPolicy;
-  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
@@ -265,7 +262,6 @@ export const agentPresetRepository = {
               : null,
         connectorPolicy: input.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
         kbPolicy: input.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
-        profileGuide: input.profileGuide ?? null,
         delegateTargetCodes:
           input.delegateTargetCodes === undefined
             ? null
@@ -356,9 +352,6 @@ export const agentPresetRepository = {
         recommendedBizScopes: [...input.kbPolicy.recommendedBizScopes],
         recommendedPlatformKbIds: [...input.kbPolicy.recommendedPlatformKbIds],
       };
-    }
-    if (input.profileGuide !== undefined) {
-      setValues.profileGuide = input.profileGuide ? { ...input.profileGuide } : null;
     }
     if (input.delegateTargetCodes !== undefined) {
       setValues.delegateTargetCodes = input.delegateTargetCodes ? [...input.delegateTargetCodes] : null;

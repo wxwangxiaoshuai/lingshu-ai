@@ -1,8 +1,9 @@
 import { CollaborationSpecimen } from './CollaborationSpecimen';
-import type { A2UIV1Message, SurfaceId } from '@lingshu/shared';
+import type { SkillPreparation, A2UIV1Message, SurfaceId } from '@lingshu/shared';
 import {
   A2UISurfaceRenderer,
   AssetIcon,
+  SkillPreparationEditor,
   AssetIconPicker,
   TopBanner,
   AgentCollabStage,
@@ -129,6 +130,7 @@ const STANDALONE_ADAPTER: LiquidActionHostAdapter = {
 
 /** 数字员工机甲体系与跨 Agent 原生对话视图样张 */
 export function AiTeamSection() {
+  const [guide, setGuide] = useState<SkillPreparation>({});
   const [assetIcon, setAssetIcon] = useState('document');
   const [reading, setReading] = useState(false);
   const [canvasMode, setCanvasMode] = useState<'empty' | 'active' | 'readonly'>('active');
@@ -355,6 +357,10 @@ export function AiTeamSection() {
             },
           ]}
         />
+      </Specimen>
+      <Specimen label="技能交付与任务准备">
+        <SkillPreparationEditor value={guide} onChange={setGuide} title="合同初审"
+          sample={'### 核对范围\n**授权期限**需补充。'} />
       </Specimen>
     </Section>
   );

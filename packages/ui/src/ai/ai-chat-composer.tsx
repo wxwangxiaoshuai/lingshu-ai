@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { SkillCapsule, type SkillChoice } from './skill-capsule.js';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
 
@@ -25,6 +26,8 @@ export interface AiChatComposerCapsule {
   readonly hint?: string;
   /** 本地录音试听地址（存在时展示播放/暂停微控件） */
   readonly audioPreviewUrl?: string;
+  readonly skillIcon?: string | null | undefined;
+  readonly choices?: readonly SkillChoice[];
   readonly onRemove: () => void;
 }
 
@@ -216,6 +219,9 @@ export function AiChatComposer({
       {capsules && capsules.length > 0 ? (
         <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
           {capsules.map((cap) => {
+            if (cap.kind === 'skill' && cap.choices) {
+              return <SkillCapsule key={cap.id} label={cap.label} icon={cap.skillIcon} choices={cap.choices} remove={cap.onRemove} />;
+            }
             const meta = CAPSULE_META[cap.kind];
             const CapIcon = meta.icon;
             const isDanger = cap.tone === 'danger';

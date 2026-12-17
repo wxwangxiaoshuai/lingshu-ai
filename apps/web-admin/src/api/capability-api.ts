@@ -1,3 +1,4 @@
+import type { SkillPreparation } from '@lingshu/shared';
 import type {
   AdminConnectorReferenceCheckDto,
   AdminSkillReferenceCheckDto,
@@ -12,7 +13,6 @@ import type {
   AgentPresetListItem,
   AgentPresetStatus,
   AgentPresetVersionDto,
-  AgentProfileGuide,
   AgentRoleCategory,
   AgentSessionDetailDto,
   AgentSkillScope,
@@ -77,6 +77,7 @@ export interface AdminSkillDto {
   readonly sampleOutputTitle?: string | null;
   readonly sampleOutputContent?: string | null;
   readonly starterPrompt?: string | null;
+  readonly preparation?: SkillPreparation | null | undefined;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
   readonly enabled: boolean;
@@ -150,7 +151,6 @@ export const adminCapabilityApi = {
       readonly featuredSkillCodes?: readonly string[] | null;
       readonly connectorPolicy?: AgentConnectorPolicy;
       readonly kbPolicy?: AgentKbPolicy;
-      readonly profileGuide?: AgentProfileGuide | null;
       readonly delegateTargetCodes?: readonly string[] | null;
       readonly handoffTargetCodes?: readonly string[] | null;
       readonly boundSkillCodes?: readonly string[] | null;
@@ -177,7 +177,6 @@ export const adminCapabilityApi = {
       readonly featuredSkillCodes?: readonly string[] | null;
       readonly connectorPolicy?: AgentConnectorPolicy;
       readonly kbPolicy?: AgentKbPolicy;
-      readonly profileGuide?: AgentProfileGuide | null;
       readonly delegateTargetCodes?: readonly string[] | null;
       readonly handoffTargetCodes?: readonly string[] | null;
       readonly boundSkillCodes?: readonly string[] | null;
@@ -446,6 +445,7 @@ export const adminCapabilityApi = {
     readonly sampleOutputTitle?: string | null;
     readonly sampleOutputContent?: string | null;
     readonly starterPrompt?: string | null;
+    readonly preparation?: SkillPreparation | null | undefined;
     readonly requiredConnectors?: readonly string[];
     readonly requiredTools?: readonly string[];
     readonly enabled?: boolean;
@@ -468,6 +468,8 @@ export const adminCapabilityApi = {
       readonly starterPrompt?: string | null;
       readonly category?: SkillCategory;
       readonly industryCode?: string | null;
+      readonly expectedUpdatedAt?: string | undefined;
+      readonly preparation?: SkillPreparation | null | undefined;
       readonly requiredConnectors?: readonly string[];
       readonly requiredTools?: readonly string[];
       readonly enabled?: boolean;

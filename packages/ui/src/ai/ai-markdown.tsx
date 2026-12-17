@@ -138,7 +138,7 @@ function parseMarkdownBlocks(text: string): MarkdownBlock[] {
 }
 
 /** 行内渲染：支持 **加粗**、*斜体*、~~删除线~~、`行内代码` 与安全 https? 链接 */
-function renderInline(text: string): ReactNode[] {
+function renderInline(text: string, allowLinks: boolean): ReactNode[] {
   const parts: ReactNode[] = [];
   const regex = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*[^*\s][^*]*\*)/g;
   let lastIndex = 0;
@@ -173,7 +173,7 @@ function renderInline(text: string): ReactNode[] {
       );
     } else if (token.startsWith('[')) {
       const m = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(token);
-      if (m) {
+      if (m && allowLinks) {
         parts.push(
           <a
             key={keyIdx++}
@@ -246,12 +246,13 @@ function isNumericColumn(rows: readonly (readonly string[])[], index: number): b
 
 export interface AiMarkdownProps {
   readonly content: string;
+  readonly allowLinks?: boolean;
   readonly streaming?: boolean;
   readonly className?: string;
 }
 
 /** 灵枢 AI 流式 GFM Markdown 安全渲染器（表格、引用、分割线、围栏代码复制、有序/无序列表与行内样式） */
-export function AiMarkdown({ content, streaming = false, className }: AiMarkdownProps) {
+export function AiMarkdown({ content, allowLinks = true, streaming = false, className }: AiMarkdownProps) {
   const blocks = parseMarkdownBlocks(content);
 
   return (
@@ -271,7 +272,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
                   block.level <= 2 ? 'text-section' : 'text-body',
                 )}
               >
-                {renderInline(block.content)}
+                {renderInline(block.content, allowLinks)}
               </p>
             );
           case 'blockquote':
@@ -281,7 +282,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
                 className="workbench-md-quote space-y-1 px-3.5 py-2.5 text-label"
               >
                 {block.lines.map((l, j) => (
-                  <p key={j} className="whitespace-pre-wrap">{renderInline(l)}</p>
+                  <p key={j} className="whitespace-pre-wrap">{renderInline(l, allowLinks)}</p>
                 ))}
               </blockquote>
             );
@@ -289,7 +290,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
             return (
               <ul key={idx} className="workbench-md-list list-disc space-y-1 pl-6">
                 {block.items.map((item, j) => (
-                  <li key={j}>{renderInline(item)}</li>
+                  <li key={j}>{renderInline(item, allowLinks)}</li>
                 ))}
               </ul>
             );
@@ -297,7 +298,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
             return (
               <ol key={idx} className="workbench-md-list list-decimal space-y-1 pl-6">
                 {block.items.map((item, j) => (
-                  <li key={j}>{renderInline(item)}</li>
+                  <li key={j}>{renderInline(item, allowLinks)}</li>
                 ))}
               </ol>
             );
@@ -316,7 +317,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
                             isNumericColumn(block.rows, j) && 'text-right',
                           )}
                         >
-                          {renderInline(h)}
+                          {renderInline(h, allowLinks)}
                         </th>
                       ))}
                     </tr>
@@ -333,7 +334,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
                               isNumericColumn(block.rows, cIdx) && 'text-right',
                             )}
                           >
-                            {renderInline(row[cIdx] ?? '')}
+                            {renderInline(row[cIdx] ?? '', allowLinks)}
                           </td>
                         ))}
                       </tr>
@@ -345,7 +346,7 @@ export function AiMarkdown({ content, streaming = false, className }: AiMarkdown
           case 'paragraph':
             return (
               <p key={idx} className="whitespace-pre-wrap">
-                {renderInline(block.content)}
+                {renderInline(block.content, allowLinks)}
               </p>
             );
         }

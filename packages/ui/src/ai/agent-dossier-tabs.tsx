@@ -1,3 +1,5 @@
+import { preparationLabels } from '@lingshu/shared';
+import { SkillSample } from './skill-preparation-editor.js';
 import type {
   AgentDossierDto,
   DossierConnectorItemDto,
@@ -5,7 +7,7 @@ import type {
   FeaturedSkillCardDto,
 } from '@lingshu/shared';
 import {
-  ArrowRight,
+
   BookOpen,
   CheckCircle2,
   ChevronRight,
@@ -19,6 +21,7 @@ import { useId } from 'react';
 import { Button } from '../button.js';
 import { Checkbox } from '../checkbox.js';
 import { Divider, Heading, Surface, Text } from '../primitives.js';
+import { AgentAvatar } from './agent-avatar.js';
 import { Tag } from '../tag.js';
 import { cn } from '../utils/cn.js';
 
@@ -35,17 +38,11 @@ export function DossierCapabilitiesTab({
   const skills = dossier.tab1_capabilities.featuredSkills;
   const clampedIndex = skills.length > 0 ? Math.min(selectedIndex, skills.length - 1) : 0;
   const activeSkill: FeaturedSkillCardDto | undefined = skills[clampedIndex] ?? skills[0];
-  const guide = dossier.tab1_capabilities.profileGuide;
+  const guide = activeSkill?.guide;
 
   const sampleText =
-    activeSkill?.sampleOutputContent ||
     activeSkill?.summary ||
     '该招式将结合您的门店资料与当次要求，为您生成可直接审核使用的业务成果。';
-  const sampleParagraphs = sampleText
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
   return (
     <div className="space-y-4">
       <div>
@@ -54,7 +51,7 @@ export function DossierCapabilitiesTab({
             常用招式与交付示例
           </Heading>
           <Text size="label" tone="muted">
-            点击左侧招式预览交付样张
+            点击左侧招式预览交付样例
           </Text>
         </div>
         {skills.length === 0 ? (
@@ -69,7 +66,7 @@ export function DossierCapabilitiesTab({
               role="tablist"
               aria-label="精选招式列表"
               aria-orientation="vertical"
-              className="flex flex-col gap-1.5 md:col-span-5"
+              className="flex flex-col gap-1.5 md:col-span-4"
               onKeyDown={(e) => {
                 let next: number | null = null;
                 if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = (selectedIndex + 1) % skills.length;
@@ -101,8 +98,8 @@ export function DossierCapabilitiesTab({
                     className={cn(
                       'h-auto w-full flex-col items-start justify-start gap-1 rounded-md border px-3 py-2.5 text-left whitespace-normal transition-colors',
                       isSelected
-                        ? 'border-brand/55 bg-surface-selected'
-                        : 'border-hairline bg-surface hover:border-outline hover:bg-workspace/60',
+                        ? 'border-transparent bg-surface-selected'
+                        : 'border-transparent bg-surface hover:bg-workspace/60',
                     )}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
@@ -141,7 +138,7 @@ export function DossierCapabilitiesTab({
               border="hairline"
               radius="lg"
               padding="none"
-              className="md:col-span-7 flex flex-col overflow-hidden"
+              className="md:col-span-8 flex flex-col overflow-hidden"
             >
               <div className="flex items-center justify-between gap-2 border-b border-hairline bg-workspace/65 px-4 py-2.5">
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -150,53 +147,37 @@ export function DossierCapabilitiesTab({
                     {activeSkill?.sampleOutputTitle || activeSkill?.title || '交付示例'}
                   </Text>
                 </div>
-                <Tag tone="blue" className="shrink-0">交付样张</Tag>
+                <Tag tone="blue" className="shrink-0">交付样例</Tag>
               </div>
-              <div className="max-h-56 flex-1 space-y-2 overflow-y-auto px-4 py-3">
-                {sampleParagraphs.map((line, i) => (
-                  <Text key={i} as="p" size="body" className="leading-relaxed">
-                    {line}
-                  </Text>
-                ))}
+              <div className="max-h-72 flex-1 space-y-2 overflow-y-auto px-4 py-3">
+                {activeSkill?.sampleOutputContent?.trim()
+                  ? <SkillSample content={activeSkill.sampleOutputContent} />
+                  : <Text as="p" size="body" className="whitespace-pre-wrap break-words">{sampleText}</Text>}
               </div>
             </Surface>
           </div>
         )}
       </div>
 
-      {guide && (guide.userProvides || guide.dataScopeSummary || guide.boundarySummary) ? (
+      {guide && Object.values(guide).some(Boolean) ? (
         <div className="space-y-2 pt-1">
           <Heading level={4} size="section">
             开始前需要什么
           </Heading>
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-            {guide.userProvides ? (
-              <Surface tone="plain" border="hairline" radius="md" padding="sm" className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <ClipboardList className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
-                  <Text as="div" size="label" weight="medium" tone="muted">您需要提供</Text>
-                </div>
-                <Text as="p" size="label" className="leading-relaxed">{guide.userProvides}</Text>
-              </Surface>
-            ) : null}
-            {guide.dataScopeSummary ? (
-              <Surface tone="plain" border="hairline" radius="md" padding="sm" className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <BookOpen className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
-                  <Text as="div" size="label" weight="medium" tone="muted">会参考的资料</Text>
-                </div>
-                <Text as="p" size="label" className="leading-relaxed">{guide.dataScopeSummary}</Text>
-              </Surface>
-            ) : null}
-            {guide.boundarySummary ? (
-              <Surface tone="plain" border="hairline" radius="md" padding="sm" className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
-                  <Text as="div" size="label" weight="medium" tone="muted">安全与审批边界</Text>
-                </div>
-                <Text as="p" size="label" className="leading-relaxed">{guide.boundarySummary}</Text>
-              </Surface>
-            ) : null}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-none md:grid-flow-col md:auto-cols-fr md:divide-x md:divide-hairline">
+            {(['userProvides', 'dataScopeSummary', 'boundarySummary'] as const).map(key => {
+              if (!guide[key]) return null;
+              const Icon = { userProvides: ClipboardList, dataScopeSummary: BookOpen, boundarySummary: ShieldCheck }[key];
+              return (
+                <Surface key={key} tone="plain" padding="sm" className="min-w-0 space-y-1.5 break-words">
+                  <div className="flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5 text-brand shrink-0" aria-hidden="true" />
+                    <Text as="div" size="label" weight="medium" tone="muted">{preparationLabels[key]}</Text>
+                  </div>
+                  <Text as="p" size="label" className="whitespace-pre-wrap leading-relaxed">{guide[key]}</Text>
+                </Surface>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -380,27 +361,22 @@ export function DossierCollaborationTab({ dossier }: { readonly dossier: AgentDo
   return (
     <div className="space-y-4">
       <Text as="p" size="body" tone="muted">{summary}</Text>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {steps.map((step, idx) => (
-          <Surface
-            key={`${step.stepOrder}-${step.agentCode}`}
-            tone="plain"
-            border="hairline"
-            radius="md"
-            padding="md"
-            className="space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <Tag tone="blue">第 {step.stepOrder} 步 · {step.roleLabel}</Tag>
-              {idx < steps.length - 1 ? (
-                <ArrowRight className="h-3.5 w-3.5 text-content-muted hidden md:block" aria-hidden="true" />
-              ) : null}
+      <ol className="ml-4 border-l border-dashed border-brand/30 pl-7">
+        {steps.map(step => (
+          <li key={step.stepOrder} className="relative flex items-center gap-3 border-b border-hairline py-4 last:border-0">
+            <span className="absolute -left-11 flex size-8 items-center justify-center rounded-full bg-brand-subtle text-label font-semibold text-brand-action">
+              {step.stepOrder}
+            </span>
+            <AgentAvatar roleCode={step.agentCode} size="md" />
+            <div className="min-w-0 space-y-1">
+              <Text size="label" tone="muted">{step.roleLabel}</Text>
+              <Heading level={4} size="section">{step.agentName}</Heading>
+              <Text as="p" size="body" tone="muted">{step.description}</Text>
             </div>
-            <Heading level={4} size="section">{step.agentName}</Heading>
-            <Text as="p" size="label" tone="muted" className="leading-relaxed">{step.description}</Text>
-          </Surface>
+          </li>
         ))}
-      </div>
+      </ol>
+      {!steps.length && <Text as="p" size="body" tone="muted">总管家会根据任务安排协作。</Text>}
     </div>
   );
 }

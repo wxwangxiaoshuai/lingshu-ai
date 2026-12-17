@@ -1,3 +1,4 @@
+import { MerchantApiError } from '../../api-client.js';
 import {
   AGENT_ROLE_CATEGORY_LABELS,
   MERCHANT_FILTERABLE_AGENT_ROLE_CATEGORIES,
@@ -23,7 +24,7 @@ import {
   toast,
 } from '@lingshu/ui';
 import { Bot } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
 import { resolveTeamCardAction } from './team-card-rules';
@@ -62,21 +63,29 @@ export function AgentsPresetsTab({
   } | null>(null);
   const [revokingBusy, setRevokingBusy] = useState(false);
 
+  const currentAgent = useRef('');
+  const generation = useRef(0);
   const loadDossier = useCallback(async (agentCode: string) => {
+    if (currentAgent.current !== agentCode) return;
+    const request = ++generation.current;
     setDossierLoading(true);
     setDossierError(null);
     try {
       const data = await merchantAgentApi.getPresetDossier(agentCode);
-      setDossier(data);
+      if (request === generation.current) setDossier(data);
     } catch (err) {
-      setDossierError(err instanceof Error ? err.message : '加载数字员工职业档案失败');
+      if (request !== generation.current) return;
+      const message = err instanceof Error ? err.message : '加载数字员工职业档案失败';
+      setDossierError(err instanceof MerchantApiError && err.httpStatus === 429
+        ? '查看档案过于频繁，请稍后重新加载。' : message);
     } finally {
-      setDossierLoading(false);
+      if (request === generation.current) setDossierLoading(false);
     }
   }, []);
 
   const openDossier = useCallback(
     (agentCode: string) => {
+      currentAgent.current = agentCode;
       setDossierAgentCode(agentCode);
       setDossier(null);
       setDossierOpen(true);

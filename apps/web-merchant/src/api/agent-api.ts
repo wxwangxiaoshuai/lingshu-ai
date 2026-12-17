@@ -1,3 +1,4 @@
+import type { SkillPreparation } from '@lingshu/shared';
 import type {
   A2UIUserAction,
   AgentCapabilitiesDto,
@@ -32,6 +33,7 @@ import type {
 import { merchantFetch } from '../api-client';
 
 export interface AgentSkillItemDto {
+  readonly updatedAt?: string;
   readonly id: string;
   readonly skillCode: string;
   readonly scope: AgentSkillScope;
@@ -40,6 +42,9 @@ export interface AgentSkillItemDto {
   readonly icon?: string | null;
   readonly summary: string;
   readonly content?: string;
+  readonly preparation?: SkillPreparation | null;
+  readonly sampleOutputTitle?: string | null;
+  readonly sampleOutputContent?: string | null;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
   readonly assignedAgentCodes?: readonly string[];
@@ -365,6 +370,9 @@ export const merchantAgentApi = {
     readonly icon?: string | null;
     readonly summary: string;
     readonly content: string;
+    readonly preparation?: SkillPreparation | null;
+    readonly sampleOutputTitle?: string | null;
+    readonly sampleOutputContent?: string | null;
     readonly requiredConnectors?: readonly string[];
     readonly requiredTools?: readonly string[];
     readonly assignedAgentCodes?: readonly string[];
@@ -386,6 +394,10 @@ export const merchantAgentApi = {
       readonly icon?: string | null;
       readonly summary?: string;
       readonly content?: string;
+      readonly expectedUpdatedAt?: string | undefined;
+      readonly preparation?: SkillPreparation | null;
+      readonly sampleOutputTitle?: string | null;
+      readonly sampleOutputContent?: string | null;
       readonly requiredConnectors?: readonly string[];
       readonly requiredTools?: readonly string[];
       readonly assignedAgentCodes?: readonly string[];

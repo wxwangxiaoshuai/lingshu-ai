@@ -958,7 +958,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       ],
     });
 
-    expect(await screen.findByText('/小红书种草笔记')).toBeTruthy();
+    expect(await screen.findByText('小红书种草笔记')).toBeTruthy();
     expect(createSessionSpy).not.toHaveBeenCalled();
   });
 });

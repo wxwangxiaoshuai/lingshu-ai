@@ -6,7 +6,6 @@ import {
   type AgentConnectorPolicy,
   type AgentKbPolicy,
   type AgentPresetVersionDto,
-  type AgentProfileGuide,
   type HarnessRunPolicyInput,
   type HitlLevel,
 } from '@lingshu/shared';
@@ -19,7 +18,6 @@ export interface EditableVersionFormState {
   readonly featuredSkillCodes: readonly string[] | null;
   readonly connectorPolicy: AgentConnectorPolicy;
   readonly kbPolicy: AgentKbPolicy;
-  readonly profileGuide: AgentProfileGuide | null;
   readonly delegateTargetCodes: readonly string[] | null;
   readonly handoffTargetCodes: readonly string[] | null;
   readonly boundSkillCodes: readonly string[] | null;
@@ -36,7 +34,6 @@ export function versionToFormState(ver: AgentPresetVersionDto): EditableVersionF
     featuredSkillCodes: ver.featuredSkillCodes ?? null,
     connectorPolicy: ver.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
     kbPolicy: ver.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
-    profileGuide: ver.profileGuide ?? null,
     delegateTargetCodes: ver.delegateTargetCodes ?? null,
     handoffTargetCodes: ver.handoffTargetCodes ?? null,
     boundSkillCodes: ver.boundSkillCodes ?? null,

@@ -184,7 +184,6 @@ export function createAdminAgentTestService(deps: AdminAgentTestServiceDeps) {
         featuredSkillCodes: Array.isArray(verRow.featuredSkillCodes) ? verRow.featuredSkillCodes : null,
         connectorPolicy: verRow.connectorPolicy,
         kbPolicy: verRow.kbPolicy,
-        profileGuide: verRow.profileGuide ?? null,
         delegateTargetCodes: Array.isArray(verRow.delegateTargetCodes) ? verRow.delegateTargetCodes : null,
         handoffTargetCodes: Array.isArray(verRow.handoffTargetCodes) ? verRow.handoffTargetCodes : null,
         boundSkillCodes: Array.isArray(verRow.boundSkillCodes) ? verRow.boundSkillCodes : null,

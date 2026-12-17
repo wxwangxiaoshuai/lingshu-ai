@@ -507,3 +507,4 @@ export { AsyncInboxCapsule, type AsyncInboxCapsuleProps } from './ai/async-inbox
 
 export { DocumentPreview, type PreviewDocument } from './document-preview.js';
 export { formatBytes } from './file-uploader.js';
+export { SkillPreparationEditor } from './ai/skill-preparation-editor.js';

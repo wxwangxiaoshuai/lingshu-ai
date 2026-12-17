@@ -40,3 +40,4 @@ export * from './recovery.js';
 export * from './refund-quote.js';
 export * from './team-member.js';
 export * from './refund-plan.js';
+export * from './skill-preparation.js';

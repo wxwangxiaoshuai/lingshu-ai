@@ -1,3 +1,4 @@
+import { boundFeaturedCodes } from '@lingshu/shared';
 import type { AgentPresetVersionRow, ConnectorRow } from '@lingshu/db';
 import {
   AGENT_KERNEL_INVARIANTS,
@@ -12,7 +13,6 @@ import {
   type AgentInteractionMode,
   type AgentKbPolicy,
   type AgentPresetVersionDto,
-  type AgentProfileGuide,
   type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
@@ -149,7 +149,6 @@ export interface DraftVersionPatchFields {
   readonly featuredSkillCodes?: readonly string[] | null;
   readonly connectorPolicy?: AgentConnectorPolicy;
   readonly kbPolicy?: AgentKbPolicy;
-  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
@@ -181,21 +180,6 @@ function areKbPoliciesEqual(a: AgentKbPolicy, b: AgentKbPolicy): boolean {
     a.mode === b.mode &&
     areStringSetsEqual(a.recommendedBizScopes, b.recommendedBizScopes) &&
     areStringSetsEqual(a.recommendedPlatformKbIds, b.recommendedPlatformKbIds)
-  );
-}
-
-function areProfileGuidesEqual(
-  a: AgentProfileGuide | null | undefined,
-  b: AgentProfileGuide | null | undefined,
-): boolean {
-  const na = a ?? null;
-  const nb = b ?? null;
-  if (na === null && nb === null) return true;
-  if (na === null || nb === null) return false;
-  return (
-    (na.userProvides ?? '') === (nb.userProvides ?? '') &&
-    (na.dataScopeSummary ?? '') === (nb.dataScopeSummary ?? '') &&
-    (na.boundarySummary ?? '') === (nb.boundarySummary ?? '')
   );
 }
 
@@ -248,12 +232,6 @@ export function isPresetVersionConfigEqual(
   ) {
     return false;
   }
-  if (
-    patch.profileGuide !== undefined &&
-    !areProfileGuidesEqual(row.profileGuide, patch.profileGuide)
-  ) {
-    return false;
-  }
   if (patch.changeNote !== undefined && patch.changeNote !== row.changeNote) return false;
   if (patch.allowedTools !== undefined && !areStringSetsEqual(row.allowedTools, patch.allowedTools)) {
     return false;
@@ -303,10 +281,9 @@ export function toAgentPresetVersionDto(row: AgentPresetVersionRow): AgentPreset
     systemPrompt: row.systemPrompt,
     modelProfileKey: row.modelProfileKey,
     allowedTools: Array.isArray(row.allowedTools) ? row.allowedTools : [],
-    featuredSkillCodes: Array.isArray(row.featuredSkillCodes) ? row.featuredSkillCodes : null,
+    featuredSkillCodes: boundFeaturedCodes(row.featuredSkillCodes, row.boundSkillCodes),
     connectorPolicy: row.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
     kbPolicy: row.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
-    profileGuide: row.profileGuide ?? null,
     delegateTargetCodes: Array.isArray(row.delegateTargetCodes) ? row.delegateTargetCodes : null,
     handoffTargetCodes: Array.isArray(row.handoffTargetCodes) ? row.handoffTargetCodes : null,
     boundSkillCodes: Array.isArray(row.boundSkillCodes) ? row.boundSkillCodes : null,

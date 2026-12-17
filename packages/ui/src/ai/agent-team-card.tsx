@@ -101,7 +101,7 @@ export function AgentTeamCard({
         </div>
       ) : null}
       {extra ? <div className="team-member-extra">{extra}</div> : null}
-      <div className="mt-auto flex items-center gap-2 pt-2">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
         {onInspect ? (
           <Button
             type="button"

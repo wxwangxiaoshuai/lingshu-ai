@@ -2,7 +2,6 @@ import { z } from 'zod';
 import type {
   AgentConnectorPolicy,
   AgentKbPolicy,
-  AgentProfileGuide,
   AgentRoleCategory,
 } from './agent-capability-catalog.js';
 import type { HitlLevel } from './hitl-handoff.js';
@@ -163,7 +162,6 @@ export interface AgentPresetDraft {
   readonly featuredSkillCodes?: readonly string[] | null;
   readonly connectorPolicy?: AgentConnectorPolicy;
   readonly kbPolicy?: AgentKbPolicy;
-  readonly profileGuide?: AgentProfileGuide | null;
   readonly delegateTargetCodes?: readonly string[] | null;
   readonly handoffTargetCodes?: readonly string[] | null;
   readonly boundSkillCodes?: readonly string[] | null;
@@ -218,7 +216,6 @@ export interface AgentPresetVersionDto {
   readonly featuredSkillCodes: readonly string[] | null;
   readonly connectorPolicy: AgentConnectorPolicy;
   readonly kbPolicy: AgentKbPolicy;
-  readonly profileGuide: AgentProfileGuide | null;
   readonly delegateTargetCodes: readonly string[] | null;
   readonly handoffTargetCodes: readonly string[] | null;
   readonly boundSkillCodes: readonly string[] | null;
@@ -269,7 +266,6 @@ export interface PresetTestSnapshotDto {
   readonly featuredSkillCodes: readonly string[] | null;
   readonly connectorPolicy: AgentConnectorPolicy;
   readonly kbPolicy: AgentKbPolicy;
-  readonly profileGuide: AgentProfileGuide | null;
   readonly delegateTargetCodes: readonly string[] | null;
   readonly handoffTargetCodes: readonly string[] | null;
   readonly boundSkillCodes: readonly string[] | null;

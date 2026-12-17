@@ -1,3 +1,4 @@
+import { boundFeaturedCodes } from '@lingshu/shared';
 import {
   AGENT_BUILTIN_TOOL_CATALOG,
   AGENT_CONNECTOR_POLICY_MODE_LABELS,
@@ -139,16 +140,11 @@ export function VersionOrchestrationTab({
     const current = form.boundSkillCodes ?? [];
     const next = checked ? [...new Set([...current, skillCode])] : current.filter((c) => c !== skillCode);
     const nextBound = next.length > 0 ? next : null;
-    // 取消绑定且仍处于白名单模式时，同步移出精选招式，避免出现未绑定却展示的“幽灵精选”
-    const nextFeatured =
-      !checked && nextBound !== null && form.featuredSkillCodes
-        ? form.featuredSkillCodes.filter((c) => c !== skillCode)
-        : form.featuredSkillCodes;
     onFormChange(
       {
         ...form,
         boundSkillCodes: nextBound,
-        featuredSkillCodes: nextFeatured && nextFeatured.length > 0 ? nextFeatured : null,
+        featuredSkillCodes: boundFeaturedCodes(form.featuredSkillCodes, nextBound),
       },
       'IMMEDIATE',
     );
@@ -564,7 +560,7 @@ export function VersionOrchestrationTab({
               };
 
               const toggleFeaturedSkill = (code: string, checked: boolean) => {
-                const current = form.featuredSkillCodes ?? [];
+                const current = boundFeaturedCodes(form.featuredSkillCodes, form.boundSkillCodes) ?? [];
                 const next = checked
                   ? Array.from(new Set([...current, code])).slice(0, 4)
                   : current.filter((c) => c !== code);
@@ -682,7 +678,7 @@ export function VersionOrchestrationTab({
                     const candidateSkills = hasExplicitBound
                       ? nonSystemSkills.filter((sk) => boundCodes.includes(sk.skillCode))
                       : nonSystemSkills;
-                    const featuredCodes = form.featuredSkillCodes ?? [];
+                    const featuredCodes = boundFeaturedCodes(form.featuredSkillCodes, form.boundSkillCodes) ?? [];
                     if (candidateSkills.length === 0) return null;
                     return (
                       <FormField
@@ -713,69 +709,6 @@ export function VersionOrchestrationTab({
                       </FormField>
                     );
                   })() : null}
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <FormField label="开始前需要什么 · 商家提供">
-                      {(control) => (
-                        <TextInput
-                          {...control}
-                          disabled={!isEditable}
-                          maxLength={200}
-                          value={form.profileGuide?.userProvides ?? ''}
-                          placeholder="例如：门店卖点、活动时间与目标客群"
-                          onChange={(e) =>
-                            onFormChange(
-                              {
-                                ...form,
-                                profileGuide: { ...form.profileGuide, userProvides: e.target.value },
-                              },
-                              'DEBOUNCED',
-                            )
-                          }
-                        />
-                      )}
-                    </FormField>
-                    <FormField label="开始前需要什么 · 参考资料">
-                      {(control) => (
-                        <TextInput
-                          {...control}
-                          disabled={!isEditable}
-                          maxLength={200}
-                          value={form.profileGuide?.dataScopeSummary ?? ''}
-                          placeholder="例如：品牌产品手册、活动营销素材库"
-                          onChange={(e) =>
-                            onFormChange(
-                              {
-                                ...form,
-                                profileGuide: { ...form.profileGuide, dataScopeSummary: e.target.value },
-                              },
-                              'DEBOUNCED',
-                            )
-                          }
-                        />
-                      )}
-                    </FormField>
-                    <FormField label="开始前需要什么 · 安全边界">
-                      {(control) => (
-                        <TextInput
-                          {...control}
-                          disabled={!isEditable}
-                          maxLength={200}
-                          value={form.profileGuide?.boundarySummary ?? ''}
-                          placeholder="例如：对外发布与群发动作均需老板确认"
-                          onChange={(e) =>
-                            onFormChange(
-                              {
-                                ...form,
-                                profileGuide: { ...form.profileGuide, boundarySummary: e.target.value },
-                              },
-                              'DEBOUNCED',
-                            )
-                          }
-                        />
-                      )}
-                    </FormField>
-                  </div>
                 </div>
               );
             })()}

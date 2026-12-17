@@ -55,6 +55,7 @@ export interface WorkbenchComposerProps {
   readonly onRefreshCapabilities?: () => void;
   readonly selectedSkills: readonly AgentSkillItemDto[];
   readonly onAddSkill: (skill: AgentSkillItemDto) => void;
+  readonly onReplaceSkill?: (code: string, next: AgentSkillItemDto) => void;
   readonly onRemoveSkill: (skillCode: string) => void;
   readonly availableSkills: readonly AgentSkillItemDto[];
   /** 技能列表加载失败标志：/ 菜单据此给出可感知空态而非静默不弹 */
@@ -332,7 +333,16 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       : []),
     ...props.selectedSkills.map((s) => ({
       id: `skill_${s.skillCode}`,
-      label: `/${s.title}`,
+      label: s.title,
+      skillIcon: s.icon,
+      choices: props.onReplaceSkill ? props.availableSkills
+        .filter((item) => !props.selectedSkills.some((chosen) => chosen.skillCode === item.skillCode))
+        .map((item) => ({
+          code: item.skillCode,
+          label: item.title,
+          icon: item.icon,
+          select: () => props.onReplaceSkill?.(s.skillCode, item),
+        })) : [],
       kind: 'skill' as const,
       onRemove: () => props.onRemoveSkill(s.skillCode),
     })),
@@ -415,7 +425,9 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           placeholder={
             isSteerMode
               ? '补充要求给当前执行中的任务…'
-              : '描述你想推进的经营目标，输入 / 唤起专业技能…'
+              : props.selectedSkills.length === 1
+                ? `使用「${props.selectedSkills[0]?.title}」，请补充你的具体要求…`
+                : '描述你想推进的经营目标，输入 / 唤起专业技能…'
           }
           value={props.value}
           onChange={props.onChange}

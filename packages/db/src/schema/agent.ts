@@ -1,3 +1,4 @@
+import type { SkillPreparation } from '@lingshu/shared';
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type {
   AgentAbortTiming,
@@ -7,7 +8,6 @@ import type {
   AgentOutputComplianceMode,
   AgentPresetStatus,
   AgentPresetVersionStatus,
-  AgentProfileGuide,
   AgentRoleCategory,
   AgentRunStatus,
   AgentSessionStatus,
@@ -208,7 +208,6 @@ export const agentPresetVersions = pgTable('agent_preset_versions', {
     .$type<AgentKbPolicy>()
     .notNull()
     .default({ mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] }),
-  profileGuide: jsonb('profile_guide').$type<AgentProfileGuide | null>(),
   delegateTargetCodes: jsonb('delegate_target_codes').$type<string[] | null>(),
   handoffTargetCodes: jsonb('handoff_target_codes').$type<string[] | null>(),
   boundSkillCodes: jsonb('bound_skill_codes').$type<string[] | null>(),
@@ -236,6 +235,7 @@ export const agentSkills = pgTable('agent_skills', {
   title: text('title').notNull(),
   summary: text('summary').notNull(),
   content: text('content').notNull(),
+  preparation: jsonb('preparation').$type<SkillPreparation>(),
   sampleOutputTitle: text('sample_output_title'),
   sampleOutputContent: text('sample_output_content'),
   starterPrompt: text('starter_prompt'),

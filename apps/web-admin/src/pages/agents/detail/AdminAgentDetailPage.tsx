@@ -182,7 +182,6 @@ export function AdminAgentDetailPage() {
         featuredSkillCodes: source?.featuredSkillCodes ?? null,
         connectorPolicy: source?.connectorPolicy ?? { mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] },
         kbPolicy: source?.kbPolicy ?? { mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] },
-        profileGuide: source?.profileGuide ?? null,
         delegateTargetCodes: source?.delegateTargetCodes ?? null,
         handoffTargetCodes: source?.handoffTargetCodes ?? null,
         boundSkillCodes: source?.boundSkillCodes ?? null,

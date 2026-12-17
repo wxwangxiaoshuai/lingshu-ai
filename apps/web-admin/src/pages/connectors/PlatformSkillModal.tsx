@@ -1,3 +1,5 @@
+import { SkillPreparationSchema, type SkillPreparation } from '@lingshu/shared';
+import { SkillPreparationEditor } from '@lingshu/ui';
 import { AssetIconPicker } from '@lingshu/ui';
 import {
   SKILL_CATEGORIES,
@@ -46,6 +48,7 @@ export function PlatformSkillModal({
   const [industryCode, setIndustryCode] = useState<TenantIndustry>('local_food');
   const [skillCode, setSkillCode] = useState('');
   const [category, setCategory] = useState<SkillCategory>('general');
+  const [preparation, setPreparation] = useState<SkillPreparation>({});
   const [title, setTitle] = useState('');
   const [icon, setIcon] = useState('document');
   const [iconBusy, setIconBusy] = useState(false);
@@ -61,6 +64,7 @@ export function PlatformSkillModal({
 
   useEffect(() => {
     if (!open) return;
+    setPreparation(editingSkill?.preparation ?? {});
     setIcon(editingSkill?.icon ?? 'document');
     setIconBusy(false);
     setErrorMsg(null);
@@ -120,15 +124,22 @@ export function PlatformSkillModal({
       setErrorMsg('请完整填写技能名称、触发场景与操作指令。');
       return;
     }
+    const parsed = SkillPreparationSchema.safeParse(preparation);
+    if (!parsed.success) {
+      setErrorMsg(parsed.error.issues[0]?.message ?? '请检查任务准备信息');
+      return;
+    }
     setSaving(true);
     setErrorMsg(null);
     try {
       if (editingSkill) {
         await adminCapabilityApi.updateSkill(editingSkill.id, {
+          expectedUpdatedAt: editingSkill.updatedAt,
           title: title.trim(),
           icon,
           summary: summary.trim(),
           content: content.trim(),
+          preparation: parsed.data,
           category,
           sampleOutputTitle: sampleOutputTitle.trim() || null,
           sampleOutputContent: sampleOutputContent.trim() || null,
@@ -148,6 +159,7 @@ export function PlatformSkillModal({
           icon,
           summary: summary.trim(),
           content: content.trim(),
+          preparation: parsed.data,
           sampleOutputTitle: sampleOutputTitle.trim() || null,
           sampleOutputContent: sampleOutputContent.trim() || null,
           starterPrompt: starterPrompt.trim() || null,
@@ -185,6 +197,92 @@ export function PlatformSkillModal({
       <div className="space-y-4">
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormField id="admin-skill-title" label="技能中文名">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="例如：美业客户档案同步"
+              />
+            )}
+          </FormField>
+          <FormField id="admin-skill-code" label="技能英文标识"
+            description={editingSkill ? '已用于技能引用，只读，可复制。' : '留空自动生成，创建后不可修改。'}>
+            {(control) => (
+              <TextInput
+                {...control}
+                readOnly={Boolean(editingSkill)}
+                value={editingSkill?.skillCode ?? skillCode}
+                onChange={(e) => setSkillCode(e.target.value)}
+                placeholder="例如 beauty_crm_sync"
+              />
+            )}
+          </FormField>
+        </div>
+        <FormField id="admin-skill-content" label="操作指令正文">
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={9}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="输入标准化的执行步骤与输出要求…"
+            />
+          )}
+        </FormField>
+        <FormField id="admin-skill-summary" label="触发场景说明">
+          {(control) => (
+            <TextInput
+              {...control}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="一句话说明在什么对话场景下自动唤起"
+            />
+          )}
+        </FormField>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FormField id="admin-skill-sample-title" label="交付样例标题">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={sampleOutputTitle}
+                onChange={(e) => setSampleOutputTitle(e.target.value)}
+                placeholder="例如：周末焕肤活动小红书种草笔记示例"
+              />
+            )}
+          </FormField>
+          <FormField id="admin-skill-starter-prompt" label="一键试用指令（预填给总管家）">
+            {(control) => (
+              <TextInput
+                {...control}
+                value={starterPrompt}
+                onChange={(e) => setStarterPrompt(e.target.value)}
+                placeholder="例如：请用该招式为本店写一篇周末促销笔记"
+              />
+            )}
+          </FormField>
+        </div>
+
+        <FormField id="admin-skill-sample-content" label="交付样例正文（Markdown）">
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={4}
+              value={sampleOutputContent}
+              onChange={(e) => setSampleOutputContent(e.target.value)}
+              placeholder="粘贴一段真实高质量的业务交付样张，帮助商家老板直观理解效果…"
+            />
+          )}
+        </FormField>
+
+        <SkillPreparationEditor
+          value={preparation} onChange={setPreparation} sample={sampleOutputContent}
+          title={sampleOutputTitle} />
+
+        <Divider />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="技能层级">
             {(control) => (
@@ -234,87 +332,6 @@ export function PlatformSkillModal({
         ) : null}
 
         <AssetIconPicker value={icon} fallback="document" onChange={setIcon} onBusy={setIconBusy} />
-        <FormField id="admin-skill-title" label="技能中文名">
-          {(control) => (
-            <TextInput
-              {...control}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：美业客户档案同步"
-            />
-          )}
-        </FormField>
-
-        {!editingSkill ? (
-          <FormField id="admin-skill-code" label="技能编码（留空自动生成）">
-            {(control) => (
-              <TextInput
-                {...control}
-                value={skillCode}
-                onChange={(e) => setSkillCode(e.target.value)}
-                placeholder="例如：beauty_crm_sync"
-              />
-            )}
-          </FormField>
-        ) : null}
-
-        <FormField id="admin-skill-summary" label="触发场景说明">
-          {(control) => (
-            <TextInput
-              {...control}
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="一句话说明在什么对话场景下自动唤起"
-            />
-          )}
-        </FormField>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField id="admin-skill-sample-title" label="交付示例标题（给老板看）">
-            {(control) => (
-              <TextInput
-                {...control}
-                value={sampleOutputTitle}
-                onChange={(e) => setSampleOutputTitle(e.target.value)}
-                placeholder="例如：周末焕肤活动小红书种草笔记示例"
-              />
-            )}
-          </FormField>
-          <FormField id="admin-skill-starter-prompt" label="一键试用指令（预填给总管家）">
-            {(control) => (
-              <TextInput
-                {...control}
-                value={starterPrompt}
-                onChange={(e) => setStarterPrompt(e.target.value)}
-                placeholder="例如：请用该招式为本店写一篇周末促销笔记"
-              />
-            )}
-          </FormField>
-        </div>
-
-        <FormField id="admin-skill-sample-content" label="交付示例正文（保留换行，展示在档案 Tab 1）">
-          {(control) => (
-            <Textarea
-              {...control}
-              rows={4}
-              value={sampleOutputContent}
-              onChange={(e) => setSampleOutputContent(e.target.value)}
-              placeholder="粘贴一段真实高质量的业务交付样张，帮助商家老板直观理解效果…"
-            />
-          )}
-        </FormField>
-
-        <FormField id="admin-skill-content" label="操作指令正文">
-          {(control) => (
-            <Textarea
-              {...control}
-              rows={5}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="输入标准化的执行步骤与输出要求…"
-            />
-          )}
-        </FormField>
 
         <Divider />
 

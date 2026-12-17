@@ -1,3 +1,4 @@
+import { boundFeaturedCodes } from '@lingshu/shared';
 import { checkAgentAccess, PLAN_CATALOG, type PlanAgentAccessPolicy } from '@lingshu/billing';
 import {
   agentPresetRepository,
@@ -28,7 +29,6 @@ import {
   type AgentKbPolicy,
   type AgentPresetPlanSummary,
   type AgentPresetStatus,
-  type AgentProfileGuide,
   type AgentRoleCategory,
   type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
@@ -270,7 +270,6 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly featuredSkillCodes?: readonly string[] | null;
         readonly connectorPolicy?: AgentConnectorPolicy;
         readonly kbPolicy?: AgentKbPolicy;
-        readonly profileGuide?: AgentProfileGuide | null;
         readonly delegateTargetCodes?: readonly string[] | null;
         readonly handoffTargetCodes?: readonly string[] | null;
         readonly boundSkillCodes?: readonly string[] | null;
@@ -327,10 +326,9 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           systemPrompt: input.systemPrompt,
           modelProfileKey: targetProfileKey,
           allowedTools: input.allowedTools ?? ['read_attachment', 'skill_load'],
-          featuredSkillCodes: input.featuredSkillCodes ?? null,
+          featuredSkillCodes: boundFeaturedCodes(input.featuredSkillCodes, input.boundSkillCodes),
           connectorPolicy: input.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
           kbPolicy: input.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
-          profileGuide: input.profileGuide ?? null,
           delegateTargetCodes: input.delegateTargetCodes ?? null,
           handoffTargetCodes: input.handoffTargetCodes ?? null,
           boundSkillCodes: input.boundSkillCodes ?? null,
@@ -466,7 +464,6 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly featuredSkillCodes?: readonly string[] | null;
         readonly connectorPolicy?: AgentConnectorPolicy;
         readonly kbPolicy?: AgentKbPolicy;
-        readonly profileGuide?: AgentProfileGuide | null;
         readonly delegateTargetCodes?: readonly string[] | null;
         readonly handoffTargetCodes?: readonly string[] | null;
         readonly boundSkillCodes?: readonly string[] | null;
@@ -519,10 +516,9 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           systemPrompt: input.systemPrompt,
           modelProfileKey: targetProfileKey,
           allowedTools: input.allowedTools,
-          featuredSkillCodes: input.featuredSkillCodes ?? null,
+          featuredSkillCodes: boundFeaturedCodes(input.featuredSkillCodes, input.boundSkillCodes),
           connectorPolicy: input.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
           kbPolicy: input.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,
-          profileGuide: input.profileGuide ?? null,
           delegateTargetCodes: input.delegateTargetCodes ?? null,
           handoffTargetCodes: input.handoffTargetCodes ?? null,
           boundSkillCodes: input.boundSkillCodes ?? null,
@@ -547,7 +543,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
       if (input.modelProfileKey !== undefined) {
         await assertChatRoutingReady(input.modelProfileKey, false);
       }
-      const normalizedPatch: DraftVersionPatchFields = {
+      let normalizedPatch: DraftVersionPatchFields = {
         ...input,
         ...(input.harnessPolicy !== undefined
           ? { harnessPolicy: resolveHarnessRunPolicy(input.harnessPolicy) }
@@ -592,6 +588,13 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
             message: '该草稿已被其他管理员更新，请重新加载并核对差异',
             meta: { latestVersion: toAgentPresetVersionDto(row) },
           });
+        }
+        if (input.boundSkillCodes !== undefined || input.featuredSkillCodes !== undefined) {
+          const previous = boundFeaturedCodes(row.featuredSkillCodes, row.boundSkillCodes);
+          normalizedPatch = { ...normalizedPatch, featuredSkillCodes: boundFeaturedCodes(
+            input.featuredSkillCodes === undefined ? previous : input.featuredSkillCodes,
+            input.boundSkillCodes === undefined ? row.boundSkillCodes : input.boundSkillCodes,
+          ) };
         }
         // 值未变化短路径：不递增 configRevision，不改 updated_at，不重置试跑时效
         if (isPresetVersionConfigEqual(row, normalizedPatch)) {
@@ -855,10 +858,9 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
                 systemPrompt: sourceVer.systemPrompt,
                 modelProfileKey: sourceVer.modelProfileKey,
                 allowedTools: sourceVer.allowedTools,
-                featuredSkillCodes: sourceVer.featuredSkillCodes,
+                featuredSkillCodes: boundFeaturedCodes(sourceVer.featuredSkillCodes, sourceVer.boundSkillCodes),
                 connectorPolicy: sourceVer.connectorPolicy,
                 kbPolicy: sourceVer.kbPolicy,
-                profileGuide: sourceVer.profileGuide,
                 delegateTargetCodes: sourceVer.delegateTargetCodes,
                 handoffTargetCodes: sourceVer.handoffTargetCodes,
                 boundSkillCodes: sourceVer.boundSkillCodes,

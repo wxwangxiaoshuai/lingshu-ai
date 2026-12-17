@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 949 | [数字员工任务准备、技能交付与双端体验升级](949-digital-employee-task-readiness/BRIEF.md) | standard | P1 | 承接 950，交付员工三 Tab 精修与资源双视图、四区档案及工作台技能联动，打通结构化任务准备、真实授权与审批提示、Markdown 样例和 AI 辅助配置。 |
 
 ## 进行中
 
@@ -15,6 +14,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 949 | [数字员工任务准备、技能交付与双端体验升级](949-digital-employee-task-readiness/BRIEF.md) | standard | P1 | 承接 950，交付员工三 Tab 精修与资源双视图、四区档案及工作台技能联动，打通结构化任务准备、真实授权与审批提示、Markdown 样例和手动档案配置。 |
 | 950 | [数字员工四元能力闭环与职业档案升级](950-digital-employee-capability-closure-and-dossier/BRIEF.md) | standard | P1 | 落地数字员工×技能×连接器×知识库四元能力模型（D1–D4）与职业档案全链路闭环：交付 `0036_digital_employee_capability_closure.sql` 迁移（零物理外键/全中文注释/FORCE RLS，新增 `tenant_agent_bindings`、结构化 `connector_policy`/`kb_policy`/`featured_skill_codes`/`profile_guide`、技能交付示例与官方库 `industry`/`biz_scope`，并彻底移除旧 `allow_external_connectors`）；在 `@lingshu/shared` 沉淀四组标准分类字典（员工职责/技能 7 类含 `system_ops`/连接器 7 类/知识库 6+1）与 4 Tab 职业档案 DTO SSOT；在 `@lingshu/agent-runtime` 修复 3 项 P0 缺陷（`connectorPolicy` 三方交集、`skill_load` 白名单与 `system_ops` 隔离、`delegate_to_agent` 透传与分岗 `kb_search`）；在 `@lingshu/db`/`@lingshu/kb`/`apps/api` 实现 11 位官方员工差异化框架与轻量真实官方技能幂等 Seed（含 `includeDeleted` 防复活、零假连接器）、总管家全局中枢硬锁定、官方库行业正交隔离与 403 挂载门禁、多店店长保存保留他店私域绑定、置顶 2 席行锁上限及同事务原子防脏清理；在 `@lingshu/ui`、`apps/web-merchant` 与 `apps/web-admin` 升级数字员工团队页（职责筛选/搜索/Top 3 精选招式/机甲自然眨眼微动效）、951 固定视口 4 Tab 职业档案居中 `Modal`（含 `billing.view` 降级与 `prefillSkillCodes` 异步挂载）及双端防脏引用预检弹窗与管理端配置装配台；已通过二轮代码复评（3 P0 + 6 阻断性 P1 及双 UI 门禁 P0/P1 清零）、`pnpm check:constraints`、`pnpm typecheck`（27/27）、双端单测与本地真机 PG + Redis 集成验收（零数据残留）。 |
 | 951 | [弹窗固定视口与内部细滚动](951-modal-stable-viewport/BRIEF.md) | standard | P1 | 按内容规划并固定 Modal 高度，切换内部 Tab 时不再因高度变化抖动；超出部分在弹窗内用细滚动条滚动。画廊已核实锁高弹窗切换页签外壳不变，组件与订单单测及约束门禁通过。 |
 | 952 | [核心业务结果一致性、计费准确性与异常恢复治理](952-business-consistency-and-recovery/BRIEF.md) | standard | P0 | 修复系统审查十项核心一致性与计费治理问题：落地 `0030_recovery_cases.sql`、`0031_connector_write_dispatch.sql`、`0032_refund_quotes.sql`、`0034_subscription_segments_and_refund_plans.sql`、`0035_refund_orders_plan_dispatch.sql` 五项迁移（零物理外键/全中文注释/FORCE RLS）；交付跨多笔订单服务段重排与预约/联合退款引擎（按服务月与季度封顶精确核算、受理暂停拦发分/用分/升级/续费、双支付等齐成功后一次性回收截止后积分并撤段、渠道失败共用恢复顺延订阅终点/活跃积分桶有效期/未到期计划并补发一次、部分成功或回放冲突转 `MANUAL_REVIEW` 同事务登记异常案件）；交付工具明确失败零净扣与写入防重复派发、模型流式中断识别与待结计费隔离、知识库计量冻结免默认过期与超时排队/退役向量自愈、成员撤权与 SSE 实时鉴权复验、企业认证查询失败保留结果（C10）与成员改密短信状态（C11），以及七组+转人工异常对账扫描、复核验证与超时升级可追踪通知（`RecoveryNoticePort`）及管理端异常待办页；已通过多轮代码复评（P0-1、P1-1~P1-4 及联合退款转人工案件全部关闭）、`pnpm check:constraints`（16/16 + UI 规范）、多包构建与 `tsc --noEmit`、前端全量单测（`@lingshu/web-merchant` 135/135、`@lingshu/web-admin` 80/80）及本地真机 PG + Redis 集成验收（零数据残留）。 |

@@ -1,10 +1,11 @@
 import { hasPermission, type ConnectorDto } from '@lingshu/shared';
-import { Button, InlineCallout, PageContainer, PageSkeleton, Tabs, TeamPageFrame, type LibraryLayout } from '@lingshu/ui';
+import { Button, InlineCallout, PageContainer, PageSkeleton, Tabs, TeamPageFrame } from '@lingshu/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { merchantAgentApi, type AgentPresetItemDto, type AgentSkillItemDto } from '../../api/agent-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { useMerchantSession } from '../../session/merchant-session';
+import { useLibraryLayout } from './use-library-layout';
 import { AgentsPresetsTab } from './AgentsPresetsTab';
 import { ConnectorsTab } from './ConnectorsTab';
 import { SkillsLibraryTab } from './SkillsLibraryTab';
@@ -18,7 +19,13 @@ function parseTab(raw: string | null): AgentsTabKey {
 
 /** 商家端 `/agents`「数字员工」三 Tab 统一工作台（FR-01~04, FR-CHG-01） */
 export function AgentsWorkspacePage() {
-  const { user } = useMerchantSession();
+  const { user, tenant, currentStoreId } = useMerchantSession();
+  // 身份切换时销毁上一个页面实例，避免旧请求、筛选及档案跨租户保留。
+  return <Workspace key={JSON.stringify([tenant?.id, user?.id, user?.role, currentStoreId])} />;
+}
+
+function Workspace() {
+  const { user, tenant } = useMerchantSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseTab(searchParams.get('tab'));
   const openId = searchParams.get('openId');
@@ -29,8 +36,9 @@ export function AgentsWorkspacePage() {
   const [skills, setSkills] = useState<readonly AgentSkillItemDto[]>([]);
   const [connectors, setConnectors] = useState<readonly ConnectorDto[]>([]);
   const [skillCreateTrigger, setSkillCreateTrigger] = useState(0);
-  const [skillLayout, setSkillLayout] = useState<LibraryLayout>('cards');
-  const [connectorLayout, setConnectorLayout] = useState<LibraryLayout>('cards');
+  const scope = tenant && user ? JSON.stringify([tenant.id, user.id]) : null;
+  const [skillLayout, setSkillLayout] = useLibraryLayout(scope, 'skills');
+  const [connectorLayout, setConnectorLayout] = useLibraryLayout(scope, 'connectors');
   const [wizardTrigger, setWizardTrigger] = useState(0);
 
   const canManageSkills = Boolean(user && hasPermission(user.role, 'agent.config.manage'));

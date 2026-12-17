@@ -85,7 +85,9 @@ export function AgentDossierModal({
     return draftBoundKbIds.some((id) => !origSet.has(id));
   }, [dossier?.tab2_skillsAndData.boundKbIds, draftBoundKbIds]);
 
-  const selectedSkill = dossier?.tab1_capabilities.featuredSkills[selectedSkillIdx] ?? null;
+  const skills = dossier?.tab1_capabilities.featuredSkills ?? [];
+  const activeIndex = Math.max(0, Math.min(selectedSkillIdx, skills.length - 1));
+  const selectedSkill = skills[activeIndex] ?? null;
 
   const handleSaveKb = async () => {
     if (!dossier || !onSaveKbBinding) return;
@@ -98,7 +100,7 @@ export function AgentDossierModal({
   };
 
   const renderFooter = () => {
-    if (!dossier) {
+    if (loading || errorMessage || !dossier) {
       return (
         <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
           关闭
@@ -110,7 +112,7 @@ export function AgentDossierModal({
       activeTab === 'capabilities' &&
       header.accessDecision !== 'DENIED' &&
       selectedSkill &&
-      Boolean(selectedSkill.starterPrompt) &&
+      !header.isOrchestrator &&
       Boolean(onTrySkill);
 
     let primaryLabel = header.isOrchestrator
@@ -138,7 +140,7 @@ export function AgentDossierModal({
     const isDeniedWithoutUpgrade = header.accessDecision === 'DENIED' && !onUpgrade;
 
     return (
-      <div className="flex w-full items-center justify-between gap-3">
+      <div className="flex w-full flex-wrap items-center justify-between gap-3">
         <Text size="label" tone="muted">
           {header.isOrchestrator
             ? '由 AI 经营总管家统一承接并调度全团队'
@@ -169,29 +171,8 @@ export function AgentDossierModal({
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
-      viewport="stable"
-      scroll="pane"
-      title={dossier ? `${dossier.header.name} · 职业档案` : '数字员工职业档案'}
-      footer={renderFooter()}
-    >
-      {loading && !dossier ? (
-        <div className="space-y-4 py-2">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-10 w-64" />
-          <Skeleton className="h-48 w-full" />
-        </div>
-      ) : errorMessage && !dossier ? (
-        <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-          <Text size="body" tone="muted">{errorMessage}</Text>
-          {onRetry ? (
-            <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
-              重新加载
-            </Button>
-          ) : null}
-        </div>
-      ) : dossier ? (
-        <div className="flex h-full min-h-0 flex-col gap-3.5">
-          <header className="flex items-center gap-3.5">
+      identity={dossier ? (
+          <div className="flex items-center gap-3.5">
             <AgentAvatar
               roleCode={dossier.header.agentCode}
               icon={dossier.header.icon}
@@ -207,7 +188,31 @@ export function AgentDossierModal({
               </div>
               <Text as="p" size="body" tone="muted">{dossier.header.description}</Text>
             </div>
-          </header>
+          </div>
+      ) : null}
+      viewport="stable"
+      scroll="pane"
+      title={dossier ? `${dossier.header.name} · 职业档案` : '数字员工职业档案'}
+      footer={renderFooter()}
+    >
+      {loading ? (
+        <div className="space-y-4 py-2">
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-48 w-full" />
+        </div>
+      ) : errorMessage ? (
+        <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+          <div role="alert"><Text size="body" tone="muted">{errorMessage}</Text></div>
+          {onRetry ? (
+            <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+              重新加载
+            </Button>
+          ) : null}
+        </div>
+      ) : dossier ? (
+        <div className="flex h-full min-h-0 flex-col gap-3.5">
+
 
           <UnderlineTabs
             ariaLabel="数字员工职业档案分区"
@@ -220,7 +225,7 @@ export function AgentDossierModal({
                 content: (
                   <DossierCapabilitiesTab
                     dossier={dossier}
-                    selectedIndex={selectedSkillIdx}
+                    selectedIndex={activeIndex}
                     onSelectIndex={setSelectedSkillIdx}
                   />
                 ),

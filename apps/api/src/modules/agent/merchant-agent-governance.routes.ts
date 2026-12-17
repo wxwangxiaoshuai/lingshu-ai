@@ -1,3 +1,4 @@
+import { SkillDeliveryFields } from '@lingshu/shared';
 import { optionalAssetIcon } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -63,6 +64,7 @@ const CreateTenantSkillBodySchema = z.object({
   icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300),
   content: z.string().trim().min(1).max(10_000),
+  ...SkillDeliveryFields,
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   assignedAgentCodes: z.array(AiAgentCodeSchema).max(50).optional(),
@@ -76,6 +78,8 @@ const UpdateTenantSkillBodySchema = z.object({
   icon: optionalAssetIcon(),
   summary: z.string().trim().min(1).max(300).optional(),
   content: z.string().trim().min(1).max(10_000).optional(),
+  expectedUpdatedAt: z.string().datetime().optional(),
+  ...SkillDeliveryFields,
   requiredConnectors: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   requiredTools: z.array(z.string().trim().min(1).max(128)).max(50).optional(),
   assignedAgentCodes: z.array(AiAgentCodeSchema).max(50).optional(),

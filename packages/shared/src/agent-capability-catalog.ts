@@ -165,14 +165,6 @@ export const AGENT_KB_POLICY_MODE_LABELS: Readonly<Record<AgentKbPolicyMode, str
   SCOPED: '按推荐分类或指定库检索',
 };
 
-/** 7. 档案 Tab 1 下半区「开始前需要什么」人话摘要 */
-export const AgentProfileGuideSchema = z.object({
-  userProvides: z.string().trim().max(200).optional(),
-  dataScopeSummary: z.string().trim().max(200).optional(),
-  boundarySummary: z.string().trim().max(200).optional(),
-});
-export type AgentProfileGuide = z.infer<typeof AgentProfileGuideSchema>;
-
 /** 商家私有技能置顶上限常量（每员工最多 2 席） */
 export const TENANT_AGENT_PINNED_SKILL_MAX = 2;
 
@@ -182,3 +174,12 @@ export const HITL_LEVEL_HUMAN_LABELS: Readonly<Record<HitlLevel, string>> = {
   L2_INLINE_CONFIRM: '执行前需您点击确认',
   L3_STRONG_APPROVAL: '高风险操作，必须人工强审批',
 };
+
+/** 首次从不限改为指定技能时，也要清理之前不可见的精选项。 */
+export function boundFeaturedCodes(
+  featured: readonly string[] | null | undefined,
+  bound: readonly string[] | null | undefined,
+): string[] | null {
+  const codes = [...new Set(featured)].filter(code => !bound?.length || bound.includes(code));
+  return codes.length ? codes : null;
+}

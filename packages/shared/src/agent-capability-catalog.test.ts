@@ -4,7 +4,6 @@ import {
   AGENT_ROLE_CATEGORY_LABELS,
   AgentConnectorPolicySchema,
   AgentKbPolicySchema,
-  AgentProfileGuideSchema,
   AgentRoleCategorySchema,
   CONNECTOR_CAPABILITY_CATEGORIES,
   CONNECTOR_CAPABILITY_CATEGORY_LABELS,
@@ -64,9 +63,6 @@ describe('agent-capability-catalog', () => {
       mode: 'ALL',
       recommendedBizScopes: [],
       recommendedPlatformKbIds: [],
-    });
-    expect(AgentProfileGuideSchema.parse({ userProvides: '门店产品介绍' })).toEqual({
-      userProvides: '门店产品介绍',
     });
     expect(TENANT_AGENT_PINNED_SKILL_MAX).toBe(2);
 

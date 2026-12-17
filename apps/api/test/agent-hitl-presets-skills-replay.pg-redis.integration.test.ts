@@ -277,6 +277,9 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
 
     // 确定性 ModelRuntime 桩
     const mockModelRuntime = {
+      async resolveEffectiveCapabilities(profileKey: string) {
+        return { profileKey, thinkingPolicy: 'off', effectiveContextWindowTokens: 32000, modalities: {} };
+      },
       chat: {
         async *stream(
           _ctx: TenantContext,
@@ -722,11 +725,13 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       skillCode: lockedCode,
       scope: 'PLATFORM',
       title: '平台合规铁律',
+      preparation: { boundarySummary: '仅提供审校意见' },
       summary: '严禁夸大疗效',
       content: '正文：所有营销内容必须真实合规',
       locked: true,
     });
     expect(platformSkill.icon).toBe('chart');
+    expect(platformSkill.preparation?.boundarySummary).toBe('仅提供审校意见');
     await expect(
       skillService.createTenantSkill(ownerCtx, {
         skillCode: lockedCode,
@@ -750,6 +755,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
           title: 't',
           summary: 's',
           content: 'c',
+          preparation: null,
           sampleOutputTitle: null,
           sampleOutputContent: null,
           starterPrompt: null,

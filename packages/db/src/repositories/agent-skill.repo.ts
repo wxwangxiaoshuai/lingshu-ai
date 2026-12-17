@@ -1,3 +1,5 @@
+import { defaultSkillPreparation } from '../seeds/skill-preparation-defaults.js';
+import type { SkillPreparation } from '@lingshu/shared';
 import { and, asc, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import {
   PLATFORM_TENANT_ID,
@@ -13,6 +15,13 @@ import { agentSkills } from '../schema/agent.js';
 
 export type AgentSkillRow = typeof agentSkills.$inferSelect;
 
+// 仅为尚未人工编辑的旧官方种子提供默认值，不回写或覆盖商家数据。
+function withSeedGuide(row: AgentSkillRow): AgentSkillRow {
+  if (row.preparation || row.scope !== 'PLATFORM' || row.tenantId !== PLATFORM_TENANT_ID ||
+    row.updatedBy !== 'usr_system_skill_seed') return row;
+  return { ...row, preparation: defaultSkillPreparation(row.skillCode) };
+}
+
 export interface CreateAgentSkillInput {
   readonly id: AgentSkillId;
   readonly skillCode: string;
@@ -23,6 +32,7 @@ export interface CreateAgentSkillInput {
   readonly icon?: string | null;
   readonly summary: string;
   readonly content: string;
+  readonly preparation?: SkillPreparation | null | undefined;
   readonly sampleOutputTitle?: string | null;
   readonly sampleOutputContent?: string | null;
   readonly starterPrompt?: string | null;
@@ -34,11 +44,13 @@ export interface CreateAgentSkillInput {
 }
 
 export interface UpdateAgentSkillInput {
+  readonly expectedUpdatedAt?: string | undefined;
   readonly category?: SkillCategory;
   readonly title?: string;
   readonly icon?: string | null;
   readonly summary?: string;
   readonly content?: string;
+  readonly preparation?: SkillPreparation | null | undefined;
   readonly sampleOutputTitle?: string | null;
   readonly sampleOutputContent?: string | null;
   readonly starterPrompt?: string | null;
@@ -68,7 +80,8 @@ export const agentSkillRepository = {
     if (filter?.enabledOnly) conds.push(eq(agentSkills.enabled, true));
     return scope
       .selectFrom(agentSkills, ...conds)
-      .orderBy(asc(agentSkills.skillCode), asc(agentSkills.id));
+      .orderBy(asc(agentSkills.skillCode), asc(agentSkills.id))
+      .then(rows => rows.map(withSeedGuide));
   },
 
   async countActiveByTenant(tx: TenantTx, tenantId: TenantId): Promise<number> {
@@ -95,7 +108,7 @@ export const agentSkillRepository = {
     const rows = await scope
       .selectFrom(agentSkills, eq(agentSkills.id, skillId), isNull(agentSkills.deletedAt))
       .limit(1);
-    return rows[0] ?? null;
+    return rows[0] ? withSeedGuide(rows[0]) : null;
   },
 
   async create(
@@ -118,6 +131,7 @@ export const agentSkillRepository = {
         icon: input.icon,
         summary: input.summary,
         content: input.content,
+        preparation: input.preparation ?? null,
         sampleOutputTitle: input.sampleOutputTitle ?? null,
         sampleOutputContent: input.sampleOutputContent ?? null,
         starterPrompt: input.starterPrompt ?? null,
@@ -143,13 +157,24 @@ export const agentSkillRepository = {
     const scope = createTenantScope(tx, tenantId);
     const setValues: Partial<typeof agentSkills.$inferInsert> = {
       updatedBy: input.actorUserId,
-      updatedAt: new Date(),
+      updatedAt: input.expectedUpdatedAt
+        ? new Date(Math.max(Date.now(), Date.parse(input.expectedUpdatedAt) + 1))
+        : new Date(),
     };
     if (input.category !== undefined) setValues.category = input.category;
     if (input.title !== undefined) setValues.title = input.title;
     if (input.icon !== undefined) setValues.icon = input.icon;
     if (input.summary !== undefined) setValues.summary = input.summary;
     if (input.content !== undefined) setValues.content = input.content;
+    if (input.preparation !== undefined) {
+      setValues.preparation = input.preparation;
+    } else if (tenantId === PLATFORM_TENANT_ID) {
+      // 首次局部编辑会改变更新人，先锁定旧种子并保留当前展示值，避免覆盖并发清空。
+      const [seed] = await scope.selectFrom(agentSkills, eq(agentSkills.id, skillId),
+        eq(agentSkills.updatedBy, 'usr_system_skill_seed'), isNull(agentSkills.deletedAt),
+        isNull(agentSkills.preparation)).for('update');
+      if (seed) setValues.preparation = withSeedGuide(seed).preparation;
+    }
     if (input.sampleOutputTitle !== undefined) setValues.sampleOutputTitle = input.sampleOutputTitle;
     if (input.sampleOutputContent !== undefined) setValues.sampleOutputContent = input.sampleOutputContent;
     if (input.starterPrompt !== undefined) setValues.starterPrompt = input.starterPrompt;
@@ -159,7 +184,10 @@ export const agentSkillRepository = {
     if (input.enabled !== undefined) setValues.enabled = input.enabled;
 
     const rows = await scope
-      .update(agentSkills, setValues, eq(agentSkills.id, skillId), isNull(agentSkills.deletedAt))
+      .update(agentSkills, setValues, eq(agentSkills.id, skillId), isNull(agentSkills.deletedAt),
+        ...(input.expectedUpdatedAt
+          ? [sql`date_trunc('milliseconds', ${agentSkills.updatedAt}) = ${input.expectedUpdatedAt}::timestamptz`]
+          : []))
       .returning();
     return rows[0] ?? null;
   },
@@ -214,7 +242,8 @@ export const agentSkillRepository = {
       .select()
       .from(agentSkills)
       .where(and(...conds))
-      .orderBy(asc(agentSkills.scope), asc(agentSkills.skillCode));
+      .orderBy(asc(agentSkills.scope), asc(agentSkills.skillCode))
+      .then(rows => rows.map(withSeedGuide));
   },
 
   /** 平台管理端分页查询平台/行业级 Skill（支持层级筛选与模糊搜索） */
@@ -253,7 +282,7 @@ export const agentSkillRepository = {
         .limit(filter.pageSize)
         .offset((filter.page - 1) * filter.pageSize),
     ]);
-    return { items, total: countRows[0]?.cnt ?? 0 };
+    return { items: items.map(withSeedGuide), total: countRows[0]?.cnt ?? 0 };
   },
 
   /** 预检：查询 required_connectors 引用指定连接器 ID/slug 的未删除技能 */

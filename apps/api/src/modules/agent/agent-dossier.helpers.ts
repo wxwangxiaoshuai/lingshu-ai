@@ -1,3 +1,4 @@
+import { boundFeaturedCodes } from '@lingshu/shared';
 import type { AgentPresetRow, AgentPresetVersionRow, AgentSkillRow } from '@lingshu/db';
 import {
   AGENT_CONNECTOR_POLICY_MODE_LABELS,
@@ -35,6 +36,8 @@ export function resolveFeaturedSkillsForDossier(input: {
     if (result.length >= input.maxCount || seen.has(code)) return;
     const skill = input.visibleSkillsByCode.get(code);
     if (!skill || !skill.enabled || skill.category === 'system_ops') return;
+    // 置顶仅属于门店私有技能，平台精选不能意外命中同名私有技能。
+    if (isPinned !== (skill.scope === 'TENANT')) return;
     seen.add(code);
     result.push({
       skillCode: skill.skillCode,
@@ -54,12 +57,13 @@ export function resolveFeaturedSkillsForDossier(input: {
       pushIfValid(code, true);
     }
   }
-  // 2. 员工版本显式配置的 featuredSkillCodes 有序补齐
-  for (const code of input.featuredSkillCodes ?? []) {
+  // 2. 有明确精选时只展示绑定范围内的精选，不用其他技能填满空位
+  const selected = boundFeaturedCodes(input.featuredSkillCodes, input.boundSkillCodes);
+  for (const code of selected ?? []) {
     pushIfValid(code, false);
   }
   // 3. 兜底：仅非 null 的 boundSkillCodes 按「有 sampleOutput 优先」补齐（总管家 boundSkillCodes=null 绝不平铺全平台技能）
-  if (result.length < input.maxCount && input.boundSkillCodes) {
+  if (!selected && result.length < input.maxCount && input.boundSkillCodes) {
     const withSample = input.boundSkillCodes.filter((c) =>
       Boolean(input.visibleSkillsByCode.get(c)?.sampleOutputContent),
     );

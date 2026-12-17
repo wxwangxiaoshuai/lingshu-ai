@@ -1,3 +1,4 @@
+import { resolveFeaturedSkillsForDossier } from '../src/modules/agent/agent-dossier.helpers.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ConnectorService } from '@lingshu/capability-hub';
 import {
@@ -115,12 +116,54 @@ describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真
         for (const storeId of createdStoreIds) {
           await tx.execute(`DELETE FROM stores WHERE id = '${storeId}'`);
         }
+        await tx.execute(`DELETE FROM audit_logs WHERE actor_user_id IN ('${ownerUserId}', '${adminUserId}')`);
         await tx.execute(`DELETE FROM tenants WHERE id = '${tenantId}'`);
-      }).catch(() => {});
+      });
       await dbHandle.close();
     }
     if (redisHandle) {
       await redisHandle.close();
+    }
+  });
+
+  it('技能准备随选中项变化，过期保存不能覆盖新版本', async () => {
+    const service = createAgentSkillService({ db: dbHandle.db });
+    const dossier = createAgentDossierService({ db: dbHandle.db, connectorService: mockConnectorService });
+    const skill = await service.createTenantSkill(ownerCtx, {
+      skillCode: `prep_${suffix}`, title: '审校', summary: '测试', content: '审校文案',
+      assignedAgentCodes: [targetAgentCode], pinnedAgentCodes: [targetAgentCode],
+      sampleOutputContent: '**初稿**',
+      preparation: { userProvides: '待审文案', dataScopeSummary: '品牌手册', boundarySummary: '不发布' },
+    });
+    try {
+      // 从不限切到两个绑定时，旧精选不能挤占首屏，显式精选也不应补满。
+      const codes = ['contract', 'review', 'rewrite', 'reply'];
+      const visibleSkillsByCode = new Map(codes.map(skillCode => [skillCode, { ...skill, skillCode, scope: 'PLATFORM' as const }]));
+      for (const maxCount of [3, 4] as const) {
+        const show = (featuredSkillCodes: string[]) => resolveFeaturedSkillsForDossier({
+          isOrchestrator: false, boundSkillCodes: codes.slice(2), pinnedSkillCodes: [],
+          featuredSkillCodes, visibleSkillsByCode, maxCount,
+        }).map(card => card.skillCode);
+        expect(show(codes)).toEqual(['rewrite', 'reply']);
+        expect(show(['contract', 'reply'])).toEqual(['reply']);
+        expect(show([])).toEqual(['rewrite', 'reply']);
+      }
+      const other = await dossier.getAgentDossierForMerchant(ownerCtx, 'legal');
+      expect(other.tab2_skillsAndData.skills.some(s => s.skillCode === skill.skillCode)).toBe(false);
+      const data = await dossier.getAgentDossierForMerchant(ownerCtx, targetAgentCode);
+      const card = data.tab1_capabilities.featuredSkills.find(x => x.skillCode === skill.skillCode);
+      expect(card?.guide).toEqual(skill.preparation);
+      expect(card?.sampleOutputContent).toBe('**初稿**');
+      expect(card).not.toHaveProperty('sampleFormat');
+      const expectedUpdatedAt = skill.updatedAt.toISOString();
+      const saved = await service.updateTenantSkill(ownerCtx, skill.id as AgentSkillId, { expectedUpdatedAt, title: '更新标题' });
+      expect(saved.preparation).toEqual(skill.preparation);
+      await expect(service.updateTenantSkill(ownerCtx, skill.id as AgentSkillId, {
+        expectedUpdatedAt, preparation: null,
+      })).rejects.toMatchObject({ httpStatus: 409 });
+    } finally {
+      // 本用例使用的置顶名额不能影响后续上限校验。
+      await service.deleteTenantSkill(ownerCtx, skill.id as AgentSkillId);
     }
   });
 
@@ -190,6 +233,15 @@ describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真
 
     // 4. 读取团队名录与 4 Tab 档案
     const team = await dossierService.listTeamDirectoryForMerchant(ownerCtx);
+    // 逐个打开目录返回的档案，核对卡片、精选及已掌握技能的一致性。
+    for (const item of team.items) {
+      const profile = await dossierService.getAgentDossierForMerchant(ownerCtx, item.agentCode);
+      expect(profile.header.accessDecision).toBe(item.accessDecision);
+      const mastered = profile.tab2_skillsAndData.skills.map(skill => skill.skillCode);
+      const featured = profile.tab1_capabilities.featuredSkills.map(skill => skill.skillCode);
+      expect(mastered).toEqual(expect.arrayContaining(featured));
+      expect(featured.slice(0, item.featuredSkills.length)).toEqual(item.featuredSkills.map(skill => skill.skillCode));
+    }
     const acqCard = team.items.find((i) => i.agentCode === targetAgentCode);
     expect(acqCard).toBeDefined();
     expect(acqCard!.roleCategoryLabel).toBeTruthy();
@@ -369,10 +421,18 @@ describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真
     );
     const sampleSkill = existingPlatformSkills.find((s) => s.skillCode === targetSeedCode);
     expect(sampleSkill).toBeDefined();
+    // 只临时改变删除标记，避免改写官方技能的更新人及时间。
+    const mark = new Date().toISOString();
+    const id = sampleSkill!.id;
+    expect(id).toMatch(/^[a-zA-Z0-9_-]+$/);
+    const changeMark = (restore: boolean) => withPlatformAdminTransaction(dbHandle.db, (tx) =>
+      tx.execute(`UPDATE agent_skills SET deleted_at = ${restore ? 'NULL' : "'"+mark+"'"}
+        WHERE tenant_id = '${PLATFORM_TENANT_ID}' AND id = '${id}'
+        AND deleted_at ${restore ? "= '"+mark+"'" : 'IS NULL'}`),
+    );
+    const changed = await changeMark(false);
+    expect(changed.rowCount).toBe(1);
     try {
-      await withTenantTransaction(dbHandle.db, PLATFORM_TENANT_ID, (tx) =>
-        agentSkillRepository.softDelete(tx, PLATFORM_TENANT_ID, sampleSkill!.id as AgentSkillId, adminUserId),
-      );
       const seedRes = await seedOfficialAgentSkills(dbHandle.db);
       expect(seedRes.createdCount).toBe(0);
       const activeAfterSeed = await withTenantTransaction(dbHandle.db, PLATFORM_TENANT_ID, (tx) =>
@@ -380,11 +440,7 @@ describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真
       );
       expect(activeAfterSeed.some((s) => s.skillCode === targetSeedCode)).toBe(false);
     } finally {
-      await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
-        await tx.execute(
-          `UPDATE agent_skills SET deleted_at = NULL WHERE id = '${sampleSkill!.id}'`,
-        );
-      });
+      await changeMark(true);
     }
   });
 });

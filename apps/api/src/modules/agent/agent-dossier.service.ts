@@ -112,7 +112,7 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
           isOrchestrator,
           featuredSkillCodes: ver?.featuredSkillCodes ?? null,
           boundSkillCodes: ver?.boundSkillCodes ?? null,
-          pinnedSkillCodes: binding?.pinnedSkillCodes ?? [],
+          pinnedSkillCodes: binding?.pinnedSkillCodes?.filter(code => binding.assignedSkillCodes?.includes(code)) ?? [],
           visibleSkillsByCode,
           maxCount: 3,
         });
@@ -231,15 +231,16 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
         isOrchestrator,
         featuredSkillCodes: version.featuredSkillCodes ?? null,
         boundSkillCodes: version.boundSkillCodes ?? null,
-        pinnedSkillCodes: tenantData.binding?.pinnedSkillCodes ?? [],
+        pinnedSkillCodes: tenantData.binding?.pinnedSkillCodes?.filter(code => assignedSet.has(code)) ?? [],
         visibleSkillsByCode,
         maxCount: 4,
       });
 
       // Tab 2 技能列表：总管家展示全部可见技能，专项员工展示「官方白名单 ∪ 门店归属私有技能」
       const masteredSkills = [...visibleSkillsByCode.values()].filter((s) => {
-        if (isOrchestrator || version.boundSkillCodes === null) return true;
-        return version.boundSkillCodes.includes(s.skillCode) || assignedSet.has(s.skillCode);
+        if (isOrchestrator) return true;
+        if (s.scope === 'TENANT') return assignedSet.has(s.skillCode);
+        return version.boundSkillCodes === null || version.boundSkillCodes.includes(s.skillCode);
       });
       const dossierSkills: DossierSkillItemDto[] = masteredSkills.map((s) => ({
         id: s.id,
@@ -319,7 +320,6 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
             canRevoke,
           };
         });
-
       const delegationPrompt =
         interactionMode === 'orchestrator_delegated'
           ? target.delegationPrompt?.trim() || buildDefaultDelegationPrompt(target.agentCode, target.name)
@@ -344,8 +344,10 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
           workspaceEntry: parsedEntry?.success ? parsedEntry.data : null,
         },
         tab1_capabilities: {
-          featuredSkills,
-          profileGuide: version.profileGuide ?? null,
+          featuredSkills: featuredSkills.map(card => {
+            const skill = visibleSkillsByCode.get(card.skillCode);
+            return { ...card, guide: skill?.preparation ?? {} };
+          }),
         },
         tab2_skillsAndData: {
           skills: dossierSkills,

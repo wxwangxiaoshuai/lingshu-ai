@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>数字员工任务准备与交付</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航"><a href="#s0">资料与权限</a><a href="#s1">技能存储</a><a href="#s2">执行前检查</a><a href="#s3">核心判定</a></nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">数字员工任务准备与交付</h1>
+          <p class="hero-lead">随技能与授权变化，只向商家索取仍缺的必需信息。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage"><svg viewBox="0 0 420 160" fill="var(--doc-text)"><path d="M105 28Q155 28 175 80M105 80H310M105 132Q155 132 175 80" stroke="var(--doc-brand)" fill="none"/><text x="12" y="32">岗位权限</text><text x="12" y="85">技能说明</text><text x="12" y="137">实时授权</text><circle cx="175" cy="80" r="9" fill="var(--doc-brand)"/><text x="315" y="85">任务准备</text></svg></div>
+          <figcaption>三个来源合并为一次说明</figcaption>
+        </figure>
+
+      </section>
+      <div class="sections-flow">
+        <section id="s0"><h2>资料与权限</h2><figure class="diagram-card" data-diagram><div class="diagram-output" tabindex="0" hidden></div><figcaption>任务准备的判定来源</figcaption><details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+accTitle: 任务准备的判定来源
+ A[员工权限] --&gt; D[档案投影]
+ B[技能要求] --&gt; D
+ C[商家可见资源与审批] --&gt; D
+ D --&gt; E[工作台]
+ C --&gt; F[执行前复核]
+ E --&gt; F</pre></details></figure><p>界面仅展示授权范围内的资料。预览不触发读取，执行前按门店、动作与操作者重新核验。</p></section><section id="s1"><h2>技能存储</h2><figure class="diagram-card" data-diagram><div class="diagram-output" tabindex="0" hidden></div><figcaption>技能表增量</figcaption><details><summary>查看图源</summary><pre data-mermaid>erDiagram
+accTitle: 技能表增量
+ agent_skills {
+ string id PK &quot;技能标识&quot;
+ string tenant_id &quot;所属租户&quot;
+ jsonb preparation &quot;可空准备说明&quot;
+ text sample_output_content &quot;交付正文&quot;
+ }</pre></details></figure><p>保留旧正文，统一按 Markdown 渲染，省略字段不覆盖。先兼容读取再开放编辑，回滚保留数据。</p></section><section id="s2"><h2>执行前检查</h2><figure class="diagram-card" data-diagram><div class="diagram-output" tabindex="0" hidden></div><figcaption>从试用到执行</figcaption><details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+accTitle: 从试用到执行
+ participant U as 商家
+ participant W as 总管家
+ participant P as 权限与计费
+ U-&gt;&gt;W: 选择技能并发送
+ W-&gt;&gt;P: 核验权限与预算
+ alt 超额或禁止
+ W--&gt;&gt;U: 原位提示
+ else 允许
+ W--&gt;&gt;U: 仅补必需信息和必要授权
+ W-&gt;&gt;P: 复核后冻结并执行
+ end</pre></details></figure><p>失败释放，重试幂等。技能配置仅手动维护。</p></section><section id="s3"><h2>核心判定</h2><pre><code class="language-diff">! agent-dossier.service.ts 批量投影
+! agent-skill.repo.ts 租户条件写
++ SkillPreparationSchema 统一配置契约</code></pre><p>商家与管理员共用渲染。技能配置解释需要什么，实际策略决定能做什么。</p></section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

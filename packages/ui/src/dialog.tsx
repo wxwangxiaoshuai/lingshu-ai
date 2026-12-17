@@ -16,6 +16,7 @@ type BaseDialogProps = {
   description?: string;
   /** 标题与关闭按钮之间的操作，例如上一条 / 下一条 */
   headerActions?: ReactNode;
+  identity?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 };
@@ -72,6 +73,7 @@ function DialogPanel({
   title,
   description,
   headerActions,
+  identity,
   footer,
   children,
   sizeClass,
@@ -123,10 +125,11 @@ function DialogPanel({
           >
             <div className={`min-w-0 flex-1 space-y-1 ${isCheckout ? 'sr-only' : ''}`}>
               <Dialog.Title
-                className={`${isGateway ? 'text-section font-semibold leading-snug text-content' : 'text-section font-semibold text-content'} ${hideChrome ? 'sr-only' : ''}`}
+                className={`${isGateway ? 'text-section font-semibold leading-snug text-content' : 'text-section font-semibold text-content'} ${hideChrome || identity ? 'sr-only' : ''}`}
               >
                 {title}
               </Dialog.Title>
+              {identity}
               {description && !hideChrome ? (
                 <Dialog.Description className={isGateway ? 'text-label text-content-muted' : 'text-body text-content-muted'}>
                   {description}

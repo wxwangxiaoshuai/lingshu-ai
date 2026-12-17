@@ -1,3 +1,4 @@
+import { defaultSkillPreparation } from './skill-preparation-defaults.js';
 import {
   IdFactory,
   PLATFORM_TENANT_ID,
@@ -407,6 +408,7 @@ export async function seedOfficialAgentSkills(
         title: spec.title,
         summary: spec.summary,
         content: spec.content,
+        preparation: defaultSkillPreparation(spec.skillCode),
         sampleOutputTitle: spec.sampleOutputTitle,
         sampleOutputContent: spec.sampleOutputContent,
         starterPrompt: spec.starterPrompt,

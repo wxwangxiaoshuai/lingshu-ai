@@ -1,3 +1,4 @@
+import type { SkillPreparation } from '@lingshu/shared';
 import {
   agentPresetRepository,
   agentSkillRepository,
@@ -180,6 +181,9 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly icon?: string | null;
         readonly summary: string;
         readonly content: string;
+        readonly preparation?: SkillPreparation | null | undefined;
+        readonly sampleOutputTitle?: string | null;
+        readonly sampleOutputContent?: string | null;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
         readonly assignedAgentCodes?: readonly string[];
@@ -240,6 +244,9 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           icon: input.icon,
           summary: input.summary,
           content: input.content,
+          sampleOutputTitle: input.sampleOutputTitle,
+          sampleOutputContent: input.sampleOutputContent,
+          preparation: input.preparation,
           requiredConnectors: input.requiredConnectors,
           requiredTools: input.requiredTools,
           enabled,
@@ -272,6 +279,10 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly icon?: string | null;
         readonly summary?: string;
         readonly content?: string;
+        readonly expectedUpdatedAt?: string;
+        readonly preparation?: SkillPreparation | null | undefined;
+        readonly sampleOutputTitle?: string | null;
+        readonly sampleOutputContent?: string | null;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
         readonly assignedAgentCodes?: readonly string[];
@@ -324,16 +335,21 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
 
       const { updated, refs } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const row = await agentSkillRepository.update(tx, ctx.tenantId, skillId, {
+          expectedUpdatedAt: input.expectedUpdatedAt,
           category: input.category,
           title: input.title,
           icon: input.icon,
           summary: input.summary,
           content: input.content,
+          sampleOutputTitle: input.sampleOutputTitle,
+          sampleOutputContent: input.sampleOutputContent,
+          preparation: input.preparation,
           requiredConnectors: input.requiredConnectors,
           requiredTools: input.requiredTools,
           enabled: input.enabled,
           actorUserId: ctx.userId,
         });
+        if (!row && input.expectedUpdatedAt) throw AppError.conflict('技能已变更，请刷新后核对再保存');
         if (!row) {
           throw AppError.of({ code: 'AGENT_SKILL_NOT_FOUND', httpStatus: 404, message: '技能不存在' });
         }
@@ -474,6 +490,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly sampleOutputTitle?: string | null;
         readonly sampleOutputContent?: string | null;
         readonly starterPrompt?: string | null;
+        readonly preparation?: SkillPreparation | null | undefined;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
         readonly locked?: boolean;
@@ -509,6 +526,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           sampleOutputTitle: input.sampleOutputTitle ?? null,
           sampleOutputContent: input.sampleOutputContent ?? null,
           starterPrompt: input.starterPrompt ?? null,
+          preparation: input.preparation,
           requiredConnectors: input.requiredConnectors,
           requiredTools: input.requiredTools,
           locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
@@ -560,6 +578,8 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly sampleOutputTitle?: string | null;
         readonly sampleOutputContent?: string | null;
         readonly starterPrompt?: string | null;
+        readonly expectedUpdatedAt?: string;
+        readonly preparation?: SkillPreparation | null | undefined;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
         readonly locked?: boolean;
@@ -571,6 +591,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           ...input,
           actorUserId: adminCtx.userId,
         });
+        if (!row && input.expectedUpdatedAt) throw AppError.conflict('技能已变更，请刷新后核对再保存');
         if (!row) return null;
         if (input.enabled === false) {
           // 平台技能停用时同事务原子清理员工版本的 boundSkillCodes / featuredSkillCodes

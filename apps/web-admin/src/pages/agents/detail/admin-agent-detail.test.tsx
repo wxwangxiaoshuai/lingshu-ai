@@ -32,7 +32,6 @@ const BASE_VERSION_V1: AgentPresetVersionDto = {
   featuredSkillCodes: null,
   connectorPolicy: { mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] },
   kbPolicy: { mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] },
-  profileGuide: null,
   delegateTargetCodes: ['geo'],
   handoffTargetCodes: null,
   boundSkillCodes: null,

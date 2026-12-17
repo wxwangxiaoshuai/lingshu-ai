@@ -1,0 +1,27 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>任务准备说明 · 灵枢 AI</title>
+<link rel="stylesheet" href="../../../_ui/base.css"><link rel="stylesheet" href="../../../../docs/design/fonts/harmonyos-sans-sc.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f8fc;color:#172b46;font:14px/1.6 "HarmonyOS Sans SC",sans-serif}
+main{max-width:1140px;margin:4vh auto;background:white;border-radius:16px;padding:30px 36px}header,footer,.row,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:16px;margin-bottom:8px}p,small{color:#536c85}small{font-size:13px}
+button,select,input{font:inherit;color:inherit;padding:7px 11px;border:1px solid #d8e4ef;border-radius:7px;background:white;min-width:0}
+button{cursor:pointer}button:hover,.blue{color:#0065ce;background:#edf7ff;border-color:transparent}button.primary{background:#0073eb;color:white;border-color:transparent}
+nav{padding:16px 0 0;border-bottom:1px solid #dde7ef}nav button{border:0;border-radius:0;padding:12px 0;margin-right:16px;color:#526982}nav .active{color:#0065ce;border-bottom:3px solid #0073eb}
+section{padding:22px 0;border-bottom:1px solid #e3ebf3}.fields{display:grid;grid-template-columns:2fr 1.2fr 1fr auto;gap:10px;margin:10px 0}.columns{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:18px}.columns div+div{border-left:1px solid #e2ebf3;padding-left:18px}.columns strong{display:block;margin-top:7px;font-size:15px;font-weight:500}.columns small{color:#0065ce}
+#suggestion{padding:14px;background:#edf7ff;border-radius:9px;margin-top:12px}footer{margin-top:18px}#extra{width:100%;margin:8px 0}.wide{flex:1}.tag{color:#007762}.proto-bar{position:static;padding:10px;text-align:center;display:block}
+@media(max-width:740px){main{padding:16px;margin:0}.fields{grid-template-columns:1fr 1fr}.columns{grid-template-columns:1fr}.columns div+div{border:none;padding:0}}
+</style>
+<main><h1>开始前需要什么</h1><p>填写的内容将直接展示在商家档案中。留空不展示，不改变执行权限或审批规则。</p>
+<section class="columns"></section></main>
+<style>textarea{display:block;box-sizing:border-box;width:100%;margin-top:10px;border:1px solid #cedaea;border-radius:8px;padding:12px;font:inherit;line-height:1.6}label{font-weight:500}</style>
+<script>
+for(const [name,example] of [['你需要提供','待审核合同、重点关注条款'],['可参考的资料','历史合同模板'],['安全与审批边界','仅提供初审意见，不代为签署']]){
+const label=document.createElement('label'),field=document.createElement('textarea')
+label.textContent=name
+field.rows=5
+field.placeholder=example
+label.append(field)
+document.querySelector('section').append(label)
+}
+</script></html>

@@ -232,7 +232,7 @@ export function WorkbenchPage() {
       <AsyncInboxCapsule count={asyncInboxItems.length} onPreview={() => setAsyncInboxOpen(true)} />
       <WorkbenchComposer
       value={ctrl.draft.text}
-      onChange={(text) => ctrl.updateDraft((prev) => ({ ...prev, text }))}
+      onChange={(text) => ctrl.updateDraft((prev) => ({ ...prev, text, suggested: undefined }))}
       capabilities={agentCapabilities}
       capabilitiesStatus={capabilitiesStatus}
       onRefreshCapabilities={() => void refreshCapabilities()}
@@ -243,8 +243,21 @@ export function WorkbenchPage() {
           skills: prev.skills.some((s) => s.skillCode === skill.skillCode) ? prev.skills : [...prev.skills, skill],
         }))
       }
+      onReplaceSkill={(code, next) =>
+        ctrl.updateDraft((prev) => ({
+          ...prev,
+          text: prev.suggested?.code === code && prev.text === prev.suggested.text ? '' : prev.text,
+          suggested: prev.suggested?.code === code ? undefined : prev.suggested,
+          skills: prev.skills.map((item) => item.skillCode === code ? next : item),
+        }))
+      }
       onRemoveSkill={(code) =>
-        ctrl.updateDraft((prev) => ({ ...prev, skills: prev.skills.filter((s) => s.skillCode !== code) }))
+        ctrl.updateDraft((prev) => ({
+          ...prev,
+          text: prev.suggested?.code === code && prev.text === prev.suggested.text ? '' : prev.text,
+          suggested: prev.suggested?.code === code ? undefined : prev.suggested,
+          skills: prev.skills.filter((s) => s.skillCode !== code),
+        }))
       }
       availableSkills={ctrl.availableSkills}
       skillsLoadError={ctrl.skillsLoadError}

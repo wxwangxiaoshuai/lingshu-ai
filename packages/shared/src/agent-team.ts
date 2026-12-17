@@ -1,8 +1,8 @@
+import type { PreparationGuide } from './skill-preparation.js';
 import { z } from 'zod';
 import type {
   AgentConnectorPolicyMode,
   AgentKbPolicyMode,
-  AgentProfileGuide,
   AgentRoleCategory,
   ConnectorCapabilityCategory,
   KbBizScopeCategory,
@@ -55,6 +55,7 @@ export interface FeaturedSkillCardDto {
   readonly skillCode: string;
   readonly title: string;
   readonly summary: string;
+  readonly guide?: PreparationGuide;
   readonly sampleOutputTitle: string | null;
   readonly sampleOutputContent: string | null;
   readonly starterPrompt: string | null;
@@ -166,7 +167,6 @@ export interface AgentDossierDto {
   };
   readonly tab1_capabilities: {
     readonly featuredSkills: readonly FeaturedSkillCardDto[];
-    readonly profileGuide: AgentProfileGuide | null;
   };
   readonly tab2_skillsAndData: {
     readonly skills: readonly DossierSkillItemDto[];

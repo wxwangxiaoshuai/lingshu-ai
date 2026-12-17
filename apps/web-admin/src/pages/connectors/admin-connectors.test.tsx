@@ -107,7 +107,6 @@ describe('AdminConnectorsPage (T6)', () => {
         featuredSkillCodes: null,
         connectorPolicy: { mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] },
         kbPolicy: { mode: 'ALL', recommendedBizScopes: [], recommendedPlatformKbIds: [] },
-        profileGuide: null,
         delegateTargetCodes: null,
         handoffTargetCodes: null,
         boundSkillCodes: null,
@@ -309,6 +308,10 @@ describe('AdminConnectorsPage (T6)', () => {
         onSaved={vi.fn()}
       />,
     );
+
+    const code = screen.getByDisplayValue('plat_legacy');
+    expect(code.hasAttribute('readonly')).toBe(true);
+    expect(screen.queryByRole('button', { name: /AI.*生成/ })).toBeNull();
 
     const toolCheckbox = screen.getByRole('checkbox', { name: '工商企查官方连接器 · 查询企业工商信息' });
     expect(toolCheckbox.getAttribute('aria-checked')).toBe('true');
