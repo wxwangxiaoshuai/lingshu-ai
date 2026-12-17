@@ -77,7 +77,7 @@ export function CalendarMonthPanel({
           <ChevronRight className="size-4" aria-hidden="true" />
         </button>
       </div>
-      <div className="mb-1 grid grid-cols-7 text-center text-caption text-content-subtle">
+      <div className="mb-1 grid grid-cols-7 text-center text-label text-content-subtle">
         {WEEKDAY_LABELS.map((wd) => (
           <span key={wd} className="py-1">
             {wd}

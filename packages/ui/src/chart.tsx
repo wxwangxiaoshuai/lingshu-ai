@@ -475,7 +475,7 @@ export function ChartDonut({
           })}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
-          <span className="max-w-full truncate text-caption text-content-muted">{displayCenterLabel}</span>
+          <span className="max-w-full truncate text-label text-content-muted">{displayCenterLabel}</span>
           <span className="max-w-full truncate font-mono text-body font-semibold text-content tabular-nums">
             {displayCenterValue}
           </span>

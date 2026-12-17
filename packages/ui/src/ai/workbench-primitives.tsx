@@ -233,7 +233,7 @@ export function IntentComposerShell({
             <span
               key={cap.id}
               className={cn(
-                'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-caption font-medium',
+                'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-label font-medium',
                 cap.kind === 'skill'
                   ? 'bg-brand-soft text-brand'
                   : cap.kind === 'connector'
@@ -261,7 +261,7 @@ export function IntentComposerShell({
         <div className="flex min-w-0 flex-wrap items-center gap-0.5">{leadingSlot}</div>
         <div className="flex shrink-0 items-center gap-2 [&>button]:rounded-full">{trailingSlot}</div>
       </div>
-      {footerNotice ? <div className="mt-2.5 text-caption text-content-subtle">{footerNotice}</div> : null}
+      {footerNotice ? <div className="mt-2.5 text-label text-content-subtle">{footerNotice}</div> : null}
     </div>
   );
 }
@@ -303,7 +303,7 @@ export function PulseStrip({
           onClick={item.onClick}
           className={cn(
             'h-auto max-w-full gap-2 rounded-full border px-3',
-            density === 'compact' ? 'py-1 text-caption' : 'py-1.5',
+            density === 'compact' ? 'py-1 text-label' : 'py-1.5',
             item.tone === 'danger'
               ? 'border-danger/25 bg-danger-soft/40 text-danger enabled:hover:bg-danger-soft'
               : item.tone === 'warning'

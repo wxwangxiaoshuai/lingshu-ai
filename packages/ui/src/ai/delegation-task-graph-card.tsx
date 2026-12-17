@@ -60,7 +60,7 @@ export function DelegationTaskGraphCard({
             <Users className="h-4 w-4 text-brand" aria-hidden="true" />
             <span role="status" className="text-body font-semibold text-content tabular-nums">{headerTitle}</span>
           </div>
-          <span className="shrink-0 text-caption text-content-muted">
+          <span className="shrink-0 text-label text-content-muted">
             {mode === 'ASYNC_DELEGATE' ? '完成后通知' : '完成后汇总'}
           </span>
         </div>
@@ -80,7 +80,7 @@ export function DelegationTaskGraphCard({
                       <span className="text-body font-medium text-content">{step.agentName}</span>
                       <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
                     </div>
-                    <div className="flex items-center gap-2 text-caption text-content-muted tabular-nums">
+                    <div className="flex items-center gap-2 text-label text-content-muted tabular-nums">
                       {typeof step.durationMs === 'number' ? (
                         <span>{(step.durationMs / 1000).toFixed(1)}s</span>
                       ) : null}
@@ -106,11 +106,11 @@ export function DelegationTaskGraphCard({
                   </div>
 
                   {step.nestedSummary ? (
-                    <p className="text-caption text-content-muted">{step.nestedSummary}</p>
+                    <p className="text-label text-content-muted">{step.nestedSummary}</p>
                   ) : null}
 
                   {step.failureReasonZh ? (
-                    <p className="text-caption text-danger">{step.failureReasonZh}</p>
+                    <p className="text-label text-danger">{step.failureReasonZh}</p>
                   ) : null}
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-1 empty:hidden">

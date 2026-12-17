@@ -105,7 +105,7 @@ export function TextLineDiff({
       role="region"
       aria-label="提示词行级差异对比"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface px-3 py-2 text-caption text-content-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface px-3 py-2 text-label text-content-muted">
         <span>
           {beforeLabel} → {afterLabel}
         </span>
@@ -120,7 +120,7 @@ export function TextLineDiff({
       ) : lines.length === 0 ? (
         <div className="px-4 py-6 text-center text-label text-content-muted">{emptyText}</div>
       ) : (
-        <div className="max-h-96 overflow-auto font-mono text-caption leading-6">
+        <div className="max-h-96 overflow-auto font-mono text-label leading-6">
           {lines.map((line, idx) => (
             <div
               key={`${line.kind}_${line.beforeLineNo ?? 'x'}_${line.afterLineNo ?? 'y'}_${idx}`}

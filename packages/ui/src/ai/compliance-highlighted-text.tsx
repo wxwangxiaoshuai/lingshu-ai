@@ -92,7 +92,7 @@ export function ComplianceHighlightedText({
           </div>
           {slice.item.reason ? <p className="text-content-muted">{slice.item.reason}</p> : null}
           {slice.item.suggestedReplacement ? (
-            <p className="rounded-sm bg-surface-subtle px-2 py-1 text-caption text-content">
+            <p className="rounded-sm bg-surface-subtle px-2 py-1 text-label text-content">
               建议替换为：<span className="font-medium text-brand">{slice.item.suggestedReplacement}</span>
             </p>
           ) : null}
@@ -111,7 +111,7 @@ export function ComplianceHighlightedText({
       <div className="whitespace-pre-wrap break-words text-body leading-relaxed text-content">{nodes}</div>
       <div
         role="status"
-        className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-surface-subtle/70 px-3 py-1.5 text-caption text-content-muted"
+        className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-surface-subtle/70 px-3 py-1.5 text-label text-content-muted"
       >
         <span className="font-medium text-content">合规自检提示</span>
         {blockCount > 0 ? <span className="text-danger">{blockCount} 处违规拦截</span> : null}

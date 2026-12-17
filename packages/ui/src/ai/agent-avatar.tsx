@@ -177,7 +177,7 @@ export function AgentMechaIconPicker({
               }}
             >
               <AgentMechaAvatar roleCode={role} size="md" animated={false} />
-              <span className="max-w-full truncate text-caption">{palette.label}</span>
+              <span className="max-w-full truncate text-label">{palette.label}</span>
             </button>
           );
         })}

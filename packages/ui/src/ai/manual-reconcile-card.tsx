@@ -137,14 +137,14 @@ export function ManualReconcileCard(props: ManualReconcileCardProps) {
         headerExtra={
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge tone="orange">需人工核实</StatusBadge>
-            <span className="font-mono text-caption text-content-subtle tabular-nums">
+            <span className="font-mono text-label text-content-subtle tabular-nums">
               截止 {formatShortDeadline(props.deadlineAt)}
             </span>
           </div>
         }
         footerActions={
           lockedByPermission ? (
-            <span className="text-caption text-content-muted">{lockReasonText}</span>
+            <span className="text-label text-content-muted">{lockReasonText}</span>
           ) : (
             <>
               <Button
@@ -186,7 +186,7 @@ export function ManualReconcileCard(props: ManualReconcileCardProps) {
         </div>
 
         {heldPoints > 0 ? (
-          <div className="inline-flex items-center gap-1.5 rounded-md bg-surface-subtle px-2.5 py-1 text-caption text-content-muted">
+          <div className="inline-flex items-center gap-1.5 rounded-md bg-surface-subtle px-2.5 py-1 text-label text-content-muted">
             <Coins className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
             <span>
               冻结 <strong className="font-mono font-semibold text-content tabular-nums">{heldPoints}</strong> 点

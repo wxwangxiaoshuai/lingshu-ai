@@ -130,7 +130,7 @@ export function WorkbenchTurnControlBar({
         {renderIcon()}
         <span className="truncate font-medium tabular-nums">{statusLabel}</span>
         {activeTurn && activeTurn.pendingSteersCount > 0 && !showConnectionBanner ? (
-          <span className="rounded-sm bg-brand-soft px-1.5 py-0.5 font-mono text-caption text-brand tabular-nums">
+          <span className="rounded-sm bg-brand-soft px-1.5 py-0.5 font-mono text-label text-brand tabular-nums">
             已插入纠偏 {activeTurn.pendingSteersCount}
           </span>
         ) : null}

@@ -21,7 +21,7 @@ export function DeepLinkNavCard({
               <p className="text-body font-semibold text-content">{pageTitle}</p>
               {contextBadge ? <StatusBadge tone="blue">{contextBadge}</StatusBadge> : null}
             </div>
-            <p className="mt-0.5 text-caption text-content-muted break-words">{reason}</p>
+            <p className="mt-0.5 text-label text-content-muted break-words">{reason}</p>
           </div>
         </div>
         <div className="shrink-0">

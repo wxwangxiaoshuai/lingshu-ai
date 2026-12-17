@@ -263,7 +263,7 @@ export function DateRange({
               onHoverIso={setHoverIso}
               onSelectIso={handleSelectIso}
             />
-            <p className="text-caption text-content-subtle">
+            <p className="text-label text-content-subtle">
               {draftFrom ? `已选开始日期 ${draftFrom}，请选择结束日期` : '点击选择开始与结束日期'}
             </p>
           </div>

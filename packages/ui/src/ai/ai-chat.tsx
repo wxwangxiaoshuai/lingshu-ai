@@ -101,7 +101,7 @@ export function AiReasoningBlock({
           userToggledRef.current = true;
           setOpen((v) => !v);
         }}
-        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-caption text-content-muted transition-colors duration-fast hover:bg-surface-hover/70 hover:text-content focus-visible:outline-2 focus-visible:outline-brand"
+        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-label text-content-muted transition-colors duration-fast hover:bg-surface-hover/70 hover:text-content focus-visible:outline-2 focus-visible:outline-brand"
       >
         <span className="inline-flex items-center gap-1.5 font-medium">
           <Brain className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
@@ -112,7 +112,7 @@ export function AiReasoningBlock({
               className="h-1.5 w-1.5 rounded-full bg-brand motion-safe:animate-pulse"
             />
           ) : (
-            <span className="font-mono text-caption text-content-subtle tabular-nums">
+            <span className="font-mono text-label text-content-subtle tabular-nums">
               {content.length} 字
             </span>
           )}
@@ -184,7 +184,7 @@ export function AiMessageBubble({
           </div>
         ) : null}
         {meta ? (
-          <div className="border-t border-hairline pt-2 font-mono text-caption text-content-subtle tabular-nums">
+          <div className="border-t border-hairline pt-2 font-mono text-label text-content-subtle tabular-nums">
             {meta}
           </div>
         ) : null}
@@ -225,7 +225,7 @@ export function AiDecisionCard({
         </Tag>
       </div>
       <div className="space-y-1">
-        <div className="flex items-center justify-between text-caption text-content-muted">
+        <div className="flex items-center justify-between text-label text-content-muted">
           <span>置信度评分</span>
           <span className="font-mono font-medium text-content tabular-nums">{pct.toFixed(1)}%</span>
         </div>
@@ -279,7 +279,7 @@ export function AiPromptComposer({
               type="button"
               disabled={running}
               onClick={() => onChange(sample)}
-              className="max-w-full truncate rounded-full border border-hairline bg-surface-subtle px-2.5 py-1 text-caption text-content-muted transition-colors duration-fast hover:border-brand/40 hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+              className="max-w-full truncate rounded-full border border-hairline bg-surface-subtle px-2.5 py-1 text-label text-content-muted transition-colors duration-fast hover:border-brand/40 hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
             >
               {sample}
             </button>
@@ -300,7 +300,7 @@ export function AiPromptComposer({
           className="w-full resize-none bg-transparent px-1 text-body text-content placeholder:text-content-subtle focus:outline-none disabled:opacity-60"
         />
         <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-hairline pt-2">
-          <span className="text-caption text-content-subtle">
+          <span className="text-label text-content-subtle">
             Enter 发送 · Shift + Enter 换行
           </span>
           {running && onStop ? (

@@ -105,13 +105,13 @@ function VerticalStepItem({ step }: { readonly step: StepRailItem }) {
         >
           {step.label}
         </span>
-        <span className={`text-caption ${STEP_STATUS_CLS[step.status]}`}>{stepLabels[step.status]}</span>
+        <span className={`text-label ${STEP_STATUS_CLS[step.status]}`}>{stepLabels[step.status]}</span>
         {hasMultiDetails ? (
           <button
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
-            className="inline-flex items-center gap-0.5 rounded-sm px-1 py-0.5 text-caption text-brand hover:bg-brand-subtle focus-visible:outline-2 focus-visible:outline-focus"
+            className="inline-flex items-center gap-0.5 rounded-sm px-1 py-0.5 text-label text-brand hover:bg-brand-subtle focus-visible:outline-2 focus-visible:outline-focus"
           >
             {expanded ? (
               <ChevronDown className="size-3" aria-hidden="true" />
@@ -122,16 +122,16 @@ function VerticalStepItem({ step }: { readonly step: StepRailItem }) {
           </button>
         ) : null}
       </div>
-      {step.detail ? <p className="mt-0.5 text-caption text-content-muted">{step.detail}</p> : null}
+      {step.detail ? <p className="mt-0.5 text-label text-content-muted">{step.detail}</p> : null}
       {singleDetail && !step.detail ? (
-        <p className="mt-0.5 text-caption text-content-muted">
+        <p className="mt-0.5 text-label text-content-muted">
           {singleDetail.summary ?? singleDetail.label}
         </p>
       ) : null}
       {hasMultiDetails && expanded ? (
         <ul className="mt-1.5 space-y-1 border-l border-hairline pl-3">
           {details.map((item) => (
-            <li key={item.id} className="flex items-center gap-2 text-caption text-content-muted">
+            <li key={item.id} className="flex items-center gap-2 text-label text-content-muted">
               <span
                 aria-hidden="true"
                 className={`size-1.5 shrink-0 rounded-full ${DETAIL_DOT_CLS[item.status]}`}

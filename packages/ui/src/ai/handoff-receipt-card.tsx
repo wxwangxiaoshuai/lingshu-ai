@@ -66,7 +66,7 @@ export function HandoffReceiptCard({
           <div className="flex items-center gap-2">
             <StatusBadge tone="gray">{HANDOFF_TYPE_LABELS[handoffType]}</StatusBadge>
             <StatusBadge tone={STATUS_TONE[status]}>{HANDOFF_STATUS_LABELS[status]}</StatusBadge>
-            <span className="text-caption text-content-muted tabular-nums">
+            <span className="text-label text-content-muted tabular-nums">
               第 {hopCount}/{maxHops} 跳
             </span>
           </div>
@@ -82,7 +82,7 @@ export function HandoffReceiptCard({
             </div>
           </InlineCallout>
         ) : failureReasonZh ? (
-          <p className="text-caption text-danger">{failureReasonZh}</p>
+          <p className="text-label text-danger">{failureReasonZh}</p>
         ) : null}
       </div>
     </LiquidSurfaceFrame>

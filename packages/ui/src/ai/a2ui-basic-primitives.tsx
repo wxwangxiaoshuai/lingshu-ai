@@ -120,7 +120,7 @@ export function A2UIBasicTreeRenderer({ rootId, components, dataModel }: BasicTr
       case 'Divider': {
         const label = typeof props.label === 'string' ? props.label : '';
         return label ? (
-          <div className="flex items-center gap-2 py-1 text-caption text-content-subtle">
+          <div className="flex items-center gap-2 py-1 text-label text-content-subtle">
             <span className="h-px flex-1 bg-hairline" />
             <span>{label}</span>
             <span className="h-px flex-1 bg-hairline" />
@@ -168,10 +168,10 @@ export function A2UIBasicTreeRenderer({ rootId, components, dataModel }: BasicTr
         const delta = resolveBindableString(props.delta, dataModel);
         return (
           <div className="rounded-lg border border-hairline bg-surface-subtle/40 px-3 py-2.5">
-            <div className="text-caption text-content-muted">{label}</div>
+            <div className="text-label text-content-muted">{label}</div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-section font-semibold tabular-nums text-content">{value}</span>
-              {delta ? <span className="font-mono text-caption tabular-nums text-content-muted">{delta}</span> : null}
+              {delta ? <span className="font-mono text-label tabular-nums text-content-muted">{delta}</span> : null}
             </div>
           </div>
         );

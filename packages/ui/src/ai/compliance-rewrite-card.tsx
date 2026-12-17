@@ -171,7 +171,7 @@ export function ComplianceRewriteCard({
                     <span className="inline-flex items-center gap-1.5">
                       <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden="true" />
                       <span className="font-medium">{field.label}</span>
-                      <span className="text-caption text-content-muted">· 合规通过</span>
+                      <span className="text-label text-content-muted">· 合规通过</span>
                     </span>
                     {isOpen ? (
                       <ChevronDown className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />

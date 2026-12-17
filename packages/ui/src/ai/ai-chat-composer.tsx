@@ -255,7 +255,7 @@ export function AiChatComposer({
                 )}
                 <span className="max-w-40 truncate">{cap.label}</span>
                 {cap.subtitle ? (
-                  <span className="num text-caption opacity-75">{cap.subtitle}</span>
+                  <span className="num text-label opacity-75">{cap.subtitle}</span>
                 ) : null}
                 <Button
                   type="button"

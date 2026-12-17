@@ -166,7 +166,7 @@ function renderInline(text: string, allowLinks: boolean): ReactNode[] {
       parts.push(
         <code
           key={keyIdx++}
-          className="text-workbench-code rounded-sm px-1.5 py-0.5 font-mono text-caption"
+          className="text-workbench-code rounded-sm px-1.5 py-0.5 font-mono text-label"
         >
           {token.slice(1, -1)}
         </code>,
@@ -220,13 +220,13 @@ function CodeBlockCard({ lang, content }: { readonly lang: string; readonly cont
 
   return (
     <div className="workbench-md-sheet">
-      <div className="flex items-center justify-between bg-surface-subtle px-3 py-1.5 font-mono text-caption text-content-muted">
+      <div className="flex items-center justify-between bg-surface-subtle px-3 py-1.5 font-mono text-label text-content-muted">
         <span>{lang}</span>
         <button
           type="button"
           onClick={() => void handleCopy()}
           aria-label="复制代码块"
-          className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption text-content-muted transition-colors duration-fast hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand"
+          className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-label text-content-muted transition-colors duration-fast hover:bg-surface-hover hover:text-content focus-visible:outline-2 focus-visible:outline-brand"
         >
           {copied ? <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
           <span>{copied ? '已复制' : '复制'}</span>

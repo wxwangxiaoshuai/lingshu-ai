@@ -121,7 +121,7 @@ export function Accordion({
               <span className={cn('min-w-0 flex-1', showActionLabel ? 'break-words' : 'truncate')}>{item.title}</span>
               <span className="flex shrink-0 items-center gap-2">
                 {item.meta ? (
-                  <span className="text-caption font-normal text-content-muted">{item.meta}</span>
+                  <span className="text-label font-normal text-content-muted">{item.meta}</span>
                 ) : null}
                 {showActionLabel && (
                   <span aria-hidden="true" className="text-label font-medium">

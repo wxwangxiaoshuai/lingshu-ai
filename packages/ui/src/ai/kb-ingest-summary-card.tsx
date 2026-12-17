@@ -51,7 +51,7 @@ export function KbIngestSummaryCard({
           )}
           <div className="min-w-0">
             <p className="text-body font-semibold text-content truncate">{kbName}</p>
-            <p className="text-caption text-content-muted">
+            <p className="text-label text-content-muted">
               {kindLabel} · 共 <span className="tabular-nums font-medium">{itemCount}</span> 项
             </p>
           </div>
@@ -73,7 +73,7 @@ export function KbIngestSummaryCard({
               <div className="min-w-0">
                 <p className="text-label font-medium text-content break-words">{item.title}</p>
                 {item.subtitle ? (
-                  <p className="text-caption text-content-muted break-words line-clamp-2">{item.subtitle}</p>
+                  <p className="text-label text-content-muted break-words line-clamp-2">{item.subtitle}</p>
                 ) : null}
               </div>
             </li>

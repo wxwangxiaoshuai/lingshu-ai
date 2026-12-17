@@ -51,7 +51,7 @@ export function HitlDiffView({
     <div className={cn('space-y-2.5', className)}>
       {diff.changes.map((item, idx) => (
         <div key={`${item.field}_${idx}`} className="rounded-md border border-hairline bg-surface-subtle/50 p-3 space-y-1.5">
-          <div className="text-caption font-semibold text-content">{item.field}</div>
+          <div className="text-label font-semibold text-content">{item.field}</div>
           <div className="rounded-sm bg-danger-soft/50 px-2.5 py-1.5 text-label text-danger line-through break-words">
             {String(item.before ?? '（空）')}
           </div>
@@ -270,7 +270,7 @@ export function HitlApprovalCard({
             {HITL_LEVEL_LABELS[level]}
           </StatusBadge>
           {typeof estimatedCreditPoints === 'number' ? (
-            <span className="font-mono text-caption tabular-nums text-content-muted">
+            <span className="font-mono text-label tabular-nums text-content-muted">
               预计 {estimatedCreditPoints} 积分
             </span>
           ) : null}
@@ -337,12 +337,12 @@ export function HitlApprovalCard({
     >
       <p className={plain ? 'ops-copy' : 'text-body leading-relaxed text-content-muted'}>{summary}</p>
       {hitlMatchSource ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-content-muted">
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-label text-content-muted">
           <StatusBadge tone={hitlMatchSource === 'TOOL_DEFAULT' ? 'gray' : 'blue'}>
             规则来源：{HITL_MATCH_SOURCE_LABELS[hitlMatchSource]}
           </StatusBadge>
           {hitlMatchedKey ? (
-            <span className="rounded-sm bg-surface-subtle px-1.5 py-0.5 font-mono text-caption text-content">
+            <span className="rounded-sm bg-surface-subtle px-1.5 py-0.5 font-mono text-label text-content">
               {hitlMatchedKey}
             </span>
           ) : null}
@@ -350,7 +350,7 @@ export function HitlApprovalCard({
       ) : null}
 
       {plain ? null : (
-        <div className="flex items-center gap-1.5 text-caption text-success">
+        <div className="flex items-center gap-1.5 text-label text-success">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>广告法与平台合规闸门已前置校验</span>
         </div>
@@ -410,7 +410,7 @@ export function HitlApprovalCard({
           <div className="space-y-2 rounded-md bg-surface-subtle/60 p-3">
             {editableFields.map((field) => (
               <div key={field.key} className="space-y-0.5">
-                <div className="text-caption font-medium text-content-muted">{field.label}</div>
+                <div className="text-label font-medium text-content-muted">{field.label}</div>
                 <div className="whitespace-pre-wrap break-words text-label text-content">{field.value}</div>
               </div>
             ))}
@@ -488,7 +488,7 @@ export function HitlApprovalCard({
       ) : null}
 
       {progressiveTrust?.eligibleForUpgradeToAuto && isL2 ? (
-        <p className="text-caption text-content-muted">
+        <p className="text-label text-content-muted">
           已连续 {progressiveTrust.consecutiveApprovedCount} 次原样通过，可在审批中心「自动授权规则」中一键升级为 L1 自动执行。
         </p>
       ) : null}

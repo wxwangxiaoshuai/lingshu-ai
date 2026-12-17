@@ -170,7 +170,7 @@ export function LocalFilePicker({
         >
           <Upload className="h-5 w-5 text-content-muted" aria-hidden="true" />
           <span className="text-body font-medium text-content">{label}</span>
-          {hint ? <span className="text-caption text-content-muted">{hint}</span> : null}
+          {hint ? <span className="text-label text-content-muted">{hint}</span> : null}
         </button>
       )}
 
@@ -178,7 +178,7 @@ export function LocalFilePicker({
         <div className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-surface-subtle px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <FileText className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-            <span className="truncate text-caption font-medium text-content">{selectedFileName}</span>
+            <span className="truncate text-label font-medium text-content">{selectedFileName}</span>
           </div>
           {onClear ? (
             <Button
@@ -196,7 +196,7 @@ export function LocalFilePicker({
       ) : null}
 
       {error ? (
-        <p role="alert" className="text-caption text-danger">
+        <p role="alert" className="text-label text-danger">
           {error}
         </p>
       ) : null}

@@ -130,7 +130,7 @@ export function KbChunkEditConfirmCard({
             <p className="text-body font-semibold text-content break-words">
               {kbName} / {docTitle}
             </p>
-            <p className="text-caption text-content-muted">
+            <p className="text-label text-content-muted">
               {chunkLocation ? `${chunkLocation} · ` : ''}修改后将自动重算向量并生效
               {typeof estimatedCredits === 'number' ? (
                 <span className="ml-1.5 tabular-nums">· 预计 {estimatedCredits} 积分</span>
@@ -153,7 +153,7 @@ export function KbChunkEditConfirmCard({
 
       {editing ? (
         <div className="mt-3 space-y-1.5">
-          <label htmlFor={textareaId} className="block text-caption font-medium text-content">
+          <label htmlFor={textareaId} className="block text-label font-medium text-content">
             微调切片正文
           </label>
           <Textarea

@@ -80,11 +80,11 @@ export function WorkbenchUserBubble({
                   onClick={() => onPreviewAttachment?.(att.id)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-outline bg-surface px-2.5 py-1.5 text-label text-content hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <span className={cn('rounded-sm px-1 py-0.5 text-caption font-semibold', badge.cls)}>
+                  <span className={cn('rounded-sm px-1 py-0.5 text-label font-semibold', badge.cls)}>
                     {badge.text}
                   </span>
                   <span className="max-w-40 truncate">{att.name}</span>
-                  {metaText ? <span className="num text-caption text-content-subtle">{metaText}</span> : null}
+                  {metaText ? <span className="num text-label text-content-subtle">{metaText}</span> : null}
                 </button>
               );
             })}

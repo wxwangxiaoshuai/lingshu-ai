@@ -142,7 +142,7 @@ export function AssetIconPicker({ value, onChange, fallback, onBusy, knowledgeNa
               className="grid min-h-11 gap-1 py-1 place-items-center rounded-md text-content-muted hover:bg-surface-hover focus-visible:outline-focus aria-pressed:bg-brand-subtle aria-pressed:text-brand aria-pressed:ring-1 aria-pressed:ring-brand"
               onClick={() => { revision.current++; onBusy(false); setError(''); onChange(key); }}>
               <span className="size-5"><AssetIcon value={key} fallback={fallback} /></span>
-              {knowledge && <span className="text-caption">{ASSET_ICONS[key]}</span>}
+              {knowledge && <span className="text-label">{ASSET_ICONS[key]}</span>}
             </button>
           ))}
         </div>

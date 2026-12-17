@@ -99,7 +99,7 @@ export function Combobox({
                       <span className={cn('truncate', opt.value === value && 'font-medium text-brand-action')}>
                         {opt.label}
                       </span>
-                      <span className="truncate font-mono text-caption text-content-muted">
+                      <span className="truncate font-mono text-label text-content-muted">
                         {opt.description}
                       </span>
                     </div>

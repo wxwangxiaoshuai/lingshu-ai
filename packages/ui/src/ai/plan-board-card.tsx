@@ -76,7 +76,7 @@ export function PlanBoardCard({
           </Button>
           <div className="min-w-0">
             <p className="text-body font-semibold text-content truncate">{goal}</p>
-            <p className="text-caption text-content-muted">
+            <p className="text-label text-content-muted">
               多步任务规划 · {allDone ? '全部步骤已完成' : hasFailed ? '存在失败步骤需处理' : '执行中'}
             </p>
           </div>
@@ -111,17 +111,17 @@ export function PlanBoardCard({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-label font-medium text-content">{step.title}</span>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-caption text-content-muted">{step.ownerLabel}</span>
+                      <span className="text-label text-content-muted">{step.ownerLabel}</span>
                       <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
                     </div>
                   </div>
                   {step.summary ? (
-                    <p className="mt-1 text-caption text-content-muted break-words">{step.summary}</p>
+                    <p className="mt-1 text-label text-content-muted break-words">{step.summary}</p>
                   ) : null}
                   {step.status === 'failed' ? (
                     <div className="mt-2 space-y-2">
                       {step.errorMessage ? (
-                        <p className="text-caption text-danger break-words">{step.errorMessage}</p>
+                        <p className="text-label text-danger break-words">{step.errorMessage}</p>
                       ) : null}
                       <div className="flex flex-wrap items-center gap-2">
                         <LiquidActionButton

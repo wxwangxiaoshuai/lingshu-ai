@@ -43,7 +43,7 @@ export function WebSourcesCard({
           )}
         </Button>
         {querySummary && expanded ? (
-          <span className="truncate text-caption text-content-muted">检索：{querySummary}</span>
+          <span className="truncate text-label text-content-muted">检索：{querySummary}</span>
         ) : null}
       </div>
 
@@ -56,7 +56,7 @@ export function WebSourcesCard({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="mono text-caption text-content-subtle tabular-nums">
+                      <span className="mono text-label text-content-subtle tabular-nums">
                         [{idx + 1}]
                       </span>
                       {safe ? (
@@ -73,7 +73,7 @@ export function WebSourcesCard({
                         <span className="truncate text-label font-medium text-content">{item.title}</span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-caption text-content-muted">
+                    <div className="flex flex-wrap items-center gap-2 text-label text-content-muted">
                       <span>{item.siteName}</span>
                       {item.publishedAt ? (
                         <>
@@ -83,7 +83,7 @@ export function WebSourcesCard({
                       ) : null}
                     </div>
                     {item.snippet ? (
-                      <p className="line-clamp-2 text-caption leading-relaxed text-content-muted">
+                      <p className="line-clamp-2 text-label leading-relaxed text-content-muted">
                         {item.snippet}
                       </p>
                     ) : null}

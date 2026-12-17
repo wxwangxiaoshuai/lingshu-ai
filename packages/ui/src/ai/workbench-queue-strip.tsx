@@ -78,7 +78,7 @@ export function WorkbenchQueueStrip({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-caption font-medium text-content-muted">
+        <div className="flex items-center gap-1.5 text-label font-medium text-content-muted">
           <ListOrdered className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
           <span>
             排队中 · <span className="font-mono tabular-nums text-content">{items.length}</span> 条
@@ -153,7 +153,7 @@ export function WorkbenchQueueStrip({
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <span className="truncate text-body text-content">{item.text || '（附件消息）'}</span>
                     {item.fileCount > 0 ? (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-caption text-content-subtle tabular-nums">
+                      <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-label text-content-subtle tabular-nums">
                         <Paperclip className="h-3 w-3" aria-hidden="true" />
                         {item.fileCount}
                       </span>

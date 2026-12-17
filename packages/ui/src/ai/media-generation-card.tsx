@@ -325,7 +325,7 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
                       loading="lazy"
                       className="max-h-72 w-full object-contain"
                     />
-                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-caption text-content shadow-xs">
+                    <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-label text-content shadow-xs">
                       <Maximize2 className="h-3 w-3" aria-hidden="true" />
                       放大预览
                     </span>
@@ -383,7 +383,7 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
             )
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-content-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-label text-content-muted">
             <span className="min-w-0 flex-1 truncate">{props.promptSummary}</span>
             <div className="flex shrink-0 items-center gap-2 mono tabular-nums">
               {specParts.length > 0 ? <span>{specParts.join(' · ')}</span> : null}
@@ -398,7 +398,7 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div className="space-y-1">
             <p>{props.errorReason || '素材生成服务暂时繁忙，未扣除积分，请稍后重试'}</p>
-            <p className="text-caption text-content-muted">未扣除积分 · 可点击下方重新生成</p>
+            <p className="text-label text-content-muted">未扣除积分 · 可点击下方重新生成</p>
           </div>
         </div>
       ) : null}
