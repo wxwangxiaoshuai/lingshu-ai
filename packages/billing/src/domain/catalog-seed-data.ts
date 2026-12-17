@@ -373,4 +373,24 @@ export const DEFAULT_PRICING_METERS: readonly CreatePricingMeterInput[] = [
     planDiscountBps: { ...DEFAULT_PLAN_DISCOUNT_BPS },
     changeNote: '系统初始化 Seed',
   },
+  {
+    meterKey: 'tool.web_search.bocha',
+    displayName: '通用联网搜索（博查引擎）',
+    mode: 'FLAT_UNIT',
+    status: 'ACTIVE',
+    costConfig: {
+      mode: 'FLAT_UNIT',
+      unitName: '次',
+      unitStep: 1,
+      roundingMode: 'CEIL',
+      unitCostMicros: 30_000,
+    },
+    chargeConfig: {
+      strategy: 'FIXED_POINTS',
+      pointsPerUnit: 2,
+    },
+    freeOnFailure: true,
+    planDiscountBps: { ...DEFAULT_PLAN_DISCOUNT_BPS },
+    changeNote: '系统初始化 Seed（通用联网搜索工具独立计费项）',
+  },
 ];

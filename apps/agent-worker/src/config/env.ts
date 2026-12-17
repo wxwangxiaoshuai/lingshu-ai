@@ -38,6 +38,10 @@ const envSchema = z.object({
   ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_JOIN_APPROVED: z.string().optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().trim().url().optional(),
   OTEL_SERVICE_NAME: z.string().trim().min(1).optional(),
+  WEB_SEARCH_PROVIDER: z.enum(['bocha', 'mock', 'disabled']).optional(),
+  BOCHA_API_KEY: z.string().optional(),
+  BOCHA_API_BASE_URL: z.string().default('https://api.bochaai.com/v1/web-search'),
+  WEB_SEARCH_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(8_000).default(8_000),
 });
 
 export type AgentWorkerEnv = z.infer<typeof envSchema>;
@@ -84,6 +88,20 @@ export function loadAgentWorkerEnv(raw: NodeJS.ProcessEnv = process.env): AgentW
       throw new Error(
         'SMS_PROVIDER=aliyun 时必须完整配置 ALIYUN_SMS_ACCESS_KEY_ID/SECRET/SIGN_NAME/TEMPLATE_CODE 及 3 项 NOTIFY_TEMPLATE_CODE',
       );
+    }
+  }
+  if (parsed.WEB_SEARCH_PROVIDER === 'bocha') {
+    if (!parsed.BOCHA_API_KEY?.trim()) {
+      throw new Error('WEB_SEARCH_PROVIDER=bocha 时必须配置 BOCHA_API_KEY');
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(parsed.BOCHA_API_BASE_URL);
+    } catch {
+      throw new Error('BOCHA_API_BASE_URL 格式无效');
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      throw new Error('BOCHA_API_BASE_URL 仅允许 http 或 https 协议');
     }
   }
   return parsed;

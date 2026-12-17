@@ -13,6 +13,7 @@ import {
   FileIdSchema,
   SessionIdSchema,
   ThreadIntakePolicySchema,
+  WebSearchModeSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { AgentSseStreamHub } from './agent-sse-hub.js';
@@ -63,6 +64,7 @@ const SendMessageBodySchema = z
     selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
     a2uiAction: A2UIUserActionSchema.optional(),
     thinkingMode: AgentThinkingModeSchema.optional(),
+    webSearchMode: WebSearchModeSchema.optional(),
     clientRequestId: z.string().trim().min(4, 'clientRequestId 无效').max(128).optional(),
     idempotencyKey: z.string().trim().min(4, 'idempotencyKey 无效').max(128).optional(),
   })

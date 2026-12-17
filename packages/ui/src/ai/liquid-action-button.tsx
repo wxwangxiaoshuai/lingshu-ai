@@ -6,6 +6,7 @@ import {
   type A2UIDirectApiKey,
   type A2UIUserAction,
   type DraftChatPayload,
+  type FileId,
   type LiquidActionSpec,
   type LiquidInspectModalKind,
   type SurfaceId,
@@ -39,6 +40,8 @@ export interface LiquidActionHostAdapter {
   ) => Promise<{ readonly preferenceCreatedId?: string | null }>;
   readonly canDecide?: boolean;
   readonly readonlyMode?: boolean;
+  /** 只读媒资签名预览 URL 解析器（由宿主实现并带短 TTL 缓存，确保 packages/ui/src/ai/** 零 fetch，满足 U8） */
+  readonly resolveMediaUrl?: (fileId: FileId) => Promise<string>;
 }
 
 interface LiquidActionContextValue {
@@ -171,6 +174,8 @@ export interface LiquidSurfaceFrameProps {
   readonly className?: string;
   /** 嵌入详情抽屉时去掉卡片外框与重复标题，只保留正文和单行操作 */
   readonly plain?: boolean;
+  /** 紧凑胶囊模式（供 WebSourcesCard 折叠态使用，白底 1px outline + 8px 圆角） */
+  readonly compact?: boolean;
 }
 
 /** 统一液态画布容器：托管 4 态（skeleton / streaming / interactive / converged）与唯一底部操作栏 */
@@ -185,6 +190,7 @@ export function LiquidSurfaceFrame({
   convergedTone = 'success',
   className,
   plain = false,
+  compact = false,
 }: LiquidSurfaceFrameProps) {
   if (state === 'skeleton') {
     return (
@@ -226,7 +232,11 @@ export function LiquidSurfaceFrame({
   return (
     <section
       className={cn(
-        plain ? 'ops-hitl text-body' : 'workbench-surface px-4 pb-3 pt-4 text-body transition-opacity duration-200',
+        plain
+          ? 'ops-hitl text-body'
+          : compact
+            ? 'workbench-surface rounded-md px-3 py-2 text-label transition-opacity duration-200'
+            : 'workbench-surface px-4 pb-3 pt-4 text-body transition-opacity duration-200',
         !plain && state === 'streaming' && 'border-brand/35',
         className,
       )}

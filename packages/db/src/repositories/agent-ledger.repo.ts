@@ -179,6 +179,18 @@ export const agentLedgerRepository = {
     return rows[0] ?? null;
   },
 
+  /** 租户侧批量按 ID 查询账本条目（供会话快照批量水合 media_generation，严禁循环单查） */
+  async findByIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    ids: readonly AgentLedgerEntryId[],
+  ): Promise<AgentLedgerEntryRow[]> {
+    const uniqueIds = [...new Set(ids.filter(Boolean))];
+    if (uniqueIds.length === 0) return [];
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(agentLedgerEntries, inArray(agentLedgerEntries.id, uniqueIds));
+  },
+
   async findBySignalKey(
     tx: TenantTx,
     tenantId: TenantId,

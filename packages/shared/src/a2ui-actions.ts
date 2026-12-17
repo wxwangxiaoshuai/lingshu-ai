@@ -36,6 +36,8 @@ export const A2UI_DIRECT_API_KEYS = [
   'memory.undo_personal',
   'routine.pause',
   'routine.resume',
+  'media.cancel_job',
+  'media.download_url',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -69,6 +71,7 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'handoff_detail',
   'async_inbox_preview',
   'memory_manager',
+  'media_preview',
 ] as const;
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;

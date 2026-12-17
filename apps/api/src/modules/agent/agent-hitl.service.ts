@@ -556,6 +556,26 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               const actorLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
                 userIds: [ctx.userId],
               });
+              const resolvedCardKind =
+                typeof cpRef?.cardKind === 'string' && cpRef.cardKind.length > 0
+                  ? cpRef.cardKind
+                  : approval.actionType === 'agent.temp_hire'
+                    ? 'temp_hire_confirm'
+                    : approval.actionType === 'sys_kb.update_chunk'
+                      ? 'kb_chunk_edit_confirm'
+                      : approval.actionType === 'media.generate_video'
+                        ? 'media_generation'
+                        : 'hitl_approval';
+              const decidedAtIso = updated.decidedAt ? updated.decidedAt.toISOString() : new Date().toISOString();
+              // 945：L2 视频确认卡审批通过/拒绝后同步下发 mediaPatch，保证前端 SSE 原地收敛不卡死
+              const mediaPatch =
+                resolvedCardKind === 'media_generation'
+                  ? updated.status === 'REJECTED'
+                    ? { status: 'CANCELLED', chargedPoints: 0, resolvedAt: decidedAtIso }
+                    : updated.status === 'APPROVED' || updated.status === 'APPROVED_WITH_EDITS'
+                      ? { status: 'GENERATING' }
+                      : undefined
+                  : undefined;
               const eventsToAppend: Array<{
                 readonly eventType: string;
                 readonly payloadJson: Record<string, unknown>;
@@ -564,23 +584,17 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                 {
                   eventType: 'card/state_updated',
                   payloadJson: {
-                    cardKind:
-                      typeof cpRef?.cardKind === 'string' && cpRef.cardKind.length > 0
-                        ? cpRef.cardKind
-                        : approval.actionType === 'agent.temp_hire'
-                          ? 'temp_hire_confirm'
-                          : approval.actionType === 'sys_kb.update_chunk'
-                            ? 'kb_chunk_edit_confirm'
-                            : 'hitl_approval',
+                    cardKind: resolvedCardKind,
                     refId: approvalId,
                     status: updated.status,
                     resolvedState: {
                       status: updated.status,
                       decidedByName: actorLookup.users.get(ctx.userId) ?? '企业成员',
-                      decidedAt: updated.decidedAt ? updated.decidedAt.toISOString() : new Date().toISOString(),
+                      decidedAt: decidedAtIso,
                       decisionReason: updated.decisionReason ?? null,
                       editDiff: (updated.editDiff as HitlEditDiff | null) ?? null,
                     },
+                    ...(mediaPatch ? { mediaPatch } : {}),
                   },
                   ignorable: true,
                 },

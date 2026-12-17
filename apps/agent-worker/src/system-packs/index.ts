@@ -14,9 +14,14 @@ import type { KbManagementService, KbSearchPort } from '@lingshu/kb';
 import {
   createSystemCapabilityPackRegistry,
   type DbSkillCatalogAdapter,
+  type HandsDispatchPort,
   type HitlCustomCardBuilder,
   type SystemCapabilityPackRegistry,
 } from '@lingshu/agent-runtime';
+import type { ComplianceGuardService } from '@lingshu/compliance';
+import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
+import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import { createSysAgentOpsCardBuilders, createSysAgentOpsPack } from './sys-agent-ops.pack.js';
 import { createSysApprovalPack } from './sys-approval.pack.js';
 import { createSysComplianceCardBuilders, createSysCompliancePack } from './sys-compliance.pack.js';
@@ -28,6 +33,9 @@ import { createSysOverviewPack } from './sys-overview.pack.js';
 import { createSysRoutineCardBuilders, createSysRoutinePack } from './sys-routine.pack.js';
 import { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 import { createSysStoreTeamPack } from './sys-store-team.pack.js';
+import { createOpenWebPack } from './open-web.pack.js';
+import { createOpenMediaCardBuilders, createOpenMediaPack } from './open-media.pack.js';
+import type { WebSearchProviderPort } from '../infra/web-search/index.js';
 
 export interface AssembleSystemPacksDeps {
   readonly db: LingShuDb;
@@ -45,6 +53,13 @@ export interface AssembleSystemPacksDeps {
   readonly agentMemoryService?: AgentMemoryService;
   readonly proactiveRoutineService?: ProactiveRoutineService;
   readonly proactiveRoutineExecutor?: ProactiveRoutineExecutor;
+  readonly webSearchProvider?: WebSearchProviderPort | null;
+  readonly webFetchImpl?: typeof fetch;
+  readonly handsDispatcher?: HandsDispatchPort;
+  readonly modelRuntime?: ModelRuntimeClient;
+  readonly pricingService?: PricingService;
+  readonly complianceGuard?: ComplianceGuardService;
+  readonly fileQueryPort?: FileQueryPort;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -91,6 +106,26 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       routineService: deps.proactiveRoutineService,
       routineExecutor: deps.proactiveRoutineExecutor,
     }),
+    ...(deps.webSearchProvider && deps.webFetchImpl
+      ? [
+          createOpenWebPack({
+            searchProvider: deps.webSearchProvider,
+            ssrfFetch: deps.webFetchImpl,
+          }),
+        ]
+      : []),
+    ...(deps.handsDispatcher && deps.modelRuntime
+      ? [
+          createOpenMediaPack({
+            handsDispatcher: deps.handsDispatcher,
+            modelRuntime: deps.modelRuntime,
+            pricingService: deps.pricingService,
+            creditQueryPort: deps.creditQueryPort,
+            complianceGuard: deps.complianceGuard,
+            fileQueryPort: deps.fileQueryPort,
+          }),
+        ]
+      : []),
   ]);
 
   const customCardBuilders = new Map<string, HitlCustomCardBuilder>([
@@ -120,6 +155,13 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       routineService: deps.proactiveRoutineService,
       routineExecutor: deps.proactiveRoutineExecutor,
     }),
+    ...(deps.modelRuntime
+      ? createOpenMediaCardBuilders({
+          modelRuntime: deps.modelRuntime,
+          pricingService: deps.pricingService,
+          creditQueryPort: deps.creditQueryPort,
+        })
+      : []),
   ]);
 
   return { registry, customCardBuilders };
@@ -136,3 +178,6 @@ export { createSysAgentOpsPack, createSysAgentOpsCardBuilders } from './sys-agen
 export { createSysRoutinePack, createSysRoutineCardBuilders } from './sys-routine.pack.js';
 export { createSysCompliancePack, createSysComplianceCardBuilders } from './sys-compliance.pack.js';
 export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.pack.js';
+export { createOpenWebPack, buildWebSourcesSurfaceMessage } from './open-web.pack.js';
+export { createOpenMediaPack, createOpenMediaCardBuilders } from './open-media.pack.js';
+export { buildMediaConfirmCard, buildMediaGeneratingCard } from './open-media.cards.js';

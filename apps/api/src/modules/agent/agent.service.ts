@@ -21,7 +21,11 @@ import type { RedisHandle } from '@lingshu/redis';
 import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
+  OPEN_MEDIA_MIN_PLAN,
+  OPEN_WEB_MIN_PLAN,
+  PLAN_CODE_RANKS,
   evaluateA2UIActionGuard,
+  hasPermission,
   resolveEffectiveEnableThinking,
   toAgentCapabilitiesDto,
   validateAttachmentAgainstCapabilities,
@@ -34,10 +38,13 @@ import {
   type EffectiveCapabilities,
   type FileId,
   type Logger,
+  type MediaGenerationCapabilitiesDto,
   type PlanCode,
   type SendMessageReceiptDto,
   type SessionId,
   type TenantContext,
+  type WebSearchCapabilityDto,
+  type WebSearchMode,
 } from '@lingshu/shared';
 import {
   blockedAssistantText,
@@ -57,7 +64,8 @@ export interface MerchantAgentServiceDeps {
   readonly fileQueryPort: FileQueryPort;
   readonly creditQueryPort: CreditQueryPort;
   readonly workerClient?: AgentWorkerClient;
-  readonly modelRuntime?: Pick<ModelRuntimeClient, 'resolveEffectiveCapabilities'>;
+  readonly modelRuntime?: Pick<ModelRuntimeClient, 'resolveEffectiveCapabilities' | 'estimateMediaRoute'>;
+  readonly webSearchEnabled?: boolean;
   readonly presetResolver?: PresetResolverPort;
   readonly resolvePresetVersion?: (tenantId: TenantContext['tenantId'], agentCode: string) => Promise<number>;
   readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy>;
@@ -128,7 +136,46 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         });
       }
       const effective = await deps.modelRuntime.resolveEffectiveCapabilities(profileKey);
-      return toAgentCapabilitiesDto(agentCode, effective);
+      const tenantPlanCode: PlanCode = ctx.entitlements?.planCode ?? 'LITE';
+      const hasChatPerm = hasPermission(ctx.role, 'workspace.chat');
+      const hasContentPerm = hasPermission(ctx.role, 'content.generate');
+      const webPlanOk = PLAN_CODE_RANKS[tenantPlanCode] >= PLAN_CODE_RANKS[OPEN_WEB_MIN_PLAN];
+      const mediaPlanOk = PLAN_CODE_RANKS[tenantPlanCode] >= PLAN_CODE_RANKS[OPEN_MEDIA_MIN_PLAN];
+      const platformWebEnabled = deps.webSearchEnabled === true;
+
+      const isOrchestrator = agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
+      const webSearch: WebSearchCapabilityDto = !isOrchestrator
+        ? { enabled: false, defaultMode: 'OFF', unavailableReason: '仅 AI 总管家支持通用联网搜索' }
+        : !platformWebEnabled
+          ? { enabled: false, defaultMode: 'OFF', unavailableReason: '平台暂未开启联网搜索服务' }
+          : !webPlanOk
+            ? { enabled: false, defaultMode: 'OFF', unavailableReason: '当前套餐暂不支持联网搜索' }
+            : !hasChatPerm
+              ? { enabled: false, defaultMode: 'OFF', unavailableReason: '当前账号角色暂无联网搜索权限' }
+              : { enabled: true, defaultMode: 'AUTO' };
+
+      const resolveMediaKindCap = async (mediaKind: 'image' | 'video' | 'speech') => {
+        if (!mediaPlanOk) return { enabled: false, unavailableReason: '升级至轻享版及以上套餐即可使用素材生成' };
+        if (!hasContentPerm) return { enabled: false, unavailableReason: '当前账号角色暂无素材生成权限' };
+        if (!deps.modelRuntime?.estimateMediaRoute) return { enabled: false, unavailableReason: '暂未配置素材生成服务' };
+        const est = await deps.modelRuntime.estimateMediaRoute(ctx, { mediaKind });
+        return est.available
+          ? { enabled: true }
+          : { enabled: false, unavailableReason: est.unavailableReason ?? '暂未配置素材生成模型' };
+      };
+
+      const [imageCap, videoCap, speechCap] = await Promise.all([
+        resolveMediaKindCap('image'),
+        resolveMediaKindCap('video'),
+        resolveMediaKindCap('speech'),
+      ]);
+      const mediaGeneration: MediaGenerationCapabilitiesDto = {
+        image: imageCap,
+        video: videoCap,
+        speech: speechCap,
+      };
+
+      return toAgentCapabilitiesDto(agentCode, effective, { webSearch, mediaGeneration });
     },
 
     async sendMessage(
@@ -146,6 +193,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         readonly selectedSkillCodes?: readonly string[];
         readonly a2uiAction?: A2UIUserAction;
         readonly thinkingMode?: AgentThinkingMode;
+        readonly webSearchMode?: WebSearchMode;
         readonly clientRequestId?: string;
         readonly idempotencyKey?: string;
       },
@@ -369,6 +417,17 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           };
         }
 
+        // 若租户无联网权限或平台未开启联网搜索而前端误传 ON，静默降级为 OFF，不阻断主对话
+        const tenantPlanForWeb: PlanCode = ctx.entitlements?.planCode ?? 'LITE';
+        const canUseWebSearch =
+          deps.webSearchEnabled === true &&
+          PLAN_CODE_RANKS[tenantPlanForWeb] >= PLAN_CODE_RANKS[OPEN_WEB_MIN_PLAN] &&
+          hasPermission(ctx.role, 'workspace.chat');
+        const normalizedWebSearchMode: WebSearchMode =
+          !canUseWebSearch && input.webSearchMode === 'ON'
+            ? 'OFF'
+            : (input.webSearchMode ?? 'AUTO');
+
         const intakeReceipt = await agentTurnRepository.intakeMessage(tx, ctx.tenantId, {
           sessionId,
           thread,
@@ -381,6 +440,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           fileIds,
           executionOptions: {
             thinkingMode: normalizedThinkingMode,
+            webSearchMode: normalizedWebSearchMode,
             ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
             ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
             ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),

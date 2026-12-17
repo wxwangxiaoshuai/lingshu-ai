@@ -356,10 +356,12 @@ export async function prepareRunContext(deps: {
 
   // 总管家专属 SystemCapabilityPack 前置剪枝与预载工具挂载（FR-01：专项员工 100% 隔离；无人值守模式仅放行白名单只读工具）
   const unattendedReadOnlyMode = input.unattendedReadOnlyMode === true;
+  const webSearchMode = input.webSearchMode ?? 'AUTO';
   if (isOrchestrator && deps.systemPackRegistry) {
     const tenantPlanCode = input.ctx.entitlements?.planCode ?? 'LITE';
     const prunedView = deps.systemPackRegistry.pruneForContext(input.ctx, tenantPlanCode, {
       unattendedReadOnlyMode,
+      ...(webSearchMode === 'OFF' ? { excludePackCodes: ['open_web'] } : {}),
     });
     pluginCtx.state.set(SYSTEM_PACK_PRUNED_VIEW_STATE_KEY, prunedView);
     const toolsToMount = [
@@ -368,6 +370,13 @@ export async function prepareRunContext(deps: {
     ];
     if (toolsToMount.length > 0) {
       mountDynamicToolsIntoRun(pluginCtx, toolsToMount);
+    }
+    // 当用户显式开启本轮联网搜索（ON）且 open_web 工具已放行时，注入轻量指令引导优先联网检索
+    const hasWebSearchTool = prunedView.preloadedTools.some((t) => t.name === 'web_search');
+    if (webSearchMode === 'ON' && hasWebSearchTool) {
+      pluginCtx.dynamicTailHints.push(
+        '【本轮联网搜索已开启】用户本轮已显式开启联网搜索，请优先调用 web_search 获取最新公开信息并基于检索结果作答。',
+      );
     }
   }
 

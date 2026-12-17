@@ -240,6 +240,21 @@ export async function commitSecondarySuspendIfAny(
       ...(outcome.asyncDispatched.evidenceRefs ?? {}),
       ...(outcome.asyncDispatched.externalJobId ? { externalJobId: outcome.asyncDispatched.externalJobId } : {}),
     };
+    // 同事务随 commitMilestone 落盘 a2ui/surface 或 card/state_updated（L2 确认后原地切 GENERATING 并回填 executionId）
+    if (outcome.asyncDispatched.a2uiCard) {
+      events.push({
+        type: 'a2ui/surface',
+        payload: { message: outcome.asyncDispatched.a2uiCard },
+        ignorable: true,
+      });
+    }
+    if (outcome.asyncDispatched.cardStateUpdate) {
+      events.push({
+        type: 'card/state_updated',
+        payload: outcome.asyncDispatched.cardStateUpdate as unknown as Record<string, unknown>,
+        ignorable: true,
+      });
+    }
   } else if (outcome.timerScheduled) {
     waitKind = 'TIMER';
     signalKey = SignalKeys.timer(entryId);

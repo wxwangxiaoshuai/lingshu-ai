@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type { AgentThinkingMode } from './agent.js';
 import type { ModalityKey, ThinkingPolicy } from './model-runtime.js';
+import type {
+  MediaGenerationCapabilitiesDto,
+  WebSearchCapabilityDto,
+} from './open-execution.js';
 
 /** 有效模态运行态状态（商家端工作台与自省引擎唯一契约） */
 export const EFFECTIVE_MODALITY_STATUSES = ['OFF', 'NATIVE', 'BRIDGE', 'DEGRADED'] as const;
@@ -144,6 +148,10 @@ export interface AgentCapabilitiesDto {
   readonly thinkingControl: WorkbenchThinkingControl;
   readonly defaultThinkingEnabled: boolean;
   readonly modalities: Readonly<Record<ModalityKey, AgentModalityCapabilityDto>>;
+  /** 联网搜索脱敏能力块（严禁暴露底层搜索引擎名称与密钥） */
+  readonly webSearch?: WebSearchCapabilityDto;
+  /** AIGC 异步媒资生成脱敏能力块（严禁暴露底层模型路由 profileKey） */
+  readonly mediaGeneration?: MediaGenerationCapabilitiesDto;
 }
 
 /** 输入物化步骤轨单附件进度明细（用于 tool.progress 聚合展示） */
@@ -161,6 +169,10 @@ export interface MaterializeProgressItem {
 export function toAgentCapabilitiesDto(
   agentCode: string,
   effective: EffectiveCapabilities,
+  openExecution?: {
+    readonly webSearch?: WebSearchCapabilityDto;
+    readonly mediaGeneration?: MediaGenerationCapabilitiesDto;
+  },
 ): AgentCapabilitiesDto {
   const strip = (m: EffectiveModalityDetail): AgentModalityCapabilityDto => ({
     status: m.status,
@@ -182,6 +194,8 @@ export function toAgentCapabilitiesDto(
       video: strip(effective.modalities.video),
       document: strip(effective.modalities.document),
     },
+    ...(openExecution?.webSearch ? { webSearch: openExecution.webSearch } : {}),
+    ...(openExecution?.mediaGeneration ? { mediaGeneration: openExecution.mediaGeneration } : {}),
   };
 }
 

@@ -14,6 +14,10 @@ import {
   RoutineConfigConfirmPropsSchema,
 } from './proactive-routine.js';
 import {
+  MediaGenerationCardPropsSchema,
+  WebSourcesCardPropsSchema,
+} from './open-execution.js';
+import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
   A2UIBindableStringSchema,
@@ -69,6 +73,8 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'personal_memory_notice',
   'routine_config_confirm',
   'proactive_brief',
+  'web_sources',
+  'media_generation',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -450,6 +456,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   personal_memory_notice: PersonalMemoryNoticeBarPropsSchema,
   routine_config_confirm: RoutineConfigConfirmPropsSchema,
   proactive_brief: ProactiveBriefPropsSchema,
+  web_sources: WebSourcesCardPropsSchema,
+  media_generation: MediaGenerationCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

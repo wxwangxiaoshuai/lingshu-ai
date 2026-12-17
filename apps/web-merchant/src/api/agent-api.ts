@@ -29,10 +29,12 @@ import type {
   HandoffViewDto,
   HitlApprovalStatus,
   HitlApprovalViewDto,
+  MediaGenerationCardPatch,
   MerchantAgentTeamItemDto,
   MerchantSkillCategory,
   MerchantTaskGraphDto,
   ProgressiveTrustViewDto,
+  WebSearchMode,
   ReconcileDecision,
   SendMessageReceiptDto,
   SessionHistoryPageDto,
@@ -187,6 +189,7 @@ export const merchantAgentApi = {
       readonly selectedSkillCodes?: readonly string[];
       readonly a2uiAction?: A2UIUserAction;
       readonly thinkingMode?: AgentThinkingMode;
+      readonly webSearchMode?: WebSearchMode;
       readonly idempotencyKey: string;
     },
   ): Promise<SendMessageReceiptDto> {
@@ -212,6 +215,22 @@ export const merchantAgentApi = {
     return merchantFetch(`/api/v1/merchant/agent/turns/${encodeURIComponent(turnId)}/pause`, {
       method: 'POST',
     });
+  },
+
+  cancelMediaJob(
+    executionId: AgentLedgerEntryId,
+    idempotencyKey: string,
+  ): Promise<{
+    readonly status: 'CANCELLED' | 'ALREADY_COMPLETED';
+    readonly mediaPatch: MediaGenerationCardPatch;
+  }> {
+    return merchantFetch(
+      `/api/v1/merchant/agent/media-jobs/${encodeURIComponent(executionId)}/cancel`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ idempotencyKey }),
+      },
+    );
   },
 
   resumeTurn(

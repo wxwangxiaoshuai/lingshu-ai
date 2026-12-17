@@ -7,6 +7,7 @@ import {
   agentTurnRepository,
   capabilityAuthRequestRepository,
   hitlApprovalRepository,
+  modelAsyncJobRepository,
   tenantAgentMemoryRepository,
   toLingshuSessionEvent,
   withTenantTransaction,
@@ -16,8 +17,10 @@ import {
   type AgentTurnRow,
   type HitlApprovalRow,
   type LingShuDb,
+  type ModelAsyncJobRow,
 } from '@lingshu/db';
 import {
+  AGENT_HANDS_BIZ_TYPE,
   isSpilledPayloadRef,
   projectDisplayMessages,
   type LingshuSessionEvent,
@@ -27,6 +30,7 @@ import {
   inferModalityFromMime,
   type A2UIV1Message,
   type ActiveTurnViewDto,
+  type AgentLedgerEntryId,
   type AgentThreadId,
   type AgentTurnId,
   type AsyncInboxItem,
@@ -49,6 +53,10 @@ import {
   resolveAgentDisplayNames,
   type AgentDisplayNameLookup,
 } from './agent-projection.helpers.js';
+import {
+  extractChargedPointsFromJob,
+  extractMediaOutputAssetsFromJob,
+} from './agent-media-cancel.service.js';
 
 /** 判断当前请求用户是否有权操作某条 Turn / 异常核实卡（与 assertTurnOperatorPermission 严格一致） */
 export function evaluateCanOperateTurn(input: {
@@ -101,6 +109,8 @@ function mergeReplayCardStates(input: {
   readonly turnTriggeredByMap: ReadonlyMap<string, string>;
   readonly userNames: ReadonlyMap<string, string>;
   readonly personalMemoryDeletedAtMap?: ReadonlyMap<string, string>;
+  readonly mediaLedgerById?: ReadonlyMap<string, AgentLedgerEntryRow>;
+  readonly mediaJobByBizRef?: ReadonlyMap<string, ModelAsyncJobRow>;
 }): ProjectedSessionMessage[] {
   const {
     ctx,
@@ -112,6 +122,8 @@ function mergeReplayCardStates(input: {
     turnTriggeredByMap,
     userNames,
     personalMemoryDeletedAtMap,
+    mediaLedgerById,
+    mediaJobByBizRef,
   } = input;
   const approvalById = new Map(approvals.map((a) => [a.id, a]));
   const reconcileById = new Map(reconcileEntries.map((r) => [r.id, r]));
@@ -245,6 +257,85 @@ function mergeReplayCardStates(input: {
               ...(resolvedState ? { resolvedState } : {}),
             },
           };
+        }
+        if (comp.component === 'media_generation') {
+          const execId = typeof comp.props.executionId === 'string' ? comp.props.executionId : '';
+          const approvalId = typeof comp.props.approvalId === 'string' ? comp.props.approvalId : '';
+          const job = execId ? mediaJobByBizRef?.get(execId) : undefined;
+          if (job) {
+            const mappedStatus =
+              job.status === 'SUCCEEDED'
+                ? 'COMPLETED'
+                : job.status === 'CANCELLED'
+                  ? 'CANCELLED'
+                  : job.status === 'FAILED' || job.status === 'TIMEOUT'
+                    ? 'FAILED'
+                    : 'GENERATING';
+            const outputAssets = extractMediaOutputAssetsFromJob(job);
+            const chargedPoints = extractChargedPointsFromJob(job);
+            return {
+              ...comp,
+              props: {
+                ...comp.props,
+                status: mappedStatus,
+                canDecide: false,
+                ...(outputAssets.length > 0 ? { outputAssets } : {}),
+                ...(chargedPoints !== undefined ? { chargedPoints } : {}),
+                ...(mappedStatus === 'FAILED'
+                  ? {
+                      errorReason:
+                        job.errorMessage && /[\u4e00-\u9fa5]/.test(job.errorMessage)
+                          ? job.errorMessage.slice(0, 200)
+                          : '素材生成未成功完成，未扣除积分，请稍后重试',
+                    }
+                  : {}),
+                ...(job.finishedAt ? { resolvedAt: job.finishedAt.toISOString() } : {}),
+              },
+            };
+          }
+          const ledger = execId ? mediaLedgerById?.get(execId) : undefined;
+          if (ledger) {
+            const mappedLedgerStatus =
+              ledger.status === 'COMPLETED'
+                ? 'COMPLETED'
+                : ledger.status === 'CANCELLED'
+                  ? 'CANCELLED'
+                  : ledger.status === 'FAILED'
+                    ? 'FAILED'
+                    : 'GENERATING';
+            return {
+              ...comp,
+              props: {
+                ...comp.props,
+                status: mappedLedgerStatus,
+                canDecide: false,
+              },
+            };
+          }
+          const approvalRow = approvalId ? approvalById.get(approvalId) : undefined;
+          if (approvalRow) {
+            const effectiveStatus =
+              approvalRow.status === 'PENDING' && approvalRow.expiresAt.getTime() <= nowMs
+                ? 'EXPIRED'
+                : approvalRow.status;
+            if (effectiveStatus === 'REJECTED' || effectiveStatus === 'EXPIRED') {
+              return { ...comp, props: { ...comp.props, status: 'CANCELLED', canDecide: false } };
+            }
+            // R1 窗口期兜底：审批已通过但 executionId 尚未落盘时，展示 GENERATING 且禁用审批按钮
+            if (effectiveStatus === 'APPROVED' || effectiveStatus === 'APPROVED_WITH_EDITS') {
+              return { ...comp, props: { ...comp.props, status: 'GENERATING', canDecide: false } };
+            }
+            const decisionCheck = evaluateCanDecideApproval(ctx, approvalRow, nowMs);
+            return {
+              ...comp,
+              props: {
+                ...comp.props,
+                canDecide: decisionCheck.canDecide,
+                ...(decisionCheck.reason ? { cannotDecideReason: decisionCheck.reason } : {}),
+              },
+            };
+          }
+          return comp;
         }
         return comp;
       });
@@ -417,7 +508,15 @@ export function createAgentSessionSnapshotService(deps: {
           })
         : rawMessages;
 
-    const { authRequests, sessionApprovals, reconcileEntries, turnsForCards, personalMemoryDeletedAtMap } = await withTenantTransaction(
+    const {
+      authRequests,
+      sessionApprovals,
+      reconcileEntries,
+      turnsForCards,
+      personalMemoryDeletedAtMap,
+      mediaLedgerById,
+      mediaJobByBizRef,
+    } = await withTenantTransaction(
       deps.db,
       ctx.tenantId,
       async (tx) => {
@@ -429,6 +528,7 @@ export function createAgentSessionSnapshotService(deps: {
         const turnIds = new Set<AgentTurnId>();
         const referencedApprovalIds = new Set<HitlApprovalId>();
         const referencedMemoryIds = new Set<TenantAgentMemoryId>();
+        const mediaExecutionIds = new Set<AgentLedgerEntryId>();
         for (const r of reconciles) turnIds.add(r.turnId as AgentTurnId);
         for (const m of rawMessages) {
           for (const s of m.a2uiSurfaces ?? []) {
@@ -439,6 +539,14 @@ export function createAgentSessionSnapshotService(deps: {
               }
               if (c.component === 'personal_memory_notice' && typeof c.props.memoryId === 'string' && c.props.memoryId) {
                 referencedMemoryIds.add(c.props.memoryId as TenantAgentMemoryId);
+              }
+              if (c.component === 'media_generation') {
+                if (typeof c.props.executionId === 'string' && c.props.executionId) {
+                  mediaExecutionIds.add(c.props.executionId as AgentLedgerEntryId);
+                }
+                if (typeof c.props.approvalId === 'string' && c.props.approvalId.startsWith('hitl_')) {
+                  referencedApprovalIds.add(c.props.approvalId as HitlApprovalId);
+                }
               }
               if (
                 (c.component === 'hitl_approval' ||
@@ -457,7 +565,7 @@ export function createAgentSessionSnapshotService(deps: {
         // F-04：扫描窗口消息中跨会话引用的审批卡（如总管家 sys_approval_list 渲染的他会话待审批单），批量水合最新终态
         const existingApprovalIds = new Set(approvals.map((a) => a.id));
         const extraApprovalIds = [...referencedApprovalIds].filter((id) => !existingApprovalIds.has(id));
-        const [turns, crossSessionApprovals, personalMemories] = await Promise.all([
+        const [turns, crossSessionApprovals, personalMemories, mediaLedgers, mediaJobs] = await Promise.all([
           agentTurnRepository.findByIds(tx, ctx.tenantId, [...turnIds]),
           extraApprovalIds.length > 0
             ? hitlApprovalRepository.findByIds(tx, ctx.tenantId, extraApprovalIds).catch(() => [])
@@ -465,18 +573,34 @@ export function createAgentSessionSnapshotService(deps: {
           referencedMemoryIds.size > 0
             ? tenantAgentMemoryRepository.listByIdsIncludeDeleted(tx, ctx.tenantId, [...referencedMemoryIds]).catch(() => [])
             : Promise.resolve([]),
+          mediaExecutionIds.size > 0
+            ? agentLedgerRepository.findByIds(tx, ctx.tenantId, [...mediaExecutionIds]).catch(() => [])
+            : Promise.resolve([]),
+          mediaExecutionIds.size > 0
+            ? modelAsyncJobRepository
+                .findByBizRefs(tx, ctx.tenantId, AGENT_HANDS_BIZ_TYPE, [...mediaExecutionIds])
+                .catch(() => [])
+            : Promise.resolve([]),
         ]);
         const deletedMap = new Map<string, string>();
         for (const pm of personalMemories) {
           if (pm.deletedAt) deletedMap.set(pm.id, pm.deletedAt.toISOString());
         }
         const mergedApprovals = [...approvals, ...crossSessionApprovals];
+        const ledgerMap = new Map<string, AgentLedgerEntryRow>(mediaLedgers.map((l) => [l.id, l]));
+        const jobMap = new Map<string, ModelAsyncJobRow>();
+        for (const job of mediaJobs) {
+          if (job.bizRefId) jobMap.set(job.bizRefId, job);
+          else if (job.idempotencyKey) jobMap.set(job.idempotencyKey, job);
+        }
         return {
           authRequests: auths,
           sessionApprovals: mergedApprovals,
           reconcileEntries: reconciles,
           turnsForCards: turns,
           personalMemoryDeletedAtMap: deletedMap,
+          mediaLedgerById: ledgerMap,
+          mediaJobByBizRef: jobMap,
         };
       },
     );
@@ -505,6 +629,8 @@ export function createAgentSessionSnapshotService(deps: {
       turnTriggeredByMap,
       userNames: lookup.users,
       personalMemoryDeletedAtMap,
+      mediaLedgerById,
+      mediaJobByBizRef,
     });
     const nowMs = Date.now();
     const hasPendingApproval = sessionApprovals.some(

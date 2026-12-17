@@ -13,11 +13,13 @@ import {
   type KbChunkEditConfirmCardProps,
   type KbIngestSummaryCardProps,
   type ManualReconcileCardProps as SharedManualReconcileCardProps,
+  type MediaGenerationCardProps,
   type PersonalMemoryNoticeBarProps,
   type PlanBoardCardProps,
   type ProactiveBriefProps,
   type RoutineConfigConfirmProps,
   type SystemOpConfirmCardProps,
+  type WebSourcesCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles } from 'lucide-react';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
@@ -38,11 +40,13 @@ import { KbChunkEditConfirmCard } from './kb-chunk-edit-confirm-card.js';
 import { KbIngestSummaryCard } from './kb-ingest-summary-card.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 import { ManualReconcileCard } from './manual-reconcile-card.js';
+import { MediaGenerationCard } from './media-generation-card.js';
 import { PersonalMemoryNoticeBar } from './personal-memory-notice-bar.js';
 import { PlanBoardCard } from './plan-board-card.js';
 import { ProactiveBriefCard } from './proactive-brief-card.js';
 import { RoutineConfigConfirmCard } from './routine-config-confirm-card.js';
 import { SystemOpConfirmCard } from './system-op-confirm-card.js';
+import { WebSourcesCard } from './web-sources-card.js';
 
 function resolveAgentName(code: string): string {
   const found = OFFICIAL_AI_AGENT_CATALOG[code as keyof typeof OFFICIAL_AI_AGENT_CATALOG];
@@ -541,6 +545,31 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component, readonlyMode }) => {
       const p = component.props as unknown as ProactiveBriefProps;
       return <ProactiveBriefCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 21. web_sources：联网搜索参考来源折叠胶囊卡（945 UI-02）
+  registerA2UIBusinessCard('web_sources', {
+    allowedActionKinds: ['LOCAL_UI'],
+    render: ({ component }) => {
+      const p = component.props as unknown as WebSourcesCardProps;
+      return <WebSourcesCard {...p} />;
+    },
+  });
+
+  // 22. media_generation：AIGC 异步媒资生成单卡五态（945 UI-03）
+  registerA2UIBusinessCard('media_generation', {
+    allowedActionKinds: ['HITL_DECISION', 'DIRECT_API', 'INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as MediaGenerationCardProps;
+      const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
+      return (
+        <MediaGenerationCard
+          {...p}
+          canDecide={effectiveCanDecide}
+          readonlyMode={readonlyMode}
+        />
+      );
     },
   });
 }

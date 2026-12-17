@@ -517,3 +517,5 @@ export { BusinessProfileUpdateCard, type BusinessProfileUpdateCardComponentProps
 export { PersonalMemoryNoticeBar, type PersonalMemoryNoticeBarComponentProps } from './ai/personal-memory-notice-bar.js';
 export { RoutineConfigConfirmCard, type RoutineConfigConfirmCardComponentProps } from './ai/routine-config-confirm-card.js';
 export { ProactiveBriefCard, type ProactiveBriefCardComponentProps } from './ai/proactive-brief-card.js';
+export { WebSourcesCard, type WebSourcesCardComponentProps } from './ai/web-sources-card.js';
+export { MediaGenerationCard, type MediaGenerationCardComponentProps } from './ai/media-generation-card.js';

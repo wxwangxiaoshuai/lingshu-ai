@@ -228,6 +228,12 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
     readonly checkpointRef?: HitlCheckpointRef;
     readonly executionId?: AgentLedgerEntryId;
     readonly existingBillingHoldId?: HoldId;
+    readonly approvedHitlContext?: {
+      readonly approvalId: string;
+      readonly decidedBy: string;
+      readonly decidedByRole: string;
+    };
+    readonly turnState?: Map<string, unknown>;
     readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
     readonly runSignal: AbortSignal;
     readonly startedAt: number;
@@ -300,8 +306,13 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           throw AppError.conflict('写工具已领取派发，等待核对原结果');
         }
       }
-      // ⑨ 执行工具
-      const rawResult = await spec.execute(ctx, params.args, combinedSignal);
+      // ⑨ 执行工具（透传可选第 4 参数 ToolExecuteContext）
+      const rawResult = await spec.execute(ctx, params.args, combinedSignal, {
+        turnId: params.turnId,
+        executionId: params.executionId,
+        approvedHitlContext: params.approvedHitlContext,
+        turnState: params.turnState,
+      });
       // 只识别连接器回传的结构化失败，不从普通工具正文推断执行状态。
       if (spec.connectorId && isConnectorFailure(rawResult)) {
         throw AppError.of({ code: rawResult.reason, httpStatus: 422, message: '连接器工具执行失败' });
@@ -318,6 +329,8 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
             billingHoldId: rawResult.billingHoldId !== undefined ? rawResult.billingHoldId : activeHoldId,
             timeoutMs: rawResult.timeoutMs ?? spec.defaultTimeoutMs,
             evidenceRefs: rawResult.evidenceRefs,
+            ...(rawResult.a2uiCard ? { a2uiCard: rawResult.a2uiCard } : {}),
+            ...(rawResult.cardStateUpdate ? { cardStateUpdate: rawResult.cardStateUpdate } : {}),
           },
         };
       }
@@ -609,6 +622,10 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         readonly decidedBy: string;
         readonly decidedByRole: string;
       };
+      /** 当前 Turn 已完成工具调用次数映射（基于 tool/result 耐久事件流统计，供 maxCallsPerTurn 无状态防刷） */
+      readonly turnToolCallCounts?: ReadonlyMap<string, number>;
+      /** 当前 Turn 作用域可变状态容器 */
+      readonly turnState?: Map<string, unknown>;
       readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
       readonly onDryRunIntercept?: (record: DryRunInterceptRecord) => void;
     }): Promise<ToolExecutionOutcome> {
@@ -619,16 +636,42 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       }
 
       try {
-        // ① 逾额只读预检最前置（BR-09：零审批、零授权、零外调快速拦截）
-        if (spec.meterKey && !input.dryRun && input.ctx.tenantId !== PLATFORM_TENANT_ID && deps.toolBillingGate) {
-          const pre = await deps.toolBillingGate.preCheckQuota({
-            ctx: input.ctx,
-            meterKey: spec.meterKey,
-            toolDisplayName: spec.displayName ?? spec.name,
-            remainingRunCredits: input.remainingRunCredits ?? Number.MAX_SAFE_INTEGER,
-          });
-          if (!pre.allowed) {
-            return buildQuotaBlockedOutcome(startedAt, pre);
+        // ① 逾额只读预检最前置（BR-09：零审批、零授权、零外调快速拦截；动态路由工具优先走 resolveDynamicQuotaEstimate）
+        if (!input.dryRun && input.ctx.tenantId !== PLATFORM_TENANT_ID) {
+          if (spec.resolveDynamicQuotaEstimate) {
+            const dyn = await spec.resolveDynamicQuotaEstimate(input.ctx, input.rawArgs);
+            if (!dyn.available) {
+              return failOutcome(
+                startedAt,
+                'TOOL_SERVICE_UNAVAILABLE',
+                dyn.unavailableReason ?? '当前生成服务暂不可用，请稍后重试',
+                false,
+              );
+            }
+            if (dyn.quotaBlocked) {
+              return buildQuotaBlockedOutcome(startedAt, dyn.quotaBlocked);
+            }
+            if (
+              dyn.estimatedPoints !== undefined &&
+              input.remainingRunCredits !== undefined &&
+              dyn.estimatedPoints > input.remainingRunCredits
+            ) {
+              return buildQuotaBlockedOutcome(startedAt, {
+                requiredPoints: dyn.estimatedPoints,
+                availablePoints: input.remainingRunCredits,
+                message: `单轮预算不足（预计需 ${dyn.estimatedPoints} 点，本轮剩余 ${input.remainingRunCredits} 点）`,
+              });
+            }
+          } else if (spec.meterKey && deps.toolBillingGate) {
+            const pre = await deps.toolBillingGate.preCheckQuota({
+              ctx: input.ctx,
+              meterKey: spec.meterKey,
+              toolDisplayName: spec.displayName ?? spec.name,
+              remainingRunCredits: input.remainingRunCredits ?? Number.MAX_SAFE_INTEGER,
+            });
+            if (!pre.allowed) {
+              return buildQuotaBlockedOutcome(startedAt, pre);
+            }
           }
         }
 
@@ -680,6 +723,18 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         }
         if (spec.allowedRoles && spec.allowedRoles.length > 0 && !spec.allowedRoles.includes(input.ctx.role)) {
           throw AppError.forbidden('当前账号角色无权执行该操作');
+        }
+        // 单轮工具频控防刷（基于当前 Turn 耐久 tool/result 事件流统计，无独立内存计数器）
+        if (spec.maxCallsPerTurn !== undefined && input.turnToolCallCounts) {
+          const usedCalls = input.turnToolCallCounts.get(spec.name) ?? 0;
+          if (usedCalls >= spec.maxCallsPerTurn) {
+            return failOutcome(
+              startedAt,
+              'TOOL_TURN_RATE_LIMITED',
+              `本轮「${spec.displayName ?? spec.name}」调用已达上限（${spec.maxCallsPerTurn} 次），请基于已有结果直接总结回复`,
+              false,
+            );
+          }
         }
         if (spec.beforeHitlGuard && !input.dryRun) {
           await spec.beforeHitlGuard(input.ctx, validated.data);
@@ -798,6 +853,8 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           checkpointRef: enrichedCheckpointRef,
           executionId: input.executionId,
           existingBillingHoldId: input.existingBillingHoldId,
+          approvedHitlContext: input.approvedHitlContext,
+          turnState: input.turnState,
           onBeforeExecute: input.onBeforeExecute,
           runSignal: input.runSignal,
           startedAt,

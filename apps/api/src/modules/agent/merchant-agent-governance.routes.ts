@@ -3,6 +3,7 @@ import { optionalAssetIcon } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  AgentLedgerEntryIdSchema,
   AgentSkillIdSchema,
   AiAgentCodeSchema,
   ApiResult,
@@ -21,6 +22,7 @@ import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { AgentDossierService } from './agent-dossier.service.js';
 import type { AgentHitlService } from './agent-hitl.service.js';
 import type { AgentMemoryService } from './agent-memory.service.js';
+import type { AgentMediaCancelService } from './agent-media-cancel.service.js';
 import type { AgentPresetService } from './agent-preset.service.js';
 import type { AgentSkillService } from './agent-skill.service.js';
 
@@ -125,6 +127,7 @@ export function registerMerchantAgentGovernanceRoutes(
     readonly hitlService: AgentHitlService;
     readonly skillService: AgentSkillService;
     readonly memoryService: AgentMemoryService;
+    readonly mediaCancelService?: AgentMediaCancelService;
   },
 ): void {
   const chatReadAuth = deps.guards.requireMerchantAuth({ permission: 'workspace.chat', allowFrozenReadonly: true });
@@ -306,6 +309,35 @@ export function registerMerchantAgentGovernanceRoutes(
   app.delete('/agent/memories/:memoryId', { preHandler: [chatWriteAuth] }, async (req, reply) => {
     const { memoryId } = parseOrThrow(z.object({ memoryId: TenantAgentMemoryIdSchema }), req.params);
     const data = await deps.memoryService.deleteMemory(req.tenantContext!, memoryId);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/agent/media-jobs/:executionId/cancel', { preHandler: [chatWriteAuth] }, async (req, reply) => {
+    if (!deps.mediaCancelService) {
+      throw AppError.of({
+        code: 'AGENT_WORKER_UNAVAILABLE',
+        httpStatus: 503,
+        message: '媒资任务取消服务暂不可用',
+      });
+    }
+    const { executionId } = parseOrThrow(
+      z.object({ executionId: AgentLedgerEntryIdSchema }),
+      req.params,
+    );
+    const body = parseOrThrow(
+      z.object({ idempotencyKey: z.string().trim().min(4).max(128).optional() }),
+      req.body ?? {},
+    );
+    const headerIdem = req.headers['idempotency-key'];
+    const idempotencyKey =
+      body.idempotencyKey ??
+      (Array.isArray(headerIdem) ? headerIdem[0] : headerIdem) ??
+      `${executionId}:cancel`;
+    const data = await deps.mediaCancelService.cancelMediaGenerationJob(
+      req.tenantContext!,
+      executionId,
+      idempotencyKey,
+    );
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 }

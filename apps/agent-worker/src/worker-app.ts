@@ -83,6 +83,7 @@ import {
   createDbSkillCatalogAdapter,
   createDbTempHireGateAdapter,
   createDualChannelOutputPipeline,
+  createModelAsyncHandsAdapter,
   createModelRecoveryAdapter,
   createModelRuntimeLlmAdapter,
   createOrchestratorIntrospectionPlugin,
@@ -129,6 +130,7 @@ import {
 } from './introspection-adapter.js';
 import { loadWorkerPlanAgentPolicy, loadWorkerTempHireUnitPoints } from './plan-policy.js';
 import { assembleWorkerSystemPacks } from './system-packs/index.js';
+import { resolveWebSearchProvider } from './infra/web-search/index.js';
 
 export interface BuildAgentWorkerAppOptions {
   readonly env: AgentWorkerEnv;
@@ -412,6 +414,25 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       },
     }),
   });
+  const webSearchProvider = resolveWebSearchProvider({
+    nodeEnv: opts.env.NODE_ENV,
+    provider: opts.env.WEB_SEARCH_PROVIDER,
+    bochaApiKey: opts.env.BOCHA_API_KEY,
+    bochaApiBaseUrl: opts.env.BOCHA_API_BASE_URL,
+    timeoutMs: opts.env.WEB_SEARCH_TIMEOUT_MS,
+    logger,
+  });
+  const openWebFetch = createSsrfSafeFetch({
+    allowLocalhostDev: false,
+    maxRedirects: 3,
+    defaultTimeoutMs: 10_000,
+  });
+  const modelAsyncHandsAdapter = createModelAsyncHandsAdapter({
+    db: dbHandle.db,
+    modelRuntime: opts.modelRuntime,
+    logger,
+  });
+
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     db: dbHandle.db,
     creditQueryPort: opts.creditQueryPort,
@@ -428,6 +449,13 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     agentMemoryService,
     proactiveRoutineService,
     proactiveRoutineExecutor,
+    webSearchProvider,
+    webFetchImpl: openWebFetch,
+    handsDispatcher: modelAsyncHandsAdapter,
+    modelRuntime: opts.modelRuntime,
+    pricingService: opts.pricingService,
+    complianceGuard,
+    fileQueryPort,
   });
   const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
   const planBoardStore = createDbPlanBoardStore(dbHandle.db);

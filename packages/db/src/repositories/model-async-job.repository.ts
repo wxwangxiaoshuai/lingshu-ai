@@ -44,6 +44,29 @@ export const modelAsyncJobRepository = {
     return row ?? null;
   },
 
+  /**
+   * 租户侧：按 bizType + bizRefIds 批量查询（供会话快照批量水合 media_generation 终态，零循环单查）
+   * 因 createModelAsyncHandsAdapter 固定令 idempotencyKey = bizRefId = executionId，
+   * 查询直接以 inArray(idempotencyKey, bizRefIds) 命中既有唯一索引 uq_majob_tenant_idem。
+   */
+  async findByBizRefs(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    bizType: string,
+    bizRefIds: readonly string[],
+  ): Promise<ModelAsyncJobRow[]> {
+    const uniqueRefs = [...new Set(bizRefIds.filter(Boolean))];
+    if (uniqueRefs.length === 0) return [];
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(
+      modelAsyncJobs,
+      and(
+        eq(modelAsyncJobs.bizType, bizType),
+        inArray(modelAsyncJobs.idempotencyKey, uniqueRefs),
+      ),
+    );
+  },
+
   /** 租户侧：两阶段提交第 1 步——先落 PENDING 占位，借 uq_majob_tenant_idem 串行化并发请求 */
   async createPendingPlaceholder(
     tx: AnyDbTx,

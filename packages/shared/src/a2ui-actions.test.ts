@@ -27,6 +27,11 @@ describe('a2ui-actions & agent-labels', () => {
       'turn.reconcile_decide',
       'delegation.retry',
       'delegation.cancel',
+      'memory.undo_personal',
+      'routine.pause',
+      'routine.resume',
+      'media.cancel_job',
+      'media.download_url',
     ]);
   });
 

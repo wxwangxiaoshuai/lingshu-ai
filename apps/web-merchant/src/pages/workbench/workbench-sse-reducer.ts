@@ -87,7 +87,14 @@ export function applyCommittedMessage(
   return { ...prev, messages: nextMessages };
 }
 
-/** 应用 a2ui.surface：挂载至最近 assistant 消息，并对 manual_reconcile 按组件 ID 同卡覆盖去重 */
+/** 提取 web_sources 业务卡的 surfaceId，确保同 Turn 多次搜索原位覆盖去重（防堆叠多胶囊） */
+function extractWebSourcesSurfaceId(frame: A2UIV1Message): string | null {
+  if (!('updateComponents' in frame)) return null;
+  const hasWebSources = frame.updateComponents.components.some((c) => c.component === 'web_sources');
+  return hasWebSources ? frame.updateComponents.surfaceId : null;
+}
+
+/** 应用 a2ui.surface：挂载至最近 assistant 消息，并对 manual_reconcile / web_sources 原位覆盖去重 */
 export function applyA2uiSurfaceEvent(
   prev: AgentSessionDetailDto,
   seq: number,
@@ -100,6 +107,21 @@ export function applyA2uiSurfaceEvent(
       const surfaces = nextMessages[i]!.a2uiSurfaces;
       if (!surfaces) continue;
       const hitIdx = surfaces.findIndex((s) => extractReconcileComponentId(s) === reconcileCompId);
+      if (hitIdx >= 0) {
+        const nextSurfaces = [...surfaces];
+        nextSurfaces[hitIdx] = card;
+        nextMessages[i] = { ...nextMessages[i]!, a2uiSurfaces: nextSurfaces };
+        return { ...prev, messages: nextMessages };
+      }
+    }
+  }
+
+  const webSourcesSid = extractWebSourcesSurfaceId(card);
+  if (webSourcesSid) {
+    for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
+      const surfaces = nextMessages[i]!.a2uiSurfaces;
+      if (!surfaces) continue;
+      const hitIdx = surfaces.findIndex((s) => extractWebSourcesSurfaceId(s) === webSourcesSid);
       if (hitIdx >= 0) {
         const nextSurfaces = [...surfaces];
         nextSurfaces[hitIdx] = card;
@@ -220,6 +242,55 @@ export function applyCardStateEvent(
         ) {
           surfaceChanged = true;
           return { ...comp, props: { ...comp.props, status: payload.status } };
+        }
+        if (
+          payload.cardKind === 'media_generation' &&
+          comp.component === 'media_generation' &&
+          payload.mediaPatch &&
+          (comp.props.executionId === payload.refId || comp.props.approvalId === payload.refId)
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              ...payload.mediaPatch,
+              ...(payload.mediaPatch.status !== 'AWAITING_CONFIRM' ? { canDecide: false } : {}),
+            },
+          };
+        }
+        // 兜底：审批超时清扫等路径发出 cardKind='hitl_approval' 时，将匹配 approvalId 的媒资确认卡原地收敛
+        if (
+          payload.cardKind === 'hitl_approval' &&
+          comp.component === 'media_generation' &&
+          comp.props.approvalId === payload.refId
+        ) {
+          if (payload.status === 'REJECTED' || payload.status === 'EXPIRED') {
+            surfaceChanged = true;
+            return {
+              ...comp,
+              props: {
+                ...comp.props,
+                status: 'CANCELLED' as const,
+                canDecide: false,
+                chargedPoints: 0,
+                ...(typeof payload.resolvedState?.['decidedAt'] === 'string'
+                  ? { resolvedAt: payload.resolvedState['decidedAt'] }
+                  : {}),
+              },
+            };
+          }
+          if (payload.status === 'APPROVED' || payload.status === 'APPROVED_WITH_EDITS') {
+            surfaceChanged = true;
+            return {
+              ...comp,
+              props: {
+                ...comp.props,
+                status: 'GENERATING' as const,
+                canDecide: false,
+              },
+            };
+          }
         }
         if (
           (payload.cardKind === 'hitl_approval' ||

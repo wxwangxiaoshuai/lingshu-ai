@@ -1,8 +1,11 @@
 import {
   AGENT_KERNEL_INVARIANTS,
   AGENT_VISIBILITY_LABELS,
+  type FileId,
+  type OpenMediaKind,
   type ProactiveBroadcastSummaryDto,
   type SessionId,
+  type WebSearchMode,
 } from '@lingshu/shared';
 import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
 import {
@@ -23,7 +26,7 @@ import {
   type PulseStripItem,
 } from '@lingshu/ui';
 import { ChevronRight, History, Plus, SlidersHorizontal } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { merchantAgentApi } from '../api/agent-api';
 import { previewUploadedFile } from '../api/file-api';
@@ -38,6 +41,7 @@ import {
   findTaskSummary,
 } from './workbench/CollabInspectModals';
 import { ConnectorQuickPicker } from './workbench/ConnectorQuickPicker';
+import { MediaPreviewModal, type MediaPreviewTarget } from './workbench/MediaPreviewModal';
 import { ProactiveBroadcastView } from './workbench/ProactiveBroadcastView';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
@@ -108,6 +112,18 @@ export function WorkbenchPage() {
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
   const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
+  const [mediaPreviewTarget, setMediaPreviewTarget] = useState<MediaPreviewTarget | null>(null);
+  const mediaUrlCacheRef = useRef<Map<string, { url: string; expiresAtMs: number }>>(new Map());
+
+  const resolveMediaUrl = useCallback(async (fileId: FileId): Promise<string> => {
+    const cached = mediaUrlCacheRef.current.get(fileId);
+    if (cached && cached.expiresAtMs > Date.now() + 5_000) {
+      return cached.url;
+    }
+    const signed = await previewUploadedFile(fileId);
+    mediaUrlCacheRef.current.set(fileId, { url: signed, expiresAtMs: Date.now() + 240_000 });
+    return signed;
+  }, []);
   const [asyncInboxOpen, setAsyncInboxOpen] = useState(false);
 
   const ctrl = useWorkbenchController({
@@ -154,7 +170,7 @@ export function WorkbenchPage() {
   } = useAgentCapabilities(activeAgentCode, ctrl.activeSession?.id);
   const thinkingControl = agentCapabilities?.thinkingControl;
 
-  // 能力契约热变更时同步草稿 thinkingMode，避免界面与提交载荷漂移（FR-07 #2）
+  // 能力契约热变更时同步草稿 thinkingMode 与 webSearchMode，避免界面与提交载荷漂移
   useEffect(() => {
     if (thinkingControl === 'LOCKED_ON') {
       ctrl.updateDraft((prev) => (prev.thinkingMode === 'DEEP' ? prev : { ...prev, thinkingMode: 'DEEP' }));
@@ -162,6 +178,13 @@ export function WorkbenchPage() {
       ctrl.updateDraft((prev) => (prev.thinkingMode === 'AUTO' ? prev : { ...prev, thinkingMode: 'AUTO' }));
     }
   }, [thinkingControl, ctrl.updateDraft]);
+
+  const webSearchEnabled = agentCapabilities?.webSearch?.enabled;
+  useEffect(() => {
+    if (webSearchEnabled === false) {
+      ctrl.updateDraft((prev) => (prev.webSearchMode === 'OFF' ? prev : { ...prev, webSearchMode: 'OFF' }));
+    }
+  }, [webSearchEnabled, ctrl.updateDraft]);
   const agentLabel = 'AI 经营总管家';
 
   const canApprove = hasAnyPermission(role, ['content.publish', 'lead.handoff']);
@@ -251,15 +274,41 @@ export function WorkbenchPage() {
           setInspectHandoffId(req.refId);
         } else if (req.modalKind === 'async_inbox_preview') {
           setAsyncInboxOpen(true);
+        } else if (req.modalKind === 'media_preview') {
+          const allSurfaces = [
+            ...(ctrl.activeSession?.messages.flatMap((m) => m.a2uiSurfaces ?? []) ?? []),
+            ...(ctrl.streaming?.a2uiSurfaces ?? []),
+          ];
+          let matchedKind: OpenMediaKind = 'image';
+          let matchedPrompt: string | undefined;
+          for (const s of allSurfaces) {
+            if (!('updateComponents' in s)) continue;
+            for (const c of s.updateComponents.components) {
+              if (c.component !== 'media_generation') continue;
+              const assets = Array.isArray(c.props.outputAssets)
+                ? (c.props.outputAssets as Array<{ fileId?: string }>)
+                : [];
+              if (assets.some((a) => a.fileId === req.refId)) {
+                matchedKind = (c.props.mediaKind as OpenMediaKind) ?? 'image';
+                matchedPrompt = typeof c.props.promptSummary === 'string' ? c.props.promptSummary : undefined;
+              }
+            }
+          }
+          setMediaPreviewTarget({
+            fileId: req.refId as FileId,
+            mediaKind: matchedKind,
+            promptSummary: matchedPrompt,
+          });
         }
       },
+      resolveMediaUrl,
       onAgentContinue: async (action, readableIntent) => {
         await ctrl.sendMessage({ content: readableIntent, a2uiAction: action });
       },
       directApiHandlers: ctrl.directApiHandlers,
       onHitlDecide: ctrl.handleHitlDecide,
     }),
-    [canApprove, disabledReason, navigate, ctrl.startNewSession, ctrl.updateDraft, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
+    [canApprove, disabledReason, navigate, resolveMediaUrl, ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces, ctrl.startNewSession, ctrl.updateDraft, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
   );
 
   const asyncInboxItems = ctrl.activeSession?.asyncInboxItems ?? [];
@@ -309,6 +358,14 @@ export function WorkbenchPage() {
       thinkingMode={ctrl.draft.thinkingMode}
       onToggleThinkingMode={() =>
         ctrl.updateDraft((prev) => ({ ...prev, thinkingMode: prev.thinkingMode === 'DEEP' ? 'AUTO' : 'DEEP' }))
+      }
+      webSearchMode={ctrl.draft.webSearchMode}
+      onCycleWebSearchMode={() =>
+        ctrl.updateDraft((prev) => {
+          const next: WebSearchMode =
+            prev.webSearchMode === 'AUTO' ? 'ON' : prev.webSearchMode === 'ON' ? 'OFF' : 'AUTO';
+          return { ...prev, webSearchMode: next };
+        })
       }
       isStreaming={Boolean(ctrl.streaming && !ctrl.streaming.errorMessage)}
       activeTurn={ctrl.activeSession?.activeTurn ?? null}
@@ -610,6 +667,15 @@ export function WorkbenchPage() {
         open={asyncInboxOpen}
         items={asyncInboxItems}
         onClose={() => setAsyncInboxOpen(false)}
+      />
+
+      <MediaPreviewModal
+        target={mediaPreviewTarget}
+        resolveMediaUrl={resolveMediaUrl}
+        onDownload={(fileId) => {
+          void ctrl.directApiHandlers['media.download_url']?.({ fileId });
+        }}
+        onClose={() => setMediaPreviewTarget(null)}
       />
 
       <Modal

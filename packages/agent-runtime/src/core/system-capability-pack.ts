@@ -44,6 +44,8 @@ export interface PrunedPackView {
 
 export interface PrunePackOptions {
   readonly unattendedReadOnlyMode?: boolean;
+  /** 显式排除的能力包代码（如 webSearchMode='OFF' 时排除 open_web） */
+  readonly excludePackCodes?: readonly SystemCapabilityPackCode[];
 }
 
 export interface SystemCapabilityPackRegistry {
@@ -90,7 +92,12 @@ export function prunePacksForContext(
   const onDemandPacks = new Map<SystemCapabilityPackCode, SystemCapabilityPack>();
   const catalogSummaryLines: string[] = [];
 
+  const excludedSet = options?.excludePackCodes?.length ? new Set(options.excludePackCodes) : null;
+
   for (const pack of allPacks) {
+    if (excludedSet?.has(pack.packCode)) {
+      continue;
+    }
     if (PLAN_CODE_RANKS[tenantPlanCode] < PLAN_CODE_RANKS[pack.minPlanCode]) {
       continue;
     }

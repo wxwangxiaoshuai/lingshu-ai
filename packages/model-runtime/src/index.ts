@@ -51,6 +51,7 @@ import { createRerankCapability } from './capabilities/rerank.js';
 import { createOcrCapability } from './capabilities/ocr.js';
 import { createModerationCapability } from './capabilities/moderation.js';
 import { createMediaCapability } from './capabilities/media.js';
+import { createMediaRouteEstimator } from './capabilities/media-route-estimator.js';
 import { createSpeechCapability } from './capabilities/speech.js';
 import { createRealtimeVoiceCapability } from './capabilities/realtime-voice.js';
 import { createModelAsyncJobCompletionRegistry } from './core/completion-registry.js';
@@ -334,6 +335,7 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
 
   const client: ModelRuntimeClient = {
     resolveEffectiveCapabilities: capabilityIntrospector.resolveEffectiveCapabilities,
+    estimateMediaRoute: createMediaRouteEstimator(asyncDeps),
     chat: createChatCapability(pipelineDeps, executor),
     jev: jevCap,
     embedding: createEmbeddingCapability(pipelineDeps, embeddingDriver),

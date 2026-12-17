@@ -231,7 +231,58 @@ function extractReconcileComponentId(frame: A2UIV1Message): string | null {
   return comp?.id ?? null;
 }
 
-/** 将 a2ui/surface 卡片挂载到最近一条 assistant 消息；对 manual_reconcile 按组件 ID 原位覆盖防双卡 */
+/** 提取 web_sources 业务卡的 surfaceId（同 Turn 复用固定 surfaceId 原位覆盖去重） */
+function extractWebSourcesSurfaceId(frame: A2UIV1Message): string | null {
+  if (!('updateComponents' in frame)) return null;
+  const hasWebSources = frame.updateComponents.components.some((c) => c.component === 'web_sources');
+  return hasWebSources ? frame.updateComponents.surfaceId : null;
+}
+
+/** 回放 card/state_updated 事实事件，原地合并 media_generation 卡片的 mediaPatch（还原 executionId 与终态） */
+function applyMediaCardPatchInPlace(
+  messages: ProjectedSessionMessage[],
+  refId: string,
+  mediaPatch: Record<string, unknown>,
+): void {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const surfaces = messages[i]!.a2uiSurfaces;
+    if (!surfaces || surfaces.length === 0) continue;
+    let messageChanged = false;
+    const nextSurfaces = surfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      let surfaceChanged = false;
+      const nextComponents = surface.updateComponents.components.map((comp) => {
+        if (comp.component !== 'media_generation') return comp;
+        const p = comp.props as Record<string, unknown>;
+        if (p['executionId'] !== refId && p['approvalId'] !== refId) return comp;
+        surfaceChanged = true;
+        return {
+          ...comp,
+          props: {
+            ...p,
+            ...mediaPatch,
+            ...(mediaPatch['status'] !== 'AWAITING_CONFIRM' ? { canDecide: false } : {}),
+          },
+        };
+      });
+      if (!surfaceChanged) return surface;
+      messageChanged = true;
+      return {
+        ...surface,
+        updateComponents: {
+          ...surface.updateComponents,
+          components: nextComponents,
+        },
+      };
+    });
+    if (messageChanged) {
+      messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+      return;
+    }
+  }
+}
+
+/** 将 a2ui/surface 卡片挂载到最近一条 assistant 消息；对 manual_reconcile / web_sources 原位覆盖防双卡 */
 function upsertSurfaceIntoMessages(
   messages: ProjectedSessionMessage[],
   card: A2UIV1Message,
@@ -243,6 +294,20 @@ function upsertSurfaceIntoMessages(
       const surfaces = messages[i]!.a2uiSurfaces;
       if (!surfaces) continue;
       const hitIdx = surfaces.findIndex((s) => extractReconcileComponentId(s) === reconcileCompId);
+      if (hitIdx >= 0) {
+        const nextSurfaces = [...surfaces];
+        nextSurfaces[hitIdx] = card;
+        messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+        return;
+      }
+    }
+  }
+  const webSourcesSid = extractWebSourcesSurfaceId(card);
+  if (webSourcesSid) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const surfaces = messages[i]!.a2uiSurfaces;
+      if (!surfaces) continue;
+      const hitIdx = surfaces.findIndex((s) => extractWebSourcesSurfaceId(s) === webSourcesSid);
       if (hitIdx >= 0) {
         const nextSurfaces = [...surfaces];
         nextSurfaces[hitIdx] = card;
@@ -329,6 +394,19 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
       // 兼容实时 SSE（message）、崩溃恢复（a2uiMessage）与历史事件（a2uiCard）三种载荷键名
       const card = (evt.data['message'] ?? evt.data['a2uiMessage'] ?? evt.data['a2uiCard']) as A2UIV1Message | undefined;
       if (card) upsertSurfaceIntoMessages(result, card, evt);
+    } else if (evt.type === 'card/state_updated') {
+      const cardKind = evt.data['cardKind'];
+      const refId = typeof evt.data['refId'] === 'string' ? evt.data['refId'] : '';
+      const mediaPatch = evt.data['mediaPatch'];
+      if (
+        cardKind === 'media_generation' &&
+        refId &&
+        mediaPatch &&
+        typeof mediaPatch === 'object' &&
+        !Array.isArray(mediaPatch)
+      ) {
+        applyMediaCardPatchInPlace(result, refId, mediaPatch as Record<string, unknown>);
+      }
     }
   }
   return result;

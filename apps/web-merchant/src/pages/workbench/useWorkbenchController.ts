@@ -24,12 +24,14 @@ import {
   type SessionSnapshotPayload,
   type StoreId,
   type TurnStateEventPayload,
+  type WebSearchMode,
 } from '@lingshu/shared';
 import { toast, type LiquidDirectApiMeta, type WorkbenchConnectionStatus } from '@lingshu/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { merchantComplianceApi } from '../../api/compliance-api';
+import { fileApi } from '../../api/file-api';
 import { consumeAgentSessionSse } from '../../api/sse-stream';
 import { startOAuthPopupSession } from '../agents/oauth-popup';
 import type { UploadedAttachmentItem } from './WorkbenchComposer';
@@ -52,6 +54,7 @@ interface ComposerDraft {
   readonly skills: readonly AgentSkillItemDto[];
   readonly attachments: readonly UploadedAttachmentItem[];
   readonly thinkingMode: AgentThinkingMode;
+  readonly webSearchMode: WebSearchMode;
   readonly connectorMode: 'AUTO' | 'CUSTOM';
   readonly selectedConnectorIds: readonly ConnectorId[];
 }
@@ -61,6 +64,7 @@ const EMPTY_DRAFT: ComposerDraft = {
   skills: [],
   attachments: [],
   thinkingMode: 'AUTO',
+  webSearchMode: 'AUTO',
   connectorMode: 'AUTO',
   selectedConnectorIds: [],
 };
@@ -737,6 +741,7 @@ export function useWorkbenchController(opts: {
             : {}),
           ...(override?.a2uiAction ? { a2uiAction: override.a2uiAction } : {}),
           thinkingMode: snapshotDraft.thinkingMode,
+          webSearchMode: snapshotDraft.webSearchMode,
           idempotencyKey: makeClientKey('msg'),
         });
 
@@ -1035,6 +1040,36 @@ export function useWorkbenchController(opts: {
             }
             throw err;
           }
+        },
+        'media.cancel_job': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const executionId = String(payload.executionId ?? '') as AgentLedgerEntryId;
+          const idempotencyKey = meta?.idempotencyKey ?? `media_cancel_${executionId}_${Date.now()}`;
+          const res = await merchantAgentApi.cancelMediaJob(executionId, idempotencyKey);
+          setActiveSession((prev) =>
+            prev
+              ? applyCardStateEvent(prev, {
+                  cardKind: 'media_generation',
+                  refId: executionId,
+                  status: res.mediaPatch.status,
+                  mediaPatch: res.mediaPatch,
+                })
+              : prev,
+          );
+          toast.info(res.status === 'ALREADY_COMPLETED' ? '素材已生成完成' : '已取消生成，未扣除积分');
+          return res;
+        },
+        'media.download_url': async (payload: Record<string, unknown>) => {
+          const fileId = String(payload.fileId ?? '') as FileId;
+          const res = await fileApi.downloadUrl(fileId);
+          const link = document.createElement('a');
+          link.href = res.downloadUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.download = '';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          return { ok: true };
         },
         'connector.oauth_start': async (payload: Record<string, unknown>) => {
           const connectorId = String(payload.connectorId ?? '') as ConnectorId;

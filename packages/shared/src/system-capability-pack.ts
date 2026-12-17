@@ -16,6 +16,9 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_compliance',
   'sys_memory',
   'sys_routine',
+  // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
+  'open_web',
+  'open_media',
 ] as const;
 export const SystemCapabilityPackCodeSchema = z.enum(SYSTEM_CAPABILITY_PACK_CODES);
 export type SystemCapabilityPackCode = z.infer<typeof SystemCapabilityPackCodeSchema>;

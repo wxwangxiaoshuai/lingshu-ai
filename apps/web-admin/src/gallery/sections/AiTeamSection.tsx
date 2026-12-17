@@ -19,11 +19,14 @@ import {
   ApprovalQueue,
   LibraryBoard,
   LibraryEntry,
+  LiquidActionProvider,
+  MediaGenerationCard,
   ReachCapabilityBoard,
   SegmentedControl,
   StepRail,
   Surface,
   Text,
+  WebSourcesCard,
   WorkbenchAssistantTurn,
   WorkbenchMessageStream,
   WorkbenchUserBubble,
@@ -364,6 +367,98 @@ export function AiTeamSection() {
           sample={'### 核对范围\n**授权期限**需补充。'} />
       </Specimen>
       <OrchestratorSystemCardsSpecimen />
+      <Specimen label="开放式执行卡片（WebSourcesCard 折叠/展开 · MediaGenerationCard 五态）" className="grid gap-4">
+        <LiquidActionProvider
+          surfaceId="sfc_gallery_open_exec"
+          catalogId="lingshu.business"
+          adapter={{
+            onInspectModal: (req) => toast.info(`打开预览弹窗：${req.modalKind}`),
+            onAgentContinue: async (_act, intent) => {
+              toast.info(`触发续聊：${intent}`);
+            },
+            directApiHandlers: {
+              'media.cancel_job': async () => {
+                toast.info('已请求取消生成');
+              },
+              'media.download_url': async () => {
+                toast.info('已触发原件下载');
+              },
+            },
+            onHitlDecide: async (req) => {
+              toast.info(`审批裁决：${req.decision}`);
+              return {};
+            },
+          }}
+        >
+          <div className="space-y-3">
+            <WebSourcesCard
+              querySummary="2026 本地生活餐饮获客趋势"
+              items={[
+                {
+                  title: '2026 社区餐饮私域复购白皮书',
+                  url: 'https://insights.example.com/catering-2026',
+                  siteName: '商业洞察网',
+                  snippet: '社区高频餐饮门店通过短视频探店与企微会员联动，30 天复购率提升明显。',
+                  publishedAt: '2026-12-10',
+                },
+                {
+                  title: '本地生活团购核销策略拆解',
+                  url: 'https://cases.example.com/groupbuy',
+                  siteName: '零售增长周刊',
+                  snippet: '对比高客单套餐与引流单品组合在周末峰值的核销转化表现。',
+                  publishedAt: '2026-12-08',
+                },
+              ]}
+            />
+            <MediaGenerationCard
+              mediaKind="video"
+              status="AWAITING_CONFIRM"
+              approvalId="hitl_gallery_vid"
+              promptSummary="门店招牌手冲咖啡制作特写，暖光氛围，5 秒竖屏探店短视频"
+              aspectRatio="9:16"
+              durationSeconds={5}
+              resolution="720p"
+              estimatedPoints={80}
+              etaText="预计约 1-3 分钟"
+              compliancePassed
+              canDecide
+            />
+            <MediaGenerationCard
+              mediaKind="image"
+              status="GENERATING"
+              executionId="led_gallery_img"
+              promptSummary="秋季新品桂花拿铁门店海报，极简干净构图"
+              aspectRatio="3:4"
+              etaText="预计约 15-30 秒"
+              compliancePassed
+            />
+            <MediaGenerationCard
+              mediaKind="speech"
+              status="COMPLETED"
+              executionId="led_gallery_tts"
+              promptSummary="欢迎光临灵枢咖啡馆，周末限定手冲买一送一活动火热进行中！"
+              chargedPoints={4}
+              compliancePassed
+              outputAssets={[{ fileId: 'file_gallery_tts_01' as import('@lingshu/shared').FileId, mimeType: 'audio/mpeg', durationSeconds: 8 }]}
+            />
+            <MediaGenerationCard
+              mediaKind="image"
+              status="FAILED"
+              executionId="led_gallery_fail"
+              promptSummary="商品细节图生成"
+              errorReason="素材生成服务暂时繁忙，未扣除积分，请稍后重试"
+              compliancePassed
+            />
+            <MediaGenerationCard
+              mediaKind="video"
+              status="CANCELLED"
+              executionId="led_gallery_cancel"
+              promptSummary="已取消的短视频任务"
+              compliancePassed
+            />
+          </div>
+        </LiquidActionProvider>
+      </Specimen>
     </Section>
   );
 }

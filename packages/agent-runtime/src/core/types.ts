@@ -3,6 +3,7 @@ import type {
   A2UIUserAction,
   A2UIV1Message,
   AgentAbortTiming,
+  AgentLedgerEntryId,
   AgentOutputComplianceMode,
   AgentRunId,
   AgentThreadId,
@@ -10,6 +11,7 @@ import type {
   AgentTurnEndReason,
   AgentTurnId,
   AppError,
+  CardStateEventPayload,
   ComplianceAnnotationItem,
   FileId,
   HandoffPacket,
@@ -22,6 +24,7 @@ import type {
   TenantContext,
   TenantId,
   ToolRecoveryPolicy,
+  WebSearchMode,
 } from '@lingshu/shared';
 import type { DynamicToolGovernanceSnapshot, HitlBeforeToolDecision } from '../ports/extension-ports.js';
 import type { DurableCommitPort, LlmRecoveryPort, ToolVerifyInput, ToolVerifyResult } from './durable-types.js';
@@ -58,6 +61,33 @@ export interface CoreToolDefinition {
   readonly rawJsonSchema?: Record<string, unknown>;
 }
 
+/** 工具执行时透传的向后兼容上下文（供异步媒资绑定 executionId/approvalId、同轮来源累积等使用） */
+export interface ToolExecuteContext {
+  readonly turnId?: AgentTurnId;
+  readonly executionId?: AgentLedgerEntryId;
+  readonly approvedHitlContext?: {
+    readonly approvalId: string;
+    readonly decidedBy: string;
+    readonly decidedByRole: string;
+  };
+  /** 当前 Turn 作用域可变状态容器（供 web_search/web_fetch 累积去重来源、缓存动态估价等） */
+  readonly turnState?: Map<string, unknown>;
+}
+
+/** 动态余额只读预检结果（供动态模型路由工具在 ToolPlane Step ① 最前置校验） */
+export interface DynamicQuotaEstimateResult {
+  readonly available: boolean;
+  readonly unavailableReason?: string;
+  readonly meterKey?: string;
+  readonly estimatedPoints?: number;
+  readonly quotaBlocked?: {
+    readonly requiredPoints?: number;
+    readonly availablePoints?: number;
+    readonly a2uiCard?: A2UIV1Message;
+    readonly message?: string;
+  };
+}
+
 export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends ToolGovernanceMetadata {
   readonly name: string;
   readonly displayName?: string;
@@ -69,6 +99,10 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   readonly allowedRoles?: readonly TenantContext['role'][];
   /** 可选只读前置业务守卫（在 ToolPlane Step 4、HITL 挂起前执行，拦截对象级越权避免先建垃圾审批单） */
   beforeHitlGuard?(ctx: TenantContext, args: z.infer<TParams>): Promise<void>;
+  /** 可选单轮最大调用次数上限（基于当前 Turn 的 tool/result 耐久事件流统计，无状态防刷） */
+  readonly maxCallsPerTurn?: number;
+  /** 可选动态余额只读预检（ToolPlane Step ① 优先调用，替代静态 meterKey 供动态模型路由使用） */
+  resolveDynamicQuotaEstimate?(ctx: TenantContext, rawArgs: unknown): Promise<DynamicQuotaEstimateResult>;
   readonly timeoutMs?: number;
   readonly retryable?: boolean;
   /** 无人值守只读安全红线显式白名单标记：仅标注 true 且 L1_AUTO 且非外部写的工具允许在无人值守模式下运行 */
@@ -92,7 +126,12 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   readonly defaultTimeoutMs?: number;
   /** L3 VERIFY_BEFORE_RETRY 专用：向上游查证原 executionId 执行终态 */
   verifyHandler?(ctx: TenantContext, input: ToolVerifyInput): Promise<ToolVerifyResult>;
-  execute(ctx: TenantContext, args: z.infer<TParams>, signal: AbortSignal): Promise<unknown>;
+  execute(
+    ctx: TenantContext,
+    args: z.infer<TParams>,
+    signal: AbortSignal,
+    execCtx?: ToolExecuteContext,
+  ): Promise<unknown>;
 }
 
 export interface ToolExecutionOutcome {
@@ -120,6 +159,8 @@ export interface ToolExecutionOutcome {
     readonly billingHoldId?: string | null;
     readonly timeoutMs?: number;
     readonly evidenceRefs?: Record<string, unknown>;
+    readonly a2uiCard?: A2UIV1Message;
+    readonly cardStateUpdate?: CardStateEventPayload;
   };
   readonly timerScheduled?: {
     readonly scheduledWakeAtIso: string;
@@ -254,6 +295,7 @@ export interface StreamSinkPort {
   emitThinking(delta: string): Promise<void>;
   emitText(delta: string): Promise<void>;
   emitA2ui(message: A2UIV1Message): Promise<void>;
+  emitCardState?(payload: CardStateEventPayload): Promise<void>;
   emitComplianceAnnotate(annotations: readonly ComplianceAnnotationItem[]): Promise<void>;
 }
 
@@ -352,6 +394,8 @@ export interface ExecuteAgentRunInput {
   readonly isHeadless?: boolean;
   /** 无人值守主动托管只读模式：双层白名单剪枝 + Step 4 硬拦截所有非只读工具与写能力包 */
   readonly unattendedReadOnlyMode?: boolean;
+  /** 商家端本轮联网搜索三态开关（AUTO/ON/OFF，缺省按 AUTO） */
+  readonly webSearchMode?: WebSearchMode;
   readonly userText: string;
   readonly fileIds?: readonly FileId[];
   readonly policy?: HarnessRunPolicyInput;

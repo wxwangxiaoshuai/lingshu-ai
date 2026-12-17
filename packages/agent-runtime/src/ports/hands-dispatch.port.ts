@@ -1,6 +1,8 @@
 import type {
+  A2UIV1Message,
   AgentLedgerEntryId,
   AgentTurnId,
+  CardStateEventPayload,
   HandsExecutionStatus,
   HandsWsAckPayload,
   HandsWsCancelPayload,
@@ -79,6 +81,10 @@ export interface AsyncHandsDispatchMarker {
   readonly billingHoldId?: string | null;
   readonly timeoutMs?: number;
   readonly evidenceRefs?: Record<string, unknown>;
+  /** L1 首次派发时同事务落盘的受信任业务卡（如 media_generation GENERATING） */
+  readonly a2uiCard?: A2UIV1Message;
+  /** L2 审批通过后派发时同事务落盘的原地状态更新（refId = approvalId → 切 GENERATING 并回填 executionId） */
+  readonly cardStateUpdate?: CardStateEventPayload;
 }
 
 export function isAsyncHandsDispatchMarker(value: unknown): value is AsyncHandsDispatchMarker {

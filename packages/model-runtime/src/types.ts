@@ -856,9 +856,33 @@ export interface ProtocolExecutor {
   }): AsyncIterable<ProtocolStreamPart>;
 }
 
+/** 只读媒资路由与用量估价请求（供能力自省与 open_media 动态预检共用） */
+export interface MediaRouteEstimateRequest {
+  readonly mediaKind: 'image' | 'video' | 'speech';
+  readonly profileKey?: string;
+  readonly n?: number;
+  readonly quality?: 'standard' | 'hd' | 'ultra';
+  readonly durationSeconds?: number;
+  readonly resolution?: '480p' | '720p' | '1080p';
+  readonly generateAudio?: boolean;
+  readonly text?: string;
+  readonly textLength?: number;
+}
+
+/** 只读媒资路由与用量估价结果 */
+export interface MediaRouteEstimateResult {
+  readonly available: boolean;
+  readonly unavailableReason?: string;
+  readonly modelKey?: string;
+  readonly estimatedUnits?: number;
+  readonly platformAbsorbed?: boolean;
+}
+
 export interface ModelRuntimeClient {
   /** 956：解析路由策略的实时有效能力（含四模态运行态、桥接指纹、思考三态与有效上下文窗口） */
   resolveEffectiveCapabilities(profileKey: string): Promise<EffectiveCapabilities>;
+  /** 945：只读解析媒资路由可用性与参数级计费单位（零 Hold、零外调） */
+  estimateMediaRoute?(ctx: TenantContext, req: MediaRouteEstimateRequest): Promise<MediaRouteEstimateResult>;
   readonly chat: {
     invoke<T = string>(ctx: TenantContext, req: ChatInvokeRequest<T>): Promise<ChatInvokeResult<T>>;
     stream<T = string>(ctx: TenantContext, req: ChatStreamRequest<T>): AsyncIterable<ChatStreamChunk<T>>;

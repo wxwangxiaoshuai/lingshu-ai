@@ -205,6 +205,7 @@ import { registerAdminAgentRoutes } from './modules/agent/admin-agent.routes.js'
 import { createAgentSseStreamHub, type AgentSseStreamHub } from './modules/agent/agent-sse-hub.js';
 import { createAgentWorkerHttpClient, type AgentWorkerClient } from './modules/agent/agent-worker.client.js';
 import { createMerchantAgentService } from './modules/agent/agent.service.js';
+import { createAgentMediaCancelService } from './modules/agent/agent-media-cancel.service.js';
 import { createAgentReconcileService } from './modules/agent/agent-reconcile.service.js';
 import { createAgentTurnControlService } from './modules/agent/agent-turn-control.service.js';
 import { registerHandsWebhookRoutes } from './modules/agent/hands-webhook.routes.js';
@@ -1194,6 +1195,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           toolGovernanceRegistry: agentToolGovernanceRegistry,
         });
         const agentPresetResolver = createDbPresetResolverAdapter({ db: dbHandle.db });
+        const webSearchProviderMode =
+          process.env.WEB_SEARCH_PROVIDER ?? (env.NODE_ENV === 'production' ? 'disabled' : 'mock');
+        const webSearchEnabled =
+          webSearchProviderMode === 'mock' ||
+          (webSearchProviderMode === 'bocha' && Boolean(process.env.BOCHA_API_KEY?.trim()));
         const merchantAgentService = createMerchantAgentService({
           db: dbHandle.db,
           redis: redisHandle.client,
@@ -1201,6 +1207,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           creditQueryPort,
           workerClient: agentWorkerClient,
           modelRuntime: modelRuntimeCenter?.client,
+          webSearchEnabled,
           presetResolver: agentPresetResolver,
           resolvePresetVersion: agentPresetService.resolveVersionForNewSession,
           getPlanAgentPolicy: agentPresetService.getPlanAgentPolicy,
@@ -1289,6 +1296,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             logger,
           });
           sharedAgentHitlService = agentHitlService;
+          const agentMediaCancelService = createAgentMediaCancelService({
+            db: dbHandle.db,
+            redis: redisHandle.client,
+            handsDispatcher,
+          });
           registerMerchantAgentGovernanceRoutes(merchantApp, {
             guards,
             presetService: agentPresetService,
@@ -1296,6 +1308,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             hitlService: agentHitlService,
             skillService: agentSkillService,
             memoryService: agentMemoryService,
+            mediaCancelService: agentMediaCancelService,
           });
         }
         registerMerchantCapabilityRoutes(merchantApp, {

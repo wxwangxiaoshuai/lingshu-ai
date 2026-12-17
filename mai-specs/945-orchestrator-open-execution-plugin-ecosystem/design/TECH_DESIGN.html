@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI 总管家开放式执行插件生态（Phase 4A）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构</a>
+        <a href="#data-contracts">契约与配置</a>
+        <a href="#flows">核心数据流</a>
+        <a href="#modules">模块与防线</a>
+        <a href="#code-review">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">AI 总管家开放式执行插件生态（Phase 4A）</h1>
+          <p class="hero-lead">零新建数据表，复用同步能力包与异步 Hands 双轨底座，交付可插拔通用联网搜索（<code>open_web</code>）与分级确认 AIGC 异步媒资生成（<code>open_media</code>）闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="双轨开放式执行插件架构示意">
+              <rect x="16" y="20" width="150" height="180" rx="12" fill="none" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="91" y="46" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">商家工作台</text>
+              <rect x="30" y="64" width="122" height="34" rx="6" fill="none" stroke="var(--doc-brand)" stroke-width="1.2"/>
+              <text x="91" y="85" text-anchor="middle" fill="var(--doc-brand)" font-size="11">联网三态芯片</text>
+              <rect x="30" y="108" width="122" height="34" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="91" y="129" text-anchor="middle" fill="var(--doc-text)" font-size="11">参考来源折叠卡</text>
+              <rect x="30" y="152" width="122" height="34" rx="6" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="91" y="173" text-anchor="middle" fill="var(--doc-text)" font-size="11">媒资单卡 + Modal</text>
+
+              <rect x="206" y="20" width="148" height="180" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="280" y="46" text-anchor="middle" fill="var(--doc-brand)" font-size="13" font-weight="600">ToolPlane 门禁</text>
+              <text x="280" y="78" text-anchor="middle" fill="var(--doc-text)" font-size="11">① 余额只读预检最前置</text>
+              <text x="280" y="104" text-anchor="middle" fill="var(--doc-text)" font-size="11">④ 无人值守 + 合规闸门</text>
+              <text x="280" y="130" text-anchor="middle" fill="var(--doc-text)" font-size="11">⑥ L2 视频原位确认</text>
+              <text x="280" y="156" text-anchor="middle" fill="var(--doc-text)" font-size="11">⑧ 原子 Hold / 下游托管</text>
+              <text x="280" y="182" text-anchor="middle" fill="var(--doc-muted)" font-size="10">单轮频控 · 零双扣</text>
+
+              <rect x="394" y="20" width="150" height="82" rx="12" fill="none" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="469" y="46" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">open_web (同步)</text>
+              <text x="469" y="68" text-anchor="middle" fill="var(--doc-muted)" font-size="10">Bocha / Mock 端口</text>
+              <text x="469" y="86" text-anchor="middle" fill="var(--doc-muted)" font-size="10">ssrf-fetch + 防注入</text>
+
+              <rect x="394" y="118" width="150" height="82" rx="12" fill="none" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="469" y="144" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">open_media (异步)</text>
+              <text x="469" y="166" text-anchor="middle" fill="var(--doc-muted)" font-size="10">ModelAsyncHands</text>
+              <text x="469" y="184" text-anchor="middle" fill="var(--doc-muted)" font-size="10">COS 转存 + 终态水合</text>
+
+              <line x1="166" y1="110" x2="206" y2="110" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="354" y1="62" x2="394" y2="62" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="354" y1="158" x2="394" y2="158" stroke="var(--doc-brand)" stroke-width="1.5"/>
+            </svg>
+          </div>
+          <figcaption>同步能力包与异步 Hands 双轨插件架构总览</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零新表复用优先</strong>：不新增任何数据库表或 DDL；复用 <code>SystemCapabilityPack</code>、<code>createModelAsyncHandsAdapter</code>、<code>model_async_jobs</code>、<code>ssrf-fetch</code>、<code>@lingshu/compliance</code> 与 <code>GET /merchant/files/:fileId/download-url</code>。</li>
+            <li><strong>逾额预检与合规最前置</strong>：依托 <code>ToolPlane</code> 10 步管线（Step ① <code>resolveDynamicQuotaEstimate</code> 实时路由与余额预检 → Step ④ 无人值守硬拦截与 <code>beforeHitlGuard</code> 带原因合规校验 → Step ⑥ L2 确认），杜绝先弹确认卡再报余额不足或提示词违规。</li>
+            <li><strong>单卡权威状态闭环</strong>：<code>media_generation</code> 实时态在 L1（<code>step-loop-tools</code>）与 L2 恢复（<code>turn-recovery-signals</code>）双路径原子落盘，经 <code>card/state_updated</code> 原地 Morph；刷新态先由 <code>session-format</code> 回放合并事件，再由会话快照服务走 <code>uq_majob_tenant_idem</code> 批量水合权威终态（含 <code>APPROVED</code> 窗口期回落），杜绝僵尸卡。</li>
+            <li><strong>A2UI 五类动作防漂移</strong>：全部卡片基于 <code>LiquidSurfaceFrame</code>（支持 <code>compact</code> 胶囊态）+ <code>LiquidActionButton</code> 实现，渲染期签名预览 URL 经 <code>LiquidActionHostAdapter.resolveMediaUrl</code> 宿主注入，零紫色、零原生表单控件、工作台零抽屉（预览用居中 <code>Modal</code>）、卡片内零裸 <code>fetch</code>。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>端到端模块边界与依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 开放式执行插件生态整体架构
+    subgraph Client["apps/web-merchant (工作台)"]
+        Composer["WorkbenchComposer\n联网三态芯片 AUTO/ON/OFF"]
+        Feed["WorkbenchMessageFeed\nWebSourcesCard / MediaGenerationCard"]
+        Modal["居中媒体预览 Modal\n(media_preview)"]
+    end
+    subgraph Api["apps/api (商家 BFF)"]
+        CapRoute["GET /merchant/agent/capabilities"]
+        MsgRoute["POST /merchant/agent/sessions/:id/messages"]
+        CancelRoute["POST /merchant/agent/media-jobs/:executionId/cancel"]
+        FileRoute["GET /merchant/files/:fileId/download-url"]
+        Snapshot["agent-session-snapshot.service\n批量水合权威终态"]
+    end
+    subgraph Worker["apps/agent-worker"]
+        Packs["open_web / open_media"]
+        SearchPort["WebSearchProviderPort\nBocha / Mock"]
+        HtmlClean["HTML→Markdown 清洗\n+ Prompt Injection 隔离"]
+        Hands["createModelAsyncHandsAdapter"]
+        TP["ToolPlane 10步门禁"]
+    end
+    subgraph JobWorker["apps/job-worker &amp; model-runtime"]
+        AsyncJob["model_async_jobs\n自托管 Hold + COS 转存"]
+        HandsDone["agent-hands-completion.handler\nsignalTurn + card/state_updated"]
+    end
+    Composer --&gt; CapRoute
+    Composer --&gt; MsgRoute
+    Feed --&gt;|media.cancel_job| CancelRoute
+    Feed --&gt;|media.download_url| FileRoute
+    Feed --&gt;|media_preview| Modal
+    MsgRoute --&gt;|turn_wake| Packs
+    Packs --&gt; TP
+    TP --&gt;|open_web| SearchPort
+    TP --&gt;|web_fetch| HtmlClean
+    TP --&gt;|open_media| Hands
+    Hands --&gt; AsyncJob
+    CancelRoute --&gt;|cancelExecution| Hands
+    AsyncJob --&gt;|AGENT_HANDS_EXECUTION| HandsDone
+    HandsDone --&gt;|SSE card.state + turn_wake| Feed
+    Snapshot -.-&gt;|刷新水合| Feed</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="data-contracts">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构、契约与配置</h2>
+          <p>本次零 DDL 变更，仅扩展 <code>packages/shared</code> 共享契约与 <code>packages/billing</code> 计费种子项。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>契约 / 配置项</th>
+                  <th>归属位置</th>
+                  <th>变更内容与不变量</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>SYSTEM_CAPABILITY_PACK_CODES</code></td>
+                  <td><code>packages/shared/src/system-capability-pack.ts</code></td>
+                  <td>新增 <code>open_web</code>（sync, preload）、<code>open_media</code>（async_hands, 按需加载）</td>
+                </tr>
+                <tr>
+                  <td><code>web_sources</code> / <code>media_generation</code></td>
+                  <td><code>packages/shared/src/open-execution.ts</code> &amp; <code>a2ui-catalog.ts</code></td>
+                  <td><code>web_sources</code> 强制 <code>http/https</code> 协议白名单；<code>media_generation</code> 仅存 <code>fileId</code>，严禁持久化第三方外链</td>
+                </tr>
+                <tr>
+                  <td><code>A2UI_DIRECT_API_KEYS</code> &amp; <code>LIQUID_INSPECT_MODAL_KINDS</code></td>
+                  <td><code>packages/shared/src/a2ui-actions.ts</code></td>
+                  <td>新增白名单直调键 <code>media.cancel_job</code>、<code>media.download_url</code> 与居中弹窗 <code>media_preview</code></td>
+                </tr>
+                <tr>
+                  <td><code>CardStateEventPayload.mediaPatch</code></td>
+                  <td><code>packages/shared/src/agent-durable.ts</code></td>
+                  <td><code>CardStateEventKind</code> 新增 <code>media_generation</code>，承载终态与 <code>executionId</code> 原地合并</td>
+                </tr>
+                <tr>
+                  <td><code>tool.web_search.bocha</code></td>
+                  <td><code>packages/billing/src/domain/catalog-seed-data.ts</code></td>
+                  <td><code>FLAT_UNIT</code> 独立计费项（默认 2 点/次）；<code>web_fetch</code> 免费受频控与 SSRF 约束</td>
+                </tr>
+                <tr>
+                  <td><code>WEB_SEARCH_PROVIDER</code> / <code>BOCHA_API_KEY</code></td>
+                  <td>启动环境变量</td>
+                  <td><code>bocha | mock | disabled</code>；生产设 <code>bocha</code> 缺 Key 时 Fail-Fast 启动报错，缺省置 <code>disabled</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flows">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>AIGC 异步媒资生成全生命周期（含 L1/L2 分级、取消竞态与终态唤醒）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: AIGC 异步媒资全生命周期时序
+    autonumber
+    participant U as 商家工作台
+    participant API as apps/api
+    participant W as agent-worker
+    participant MR as model-runtime
+    participant JW as job-worker
+    U-&gt;&gt;API: POST /messages (生图/视频/语音)
+    API-&gt;&gt;W: turn_wake
+    W-&gt;&gt;W: ① 余额只读预检 → ④ 无人值守+合规校验
+    alt 余额不足或提示词违规
+        W--&gt;&gt;U: 原位阻断(不建审批不扣费)
+    else 前置全通过
+        alt 生图 / 语音 (L1)
+            W-&gt;&gt;MR: dispatchExecution(billingHoldId=null)
+            MR--&gt;&gt;W: ACCEPTED
+            W--&gt;&gt;U: 原子落盘 WAITING + a2ui/surface(GENERATING)
+        else 生视频 (L2)
+            W--&gt;&gt;U: 落盘 WAITING(HITL) + a2ui/surface(AWAITING_CONFIRM)
+            U-&gt;&gt;API: POST /approvals/:id/decide (APPROVED)
+            API-&gt;&gt;W: signalTurn + turn_wake
+            W-&gt;&gt;MR: dispatchExecution(billingHoldId=null)
+            W--&gt;&gt;U: 落盘 WAITING(HANDS) + card/state_updated(GENERATING)
+        end
+    end
+    alt 用户点击取消生成
+        U-&gt;&gt;API: POST /merchant/agent/media-jobs/:executionId/cancel
+        API-&gt;&gt;MR: cancelExecution (事务外 I/O)
+        API--&gt;&gt;U: 写 card/state_updated(CANCELLED) 或返回 ALREADY_COMPLETED
+    else 上游终态回调
+        MR-&gt;&gt;JW: ModelAsyncJobDoneEvent (COS转存 + Hold结算)
+        JW-&gt;&gt;JW: signalTurn + 写 card/state_updated(COMPLETED/FAILED)
+        JW--&gt;&gt;U: SSE 原地切成品/失败 + turn_wake</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块边界与关键安全防线</h2>
+          <ul>
+            <li><strong>联网搜索解耦与防刷</strong>：主对话路由保持禁用厂商原生联网，杜绝隐性双扣与引用分裂；<code>web_search</code> 与 <code>web_fetch</code> 单轮上限各 3 次（直接以当前 Turn 的 <code>tool/result</code> 事件流为单一事实源统计）；<code>web_sources</code> 在实时流与刷新回放均按 <code>surfaceId</code> 原位覆盖去重。</li>
+            <li><strong>SSRF 零逃逸与防注入</strong>：<code>web_fetch</code> 强制经 <code>createSsrfSafeFetch(maxRedirects=3, timeout=10s)</code> + <code>readResponseWithByteLimit(1MB)</code>，纯 TS 清洗器剥离脚本导航并套入不可信外部内容隔离包裹，零新增第三方依赖；<code>BochaWebSearchAdapter</code> 启动期校验 URL 协议且错误脱敏。</li>
+            <li><strong>无人值守隔离与 Fail-Fast</strong>：<code>open_web</code> 声明 <code>isReadOnly: true, hitlLevel: 'L1_AUTO'</code> 放行定时巡检；<code>open_media</code> 声明 <code>isReadOnly: false, isWriteExternal: true, recoveryPolicy: 'VERIFY_BEFORE_RETRY'</code>（配 <code>verifyHandler</code>）被三层只读白名单硬拦截。</li>
+            <li><strong>取消竞态与刷新水合</strong>：取消接口事务外调用 <code>cancelExecution</code>，遇到 <code>ALREADY_COMPLETED</code> 拒绝覆盖终态，事务内校验 <code>sig.applied</code> 幂等防空指针；刷新页面先由 <code>session-format</code> 回放 <code>card/state_updated</code>，再由 <code>agent-session-snapshot.service</code> 走既有唯一索引批量水合 <code>model_async_jobs</code> 权威终态。</li>
+          </ul>
+        </section>
+
+        <section id="code-review">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心设计代码</h2>
+          <pre><code class="language-diff">+ packages/shared/src/open-execution.ts                      # 联网与媒资 SSOT 枚举、协议白名单与卡片 Props Schema
+! packages/shared/src/system-capability-pack.ts            # 追加 open_web / open_media 能力包码
+! packages/shared/src/a2ui-actions.ts                      # 登记 media.cancel_job / media.download_url / media_preview
+! packages/shared/src/a2ui-catalog.ts                      # 登记 web_sources / media_generation 业务卡 Schema
+! packages/shared/src/agent-durable.ts                     # CardStateEventKind 追加 media_generation 与 mediaPatch
+! packages/shared/src/multimodal-capabilities.ts           # 能力自省扩展 webSearch / mediaGeneration 脱敏字段
+! packages/billing/src/domain/catalog-seed-data.ts         # 新增 tool.web_search.bocha 计费种子项
+! packages/agent-runtime/src/ports/hands-dispatch.port.ts  # AsyncHandsDispatchMarker 扩展 a2uiCard / cardStateUpdate
+! packages/agent-runtime/src/core/types.ts                 # ToolSpec.execute 可选第4参数 execCtx 与 resolveDynamicQuotaEstimate
+! packages/agent-runtime/src/core/step-loop-tools.ts       # L1 挂起 ASYNC_TOOL_HANDS 时原子落盘卡片/状态更新
+! packages/agent-runtime/src/core/turn-recovery-signals.ts # L2 审批恢复二次挂起时同事务落盘 card/state_updated
+! packages/agent-runtime/src/core/session-format.ts        # 回放 card/state_updated 合并 mediaPatch 与 web_sources 按 surfaceId 去重
+! packages/agent-runtime/src/core/engine-prepare.ts        # webSearchMode 剪枝与优先联网提示注入
+! packages/agent-runtime/src/core/tool-plane.ts            # 透传 execCtx、支持动态余额预检与基于 tool/result 单轮频控
+! packages/db/src/repositories/agent-ledger.repo.ts        # 新增 findByIds 批量查询
+! packages/db/src/repositories/model-async-job.repository.ts # 新增 findByBizRefs（命中 uq_majob_tenant_idem 唯一索引）
++ apps/agent-worker/src/infra/web-search/*                 # WebSearchProviderPort、Bocha/Mock 适配器与 HTML→MD 清洗器
++ apps/agent-worker/src/system-packs/open-web.pack.ts      # open_web 同步能力包（web_search / web_fetch）
++ apps/agent-worker/src/system-packs/open-media.pack.ts    # open_media 异步能力包（hitlLevel + VERIFY_BEFORE_RETRY + 合规守卫）
+! apps/agent-worker/src/worker-app.ts                      # 首次装配 createModelAsyncHandsAdapter 与两大能力包
+! apps/job-worker/src/handlers/agent-hands-completion.handler.ts # 终态回调同事务补写 card/state_updated
+! apps/api/src/modules/agent/merchant-agent*.routes.ts     # /capabilities、/messages 扩展与 /media-jobs/:id/cancel
+! apps/api/src/modules/agent/agent-session-snapshot.service.ts   # 批量查表水合权威终态与 APPROVED 窗口期回落
+! packages/ui/src/ai/liquid-action-button.tsx              # LiquidActionHostAdapter.resolveMediaUrl 注入与 LiquidSurfaceFrame compact 态
++ packages/ui/src/ai/web-sources-card.tsx                  # 参考来源折叠/展开卡片（零裸 fetch / 协议白名单）
++ packages/ui/src/ai/media-generation-card.tsx             # AIGC 媒资单卡四态组件（经宿主 resolveMediaUrl 解析预览）
++ apps/web-merchant/src/pages/workbench/MediaPreviewModal.tsx    # 居中媒体预览 Modal（工作台零抽屉）
+! apps/web-merchant/src/pages/workbench/WorkbenchComposer.tsx    # 输入框联网三态芯片
+! apps/web-merchant/src/pages/workbench/workbench-sse-reducer.ts # media_generation 原地合并与 web_sources 按 surfaceId 去重
+! apps/web-admin/src/gallery/registry.ts                   # 登记新增组件画廊覆盖（门禁 U5）</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button type="button" role="tab" aria-selected="true">异步挂起原子落盘（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">取消接口竞态收敛（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">前端 SSE 原地合并（拟议代码）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-ts">// packages/agent-runtime/src/core/step-loop-tools.ts（拟议增量）
+if (outcome.asyncDispatched &amp;&amp; toolExecutionId) {
+  const suspendStartIdx = pluginCtx.events.length;
+  if (outcome.asyncDispatched.a2uiCard) {
+    await sink.emitA2ui(outcome.asyncDispatched.a2uiCard);
+    deps.pushEvent('a2ui/surface', { message: outcome.asyncDispatched.a2uiCard }, { ignorable: true });
+  }
+  if (outcome.asyncDispatched.cardStateUpdate) {
+    await sink.emitCardState(outcome.asyncDispatched.cardStateUpdate);
+    deps.pushEvent('card/state_updated', outcome.asyncDispatched.cardStateUpdate, { ignorable: true });
+  }
+  await suspendToolWaitAndCommit({ /* ...既有逻辑... */ extraEventsStartIdx: suspendStartIdx });
+  return { circuitBroken: 'ASYNC_DISPATCHED', abortTiming: null };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// apps/api/src/modules/agent/agent-turn-control.service.ts（拟议增量）
+const entry = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =&gt;
+  agentLedgerRepository.findById(tx, ctx.tenantId, executionId),
+);
+if (!entry) throw AppError.notFound('MEDIA_JOB_NOT_FOUND', '未找到对应的媒资生成任务');
+
+const cancelRes = await deps.handsDispatcher.cancelExecution(ctx, executionId, 'USER_CANCELLED');
+if (cancelRes.status === 'ALREADY_COMPLETED') {
+  const job = await queryModelAsyncJobByBizRef(deps.db, ctx.tenantId, executionId);
+  return { status: 'ALREADY_COMPLETED', mediaPatch: buildCompletedMediaPatch(executionId, job) };
+}
+// 取消成功：单事务落盘 signalTurn(CANCELLED) + card/state_updated，提交后推 SSE 与 turn_wake</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// apps/web-merchant/src/pages/workbench/workbench-sse-reducer.ts（拟议增量）
+if (
+  payload.cardKind === 'media_generation' &amp;&amp;
+  comp.component === 'media_generation' &amp;&amp;
+  payload.mediaPatch &amp;&amp;
+  (comp.props.executionId === payload.refId || comp.props.approvalId === payload.refId)
+) {
+  surfaceChanged = true;
+  return {
+    ...comp,
+    props: {
+      ...comp.props,
+      ...payload.mediaPatch,
+      ...(payload.mediaPatch.status !== 'AWAITING_CONFIRM' ? { canDecide: false } : {}),
+    },
+  };
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在零新建表、零新增第三方依赖的前提下，完整打通了 <code>open_web</code> 同步联网搜索与 <code>open_media</code> 异步 AIGC 媒资生成两大闭环。核心取舍在于：通过 <code>AsyncHandsDispatchMarker</code> 原子落盘 + <code>card/state_updated</code> 终态推送 + 会话快照批量权威水合确保异步卡片 100% 不滞留；通过 <code>ToolPlane</code> 前置余额预检与合规校验保证 L2 视频确认前零误触；并将沙箱（Phase 4B）与桌面端 WSS（Phase 4C）清晰隔离至后续独立需求。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

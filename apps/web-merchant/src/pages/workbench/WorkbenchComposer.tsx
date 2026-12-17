@@ -7,6 +7,7 @@ import {
   type FileId,
   type ModalityKey,
   type QueuedTurnViewDto,
+  type WebSearchMode,
 } from '@lingshu/shared';
 import {
   AiChatComposer,
@@ -25,7 +26,7 @@ import {
   type AiChatComposerHandle,
   type WorkbenchConnectionStatus,
 } from '@lingshu/ui';
-import { Blocks, Brain, Lock, Mic } from 'lucide-react';
+import { Blocks, Brain, Globe, Lock, Mic } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentSkillItemDto } from '../../api/agent-api';
 import { fileApi } from '../../api/file-api';
@@ -67,6 +68,8 @@ export interface WorkbenchComposerProps {
   readonly onSendVoiceDirect?: (att: UploadedAttachmentItem) => Promise<void>;
   readonly thinkingMode: AgentThinkingMode;
   readonly onToggleThinkingMode: () => void;
+  readonly webSearchMode?: WebSearchMode;
+  readonly onCycleWebSearchMode?: () => void;
   readonly isStreaming: boolean;
   readonly activeTurn?: ActiveTurnViewDto | null;
   readonly queuedTurns?: readonly QueuedTurnViewDto[];
@@ -613,6 +616,48 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                   <Brain className="h-4 w-4" aria-hidden="true" />
                   深度思考
                 </Button>
+              ) : null}
+
+              {props.capabilities?.webSearch ? (
+                props.capabilities.webSearch.enabled ? (
+                  <Tooltip
+                    content={
+                      (props.webSearchMode ?? 'AUTO') === 'ON'
+                        ? '本轮优先联网搜索最新公开信息（点击切换为关闭）'
+                        : (props.webSearchMode ?? 'AUTO') === 'OFF'
+                          ? '本轮已关闭联网搜索（点击恢复自动按需联网）'
+                          : '默认按需自动联网搜索（点击切换为强制开启）'
+                    }
+                  >
+                    <span>
+                      <Button
+                        type="button"
+                        variant={(props.webSearchMode ?? 'AUTO') === 'ON' ? 'secondary' : 'ghost'}
+                        size="sm"
+                        onClick={props.onCycleWebSearchMode}
+                        aria-pressed={(props.webSearchMode ?? 'AUTO') === 'ON'}
+                      >
+                        <Globe className="h-4 w-4" aria-hidden="true" />
+                        {(props.webSearchMode ?? 'AUTO') === 'ON'
+                          ? '已开启联网'
+                          : (props.webSearchMode ?? 'AUTO') === 'OFF'
+                            ? '已关闭联网'
+                            : '联网搜索'}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <Tooltip
+                    content={props.capabilities.webSearch.unavailableReason || '当前暂不可用联网搜索'}
+                  >
+                    <span>
+                      <Button type="button" variant="ghost" size="sm" disabled>
+                        <Globe className="h-4 w-4" aria-hidden="true" />
+                        联网搜索
+                      </Button>
+                    </span>
+                  </Tooltip>
+                )
               ) : null}
 
               {canSwitchSteer ? (

@@ -433,6 +433,25 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
     const bound = bindCollaborationCall(pluginCtx, tc, effectiveStepSeq, remainingRunCredits);
     let toolLedgerDispatched = false;
 
+    // 基于当前 Turn 耐久事件流（最后一个 turn/start 之后的 tool/result）统计已执行次数，作为 maxCallsPerTurn 单一事实源
+    const turnToolCallCounts = new Map<string, number>();
+    let lastTurnStartIdx = -1;
+    for (let i = pluginCtx.events.length - 1; i >= 0; i -= 1) {
+      if (pluginCtx.events[i]!.type === 'turn/start') {
+        lastTurnStartIdx = i;
+        break;
+      }
+    }
+    for (let i = Math.max(0, lastTurnStartIdx + 1); i < pluginCtx.events.length; i += 1) {
+      const evt = pluginCtx.events[i]!;
+      if (evt.type === 'tool/result') {
+        const name = typeof evt.data['toolName'] === 'string' ? evt.data['toolName'] : '';
+        if (name) {
+          turnToolCallCounts.set(name, (turnToolCallCounts.get(name) ?? 0) + 1);
+        }
+      }
+    }
+
     const outcome =
       pluginDecision?.decision === 'DENY'
         ? {
@@ -463,6 +482,8 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
             remainingRunCredits,
             dynamicTools: bound.tools,
             hitlActionOverrides: hitlOverrides,
+            turnToolCallCounts,
+            turnState: pluginCtx.state,
             checkpointRef: {
               archiveVersion: counters.archiveVersion,
               selectedConnectorIds: input.selectedConnectorIds,
@@ -593,6 +614,18 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
 
     if (outcome.asyncDispatched && toolExecutionId) {
       const suspendStartIdx = pluginCtx.events.length;
+      if (outcome.asyncDispatched.a2uiCard) {
+        await sink.emitA2ui(outcome.asyncDispatched.a2uiCard);
+        deps.pushEvent('a2ui/surface', { message: outcome.asyncDispatched.a2uiCard }, { ignorable: true });
+      }
+      if (outcome.asyncDispatched.cardStateUpdate) {
+        await sink.emitCardState?.(outcome.asyncDispatched.cardStateUpdate);
+        deps.pushEvent(
+          'card/state_updated',
+          outcome.asyncDispatched.cardStateUpdate as unknown as Record<string, unknown>,
+          { ignorable: true },
+        );
+      }
       const timeoutMs =
         outcome.asyncDispatched.timeoutMs ??
         deps.toolPlane.getDefaultTimeoutMs(tc.toolName, pluginCtx.runToolSession) ??
