@@ -6,6 +6,8 @@
 
 ## 关键发现
 
+- [原始需求与决策记录](REQUIREMENTS.md)
+
 - 第二阶段第三批，前置依赖为 P04、P02。风险初判 L4 积分扣费。
 - 证据来自 docs/technical-debt/2026-12-17-repository-02.md 的 D1、D2、D22，按 .agents/engineering-cases/index.md 复核现状。
 - 唯一试点为临时雇佣审批扣费。不足先拦截，调价不静默多扣，无法定价不扣，并发确认只扣一次，保留平台试跑豁免。

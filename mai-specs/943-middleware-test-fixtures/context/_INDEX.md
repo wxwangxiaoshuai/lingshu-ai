@@ -6,6 +6,8 @@
 
 ## 关键发现
 
+- [原始需求与决策记录](REQUIREMENTS.md)
+
 - 第二阶段第一批，前置依赖为 无。风险初判 L3 共享测试环境隔离。
 - 证据来自 docs/technical-debt/2026-12-17-repository-02.md 的 D4、D13、D25，按 .agents/engineering-cases/index.md 复核现状。
 - 唯一试点为知识库 HTTP 鉴权与冻结集成测试。并发运行及异常退出后检查专属数据归零、哨兵键保留、真实断言未跳过。

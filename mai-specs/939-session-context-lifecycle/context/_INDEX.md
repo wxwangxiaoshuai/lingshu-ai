@@ -6,6 +6,8 @@
 
 ## 关键发现
 
+- [原始需求与决策记录](REQUIREMENTS.md)
+
 - 第二阶段第二批，前置依赖为 P04。风险初判 L4 鉴权与跨租户数据可见性。
 - 证据来自 docs/technical-debt/2026-12-17-repository-02.md 的 D6、D7、D15、D16，按 .agents/engineering-cases/index.md 复核现状。
 - 唯一试点为商家端团队设置页退出后切换租户账号。同浏览器换号后延迟新请求并让旧响应晚到，任何时刻不展示上一账号成员、邀请及申请。

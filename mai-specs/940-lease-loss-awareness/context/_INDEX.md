@@ -6,6 +6,8 @@
 
 ## 关键发现
 
+- [原始需求与决策记录](REQUIREMENTS.md)
+
 - 第二阶段第二批，前置依赖为 P04。风险初判 L4 核心执行协议。
 - 证据来自 docs/technical-debt/2026-12-17-repository-02.md 的 D3，按 .agents/engineering-cases/index.md 复核现状。
 - 唯一试点为Agent Worker 单轮执行的租户并发槽续租。额度为一时模拟超期接管、续期异常和明确失租，旧执行者不能继续发起副作用或误释放新租约。

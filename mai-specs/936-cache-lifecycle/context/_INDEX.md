@@ -6,6 +6,8 @@
 
 ## 关键发现
 
+- [原始需求与决策记录](REQUIREMENTS.md)
+
 - 第二阶段第三批，前置依赖为 P04。风险初判 L3 多租户缓存与合规降级。
 - 证据来自 docs/technical-debt/2026-12-17-repository-02.md 的 D20，按 .agents/engineering-cases/index.md 复核现状。
 - 唯一试点为合规词库编译快照缓存。多租户高基数下容量有界，断连更新后超出允许陈旧期不继续使用旧规则，恢复后版本收敛。

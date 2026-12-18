@@ -23,4 +23,6 @@
 
 ## 上下文索引
 
+- [原始需求与决策记录](context/REQUIREMENTS.md)
+
 - [素材索引](context/_INDEX.md)

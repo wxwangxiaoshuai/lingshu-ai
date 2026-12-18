@@ -6,6 +6,8 @@
 
 ## 关键发现
 
+- [原始需求与决策记录](REQUIREMENTS.md)
+
 - 第二阶段第二批，前置依赖为 P04。风险初判 L3 租户隔离与异步重投。
 - 证据来自 docs/technical-debt/2026-12-17-repository-02.md 的 D11、D14、D17，按 .agents/engineering-cases/index.md 复核现状。
 - 唯一试点为知识库文档入库任务投递与满槽重投。两租户相同业务键互不影响，同文档重复请求只产生一次业务效果，连续十次延迟后可执行。

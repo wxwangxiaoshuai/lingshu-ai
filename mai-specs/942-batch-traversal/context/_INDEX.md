@@ -6,6 +6,8 @@
 
 ## 关键发现
 
+- [原始需求与决策记录](REQUIREMENTS.md)
+
 - 第二阶段第二批，前置依赖为 P04。风险初判 L4 积分账户对账。
 - 证据来自 docs/technical-debt/2026-12-17-repository-02.md 的 D8、D9、D21，按 .agents/engineering-cases/index.md 复核现状。
 - 唯一试点为每日积分账户对账。以 199、200、201 户及同时间账户验证尾户漂移可检出，单户故障不阻塞后续，重跑不重复修正。
