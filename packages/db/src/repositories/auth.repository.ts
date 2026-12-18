@@ -41,8 +41,6 @@ const TENANT_NAME_CONFLICT_MESSAGE = '该企业名称已被注册，请更换企
 const DEFAULT_TRIAL_SNAPSHOT: Record<string, unknown> = {
   planCode: 'TRIAL',
   subscriptionStatus: 'INACTIVE',
-  maxStores: 3,
-  maxSubAccounts: 10,
   maxDesktopNodes: 2,
   maxSocialAccounts: 10,
   freeStorageGb: 2,

@@ -141,7 +141,7 @@ export function createInMemoryTeamInviteStore(
     },
 
     async approveJoinRequestAtomic(tenantId, input) {
-      const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
+      const tenantName = await deps.tenantQuery.getTenantName(tenantId);
       const reqRec = state.teamJoinRequests.get(input.requestId);
       if (!reqRec || reqRec.tenantId !== tenantId) throw AppError.notFound('加入申请不存在');
       if (reqRec.status !== 'PENDING') {

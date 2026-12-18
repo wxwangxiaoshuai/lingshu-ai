@@ -32,13 +32,13 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAgentReconcileService } from '../src/modules/agent/agent-reconcile.service.js';
 import { createMerchantAgentSessionOperations } from '../src/modules/agent/agent-session.service.js';
 import { createAgentSseStreamHub, type AgentSseStreamHub } from '../src/modules/agent/agent-sse-hub.js';
 import { streamSessionDualTrack } from '../src/modules/agent/agent-sse.gateway.js';
 import { createAgentTurnControlService } from '../src/modules/agent/agent-turn-control.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -109,10 +109,12 @@ describeIfLive('Feature 961 Session 双轨 SSE、上翻分页与异常核实回�
     role: 'tenant_owner',
   };
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     sseHub = createAgentSseStreamHub({
       redisUrl: testRedisUrl!,
       maxConnections: 3,
@@ -178,6 +180,7 @@ describeIfLive('Feature 961 Session 双轨 SSE、上翻分页与异常核实回�
       ]);
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     const client = await dbHandle.pool.connect();

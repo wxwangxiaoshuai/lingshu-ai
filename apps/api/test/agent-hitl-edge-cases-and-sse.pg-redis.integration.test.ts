@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { checkAgentAccess } from '@lingshu/billing';
 import { createComplianceGuardService, createVersionedSnapshotCache } from '@lingshu/compliance';
@@ -55,6 +55,7 @@ import {
   AppError,
   createLogger,
   IdFactory,
+  AGENT_MEMORY_TOKEN_BUDGET,
   PLATFORM_TENANT_ID,
   RedisKeys,
   SseEvent,
@@ -71,7 +72,7 @@ import { createAgentSkillService } from '../src/modules/agent/agent-skill.servic
 import { createAgentSseStreamHub, type AgentSseStreamHub } from '../src/modules/agent/agent-sse-hub.js';
 import { streamSessionDualTrack } from '../src/modules/agent/agent-sse.gateway.js';
 import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -216,10 +217,12 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     | 'SLOW_FOR_KILL';
   let forkSkillCode = '';
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     sseHub = createAgentSseStreamHub({
       redisUrl: testRedisUrl!,
       logger,
@@ -519,6 +522,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     });
     await presetService.publishVersion(adminCtx, tempHireCustomBot, 1);
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     const client = await dbHandle.pool.connect().catch(() => null);
@@ -1061,9 +1065,9 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     ).rejects.toMatchObject({ code: 'AGENT_SKILL_LOCKED', httpStatus: 403 });
   });
 
-  it('AC-08 / CR-05 / CR-07: L3 记忆 1000 Token 裁剪、stablePrefixHash 稳定、跨租户 RLS 隔离、Fork 沙箱只读工具放行且零写库、观测 avgStepsX100', async () => {
-    // 1. 写入超 1000 Token 记忆（多条长偏好），验证裁剪 + 连续两轮 System Prompt 层 3 字节级一致 + 跨租户 RLS 隔离
-    for (let i = 0; i < 6; i++) {
+  it('AC-08 / CR-05 / CR-07: L3 记忆预算裁剪、stablePrefixHash 稳定、跨租户 RLS 隔离、Fork 沙箱只读工具放行且零写库、观测 avgStepsX100', async () => {
+    // 1. 写入超当前预算的记忆（多条长偏好），验证裁剪 + 连续两轮 System Prompt 层 3 字节级一致 + 跨租户 RLS 隔离
+    for (let i = 0; i < 10; i++) {
       await memoryService.createMemory(ownerACtx, {
         scope: 'TENANT',
         category: 'TONE',
@@ -1076,7 +1080,9 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     const summaryA = await slot.buildMemorySummary(ownerACtx, customBotCode);
     expect(summaryA).toBeTruthy();
     expect(summaryA!.length).toBeGreaterThan(0);
-    expect(summaryA!.length).toBeLessThanOrEqual(2200);
+    expect(summaryA!.split('\n').reduce((total, line) => total + Math.ceil(line.length / 2), 0)).toBeLessThanOrEqual(AGENT_MEMORY_TOKEN_BUDGET);
+    expect(summaryA).toContain('品牌偏好规则0');
+    expect(summaryA).not.toContain('品牌偏好规则9');
     // 租户 B 在 RLS 下绝不可见租户 A 的记忆
     const tenantBMemories = await withTenantTransaction(dbHandle.db, tenantBId, (tx) =>
       tenantAgentMemoryRepository.list(tx, tenantBId),

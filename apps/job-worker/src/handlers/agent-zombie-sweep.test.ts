@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentRunRepository,
   agentSessionRepository,
@@ -6,11 +6,13 @@ import {
   agentTurnRepository,
   createDbPool,
   withTenantTransaction,
+  withPlatformAdminTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
+import { deleteTestAgentTenantRows } from '@lingshu/db/test-run';
 import { createLogger, IdFactory } from '@lingshu/shared';
 import { createAgentZombieRunSweepJob } from './agent-zombie-sweep.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const logger = createLogger('test-agent-zombie-sweep');
@@ -24,17 +26,20 @@ describe('CHG-03 orphan RUNNING agent_run sweep (PG integration)', () => {
   const finishedTurnIdRef = { value: '' };
   const runningTurnIdRef = { value: '' };
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
-    await dbHandle.pool.query('DELETE FROM agent_runs WHERE tenant_id = $1', [tenantId]);
-    await dbHandle.pool.query('DELETE FROM agent_turns WHERE tenant_id = $1', [tenantId]);
-    await dbHandle.pool.query('DELETE FROM agent_threads WHERE tenant_id = $1', [tenantId]);
-    await dbHandle.pool.query('DELETE FROM agent_sessions WHERE tenant_id = $1', [tenantId]);
-    await dbHandle.close();
+    if (!dbHandle) return;
+    try {
+      await withPlatformAdminTransaction(dbHandle.db, tx => deleteTestAgentTenantRows(tx, tenantId));
+    } finally {
+      await dbHandle.close();
+    }
   });
 
   it('sweeps orphan RUNNING run whose turn is no longer RUNNING, and leaves active RUNNING turn untouched', async () => {

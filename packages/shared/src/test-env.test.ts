@@ -4,6 +4,7 @@ import {
   canDeleteNamedRow,
   isTestRunMarked,
   requireTestEnv,
+  runSuiteSetupOnce,
   testRunMarker,
 } from './test-env.js';
 
@@ -71,5 +72,16 @@ describe('测试连接变量与运行标记', () => {
     expect(canDeleteNamedRow(runId, '普通企业', true)).toBe(false);
     expect(canDeleteNamedRow(runId, 'lsit:abcd1234efgh:企业', false)).toBe(false);
     expect(canDeleteNamedRow(runId, 'lsit:abcd1234efgh:企业', true)).toBe(true);
+  });
+
+  it('套件准备失败后仍是同一次拒绝，不会在后续用例里重跑', async () => {
+    let calls = 0;
+    const ensure = runSuiteSetupOnce(async () => {
+      calls += 1;
+      throw new Error('请启动本地 PostgreSQL');
+    });
+    await expect(ensure()).rejects.toThrow(/请启动本地 PostgreSQL/);
+    await expect(ensure()).rejects.toThrow(/请启动本地 PostgreSQL/);
+    expect(calls).toBe(1);
   });
 });

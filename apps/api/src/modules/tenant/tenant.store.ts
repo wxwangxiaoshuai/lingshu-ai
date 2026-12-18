@@ -1,4 +1,4 @@
-import { resolveTenantQuota, type ResolvedTenantQuota } from '@lingshu/billing';
+import { resolveTenantQuota } from '@lingshu/billing';
 import {
   auditRepository,
   authRepository,
@@ -48,11 +48,11 @@ export interface TenantStorePort {
     reason: string;
   }): Promise<TenantFreezeResult['tenant']>;
   countActiveTenants(): Promise<number>;
-  readQuota(
+  readTenantName(
     tenantId: TenantId,
     forUpdate: boolean,
-    tx?: unknown,
-  ): Promise<{ tenantName: string; quota: ResolvedTenantQuota }>;
+    tx?: TenantTx,
+  ): Promise<string>;
   existsTenantByName(companyName: string): Promise<boolean>;
   provisionMerchantTenant(input: {
     mobile: string;
@@ -254,18 +254,15 @@ export function createPgTenantStore(db: LingShuDb): TenantStorePort {
       return withPlatformAdminTransaction(db, async (tx) => tenantRepository.countActive(tx));
     },
 
-    async readQuota(tenantId, forUpdate, tx) {
+    async readTenantName(tenantId, forUpdate, tx) {
       const exec = async (curTx: TenantTx) => {
         const tenant = forUpdate
           ? await tenantRepository.findByIdForUpdate(curTx, tenantId)
           : await tenantRepository.findById(curTx, tenantId);
         if (!tenant) throw AppError.notFound('企业租户不存在');
-        return {
-          tenantName: tenant.name,
-          quota: resolveTenantQuota(tenant.entitlementsSnapshot),
-        };
+        return tenant.name;
       };
-      if (tx) return exec(tx as TenantTx);
+      if (tx) return exec(tx);
       return withTenantTransaction(db, tenantId, exec);
     },
 

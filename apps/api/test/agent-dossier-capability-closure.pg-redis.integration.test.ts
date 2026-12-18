@@ -1,5 +1,5 @@
 import { resolveFeaturedSkillsForDossier } from '../src/modules/agent/agent-dossier.helpers.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ConnectorService } from '@lingshu/capability-hub';
 import {
   agentPresetRepository,
@@ -28,9 +28,9 @@ import {
 import { createAgentDossierService } from '../src/modules/agent/agent-dossier.service.js';
 import { createAgentPresetService } from '../src/modules/agent/agent-preset.service.js';
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 const describeReal = describe;
 
@@ -74,14 +74,16 @@ describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真
     },
   } as unknown as ConnectorService;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL! });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({
       url: TEST_REDIS_URL!,
       purpose: 'general',
       logger: createLogger('test-dossier-redis'),
     });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
       await tenantRepository.create(tx, {
         id: tenantId,
@@ -91,6 +93,7 @@ describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真
       });
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (dbHandle) {

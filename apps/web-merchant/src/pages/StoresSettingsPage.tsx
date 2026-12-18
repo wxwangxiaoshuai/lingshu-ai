@@ -189,12 +189,12 @@ export function StoresSettingsPage() {
     );
   }
 
-  const { items, quota } = storesQuery.data;
+  const { items, activeCount } = storesQuery.data;
 
   return (
     <div>
       <DirectoryToolbar
-        leading={<DirectoryCount label="营业中门店" value={quota.activeCount} unit="家" />}
+        leading={<DirectoryCount label="营业中门店" value={activeCount} unit="家" />}
         actions={(
           <Button
             type="button"
@@ -397,7 +397,7 @@ export function StoresSettingsPage() {
         }
       >
         <Text as="p" size="label" tone="muted">
-          冻结期间该门店不占用营业中门店配额，您随时可恢复营业。
+          冻结后可随时恢复营业。
         </Text>
       </Modal>
 

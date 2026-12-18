@@ -14,9 +14,7 @@ export interface PlanSpec {
   readonly purchaseChannel: CatalogPurchaseChannel;
   /** 月付标价（微元）；ENTERPRISE 为仅管理端可见的内部默认指导价 */
   readonly monthlyPriceMicros: number;
-  /** 以下四项为防滥用软上限，降级绝不冻结门店或禁用子账号 */
-  readonly maxStores: number;
-  readonly maxSubAccounts: number;
+  /** 以下两项为防滥用软上限，降级绝不冻结门店或禁用子账号 */
   readonly maxDesktopNodes: number;
   readonly maxSocialAccounts: number;
   /** 免费素材空间额度（GB，超额按 storage.overage 日扣而非硬拦截） */
@@ -54,8 +52,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     rank: 0,
     purchaseChannel: 'SELF_SERVE',
     monthlyPriceMicros: 9_900_000,
-    maxStores: 3,
-    maxSubAccounts: 10,
     maxDesktopNodes: 2,
     maxSocialAccounts: 10,
     freeStorageGb: 2,
@@ -72,8 +68,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     rank: 1,
     purchaseChannel: 'SELF_SERVE',
     monthlyPriceMicros: 199_000_000,
-    maxStores: 50,
-    maxSubAccounts: 200,
     maxDesktopNodes: 20,
     maxSocialAccounts: 100,
     freeStorageGb: 20,
@@ -90,8 +84,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     rank: 2,
     purchaseChannel: 'SELF_SERVE',
     monthlyPriceMicros: 599_000_000,
-    maxStores: 50,
-    maxSubAccounts: 200,
     maxDesktopNodes: 20,
     maxSocialAccounts: 100,
     freeStorageGb: 100,
@@ -108,8 +100,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     rank: 3,
     purchaseChannel: 'CONTACT_SALES',
     monthlyPriceMicros: 1_999_000_000,
-    maxStores: 200,
-    maxSubAccounts: 1_000,
     maxDesktopNodes: 100,
     maxSocialAccounts: 500,
     freeStorageGb: 500,

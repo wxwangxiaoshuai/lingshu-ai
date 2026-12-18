@@ -40,13 +40,13 @@ import {
   type TraceId,
   type UserId,
 } from '@lingshu/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { assembleWorkerSystemPacks } from './index.js';
 import { createSysAgentOpsCardBuilders, createSysAgentOpsPack } from './sys-agent-ops.pack.js';
 import { createSysCompliancePack } from './sys-compliance.pack.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const PG_URL = process.env.TEST_DATABASE_URL;
+const PG_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const REDIS_URL = process.env.TEST_REDIS_URL;
 
 describe('总管家系统写操作包与双层记忆 PG+Redis 集成测试', () => {
@@ -73,10 +73,12 @@ describe('总管家系统写操作包与双层记忆 PG+Redis 集成测试', () 
     };
   }
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: PG_URL!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: REDIS_URL!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
 
     const mobileSuffix = String(Date.now()).slice(-7);
     const client = await dbHandle.pool.connect();
@@ -109,6 +111,7 @@ describe('总管家系统写操作包与双层记忆 PG+Redis 集成测试', () 
       client.release();
     }
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (dbHandle) {

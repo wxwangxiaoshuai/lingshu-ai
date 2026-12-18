@@ -87,3 +87,15 @@ export function requiredDatabaseUrl(env: ResolvedTestEnv): string {
 export async function assertTestPing(ok: boolean, machine: 'PostgreSQL' | 'Redis'): Promise<void> {
   if (!ok) throw new Error(`请启动本地 ${machine}`);
 }
+
+/**
+ * 套件准备只跑一次，但挂在 beforeEach 上。
+ * beforeAll 失败时 Vitest 会把同组尚未执行的用例标成 skipped，无法满足「缺连接不是 skipped」。
+ */
+export function runSuiteSetupOnce(setup: () => Promise<void>): () => Promise<void> {
+  let pending: Promise<void> | undefined;
+  return () => {
+    pending ??= Promise.resolve().then(setup);
+    return pending;
+  };
+}

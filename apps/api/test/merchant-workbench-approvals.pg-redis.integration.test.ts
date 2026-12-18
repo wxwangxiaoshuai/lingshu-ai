@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { encodeSessionArchiveZstd, type LingshuSessionEvent, type LingshuSessionHeader } from '@lingshu/agent-runtime';
 import {
@@ -29,7 +29,7 @@ import {
 } from '@lingshu/shared';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 requireTestEnv({ database: true, redis: true });
 
@@ -65,7 +65,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
   let approvalNormalId: HitlApprovalId;
   let approvalPersonalId: HitlApprovalId;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     // 启动本地轻桩接收 agent-worker 派发请求，验证 selectedSkillCodes 等透传字段
     workerStubServer = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
@@ -102,7 +102,9 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
     });
 
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     app = await buildApp({
       env: testEnv,
       db: dbHandle,
@@ -293,6 +295,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
       });
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await app?.close().catch(() => undefined);

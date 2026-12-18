@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   AppError,
   createLogger,
@@ -15,7 +15,7 @@ import {
   type BullMqWorkerHost,
   type JobHandler,
 } from '../index.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 requireTestEnv({ redis: true });
 
@@ -46,7 +46,13 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
   let retryableCount = 0;
   let replayTargetSucceed = false;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
+    const probe = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
+    try {
+      await assertTestPing(await probe.ping(), 'Redis');
+    } finally {
+      await probe.close();
+    }
     registry = createBullMqQueueRegistry({
       redisUrl: REDIS_URL,
       logger,
@@ -99,6 +105,7 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
     });
     await workerHost.start();
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await workerHost.close();

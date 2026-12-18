@@ -12,8 +12,6 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
     expect(resolveTenantQuota(null)).toEqual({
       planCode: 'TRIAL',
       planName: '面试体验版',
-      maxStores: 3,
-      maxSubAccounts: 10,
       maxDesktopNodes: 2,
       maxSocialAccounts: 10,
       freeStorageGb: 2,
@@ -30,8 +28,6 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
     expect(snap).toMatchObject({
       planCode: 'TRIAL',
       subscriptionStatus: 'INACTIVE',
-      maxStores: 3,
-      maxSubAccounts: 10,
       maxDesktopNodes: 2,
       maxSocialAccounts: 10,
       freeStorageGb: 2,
@@ -51,13 +47,13 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
       planCode: 'ENTERPRISE',
       subscriptionStatus: 'ACTIVE',
       planQuotaOverride: {
-        maxStores: 500,
+        maxDesktopNodes: 500,
         freeStorageGb: 1000,
         creditPackDiscountBps: 8_000,
       },
       now,
     });
-    expect(enterpriseSnap.maxStores).toBe(500);
+    expect(enterpriseSnap.maxDesktopNodes).toBe(500);
     expect(enterpriseSnap.freeStorageGb).toBe(1000);
     expect(enterpriseSnap.creditPackDiscountBps).toBe(8_000);
     expect(enterpriseSnap.carryoverRateBps).toBe(5_000);
@@ -136,11 +132,11 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
   it('非法配额数字回退到对应套餐基准值', () => {
     const quota = resolveTenantQuota({
       planCode: 'LITE',
-      maxStores: 0,
-      maxSubAccounts: -3,
+      maxDesktopNodes: 0,
+      maxSocialAccounts: -3,
     });
-    expect(quota.maxStores).toBe(50);
-    expect(quota.maxSubAccounts).toBe(200);
+    expect(quota.maxDesktopNodes).toBe(20);
+    expect(quota.maxSocialAccounts).toBe(100);
     expect(quota.freeStorageGb).toBe(20);
   });
 });

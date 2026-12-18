@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -22,7 +22,7 @@ import {
 } from '@lingshu/shared';
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -55,11 +55,13 @@ describe('995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-
     let app: FastifyInstance;
     const lowBalanceEvents: Array<{ tenantId: TenantId; signedNetAvailable: number; reason: string }> = [];
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       const testLogger = createLogger('credit-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'credit-pg-test', logger: testLogger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger: testLogger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       app = await buildApp({
         env: PG_INT_ENV,
         db: dbHandle,
@@ -79,6 +81,7 @@ describe('995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-
         },
       });
     });
+    beforeEach(ensureSuiteReady);
 
     const testTenants = new Set<TenantId>();
     function registerTestTenant(tenantId = IdFactory.tenant()): TenantId {

@@ -88,11 +88,17 @@ export const CatalogCycleDiscountsSchema = z.object({
 });
 export type CatalogCycleDiscounts = z.infer<typeof CatalogCycleDiscountsSchema>;
 
+/** 旧快照、热缓存中的组织人数及门店限制不再进入有效权益契约。 */
+export function removeOrgPlanLimits<T extends Record<string, unknown>>(snapshot: T): T {
+  const active = { ...snapshot };
+  delete active['maxStores'];
+  delete active['maxSubAccounts'];
+  return active;
+}
+
 /** 商品权益/积分配置 Payload（按 skuType 区分，支持向后扩展） */
 export const CatalogSkuPayloadSchema = z
   .object({
-    maxStores: z.number().int().min(0).optional(),
-    maxSubAccounts: z.number().int().min(0).optional(),
     maxDesktopNodes: z.number().int().min(0).optional(),
     maxSocialAccounts: z.number().int().min(0).optional(),
     freeStorageGb: z.number().int().min(0).optional(),
@@ -109,7 +115,8 @@ export const CatalogSkuPayloadSchema = z
     validDays: z.number().int().min(1).max(3650).optional(),
     features: z.array(z.string().min(1).max(64)).optional(),
   })
-  .passthrough();
+  .passthrough()
+  .transform(removeOrgPlanLimits);
 export type CatalogSkuPayload = z.infer<typeof CatalogSkuPayloadSchema>;
 
 /** 高峰时间窗：ISO 星期 1=周一..7=周日，HH:mm 且 endTime > startTime */

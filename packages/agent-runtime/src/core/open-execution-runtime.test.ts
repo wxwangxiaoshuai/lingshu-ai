@@ -165,7 +165,6 @@ function createMockTenantCtx(): TenantContext {
     traceId: IdFactory.trace(),
     entitlements: {
       planCode: 'PRO',
-      maxStores: 10,
       maxMembers: 20,
       maxMonthlyCredits: 5000,
     },

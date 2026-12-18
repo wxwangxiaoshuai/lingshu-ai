@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { DEFAULT_CATALOG_SKUS, DEFAULT_PRICING_METERS } from '@lingshu/billing';
 import {
   authRepository,
   createDbPool,
@@ -21,7 +22,7 @@ import {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { seedCatalogAndPricing } from './catalog-pricing.seed.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -100,13 +101,16 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
     let app: FastifyInstance;
     const adminCtx = { traceId: IdFactory.trace(), actorId: IdFactory.user() };
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       const logger = createLogger('catalog-pricing-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'catalog-985-test', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       app = await buildApp({ env: PG_INT_ENV, db: dbHandle, redis: redisHandle });
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       await app?.close();
@@ -118,9 +122,9 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
       const logger = createLogger('catalog-seed-test', 'silent');
       const first = await seedCatalogAndPricing(dbHandle.db, logger);
       const second = await seedCatalogAndPricing(dbHandle.db, logger);
-      expect(first.insertedSkus + first.skippedSkus).toBe(7);
-      // 985 初始 7 个计费项 + 976 新增 kb.ingest 共 8 个计费项
-      expect(first.insertedMeters + first.skippedMeters).toBe(8);
+      expect(first.insertedSkus + first.skippedSkus).toBe(DEFAULT_CATALOG_SKUS.length);
+      // 使用当前 SSOT 目录校验每个计费项都进入幂等播种。
+      expect(first.insertedMeters + first.skippedMeters).toBe(DEFAULT_PRICING_METERS.length);
       expect(second.insertedSkus).toBe(0);
       expect(second.insertedMeters).toBe(0);
 

@@ -2,7 +2,8 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
+| 结项日期 | 2026-12-18 |
 | Profile | standard |
 | 优先级 | P0 |
 | 负责人 | wangxing |
@@ -25,6 +26,10 @@
 - 全仓集成测试缺显式 `TEST_*` 即失败，根上 Turbo `test` 关闭缓存。
 - 5 号库上的 job-worker 与 model-gateway 套件、其余内存夹具本次只登记不改。
 
+## 结项记录
+
+2026-12-18 完成真机运行夹具、知识库试点回收、锁与积分闸门改接真实 Redis，以及全仓集成测试缺连接即失败。L3 两份独立评审无 P0/P1。知识库试点收尾改为必须登记并删除会话键、租户前缀和队列前缀，真机复跑 1/1 通过。详见[代码评审](review/code_review.md)。
+
 ## 上下文索引
 
 - [原始需求与决策记录](context/REQUIREMENTS.md)
@@ -33,3 +38,4 @@
 - [PRD](spec/PRD.md)
 - [技术方案](design/TECH_DESIGN.md)
 - [方案与 PRD 联合评审](review/design_review.md)
+- [代码评审](review/code_review.md)

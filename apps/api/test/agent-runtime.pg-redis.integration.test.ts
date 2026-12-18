@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createComplianceGuardService, createVersionedSnapshotCache } from '@lingshu/compliance';
 import {
@@ -58,7 +58,7 @@ import {
 } from '@lingshu/shared';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -393,12 +393,15 @@ describe('972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE
     const seq = Math.floor(Date.now() % 1_000_000);
     const ownerMobile = `136${String(seq + 11).padStart(8, '0')}`;
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       const logger = createLogger('test-972-e2e', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-972-e2e', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       pubsubHandle = createRedisClient({ url: testRedisUrl!, purpose: 'pubsub', logger });
+      await assertTestPing(await pubsubHandle.ping(), 'Redis');
 
       const coordinator = createRedisAgentCoordinator(redisHandle.client);
       const storageRegistry = createStorageProviderRegistry('TENCENT_COS');
@@ -708,6 +711,7 @@ describe('972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE
         },
       );
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       if (stopTestPoller) await stopTestPoller();

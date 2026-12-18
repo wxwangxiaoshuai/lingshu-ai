@@ -64,7 +64,7 @@ export function createPgTeamInviteStore(
 
     async createInvite(tenantId, input) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const st = await deps.storeQuery.findStoreBasic(tenantId, input.storeId, tx);
+        const st = await deps.storeQuery.findStoreBasic(tenantId, input.storeId, tx, true);
         if (!st || st.status !== 'ACTIVE') {
           throw AppError.validation({ storeId: ['请选择本企业下营业中的门店'] });
         }
@@ -151,8 +151,8 @@ export function createPgTeamInviteStore(
     async approveJoinRequestAtomic(tenantId, input) {
       try {
         return await withTenantTransaction(db, tenantId, async (tx) => {
-          // 串行化审批建号；子账号人数不再做套餐硬上限校验
-          const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
+
+          const tenantName = await deps.tenantQuery.getTenantName(tenantId, tx);
           const reqRow = await teamInviteRepository.findJoinRequestByIdForUpdate(tx, tenantId, input.requestId);
           if (!reqRow) throw AppError.notFound('加入申请不存在');
           if (reqRow.status !== 'PENDING') {
@@ -161,7 +161,7 @@ export function createPgTeamInviteStore(
 
           const finalRole = input.overrideRole ?? reqRow.role;
           const finalStoreId = input.overrideStoreId ?? (reqRow.storeId as StoreId);
-          const st = await deps.storeQuery.findStoreBasic(tenantId, finalStoreId, tx);
+          const st = await deps.storeQuery.findStoreBasic(tenantId, finalStoreId, tx, true);
           if (!st || st.status !== 'ACTIVE') {
             throw AppError.validation({ storeId: ['目标门店已暂停使用，请先选择其他营业中门店后再通过'] });
           }

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentPresetRepository,
   agentSessionRepository,
@@ -26,9 +26,9 @@ import {
 import { createAgentPresetService } from '../src/modules/agent/agent-preset.service.js';
 import { createMerchantAgentSessionOperations } from '../src/modules/agent/agent-session.service.js';
 import { createAgentHitlService } from '../src/modules/agent/agent-hitl.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const PG_URL = process.env.TEST_DATABASE_URL;
+const PG_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const REDIS_URL = process.env.TEST_REDIS_URL;
 const shouldRun = Boolean(PG_URL && REDIS_URL);
 const describeIf = describe;
@@ -77,12 +77,15 @@ describeIf('总管家唯一工作台、团队名录三态与管理端交互模�
     },
   };
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: PG_URL! });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: REDIS_URL!, purpose: 'general', logger: silentLogger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     await seedOfficialAgentPresets(dbHandle.db);
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     try {

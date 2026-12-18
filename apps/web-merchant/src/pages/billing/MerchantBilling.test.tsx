@@ -239,8 +239,6 @@ describe('MerchantBillingPage（991 商家端订阅与账本）', () => {
                 hasEverSubscribedFormal: true,
               },
               quota: {
-                maxStores: 50,
-                maxSubAccounts: 100,
                 maxDesktopNodes: 20,
                 maxSocialAccounts: 100,
                 freeStorageGb: 20,

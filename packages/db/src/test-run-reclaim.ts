@@ -5,9 +5,13 @@ import { tenants, users } from './schema/tenant.js';
 
 export {
   deleteKbPilotPlatformKb,
+  deleteKbPilotSentinel,
   deleteKbPilotTenantChildren,
   deleteKbPilotUserAudit,
+  deleteMarkedKbPilotUserChildren,
 } from './test-run-kb-pilot.js';
+
+export { deleteTestAgentTenantRows } from './test-run-agent.js';
 
 export interface ReclaimMarkedRowsInput {
   readonly runId: string;
@@ -19,7 +23,7 @@ export interface ReclaimMarkedRowsInput {
 }
 
 async function reclaimTenant(tx: PlatformTx, input: ReclaimMarkedRowsInput, tenantId: string): Promise<void> {
-  const rows = await tx.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+  const rows = await tx.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId)).limit(1).for('update');
   const name = rows[0]?.name ?? null;
   if (!canDeleteNamedRow(input.runId, name, true)) return;
   if (input.deleteTenantChildren) await input.deleteTenantChildren(tx, tenantId);
@@ -27,7 +31,7 @@ async function reclaimTenant(tx: PlatformTx, input: ReclaimMarkedRowsInput, tena
 }
 
 async function reclaimUser(tx: PlatformTx, input: ReclaimMarkedRowsInput, userId: string): Promise<void> {
-  const rows = await tx.select({ displayName: users.displayName }).from(users).where(eq(users.id, userId)).limit(1);
+  const rows = await tx.select({ displayName: users.displayName }).from(users).where(eq(users.id, userId)).limit(1).for('update');
   const displayName = rows[0]?.displayName ?? null;
   if (!canDeleteNamedRow(input.runId, displayName, true)) return;
   if (input.deleteUserChildren) await input.deleteUserChildren(tx, userId);

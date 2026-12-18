@@ -1,19 +1,20 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import { createTestRun } from '@lingshu/redis/test-run';
 import { IdFactory, RedisKeys, createLogger } from '@lingshu/shared';
-import { assertTestPing, requireTestEnv } from '@lingshu/shared/test-env';
+import { assertTestPing, requireTestEnv, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 import { createRedisCreditGateAdapter } from './adapters/redis-lua-hold.adapter.js';
 
 describe('真实 Redis 积分热闸门', () => {
   let redisHandle: RedisHandle;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     const env = requireTestEnv({ redis: true });
     const logger = createLogger('credit-gate-it', 'silent');
     redisHandle = createRedisClient({ url: env.redisUrl!, purpose: 'general', logger });
     await assertTestPing(await redisHandle.ping(), 'Redis');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await redisHandle?.close();

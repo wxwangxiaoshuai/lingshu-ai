@@ -86,7 +86,7 @@ export interface DeliveryReceipt {
 
 
 export interface TeamDataStorePort {
-  listMembersWithQuota(
+  listMembers(
     tenantId: TenantId,
     filter: TeamMembersFilter,
   ): Promise<{

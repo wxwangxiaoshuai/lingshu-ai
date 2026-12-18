@@ -217,13 +217,10 @@ export function createInMemoryTenantStore(state: InMemoryDatabaseState): TenantS
       ).length;
     },
 
-    async readQuota(tenantId) {
+    async readTenantName(tenantId) {
       const tenant = state.tenants.get(tenantId);
       if (!tenant || tenant.deletedAt !== null) throw AppError.notFound('企业租户不存在');
-      return {
-        tenantName: tenant.name,
-        quota: resolveTenantQuota(tenant.entitlementsSnapshot),
-      };
+      return tenant.name;
     },
 
     async existsTenantByName(companyName) {

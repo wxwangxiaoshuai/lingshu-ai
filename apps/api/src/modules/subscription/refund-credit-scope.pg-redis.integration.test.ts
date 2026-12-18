@@ -37,8 +37,8 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { createSubscriptionOrderService } from './subscription-order.service.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
@@ -54,10 +54,12 @@ describeLive('952 预约退款积分范围、受理暂停与渠道失败恢复�
   const tenants: TenantId[] = [];
   const logger = createLogger('test:refund-credit-scope', 'silent');
 
-  beforeAll(() => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     pool = createDbPool({ connectionString: dbUrl!, logger });
+    await assertTestPing(await pool.ping(), 'PostgreSQL');
     redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });
+    await assertTestPing(await redis.ping(), 'Redis');
     const lock = createRedisLock(redis.client, logger);
     const subStore = createPgSubscriptionStore(pool.db);
     const entitlementSync = createTenantEntitlementSyncer({
@@ -86,6 +88,7 @@ describeLive('952 预约退款积分范围、受理暂停与渠道失败恢复�
     });
     hooks = createPlanRefundHooks({ subStore, refundPlanService: plans });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (!pool) return;

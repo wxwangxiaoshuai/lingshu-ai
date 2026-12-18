@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createFileQueryPort,
   createFileScenePolicyRegistry,
@@ -42,7 +42,7 @@ import { createCoreToolPlane } from '../core/tool-plane.js';
 import { runDeterministicTurnRecovery } from '../core/turn-recovery.js';
 import { createModelRecoveryAdapter } from './model-recovery.adapter.js';
 import { createPgDurableStore } from './pg-durable-store.adapter.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const logger = createLogger('test-durable-runtime-pg');
@@ -59,10 +59,12 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
   };
   let failCosUploads = false;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
   });
+  beforeEach(ensureSuiteReady);
 
   async function cleanupTenantTables() {
     const client = await dbHandle.pool.connect();

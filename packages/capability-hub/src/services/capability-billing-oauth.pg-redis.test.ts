@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createRedisCreditGateAdapter } from '@lingshu/billing';
 import {
   createMeteringService,
@@ -37,18 +37,14 @@ import { createCredentialVaultService } from './credential-vault.service.js';
 import { createConnectorService } from './connector.service.js';
 import { createOAuth21Service } from './oauth21.service.js';
 import { createRuntimeBridgeService } from './runtime-bridge.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, requiredDatabaseUrl, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-requireTestEnv({ database: true, redis: true });
-
-const dbUrl =
-  process.env.TEST_DATABASE_URL;
-const redisUrl = process.env.TEST_REDIS_URL;
 const logger = createLogger('test-capability-billing-oauth', 'silent');
 
 describe('capability-hub real PG + Redis billing, OAuth concurrency & security integration', () => {
-  const dbHandle = createDbPool({ connectionString: dbUrl, logger });
-  const redisHandle = createRedisClient({ url: redisUrl, purpose: 'general', logger });
+  const live = requireTestEnv({ database: true, redis: true });
+  const dbHandle = createDbPool({ connectionString: requiredDatabaseUrl(live), logger });
+  const redisHandle = createRedisClient({ url: live.redisUrl!, purpose: 'general', logger });
   const redisLock = createRedisLock(redisHandle.client, logger);
 
   const tenantId: TenantId = IdFactory.tenant();
@@ -164,7 +160,9 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
     logger,
   });
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     mockServer = http.createServer((req, res) => {
       if (req.url === '/probe-key') {
         res.writeHead(req.method !== 'HEAD' ? 405 : req.headers['x-api-key'] === 'fixture-key-good' ? 204 : 401);
@@ -242,6 +240,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
       },
     );
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await new Promise<void>((resolve) => mockServer.close(() => resolve()));

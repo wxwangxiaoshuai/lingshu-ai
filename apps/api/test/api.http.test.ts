@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { buildApp as buildProdApp } from '../src/app.js';
-import { buildTestApp as buildApp, closeTestApp } from './fixtures/build-test-app.js';
+import { createTestAppFixture } from './fixtures/build-test-app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import {
   createInMemoryDatabaseState,
@@ -14,6 +14,9 @@ import {
 import { hashPassword } from '../src/infra/security/password.js';
 import { createInMemorySessionStore } from './fixtures/in-memory-infra.js';
 import { createInMemoryAuthDataStore } from './fixtures/stores/auth.in-memory.store.js';
+
+const { buildApp, closeApp: closeTestApp, closeRemaining } = createTestAppFixture();
+afterEach(closeRemaining);
 
 const TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
@@ -173,7 +176,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(dupSms.statusCode).toBe(409);
     expect(dupSms.json().error.code).toBe('RESOURCE_CONFLICT');
 
-    // 默认 TRIAL 防滥用软上限为 3 家门店（已有总店），INACTIVE 租户可免 KYB 再建 2 家，第 4 家命中 QUOTA_EXCEEDED
+    // INACTIVE 体验租户可免 KYB 新建多个门店，与套餐门店数无关
     for (const storeName of ['悦享轻食（滨江店）', '悦享轻食（西湖店）']) {
       const okStore = await app.inject({
         method: 'POST',
@@ -184,22 +187,19 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       expect(okStore.statusCode).toBe(201);
     }
 
-    const overQuota = await app.inject({
+    const fourthStore = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',
       headers: { cookie },
-      payload: { name: '悦享轻食（超限店）', city: '杭州' },
+      payload: { name: '悦享轻食（第四店）', city: '杭州' },
     });
-    expect(overQuota.statusCode).toBe(403);
-    expect(overQuota.json().error.code).toBe('QUOTA_EXCEEDED');
+    expect(fourthStore.statusCode).toBe(201);
 
     memState.tenants.get(regData.tenant.id as TenantId)!.entitlementsSnapshot = {
       planCode: 'PRO',
-      maxStores: 50,
-      maxSubAccounts: 200,
     };
 
-    // AC-10：INACTIVE 租户配额充足时可正常新增门店（基础经营能力免 KYB）
+    // AC-10：INACTIVE 租户可正常新增门店（基础经营能力免 KYB）
     const createStore = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',

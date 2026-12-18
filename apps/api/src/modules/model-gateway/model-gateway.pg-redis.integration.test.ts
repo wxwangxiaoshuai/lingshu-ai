@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -24,7 +24,7 @@ import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { createRedisSessionStore } from '../../infra/session/session.store.js';
 import { hashPassword } from '../../infra/security/password.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 requireTestEnv({ database: true, redis: true });
 
@@ -158,18 +158,20 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       });
     }) as typeof fetch;
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const testLogger = createLogger('model-gateway-963-it', 'silent');
       dbHandle = createDbPool({
         connectionString: testDbUrl!,
         applicationName: 'model-gateway-963-it',
         logger: testLogger,
       });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({
         url: testRedisUrl!,
         purpose: 'general',
         logger: testLogger,
       });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
 
       app = await buildApp({
         env: TEST_ENV,
@@ -195,6 +197,7 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       expect(loginRes.statusCode).toBe(200);
       adminCookie = extractCookie(loginRes.headers['set-cookie']);
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       if (app && adminCookie) {

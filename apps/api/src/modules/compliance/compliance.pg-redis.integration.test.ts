@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -25,7 +25,7 @@ import type {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 requireTestEnv({ database: true, redis: true });
 
@@ -157,10 +157,12 @@ describe('980 全域合规闸门、词库底座与双端隔离 API PG17 + Redis 
       },
     };
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const testLogger = createLogger('compliance-it', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'compliance-it', logger: testLogger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger: testLogger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
 
       // 幂等 Seed 两次验证零副作用
       const seed1 = await seedCompliancePlatformDictionaries(dbHandle.db);
@@ -184,6 +186,7 @@ describe('980 全域合规闸门、词库底座与双端隔离 API PG17 + Redis 
         complianceSemanticReviewPort: stubSemanticReviewPort,
       });
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       const client = await dbHandle.pool.connect();

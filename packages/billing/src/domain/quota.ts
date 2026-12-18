@@ -17,9 +17,7 @@ export const AGENT_TEMP_HIRE_METER_KEY = 'agent.temp_hire' as const;
 export interface ResolvedTenantQuota {
   readonly planCode: PlanCode;
   readonly planName: string;
-  /** 以下四项为防滥用软上限，降级不冻结 */
-  readonly maxStores: number;
-  readonly maxSubAccounts: number;
+  /** 以下两项为防滥用软上限，降级不冻结 */
   readonly maxDesktopNodes: number;
   readonly maxSocialAccounts: number;
   /** 免费素材空间额度（GB） */
@@ -33,9 +31,7 @@ export interface ResolvedTenantQuota {
 export interface TenantEntitlementsSnapshot {
   readonly planCode: PlanCode;
   readonly subscriptionStatus: SubscriptionStatus;
-  /** 以下四项为防滥用软上限，降级不冻结 */
-  readonly maxStores: number;
-  readonly maxSubAccounts: number;
+  /** 以下两项为防滥用软上限，降级不冻结 */
   readonly maxDesktopNodes: number;
   readonly maxSocialAccounts: number;
   /** 免费素材空间额度（GB，超额按 storage.overage 日扣而非硬拦截） */
@@ -78,8 +74,6 @@ export function buildDefaultTrialEntitlementsSnapshot(): Record<string, unknown>
   return {
     planCode: trial.code,
     subscriptionStatus: 'INACTIVE',
-    maxStores: trial.maxStores,
-    maxSubAccounts: trial.maxSubAccounts,
     maxDesktopNodes: trial.maxDesktopNodes,
     maxSocialAccounts: trial.maxSocialAccounts,
     freeStorageGb: trial.freeStorageGb,
@@ -99,8 +93,6 @@ export function buildTenantEntitlementsSnapshot(input: {
   readonly planCode: PlanCode;
   readonly subscriptionStatus: SubscriptionStatus;
   readonly planQuotaOverride?: Partial<{
-    maxStores: number;
-    maxSubAccounts: number;
     maxDesktopNodes: number;
     maxSocialAccounts: number;
     freeStorageGb: number;
@@ -119,8 +111,6 @@ export function buildTenantEntitlementsSnapshot(input: {
   return {
     planCode: input.planCode,
     subscriptionStatus: input.subscriptionStatus,
-    maxStores: o?.maxStores ?? base.maxStores,
-    maxSubAccounts: o?.maxSubAccounts ?? base.maxSubAccounts,
     maxDesktopNodes: o?.maxDesktopNodes ?? base.maxDesktopNodes,
     maxSocialAccounts: o?.maxSocialAccounts ?? base.maxSocialAccounts,
     freeStorageGb: o?.freeStorageGb ?? base.freeStorageGb,
@@ -157,8 +147,6 @@ export function resolveTenantQuota(snapshot: Record<string, unknown> | null | un
   return {
     planCode,
     planName: spec.name,
-    maxStores: readPositiveInt(raw.maxStores, spec.maxStores),
-    maxSubAccounts: readPositiveInt(raw.maxSubAccounts, spec.maxSubAccounts),
     maxDesktopNodes: readPositiveInt(raw.maxDesktopNodes, spec.maxDesktopNodes),
     maxSocialAccounts: readPositiveInt(raw.maxSocialAccounts, spec.maxSocialAccounts),
     freeStorageGb: readNonNegInt(raw.freeStorageGb, spec.freeStorageGb),

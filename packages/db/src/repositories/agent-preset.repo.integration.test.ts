@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { IdFactory, PLATFORM_TENANT_ID } from '@lingshu/shared';
 import { createDbPool, withPlatformAdminTransaction, withTenantTransaction } from '../client.js';
@@ -6,9 +6,9 @@ import { agentPresets, agentPresetVersions, agentSessions, hitlApprovals } from 
 import { agentPresetRepository } from './agent-preset.repo.js';
 import { agentSessionRepository } from './agent-session.repo.js';
 import { hitlApprovalRepository } from './hitl-approval.repo.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const describeDb = describe;
 
 describeDb('agentPresetRepository 单草稿并发与版本治理真机集成测试', () => {
@@ -18,10 +18,12 @@ describeDb('agentPresetRepository 单草稿并发与版本治理真机集成测�
   const createdSessionIds: string[] = [];
   const createdApprovalIds: string[] = [];
 
-  beforeAll(() => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     handle = createDbPool({ connectionString: TEST_DB_URL! });
+    await assertTestPing(await handle.ping(), 'PostgreSQL');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await withPlatformAdminTransaction(handle.db, async (tx) => {

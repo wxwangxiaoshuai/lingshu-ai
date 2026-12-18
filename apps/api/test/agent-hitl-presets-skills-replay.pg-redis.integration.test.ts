@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createComplianceGuardService, createVersionedSnapshotCache } from '@lingshu/compliance';
 import {
@@ -69,7 +69,7 @@ import { createAgentPresetService } from '../src/modules/agent/agent-preset.serv
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
 import { createMerchantAgentService } from '../src/modules/agent/agent.service.js';
 import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -141,10 +141,12 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
   let executedExternalCalls: Array<{ toolName: string; args: unknown; actorId: string }>;
   let llmScenario: 'L1_AND_L2_CONCURRENT' | 'RESUME_FINISH' | 'SLOW_FOR_KILL' | 'FORK_WRITE_TOOL';
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
-    dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
+    dbHandle = createDbPool({ connectionString: testDbUrl!, logger, connectionTimeoutMillis: 15_000 });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     await seedOfficialAgentPresets(dbHandle.db);
 
     dispatchedRequests = [];
@@ -450,6 +452,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       logger,
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     // 彻底零残留清理本地共享 PG & Redis 测试数据（不直引 drizzle-orm，遵守 T1 铁律）
@@ -617,7 +620,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     expect(decided.approval.decidedBy).toBe(ownerUserId);
     expect(decided.approval.editDistanceBps).toBeGreaterThan(0);
     // 962 目标态：审批裁决与 signalTurn() 单事务提交，不再派生旧 Resume Run
-  });
+  }, 20_000);
 
   it('AC-04 / AC-05: 渐进授权 L3 永禁降级 & LITE 临时雇佣入口确认流（禁改稿）', async () => {
     // 1. 尝试将 L3 强审批动作降级为 L1 自动 -> 422 HITL_PROGRESSIVE_TRUST_FORBIDDEN
@@ -897,5 +900,5 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       enabled: false,
       reason: '解除熔断',
     });
-  });
+  }, 20_000);
 });

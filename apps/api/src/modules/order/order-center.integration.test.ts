@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   authRepository,
   createDbPool,
@@ -24,7 +24,7 @@ import {
   MOCK_WECHAT_VALID_SIGNATURE,
 } from '@lingshu/core-domains/infra/payment';
 import { OrderSnapshotConflictError } from '@lingshu/core-domains/order';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -51,11 +51,13 @@ describe('994 PG16 + Redis 7 真库高并发、SAVEPOINT 回滚与双付隔离�
     let ownerCtx: TenantContext;
     const mobile = `137${String(Date.now()).slice(-8)}`;
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       const testLogger = createLogger('order-center-int', 'silent');
       dbHandle = createDbPool(testDbUrl!);
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger: testLogger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       const reg = await authRepository.registerMerchantAtomic(dbHandle.db, {
         mobile,
         passwordHash: 'scrypt$16384$8$1$00$00',
@@ -74,6 +76,7 @@ describe('994 PG16 + Redis 7 真库高并发、SAVEPOINT 回滚与双付隔离�
         role: 'tenant_owner',
       };
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       if (dbHandle) {

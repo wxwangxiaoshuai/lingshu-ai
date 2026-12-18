@@ -97,7 +97,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
                 createdAt: new Date().toISOString(),
               },
             ],
-            quota: { activeCount: 1, maxStores: 1, planCode: 'TRIAL', planName: '新手体验版' },
+            activeCount: 1,
           },
           traceId: 'trc_st_1',
         }),

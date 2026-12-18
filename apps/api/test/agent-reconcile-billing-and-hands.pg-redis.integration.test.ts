@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createCoreToolPlane,
   createNoopHitlGatePort,
@@ -62,9 +62,9 @@ import { createAgentReconcileService } from '../src/modules/agent/agent-reconcil
 import { createAgentTurnControlService } from '../src/modules/agent/agent-turn-control.service.js';
 import { createAgentHandsCompletionHandler } from '../../../apps/job-worker/src/handlers/agent-hands-completion.handler.js';
 import { createAgentWaitDeadlineSweepJob } from '../../../apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 const describeReal = describe;
 
@@ -98,10 +98,12 @@ describeReal('Reconcile Billing, Brain-Hands, Pause/Resume & HTTP Control real P
 
   const cleanupTenantIds = new Set<string>([tenantId]);
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     const lock = createRedisLock(redisHandle.client, logger);
     const creditStore = createPgCreditStore(dbHandle.db);
     const creditGate = createRedisCreditGateAdapter(redisHandle.client);
@@ -140,6 +142,7 @@ describeReal('Reconcile Billing, Brain-Hands, Pause/Resume & HTTP Control real P
       refundable: false,
     });
   });
+  beforeEach(ensureSuiteReady);
 
   async function cleanupTenant(tid: string) {
     const client = await dbHandle.pool.connect();

@@ -89,8 +89,6 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
               ...(override.enabledAgents !== undefined
                 ? { enabledAgents: [...override.enabledAgents], _customEnabledAgentsOverride: true }
                 : {}),
-              ...(override.maxStores !== undefined ? { maxStores: override.maxStores } : {}),
-              ...(override.maxSubAccounts !== undefined ? { maxSubAccounts: override.maxSubAccounts } : {}),
               ...(override.maxDesktopNodes !== undefined ? { maxDesktopNodes: override.maxDesktopNodes } : {}),
               ...(override.maxSocialAccounts !== undefined
                 ? { maxSocialAccounts: override.maxSocialAccounts }

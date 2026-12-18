@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import type { DistributedLockPort } from '@lingshu/redis';
 import {
   AppError,
   USER_ROLE_LABELS,
@@ -107,7 +106,6 @@ export function createInviteService(deps: {
   teamStore: TeamDataStorePort;
   smsService?: SmsVerificationServicePort;
   smsProvider: SmsProviderPort;
-  lock: DistributedLockPort;
   logger: Logger;
 }) {
   return {
@@ -161,21 +159,12 @@ export function createInviteService(deps: {
       requestId: TeamJoinRequestId,
       override?: { role?: MerchantSubRole; storeId?: StoreId },
     ): Promise<{ member: TeamMemberDto; smsSent: boolean }> {
-      const approved = await deps.lock.withLock(
-        {
-          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'quota:team' },
-          ttlMs: 10_000,
-          conflictMessage: '团队成员审批处理中，请稍后重试',
-          traceId: ctx.traceId,
-        },
-        () =>
-          deps.teamStore.approveJoinRequestAtomic(ctx.tenantId, {
-            requestId,
-            reviewerUserId: ctx.userId,
-            overrideRole: override?.role,
-            overrideStoreId: override?.storeId,
-          }),
-      );
+      const approved = await deps.teamStore.approveJoinRequestAtomic(ctx.tenantId, {
+        requestId,
+        reviewerUserId: ctx.userId,
+        overrideRole: override?.role,
+        overrideStoreId: override?.storeId,
+      });
 
       let smsSent = true;
       try {

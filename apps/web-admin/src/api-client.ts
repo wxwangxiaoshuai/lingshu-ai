@@ -61,8 +61,6 @@ export interface AdminTenantDetailDto {
   readonly quota: {
     readonly planCode: PlanCode;
     readonly planName: string;
-    readonly maxStores: number;
-    readonly maxSubAccounts: number;
     readonly maxDesktopNodes: number;
     readonly maxSocialAccounts: number;
   };

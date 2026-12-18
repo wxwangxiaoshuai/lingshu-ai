@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Redis } from 'ioredis';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import { createLogger, IdFactory, type TenantId } from '@lingshu/shared';
 import { createRedisAgentCoordinator, type RedisAgentCoordinator } from './redis-coordinator.js';
 
-const REDIS_URL = process.env['TEST_REDIS_URL'] ?? 'redis://localhost:6379/0';
+import { assertTestPing, requireTestEnv, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 describe('RedisAgentCoordinator real Redis integration (L1+L2 concurrency & cancel)', () => {
   let redisHandle: RedisHandle;
@@ -12,15 +12,18 @@ describe('RedisAgentCoordinator real Redis integration (L1+L2 concurrency & canc
   let coordinator: RedisAgentCoordinator;
   const tenantId = IdFactory.tenant();
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
+    const live = requireTestEnv({ redis: true });
     const logger = createLogger('test-redis-coordinator');
-    redisHandle = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
+    redisHandle = createRedisClient({ url: live.redisUrl!, purpose: 'general', logger });
     redis = redisHandle.client;
-    await redisHandle.ping();
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     coordinator = createRedisAgentCoordinator(redis);
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
+    if (!redisHandle) return;
     const leftover = await redis.keys(`ls:${tenantId}:*`);
     if (leftover.length > 0) {
       await redis.del(...leftover);

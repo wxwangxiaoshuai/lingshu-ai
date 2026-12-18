@@ -1,4 +1,3 @@
-import type { DistributedLockPort } from '@lingshu/redis';
 import {
   USER_ROLE_LABELS,
   type Logger,
@@ -23,7 +22,6 @@ export function createTeamService(deps: {
   teamStore: TeamDataStorePort;
   sessionStore: SessionStorePort;
   smsProvider: SmsProviderPort;
-  lock: DistributedLockPort;
   logger: Logger;
 }) {
   return {
@@ -34,7 +32,7 @@ export function createTeamService(deps: {
       items: TeamMemberDto[];
       pendingJoinRequestCount: number;
     }> {
-      const res = await deps.teamStore.listMembersWithQuota(ctx.tenantId, filter);
+      const res = await deps.teamStore.listMembers(ctx.tenantId, filter);
       return {
         items: res.items.map(toMaskedMemberDto),
         pendingJoinRequestCount: res.pendingJoinRequestCount,
@@ -48,16 +46,8 @@ export function createTeamService(deps: {
       const plainPassword = generateReadableInitialPassword(10);
       const passwordHash = await hashPassword(plainPassword);
 
-      const created = await deps.lock.withLock(
-        {
-          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'quota:team' },
-          ttlMs: 10_000,
-          conflictMessage: '团队成员变更处理中，请稍后重试',
-          traceId: ctx.traceId,
-        },
-        () => deps.teamStore.createSubAccountAtomic(ctx.tenantId, { ...input, passwordHash },
-          { actorUserId: ctx.userId, traceId: ctx.traceId }),
-      );
+      const created = await deps.teamStore.createSubAccountAtomic(ctx.tenantId, { ...input, passwordHash },
+          { actorUserId: ctx.userId, traceId: ctx.traceId });
 
       let smsSent = true;
       try {
@@ -115,15 +105,7 @@ export function createTeamService(deps: {
     },
 
     async enableMember(ctx: TenantContext, userId: UserId): Promise<{ member: TeamMemberDto }> {
-      const updated = await deps.lock.withLock(
-        {
-          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'quota:team' },
-          ttlMs: 10_000,
-          conflictMessage: '团队成员变更处理中，请稍后重试',
-          traceId: ctx.traceId,
-        },
-        () => deps.teamStore.enableSubAccountAtomic(ctx.tenantId, userId),
-      );
+      const updated = await deps.teamStore.enableSubAccountAtomic(ctx.tenantId, userId);
       return { member: toMaskedMemberDto(updated) };
     },
 

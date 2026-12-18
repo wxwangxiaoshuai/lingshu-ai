@@ -75,8 +75,8 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
     // ── L1 只读（4 个） ───────────────────────────────────────────────────────
     {
       name: 'sys_store_list',
-      displayName: '查询门店与配额',
-      description: '查询本企业所有门店列表（名称、地址、状态、活跃成员数、是否主店）及套餐门店配额。',
+      displayName: '查询门店',
+      description: '查询本企业所有门店列表（名称、地址、状态、活跃成员数、是否主店）。',
       parameters: EMPTY_PARAMS,
       requiredPermission: 'store.manage',
       allowedRoles: ['tenant_owner'],
@@ -134,22 +134,12 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
     {
       name: 'sys_store_create',
       displayName: '新建门店',
-      description: '新建一个门店（L2 需确认，前置校验套餐门店配额）。',
+      description: '新建一个门店（L2 需确认）。',
       parameters: SYS_STORE_CREATE_ARGS_SCHEMA,
       requiredPermission: 'store.manage',
       allowedRoles: ['tenant_owner'],
       hitlLevel: 'L2_INLINE_CONFIRM',
       actionType: 'sys_store_team.create_store',
-      async beforeHitlGuard(ctx) {
-        const { quota } = await requireStore().listStores(ctx);
-        if (quota.activeCount >= quota.maxStores) {
-          throw AppError.of({
-            code: 'QUOTA_EXCEEDED',
-            httpStatus: 422,
-            message: `当前套餐「${quota.planName}」门店配额已满（${quota.activeCount}/${quota.maxStores}），请先升级套餐或释放门店`,
-          });
-        }
-      },
       async execute(ctx, args) {
         const res = await requireStore().createStore(ctx, args);
         await appendOrchestratorAudit(deps.db, ctx, {
@@ -201,13 +191,10 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
       hitlLevel: 'L2_INLINE_CONFIRM',
       actionType: 'sys_store_team.restore_store',
       async beforeHitlGuard(ctx, args) {
-        const { items, quota } = await requireStore().listStores(ctx);
+        const { items } = await requireStore().listStores(ctx);
         const target = items.find((s) => s.id === args.storeId);
         if (!target) throw AppError.of({ code: 'RESOURCE_NOT_FOUND', httpStatus: 404, message: '目标门店不存在' });
         if (target.status !== 'FROZEN') throw AppError.conflict('该门店当前未冻结，无需恢复');
-        if (quota.activeCount >= quota.maxStores) {
-          throw AppError.of({ code: 'QUOTA_EXCEEDED', httpStatus: 422, message: '当前套餐活跃门店配额已满，无法恢复' });
-        }
       },
       async execute(ctx, args) {
         const res = await requireStore().restoreStore(ctx, args.storeId as StoreId);

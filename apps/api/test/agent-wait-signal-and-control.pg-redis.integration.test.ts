@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   createCoreToolPlane,
@@ -51,9 +51,9 @@ import {
 import { createAgentReconcileService } from '../src/modules/agent/agent-reconcile.service.js';
 import { createAgentTurnControlService } from '../src/modules/agent/agent-turn-control.service.js';
 import { createAgentWaitDeadlineSweepJob } from '../../../apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 const describeReal = describe;
 
@@ -101,10 +101,12 @@ describeReal('Durable Wait/Signal, Brain-Hands & Turn Control real PG 16 + Redis
   let turnControlService: ReturnType<typeof createAgentTurnControlService>;
   let reconcileService: ReturnType<typeof createAgentReconcileService>;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     turnControlService = createAgentTurnControlService({
       db: dbHandle.db,
       redis: redisHandle.client,
@@ -116,6 +118,7 @@ describeReal('Durable Wait/Signal, Brain-Hands & Turn Control real PG 16 + Redis
       logger,
     });
   });
+  beforeEach(ensureSuiteReady);
 
   async function cleanupAll() {
     const client = await dbHandle.pool.connect();

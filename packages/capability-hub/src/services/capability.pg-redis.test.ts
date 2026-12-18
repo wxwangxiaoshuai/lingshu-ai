@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createDbPool,
   withTenantTransaction,
@@ -21,15 +21,14 @@ import { createResilienceExecutor } from '../adapters/resilience-executor.js';
 import { createCredentialVaultService } from './credential-vault.service.js';
 import { createConnectorService } from './connector.service.js';
 import { createOAuth21Service } from './oauth21.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, requiredDatabaseUrl, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const dbUrl = process.env.TEST_DATABASE_URL;
-const redisUrl = process.env.TEST_REDIS_URL;
 const logger = createLogger('test-capability-pg-redis');
 
 describe('capability-hub real PG + Redis integration (T4/T6)', () => {
-  const dbHandle = createDbPool({ connectionString: dbUrl, logger });
-  const redisHandle = createRedisClient({ url: redisUrl, purpose: 'general', logger });
+  const live = requireTestEnv({ database: true, redis: true });
+  const dbHandle = createDbPool({ connectionString: requiredDatabaseUrl(live), logger });
+  const redisHandle = createRedisClient({ url: live.redisUrl!, purpose: 'general', logger });
   const tenantId: TenantId = IdFactory.tenant();
   const userA: UserId = IdFactory.user();
   const userB: UserId = IdFactory.user();
@@ -82,7 +81,9 @@ describe('capability-hub real PG + Redis integration (T4/T6)', () => {
     logger,
   });
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     requireTestEnv({ database: true, redis: true });
     mockServer = http.createServer((req, res) => {
       if (req.url?.startsWith('/api/orders')) {
@@ -109,6 +110,7 @@ describe('capability-hub real PG + Redis integration (T4/T6)', () => {
       mockBaseUrl = `http://127.0.0.1:${addr.port}`;
     }
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await new Promise<void>((resolve) => mockServer.close(() => resolve()));

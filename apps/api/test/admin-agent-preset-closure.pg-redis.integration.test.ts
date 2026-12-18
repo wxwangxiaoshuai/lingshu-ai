@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentRunRepository,
   agentThreadRepository,
@@ -26,9 +26,9 @@ import { createAdminAgentTestService } from '../src/modules/agent/admin-agent-te
 import { createAgentHitlService } from '../src/modules/agent/agent-hitl.service.js';
 import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
 import type { MerchantAgentService } from '../src/modules/agent/agent.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 const describeReal = describe;
 
@@ -76,15 +76,18 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
     },
   };
 
-  beforeAll(() => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL! });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({
       url: TEST_REDIS_URL!,
       purpose: 'general',
       logger: createLogger('test-953', 'silent'),
     });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     for (const approvalId of createdApprovalIds) {

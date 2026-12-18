@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { IdFactory, type FileId, type TenantId } from '@lingshu/shared';
 import { createDbPool, withTenantTransaction } from '../client.js';
 import { fileParseCacheRepository } from './file-parse-cache.repo.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 const describePg = describe;
@@ -13,10 +13,12 @@ describePg('fileParseCacheRepository PG 集成测试（租户隔离与幂等 ups
   const fileId = IdFactory.file();
   let poolHandle: ReturnType<typeof createDbPool>;
 
-  beforeAll(() => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     poolHandle = createDbPool({ connectionString: TEST_DB_URL! });
+    await assertTestPing(await poolHandle.ping(), 'PostgreSQL');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await withTenantTransaction(poolHandle.db, tenantA, (tx) =>

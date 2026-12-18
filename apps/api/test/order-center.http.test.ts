@@ -1,5 +1,5 @@
 import { createCipheriv, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   AppError,
   IdFactory,
@@ -10,7 +10,7 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { buildTestApp as buildApp, closeTestApp } from './fixtures/build-test-app.js';
+import { createTestAppFixture } from './fixtures/build-test-app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { createInMemoryDatabaseState } from './fixtures/in-memory-db.js';
 import {
@@ -37,6 +37,9 @@ import {
   validateChannelAmount,
   validatePriceTriple,
 } from '@lingshu/core-domains/order';
+
+const { buildApp, closeApp: closeTestApp, closeRemaining } = createTestAppFixture();
+afterEach(closeRemaining);
 
 const BASE_TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
@@ -243,6 +246,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
           ? {
               NODE_ENV: 'production',
               COOKIE_SECRET: 'prod-cookie-secret-must-be-at-least-32-chars!',
+        AGENT_INTERNAL_TOKEN: 'test-production-agent-token-32-characters',
               DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
               REDIS_URL: 'redis://localhost:6379',
               SMS_PROVIDER: 'aliyun',
@@ -280,6 +284,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
         ...BASE_TEST_ENV,
         NODE_ENV: 'production',
         COOKIE_SECRET: 'prod-cookie-secret-must-be-at-least-32-chars!',
+        AGENT_INTERNAL_TOKEN: 'test-production-agent-token-32-characters',
         WECHAT_PAY_MODE: 'mock',
       },
     });

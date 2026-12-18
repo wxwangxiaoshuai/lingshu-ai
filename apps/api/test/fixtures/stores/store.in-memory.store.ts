@@ -40,34 +40,20 @@ export function createInMemoryStoreDataStore(
   }
 
   return {
-    async listStoresWithQuota(tenantId) {
-      const [{ quota }, statsMap] = await Promise.all([
-        deps.tenantQuery.getTenantQuota(tenantId),
-        deps.storeMember.countStoreMembersMap(tenantId),
-      ]);
+    async listStores(tenantId) {
+      const statsMap = await deps.storeMember.countStoreMembersMap(tenantId);
       const items = [...state.stores.values()]
         .filter((s) => s.tenantId === tenantId && s.deletedAt === null)
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
         .map((s) => toStoreEntity(s, statsMap.get(s.id) ?? { active: 0, total: 0 }));
       return {
         items,
-        quota,
         activeStoreCount: items.filter((s) => s.status === 'ACTIVE').length,
       };
     },
 
     async createStoreAtomic(tenantId, input) {
-      const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
-      const activeCount = listActiveCount(tenantId);
-      if (activeCount >= quota.maxStores) {
-        throw AppError.quotaExceeded({
-          resource: 'stores',
-          current: activeCount,
-          limit: quota.maxStores,
-          planCode: quota.planCode,
-          message: '已达系统防滥用上限，如需扩容请联系客服',
-        });
-      }
+
       const now = new Date();
       const rec = {
         id: IdFactory.store(),
@@ -126,7 +112,6 @@ export function createInMemoryStoreDataStore(
     },
 
     async restoreStoreAtomic(tenantId, storeId) {
-      const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
       const target = state.stores.get(storeId);
       if (!target || target.tenantId !== tenantId || target.deletedAt !== null) {
         throw AppError.notFound('目标门店不存在');
@@ -135,16 +120,7 @@ export function createInMemoryStoreDataStore(
         const statsMap = await deps.storeMember.countStoreMembersMap(tenantId);
         return toStoreEntity(target, statsMap.get(storeId) ?? { active: 0, total: 0 });
       }
-      const activeCount = listActiveCount(tenantId);
-      if (activeCount >= quota.maxStores) {
-        throw AppError.quotaExceeded({
-          resource: 'stores',
-          current: activeCount,
-          limit: quota.maxStores,
-          planCode: quota.planCode,
-          message: '已达系统防滥用上限，如需扩容请联系客服',
-        });
-      }
+
       target.status = 'ACTIVE';
       target.updatedAt = new Date();
       const statsMap = await deps.storeMember.countStoreMembersMap(tenantId);

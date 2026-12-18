@@ -9,6 +9,7 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  removeOrgPlanLimits,
   IdFactory,
   type CatalogSkuEntity,
   type CatalogSkuId,
@@ -37,7 +38,7 @@ function mapSkuRow(row: CatalogSkuRow): CatalogSkuEntity {
     version: row.version,
     basePriceMicros: Number(row.basePriceMicros),
     cycleDiscounts: row.cycleDiscounts ?? {},
-    payload: row.payload ?? {},
+    payload: removeOrgPlanLimits(row.payload ?? {}),
     eligibilityRule: row.eligibilityRule ?? null,
     updatedBy: row.updatedBy,
     changeNote: row.changeNote,
@@ -58,6 +59,7 @@ function mapSkuVersionRow(row: CatalogSkuVersionRow): CatalogSkuVersionEntity {
     version: row.version,
     snapshot: {
       ...row.snapshot,
+      payload: removeOrgPlanLimits(row.snapshot.payload ?? {}),
       createdAt: hydrateDate(row.snapshot.createdAt),
       updatedAt: hydrateDate(row.snapshot.updatedAt),
     },

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCreditQueryPort, createPgCreditStore } from '@lingshu/core-domains/credit';
 import { createMockWechatGatewayState } from '@lingshu/core-domains/infra/payment';
 import { createPgOrderStore } from '@lingshu/core-domains/order';
@@ -17,14 +17,11 @@ import {
 import { loadJobWorkerEnv } from './config/env.js';
 import { startHealthServer, type HealthServerHandle } from './health-server.js';
 import { buildJobWorkerApp, type JobWorkerApp } from './worker-app.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, requiredDatabaseUrl, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-requireTestEnv({ database: true, redis: true });
-
-const DB_URL =
-  process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
-const RAW_REDIS_URL =
-  process.env.TEST_REDIS_URL;
+const live = requireTestEnv({ database: true, redis: true });
+const DB_URL = requiredDatabaseUrl(live);
+const RAW_REDIS_URL = live.redisUrl!;
 // 使用独立 Redis DB /5，避免并行测试中其他套件 FLUSHDB 干扰
 const REDIS_URL = (() => {
   const u = new URL(RAW_REDIS_URL!);
@@ -60,7 +57,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
   let releaseSlowJob: (() => void) | null = null;
   let slowJobStartedResolve: (() => void) | null = null;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     const env = loadJobWorkerEnv({
       NODE_ENV: 'test',
       LOG_LEVEL: 'error',
@@ -86,6 +83,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
     ]);
 
     testDb = createDbPool({ connectionString: DB_URL, applicationName: 'job-worker-test', logger });
+    await assertTestPing(await testDb.ping(), 'PostgreSQL');
 
     app = await buildJobWorkerApp({
       env,
@@ -102,6 +100,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
       logger,
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     releaseSlowJob?.();

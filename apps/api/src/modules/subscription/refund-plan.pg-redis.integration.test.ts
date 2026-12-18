@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { serviceMonthBoundary } from '@lingshu/billing';
 import { ReplayRefundPlanSchema, CreateScheduledRefundPlanSchema } from '@lingshu/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createPgSubscriptionStore,
   createPgTenantEntitlementPort,
@@ -23,7 +23,7 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const describePg = describe;
@@ -72,14 +72,16 @@ describePg('952 跨多笔订单服务段重排与预约退款到期回放（真�
     return { tenantId, subId, actorCtx };
   }
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     pool = createDbPool({ connectionString: dbUrl!, logger });
+    await assertTestPing(await pool.ping(), 'PostgreSQL');
     const subStore = createPgSubscriptionStore(pool.db);
     const entitlementPort = createPgTenantEntitlementPort(pool.db);
     const entitlementSync = createTenantEntitlementSyncer({ subStore, tenantEntitlementPort: entitlementPort });
     service = createRefundPlanService({ db: pool.db, subStore, entitlementSync, logger });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (!pool) return;

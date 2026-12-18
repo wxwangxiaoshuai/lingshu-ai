@@ -125,7 +125,7 @@ export function useLeadCenterFixture() {
       await ptx.execute(
         `UPDATE tenants
          SET entitlements_snapshot = COALESCE(entitlements_snapshot, '{}'::jsonb) ||
-           '{"planCode":"PRO","maxStores":5,"maxSubAccounts":20,"canExecuteActiveAiTasks":true,"allowTempHire":true,"enabledAgents":["orchestrator","wecom_basic"]}'::jsonb
+           '{"planCode":"PRO","canExecuteActiveAiTasks":true,"allowTempHire":true,"enabledAgents":["orchestrator","wecom_basic"]}'::jsonb
          WHERE id = '${tenantId}'`,
       );
     });

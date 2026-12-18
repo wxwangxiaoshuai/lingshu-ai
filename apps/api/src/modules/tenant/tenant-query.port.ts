@@ -1,4 +1,4 @@
-import type { ResolvedTenantQuota } from '@lingshu/billing';
+import type { TenantTx } from '@lingshu/db';
 import type { TenantId, TenantIndustry } from '@lingshu/shared';
 export {
   createPgTenantEntitlementPort,
@@ -11,15 +11,10 @@ import type {
 } from '../../infra/session/auth-identity.js';
 import type { TenantStorePort } from './tenant.store.js';
 
-export interface TenantQuotaSnapshot {
-  readonly tenantName: string;
-  readonly quota: ResolvedTenantQuota;
-}
-
-/** 跨模块只读查询与配额锁端口（供 store / team / platform-overview 单向读取，严禁跨表直查 tenants） */
+/** 跨模块名称查询与门店生命周期事务锁端口（供 store / team / platform-overview 单向读取，严禁跨表直查 tenants） */
 export interface TenantQueryPort {
-  getTenantQuota(tenantId: TenantId, tx?: unknown): Promise<TenantQuotaSnapshot>;
-  getTenantQuotaForUpdate(tenantId: TenantId, tx?: unknown): Promise<TenantQuotaSnapshot>;
+  getTenantName(tenantId: TenantId, tx?: TenantTx): Promise<string>;
+  lockTenantForStoreLifecycle(tenantId: TenantId, tx: TenantTx): Promise<void>;
   countActiveTenants(): Promise<number>;
 }
 
@@ -42,8 +37,8 @@ export interface TenantProvisioningPort {
 
 export function createTenantQueryPort(tenantStore: TenantStorePort): TenantQueryPort {
   return {
-    getTenantQuota: (tenantId, tx) => tenantStore.readQuota(tenantId, false, tx),
-    getTenantQuotaForUpdate: (tenantId, tx) => tenantStore.readQuota(tenantId, true, tx),
+    getTenantName: (tenantId, tx) => tenantStore.readTenantName(tenantId, false, tx),
+    lockTenantForStoreLifecycle: async (tenantId, tx) => { await tenantStore.readTenantName(tenantId, true, tx); },
     countActiveTenants: () => tenantStore.countActiveTenants(),
   };
 }

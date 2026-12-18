@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   IdFactory,
   type OrderId,
@@ -28,7 +28,7 @@ import {
   withTenantTransaction,
   type DbPoolHandle,
 } from './index.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const rlsDbUrl = process.env.TEST_RLS_DATABASE_URL;
 
@@ -45,11 +45,12 @@ describe('PG16 多租户 RLS 硬隔离真库集成测试 (AC-12 & 994 AC-07)', (
   const mobileA = `139${String(Date.now()).slice(-8)}`;
   const mobileB = `138${String(Date.now()).slice(-8)}`;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ rls: true });
     // 本套件专测 PG 底层 RLS 策略：有意执行不带 WHERE tenant_id 的裸查询，故将应用层运行时守卫设为 warn，
     // 并额外在末尾用例单独验证默认 enforce 模式的真库运行时熔断行为。
     handle = createDbPool({ connectionString: rlsDbUrl!, tenantGuardMode: 'warn' });
+    await assertTestPing(await handle.ping(), 'PostgreSQL');
     const resA = await authRepository.registerMerchantAtomic(handle.db, {
       mobile: mobileA,
       passwordHash: 'scrypt$16384$8$1$00$00',
@@ -152,6 +153,7 @@ describe('PG16 多租户 RLS 硬隔离真库集成测试 (AC-12 & 994 AC-07)', (
       });
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (!handle) return;

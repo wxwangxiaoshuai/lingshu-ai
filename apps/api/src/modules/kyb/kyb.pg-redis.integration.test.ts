@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -14,7 +14,7 @@ import { createLogger, IdFactory, type FileId, type KybId, type TenantId } from 
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 requireTestEnv({ database: true, redis: true });
 
@@ -215,13 +215,16 @@ describe('993 企业实名认证（KYB）与通用对象存储直传底座 PG16 
       return fileId as FileId;
     }
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const logger = createLogger('kyb-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'kyb-pg-test', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       redisHandle.client.options.keyPrefix = cachePrefix;
       app = await buildApp({ env: PG_ENV, db: dbHandle, redis: redisHandle });
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       if (dbHandle && createdTenantIds.length > 0) {

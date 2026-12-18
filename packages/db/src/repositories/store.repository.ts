@@ -44,12 +44,13 @@ export const storeRepository = {
       .orderBy(asc(stores.createdAt));
   },
 
-  async findById(tx: TenantTx, tenantId: TenantId, storeId: StoreId): Promise<StoreRow | null> {
-    const rows = await tx
+  async findById(tx: TenantTx, tenantId: TenantId, storeId: StoreId, lockMode?: 'share' | 'update'): Promise<StoreRow | null> {
+    const query = tx
       .select()
       .from(stores)
       .where(and(eq(stores.tenantId, tenantId), eq(stores.id, storeId), isNull(stores.deletedAt)))
       .limit(1);
+    const rows = await (lockMode ? query.for(lockMode) : query);
     return rows[0] ?? null;
   },
 

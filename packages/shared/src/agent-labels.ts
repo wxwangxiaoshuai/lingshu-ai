@@ -100,7 +100,7 @@ export const AGENT_TOOL_STEP_LABELS: Readonly<Record<string, string>> = {
   agent_handoff: '协同其他数字员工处理',
   web_search: '检索外部参考信息',
   store_overview: '读取门店经营概况',
-  sys_store_list: '查询门店与配额',
+  sys_store_list: '查询门店',
   sys_store_create: '准备新建门店',
   sys_store_update: '准备修改门店信息',
   sys_store_restore: '准备恢复门店',

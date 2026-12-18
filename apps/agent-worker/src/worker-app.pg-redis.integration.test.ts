@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createComplianceGuardService,
   createVersionedSnapshotCache,
@@ -21,6 +21,7 @@ import type { ChatStreamChunk, ChatStreamRequest, ModelRuntimeClient } from '@li
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   createLogger,
+  AGENT_KERNEL_INVARIANTS,
   HandoffPacketSchema,
   IdFactory,
   RedisKeys,
@@ -33,10 +34,12 @@ import {
 } from '@lingshu/shared';
 import { loadAgentWorkerEnv } from './config/env.js';
 import { buildAgentWorkerApp, type AgentWorkerApp } from './worker-app.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
+const watchdogMs = AGENT_KERNEL_INVARIANTS.SESSION_LOCK_RENEW_INTERVAL_MS;
+const waitForCancellationMs = watchdogMs + 3_000;
 
 function waitForAbort(signal: AbortSignal | undefined, ms: number): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -79,14 +82,17 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
     let tenantId: TenantId;
     let userId: UserId;
     let capturedPrompts: string[] = [];
+    let fixturePhase: string | null = null;
 
     const internalToken = 'test-worker-internal-token-32-chars-min';
     const logger = createLogger('test-worker-e2e', 'silent');
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-worker-e2e', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       mockCos = createMockTencentCosAdapter();
       tenantId = IdFactory.tenant();
       userId = IdFactory.user();
@@ -129,7 +135,8 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
       const kbSearchPort: KbSearchPort = {
         async search(_ctx, input) {
           if (input.query.includes('[SLOW_TOOL]')) {
-            await new Promise((r) => setTimeout(r, 2500));
+            fixturePhase = 'DURING_TOOL';
+            await new Promise((r) => setTimeout(r, 4_000));
           }
           return {
             chunks: [
@@ -179,7 +186,8 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
 
             // 1. 首字前等待（用于测试 BEFORE_FIRST_TOKEN 实时取消）
             if (lastText.includes('[WAIT_BEFORE_FIRST_TOKEN]')) {
-              await waitForAbort(req.signal, 3000);
+              fixturePhase = 'BEFORE_FIRST_TOKEN';
+              await waitForAbort(req.signal, waitForCancellationMs);
               yield { type: 'text-delta', delta: '不应到达' };
               return;
             }
@@ -187,7 +195,8 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
             // 2. 流式输出中等待（用于测试 DURING_STREAMING 实时取消）
             if (lastText.includes('[WAIT_DURING_STREAMING]')) {
               yield { type: 'text-delta', delta: '已吐出首字...' };
-              await waitForAbort(req.signal, 3000);
+              fixturePhase = 'DURING_STREAMING';
+              await waitForAbort(req.signal, waitForCancellationMs);
               yield { type: 'text-delta', delta: '尾段' };
               return;
             }
@@ -195,6 +204,8 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
             // 3. 触发慢工具调用（用于测试 DURING_TOOL 实时取消）
             const hasToolResult = req.messages.some((m) => m.role === 'tool');
             if (lastText.includes('[SLOW_TOOL_CALL]') && !hasToolResult) {
+              // 将慢工具放到真实 Watchdog 检查周期附近，确保取消被观察时工具仍在运行。
+              await new Promise(resolve => setTimeout(resolve, watchdogMs - 2_000));
               yield { type: 'reasoning-delta', delta: '调用知识库检索' };
               yield {
                 type: 'tool-call',
@@ -258,7 +269,8 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
             }
             if (hasToolResult && req.messages.some((m) => typeof m.content === 'string' && m.content.includes('[CHECKPOINT_ABORT]')) && !lastText.includes('[RESUME_AFTER_CP]')) {
               yield { type: 'text-delta', delta: '工具已完成，正在生成总结...' };
-              await waitForAbort(req.signal, 3000);
+              fixturePhase = 'CHECKPOINT_STREAMING';
+              await waitForAbort(req.signal, waitForCancellationMs);
               return;
             }
 
@@ -311,6 +323,7 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
         logger,
       });
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       if (workerApp) await workerApp.close();
@@ -365,20 +378,20 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
       ).toThrow(/MODEL_CREDENTIAL_SECRET/);
     });
 
-    it('accurately records USER_ABORTED + abortTiming across BEFORE_FIRST_TOKEN, DURING_STREAMING, and DURING_TOOL via real Pub/Sub (CR-02)', async () => {
+    it('accurately records USER_ABORTED + abortTiming across BEFORE_FIRST_TOKEN, DURING_STREAMING, and DURING_TOOL via real Redis Watchdog (CR-02)', async () => {
       const coordinator = createRedisAgentCoordinator(redisHandle.client);
 
       const cases: Array<{
         readonly tag: string;
         readonly expectedTiming: 'BEFORE_FIRST_TOKEN' | 'DURING_STREAMING' | 'DURING_TOOL';
-        readonly cancelDelayMs: number;
       }> = [
-        { tag: '[WAIT_BEFORE_FIRST_TOKEN]', expectedTiming: 'BEFORE_FIRST_TOKEN', cancelDelayMs: 120 },
-        { tag: '[WAIT_DURING_STREAMING]', expectedTiming: 'DURING_STREAMING', cancelDelayMs: 120 },
-        { tag: '[SLOW_TOOL_CALL]', expectedTiming: 'DURING_TOOL', cancelDelayMs: 180 },
+        { tag: '[WAIT_BEFORE_FIRST_TOKEN]', expectedTiming: 'BEFORE_FIRST_TOKEN' },
+        { tag: '[WAIT_DURING_STREAMING]', expectedTiming: 'DURING_STREAMING' },
+        { tag: '[SLOW_TOOL_CALL]', expectedTiming: 'DURING_TOOL' },
       ];
 
       for (const c of cases) {
+        fixturePhase = null;
         const sessionId = IdFactory.session();
         const receipt = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
           const session = await agentSessionRepository.create(tx, tenantId, {
@@ -411,12 +424,13 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
         );
         const runId = runningRun![0]!.id as AgentRunId;
 
-        await new Promise((r) => setTimeout(r, c.cancelDelayMs));
+        expect(await pollUntil(async () => fixturePhase, phase => phase === c.expectedTiming, waitForCancellationMs)).toBe(c.expectedTiming);
         await coordinator.requestCancel({ tenantId, sessionId, runId });
 
         const finalRow = await pollUntil(
           () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.findById(tx, tenantId, runId)),
           (row) => row !== null && row.status !== 'RUNNING',
+          waitForCancellationMs,
         );
         expect(finalRow?.status).toBe('ABORTED');
         expect(finalRow?.turnEndReason).toBe('USER_ABORTED');
@@ -425,7 +439,7 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
           expect(finalRow?.toolErrorCount).toBe(0);
         }
       }
-    });
+    }, 45_000);
 
     it('redacts BLOCK output in PG events under BUFFER_BEFORE_SEND mode (CR-03)', async () => {
       const ctx: TenantContext = {
@@ -556,13 +570,14 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
       );
       const run1 = runs![0]!.id as AgentRunId;
 
-      // 等待 Step 1 工具执行完并进入 Step 2 流式后主动取消
-      await new Promise((r) => setTimeout(r, 160));
+      // 等待真实工具检查点写入并进入第 2 步，再通过 Redis 请求取消。
+      expect(await pollUntil(async () => fixturePhase, phase => phase === 'CHECKPOINT_STREAMING', waitForCancellationMs)).toBe('CHECKPOINT_STREAMING');
       await coordinator.requestCancel({ tenantId, sessionId, runId: run1 });
 
       const r1Row = await pollUntil(
         () => withTenantTransaction(dbHandle.db, tenantId, (tx) => agentRunRepository.findById(tx, tenantId, run1)),
         (row) => row !== null && row.status !== 'RUNNING',
+        waitForCancellationMs,
       );
       expect(r1Row?.status).toBe('ABORTED');
 
@@ -575,6 +590,6 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
       });
       expect(res2.turnEndReason).toBe('COMPLETED');
       expect(res2.finalText).toContain('已继承历史工具结果');
-    });
+    }, 20_000);
   },
 );

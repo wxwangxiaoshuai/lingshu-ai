@@ -594,9 +594,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     logger,
   });
   const tenantService = createTenantService({ tenantStore, creditQueryPort, sessionStore, logger });
-  const storeService = createStoreService({ storeStore: storeDataStore, sessionStore, lock, logger });
-  const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, lock, logger });
-  const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, lock, logger });
+  const storeService = createStoreService({ storeStore: storeDataStore, sessionStore, logger });
+  const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, logger });
+  const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, logger });
   const orderService = createOrderService({
     orderStore,
     channelRegistry,

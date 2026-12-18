@@ -8,6 +8,13 @@ import { canDeleteRedisKey, canUsePrefix } from './test-run-predicate.js';
 const SWEEP_LOCK = 'test_run:sweep';
 const HEARTBEAT_MS = 30_000;
 const SWEEP_LOCK_TTL_MS = 30_000;
+// 运行已被清扫时，迟到的心跳不能重建已删除的簿记。
+const HEARTBEAT_LUA = `
+if redis.call('EXISTS', KEYS[1]) == 1 and redis.call('HGET', KEYS[1], 'closed') == '0' then
+  return redis.call('HSET', KEYS[1], 'heartbeatAt', ARGV[1])
+end
+return 0
+`;
 
 export interface TestRunReclaimInput {
   readonly runId: string;
@@ -90,6 +97,9 @@ export async function deleteRun(
   const names = testRunRedisKeys(runId);
   const tenantIds = await redis.smembers(names.tenants);
   const userIds = await redis.smembers(names.users);
+  if (!reclaimMarkedPg && (tenantIds.length > 0 || userIds.length > 0)) {
+    throw new Error('带 PostgreSQL 资源的测试运行需要行回收器');
+  }
   await deleteMarkedKeys(redis, runId);
   if (reclaimMarkedPg) await reclaimMarkedPg({ runId, tenantIds, userIds });
 }
@@ -99,11 +109,17 @@ async function retireRun(
   runId: string,
   reclaimMarkedPg?: (input: TestRunReclaimInput) => Promise<void>,
 ): Promise<void> {
-  const names = testRunRedisKeys(runId);
   await deleteRun(redis, runId, reclaimMarkedPg);
-  await redis.hset(names.record, 'closed', '1');
-  await redis.del(names.tenants, names.users, names.keys, names.marks, names.prefixes);
-  await redis.srem(names.index, runId);
+  await forgetRun(redis, runId);
+}
+
+async function forgetRun(redis: Redis, runId: string): Promise<void> {
+  const names = testRunRedisKeys(runId);
+  const result = await redis.multi()
+    .del(names.record, names.tenants, names.users, names.keys, names.marks, names.prefixes)
+    .srem(names.index, runId)
+    .exec();
+  if (!result || result.some(([error]) => error)) throw new Error('测试运行簿记回收失败');
 }
 
 async function sweepStaleRuns(
@@ -127,12 +143,14 @@ async function sweepStaleRuns(
       const names = testRunRedisKeys(runId);
       const closed = await redis.hget(names.record, 'closed');
       if (closed === '1') {
-        await redis.srem(index, runId);
+        await forgetRun(redis, runId);
         continue;
       }
       const heartbeat = Number(await redis.hget(names.record, 'heartbeatAt'));
       const stale = !Number.isFinite(heartbeat) || clock() - heartbeat >= staleMs;
       if (!stale) continue;
+      // 仅 Redis 的夹具不能丢弃 PostgreSQL 行的回收凭据。
+      if (!reclaimMarkedPg && (await redis.scard(names.tenants) || await redis.scard(names.users))) continue;
       await retireRun(redis, runId, reclaimMarkedPg);
     }
   } finally {
@@ -146,30 +164,36 @@ export async function createTestRun(redis: Redis, options: CreateTestRunOptions 
   const clock = options.now ?? (() => Date.now());
   const staleMs = options.staleMs ?? TEST_RUN_STALE_MS;
   const names = testRunRedisKeys(runId);
-  await sweepStaleRuns(redis, clock, staleMs, options.reclaimMarkedPg, options.logger);
-  await redis.hset(names.record, 'heartbeatAt', String(clock()), 'closed', '0');
-  await redis.sadd(names.index, runId);
+  await sweepStaleRuns(redis, Date.now, staleMs, options.reclaimMarkedPg, options.logger);
+  const registered = await redis.multi()
+    .hset(names.record, 'heartbeatAt', String(clock()), 'closed', '0')
+    .sadd(names.index, runId)
+    .exec();
+  if (!registered || registered.some(([error]) => error)) throw new Error('测试运行登记失败');
   const timer = setInterval(() => {
-    void redis.hset(names.record, 'heartbeatAt', String(clock())).catch((err: unknown) => {
+    void redis.eval(HEARTBEAT_LUA, 1, names.record, String(clock())).catch((err: unknown) => {
       const errName = err instanceof Error ? err.name : 'unknown';
       options.logger?.warn({ errName, runId }, '测试运行心跳刷新失败');
     });
   }, HEARTBEAT_MS);
   timer.unref();
-  let finished = false;
+  let finishPromise: Promise<void> | undefined;
+  let closing = false;
 
   const ensureOpen = () => {
-    if (finished) throw new Error('测试运行已结束');
+    if (closing) throw new Error('测试运行已结束');
   };
 
   return {
     runId,
     async trackTenant(tenantId) {
       ensureOpen();
+      if (!options.reclaimMarkedPg) throw new Error('登记 PostgreSQL 资源前必须提供行回收器');
       await redis.sadd(names.tenants, tenantId);
     },
     async trackUser(userId) {
       ensureOpen();
+      if (!options.reclaimMarkedPg) throw new Error('登记 PostgreSQL 资源前必须提供行回收器');
       await redis.sadd(names.users, userId);
     },
     async trackRedisKey(key) {
@@ -188,10 +212,15 @@ export async function createTestRun(redis: Redis, options: CreateTestRunOptions 
       await redis.del(names.keys, names.marks);
     },
     async finish() {
-      if (finished) return;
-      finished = true;
+      if (finishPromise) return finishPromise;
+      closing = true;
       clearInterval(timer);
-      await retireRun(redis, runId, options.reclaimMarkedPg);
+      finishPromise = retireRun(redis, runId, options.reclaimMarkedPg).catch((err: unknown) => {
+        // 删除失败时保留簿记，允许调用方重试或下次启动清扫。
+        finishPromise = undefined;
+        throw err;
+      });
+      return finishPromise;
     },
   };
 }

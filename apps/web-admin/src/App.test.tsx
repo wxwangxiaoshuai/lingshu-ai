@@ -292,7 +292,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
               frozenReason: null,
               createdAt: new Date().toISOString(),
             },
-            quota: { planCode: 'PRO', planName: '全能增长小队', maxStores: 50, maxSubAccounts: 200, maxDesktopNodes: 20, maxSocialAccounts: 100 },
+            quota: { planCode: 'PRO', planName: '全能增长小队', maxDesktopNodes: 20, maxSocialAccounts: 100 },
             usage: { activeStoreCount: 1, totalStoreCount: 1, activeSubAccountCount: 0, totalMemberCount: 1 },
             balances: { creditPoints: 5000, telecomMicros: 10_000_000 },
             stores: [{ id: 'st_1', name: '清风茶社（总店）', city: '杭州', address: '', status: 'ACTIVE', createdAt: new Date().toISOString() }],
@@ -333,7 +333,8 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     fireEvent.click(screen.getByRole('button', { name: '详情' }));
     expect(await screen.findByText(/团队共 1 人/)).toBeTruthy();
-    expect(screen.getByText('0 / 200')).toBeTruthy();
+    expect(screen.getByText('启用子账号').parentElement?.textContent).toBe('启用子账号0');
+    expect(screen.queryByText('0 / 200')).toBeNull();
     fireEvent.mouseDown(screen.getByRole('tab', { name: '门店与成员' }));
     expect(screen.getByText(/清风茶社（总店）/)).toBeTruthy();
     expect(screen.getByText('吴老板')).toBeTruthy();

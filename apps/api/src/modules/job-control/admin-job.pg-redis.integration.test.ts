@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { authRepository, createDbPool, type DbPoolHandle } from '@lingshu/db';
 import {
@@ -21,14 +21,11 @@ import {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, requiredDatabaseUrl, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-requireTestEnv({ database: true, redis: true });
-
-const DB_URL =
-  process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
-const RAW_REDIS_URL =
-  process.env.TEST_REDIS_URL;
+const live = requireTestEnv({ database: true, redis: true });
+const DB_URL = requiredDatabaseUrl(live);
+const RAW_REDIS_URL = live.redisUrl!;
 // 使用独立 Redis DB /6，避免并行测试中 credit 套件 FLUSHDB 干扰
 const REDIS_URL = (() => {
   const u = new URL(RAW_REDIS_URL!);
@@ -63,7 +60,7 @@ describe('981 管理端 /api/v1/admin/jobs/* 控制面 API 真 PG+Redis 集成�
   let merchantCookie: string;
   let replayedDlqCount = 0;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     const env: ApiEnv = loadEnv({
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
@@ -79,7 +76,9 @@ describe('981 管理端 /api/v1/admin/jobs/* 控制面 API 真 PG+Redis 集成�
     });
 
     dbHandle = createDbPool({ connectionString: DB_URL, applicationName: 'test-admin-jobs', logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     queueRegistry = createBullMqQueueRegistry({
       redisUrl: REDIS_URL,
       logger,
@@ -168,6 +167,7 @@ describe('981 管理端 /api/v1/admin/jobs/* 控制面 API 真 PG+Redis 集成�
     expect(merchantLogin.statusCode).toBe(200);
     merchantCookie = extractCookie(merchantLogin.headers['set-cookie']);
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await app.close();

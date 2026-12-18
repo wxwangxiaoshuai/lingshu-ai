@@ -16,7 +16,7 @@ import type { TeamDataStorePort, TeamMemberEntity } from './domain/team.types.js
 
 export type TeamMemberStoreMethods = Pick<
   TeamDataStorePort,
-  | 'listMembersWithQuota'
+  | 'listMembers'
   | 'createSubAccountAtomic'
   | 'updateSubAccount'
   | 'disableSubAccount'
@@ -37,7 +37,7 @@ export function createPgTeamMemberStore(
   },
 ): TeamMemberStoreMethods {
   return {
-    async listMembersWithQuota(tenantId, filter) {
+    async listMembers(tenantId, filter) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const storeMap = await deps.storeQuery.listStoresMap(tenantId, tx);
         const userRows = await userRepository.listByTenant(tx, tenantId);
@@ -71,9 +71,9 @@ export function createPgTeamMemberStore(
     async createSubAccountAtomic(tenantId, input, actor) {
       try {
         return await withTenantTransaction(db, tenantId, async (tx) => {
-          // 串行化同租户建号（防手机号竞态）；子账号人数不再做套餐硬上限校验
-          const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-          const store = await deps.storeQuery.findStoreBasic(tenantId, input.storeId, tx);
+
+          const tenantName = await deps.tenantQuery.getTenantName(tenantId, tx);
+          const store = await deps.storeQuery.findStoreBasic(tenantId, input.storeId, tx, true);
           if (!store || store.status !== 'ACTIVE') {
             throw AppError.validation({ storeId: ['请选择本企业下营业中的门店'] });
           }
@@ -121,7 +121,7 @@ export function createPgTeamMemberStore(
         }
 
         const targetStoreId = input.storeId ?? (existing.storeId as StoreId | null);
-        const st = targetStoreId ? await deps.storeQuery.findStoreBasic(tenantId, targetStoreId, tx) : null;
+        const st = targetStoreId ? await deps.storeQuery.findStoreBasic(tenantId, targetStoreId, tx, true) : null;
         if (input.storeId && (!st || st.status !== 'ACTIVE')) {
           throw AppError.validation({ storeId: ['请选择本企业下营业中的门店'] });
         }
@@ -191,8 +191,7 @@ export function createPgTeamMemberStore(
 
     async enableSubAccountAtomic(tenantId, userId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        // 串行化启用；子账号人数不再做套餐硬上限校验
-        await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
+
         const existing = await userRepository.findById(tx, tenantId, userId);
         if (!existing) throw AppError.notFound('目标成员不存在');
         if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {
@@ -200,7 +199,7 @@ export function createPgTeamMemberStore(
         }
 
         const st = existing.storeId
-          ? await deps.storeQuery.findStoreBasic(tenantId, existing.storeId as StoreId, tx)
+          ? await deps.storeQuery.findStoreBasic(tenantId, existing.storeId as StoreId, tx, true)
           : null;
         if (!st || st.status !== 'ACTIVE') {
           throw AppError.conflict('该成员所属门店已冻结，请先编辑将其调整至营业中门店后再启用');

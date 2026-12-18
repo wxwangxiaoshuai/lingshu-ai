@@ -227,7 +227,11 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
     },
 
     async listPendingFeeEvidencePlatform() {
-      throw new Error('待核费用需要真实 PostgreSQL');
+      // 历史账本夹具只覆盖普通 Hold；待核费用仍必须由真机用例验证。
+      if ([...state.creditHolds.values()].some((hold) => hold.meta?.pendingFee)) {
+        throw new Error('待核费用需要真实 PostgreSQL');
+      }
+      return [];
     },
     async bindModelDispatch() {
       throw new Error('模型派发保护需要真实 PostgreSQL');

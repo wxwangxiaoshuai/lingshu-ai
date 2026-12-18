@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -33,7 +33,7 @@ import { seedCatalogAndPricing } from '../catalog-pricing/catalog-pricing.seed.j
 import { createPgStoreDataStore } from '../store/store.store.js';
 import { createTenantQueryPort } from '../tenant/tenant-query.port.js';
 import { createPgTenantStore } from '../tenant/tenant.store.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 requireTestEnv({ database: true, redis: true });
 
@@ -171,14 +171,17 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       return app.orderCenter.orderService.syncOrderStatus(ownerCtx, orderId);
     }
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const logger = createLogger('test-982', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-982', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       app = await buildApp({ env: PG_INT_ENV, db: dbHandle, redis: redisHandle });
       await app.ready();
       // 会话临时表与真实业务表共用同一数据库，专用连接关闭时自动清理。
       quoteDb = createDbPool({ connectionString: testDbUrl!, max: 1, idleTimeoutMillis: 0 });
+      await assertTestPing(await quoteDb.ping(), 'PostgreSQL');
       const ddl = readFileSync(new URL('../../../../../packages/db/migrations/0032_refund_quotes.sql', import.meta.url), 'utf8');
       await quoteDb.pool.query(ddl.replace('CREATE TABLE ', 'CREATE TEMP TABLE '));
       quoteApp = await buildApp({ env: PG_INT_ENV, db: quoteDb, redis: redisHandle });
@@ -194,7 +197,8 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       app.orderCenter.mockWechatState!.syncRefundTerminal = true;
 
       await seedCatalogAndPricing(dbHandle.db, logger);
-    }, 30_000);
+    });
+    beforeEach(ensureSuiteReady, 30_000);
 
     afterAll(async () => {
       try {
@@ -342,7 +346,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
           monthlyGrantPoints: 300_000,
           freeStorageGb: 1000,
           creditPackDiscountBps: 8_000,
-          maxStores: 500,
+          maxDesktopNodes: 500,
         },
         offlinePaymentRef: `CONTRACT_${Date.now()}`,
         reason: '大客户定制签约',
@@ -360,7 +364,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       const view = await app.subscriptionCenter!.entitlementSync.getCurrentSubscriptionView(m.tenantId);
       expect(view.quota.freeStorageGb).toBe(1000);
       expect(view.quota.creditPackDiscountBps).toBe(8_000);
-      expect(view.quota.maxStores).toBe(500);
+      expect(view.quota.maxDesktopNodes).toBe(500);
       const globalEntAfter = await catalogService.getSkuAdmin('PLAN_ENTERPRISE');
       expect(globalEntAfter.payload.monthlyGrantPoints).toBe(200_000);
 
@@ -407,7 +411,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
           monthlyGrantPoints: 250_000,
           freeStorageGb: 800,
           creditPackDiscountBps: 8_200,
-          maxStores: 300,
+          maxDesktopNodes: 300,
         },
         offlinePaymentRef: `CONTRACT_UPG_${Date.now()}`,
         reason: '在役 PRO 线下签约升档大客户',
@@ -425,7 +429,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       expect(viewAfterUpgrade.pendingCreditScheduleCount).toBe(2);
       expect(viewAfterUpgrade.quota.freeStorageGb).toBe(800);
       expect(viewAfterUpgrade.quota.creditPackDiscountBps).toBe(8_200);
-      expect(viewAfterUpgrade.quota.maxStores).toBe(300);
+      expect(viewAfterUpgrade.quota.maxDesktopNodes).toBe(300);
 
       // 首月按覆写值立即发放 250,000 点（叠加原 PRO 110,000 点 = 360,000 点）
       const creditAfterUpgrade = await app.creditCenter.creditQueryPort.getAccountSummary(m.ownerCtx);
@@ -782,7 +786,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       expect(allCarryovers.find((b) => b.totalPoints === 1_250)).toBeUndefined();
     });
 
-    it('AC-06: PRO 拥有 5 店 12 子账号降级至 LITE 全无损不冻结，TRIAL 超软上限 3 店返回防滥用提示', async () => {
+    it('AC-06: PRO 拥有 5 店 12 子账号降级至 LITE 全无损不冻结，TRIAL 门店不限量', async () => {
       const mPro = await createFreshMerchant('ac06_pro_downgrade');
       const { order: oPro } = await app.subscriptionCenter!.orderService.createPurchaseOrder(mPro.ownerCtx, {
         skuCode: 'PLAN_PRO',
@@ -838,15 +842,15 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       expect(viewAfter.usage.activeStores).toBe(5);
       expect(viewAfter.usage.activeSubAccounts).toBe(12);
 
-      // TRIAL 软上限 3 家店：尝试创建第 4 家店返回防滥用提示
-      const mTrial = await createFreshMerchant('ac06_trial_softlimit');
+      // TRIAL 可创建第 4 家店
+      const mTrial = await createFreshMerchant('ac06_trial_unlimited');
       const { order: oTrial } = await app.subscriptionCenter!.orderService.createPurchaseOrder(mTrial.ownerCtx, {
         skuCode: 'TRIAL_PACK_990',
         idempotencyKey: `ac06_trial_${IdFactory.trace()}`,
       });
       await payOrderViaMockWechat(mTrial.ownerCtx, oTrial.id);
 
-      // 已有 1 家总店，再建 2 家成功，第 4 家拦截
+      // 已有 1 家总店，再建 3 家成功
       const tenantQuery = createTenantQueryPort(createPgTenantStore(dbHandle.db));
       const pgStoreDataStore = createPgStoreDataStore(dbHandle.db, {
         tenantQuery,
@@ -859,12 +863,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       });
       await pgStoreDataStore.createStoreAtomic(mTrial.tenantId, { name: '体验分店2' });
       await pgStoreDataStore.createStoreAtomic(mTrial.tenantId, { name: '体验分店3' });
-      await expect(
-        pgStoreDataStore.createStoreAtomic(mTrial.tenantId, { name: '体验分店4' }),
-      ).rejects.toMatchObject({
-        code: 'QUOTA_EXCEEDED',
-        message: '已达系统防滥用上限，如需扩容请联系客服',
-      });
+      await expect(pgStoreDataStore.createStoreAtomic(mTrial.tenantId, { name: '体验分店4' })).resolves.toMatchObject({ status: 'ACTIVE' });
     });
 
     it('AC-01 补充：校验 tenants 表快照与 telecom_ledger 物理隔离存在', async () => {

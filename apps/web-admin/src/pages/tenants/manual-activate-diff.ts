@@ -6,7 +6,6 @@ const SCALAR_KEYS = [
   'cloudConcurrencyLimit',
   'creditPackDiscountBps',
   'carryoverRateBps',
-  'maxStores',
   'maxDesktopNodes',
   'maxSocialAccounts',
 ] as const;

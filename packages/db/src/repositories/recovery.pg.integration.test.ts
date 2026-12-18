@@ -5,17 +5,16 @@ import { IdFactory } from '@lingshu/shared';
 import { createDbPool, withTenantTransaction } from '../client.js';
 import { connectorDispatchRepository } from './connector-dispatch.repository.js';
 import { recoveryRepository as repo } from './recovery.repository.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
-
-requireTestEnv({ database: true });
+import { requireTestEnv, requiredDatabaseUrl, assertTestPing } from '@lingshu/shared/test-env';
 
 it('案件动作按键回放、旧版本拒绝、复核与复发隔离', async () => {
-  const handle = createDbPool(process.env.TEST_DATABASE_URL!);
+  const handle = createDbPool(requiredDatabaseUrl(requireTestEnv({ database: true })));
   const tenant = IdFactory.tenant();
   const ownerId = IdFactory.user();
   const rollback = new Error('测试结束回滚');
   const ddl = await readFile(new URL('../../migrations/0030_recovery_cases.sql', import.meta.url), 'utf8');
   try {
+    await assertTestPing(await handle.ping(), 'PostgreSQL');
     await expect(withTenantTransaction(handle.db, tenant, async tx => {
       // 使用本连接的临时表隔离共享库，不依赖开发库预先应用本次迁移。
       await tx.execute(sql.raw(ddl.replaceAll('CREATE TABLE ', 'CREATE TEMP TABLE ')));
@@ -57,10 +56,11 @@ it('案件动作按键回放、旧版本拒绝、复核与复发隔离', async (
 });
 
 it('免费连接器写操作只领取一次派发权', async () => {
-  const handle = createDbPool(process.env.TEST_DATABASE_URL!);
+  const handle = createDbPool(requiredDatabaseUrl(requireTestEnv({ database: true })));
   const tenantId = IdFactory.tenant();
   const rolledBack = new Error('测试结束回滚');
   try {
+    await assertTestPing(await handle.ping(), 'PostgreSQL');
     const ddl = await readFile(new URL('../../migrations/0031_connector_write_dispatch.sql', import.meta.url), 'utf8');
     await expect(withTenantTransaction(handle.db, tenantId, async tx => {
       await tx.execute(sql.raw(ddl.replace('CREATE TABLE ', 'CREATE TEMP TABLE ')));

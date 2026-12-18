@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentEventRepository,
   agentSessionRepository,
@@ -21,9 +21,9 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { createAgentSessionSnapshotService } from '../src/modules/agent/agent-session-snapshot.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const describePg = describe;
 
 describePg('跨会话审批卡刷新回放水合真机 PG 验证（V-03）', () => {
@@ -44,12 +44,13 @@ describePg('跨会话审批卡刷新回放水合真机 PG 验证（V-03）', () 
     traceId: IdFactory.trace() as TraceId,
   };
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     dbHandle = createDbPool({
       connectionString: TEST_DB_URL!,
       logger: createLogger('test-cross-session-replay'),
     });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
 
     await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
       // 1. 来源会话（专项员工发起审批）
@@ -147,6 +148,7 @@ describePg('跨会话审批卡刷新回放水合真机 PG 验证（V-03）', () 
       });
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (!dbHandle) return;

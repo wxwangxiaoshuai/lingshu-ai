@@ -24,7 +24,7 @@ describe('门户 401 / 403 去向', () => {
   it('认证、冻结、额度与套餐拒绝留在当前页', () => {
     expect(shouldOpenForbiddenPage(403, 'TENANT_UNVERIFIED')).toBe(false);
     expect(shouldOpenForbiddenPage(403, 'STORE_FROZEN')).toBe(false);
-    expect(shouldOpenForbiddenPage(403, 'QUOTA_EXCEEDED')).toBe(false);
+    expect(shouldOpenForbiddenPage(403, 'KB_QUOTA_EXCEEDED')).toBe(false);
     expect(shouldOpenForbiddenPage(403, 'TENANT_FROZEN_READONLY')).toBe(false);
     expect(shouldEndPortalSession(500, 'SYS_INTERNAL_ERROR')).toBe(false);
     expect(shouldOpenForbiddenPage(500, 'SYS_INTERNAL_ERROR')).toBe(false);

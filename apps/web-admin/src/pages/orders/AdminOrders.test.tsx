@@ -330,13 +330,15 @@ it('套餐续费快照只显示一次周期和套餐，并区分权益与技术�
     bizPayload: { billingCycle: 'MONTHLY', targetPlanCode: 'PRO' },
     bizSnapshot: { lineItems: [{
       skuType: 'PLAN', planCode: 'PRO', billingCycle: 'MONTHLY', monthlyGrantPoints: 5000,
-      quotaSnapshot: { maxStores: 3 },
+      quotaSnapshot: { freeStorageGb: 20 },
     }] },
   });
   render(<AdminOrderSnapshot order={order} />);
   expect(screen.getByText('套餐续费')).toBeTruthy();
   expect(screen.getByText('按月付费')).toBeTruthy();
   expect(screen.getByText('全能增长小队')).toBeTruthy();
-  expect(screen.getByText('3 家')).toBeTruthy();
+  expect(screen.getByText('20 GB')).toBeTruthy();
+  expect(screen.queryByText('门店上限')).toBeNull();
+  expect(screen.queryByText('子账号上限')).toBeNull();
   expect(screen.queryByText(/lineItems|PLAN_RENEWAL|MONTHLY/)).toBeNull();
 });

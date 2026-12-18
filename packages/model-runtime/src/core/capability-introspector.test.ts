@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { createLogger } from '@lingshu/shared';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing } from '@lingshu/shared/test-env';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import type { ModelAssetRow, ModelRoutingProfileRow } from '@lingshu/db';
 import type { ModelConfigCache, ModelRuntimeSnapshot } from '../infra/config-cache.js';
@@ -139,6 +139,7 @@ describe('capability-introspector', () => {
       logger: createLogger('test:capability-introspector'),
     });
     redisHandles.push(redisHandle);
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     const modelKey = `asr_test_${Date.now()}`;
     const circuitBreaker = createRedisCircuitBreaker(redisHandle.client);
 

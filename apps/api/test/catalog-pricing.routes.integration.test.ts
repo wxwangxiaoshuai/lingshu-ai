@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -20,7 +20,7 @@ import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { createRedisSessionStore } from '../src/infra/session/session.store.js';
 import { seedCatalogAndPricing } from '../src/modules/catalog-pricing/catalog-pricing.seed.js';
 import { SESSION_COOKIE_NAME } from '../src/plugins/auth-guard.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -47,11 +47,13 @@ describe('985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集
     let operatorCookie: string;
     let adminCookie: string;
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       const logger = createLogger('catalog-routes-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'catalog-routes-test', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       await seedCatalogAndPricing(dbHandle.db, logger);
       app = await buildApp({ env: ROUTE_TEST_ENV, db: dbHandle, redis: redisHandle });
 
@@ -110,6 +112,7 @@ describe('985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集
       });
       adminCookie = `${SESSION_COOKIE_NAME}=${adminSess.sid}`;
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       await app?.close();
@@ -207,8 +210,8 @@ describe('985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集
         headers: { cookie: ownerCookie },
         payload: {
           quoteType: 'UPGRADE_PRORATION',
-          fromSkuCode: 'PLAN_STARTER',
-          toSkuCode: 'PLAN_GROWTH',
+          fromSkuCode: 'PLAN_LITE',
+          toSkuCode: 'PLAN_PRO',
           cycle: 'MONTHLY',
           remainingDays: 40,
           totalDays: 30,
@@ -318,7 +321,7 @@ describe('985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集
         method: 'POST',
         url: '/api/v1/merchant/catalog/quote',
         headers: { cookie: ownerCookie },
-        payload: { quoteType: 'CYCLE', skuCode: 'PLAN_STARTER', cycle: 'YEARLY' },
+        payload: { quoteType: 'CYCLE', skuCode: 'PLAN_LITE', cycle: 'YEARLY' },
       });
       expect(frozenQuote.statusCode).toBe(200);
     });

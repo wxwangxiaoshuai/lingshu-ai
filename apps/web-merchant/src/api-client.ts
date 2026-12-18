@@ -95,13 +95,6 @@ export interface StoreManageItemDto {
   readonly createdAt: string;
 }
 
-export interface StoreQuotaSummaryDto {
-  readonly activeCount: number;
-  readonly maxStores: number;
-  readonly planCode: PlanCode;
-  readonly planName: string;
-}
-
 import type { TeamMemberDto } from '@lingshu/shared';
 export type { TeamMemberDto } from '@lingshu/shared';
 
@@ -368,7 +361,7 @@ export const merchantAuthApi = {
 
 export const merchantStoresApi = {
   list() {
-    return merchantFetch<{ items: StoreManageItemDto[]; quota: StoreQuotaSummaryDto }>(
+    return merchantFetch<{ items: StoreManageItemDto[]; activeCount: number }>(
       '/api/v1/merchant/stores',
       { method: 'GET', skipStoreHeader: true },
     );

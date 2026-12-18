@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   auditLogs,
   createDbPool,
@@ -36,9 +36,9 @@ import {
   type ToolSpec,
 } from '@lingshu/agent-runtime';
 import { assembleWorkerSystemPacks } from './index.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const describePg = describe;
 
 describePg('sys_kb 真机 PG 治理闭环、图片入库、前置对象写权与跨 Worker 恢复（V-01 / V-02）', () => {
@@ -77,9 +77,10 @@ describePg('sys_kb 真机 PG 治理闭环、图片入库、前置对象写权与
   const downstreamHoldSpy = vi.fn().mockResolvedValue({ holdId: IdFactory.hold() });
   const downstreamCommitSpy = vi.fn().mockResolvedValue({ committedPoints: 2 });
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     const kb = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
       kbRepository.create(tx, tenantId, {
         id: IdFactory.kb(),
@@ -119,6 +120,7 @@ describePg('sys_kb 真机 PG 治理闭环、图片入库、前置对象写权与
       ]);
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (!dbHandle) return;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assertTestPing, requireTestEnv, testRunMarker } from '@lingshu/shared/test-env';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { assertTestPing, requireTestEnv, testRunMarker, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 import { createDbPool, withPlatformAdminTransaction, type DbPoolHandle } from './client.js';
 import { knowledgeBases } from './schema/kb.js';
 import { stores, tenants, users } from './schema/tenant.js';
@@ -9,6 +9,7 @@ import { reclaimMarkedRows } from './test-run-reclaim.js';
 
 describe('带标记的行回收', () => {
   let dbHandle: DbPoolHandle;
+  let connected = false;
   const runId = `reclaim${randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const marker = testRunMarker(runId);
   const plainTenantId = `tn_plain_${runId}`;
@@ -20,17 +21,23 @@ describe('带标记的行回收', () => {
   const plainKbId = `kb_plain_${runId}`;
   const markedKbId = `kb_marked_${runId}`;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     const env = requireTestEnv({ database: true });
     dbHandle = createDbPool({
       connectionString: env.databaseUrl ?? env.rlsDatabaseUrl!,
       applicationName: 'test-run-reclaim',
     });
     await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
+    connected = true;
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (!dbHandle) return;
+    if (!connected) {
+      await dbHandle.close();
+      return;
+    }
     await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
       for (const tenantId of [plainTenantId, markedTenantId]) {
         await tx.delete(knowledgeBases).where(eq(knowledgeBases.tenantId, tenantId));

@@ -24,8 +24,6 @@ function makeView(
       ...overrides,
     },
     quota: {
-      maxStores: 50,
-      maxSubAccounts: 100,
       maxDesktopNodes: 20,
       maxSocialAccounts: 100,
       freeStorageGb: 100,

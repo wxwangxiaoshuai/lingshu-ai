@@ -1,4 +1,3 @@
-import type { PlanCode } from './enums.js';
 
 /**
  * 灵枢 AI 分域错误码与统一异常类（SSOT）
@@ -87,7 +86,6 @@ export type ErrorCode =
   | 'HANDOFF_LOOP_DETECTED'
   | 'HANDOFF_INVALID_TRANSITION'
   | 'DESKTOP_OFFLINE'
-  | 'QUOTA_EXCEEDED'
   | 'LAST_ACTIVE_STORE_PROTECTED'
   | 'STORE_HAS_MEMBERS'
   | 'STORE_FROZEN'
@@ -361,26 +359,6 @@ export class AppError extends Error {
     });
   }
 
-  static quotaExceeded(params: {
-    resource: 'stores' | 'sub_accounts';
-    current: number;
-    limit: number;
-    planCode: PlanCode;
-    message: string;
-  }): AppError {
-    return new AppError({
-      code: 'QUOTA_EXCEEDED',
-      httpStatus: 403,
-      message: params.message,
-      meta: {
-        resource: params.resource,
-        current: params.current,
-        limit: params.limit,
-        planCode: params.planCode,
-      },
-    });
-  }
-
   static insufficientCredits(message = '算力积分不足，请购买加油包或升级套餐', detail?: unknown): AppError {
     return new AppError({
       code: 'BILLING_INSUFFICIENT_CREDITS',
@@ -431,7 +409,6 @@ const PORTAL_FORBIDDEN_KEEP_CODES = new Set<string>([
   'TENANT_UNVERIFIED',
   'TENANT_FROZEN_READONLY',
   'STORE_FROZEN',
-  'QUOTA_EXCEEDED',
   'KB_QUOTA_EXCEEDED',
   'KB_PLATFORM_MOUNT_REQUIRED',
   'CREDIT_ACCOUNT_FROZEN',

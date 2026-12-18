@@ -10,8 +10,6 @@ describe('buildCustomEntitlementsOverrideDiff', () => {
     creditPackDiscountBps: 8000,
     carryoverRateBps: 5000,
     enabledAgents: ['orchestrator', 'acquisition', 'geo'],
-    maxStores: 100,
-    maxSubAccounts: 200,
     maxDesktopNodes: 50,
     maxSocialAccounts: 200,
   };

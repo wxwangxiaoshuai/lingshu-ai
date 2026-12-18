@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -12,7 +12,7 @@ import { createLogger, IdFactory, type StoreId, type TenantId, type UserId } fro
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { seedCatalogAndPricing } from '../src/modules/catalog-pricing/catalog-pricing.seed.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -49,11 +49,13 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
     const managerMobile = `137${String(seq + 2).padStart(8, '0')}`;
     const adminMobile = `188${String(seq + 3).padStart(8, '0')}`;
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       const logger = createLogger('test-984-http', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-984-http', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redisHandle.ping(), 'Redis');
       app = await buildApp({ env: HTTP_TEST_ENV, db: dbHandle, redis: redisHandle });
       await app.ready();
       app.orderCenter.mockWechatState!.syncRefundTerminal = true;
@@ -119,7 +121,8 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
       });
       expect(adminLogin.statusCode).toBe(200);
       adminCookie = extractSessionCookie(adminLogin.headers['set-cookie']);
-    }, 30_000);
+    });
+    beforeEach(ensureSuiteReady, 30_000);
 
     afterAll(async () => {
       await app?.close();

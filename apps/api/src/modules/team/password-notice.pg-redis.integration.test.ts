@@ -6,15 +6,23 @@ import { buildApp } from '../../app.js';
 import { loadEnv } from '../../config/env.js';
 import { createRedisSessionStore } from '../../infra/session/session.store.js';
 import { createDevFixedSmsAdapter } from '../../infra/sms/sms.port.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing } from '@lingshu/shared/test-env';
 
-const url = process.env.TEST_DATABASE_URL;
+const url = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
 it('改密后原会话失效，刷新保留失败提示，迟到回执不覆盖新通知', async () => {
     requireTestEnv({ database: true, redis: true });
   const db = createDbPool(url!);
   const logger = createLogger('team-notice-test', 'silent');
   const redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });
+  try {
+    await assertTestPing(await db.ping(), 'PostgreSQL');
+    await assertTestPing(await redis.ping(), 'Redis');
+  } catch (err) {
+    await db.close();
+    await redis.close();
+    throw err;
+  }
   const sessions = createRedisSessionStore(redis.client);
   const sms = createDevFixedSmsAdapter(logger);
   const send = vi.spyOn(sms, 'sendNotification');

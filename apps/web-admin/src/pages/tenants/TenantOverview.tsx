@@ -39,10 +39,10 @@ export function TenantIdentity({ data: { tenant, quota } }: Props) {
   );
 }
 
-export function TenantOverview({ data: { tenant, balances, quota, usage } }: Props) {
+export function TenantOverview({ data: { tenant, balances, usage } }: Props) {
   const metrics = [
-    ['营业门店 / 上限', `${usage.activeStoreCount} / ${quota.maxStores}`],
-    ['启用子账号 / 上限', `${usage.activeSubAccountCount} / ${quota.maxSubAccounts}`],
+    ['营业门店', String(usage.activeStoreCount)],
+    ['启用子账号', String(usage.activeSubAccountCount)],
     ['算力积分', `${balances.creditPoints.toLocaleString()} 点`],
     ['通讯余额', `¥${microsToYuanString(balances.telecomMicros)}`],
   ];
@@ -66,7 +66,7 @@ export function TenantOverview({ data: { tenant, balances, quota, usage } }: Pro
         ))}
       </Surface>
       <Text as="p" size="label" tone="muted">
-        团队共 {usage.totalMemberCount} 人。只有启用中的店长和运营占用子账号名额。
+        团队共 {usage.totalMemberCount} 人。
       </Text>
     </div>
   );

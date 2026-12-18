@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createFileQueryPort,
   createFileScenePolicyRegistry,
@@ -12,7 +12,6 @@ import {
 } from '@lingshu/core-domains/infra/storage';
 import {
   agentEventRepository,
-  agentSessionRepository,
   agentThreadRepository,
   agentTurnRepository,
   createDbPool,
@@ -21,6 +20,7 @@ import {
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
+import { deleteTestAgentTenantRows } from '@lingshu/db/test-run';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   CHAT_ATTACHMENT_MODALITY_DEFAULTS,
@@ -29,13 +29,11 @@ import {
   type AgentTurnId,
   type EffectiveCapabilities,
   type FileId,
-  type SessionId,
   type TenantContext,
-  type TenantId,
 } from '@lingshu/shared';
 import { createMerchantAgentService } from '../src/modules/agent/agent.service.js';
 import { createAgentTurnControlService } from '../src/modules/agent/agent-turn-control.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 const TEST_REDIS_URL = process.env['TEST_REDIS_URL'];
@@ -65,28 +63,32 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
   let creditAvailable = 100;
   let audioStatus: 'BRIDGE' | 'OFF' | 'DEGRADED' = 'BRIDGE';
   let capabilitiesError: Error | null = null;
-  const createdSessionIds: Array<{ tenantId: TenantId; sessionId: SessionId }> = [];
-  const createdFileIds: Array<{ tenantId: TenantId; fileId: FileId }> = [];
 
-  beforeAll(() => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL! });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
-    for (const item of createdSessionIds) {
-      await withTenantTransaction(dbHandle.db, item.tenantId, async (tx) => {
-        await agentSessionRepository.softDelete(tx, item.tenantId, item.sessionId);
-      }).catch(() => undefined);
+    try {
+      if (dbHandle) await withPlatformAdminTransaction(dbHandle.db, async tx => {
+        await deleteTestAgentTenantRows(tx, tenantA);
+        await deleteTestAgentTenantRows(tx, tenantB);
+      });
+      if (redisHandle) {
+        for (const tenantId of [tenantA, tenantB]) {
+          const keys = await redisHandle.client.keys(`ls:${tenantId}:*`);
+          if (keys.length) await redisHandle.client.del(...keys);
+        }
+      }
+    } finally {
+      await redisHandle?.close();
+      await dbHandle?.close();
     }
-    for (const item of createdFileIds) {
-      await withTenantTransaction(dbHandle.db, item.tenantId, async (tx) => {
-        await fileRepository.markDeleted(tx, item.tenantId, item.fileId, new Date());
-      }).catch(() => undefined);
-    }
-    await redisHandle.close().catch(() => undefined);
-    await dbHandle.pool.end().catch(() => undefined);
   });
 
   function buildServices() {
@@ -214,7 +216,6 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
       body: (await import('node:stream')).Readable.from([content]),
     });
     await fileService.confirmUpload(ctx, presign.fileId);
-    createdFileIds.push({ tenantId: ctx.tenantId, fileId: presign.fileId });
     return presign.fileId;
   }
 
@@ -232,7 +233,6 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
 
     // 创建会话与测试文件（含跨租户文件）
     const session = await agentService.createSession(ctxA, {});
-    createdSessionIds.push({ tenantId: tenantA, sessionId: session.id });
 
     const audioFileA = await createConfirmedTestFile(fileService, cos, ctxA, '客户语音.wav', 'audio/wav', Buffer.from('RIFF0000WAVE'));
     const videoFileA = await createConfirmedTestFile(fileService, cos, ctxA, '门店视频.mp4', 'video/mp4', Buffer.from('00000018ftypmp42'));

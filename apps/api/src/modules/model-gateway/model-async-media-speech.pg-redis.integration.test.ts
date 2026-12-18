@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import Fastify from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { registerModelRuntimeWebhookRoutes } from './model-runtime-webhook.routes.js';
 import {
   calculateUsageMetering,
@@ -72,13 +72,11 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, requiredDatabaseUrl, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-requireTestEnv({ database: true, redis: true });
-
-const DB_URL =
-  process.env.TEST_DATABASE_URL;
-const REDIS_URL = process.env.TEST_REDIS_URL;
+const live = requireTestEnv({ database: true, redis: true });
+const DB_URL = requiredDatabaseUrl(live);
+const REDIS_URL = live.redisUrl!;
 const CREDENTIAL_SECRET = 'lingshu-test-model-credential-secret-32chars!';
 
 describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机集成测试）', () => {
@@ -131,9 +129,11 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
   let fileService: ReturnType<typeof createFileService>;
   let fileQueryPort: ReturnType<typeof createFileQueryPort>;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     dbHandle = createDbPool({ connectionString: DB_URL, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
 
     const lock = createRedisLock(redisHandle.client, logger);
     const creditStore = createPgCreditStore(dbHandle.db);
@@ -473,6 +473,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       });
     }
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     // 强制清理本次测试在共享本地 PG 与 Redis 中产生的全部临时数据，严禁污染开发环境

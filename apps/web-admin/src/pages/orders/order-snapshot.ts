@@ -71,8 +71,6 @@ export function snapshotBenefits(order: OrderSummaryDto): KeyValueItem[][] {
     amount(line.skuType === 'PLAN' ? '每月赠送' : '所含积分', line.monthlyGrantPoints, '点');
     amount('额外赠送', line.bonusGrantPoints, '点');
     amount('有效期', line.validDays, '天');
-    amount('门店上限', quota.maxStores, '家');
-    amount('子账号上限', quota.maxSubAccounts, '个');
     amount('存储空间', quota.freeStorageGb, 'GB');
     amount('云端并发', quota.cloudConcurrencyLimit, '路');
     return entries;

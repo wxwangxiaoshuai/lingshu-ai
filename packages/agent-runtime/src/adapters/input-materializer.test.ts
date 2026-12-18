@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createDbPool, fileParseCacheRepository, withTenantTransaction } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing } from '@lingshu/shared/test-env';
 import {
   CHAT_ATTACHMENT_MODALITY_DEFAULTS,
   IdFactory,
@@ -194,6 +194,8 @@ describe('input-materializer & multimodal runtime', () => {
       logger: createLogger('test:input-materializer'),
     });
 
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     const tenantId = IdFactory.tenant();
     const fileOk = IdFactory.file();
     const fileTooLong = IdFactory.file();

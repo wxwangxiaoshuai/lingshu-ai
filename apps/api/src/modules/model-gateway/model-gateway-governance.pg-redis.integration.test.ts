@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   IdFactory,
   PLATFORM_TENANT_ID,
@@ -28,9 +28,9 @@ import {
 import { createLogger } from '@lingshu/shared';
 import { computeCacheNetSavingsMicros, createModelGatewayObservabilityOps } from './model-gateway-observability.helpers.js';
 import { computeGatewayReadiness } from './model-gateway-bff.helpers.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 
 describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 粘滞 / 漂移就绪度) PG+Redis 集成测试',
@@ -55,10 +55,12 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
     const actorUserId = `usr_gov_${suffix}` as UserId;
     const createdLogIds: string[] = [];
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       dbPool = createDbPool({ connectionString: TEST_DB_URL!, logger });
+      await assertTestPing(await dbPool.ping(), 'PostgreSQL');
       redis = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
+      await assertTestPing(await redis.ping(), 'Redis');
 
       await withPlatformAdminTransaction(dbPool.db, async (tx) => {
         await modelProviderRepository.createPlatform(tx, {
@@ -237,6 +239,7 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
         }
       });
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       try {

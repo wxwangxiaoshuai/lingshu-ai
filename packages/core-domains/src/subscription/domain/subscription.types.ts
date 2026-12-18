@@ -214,8 +214,6 @@ export function extractPlanQuotaOverride(planSnapshot: Record<string, unknown> |
       ? planSnapshot.features.filter((x): x is string => typeof x === 'string')
       : undefined;
   return {
-    maxStores: readNum('maxStores'),
-    maxSubAccounts: readNum('maxSubAccounts'),
     maxDesktopNodes: readNum('maxDesktopNodes'),
     maxSocialAccounts: readNum('maxSocialAccounts'),
     freeStorageGb: readNum('freeStorageGb'),

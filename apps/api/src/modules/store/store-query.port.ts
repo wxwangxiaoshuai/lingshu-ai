@@ -28,13 +28,13 @@ export interface StoreMemberPort {
 
 /** 门店域对外暴露的只读查询端口（供 team 等上游域单向消费） */
 export interface StoreQueryPort {
-  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: unknown): Promise<StoreBasicInfo | null>;
+  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: unknown, protectAssociation?: boolean): Promise<StoreBasicInfo | null>;
   listStoresMap(tenantId: TenantId, tx?: unknown): Promise<Map<StoreId, StoreBasicInfo>>;
 }
 
 export function createStoreQueryPort(storeStore: StoreDataStorePort): StoreQueryPort {
   return {
-    findStoreBasic: (tenantId, storeId, tx) => storeStore.findStoreBasic(tenantId, storeId, tx),
+    findStoreBasic: (tenantId, storeId, tx, protectAssociation) => storeStore.findStoreBasic(tenantId, storeId, tx, protectAssociation),
     listStoresMap: (tenantId, tx) => storeStore.listStoresMap(tenantId, tx),
   };
 }

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createDbPool,
   agentPresets,
@@ -28,9 +28,9 @@ import { createLeadIngestService } from './lead-ingest.service.js';
 import { createLeadManagementService } from './lead-management.service.js';
 import { createLeadSlaSweepService } from './lead-sla-sweep.service.js';
 import type { CreditQueryPort } from '../credit/credit-query.port.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 const describePgRedis = describe;
 
@@ -44,9 +44,10 @@ describePgRedis('944 Lead Pool & Handoff Bus — PG 16 + Redis 7 真机集成测
   const ownerId: UserId = IdFactory.user();
   let ownerCtx: TenantContext;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     // 空库只补本场景的承接员工，清理时按随机主键删除，保留环境已有的官方配置。
     await withPlatformAdminTransaction(dbHandle.db, (tx) =>
       tx.insert(agentPresets).values({
@@ -54,6 +55,7 @@ describePgRedis('944 Lead Pool & Handoff Bus — PG 16 + Redis 7 真机集成测
       }).onConflictDoNothing(),
     );
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
     await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
       await tx.insert(tenants).values({
         id: tenantId,
@@ -99,6 +101,7 @@ describePgRedis('944 Lead Pool & Handoff Bus — PG 16 + Redis 7 真机集成测
       },
     };
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (dbHandle) {

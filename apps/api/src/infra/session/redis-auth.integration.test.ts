@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import { createLogger, IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { createRedisSessionStore } from './session.store.js';
 import { createDevFixedSmsAdapter } from '../sms/sms.port.js';
 import { createRedisSmsService } from '../sms/sms.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testRedisUrl = process.env.TEST_REDIS_URL;
 
@@ -24,11 +24,13 @@ const REDIS_TEST_ENV: ApiEnv = loadEnv({
 describe('Redis 7 真实 Lua 脚本集成测试 (V-02 / P0-1 / P1-2 / P1-3)', () => {
   let redisHandle: RedisHandle;
 
-  beforeAll(() => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ redis: true });
     const logger = createLogger('redis-auth-test', 'silent');
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (redisHandle) await redisHandle.close();

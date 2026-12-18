@@ -61,16 +61,12 @@ export function createPgStoreDataStore(
   }
 
   return {
-    async listStoresWithQuota(tenantId) {
+    async listStores(tenantId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const [{ quota }, rows] = await Promise.all([
-          deps.tenantQuery.getTenantQuota(tenantId, tx),
-          storeRepository.listByTenant(tx, tenantId),
-        ]);
+        const rows = await storeRepository.listByTenant(tx, tenantId);
         const items = await attachMemberCounts(tx, tenantId, rows);
         return {
           items,
-          quota,
           activeStoreCount: items.filter((s) => s.status === 'ACTIVE').length,
         };
       });
@@ -78,17 +74,6 @@ export function createPgStoreDataStore(
 
     async createStoreAtomic(tenantId, input) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const activeCount = await storeRepository.countActive(tx, tenantId);
-        if (activeCount >= quota.maxStores) {
-          throw AppError.quotaExceeded({
-            resource: 'stores',
-            current: activeCount,
-            limit: quota.maxStores,
-            planCode: quota.planCode,
-            message: '已达系统防滥用上限，如需扩容请联系客服',
-          });
-        }
         const created = await storeRepository.create(tx, {
           id: IdFactory.store(),
           tenantId,
@@ -112,8 +97,9 @@ export function createPgStoreDataStore(
 
     async freezeStoreAtomic(tenantId, storeId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const target = await storeRepository.findById(tx, tenantId, storeId);
+        // 串行化冻结与删除，保障企业至少保留一家营业门店。
+        await deps.tenantQuery.lockTenantForStoreLifecycle(tenantId, tx);
+        const target = await storeRepository.findById(tx, tenantId, storeId, 'update');
         if (!target) throw AppError.notFound('目标门店不存在');
         if (target.status === 'FROZEN') {
           const statsMap = await deps.storeMember.countStoreMembersMap(tenantId, tx);
@@ -145,24 +131,13 @@ export function createPgStoreDataStore(
 
     async restoreStoreAtomic(tenantId, storeId) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const { quota } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const target = await storeRepository.findById(tx, tenantId, storeId);
+        const target = await storeRepository.findById(tx, tenantId, storeId, 'update');
         if (!target) throw AppError.notFound('目标门店不存在');
         if (target.status === 'ACTIVE') {
           const statsMap = await deps.storeMember.countStoreMembersMap(tenantId, tx);
           return toStoreEntity(target, statsMap.get(storeId) ?? { active: 0, total: 0 });
         }
 
-        const activeCount = await storeRepository.countActive(tx, tenantId);
-        if (activeCount >= quota.maxStores) {
-          throw AppError.quotaExceeded({
-            resource: 'stores',
-            current: activeCount,
-            limit: quota.maxStores,
-            planCode: quota.planCode,
-            message: '已达系统防滥用上限，如需扩容请联系客服',
-          });
-        }
         const updated = await storeRepository.updateStatus(tx, tenantId, storeId, 'ACTIVE');
         const statsMap = await deps.storeMember.countStoreMembersMap(tenantId, tx);
         return toStoreEntity(updated ?? target, statsMap.get(storeId) ?? { active: 0, total: 0 });
@@ -171,8 +146,9 @@ export function createPgStoreDataStore(
 
     async softDeleteStoreAtomic(tenantId, storeId) {
       await withTenantTransaction(db, tenantId, async (tx) => {
-        await deps.tenantQuery.getTenantQuotaForUpdate(tenantId, tx);
-        const target = await storeRepository.findById(tx, tenantId, storeId);
+        // 串行化冻结与删除，保障企业至少保留一家营业门店。
+        await deps.tenantQuery.lockTenantForStoreLifecycle(tenantId, tx);
+        const target = await storeRepository.findById(tx, tenantId, storeId, 'update');
         if (!target) throw AppError.notFound('目标门店不存在');
         if (target.status === 'ACTIVE' && (await storeRepository.countActive(tx, tenantId)) <= 1) {
           throw AppError.conflict('企业至少需保留 1 家营业中门店，无法执行此操作。', 'LAST_ACTIVE_STORE_PROTECTED');
@@ -193,9 +169,10 @@ export function createPgStoreDataStore(
       });
     },
 
-    async findStoreBasic(tenantId, storeId, tx) {
+    async findStoreBasic(tenantId, storeId, tx, protectAssociation) {
       const exec = async (curTx: TenantTx) => {
-        const row = await storeRepository.findById(curTx, tenantId, storeId);
+        // 成员归属写入与门店冻结/删除互斥；同一门店的多笔审批可同时持有共享行锁。
+        const row = await storeRepository.findById(curTx, tenantId, storeId, protectAssociation ? 'share' : undefined);
         if (!row) return null;
         return { id: row.id as StoreId, tenantId: row.tenantId as TenantId, name: row.name, status: row.status };
       };

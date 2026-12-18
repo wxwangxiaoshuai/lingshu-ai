@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   agentThreadRepository,
   agentSessionRepository,
@@ -25,9 +25,9 @@ import {
   isToolA2uiResultMarker,
 } from '@lingshu/agent-runtime';
 import { assembleWorkerSystemPacks } from './index.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const describePg = describe;
 
 describePg('AI 总管家系统能力包与规划白板真机 PG 集成验证', () => {
@@ -60,12 +60,13 @@ describePg('AI 总管家系统能力包与规划白板真机 PG 集成验证', (
     role: 'store_operator',
   };
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     dbHandle = createDbPool({
       connectionString: TEST_DB_URL!,
       logger: createLogger('test-948-pg'),
     });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
 
     await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
       await agentSessionRepository.create(tx, tenantId, {
@@ -103,6 +104,7 @@ describePg('AI 总管家系统能力包与规划白板真机 PG 集成验证', (
       });
     });
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     if (!dbHandle) return;

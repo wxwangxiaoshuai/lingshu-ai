@@ -1,5 +1,4 @@
-import type { ResolvedTenantQuota } from '@lingshu/billing';
-import type { PlanCode, StoreId, StoreStatus, TenantId, UserId } from '@lingshu/shared';
+import type { StoreId, StoreStatus, TenantId, UserId } from '@lingshu/shared';
 
 export interface StoreManageEntity {
   readonly id: StoreId;
@@ -13,9 +12,8 @@ export interface StoreManageEntity {
   readonly createdAt: Date;
 }
 
-export interface StoreListWithQuotaResult {
+export interface StoreListResult {
   readonly items: readonly StoreManageEntity[];
-  readonly quota: ResolvedTenantQuota;
   readonly activeStoreCount: number;
 }
 
@@ -36,13 +34,6 @@ export interface StoreManageItemDto {
   readonly createdAt: string;
 }
 
-export interface StoreQuotaSummaryDto {
-  readonly activeCount: number;
-  readonly maxStores: number;
-  readonly planCode: PlanCode;
-  readonly planName: string;
-}
-
 export interface StoreBasicInfo {
   readonly id: StoreId;
   readonly tenantId: TenantId;
@@ -51,7 +42,7 @@ export interface StoreBasicInfo {
 }
 
 export interface StoreDataStorePort {
-  listStoresWithQuota(tenantId: TenantId): Promise<StoreListWithQuotaResult>;
+  listStores(tenantId: TenantId): Promise<StoreListResult>;
   createStoreAtomic(
     tenantId: TenantId,
     input: { name: string; city?: string; address?: string },
@@ -64,6 +55,6 @@ export interface StoreDataStorePort {
   freezeStoreAtomic(tenantId: TenantId, storeId: StoreId): Promise<FreezeStoreAtomicResult>;
   restoreStoreAtomic(tenantId: TenantId, storeId: StoreId): Promise<StoreManageEntity>;
   softDeleteStoreAtomic(tenantId: TenantId, storeId: StoreId): Promise<void>;
-  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: unknown): Promise<StoreBasicInfo | null>;
+  findStoreBasic(tenantId: TenantId, storeId: StoreId, tx?: unknown, protectAssociation?: boolean): Promise<StoreBasicInfo | null>;
   listStoresMap(tenantId: TenantId, tx?: unknown): Promise<Map<StoreId, StoreBasicInfo>>;
 }

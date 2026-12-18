@@ -1,6 +1,7 @@
 import type { RedisHandle } from '@lingshu/redis';
 import {
   RedisKeys,
+  removeOrgPlanLimits,
   type CatalogSkuEntity,
   type Logger,
   type PricingMeterEntity,
@@ -13,6 +14,7 @@ export const CATALOG_PRICING_CACHE_TTL_SECONDS = 300;
 function hydrateSku(raw: CatalogSkuEntity): CatalogSkuEntity {
   return {
     ...raw,
+    payload: removeOrgPlanLimits(raw.payload ?? {}),
     createdAt: new Date(raw.createdAt),
     updatedAt: new Date(raw.updatedAt),
   };

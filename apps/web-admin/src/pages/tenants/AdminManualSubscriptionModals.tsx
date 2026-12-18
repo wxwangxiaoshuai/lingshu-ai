@@ -48,7 +48,6 @@ function extractBaselineFromSku(sku: CatalogSkuEntity | null): CustomEntitlement
     creditPackDiscountBps: typeof p.creditPackDiscountBps === 'number' ? p.creditPackDiscountBps : 10000,
     carryoverRateBps: typeof p.carryoverRateBps === 'number' ? p.carryoverRateBps : 5000,
     enabledAgents: agents,
-    maxStores: typeof p.maxStores === 'number' ? p.maxStores : 50,
     maxDesktopNodes: typeof p.maxDesktopNodes === 'number' ? p.maxDesktopNodes : 20,
     maxSocialAccounts: typeof p.maxSocialAccounts === 'number' ? p.maxSocialAccounts : 100,
   };
@@ -286,18 +285,6 @@ export function AdminManualActivateModal(props: AdminManualActivateModalProps) {
                     type="number"
                     value={String(overrideForm.carryoverRateBps ?? '')}
                     onChange={(e) => setOverrideForm((prev) => ({ ...prev, carryoverRateBps: Number(e.target.value) || 0 }))}
-                  />
-                )}
-              </FormField>
-              <FormField label="防滥用软上限：门店数" id="ma-max-stores">
-                {(c) => (
-                  <TextInput
-                    {...c}
-                    name="maxStores"
-                    autoComplete="off"
-                    type="number"
-                    value={String(overrideForm.maxStores ?? '')}
-                    onChange={(e) => setOverrideForm((prev) => ({ ...prev, maxStores: Number(e.target.value) || 1 }))}
                   />
                 )}
               </FormField>

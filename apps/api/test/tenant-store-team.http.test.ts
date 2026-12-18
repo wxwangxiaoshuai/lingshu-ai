@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
-import { buildTestApp as buildApp, closeTestApp } from './fixtures/build-test-app.js';
+import { createTestAppFixture } from './fixtures/build-test-app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { createInMemoryDatabaseState, setInMemoryTenantStatus } from './fixtures/in-memory-db.js';
 import { generateReadableInitialPassword, hashPassword } from '../src/infra/security/password.js';
 import type { SmsNotificationPayload, SmsProviderPort } from '../src/infra/sms/sms.port.js';
 import { createInMemoryAuthDataStore } from './fixtures/stores/auth.in-memory.store.js';
+
+const { buildApp, closeApp: closeTestApp, closeRemaining } = createTestAppFixture();
+afterEach(closeRemaining);
 
 const TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
@@ -51,12 +54,12 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     }
   });
 
-  it('AC-01 ~ AC-04 & P0-1：门店配额强校验、最后活跃门店保护、冻结强踢绑定员工并拦登录、默认总店删除与回退', async () => {
+  it('AC-01 ~ AC-04 & P0-1：门店不限量、最后活跃门店保护、冻结强踢绑定员工并拦登录、默认总店删除与回退', async () => {
     const memState = createInMemoryDatabaseState();
     const smsSpy = createSpySmsProvider();
     const app = await buildApp({ env: TEST_ENV, inMemoryDb: memState, smsProvider: smsSpy.provider });
 
-    // 1. 自助注册默认写入 TRIAL（maxStores=1）
+    // 1. 自助注册默认写入 TRIAL
     await app.inject({ method: 'POST', url: '/api/v1/merchant/auth/sms/send', payload: { mobile: '13810000001', scene: 'register' } });
     const reg = await app.inject({
       method: 'POST',
@@ -75,12 +78,12 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     const tenantId = reg.json().data.tenant.id as TenantId;
     const hqStoreId = reg.json().data.stores[0].id as StoreId;
 
-    // 2. 查询门店列表返回 { items, quota }，且总店 isPrimary=true
+    // 2. 查询门店列表返回 { items, activeCount }，且总店 isPrimary=true
     const list1 = await app.inject({ method: 'GET', url: '/api/v1/merchant/stores', headers: { cookie: ownerCookie } });
     expect(list1.statusCode).toBe(200);
     expect(list1.json().data.items).toHaveLength(1);
     expect(list1.json().data.items[0].isPrimary).toBe(true);
-    expect(list1.json().data.quota).toMatchObject({ activeCount: 1, maxStores: 3, planCode: 'TRIAL' });
+    expect(list1.json().data.activeCount).toBe(1);
 
     // 3. AC-03：仅 1 家活跃门店时禁止冻结与删除
     const freezeLast = await app.inject({
@@ -99,8 +102,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(deleteLast.statusCode).toBe(409);
     expect(deleteLast.json().error.code).toBe('LAST_ACTIVE_STORE_PROTECTED');
 
-    // 4. AC-02：升级配额至 maxStores=2 并新建分店 S2，并发新建第 3 家应拦截 403 QUOTA_EXCEEDED
-    memState.tenants.get(tenantId)!.entitlementsSnapshot = { planCode: 'PRO', maxStores: 2, maxSubAccounts: 5 };
+    // 4. 体验企业可直接新建多个门店，不受套餐数量限制。
     const createS2 = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',
@@ -116,11 +118,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
       headers: { cookie: ownerCookie },
       payload: { name: '灵枢火锅（滨江店）' },
     });
-    expect(createS3.statusCode).toBe(403);
-    expect(createS3.json().error.code).toBe('QUOTA_EXCEEDED');
-    expect(createS3.json().error.action).toBeUndefined();
-    expect(createS3.json().error.message).toBe('已达系统防滥用上限，如需扩容请联系客服');
-    expect(createS3.json().error.meta).toMatchObject({ resource: 'stores', current: 2, limit: 2 });
+    expect(createS3.statusCode).toBe(201);
 
     // 5. AC-04：给 S2 建店长 U2 并登录 -> 冻结 S2 -> U2 旧会话立即 401 且重登被 403 STORE_FROZEN 拦截
     const createStaff = await app.inject({
@@ -212,7 +210,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     await closeTestApp(app);
   });
 
-  it('AC-05 & AC-06 & AC-07 & AC-12 ~ AC-14：直接建号/治理、邀请链接/公开申请/审批并发防超发与越权拦截', async () => {
+  it('AC-05 & AC-06 & AC-07 & AC-12 ~ AC-14：直接建号/治理、邀请链接/公开申请/审批并发防重复与越权拦截', async () => {
     const memState = createInMemoryDatabaseState();
     const smsSpy = createSpySmsProvider();
     const app = await buildApp({ env: TEST_ENV, inMemoryDb: memState, smsProvider: smsSpy.provider });
@@ -514,7 +512,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     await closeTestApp(app);
   });
 
-  it('P1-2 & AC-07 & AC-13 & AC-14：冻结总店上下文回退、重复加入申请 409、并发审批防超发与跨租户隔离', async () => {
+  it('P1-2 & AC-07 & AC-13 & AC-14：冻结总店上下文回退、重复加入申请 409、并发审批防重复与跨租户隔离', async () => {
     const memState = createInMemoryDatabaseState();
     const smsSpy = createSpySmsProvider();
     // 跳过 60s 冷却以便在同一测试中直接验证 409 JOIN_REQUEST_DUPLICATE
@@ -572,9 +570,9 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     const cookieB = extractCookieHeader(regB.headers['set-cookie']);
     const hqBId = regB.json().data.stores[0].id as StoreId;
 
-    // 1. P1-2：租户 A 升级门店上限至 2，新建分店 S2 并冻结默认总店 hqAId；
+    // 1. P1-2：租户 A 新建分店 S2 并冻结默认总店 hqAId；
     //    随后不带 X-Store-Id 访问非 loadStores 的 GET /api/v1/merchant/stores，断言 tenantContext.storeId 回退为 s2AId
-    memState.tenants.get(tenantAId)!.entitlementsSnapshot = { planCode: 'PRO', maxStores: 2, maxSubAccounts: 1 };
+    memState.tenants.get(tenantAId)!.entitlementsSnapshot = { planCode: 'PRO' };
     const createS2A = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/stores',

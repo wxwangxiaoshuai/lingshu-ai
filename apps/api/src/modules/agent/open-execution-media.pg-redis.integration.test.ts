@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_HANDS_BIZ_TYPE } from '@lingshu/agent-runtime';
 import {
   agentEventRepository,
@@ -34,7 +34,7 @@ import {
 import { createAgentHitlService } from './agent-hitl.service.js';
 import { createAgentMediaCancelService } from './agent-media-cancel.service.js';
 import { createAgentSessionSnapshotService } from './agent-session-snapshot.service.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -48,7 +48,6 @@ function makeCtx(tenantId: TenantId, userId: UserId): TenantContext {
     traceId: IdFactory.trace(),
     entitlements: {
       planCode: 'PRO',
-      maxStores: 10,
       maxMembers: 20,
       maxMonthlyCredits: 5000,
     },
@@ -64,11 +63,14 @@ describe('open-execution media real PG + Redis integration (repos, cancel, snaps
     const userA: UserId = IdFactory.user();
     const userB: UserId = IdFactory.user();
 
-    beforeAll(() => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
       dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redis = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      await assertTestPing(await redis.ping(), 'Redis');
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       const client = await dbHandle.pool.connect();

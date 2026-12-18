@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLogger, IdFactory } from '@lingshu/shared';
-import { assertTestPing, requireTestEnv } from '@lingshu/shared/test-env';
+import { assertTestPing, requireTestEnv, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 import { createRedisClient, type RedisHandle } from './client.js';
 import { createRedisLock, resolveLockKey } from './lock.js';
 import { createTestRun } from './test-run.js';
@@ -8,12 +8,13 @@ import { createTestRun } from './test-run.js';
 describe('真实 Redis 分布式锁', () => {
   let redisHandle: RedisHandle;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     const env = requireTestEnv({ redis: true });
     const logger = createLogger('redis-lock-it', 'silent');
     redisHandle = createRedisClient({ url: env.redisUrl!, purpose: 'general', logger });
     await assertTestPing(await redisHandle.ping(), 'Redis');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await redisHandle?.close();

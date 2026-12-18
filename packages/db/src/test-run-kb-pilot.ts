@@ -1,4 +1,7 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { isTestRunMarked } from '@lingshu/shared/test-env';
+import { PLATFORM_TENANT_ID } from '@lingshu/shared';
+import { knowledgeBases } from './schema/kb.js';
 import type { PlatformTx } from './client.js';
 
 const TENANT_CHILD_TABLES = [
@@ -30,4 +33,19 @@ export async function deleteKbPilotPlatformKb(tx: PlatformTx, kbId: string): Pro
 
 export async function deleteKbPilotUserAudit(tx: PlatformTx, userId: string): Promise<void> {
   await tx.execute(sql`delete from audit_logs where actor_user_id = ${userId}`);
+}
+
+/** 仅回收本次验证主动创建的哨兵。 */
+export async function deleteKbPilotSentinel(tx: PlatformTx, tenantId: string, name: string): Promise<void> {
+  await tx.execute(sql`delete from tenants where id = ${tenantId} and name = ${name}`);
+}
+
+/** 平台库由带标记的测试管理员创建，按创建人和库名双重标记回收。 */
+export async function deleteMarkedKbPilotUserChildren(tx: PlatformTx, userId: string, runId: string): Promise<void> {
+  const rows = await tx.select({ id: knowledgeBases.id, name: knowledgeBases.name })
+    .from(knowledgeBases).where(and(eq(knowledgeBases.tenantId, PLATFORM_TENANT_ID), eq(knowledgeBases.createdBy, userId)));
+  for (const row of rows) {
+    if (isTestRunMarked(row.name, runId)) await deleteKbPilotPlatformKb(tx, row.id);
+  }
+  await deleteKbPilotUserAudit(tx, userId);
 }

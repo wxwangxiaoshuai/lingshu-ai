@@ -1,5 +1,5 @@
 import { cleanupStaleVectors } from './services/kb-vector-cleanup.js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
   createLogger,
@@ -53,9 +53,9 @@ import {
   getPdfPageCount,
   KbIngestConcurrencyLimitedError,
 } from './index.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL;
+const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 const SHOULD_RUN = Boolean(TEST_DB_URL && TEST_REDIS_URL);
 
@@ -264,11 +264,14 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
     },
   } as unknown as ModelRuntimeClient;
 
-  beforeAll(async () => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, applicationName: 'kb-976-test' });
+    await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
+    await assertTestPing(await redisHandle.ping(), 'Redis');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     // 铁律 3：彻底清理测试产生的全部 PG 行与 Redis Key，零残留

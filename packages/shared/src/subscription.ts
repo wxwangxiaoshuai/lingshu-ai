@@ -126,8 +126,6 @@ export const CustomEntitlementsOverrideSchema = z.object({
   creditPackDiscountBps: z.number().int().min(1_000).max(10_000).optional(),
   carryoverRateBps: z.number().int().min(0).max(10_000).optional(),
   enabledAgents: z.array(z.string().trim().min(1).max(64)).min(1).max(64).optional(),
-  maxStores: z.number().int().min(1).max(100_000).optional(),
-  maxSubAccounts: z.number().int().min(1).max(100_000).optional(),
   maxDesktopNodes: z.number().int().min(1).max(100_000).optional(),
   maxSocialAccounts: z.number().int().min(1).max(100_000).optional(),
 });

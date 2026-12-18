@@ -6,7 +6,6 @@
   "apps/api/src/modules/subscription/subscription-refund.service.ts|T3|pgTx|TenantTx:tx": 1,
   "apps/api/src/modules/team/team-member.store.ts|T3|createPgTeamMemberStore|TenantTx:tx": 3,
   "apps/api/src/modules/team/team-member.store.ts|T3|countStoreMembersMap|TenantTx:tx": 1,
-  "apps/api/src/modules/tenant/tenant.store.ts|T3|readQuota|TenantTx:tx": 1,
   "apps/api/test/api.http.test.ts|S2|memState|createInMemoryDatabaseState": 2,
   "apps/api/test/api.http.test.ts|S2|dataStore|createInMemoryAuthDataStore": 2,
   "apps/api/test/api.http.test.ts|S2|sessionStore|createInMemorySessionStore": 2,
@@ -51,9 +50,8 @@
   "packages/core-domains/src/org/store.store.ts|T3|listStoresMap|TenantTx:tx": 1,
   "packages/core-domains/src/org/team-member.store.ts|T3|createPgTeamMemberStore|TenantTx:tx": 3,
   "packages/core-domains/src/org/team-member.store.ts|T3|countStoreMembersMap|TenantTx:tx": 1,
-  "packages/core-domains/src/org/tenant-query.port.ts|T3|readQuota|TenantTx:existingTx": 1,
   "packages/core-domains/src/subscription/plan-refund-hooks.ts|T3|tx|TenantTx:ctx.tx": 1,
   "packages/core-domains/src/subscription/plan-refund-hooks.ts|T3|pgTx|TenantTx:tx": 1,
   "packages/core-domains/src/subscription/plan-refund-hooks.ts|T3|onOrderRefundFailed|TenantTx:tx": 1,
-  "packages/core-domains/src/subscription/subscription-fulfillment.service.ts|T3|onOrderPaid|TenantTx:tx": 1,
+  "packages/core-domains/src/subscription/subscription-fulfillment.service.ts|T3|onOrderPaid|TenantTx:tx": 1
 }

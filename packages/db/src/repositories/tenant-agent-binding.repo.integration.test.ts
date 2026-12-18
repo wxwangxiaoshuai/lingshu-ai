@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   IdFactory,
   PLATFORM_TENANT_ID,
@@ -16,7 +16,7 @@ import { agentSkillRepository } from './agent-skill.repo.js';
 import { kbRepository } from './kb.repository.js';
 import { tenantAgentBindingRepository } from './tenant-agent-binding.repo.js';
 import { seedOfficialAgentCapabilities } from '../seeds/agent-presets.seed.js';
-import { requireTestEnv } from '@lingshu/shared/test-env';
+import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const describeDb = describe;
@@ -32,10 +32,12 @@ describeDb('tenantAgentBindingRepository & 0036 PG integration', () => {
   const createdPresetCodes: string[] = [];
   const createdSkillIds: string[] = [];
 
-  beforeAll(() => {
+  const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true });
     handle = createDbPool({ connectionString: TEST_DB_URL!, logger });
+    await assertTestPing(await handle.ping(), 'PostgreSQL');
   });
+  beforeEach(ensureSuiteReady);
 
   afterAll(async () => {
     await withPlatformAdminTransaction(handle.db, async (tx) => {

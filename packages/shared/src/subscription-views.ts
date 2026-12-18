@@ -95,8 +95,6 @@ export interface MerchantSubscriptionViewDto {
     readonly hasEverSubscribedFormal: boolean;
   };
   readonly quota: {
-    readonly maxStores: number;
-    readonly maxSubAccounts: number;
     readonly maxDesktopNodes: number;
     readonly maxSocialAccounts: number;
     readonly freeStorageGb: number;

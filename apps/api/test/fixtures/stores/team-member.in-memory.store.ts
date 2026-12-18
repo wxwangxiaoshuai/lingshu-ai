@@ -44,7 +44,7 @@ export function createInMemoryTeamMemberStore(
   }
 
   return {
-    async listMembersWithQuota(tenantId, filter) {
+    async listMembers(tenantId, filter) {
       const storeMap = await deps.storeQuery.listStoresMap(tenantId);
       const all: TeamMemberEntity[] = [...state.users.values()]
         .filter((u) => u.tenantId === tenantId)
@@ -74,7 +74,7 @@ export function createInMemoryTeamMemberStore(
     },
 
     async createSubAccountAtomic(tenantId, input) {
-      const { tenantName } = await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
+      const tenantName = await deps.tenantQuery.getTenantName(tenantId);
       const st = await deps.storeQuery.findStoreBasic(tenantId, input.storeId);
       if (!st || st.status !== 'ACTIVE') {
         throw AppError.validation({ storeId: ['请选择本企业下营业中的门店'] });
@@ -134,7 +134,7 @@ export function createInMemoryTeamMemberStore(
     },
 
     async enableSubAccountAtomic(tenantId, userId) {
-      await deps.tenantQuery.getTenantQuotaForUpdate(tenantId);
+
       const existing = state.users.get(userId);
       if (!existing || existing.tenantId !== tenantId) throw AppError.notFound('目标成员不存在');
       if (existing.role === 'tenant_owner' || existing.role === 'platform_admin') {

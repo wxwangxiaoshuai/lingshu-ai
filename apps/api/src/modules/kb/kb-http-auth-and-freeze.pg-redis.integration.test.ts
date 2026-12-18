@@ -1,21 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
-  authRepository,
   createDbPool,
   storeRepository,
   tenantRepository,
   tenants,
+  stores,
+  users,
   userRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
 import {
-  deleteKbPilotPlatformKb,
+  deleteKbPilotSentinel,
   deleteKbPilotTenantChildren,
-  deleteKbPilotUserAudit,
+  deleteMarkedKbPilotUserChildren,
   reclaimMarkedRows,
 } from '@lingshu/db/test-run';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
@@ -25,11 +26,14 @@ import {
   requireTestEnv,
   requiredDatabaseUrl,
   testRunMarker,
+  runSuiteSetupOnce
 } from '@lingshu/shared/test-env';
 import {
   createLogger,
   IdFactory,
+  RedisKeys,
   type KbId,
+  PLATFORM_TENANT_ID,
   type StoreId,
   type TenantId,
   type UserId,
@@ -37,10 +41,25 @@ import {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
+import { createTrackingRedis } from '../../../test/fixtures/tracking-redis.js';
 
 function extractCookie(setCookie: string | string[] | undefined): string {
   const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
   return first ? (first.split(';')[0] ?? '') : '';
+}
+
+/** 只按字面开头收集，不把前缀交给 Redis 通配。 */
+async function literalKeysStartingWith(redis: RedisHandle['client'], prefix: string): Promise<string[]> {
+  const found: string[] = [];
+  let cursor = '0';
+  do {
+    const [next, keys] = await redis.scan(cursor, 'COUNT', 200);
+    cursor = next;
+    for (const key of keys) {
+      if (key.startsWith(prefix)) found.push(key);
+    }
+  } while (cursor !== '0');
+  return found;
 }
 
 describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态双层门禁真机验收 (AC-08 / AC-10)', () => {
@@ -52,12 +71,14 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
     const suffix = Date.now().toString(36).slice(-5);
     let bullmqPrefix = '';
     const createdTenantIds: TenantId[] = [];
-    const createdPlatformKbIds: KbId[] = [];
-    let adminUserId: UserId | null = null;
+    const createdUserIds: string[] = [];
+    const expectedSessionKeys: string[] = [];
+    const trackedKeys = new Set<string>();
+    let businessCompleted = false;
     let sentinelTenantId = '';
     let sentinelKey = '';
 
-    beforeAll(async () => {
+    const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const live = requireTestEnv({ database: true, redis: true });
       const logger = createLogger('kb-http-it', 'silent');
       dbHandle = createDbPool({
@@ -72,15 +93,12 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
         logger,
         reclaimMarkedPg: async (input) => {
           await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
-            for (const kbId of createdPlatformKbIds) {
-              await deleteKbPilotPlatformKb(tx, kbId);
-            }
             await reclaimMarkedRows(tx, {
               runId: input.runId,
               tenantIds: input.tenantIds,
               userIds: input.userIds,
               deleteTenantChildren: deleteKbPilotTenantChildren,
-              deleteUserChildren: deleteKbPilotUserAudit,
+              deleteUserChildren: (userTx, userId) => deleteMarkedKbPilotUserChildren(userTx, userId, input.runId),
             });
           });
         },
@@ -116,10 +134,22 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
       app = await buildApp({
         env,
         db: dbHandle,
-        redis: redisHandle,
+        redis: {
+          ...redisHandle,
+          client: createTrackingRedis(redisHandle.client, async (key) => {
+            const owned = createdTenantIds.some(id => key.startsWith(`ls:${id}:`))
+              || key.startsWith('ls:sys:session:')
+              || createdUserIds.some(id => key.startsWith('ls:sys:user_sessions:') && key.endsWith(`:${id}`));
+            if (owned) {
+              await run.trackRedisKey(key);
+              trackedKeys.add(key);
+            }
+          }),
+        },
         bullmqPrefix,
       });
     });
+    beforeEach(ensureSuiteReady);
 
     afterAll(async () => {
       try {
@@ -140,12 +170,27 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
           });
           expect(created).toHaveLength(0);
         }
-        if (redisHandle && sentinelKey) expect(await redisHandle.client.get(sentinelKey)).toBe('1');
+        if (redisHandle && sentinelKey) {
+          expect(await redisHandle.client.get(sentinelKey)).toBe('1');
+          if (businessCompleted) {
+            // 登录一定会写会话索引。空登记不能当成「没有键」而跳过删除检查。
+            expect(createdUserIds.length).toBeGreaterThan(0);
+            expect(expectedSessionKeys).toHaveLength(createdUserIds.length);
+            for (const key of expectedSessionKeys) expect(trackedKeys.has(key)).toBe(true);
+            expect(await redisHandle.client.exists(...trackedKeys)).toBe(0);
+            expect(await literalKeysStartingWith(redisHandle.client, bullmqPrefix)).toEqual([]);
+            for (const tenantId of createdTenantIds) {
+              expect(await literalKeysStartingWith(redisHandle.client, `ls:${tenantId}:`)).toEqual([]);
+            }
+          } else if (trackedKeys.size > 0) {
+            expect(await redisHandle.client.exists(...trackedKeys)).toBe(0);
+          }
+        }
       } finally {
         if (dbHandle && sentinelTenantId) {
           await withPlatformAdminTransaction(dbHandle.db, (tx) =>
-            tx.delete(tenants).where(eq(tenants.id, sentinelTenantId)),
-          ).catch(() => undefined);
+            deleteKbPilotSentinel(tx, sentinelTenantId, `哨兵企业_${suffix}`),
+          );
         }
         if (redisHandle && sentinelKey) await redisHandle.client.del(sentinelKey).catch(() => undefined);
         await dbHandle?.close();
@@ -162,18 +207,20 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
       const adminMobile = `138${ts4}1009`;
 
       // 1. 注册商家租户 + 创建第二门店 + 店长/运营子账号 + 平台管理员
-      const reg = await authRepository.registerMerchantAtomic(dbHandle.db, {
-        mobile: ownerMobile,
-        passwordHash,
-        companyName: `${marker}知识库HTTP测试企业_${suffix}`,
-        displayName: `${marker}测试老板`,
-        industry: 'beauty_health',
-      });
-      const tenantId = reg.tenant.id as TenantId;
-      const store1Id = reg.store.id as StoreId;
+      const tenantId = IdFactory.tenant();
+      const store1Id = IdFactory.store();
+      const ownerId = IdFactory.user();
       createdTenantIds.push(tenantId);
+      createdUserIds.push(ownerId);
+      expectedSessionKeys.push(RedisKeys.userSessions('merchant', ownerId as UserId));
       await run.trackTenant(tenantId);
-      await run.trackUser(reg.user.id);
+      await run.trackUser(ownerId);
+      await withPlatformAdminTransaction(dbHandle.db, async tx => {
+        await tx.insert(tenants).values({ id: tenantId, name: `${marker}知识库HTTP测试企业_${suffix}`, industry: 'beauty_health' });
+        await tx.insert(stores).values({ id: store1Id, tenantId, name: '总店' });
+        await tx.insert(users).values({ id: ownerId, tenantId, storeId: store1Id, mobile: ownerMobile,
+          passwordHash, displayName: `${marker}测试老板`, role: 'tenant_owner' });
+      });
 
       const store2 = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
         storeRepository.create(tx, {
@@ -186,6 +233,11 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
 
       const storeManagerId = IdFactory.user();
       const operatorId = IdFactory.user();
+      createdUserIds.push(storeManagerId, operatorId);
+      expectedSessionKeys.push(
+        RedisKeys.userSessions('merchant', storeManagerId as UserId),
+        RedisKeys.userSessions('merchant', operatorId as UserId),
+      );
       await run.trackUser(storeManagerId);
       await run.trackUser(operatorId);
       await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
@@ -209,13 +261,16 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
         });
       });
 
-      const adminUser = await authRepository.upsertPlatformAdmin(dbHandle.db, {
-        mobile: adminMobile,
-        passwordHash,
-        displayName: `${marker}KB平台管理员`,
-      });
-      adminUserId = adminUser.id as UserId;
+      const adminUserId = IdFactory.user();
+      createdUserIds.push(adminUserId);
+      expectedSessionKeys.push(RedisKeys.userSessions('admin', adminUserId as UserId));
       await run.trackUser(adminUserId);
+      await withPlatformAdminTransaction(dbHandle.db, async tx => {
+        await tx.insert(tenants).values({ id: PLATFORM_TENANT_ID, name: '灵枢 AI 平台管理中心',
+          industry: 'b2b_service', status: 'ACTIVE' }).onConflictDoNothing();
+        await tx.insert(users).values({ id: adminUserId, tenantId: PLATFORM_TENANT_ID, mobile: adminMobile,
+          passwordHash, displayName: `${marker}KB平台管理员`, role: 'platform_admin' });
+      });
 
       // 登录四个角色获取会话 Cookie
       const login = async (url: string, mobile: string) => {
@@ -233,11 +288,10 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
         method: 'POST',
         url: '/api/v1/admin/kb/platform',
         headers: { cookie: adminCookie },
-        payload: { name: '平台美业官方话术库', icon: 'faq' },
+        payload: { name: `${marker}平台美业官方话术库`, icon: 'faq' },
       });
       expect(createPlatformRes.statusCode).toBe(201);
       const platformKbId = createPlatformRes.json().data.id as KbId;
-      createdPlatformKbIds.push(platformKbId);
       expect(createPlatformRes.json().data.icon).toBe('faq');
       const pixels = 'rgba48:' + Buffer.alloc(48 * 48 * 4, 128).toString('base64');
 
@@ -429,5 +483,6 @@ describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态�
         payload: { name: '宽限期允许建库', scope: 'TENANT_GLOBAL' },
       });
       expect(graceCreate.statusCode).toBe(201);
+      businessCompleted = true;
     });
 });

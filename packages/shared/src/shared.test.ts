@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiResult,
   AppError,
+  CatalogSkuPayloadSchema,
   assertPermission,
   CosPaths,
   CREDIT_ACCOUNT_STATUSES,
@@ -325,4 +326,8 @@ describe('@lingshu/shared 基础协议与静态工厂', () => {
     expect(SubscriptionCreditScheduleIdSchema.parse(schedId)).toBe(schedId);
     expect(SubscriptionRefundRecordIdSchema.parse(refRecId)).toBe(refRecId);
   });
+});
+
+it('旧组织套餐上限字段从目录契约删除，保留有效权益与扩展属性', () => {
+  expect(CatalogSkuPayloadSchema.parse({ maxStores: 3, maxSubAccounts: 10, maxDesktopNodes: 20, freeStorageGb: 20, extraFeature: true })).toEqual({ maxDesktopNodes: 20, freeStorageGb: 20, extraFeature: true });
 });

@@ -333,20 +333,17 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   const storeService = createStoreService({
     storeStore,
     sessionStore: authSessionStore,
-    lock: redisLock,
     logger,
   });
   const teamService = createTeamService({
     teamStore,
     sessionStore: authSessionStore,
     smsProvider,
-    lock: redisLock,
     logger,
   });
   const inviteService = createInviteService({
     teamStore,
     smsProvider,
-    lock: redisLock,
     logger,
   });
 

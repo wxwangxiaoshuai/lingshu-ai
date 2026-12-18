@@ -24,8 +24,6 @@ export const DEFAULT_CATALOG_SKUS: readonly CreateCatalogSkuInput[] = [
     basePriceMicros: PLAN_CATALOG.TRIAL.monthlyPriceMicros,
     cycleDiscounts: {},
     payload: {
-      maxStores: PLAN_CATALOG.TRIAL.maxStores,
-      maxSubAccounts: PLAN_CATALOG.TRIAL.maxSubAccounts,
       maxDesktopNodes: PLAN_CATALOG.TRIAL.maxDesktopNodes,
       maxSocialAccounts: PLAN_CATALOG.TRIAL.maxSocialAccounts,
       freeStorageGb: PLAN_CATALOG.TRIAL.freeStorageGb,
@@ -63,8 +61,6 @@ export const DEFAULT_CATALOG_SKUS: readonly CreateCatalogSkuInput[] = [
       yearlyBonusMonths: 1,
     },
     payload: {
-      maxStores: PLAN_CATALOG.LITE.maxStores,
-      maxSubAccounts: PLAN_CATALOG.LITE.maxSubAccounts,
       maxDesktopNodes: PLAN_CATALOG.LITE.maxDesktopNodes,
       maxSocialAccounts: PLAN_CATALOG.LITE.maxSocialAccounts,
       freeStorageGb: PLAN_CATALOG.LITE.freeStorageGb,
@@ -92,8 +88,6 @@ export const DEFAULT_CATALOG_SKUS: readonly CreateCatalogSkuInput[] = [
     basePriceMicros: PLAN_CATALOG.PRO.monthlyPriceMicros,
     cycleDiscounts: { quarterlyDiscountBps: 9_000, yearlyDiscountBps: 8_000, yearlyBonusMonths: 1 },
     payload: {
-      maxStores: PLAN_CATALOG.PRO.maxStores,
-      maxSubAccounts: PLAN_CATALOG.PRO.maxSubAccounts,
       maxDesktopNodes: PLAN_CATALOG.PRO.maxDesktopNodes,
       maxSocialAccounts: PLAN_CATALOG.PRO.maxSocialAccounts,
       freeStorageGb: PLAN_CATALOG.PRO.freeStorageGb,
@@ -122,8 +116,6 @@ export const DEFAULT_CATALOG_SKUS: readonly CreateCatalogSkuInput[] = [
     basePriceMicros: PLAN_CATALOG.ENTERPRISE.monthlyPriceMicros,
     cycleDiscounts: { quarterlyDiscountBps: 9_000, yearlyDiscountBps: 8_000, yearlyBonusMonths: 1 },
     payload: {
-      maxStores: PLAN_CATALOG.ENTERPRISE.maxStores,
-      maxSubAccounts: PLAN_CATALOG.ENTERPRISE.maxSubAccounts,
       maxDesktopNodes: PLAN_CATALOG.ENTERPRISE.maxDesktopNodes,
       maxSocialAccounts: PLAN_CATALOG.ENTERPRISE.maxSocialAccounts,
       freeStorageGb: PLAN_CATALOG.ENTERPRISE.freeStorageGb,
