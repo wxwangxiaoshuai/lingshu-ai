@@ -225,6 +225,14 @@ import {
 import type { ProactiveRoutineRevocationPort } from '@lingshu/core-domains/org';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutineRoutes } from './modules/agent/merchant-agent-routine.routes.js';
+import { registerMerchantLeadRoutes } from './modules/lead/merchant-lead.routes.js';
+import {
+  createLeadAttributionQueryService,
+  createLeadDomainEventBus,
+  createLeadHandoffBusService,
+  createLeadIngestService,
+  createLeadManagementService,
+} from '@lingshu/core-domains/lead';
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
 import { registerMerchantAgentTurnRoutes } from './modules/agent/merchant-agent-turn.routes.js';
 import { createCapabilityModule } from './modules/capability/capability.module.js';
@@ -1357,6 +1365,33 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           guards,
           routineService: proactiveRoutineService,
           routineExecutor: proactiveRoutineExecutor,
+        });
+
+        // Feature 944：统一线索池与跨 Agent 线索交接总线 REST 路由
+        const leadEventBus = createLeadDomainEventBus();
+        const leadAttributionQueryPort = createLeadAttributionQueryService({ db: dbHandle.db });
+        const leadManagementService = createLeadManagementService({
+          db: dbHandle.db,
+          eventBus: leadEventBus,
+        });
+        const leadHandoffBus = createLeadHandoffBusService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          creditQueryPort,
+          handoffExecutor: agentHandoffService,
+        });
+        const leadIngestPort = createLeadIngestService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          handoffBus: leadHandoffBus,
+          eventBus: leadEventBus,
+        });
+        registerMerchantLeadRoutes(merchantApp, {
+          guards,
+          leadIngestPort,
+          leadHandoffBus,
+          leadAttributionQueryPort,
+          leadManagementService,
         });
       }
     },

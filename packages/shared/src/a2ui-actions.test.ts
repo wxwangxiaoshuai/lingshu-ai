@@ -32,6 +32,7 @@ describe('a2ui-actions & agent-labels', () => {
       'routine.resume',
       'media.cancel_job',
       'media.download_url',
+      'lead.retry_handoff',
     ]);
   });
 

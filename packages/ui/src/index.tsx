@@ -162,6 +162,10 @@ export {
   type ManualReconcileCardProps,
 } from './ai/manual-reconcile-card.js';
 export {
+  LeadHandoffCard,
+  type LeadHandoffCardViewProps,
+} from './ai/lead-handoff-card.js';
+export {
   WorkbenchTurnControlBar,
   type WorkbenchConnectionStatus,
   type WorkbenchTurnControlBarProps,

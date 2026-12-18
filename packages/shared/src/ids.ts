@@ -89,6 +89,11 @@ export type ProactiveRoutineId = Brand<string, 'ProactiveRoutineId'>;
 export type ProactiveRoutineRunId = Brand<string, 'ProactiveRoutineRunId'>;
 export type ProactiveBroadcastItemId = Brand<string, 'ProactiveBroadcastItemId'>;
 export type ProactiveQuietAlertBufferId = Brand<string, 'ProactiveQuietAlertBufferId'>;
+export type LeadId = Brand<string, 'LeadId'>;
+export type LeadTouchpointId = Brand<string, 'LeadTouchpointId'>;
+export type LeadActivityId = Brand<string, 'LeadActivityId'>;
+export type LeadAttributionRuleId = Brand<string, 'LeadAttributionRuleId'>;
+export type LeadRoutingConfigId = Brand<string, 'LeadRoutingConfigId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -193,6 +198,11 @@ export const ProactiveRoutineIdSchema = brandedIdSchema<ProactiveRoutineId>('prt
 export const ProactiveRoutineRunIdSchema = brandedIdSchema<ProactiveRoutineRunId>('prun', '主动托管执行记录 ID');
 export const ProactiveBroadcastItemIdSchema = brandedIdSchema<ProactiveBroadcastItemId>('pbc', '管家播报条目 ID');
 export const ProactiveQuietAlertBufferIdSchema = brandedIdSchema<ProactiveQuietAlertBufferId>('pqbf', '静默异常暂存 ID');
+export const LeadIdSchema = brandedIdSchema<LeadId>('ld', '线索 ID');
+export const LeadTouchpointIdSchema = brandedIdSchema<LeadTouchpointId>('ltp', '线索触点 ID');
+export const LeadActivityIdSchema = brandedIdSchema<LeadActivityId>('lac', '线索活动 ID');
+export const LeadAttributionRuleIdSchema = brandedIdSchema<LeadAttributionRuleId>('lar', '归因规则 ID');
+export const LeadRoutingConfigIdSchema = brandedIdSchema<LeadRoutingConfigId>('lrc', '线索路由配置 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -298,4 +308,9 @@ export const IdFactory = {
   proactiveRoutineRun: () => createPrefixedId<ProactiveRoutineRunId>('prun'),
   proactiveBroadcastItem: () => createPrefixedId<ProactiveBroadcastItemId>('pbc'),
   proactiveQuietAlertBuffer: () => createPrefixedId<ProactiveQuietAlertBufferId>('pqbf'),
+  lead: () => createPrefixedId<LeadId>('ld'),
+  leadTouchpoint: () => createPrefixedId<LeadTouchpointId>('ltp'),
+  leadActivity: () => createPrefixedId<LeadActivityId>('lac'),
+  leadAttributionRule: () => createPrefixedId<LeadAttributionRuleId>('lar'),
+  leadRoutingConfig: () => createPrefixedId<LeadRoutingConfigId>('lrc'),
 } as const;

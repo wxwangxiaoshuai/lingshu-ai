@@ -151,8 +151,9 @@ async function spawnTargetSessionForHandoffInTx(
   ctx: TenantContext,
   handoff: {
     readonly id: HandoffId;
-    readonly sourceSessionId: SessionId;
-    readonly rootSessionId: SessionId;
+    readonly sourceSessionId: SessionId | null;
+    readonly rootSessionId: SessionId | null;
+    readonly leadId?: string | null;
     readonly fromAgentCode: string;
     readonly toAgentCode: string;
     readonly handoffType: HandoffType;
@@ -175,9 +176,10 @@ async function spawnTargetSessionForHandoffInTx(
     visibilityScope: ctx.storeId ? 'STORE_SHARED' : 'TENANT_SHARED',
     spawnSource: 'HANDOFF',
     parentSessionId: handoff.sourceSessionId,
-    rootSessionId: handoff.rootSessionId,
+    rootSessionId: handoff.rootSessionId ?? targetSessionId,
     rootTraceId: ctx.traceId,
     handoffId: handoff.id,
+    leadId: handoff.leadId ?? null,
   });
 
   const targetThread = await agentThreadRepository.createPrimaryIfAbsent(tx, ctx.tenantId, {
@@ -615,41 +617,207 @@ export function createAgentHandoffService(deps: {
         completedAt: now,
         now,
       });
-      await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
-        sessionId: row.sourceSessionId as SessionId,
-        threadId: row.sourceThreadId as AgentThreadId,
-        turnId: row.sourceTurnId as AgentTurnId,
-        events: [
-          {
-            eventType: 'card/state_updated',
-            payloadJson: {
-              cardKind: 'handoff_receipt',
-              refId: handoffId,
-              status: 'REJECTED',
-              resolvedState: { reason: reason ?? '负责人已拒绝此次跨员工交接' },
+      if (row.sourceSessionId && row.sourceThreadId) {
+        await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+          sessionId: row.sourceSessionId as SessionId,
+          threadId: row.sourceThreadId as AgentThreadId,
+          turnId: (row.sourceTurnId as AgentTurnId | null) ?? null,
+          events: [
+            {
+              eventType: 'card/state_updated',
+              payloadJson: {
+                cardKind: 'handoff_receipt',
+                refId: handoffId,
+                status: 'REJECTED',
+                resolvedState: { reason: reason ?? '负责人已拒绝此次跨员工交接' },
+              },
+              ignorable: true,
             },
-            ignorable: true,
-          },
-        ],
-        now,
-      });
+          ],
+          now,
+        });
+      }
     },
 
-    /** 商家端「查看交接单」居中 Modal 详情（校验源/目标会话可见性） */
+    /**
+     * 通用双触发源业务交接入口（Feature 944 / Wave 4 复用，实现 LeadAgentHandoffExecutorPort）：
+     * - 支持 SESSION（对话流）与 BACKGROUND（无源会话后台入池/手动交接）；
+     * - 按声明式 gatePolicy / sourceCardPolicy 跳过 JEV 门禁与双发 handoff_receipt 卡片；
+     * - BACKGROUND 模式按 bizEntityType + bizEntityId 执行最大 5 跳与 visitedAgents 防环。
+     */
+    async initiateBackgroundOrSessionHandoff(
+      ctx: TenantContext,
+      input: {
+        readonly origin:
+          | {
+              readonly kind: 'SESSION';
+              readonly sourceSessionId: string;
+              readonly sourceThreadId: string;
+              readonly sourceTurnId: string | null;
+              readonly rootSessionId: string;
+            }
+          | {
+              readonly kind: 'BACKGROUND';
+              readonly bizEntityType: string;
+              readonly bizEntityId: string;
+            };
+        readonly bizEntityType: string;
+        readonly bizEntityId: string;
+        readonly fromAgentCode: string;
+        readonly toAgentCode: string;
+        readonly goal: string;
+        readonly factsSummary: string;
+        readonly expectedDeliverable: string;
+        readonly constraints: readonly string[];
+        readonly refs: Record<string, unknown>;
+        readonly gatePolicy: { readonly runJevGate: boolean; readonly hitlMode: 'AUTO' | 'DEFAULT_POLICY' };
+        readonly sourceCardPolicy: 'EMIT_RECEIPT' | 'NONE';
+        readonly idempotencyKey: string;
+      },
+    ): Promise<{ readonly handoffId: HandoffId }> {
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + HANDOFF_DEFAULT_TTL_MS);
+      const sourceSessionId = input.origin.kind === 'SESSION' ? (input.origin.sourceSessionId as SessionId) : null;
+      const sourceThreadId = input.origin.kind === 'SESSION' ? (input.origin.sourceThreadId as AgentThreadId) : null;
+      const sourceTurnId =
+        input.origin.kind === 'SESSION' ? ((input.origin.sourceTurnId as AgentTurnId | null) ?? null) : null;
+      const rootSessionId = input.origin.kind === 'SESSION' ? (input.origin.rootSessionId as SessionId) : null;
+
+      const result = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const existing = await agentHandoffRepository.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+        if (existing) {
+          return { handoffId: existing.id as HandoffId, wakeNeeded: false };
+        }
+
+        const lineage =
+          input.origin.kind === 'SESSION' && rootSessionId
+            ? await agentHandoffRepository.listByRootSession(tx, ctx.tenantId, rootSessionId)
+            : await agentHandoffRepository.listByBizEntity(
+                tx,
+                ctx.tenantId,
+                input.bizEntityType,
+                input.bizEntityId,
+              );
+
+        const activeLineage = lineage.filter((h) => h.status === 'DISPATCHED' || h.status === 'ACCEPTED');
+        const hopCount = Math.min(HANDOFF_MAX_HOPS, activeLineage.length + 1);
+        const visitedSet = new Set<string>([input.fromAgentCode]);
+        for (const h of activeLineage) {
+          visitedSet.add(h.fromAgentCode);
+          visitedSet.add(h.toAgentCode);
+        }
+        const visitedAgents = Array.from(visitedSet).slice(0, HANDOFF_MAX_HOPS + 1);
+
+        const handoffId = IdFactory.handoff();
+        const packet = HandoffPacketSchema.parse({
+          handoffId,
+          tenantId: ctx.tenantId,
+          sessionId: sourceSessionId,
+          type: input.bizEntityType === 'LEAD' ? 'LEAD_TRANSFER' : 'DELEGATION',
+          status: 'DISPATCHED',
+          rootTraceId: ctx.traceId,
+          parentHandoffId: null,
+          hopCount,
+          visitedAgents,
+          idempotencyKey: input.idempotencyKey,
+          expiresAt: expiresAt.toISOString(),
+          routing: {
+            fromAgentCode: input.fromAgentCode,
+            toAgentCode: input.toAgentCode,
+            priority: 'HIGH',
+          },
+          brief: {
+            goal: input.goal.slice(0, 400),
+            factsSummary: input.factsSummary.slice(0, 1500),
+            constraints: [...input.constraints].slice(0, 20),
+            expectedDeliverable: input.expectedDeliverable.slice(0, 300),
+          },
+          refs: input.refs,
+          governance: {
+            agentAccessDecision: 'ALLOWED',
+            hitlLevel: 'L1_AUTO',
+            creditBudgetCap: AGENT_DELEGATION_INVARIANTS.MIN_CHILD_ESTIMATE_CREDITS * 10,
+            approvalId: null,
+          },
+        });
+
+        validateHandoffGuard(packet, now);
+
+        const spawned = await spawnTargetSessionForHandoffInTx(
+          tx,
+          ctx,
+          {
+            id: handoffId,
+            sourceSessionId,
+            rootSessionId,
+            leadId: input.bizEntityType === 'LEAD' ? input.bizEntityId : null,
+            fromAgentCode: input.fromAgentCode,
+            toAgentCode: input.toAgentCode,
+            handoffType: packet.type,
+            hopCount,
+            packet,
+          },
+          now,
+        );
+
+        await agentHandoffRepository.create(tx, ctx.tenantId, {
+          id: handoffId,
+          storeId: ctx.storeId ?? null,
+          bizEntityType: input.bizEntityType,
+          bizEntityId: input.bizEntityId,
+          sourceSessionId,
+          sourceThreadId,
+          sourceTurnId,
+          targetSessionId: spawned.sessionId,
+          targetThreadId: spawned.threadId,
+          rootSessionId: rootSessionId ?? spawned.sessionId,
+          parentHandoffId: null,
+          rootTraceId: ctx.traceId,
+          handoffType: packet.type,
+          status: 'DISPATCHED',
+          hopCount,
+          visitedAgentsJson: visitedAgents,
+          fromAgentCode: input.fromAgentCode,
+          toAgentCode: input.toAgentCode,
+          triggeredBy: ctx.userId,
+          approvalId: null,
+          idempotencyKey: input.idempotencyKey,
+          packetJson: packet as unknown as Record<string, unknown>,
+          expiresAt,
+          now,
+        });
+
+        return { handoffId, wakeNeeded: true };
+      });
+
+      if (result.wakeNeeded) {
+        await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), 'wake').catch(() => 0);
+      }
+
+      return { handoffId: result.handoffId };
+    },
+
+    /** 商家端「查看交接单」居中 Modal 详情（校验源/目标会话可见性，兼容无源会话交接） */
     async getHandoffView(ctx: TenantContext, handoffId: HandoffId): Promise<HandoffViewDto> {
       const { row, canOpenTarget } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const h = await agentHandoffRepository.findById(tx, ctx.tenantId, handoffId);
         if (!h) {
           throw AppError.of({ code: 'AGENT_HANDOFF_NOT_FOUND', httpStatus: 404, message: '交接单不存在' });
         }
-        const sourceSession = await agentSessionRepository.findById(tx, ctx.tenantId, h.sourceSessionId as SessionId);
+        const sourceSession = h.sourceSessionId
+          ? await agentSessionRepository.findById(tx, ctx.tenantId, h.sourceSessionId as SessionId)
+          : null;
         const targetSession = h.targetSessionId
           ? await agentSessionRepository.findById(tx, ctx.tenantId, h.targetSessionId as SessionId)
           : null;
         const actor = { userId: ctx.userId, role: ctx.role, storeId: ctx.storeId };
         const canReadSource = sourceSession ? canReadAgentSession(sourceSession, actor) : false;
         const canReadTarget = targetSession ? canReadAgentSession(targetSession, actor) : false;
-        if (!canReadSource && !canReadTarget) {
+        const canReadLeadHandoff =
+          h.bizEntityType === 'LEAD' &&
+          hasPermission(ctx.role, 'lead.view') &&
+          (ctx.role === 'tenant_owner' || !h.storeId || h.storeId === ctx.storeId);
+        if (!canReadSource && !canReadTarget && !canReadLeadHandoff) {
           throw AppError.of({ code: 'AUTH_FORBIDDEN', httpStatus: 403, message: '无权查看该交接单' });
         }
         return { row: h, canOpenTarget: false };

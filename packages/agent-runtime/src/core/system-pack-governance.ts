@@ -2,9 +2,12 @@ import { z } from 'zod';
 import {
   BUSINESS_PROFILE_KEYS,
   COMPLIANCE_CHAT_BATCH_MAX_WORDS,
+  CreateLeadBodySchema,
   CreateProactiveRoutineInputSchema,
   KbBizScopeCategorySchema,
+  LeadIdSchema,
   ProactiveRoutineIdSchema,
+  UpdateLeadProgressBodySchema,
   UpdateProactiveRoutineInputSchema,
 } from '@lingshu/shared';
 import type {
@@ -485,6 +488,34 @@ export const SYS_ROUTINE_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = 
   },
 ];
 
+/** sys_lead 治理契约（2 L2 写工具：录入线索与推进状态/成交/流失均走原位确认卡） */
+export const SYS_LEAD_CREATE_ARGS_SCHEMA = CreateLeadBodySchema;
+
+export const SYS_LEAD_PROGRESS_ARGS_SCHEMA = UpdateLeadProgressBodySchema.extend({
+  leadId: LeadIdSchema,
+});
+
+export const SYS_LEAD_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'sys_lead_create',
+    description: '通过自然语言录入一条新线索（含称呼、联系方式、来源与意图）',
+    parameters: SYS_LEAD_CREATE_ARGS_SCHEMA,
+    requiredPermission: 'lead.follow',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_lead.create',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_lead_progress',
+    description: '推进线索状态、记录跟进备注、追加成交金额或标注流失/无效原因',
+    parameters: SYS_LEAD_PROGRESS_ARGS_SCHEMA,
+    requiredPermission: 'lead.follow',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_lead.progress',
+    isHardRedline: false,
+  },
+];
+
 const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_KB_GOVERNANCE_SPECS,
   ...SYS_STORE_TEAM_GOVERNANCE_SPECS,
@@ -492,6 +523,7 @@ const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_COMPLIANCE_GOVERNANCE_SPECS,
   ...SYS_MEMORY_GOVERNANCE_SPECS,
   ...SYS_ROUTINE_GOVERNANCE_SPECS,
+  ...SYS_LEAD_GOVERNANCE_SPECS,
 ];
 
 /** 将全部系统能力包共享声明式治理契约注册到目标注册表（api 与 agent-worker 共同调用） */

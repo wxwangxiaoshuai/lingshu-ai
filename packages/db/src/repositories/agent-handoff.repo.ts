@@ -22,12 +22,14 @@ export type { AgentHandoffRow };
 export interface CreateAgentHandoffInput {
   readonly id?: HandoffId;
   readonly storeId?: StoreId | null;
-  readonly sourceSessionId: SessionId;
-  readonly sourceThreadId: AgentThreadId;
-  readonly sourceTurnId: AgentTurnId;
+  readonly bizEntityType?: string | null;
+  readonly bizEntityId?: string | null;
+  readonly sourceSessionId?: SessionId | null;
+  readonly sourceThreadId?: AgentThreadId | null;
+  readonly sourceTurnId?: AgentTurnId | null;
   readonly targetSessionId?: SessionId | null;
   readonly targetThreadId?: AgentThreadId | null;
-  readonly rootSessionId: SessionId;
+  readonly rootSessionId?: SessionId | null;
   readonly parentHandoffId?: HandoffId | null;
   readonly rootTraceId: TraceId;
   readonly handoffType: HandoffType;
@@ -74,12 +76,14 @@ export const agentHandoffRepository = {
         id,
         tenantId,
         storeId: input.storeId ?? null,
-        sourceSessionId: input.sourceSessionId,
-        sourceThreadId: input.sourceThreadId,
-        sourceTurnId: input.sourceTurnId,
+        bizEntityType: input.bizEntityType ?? null,
+        bizEntityId: input.bizEntityId ?? null,
+        sourceSessionId: input.sourceSessionId ?? null,
+        sourceThreadId: input.sourceThreadId ?? null,
+        sourceTurnId: input.sourceTurnId ?? null,
         targetSessionId: input.targetSessionId ?? null,
         targetThreadId: input.targetThreadId ?? null,
-        rootSessionId: input.rootSessionId,
+        rootSessionId: input.rootSessionId ?? null,
         parentHandoffId: input.parentHandoffId ?? null,
         rootTraceId: input.rootTraceId,
         handoffType: input.handoffType,
@@ -154,6 +158,7 @@ export const agentHandoffRepository = {
     const rows = await scope
       .selectFrom(agentHandoffs, eq(agentHandoffs.targetSessionId, targetSessionId))
       .orderBy(desc(agentHandoffs.createdAt))
+      .for('update')
       .limit(1);
     return rows[0] ?? null;
   },
@@ -178,6 +183,23 @@ export const agentHandoffRepository = {
     return scope
       .selectFrom(agentHandoffs, eq(agentHandoffs.sourceSessionId, sourceSessionId))
       .orderBy(desc(agentHandoffs.createdAt));
+  },
+
+  /** 按通用业务实体（如 LEAD + leadId）查询交接链路，供无源会话防环与详情溯源 */
+  async listByBizEntity(
+    tx: TenantTx,
+    tenantId: TenantId,
+    bizEntityType: string,
+    bizEntityId: string,
+  ): Promise<AgentHandoffRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(
+        agentHandoffs,
+        eq(agentHandoffs.bizEntityType, bizEntityType),
+        eq(agentHandoffs.bizEntityId, bizEntityId),
+      )
+      .orderBy(asc(agentHandoffs.createdAt));
   },
 
   async transitionStatus(
@@ -249,8 +271,8 @@ export const agentHandoffRepository = {
   },
 
   /** job-worker：将过期交接单置为 EXPIRED（条件更新防并发覆盖终态） */
-  async markExpiredPlatform(
-    tx: PlatformTx,
+  async markExpired(
+    tx: TenantTx,
     tenantId: TenantId,
     handoffId: HandoffId,
     now: Date = new Date(),
@@ -267,6 +289,7 @@ export const agentHandoffRepository = {
         and(
           eq(agentHandoffs.tenantId, tenantId),
           eq(agentHandoffs.id, handoffId),
+          lte(agentHandoffs.expiresAt, now),
           inArray(agentHandoffs.status, ['CREATED', 'PENDING_GATE', 'DISPATCHED', 'ACCEPTED']),
         ),
       )

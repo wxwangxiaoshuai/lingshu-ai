@@ -163,7 +163,11 @@ export const agentSessionAdminRepository = {
     const userMap = new Map(userRows.map((u) => [u.id, u.displayName]));
     const presetMap = new Map(presetRows.map((p) => [p.agentCode, p.name]));
     const dlgMap = new Map(dlgStats.map((d) => [d.sessionId, Number(d.cnt ?? 0)]));
-    const hndMap = new Map(hndStats.map((h) => [h.sessionId, Number(h.cnt ?? 0)]));
+    const hndMap = new Map(
+      hndStats
+        .filter((h): h is { sessionId: string; cnt: number } => h.sessionId !== null)
+        .map((h) => [h.sessionId, Number(h.cnt ?? 0)]),
+    );
     const runMap = new Map(runStats.map((r) => [r.sessionId, r]));
     const activeSet = new Set(activeTurns.map((a) => a.sessionId));
 

@@ -29,6 +29,7 @@ import {
 import { toast, type LiquidDirectApiMeta, type WorkbenchConnectionStatus } from '@lingshu/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { merchantLeadApi } from '../crm/lead-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { merchantComplianceApi } from '../../api/compliance-api';
 import { fileApi } from '../../api/file-api';
@@ -1040,6 +1041,50 @@ export function useWorkbenchController(opts: {
             }
             throw err;
           }
+        },
+        'lead.retry_handoff': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const leadId = String(payload.leadId ?? '') as import('@lingshu/shared').LeadId;
+          const cardRefId = typeof payload.cardRefId === 'string' ? payload.cardRefId : undefined;
+          const targetAgentCode =
+            typeof payload.targetAgentCode === 'string' ? payload.targetAgentCode : undefined;
+          const res = await merchantLeadApi.dispatchHandoff(leadId, {
+            targetAgentCode,
+            sourceSessionId: actionSessionId ?? undefined,
+            cardRefId,
+            idempotencyKey: meta?.idempotencyKey ?? `retry_${leadId}_${Date.now()}`,
+          });
+          const refKey = cardRefId ?? (typeof payload.handoffId === 'string' ? payload.handoffId : '');
+          if (refKey) {
+            setActiveSession((prev) =>
+              prev
+                ? applyCardStateEvent(prev, {
+                    cardKind: 'lead_handoff',
+                    refId: refKey,
+                    status: res.handoffState,
+                    leadHandoffPatch: {
+                      status: res.handoffState === 'DEGRADED' ? 'DEGRADED' : 'DISPATCHED',
+                      handoffId: (res.handoffId as import('@lingshu/shared').HandoffId | null) ?? null,
+                      toAgentCode: res.toAgentCode ?? undefined,
+                      toAgentName: res.toAgentName ?? undefined,
+                      summary:
+                        res.handoffState === 'DEGRADED'
+                          ? (res.degradedReasonZh ?? '重试交接失败，请稍后再试')
+                          : `已重新派发给「${res.toAgentName ?? res.toAgentCode}」承接跟进`,
+                      degradedCode:
+                        (res.degradedCode as import('@lingshu/shared').LeadHandoffDegradedCode | null) ?? null,
+                      degradedReasonZh: res.degradedReasonZh,
+                      canRetry: res.handoffState === 'DEGRADED',
+                    },
+                  })
+                : prev,
+            );
+          }
+          if (res.handoffState === 'DEGRADED') {
+            toast.warning(res.degradedReasonZh ?? '重试交接暂未成功');
+          } else {
+            toast.success(`已重新派发给「${res.toAgentName ?? res.toAgentCode}」`);
+          }
+          return res;
         },
         'media.cancel_job': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
           const executionId = String(payload.executionId ?? '') as AgentLedgerEntryId;

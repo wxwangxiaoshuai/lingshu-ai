@@ -24,18 +24,40 @@ export function Card({ children, className, padding, interactive }: CardProps) {
   return <div className={cn(cardVariants({ padding, interactive }), className)}>{children}</div>;
 }
 
-/** 轻盈指标胶囊（KPI 数字强制等宽数字） */
-export function MetricCapsule(props: { label: string; value: string; subText?: string; highlight?: boolean }) {
-  const { highlight } = props;
-  return (
-    <div className={cn('space-y-1 rounded-md border p-4', highlight ? 'border-brand/20 bg-surface-selected' : 'border-hairline bg-surface')}>
-      <div className={cn('text-label', highlight ? 'text-brand-action' : 'text-content-muted')}>{props.label}</div>
-      <div className={cn('num text-metric font-semibold', highlight ? 'text-brand-action' : 'text-content')}>
+/** 轻盈指标胶囊（KPI 数字强制等宽数字；传 onClick 时渲染为语义 button 支持键盘与焦点环） */
+export function MetricCapsule(props: {
+  label: string;
+  value: string;
+  subText?: string;
+  highlight?: boolean;
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  const { highlight, active, onClick } = props;
+  const baseCls = cn(
+    'space-y-1 rounded-md border p-4 text-left',
+    highlight || active ? 'border-brand/30 bg-surface-selected' : 'border-hairline bg-surface',
+    onClick && 'w-full cursor-pointer transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
+  );
+  const content = (
+    <>
+      <div className={cn('text-label', highlight || active ? 'text-brand-action' : 'text-content-muted')}>
+        {props.label}
+      </div>
+      <div className={cn('num text-metric font-semibold', highlight || active ? 'text-brand-action' : 'text-content')}>
         {props.value}
       </div>
       {props.subText ? <div className="text-label text-content-subtle">{props.subText}</div> : null}
-    </div>
+    </>
   );
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} aria-pressed={active} className={baseCls}>
+        {content}
+      </button>
+    );
+  }
+  return <div className={baseCls}>{content}</div>;
 }
 
 const HUE_ICON_CLS = {

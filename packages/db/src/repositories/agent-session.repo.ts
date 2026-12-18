@@ -108,8 +108,9 @@ export const agentSessionRepository = {
       conditions.push(eq(agentSessions.agentCode, filter.agentCode));
     }
 
-    if (filter.includeScheduledJobs !== true) {
-      conditions.push(ne(agentSessions.spawnSource, 'SCHEDULED_JOB'));
+    // 白名单准入：工作台左侧日常会话栏默认仅展示 USER_CHAT，永久隔离定时托管/跨员工交接/无头后台会话（954/946/944）
+    if (filter.includeBackgroundSessions !== true && filter.includeScheduledJobs !== true) {
+      conditions.push(eq(agentSessions.spawnSource, 'USER_CHAT'));
     }
 
     const trimmedKw = filter.keyword?.trim();

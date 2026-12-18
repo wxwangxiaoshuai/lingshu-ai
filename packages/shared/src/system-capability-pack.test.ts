@@ -30,7 +30,7 @@ describe('buildMerchantDeepLink', () => {
 
     expect(buildMerchantDeepLink('approvals_pending')).toBe('/approvals?tab=pending&status=PENDING');
     expect(buildMerchantDeepLink('settings_billing', { tab: 'hack' })).toBe('/settings/billing');
-    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(14);
+    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(15);
   });
 });
 

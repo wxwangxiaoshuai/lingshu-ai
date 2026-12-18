@@ -148,6 +148,7 @@ export const covers: readonly string[] = [
   'ManualReconcileCard',
   'DelegationTaskGraphCard',
   'HandoffReceiptCard',
+  'LeadHandoffCard',
   'AsyncInboxCapsule',
   'WorkbenchTurnControlBar',
   'WorkbenchQueueStrip',

@@ -1,0 +1,703 @@
+import {
+  AppError,
+  getLeadSourceChannelLabel,
+  LEAD_ATTRIBUTION_MODE_LABELS,
+  LEAD_ATTRIBUTION_RULE_TYPE_LABELS,
+  LEAD_HANDOFF_STATE_LABELS,
+  LEAD_INTENT_LEVEL_LABELS,
+  LEAD_STATUS_LABELS,
+  LeadIcebreakerAdvisorySchema,
+  type CorrectLeadAttributionBody,
+  type CreateAttributionRuleBody,
+  type HandoffId,
+  type LeadActivityDto,
+  type LeadAttributionRuleDto,
+  type LeadAttributionRuleId,
+  type LeadDetailDto,
+  type LeadIcebreakerAdvisory,
+  type LeadId,
+  type LeadListItemDto,
+  type LeadRoutingConfigDto,
+  type LeadRoutingConfigId,
+  type LeadTouchpointDto,
+  type ListLeadsQuery,
+  type StoreId,
+  type TenantContext,
+  type UpdateAttributionRuleBody,
+  type UpdateLeadProgressBody,
+  type UpsertLeadRoutingConfigBody,
+  type UserId,
+} from '@lingshu/shared';
+import {
+  agentPresetRepository,
+  auditRepository,
+  leadConfigRepository,
+  leadRepository,
+  storeRepository,
+  userRepository,
+  withPlatformAdminTransaction,
+  withTenantTransaction,
+  type LingShuDb,
+  type LeadActivityRow,
+  type LeadRow,
+} from '@lingshu/db';
+import {
+  decryptLeadPhone,
+  hashLeadPhone,
+  normalizeLeadPhone,
+  resolveLeadPiiKey,
+} from './domain/lead-identity.domain.js';
+import {
+  assertLeadStoreAccess,
+  resolveScopedStoreIds,
+  validateProgressMutation,
+} from './domain/lead-lifecycle.domain.js';
+import type { LeadDomainEventBus } from './lead-event-bus.js';
+
+export interface LeadManagementServiceDeps {
+  readonly db: LingShuDb;
+  readonly eventBus?: LeadDomainEventBus;
+  readonly piiKey?: Buffer;
+}
+
+function toLeadListItemDto(
+  row: LeadRow,
+  maps: {
+    readonly storeMap: Map<string, string>;
+    readonly userMap: Map<string, string>;
+    readonly agentMap: Map<string, string>;
+  },
+): LeadListItemDto {
+  return {
+    id: row.id as LeadId,
+    storeId: row.storeId as StoreId,
+    storeName: maps.storeMap.get(row.storeId) ?? '默认门店',
+    customerName: row.customerName,
+    phoneMasked: row.phoneMasked,
+    hasPhone: Boolean(row.phoneCiphertext),
+    contactNote: row.contactNote,
+    status: row.status,
+    statusLabel: LEAD_STATUS_LABELS[row.status],
+    intentLevel: row.intentLevel,
+    intentLevelLabel: LEAD_INTENT_LEVEL_LABELS[row.intentLevel],
+    assigneeUserId: (row.assigneeUserId as UserId | null) ?? null,
+    assigneeName: row.assigneeUserId ? (maps.userMap.get(row.assigneeUserId) ?? '门店成员') : null,
+    firstTouchChannel: row.firstTouchChannel,
+    firstTouchChannelLabel: getLeadSourceChannelLabel(row.firstTouchChannel),
+    firstTouchAttributionMode: row.firstTouchAttributionMode,
+    firstTouchObjectName: row.firstTouchObjectName,
+    firstTouchIntentTag: row.firstTouchIntentTag,
+    lastTouchChannel: row.lastTouchChannel,
+    lastTouchChannelLabel: getLeadSourceChannelLabel(row.lastTouchChannel),
+    lastTouchIntentTag: row.lastTouchIntentTag,
+    touchpointCount: row.touchpointCount,
+    handoffState: row.handoffState,
+    handoffStateLabel: LEAD_HANDOFF_STATE_LABELS[row.handoffState],
+    latestHandoffId: (row.latestHandoffId as HandoffId | null) ?? null,
+    handoffTargetAgentCode: row.handoffTargetAgentCode,
+    handoffTargetAgentName: row.handoffTargetAgentCode
+      ? (maps.agentMap.get(row.handoffTargetAgentCode) ?? row.handoffTargetAgentCode)
+      : null,
+    handoffDegradedReason: row.handoffDegradedReason,
+    handoffDegradedCode: row.handoffDegradedCode,
+    dealAmountCents: row.dealAmountCents,
+    dealCount: row.dealCount,
+    lostReason: row.lostReason,
+    invalidReason: row.invalidReason,
+    lastFollowedAt: row.lastFollowedAt?.toISOString() ?? null,
+    nextFollowUpAt: row.nextFollowUpAt?.toISOString() ?? null,
+    firstTouchAt: row.firstTouchAt.toISOString(),
+    lastTouchAt: row.lastTouchAt.toISOString(),
+  };
+}
+
+function extractLatestIcebreaker(activities: readonly LeadActivityRow[]): LeadIcebreakerAdvisory | null {
+  for (const act of activities) {
+    if (act.activityType !== 'HANDOFF_COMPLETED') continue;
+    const raw = (act.payloadJson as Record<string, unknown> | null)?.icebreakerAdvisory;
+    const parsed = LeadIcebreakerAdvisorySchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+  }
+  return null;
+}
+
+export function createLeadManagementService(deps: LeadManagementServiceDeps) {
+  const piiKey = deps.piiKey ?? resolveLeadPiiKey();
+
+  return {
+    async listLeads(ctx: TenantContext, query: ListLeadsQuery) {
+      const storeIds = resolveScopedStoreIds(ctx, query.storeId);
+      const normalizedKwPhone = query.keyword ? normalizeLeadPhone(query.keyword) : null;
+      const phoneHashExact = normalizedKwPhone ? hashLeadPhone(ctx.tenantId, normalizedKwPhone, piiKey) : null;
+
+      const presetRows = await withPlatformAdminTransaction(deps.db, (ptx) =>
+        agentPresetRepository.listPresetsPlatform(ptx, { status: 'ACTIVE' }),
+      );
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const [{ items, total }, storeRows, userRows] = await Promise.all([
+          leadRepository.list(tx, ctx.tenantId, {
+            storeIds,
+            status: query.status,
+            intentLevel: query.intentLevel,
+            sourceChannel: query.sourceChannel,
+            handoffState: query.handoffState,
+            assigneeUserId: query.assigneeUserId,
+            keyword: query.keyword,
+            phoneHashExact,
+            page: query.page,
+            pageSize: query.pageSize,
+          }),
+          storeRepository.listByTenant(tx, ctx.tenantId),
+          userRepository.listByTenant(tx, ctx.tenantId),
+        ]);
+
+        const maps = {
+          storeMap: new Map(storeRows.map((s) => [s.id, s.name])),
+          userMap: new Map(userRows.map((u) => [u.id, u.displayName])),
+          agentMap: new Map(presetRows.map((p) => [p.agentCode, p.name])),
+        };
+        return {
+          items: items.map((r) => toLeadListItemDto(r, maps)),
+          total,
+          page: query.page,
+          pageSize: query.pageSize,
+          storeCount: storeRows.filter((s) => s.status === 'ACTIVE').length,
+        };
+      });
+    },
+
+    async getLeadDetail(ctx: TenantContext, leadId: LeadId): Promise<LeadDetailDto> {
+      const presetRows = await withPlatformAdminTransaction(deps.db, (ptx) =>
+        agentPresetRepository.listPresetsPlatform(ptx, { status: 'ACTIVE' }),
+      );
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const lead = await leadRepository.findById(tx, ctx.tenantId, leadId);
+        if (!lead) {
+          throw AppError.of({ code: 'LEAD_NOT_FOUND', httpStatus: 404, message: '线索不存在或已删除' });
+        }
+        assertLeadStoreAccess(ctx, lead.storeId as StoreId);
+
+        const [touchpoints, activities, recentDealAmountsCents, storeRows, userRows] =
+          await Promise.all([
+            leadRepository.listTouchpoints(tx, ctx.tenantId, leadId),
+            leadRepository.listActivities(tx, ctx.tenantId, leadId),
+            leadRepository.listRecentDealAmounts(tx, ctx.tenantId, 3),
+            storeRepository.listByTenant(tx, ctx.tenantId),
+            userRepository.listByTenant(tx, ctx.tenantId),
+          ]);
+
+        const maps = {
+          storeMap: new Map(storeRows.map((s) => [s.id, s.name])),
+          userMap: new Map(userRows.map((u) => [u.id, u.displayName])),
+          agentMap: new Map(presetRows.map((p) => [p.agentCode, p.name])),
+        };
+        const base = toLeadListItemDto(lead, maps);
+
+        const touchpointDtos: LeadTouchpointDto[] = touchpoints.map((tp) => ({
+          id: tp.id as import('@lingshu/shared').LeadTouchpointId,
+          storeId: tp.storeId as StoreId,
+          sourceChannel: tp.sourceChannel,
+          sourceChannelLabel: getLeadSourceChannelLabel(tp.sourceChannel),
+          attributionMode: tp.attributionMode,
+          attributionModeLabel: LEAD_ATTRIBUTION_MODE_LABELS[tp.attributionMode],
+          matchedRuleId: (tp.matchedRuleId as LeadAttributionRuleId | null) ?? null,
+          rawCodeOrParam: tp.rawCodeOrParam,
+          sourceObjectType: tp.sourceObjectType,
+          sourceObjectId: tp.sourceObjectId,
+          sourceObjectName: tp.sourceObjectName,
+          sourceEngine: tp.sourceEngine,
+          intentTag: tp.intentTag,
+          promisedOffer: tp.promisedOffer,
+          touchedAt: tp.touchedAt.toISOString(),
+        }));
+
+        const activityDtos: LeadActivityDto[] = activities.map((act) => ({
+          id: act.id as import('@lingshu/shared').LeadActivityId,
+          activityType: act.activityType,
+          actorType: act.actorType,
+          actorId: act.actorId,
+          actorName: act.actorName,
+          fromStatus: act.fromStatus,
+          toStatus: act.toStatus,
+          amountCents: act.amountCents,
+          handoffId: (act.handoffId as HandoffId | null) ?? null,
+          summary: act.summary,
+          payloadJson: act.payloadJson,
+          createdAt: act.createdAt.toISOString(),
+        }));
+
+        return {
+          ...base,
+          wecomExternalUserId: lead.wecomExternalUserId,
+          externalPlatform: lead.externalPlatform,
+          externalAccountId: lead.externalAccountId,
+          firstTouchObjectType: lead.firstTouchObjectType,
+          firstTouchObjectId: lead.firstTouchObjectId,
+          firstTouchEngine: lead.firstTouchEngine,
+          firstTouchRuleId: (lead.firstTouchRuleId as LeadAttributionRuleId | null) ?? null,
+          lastTouchAttributionMode: lead.lastTouchAttributionMode,
+          lastTouchObjectType: lead.lastTouchObjectType,
+          lastTouchObjectId: lead.lastTouchObjectId,
+          lastTouchObjectName: lead.lastTouchObjectName,
+          lastTouchEngine: lead.lastTouchEngine,
+          promisedOffer: lead.promisedOffer,
+          wonAt: lead.wonAt?.toISOString() ?? null,
+          closeNote: lead.closeNote,
+          touchpoints: touchpointDtos,
+          activities: activityDtos,
+          recentDealAmountsCents,
+          latestIcebreakerAdvisory: extractLatestIcebreaker(activities),
+        };
+      });
+    },
+
+    /** 按需解密返回完整手机号并强制写入审计日志（BR-06） */
+    async revealLeadPhone(ctx: TenantContext, leadId: LeadId): Promise<{ readonly phone: string }> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const lead = await leadRepository.findById(tx, ctx.tenantId, leadId);
+        if (!lead) {
+          throw AppError.of({ code: 'LEAD_NOT_FOUND', httpStatus: 404, message: '线索不存在或已删除' });
+        }
+        assertLeadStoreAccess(ctx, lead.storeId as StoreId);
+        if (!lead.phoneCiphertext) {
+          throw AppError.validation({ phone: ['该线索未记录手机号'] });
+        }
+        const phone = decryptLeadPhone(lead.phoneCiphertext, piiKey);
+        await auditRepository.append(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'lead.phone_revealed',
+          targetType: 'lead',
+          targetId: leadId,
+          traceId: ctx.traceId,
+          afterSnapshot: { storeId: lead.storeId, phoneMasked: lead.phoneMasked, actorRole: ctx.role },
+        });
+        return { phone };
+      });
+    },
+
+    /** 6 态轻量推进、追加成交额、设置预约与跟进备注 */
+    async updateLeadProgress(
+      ctx: TenantContext,
+      leadId: LeadId,
+      input: UpdateLeadProgressBody,
+    ): Promise<LeadDetailDto> {
+      const eventPayload = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const lead = await leadRepository.findByIdForUpdate(tx, ctx.tenantId, leadId);
+        if (!lead) {
+          throw AppError.of({ code: 'LEAD_NOT_FOUND', httpStatus: 404, message: '线索不存在或已删除' });
+        }
+        assertLeadStoreAccess(ctx, lead.storeId as StoreId);
+
+        validateProgressMutation({
+          currentStatus: lead.status,
+          targetStatus: input.targetStatus,
+          dealAmountDeltaCents: input.dealAmountDeltaCents,
+          lostReason: input.lostReason,
+          invalidReason: input.invalidReason,
+        });
+
+        const actor = await userRepository.findById(tx, ctx.tenantId, ctx.userId);
+        const actorName = actor?.displayName ?? '门店成员';
+        const now = new Date();
+        const nextStatus = input.targetStatus ?? lead.status;
+        const statusChanged = nextStatus !== lead.status;
+        const nextDealAmount =
+          input.dealAmountDeltaCents != null
+            ? (lead.dealAmountCents ?? 0) + input.dealAmountDeltaCents
+            : lead.dealAmountCents;
+        const nextDealCount =
+          input.dealAmountDeltaCents != null ? lead.dealCount + 1 : lead.dealCount;
+
+        // 首次人工跟进自动绑定操作人为 assigneeUserId（若入参未显式指定）
+        const nextAssignee =
+          input.assigneeUserId !== undefined
+            ? input.assigneeUserId
+            : (lead.assigneeUserId ?? ctx.userId);
+
+        const nextFollowUpAt =
+          input.nextFollowUpAt !== undefined
+            ? input.nextFollowUpAt
+              ? new Date(input.nextFollowUpAt)
+              : null
+            : lead.nextFollowUpAt;
+
+        await leadRepository.updateById(tx, ctx.tenantId, leadId, {
+          status: nextStatus,
+          intentLevel: input.intentLevel ?? lead.intentLevel,
+          assigneeUserId: nextAssignee,
+          dealAmountCents: nextDealAmount,
+          dealCount: nextDealCount,
+          wonAt: nextStatus === 'WON' ? (lead.wonAt ?? now) : lead.wonAt,
+          lostReason:
+            nextStatus === 'LOST'
+              ? (input.lostReason !== undefined ? input.lostReason : lead.lostReason)
+              : null,
+          invalidReason:
+            nextStatus === 'INVALID'
+              ? (input.invalidReason !== undefined ? input.invalidReason : lead.invalidReason)
+              : null,
+          closeNote:
+            nextStatus === 'LOST' || nextStatus === 'INVALID'
+              ? (input.closeNote !== undefined ? input.closeNote : lead.closeNote)
+              : lead.closeNote,
+          lastFollowedAt: now,
+          slaAlertedAt: null,
+          nextFollowUpAt,
+          followupAlertedAt: input.nextFollowUpAt !== undefined ? null : lead.followupAlertedAt,
+          updatedAt: now,
+        });
+
+        if (statusChanged) {
+          await leadRepository.createActivity(tx, ctx.tenantId, {
+            leadId,
+            activityType: 'STATUS_CHANGE',
+            actorType: 'USER',
+            actorId: ctx.userId,
+            actorName,
+            fromStatus: lead.status,
+            toStatus: nextStatus,
+            summary: `状态从「${LEAD_STATUS_LABELS[lead.status]}」推进为「${LEAD_STATUS_LABELS[nextStatus]}」`,
+            payloadJson: {
+              lostReason: nextStatus === 'LOST' ? (input.lostReason ?? null) : null,
+              invalidReason: nextStatus === 'INVALID' ? (input.invalidReason ?? null) : null,
+              closeNote: input.closeNote ?? null,
+            },
+            createdAt: now,
+          });
+        }
+
+        if (input.dealAmountDeltaCents != null) {
+          await leadRepository.createActivity(tx, ctx.tenantId, {
+            leadId,
+            activityType: 'DEAL_RECORDED',
+            actorType: 'USER',
+            actorId: ctx.userId,
+            actorName,
+            amountCents: input.dealAmountDeltaCents,
+            summary: `记录成交金额 ¥${(input.dealAmountDeltaCents / 100).toFixed(2)}${input.dealNote ? `（${input.dealNote}）` : ''}`,
+            payloadJson: { dealNote: input.dealNote ?? null, totalDealAmountCents: nextDealAmount },
+            createdAt: now,
+          });
+        }
+
+        if (input.note?.trim()) {
+          await leadRepository.createActivity(tx, ctx.tenantId, {
+            leadId,
+            activityType: 'NOTE',
+            actorType: 'USER',
+            actorId: ctx.userId,
+            actorName,
+            summary: input.note.trim(),
+            createdAt: now,
+          });
+        }
+
+        if (statusChanged || input.dealAmountDeltaCents != null) {
+          return {
+            tenantId: ctx.tenantId,
+            storeId: lead.storeId as StoreId,
+            leadId,
+            fromStatus: lead.status,
+            toStatus: nextStatus,
+            isConverted: nextStatus === 'WON',
+            dealAmountDeltaCents: input.dealAmountDeltaCents ?? null,
+            totalDealAmountCents: nextDealAmount,
+            lostReason: nextStatus === 'LOST' ? (input.lostReason ?? lead.lostReason) : null,
+            invalidReason: nextStatus === 'INVALID' ? (input.invalidReason ?? lead.invalidReason) : null,
+            firstTouch: {
+              channel: lead.firstTouchChannel,
+              objectType: lead.firstTouchObjectType,
+              objectId: lead.firstTouchObjectId,
+              engine: lead.firstTouchEngine,
+            },
+            lastTouch: {
+              channel: lead.lastTouchChannel,
+              objectType: lead.lastTouchObjectType,
+              objectId: lead.lastTouchObjectId,
+              engine: lead.lastTouchEngine,
+            },
+            occurredAtIso: now.toISOString(),
+          };
+        }
+        return null;
+      });
+
+      if (eventPayload && deps.eventBus) {
+        await deps.eventBus.emitStatusChanged(eventPayload);
+      }
+
+      return this.getLeadDetail(ctx, leadId);
+    },
+
+    async correctAttribution(
+      ctx: TenantContext,
+      leadId: LeadId,
+      input: CorrectLeadAttributionBody,
+    ): Promise<LeadDetailDto> {
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const lead = await leadRepository.findByIdForUpdate(tx, ctx.tenantId, leadId);
+        if (!lead) {
+          throw AppError.of({ code: 'LEAD_NOT_FOUND', httpStatus: 404, message: '线索不存在或已删除' });
+        }
+        assertLeadStoreAccess(ctx, lead.storeId as StoreId);
+        if (input.storeId) assertLeadStoreAccess(ctx, input.storeId);
+
+        const actor = await userRepository.findById(tx, ctx.tenantId, ctx.userId);
+        const now = new Date();
+        await leadRepository.updateById(tx, ctx.tenantId, leadId, {
+          ...(input.firstTouchChannel ? { firstTouchChannel: input.firstTouchChannel } : {}),
+          ...(input.storeId ? { storeId: input.storeId } : {}),
+          updatedAt: now,
+        });
+        await leadRepository.createActivity(tx, ctx.tenantId, {
+          leadId,
+          activityType: 'ATTRIBUTION_CORRECTED',
+          actorType: 'USER',
+          actorId: ctx.userId,
+          actorName: actor?.displayName ?? '门店负责人',
+          summary: `人工纠偏归因：${input.reason}`,
+          payloadJson: {
+            before: { firstTouchChannel: lead.firstTouchChannel, storeId: lead.storeId },
+            after: {
+              firstTouchChannel: input.firstTouchChannel ?? lead.firstTouchChannel,
+              storeId: input.storeId ?? lead.storeId,
+            },
+            reason: input.reason,
+          },
+          createdAt: now,
+        });
+        await auditRepository.append(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'lead.attribution_corrected',
+          targetType: 'lead',
+          targetId: leadId,
+          traceId: ctx.traceId,
+          afterSnapshot: { reason: input.reason, actorRole: ctx.role },
+        });
+      });
+
+      return this.getLeadDetail(ctx, leadId);
+    },
+
+    async listAttributionRules(ctx: TenantContext): Promise<LeadAttributionRuleDto[]> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const [rules, storeRows] = await Promise.all([
+          leadConfigRepository.listAttributionRules(tx, ctx.tenantId),
+          storeRepository.listByTenant(tx, ctx.tenantId),
+        ]);
+        const storeMap = new Map(storeRows.map((s) => [s.id, s.name]));
+        return rules.map((r) => ({
+          id: r.id as LeadAttributionRuleId,
+          storeId: (r.storeId as StoreId | null) ?? null,
+          storeName: r.storeId ? (storeMap.get(r.storeId) ?? '默认门店') : null,
+          name: r.name,
+          ruleType: r.ruleType,
+          ruleTypeLabel: LEAD_ATTRIBUTION_RULE_TYPE_LABELS[r.ruleType],
+          matchValue: r.matchValue,
+          targetChannel: r.targetChannel,
+          targetChannelLabel: getLeadSourceChannelLabel(r.targetChannel),
+          sourceObjectType: r.sourceObjectType,
+          sourceObjectId: r.sourceObjectId,
+          sourceObjectName: r.sourceObjectName,
+          sourceEngine: r.sourceEngine,
+          defaultIntentTag: r.defaultIntentTag,
+          defaultIntentLevel: r.defaultIntentLevel,
+          defaultPromisedOffer: r.defaultPromisedOffer,
+          defaultAgentCode: r.defaultAgentCode,
+          isEnabled: r.isEnabled,
+          createdAt: r.createdAt.toISOString(),
+          updatedAt: r.updatedAt.toISOString(),
+        }));
+      });
+    },
+
+    async createAttributionRule(
+      ctx: TenantContext,
+      input: CreateAttributionRuleBody,
+    ): Promise<LeadAttributionRuleDto> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        if (input.storeId) assertLeadStoreAccess(ctx, input.storeId);
+        if (input.isEnabled !== false) {
+          const conflict = await leadConfigRepository.findConflictingEnabledRule(
+            tx,
+            ctx.tenantId,
+            input.ruleType,
+            input.matchValue,
+          );
+          if (conflict) {
+            throw AppError.conflict(
+              `已存在同类型且匹配值为「${input.matchValue}」的启用归因规则`,
+              'LEAD_ATTRIBUTION_RULE_CONFLICT',
+            );
+          }
+        }
+        const row = await leadConfigRepository.createAttributionRule(tx, ctx.tenantId, {
+          ...input,
+          createdBy: ctx.userId,
+        });
+        const storeRow = row.storeId
+          ? await storeRepository.findById(tx, ctx.tenantId, row.storeId as StoreId)
+          : null;
+        return {
+          id: row.id as LeadAttributionRuleId,
+          storeId: (row.storeId as StoreId | null) ?? null,
+          storeName: storeRow?.name ?? null,
+          name: row.name,
+          ruleType: row.ruleType,
+          ruleTypeLabel: LEAD_ATTRIBUTION_RULE_TYPE_LABELS[row.ruleType],
+          matchValue: row.matchValue,
+          targetChannel: row.targetChannel,
+          targetChannelLabel: getLeadSourceChannelLabel(row.targetChannel),
+          sourceObjectType: row.sourceObjectType,
+          sourceObjectId: row.sourceObjectId,
+          sourceObjectName: row.sourceObjectName,
+          sourceEngine: row.sourceEngine,
+          defaultIntentTag: row.defaultIntentTag,
+          defaultIntentLevel: row.defaultIntentLevel,
+          defaultPromisedOffer: row.defaultPromisedOffer,
+          defaultAgentCode: row.defaultAgentCode,
+          isEnabled: row.isEnabled,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        };
+      });
+    },
+
+    async updateAttributionRule(
+      ctx: TenantContext,
+      ruleId: LeadAttributionRuleId,
+      input: UpdateAttributionRuleBody,
+    ): Promise<LeadAttributionRuleDto> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const existing = await leadConfigRepository.findAttributionRuleById(tx, ctx.tenantId, ruleId);
+        if (!existing) {
+          throw AppError.of({
+            code: 'LEAD_ATTRIBUTION_RULE_NOT_FOUND',
+            httpStatus: 404,
+            message: '归因规则不存在或已删除',
+          });
+        }
+        const nextType = input.ruleType ?? existing.ruleType;
+        const nextMatch = input.matchValue ?? existing.matchValue;
+        const nextEnabled = input.isEnabled ?? existing.isEnabled;
+        if (nextEnabled) {
+          const conflict = await leadConfigRepository.findConflictingEnabledRule(
+            tx,
+            ctx.tenantId,
+            nextType,
+            nextMatch,
+            ruleId,
+          );
+          if (conflict) {
+            throw AppError.conflict(
+              `已存在同类型且匹配值为「${nextMatch}」的启用归因规则`,
+              'LEAD_ATTRIBUTION_RULE_CONFLICT',
+            );
+          }
+        }
+        const updated = await leadConfigRepository.updateAttributionRule(tx, ctx.tenantId, ruleId, input);
+        const row = updated!;
+        const storeRow = row.storeId
+          ? await storeRepository.findById(tx, ctx.tenantId, row.storeId as StoreId)
+          : null;
+        return {
+          id: row.id as LeadAttributionRuleId,
+          storeId: (row.storeId as StoreId | null) ?? null,
+          storeName: storeRow?.name ?? null,
+          name: row.name,
+          ruleType: row.ruleType,
+          ruleTypeLabel: LEAD_ATTRIBUTION_RULE_TYPE_LABELS[row.ruleType],
+          matchValue: row.matchValue,
+          targetChannel: row.targetChannel,
+          targetChannelLabel: getLeadSourceChannelLabel(row.targetChannel),
+          sourceObjectType: row.sourceObjectType,
+          sourceObjectId: row.sourceObjectId,
+          sourceObjectName: row.sourceObjectName,
+          sourceEngine: row.sourceEngine,
+          defaultIntentTag: row.defaultIntentTag,
+          defaultIntentLevel: row.defaultIntentLevel,
+          defaultPromisedOffer: row.defaultPromisedOffer,
+          defaultAgentCode: row.defaultAgentCode,
+          isEnabled: row.isEnabled,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        };
+      });
+    },
+
+    async deleteAttributionRule(ctx: TenantContext, ruleId: LeadAttributionRuleId): Promise<void> {
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const deleted = await leadConfigRepository.softDeleteAttributionRule(tx, ctx.tenantId, ruleId);
+        if (!deleted) {
+          throw AppError.of({
+            code: 'LEAD_ATTRIBUTION_RULE_NOT_FOUND',
+            httpStatus: 404,
+            message: '归因规则不存在或已删除',
+          });
+        }
+      });
+    },
+
+    async getRoutingConfig(ctx: TenantContext, storeId?: StoreId | null): Promise<LeadRoutingConfigDto> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const effectiveStore =
+          ctx.role === 'tenant_owner' ? (storeId ?? null) : (ctx.storeId ?? null);
+        const cfg =
+          (effectiveStore
+            ? await leadConfigRepository.findRoutingConfig(tx, ctx.tenantId, effectiveStore)
+            : null) ?? (await leadConfigRepository.findRoutingConfig(tx, ctx.tenantId, null));
+        if (!cfg) {
+          return {
+            id: null,
+            storeId: effectiveStore,
+            autoHandoffEnabled: true,
+            defaultAgentCode: null,
+            highIntentSlaMinutes: 15,
+            normalSlaMinutes: 120,
+            updatedAt: null,
+          };
+        }
+        return {
+          id: cfg.id as LeadRoutingConfigId,
+          storeId: (cfg.storeId as StoreId | null) ?? null,
+          autoHandoffEnabled: cfg.autoHandoffEnabled,
+          defaultAgentCode: cfg.defaultAgentCode,
+          highIntentSlaMinutes: cfg.highIntentSlaMinutes,
+          normalSlaMinutes: cfg.normalSlaMinutes,
+          updatedAt: cfg.updatedAt.toISOString(),
+        };
+      });
+    },
+
+    async upsertRoutingConfig(
+      ctx: TenantContext,
+      input: UpsertLeadRoutingConfigBody,
+    ): Promise<LeadRoutingConfigDto> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const targetStore = input.storeId ?? null;
+        if (targetStore) assertLeadStoreAccess(ctx, targetStore);
+        const cfg = await leadConfigRepository.upsertRoutingConfig(tx, ctx.tenantId, {
+          storeId: targetStore,
+          autoHandoffEnabled: input.autoHandoffEnabled,
+          defaultAgentCode: input.defaultAgentCode ?? null,
+          highIntentSlaMinutes: input.highIntentSlaMinutes,
+          normalSlaMinutes: input.normalSlaMinutes,
+          updatedBy: ctx.userId,
+        });
+        return {
+          id: cfg.id as LeadRoutingConfigId,
+          storeId: (cfg.storeId as StoreId | null) ?? null,
+          autoHandoffEnabled: cfg.autoHandoffEnabled,
+          defaultAgentCode: cfg.defaultAgentCode,
+          highIntentSlaMinutes: cfg.highIntentSlaMinutes,
+          normalSlaMinutes: cfg.normalSlaMinutes,
+          updatedAt: cfg.updatedAt.toISOString(),
+        };
+      });
+    },
+  };
+}
+
+export type LeadManagementService = ReturnType<typeof createLeadManagementService>;

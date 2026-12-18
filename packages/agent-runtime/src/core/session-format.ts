@@ -282,6 +282,50 @@ function applyMediaCardPatchInPlace(
   }
 }
 
+/** 回放 card/state_updated 事实事件，原地合并 lead_handoff 卡片补丁（双锚点 cardRefId || handoffId 匹配） */
+function applyLeadHandoffCardPatchInPlace(
+  messages: ProjectedSessionMessage[],
+  refId: string,
+  patch: Record<string, unknown>,
+): void {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const surfaces = messages[i]!.a2uiSurfaces;
+    if (!surfaces || surfaces.length === 0) continue;
+    let messageChanged = false;
+    const nextSurfaces = surfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      let surfaceChanged = false;
+      const nextComponents = surface.updateComponents.components.map((comp) => {
+        if (comp.component !== 'lead_handoff') return comp;
+        const p = comp.props as Record<string, unknown>;
+        if (p['cardRefId'] !== refId && p['handoffId'] !== refId) return comp;
+        surfaceChanged = true;
+        return {
+          ...comp,
+          props: {
+            ...p,
+            ...patch,
+            ...(patch['status'] !== 'DEGRADED' ? { canRetry: false } : {}),
+          },
+        };
+      });
+      if (!surfaceChanged) return surface;
+      messageChanged = true;
+      return {
+        ...surface,
+        updateComponents: {
+          ...surface.updateComponents,
+          components: nextComponents,
+        },
+      };
+    });
+    if (messageChanged) {
+      messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+      return;
+    }
+  }
+}
+
 /** 将 a2ui/surface 卡片挂载到最近一条 assistant 消息；对 manual_reconcile / web_sources 原位覆盖防双卡 */
 function upsertSurfaceIntoMessages(
   messages: ProjectedSessionMessage[],
@@ -406,6 +450,16 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
         !Array.isArray(mediaPatch)
       ) {
         applyMediaCardPatchInPlace(result, refId, mediaPatch as Record<string, unknown>);
+      }
+      const leadHandoffPatch = evt.data['leadHandoffPatch'];
+      if (
+        cardKind === 'lead_handoff' &&
+        refId &&
+        leadHandoffPatch &&
+        typeof leadHandoffPatch === 'object' &&
+        !Array.isArray(leadHandoffPatch)
+      ) {
+        applyLeadHandoffCardPatchInPlace(result, refId, leadHandoffPatch as Record<string, unknown>);
       }
     }
   }

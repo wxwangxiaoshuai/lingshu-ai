@@ -1,3 +1,4 @@
+import { expireHandoff, type LeadExpiryHandler } from '@lingshu/core-domains/agent-ops';
 import { buildManualReconcileA2uiCard, deliverChildOutcomeInTx } from '@lingshu/agent-runtime';
 import type { CreditService } from '@lingshu/core-domains/credit';
 import {
@@ -42,6 +43,7 @@ export interface AgentWaitDeadlineSweepDeps {
   readonly redis: { publish(channel: string, message: string): Promise<number> };
   readonly lock: DistributedLockPort;
   readonly creditService: CreditService;
+  readonly onLeadHandoffExpiredInTx?: LeadExpiryHandler;
   readonly logger: Logger;
 }
 
@@ -624,10 +626,15 @@ export function createAgentWaitDeadlineSweepJob(deps: AgentWaitDeadlineSweepDeps
         );
         for (const h of expiredHandoffs) {
           try {
-            const marked = await withPlatformAdminTransaction(deps.db, (tx) =>
-              agentHandoffRepository.markExpiredPlatform(tx, h.tenantId as TenantId, h.id as never, now),
-            );
-            if (marked) processed += 1;
+            const result = await expireHandoff(deps.db, h, now, deps.onLeadHandoffExpiredInTx);
+            if (!result) continue;
+            processed += 1;
+            if (result.cardStateSeq && h.sourceSessionId) {
+              await deps.redis.publish(
+                RedisKeys.agentSessionCommittedChannel(h.tenantId as TenantId, h.sourceSessionId as SessionId),
+                String(result.cardStateSeq),
+              ).catch(() => 0);
+            }
           } catch (err) {
             failed += 1;
             deps.logger.error({ err, tenantId: h.tenantId, handoffId: h.id }, '过期跨会话交接单收口失败');

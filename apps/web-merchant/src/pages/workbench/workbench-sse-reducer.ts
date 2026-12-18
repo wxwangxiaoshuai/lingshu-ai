@@ -259,6 +259,22 @@ export function applyCardStateEvent(
             },
           };
         }
+        if (
+          payload.cardKind === 'lead_handoff' &&
+          comp.component === 'lead_handoff' &&
+          payload.leadHandoffPatch &&
+          (comp.props.cardRefId === payload.refId || comp.props.handoffId === payload.refId)
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              ...payload.leadHandoffPatch,
+              ...(payload.leadHandoffPatch.status !== 'DEGRADED' ? { canRetry: false } : {}),
+            },
+          };
+        }
         // 兜底：审批超时清扫等路径发出 cardKind='hitl_approval' 时，将匹配 approvalId 的媒资确认卡原地收敛
         if (
           payload.cardKind === 'hitl_approval' &&

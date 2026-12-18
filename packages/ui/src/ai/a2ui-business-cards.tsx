@@ -35,6 +35,7 @@ import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth
 import { DeepLinkNavCard } from './deep-link-nav-card.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { HandoffReceiptCard } from './handoff-receipt-card.js';
+import { LeadHandoffCard } from './lead-handoff-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
 import { KbChunkEditConfirmCard } from './kb-chunk-edit-confirm-card.js';
 import { KbIngestSummaryCard } from './kb-ingest-summary-card.js';
@@ -348,28 +349,32 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     },
   });
 
-  // 7. lead_handoff：跨数字员工线索交接卡
+  // 7. lead_handoff：跨数字员工线索交接卡（支持 4 态、居中 Modal 详情与降级一键重派）
   registerA2UIBusinessCard('lead_handoff', {
-    allowedActionKinds: ['LOCAL_UI'],
-    render: ({ component }) => {
+    allowedActionKinds: ['INSPECT_NAV', 'DIRECT_API', 'LOCAL_UI'],
+    render: ({ component, readonlyMode }) => {
       const p = component.props;
-      const fromName = resolveAgentName(String(p.fromAgentCode ?? ''));
-      const toName = resolveAgentName(String(p.toAgentCode ?? ''));
-      const summary = String(p.summary ?? '');
+      const fromCode = String(p.fromAgentCode ?? 'orchestrator');
+      const toCode = String(p.toAgentCode ?? '');
+      const status = (p.status as 'DISPATCHED' | 'ACCEPTED' | 'COMPLETED' | 'DEGRADED' | undefined) ?? 'DISPATCHED';
       return (
-        <LiquidSurfaceFrame
-          state="interactive"
-          title="跨员工协同交接"
-          headerExtra={<StatusBadge tone="blue">已交接</StatusBadge>}
-        >
-          <div className="flex flex-wrap items-center gap-2 text-label font-medium text-content">
-            <Sparkles className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-            <span>{fromName}</span>
-            <ArrowRight className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />
-            <span>{toName}</span>
-          </div>
-          <p className="text-body text-content-muted leading-relaxed">{summary}</p>
-        </LiquidSurfaceFrame>
+        <LeadHandoffCard
+          cardRefId={typeof p.cardRefId === 'string' ? p.cardRefId : undefined}
+          handoffId={typeof p.handoffId === 'string' ? p.handoffId : null}
+          leadId={typeof p.leadId === 'string' ? p.leadId : undefined}
+          customerName={typeof p.customerName === 'string' ? p.customerName : undefined}
+          sourceChannelName={typeof p.sourceChannelName === 'string' ? p.sourceChannelName : undefined}
+          intentTag={typeof p.intentTag === 'string' ? p.intentTag : undefined}
+          fromAgentCode={fromCode}
+          fromAgentName={typeof p.fromAgentName === 'string' ? p.fromAgentName : resolveAgentName(fromCode)}
+          toAgentCode={toCode}
+          toAgentName={typeof p.toAgentName === 'string' ? p.toAgentName : resolveAgentName(toCode)}
+          status={status}
+          summary={String(p.summary ?? '')}
+          degradedReasonZh={typeof p.degradedReasonZh === 'string' ? p.degradedReasonZh : null}
+          canRetry={Boolean(p.canRetry)}
+          readonlyMode={readonlyMode}
+        />
       );
     },
   });

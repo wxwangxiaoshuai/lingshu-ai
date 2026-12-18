@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>线索中心 · 静态高保真原型（Feature 944）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    body { padding: 20px 24px 68px; }
+    .shell { max-width: 1200px; margin: 0 auto; display: grid; gap: 16px; }
+    .page-card { padding: 20px 24px; display: grid; gap: 18px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .metric { border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 14px 16px; background: var(--surface); display: grid; gap: 4px; }
+    .metric.clickable { cursor: pointer; }
+    .metric.clickable:hover { border-color: var(--outline); background: var(--workspace); }
+    .metric .num { font-size: 22px; font-weight: 600; line-height: 28px; color: var(--content); }
+    .metric .sub { font-size: 12px; color: var(--muted); }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .filters .input, .filters select { width: auto; min-width: 132px; height: 34px; }
+    .filters .search { flex: 1; min-width: 220px; }
+    .table-wrap { border: 1px solid var(--hairline); border-radius: var(--r-xl); overflow-x: auto; background: var(--surface); }
+    th { background: var(--surface); border-bottom: 1px solid var(--outline); white-space: nowrap; }
+    td { vertical-align: middle; }
+    .sticky-col { position: sticky; right: 0; background: var(--surface); box-shadow: -6px 0 12px rgba(31,35,41,.04); white-space: nowrap; }
+    tr.row:hover .sticky-col { background: var(--surface-hover); }
+    .cell-main { font-weight: 500; color: var(--content); }
+    .cell-sub { font-size: 12px; color: var(--muted); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+    .link-btn { border: 0; background: transparent; color: var(--brand-action); cursor: pointer; padding: 0; font: inherit; font-size: 12px; }
+    .link-btn:hover { text-decoration: underline; }
+    .empty-box { padding: 56px 24px; text-align: center; display: grid; gap: 10px; justify-items: center; }
+    /* 居中固定视口 Modal（严禁 Drawer） */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(31,35,41,.36); z-index: 40; display: grid; place-items: center; padding: 24px; }
+    .modal { width: min(820px, 100%); height: 600px; background: var(--surface); border-radius: var(--r-2xl); box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+    .modal.sm { width: min(560px, 100%); height: 500px; }
+    .modal > header { padding: 16px 22px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .modal > .tabs { display: flex; gap: 20px; padding: 0 22px; border-bottom: 1px solid var(--hairline); }
+    .tab-btn { border: 0; background: transparent; padding: 10px 0; font: inherit; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+    .tab-btn[aria-selected="true"] { color: var(--brand-action); font-weight: 600; border-bottom-color: var(--brand-action); }
+    .modal > .body { padding: 18px 22px; overflow: auto; flex: 1; display: grid; gap: 16px; align-content: start; }
+    .modal > footer { padding: 12px 22px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .box { border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 14px 16px; display: grid; gap: 8px; background: var(--surface); }
+    .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+    .kv span:first-child { color: var(--muted); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { height: 28px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--control-outline); background: var(--surface); color: var(--content); font-size: 12px; cursor: pointer; }
+    .chip[aria-pressed="true"] { background: var(--brand-subtle); border-color: var(--brand-action); color: var(--brand-action); font-weight: 500; }
+    .timeline { display: grid; gap: 14px; border-left: 1px solid var(--outline); margin-left: 8px; padding-left: 16px; }
+    .tl-item { position: relative; display: grid; gap: 4px; }
+    .tl-dot { position: absolute; left: -21px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--brand-action); border: 2px solid #fff; }
+    .tl-dot.warn { background: var(--warning); }
+    .tl-dot.ok { background: var(--success); }
+    /* 工作台 A2UI lead_handoff 卡片预览 */
+    .wb-wrap { max-width: 760px; margin: 0 auto; display: grid; gap: 14px; }
+    .a2ui-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 18px 20px; display: grid; gap: 12px; }
+    .a2ui-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .a2ui-foot { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+    .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #1f2329; color: #fff; padding: 8px 16px; border-radius: var(--r-lg); font-size: 13px; z-index: 60; }
+    @media (max-width: 900px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast" hidden></div>
+
+  <main class="shell">
+    <!-- 视图 1：商家端 /crm 线索中心 -->
+    <section id="view-crm" class="canvas-card page-card">
+      <div class="topbar">
+        <div>
+          <h1 class="h1">线索中心</h1>
+        </div>
+        <div class="actions">
+          <select class="input" aria-label="统计周期" style="width: 112px; height: 32px;">
+            <option>近 30 天</option>
+            <option>近 7 天</option>
+            <option>全部时间</option>
+          </select>
+          <button class="btn" type="button" onclick="openRoiModal()">渠道复盘</button>
+          <button class="btn" type="button" onclick="openSettingsModal()">归因与交接设置</button>
+          <button class="btn primary" type="button" onclick="showToast('打开「录入线索」居中弹窗（单条[可选自动交接] / CSV 批量[默认不自动交接]）')">录入线索</button>
+        </div>
+      </div>
+
+      <!-- 顶部轻量漏斗指标胶囊 -->
+      <div class="metrics" id="crm-metrics">
+        <div class="metric">
+          <span class="label">本期新增线索</span>
+          <span class="num mono">42</span>
+          <span class="sub">有效线索 39 条（已排除无效 3）</span>
+        </div>
+        <div class="metric">
+          <span class="label">高意向线索</span>
+          <span class="num mono">15</span>
+          <span class="sub">有效高意向率 <span class="mono">38.5%</span></span>
+        </div>
+        <div class="metric clickable" onclick="showToast('已一键筛选「交接待重派」线索')">
+          <span class="label">待接力 / 降级</span>
+          <span class="num mono" style="color: var(--warning);">2</span>
+          <span class="sub">线索已安全入池，点击一键筛选重派</span>
+        </div>
+        <div class="metric">
+          <span class="label">已成交</span>
+          <span class="num mono">6 单 · ¥18,680</span>
+          <span class="sub">其中 5 单已核算成交额</span>
+        </div>
+      </div>
+
+      <!-- 筛选条 -->
+      <div class="filters">
+        <input class="input search" type="search" placeholder="搜索客户称呼、手机号、意图词" aria-label="搜索线索" />
+        <select class="input" aria-label="来源渠道">
+          <option>全部来源渠道</option>
+          <option>AI 品牌名片页</option>
+          <option>AI 推荐内容</option>
+          <option>爆款内容获客</option>
+          <option>企微私域</option>
+          <option>手动录入</option>
+        </select>
+        <select class="input" aria-label="线索状态">
+          <option>全部状态</option>
+          <option>新线索</option>
+          <option>跟进中</option>
+          <option>高意向</option>
+          <option>已成交</option>
+          <option>已流失</option>
+          <option>无效流量</option>
+        </select>
+        <select class="input" aria-label="意向等级">
+          <option>全部意向</option>
+          <option>高意向（A）</option>
+          <option>中意向（B）</option>
+          <option>低意向（C）</option>
+        </select>
+        <select class="input store-col" aria-label="归属门店">
+          <option>全部门店</option>
+          <option>朝阳合生汇店</option>
+          <option>海淀万柳店</option>
+        </select>
+      </div>
+
+      <!-- 线索列表 -->
+      <div id="crm-table-wrap" class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>客户</th>
+              <th>来源与意图（首触）</th>
+              <th>意向</th>
+              <th>状态</th>
+              <th>跨 Agent 交接</th>
+              <th class="store-col">归属门店</th>
+              <th>下次跟进</th>
+              <th class="sticky-col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row" onclick="openDetailModal('tab-profile')">
+              <td>
+                <div class="cell-main">王女士</div>
+                <div class="cell-sub mono">
+                  <span id="phone-1">138****5621</span>
+                  <button class="link-btn" type="button" onclick="event.stopPropagation(); revealPhone()">查看明文</button>
+                </div>
+              </td>
+              <td>
+                <div class="cell-main">AI 品牌名片页 · 朝阳区靠谱整牙推荐</div>
+                <div class="cell-sub"><span>2 次触达（最新：企微私域）</span></div>
+              </td>
+              <td><span class="pill info">A 高意向</span></td>
+              <td><span class="pill info">高意向</span></td>
+              <td>
+                <span class="pill ok">私域销售 · 已受理</span>
+              </td>
+              <td class="store-col">朝阳合生汇店</td>
+              <td><span class="mono" style="color: var(--warning);">今日 16:00（即将到期）</span></td>
+              <td class="sticky-col">
+                <button class="link-btn" type="button" onclick="event.stopPropagation(); openDetailModal('tab-profile')">查看详情</button>
+              </td>
+            </tr>
+            <tr class="row" onclick="openDetailModal('tab-timeline')">
+              <td>
+                <div class="cell-main">陈先生</div>
+                <div class="cell-sub mono">139****8814</div>
+              </td>
+              <td>
+                <div class="cell-main">爆款内容获客 · 99元新客体验卡</div>
+                <div class="cell-sub"><span>1 次触达 · 暗号命中</span></div>
+              </td>
+              <td><span class="pill info">A 高意向</span></td>
+              <td><span class="pill mute">新线索</span></td>
+              <td>
+                <span class="pill warn">待重派 · 积分不足</span>
+                <button class="link-btn" type="button" style="margin-left: 6px;" onclick="event.stopPropagation(); showToast('正在执行预检并重新派发至私域销售…')">重试交接</button>
+              </td>
+              <td class="store-col">海淀万柳店</td>
+              <td><span class="muted">未设置</span></td>
+              <td class="sticky-col">
+                <button class="link-btn" type="button" onclick="event.stopPropagation(); openDetailModal('tab-timeline')">查看详情</button>
+              </td>
+            </tr>
+            <tr class="row" onclick="openDetailModal('tab-profile')">
+              <td>
+                <div class="cell-main">林女士</div>
+                <div class="cell-sub mono">186****3092</div>
+              </td>
+              <td>
+                <div class="cell-main">AI 品牌名片页 · 儿童早期矫正</div>
+                <div class="cell-sub"><span>3 次触达</span></div>
+              </td>
+              <td><span class="pill ok">A 高意向</span></td>
+              <td><span class="pill ok">已成交 · ¥3,079</span></td>
+              <td><span class="pill ok">私域销售 · 已完成</span></td>
+              <td class="store-col">朝阳合生汇店</td>
+              <td><span class="muted">—</span></td>
+              <td class="sticky-col">
+                <button class="link-btn" type="button" onclick="event.stopPropagation(); openDetailModal('tab-profile')">查看详情</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 空态 -->
+      <div id="crm-empty" class="empty-box" hidden>
+        <div class="h2">暂无线索</div>
+        <p class="muted" style="margin: 0; max-width: 420px;">接入获客渠道或手动录入后，线索将自动归因并交接给数字员工跟进。</p>
+        <button class="btn primary" type="button" onclick="showToast('打开「录入线索」居中弹窗')">录入首条线索</button>
+      </div>
+    </section>
+
+    <!-- 视图 2：工作台 lead_handoff 业务卡 & 946 管家播报分流预览 -->
+    <section id="view-workbench" class="wb-wrap" hidden>
+      <div class="h2">路径 A · 工作台对话流（仅由 AI 总管家主动触发 `lead_handoff` 卡片）</div>
+
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <div>
+            <div class="cell-main">跨员工线索交接 · 王女士</div>
+            <div class="label">AI 总管家 → 私域销售 · 来源：AI 品牌名片页（朝阳区靠谱整牙推荐）</div>
+          </div>
+          <span class="pill ok">已受理</span>
+        </div>
+        <div class="muted">已附带《线索交接单》：客户关注朝阳合生汇店 99 元新客体验卡，询问周六下午可约档期，页面承诺赠送免费拍片一次。</div>
+        <div class="a2ui-foot">
+          <button class="btn" type="button" onclick="openDetailModal('tab-timeline')">查看交接详情</button>
+          <button class="btn primary" type="button" onclick="switchView('crm')">前往线索中心</button>
+        </div>
+      </div>
+
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <div>
+            <div class="cell-main">跨员工线索交接 · 陈先生</div>
+            <div class="label">AI 总管家 → 私域销售 · 总管家对话中发起交接时预检降级</div>
+          </div>
+          <span class="pill warn">待重派（降级）</span>
+        </div>
+        <div class="banner warn">
+          <span>线索已保留，因当前积分不足暂未唤醒私域销售。</span>
+          <button class="link-btn" type="button" onclick="showToast('跳转订阅账本充值页')">前往充值</button>
+        </div>
+        <div class="a2ui-foot">
+          <button class="btn" type="button" onclick="switchView('crm')">前往线索中心人工跟进</button>
+          <button class="btn primary" type="button" onclick="showToast('调用 DIRECT_API: lead.retry_handoff 重试交接')">重试交接</button>
+        </div>
+      </div>
+
+      <div class="h2" style="margin-top: 8px;">路径 B · 946 管家播报收件箱（后台自动入池交接降级 / 防漏单告警，不插进工作台聊天流）</div>
+
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <div>
+            <div class="cell-main">后台新线索待接力：陈先生（高意向 A）</div>
+            <div class="label">来源：爆款内容获客（暗号命中）· 0 积分播报 · 未打断当前会话</div>
+          </div>
+          <span class="pill warn">交接降级</span>
+        </div>
+        <div class="muted">线索已安全入池（海淀万柳店），因当前积分不足暂未自动唤醒私域销售，请及时处理以免错过首响窗口。</div>
+        <div class="a2ui-foot">
+          <button class="btn" type="button" onclick="showToast('走 LOCAL_UI: draft_chat 带线索上下文切回总管家新会话草稿态')">让总管家协助处理</button>
+          <button class="btn primary" type="button" onclick="switchView('crm')">前往线索中心重派</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 居中固定视口 Modal：线索详情（双 Tab + 1-Click 状态推进） -->
+  <div id="detail-modal" class="modal-backdrop" hidden onclick="if(event.target===this) closeModals()">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <header>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <h2 id="detail-title" class="h2">王女士</h2>
+          <span class="pill info">A 高意向</span>
+          <span class="pill info">高意向</span>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" onclick="toggleOutcome('won')">标记成交</button>
+          <button class="btn" type="button" onclick="toggleOutcome('lost')">标记流失</button>
+          <button class="btn" type="button" onclick="toggleOutcome('invalid')">标记无效</button>
+          <button class="btn ghost" type="button" onclick="closeModals()">关闭</button>
+        </div>
+      </header>
+      <div class="tabs" role="tablist">
+        <button class="tab-btn" id="btn-tab-profile" role="tab" aria-selected="true" onclick="switchDetailTab('tab-profile')">线索与归因</button>
+        <button class="tab-btn" id="btn-tab-timeline" role="tab" aria-selected="false" onclick="switchDetailTab('tab-timeline')">跨 Agent 接力与跟进时间轴</button>
+      </div>
+      <div class="body">
+        <!-- 1-Click 轻量推进区（按需展开） -->
+        <div id="outcome-won" class="box" style="border-color: var(--brand-action);" hidden>
+          <div class="cell-main">记录成交（金额选填，支持后续追加）</div>
+          <div class="chips">
+            <button class="chip" type="button" onclick="document.getElementById('won-amt').value='99'">¥99 体验卡</button>
+            <button class="chip" type="button" onclick="document.getElementById('won-amt').value='2980'">¥2,980 年卡</button>
+            <button class="chip" type="button" onclick="document.getElementById('won-amt').value='5800'">¥5,800 矫正套餐</button>
+          </div>
+          <div class="grid-2">
+            <input id="won-amt" class="input mono" placeholder="实收金额（元，可留空）" />
+            <input class="input" placeholder="成交说明（如 99 元体验转年卡）" />
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="btn" type="button" onclick="toggleOutcome(null)">取消</button>
+            <button class="btn primary" type="button" onclick="toggleOutcome(null); showToast('已推进为已成交并更新渠道 ROI')">确认成交</button>
+          </div>
+        </div>
+
+        <div id="outcome-lost" class="box" style="border-color: var(--warning);" hidden>
+          <div class="cell-main">标记真实流失（选填 1 项核心原因，用于反哺话术与知识库）</div>
+          <div class="chips">
+            <button class="chip" type="button" aria-pressed="true">价格/预算不符</button>
+            <button class="chip" type="button">距离/门店不便</button>
+            <button class="chip" type="button">选了竞品</button>
+            <button class="chip" type="button">信任/效果顾虑</button>
+            <button class="chip" type="button">暂无需求/太早</button>
+            <button class="chip" type="button">失联/未回复</button>
+          </div>
+          <input class="input" placeholder="可选补充一句备注（如：对比了附近某机构）" />
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="btn" type="button" onclick="toggleOutcome(null)">取消</button>
+            <button class="btn primary" type="button" onclick="toggleOutcome(null); showToast('已标记流失并沉淀至抗拒点分析')">确认流失</button>
+          </div>
+        </div>
+
+        <div id="outcome-invalid" class="box" hidden>
+          <div class="cell-main">标记无效流量（选填，用于过滤前端获客词库与渠道）</div>
+          <div class="chips">
+            <button class="chip" type="button" aria-pressed="true">非目标地域/人群</button>
+            <button class="chip" type="button">同行/广告推销</button>
+            <button class="chip" type="button">联系方式无效</button>
+            <button class="chip" type="button">重复/误触</button>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="btn" type="button" onclick="toggleOutcome(null)">取消</button>
+            <button class="btn primary" type="button" onclick="toggleOutcome(null); showToast('已标记无效流量，不计入有效转化率')">确认无效</button>
+          </div>
+        </div>
+
+        <!-- Tab 1：线索与归因 -->
+        <div id="tab-profile" style="display: grid; gap: 14px;">
+          <div class="grid-2">
+            <div class="box">
+              <div class="cell-main">基础档案</div>
+              <div class="kv"><span>手机号</span><span class="mono">138****5621</span></div>
+              <div class="kv store-col"><span>归属门店</span><span>朝阳合生汇店</span></div>
+              <div class="kv"><span>下次跟进</span><span class="mono">2026-12-17 16:00</span></div>
+              <div class="kv"><span>已核算成交额</span><span class="mono">暂无（待成交）</span></div>
+            </div>
+            <div class="box">
+              <div class="cell-main">多触点归因（首触永不覆盖）</div>
+              <div class="kv"><span>首触来源</span><span>AI 品牌名片页（强归因）</span></div>
+              <div class="kv"><span>首触意图</span><span>朝阳区靠谱整牙推荐</span></div>
+              <div class="kv"><span>末触来源</span><span>企微私域（活码命中）</span></div>
+              <div class="kv"><span>承诺福利</span><span>99 元体验卡 + 免费拍片</span></div>
+            </div>
+          </div>
+          <div class="box">
+            <div class="cell-main">触点明细（共 2 次）</div>
+            <div class="kv"><span>1. AI 品牌名片页 · 朝阳合生汇店子页</span><span class="mono muted">12-17 10:12</span></div>
+            <div class="kv"><span>2. 企微私域 · 活码「朝阳整牙专享」</span><span class="mono muted">12-17 10:18</span></div>
+          </div>
+        </div>
+
+        <!-- Tab 2：跨 Agent 接力与跟进时间轴 -->
+        <div id="tab-timeline" hidden>
+          <div class="timeline">
+            <div class="tl-item">
+              <span class="tl-dot ok"></span>
+              <div class="cell-main">私域销售已生成《首响破冰建议》 · <span class="mono muted">12-17 10:13</span></div>
+              <div class="muted">建议首句：「王女士您好，看到您刚了解朝阳合生汇店 99 元新客体验卡，这边已帮您预留周六下午 14:00 档期并赠送免费拍片一次，您看方便吗？」</div>
+              <div><button class="link-btn" type="button" onclick="showToast('已复制首响破冰话术，可直接发给客户')">一键复制话术</button></div>
+            </div>
+            <div class="tl-item">
+              <span class="tl-dot"></span>
+              <div class="cell-main">线索入池并自动触发跨 Agent 交接 · <span class="mono muted">12-17 10:12</span></div>
+              <div class="muted">强归因命中 AI 品牌名片页，自动合拢并派发至「私域销售」。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <input class="input" style="flex: 1;" placeholder="记录一句跟进备注…" />
+        <button class="btn primary" type="button" onclick="showToast('已记录跟进并清除未首响提醒')">保存跟进</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 居中固定视口 Modal：归因与交接设置 -->
+  <div id="settings-modal" class="modal-backdrop" hidden onclick="if(event.target===this) closeModals()">
+    <div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header>
+        <h2 id="settings-title" class="h2">归因与交接设置</h2>
+        <button class="btn ghost" type="button" onclick="closeModals()">关闭</button>
+      </header>
+      <div class="body">
+        <div class="box">
+          <div class="cell-main">默认自动交接数字员工</div>
+          <select class="input">
+            <option>私域销售（推荐 · 自动带《线索交接单》首句承接）</option>
+            <option>AI 经营总管家</option>
+            <option>暂不自动交接（仅入池提醒人工）</option>
+          </select>
+        </div>
+        <div class="box">
+          <div class="cell-main">防漏单超时提醒（0 积分 · 推送至管家播报）</div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="label">高意向未首响提醒（分钟）</label>
+              <input class="input mono" value="15" />
+            </div>
+            <div class="field">
+              <label class="label">普通新线索未首响提醒（分钟）</label>
+              <input class="input mono" value="120" />
+            </div>
+          </div>
+        </div>
+        <div class="box">
+          <div class="cell-main">已配置活码与暗号归因规则（示例）</div>
+          <div class="kv"><span>暗号「领99体验」 → 爆款内容获客</span><span class="pill ok">启用中</span></div>
+          <div class="kv"><span>活码「朝阳整牙」 → AI 品牌名片页</span><span class="pill ok">启用中</span></div>
+        </div>
+      </div>
+      <footer>
+        <span class="label">修改后对新入池线索即时生效</span>
+        <button class="btn primary" type="button" onclick="closeModals(); showToast('归因与交接设置已保存')">保存设置</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 居中固定视口 Modal：渠道复盘（轻量 ROI 漏斗 + 流失抗拒点 Top 榜） -->
+  <div id="roi-modal" class="modal-backdrop" hidden onclick="if(event.target===this) closeModals()">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="roi-title">
+      <header>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <h2 id="roi-title" class="h2">渠道 ROI 与流失复盘</h2>
+          <select class="input" aria-label="归因口径" style="width: 124px; height: 28px; font-size: 12px;">
+            <option>首触归功（默认）</option>
+            <option>末触归功</option>
+          </select>
+        </div>
+        <button class="btn ghost" type="button" onclick="closeModals()">关闭</button>
+      </header>
+      <div class="body">
+        <div class="box">
+          <div class="cell-main">来源渠道转化漏斗排行（近 30 天）</div>
+          <table>
+            <thead>
+              <tr><th>来源渠道</th><th>新增</th><th>有效</th><th>高意向</th><th>已成交</th><th>已核算成交额</th><th>有效转化率</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>AI 品牌名片页</td><td class="mono">18</td><td class="mono">17</td><td class="mono">8</td><td class="mono">4 单</td><td class="mono">¥12,800</td><td class="mono">23.5%</td></tr>
+              <tr><td>爆款内容获客</td><td class="mono">15</td><td class="mono">13</td><td class="mono">5</td><td class="mono">2 单</td><td class="mono">¥5,880</td><td class="mono">15.4%</td></tr>
+              <tr><td>企微私域</td><td class="mono">9</td><td class="mono">9</td><td class="mono">2</td><td class="mono">0 单</td><td class="mono">—</td><td class="mono">0.0%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid-2">
+          <div class="box">
+            <div class="cell-main">真实流失抗拒点 Top（反哺知识库与话术）</div>
+            <div class="kv"><span>价格/预算不符</span><span class="mono">5 条（45%）</span></div>
+            <div class="kv"><span>信任/效果顾虑</span><span class="mono">3 条（27%）</span></div>
+            <div class="kv"><span>距离/门店不便</span><span class="mono">2 条（18%）</span></div>
+          </div>
+          <div class="box">
+            <div class="cell-main">无效流量原因 Top（反哺前端词库与渠道）</div>
+            <div class="kv"><span>非目标地域/人群</span><span class="mono">2 条（67%）</span></div>
+            <div class="kv"><span>同行/广告推销</span><span class="mono">1 条（33%）</span></div>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <span class="label">数据直连统一归因聚合端口，未填成交额单据不拉低客单价</span>
+        <button class="btn primary" type="button" onclick="closeModals()">完成查看</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 原型状态切换栏（与业务 UI 视觉隔离） -->
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="setProtoState('multi', this)">多店列表</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('single', this)">单店列表（隐藏门店）</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('empty', this)">空态</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('detail', this)">详情居中 Modal</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('roi', this)">渠道复盘 Modal</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('settings', this)">归因与交接设置 Modal</button>
+    <button type="button" aria-pressed="false" onclick="setProtoState('workbench', this)">工作台 & 播报分流</button>
+  </div>
+
+  <script>
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(window.__t);
+      window.__t = setTimeout(() => { el.hidden = true; }, 2200);
+    }
+    function revealPhone() {
+      document.getElementById('phone-1').textContent = '13810295621';
+      showToast('已显示完整号码，本次查看已记录审计日志');
+    }
+    function closeModals() {
+      document.getElementById('detail-modal').hidden = true;
+      document.getElementById('settings-modal').hidden = true;
+      document.getElementById('roi-modal').hidden = true;
+    }
+    function openDetailModal(tab) {
+      closeModals();
+      document.getElementById('detail-modal').hidden = false;
+      switchDetailTab(tab || 'tab-profile');
+    }
+    function openSettingsModal() {
+      closeModals();
+      document.getElementById('settings-modal').hidden = false;
+    }
+    function openRoiModal() {
+      closeModals();
+      document.getElementById('roi-modal').hidden = false;
+    }
+    function switchDetailTab(tabId) {
+      ['tab-profile', 'tab-timeline'].forEach((id) => {
+        document.getElementById(id).hidden = id !== tabId;
+        document.getElementById('btn-' + id).setAttribute('aria-selected', String(id === tabId));
+      });
+    }
+    function toggleOutcome(kind) {
+      ['won', 'lost', 'invalid'].forEach((k) => {
+        document.getElementById('outcome-' + k).hidden = k !== kind;
+      });
+    }
+    function switchView(v) {
+      closeModals();
+      document.getElementById('view-crm').hidden = v !== 'crm';
+      document.getElementById('view-workbench').hidden = v !== 'workbench';
+    }
+    function setProtoState(mode, btn) {
+      document.querySelectorAll('.proto-bar button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      btn.setAttribute('aria-pressed', 'true');
+      closeModals();
+      document.getElementById('view-crm').hidden = mode === 'workbench';
+      document.getElementById('view-workbench').hidden = mode !== 'workbench';
+      document.getElementById('crm-table-wrap').hidden = mode === 'empty';
+      document.getElementById('crm-empty').hidden = mode !== 'empty';
+      document.querySelectorAll('.store-col').forEach((el) => {
+        el.hidden = mode === 'single';
+      });
+      if (mode === 'detail') openDetailModal('tab-profile');
+      if (mode === 'roi') openRoiModal();
+      if (mode === 'settings') openSettingsModal();
+    }
+  </script>
+</body>
+</html>

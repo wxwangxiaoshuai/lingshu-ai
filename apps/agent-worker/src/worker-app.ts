@@ -129,7 +129,19 @@ import {
   createWorkerKbRosterPort,
 } from './introspection-adapter.js';
 import { loadWorkerPlanAgentPolicy, loadWorkerTempHireUnitPoints } from './plan-policy.js';
+import {
+  createLeadAttributionQueryService,
+  createLeadDomainEventBus,
+  createLeadHandoffBusService,
+  createLeadIngestService,
+  createLeadManagementService,
+  type LeadAgentHandoffExecutorPort,
+} from '@lingshu/core-domains/lead';
 import { assembleWorkerSystemPacks } from './system-packs/index.js';
+import {
+  createHandoffSettlementHook,
+  createProactiveRoutineSettlementHook,
+} from './settlement-hooks.js';
 import { resolveWebSearchProvider } from './infra/web-search/index.js';
 
 export interface BuildAgentWorkerAppOptions {
@@ -433,6 +445,43 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     logger,
   });
 
+  let handoffExecutorImpl: LeadAgentHandoffExecutorPort | null = null;
+  const leadEventBus = createLeadDomainEventBus();
+  const leadAttributionQueryPort = createLeadAttributionQueryService({ db: dbHandle.db });
+  const leadManagementService = createLeadManagementService({ db: dbHandle.db, eventBus: leadEventBus });
+  const leadHandoffBus = createLeadHandoffBusService({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+    creditQueryPort:
+      opts.creditQueryPort ??
+      ({
+        getAccountSummary: async () => ({
+          tenantId: '' as import('@lingshu/shared').TenantId,
+          status: 'ACTIVE',
+          availablePoints: 0,
+          signedNetAvailablePoints: 0,
+          heldPoints: 0,
+          overdraftPoints: 0,
+          expiringWithin7DaysPoints: 0,
+          frozenReason: null,
+          frozenAt: null,
+          updatedAt: null,
+        }),
+      } as unknown as CreditQueryPort),
+    handoffExecutor: {
+      initiateBackgroundOrSessionHandoff: async (ctx, input) => {
+        if (!handoffExecutorImpl) throw new Error('AgentHandoffService 尚未初始化');
+        return handoffExecutorImpl.initiateBackgroundOrSessionHandoff(ctx, input);
+      },
+    },
+  });
+  const leadIngestPort = createLeadIngestService({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+    handoffBus: leadHandoffBus,
+    eventBus: leadEventBus,
+  });
+
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     db: dbHandle.db,
     creditQueryPort: opts.creditQueryPort,
@@ -449,6 +498,10 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     agentMemoryService,
     proactiveRoutineService,
     proactiveRoutineExecutor,
+    leadIngestPort,
+    leadHandoffBus,
+    leadAttributionQueryPort,
+    leadManagementService,
     webSearchProvider,
     webFetchImpl: openWebFetch,
     handsDispatcher: modelAsyncHandsAdapter,
@@ -593,10 +646,33 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     presetResolver,
     checkCommercialAccess: checkAccess,
   });
+  handoffExecutorImpl = service;
   const otelTracer = createOtelGenAiTracer({
     serviceName: opts.env.OTEL_SERVICE_NAME ?? 'lingshu-agent-worker',
     endpoint: opts.env.OTEL_EXPORTER_OTLP_ENDPOINT,
   });
+  const settlementHooks = [
+    createProactiveRoutineSettlementHook(proactiveRoutineExecutor),
+    createHandoffSettlementHook({
+      LEAD: async (tx, tenantId, hInput) => {
+        const res = await leadHandoffBus.onHandoffSettledInTx(tx, tenantId, {
+          handoffId: hInput.handoffRow.id as import('@lingshu/shared').HandoffId,
+          leadId: hInput.handoffRow.bizEntityId as import('@lingshu/shared').LeadId,
+          toAgentCode: hInput.handoffRow.toAgentCode,
+          sourceSessionId: hInput.handoffRow.sourceSessionId,
+          sourceThreadId: hInput.handoffRow.sourceThreadId,
+          sourceTurnId: hInput.handoffRow.sourceTurnId,
+          outcome: hInput.outcome,
+          finalText: hInput.finalText,
+          errorCode: hInput.errorCode,
+        });
+        return {
+          ...(res.icebreakerAdvisory ? { outcomeExtra: { icebreakerAdvisory: res.icebreakerAdvisory } } : {}),
+          cardStateSeq: res.cardStateSeq,
+        };
+      },
+    }),
+  ];
   const poller = createTurnPoller({
     otelTracer,
     delegation: createPgDelegationDispatchAdapter({ ...collabDeps, presetResolver, checkAgentAccess: checkAccess }),
@@ -627,6 +703,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       systemPackRegistry.resolveToolForContext(ctx, ctx.entitlements?.planCode ?? 'LITE', packCode, toolName),
     executor,
     proactiveRoutineExecutor,
+    settlementHooks,
     inFlight,
     logger,
   });

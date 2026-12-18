@@ -71,3 +71,6 @@ export * from './schema/proactive-routine.js';
 export * from './repositories/proactive-routine.repository.js';
 export * from './repositories/proactive-broadcast.repository.js';
 export * from './repositories/proactive-metrics.repository.js';
+export * from './schema/lead.js';
+export * from './repositories/lead.repository.js';
+export * from './repositories/lead-config.repository.js';

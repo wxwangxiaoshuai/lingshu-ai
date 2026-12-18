@@ -45,3 +45,4 @@ export * from './system-capability-pack.js';
 export * from './proactive-routine.js';
 export * from './proactive-routine-labels.js';
 export * from './open-execution.js';
+export * from './lead.js';

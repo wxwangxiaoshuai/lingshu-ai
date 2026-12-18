@@ -38,6 +38,7 @@ export const A2UI_DIRECT_API_KEYS = [
   'routine.resume',
   'media.cancel_job',
   'media.download_url',
+  'lead.retry_handoff',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -49,6 +50,7 @@ export const ALLOWED_MERCHANT_ROUTE_PREFIXES = [
   '/settings',
   '/agents',
   '/knowledge',
+  '/crm',
 ] as const;
 
 /** 校验目标路径是否在商家端站内白名单内 */

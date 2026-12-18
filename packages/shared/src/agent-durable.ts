@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ProjectedSessionMessage } from './agent.js';
 import type { AsyncInboxItem } from './agent-collab.js';
 import type { MediaGenerationCardPatch } from './open-execution.js';
+import type { LeadHandoffCardPatch } from './lead.js';
 import {
   AgentLedgerEntryIdSchema,
   AgentTurnIdSchema,
@@ -380,7 +381,8 @@ export type CardStateEventKind =
   | 'kb_chunk_edit_confirm'
   | 'system_op_confirm'
   | 'business_profile_update'
-  | 'media_generation';
+  | 'media_generation'
+  | 'lead_handoff';
 
 /** card/state_updated 事实事件与 SSE card.state 帧载荷 */
 export interface CardStateEventPayload {
@@ -390,6 +392,8 @@ export interface CardStateEventPayload {
   readonly resolvedState?: Record<string, unknown>;
   /** 仅 media_generation 卡片使用的类型化状态增量补丁 */
   readonly mediaPatch?: MediaGenerationCardPatch;
+  /** 仅 lead_handoff 卡片使用的类型化状态增量补丁 */
+  readonly leadHandoffPatch?: LeadHandoffCardPatch;
 }
 
 /** Turn 状态中文展示字典（前端严禁裸露英文枚举 · BR-06） */

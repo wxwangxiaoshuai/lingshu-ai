@@ -136,14 +136,12 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
   {
     id: 'crm',
     group: 'tools',
-    label: '私域客户',
+    label: '线索中心',
     path: '/crm',
-    description: '客户档案与跟进记录',
+    description: '统一沉淀多渠道潜客归因、跨数字员工交接与成交/流失复盘。',
     icon: <Users className="h-[18px] w-[18px]" strokeWidth={1.75} />,
     requiredPermissions: ['lead.view'],
     canvasMode: 'standard',
-    comingSoon: true,
-    capabilities: ['潜客意向评分', '企微自动建档', '跟进节奏提醒', '复购激活任务'],
   },
   {
     id: 'settings',

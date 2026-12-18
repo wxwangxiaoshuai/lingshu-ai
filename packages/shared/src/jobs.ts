@@ -76,6 +76,7 @@ export const MAINTENANCE_JOB_NAMES = {
   PROACTIVE_ROUTINE_SWEEP: 'proactive.routine-sweep',
   PROACTIVE_THRESHOLD_PROBE: 'proactive.threshold-probe',
   PROACTIVE_MORNING_FLUSH: 'proactive.morning-flush',
+  LEAD_SLA_FOLLOWUP_SWEEP: 'lead.sla-followup-sweep',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -115,6 +116,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.PROACTIVE_ROUTINE_SWEEP,
   MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE,
   MAINTENANCE_JOB_NAMES.PROACTIVE_MORNING_FLUSH,
+  MAINTENANCE_JOB_NAMES.LEAD_SLA_FOLLOWUP_SWEEP,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -301,6 +303,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/5 * * * *',
     tz: 'Asia/Shanghai',
     description: '夜间静默异常次日触达窗口二次核验与晨间合并播报',
+  },
+  {
+    schedulerId: 'sched_lead_sla_followup_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.LEAD_SLA_FOLLOWUP_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '0 积分线索超 SLA 未首响与预约跟进到期防漏单巡检',
   },
 ] as const;
 

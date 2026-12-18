@@ -18,6 +18,7 @@ import { MerchantKybPage } from './pages/kyb/MerchantKybPage';
 import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
 import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
 import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
+import { LeadCenterPage } from './pages/crm/LeadCenterPage';
 import { AgentsWorkspacePage } from './pages/agents/AgentsWorkspacePage';
 import { ConnectorOAuthCallbackPage } from './pages/agents/ConnectorOAuthCallbackPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
@@ -58,7 +59,8 @@ export function App() {
       route.id !== 'approvals' &&
       route.id !== 'settings' &&
       route.id !== 'reach' &&
-      route.id !== 'knowledge',
+      route.id !== 'knowledge' &&
+      route.id !== 'crm',
   );
   const reachRoute = MERCHANT_PRIMARY_ROUTES.find((route) => route.id === 'reach');
 
@@ -89,6 +91,15 @@ export function App() {
             element={
               <MerchantRouteGuard requiredPermissions={['workspace.chat']}>
                 <AgentsWorkspacePage />
+              </MerchantRouteGuard>
+            }
+          />
+
+          <Route
+            path="/crm"
+            element={
+              <MerchantRouteGuard requiredPermissions={['lead.view']}>
+                <LeadCenterPage />
               </MerchantRouteGuard>
             }
           />

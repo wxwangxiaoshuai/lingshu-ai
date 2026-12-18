@@ -74,6 +74,8 @@ import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
 import { createAgentColdArchiveJob } from './handlers/agent-cold-archive.handler.js';
 import { createAgentHandsCompletionHandler } from './handlers/agent-hands-completion.handler.js';
 import { createAgentWaitDeadlineSweepJob } from './handlers/agent-wait-deadline-sweep.handler.js';
+import { createLeadSlaSweepHandler } from './handlers/lead-sla-sweep.handler.js';
+import { createLeadHandoffBusService, createLeadSlaSweepService } from '@lingshu/core-domains/lead';
 import { createModelDriftSweepJob } from './handlers/model-drift-sweep.handler.js';
 import { createRecoveryScanJob } from './handlers/recovery-scan.job.js';
 import {
@@ -455,11 +457,29 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     fileQueryPort,
     logger,
   });
+  const leadHandoffBus = createLeadHandoffBusService({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    creditQueryPort,
+  });
+  const leadSlaSweepService = createLeadSlaSweepService({ db: dbPool.db });
+  const leadSlaSweepHandler = createLeadSlaSweepHandler({
+    leadSlaSweepService,
+    lock,
+    logger,
+  });
   const agentWaitDeadlineSweepJob = createAgentWaitDeadlineSweepJob({
     db: dbPool.db,
     redis: redisGeneral.client,
     lock,
     creditService,
+    onLeadHandoffExpiredInTx: (tx, tenantId, input) =>
+      leadHandoffBus.onHandoffSettledInTx(tx, tenantId, {
+        ...input,
+        outcome: 'EXPIRED',
+        finalText: '',
+        errorCode: 'HANDOFF_EXPIRED',
+      }),
     logger,
   });
   const modelDriftSweepJob = createModelDriftSweepJob({
@@ -654,6 +674,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [MAINTENANCE_JOB_NAMES.PROACTIVE_ROUTINE_SWEEP, proactiveSweepHandler],
     [MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE, proactiveProbeHandler],
     [MAINTENANCE_JOB_NAMES.PROACTIVE_MORNING_FLUSH, proactiveMorningFlushHandler],
+    [MAINTENANCE_JOB_NAMES.LEAD_SLA_FOLLOWUP_SWEEP, leadSlaSweepHandler],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([

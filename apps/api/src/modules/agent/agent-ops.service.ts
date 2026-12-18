@@ -143,7 +143,7 @@ export function createAgentOpsService(deps: {
 
       const handoffs: AdminHandoffLineageItemDto[] = raw.handoffs.map((h) => ({
         handoffId: h.id as HandoffId,
-        sourceSessionId: h.sourceSessionId as SessionId,
+        sourceSessionId: (h.sourceSessionId as SessionId | null) ?? null,
         targetSessionId: (h.targetSessionId as SessionId | null) ?? null,
         fromAgentCode: h.fromAgentCode,
         fromAgentName: resolveAgentName(h.fromAgentCode),

@@ -13,3 +13,4 @@ export * from './password-notice.js';
 export * from './team.service.js';
 export * from './invite.service.js';
 export * from './proactive-revocation.port.js';
+export * from './background-context.js';

@@ -17,6 +17,7 @@ import {
   MediaGenerationCardPropsSchema,
   WebSourcesCardPropsSchema,
 } from './open-execution.js';
+import { LeadHandoffDegradedCodeSchema } from './lead.js';
 import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
@@ -388,6 +389,28 @@ export const PersonalMemoryNoticeBarPropsSchema = z
   .strict();
 export type PersonalMemoryNoticeBarProps = z.infer<typeof PersonalMemoryNoticeBarPropsSchema>;
 
+/** 跨 Agent 线索交接业务卡 Props Schema（向下兼容旧版极简字段） */
+export const LeadHandoffCardPropsSchema = z
+  .object({
+    cardRefId: z.string().trim().min(1).max(160).optional(),
+    handoffId: z.string().startsWith('hnd_').nullable().optional(),
+    leadId: z.string().startsWith('ld_').optional(),
+    customerName: z.string().trim().min(1).max(80).optional(),
+    sourceChannelName: z.string().trim().max(80).optional(),
+    intentTag: z.string().trim().max(120).optional(),
+    fromAgentCode: z.string().min(1),
+    fromAgentName: z.string().trim().min(1).max(80).optional(),
+    toAgentCode: z.string().min(1),
+    toAgentName: z.string().trim().min(1).max(80).optional(),
+    status: z.enum(['DISPATCHED', 'ACCEPTED', 'COMPLETED', 'DEGRADED']).default('DISPATCHED'),
+    summary: z.string(),
+    degradedReasonZh: z.string().trim().max(400).nullable().optional(),
+    degradedCode: LeadHandoffDegradedCodeSchema.nullable().optional(),
+    canRetry: z.boolean().optional(),
+  })
+  .strict();
+export type LeadHandoffCardProps = z.infer<typeof LeadHandoffCardPropsSchema>;
+
 /** lingshu.business 15 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
@@ -424,7 +447,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       resolvedState: HitlApprovalResolvedStateSchema.optional(),
     })
     .strict(),
-  lead_handoff: z.object({ handoffId: z.string().startsWith('hnd_'), fromAgentCode: z.string(), toAgentCode: z.string(), summary: z.string() }).strict(),
+  lead_handoff: LeadHandoffCardPropsSchema,
   content_preview: z.object({ channel: z.string().min(1), title: A2UIBindableStringSchema.optional(), body: A2UIBindableStringSchema, complianceDecision: z.enum(['PASS', 'WARN', 'BLOCK']).optional() }).strict(),
   connector_auth: z
     .object({

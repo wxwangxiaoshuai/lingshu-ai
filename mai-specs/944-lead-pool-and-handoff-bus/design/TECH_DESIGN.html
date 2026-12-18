@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>统一线索模块与跨 Agent 线索交接总线 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#data">数据结构</a>
+        <a href="#flow">核心数据流</a>
+        <a href="#ports">领域端口与接口</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">统一线索模块与跨 Agent 线索交接总线</h1>
+          <p class="hero-lead">在核心域沉淀多租户统一线索池、强/软归因与反向 ROI 聚合端口，并复用既有 960 交接底座与 946 播报收件箱，建成“多飞轮零侵入入池 → 秒级带上下文唤醒数字员工 → 绝不丢单降级恢复 → 成交与流失反哺”的完整闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" height="auto" role="img" aria-label="统一线索池与跨 Agent 交接总线架构示意">
+              <defs>
+                <marker id="arrow-lead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand, #0073EB)" />
+                </marker>
+              </defs>
+              <rect x="14" y="24" width="144" height="192" rx="12" fill="none" stroke="var(--doc-border, #d8dee6)" stroke-width="1.5" />
+              <text x="86" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #111827)">多源获客入口</text>
+              <rect x="28" y="64" width="116" height="30" rx="6" fill="var(--doc-brand, #0073EB)" fill-opacity="0.08" stroke="var(--doc-brand, #0073EB)" stroke-width="1" />
+              <text x="86" y="83" text-anchor="middle" font-size="11" fill="var(--doc-text, #111827)">GEO / 追爆 / 企微</text>
+              <rect x="28" y="106" width="116" height="30" rx="6" fill="var(--doc-brand, #0073EB)" fill-opacity="0.08" stroke="var(--doc-brand, #0073EB)" stroke-width="1" />
+              <text x="86" y="125" text-anchor="middle" font-size="11" fill="var(--doc-text, #111827)">/crm 手工与 CSV</text>
+              <rect x="28" y="148" width="116" height="30" rx="6" fill="var(--doc-brand, #0073EB)" fill-opacity="0.08" stroke="var(--doc-brand, #0073EB)" stroke-width="1" />
+              <text x="86" y="167" text-anchor="middle" font-size="11" fill="var(--doc-text, #111827)">总管家 sys_lead</text>
+
+              <rect x="210" y="24" width="184" height="192" rx="12" fill="var(--doc-brand, #0073EB)" fill-opacity="0.05" stroke="var(--doc-brand, #0073EB)" stroke-width="1.8" />
+              <text x="302" y="48" text-anchor="middle" font-size="12" font-weight="700" fill="var(--doc-brand, #0073EB)">核心线索域 (core-domains)</text>
+              <rect x="226" y="64" width="152" height="34" rx="6" fill="none" stroke="var(--doc-border, #d8dee6)" stroke-width="1.2" />
+              <text x="302" y="85" text-anchor="middle" font-size="11" fill="var(--doc-text, #111827)">LeadIngestPort · 归因与合拢</text>
+              <rect x="226" y="108" width="152" height="34" rx="6" fill="none" stroke="var(--doc-border, #d8dee6)" stroke-width="1.2" />
+              <text x="302" y="129" text-anchor="middle" font-size="11" fill="var(--doc-text, #111827)">HandoffBusPort · 预检与交接</text>
+              <rect x="226" y="152" width="152" height="34" rx="6" fill="none" stroke="var(--doc-border, #d8dee6)" stroke-width="1.2" />
+              <text x="302" y="173" text-anchor="middle" font-size="11" fill="var(--doc-text, #111827)">AttributionQueryPort · ROI</text>
+
+              <rect x="446" y="24" width="180" height="84" rx="12" fill="none" stroke="var(--doc-border, #d8dee6)" stroke-width="1.5" />
+              <text x="536" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #111827)">跨 Agent 承接 (960)</text>
+              <text x="536" y="70" text-anchor="middle" font-size="11" fill="var(--doc-muted, #6b7280)">唤醒后台目标员工会话</text>
+              <text x="536" y="88" text-anchor="middle" font-size="11" fill="var(--doc-muted, #6b7280)">回写《首响破冰建议》</text>
+
+              <rect x="446" y="132" width="180" height="84" rx="12" fill="none" stroke="var(--doc-border, #d8dee6)" stroke-width="1.5" />
+              <text x="536" y="156" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #111827)">防漏单与降级兜底 (946)</text>
+              <text x="536" y="178" text-anchor="middle" font-size="11" fill="var(--doc-muted, #6b7280)">0 积分 SLA / 预约提醒</text>
+              <text x="536" y="196" text-anchor="middle" font-size="11" fill="var(--doc-muted, #6b7280)">后台降级播报 + 一键重派</text>
+
+              <line x1="158" y1="80" x2="208" y2="80" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" marker-end="url(#arrow-lead)" />
+              <line x1="158" y1="122" x2="208" y2="122" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" marker-end="url(#arrow-lead)" />
+              <line x1="158" y1="166" x2="208" y2="166" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" marker-end="url(#arrow-lead)" />
+              <line x1="394" y1="116" x2="444" y2="72" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" marker-end="url(#arrow-lead)" />
+              <line x1="394" y1="136" x2="444" y2="170" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-lead)" />
+            </svg>
+          </div>
+          <figcaption>统一线索域三大端口承接多源获客，事务外解耦 960 交接与 946 降级播报</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>可扩展来源抽象（零 DDL 侵入）</strong>：<code>sourceChannel</code> 与 <code>sourceObjectType</code> 采用开放式规范编码，GEO、追爆、企微及未来任意新飞轮接入与反向 ROI 聚合无需修改线索核心表。</li>
+            <li><strong>事务外解耦与逾额预检最前置</strong>：线索入池在独立 <code>TenantTx</code> 原子落盘，绝不因下游交接失败回滚；交接前最前置只读校验路由、员工就绪态、商业套餐与积分余额，异常即降级为 <code>DEGRADED</code> 可一键重派。</li>
+            <li><strong>通用后台交接与白名单会话隔离</strong>：<code>agent_handoffs</code> 升级为 <code>(biz_entity_type, biz_entity_id)</code> + <code>HandoffOrigin</code>（<code>SESSION</code>/<code>BACKGROUND</code>）+ 声明式门禁/发卡策略；<code>listVisible</code> 升级为白名单仅展示 <code>USER_CHAT</code>；<code>TurnSettlementHook</code> 统一解耦 946/960/944 终态回写与 24h 过期同步降级；后台上下文经 <code>resolveBackgroundTenantContext</code> 统一解析。</li>
+            <li><strong>四重多租户与隐私安全</strong>：<code>TenantTx</code> + <code>createTenantScope</code> + 运行时 SQL 守卫 + 静态门禁；手机号 AES-256-GCM 加密与租户加盐 HMAC-SHA256 去重哈希，列表默认脱敏、明文点显写审计日志。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>统一线索域与跨进程（API / Agent Worker / Job Worker）单向依赖边界</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+  accTitle: 统一线索域整体架构
+  subgraph Entry["入口与消费端"]
+    Web["商家端 /crm 线索中心"]
+    Chat["总管家 sys_lead 能力包"]
+    Flywheel["上游飞轮 (GEO/追爆/企微)"]
+    Job["job-worker 5分钟防漏单巡检"]
+  end
+  subgraph Api["apps/api/src/modules/lead"]
+    Route["merchant-lead.routes.ts (/api/v1/merchant/leads/*)"]
+  end
+  subgraph Core["packages/core-domains/src/lead"]
+    Ingest["LeadIngestPort (归因/去重合拢/CSV导入)"]
+    Bus["HandoffBusPort (路由/最前置预检/降级)"]
+    Query["LeadAttributionQueryPort (首触/末触 ROI)"]
+    Mgmt["LeadManagementService (6态/成交追加/审计)"]
+    Sweep["LeadSlaSweepService (0积分防漏单)"]
+    Domain["domain/ 纯函数 (状态机/归因/加密/破冰解析)"]
+  end
+  subgraph Base["复用与通用底座"]
+    H960["AgentHandoffService (960 泛化) + TurnSettlementHook"]
+    B946["ProactiveBroadcast 收件箱 (0积分)"]
+    BG["resolveBackgroundTenantContext (通用后台身份/权益)"]
+    PG["@lingshu/db (PostgreSQL 16 + FORCE RLS)"]
+  end
+  Web --> Route --> Ingest &amp; Bus &amp; Query &amp; Mgmt
+  Chat --> Ingest &amp; Bus &amp; Query &amp; Mgmt
+  Flywheel --> Ingest &amp; Query
+  Job --> Sweep
+  Ingest --> Domain &amp; PG
+  Ingest -. 事务外直调 .-> Bus
+  Bus --> BG &amp; H960 &amp; B946 &amp; PG
+  H960 -. 终态钩子回写 &amp; card/state_updated .-> PG
+  Mgmt --> Domain &amp; PG
+  Sweep --> B946 &amp; PG
+  Query --> PG</pre></details>
+          </figure>
+        </section>
+
+        <section id="data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>新增 5 张强租户隔离表并增量扩展存量 <code>agent_handoffs</code>（新增通用关联列 <code>biz_entity_type</code> / <code>biz_entity_id</code> 并放宽 <code>source_*</code> 可空，通吃 944 与后续 Wave 4 无源会话交接）。全部表严禁物理外键 DDL，采用逻辑外键复合索引、全表全列中文 <code>COMMENT</code> 与 <code>FORCE RLS</code>。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>统一线索域 5 张新表与 agent_handoffs 增量关联 ER 图（逻辑外键，零物理 FK）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+  accTitle: 统一线索域实体关系图
+  LEADS {
+    text id PK "线索主键 ld_"
+    text tenant_id UK "所属租户"
+    text store_id "归属门店(单店默认主店)"
+    text customer_name "客户称呼"
+    text phone_ciphertext "手机号 AES-256-GCM 密文"
+    text phone_masked "脱敏号 138****5678"
+    text phone_hash UK "租户加盐 HMAC-SHA256 哈希"
+    text wecom_external_user_id UK "企微外部联系人ID"
+    text status "6态: NEW/CONTACTING/QUALIFIED/WON/LOST/INVALID"
+    text intent_level "意向等级 A/B/C"
+    text assignee_user_id "人工跟进人(首次跟进绑定)"
+    text first_touch_channel "首触渠道(不可变)"
+    text last_touch_channel "末触渠道(合拢更新)"
+    text handoff_state "交接态 NONE/DISPATCHED/ACCEPTED/COMPLETED/DEGRADED"
+    text latest_handoff_id "最近交接单ID"
+    bigint deal_amount_cents "已核算成交总额(整数分,可空)"
+    text lost_reason "真实流失原因(仅LOST)"
+    text invalid_reason "无效流量原因(仅INVALID)"
+    timestamptz last_followed_at "最近人工跟进时间"
+    timestamptz next_follow_up_at "预约下次跟进时间"
+  }
+  LEAD_TOUCHPOINTS {
+    text id PK "触点主键 ltp_"
+    text tenant_id UK "所属租户"
+    text lead_id FK "关联线索"
+    text idempotency_key UK "入池幂等键"
+    text source_channel "本次来源渠道"
+    text attribution_mode "STRONG/SOFT/DIRECT"
+    text matched_rule_id FK "命中归因规则"
+    text source_object_type "上游对象类型(开放)"
+    text source_object_id "上游对象ID"
+    text source_object_name "上游对象可读名快照"
+  }
+  LEAD_ACTIVITIES {
+    text id PK "活动主键 lac_"
+    text tenant_id "所属租户"
+    text lead_id FK "关联线索"
+    text activity_type "NOTE/STATUS_CHANGE/DEAL_RECORDED/HANDOFF_*"
+    text actor_type "USER/AGENT/SYSTEM"
+    bigint amount_cents "追加成交额(整数分)"
+    text handoff_id FK "关联交接单ID"
+    jsonb payload_json "破冰建议或变更载荷"
+  }
+  LEAD_ATTRIBUTION_RULES {
+    text id PK "规则主键 lar_"
+    text tenant_id UK "所属租户"
+    text rule_type UK "PAGE_PARAM/QRCODE/SECRET_CODE"
+    text match_value UK "匹配值(启用态唯一)"
+    text target_channel "目标渠道编码"
+    text default_agent_code "默认承接数字员工"
+    boolean is_enabled "是否启用"
+  }
+  LEAD_ROUTING_CONFIGS {
+    text id PK "路由配置主键 lrc_"
+    text tenant_id UK "所属租户"
+    text store_id UK "门店ID(NULL为租户兜底)"
+    boolean auto_handoff_enabled "默认自动交接开关"
+    text default_agent_code "默认承接数字员工"
+    int high_intent_sla_minutes "A级未首响SLA分钟(默认15)"
+    int normal_sla_minutes "普通未首响SLA分钟(默认120)"
+  }
+  AGENT_HANDOFFS {
+    text id PK "交接单主键 hnd_"
+    text tenant_id "所属租户"
+    text biz_entity_type "通用业务实体类型(如 LEAD)"
+    text biz_entity_id FK "通用业务实体ID(如 leads.id)"
+    text source_session_id "放宽可空兼容后台入池"
+    text handoff_type "LEAD_TRANSFER等"
+    text status "9态交接状态"
+    jsonb outcome_json "回写首响破冰建议"
+  }
+  LEADS ||--o{ LEAD_TOUCHPOINTS : "1:N 不可变触点"
+  LEADS ||--o{ LEAD_ACTIVITIES : "1:N 活动与成交流水"
+  LEADS ||--o{ AGENT_HANDOFFS : "1:N 跨Agent交接单"
+  LEAD_ATTRIBUTION_RULES ||--o{ LEAD_TOUCHPOINTS : "命中归因"</pre></details>
+          </figure>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <p>并发去重由 <strong>Redis 身份短锁 + PG 部分唯一索引</strong> 双重兜底；活跃态二次触达不重派交接，<code>LOST</code>/<code>INVALID</code> 再咨询自动重激活为 <code>NEW</code>，<code>WON</code> 再咨询保留 <code>WON</code> 仅记复购活动提醒。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多飞轮入池、归因合拢、最前置预检与降级分流时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+  accTitle: 线索入池与跨 Agent 交接时序
+  participant Caller as 上游飞轮 / API / sys_lead
+  participant Ingest as LeadIngestPort
+  participant Redis as Redis 身份锁
+  participant PG as PostgreSQL (TenantTx)
+  participant Bus as HandoffBusPort
+  participant H960 as AgentHandoffService
+  participant B946 as 946 管家播报
+
+  Caller->>Ingest: ingestLead(ctx, input)
+  Ingest->>Redis: 加租户身份短锁 (5s)
+  Ingest->>PG: TenantTx: 幂等校验 -> 归因裁决 -> 新建或合拢 leads + touchpoints
+  PG-->>Ingest: 事务提交 (线索已 100% 落盘)
+  Ingest->>Redis: 释放锁
+  alt 新建或重激活 且 autoHandoff = true
+    Ingest->>Bus: dispatchLeadHandoff (事务外)
+    Bus->>Bus: 路由(显式>规则>门店>租户) + 后台身份权益解析 + 最前置只读预检
+    alt 预检通过
+      Bus->>H960: initiateBackgroundOrSessionHandoff (biz_entity=LEAD, 跳过JEV/双卡)
+      H960-->>Bus: handoffId (DISPATCHED)
+      Bus->>PG: 更新 leads.handoff_state = DISPATCHED + 活动 + card/state_updated
+    else 余额不足 / 未就绪 / 异常 (绝不回滚线索)
+      Bus->>PG: 标为 DEGRADED + 中文降级原因
+      opt triggerSource == AUTO_CAPTURE (Redis 24h 同原因去重)
+        Bus->>B946: 写入 0 积分播报告警 (不污染工作台聊天流)
+      end
+    end
+  end
+  Ingest-->>Caller: 返回 leadId / isMerged / handoffState</pre></details>
+          </figure>
+        </section>
+
+        <section id="ports">
+          <h2><span data-icon="module" aria-hidden="true"></span>领域端口与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>端口 / 模块</th><th>核心职责</th><th>权限与防错约束</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>LeadIngestPort</code></td><td>统一线索入池、强/软归因裁决、租户内去重合拢、500 行 CSV 批量导入（默认不自动交接）、开放渠道注册</td><td>幂等键唯一索引 + Redis 身份锁；入池与交接事务解耦</td></tr>
+                <tr><td><code>HandoffBusPort</code></td><td>路由解析（显式入参最优先）、最前置只读预检、经反转端口调用 960 通用交接底座、Turn 终态与 24h 过期统一回调</td><td>余额不足/未就绪零扣费降级 <code>DEGRADED</code>（Redis 24h 播报去重）；工作台重派/终态同步写 <code>card/state_updated</code></td></tr>
+                <tr><td><code>LeadAttributionQueryPort</code></td><td>按 <code>FIRST_TOUCH</code> / <code>LAST_TOUCH</code> 聚合渠道/对象/引擎/意图/门店 ROI 漏斗及 <code>LOST</code>/<code>INVALID</code> 原因 Top 榜</td><td>单 SQL 聚合零 N+1；多店按 <code>ctx.storeId</code> 强制收窄</td></tr>
+                <tr><td><code>sys_lead</code> 能力包</td><td>总管家查线索/查 ROI（L1 只读）、自然语言录线索/推进状态（L2 原位确认卡）、主动发起交接（原位 <code>lead_handoff</code> 卡）</td><td>按 <code>lead.view</code>/<code>lead.follow</code>/<code>lead.handoff</code> 装配期前置剪枝</td></tr>
+                <tr><td><code>LeadSlaSweepService</code></td><td>每 5 分钟纯 DB 扫描超 SLA 未首响与 <code>nextFollowUpAt</code> 到期线索，按跟进人或门店主管路由投递 946 播报</td><td>0 积分消耗；<code>sla_alerted_at</code>/<code>followup_alerted_at</code> 落库 24h 冷却</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码</h2>
+          <pre><code class="language-diff">+ packages/shared/src/lead.ts                                    # 线索 6 态/开放渠道/归因/分域原因/破冰建议 SSOT
+! packages/shared/src/hitl-handoff.ts                            # 放宽 HandoffPacketSchema/HandoffViewDto source_* 可空
+! packages/shared/src/agent-durable.ts                           # CardStateEventKind 新增 lead_handoff + leadHandoffPatch
+! packages/shared/src/a2ui-actions.ts                            # 白名单加 /crm，DIRECT_API 加 lead.retry_handoff
+! packages/shared/src/system-capability-pack.ts                  # 注册 sys_lead 能力包与 crm_leads 深链
++ packages/db/migrations/0044_lead_pool_and_handoff_bus.sql      # 5 张新表 + agent_handoffs(biz_entity_type, biz_entity_id) 与 source_* 可空
++ packages/db/src/schema/lead.ts                                 # Drizzle Schema（零物理外键）
++ packages/db/src/repositories/lead.repository.ts                # 线索/触点/活动/ROI 聚合仓储（createTenantScope）
++ packages/db/src/repositories/lead-config.repository.ts         # 归因规则与路由/SLA 配置仓储
+! packages/db/src/repositories/agent-session.repo.ts             # listVisible 升级为白名单仅展示 spawnSource = 'USER_CHAT'
++ packages/core-domains/src/org/background-context.ts            # 通用后台租户上下文与权益快照解析器
++ packages/core-domains/src/lead/domain/*.ts                     # 零 I/O 纯函数：状态机、归因裁决、AES加密脱敏、破冰解析
++ packages/core-domains/src/lead/*.service.ts &amp; ports.ts         # 三大 Port + LeadAgentHandoffExecutorPort 依赖反转 + 导出 ./lead
+! packages/agent-runtime/src/adapters/agent-handoff.service.ts   # HandoffOrigin 双触发源 + 声明式门禁/发卡策略 + getHandoffView 空值保护
+! packages/agent-runtime/src/core/session-format.ts              # 历史回放原地合并 lead_handoff 卡片状态补丁
++ apps/agent-worker/src/settlement-hooks.ts                      # TurnSettlementHook 统一解耦 946 与 960/944 终态回写
+! apps/agent-worker/src/turn-poller.ts                           # 移除业务硬编码 if，统一遍历 settlementHooks
++ apps/agent-worker/src/system-packs/sys-lead.pack.ts            # AI 总管家 sys_lead 能力包
++ apps/api/src/modules/lead/merchant-lead.routes.ts              # /api/v1/merchant/leads/* 商家端接入层
+! apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.ts # 24h EXPIRED 扫表复用 LEAD 处理器同步降级
++ apps/job-worker/src/handlers/lead-sla-sweep.handler.ts         # 5 分钟防漏单周期守护任务（withLock + 两段式动态阈值）
++ packages/ui/src/ai/lead-handoff-card.tsx                       # 升级 lead_handoff 业务卡（5 类动作收口 + cardRefId）
+! apps/web-admin/src/gallery/registry.ts                         # 登记 lead_handoff 多态画廊矩阵
++ apps/web-merchant/src/pages/crm/* &amp; workbench-sse-reducer.ts   # 点亮 /crm 线索中心与 4 个居中 Modal + 工作台实时/回放同步</code></pre>
+
+          <p><strong>拟议代码 · 关键不变量片段</strong>（完整代码骨架见同目录 <code>CODE_DESIGN.md</code>）：</p>
+          <pre><code class="language-ts">// [拟议代码] 954 工作台会话列表白名单隔离（packages/db/src/repositories/agent-session.repo.ts）
+if (filter.includeBackgroundSessions !== true) {
+  conditions.push(eq(agentSessions.spawnSource, 'USER_CHAT'));
+}
+
+// [拟议代码] TurnSettlementHook 统一解耦 946 / 960 / 944（apps/agent-worker/src/turn-poller.ts）
+for (const hook of deps.settlementHooks ?? []) {
+  await hook.onTurnSettledInTx(tx, settlementCtx);
+}</code></pre>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案坚持 MVP 最小必要复杂度：把统一线索域收口在 <code>packages/core-domains/src/lead/</code>，最大程度复用 960 交接防环底座、946 管家播报收件箱、947 原位确认卡与 951 固定视口居中弹窗，不引入独立消息队列或重型 CRM 概念。核心取舍集中在「开放式渠道零改表扩展」「入池与交接事务解耦绝不丢单」「无源会话交接兼容 960 与工作台日常会话栏零污染」以及「无企微期两阶段《首响破冰建议》闭环」，为后续 GEO、追爆与企微私域飞轮提供稳固收口中枢。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

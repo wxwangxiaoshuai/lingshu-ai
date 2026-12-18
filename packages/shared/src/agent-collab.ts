@@ -188,7 +188,7 @@ export interface PinnedEvidenceNotice {
 /** 管理端交接血缘摘要 DTO */
 export interface AdminHandoffLineageItemDto {
   readonly handoffId: HandoffId;
-  readonly sourceSessionId: SessionId;
+  readonly sourceSessionId: SessionId | null;
   readonly targetSessionId: SessionId | null;
   readonly fromAgentCode: string;
   readonly fromAgentName: string;

@@ -10,3 +10,5 @@ export * from './proactive-brief.aggregator.js';
 export * from './proactive-probe.runner.js';
 export * from './proactive-routine.executor.js';
 export * from './proactive-turn-dispatch.adapter.js';
+
+export * from './handoff-expiry.js';

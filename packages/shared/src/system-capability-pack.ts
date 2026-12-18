@@ -16,6 +16,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_compliance',
   'sys_memory',
   'sys_routine',
+  'sys_lead',
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
@@ -88,6 +89,7 @@ export const MERCHANT_DEEP_LINK_PAGE_KEYS = [
   'settings_billing',
   'settings_desktop',
   'settings_kyb',
+  'crm_leads',
 ] as const;
 export const MerchantDeepLinkPageKeySchema = z.enum(MERCHANT_DEEP_LINK_PAGE_KEYS);
 export type MerchantDeepLinkPageKey = z.infer<typeof MerchantDeepLinkPageKeySchema>;
@@ -207,6 +209,14 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     requiredPermissions: ['kyb.submit'],
     suggestedRole: '老板',
     allowedQueryKeys: [],
+  },
+  crm_leads: {
+    pageKey: 'crm_leads',
+    routePath: '/crm',
+    label: '线索中心',
+    requiredPermissions: ['lead.view'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['leadId', 'status'],
   },
 };
 

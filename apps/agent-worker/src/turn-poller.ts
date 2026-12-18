@@ -57,6 +57,7 @@ import {
 import type { ProactiveRoutineExecutor } from '@lingshu/core-domains/agent-ops';
 import type { AgentWorkerEnv } from './config/env.js';
 import type { InFlightRegistry } from './in-flight-registry.js';
+import type { TurnSettlementHook, TurnSettlementNotification } from './settlement-hooks.js';
 
 export interface TurnPollerDeps {
   readonly otelTracer?: OtelGenAiTracer;
@@ -77,6 +78,7 @@ export interface TurnPollerDeps {
   ) => Promise<import('@lingshu/agent-runtime').ToolSpec | null>;
   readonly executor: AgentRunExecutor;
   readonly proactiveRoutineExecutor?: ProactiveRoutineExecutor;
+  readonly settlementHooks?: readonly TurnSettlementHook[];
   readonly inFlight: InFlightRegistry;
   readonly workerId?: string;
   readonly capabilities?: readonly WorkerCapabilitySpec[];
@@ -447,6 +449,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           targetTurnStatus === 'WAITING' || targetTurnStatus === 'PAUSED' ? turnId : null);
 
         const wakeTurnIds: AgentTurnId[] = [];
+        const extraNotifications: TurnSettlementNotification[] = [];
         const isTerminal =
           targetTurnStatus === 'COMPLETED' || targetTurnStatus === 'FAILED' || targetTurnStatus === 'CANCELLED';
         if (isTerminal) {
@@ -466,42 +469,62 @@ export function createTurnPoller(deps: TurnPollerDeps) {
             if (childRes.wakeTurnId) wakeTurnIds.push(childRes.wakeTurnId);
           }
 
-          // 3. 若本会话为跨会话 Handoff 目标会话，推进交接单至终态（COMPLETED / FAILED）
-          const handoffRow = await agentHandoffRepository.findByTargetSessionId(tx, tenantId, sessionId);
-          if (handoffRow && (handoffRow.status === 'DISPATCHED' || handoffRow.status === 'ACCEPTED')) {
-            await agentHandoffRepository.transitionStatus(tx, tenantId, {
-              handoffId: handoffRow.id as never,
-              status: targetTurnStatus === 'COMPLETED' ? 'COMPLETED' : 'FAILED',
-              outcomeJson: {
-                summary: (res.finalText || '').slice(0, 800),
-                errorCode: res.errorCode ?? undefined,
-                completedAt: new Date().toISOString(),
-              },
-              completedAt: new Date(),
-            });
-          }
-
-          // 4. 方案 A 收口：CUSTOM_ROUTINE Durable Turn 终态同事务回写 proactive_routine_runs 并扇出播报
-          const proactiveMeta = opts['proactiveRoutineRun'] as
-            | {
-                readonly routineId: import('@lingshu/shared').ProactiveRoutineId;
-                readonly runId: import('@lingshu/shared').ProactiveRoutineRunId;
-                readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
-                readonly recipientUserIds: readonly UserId[];
-              }
-            | undefined;
-          if (proactiveMeta && deps.proactiveRoutineExecutor) {
-            await deps.proactiveRoutineExecutor.finalizeCustomRoutineTurnInTx(tx, tenantId, {
-              routineId: proactiveMeta.routineId,
-              runId: proactiveMeta.runId,
-              triggerMode: proactiveMeta.triggerMode,
-              recipientUserIds: proactiveMeta.recipientUserIds,
-              agentRunId: runId,
-              succeeded: targetTurnStatus === 'COMPLETED',
+          // 3. 统一终态钩子（D8：解耦 946 主动托管 + 960/944 跨员工交接回写与 card/state_updated）
+          if (deps.settlementHooks && deps.settlementHooks.length > 0) {
+            const settlementCtx = {
+              tenantId,
+              sessionId,
+              threadId,
+              turnId,
+              runId,
+              targetTurnStatus,
               finalText: res.finalText,
               consumedCredits: res.consumedCredits,
-              errorMessage: res.errorCode ?? null,
-            });
+              errorCode: res.errorCode ?? null,
+              executionOptions: opts,
+            };
+            for (const hook of deps.settlementHooks) {
+              const hookNotifs = await hook.onTurnSettledInTx(tx, settlementCtx);
+              if (hookNotifs && hookNotifs.length > 0) {
+                extraNotifications.push(...hookNotifs);
+              }
+            }
+          } else {
+            // 向后兼容未注入 settlementHooks 的单测调用方
+            const handoffRow = await agentHandoffRepository.findByTargetSessionId(tx, tenantId, sessionId);
+            if (handoffRow && (handoffRow.status === 'DISPATCHED' || handoffRow.status === 'ACCEPTED')) {
+              await agentHandoffRepository.transitionStatus(tx, tenantId, {
+                handoffId: handoffRow.id as never,
+                status: targetTurnStatus === 'COMPLETED' ? 'COMPLETED' : 'FAILED',
+                outcomeJson: {
+                  summary: (res.finalText || '').slice(0, 800),
+                  errorCode: res.errorCode ?? undefined,
+                  completedAt: new Date().toISOString(),
+                },
+                completedAt: new Date(),
+              });
+            }
+            const proactiveMeta = opts['proactiveRoutineRun'] as
+              | {
+                  readonly routineId: import('@lingshu/shared').ProactiveRoutineId;
+                  readonly runId: import('@lingshu/shared').ProactiveRoutineRunId;
+                  readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
+                  readonly recipientUserIds: readonly UserId[];
+                }
+              | undefined;
+            if (proactiveMeta && deps.proactiveRoutineExecutor) {
+              await deps.proactiveRoutineExecutor.finalizeCustomRoutineTurnInTx(tx, tenantId, {
+                routineId: proactiveMeta.routineId,
+                runId: proactiveMeta.runId,
+                triggerMode: proactiveMeta.triggerMode,
+                recipientUserIds: proactiveMeta.recipientUserIds,
+                agentRunId: runId,
+                succeeded: targetTurnStatus === 'COMPLETED',
+                finalText: res.finalText,
+                consumedCredits: res.consumedCredits,
+                errorMessage: res.errorCode ?? null,
+              });
+            }
           }
         }
 
@@ -521,9 +544,12 @@ export function createTurnPoller(deps: TurnPollerDeps) {
             : {}),
           ...(res.errorCode ? { errorCode: res.errorCode } : {}),
         });
-        return { seq, wakeTurnIds };
+        return { seq, wakeTurnIds, extraNotifications };
       });
       await notifyCommitted(tenantId, sessionId, finishOutcome.seq);
+      for (const notif of finishOutcome.extraNotifications) {
+        await notifyCommitted(tenantId, notif.sessionId, notif.seq);
+      }
       if (deps.otelTracer?.enabled) {
         deps.otelTracer.emitSpan({
           name: `agent.turn.${meta.agentCode}`,

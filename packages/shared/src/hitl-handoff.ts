@@ -235,7 +235,7 @@ export type HandoffAccessDecision = z.infer<typeof HandoffAccessDecisionSchema>;
 export const HandoffPacketSchema = z.object({
   handoffId: HandoffIdSchema,
   tenantId: TenantIdSchema,
-  sessionId: SessionIdSchema,
+  sessionId: SessionIdSchema.nullable(),
   type: HandoffTypeSchema,
   status: HandoffStatusSchema.default('CREATED'),
   rootTraceId: TraceIdSchema,
@@ -350,9 +350,9 @@ export const HANDOFF_TYPE_LABELS: Readonly<Record<HandoffType, string>> = {
 /** 商家端交接单居中 Modal 详情 DTO（SSOT） */
 export interface HandoffViewDto {
   readonly handoffId: string;
-  readonly sourceSessionId: string;
+  readonly sourceSessionId: string | null;
   readonly targetSessionId: string | null;
-  readonly rootSessionId: string;
+  readonly rootSessionId: string | null;
   readonly fromAgentCode: string;
   readonly fromAgentName: string;
   readonly toAgentCode: string;
