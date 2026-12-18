@@ -33,9 +33,10 @@ import {
 } from '@lingshu/shared';
 import { loadAgentWorkerEnv } from './config/env.js';
 import { buildAgentWorkerApp, type AgentWorkerApp } from './worker-app.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 
 function waitForAbort(signal: AbortSignal | undefined, ms: number): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -69,8 +70,7 @@ async function pollUntil<T>(fn: () => Promise<T | null>, predicate: (v: T | null
   return fn();
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（CR-02/CR-03/CR-05/CR-06/AC-05/AC-06/AC-10）',
+describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（CR-02/CR-03/CR-05/CR-06/AC-05/AC-06/AC-10）',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
@@ -84,6 +84,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const logger = createLogger('test-worker-e2e', 'silent');
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-worker-e2e', logger });
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
       mockCos = createMockTencentCosAdapter();

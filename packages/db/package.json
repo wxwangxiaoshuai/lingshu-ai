@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./test-run": {
+      "types": "./dist/test-run-reclaim.d.ts",
+      "import": "./dist/test-run-reclaim.js"
     }
   },
   "scripts": {

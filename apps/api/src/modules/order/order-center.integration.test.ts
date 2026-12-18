@@ -24,6 +24,7 @@ import {
   MOCK_WECHAT_VALID_SIGNATURE,
 } from '@lingshu/core-domains/infra/payment';
 import { OrderSnapshotConflictError } from '@lingshu/core-domains/order';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -40,8 +41,7 @@ const INT_ENV: ApiEnv = loadEnv({
   ORDER_SYNC_THROTTLE_MS: '5000',
 });
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '994 PG16 + Redis 7 真库高并发、SAVEPOINT 回滚与双付隔离集成测试',
+describe('994 PG16 + Redis 7 真库高并发、SAVEPOINT 回滚与双付隔离集成测试',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
@@ -52,6 +52,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const mobile = `137${String(Date.now()).slice(-8)}`;
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       const testLogger = createLogger('order-center-int', 'silent');
       dbHandle = createDbPool(testDbUrl!);
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger: testLogger });

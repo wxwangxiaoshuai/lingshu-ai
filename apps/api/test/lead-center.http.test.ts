@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasLeadTestServices, useLeadCenterFixture } from './fixtures/lead-center.js';
+import { useLeadCenterFixture } from './fixtures/lead-center.js';
 import { verifyLeadAccess } from './fixtures/lead-access.js';
 import { createAgentHandoffService, projectDisplayMessages, type LingshuSessionEvent } from '@lingshu/agent-runtime';
 import { expireHandoff, type LeadExpiryHandler } from '@lingshu/core-domains/agent-ops';
@@ -21,7 +21,7 @@ import {
   type LeadId,
 } from '@lingshu/shared';
 
-describe.runIf(hasLeadTestServices)('线索中心 HTTP 与真实 AgentHandoffService 集成', () => {
+describe('线索中心 HTTP 与真实 AgentHandoffService 集成', () => {
   const fixture = useLeadCenterFixture();
 
   it('AC-04：多店隔离、权限、明文审计与预约跟进', () => verifyLeadAccess(fixture()));

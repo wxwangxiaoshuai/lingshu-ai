@@ -4,7 +4,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 943 | [P04 真实中间件测试基础设施](943-middleware-test-fixtures/BRIEF.md) | standard | P0 | 第二阶段第一批。统一真机夹具、运行标识、精确回收与执行证据。试点为知识库 HTTP 鉴权与冻结集成测试。 |
+| 943 | [P04 真实中间件测试基础设施](943-middleware-test-fixtures/BRIEF.md) | standard | P0 | 第二阶段第一批。统一真机夹具、运行标识、心跳超时自动清扫与执行证据。试点为知识库 HTTP 鉴权与冻结集成测试；锁和积分热闸门关键断言改接真实 Redis。 |
 | 942 | [P01 全量批次遍历](942-batch-traversal/BRIEF.md) | standard | P0 | 第二阶段第二批。提供稳定游标、限时续跑、失败隔离与覆盖统计。试点为每日积分账户对账。 |
 | 941 | [P02 统一幂等键与任务身份](941-job-idempotency-identity/BRIEF.md) | standard | P0 | 第二阶段第二批。区分业务、投递、执行与追踪身份，统一作用域及长度约束。试点为知识库文档入库任务投递与满槽重投。 |
 | 940 | [P03 分布式锁与租约失效感知](940-lease-loss-awareness/BRIEF.md) | standard | P0 | 第二阶段第二批。增强现有锁与租约的失效通知、取消和持有权校验。试点为Agent Worker 单轮执行的租户并发槽续租。 |

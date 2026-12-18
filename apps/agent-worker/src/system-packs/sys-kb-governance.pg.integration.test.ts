@@ -36,9 +36,10 @@ import {
   type ToolSpec,
 } from '@lingshu/agent-runtime';
 import { assembleWorkerSystemPacks } from './index.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
-const describePg = TEST_DB_URL ? describe : describe.skip;
+const describePg = describe;
 
 describePg('sys_kb 真机 PG 治理闭环、图片入库、前置对象写权与跨 Worker 恢复（V-01 / V-02）', () => {
   let dbHandle: DbPoolHandle;
@@ -77,6 +78,7 @@ describePg('sys_kb 真机 PG 治理闭环、图片入库、前置对象写权与
   const downstreamCommitSpy = vi.fn().mockResolvedValue({ committedPoints: 2 });
 
   beforeAll(async () => {
+    requireTestEnv({ database: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
     const kb = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
       kbRepository.create(tx, tenantId, {

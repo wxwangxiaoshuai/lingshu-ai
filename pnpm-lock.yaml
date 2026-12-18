@@ -298,6 +298,10 @@ importers:
       ioredis:
         specifier: ^5.6.0
         version: 5.11.1
+    devDependencies:
+      '@lingshu/redis':
+        specifier: workspace:*
+        version: link:../redis
 
   packages/capability-hub:
     dependencies:

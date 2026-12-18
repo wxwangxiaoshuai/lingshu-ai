@@ -28,10 +28,11 @@ import { createLeadIngestService } from './lead-ingest.service.js';
 import { createLeadManagementService } from './lead-management.service.js';
 import { createLeadSlaSweepService } from './lead-sla-sweep.service.js';
 import type { CreditQueryPort } from '../credit/credit-query.port.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
-const describePgRedis = TEST_DB_URL && TEST_REDIS_URL ? describe : describe.skip;
+const describePgRedis = describe;
 
 describePgRedis('944 Lead Pool & Handoff Bus — PG 16 + Redis 7 真机集成测试', () => {
   const logger = createLogger('lead-integration-test');
@@ -44,6 +45,7 @@ describePgRedis('944 Lead Pool & Handoff Bus — PG 16 + Redis 7 真机集成测
   let ownerCtx: TenantContext;
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
     // 空库只补本场景的承接员工，清理时按随机主键删除，保留环境已有的官方配置。
     await withPlatformAdminTransaction(dbHandle.db, (tx) =>

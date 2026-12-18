@@ -20,10 +20,11 @@ import {
 } from '@lingshu/shared';
 import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import { createKbIngestPipeline } from './kb-ingest.pipeline.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const redisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
-const describeLive = dbUrl && redisUrl ? describe : describe.skip;
+const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const redisUrl = process.env.TEST_REDIS_URL;
+const describeLive = describe;
 
 describeLive('952 知识库计量快照不因冻结过期免单（真机 PG）', () => {
   let pool: DbPoolHandle;
@@ -33,6 +34,7 @@ describeLive('952 知识库计量快照不因冻结过期免单（真机 PG）',
   const settled: Array<{ holdId: string; points: number }> = [];
 
   beforeAll(() => {
+    requireTestEnv({ database: true, redis: true });
     pool = createDbPool({ connectionString: dbUrl!, logger });
     redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });
   });

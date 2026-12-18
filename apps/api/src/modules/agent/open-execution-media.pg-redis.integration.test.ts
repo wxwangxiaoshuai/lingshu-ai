@@ -34,9 +34,10 @@ import {
 import { createAgentHitlService } from './agent-hitl.service.js';
 import { createAgentMediaCancelService } from './agent-media-cancel.service.js';
 import { createAgentSessionSnapshotService } from './agent-session-snapshot.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 const logger = createLogger('test-open-execution-media-pg-redis', 'silent');
 
 function makeCtx(tenantId: TenantId, userId: UserId): TenantContext {
@@ -54,8 +55,7 @@ function makeCtx(tenantId: TenantId, userId: UserId): TenantContext {
   } as unknown as TenantContext;
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  'open-execution media real PG + Redis integration (repos, cancel, snapshot, HITL)',
+describe('open-execution media real PG + Redis integration (repos, cancel, snapshot, HITL)',
   () => {
     let dbHandle: DbPoolHandle;
     let redis: RedisHandle;
@@ -65,6 +65,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const userB: UserId = IdFactory.user();
 
     beforeAll(() => {
+    requireTestEnv({ database: true, redis: true });
       dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
       redis = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
     });

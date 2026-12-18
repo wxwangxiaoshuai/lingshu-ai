@@ -21,6 +21,7 @@ import {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { seedCatalogAndPricing } from './catalog-pricing.seed.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -92,8 +93,7 @@ describe('985 架构边界与 SQL 静态约束验收 (AC-10, AC-11, NFR-03, NFR-
   });
 });
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '985 商品目录、计价引擎与用量计量中心 PG + Redis 真机全链路验收 (AC-01, AC-06 ~ AC-13)',
+describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机全链路验收 (AC-01, AC-06 ~ AC-13)',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
@@ -101,6 +101,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const adminCtx = { traceId: IdFactory.trace(), actorId: IdFactory.user() };
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       const logger = createLogger('catalog-pricing-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'catalog-985-test', logger });
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });

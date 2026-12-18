@@ -69,11 +69,12 @@ import { createAgentPresetService } from '../src/modules/agent/agent-preset.serv
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
 import { createMerchantAgentService } from '../src/modules/agent/agent.service.js';
 import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 
-const describeIfLive = testDbUrl && testRedisUrl ? describe : describe.skip;
+const describeIfLive = describe;
 
 describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆与回放/观测/KillSwitch 真机集成验收（AC-01 ~ AC-09）', () => {
   const logger = createLogger('test-971-integration');
@@ -141,6 +142,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
   let llmScenario: 'L1_AND_L2_CONCURRENT' | 'RESUME_FINISH' | 'SLOW_FOR_KILL' | 'FORK_WRITE_TOOL';
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
     await seedOfficialAgentPresets(dbHandle.db);

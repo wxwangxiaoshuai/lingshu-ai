@@ -25,6 +25,9 @@ import type {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
+
+requireTestEnv({ database: true, redis: true });
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const rawRedisUrl = process.env.TEST_REDIS_URL;
@@ -58,8 +61,7 @@ function extractCookie(setCookie: string | string[] | undefined): string {
   return first ? (first.split(';')[0] ?? '') : '';
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '980 全域合规闸门、词库底座与双端隔离 API PG17 + Redis 7 真机全链路验收 (AC-01 ~ AC-07)',
+describe('980 全域合规闸门、词库底座与双端隔离 API PG17 + Redis 7 真机全链路验收 (AC-01 ~ AC-07)',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;

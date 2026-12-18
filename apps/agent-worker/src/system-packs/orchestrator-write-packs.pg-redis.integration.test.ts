@@ -44,11 +44,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assembleWorkerSystemPacks } from './index.js';
 import { createSysAgentOpsCardBuilders, createSysAgentOpsPack } from './sys-agent-ops.pack.js';
 import { createSysCompliancePack } from './sys-compliance.pack.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const PG_URL = process.env.TEST_DATABASE_URL;
 const REDIS_URL = process.env.TEST_REDIS_URL;
 
-describe.skipIf(!PG_URL || !REDIS_URL)('总管家系统写操作包与双层记忆 PG+Redis 集成测试', () => {
+describe('总管家系统写操作包与双层记忆 PG+Redis 集成测试', () => {
   const logger = createLogger('test-orchestrator-write-packs');
   let dbHandle: DbPoolHandle;
   let redisHandle: RedisHandle;
@@ -73,6 +74,7 @@ describe.skipIf(!PG_URL || !REDIS_URL)('总管家系统写操作包与双层记�
   }
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: PG_URL!, logger });
     redisHandle = createRedisClient({ url: REDIS_URL!, purpose: 'general', logger });
 

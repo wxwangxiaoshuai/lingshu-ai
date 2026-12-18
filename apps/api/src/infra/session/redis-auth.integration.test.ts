@@ -5,6 +5,7 @@ import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { createRedisSessionStore } from './session.store.js';
 import { createDevFixedSmsAdapter } from '../sms/sms.port.js';
 import { createRedisSmsService } from '../sms/sms.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const testRedisUrl = process.env.TEST_REDIS_URL;
 
@@ -20,10 +21,11 @@ const REDIS_TEST_ENV: ApiEnv = loadEnv({
   ORDER_SYNC_THROTTLE_MS: '5000',
 });
 
-describe.skipIf(!testRedisUrl)('Redis 7 真实 Lua 脚本集成测试 (V-02 / P0-1 / P1-2 / P1-3)', () => {
+describe('Redis 7 真实 Lua 脚本集成测试 (V-02 / P0-1 / P1-2 / P1-3)', () => {
   let redisHandle: RedisHandle;
 
   beforeAll(() => {
+    requireTestEnv({ redis: true });
     const logger = createLogger('redis-auth-test', 'silent');
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
   });

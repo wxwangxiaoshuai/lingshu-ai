@@ -51,10 +51,11 @@ import {
 import { createAgentReconcileService } from '../src/modules/agent/agent-reconcile.service.js';
 import { createAgentTurnControlService } from '../src/modules/agent/agent-turn-control.service.js';
 import { createAgentWaitDeadlineSweepJob } from '../../../apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
-const describeReal = TEST_DB_URL && TEST_REDIS_URL ? describe : describe.skip;
+const describeReal = describe;
 
 describeReal('Durable Wait/Signal, Brain-Hands & Turn Control real PG 16 + Redis 7 integration', () => {
   const logger = createLogger('test-wait-signal-control', 'silent');
@@ -101,6 +102,7 @@ describeReal('Durable Wait/Signal, Brain-Hands & Turn Control real PG 16 + Redis
   let reconcileService: ReturnType<typeof createAgentReconcileService>;
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
     turnControlService = createAgentTurnControlService({

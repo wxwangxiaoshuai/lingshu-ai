@@ -52,29 +52,30 @@
 
 ---
 
-### Wave 3：商家端 AI-Native 工作台、能力接入与管理端观测回放（M2 前端核心）
+### Wave 3：商家端 AI-Native 工作台、Runtime/Model 深化与 AI 总管家底座（已完成至 `945`）
 
-> **Wave 3 进度与顺位校准**：
-> - 外围运营台已随底座提前闭环：`979/978/977`（管理端 `/llm-gateway`）、`974`（管理端 `/jobs` & `/compliance`、商家端 `/settings/compliance`）、`973`（双端 `/knowledge` & `/kb`）；
-> - 剩余 3 个核心前端 Feature 按「**主工作台底座 → 连接器接入 → 管理端观测收尾**」顺序推进，确保 `968` 零返工复用多会话对话流与 A2UI 渲染引擎。
-
-| 顺位与产品规划项 | 推荐 `mai` 工作流 | 状态 / 依赖 | 核心交付范围与生产级验收标准（DoD） |
-|---|---|---|---|
-| **1 · `007-web-merchant-workspace`**<br/>商家端多会话 AI 工作台与审批中心（承接 `972 + 971`） | `my-auto-feature`（standard） | **下一项待立项**<br/>依赖：`986`, `980`, `972`, `971` | 1. 激活 `apps/web-merchant` `/workbench` 画布式多会话主工作台（100% 消费 `@lingshu/ui` v4 Token，严格对照 `docs/design/lingshu-design-v4.html`），交付会话列表/新建/归档/搜索与 Fetch SSE 4 生命周期态流式渲染；<br/>2. 交付原生 A2UI 渲染底座与标准业务卡：`step_rail`（竖向步骤轨）、`hitl_approval`（L2 行内改稿写回 diff 偏好并支持一键写回知识库）、`compliance_rewrite`（违禁词高亮一键改写）、`credit_insufficient`、`temp_hire_confirm`（LITE 单会话临时雇佣）、`content_preview`，并预留 `connector_auth` 与 `lead_handoff` 卡片注册位及输入框左下角扩展位；<br/>3. 激活 `/approvals` 审批中心（含跨角色代批与双审计视图）及偏好记忆（L3 Memory）/ 渐进授权开关管理。 |
-| **2 · [968-capability-connectors-and-skills-ui](../../mai-specs/968-capability-connectors-and-skills-ui/BRIEF.md)**<br/>专家·技能·连接器双端工作台与对话流原位授权 UI（承接 `969`） | `my-auto-feature`（standard） | `draft`（已对齐决策）<br/>依赖：`007`, `969`, `971` | 1. 商家端复用 `/agents` 升级为「专家 · 技能 · 连接器」三 Tab 统一工作台（11 位数字员工卡片与一键开聊、平台/行业与租户自建 Skill 2.0、官方连接器一键启用/OAuth 授权/断开、全档位二级自定义连接器向导）；<br/>2. 在 `007` 多会话工作台输入框左下角挂接连接器快选器（传 `selectedConnectorIds`），并在 A2UI 引擎注册 `connector_auth` 原位授权卡（弹窗 OAuth 2.1 + 2s 轮询兜底 + `resumeRunId` 无感续跑 / Step-Up / `API_KEY` 原位补齐）；<br/>3. 管理端激活 `/connectors`（官方连接器 CRUD、凭证配置、985 `meterKey` 计费绑定、紧急下线、复用 979 范式的 720px 沙箱试跑抽屉）及平台/行业 Skill 2.0 联动管理。 |
-| **3 · `008-admin-agent-ops-and-session-replay`**<br/>管理端 Agent 模板库与会话回放观测台（承接 `971 + 972` 剩余） | `my-auto-feature`（standard） | 待立项<br/>依赖：`986`, `972`, `971` | 1. 激活 `apps/web-admin` `/agent-templates`（官方 11 位数字员工 Prompt 版本编辑、发布与灰度发布管理）；<br/>2. 激活 `/sessions` 跨 Agent `SessionEvent` 时间轴回放器（读取 COS 归档 JSONL.zstd，展示合规检查、工具调用、缓存命中与成本毛利，支持一键 Dry-Run Fork 沙箱复现，并预留按 `leadId` 串联上下游会话位）；<br/>3. 交付 4 维观测聚合大盘、单次 Run 强制终止（Kill Switch）与租户/Preset Redis 熔断控制。 |
+> **Wave 3 交付基线（全部已真库验收闭环，详见 [mai-specs/ROADMAP.md](../../mai-specs/ROADMAP.md)）**：
+> - **商家端工作台、审批中心与连接器闭环**：`966`（多会话工作台、A2UI 引擎与审批中心）、`968`（专家·技能·连接器双端工作台与对话流原位授权）、`957`（双端 UI 精装修与 3D 机甲引擎）、`951`（弹窗固定视口）；
+> - **Durable Agent Runtime v2（L1–L5）与观测回放**：`963`（持久内核与崩溃接管）、`962`（统一 Wait/Signal 与 Brain-Hands 解耦）、`961`（Session 双轨 SSE 网关）、`960`（Multi-Agent 异步委派、事件 Handoff、TaskGraph 与 OTel 回放）；
+> - **Model Runtime 治理与全模态自省**：`958`（统一厂商多能力发现与路由强一致）、`959`（JEV 轻量裁决协议）、`956`（全模态能力自省与工作台联动）、`955`（会话粘滞、灰度与精细观测）、`965`（大基数计价与平台承担策略）；
+> - **数字员工治理、一致性加固与 AI 总管家 Phase 1–4A**：`953`（Harness 配置与平台试跑）、`954`（总管家唯一工作台收口）、`950`/`949`（数字员工四元能力闭环与任务准备）、`952`（核心业务一致性与异常恢复治理）、`948`（总管家插件化底座）、`947`（全域系统写操作与多门店经营画像记忆）、`946`（7×24 主动托管与定时例行播报）、`945`（Phase 4A 开放式联网搜索 `open_web` 与异步媒资 `open_media`）。
 
 ---
 
-### Wave 4：线索交接总线、业务批处理、桌面执行端与首个增长闭环（M3 交付与内测）
+### Wave 4：业务增长闭环（M3 交付与内测 · 2026-12-17 按真实依赖重排）
 
-| 产品规划项与 Slug | 推荐 `mai` 工作流 | 依赖 | 核心交付范围与生产级验收标准（DoD） |
-|---|---|---|---|
-| **`W4-0` · `handoff-bus-and-lead-pool`**（原 `W2-6` 移入）<br/>跨 Agent 线索交接总线与统一线索池 | `my-auto-design`（standard） | `972`, `971`, `packages/redis` | 1. 落库 `leads`（统一线索池与来源归因骨架）与 `session_handoffs`（按 `leadId` 关联 `fromSessionId → toSessionId`，零物理外键 + FORCE RLS）；<br/>2. 实现 `HandoffBusPort` 与 `emit_lead_handoff` 工具，经 `AgentSessionLauncherPort` 唤醒下游私域销售 Agent 注入上下文接力跟进，并点亮 `007`/`008` 的 `lead_handoff` 卡片与按 `leadId` 跨会话串联回放。 |
-| **`009-business-batch-jobs-and-briefing`**<br/>AI 经营简报与 Skill 候选提炼任务 | `my-auto-design`（standard） | `981`, `976`, `971` | 1. 复用 `apps/job-worker`，新增每日/每周 AI 经营诊断简报定时生成任务；<br/>2. 新增 `Session → Skill / 知识库` 候选提炼任务（扫描高转化与高频纠偏 `SessionEvent`，产出待确认候选 Skill 与高频话术知识库候选 Q&A）。 |
-| **`010-desktop-agent-wss-rpa`**<br/>WSS 信令网关与 Electron 桌面执行端 | `my-auto-feature`（standard） | `986`, `972`, `971` | 1. 在 `apps/api` 补齐加密 WSS 网关（设备签名凭证握手、30s 心跳、Redis `deviceId → apiInstanceId` 跨实例 Pub/Sub 路由）；<br/>2. 新建 `apps/desktop-agent`（400×580 极简托盘窗，消费 `@lingshu/ui` v4 Token），集成独立指纹浏览器账号槽位与小红书/抖音拟人去重发布 + 截图直传 COS。 |
-| **`011-growth-viral-and-geo-sandwich`**<br/>追爆内容工厂与无官网 GEO 三明治 | `my-auto-feature`（standard） | `007`, `009`, `010` | 1. 追爆热点拆解 + 多平台差异化文案/素材生成 + 经 HITL 审批后派发桌面端发布；<br/>2. 无官网 GEO 探针（豆包/DeepSeek/元宝/Kimi）定时探测排名 + 平台免费托管 Schema.org/JSON-LD 结构化品牌名片页。 |
-| **`012-wecom-scrm-and-beta-hardening`**<br/>企微私域承接与内测稳定性加固 | `my-auto-feature`（standard） | `W4-0`, `007`, `011` | 1. 企微官方合规集成（活码归因 + 接收 `lead/captured` 自动带上下文发券跟进 + `-50` 点私域应急透支验证）；<br/>2. 商家端文档式 AI 经营简报上线；<br/>3. 完成多租户越权渗透测试、并发压测防穿仓验证与首批种子商家内测发版。 |
+> **重排原则与决策依据**（详见 [GEO 三明治讨论纪要与重排说明](./geo-sandwich-discussion-and-roadmap-replan.md)）：
+> - 先压实「统一线索模块」与「桌面端执行底座」两大公共依赖，再落地 GEO 与追爆，确保上层业务一次跑通真实获客与归因闭环，不做“只测不治”或“手动粘贴”的半成品；
+> - 严守跨域隔离红线：GEO、追爆、企微私域均通过统一线索模块暴露的标准端口（`LeadIngestPort`、`LeadAttributionQueryPort`）与 `lead/captured` 事件总线协作，禁止跨域直查表。
+
+| 顺位 | 优先级 | 产品规划项与建议 Slug | 推荐 `mai` 工作流 | 强前置依赖 | 核心交付范围与生产级验收标准（DoD） |
+|---|---|---|---|---|---|
+| **1** | **P0** | **`lead-pool-and-handoff-bus`**<br/>统一线索模块与跨 Agent 线索交接总线（原 `W4-0`） | `my-auto-feature`（standard） | 已有底座（`960`/`962`/`972`/`971`） | **一切获客渠道的统一收口、归因与 ROI 中枢**：<br/>1. 落库统一线索池 `leads`（统一来源渠道、生命周期状态机、强/软归因字段与暗号/活码归因规则）与 `session_handoffs`（按 `leadId` 关联跨会话接力，零物理外键 + FORCE RLS）；<br/>2. 暴露 `LeadIngestPort`（供 GEO/追爆/评论/私域统一入池）、`LeadAttributionQueryPort`（供上游模块反向查询访问→线索→高意向→成交 ROI）及 `HandoffBusPort` / `emit_lead_handoff`（发 `lead/captured` 事件并携带《线索交接单》意图上下文唤醒下游私域 Agent）；<br/>3. 交付商家端统一线索池视图、工作台 `lead_handoff` 卡片闭环及按 `leadId` 跨会话串联回放。 |
+| **2** | **P0** | **`desktop-agent-wss-rpa`**<br/>桌面端 WSS 信令网关与 Electron 指纹浏览器执行端（`945` Phase 4C / 原 `010`） | `my-auto-feature`（standard） | 已有底座（`962`/`986`/`945`） | **GEO 真实端侧探针 + 多平台矩阵发布 + 追爆发布的共同执行底座**：<br/>1. `apps/api` 补齐加密 WSS 网关（设备签名凭证握手、30s 心跳、Redis `deviceId → apiInstanceId` 跨实例 Pub/Sub 路由），完整接入 `962` `HandsDispatchPort`；<br/>2. 新建 `apps/desktop-agent`（400×580 极简托盘窗，消费 `@lingshu/ui` v4 Token），交付独立指纹浏览器账号槽位、持久化登录态与拟人 RPA 执行框架（同时支撑多平台内容去重发布 + 截图直传 COS，以及真实 C 端 AI 引擎网页探测）。 |
+| **3** | **P1** | **`geo-sandwich-growth-system`**<br/>无官网 GEO 三明治获客系统（由原 `011` 拆出独立闭环） | `my-auto-feature`（standard） | **顺位 1（线索模块）** + **顺位 2（桌面端）** + `946`/`947`/`976`/`980` | **前置依赖全齐，一次交付端到端真闭环**：<br/>1. **诊**：云端联网 + 桌面端真实 C 端双模 AI 引擎探针（豆包/DeepSeek/元宝/Kimi 等），复用 `946` 定时巡检与播报卡，监测提及率、顺位、情感、引用信源与竞品占位；<br/>2. **建**：平台统一托管域结构化品牌名片页（如 `https://p.lingshu.ai/{tenantSlug}`，Schema.org/JSON-LD + 支持多门店子页 + 与知识库 `976`/经营画像 `947` 活页联动），首期内置**企微活码弹窗 + 轻量留资表单 + 门店地址与一键拨号**；<br/>3. **铺**：针对失分意图词按引擎偏好生成合规寄生稿（公众号/知乎/头条/小红书/百家号），经 HITL 审批通过桌面端矩阵分发，并输出本地 POI 体检清单；<br/>4. **收**：强归因（托管页参数）+ 软归因（专属福利暗号/独立活码）直连顺位 1 `LeadIngestPort` 透传意图上下文，并通过 `LeadAttributionQueryPort` 回显 GEO 真实 ROI。 |
+| **4** | **P1** | **`viral-content-factory`**<br/>追爆内容工厂与多平台矩阵发布（由原 `011` 拆出，可与顺位 3 紧邻推进） | `my-auto-feature`（standard） | **顺位 1（线索模块）** + **顺位 2（桌面端）** + `945`/`980` | 全网热点与对标账号爆款拆解 → 结合品牌知识库与 `945` AIGC 媒资生成多平台差异化文案/图文/脚本（过 `980` 合规闸门）→ 经 HITL 审批后派发顺位 2 桌面端去重矩阵发布，并接入顺位 1 线索归因。 |
+| **5** | **P1** | **`wecom-scrm-and-lead-followup`**<br/>企微私域官方承接、线索自动跟进与内测加固（原 `012`） | `my-auto-feature`（standard） | **顺位 1（线索模块）** + `971`/`960` | **合拢“获客 → 线索 → 私域成交”商业闭环**：<br/>1. 企微官方合规集成（渠道活码与暗号归因识别 + 消费顺位 1 `lead/captured` 事件与《线索交接单》自动带上下文首句承接 + `-50` 点私域应急透支验证）；<br/>2. 客户自动打标、意向分级与沉默唤醒；<br/>3. 完成多租户越权渗透测试、并发压测防穿仓验证与首批种子商家内测发版。 |
+| **支线** | **P2** | **`open-code-sandbox`（`945` Phase 4B）& `session-to-skill-flywheel`（原 `009` 剩余）** | `my-auto-design`（standard） | 已有底座（`945`/`946`/`960`） | 独立增强支线，不阻塞主增长闭环，按运营与客户反馈随时穿插安排：多租户安全代码/报表沙箱；`Session → Skill / 知识库` 候选自动提炼与深度经营诊断简报。 |
 
 ---
 

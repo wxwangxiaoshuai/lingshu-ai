@@ -28,10 +28,11 @@ import {
 import { createAgentDossierService } from '../src/modules/agent/agent-dossier.service.js';
 import { createAgentPresetService } from '../src/modules/agent/agent-preset.service.js';
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
-const describeReal = TEST_DB_URL && TEST_REDIS_URL ? describe : describe.skip;
+const describeReal = describe;
 
 describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真机 PG + Redis 集成测试）', () => {
   let dbHandle: ReturnType<typeof createDbPool>;
@@ -74,6 +75,7 @@ describeReal('数字员工四元能力闭环、档案聚合与防脏清理（真
   } as unknown as ConnectorService;
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL! });
     redisHandle = createRedisClient({
       url: TEST_REDIS_URL!,

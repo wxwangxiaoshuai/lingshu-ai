@@ -23,9 +23,10 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const describePg = dbUrl ? describe : describe.skip;
+const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const describePg = describe;
 
 describePg('952 跨多笔订单服务段重排与预约退款到期回放（真机 PG 集成测试）', () => {
   let pool: DbPoolHandle;
@@ -72,6 +73,7 @@ describePg('952 跨多笔订单服务段重排与预约退款到期回放（真�
   }
 
   beforeAll(async () => {
+    requireTestEnv({ database: true });
     pool = createDbPool({ connectionString: dbUrl!, logger });
     const subStore = createPgSubscriptionStore(pool.db);
     const entitlementPort = createPgTenantEntitlementPort(pool.db);

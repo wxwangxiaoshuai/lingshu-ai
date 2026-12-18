@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { createInMemoryCreditGateAdapter } from '@lingshu/billing';
-import { createInMemoryLock } from '@lingshu/redis';
+import type { CreditGatePort } from '@lingshu/billing';
+import { createRedisLock } from '@lingshu/redis';
 import {
   createLogger,
   IdFactory,
@@ -9,7 +9,7 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
+import { buildTestApp as buildApp, closeTestApp, type TestAppExtras } from './fixtures/build-test-app.js';
 import {
   createInMemoryDatabaseState,
   seedInMemoryStore,
@@ -34,20 +34,18 @@ function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner
 }
 
 describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC-07)', () => {
-  let app: FastifyInstance;
+  let app: FastifyInstance & TestAppExtras;
   let jobs: CreditMaintenanceJobs;
   let memDb: ReturnType<typeof createInMemoryDatabaseState>;
-  let gate: ReturnType<typeof createInMemoryCreditGateAdapter>;
+  let gate: CreditGatePort & { clearAll(): Promise<void> };
   const lowBalanceEvents: Array<{ tenantId: TenantId; signedNetAvailable: number; reason: string }> = [];
 
   beforeAll(async () => {
     memDb = createInMemoryDatabaseState();
-    gate = createInMemoryCreditGateAdapter();
     const creditStore = createInMemoryCreditStore(memDb);
     app = await buildApp({
       inMemoryDb: memDb,
       creditStore,
-      creditGate: gate,
       creditEventHooks: {
         onLowBalance(evt) {
           lowBalanceEvents.push({
@@ -58,18 +56,19 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
         },
       },
     });
+    gate = app.testCreditGate;
     jobs = createCreditMaintenanceJobs({
       store: creditStore,
       gate,
       creditService: app.creditCenter.creditService,
-      lock: createInMemoryLock(),
+      lock: app.testLock,
       logger: createLogger('test-credit-jobs', 'silent'),
       redisAvailTtlSeconds: 21_600,
     });
   });
 
   afterAll(async () => {
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-01：属性驱动发放、透支自动先还债、幂等重放与外部事务回滚零脏数据', async () => {
@@ -167,7 +166,7 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
     });
 
     // 清空 Redis 模拟冷启动/驱逐
-    gate.clearAll();
+    await gate.clearAll();
 
     // 租户 A 并发 15 笔 hold(100) -> 恰 10 成功、5 返回 402
     const results = await Promise.allSettled(
@@ -729,7 +728,7 @@ describe('995 独立积分中心全链路验收与红队集成测试 (AC-01 ~ AC
     const spyService = createCreditService({
       store: spyStore,
       gate,
-      lock: createInMemoryLock(spyLogger),
+      lock: createRedisLock(app.testRedis, spyLogger),
       logger: spyLogger,
       config: {
         redisAvailTtlSeconds: 3600,

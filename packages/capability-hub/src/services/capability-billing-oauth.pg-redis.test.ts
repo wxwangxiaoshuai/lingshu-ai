@@ -37,10 +37,13 @@ import { createCredentialVaultService } from './credential-vault.service.js';
 import { createConnectorService } from './connector.service.js';
 import { createOAuth21Service } from './oauth21.service.js';
 import { createRuntimeBridgeService } from './runtime-bridge.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
+
+requireTestEnv({ database: true, redis: true });
 
 const dbUrl =
-  process.env.TEST_DATABASE_URL || 'postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai';
-const redisUrl = process.env.TEST_REDIS_URL || 'redis://localhost:6379/0';
+  process.env.TEST_DATABASE_URL;
+const redisUrl = process.env.TEST_REDIS_URL;
 const logger = createLogger('test-capability-billing-oauth', 'silent');
 
 describe('capability-hub real PG + Redis billing, OAuth concurrency & security integration', () => {

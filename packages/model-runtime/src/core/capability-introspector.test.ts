@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { createLogger } from '@lingshu/shared';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import type { ModelAssetRow, ModelRoutingProfileRow } from '@lingshu/db';
 import type { ModelConfigCache, ModelRuntimeSnapshot } from '../infra/config-cache.js';
@@ -121,8 +122,7 @@ describe('capability-introspector', () => {
     expect(caps.modalities.document.degradedReason).toContain('繁忙');
   });
 
-  const testRedisUrl = process.env['TEST_REDIS_URL'];
-  const itRedis = testRedisUrl ? it : it.skip;
+  const itRedis = it;
   const redisHandles: RedisHandle[] = [];
 
   afterAll(async () => {
@@ -132,8 +132,9 @@ describe('capability-introspector', () => {
   });
 
   itRedis('真机 Redis 熔断器打开时实时降级为 DEGRADED，重置后恢复 BRIDGE', async () => {
+    const testRedisUrl = requireTestEnv({ redis: true }).redisUrl!;
     const redisHandle = createRedisClient({
-      url: testRedisUrl!,
+      url: testRedisUrl,
       purpose: 'general',
       logger: createLogger('test:capability-introspector'),
     });

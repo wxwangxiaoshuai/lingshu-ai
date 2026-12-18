@@ -20,6 +20,7 @@ import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { createRedisSessionStore } from '../src/infra/session/session.store.js';
 import { seedCatalogAndPricing } from '../src/modules/catalog-pricing/catalog-pricing.seed.js';
 import { SESSION_COOKIE_NAME } from '../src/plugins/auth-guard.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -36,8 +37,7 @@ const ROUTE_TEST_ENV: ApiEnv = loadEnv({
   ORDER_SYNC_THROTTLE_MS: '5000',
 });
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集成验收 (AC-02, AC-06, AC-12, F-04)',
+describe('985 双端 HTTP 路由权限、脱敏、毛利试算与只读试算集成验收 (AC-02, AC-06, AC-12, F-04)',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
@@ -48,6 +48,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     let adminCookie: string;
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       const logger = createLogger('catalog-routes-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'catalog-routes-test', logger });
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });

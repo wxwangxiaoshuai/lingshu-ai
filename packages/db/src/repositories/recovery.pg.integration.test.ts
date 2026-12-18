@@ -5,8 +5,11 @@ import { IdFactory } from '@lingshu/shared';
 import { createDbPool, withTenantTransaction } from '../client.js';
 import { connectorDispatchRepository } from './connector-dispatch.repository.js';
 import { recoveryRepository as repo } from './recovery.repository.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-it.skipIf(!process.env.TEST_DATABASE_URL)('案件动作按键回放、旧版本拒绝、复核与复发隔离', async () => {
+requireTestEnv({ database: true });
+
+it('案件动作按键回放、旧版本拒绝、复核与复发隔离', async () => {
   const handle = createDbPool(process.env.TEST_DATABASE_URL!);
   const tenant = IdFactory.tenant();
   const ownerId = IdFactory.user();
@@ -53,7 +56,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)('案件动作按键回放、旧版本�
   }
 });
 
-it.skipIf(!process.env.TEST_DATABASE_URL)('免费连接器写操作只领取一次派发权', async () => {
+it('免费连接器写操作只领取一次派发权', async () => {
   const handle = createDbPool(process.env.TEST_DATABASE_URL!);
   const tenantId = IdFactory.tenant();
   const rolledBack = new Error('测试结束回滚');

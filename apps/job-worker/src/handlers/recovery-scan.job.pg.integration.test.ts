@@ -8,9 +8,10 @@ import {
 import { createLogger, type TenantId, type UserId } from '@lingshu/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRecoveryScanJob, type RecoveryNoticePort } from './recovery-scan.job.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
-const describePg = TEST_DB_URL ? describe : describe.skip;
+const describePg = describe;
 
 describePg('recovery-scan.job 异常通知投递真机集成（P1-3 / AC-51）', () => {
   let pool: DbPoolHandle;
@@ -18,6 +19,7 @@ describePg('recovery-scan.job 异常通知投递真机集成（P1-3 / AC-51）',
   const logger = createLogger('recovery-scan-test');
 
   beforeAll(() => {
+    requireTestEnv({ database: true });
     pool = createDbPool({ connectionString: TEST_DB_URL!, max: 4 });
   });
 

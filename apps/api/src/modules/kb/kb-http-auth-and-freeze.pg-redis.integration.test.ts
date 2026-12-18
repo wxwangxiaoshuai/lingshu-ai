@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -5,12 +6,26 @@ import {
   createDbPool,
   storeRepository,
   tenantRepository,
+  tenants,
   userRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
+import {
+  deleteKbPilotPlatformKb,
+  deleteKbPilotTenantChildren,
+  deleteKbPilotUserAudit,
+  reclaimMarkedRows,
+} from '@lingshu/db/test-run';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import { createTestRun, type TestRun } from '@lingshu/redis/test-run';
+import {
+  assertTestPing,
+  requireTestEnv,
+  requiredDatabaseUrl,
+  testRunMarker,
+} from '@lingshu/shared/test-env';
 import {
   createLogger,
   IdFactory,
@@ -23,44 +38,69 @@ import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
-const rawRedisUrl = process.env.TEST_REDIS_URL;
-const testRedisUrl = rawRedisUrl
-  ? (() => {
-      const u = new URL(rawRedisUrl);
-      u.pathname = '/5';
-      return u.toString();
-    })()
-  : undefined;
-
 function extractCookie(setCookie: string | string[] | undefined): string {
   const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
   return first ? (first.split(';')[0] ?? '') : '';
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  'Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态双层门禁真机验收 (AC-08 / AC-10)',
-  () => {
+describe('Feature 976: KB HTTP 角色权限矩阵、多门店隔离与冻结态双层门禁真机验收 (AC-08 / AC-10)', () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
     let app: FastifyInstance;
+    let run: TestRun;
+    let marker = '';
     const suffix = Date.now().toString(36).slice(-5);
-    const bullmqPrefix = `ls:bullmq:kb_http_${suffix}`;
+    let bullmqPrefix = '';
     const createdTenantIds: TenantId[] = [];
     const createdPlatformKbIds: KbId[] = [];
     let adminUserId: UserId | null = null;
+    let sentinelTenantId = '';
+    let sentinelKey = '';
 
     beforeAll(async () => {
+      const live = requireTestEnv({ database: true, redis: true });
       const logger = createLogger('kb-http-it', 'silent');
-      dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'kb-http-it', logger });
-      redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
+      dbHandle = createDbPool({
+        connectionString: requiredDatabaseUrl(live),
+        applicationName: 'kb-http-it',
+        logger,
+      });
+      redisHandle = createRedisClient({ url: live.redisUrl!, purpose: 'general', logger });
+      await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
+      await assertTestPing(await redisHandle.ping(), 'Redis');
+      run = await createTestRun(redisHandle.client, {
+        logger,
+        reclaimMarkedPg: async (input) => {
+          await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+            for (const kbId of createdPlatformKbIds) {
+              await deleteKbPilotPlatformKb(tx, kbId);
+            }
+            await reclaimMarkedRows(tx, {
+              runId: input.runId,
+              tenantIds: input.tenantIds,
+              userIds: input.userIds,
+              deleteTenantChildren: deleteKbPilotTenantChildren,
+              deleteUserChildren: deleteKbPilotUserAudit,
+            });
+          });
+        },
+      });
+      marker = testRunMarker(run.runId);
+      bullmqPrefix = `ls:bullmq:${run.runId}:kb_http_${suffix}`;
+      await run.trackPrefix(bullmqPrefix);
+      sentinelTenantId = `tn_kb_sentinel_${suffix}`;
+      sentinelKey = `ls:sys:test_sentinel:${randomUUID()}`;
+      await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+        await tx.insert(tenants).values({ id: sentinelTenantId, name: `哨兵企业_${suffix}` });
+      });
+      await redisHandle.client.set(sentinelKey, '1');
 
       const env: ApiEnv = loadEnv({
         NODE_ENV: 'test',
         LOG_LEVEL: 'silent',
         API_HOST: '127.0.0.1',
         API_PORT: '3000',
-        REDIS_URL: testRedisUrl!,
+        REDIS_URL: live.redisUrl!,
         COOKIE_SECRET: 'test-cookie-secret-1234567890',
         CORS_ALLOWED_ORIGINS: 'https://merchant.lingshu.ai',
         SMS_PROVIDER: 'dev',
@@ -82,35 +122,35 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     });
 
     afterAll(async () => {
-      await app?.close().catch(() => undefined);
-      await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
-        for (const pkbId of createdPlatformKbIds) {
-          await tx.execute(`DELETE FROM kb_documents WHERE kb_id = '${pkbId}'`);
-          await tx.execute(`DELETE FROM knowledge_bases WHERE id = '${pkbId}'`);
+      try {
+        await app?.close().catch(() => undefined);
+        await run?.finish();
+        if (dbHandle && sentinelTenantId) {
+          const left = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+            tenantRepository.findById(tx, sentinelTenantId as TenantId),
+          );
+          expect(left).not.toBeNull();
+          const created = await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+            const rows = [];
+            for (const tenantId of createdTenantIds) {
+              const row = await tenantRepository.findById(tx, tenantId);
+              if (row) rows.push(row);
+            }
+            return rows;
+          });
+          expect(created).toHaveLength(0);
         }
-        for (const tid of createdTenantIds) {
-          await tx.execute(`DELETE FROM kb_search_logs WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM kb_reindex_jobs WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM kb_chunk_assets WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM kb_chunk_vectors WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM kb_child_chunks WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM kb_parent_chunks WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM kb_documents WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM kb_tenant_mounts WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM knowledge_bases WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM audit_logs WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM users WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM stores WHERE tenant_id = '${tid}'`);
-          await tx.execute(`DELETE FROM tenants WHERE id = '${tid}'`);
+        if (redisHandle && sentinelKey) expect(await redisHandle.client.get(sentinelKey)).toBe('1');
+      } finally {
+        if (dbHandle && sentinelTenantId) {
+          await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+            tx.delete(tenants).where(eq(tenants.id, sentinelTenantId)),
+          ).catch(() => undefined);
         }
-        if (adminUserId) {
-          await tx.execute(`DELETE FROM audit_logs WHERE actor_user_id = '${adminUserId}'`);
-          await tx.execute(`DELETE FROM users WHERE id = '${adminUserId}'`);
-        }
-      });
-      await redisHandle?.client.flushdb().catch(() => undefined);
-      await dbHandle?.close();
-      await redisHandle?.close();
+        if (redisHandle && sentinelKey) await redisHandle.client.del(sentinelKey).catch(() => undefined);
+        await dbHandle?.close();
+        await redisHandle?.close();
+      }
     });
 
     it('AC-08 & AC-10：验证角色权限、跨门店拦截、以及冻结态下算力拦截与只读/导出可用', async () => {
@@ -125,13 +165,15 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const reg = await authRepository.registerMerchantAtomic(dbHandle.db, {
         mobile: ownerMobile,
         passwordHash,
-        companyName: `知识库HTTP测试企业_${suffix}`,
-        displayName: '测试老板',
+        companyName: `${marker}知识库HTTP测试企业_${suffix}`,
+        displayName: `${marker}测试老板`,
         industry: 'beauty_health',
       });
       const tenantId = reg.tenant.id as TenantId;
       const store1Id = reg.store.id as StoreId;
       createdTenantIds.push(tenantId);
+      await run.trackTenant(tenantId);
+      await run.trackUser(reg.user.id);
 
       const store2 = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
         storeRepository.create(tx, {
@@ -142,22 +184,26 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       );
       const store2Id = store2.id as StoreId;
 
+      const storeManagerId = IdFactory.user();
+      const operatorId = IdFactory.user();
+      await run.trackUser(storeManagerId);
+      await run.trackUser(operatorId);
       await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
         await userRepository.createSubAccount(tx, {
-          id: IdFactory.user(),
+          id: storeManagerId,
           tenantId,
           storeId: store1Id,
           mobile: smMobile,
-          displayName: '静安店长',
+          displayName: `${marker}静安店长`,
           passwordHash,
           role: 'store_manager',
         });
         await userRepository.createSubAccount(tx, {
-          id: IdFactory.user(),
+          id: operatorId,
           tenantId,
           storeId: store1Id,
           mobile: opMobile,
-          displayName: '静安专员',
+          displayName: `${marker}静安专员`,
           passwordHash,
           role: 'store_operator',
         });
@@ -166,9 +212,10 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       const adminUser = await authRepository.upsertPlatformAdmin(dbHandle.db, {
         mobile: adminMobile,
         passwordHash,
-        displayName: 'KB平台管理员',
+        displayName: `${marker}KB平台管理员`,
       });
       adminUserId = adminUser.id as UserId;
+      await run.trackUser(adminUserId);
 
       // 登录四个角色获取会话 Cookie
       const login = async (url: string, mobile: string) => {
@@ -383,5 +430,4 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
       });
       expect(graceCreate.statusCode).toBe(201);
     });
-  },
-);
+});

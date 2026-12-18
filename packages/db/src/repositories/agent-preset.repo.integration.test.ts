@@ -6,9 +6,10 @@ import { agentPresets, agentPresetVersions, agentSessions, hitlApprovals } from 
 import { agentPresetRepository } from './agent-preset.repo.js';
 import { agentSessionRepository } from './agent-session.repo.js';
 import { hitlApprovalRepository } from './hitl-approval.repo.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
-const describeDb = TEST_DB_URL ? describe : describe.skip;
+const describeDb = describe;
 
 describeDb('agentPresetRepository 单草稿并发与版本治理真机集成测试', () => {
   let handle: ReturnType<typeof createDbPool>;
@@ -18,6 +19,7 @@ describeDb('agentPresetRepository 单草稿并发与版本治理真机集成测�
   const createdApprovalIds: string[] = [];
 
   beforeAll(() => {
+    requireTestEnv({ database: true });
     handle = createDbPool({ connectionString: TEST_DB_URL! });
   });
 

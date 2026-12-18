@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { buildApp as buildProdApp } from '../src/app.js';
-import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
+import { buildTestApp as buildApp, closeTestApp } from './fixtures/build-test-app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import {
   createInMemoryDatabaseState,
@@ -44,7 +44,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     const r = await app.inject({ method: 'GET', url: '/readyz' });
     expect(r.statusCode).toBe(200);
     expect(r.json().data.status).toBe('ready');
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-01 & NFR-04：生产环境 Fail-Fast 应拦截 dev 短信与缺失凭证', () => {
@@ -129,7 +129,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     });
     expect(afterMax.statusCode).toBe(422);
     expect(afterMax.json().error.code).toBe('AUTH_SMS_INVALID');
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-02 & AC-03 & AC-10：商家自助注册、重复注册拦截、免 KYB 建门店与直播外呼按需 KYB 拦截', async () => {
@@ -243,7 +243,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     });
     expect(kybVerified.statusCode).toBe(200);
     expect(kybVerified.json().data).toEqual({ verified: true });
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-04 & AC-05：密码/短信双模式登录与找回密码自动踢出旧会话', async () => {
@@ -315,7 +315,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       payload: { mobile: '13800138003', password: 'NewPassword2' },
     });
     expect(newLogin.statusCode).toBe(200);
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-06 & AC-08 & AC-13：移除开发态 Header 注入、双端严格隔离与管理员强踢审计', async () => {
@@ -474,7 +474,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(afterKick.statusCode).toBe(401);
     expect(afterKick.json().error.code).toBe('AUTH_SESSION_EXPIRED');
 
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-07：单账号最多 5 个并发活跃会话，第 6 次登录 FIFO 挤出第 1 个会话', async () => {
@@ -517,7 +517,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
       const okRes = await app.inject({ method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: cookies[i]! } });
       expect(okRes.statusCode).toBe(200);
     }
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-09 & AC-11：X-Store-Id 门店切换越权拦截、账号禁用与租户只读冻结拦截', async () => {
@@ -627,7 +627,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(disabledReq.statusCode).toBe(403);
     expect(disabledReq.json().error.code).toBe('AUTH_ACCOUNT_DISABLED');
 
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('P1-1：活跃会话超过 1/4 TTL 后应同步刷新浏览器 Cookie Max-Age', async () => {
@@ -661,7 +661,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     expect(resRenewed.statusCode).toBe(200);
     expect(extractCookieHeader(resRenewed.headers['set-cookie'])).toContain('ls_sid=');
 
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('商家注册时应拒绝同名企业（忽略首尾空格与大小写）且不提前消耗短信验证码', async () => {
@@ -723,7 +723,7 @@ describe('@lingshu/api 997 认证、短信、Session 与多租户鉴权测试', 
     });
     expect(retryReg.statusCode).toBe(201);
 
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('989 AC-3：生产 buildApp 缺少真实 PG/Redis 且未显式注入 Port 时启动期 Fail-Fast', async () => {

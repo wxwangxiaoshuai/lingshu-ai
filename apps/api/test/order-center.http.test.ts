@@ -10,7 +10,7 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
+import { buildTestApp as buildApp, closeTestApp } from './fixtures/build-test-app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { createInMemoryDatabaseState } from './fixtures/in-memory-db.js';
 import {
@@ -25,7 +25,6 @@ import {
 } from '@lingshu/core-domains/infra/payment';
 import { createLogger } from '@lingshu/shared';
 import { hashPassword } from '../src/infra/security/password.js';
-import { createInMemoryLock } from '@lingshu/redis';
 import { createInMemoryOrderStore } from './fixtures/stores/order.in-memory.store.js';
 import {
   createOrderTimeoutSweepJob,
@@ -296,7 +295,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
     });
     expect(mockPayRes.statusCode).toBe(404);
     expect(mockRefundRes.statusCode).toBe(404);
-    await prodApp.close();
+    await closeTestApp(prodApp);
   });
 
   it('微信支付 v3 RSA-SHA256 Raw Body 验签（含缩进换行 JSON）与 AEAD_AES_256_GCM 解密应准确无误', () => {
@@ -534,7 +533,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
     expect(zeroOrder.transaction?.channelCode).toBe('ZERO_AMOUNT');
     expect(paidCount).toBe(1);
     expect(afterCommitCount).toBe(1);
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('TC-02 / AC-02：1:N 换渠道支付、幂等凭证重放、签名/金额校验与 10 并发回调幂等履约', async () => {
@@ -650,7 +649,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
     expect(finalDetail.order.paymentStatus).toBe('PAID');
     expect(finalDetail.order.fulfillmentStatus).toBe('SUCCEEDED');
     expect(finalDetail.order.paidTxId).toBe(pay2Tx.id);
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('TC-03 / AC-03：极端并发双付隔离（DUPLICATE_PAID）与指定双付交易独立原路退款', async () => {
@@ -746,7 +745,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
     expect(afterDetail.order.refundedAmountMicros).toBe(0);
     expect(afterDetail.refunds[0]?.status).toBe('SUCCEEDED');
     expect(refundHookCount).toBe(0);
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('TC-04 / AC-04（含 P0-2）：合法延迟回调 vs 真超时/快照冲突、瞬时失败与管理端重试/人工处置/退款收敛闭环', async () => {
@@ -891,7 +890,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
       payload: {},
     });
     expect(retryRefunded.statusCode).toBe(409);
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('TC-05 / AC-05（含 P0-1）：主动查单补单（含节流）、关单/换渠道遇已支付转补单无锁死与超时自动关单治理', async () => {
@@ -975,14 +974,14 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
     const timeoutSweepJob = createOrderTimeoutSweepJob({
       orderStore: createInMemoryOrderStore(memDb),
       orderService: app.orderCenter.orderService,
-      lock: createInMemoryLock(),
+      lock: app.testLock,
       logger: createLogger('test-order-sweep', 'silent'),
     });
     const sweep = await timeoutSweepJob.sweepExpiredOrders();
     expect(sweep).toMatchObject({ scanned: 2, closed: 1, compensatedPaid: 1, failed: 0 });
     expect((await app.orderCenter.orderService.getAdminOrderDetail(o6.order.id)).order.paymentStatus).toBe('CLOSED');
     expect((await app.orderCenter.orderService.getAdminOrderDetail(o6b.order.id)).order.paymentStatus).toBe('PAID');
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('TC-06 / AC-06（含 P1-4）：管理端原路退款、退款主动同步、前置约束、同步终态无锁死与 onOrderRefunded 异常隔离', async () => {
@@ -1133,7 +1132,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
       order: { paymentStatus: 'REFUNDED' },
       refund: { status: 'SUCCEEDED' },
     });
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('TC-07 & TC-08 / AC-07（含 P1-1）：FROZEN_READONLY 续费放行 vs isFrozen 拦截、三域 RBAC 与 OrderQueryPort 有效付费语义', async () => {
@@ -1280,7 +1279,7 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
     void (0 as unknown as OrderId);
     void (0 as unknown as PaymentTransactionId);
     void randomBytes;
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('代码评审复核回归（P0-1 / P1-1 ~ P1-4）：非 PAID 回调拦截、RFC3339 无毫秒、禁退历史 CLOSED 交易、429 可重试、退款金额校验与并发幂等建单', async () => {
@@ -1443,6 +1442,6 @@ describe('994 独立支付与订单中心模块：单元测试与全链路闭环
       globalThis.fetch = origFetch;
     }
 
-    await app.close();
+    await closeTestApp(app);
   });
 });

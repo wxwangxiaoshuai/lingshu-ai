@@ -72,10 +72,13 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
+import { requireTestEnv } from '@lingshu/shared/test-env';
+
+requireTestEnv({ database: true, redis: true });
 
 const DB_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai';
-const REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/0';
+  process.env.TEST_DATABASE_URL;
+const REDIS_URL = process.env.TEST_REDIS_URL;
 const CREDENTIAL_SECRET = 'lingshu-test-model-credential-secret-32chars!';
 
 describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机集成测试）', () => {

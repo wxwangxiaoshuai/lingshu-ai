@@ -30,16 +30,18 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { createAgentColdArchiveJob } from './agent-cold-archive.handler.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const logger = createLogger('test-agent-cold-archive-pg', 'silent');
 
-describe.skipIf(!testDbUrl)('AC-09: agent-cold-archive real PG + COS fault isolation integration', () => {
+describe('AC-09: agent-cold-archive real PG + COS fault isolation integration', () => {
   let dbHandle: DbPoolHandle;
   const tenantId: TenantId = IdFactory.tenant();
   const userId: UserId = IdFactory.user();
 
   beforeAll(() => {
+    requireTestEnv({ database: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
   });
 

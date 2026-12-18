@@ -37,6 +37,10 @@
     "./kb-labels": {
       "types": "./dist/kb-labels.d.ts",
       "import": "./dist/kb-labels.js"
+    },
+    "./test-env": {
+      "types": "./dist/test-env.d.ts",
+      "import": "./dist/test-env.js"
     }
   },
   "scripts": {

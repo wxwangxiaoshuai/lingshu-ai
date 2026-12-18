@@ -71,10 +71,11 @@ import { createAgentSkillService } from '../src/modules/agent/agent-skill.servic
 import { createAgentSseStreamHub, type AgentSseStreamHub } from '../src/modules/agent/agent-sse-hub.js';
 import { streamSessionDualTrack } from '../src/modules/agent/agent-sse.gateway.js';
 import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
-const describeIfLive = testDbUrl && testRedisUrl ? describe : describe.skip;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
+const describeIfLive = describe;
 
 /** 构造轻量 Fastify req/reply 桩，用于直接驱动 streamRunFromRedis 捕获真实 SSE 帧 */
 function createMockSsePipe() {
@@ -216,6 +217,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
   let forkSkillCode = '';
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
     sseHub = createAgentSseStreamHub({

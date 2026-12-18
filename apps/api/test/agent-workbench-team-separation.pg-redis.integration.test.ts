@@ -26,11 +26,12 @@ import {
 import { createAgentPresetService } from '../src/modules/agent/agent-preset.service.js';
 import { createMerchantAgentSessionOperations } from '../src/modules/agent/agent-session.service.js';
 import { createAgentHitlService } from '../src/modules/agent/agent-hitl.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const PG_URL = process.env.TEST_DATABASE_URL;
 const REDIS_URL = process.env.TEST_REDIS_URL;
 const shouldRun = Boolean(PG_URL && REDIS_URL);
-const describeIf = shouldRun ? describe : describe.skip;
+const describeIf = describe;
 
 const silentLogger = createLogger('test-agent-workbench-separation', 'silent');
 
@@ -77,6 +78,7 @@ describeIf('总管家唯一工作台、团队名录三态与管理端交互模�
   };
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: PG_URL! });
     redisHandle = createRedisClient({ url: REDIS_URL!, purpose: 'general', logger: silentLogger });
     await seedOfficialAgentPresets(dbHandle.db);

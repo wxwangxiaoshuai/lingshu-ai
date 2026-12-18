@@ -58,9 +58,10 @@ import {
 } from '@lingshu/shared';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 /** 仅在显式设置 RUN_REAL_COS_TESTS=1 且具备真实 COS 凭证时连通云端 COS，避免离线/受限网络因自动加载 .env 阻塞 */
 const hasRealCos =
   process.env.RUN_REAL_COS_TESTS === '1' &&
@@ -374,8 +375,7 @@ async function cleanupTenantData(
   }
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE 续流 + F-02/F-06 + CR-01~CR-09）',
+describe('972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE 续流 + F-02/F-06 + CR-01~CR-09）',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
@@ -394,6 +394,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const ownerMobile = `136${String(seq + 11).padStart(8, '0')}`;
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       const logger = createLogger('test-972-e2e', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-972-e2e', logger });
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });

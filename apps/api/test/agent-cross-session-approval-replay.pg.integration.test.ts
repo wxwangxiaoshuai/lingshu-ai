@@ -21,9 +21,10 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { createAgentSessionSnapshotService } from '../src/modules/agent/agent-session-snapshot.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
-const describePg = TEST_DB_URL ? describe : describe.skip;
+const describePg = describe;
 
 describePg('跨会话审批卡刷新回放水合真机 PG 验证（V-03）', () => {
   let dbHandle: DbPoolHandle;
@@ -44,6 +45,7 @@ describePg('跨会话审批卡刷新回放水合真机 PG 验证（V-03）', () 
   };
 
   beforeAll(async () => {
+    requireTestEnv({ database: true });
     dbHandle = createDbPool({
       connectionString: TEST_DB_URL!,
       logger: createLogger('test-cross-session-replay'),

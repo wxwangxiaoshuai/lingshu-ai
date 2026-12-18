@@ -21,9 +21,10 @@ import { createResilienceExecutor } from '../adapters/resilience-executor.js';
 import { createCredentialVaultService } from './credential-vault.service.js';
 import { createConnectorService } from './connector.service.js';
 import { createOAuth21Service } from './oauth21.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const dbUrl = process.env.TEST_DATABASE_URL || 'postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai';
-const redisUrl = process.env.TEST_REDIS_URL || 'redis://localhost:6379/0';
+const dbUrl = process.env.TEST_DATABASE_URL;
+const redisUrl = process.env.TEST_REDIS_URL;
 const logger = createLogger('test-capability-pg-redis');
 
 describe('capability-hub real PG + Redis integration (T4/T6)', () => {
@@ -82,6 +83,7 @@ describe('capability-hub real PG + Redis integration (T4/T6)', () => {
   });
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     mockServer = http.createServer((req, res) => {
       if (req.url?.startsWith('/api/orders')) {
         if (failUpstream) {

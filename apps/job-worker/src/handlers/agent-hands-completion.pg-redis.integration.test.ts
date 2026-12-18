@@ -25,13 +25,13 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { createAgentHandsCompletionHandler } from './agent-hands-completion.handler.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 const logger = createLogger('test-agent-hands-completion-pg-redis', 'silent');
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  'agent-hands-completion real PG + Redis integration',
+describe('agent-hands-completion real PG + Redis integration',
   () => {
     let dbHandle: DbPoolHandle;
     let redisPub: RedisHandle;
@@ -40,6 +40,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const userId: UserId = IdFactory.user();
 
     beforeAll(() => {
+    requireTestEnv({ database: true, redis: true });
       dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
       redisPub = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
       redisSub = createRedisClient({ url: testRedisUrl!, purpose: 'pubsub', logger });

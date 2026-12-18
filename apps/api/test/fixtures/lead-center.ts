@@ -13,10 +13,10 @@ import {
 } from '@lingshu/shared';
 import { buildApp } from '../../src/app.js';
 import { loadEnv, type ApiEnv } from '../../src/config/env.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
-export const hasLeadTestServices = Boolean(testDbUrl && testRedisUrl);
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 
 function extractSessionCookie(setCookie: string | string[] | undefined): string {
   const list = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
@@ -60,6 +60,7 @@ export function useLeadCenterFixture() {
   }
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     const testEnv: ApiEnv = loadEnv({
       NODE_ENV: 'test',
       API_PORT: '3000',

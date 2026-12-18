@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
-import { buildTestApp as buildApp } from './fixtures/build-test-app.js';
+import { buildTestApp as buildApp, closeTestApp } from './fixtures/build-test-app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { createInMemoryDatabaseState, setInMemoryTenantStatus } from './fixtures/in-memory-db.js';
 import { generateReadableInitialPassword, hashPassword } from '../src/infra/security/password.js';
@@ -209,7 +209,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(ownerMe.statusCode).toBe(200);
     expect(ownerMe.json().data.currentStoreId).toBe(s2Id);
 
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-05 & AC-06 & AC-07 & AC-12 ~ AC-14：直接建号/治理、邀请链接/公开申请/审批并发防超发与越权拦截', async () => {
@@ -365,7 +365,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(disableOwner.statusCode).toBe(403);
     expect(disableOwner.json().error.code).toBe('AUTH_FORBIDDEN');
 
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('AC-08 ~ AC-10：管理端多条件筛选、详情弹窗、独立风控冻结（不改 status + 强踢 + 审计）与无损解冻', async () => {
@@ -511,7 +511,7 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(meAfterUnfreeze.statusCode).toBe(200);
     expect(meAfterUnfreeze.json().data.tenant.isFrozen).toBe(false);
 
-    await app.close();
+    await closeTestApp(app);
   });
 
   it('P1-2 & AC-07 & AC-13 & AC-14：冻结总店上下文回退、重复加入申请 409、并发审批防超发与跨租户隔离', async () => {
@@ -723,6 +723,6 @@ describe('Feature 996：租户治理与门店/团队管理全链路测试', () =
     expect(memState.teamInvites.get(invBId as never)?.status).toBe('ACTIVE');
     expect(memState.teamJoinRequests.get(joinBId as never)?.status).toBe('PENDING');
 
-    await app.close();
+    await closeTestApp(app);
   });
 });

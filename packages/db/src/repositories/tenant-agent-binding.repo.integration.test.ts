@@ -16,9 +16,10 @@ import { agentSkillRepository } from './agent-skill.repo.js';
 import { kbRepository } from './kb.repository.js';
 import { tenantAgentBindingRepository } from './tenant-agent-binding.repo.js';
 import { seedOfficialAgentCapabilities } from '../seeds/agent-presets.seed.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
-const describeDb = TEST_DB_URL ? describe : describe.skip;
+const describeDb = describe;
 
 describeDb('tenantAgentBindingRepository & 0036 PG integration', () => {
   const logger = createLogger('test-tenant-agent-binding');
@@ -32,6 +33,7 @@ describeDb('tenantAgentBindingRepository & 0036 PG integration', () => {
   const createdSkillIds: string[] = [];
 
   beforeAll(() => {
+    requireTestEnv({ database: true });
     handle = createDbPool({ connectionString: TEST_DB_URL!, logger });
   });
 

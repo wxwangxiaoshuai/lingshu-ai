@@ -42,11 +42,12 @@ import { createCoreToolPlane } from '../core/tool-plane.js';
 import { runDeterministicTurnRecovery } from '../core/turn-recovery.js';
 import { createModelRecoveryAdapter } from './model-recovery.adapter.js';
 import { createPgDurableStore } from './pg-durable-store.adapter.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const logger = createLogger('test-durable-runtime-pg');
 
-describe.skipIf(!testDbUrl)('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-08)', () => {
+describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-08)', () => {
   let dbHandle: DbPoolHandle;
   const tenantId: TenantId = IdFactory.tenant();
   const userId: UserId = IdFactory.user();
@@ -59,6 +60,7 @@ describe.skipIf(!testDbUrl)('Feature 963 Durable Runtime L1+L2 real PG 16 integr
   let failCosUploads = false;
 
   beforeAll(async () => {
+    requireTestEnv({ database: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
   });
 

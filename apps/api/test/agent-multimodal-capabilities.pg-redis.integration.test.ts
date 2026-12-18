@@ -35,10 +35,11 @@ import {
 } from '@lingshu/shared';
 import { createMerchantAgentService } from '../src/modules/agent/agent.service.js';
 import { createAgentTurnControlService } from '../src/modules/agent/agent-turn-control.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
 const TEST_REDIS_URL = process.env['TEST_REDIS_URL'];
-const describePgRedis = TEST_DB_URL && TEST_REDIS_URL ? describe : describe.skip;
+const describePgRedis = describe;
 
 describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门禁与失败 Turn 原位重试（真机 PG+Redis）', () => {
   const logger = createLogger('test:agent-multimodal-956');
@@ -68,6 +69,7 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
   const createdFileIds: Array<{ tenantId: TenantId; fileId: FileId }> = [];
 
   beforeAll(() => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL! });
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
   });

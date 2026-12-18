@@ -35,10 +35,11 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const redisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
-const describeLive = dbUrl && redisUrl ? describe : describe.skip;
+const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const redisUrl = process.env.TEST_REDIS_URL;
+const describeLive = describe;
 
 describeLive('952 升档双支付预约退款（真机 PG + Redis）', () => {
   let pool: DbPoolHandle;
@@ -55,6 +56,7 @@ describeLive('952 升档双支付预约退款（真机 PG + Redis）', () => {
   const logger = createLogger('test:refund-upgrade-dual', 'silent');
 
   beforeAll(() => {
+    requireTestEnv({ database: true, redis: true });
     pool = createDbPool({ connectionString: dbUrl!, logger });
     redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });
     const lock = createRedisLock(redis.client, logger);

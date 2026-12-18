@@ -28,12 +28,12 @@ import {
 import { createLogger } from '@lingshu/shared';
 import { computeCacheNetSavingsMicros, createModelGatewayObservabilityOps } from './model-gateway-observability.helpers.js';
 import { computeGatewayReadiness } from './model-gateway-bff.helpers.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 
-describe.skipIf(!TEST_DB_URL || !TEST_REDIS_URL)(
-  'Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 粘滞 / 漂移就绪度) PG+Redis 集成测试',
+describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 粘滞 / 漂移就绪度) PG+Redis 集成测试',
   () => {
     const logger = createLogger('test:model-gateway-governance');
     let dbPool: ReturnType<typeof createDbPool>;
@@ -56,6 +56,7 @@ describe.skipIf(!TEST_DB_URL || !TEST_REDIS_URL)(
     const createdLogIds: string[] = [];
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       dbPool = createDbPool({ connectionString: TEST_DB_URL!, logger });
       redis = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
 

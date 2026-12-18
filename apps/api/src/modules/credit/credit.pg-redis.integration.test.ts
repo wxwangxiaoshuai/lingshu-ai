@@ -22,6 +22,7 @@ import {
 } from '@lingshu/shared';
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -47,8 +48,7 @@ function makeCtx(tenantId: TenantId, role: TenantContext['role'] = 'tenant_owner
   };
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-01 ~ TC-10)',
+describe('995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-01 ~ TC-10)',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
@@ -56,6 +56,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const lowBalanceEvents: Array<{ tenantId: TenantId; signedNetAvailable: number; reason: string }> = [];
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       const testLogger = createLogger('credit-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'credit-pg-test', logger: testLogger });
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger: testLogger });

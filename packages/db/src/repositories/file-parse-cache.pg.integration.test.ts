@@ -2,9 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IdFactory, type FileId, type TenantId } from '@lingshu/shared';
 import { createDbPool, withTenantTransaction } from '../client.js';
 import { fileParseCacheRepository } from './file-parse-cache.repo.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
-const describePg = TEST_DB_URL ? describe : describe.skip;
+const describePg = describe;
 
 describePg('fileParseCacheRepository PG 集成测试（租户隔离与幂等 upsert）', () => {
   const tenantA = IdFactory.tenant();
@@ -13,6 +14,7 @@ describePg('fileParseCacheRepository PG 集成测试（租户隔离与幂等 ups
   let poolHandle: ReturnType<typeof createDbPool>;
 
   beforeAll(() => {
+    requireTestEnv({ database: true });
     poolHandle = createDbPool({ connectionString: TEST_DB_URL! });
   });
 

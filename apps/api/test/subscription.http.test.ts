@@ -12,9 +12,10 @@ import { createLogger, IdFactory, type StoreId, type TenantId, type UserId } fro
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { seedCatalogAndPricing } from '../src/modules/catalog-pricing/catalog-pricing.seed.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 
 const HTTP_TEST_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
@@ -34,8 +35,7 @@ function extractSessionCookie(setCookie: string | string[] | undefined): string 
   return hit ? hit.split(';')[0]! : '';
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, P1-5)',
+describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, P1-5)',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
@@ -50,6 +50,7 @@ describe.skipIf(!testDbUrl || !testRedisUrl)(
     const adminMobile = `188${String(seq + 3).padStart(8, '0')}`;
 
     beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
       const logger = createLogger('test-984-http', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-984-http', logger });
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });

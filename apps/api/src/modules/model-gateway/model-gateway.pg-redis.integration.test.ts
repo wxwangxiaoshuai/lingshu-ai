@@ -24,6 +24,9 @@ import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { createRedisSessionStore } from '../../infra/session/session.store.js';
 import { hashPassword } from '../../infra/security/password.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
+
+requireTestEnv({ database: true, redis: true });
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const rawRedisUrl = process.env.TEST_REDIS_URL;
@@ -67,8 +70,7 @@ function extractCookie(setCookie: string | string[] | undefined): string {
  * 全对象反向保护双路径原子移出+双侧审计+咨询锁防并发竞态（AC-09/NFR-03）、
  * 权限 403 拦截、985 计价非阻塞预警联动与测试数据零残留（AC-11/12/NFR-05）。
  */
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
+describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;

@@ -17,16 +17,17 @@ import {
 import { loadJobWorkerEnv } from './config/env.js';
 import { startHealthServer, type HealthServerHandle } from './health-server.js';
 import { buildJobWorkerApp, type JobWorkerApp } from './worker-app.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
+
+requireTestEnv({ database: true, redis: true });
 
 const DB_URL =
-  process.env.TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgres://postgres:postgres@localhost:5432/lingshu_ai';
+  process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const RAW_REDIS_URL =
-  process.env.TEST_REDIS_URL ?? process.env.REDIS_URL ?? 'redis://localhost:6379/0';
+  process.env.TEST_REDIS_URL;
 // 使用独立 Redis DB /5，避免并行测试中其他套件 FLUSHDB 干扰
 const REDIS_URL = (() => {
-  const u = new URL(RAW_REDIS_URL);
+  const u = new URL(RAW_REDIS_URL!);
   u.pathname = '/5';
   return u.toString();
 })();

@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createDbPool, fileParseCacheRepository, withTenantTransaction } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 import {
   CHAT_ATTACHMENT_MODALITY_DEFAULTS,
   IdFactory,
@@ -173,9 +174,7 @@ describe('input-materializer & multimodal runtime', () => {
     expect(Array.isArray(retained[2]!.content)).toBe(true);
   });
 
-  const testDbUrl = process.env['TEST_DATABASE_URL'];
-  const testRedisUrl = process.env['TEST_REDIS_URL'];
-  const itPgRedis = testDbUrl && testRedisUrl ? it : it.skip;
+  const itPgRedis = it;
   let dbHandle: ReturnType<typeof createDbPool> | null = null;
   let redisHandle: RedisHandle | null = null;
 
@@ -185,9 +184,12 @@ describe('input-materializer & multimodal runtime', () => {
   });
 
   itPgRedis('真机 PG+Redis：BRIDGE 语音转写缓存命中零重复调用，超 5 分钟容器头直接拦截', async () => {
-    dbHandle = createDbPool({ connectionString: testDbUrl! });
+    const live = requireTestEnv({ database: true, redis: true });
+    const testDbUrl = live.databaseUrl ?? live.rlsDatabaseUrl!;
+    const testRedisUrl = live.redisUrl!;
+    dbHandle = createDbPool({ connectionString: testDbUrl });
     redisHandle = createRedisClient({
-      url: testRedisUrl!,
+      url: testRedisUrl,
       purpose: 'general',
       logger: createLogger('test:input-materializer'),
     });

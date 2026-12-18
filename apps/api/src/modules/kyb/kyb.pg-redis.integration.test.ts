@@ -14,6 +14,9 @@ import { createLogger, IdFactory, type FileId, type KybId, type TenantId } from 
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
+
+requireTestEnv({ database: true, redis: true });
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const rawRedisUrl = process.env.TEST_REDIS_URL;
@@ -48,8 +51,7 @@ function extractCookie(setCookie: string | string[] | undefined): string {
   return first ? (first.split(';')[0] ?? '') : '';
 }
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '993 企业实名认证（KYB）与通用对象存储直传底座 PG16 + Redis 7 真机全链路验收 (AC-01 ~ AC-08)',
+describe('993 企业实名认证（KYB）与通用对象存储直传底座 PG16 + Redis 7 真机全链路验收 (AC-01 ~ AC-08)',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;

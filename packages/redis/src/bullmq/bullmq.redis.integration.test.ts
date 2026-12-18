@@ -15,11 +15,14 @@ import {
   type BullMqWorkerHost,
   type JobHandler,
 } from '../index.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const RAW_REDIS_URL = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
+requireTestEnv({ redis: true });
+
+const RAW_REDIS_URL = process.env.TEST_REDIS_URL;
 // 使用独立 Redis DB /4，避免并行测试中其他套件 FLUSHDB 干扰
 const REDIS_URL = (() => {
-  const u = new URL(RAW_REDIS_URL);
+  const u = new URL(RAW_REDIS_URL!);
   u.pathname = '/4';
   return u.toString();
 })();

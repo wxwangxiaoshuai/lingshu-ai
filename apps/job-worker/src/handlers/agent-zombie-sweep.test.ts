@@ -10,11 +10,12 @@ import {
 } from '@lingshu/db';
 import { createLogger, IdFactory } from '@lingshu/shared';
 import { createAgentZombieRunSweepJob } from './agent-zombie-sweep.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const logger = createLogger('test-agent-zombie-sweep');
 
-describe.skipIf(!testDbUrl)('CHG-03 orphan RUNNING agent_run sweep (PG integration)', () => {
+describe('CHG-03 orphan RUNNING agent_run sweep (PG integration)', () => {
   let dbHandle: DbPoolHandle;
   const tenantId = IdFactory.tenant();
   const userId = IdFactory.user();
@@ -24,6 +25,7 @@ describe.skipIf(!testDbUrl)('CHG-03 orphan RUNNING agent_run sweep (PG integrati
   const runningTurnIdRef = { value: '' };
 
   beforeAll(async () => {
+    requireTestEnv({ database: true });
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
   });
 

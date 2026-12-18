@@ -4,7 +4,6 @@ import {
   assertValidSubscriptionTransition,
   calculateUpgradeProration,
   computeSignedNetAvailable,
-  createInMemoryCreditGateAdapter,
   planBucketDeductions,
   planConsumptionRefund,
   planSourceRevoke,
@@ -178,32 +177,6 @@ describe('@lingshu/billing 订阅状态机、补差算价与独立积分中心�
         nextStatus: 'ACTIVE',
       },
     ]);
-  });
-
-  it('CreditGatePort { avail, ver } 版本守卫应防冷启动覆写、防乱序 402 误拒与防回补虚高', async () => {
-    const gate = createInMemoryCreditGateAdapter();
-    const tenantId = IdFactory.tenant();
-
-    // 缺失返回 CACHE_MISS（严禁当 0）
-    expect((await gate.tryHold({ tenantId, estimatedPoints: 10, minAllowedBalance: 0, ttlSeconds: 60 })).status).toBe(
-      'CACHE_MISS',
-    );
-
-    // seedIfAbsent 首次写入成功，二次不覆盖
-    expect(await gate.seedIfAbsent(tenantId, 100, 1, 60)).toBe(true);
-    expect(await gate.seedIfAbsent(tenantId, 999, 0, 60)).toBe(false);
-
-    // syncAvailable 版本守卫：新版本 5 写入 500 后，迟到旧版本 4 (0) 必须被忽略
-    expect(await gate.syncAvailable(tenantId, 500, 5, 60)).toBe(true);
-    expect(await gate.syncAvailable(tenantId, 0, 4, 60)).toBe(false);
-    expect(await gate.getSnapshot(tenantId)).toEqual({ available: 500, version: 5 });
-
-    // tryHold 扣 100 得 gateVersion=5；期间若有 version=6 覆写，旧版 adjustDeltaIfVersion(5) 必须跳过防虚高
-    const h = await gate.tryHold({ tenantId, estimatedPoints: 100, minAllowedBalance: 0, ttlSeconds: 60 });
-    expect(h).toEqual({ status: 'OK', availableAfterHold: 400, gateVersion: 5 });
-    expect(await gate.syncAvailable(tenantId, 700, 6, 60)).toBe(true);
-    expect(await gate.adjustDeltaIfVersion(tenantId, 100, 5, 60)).toBe(false);
-    expect(await gate.getSnapshot(tenantId)).toEqual({ available: 700, version: 6 });
   });
 
   it('verifyAccountInvariants 应准确识别三项会计恒等式正常与异常', () => {

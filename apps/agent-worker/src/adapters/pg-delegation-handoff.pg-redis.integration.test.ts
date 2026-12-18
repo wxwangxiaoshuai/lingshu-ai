@@ -31,9 +31,10 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { createPgDelegationDispatchAdapter } from './pg-delegation-handoff.adapter.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const PG_URL = process.env.TEST_DATABASE_URL ?? 'postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai';
-const REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/0';
+const PG_URL = process.env.TEST_DATABASE_URL;
+const REDIS_URL = process.env.TEST_REDIS_URL;
 
 describe('PgDelegationDispatchAdapter & SYNC_WAIT recovery (real PG + Redis)', () => {
   let dbHandle: DbPoolHandle;
@@ -54,6 +55,7 @@ describe('PgDelegationDispatchAdapter & SYNC_WAIT recovery (real PG + Redis)', (
   };
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: PG_URL });
     redisHandle = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
 

@@ -26,10 +26,11 @@ import { createAdminAgentTestService } from '../src/modules/agent/admin-agent-te
 import { createAgentHitlService } from '../src/modules/agent/agent-hitl.service.js';
 import type { AgentWorkerClient } from '../src/modules/agent/agent-worker.client.js';
 import type { MerchantAgentService } from '../src/modules/agent/agent.service.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
-const describeReal = TEST_DB_URL && TEST_REDIS_URL ? describe : describe.skip;
+const describeReal = describe;
 
 describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真机 PG + Redis 集成测试）', () => {
   let dbHandle: ReturnType<typeof createDbPool>;
@@ -76,6 +77,7 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
   };
 
   beforeAll(() => {
+    requireTestEnv({ database: true, redis: true });
     dbHandle = createDbPool({ connectionString: TEST_DB_URL! });
     redisHandle = createRedisClient({
       url: TEST_REDIS_URL!,

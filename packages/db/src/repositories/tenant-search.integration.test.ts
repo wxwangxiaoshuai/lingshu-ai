@@ -3,10 +3,12 @@ import { expect, it } from 'vitest';
 import { createDbPool, withPlatformAdminTransaction } from '../client.js';
 import { stores, tenants, users } from '../schema/tenant.js';
 import { tenantRepository } from './tenant.repository.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const url = process.env.TEST_RLS_DATABASE_URL || process.env.TEST_DATABASE_URL;
 
-it.skipIf(!url)('租户目录反查去重、剔除删除门店并隔离普通检索', async () => {
+it('租户目录反查去重、剔除删除门店并隔离普通检索', async () => {
+    requireTestEnv({ database: true });
   const handle = createDbPool(url!);
   const token = randomUUID();
   const tenantId = 'tn_' + token;

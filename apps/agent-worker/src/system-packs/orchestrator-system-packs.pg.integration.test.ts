@@ -25,9 +25,10 @@ import {
   isToolA2uiResultMarker,
 } from '@lingshu/agent-runtime';
 import { assembleWorkerSystemPacks } from './index.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
-const describePg = TEST_DB_URL ? describe : describe.skip;
+const describePg = describe;
 
 describePg('AI 总管家系统能力包与规划白板真机 PG 集成验证', () => {
   let dbHandle: DbPoolHandle;
@@ -60,6 +61,7 @@ describePg('AI 总管家系统能力包与规划白板真机 PG 集成验证', (
   };
 
   beforeAll(async () => {
+    requireTestEnv({ database: true });
     dbHandle = createDbPool({
       connectionString: TEST_DB_URL!,
       logger: createLogger('test-948-pg'),

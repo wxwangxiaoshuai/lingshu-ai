@@ -33,9 +33,12 @@ import { seedCatalogAndPricing } from '../catalog-pricing/catalog-pricing.seed.j
 import { createPgStoreDataStore } from '../store/store.store.js';
 import { createTenantQueryPort } from '../tenant/tenant-query.port.js';
 import { createPgTenantStore } from '../tenant/tenant.store.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-const testRedisUrl = process.env.TEST_REDIS_URL ?? process.env.REDIS_URL;
+requireTestEnv({ database: true, redis: true });
+
+const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 
 const PG_INT_ENV: ApiEnv = loadEnv({
   NODE_ENV: 'test',
@@ -104,8 +107,7 @@ describe('984/982 架构边界与 SQL 迁移静态约束验收 (AC-01, BR-11)', 
   });
 });
 
-describe.skipIf(!testDbUrl || !testRedisUrl)(
-  '982 商业模式 v2 订阅生命周期、防套利、85折、50%结转与降级无损 PG + Redis 真库全链路验收 (AC-01 ~ AC-07)',
+describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转与降级无损 PG + Redis 真库全链路验收 (AC-01 ~ AC-07)',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;

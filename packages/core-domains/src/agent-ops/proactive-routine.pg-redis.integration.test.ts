@@ -39,12 +39,13 @@ import {
 import { fromChinaCalendar } from './proactive-schedule.domain.js';
 import { createPgCustomRoutineTurnDispatchAdapter } from './proactive-turn-dispatch.adapter.js';
 import type { DesktopStatusQueryPort } from './desktop-status.port.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 const hasRealEnv = Boolean(TEST_DB_URL && TEST_REDIS_URL);
 
-describe.skipIf(!hasRealEnv)('Feature 946 真机 PG + Redis 全链路集成测试', () => {
+describe('Feature 946 真机 PG + Redis 全链路集成测试', () => {
   let dbPool: DbPoolHandle;
   let redisHandle: RedisHandle;
   const createdTenantIds: TenantId[] = [];
@@ -96,6 +97,7 @@ describe.skipIf(!hasRealEnv)('Feature 946 真机 PG + Redis 全链路集成测�
   };
 
   beforeAll(async () => {
+    requireTestEnv({ database: true, redis: true });
     dbPool = createDbPool({ connectionString: TEST_DB_URL!, logger });
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
 

@@ -6,10 +6,12 @@ import { buildApp } from '../../app.js';
 import { loadEnv } from '../../config/env.js';
 import { createRedisSessionStore } from '../../infra/session/session.store.js';
 import { createDevFixedSmsAdapter } from '../../infra/sms/sms.port.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
 
 const url = process.env.TEST_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
-it.skipIf(!url || !redisUrl)('改密后原会话失效，刷新保留失败提示，迟到回执不覆盖新通知', async () => {
+it('改密后原会话失效，刷新保留失败提示，迟到回执不覆盖新通知', async () => {
+    requireTestEnv({ database: true, redis: true });
   const db = createDbPool(url!);
   const logger = createLogger('team-notice-test', 'silent');
   const redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });

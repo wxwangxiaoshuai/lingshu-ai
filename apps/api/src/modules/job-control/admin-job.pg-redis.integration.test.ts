@@ -21,16 +21,17 @@ import {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { hashPassword } from '../../infra/security/password.js';
+import { requireTestEnv } from '@lingshu/shared/test-env';
+
+requireTestEnv({ database: true, redis: true });
 
 const DB_URL =
-  process.env.TEST_DATABASE_URL ??
-  process.env.DATABASE_URL ??
-  'postgres://postgres:postgres@localhost:5432/lingshu_ai';
+  process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const RAW_REDIS_URL =
-  process.env.TEST_REDIS_URL ?? process.env.REDIS_URL ?? 'redis://localhost:6379/0';
+  process.env.TEST_REDIS_URL;
 // 使用独立 Redis DB /6，避免并行测试中 credit 套件 FLUSHDB 干扰
 const REDIS_URL = (() => {
-  const u = new URL(RAW_REDIS_URL);
+  const u = new URL(RAW_REDIS_URL!);
   u.pathname = '/6';
   return u.toString();
 })();
