@@ -137,12 +137,35 @@ function roadmapWithRow(source, fields) {
   return lines.join('\n');
 }
 
+// 只检查已声明的输入，内容是否忠实仍由建包者逐项核对。
+function requirementRecord(input, mode, questions) {
+  const fields = {
+    source: '来源与目标', scope: '能力范围', exclusions: '非目标',
+    decisions: '已确认决策', proposals: '候选方案与假设', invariants: '业务不变量',
+    boundaries: '边界与异常', dependencies: '依赖与复用', acceptance: '验收基线',
+    ...(mode === 'debt' ? { evidence: '债务证据与持续成本', retained: '保留行为与防复发' } : {}),
+  };
+  if (!input || typeof input !== 'object' || Array.isArray(input)
+    || Object.keys(input).some(key => !Object.hasOwn(fields, key))) throw Error('Invalid context.requirements');
+  const sections = ['# 原始需求与决策记录', '保留讨论原意。正式 PRD 建立后以其为验收依据，分歧需显式澄清。'];
+  for (const [key, label] of Object.entries(fields)) {
+    const value = input[key];
+    if (typeof value !== 'string' || !value.trim()) throw Error('Missing context.requirements.' + key);
+    sections.push('## ' + label, value.trim());
+  }
+  sections.push('## 待讨论事项', questions || '未登记。');
+  return sections.join('\n\n') + '\n';
+}
+
 async function prepareContext(io, filename) {
   if (!filename) return { files: [], rows: '', findings: '', questions: '' };
   const body = await text(io, filename);
   if (body === null) throw Error(`Missing context manifest: ${filename}`);
   const context = JSON.parse(body);
-  if (!context || Array.isArray(context) || typeof context !== 'object' || Object.keys(context).some(key => !['materials', 'findings', 'questions'].includes(key))) throw Error('Invalid context manifest');
+  if (!context || Array.isArray(context) || typeof context !== 'object' || Object.keys(context).some(key => !['materials', 'findings', 'questions', 'mode', 'requirements'].includes(key))) throw Error('Invalid context manifest');
+  const mode = context.mode === undefined ? 'idea' : context.mode;
+  if (!['idea', 'discussed', 'debt'].includes(mode)) throw Error('Invalid context.mode');
+  if (mode === 'idea' && 'requirements' in context) throw Error('Select discussed or debt for context.requirements');
   const materials = context.materials ?? [];
   if (!Array.isArray(materials)) throw Error('context.materials must be an array');
   const list = key => {
@@ -152,6 +175,12 @@ async function prepareContext(io, filename) {
   };
   const findings = list('findings'), questions = list('questions');
   const names = new Set(['_index.md']), files = [], rows = [];
+  if (mode !== 'idea') {
+    const body = requirementRecord(context.requirements, mode, questions);
+    names.add('requirements.md');
+    files.push([path.join('context', 'REQUIREMENTS.md'), Buffer.from(body)]);
+    rows.push('| [原始需求与决策](./REQUIREMENTS.md) | Markdown | 建包清单 | 讨论依据与验收基线 | ' + new Date().toISOString().slice(0, 10) + ' | — |');
+  }
   for (const material of materials) {
     if (!material || Array.isArray(material) || typeof material !== 'object' || Object.keys(material).some(key => !['path', 'source', 'summary', 'derivedFrom'].includes(key))) throw Error('Invalid context material');
     if (typeof material.path !== 'string' || !path.isAbsolute(material.path)) throw Error('Material path must be absolute');
@@ -274,6 +303,10 @@ export async function initializeFeature(input, { io = fs, checkOnly = false } = 
     };
     // Replacement is one pass: user values containing {{...}} remain literal.
     const output = [...entries.map(([relative, source]) => [relative, render(source, values)]), ...context.files];
+    if (context.files.some(([file]) => file === path.join('context', 'REQUIREMENTS.md'))) {
+      const brief = output.find(([file]) => file === 'BRIEF.md');
+      brief[1] = brief[1].trimEnd() + '\n- [原始需求与决策](context/REQUIREMENTS.md)\n';
+    }
     if (recordsProfile) checkProfileTemplate(output.find(([relative]) => relative === 'BRIEF.md')[1], profile, defaultProfile, false);
     if (context.files.length || context.findings || context.questions) {
       const index = entries.find(([relative]) => relative === path.join('context', '_INDEX.md'))[1];

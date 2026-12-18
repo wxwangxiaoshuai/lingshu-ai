@@ -27,6 +27,8 @@ metadata:
 
 ## 工作流
 
+若有 `context/REQUIREMENTS.md`，先逐项核对范围、不变量、数值、排除项及验收基线在 PRD 的去向，标注变更依据和未决分歧。候选建议不得当成已确认需求。已有 PRD 保留有效 AC 与人工批注。
+
 ### Step 1：读取上下文
 
 - 读取项目规则、Feature 的 `BRIEF.md`、`context/_INDEX.md` 及索引关联的需求资料。

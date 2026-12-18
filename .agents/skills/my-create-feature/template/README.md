@@ -63,3 +63,29 @@ context 中的原始素材可以与产物同名；未登记的辅助文件允许
 `--profile` 从 [FEATURE_PROFILES.json](../references/FEATURE_PROFILES.json) 读取合法值和默认值；预检/创建结果返回 profile。缺失/损坏资源、空/未知值均失败；旧 standard BRIEF 模板可无字段，simple 必须能记录所选 Profile。有效字段位于包含 Phase 的两列元数据表；注释、围栏代码或缩进示例不算元数据。渲染后也核对该字段，错误不留下新 Feature 或索引。
 
 BRIEF 保存 Feature 默认 Profile；目录始终 NNN-slug，两档位共用编号池。新 ROADMAP 五列（需求、标题、规格、优先级、说明）；旧四列表保持，新增行在说明前记 `规格：simple；` 或 `规格：standard；`。缺规划分区新增五列，允许混合分区；未知表头/歧义无损失败。既有 Feature 档位调整、单产物覆盖与中断恢复遵循[阶段契约](../references/stage-contracts.md)。
+
+## 需求成熟度
+
+在 --context 的 JSON 顶层传 mode。省略时沿用 idea 的最小骨架。discussed 与 debt 会把 requirements 渲染成 context/REQUIREMENTS.md，自动关联 BRIEF 和素材索引。每个字段均为非空 Markdown 字符串，无相关决策时如实写明。questions 仍是顶层字符串数组。外部 materials 可同时提供，避免与生成文件同名。相对链接按生成文件所在目录计算。
+
+以下为 debt 示例，discussed 删除 evidence、retained 两个字段并切换 mode。
+
+```json
+{
+  "mode": "debt",
+  "requirements": {
+    "source": "批量核对讨论，目标为完整覆盖",
+    "scope": "仅接入每日核对",
+    "exclusions": "不迁移其他任务",
+    "decisions": "已同意逐批交付",
+    "proposals": "游标方案待评审",
+    "invariants": "每条记录都能被访问",
+    "boundaries": "空集、超过批次、并发插入",
+    "dependencies": "复用现有查询接口",
+    "acceptance": "批量为 200 时构造 201 条并核对尾项",
+    "evidence": "审计发现首批重复，需要人工补查",
+    "retained": "保留现有幂等行为并添加跨页回归"
+  },
+  "questions": ["如何定义本轮截止点？"]
+}
+```
