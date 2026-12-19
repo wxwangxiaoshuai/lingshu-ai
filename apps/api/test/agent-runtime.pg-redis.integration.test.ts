@@ -59,6 +59,7 @@ import {
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from './helpers/batch-walk-serial-lock.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -379,6 +380,7 @@ describe('972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
+    let serial: BatchWalkSerialLock;
     let pubsubHandle: RedisHandle;
     let app: FastifyInstance;
     let apiBaseUrl: string;
@@ -395,6 +397,7 @@ describe('972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE
 
     const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+      serial = await acquireBatchWalkSerialLock(testRedisUrl!);
       const logger = createLogger('test-972-e2e', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-972-e2e', logger });
       await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
@@ -711,7 +714,7 @@ describe('972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE
         },
       );
     });
-    beforeEach(ensureSuiteReady);
+    beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
       if (stopTestPoller) await stopTestPoller();
@@ -728,6 +731,7 @@ describe('972 Agent Runtime 全链路真机集成验收（PG + Redis + COS + SSE
 
       if (app) await app.close();
       if (pubsubHandle) await pubsubHandle.close();
+      await serial?.release();
       if (redisHandle) await redisHandle.close();
       if (dbHandle) await dbHandle.close();
     });

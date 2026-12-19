@@ -11,6 +11,7 @@ import {
 import { getPendingFee } from './credit-pending-fee.js';
 import type { CreditService } from './credit.service.js';
 import type { CreditStorePort } from './credit.store.js';
+import { createCreditReconciliationJob, type CreditReconciliationResult } from './credit-reconciliation.job.js';
 
 export interface CreditJobRunOptions {
   readonly batchSize?: number;
@@ -36,13 +37,7 @@ export interface CreditMaintenanceJobs {
     }>;
   };
   readonly reconciliationJob: {
-    runOnce(opts?: CreditJobRunOptions): Promise<{
-      skipped: boolean;
-      scannedTenants: number;
-      driftCount: number;
-      anomalyCount: number;
-      failedTenants: number;
-    }>;
+    runOnce(opts?: CreditJobRunOptions): Promise<CreditReconciliationResult>;
   };
 }
 
@@ -230,49 +225,11 @@ export function createCreditMaintenanceJobs(deps: {
       },
     },
 
-    reconciliationJob: {
-      async runOnce(opts: CreditJobRunOptions = {}) {
-        const traceId = opts.traceId ?? IdFactory.trace();
-        const handle = await deps.lock.acquire({
-          target: { scope: 'system', resource: 'credit:job:reconciliation' },
-          ttlMs: 60_000,
-          waitTimeoutMs: 0,
-          traceId,
-        });
-        if (!handle) {
-          return { skipped: true, scannedTenants: 0, driftCount: 0, anomalyCount: 0, failedTenants: 0 };
-        }
-
-        try {
-          const tenantIds = opts.tenantId
-            ? [opts.tenantId]
-            : await deps.store.withAdminTx((tx) => deps.store.listAccountTenantIds(tx, opts.batchSize ?? 200));
-
-          let driftCount = 0;
-          let anomalyCount = 0;
-          let failedTenants = 0;
-
-          for (const tenantId of tenantIds) {
-            try {
-              const res = await deps.creditService.reconcileAccount(null, tenantId, { writeAudit: false, traceId });
-              if (!res.invariantsOk) anomalyCount += 1;
-              if (res.redisDrift) driftCount += 1;
-            } catch (err) {
-              failedTenants += 1;
-              deps.logger.error(
-                { err, traceId, tenantId, actorId: SYSTEM_CREDIT_ACTOR_ID },
-                '积分账户对账任务租户处理失败',
-              );
-            }
-          }
-
-          return { skipped: false, scannedTenants: tenantIds.length, driftCount, anomalyCount, failedTenants };
-        } finally {
-          await handle.release().catch((err) => {
-            deps.logger.warn({ err, traceId }, '积分账户对账任务释放系统锁异常');
-          });
-        }
-      },
-    },
+    reconciliationJob: createCreditReconciliationJob({
+      store: deps.store,
+      creditService: deps.creditService,
+      lock: deps.lock,
+      logger: deps.logger,
+    }),
   };
 }

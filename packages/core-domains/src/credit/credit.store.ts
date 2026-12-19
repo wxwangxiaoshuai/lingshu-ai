@@ -27,17 +27,22 @@ import type {
   HoldId,
   LedgerAllocationId,
   LedgerId,
+  PgTimestamptz,
   StoreId,
   TenantId,
   UserId,
 } from '@lingshu/shared';
 import type {
+  AccountCursorRow,
   CreditAccountEntity,
   CreditBucketEntity,
+  CreditExpireClock,
   CreditHoldEntity,
   CreditLedgerAllocationEntity,
   CreditLedgerEntity,
   CreditTxHandle,
+  ExpiredBucketCursorRow,
+  ExpiredBucketSourceFilter,
 } from './domain/credit.types.js';
 
 export interface InsertBucketRecord {
@@ -133,7 +138,7 @@ export interface CreditStorePort {
 
   insertBucket(tx: CreditTxHandle, row: InsertBucketRecord): Promise<CreditBucketEntity>;
   listActiveBuckets(tx: CreditTxHandle, tenantId: TenantId): Promise<CreditBucketEntity[]>;
-  findExpiredActiveBuckets(tx: CreditTxHandle, tenantId: TenantId, now: Date): Promise<CreditBucketEntity[]>;
+  findExpiredActiveBuckets(tx: CreditTxHandle, tenantId: TenantId, now: CreditExpireClock): Promise<CreditBucketEntity[]>;
   markBucketExpired(tx: CreditTxHandle, tenantId: TenantId, bucketId: BucketId): Promise<void>;
   updateBucketBalance(
     tx: CreditTxHandle,
@@ -236,7 +241,23 @@ export interface CreditStorePort {
     input: { readonly now: Date; readonly limit: number; readonly tenantId?: TenantId },
   ): Promise<{ readonly tenantId: TenantId; readonly holdId: HoldId }[]>;
   findTenantIdsWithExpiredBuckets(tx: CreditTxHandle, now: Date, limit: number): Promise<TenantId[]>;
-  listAccountTenantIds(tx: CreditTxHandle, limit: number): Promise<TenantId[]>;
+  readPlatformNowText(tx: CreditTxHandle): Promise<PgTimestamptz>;
+  readCarryoverWindowStart(tx: CreditTxHandle, freezeAt: PgTimestamptz): Promise<PgTimestamptz>;
+  listAccountCursorsPlatform(
+    tx: CreditTxHandle,
+    input: {
+      readonly freezeAt: PgTimestamptz;
+      readonly after: { readonly createdAt: PgTimestamptz; readonly tenantId: TenantId } | null;
+      readonly limit: number;
+    },
+  ): Promise<ReadonlyArray<AccountCursorRow>>;
+  countAccountCursorsAfterPlatform(
+    tx: CreditTxHandle,
+    input: {
+      readonly freezeAt: PgTimestamptz;
+      readonly after: { readonly createdAt: PgTimestamptz; readonly tenantId: TenantId } | null;
+    },
+  ): Promise<number>;
 
   listAccountsPaged(
     tx: CreditTxHandle,
@@ -263,16 +284,12 @@ export interface CreditStorePort {
   ): Promise<Array<{ day: string; consumedPoints: number; grantedPoints: number }>>;
   listExpiredBucketsBySourcePlatform(
     tx: CreditTxHandle,
-    filter: {
-      readonly sourceDomain: string;
-      readonly sourceType: string;
-      readonly tenantIds?: readonly TenantId[];
-      readonly expiredAfter: Date;
-      readonly expiredBefore: Date;
-      readonly excludeMetaFlag?: string;
-      readonly limit: number;
-    },
-  ): Promise<CreditBucketEntity[]>;
+    filter: ExpiredBucketSourceFilter,
+  ): Promise<ExpiredBucketCursorRow[]>;
+  countExpiredBucketsBySourceAfterPlatform(
+    tx: CreditTxHandle,
+    filter: Omit<ExpiredBucketSourceFilter, 'limit'>,
+  ): Promise<number>;
   findExpiredBucketLedgerPoints(
     tx: CreditTxHandle,
     tenantId: TenantId,
@@ -493,7 +510,13 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
     findExpiredHoldKeys: (tx, input) => creditRepository.findExpiredHoldKeys(asPg(tx), input),
     findTenantIdsWithExpiredBuckets: (tx, now, limit) =>
       creditRepository.findTenantIdsWithExpiredBuckets(asPg(tx), now, limit),
-    listAccountTenantIds: (tx, limit) => creditRepository.listAccountTenantIds(asPg(tx), limit),
+    readPlatformNowText: (tx) => creditRepository.readPlatformNowText(asPlatformPg(tx)),
+    readCarryoverWindowStart: (tx, freezeAt) =>
+      creditRepository.readCarryoverWindowStart(asPlatformPg(tx), freezeAt),
+    listAccountCursorsPlatform: (tx, input) =>
+      creditRepository.listAccountCursorsPlatform(asPlatformPg(tx), input),
+    countAccountCursorsAfterPlatform: (tx, input) =>
+      creditRepository.countAccountCursorsAfterPlatform(asPlatformPg(tx), input),
 
     async listAccountsPaged(tx, filter) {
       const res = await creditRepository.listAccountsPaged(asPg(tx), filter);
@@ -516,8 +539,13 @@ export function createPgCreditStore(db: LingShuDb): CreditStorePort {
     aggregateDailyTrend: (tx, tenantId, fromUtc, toUtc) =>
       creditRepository.aggregateDailyTrend(asPg(tx), tenantId, fromUtc, toUtc),
     async listExpiredBucketsBySourcePlatform(tx, filter) {
-      return (await creditRepository.listExpiredBucketsBySourcePlatform(asPlatformPg(tx), filter)).map(toBucket);
+      return (await creditRepository.listExpiredBucketsBySourcePlatform(asPlatformPg(tx), filter)).map((row) => ({
+        ...toBucket(row),
+        expiresAtText: row.expiresAtText,
+      }));
     },
+    countExpiredBucketsBySourceAfterPlatform: (tx, filter) =>
+      creditRepository.countExpiredBucketsBySourceAfterPlatform(asPlatformPg(tx), filter),
     findExpiredBucketLedgerPoints: (tx, tenantId, bucketIds) =>
       creditRepository.findExpiredBucketLedgerPoints(asPg(tx), tenantId, bucketIds),
 

@@ -7,7 +7,6 @@ import {
   PLATFORM_TENANT_ID,
   buildModelKey,
   computeEffectiveProfileCapabilities,
-  createLogger,
   evaluateAssetChangeImpact,
   evaluateRoutingProfileContract,
   normalizeLlmCapabilitiesWithThinking,
@@ -86,8 +85,6 @@ import {
   validateEmbeddingProfileConstraints,
 } from './model-gateway-contract.helpers.js';
 import { createModelGatewayObservabilityOps } from './model-gateway-observability.helpers.js';
-
-const logger = createLogger('model-gateway-service');
 
 export interface ModelGatewayServiceDeps {
   readonly db: LingShuDb;
@@ -237,11 +234,16 @@ function assertLlmJevThinkingCompatibility(
 
 export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
   async function loadAllModelMetersMap(): Promise<Map<string, PricingMeterEntity>> {
-    const res = await deps.pricingService.listMetersAdmin({ page: 1, pageSize: 500 });
-    if (res.pagination.total > res.items.length) {
-      logger.warn({ total: res.pagination.total, loaded: res.items.length }, '计价规则总数超过 500 上限');
+    const meters = new Map<string, PricingMeterEntity>();
+    let page = 1;
+    const pageSize = 500;
+    while (true) {
+      const res = await deps.pricingService.listMetersAdmin({ page, pageSize });
+      for (const meter of res.items) meters.set(meter.meterKey, meter);
+      if (!res.pagination.hasMore) break;
+      page += 1;
     }
-    return new Map(res.items.map((m) => [m.meterKey, m]));
+    return meters;
   }
 
   const observabilityOps = createModelGatewayObservabilityOps({

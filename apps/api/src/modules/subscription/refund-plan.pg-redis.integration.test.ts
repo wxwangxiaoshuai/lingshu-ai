@@ -15,22 +15,31 @@ import {
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
+import { createRedisClient } from '@lingshu/redis';
 import {
   createLogger,
   IdFactory,
+  RedisKeys,
   type OrderId,
   type TenantContext,
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import {
+  acquireBatchWalkSerialLock,
+  BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS,
+  type BatchWalkSerialLock,
+} from '../../../test/helpers/batch-walk-serial-lock.js';
 
 const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
+const redisUrl = process.env.TEST_REDIS_URL;
 const describePg = describe;
 
 describePg('952 跨多笔订单服务段重排与预约退款到期回放（真机 PG 集成测试）', () => {
   let pool: DbPoolHandle;
   let service: RefundPlanService;
+  let serial: BatchWalkSerialLock | undefined;
   const createdTenantIds: TenantId[] = [];
   const logger = createLogger('test:refund-plan-952', 'silent');
 
@@ -73,7 +82,9 @@ describePg('952 跨多笔订单服务段重排与预约退款到期回放（真�
   }
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
-    requireTestEnv({ database: true });
+    requireTestEnv({ database: true, redis: true });
+    // 到期回放会 ensureAndLockAccount，必须与全量对账真机共用串行锁。
+    serial = await acquireBatchWalkSerialLock(redisUrl!);
     pool = createDbPool({ connectionString: dbUrl!, logger });
     await assertTestPing(await pool.ping(), 'PostgreSQL');
     const subStore = createPgSubscriptionStore(pool.db);
@@ -81,45 +92,63 @@ describePg('952 跨多笔订单服务段重排与预约退款到期回放（真�
     const entitlementSync = createTenantEntitlementSyncer({ subStore, tenantEntitlementPort: entitlementPort });
     service = createRefundPlanService({ db: pool.db, subStore, entitlementSync, logger });
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
-    if (!pool) return;
-    const client = await pool.pool.connect();
     try {
-      await client.query('BEGIN');
-      await client.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
-      for (const tenantId of createdTenantIds) {
-        await client.query(`DELETE FROM recovery_events WHERE tenant_id = $1`, [tenantId]);
-        await client.query(`DELETE FROM recovery_cases WHERE tenant_id = $1`, [tenantId]);
-        await client.query(`DELETE FROM segment_events WHERE tenant_id = $1`, [tenantId]);
-        await client.query(`DELETE FROM segment_sources WHERE tenant_id = $1`, [tenantId]);
-        await client.query(`DELETE FROM refund_plans WHERE tenant_id = $1`, [tenantId]);
-        await client.query(`DELETE FROM subscription_segments WHERE tenant_id = $1`, [tenantId]);
-        await client.query(`DELETE FROM subscriptions WHERE tenant_id = $1`, [tenantId]);
-        await client.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
-      }
-      await client.query('COMMIT');
+      if (!pool) return;
+      const client = await pool.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
+        for (const tenantId of createdTenantIds) {
+          await client.query(`DELETE FROM recovery_events WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM recovery_cases WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM credit_ledger_allocations WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM credit_ledger WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM credit_holds WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM credit_buckets WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM credit_accounts WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM segment_events WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM segment_sources WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM refund_plans WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM subscription_segments WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM subscriptions WHERE tenant_id = $1`, [tenantId]);
+          await client.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
+        }
+        await client.query('COMMIT');
 
-      // 复核零残留
-      await client.query('BEGIN');
-      await client.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
-      for (const tenantId of createdTenantIds) {
-        const res = await client.query<{ cnt: string }>(
-          `SELECT (
-            (SELECT count(*) FROM subscription_segments WHERE tenant_id = $1) +
-            (SELECT count(*) FROM segment_sources WHERE tenant_id = $1) +
-            (SELECT count(*) FROM refund_plans WHERE tenant_id = $1) +
-            (SELECT count(*) FROM segment_events WHERE tenant_id = $1)
-          )::text AS cnt`,
-          [tenantId],
-        );
-        expect(Number(res.rows[0]?.cnt ?? 0)).toBe(0);
+        // 复核零残留
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
+        for (const tenantId of createdTenantIds) {
+          const res = await client.query<{ cnt: string }>(
+            `SELECT (
+              (SELECT count(*) FROM subscription_segments WHERE tenant_id = $1) +
+              (SELECT count(*) FROM segment_sources WHERE tenant_id = $1) +
+              (SELECT count(*) FROM refund_plans WHERE tenant_id = $1) +
+              (SELECT count(*) FROM segment_events WHERE tenant_id = $1) +
+              (SELECT count(*) FROM credit_accounts WHERE tenant_id = $1)
+            )::text AS cnt`,
+            [tenantId],
+          );
+          expect(Number(res.rows[0]?.cnt ?? 0)).toBe(0);
+        }
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+        await pool.close();
       }
-      await client.query('COMMIT');
+      if (createdTenantIds.length && redisUrl) {
+        const redis = createRedisClient({ url: redisUrl, purpose: 'general', logger });
+        try {
+          await redis.client.del(...createdTenantIds.map((id) => RedisKeys.creditAvail(id)));
+        } finally {
+          await redis.close();
+        }
+      }
     } finally {
-      client.release();
-      await pool.close();
+      await serial?.release();
     }
   });
 

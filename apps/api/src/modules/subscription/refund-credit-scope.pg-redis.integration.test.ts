@@ -39,6 +39,7 @@ import {
 import { createSubscriptionOrderService } from './subscription-order.service.js';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from '../../../test/helpers/batch-walk-serial-lock.js';
 
 const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
@@ -53,9 +54,11 @@ describeLive('952 预约退款积分范围、受理暂停与渠道失败恢复�
   let hooks: ReturnType<typeof createPlanRefundHooks>;
   const tenants: TenantId[] = [];
   const logger = createLogger('test:refund-credit-scope', 'silent');
+  let serial: BatchWalkSerialLock;
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+    serial = await acquireBatchWalkSerialLock(redisUrl!);
     pool = createDbPool({ connectionString: dbUrl!, logger });
     await assertTestPing(await pool.ping(), 'PostgreSQL');
     redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });
@@ -88,7 +91,7 @@ describeLive('952 预约退款积分范围、受理暂停与渠道失败恢复�
     });
     hooks = createPlanRefundHooks({ subStore, refundPlanService: plans });
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     if (!pool) return;
@@ -118,6 +121,7 @@ describeLive('952 预约退款积分范围、受理暂停与渠道失败恢复�
       await client.query('COMMIT');
     } finally {
       client.release();
+      await serial?.release();
       await redis.close();
       await pool.close();
     }

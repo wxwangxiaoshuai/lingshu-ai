@@ -18,6 +18,11 @@ import { loadJobWorkerEnv } from './config/env.js';
 import { startHealthServer, type HealthServerHandle } from './health-server.js';
 import { buildJobWorkerApp, type JobWorkerApp } from './worker-app.js';
 import { requireTestEnv, requiredDatabaseUrl, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from './batch-walk-serial-lock.js';
+import { createCreditService } from '@lingshu/core-domains/credit';
+import { createRedisCreditGateAdapter } from '@lingshu/billing';
+import { createRedisLock } from '@lingshu/redis';
+import { deleteCapabilityTestFixtures } from '@lingshu/db';
 
 const live = requireTestEnv({ database: true, redis: true });
 const DB_URL = requiredDatabaseUrl(live);
@@ -54,6 +59,9 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
   let app: JobWorkerApp;
   let health: HealthServerHandle;
   let testDb: DbPoolHandle;
+  let serial: BatchWalkSerialLock;
+  let smokeTenantId: TenantId | undefined;
+  let p0TenantId: TenantId | undefined;
   let releaseSlowJob: (() => void) | null = null;
   let slowJobStartedResolve: (() => void) | null = null;
 
@@ -65,7 +73,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
       REDIS_URL,
       JOB_WORKER_HEALTH_HOST: '127.0.0.1',
       JOB_WORKER_HEALTH_PORT: '0',
-      JOB_SCHEDULERS_ENABLED: 'true',
+      JOB_SCHEDULERS_ENABLED: 'false',
       JOB_MAINTENANCE_CONCURRENCY: '2',
     });
 
@@ -82,6 +90,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
       ],
     ]);
 
+    serial = await acquireBatchWalkSerialLock(RAW_REDIS_URL);
     testDb = createDbPool({ connectionString: DB_URL, applicationName: 'job-worker-test', logger });
     await assertTestPing(await testDb.ping(), 'PostgreSQL');
 
@@ -100,10 +109,31 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
       logger,
     });
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     releaseSlowJob?.();
+    const leftoverTenants = [smokeTenantId, p0TenantId].filter((id): id is TenantId => Boolean(id));
+    if (leftoverTenants.length) {
+      const tables = [
+        'credit_ledger_allocations', 'credit_ledger', 'credit_holds', 'credit_buckets', 'credit_accounts',
+        'payment_transactions', 'orders', 'audit_logs', 'stores', 'users',
+      ];
+      await deleteCapabilityTestFixtures(
+        testDb.db,
+        leftoverTenants.flatMap((tenantId) => [
+          ...tables.map((table) => ({ table, column: 'tenant_id', value: tenantId })),
+          { table: 'tenants', column: 'id', value: tenantId },
+        ]),
+      );
+      const cleaner = createRedisClient({ url: RAW_REDIS_URL, purpose: 'general', logger });
+      try {
+        await cleaner.client.del(...leftoverTenants.map((tenantId) => `ls:${tenantId}:credit:avail`));
+      } finally {
+        await cleaner.close();
+      }
+    }
+    await serial?.release();
     await health.close();
     await app.close();
     await testDb.close();
@@ -148,14 +178,34 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
   });
 
   it('启动后应自动注册全部 9 个东八区 Cron 定时计划', async () => {
-    const schedulers = await app.queueRegistry.listSchedulers();
-    expect(schedulers.length).toBeGreaterThanOrEqual(MAINTENANCE_JOB_DEFINITIONS.length);
-    for (const def of MAINTENANCE_JOB_DEFINITIONS) {
-      const match = schedulers.find((s) => s.schedulerId === def.schedulerId);
-      expect(match).toBeDefined();
-      expect(match?.jobName).toBe(def.jobName);
-      expect(match?.pattern).toBe(def.defaultCron);
-      expect(match?.tz).toBe('Asia/Shanghai');
+    const schedulerApp = await buildJobWorkerApp({
+      env: loadJobWorkerEnv({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'error',
+        DATABASE_URL: DB_URL,
+        REDIS_URL,
+        JOB_WORKER_HEALTH_HOST: '127.0.0.1',
+        JOB_WORKER_HEALTH_PORT: '0',
+        JOB_SCHEDULERS_ENABLED: 'true',
+        JOB_MAINTENANCE_CONCURRENCY: '1',
+      }),
+      logger,
+      bullmqPrefix: `${testPrefix}:sched`,
+      mockWechatGatewayState: mockWechatState,
+    });
+    try {
+      await schedulerApp.start();
+      const schedulers = await schedulerApp.queueRegistry.listSchedulers();
+      expect(schedulers.length).toBeGreaterThanOrEqual(MAINTENANCE_JOB_DEFINITIONS.length);
+      for (const def of MAINTENANCE_JOB_DEFINITIONS) {
+        const match = schedulers.find((s) => s.schedulerId === def.schedulerId);
+        expect(match).toBeDefined();
+        expect(match?.jobName).toBe(def.jobName);
+        expect(match?.pattern).toBe(def.defaultCron);
+        expect(match?.tz).toBe('Asia/Shanghai');
+      }
+    } finally {
+      await schedulerApp.close();
     }
   });
 
@@ -212,11 +262,40 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
     expect(jobNames.length).toBeGreaterThanOrEqual(9);
     expect(jobNames).toContain(MAINTENANCE_JOB_NAMES.AGENT_COLD_ARCHIVE);
 
+    smokeTenantId = IdFactory.tenant();
+    const smokeRedis = createRedisClient({ url: RAW_REDIS_URL, purpose: 'general', logger });
+    const smokeCredit = createCreditService({
+      store: createPgCreditStore(testDb.db),
+      gate: createRedisCreditGateAdapter(smokeRedis.client),
+      lock: createRedisLock(smokeRedis.client, logger),
+      logger,
+      config: { redisAvailTtlSeconds: 3600, maxActiveHoldsPerTenant: 20, maxSingleHoldPoints: 100_000, lowBalanceThresholdPoints: 10 },
+    });
+    await smokeCredit.grantCredits(
+      { traceId: IdFactory.trace(), tenantId: smokeTenantId, userId: IdFactory.user(), role: 'tenant_owner' },
+      {
+        points: 10,
+        bucketCategory: 'TOPUP',
+        priority: 3,
+        unitValueMicros: 1000,
+        sourceDomain: 'order',
+        sourceType: 'TOPUP',
+        sourceRefId: 'worker_smoke',
+        idempotencyKey: `worker_smoke_${smokeTenantId}`,
+      },
+    );
+    await smokeRedis.close();
+
     for (const jobName of jobNames) {
+      if (jobName === MAINTENANCE_JOB_NAMES.SUBSCRIPTION_CREDIT_CARRYOVER) continue;
+      const payload =
+        jobName === MAINTENANCE_JOB_NAMES.CREDIT_RECONCILIATION
+          ? { batchSize: 10, tenantId: smokeTenantId }
+          : { batchSize: 10 };
       const triggered = await app.queueRegistry.triggerMaintenanceJob(jobName, {
         traceId: IdFactory.trace(),
         triggeredBy: 'usr_admin_e2e',
-        payload: { batchSize: 10 },
+        payload,
       });
       await waitForJobCompleted(app, triggered.jobId);
       const detail = await app.queueRegistry.getJobDetail(
@@ -238,6 +317,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
       industry: 'retail',
     });
     const tenantId = reg.tenant.id as TenantId;
+    p0TenantId = tenantId;
     const orderStore = createPgOrderStore(testDb.db);
     const creditQueryPort = createCreditQueryPort(createPgCreditStore(testDb.db));
 

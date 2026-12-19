@@ -11,6 +11,11 @@ import {
 } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
+  acquireBatchWalkSerialLock,
+  BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS,
+  type BatchWalkSerialLock,
+} from '../../../test/helpers/batch-walk-serial-lock.js';
+import {
   DEFAULT_MODALITY_POLICY_JSON,
   IdFactory,
   PLATFORM_TENANT_ID,
@@ -74,6 +79,7 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
   () => {
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
+    let serial: BatchWalkSerialLock;
     let app: FastifyInstance;
     let adminCookie = '';
     let adminUserId: UserId | undefined;
@@ -160,6 +166,7 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
 
     const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const testLogger = createLogger('model-gateway-963-it', 'silent');
+      serial = await acquireBatchWalkSerialLock(rawRedisUrl!);
       dbHandle = createDbPool({
         connectionString: testDbUrl!,
         applicationName: 'model-gateway-963-it',
@@ -197,9 +204,10 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       expect(loginRes.statusCode).toBe(200);
       adminCookie = extractCookie(loginRes.headers['set-cookie']);
     });
-    beforeEach(ensureSuiteReady);
+    beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
+      try {
       if (app && adminCookie) {
         await app.inject({ method: 'POST', url: '/api/v1/admin/auth/logout', headers: { cookie: adminCookie } });
       }
@@ -263,6 +271,9 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         await redisHandle.close();
       }
       if (dbHandle) await dbHandle.close();
+      } finally {
+        await serial?.release();
+      }
     });
 
     it('AC-10 & AC-11：13 条系统策略空链冷启动就绪度聚合 & 非平台管理员 403 越权拦截', async () => {

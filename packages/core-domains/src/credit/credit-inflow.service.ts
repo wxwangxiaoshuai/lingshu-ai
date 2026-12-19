@@ -10,8 +10,8 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
-import { creditFingerprint, type CreditHelpers, type CreditServiceDeps } from './credit-helpers.js';
-import type { CreditTxHandle, GrantCreditsInput, GrantCreditsResult } from './domain/credit.types.js';
+import { creditFingerprint, signedNetAfterMicrosecondExpire, type CreditHelpers, type CreditServiceDeps } from './credit-helpers.js';
+import type { CreditExpireClock, CreditTxHandle, GrantCreditsInput, GrantCreditsResult } from './domain/credit.types.js';
 
 export interface CreditInflowParams {
   readonly tenantId: TenantId;
@@ -32,6 +32,7 @@ export interface CreditInflowParams {
   readonly actorId: UserId;
   readonly meta: Record<string, unknown>;
   readonly now?: Date;
+  readonly expireClock?: CreditExpireClock;
 }
 
 /** 统一入账内部编排（先还透支债 + 余量建桶），供 grantCredits(GRANT) 与正向 adjustCredits(ADJUST) 复用 */
@@ -71,7 +72,8 @@ export async function applyCreditInflowInTx(
   }
 
   const now = params.now ?? new Date();
-  const { account: locked } = await helpers.lazyExpireBuckets(tx, params.tenantId, now);
+  const expireClock = params.expireClock ?? now;
+  const { account: locked } = await helpers.lazyExpireBuckets(tx, params.tenantId, expireClock);
 
   const repayPoints = Math.min(params.points, locked.overdraftPoints);
   const nextOverdraft = locked.overdraftPoints - repayPoints;
@@ -171,12 +173,15 @@ export async function applyCreditInflowInTx(
     incrementVersion: true,
   });
   const activeBuckets = await deps.store.listActiveBuckets(tx, params.tenantId);
-  const signedNet = computeSignedNetAvailable({
-    activeBuckets,
-    heldPoints: updatedAccount.heldPoints,
-    overdraftPoints: updatedAccount.overdraftPoints,
-    now,
-  });
+  const signedNet =
+    typeof expireClock === 'string'
+      ? signedNetAfterMicrosecondExpire(activeBuckets, updatedAccount)
+      : computeSignedNetAvailable({
+          activeBuckets,
+          heldPoints: updatedAccount.heldPoints,
+          overdraftPoints: updatedAccount.overdraftPoints,
+          now,
+        });
 
   return {
     repaidOverdraftPoints: repayPoints,
@@ -237,6 +242,7 @@ export function createCreditInflowService(deps: CreditServiceDeps, helpers: Cred
           actorId: input.actorId ?? ctx.userId,
           meta: input.meta ?? {},
           now: input.now,
+          expireClock: input.expireClock,
         });
 
       const txOut = input.tx

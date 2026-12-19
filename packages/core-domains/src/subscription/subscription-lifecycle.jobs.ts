@@ -1,3 +1,4 @@
+import { createCreditCarryoverJob } from './subscription-carryover.job.js';
 import {
   addCalendarMonths,
   assertValidSubscriptionTransition,
@@ -37,7 +38,6 @@ export type SubscriptionLifecycleJobs = ReturnType<typeof createSubscriptionLife
 
 const GRACE_PERIOD_DAYS = 7;
 const ARCHIVE_AFTER_FROZEN_DAYS = 90;
-const CARRYOVER_SCAN_WINDOW_DAYS = 35;
 
 // 全平台任务只能使用真实时间。指定业务时间时必须显式绑定租户，防止时间快进误改其他订阅。
 type JobScope = { readonly now: Date; readonly tenantIds: readonly TenantId[] };
@@ -157,153 +157,13 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
    * 3. 统一以 EXPIRE 流水 abs(deltaPoints) 为权威过期余量，彻底免疫 995 惰性过期抢先清零竞态
    * 4. 事务内先锁 subscriptions 再按 carryoverRateBps 发放单周期结转桶（有效期 min(30天, 1自然月)-1秒，继承 sourceRefId）
    */
-  async function runCreditCarryoverJob(scope?: JobScope) {
-    const { now, tenantIds: scopeIds } = jobWindow(scope);
-    const traceId = IdFactory.trace();
-    const handle = await deps.lock.acquire({
-      target: { scope: 'system', resource: 'subscription:job:credit_carryover' },
-      ttlMs: 60_000,
-      waitTimeoutMs: 0,
-      traceId,
-    });
-    if (!handle) {
-      return { skipped: true, scannedTenants: 0, grantedCount: 0, skippedCount: 0, failedCount: 0 };
-    }
-
-    try {
-      const candidates = await deps.creditQueryPort.listExpiredBucketsBySourcePlatform({
-        ...(scopeIds ? { tenantIds: scopeIds } : {}),
-        sourceDomain: SUBSCRIPTION_BIZ_DOMAIN,
-        sourceType: 'PLAN_MONTHLY_GRANT',
-        expiredAfter: addDays(now, -CARRYOVER_SCAN_WINDOW_DAYS),
-        expiredBefore: now,
-        excludeMetaFlag: 'isCarryover',
-        limit: 500,
-      });
-      const allowed = scopeIds && new Set(scopeIds);
-      const byTenant = groupBucketsByTenant(allowed ? candidates.filter(b => allowed.has(b.tenantId)) : candidates);
-      let grantedCount = 0;
-      let skippedCount = 0;
-      let failedCount = 0;
-
-      for (const [tenantId, buckets] of byTenant) {
-        try {
-          const processedIds = await deps.subStore.findProcessedCarryoverBucketIds(
-            tenantId,
-            buckets.map((b) => b.id),
-          );
-          const pending = buckets.filter((b) => !processedIds.has(b.id));
-          if (pending.length === 0) continue;
-
-          if (pending.some((b) => b.status === 'ACTIVE')) {
-            await deps.creditService.expireTenantBuckets(tenantId, traceId, now);
-          }
-
-          const expiredPointsMap = await deps.creditQueryPort.findExpiredBucketLedgerPoints(
-            tenantId,
-            pending.map((b) => b.id),
-          );
-
-          const afterCommits: Array<() => Promise<void>> = [];
-          await deps.subStore.runInTenantTx(tenantId, async (tx) => {
-            const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
-            const snap = buildTenantEntitlementsSnapshot({
-              planCode: sub.planCode,
-              subscriptionStatus: sub.status,
-              planQuotaOverride: extractPlanQuotaOverride(sub.planSnapshot),
-              now,
-            });
-            const eligibleSub = sub.status === 'ACTIVE' || sub.status === 'PENDING_DOWNGRADE';
-            const ctx: TenantContext = {
-              traceId,
-              tenantId,
-              userId: SYSTEM_SUBSCRIPTION_ACTOR_ID,
-              role: 'platform_admin',
-            };
-
-            for (const bucket of pending) {
-              const expiredPoints = expiredPointsMap.get(bucket.id) ?? 0;
-              const carryoverPoints =
-                eligibleSub && expiredPoints > 0
-                  ? Math.floor((expiredPoints * snap.carryoverRateBps) / 10_000)
-                  : 0;
-
-              if (!eligibleSub || expiredPoints <= 0 || carryoverPoints <= 0 || !bucket.expiresAt) {
-                const skipReason = !eligibleSub
-                  ? 'SUBSCRIPTION_INELIGIBLE'
-                  : expiredPoints <= 0
-                    ? 'EXPIRED_ZERO'
-                    : 'CARRYOVER_ZERO';
-                await deps.subStore.insertCarryoverRecordIdempotent(tx, tenantId, {
-                  sourceBucketId: bucket.id,
-                  sourceOrderId: bucket.sourceRefId,
-                  expiredPoints,
-                  carryoverRateBps: snap.carryoverRateBps,
-                  carryoverPoints: 0,
-                  status: 'SKIPPED',
-                  skipReason,
-                  carryoverBucketId: null,
-                  creditLedgerId: null,
-                  processedAt: now,
-                });
-                skippedCount += 1;
-                continue;
-              }
-
-              // 有效期取 min(30天, 1自然月) - 1秒，确保 2 月短月场景下同 priority=2 恒严格早于新月赠桶优先扣减
-              const thirtyDays = addDays(bucket.expiresAt, 30);
-              const oneCalMonth = addCalendarMonths(bucket.expiresAt, 1);
-              const carryoverExpiresAt = new Date(
-                Math.min(thirtyDays.getTime(), oneCalMonth.getTime()) - 1_000,
-              );
-
-              const grantRes = await deps.creditService.grantCredits(ctx, {
-                tx,
-                now,
-                idempotencyKey: `carryover:${bucket.id}`,
-                points: carryoverPoints,
-                bucketCategory: 'SUBSCRIPTION',
-                priority: 2,
-                expiresAt: carryoverExpiresAt,
-                refundable: true,
-                unitValueMicros: 0,
-                sourceDomain: SUBSCRIPTION_BIZ_DOMAIN,
-                sourceType: 'PLAN_MONTHLY_CARRYOVER',
-                sourceRefId: bucket.sourceRefId,
-                meta: { isCarryover: true, sourceBucketId: bucket.id },
-              });
-              if (grantRes.afterCommit) afterCommits.push(grantRes.afterCommit);
-
-              await deps.subStore.insertCarryoverRecordIdempotent(tx, tenantId, {
-                sourceBucketId: bucket.id,
-                sourceOrderId: bucket.sourceRefId,
-                expiredPoints,
-                carryoverRateBps: snap.carryoverRateBps,
-                carryoverPoints,
-                status: 'GRANTED',
-                skipReason: null,
-                carryoverBucketId: grantRes.bucketId ?? null,
-                creditLedgerId: grantRes.grantLedgerId ?? grantRes.repayLedgerId ?? null,
-                processedAt: now,
-              });
-              grantedCount += 1;
-            }
-          });
-
-          if (afterCommits.length > 0) {
-            await runAllAfterCommits(afterCommits);
-          }
-        } catch (err) {
-          failedCount += 1;
-          deps.logger.warn({ err, traceId, tenantId }, '月赠积分结转守护任务单租户处理失败，已隔离跳过');
-        }
-      }
-
-      return { skipped: false, scannedTenants: byTenant.size, grantedCount, skippedCount, failedCount };
-    } finally {
-      await handle.release();
-    }
-  }
+  const carryoverJob = createCreditCarryoverJob({
+    subStore: deps.subStore,
+    creditService: deps.creditService,
+    creditQueryPort: deps.creditQueryPort,
+    lock: deps.lock,
+    logger: deps.logger,
+  });
 
   /** FR-CHG-03 / BR-09：预约降级生效日无损自动切换（绝不冻结门店、绝不禁用子账号、绝不踢会话） */
   async function runDowngradeSwitchJob(scope?: JobScope) {
@@ -475,7 +335,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
 
   return {
     runMonthlyGrantJob,
-    runCreditCarryoverJob,
+    runCreditCarryoverJob: carryoverJob.runCreditCarryoverJob,
     runDowngradeSwitchJob,
     runLifecycleExpiryJob,
   };

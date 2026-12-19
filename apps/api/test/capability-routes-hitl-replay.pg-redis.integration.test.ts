@@ -23,7 +23,7 @@ import {
   users,
   type DbPoolHandle,
 } from '@lingshu/db';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, createRedisClient, type BatchWalkSerialLock, type RedisHandle } from '@lingshu/redis';
 import {
   ICON_PREFIX,
   ICON_SIDE,
@@ -69,6 +69,7 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
   let dbHandle: DbPoolHandle;
   let redisHandle: RedisHandle;
   let app: FastifyInstance;
+  let serial: BatchWalkSerialLock;
 
   let tenantId: TenantId;
   let ownerUserId: UserId;
@@ -91,6 +92,7 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
     vi.stubEnv('CAPABILITY_ALLOW_LOCALHOST_DEV', 'true');
     requireTestEnv({ database: true, redis: true });
+    serial = await acquireBatchWalkSerialLock(testRedisUrl!);
     dbHandle = createDbPool({ connectionString: testDbUrl!, logger });
     await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
@@ -122,7 +124,7 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
     tenantId = body.data.tenant.id;
     ownerUserId = body.data.user.id;
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     await app?.close();
@@ -165,6 +167,7 @@ describeIfLive('969 能力层 HTTP 路由安全、USER_PERSONAL 禁代批、L2 �
       await redisHandle.client.incr(RedisKeys.capabilityConnectorCache(PLATFORM_TENANT_ID));
     } finally {
       vi.unstubAllEnvs();
+      await serial?.release();
       await Promise.all([redisHandle?.close(), dbHandle?.close()]);
     }
   });

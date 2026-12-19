@@ -23,6 +23,7 @@ import {
 import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from '../../../test/helpers/batch-walk-serial-lock.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -53,10 +54,12 @@ describe('995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
     let app: FastifyInstance;
+    let serial: BatchWalkSerialLock;
     const lowBalanceEvents: Array<{ tenantId: TenantId; signedNetAvailable: number; reason: string }> = [];
 
     const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+      serial = await acquireBatchWalkSerialLock(testRedisUrl!);
       const testLogger = createLogger('credit-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'credit-pg-test', logger: testLogger });
       await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
@@ -81,7 +84,7 @@ describe('995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-
         },
       });
     });
-    beforeEach(ensureSuiteReady);
+    beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
     const testTenants = new Set<TenantId>();
     function registerTestTenant(tenantId = IdFactory.tenant()): TenantId {
@@ -105,6 +108,7 @@ describe('995 独立积分中心 PG17 + Redis 7 真机全链路业务验收 (TC-
             if (keys.length) await redisHandle.client.del(...keys);
           }
         } finally {
+          await serial?.release();
           await app?.close();
           await redisHandle?.close();
           await dbHandle?.close();

@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 942 | [P01 全量批次遍历](942-batch-traversal/BRIEF.md) | standard | P0 | 第二阶段第二批。提供稳定游标、限时续跑、失败隔离与覆盖统计。试点为每日积分账户对账。 |
 | 941 | [P02 统一幂等键与任务身份](941-job-idempotency-identity/BRIEF.md) | standard | P0 | 第二阶段第二批。区分业务、投递、执行与追踪身份，统一作用域及长度约束。试点为知识库文档入库任务投递与满槽重投。 |
 | 940 | [P03 分布式锁与租约失效感知](940-lease-loss-awareness/BRIEF.md) | standard | P0 | 第二阶段第二批。增强现有锁与租约的失效通知、取消和持有权校验。试点为Agent Worker 单轮执行的租户并发槽续租。 |
 | 939 | [P06 会话与上下文生命周期管理](939-session-context-lifecycle/BRIEF.md) | standard | P0 | 第二阶段第二批。明确租户、用户、门店和会话变化时的失效与取消规则。试点为商家端团队设置页退出后切换租户账号。 |
@@ -21,6 +20,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 942 | [P01 全量批次遍历](942-batch-traversal/BRIEF.md) | standard | P0 | 交付积分全量对账、月赠结转和计价目录的稳定分页与覆盖回归，已通过[结项复评](942-batch-traversal/review/code_review.md)。 |
 | 943 | [P04 真实中间件测试基础设施](943-middleware-test-fixtures/BRIEF.md) | standard | P0 | 统一真机夹具、运行标识与心跳超时清扫。知识库试点、锁和积分闸门改接真实 Redis；缺显式测试连接即失败。详见[代码评审](943-middleware-test-fixtures/review/code_review.md)。 |
 | 944 | [统一线索模块与跨 Agent 线索交接总线](944-lead-pool-and-handoff-bus/BRIEF.md) | standard | P0 | 交付多租户线索池、首末触归因与 ROI 聚合、跨 Agent 交接与重试回放、预约跟进及防漏单提醒。详见[复评记录](944-lead-pool-and-handoff-bus/review/code_review.md)。 |
 | 945 | [AI 总管家开放式执行插件生态（联网搜索、媒资、沙箱与桌面端）](945-orchestrator-open-execution-plugin-ecosystem/BRIEF.md) | standard | P2 | **【AI总管家 Phase 4A · 承接 948/962/977】**零新建物理表、零新增第三方 npm 依赖，交付商家端 AI 总管家「联网搜索与网页读取（`open_web`）」与「AIGC 异步媒资生成（`open_media`）」两大开放式执行能力包闭环（代码/报表沙箱 Phase 4B 与桌面端 WSS 指纹浏览器 Phase 4C 按 PRD 切片拆分为独立后续 Feature）：在 `@lingshu/shared`、`@lingshu/billing`、`@lingshu/model-runtime` 沉淀联网搜索三态模式（`AUTO`/`ON`/`OFF`）、`web_sources`/`media_generation` A2UI 契约与 `MediaGenerationCardPatch`、博查计量项 `tool.web_search.bocha` 及动态路由估价器 `media-route-estimator`；在 `@lingshu/agent-runtime` 落地 `ToolPlane` Step ① 动态余额最前置预检（`resolveDynamicQuotaEstimate`）与 Step ④ `maxCallsPerTurn` 无状态单轮频控及合规前置、`engine-prepare` 总管家专属剪枝（无人值守模式放行 `open_web`、裁剪 `open_media`）与同 `surfaceId` `web_sources` 投影去重；在 `apps/agent-worker` 交付 `open_web`（博查/`mock` 双适配器 + `createSsrfSafeFetch` 内网/非文本拦截与 `html-to-markdown` 隔离清洗）与 `open_media`（生图/语音 L1 自动派发、生视频 L2 原位确认卡、`MODEL_ASYNC` 异步桥接）；在 `@lingshu/db`、`apps/api` 与 `apps/job-worker` 交付 `findByBizRefs`/`findByIds` 跨租户批量查询、`agent-media-cancel.service` 跨租户 404 防越权/`ALREADY_COMPLETED` 竞态回传成品与取消幂等重入、`agent-hitl.service` 与 `agent-hands-completion.handler` `card/state_updated` 实时 `mediaPatch` 同步及 `agent-session-snapshot.service` 刷新批量水合（含 `APPROVED` 窗口期兜底与非总管家 `GET /capabilities` 联网隔离）；在 `@lingshu/ui`、`apps/web-merchant` 与 `apps/web-admin` 交付 `WebSourcesCard`、`MediaGenerationCard`（登记画廊与状态矩阵）、工作台联网三态芯片、`MediaPreviewModal` 居中放大预览与 `workbench-sse-reducer` 实时收敛；已通过二轮代码复评（P1-1/P1-2、P2-1~P2-3 全关闭）、`pnpm check:constraints`（16/16 + 双 UI 门禁 0 违例）、7 包 `typecheck`、全量单测及本地真机 PG 16 + Redis 7 全链路集成验收（零数据残留）。 |

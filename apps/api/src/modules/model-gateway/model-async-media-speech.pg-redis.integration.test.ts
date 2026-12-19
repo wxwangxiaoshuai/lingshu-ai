@@ -73,6 +73,7 @@ import {
   type UserId,
 } from '@lingshu/shared';
 import { requireTestEnv, requiredDatabaseUrl, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from '../../../test/helpers/batch-walk-serial-lock.js';
 
 const live = requireTestEnv({ database: true, redis: true });
 const DB_URL = requiredDatabaseUrl(live);
@@ -83,6 +84,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
   const logger = createLogger('test-977', 'silent');
   let dbHandle: DbPoolHandle;
   let redisHandle: RedisHandle;
+  let serial: BatchWalkSerialLock;
   const suffix = Date.now().toString(36);
   const tenantA = `tn_977a_${suffix}` as TenantId;
   const tenantB = `tn_977b_${suffix}` as TenantId;
@@ -130,6 +132,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
   let fileQueryPort: ReturnType<typeof createFileQueryPort>;
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
+    serial = await acquireBatchWalkSerialLock(REDIS_URL);
     dbHandle = createDbPool({ connectionString: DB_URL, logger });
     await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
@@ -473,7 +476,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       });
     }
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     // 强制清理本次测试在共享本地 PG 与 Redis 中产生的全部临时数据，严禁污染开发环境
@@ -524,6 +527,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       }
     }
     await redisHandle?.client.incr(RedisKeys.modelRuntimeConfigVersion());
+    await serial?.release();
     await redisHandle?.close();
     await dbHandle?.close();
   });

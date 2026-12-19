@@ -1,15 +1,17 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
-import type {
-  BucketId,
-  CreditAccountStatus,
-  CreditBucketCategory,
-  CreditBucketStatus,
-  CreditHoldStatus,
-  CreditLedgerEntryType,
-  HoldId,
-  LedgerId,
-  StoreId,
-  TenantId,
+import {
+  asPgTimestamptz,
+  type BucketId,
+  type CreditAccountStatus,
+  type CreditBucketCategory,
+  type CreditBucketStatus,
+  type CreditHoldStatus,
+  type CreditLedgerEntryType,
+  type HoldId,
+  type LedgerId,
+  type PgTimestamptz,
+  type StoreId,
+  type TenantId,
 } from '@lingshu/shared';
 import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import {
@@ -72,6 +74,38 @@ export interface ListCreditHoldsFilter {
   readonly meterKey?: string;
   readonly page: number;
   readonly pageSize: number;
+}
+
+interface ExpiredBucketSourceFilter {
+  readonly sourceDomain: string;
+  readonly sourceType: string;
+  readonly tenantIds?: readonly TenantId[];
+  readonly expiredAfter: PgTimestamptz;
+  readonly expiredBefore: PgTimestamptz;
+  readonly excludeMetaFlag?: string;
+  readonly after?: { readonly expiresAt: PgTimestamptz; readonly id: string } | null;
+}
+
+/** 待结转桶窗口过滤：时间上下界与游标一律绑定 PostgreSQL 原文，禁止经 Date 往返。 */
+function expiredBucketSourceConds(filter: ExpiredBucketSourceFilter): SQL[] {
+  const conds: SQL[] = [
+    eq(creditBuckets.sourceDomain, filter.sourceDomain),
+    eq(creditBuckets.sourceType, filter.sourceType),
+    inArray(creditBuckets.status, ['ACTIVE', 'EXPIRED']),
+    isNotNull(creditBuckets.expiresAt),
+    sql`${creditBuckets.expiresAt} >= ${filter.expiredAfter}::timestamptz`,
+    sql`${creditBuckets.expiresAt} <= ${filter.expiredBefore}::timestamptz`,
+  ];
+  if (filter.tenantIds) conds.push(inArray(creditBuckets.tenantId, [...filter.tenantIds]));
+  if (filter.excludeMetaFlag) {
+    conds.push(sql`COALESCE(${creditBuckets.meta}->>${filter.excludeMetaFlag}, 'false') <> 'true'`);
+  }
+  if (filter.after) {
+    conds.push(
+      sql`(${creditBuckets.expiresAt}, ${creditBuckets.id}) > (${filter.after.expiresAt}::timestamptz, ${filter.after.id})`,
+    );
+  }
+  return conds;
 }
 
 // 同一过滤条件用于领取及落定，避免待结算冻结占满扫描页。
@@ -193,7 +227,15 @@ export const creditRepository = {
       .orderBy(asc(creditBuckets.priority), asc(creditBuckets.expiresAt), asc(creditBuckets.createdAt));
   },
 
-  async findExpiredActiveBuckets(tx: TenantTx, tenantId: TenantId, now: Date): Promise<CreditBucketRow[]> {
+  async findExpiredActiveBuckets(
+    tx: TenantTx,
+    tenantId: TenantId,
+    now: Date | PgTimestamptz,
+  ): Promise<CreditBucketRow[]> {
+    const expiredBefore =
+      typeof now === 'string'
+        ? sql`${creditBuckets.expiresAt} <= ${now}::timestamptz`
+        : lte(creditBuckets.expiresAt, now);
     return tx
       .select()
       .from(creditBuckets)
@@ -202,7 +244,7 @@ export const creditRepository = {
           eq(creditBuckets.tenantId, tenantId),
           eq(creditBuckets.status, 'ACTIVE'),
           isNotNull(creditBuckets.expiresAt),
-          lte(creditBuckets.expiresAt, now),
+          expiredBefore,
         ),
       )
       .orderBy(asc(creditBuckets.expiresAt), asc(creditBuckets.id));
@@ -619,13 +661,65 @@ export const creditRepository = {
     return rows.map((r) => r.tenantId as TenantId);
   },
 
-  async listAccountTenantIds(tx: TenantTx, limit: number): Promise<TenantId[]> {
+  async readPlatformNowText(tx: PlatformTx): Promise<PgTimestamptz> {
+    const rows = await tx.execute<{ now: string }>(sql`SELECT clock_timestamp()::text AS now`);
+    return asPgTimestamptz(String(rows.rows[0]?.now ?? ''));
+  },
+
+  async readCarryoverWindowStart(tx: PlatformTx, freezeAt: PgTimestamptz): Promise<PgTimestamptz> {
+    const rows = await tx.execute<{ started: string }>(
+      sql`SELECT (${freezeAt}::timestamptz - interval '35 days')::text AS started`,
+    );
+    return asPgTimestamptz(String(rows.rows[0]?.started ?? ''));
+  },
+
+  async listAccountCursorsPlatform(
+    tx: PlatformTx,
+    input: {
+      readonly freezeAt: PgTimestamptz;
+      readonly after: { readonly createdAt: PgTimestamptz; readonly tenantId: TenantId } | null;
+      readonly limit: number;
+    },
+  ): Promise<ReadonlyArray<{ tenantId: TenantId; createdAt: PgTimestamptz }>> {
+    const conds: SQL[] = [sql`${creditAccounts.createdAt} <= ${input.freezeAt}::timestamptz`];
+    if (input.after) {
+      conds.push(
+        sql`(${creditAccounts.createdAt}, ${creditAccounts.tenantId}) > (${input.after.createdAt}::timestamptz, ${input.after.tenantId})`,
+      );
+    }
     const rows = await tx
-      .select({ tenantId: creditAccounts.tenantId })
+      .select({
+        tenantId: creditAccounts.tenantId,
+        createdAt: sql<string>`${creditAccounts.createdAt}::text`,
+      })
       .from(creditAccounts)
-      .orderBy(asc(creditAccounts.createdAt))
-      .limit(limit);
-    return rows.map((r) => r.tenantId as TenantId);
+      .where(and(...conds))
+      .orderBy(asc(creditAccounts.createdAt), asc(creditAccounts.tenantId))
+      .limit(input.limit);
+    return rows.map((r) => ({
+      tenantId: r.tenantId as TenantId,
+      createdAt: asPgTimestamptz(r.createdAt),
+    }));
+  },
+
+  async countAccountCursorsAfterPlatform(
+    tx: PlatformTx,
+    input: {
+      readonly freezeAt: PgTimestamptz;
+      readonly after: { readonly createdAt: PgTimestamptz; readonly tenantId: TenantId } | null;
+    },
+  ): Promise<number> {
+    const conds: SQL[] = [sql`${creditAccounts.createdAt} <= ${input.freezeAt}::timestamptz`];
+    if (input.after) {
+      conds.push(
+        sql`(${creditAccounts.createdAt}, ${creditAccounts.tenantId}) > (${input.after.createdAt}::timestamptz, ${input.after.tenantId})`,
+      );
+    }
+    const rows = await tx
+      .select({ total: sql<number>`COUNT(*)::int` })
+      .from(creditAccounts)
+      .where(and(...conds));
+    return Number(rows[0]?.total ?? 0);
   },
 
   async listAccountsPaged(
@@ -824,31 +918,44 @@ export const creditRepository = {
       readonly sourceDomain: string;
       readonly sourceType: string;
       readonly tenantIds?: readonly TenantId[];
-      readonly expiredAfter: Date;
-      readonly expiredBefore: Date;
+      readonly expiredAfter: PgTimestamptz;
+      readonly expiredBefore: PgTimestamptz;
       readonly excludeMetaFlag?: string;
+      readonly after?: { readonly expiresAt: PgTimestamptz; readonly id: string } | null;
       readonly limit: number;
     },
-  ): Promise<CreditBucketRow[]> {
-    const conds: SQL[] = [
-      eq(creditBuckets.sourceDomain, filter.sourceDomain),
-      eq(creditBuckets.sourceType, filter.sourceType),
-      inArray(creditBuckets.status, ['ACTIVE', 'EXPIRED']),
-      isNotNull(creditBuckets.expiresAt),
-      gte(creditBuckets.expiresAt, filter.expiredAfter),
-      lte(creditBuckets.expiresAt, filter.expiredBefore),
-    ];
-    // 在排序和分页前限定范围，避免其他租户的过期桶占满批次。
-    if (filter.tenantIds) conds.push(inArray(creditBuckets.tenantId, [...filter.tenantIds]));
-    if (filter.excludeMetaFlag) {
-      conds.push(sql`COALESCE(${creditBuckets.meta}->>${filter.excludeMetaFlag}, 'false') <> 'true'`);
-    }
-    return tx
-      .select()
+  ): Promise<Array<CreditBucketRow & { expiresAtText: PgTimestamptz }>> {
+    const conds = expiredBucketSourceConds(filter);
+    const rows = await tx
+      .select({
+        bucket: creditBuckets,
+        expiresAtText: sql<string>`${creditBuckets.expiresAt}::text`,
+      })
       .from(creditBuckets)
       .where(and(...conds))
       .orderBy(asc(creditBuckets.expiresAt), asc(creditBuckets.id))
       .limit(filter.limit);
+    return rows.map((r) => ({ ...r.bucket, expiresAtText: asPgTimestamptz(r.expiresAtText) }));
+  },
+
+  async countExpiredBucketsBySourceAfterPlatform(
+    tx: PlatformTx,
+    filter: {
+      readonly sourceDomain: string;
+      readonly sourceType: string;
+      readonly tenantIds?: readonly TenantId[];
+      readonly expiredAfter: PgTimestamptz;
+      readonly expiredBefore: PgTimestamptz;
+      readonly excludeMetaFlag?: string;
+      readonly after?: { readonly expiresAt: PgTimestamptz; readonly id: string } | null;
+    },
+  ): Promise<number> {
+    const conds = expiredBucketSourceConds(filter);
+    const rows = await tx
+      .select({ total: sql<number>`COUNT(*)::int` })
+      .from(creditBuckets)
+      .where(and(...conds));
+    return Number(rows[0]?.total ?? 0);
   },
 
   /**

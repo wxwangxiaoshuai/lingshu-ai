@@ -28,9 +28,11 @@ import {
   withTenantTransaction,
   type DbPoolHandle,
 } from './index.js';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from '@lingshu/redis';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
 
 const rlsDbUrl = process.env.TEST_RLS_DATABASE_URL;
+const testRedisUrl = process.env.TEST_REDIS_URL;
 
 describe('PG16 多租户 RLS 硬隔离真库集成测试 (AC-12 & 994 AC-07)', () => {
   let handle: DbPoolHandle;
@@ -44,9 +46,11 @@ describe('PG16 多租户 RLS 硬隔离真库集成测试 (AC-12 & 994 AC-07)', (
   let refundB: RefundOrderId;
   const mobileA = `139${String(Date.now()).slice(-8)}`;
   const mobileB = `138${String(Date.now()).slice(-8)}`;
+  let serial: BatchWalkSerialLock;
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
-    requireTestEnv({ rls: true });
+    requireTestEnv({ rls: true, redis: true });
+    serial = await acquireBatchWalkSerialLock(testRedisUrl!);
     // 本套件专测 PG 底层 RLS 策略：有意执行不带 WHERE tenant_id 的裸查询，故将应用层运行时守卫设为 warn，
     // 并额外在末尾用例单独验证默认 enforce 模式的真库运行时熔断行为。
     handle = createDbPool({ connectionString: rlsDbUrl!, tenantGuardMode: 'warn' });
@@ -153,35 +157,39 @@ describe('PG16 多租户 RLS 硬隔离真库集成测试 (AC-12 & 994 AC-07)', (
       });
     });
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
-    if (!handle) return;
-    await withPlatformAdminTransaction(handle.db, async (tx) => {
-      await tx.delete(creditLedgerAllocations).where(eq(creditLedgerAllocations.tenantId, tenantA));
-      await tx.delete(creditLedgerAllocations).where(eq(creditLedgerAllocations.tenantId, tenantB));
-      await tx.delete(creditLedger).where(eq(creditLedger.tenantId, tenantA));
-      await tx.delete(creditLedger).where(eq(creditLedger.tenantId, tenantB));
-      await tx.delete(creditHolds).where(eq(creditHolds.tenantId, tenantA));
-      await tx.delete(creditHolds).where(eq(creditHolds.tenantId, tenantB));
-      await tx.delete(creditBuckets).where(eq(creditBuckets.tenantId, tenantA));
-      await tx.delete(creditBuckets).where(eq(creditBuckets.tenantId, tenantB));
-      await tx.delete(creditAccounts).where(eq(creditAccounts.tenantId, tenantA));
-      await tx.delete(creditAccounts).where(eq(creditAccounts.tenantId, tenantB));
-      await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantA));
-      await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantB));
-      await tx.delete(paymentTransactions).where(eq(paymentTransactions.tenantId, tenantA));
-      await tx.delete(paymentTransactions).where(eq(paymentTransactions.tenantId, tenantB));
-      await tx.delete(orders).where(eq(orders.tenantId, tenantA));
-      await tx.delete(orders).where(eq(orders.tenantId, tenantB));
-      await tx.delete(users).where(eq(users.tenantId, tenantA));
-      await tx.delete(users).where(eq(users.tenantId, tenantB));
-      await tx.delete(stores).where(eq(stores.tenantId, tenantA));
-      await tx.delete(stores).where(eq(stores.tenantId, tenantB));
-      await tx.delete(tenants).where(eq(tenants.id, tenantA));
-      await tx.delete(tenants).where(eq(tenants.id, tenantB));
-    });
-    await handle.close();
+    try {
+      if (!handle) return;
+      await withPlatformAdminTransaction(handle.db, async (tx) => {
+        await tx.delete(creditLedgerAllocations).where(eq(creditLedgerAllocations.tenantId, tenantA));
+        await tx.delete(creditLedgerAllocations).where(eq(creditLedgerAllocations.tenantId, tenantB));
+        await tx.delete(creditLedger).where(eq(creditLedger.tenantId, tenantA));
+        await tx.delete(creditLedger).where(eq(creditLedger.tenantId, tenantB));
+        await tx.delete(creditHolds).where(eq(creditHolds.tenantId, tenantA));
+        await tx.delete(creditHolds).where(eq(creditHolds.tenantId, tenantB));
+        await tx.delete(creditBuckets).where(eq(creditBuckets.tenantId, tenantA));
+        await tx.delete(creditBuckets).where(eq(creditBuckets.tenantId, tenantB));
+        await tx.delete(creditAccounts).where(eq(creditAccounts.tenantId, tenantA));
+        await tx.delete(creditAccounts).where(eq(creditAccounts.tenantId, tenantB));
+        await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantA));
+        await tx.delete(refundOrders).where(eq(refundOrders.tenantId, tenantB));
+        await tx.delete(paymentTransactions).where(eq(paymentTransactions.tenantId, tenantA));
+        await tx.delete(paymentTransactions).where(eq(paymentTransactions.tenantId, tenantB));
+        await tx.delete(orders).where(eq(orders.tenantId, tenantA));
+        await tx.delete(orders).where(eq(orders.tenantId, tenantB));
+        await tx.delete(users).where(eq(users.tenantId, tenantA));
+        await tx.delete(users).where(eq(users.tenantId, tenantB));
+        await tx.delete(stores).where(eq(stores.tenantId, tenantA));
+        await tx.delete(stores).where(eq(stores.tenantId, tenantB));
+        await tx.delete(tenants).where(eq(tenants.id, tenantA));
+        await tx.delete(tenants).where(eq(tenants.id, tenantB));
+      });
+      await handle.close();
+    } finally {
+      await serial?.release();
+    }
   });
 
   it('当前数据库连接角色必须为 NOBYPASSRLS 非超级用户', async () => {

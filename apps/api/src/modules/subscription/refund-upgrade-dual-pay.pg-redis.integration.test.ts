@@ -36,6 +36,7 @@ import {
 } from '@lingshu/shared';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from '../../../test/helpers/batch-walk-serial-lock.js';
 
 const dbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
@@ -54,9 +55,11 @@ describeLive('952 升档双支付预约退款（真机 PG + Redis）', () => {
   const dispatchCalls: string[] = [];
   const tenants: TenantId[] = [];
   const logger = createLogger('test:refund-upgrade-dual', 'silent');
+  let serial: BatchWalkSerialLock;
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+    serial = await acquireBatchWalkSerialLock(redisUrl!);
     pool = createDbPool({ connectionString: dbUrl!, logger });
     await assertTestPing(await pool.ping(), 'PostgreSQL');
     redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });
@@ -113,7 +116,7 @@ describeLive('952 升档双支付预约退款（真机 PG + Redis）', () => {
       logger,
     });
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     if (!pool) return;
@@ -135,6 +138,7 @@ describeLive('952 升档双支付预约退款（真机 PG + Redis）', () => {
       await client.query('COMMIT');
     } finally {
       client.release();
+      await serial?.release();
       await redis.close();
       await pool.close();
     }

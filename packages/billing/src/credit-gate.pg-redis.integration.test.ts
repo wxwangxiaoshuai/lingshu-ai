@@ -1,5 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import {
+  acquireBatchWalkSerialLock,
+  BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS,
+  createRedisClient,
+  type BatchWalkSerialLock,
+  type RedisHandle,
+} from '@lingshu/redis';
 import { createTestRun } from '@lingshu/redis/test-run';
 import { IdFactory, RedisKeys, createLogger } from '@lingshu/shared';
 import { assertTestPing, requireTestEnv, runSuiteSetupOnce } from '@lingshu/shared/test-env';
@@ -7,17 +13,23 @@ import { createRedisCreditGateAdapter } from './adapters/redis-lua-hold.adapter.
 
 describe('真实 Redis 积分热闸门', () => {
   let redisHandle: RedisHandle;
+  let serial: BatchWalkSerialLock;
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
     const env = requireTestEnv({ redis: true });
+    serial = await acquireBatchWalkSerialLock(env.redisUrl!);
     const logger = createLogger('credit-gate-it', 'silent');
     redisHandle = createRedisClient({ url: env.redisUrl!, purpose: 'general', logger });
     await assertTestPing(await redisHandle.ping(), 'Redis');
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
-    await redisHandle?.close();
+    try {
+      await redisHandle?.close();
+    } finally {
+      await serial?.release();
+    }
   });
 
   it('缓存缺失、重复播种、旧版本同步与旧版本回补都走真实 Lua', async () => {

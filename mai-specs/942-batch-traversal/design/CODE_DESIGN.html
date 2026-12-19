@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>全量批次遍历 · 代码设计</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航"></nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">全量批次遍历 · 代码设计</h1>
+          <p class="hero-lead">审查微秒游标、遍历进度、对账接入、租户内翻页、微秒核销，以及核销和结转入账后的 Redis 余额。片段是拟议设计，尚未实现。</p>
+        </div>
+      </section>
+      <div class="sections-flow">
+        <section id="time" aria-labelledby="time-title">
+          <h2 id="time-title"><span data-icon="database" aria-hidden="true"></span>微秒时间与游标比较</h2>
+          <p>冻结、列举、游标绑定和结转核销共用 PostgreSQL 时间原文。比较器在 <code>prev === null</code> 时视为前进。生产冻结不把时钟收成 <code>Date</code>。</p>
+        </section>
+        <section id="walk" aria-labelledby="walk-title">
+          <h2 id="walk-title"><span data-icon="module" aria-hidden="true"></span>共享遍历</h2>
+          <p><code>walkFrozenBatches</code> 把扫描、成功、失败和游标写回调用方持有的 <code>progress</code>。列举抛错后任务层按该进度返回未完成。</p>
+        </section>
+        <section id="jobs" aria-labelledby="jobs-title">
+          <h2 id="jobs-title"><span data-icon="flow" aria-hidden="true"></span>对账与结转接入</h2>
+          <p>对账先查账户是否还在，再纠偏。结转保留 <code>JobScope</code>，租户内按游标翻完候选桶，整户事务提交后执行 <code>afterCommit</code>。无范围核销和入账都用微秒冻结上界；Redis 按仍有效的桶汇总。列举游标使用 <code>expiresAtText</code>。完整示意见 <a href="CODE_DESIGN.md">CODE_DESIGN.md</a>，主方案见 <a href="TECH_DESIGN.html">TECH_DESIGN.html</a>。</p>
+        </section>
+        <section id="meters" aria-labelledby="meters-title">
+          <h2 id="meters-title"><span data-icon="code" aria-hidden="true"></span>计价目录读全</h2>
+          <p>从第 1 页读到 <code>hasMore === false</code>。终止条件是目录耗尽。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

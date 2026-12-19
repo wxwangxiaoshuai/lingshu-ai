@@ -23,6 +23,8 @@ import { buildApp } from '../../app.js';
 import { loadEnv, type ApiEnv } from '../../config/env.js';
 import { seedCatalogAndPricing } from './catalog-pricing.seed.js';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from '../../../test/helpers/batch-walk-serial-lock.js';
+import { withPlatformSql } from '../../../test/helpers/credit-batch-walk-fixture.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -99,10 +101,37 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
     let dbHandle: DbPoolHandle;
     let redisHandle: RedisHandle;
     let app: FastifyInstance;
+    let serial: BatchWalkSerialLock;
+    const createdTenants: TenantId[] = [];
     const adminCtx = { traceId: IdFactory.trace(), actorId: IdFactory.user() };
+
+    async function cleanupCreatedTenants() {
+      if (createdTenants.length === 0) return;
+      const tables = [
+        'credit_ledger_allocations',
+        'credit_ledger',
+        'credit_holds',
+        'credit_buckets',
+        'credit_accounts',
+        'stores',
+        'users',
+      ];
+      await withPlatformSql(dbHandle, async (query) => {
+        for (const tenantId of createdTenants) {
+          for (const table of tables) {
+            await query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tenantId]);
+          }
+          await query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
+        }
+      });
+      for (const tenantId of createdTenants) {
+        await redisHandle.client.del(RedisKeys.creditAvail(tenantId));
+      }
+    }
 
     const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+      serial = await acquireBatchWalkSerialLock(testRedisUrl!);
       const logger = createLogger('catalog-pricing-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'catalog-985-test', logger });
       await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
@@ -110,12 +139,17 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
       await assertTestPing(await redisHandle.ping(), 'Redis');
       app = await buildApp({ env: PG_INT_ENV, db: dbHandle, redis: redisHandle });
     });
-    beforeEach(ensureSuiteReady);
+    beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
-      await app?.close();
-      await redisHandle?.close();
-      await dbHandle?.close();
+      try {
+        await cleanupCreatedTenants();
+      } finally {
+        await serial?.release();
+        await app?.close();
+        await redisHandle?.close();
+        await dbHandle?.close();
+      }
     });
 
     it('AC-10 & AC-01 & AC-09: 幂等 Seed、版本化更新与 Redis 缓存主动失效', async () => {

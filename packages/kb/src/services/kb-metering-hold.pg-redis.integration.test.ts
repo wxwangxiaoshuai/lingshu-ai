@@ -9,7 +9,7 @@ import {
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, createRedisClient, type BatchWalkSerialLock, type RedisHandle } from '@lingshu/redis';
 import {
   createLogger,
   IdFactory,
@@ -29,21 +29,26 @@ const describeLive = describe;
 describeLive('952 知识库计量快照不因冻结过期免单（真机 PG）', () => {
   let pool: DbPoolHandle;
   let redis: RedisHandle;
+  let serial: BatchWalkSerialLock;
   const tenants: TenantId[] = [];
   const logger = createLogger('test:kb-metering-hold', 'silent');
   const settled: Array<{ holdId: string; points: number }> = [];
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+    serial = await acquireBatchWalkSerialLock(redisUrl!);
     pool = createDbPool({ connectionString: dbUrl!, logger });
     await assertTestPing(await pool.ping(), 'PostgreSQL');
     redis = createRedisClient({ url: redisUrl!, purpose: 'general', logger });
     await assertTestPing(await redis.ping(), 'Redis');
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
-    if (!pool) return;
+    if (!pool) {
+      await serial?.release();
+      return;
+    }
     const client = await pool.pool.connect();
     try {
       await client.query('BEGIN');
@@ -59,6 +64,7 @@ describeLive('952 知识库计量快照不因冻结过期免单（真机 PG）',
       await client.query('COMMIT');
     } finally {
       client.release();
+      await serial?.release();
       await redis.close();
       await pool.close();
     }

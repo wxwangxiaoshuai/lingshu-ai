@@ -63,6 +63,7 @@ import { createAgentTurnControlService } from '../src/modules/agent/agent-turn-c
 import { createAgentHandsCompletionHandler } from '../../../apps/job-worker/src/handlers/agent-hands-completion.handler.js';
 import { createAgentWaitDeadlineSweepJob } from '../../../apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.js';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from './helpers/batch-walk-serial-lock.js';
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
@@ -92,6 +93,7 @@ describeReal('Reconcile Billing, Brain-Hands, Pause/Resume & HTTP Control real P
 
   let dbHandle: ReturnType<typeof createDbPool>;
   let redisHandle: ReturnType<typeof createRedisClient>;
+  let serial: BatchWalkSerialLock;
   let creditService: ReturnType<typeof createCreditService>;
   let creditQueryPort: ReturnType<typeof createCreditQueryPort>;
   let reconcileService: ReturnType<typeof createAgentReconcileService>;
@@ -100,6 +102,7 @@ describeReal('Reconcile Billing, Brain-Hands, Pause/Resume & HTTP Control real P
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+    serial = await acquireBatchWalkSerialLock(TEST_REDIS_URL!);
     dbHandle = createDbPool({ connectionString: TEST_DB_URL!, logger });
     await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     redisHandle = createRedisClient({ url: TEST_REDIS_URL!, purpose: 'general', logger });
@@ -142,7 +145,7 @@ describeReal('Reconcile Billing, Brain-Hands, Pause/Resume & HTTP Control real P
       refundable: false,
     });
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   async function cleanupTenant(tid: string) {
     const client = await dbHandle.pool.connect();
@@ -185,6 +188,7 @@ describeReal('Reconcile Billing, Brain-Hands, Pause/Resume & HTTP Control real P
     for (const tid of cleanupTenantIds) {
       await cleanupTenant(tid);
     }
+    await serial?.release();
     await redisHandle.close();
     await dbHandle.close();
   });

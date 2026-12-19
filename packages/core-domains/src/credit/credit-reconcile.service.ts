@@ -1,7 +1,7 @@
 import { computeSignedNetAvailable, verifyAccountInvariants } from '@lingshu/billing';
 import { assertPermission, IdFactory, type TenantContext, type TenantId, type TraceId } from '@lingshu/shared';
-import type { CreditHelpers, CreditServiceDeps } from './credit-helpers.js';
-import type { ReconcileAccountResult } from './domain/credit.types.js';
+import { signedNetAfterMicrosecondExpire, type CreditHelpers, type CreditServiceDeps } from './credit-helpers.js';
+import type { CreditExpireClock, ReconcileAccountResult } from './domain/credit.types.js';
 
 /** FR-07 / FR-09：单租户会计恒等式校验、Redis 缓存重建与到期桶核销 */
 export function createCreditReconcileService(deps: CreditServiceDeps, helpers: CreditHelpers) {
@@ -9,18 +9,20 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
     async reconcileAccount(
       actorCtx: TenantContext | null,
       tenantId: TenantId,
-      opts: { readonly writeAudit?: boolean; readonly traceId?: TraceId } = {},
+      opts: { readonly writeAudit?: boolean; readonly traceId?: TraceId; readonly checkpoint?: () => Promise<void> } = {},
     ): Promise<ReconcileAccountResult> {
       if (actorCtx) {
         assertPermission(actorCtx, 'admin.billing.adjust', '仅平台管理员可手动触发对账与缓存重建');
       }
       const traceId = actorCtx?.traceId ?? opts.traceId ?? IdFactory.trace();
+      await opts.checkpoint?.();
       const redisSnapBefore = await deps.gate.getSnapshot(tenantId);
 
       const pgRes = await deps.store.withTenantTx(tenantId, async (tx) => {
+        await opts.checkpoint?.();
         const now = new Date();
         // lazyExpireBuckets 内部已先获取账户 FOR UPDATE 行锁，确保恒等式聚合与核销原子一致
-        const { account, expiredCount } = await helpers.lazyExpireBuckets(tx, tenantId, now);
+        const { account, expiredCount } = await helpers.lazyExpireBuckets(tx, tenantId, now, opts.checkpoint);
         const [aggs, activeBuckets] = await Promise.all([
           deps.store.computeInvariantAggregates(tx, tenantId),
           deps.store.listActiveBuckets(tx, tenantId),
@@ -68,6 +70,9 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
       const redisBefore = redisSnapBefore?.available ?? null;
       const redisDrift = redisBefore !== null && redisBefore !== pgRes.pgSignedNetAvailable;
 
+      // 核销已提交时，保留版本保护的提交后同步；纯缓存纠偏仍需持锁。
+      if (pgRes.expiredBucketsCleaned === 0) await opts.checkpoint?.();
+
       if (!pgRes.invariantsOk || redisDrift) {
         deps.logger.error(
           {
@@ -102,17 +107,26 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
       };
     },
 
-    async expireTenantBuckets(tenantId: TenantId, traceId?: TraceId, now: Date = new Date()): Promise<number> {
+    async expireTenantBuckets(
+      tenantId: TenantId,
+      traceId?: TraceId,
+      now: CreditExpireClock = new Date(),
+    ): Promise<number> {
+      const expireClock = now;
       const txOut = await deps.store.withTenantTx(tenantId, async (tx) => {
-        const { account, expiredPoints } = await helpers.lazyExpireBuckets(tx, tenantId, now);
+        const { account, expiredPoints } = await helpers.lazyExpireBuckets(tx, tenantId, expireClock);
         if (expiredPoints === 0) return null;
         const activeBuckets = await deps.store.listActiveBuckets(tx, tenantId);
-        const signedNet = computeSignedNetAvailable({
-          activeBuckets,
-          heldPoints: account.heldPoints,
-          overdraftPoints: account.overdraftPoints,
-          now,
-        });
+        // 无 scope 微秒核销后，剩余 ACTIVE 桶已全部晚于 freezeAt，按状态汇总即可
+        const signedNet =
+          typeof expireClock === 'string'
+            ? signedNetAfterMicrosecondExpire(activeBuckets, account)
+            : computeSignedNetAvailable({
+                activeBuckets,
+                heldPoints: account.heldPoints,
+                overdraftPoints: account.overdraftPoints,
+                now: expireClock,
+              });
         return {
           expiredPoints,
           overdraftPoints: account.overdraftPoints,

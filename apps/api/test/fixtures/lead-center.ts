@@ -14,6 +14,11 @@ import {
 import { buildApp } from '../../src/app.js';
 import { loadEnv, type ApiEnv } from '../../src/config/env.js';
 import { requireTestEnv } from '@lingshu/shared/test-env';
+import {
+  acquireBatchWalkSerialLock,
+  BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS,
+  type BatchWalkSerialLock,
+} from '../helpers/batch-walk-serial-lock.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -30,6 +35,7 @@ export function useLeadCenterFixture() {
   let dbHandle: DbPoolHandle;
   let redisHandle: RedisHandle;
   let app: FastifyInstance;
+  let serial: BatchWalkSerialLock | undefined;
 
   let tenantId: TenantId;
   let store1Id: StoreId;
@@ -61,6 +67,8 @@ export function useLeadCenterFixture() {
 
   beforeAll(async () => {
     requireTestEnv({ database: true, redis: true });
+    // 本夹具会在共享库开户，必须与全量对账真机共用同一把串行锁。
+    serial = await acquireBatchWalkSerialLock(testRedisUrl!);
     const testEnv: ApiEnv = loadEnv({
       NODE_ENV: 'test',
       API_PORT: '3000',
@@ -175,59 +183,63 @@ export function useLeadCenterFixture() {
     manager1Cookie = await createMemberAndLogin(`13895${seedSuffix}`, '一店店长', 'store_manager', store1Id);
     manager2Cookie = await createMemberAndLogin(`13896${seedSuffix}`, '二店店长', 'store_manager', store2Id);
     operator1Cookie = await createMemberAndLogin(`13897${seedSuffix}`, '一店运营', 'store_operator', store1Id);
-  });
+  }, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
-    if (app) await app.close();
-    const sessionKeys: string[] = [];
-    if (dbHandle) {
-      await withPlatformAdminTransaction(dbHandle.db, async (ptx) => {
-        await ptx.execute(`DELETE FROM agent_presets WHERE id = '${presetId}'`);
-        if (!tenantId) return;
-        const users = await ptx.execute(`SELECT id FROM users WHERE tenant_id = '${tenantId}'`);
-        for (const row of users.rows) sessionKeys.push(RedisKeys.userSessions('merchant', row.id as UserId));
-        const tables = [
-          'audit_logs',
-          'proactive_broadcast_items',
-          'agent_events',
-          'agent_thread_states',
-          'agent_turns',
-          'agent_threads',
-          'agent_handoffs',
-          'agent_sessions',
-          'lead_activities',
-          'lead_touchpoints',
-          'leads',
-          'lead_attribution_rules',
-          'lead_routing_configs',
-          'credit_ledger_allocations',
-          'credit_ledger',
-          'credit_holds',
-          'credit_buckets',
-          'credit_accounts',
-          'subscriptions',
-          'users',
-          'stores',
-        ];
-        for (const tbl of tables) {
-          await ptx.execute(`DELETE FROM ${tbl} WHERE tenant_id = '${tenantId}'`);
-        }
-        await ptx.execute(`DELETE FROM tenants WHERE id = '${tenantId}'`);
-      });
-    }
-    if (dbHandle) await dbHandle.close();
-    if (redisHandle) {
-      for (const cookie of [ownerCookie, manager1Cookie, manager2Cookie, operator1Cookie]) {
-        if (cookie) sessionKeys.push(RedisKeys.scopedSession('merchant', decodeURIComponent(cookie.slice(7))));
+    try {
+      if (app) await app.close();
+      const sessionKeys: string[] = [];
+      if (dbHandle) {
+        await withPlatformAdminTransaction(dbHandle.db, async (ptx) => {
+          await ptx.execute(`DELETE FROM agent_presets WHERE id = '${presetId}'`);
+          if (!tenantId) return;
+          const users = await ptx.execute(`SELECT id FROM users WHERE tenant_id = '${tenantId}'`);
+          for (const row of users.rows) sessionKeys.push(RedisKeys.userSessions('merchant', row.id as UserId));
+          const tables = [
+            'audit_logs',
+            'proactive_broadcast_items',
+            'agent_events',
+            'agent_thread_states',
+            'agent_turns',
+            'agent_threads',
+            'agent_handoffs',
+            'agent_sessions',
+            'lead_activities',
+            'lead_touchpoints',
+            'leads',
+            'lead_attribution_rules',
+            'lead_routing_configs',
+            'credit_ledger_allocations',
+            'credit_ledger',
+            'credit_holds',
+            'credit_buckets',
+            'credit_accounts',
+            'subscriptions',
+            'users',
+            'stores',
+          ];
+          for (const tbl of tables) {
+            await ptx.execute(`DELETE FROM ${tbl} WHERE tenant_id = '${tenantId}'`);
+          }
+          await ptx.execute(`DELETE FROM tenants WHERE id = '${tenantId}'`);
+        });
       }
-      const patterns = [
-        `ls:${tenantId}:*`, `ls:sys:sms:ip:${fixtureIp}:*`,
-        ...['13894', '13895', '13896', '13897'].map((prefix) => `ls:sys:sms:*:${prefix}${seedSuffix}*`),
-      ];
-      const keys = (await Promise.all(patterns.map((pattern) => redisHandle.client.keys(pattern)))).flat();
-      keys.push(...sessionKeys);
-      if (keys.length > 0) await redisHandle.client.del(...keys);
-      await redisHandle.close();
+      if (dbHandle) await dbHandle.close();
+      if (redisHandle) {
+        for (const cookie of [ownerCookie, manager1Cookie, manager2Cookie, operator1Cookie]) {
+          if (cookie) sessionKeys.push(RedisKeys.scopedSession('merchant', decodeURIComponent(cookie.slice(7))));
+        }
+        const patterns = [
+          `ls:${tenantId}:*`, `ls:sys:sms:ip:${fixtureIp}:*`,
+          ...['13894', '13895', '13896', '13897'].map((prefix) => `ls:sys:sms:*:${prefix}${seedSuffix}*`),
+        ];
+        const keys = (await Promise.all(patterns.map((pattern) => redisHandle.client.keys(pattern)))).flat();
+        keys.push(...sessionKeys);
+        if (keys.length > 0) await redisHandle.client.del(...keys);
+        await redisHandle.close();
+      }
+    } finally {
+      await serial?.release();
     }
   });
 

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>全量批次遍历</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="pipeline">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航"></nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">全量批次遍历</h1>
+          <p class="hero-lead">一次触发走完开跑时冻结的名单，并写出扫描、成功、失败和未完成。冻结时钟、游标和结转核销保持数据库微秒。结转继续按租户整户提交或回滚。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 280" role="img" aria-labelledby="heroTitle">
+              <title id="heroTitle">微秒冻结、稳定游标和覆盖统计</title>
+              <rect x="24" y="36" width="170" height="72" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="109" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="15">微秒冻结</text>
+              <text x="109" y="90" text-anchor="middle" fill="var(--doc-text)" font-size="12">时钟原文，不经 Date</text>
+              <rect x="236" y="36" width="170" height="72" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="321" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="15">稳定游标</text>
+              <text x="321" y="90" text-anchor="middle" fill="var(--doc-text)" font-size="12">时间加唯一主键</text>
+              <rect x="448" y="36" width="170" height="72" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="533" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="15">覆盖统计</text>
+              <text x="533" y="90" text-anchor="middle" fill="var(--doc-text)" font-size="12">未完成大于 0 不算走完</text>
+              <rect x="236" y="168" width="170" height="72" rx="12" fill="none" stroke="var(--doc-text)" stroke-width="1.5"/>
+              <text x="321" y="200" text-anchor="middle" fill="var(--doc-text)" font-size="15">业务判断</text>
+              <text x="321" y="222" text-anchor="middle" fill="var(--doc-text)" font-size="12">对账按户，结转按租户</text>
+              <path d="M194 72 H236" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <path d="M406 72 H448" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <path d="M321 108 V168" stroke="var(--doc-text)" stroke-width="1.5" stroke-dasharray="4 4"/>
+            </svg>
+          </div>
+          <figcaption>遍历只负责取下一批和计数。虚线表示业务纠偏、结转和定价不进入遍历工具。</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section id="principles" aria-labelledby="principles-title">
+          <h2 id="principles-title"><span data-icon="architecture" aria-hidden="true"></span>设计原则与边界</h2>
+          <p>冻结本轮名单只确定边界。分批读取。<code>batchSize</code> 只限制每批数量。冻结时刻、行时间、游标绑定和结转核销保持 PostgreSQL 微秒原文。无范围结转核销和入账后，Redis 按仍为有效的积分桶计算，不用更晚的墙钟。复用现有对账纠偏、结转幂等键、租户事务、Redis 锁续期、平台事务和计价分页。不拆维护队列，不改并发，不迁移 Hold 回收和过期桶核销。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>对账和结转走公共遍历，计价目录继续用现有分页</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  RECON[每日对账] --> RJ[reconciliationJob]
+  CARRY[月赠结转] --> CJ[runCreditCarryoverJob]
+  RJ --> WALK[walkFrozenBatches]
+  CJ --> WALK
+  RJ --> ACC[账户游标列举]
+  CJ --> BKT[待结转桶游标列举]
+  GW[管理端计价目录] --> METER[计价规则分页]</pre></details>
+          </figure>
+        </section>
+        <section id="data" aria-labelledby="data-title">
+          <h2 id="data-title"><span data-icon="database" aria-hidden="true"></span>冻结边界与索引</h2>
+          <p>不新增业务表。账户表补 <code>(created_at, tenant_id)</code> 索引。生产冻结读取 <code>clock_timestamp()::text</code>。有 <code>JobScope</code> 时，结转冻结、窗口、核销和入账一律使用 <code>scope.now</code>。</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>任务</th><th>本轮纳入</th><th>游标</th></tr></thead>
+            <tbody>
+              <tr><td>全量对账</td><td>列举时已提交可见，且 <code>created_at &lt;= freezeAt</code></td><td>开户时间原文 + 租户主键</td></tr>
+              <tr><td>月赠结转</td><td>现有 35 天口径，且到期时间不晚于冻结上界</td><td>过期时间原文 + 桶 ID</td></tr>
+              <tr><td>指定租户对账</td><td>仅该租户，且账户仍存在</td><td>不扫全表</td></tr>
+            </tbody>
+          </table></div>
+        </section>
+        <section id="flow" aria-labelledby="flow-title">
+          <h2 id="flow-title"><span data-icon="flow" aria-hidden="true"></span>走完、失锁与中断</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>抢到锁后按游标访问；失锁、停滞或列举失败时留下未完成数</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TD
+  A[抢业务锁并自动续期] -->|失败| S[跳过 扫描 0]
+  A -->|成功| B[读取微秒冻结时钟]
+  B --> C[按游标取下一批]
+  C --> D{本批为空?}
+  D -->|是| Z[未完成 0]
+  D -->|否| E{游标是否前进?}
+  E -->|否| U[停止并报告未完成]
+  E -->|是| F[对账逐户 结转按租户]
+  F --> G{仍持有锁?}
+  G -->|否| U
+  G -->|是| H{本条失败?}
+  H -->|是| I[失败加 1 继续]
+  H -->|否| J[成功或跳过]
+  I --> C
+  J --> C
+  C -->|列举抛错| U</pre></details>
+          </figure>
+          <p>业务锁继续用 60 秒，打开自动续期。对账每户、结转每租户在核销、入账和 Redis 同步前后确认持锁。列举失败或测试注入中断时，任务层捕获并按当前游标返回已确认进度和未完成数。全量对账和相关真机跨包共用落在 <code>TEST_REDIS_URL</code> 原始库上的测试互斥锁。</p>
+        </section>
+        <section id="modules" aria-labelledby="modules-title">
+          <h2 id="modules-title"><span data-icon="module" aria-hidden="true"></span>模块职责</h2>
+          <div class="table-wrap"><table>
+            <thead><tr><th>模块</th><th>本次职责</th></tr></thead>
+            <tbody>
+              <tr><td><code>walkFrozenBatches</code></td><td>取页、检查游标前进、把进度写回调用方</td></tr>
+              <tr><td>对账任务</td><td>冻结账户名单，逐户核对；账户缺失则跳过</td></tr>
+              <tr><td>结转任务</td><td>按桶游标走完窗口；租户内继续翻页；整户结转后执行 Redis afterCommit。列举返回过期时间原文</td></tr>
+              <tr><td>计价目录读取</td><td>连续翻页直到目录耗尽</td></tr>
+            </tbody>
+          </table></div>
+        </section>
+        <section id="code" aria-labelledby="code-title">
+          <h2 id="code-title"><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码</h2>
+          <pre class="language-diff"><code>+ packages/shared/src/batch-walk.ts 公共分批遍历
++ packages/shared/src/pg-timestamptz.ts 微秒时间原文
++ packages/db/migrations/0046_credit_accounts_created_tenant_idx.sql 账户翻页索引
+! packages/db/src/repositories/credit.repository.ts 平台游标列举与微秒核销比较
+! packages/core-domains/src/credit/credit-maintenance.jobs.ts 全量对账
+! packages/core-domains/src/subscription/subscription-lifecycle.jobs.ts 结转走完并保留 JobScope
+! apps/api/src/modules/model-gateway/model-gateway.service.ts 目录读全
+- listAccountTenantIds 首批截断列举</code></pre>
+          <p>代表性代码见同目录 <a href="CODE_DESIGN.html">CODE_DESIGN.html</a>。片段是拟议设计，尚未实现。</p>
+        </section>
+        <section id="summary" aria-labelledby="summary-title">
+          <h2 id="summary-title"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>用数据库微秒时钟冻结本轮名单，用稳定游标分批走完，用覆盖统计证明走完。结转继续按租户隔离失败。无范围核销和结转入账都保持微秒上界，Redis 仍计入尚未按该上界过期的有效桶。锁续期和失锁停止保证全量跑过 60 秒后不会并行改同一批账户。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

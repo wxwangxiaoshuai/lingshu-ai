@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { computeSignedNetAvailable, type CreditGatePort } from '@lingshu/billing';
+import { computeSignedNetAvailable, type CreditBucketForPlan, type CreditGatePort } from '@lingshu/billing';
 import type { DistributedLockPort } from '@lingshu/redis';
 import { IdFactory, type Logger, type TenantContext, type TenantId, type TraceId } from '@lingshu/shared';
 import type { CreditStorePort } from './credit.store.js';
 import type {
   CreditAccountEntity,
   CreditEventHooks,
+  CreditExpireClock,
   CreditRuntimeConfig,
   CreditTxHandle,
 } from './domain/credit.types.js';
@@ -35,7 +36,8 @@ export function createCreditHelpers(deps: CreditServiceDeps) {
   async function lazyExpireBuckets(
     tx: CreditTxHandle,
     tenantId: TenantId,
-    now: Date,
+    now: CreditExpireClock,
+    checkpoint?: () => Promise<void>,
   ): Promise<{ account: CreditAccountEntity; expiredPoints: number; expiredCount: number }> {
     // 严格先锁 credit_accounts 行，再查询到期桶，杜绝并发扣减/核销导致的旧快照扣穿或唯一键冲突
     const account = await deps.store.ensureAndLockAccount(tx, tenantId);
@@ -44,6 +46,8 @@ export function createCreditHelpers(deps: CreditServiceDeps) {
       return { account, expiredPoints: 0, expiredCount: 0 };
     }
 
+    // 等待行锁和读取候选桶期间可能失权，此时让租户事务回滚。
+    await checkpoint?.();
     let runningBalance = account.totalRemainingPoints;
     let expiredPoints = 0;
 
@@ -164,7 +168,19 @@ export function createCreditHelpers(deps: CreditServiceDeps) {
     backfillRedisIfMissing,
     syncRedisSafe,
     notifyLowBalanceSafe,
+    signedNetAfterMicrosecondExpire,
   };
+}
+
+/** 微秒核销后只按仍为 ACTIVE 的桶汇总，不再用墙钟或毫秒 Date 过滤。 */
+export function signedNetAfterMicrosecondExpire(
+  activeBuckets: readonly Pick<CreditBucketForPlan, 'status' | 'remainingPoints'>[],
+  account: { readonly heldPoints: number; readonly overdraftPoints: number },
+): number {
+  const usableBucketSum = activeBuckets
+    .filter((b) => b.status === 'ACTIVE' && b.remainingPoints > 0)
+    .reduce((acc, b) => acc + b.remainingPoints, 0);
+  return usableBucketSum - account.heldPoints - account.overdraftPoints;
 }
 
 export type CreditHelpers = ReturnType<typeof createCreditHelpers>;

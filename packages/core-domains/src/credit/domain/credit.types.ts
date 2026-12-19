@@ -9,11 +9,35 @@ import type {
   HoldId,
   LedgerAllocationId,
   LedgerId,
+  PgTimestamptz,
   StoreId,
   TenantId,
   UserId,
 } from '@lingshu/shared';
 import type { AnyDbTx } from '@lingshu/db';
+
+/** 核销/懒核销时钟：生产无 scope 结转传微秒原文，其余调用方继续传 Date。 */
+export type CreditExpireClock = Date | PgTimestamptz;
+
+export interface AccountCursorRow {
+  readonly tenantId: TenantId;
+  readonly createdAt: PgTimestamptz;
+}
+
+export interface ExpiredBucketCursorRow extends CreditBucketEntity {
+  readonly expiresAtText: PgTimestamptz;
+}
+
+export interface ExpiredBucketSourceFilter {
+  readonly sourceDomain: string;
+  readonly sourceType: string;
+  readonly tenantIds?: readonly TenantId[];
+  readonly expiredAfter: PgTimestamptz;
+  readonly expiredBefore: PgTimestamptz;
+  readonly excludeMetaFlag?: string;
+  readonly after?: { readonly expiresAt: PgTimestamptz; readonly id: string } | null;
+  readonly limit: number;
+}
 
 /** 透传外部 PG 事务句柄（与 994 OrderTxHandle 一致，兼容内存态占位） */
 export type CreditTxHandle = AnyDbTx | { readonly __inMemoryCreditTx: true };
@@ -132,6 +156,8 @@ export interface GrantCreditsInput {
   readonly tx?: CreditTxHandle;
   /** 可选注入当前时间（缺省取 new Date()，用于守护任务与时间推进确定性测试） */
   readonly now?: Date;
+  /** 懒核销与入账快照时钟；缺省等于 now。无 scope 结转传入微秒 freezeAt。 */
+  readonly expireClock?: CreditExpireClock;
 }
 
 export interface GrantCreditsResult {

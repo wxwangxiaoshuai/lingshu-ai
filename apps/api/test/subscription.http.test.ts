@@ -3,16 +3,23 @@ import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
   createDbPool,
+  deleteCapabilityTestFixtures,
   userRepository,
+  withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
-import { createLogger, IdFactory, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
+import { createLogger, IdFactory, RedisKeys, type StoreId, type TenantId, type UserId } from '@lingshu/shared';
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { seedCatalogAndPricing } from '../src/modules/catalog-pricing/catalog-pricing.seed.js';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import {
+  acquireBatchWalkSerialLock,
+  BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS,
+  type BatchWalkSerialLock,
+} from './helpers/batch-walk-serial-lock.js';
 
 const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.TEST_RLS_DATABASE_URL;
 const testRedisUrl = process.env.TEST_REDIS_URL;
@@ -44,6 +51,10 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
     let managerCookie: string;
     let adminCookie: string;
     let tenantId: TenantId;
+    let ownerUserId: UserId;
+    let managerUserId: UserId;
+    let adminUserId: UserId;
+    let serial: BatchWalkSerialLock | undefined;
     const seq = Math.floor(Date.now() % 1_000_000);
     const ownerMobile = `137${String(seq + 1).padStart(8, '0')}`;
     const managerMobile = `137${String(seq + 2).padStart(8, '0')}`;
@@ -51,6 +62,8 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
 
     const ensureSuiteReady = runSuiteSetupOnce(async () => {
     requireTestEnv({ database: true, redis: true });
+      // 线下开通与加油包下单会在共享库开户，必须与全量对账真机串行。
+      serial = await acquireBatchWalkSerialLock(testRedisUrl!);
       const logger = createLogger('test-984-http', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-984-http', logger });
       await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
@@ -84,12 +97,13 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
       ownerCookie = extractSessionCookie(regRes.headers['set-cookie']);
       const regBody = regRes.json();
       tenantId = regBody.data.tenant.id as TenantId;
+      ownerUserId = regBody.data.user.id as UserId;
       const storeId = regBody.data.stores[0].id as StoreId;
 
       // 创建店长子账号并登录获取店长 Cookie
       const hashMod = await import('../src/infra/security/password.js');
       const pwdHash = await hashMod.hashPassword('Password123!');
-      await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      const manager = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
         userRepository.createSubAccount(tx, {
           id: IdFactory.user(),
           tenantId,
@@ -100,6 +114,7 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
           role: 'store_manager',
         }),
       );
+      managerUserId = manager.id as UserId;
       const mgrLogin = await app.inject({
         method: 'POST',
         url: '/api/v1/merchant/auth/login/password',
@@ -109,11 +124,12 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
       managerCookie = extractSessionCookie(mgrLogin.headers['set-cookie']);
 
       // 创建并登录平台管理员
-      await authRepository.upsertPlatformAdmin(dbHandle.db, {
+      const adminUser = await authRepository.upsertPlatformAdmin(dbHandle.db, {
         mobile: adminMobile,
         displayName: '984HTTP管理员',
         passwordHash: pwdHash,
       });
+      adminUserId = adminUser.id as UserId;
       const adminLogin = await app.inject({
         method: 'POST',
         url: '/api/v1/admin/auth/login',
@@ -122,13 +138,52 @@ describe('984 订阅中心双端 HTTP 路由与权限隔离验收 (AC-10, P1-1, 
       expect(adminLogin.statusCode).toBe(200);
       adminCookie = extractSessionCookie(adminLogin.headers['set-cookie']);
     });
-    beforeEach(ensureSuiteReady, 30_000);
+    beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
-      await app?.close();
-      await redisHandle?.close();
-      await dbHandle?.close();
-    });
+      try {
+        if (dbHandle && tenantId) {
+          const tables = [
+            'segment_events', 'segment_sources', 'refund_plans', 'subscription_segments',
+            'subscription_credit_carryovers', 'subscription_credit_schedules', 'subscription_refund_records',
+            'subscriptions', 'credit_ledger_allocations', 'credit_ledger', 'credit_holds', 'credit_buckets',
+            'credit_accounts', 'refund_orders', 'payment_transactions', 'orders', 'audit_logs', 'users',
+            'stores', 'tenants',
+          ];
+          await deleteCapabilityTestFixtures(dbHandle.db, tables.map((table) => ({
+            table, column: table === 'tenants' ? 'id' : 'tenant_id', value: tenantId,
+          })));
+          await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+            await tx.execute(`DELETE FROM users WHERE mobile = '${adminMobile}'`);
+            const remainingAdmins = await tx.execute(`SELECT 1 FROM users WHERE tenant_id = 'tn_platform' LIMIT 1`);
+            if (!remainingAdmins.rows.length) {
+              await tx.execute(`DELETE FROM tenants WHERE id = 'tn_platform'`);
+            }
+          });
+        }
+        if (redisHandle && tenantId) {
+          const keys = await redisHandle.client.keys(`ls:${tenantId}:*`);
+          keys.push(RedisKeys.creditAvail(tenantId));
+          for (const cookie of [ownerCookie, managerCookie]) {
+            if (cookie) keys.push(RedisKeys.scopedSession('merchant', decodeURIComponent(cookie.slice(7))));
+          }
+          if (adminCookie) keys.push(RedisKeys.scopedSession('admin', decodeURIComponent(adminCookie.slice(7))));
+          if (ownerUserId) keys.push(RedisKeys.userSessions('merchant', ownerUserId));
+          if (managerUserId) keys.push(RedisKeys.userSessions('merchant', managerUserId));
+          if (adminUserId) keys.push(RedisKeys.userSessions('admin', adminUserId));
+          const smsKeys = (await Promise.all(
+            [ownerMobile, managerMobile, adminMobile].map((mobile) => redisHandle.client.keys(`ls:sys:sms:*:${mobile}*`)),
+          )).flat();
+          keys.push(...smsKeys, ...(await redisHandle.client.keys('ls:sys:sms:ip:127.0.0.1:*')));
+          if (keys.length) await redisHandle.client.del(...keys);
+        }
+      } finally {
+        await app?.close();
+        await serial?.release();
+        await redisHandle?.close();
+        await dbHandle?.close();
+      }
+    }, 30_000);
 
     it('非 tenant_owner（店长）允许 GET /current 只读，但下单与降级写接口必须返回 403', async () => {
       const readRes = await app.inject({

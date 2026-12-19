@@ -34,6 +34,7 @@ import { createPgStoreDataStore } from '../store/store.store.js';
 import { createTenantQueryPort } from '../tenant/tenant-query.port.js';
 import { createPgTenantStore } from '../tenant/tenant.store.js';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from '../../../test/helpers/batch-walk-serial-lock.js';
 
 requireTestEnv({ database: true, redis: true });
 
@@ -114,6 +115,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
     let app: FastifyInstance;
     let quoteDb: DbPoolHandle;
     let quoteApp: FastifyInstance;
+    let serial: BatchWalkSerialLock;
     async function standardQuote(tenantId: TenantId, orderId: OrderId) {
       const result = await quoteApp.subscriptionCenter!.refundService.quoteRefund(makeAdminCtx(adminUserId), {
         tenantId, orderId, refundMode: 'STANDARD_REVOKE', idempotencyKey: IdFactory.trace(),
@@ -173,6 +175,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
 
     const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const logger = createLogger('test-982', 'silent');
+      serial = await acquireBatchWalkSerialLock(testRedisUrl!);
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'test-982', logger });
       await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
@@ -198,7 +201,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
 
       await seedCatalogAndPricing(dbHandle.db, logger);
     });
-    beforeEach(ensureSuiteReady, 30_000);
+    beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
     afterAll(async () => {
       try {
@@ -219,6 +222,7 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
         await quoteApp?.close();
         await quoteDb?.close();
         await app?.close();
+        await serial?.release();
         await redisHandle?.close();
         await dbHandle?.close();
       }

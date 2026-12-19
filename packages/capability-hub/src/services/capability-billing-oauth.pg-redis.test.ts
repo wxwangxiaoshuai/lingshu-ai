@@ -19,7 +19,7 @@ import {
   withPlatformAdminTransaction,
   withTenantTransaction,
 } from '@lingshu/db';
-import { createRedisClient, createRedisLock } from '@lingshu/redis';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, createRedisClient, createRedisLock, type BatchWalkSerialLock } from '@lingshu/redis';
 import {
   createLogger,
   IdFactory,
@@ -46,6 +46,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
   const dbHandle = createDbPool({ connectionString: requiredDatabaseUrl(live), logger });
   const redisHandle = createRedisClient({ url: live.redisUrl!, purpose: 'general', logger });
   const redisLock = createRedisLock(redisHandle.client, logger);
+  let serial: BatchWalkSerialLock;
 
   const tenantId: TenantId = IdFactory.tenant();
   const userOwner: UserId = IdFactory.user();
@@ -161,6 +162,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
   });
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
+    serial = await acquireBatchWalkSerialLock(live.redisUrl!);
     await assertTestPing(await dbHandle.ping(), 'PostgreSQL');
     await assertTestPing(await redisHandle.ping(), 'Redis');
     mockServer = http.createServer((req, res) => {
@@ -240,7 +242,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
       },
     );
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     await new Promise<void>((resolve) => mockServer.close(() => resolve()));
@@ -275,6 +277,7 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
       expect(await redisHandle.client.keys(`ls:${tenantId}:*`)).toEqual([]);
       expect(await redisHandle.client.exists(RedisKeys.pricingMeter(testMeterKey))).toBe(0);
     } finally {
+      await serial?.release();
       await Promise.all([redisHandle.close(), dbHandle.close()]);
     }
   });

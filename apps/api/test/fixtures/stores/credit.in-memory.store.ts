@@ -1,4 +1,4 @@
-import type { BucketId, HoldId, LedgerId, TenantId } from '@lingshu/shared';
+import { asPgTimestamptz, type BucketId, type HoldId, type LedgerId, type PgTimestamptz, type TenantId } from '@lingshu/shared';
 import type { InMemoryDatabaseState } from '../in-memory-db.js';
 import type {
   CreditAccountEntity,
@@ -128,7 +128,7 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
     },
 
     async findExpiredActiveBuckets(_tx, tenantId, now) {
-      const nowMs = now.getTime();
+      const nowMs = typeof now === 'string' ? Date.parse(now) : now.getTime();
       return [...state.creditBuckets.values()]
         .filter((b) => b.tenantId === tenantId && b.status === 'ACTIVE' && b.expiresAt !== null && b.expiresAt.getTime() <= nowMs)
         .sort((a, b) => (a.expiresAt?.getTime() ?? 0) - (b.expiresAt?.getTime() ?? 0) || a.id.localeCompare(b.id));
@@ -399,8 +399,43 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
       return [...set];
     },
 
-    async listAccountTenantIds(_tx, limit) {
-      return [...state.creditAccounts.keys()].slice(0, limit);
+    async readPlatformNowText() {
+      return asPgTimestamptz(new Date().toISOString());
+    },
+
+    async readCarryoverWindowStart(_tx, freezeAt) {
+      return asPgTimestamptz(new Date(Date.parse(freezeAt) - 35 * 86_400_000).toISOString());
+    },
+
+    async listAccountCursorsPlatform(_tx, input) {
+      const freezeMs = Date.parse(input.freezeAt);
+      const rows = [...state.creditAccounts.values()]
+        .filter((a) => a.createdAt.getTime() <= freezeMs)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.tenantId.localeCompare(b.tenantId));
+      const after = input.after;
+      const sliced = after
+        ? rows.filter(
+            (a) =>
+              a.createdAt.getTime() > Date.parse(after.createdAt) ||
+              (a.createdAt.getTime() === Date.parse(after.createdAt) && a.tenantId > after.tenantId),
+          )
+        : rows;
+      return sliced.slice(0, input.limit).map((a) => ({
+        tenantId: a.tenantId,
+        createdAt: asPgTimestamptz(a.createdAt.toISOString()),
+      }));
+    },
+
+    async countAccountCursorsAfterPlatform(_tx, input) {
+      const freezeMs = Date.parse(input.freezeAt);
+      const rows = [...state.creditAccounts.values()].filter((a) => a.createdAt.getTime() <= freezeMs);
+      const after = input.after;
+      if (!after) return rows.length;
+      return rows.filter(
+        (a) =>
+          a.createdAt.getTime() > Date.parse(after.createdAt) ||
+          (a.createdAt.getTime() === Date.parse(after.createdAt) && a.tenantId > after.tenantId),
+      ).length;
     },
 
     async listAccountsPaged(_tx, filter) {
@@ -468,17 +503,48 @@ export function createInMemoryCreditStore(state: InMemoryDatabaseState): CreditS
     },
 
     async listExpiredBucketsBySourcePlatform(_tx, filter) {
+      const after = filter.after ?? null;
       return [...state.creditBuckets.values()]
         .filter((b) => b.sourceDomain === filter.sourceDomain && b.sourceType === filter.sourceType)
         .filter((b) => b.status === 'ACTIVE' || b.status === 'EXPIRED')
+        .filter((b) => !filter.tenantIds || filter.tenantIds.includes(b.tenantId))
         .filter(
           (b) =>
             b.expiresAt !== null &&
-            b.expiresAt.getTime() >= filter.expiredAfter.getTime() &&
-            b.expiresAt.getTime() <= filter.expiredBefore.getTime(),
+            b.expiresAt.getTime() >= Date.parse(filter.expiredAfter) &&
+            b.expiresAt.getTime() <= Date.parse(filter.expiredBefore),
         )
         .filter((b) => !filter.excludeMetaFlag || b.meta[filter.excludeMetaFlag] !== true)
-        .slice(0, filter.limit);
+        .filter((b) => {
+          if (!after || !b.expiresAt) return true;
+          const exp = b.expiresAt.getTime();
+          const afterMs = Date.parse(after.expiresAt);
+          return exp > afterMs || (exp === afterMs && b.id > after.id);
+        })
+        .sort((a, b) => (a.expiresAt?.getTime() ?? 0) - (b.expiresAt?.getTime() ?? 0) || a.id.localeCompare(b.id))
+        .slice(0, filter.limit)
+        .map((b) => ({ ...b, expiresAtText: asPgTimestamptz((b.expiresAt ?? new Date()).toISOString()) }));
+    },
+
+    async countExpiredBucketsBySourceAfterPlatform(_tx, filter) {
+      const after = filter.after ?? null;
+      return [...state.creditBuckets.values()]
+        .filter((b) => b.sourceDomain === filter.sourceDomain && b.sourceType === filter.sourceType)
+        .filter((b) => b.status === 'ACTIVE' || b.status === 'EXPIRED')
+        .filter((b) => !filter.tenantIds || filter.tenantIds.includes(b.tenantId))
+        .filter(
+          (b) =>
+            b.expiresAt !== null &&
+            b.expiresAt.getTime() >= Date.parse(filter.expiredAfter) &&
+            b.expiresAt.getTime() <= Date.parse(filter.expiredBefore),
+        )
+        .filter((b) => !filter.excludeMetaFlag || b.meta[filter.excludeMetaFlag] !== true)
+        .filter((b) => {
+          if (!after || !b.expiresAt) return true;
+          const exp = b.expiresAt.getTime();
+          const afterMs = Date.parse(after.expiresAt);
+          return exp > afterMs || (exp === afterMs && b.id > after.id);
+        }).length;
     },
 
     async findExpiredBucketLedgerPoints(_tx, tenantId, bucketIds) {

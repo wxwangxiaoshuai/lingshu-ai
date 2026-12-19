@@ -30,6 +30,7 @@ import {
 import { buildApp } from '../src/app.js';
 import { loadEnv, type ApiEnv } from '../src/config/env.js';
 import { requireTestEnv, assertTestPing, runSuiteSetupOnce } from '@lingshu/shared/test-env';
+import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, type BatchWalkSerialLock } from './helpers/batch-walk-serial-lock.js';
 
 requireTestEnv({ database: true, redis: true });
 
@@ -47,6 +48,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
   const logger = createLogger('test-merchant-workbench-approvals', 'silent');
   let dbHandle: DbPoolHandle;
   let redisHandle: RedisHandle;
+  let serial: BatchWalkSerialLock;
   let app: FastifyInstance;
   let workerStubServer: http.Server;
   let workerStubPort = 0;
@@ -66,6 +68,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
   let approvalPersonalId: HitlApprovalId;
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
+    serial = await acquireBatchWalkSerialLock(testRedisUrl!);
     // 启动本地轻桩接收 agent-worker 派发请求，验证 selectedSkillCodes 等透传字段
     workerStubServer = http.createServer((req, res) => {
       const chunks: Buffer[] = [];
@@ -295,7 +298,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
       });
     });
   });
-  beforeEach(ensureSuiteReady);
+  beforeEach(ensureSuiteReady, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     await app?.close().catch(() => undefined);
@@ -352,6 +355,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
       if (keys.length > 0) await redisHandle.client.del(...keys).catch(() => undefined);
     }
 
+    await serial?.release();
     await redisHandle?.close().catch(() => undefined);
     await dbHandle?.close().catch(() => undefined);
   });

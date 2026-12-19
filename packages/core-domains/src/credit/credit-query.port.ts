@@ -6,12 +6,14 @@ import type {
   ListCreditLedgerFilter,
 } from '@lingshu/db';
 import { computeSignedNetAvailable } from '@lingshu/billing';
-import { PagedResult, type BucketId, type HoldId, type LedgerId, type TenantContext, type TenantId } from '@lingshu/shared';
+import { PagedResult, type BucketId, type HoldId, type LedgerId, type PgTimestamptz, type TenantContext, type TenantId } from '@lingshu/shared';
 import type { CreditStorePort } from './credit.store.js';
 import type {
   CreditAccountEntity,
   CreditAccountSummary,
   CreditBucketEntity,
+  ExpiredBucketCursorRow,
+  ExpiredBucketSourceFilter,
   CreditHoldEntity,
   CreditLedgerAllocationEntity,
   CreditLedgerWithAllocations,
@@ -58,15 +60,12 @@ export interface CreditQueryPort {
   getBalancesByTenantIds(tenantIds: readonly TenantId[]): Promise<Map<TenantId, number>>;
 
   /** 平台级通用到期桶扫描（业务无关，支撑下游守护任务检索到期来源桶） */
-  listExpiredBucketsBySourcePlatform(filter: {
-    readonly sourceDomain: string;
-    readonly sourceType: string;
-    readonly tenantIds?: readonly TenantId[];
-    readonly expiredAfter: Date;
-    readonly expiredBefore: Date;
-    readonly excludeMetaFlag?: string;
-    readonly limit: number;
-  }): Promise<CreditBucketEntity[]>;
+  listExpiredBucketsBySourcePlatform(filter: ExpiredBucketSourceFilter): Promise<ExpiredBucketCursorRow[]>;
+  countExpiredBucketsBySourceAfterPlatform(
+    filter: Omit<ExpiredBucketSourceFilter, 'limit'>,
+  ): Promise<number>;
+  readPlatformNowText(): Promise<PgTimestamptz>;
+  readCarryoverWindowStart(freezeAt: PgTimestamptz): Promise<PgTimestamptz>;
 
   /** 查询租户指定桶对应的不可变 EXPIRE 核销流水真实过期点数（显式 tenantId 过滤） */
   findExpiredBucketLedgerPoints(
@@ -269,6 +268,18 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
 
     async listExpiredBucketsBySourcePlatform(filter) {
       return store.withAdminTx((tx) => store.listExpiredBucketsBySourcePlatform(tx, filter));
+    },
+
+    async countExpiredBucketsBySourceAfterPlatform(filter) {
+      return store.withAdminTx((tx) => store.countExpiredBucketsBySourceAfterPlatform(tx, filter));
+    },
+
+    async readPlatformNowText() {
+      return store.withAdminTx((tx) => store.readPlatformNowText(tx));
+    },
+
+    async readCarryoverWindowStart(freezeAt) {
+      return store.withAdminTx((tx) => store.readCarryoverWindowStart(tx, freezeAt));
     },
 
     async findExpiredBucketLedgerPoints(tenantId, bucketIds) {

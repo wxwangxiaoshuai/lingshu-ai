@@ -24,28 +24,32 @@ import type {
  */
 
 /** 1. 租户积分账户主表（1:1 租户，兼任 FOR UPDATE 行锁锚点与 Redis 单调版本源） */
-export const creditAccounts = pgTable('credit_accounts', {
-  /** 所属租户 ID（自然主键，行锁锚点与 RLS 隔离键） */
-  tenantId: text('tenant_id').primaryKey(),
-  /** 账户状态：ACTIVE-正常, FROZEN-风控冻结（仅拦截新 hold/consumeDirect） */
-  status: text('status').$type<CreditAccountStatus>().notNull().default('ACTIVE'),
-  /** ACTIVE 状态积分桶剩余点数汇总快照 */
-  totalRemainingPoints: bigint('total_remaining_points', { mode: 'number' }).notNull().default(0),
-  /** HELD 状态在途预冻结点数汇总快照 */
-  heldPoints: bigint('held_points', { mode: 'number' }).notNull().default(0),
-  /** 当前应急透支负债点数（>= 0，后续正向入账自动优先还债） */
-  overdraftPoints: bigint('overdraft_points', { mode: 'number' }).notNull().default(0),
-  /** 单调递增版本号（每次实质写变更 +1，驱动 Redis syncAvailable 版本守卫） */
-  version: bigint('version', { mode: 'number' }).notNull().default(0),
-  /** 风控冻结原因说明 */
-  frozenReason: text('frozen_reason'),
-  /** 风控冻结时间（UTC） */
-  frozenAt: timestamp('frozen_at', { withTimezone: true }),
-  /** 创建时间（UTC） */
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  /** 更新时间（UTC） */
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const creditAccounts = pgTable(
+  'credit_accounts',
+  {
+    /** 所属租户 ID（自然主键，行锁锚点与 RLS 隔离键） */
+    tenantId: text('tenant_id').primaryKey(),
+    /** 账户状态：ACTIVE-正常, FROZEN-风控冻结（仅拦截新 hold/consumeDirect） */
+    status: text('status').$type<CreditAccountStatus>().notNull().default('ACTIVE'),
+    /** ACTIVE 状态积分桶剩余点数汇总快照 */
+    totalRemainingPoints: bigint('total_remaining_points', { mode: 'number' }).notNull().default(0),
+    /** HELD 状态在途预冻结点数汇总快照 */
+    heldPoints: bigint('held_points', { mode: 'number' }).notNull().default(0),
+    /** 当前应急透支负债点数（>= 0，后续正向入账自动优先还债） */
+    overdraftPoints: bigint('overdraft_points', { mode: 'number' }).notNull().default(0),
+    /** 单调递增版本号（每次实质写变更 +1，驱动 Redis syncAvailable 版本守卫） */
+    version: bigint('version', { mode: 'number' }).notNull().default(0),
+    /** 风控冻结原因说明 */
+    frozenReason: text('frozen_reason'),
+    /** 风控冻结时间（UTC） */
+    frozenAt: timestamp('frozen_at', { withTimezone: true }),
+    /** 创建时间（UTC） */
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 更新时间（UTC） */
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_credit_accounts_created_tenant').on(t.createdAt, t.tenantId)],
+);
 
 /** 2. 属性驱动积分桶表（彻底业务无关，按 PRIORITY_THEN_FEFO 跨桶扣减） */
 export const creditBuckets = pgTable(

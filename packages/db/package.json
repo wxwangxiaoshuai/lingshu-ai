@@ -27,6 +27,7 @@
     "pg": "^8.14.1"
   },
   "devDependencies": {
+    "@lingshu/redis": "workspace:*",
     "@types/pg": "^8.11.11"
   }
 }
