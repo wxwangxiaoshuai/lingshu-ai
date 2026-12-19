@@ -39,6 +39,8 @@ export interface TenantContext {
 
 /** Redis Key 命名空间强制构造器：杜绝跨租户缓存串数 */
 export const RedisKeys = {
+  leaseRevision(pool: string, member: string): string { return pool + ':revision:' + member; },
+  leaseOwners(pool: string): string { return pool + ':owners'; },
   tenant(tenantId: TenantId, module: string, key: string): string {
     return `ls:${tenantId}:${module}:${key}`;
   },

@@ -11,7 +11,7 @@ import {
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
-import type { JobHandler } from '@lingshu/redis';
+import { buildStableDeliveryId, type JobHandler } from '@lingshu/redis';
 import {
   ASYNC_WORKLOAD_JOB_NAMES,
   IdFactory,
@@ -70,6 +70,7 @@ export function createProactiveRoutineSweepHandler(deps: ProactiveSweepHandlerDe
             traceId: ctx.envelope.traceId ?? IdFactory.trace(),
             tenantId: row.tenantId,
             idempotencyKey: jobId,
+            deliveryId: buildStableDeliveryId(row.tenantId, 'proactive.execute', jobId),
             triggerSource: 'schedule',
             payload: {
               tenantId: row.tenantId,

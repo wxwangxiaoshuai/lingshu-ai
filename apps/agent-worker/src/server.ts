@@ -32,7 +32,7 @@ import {
   createModelRuntime,
 } from '@lingshu/model-runtime';
 import { createBullMqQueueRegistry, createRedisClient, createRedisLock } from '@lingshu/redis';
-import { ASYNC_WORKLOAD_JOB_NAMES, createLogger, JOB_QUEUES } from '@lingshu/shared';
+import { ASYNC_WORKLOAD_JOB_NAMES, buildFreshDeliveryId, createLogger, JOB_QUEUES } from '@lingshu/shared';
 import { loadAgentWorkerEnv } from './config/env.js';
 import { buildAgentWorkerApp } from './worker-app.js';
 
@@ -116,7 +116,8 @@ async function main(): Promise<void> {
           {
             traceId: input.traceId,
             tenantId: input.tenantId,
-            idempotencyKey: `poll:${input.jobId}:${Date.now()}`,
+            idempotencyKey: `poll:${input.jobId}`,
+            deliveryId: buildFreshDeliveryId(),
             triggerSource: 'event',
             payload: { jobId: input.jobId },
           },

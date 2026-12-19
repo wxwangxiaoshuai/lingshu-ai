@@ -15,7 +15,11 @@ import {
   type Logger,
   type TenantContext,
 } from '@lingshu/shared';
-import { creditRepository, kbDocumentRepository, kbRepository, withPlatformAdminTransaction, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import { creditRepository, kbDocumentRepository, kbReplayRepository, kbRepository, withPlatformAdminTransaction, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import { createRedisLock, type DistributedLockPort, type LockHandle } from '@lingshu/redis';
+import type { JobEnvelope } from '@lingshu/shared';
+import { missingReplayInput, replayConflictsWithPayload } from './kb-replay-payload.js';
+import { resolveKbIngestHold } from './kb-ingest-hold.js';
 import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
 import type { AggregatedSubCallBreakdownItem, MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import type { ModelRuntimeClient, ModerationItem, SubCallBillingContext } from '@lingshu/model-runtime';
@@ -35,7 +39,7 @@ import {
   getPdfPageCount,
   probePdfPages,
 } from '../ingest/pdf-router.js';
-import { acquireKbIngestSlot } from './kb-ingest-concurrency.js';
+import { assertKbIngestLease, acquireKbIngestSlot, KbIngestConcurrencyLimitedError } from './kb-ingest-concurrency.js';
 
 export interface KbIngestPipelineDeps {
   readonly db: LingShuDb;
@@ -46,6 +50,7 @@ export interface KbIngestPipelineDeps {
   readonly fileQueryPort: FileQueryPort;
   readonly tokenizer: TokenizerPort;
   readonly logger: Logger;
+  readonly redisLock?: DistributedLockPort;
   /** 可选自定义文件字节下载器（测试或内网场景注入；默认经 fileQueryPort 签发 URL 拉取） */
   readonly downloadFileBuffer?: (
     ctx: TenantContext,
@@ -544,16 +549,52 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
 
   return {
     resettleReadyHolds,
-    async executeIngestJob(ctx: TenantContext, payload: KbIngestJobPayload): Promise<void> {
-      const isPlatform = ctx.tenantId === PLATFORM_TENANT_ID;
-      const slot = isPlatform
-        ? { limit: 10, release: async () => undefined }
-        : await acquireKbIngestSlot(deps.redis, ctx, `${payload.documentId}:v${payload.targetVersion}`);
+    async executeIngestJob(
+      ctx: TenantContext,
+      incoming: KbIngestJobPayload,
+      exec?: { readonly envelope?: JobEnvelope<unknown>; readonly jobId?: string },
+    ): Promise<void> {
+      let payload = incoming;
+      if (payload.tenantId !== ctx.tenantId) {
+        throw AppError.of({
+          code: 'JOB_TENANT_MISMATCH',
+          httpStatus: 409,
+          message: '任务信封租户与载荷租户不一致',
+          retryable: false,
+        });
+      }
+      if (exec?.envelope && payload.tenantId !== exec.envelope.tenantId) {
+        throw AppError.of({
+          code: 'JOB_TENANT_MISMATCH',
+          httpStatus: 409,
+          message: '任务信封租户与载荷租户不一致',
+          retryable: false,
+        });
+      }
 
+      const isPlatform = ctx.tenantId === PLATFORM_TENANT_ID;
+      const redisLock = deps.redisLock ?? createRedisLock(deps.redis, deps.logger);
+      const versionLock = await redisLock.acquire({
+        target: {
+          scope: 'tenant',
+          tenantId: ctx.tenantId,
+          resource: `kb:ingest:${payload.documentId}:v${payload.targetVersion}`,
+        },
+        ttlMs: 600_000,
+        maxDurationMs: 7_200_000,
+        autoRenew: true,
+      });
+      if (!versionLock) throw new KbIngestConcurrencyLimitedError(ctx.tenantId, 0);
+
+      const jobId = exec?.jobId ?? `${payload.documentId}:v${payload.targetVersion}`;
+      const deliveryId = exec?.envelope?.deliveryId ?? `dlv_direct_${payload.documentId}_${payload.targetVersion}`;
+      let slot: { limit: number; release: () => Promise<void> } = { limit: 10, release: async () => undefined };
       const breakdown: AggregatedSubCallBreakdownItem[] = [];
       let holdId: HoldId | null = null;
       let renewTimer: ReturnType<typeof setInterval> | null = null;
       let published = false;
+
+      const assertLease = (lock: LockHandle) => assertKbIngestLease(lock);
 
       try {
         const { kb, doc } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => ({
@@ -563,18 +604,62 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         // AC-30 / AC-49：文档已删除或目标版本已被同版/新版覆盖，直接幂等退出，绝不复活或重复计费
         if (!kb || !doc || doc.activeVersion >= payload.targetVersion) return;
 
+        slot = isPlatform
+          ? { limit: 10, release: async () => undefined }
+          : await acquireKbIngestSlot(deps.redis, ctx, jobId);
+
+        const replay = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbReplayRepository.findByDocumentVersion(tx, ctx.tenantId, payload.documentId, payload.targetVersion),
+        );
+        if (replay && replayConflictsWithPayload(payload, replay)) {
+          throw AppError.conflict('同一文档版本对应了不同的入库原文', 'JOB_DELIVERY_CONFLICT');
+        }
+        const hydrated: KbIngestJobPayload = replay
+          ? {
+              ...payload,
+              plainText: replay.plainText ?? payload.plainText,
+              qaItems: (Array.isArray(replay.qaItemsJson) ? replay.qaItemsJson : payload.qaItems) as KbIngestJobPayload['qaItems'],
+              forceOcr: replay.forceOcr ?? payload.forceOcr,
+              imageParseMode: (replay.imageParseMode ?? payload.imageParseMode) as KbIngestJobPayload['imageParseMode'],
+            }
+          : payload;
+        const fileMissing =
+          (hydrated.sourceType === 'FILE' || hydrated.sourceType === 'IMAGE') && !hydrated.storageFileId;
+        const textMissing =
+          (hydrated.sourceType === 'PLAIN_TEXT' || hydrated.sourceType === 'QA_SET') &&
+          (!replay || missingReplayInput(hydrated, replay));
+        if (textMissing || fileMissing) {
+          await assertLease(versionLock);
+          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
+              status: 'FAILED',
+              errorCode: 'KB_DOCUMENT_SOURCE_MISSING',
+              errorMessage: '找不到该版本提交时的原文',
+            }),
+          );
+          deps.logger.warn(
+            { traceId: ctx.traceId, tenantId: ctx.tenantId, documentId: payload.documentId, targetVersion: payload.targetVersion },
+            '知识库入库缺少该版本可重放输入，已在冻结积分前失败',
+          );
+          return;
+        }
+        payload = hydrated;
+
         const loadedFile = payload.storageFileId ? await loadFileBuffer(ctx, payload.storageFileId) : undefined;
         const estimatedPages = await estimatePages(ctx, payload, loadedFile);
 
         if (!isPlatform) {
-          const hold = await deps.meteringService.estimateAndHold(ctx, {
-            meterKey: 'kb.ingest',
-            idempotencyKey: `kb_ingest:${payload.documentId}:v${payload.targetVersion}`,
-            estimatedUsage: { mode: 'FLAT_UNIT', quantity: estimatedPages },
-            ttlSeconds: 300,
-            bizRefId: payload.documentId,
+          const hold = await resolveKbIngestHold({
+            db: deps.db,
+            meteringService: deps.meteringService,
+            ctx,
+            latest: doc,
+            targetVersion: payload.targetVersion,
+            deliveryId,
+            estimatedPages,
           });
           holdId = hold.holdId;
+          await assertLease(versionLock);
           await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
             kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { activeHoldId: hold.holdId }),
           );
@@ -590,6 +675,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           : undefined;
 
         // 1) 解析与防碎片化切片
+        await assertLease(versionLock);
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
             status: 'PARSING',
@@ -607,6 +693,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         });
 
         // 2) 多模态安全审核（Fail-Close）
+        await assertLease(versionLock);
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { status: 'MODERATION' }),
         );
@@ -619,6 +706,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           breakdown,
         });
         if (!mod.passed) {
+          await assertLease(versionLock);
           await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
             kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
               status: 'REJECTED_UNSAFE',
@@ -634,6 +722,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         }
 
         // 3) 批量向量化
+        await assertLease(versionLock);
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { status: 'EMBEDDING' }),
         );
@@ -698,9 +787,11 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           batch.forEach((c, idx) => {
             if (embRes.vectors[idx]) vectorsByChildId.set(c.id, embRes.vectors[idx]!);
           });
+          await assertLease(versionLock);
         }
 
         // 4) 单事务锁定知识库行，校验并发切换/删除/版本覆盖后原子发布，保留 activeHoldId 供独立结算解耦（AC-28/29/49）
+        await assertLease(versionLock);
         const didPublish = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const currentKb = await kbRepository.findByIdForUpdate(tx, ctx.tenantId, payload.kbId);
           const currentDoc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, payload.documentId);
@@ -823,6 +914,11 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         });
 
         if (!didPublish) {
+          const current = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            kbDocumentRepository.findDocumentById(tx, ctx.tenantId, payload.documentId),
+          );
+          if (current && current.activeVersion >= payload.targetVersion) return;
+          await assertLease(versionLock);
           if (holdId) {
             await deps.meteringService
               .releaseHold(ctx, { holdId, failureReason: 'KB_INGEST_SUPERSEDED_OR_DELETED' })
@@ -848,6 +944,12 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         }
       } catch (err) {
         if (published) throw err;
+        if (err instanceof KbIngestConcurrencyLimitedError) throw err;
+        const current = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          kbDocumentRepository.findDocumentById(tx, ctx.tenantId, payload.documentId),
+        ).catch(() => null);
+        if (current && current.activeVersion >= payload.targetVersion) throw err;
+        await assertLease(versionLock).catch(() => { throw err; });
         const described = describeKbIngestFailure(err);
         const errorCode = described.errorCode;
         const errorMessage = described.errorMessage;
@@ -869,6 +971,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
       } finally {
         if (renewTimer) clearInterval(renewTimer);
         await slot.release();
+        await versionLock.release();
       }
     },
   };

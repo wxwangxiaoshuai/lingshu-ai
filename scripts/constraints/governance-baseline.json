@@ -39,7 +39,6 @@
   "apps/api/test/order-center.http.test.ts|S2|timeoutSweepJob|createInMemoryOrderStore": 1,
   "apps/api/test/tenant-store-team.http.test.ts|S2|memState|createInMemoryDatabaseState": 4,
   "apps/api/test/tenant-store-team.http.test.ts|S2|authStore|createInMemoryAuthDataStore": 1,
-  "apps/job-worker/src/handlers/kb-handlers.ts|Q2|createKbWorkerHandlers|delay": 2,
   "packages/core-domains/src/credit/credit-spend-guard.ts|T3|asTenantTx|TenantTx:tx": 1,
   "packages/core-domains/src/credit/credit.store.ts|T3|asPg|TenantTx:tx": 1,
   "packages/core-domains/src/credit/credit.store.ts|T3|asPlatformPg|PlatformTx:tx": 1,

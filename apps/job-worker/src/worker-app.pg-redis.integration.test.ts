@@ -221,6 +221,7 @@ describe('apps/job-worker 真 PG+Redis 端到端集成测试', () => {
         traceId: IdFactory.trace(),
         tenantId: 'SYSTEM',
         idempotencyKey: `slow_${IdFactory.trace()}`,
+        deliveryId: `dlv_slow_${IdFactory.trace()}`,
         triggerSource: 'manual',
         payload: {},
       },

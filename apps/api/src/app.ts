@@ -37,6 +37,7 @@ import {
   ASYNC_WORKLOAD_JOB_NAMES,
   ApiResult,
   JOB_QUEUES,
+  buildFreshDeliveryId,
   RedisKeys,
   createLogger,
   createOtelGenAiTracer,
@@ -886,7 +887,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
                 {
                   traceId: input.traceId,
                   tenantId: input.tenantId,
-                  idempotencyKey: `poll:${input.jobId}:${Date.now()}`,
+                  idempotencyKey: `poll:${input.jobId}`,
+                  deliveryId: buildFreshDeliveryId(),
                   triggerSource: 'event',
                   payload: { jobId: input.jobId },
                 },

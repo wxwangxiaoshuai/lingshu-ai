@@ -4,6 +4,7 @@ import {
   ASYNC_WORKLOAD_JOB_NAMES,
   IdFactory,
   JOB_QUEUES,
+  buildFreshDeliveryId,
   PLATFORM_TENANT_ID,
   SYSTEM_ROUTING_PROFILE_KEYS,
   type JobQueuePort,
@@ -20,6 +21,7 @@ import {
   type TraceId,
   type UserId,
 } from '@lingshu/shared';
+import { buildStableDeliveryId } from '@lingshu/redis';
 import {
   auditRepository,
   kbDocumentRepository,
@@ -30,7 +32,8 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
-import { acquireKbIngestSlot, type KbIngestSlotLease } from './kb-ingest-concurrency.js';
+import { createRedisLock } from '@lingshu/redis';
+import { assertKbIngestLease, acquireKbIngestSlot, KbIngestConcurrencyLimitedError, type KbIngestSlotLease } from './kb-ingest-concurrency.js';
 import { switchReadyKbIndex } from './kb-reindex-switch.js';
 
 export interface KbReindexServiceDeps {
@@ -69,7 +72,8 @@ async function enqueueRetiredIndexCleanup(
   await jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, {
     traceId,
     tenantId,
-    idempotencyKey: `kb_cleanup_idx:${kbId}:below_${targetIndexVersion}`,
+    idempotencyKey: `kb.cleanup.idx:${kbId}:below_${targetIndexVersion}`,
+    deliveryId: buildFreshDeliveryId(),
     triggerSource: 'event',
     payload,
   });
@@ -153,7 +157,8 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
       await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_REINDEX, {
         traceId: input.traceId,
         tenantId: targetTenantId,
-        idempotencyKey: `kb_reindex:${job.id}`,
+        idempotencyKey: `kb.reindex:${job.id}`,
+        deliveryId: buildStableDeliveryId(targetTenantId, 'kb.reindex', `kb.reindex:${job.id}`),
         triggerSource: 'manual',
         triggeredBy: input.actorId,
         payload,
@@ -176,31 +181,49 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
     async executeReindexJob(
       traceId: TraceId,
       payload: KbReindexJobPayload,
-      options?: { entitlements?: TenantContext['entitlements'] },
+      options?: { entitlements?: TenantContext['entitlements']; jobId?: string },
     ): Promise<void> {
       const { tenantId, kbId, reindexJobId } = payload;
-      const job = await withTenantTransaction(deps.db, tenantId, (tx) =>
+      let job = await withTenantTransaction(deps.db, tenantId, (tx) =>
         kbRepository.findReindexJobById(tx, tenantId, reindexJobId),
       );
-      if (!job || job.kbId !== kbId || job.status === 'FAILED') return;
+      if (!job || job.kbId !== kbId) return;
+      // 失败后再投必须先恢复可执行态，禁止把 FAILED 当成空成功
+      if (job.status === 'FAILED') {
+        const recovered = await withTenantTransaction(deps.db, tenantId, (tx) =>
+          kbRepository.recoverFailedReindexJob(tx, tenantId, reindexJobId),
+        );
+        if (!recovered) return;
+        job = recovered;
+      }
       const enqueueCleanup = () => enqueueRetiredIndexCleanup(deps.jobQueue, traceId, payload, job.targetIndexVersion);
       // 切换已经提交时，重试只补投清理，无需重新获取向量化配额。
       if (job.status === 'COMPLETED') return enqueueCleanup();
 
+      const redisLock = createRedisLock(deps.redis, deps.logger);
+      const reindexLock = await redisLock.acquire({
+        target: { scope: 'tenant', tenantId, resource: `kb:reindex:${reindexJobId}` },
+        ttlMs: 600_000,
+        maxDurationMs: 7_200_000,
+        autoRenew: true,
+      });
+      if (!reindexLock) throw new KbIngestConcurrencyLimitedError(tenantId, 0);
+
       // 租户级 Re-index 纳入 kb_ingest 并发池，防止大库重建挤占租户正常入库资源（FR-09 / FR-13）
       let lease: KbIngestSlotLease | undefined;
-      if (tenantId !== PLATFORM_TENANT_ID) {
-        const slotCtx: TenantContext = {
-          traceId,
-          tenantId,
-          userId: job.triggeredBy as UserId,
-          role: 'platform_admin',
-          entitlements: options?.entitlements,
-        };
-        lease = await acquireKbIngestSlot(deps.redis, slotCtx, `kb_reindex:${reindexJobId}`);
-      }
-
+      const checkLease = () => assertKbIngestLease(reindexLock);
       try {
+        if (tenantId !== PLATFORM_TENANT_ID) {
+          const slotCtx: TenantContext = {
+            traceId,
+            tenantId,
+            userId: job.triggeredBy as UserId,
+            role: 'platform_admin',
+            entitlements: options?.entitlements,
+          };
+          lease = await acquireKbIngestSlot(deps.redis, slotCtx, options?.jobId ?? `kb_reindex:${reindexJobId}`);
+        }
+        await checkLease();
         await withTenantTransaction(deps.db, tenantId, (tx) =>
           kbRepository.updateReindexJob(tx, tenantId, reindexJobId, {
             status: 'RUNNING',
@@ -225,6 +248,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
             );
             if (batch.length === 0) break;
 
+            await checkLease();
             const embRes = await deps.modelRuntime.embedding.embedBatch(embedCtx, {
               target: resolveReindexEmbeddingTarget(job.targetModelKey),
               idempotencyKey: `kb_reindex:${reindexJobId}:batch:${processed}:${batch[0]!.id}`,
@@ -232,6 +256,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
               dimensions: job.targetDimensions,
             });
 
+            await checkLease();
             await withTenantTransaction(deps.db, tenantId, async (tx) => {
               await kbDocumentRepository.insertChunkVectors(
                 tx,
@@ -262,6 +287,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
         // 2) 收尾 catch-up 与 FOR UPDATE 原子翻切（最多 2 轮差集补扫防并发入库遗漏）
         let switched = false;
         for (let round = 0; round < 3; round++) {
+          await checkLease();
           const needsMore = await switchReadyKbIndex(deps.db, payload, job, processed);
 
           if (!needsMore) {
@@ -275,6 +301,8 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
           throw AppError.internal('Re-index 收尾并发增量持续涌入，请稍后重试');
         }
       } catch (err) {
+        if (err instanceof KbIngestConcurrencyLimitedError) throw err;
+        await checkLease().catch(() => { throw err; });
         const msg = err instanceof Error ? err.message.slice(0, 240) : '向量重建失败';
         await withTenantTransaction(deps.db, tenantId, (tx) =>
           kbRepository.updateReindexJob(tx, tenantId, reindexJobId, {
@@ -287,6 +315,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
         throw err;
       } finally {
         await lease?.release();
+        await reindexLock.release();
       }
       // 清理投递失败由队列重试，已提交的切换状态继续作为补投依据。
       await enqueueCleanup();

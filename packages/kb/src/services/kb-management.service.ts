@@ -4,6 +4,8 @@ import {
   ASYNC_WORKLOAD_JOB_NAMES,
   IdFactory,
   JOB_QUEUES,
+  buildFreshDeliveryId,
+  buildKbIngestBusinessKey,
   KB_CONSTANTS,
   KB_FILE_SCENES,
   PLATFORM_TENANT_ID,
@@ -39,6 +41,7 @@ import {
   agentPresetRepository,
   auditRepository,
   kbDocumentRepository,
+  kbReplayRepository,
   kbRepository,
   tenantAgentBindingRepository,
   tenantRepository,
@@ -54,6 +57,8 @@ import type { AggregatedSubCallBreakdownItem, MeteringService } from '@lingshu/c
 import type { ModelRuntimeClient, SubCallBillingContext } from '@lingshu/model-runtime';
 import type { TokenizerPort } from '../tokenizer/jieba.tokenizer.js';
 import { splitTextIntoChildren } from '../ingest/chunker.js';
+import { buildStableDeliveryId } from '@lingshu/redis';
+import { loadReplayableIngestPayload } from './kb-replay-payload.js';
 
 export interface KbManagementServiceDeps {
   readonly db: LingShuDb;
@@ -188,14 +193,55 @@ async function resolveConfirmedKbUploadFile(
 }
 
 export function createKbManagementService(deps: KbManagementServiceDeps) {
-  async function enqueueIngest(ctx: TenantContext, payload: KbIngestJobPayload, idempotencyKey: string): Promise<void> {
+  async function enqueueIngest(
+    ctx: TenantContext,
+    payload: KbIngestJobPayload,
+    opts: { readonly delivery: 'stable' | 'fresh' },
+  ): Promise<void> {
+    const replayable = await loadReplayableIngestPayload(
+      deps.db,
+      ctx.tenantId,
+      payload.documentId,
+      payload.targetVersion,
+    );
+    const businessKey = buildKbIngestBusinessKey(payload.documentId, payload.targetVersion);
+    const deliveryId =
+      opts.delivery === 'stable'
+        ? buildStableDeliveryId(ctx.tenantId, 'kb.ingest', businessKey)
+        : buildFreshDeliveryId();
     await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, {
       traceId: ctx.traceId,
       tenantId: ctx.tenantId,
-      idempotencyKey,
+      idempotencyKey: businessKey,
+      deliveryId,
       triggerSource: 'event',
       triggeredBy: ctx.userId,
-      payload,
+      payload: replayable,
+    });
+  }
+
+  async function persistReplayInput(
+    tx: Parameters<typeof kbReplayRepository.upsert>[0],
+    tenantId: TenantContext['tenantId'],
+    input: {
+      readonly documentId: KbDocumentId;
+      readonly targetVersion: number;
+      readonly sourceType: KbIngestJobPayload['sourceType'];
+      readonly plainText?: string;
+      readonly qaItems?: KbIngestJobPayload['qaItems'];
+      readonly forceOcr?: boolean;
+      readonly imageParseMode?: string;
+    },
+  ): Promise<void> {
+    await kbReplayRepository.upsert(tx, tenantId, {
+      id: `kbri_${IdFactory.trace().slice(4)}`,
+      documentId: input.documentId,
+      targetVersion: input.targetVersion,
+      sourceType: input.sourceType,
+      plainText: input.plainText ?? null,
+      qaItemsJson: (input.qaItems ?? null) as readonly Record<string, unknown>[] | null,
+      forceOcr: input.forceOcr ?? null,
+      imageParseMode: input.imageParseMode ?? null,
     });
   }
 
@@ -337,7 +383,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, {
         traceId: ctx.traceId,
         tenantId: ctx.tenantId,
-        idempotencyKey: `kb_cleanup_kb:${kbId}`,
+        idempotencyKey: `kb.cleanup:${kbId}`,
+        deliveryId: buildFreshDeliveryId(),
         triggerSource: 'event',
         triggeredBy: ctx.userId,
         payload: cleanupPayload,
@@ -475,8 +522,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         );
       }
 
-      const doc = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        kbDocumentRepository.createDocument(tx, ctx.tenantId, {
+      const doc = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const created = await kbDocumentRepository.createDocument(tx, ctx.tenantId, {
           id: IdFactory.kbDocument(),
           kbId,
           title: body.title,
@@ -491,8 +538,17 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null,
           expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
           createdBy: ctx.userId,
-        }),
-      );
+        });
+        await persistReplayInput(tx, ctx.tenantId, {
+          documentId: created.id as KbDocumentId,
+          targetVersion: 1,
+          sourceType: effectiveSourceType,
+          plainText: body.plainText,
+          forceOcr: body.forceOcr,
+          imageParseMode: body.imageParseMode,
+        });
+        return created;
+      });
 
       await enqueueIngest(
         ctx,
@@ -502,12 +558,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           documentId: doc.id as KbDocumentId,
           targetVersion: 1,
           sourceType: effectiveSourceType,
-          storageFileId: body.storageFileId,
-          plainText: body.plainText,
-          forceOcr: body.forceOcr,
-          imageParseMode: body.imageParseMode,
         },
-        body.idempotencyKey ?? `kb_doc:${doc.id}:v1`,
+        { delivery: 'stable' },
       );
 
       return doc;
@@ -543,14 +595,18 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         );
       }
 
+      if (existingDoc.sourceType === 'PLAIN_TEXT' && !body.plainText?.trim()) {
+        throw AppError.validation({ plainText: ['纯文本覆盖必须提供原文'] });
+      }
+
       const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const doc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, docId);
+        const doc = await kbDocumentRepository.lockForOverride(tx, ctx.tenantId, docId);
         if (!doc || doc.kbId !== kbId) {
           throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
         }
         const nextVersion = doc.latestVersion + 1;
         // 覆盖期间 activeVersion 保持旧版不变，确保零停机检索
-        return kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
+        const next = await kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
           ...(body.title ? { title: body.title } : {}),
           ...(body.storageFileId ? { storageFileId: body.storageFileId } : {}),
           ...(verifiedFileInfo
@@ -569,6 +625,15 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           errorCode: null,
           errorMessage: null,
         });
+        await persistReplayInput(tx, ctx.tenantId, {
+          documentId: docId,
+          targetVersion: nextVersion,
+          sourceType: doc.sourceType,
+          plainText: body.plainText,
+          forceOcr: body.forceOcr,
+          imageParseMode: body.imageParseMode,
+        });
+        return next;
       });
 
       await enqueueIngest(
@@ -579,12 +644,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           documentId: docId,
           targetVersion: updated!.latestVersion,
           sourceType: updated!.sourceType,
-          storageFileId: (body.storageFileId ?? updated!.storageFileId ?? undefined) as FileId | undefined,
-          plainText: body.plainText,
-          forceOcr: body.forceOcr,
-          imageParseMode: body.imageParseMode,
         },
-        `kb_doc:${docId}:v${updated!.latestVersion}`,
+        { delivery: 'stable' },
       );
       return updated!;
     },
@@ -601,7 +662,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
         if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
         assertCanWriteKb(ctx, kb);
-        return kbDocumentRepository.createDocument(tx, ctx.tenantId, {
+        const created = await kbDocumentRepository.createDocument(tx, ctx.tenantId, {
           id: IdFactory.kbDocument(),
           kbId,
           title: body.title ?? `结构化 Q&A（${body.items.length} 条）`,
@@ -609,6 +670,13 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           sourceChannel: body.sourceChannel,
           createdBy: ctx.userId,
         });
+        await persistReplayInput(tx, ctx.tenantId, {
+          documentId: created.id as KbDocumentId,
+          targetVersion: 1,
+          sourceType: 'QA_SET',
+          qaItems: body.items,
+        });
+        return created;
       });
 
       await enqueueIngest(
@@ -619,9 +687,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           documentId: doc.id as KbDocumentId,
           targetVersion: 1,
           sourceType: 'QA_SET',
-          qaItems: body.items,
         },
-        body.idempotencyKey ?? `kb_qa:${doc.id}:v1`,
+        { delivery: 'stable' },
       );
       return doc;
     },
@@ -679,13 +746,14 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         if (existing.status !== 'FAILED') {
           throw AppError.conflict('仅 FAILED 状态的文档支持手动重跑', 'RESOURCE_CONFLICT');
         }
-        return kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
-          status: 'QUEUED',
-          errorCode: null,
-          errorMessage: null,
-        });
+        return existing;
       });
 
+      await loadReplayableIngestPayload(deps.db, ctx.tenantId, docId, doc!.latestVersion);
+      const queued = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbDocumentRepository.retryFailedVersion(tx, ctx.tenantId, docId, doc!.latestVersion),
+      );
+      if (!queued) throw AppError.conflict('文档状态已变化，请刷新后重试', 'RESOURCE_CONFLICT');
       await enqueueIngest(
         ctx,
         {
@@ -694,11 +762,10 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           documentId: docId,
           targetVersion: doc!.latestVersion,
           sourceType: doc!.sourceType,
-          storageFileId: (doc!.storageFileId ?? undefined) as FileId | undefined,
         },
-        `kb_doc_retry:${docId}:${Date.now()}`,
+        { delivery: 'fresh' },
       );
-      return doc!;
+      return queued;
     },
 
     async getDocumentDownloadUrl(ctx: TenantContext, kbId: KbId, docId: KbDocumentId) {
@@ -1148,7 +1215,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, {
         traceId: actor.traceId,
         tenantId: PLATFORM_TENANT_ID,
-        idempotencyKey: `kb_cleanup_platform_kb:${kbId}`,
+        idempotencyKey: `kb.cleanup.platform:${kbId}`,
+        deliveryId: buildFreshDeliveryId(),
         triggerSource: 'event',
         triggeredBy: actor.actorId,
         payload: cleanupPayload,
@@ -1209,11 +1277,6 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         if (existing.status !== 'FAILED') {
           throw AppError.conflict('仅 FAILED 状态文档支持重跑', 'RESOURCE_CONFLICT');
         }
-        const updated = await kbDocumentRepository.updateDocument(tx, tenantId, docId, {
-          status: 'QUEUED',
-          errorCode: null,
-          errorMessage: null,
-        });
         await auditRepository.append(tx, {
           tenantId,
           actorUserId: actor.actorId,
@@ -1222,7 +1285,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           targetId: docId,
           traceId: actor.traceId,
         });
-        return updated!;
+        return existing;
       });
 
       const targetCtx: TenantContext = {
@@ -1231,6 +1294,11 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         userId: actor.actorId,
         role: 'platform_admin',
       };
+      await loadReplayableIngestPayload(deps.db, tenantId, docId, doc.latestVersion);
+      const queued = await withPlatformAdminTransaction(deps.db, (tx) =>
+        kbDocumentRepository.retryFailedVersion(tx, tenantId, docId, doc.latestVersion),
+      );
+      if (!queued) throw AppError.conflict('文档状态已变化，请刷新后重试', 'RESOURCE_CONFLICT');
       await enqueueIngest(
         targetCtx,
         {
@@ -1239,11 +1307,10 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           documentId: docId,
           targetVersion: doc.latestVersion,
           sourceType: doc.sourceType,
-          storageFileId: (doc.storageFileId ?? undefined) as FileId | undefined,
         },
-        `kb_admin_retry:${docId}:${Date.now()}`,
+        { delivery: 'fresh' },
       );
-      return doc;
+      return queued;
     },
   };
 }

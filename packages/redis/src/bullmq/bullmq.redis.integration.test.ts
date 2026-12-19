@@ -45,6 +45,8 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
   let nonRetryableCount = 0;
   let retryableCount = 0;
   let replayTargetSucceed = false;
+  const executedTenants = new Set<string>();
+  let otherJobCount = 0;
 
   const ensureSuiteReady = runSuiteSetupOnce(async () => {
     const probe = createRedisClient({ url: REDIS_URL, purpose: 'general', logger });
@@ -66,7 +68,15 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
         'test.ok',
         async (ctx) => {
           succeedCount += 1;
+          executedTenants.add(String(ctx.envelope.tenantId));
           return { ok: true, traceId: ctx.envelope.traceId };
+        },
+      ],
+      [
+        'test.other',
+        async () => {
+          otherJobCount += 1;
+          return { ok: true };
         },
       ],
       [
@@ -135,22 +145,25 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
     expect(k1).not.toContain(':');
   });
 
-  it('入队强制校验 JobEnvelope 且相同 idempotencyKey 不重复执行', async () => {
+  it('入队强制校验 JobEnvelope 且相同 deliveryId 不重复执行', async () => {
     await expect(
       registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
         traceId: '' as never,
         tenantId: 'SYSTEM',
         idempotencyKey: 'bad_env',
+        deliveryId: 'dlv_bad',
         triggerSource: 'manual',
         payload: {},
       }),
     ).rejects.toThrow();
 
     const key = `idem:${IdFactory.trace()}`;
+    const deliveryId = `dlv_${IdFactory.trace()}`;
     const first = await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
       traceId: IdFactory.trace(),
       tenantId: 'SYSTEM',
       idempotencyKey: key,
+      deliveryId,
       triggerSource: 'manual',
       payload: { v: 1 },
     });
@@ -158,15 +171,129 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
       traceId: IdFactory.trace(),
       tenantId: 'SYSTEM',
       idempotencyKey: key,
+      deliveryId,
       triggerSource: 'manual',
-      payload: { v: 2 },
+      payload: { v: 1 },
     });
     expect(first.jobId).toBe(second.jobId);
+    expect(second.deduplicated).toBe(true);
     expect(first.jobId).not.toContain(':');
+
+    await expect(
+      registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+        traceId: IdFactory.trace(),
+        tenantId: 'SYSTEM',
+        idempotencyKey: key,
+        deliveryId,
+        triggerSource: 'manual',
+        payload: { v: 2 },
+      }),
+    ).rejects.toMatchObject({ code: 'JOB_DELIVERY_CONFLICT' });
 
     await waitFor(() => succeedCount >= 1);
     await new Promise((r) => setTimeout(r, 150));
     expect(succeedCount).toBe(1);
+  });
+
+  it('同一追踪和时间下并发写入仍区分输赢与异参冲突', async () => {
+    for (const value of [1, 2]) {
+      const envelope = {
+        traceId: IdFactory.trace(), enqueuedAt: new Date().toISOString(), tenantId: 'SYSTEM' as const,
+        idempotencyKey: IdFactory.trace(), deliveryId: IdFactory.trace(), triggerSource: 'manual' as const,
+      };
+      const results = await Promise.allSettled([1, value].map((v) =>
+        registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', { ...envelope, payload: { v, optional: undefined } }, { delayMs: 60000 }),
+      ));
+      expect(results).toContainEqual(expect.objectContaining({ value: expect.objectContaining({ deduplicated: false }) }));
+      if (value === 1) {
+        expect(results).toContainEqual(expect.objectContaining({ value: expect.objectContaining({ deduplicated: true }) }));
+      } else {
+        expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: 'JOB_DELIVERY_CONFLICT' } });
+      }
+    }
+  });
+
+  it('AC-01/AC-02/AC-05：同 deliveryId 跨租户与跨任务都执行，129 长度入队前拒绝', async () => {
+    const deliveryId = `dlv_scope_${IdFactory.trace()}`;
+    const businessKey = `same_biz_${IdFactory.trace()}`;
+    const tenantA = IdFactory.tenant();
+    const tenantB = IdFactory.tenant();
+    executedTenants.clear();
+    otherJobCount = 0;
+    await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+      traceId: IdFactory.trace(),
+      tenantId: tenantA,
+      idempotencyKey: businessKey,
+      deliveryId,
+      triggerSource: 'manual',
+      payload: { v: 1 },
+    });
+    await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+      traceId: IdFactory.trace(),
+      tenantId: tenantB,
+      idempotencyKey: businessKey,
+      deliveryId,
+      triggerSource: 'manual',
+      payload: { v: 1 },
+    });
+    await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.other', {
+      traceId: IdFactory.trace(),
+      tenantId: tenantA,
+      idempotencyKey: businessKey,
+      deliveryId,
+      triggerSource: 'manual',
+      payload: { v: 1 },
+    });
+    await waitFor(() => executedTenants.has(tenantA) && executedTenants.has(tenantB) && otherJobCount >= 1);
+    expect(executedTenants.has(tenantA)).toBe(true);
+    expect(executedTenants.has(tenantB)).toBe(true);
+    expect(otherJobCount).toBe(1);
+
+    await expect(
+      registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+        traceId: IdFactory.trace(),
+        tenantId: tenantA,
+        idempotencyKey: 'k'.repeat(129),
+        deliveryId: 'd'.repeat(8),
+        triggerSource: 'manual',
+        payload: {},
+      }),
+    ).rejects.toThrow();
+    await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+      traceId: IdFactory.trace(),
+      tenantId: tenantA,
+      idempotencyKey: 'a',
+      deliveryId: 'b',
+      triggerSource: 'manual',
+      payload: { len: 1 },
+    });
+    await registry.enqueue(JOB_QUEUES.SYSTEM_MAINTENANCE, 'test.ok', {
+      traceId: IdFactory.trace(),
+      tenantId: tenantA,
+      idempotencyKey: 'k'.repeat(128),
+      deliveryId: 'd'.repeat(128),
+      triggerSource: 'manual',
+      payload: { len: 128 },
+    });
+  });
+
+  it('AC-20：缺 deliveryId 的坏信封进入 DLQ，不会 skipped', async () => {
+    const queue = registry.getQueue(JOB_QUEUES.SYSTEM_MAINTENANCE);
+    const raw = await queue.add('test.ok', {
+      traceId: IdFactory.trace(),
+      tenantId: 'SYSTEM',
+      idempotencyKey: `legacy_${IdFactory.trace()}`,
+      triggerSource: 'manual',
+      enqueuedAt: new Date().toISOString(),
+      payload: {},
+    });
+    const dlq = registry.getDlqQueue(JOB_DLQ_QUEUES.SYSTEM_MAINTENANCE_DLQ);
+    await waitFor(async () => {
+      const jobs = await dlq.getJobs(['waiting', 'completed', 'failed'], 0, 50, true);
+      return jobs.some((job) => (job.data as { sourceJobId?: string }).sourceJobId === String(raw.id));
+    });
+    const failed = await queue.getJob(String(raw.id));
+    expect(failed).toBeTruthy();
   });
 
   it('AppError(retryable=false) 绝不重试直入 DLQ，且支持单条安全重放', async () => {
@@ -178,6 +305,7 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
         traceId,
         tenantId: 'SYSTEM',
         idempotencyKey: `nr_${traceId}`,
+        deliveryId: `dlv_nr_${traceId}`,
         triggerSource: 'manual',
         payload: { test: true },
       },
@@ -233,6 +361,7 @@ describe('@lingshu/redis BullMQ 适配器与 DLQ 真 Redis 集成测试', () => 
         traceId,
         tenantId: 'SYSTEM',
         idempotencyKey: `rt_${traceId}`,
+        deliveryId: `dlv_rt_${traceId}`,
         triggerSource: 'manual',
         payload: {},
       },

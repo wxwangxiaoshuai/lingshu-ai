@@ -8,6 +8,7 @@ export * from './search/rrf-fusion.js';
 export * from './services/kb-asset.service.js';
 export * from './services/kb-ingest-concurrency.js';
 export * from './services/kb-ingest.pipeline.js';
+export * from './services/kb-replay-payload.js';
 export * from './services/kb-management.service.js';
 export * from './services/kb-reindex.service.js';
 export * from './services/kb-search.service.js';

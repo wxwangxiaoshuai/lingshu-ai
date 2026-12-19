@@ -3,6 +3,7 @@ import type { JobHandler } from '@lingshu/redis';
 import {
   ASYNC_WORKLOAD_JOB_NAMES,
   JOB_QUEUES,
+  buildFreshDeliveryId,
   type JobQueuePort,
   type ProactiveRoutineId,
   type TenantId,
@@ -34,14 +35,14 @@ export function createProactiveRoutineExecuteHandler(
     });
 
     if (res.mode === 'CONCURRENCY_REQUEUE') {
-      const retryKey = `${ctx.envelope.idempotencyKey}_requeue_${Date.now()}`;
       await deps.queuePort.enqueue(
         JOB_QUEUES.ASYNC_WORKLOAD,
         ASYNC_WORKLOAD_JOB_NAMES.PROACTIVE_ROUTINE_EXECUTE,
         {
           traceId: ctx.envelope.traceId,
-          tenantId: raw.tenantId,
-          idempotencyKey: retryKey,
+          tenantId: ctx.envelope.tenantId,
+          idempotencyKey: ctx.envelope.idempotencyKey,
+          deliveryId: buildFreshDeliveryId(),
           triggerSource: 'schedule',
           payload: raw,
         },

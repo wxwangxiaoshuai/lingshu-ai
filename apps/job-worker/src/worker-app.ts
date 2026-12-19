@@ -101,6 +101,7 @@ import {
 } from '@lingshu/redis';
 import {
   ASYNC_WORKLOAD_JOB_NAMES,
+  buildFreshDeliveryId,
   createLogger,
   JOB_QUEUES,
   MAINTENANCE_JOB_DEFINITIONS,
@@ -398,7 +399,8 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           {
             traceId: input.traceId,
             tenantId: input.tenantId,
-            idempotencyKey: `poll:${input.jobId}:${Date.now()}`,
+            idempotencyKey: `poll:${input.jobId}`,
+            deliveryId: buildFreshDeliveryId(),
             triggerSource: 'event',
             payload: { jobId: input.jobId },
           },
@@ -425,6 +427,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   const kbIngestPipeline = createKbIngestPipeline({
     db: dbPool.db,
     redis: redisGeneral.client,
+    redisLock: lock,
     modelRuntime: modelRuntime.client,
     meteringService,
     fileService,

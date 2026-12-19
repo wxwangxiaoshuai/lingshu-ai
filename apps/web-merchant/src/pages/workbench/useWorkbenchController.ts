@@ -39,6 +39,13 @@ import type { UploadedAttachmentItem } from './WorkbenchComposer';
 import type { StreamingAssistantState } from './WorkbenchMessageFeed';
 import { shouldResetWorkbenchOnStoreSwitch } from './workbench-rules';
 import {
+  persistWorkbenchSubmitSnapshot,
+  planWorkbenchRetry,
+  promoteWorkbenchSubmitSnapshot,
+  readWorkbenchSubmitSnapshot,
+  type WorkbenchSubmitSnapshot,
+} from './workbench-submit-snapshot';
+import {
   applyA2uiSurfaceEvent,
   applyAsyncInboxUpdatedEvent,
   applyCardStateEvent,
@@ -128,7 +135,7 @@ export function useWorkbenchController(opts: {
   const subscribedSessionRef = useRef<SessionId | null>(null);
   const lastCommittedSeqRef = useRef<number>(0);
   const activeSessionIdRef = useRef<SessionId | null>(null);
-  const lastSubmittedRef = useRef<{ content: string; fileIds: FileId[]; skillCodes: string[] } | null>(null);
+  const lastSubmittedRef = useRef(new Map<string, WorkbenchSubmitSnapshot>());
 
   const currentDraftKey = activeSession?.id ?? '__new__';
 
@@ -626,6 +633,16 @@ export function useWorkbenchController(opts: {
       readonly attachments?: readonly UploadedAttachmentItem[];
       readonly skillCodes?: readonly string[];
       readonly a2uiAction?: A2UIUserAction;
+      readonly reuseClientRequestId?: string;
+      readonly connectorMode?: 'AUTO' | 'CUSTOM';
+      readonly connectorIds?: readonly ConnectorId[];
+      readonly thinkingMode?: AgentThinkingMode;
+      readonly webSearchMode?: WebSearchMode;
+      readonly attachmentMetas?: readonly {
+        readonly fileId: FileId;
+        readonly declaredDurationSeconds?: number;
+      }[];
+      readonly suppressOptimisticBubble?: boolean;
     }) => {
       const content = (override?.content ?? draft.text).trim();
       const snapshotDraft = draft;
@@ -669,9 +686,44 @@ export function useWorkbenchController(opts: {
       let optimisticSeq: number | null = null;
       setSending(true);
       try {
+        const fileIds = pendingFileIds;
+        const attachmentMetas = override?.attachmentMetas
+          ? [...override.attachmentMetas]
+          : pendingAttachments
+              .filter((a) => a.durationSeconds !== undefined)
+              .map((a) => ({ fileId: a.fileId, declaredDurationSeconds: a.durationSeconds }));
+        const skillCodes = override?.skillCodes
+          ? [...override.skillCodes]
+          : override?.a2uiAction
+            ? []
+            : snapshotDraft.skills.map((s) => s.skillCode);
+        const connectorMode = override?.connectorMode ?? snapshotDraft.connectorMode;
+        const connectorIds = override?.connectorIds ?? snapshotDraft.selectedConnectorIds;
+        const thinkingMode = override?.thinkingMode ?? snapshotDraft.thinkingMode;
+        const webSearchMode = override?.webSearchMode ?? snapshotDraft.webSearchMode;
+        const clientRequestId = override?.reuseClientRequestId ?? makeClientKey('msg');
+        const submitSnapshot: WorkbenchSubmitSnapshot = {
+          clientRequestId,
+          content,
+          fileIds,
+          skillCodes,
+          ...(override?.a2uiAction ? { a2uiAction: override.a2uiAction } : {}),
+          connectorMode,
+          connectorIds: [...connectorIds],
+          thinkingMode,
+          webSearchMode,
+          attachmentMetas,
+          attachments: pendingAttachments,
+        };
+        lastSubmittedRef.current.set(targetSessionId ?? '__new__', submitSnapshot);
+        persistWorkbenchSubmitSnapshot(targetSessionId ?? undefined, submitSnapshot);
+
         if (!targetSessionId) {
           const created = await merchantAgentApi.createSession({});
           targetSessionId = created.id;
+          lastSubmittedRef.current.delete('__new__');
+          lastSubmittedRef.current.set(created.id, submitSnapshot);
+          promoteWorkbenchSubmitSnapshot(created.id);
           activeSessionIdRef.current = created.id;
           onActiveSessionChangeRef.current?.(created.id);
           setActiveSession({
@@ -688,20 +740,9 @@ export function useWorkbenchController(opts: {
           subscribeSession(created.id, 0);
         }
 
-        const fileIds = pendingFileIds;
-        const attachmentMetas = pendingAttachments
-          .filter((a) => a.durationSeconds !== undefined)
-          .map((a) => ({ fileId: a.fileId, declaredDurationSeconds: a.durationSeconds }));
-        const skillCodes = override?.skillCodes
-          ? [...override.skillCodes]
-          : override?.a2uiAction
-            ? []
-            : snapshotDraft.skills.map((s) => s.skillCode);
-        lastSubmittedRef.current = { content, fileIds, skillCodes };
-
         // 仅当无活跃 Turn 时乐观追加用户气泡；存在活跃 Turn 时由排队条承接（避免排队消息提前落入对话流）
         const hasInFlightTurn = Boolean(activeSession?.activeTurn);
-        if (!hasInFlightTurn) {
+        if (!hasInFlightTurn && !override?.suppressOptimisticBubble) {
           optimisticSeq = Date.now();
           const optimisticMsg: ProjectedSessionMessage = {
             seq: optimisticSeq,
@@ -726,7 +767,7 @@ export function useWorkbenchController(opts: {
           setActiveSession((prev) => (prev ? { ...prev, messages: [...prev.messages, optimisticMsg] } : prev));
         }
 
-        if (!override?.a2uiAction && !override?.fileIds && !override?.attachments) {
+        if (!override?.reuseClientRequestId && !override?.a2uiAction && !override?.fileIds && !override?.attachments) {
           draftsRef.current.set(targetSessionId, EMPTY_DRAFT);
           draftsRef.current.set('__new__', EMPTY_DRAFT);
           setDraft(EMPTY_DRAFT);
@@ -737,13 +778,11 @@ export function useWorkbenchController(opts: {
           ...(fileIds.length > 0 ? { fileIds } : {}),
           ...(attachmentMetas.length > 0 ? { attachmentMetas } : {}),
           ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
-          ...(snapshotDraft.connectorMode === 'CUSTOM'
-            ? { selectedConnectorIds: [...snapshotDraft.selectedConnectorIds] }
-            : {}),
+          ...(connectorMode === 'CUSTOM' ? { selectedConnectorIds: [...connectorIds] } : {}),
           ...(override?.a2uiAction ? { a2uiAction: override.a2uiAction } : {}),
-          thinkingMode: snapshotDraft.thinkingMode,
-          webSearchMode: snapshotDraft.webSearchMode,
-          idempotencyKey: makeClientKey('msg'),
+          thinkingMode,
+          webSearchMode,
+          idempotencyKey: clientRequestId,
         });
 
         if (receipt.coalesced) {
@@ -826,7 +865,7 @@ export function useWorkbenchController(opts: {
             reconnectingAttempt: 0,
             errorMessage: displayError,
           });
-          if (optimisticSeq !== null && !override?.a2uiAction && !override?.fileIds) {
+          if (optimisticSeq !== null && !override?.reuseClientRequestId && !override?.a2uiAction && !override?.fileIds) {
             draftsRef.current.set(targetSessionId, snapshotDraft);
             if (activeSessionIdRef.current === targetSessionId) setDraft(snapshotDraft);
           }
@@ -1232,10 +1271,12 @@ export function useWorkbenchController(opts: {
     editQueuedTurn,
     withdrawQueuedTurn,
     retryLast: () => {
-      const failedTurnId = streaming?.turnId;
-      if (failedTurnId && failedTurnId.startsWith('atrn_') && activeSession?.id) {
+      const snap = lastSubmittedRef.current.get(activeSession?.id ?? '__new__')
+        ?? readWorkbenchSubmitSnapshot(activeSession?.id);
+      const plan = planWorkbenchRetry(streaming?.turnId ?? activeSession?.activeTurn?.turnId, snap);
+      if (plan.kind === 'retryTurn' && activeSession?.id) {
         void merchantAgentApi
-          .retryTurn(failedTurnId as AgentTurnId)
+          .retryTurn(plan.turnId as AgentTurnId)
           .then(() => {
             setStreaming((prev) => (prev ? { ...prev, errorMessage: null } : prev));
             subscribeSession(activeSession.id, lastCommittedSeqRef.current);
@@ -1245,13 +1286,21 @@ export function useWorkbenchController(opts: {
           });
         return;
       }
-      if (lastSubmittedRef.current) {
-        void sendMessage({
-          content: lastSubmittedRef.current.content,
-          fileIds: lastSubmittedRef.current.fileIds,
-          skillCodes: lastSubmittedRef.current.skillCodes,
-        });
-      }
+      if (plan.kind !== 'resend') return;
+      void sendMessage({
+        content: plan.snap.content,
+        fileIds: plan.snap.fileIds,
+        skillCodes: plan.snap.skillCodes,
+        attachments: plan.snap.attachments,
+        ...(plan.snap.a2uiAction ? { a2uiAction: plan.snap.a2uiAction } : {}),
+        reuseClientRequestId: plan.snap.clientRequestId,
+        connectorMode: plan.snap.connectorMode,
+        connectorIds: plan.snap.connectorIds,
+        thinkingMode: plan.snap.thinkingMode,
+        webSearchMode: plan.snap.webSearchMode,
+        attachmentMetas: plan.snap.attachmentMetas,
+        suppressOptimisticBubble: true,
+      });
     },
     renameSession: async (id: SessionId, title: string) => {
       const updated = await merchantAgentApi.updateSession(id, { title });

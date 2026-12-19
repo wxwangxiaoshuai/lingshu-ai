@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>统一幂等键与任务身份 · 代码设计</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航"></nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">统一幂等键与任务身份 · 代码设计</h1>
+          <p class="hero-lead">这些片段用来审查身份计算、入队冲突、延迟再投、重放读取和工作台重试。它们是拟议设计，不是已实现代码。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 220" role="img" aria-labelledby="heroTitle">
+              <title id="heroTitle">从业务键到消费端的代码路径</title>
+              <rect x="30" y="70" width="150" height="70" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="105" y="110" text-anchor="middle" fill="var(--doc-text)" font-size="14">身份构造</text>
+              <rect x="245" y="70" width="150" height="70" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="320" y="110" text-anchor="middle" fill="var(--doc-text)" font-size="14">入队比对</text>
+              <rect x="460" y="70" width="150" height="70" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="535" y="110" text-anchor="middle" fill="var(--doc-text)" font-size="14">业务幂等</text>
+              <path d="M180 105 H245" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <path d="M395 105 H460" stroke="var(--doc-brand)" stroke-width="1.5"/>
+            </svg>
+          </div>
+          <figcaption>完整片段以同目录 Markdown 附录为准。</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section id="identity" aria-labelledby="identity-title">
+          <h2 id="identity-title"><span data-icon="code" aria-hidden="true"></span>身份构造</h2>
+          <p>业务键和投递身份都限制在 1 到 128。jobId 使用租户、任务名和投递身份的定长摘要。</p>
+        </section>
+        <section id="enqueue" aria-labelledby="enqueue-title">
+          <h2 id="enqueue-title"><span data-icon="flow" aria-hidden="true"></span>入队比对</h2>
+          <p>同 jobId 且意图相同则去重。业务键或载荷指纹不同则冲突，不覆盖原任务。</p>
+        </section>
+        <section id="replay" aria-labelledby="replay-title">
+          <h2 id="replay-title"><span data-icon="database" aria-hidden="true"></span>重放与重发</h2>
+          <p>知识库重跑和补扫读取该版本原文。Hold 只接管仍冻结的单据。版本锁失权后停止写库。工作台无轮次编号时复用首次请求身份和完整意图。</p>
+        </section>
+        <section id="summary" aria-labelledby="summary-title">
+          <h2 id="summary-title"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>代码附录与主方案一起评审。实现必须以 Markdown 中的不变量为准。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

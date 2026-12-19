@@ -17,6 +17,7 @@ import {
 import type { TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import { agentTurns, type AgentThreadRow, type AgentTurnRow } from '../schema/agent-durable.js';
+import { assertSamePlaceholderIntent, assertSameTurnIntent, isPlaceholderTurn } from './agent-turn-intent.js';
 
 export interface IntakeMessageInput {
   /** 子任务先写父账本，再以同一个标识入队。 */
@@ -53,7 +54,7 @@ function toReceipt(turn: AgentTurnRow, coalesced: boolean): SendMessageReceiptDt
  * 1. 先命中 (tenant_id, thread_id, client_request_id) 唯一索引；
  * 2. COALESCE_NEXT 策略下再扫描同 Thread 最近 20 条 Turn 的 input_segments_json（P2-2 窗口保护）。
  */
-async function findTurnByClientRequestId(
+export async function findTurnByClientRequestId(
   tx: TenantTx,
   tenantId: TenantId,
   threadId: AgentThreadId,
@@ -156,6 +157,31 @@ async function sealQueuedTurnConditional(
   return rows.length > 0;
 }
 
+async function promotePlaceholderTurn(
+  tx: TenantTx,
+  tenantId: TenantId,
+  turn: AgentTurnRow,
+  input: IntakeMessageInput,
+  now: Date,
+): Promise<AgentTurnRow> {
+  const scope = createTenantScope(tx, tenantId);
+  const [updated] = await scope
+    .update(
+      agentTurns,
+      {
+        status: 'QUEUED',
+        errorCode: null,
+        finishedAt: null,
+        executionOptionsJson: input.executionOptions ?? {},
+        scheduledAt: now,
+        updatedAt: now,
+      },
+      eq(agentTurns.id, turn.id),
+    )
+    .returning();
+  return updated ?? turn;
+}
+
 async function getNextQueueOrder(
   tx: TenantTx,
   tenantId: TenantId,
@@ -191,6 +217,13 @@ export async function intakeTurnMessage(
     isCoalesce ? 20 : 0,
   );
   if (existing) {
+    if (isPlaceholderTurn(existing)) {
+      assertSamePlaceholderIntent(existing, input);
+      // 门禁已由调用方放行：把占位提升为真正排队，不新开第二轮。
+      const promoted = await promotePlaceholderTurn(tx, tenantId, existing, input, now);
+      return toReceipt(promoted, false);
+    }
+    assertSameTurnIntent(existing, input);
     return toReceipt(existing, existing.clientRequestId !== input.clientRequestId);
   }
 

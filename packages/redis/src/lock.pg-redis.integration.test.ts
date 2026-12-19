@@ -59,7 +59,7 @@ describe('真实 Redis 分布式锁', () => {
       expect(await stale!.extend(1_000)).toBe(false);
       expect(await stale!.release()).toBe(false);
       expect(await fresh!.extend(1_000)).toBe(true);
-      expect(await redisHandle.client.get(fresh!.key)).toBe(fresh!.token);
+      expect(await redisHandle.client.get(fresh!.key)).toMatch(new RegExp("^"+fresh!.token+"[a-f0-9-]{36}$"));
       expect(await fresh!.release()).toBe(true);
     } finally {
       await run.finish();

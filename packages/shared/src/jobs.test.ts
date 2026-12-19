@@ -36,11 +36,12 @@ describe('@lingshu/shared jobs contracts', () => {
     }
   });
 
-  it('JobEnvelopeSchema 强制校验 traceId / tenantId / idempotencyKey', () => {
+  it('JobEnvelopeSchema 强制校验 traceId / tenantId / idempotencyKey / deliveryId', () => {
     const validSystem = JobEnvelopeSchema.safeParse({
       traceId: IdFactory.trace(),
       tenantId: 'SYSTEM',
       idempotencyKey: 'sweep_20261206',
+      deliveryId: 'dlv_sweep_20261206',
       triggerSource: 'schedule',
       enqueuedAt: new Date().toISOString(),
       payload: {},
@@ -51,6 +52,7 @@ describe('@lingshu/shared jobs contracts', () => {
       traceId: IdFactory.trace(),
       tenantId: IdFactory.tenant(),
       idempotencyKey: 'kb_embed_001',
+      deliveryId: 'dlv_kb_embed_001',
       triggerSource: 'event',
       enqueuedAt: new Date().toISOString(),
       payload: { docId: 'doc_1' },
@@ -61,6 +63,7 @@ describe('@lingshu/shared jobs contracts', () => {
       traceId: IdFactory.trace(),
       tenantId: '',
       idempotencyKey: 'k1',
+      deliveryId: 'dlv_k1',
       triggerSource: 'manual',
       enqueuedAt: new Date().toISOString(),
       payload: {},

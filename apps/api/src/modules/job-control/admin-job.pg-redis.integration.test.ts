@@ -289,6 +289,7 @@ describe('981 管理端 /api/v1/admin/jobs/* 控制面 API 真 PG+Redis 集成�
         traceId: IdFactory.trace(),
         tenantId: 'SYSTEM',
         idempotencyKey: `dlq_case_${i}_${IdFactory.trace()}`,
+        deliveryId: `dlv_dlq_${i}_${IdFactory.trace()}`,
         triggerSource: 'manual',
         payload: { idx: i },
       });

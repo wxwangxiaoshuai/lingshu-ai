@@ -325,6 +325,7 @@ export const JobEnvelopeSchema = z.object({
   traceId: z.string().min(8).max(128),
   tenantId: z.union([z.literal('SYSTEM'), z.string().min(8).max(64)]),
   idempotencyKey: z.string().min(1).max(128),
+  deliveryId: z.string().min(1).max(128),
   triggerSource: JobTriggerSourceSchema,
   triggeredBy: z.string().min(1).max(64).optional(),
   enqueuedAt: z.string().datetime(),
@@ -335,6 +336,7 @@ export interface JobEnvelope<TPayload = Record<string, unknown>> {
   readonly traceId: TraceId;
   readonly tenantId: TenantId | 'SYSTEM';
   readonly idempotencyKey: string;
+  readonly deliveryId: string;
   readonly triggerSource: JobTriggerSource;
   readonly triggeredBy?: string;
   readonly enqueuedAt: string;
@@ -441,7 +443,7 @@ export interface JobQueuePort {
     jobName: string,
     envelope: Omit<JobEnvelope<TPayload>, 'enqueuedAt'> & { readonly enqueuedAt?: string },
     opts?: EnqueueJobOptions,
-  ): Promise<{ readonly jobId: string; readonly queueName: JobQueueName }>;
+  ): Promise<{ readonly jobId: string; readonly queueName: JobQueueName; readonly deduplicated: boolean }>;
 
   upsertScheduler<TPayload>(
     queueName: JobQueueName,

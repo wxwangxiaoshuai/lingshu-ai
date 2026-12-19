@@ -6,6 +6,9 @@ import {
   agentSessionRepository,
   agentThreadRepository,
   agentTurnRepository,
+  assertSamePlaceholderIntent,
+  assertSameTurnIntent,
+  isPlaceholderTurn,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
@@ -35,6 +38,7 @@ import {
   type AgentSessionDto,
   type AgentThinkingMode,
   type AgentThreadId,
+  type AgentTurnId,
   type EffectiveCapabilities,
   type FileId,
   type Logger,
@@ -203,6 +207,82 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         throw AppError.validation({ clientRequestId: ['clientRequestId 不能为空'] });
       }
 
+      const session = await sessionOps.requireWritableSession(ctx, sessionId);
+      const acceptedReplay = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const thread = input.threadId
+          ? await agentThreadRepository.lockByIdForUpdate(tx, ctx.tenantId, input.threadId, sessionId)
+          : await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, ctx.tenantId, {
+              sessionId,
+              agentCode: session.agentCode,
+              presetVersion: session.presetVersion,
+            });
+        if (!thread) return null;
+        const existing = await agentTurnRepository.findTurnByClientRequestId(
+          tx,
+          ctx.tenantId,
+          thread.id as AgentThreadId,
+          clientRequestId,
+          thread.intakePolicyJson.inFlightPolicy === 'COALESCE_NEXT' ? 20 : 0,
+        );
+        if (existing && isPlaceholderTurn(existing)) {
+          assertSamePlaceholderIntent(existing, {
+            clientRequestId,
+            content: input.content,
+            fileIds: input.fileIds ?? [],
+            executionOptions: input.a2uiAction ? { a2uiAction: input.a2uiAction } : {},
+          });
+          return null;
+        }
+        return existing;
+      });
+      if (acceptedReplay) {
+        let capabilities: EffectiveCapabilities | null = null;
+        if (deps.modelRuntime) {
+          const preset = deps.presetResolver
+            ? await deps.presetResolver.resolve(ctx, session.agentCode, {
+                pinnedVersion: session.presetVersion ?? undefined,
+              })
+            : { modelProfileKey: 'chat.default' };
+          capabilities = await deps.modelRuntime
+            .resolveEffectiveCapabilities(preset.modelProfileKey ?? 'chat.default')
+            .catch(() => null);
+        }
+        const normalizedThinkingMode: AgentThinkingMode = capabilities
+          ? resolveEffectiveEnableThinking(capabilities.thinkingPolicy, input.thinkingMode)
+            ? 'DEEP'
+            : 'AUTO'
+          : (input.thinkingMode ?? 'AUTO');
+        const tenantPlanForWeb: PlanCode = ctx.entitlements?.planCode ?? 'LITE';
+        const canUseWebSearch =
+          deps.webSearchEnabled === true &&
+          PLAN_CODE_RANKS[tenantPlanForWeb] >= PLAN_CODE_RANKS[OPEN_WEB_MIN_PLAN] &&
+          hasPermission(ctx.role, 'workspace.chat');
+        const normalizedWebSearchMode: WebSearchMode =
+          !canUseWebSearch && input.webSearchMode === 'ON' ? 'OFF' : (input.webSearchMode ?? 'AUTO');
+        assertSameTurnIntent(acceptedReplay, {
+          clientRequestId,
+          content: input.content,
+          fileIds: input.fileIds ?? [],
+          executionOptions: {
+            thinkingMode: normalizedThinkingMode,
+            webSearchMode: normalizedWebSearchMode,
+            ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
+            ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
+            ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
+          },
+        });
+        const segments = Array.isArray(acceptedReplay.inputSegmentsJson) ? acceptedReplay.inputSegmentsJson : [];
+        return {
+          sessionId: acceptedReplay.sessionId as SessionId,
+          threadId: acceptedReplay.threadId as AgentThreadId,
+          turnId: acceptedReplay.id as AgentTurnId,
+          status: acceptedReplay.status,
+          scheduledAt: acceptedReplay.scheduledAt.toISOString(),
+          coalesced: acceptedReplay.clientRequestId !== clientRequestId,
+          segmentCount: Math.max(1, segments.length),
+        };
+      }
+
       if (input.a2uiAction) {
         const guard = evaluateA2UIActionGuard(input.a2uiAction.actionName, input.a2uiAction.formValues);
         if (guard.decision === 'BLOCK_INJECTION') {
@@ -212,8 +292,6 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           throw AppError.forbidden(guard.reason);
         }
       }
-
-      const session = await sessionOps.requireWritableSession(ctx, sessionId);
       const failureDeps = {
         db: deps.db,
         coordinator,

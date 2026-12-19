@@ -15,6 +15,7 @@ import * as catalogPricingSchema from './schema/catalog-pricing.js';
 import * as complianceSchema from './schema/compliance.js';
 import * as modelRuntimeSchema from './schema/model-runtime.js';
 import * as kbSchema from './schema/kb.js';
+import * as kbReplaySchema from './schema/kb-replay.js';
 import * as agentSchema from './schema/agent.js';
 import * as capabilitySchema from './schema/capability.js';
 import {
@@ -38,6 +39,7 @@ export const schema = {
   ...complianceSchema,
   ...modelRuntimeSchema,
   ...kbSchema,
+  ...kbReplaySchema,
   ...agentSchema,
   ...capabilitySchema,
 };

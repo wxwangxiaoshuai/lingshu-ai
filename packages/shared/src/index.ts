@@ -11,6 +11,7 @@ export * from './money.js';
 export * from './catalog-pricing.js';
 export * from './subscription.js';
 export * from './jobs.js';
+export * from './job-identity.js';
 export * from './jobs-labels.js';
 export * from './compliance.js';
 export * from './compliance-labels.js';

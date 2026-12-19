@@ -15,14 +15,8 @@ export function acquireBatchWalkLock(lock: DistributedLockPort, resource: string
 
 export async function checkpointBatchWalkLock(handle: LockHandle): Promise<void> {
   try {
-    // 托管租约上线前复用旧锁的原子条件续期，保持两种实现的失权行为一致。
-    if ('checkpoint' in handle && typeof handle.checkpoint === 'function') {
-      await handle.checkpoint('remote');
-      return;
-    }
-    if (await handle.extend()) return;
+    await handle.checkpoint('remote');
   } catch (err) {
     throw new LostLockError('批量任务租约校验失败', { cause: err });
   }
-  throw new LostLockError();
 }

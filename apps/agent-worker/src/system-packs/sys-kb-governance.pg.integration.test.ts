@@ -6,6 +6,7 @@ import {
   kbDocumentRepository,
   kbRepository,
   tenantWhere,
+  withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
@@ -124,14 +125,21 @@ describePg('sys_kb 真机 PG 治理闭环、图片入库、前置对象写权与
 
   afterAll(async () => {
     if (!dbHandle) return;
-    await dbHandle.pool.query('DELETE FROM kb_chunk_vectors WHERE tenant_id = $1', [tenantId]).catch(() => {});
-    await dbHandle.pool.query('DELETE FROM kb_child_chunks WHERE tenant_id = $1', [tenantId]).catch(() => {});
-    await dbHandle.pool.query('DELETE FROM kb_parent_chunks WHERE tenant_id = $1', [tenantId]).catch(() => {});
-    await dbHandle.pool.query('DELETE FROM kb_documents WHERE tenant_id = $1', [tenantId]).catch(() => {});
-    await dbHandle.pool.query('DELETE FROM knowledge_bases WHERE tenant_id = $1', [tenantId]).catch(() => {});
-    await dbHandle.pool.query('DELETE FROM hitl_approvals WHERE tenant_id = $1', [tenantId]).catch(() => {});
-    await dbHandle.pool.query('DELETE FROM audit_logs WHERE tenant_id = $1', [tenantId]).catch(() => {});
-    await dbHandle.close();
+    try {
+      // lingshu_app 受 RLS 限制，必须走平台事务才能删掉本次 QUEUED 文档，否则会打断 worker 冒烟。
+      await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
+        await tx.execute(`DELETE FROM kb_document_replay_inputs WHERE tenant_id = '${tenantId}'`);
+        await tx.execute(`DELETE FROM kb_chunk_vectors WHERE tenant_id = '${tenantId}'`);
+        await tx.execute(`DELETE FROM kb_child_chunks WHERE tenant_id = '${tenantId}'`);
+        await tx.execute(`DELETE FROM kb_parent_chunks WHERE tenant_id = '${tenantId}'`);
+        await tx.execute(`DELETE FROM kb_documents WHERE tenant_id = '${tenantId}'`);
+        await tx.execute(`DELETE FROM knowledge_bases WHERE tenant_id = '${tenantId}'`);
+        await tx.execute(`DELETE FROM hitl_approvals WHERE tenant_id = '${tenantId}'`);
+        await tx.execute(`DELETE FROM audit_logs WHERE tenant_id = '${tenantId}'`);
+      });
+    } finally {
+      await dbHandle.close();
+    }
   });
 
   function buildRealKbManagementService() {

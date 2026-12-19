@@ -6,6 +6,7 @@ import {
   ApiResult,
   AppError,
   JOB_QUEUES,
+  buildFreshDeliveryId,
   ModelAsyncJobIdSchema,
   type JobQueuePort,
   type TenantId,
@@ -80,7 +81,8 @@ export function registerModelRuntimeWebhookRoutes(
         {
           traceId: req.traceId,
           tenantId: found.job.tenantId as TenantId,
-          idempotencyKey: `webhook:${jobId}:${Date.now()}`,
+          idempotencyKey: `webhook:${jobId}`,
+          deliveryId: buildFreshDeliveryId(),
           triggerSource: 'event',
           payload: { jobId },
         },

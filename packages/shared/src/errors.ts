@@ -95,6 +95,9 @@ export type ErrorCode =
   | 'JOB_NOT_FOUND'
   | 'JOB_SCHEDULER_NOT_FOUND'
   | 'JOB_DLQ_REPLAY_FAILED'
+  | 'JOB_ENVELOPE_INVALID'
+  | 'JOB_DELIVERY_CONFLICT'
+  | 'JOB_TENANT_MISMATCH'
   | 'MODEL_ABORTED'
   | 'MODEL_ASYNC_JOB_NOT_FOUND'
   | 'MODEL_ASYNC_JOB_TIMEOUT'
@@ -122,6 +125,7 @@ export type ErrorCode =
   | 'MODEL_UNSUPPORTED_MEDIA_TYPE'
   | 'KB_NOT_FOUND'
   | 'KB_DOCUMENT_NOT_FOUND'
+  | 'KB_DOCUMENT_SOURCE_MISSING'
   | 'KB_CHUNK_NOT_FOUND'
   | 'KB_QUOTA_EXCEEDED'
   | 'KB_GUARDRAIL_EXCEEDED'
@@ -181,6 +185,7 @@ export type ErrorCode =
   | 'AGENT_TURN_FENCING_LOST'
   | 'AGENT_THREAD_STATE_CONFLICT'
   | 'AGENT_TURN_NOT_FOUND'
+  | 'AGENT_TURN_REQUEST_CONFLICT'
   | 'AGENT_THREAD_NOT_FOUND'
   | 'TURN_NOT_RETRYABLE'
   | 'THREAD_BUSY'
@@ -215,6 +220,9 @@ export type ErrorCode =
   | 'LEAD_ATTRIBUTION_RULE_CONFLICT'
   | 'LEAD_CSV_IMPORT_LIMIT_EXCEEDED'
   | 'RESOURCE_NOT_FOUND'
+  | 'LEASE_LOST'
+  | 'LEASE_UNAVAILABLE'
+  | 'LEASE_CLOSED'
   | 'RESOURCE_CONFLICT'
   | 'SYS_INTERNAL_ERROR';
 
@@ -463,4 +471,12 @@ export function shouldOpenForbiddenPage(
   if (skipAuthRedirect || httpStatus !== 403) return false;
   if (code !== undefined && PORTAL_FORBIDDEN_KEEP_CODES.has(code)) return false;
   return true;
+}
+
+export class LeaseError extends AppError {
+  constructor(code: 'LEASE_LOST' | 'LEASE_UNAVAILABLE' | 'LEASE_CLOSED') {
+    const unavailable = code === 'LEASE_UNAVAILABLE';
+    super({ code, httpStatus: unavailable ? 503 : 409,
+      message: unavailable ? '租约服务暂不可用' : '任务执行权已结束' });
+  }
 }

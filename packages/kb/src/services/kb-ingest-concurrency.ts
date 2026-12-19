@@ -1,5 +1,6 @@
+import { acquireSlot, type LeaseGuard } from '@lingshu/redis';
 import type { Redis } from 'ioredis';
-import { AppError, RedisKeys, type PlanCode, type TenantContext } from '@lingshu/shared';
+import { AppError, type PlanCode, type TenantContext } from '@lingshu/shared';
 
 const PLAN_KB_INGEST_CONCURRENCY: Record<PlanCode, number> = {
   TRIAL: 1,
@@ -32,13 +33,14 @@ export class KbIngestConcurrencyLimitedError extends AppError {
 }
 
 export interface KbIngestSlotLease {
+  readonly guard: LeaseGuard;
   readonly limit: number;
   release(): Promise<void>;
 }
 
 /**
- * 基于 Redis ZSET 的租户入库并发槽（成员为 jobId，score 为过期时间戳）：
- * 先清理已过期死槽，再检查当前活跃数；确保 Worker 异常崩溃后不遗留永久死槽
+ * 基于共享租约槽的租户入库并发控制。成员使用本次 jobId，
+ * 避免同一文档版本的重叠执行互相覆盖槽位。
  */
 export async function acquireKbIngestSlot(
   redis: Redis,
@@ -47,40 +49,24 @@ export async function acquireKbIngestSlot(
   leaseTtlMs = 10 * 60_000,
 ): Promise<KbIngestSlotLease> {
   const limit = resolveKbIngestConcurrencyLimit(ctx);
-  const key = RedisKeys.kbIngestConcurrency(ctx.tenantId);
-  const now = Date.now();
-  const expiresAt = now + leaseTtlMs;
+  const guard = await acquireSlot(redis, {
+    pool: 'kb', tenantId: ctx.tenantId, task: memberId, limit, traceId: ctx.traceId,
+    ttlMs: leaseTtlMs, maxDurationMs: 7_200_000, autoRenew: true,
+  });
+  if (!guard) throw new KbIngestConcurrencyLimitedError(ctx.tenantId, limit);
+  return { limit, guard, async release() { await guard.release(); } };
+}
 
-  const lua = `
-    redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
-    local current = redis.call('ZCARD', KEYS[1])
-    if current >= tonumber(ARGV[2]) and not redis.call('ZSCORE', KEYS[1], ARGV[3]) then
-      return 0
-    end
-    redis.call('ZADD', KEYS[1], ARGV[4], ARGV[3])
-    redis.call('PEXPIRE', KEYS[1], ARGV[5])
-    return 1
-  `;
-
-  const acquired = await redis.eval(
-    lua,
-    1,
-    key,
-    String(now),
-    String(limit),
-    memberId,
-    String(expiresAt),
-    String(leaseTtlMs + 60_000),
-  );
-
-  if (Number(acquired) !== 1) {
-    throw new KbIngestConcurrencyLimitedError(ctx.tenantId, limit);
+/** 写库前确认版本锁仍持有；失权必须可重试，禁止把处理中文档打进不可恢复终态 */
+export async function assertKbIngestLease(lock: { checkpoint(mode: 'local' | 'remote'): Promise<void> }): Promise<void> {
+  try {
+    await lock.checkpoint('remote');
+  } catch {
+    throw AppError.of({
+      code: 'RESOURCE_CONFLICT',
+      httpStatus: 409,
+      retryable: true,
+      message: '知识库入库执行权已失效，将自动重试',
+    });
   }
-
-  return {
-    limit,
-    async release() {
-      await redis.zrem(key, memberId).catch(() => undefined);
-    },
-  };
 }

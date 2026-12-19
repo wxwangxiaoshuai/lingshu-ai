@@ -9,6 +9,10 @@ const rules = {
   S1: '禁止清空 Redis 库，请按本次运行的唯一标识回收键',
   S2: '禁止新增内存中间件替身，请使用真实中间件',
   Q2: '禁止在原幂等键上递归追加延迟后缀，请分离业务身份与投递身份',
+  Q3: '禁止用 _requeue_ 或 delay 后缀拉长业务键，请只更换投递身份',
+  Q4: '禁止把调用方裸 idempotencyKey 直接做成全队列 jobId',
+  Q5: '知识库重跑或补扫必须先读取可重放输入',
+  Q6: '工作台重试必须复用已保存的请求身份',
   P1: '确认限量查询是否需要稳定遍历全部记录',
   P2: '循环等待 I/O 请核对批量能力或有界规模',
   R1: '检查空异常处理的降级依据、可观测性及恢复路径',
@@ -62,6 +66,51 @@ function directRules(node, file, emit) {
       nameOf(span.expression) === 'idempotencyKey' && span.literal.text.startsWith(':delay:'))) {
     emit('Q2', 'delay');
   }
+  if (ts.isCallExpression(node) && nameOf(node.expression) === 'sanitizeBullMqJobId'
+    && node.arguments.some(arg => /\bidempotencyKey\b/.test(arg.getText()))) {
+    emit('Q4', 'sanitizeBullMqJobId');
+  }
+}
+
+function inspectIdentityFile(file, content, emitAt) {
+  if (/_requeue_/.test(content) && !/\.test\.|\.spec\.|\/test\//.test(file)) {
+    const line = content.split('\n').findIndex(row => row.includes('_requeue_')) + 1;
+    emitAt('Q3', '_requeue_', line);
+  }
+  const replayTargets = {
+    'packages/kb/src/services/kb-management.service.ts': ['enqueueIngest', 'retryFailedDocument', 'retryTenantDocumentAdmin'],
+    'apps/job-worker/src/handlers/kb-handlers.ts': ['vectorSweep'],
+  };
+  const names = replayTargets[file];
+  if (names) {
+    const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
+    const visit = node => {
+      const fnName = ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isFunctionExpression(node)
+        ? node.name?.getText()
+        : ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) ? node.name.getText() : undefined;
+      if (fnName && names.includes(fnName)) {
+        const body = node.getText();
+        if ((/jobQueue\.enqueue|queuePort\.enqueue/.test(body) || fnName === 'enqueueIngest' || fnName === 'vectorSweep')
+          && !body.includes('loadReplayableIngestPayload')) {
+          const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+          emitAt('Q5', fnName, line);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  if (file.endsWith('useWorkbenchController.ts')) {
+    const retry = content.split('retryLast:')[1] ?? '';
+    if (retry.includes('sendMessage') && !retry.includes('reuseClientRequestId')) {
+      const line = content.split('\n').findIndex(row => row.includes('retryLast:')) + 1;
+      emitAt('Q6', 'retryLast', line);
+    }
+    if (/idempotencyKey:\s*makeClientKey\('msg'\)/.test(content) && !content.includes('reuseClientRequestId')) {
+      const line = content.split('\n').findIndex(row => row.includes("makeClientKey('msg')")) + 1;
+      emitAt('Q6', 'makeClientKey', line);
+    }
+  }
 }
 
 // 语义线索只提示，不以匹配次数判定业务违规。
@@ -102,6 +151,13 @@ export function inspect(file, content) {
     ts.forEachChild(node, visit);
   }
   visit(source);
+  inspectIdentityFile(file, content, (code, identity, line) => {
+    issues.push({
+      key: [file, code, identity, identity].join('|'),
+      line,
+      message: '[' + code + '] ' + file + ':' + line + ' ' + rules[code],
+    });
+  });
   return issues;
 }
 

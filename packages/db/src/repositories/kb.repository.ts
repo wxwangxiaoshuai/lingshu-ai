@@ -305,6 +305,20 @@ export const kbRepository = {
     return row ?? null;
   },
 
+  /** 失败后再投：把 FAILED 恢复为 QUEUED，避免消费端把失败当成空成功 */
+  async recoverFailedReindexJob(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    jobId: KbReindexJobId,
+  ): Promise<KbReindexJobRow | null> {
+    const [row] = await tx
+      .update(kbReindexJobs)
+      .set({ status: 'QUEUED', errorMessage: null, completedAt: null, updatedAt: new Date() })
+      .where(tenantWhere(kbReindexJobs, tenantId, eq(kbReindexJobs.id, jobId), eq(kbReindexJobs.status, 'FAILED')))
+      .returning();
+    return row ?? null;
+  },
+
   /** 管理端跨租户：按 kbId 反查知识库归属（用于触发 Re-index） */
   async findByIdPlatform(tx: PlatformTx, kbId: KbId): Promise<KnowledgeBaseRow | null> {
     const [row] = await tx

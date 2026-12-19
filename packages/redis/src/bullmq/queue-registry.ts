@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Queue } from 'bullmq';
 import {
   AppError,
@@ -9,6 +10,7 @@ import {
   JOB_QUEUE_VALUES,
   JobEnvelopeSchema,
   MAINTENANCE_JOB_DEFINITIONS,
+  buildFreshDeliveryId,
   type DlqJobDto,
   type DlqJobPayload,
   type EnqueueJobOptions,
@@ -26,9 +28,9 @@ import {
   toJobDetailDto,
   toJobSummaryDto,
 } from './mappers.js';
+import { buildBullMqJobId, fingerprintJobPayload } from './job-id.js';
 import {
   BULLMQ_DEFAULT_PREFIX,
-  sanitizeBullMqJobId,
   type BullMqQueueRegistry,
   type CreateBullMqQueueRegistryOptions,
 } from './types.js';
@@ -115,12 +117,29 @@ export function createBullMqQueueRegistry(
     return queue;
   }
 
+  function assertSameDelivery(
+    existingData: unknown,
+    businessKey: string,
+    fingerprint: string,
+    jobName: string,
+  ): void {
+    const existingEnvelope = JobEnvelopeSchema.parse(existingData);
+    const existingFingerprint = fingerprintJobPayload(
+      jobName,
+      existingEnvelope.idempotencyKey,
+      existingEnvelope.payload,
+    );
+    if (existingEnvelope.idempotencyKey !== businessKey || existingFingerprint !== fingerprint) {
+      throw AppError.conflict('同一投递身份对应了不同的业务身份或关键参数', 'JOB_DELIVERY_CONFLICT');
+    }
+  }
+
   async function enqueue<TPayload>(
     queueName: JobQueueName,
     jobName: string,
     rawEnvelope: Omit<JobEnvelope<TPayload>, 'enqueuedAt'> & { readonly enqueuedAt?: string },
     enqueueOpts?: EnqueueJobOptions,
-  ): Promise<{ readonly jobId: string; readonly queueName: JobQueueName }> {
+  ): Promise<{ readonly jobId: string; readonly queueName: JobQueueName; readonly deduplicated: boolean }> {
     const envelopeWithTs = {
       ...rawEnvelope,
       enqueuedAt: rawEnvelope.enqueuedAt ?? new Date().toISOString(),
@@ -129,21 +148,65 @@ export function createBullMqQueueRegistry(
     if (!parsed.success) {
       throw AppError.validation(
         { envelope: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) },
-        '异步任务信封校验失败，必须包含 traceId / tenantId / idempotencyKey',
+        '异步任务信封校验失败，必须包含 traceId / tenantId / idempotencyKey / deliveryId',
       );
     }
 
     const queue = getQueue(queueName);
-    const jobId = sanitizeBullMqJobId(parsed.data.idempotencyKey);
+    const businessKey = parsed.data.idempotencyKey;
+    const fingerprint = fingerprintJobPayload(jobName, businessKey, parsed.data.payload);
+    const jobId = buildBullMqJobId({
+      tenantId: parsed.data.tenantId,
+      jobName,
+      deliveryId: parsed.data.deliveryId,
+    });
+    const existing = await queue.getJob(jobId);
+    if (existing) {
+      assertSameDelivery(existing.data, businessKey, fingerprint, jobName);
+      opts.logger.info(
+        {
+          traceId: parsed.data.traceId,
+          tenantId: parsed.data.tenantId,
+          jobName,
+          idempotencyKey: businessKey,
+          deliveryId: parsed.data.deliveryId,
+          deduplicated: true,
+        },
+        '异步任务投递命中同一投递身份，未新增队列记录',
+      );
+      return { jobId, queueName, deduplicated: true };
+    }
+
     const backoffDelay = enqueueOpts?.backoffDelayMs ?? defaultBackoffDelayMs;
-    const job = await queue.add(jobName, parsed.data, {
+    // 同一链路可在同一毫秒发起多次投递，单独标记本次写入以识别赢家。
+    const enqueueAttemptId = randomUUID();
+    await queue.add(jobName, { ...parsed.data, enqueueAttemptId }, {
       jobId,
       delay: enqueueOpts?.delayMs,
       priority: enqueueOpts?.priority,
       attempts: enqueueOpts?.attempts ?? defaultAttempts,
       backoff: { type: 'exponential', delay: backoffDelay },
     });
-    return { jobId: String(job.id ?? jobId), queueName };
+    // 并发 add 可能撞上已有任务；BullMQ 会静默返回旧记录，必须事后按信封再比对一次
+    const stored = await queue.getJob(jobId);
+    if (stored) {
+      assertSameDelivery(stored.data, businessKey, fingerprint, jobName);
+      if (stored.data.enqueueAttemptId !== enqueueAttemptId) {
+        return { jobId, queueName, deduplicated: true };
+      }
+    }
+    opts.logger.info(
+      {
+        traceId: parsed.data.traceId,
+        tenantId: parsed.data.tenantId,
+        jobName,
+        idempotencyKey: businessKey,
+        deliveryId: parsed.data.deliveryId,
+        deduplicated: false,
+      },
+      '异步任务已入队',
+    );
+    return { jobId, queueName, deduplicated: false };
   }
 
   async function safeWorkersCount(queue: Queue, queueName: JobQueueName): Promise<number | null> {
@@ -242,12 +305,13 @@ export function createBullMqQueueRegistry(
           message: `未注册的周期守护任务: ${jobName}`,
         });
       }
-      // 强制携带唯一 trace 后缀，避免历史保留窗口内同 jobId 被 BullMQ 静默忽略
-      const idempotencyKey = `manual_${jobName}_${IdFactory.trace()}`;
+      // 每次手动触发都是新投递，避免历史保留窗口内同 jobId 被 BullMQ 静默忽略
+      const unique = IdFactory.trace();
       return enqueue(def.queueName, jobName, {
         traceId: input.traceId,
         tenantId: 'SYSTEM',
-        idempotencyKey,
+        idempotencyKey: `manual:${jobName}:${unique}`.slice(0, 128),
+        deliveryId: buildFreshDeliveryId(),
         triggerSource: 'manual',
         triggeredBy: input.triggeredBy,
         payload: input.payload ?? {},
@@ -335,6 +399,13 @@ export function createBullMqQueueRegistry(
       }
 
       const payload = dlqJob.data as Partial<DlqJobPayload> | null | undefined;
+      if (payload?.errorCode === 'JOB_ENVELOPE_INVALID') {
+        throw AppError.of({
+          code: 'JOB_DLQ_REPLAY_FAILED',
+          httpStatus: 422,
+          message: `坏信封死信禁止重放: ${dlqJobId}`,
+        });
+      }
       const parsedOriginal = JobEnvelopeSchema.safeParse(payload?.originalEnvelope);
       if (
         !payload ||
@@ -351,7 +422,6 @@ export function createBullMqQueueRegistry(
 
       const targetQueue = payload.sourceQueue ?? JOB_DLQ_TO_QUEUE[dlqQueueName];
       const originalEnvelope = parsedOriginal.data as JobEnvelope<unknown>;
-      const replayIdempotencyKey = `replay_${dlqJobId}_${IdFactory.trace()}`;
 
       // 严格先向目标队列入队成功，再移除 DLQ 记录，防止重放失败导致现场丢失
       let enqueued: { readonly jobId: string; readonly queueName: JobQueueName };
@@ -359,7 +429,8 @@ export function createBullMqQueueRegistry(
         enqueued = await enqueue(targetQueue, payload.sourceJobName, {
           traceId: actor.traceId,
           tenantId: originalEnvelope.tenantId,
-          idempotencyKey: replayIdempotencyKey,
+          idempotencyKey: originalEnvelope.idempotencyKey,
+          deliveryId: buildFreshDeliveryId(),
           triggerSource: 'dlq_replay',
           triggeredBy: actor.triggeredBy,
           payload: originalEnvelope.payload,

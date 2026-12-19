@@ -118,7 +118,7 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
   const ocrRequestHistory: Array<{ pageCount: number; hasPageRange: boolean }> = [];
 
   const fakeJobQueue: JobQueuePort = {
-    enqueue: vi.fn(async () => ({ jobId: `job_${Date.now()}`, queueName: 'async_workload' as const })),
+    enqueue: vi.fn(async () => ({ jobId: `job_${Date.now()}`, queueName: 'async_workload' as const, deduplicated: false })),
     upsertScheduler: vi.fn(async () => undefined),
   };
 
@@ -280,6 +280,7 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
         const targetTenants = [tenantA, tenantB];
         for (const tid of targetTenants) {
           await tx.execute(`DELETE FROM kb_search_logs WHERE tenant_id = '${tid}'`);
+          await tx.execute(`DELETE FROM kb_document_replay_inputs WHERE tenant_id = '${tid}'`);
           await tx.execute(`DELETE FROM kb_reindex_jobs WHERE tenant_id = '${tid}'`);
           await tx.execute(`DELETE FROM kb_chunk_assets WHERE tenant_id = '${tid}'`);
           await tx.execute(`DELETE FROM kb_chunk_vectors WHERE tenant_id = '${tid}'`);
@@ -299,6 +300,7 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
           await tx.execute(`DELETE FROM kb_chunk_vectors WHERE kb_id = '${createdPlatformKbId}'`);
           await tx.execute(`DELETE FROM kb_child_chunks WHERE kb_id = '${createdPlatformKbId}'`);
           await tx.execute(`DELETE FROM kb_parent_chunks WHERE kb_id = '${createdPlatformKbId}'`);
+          await tx.execute(`DELETE FROM kb_document_replay_inputs WHERE document_id IN (SELECT id FROM kb_documents WHERE kb_id = '${createdPlatformKbId}')`);
           await tx.execute(`DELETE FROM kb_documents WHERE kb_id = '${createdPlatformKbId}'`);
           await tx.execute(`DELETE FROM knowledge_bases WHERE id = '${createdPlatformKbId}'`);
         }
@@ -518,7 +520,8 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
     await reindex.executeReindexJob(IdFactory.trace(), reindexPayload);
     expect(embedTargetHistory).toHaveLength(embedCalls);
     expect(fakeJobQueue.enqueue).toHaveBeenLastCalledWith(expect.anything(), 'kb.cleanup-deleted', expect.objectContaining({
-      idempotencyKey: `kb_cleanup_idx:${kbGlobalA.id}:below_2`,
+      idempotencyKey: `kb.cleanup.idx:${kbGlobalA.id}:below_2`,
+      deliveryId: expect.stringMatching(/^dlv_/),
     }));
     expect(embedTargetHistory.some((t) => t.mode === 'model' && t.modelKey === 'emb.openai.large')).toBe(true);
 

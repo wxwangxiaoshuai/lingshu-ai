@@ -1,43 +1,20 @@
 import { UnrecoverableError, Worker, type Job, type Queue } from 'bullmq';
 import {
   AppError,
-  IdFactory,
   JOB_QUEUE_TO_DLQ,
-  JobEnvelopeSchema,
   type DlqJobPayload,
   type JobEnvelope,
   type JobQueueName,
   type Logger,
 } from '@lingshu/shared';
 import { createRedisClient, type RedisHandle } from '../client.js';
+import { buildDegradedEnvelope, normalizeOrParseEnvelope } from './worker-envelope.js';
 import {
   BULLMQ_QUEUE_LOCK_DURATION_MS,
   type BullMqWorkerHost,
   type CreateBullMqWorkerHostOptions,
   type JobHandler,
 } from './types.js';
-
-function normalizeOrParseEnvelope(job: Job): JobEnvelope<Record<string, unknown>> {
-  const parsed = JobEnvelopeSchema.safeParse(job.data);
-  if (parsed.success) {
-    return parsed.data as JobEnvelope<Record<string, unknown>>;
-  }
-
-  // Cron Scheduler 触发的模板载荷：为当次调度生成独立 traceId 与 idempotencyKey
-  const raw = (job.data ?? {}) as { readonly __scheduled?: boolean; readonly payload?: unknown };
-  const payload =
-    raw.__scheduled && typeof raw.payload === 'object' && raw.payload !== null
-      ? (raw.payload as Record<string, unknown>)
-      : {};
-  return {
-    traceId: IdFactory.trace(),
-    tenantId: 'SYSTEM',
-    idempotencyKey: `sched_${job.name}_${String(job.id ?? IdFactory.trace())}`,
-    triggerSource: 'schedule',
-    enqueuedAt: new Date(job.timestamp || Date.now()).toISOString(),
-    payload,
-  };
-}
 
 function sanitizeStackLines(err: unknown): string[] {
   if (!(err instanceof Error) || !err.stack) return [];
@@ -107,7 +84,22 @@ export function buildBullMqProcessor(deps: {
 }) {
   return async (job: Job): Promise<unknown> => {
     const startedAt = Date.now();
-    const envelope = normalizeOrParseEnvelope(job);
+    let envelope: JobEnvelope<Record<string, unknown>>;
+    try {
+      envelope = normalizeOrParseEnvelope(job);
+    } catch (err) {
+      const degraded = buildDegradedEnvelope(job);
+      await moveToDlq({
+        dlqQueue: deps.dlqQueue,
+        sourceQueue: deps.queueName,
+        job,
+        envelope: degraded,
+        err,
+        retryable: false,
+        logger: deps.logger,
+      });
+      throw new UnrecoverableError(err instanceof Error ? err.message : '任务信封无效');
+    }
     const jobLogger = deps.logger.child({
       queueName: deps.queueName,
       jobId: job.id,

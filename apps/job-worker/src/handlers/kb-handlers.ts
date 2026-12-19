@@ -1,6 +1,9 @@
 import {
+  AppError,
   ASYNC_WORKLOAD_JOB_NAMES,
   JOB_QUEUES,
+  buildFreshDeliveryId,
+  buildKbIngestBusinessKey,
   KB_CONSTANTS,
   PLATFORM_TENANT_ID,
   type JobQueuePort,
@@ -19,11 +22,13 @@ import {
   kbRepository,
   tenantRepository,
   withPlatformAdminTransaction,
+  withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
 import {
   cleanupStaleVectors,
   KbIngestConcurrencyLimitedError,
+  loadReplayableIngestPayload,
   type KbIngestPipeline,
   type KbReindexService,
 } from '@lingshu/kb';
@@ -70,18 +75,43 @@ export function createKbWorkerHandlers(deps: {
       };
 
       try {
-        await deps.kbIngestPipeline.executeIngestJob(tenantCtx, payload);
+        if (payload.tenantId !== ctx.envelope.tenantId) {
+          throw AppError.of({
+            code: 'JOB_TENANT_MISMATCH',
+            httpStatus: 409,
+            message: '任务信封租户与载荷租户不一致',
+            retryable: false,
+          });
+        }
+        await deps.kbIngestPipeline.executeIngestJob(tenantCtx, payload, {
+          envelope: ctx.envelope,
+          jobId: ctx.jobId,
+        });
         return { ok: true, documentId: payload.documentId };
       } catch (err) {
         // 并发槽满时延迟重入队列，不浪费失败重试次数
         if (err instanceof KbIngestConcurrencyLimitedError) {
+          const current = await withTenantTransaction(deps.db, payload.tenantId, (tx) =>
+            kbDocumentRepository.findDocumentById(tx, payload.tenantId, payload.documentId),
+          );
+          // 已发布文档不得被满槽/抢锁失败打回排队，也不得再投延迟任务
+          if (!current || current.activeVersion >= payload.targetVersion || current.status === 'READY') {
+            return { deferred: false, documentId: payload.documentId };
+          }
+          // 处理中文档保持原状态，但仍延迟再投；否则崩溃后锁未释放时任务会被当成成功结束
+          if (current.status !== 'PARSING' && current.status !== 'MODERATION' && current.status !== 'EMBEDDING') {
+            await withTenantTransaction(deps.db, payload.tenantId, (tx) =>
+              kbDocumentRepository.markQueuedIfStillQueued(tx, payload.tenantId, payload.documentId, payload.targetVersion),
+            );
+          }
           await deps.jobQueue.enqueue(
             JOB_QUEUES.ASYNC_WORKLOAD,
             ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT,
             {
               traceId: ctx.envelope.traceId,
-              tenantId: payload.tenantId,
-              idempotencyKey: `${ctx.envelope.idempotencyKey}:delay:${Date.now()}`,
+              tenantId: ctx.envelope.tenantId,
+              idempotencyKey: ctx.envelope.idempotencyKey,
+              deliveryId: buildFreshDeliveryId(),
               triggerSource: 'event',
               triggeredBy: ctx.envelope.triggeredBy,
               payload,
@@ -114,6 +144,7 @@ export function createKbWorkerHandlers(deps: {
             planCode: (snap.planCode as PlanCode | undefined) ?? 'TRIAL',
             ...(kbIngestConcurrency ? { kbIngestConcurrency } : {}),
           },
+          jobId: ctx.jobId,
         });
         return { ok: true, reindexJobId: payload.reindexJobId };
       } catch (err) {
@@ -123,8 +154,9 @@ export function createKbWorkerHandlers(deps: {
             ASYNC_WORKLOAD_JOB_NAMES.KB_REINDEX,
             {
               traceId: ctx.envelope.traceId,
-              tenantId: payload.tenantId,
-              idempotencyKey: `${ctx.envelope.idempotencyKey}:delay:${Date.now()}`,
+              tenantId: ctx.envelope.tenantId,
+              idempotencyKey: ctx.envelope.idempotencyKey,
+              deliveryId: buildFreshDeliveryId(),
               triggerSource: 'event',
               triggeredBy: ctx.envelope.triggeredBy,
               payload,
@@ -167,19 +199,19 @@ export function createKbWorkerHandlers(deps: {
         // 与上传/入库入队一致，目标版本取 latestVersion
         const targetVersion = doc.latestVersion;
         try {
+          const replayable = await loadReplayableIngestPayload(
+            deps.db,
+            doc.tenantId as TenantId,
+            doc.id as KbIngestJobPayload['documentId'],
+            targetVersion,
+          );
           await deps.jobQueue.enqueue(JOB_QUEUES.ASYNC_WORKLOAD, ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, {
             traceId: ctx.envelope.traceId,
             tenantId: doc.tenantId as TenantId,
-            idempotencyKey: `kb_ingest:${doc.id}:v${targetVersion}`,
+            idempotencyKey: buildKbIngestBusinessKey(doc.id, targetVersion),
+            deliveryId: buildFreshDeliveryId(),
             triggerSource: 'schedule',
-            payload: {
-              tenantId: doc.tenantId,
-              kbId: doc.kbId,
-              documentId: doc.id,
-              targetVersion,
-              sourceType: doc.sourceType,
-              storageFileId: doc.storageFileId,
-            } as KbIngestJobPayload,
+            payload: replayable,
           });
           requeued += 1;
         } catch (err) {

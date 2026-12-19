@@ -89,6 +89,16 @@ export const kbDocumentRepository = {
     return row ?? null;
   },
 
+  /** 版本分配与原文写入共用事务，同一文档的并发覆盖必须依次取得新版本。 */
+  async lockForOverride(tx: AnyDbTx, tenantId: TenantId, docId: KbDocumentId) {
+    const [row] = await tx
+      .select()
+      .from(kbDocuments)
+      .where(tenantWhere(kbDocuments, tenantId, eq(kbDocuments.id, docId), isNull(kbDocuments.deletedAt)))
+      .for('update');
+    return row ?? null;
+  },
+
   async findDocumentByContentHash(
     tx: AnyDbTx,
     tenantId: TenantId,
@@ -181,6 +191,50 @@ export const kbDocumentRepository = {
       .where(tenantWhere(kbDocuments, tenantId, eq(kbDocuments.id, docId), isNull(kbDocuments.deletedAt)))
       .returning();
     return row ?? null;
+  },
+
+  /** 重跑资格必须在更新时复验，避免迟到的请求覆盖已发布版本。 */
+  async retryFailedVersion(tx: AnyDbTx, tenantId: TenantId, docId: KbDocumentId, targetVersion: number) {
+    const [row] = await tx
+      .update(kbDocuments)
+      .set({ status: 'QUEUED', errorCode: null, errorMessage: null, updatedAt: new Date() })
+      .where(
+        tenantWhere(
+          kbDocuments,
+          tenantId,
+          eq(kbDocuments.id, docId),
+          isNull(kbDocuments.deletedAt),
+          eq(kbDocuments.status, 'FAILED'),
+          eq(kbDocuments.latestVersion, targetVersion),
+          lt(kbDocuments.activeVersion, targetVersion),
+        ),
+      )
+      .returning();
+    return row ?? null;
+  },
+
+  /** 满槽延迟只允许仍排队且未发布的文档保持 QUEUED，避免覆盖处理中或已发布状态 */
+  async markQueuedIfStillQueued(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    docId: KbDocumentId,
+    targetVersion: number,
+  ): Promise<boolean> {
+    const rows = await tx
+      .update(kbDocuments)
+      .set({ status: 'QUEUED', updatedAt: new Date() })
+      .where(
+        tenantWhere(
+          kbDocuments,
+          tenantId,
+          eq(kbDocuments.id, docId),
+          isNull(kbDocuments.deletedAt),
+          eq(kbDocuments.status, 'QUEUED'),
+          lt(kbDocuments.activeVersion, targetVersion),
+        ),
+      )
+      .returning({ id: kbDocuments.id });
+    return rows.length > 0;
   },
 
   /** 结算完成后摘掉冻结指针。已删除文档也要摘，否则补结会反复命中同一快照 */

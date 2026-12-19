@@ -34,6 +34,19 @@ test('Q2 只拦截在原键上继续追加 delay 的写法', () => {
   assert.deepEqual(inspect(file, bad.replace('.idempotencyKey}', '.documentId}')), []);
 });
 
+test('AC-22 五种旧写法分别失败并指出位置', () => {
+  const delay = inspect('apps/job-worker/src/handlers/kb-handlers.ts', 'send({idempotencyKey: `${ctx.envelope.idempotencyKey}:delay:${Date.now()}`})');
+  assert.equal(delay.some(item => item.message.includes('[Q2]')), true);
+  const requeue = inspect('apps/job-worker/src/handlers/proactive/execute.handler.ts', 'const retryKey = `${idempotencyKey}_requeue_${Date.now()}`;');
+  assert.equal(requeue.some(item => item.message.includes('[Q3]')), true);
+  const naked = inspect('packages/redis/src/bullmq/queue-registry.ts', 'const jobId = sanitizeBullMqJobId(parsed.data.idempotencyKey);');
+  assert.equal(naked.some(item => item.message.includes('[Q4]')), true);
+  const replay = inspect('packages/kb/src/services/kb-management.service.ts', 'async function enqueueIngest() { await deps.jobQueue.enqueue(q, n, { payload }); }');
+  assert.equal(replay.some(item => item.message.includes('[Q5]')), true);
+  const retry = inspect('apps/web-merchant/src/pages/workbench/useWorkbenchController.ts', "retryLast: () => { void sendMessage({ content: lastSubmittedRef.current.content }); }, send({ idempotencyKey: makeClientKey('msg') })");
+  assert.equal(retry.some(item => item.message.includes('[Q6]')), true);
+});
+
 test('棘轮不受插入空行影响，新增、同文件换作用域和超量被拒，删除可收紧', () => {
   const code = 'function clean() { redis.flushdb(); }';
   const [issue] = inspect(file, code);
