@@ -1,4 +1,5 @@
 import { checkAgentAccess, type PlanAgentAccessPolicy } from '@lingshu/billing';
+import type { BillingQuoteService } from '@lingshu/core-domains/catalog-pricing';
 import {
   agentSessionRepository,
   hitlApprovalRepository,
@@ -9,11 +10,14 @@ import {
 import {
   AppError,
   getAiAgentDisplay,
+  hasPermission,
   HITL_DEFAULT_TTL_MS,
   HITL_PROGRESSIVE_TRUST_THRESHOLD,
   IdFactory,
   PLATFORM_TENANT_ID,
   resolveHitlActionOverride,
+  TEMP_HIRE_METER_KEY,
+  TEMP_HIRE_QUOTE_TTL_MS,
   type A2UIV1Message,
   type HitlEditableField,
   type HitlLevel,
@@ -346,11 +350,46 @@ export function createDbHitlGateAdapter(deps: {
   };
 }
 
-/** 生产级 LITE 套餐单会话临时雇佣入口门禁适配器（D3 / BR-05） */
+function buildTempHireCreditInsufficientSurfaces(input: {
+  readonly requiredPoints: number;
+  readonly availablePoints: number;
+}): A2UIV1Message[] {
+  const surfaceId = IdFactory.surface();
+  return [
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId,
+        catalogId: 'lingshu.business',
+        catalogVersion: '1.0',
+        title: '算力积分不足',
+      },
+    },
+    {
+      version: '1.0',
+      updateComponents: {
+        surfaceId,
+        rootComponentId: 'ci_root',
+        components: [
+          {
+            id: 'ci_root',
+            component: 'credit_insufficient',
+            props: {
+              requiredPoints: input.requiredPoints,
+              availablePoints: input.availablePoints,
+            },
+          },
+        ],
+      },
+    },
+  ];
+}
+
+/** 生产级 LITE 套餐单会话临时雇佣入口门禁适配器（938：统一锁价快照 + 净可花余额预检最前置 + fail-closed） */
 export function createDbTempHireGateAdapter(deps: {
   readonly db: LingShuDb;
+  readonly billingQuoteService: Pick<BillingQuoteService, 'quoteFixedPrice' | 'precheckBalanceForQuote'>;
   readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy | undefined>;
-  readonly getTempHireUnitPoints?: () => Promise<number>;
 }): TempHireGatePort {
   return {
     async evaluateBeforeRun(input) {
@@ -362,9 +401,10 @@ export function createDbTempHireGateAdapter(deps: {
       if (!entitlements || entitlements.canExecuteActiveAiTasks === undefined) {
         return { decision: 'ALLOW' };
       }
+      // D2 fail-closed：读取套餐员工策略失败直接向上报错，严禁 .catch(() => undefined) 放大权限
       const planPolicy =
         entitlements.planCode && deps.getPlanAgentPolicy
-          ? await deps.getPlanAgentPolicy(entitlements.planCode).catch(() => undefined)
+          ? await deps.getPlanAgentPolicy(entitlements.planCode)
           : undefined;
       const access = checkAgentAccess(
         {
@@ -387,9 +427,49 @@ export function createDbTempHireGateAdapter(deps: {
         throw AppError.forbidden(`当前套餐无权调用数字员工 ${input.agentCode}（${access.reasonCode}）`);
       }
 
-      const estimatedPoints = deps.getTempHireUnitPoints
-        ? await deps.getTempHireUnitPoints().catch(() => 50)
-        : 50;
+      // 先检查本会话是否已临时雇佣该员工，已放行则免报价与扣费
+      const existingSession = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+        agentSessionRepository.findById(tx, input.ctx.tenantId, input.sessionId),
+      );
+      const existingHired = Array.isArray(existingSession?.tempHiredAgents) ? existingSession.tempHiredAgents : [];
+      if (existingHired.some((h) => h.agentCode === input.agentCode)) {
+        return { decision: 'ALLOW' as const };
+      }
+
+      // 统一报价服务生成 FIXED_PRICE 限时锁价快照（停用/缺失/读失败均 fail-closed 报错，严禁 50 分兜底）
+      const quote = await deps.billingQuoteService.quoteFixedPrice({
+        meterKey: TEMP_HIRE_METER_KEY,
+        planCode: entitlements.planCode ?? null,
+        now: new Date(),
+        ttlMs: TEMP_HIRE_QUOTE_TTL_MS,
+        logContext: { traceId: input.ctx.traceId, tenantId: input.ctx.tenantId },
+      });
+
+      // 只读净可花余额最前置预检：不足时直接拦截，零审批单残留
+      const precheck = await deps.billingQuoteService.precheckBalanceForQuote(input.ctx, quote);
+      if (!precheck.ok) {
+        const agentDisplay = getAiAgentDisplay(input.agentCode);
+        const canManageBilling = hasPermission(input.ctx.role, 'billing.manage');
+        const deficit = Math.max(0, precheck.requiredPoints - precheck.availablePoints);
+        const assistantText = canManageBilling
+          ? `临时雇佣「${agentDisplay.name}」需要 ${precheck.requiredPoints} 积分，当前可用 ${precheck.availablePoints} 积分（还差 ${deficit} 积分）。请充值或升级套餐后重试。`
+          : `临时雇佣「${agentDisplay.name}」需要 ${precheck.requiredPoints} 积分，当前可用 ${precheck.availablePoints} 积分（还差 ${deficit} 积分）。请联系管理员充值或升级套餐后重试。`;
+        return {
+          decision: 'BLOCK_CREDIT_INSUFFICIENT' as const,
+          requiredPoints: precheck.requiredPoints,
+          availablePoints: precheck.availablePoints,
+          signedNetAvailablePoints: precheck.signedNetAvailablePoints,
+          assistantText,
+          ...(canManageBilling
+            ? {
+                a2uiSurfaces: buildTempHireCreditInsufficientSurfaces({
+                  requiredPoints: precheck.requiredPoints,
+                  availablePoints: precheck.availablePoints,
+                }),
+              }
+            : {}),
+        };
+      }
 
       return withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
         const session = await agentSessionRepository.findById(tx, input.ctx.tenantId, input.sessionId);
@@ -401,7 +481,7 @@ export function createDbTempHireGateAdapter(deps: {
         const approvalId = IdFactory.hitlApproval();
         const agentDisplay = getAiAgentDisplay(input.agentCode);
         const title = `临时雇佣确认：${agentDisplay.name}`;
-        const summary = `当前套餐未包含「${agentDisplay.name}」，确认后扣除 ${estimatedPoints} 积分并在本会话内放行使用`;
+        const summary = `当前套餐未包含「${agentDisplay.name}」，确认后扣除 ${quote.quotedPoints} 积分并在本会话内放行使用`;
         await hitlApprovalRepository.replacePendingAndCreate(tx, input.ctx.tenantId, {
           id: approvalId,
           storeId: input.ctx.storeId ?? null,
@@ -420,17 +500,18 @@ export function createDbTempHireGateAdapter(deps: {
             agentCode: input.agentCode,
             userText: input.userText,
             fileIds: input.fileIds ? [...input.fileIds] : [],
+            billingQuote: quote,
           },
           checkpointRef: { archiveVersion: session?.lastEventSeq ?? 0, stepIndex: 0, toolCallId: `temp_hire_${input.runId}` },
           requestedBy: input.ctx.userId,
-          expiresAt: new Date(Date.now() + HITL_DEFAULT_TTL_MS),
+          expiresAt: new Date(quote.expiresAt),
         });
 
         const a2uiCard = buildTempHireA2uiCard({
           approvalId,
           agentCode: input.agentCode,
           agentName: agentDisplay.name,
-          estimatedCreditPoints: estimatedPoints,
+          estimatedCreditPoints: quote.quotedPoints,
         });
         return { decision: 'SUSPEND_HITL' as const, approvalId, a2uiCard, summary };
       });

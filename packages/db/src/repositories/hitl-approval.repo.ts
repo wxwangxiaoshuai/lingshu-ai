@@ -315,6 +315,41 @@ export const hitlApprovalRepository = {
     return rows[0] ?? null;
   },
 
+  /**
+   * 受限补偿跃迁（仅限临时雇佣已落账但审批仍停在 PENDING / EXPIRED 时的恢复场景）
+   * 严禁用于通用审批裁决。
+   */
+  async transitionPendingOrExpiredForTempHireRecovery(
+    tx: TenantTx,
+    tenantId: TenantId,
+    approvalId: HitlApprovalId,
+    input: TransitionHitlApprovalInput,
+  ): Promise<HitlApprovalRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const decidedAt = input.decidedAt ?? new Date();
+    const rows = await scope
+      .update(
+        hitlApprovals,
+        {
+          status: 'APPROVED',
+          decidedBy: input.decidedBy,
+          decidedByRole: input.decidedByRole,
+          decisionReason: input.decisionReason,
+          decisionIdempotencyKey: input.decisionIdempotencyKey,
+          editedArgs: input.editedArgs,
+          editDiff: input.editDiff,
+          editDistanceBps: input.editDistanceBps,
+          decidedAt,
+          updatedAt: decidedAt,
+        },
+        eq(hitlApprovals.id, approvalId),
+        eq(hitlApprovals.actionType, 'agent.temp_hire'),
+        inArray(hitlApprovals.status, ['PENDING', 'EXPIRED']),
+      )
+      .returning();
+    return rows[0] ?? null;
+  },
+
   /** 取消 Turn 时单事务精确作废该 Turn 关联的所有 PENDING 审批单 */
   async cancelPendingByTurnId(
     tx: TenantTx,

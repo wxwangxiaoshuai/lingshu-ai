@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>P05 统一报价与计费快照 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与契约</a>
+        <a href="#sec-flow">核心数据流与恢复</a>
+        <a href="#sec-modules">模块职责与门禁</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">P05 统一报价与计费快照 技术方案</h1>
+          <p class="hero-lead">建立三态统一报价与计费快照公共抽象，以临时雇佣审批扣费为唯一试点实现有效期内限时锁价、净可花余额最前置预检、D-04 补偿重入及 D2 套餐策略单源缓存收口（L4 三路评审已闭环）。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 210" width="100%" role="img" aria-label="统一报价与计费快照全链路架构简图">
+              <rect x="14" y="24" width="142" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="85" y="49" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">1. 入口门禁报价</text>
+              <text x="85" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">锁价快照 + 净额预检</text>
+
+              <line x1="156" y1="53" x2="206" y2="53" stroke="var(--doc-brand)" stroke-width="2"/>
+              <polygon points="206,53 198,48 198,58" fill="var(--doc-brand)"/>
+
+              <rect x="208" y="24" width="144" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="280" y="49" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">2. 审批单持久化</text>
+              <text x="280" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">originalArgs.billingQuote</text>
+
+              <line x1="352" y1="53" x2="402" y2="53" stroke="var(--doc-brand)" stroke-width="2"/>
+              <polygon points="402,53 394,48 394,58" fill="var(--doc-brand)"/>
+
+              <rect x="404" y="24" width="142" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="475" y="49" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">3. 锁价核验结算</text>
+              <text x="475" y="68" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.78">历史版本核对 + 幂等直扣</text>
+
+              <rect x="14" y="126" width="248" height="60" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <text x="138" y="151" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">D2 套餐策略单源化（Fail-Closed）</text>
+              <text x="138" y="170" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.75">Redis 全量目录缓存 + 禁回落默认池</text>
+
+              <rect x="298" y="126" width="248" height="60" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <text x="422" y="151" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">D-04 补偿重入与并发作废回冲</text>
+              <text x="422" y="170" text-anchor="middle" fill="var(--doc-text)" font-size="11" opacity="0.75">前置账本查证 · FOR UPDATE 行锁</text>
+            </svg>
+          </div>
+          <figcaption>零新包、零新表：基于现有 985 版本快照与账本幂等键构建端到端锁价闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零重复算价、零硬编码兜底</strong>：固定价核算直接复用 985 权威纯函数 <code>calculateUsageMetering</code>（自动对齐 <code>planDiscountBps</code> 与 <code>priceBasisUnits</code>）；彻底移除临时雇佣链路上所有 <code>50</code> 分回退价与可选依赖静默跳过。</li>
+            <li><strong>三类定价模式契约隔离</strong>：<code>FIXED_PRICE</code>（<code>quotedPoints &gt;= 1</code>，有效期内锁价直扣）、<code>USAGE_ESTIMATE</code>（<code>quotedPoints &gt;= 0</code>，预检/预冻结）、<code>DYNAMIC_USAGE</code>（允许 <code>quotedPoints: null</code>，杜绝用 <code>0</code> 表达未知价）。</li>
+            <li><strong>逾额预检最前置且同口径</strong>：在创建审批单前通过 <code>CreditQueryPort.getSpendableSummary</code> 校验账户 <code>FROZEN</code>、退款暂停桶与净可花余额 <code>spendableNetAvailablePoints</code>，余额不足直接以 <code>COMPLETED</code> 优雅收口（零审批单、零 <code>WAIT_SIGNAL</code>）。</li>
+            <li><strong>多租户隔离与零新表</strong>：不新增物理表，复用 <code>pricing_meter_versions</code>、<code>hitl_approvals.original_args</code> 与 <code>credit_ledger_entries.meta</code>；租户侧强制 <code>TenantTx + tenantId</code>。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>包间单向依赖与公共能力分层</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+    accTitle: 统一报价与计费快照包依赖图
+    subgraph Shared["@lingshu/shared (SSOT)"]
+      S1[BillingQuoteSnapshotSchema]
+      S2[BillingQuoteErrorCodes]
+    end
+    subgraph Billing["@lingshu/billing (纯函数)"]
+      B0[calculateUsageMetering 既有]
+      B1[buildFixedPriceQuoteSnapshot]
+      B2[verifyFixedPriceQuoteForSettlement]
+      B0 --&gt; B1
+    end
+    subgraph CoreDomains["@lingshu/core-domains"]
+      C1[createBillingQuoteService]
+      C2[loadPlanAgentAccessPolicy + 全量SKU缓存]
+      C3[CreditQueryPort.getSpendableSummary]
+    end
+    subgraph Runtime["@lingshu/agent-runtime &amp; agent-worker"]
+      R1[createDbTempHireGateAdapter]
+      R2[evaluateTempHireEntryGate + engine收口]
+    end
+    subgraph Api["apps/api"]
+      A1[agent-hitl.service.ts]
+      A2[agent-preset.service.ts]
+    end
+    S1 &amp; S2 --&gt; B1 &amp; B2
+    B1 &amp; B2 --&gt; C1
+    C3 --&gt; C1
+    C1 &amp; C2 --&gt; R1 --&gt; R2
+    C1 --&gt; A1
+    C2 --&gt; A2</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与契约（零 DDL 变更）</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>字段名</th><th>类型</th><th>语义与不变量</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>quoteVersion</code></td><td><code>1</code></td><td>快照协议版本号</td></tr>
+                <tr><td><code>quoteId</code></td><td><code>string (8..64)</code></td><td>单次报价追踪 ID，同步写入账本 <code>meta</code></td></tr>
+                <tr><td><code>meterKey</code></td><td><code>string</code></td><td>计量项编码，试点为 <code>agent.temp_hire</code></td></tr>
+                <tr><td><code>rateCardVersion</code></td><td><code>int &gt; 0</code></td><td>锁定 <code>pricing_meter_versions.version</code></td></tr>
+                <tr><td><code>pricingMode</code></td><td><code>FIXED_PRICE | USAGE_ESTIMATE | DYNAMIC_USAGE</code></td><td>决定结算语义与 <code>quotedPoints</code> 合法区间</td></tr>
+                <tr><td><code>quotedPoints</code></td><td><code>int | null</code></td><td><code>FIXED_PRICE &gt;= 1</code>；<code>USAGE_ESTIMATE &gt;= 0</code>；<code>DYNAMIC_USAGE</code> 允许 <code>null</code></td></tr>
+                <tr><td><code>costCnyMicros</code></td><td><code>int | null</code></td><td>锁定 COGS 成本（微元），非负整数</td></tr>
+                <tr><td><code>planCode</code></td><td><code>PlanCode | null</code></td><td>参与 985 <code>planDiscountBps</code> 核算的套餐编码</td></tr>
+                <tr><td><code>quotedAt / expiresAt</code></td><td><code>ISO 8601</code></td><td>强制 <code>expiresAt &gt; quotedAt</code>，与审批 TTL 对齐</td></tr>
+                <tr><td><code>snapshotDigest</code></td><td><code>sha256 hex (64)</code></td><td>规范化字段摘要，防止 JSON 被篡改</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>既有表复用</strong>：写入 <code>hitl_approvals.original_args.billingQuote</code>；结算时写入 <code>credit_ledger_entries.meta</code>；历史版本核验直接复用 <code>pricing_meter_versions</code> 唯一索引 <code>(meter_key, version)</code>。</p>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与故障恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>临时雇佣审批前报价预检与确认锁价结算时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: 临时雇佣锁价预检与确认结算时序图
+    participant W as agent-worker 入口门禁
+    participant Q as BillingQuoteService
+    participant DB as PG (hitl/credit/pricing)
+    participant API as api agent-hitl.service
+
+    W-&gt;&gt;Q: loadPlanAgentAccessPolicy (Redis优先, 失败503)
+    W-&gt;&gt;Q: quoteFixedPrice('agent.temp_hire', planCode)
+    Q--&gt;&gt;W: BillingQuoteSnapshot (v1, 20分, 成本2000微元)
+    W-&gt;&gt;Q: precheckBalanceForQuote (getSpendableSummary)
+    alt 余额不足 / 账户冻结 / 退款暂停
+      W--&gt;&gt;W: BLOCK_CREDIT_INSUFFICIENT (零审批单 + 双帧权限卡 + Durable COMPLETED)
+    else 余额充足
+      W-&gt;&gt;DB: 写入 hitl_approvals (含 originalArgs.billingQuote)
+    end
+
+    Note over DB: 即使期间后台调价至 50 分或停用新单(v2)，v1 历史快照仍为 ACTIVE
+
+    API-&gt;&gt;DB: 分布式锁 + 前置查 findLedgerByIdempotencyKey (D-04)
+    alt 未落账
+      API-&gt;&gt;Q: verifyLockedQuoteForSettlement (查 v1 快照 status=ACTIVE + 重算摘要)
+      API-&gt;&gt;DB: consumeDirect (按锁定 20 分 + 成本 2000 微元, allowOverdraft=false)
+    else 已落账且字段匹配 (扣费后流转瞬断重试)
+      API--&gt;&gt;API: 跳过过期拦截，走 PENDING|EXPIRED -&gt; APPROVED 补偿跃迁
+    end
+    API-&gt;&gt;DB: withTenantTransaction (状态跃迁 + FOR UPDATE appendTempHiredAgent)</pre></details>
+          </figure>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>故障 / 边界场景</th><th>防护与恢复策略</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>扣费成功但状态流转瞬断/失权，重试时已过期或被扫成 <code>EXPIRED</code></td><td>D-04 账本查证前置到 323/326 行之前，核对 <code>entryType/meterKey/deltaPoints/costCnyMicros</code> 一致后走 <code>transitionPendingOrExpiredForTempHireRecovery</code>；旧 Turn 返 <code>ALREADY_RESOLVED</code> 时仍正常提交放行。</td></tr>
+                <tr><td>扣费刚提交，同会话新消息触发 <code>replacePendingAndCreate</code> 将审批置 <code>CANCELLED</code></td><td>前置查证或跃迁返 <code>null</code> 回查命中 <code>CANCELLED</code> 时，调用 <code>creditService.refundConsumption</code>（传 <code>originalLedgerId</code> 与确定性幂等键 <code>hitl_temp_hire_cancel_refund:{id}</code>）自动回冲并告警。</td></tr>
+                <tr><td>同会话并发确认两条不同临时雇佣审批单</td><td><code>agentSessionRepository.appendTempHiredAgent</code> 先对会话行加 <code>FOR UPDATE</code> 行锁再去重更新，杜绝丢更新。</td></tr>
+                <tr><td>938 上线前存量旧 <code>PENDING</code> 临雇单（缺 <code>billingQuote</code>）</td><td>严格返回 422 <code>BILLING_QUOTE_MISSING</code>（「审批单已过期或缺少报价依据，请重新发起」），零扣费、不放行。</td></tr>
+                <tr><td>缓存冷启动触发 <code>loadPlanAgentAccessPolicy</code></td><td>回源查全量 <code>listActiveSkus(tx)</code> 再回填 <code>setActiveSkus</code>，内存中按 <code>skuType === 'PLAN'</code> 过滤，防止子集覆盖污染加油包/体验包目录缓存。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与静态门禁</h2>
+          <ul>
+            <li><strong><code>@lingshu/shared</code></strong>：定义 <code>BillingQuoteModeSchema</code>、<code>BillingQuoteSnapshotSchema</code>（<code>superRefine</code> 固化三模式不变量）及 5 个标准错误码。</li>
+            <li><strong><code>@lingshu/billing</code></strong>：纯函数 <code>computeQuoteSnapshotDigest</code>、<code>buildFixedPriceQuoteSnapshot</code>、<code>buildUsageEstimateQuoteSnapshot</code>、<code>verifyFixedPriceQuoteForSettlement</code>（绝不内部抛错）。</li>
+            <li><strong><code>@lingshu/core-domains</code></strong>：提供 <code>createBillingQuoteService</code>、<code>loadPlanAgentAccessPolicy</code> 与 <code>CreditQueryPort.getSpendableSummary</code> / <code>findLedgerByIdempotencyKey</code>。</li>
+            <li><strong><code>@lingshu/db</code></strong>：<code>appendTempHiredAgent</code> 加行锁；<code>hitlApprovalRepository</code> 新增受限 <code>transitionPendingOrExpiredForTempHireRecovery</code>。</li>
+            <li><strong>AST 硬阻断门禁 <code>B3</code>（<code>scripts/constraints/governance.mjs</code>）</strong>：拦截临雇计价/策略调用链上的 <code>.catch(() =&gt; &lt;Literal|null|undefined&gt;)</code> 与硬编码兜底价，禁止在 <code>plan-agent-policy.ts</code> 之外重复定义 <code>loadWorkerPlanAgentPolicy</code> / <code>loadPlanAgentPolicy</code>。</li>
+          </ul>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/billing-quote.ts                          # 三态报价快照 Schema 与错误码 SSOT
+! packages/shared/src/index.ts                                  # 导出 billing-quote
++ packages/billing/src/domain/billing-quote.ts                  # 纯函数构建/摘要/锁价核验（复用 calculateUsageMetering）
++ packages/billing/src/domain/billing-quote.test.ts             # 纯函数与边界单测
++ packages/core-domains/src/catalog-pricing/billing-quote.service.ts  # 报价/预检/历史快照核验服务
++ packages/core-domains/src/catalog-pricing/plan-agent-policy.ts      # D2 单源策略加载（全量 Redis 缓存 + fail-closed）
+! packages/core-domains/src/credit/credit-query.port.ts         # 新增 getSpendableSummary 与 findLedgerByIdempotencyKey
+! packages/db/src/repositories/agent-session.repo.ts            # appendTempHiredAgent 加 FOR UPDATE 行锁
+! packages/db/src/repositories/hitl-approval.repo.ts            # 新增受限 PENDING|EXPIRED -&gt; APPROVED 补偿跃迁
+! packages/agent-runtime/src/adapters/db-hitl-gate.ts           # 接入锁价报价 + 净额预检 + 双帧卡片 + 移除 50 兜底
+! packages/agent-runtime/src/core/engine-prepare.ts             # BLOCK_CREDIT_INSUFFICIENT Durable 原子收口
+! packages/agent-runtime/src/core/engine.ts                     # 按 kind 分流 SUSPEND_HITL / BLOCK_CREDIT_INSUFFICIENT
+! apps/agent-worker/src/worker-app.ts                           # 强装配真实报价/余额查询（禁 0 余额 stub）
+- apps/agent-worker/src/plan-policy.ts                          # 删除重复策略与 50 分兜底实现
+! apps/api/src/modules/agent/agent-hitl.service.ts              # 前置 D-04 查证 + 422 锁价核验 + 并发作废回冲
+! apps/api/src/modules/agent/agent-preset.service.ts            # 复用 loadPlanAgentAccessPolicy 并透传 503
+! scripts/constraints/governance.mjs                            # 新增 AST 硬阻断门禁 B3</code></pre>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在零新增物理表、零前端 UI 改动的前提下，打通了 985 版本化计价与临时雇佣审批扣费之间的“报价快照—净额前置预检—锁价核验—幂等直扣—故障补偿”全闭环，并同步消除 D2 策略双份实现与 fail-open 风险。其余非临时雇佣余额卡与工具/媒资确认卡已登记至第三阶段剩余迁移清单，保持试点边界克制清晰。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

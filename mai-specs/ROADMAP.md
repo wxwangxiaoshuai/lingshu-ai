@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 938 | [P05 统一报价与计费快照](938-billing-quote-snapshot/BRIEF.md) | standard | P1 | 第二阶段第三批。统一报价版本、有效期、预检与结算依据，区分固定价和用量预估。试点为临时雇佣审批扣费。 |
 | 937 | [P07 外部调用与异步任务恢复](937-external-operation-recovery/BRIEF.md) | standard | P1 | 第二阶段第三批。区分未提交、拒绝、已受理、结果未知和完成，支持对账恢复。试点为异步媒体生成任务提交后落库失败。 |
 | 936 | [P08 缓存生命周期管理](936-cache-lifecycle/BRIEF.md) | standard | P1 | 第二阶段第三批。定义容量、版本、最大陈旧期、回源和降级边界。试点为合规词库编译快照缓存。 |
 
@@ -17,6 +16,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 938 | [P05 统一报价与计费快照](938-billing-quote-snapshot/BRIEF.md) | standard | P1 | 统一报价版本、有效期、预检与结算依据（复用 `calculateUsageMetering`、有效期内限时锁价、彻底移除 `50` 分硬编码兜底），收口 D2 套餐员工准入单源加载与全量缓存回填，试点完成临时雇佣审批扣费、只读余额前置预检、`BLOCK_CREDIT_INSUFFICIENT` 幂等重入与并发作废自动回冲，补齐 `B3` 静态门禁及结构化日志；已通过 L4 三路独立评审与复评、三份真机 PG+Redis 集成测试（20/20）、`pnpm check:constraints`（28/28）及受影响单测，详见[代码评审](938-billing-quote-snapshot/review/code_review.md)。 |
 | 939 | [P06 会话与上下文生命周期管理](939-session-context-lifecycle/BRIEF.md) | standard | P0 | 统一商家端请求上下文头契约、标签级身份与门店存储隔离、同店降权免撤销、`M1` 静态门禁与重复 Store 副本收敛，已通过 L4 三位独立评审者终审、真机 PG+Redis 集成测试及 `browser.mts`（含 TC-01~TC-06 与 CORS 暴露校验），详见[代码评审](939-session-context-lifecycle/review/code_review.md)。 |
 | 940 | [P03 分布式锁与租约失效感知](940-lease-loss-awareness/BRIEF.md) | standard | P0 | 在 `@lingshu/redis` 统一互斥锁与并发槽租约生命周期，补齐 Agent Worker 双重资格心跳、模型异步派发状态机（`0048_model_dispatch_state.sql`）及全量 44 处存量入口失权防护与门禁，已通过 L4 代码复评、全量入口故障审计及旧版隔离回滚演练，详见[代码评审](940-lease-loss-awareness/review/code_review.md)。 |
 | 941 | [P02 统一幂等键与任务身份](941-job-idempotency-identity/BRIEF.md) | standard | P0 | 统一队列投递身份、知识库版本重放和工作台重发，已通过[修复复评](941-job-idempotency-identity/review/code_review.md)。真实浏览器端到端验收由负责人后续执行。 |

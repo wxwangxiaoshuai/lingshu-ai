@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { checkAgentAccess } from '@lingshu/billing';
 import { createComplianceGuardService, createVersionedSnapshotCache } from '@lingshu/compliance';
 import type { CreditService } from '@lingshu/core-domains/credit';
-import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import {
   createFileQueryPort,
   createFileScenePolicyRegistry,
@@ -67,7 +66,17 @@ import {
 import { createAgentHitlService } from '../src/modules/agent/agent-hitl.service.js';
 import { createAgentMemoryService } from '../src/modules/agent/agent-memory.service.js';
 import { createAgentOpsService } from '../src/modules/agent/agent-ops.service.js';
-import { createAgentPresetService, loadPlanAgentPolicy } from '../src/modules/agent/agent-preset.service.js';
+import {
+  createBillingQuoteService,
+  createPgCatalogPricingStore,
+  createPricingService,
+  createRedisCatalogPricingCache,
+  loadPlanAgentAccessPolicy,
+} from '@lingshu/core-domains/catalog-pricing';
+import { createRedisCreditGateAdapter } from '@lingshu/billing';
+import { createRedisLock } from '@lingshu/redis';
+import { createCreditQueryPort, createCreditService, createPgCreditStore } from '@lingshu/core-domains/credit';
+import { createAgentPresetService } from '../src/modules/agent/agent-preset.service.js';
 import { createAgentSkillService } from '../src/modules/agent/agent-skill.service.js';
 import { createAgentSseStreamHub, type AgentSseStreamHub } from '../src/modules/agent/agent-sse-hub.js';
 import { streamSessionDualTrack } from '../src/modules/agent/agent-sse.gateway.js';
@@ -206,6 +215,8 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
   let opsService: ReturnType<typeof createAgentOpsService>;
   let executor: ReturnType<typeof createAgentRunExecutor>;
   let tempHireGate: ReturnType<typeof createDbTempHireGateAdapter>;
+  let catalogCache: ReturnType<typeof createRedisCatalogPricingCache>;
+  let creditService: ReturnType<typeof createCreditService>;
   let dispatchedRequests: Array<{ readonly resumeContext?: { readonly approvalId?: string; readonly rejectionReason?: string } }>;
   let capturedSystemPrompts: string[];
   let creditBalancePoints = 0;
@@ -387,18 +398,36 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
     const skillCatalog = createDbSkillCatalogAdapter({ db: dbHandle.db, tenantProfile });
     const memorySlot = createDbMemorySlotAdapter({ db: dbHandle.db });
     const hitlGate = createDbHitlGateAdapter({ db: dbHandle.db, toolGovernanceRegistry: governanceRegistry });
+    catalogCache = createRedisCatalogPricingCache(redisHandle.client, logger);
+    const pricingService = createPricingService({
+      store: createPgCatalogPricingStore(dbHandle.db),
+      cache: catalogCache,
+      logger,
+    });
+    const creditStore = createPgCreditStore(dbHandle.db);
+    const creditQueryPort = createCreditQueryPort(creditStore);
+    creditService = createCreditService({
+      store: creditStore,
+      gate: createRedisCreditGateAdapter(redisHandle.client),
+      lock: createRedisLock(redisHandle.client, logger),
+      logger,
+      config: {
+        redisAvailTtlSeconds: 21_600,
+        maxActiveHoldsPerTenant: 100,
+        maxSingleHoldPoints: 1_000_000,
+        lowBalanceThresholdPoints: 100,
+      },
+    });
+    const billingQuoteService = createBillingQuoteService({
+      pricingService,
+      creditQueryPort,
+      logger,
+    });
     tempHireGate = createDbTempHireGateAdapter({
       db: dbHandle.db,
-      getPlanAgentPolicy: (planCode) => loadPlanAgentPolicy(dbHandle.db, planCode),
-      getTempHireUnitPoints: async () => {
-        const meter = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
-          catalogPricingRepository.findMeterByKey(tx, 'agent.temp_hire'),
-        );
-        const charge = meter?.chargeConfig as { strategy?: string; pointsPerUnit?: number } | null;
-        return charge?.strategy === 'FIXED_POINTS' && typeof charge.pointsPerUnit === 'number'
-          ? charge.pointsPerUnit
-          : 20;
-      },
+      billingQuoteService,
+      getPlanAgentPolicy: (planCode) =>
+        loadPlanAgentAccessPolicy({ db: dbHandle.db, cache: catalogCache, planCode }),
     });
     const sessionStore = createPgReadOnlyArchiveStore({ db: dbHandle.db, fileQueryPort });
 
@@ -455,17 +484,6 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       },
     };
 
-    const mockPricingService = {
-      async getActiveMeterByKey(key: string) {
-        if (key !== 'agent.temp_hire') return null;
-        return {
-          meterKey: 'agent.temp_hire',
-          chargeConfig: { strategy: 'FIXED_POINTS', pointsPerUnit: 20 },
-          costConfig: { mode: 'FLAT_UNIT', unitCostMicros: 30_000 },
-        };
-      },
-    } as unknown as PricingService;
-
     const mockCreditService = {
       async consumeDirect(_ctx: TenantContext, input: { points: number; meterKey: string; idempotencyKey: string }) {
         if (creditBalancePoints < input.points) {
@@ -494,7 +512,8 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       complianceGuard,
       toolGovernanceRegistry: governanceRegistry,
       workerClient: inProcessWorkerClient,
-      pricingService: mockPricingService,
+      pricingService,
+      creditQueryPort,
       creditService: mockCreditService,
       logger,
     });
@@ -550,6 +569,11 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
           await client.query('DELETE FROM agent_preset_versions WHERE agent_code = $1', [pc]);
           await client.query('DELETE FROM agent_presets WHERE agent_code = $1', [pc]);
         }
+        await client.query('DELETE FROM credit_ledger_allocations WHERE tenant_id = $1', [tenantAId]);
+        await client.query('DELETE FROM credit_ledger WHERE tenant_id = $1', [tenantAId]);
+        await client.query('DELETE FROM credit_holds WHERE tenant_id = $1', [tenantAId]);
+        await client.query('DELETE FROM credit_buckets WHERE tenant_id = $1', [tenantAId]);
+        await client.query('DELETE FROM credit_accounts WHERE tenant_id = $1', [tenantAId]);
         await client.query('DELETE FROM audit_logs WHERE actor_user_id = $1', [adminUserId]);
         await client.query('COMMIT');
       } catch {
@@ -559,7 +583,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
       }
     }
 
-    const keysToDel: string[] = [];
+    const keysToDel: string[] = [RedisKeys.creditAvail(tenantAId)];
     for (const rid of createdRunIds) {
       keysToDel.push(
         RedisKeys.tenant(tenantAId, 'agent', `run_cancel:${rid}`),
@@ -928,7 +952,21 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
             payload: { ...(originalPayload ?? {}), tempHireableAgents: nextTempHireable },
           }),
         );
+        await catalogCache.invalidateSku(liteSku.skuCode);
       }
+
+      // 为前置只读余额预检发放真实 PG 积分，使 tempHireGate 放行到 SUSPEND_HITL
+      await creditService.grantCredits(liteTenantACtx, {
+        bucketCategory: 'MONTHLY_PLAN',
+        priority: 10,
+        sourceDomain: 'ORDER',
+        sourceType: 'SUBSCRIPTION',
+        sourceRefId: `ord_971_edge_${tenantAId}`,
+        points: 100,
+        unitValueMicros: 1000,
+        expiresAt: new Date(Date.now() + 30 * 86_400_000),
+        idempotencyKey: `grant_971_edge_${tenantAId}`,
+      });
 
       const targetAgent = liteSku ? tempHireCustomBot : 'radar';
       const { sessionId, runId } = await createSessionAndRun(liteTenantACtx, targetAgent);
@@ -982,6 +1020,7 @@ describeIfLive('971 补齐验收：CR-02~CR-07 回归与 AC-01~AC-09 / T6 SSE �
         await withPlatformAdminTransaction(dbHandle.db, (tx) =>
           catalogPricingRepository.updateSku(tx, liteSku.skuCode, { payload: originalPayload }),
         );
+        await catalogCache.invalidateSku(liteSku.skuCode);
       }
     }
   });

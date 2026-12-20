@@ -129,3 +129,17 @@ test('M1 阻断商家端直读门店/上下文键与边界外新建 QueryClient�
   assert.deepEqual(inspect('apps/web-merchant/src/App.test.tsx',
     "const qc = new QueryClient(); localStorage.getItem('ls.merchant.currentStoreId');"), []);
 });
+
+test('B3 阻断计费报价/策略静默兜底与重复 loadPlanAgentPolicy 定义，放行公共入口与单测', () => {
+  const gate = 'packages/agent-runtime/src/adapters/db-hitl-gate.ts';
+  const hitl = 'apps/api/src/modules/agent/agent-hitl.service.ts';
+  const worker = 'apps/agent-worker/src/introspection-adapter.ts';
+  assert.ok(inspect(gate, 'await deps.getTempHireUnitPoints().catch(() => 50)').some(i => i.message.startsWith('[B3]')));
+  assert.ok(inspect(gate, 'await deps.getPlanAgentPolicy(p).catch(() => undefined)').some(i => i.message.startsWith('[B3]')));
+  assert.ok(inspect(hitl, 'await deps.pricingService.getActiveMeterByKey(k).catch(() => null)').some(i => i.message.startsWith('[B3]')));
+  assert.ok(inspect(worker, 'loadWorkerPlanAgentPolicy(db, p).catch(() => undefined)').some(i => i.message.startsWith('[B3]')));
+  assert.ok(inspect('apps/api/src/modules/agent/agent-preset.service.ts', 'export async function loadPlanAgentPolicy() {}').some(i => i.message.startsWith('[B3]')));
+  assert.ok(inspect('apps/agent-worker/src/plan-policy.ts', 'export const loadWorkerPlanAgentPolicy = async () => ({})').some(i => i.message.startsWith('[B3]')));
+  assert.deepEqual(inspect('packages/core-domains/src/catalog-pricing/plan-agent-policy.ts', 'export async function loadPlanAgentAccessPolicy() {}'), []);
+  assert.deepEqual(inspect('apps/api/test/demo.test.ts', 'await getPlanAgentPolicy(p).catch(() => undefined)'), []);
+});

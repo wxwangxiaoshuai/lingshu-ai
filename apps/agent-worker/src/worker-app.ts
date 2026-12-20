@@ -28,8 +28,21 @@ import {
   createComplianceMerchantService,
   registerComplianceFileScenePolicies,
 } from '@lingshu/core-domains/compliance';
-import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
-import type { CreditQueryPort, CreditService } from '@lingshu/core-domains/credit';
+import {
+  createBillingQuoteService,
+  createPgCatalogPricingStore,
+  createPricingService,
+  createRedisCatalogPricingCache,
+  loadPlanAgentAccessPolicy,
+  type MeteringService,
+  type PricingService,
+} from '@lingshu/core-domains/catalog-pricing';
+import {
+  createCreditQueryPort,
+  createPgCreditStore,
+  type CreditQueryPort,
+  type CreditService,
+} from '@lingshu/core-domains/credit';
 import {
   createFileQueryPort,
   createFileScenePolicyRegistry,
@@ -128,7 +141,6 @@ import {
   createWorkerIntrospectionPort,
   createWorkerKbRosterPort,
 } from './introspection-adapter.js';
-import { loadWorkerPlanAgentPolicy, loadWorkerTempHireUnitPoints } from './plan-policy.js';
 import {
   createLeadAttributionQueryService,
   createLeadDomainEventBus,
@@ -509,9 +521,11 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   });
   const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
   const planBoardStore = createDbPlanBoardStore(dbHandle.db);
+  const tempHireCatalogCache = createRedisCatalogPricingCache(redisHandle.client, logger);
   const introspectionPlugin = createOrchestratorIntrospectionPlugin({
     introspectionPort: createWorkerIntrospectionPort({
       db: dbHandle.db,
+      cache: tempHireCatalogCache,
       creditQueryPort: opts.creditQueryPort,
     }),
   });
@@ -522,10 +536,25 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       toolGovernanceRegistry,
       customCardBuilders,
     });
+  const tempHirePricingService =
+    opts.pricingService ??
+    createPricingService({
+      store: createPgCatalogPricingStore(dbHandle.db),
+      cache: tempHireCatalogCache,
+      logger,
+    });
+  // tempHireGate 严禁接入返回 0 余额的假 stub，未显式注入时直接装配真实 PG creditQueryPort
+  const tempHireCreditQueryPort = opts.creditQueryPort ?? createCreditQueryPort(createPgCreditStore(dbHandle.db));
+  const tempHireBillingQuoteService = createBillingQuoteService({
+    pricingService: tempHirePricingService,
+    creditQueryPort: tempHireCreditQueryPort,
+    logger,
+  });
   const tempHireGate = createDbTempHireGateAdapter({
     db: dbHandle.db,
-    getPlanAgentPolicy: (planCode) => loadWorkerPlanAgentPolicy(dbHandle.db, planCode),
-    getTempHireUnitPoints: () => loadWorkerTempHireUnitPoints(dbHandle.db),
+    billingQuoteService: tempHireBillingQuoteService,
+    getPlanAgentPolicy: (planCode) =>
+      loadPlanAgentAccessPolicy({ db: dbHandle.db, cache: tempHireCatalogCache, planCode }),
   });
   const durableStore = createPgDurableStore({
     db: dbHandle.db,
@@ -631,7 +660,9 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   const checkAccess = async (ctx: import('@lingshu/shared').TenantContext, code: string) => {
     const ent = ctx.entitlements;
     if (!ent?.canExecuteActiveAiTasks || !(await presetResolver.exists?.(ctx, code))) return { allowed: false };
-    const policy = ent.planCode ? await loadWorkerPlanAgentPolicy(dbHandle.db, ent.planCode) : undefined;
+    const policy = ent.planCode
+      ? await loadPlanAgentAccessPolicy({ db: dbHandle.db, cache: tempHireCatalogCache, planCode: ent.planCode })
+      : undefined;
     const access = checkAgentAccess({
       ...ent, canExecuteActiveAiTasks: true, enabledAgents: ent.enabledAgents ?? [], allowTempHire: ent.allowTempHire ?? false,
     }, code, policy);

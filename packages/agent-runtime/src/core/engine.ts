@@ -239,7 +239,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
             }
           : undefined;
 
-      const tempHireSuspend = await evaluateTempHireEntryGate({
+      const tempHireOutcome = await evaluateTempHireEntryGate({
         tempHireGate: deps.tempHireGate,
         input,
         agentCode,
@@ -247,9 +247,36 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         sink,
         pushEvent,
       });
-      if (tempHireSuspend) {
-        counters.hitlApprovalId = tempHireSuspend.suspendedApprovalId;
-        pushEvent('turn/end', { runId: input.runId, turnEndReason: 'HITL_SUSPENDED', hitlApprovalId: tempHireSuspend.suspendedApprovalId });
+      if (tempHireOutcome) {
+        if (tempHireOutcome.kind === 'BLOCK_CREDIT_INSUFFICIENT') {
+          if (!scope.isLockLost()) {
+            await deps.archiveStore.saveSessionCheckpoint(input.ctx, {
+              sessionId: input.sessionId, runId: input.runId, header: loaded.header,
+              inheritedEventCount: loaded.inheritedEventCount, events, expectedVersion: counters.archiveVersion,
+              previousArchiveFileId: counters.archiveFileId, skipLockCheck: input.skipLockCheck,
+            });
+          }
+          await persistRunMetrics({
+            metricsRecorder: deps.metricsRecorder, input, counters, guard, startedAtMs,
+            status: 'COMPLETED', turnEndReason: 'COMPLETED', abortTiming: null, errorCode: 'BILLING_INSUFFICIENT_CREDITS',
+          });
+          const blockRes = {
+            runId: input.runId,
+            sessionId: input.sessionId,
+            status: 'COMPLETED' as const,
+            turnEndReason: 'COMPLETED' as const,
+            abortTiming: null,
+            finalText: tempHireOutcome.assistantText,
+            consumedCredits: 0,
+            stepCount: 0,
+            stablePrefixHash: '',
+            errorCode: 'BILLING_INSUFFICIENT_CREDITS',
+          };
+          await pluginPipeline.runAfterRun(pluginCtx, blockRes);
+          return blockRes;
+        }
+        counters.hitlApprovalId = tempHireOutcome.suspendedApprovalId;
+        pushEvent('turn/end', { runId: input.runId, turnEndReason: 'HITL_SUSPENDED', hitlApprovalId: tempHireOutcome.suspendedApprovalId });
         if (!scope.isLockLost()) {
           await deps.archiveStore.saveSessionCheckpoint(input.ctx, {
             sessionId: input.sessionId, runId: input.runId, header: loaded.header,
@@ -261,7 +288,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
           metricsRecorder: deps.metricsRecorder, input, counters, guard, startedAtMs,
           status: 'COMPLETED', turnEndReason: 'HITL_SUSPENDED', abortTiming: null, errorCode: null,
         });
-        const suspendRes = buildTempHireSuspendResult(input, tempHireSuspend.suspendedApprovalId);
+        const suspendRes = buildTempHireSuspendResult(input, tempHireOutcome.suspendedApprovalId);
         await pluginPipeline.runAfterRun(pluginCtx, suspendRes);
         return suspendRes;
       }

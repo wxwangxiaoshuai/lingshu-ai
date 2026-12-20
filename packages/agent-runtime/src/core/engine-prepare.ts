@@ -5,6 +5,7 @@ import {
   SignalKeys,
   WAIT_DEFAULT_DEADLINE_MS,
   resolveEffectiveEnableThinking,
+  type A2UIV1Message,
   type AgentAbortTiming,
   type AgentTurnEndReason,
   type EffectiveCapabilities,
@@ -84,9 +85,18 @@ export type PushSessionEventFn = (
   extra?: { readonly ignorable?: true; readonly surfaceOp?: LingshuSessionEvent['surfaceOp'] },
 ) => void;
 
+export type TempHireEntryGateOutcome =
+  | { readonly kind: 'SUSPEND_HITL'; readonly suspendedApprovalId: string }
+  | {
+      readonly kind: 'BLOCK_CREDIT_INSUFFICIENT';
+      readonly assistantText: string;
+      readonly a2uiSurfaces?: readonly A2UIV1Message[];
+    };
+
 /**
- * LITE 套餐单会话临时雇佣入口门禁（D3 / FR-01）：
- * 挂起时在 Durable 模式下落 stepSeq=0 的 WAIT_SIGNAL(HITL_APPROVAL) 账本与卡片事件，零孤立 tool/result。
+ * LITE 套餐单会话临时雇佣入口门禁（D3 / FR-01 / 938）：
+ * - BLOCK_CREDIT_INSUFFICIENT：前置拦截不建审批单，原子落盘 turn/start + user/message + assistant/message + turn/end；
+ * - SUSPEND_HITL：在 Durable 模式下落 stepSeq=0 的 WAIT_SIGNAL(HITL_APPROVAL) 账本与卡片事件。
  */
 export async function evaluateTempHireEntryGate(deps: {
   readonly tempHireGate?: TempHireGatePort;
@@ -95,7 +105,7 @@ export async function evaluateTempHireEntryGate(deps: {
   readonly durableCtx?: DurableStepContext;
   readonly sink: StreamSinkPort;
   readonly pushEvent: PushSessionEventFn;
-}): Promise<{ readonly suspendedApprovalId: string } | null> {
+}): Promise<TempHireEntryGateOutcome | null> {
   if (!deps.tempHireGate || deps.input.dryRun || deps.input.preRecoveredOutcome) {
     return null;
   }
@@ -108,8 +118,88 @@ export async function evaluateTempHireEntryGate(deps: {
     userText: deps.input.userText,
     fileIds: deps.input.fileIds,
   });
-  if (decision.decision !== 'SUSPEND_HITL') {
+  if (decision.decision === 'ALLOW') {
     return null;
+  }
+
+  if (decision.decision === 'BLOCK_CREDIT_INSUFFICIENT') {
+    const alreadyHasTurnEnd = deps.durableCtx
+      ? await deps.durableCtx.durableStore.hasTurnEventType(
+          deps.input.ctx.tenantId,
+          deps.durableCtx.turnId,
+          'turn/end',
+        )
+      : false;
+    if (alreadyHasTurnEnd) {
+      return {
+        kind: 'BLOCK_CREDIT_INSUFFICIENT',
+        assistantText: decision.assistantText,
+        a2uiSurfaces: decision.a2uiSurfaces,
+      };
+    }
+    const alreadyHasUserMessage = deps.durableCtx
+      ? await deps.durableCtx.durableStore.hasTurnEventType(
+          deps.input.ctx.tenantId,
+          deps.durableCtx.turnId,
+          'user/message',
+        )
+      : false;
+    const newDurableEvents: Array<{
+      readonly type: LingshuSessionEvent['type'];
+      readonly payload: Record<string, unknown>;
+      readonly surfaceOp?: LingshuSessionEvent['surfaceOp'];
+    }> = [
+      ...(!alreadyHasUserMessage
+        ? [
+            {
+              type: 'turn/start' as const,
+              payload: { runId: deps.input.runId, turnId: deps.durableCtx?.turnId, agentCode: deps.agentCode },
+            },
+            {
+              type: 'user/message' as const,
+              payload: { turnId: deps.durableCtx?.turnId, text: deps.input.userText, fileIds: deps.input.fileIds ?? [] },
+            },
+          ]
+        : []),
+      {
+        type: 'assistant/message' as const,
+        payload: {
+          turnId: deps.durableCtx?.turnId,
+          text: decision.assistantText,
+          ...(decision.a2uiSurfaces ? { a2uiSurfaces: [...decision.a2uiSurfaces] } : {}),
+        },
+        ...(decision.a2uiSurfaces ? { surfaceOp: 'append' as const } : {}),
+      },
+      {
+        type: 'turn/end' as const,
+        payload: { runId: deps.input.runId, turnEndReason: 'COMPLETED' },
+      },
+    ];
+    for (const evt of newDurableEvents) {
+      deps.pushEvent(evt.type, evt.payload, evt.surfaceOp ? { surfaceOp: evt.surfaceOp } : undefined);
+    }
+    if (decision.a2uiSurfaces) {
+      for (const frame of decision.a2uiSurfaces) {
+        await deps.sink.emitA2ui(frame);
+      }
+    }
+    await deps.sink.emitText(decision.assistantText);
+    if (deps.durableCtx) {
+      await deps.durableCtx.durableStore.commitMilestone(deps.input.ctx, {
+        sessionId: deps.input.sessionId,
+        threadId: deps.durableCtx.threadId,
+        turnId: deps.durableCtx.turnId,
+        runId: deps.input.runId,
+        fencingToken: deps.durableCtx.fencingToken,
+        events: newDurableEvents,
+        ledgerMutations: [],
+      });
+    }
+    return {
+      kind: 'BLOCK_CREDIT_INSUFFICIENT',
+      assistantText: decision.assistantText,
+      a2uiSurfaces: decision.a2uiSurfaces,
+    };
   }
 
   await deps.sink.emitA2ui(decision.a2uiCard);
@@ -154,7 +244,7 @@ export async function evaluateTempHireEntryGate(deps: {
     status: 'done',
     summary: decision.summary,
   });
-  return { suspendedApprovalId: decision.approvalId };
+  return { kind: 'SUSPEND_HITL', suspendedApprovalId: decision.approvalId };
 }
 
 /** 构造临时雇佣挂起终态结果 */

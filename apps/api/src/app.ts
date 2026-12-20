@@ -1306,6 +1306,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             toolGovernanceRegistry: agentToolGovernanceRegistry,
             workerClient: agentWorkerClient,
             pricingService: catalogPricingCenter?.pricingService,
+            creditQueryPort,
             creditService,
             handoffService: agentHandoffService,
             logger,

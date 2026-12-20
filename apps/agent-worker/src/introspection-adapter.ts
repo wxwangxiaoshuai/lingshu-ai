@@ -25,7 +25,7 @@ import {
   type KbRosterPort,
   type OrchestratorIntrospectionPort,
 } from '@lingshu/agent-runtime';
-import { loadWorkerPlanAgentPolicy } from './plan-policy.js';
+import { loadPlanAgentAccessPolicy, type CatalogPricingCachePort } from '@lingshu/core-domains/catalog-pricing';
 import { canActorWriteKb } from './system-packs/sys-kb.helpers.js';
 
 const ROLE_LABELS: Readonly<Record<UserRole, { readonly label: string; readonly summary: string }>> = {
@@ -38,6 +38,7 @@ const ROLE_LABELS: Readonly<Record<UserRole, { readonly label: string; readonly 
 /** 创建 Worker 侧动静分离全局自省适配器（FR-02） */
 export function createWorkerIntrospectionPort(deps: {
   readonly db: LingShuDb;
+  readonly cache?: Pick<CatalogPricingCachePort, 'getActiveSkus' | 'setActiveSkus'>;
   readonly creditQueryPort?: CreditQueryPort;
 }): OrchestratorIntrospectionPort {
   return {
@@ -52,7 +53,7 @@ export function createWorkerIntrospectionPort(deps: {
         withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           storeRepository.listActiveByTenant(tx, ctx.tenantId),
         ).catch(() => []),
-        loadWorkerPlanAgentPolicy(deps.db, planCode).catch(() => undefined),
+        loadPlanAgentAccessPolicy({ db: deps.db, cache: deps.cache, planCode }),
         canApprove
           ? withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
               hitlApprovalRepository.listActivePendingForCount(tx, ctx.tenantId, {

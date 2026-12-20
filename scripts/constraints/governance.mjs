@@ -22,6 +22,7 @@ const rules = {
   C2: '确认响应契约是否已在共享包定义',
   B1: '确认读价异常不会回退到硬编码积分继续扣费',
   B2: '确认金额或积分运算满足整数精度约束',
+  B3: '禁止计费报价与套餐策略硬编码兜底或重复定义 loadPlanAgentPolicy',
   Q1: '核实队列幂等键的租户、任务作用域及重放语义',
 };
 
@@ -188,6 +189,34 @@ export function inspect(file, content) {
         if (/^(?:renewLockAndSlot|renewConcurrencySlot|extendIfMatch)$/i.test(fn) ||
             (fn === 'extend' && isLease(owner) && discarded(node)) ||
             (/^zadd$/i.test(fn) && /conc|lease|slot/i.test(node.getText()))) emit('L1', fn);
+      }
+    }
+    if (!/\.(?:test|spec)\.|\/test\//.test(file)) {
+      const inQuoteGuardScope =
+        file === 'packages/agent-runtime/src/adapters/db-hitl-gate.ts' ||
+        file === 'apps/api/src/modules/agent/agent-hitl.service.ts' ||
+        file.startsWith('apps/agent-worker/src/');
+      if (inQuoteGuardScope && ts.isCallExpression(node) && nameOf(node.expression) === 'catch') {
+        const calleeText = node.expression.expression?.getText() ?? '';
+        const handler = node.arguments[0];
+        if (
+          /(?:price|pricing|getActiveMeterByKey|getTempHireUnitPoints|getPlanAgentPolicy|loadPlanAgentPolicy|loadWorkerPlanAgentPolicy|quoteFixedPrice|tempHire)/i.test(calleeText) &&
+          handler &&
+          ts.isArrowFunction(handler) &&
+          (ts.isNumericLiteral(handler.body) ||
+            handler.body.kind === ts.SyntaxKind.NullKeyword ||
+            (ts.isIdentifier(handler.body) && handler.body.text === 'undefined'))
+        ) {
+          emit('B3', 'catch-fallback');
+        }
+      }
+      if (
+        file !== 'packages/core-domains/src/catalog-pricing/plan-agent-policy.ts' &&
+        (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) &&
+        node.name &&
+        /^(?:loadWorkerPlanAgentPolicy|loadPlanAgentPolicy)$/.test(node.name.getText())
+      ) {
+        emit('B3', node.name.getText());
       }
     }
     if (!/\.test\.|\.spec\.|\/test\//.test(file)) hints(node, file, emit);

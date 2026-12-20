@@ -57,6 +57,14 @@ export interface TempHireGatePort {
         readonly a2uiCard: A2UIV1Message;
         readonly summary: string;
       }
+    | {
+        readonly decision: 'BLOCK_CREDIT_INSUFFICIENT';
+        readonly requiredPoints: number;
+        readonly availablePoints: number;
+        readonly signedNetAvailablePoints: number;
+        readonly assistantText: string;
+        readonly a2uiSurfaces?: readonly A2UIV1Message[];
+      }
   >;
 }
 

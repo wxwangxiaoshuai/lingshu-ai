@@ -35,7 +35,7 @@ import {
   type MerchantAgentTeamItemDto,
   type TenantContext,
 } from '@lingshu/shared';
-import { loadPlanAgentPolicy } from './agent-preset.service.js';
+import { loadPlanAgentAccessPolicy } from '@lingshu/core-domains/catalog-pricing';
 import {
   buildCollabSteps,
   buildKbPolicySummary,
@@ -75,7 +75,7 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
           ]);
           return { industryCode: tenant?.industry ?? null, tenantSkills, bindings };
         }),
-        loadPlanAgentPolicy(deps.db, planCode),
+        loadPlanAgentAccessPolicy({ db: deps.db, planCode }),
       ]);
 
       const versionByKey = new Map<string, AgentPresetVersionRow>();
@@ -184,7 +184,7 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
             trustRows,
           };
         }),
-        loadPlanAgentPolicy(deps.db, planCode),
+        loadPlanAgentAccessPolicy({ db: deps.db, planCode }),
         deps.connectorService.listVisibleConnectors(ctx),
       ]);
 

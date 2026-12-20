@@ -2,6 +2,14 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createComplianceGuardService, createVersionedSnapshotCache } from '@lingshu/compliance';
 import {
+  createBillingQuoteService,
+  createPgCatalogPricingStore,
+  createPricingService,
+  createRedisCatalogPricingCache,
+} from '@lingshu/core-domains/catalog-pricing';
+import { createRedisCreditGateAdapter } from '@lingshu/billing';
+import { createCreditQueryPort, createCreditService, createPgCreditStore } from '@lingshu/core-domains/credit';
+import {
   createFileQueryPort,
   createFileScenePolicyRegistry,
   createFileService,
@@ -47,7 +55,7 @@ import {
   type ToolSpec,
 } from '@lingshu/agent-runtime';
 import type { ChatStreamChunk, ChatStreamRequest, ModelRuntimeClient } from '@lingshu/model-runtime';
-import { createRedisClient, type RedisHandle } from '@lingshu/redis';
+import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import {
   createLogger,
   IdFactory,
@@ -352,7 +360,44 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     const skillCatalog = createDbSkillCatalogAdapter({ db: dbHandle.db, tenantProfile });
     const memorySlot = createDbMemorySlotAdapter({ db: dbHandle.db });
     const hitlGate = createDbHitlGateAdapter({ db: dbHandle.db, toolGovernanceRegistry: governanceRegistry });
-    const tempHireGate = createDbTempHireGateAdapter({ db: dbHandle.db });
+    const tempHirePricingService = createPricingService({
+      store: createPgCatalogPricingStore(dbHandle.db),
+      cache: createRedisCatalogPricingCache(redisHandle.client, logger),
+      logger,
+    });
+    const tempHireCreditStore = createPgCreditStore(dbHandle.db);
+    const tempHireCreditQueryPort = createCreditQueryPort(tempHireCreditStore);
+    const tempHireCreditService = createCreditService({
+      store: tempHireCreditStore,
+      gate: createRedisCreditGateAdapter(redisHandle.client),
+      lock: createRedisLock(redisHandle.client, logger),
+      logger,
+      config: {
+        redisAvailTtlSeconds: 21_600,
+        maxActiveHoldsPerTenant: 100,
+        maxSingleHoldPoints: 1_000_000,
+        lowBalanceThresholdPoints: 100,
+      },
+    });
+    await tempHireCreditService.grantCredits(ownerCtx, {
+      bucketCategory: 'MONTHLY_PLAN',
+      priority: 10,
+      sourceDomain: 'ORDER',
+      sourceType: 'SUBSCRIPTION',
+      sourceRefId: `ord_971_preset_${tenantId}`,
+      points: 100,
+      unitValueMicros: 1000,
+      expiresAt: new Date(Date.now() + 30 * 86_400_000),
+      idempotencyKey: `grant_971_preset_${tenantId}`,
+    });
+    const tempHireGate = createDbTempHireGateAdapter({
+      db: dbHandle.db,
+      billingQuoteService: createBillingQuoteService({
+        pricingService: tempHirePricingService,
+        creditQueryPort: tempHireCreditQueryPort,
+        logger,
+      }),
+    });
     const sessionStore = createPgReadOnlyArchiveStore({ db: dbHandle.db, fileQueryPort });
 
     const toolPlane = createToolPlane({
@@ -477,6 +522,11 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         }
         await client.query('DELETE FROM agent_preset_versions WHERE agent_code = $1', [customAgentCode]);
         await client.query('DELETE FROM agent_presets WHERE agent_code = $1', [customAgentCode]);
+        await client.query('DELETE FROM credit_ledger_allocations WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM credit_ledger WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM credit_holds WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM credit_buckets WHERE tenant_id = $1', [tenantId]);
+        await client.query('DELETE FROM credit_accounts WHERE tenant_id = $1', [tenantId]);
         await client.query('DELETE FROM audit_logs WHERE actor_user_id = $1', [adminUserId]);
         await client.query('COMMIT');
       } catch {
@@ -487,6 +537,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     }
 
     const keysToDel: string[] = [
+      RedisKeys.creditAvail(tenantId),
       RedisKeys.agentCircuitBreakerTenant(tenantId),
       RedisKeys.agentCircuitBreakerPreset(customAgentCode),
       RedisKeys.agentPresetVersionCache(customAgentCode),

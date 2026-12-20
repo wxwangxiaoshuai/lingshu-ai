@@ -22,7 +22,7 @@ import {
 } from '@lingshu/shared';
 import type { CatalogPricingStorePort } from './domain/catalog-pricing.types.js';
 
-function mapSkuRow(row: CatalogSkuRow): CatalogSkuEntity {
+export function mapSkuRow(row: CatalogSkuRow): CatalogSkuEntity {
   return {
     id: row.id as CatalogSkuId,
     skuCode: row.skuCode,

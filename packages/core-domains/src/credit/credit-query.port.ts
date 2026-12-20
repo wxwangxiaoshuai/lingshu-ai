@@ -16,11 +16,25 @@ import type {
   ExpiredBucketSourceFilter,
   CreditHoldEntity,
   CreditLedgerAllocationEntity,
+  CreditLedgerEntity,
   CreditLedgerWithAllocations,
   CreditUsageTrendPoint,
   CreditUsageTrendResult,
   SourceBatchUsage,
 } from './domain/credit.types.js';
+import { bucketsSpendableDuringRefundPause } from './credit-spend-guard.js';
+
+/** 与 consumeDirect 同口径的只读可花余额摘要（用于前置预检） */
+export interface CreditSpendableSummary {
+  readonly tenantId: TenantId;
+  readonly status: CreditAccountEntity['status'];
+  readonly availablePoints: number;
+  readonly spendableNetAvailablePoints: number;
+  readonly totalNetAvailablePoints: number;
+  readonly hasRefundPausedBuckets: boolean;
+  readonly heldPoints: number;
+  readonly overdraftPoints: number;
+}
 
 const SEVEN_DAYS_MS = 7 * 86_400_000;
 const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
@@ -37,6 +51,10 @@ function toShanghaiDayString(tsMs: number): string {
 export interface CreditQueryPort {
   getAccountSummary(ctx: TenantContext): Promise<CreditAccountSummary>;
   getAccountSummaryByTenantId(tenantId: TenantId): Promise<CreditAccountSummary>;
+  /** 与 consumeDirect 同口径的只读可花余额预检摘要（校验 FROZEN / 退款暂停桶 / 净可用余额） */
+  getSpendableSummary(ctx: TenantContext): Promise<CreditSpendableSummary>;
+  /** 租户隔离只读查询：按幂等键检索账本流水（支撑 D-04 补偿重入与一致性核对） */
+  findLedgerByIdempotencyKey(ctx: TenantContext, idempotencyKey: string): Promise<CreditLedgerEntity | null>;
   listBuckets(
     ctx: TenantContext,
     filter: Omit<ListCreditBucketsFilter, 'tenantId'>,
@@ -143,6 +161,58 @@ export function createCreditQueryPort(store: CreditStorePort): CreditQueryPort {
   return {
     getAccountSummary: (ctx) => loadSummary(ctx.tenantId, false),
     getAccountSummaryByTenantId: (tenantId) => loadSummary(tenantId, true),
+
+    async getSpendableSummary(ctx) {
+      const now = new Date();
+      return store.withTenantTx(ctx.tenantId, async (tx) => {
+        const acc = await store.findAccount(tx, ctx.tenantId);
+        if (!acc) {
+          return {
+            tenantId: ctx.tenantId,
+            status: 'ACTIVE',
+            availablePoints: 0,
+            spendableNetAvailablePoints: 0,
+            totalNetAvailablePoints: 0,
+            hasRefundPausedBuckets: false,
+            heldPoints: 0,
+            overdraftPoints: 0,
+          };
+        }
+        const activeBuckets = await store.listActiveBuckets(tx, ctx.tenantId);
+        const spendable = await bucketsSpendableDuringRefundPause(tx, ctx.tenantId, activeBuckets);
+        const availablePoints = activeBuckets
+          .filter((b) => b.remainingPoints > 0 && (b.expiresAt === null || b.expiresAt.getTime() > now.getTime()))
+          .reduce((s, b) => s + b.remainingPoints, 0);
+        const spendableNetAvailablePoints = computeSignedNetAvailable({
+          activeBuckets: spendable,
+          heldPoints: acc.heldPoints,
+          overdraftPoints: acc.overdraftPoints,
+          now,
+        });
+        const totalNetAvailablePoints = computeSignedNetAvailable({
+          activeBuckets,
+          heldPoints: acc.heldPoints,
+          overdraftPoints: acc.overdraftPoints,
+          now,
+        });
+        return {
+          tenantId: ctx.tenantId,
+          status: acc.status,
+          availablePoints,
+          spendableNetAvailablePoints,
+          totalNetAvailablePoints,
+          hasRefundPausedBuckets: spendable.length < activeBuckets.length,
+          heldPoints: acc.heldPoints,
+          overdraftPoints: acc.overdraftPoints,
+        };
+      });
+    },
+
+    async findLedgerByIdempotencyKey(ctx, idempotencyKey) {
+      return store.withTenantTx(ctx.tenantId, (tx) =>
+        store.findLedgerByIdempotencyKey(tx, ctx.tenantId, idempotencyKey),
+      );
+    },
 
     async listBuckets(ctx, filter) {
       const res = await store.withTenantTx(ctx.tenantId, (tx) =>

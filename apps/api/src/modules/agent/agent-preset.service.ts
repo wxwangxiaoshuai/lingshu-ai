@@ -1,5 +1,9 @@
 import { boundFeaturedCodes } from '@lingshu/shared';
-import { checkAgentAccess, PLAN_CATALOG, type PlanAgentAccessPolicy } from '@lingshu/billing';
+import { checkAgentAccess, PLAN_CATALOG } from '@lingshu/billing';
+import {
+  createRedisCatalogPricingCache,
+  loadPlanAgentAccessPolicy,
+} from '@lingshu/core-domains/catalog-pricing';
 import {
   agentPresetRepository,
   auditRepository,
@@ -18,6 +22,7 @@ import {
   AgentWorkspaceEntrySchema,
   AppError,
   buildDefaultDelegationPrompt,
+  createLogger,
   DEFAULT_AGENT_CONNECTOR_POLICY,
   DEFAULT_AGENT_KB_POLICY,
   IdFactory,
@@ -33,6 +38,7 @@ import {
   type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
+  type Logger,
   type HitlActionCatalogDto,
   type HitlLevel,
   type MerchantAgentTeamItemDto,
@@ -57,33 +63,16 @@ export interface AgentPresetServiceDeps {
   readonly db: LingShuDb;
   readonly redis: RedisHandle['client'];
   readonly modelRoutingQueryPort?: ModelRoutingQueryPort;
-}
-
-/** 从 985 catalog_skus.payload 正向读取套餐的内置员工与可临时雇佣员工策略 */
-export async function loadPlanAgentPolicy(
-  db: LingShuDb,
-  planCode: PlanCode,
-): Promise<PlanAgentAccessPolicy> {
-  const base = PLAN_CATALOG[planCode];
-  const skus = await withPlatformAdminTransaction(db, (tx) =>
-    catalogPricingRepository.listActiveSkus(tx, 'PLAN'),
-  );
-  const matched = skus.find((s) => s.planCode === planCode);
-  const payload = matched?.payload as Record<string, unknown> | undefined;
-  const enabledAgents = Array.isArray(payload?.enabledAgents)
-    ? payload.enabledAgents.filter((x): x is string => typeof x === 'string')
-    : base.enabledAgents;
-  const tempHireableAgents = Array.isArray(payload?.tempHireableAgents)
-    ? payload.tempHireableAgents.filter((x): x is string => typeof x === 'string')
-    : undefined;
-  return {
-    enabledAgents,
-    ...(tempHireableAgents ? { tempHireableAgents } : {}),
-  };
+  readonly logger?: Logger;
 }
 
 /** 100% 数据驱动数字员工 Preset 服务（底层纯资产管理 + 商家端套餐正向联动视图） */
 export function createAgentPresetService(deps: AgentPresetServiceDeps) {
+  const logger = deps.logger ?? createLogger('agent-preset-service');
+  const catalogCache = createRedisCatalogPricingCache(deps.redis, logger);
+  const getPlanAgentPolicy = (planCode: PlanCode) =>
+    loadPlanAgentAccessPolicy({ db: deps.db, cache: catalogCache, planCode });
+
   async function bumpPresetCache(agentCode: string): Promise<void> {
     await deps.redis.incr(RedisKeys.agentPresetVersionCache(agentCode)).catch(() => {});
   }
@@ -112,7 +101,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
   }
 
   return {
-    getPlanAgentPolicy: (planCode: PlanCode) => loadPlanAgentPolicy(deps.db, planCode),
+    getPlanAgentPolicy,
 
     /** 管理端详情页直达加载：返回主记录与关联套餐摘要 */
     async getPresetDetail(agentCode: string): Promise<AgentPresetRow & { readonly planSummaries: readonly AgentPresetPlanSummary[] }> {
@@ -177,7 +166,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         withPlatformAdminTransaction(deps.db, (tx) =>
           agentPresetRepository.listPresetsPlatform(tx, { status: 'ACTIVE' }),
         ),
-        loadPlanAgentPolicy(deps.db, planCode),
+        getPlanAgentPolicy(planCode),
       ]);
 
       // 固定以 canExecuteActiveAiTasks: true 计算套餐编制三态，避免冻结态误标全员「未包含」

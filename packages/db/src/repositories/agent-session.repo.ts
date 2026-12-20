@@ -328,11 +328,22 @@ export const agentSessionRepository = {
     sessionId: SessionId,
     entry: TempHiredAgentRecord,
   ): Promise<AgentSessionRow | null> {
-    const existing = await this.findById(tx, tenantId, sessionId);
+    const scope = createTenantScope(tx, tenantId);
+    // 加行锁防止同会话并发确认两条不同临时雇佣审批时丢更新
+    const lockedRows = await scope
+      .selectFrom(agentSessions, eq(agentSessions.id, sessionId), isNull(agentSessions.deletedAt))
+      .for('update')
+      .limit(1);
+    const existing = lockedRows[0] ?? null;
     if (!existing) return null;
     const current = Array.isArray(existing.tempHiredAgents) ? existing.tempHiredAgents : [];
-    if (current.some((item) => item.agentCode === entry.agentCode)) return existing;
-    const scope = createTenantScope(tx, tenantId);
+    if (
+      current.some(
+        (item) => item.agentCode === entry.agentCode || (entry.approvalId && item.approvalId === entry.approvalId),
+      )
+    ) {
+      return existing;
+    }
     const rows = await scope
       .update(
         agentSessions,
