@@ -73,6 +73,17 @@ export function registerModelRuntimeWebhookRoutes(
       throw AppError.unauthorized('回调令牌校验失败');
     }
 
+    // 937：终态及已记录 lateOutcome 的 TIMEOUT 作业直接 200 短路，防重复回调无意义入队
+    const st = found.job.status;
+    if (
+      st === 'SUCCEEDED' ||
+      st === 'FAILED' ||
+      st === 'CANCELLED' ||
+      (st === 'TIMEOUT' && (!found.job.vendorTaskId || Boolean(found.job.dispatchState?.lateOutcome)))
+    ) {
+      return ApiResult.ok({ ok: true, jobId, ignored: true }, req.traceId);
+    }
+
     // 仅唤醒一次高优查单（priority=1, delayMs=0, attempts=1），绝不信任请求体
     if (deps.jobQueuePort) {
       await deps.jobQueuePort.enqueue(

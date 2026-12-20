@@ -4,6 +4,7 @@ import type { PlatformTx, TenantTx } from '../client.js';
 import { connectorInvocationAudits } from '../schema/capability.js';
 import { creditHolds, creditLedger } from '../schema/credit.js';
 import { kbChunkVectors, kbDocuments, knowledgeBases } from '../schema/kb.js';
+import { modelAsyncJobs } from '../schema/model-runtime.js';
 import { orders, refundOrders } from '../schema/order.js';
 import { subscriptionCreditSchedules, subscriptionRefundRecords } from '../schema/billing.js';
 import { refundPlans } from '../schema/subscription-segments.js';
@@ -18,7 +19,9 @@ export type RecoveryAnomalyKind =
   | 'KB_STALE_QUEUED'
   | 'KB_STALE_VECTORS'
   | 'MONTHLY_GRANT_OVERDUE'
-  | 'REFUND_PLAN_MANUAL_REVIEW';
+  | 'REFUND_PLAN_MANUAL_REVIEW'
+  | 'MODEL_ASYNC_DISPATCH_UNKNOWN'
+  | 'MODEL_ASYNC_LATE_SUCCESS';
 
 export interface DiscoveredAnomaly {
   readonly kind: RecoveryAnomalyKind;
@@ -287,6 +290,60 @@ export const recoveryAuditRepository = {
       });
     }
 
+    // 10) 937：异步模型派发未知/滞留（命中稀疏部分索引 idx_majob_recovery_pending）
+    const unknownDispatches = await tx
+      .select({ id: modelAsyncJobs.id, tenantId: modelAsyncJobs.tenantId, updatedAt: modelAsyncJobs.updatedAt })
+      .from(modelAsyncJobs)
+      .where(
+        and(
+          sql`${modelAsyncJobs.status} IN ('PENDING', 'RUNNING', 'TIMEOUT')`,
+          sql`(${modelAsyncJobs.dispatchState} IS NULL OR ${modelAsyncJobs.dispatchState}->>'phase' IN ('SENDING', 'UNKNOWN'))`,
+          sql`${modelAsyncJobs.dispatchState}->'manualResolution' IS NULL`,
+          sql`(${modelAsyncJobs.status} = 'TIMEOUT' OR ${modelAsyncJobs.updatedAt} < ${twoMinAgo})`,
+        ),
+      )
+      .orderBy(asc(modelAsyncJobs.updatedAt))
+      .limit(perGroupLimit);
+    for (const r of unknownDispatches) {
+      out.push({
+        kind: 'MODEL_ASYNC_DISPATCH_UNKNOWN',
+        tenantId: r.tenantId as TenantId,
+        objectId: r.id,
+        evidenceRef: `majob:${r.id}:dispatch_unknown`,
+        observedAt: r.updatedAt,
+        deadline: new Date(r.updatedAt.getTime() + 3_600_000),
+      });
+    }
+
+    // 11) 937：异步模型 TIMEOUT 后迟到成功证据（命中稀疏部分索引 idx_majob_recovery_pending）
+    const lateSuccesses = await tx
+      .select({
+        id: modelAsyncJobs.id,
+        tenantId: modelAsyncJobs.tenantId,
+        vendorTaskId: modelAsyncJobs.vendorTaskId,
+        updatedAt: modelAsyncJobs.updatedAt,
+      })
+      .from(modelAsyncJobs)
+      .where(
+        and(
+          eq(modelAsyncJobs.status, 'TIMEOUT'),
+          sql`${modelAsyncJobs.dispatchState}->'lateOutcome'->>'upstreamStatus' = 'SUCCEEDED'`,
+          sql`${modelAsyncJobs.dispatchState}->'manualResolution' IS NULL`,
+        ),
+      )
+      .orderBy(asc(modelAsyncJobs.updatedAt))
+      .limit(perGroupLimit);
+    for (const r of lateSuccesses) {
+      out.push({
+        kind: 'MODEL_ASYNC_LATE_SUCCESS',
+        tenantId: r.tenantId as TenantId,
+        objectId: r.id,
+        evidenceRef: `majob:${r.id}:late_success:${r.vendorTaskId ?? 'none'}`,
+        observedAt: r.updatedAt,
+        deadline: new Date(r.updatedAt.getTime() + 3_600_000),
+      });
+    }
+
     return out;
   },
 
@@ -388,6 +445,32 @@ export const recoveryAuditRepository = {
         .from(subscriptionCreditSchedules)
         .where(tenantWhere(subscriptionCreditSchedules, tenantId, eq(subscriptionCreditSchedules.id, objectId)));
       return Boolean(row && row.status === 'PENDING');
+    }
+    if (kind === 'MODEL_ASYNC_DISPATCH_UNKNOWN') {
+      const [row] = await tx
+        .select({ status: modelAsyncJobs.status, dispatchState: modelAsyncJobs.dispatchState })
+        .from(modelAsyncJobs)
+        .where(tenantWhere(modelAsyncJobs, tenantId, eq(modelAsyncJobs.id, objectId)));
+      if (!row) return false;
+      const ds = row.dispatchState;
+      if (ds?.manualResolution) return false;
+      return (
+        ['PENDING', 'RUNNING', 'TIMEOUT'].includes(row.status) &&
+        (!ds || ds.phase === 'SENDING' || ds.phase === 'UNKNOWN')
+      );
+    }
+    if (kind === 'MODEL_ASYNC_LATE_SUCCESS') {
+      const [row] = await tx
+        .select({ status: modelAsyncJobs.status, dispatchState: modelAsyncJobs.dispatchState })
+        .from(modelAsyncJobs)
+        .where(tenantWhere(modelAsyncJobs, tenantId, eq(modelAsyncJobs.id, objectId)));
+      if (!row) return false;
+      const ds = row.dispatchState;
+      return Boolean(
+        row.status === 'TIMEOUT' &&
+          ds?.lateOutcome?.upstreamStatus === 'SUCCEEDED' &&
+          !ds.manualResolution,
+      );
     }
     // 其余人工核查类（如 TOOL_FAILED_NET_CHARGE）默认不自动放行关闭，需明确冲正凭据后另行核销
     return true;

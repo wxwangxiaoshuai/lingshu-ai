@@ -15,6 +15,7 @@ import type {
   AutoTierRules,
   CanaryConfig,
   CapabilitySource,
+  ExternalOperationSettlement,
   JevEngineTier,
   JsonRepairLevel,
   ModalityPolicyJson,
@@ -307,14 +308,7 @@ export const modelAsyncJobs = pgTable(
     bizRefId: text('biz_ref_id'),
     retriedFromJobId: text('retried_from_job_id'),
     inputSummaryJson: jsonb('input_summary_json').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
-    dispatchState: jsonb('dispatch_state').$type<{
-      phase: 'READY' | 'SENDING' | 'REJECTED' | 'ACCEPTED' | 'UNKNOWN';
-      attempt: number;
-      claimId: string;
-      claimedAt: string;
-      receiptRef: string | null;
-      completedSteps: string[];
-    }>(),
+    dispatchState: jsonb('dispatch_state').$type<ModelAsyncDispatchState>(),
     workerPayloadJson: jsonb('worker_payload_json').$type<Record<string, unknown> | null>(),
     outputFilesJson: jsonb('output_files_json').$type<Array<Record<string, unknown>>>().notNull().default(sql`'[]'::jsonb`),
     resultJson: jsonb('result_json').$type<Record<string, unknown> | null>(),
@@ -346,6 +340,42 @@ export const modelAsyncJobs = pgTable(
       .where(sql`${t.retriedFromJobId} IS NOT NULL`),
   ],
 );
+
+/** 937：异步模型结算状态扩展（通用结算字段 + 模型成本明细） */
+export interface ModelAsyncSettlementState extends ExternalOperationSettlement {
+  readonly computedPoints?: number | null;
+  readonly costCnyMicros?: number;
+  readonly costUnpriced?: boolean;
+}
+
+/** 937：异步模型派发状态（JSONB，向后兼容 940 存量行） */
+export interface ModelAsyncDispatchState {
+  phase: 'READY' | 'SENDING' | 'REJECTED' | 'ACCEPTED' | 'UNKNOWN' | 'COMPLETED';
+  attempt: number;
+  claimId: string;
+  claimedAt: string;
+  receiptRef: string | null;
+  completedSteps: string[];
+  /** 独立结算进度，与作业终态解耦，防止结算成功后写 SUCCEEDED 失败造成双扣 */
+  settlement?: ModelAsyncSettlementState;
+  /** TIMEOUT 后观测到的上游迟到终态证据（不逆转 TIMEOUT 终态） */
+  lateOutcome?: {
+    observedAt: string;
+    upstreamStatus: 'SUCCEEDED' | 'FAILED';
+    vendorTaskId: string | null;
+    rawUnits?: number;
+    errorCode?: string;
+  };
+  /** 平台管理员对 UNKNOWN / 迟到成功的人工带证据裁决记录 */
+  manualResolution?: {
+    action: 'ATTACH_RECEIPT' | 'CONFIRM_NOT_ACCEPTED' | 'MANUAL_CLOSE';
+    actorUserId: string;
+    evidenceRef: string;
+    reason: string;
+    resolvedAt: string;
+    releaseHold?: boolean;
+  };
+}
 
 export type ModelProviderRow = typeof modelProviders.$inferSelect;
 export type ModelAssetRow = typeof modelAssets.$inferSelect;

@@ -143,3 +143,44 @@ test('B3 阻断计费报价/策略静默兜底与重复 loadPlanAgentPolicy 定�
   assert.deepEqual(inspect('packages/core-domains/src/catalog-pricing/plan-agent-policy.ts', 'export async function loadPlanAgentAccessPolicy() {}'), []);
   assert.deepEqual(inspect('apps/api/test/demo.test.ts', 'await getPlanAgentPolicy(p).catch(() => undefined)'), []);
 });
+
+test('E1 rejects local error circuit failure, direct releaseHold, and missing phase guard', () => {
+  assert.ok(
+    inspect(
+      'packages/model-runtime/src/domain/error-classifier.ts',
+      "const x = { dispatchCategory: 'LOCAL_PERSISTENCE_FAILURE', countsAsCircuitFailure: true };",
+    ).some(i => i.message.startsWith('[E1]')),
+  );
+  assert.deepEqual(
+    inspect(
+      'packages/model-runtime/src/domain/error-classifier.ts',
+      "const x = { dispatchCategory: 'LOCAL_PERSISTENCE_FAILURE', countsAsCircuitFailure: false };",
+    ),
+    [],
+  );
+  assert.ok(
+    inspect(
+      'packages/model-runtime/src/core/async-job-engine.ts',
+      'await deps.billingPort.releaseHold(ctx, { holdId, failureReason: "x", forceCancel: true });',
+    ).some(i => i.message.startsWith('[E1]')),
+  );
+  assert.ok(
+    inspect(
+      'packages/db/src/repositories/model-async-job.repository.ts',
+      "export const r = { async claimDispatch() { return \"in ('READY', 'REJECTED')\"; }, async transitionStatusPlatform() { return null; } };",
+    ).some(i => i.message.startsWith('[E1]')),
+  );
+  assert.ok(
+    inspect(
+      'packages/model-runtime/src/domain/error-classifier.ts',
+      "function f(phase) { if (phase === 'DISPATCH') { return { countsAsCircuitFailure: true }; } return {}; }",
+    ).some(i => i.message.startsWith('[E1]')),
+  );
+  assert.deepEqual(
+    inspect(
+      'packages/model-runtime/src/domain/error-classifier.ts',
+      "function f(phase) { if (phase === 'DISPATCH') { return { countsAsCircuitFailure: false }; } return {}; }",
+    ),
+    [],
+  );
+});

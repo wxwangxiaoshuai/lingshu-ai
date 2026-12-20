@@ -51,3 +51,4 @@ export * from './lead.js';
 export * from './pg-timestamptz.js';
 export * from './batch-walk.js';
 export * from './merchant-context.js';
+export * from './external-operation.js';

@@ -22,6 +22,7 @@ import {
   agentSignalRepository,
   capabilityAuthRequestRepository,
   capabilityConnectorRepository,
+  capabilityCredentialRepository,
   withTenantTransaction,
   type ConnectorAuthRequestRow,
   type ConnectorRow,
@@ -389,6 +390,10 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
             message: '挂起授权请求不存在或无权操作',
           });
         }
+        // D23：强校验挂起授权请求绑定的连接器与本次发起授权的连接器一致，防止错配唤醒
+        if (authReq.connectorId !== input.connectorId) {
+          throw AppError.forbidden('挂起授权请求与当前连接器不匹配');
+        }
         reqScopes = Array.from(new Set([...reqScopes, ...(authReq.requestedScopes ?? [])]));
       }
       if (input.extraScopes?.length) {
@@ -474,6 +479,8 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
               'DENIED',
               input.error ?? 'USER_DENIED',
             );
+            // D23：仅在状态确实从 PENDING 跃迁为 DENIED 时才发 signalTurn，防并发已 AUTHORIZED 后误发竞争信号
+            if (!denied) return { denied: null, signal: null };
             const signal = await agentSignalRepository.signalTurn(tx, input.ctx.tenantId, {
               signalKey: SignalKeys.auth(parsed.authRequestId!),
               idempotencyKey: `oauth_denied:${input.state}`,
@@ -482,7 +489,7 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
             });
             return { denied, signal };
           });
-          if (txOut.signal.shouldPublishWake && txOut.signal.turnId) {
+          if (txOut.signal?.shouldPublishWake && txOut.signal.turnId) {
             await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), txOut.signal.turnId).catch(() => {});
           }
           if (txOut.denied && deps.publishAuthCardStatus) {
@@ -499,9 +506,9 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
           return {
             authRequestId: parsed.authRequestId,
             status: 'DENIED',
-            turnId: txOut.signal.turnId ?? null,
-            turnStatus: txOut.signal.turnStatus,
-            signalApplied: txOut.signal.applied,
+            turnId: txOut.signal?.turnId ?? null,
+            turnStatus: txOut.signal?.turnStatus,
+            signalApplied: txOut.signal?.applied ?? false,
           };
         }
         return { status: 'DENIED', signalApplied: false };
@@ -565,6 +572,35 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
       if (!parsed.authRequestId) {
         return { status: 'AUTHORIZED', signalApplied: false };
       }
+      // D23：唤醒前强校验已落库凭证（含 Step-Up 并集合并后的 grantedScopes）完整覆盖挂起请求所需范围
+      const authReq = await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
+        capabilityAuthRequestRepository.findById(tx, input.ctx.tenantId, parsed.authRequestId!),
+      );
+      if (authReq) {
+        if (authReq.connectorId !== parsed.connectorId) {
+          throw AppError.forbidden('授权回调连接器与挂起授权请求不匹配');
+        }
+        const requiredScopes = authReq.requestedScopes ?? [];
+        if (requiredScopes.length > 0) {
+          const credTenantId = parsed.authScope === 'PLATFORM_SHARED' ? PLATFORM_TENANT_ID : input.ctx.tenantId;
+          const activeCred = await withTenantTransaction(deps.db, credTenantId, (tx) =>
+            capabilityCredentialRepository.findActive(tx, credTenantId, {
+              connectorId: parsed.connectorId,
+              authScope: parsed.authScope,
+              userId: parsed.authScope === 'USER_PERSONAL' ? input.ctx.userId : null,
+            }),
+          );
+          const effectiveScopes = new Set([...(activeCred?.grantedScopes ?? []), ...grantedScopes]);
+          const missing = requiredScopes.filter((s) => !effectiveScopes.has(s));
+          if (missing.length > 0) {
+            throw AppError.of({
+              code: 'VALIDATION_FAILED',
+              httpStatus: 422,
+              message: `授权范围不完整，缺少必要权限：${missing.join(', ')}`,
+            });
+          }
+        }
+      }
       const signaled = await transitionAndSignal(input.ctx, parsed.authRequestId, `oauth:${input.state}`);
       return {
         authRequestId: parsed.authRequestId,
@@ -575,11 +611,39 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
       };
     },
 
-    /** 对话流原位配置完 API Key 后触发单事务 signalTurn */
+    /** 对话流原位配置完 API Key 后触发单事务 signalTurn（D23：唤醒前强校验有效凭证已落库） */
     async completeApiKeyAuthRequest(
       ctx: TenantContext,
       authRequestId: ConnectorAuthRequestId,
     ): Promise<AuthSignalResult> {
+      const authReq = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
+      );
+      if (!authReq) {
+        throw AppError.notFound('授权请求不存在');
+      }
+      if (authReq.userId !== ctx.userId) {
+        throw AppError.forbidden('仅授权发起人可完成该授权请求');
+      }
+      const connector = await findConnectorForAuth(ctx, authReq.connectorId as ConnectorId);
+      const authScope = connector.authScope;
+      if (authScope !== 'NONE') {
+        const credTenantId = authScope === 'PLATFORM_SHARED' ? PLATFORM_TENANT_ID : ctx.tenantId;
+        const activeCred = await withTenantTransaction(deps.db, credTenantId, (tx) =>
+          capabilityCredentialRepository.findActive(tx, credTenantId, {
+            connectorId: authReq.connectorId as ConnectorId,
+            authScope,
+            userId: authScope === 'USER_PERSONAL' ? ctx.userId : null,
+          }),
+        );
+        if (!activeCred) {
+          throw AppError.of({
+            code: 'VALIDATION_FAILED',
+            httpStatus: 422,
+            message: '尚未检测到有效凭证，请先保存凭证后再继续',
+          });
+        }
+      }
       const signaled = await transitionAndSignal(ctx, authRequestId, `apikey:${authRequestId}`);
       return {
         authRequestId,
@@ -620,6 +684,8 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
           'DENIED',
           'USER_CANCELLED',
         );
+        // D23：仅在状态确实从 PENDING 跃迁为 DENIED 时才发 signalTurn，防并发已 AUTHORIZED 后误发竞争信号
+        if (!updated) return { updated: null, signal: null };
         const signal = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
           signalKey: SignalKeys.auth(authRequestId),
           idempotencyKey: `auth_cancel:${authRequestId}`,
@@ -628,7 +694,7 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
         });
         return { updated, signal };
       });
-      if (txOut.signal.shouldPublishWake && txOut.signal.turnId) {
+      if (txOut.signal?.shouldPublishWake && txOut.signal.turnId) {
         await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), txOut.signal.turnId).catch(() => {});
       }
       if (txOut.updated && deps.publishAuthCardStatus) {
@@ -645,9 +711,9 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
       return {
         authRequestId,
         status: txOut.updated ? 'DENIED' : existing.status,
-        turnId: txOut.signal.turnId ?? ((existing.turnId as AgentTurnId | null) ?? null),
-        turnStatus: txOut.signal.turnStatus,
-        signalApplied: txOut.signal.applied,
+        turnId: txOut.signal?.turnId ?? ((existing.turnId as AgentTurnId | null) ?? null),
+        turnStatus: txOut.signal?.turnStatus,
+        signalApplied: txOut.signal?.applied ?? false,
       };
     },
   };

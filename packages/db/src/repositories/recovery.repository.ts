@@ -166,6 +166,22 @@ export const recoveryRepository = {
       events, tenantId, eq(events.id, eventId), eq(events.notifyPending, true),
     ));
   },
+  /** 租户侧：按对象 ID 与异常类别查找尚未进入 REVIEW/CLOSED 的活跃案件（供管理端裁决自动联动 REQUEST_REVIEW） */
+  listOpenByObjectAndKinds(tx: TenantTx, tenantId: TenantId, objectId: string, kinds: readonly string[]) {
+    if (kinds.length === 0) return Promise.resolve([]);
+    return tx
+      .select()
+      .from(cases)
+      .where(
+        tenantWhere(
+          cases,
+          tenantId,
+          eq(cases.objectId, objectId),
+          inArray(cases.kind, [...kinds]),
+          inArray(cases.status, ['OPEN', 'ASSIGNED']),
+        ),
+      );
+  },
   history(tx: TenantTx, tenantId: TenantId, caseId: string) {
     return tx.select().from(events).where(tenantWhere(events, tenantId, eq(events.caseId, caseId)))
       .orderBy(asc(events.revision));

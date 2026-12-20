@@ -593,6 +593,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
       let holdId: HoldId | null = null;
       let renewTimer: ReturnType<typeof setInterval> | null = null;
       let published = false;
+      let rejectedUnsafe = false;
 
       const assertLease = (lock: LockHandle) => assertKbIngestLease(lock, slot.guard);
 
@@ -709,17 +710,41 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         });
         if (!mod.passed) {
           await assertLease(versionLock);
-          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-            kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
+          await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+            // D18：与 READY 分支一致，先同事务持久化计量快照并保留 activeHoldId，防结算异常后被外层 catch 覆写为 FAILED 或免单
+            if (holdId) {
+              const actualPoints = breakdown.reduce((sum, item) => sum + item.points, 0);
+              const costCnyMicros = breakdown.reduce((sum, item) => sum + item.costCnyMicros, 0);
+              await creditRepository.saveHoldMeteringSnapshot(tx, ctx.tenantId, holdId, {
+                actualPoints,
+                costCnyMicros,
+                breakdown,
+              });
+            }
+            await kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, {
               status: 'REJECTED_UNSAFE',
               errorCode: 'KB_DOCUMENT_UNSAFE',
               errorMessage: mod.reasonSummary ?? '文档内容未通过平台内容安全审核',
               moderationReasonJson: { reasonSummary: mod.reasonSummary, categories: mod.categories },
-              activeHoldId: null,
-            }),
-          );
-          // 违规驳回按已消耗子调用实算结算（方案 A 防白嫖）
-          if (holdId) await settleAggregated(ctx, holdId, breakdown);
+              activeHoldId: holdId,
+            });
+          });
+          rejectedUnsafe = true;
+          // 违规驳回按已消耗子调用独立结算（方案 A 防白嫖）：结算异常绝不覆写 REJECTED_UNSAFE，也不释放冻结
+          if (holdId) {
+            try {
+              await assertLease(versionLock);
+              await settleAggregated(ctx, holdId, breakdown);
+              await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+                kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { activeHoldId: null }),
+              ).catch(() => undefined);
+            } catch (settleErr) {
+              deps.logger.error(
+                { traceId: ctx.traceId, tenantId: ctx.tenantId, documentId: payload.documentId, holdId, err: settleErr },
+                'kb.ingest 文档已驳回 REJECTED_UNSAFE 但聚合结算失败，保留驳回态与 activeHoldId 待独立补结',
+              );
+            }
+          }
           return;
         }
 
@@ -948,7 +973,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           }
         }
       } catch (err) {
-        if (published) throw err;
+        if (published || rejectedUnsafe) throw err;
         if (err instanceof KbIngestConcurrencyLimitedError) throw err;
         const current = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           kbDocumentRepository.findDocumentById(tx, ctx.tenantId, payload.documentId),

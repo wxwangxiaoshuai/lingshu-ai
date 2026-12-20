@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>P07 外部调用与异步任务恢复 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#data">数据结构</a>
+        <a href="#flow">核心链路</a>
+        <a href="#api">接口与错误分流</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">P07 外部调用与异步任务恢复</h1>
+          <p class="hero-lead">沉淀跨业务域外部操作 5 态恢复契约，并以异步媒体生成任务提交后落库失败为试点，交付回执暂存自愈、独立结算防双扣、迟到成功留证与 952 异常案件人工三态裁决闭环（已通过 L4 三路独立方案评审）。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 420 190" role="img" aria-label="外部调用与异步任务恢复架构图">
+              <rect x="14" y="18" width="112" height="48" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="70" y="39" text-anchor="middle" fill="var(--doc-text)" font-size="11" font-weight="600">@lingshu/shared</text>
+              <text x="70" y="55" text-anchor="middle" fill="var(--doc-muted)" font-size="9">5态 / 错类 / 泛型信封</text>
+
+              <rect x="154" y="18" width="118" height="48" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="213" y="39" text-anchor="middle" fill="var(--doc-text)" font-size="11" font-weight="600">model-runtime</text>
+              <text x="213" y="55" text-anchor="middle" fill="var(--doc-muted)" font-size="9">短重试 / 独立结算 / 裁决</text>
+
+              <rect x="300" y="18" width="106" height="48" rx="8" fill="none" stroke="var(--doc-text)" stroke-width="1.4"/>
+              <text x="353" y="39" text-anchor="middle" fill="var(--doc-text)" font-size="11" font-weight="600">Redis 暂存箱</text>
+              <text x="353" y="55" text-anchor="middle" fill="var(--doc-muted)" font-size="9">ls:{tid}:ext_op:receipt</text>
+
+              <rect x="64" y="114" width="132" height="52" rx="8" fill="none" stroke="var(--doc-text)" stroke-width="1.4"/>
+              <text x="130" y="136" text-anchor="middle" fill="var(--doc-text)" font-size="11" font-weight="600">PG dispatch_state</text>
+              <text x="130" y="152" text-anchor="middle" fill="var(--doc-muted)" font-size="9">0049 稀疏部分索引</text>
+
+              <rect x="228" y="114" width="144" height="52" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="300" y="136" text-anchor="middle" fill="var(--doc-text)" font-size="11" font-weight="600">952 recovery_cases</text>
+              <text x="300" y="152" text-anchor="middle" fill="var(--doc-muted)" font-size="9">UNKNOWN / 迟到成功 / 核销</text>
+
+              <line x1="126" y1="42" x2="154" y2="42" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="272" y1="42" x2="300" y2="42" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="190" y1="66" x2="150" y2="114" stroke="var(--doc-text)" stroke-width="1.3"/>
+              <line x1="236" y1="66" x2="278" y2="114" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="196" y1="140" x2="228" y2="140" stroke="var(--doc-text)" stroke-width="1.3" stroke-dasharray="4 3"/>
+            </svg>
+          </div>
+          <figcaption>共享契约、Redis 回执暂存、PG 稀疏索引与 952 异常案件闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>先留证后外调</strong>：外调前先在 PG 事务内写入 <code>SENDING</code> + 唯一 <code>claimId</code> 并调用 <code>bindModelDispatch</code> 绑定 <code>holdId</code>。</li>
+            <li><strong>禁盲目切备与自动解冻</strong>：除明确上游拒绝（<code>UPSTREAM_REJECTED</code>）外，严禁切备、严禁自动化路径释放冻结；<code>deferred</code> 同步协议（<code>image_openai</code> / <code>speech.tts</code>）明确分流不误伤。</li>
+            <li><strong>最小复杂度</strong>：零新建物理表，复用 <code>model_async_jobs.dispatch_state</code> JSONB，仅新增 1 条极稀疏部分索引 <code>0049_model_async_recovery_index.sql</code> 防止 <code>TIMEOUT</code> 历史全表扫描。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>外部操作恢复模块边界与依赖关系</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  accTitle: 外部操作恢复模块架构
+  subgraph Shared["@lingshu/shared"]
+    E1["external-operation.ts&lt;br/&gt;5态 / 三态错类 / 泛型回执信封 / 裁决Schema"]
+    E2["RedisKeys.externalOperationReceipt"]
+  end
+  subgraph Runtime["@lingshu/model-runtime"]
+    R1["error-classifier.ts&lt;br/&gt;按 phase 分流"]
+    R2["async-job-engine.ts&lt;br/&gt;暂存重试 / TRANSFERRED / 独立结算"]
+    R3["async-dispatch.ts&lt;br/&gt;加锁拾取 / 迟到查证 / 管理员三态裁决"]
+  end
+  subgraph Data["@lingshu/db &amp; Redis"]
+    D1["model_async_jobs + 0049 稀疏索引"]
+    D2["Redis 回执暂存箱"]
+    D3["recovery_cases (952)"]
+  end
+  Shared --&gt; Runtime
+  Runtime --&gt; Data</pre></details>
+          </figure>
+        </section>
+
+        <section id="data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与索引</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>载体</th><th>字段 / 键名</th><th>类型与约束</th><th>用途</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>@lingshu/shared</code></td><td><code>ExternalOperationReceiptEnvelope&lt;TPayload&gt;</code></td><td>泛型 JSON 信封</td><td>跨领域暂存外部受理回执（<code>operationId/tenantId/claimId/attempt/receiptRef/payload</code>）</td></tr>
+                <tr><td><code>Redis</code></td><td><code>ls:{tenantId}:ext_op:receipt:{opId}:{claimId}</code></td><td>TTL = <code>maxLifetimeSec + 300s</code></td><td>PG 写 <code>QUEUED</code> 失败时保护已返回的 <code>vendorTaskId</code>，供巡检拾取恢复</td></tr>
+                <tr><td><code>model_async_jobs</code></td><td><code>dispatch_state.settlement</code></td><td>JSONB 可选子对象</td><td>独立记录 <code>status / ledgerId / chargedPoints / costCnyMicros</code>，与终态解耦</td></tr>
+                <tr><td><code>model_async_jobs</code></td><td><code>dispatch_state.lateOutcome</code></td><td>JSONB 可选子对象</td><td>记录 <code>TIMEOUT</code> 后观测到的上游迟到成功证据，不逆转终态</td></tr>
+                <tr><td><code>model_async_jobs</code></td><td><code>dispatch_state.manualResolution</code></td><td>JSONB 可选子对象</td><td>记录管理员三态裁决（<code>action / actorUserId / evidenceRef / reason</code>）</td></tr>
+                <tr><td><code>0049 迁移</code></td><td><code>idx_majob_recovery_pending</code></td><td>稀疏部分索引（零外键）</td><td>仅索引 <code>status IN ('PENDING','RUNNING','TIMEOUT')</code> 且待核对行，避免全表扫 <code>TIMEOUT</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心故障恢复链路</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>提交落库失败自愈、独立结算与真 UNKNOWN 人工核对闭环</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TD
+  accTitle: 异步提交与恢复核心流程
+  A["1. claimDispatch 落 SENDING + bindModelDispatch"] --&gt; B["2. 外调 submitToVendor"]
+  B --&gt; C{"分类 (phase=DISPATCH)"}
+  C --&gt;|"UPSTREAM_REJECTED"| D["releaseConfirmedFailure 释冻 + 合法切备"]
+  C --&gt;|"已返回 vendorTaskId"| E["写 PG QUEUED + ACCEPTED"]
+  E --&gt;|"PG 写失败"| F["写 Redis 暂存箱 + 同 claimId 短重试"]
+  F --&gt;|"仍失败/进程退出"| G["不切备/不计熔断/保冻"]
+  G --&gt; H["巡检加 poll 锁拾取 Redis -&gt; 晋升 QUEUED"]
+  E --&gt;|"成功"| I["转存落 TRANSFERRING(TRANSFERRED)"]
+  H --&gt; I
+  I --&gt; J["settleCommit -&gt; 落 settlement -&gt; SUCCEEDED(COMPLETED)"]
+  C --&gt;|"UPSTREAM_UNKNOWN"| K["落 UNKNOWN 保冻 -&gt; 952 recovery_cases"]
+  K --&gt; L["管理员三态裁决: 先 releaseConfirmedFailure 后落终态 + REQUEST_REVIEW"]</pre></details>
+          </figure>
+        </section>
+
+        <section id="api">
+          <h2><span data-icon="module" aria-hidden="true"></span>接口契约与错误分流</h2>
+          <ul>
+            <li><strong>错误分类器按 <code>phase</code> 分流</strong>：<code>POST_RECEIPT_PERSIST</code> 与 PG/Redis 本地异常检测前置至 <code>isTimeout</code> 之前（恒为 <code>LOCAL_PERSISTENCE_FAILURE</code>，<code>countsAsCircuitFailure: false</code>）；<code>DISPATCH</code> 未知异常禁止切备与熔断；<code>POLL</code> 查单扩展传输瞬断正则并保持 <code>retryable: true</code>；<code>DEFAULT</code> 保持同步/流式既有语义零回归。</li>
+            <li><strong>管理员三态裁决路由</strong>：<code>POST /api/v1/admin/model-gateway/async-jobs/:jobId/resolve-unknown</code>（权限 <code>admin.model_gateway.manage</code>，<code>evidenceRef</code> 遵循 <code>/^[\w:.-]{3,160}$/</code> 与 952 兼容）。在 <code>model_async_poll:${jobId}</code> 锁内严格<strong>先释放 Hold（走 <code>releaseConfirmedFailure</code>，兼容 <code>RELEASED/EXPIRED</code>）再落终态</strong>，并自动对关联 <code>OPEN/ASSIGNED</code> 的 <code>recovery_cases</code> 发起 <code>REQUEST_REVIEW</code>，由 <code>recovery-scan.job</code> 自动核验关闭。</li>
+            <li><strong>迟到成功单一归口</strong>：Webhook 路由对终态及已有 <code>lateOutcome</code> 直接 200 短路；<code>processAsyncPollTick</code> 仅在 <code>TenantTx</code> 写 <code>recordLateOutcome</code>，由 <code>recovery-scan.job</code> 统一登记 <code>MODEL_ASYNC_LATE_SUCCESS</code>。</li>
+          </ul>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/external-operation.ts           # 5态/三态错类/通用结算/泛型信封/裁决Schema
+! packages/shared/src/tenant.ts                       # 新增 RedisKeys.externalOperationReceipt
++ packages/db/migrations/0049_model_async_recovery_index.sql # 极稀疏部分索引（零物理外键）
+! packages/db/src/schema/model-runtime.ts             # 扩展 ModelAsyncDispatchState 类型
+! packages/db/src/repositories/model-async-job.repository.ts # saveProgressPatch / recordLateOutcome / resolveUnknownDispatch
+! packages/db/src/repositories/recovery-audit.repository.ts  # 新增 UNKNOWN(含SENDING) 与 LATE_SUCCESS 扫描及 tenantWhere 复核
+! packages/model-runtime/src/domain/error-classifier.ts      # 按 phase 分流与本地错误前置检测
+! packages/model-runtime/src/adapters/model-billing.adapter.ts # releaseConfirmedFailure 兼容 RELEASED/EXPIRED
+! packages/model-runtime/src/core/async-job-engine.ts        # 暂存重试 / deferred分流 / TRANSFERRED+独立结算短路
+! packages/model-runtime/src/core/async-dispatch.ts          # 加锁拾取 / 迟到只读查证 / 管理员三态裁决
+! apps/api/src/modules/model-gateway/model-gateway.routes.ts # 暴露 resolve-unknown 管理端路由
+! apps/api/src/modules/model-gateway/model-gateway-observability.helpers.ts # 裁决联动 REQUEST_REVIEW 与审计
+! apps/api/src/modules/model-gateway/model-runtime-webhook.routes.ts        # 终态/已有lateOutcome 200短路
+! scripts/constraints/governance.mjs                  # 新增 3 条纯 AST 0 误报门禁 E1</code></pre>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小改动（零新表、仅 1 条极稀疏部分索引）打通外部调用受理、本地写库失败自愈、独立结算防双扣与 952 异常案件人工核销闭环，并经 L4 三路独立架构评审（业务契约、并发恢复、架构性能）全部复评通过。支付、知识库（D12/D18）与 OAuth 连接器（D23）明确列入第三阶段迁移清单，不在本试点扩张范围。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

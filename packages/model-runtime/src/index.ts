@@ -61,6 +61,7 @@ import {
   reconcileStaleAsyncJobs,
   releaseStuckHoldPlatform,
 } from './core/async-job-engine.js';
+import { resolveUnknownDispatchPlatform } from './core/async-dispatch.js';
 import { rebuildJobTenantContext, type AsyncEngineDeps } from './core/async-job-helpers.js';
 
 export * from './types.js';
@@ -350,6 +351,8 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
       reconcileStaleJobs: (batchSize) => reconcileStaleAsyncJobs(asyncDeps, batchSize),
       retryJobPlatform,
       releaseStuckHoldPlatform: (jobId, actor) => releaseStuckHoldPlatform(asyncDeps, jobId, actor),
+      resolveUnknownDispatchPlatform: (jobId, actor, command) =>
+        resolveUnknownDispatchPlatform(asyncDeps, jobId, actor, command),
       completionRegistry,
     },
     adminOps: {

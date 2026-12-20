@@ -936,6 +936,11 @@ export interface ModelRuntimeClient {
       jobId: ModelAsyncJobId,
       actor: { readonly userId: TenantContext['userId']; readonly traceId: TraceId; readonly reason?: string },
     ): Promise<ModelAsyncJobSnapshot>;
+    resolveUnknownDispatchPlatform(
+      jobId: ModelAsyncJobId,
+      actor: { readonly userId: TenantContext['userId']; readonly traceId: TraceId },
+      command: import('@lingshu/shared').ResolveUnknownDispatchCommand,
+    ): Promise<ModelAsyncJobSnapshot>;
     readonly completionRegistry: ModelAsyncJobCompletionRegistry;
   };
   readonly adminOps: {

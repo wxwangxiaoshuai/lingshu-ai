@@ -88,7 +88,9 @@ export function createModelBillingAdapter(deps: {
       const holdId = id as HoldId;
       await deps.meteringService.markFeeUnknown(ctx, { holdId, actionId, kind: 'model' });
       const result = await deps.meteringService.releaseConfirmedFailure(ctx, holdId, actionId, reason);
-      if (result.status !== 'RELEASED') throw new Error('明确拒绝的冻结尚未释放');
+      if (result.status !== 'RELEASED' && result.status !== 'EXPIRED') {
+        throw new Error(`明确拒绝的冻结尚未释放（当前状态：${result.status}）`);
+      }
     },
     bindModelDispatch: (ctx, input, tx) => deps.meteringService.bindModelDispatch(ctx, {
       holdId: input.holdId as HoldId, actionId: input.actionId,

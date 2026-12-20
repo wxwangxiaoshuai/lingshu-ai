@@ -1,16 +1,19 @@
-import { claimDeferred, expireDispatch, recoverUnresolvedDispatch } from './async-dispatch.js';
+import { claimDeferred, expireDispatch, recordLateOutcomeIfTimeout, recoverUnresolvedDispatch } from './async-dispatch.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   AppError,
   IdFactory,
   PLATFORM_TENANT_ID,
+  RedisKeys,
   type AgentTraceLink,
+  type ExternalOperationReceiptEnvelope,
   type ImageGenModelConfig,
   type ModelAsyncCapabilityFamily,
   type ModelAsyncJobId,
   type ModelAttemptTrace,
   type ModelBillingMode,
   type ModelTarget,
+  type ModelWireProtocol,
   type TenantContext,
   type TenantId,
   type TraceId,
@@ -21,6 +24,7 @@ import {
   modelAsyncJobRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
+  type ModelAsyncDispatchState,
   type ModelAsyncJobRow,
 } from '@lingshu/db';
 import type {
@@ -42,9 +46,11 @@ import {
 } from '../domain/media-metering.js';
 import {
   ASYNC_MODALITY_MAX_LIFETIME_SEC,
+  DEFAULT_RECEIPT_PERSIST_RETRY_DELAYS_MS,
   INITIAL_HOLD_TTL_SEC,
   MAX_TRANSFER_RETRIES,
   MEDIA_MAX_BYTES,
+  RECEIPT_CACHE_EXTRA_TTL_SEC,
   buildWebhookUrlIfEnabled,
   finalizeJobAsTerminal,
   isAsyncJobIdemUniqueViolation,
@@ -56,8 +62,10 @@ import {
   toAsyncJobSnapshot,
   transferAssetsAndModerate,
   type AsyncEngineDeps,
+  type ModelAsyncReceiptPayload,
   type RawTransferItem,
 } from './async-job-helpers.js';
+import type { ModelAsyncJobOutputFile } from '../types.js';
 
 export interface SubmitAsyncJobInput {
   readonly ctx: TenantContext;
@@ -87,6 +95,220 @@ function resolveBillingMode(ctx: TenantContext, billingContext?: SubCallBillingC
   if (ctx.tenantId === PLATFORM_TENANT_ID) return 'COST_ONLY';
   if (billingContext?.mode === 'AGGREGATE_TO_PARENT') return 'AGGREGATED_SUB_CALL';
   return 'CREDIT_HOLD_COMMIT';
+}
+
+/**
+ * 937：上游已返回 vendorTaskId 后写 PG QUEUED/RUNNING 失败的暂存与短退避恢复。
+ * 绝不切备、绝不计入上游熔断、绝不释放冻结；若并发已被巡检恢复则直接返回既有行避免误抛 409。
+ */
+async function persistAcceptedReceiptWithRecovery(
+  deps: AsyncEngineDeps,
+  input: {
+    readonly jobId: ModelAsyncJobId;
+    readonly tenantId: TenantId;
+    readonly expectedStatuses: readonly ('PENDING' | 'RUNNING')[];
+    readonly nextStatus: 'QUEUED' | 'RUNNING';
+    readonly state: ModelAsyncDispatchState;
+    readonly vendorTaskId: string;
+    readonly maxLifetimeSec: number;
+    readonly initialDelayMs: number;
+    readonly payload: ModelAsyncReceiptPayload;
+  },
+): Promise<ModelAsyncJobRow | null> {
+  const envelope: ExternalOperationReceiptEnvelope<ModelAsyncReceiptPayload> = {
+    operationId: input.jobId,
+    tenantId: input.tenantId,
+    claimId: input.state.claimId,
+    attempt: input.state.attempt,
+    receiptRef: input.vendorTaskId,
+    payload: input.payload,
+    savedAt: new Date().toISOString(),
+  };
+  const receiptKey = RedisKeys.externalOperationReceipt(input.tenantId, input.jobId, input.state.claimId);
+  const ttlSec = input.maxLifetimeSec + RECEIPT_CACHE_EXTRA_TTL_SEC;
+  const retryDelays = deps.receiptPersistRetryDelaysMs ?? DEFAULT_RECEIPT_PERSIST_RETRY_DELAYS_MS;
+  const p = input.payload;
+
+  const tryPersistPg = () =>
+    withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.transitionStatusPlatform(tx, {
+        jobId: input.jobId,
+        expectedStatuses: input.expectedStatuses,
+        expectedClaim: input.state.claimId,
+        nextStatus: input.nextStatus,
+        patch: {
+          dispatchState: { ...input.state, phase: 'ACCEPTED', receiptRef: input.vendorTaskId },
+          providerId: p.providerId,
+          modelKey: p.modelKey,
+          protocol: p.protocol as ModelWireProtocol,
+          vendorTaskId: input.vendorTaskId,
+          billingMode: p.billingMode as ModelBillingMode,
+          holdId: p.holdId,
+          freeOnFailure: p.freeOnFailure,
+          billingMultiplierBps: p.billingMultiplierBps,
+          nextPollAt: new Date(Date.now() + input.initialDelayMs),
+          fallbackTraceJson: [
+            ...((p.attempts as unknown as ModelAttemptTrace[]) ?? []),
+            { attempt: input.state.attempt, modelKey: p.modelKey, protocol: p.protocol as ModelWireProtocol, status: 'SUCCEEDED' },
+          ],
+          ...(p.estimatedPoints !== undefined ? { billingSummaryJson: { estimatedPoints: p.estimatedPoints } } : {}),
+        },
+      }),
+    );
+
+  try {
+    return await tryPersistPg();
+  } catch (firstErr) {
+    await deps.redis.set(receiptKey, JSON.stringify(envelope), 'EX', ttlSec).catch((redisErr) => {
+      deps.logger.error({ err: redisErr, jobId: input.jobId, claimId: input.state.claimId }, '回执写入 Redis 暂存箱失败');
+    });
+    for (const delayMs of retryDelays) {
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      try {
+        const recovered = await tryPersistPg();
+        if (recovered) {
+          await deps.redis.del(receiptKey).catch(() => undefined);
+          return recovered;
+        }
+        const latest = await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAsyncJobRepository.findByIdPlatform(tx, input.jobId),
+        );
+        if (latest && latest.vendorTaskId === input.vendorTaskId && latest.status !== 'PENDING') {
+          await deps.redis.del(receiptKey).catch(() => undefined);
+          return latest;
+        }
+      } catch {
+        // 继续下一次短重试
+      }
+    }
+    throw firstErr;
+  }
+}
+
+/** 937：独立结算并落库 SUCCEEDED（正常路径与 TRANSFERRING+TRANSFERRED 短路恢复共用） */
+async function settleJobAndFinalize(
+  deps: AsyncEngineDeps,
+  input: {
+    readonly job: ModelAsyncJobRow;
+    readonly jobCtx: TenantContext;
+    readonly outputFiles: readonly ModelAsyncJobOutputFile[];
+    readonly resultJson: Record<string, unknown> | null;
+    readonly usageJson: Record<string, unknown> | null;
+    readonly billedUnits: number;
+    readonly checkpoint: () => Promise<void>;
+  },
+): Promise<void> {
+  const { job, jobCtx } = input;
+  const existingSettlement = job.dispatchState?.settlement;
+  let billingSummary: {
+    ledgerId?: string;
+    chargedPoints: number;
+    computedPoints?: number | null;
+    costCnyMicros: number;
+    costUnpriced?: boolean;
+  };
+
+  if (existingSettlement?.status === 'COMMITTED') {
+    billingSummary = {
+      ledgerId: existingSettlement.ledgerId ?? undefined,
+      chargedPoints: existingSettlement.chargedPoints ?? 0,
+      computedPoints: existingSettlement.computedPoints,
+      costCnyMicros: existingSettlement.costCnyMicros ?? 0,
+      costUnpriced: existingSettlement.costUnpriced,
+    };
+  } else {
+    const actualUsage = { mode: 'FLAT_UNIT' as const, quantity: input.billedUnits };
+    if (job.billingMode === 'CREDIT_HOLD_COMMIT' && job.holdId) {
+      await input.checkpoint();
+      const committed = await deps.billingPort.settleCommit(jobCtx, {
+        holdId: job.holdId,
+        actualUsage,
+      });
+      billingSummary = {
+        ledgerId: committed.ledgerId,
+        chargedPoints: committed.actualPoints,
+        costCnyMicros: committed.costCnyMicros,
+      };
+    } else if (job.billingMode === 'AGGREGATED_SUB_CALL' && job.modelKey) {
+      const calc = await deps.billingPort.calculateSubCallMetering(jobCtx, {
+        meterKey: job.modelKey,
+        actualUsage,
+      });
+      billingSummary = {
+        chargedPoints: 0,
+        computedPoints: calc.points,
+        costCnyMicros: calc.costCnyMicros,
+      };
+    } else if (job.modelKey) {
+      const cost = await deps.billingPort.calculatePlatformCost({
+        meterKey: job.modelKey,
+        actualUsage,
+      });
+      billingSummary = {
+        chargedPoints: 0,
+        costCnyMicros: cost?.costCnyMicros ?? 0,
+        costUnpriced: cost === null,
+      };
+    } else {
+      billingSummary = { chargedPoints: 0, costCnyMicros: 0 };
+    }
+
+    // 独立持久化已结算凭据，与 SUCCEEDED 终态解耦（防写终态失败后重复结算）
+    const baseState: ModelAsyncDispatchState = job.dispatchState ?? {
+      phase: 'ACCEPTED',
+      attempt: 1,
+      claimId: IdFactory.modelAsyncJob(),
+      claimedAt: new Date().toISOString(),
+      receiptRef: job.vendorTaskId,
+      completedSteps: ['TRANSFERRED'],
+    };
+    const nextState: ModelAsyncDispatchState = {
+      ...baseState,
+      settlement: {
+        status: 'COMMITTED',
+        ledgerId: billingSummary.ledgerId ?? null,
+        chargedPoints: billingSummary.chargedPoints,
+        computedPoints: billingSummary.computedPoints,
+        costCnyMicros: billingSummary.costCnyMicros,
+        costUnpriced: billingSummary.costUnpriced,
+        settledAt: new Date().toISOString(),
+      },
+    };
+    const persistedSettlement = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.saveProgressPatchPlatform(tx, {
+        jobId: job.id as ModelAsyncJobId,
+        expectedStatuses: ['TRANSFERRING'],
+        expectedClaim: job.dispatchState?.claimId,
+        patch: { dispatchState: nextState, billingSummaryJson: billingSummary },
+      }),
+    );
+    if (!persistedSettlement) return;
+
+    await finalizeJobAsTerminal(deps, {
+      job: persistedSettlement,
+      jobCtx,
+      nextStatus: 'SUCCEEDED',
+      expectedStatuses: ['TRANSFERRING', 'RUNNING', 'QUEUED'],
+      outputFiles: input.outputFiles,
+      result: input.resultJson,
+      usage: input.usageJson,
+      billingSummary,
+      dispatchPhase: 'COMPLETED',
+    });
+    return;
+  }
+
+  await finalizeJobAsTerminal(deps, {
+    job,
+    jobCtx,
+    nextStatus: 'SUCCEEDED',
+    expectedStatuses: ['TRANSFERRING', 'RUNNING', 'QUEUED'],
+    outputFiles: input.outputFiles,
+    result: input.resultJson,
+    usage: input.usageJson,
+    billingSummary,
+    dispatchPhase: 'COMPLETED',
+  });
 }
 
 /** 1. 范式 B 异步作业幂等提交（两阶段 PENDING 占位 -> 占槽 -> Hold -> Submit Failover -> CAS QUEUED -> 解耦入队） */
@@ -212,12 +434,16 @@ export async function submitAsyncModelJob(
       );
 
       const attempt = attempts.length + 1;
-      const state: NonNullable<ModelAsyncJobRow['dispatchState']> = {
-        phase: 'SENDING', attempt, claimId: randomUUID(), claimedAt: new Date().toISOString(),
-        receiptRef: null, completedSteps: [],
+      const deferred = candidate.provider.protocol === 'image_openai' || input.capabilityFamily === 'speech.tts';
+      const state: ModelAsyncDispatchState = {
+        phase: deferred ? 'READY' : 'SENDING',
+        attempt,
+        claimId: randomUUID(),
+        claimedAt: new Date().toISOString(),
+        receiptRef: null,
+        completedSteps: [],
       };
       const holdId = activeHold?.holdId ?? null;
-      const deferred = candidate.provider.protocol === 'image_openai' || input.capabilityFamily === 'speech.tts';
       await withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
         const claimed = await modelAsyncJobRepository.claimDispatch(tx, input.ctx.tenantId, jobId, {
           dispatchState: state, providerId: candidate.provider.id, protocol: candidate.provider.protocol,
@@ -227,7 +453,42 @@ export async function submitAsyncModelJob(
         if (!deferred && holdId && !await deps.billingPort.bindModelDispatch?.(input.ctx,
           { holdId, actionId: `${jobId}:${attempt}` }, tx)) throw AppError.conflict('冻结已失效');
       });
-      // 发出后默认保留账证，只有供应商明确拒绝才可切换候选。
+
+      // 937：deferred 同步协议（image_openai / speech.tts）此时尚未外调，PG 写失败按本地失败释冻，不进入 Redis 暂存箱也不转 UNKNOWN
+      if (deferred) {
+        const submitRes = await input.submitToVendor(candidate, webhookUrl);
+        queuedInitialDelayMs = 0;
+        queuedImmediateExec = Boolean(submitRes.immediateWorkerExec);
+        queuedRow = await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAsyncJobRepository.transitionStatusPlatform(tx, {
+            jobId,
+            expectedStatuses: ['PENDING'],
+            nextStatus: 'QUEUED',
+            expectedClaim: state.claimId,
+            patch: {
+              dispatchState: { ...state, phase: 'READY', receiptRef: null },
+              providerId: candidate.provider.id,
+              modelKey: candidate.modelKey,
+              protocol: candidate.provider.protocol,
+              vendorTaskId: null,
+              billingMode: candidateBillingMode,
+              holdId,
+              freeOnFailure: activeHold?.freeOnFailure ?? true,
+              billingMultiplierBps: multiplierBps,
+              nextPollAt: new Date(Date.now() + queuedInitialDelayMs),
+              fallbackTraceJson: [
+                ...attempts,
+                { attempt, modelKey: candidate.modelKey, protocol: candidate.provider.protocol, status: 'SUCCEEDED' },
+              ],
+              billingSummaryJson: activeHold?.estimatedPoints !== undefined ? { estimatedPoints: activeHold.estimatedPoints } : null,
+            },
+          }),
+        );
+        if (!queuedRow) throw AppError.conflict('异步任务排队状态更新失败');
+        break;
+      }
+
+      // 标准异步协议发出后默认保留账证，只有供应商明确拒绝才可切换候选。
       dispatchUnresolved = true;
       let received = false;
       try {
@@ -238,38 +499,63 @@ export async function submitAsyncModelJob(
           : nextPollDelayMs(0, Boolean(webhookUrl && submitRes.supportsWebhook));
         queuedImmediateExec = Boolean(submitRes.immediateWorkerExec);
 
-        queuedRow = await withPlatformAdminTransaction(deps.db, (tx) =>
-          modelAsyncJobRepository.transitionStatusPlatform(tx, {
+        if (submitRes.vendorTaskId) {
+          queuedRow = await persistAcceptedReceiptWithRecovery(deps, {
             jobId,
+            tenantId: input.ctx.tenantId,
             expectedStatuses: ['PENDING'],
             nextStatus: 'QUEUED',
-            expectedClaim: state.claimId,
-            patch: {
-              dispatchState: { ...state, phase: deferred ? 'READY' : 'ACCEPTED', receiptRef: submitRes.vendorTaskId },
+            state,
+            vendorTaskId: submitRes.vendorTaskId,
+            maxLifetimeSec,
+            initialDelayMs: queuedInitialDelayMs,
+            payload: {
               providerId: candidate.provider.id,
               modelKey: candidate.modelKey,
               protocol: candidate.provider.protocol,
-              vendorTaskId: submitRes.vendorTaskId,
               billingMode: candidateBillingMode,
-              holdId: activeHold?.holdId ?? null,
+              holdId,
               freeOnFailure: activeHold?.freeOnFailure ?? true,
               billingMultiplierBps: multiplierBps,
-              nextPollAt: new Date(Date.now() + queuedInitialDelayMs),
-              fallbackTraceJson: [
-                ...attempts,
-                { attempt: attempts.length + 1, modelKey: candidate.modelKey, protocol: candidate.provider.protocol, status: 'SUCCEEDED' },
-              ],
-              billingSummaryJson: activeHold?.estimatedPoints !== undefined ? { estimatedPoints: activeHold.estimatedPoints } : null,
+              supportsWebhook: Boolean(submitRes.supportsWebhook),
+              estimatedPoints: activeHold?.estimatedPoints,
+              attempts: attempts as unknown as readonly Record<string, unknown>[],
             },
-          }),
-        );
+          });
+        } else {
+          queuedRow = await withPlatformAdminTransaction(deps.db, (tx) =>
+            modelAsyncJobRepository.transitionStatusPlatform(tx, {
+              jobId,
+              expectedStatuses: ['PENDING'],
+              nextStatus: 'QUEUED',
+              expectedClaim: state.claimId,
+              patch: {
+                dispatchState: { ...state, phase: 'ACCEPTED', receiptRef: null },
+                providerId: candidate.provider.id,
+                modelKey: candidate.modelKey,
+                protocol: candidate.provider.protocol,
+                vendorTaskId: null,
+                billingMode: candidateBillingMode,
+                holdId,
+                freeOnFailure: activeHold?.freeOnFailure ?? true,
+                billingMultiplierBps: multiplierBps,
+                nextPollAt: new Date(Date.now() + queuedInitialDelayMs),
+                fallbackTraceJson: [
+                  ...attempts,
+                  { attempt, modelKey: candidate.modelKey, protocol: candidate.provider.protocol, status: 'SUCCEEDED' },
+                ],
+                billingSummaryJson: activeHold?.estimatedPoints !== undefined ? { estimatedPoints: activeHold.estimatedPoints } : null,
+              },
+            }),
+          );
+        }
         if (!queuedRow) throw AppError.conflict('受理回执待核实');
         break;
       } catch (err) {
         if (received) throw err;
-        const classified = classifyProviderError(err);
-        const rejected = !classified.isTimeout && [400, 401, 403, 422, 429].includes(classified.httpStatus ?? 0);
-        const saved = await withPlatformAdminTransaction(deps.db, tx =>
+        const classified = classifyProviderError(err, undefined, 'DISPATCH');
+        const rejected = classified.dispatchCategory === 'UPSTREAM_REJECTED';
+        const saved = await withPlatformAdminTransaction(deps.db, (tx) =>
           modelAsyncJobRepository.transitionStatusPlatform(tx, {
             jobId, expectedClaim: state.claimId, expectedStatuses: ['PENDING'], nextStatus: 'PENDING',
             patch: { dispatchState: { ...state, phase: rejected ? 'REJECTED' : 'UNKNOWN' } },
@@ -277,10 +563,22 @@ export async function submitAsyncModelJob(
         );
         if (!saved || !rejected) throw err;
         dispatchUnresolved = false;
-        if (activeHold) await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'SUBMIT_REJECTED', true);
+        // 937：已绑定 modelDispatch 的 Hold 必须走 releaseConfirmedFailure（防 995 pendingFee 静默拦截）
+        if (activeHold) {
+          if (deps.billingPort.releaseConfirmedFailure) {
+            await deps.billingPort.releaseConfirmedFailure(
+              input.ctx,
+              activeHold.holdId,
+              `${jobId}:${attempt}`,
+              'SUBMIT_REJECTED',
+            );
+          } else {
+            await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'SUBMIT_REJECTED', true);
+          }
+        }
         activeHold = null;
         attempts.push({
-          attempt: attempts.length + 1,
+          attempt,
           modelKey: candidate.modelKey,
           protocol: candidate.provider.protocol,
           status: 'FAILED',
@@ -379,7 +677,13 @@ export async function processAsyncPollTick(
     let job = await withPlatformAdminTransaction(deps.db, (tx) =>
       modelAsyncJobRepository.findByIdPlatform(tx, jobId),
     );
-    if (!job || isTerminalAsyncStatus(job.status)) return;
+    if (!job) return;
+    // 937：TIMEOUT 后收到迟到回调时只读回查留证（不逆转 TIMEOUT 终态）
+    if (job.status === 'TIMEOUT') {
+      await recordLateOutcomeIfTimeout(deps, job, () => lockHandle.checkpoint('remote'));
+      return;
+    }
+    if (isTerminalAsyncStatus(job.status)) return;
     if (job.status === 'PENDING') {
       if (!await recoverUnresolvedDispatch(deps, job)) return;
       job = await withPlatformAdminTransaction(deps.db, (tx) =>
@@ -390,24 +694,36 @@ export async function processAsyncPollTick(
     const jobCtx = rebuildJobTenantContext(job);
     const maxLifetimeSec = ASYNC_MODALITY_MAX_LIFETIME_SEC[job.capabilityFamily];
 
+    // 937：TRANSFERRING + 已落 TRANSFERRED 短路（直接跳过外调与转存，杜绝 deferred 死循环与二次查单）
+    if (job.status === 'TRANSFERRING' && job.dispatchState?.completedSteps?.includes('TRANSFERRED')) {
+      const savedUsage = (job.usageJson ?? {}) as Record<string, unknown>;
+      const billedUnits =
+        typeof savedUsage.billedUnits === 'number' && Number.isFinite(savedUsage.billedUnits)
+          ? savedUsage.billedUnits
+          : 1;
+      await settleJobAndFinalize(deps, {
+        job,
+        jobCtx,
+        outputFiles: (job.outputFilesJson ?? []) as unknown as ModelAsyncJobOutputFile[],
+        resultJson: job.resultJson ?? null,
+        usageJson: job.usageJson ?? null,
+        billedUnits,
+        checkpoint: () => lockHandle.checkpoint('remote'),
+      });
+      return;
+    }
+
     if (Date.now() >= job.expiresAt.getTime()) {
       await lockHandle.checkpoint('remote');
       await expireDispatch(deps, job);
       return;
     }
 
-    // 同步执行崩溃或异步回执丢失均可能已计费。没有任务号不能按渠道失败解冻。
+    // 同步执行崩溃或异步回执丢失均可能已计费。没有任务号时先尝试从 Redis 暂存回执恢复，否则置 UNKNOWN 保冻。
     if (job.status === 'RUNNING' && !job.vendorTaskId &&
         (job.dispatchState?.phase === 'SENDING' || job.dispatchState?.phase === 'UNKNOWN')) {
-      if (job.dispatchState.phase === 'SENDING') {
-        await lockHandle.checkpoint('remote');
-        const state = job.dispatchState;
-        await withPlatformAdminTransaction(deps.db, tx =>
-          modelAsyncJobRepository.transitionStatusPlatform(tx, {
-            jobId, expectedClaim: state.claimId, expectedStatuses: ['RUNNING'], nextStatus: 'RUNNING',
-            patch: { dispatchState: { ...state, phase: 'UNKNOWN' } },
-          }));
-      }
+      await lockHandle.checkpoint('remote');
+      await recoverUnresolvedDispatch(deps, job);
       return;
     }
     if (job.holdId) {
@@ -424,8 +740,8 @@ export async function processAsyncPollTick(
       outcome = await executePollOrDeferredWorkerTask(deps, job, jobCtx, () => lockHandle.checkpoint('remote'));
     } catch (err) {
       if (job.vendorTaskId === null) throw err;
-      // 查单网络抖动：严禁向备渠道重提（BR-03），仅对当前锁定渠道做退避重试查单
-      const classified = classifyProviderError(err);
+      // 查单网络抖动：严禁向备渠道重提（BR-03），仅对当前锁定渠道做退避重试查单（显式传 POLL 防误杀）
+      const classified = classifyProviderError(err, undefined, 'POLL');
       if (classified.retryable && job.vendorTaskId !== null) {
         outcome = { state: 'RUNNING', supportsWebhook: false };
       } else {
@@ -567,64 +883,59 @@ export async function processAsyncPollTick(
     }
     if (!transferRes) return;
 
-    // 按规格倍率万分比换算等效基准单位并结算（BR-07）
+    // 按规格倍率万分比换算等效基准单位并先原子落库 TRANSFERRED 产物与用量，再执行独立结算（BR-07 & 937）
     const billedUnits = scaleUnitsByMultiplierBps(outcome.rawUnits, activeJob.billingMultiplierBps);
-    const actualUsage = { mode: 'FLAT_UNIT' as const, quantity: billedUnits };
-    let billingSummary: {
-      ledgerId?: string;
-      chargedPoints: number;
-      computedPoints?: number | null;
-      costCnyMicros: number;
-      costUnpriced?: boolean;
-    } = { chargedPoints: 0, costCnyMicros: 0 };
-
-    if (activeJob.billingMode === 'CREDIT_HOLD_COMMIT' && activeJob.holdId) {
-      await lockHandle.checkpoint('remote');
-      const committed = await deps.billingPort.settleCommit(jobCtx, {
-        holdId: activeJob.holdId,
-        actualUsage,
-      });
-      billingSummary = {
-        ledgerId: committed.ledgerId,
-        chargedPoints: committed.actualPoints,
-        costCnyMicros: committed.costCnyMicros,
-      };
-    } else if (activeJob.billingMode === 'AGGREGATED_SUB_CALL' && activeJob.modelKey) {
-      const calc = await deps.billingPort.calculateSubCallMetering(jobCtx, {
-        meterKey: activeJob.modelKey,
-        actualUsage,
-      });
-      billingSummary = {
-        chargedPoints: 0,
-        computedPoints: calc.points,
-        costCnyMicros: calc.costCnyMicros,
-      };
-    } else if (activeJob.modelKey) {
-      const cost = await deps.billingPort.calculatePlatformCost({
-        meterKey: activeJob.modelKey,
-        actualUsage,
-      });
-      billingSummary = {
-        chargedPoints: 0,
-        costCnyMicros: cost?.costCnyMicros ?? 0,
-        costUnpriced: cost === null,
-      };
-    }
-
     const finalResult =
       transferRes.moderationDecision !== undefined
         ? { ...(outcome.resultJson ?? {}), moderationDecision: transferRes.moderationDecision }
         : outcome.resultJson ?? null;
+    const finalUsage = {
+      ...(outcome.usageJson ?? {}),
+      rawUnits: outcome.rawUnits,
+      billedUnits,
+      multiplierBps: activeJob.billingMultiplierBps,
+    };
 
-    await finalizeJobAsTerminal(deps, {
-      job: activeJob,
+    const transferredState: ModelAsyncDispatchState = activeJob.dispatchState
+      ? {
+          ...activeJob.dispatchState,
+          completedSteps: activeJob.dispatchState.completedSteps.includes('TRANSFERRED')
+            ? activeJob.dispatchState.completedSteps
+            : [...activeJob.dispatchState.completedSteps, 'TRANSFERRED'],
+        }
+      : {
+          phase: 'ACCEPTED',
+          attempt: 1,
+          claimId: IdFactory.modelAsyncJob(),
+          claimedAt: new Date().toISOString(),
+          receiptRef: activeJob.vendorTaskId,
+          completedSteps: ['TRANSFERRED'],
+        };
+
+    await lockHandle.checkpoint('remote');
+    const persistedTransfer = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.saveProgressPatchPlatform(tx, {
+        jobId,
+        expectedStatuses: ['TRANSFERRING'],
+        expectedClaim: activeJob.dispatchState?.claimId,
+        patch: {
+          outputFilesJson: transferRes.outputFiles as unknown as Array<Record<string, unknown>>,
+          resultJson: finalResult,
+          usageJson: finalUsage,
+          dispatchState: transferredState,
+        },
+      }),
+    );
+    if (!persistedTransfer) return;
+
+    await settleJobAndFinalize(deps, {
+      job: persistedTransfer,
       jobCtx,
-      nextStatus: 'SUCCEEDED',
-      expectedStatuses: ['TRANSFERRING', 'RUNNING', 'QUEUED'],
       outputFiles: transferRes.outputFiles,
-      result: finalResult,
-      usage: { ...(outcome.usageJson ?? {}), rawUnits: outcome.rawUnits, billedUnits, multiplierBps: activeJob.billingMultiplierBps },
-      billingSummary,
+      resultJson: finalResult,
+      usageJson: finalUsage,
+      billedUnits,
+      checkpoint: () => lockHandle.checkpoint('remote'),
     });
   } finally {
     await lockHandle.release().catch(() => undefined);
@@ -964,13 +1275,27 @@ async function executeSyncImageWithPlanAFailover(
           signal: AbortSignal.timeout(30_000),
         });
         await check();
-        const accepted = await withPlatformAdminTransaction(deps.db, tx =>
-          modelAsyncJobRepository.transitionStatusPlatform(tx, {
-            jobId: claimed.id as ModelAsyncJobId, expectedClaim: state.claimId,
-            expectedStatuses: ['RUNNING'], nextStatus: 'RUNNING',
-            patch: { vendorTaskId: sub.vendorTaskId,
-              dispatchState: { ...state, phase: 'ACCEPTED', receiptRef: sub.vendorTaskId } },
-          }));
+        const accepted = await persistAcceptedReceiptWithRecovery(deps, {
+          jobId: claimed.id as ModelAsyncJobId,
+          tenantId: jobCtx.tenantId,
+          expectedStatuses: ['RUNNING'],
+          nextStatus: 'RUNNING',
+          state,
+          vendorTaskId: sub.vendorTaskId,
+          maxLifetimeSec: ASYNC_MODALITY_MAX_LIFETIME_SEC['media.image_gen'],
+          initialDelayMs: 0,
+          payload: {
+            providerId: backup.provider.id,
+            modelKey: backup.modelKey,
+            protocol: backup.provider.protocol,
+            billingMode: nextBillingMode,
+            holdId: nextHoldId,
+            freeOnFailure: backupPolicy.freeOnFailure,
+            billingMultiplierBps: backupBps,
+            supportsWebhook: false,
+            attempts: (claimed.fallbackTraceJson ?? []) as unknown as readonly Record<string, unknown>[],
+          },
+        });
         if (!accepted) throw AppError.conflict('备渠道回执已失去写入资格');
         return { state: 'RUNNING', supportsWebhook: false };
       }
@@ -1070,13 +1395,31 @@ export async function reconcileStaleAsyncJobs(
       }
     }
 
-    // 分支 2a：未知派发只查证，禁止失败清理或解冻
+    // 分支 2a：未知派发只查证，强制按严格锁序 model_async_reconcile -> model_async_poll:${job.id} 加锁重读并隔离单条异常
     const unresolved = await withPlatformAdminTransaction(deps.db, (tx) =>
       modelAsyncJobRepository.listUnresolvedDispatchJobsPlatform(tx, staleBefore, batchSize),
     );
     for (const job of unresolved) {
       await lock.checkpoint('remote');
-      await recoverUnresolvedDispatch(deps, job);
+      const poll = await deps.redisLock.acquire({
+        target: { scope: 'system', resource: `model_async_poll:${job.id}` },
+        ttlMs: 60_000,
+        autoRenew: true,
+        waitTimeoutMs: 0,
+      });
+      if (!poll) continue;
+      try {
+        const current = await withPlatformAdminTransaction(deps.db, (tx) =>
+          modelAsyncJobRepository.findByIdPlatform(tx, job.id as ModelAsyncJobId),
+        );
+        if (!current || (current.status !== 'PENDING' && current.status !== 'RUNNING')) continue;
+        await Promise.all([lock.checkpoint('remote'), poll.checkpoint('remote')]);
+        await recoverUnresolvedDispatch(deps, current);
+      } catch (err) {
+        deps.logger.warn({ err, jobId: job.id, tenantId: job.tenantId }, '单条未知派发恢复异常，已隔离继续批次');
+      } finally {
+        await poll.release().catch(() => undefined);
+      }
     }
 
     // 分支 2：滞留 PENDING 占位（提交中断）-> 先 CAS 抢占 FAILED 终态权，再释放 Hold

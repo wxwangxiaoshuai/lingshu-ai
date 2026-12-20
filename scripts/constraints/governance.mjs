@@ -23,6 +23,7 @@ const rules = {
   B1: '确认读价异常不会回退到硬编码积分继续扣费',
   B2: '确认金额或积分运算满足整数精度约束',
   B3: '禁止计费报价与套餐策略硬编码兜底或重复定义 loadPlanAgentPolicy',
+  E1: '外部恢复边界违规：本地/DISPATCH未知异常不得计上游熔断，自动化路径不得放宽UNKNOWN释冻守卫或裸调releaseHold',
   Q1: '核实队列幂等键的租户、任务作用域及重放语义',
 };
 
@@ -218,6 +219,45 @@ export function inspect(file, content) {
       ) {
         emit('B3', node.name.getText());
       }
+    }
+    // 937 E1：纯 AST 精确拦截 3 类外部调用恢复退化反模式（0 误报、无假绿）
+    if (file === 'packages/model-runtime/src/domain/error-classifier.ts' && ts.isObjectLiteralExpression(node)) {
+      const propValue = (key) => {
+        for (const prop of node.properties) {
+          if (ts.isPropertyAssignment(prop) && nameOf(prop.name) === key) return prop.initializer.getText().trim();
+        }
+        return undefined;
+      };
+      if (propValue('dispatchCategory') === "'LOCAL_PERSISTENCE_FAILURE'" && propValue('countsAsCircuitFailure') === 'true') {
+        emit('E1', 'localErrorCountsAsCircuit');
+      }
+      if (propValue('countsAsCircuitFailure') === 'true') {
+        for (let p = node.parent; p; p = p.parent) {
+          if (ts.isIfStatement(p) && /phase\s*===\s*['"]DISPATCH['"]/.test(p.expression.getText())) {
+            emit('E1', 'dispatchUnknownCountsAsCircuit');
+            break;
+          }
+        }
+      }
+    }
+    if (
+      file === 'packages/db/src/repositories/model-async-job.repository.ts' &&
+      ts.isMethodDeclaration(node) &&
+      nameOf(node.name) === 'transitionStatusPlatform'
+    ) {
+      const bodyText = node.body ? node.body.getText() : '';
+      if (!/in\s*\(\s*['"]READY['"]\s*,\s*['"]REJECTED['"]\s*\)/.test(bodyText)) {
+        emit('E1', 'transitionPhaseGuard');
+      }
+    }
+    if (
+      (file === 'packages/model-runtime/src/core/async-job-engine.ts' ||
+        file === 'packages/model-runtime/src/core/async-dispatch.ts') &&
+      ts.isCallExpression(node) &&
+      nameOf(node.expression) === 'releaseHold' &&
+      /\bbillingPort\b/.test(node.expression.getText())
+    ) {
+      emit('E1', 'directReleaseHold');
     }
     if (!/\.test\.|\.spec\.|\/test\//.test(file)) hints(node, file, emit);
     ts.forEachChild(node, visit);

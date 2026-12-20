@@ -171,6 +171,85 @@ export const modelAsyncJobRepository = {
     return updated ?? null;
   },
 
+  /** 平台/Worker 侧：不改状态或仅在非终态保存进度补丁（如 TRANSFERRED 成品与 settlement 凭据） */
+  async saveProgressPatchPlatform(
+    tx: PlatformTx,
+    input: {
+      readonly jobId: ModelAsyncJobId;
+      readonly expectedStatuses: readonly ModelAsyncJobStatus[];
+      readonly expectedClaim?: string;
+      readonly patch: Partial<typeof modelAsyncJobs.$inferInsert>;
+    },
+  ): Promise<ModelAsyncJobRow | null> {
+    const [updated] = await tx
+      .update(modelAsyncJobs)
+      .set({ ...input.patch, updatedAt: new Date() })
+      .where(
+        and(
+          eq(modelAsyncJobs.id, input.jobId),
+          inArray(modelAsyncJobs.status, [...input.expectedStatuses]),
+          input.expectedClaim ? sql`${modelAsyncJobs.dispatchState}->>'claimId' = ${input.expectedClaim}` : undefined,
+        ),
+      )
+      .returning();
+    return updated ?? null;
+  },
+
+  /** 租户侧：为 TIMEOUT 作业原子记录上游迟到终态证据（严禁逆转 TIMEOUT 终态） */
+  async recordLateOutcome(
+    tx: TenantTx,
+    tenantId: TenantId,
+    jobId: ModelAsyncJobId,
+    lateOutcome: NonNullable<ModelAsyncJobRow['dispatchState']>['lateOutcome'],
+  ): Promise<ModelAsyncJobRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const [updated] = await scope
+      .update(
+        modelAsyncJobs,
+        {
+          dispatchState: sql`jsonb_set(coalesce(${modelAsyncJobs.dispatchState}, '{}'::jsonb), '{lateOutcome}', ${JSON.stringify(lateOutcome)}::jsonb, true)`,
+          updatedAt: new Date(),
+        },
+        eq(modelAsyncJobs.id, jobId),
+        eq(modelAsyncJobs.status, 'TIMEOUT'),
+        sql`${modelAsyncJobs.dispatchState}->'lateOutcome' IS NULL`,
+      )
+      .returning();
+    return updated ?? null;
+  },
+
+  /**
+   * 平台管理员受控裁决专用 CAS 更新（与自动化 transitionStatusPlatform 物理隔离）：
+   * 仅允许 SENDING / UNKNOWN / 已有 lateOutcome 的作业进入裁决，防止自动化路径绕过限制释冻。
+   */
+  async resolveUnknownDispatchPlatform(
+    tx: PlatformTx,
+    input: {
+      readonly jobId: ModelAsyncJobId;
+      readonly expectedStatuses: readonly ModelAsyncJobStatus[];
+      readonly nextStatus: ModelAsyncJobStatus;
+      readonly patch: Partial<typeof modelAsyncJobs.$inferInsert>;
+    },
+  ): Promise<ModelAsyncJobRow | null> {
+    const [updated] = await tx
+      .update(modelAsyncJobs)
+      .set({ ...input.patch, status: input.nextStatus, updatedAt: new Date() })
+      .where(
+        and(
+          eq(modelAsyncJobs.id, input.jobId),
+          inArray(modelAsyncJobs.status, [...input.expectedStatuses]),
+          sql`(
+            ${modelAsyncJobs.dispatchState} IS NULL
+            OR ${modelAsyncJobs.dispatchState}->>'phase' IN ('SENDING', 'UNKNOWN')
+            OR ${modelAsyncJobs.dispatchState}->'lateOutcome' IS NOT NULL
+          )`,
+          sql`${modelAsyncJobs.dispatchState}->'manualResolution' IS NULL`,
+        ),
+      )
+      .returning();
+    return updated ?? null;
+  },
+
   /** 平台/Worker 侧：扫描已超过模态最大生存期的非终态作业 */
   async listExpiredActiveJobsPlatform(
     tx: PlatformTx,
@@ -221,8 +300,9 @@ export const modelAsyncJobRepository = {
       .from(modelAsyncJobs)
       .where(
         and(
-          eq(modelAsyncJobs.status, 'PENDING'),
-          sql`(${modelAsyncJobs.dispatchState} is null or ${modelAsyncJobs.dispatchState}->>'phase' in ('SENDING','UNKNOWN'))`,
+          inArray(modelAsyncJobs.status, ['PENDING', 'RUNNING']),
+          sql`(${modelAsyncJobs.dispatchState} IS NULL OR ${modelAsyncJobs.dispatchState}->>'phase' IN ('SENDING','UNKNOWN'))`,
+          sql`${modelAsyncJobs.vendorTaskId} IS NULL`,
           lt(modelAsyncJobs.updatedAt, staleBefore),
         ),
       )

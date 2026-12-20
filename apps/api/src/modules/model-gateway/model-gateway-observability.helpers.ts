@@ -11,6 +11,7 @@ import {
   type ModelInvocationLogId,
   type ModelInvocationStatus,
   type PricingMeterEntity,
+  type ResolveUnknownDispatchCommand,
   type TenantContext,
   type TenantId,
   type TierDecisionSource,
@@ -23,8 +24,10 @@ import {
   modelInvocationLogRepository,
   modelProviderRepository,
   modelRoutingProfileRepository,
+  recoveryRepository,
   tenantRepository,
   withPlatformAdminTransaction,
+  withTenantTransaction,
   type CanaryLaneAggregateRow,
   type LingShuDb,
 } from '@lingshu/db';
@@ -761,6 +764,68 @@ export function createModelGatewayObservabilityOps(deps: {
         targetTenantId: updated.tenantId,
         holdId: updated.holdId,
         reason: reason ?? '管理员人工释放预扣',
+      });
+      return updated;
+    },
+
+    /** 937：平台管理员对 UNKNOWN / 迟到成功异步作业的三态带证据裁决，并自动联动 952 recovery_cases 发起 REQUEST_REVIEW */
+    async resolveUnknownAsyncJob(
+      ctx: TenantContext,
+      jobId: ModelAsyncJobId,
+      command: ResolveUnknownDispatchCommand,
+    ) {
+      const before = await withPlatformAdminTransaction(deps.db, (tx) =>
+        modelAsyncJobRepository.findByIdPlatform(tx, jobId),
+      );
+      const updated = await deps.runtimeClient.asyncOps.resolveUnknownDispatchPlatform(
+        jobId,
+        { userId: ctx.userId, traceId: ctx.traceId },
+        command,
+      );
+      const targetTenantId = updated.tenantId as TenantId;
+
+      // 自动对关联 OPEN/ASSIGNED 的 952 异常案件发起 REQUEST_REVIEW（并发 ASSIGN 冲突受控降级，保证主裁决审计必落盘）
+      const requestedReviewCaseIds: string[] = [];
+      const failedReviewCaseIds: string[] = [];
+      try {
+        await withTenantTransaction(deps.db, targetTenantId, async (tx) => {
+          const openCases = await recoveryRepository.listOpenByObjectAndKinds(tx, targetTenantId, jobId, [
+            'MODEL_ASYNC_DISPATCH_UNKNOWN',
+            'MODEL_ASYNC_LATE_SUCCESS',
+          ]);
+          for (const row of openCases) {
+            try {
+              await recoveryRepository.command(
+                tx,
+                targetTenantId,
+                {
+                  tenantId: targetTenantId,
+                  caseId: row.id,
+                  round: row.round,
+                  revision: row.revision,
+                  action: 'REQUEST_REVIEW',
+                  evidenceRef: command.evidenceRef,
+                  idempotencyKey: `resolve:${jobId}:${command.action}:${command.evidenceRef}`,
+                },
+                ctx.userId,
+              );
+              requestedReviewCaseIds.push(row.id);
+            } catch {
+              failedReviewCaseIds.push(row.id);
+            }
+          }
+        });
+      } catch {
+        // 联动案件异常不回滚已生效的裁决，审计日志记录状态供后续人工/巡检复核
+      }
+
+      await writeAudit(ctx, 'model_gateway.async_job.resolve_unknown', 'model_async_job', jobId, {
+        targetTenantId,
+        action: command.action,
+        evidenceRef: command.evidenceRef,
+        reason: command.reason,
+        beforeSnapshot: before ? { status: before.status, vendorTaskId: before.vendorTaskId, phase: before.dispatchState?.phase ?? null } : null,
+        afterSnapshot: { status: updated.status, vendorTaskId: updated.vendorTaskId, requestedReviewCaseIds, failedReviewCaseIds },
       });
       return updated;
     },

@@ -61,6 +61,22 @@ export const ASYNC_MODALITY_MAX_LIFETIME_SEC: Record<ModelAsyncCapabilityFamily,
 
 export const INITIAL_HOLD_TTL_SEC = 180;
 export const MAX_TRANSFER_RETRIES = 3;
+export const DEFAULT_RECEIPT_PERSIST_RETRY_DELAYS_MS: readonly number[] = [100, 300, 600];
+export const RECEIPT_CACHE_EXTRA_TTL_SEC = 300;
+
+/** 937：异步模型回执暂存载荷（置于 model-runtime，避免污染 @lingshu/shared） */
+export interface ModelAsyncReceiptPayload {
+  readonly providerId: string;
+  readonly modelKey: string;
+  readonly protocol: string;
+  readonly billingMode: string;
+  readonly holdId: string | null;
+  readonly freeOnFailure: boolean;
+  readonly billingMultiplierBps: number;
+  readonly supportsWebhook: boolean;
+  readonly estimatedPoints?: number;
+  readonly attempts: readonly Record<string, unknown>[];
+}
 
 export const MEDIA_MAX_BYTES = {
   image: 20 * 1024 * 1024,
@@ -90,6 +106,8 @@ export interface AsyncEngineDeps {
   readonly moderationCheck?: (ctx: TenantContext, req: ModerationCheckRequest) => Promise<ModerationCheckResult>;
   readonly webhookBaseUrl?: string;
   readonly ssrfOptions?: SsrfGuardOptions;
+  /** 937：回执写入 PG 失败时的短退避重试延迟（测试可注入短延迟） */
+  readonly receiptPersistRetryDelaysMs?: readonly number[];
   readonly logger: Logger;
 }
 
@@ -340,9 +358,23 @@ export async function finalizeJobAsTerminal(
     };
     readonly errorCode?: string | null;
     readonly errorMessage?: string | null;
+    readonly dispatchPhase?: 'COMPLETED';
   },
 ): Promise<ModelAsyncJobRow | null> {
   const finishedAt = new Date();
+  const nextDispatchState =
+    input.dispatchPhase && input.job.dispatchState
+      ? { ...input.job.dispatchState, phase: input.dispatchPhase }
+      : input.dispatchPhase
+        ? {
+            phase: input.dispatchPhase,
+            attempt: 1,
+            claimId: IdFactory.modelAsyncJob(),
+            claimedAt: finishedAt.toISOString(),
+            receiptRef: input.job.vendorTaskId,
+            completedSteps: [],
+          }
+        : undefined;
   const updated = await withPlatformAdminTransaction(deps.db, (tx) =>
     modelAsyncJobRepository.transitionStatusPlatform(tx, {
       jobId: input.job.id as ModelAsyncJobId,
@@ -352,6 +384,7 @@ export async function finalizeJobAsTerminal(
       patch: {
         finishedAt,
         workerPayloadJson: null, // 终态清空延迟执行内部载荷
+        ...(nextDispatchState ? { dispatchState: nextDispatchState } : {}),
         ...(input.outputFiles !== undefined
           ? { outputFilesJson: input.outputFiles as unknown as Array<Record<string, unknown>> }
           : {}),

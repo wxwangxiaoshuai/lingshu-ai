@@ -754,7 +754,7 @@ export const kbDocumentRepository = {
       .limit(limit);
   },
 
-  /** 952 AC-29 / AC-34：跨租户扫描已发布 READY（含已删留痕）但仍保留未结 activeHoldId 的文档 */
+  /** 952 AC-29 / AC-34 & 937 D18：跨租户扫描已发布 READY 或审核驳回 REJECTED_UNSAFE 但仍保留未结 activeHoldId 的文档 */
   async listPendingSettlementDocumentsPlatform(
     tx: PlatformTx,
     olderThan: Date,
@@ -765,7 +765,7 @@ export const kbDocumentRepository = {
       .select()
       .from(kbDocuments)
       .where(and(
-        eq(kbDocuments.status, 'READY'),
+        inArray(kbDocuments.status, ['READY', 'REJECTED_UNSAFE']),
         isNotNull(kbDocuments.activeHoldId),
         lt(kbDocuments.updatedAt, olderThan),
         tenantId ? eq(kbDocuments.tenantId, tenantId) : undefined,

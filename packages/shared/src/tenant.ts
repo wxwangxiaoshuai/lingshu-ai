@@ -202,6 +202,10 @@ export const RedisKeys = {
   capabilityCredRefreshLock(tenantId: TenantId, credId: string): string {
     return RedisKeys.tenant(tenantId, 'capability', `cred_refresh:${credId}`);
   },
+  /** 外部操作回执暂存箱（ls:{tenantId}:ext_op:receipt:{operationId}:{claimId}） */
+  externalOperationReceipt(tenantId: TenantId, operationId: string, claimId: string): string {
+    return RedisKeys.tenant(tenantId, 'ext_op', `receipt:${operationId}:${claimId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

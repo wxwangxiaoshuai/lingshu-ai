@@ -33,6 +33,7 @@ import {
   ModelTypeSchema,
   ModelWireProtocolSchema,
   PLATFORM_TENANT_ID,
+  ResolveUnknownDispatchCommandSchema,
   PagedResult,
   PlanConcurrencyMapSchema,
   RoutingModeSchema,
@@ -572,6 +573,13 @@ export function registerAdminModelGatewayRoutes(
     const { jobId } = z.object({ jobId: ModelAsyncJobIdSchema }).parse(req.params);
     const body = z.object({ reason: z.string().trim().max(200).optional() }).parse(req.body ?? {});
     const data = await deps.service.releaseAsyncJobHold(req.tenantContext!, jobId, body.reason);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/model-gateway/async-jobs/:jobId/resolve-unknown', { preHandler: [manageGuard] }, async (req) => {
+    const { jobId } = z.object({ jobId: ModelAsyncJobIdSchema }).parse(req.params);
+    const command = ResolveUnknownDispatchCommandSchema.parse(req.body ?? {});
+    const data = await deps.service.resolveUnknownAsyncJob(req.tenantContext!, jobId, command);
     return ApiResult.ok(data, req.traceId);
   });
 
