@@ -94,6 +94,7 @@ export function createOrderService(deps: OrderServiceDeps) {
 
   /** 在已持有 order:${orderId} 锁前提下，关闭订单的旧活跃 PENDING 交易；遇渠道已付则自动转补单流 */
   async function closeActiveTxIfExistsLocked(params: {
+    readonly lease: import('@lingshu/redis').LeaseGuard;
     readonly tenantId: TenantId;
     readonly orderId: OrderId;
     readonly traceId: TraceId;
@@ -105,11 +106,14 @@ export function createOrderService(deps: OrderServiceDeps) {
     );
     if (!pendingTx) return { closedTxId: null, compensatedPaid: false };
 
+    const lease = params.lease;
     const channel = deps.channelRegistry.getByCode(pendingTx.channelCode);
     // 铁律：外部渠道关单 HTTP I/O 严格在 PG 事务外执行
+    await params.lease.checkpoint('remote');
     const closeRes = await channel.closeTransaction({ outTradeNo: pendingTx.outTradeNo });
+    await params.lease.checkpoint('remote');
     if (closeRes.status === 'ALREADY_PAID') {
-      await settlement.settlePaidTransactionLocked({
+      await settlement.settlePaidTransactionLocked({ lease,
         tenantId: params.tenantId,
         orderId: params.orderId,
         txId: pendingTx.id,
@@ -140,18 +144,22 @@ export function createOrderService(deps: OrderServiceDeps) {
   }> {
     return deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `order:${input.orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: ctx.traceId,
       },
-      async () => {
+      async (lease) => {
         // 1. 幂等检查 + 订单状态与渠道校验（短事务）
+        await lease.checkpoint('remote');
         const preCheck = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
+          await lease.checkpoint('remote');
           const order = await deps.orderStore.findOrderById(tx, ctx.tenantId, input.orderId);
           if (!order) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
+          await lease.checkpoint('remote');
           const existingTx = await deps.orderStore.findTransactionByIdempotencyKey(
             tx,
             ctx.tenantId,
@@ -188,7 +196,8 @@ export function createOrderService(deps: OrderServiceDeps) {
         validateChannelAmount(order.payableAmountMicros, channel.minUnitMicros);
 
         // 2. 事务外关闭旧活跃 PENDING 尝试（遇渠道已付直接无锁补单并返 409 ORDER_ALREADY_PAID）
-        const closeOld = await closeActiveTxIfExistsLocked({
+        await lease.checkpoint('remote');
+        const closeOld = await closeActiveTxIfExistsLocked({ lease,
           tenantId: ctx.tenantId,
           orderId: order.id,
           traceId: ctx.traceId,
@@ -201,6 +210,7 @@ export function createOrderService(deps: OrderServiceDeps) {
 
         // 3. 短事务落库新 PENDING 交易（outTradeNo 与 txId 一致，pay_ 前缀 28 字符 <= 32）
         const txId = IdFactory.paymentTx();
+        await lease.checkpoint('remote');
         const createdTx = await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
           deps.orderStore.insertTransaction(tx, {
             id: txId,
@@ -216,6 +226,7 @@ export function createOrderService(deps: OrderServiceDeps) {
 
         // 4. 铁律：在 PG 事务外调用外部渠道预下单
         try {
+          await lease.checkpoint('remote');
           const prepayRes = await channel.createPrepay({
             outTradeNo: createdTx.outTradeNo,
             amountMicros: order.payableAmountMicros,
@@ -223,6 +234,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             expiresAt: order.expiresAt,
             channelParams: input.channelParams,
           });
+          await lease.checkpoint('remote');
           const updatedTx = (await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
             deps.orderStore.updateTransaction(tx, ctx.tenantId, createdTx.id, {
               payParamsSnapshot: prepayRes.payParams,
@@ -230,7 +242,8 @@ export function createOrderService(deps: OrderServiceDeps) {
           ))!;
           // 零元抵扣单等即时完成渠道：预下单后直接走统一结算履约闭环（修复 DR-01）
           if (prepayRes.immediatePaymentResult) {
-            const settled = await settlement.settlePaidTransactionLocked({
+            await lease.checkpoint('remote');
+            const settled = await settlement.settlePaidTransactionLocked({ lease,
               tenantId: ctx.tenantId,
               orderId: order.id,
               txId: createdTx.id,
@@ -238,6 +251,7 @@ export function createOrderService(deps: OrderServiceDeps) {
               traceId: ctx.traceId,
               actorUserId: ctx.userId,
             });
+            await lease.checkpoint('remote');
             const latestTx = (await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
               deps.orderStore.findTransactionById(tx, ctx.tenantId, createdTx.id),
             ))!;
@@ -247,9 +261,12 @@ export function createOrderService(deps: OrderServiceDeps) {
         } catch (err) {
           // P2-2：仅在尚未回填 payParamsSnapshot 时置 FAILED 释放 PENDING 槽位供客户端安全重试
           const errMsg = err instanceof Error ? err.message : '渠道预下单失败';
+          await lease.checkpoint('remote');
           await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            await lease.checkpoint('remote');
             const latest = await deps.orderStore.findTransactionById(tx, ctx.tenantId, createdTx.id);
             if (latest && latest.status === 'PENDING' && latest.payParamsSnapshot === null) {
+              await lease.checkpoint('remote');
               await deps.orderStore.updateTransaction(tx, ctx.tenantId, createdTx.id, {
                 status: 'FAILED',
                 failReason: errMsg,
@@ -281,8 +298,9 @@ export function createOrderService(deps: OrderServiceDeps) {
       validateChannelAmount(input.payableAmountMicros, ch.minUnitMicros);
     }
 
-    const doCreate = async (): Promise<OrderEntity> => {
+    const doCreate = async (creationLease: import('@lingshu/redis').LeaseGuard): Promise<OrderEntity> => {
       // 1. 建单幂等检查
+      await creationLease.checkpoint('remote');
       const existing = await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
         deps.orderStore.findOrderByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey),
       );
@@ -303,15 +321,18 @@ export function createOrderService(deps: OrderServiceDeps) {
           deps.orderStore.findUnpaidOrdersByExclusiveGroup(tx, ctx.tenantId, input.exclusiveGroup!),
         );
         for (const oldOrder of oldUnpaidOrders) {
+          await creationLease.checkpoint('remote');
           await deps.lock.withLock(
             {
+              autoRenew: true,
               target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `order:${oldOrder.id}` },
               ttlMs: 30_000,
               waitTimeoutMs: 10_000,
               traceId: ctx.traceId,
             },
-            async () => {
-              const closeRes = await closeActiveTxIfExistsLocked({
+            async (lease) => {
+              await lease.checkpoint('remote');
+              const closeRes = await closeActiveTxIfExistsLocked({ lease,
                 tenantId: ctx.tenantId,
                 orderId: oldOrder.id,
                 traceId: ctx.traceId,
@@ -319,14 +340,18 @@ export function createOrderService(deps: OrderServiceDeps) {
                 closeReason: 'EXCLUSIVE_SUPERSEDED',
               });
               if (closeRes.compensatedPaid) return;
+              await lease.checkpoint('remote');
               await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
+                await lease.checkpoint('remote');
                 const locked = await deps.orderStore.findOrderForUpdate(tx, ctx.tenantId, oldOrder.id);
                 if (!locked || locked.paymentStatus !== 'UNPAID') return;
+                await lease.checkpoint('remote');
                 await deps.orderStore.updateOrder(tx, ctx.tenantId, oldOrder.id, {
                   paymentStatus: 'CLOSED',
                   closedAt: new Date(),
                   closeReason: 'EXCLUSIVE_SUPERSEDED',
                 });
+                await lease.checkpoint('remote');
                 await deps.orderStore.appendAudit(tx, {
                   tenantId: ctx.tenantId,
                   actorUserId: ctx.userId,
@@ -342,6 +367,7 @@ export function createOrderService(deps: OrderServiceDeps) {
         }
       }
 
+      await creationLease.checkpoint('remote');
       // 3. 落库新订单
       const orderId = IdFactory.order();
       const ttlMinutes = input.ttlMinutes ?? 30;
@@ -394,6 +420,7 @@ export function createOrderService(deps: OrderServiceDeps) {
           tenantId: ctx.tenantId,
           resource: lockResource,
         },
+        autoRenew: true,
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: ctx.traceId,
@@ -411,13 +438,16 @@ export function createOrderService(deps: OrderServiceDeps) {
       }
       const zeroResult = await deps.lock.withLock(
         {
+          autoRenew: true,
           target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `order:${order.id}` },
           ttlMs: 30_000,
           waitTimeoutMs: 10_000,
           traceId: ctx.traceId,
         },
-        async () => {
+        async (lease) => {
+          await lease.checkpoint('remote');
           const zeroTx = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            await lease.checkpoint('remote');
             const existingZero = await deps.orderStore.findTransactionByIdempotencyKey(
               tx,
               ctx.tenantId,
@@ -425,6 +455,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             );
             if (existingZero) return existingZero;
             const txId = IdFactory.paymentTx();
+            await lease.checkpoint('remote');
             return deps.orderStore.insertTransaction(tx, {
               id: txId,
               tenantId: ctx.tenantId,
@@ -435,7 +466,8 @@ export function createOrderService(deps: OrderServiceDeps) {
               amountMicros: 0,
             });
           });
-          const settled = await settlement.settlePaidTransactionLocked({
+          await lease.checkpoint('remote');
+          const settled = await settlement.settlePaidTransactionLocked({ lease,
             tenantId: ctx.tenantId,
             orderId: order.id,
             txId: zeroTx.id,
@@ -449,6 +481,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             traceId: ctx.traceId,
             actorUserId: ctx.userId,
           });
+          await lease.checkpoint('remote');
           const latestTx = (await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
             deps.orderStore.findTransactionById(tx, ctx.tenantId, zeroTx.id),
           ))!;
@@ -590,12 +623,14 @@ export function createOrderService(deps: OrderServiceDeps) {
   ): Promise<{ order: OrderEntity }> {
     return deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `order:${orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: ctx.traceId,
       },
-      async () => {
+      async (lease) => {
+        await lease.checkpoint('remote');
         const order = await deps.orderStore.runInTenantTx(ctx.tenantId, (tx) =>
           deps.orderStore.findOrderById(tx, ctx.tenantId, orderId),
         );
@@ -609,7 +644,8 @@ export function createOrderService(deps: OrderServiceDeps) {
           throw AppError.conflict('已支付或已退款订单不可取消关闭', 'ORDER_ALREADY_PAID');
         }
 
-        const closeOld = await closeActiveTxIfExistsLocked({
+        await lease.checkpoint('remote');
+        const closeOld = await closeActiveTxIfExistsLocked({ lease,
           tenantId: ctx.tenantId,
           orderId,
           traceId: ctx.traceId,
@@ -620,17 +656,21 @@ export function createOrderService(deps: OrderServiceDeps) {
           throw AppError.conflict('该订单在渠道侧已完成支付，已自动为您补单', 'ORDER_ALREADY_PAID');
         }
 
+        await lease.checkpoint('remote');
         const closed = await deps.orderStore.runInTenantTx(ctx.tenantId, async (tx) => {
+          await lease.checkpoint('remote');
           const locked = await deps.orderStore.findOrderForUpdate(tx, ctx.tenantId, orderId);
           if (!locked) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
           if (locked.paymentStatus !== 'UNPAID') return locked;
+          await lease.checkpoint('remote');
           const updated = (await deps.orderStore.updateOrder(tx, ctx.tenantId, orderId, {
             paymentStatus: 'CLOSED',
             closedAt: new Date(),
             closeReason: reason,
           }))!;
+          await lease.checkpoint('remote');
           await deps.orderStore.appendAudit(tx, {
             tenantId: ctx.tenantId,
             actorUserId: ctx.userId,
@@ -655,18 +695,21 @@ export function createOrderService(deps: OrderServiceDeps) {
   ): Promise<'closed' | 'compensated_paid' | 'skipped'> {
     return deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId, resource: `order:${orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 5_000,
         traceId,
       },
-      async () => {
+      async (lease) => {
+        await lease.checkpoint('remote');
         const order = await deps.orderStore.runInTenantTx(tenantId, (tx) =>
           deps.orderStore.findOrderById(tx, tenantId, orderId),
         );
         if (!order || order.paymentStatus !== 'UNPAID') return 'skipped';
 
-        const closeOld = await closeActiveTxIfExistsLocked({
+        await lease.checkpoint('remote');
+        const closeOld = await closeActiveTxIfExistsLocked({ lease,
           tenantId,
           orderId,
           traceId,
@@ -675,14 +718,18 @@ export function createOrderService(deps: OrderServiceDeps) {
         });
         if (closeOld.compensatedPaid) return 'compensated_paid';
 
+        await lease.checkpoint('remote');
         await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
+          await lease.checkpoint('remote');
           const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!locked || locked.paymentStatus !== 'UNPAID') return;
+          await lease.checkpoint('remote');
           await deps.orderStore.updateOrder(tx, tenantId, orderId, {
             paymentStatus: 'CLOSED',
             closedAt: new Date(),
             closeReason: 'TIMEOUT_SWEEP',
           });
+          await lease.checkpoint('remote');
           await deps.orderStore.appendAudit(tx, {
             tenantId,
             actorUserId: SYSTEM_PAYMENT_ACTOR_ID,
@@ -712,13 +759,15 @@ export function createOrderService(deps: OrderServiceDeps) {
     let afterCommitHook: (() => Promise<void>) | undefined;
     const updatedOrder = await deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId, resource: `order:${orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: adminCtx.traceId,
       },
-      async () =>
-        deps.orderStore.runInTenantTx(tenantId, async (tx) => {
+      async (lease) => {
+        await lease.checkpoint('remote');
+        return deps.orderStore.runInTenantTx(tenantId, async (tx) => {
           const order = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!order) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
@@ -768,7 +817,8 @@ export function createOrderService(deps: OrderServiceDeps) {
             });
             return nextOrder;
           }
-        }),
+        });
+      },
     );
 
     if (afterCommitHook) {
@@ -793,13 +843,15 @@ export function createOrderService(deps: OrderServiceDeps) {
     }
     const order = await deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId, resource: `order:${orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: adminCtx.traceId,
       },
-      async () =>
-        deps.orderStore.runInTenantTx(tenantId, async (tx) => {
+      async (lease) => {
+        await lease.checkpoint('remote');
+        return deps.orderStore.runInTenantTx(tenantId, async (tx) => {
           const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!locked) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
@@ -824,7 +876,8 @@ export function createOrderService(deps: OrderServiceDeps) {
             afterSnapshot: { fulfillmentStatus: 'MANUAL_RESOLVED', resolutionNote },
           });
           return updated;
-        }),
+        });
+      },
     );
     return { order };
   }
@@ -856,14 +909,16 @@ export function createOrderService(deps: OrderServiceDeps) {
 
     return deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId, resource: `order:${orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: adminCtx.traceId,
       },
-      async () => {
+      async (lease) => {
         // 1. 事务外先关闭已有活跃 PENDING 流水（若微信侧已付则自动补单并返 409 拒绝改价）
-        const closeRes = await closeActiveTxIfExistsLocked({
+        await lease.checkpoint('remote');
+        const closeRes = await closeActiveTxIfExistsLocked({ lease,
           tenantId,
           orderId,
           traceId: adminCtx.traceId,
@@ -875,7 +930,9 @@ export function createOrderService(deps: OrderServiceDeps) {
         }
 
         // 2. 事务内行锁校验并更新金额、快照与有效期
+        await lease.checkpoint('remote');
         const updatedOrder = await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
+          await lease.checkpoint('remote');
           const locked = await deps.orderStore.findOrderForUpdate(tx, tenantId, orderId);
           if (!locked) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
@@ -918,6 +975,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             };
           }
 
+          await lease.checkpoint('remote');
           const saved = (await deps.orderStore.updateOrder(tx, tenantId, orderId, {
             payableAmountMicros: newPayable,
             discountAmountMicros: nextDiscount,
@@ -926,6 +984,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             expiresAt: nextExpiresAt,
           }))!;
 
+          await lease.checkpoint('remote');
           await deps.orderStore.appendAudit(tx, {
             tenantId,
             actorUserId: adminCtx.userId,

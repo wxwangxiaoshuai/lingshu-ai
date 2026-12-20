@@ -211,7 +211,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
 
       // 租户级 Re-index 纳入 kb_ingest 并发池，防止大库重建挤占租户正常入库资源（FR-09 / FR-13）
       let lease: KbIngestSlotLease | undefined;
-      const checkLease = () => assertKbIngestLease(reindexLock);
+      const checkLease = () => assertKbIngestLease(reindexLock, lease?.guard);
       try {
         if (tenantId !== PLATFORM_TENANT_ID) {
           const slotCtx: TenantContext = {

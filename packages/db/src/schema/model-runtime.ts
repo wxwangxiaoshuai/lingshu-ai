@@ -307,6 +307,14 @@ export const modelAsyncJobs = pgTable(
     bizRefId: text('biz_ref_id'),
     retriedFromJobId: text('retried_from_job_id'),
     inputSummaryJson: jsonb('input_summary_json').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    dispatchState: jsonb('dispatch_state').$type<{
+      phase: 'READY' | 'SENDING' | 'REJECTED' | 'ACCEPTED' | 'UNKNOWN';
+      attempt: number;
+      claimId: string;
+      claimedAt: string;
+      receiptRef: string | null;
+      completedSteps: string[];
+    }>(),
     workerPayloadJson: jsonb('worker_payload_json').$type<Record<string, unknown> | null>(),
     outputFilesJson: jsonb('output_files_json').$type<Array<Record<string, unknown>>>().notNull().default(sql`'[]'::jsonb`),
     resultJson: jsonb('result_json').$type<Record<string, unknown> | null>(),

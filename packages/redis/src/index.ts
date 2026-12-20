@@ -8,3 +8,4 @@ export * from './bullmq/queue-registry.js';
 export * from './bullmq/worker-host.js';
 export * from './bullmq/worker-envelope.js';
 export * from './slot.js';
+export * from './model-slot.js';

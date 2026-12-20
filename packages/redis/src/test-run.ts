@@ -133,6 +133,8 @@ async function sweepStaleRuns(
   const handle = await lock.acquire({
     target: { scope: 'system', resource: SWEEP_LOCK },
     ttlMs: SWEEP_LOCK_TTL_MS,
+    maxDurationMs: 900_000,
+    autoRenew: true,
     waitTimeoutMs: 0,
   });
   // 抢不到就跳过这一轮。锁约到期后的下一次启动再清。
@@ -140,6 +142,7 @@ async function sweepStaleRuns(
   try {
     const index = testRunRedisKeys('placeholder').index;
     for (const runId of await redis.smembers(index)) {
+      await handle.checkpoint('remote');
       const names = testRunRedisKeys(runId);
       const closed = await redis.hget(names.record, 'closed');
       if (closed === '1') {
@@ -151,6 +154,7 @@ async function sweepStaleRuns(
       if (!stale) continue;
       // 仅 Redis 的夹具不能丢弃 PostgreSQL 行的回收凭据。
       if (!reclaimMarkedPg && (await redis.scard(names.tenants) || await redis.scard(names.users))) continue;
+      await handle.checkpoint('remote');
       await retireRun(redis, runId, reclaimMarkedPg);
     }
   } finally {

@@ -11,7 +11,7 @@ import {
   type TenantId,
 } from '@lingshu/shared';
 import type { RunCancelReason } from '../core/hitl-types.js';
-import { LUA_ACQUIRE_CONCURRENCY, LUA_RENEW_CONCURRENCY_SLOT } from './lua-scripts.js';
+import { acquireSlot, type LockHandle } from '@lingshu/redis';
 
 /**
  * L1+L2 Redis 实时协调器（CHG-02 / BR-08）：
@@ -24,18 +24,8 @@ export interface RedisAgentCoordinator {
     readonly runId: AgentRunId;
     readonly limit: number;
     readonly leaseMs?: number;
-    readonly nowMs?: number;
-  }): Promise<boolean>;
-
-  releaseConcurrencySlot(tenantId: TenantId, runId: AgentRunId): Promise<void>;
-
-  renewLockAndSlot(input: {
-    readonly tenantId: TenantId;
-    readonly sessionId: SessionId;
-    readonly runId: AgentRunId;
-    readonly leaseMs?: number;
-    readonly nowMs?: number;
-  }): Promise<boolean>;
+    readonly maxDurationMs?: number;
+  }): Promise<LockHandle | null>;
 
   requestCancel(input: {
     readonly tenantId: TenantId;
@@ -77,39 +67,11 @@ export interface RedisAgentCoordinator {
 export function createRedisAgentCoordinator(redis: Redis): RedisAgentCoordinator {
   return {
     async acquireConcurrencySlot(input) {
-      const concKey = RedisKeys.agentTenantConcurrency(input.tenantId);
-      const nowMs = input.nowMs ?? Date.now();
-      const leaseMs = input.leaseMs ?? AGENT_DURABLE_INVARIANTS.LEASE_TTL_MS;
-      const limit = Math.max(1, Math.trunc(input.limit));
-      const res = await redis.eval(
-        LUA_ACQUIRE_CONCURRENCY,
-        1,
-        concKey,
-        input.runId,
-        String(nowMs),
-        String(leaseMs),
-        String(limit),
-      );
-      return Number(res) === 1;
-    },
-
-    async releaseConcurrencySlot(tenantId, runId) {
-      await redis.zrem(RedisKeys.agentTenantConcurrency(tenantId), runId);
-    },
-
-    async renewLockAndSlot(input) {
-      const concKey = RedisKeys.agentTenantConcurrency(input.tenantId);
-      const leaseMs = input.leaseMs ?? AGENT_DURABLE_INVARIANTS.LEASE_TTL_MS;
-      const expiresAtMs = (input.nowMs ?? Date.now()) + leaseMs;
-      const res = await redis.eval(
-        LUA_RENEW_CONCURRENCY_SLOT,
-        1,
-        concKey,
-        input.runId,
-        String(expiresAtMs),
-        String(leaseMs),
-      );
-      return Number(res) === 1;
+      return acquireSlot(redis, {
+        pool: 'agent', tenantId: input.tenantId, limit: input.limit,
+        ttlMs: input.leaseMs ?? AGENT_DURABLE_INVARIANTS.LEASE_TTL_MS,
+        maxDurationMs: input.maxDurationMs ?? 900_000, autoRenew: true,
+      });
     },
 
     async requestCancel(input) {

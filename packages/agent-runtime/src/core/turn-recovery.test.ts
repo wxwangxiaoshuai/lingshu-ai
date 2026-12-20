@@ -1,3 +1,4 @@
+import { LeaseError } from '@lingshu/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
@@ -387,6 +388,38 @@ describe('5-step deterministic turn recovery & 4-level side-effect matrix (T4)',
     });
 
     const fakeStore = createFakeDurableStore([l2Entry, l4Entry]);
+    await expect(runDeterministicTurnRecovery({
+      leaseGuard: { checkpoint: async () => { throw new Error('lost before replay'); } },
+      ctx,
+      turn: makeTurn(),
+      runId,
+      agentCode: 'orchestrator',
+      fencingToken: 2,
+      durableStore: fakeStore.port,
+      llmRecovery: { async lookupByIdempotencyKey() { return { state: 'NOT_COMPLETED' }; } },
+      toolPlane: plane,
+      signal: new AbortController().signal,
+      logger,
+    })).rejects.toThrow('lost before replay');
+    expect(l2ExecSpy).not.toHaveBeenCalled();
+    expect(commitSpy).not.toHaveBeenCalled();
+    let checkpoints = 0;
+    await expect(runDeterministicTurnRecovery({
+      leaseGuard: { checkpoint: async () => { if (++checkpoints === 3) throw new LeaseError('LEASE_LOST'); } },
+      ctx,
+      turn: makeTurn(),
+      runId,
+      agentCode: 'orchestrator',
+      fencingToken: 2,
+      durableStore: fakeStore.port,
+      llmRecovery: { async lookupByIdempotencyKey() { return { state: 'NOT_COMPLETED' }; } },
+      toolPlane: plane,
+      signal: new AbortController().signal,
+      logger,
+    })).rejects.toMatchObject({ code: 'LEASE_LOST' });
+    expect(l2ExecSpy).toHaveBeenCalledTimes(1);
+    l2ExecSpy.mockClear();
+    expect(commitSpy).not.toHaveBeenCalled();
     const outcome = await runDeterministicTurnRecovery({
       ctx,
       turn: makeTurn(),

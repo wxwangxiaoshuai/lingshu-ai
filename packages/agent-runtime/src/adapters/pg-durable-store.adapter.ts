@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { Readable } from 'node:stream';
+import { commitAfterHeartbeat, requireDurableGuardActive } from './turn-lease.js';
 import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
 import {
   agentEventRepository,
@@ -15,7 +14,6 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import {
-  AGENT_DURABLE_INVARIANTS,
   AppError,
   type AgentThreadId,
   type AgentTurnId,
@@ -31,11 +29,17 @@ import {
   type DurableMilestoneCommitInput,
   type DurableMilestoneCommitResult,
   type LoadedPgContext,
-  type SpilledPayloadRef,
 } from '../core/durable-types.js';
 import type { ArchiveStorePort, LingshuSessionEvent, LoadedSessionArchive } from '../core/types.js';
+import {
+  isLostDurableQualification,
+  maybeSpillPayloadOutsideTx,
+  reclaimUnreferencedSpills,
+  resolveSpilledPayload,
+  type DurableSpillDeps,
+} from './pg-durable-spill.js';
 
-export interface PgDurableStoreDeps {
+export interface PgDurableStoreDeps extends DurableSpillDeps {
   readonly db: LingShuDb;
   readonly fileService: FileService;
   readonly fileQueryPort: FileQueryPort;
@@ -44,49 +48,6 @@ export interface PgDurableStoreDeps {
   readonly spillThresholdBytes?: number;
   /** 事务提交成功后统一回调发布 Session :committed 唤醒信号 */
   readonly onEventsCommitted?: (tenantId: TenantId, sessionId: SessionId, lastSeq: number) => Promise<void>;
-}
-
-/** 事务外检查并执行 64KB COS Spill：失败显式抛错，严禁静默降级（BR-07） */
-async function maybeSpillPayloadOutsideTx(
-  deps: PgDurableStoreDeps,
-  ctx: TenantContext,
-  scopeTag: string,
-  payload: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const threshold = deps.spillThresholdBytes ?? AGENT_DURABLE_INVARIANTS.PAYLOAD_SPILL_THRESHOLD_BYTES;
-  const serialized = JSON.stringify(payload);
-  const byteLength = Buffer.byteLength(serialized, 'utf8');
-  if (byteLength <= threshold) return payload;
-
-  const digest = createHash('sha256').update(serialized).digest('hex').slice(0, 16);
-  const ingested = await deps.fileService.ingestServerStream(ctx, {
-    bizDomain: 'agent',
-    bizScene: 'payload_spill',
-    fileName: `${scopeTag}.json`,
-    mimeType: 'application/json',
-    contentLength: byteLength,
-    idempotencyKey: `spill:${scopeTag}:${digest}`,
-    stream: Readable.from([Buffer.from(serialized, 'utf8')]),
-  });
-
-  const ref: SpilledPayloadRef = {
-    __spilled: true,
-    fileId: ingested.fileId,
-    byteLength,
-    preview: serialized.slice(0, 512),
-  };
-  return ref as unknown as Record<string, unknown>;
-}
-
-/** 回读 COS Spill 正文：失败显式抛错，绝不静默降级为空（BR-07） */
-async function resolveSpilledPayload(
-  deps: PgDurableStoreDeps,
-  tenantId: TenantId,
-  payload: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  if (!isSpilledPayloadRef(payload)) return payload;
-  const { buffer } = await deps.fileQueryPort.getObjectBuffer(tenantId, payload.fileId);
-  return JSON.parse(buffer.toString('utf8')) as Record<string, unknown>;
 }
 
 /**
@@ -107,35 +68,50 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
       input: DurableMilestoneCommitInput,
     ): Promise<DurableMilestoneCommitResult> {
       // 1. 严格在 PG 事务外完成所有 >64KB 载荷的 COS Spill（失败直接向上抛错，零 PG 写入）
-      const preparedEvents = await Promise.all(
-        input.events.map(async (evt, idx) => ({
-          eventType: evt.type,
-          payloadJson: await maybeSpillPayloadOutsideTx(
+      // 大对象按事件顺序上传，任一失权或失败时不再启动后续请求。
+      const spilled: FileId[] = [];
+      try {
+        const preparedEvents: Array<{
+          eventType: DurableMilestoneCommitInput['events'][number]['type'];
+          payloadJson: Record<string, unknown>;
+          ignorable: boolean;
+          surfaceOpJson: Record<string, unknown> | null;
+        }> = [];
+        for (const [idx, evt] of input.events.entries()) {
+          const spilledEvent = await maybeSpillPayloadOutsideTx(
             deps,
             ctx,
-            `${input.turnId}-evt-${idx}`,
+            input.guard,
+            `${input.turnId}-${input.fencingToken}-evt-${idx}`,
             evt.payload,
-          ),
-          ignorable: evt.ignorable ?? false,
-          surfaceOpJson:
-            evt.surfaceOp && typeof evt.surfaceOp === 'object'
-              ? (evt.surfaceOp as unknown as Record<string, unknown>)
-              : null,
-        })),
-      );
+          );
+          if (spilledEvent.fileId) spilled.push(spilledEvent.fileId);
+          preparedEvents.push({
+            eventType: evt.type,
+            payloadJson: spilledEvent.payload,
+            ignorable: evt.ignorable ?? false,
+            surfaceOpJson:
+              evt.surfaceOp && typeof evt.surfaceOp === 'object'
+                ? (evt.surfaceOp as unknown as Record<string, unknown>)
+                : null,
+          });
+        }
 
-      const preparedLedgers = await Promise.all(
-        input.ledgerMutations.map(async (m, idx) => ({
-          ...m,
-          resultJson:
-            m.resultJson !== undefined && m.resultJson !== null
-              ? await maybeSpillPayloadOutsideTx(deps, ctx, `${m.entryId}-res-${idx}`, m.resultJson)
-              : m.resultJson,
-        })),
-      );
+        const preparedLedgers: DurableMilestoneCommitInput['ledgerMutations'][number][] = [];
+        for (const [idx, m] of input.ledgerMutations.entries()) {
+          let resultJson = m.resultJson;
+          if (m.resultJson !== undefined && m.resultJson !== null) {
+            const spilledLedger = await maybeSpillPayloadOutsideTx(
+              deps, ctx, input.guard, `${m.entryId}-${input.fencingToken}-res-${idx}`, m.resultJson,
+            );
+            if (spilledLedger.fileId) spilled.push(spilledLedger.fileId);
+            resultJson = spilledLedger.payload;
+          }
+          preparedLedgers.push({ ...m, resultJson });
+        }
 
-      // 2. 单 PG 租户事务原子提交：Fencing -> Events -> Ledger -> ThreadState CAS
-      const commitRes = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        // 2. 单 PG 租户事务原子提交：Fencing -> Events -> Ledger -> ThreadState CAS
+      const commitRes = await commitAfterHeartbeat(input.guard, () => withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const fencedOk = await agentTurnRepository.assertFencingToken(tx, ctx.tenantId, {
           turnId: input.turnId,
           fencingToken: input.fencingToken,
@@ -147,6 +123,7 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
             message: 'Turn 租约已被其他实例接管，当前写入已拒绝',
           });
         }
+        requireDurableGuardActive(input.guard);
 
         const assignedSeqs =
           preparedEvents.length > 0
@@ -230,8 +207,9 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
           updatedRevisions[st.namespace] = nextRev;
         }
 
+        requireDurableGuardActive(input.guard);
         return { assignedSeqs, updatedRevisions };
-      });
+      }));
 
       // 3. 事务提交成功后发布 Session :committed 唤醒（失败仅记录日志，15s keepalive 兜底扫 PG）
       const lastSeq = commitRes.assignedSeqs[commitRes.assignedSeqs.length - 1];
@@ -245,6 +223,12 @@ export function createPgDurableStore(deps: PgDurableStoreDeps): DurableCommitPor
       }
 
       return commitRes;
+      } catch (err) {
+        if (spilled.length > 0 && isLostDurableQualification(err)) {
+          await reclaimUnreferencedSpills(deps, ctx, spilled);
+        }
+        throw err;
+      }
     },
 
     async loadContextFromPg(

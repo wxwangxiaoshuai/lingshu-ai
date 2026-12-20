@@ -7,3 +7,5 @@
 - 复用 createRedisLock / withLock，处理续期返回 false、异常及暂停超期。禁止仅凭初次加锁或定时续约认定仍有执行权。失权后停止新副作用，提交时验证持有版本，外调另用幂等或对账。已发出请求按 09 处理。
 
 验证时选取[对应反例与断言](../engineering-cases/distributed-consistency.md)，记录实际结果或缺口。
+
+- 长任务使用共享托管租约，按任务预算设置 maxDurationMs。每次新外调前 await guard.checkpoint('remote')，流片检查 checkLocal()，暂停时等待 checkpoint('local')。持久化提交在取得行锁后复验业务版本和资格。已发出但无确定回执的请求不得按失败重发或解冻。

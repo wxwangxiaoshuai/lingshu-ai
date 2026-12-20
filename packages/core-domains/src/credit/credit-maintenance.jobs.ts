@@ -55,10 +55,11 @@ export function createCreditMaintenanceJobs(deps: {
   readonly logger: Logger;
   readonly redisAvailTtlSeconds: number;
 }): CreditMaintenanceJobs {
-  async function settlePendingFees(opts: CreditJobRunOptions, now: Date, traceId: TraceId) {
+  async function settlePendingFees(opts: CreditJobRunOptions, now: Date, traceId: TraceId, handle: import('@lingshu/redis').LeaseGuard) {
     const holds = await deps.store.withAdminTx(tx =>
       deps.store.listPendingFeeEvidencePlatform(tx, opts.batchSize ?? 200, opts.tenantId));
     for (const hold of holds) {
+      await handle.checkpoint('remote');
       try {
         const { snapshot, decision } = getPendingFee(hold, now);
         const evidence = snapshot.evidence;
@@ -85,6 +86,8 @@ export function createCreditMaintenanceJobs(deps: {
         const handle = await deps.lock.acquire({
           target: { scope: 'system', resource: 'credit:job:hold_expiry' },
           ttlMs: 60_000,
+          maxDurationMs: 900_000,
+          autoRenew: true,
           waitTimeoutMs: 0,
           traceId,
         });
@@ -94,7 +97,7 @@ export function createCreditMaintenanceJobs(deps: {
 
         try {
           const now = new Date();
-          await settlePendingFees(opts, now, traceId);
+          await settlePendingFees(opts, now, traceId, handle);
           const expired = await deps.store.withAdminTx((tx) =>
             deps.store.findExpiredHoldKeys(tx, {
               now,
@@ -114,9 +117,11 @@ export function createCreditMaintenanceJobs(deps: {
           let failedTenants = 0;
 
           for (const [tenantId, holdIds] of byTenant) {
+            await handle.checkpoint('remote');
             try {
               const syncPayload = await deps.store.withTenantTx(tenantId, async (tx) => {
                 const acc = await deps.store.ensureAndLockAccount(tx, tenantId);
+                await handle.checkpoint('remote');
                 let releasedSum = 0;
                 for (const holdId of holdIds) {
                   const hold = await deps.store.findHoldById(tx, tenantId, holdId);
@@ -187,6 +192,8 @@ export function createCreditMaintenanceJobs(deps: {
         const handle = await deps.lock.acquire({
           target: { scope: 'system', resource: 'credit:job:bucket_expiry' },
           ttlMs: 60_000,
+          maxDurationMs: 900_000,
+          autoRenew: true,
           waitTimeoutMs: 0,
           traceId,
         });
@@ -205,6 +212,7 @@ export function createCreditMaintenanceJobs(deps: {
           let failedTenants = 0;
 
           for (const tenantId of tenantIds) {
+            await handle.checkpoint('remote');
             try {
               expiredPointsTotal += await deps.creditService.expireTenantBuckets(tenantId, traceId);
             } catch (err) {

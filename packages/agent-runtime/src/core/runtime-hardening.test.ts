@@ -128,7 +128,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: {
         async completeRun(_t, _r, metrics) { recordedMetrics.push(metrics); },
@@ -214,7 +213,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
         attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
         coordination: {
           async isCancelled() { return false; },
-          async renewLockAndSlot() { return true; },
           },
         metricsRecorder: { async completeRun() {} },
         createStreamSink: () => sink,
@@ -308,7 +306,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => sink,
@@ -367,14 +364,17 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
         attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
         coordination: {
           async isCancelled() { return false; },
-          async renewLockAndSlot() { return false; },
+
           },
         metricsRecorder: { async completeRun() {} },
         createStreamSink: () => createRecordingSink().sink,
         logger: silentLogger,
       });
 
+      const loss = new AbortController();
+      setTimeout(() => loss.abort('LOCK_LOST'), 10_000);
       const runPromise = engine.executeRun({
+        externalAbortSignal: loss.signal,
         ctx: testCtx,
         sessionId,
         runId: IdFactory.agentRun(),
@@ -451,7 +451,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => createRecordingSink().sink,
@@ -511,7 +510,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => createRecordingSink().sink,
@@ -749,7 +747,6 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => sink,

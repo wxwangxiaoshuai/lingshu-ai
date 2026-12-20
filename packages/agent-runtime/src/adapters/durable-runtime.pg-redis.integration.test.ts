@@ -1,3 +1,4 @@
+import { commitAfterHeartbeat, requireDurableGuardActive } from './turn-lease.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createFileQueryPort,
@@ -147,15 +148,32 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
       return { threadId: receipt.threadId as AgentThreadId, turnId: receipt.turnId as AgentTurnId };
     });
 
+    const fencingToken = await withTenantTransaction(dbHandle.db, tenantId, tx =>
+      agentTurnRepository.claimForHeadlessExecution(tx, tenantId, { turnId, workerId: 'spill', leaseTtlMs: 30000 }));
     // 1. 正常三表原子提交（含 >64KB COS Spill + ThreadState CAS revision=0 -> 1）
     const hugeText = 'A'.repeat(70_000);
     const entryId = IdFactory.agentLedgerEntry();
+    let checks = 0;
+    let renewal: Promise<boolean> | undefined;
     const commitRes = await durableStore.commitMilestone(ctx, {
+      guard: {
+        signal: new AbortController().signal,
+        checkLocal() {
+          if (++checks !== 2) return 'active';
+          // 事务尾启动真实更新，等里程碑回滚释放共享锁后再确认。
+          renewal = withTenantTransaction(dbHandle.db, tenantId, tx =>
+            agentTurnRepository.renewTurnLease(tx, tenantId, { turnId, workerId: 'spill', fencingToken, leaseTtlMs: 30000 }));
+          return 'paused';
+        },
+        async checkpoint() {
+          if (renewal) expect(await renewal).toBe(true);
+        },
+      },
       sessionId,
       threadId,
       turnId,
       runId,
-      fencingToken: 0,
+      fencingToken,
       events: [{ type: 'assistant/message', payload: { text: hugeText } }],
       ledgerMutations: [
         {
@@ -174,6 +192,7 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
         { namespace: 'workflow', expectedRevision: 0, stateJson: { step: 'drafted' } },
       ],
     });
+    expect(checks).toBeGreaterThanOrEqual(4);
     expect(commitRes.assignedSeqs).toEqual([1]);
     expect(commitRes.updatedRevisions['workflow']).toBe(1);
 
@@ -193,7 +212,7 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
         threadId,
         turnId,
         runId,
-        fencingToken: 0,
+        fencingToken,
         events: [{ type: 'assistant/message', payload: { text: 'B'.repeat(70_000) } }],
         ledgerMutations: [],
       }),
@@ -212,7 +231,7 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
         threadId,
         turnId,
         runId,
-        fencingToken: 0,
+        fencingToken,
         events: [{ type: 'assistant/message', payload: { text: 'should rollback' } }],
         ledgerMutations: [],
         threadStateMutations: [
@@ -229,6 +248,103 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
       agentThreadStateRepository.getByNamespace(tx, tenantId, threadId, 'workflow'),
     );
     expect(stateRow?.revision).toBe(1);
+
+    // 终态落库后、提交前发生续期，首次事务必须整体撤销，再由同代次提交。
+    let attempts = 0;
+    const guard = {
+      signal: new AbortController().signal,
+      checkLocal: () => attempts === 1 && renewal ? 'paused' as const : 'active' as const,
+      async checkpoint() {
+        if (renewal) expect(await renewal).toBe(true);
+        renewal = undefined;
+      },
+    };
+    await commitAfterHeartbeat(guard, () => withTenantTransaction(dbHandle.db, tenantId, async tx => {
+      attempts++;
+      await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
+        turnId, fencingToken, targetStatus: 'COMPLETED',
+      });
+      if (attempts === 1) renewal = withTenantTransaction(dbHandle.db, tenantId, dbTx =>
+        agentTurnRepository.renewTurnLease(dbTx, tenantId, { turnId, fencingToken, workerId: 'spill', leaseTtlMs: 30000 }));
+      requireDurableGuardActive(guard);
+    }));
+    expect(attempts).toBe(2);
+    const completed = await withTenantTransaction(dbHandle.db, tenantId, tx =>
+      agentTurnRepository.findById(tx, tenantId, turnId));
+    expect(completed?.status).toBe('COMPLETED');
+  });
+
+  it('940: 转存后丢失资格只回收未引用对象，暂停待确认不得误删', async () => {
+    const durableStore = buildDurableStore();
+    const sessionId = IdFactory.session();
+    const runId = IdFactory.agentRun();
+    const { threadId, turnId } = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+      await agentSessionRepository.create(tx, tenantId, {
+        id: sessionId, createdBy: userId, title: '转存回收测试',
+      });
+      const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
+        sessionId, agentCode: 'orchestrator',
+      });
+      const receipt = await agentTurnRepository.intakeMessage(tx, tenantId, {
+        sessionId, thread, triggeredBy: userId, actorRole: 'tenant_owner',
+        traceId: ctx.traceId, clientRequestId: `spill940_${IdFactory.trace()}`,
+        content: '测试失权回收', fileIds: [],
+      });
+      return { threadId: receipt.threadId as AgentThreadId, turnId: receipt.turnId as AgentTurnId };
+    });
+    const fencingToken = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      agentTurnRepository.claimForHeadlessExecution(tx, tenantId, { turnId, workerId: 'spill940', leaseTtlMs: 30000 }));
+
+    const pausedGuard = {
+      signal: new AbortController().signal,
+      checkLocal: () => 'paused' as const,
+      checkpoint: async () => undefined,
+    };
+    await expect(durableStore.commitMilestone(ctx, {
+      sessionId, threadId, turnId, runId, fencingToken, guard: pausedGuard,
+      events: [{ type: 'assistant/message', payload: { text: 'P'.repeat(70_000) } }],
+      ledgerMutations: [],
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
+    const queryAsPlatform = async (sql: string, params: unknown[]) => {
+      const client = await dbHandle.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SELECT set_config('app.is_platform_admin', 'true', true)");
+        const result = await client.query(sql, params);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    };
+    const pausedFiles = await queryAsPlatform(
+      `SELECT status FROM storage_files WHERE tenant_id = $1 AND biz_scene = 'payload_spill'`,
+      [tenantId],
+    );
+    expect(pausedFiles.rows.some((row: { status: string }) => row.status === 'CONFIRMED')).toBe(true);
+    await queryAsPlatform(
+      'UPDATE agent_turns SET lease_fencing_token = lease_fencing_token + 1 WHERE tenant_id = $1 AND id = $2',
+      [tenantId, turnId],
+    );
+
+    await expect(durableStore.commitMilestone(ctx, {
+      sessionId, threadId, turnId, runId, fencingToken,
+      events: [{ type: 'assistant/message', payload: { text: 'L'.repeat(70_000) } }],
+      ledgerMutations: [],
+    })).rejects.toMatchObject({ code: 'AGENT_TURN_FENCING_LOST' });
+
+    const lostFiles = await queryAsPlatform(
+      `SELECT status FROM storage_files WHERE tenant_id = $1 AND biz_scene = 'payload_spill' ORDER BY created_at`,
+      [tenantId],
+    );
+    expect(lostFiles.rows.some((row: { status: string }) => row.status === 'DELETED')).toBe(true);
+    const events = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+      agentEventRepository.listBySessionAfterSeq(tx, tenantId, sessionId, 0),
+    );
+    expect(events).toHaveLength(0);
   });
 
   it('AC-03: enforces COALESCE_NEXT 10-segment cap sealing, idempotency, and zero lost messages on claim race', async () => {
@@ -276,7 +392,8 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
     }
 
     // 幂等重放第 5 条片段键 -> 返回原 Turn，不新增
-    const dup = await sendOne('pd_req_5', '消息5重放');
+    await expect(sendOne('pd_req_5', '消息5重放')).rejects.toMatchObject({ httpStatus: 409 });
+    const dup = await sendOne('pd_req_5', '消息5');
     expect(dup.turnId).toBe(first.turnId);
     expect(dup.segmentCount).toBe(10);
 
@@ -299,7 +416,7 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
       });
       const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
         sessionId,
-        agentCode: 'orchestrator',
+        agentCode: 'claim_race',
       });
       return agentTurnRepository.intakeMessage(tx, tenantId, {
         sessionId,
@@ -314,7 +431,7 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
       });
     });
 
-    const caps = [{ agentCode: '*', minStateSchemaVersion: 1, maxStateSchemaVersion: 1 }];
+    const caps = [{ agentCode: 'claim_race', minStateSchemaVersion: 1, maxStateSchemaVersion: 1 }];
     // 5 个并发 Worker 同时争抢，仅 1 个能认领到该 Turn
     const claims = await Promise.all(
       [1, 2, 3, 4, 5].map((n) =>
@@ -382,6 +499,11 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
       });
     }
 
+    await expect(withTenantTransaction(dbHandle.db, tenantId, tx =>
+      agentTurnRepository.transitionStatusFenced(tx, tenantId, {
+        turnId: receipt.turnId as AgentTurnId, fencingToken: 1, targetStatus: 'COMPLETED',
+      }))).rejects.toMatchObject({ code: 'LEASE_LOST' });
+
     // 旧 Worker A 持过期的 fencingToken=1 尝试写入 -> 必须被 AGENT_TURN_FENCING_LOST 拒绝
     await expect(
       durableStore.commitMilestone(ctx, {
@@ -441,7 +563,7 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
       });
       const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
         sessionId,
-        agentCode: 'orchestrator',
+        agentCode: 'crash_replay',
       });
       return agentTurnRepository.intakeMessage(tx, tenantId, {
         sessionId,
@@ -455,7 +577,7 @@ describe('Feature 963 Durable Runtime L1+L2 real PG 16 integration (AC-02 ~ AC-0
       });
     });
 
-    const caps = [{ agentCode: '*', minStateSchemaVersion: 1, maxStateSchemaVersion: 1 }];
+    const caps = [{ agentCode: 'crash_replay', minStateSchemaVersion: 1, maxStateSchemaVersion: 1 }];
     // Worker A 认领 Turn（fencingToken=1），写入 user/message 与 DISPATCHED LLM_STEP 后模拟崩溃
     const claimA = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
       agentTurnRepository.claimNextRunnableTurnPlatform(tx, {

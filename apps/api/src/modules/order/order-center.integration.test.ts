@@ -1,6 +1,6 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  authRepository,
+  authRepository, orderRepository,
   createDbPool,
   storeRepository,
   withTenantTransaction,
@@ -108,11 +108,12 @@ describe('994 PG16 + Redis 7 真库高并发、SAVEPOINT 回滚与双付隔离�
 
     it('PG16 + Redis 7：10 并发回调幂等、T1/T2 并发双付隔离与 SAVEPOINT 业务写回滚验证', async () => {
       const mockWechat = createMockWechatGatewayState();
+      const lock = createRedisLock(redisHandle.client);
       const app = await buildApp({
         env: INT_ENV,
         db: dbHandle,
         redis: redisHandle,
-        lock: createRedisLock(redisHandle.client),
+        lock,
         mockWechatGatewayState: mockWechat,
       });
 
@@ -257,12 +258,42 @@ describe('994 PG16 + Redis 7 真库高并发、SAVEPOINT 回滚与双付隔离�
         userId: IdFactory.user(),
         role: 'platform_admin',
       };
-      const createdRfd = await app.orderCenter.refundService.createRefund(adminCtx, {
+      const request = {
         orderId: o10.order.id,
         amountMicros: 9_900_000,
         reason: 'PG 5 并发退款回调幂等验证',
         idempotencyKey: `pg_rfd_5_${Date.now()}`,
-      });
+      };
+      const acquire = lock.acquire.bind(lock);
+      const refund = () => app.orderCenter.refundService.createRefund(adminCtx, request);
+      for (const phase of ['READY', 'SENT']) {
+        let replaced = '';
+        vi.spyOn(lock, 'acquire').mockImplementationOnce(async opts => {
+          const handle = await acquire(opts);
+          if (!handle) return null;
+          const check = handle.checkpoint.bind(handle);
+          handle.checkpoint = async mode => {
+            const row = await withTenantTransaction(dbHandle.db, tenantId, tx =>
+              orderRepository.findRefundByIdempotencyKey(tx, tenantId, request.idempotencyKey));
+            if (row?.dispatchState === phase) {
+              replaced = handle.key;
+              await redisHandle.client.set(replaced, 'replacement', 'PX', 30000);
+            }
+            await check(mode);
+          };
+          return handle;
+        });
+        try {
+          await expect(refund()).rejects.toMatchObject({ code: 'LEASE_LOST' });
+          expect(mockWechat.calls.createRefund).toBe(0);
+          expect(await redisHandle.client.get(replaced)).toBe('replacement');
+        } finally {
+          if (replaced) await redisHandle.client.del(replaced);
+        }
+      }
+      const createdRfd = await refund();
+      expect((await refund()).refund.id).toBe(createdRfd.refund.id);
+      expect(mockWechat.calls.createRefund).toBe(1);
       const rfd5 = await Promise.all(
         Array.from({ length: 5 }, () =>
           app.inject({

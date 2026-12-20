@@ -675,6 +675,8 @@ describe('982 商业模式 v2 订阅生命周期、防套利、85折、50%结转
       const carryRes1 = await lifecycleJobs.runCreditCarryoverJob({ now: tMonth2, tenantIds });
       expect(carryRes1.skipped).toBe(false);
       expect(carryRes1.grantedCount).toBeGreaterThanOrEqual(1);
+      const redisAfterCarry = await app.creditCenter.creditGate.getSnapshot(mActive.tenantId);
+      expect(redisAfterCarry?.available ?? 0).toBeGreaterThanOrEqual(2_500);
       const carryRes2 = await lifecycleJobs.runCreditCarryoverJob({ now: tMonth2, tenantIds });
       expect(carryRes2.grantedCount).toBe(0);
 

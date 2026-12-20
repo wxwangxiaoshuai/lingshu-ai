@@ -69,7 +69,7 @@ describe('FileScenePolicy.requiredPermissions 多权限白名单校验（CHG-03�
       markDeleted: vi.fn(async () => null),
       listExpiredPendingPlatform: vi.fn(async () => []),
       listUnpurgedDeletedPlatform: vi.fn(async () => []),
-      markExpiredPlatform: vi.fn(async () => undefined),
+      markExpiredPlatform: vi.fn(async () => true),
       markPurgedPlatform: vi.fn(async () => undefined),
       writeAdminPreviewAuditPlatform: vi.fn(async () => undefined),
     };

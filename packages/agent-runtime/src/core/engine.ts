@@ -435,6 +435,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
             ledgerMutations: [],
           })
           .catch((commitErr) => {
+            if (input.leaseGuard) throw commitErr;
             deps.logger.warn(
               { err: commitErr, traceId: input.ctx.traceId, tenantId: input.ctx.tenantId, turnId: durableCtx.turnId },
               '写入 turn/end 里程碑失败（可能已失锁）',

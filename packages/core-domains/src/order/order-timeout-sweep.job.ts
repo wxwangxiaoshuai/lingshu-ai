@@ -31,6 +31,8 @@ export function createOrderTimeoutSweepJob(deps: {
       const handle = await deps.lock.acquire({
         target: { scope: 'system', resource: 'order:timeout_sweep' },
         ttlMs: 60_000,
+        maxDurationMs: 900_000,
+        autoRenew: true,
         waitTimeoutMs: 0,
         traceId,
       });
@@ -47,6 +49,7 @@ export function createOrderTimeoutSweepJob(deps: {
       try {
         const expiredKeys = await deps.orderStore.findExpiredUnpaidOrderKeys(now, batchSize);
         for (const key of expiredKeys) {
+          await handle.checkpoint('remote');
           try {
             const outcome = await deps.orderService.closeExpiredOrder(key.tenantId, key.orderId, traceId);
             if (outcome === 'closed') closed += 1;

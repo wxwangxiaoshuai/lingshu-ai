@@ -1,11 +1,11 @@
 import { createServer, connect, type Socket } from 'node:net';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { Redis } from 'ioredis';
 import { IdFactory, RedisKeys, createLogger } from '@lingshu/shared';
 import { requireTestEnv } from '@lingshu/shared/test-env';
-import { acquireSlot, createRedisLock } from './index.js';
+import { acquireModelSlot, acquireSlot, createRedisLock } from './index.js';
 
 let redis: Redis;
 let url: URL;
@@ -43,6 +43,28 @@ it('同任务独占，旧代释放不清新映射，短槽不缩短长槽期限'
   }
 });
 
+it('组合准入拒绝时两个窗口均无扣减，损坏计数器不产生半笔写入', async () => {
+  const tenantId = IdFactory.tenant();
+  const input = { tenantId, pool: 'standard' as const, minute: 'test', limit: 1, rpm: 2,
+    tpm: 50, tokens: 20, ttlMs: 5000 };
+  const rpm = RedisKeys.modelRuntimeRpm(tenantId, input.pool, input.minute);
+  const tpm = RedisKeys.modelRuntimeTpm(tenantId, input.pool, input.minute);
+  const pool = RedisKeys.modelRuntimeConcurrency(tenantId, input.pool);
+  const lease = await acquireModelSlot(redis, input, logger);
+  try {
+    await expect(acquireModelSlot(redis, input, logger)).rejects.toMatchObject({ code: 'MODEL_RATE_LIMITED' });
+    expect(await redis.mget(rpm, tpm)).toEqual(['1', '20']);
+    await lease?.release();
+    await redis.set(tpm, '01');
+    await expect(acquireModelSlot(redis, input, logger)).rejects.toMatchObject({ code: 'LEASE_UNAVAILABLE' });
+    expect(await redis.get(rpm)).toBe('1');
+    expect(await redis.zcard(pool)).toBe(0);
+  } finally {
+    await lease?.release();
+    await redis.del(rpm, tpm, pool);
+  }
+});
+
 it('真实网络丢续期回包后读回修订，断链超过窗口时仅中止一次', async () => {
   const sockets = new Set<Socket>();
   let drop: 'once' | 'always' | 'never' = 'never';
@@ -74,8 +96,10 @@ it('真实网络丢续期回包后读回修订，断链超过窗口时仅中止�
     const original = await redis.get(lease!.key);
     drop = 'once';
     const renewing = lease!.extend();
+    const concurrent = Array.from({ length: 16 }, () => lease!.extend());
     expect(lease!.checkLocal()).toBe('paused');
     expect(await renewing).toBe(true);
+    expect(await Promise.all(concurrent)).toEqual(Array(16).fill(true));
     expect(await redis.get(lease!.key)).not.toBe(original);
     let count = 0;
     lease!.signal.addEventListener('abort', () => count++);
@@ -164,6 +188,13 @@ it('令牌被替换后延迟旧核验不得恢复资格或覆盖新持有者', a
   let lease: import('./lease.js').LockHandle | null = null;
   try {
     lease = await createRedisLock(via).acquire({ target, ttlMs: 12000 });
+    const commands = vi.spyOn(Redis.prototype, 'sendCommand');
+    try {
+      for (let i = 0; i < 10000; i++) lease!.checkLocal();
+      expect(commands).not.toHaveBeenCalled();
+    } finally {
+      commands.mockRestore();
+    }
     delayMs = 250;
     const checking = lease!.checkpoint('remote');
     await delay(40);
@@ -181,3 +212,27 @@ it('令牌被替换后延迟旧核验不得恢复资格或覆盖新持有者', a
     if (lease) await redis.del(lease.key);
   }
 }, 15000);
+
+it('旧写者停止后保留旧槽计数，排空再切换，回退前新槽及所有权均清空', async () => {
+  const tenantId = IdFactory.tenant();
+  const key = RedisKeys.kbIngestConcurrency(tenantId);
+  const options = { pool: 'kb' as const, tenantId, limit: 1, task: 'probe', ttlMs: 10000 };
+  let probe;
+  try {
+    await redis.zadd(key, Date.now() + 30000, 'legacy');
+    await redis.pexpire(key, 60000);
+    expect(await acquireSlot(redis, options)).toBeNull();
+    expect(await redis.zcard(key)).toBe(1);
+    await redis.zrem(key, 'legacy');
+    probe = await acquireSlot(redis, options);
+    expect(probe).toBeTruthy();
+    expect(await redis.zcard(key)).toBe(1);
+    await probe!.release();
+    expect(await redis.exists(key, RedisKeys.leaseOwners(key))).toBe(0);
+    expect(await redis.zadd(key, 'NX', Date.now() + 30000, 'rollback')).toBe(1);
+    expect(await redis.zcard(key)).toBe(1);
+  } finally {
+    await probe?.release();
+    await redis.del(key, RedisKeys.leaseOwners(key));
+  }
+});

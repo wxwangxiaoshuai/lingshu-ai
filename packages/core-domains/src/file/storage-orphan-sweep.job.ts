@@ -33,6 +33,8 @@ export function createStorageOrphanSweepJob(deps: {
       const handle = await deps.lock.acquire({
         target: { scope: 'system', resource: 'storage:orphan_sweep' },
         ttlMs: 60_000,
+        maxDurationMs: 900_000,
+        autoRenew: true,
         waitTimeoutMs: 0,
         traceId,
       });
@@ -51,13 +53,13 @@ export function createStorageOrphanSweepJob(deps: {
           deps.fileStore.listExpiredPendingPlatform(tx, now, batchSize),
         );
         for (const row of expiredPending) {
+          await handle.checkpoint('remote');
           try {
-            const provider = deps.storageRegistry.get(row.providerCode);
-            await provider.deleteObject(row.objectKey);
-            await deps.fileStore.runInPlatformTx((tx) =>
-              deps.fileStore.markExpiredPlatform(tx, row.id as FileId, nowFn()),
+            // 先与上传确认竞争 PENDING，再由下方统一清理，断点后仍可重试。
+            const claimed = await deps.fileStore.runInPlatformTx((tx) =>
+              deps.fileStore.markExpiredPlatform(tx, row.id as FileId, now),
             );
-            expiredCount += 1;
+            if (claimed) expiredCount += 1;
           } catch (err) {
             failedCount += 1;
             deps.logger.warn(
@@ -71,13 +73,14 @@ export function createStorageOrphanSweepJob(deps: {
           deps.fileStore.listUnpurgedDeletedPlatform(tx, batchSize),
         );
         for (const row of unpurgedDeleted) {
+          await handle.checkpoint('remote');
           try {
             const provider = deps.storageRegistry.get(row.providerCode);
             await provider.deleteObject(row.objectKey);
             await deps.fileStore.runInPlatformTx((tx) =>
               deps.fileStore.markPurgedPlatform(tx, row.id as FileId, nowFn()),
             );
-            purgedCount += 1;
+            if (row.status === 'DELETED') purgedCount += 1;
           } catch (err) {
             failedCount += 1;
             deps.logger.warn(

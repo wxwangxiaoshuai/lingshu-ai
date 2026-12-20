@@ -520,7 +520,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
     const runId = IdFactory.agentRun();
     createdRunIds.push(runId);
 
-    const { threadId, turnId } = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+    const { threadId, turnId, fencingToken } = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
       await agentSessionRepository.create(tx, tenantId, {
         id: sessionId,
         storeId: storeAId,
@@ -562,7 +562,10 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         maxSteps: 6,
         maxRunCredits: 100,
       });
-      return { threadId: receipt.threadId, turnId: receipt.turnId };
+      const fencingToken = await agentTurnRepository.claimForHeadlessExecution(tx, tenantId, {
+        turnId: receipt.turnId, workerId: 'hitl-replay', leaseTtlMs: 30000,
+      });
+      return { threadId: receipt.threadId, turnId: receipt.turnId, fencingToken };
     });
 
     // 2. store_operator（无 content.publish 权限）触发并发 [L1, L2(可代批), L1]
@@ -572,7 +575,7 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
       sessionId,
       threadId,
       turnId,
-      fencingToken: 0,
+      fencingToken,
       durableStore,
       runId,
       agentCode: customAgentCode,

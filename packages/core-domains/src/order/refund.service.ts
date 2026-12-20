@@ -261,12 +261,16 @@ export function createRefundService(deps: RefundServiceDeps) {
   ): Promise<{ refund: RefundOrderEntity; order: OrderEntity }> {
     return deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId: params.tenantId, resource: `order:${params.orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: params.traceId,
       },
-      async () => settleRefundResultLocked(params),
+      async (lease) => {
+        await lease.checkpoint('remote');
+        return  settleRefundResultLocked(params);
+      },
     );
   }
 
@@ -282,19 +286,23 @@ export function createRefundService(deps: RefundServiceDeps) {
 
     return deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId, resource: `order:${input.orderId}` },
         ttlMs: 30_000,
         waitTimeoutMs: 10_000,
         traceId: adminCtx.traceId,
       },
-      async () => {
+      async (lease) => {
         // 1. 短事务内完成幂等、渠道规则、可退余额校验与 PENDING 退款单落库
+        await lease.checkpoint('remote');
         const prepared = await deps.orderStore.runInTenantTx(tenantId, async (tx) => {
+          await lease.checkpoint('remote');
           const order = await deps.orderStore.findOrderForUpdate(tx, tenantId, input.orderId);
           if (!order) {
             throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
           }
 
+          await lease.checkpoint('remote');
           const existing = await deps.orderStore.findRefundByIdempotencyKey(
             tx,
             tenantId,
@@ -306,6 +314,11 @@ export function createRefundService(deps: RefundServiceDeps) {
               paymentTransactionId: input.paymentTransactionId ?? existing.paymentTransactionId,
               amountMicros: input.amountMicros,
             });
+            if (existing.status === 'PENDING' && existing.dispatchState === 'READY') {
+              const targetTx = await deps.orderStore.findTransactionById(tx, tenantId, existing.paymentTransactionId);
+              if (!targetTx) throw AppError.notFound('退款交易不存在');
+              return { idempotentHit: false as const, order, refund: existing, targetTx };
+            }
             return { idempotentHit: true as const, order, refund: existing };
           }
 
@@ -317,6 +330,7 @@ export function createRefundService(deps: RefundServiceDeps) {
               message: '订单尚无已支付交易，无法发起退款',
             });
           }
+          await lease.checkpoint('remote');
           const targetTx = await deps.orderStore.findTransactionById(tx, tenantId, targetTxId);
           if (!targetTx || targetTx.orderId !== order.id) {
             throw AppError.notFound('目标支付交易不存在');
@@ -335,6 +349,7 @@ export function createRefundService(deps: RefundServiceDeps) {
           const refundId = IdFactory.refundOrder();
           const isDuplicatePaymentRefund = targetTx.status === 'DUPLICATE_PAID';
           if (isDuplicatePaymentRefund) {
+            await lease.checkpoint('remote');
             const used = await deps.orderStore.sumActiveRefundsByTx(tx, tenantId, targetTx.id);
             if (input.amountMicros > targetTx.amountMicros - used) {
               throw AppError.of({
@@ -359,6 +374,7 @@ export function createRefundService(deps: RefundServiceDeps) {
                 message: '当前订单支付状态不允许发起常规退款',
               });
             }
+            await lease.checkpoint('remote');
             const used = await deps.orderStore.sumActiveRegularRefundsByOrder(tx, tenantId, order.id);
             if (businessQuoteId && used > order.refundedAmountMicros) {
               throw AppError.conflict('已有在途退款，请先查原单');
@@ -377,6 +393,7 @@ export function createRefundService(deps: RefundServiceDeps) {
               throw AppError.conflict('订阅退款校验服务不可用');
             }
             if (handler?.beforeRefundCreate) {
+              await lease.checkpoint('remote');
               await handler.beforeRefundCreate({
                 refundId,
                 businessQuoteId,
@@ -392,6 +409,7 @@ export function createRefundService(deps: RefundServiceDeps) {
             }
           }
 
+          await lease.checkpoint('remote');
           const created = await deps.orderStore.insertRefund(tx, {
             id: refundId,
             tenantId,
@@ -403,10 +421,11 @@ export function createRefundService(deps: RefundServiceDeps) {
             outRefundNo: refundId,
             amountMicros: input.amountMicros,
             refundPlanId: input.refundPlanId ?? null,
-            dispatchState: input.dispatchState ?? 'SENT',
+            dispatchState: 'READY',
             reason: input.reason,
             operatorUserId: adminCtx.userId,
           });
+          await lease.checkpoint('remote');
           await deps.orderStore.appendAudit(tx, {
             tenantId,
             actorUserId: adminCtx.userId,
@@ -437,6 +456,33 @@ export function createRefundService(deps: RefundServiceDeps) {
         // 2. 铁律：在 PG 事务外调用外部渠道发起退款
         const channel = deps.channelRegistry.getByCode(prepared.targetTx.channelCode);
         // 派发后仅以渠道明确终态释放占额。网络异常、解析失败和本地校验异常均保留原单待查。
+        await lease.checkpoint('remote');
+        // 与创建路径共用订单行锁。重新读取后仅 READY 可认领，已派发的原单只能查证。
+        const claim = await deps.orderStore.runInTenantTx(tenantId, async tx => {
+          await deps.orderStore.findOrderForUpdate(tx, tenantId, prepared.order.id);
+          const current = await deps.orderStore.findRefundById(tx, tenantId, prepared.refund.id);
+          if (current?.status !== 'PENDING' || current.dispatchState !== 'READY') {
+            throw AppError.conflict('退款已认领');
+          }
+          const sent = await deps.orderStore.updateRefund(tx, tenantId, current.id, { dispatchState: 'SENT' });
+          if (!sent) throw AppError.conflict('退款认领失败');
+          await lease.checkpoint('remote');
+          return sent;
+        });
+        try {
+          await lease.checkpoint('remote');
+        } catch (error) {
+          // 提交期间失权且渠道调用尚未开始，只退回本次认领；一旦进入渠道调用绝不回退。
+          await deps.orderStore.runInTenantTx(tenantId, async tx => {
+            await deps.orderStore.findOrderForUpdate(tx, tenantId, prepared.order.id);
+            const row = await deps.orderStore.findRefundById(tx, tenantId, claim.id);
+            if (row?.status === 'PENDING' && row.dispatchState === 'SENT' &&
+                row.updatedAt.getTime() === claim.updatedAt.getTime()) {
+              await deps.orderStore.updateRefund(tx, tenantId, claim.id, { dispatchState: 'READY' });
+            }
+          });
+          throw error;
+        }
         const channelRes = await channel.createRefund({
           outTradeNo: prepared.targetTx.outTradeNo,
           outRefundNo: prepared.refund.outRefundNo,
@@ -446,6 +492,7 @@ export function createRefundService(deps: RefundServiceDeps) {
         });
         // P1-4：若渠道同步返回终态，在已持锁下直接调用无锁内层收敛，杜绝自死锁
         if (channelRes.status !== 'PENDING') {
+          await lease.checkpoint('remote');
           return settleRefundResultLocked({
             tenantId,
             orderId: prepared.order.id,
@@ -455,6 +502,7 @@ export function createRefundService(deps: RefundServiceDeps) {
             actorUserId: adminCtx.userId,
           });
         }
+        await lease.checkpoint('remote');
         const updated = (await deps.orderStore.runInTenantTx(tenantId, (tx) =>
           deps.orderStore.updateRefund(tx, tenantId, prepared.refund.id, {
             providerRefundId: channelRes.providerRefundId || null,
@@ -529,7 +577,7 @@ export function createRefundService(deps: RefundServiceDeps) {
       return { order, refund };
     });
 
-    if (snapshot.refund.status !== 'PENDING') {
+    if (snapshot.refund.status !== 'PENDING' || snapshot.refund.dispatchState === 'READY') {
       return { refund: snapshot.refund, order: snapshot.order, synced: false };
     }
 

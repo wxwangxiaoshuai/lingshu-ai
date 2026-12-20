@@ -29,6 +29,7 @@ export interface CreditGatePort {
     signedNetAvailable: number,
     version: number,
     ttlSeconds: number,
+    lockToken?: string,
   ): Promise<boolean>;
 
   syncAvailable(

@@ -262,6 +262,7 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
         displayName: '测试老板',
       });
       const tenantId = reg.tenant.id as TenantId;
+      createdTenants.push(tenantId);
       const userId = reg.user.id as UserId;
       // 适配 976 CHG-04 全局算力门禁：新注册租户默认 INACTIVE，先置为 ACTIVE 再执行计量测试
       await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
@@ -452,7 +453,7 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
 
       // 5. AC-07：新增 3 条业务扩展点位计量规则（kb.ingest / storage.overage / agent.temp_hire）Hold + Commit 验证
       for (const [mKey, qty, expectedPts] of [
-        ['kb.ingest', 3, 6],
+        ['kb.ingest', 3, 9], // 978 起 kb.ingest 为 3 点/页，3 页应扣 9 点
         ['storage.overage', 2, 20],
         ['agent.temp_hire', 1, 20],
       ] as const) {
@@ -484,6 +485,7 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
         displayName: '测试老板',
       });
       const tenantId = reg.tenant.id as TenantId;
+      createdTenants.push(tenantId);
       const userId = reg.user.id as UserId;
       const absorbedKey = `mod.guard_absorbed_${Date.now()}`;
       try {

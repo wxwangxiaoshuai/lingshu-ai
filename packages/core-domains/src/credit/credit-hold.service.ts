@@ -225,7 +225,11 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
       }
     },
 
-    async bindModelDispatch(ctx: TenantContext, input: { holdId: HoldId; actionId: string }) {
+    async bindModelDispatch(ctx: TenantContext, input: { holdId: HoldId; actionId: string }, tx?: import('@lingshu/db').TenantTx) {
+      if (tx) {
+        await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
+        return deps.store.bindModelDispatch(tx, ctx.tenantId, input.holdId, input.actionId);
+      }
       return deps.store.withTenantTx(ctx.tenantId, async tx => {
         await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
         return deps.store.bindModelDispatch(tx, ctx.tenantId, input.holdId, input.actionId);
@@ -239,7 +243,11 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
         await deps.store.ensureAndLockAccount(tx, ctx.tenantId);
         const hold = await deps.store.findHoldById(tx, ctx.tenantId, input.holdId);
         if (!hold || hold.status !== 'HELD') return false;
-        const actionId = input.kind === 'model' ? hold.bizRefId ?? input.actionId : input.actionId;
+        // 同一业务任务可有多次独立尝试，待核凭据必须匹配冻结上已持久化的派发动作。
+        const bound = hold.meta.modelDispatch;
+        const boundId = bound && typeof bound === 'object' && 'actionId' in bound && typeof bound.actionId === 'string'
+          ? bound.actionId : undefined;
+        const actionId = input.kind === 'model' ? boundId ?? hold.bizRefId ?? input.actionId : input.actionId;
         if (hold.meta.pendingFee !== undefined) {
           const { snapshot } = getPendingFee(hold, await deps.store.pendingFeeClock(tx));
           if (snapshot.actionId !== actionId || snapshot.kind !== input.kind) {

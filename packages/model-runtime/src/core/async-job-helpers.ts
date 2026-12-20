@@ -347,6 +347,7 @@ export async function finalizeJobAsTerminal(
     modelAsyncJobRepository.transitionStatusPlatform(tx, {
       jobId: input.job.id as ModelAsyncJobId,
       expectedStatuses: input.expectedStatuses,
+      expectedClaim: input.job.dispatchState?.claimId,
       nextStatus: input.nextStatus,
       patch: {
         finishedAt,

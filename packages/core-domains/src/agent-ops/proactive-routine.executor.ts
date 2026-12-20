@@ -1,3 +1,4 @@
+import { LeaseError } from '@lingshu/shared';
 import {
   proactiveRoutineRepository,
   subscriptionRepository,
@@ -39,8 +40,7 @@ export interface ProactiveConcurrencySlotPort {
     runSlotId: string,
     limit: number,
     ttlMs: number,
-  ): Promise<boolean>;
-  release(tenantId: TenantId, runSlotId: string): Promise<void>;
+  ): Promise<import('@lingshu/redis').LockHandle | null>;
 }
 
 export interface CustomRoutineTurnDispatchPort {
@@ -238,7 +238,13 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
       return { mode: 'SYNC', status: 'DUPLICATE_SKIPPED', summaryText: '同窗口任务正在执行中，已幂等跳过' };
     }
 
-    let slotRunKey: string | null = null;
+    let slot: import('@lingshu/redis').LockHandle | null = null;
+    const checkLease = async () => {
+      await Promise.all([lock.checkpoint('remote'), slot?.checkpoint('remote')]);
+      if (lock.checkLocal() !== 'active' || (slot && slot.checkLocal() !== 'active')) {
+        throw new LeaseError('LEASE_UNAVAILABLE');
+      }
+    };
     try {
       const preflight = await withTenantTransaction(deps.db, tenantId, async (tx) => {
         const [tenant, sub] = await Promise.all([
@@ -320,9 +326,10 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             summaryText: '租户云端并发槽已满，延迟重入队等待',
           };
         }
-        slotRunKey = runSlotId;
+        slot = acquired;
       }
 
+      await checkLease();
       const run = await withTenantTransaction(deps.db, tenantId, (tx) =>
         proactiveRoutineRepository.tryInsertRun(tx, tenantId, {
           routineId: preflight.routine.id,
@@ -339,6 +346,7 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
       const creditSummary = await deps.creditQueryPort.getAccountSummary(preflight.ownerCtx);
       const minPoints = PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS;
       if (creditSummary.signedNetAvailablePoints < minPoints) {
+        await checkLease();
         let firstBroadcastId: ProactiveBroadcastItemId | undefined;
         await withTenantTransaction(deps.db, tenantId, async (tx) => {
           const nextSkips =
@@ -407,6 +415,7 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             summaryText: '已提交至 AI 总管家后台试跑，完成后将自动投递至「管家播报」',
           };
         } catch (err) {
+        await checkLease();
           const safeMsg = sanitizeErrorMessage(err);
           await withTenantTransaction(deps.db, tenantId, (tx) =>
             recordFailureAndAutoPauseInTx(
@@ -427,11 +436,13 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
 
       // BUSINESS_BRIEF
       try {
+        await checkLease();
         const execOutput = await deps.briefAggregator.runBusinessBrief(
           preflight.ownerCtx,
           preflight.routine,
           now,
         );
+        await checkLease();
         let firstBroadcastId: ProactiveBroadcastItemId | undefined;
         await withTenantTransaction(deps.db, tenantId, async (tx) => {
           await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
@@ -471,6 +482,7 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
           runId: run.id,
         };
       } catch (err) {
+        await checkLease();
         const safeMsg = sanitizeErrorMessage(err);
         await withTenantTransaction(deps.db, tenantId, (tx) =>
           recordFailureAndAutoPauseInTx(
@@ -488,9 +500,7 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
         return { mode: 'SYNC', status: 'FAILED', summaryText: `执行失败：${safeMsg}`, runId: run.id };
       }
     } finally {
-      if (slotRunKey && deps.concurrencySlot) {
-        await deps.concurrencySlot.release(tenantId, slotRunKey).catch(() => {});
-      }
+      await slot?.release();
       await lock.release();
     }
   }

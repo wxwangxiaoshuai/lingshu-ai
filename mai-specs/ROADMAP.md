@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 940 | [P03 分布式锁与租约失效感知](940-lease-loss-awareness/BRIEF.md) | standard | P0 | 第二阶段第二批。增强现有锁与租约的失效通知、取消和持有权校验。试点为Agent Worker 单轮执行的租户并发槽续租。 |
 | 939 | [P06 会话与上下文生命周期管理](939-session-context-lifecycle/BRIEF.md) | standard | P0 | 第二阶段第二批。明确租户、用户、门店和会话变化时的失效与取消规则。试点为商家端团队设置页退出后切换租户账号。 |
 | 938 | [P05 统一报价与计费快照](938-billing-quote-snapshot/BRIEF.md) | standard | P1 | 第二阶段第三批。统一报价版本、有效期、预检与结算依据，区分固定价和用量预估。试点为临时雇佣审批扣费。 |
 | 937 | [P07 外部调用与异步任务恢复](937-external-operation-recovery/BRIEF.md) | standard | P1 | 第二阶段第三批。区分未提交、拒绝、已受理、结果未知和完成，支持对账恢复。试点为异步媒体生成任务提交后落库失败。 |
@@ -19,6 +18,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 940 | [P03 分布式锁与租约失效感知](940-lease-loss-awareness/BRIEF.md) | standard | P0 | 在 `@lingshu/redis` 统一互斥锁与并发槽租约生命周期，补齐 Agent Worker 双重资格心跳、模型异步派发状态机（`0048_model_dispatch_state.sql`）及全量 44 处存量入口失权防护与门禁，已通过 L4 代码复评、全量入口故障审计及旧版隔离回滚演练，详见[代码评审](940-lease-loss-awareness/review/code_review.md)。 |
 | 941 | [P02 统一幂等键与任务身份](941-job-idempotency-identity/BRIEF.md) | standard | P0 | 统一队列投递身份、知识库版本重放和工作台重发，已通过[修复复评](941-job-idempotency-identity/review/code_review.md)。真实浏览器端到端验收由负责人后续执行。 |
 | 942 | [P01 全量批次遍历](942-batch-traversal/BRIEF.md) | standard | P0 | 交付积分全量对账、月赠结转和计价目录的稳定分页与覆盖回归，已通过[结项复评](942-batch-traversal/review/code_review.md)。 |
 | 943 | [P04 真实中间件测试基础设施](943-middleware-test-fixtures/BRIEF.md) | standard | P0 | 统一真机夹具、运行标识与心跳超时清扫。知识库试点、锁和积分闸门改接真实 Redis；缺显式测试连接即失败。详见[代码评审](943-middleware-test-fixtures/review/code_review.md)。 |

@@ -20,6 +20,7 @@ import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js
 import type { DurableCommitPort } from '../core/durable-types.js';
 import type { ExecuteAgentRunInput, ExecuteAgentRunResult } from '../core/types.js';
 import type { AgentSessionLauncherPort } from '../ports/extension-ports.js';
+import { turnLease, guardDurableStore, requireLeaseActive } from './turn-lease.js';
 import { buildImmediateSessionTitle } from './async-title.js';
 
 /**
@@ -52,6 +53,7 @@ export function createHeadlessLauncher(deps: {
         tenantId: input.ctx.tenantId,
         runId,
         limit: concLimit,
+        maxDurationMs: policy.maxRunDurationMs + 30_000,
       });
       if (!slotAcquired) {
         throw AppError.of({
@@ -64,6 +66,7 @@ export function createHeadlessLauncher(deps: {
       }
 
       try {
+        await slotAcquired.checkpoint('remote');
         const { threadId, turnId, fencingToken } = await withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
           if (!input.sessionId) {
             await agentSessionRepository.create(tx, input.ctx.tenantId, {
@@ -125,6 +128,7 @@ export function createHeadlessLauncher(deps: {
             maxSteps: policy.maxSteps,
             maxRunCredits: policy.maxRunCredits,
           });
+          requireLeaseActive(slotAcquired);
 
           return {
             threadId: receipt.threadId as AgentThreadId,
@@ -133,13 +137,17 @@ export function createHeadlessLauncher(deps: {
           };
         });
 
+        const guard = turnLease(deps.db, input.ctx.tenantId, turnId, fencingToken,
+          `headless:${runId}`, slotAcquired, slotAcquired.signal);
+        await guard.checkpoint('remote');
         const res = await deps.executeRun({
           ctx: input.ctx,
           sessionId,
           threadId,
           turnId,
           fencingToken,
-          durableStore: deps.durableStore,
+          leaseGuard: guard,
+          durableStore: deps.durableStore && guardDurableStore(deps.durableStore, guard),
           runId,
           agentCode,
           userText: input.userMessage,
@@ -147,18 +155,25 @@ export function createHeadlessLauncher(deps: {
           policy: effectivePolicyInput,
           publishToStream: input.publishToStream ?? false,
           skipLockCheck: true,
+          externalAbortSignal: slotAcquired.signal,
           handoffPacket: input.handoffPacket,
           seedEvents: input.seedEvents,
         });
 
-        await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
-          agentTurnRepository.transitionStatusFenced(tx, input.ctx.tenantId, {
+        await guard.checkpoint('remote');
+        await withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
+          if (!await agentTurnRepository.assertFencingToken(tx, input.ctx.tenantId, {
+            turnId, fencingToken, workerId: `headless:${runId}`,
+          })) throw AppError.conflict('无头任务执行权已结束');
+          requireLeaseActive(guard);
+          await agentTurnRepository.transitionStatusFenced(tx, input.ctx.tenantId, {
             turnId,
             fencingToken,
             targetStatus: res.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED',
             errorCode: res.errorCode ?? null,
-          }),
-        ).catch(() => {});
+          });
+          requireLeaseActive(guard);
+        });
 
         return {
           sessionId,
@@ -168,7 +183,7 @@ export function createHeadlessLauncher(deps: {
           consumedCredits: res.consumedCredits,
         };
       } finally {
-        await deps.coordinator.releaseConcurrencySlot(input.ctx.tenantId, runId).catch(() => {});
+        await slotAcquired.release();
       }
     },
   };

@@ -397,6 +397,7 @@ export async function applySignaledLedgerEntry(
     const decidedBy = typeof res['decidedBy'] === 'string' ? (res['decidedBy'] as UserId) : ctx.userId;
     const decidedByRole = typeof res['decidedByRole'] === 'string' ? (res['decidedByRole'] as UserRole) : ctx.role;
     const endorsedCtx: TenantContext = { ...ctx, userId: decidedBy, role: decidedByRole };
+    await deps.leaseGuard?.checkpoint('remote');
     const outcome = await toolPlane.executeTool({
       ctx: endorsedCtx,
       sessionId,
@@ -407,6 +408,7 @@ export async function applySignaledLedgerEntry(
       toolName: entry.toolName ?? '',
       rawArgs: (res['effectiveArgs'] as Record<string, unknown> | undefined) ?? entry.inputJson ?? {},
       runSignal: deps.signal,
+      checkQualification: async () => { await deps.leaseGuard?.checkpoint('remote'); },
       dryRun: deps.dryRun,
       isHeadless: deps.isHeadless,
       remainingRunCredits: deps.remainingRunCredits,
@@ -441,6 +443,7 @@ export async function applySignaledLedgerEntry(
       return { kind: 'APPLIED', events: [evt] };
     }
     await ensureDynamicToolLoaded(deps, entry.toolName ?? '', entry.evidenceRefsJson, recoveredDynamicTools);
+    await deps.leaseGuard?.checkpoint('remote');
     const outcome = await toolPlane.executeTool({
       ctx,
       sessionId,
@@ -451,6 +454,7 @@ export async function applySignaledLedgerEntry(
       toolName: entry.toolName ?? '',
       rawArgs: entry.inputJson ?? {},
       runSignal: deps.signal,
+      checkQualification: async () => { await deps.leaseGuard?.checkpoint('remote'); },
       dryRun: deps.dryRun,
       isHeadless: deps.isHeadless,
       remainingRunCredits: deps.remainingRunCredits,

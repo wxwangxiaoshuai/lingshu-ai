@@ -111,12 +111,14 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
 
     return lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId: credTenantId, resource: `capability:cred_refresh:${row.id}` },
         ttlMs: 10_000,
         waitTimeoutMs: 5_000,
       },
-      async () => {
+      async (lease) => {
       // 获锁后二次读取，避免并发刷新导致 Refresh Token 轮换失效
+      await lease.checkpoint('remote');
       const latest = await withTenantTransaction(deps.db, credTenantId, (tx) =>
         capabilityCredentialRepository.findById(tx, credTenantId, row.id as never),
       );
@@ -136,6 +138,7 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
       if (latestSecret.clientSecret) body.set('client_secret', latestSecret.clientSecret);
       if (latest.oauthResource) body.set('resource', latest.oauthResource);
 
+      await lease.checkpoint('remote');
       const res = await deps.fetchImpl(latest.oauthTokenEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
@@ -148,6 +151,7 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
         );
         return null;
       }
+      await lease.checkpoint('remote');
       const tokenJson = (await res.json()) as {
         access_token?: string;
         refresh_token?: string;
@@ -171,9 +175,11 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
         ? tokenJson.scope.split(/\s+/).filter(Boolean)
         : latest.grantedScopes;
 
+      await lease.checkpoint('remote');
       const updated = await withTenantTransaction(deps.db, credTenantId, (tx) =>
         capabilityCredentialRepository.upsertActive(tx, credTenantId, {
           id: IdFactory.connectorCredential(),
+          expected: latest,
           connectorId: latest.connectorId as ConnectorId,
           authScope: latest.authScope,
           authType: latest.authType,
@@ -215,6 +221,7 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
       // 并发写同一连接器作用域凭证时加分布式锁串行化，防止双 INSERT 撞唯一索引 uq_connector_cred_active
       const saved = await lock.withLock(
         {
+          autoRenew: true,
           target: {
             scope: 'tenant',
             tenantId: credTenantId,
@@ -223,8 +230,9 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
           ttlMs: 10_000,
           waitTimeoutMs: 5_000,
         },
-        () =>
-          withTenantTransaction(deps.db, credTenantId, (tx) =>
+        async (lease) => {
+          await lease.checkpoint('remote');
+          return withTenantTransaction(deps.db, credTenantId, (tx) =>
             capabilityCredentialRepository.upsertActive(tx, credTenantId, {
               id: IdFactory.connectorCredential(),
               connectorId: input.connectorId,
@@ -236,7 +244,8 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
               maskedHint,
               actorUserId: ctx.userId,
             }),
-          ),
+          );
+        },
       );
       return { id: saved.id, maskedHint: saved.maskedHint };
     },
@@ -271,6 +280,7 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
       // OAuth 并发回调同时落库凭证时加分布式锁串行化，防止双 INSERT 撞唯一索引 uq_connector_cred_active
       return lock.withLock(
         {
+          autoRenew: true,
           target: {
             scope: 'tenant',
             tenantId: credTenantId,
@@ -279,8 +289,9 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
           ttlMs: 10_000,
           waitTimeoutMs: 5_000,
         },
-        () =>
-          withTenantTransaction(deps.db, credTenantId, (tx) =>
+        async (lease) => {
+          await lease.checkpoint('remote');
+          return withTenantTransaction(deps.db, credTenantId, (tx) =>
             capabilityCredentialRepository.upsertActive(tx, credTenantId, {
               id: IdFactory.connectorCredential(),
               connectorId: input.connectorId,
@@ -297,7 +308,8 @@ export function createCredentialVaultService(deps: CredentialVaultDeps) {
               expiresAt,
               actorUserId: ctx.userId,
             }),
-          ),
+          );
+        },
       );
     },
 

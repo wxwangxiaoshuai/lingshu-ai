@@ -423,20 +423,25 @@ export function createKybService(deps: KybServiceDeps): KybService {
     async submitAutoVerification(ctx, input) {
       return deps.lock.withLock(
         {
+          autoRenew: true,
           target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
           ttlMs: KYB_MUTATE_LOCK_TTL_MS,
           conflictMessage: '企业实名认证正在处理中，请勿重复提交',
           traceId: ctx.traceId,
         },
-        async () => {
+        async (lease) => {
           const normalizedCreditCode = normalizeCreditCode(input.creditCode);
           const idHash = hashLegalPersonId(input.legalPersonIdNo, deps.env.KYB_ID_HASH_SALT);
           const idMasked = maskLegalPersonId(input.legalPersonIdNo);
           const entityType = input.entityType ?? 'ENTERPRISE';
 
+          await lease.checkpoint('remote');
           const precheck = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            await lease.checkpoint('remote');
             const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            await lease.checkpoint('remote');
             const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+            await lease.checkpoint('remote');
             const quota = await deps.kybStore.getTenantKybQuota(tx, ctx.tenantId);
             if (hit && existing) return { type: 'HIT' as const, existing, quota };
             assertCanSubmitAuto({ status: quota.kybStatus, remainingFreeAttempts: quota.remainingFreeAttempts });
@@ -444,12 +449,15 @@ export function createKybService(deps: KybServiceDeps): KybService {
           });
           if (precheck.type === 'HIT') return toMerchantView(precheck.existing);
 
+          await lease.checkpoint('remote');
           await requirePaidOrder(ctx.tenantId);
+          await lease.checkpoint('remote');
           await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, input.licenseFileId, {
             bizDomain: 'kyb',
             bizScene: 'business_license',
           });
 
+          await lease.checkpoint('remote');
           const faceSession = await deps.faceSessionStore.get(ctx.tenantId, input.faceSessionId);
           if (
             !faceSession ||
@@ -465,6 +473,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
             });
           }
 
+          await lease.checkpoint('remote');
           const occupied = await deps.kybStore.isCreditCodeOccupiedByOtherTenant(normalizedCreditCode, ctx.tenantId);
           if (occupied) {
             throw AppError.conflict('该统一社会信用代码已被其他企业完成实名认证', 'KYB_CREDIT_CODE_OCCUPIED');
@@ -476,6 +485,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
           let faceRes: { status: 'PENDING' | 'PASSED' | 'FAILED'; reason?: string; rawMeta?: Record<string, unknown> } | null = null;
 
           try {
+            await lease.checkpoint('remote');
             fourFactorRes = await enterpriseProvider.verifyEnterpriseFourFactors({
               companyName: input.companyName.trim(),
               creditCode: normalizedCreditCode,
@@ -488,6 +498,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
               if (faceSession.status === 'PASSED') {
                 faceRes = { status: 'PASSED', rawMeta: { cachedFromPoll: true } };
               } else {
+                await lease.checkpoint('remote');
                 faceRes = await faceProvider.queryFaceResult({
                   faceSessionId: input.faceSessionId,
                   legalPersonName: input.legalPersonName.trim(),
@@ -498,6 +509,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
           } catch (err) {
             if (err instanceof KybProviderUnavailableError) {
               // 上游 503 不建新单据，kybId 记 null 杜绝孤儿 kyb_id，按租户历史仍完整可查
+              await lease.checkpoint('remote');
               await deps.kybStore.runInTenantTx(ctx.tenantId, (tx) =>
                 deps.kybStore.insertAttempt(tx, {
                   id: IdFactory.kybAttempt(),
@@ -548,7 +560,9 @@ export function createKybService(deps: KybServiceDeps): KybService {
 
           let saved: KybVerificationRow;
           try {
+            await lease.checkpoint('remote');
             saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+              await lease.checkpoint('remote');
               const row = await deps.kybStore.createVerificationAndSyncTenant(tx, {
                 id: kybId,
                 tenantId: ctx.tenantId,
@@ -574,6 +588,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
                 revokedReason: null,
                 now,
               });
+              await lease.checkpoint('remote');
               await deps.kybStore.insertAttempt(tx, {
                 id: IdFactory.kybAttempt(),
                 tenantId: ctx.tenantId,
@@ -592,6 +607,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
                 reason: rejectReason,
                 providerMeta: { fourFactor: fourFactorRes.rawMeta ?? {}, face: faceRes?.rawMeta ?? {} },
               });
+              await lease.checkpoint('remote');
               await deps.kybStore.writeAuditLog(tx, {
                 tenantId: ctx.tenantId,
                 actorUserId: ctx.userId,
@@ -608,10 +624,12 @@ export function createKybService(deps: KybServiceDeps): KybService {
           }
 
           try {
+            await lease.checkpoint('remote');
             await deps.faceSessionStore.markConsumed(ctx.tenantId, input.faceSessionId, now);
           } catch (err) {
             deps.logger.warn({ traceId: ctx.traceId, tenantId: ctx.tenantId, err }, '标记 Redis 人脸会话已消费失败（PG 唯一索引已兜底）');
           }
+          await lease.checkpoint('remote');
           return toMerchantView(saved);
         },
       );
@@ -620,18 +638,23 @@ export function createKybService(deps: KybServiceDeps): KybService {
     async submitManualReview(ctx, input) {
       return deps.lock.withLock(
         {
+          autoRenew: true,
           target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
           ttlMs: KYB_MUTATE_LOCK_TTL_MS,
           conflictMessage: '企业实名认证正在处理中，请勿重复提交',
           traceId: ctx.traceId,
         },
-        async () => {
+        async (lease) => {
           const normalizedCreditCode = normalizeCreditCode(input.creditCode);
           const supplementIds = input.supplementFileIds ?? [];
 
+          await lease.checkpoint('remote');
           const precheck = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            await lease.checkpoint('remote');
             const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            await lease.checkpoint('remote');
             const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
+            await lease.checkpoint('remote');
             const quota = await deps.kybStore.getTenantKybQuota(tx, ctx.tenantId);
             if (hit && existing) return { type: 'HIT' as const, existing, quota };
             assertCanSubmitManualReview({ status: quota.kybStatus, remainingFreeAttempts: quota.remainingFreeAttempts });
@@ -639,18 +662,22 @@ export function createKybService(deps: KybServiceDeps): KybService {
           });
           if (precheck.type === 'HIT') return toMerchantView(precheck.existing);
 
+          await lease.checkpoint('remote');
           await requirePaidOrder(ctx.tenantId);
+          await lease.checkpoint('remote');
           await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, input.licenseFileId, {
             bizDomain: 'kyb',
             bizScene: 'business_license',
           });
           for (const fileId of supplementIds) {
+            await lease.checkpoint('remote');
             await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fileId, {
               bizDomain: 'kyb',
               bizScene: 'supplement_doc',
             });
           }
 
+          await lease.checkpoint('remote');
           const occupied = await deps.kybStore.isCreditCodeOccupiedByOtherTenant(normalizedCreditCode, ctx.tenantId);
           if (occupied) {
             throw AppError.conflict('该统一社会信用代码已被其他企业完成实名认证', 'KYB_CREDIT_CODE_OCCUPIED');
@@ -659,8 +686,10 @@ export function createKybService(deps: KybServiceDeps): KybService {
           const now = nowFn();
           let saved: KybVerificationRow;
           try {
+            await lease.checkpoint('remote');
             saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
               // 每次提交人工复审新建独立单据，保留历史已驳回/已撤回/已撤销单据归档
+              await lease.checkpoint('remote');
               const row = await deps.kybStore.createVerificationAndSyncTenant(tx, {
                 id: IdFactory.kyb(),
                 tenantId: ctx.tenantId,
@@ -686,6 +715,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
                 revokedReason: null,
                 now,
               });
+              await lease.checkpoint('remote');
               await deps.kybStore.insertAttempt(tx, {
                 id: IdFactory.kybAttempt(),
                 tenantId: ctx.tenantId,
@@ -700,6 +730,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
                 licenseFileId: row.licenseFileId,
                 reason: input.appealNote.trim(),
               });
+              await lease.checkpoint('remote');
               await deps.kybStore.writeAuditLog(tx, {
                 tenantId: ctx.tenantId,
                 actorUserId: ctx.userId,
@@ -722,20 +753,25 @@ export function createKybService(deps: KybServiceDeps): KybService {
     async withdrawManualReview(ctx, input) {
       return deps.lock.withLock(
         {
+          autoRenew: true,
           target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
           ttlMs: KYB_MUTATE_LOCK_TTL_MS,
           conflictMessage: '企业实名认证正在处理中，请稍后再试',
           traceId: ctx.traceId,
         },
-        async () => {
+        async (lease) => {
           const now = nowFn();
+          await lease.checkpoint('remote');
           const saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            await lease.checkpoint('remote');
             const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            await lease.checkpoint('remote');
             const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
             if (hit && existing) return existing;
             if (!existing || existing.status !== 'MANUAL_REVIEW_PENDING') {
               throw AppError.conflict('当前不在人工复审中，无法撤回申请', 'KYB_INVALID_STATE');
             }
+            await lease.checkpoint('remote');
             const row = await deps.kybStore.updateVerificationByIdAndSyncTenant(tx, {
               ...existing,
               id: existing.id as KybId,
@@ -745,6 +781,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
               status: 'WITHDRAWN',
               now,
             });
+            await lease.checkpoint('remote');
             await deps.kybStore.insertAttempt(tx, {
               id: IdFactory.kybAttempt(),
               tenantId: ctx.tenantId,
@@ -759,6 +796,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
               licenseFileId: row.licenseFileId,
               reason: input.reason?.trim() || '商家主理人主动撤回人工复审申请',
             });
+            await lease.checkpoint('remote');
             await deps.kybStore.writeAuditLog(tx, {
               tenantId: ctx.tenantId,
               actorUserId: ctx.userId,
@@ -801,21 +839,26 @@ export function createKybService(deps: KybServiceDeps): KybService {
     async merchantSelfRevoke(ctx, input) {
       return deps.lock.withLock(
         {
+          autoRenew: true,
           target: { scope: 'tenant', tenantId: ctx.tenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
           ttlMs: KYB_MUTATE_LOCK_TTL_MS,
           conflictMessage: '企业实名认证正在处理中，请稍后再试',
           traceId: ctx.traceId,
         },
-        async () => {
+        async (lease) => {
           const now = nowFn();
           // 1. 优先幂等查重（必须在 verifyAndConsumeCode 之前，防止超时重试误报验证码失效）
+          await lease.checkpoint('remote');
           const precheck = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            await lease.checkpoint('remote');
             const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
+            await lease.checkpoint('remote');
             const existing = await deps.kybStore.findByTenant(tx, ctx.tenantId);
             if (hit && existing) return { type: 'HIT' as const, existing };
             if (!existing || existing.status !== 'APPROVED') {
               throw AppError.conflict('当前企业未处于已认证状态，无法解除认证', 'KYB_INVALID_STATE');
             }
+            await lease.checkpoint('remote');
             const lastRevoke = await deps.kybStore.findLatestAttemptByType(tx, ctx.tenantId, 'MERCHANT_REVOKE');
             assertSelfRevokeRateLimit(lastRevoke?.createdAt ?? null, now);
             return { type: 'PROCEED' as const, existing };
@@ -823,6 +866,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
           if (precheck.type === 'HIT') return toMerchantView(precheck.existing);
 
           // 2. 校验并原子消费主理人绑定手机短信验证码
+          await lease.checkpoint('remote');
           await deps.smsService.verifyAndConsumeCode({
             mobile: input.actorMobile,
             scene: 'kyb_revoke',
@@ -830,8 +874,11 @@ export function createKybService(deps: KybServiceDeps): KybService {
           });
 
           // 3. 原子置 REVOKED（严禁重置 remainingFreeAttempts，自动释放信用代码与活跃租户唯一占用）
+          await lease.checkpoint('remote');
           const saved = await deps.kybStore.runInTenantTx(ctx.tenantId, async (tx) => {
+            await lease.checkpoint('remote');
             const quota = await deps.kybStore.getTenantKybQuota(tx, ctx.tenantId);
+            await lease.checkpoint('remote');
             const row = await deps.kybStore.updateVerificationByIdAndSyncTenant(tx, {
               ...precheck.existing,
               id: precheck.existing.id as KybId,
@@ -844,6 +891,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
               revokedReason: input.reason.trim(),
               now,
             });
+            await lease.checkpoint('remote');
             await deps.kybStore.insertAttempt(tx, {
               id: IdFactory.kybAttempt(),
               tenantId: ctx.tenantId,
@@ -858,6 +906,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
               licenseFileId: row.licenseFileId,
               reason: input.reason.trim(),
             });
+            await lease.checkpoint('remote');
             await deps.kybStore.writeAuditLog(tx, {
               tenantId: ctx.tenantId,
               actorUserId: ctx.userId,

@@ -1,3 +1,4 @@
+import { LeaseError } from '@lingshu/shared';
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type {
   AgentThreadId,
@@ -162,6 +163,7 @@ export const agentTurnRepository = {
         eq(agentTurns.status, 'RUNNING'),
         eq(agentTurns.leaseOwner, input.workerId),
         eq(agentTurns.leaseFencingToken, input.fencingToken),
+        sql`${agentTurns.leaseExpiresAt} > clock_timestamp()`,
       )
       .returning({ id: agentTurns.id });
     return updated.length === 1;
@@ -171,7 +173,7 @@ export const agentTurnRepository = {
   async assertFencingToken(
     tx: TenantTx,
     tenantId: TenantId,
-    input: { readonly turnId: AgentTurnId; readonly fencingToken: number },
+    input: { readonly turnId: AgentTurnId; readonly fencingToken: number; readonly workerId?: string },
   ): Promise<boolean> {
     const scope = createTenantScope(tx, tenantId);
     const rows = await scope
@@ -179,10 +181,16 @@ export const agentTurnRepository = {
         agentTurns,
         eq(agentTurns.id, input.turnId),
         eq(agentTurns.leaseFencingToken, input.fencingToken),
+        sql`${agentTurns.leaseExpiresAt} > clock_timestamp()`,
+        eq(agentTurns.status, 'RUNNING'),
       )
       .for('share')
       .limit(1);
-    return rows.length === 1;
+    if (!rows.length || (input.workerId && rows[0]?.leaseOwner !== input.workerId)) return false;
+    // 行锁等待可能跨过租期，取得锁之后以数据库时钟重新核验。
+    const valid = await scope.selectFrom(agentTurns, eq(agentTurns.id, input.turnId),
+      sql`${agentTurns.leaseExpiresAt} > clock_timestamp()`).limit(1);
+    return valid.length === 1;
   },
 
   /** 带 FencingToken 校验的 Turn 状态跃迁（终态或挂起时自动释放租约） */
@@ -216,10 +224,13 @@ export const agentTurnRepository = {
         },
         eq(agentTurns.id, input.turnId),
         eq(agentTurns.leaseFencingToken, input.fencingToken),
+        sql`${agentTurns.leaseExpiresAt} > clock_timestamp()`,
         eq(agentTurns.status, 'RUNNING'),
       )
       .returning({ id: agentTurns.id });
-    return rows.length === 1;
+    // 失权必须回滚整个事务，阻断后续线程、通知和账本写入。
+    if (rows.length !== 1) throw new LeaseError('LEASE_LOST');
+    return true;
   },
 
   async findById(tx: TenantTx, tenantId: TenantId, turnId: AgentTurnId): Promise<AgentTurnRow | null> {
@@ -267,9 +278,12 @@ export const agentTurnRepository = {
           updatedAt: now,
         },
         eq(agentTurns.id, input.turnId),
+        eq(agentTurns.status, 'QUEUED'),
+        eq(agentTurns.leaseFencingToken, 0),
       )
       .returning({ leaseFencingToken: agentTurns.leaseFencingToken });
-    return Number(claimed?.leaseFencingToken ?? 1);
+    if (!claimed) throw new LeaseError('LEASE_LOST');
+    return Number(claimed.leaseFencingToken);
   },
 
   /** 租户并发槽暂满时将已认领 Turn 安全退回 QUEUED 延后重试（不增加 retryCount） */

@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { RedisKeys, type TenantId } from '@lingshu/shared';
+import { LeaseError, RedisKeys, type TenantId } from '@lingshu/shared';
 import type { CreditGatePort, CreditGateSnapshot, TryHoldGateResult } from '../ports/credit-gate.port.js';
 
 /**
@@ -28,6 +28,7 @@ return {1, nextBal, ver}
 
 /** 2. 冷启动回填专用：仅当 Key 不存在时写入 { avail, ver }，绝不覆写并发新入账 */
 const LUA_SEED_IF_ABSENT = `
+if KEYS[2] and string.sub(redis.call('GET',KEYS[2]) or '',1,36) ~= ARGV[4] then return -1 end
 local key = KEYS[1]
 if redis.call('EXISTS', key) == 1 then
   return 0
@@ -87,15 +88,18 @@ export function createRedisCreditGateAdapter(redis: Redis): CreditGatePort {
       return { status: 'OK', availableAfterHold: res[1], gateVersion: res[2] };
     },
 
-    async seedIfAbsent(tenantId, signedNetAvailable, version, ttlSeconds): Promise<boolean> {
+    async seedIfAbsent(tenantId, signedNetAvailable, version, ttlSeconds, lockToken): Promise<boolean> {
       const res = await redis.eval(
         LUA_SEED_IF_ABSENT,
-        1,
+        lockToken ? 2 : 1,
         keyOf(tenantId),
+        ...(lockToken ? [RedisKeys.tenant(tenantId, 'lock', 'credit:backfill')] : []),
         String(Math.trunc(signedNetAvailable)),
         String(Math.trunc(version)),
         String(Math.max(1, Math.trunc(ttlSeconds))),
+        lockToken ?? '',
       );
+      if (Number(res) === -1) throw new LeaseError('LEASE_LOST');
       return Number(res) === 1;
     },
 

@@ -153,9 +153,18 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
     renewHold: vi.fn(async (_c, input) => ({ holdId: input.holdId as HoldId, status: 'HELD' as const, renewed: true })),
   } as unknown as MeteringService;
 
+  // 在外调返回前移走真实 Redis 槽，保留文档锁，隔离两种执行权。
+  let loseSlot = false;
   const fakeModelRuntime = {
     embedding: {
       embedBatch: vi.fn(async (_c, req) => {
+        if (loseSlot) {
+          loseSlot = false;
+          const key = RedisKeys.kbIngestConcurrency(tenantA);
+          const members = await redisHandle.client.zrange(key, 0, -1);
+          expect(members).toHaveLength(1);
+          await redisHandle.client.zrem(key, members[0]!);
+        }
         embedTargetHistory.push(req.target);
         const dim = req.dimensions ?? 1024;
         return {
@@ -381,6 +390,21 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
       plainText: '# 项目价目\n热玛吉单次特惠 3999 元，美容仪 X200Pro 享两年全国联保。',
       duplicatePolicy: 'REJECT',
     });
+    loseSlot = true;
+    const beforeLoss = settledHolds.length;
+    await expect(ingest.executeIngestJob(ctxA, {
+      tenantId: tenantA,
+      kbId: kbGlobalA.id as KbId,
+      documentId: docA.id as KbDocumentId,
+      targetVersion: 1,
+      sourceType: 'PLAIN_TEXT',
+      plainText: '# 项目价目\n热玛吉单次特惠 3999 元，美容仪 X200Pro 享两年全国联保。',
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
+
+    const interrupted = await withTenantTransaction(dbHandle.db, tenantA, tx =>
+      kbDocumentRepository.findDocumentById(tx, tenantA, docA.id as KbDocumentId));
+    expect(interrupted?.activeVersion).toBe(0);
+    expect(settledHolds).toHaveLength(beforeLoss);
     await ingest.executeIngestJob(ctxA, {
       tenantId: tenantA,
       kbId: kbGlobalA.id as KbId,
@@ -500,6 +524,13 @@ describe('Feature 976: @lingshu/kb 真机 PG16 + Redis 全链路与跨租户隔�
       kbId: kbGlobalA.id as KbId,
       reindexJobId: rJob.id as KbReindexJobId,
     };
+    loseSlot = true;
+    await expect(reindex.executeReindexJob(IdFactory.trace(), reindexPayload, {
+      entitlements: { planCode: 'PRO' },
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
+    const unchanged = await withTenantTransaction(dbHandle.db, tenantA, tx =>
+      kbRepository.findById(tx, tenantA, reindexPayload.kbId));
+    expect(unchanged?.activeIndexVersion).toBe(1);
     vi.mocked(fakeJobQueue.enqueue).mockRejectedValueOnce(new Error('清理队列暂不可用'));
     await expect(reindex.executeReindexJob(IdFactory.trace(), reindexPayload, {
       entitlements: { planCode: 'PRO' },

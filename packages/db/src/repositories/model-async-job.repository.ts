@@ -1,11 +1,11 @@
-import { and, count, desc, eq, gte, inArray, lt, lte, or } from 'drizzle-orm';
+import { sql, and, count, desc, eq, gte, inArray, lt, lte, or } from 'drizzle-orm';
 import type {
   ModelAsyncCapabilityFamily,
   ModelAsyncJobId,
   ModelAsyncJobStatus,
   TenantId,
 } from '@lingshu/shared';
-import type { AnyDbTx, PlatformTx } from '../client.js';
+import type { TenantTx, AnyDbTx, PlatformTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import { modelAsyncJobs, type ModelAsyncJobRow } from '../schema/model-runtime.js';
 
@@ -80,6 +80,44 @@ export const modelAsyncJobRepository = {
     return row!;
   },
 
+  /** 派发认领与独立冻结绑定共用事务。旧行无阶段时一律不推断为未发送。 */
+  async claimDispatch(tx: TenantTx, tenantId: TenantId, jobId: ModelAsyncJobId,
+    patch: Partial<Pick<ModelAsyncJobRow, 'providerId' | 'protocol' | 'modelKey' | 'holdId' | 'billingMode' | 'dispatchState'>>) {
+    const scope = createTenantScope(tx, tenantId);
+    const [row] = await scope.update(modelAsyncJobs, { ...patch, updatedAt: new Date() },
+      eq(modelAsyncJobs.id, jobId), eq(modelAsyncJobs.status, 'PENDING'),
+      eq(modelAsyncJobs.cancelRequested, false),
+      sql`${modelAsyncJobs.dispatchState}->>'phase' in ('READY', 'REJECTED')`,
+      sql`${modelAsyncJobs.expiresAt} > clock_timestamp()`,
+    ).returning();
+    return row ?? null;
+  },
+
+  /** 备渠道只能替换当前发送代次，防止旧执行覆盖接管者的冻结与回执。 */
+  async claimBackup(tx: TenantTx, tenantId: TenantId, jobId: ModelAsyncJobId, previousClaim: string,
+    patch: Pick<ModelAsyncJobRow, 'providerId' | 'protocol' | 'modelKey' | 'holdId' | 'billingMode' |
+      'dispatchState' | 'freeOnFailure' | 'billingMultiplierBps'>) {
+    const [row] = await createTenantScope(tx, tenantId).update(modelAsyncJobs, { ...patch, updatedAt: new Date() },
+      eq(modelAsyncJobs.id, jobId), eq(modelAsyncJobs.status, 'RUNNING'), eq(modelAsyncJobs.cancelRequested, false),
+      sql`${modelAsyncJobs.dispatchState}->>'phase' = 'SENDING'`,
+      sql`${modelAsyncJobs.dispatchState}->>'claimId' = ${previousClaim}`,
+      sql`${modelAsyncJobs.expiresAt} > clock_timestamp()`).returning();
+    return row ?? null;
+  },
+
+  async claimDeferred(tx: TenantTx, tenantId: TenantId, jobId: ModelAsyncJobId,
+    dispatchState: NonNullable<ModelAsyncJobRow['dispatchState']>, previousClaim: string) {
+    const scope = createTenantScope(tx, tenantId);
+    const [row] = await scope.update(modelAsyncJobs, {
+      status: 'RUNNING', dispatchState, updatedAt: new Date(), pollCount: 1,
+    }, eq(modelAsyncJobs.id, jobId), eq(modelAsyncJobs.status, 'QUEUED'),
+    eq(modelAsyncJobs.cancelRequested, false),
+    sql`${modelAsyncJobs.dispatchState}->>'phase' = 'READY'`,
+    sql`${modelAsyncJobs.dispatchState}->>'claimId' = ${previousClaim}`,
+    sql`${modelAsyncJobs.expiresAt} > clock_timestamp()`).returning();
+    return row ?? null;
+  },
+
   /** 租户侧：标记业务侧已请求取消（上游不可取消时静默停止推送但后台继续追踪防资损） */
   async markCancelRequested(
     tx: AnyDbTx,
@@ -111,6 +149,7 @@ export const modelAsyncJobRepository = {
     tx: PlatformTx,
     input: {
       readonly jobId: ModelAsyncJobId;
+      readonly expectedClaim?: string;
       readonly expectedStatuses: readonly ModelAsyncJobStatus[];
       readonly nextStatus: ModelAsyncJobStatus;
       readonly patch?: Partial<typeof modelAsyncJobs.$inferInsert>;
@@ -123,6 +162,9 @@ export const modelAsyncJobRepository = {
         and(
           eq(modelAsyncJobs.id, input.jobId),
           inArray(modelAsyncJobs.status, [...input.expectedStatuses]),
+          input.expectedClaim ? sql`${modelAsyncJobs.dispatchState}->>'claimId' = ${input.expectedClaim}` : undefined,
+          input.nextStatus === 'CANCELLED' || (input.nextStatus === 'FAILED' && input.expectedStatuses.length === 1 && input.expectedStatuses[0] === 'PENDING')
+            ? sql`${modelAsyncJobs.dispatchState}->>'phase' in ('READY', 'REJECTED')` : undefined,
         ),
       )
       .returning();
@@ -140,7 +182,7 @@ export const modelAsyncJobRepository = {
       .from(modelAsyncJobs)
       .where(
         and(
-          inArray(modelAsyncJobs.status, ACTIVE_STATUSES),
+          inArray(modelAsyncJobs.status, NON_TERMINAL_STATUSES),
           lte(modelAsyncJobs.expiresAt, now),
         ),
       )
@@ -160,10 +202,31 @@ export const modelAsyncJobRepository = {
       .where(
         and(
           eq(modelAsyncJobs.status, 'PENDING'),
+          sql`${modelAsyncJobs.dispatchState}->>'phase' in ('READY','REJECTED')`,
           lt(modelAsyncJobs.createdAt, staleBefore),
         ),
       )
       .orderBy(modelAsyncJobs.createdAt)
+      .limit(limit);
+  },
+
+  /** 平台/Worker 侧：扫描崩溃残留的未知派发，禁止把 SENDING/UNKNOWN 当成未发送清理。 */
+  async listUnresolvedDispatchJobsPlatform(
+    tx: PlatformTx,
+    staleBefore: Date,
+    limit = 100,
+  ): Promise<ModelAsyncJobRow[]> {
+    return tx
+      .select()
+      .from(modelAsyncJobs)
+      .where(
+        and(
+          eq(modelAsyncJobs.status, 'PENDING'),
+          sql`(${modelAsyncJobs.dispatchState} is null or ${modelAsyncJobs.dispatchState}->>'phase' in ('SENDING','UNKNOWN'))`,
+          lt(modelAsyncJobs.updatedAt, staleBefore),
+        ),
+      )
+      .orderBy(modelAsyncJobs.updatedAt)
       .limit(limit);
   },
 

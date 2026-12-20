@@ -336,7 +336,6 @@ export interface AttachmentResolverPort {
 export interface RunCoordinationPort {
   isCancelled(tenantId: TenantId, runId: AgentRunId): Promise<boolean>;
   getCancelReason?(tenantId: TenantId, runId: AgentRunId): Promise<RunCancelReason | null>;
-  renewLockAndSlot(input: { readonly tenantId: TenantId; readonly sessionId: SessionId; readonly runId: AgentRunId }): Promise<boolean>;
 }
 
 export interface RunMetricsRecorderPort {
@@ -403,6 +402,7 @@ export interface ExecuteAgentRunInput {
   readonly streamMaxLen?: number;
   readonly publishToStream?: boolean;
   readonly skipLockCheck?: boolean;
+  readonly leaseGuard?: import('@lingshu/redis').LeaseGuard;
   readonly externalAbortSignal?: AbortSignal;
   readonly handoffPacket?: HandoffPacket;
   readonly seedEvents?: readonly {

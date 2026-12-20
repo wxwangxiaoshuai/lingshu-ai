@@ -119,16 +119,20 @@ export function createKybAdminService(deps: {
 
       return deps.lock.withLock(
         {
+          autoRenew: true,
           target: { scope: 'tenant', tenantId: targetTenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
           ttlMs: ADMIN_MUTATE_LOCK_TTL_MS,
           conflictMessage: '该企业实名认证正在处理中，请稍后重试',
           traceId: ctx.traceId,
         },
-        async () => {
+        async (lease) => {
           const now = nowFn();
           try {
+            await lease.checkpoint('remote');
             return await deps.kybStore.runInPlatformTx(async (tx) => {
+              await lease.checkpoint('remote');
               const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, targetTenantId, input.idempotencyKey);
+              await lease.checkpoint('remote');
               const current = await deps.kybStore.findByIdPlatform(tx, kybId);
               if (!current) throw AppError.notFound('企业实名认证档案不存在');
               if (hit) return current;
@@ -137,6 +141,7 @@ export function createKybAdminService(deps: {
               }
 
               const approved = input.decision === 'APPROVE';
+              await lease.checkpoint('remote');
               const row = await deps.kybStore.updateVerificationByIdAndSyncTenant(tx, {
                 ...current,
                 id: current.id as KybId,
@@ -149,6 +154,7 @@ export function createKybAdminService(deps: {
                 verifiedAt: approved ? now : null,
                 now,
               });
+              await lease.checkpoint('remote');
               await deps.kybStore.insertAttempt(tx, {
                 id: IdFactory.kybAttempt(),
                 tenantId: targetTenantId,
@@ -163,6 +169,7 @@ export function createKybAdminService(deps: {
                 licenseFileId: row.licenseFileId,
                 reason: input.reviewNote?.trim() ?? null,
               });
+              await lease.checkpoint('remote');
               await deps.kybStore.writeAuditLog(tx, {
                 tenantId: targetTenantId,
                 actorUserId: ctx.userId,
@@ -187,15 +194,19 @@ export function createKybAdminService(deps: {
 
       return deps.lock.withLock(
         {
+          autoRenew: true,
           target: { scope: 'tenant', tenantId: targetTenantId, resource: KYB_MUTATE_LOCK_RESOURCE },
           ttlMs: ADMIN_MUTATE_LOCK_TTL_MS,
           conflictMessage: '该企业实名认证正在处理中，请稍后重试',
           traceId: ctx.traceId,
         },
-        async () => {
+        async (lease) => {
           const now = nowFn();
+          await lease.checkpoint('remote');
           return deps.kybStore.runInPlatformTx(async (tx) => {
+            await lease.checkpoint('remote');
             const hit = await deps.kybStore.findNonErrorAttemptByIdempotencyKey(tx, targetTenantId, input.idempotencyKey);
+            await lease.checkpoint('remote');
             const current = await deps.kybStore.findByIdPlatform(tx, kybId);
             if (!current) throw AppError.notFound('企业实名认证档案不存在');
             if (hit) return current;
@@ -203,8 +214,10 @@ export function createKybAdminService(deps: {
               throw AppError.conflict('仅已认证通过的档案允许执行合规撤销', 'KYB_INVALID_STATE');
             }
 
+            await lease.checkpoint('remote');
             const quota = await deps.kybStore.getTenantKybQuota(tx, targetTenantId);
             const nextAttempts = input.resetFreeAttempts ? KYB_DEFAULT_FREE_ATTEMPTS : quota.remainingFreeAttempts;
+            await lease.checkpoint('remote');
             const row = await deps.kybStore.updateVerificationByIdAndSyncTenant(tx, {
               ...current,
               id: current.id as KybId,
@@ -217,6 +230,7 @@ export function createKybAdminService(deps: {
               revokedReason: input.reason.trim(),
               now,
             });
+            await lease.checkpoint('remote');
             await deps.kybStore.insertAttempt(tx, {
               id: IdFactory.kybAttempt(),
               tenantId: targetTenantId,
@@ -231,6 +245,7 @@ export function createKybAdminService(deps: {
               licenseFileId: row.licenseFileId,
               reason: input.reason.trim(),
             });
+            await lease.checkpoint('remote');
             await deps.kybStore.writeAuditLog(tx, {
               tenantId: targetTenantId,
               actorUserId: ctx.userId,

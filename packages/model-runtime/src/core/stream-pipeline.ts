@@ -1,3 +1,4 @@
+import { LeaseError } from '@lingshu/shared';
 import { validateArgsByRawJsonSchema } from '@lingshu/shared';
 import {
   AppError,
@@ -76,11 +77,12 @@ export async function* executeStreamWithGovernance<T = string>(
     ? AbortSignal.any([req.signal, maxWallSignal])
     : maxWallSignal;
 
-  await deps.rateLimiter.acquireOrThrow({
+  const lease = await deps.rateLimiter.acquireOrThrow({
     tenantId: ctx.tenantId,
     pool: plan.pool,
     invocationId,
     limits: plan.rateLimits,
+    maxDurationMs: Math.max(plan.totalTimeoutMs, STREAM_MAX_WALL_MS),
     leaseTtlMs: Math.max(plan.totalTimeoutMs + 15_000, 60_000),
     estimatedTokens: plan.estimatedInputTokens + plan.candidates[0]!.mergedParams.maxOutputTokens,
   });
@@ -113,6 +115,7 @@ export async function* executeStreamWithGovernance<T = string>(
     let lastError: AppError | null = null;
 
     for (let idx = 0; idx < plan.candidates.length; idx++) {
+      await lease?.checkpoint('remote');
       const candidate = plan.candidates[idx]!;
       lastCandidate = candidate;
 
@@ -215,6 +218,7 @@ export async function* executeStreamWithGovernance<T = string>(
           throw AppError.conflict('模型请求已派发，等待原调用结果');
         }
         if (deps.billingPort.bindModelDispatch) dispatchedHoldId = activeHold?.holdId ?? null;
+        await lease?.checkpoint('remote');
         const stream = executor.streamText({
           provider: candidate.provider,
           providerModelId: candidate.providerModelId,
@@ -225,6 +229,7 @@ export async function* executeStreamWithGovernance<T = string>(
         });
 
         for await (const part of stream) {
+          if (lease?.checkLocal() === 'paused') await lease.checkpoint('local');
           // 只要上游持续吐出分片，重置空闲超时计时器，避免健康长思考/长文本输出被误判超时
           armIdleTimer(STREAM_CHUNK_IDLE_TIMEOUT_MS);
           if (req.signal?.aborted) {
@@ -415,6 +420,7 @@ export async function* executeStreamWithGovernance<T = string>(
         };
         return;
       } catch (err) {
+        if (err instanceof LeaseError) throw err;
         // 驱动在中断/截断前透传的可信用量：有则视为已产出用量，后续统一按实扣一次
         const attachedUsage = producedUsage ? null : readAttachedStreamUsage(err);
         if (attachedUsage) producedUsage = attachedUsage;
@@ -459,7 +465,8 @@ export async function* executeStreamWithGovernance<T = string>(
       retryable: true,
     });
   } finally {
-    await deps.rateLimiter.release(ctx.tenantId, plan.pool, invocationId);
+    if (lease) await lease.release();
+    else await deps.rateLimiter.release(ctx.tenantId, plan.pool, invocationId);
     if (finalStatus !== 'SUCCEEDED') {
       const holdIdBeforeCleanup = activeHold?.holdId ?? unresolvedHoldId;
       const pending = activeHold && (hasYieldedOutput || activeHold.holdId === dispatchedHoldId) && !producedUsage && deps.billingPort.markInterrupted

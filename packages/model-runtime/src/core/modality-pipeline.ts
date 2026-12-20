@@ -1,3 +1,4 @@
+import { LeaseError } from '@lingshu/shared';
 import {
   AppError,
   IdFactory,
@@ -279,7 +280,7 @@ export async function executeModalityWithGovernance<T>(
   });
 
   const firstEst = params.estimateForMode('LLM_TOKEN', plan.candidates[0]!);
-  await deps.rateLimiter.acquireOrThrow({
+  const lease = await deps.rateLimiter.acquireOrThrow({
     tenantId: params.ctx.tenantId,
     pool: plan.pool,
     invocationId,
@@ -311,6 +312,7 @@ export async function executeModalityWithGovernance<T>(
     const deadlineMs = Date.now() + plan.totalTimeoutMs;
 
     for (let idx = 0; idx < plan.candidates.length; idx++) {
+      await lease?.checkpoint('remote');
       const candidate = plan.candidates[idx]!;
       lastCandidate = candidate;
 
@@ -417,6 +419,7 @@ export async function executeModalityWithGovernance<T>(
 
       let outcome: ModalityAttemptOutcome<T>;
       try {
+        await lease?.checkpoint('remote');
         outcome = await params.executeAttempt(
           candidate,
           attemptSignal,
@@ -428,6 +431,7 @@ export async function executeModalityWithGovernance<T>(
           { attemptIndex: idx, allowVoiceFallback: plan.allowVoiceFallback ?? false },
         );
       } catch (err) {
+        if (err instanceof LeaseError) throw err;
         const classified = classifyProviderError(err, params.signal);
         lastErrorCode = classified.code;
         if (classified.code === 'MODEL_ABORTED') finalStatus = 'ABORTED';
@@ -615,6 +619,7 @@ export async function executeModalityWithGovernance<T>(
     throw err;
   } finally {
     stopRenewWatchdog();
-    await deps.rateLimiter.release(params.ctx.tenantId, plan.pool, invocationId);
+    if (lease) await lease.release();
+    else await deps.rateLimiter.release(params.ctx.tenantId, plan.pool, invocationId);
   }
 }

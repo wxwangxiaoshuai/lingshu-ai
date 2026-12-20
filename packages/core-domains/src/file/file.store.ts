@@ -31,7 +31,7 @@ export interface FileStore {
   markDeleted(tx: TenantTx, tenantId: TenantId, fileId: FileId, now: Date): Promise<StorageFileRow | null>;
   listExpiredPendingPlatform(tx: PlatformTx, now: Date, limit: number): Promise<StorageFileRow[]>;
   listUnpurgedDeletedPlatform(tx: PlatformTx, limit: number): Promise<StorageFileRow[]>;
-  markExpiredPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void>;
+  markExpiredPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<boolean>;
   markPurgedPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void>;
   writeAdminPreviewAuditPlatform(
     tx: PlatformTx,

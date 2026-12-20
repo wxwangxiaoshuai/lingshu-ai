@@ -163,7 +163,6 @@ describe('Feature 956 Engine 回归（原位重试无双 user、Compaction 多�
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => sink,
@@ -343,7 +342,6 @@ describe('Feature 956 Engine 回归（原位重试无双 user、Compaction 多�
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: () => sink,

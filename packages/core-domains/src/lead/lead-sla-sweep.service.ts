@@ -122,7 +122,7 @@ export function createLeadSlaSweepService(deps: { readonly db: LingShuDb }) {
   }
 
   return {
-    async runSweepPlatform(opts?: { readonly now?: Date; readonly tenantId?: TenantId }): Promise<LeadSlaSweepResult> {
+    async runSweepPlatform(opts?: { readonly guard?: import('@lingshu/redis').LeaseGuard; readonly now?: Date; readonly tenantId?: TenantId }): Promise<LeadSlaSweepResult> {
       const now = opts?.now ?? new Date();
       const tenantIds = opts?.tenantId
         ? [opts.tenantId]
@@ -133,6 +133,7 @@ export function createLeadSlaSweepService(deps: { readonly db: LingShuDb }) {
       let slaAlertsSent = 0;
       let followUpAlertsSent = 0;
       for (const tid of tenantIds) {
+        await opts?.guard?.checkpoint('remote');
         const res = await runSweepForTenant(tid, now);
         slaAlertsSent += res.slaSent;
         followUpAlertsSent += res.followUpSent;

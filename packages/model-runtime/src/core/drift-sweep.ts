@@ -108,6 +108,8 @@ export async function sweepModelDrifts(
   const lease = await deps.redisLock.acquire({
     target: { scope: 'system', resource: 'model_runtime:drift_sweep' },
     ttlMs: DRIFT_SWEEP_LOCK_TTL_MS,
+    maxDurationMs: 900_000,
+    autoRenew: true,
     waitTimeoutMs: 0,
   });
   if (!lease) {
@@ -125,6 +127,7 @@ export async function sweepModelDrifts(
       (p) => !options?.providerId || p.id === options.providerId,
     );
 
+    await lease.checkpoint('remote');
     const catalog = await getOpenCatalog(deps.redis, {
       primaryUrl: deps.openCatalogPrimaryUrl,
       mirrorUrl: deps.openCatalogMirrorUrl,
@@ -147,6 +150,7 @@ export async function sweepModelDrifts(
       targetAccounts,
       DRIFT_SWEEP_CONCURRENCY,
       async (account) => {
+        await lease.checkpoint('remote');
         const discovered = await discoverFn(account, {
           catalog,
           timeoutMs: DRIFT_SWEEP_PROVIDER_TIMEOUT_MS,
@@ -207,6 +211,7 @@ export async function sweepModelDrifts(
 
     await withPlatformAdminTransaction(deps.db, async (tx) => {
       for (const pr of providerResults) {
+        await lease.checkpoint('remote');
         if (pr.checkStatus === 'OK') scannedProviders += 1;
         else if (pr.checkStatus === 'SKIPPED_UNSUPPORTED') skippedProviders += 1;
         else failedProviders += 1;

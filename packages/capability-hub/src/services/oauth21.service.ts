@@ -251,11 +251,13 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
   ): Promise<AuthSignalResult & { readonly row?: ConnectorAuthRequestRow }> {
     return lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `capability:auth_req:${authRequestId}` },
         ttlMs: 10_000,
         waitTimeoutMs: 5_000,
       },
-      async () => {
+      async (lease) => {
+        await lease.checkpoint('remote');
         const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           capabilityAuthRequestRepository.findById(tx, ctx.tenantId, authRequestId),
         );
@@ -279,6 +281,7 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
           };
         }
         if (existing.expiresAt.getTime() <= Date.now()) {
+          await lease.checkpoint('remote');
           await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
             capabilityAuthRequestRepository.markTerminalIfPending(tx, ctx.tenantId, authRequestId, 'EXPIRED', '授权请求已过期'),
           );
@@ -290,7 +293,9 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
         }
 
         // CHG-01：单事务更新 connector_auth_requests 并调用统一 signalTurn()
+        await lease.checkpoint('remote');
         const txOut = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          await lease.checkpoint('remote');
           const transitioned = await capabilityAuthRequestRepository.markAuthorizedIfPending(
             tx,
             ctx.tenantId,
@@ -300,6 +305,7 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
           if (!transitioned) {
             return { transitioned: null, signal: null };
           }
+          await lease.checkpoint('remote');
           const signal = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
             signalKey: SignalKeys.auth(authRequestId),
             idempotencyKey,
@@ -320,10 +326,12 @@ export function createOAuth21Service(deps: OAuth21ServiceDeps) {
         }
 
         if (txOut.signal?.shouldPublishWake && txOut.signal.turnId) {
+          await lease.checkpoint('remote');
           await deps.redis.publish(RedisKeys.agentTurnWakeChannel(), txOut.signal.turnId).catch(() => {});
         }
 
         if (deps.publishAuthCardStatus) {
+          await lease.checkpoint('remote');
           await deps
             .publishAuthCardStatus({
               tenantId: ctx.tenantId,

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
@@ -215,6 +215,7 @@ describe('993 企业实名认证（KYB）与通用对象存储直传底座 PG16 
       return fileId as FileId;
     }
 
+    let lock: ReturnType<typeof createRedisLock>;
     const ensureSuiteReady = runSuiteSetupOnce(async () => {
       const logger = createLogger('kyb-pg-test', 'silent');
       dbHandle = createDbPool({ connectionString: testDbUrl!, applicationName: 'kyb-pg-test', logger });
@@ -222,7 +223,8 @@ describe('993 企业实名认证（KYB）与通用对象存储直传底座 PG16 
       redisHandle = createRedisClient({ url: testRedisUrl!, purpose: 'general', logger });
       await assertTestPing(await redisHandle.ping(), 'Redis');
       redisHandle.client.options.keyPrefix = cachePrefix;
-      app = await buildApp({ env: PG_ENV, db: dbHandle, redis: redisHandle });
+      lock = createRedisLock(redisHandle.client);
+      app = await buildApp({ lock, env: PG_ENV, db: dbHandle, redis: redisHandle });
     });
     beforeEach(ensureSuiteReady);
 
@@ -650,13 +652,50 @@ describe('993 企业实名认证（KYB）与通用对象存储直传底座 PG16 
         headers: { cookie: merchantB.cookie } });
       expect(foreign.statusCode).toBe(404);
 
+      const acquire = lock.acquire.bind(lock);
+      let replaced = '';
+      const auditCount = async () => {
+        const client = await dbHandle.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query("SELECT set_config('app.is_platform_admin', 'true', true)");
+          const result = await client.query(
+            "SELECT id FROM audit_logs WHERE tenant_id = $1 AND target_id = $2 AND action = 'kyb.merchant_withdraw'",
+            [merchantA.tenantId, kybIdA]);
+          return result.rowCount;
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      };
+      vi.spyOn(lock, 'acquire').mockImplementationOnce(async opts => {
+        const handle = await acquire(opts);
+        if (!handle) return null;
+        const replaceAfterCommit = async () => {
+          if (!replaced && await auditCount()) {
+            replaced = handle.key;
+            await redisHandle.client.set(replaced, 'replacement', 'PX', 30000);
+          }
+        };
+        const check = handle.checkpoint.bind(handle);
+        const release = handle.release.bind(handle);
+        handle.checkpoint = async mode => { await replaceAfterCommit(); await check(mode); };
+        handle.release = async () => { await replaceAfterCommit(); return release(); };
+        return handle;
+      });
       const withdrawRes = await app.inject({
         method: 'POST',
         url: '/api/v1/merchant/kyb/withdraw',
         headers: { cookie: merchantA.cookie },
         payload: { idempotencyKey: 'idem_withdraw_1', reason: '企业名多打了一个字' },
       });
-      expect(withdrawRes.statusCode).toBe(200);
+      try {
+        expect(withdrawRes.statusCode).toBe(200);
+        expect(await auditCount()).toBe(1);
+        expect(await redisHandle.client.get(replaced)).toBe('replacement');
+      } finally {
+        if (replaced) await redisHandle.client.del(replaced);
+      }
       expect(withdrawRes.json().data.status).toBe('WITHDRAWN');
 
       const mr2 = await app.inject({

@@ -255,7 +255,6 @@ describe('950 T3: P0-1 / P0-2 / P0-3 运行时安全与委派闭环', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: makeNoopSink,
@@ -406,7 +405,6 @@ describe('950 T3: P0-1 / P0-2 / P0-3 运行时安全与委派闭环', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: makeNoopSink,
@@ -533,7 +531,6 @@ describe('950 T3: P0-1 / P0-2 / P0-3 运行时安全与委派闭环', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: makeNoopSink,

@@ -60,3 +60,4 @@ export * from './ports/kb-roster.port.js';
 export * from './plugins/orchestrator-introspection.plugin.js';
 
 export * from './adapters/agent-handoff.service.js';
+export * from './adapters/turn-lease.js';

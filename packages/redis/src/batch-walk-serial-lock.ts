@@ -25,7 +25,10 @@ export async function acquireBatchWalkSerialLock(redisUrl: string): Promise<Batc
     maxDurationMs: BATCH_WALK_SERIAL_WAIT_TIMEOUT_MS + 900_000,
     waitTimeoutMs: BATCH_WALK_SERIAL_WAIT_TIMEOUT_MS,
   } as const;
-  const handle = await lock.acquire(options);
+  const handle = await lock.acquire(options).catch(async error => {
+    await redis.close().catch(() => undefined);
+    throw error;
+  });
   if (!handle) {
     await redis.close();
     throw new Error('等待批次遍历测试串行锁超时');

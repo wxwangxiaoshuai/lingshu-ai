@@ -452,6 +452,7 @@ export async function executeToolCallsBatch(deps: ExecuteToolCallsBatchDeps): Pr
       }
     }
 
+    await input.leaseGuard?.checkpoint('remote');
     const outcome =
       pluginDecision?.decision === 'DENY'
         ? {

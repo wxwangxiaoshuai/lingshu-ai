@@ -71,9 +71,6 @@ function createNoopCoordinationPort(): RunCoordinationPort {
     async getCancelReason() {
       return null;
     },
-    async renewLockAndSlot() {
-      return true;
-    },
   };
 }
 

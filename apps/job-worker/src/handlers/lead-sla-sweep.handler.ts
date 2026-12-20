@@ -17,6 +17,7 @@ export function createLeadSlaSweepHandler(deps: LeadSlaSweepHandlerDeps): JobHan
     const lockHandle = await deps.lock.acquire({
       target: { scope: 'system', resource: 'lead:sla_sweep_lock' },
       ttlMs: 60_000,
+      maxDurationMs: 900_000,
       waitTimeoutMs: 0,
       autoRenew: true,
       traceId: ctx.envelope.traceId,
@@ -27,6 +28,7 @@ export function createLeadSlaSweepHandler(deps: LeadSlaSweepHandlerDeps): JobHan
     try {
       const payload = (ctx.envelope.payload ?? {}) as { tenantId?: string };
       const res = await deps.leadSlaSweepService.runSweepPlatform({
+        guard: lockHandle,
         ...(payload.tenantId ? { tenantId: payload.tenantId as TenantId } : {}),
       });
       deps.logger.info(

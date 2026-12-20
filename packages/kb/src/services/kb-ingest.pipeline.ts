@@ -588,13 +588,13 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
 
       const jobId = exec?.jobId ?? `${payload.documentId}:v${payload.targetVersion}`;
       const deliveryId = exec?.envelope?.deliveryId ?? `dlv_direct_${payload.documentId}_${payload.targetVersion}`;
-      let slot: { limit: number; release: () => Promise<void> } = { limit: 10, release: async () => undefined };
+      let slot: { guard?: import('@lingshu/redis').LeaseGuard; limit: number; release: () => Promise<void> } = { limit: 10, release: async () => undefined };
       const breakdown: AggregatedSubCallBreakdownItem[] = [];
       let holdId: HoldId | null = null;
       let renewTimer: ReturnType<typeof setInterval> | null = null;
       let published = false;
 
-      const assertLease = (lock: LockHandle) => assertKbIngestLease(lock);
+      const assertLease = (lock: LockHandle) => assertKbIngestLease(lock, slot.guard);
 
       try {
         const { kb, doc } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => ({
@@ -608,6 +608,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           ? { limit: 10, release: async () => undefined }
           : await acquireKbIngestSlot(deps.redis, ctx, jobId);
 
+        await assertLease(versionLock);
         const replay = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           kbReplayRepository.findByDocumentVersion(tx, ctx.tenantId, payload.documentId, payload.targetVersion),
         );
@@ -664,7 +665,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
             kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { activeHoldId: hold.holdId }),
           );
           renewTimer = setInterval(() => {
-            void deps.meteringService.renewHold(ctx, { holdId: hold.holdId, extendSeconds: 120 }).catch((err) => {
+            void assertLease(versionLock).then(() => deps.meteringService.renewHold(ctx, { holdId: hold.holdId, extendSeconds: 120 })).catch((err) => {
               deps.logger.warn({ traceId: ctx.traceId, holdId: hold.holdId, err }, 'kb.ingest Hold 心跳续期失败');
             });
           }, 60_000);
@@ -697,6 +698,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { status: 'MODERATION' }),
         );
+        await assertLease(versionLock);
         const mod = await runModerationFailClose({
           ctx,
           documentId: payload.documentId,
@@ -763,6 +765,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         let resolvedDimensions = kb.embeddingDimensions;
         const EMB_BATCH = 32;
         for (let i = 0; i < flatChildren.length; i += EMB_BATCH) {
+          await assertLease(versionLock);
           const batch = flatChildren.slice(i, i + EMB_BATCH);
           const embRes = await deps.modelRuntime.embedding.embedBatch(ctx, {
             // 与检索/Re-index/切片微调保持一致：知识库已绑定具体向量模型键时直连，避免与全局 Profile 错位
@@ -910,6 +913,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
             chunkCount: parentRows.length,
             storageBytes: isFirstReady ? currentDoc.fileSizeBytes : 0,
           });
+          await assertLease(versionLock);
           return true;
         });
 
@@ -931,6 +935,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
         // 5) 独立聚合结算（AC-29 / AC-49）：结算异常绝不覆写已发布 READY 文档，也不释放冻结，保留 activeHoldId 待补结
         if (holdId) {
           try {
+            await assertLease(versionLock);
             await settleAggregated(ctx, holdId, breakdown);
             await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
               kbDocumentRepository.updateDocument(tx, ctx.tenantId, payload.documentId, { activeHoldId: null }),

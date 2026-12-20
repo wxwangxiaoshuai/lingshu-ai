@@ -1,27 +1,16 @@
-import { createCreditCarryoverJob } from './subscription-carryover.job.js';
-import {
-  addCalendarMonths,
-  assertValidSubscriptionTransition,
-  buildTenantEntitlementsSnapshot,
-} from '@lingshu/billing';
-import { subscriptionSegmentRepository as segRepo } from '@lingshu/db';
+import { assertValidSubscriptionTransition } from '@lingshu/billing';
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
   IdFactory,
-  SUBSCRIPTION_BIZ_DOMAIN,
   SYSTEM_SUBSCRIPTION_ACTOR_ID,
   type Logger,
-  type TenantContext,
   type TenantId,
 } from '@lingshu/shared';
 import type { CreditQueryPort } from '../credit/credit-query.port.js';
 import type { CreditService } from '../credit/credit.service.js';
-import type { CreditBucketEntity } from '../credit/domain/credit.types.js';
-import {
-  addDays,
-  extractPlanQuotaOverride,
-  runAllAfterCommits,
-} from './domain/subscription.types.js';
+import { addDays } from './domain/subscription.types.js';
+import { createCreditCarryoverJob } from './subscription-carryover.job.js';
+import { createMonthlyGrantJob } from './subscription-monthly-grant.job.js';
 import type { EntitlementSyncTxPort } from './tenant-entitlement.port.js';
 import type { SubscriptionStore } from './subscription.store.js';
 
@@ -38,7 +27,6 @@ export type SubscriptionLifecycleJobs = ReturnType<typeof createSubscriptionLife
 
 const GRACE_PERIOD_DAYS = 7;
 const ARCHIVE_AFTER_FROZEN_DAYS = 90;
-
 // 全平台任务只能使用真实时间。指定业务时间时必须显式绑定租户，防止时间快进误改其他订阅。
 type JobScope = { readonly now: Date; readonly tenantIds: readonly TenantId[] };
 
@@ -50,113 +38,13 @@ function jobWindow(scope?: JobScope) {
   return { now: scope.now, tenantIds: [...new Set(scope.tenantIds)] };
 }
 
-function groupBucketsByTenant(buckets: readonly CreditBucketEntity[]): Map<TenantId, CreditBucketEntity[]> {
-  const map = new Map<TenantId, CreditBucketEntity[]>();
-  for (const b of buckets) {
-    const list = map.get(b.tenantId) ?? [];
-    list.push(b);
-    map.set(b.tenantId, list);
-  }
-  return map;
-}
-
 /**
  * 984 订阅生命周期四大守护任务（按月发分、月赠 50% 单周期结转、预约降级无损切换、生命周期到期跃迁）：
  * - 多实例通过系统级 Redis 分布式锁互斥（waitTimeoutMs = 0）
  * - 严格遵守统一事务锁序：subscriptions (FOR UPDATE) -> schedules/carryovers -> credit_accounts
  */
 export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsDeps) {
-  /** 按月发分与提前续费到期发分守护任务 */
-  async function runMonthlyGrantJob(scope?: JobScope) {
-    const { now, tenantIds: scopeIds } = jobWindow(scope);
-    const traceId = IdFactory.trace();
-    const handle = await deps.lock.acquire({
-      target: { scope: 'system', resource: 'subscription:job:monthly_grant' },
-      ttlMs: 60_000,
-      waitTimeoutMs: 0,
-      traceId,
-    });
-    if (!handle) {
-      return { skipped: true, scannedTenants: 0, grantedCount: 0, skippedCount: 0 };
-    }
-
-    try {
-      const dueItems = scopeIds ? [] : await deps.subStore.listDueCreditScheduleTenantsPlatform(now, 200);
-      const tenantIds = scopeIds ?? [...new Set(dueItems.map((i) => i.tenantId))];
-      let grantedCount = 0;
-      let skippedCount = 0;
-      let failedCount = 0;
-
-      for (const tenantId of tenantIds) {
-        try {
-          const afterCommits: Array<() => Promise<void>> = [];
-          await deps.subStore.runInTenantTx(tenantId, async (tx) => {
-            const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
-            const schedules = await deps.subStore.listDueSchedulesForTenant(tx, tenantId, now);
-            if (sub.status !== 'ACTIVE' && sub.status !== 'PENDING_DOWNGRADE') {
-              skippedCount += schedules.length;
-              return;
-            }
-            // 退款已受理的订单暂停发分，恢复或失败后再按原计划补一次
-            const pausedOrders = new Set(await segRepo.listPausedOrderIds(tx, tenantId));
-
-            const ctx: TenantContext = {
-              traceId,
-              tenantId,
-              userId: SYSTEM_SUBSCRIPTION_ACTOR_ID,
-              role: 'platform_admin',
-            };
-
-            for (const sched of schedules) {
-              if (pausedOrders.has(sched.sourceOrderId)) {
-                skippedCount += 1;
-                continue;
-              }
-              const grantRes = await deps.creditService.grantCredits(ctx, {
-                tx,
-                now,
-                idempotencyKey: sched.idempotencyKey,
-                points: sched.grantPoints,
-                bucketCategory: 'SUBSCRIPTION',
-                priority: 2,
-                expiresAt: sched.bucketExpiresAt,
-                refundable: true,
-                unitValueMicros: 0,
-                sourceDomain: SUBSCRIPTION_BIZ_DOMAIN,
-                sourceType:
-                  sched.grantType === 'YEARLY_BONUS' ? 'PLAN_YEARLY_BONUS' : 'PLAN_MONTHLY_GRANT',
-                sourceRefId: sched.sourceOrderId,
-                meta: { scheduleId: sched.id, periodIndex: sched.periodIndex, grantType: sched.grantType },
-              });
-              const ledgerId = grantRes.grantLedgerId ?? grantRes.repayLedgerId ?? '';
-              await deps.subStore.markScheduleGranted(tx, tenantId, sched.id, ledgerId, now);
-              if (grantRes.afterCommit) afterCommits.push(grantRes.afterCommit);
-              grantedCount += 1;
-            }
-          });
-
-          if (afterCommits.length > 0) {
-            await runAllAfterCommits(afterCommits);
-          }
-        } catch (err) {
-          failedCount += 1;
-          deps.logger.warn({ err, traceId, tenantId }, '按月发分守护任务处理单租户失败，已隔离跳过');
-        }
-      }
-
-      return { skipped: false, scannedTenants: tenantIds.length, grantedCount, skippedCount, failedCount };
-    } finally {
-      await handle.release();
-    }
-  }
-
-  /**
-   * FR-04 / BR-07 / BR-08 / DR-03：正式订阅原始月赠积分 50% 单周期结转守护任务
-   * 1. 命中 idx_credit_buckets_source_expires 局部索引扫描 35 天保护窗口内到期原始月赠桶（排除 isCarryover=true）
-   * 2. 若仍有 ACTIVE 到期桶，先触发 995 expireTenantBuckets(tenantId, traceId, now) 写入不可变 EXPIRE 流水
-   * 3. 统一以 EXPIRE 流水 abs(deltaPoints) 为权威过期余量，彻底免疫 995 惰性过期抢先清零竞态
-   * 4. 事务内先锁 subscriptions 再按 carryoverRateBps 发放单周期结转桶（有效期 min(30天, 1自然月)-1秒，继承 sourceRefId）
-   */
+  const runMonthlyGrantJob = createMonthlyGrantJob(deps);
   const carryoverJob = createCreditCarryoverJob({
     subStore: deps.subStore,
     creditService: deps.creditService,
@@ -172,6 +60,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
     const handle = await deps.lock.acquire({
       target: { scope: 'system', resource: 'subscription:job:downgrade_switch' },
       ttlMs: 60_000,
+      maxDurationMs: 900_000,
+      autoRenew: true,
       waitTimeoutMs: 0,
       traceId,
     });
@@ -185,9 +75,11 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
       let failedCount = 0;
 
       for (const tenantId of tenantIds) {
+        await handle.checkpoint('remote');
         try {
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
+            await handle.checkpoint('remote');
             if (
               sub.status !== 'PENDING_DOWNGRADE' ||
               !sub.pendingPlanCode ||
@@ -256,6 +148,8 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
     const handle = await deps.lock.acquire({
       target: { scope: 'system', resource: 'subscription:job:lifecycle_expiry' },
       ttlMs: 60_000,
+      maxDurationMs: 900_000,
+      autoRenew: true,
       waitTimeoutMs: 0,
       traceId,
     });
@@ -270,9 +164,11 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
       let failedCount = 0;
 
       for (const tenantId of tenantIds) {
+        await handle.checkpoint('remote');
         try {
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
+            await handle.checkpoint('remote');
             let changed = false;
 
             if (sub.status === 'TRIAL' && sub.currentPeriodEnd.getTime() <= now.getTime()) {

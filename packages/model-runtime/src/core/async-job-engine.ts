@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { claimDeferred, expireDispatch, recoverUnresolvedDispatch } from './async-dispatch.js';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   AppError,
   IdFactory,
@@ -114,6 +115,8 @@ export async function submitAsyncModelJob(
     await withTenantTransaction(deps.db, input.ctx.tenantId, (tx) =>
       modelAsyncJobRepository.createPendingPlaceholder(tx, input.ctx.tenantId, {
         id: jobId,
+        dispatchState: { phase: 'READY', attempt: 0, claimId: randomUUID(),
+          claimedAt: new Date().toISOString(), receiptRef: null, completedSteps: [] },
         tenantId: input.ctx.tenantId,
         userId: input.ctx.userId,
         actorRole: input.ctx.role,
@@ -151,6 +154,7 @@ export async function submitAsyncModelJob(
   }
 
   let slotAcquired = false;
+  let dispatchUnresolved = false;
   const attempts: ModelAttemptTrace[] = [];
   let activeHold: { holdId: string; modelKey: string; freeOnFailure: boolean; estimatedPoints?: number } | null = null;
   let queuedRow: ModelAsyncJobRow | null = null;
@@ -159,6 +163,7 @@ export async function submitAsyncModelJob(
 
   try {
     await deps.rateLimiter.acquireOrThrow({
+      persistent: true,
       tenantId: input.ctx.tenantId,
       pool: 'media_async',
       invocationId: jobId,
@@ -172,11 +177,6 @@ export async function submitAsyncModelJob(
       input.validateCandidateConfig(candidate);
       const { multiplierBps, estimatedUnits } = input.estimateForCandidate(candidate);
 
-      if (activeHold && activeHold.modelKey !== candidate.modelKey) {
-        await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'SUBMIT_FAILOVER_SWITCH', true);
-        activeHold = null;
-      }
-
       // 候选级计费模式（不覆写外层 billingMode，防平台承担主候选失败切回收费备候选时漏建 Hold）
       let candidateBillingMode: ModelBillingMode = billingMode;
       if (billingMode === 'CREDIT_HOLD_COMMIT') {
@@ -186,15 +186,11 @@ export async function submitAsyncModelJob(
           continue;
         }
         if (policy.chargeStrategy === 'PLATFORM_ABSORBED') {
-          if (activeHold) {
-            await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'SUBMIT_FAILOVER_SWITCH', true);
-            activeHold = null;
-          }
           candidateBillingMode = 'COST_ONLY';
-        } else if (!activeHold) {
+        } else {
           const held = await deps.billingPort.estimateAndHold(input.ctx, {
             meterKey: candidate.modelKey,
-            idempotencyKey: `${input.idempotencyKey}:${candidate.modelKey}`,
+            idempotencyKey: `${jobId}:${attempts.length + 1}:${candidate.modelKey}`,
             estimatedUsage: { mode: 'FLAT_UNIT', quantity: estimatedUnits },
             ttlSeconds: INITIAL_HOLD_TTL_SEC,
             bizRefId: jobId,
@@ -215,8 +211,28 @@ export async function submitAsyncModelJob(
         rawCallbackToken,
       );
 
+      const attempt = attempts.length + 1;
+      const state: NonNullable<ModelAsyncJobRow['dispatchState']> = {
+        phase: 'SENDING', attempt, claimId: randomUUID(), claimedAt: new Date().toISOString(),
+        receiptRef: null, completedSteps: [],
+      };
+      const holdId = activeHold?.holdId ?? null;
+      const deferred = candidate.provider.protocol === 'image_openai' || input.capabilityFamily === 'speech.tts';
+      await withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
+        const claimed = await modelAsyncJobRepository.claimDispatch(tx, input.ctx.tenantId, jobId, {
+          dispatchState: state, providerId: candidate.provider.id, protocol: candidate.provider.protocol,
+          modelKey: candidate.modelKey, holdId, billingMode: candidateBillingMode,
+        });
+        if (!claimed) throw AppError.conflict('异步任务已取消或已被认领');
+        if (!deferred && holdId && !await deps.billingPort.bindModelDispatch?.(input.ctx,
+          { holdId, actionId: `${jobId}:${attempt}` }, tx)) throw AppError.conflict('冻结已失效');
+      });
+      // 发出后默认保留账证，只有供应商明确拒绝才可切换候选。
+      dispatchUnresolved = true;
+      let received = false;
       try {
         const submitRes = await input.submitToVendor(candidate, webhookUrl);
+        received = true;
         queuedInitialDelayMs = submitRes.immediateWorkerExec
           ? 0
           : nextPollDelayMs(0, Boolean(webhookUrl && submitRes.supportsWebhook));
@@ -227,7 +243,9 @@ export async function submitAsyncModelJob(
             jobId,
             expectedStatuses: ['PENDING'],
             nextStatus: 'QUEUED',
+            expectedClaim: state.claimId,
             patch: {
+              dispatchState: { ...state, phase: deferred ? 'READY' : 'ACCEPTED', receiptRef: submitRes.vendorTaskId },
               providerId: candidate.provider.id,
               modelKey: candidate.modelKey,
               protocol: candidate.provider.protocol,
@@ -245,9 +263,22 @@ export async function submitAsyncModelJob(
             },
           }),
         );
+        if (!queuedRow) throw AppError.conflict('受理回执待核实');
         break;
       } catch (err) {
+        if (received) throw err;
         const classified = classifyProviderError(err);
+        const rejected = !classified.isTimeout && [400, 401, 403, 422, 429].includes(classified.httpStatus ?? 0);
+        const saved = await withPlatformAdminTransaction(deps.db, tx =>
+          modelAsyncJobRepository.transitionStatusPlatform(tx, {
+            jobId, expectedClaim: state.claimId, expectedStatuses: ['PENDING'], nextStatus: 'PENDING',
+            patch: { dispatchState: { ...state, phase: rejected ? 'REJECTED' : 'UNKNOWN' } },
+          }),
+        );
+        if (!saved || !rejected) throw err;
+        dispatchUnresolved = false;
+        if (activeHold) await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'SUBMIT_REJECTED', true);
+        activeHold = null;
         attempts.push({
           attempt: attempts.length + 1,
           modelKey: candidate.modelKey,
@@ -271,6 +302,11 @@ export async function submitAsyncModelJob(
       });
     }
   } catch (err) {
+    if (dispatchUnresolved) {
+      deps.logger.warn({ tenantId: input.ctx.tenantId, traceId: input.ctx.traceId, jobId },
+        '异步派发待人工核实，保留冻结与渠道信息');
+      throw AppError.conflict('供应商受理状态待核实，请勿重复派发');
+    }
     if (activeHold) await safeReleaseHold(deps, input.ctx, activeHold.holdId, 'ALL_SUBMIT_ATTEMPTS_FAILED', true);
     if (slotAcquired) await deps.rateLimiter.release(input.ctx.tenantId, 'media_async', jobId).catch(() => undefined);
     const classified = classifyProviderError(err);
@@ -335,31 +371,45 @@ export async function processAsyncPollTick(
     ttlMs: 60_000,
     waitTimeoutMs: 0,
     autoRenew: true,
+    maxDurationMs: 900_000,
   });
   if (!lockHandle) return;
 
   try {
-    const job = await withPlatformAdminTransaction(deps.db, (tx) =>
+    let job = await withPlatformAdminTransaction(deps.db, (tx) =>
       modelAsyncJobRepository.findByIdPlatform(tx, jobId),
     );
-    if (!job || isTerminalAsyncStatus(job.status) || job.status === 'PENDING') return;
+    if (!job || isTerminalAsyncStatus(job.status)) return;
+    if (job.status === 'PENDING') {
+      if (!await recoverUnresolvedDispatch(deps, job)) return;
+      job = await withPlatformAdminTransaction(deps.db, (tx) =>
+        modelAsyncJobRepository.findByIdPlatform(tx, jobId));
+      if (!job || job.status === 'PENDING' || isTerminalAsyncStatus(job.status)) return;
+    }
 
     const jobCtx = rebuildJobTenantContext(job);
     const maxLifetimeSec = ASYNC_MODALITY_MAX_LIFETIME_SEC[job.capabilityFamily];
 
     if (Date.now() >= job.expiresAt.getTime()) {
-      await safeReleaseHold(deps, jobCtx, job.holdId, 'MODEL_ASYNC_JOB_TIMEOUT', true);
-      await finalizeJobAsTerminal(deps, {
-        job,
-        jobCtx,
-        nextStatus: 'TIMEOUT',
-        expectedStatuses: ['QUEUED', 'RUNNING', 'TRANSFERRING'],
-        errorCode: 'MODEL_ASYNC_JOB_TIMEOUT',
-        errorMessage: '异步模型作业超出最大等待时长，已自动超时并释放预扣积分',
-      });
+      await lockHandle.checkpoint('remote');
+      await expireDispatch(deps, job);
       return;
     }
 
+    // 同步执行崩溃或异步回执丢失均可能已计费。没有任务号不能按渠道失败解冻。
+    if (job.status === 'RUNNING' && !job.vendorTaskId &&
+        (job.dispatchState?.phase === 'SENDING' || job.dispatchState?.phase === 'UNKNOWN')) {
+      if (job.dispatchState.phase === 'SENDING') {
+        await lockHandle.checkpoint('remote');
+        const state = job.dispatchState;
+        await withPlatformAdminTransaction(deps.db, tx =>
+          modelAsyncJobRepository.transitionStatusPlatform(tx, {
+            jobId, expectedClaim: state.claimId, expectedStatuses: ['RUNNING'], nextStatus: 'RUNNING',
+            patch: { dispatchState: { ...state, phase: 'UNKNOWN' } },
+          }));
+      }
+      return;
+    }
     if (job.holdId) {
       await deps.billingPort.renewHold(jobCtx, {
         holdId: job.holdId,
@@ -370,8 +420,10 @@ export async function processAsyncPollTick(
 
     let outcome: PollOutcome;
     try {
-      outcome = await executePollOrDeferredWorkerTask(deps, job, jobCtx);
+      await lockHandle.checkpoint('remote');
+      outcome = await executePollOrDeferredWorkerTask(deps, job, jobCtx, () => lockHandle.checkpoint('remote'));
     } catch (err) {
+      if (job.vendorTaskId === null) throw err;
       // 查单网络抖动：严禁向备渠道重提（BR-03），仅对当前锁定渠道做退避重试查单
       const classified = classifyProviderError(err);
       if (classified.retryable && job.vendorTaskId !== null) {
@@ -381,6 +433,13 @@ export async function processAsyncPollTick(
       }
     }
 
+    await lockHandle.checkpoint('remote');
+    if (job.vendorTaskId === null) {
+      const refreshed = await withPlatformAdminTransaction(deps.db, tx =>
+        modelAsyncJobRepository.findByIdPlatform(tx, jobId));
+      if (!refreshed || isTerminalAsyncStatus(refreshed.status)) return;
+      job = refreshed;
+    }
     if (outcome.state === 'RUNNING') {
       const nextCount = job.pollCount + 1;
       const delayMs = nextPollDelayMs(nextCount, Boolean(deps.webhookBaseUrl && outcome.supportsWebhook));
@@ -406,8 +465,7 @@ export async function processAsyncPollTick(
     }
 
     if (outcome.state === 'FAILED') {
-      await safeReleaseHold(deps, jobCtx, job.holdId, outcome.errorCode, job.freeOnFailure);
-      await finalizeJobAsTerminal(deps, {
+      const failed = await finalizeJobAsTerminal(deps, {
         job,
         jobCtx,
         nextStatus: 'FAILED',
@@ -415,17 +473,20 @@ export async function processAsyncPollTick(
         errorCode: outcome.errorCode,
         errorMessage: outcome.errorMessage,
       });
+      if (failed) await safeReleaseHold(deps, jobCtx, failed.holdId, outcome.errorCode, failed.freeOnFailure);
       return;
     }
 
     const activeJob = outcome.latestJob ?? job;
-    await withPlatformAdminTransaction(deps.db, (tx) =>
+    const transferring = await withPlatformAdminTransaction(deps.db, (tx) =>
       modelAsyncJobRepository.transitionStatusPlatform(tx, {
         jobId,
         expectedStatuses: ['QUEUED', 'RUNNING', 'TRANSFERRING'],
         nextStatus: 'TRANSFERRING',
+        expectedClaim: job.dispatchState?.claimId,
       }),
     );
+    if (!transferring) return;
 
     let transferRes: Awaited<ReturnType<typeof transferAssetsAndModerate>> | undefined;
     const isDeferredSyncProtocol = activeJob.vendorTaskId === null;
@@ -518,6 +579,7 @@ export async function processAsyncPollTick(
     } = { chargedPoints: 0, costCnyMicros: 0 };
 
     if (activeJob.billingMode === 'CREDIT_HOLD_COMMIT' && activeJob.holdId) {
+      await lockHandle.checkpoint('remote');
       const committed = await deps.billingPort.settleCommit(jobCtx, {
         holdId: activeJob.holdId,
         actualUsage,
@@ -573,6 +635,7 @@ async function executePollOrDeferredWorkerTask(
   deps: AsyncEngineDeps,
   job: ModelAsyncJobRow,
   jobCtx: TenantContext,
+  check: () => Promise<void>,
 ): Promise<PollOutcome> {
   const snapshot = await deps.configCache.getSnapshot();
   const asset = job.modelKey ? snapshot.assetsByKey.get(job.modelKey) : undefined;
@@ -593,18 +656,11 @@ async function executePollOrDeferredWorkerTask(
 
   // D2 方案 A：image_openai 与延迟异步 TTS 在 Worker 内先 CAS QUEUED->RUNNING 防重跑
   if (job.protocol === 'image_openai' && job.vendorTaskId === null) {
-    return executeSyncImageWithPlanAFailover(deps, job, jobCtx, provider, asset.providerModelId);
+    return executeSyncImageWithPlanAFailover(deps, job, jobCtx, provider, asset.providerModelId, check);
   }
 
   if (job.capabilityFamily === 'speech.tts' && job.vendorTaskId === null) {
-    const claimed = await withPlatformAdminTransaction(deps.db, (tx) =>
-      modelAsyncJobRepository.transitionStatusPlatform(tx, {
-        jobId: job.id as ModelAsyncJobId,
-        expectedStatuses: ['QUEUED'],
-        nextStatus: 'RUNNING',
-        patch: { pollCount: job.pollCount + 1 },
-      }),
-    );
+    const claimed = await claimDeferred(deps, jobCtx, job);
     if (!claimed) return { state: 'RUNNING', supportsWebhook: false };
     const payload = (claimed.workerPayloadJson ?? {}) as {
       text: string;
@@ -756,16 +812,10 @@ async function executeSyncImageWithPlanAFailover(
   jobCtx: TenantContext,
   provider: DecryptedProviderConfig,
   providerModelId: string,
+  check: () => Promise<void>,
 ): Promise<PollOutcome> {
-  const claimed = await withPlatformAdminTransaction(deps.db, (tx) =>
-    modelAsyncJobRepository.transitionStatusPlatform(tx, {
-      jobId: job.id as ModelAsyncJobId,
-      expectedStatuses: ['QUEUED'],
-      nextStatus: 'RUNNING',
-      patch: { pollCount: job.pollCount + 1 },
-    }),
-  );
-  if (!claimed) {
+  const claimed = await claimDeferred(deps, jobCtx, job);
+    if (!claimed) {
     return { state: 'RUNNING', supportsWebhook: false };
   }
 
@@ -782,6 +832,7 @@ async function executeSyncImageWithPlanAFailover(
     watermark?: boolean;
   };
 
+  await check();
   try {
     const res = await deps.imageDriver.generateSync({
       provider,
@@ -818,10 +869,17 @@ async function executeSyncImageWithPlanAFailover(
     };
   } catch (err) {
     const classified = classifyProviderError(err);
-    const isExplicitHttp429Or5xx =
-      classified.httpStatus === 429 ||
-      (classified.httpStatus !== null && classified.httpStatus >= 500 && classified.httpStatus < 600 && !classified.isTimeout);
-    if (!isExplicitHttp429Or5xx || claimed.callMode !== 'profile' || !claimed.profileKey) {
+    // 网关 5xx 不能证明未受理，保留原认领及冻结待核对。
+    if (classified.isTimeout || ![400, 401, 403, 422, 429].includes(classified.httpStatus ?? 0)) throw err;
+    await check();
+    const previous = claimed.dispatchState;
+    if (!previous) throw AppError.conflict('缺少原派发记录');
+    if (claimed.holdId) {
+      if (!deps.billingPort.releaseConfirmedFailure) throw AppError.conflict('缺少确认拒绝结算能力');
+      await deps.billingPort.releaseConfirmedFailure(jobCtx, claimed.holdId,
+        `${claimed.id}:${previous.attempt}`, 'PRIMARY_REJECTED');
+    }
+    if (classified.httpStatus !== 429 || claimed.callMode !== 'profile' || !claimed.profileKey) {
       return { state: 'FAILED', errorCode: classified.code, errorMessage: classified.appError.message };
     }
 
@@ -854,12 +912,9 @@ async function executeSyncImageWithPlanAFailover(
       }
     }
     const isBackupCostOnly = isPlatformTenant || backupPolicy.chargeStrategy === 'PLATFORM_ABSORBED';
-    let nextHoldId: string | null = claimed.holdId;
+    let nextHoldId: string | null = null;
     let nextBillingMode: ModelBillingMode = claimed.billingMode;
-    if (claimed.holdId) {
-      await safeReleaseHold(deps, jobCtx, claimed.holdId, 'WORKER_IMAGE_FAILOVER', true);
-      nextHoldId = null;
-    }
+    await check();
     if (claimed.billingMode === 'AGGREGATED_SUB_CALL') {
       nextBillingMode = 'AGGREGATED_SUB_CALL';
     } else if (isBackupCostOnly) {
@@ -876,6 +931,23 @@ async function executeSyncImageWithPlanAFailover(
       nextBillingMode = 'CREDIT_HOLD_COMMIT';
     }
 
+    const state = { ...previous, attempt: previous.attempt + 1, claimId: randomUUID(),
+      claimedAt: new Date().toISOString(), phase: 'SENDING' as const, receiptRef: null };
+    const updatedJob = await withTenantTransaction(deps.db, jobCtx.tenantId, async tx => {
+      const row = await modelAsyncJobRepository.claimBackup(tx, jobCtx.tenantId, claimed.id as ModelAsyncJobId,
+        previous.claimId, {
+          dispatchState: state, providerId: backup.provider.id, modelKey: backup.modelKey,
+          protocol: backup.provider.protocol, billingMode: nextBillingMode, holdId: nextHoldId,
+          freeOnFailure: backupPolicy.freeOnFailure, billingMultiplierBps: backupBps,
+        });
+      if (!row) throw AppError.conflict('备渠道派发资格已失效');
+      if (nextHoldId && !await deps.billingPort.bindModelDispatch?.(jobCtx,
+        { holdId: nextHoldId, actionId: `${claimed.id}:${state.attempt}` }, tx)) {
+        throw AppError.conflict('备渠道冻结已失效');
+      }
+      return row;
+    });
+    await check();
     try {
       if (backup.provider.protocol === 'dashscope_image_async') {
         const sub = await deps.imageDriver.submitAsync({
@@ -891,23 +963,15 @@ async function executeSyncImageWithPlanAFailover(
           watermark: payload.watermark,
           signal: AbortSignal.timeout(30_000),
         });
-        await withPlatformAdminTransaction(deps.db, (tx) =>
+        await check();
+        const accepted = await withPlatformAdminTransaction(deps.db, tx =>
           modelAsyncJobRepository.transitionStatusPlatform(tx, {
-            jobId: claimed.id as ModelAsyncJobId,
-            expectedStatuses: ['RUNNING'],
-            nextStatus: 'RUNNING',
-            patch: {
-              providerId: backup.provider.id,
-              modelKey: backup.modelKey,
-              protocol: backup.provider.protocol,
-              vendorTaskId: sub.vendorTaskId,
-              billingMode: nextBillingMode,
-              holdId: nextHoldId,
-              freeOnFailure: backupPolicy.freeOnFailure,
-              billingMultiplierBps: backupBps,
-            },
-          }),
-        );
+            jobId: claimed.id as ModelAsyncJobId, expectedClaim: state.claimId,
+            expectedStatuses: ['RUNNING'], nextStatus: 'RUNNING',
+            patch: { vendorTaskId: sub.vendorTaskId,
+              dispatchState: { ...state, phase: 'ACCEPTED', receiptRef: sub.vendorTaskId } },
+          }));
+        if (!accepted) throw AppError.conflict('备渠道回执已失去写入资格');
         return { state: 'RUNNING', supportsWebhook: false };
       }
 
@@ -926,23 +990,6 @@ async function executeSyncImageWithPlanAFailover(
         watermark: payload.watermark,
         signal: AbortSignal.timeout(90_000),
       });
-      const updatedJob =
-        (await withPlatformAdminTransaction(deps.db, (tx) =>
-          modelAsyncJobRepository.transitionStatusPlatform(tx, {
-            jobId: claimed.id as ModelAsyncJobId,
-            expectedStatuses: ['RUNNING'],
-            nextStatus: 'RUNNING',
-            patch: {
-              providerId: backup.provider.id,
-              modelKey: backup.modelKey,
-              protocol: backup.provider.protocol,
-              billingMode: nextBillingMode,
-              holdId: nextHoldId,
-              freeOnFailure: backupPolicy.freeOnFailure,
-              billingMultiplierBps: backupBps,
-            },
-          }),
-        )) ?? claimed;
       return {
         state: 'SUCCEEDED',
         latestJob: updatedJob,
@@ -962,9 +1009,14 @@ async function executeSyncImageWithPlanAFailover(
         usageJson: { imageCount: res.images.length },
       };
     } catch (backupErr) {
+      const failure = classifyProviderError(backupErr);
+      if (failure.isTimeout || ![400, 401, 403, 422, 429].includes(failure.httpStatus ?? 0)) throw backupErr;
+      await check();
       // 备模型执行失败时必须立即释放新创建的 nextHoldId，防止资金泄漏直至 TTL 过期
       if (nextHoldId && nextHoldId !== claimed.holdId) {
-        await safeReleaseHold(deps, jobCtx, nextHoldId, 'WORKER_BACKUP_FAILED', true);
+        if (!deps.billingPort.releaseConfirmedFailure) throw AppError.conflict('缺少确认拒绝结算能力');
+        await deps.billingPort.releaseConfirmedFailure(jobCtx, nextHoldId,
+          `${claimed.id}:${state.attempt}`, 'BACKUP_REJECTED');
       }
       const backupClassified = classifyProviderError(backupErr);
       return {
@@ -983,7 +1035,7 @@ export async function reconcileStaleAsyncJobs(
 ): Promise<{ readonly timedOut: number; readonly cleanedPending: number; readonly reEnqueued: number }> {
   const lock = await deps.redisLock.acquire({
     target: { scope: 'system', resource: 'model_async_reconcile' },
-    ttlMs: 120_000,
+    ttlMs: 120_000, autoRenew: true, maxDurationMs: 900_000,
     waitTimeoutMs: 0,
   });
   if (!lock) return { timedOut: 0, cleanedPending: 0, reEnqueued: 0 };
@@ -1001,19 +1053,30 @@ export async function reconcileStaleAsyncJobs(
       modelAsyncJobRepository.listExpiredActiveJobsPlatform(tx, now, batchSize),
     );
     for (const job of expired) {
-      const jobCtx = rebuildJobTenantContext(job);
-      const done = await finalizeJobAsTerminal(deps, {
-        job,
-        jobCtx,
-        nextStatus: 'TIMEOUT',
-        expectedStatuses: ['QUEUED', 'RUNNING', 'TRANSFERRING'],
-        errorCode: 'MODEL_ASYNC_JOB_TIMEOUT',
-        errorMessage: '异步模型作业已超时，系统已自动终止并释放预扣积分',
+      await lock.checkpoint('remote');
+      const poll = await deps.redisLock.acquire({
+        target: { scope: 'system', resource: `model_async_poll:${job.id}` },
+        ttlMs: 60_000, autoRenew: true,
       });
-      if (done) {
-        await safeReleaseHold(deps, jobCtx, done.holdId, 'MODEL_ASYNC_JOB_TIMEOUT', true);
-        timedOut += 1;
+      if (!poll) continue;
+      try {
+        const current = await withPlatformAdminTransaction(deps.db, tx =>
+          modelAsyncJobRepository.findByIdPlatform(tx, job.id as ModelAsyncJobId));
+        if (!current || isTerminalAsyncStatus(current.status) || current.expiresAt > now) continue;
+        await Promise.all([lock.checkpoint('remote'), poll.checkpoint('remote')]);
+        if (await expireDispatch(deps, current)) timedOut++;
+      } finally {
+        await poll.release();
       }
+    }
+
+    // 分支 2a：未知派发只查证，禁止失败清理或解冻
+    const unresolved = await withPlatformAdminTransaction(deps.db, (tx) =>
+      modelAsyncJobRepository.listUnresolvedDispatchJobsPlatform(tx, staleBefore, batchSize),
+    );
+    for (const job of unresolved) {
+      await lock.checkpoint('remote');
+      await recoverUnresolvedDispatch(deps, job);
     }
 
     // 分支 2：滞留 PENDING 占位（提交中断）-> 先 CAS 抢占 FAILED 终态权，再释放 Hold
@@ -1021,6 +1084,7 @@ export async function reconcileStaleAsyncJobs(
       modelAsyncJobRepository.listStalePendingJobsPlatform(tx, staleBefore, batchSize),
     );
     for (const job of stalePending) {
+      await lock.checkpoint('remote');
       const jobCtx = rebuildJobTenantContext(job);
       const done = await finalizeJobAsTerminal(deps, {
         job,
@@ -1045,6 +1109,7 @@ export async function reconcileStaleAsyncJobs(
         continue;
       }
       if (!deps.asyncQueuePort) continue;
+      await lock.checkpoint('remote');
       await deps.asyncQueuePort.enqueuePollJob({
         jobId: job.id as ModelAsyncJobId,
         tenantId: job.tenantId as TenantId,
@@ -1053,6 +1118,7 @@ export async function reconcileStaleAsyncJobs(
         priority: 3,
         attempts: 1,
       });
+      await lock.checkpoint('remote');
       await withPlatformAdminTransaction(deps.db, (tx) =>
         modelAsyncJobRepository.transitionStatusPlatform(tx, {
           jobId: job.id as ModelAsyncJobId,
@@ -1087,7 +1153,8 @@ export async function cancelAsyncModelJob(
   }
 
   // PENDING / QUEUED 且尚未拿到上游任务号 -> 先 DB CAS 抢占取消终态，赢得终态权后再 100% 释放 Hold
-  if ((existing.status === 'PENDING' || existing.status === 'QUEUED') && existing.vendorTaskId === null) {
+  if ((existing.status === 'PENDING' || existing.status === 'QUEUED') && existing.vendorTaskId === null &&
+      ['READY', 'REJECTED'].includes(existing.dispatchState?.phase ?? '')) {
     const done = await finalizeJobAsTerminal(deps, {
       job: existing,
       jobCtx: ctx,
@@ -1130,7 +1197,7 @@ export async function releaseStuckHoldPlatform(
     job: existing,
     jobCtx,
     nextStatus: 'CANCELLED',
-    expectedStatuses: ['PENDING', 'QUEUED', 'RUNNING', 'TRANSFERRING'],
+    expectedStatuses: ['PENDING', 'QUEUED'],
     errorCode: 'MODEL_ABORTED',
     errorMessage: actor.reason || '管理员已人工释放预扣积分并取消该任务',
   });

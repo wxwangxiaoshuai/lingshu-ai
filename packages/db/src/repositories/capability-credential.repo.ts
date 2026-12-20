@@ -1,3 +1,4 @@
+import { AppError } from '@lingshu/shared';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type {
   ConnectorAuthScope,
@@ -15,6 +16,7 @@ import { connectorCredentials } from '../schema/capability.js';
 export type ConnectorCredentialRow = typeof connectorCredentials.$inferSelect;
 
 export interface UpsertConnectorCredentialInput {
+  readonly expected?: Pick<ConnectorCredentialRow, 'id' | 'encryptedPayload'>;
   readonly id: ConnectorCredentialId;
   readonly connectorId: ConnectorId;
   readonly authScope: Exclude<ConnectorAuthScope, 'NONE'>;
@@ -98,6 +100,7 @@ export const capabilityCredentialRepository = {
     });
     const scope = createTenantScope(tx, tenantId);
     const now = new Date();
+    if (input.expected && existing?.id !== input.expected.id) throw AppError.conflict('授权已变更');
     if (existing) {
       const mergedScopes = Array.from(
         new Set([...(existing.grantedScopes ?? []), ...(input.grantedScopes ?? [])]),
@@ -120,9 +123,12 @@ export const capabilityCredentialRepository = {
             updatedAt: now,
           },
           eq(connectorCredentials.id, existing.id),
+          eq(connectorCredentials.status, 'ACTIVE'),
+          eq(connectorCredentials.encryptedPayload, input.expected?.encryptedPayload ?? existing.encryptedPayload),
         )
         .returning();
-      return rows[0]!;
+      if (!rows[0]) throw AppError.conflict('授权已变更');
+      return rows[0];
     }
     const rows = await scope.tx
       .insert(connectorCredentials)

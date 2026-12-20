@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
 
 const rules = {
+  L1: '租约续期和槽写入必须走共享租约，禁止私有实现或丢弃失权结果',
   T3: '禁止断言事务品牌，请从对应事务工厂获取',
   T4: '租户仓储参数 tenantId 必填，跨租户请拆分 *Platform + PlatformTx',
   S1: '禁止清空 Redis 库，请按本次运行的唯一标识回收键',
@@ -137,9 +138,17 @@ function hints(node, file, emit) {
     && /(?:\b(?:amount|points|micros|cents)|Amount|Points|Micros|Cents)\b/.test(node.getText())) emit('B2');
 }
 
+function discarded(node) {
+  let parent = node.parent;
+  while (ts.isAwaitExpression(parent) || ts.isParenthesizedExpression(parent)) parent = parent.parent;
+  return ts.isExpressionStatement(parent) || ts.isVoidExpression(parent);
+}
+
 export function inspect(file, content) {
   const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
   const issues = [];
+  const aliases = new Set();
+  const isLease = name => /(?:lock|lease|handle|slot)$/i.test(name) || aliases.has(name);
   function visit(node) {
     const emit = (code, identity) => {
       const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
@@ -147,6 +156,25 @@ export function inspect(file, content) {
       issues.push({ key, line, message: '[' + code + '] ' + file + ':' + line + ' ' + rules[code] });
     };
     directRules(node, file, emit);
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isIdentifier(node.left) && isLease(node.right.getText())) aliases.add(node.left.text);
+    if (ts.isVariableDeclaration(node) && node.initializer && isLease(node.initializer.getText())) {
+      aliases.add(node.name.getText());
+    }
+    if (!/\.(?:test|spec)\.|\/test\//.test(file)) {
+      const shared = file === 'packages/redis/src/lease-script.ts';
+      const session = file === 'packages/core-domains/src/infra/session/session.store.ts';
+      if (ts.isStringLiteralLike(node) && !shared &&
+        /redis\.call\(\s*['"](?:ZADD|PEXPIRE(?:AT)?)['"]/i.test(node.text) &&
+        !(session && /ZADD['"],\s*userSetKey,\s*score,\s*sid/.test(node.text))) emit('L1', 'lua');
+      if (ts.isCallExpression(node) && file !== 'packages/redis/src/lease.ts') {
+        const fn = nameOf(node.expression);
+        const owner = node.expression.expression?.getText() ?? '';
+        if (/^(?:renewLockAndSlot|renewConcurrencySlot|extendIfMatch)$/i.test(fn) ||
+            (fn === 'extend' && isLease(owner) && discarded(node)) ||
+            (/^zadd$/i.test(fn) && /conc|lease|slot/i.test(node.getText()))) emit('L1', fn);
+      }
+    }
     if (!/\.test\.|\.spec\.|\/test\//.test(file)) hints(node, file, emit);
     ts.forEachChild(node, visit);
   }

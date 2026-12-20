@@ -38,7 +38,7 @@ export interface OrderSettlementDeps {
  */
 export function createOrderSettlement(deps: OrderSettlementDeps) {
   async function settlePaidTransactionLocked(
-    params: SettlePaidParams,
+    params: SettlePaidParams & { lease: import('@lingshu/redis').LeaseGuard },
   ): Promise<{ order: OrderEntity; alreadySettled: boolean }> {
     // P0-1 防线：硬断言仅支付成功状态允许入账履约，杜绝非 PAID 回调导致资损
     if (params.result.tradeState !== 'PAID') {
@@ -56,6 +56,7 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
       if (!order) {
         throw AppError.of({ code: 'ORDER_NOT_FOUND', httpStatus: 404, message: '订单不存在' });
       }
+      await params.lease.checkpoint('remote');
       const payTx = await deps.orderStore.findTransactionById(tx, params.tenantId, params.txId);
       if (!payTx) {
         throw AppError.notFound('支付交易记录不存在');
@@ -232,7 +233,10 @@ export function createOrderSettlement(deps: OrderSettlementDeps) {
         autoRenew: true,
         traceId: params.traceId,
       },
-      async () => settlePaidTransactionLocked(params),
+      async (lease) => {
+        await lease.checkpoint('remote');
+        return settlePaidTransactionLocked({ ...params, lease });
+      },
     );
   }
 

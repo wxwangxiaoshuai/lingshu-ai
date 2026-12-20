@@ -175,21 +175,23 @@ export const fileRepository = {
     return tx
       .select()
       .from(storageFiles)
-      .where(and(eq(storageFiles.status, 'DELETED'), isNull(storageFiles.purgedAt)))
+      .where(and(inArray(storageFiles.status, ['DELETED', 'EXPIRED']), isNull(storageFiles.purgedAt)))
       .limit(limit);
   },
 
-  async markExpiredPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void> {
-    await tx
+  async markExpiredPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<boolean> {
+    const claimed = await tx
       .update(storageFiles)
       .set({ status: 'EXPIRED', updatedAt: now })
-      .where(and(eq(storageFiles.id, fileId), eq(storageFiles.status, 'PENDING')));
+      .where(and(eq(storageFiles.id, fileId), eq(storageFiles.status, 'PENDING'), lt(storageFiles.expiresAt, now)))
+      .returning({ id: storageFiles.id });
+    return claimed.length === 1;
   },
 
   async markPurgedPlatform(tx: PlatformTx, fileId: FileId, now: Date): Promise<void> {
     await tx
       .update(storageFiles)
       .set({ purgedAt: now, updatedAt: now })
-      .where(and(eq(storageFiles.id, fileId), eq(storageFiles.status, 'DELETED'), isNull(storageFiles.purgedAt)));
+      .where(and(eq(storageFiles.id, fileId), inArray(storageFiles.status, ['DELETED', 'EXPIRED']), isNull(storageFiles.purgedAt)));
   },
 };

@@ -104,16 +104,21 @@ export function createCreditHelpers(deps: CreditServiceDeps) {
   async function backfillRedisIfMissing(ctx: TenantContext): Promise<void> {
     await deps.lock.withLock(
       {
+        autoRenew: true,
         target: { scope: 'tenant', tenantId: ctx.tenantId, resource: 'credit:backfill' },
         ttlMs: 5_000,
         waitTimeoutMs: 3_000,
         traceId: ctx.traceId,
       },
-      async () => {
+      async (lease) => {
+        await lease.checkpoint('remote');
         if ((await deps.gate.getSnapshot(ctx.tenantId)) !== null) return;
+        await lease.checkpoint('remote');
         const { signedNet, version } = await deps.store.withTenantTx(ctx.tenantId, async (tx) => {
+          await lease.checkpoint('remote');
           const acc = await deps.store.findAccount(tx, ctx.tenantId);
           if (!acc) return { signedNet: 0, version: 0 };
+          await lease.checkpoint('remote');
           const activeBuckets = await deps.store.listActiveBuckets(tx, ctx.tenantId);
           return {
             signedNet: computeSignedNetAvailable({
@@ -125,7 +130,8 @@ export function createCreditHelpers(deps: CreditServiceDeps) {
             version: acc.version,
           };
         });
-        await deps.gate.seedIfAbsent(ctx.tenantId, signedNet, version, ttlSeconds);
+        await lease.checkpoint('remote');
+        await deps.gate.seedIfAbsent(ctx.tenantId, signedNet, version, ttlSeconds, lease.token);
       },
     );
   }

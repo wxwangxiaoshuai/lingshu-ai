@@ -58,9 +58,13 @@ export async function acquireKbIngestSlot(
 }
 
 /** 写库前确认版本锁仍持有；失权必须可重试，禁止把处理中文档打进不可恢复终态 */
-export async function assertKbIngestLease(lock: { checkpoint(mode: 'local' | 'remote'): Promise<void> }): Promise<void> {
+export async function assertKbIngestLease(lock: LeaseGuard, slot?: LeaseGuard): Promise<void> {
   try {
-    await lock.checkpoint('remote');
+    // 版本锁与并发名额相互独立，任一失效都不得继续付费调用或翻切索引。
+    await Promise.all([lock.checkpoint('remote'), slot?.checkpoint('remote')]);
+    if (lock.checkLocal() !== 'active' || (slot && slot.checkLocal() !== 'active')) {
+      throw AppError.conflict('知识库执行权待确认');
+    }
   } catch {
     throw AppError.of({
       code: 'RESOURCE_CONFLICT',

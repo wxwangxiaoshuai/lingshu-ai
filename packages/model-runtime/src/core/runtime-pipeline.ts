@@ -1,3 +1,4 @@
+import { LeaseError } from '@lingshu/shared';
 import {
   AppError,
   IdFactory,
@@ -313,7 +314,7 @@ export async function executeSyncWithGovernance<T>(
     ? AbortSignal.any([params.signal, totalTimeoutSignal])
     : totalTimeoutSignal;
 
-  await deps.rateLimiter.acquireOrThrow({
+  const lease = await deps.rateLimiter.acquireOrThrow({
     tenantId: params.ctx.tenantId,
     pool: plan.pool,
     invocationId,
@@ -344,6 +345,7 @@ export async function executeSyncWithGovernance<T>(
     let lastError: AppError | null = null;
 
     for (let idx = 0; idx < plan.candidates.length; idx++) {
+      await lease?.checkpoint('remote');
       const candidate = plan.candidates[idx]!;
       lastCandidate = candidate;
 
@@ -486,6 +488,7 @@ export async function executeSyncWithGovernance<T>(
           throw AppError.conflict('模型请求已派发，等待原调用结果');
         }
         if (deps.billingPort.bindModelDispatch) dispatchedHoldId = activeHold?.holdId ?? null;
+        await lease?.checkpoint('remote');
         const outcome = await params.executeAttempt(candidate, attemptSignal);
         producedOutputChars = outcome.outputChars;
         producedUsage = outcome.usage;
@@ -629,6 +632,7 @@ export async function executeSyncWithGovernance<T>(
           billingSummary,
         };
       } catch (err) {
+        if (err instanceof LeaseError) throw err;
         if (err instanceof StructuredOutputRepairError) {
           producedOutputChars = err.outputChars;
           producedUsage = err.accumulatedUsage;
@@ -669,7 +673,8 @@ export async function executeSyncWithGovernance<T>(
       retryable: true,
     });
   } finally {
-    await deps.rateLimiter.release(params.ctx.tenantId, plan.pool, invocationId);
+    if (lease) await lease.release();
+    else await deps.rateLimiter.release(params.ctx.tenantId, plan.pool, invocationId);
     if (finalStatus !== 'SUCCEEDED') {
       const holdIdBeforeCleanup = activeHold?.holdId ?? unresolvedHoldId;
       const pending = activeHold && activeHold.holdId === dispatchedHoldId && !producedUsage && deps.billingPort.markInterrupted

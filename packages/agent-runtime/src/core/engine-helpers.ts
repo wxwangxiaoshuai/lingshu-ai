@@ -188,21 +188,6 @@ export function startRunTimers(deps: {
           scope.abortWithReason(cancelReason);
           return;
         }
-        if (!deps.skipLockCheck) {
-          const renewed = await coordination.renewLockAndSlot({
-            tenantId: scope.tenantContext.tenantId,
-            sessionId: scope.sessionId,
-            runId: scope.runId,
-          });
-          if (!renewed) {
-            logger.warn(
-              { traceId: scope.tenantContext.traceId, tenantId: scope.tenantContext.tenantId, sessionId: scope.sessionId, runId: scope.runId },
-              'Watchdog 检测到会话写锁已易主，立即触发 LOCK_LOST 止损中止',
-            );
-            scope.abortWithReason('LOCK_LOST');
-            return;
-          }
-        }
       } catch (err) {
         logger.warn(
           { err, traceId: scope.tenantContext.traceId, tenantId: scope.tenantContext.tenantId, runId: scope.runId },

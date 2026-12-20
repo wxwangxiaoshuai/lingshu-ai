@@ -25,7 +25,8 @@ export interface NarrowPricingService {
 }
 
 export interface NarrowMeteringService {
-  bindModelDispatch(ctx: TenantContext, input: { holdId: HoldId; actionId: string }): Promise<boolean>;
+  releaseConfirmedFailure(ctx: TenantContext, holdId: HoldId, actionId: string, reason: string): Promise<{ status: string }>;
+  bindModelDispatch(ctx: TenantContext, input: { holdId: HoldId; actionId: string }, tx?: import('@lingshu/db').TenantTx): Promise<boolean>;
   markFeeUnknown(ctx: TenantContext, input: { holdId: HoldId; kind: 'model'; actionId: string }): Promise<boolean>;
 
   estimateAndHold(
@@ -83,9 +84,15 @@ export function createModelBillingAdapter(deps: {
   readonly calculateUsageMetering: CalculateUsageMeteringFn;
 }): ModelBillingPort {
   return {
-    bindModelDispatch: (ctx, input) => deps.meteringService.bindModelDispatch(ctx, {
+    async releaseConfirmedFailure(ctx, id, actionId, reason) {
+      const holdId = id as HoldId;
+      await deps.meteringService.markFeeUnknown(ctx, { holdId, actionId, kind: 'model' });
+      const result = await deps.meteringService.releaseConfirmedFailure(ctx, holdId, actionId, reason);
+      if (result.status !== 'RELEASED') throw new Error('明确拒绝的冻结尚未释放');
+    },
+    bindModelDispatch: (ctx, input, tx) => deps.meteringService.bindModelDispatch(ctx, {
       holdId: input.holdId as HoldId, actionId: input.actionId,
-    }),
+    }, tx),
 
     markInterrupted: (ctx, input) => deps.meteringService.markFeeUnknown(ctx, {
       holdId: input.holdId as HoldId, actionId: input.actionId, kind: 'model',

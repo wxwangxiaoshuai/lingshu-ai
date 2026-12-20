@@ -91,3 +91,21 @@ test('SDD 风险契约、项目 UI 定制与离线双审入口在同步后仍可
     assert.ok(read(path).length > 0, path);
   }
 });
+
+test('L1 阻断私有续期、丢弃失权及槽 Lua，公共组合准入与会话索引可用', () => {
+  const worker = 'apps/job-worker/src/handlers/dispatch.ts';
+  const lua = "const command = `redis.call('ZADD', pool, expiry, id)`";
+  for (const text of [lua, 'void lock.extend()', 'let h; h=lease; void h.extend()', 'const h=lease; void h.extend();', 'const h=lease; await h.extend();', 'await c.renewLockAndSlot({})', 'redis.zadd(slot, n, id)']) {
+    assert.ok(inspect(worker, text).some(item => item.message.startsWith('[L1]')));
+  }
+  assert.deepEqual(inspect('packages/redis/src/lease-script.ts', lua), []);
+  assert.deepEqual(inspect(worker, "await lease.checkpoint('remote')"), []);
+  assert.deepEqual(inspect('packages/model-runtime/src/infra/redis-rate-limiter.ts',
+    'return acquireModelSlot(redis, input, logger)'), []);
+});
+
+test('保留正常 schema.extend 和显式消费续期结果的调用', () => {
+  for (const code of ['const next = schema.extend({})', 'const h=lease; if (!await h.extend()) throw Error()']) {
+    assert.deepEqual(inspect('apps/api/src/demo.ts', code), []);
+  }
+});

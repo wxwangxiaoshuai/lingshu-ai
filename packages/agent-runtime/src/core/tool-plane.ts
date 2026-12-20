@@ -1,3 +1,4 @@
+import { LeaseError } from '@lingshu/shared';
 import {
   AppError,
   isConnectorFailure,
@@ -234,6 +235,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly decidedByRole: string;
     };
     readonly turnState?: Map<string, unknown>;
+    readonly checkQualification?: () => Promise<void>;
     readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
     readonly runSignal: AbortSignal;
     readonly startedAt: number;
@@ -296,17 +298,28 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       }
     }
 
+    let qualificationFailed = false;
+    const verify = async () => {
+      try {
+        await params.checkQualification?.();
+      } catch (error) {
+        qualificationFailed = true;
+        throw error;
+      }
+    };
     const timeoutMs = clampAgentToolTimeoutMs(spec.timeoutMs);
     const combinedSignal = AbortSignal.any([params.runSignal, AbortSignal.timeout(timeoutMs)]);
 
     try {
       // 先以冻结单领取一次外发权，再发请求。重复动作交回执路径处理。
       if (spec.connectorId && spec.isWriteExternal && deps.toolBillingGate?.claimWriteDispatch) {
+        await verify();
         if (!await deps.toolBillingGate.claimWriteDispatch(ctx, activeHoldId, idemScope)) {
           throw AppError.conflict('写工具已领取派发，等待核对原结果');
         }
       }
       // ⑨ 执行工具（透传可选第 4 参数 ToolExecuteContext）
+      await verify();
       const rawResult = await spec.execute(ctx, params.args, combinedSignal, {
         turnId: params.turnId,
         executionId: params.executionId,
@@ -357,6 +370,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         payloadForModel !== null &&
         (payloadForModel as { readonly ok?: unknown }).ok === false;
       if (businessRejected && activeHoldId && deps.toolBillingGate) {
+        await verify();
         if (spec.connectorId && spec.isWriteExternal && deps.toolBillingGate.claimWriteDispatch) {
           await deps.toolBillingGate.releaseConfirmedFailure?.(ctx, activeHoldId, idemScope, 'CONNECTOR_TOOL_FAILED');
         } else {
@@ -371,6 +385,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       // ⑩ 结算实扣 + 超长 Spill
       let chargedPoints = 0;
       if (!businessRejected && activeHoldId && deps.toolBillingGate) {
+        await verify();
         const settled = await deps.toolBillingGate.commitHold(ctx, {
           holdId: activeHoldId,
           idempotencyKey: commitIdemKey,
@@ -439,6 +454,8 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         ...(emittedA2uiCards && emittedA2uiCards.length > 0 ? { emittedA2uiCards } : {}),
       };
     } catch (err) {
+      if (qualificationFailed) throw err;
+      await verify();
       const runtimeAuthErr = extractRuntimeAuthError(err);
       const confirmedFailure = runtimeAuthErr || (err instanceof AppError && err.code === 'CONNECTOR_TOOL_FAILED');
       if (spec.connectorId && spec.isWriteExternal && activeHoldId && deps.toolBillingGate?.claimWriteDispatch) {
@@ -626,6 +643,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly turnToolCallCounts?: ReadonlyMap<string, number>;
       /** 当前 Turn 作用域可变状态容器 */
       readonly turnState?: Map<string, unknown>;
+      readonly checkQualification?: () => Promise<void>;
       readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
       readonly onDryRunIntercept?: (record: DryRunInterceptRecord) => void;
     }): Promise<ToolExecutionOutcome> {
@@ -855,12 +873,13 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           existingBillingHoldId: input.existingBillingHoldId,
           approvedHitlContext: input.approvedHitlContext,
           turnState: input.turnState,
+          checkQualification: input.checkQualification,
           onBeforeExecute: input.onBeforeExecute,
           runSignal: input.runSignal,
           startedAt,
         });
       } catch (err) {
-        if (isFatalDurableError(err)) throw err;
+        if (isFatalDurableError(err) || input.checkQualification && err instanceof LeaseError) throw err;
         if (err instanceof AppError) {
           if (err.code === 'CONNECTOR_TOOL_FAILED') {
             return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', err.message, false);
@@ -903,6 +922,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       readonly checkpointRef?: HitlCheckpointRef;
       readonly executionId?: AgentLedgerEntryId;
       readonly existingBillingHoldId?: HoldId;
+      readonly checkQualification?: () => Promise<void>;
       readonly onBeforeExecute?: (meta: ToolBeforeExecuteMeta) => Promise<void>;
     }): Promise<ToolExecutionOutcome> {
       const startedAt = Date.now();
@@ -969,12 +989,13 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           checkpointRef: input.checkpointRef,
           executionId: input.executionId,
           existingBillingHoldId: input.existingBillingHoldId,
+          checkQualification: input.checkQualification,
           onBeforeExecute: input.onBeforeExecute,
           runSignal: input.signal,
           startedAt,
         });
       } catch (err) {
-        if (isFatalDurableError(err)) throw err;
+        if (isFatalDurableError(err) || input.checkQualification && err instanceof LeaseError) throw err;
         const message = err instanceof Error ? err.message.slice(0, 200) : '审批后工具执行异常';
         return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', message, false);
       }

@@ -82,6 +82,7 @@ export interface DurableEventPayloadPatch {
 }
 
 export interface DurableMilestoneCommitInput {
+  readonly guard?: import('@lingshu/redis').LeaseGuard;
   readonly sessionId: SessionId;
   readonly threadId: AgentThreadId;
   readonly turnId: AgentTurnId;

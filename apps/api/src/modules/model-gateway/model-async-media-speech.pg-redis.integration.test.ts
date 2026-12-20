@@ -37,6 +37,7 @@ import {
   modelRoutingProfileRepository,
   tenantRepository,
   withPlatformAdminTransaction,
+  creditRepository,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
@@ -692,14 +693,73 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     }
   });
 
-  it('AC-03 + D2 方案 A：image_openai 明确 HTTP 503 在 Worker 切换备渠道成功，enqueue 失败后 reconcile 自愈', async () => {
+  it.each(['502', '503', 'lost', 'takeover'])('图片派发不确定时原尝试可查且不重发 %s', async scenario => {
+    let primary = 0;
+    let backup = 0;
+    const billing = createModelBillingAdapter({ pricingService, meteringService, calculateUsageMetering });
+    let key = '';
+    const { instance } = buildRuntime({
+      billingPort: {
+        ...billing,
+        async bindModelDispatch(ctx, input, tx) {
+          const ok = await billing.bindModelDispatch!(ctx, input, tx);
+          if (scenario === 'takeover' && input.actionId.endsWith(':2')) {
+            await redisHandle.client.set(key, 'replacement', 'PX', 30000);
+          }
+          return ok;
+        },
+      },
+      imageDriver: {
+        async generateSync() {
+          primary++;
+          throw Object.assign(new Error('upstream'), { statusCode: Number(scenario) || 429 });
+        },
+        async submitAsync() {
+          backup++;
+          throw new Error('receipt lost');
+        },
+        async pollAsync() { return { state: 'RUNNING' }; },
+      },
+    });
+    const { jobId } = await instance.client.media.submitImageJob(ctxAPro, {
+      target: { mode: 'profile', profileKey: imgProfileKey },
+      idempotencyKey: `uncertain_${scenario}_${suffix}`, prompt: '商品主图',
+    });
+    key = RedisKeys.system('lock', `model_async_poll:${jobId}`);
+    try {
+      await expect(instance.client.asyncOps.processPollTick(jobId)).rejects.toThrow();
+      const row = await withPlatformAdminTransaction(dbHandle.db, tx =>
+        modelAsyncJobRepository.findByIdPlatform(tx, jobId));
+      expect(row?.holdId).toBeTruthy();
+      expect(row?.dispatchState?.attempt).toBe(Number(scenario) ? 1 : 2);
+      if (scenario === 'takeover') expect(await redisHandle.client.get(key)).toBe('replacement');
+      await redisHandle.client.del(key);
+      await instance.client.asyncOps.processPollTick(jobId);
+      const recovered = await withPlatformAdminTransaction(dbHandle.db, tx =>
+        modelAsyncJobRepository.findByIdPlatform(tx, jobId));
+      expect(recovered).toMatchObject({ status: 'RUNNING', holdId: row?.holdId,
+        dispatchState: { phase: 'UNKNOWN', claimId: row?.dispatchState?.claimId } });
+      expect(primary).toBe(1);
+      expect(backup).toBe(scenario === 'lost' ? 1 : 0);
+    } finally {
+      await redisHandle.client.del(key);
+      // 模拟等待到期，让真实终态路径归还并发名额，不影响同租户后续测试。
+      await withPlatformAdminTransaction(dbHandle.db, tx =>
+        modelAsyncJobRepository.transitionStatusPlatform(tx, {
+          jobId, expectedStatuses: ['RUNNING'], nextStatus: 'RUNNING', patch: { expiresAt: new Date(0) },
+        }));
+      await instance.client.asyncOps.processPollTick(jobId);
+    }
+  });
+
+  it('AC-03 + D2 方案 A：image_openai 明确 HTTP 429 在 Worker 切换备渠道成功，enqueue 失败后 reconcile 自愈', async () => {
     let oaiCalls = 0;
     let bailianSubmits = 0;
     const imageDriver: ImageProtocolDriver = {
       async generateSync() {
         oaiCalls += 1;
-        const err = new Error('upstream 503') as Error & { statusCode: number };
-        err.statusCode = 503;
+        const err = new Error('upstream 429') as Error & { statusCode: number };
+        err.statusCode = 429;
         throw err;
       },
       async submitAsync() {
@@ -743,7 +803,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     expect(rec.reEnqueued).toBeGreaterThanOrEqual(1);
     expect(reEnqueued).toContain(handle.jobId);
 
-    // Worker 执行触发方案 A 容灾：image_openai 503 -> 切百炼异步提交并进入 RUNNING
+    // Worker 执行触发方案 A 容灾：image_openai 429 -> 切百炼异步提交并进入 RUNNING
     await instance.client.asyncOps.processPollTick(handle.jobId);
     const afterTick = await instance.client.media.getJob(ctxAPro, handle.jobId);
     expect(oaiCalls).toBe(1);
@@ -751,10 +811,10 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     expect(afterTick.modelKey).toBe(imgBailianModelKey);
     expect(afterTick.vendorTaskId).toBe(`vt_wan_${suffix}`);
 
-    await instance.client.asyncOps.releaseStuckHoldPlatform(handle.jobId, {
+    await expect(instance.client.asyncOps.releaseStuckHoldPlatform(handle.jobId, {
       userId: userA,
       traceId: IdFactory.trace(),
-    });
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
   });
 
   it('AC-05 + AC-08 + AC-09：短语音同步、COPY-04 超限拒绝、跨渠道音色保护与 realtime_voice 501', async () => {
@@ -847,7 +907,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     });
   });
 
-  it('AC-07：Webhook 哈希验证逻辑 & 超期作业 reconcile 置 TIMEOUT 并释放 Hold', async () => {
+  it('AC-07：Webhook 哈希验证逻辑 & 超期已受理作业 TIMEOUT 后保留冻结', async () => {
     const rawToken = 'secret-callback-token-0123456789abcdef';
     const expectedHash = createHash('sha256').update(rawToken).digest('hex');
     expect(expectedHash).toHaveLength(64);
@@ -869,7 +929,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       durationSeconds: 5,
     });
 
-    // 人为将 expiresAt 设为过去，执行 reconcile 应自动置 TIMEOUT 并释放 Hold
+    // 已受理作业超期只能结束等待，冻结保留至证据裁决
     await withPlatformAdminTransaction(dbHandle.db, (tx) =>
       modelAsyncJobRepository.transitionStatusPlatform(tx, {
         jobId: handle.jobId,
@@ -885,6 +945,98 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     const snap = await instance.client.media.getJob(ctxAPro, handle.jobId);
     expect(snap.status).toBe('TIMEOUT');
     expect(snap.errorCode).toBe('MODEL_ASYNC_JOB_TIMEOUT');
+    const timedOut = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, handle.jobId));
+    const holdClient = await dbHandle.pool.connect();
+    try {
+      await holdClient.query('BEGIN');
+      await holdClient.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
+      const hold = await holdClient.query(`SELECT status FROM credit_holds WHERE id = $1`, [timedOut?.holdId]);
+      expect(hold.rows[0]?.status).toBe('HELD');
+      await holdClient.query('COMMIT');
+    } finally {
+      holdClient.release();
+    }
+  });
+
+  it('940：崩溃残留 SENDING 只标未知并保留冻结，有回执则可补录受理', async () => {
+    const videoDriver: VideoProtocolDriver = {
+      async submitAsync() {
+        return { vendorTaskId: `vt_unk_${suffix}`, supportsWebhook: false };
+      },
+      async pollAsync() {
+        return { state: 'RUNNING' };
+      },
+    };
+    const { instance } = buildRuntime({ videoDriver });
+    const handle = await instance.client.media.submitVideoJob(ctxAPro, {
+      target: { mode: 'profile', profileKey: vidProfileKey },
+      idempotencyKey: `idem_unk_${suffix}`,
+      prompt: '未知派发恢复',
+      resolution: '720p',
+      durationSeconds: 5,
+    });
+    const submitted = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, handle.jobId));
+    expect(submitted?.holdId).toBeTruthy();
+    const staleAt = new Date(Date.now() - 3 * 60_000);
+    const platformQuery = async (sql: string, params: unknown[]) => {
+      const client = await dbHandle.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
+        const result = await client.query(sql, params);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    };
+    await platformQuery(
+      `UPDATE model_async_jobs
+          SET status = 'PENDING', vendor_task_id = NULL,
+              dispatch_state = jsonb_set(jsonb_set(dispatch_state, '{phase}', '"SENDING"'), '{receiptRef}', 'null'),
+              updated_at = $2
+        WHERE id = $1`,
+      [handle.jobId, staleAt],
+    );
+
+    await instance.client.asyncOps.reconcileStaleJobs(100);
+    const unknown = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, handle.jobId));
+    expect(unknown?.status).toBe('PENDING');
+    expect(unknown?.dispatchState?.phase).toBe('UNKNOWN');
+    const held = await platformQuery(`SELECT status FROM credit_holds WHERE id = $1`, [unknown?.holdId]);
+    expect(held.rows[0]?.status).toBe('HELD');
+
+    await platformQuery(
+      `UPDATE model_async_jobs
+          SET vendor_task_id = $2, dispatch_state = jsonb_set(dispatch_state, '{receiptRef}', to_jsonb($2::text)),
+              updated_at = $3
+        WHERE id = $1`,
+      [handle.jobId, `vt_unk_${suffix}`, staleAt],
+    );
+    await instance.client.asyncOps.processPollTick(handle.jobId);
+    const recovered = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, handle.jobId));
+    expect(['QUEUED', 'RUNNING']).toContain(recovered?.status);
+    expect(recovered?.dispatchState?.phase).toBe('ACCEPTED');
+    const stillHeld = await platformQuery(`SELECT status FROM credit_holds WHERE id = $1`, [recovered?.holdId]);
+    expect(stillHeld.rows[0]?.status).toBe('HELD');
+
+    await platformQuery(
+      `UPDATE model_async_jobs SET expires_at = $2 WHERE id = $1`,
+      [handle.jobId, new Date(Date.now() - 10_000)],
+    );
+    await instance.client.asyncOps.reconcileStaleJobs(100);
+    const timedOut = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+      modelAsyncJobRepository.findByIdPlatform(tx, handle.jobId));
+    expect(timedOut?.status).toBe('TIMEOUT');
+    const heldAfterTimeout = await platformQuery(`SELECT status FROM credit_holds WHERE id = $1`, [timedOut?.holdId]);
+    expect(heldAfterTimeout.rows[0]?.status).toBe('HELD');
   });
 
   it('CR-01：异步 TTS 省略 voiceId 时自动回退模型 defaultVoice，且终态严格按 cjk_double（汉字×2）结算', async () => {
@@ -1008,7 +1160,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
   it('CR-03 + CR-04：方案 A 备渠道失败同时释放新旧 Hold 无泄漏；已 SUCCEEDED 作业不被误放 Hold 且 speech.tts RUNNING 不被重入队', async () => {
     const baseBilling = createModelBillingAdapter({ pricingService, meteringService, calculateUsageMetering });
     const heldIds: string[] = [];
-    const releasedIds: string[] = [];
+
     const spyBilling: ModelBillingPort = {
       ...baseBilling,
       async estimateAndHold(ctx, input) {
@@ -1016,23 +1168,19 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
         heldIds.push(res.holdId);
         return res;
       },
-      async releaseHold(ctx, input) {
-        releasedIds.push(input.holdId);
-        return baseBilling.releaseHold(ctx, input);
-      },
     };
 
     const { instance } = buildRuntime({
       billingPort: spyBilling,
       imageDriver: {
         async generateSync() {
-          const err = new Error('primary 503') as Error & { statusCode: number };
-          err.statusCode = 503;
+          const err = new Error('primary 429') as Error & { statusCode: number };
+          err.statusCode = 429;
           throw err;
         },
         async submitAsync() {
-          const err = new Error('backup 503') as Error & { statusCode: number };
-          err.statusCode = 503;
+          const err = new Error('backup 429') as Error & { statusCode: number };
+          err.statusCode = 429;
           throw err;
         },
         async pollAsync() {
@@ -1051,8 +1199,11 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     expect(snap.status).toBe('FAILED');
     // 主 Hold + 备 Hold 共创建 2 笔，且 2 笔均已被释放
     expect(heldIds).toHaveLength(2);
-    for (const hid of heldIds) {
-      expect(releasedIds).toContain(hid);
+    for (const [index, hid] of heldIds.entries()) {
+      const row = await withTenantTransaction(dbHandle.db, tenantA, tx =>
+        creditRepository.findHoldById(tx, tenantA, hid as import('@lingshu/shared').HoldId));
+      expect(row).toMatchObject({ status: 'RELEASED',
+        meta: { pendingFee: { actionId: `${handle.jobId}:${index + 1}`, evidence: { actualPoints: 0 } } } });
     }
 
     // CR-04：speech.tts 进入 RUNNING 且 vendorTaskId=null 时，reconcile 严禁补队重跑
@@ -1078,10 +1229,10 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     );
     await ttsInst.client.asyncOps.reconcileStaleJobs(100);
     expect(ttsReEnqueued).not.toContain(ttsHandle.jobId);
-    await ttsInst.client.asyncOps.releaseStuckHoldPlatform(ttsHandle.jobId, {
+    await expect(ttsInst.client.asyncOps.releaseStuckHoldPlatform(ttsHandle.jobId, {
       userId: userA,
       traceId: IdFactory.trace(),
-    });
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
   });
 
   it('CR-05 AC-02：真实 Fastify Webhook 路由校验 token（伪造返 401、合法返 200 且仅高优入队查单不信体）', async () => {
@@ -1150,10 +1301,10 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       await app.close();
       await queues.close();
     }
-    await instance.client.asyncOps.releaseStuckHoldPlatform(handle.jobId, {
+    await expect(instance.client.asyncOps.releaseStuckHoldPlatform(handle.jobId, {
       userId: userA,
       traceId: IdFactory.trace(),
-    });
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
   });
 
   it('CR-05 AC-06 + CR-06：成品安全复检 block 自动隔离并置 MODEL_OUTPUT_BLOCKED；SSRF 私网 URL 立即阻断', async () => {
@@ -1284,10 +1435,10 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     const markedR = await instance.client.media.cancelJob(ctxAPro, runningVid.jobId);
     expect(markedR.cancelRequested).toBe(true);
     expect(markedR.status).toBe('QUEUED');
-    await instance.client.asyncOps.releaseStuckHoldPlatform(runningVid.jobId, {
+    await expect(instance.client.asyncOps.releaseStuckHoldPlatform(runningVid.jobId, {
       userId: userA,
       traceId: IdFactory.trace(),
-    });
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
 
     // 3. AC-08：TRIAL 租户 B 在 media_async 池并发上限为 1，第 2 条视频被 429 拦截，但同期 standard 实时池 ASR 畅通
     const trialVid1 = await instance.client.media.submitVideoJob(ctxB, {
@@ -1316,9 +1467,9 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
     });
     expect(syncAsr.text).toBe('实时池畅通');
 
-    await instance.client.asyncOps.releaseStuckHoldPlatform(trialVid1.jobId, {
+    await expect(instance.client.asyncOps.releaseStuckHoldPlatform(trialVid1.jobId, {
       userId: userB,
       traceId: IdFactory.trace(),
-    });
+    })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
   });
 });

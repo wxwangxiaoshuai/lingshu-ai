@@ -592,6 +592,8 @@ export function createAgentWaitDeadlineSweepJob(deps: AgentWaitDeadlineSweepDeps
       const lockHandle = await deps.lock.acquire({
         target: { scope: 'system', resource: 'agent_wait_deadline_sweep' },
         ttlMs: 55_000,
+        maxDurationMs: 900_000,
+        autoRenew: true,
         waitTimeoutMs: 0,
       });
       if (!lockHandle) {
@@ -608,6 +610,7 @@ export function createAgentWaitDeadlineSweepJob(deps: AgentWaitDeadlineSweepDeps
         let processed = 0;
         let failed = 0;
         for (const entry of overdue) {
+          await lockHandle.checkpoint('remote');
           try {
             await handleSingleOverdueEntry(deps, entry, now);
             processed += 1;
@@ -625,6 +628,7 @@ export function createAgentWaitDeadlineSweepJob(deps: AgentWaitDeadlineSweepDeps
           agentHandoffRepository.listExpiredHandoffsPlatform(tx, now, limit),
         );
         for (const h of expiredHandoffs) {
+          await lockHandle.checkpoint('remote');
           try {
             const result = await expireHandoff(deps.db, h, now, deps.onLeadHandoffExpiredInTx);
             if (!result) continue;

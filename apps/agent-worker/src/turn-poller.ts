@@ -1,3 +1,6 @@
+import { monitorTurn } from './turn-heartbeat.js';
+import { turnLease, guardDurableStore, commitAfterHeartbeat, requireDurableGuardActive } from '@lingshu/agent-runtime';
+import { LeaseError } from '@lingshu/shared';
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import {
@@ -214,8 +217,23 @@ export function createTurnPoller(deps: TurnPollerDeps) {
       ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
     };
 
-    let renewTimer: NodeJS.Timeout | null = null;
-    let slotAcquired = false;
+    let heartbeat: ReturnType<typeof monitorTurn> | undefined;
+    // 事务外先做远程双验；持行锁后只核本地资格，禁止在事务内等待网络恢复。
+    const fenced = async <T>(fn: (tx: TenantTx) => Promise<T>) => {
+      const slot = slotAcquired;
+      const beat = heartbeat;
+      if (!slot || !beat) throw new LeaseError('LEASE_LOST');
+      return commitAfterHeartbeat(beat.guard, () => withTenantTransaction(deps.db, tenantId, async tx => {
+        const ok = await agentTurnRepository.assertFencingToken(tx, tenantId, { turnId, fencingToken, workerId });
+        if (!ok) throw new LeaseError('LEASE_LOST');
+        requireDurableGuardActive(beat.guard);
+        const result = await fn(tx);
+        requireDurableGuardActive(beat.guard);
+        if (abortCtrl.signal.reason === 'LOCK_LOST') throw new LeaseError('LEASE_LOST');
+        return result;
+      }));
+    };
+    let slotAcquired: Awaited<ReturnType<typeof deps.coordinator.acquireConcurrencySlot>> = null;
     const ctrlCh = RedisKeys.agentTurnControlChannel(tenantId, turnId);
     const onControlMsg = (channel: string, msg: string) => {
       if (channel !== ctrlCh) return;
@@ -239,6 +257,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         tenantId,
         runId,
         limit: concLimit,
+        maxDurationMs: policy.maxRunDurationMs + 30_000,
         leaseMs: deps.env.AGENT_WORKER_LEASE_TTL_MS,
       });
       if (!slotAcquired) {
@@ -256,8 +275,22 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         return;
       }
 
+      if (!turn.leaseExpiresAt) throw new LeaseError('LEASE_LOST');
+      heartbeat = monitorTurn(slotAcquired, turn.leaseExpiresAt, deps.env.AGENT_WORKER_LEASE_TTL_MS,
+        deps.env.AGENT_WORKER_LEASE_RENEW_MS, () => withTenantTransaction(deps.db, tenantId, tx =>
+          agentTurnRepository.renewTurnLease(tx, tenantId, {
+            turnId, workerId, fencingToken, leaseTtlMs: deps.env.AGENT_WORKER_LEASE_TTL_MS,
+          }),
+        ), abortCtrl);
+      const guard = turnLease(deps.db, tenantId, turnId, fencingToken, workerId, heartbeat.guard, abortCtrl.signal);
+      const durableStore = guardDurableStore(deps.durableStore, guard);
+      const checkLease = async () => {
+        await guard.checkpoint('remote');
+        if (abortCtrl.signal.reason === 'LOCK_LOST') throw new LeaseError('LEASE_LOST');
+      };
+      await checkLease();
       // 1. 租户事务内加载 Session/Thread、登记新 Run（P1-2 唯一键 turnId:fencing:N）
-      const meta = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const meta = await fenced(async (tx) => {
         const [session, thread] = await Promise.all([
           agentSessionRepository.findById(tx, tenantId, sessionId),
           agentThreadRepository.findById(tx, tenantId, threadId),
@@ -293,39 +326,6 @@ export function createTurnPoller(deps: TurnPollerDeps) {
       });
       await notifyCommitted(tenantId, sessionId, meta.runningSeq);
 
-      // 2. 启动 10s 租约心跳续租；任一续租失败立即自杀防脑裂
-      renewTimer = setInterval(() => {
-        void withTenantTransaction(deps.db, tenantId, (tx) =>
-          agentTurnRepository.renewTurnLease(tx, tenantId, {
-            turnId,
-            workerId,
-            fencingToken,
-            leaseTtlMs: deps.env.AGENT_WORKER_LEASE_TTL_MS,
-          }),
-        )
-          .then((ok) => {
-            if (!ok && !abortCtrl.signal.aborted) {
-              deps.logger.warn(
-                { tenantId, turnId, runId, fencingToken, workerId },
-                'Turn 租约续租失配（已被其他实例接管），立即中止执行',
-              );
-              abortCtrl.abort('LOCK_LOST');
-            } else if (ok) {
-              void deps.coordinator
-                .renewLockAndSlot({
-                  tenantId,
-                  sessionId,
-                  runId,
-                  leaseMs: deps.env.AGENT_WORKER_LEASE_TTL_MS,
-                })
-                .catch(() => {});
-            }
-          })
-          .catch((err) => {
-            deps.logger.warn({ err, tenantId, turnId, runId }, 'Turn 租约心跳续租异常');
-          });
-      }, deps.env.AGENT_WORKER_LEASE_RENEW_MS);
-
       deps.pubsub.on('message', onControlMsg);
       await deps.pubsub.subscribe(ctrlCh).catch(() => {});
 
@@ -340,12 +340,13 @@ export function createTurnPoller(deps: TurnPollerDeps) {
 
       if (needsRecovery) {
         recoveredOutcome = await runDeterministicTurnRecovery({
+          leaseGuard: guard,
           ctx,
           turn,
           runId,
           agentCode: meta.agentCode,
           fencingToken,
-          durableStore: deps.durableStore,
+          durableStore,
           llmRecovery: deps.llmRecovery,
           toolPlane: deps.toolPlane,
           capabilityProvider: deps.capabilityProvider,
@@ -364,7 +365,8 @@ export function createTurnPoller(deps: TurnPollerDeps) {
                 : nextStatus === 'COMPLETED'
                   ? 'COMPLETED'
                   : 'HITL_SUSPENDED';
-          const recoverSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+          await checkLease();
+          const recoverSeq = await fenced(async (tx) => {
             await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
               turnId,
               fencingToken,
@@ -403,6 +405,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
       // 4. 执行 AgentRuntimeEngine（透传 DurableCommitPort、fencingToken 与恢复态）
       const { userText, fileIds } = extractTurnContentAndFiles(turn.inputSegmentsJson ?? []);
 
+      await checkLease();
       const res = await deps.executor.executeRun({
         ...(deps.delegation && deps.handoff && meta.thread ? {
           collaboration: {
@@ -417,7 +420,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         fencingToken,
         retryCount: Number(turn.retryCount),
         isTakeover,
-        durableStore: deps.durableStore,
+        durableStore,
         llmRecovery: deps.llmRecovery,
         preRecoveredOutcome: recoveredOutcome,
         runId,
@@ -433,11 +436,13 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         policy,
         publishToStream: true,
         skipLockCheck: true,
+        leaseGuard: guard,
         externalAbortSignal: abortCtrl.signal,
       });
 
       const targetTurnStatus = mapRunEndToTurnStatus(res.status, res.turnEndReason);
-      const finishOutcome = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      await checkLease();
+      const finishOutcome = await fenced(async (tx) => {
         await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
           turnId,
           fencingToken,
@@ -579,8 +584,10 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         void triggerDrain();
       }
     } catch (err) {
+      if (!slotAcquired || err instanceof LeaseError || abortCtrl.signal.reason === 'LOCK_LOST') return;
+      await slotAcquired.checkpoint('remote');
       deps.logger.error({ err, tenantId, turnId, runId, fencingToken }, 'Turn 执行出现未捕获异常');
-      const failSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const failSeq = await fenced(async (tx) => {
         await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
           turnId,
           fencingToken,
@@ -637,11 +644,11 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         void deps.otelTracer.flush();
       }
     } finally {
-      if (renewTimer) clearInterval(renewTimer);
+      heartbeat?.close();
       deps.pubsub.off('message', onControlMsg);
       await deps.pubsub.unsubscribe(ctrlCh).catch(() => {});
       if (slotAcquired) {
-        await deps.coordinator.releaseConcurrencySlot(tenantId, runId).catch(() => {});
+        await slotAcquired.release();
       }
       // 本 Turn 完成后立即尝试拉取同 Thread 下一个排队 Turn
       if (running) void triggerDrain();

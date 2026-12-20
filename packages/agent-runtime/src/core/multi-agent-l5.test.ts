@@ -454,7 +454,6 @@ describe('L5 Multi-Agent core primitives (T3)', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: makeNoopSink,
@@ -545,7 +544,6 @@ describe('L5 Multi-Agent core primitives (T3)', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: makeNoopSink,

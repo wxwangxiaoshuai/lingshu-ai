@@ -95,7 +95,6 @@ describe('Feature 953 Runtime Harness 与协同闭环单测', () => {
       attachmentResolver: { async resolve() { return { userImages: [], documentAttachments: [] }; } },
       coordination: {
         async isCancelled() { return false; },
-        async renewLockAndSlot() { return true; },
       },
       metricsRecorder: { async completeRun() {} },
       createStreamSink: makeNoopSink,

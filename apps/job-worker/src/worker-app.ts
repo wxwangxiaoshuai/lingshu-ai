@@ -530,11 +530,6 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           limit,
           leaseMs: ttlMs,
         }),
-      release: (tenantId, runSlotId) =>
-        agentCoordinator.releaseConcurrencySlot(
-          tenantId,
-          runSlotId as import('@lingshu/shared').AgentRunId,
-        ),
     },
     customRoutineTurnDispatch: createPgCustomRoutineTurnDispatchAdapter({
       db: dbPool.db,

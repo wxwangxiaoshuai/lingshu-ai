@@ -203,6 +203,7 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
     const stepToolCalls: CoreToolCall[] = [];
 
     try {
+      await input.leaseGuard?.checkpoint('remote');
       const stream = deps.llmPort.stream(scope.tenantContext, {
         profileKey: pluginCtx.modelProfileKey,
         idempotencyKey: llmIdempotencyKey,
@@ -227,6 +228,7 @@ export async function executeAgentStepLoop(deps: RunStepLoopDeps): Promise<{
       });
 
       for await (const chunk of stream) {
+        if (input.leaseGuard?.checkLocal() === 'paused') await input.leaseGuard.checkpoint('local');
         if (chunk.type === 'reasoning-delta') {
           // 仅在归一化后禁用深度思考时丢弃；修复 thinkingPolicy=always_on 丢弃思考流问题
           if (!pluginCtx.effectiveEnableThinking) continue;

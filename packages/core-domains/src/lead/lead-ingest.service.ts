@@ -145,9 +145,10 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
       externalAccountId: extAccountId,
     });
 
-    const executeTx = async () =>
+    const executeTx = async (lease?: import('@lingshu/redis').LeaseGuard) =>
       withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         // 1. 幂等键检查（防重放产生双触点）
+        await lease?.checkpoint('remote');
         const existingTp = await leadRepository.findTouchpointByIdempotencyKey(
           tx,
           ctx.tenantId,
@@ -230,6 +231,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
 
         if (!existingLead) {
           const leadId = IdFactory.lead();
+          await lease?.checkpoint('remote');
           await leadRepository.create(tx, ctx.tenantId, {
             id: leadId,
             storeId,
@@ -380,6 +382,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
             {
               target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `lead:dedup:${dedupKey}` },
               ttlMs: 5_000,
+              autoRenew: true,
               waitTimeoutMs: 3_000,
               retryIntervalMs: 60,
               traceId: ctx.traceId,

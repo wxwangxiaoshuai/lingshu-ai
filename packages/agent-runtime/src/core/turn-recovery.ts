@@ -82,6 +82,7 @@ export interface TurnRecoveryDeps {
     packCode: SystemCapabilityPackCode,
     toolName: string,
   ) => Promise<ToolSpec | null>;
+  readonly leaseGuard?: Pick<import('@lingshu/redis').LeaseGuard, 'checkpoint'>;
   readonly signal: AbortSignal;
   readonly dryRun?: boolean;
   readonly isHeadless?: boolean;
@@ -226,6 +227,7 @@ async function recoverDispatchedToolCall(
     }
     if (policy === 'VERIFY_BEFORE_RETRY') {
       await ensureDynamicToolLoaded(deps, entry.toolName ?? '', entry.evidenceRefsJson, recoveredDynamicTools);
+      await deps.leaseGuard?.checkpoint('remote');
       const verifyRes = await toolPlane.verifyExecution(ctx, {
         toolName: entry.toolName ?? '',
         executionId: entryId,
@@ -236,6 +238,7 @@ async function recoverDispatchedToolCall(
       });
       if (verifyRes.status === 'COMPLETED') {
         if (entry.billingHoldId) {
+          await deps.leaseGuard?.checkpoint('remote');
           await toolPlane.commitExistingHold(ctx, {
             holdId: entry.billingHoldId,
             idempotencyKey: `tool_commit:${entry.id}`,
@@ -280,6 +283,7 @@ async function recoverDispatchedToolCall(
 
   // L1 / L2 / L3(NOT_FOUND) / 人工 RETRY 放行：预加载动态工具，沿用原 executionId 与 billingHoldId
   await ensureDynamicToolLoaded(deps, entry.toolName ?? '', entry.evidenceRefsJson, recoveredDynamicTools);
+  await deps.leaseGuard?.checkpoint('remote');
   const outcome = await toolPlane.executeTool({
     ctx,
     sessionId,
@@ -290,6 +294,7 @@ async function recoverDispatchedToolCall(
     toolName: entry.toolName ?? '',
     rawArgs: entry.inputJson ?? {},
     runSignal: deps.signal,
+    checkQualification: async () => { await deps.leaseGuard?.checkpoint('remote'); },
     dryRun: deps.dryRun,
     isHeadless: deps.isHeadless,
     remainingRunCredits: deps.remainingRunCredits,
@@ -465,6 +470,7 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
           const staleHoldId = entry.billingHoldId ?? lookup.unsettledHoldId ?? null;
           const wasDispatched = Boolean(staleHoldId) || lookup.dispatched === true;
           if (staleHoldId && llmRecovery.markStaleHoldUnknown) {
+            await deps.leaseGuard?.checkpoint('remote');
             await llmRecovery.markStaleHoldUnknown(ctx, staleHoldId, 'LLM_STEP_CRASH_RECOVERY');
           }
           // P0-2 / BR-23：已派发且未完整结束的模型步骤不得写回可重放 FAILED，必须保留原动作并挂起待核
