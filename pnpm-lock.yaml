@@ -335,6 +335,9 @@ importers:
 
   packages/compliance:
     dependencies:
+      '@lingshu/redis':
+        specifier: workspace:*
+        version: link:../redis
       '@lingshu/shared':
         specifier: workspace:*
         version: link:../shared

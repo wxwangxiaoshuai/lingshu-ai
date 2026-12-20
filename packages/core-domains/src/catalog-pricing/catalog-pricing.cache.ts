@@ -1,7 +1,10 @@
-import type { RedisHandle } from '@lingshu/redis';
+import { withRedisTimeout, type RedisHandle } from '@lingshu/redis';
 import {
+  DEFAULT_CACHE_POLICIES,
   RedisKeys,
+  assertValidCacheLifecyclePolicy,
   removeOrgPlanLimits,
+  type CacheLifecycleStats,
   type CatalogSkuEntity,
   type Logger,
   type PricingMeterEntity,
@@ -28,39 +31,87 @@ function hydrateMeter(raw: PricingMeterEntity): PricingMeterEntity {
   };
 }
 
+export interface RedisCatalogPricingCacheOptions {
+  readonly redisTimeoutMs?: number;
+}
+
 /**
- * 985 平台级 Redis Cache-Aside 热缓存适配器：
+ * 985 / 936 平台级 BILLING 敏感度 Redis Cache-Aside 热缓存适配器：
+ * - 强制声明 DEFAULT_CACHE_POLICIES.BILLING（maxEntries=0、maxStaleMs=0），严禁任何进程内陈旧计价兜底；
  * - 统一前缀 ls:sys:catalog:* / ls:sys:pricing:*，TTL 300s 兜底；
- * - 写操作在 PG 事务提交后调用 invalidate* 主动删除；Redis 异常仅记 warn 日志，绝不阻断或回滚 PG 事务。
+ * - 全部 Redis 读/写/删操作包裹 withRedisTimeout（默认 500ms），超时直接回源 PG 防阻塞下单与扣费链路；
+ * - 写操作在 PG 事务提交后调用 invalidate* 主动删除；删除失败记录结构化 error 日志与 invalidationFailures 计数，绝不回滚已提交 PG 事务。
  */
 export function createRedisCatalogPricingCache(
   redis: RedisHandle['client'],
   logger: Logger,
+  opts?: RedisCatalogPricingCacheOptions,
 ): CatalogPricingCachePort {
+  const policy = {
+    ...DEFAULT_CACHE_POLICIES.BILLING,
+    ...(opts?.redisTimeoutMs !== undefined ? { redisTimeoutMs: opts.redisTimeoutMs } : {}),
+  };
+  assertValidCacheLifecyclePolicy(policy);
+
+  const counters = {
+    hits: 0,
+    misses: 0,
+    forcedRefreshes: 0,
+    invalidationFailures: 0,
+  };
+
   async function getJson<T>(key: string): Promise<T | null> {
     try {
-      const raw = await redis.get(key);
-      return raw ? (JSON.parse(raw) as T) : null;
+      const raw = await withRedisTimeout(
+        redis.get(key),
+        policy.redisTimeoutMs,
+        'catalog-pricing:get',
+      );
+      if (!raw) {
+        counters.misses++;
+        return null;
+      }
+      counters.hits++;
+      return JSON.parse(raw) as T;
     } catch (err) {
-      logger.warn({ err, key }, '读取平台目录/计价 Redis 缓存失败，自动回源 PG');
+      counters.forcedRefreshes++;
+      logger.warn(
+        { err, key, cacheName: policy.name, sensitivity: policy.sensitivity },
+        '读取平台目录/计价 Redis 缓存失败或超时，自动回源 PG（零进程内陈旧兜底）',
+      );
       return null;
     }
   }
 
   async function setJson(key: string, value: unknown): Promise<void> {
     try {
-      await redis.set(key, JSON.stringify(value), 'EX', CATALOG_PRICING_CACHE_TTL_SECONDS);
+      await withRedisTimeout(
+        redis.set(key, JSON.stringify(value), 'EX', CATALOG_PRICING_CACHE_TTL_SECONDS),
+        policy.redisTimeoutMs,
+        'catalog-pricing:set',
+      );
     } catch (err) {
-      logger.warn({ err, key }, '回填平台目录/计价 Redis 缓存失败，忽略并继续');
+      logger.warn(
+        { err, key, cacheName: policy.name, sensitivity: policy.sensitivity },
+        '回填平台目录/计价 Redis 缓存失败或超时，忽略并继续',
+      );
     }
   }
 
   async function delKeys(keys: readonly string[]): Promise<void> {
     if (keys.length === 0) return;
     try {
-      await redis.del(...keys);
+      await withRedisTimeout(
+        redis.del(...keys),
+        policy.redisTimeoutMs,
+        'catalog-pricing:del',
+      );
     } catch (err) {
-      logger.warn({ err, keys }, '主动失效平台目录/计价 Redis 缓存失败，依赖 5 分钟 TTL 自动收敛');
+      counters.invalidationFailures++;
+      logger.error(
+        { err, keys, cacheName: policy.name, sensitivity: policy.sensitivity },
+        '主动失效平台目录/计价 Redis 缓存失败或超时，依赖 5 分钟 TTL 收敛（需关注告警）',
+      );
     }
   }
 
@@ -89,5 +140,21 @@ export function createRedisCatalogPricingCache(
     setActiveMeters: (list) => setJson(RedisKeys.pricingActiveList(), list),
     invalidateMeter: (meterKey) =>
       delKeys([RedisKeys.pricingMeter(meterKey), RedisKeys.pricingActiveList()]),
+
+    getStats(): CacheLifecycleStats {
+      return {
+        name: policy.name,
+        sensitivity: policy.sensitivity,
+        currentSize: 0,
+        maxEntries: 0,
+        hits: counters.hits,
+        misses: counters.misses,
+        evictions: 0,
+        staleHits: 0,
+        forcedRefreshes: counters.forcedRefreshes,
+        failClosedCount: 0,
+        invalidationFailures: counters.invalidationFailures,
+      };
+    },
   };
 }

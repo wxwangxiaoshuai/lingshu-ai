@@ -535,6 +535,38 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         'Agent Run 执行发生未预期异常',
       );
       const appErr = err instanceof AppError ? err : AppError.internal(err);
+
+      // 936 P0-1：BUFFER_BEFORE_SEND 模式下若合规校验不可用或异常中断，必须清空已落盘草稿原文防泄漏
+      if (policy.outputComplianceMode === 'BUFFER_BEFORE_SEND') {
+        finalPlainText = '';
+        const assistantSeqs = counters.assistantEventSeqs ?? [];
+        if (
+          input.durableStore &&
+          input.threadId &&
+          input.turnId &&
+          input.fencingToken !== undefined &&
+          !scope.isLockLost() &&
+          assistantSeqs.length > 0
+        ) {
+          await input.durableStore
+            .commitMilestone(input.ctx, {
+              sessionId: input.sessionId,
+              threadId: input.threadId,
+              turnId: input.turnId,
+              runId: input.runId,
+              fencingToken: input.fencingToken,
+              events: [],
+              eventPayloadPatches: assistantSeqs.map((seq) => ({ seq, patch: { text: '' } })),
+              ledgerMutations: [],
+            })
+            .catch((patchErr: unknown) => {
+              deps.logger.error(
+                { err: patchErr, traceId: input.ctx.traceId, tenantId: input.ctx.tenantId, turnId: input.turnId },
+                '异常兜底清空 BUFFER_BEFORE_SEND 草稿原文失败（不掩盖原始异常）',
+              );
+            });
+        }
+      }
       const isMaterializeBusinessErr =
         appErr.code === 'MEDIA_DURATION_EXCEEDED' ||
         appErr.code === 'ATTACHMENT_MATERIALIZE_FAILED' ||

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
+import { inspectCacheLifecycle } from './cache-rules.mjs';
 
 const rules = {
   L1: '租约续期和槽写入必须走共享租约，禁止私有实现或丢弃失权结果',
@@ -24,6 +25,7 @@ const rules = {
   B2: '确认金额或积分运算满足整数精度约束',
   B3: '禁止计费报价与套餐策略硬编码兜底或重复定义 loadPlanAgentPolicy',
   E1: '外部恢复边界违规：本地/DISPATCH未知异常不得计上游熔断，自动化路径不得放宽UNKNOWN释冻守卫或裸调releaseHold',
+  C3: '缓存生命周期违规：禁止 BILLING/AUTH 配置非零 maxStaleMs/maxEntries，禁止生产缓存模块绕过公共引擎使用无界 Map 缓存',
   Q1: '核实队列幂等键的租户、任务作用域及重放语义',
 };
 
@@ -263,6 +265,14 @@ export function inspect(file, content) {
     ts.forEachChild(node, visit);
   }
   visit(source);
+  inspectCacheLifecycle(file, source, (code, detail, targetNode) => {
+    const line = source.getLineAndCharacterOfPosition(targetNode.getStart()).line + 1;
+    issues.push({
+      key: [file, code, detail, detail].join('|'),
+      line,
+      message: '[' + code + '] ' + file + ':' + line + ' ' + rules[code],
+    });
+  });
   inspectIdentityFile(file, content, (code, identity, line) => {
     issues.push({
       key: [file, code, identity, identity].join('|'),

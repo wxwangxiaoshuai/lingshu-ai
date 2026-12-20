@@ -81,6 +81,7 @@ export type ErrorCode =
   | 'SUBSCRIPTION_DOWNGRADE_NOT_ALLOWED'
   | 'SUBSCRIPTION_REFUND_BLOCKED'
   | 'COMPLIANCE_BLOCKED'
+  | 'COMPLIANCE_UNAVAILABLE'
   | 'COMPLIANCE_DICT_NOT_FOUND'
   | 'COMPLIANCE_WORD_NOT_FOUND'
   | 'COMPLIANCE_WHITELIST_NOT_ALLOWED'
@@ -388,6 +389,17 @@ export class AppError extends Error {
       httpStatus: 422,
       message,
       action: 'REWRITE_COMPLIANCE',
+      detail,
+    });
+  }
+
+  /** 合规校验依赖不可用时的 fail-closed 异常（绝不静默放行） */
+  static complianceUnavailable(message = '合规校验服务暂不可用，请稍后重试', detail?: unknown): AppError {
+    return new AppError({
+      code: 'COMPLIANCE_UNAVAILABLE',
+      httpStatus: 503,
+      message,
+      retryable: true,
       detail,
     });
   }

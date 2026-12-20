@@ -1,10 +1,17 @@
 import type { Redis } from 'ioredis';
 import {
+  DEFAULT_CACHE_POLICIES,
   RedisKeys,
   createLogger,
+  type CacheLifecycleStats,
   type ModelProviderId,
   type ModelType,
 } from '@lingshu/shared';
+import {
+  DEGRADED_REFRESH_VERSION,
+  createManagedVersionedCache,
+  withRedisTimeout,
+} from '@lingshu/redis';
 import {
   modelAssetRepository,
   modelProviderRepository,
@@ -30,30 +37,37 @@ export interface ModelRuntimeSnapshot {
 export interface ModelConfigCache {
   getSnapshot(): Promise<ModelRuntimeSnapshot>;
   invalidateAllInstances(): Promise<void>;
+  getStats?(): CacheLifecycleStats;
+}
+
+function compareNumericVersion(a: string, b: string): number {
+  const na = Number(a);
+  const nb = Number(b);
+  if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  return a === b ? 0 : 1;
 }
 
 /**
- * PG + Redis config_ver 驱动的进程内短 TTL 只读热缓存（默认 5 秒），
- * Redis 异常时自动降级直查 PG，保障配置 ≤ 5s 全实例热生效且零业务状态驻留。
+ * PG + Redis config_ver 驱动的进程内短 TTL 只读热缓存（936 P08 收口）
+ * - 统一托管至 @lingshu/redis 的 createManagedVersionedCache（PLATFORM_CONFIG 策略：maxEntries=1, maxStaleMs=0）；
+ * - Redis 读/写均受 500ms 超时保护，异常时单飞直查 PG 刷新且产出唯一 degraded 版本号供下游区分；
+ * - invalidateAllInstances() 先同步清空本机并将任何在途加载标为 stale，彻底消除旧结果晚到覆写竞态。
  */
 export function createModelConfigCache(deps: {
   readonly db: LingShuDb;
   readonly redis: Redis;
   readonly credentialSecret: string;
   readonly l1TtlMs?: number;
+  readonly redisTimeoutMs?: number;
+  readonly now?: () => number;
 }): ModelConfigCache {
-  const ttlMs = deps.l1TtlMs ?? 5_000;
-  let cached: ModelRuntimeSnapshot | null = null;
-  let inFlight: Promise<ModelRuntimeSnapshot> | null = null;
-
-  async function readRemoteVersion(): Promise<string> {
-    try {
-      return (await deps.redis.get(RedisKeys.modelRuntimeConfigVersion())) ?? '0';
-    } catch (err) {
-      logger.warn({ err }, '读取配置版本号失败，将直查 PG 刷新快照');
-      return `fallback_${Date.now()}`;
-    }
-  }
+  const now = deps.now ?? (() => Date.now());
+  const policy = {
+    ...DEFAULT_CACHE_POLICIES.PLATFORM_CONFIG,
+    idleTtlMs: deps.l1TtlMs ?? DEFAULT_CACHE_POLICIES.PLATFORM_CONFIG.idleTtlMs,
+    redisTimeoutMs: deps.redisTimeoutMs ?? DEFAULT_CACHE_POLICIES.PLATFORM_CONFIG.redisTimeoutMs,
+  };
+  let degradedSeq = 0;
 
   async function loadFromDb(version: string): Promise<ModelRuntimeSnapshot> {
     const [providers, assets, profiles] = await withPlatformAdminTransaction(deps.db, async (tx) => {
@@ -110,42 +124,50 @@ export function createModelConfigCache(deps: {
       if (pr.status === 'ACTIVE') profilesByKey.set(pr.profileKey, pr);
     }
 
+    // Redis 异常降级期使用单调唯一版本标识，保证下游能力自省微缓存与 policyFingerprint 具备区分度
+    const effectiveVersion =
+      version === DEGRADED_REFRESH_VERSION ? `degraded:${now()}:${++degradedSeq}` : version;
+
     return {
       providersById,
       assetsByKey,
       profilesByKey,
-      version,
-      loadedAtMs: Date.now(),
+      version: effectiveVersion,
+      loadedAtMs: now(),
     };
   }
 
+  const cache = createManagedVersionedCache<string, ModelRuntimeSnapshot>({
+    policy,
+    logger,
+    now,
+    keyOf: () => 'global',
+    compareVersion: compareNumericVersion,
+    readVersion: async () => (await deps.redis.get(RedisKeys.modelRuntimeConfigVersion())) ?? '0',
+    load: async (_key, version) => loadFromDb(version),
+  });
+
   return {
-    async getSnapshot(): Promise<ModelRuntimeSnapshot> {
-      const now = Date.now();
-      const remoteVer = await readRemoteVersion();
-      if (cached && cached.version === remoteVer && now - cached.loadedAtMs < ttlMs) {
-        return cached;
-      }
-      if (!inFlight) {
-        inFlight = loadFromDb(remoteVer)
-          .then((snap) => {
-            cached = snap;
-            return snap;
-          })
-          .finally(() => {
-            inFlight = null;
-          });
-      }
-      return inFlight;
-    },
+    getSnapshot: () => cache.get('global'),
 
     async invalidateAllInstances(): Promise<void> {
-      cached = null;
+      // 先同步清本机并标废在途加载，防止旧结果晚到覆写
+      cache.clear();
       try {
-        await deps.redis.incr(RedisKeys.modelRuntimeConfigVersion());
+        await withRedisTimeout(
+          deps.redis.incr(RedisKeys.modelRuntimeConfigVersion()),
+          policy.redisTimeoutMs,
+          'model-runtime:invalidateConfig',
+        );
       } catch (err) {
-        logger.warn({ err }, '递增全局配置版本号失败');
+        cache.recordInvalidationFailure();
+        logger.error(
+          { err, cacheName: policy.name, sensitivity: policy.sensitivity },
+          '递增模型运行时全局配置版本号失败（本机缓存已清空）',
+        );
       }
     },
+
+    getStats: () => cache.getStats(),
   };
 }

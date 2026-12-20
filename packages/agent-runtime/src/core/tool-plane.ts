@@ -884,6 +884,9 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
           if (err.code === 'CONNECTOR_TOOL_FAILED') {
             return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', err.message, false);
           }
+          if (err.code === 'COMPLIANCE_UNAVAILABLE') {
+            return failOutcome(startedAt, err.code, err.message, err.retryable);
+          }
           if (err.httpStatus === 403 || err.httpStatus === 404 || err.httpStatus === 409 || err.httpStatus === 422) {
             return failOutcome(startedAt, err.code, err.message, false);
           }
@@ -996,6 +999,9 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
         });
       } catch (err) {
         if (isFatalDurableError(err) || input.checkQualification && err instanceof LeaseError) throw err;
+        if (err instanceof AppError && err.code === 'COMPLIANCE_UNAVAILABLE') {
+          return failOutcome(startedAt, err.code, err.message, err.retryable);
+        }
         const message = err instanceof Error ? err.message.slice(0, 200) : '审批后工具执行异常';
         return failOutcome(startedAt, 'TOOL_EXECUTION_FAILED', message, false);
       }

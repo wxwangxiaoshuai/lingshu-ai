@@ -184,3 +184,86 @@ test('E1 rejects local error circuit failure, direct releaseHold, and missing ph
     [],
   );
 });
+
+test('C3 拦截 BILLING/AUTH 非零覆写（含别名/下标/Object.assign/as const/简写）及多种持久 Map 写法，放行嵌套局部 Map', () => {
+  const hasC3 = (file, code, detail) =>
+    inspect(file, code).some((i) => i.key?.includes(`|C3|${detail}|`));
+
+  // 1. spread + 表达式
+  assert.equal(
+    hasC3(
+      'packages/core-domains/src/catalog-pricing/catalog-pricing.cache.ts',
+      'const p = { ...DEFAULT_CACHE_POLICIES.BILLING, maxStaleMs: 30 * 1000 };',
+      'forbidden_maxStaleMs',
+    ),
+    true,
+  );
+  // 2. 变量别名 + 下标访问
+  assert.equal(
+    hasC3(
+      'packages/core-domains/src/auth/auth.cache.ts',
+      "const base = DEFAULT_CACHE_POLICIES['AUTH']; const p = { ...base, maxEntries: 5 };",
+      'forbidden_maxEntries',
+    ),
+    true,
+  );
+  // 3. Object.assign
+  assert.equal(
+    hasC3(
+      'packages/core-domains/src/catalog-pricing/catalog-pricing.cache.ts',
+      'const p = Object.assign({}, DEFAULT_CACHE_POLICIES.BILLING, { maxStaleMs: 5000 });',
+      'forbidden_maxStaleMs',
+    ),
+    true,
+  );
+  // 4. as const + 简写属性
+  assert.equal(
+    hasC3(
+      'packages/core-domains/src/auth/auth.cache.ts',
+      "const sensitivity = 'AUTH' as const; const maxEntries = 10; const p = { sensitivity, maxEntries };",
+      'forbidden_maxEntries',
+    ),
+    true,
+  );
+  // 5. 合法零值放行
+  assert.equal(
+    inspect(
+      'packages/core-domains/src/catalog-pricing/catalog-pricing.cache.ts',
+      'const p = { ...DEFAULT_CACHE_POLICIES.BILLING, maxStaleMs: 0, maxEntries: 0 };',
+    ).some((i) => i.key?.includes('|C3|')),
+    false,
+  );
+  // 6. function 工厂 / 箭头函数工厂 / class constructor
+  assert.equal(
+    hasC3(
+      'packages/compliance/src/cache/versioned-snapshot.ts',
+      'export function createVersionedSnapshotCache() { const snapshots = new Map(); return snapshots; }',
+      'unboundedMapCache',
+    ),
+    true,
+  );
+  assert.equal(
+    hasC3(
+      'packages/compliance/src/cache/versioned-snapshot.ts',
+      'export const makeSnapshotCache = () => { const snapshots = new Map(); return snapshots; };',
+      'unboundedMapCache',
+    ),
+    true,
+  );
+  assert.equal(
+    hasC3(
+      'packages/compliance/src/cache/foo.cache.ts',
+      'class FooCache { constructor() { this.map = new Map(); } }',
+      'unboundedMapCache',
+    ),
+    true,
+  );
+  // 7. 嵌套函数局部构建 Map 放行
+  assert.equal(
+    inspect(
+      'packages/model-runtime/src/infra/config-cache.ts',
+      'export function createModelConfigCache() { async function loadFromDb() { const providersById = new Map(); return providersById; } return { loadFromDb }; }',
+    ).some((i) => i.key?.includes('|C3|')),
+    false,
+  );
+});

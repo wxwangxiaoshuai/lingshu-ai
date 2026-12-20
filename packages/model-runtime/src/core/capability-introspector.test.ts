@@ -4,7 +4,7 @@ import { requireTestEnv, assertTestPing } from '@lingshu/shared/test-env';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import type { ModelAssetRow, ModelRoutingProfileRow } from '@lingshu/db';
 import type { ModelConfigCache, ModelRuntimeSnapshot } from '../infra/config-cache.js';
-import { createRedisCircuitBreaker } from '../infra/redis-circuit-breaker.js';
+import { createRedisCircuitBreaker, type ModelCircuitBreaker } from '../infra/redis-circuit-breaker.js';
 import { createCapabilityIntrospector, mapThinkingPolicyToControl } from './capability-introspector.js';
 
 function makeAsset(
@@ -187,5 +187,51 @@ describe('capability-introspector', () => {
     } finally {
       await circuitBreaker.resetModels([modelKey]);
     }
+  });
+
+  it('936 AC-07：连续 500 个不同版本号调用后微缓存容量严格有界 <= 256', async () => {
+    let ver = 0;
+    const configCache: ModelConfigCache = {
+      async getSnapshot(): Promise<ModelRuntimeSnapshot> {
+        ver += 1;
+        return {
+          providersById: new Map(),
+          assetsByKey: new Map([['text_fast', makeAsset({ modelKey: 'text_fast', capabilities: ['chat'] })]]),
+          profilesByKey: new Map([
+            [
+              'chat_bounded',
+              makeProfile({
+                profileKey: 'chat_bounded',
+                fixedChainJson: ['text_fast'],
+              }),
+            ],
+          ]),
+          version: `degraded:${ver}`,
+          loadedAtMs: Date.now(),
+        };
+      },
+      async invalidateAllInstances() {},
+    };
+    const circuitBreaker: ModelCircuitBreaker = {
+      async getState() {
+        return { state: 'closed' as const, failures: 0, openedAtMs: null };
+      },
+      async isAllowingTraffic() {
+        return true;
+      },
+      async recordSuccess() {},
+      async recordFailure() {
+        return 'closed' as const;
+      },
+      async resetModels() {},
+    };
+
+    const introspector = createCapabilityIntrospector({ configCache, circuitBreaker });
+    for (let i = 0; i < 500; i += 1) {
+      await introspector.resolveEffectiveCapabilities('chat_bounded');
+    }
+    const stats = introspector.getStats!();
+    expect(stats.currentSize).toBeLessThanOrEqual(256);
+    expect(stats.evictions).toBe(500 - 256);
   });
 });

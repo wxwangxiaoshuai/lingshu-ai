@@ -1,4 +1,5 @@
 import type {
+  CacheLifecycleStats,
   CatalogSkuEntity,
   CatalogSkuType,
   CatalogSkuVersionEntity,
@@ -129,6 +130,7 @@ export interface CatalogPricingCachePort {
   getActiveMeters(): Promise<PricingMeterEntity[] | null>;
   setActiveMeters(list: readonly PricingMeterEntity[]): Promise<void>;
   invalidateMeter(meterKey: string): Promise<void>;
+  getStats?(): CacheLifecycleStats;
 }
 
 /** MeteringService 四方法入参/出参定义 */

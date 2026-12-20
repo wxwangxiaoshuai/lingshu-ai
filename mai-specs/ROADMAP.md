@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 936 | [P08 缓存生命周期管理](936-cache-lifecycle/BRIEF.md) | standard | P1 | 第二阶段第三批。定义容量、版本、最大陈旧期、回源和降级边界。试点为合规词库编译快照缓存。 |
 
 ## 进行中
 
@@ -15,6 +14,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 936 | [P08 缓存生命周期管理](936-cache-lifecycle/BRIEF.md) | standard | P1 | 交付 `@lingshu/shared` 五档敏感度缓存生命周期契约（`BILLING`/`AUTH` 硬禁进程内缓存与陈旧宽限）及 `COMPLIANCE_UNAVAILABLE` (503)、`@lingshu/redis` 有界版本缓存引擎（`createManagedVersionedCache` + `withRedisTimeout`，支持 LRU/TTL/单调版本防乱序/按键 `keyEpochs`+`readingKeys` 隔离/先登记 `inflight` 防同步抛错滞留/`loadStartedAtMs` 时间基准与 fail-closed 观测）；一次性收尾全仓 4 处热缓存技术债（D20 合规快照、`config-cache`、`capability-introspector`、`catalog-pricing.cache`）并闭环 `engine.ts` `BUFFER_BEFORE_SEND` 异常清空 PG 草稿与 `tool-plane.ts` 503 透传；新增静态门禁 `C3`（独立 `scripts/constraints/cache-rules.mjs`）并同步 `07-data-scale-performance.md`；已通过 L4 三路独立方案评审与代码复评（3/3）、`pnpm check:constraints`（30/30）、全部单测与真机 PG+Redis 回归验收（`cache-lifecycle.pg-redis.integration.test.ts` 2/2、`compliance.pg-redis.integration.test.ts` 3/3，零残留），详见[代码评审](936-cache-lifecycle/review/code_review.md)。 |
 | 937 | [P07 外部调用与异步任务恢复](937-external-operation-recovery/BRIEF.md) | standard | P1 | 交付 `@lingshu/shared` 外部操作 5 态公共契约与 Redis 回执暂存规范、`0049` 极稀疏部分索引、按 `phase` 错误分类、异步媒体生成回执暂存自愈/`deferred` 分流/`TRANSFERRING(TRANSFERRED)` 独立结算防双扣、迟到成功留证、Webhook 终态短路、管理端三态裁决路由（联动 952 `recovery_cases` `REQUEST_REVIEW` 与审计保底）、防假绿静态门禁 `E1`，并一并清零 D18（KB `REJECTED_UNSAFE` 独立结算与补结）与 D23（OAuth/API Key 授权完成条件校验及并发误发信号修复）；已通过 L4 三路独立方案评审与代码复评（3/3）、`pnpm check:constraints`（29/29）、7 包构建及真机 PG+Redis 回归测试（零残留），详见[代码评审](937-external-operation-recovery/review/code_review.md)。 |
 | 938 | [P05 统一报价与计费快照](938-billing-quote-snapshot/BRIEF.md) | standard | P1 | 统一报价版本、有效期、预检与结算依据（复用 `calculateUsageMetering`、有效期内限时锁价、彻底移除 `50` 分硬编码兜底），收口 D2 套餐员工准入单源加载与全量缓存回填，试点完成临时雇佣审批扣费、只读余额前置预检、`BLOCK_CREDIT_INSUFFICIENT` 幂等重入与并发作废自动回冲，补齐 `B3` 静态门禁及结构化日志；已通过 L4 三路独立评审与复评、三份真机 PG+Redis 集成测试（20/20）、`pnpm check:constraints`（28/28）及受影响单测，详见[代码评审](938-billing-quote-snapshot/review/code_review.md)。 |
 | 939 | [P06 会话与上下文生命周期管理](939-session-context-lifecycle/BRIEF.md) | standard | P0 | 统一商家端请求上下文头契约、标签级身份与门店存储隔离、同店降权免撤销、`M1` 静态门禁与重复 Store 副本收敛，已通过 L4 三位独立评审者终审、真机 PG+Redis 集成测试及 `browser.mts`（含 TC-01~TC-06 与 CORS 暴露校验），详见[代码评审](939-session-context-lifecycle/review/code_review.md)。 |

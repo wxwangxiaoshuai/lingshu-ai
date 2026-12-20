@@ -291,4 +291,100 @@ describe('分层改写、二次 DFA 复检、进化纯函数与缓存降级（AC
     expect(snap2.dfa.ruleCount).toBe(1);
     expect(loadSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('936 D20：高基数容量有界、租户隔离、超陈旧期强制回源、双故障/版本变更故障 fail-closed 与写失败先清本机', async () => {
+    let clock = 10_000;
+    let redisDown = false;
+    let pgDown = false;
+    let tenantVer = '1';
+    let currentWords = ['全网第一'];
+
+    const redisClient: RedisVersionClient = {
+      async mget() {
+        if (redisDown) throw new Error('ECONNREFUSED');
+        return ['1', tenantVer];
+      },
+      async incr() {
+        if (redisDown) throw new Error('REDIS_WRITE_FAIL');
+        tenantVer = String(Number(tenantVer) + 1);
+        return Number(tenantVer);
+      },
+    };
+
+    const loadSpy = vi.fn(async () => {
+      if (pgDown) throw new Error('PG_UNAVAILABLE');
+      return {
+        rules: currentWords.map((word) => makeRule({ word })),
+        activeWhitelist: new Set<string>(),
+        evolvedReplacements: new Map<string, string>(),
+        reachStartMinute: 510,
+        reachEndMinute: 1200,
+      };
+    });
+
+    const cache = createVersionedSnapshotCache({
+      redis: redisClient,
+      loader: { load: loadSpy },
+      logger: createLogger('d20-test'),
+      maxEntries: 500,
+      maxStaleMs: 30_000,
+      now: () => clock,
+    });
+    const guard = createComplianceGuardService({
+      snapshotCache: cache,
+      logger: createLogger('d20-guard-test'),
+    });
+
+    // 1. 高基数 600 个租户×渠道组合压测 -> 内存严格有界 <= 500
+    for (let i = 0; i < 600; i++) {
+      await cache.getSnapshot({ tenantId: `tn_bulk_${i}` as TenantId, channel: 'GENERAL' });
+    }
+    expect(cache.getStats!().currentSize).toBe(500);
+    expect(cache.getStats!().evictions).toBe(100);
+
+    // 2. 租户 A 正常加载，Redis 断连 10s 内复用宽限，超 30s 强制回源命中新违禁词
+    const snapA1 = await cache.getSnapshot({ tenantId: testCtx.tenantId, channel: 'GENERAL' });
+    expect(snapA1.version).toBe('p1:t1');
+
+    redisDown = true;
+    clock += 10_000;
+    currentWords = ['全网第一', '绝对根治'];
+    const withinGrace = await guard.checkFields(testCtx, { text: '本品绝对根治', channel: 'GENERAL' });
+    expect(withinGrace.decision).toBe('PASS'); // 宽限期内沿用旧快照
+
+    clock += 25_000; // 距上次验证 35s > 30s -> 强制回源 PG 命中新词
+    const afterStale = await guard.checkFields(testCtx, { text: '本品绝对根治', channel: 'GENERAL' });
+    expect(afterStale.decision).toBe('BLOCK');
+    expect(afterStale.snapshotVersion).toBe('degraded:local');
+
+    // 3. Redis 故障超期 + PG 故障 -> fail-closed 抛 COMPLIANCE_UNAVAILABLE (503)
+    clock += 35_000;
+    pgDown = true;
+    await expect(
+      guard.checkFields(testCtx, { text: '任意文本', channel: 'GENERAL' }),
+    ).rejects.toMatchObject({ code: 'COMPLIANCE_UNAVAILABLE', httpStatus: 503, retryable: true });
+
+    // 4. Redis 恢复并升版至 t2，但 PG 故障 -> 已知版本变更绝不复用旧词库，直接 503
+    redisDown = false;
+    tenantVer = '2';
+    await expect(
+      guard.checkFields(testCtx, { text: '任意文本', channel: 'GENERAL' }),
+    ).rejects.toMatchObject({ code: 'COMPLIANCE_UNAVAILABLE', httpStatus: 503 });
+
+    // 5. PG 恢复 -> 收敛至真实版本 p1:t2
+    pgDown = false;
+    const recovered = await guard.checkFields(testCtx, { text: '本品绝对根治', channel: 'GENERAL' });
+    expect(recovered.decision).toBe('BLOCK');
+    expect(recovered.snapshotVersion).toBe('p1:t2');
+
+    // 6. bumpTenantVersion 在 Redis 写失败时先清本机缓存再抛错，且记录 invalidationFailures
+    redisDown = true;
+    const beforeFail = cache.getStats!().invalidationFailures;
+    await expect(cache.bumpTenantVersion(testCtx.tenantId)).rejects.toThrow('REDIS_WRITE_FAIL');
+    expect(cache.getStats!().invalidationFailures).toBe(beforeFail + 1);
+    // 本机缓存已被清除，即使在宽限时间内也必须回源 PG（不再命中旧快照）
+    const loadsBefore = loadSpy.mock.calls.length;
+    await cache.getSnapshot({ tenantId: testCtx.tenantId, channel: 'GENERAL' });
+    expect(loadSpy.mock.calls.length).toBe(loadsBefore + 1);
+  });
 });

@@ -9,3 +9,5 @@ export * from './bullmq/worker-host.js';
 export * from './bullmq/worker-envelope.js';
 export * from './slot.js';
 export * from './model-slot.js';
+export * from './cache/redis-timeout.js';
+export * from './cache/managed-versioned-cache.js';

@@ -2,19 +2,23 @@ import { createHash } from 'node:crypto';
 import {
   AppError,
   CHAT_ATTACHMENT_MODALITY_DEFAULTS,
+  DEFAULT_CACHE_POLICIES,
   DEFAULT_MODALITY_POLICY_JSON,
   MODALITY_TO_NATIVE_CAPABILITY,
+  createLogger,
+  type CacheLifecycleStats,
   type EffectiveCapabilities,
   type EffectiveModalityDetail,
+  type Logger,
   type ModalityKey,
   type ThinkingPolicy,
   type WorkbenchThinkingControl,
 } from '@lingshu/shared';
+import { createManagedVersionedCache } from '@lingshu/redis';
 import type { ModelRoutingProfileRow } from '@lingshu/db';
 import type { ModelConfigCache, ModelRuntimeSnapshot } from '../infra/config-cache.js';
 import type { ModelCircuitBreaker } from '../infra/redis-circuit-breaker.js';
 
-const MICRO_CACHE_TTL_MS = 2_000;
 const FALLBACK_CONTEXT_WINDOW = 32_000;
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_CIRCUIT_COOLDOWN_SECONDS = 60;
@@ -77,14 +81,22 @@ function computeBridgeStrategyVersion(
 
 export interface CapabilityIntrospector {
   resolveEffectiveCapabilities(profileKey: string): Promise<EffectiveCapabilities>;
+  getStats?(): CacheLifecycleStats;
 }
 
-/** 创建模型有效能力自省引擎（复用 configCache 5s L1+Ver 与 Redis 熔断器，2s 进程内微缓存） */
+/** 创建模型有效能力自省引擎（复用 configCache 5s L1+Ver 与 Redis 熔断器，2s 有界 LRU 微缓存） */
 export function createCapabilityIntrospector(deps: {
   readonly configCache: ModelConfigCache;
   readonly circuitBreaker: ModelCircuitBreaker;
+  readonly logger?: Logger;
+  readonly maxEntries?: number;
+  readonly now?: () => number;
 }): CapabilityIntrospector {
-  const microCache = new Map<string, { readonly expiresAt: number; readonly value: EffectiveCapabilities }>();
+  const logger = deps.logger ?? createLogger('model-runtime:capability-introspector');
+  const policy = {
+    ...DEFAULT_CACHE_POLICIES.DERIVED_MICRO_CACHE,
+    ...(deps.maxEntries !== undefined ? { maxEntries: deps.maxEntries } : {}),
+  };
 
   async function hasHealthyNode(modelKeys: readonly string[], snapshot: ModelRuntimeSnapshot): Promise<boolean> {
     const activeKeys = modelKeys.filter((k) => snapshot.assetsByKey.has(k));
@@ -95,12 +107,10 @@ export function createCapabilityIntrospector(deps: {
     return states.some(Boolean);
   }
 
-  async function resolveEffectiveCapabilities(profileKey: string): Promise<EffectiveCapabilities> {
-    const snapshot = await deps.configCache.getSnapshot();
-    const cacheKey = `${snapshot.version}:${profileKey}`;
-    const hit = microCache.get(cacheKey);
-    if (hit && hit.expiresAt > Date.now()) return hit.value;
-
+  async function computeCapabilities(
+    snapshot: ModelRuntimeSnapshot,
+    profileKey: string,
+  ): Promise<EffectiveCapabilities> {
     const profile = snapshot.profilesByKey.get(profileKey);
     if (!profile) {
       throw AppError.of({
@@ -218,7 +228,7 @@ export function createCapabilityIntrospector(deps: {
       resolveOneModality('document'),
     ]);
 
-    const result: EffectiveCapabilities = {
+    return {
       profileKey,
       policyFingerprint: createHash('sha256')
         .update(JSON.stringify({ v: snapshot.version, image, audio, video, document, tp: profile.thinkingPolicy }))
@@ -231,10 +241,26 @@ export function createCapabilityIntrospector(deps: {
       maxAttachmentsPerMessage: CHAT_ATTACHMENT_MODALITY_DEFAULTS.maxAttachmentsPerMessage,
       modalities: { image, audio, video, document },
     };
-
-    microCache.set(cacheKey, { expiresAt: Date.now() + MICRO_CACHE_TTL_MS, value: result });
-    return result;
   }
 
-  return { resolveEffectiveCapabilities };
+  const microCache = createManagedVersionedCache<
+    { readonly snapshot: ModelRuntimeSnapshot; readonly profileKey: string },
+    EffectiveCapabilities
+  >({
+    policy,
+    logger,
+    now: deps.now,
+    keyOf: ({ snapshot, profileKey }) => `${snapshot.version}:${profileKey}`,
+    load: ({ snapshot, profileKey }) => computeCapabilities(snapshot, profileKey),
+  });
+
+  async function resolveEffectiveCapabilities(profileKey: string): Promise<EffectiveCapabilities> {
+    const snapshot = await deps.configCache.getSnapshot();
+    return microCache.get({ snapshot, profileKey });
+  }
+
+  return {
+    resolveEffectiveCapabilities,
+    getStats: () => microCache.getStats(),
+  };
 }
