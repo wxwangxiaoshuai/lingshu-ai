@@ -109,3 +109,23 @@ test('保留正常 schema.extend 和显式消费续期结果的调用', () => {
     assert.deepEqual(inspect('apps/api/src/demo.ts', code), []);
   }
 });
+
+test('M1 阻断商家端直读门店/上下文键与边界外新建 QueryClient，放行会话边界与单测', () => {
+  const page = 'apps/web-merchant/src/pages/DemoPage.tsx';
+  for (const code of [
+    "localStorage.getItem('ls.merchant.currentStoreId')",
+    'window.sessionStorage.getItem(MERCHANT_STORE_STORAGE_KEY)',
+    "globalThis['localStorage'].getItem('ls.merchant.currentStoreId')",
+    "localStorage.setItem('ls.merchant.context', 'abc')",
+    'const qc = new QueryClient();',
+  ]) {
+    assert.ok(inspect(page, code).some(item => item.message.startsWith('[M1]')), code);
+  }
+  assert.deepEqual(inspect(page, 'localStorage.getItem(DEMO_CONTEXT_KEY)'), []);
+  assert.deepEqual(inspect('apps/web-merchant/src/session/browser-context.ts',
+    "localStorage.getItem('ls.merchant.context')"), []);
+  assert.deepEqual(inspect('apps/web-merchant/src/session/context-boundary.tsx',
+    'const qc = new QueryClient();'), []);
+  assert.deepEqual(inspect('apps/web-merchant/src/App.test.tsx',
+    "const qc = new QueryClient(); localStorage.getItem('ls.merchant.currentStoreId');"), []);
+});

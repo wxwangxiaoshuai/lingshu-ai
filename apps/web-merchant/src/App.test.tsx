@@ -6,6 +6,8 @@ import type { StoreId, TenantId, UserId } from '@lingshu/shared';
 import { toast } from '@lingshu/ui';
 import { MERCHANT_STORE_STORAGE_KEY } from './api-client';
 import { App } from './App';
+import { bindRequest, resetBrowserContextForTest } from './session/browser-context';
+import { ContextBoundary, revokePending } from './session/context-boundary';
 import {
   canSwitchOrManageStore,
   MerchantSessionProvider,
@@ -16,6 +18,9 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   globalThis.localStorage?.clear();
+  globalThis.sessionStorage?.clear();
+  document.cookie = 'ls_exit=; Max-Age=0; Path=/; SameSite=Lax';
+  resetBrowserContextForTest();
 });
 
 function renderMerchantApp(initialPath: string, override: MerchantSessionOverride = {}) {
@@ -69,13 +74,13 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 静安旗舰店/ }));
     fireEvent.click(screen.getByRole('button', { name: '徐汇体验店' }));
     expect(screen.getAllByText('徐汇体验店').length).toBeGreaterThanOrEqual(1);
-    expect(globalThis.localStorage.getItem('ls.merchant.currentStoreId')).toBe('st_xuhui_02');
+    expect(globalThis.sessionStorage.getItem('ls.merchant.currentStoreId')).toBe('st_xuhui_02');
 
     // 再次打开切回静安旗舰店
     fireEvent.click(screen.getByRole('button', { name: /切换门店，当前为 徐汇体验店/ }));
     fireEvent.click(screen.getByRole('button', { name: '静安旗舰店' }));
     expect(screen.getAllByText('静安旗舰店').length).toBeGreaterThanOrEqual(1);
-    expect(globalThis.localStorage.getItem('ls.merchant.currentStoreId')).toBe('st_jingan_01');
+    expect(globalThis.sessionStorage.getItem('ls.merchant.currentStoreId')).toBe('st_jingan_01');
   });
 
   it('AC-01 & P1-02: /settings 自动跳转首个有权子页，未知子路径 /settings/nonexistent 渲染 404', async () => {
@@ -471,7 +476,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(JSON.stringify(mePayload), {
         status: 200,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-merchant-context': 'test-context' },
       }),
     );
 
@@ -495,7 +500,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       expect(meCalls).toHaveLength(2);
       expect(screen.getAllByText('徐汇分店').length).toBeGreaterThanOrEqual(1);
     });
-    expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBe('st_branch_02');
+    expect(globalThis.sessionStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBe('st_branch_02');
   });
 
   it('996 UI-04 & UI-05: 风控冻结租户顶部常驻浅红 TopBanner，公开页 /invite/:token 展示受邀信息与失效态', async () => {
@@ -537,5 +542,66 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       expect(screen.getByRole('heading', { name: '受邀加入「星光咖啡」' })).toBeTruthy();
     });
     expect(screen.getByRole('button', { name: '提交加入申请' })).toBeTruthy();
+  });
+
+  it('939 AC-03/AC-05: 零店引导使用语义链接；退出重试区分 AbortError 与网络/5xx 失败', async () => {
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider initialOverride={{ stores: [], currentStoreId: null }}>
+          <ContextBoundary>
+            <div>业务占位</div>
+          </ContextBoundary>
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('暂无可用门店，请前往门店设置创建或恢复门店')).toBeTruthy();
+    const storeLink = screen.getByRole('link', { name: '前往门店设置' });
+    expect(storeLink.getAttribute('href')).toBe('/settings/stores');
+    cleanup();
+
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
+    const successSpy = vi.spyOn(toast, 'success').mockImplementation(() => '');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    // 先建立一个待确认退出上下文
+    globalThis.localStorage.setItem('ls.merchant.context', 'pending:ctx-logout-test');
+    resetBrowserContextForTest();
+
+    // 查询参数含 /public/ 不得被误判为公开路由豁免
+    expect(() => bindRequest('/api/v1/merchant/foo?ref=/public/bar', new Headers())).toThrow();
+
+    // AbortError 静默返回，不弹警告
+    fetchSpy.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'));
+    await revokePending();
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    // TimeoutError 视为可重试异常，弹出警告
+    fetchSpy.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'));
+    await revokePending();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    // 500 给出明确可重试提示
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'INTERNAL', message: 'server error' } }), {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await revokePending();
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+    expect(warnSpy).toHaveBeenLastCalledWith(
+      '网络或服务异常，服务器退出尚未确认，请稍后重试',
+      { id: 'merchant-logout-retry' },
+    );
+
+    // 401 视为服务端已无有效会话，完成退出并提示成功
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED', message: 'expired' } }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await revokePending();
+    expect(successSpy).toHaveBeenCalledWith('已退出登录');
   });
 });

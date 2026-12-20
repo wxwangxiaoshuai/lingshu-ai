@@ -1,10 +1,12 @@
+import { beginLogout, invalidateScope, PICK_STORE, readStore, resolveSelection, signedOut, writeStore } from './browser-context';
+import { revokePending, useContextSync } from './context-boundary';
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useState, useRef,
   type ReactNode,
 } from 'react';
 import type {
@@ -22,7 +24,7 @@ import { merchantCreditApi } from '../api/credit-api';
 import { merchantSubscriptionApi } from '../api/subscription-api';
 import {
   clearStoredMerchantStoreId,
-  MERCHANT_STORE_STORAGE_KEY,
+
   MerchantApiError,
   merchantAuthApi,
   openMerchantForbiddenPage,
@@ -122,22 +124,6 @@ export function canSwitchOrManageStore(
   return stores.length > 1 || hasPermission(role, 'store.manage');
 }
 
-function readStoredStoreId(): string | null {
-  try {
-    return globalThis.localStorage?.getItem(MERCHANT_STORE_STORAGE_KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredStoreId(storeId: StoreId): void {
-  try {
-    globalThis.localStorage?.setItem(MERCHANT_STORE_STORAGE_KEY, storeId);
-  } catch {
-    // 隐私模式优雅降级
-  }
-}
-
 function mapPayloadToState(payload: MerchantAuthPayload) {
   const isTrial = payload.tenant.status === 'INACTIVE' || payload.tenant.status === 'TRIAL';
   return {
@@ -218,33 +204,39 @@ export function MerchantSessionProvider(props: {
     if (props.initialOverride?.currentStoreId !== undefined) {
       return props.initialOverride.currentStoreId;
     }
-    const stored = readStoredStoreId();
+    const stored = readStore();
     if (stored) return stored as StoreId;
     return hasOverride ? (props.initialOverride?.stores ?? DEFAULT_STORES)[0]?.id ?? null : null;
   });
 
+  const permissions = useRef('');
   const applyAuthPayload = useCallback((payload: MerchantAuthPayload) => {
     const mapped = mapPayloadToState(payload);
     setRemoteUser(mapped.user);
     setRemoteTenant(mapped.tenant);
     setRemoteStores(mapped.stores);
     // R-1：getMe() 为防脏 X-Store-Id 永久 403 不带头，此处按返回的合法 stores 列表校对本地已选门店
-    const stored = readStoredStoreId();
-    const validStored =
-      stored && mapped.stores.some((s) => s.id === stored) ? (stored as StoreId) : null;
-    const resolvedStoreId = validStored ?? mapped.currentStoreId;
-    if (resolvedStoreId) {
-      setSelectedStoreId(resolvedStoreId);
-      writeStoredStoreId(resolvedStoreId);
-    } else {
-      clearStoredMerchantStoreId();
-      setSelectedStoreId(null);
+    const stored = readStore();
+    const ids = mapped.stores.map(store => store.id);
+    const scope = [mapped.tenant.id, mapped.user.id, mapped.user.role, ...ids].join('/');
+    if (permissions.current && permissions.current !== scope) {
+      invalidateScope();
+      setKybPromptOpen(false);
+      setRemoteSubscriptionView(null);
+      toast.dismiss();
     }
+    permissions.current = scope;
+    const choice = resolveSelection(ids, stored, mapped.currentStoreId);
+    if (choice) writeStore(choice);
+    else clearStoredMerchantStoreId();
+    setSelectedStoreId(choice === PICK_STORE ? null : choice as StoreId | null);
     setRemoteStatus('authenticated');
     setConnectionIssue(false);
   }, []);
 
   const markRemoteSignedOut = useCallback(() => {
+    setKybPromptOpen(false);
+    setKybPrompt(null);
     setRemoteUser(null);
     setRemoteTenant(null);
     setRemoteStores([]);
@@ -253,18 +245,20 @@ export function MerchantSessionProvider(props: {
     setConnectionIssue(false);
   }, []);
 
-  const probeRemoteSession = useCallback(async (): Promise<boolean> => {
+  const probe = useCallback(async (): Promise<boolean> => {
+    if (signedOut()) { markRemoteSignedOut(); return false; }
     try {
       applyAuthPayload(await merchantAuthApi.getMe());
       setConnectionIssue(false);
       return false;
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return false;
       if (isTransientMerchantSessionProbe(error)) {
         setConnectionIssue(true);
         return true;
       }
       setConnectionIssue(false);
-      if (error instanceof MerchantApiError && error.httpStatus === 403) {
+      if (error instanceof MerchantApiError && error.httpStatus === 403 && !error.sessionEnded) {
         // 403 不退出登录。权限类请求已在 fetch 里进入无权限页；探测本身的其它 403 同样过去，避免停在骨架。
         setRemoteStatus('authenticated');
         if (!error.opensForbidden) openMerchantForbiddenPage();
@@ -275,20 +269,23 @@ export function MerchantSessionProvider(props: {
     }
   }, [applyAuthPayload, markRemoteSignedOut]);
 
+  const inflight = useRef<Promise<boolean> | null>(null);
+  const probeRemoteSession = useCallback(() => {
+    inflight.current ??= probe().finally(() => { inflight.current = null; });
+    return inflight.current;
+  }, [probe]);
   const refreshSession = useCallback(async () => {
     if (hasOverride) return;
     await probeRemoteSession();
   }, [hasOverride, probeRemoteSession]);
 
+  useContextSync(!hasOverride, refreshSession);
   useEffect(() => {
     registerMerchantSessionExpiredHandler((message) => {
+      invalidateScope();
       clearStoredMerchantStoreId();
       setSelectedStoreId(null);
-      setRemoteUser(null);
-      setRemoteTenant(null);
-      setRemoteStores([]);
-      setRemoteSubscriptionView(null);
-      setRemoteStatus('unauthenticated');
+      markRemoteSignedOut();
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
       const isAuthPage =
         path === '/login' ||
@@ -302,7 +299,7 @@ export function MerchantSessionProvider(props: {
       }
     });
     return () => registerMerchantSessionExpiredHandler(null);
-  }, []);
+  }, [markRemoteSignedOut]);
 
   useEffect(() => {
     if (hasOverride) return;
@@ -325,13 +322,13 @@ export function MerchantSessionProvider(props: {
     if (selectedStoreId && stores.some((s) => s.id === selectedStoreId)) {
       return selectedStoreId;
     }
-    return stores[0]?.id ?? null;
-  }, [selectedStoreId, stores]);
+    return hasOverride ? stores[0]?.id ?? null : null;
+  }, [hasOverride, selectedStoreId, stores]);
 
   const setCurrentStoreId = useCallback(
     (storeId: StoreId) => {
       setSelectedStoreId(storeId);
-      writeStoredStoreId(storeId);
+      writeStore(storeId);
       // P2-2：切换门店后同步校验并刷新会话数据
       if (!hasOverride) {
         void refreshSession();
@@ -378,17 +375,16 @@ export function MerchantSessionProvider(props: {
       await props.initialOverride.logout();
       return;
     }
+    markRemoteSignedOut();
+    toast.dismiss();
     try {
-      await merchantAuthApi.logout();
+      if (!beginLogout()) { window.location.reload(); return; }
     } catch {
-      // 即便后端会话已过期也清空本地状态
+      toast.warning('浏览器存储不可用，服务器退出未确认，请关闭其他标签页后重新登录');
+      return;
     }
-    setRemoteUser(null);
-    setRemoteTenant(null);
-    setRemoteStores([]);
-    setRemoteStatus('unauthenticated');
-    toast.success('已退出登录');
-  }, [props.initialOverride]);
+    void revokePending();
+  }, [props.initialOverride, markRemoteSignedOut]);
 
   const openKybPrompt = useCallback((request?: KybPromptRequest) => {
     setKybPrompt(request ?? null);

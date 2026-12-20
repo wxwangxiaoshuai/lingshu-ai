@@ -1,3 +1,4 @@
+import { isSameStoreDemotion } from '@lingshu/shared';
 import { credentialVersion } from '../infra/security/password.js';
 import { pendingNotice, readNotices } from './password-notice.js';
 import {
@@ -140,7 +141,9 @@ export function createPgTeamMemberStore(
         }
 
         return {
-          shouldRevokeSessions: roleChanged || storeChanged,
+          // 同店降权在每次请求按最新角色核验，调店和升权仍需重新登录。
+          shouldRevokeSessions: storeChanged || (roleChanged &&
+            !isSameStoreDemotion(existing.role, input.role ?? existing.role, storeChanged)),
           member: {
             id: row.id as UserId,
             tenantId: row.tenantId as TenantId,

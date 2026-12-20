@@ -5,6 +5,7 @@ import ts from 'typescript';
 
 const rules = {
   L1: '租约续期和槽写入必须走共享租约，禁止私有实现或丢弃失权结果',
+  M1: '商家端会话/门店键与 QueryClient 必须由 session/browser-context 和 context-boundary 统一管理',
   T3: '禁止断言事务品牌，请从对应事务工厂获取',
   T4: '租户仓储参数 tenantId 必填，跨租户请拆分 *Platform + PlatformTx',
   S1: '禁止清空 Redis 库，请按本次运行的唯一标识回收键',
@@ -70,6 +71,20 @@ function directRules(node, file, emit) {
   if (ts.isCallExpression(node) && nameOf(node.expression) === 'sanitizeBullMqJobId'
     && node.arguments.some(arg => /\bidempotencyKey\b/.test(arg.getText()))) {
     emit('Q4', 'sanitizeBullMqJobId');
+  }
+  const isMerchantProd = file.startsWith('apps/web-merchant/src/') && !/\.(?:test|spec)\.|\/test\//.test(file);
+  if (isMerchantProd && file !== 'apps/web-merchant/src/session/context-boundary.tsx'
+    && ts.isNewExpression(node) && nameOf(node.expression) === 'QueryClient') {
+    emit('M1', 'newQueryClient');
+  }
+  if (isMerchantProd && file !== 'apps/web-merchant/src/session/browser-context.ts'
+    && ts.isCallExpression(node) && /^(?:getItem|setItem|removeItem)$/.test(nameOf(node.expression) ?? '')) {
+    const owner = node.expression.expression?.getText() ?? '';
+    const keyArg = node.arguments[0]?.getText() ?? '';
+    if (/(?:(?:localStorage|sessionStorage)|\[['"](?:localStorage|sessionStorage)['"]\])$/.test(owner)
+      && /(?:\bMERCHANT_STORE_STORAGE_KEY\b|\bCONTEXT_KEY\b|ls\.merchant\.(?:currentStoreId|context))/.test(keyArg)) {
+      emit('M1', 'directStorage');
+    }
   }
 }
 

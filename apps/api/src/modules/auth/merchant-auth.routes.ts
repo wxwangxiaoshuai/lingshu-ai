@@ -1,3 +1,5 @@
+import { AppError, MERCHANT_CONTEXT_HEADER } from '@lingshu/shared';
+import { merchantContext } from '../../infra/session/merchant-context.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -6,7 +8,7 @@ import {
   TenantIndustrySchema,
 } from '@lingshu/shared';
 import { resolveCookieSecure, type ApiEnv } from '../../config/env.js';
-import { clearSessionCookie, setSessionCookie, type AuthGuards } from '../../plugins/auth-guard.js';
+import { SESSION_COOKIE_NAME, clearSessionCookie, setSessionCookie, type AuthGuards } from '../../plugins/auth-guard.js';
 import type { AuthService } from './auth.service.js';
 
 const MobileSchema = z
@@ -81,6 +83,7 @@ export function registerMerchantAuthRoutes(
       ...body,
       traceId: req.traceId,
     });
+    reply.header(MERCHANT_CONTEXT_HEADER, merchantContext(session.sid));
     setSessionCookie(reply, session.sid, 'merchant', cookieSecure);
     return reply.status(201).send(ApiResult.ok(payload, req.traceId));
   });
@@ -92,6 +95,7 @@ export function registerMerchantAuthRoutes(
       password: body.password,
       traceId: req.traceId,
     });
+    reply.header(MERCHANT_CONTEXT_HEADER, merchantContext(session.sid));
     setSessionCookie(reply, session.sid, 'merchant', cookieSecure);
     return ApiResult.ok(payload, req.traceId);
   });
@@ -103,6 +107,7 @@ export function registerMerchantAuthRoutes(
       code: body.code,
       traceId: req.traceId,
     });
+    reply.header(MERCHANT_CONTEXT_HEADER, merchantContext(session.sid));
     setSessionCookie(reply, session.sid, 'merchant', cookieSecure);
     return ApiResult.ok(payload, req.traceId);
   });
@@ -121,7 +126,8 @@ export function registerMerchantAuthRoutes(
   app.get(
     '/auth/me',
     { preHandler: [deps.guards.requireMerchantAuth({ loadStores: true })] },
-    async (req) => {
+    async (req, reply) => {
+      reply.header(MERCHANT_CONTEXT_HEADER, merchantContext(req.authSession!.sid));
       const payload = await deps.authService.getMerchantMe({
         user: req.authUser!,
         tenant: req.authTenant!,
@@ -134,10 +140,15 @@ export function registerMerchantAuthRoutes(
 
   app.post(
     '/auth/logout',
-    { preHandler: [deps.guards.requireMerchantAuth()] },
     async (req, reply) => {
-      await deps.authService.logoutMerchant(req.authSession!.sid);
-      clearSessionCookie(reply, cookieSecure);
+      // 门店冻结和企业归档不能阻止退出。仅撤销当前 Cookie 对应的商家会话，不续期。
+      const sid = req.cookies[SESSION_COOKIE_NAME];
+      const expected = req.headers[MERCHANT_CONTEXT_HEADER];
+      if (!sid || (expected !== undefined && expected !== merchantContext(sid))) {
+        throw AppError.sessionExpired('原登录已失效');
+      }
+      await deps.authService.logoutMerchant(sid);
+      if (!req.headers[MERCHANT_CONTEXT_HEADER]) clearSessionCookie(reply, cookieSecure);
       return ApiResult.ok({ loggedOut: true }, req.traceId);
     },
   );

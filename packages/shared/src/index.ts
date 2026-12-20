@@ -49,3 +49,4 @@ export * from './open-execution.js';
 export * from './lead.js';
 export * from './pg-timestamptz.js';
 export * from './batch-walk.js';
+export * from './merchant-context.js';

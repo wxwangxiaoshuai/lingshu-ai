@@ -1,3 +1,4 @@
+import { captureContext } from '../session/browser-context';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Download } from 'lucide-react';
@@ -50,6 +51,12 @@ function formatDateTime(iso: string): string {
 
 export function TeamSettingsPage() {
   const queryClient = useQueryClient();
+  const current = captureContext();
+  // 离线期间的写操作不可排队到下一个身份执行。
+  function checked() {
+    if (!current()) throw new DOMException('原操作已失效', 'AbortError');
+    return merchantTeamApi;
+  }
   const { tenant, stores: activeStores } = useMerchantSession();
   const isReadOnlyFrozen = Boolean(tenant?.isFrozen || tenant?.status === 'FROZEN_READONLY');
 
@@ -100,7 +107,7 @@ export function TeamSettingsPage() {
   const membersQuery = useQuery({
     queryKey: ['merchant-team-members', keyword, roleFilter, statusFilter],
     queryFn: () =>
-      merchantTeamApi.listMembers({
+      checked().listMembers({
         keyword: keyword.trim() || undefined,
         role: roleFilter || undefined,
         status: statusFilter || undefined,
@@ -109,13 +116,13 @@ export function TeamSettingsPage() {
 
   const joinRequestsQuery = useQuery({
     queryKey: ['merchant-team-join-requests', requestStatusFilter],
-    queryFn: () => merchantTeamApi.listJoinRequests(requestStatusFilter),
+    queryFn: () => checked().listJoinRequests(requestStatusFilter),
     enabled: activeTab === 'requests',
   });
 
   const invitesQuery = useQuery({
     queryKey: ['merchant-team-invites'],
-    queryFn: () => merchantTeamApi.listInvites(),
+    queryFn: () => checked().listInvites(),
     enabled: inviteModalOpen,
   });
 
@@ -149,15 +156,16 @@ export function TeamSettingsPage() {
   };
 
   const saveMemberMutation = useMutation({
+    networkMode: 'always',
     mutationFn: async () => {
       if (editingMember) {
-        return merchantTeamApi.updateMember(editingMember.id, {
+        return checked().updateMember(editingMember.id, {
           displayName: displayName.trim(),
           role,
           storeId: storeId as StoreId,
         });
       }
-      return merchantTeamApi.createMember({
+      return checked().createMember({
         mobile: mobile.trim(),
         displayName: displayName.trim(),
         role,
@@ -165,6 +173,7 @@ export function TeamSettingsPage() {
       });
     },
     onSuccess: async (res) => {
+      if (!current()) return;
       if (editingMember) {
         toast.success('成员信息已更新');
       } else if ('smsSent' in res && !res.smsSent) {
@@ -176,36 +185,45 @@ export function TeamSettingsPage() {
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       setMemberFormError(err instanceof MerchantApiError ? err.message : '操作失败，请稍后重试');
     },
   });
 
   const disableMutation = useMutation({
-    mutationFn: (member: TeamMemberDto) => merchantTeamApi.disableMember(member.id),
+    networkMode: 'always',
+    mutationFn: (member: TeamMemberDto) => checked().disableMember(member.id),
     onSuccess: async () => {
+      if (!current()) return;
       toast.success('成员已停用，在线会话已立即失效');
       setDisableTarget(null);
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       toast.error(err instanceof MerchantApiError ? err.message : '停用失败，请稍后重试');
     },
   });
 
   const enableMutation = useMutation({
-    mutationFn: (member: TeamMemberDto) => merchantTeamApi.enableMember(member.id),
+    networkMode: 'always',
+    mutationFn: (member: TeamMemberDto) => checked().enableMember(member.id),
     onSuccess: async () => {
+      if (!current()) return;
       toast.success('成员已启用');
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       toast.error(err instanceof MerchantApiError ? err.message : '启用失败，请稍后重试');
     },
   });
 
   const resetPwdMutation = useMutation({
-    mutationFn: (member: TeamMemberDto) => merchantTeamApi.resetPassword(member.id),
+    networkMode: 'always',
+    mutationFn: (member: TeamMemberDto) => checked().resetPassword(member.id),
     onSuccess: async (res) => {
+      if (!current()) return;
       if (!res.smsSent) {
         toast.warning('密码已更换，短信发送失败。再次重置将生成新密码');
       } else {
@@ -215,13 +233,15 @@ export function TeamSettingsPage() {
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       toast.error(err instanceof MerchantApiError ? err.message : '暂时无法确认结果，请刷新成员列表');
     },
   });
 
   const createInviteMutation = useMutation({
+    networkMode: 'always',
     mutationFn: async () => {
-      const res = await merchantTeamApi.createInvite({
+      const res = await checked().createInvite({
         role: inviteRole,
         storeId: inviteStoreId as StoreId,
         expiresInHours: inviteHours,
@@ -232,52 +252,63 @@ export function TeamSettingsPage() {
       return { invite: res.invite, fullUrl, qrDataUrl };
     },
     onSuccess: async (data) => {
+      if (!current()) return;
       setLatestInvite(data);
       toast.success('邀请链接已生成');
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       toast.error(err instanceof MerchantApiError ? err.message : '生成邀请链接失败');
     },
   });
 
   const revokeInviteMutation = useMutation({
-    mutationFn: (invite: TeamInviteDto) => merchantTeamApi.revokeInvite(invite.id),
+    networkMode: 'always',
+    mutationFn: (invite: TeamInviteDto) => checked().revokeInvite(invite.id),
     onSuccess: async () => {
+      if (!current()) return;
       toast.success('邀请链接已撤销');
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       toast.error(err instanceof MerchantApiError ? err.message : '撤销失败');
     },
   });
 
   const approveMutation = useMutation({
+    networkMode: 'always',
     mutationFn: (req: TeamJoinRequestDto) =>
-      merchantTeamApi.approveJoinRequest(req.id, {
+      checked().approveJoinRequest(req.id, {
         role: approveRole,
         storeId: (approveStoreId || req.storeId) as StoreId,
       }),
     onSuccess: async (res) => {
+      if (!current()) return;
       toast.success(res.smsSent ? '审批已通过，已短信通知员工登录' : '审批已通过，员工可直接凭手机号与所设密码登录');
       setApproveTarget(null);
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       toast.error(err instanceof MerchantApiError ? err.message : '审批通过失败');
     },
   });
 
   const rejectMutation = useMutation({
+    networkMode: 'always',
     mutationFn: (req: TeamJoinRequestDto) =>
-      merchantTeamApi.rejectJoinRequest(req.id, rejectReason.trim() || undefined),
+      checked().rejectJoinRequest(req.id, rejectReason.trim() || undefined),
     onSuccess: async () => {
+      if (!current()) return;
       toast.success('已拒绝该加入申请');
       setRejectTarget(null);
       setRejectReason('');
       await invalidateTeam();
     },
     onError: (err) => {
+      if (!current()) return;
       toast.error(err instanceof MerchantApiError ? err.message : '拒绝操作失败');
     },
   });
@@ -304,8 +335,10 @@ export function TeamSettingsPage() {
   const handleCopyInviteLink = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
+      if (!current()) return;
       toast.success('邀请链接已复制到剪贴板');
     } catch {
+      if (!current()) return;
       toast.info('请手动复制上方邀请链接');
     }
   };

@@ -1,3 +1,4 @@
+import { bindRequest, clearStore, exclusiveAuth, readStore, PICK_STORE } from './session/browser-context';
 import { toast } from '@lingshu/ui';
 import {
   shouldEndPortalSession,
@@ -24,7 +25,7 @@ import type {
   UserStatus,
 } from '@lingshu/shared';
 
-export const MERCHANT_STORE_STORAGE_KEY = 'ls.merchant.currentStoreId';
+export { MERCHANT_STORE_STORAGE_KEY } from './session/browser-context';
 
 type SessionExpiredListener = (message?: string) => void;
 type ForbiddenListener = () => void;
@@ -43,13 +44,7 @@ export function openMerchantForbiddenPage(): void {
   merchantForbiddenListener?.();
 }
 
-export function clearStoredMerchantStoreId(): void {
-  try {
-    globalThis.localStorage?.removeItem(MERCHANT_STORE_STORAGE_KEY);
-  } catch {
-    // 隐私模式降级
-  }
-}
+export const clearStoredMerchantStoreId = clearStore;
 
 export interface MerchantStoreDto {
   readonly id: StoreId;
@@ -216,14 +211,6 @@ export function handleMerchantApiError(
   }
 }
 
-function getStoredStoreId(): string | null {
-  try {
-    return globalThis.localStorage?.getItem(MERCHANT_STORE_STORAGE_KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export async function merchantFetch<T>(
   path: string,
   init: RequestInit & { skipStoreHeader?: boolean; skipAuthRedirect?: boolean } = {},
@@ -234,20 +221,27 @@ export async function merchantFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
   if (!skipStoreHeader) {
-    const storeId = getStoredStoreId();
+    const storeId = readStore();
+    if (storeId === PICK_STORE) throw new DOMException('请重新选择门店', 'AbortError');
     if (storeId && !headers.has('X-Store-Id')) {
       headers.set('X-Store-Id', storeId);
     }
   }
 
+  const scope = bindRequest(path, headers, rest.signal);
   let res: Response;
   try {
     res = await fetch(path, {
       ...rest,
+      signal: scope.signal,
       credentials: 'include',
       headers,
     });
-  } catch {
+  } catch (error) {
+    scope.check();
+    if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') {
+      throw error;
+    }
     throw new MerchantApiError({
       code: 'NETWORK_ERROR',
       httpStatus: 0,
@@ -262,13 +256,14 @@ export async function merchantFetch<T>(
     json = null;
   }
 
+  scope.check();
   if (!res.ok || !json || !json.ok) {
     const errPayload = json && !json.ok ? json.error : undefined;
     const code = errPayload?.code ?? 'SYS_INTERNAL_ERROR';
     const message = errPayload?.message ?? '请求失败，请稍后重试';
     // 401 回登录页；403 只进无权限页。密码错误和业务拒绝留在当前页。
-    const sessionEnded = shouldEndPortalSession(res.status, code, Boolean(skipAuthRedirect));
-    const opensForbidden = shouldOpenForbiddenPage(res.status, code, Boolean(skipAuthRedirect));
+    const sessionEnded = (!skipAuthRedirect && code === 'AUTH_ACCOUNT_DISABLED') || shouldEndPortalSession(res.status, code, Boolean(skipAuthRedirect));
+    const opensForbidden = !sessionEnded && shouldOpenForbiddenPage(res.status, code, Boolean(skipAuthRedirect));
     if (sessionEnded) merchantSessionExpiredListener?.(message);
     if (opensForbidden) openMerchantForbiddenPage();
     throw new MerchantApiError({
@@ -283,6 +278,7 @@ export async function merchantFetch<T>(
     });
   }
 
+  scope.accept(res);
   return json.data;
 }
 
@@ -304,30 +300,30 @@ export const merchantAuthApi = {
     displayName: string;
     industry: TenantIndustry;
   }) {
-    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/register', {
+    return exclusiveAuth(() => merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/register', {
       method: 'POST',
       skipStoreHeader: true,
       skipAuthRedirect: true,
       body: JSON.stringify(input),
-    });
+    }));
   },
 
   loginByPassword(input: { mobile: string; password: string }) {
-    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/password', {
+    return exclusiveAuth(() => merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/password', {
       method: 'POST',
       skipStoreHeader: true,
       skipAuthRedirect: true,
       body: JSON.stringify(input),
-    });
+    }));
   },
 
   loginBySms(input: { mobile: string; code: string }) {
-    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/sms', {
+    return exclusiveAuth(() => merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/login/sms', {
       method: 'POST',
       skipStoreHeader: true,
       skipAuthRedirect: true,
       body: JSON.stringify(input),
-    });
+    }));
   },
 
   resetPassword(input: { mobile: string; code: string; newPassword: string }) {
@@ -340,14 +336,17 @@ export const merchantAuthApi = {
   },
 
   getMe() {
-    return merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/me', {
+    return exclusiveAuth(() => merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/me', {
       method: 'GET',
       skipStoreHeader: true,
-    });
+    }));
   },
 
   logout() {
     return merchantFetch<{ loggedOut: boolean }>('/api/v1/merchant/auth/logout', {
+      skipAuthRedirect: true,
+      skipStoreHeader: true,
+      signal: AbortSignal.timeout(10000),
       method: 'POST',
     });
   },

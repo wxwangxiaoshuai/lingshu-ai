@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P0 |
 | 负责人 | wangxing |
@@ -19,10 +19,13 @@
 
 ## 关键决策
 
-待补充。
+统一登录身份、标签页独立切店。退出立即本地生效，远端未确认时提示并允许重试。重新登录仅保留非敏感偏好。详见[已确认的产品决策](context/REQUIREMENTS.md#已确认的产品决策stage-0)。
 
 ## 上下文索引
 
 - [原始需求与决策记录](context/REQUIREMENTS.md)
 
 - [素材索引](context/_INDEX.md)
+
+- [有效需求与验收](spec/PRD.md)
+- [技术设计](design/TECH_DESIGN.md)

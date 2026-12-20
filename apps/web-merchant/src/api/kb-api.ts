@@ -1,3 +1,4 @@
+import { bindRequest } from '../session/browser-context';
 import type {
   AgentReferenceCheckDto,
   CreateKbBody,
@@ -254,12 +255,17 @@ export const merchantKbApi = {
   },
 
   async exportQaFile(kbId: KbId, format: 'json' | 'csv'): Promise<Blob> {
-    const res = await fetch(`${BASE}/${encodeURIComponent(kbId)}/qa/export?format=${format}`, {
-      credentials: 'include',
+    const headers = new Headers();
+    const url = `${BASE}/${encodeURIComponent(kbId)}/qa/export?format=${format}`;
+    const scope = bindRequest(url, headers);
+    const res = await fetch(url, {
+      credentials: 'include', headers, signal: scope.signal,
     });
     if (!res.ok) {
       throw new Error(`导出失败（HTTP ${res.status}）`);
     }
-    return res.blob();
+    const file = await res.blob();
+    scope.check();
+    return file;
   },
 };

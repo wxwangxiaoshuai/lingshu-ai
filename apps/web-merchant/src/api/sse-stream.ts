@@ -4,7 +4,7 @@ import type {
   SessionId,
   SseEventType,
 } from '@lingshu/shared';
-import { MERCHANT_STORE_STORAGE_KEY } from '../api-client';
+import { bindRequest, captureContext, readStore, PICK_STORE } from '../session/browser-context';
 
 export interface ParsedSseEvent {
   readonly id: string;
@@ -83,14 +83,6 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function readMerchantStoreId(): string | null {
-  try {
-    return globalThis.localStorage?.getItem(MERCHANT_STORE_STORAGE_KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * 商家端 Session 级双轨 SSE 长连接客户端（FR-01 / BR-01 / BR-02）：
  * - 订阅 GET /api/v1/merchant/agent/sessions/:sessionId/stream，自动带 credentials、X-Store-Id、Last-Event-ID；
@@ -99,25 +91,30 @@ function readMerchantStoreId(): string | null {
  */
 export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<void> {
   let lastEventSeq = opts.initialLastEventSeq ?? null;
+  const current = captureContext();
   let attempt = 0;
 
-  while (!opts.signal.aborted) {
+  while (!opts.signal.aborted && current()) {
     try {
       const headers = new Headers({ Accept: 'text/event-stream' });
-      const storeId = readMerchantStoreId();
+      const storeId = readStore();
+      if (storeId === PICK_STORE) return;
       if (storeId) headers.set('X-Store-Id', storeId);
       if (lastEventSeq !== null) headers.set('Last-Event-ID', String(lastEventSeq));
 
+      const url = `/api/v1/merchant/agent/sessions/${encodeURIComponent(opts.sessionId)}/stream`;
+      const scope = bindRequest(url, headers, opts.signal);
       const res = await fetch(
-        `/api/v1/merchant/agent/sessions/${encodeURIComponent(opts.sessionId)}/stream`,
+        url,
         {
           method: 'GET',
           credentials: 'include',
           headers,
-          signal: opts.signal,
+          signal: scope.signal,
         },
       );
 
+      scope.check();
       if (res.status === 401 || res.status === 403 || res.status === 404) {
         opts.onFatalError({
           code: `HTTP_${res.status}`,
@@ -139,7 +136,7 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
       const decoder = new TextDecoder();
       let buffer = '';
 
-      while (!opts.signal.aborted) {
+      while (!opts.signal.aborted && current()) {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
@@ -162,10 +159,10 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
         }
       }
 
-      if (opts.signal.aborted) return;
+      if (opts.signal.aborted || !current()) return;
       throw new Error('SSE_EOF');
     } catch {
-      if (opts.signal.aborted) return;
+      if (opts.signal.aborted || !current()) return;
       attempt += 1;
       if (attempt > MAX_RECONNECT_ATTEMPTS) {
         opts.onFatalError({

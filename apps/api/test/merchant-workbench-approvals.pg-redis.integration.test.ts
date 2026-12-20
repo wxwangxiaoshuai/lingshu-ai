@@ -16,7 +16,7 @@ import {
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   createLogger,
-  IdFactory,
+  IdFactory, MERCHANT_CONTEXT_HEADER,
   type AgentRunId,
   type AgentTurnId,
   type FileId,
@@ -179,7 +179,7 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
       payload: {
         mobile: opMobile,
         displayName: '李运营',
-        role: 'store_operator',
+        role: 'store_manager',
         storeId,
       },
     });
@@ -198,6 +198,18 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
     });
     expect(opLoginRes.statusCode).toBe(200);
     operatorCookie = extractSessionCookie(opLoginRes.headers['set-cookie']);
+
+    // 同店降权保留原 SID，后续审批及权限断言必须以运营身份执行。
+    const demotion = await app.inject({
+      method: 'PATCH', url: `/api/v1/merchant/team/members/${operatorUserId}`,
+      headers: { cookie: ownerCookie }, payload: { role: 'store_operator' },
+    });
+    expect(demotion.statusCode).toBe(200);
+    expect(demotion.json().data.revokedSessions).toBe(0);
+    const me = await app.inject({
+      method: 'GET', url: '/api/v1/merchant/auth/me', headers: { cookie: operatorCookie },
+    });
+    expect(me.json().data.user.role).toBe('store_operator');
 
     // 3. 创建一条真实工作台会话，并在真实 PG 中种入 3 条不同临期与权限域的 PENDING 审批单
     const createSessRes = await app.inject({
@@ -358,6 +370,23 @@ describeIfLive('商家端多会话 AI 工作台与审批中心后端增量契约
     await serial?.release();
     await redisHandle?.close().catch(() => undefined);
     await dbHandle?.close().catch(() => undefined);
+  });
+
+  it('旧页面不能用新 Cookie 写团队、注销或续期新会话', async () => {
+    const url = '/api/v1/merchant/auth/me';
+    const old = await app.inject({ method: 'GET', url, headers: { cookie: operatorCookie } });
+    const expected = String(old.headers[MERCHANT_CONTEXT_HEADER]);
+    expect(expected).toHaveLength(43);
+    const headers = { cookie: ownerCookie, [MERCHANT_CONTEXT_HEADER]: expected };
+    for (const path of ['auth/logout', `team/members/${operatorUserId}/disable`]) {
+      const stale = await app.inject({ method: 'POST', url: '/api/v1/merchant/' + path, headers });
+      expect(stale.statusCode).toBe(401);
+      expect(stale.headers['set-cookie']).toBeUndefined();
+    }
+    for (const cookie of [ownerCookie, operatorCookie]) {
+      const current = await app.inject({ method: 'GET', url, headers: { cookie } });
+      expect(current.statusCode).toBe(200);
+    }
   });
 
   it('契约 1：GET /agent/approvals/pending-count 排除他人 USER_PERSONAL，且执行专员固定返 0', async () => {

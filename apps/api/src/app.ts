@@ -37,6 +37,7 @@ import {
   ASYNC_WORKLOAD_JOB_NAMES,
   ApiResult,
   JOB_QUEUES,
+  MERCHANT_CONTEXT_HEADER,
   buildFreshDeliveryId,
   RedisKeys,
   createLogger,
@@ -1118,7 +1119,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         : false
       : true;
 
-  await app.register(cors, { origin: corsOrigin, credentials: true });
+  await app.register(cors, {
+    origin: corsOrigin,
+    credentials: true,
+    exposedHeaders: [MERCHANT_CONTEXT_HEADER],
+  });
   await app.register(cookie, { secret: env.COOKIE_SECRET });
   const otelTracer = createOtelGenAiTracer({
     serviceName: env.OTEL_SERVICE_NAME ?? 'lingshu-api',

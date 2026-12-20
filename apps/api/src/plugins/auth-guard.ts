@@ -1,8 +1,9 @@
+import { merchantContext } from '../infra/session/merchant-context.js';
 import { credentialVersion } from '../infra/security/password.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { PLAN_CATALOG, resolveTenantQuota } from '@lingshu/billing';
 import {
-  AppError,
+  AppError, isSameStoreDemotion, MERCHANT_CONTEXT_HEADER, MERCHANT_BOOTSTRAP, MERCHANT_RENEW_HEADER,
   assertPermission,
   hasAnyPermission,
   type PermissionCode,
@@ -102,9 +103,15 @@ export function createAuthGuards(deps: {
           throw AppError.unauthorized('请先登录后再继续操作');
         }
 
+        // 事件通知可能晚于 Cookie 更新，旧标签不能续期或撤销新会话。
+        const expected = req.headers[MERCHANT_CONTEXT_HEADER];
+        const bootstrap = expected === MERCHANT_BOOTSTRAP && req.routeOptions.url?.endsWith('/auth/me');
+        if (expected !== undefined && !bootstrap && expected !== merchantContext(sid)) {
+          throw AppError.sessionExpired('登录身份已变化，请刷新');
+        }
         const touched = await deps.sessionStore.getAndTouch('merchant', sid);
         if (!touched) {
-          clearSessionCookie(reply, cookieSecure);
+          if (expected === undefined) clearSessionCookie(reply, cookieSecure);
           throw AppError.sessionExpired('登录状态已过期，请重新登录');
         }
         const { session, shouldRefreshCookie } = touched;
@@ -125,8 +132,9 @@ export function createAuthGuards(deps: {
         if (session.credentialVersion && session.credentialVersion !== credentialVersion(identity.user.passwordHash)) {
           throw AppError.sessionExpired('账号凭据已变更，请重新登录');
         }
-        if (identity.user.role !== 'tenant_owner' && (session.role !== identity.user.role ||
-          session.storeId !== identity.user.storeId)) {
+        const changedStore = identity.user.role !== 'tenant_owner' && session.storeId !== identity.user.storeId;
+        if ((session.role !== identity.user.role || changedStore) &&
+          !isSameStoreDemotion(session.role, identity.user.role, changedStore)) {
           throw AppError.sessionExpired('账号角色或门店已变更，请重新登录');
         }
         req.reverifyAuth = async () => {
@@ -138,7 +146,7 @@ export function createAuthGuards(deps: {
             return false;
           }
           if (latest.user.role !== 'tenant_owner') {
-            if (session.role !== latest.user.role || session.storeId !== latest.user.storeId) return false;
+            if (identity.user.role !== latest.user.role || session.storeId !== latest.user.storeId) return false;
             if (!latest.boundStore || latest.boundStore.deletedAt !== null || latest.boundStore.status === 'FROZEN') {
               return false;
             }
@@ -224,11 +232,14 @@ export function createAuthGuards(deps: {
           resolvedStoreId = identity.user.storeId ?? undefined;
         }
 
-        if (shouldRefreshCookie) {
+        // 新客户端仅在跨标签互斥的身份探测中续期，避免晚到响应覆盖登录。
+        const renew = expected && !bootstrap && req.headers[MERCHANT_RENEW_HEADER] === '1'
+          && req.routeOptions.url?.endsWith('/auth/me');
+        if ((expected === undefined && shouldRefreshCookie) || renew) {
           setSessionCookie(reply, session.sid, 'merchant', cookieSecure);
         }
 
-        req.authSession = session;
+        req.authSession = { ...session, role: identity.user.role };
         req.authUser = identity.user;
         req.authTenant = identity.tenant;
         req.authStores = activeStores;

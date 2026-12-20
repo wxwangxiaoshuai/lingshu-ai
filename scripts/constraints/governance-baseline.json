@@ -4,8 +4,6 @@
   "apps/api/src/modules/order/order-center.integration.test.ts|T3|onOrderPaid|TenantTx:tx": 1,
   "apps/api/src/modules/subscription/subscription-refund.service.ts|T3|tx|TenantTx:ctx.tx": 2,
   "apps/api/src/modules/subscription/subscription-refund.service.ts|T3|pgTx|TenantTx:tx": 1,
-  "apps/api/src/modules/team/team-member.store.ts|T3|createPgTeamMemberStore|TenantTx:tx": 3,
-  "apps/api/src/modules/team/team-member.store.ts|T3|countStoreMembersMap|TenantTx:tx": 1,
   "apps/api/test/api.http.test.ts|S2|memState|createInMemoryDatabaseState": 2,
   "apps/api/test/api.http.test.ts|S2|dataStore|createInMemoryAuthDataStore": 2,
   "apps/api/test/api.http.test.ts|S2|sessionStore|createInMemorySessionStore": 2,
