@@ -33,6 +33,7 @@ describe('a2ui-actions & agent-labels', () => {
       'media.cancel_job',
       'media.download_url',
       'lead.retry_handoff',
+      'desktop.cancel_execution',
     ]);
   });
 

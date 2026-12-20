@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>桌面端 WSS 信令网关与 Electron 指纹浏览器执行端 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-modules">模块抽象</a>
+        <a href="#sec-code">变更与代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">桌面端 WSS 信令网关与 Electron 指纹浏览器执行端</h1>
+          <p class="hero-lead">构建无状态跨实例加密 WSS 信令网关、凭据零上云的 Electron 独立指纹浏览器执行端与轻量 open_desktop 能力包，打通 AI 总管家到底层本地执行、人工接管与 COS 全页截图存证的强事务闭环（风险分级 L4）。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="云端控制面与本地桌面执行端核心架构关系">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="16" y="28" width="144" height="72" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.5" />
+              <text x="88" y="58" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">AI 总管家 / 商家端</text>
+              <text x="88" y="80" text-anchor="middle" font-size="11" fill="var(--doc-muted)">open_desktop · 单卡 A2UI</text>
+
+              <rect x="216" y="20" width="176" height="88" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2" />
+              <text x="304" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">跨实例 WSS 信令网关</text>
+              <text x="304" y="70" text-anchor="middle" font-size="11" fill="var(--doc-text)">Redis 路由 · 常驻 RPC · 强踢</text>
+              <text x="304" y="90" text-anchor="middle" font-size="11" fill="var(--doc-muted)">PG 唯一索引串行 · 24h / 15m 分离</text>
+
+              <rect x="448" y="20" width="176" height="88" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2" />
+              <text x="536" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">Electron 执行端</text>
+              <text x="536" y="70" text-anchor="middle" font-size="11" fill="var(--doc-text)">Playwright 独立指纹槽位</text>
+              <text x="536" y="90" text-anchor="middle" font-size="11" fill="var(--doc-muted)">凭据零上云 · 人工接管续跑</text>
+
+              <rect x="216" y="152" width="176" height="64" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.5" />
+              <text x="304" y="180" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">守护清扫与三端在线态</text>
+              <text x="304" y="200" text-anchor="middle" font-size="11" fill="var(--doc-muted)">24h 作废 · 15m 转人工核实</text>
+
+              <rect x="448" y="152" width="176" height="64" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.5" />
+              <text x="536" y="180" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">腾讯云 COS (993)</text>
+              <text x="536" y="200" text-anchor="middle" font-size="11" fill="var(--doc-muted)">presign + confirmUpload ≤ 10MB</text>
+
+              <line x1="160" y1="64" x2="210" y2="64" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="392" y1="54" x2="442" y2="54" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arrow)" />
+              <line x1="448" y1="76" x2="398" y2="76" stroke="var(--doc-brand)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow)" />
+              <line x1="304" y1="108" x2="304" y2="146" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+              <line x1="536" y1="108" x2="536" y2="146" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow)" />
+            </svg>
+          </div>
+          <figcaption>端云协同与强事务防双发核心拓扑：控制面无状态水平扩展，本地凭据零上云，存证截图预签名直传 COS。</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>复用优先</strong>：直接复用既有的 <code>HandsWsMessagePayloads</code>、<code>DesktopHandsGatewayPort</code>、<code>ManualReconcileCard</code>、<code>FileScenePolicyRegistry</code>（993）、合规闸门（980）、<code>resolveTenantQuota</code> 与 <code>@lingshu/ui</code> V4 组件库。</li>
+            <li><strong>多租户与零明文铁律</strong>：3 张新表强制 <code>tenant_id</code>、零物理外键、启用运行时 SQL 守卫与 <code>FORCE RLS</code>；第三方平台 Cookie/密码严格留存本机独立 <code>userDataDir</code>，设备密钥云端仅存 SHA-256 哈希。</li>
+            <li><strong>单槽位强一致串行</strong>：废弃跨进程 Redis 锁，采用 PG 唯一部分索引 <code>uq_desktop_executions_active_slot</code> 作为跨进程/跨人工接管期的唯一串行真源（经 PG <code>SAVEPOINT</code> 捕获并精确校验约束名防 <code>25P02</code>，人工核实 <code>RETRY</code> 派生重试序号幂等键）；本机叠加进程内互斥队列。</li>
+            <li><strong>两阶段超时物理分离与 962 协同</strong>：离线待领（24h，962 <code>timeoutMs=24h+15m</code> 并打 <code>desktopOfflineQueued</code> 标记，超期走 <code>signalTurn(FAILED)</code> 播报）与在线已 <code>ack</code> 执行（15m，上线 <code>ack</code> 清除标记并收紧截止时间，失联复用先 Turn 后 Ledger 锁序的 <code>downgradeHandsEntryToReconcileInTx</code> 转 <code>ManualReconcile</code>）彻底分离。</li>
+            <li><strong>双 UI 门禁</strong>：全端遵循零紫色 V4 视觉体系、业务层零原生表单控件、工作台零抽屉与 A2UI 五类动作防漂移契约，交付前执行 <code>web-design-guidelines</code> 离线逐行审计。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨应用模块边界与依赖方向（单向收敛至 shared / db / core-domains）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 935 跨应用模块架构
+  subgraph Web["apps/web-merchant"]
+    Page["/settings/desktop 双视图管理"]
+    WB["工作台 desktop_execution 单卡"]
+  end
+  subgraph Cloud["云端无状态服务集群"]
+    API["apps/api: REST + /ws/v1/desktop"]
+    Worker["apps/agent-worker: open_desktop + sys_overview"]
+    Job["apps/job-worker: 24h / 15m 清扫 + 962 核实降级"]
+  end
+  subgraph Shared["共享域与真实中间件"]
+    RT["packages/agent-runtime: RedisDesktopHandsGateway"]
+    Core["packages/core-domains/agent-ops: DesktopStatusAdapter"]
+    PG[("PostgreSQL 16 + FORCE RLS + 唯一部分索引")]
+    Redis[("Redis: 路由/常驻RPC/撤销黑名单/配对码")]
+    COS[("腾讯云 COS: DEVICE_PRESIGN + confirmUpload")]
+  end
+  subgraph Local["apps/desktop-agent (Electron 400x580)"]
+    Engine["WSS 客户端 + Playwright 引擎"]
+    Drivers["web.probe / zhihu.article"]
+  end
+  Page --> API
+  WB --> API
+  Worker --> RT
+  Worker --> Core
+  RT --> Redis
+  RT --> PG
+  Core --> Redis
+  Redis <--> API
+  API <--> Engine
+  Engine --> Drivers
+  Engine --> COS
+  API --> PG
+  Worker --> PG
+  Job --> PG
+  Job --> Redis</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data" aria-labelledby="h-data">
+          <h2 id="h-data"><span data-icon="database" aria-hidden="true"></span>数据结构与 Redis 键设计</h2>
+          <p>新增 3 张强租户业务表（迁移脚本 <code>0050_desktop_agent_tables.sql</code>，<strong>严禁物理外键 DDL</strong>，所有逻辑外键建立租户复合索引并带中文 <code>COMMENT</code>）。用单张 <code>desktop_executions</code> 表统一承载 24h 离线待领队列与在线执行，从根源消除双写分裂。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>三张核心表逻辑关联与两阶段超时字段隔离（全部为应用层逻辑外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: 桌面执行端核心数据实体关系
+  desktop_devices {
+    text id PK "ddev_ 设备主键"
+    text tenant_id "强租户隔离键"
+    text store_id "逻辑外键 归属门店"
+    text device_name "可读设备名称"
+    text platform "macos 或 windows"
+    text token_hash "SHA-256 密钥哈希"
+    text status "ACTIVE 或 REVOKED"
+    boolean paused "急停暂停接单态"
+    timestamptz last_seen_at "最近心跳时间"
+  }
+  desktop_slots {
+    text id PK "dslot_ 槽位主键"
+    text tenant_id "强租户隔离键"
+    text device_id "逻辑外键 所属设备"
+    text store_id "逻辑外键 归属门店"
+    text platform "zhihu 等渠道平台"
+    text account_label "可读账号备注名"
+    text purpose "GENERAL/CONTENT_PUBLISH/GEO_PROBE"
+    text health "READY/BUSY/LOGIN_EXPIRED/NEED_HUMAN"
+    int metadata_version "端云双向同步乐观版本"
+  }
+  desktop_executions {
+    text id PK "dexec_ 执行主键"
+    text tenant_id "强租户隔离键"
+    text device_id "逻辑外键 目标设备"
+    text slot_id "逻辑外键 目标槽位(本机级可空)"
+    text idempotency_key UK "租户内唯一幂等键"
+    text action_scope "BROWSER_SLOT 或 DEVICE_LOCAL"
+    text action_code "web.probe 或 zhihu.article"
+    text status "QUEUED_OFFLINE/RUNNING/NEED_HUMAN/终态"
+    timestamptz queued_expires_at "阶段1 离线24h上限"
+    timestamptz running_deadline_at "阶段2 仅ack后写15m上限"
+    timestamptz human_deadline_at "人工接管10m上限"
+  }
+  desktop_devices ||--o{ desktop_slots : "logic device_id"
+  desktop_devices ||--o{ desktop_executions : "logic device_id"
+  desktop_slots ||--o{ desktop_executions : "logic slot_id"</pre>
+            </details>
+          </figure>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Redis 键模式</th>
+                  <th>TTL</th>
+                  <th>用途与隔离口径</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>ls:{tenantId}:desktop:pair:{code}</code> / <code>pair_ticket:{ticket}</code></td>
+                  <td>300s / 60s</td>
+                  <td>6 位一次性配对会话（Lua CAS + <code>claimFingerprint</code>）；配合 <code>pair_fail:{ip}</code> 与单码全局 <code>pair_code_fail:{code}</code> 双重防爆破及 60s <code>pair_ticket</code> 经 <code>POST pair/poll</code> <code>GETDEL</code> 领取</td>
+                </tr>
+                <tr>
+                  <td><code>ls:{tenantId}:desktop:online:{deviceId}</code></td>
+                  <td>65s</td>
+                  <td>在线路由与状态镜像（<code>instanceId, connectionSeq, paused</code>），心跳 Lua 原子顺查 <code>revoked:{deviceId}</code> 并校验 <code>connectionSeq</code> 后续期</td>
+                </tr>
+                <tr>
+                  <td><code>ls:{tenantId}:desktop:revoked:{deviceId}</code></td>
+                  <td>120s</td>
+                  <td>解绑短期撤销黑名单键（&gt;65s 心跳窗），配合握手后复验 DB 彻底消除解绑 TOCTOU 僵尸连接</td>
+                </tr>
+                <tr>
+                  <td><code>ls:sys:desktop:inst:{instanceId}</code> / <code>rpc_reply:{callerInstanceId}</code></td>
+                  <td>Pub/Sub</td>
+                  <td>实例级下行频道 + 进程级单一常驻回执频道（内存 <code>Map&lt;reqId&gt;</code> 分发，零动态订阅泄漏）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>跨实例派发、人工接管与失败恢复</h2>
+          <p>任意 <code>agent-worker</code> 或 <code>api</code> 实例均可通过 Redis 路由向持有 WSS 连接的 API 节点派发任务；执行遇验证码或登录失效时挂起唤人本机接管，严禁任何反爬破解；已 <code>ack</code> 执行中失联超时绝不自动重发，转 <code>ManualReconcile</code> 三选一核实。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨实例 WSS 派发、人工接管续跑、COS 存证与两阶段超时收口时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 跨实例 WSS 派发与两阶段超时时序
+  autonumber
+  participant W as agent-worker
+  participant R as Redis (路由/PubSub)
+  participant A as api 实例 A
+  participant D as desktop-agent
+  participant C as 腾讯云 COS
+  participant J as job-worker
+
+  W->>R: TenantTx SAVEPOINT 唯一索引占槽 DISPATCHING 后查 online:{deviceId}
+  alt 在线且槽位 READY
+    W->>R: Publish inst:{instanceId} (DISPATCH, reqId, rpc_reply:{callerInstId})
+    R->>A: 定向转发至持有 WSS 的实例
+    A->>D: WSS hands.dispatch (executionId, idempotencyKey)
+    D-->>A: WSS hands.ack (accepted=true)
+    A->>A: CAS RUNNING + running_deadline_at=now+15m + 清除离线标记收紧 Ledger
+    A-->>R: Publish rpc_reply:{callerInstId} (透传 errorCode)
+    opt 遇登录失效或滑块验证
+      D->>A: 上报 NEED_HUMAN (暂停 running_deadline_at + updateWaitDeadlineIfWaiting 延展)
+      D->>A: 运营点继续后复检通过，恢复 RUNNING 并重算 15m
+    end
+    D->>A: 设备签名 DEVICE_PRESIGN -> PUT COS (PNG/JPEG <= 10MB) -> confirmUpload
+    D->>A: WSS hands.result (COMPLETED, evidenceRefs)
+    A->>A: 落终态(自动释放唯一索引) + signalTurn(COMPLETED) + card/state_updated
+  else 离线 + 已确认后台任务
+    W->>W: 行锁校验 <=20 条落 QUEUED_OFFLINE (24h, Ledger timeoutMs=24h+15m, desktopOfflineQueued=true)
+    Note over J: 超 24h 置 EXPIRED + signalTurn(FAILED) + 播报，绝不触 ManualReconcile
+  else 已 ack 后失联超 15m
+    J->>J: 同事务置 RECONCILE_REQUIRED + downgradeHandsEntryToReconcileInTx(先 Turn 后 Ledger)
+  end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules" aria-labelledby="h-modules">
+          <h2 id="h-modules"><span data-icon="module" aria-hidden="true"></span>核心接口与插件抽象</h2>
+          <p>通过 <code>DesktopHandsGatewayPort</code> 与 <code>DesktopStatusQueryPort</code> 解耦云端业务与 WSS 物理连接；通过 <code>DesktopActionDriver</code> 插件接口隔离具体平台动作并预留 <code>DEVICE_LOCAL</code> 本机级动作扩展位。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>云端网关端口、三端在线态适配器与本地 Driver 插件接口</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>classDiagram
+  accTitle: 桌面端核心端口与插件接口
+  class DesktopHandsGatewayPort {
+    &lt;&lt;interface&gt;&gt;
+    +sendDispatch(ctx, payload) Promise~HandsWsAckPayload~
+    +sendQuery(ctx, payload) Promise~QueryResult~
+    +sendCancel(ctx, payload) Promise~CancelResult~
+  }
+  class RedisDesktopHandsGateway {
+    +publishAndWaitRpc(targetInstanceId, env)
+    +prepareDispatchInTx(ctx, input)
+    +close() Promise~void~
+  }
+  class DesktopStatusQueryPort {
+    &lt;&lt;interface&gt;&gt;
+    +getDesktopStatus(input) Promise~DesktopStatusSnapshot~
+  }
+  class RedisPgDesktopStatusPort {
+    +getDesktopStatus(input)
+  }
+  class DesktopActionDriver {
+    &lt;&lt;interface&gt;&gt;
+    +actionCode: string
+    +scope: BROWSER_SLOT | DEVICE_LOCAL
+    +execute(ctx, args) Promise~DriverResult~
+  }
+  class WebProbeDriver {
+    +actionCode = "web.probe"
+    +execute(ctx, args)
+  }
+  class ZhihuArticleDriver {
+    +actionCode = "zhihu.article"
+    +execute(ctx, args)
+  }
+  DesktopHandsGatewayPort &lt;|.. RedisDesktopHandsGateway
+  DesktopStatusQueryPort &lt;|.. RedisPgDesktopStatusPort
+  DesktopActionDriver &lt;|.. WebProbeDriver
+  DesktopActionDriver &lt;|.. ZhihuArticleDriver</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心拟议代码</h2>
+
+          <pre><code class="language-diff">! packages/shared/src/ids.ts                                 新增 DesktopDeviceId / DesktopSlotId / DesktopExecutionId
+! packages/shared/src/tenant.ts                              新增 RedisKeys.desktop* 键生成函数
+! packages/shared/src/errors.ts                              补齐 DESKTOP_RPC_FAILED / DESKTOP_RPC_TIMEOUT / SOCKET_NOT_FOUND
+! packages/shared/src/agent-durable.ts                       增量补充 WSS 治理消息 + desktop_execution CardStateEventKind
+! packages/shared/src/system-capability-pack.ts              放宽 settings_desktop 登录只读可见 + 注册 open_desktop
+! packages/shared/src/a2ui-actions.ts                        A2UI_DIRECT_API_KEYS 新增 desktop.cancel_execution
+! packages/shared/src/a2ui-catalog.ts                        注册 desktop_execution .strict() 单卡 Schema（含 HitlApprovalResolvedStateSchema）
+! packages/billing/src/domain/plans.ts                       更新四档套餐配额梯度（TRIAL 1/3, LITE 3/15, PRO 15/60, ENT 50/300）
++ packages/db/src/schema/desktop.ts                          3 张强租户表（含 uq_desktop_executions_active_slot 唯一部分索引）
++ packages/db/migrations/0050_desktop_agent_tables.sql       建表 + 中文 COMMENT + FORCE RLS + catalog_skus 幂等更新
++ packages/db/src/repositories/desktop.repo.ts               多租户仓储（SAVEPOINT 占槽、RETRY 幂等序号、解绑含 DISPATCHING）
+! packages/db/src/repositories/agent-ledger.repo.ts          新增 updateWaitDeadlineIfWaiting（上线收紧 / NEED_HUMAN 延展）
+! packages/agent-runtime/src/core/types.ts & tool-plane.ts   ToolExecuteContext 新增并透传 isHeadless（支持 946 主动巡检）
++ packages/agent-runtime/src/core/reconcile-downgrade.ts     抽离 962 核实降级原语（先 Turn 后 Ledger、放行 PAUSED）
++ packages/agent-runtime/src/adapters/redis-desktop-hands.gateway.ts 跨实例常驻 RPC 网关（透传 errorCode、sendCancel 拦 RECONCILE_REQUIRED）
++ packages/core-domains/src/agent-ops/desktop-status.adapter.ts 真实在线态适配器（经 agent-ops 导出，替换三端占位）
+! packages/core-domains/src/file/file-scene-policy.registry.ts & file.service.ts 新增 DEVICE_PRESIGN 拦截商家通用上传伪造存证
++ apps/api/src/modules/desktop/*                             配对/槽位/bootstrap/evidence(DEVICE_PRESIGN+confirm)、/ws/v1/desktop（@fastify/websocket ^11.x）
++ apps/job-worker/src/handlers/desktop-sweeper.handler.ts    24h 离线过期清扫 + 15m/30s 在线失联转 962 ManualReconcile
++ apps/agent-worker/src/system-packs/open-desktop.pack.ts    纯净 async_hands 能力包（L2_INLINE_CONFIRM + 自定义确认卡 + web_probe isReadOnly）
++ packages/ui/src/ai/desktop-execution-card.tsx              工作台单卡全生命周期组件（adapter.resolveMediaUrl + 画廊登记）
+! packages/ui/src/desktop-stage.tsx                          扩展 DesktopFleetHero 展示槽位配额
+! apps/web-merchant/src/pages/SettingsDesktopPage.tsx        替换 mock 数据 + 新增按电脑/按渠道账号双视图 + store_operator 只读态
++ apps/desktop-agent/*                                       Electron 400x580 托盘端 + Playwright 引擎 + 可注入压缩器 + 2 个 Driver</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button type="button" role="tab" aria-selected="true" data-tab="tab-repo">拟议代码 · 离线入队与解绑</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-sweeper">拟议代码 · 两阶段超时守护</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-driver">拟议代码 · 知乎 Driver 接管</button>
+            </div>
+
+            <div role="tabpanel" id="tab-repo">
+              <pre><code class="language-ts">// [拟议代码] packages/db/src/repositories/desktop.repo.ts
+// 行锁目标设备，原子校验 20 条上限与 idempotencyKey 幂等；绝不在未 ack 前写 runningDeadlineAt
+const [device] = await scope
+  .selectFrom(desktopDevices, eq(desktopDevices.id, input.deviceId), isNull(desktopDevices.deletedAt))
+  .for('update')
+  .limit(1);
+if (!device || device.status !== 'ACTIVE') return { accepted: false, reason: 'DEVICE_REVOKED' };
+
+const [{ count }] = await tx
+  .select({ count: sql&lt;number&gt;`count(*)::int` })
+  .from(desktopExecutions)
+  .where(scope.where(desktopExecutions, eq(desktopExecutions.deviceId, input.deviceId), eq(desktopExecutions.status, 'QUEUED_OFFLINE')));
+if (count &gt;= input.maxQueuePerDevice) return { accepted: false, reason: 'QUEUE_FULL' };
+
+await scope.insert(desktopExecutions, {
+  ...input.payload,
+  status: 'QUEUED_OFFLINE',
+  queuedExpiresAt: input.queuedExpiresAt, // 24h 上限
+  runningDeadlineAt: null,                // 仅收到 hands.ack 后写入 15m 上限
+});</code></pre>
+            </div>
+
+            <div role="tabpanel" id="tab-sweeper" hidden>
+              <pre><code class="language-ts">// [拟议代码] apps/job-worker/src/handlers/desktop-sweeper.handler.ts
+// 守护任务 1：离线待领超 24h -> EXPIRED + signalTurn(FAILED) + 播报（绝不触发 ManualReconcile）
+const updated = await desktopRepository.markOfflineExpiredIfStillQueued(tx, tenantId, item.id, now);
+if (updated?.ledgerEntryId) {
+  const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
+    signalKey: SignalKeys.exec(updated.ledgerEntryId as AgentLedgerEntryId),
+    idempotencyKey: `desktop_expired:${updated.id}`,
+    targetStatus: 'FAILED',
+    resultJson: { ok: false, errorCode: 'DESKTOP_OFFLINE_EXPIRED_24H', output: '超过 24 小时未上线，已自动作废' },
+    now,
+  });
+  if (sig.shouldPublishWake &amp;&amp; sig.turnId) wakes.push(sig.turnId);
+}
+
+// 守护任务 2：已派发/已 ack 失联超 15m -> 严禁自动重发，同事务调用 962 核实降级原语（内部先 Turn 后 Ledger 防死锁，兼容 PAUSED）
+const reconciled = await desktopRepository.markActiveReconcileRequired(tx, tenantId, item.id, now);
+if (reconciled?.turnId &amp;&amp; reconciled.ledgerEntryId) {
+  await downgradeHandsEntryToReconcileInTx(tx, tenantId, reconciled.turnId as AgentTurnId, reconciled.ledgerEntryId as AgentLedgerEntryId, now);
+}</code></pre>
+            </div>
+
+            <div role="tabpanel" id="tab-driver" hidden>
+              <pre><code class="language-ts">// [拟议代码] apps/desktop-agent/src/drivers/zhihu-article.driver.ts
+// 严禁任何反爬/滑块自动破解：命中登录失效或验证即唤人接管，人工完成后无缝续跑
+while (await detectLoginOrCaptcha(page)) {
+  const reason = (await isLoginPage(page)) ? 'LOGIN_EXPIRED' : 'CAPTCHA_REQUIRED';
+  const decision = await ctx.requestHumanTakeover(
+    reason,
+    '请在弹出的浏览器窗口中完成知乎登录或安全验证，完成后点击「继续执行」',
+  );
+  if (decision !== 'RESUMED') {
+    throw new Error(decision === 'TIMEOUT' ? 'DESKTOP_HUMAN_TAKEOVER_TIMEOUT' : 'DESKTOP_HUMAN_TAKEOVER_ABORTED');
+  }
+  await page.waitForLoadState('domcontentloaded');
+}
+// 完成 DRAFT 或 PUBLISH 后自动压缩截图至 <=10MB 并经 993 预签名直传 COS
+const evidence = await ctx.captureAndUploadEvidence(args.mode === 'PUBLISH' ? 'zhihu_published' : 'zhihu_draft');</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结与已确认决策</h2>
+          <p>本方案（v3 修订版）以 PG 唯一部分索引 + <code>SAVEPOINT</code> 取代跨进程 Redis 锁、以进程常驻 RPC 频道透传 <code>errorCode</code> 消除动态订阅泄漏、以 962 先 Turn 后 Ledger 的 <code>downgradeHandsEntryToReconcileInTx</code> 与 <code>desktopOfflineQueued</code> 标记彻底封堵防双发与误核实漏洞，并补齐 <code>DEVICE_PRESIGN</code> + <code>confirmUpload</code> 闭环、<code>isHeadless</code> 透传与可注入 PNG→JPEG 降质抽象。</p>
+          <p><strong>负责人已确认决策</strong>：批准新增 <code>@fastify/websocket</code>（<code>apps/api</code>）、<code>electron</code> 与 <code>playwright-core</code>（<code>apps/desktop-agent</code>）；知乎合规本期走 <code>GENERAL</code> + <code>scene</code>；放宽 <code>settings_desktop</code> 为登录只读可见。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

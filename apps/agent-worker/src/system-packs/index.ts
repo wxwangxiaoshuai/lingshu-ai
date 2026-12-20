@@ -3,6 +3,7 @@ import type {
   AgentMemoryService,
   AgentOpsConnectorQueryPort,
   AgentSkillService,
+  DesktopStatusQueryPort,
   ProactiveRoutineExecutor,
   ProactiveRoutineService,
 } from '@lingshu/core-domains/agent-ops';
@@ -42,6 +43,11 @@ import { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 import { createSysStoreTeamPack } from './sys-store-team.pack.js';
 import { createOpenWebPack } from './open-web.pack.js';
 import { createOpenMediaCardBuilders, createOpenMediaPack } from './open-media.pack.js';
+import {
+  createOpenDesktopCardBuilders,
+  createOpenDesktopPack,
+  type DesktopPackDispatcherPort,
+} from './open-desktop.pack.js';
 import type { WebSearchProviderPort } from '../infra/web-search/index.js';
 
 export interface AssembleSystemPacksDeps {
@@ -71,6 +77,8 @@ export interface AssembleSystemPacksDeps {
   readonly pricingService?: PricingService;
   readonly complianceGuard?: ComplianceGuardService;
   readonly fileQueryPort?: FileQueryPort;
+  readonly desktopDispatcher?: DesktopPackDispatcherPort;
+  readonly desktopStatusPort?: DesktopStatusQueryPort;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -83,6 +91,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       db: deps.db,
       creditQueryPort: deps.creditQueryPort,
       skillCatalog: deps.skillCatalog,
+      desktopStatusPort: deps.desktopStatusPort,
     }),
     createSysNavPack(),
     createSysApprovalPack({ db: deps.db }),
@@ -144,6 +153,14 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
           }),
         ]
       : []),
+    ...(deps.desktopDispatcher && deps.complianceGuard
+      ? [
+          createOpenDesktopPack({
+            dispatcher: deps.desktopDispatcher,
+            complianceGuard: deps.complianceGuard,
+          }),
+        ]
+      : []),
   ]);
 
   const customCardBuilders = new Map<string, HitlCustomCardBuilder>([
@@ -181,6 +198,9 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
           creditQueryPort: deps.creditQueryPort,
         })
       : []),
+    ...(deps.desktopDispatcher
+      ? createOpenDesktopCardBuilders({ dispatcher: deps.desktopDispatcher })
+      : []),
   ]);
 
   return { registry, customCardBuilders };
@@ -201,3 +221,9 @@ export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.p
 export { createOpenWebPack, buildWebSourcesSurfaceMessage } from './open-web.pack.js';
 export { createOpenMediaPack, createOpenMediaCardBuilders } from './open-media.pack.js';
 export { buildMediaConfirmCard, buildMediaGeneratingCard } from './open-media.cards.js';
+export {
+  createOpenDesktopPack,
+  createOpenDesktopCardBuilders,
+  buildDesktopExecutionCard,
+  type DesktopPackDispatcherPort,
+} from './open-desktop.pack.js';

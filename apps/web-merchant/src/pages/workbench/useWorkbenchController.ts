@@ -1,3 +1,4 @@
+import { merchantFetch } from '../../api-client';
 import {
   AGENT_KERNEL_INVARIANTS,
   formatAgentToolStepLabel,
@@ -1124,6 +1125,53 @@ export function useWorkbenchController(opts: {
             toast.success(`已重新派发给「${res.toAgentName ?? res.toAgentCode}」`);
           }
           return res;
+        },
+        'desktop.cancel_execution': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const executionId = String(payload.executionId ?? '');
+          try {
+            const res = await merchantFetch<{ status?: string }>(
+              `/api/v1/merchant/desktop/executions/${encodeURIComponent(executionId)}/cancel`,
+              {
+                method: 'POST',
+                headers: meta?.idempotencyKey ? { 'idempotency-key': meta.idempotencyKey } : undefined,
+                body: JSON.stringify({ reason: '用户在工作台手动中止' }),
+              },
+            );
+            const cancelStatus = res?.status;
+            if (cancelStatus === 'UNREACHABLE') {
+              toast.warning('桌面端当前离线或任务已转人工核实，暂无法直接中止');
+              return res;
+            }
+            if (cancelStatus === 'ALREADY_COMPLETED') {
+              setActiveSession((prev) =>
+                prev
+                  ? applyCardStateEvent(prev, {
+                      cardKind: 'desktop_execution',
+                      refId: executionId,
+                      status: 'COMPLETED',
+                      desktopPatch: { lifecycle: 'COMPLETED', stepLabel: '任务已完成' },
+                    })
+                  : prev,
+              );
+              toast.info('任务已完成，无需中止');
+              return res;
+            }
+            setActiveSession((prev) =>
+              prev
+                ? applyCardStateEvent(prev, {
+                    cardKind: 'desktop_execution',
+                    refId: executionId,
+                    status: 'CANCELLED',
+                    desktopPatch: { lifecycle: 'CANCELLED', stepLabel: '已中止执行' },
+                  })
+                : prev,
+            );
+            toast.success('已中止桌面任务执行');
+            return res;
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : '中止桌面任务失败，请稍后重试');
+            return { ok: false };
+          }
         },
         'media.cancel_job': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
           const executionId = String(payload.executionId ?? '') as AgentLedgerEntryId;

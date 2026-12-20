@@ -206,6 +206,42 @@ export const RedisKeys = {
   externalOperationReceipt(tenantId: TenantId, operationId: string, claimId: string): string {
     return RedisKeys.tenant(tenantId, 'ext_op', `receipt:${operationId}:${claimId}`);
   },
+  /** 桌面端配对会话（ls:{tenantId}:desktop:pair:{code}） */
+  desktopPair(tenantId: TenantId, code: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop', `pair:${code}`);
+  },
+  /** 桌面端配对码到 tenantId 的一次性反查索引（ls:sys:desktop:pair_lookup:{code}） */
+  desktopPairLookup(code: string): string {
+    return RedisKeys.system('desktop', `pair_lookup:${code}`);
+  },
+  /** 桌面端配对 IP 维度失败计数（ls:sys:desktop:pair_fail:{ip}） */
+  desktopPairFailIp(ip: string): string {
+    return RedisKeys.system('desktop', `pair_fail:${ip}`);
+  },
+  /** 桌面端配对单码全局失败计数（ls:sys:desktop:pair_code_fail:{code}） */
+  desktopPairCodeFail(code: string): string {
+    return RedisKeys.system('desktop', `pair_code_fail:${code}`);
+  },
+  /** 桌面端配对确认后的一次性凭证领取桶（ls:sys:desktop:pair_ticket:{ticket}） */
+  desktopPairTicket(ticket: string): string {
+    return RedisKeys.system('desktop', `pair_ticket:${ticket}`);
+  },
+  /** 桌面端设备在线态与实例路由（ls:{tenantId}:desktop:online:{deviceId}） */
+  desktopOnline(tenantId: TenantId, deviceId: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop', `online:${deviceId}`);
+  },
+  /** 桌面端设备解绑短期撤销黑名单键（ls:{tenantId}:desktop:revoked:{deviceId}） */
+  desktopRevoked(tenantId: TenantId, deviceId: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop', `revoked:${deviceId}`);
+  },
+  /** API 实例级下行控制 Pub/Sub 频道（ls:sys:desktop:inst:{instanceId}） */
+  desktopInstanceChannel(instanceId: string): string {
+    return RedisKeys.system('desktop', `inst:${instanceId}`);
+  },
+  /** 进程级单一常驻 RPC 回执 Pub/Sub 频道（ls:sys:desktop:rpc_reply:{callerInstanceId}） */
+  desktopRpcReply(callerInstanceId: string): string {
+    return RedisKeys.system('desktop', `rpc_reply:${callerInstanceId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

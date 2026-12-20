@@ -523,3 +523,5 @@ export { RoutineConfigConfirmCard, type RoutineConfigConfirmCardComponentProps }
 export { ProactiveBriefCard, type ProactiveBriefCardComponentProps } from './ai/proactive-brief-card.js';
 export { WebSourcesCard, type WebSourcesCardComponentProps } from './ai/web-sources-card.js';
 export { MediaGenerationCard, type MediaGenerationCardComponentProps } from './ai/media-generation-card.js';
+export { DesktopExecutionCard, type DesktopExecutionCardRenderProps } from './ai/desktop-execution-card.js';
+export * from './desktop-console.js';

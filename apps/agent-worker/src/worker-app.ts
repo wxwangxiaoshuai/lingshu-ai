@@ -15,7 +15,8 @@ import {
   createAgentDossierOpsService,
   createAgentMemoryService,
   createAgentSkillService,
-  createNotConnectedDesktopStatusPort,
+  createPgDesktopHandsGatewayStore,
+  createRedisDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
   createProactiveBriefAggregator,
   createProactiveCreditQueryAdapter,
@@ -88,6 +89,7 @@ import {
   createAgentCircuitBreaker,
   createAgentRunExecutor,
   createBuiltinAgentTools,
+  createRedisDesktopHandsGateway,
   createCircuitBreakerPlugin,
   createDbHitlGateAdapter,
   createDbMemorySlotAdapter,
@@ -149,6 +151,7 @@ import {
   createLeadManagementService,
   type LeadAgentHandoffExecutorPort,
 } from '@lingshu/core-domains/lead';
+import { createDesktopPackDispatcherAdapter } from './adapters/desktop-pack-dispatcher.adapter.js';
 import { assembleWorkerSystemPacks } from './system-packs/index.js';
 import {
   createHandoffSettlementHook,
@@ -409,7 +412,10 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     db: dbHandle.db,
     connectorQueryPort,
   });
-  const desktopStatusPort = createNotConnectedDesktopStatusPort();
+  const desktopStatusPort = createRedisDesktopStatusPort({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+  });
   const proactiveBriefAggregator = createProactiveBriefAggregator({
     db: dbHandle.db,
     creditQueryPort: proactiveCreditQueryAdapter,
@@ -491,6 +497,20 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     eventBus: leadEventBus,
   });
 
+  const desktopRpcSub = redisHandle.client.duplicate();
+  const desktopHandsGateway = await createRedisDesktopHandsGateway({
+    callerInstanceId: `worker-${process.pid}-${Math.random().toString(36).slice(2, 8)}`,
+    redis: redisHandle.client,
+    pubSubSubscriber: desktopRpcSub,
+    store: createPgDesktopHandsGatewayStore(dbHandle.db),
+    logger,
+  });
+  const desktopDispatcher = createDesktopPackDispatcherAdapter({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+    handsGateway: desktopHandsGateway,
+  });
+
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     db: dbHandle.db,
     creditQueryPort: opts.creditQueryPort,
@@ -518,6 +538,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     pricingService: opts.pricingService,
     complianceGuard,
     fileQueryPort,
+    desktopDispatcher,
+    desktopStatusPort,
   });
   const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
   const planBoardStore = createDbPlanBoardStore(dbHandle.db);
@@ -787,6 +809,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       await poller.stop();
       await inFlight.beginGracefulDrain(opts.env.AGENT_SHUTDOWN_GRACE_MS);
       await internalServer.close();
+      await desktopHandsGateway.close();
+      await desktopRpcSub.quit().catch(() => desktopRpcSub.disconnect());
       await otelTracer.flush();
       await pubsubHandle.close();
       if (ownsRedis) await redisHandle.close();

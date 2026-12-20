@@ -12,8 +12,8 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
     expect(resolveTenantQuota(null)).toEqual({
       planCode: 'TRIAL',
       planName: '面试体验版',
-      maxDesktopNodes: 2,
-      maxSocialAccounts: 10,
+      maxDesktopNodes: 1,
+      maxSocialAccounts: 3,
       freeStorageGb: 2,
       cloudConcurrencyLimit: 1,
       creditPackDiscountBps: 10_000,
@@ -28,8 +28,8 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
     expect(snap).toMatchObject({
       planCode: 'TRIAL',
       subscriptionStatus: 'INACTIVE',
-      maxDesktopNodes: 2,
-      maxSocialAccounts: 10,
+      maxDesktopNodes: 1,
+      maxSocialAccounts: 3,
       freeStorageGb: 2,
       cloudConcurrencyLimit: 1,
       creditPackDiscountBps: 10_000,
@@ -135,8 +135,8 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
       maxDesktopNodes: 0,
       maxSocialAccounts: -3,
     });
-    expect(quota.maxDesktopNodes).toBe(20);
-    expect(quota.maxSocialAccounts).toBe(100);
+    expect(quota.maxDesktopNodes).toBe(3);
+    expect(quota.maxSocialAccounts).toBe(15);
     expect(quota.freeStorageGb).toBe(20);
   });
 });

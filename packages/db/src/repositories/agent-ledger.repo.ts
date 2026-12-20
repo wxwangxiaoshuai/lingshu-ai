@@ -277,6 +277,37 @@ export const agentLedgerRepository = {
     return rows.length;
   },
 
+  /**
+   * 仅在账本仍处于 WAITING 时更新截止时间，并可选清除 evidence_refs_json 中的 desktopOfflineQueued 标记
+   * （供桌面端离线任务上线 ack 收紧超时与 NEED_HUMAN 暂停延展复用）
+   */
+  async updateWaitDeadlineIfWaiting(
+    tx: TenantTx,
+    tenantId: TenantId,
+    entryId: AgentLedgerEntryId,
+    deadlineAt: Date,
+    opts?: { readonly clearDesktopOfflineQueued?: boolean; readonly now?: Date },
+  ): Promise<boolean> {
+    const scope = createTenantScope(tx, tenantId);
+    const now = opts?.now ?? new Date();
+    const setValues: Record<string, unknown> = {
+      deadlineAt,
+      updatedAt: now,
+    };
+    if (opts?.clearDesktopOfflineQueued) {
+      setValues.evidenceRefsJson = sql`COALESCE(${agentLedgerEntries.evidenceRefsJson}, '{}'::jsonb) - 'desktopOfflineQueued'`;
+    }
+    const rows = await scope
+      .update(
+        agentLedgerEntries,
+        setValues,
+        eq(agentLedgerEntries.id, entryId),
+        eq(agentLedgerEntries.status, 'WAITING'),
+      )
+      .returning({ id: agentLedgerEntries.id });
+    return rows.length > 0;
+  },
+
   /** 取消 Turn 时收敛所有非 Hands 的 WAITING/NEEDS_RECONCILE 账本，返回需事务外释放的 Hold 列表 */
   async cancelWaitingByTurnId(
     tx: TenantTx,

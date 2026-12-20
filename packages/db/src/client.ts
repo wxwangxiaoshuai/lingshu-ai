@@ -18,6 +18,7 @@ import * as kbSchema from './schema/kb.js';
 import * as kbReplaySchema from './schema/kb-replay.js';
 import * as agentSchema from './schema/agent.js';
 import * as capabilitySchema from './schema/capability.js';
+import * as desktopSchema from './schema/desktop.js';
 import {
   buildTenantTableRegistry,
   createTenantGuardLogger,
@@ -42,6 +43,7 @@ export const schema = {
   ...kbReplaySchema,
   ...agentSchema,
   ...capabilitySchema,
+  ...desktopSchema,
 };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 
@@ -157,6 +159,27 @@ export async function withTenantTransaction<T>(
       return fn(rawTx as TenantTx);
     }),
   );
+}
+
+/**
+ * 在既有事务内开启命名 PG SAVEPOINT，用于安全捕获唯一索引冲突（如 23505）而不导致外层事务进入 25P02 中止态
+ */
+export async function withSavepoint<T, TTx extends AnyDbTx>(
+  tx: TTx,
+  name: string,
+  fn: (spTx: TTx) => Promise<T>,
+): Promise<T> {
+  const safeName = name.replace(/[^a-zA-Z0-9_]/g, '_') || 'sp';
+  await tx.execute(sql.raw(`SAVEPOINT ${safeName}`));
+  try {
+    const result = await fn(tx);
+    await tx.execute(sql.raw(`RELEASE SAVEPOINT ${safeName}`));
+    return result;
+  } catch (err) {
+    await tx.execute(sql.raw(`ROLLBACK TO SAVEPOINT ${safeName}`));
+    await tx.execute(sql.raw(`RELEASE SAVEPOINT ${safeName}`));
+    throw err;
+  }
 }
 
 /**

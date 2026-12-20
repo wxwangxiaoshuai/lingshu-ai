@@ -77,3 +77,5 @@ export * from './repositories/proactive-metrics.repository.js';
 export * from './schema/lead.js';
 export * from './repositories/lead.repository.js';
 export * from './repositories/lead-config.repository.js';
+export * from './schema/desktop.js';
+export * from './repositories/desktop.repo.js';

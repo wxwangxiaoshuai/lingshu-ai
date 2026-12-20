@@ -8,6 +8,8 @@ export interface DesktopFleetHeroProps {
   readonly maxQuota: number;
   readonly onlineCount: number;
   readonly idleSlots: number;
+  readonly usedSlots?: number;
+  readonly maxSlots?: number;
   readonly empty?: boolean;
   readonly actions?: ReactNode;
   readonly className?: string;
@@ -19,16 +21,22 @@ export function DesktopFleetHero({
   maxQuota,
   onlineCount,
   idleSlots,
+  usedSlots,
+  maxSlots,
   empty = false,
   actions,
   className,
 }: DesktopFleetHeroProps) {
   const offlineCount = Math.max(0, boundCount - onlineCount);
+  const slotQuotaText =
+    typeof usedSlots === 'number' && typeof maxSlots === 'number'
+      ? `　/　账号槽位 ${usedSlots}/${maxSlots}`
+      : '';
   return (
     <section className={cn('desktop-fleet', className)} aria-label="桌面执行端概览">
       <div className="desktop-fleet-copy">
         <small className="desktop-fleet-kicker">
-          桌面执行端　/　已绑定 {boundCount} 台，共 {maxQuota} 台
+          桌面执行端　/　已绑定 {boundCount} 台，共 {maxQuota} 台{slotQuotaText}
         </small>
         <h2>
           {empty
@@ -78,6 +86,7 @@ export interface DesktopDeviceListProps {
   readonly devices: readonly DesktopDeviceRowData[];
   readonly emptyAction?: ReactNode;
   readonly onInspect: (device: DesktopDeviceRowData) => void;
+  readonly onUnbind?: (device: DesktopDeviceRowData) => void;
   readonly className?: string;
 }
 
@@ -86,6 +95,7 @@ export function DesktopDeviceList({
   devices,
   emptyAction,
   onInspect,
+  onUnbind,
   className,
 }: DesktopDeviceListProps) {
   if (devices.length === 0) {
@@ -102,7 +112,7 @@ export function DesktopDeviceList({
       <div className="desktop-device desktop-device-head" role="row">
         <span role="columnheader">电脑 / 门店</span>
         <span role="columnheader">状态</span>
-        <span role="columnheader">浏览器槽位</span>
+        <span role="columnheader">平台账号</span>
         <span className="desktop-device-seen" role="columnheader">最近在线</span>
         <span role="columnheader">操作</span>
       </div>
@@ -120,26 +130,19 @@ export function DesktopDeviceList({
           <span className="desktop-status" data-online={device.online ? 'true' : undefined} role="cell">
             {device.online ? '在线' : '离线'}
           </span>
-          <div className="desktop-slots" role="cell" aria-label={
-            device.online
-              ? `${device.busySlots} / ${device.totalSlots} 使用中`
-              : '槽位暂不可用'
-          }>
-            {Array.from({ length: device.totalSlots }, (_, idx) => (
-              <i
-                key={idx}
-                data-tone={
-                  !device.online ? undefined : idx < device.busySlots ? 'busy' : 'idle'
-                }
-              />
-            ))}
-            <small>{device.online ? `${device.busySlots} / ${device.totalSlots} 使用中` : '暂不可用'}</small>
+          <div className="desktop-slots" role="cell">
+            <small>{device.totalSlots} 个{device.online && device.busySlots ? ` · ${device.busySlots} 个执行中` : ''}</small>
           </div>
           <span className="desktop-device-seen" role="cell">{device.lastSeen}</span>
-          <div role="cell">
+          <div className="flex items-center justify-end gap-2" role="cell">
             <Button type="button" variant="link" size="sm" onClick={() => onInspect(device)}>
-              {device.online ? '查看槽位' : '排查离线'}
+              {device.online ? '查看详情' : '排查离线'}
             </Button>
+            {onUnbind ? (
+              <Button type="button" variant="danger-ghost" size="sm" onClick={() => onUnbind(device)}>
+                删除
+              </Button>
+            ) : null}
           </div>
         </div>
       ))}

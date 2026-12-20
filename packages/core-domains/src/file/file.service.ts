@@ -10,6 +10,9 @@ import {
   type FileId,
   type Logger,
   type TenantContext,
+  type TenantId,
+  type TraceId,
+  type UserId,
 } from '@lingshu/shared';
 import {
   StorageProviderUnavailableError,
@@ -120,6 +123,21 @@ export interface PromoteChatAttachmentOutput {
 
 const COMPLIANCE_PROMOTE_ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
+export interface DevicePresignFileRequest extends PresignFileRequest {
+  readonly tenantId: TenantId;
+  readonly uploadedBy: UserId;
+  readonly traceId?: TraceId;
+}
+
+export interface DeviceConfirmFileRequest {
+  readonly tenantId: TenantId;
+  readonly fileId: FileId;
+  readonly expectedBizDomain: string;
+  readonly expectedBizScene: string;
+  readonly expectedIdempotencyPrefix?: string;
+  readonly traceId?: TraceId;
+}
+
 export interface FileService {
   presignUpload(
     ctx: TenantContext,
@@ -132,9 +150,30 @@ export interface FileService {
     headers?: Record<string, string>;
     expiresAt: string;
   }>;
+  /** 桌面端设备签名专用预签上传：仅放行 uploadMode === 'DEVICE_PRESIGN' 的场景，严禁伪造角色 */
+  presignDeviceUpload(
+    input: DevicePresignFileRequest,
+  ): Promise<{
+    fileId: FileId;
+    status: 'PENDING' | 'CONFIRMED';
+    uploadUrl?: string;
+    method?: 'PUT';
+    headers?: Record<string, string>;
+    expiresAt: string;
+  }>;
   confirmUpload(
     ctx: TenantContext,
     fileId: FileId,
+  ): Promise<{
+    fileId: FileId;
+    status: 'CONFIRMED';
+    actualSizeBytes: number;
+    actualMimeType: string;
+    confirmedAt: string;
+  }>;
+  /** 桌面端设备签名专用确认上传：校验文件归属指定 DEVICE_PRESIGN 场景并 headObject 核验 */
+  confirmDeviceUpload(
+    input: DeviceConfirmFileRequest,
   ): Promise<{
     fileId: FileId;
     status: 'CONFIRMED';
@@ -196,14 +235,281 @@ export function createFileService(deps: {
 }): FileService {
   const nowFn = deps.now ?? (() => new Date());
 
+  async function executePresign(
+    tenantId: TenantId,
+    uploadedBy: UserId,
+    input: PresignFileRequest,
+    policy: ReturnType<FileScenePolicyRegistry['getOrThrow']>,
+  ) {
+    const normalizedMime = normalizeMimeType(input.mimeType);
+    if (!policy.allowedMimeTypes.includes(normalizedMime)) {
+      throw AppError.of({
+        code: 'FILE_POLICY_VIOLATION',
+        httpStatus: 422,
+        message: `不支持的文件类型：${normalizedMime}`,
+      });
+    }
+    const effectiveMaxSizeBytes = resolveEffectiveMaxSizeBytes(policy, normalizedMime);
+    if (
+      !Number.isInteger(input.declaredSizeBytes) ||
+      input.declaredSizeBytes <= 0 ||
+      input.declaredSizeBytes > effectiveMaxSizeBytes
+    ) {
+      throw AppError.of({
+        code: 'FILE_POLICY_VIOLATION',
+        httpStatus: 422,
+        message: `文件大小超出限制（上限 ${Math.round(effectiveMaxSizeBytes / (1024 * 1024))} MB）`,
+      });
+    }
+
+    const provider = deps.storageRegistry.getDefault();
+    const ttlSeconds = policy.presignTtlSeconds ?? DEFAULT_PRESIGN_TTL_SECONDS;
+    const now = nowFn();
+    const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
+
+    const expectedParams = {
+      bizDomain: policy.bizDomain,
+      bizScene: policy.bizScene,
+      declaredMimeType: normalizedMime,
+      declaredSizeBytes: input.declaredSizeBytes,
+    };
+    let record;
+    try {
+      record = await deps.fileStore.runInTenantTx(tenantId, async (tx) => {
+        const existing = await deps.fileStore.findByIdempotencyKey(tx, tenantId, input.idempotencyKey);
+        if (existing) {
+          assertSamePresignParams(existing, expectedParams);
+          return existing;
+        }
+
+        const activePending = await deps.fileStore.countActivePendingByTenant(tx, tenantId, now);
+        const maxPending = policy.maxPendingPerTenant ?? DEFAULT_MAX_PENDING_PER_TENANT;
+        if (activePending >= maxPending) {
+          throw AppError.of({
+            code: 'FILE_PENDING_LIMIT_EXCEEDED',
+            httpStatus: 429,
+            message: '待确认上传文件过多，请先完成已有上传后再试',
+          });
+        }
+
+        const fileId = IdFactory.file();
+        const ext = extractSafeExt(input.fileName, normalizedMime);
+        const objectKey = CosPaths.tenantObject({
+          tenantId,
+          bizDomain: policy.bizDomain,
+          bizScene: policy.bizScene,
+          fileId,
+          ext,
+          now,
+        });
+
+        return deps.fileStore.createPending(tx, {
+          id: fileId,
+          tenantId,
+          bizDomain: policy.bizDomain,
+          bizScene: policy.bizScene,
+          providerCode: provider.getProviderCode(),
+          bucketName: provider.getBucketName(),
+          objectKey,
+          originalFileName: input.fileName.trim(),
+          declaredMimeType: normalizedMime,
+          declaredSizeBytes: input.declaredSizeBytes,
+          accessLevel: policy.accessLevel,
+          idempotencyKey: input.idempotencyKey,
+          uploadedBy,
+          expiresAt,
+        });
+      });
+    } catch (err) {
+      if (!isStorageIdemUniqueViolation(err)) throw err;
+      const raced = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
+        deps.fileStore.findByIdempotencyKey(tx, tenantId, input.idempotencyKey),
+      );
+      if (!raced) throw err;
+      assertSamePresignParams(raced, expectedParams);
+      record = raced;
+    }
+
+    if (record.status === 'CONFIRMED') {
+      return {
+        fileId: record.id as FileId,
+        status: 'CONFIRMED' as const,
+        expiresAt: record.expiresAt.toISOString(),
+      };
+    }
+    if (record.status !== 'PENDING' || record.expiresAt.getTime() <= now.getTime()) {
+      throw AppError.conflict('上传记录已过期或已失效，请更换幂等键重新申请', 'RESOURCE_CONFLICT');
+    }
+
+    try {
+      const remainingSec = Math.max(60, Math.floor((record.expiresAt.getTime() - now.getTime()) / 1000));
+      const presigned = await provider.presignUpload({
+        objectKey: record.objectKey,
+        contentType: record.declaredMimeType,
+        contentLength: record.declaredSizeBytes,
+        expiresInSeconds: remainingSec,
+      });
+      return {
+        fileId: record.id as FileId,
+        status: 'PENDING' as const,
+        uploadUrl: presigned.uploadUrl,
+        method: presigned.method,
+        headers: presigned.headers,
+        expiresAt: presigned.expiresAt.toISOString(),
+      };
+    } catch (err) {
+      if (err instanceof StorageProviderUnavailableError) {
+        throw AppError.of({
+          code: 'STORAGE_PROVIDER_UNAVAILABLE',
+          httpStatus: 503,
+          retryable: true,
+          message: '文件上传服务暂时不可用，请稍后重试',
+        });
+      }
+      throw err;
+    }
+  }
+
+  async function executeConfirm(
+    tenantId: TenantId,
+    fileId: FileId,
+    opts: {
+      readonly traceId?: TraceId;
+      readonly deviceMode?: {
+        readonly expectedBizDomain: string;
+        readonly expectedBizScene: string;
+        readonly expectedIdempotencyPrefix?: string;
+      };
+    },
+  ) {
+    const record = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
+      deps.fileStore.findById(tx, tenantId, fileId),
+    );
+    if (!record) {
+      throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
+    }
+    const policy = deps.policyRegistry.getOrThrow(record.bizDomain, record.bizScene);
+    if (opts.deviceMode) {
+      if (
+        policy.uploadMode !== 'DEVICE_PRESIGN' ||
+        record.bizDomain !== opts.deviceMode.expectedBizDomain ||
+        record.bizScene !== opts.deviceMode.expectedBizScene
+      ) {
+        throw AppError.forbidden('设备无权确认非桌面存证场景的文件');
+      }
+      if (
+        opts.deviceMode.expectedIdempotencyPrefix &&
+        !record.idempotencyKey?.startsWith(opts.deviceMode.expectedIdempotencyPrefix)
+      ) {
+        throw AppError.forbidden('存证文件不属于当前执行任务');
+      }
+    } else if (policy.uploadMode === 'SERVER_ONLY' || policy.uploadMode === 'DEVICE_PRESIGN') {
+      throw AppError.of({
+        code: 'FILE_SCENE_SERVER_ONLY',
+        httpStatus: 403,
+        message:
+          policy.uploadMode === 'DEVICE_PRESIGN'
+            ? `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许桌面端设备通道确认`
+            : `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许服务端内部转存，禁止客户端确认`,
+      });
+    }
+
+    if (record.status === 'CONFIRMED') {
+      return {
+        fileId: record.id as FileId,
+        status: 'CONFIRMED' as const,
+        actualSizeBytes: record.actualSizeBytes ?? record.declaredSizeBytes,
+        actualMimeType: record.actualMimeType ?? record.declaredMimeType,
+        confirmedAt: (record.confirmedAt ?? record.updatedAt).toISOString(),
+      };
+    }
+    if (record.status !== 'PENDING') {
+      throw AppError.conflict('文件已过期或已删除，无法确认上传', 'RESOURCE_CONFLICT');
+    }
+
+    const provider = deps.storageRegistry.get(record.providerCode);
+    let head;
+    try {
+      head = await provider.headObject(record.objectKey);
+    } catch (err) {
+      if (err instanceof StorageProviderUnavailableError) {
+        throw AppError.of({
+          code: 'STORAGE_PROVIDER_UNAVAILABLE',
+          httpStatus: 503,
+          retryable: true,
+          message: '文件核验服务暂时不可用，请稍后重试',
+        });
+      }
+      throw err;
+    }
+
+    if (!head.exists || head.contentLength === undefined || head.contentLength <= 0) {
+      throw AppError.of({
+        code: 'FILE_UPLOAD_VERIFY_FAILED',
+        httpStatus: 422,
+        message: '云端未检测到已上传文件，请重新上传',
+      });
+    }
+    const actualMime = normalizeMimeType(head.contentType ?? record.declaredMimeType);
+    const effectiveMaxSizeBytes = resolveEffectiveMaxSizeBytes(policy, actualMime);
+    if (head.contentLength > effectiveMaxSizeBytes || !policy.allowedMimeTypes.includes(actualMime)) {
+      throw AppError.of({
+        code: 'FILE_UPLOAD_VERIFY_FAILED',
+        httpStatus: 422,
+        message: '上传文件的真实大小或类型不符合场景要求',
+      });
+    }
+
+    const confirmedAt = nowFn();
+    const updated = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
+      deps.fileStore.markConfirmed(tx, tenantId, fileId, {
+        actualMimeType: actualMime,
+        actualSizeBytes: head.contentLength!,
+        etag: head.etag ?? null,
+        confirmedAt,
+      }),
+    );
+    if (!updated) {
+      const recheck = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
+        deps.fileStore.findById(tx, tenantId, fileId),
+      );
+      if (recheck?.status === 'CONFIRMED') {
+        return {
+          fileId: recheck.id as FileId,
+          status: 'CONFIRMED' as const,
+          actualSizeBytes: recheck.actualSizeBytes ?? recheck.declaredSizeBytes,
+          actualMimeType: recheck.actualMimeType ?? recheck.declaredMimeType,
+          confirmedAt: (recheck.confirmedAt ?? recheck.updatedAt).toISOString(),
+        };
+      }
+      throw AppError.conflict('文件状态已变更，无法确认上传', 'RESOURCE_CONFLICT');
+    }
+
+    deps.logger.info(
+      { traceId: opts.traceId, tenantId, fileId, bizDomain: record.bizDomain, bizScene: record.bizScene },
+      '文件直传确认成功',
+    );
+
+    return {
+      fileId: updated.id as FileId,
+      status: 'CONFIRMED' as const,
+      actualSizeBytes: updated.actualSizeBytes ?? head.contentLength,
+      actualMimeType: updated.actualMimeType ?? actualMime,
+      confirmedAt: confirmedAt.toISOString(),
+    };
+  }
+
   return {
     async presignUpload(ctx, input) {
       const policy = deps.policyRegistry.getOrThrow(input.bizDomain, input.bizScene);
-      if (policy.uploadMode === 'SERVER_ONLY') {
+      if (policy.uploadMode === 'SERVER_ONLY' || policy.uploadMode === 'DEVICE_PRESIGN') {
         throw AppError.of({
           code: 'FILE_SCENE_SERVER_ONLY',
           httpStatus: 403,
-          message: `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许服务端内部转存，禁止客户端直传`,
+          message:
+            policy.uploadMode === 'DEVICE_PRESIGN'
+              ? `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许经桌面端设备签名通道上传`
+              : `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许服务端内部转存，禁止客户端直传`,
         });
       }
       if (policy.requiredPermissions && policy.requiredPermissions.length > 0) {
@@ -214,238 +520,34 @@ export function createFileService(deps: {
       } else if (policy.requiredPermission) {
         assertPermission({ role: ctx.role }, policy.requiredPermission);
       }
-
-      const normalizedMime = normalizeMimeType(input.mimeType);
-      if (!policy.allowedMimeTypes.includes(normalizedMime)) {
-        throw AppError.of({
-          code: 'FILE_POLICY_VIOLATION',
-          httpStatus: 422,
-          message: `不支持的文件类型：${normalizedMime}`,
-        });
-      }
-      const effectiveMaxSizeBytes = resolveEffectiveMaxSizeBytes(policy, normalizedMime);
-      if (
-        !Number.isInteger(input.declaredSizeBytes) ||
-        input.declaredSizeBytes <= 0 ||
-        input.declaredSizeBytes > effectiveMaxSizeBytes
-      ) {
-        throw AppError.of({
-          code: 'FILE_POLICY_VIOLATION',
-          httpStatus: 422,
-          message: `文件大小超出限制（上限 ${Math.round(effectiveMaxSizeBytes / (1024 * 1024))} MB）`,
-        });
-      }
-
-      const provider = deps.storageRegistry.getDefault();
-      const ttlSeconds = policy.presignTtlSeconds ?? DEFAULT_PRESIGN_TTL_SECONDS;
-      const now = nowFn();
-      const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-
-      // 1. 短事务处理幂等检查、活跃 PENDING 上限与元数据落库（捕获并发 23505 唯一冲突并幂等回查）
-      const expectedParams = {
-        bizDomain: policy.bizDomain,
-        bizScene: policy.bizScene,
-        declaredMimeType: normalizedMime,
-        declaredSizeBytes: input.declaredSizeBytes,
-      };
-      let record;
-      try {
-        record = await deps.fileStore.runInTenantTx(ctx.tenantId, async (tx) => {
-          const existing = await deps.fileStore.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey);
-          if (existing) {
-            assertSamePresignParams(existing, expectedParams);
-            return existing;
-          }
-
-          const activePending = await deps.fileStore.countActivePendingByTenant(tx, ctx.tenantId, now);
-          const maxPending = policy.maxPendingPerTenant ?? DEFAULT_MAX_PENDING_PER_TENANT;
-          if (activePending >= maxPending) {
-            throw AppError.of({
-              code: 'FILE_PENDING_LIMIT_EXCEEDED',
-              httpStatus: 429,
-              message: '待确认上传文件过多，请先完成已有上传后再试',
-            });
-          }
-
-          const fileId = IdFactory.file();
-          const ext = extractSafeExt(input.fileName, normalizedMime);
-          const objectKey = CosPaths.tenantObject({
-            tenantId: ctx.tenantId,
-            bizDomain: policy.bizDomain,
-            bizScene: policy.bizScene,
-            fileId,
-            ext,
-            now,
-          });
-
-          return deps.fileStore.createPending(tx, {
-            id: fileId,
-            tenantId: ctx.tenantId,
-            bizDomain: policy.bizDomain,
-            bizScene: policy.bizScene,
-            providerCode: provider.getProviderCode(),
-            bucketName: provider.getBucketName(),
-            objectKey,
-            originalFileName: input.fileName.trim(),
-            declaredMimeType: normalizedMime,
-            declaredSizeBytes: input.declaredSizeBytes,
-            accessLevel: policy.accessLevel,
-            idempotencyKey: input.idempotencyKey,
-            uploadedBy: ctx.userId,
-            expiresAt,
-          });
-        });
-      } catch (err) {
-        if (!isStorageIdemUniqueViolation(err)) throw err;
-        const raced = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
-          deps.fileStore.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey),
-        );
-        if (!raced) throw err;
-        assertSamePresignParams(raced, expectedParams);
-        record = raced;
-      }
-
-      if (record.status === 'CONFIRMED') {
-        return {
-          fileId: record.id as FileId,
-          status: 'CONFIRMED',
-          expiresAt: record.expiresAt.toISOString(),
-        };
-      }
-      if (record.status !== 'PENDING' || record.expiresAt.getTime() <= now.getTime()) {
-        throw AppError.conflict('上传记录已过期或已失效，请更换幂等键重新申请', 'RESOURCE_CONFLICT');
-      }
-
-      // 2. 事务外向对象存储申请直传预签名（强制签入 Content-Type 与 Content-Length）
-      try {
-        const remainingSec = Math.max(60, Math.floor((record.expiresAt.getTime() - now.getTime()) / 1000));
-        const presigned = await provider.presignUpload({
-          objectKey: record.objectKey,
-          contentType: record.declaredMimeType,
-          contentLength: record.declaredSizeBytes,
-          expiresInSeconds: remainingSec,
-        });
-        return {
-          fileId: record.id as FileId,
-          status: 'PENDING',
-          uploadUrl: presigned.uploadUrl,
-          method: presigned.method,
-          headers: presigned.headers,
-          expiresAt: presigned.expiresAt.toISOString(),
-        };
-      } catch (err) {
-        if (err instanceof StorageProviderUnavailableError) {
-          throw AppError.of({
-            code: 'STORAGE_PROVIDER_UNAVAILABLE',
-            httpStatus: 503,
-            retryable: true,
-            message: '文件上传服务暂时不可用，请稍后重试',
-          });
-        }
-        throw err;
-      }
+      return executePresign(ctx.tenantId, ctx.userId, input, policy);
     },
 
-    async confirmUpload(ctx, fileId) {
-      const record = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
-        deps.fileStore.findById(tx, ctx.tenantId, fileId),
-      );
-      if (!record) {
-        throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
-      }
-      if (record.status === 'CONFIRMED') {
-        return {
-          fileId: record.id as FileId,
-          status: 'CONFIRMED',
-          actualSizeBytes: record.actualSizeBytes ?? record.declaredSizeBytes,
-          actualMimeType: record.actualMimeType ?? record.declaredMimeType,
-          confirmedAt: (record.confirmedAt ?? record.updatedAt).toISOString(),
-        };
-      }
-      if (record.status !== 'PENDING') {
-        throw AppError.conflict('文件已过期或已删除，无法确认上传', 'RESOURCE_CONFLICT');
-      }
-
-      const policy = deps.policyRegistry.getOrThrow(record.bizDomain, record.bizScene);
-      if (policy.uploadMode === 'SERVER_ONLY') {
+    async presignDeviceUpload(input) {
+      const policy = deps.policyRegistry.getOrThrow(input.bizDomain, input.bizScene);
+      if (policy.uploadMode !== 'DEVICE_PRESIGN') {
         throw AppError.of({
           code: 'FILE_SCENE_SERVER_ONLY',
           httpStatus: 403,
-          message: `文件场景 ${policy.bizDomain}/${policy.bizScene} 仅允许服务端内部转存，禁止客户端确认`,
+          message: `文件场景 ${policy.bizDomain}/${policy.bizScene} 不允许桌面端设备通道上传`,
         });
       }
-      const provider = deps.storageRegistry.get(record.providerCode);
+      return executePresign(input.tenantId, input.uploadedBy, input, policy);
+    },
 
-      // 事务外 headObject 核验对象真实存在、大小与类型合规
-      let head;
-      try {
-        head = await provider.headObject(record.objectKey);
-      } catch (err) {
-        if (err instanceof StorageProviderUnavailableError) {
-          throw AppError.of({
-            code: 'STORAGE_PROVIDER_UNAVAILABLE',
-            httpStatus: 503,
-            retryable: true,
-            message: '文件核验服务暂时不可用，请稍后重试',
-          });
-        }
-        throw err;
-      }
+    async confirmUpload(ctx, fileId) {
+      return executeConfirm(ctx.tenantId, fileId, { traceId: ctx.traceId });
+    },
 
-      if (!head.exists || head.contentLength === undefined || head.contentLength <= 0) {
-        throw AppError.of({
-          code: 'FILE_UPLOAD_VERIFY_FAILED',
-          httpStatus: 422,
-          message: '云端未检测到已上传文件，请重新上传',
-        });
-      }
-      const actualMime = normalizeMimeType(head.contentType ?? record.declaredMimeType);
-      const effectiveMaxSizeBytes = resolveEffectiveMaxSizeBytes(policy, actualMime);
-      if (head.contentLength > effectiveMaxSizeBytes || !policy.allowedMimeTypes.includes(actualMime)) {
-        throw AppError.of({
-          code: 'FILE_UPLOAD_VERIFY_FAILED',
-          httpStatus: 422,
-          message: '上传文件的真实大小或类型不符合场景要求',
-        });
-      }
-
-      const confirmedAt = nowFn();
-      const updated = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
-        deps.fileStore.markConfirmed(tx, ctx.tenantId, fileId, {
-          actualMimeType: actualMime,
-          actualSizeBytes: head.contentLength!,
-          etag: head.etag ?? null,
-          confirmedAt,
-        }),
-      );
-      if (!updated) {
-        const recheck = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
-          deps.fileStore.findById(tx, ctx.tenantId, fileId),
-        );
-        if (recheck?.status === 'CONFIRMED') {
-          return {
-            fileId: recheck.id as FileId,
-            status: 'CONFIRMED',
-            actualSizeBytes: recheck.actualSizeBytes ?? recheck.declaredSizeBytes,
-            actualMimeType: recheck.actualMimeType ?? recheck.declaredMimeType,
-            confirmedAt: (recheck.confirmedAt ?? recheck.updatedAt).toISOString(),
-          };
-        }
-        throw AppError.conflict('文件状态已变更，无法确认上传', 'RESOURCE_CONFLICT');
-      }
-
-      deps.logger.info(
-        { traceId: ctx.traceId, tenantId: ctx.tenantId, fileId, bizDomain: record.bizDomain, bizScene: record.bizScene },
-        '文件直传确认成功',
-      );
-
-      return {
-        fileId: updated.id as FileId,
-        status: 'CONFIRMED',
-        actualSizeBytes: updated.actualSizeBytes ?? head.contentLength,
-        actualMimeType: updated.actualMimeType ?? actualMime,
-        confirmedAt: confirmedAt.toISOString(),
-      };
+    async confirmDeviceUpload(input) {
+      return executeConfirm(input.tenantId, input.fileId, {
+        traceId: input.traceId,
+        deviceMode: {
+          expectedBizDomain: input.expectedBizDomain,
+          expectedBizScene: input.expectedBizScene,
+          expectedIdempotencyPrefix: input.expectedIdempotencyPrefix,
+        },
+      });
     },
 
     async getDownloadUrl(ctx, fileId, ttlSeconds = DEFAULT_DOWNLOAD_TTL_SECONDS) {

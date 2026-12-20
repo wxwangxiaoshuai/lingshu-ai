@@ -94,6 +94,9 @@ export type LeadTouchpointId = Brand<string, 'LeadTouchpointId'>;
 export type LeadActivityId = Brand<string, 'LeadActivityId'>;
 export type LeadAttributionRuleId = Brand<string, 'LeadAttributionRuleId'>;
 export type LeadRoutingConfigId = Brand<string, 'LeadRoutingConfigId'>;
+export type DesktopDeviceId = Brand<string, 'DesktopDeviceId'>;
+export type DesktopSlotId = Brand<string, 'DesktopSlotId'>;
+export type DesktopExecutionId = Brand<string, 'DesktopExecutionId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -203,6 +206,9 @@ export const LeadTouchpointIdSchema = brandedIdSchema<LeadTouchpointId>('ltp', '
 export const LeadActivityIdSchema = brandedIdSchema<LeadActivityId>('lac', '线索活动 ID');
 export const LeadAttributionRuleIdSchema = brandedIdSchema<LeadAttributionRuleId>('lar', '归因规则 ID');
 export const LeadRoutingConfigIdSchema = brandedIdSchema<LeadRoutingConfigId>('lrc', '线索路由配置 ID');
+export const DesktopDeviceIdSchema = brandedIdSchema<DesktopDeviceId>('ddev', '桌面设备 ID');
+export const DesktopSlotIdSchema = brandedIdSchema<DesktopSlotId>('dslot', '桌面槽位 ID');
+export const DesktopExecutionIdSchema = brandedIdSchema<DesktopExecutionId>('dexec', '桌面端执行 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -313,4 +319,7 @@ export const IdFactory = {
   leadActivity: () => createPrefixedId<LeadActivityId>('lac'),
   leadAttributionRule: () => createPrefixedId<LeadAttributionRuleId>('lar'),
   leadRoutingConfig: () => createPrefixedId<LeadRoutingConfigId>('lrc'),
+  desktopDevice: () => createPrefixedId<DesktopDeviceId>('ddev'),
+  desktopSlot: () => createPrefixedId<DesktopSlotId>('dslot'),
+  desktopExecution: () => createPrefixedId<DesktopExecutionId>('dexec'),
 } as const;

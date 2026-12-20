@@ -323,6 +323,7 @@ export function createCoreToolPlane(deps: ToolPlaneDeps) {
       const rawResult = await spec.execute(ctx, params.args, combinedSignal, {
         turnId: params.turnId,
         executionId: params.executionId,
+        isHeadless: params.isHeadless,
         approvedHitlContext: params.approvedHitlContext,
         turnState: params.turnState,
       });

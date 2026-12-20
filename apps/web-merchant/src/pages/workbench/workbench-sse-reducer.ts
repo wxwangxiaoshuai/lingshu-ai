@@ -275,6 +275,41 @@ export function applyCardStateEvent(
             },
           };
         }
+        if (
+          payload.cardKind === 'desktop_execution' &&
+          comp.component === 'desktop_execution' &&
+          payload.desktopPatch &&
+          (comp.props.executionId === payload.refId || comp.props.approvalId === payload.refId)
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              ...payload.desktopPatch,
+              ...(payload.desktopPatch.lifecycle && payload.desktopPatch.lifecycle !== 'AWAITING_CONFIRM'
+                ? { canDecide: false }
+                : {}),
+            },
+          };
+        }
+        // 兜底：审批超时清扫等路径发出 cardKind='hitl_approval' 时，将匹配 approvalId 的桌面端确认卡原地收敛
+        if (
+          payload.cardKind === 'hitl_approval' &&
+          comp.component === 'desktop_execution' &&
+          comp.props.approvalId === payload.refId
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              lifecycle: payload.status === 'EXPIRED' ? 'CANCELLED' : comp.props.lifecycle,
+              canDecide: false,
+              ...(payload.resolvedState ? { resolvedState: payload.resolvedState } : {}),
+            },
+          };
+        }
         // 兜底：审批超时清扫等路径发出 cardKind='hitl_approval' 时，将匹配 approvalId 的媒资确认卡原地收敛
         if (
           payload.cardKind === 'hitl_approval' &&

@@ -238,6 +238,7 @@ export const agentTurnControlOps = {
       agentTurns,
       {
         status: 'WAITING',
+        pausedAt: null,
         leaseOwner: null,
         leaseExpiresAt: null,
         leaseFencingToken: sql`${agentTurns.leaseFencingToken} + 1`,

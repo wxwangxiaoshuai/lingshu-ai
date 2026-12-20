@@ -1,0 +1,160 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { FileService } from '@lingshu/core-domains/file';
+import {
+  ApiResult,
+  AppError,
+  IdFactory,
+  type DesktopSlotId,
+  type FileId,
+  type StoreId,
+} from '@lingshu/shared';
+import type { DesktopService } from './desktop.service.js';
+
+const ClaimBodySchema = z.object({
+  code: z.string().regex(/^\d{6}$/, '请输入 6 位数字配对码'),
+  deviceName: z.string().trim().min(1).max(80),
+  platform: z.enum(['macos', 'windows']),
+  osVersion: z.string().trim().min(1).max(64),
+  appVersion: z.string().trim().min(1).max(32),
+});
+
+const PollBodySchema = z.object({
+  claimTicket: z.string().min(8).max(128),
+});
+
+const CreateSlotBodySchema = z.object({
+  slotId: z.string().startsWith('dslot_').optional(),
+  platform: z.enum(['zhihu', 'xiaohongshu', 'douyin', 'wechat_mp', 'generic']),
+  accountLabel: z.string().trim().min(1).max(80),
+  purpose: z.enum(['GENERAL', 'CONTENT_PUBLISH', 'GEO_PROBE']).optional(),
+  storeId: z.string().startsWith('st_').nullable().optional(),
+});
+
+const UpdateSlotBodySchema = z.object({
+  expectedVersion: z.number().int().min(1),
+  storeId: z.string().startsWith('st_').nullable().optional(),
+  accountLabel: z.string().trim().min(1).max(80).optional(),
+  purpose: z.enum(['GENERAL', 'CONTENT_PUBLISH', 'GEO_PROBE']).optional(),
+  health: z.enum(['READY', 'BUSY', 'LOGIN_EXPIRED', 'NEED_HUMAN']).optional(),
+});
+
+const EvidencePresignBodySchema = z.object({
+  executionId: z.string().min(4).max(128),
+  fileName: z.string().trim().min(1).max(120),
+  mimeType: z.enum(['image/png', 'image/jpeg']),
+  declaredSizeBytes: z.number().int().min(1).max(10 * 1024 * 1024),
+  idempotencyKey: z.string().min(4).max(128),
+});
+
+const EvidenceConfirmBodySchema = z.object({
+  executionId: z.string().min(4).max(128),
+  fileId: z.string().startsWith('file_'),
+});
+
+export interface PublicDesktopRoutesDeps {
+  readonly desktopService: DesktopService;
+  readonly fileService?: FileService;
+}
+
+/** 桌面端免登录配对与设备签名协议路由（/api/v1/public/desktop/*） */
+export async function registerPublicDesktopRoutes(
+  app: FastifyInstance,
+  deps: PublicDesktopRoutesDeps,
+): Promise<void> {
+  app.post('/api/v1/public/desktop/pair/claim', async (req) => {
+    const body = ClaimBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw AppError.validation({}, '配对信息格式无效');
+    const data = await deps.desktopService.claimPairCode(req.ip, body.data);
+    return ApiResult.ok(data, IdFactory.trace());
+  });
+
+  app.post('/api/v1/public/desktop/pair/poll', async (req) => {
+    const body = PollBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw AppError.validation({}, '领取凭证格式无效');
+    return ApiResult.ok(await deps.desktopService.pollPairTicket(body.data.claimTicket), IdFactory.trace());
+  });
+
+  app.get('/api/v1/public/desktop/bootstrap', async (req) => {
+    const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    return ApiResult.ok(await deps.desktopService.getBootstrap(device), IdFactory.trace());
+  });
+
+  app.post('/api/v1/public/desktop/slots', async (req) => {
+    const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    const body = CreateSlotBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw AppError.validation({}, '槽位参数无效');
+    const created = await deps.desktopService.createSlotFromDevice(device, {
+      slotId: body.data.slotId as DesktopSlotId | undefined,
+      platform: body.data.platform,
+      accountLabel: body.data.accountLabel,
+      purpose: body.data.purpose,
+      storeId: body.data.storeId as StoreId | null | undefined,
+    });
+    return ApiResult.ok(created, IdFactory.trace());
+  });
+
+  app.patch('/api/v1/public/desktop/slots/:slotId', async (req) => {
+    const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    const { slotId } = req.params as { slotId: string };
+    const body = UpdateSlotBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw AppError.validation({}, '槽位更新参数无效');
+    const updated = await deps.desktopService.updateSlotFromDevice(device, slotId as DesktopSlotId, {
+      expectedVersion: body.data.expectedVersion,
+      storeId: body.data.storeId as StoreId | null | undefined,
+      accountLabel: body.data.accountLabel,
+      purpose: body.data.purpose,
+      health: body.data.health,
+    });
+    return ApiResult.ok(updated, IdFactory.trace());
+  });
+
+  app.delete('/api/v1/public/desktop/slots/:slotId', async (req) => {
+    const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    const { slotId } = req.params as { slotId: string };
+    return ApiResult.ok(await deps.desktopService.deleteSlotFromDevice(device, slotId as DesktopSlotId), IdFactory.trace());
+  });
+
+  app.post('/api/v1/public/desktop/evidence/presign', async (req) => {
+    const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    const body = EvidencePresignBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw AppError.validation({}, '存证预签参数无效');
+    if (!deps.fileService) {
+      throw AppError.internal('文件服务未装配');
+    }
+    const traceId = IdFactory.trace();
+    const ownership = await deps.desktopService.assertExecutionOwnedByDevice(device, body.data.executionId);
+    const presigned = await deps.fileService.presignDeviceUpload({
+      tenantId: device.tenantId,
+      uploadedBy: ownership.uploadedBy,
+      traceId,
+      bizDomain: 'desktop',
+      bizScene: 'desktop_evidence',
+      fileName: body.data.fileName,
+      mimeType: body.data.mimeType,
+      declaredSizeBytes: body.data.declaredSizeBytes,
+      idempotencyKey: `dexec:${ownership.desktopExecutionId}:${body.data.idempotencyKey}`,
+    });
+    return ApiResult.ok(presigned, traceId);
+  });
+
+  app.post('/api/v1/public/desktop/evidence/confirm', async (req) => {
+    const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    const body = EvidenceConfirmBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw AppError.validation({}, '存证确认参数无效');
+    if (!deps.fileService) {
+      throw AppError.internal('文件服务未装配');
+    }
+    const traceId = IdFactory.trace();
+    const ownership = await deps.desktopService.assertExecutionOwnedByDevice(device, body.data.executionId);
+    const confirmed = await deps.fileService.confirmDeviceUpload({
+      tenantId: device.tenantId,
+      fileId: body.data.fileId as FileId,
+      expectedBizDomain: 'desktop',
+      expectedBizScene: 'desktop_evidence',
+      expectedIdempotencyPrefix: `dexec:${ownership.desktopExecutionId}:`,
+      traceId,
+    });
+    return ApiResult.ok(confirmed, traceId);
+  });
+}

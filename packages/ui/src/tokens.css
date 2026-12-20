@@ -15,6 +15,7 @@
 @import "./compliance-stage.css"; /* 合规引导、触达时段轨与试跑对照 */
 @import "./cashier-stage.css"; /* 独立收银台双栏回执 + 扫码 */
 @import "./desktop-stage.css"; /* 桌面执行端舰队英雄区、设备行与首次连接走查 */
+@import "./desktop-console.css";
 @import "./admin-overview-stage.css"; /* 管理端系统概览待办 + 四联 KPI 单面板 */
 @import "./admin-ops-stage.css"; /* 管理端租户/认证/计费/订单运营面板 */
 @import "./ai/gateway-stage.css"; /* 管理端模型网关挂载步骤 / 配价双列 / 策略轨道 */

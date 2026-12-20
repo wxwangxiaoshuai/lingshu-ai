@@ -20,6 +20,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
+  'open_desktop',
 ] as const;
 export const SystemCapabilityPackCodeSchema = z.enum(SYSTEM_CAPABILITY_PACK_CODES);
 export type SystemCapabilityPackCode = z.infer<typeof SystemCapabilityPackCodeSchema>;
@@ -198,7 +199,7 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     pageKey: 'settings_desktop',
     routePath: '/settings/desktop',
     label: '桌面端执行器',
-    requiredPermissions: ['desktop.bind'],
+    requiredPermissions: [],
     suggestedRole: '店长或老板',
     allowedQueryKeys: [],
   },

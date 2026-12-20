@@ -77,6 +77,8 @@ export const MAINTENANCE_JOB_NAMES = {
   PROACTIVE_THRESHOLD_PROBE: 'proactive.threshold-probe',
   PROACTIVE_MORNING_FLUSH: 'proactive.morning-flush',
   LEAD_SLA_FOLLOWUP_SWEEP: 'lead.sla-followup-sweep',
+  DESKTOP_OFFLINE_QUEUE_SWEEP: 'desktop.offline-queue-sweep',
+  DESKTOP_RUNNING_TIMEOUT_SWEEP: 'desktop.running-timeout-sweep',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -117,6 +119,8 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE,
   MAINTENANCE_JOB_NAMES.PROACTIVE_MORNING_FLUSH,
   MAINTENANCE_JOB_NAMES.LEAD_SLA_FOLLOWUP_SWEEP,
+  MAINTENANCE_JOB_NAMES.DESKTOP_OFFLINE_QUEUE_SWEEP,
+  MAINTENANCE_JOB_NAMES.DESKTOP_RUNNING_TIMEOUT_SWEEP,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -311,6 +315,22 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/5 * * * *',
     tz: 'Asia/Shanghai',
     description: '0 积分线索超 SLA 未首响与预约跟进到期防漏单巡检',
+  },
+  {
+    schedulerId: 'sched_desktop_offline_queue_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.DESKTOP_OFFLINE_QUEUE_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '清理超过 24 小时未上线的桌面端离线待领任务并播报作废',
+  },
+  {
+    schedulerId: 'sched_desktop_running_timeout_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.DESKTOP_RUNNING_TIMEOUT_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '扫描桌面端人工接管超 10m、执行失联超 15m 及滞留 DISPATCHING 超 30s 任务',
   },
 ] as const;
 

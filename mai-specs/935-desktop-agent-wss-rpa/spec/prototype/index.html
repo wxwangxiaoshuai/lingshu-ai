@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>桌面端 WSS 信令网关与指纹浏览器执行端 — 交互高保真原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --brand: #0073eb;
+      --brand-hover: #0085ff;
+      --brand-action: #0065ce;
+      --brand-subtle: #eaf3ff;
+    }
+    body { padding: 28px 24px 76px; }
+    .stage { max-width: 960px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; gap: 12px; flex-wrap: wrap; }
+    .tabs { display: inline-flex; gap: 4px; background: var(--surface); padding: 4px; border-radius: 10px; border: 1px solid var(--outline); }
+    .tab-btn { height: 30px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+    .tab-btn[aria-selected="true"] { background: var(--brand-subtle); color: var(--brand-action); }
+    .input:focus-visible, .select:focus-visible { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, .14); }
+    .select { height: 32px; padding: 0 10px; border: 1px solid var(--control-outline); border-radius: var(--r-md); background: var(--surface); color: var(--content); font: inherit; }
+
+    /* 商家端 /settings/desktop */
+    .hero-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+    .metric { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 14px 16px; }
+    .metric .val { font-size: 22px; font-weight: 600; margin-top: 4px; }
+    .filter-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: 8px; gap: 2px; }
+    .seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
+    .seg button.active { background: var(--surface); color: var(--content); font-weight: 500; box-shadow: var(--shadow-1); }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+    .dot.ok { background: #1e9e3e; }
+    .dot.warn { background: #e07b00; }
+    .dot.off { background: #bbbfc4; }
+    .dot.bad { background: var(--danger-solid); }
+    .device-card { background: var(--surface); border: 1px solid var(--outline); border-radius: 14px; overflow: hidden; }
+    .device-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 18px; border-bottom: 1px solid var(--hairline); }
+    .device-row:last-child { border-bottom: 0; }
+    .device-meta { display: flex; flex-direction: column; gap: 3px; }
+    .device-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+    .row-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* Electron 400x580 桌面托盘窗 */
+    .desktop-wrap { display: flex; justify-content: center; padding: 8px 0; }
+    .desktop-shell { width: 400px; min-height: 580px; background: var(--surface); border: 1px solid var(--outline); border-radius: 16px; box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+    .dt-head { padding: 14px 16px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .dt-brand { display: flex; align-items: center; gap: 8px; }
+    .dt-logo { width: 26px; height: 26px; border-radius: 7px; background: var(--brand); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+    .dt-body { padding: 14px 16px; flex: 1; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+    .dt-sec-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .dt-sec-title { font-size: 13px; font-weight: 600; color: var(--content); }
+    .slot-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; margin-bottom: 8px; }
+    .slot-item:last-child { margin-bottom: 0; }
+    .task-item { padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .thumb { width: 44px; height: 32px; border-radius: 6px; border: 1px solid var(--outline); background: linear-gradient(135deg, #f0f6ff 0%, #e4eefc 100%); display: grid; place-items: center; font-size: 11px; color: var(--brand-action); cursor: pointer; flex-shrink: 0; }
+    .dt-foot { padding: 10px 16px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .pair-input { font-size: 24px; letter-spacing: 6px; text-align: center; height: 48px; font-weight: 600; }
+
+    /* 工作台 A2UI 对话流 */
+    .wb-stream { max-width: 760px; margin: 0 auto; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
+    .user-bubble { align-self: flex-end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; max-width: 80%; }
+    .ai-prose { color: var(--content); line-height: 1.7; }
+    .a2ui-card { background: var(--surface); border: 1px solid var(--outline); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .a2ui-hd { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .a2ui-ft { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
+    .shot-preview { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 8px; }
+    .shot-box { width: 108px; height: 68px; border-radius: 6px; border: 1px solid var(--outline); background: #f4f8ff; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 11px; color: var(--brand-action); cursor: pointer; flex-shrink: 0; }
+
+    /* 居中 Modal（严禁 Drawer） */
+    .modal-wrap { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; }
+    .modal-card { position: relative; z-index: 61; width: 100%; max-width: 560px; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-3); overflow: hidden; }
+    .modal-hd { padding: 16px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal-bd { padding: 20px; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .modal-ft { padding: 14px 20px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .pair-code { font-size: 32px; font-weight: 700; letter-spacing: 6px; color: var(--brand-action); padding: 14px 0; }
+    .dt-modal { position: absolute; inset: 0; background: rgba(31, 35, 41, .42); display: grid; place-items: center; padding: 16px; z-index: 20; }
+    .dt-modal-card { background: var(--surface); border-radius: 14px; padding: 18px; width: 100%; box-shadow: var(--shadow-3); display: flex; flex-direction: column; gap: 12px; }
+    @media (max-width: 720px) { .hero-grid { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="topbar">
+      <div>
+        <h1 class="h1">桌面执行端与工作台联动原型</h1>
+        <div class="label">涵盖商家端设备管理、400×580 桌面托盘窗与工作台 A2UI 卡片</div>
+      </div>
+      <div class="tabs" role="tablist" aria-label="原型视图切换">
+        <button class="tab-btn" role="tab" aria-selected="true" data-view="merchant">商家端 · 桌面执行端</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-view="desktop">桌面执行端 · 400×580</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-view="workbench">工作台 · A2UI 卡片</button>
+      </div>
+    </div>
+
+    <!-- 视图 1：商家端 /settings/desktop -->
+    <section id="view-merchant">
+      <div class="hero-grid">
+        <div class="metric">
+          <div class="label">已连接电脑（轻量获客组）</div>
+          <div class="val mono">2 / 3 台</div>
+        </div>
+        <div class="metric">
+          <div class="label">当前在线</div>
+          <div class="val mono" style="color: var(--success);">1 台</div>
+        </div>
+        <div class="metric">
+          <div class="label">账号槽位用量</div>
+          <div class="val mono">4 / 15 槽</div>
+        </div>
+        <div class="metric">
+          <div class="label">就绪可用槽位</div>
+          <div class="val mono">2 个</div>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+          <div class="seg" role="tablist" aria-label="列表视角切换">
+            <button id="mc-mode-devices" class="active" type="button" role="tab" aria-selected="true" onclick="setMerchantMode('devices')">按电脑看 (2)</button>
+            <button id="mc-mode-accounts" type="button" role="tab" aria-selected="false" onclick="setMerchantMode('accounts')">按渠道账号看 (4)</button>
+          </div>
+          <div id="mc-device-filters" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <div class="seg" role="group" aria-label="在线状态筛选">
+              <button class="active" type="button">全部</button>
+              <button type="button">在线</button>
+              <button type="button">离线</button>
+            </div>
+            <select class="select" aria-label="按门店筛选">
+              <option>全部门店</option>
+              <option>云栖总店</option>
+              <option>滨江店</option>
+            </select>
+          </div>
+          <div id="mc-account-filters" style="display: none; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <select class="select" aria-label="按平台筛选">
+              <option>全部平台</option>
+              <option>知乎</option>
+              <option>小红书</option>
+              <option>微信公众号</option>
+            </select>
+            <select class="select" aria-label="按用途筛选">
+              <option>全部用途</option>
+              <option>内容发布</option>
+              <option>GEO 探测</option>
+              <option>通用</option>
+            </select>
+            <select class="select" aria-label="按健康态筛选">
+              <option>全部状态</option>
+              <option>就绪</option>
+              <option>需处理</option>
+            </select>
+          </div>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn" type="button" onclick="openModal('modal-quota')">模拟额度已满</button>
+          <button class="btn primary" type="button" onclick="openModal('modal-pair')">连接电脑</button>
+        </div>
+      </div>
+
+      <div id="mc-view-devices" class="device-card">
+        <div class="device-row">
+          <div class="device-meta">
+            <div class="device-title">
+              <span><span class="dot ok"></span>前台工作站</span>
+              <span class="pill info">滨江店</span>
+              <span class="pill ok">在线</span>
+            </div>
+            <div class="label">macOS 15.2 · 最近在线 刚刚 · 2 个槽位就绪 · 1 个需登录</div>
+          </div>
+          <div class="row-actions">
+            <button class="btn" type="button" onclick="openModal('modal-slots')">管理槽位</button>
+          </div>
+        </div>
+
+        <div class="device-row">
+          <div class="device-meta">
+            <div class="device-title">
+              <span><span class="dot off"></span>总店运营电脑</span>
+              <span class="pill mute">云栖总店</span>
+              <span class="pill mute">离线</span>
+            </div>
+            <div class="label">Windows 11 · 最近在线 昨天 18:42 · 1 个待领任务（剩余 <span class="mono">16h</span>）</div>
+          </div>
+          <div class="row-actions">
+            <button class="btn" type="button" onclick="openModal('modal-offline')">离线排查</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 轻量视图 2：跨电脑按渠道账号看 -->
+      <div id="mc-view-accounts" hidden>
+        <div class="label" style="margin-bottom: 10px;">跨电脑汇总全部渠道账号，支持直接调整门店归属与用途标签；新增账号或扫码续登请在对应电脑的桌面执行端操作。</div>
+        <div class="device-card">
+          <div class="device-row">
+            <div class="device-meta">
+              <div class="device-title">
+                <span><span class="dot ok"></span>知乎 · 滨江店官方号</span>
+                <span class="pill ok">就绪</span>
+              </div>
+              <div class="label">所属电脑：前台工作站（在线） · 凭据仅存本机</div>
+            </div>
+            <div class="row-actions">
+              <select class="select" aria-label="归属门店"><option>滨江店</option><option>云栖总店</option><option>全店通用</option></select>
+              <select class="select" aria-label="用途标签"><option>内容发布</option><option>GEO 探测</option><option>通用</option></select>
+            </div>
+          </div>
+          <div class="device-row">
+            <div class="device-meta">
+              <div class="device-title">
+                <span><span class="dot ok"></span>知乎 · GEO 探针 01</span>
+                <span class="pill ok">就绪</span>
+              </div>
+              <div class="label">所属电脑：前台工作站（在线） · 凭据仅存本机</div>
+            </div>
+            <div class="row-actions">
+              <select class="select" aria-label="归属门店"><option>全店通用</option><option>滨江店</option><option>云栖总店</option></select>
+              <select class="select" aria-label="用途标签"><option>GEO 探测</option><option>内容发布</option><option>通用</option></select>
+            </div>
+          </div>
+          <div class="device-row">
+            <div class="device-meta">
+              <div class="device-title">
+                <span><span class="dot warn"></span>小红书 · 探店矩阵号</span>
+                <span class="pill warn">登录已过期</span>
+              </div>
+              <div class="label">所属电脑：前台工作站（在线） · 请在该电脑桌面端点击「去续登」</div>
+            </div>
+            <div class="row-actions">
+              <select class="select" aria-label="归属门店"><option>滨江店</option><option>云栖总店</option><option>全店通用</option></select>
+              <select class="select" aria-label="用途标签"><option>内容发布</option><option>GEO 探测</option><option>通用</option></select>
+            </div>
+          </div>
+          <div class="device-row">
+            <div class="device-meta">
+              <div class="device-title">
+                <span><span class="dot off"></span>微信公众号 · 总店服务号</span>
+                <span class="pill mute">所属电脑离线</span>
+              </div>
+              <div class="label">所属电脑：总店运营电脑（离线） · 上线后自动恢复检测</div>
+            </div>
+            <div class="row-actions">
+              <select class="select" aria-label="归属门店"><option>云栖总店</option><option>滨江店</option><option>全店通用</option></select>
+              <select class="select" aria-label="用途标签"><option>通用</option><option>内容发布</option><option>GEO 探测</option></select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 2：Electron 桌面执行端 400x580 -->
+    <section id="view-desktop" hidden>
+      <div class="desktop-wrap">
+        <div class="desktop-shell">
+          <!-- 正常/暂停/接管视图 -->
+          <div id="dt-main" style="display: flex; flex-direction: column; flex: 1;">
+            <div class="dt-head">
+              <div class="dt-brand">
+                <div class="dt-logo">灵</div>
+                <div>
+                  <div style="font-weight: 600; font-size: 14px; line-height: 18px;">灵枢执行端</div>
+                  <div id="dt-status-line" class="label" style="line-height: 16px;"><span class="dot ok"></span>已连接 · 滨江店 · 接单中</div>
+                </div>
+              </div>
+              <button id="dt-pause-btn" class="btn ghost" style="font-size: 12px; color: var(--muted);" type="button" onclick="handleDtPauseAction()">暂停接单</button>
+            </div>
+
+            <div id="dt-pause-banner" class="banner warn" style="margin: 12px 16px 0;" hidden>
+              <span style="font-size: 12px; color: var(--warning);">已暂停接单，当前不会接收新的云端任务。</span>
+              <button class="btn" style="height: 26px; padding: 0 10px; font-size: 12px;" type="button" onclick="toggleDtPause()">恢复接单</button>
+            </div>
+
+            <div class="dt-body">
+              <div>
+                <div class="dt-sec-hd">
+                  <span class="dt-sec-title">平台账号 (3)</span>
+                  <button class="btn ghost" style="height: 24px; padding: 0 6px; font-size: 12px;" type="button" onclick="openDtSlotModal('create')">+ 添加账号</button>
+                </div>
+
+                <div class="slot-item">
+                  <div>
+                    <div style="font-weight: 500; font-size: 13px;"><span class="dot ok"></span>知乎 · 滨江店官方号</div>
+                    <div class="label">内容发布 · 滨江店 · 就绪</div>
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <button class="btn ghost" style="height: 26px; padding: 0 6px; font-size: 12px;" type="button" onclick="openDtSlotModal('edit', '知乎', '知乎 · 滨江店官方号', '滨江店', '内容发布')">编辑</button>
+                    <button class="btn" style="height: 26px; padding: 0 8px; font-size: 12px;" type="button">打开浏览器</button>
+                  </div>
+                </div>
+
+                <div class="slot-item">
+                  <div>
+                    <div style="font-weight: 500; font-size: 13px;"><span class="dot ok"></span>知乎 · GEO 探针 01</div>
+                    <div class="label">GEO 探测 · 全店通用 · 就绪</div>
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <button class="btn ghost" style="height: 26px; padding: 0 6px; font-size: 12px;" type="button" onclick="openDtSlotModal('edit', '知乎', '知乎 · GEO 探针 01', '全店通用', 'GEO 探测')">编辑</button>
+                    <button class="btn" style="height: 26px; padding: 0 8px; font-size: 12px;" type="button">打开浏览器</button>
+                  </div>
+                </div>
+
+                <div class="slot-item">
+                  <div>
+                    <div style="font-weight: 500; font-size: 13px;"><span class="dot warn"></span>小红书 · 探店矩阵号</div>
+                    <div class="label" style="color: var(--warning);">登录已过期 · 请打开扫码续登</div>
+                  </div>
+                  <div style="display: flex; gap: 4px;">
+                    <button class="btn ghost" style="height: 26px; padding: 0 6px; font-size: 12px;" type="button" onclick="openDtSlotModal('edit', '小红书', '小红书 · 探店矩阵号', '滨江店', '内容发布')">编辑</button>
+                    <button class="btn primary" style="height: 26px; padding: 0 8px; font-size: 12px;" type="button">去续登</button>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div class="dt-sec-hd">
+                  <span class="dt-sec-title">最近任务进度</span>
+                  <span class="label mono">最近 5 条</span>
+                </div>
+
+                <div class="task-item">
+                  <div>
+                    <div style="font-weight: 500; font-size: 13px;">知乎图文存草稿</div>
+                    <div class="label">知乎 · 滨江店官方号 · <span class="mono">8.4s</span></div>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <span class="pill ok">已完成</span>
+                    <div class="thumb" onclick="openModal('modal-shot')">截图</div>
+                  </div>
+                </div>
+
+                <div class="task-item">
+                  <div>
+                    <div style="font-weight: 500; font-size: 13px;">网页口碑快照探测</div>
+                    <div class="label">知乎 · GEO 探针 01 · <span class="mono">4.1s</span></div>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <span class="pill ok">已完成</span>
+                    <div class="thumb" onclick="openModal('modal-shot')">截图</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="dt-foot">
+              <span class="muted">凭据仅存本机，绝不上云</span>
+              <a href="javascript:void(0)" style="color: var(--brand-action); text-decoration: none;">打开网页工作台</a>
+            </div>
+          </div>
+
+          <!-- 未绑定配对态 -->
+          <div id="dt-pair" style="padding: 36px 24px; display: flex; flex-direction: column; justify-content: center; gap: 16px; flex: 1;" hidden>
+            <div style="text-align: center;">
+              <div class="dt-logo" style="margin: 0 auto 12px; width: 40px; height: 40px; font-size: 18px;">灵</div>
+              <div class="h2">连接企业桌面执行端</div>
+              <div class="label" style="margin-top: 4px;">请在网页端「设置 · 桌面执行端」获取 6 位配对码</div>
+            </div>
+            <input class="input mono pair-input" value="482 619" aria-label="6位配对码" />
+            <button class="btn primary" style="height: 38px;" type="button" onclick="setDtState('normal')">连接企业</button>
+          </div>
+
+          <!-- 本地人工接管浮层 -->
+          <div id="dt-hitl" class="dt-modal" hidden>
+            <div class="dt-modal-card">
+              <div class="h2">需要本机完成验证</div>
+              <div class="muted" style="font-size: 13px;">
+                知乎 · 滨江店官方号 需要在本机完成验证后继续，已为你打开对应浏览器窗口。
+              </div>
+              <div class="label mono">剩余接管时间 09:42</div>
+              <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px;">
+                <button class="btn primary" type="button" onclick="setDtState('normal')">我已完成，继续执行</button>
+                <button class="btn" type="button" onclick="setDtState('normal')">放弃本次任务</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 桌面端：暂停接单二次确认浮层（防误触） -->
+          <div id="dt-pause-confirm" class="dt-modal" hidden>
+            <div class="dt-modal-card" role="alertdialog" aria-modal="true" aria-label="确认暂停接单">
+              <div class="h2">确认暂停接单？</div>
+              <div class="muted" style="font-size: 13px;">
+                暂停后，本电脑将不再接收新的云端任务；你可以随时点击「恢复接单」重新上线接单。
+              </div>
+              <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+                <button class="btn" type="button" onclick="closeDtPauseConfirm()">取消</button>
+                <button class="btn danger" type="button" onclick="confirmDtPause()">确认暂停</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 桌面端：添加 / 编辑平台账号浮层 -->
+          <div id="dt-slot-modal" class="dt-modal" hidden>
+            <div class="dt-modal-card">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span id="dt-slot-title" class="h2">添加平台账号</span>
+                <button class="btn ghost" style="height: 24px; padding: 0 6px; font-size: 12px;" type="button" onclick="closeDtSlotModal()">关闭</button>
+              </div>
+              <div class="label">同一平台可添加多个账号，各自独立登录、互不串号，账号密码仅保存在本机。</div>
+              <div class="field">
+                <label class="label" for="dt-slot-platform">所属平台</label>
+                <select id="dt-slot-platform" class="select">
+                  <option>知乎</option>
+                  <option>小红书</option>
+                  <option>抖音</option>
+                  <option>微信公众号</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="dt-slot-name">账号备注名</label>
+                <input id="dt-slot-name" class="input" placeholder="如：滨江店官方号" />
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                <div class="field">
+                  <label class="label" for="dt-slot-store">归属门店</label>
+                  <select id="dt-slot-store" class="select">
+                    <option>滨江店</option>
+                    <option>云栖总店</option>
+                    <option>全店通用</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="label" for="dt-slot-purpose">用途</label>
+                  <select id="dt-slot-purpose" class="select">
+                    <option>通用</option>
+                    <option>内容发布</option>
+                    <option>GEO 探测</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px;">
+                <button id="dt-slot-delete" class="btn" style="color: var(--danger); border-color: var(--danger-bg);" type="button" onclick="closeDtSlotModal()" hidden>删除账号</button>
+                <div style="display: flex; gap: 6px; margin-left: auto;">
+                  <button class="btn" type="button" onclick="closeDtSlotModal()">取消</button>
+                  <button class="btn primary" type="button" onclick="closeDtSlotModal()">保存并同步</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 3：工作台 open_desktop A2UI 卡片 -->
+    <section id="view-workbench" hidden>
+      <div class="wb-stream">
+        <div class="user-bubble">帮我把滨江店周末护牙活动的知乎图文先存到草稿箱，再顺便用探针号查一下竞品落地页快照。</div>
+
+        <div class="ai-prose">已定位到滨江店在线电脑「前台工作站」与就绪槽位。网页快照探测已执行完毕，知乎图文已通过合规校验，确认后将写入草稿箱。</div>
+
+        <!-- 卡片 1：网页探测结果卡 -->
+        <div class="a2ui-card">
+          <div class="a2ui-hd">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-weight: 600;">端侧网页探测完成</span>
+              <span class="pill ok">已完成</span>
+            </div>
+            <span class="label mono">前台工作站 · 知乎 GEO 探针 01 · 耗时 4.1s · 0 积分（套餐内置）</span>
+          </div>
+          <div class="shot-preview">
+            <div class="shot-box" onclick="openModal('modal-shot')">
+              <span>全页截图</span>
+              <span style="font-size: 10px; color: var(--muted);">点击放大</span>
+            </div>
+            <div style="font-size: 13px;">
+              <div style="font-weight: 500;">目标页面：口腔护理同城专题页</div>
+              <div class="muted" style="margin-top: 4px;">提取正文 1,240 字，包含门店套餐价与预约入口，截图已归档至企业存储。</div>
+              <div style="margin-top: 6px; font-size: 12px;">
+                <a href="https://zhuanlan.zhihu.com/p/draft-demo" target="_blank" rel="noopener noreferrer" style="color: var(--brand-action); text-decoration: none;">在新标签页打开来源页面 ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="a2ui-ft">
+            <span class="label">已留存企业存储 · 支持弹窗查看高清原图</span>
+            <button class="btn" type="button" onclick="openModal('modal-shot')">查看大图</button>
+          </div>
+        </div>
+
+        <!-- 卡片 2：知乎发布 L2 确认卡（支持在线/离线态切换） -->
+        <div class="a2ui-card">
+          <div class="a2ui-hd">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-weight: 600;">知乎图文写入草稿箱</span>
+              <span class="pill ok">合规闸门已通过</span>
+              <span class="pill info">草稿箱模式</span>
+            </div>
+            <span class="label mono">L2 需确认 · 0 积分（套餐内置）</span>
+          </div>
+          <div style="font-size: 13px; display: grid; gap: 6px;">
+            <div><span class="muted">执行槽位：</span>前台工作站 · 知乎 滨江店官方号（滨江店 · 内容发布）</div>
+            <div><span class="muted">文章标题：</span>《杭州滨江春季护牙指南：为什么洗牙前要先做牙周评估？》</div>
+          </div>
+
+          <div id="wb-offline-warn" class="banner warn" hidden>
+            <span style="font-size: 13px; color: var(--warning);">前台工作站当前离线，无法立即执行。请先检查电脑开机与桌面端在线状态。</span>
+          </div>
+
+          <div id="wb-human-warn" class="banner warn" hidden>
+            <span style="font-size: 13px; color: var(--warning);">等待本机完成验证（知乎 · 滨江店官方号），完成后将自动继续写入草稿箱。</span>
+          </div>
+
+          <div class="a2ui-ft">
+            <div style="display: flex; gap: 6px;">
+              <button class="btn ghost" type="button" onclick="cycleWbState()">切换状态：在线 / 离线 / 待验证</button>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button id="wb-secondary-btn" class="btn" type="button" onclick="switchView('merchant')">查看重连指引</button>
+              <button id="wb-confirm-btn" class="btn primary" type="button">确认并写入草稿箱</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 卡片 3：断网失联人工核实卡（复用 ManualReconcileCard） -->
+        <div class="a2ui-card">
+          <div class="a2ui-hd">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-weight: 600;">需人工核实执行结果</span>
+              <span class="pill warn">防双发保护</span>
+            </div>
+            <span class="label">前台工作站 · 知乎 滨江店官方号</span>
+          </div>
+          <div class="muted" style="font-size: 13px;">
+            任务已派发至桌面端，执行过程中电脑断网失联。为防止重复发帖，系统已停止自动重试，请确认知乎草稿箱状态后选择处理方式。
+          </div>
+          <div class="a2ui-ft">
+            <span class="label">防重复发帖保护 · 请核对知乎草稿箱后选择</span>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn" type="button">中止任务</button>
+              <button class="btn" type="button">重新执行</button>
+              <button class="btn primary" type="button">确认已完成</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 居中 Modal：配对码（3 步：生成配对码 -> 核对确认设备 -> 连接成功） -->
+  <div id="modal-pair" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllModals()"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="连接电脑">
+      <div class="modal-hd">
+        <span id="pair-modal-title" class="h2">连接电脑</span>
+        <button class="btn ghost" type="button" onclick="closeAllModals()">关闭</button>
+      </div>
+      <!-- 步骤 1：展示配对码 -->
+      <div id="pair-step-1">
+        <div class="modal-bd" style="text-align: center;">
+          <div class="muted">在目标电脑打开桌面执行端，输入下方 6 位配对码完成连接。</div>
+          <div class="pair-code mono">482 619</div>
+          <div class="label mono">有效期剩余 04:52 · 仅可使用一次</div>
+          <div class="field" style="text-align: left; max-width: 280px; margin: 4px auto 0;">
+            <label class="label" for="pair-store">归属门店</label>
+            <select id="pair-store" class="select">
+              <option>滨江店</option>
+              <option>云栖总店</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-ft">
+          <button class="btn" type="button">重新生成</button>
+          <button class="btn primary" type="button" onclick="setPairStep(2)">模拟电脑已输入</button>
+        </div>
+      </div>
+      <!-- 步骤 2：核对目标设备 -->
+      <div id="pair-step-2" hidden>
+        <div class="modal-bd">
+          <div class="muted">请核对发起连接的电脑，确认无误后再放行连接。</div>
+          <div class="slot-item" style="background: var(--surface-subtle);">
+            <div>
+              <div style="font-weight: 600;">前台工作站 · 滨江店</div>
+              <div class="label">macOS 15.2 · 桌面执行端 v1.0.0</div>
+            </div>
+            <span class="pill info">待确认</span>
+          </div>
+        </div>
+        <div class="modal-ft">
+          <button class="btn" type="button" onclick="setPairStep(1)">返回上一步</button>
+          <button class="btn primary" type="button" onclick="setPairStep(3)">确认连接</button>
+        </div>
+      </div>
+      <!-- 步骤 3：连接成功 -->
+      <div id="pair-step-3" hidden>
+        <div class="modal-bd" style="text-align: center;">
+          <div style="font-weight: 600; font-size: 16px; color: var(--success);">前台工作站已连接</div>
+          <div class="muted">滨江店 · 设备已上线并同步本机账号槽位，可直接从工作台派发任务。</div>
+        </div>
+        <div class="modal-ft">
+          <button class="btn" type="button" onclick="closeAllModals()">返回列表</button>
+          <button class="btn primary" type="button" onclick="openModal('modal-slots')">查看槽位</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal：设备额度已满 -->
+  <div id="modal-quota" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllModals()"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="设备额度已满">
+      <div class="modal-hd">
+        <span class="h2">设备额度已满</span>
+        <button class="btn ghost" type="button" onclick="closeAllModals()">关闭</button>
+      </div>
+      <div class="modal-bd">
+        <div class="muted">当前套餐最多可连接 3 台电脑，已全部使用。可解绑闲置电脑或升级套餐扩容。</div>
+      </div>
+      <div class="modal-ft">
+        <span></span>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn" type="button" onclick="closeAllModals()">返回</button>
+          <button class="btn primary" type="button" onclick="closeAllModals()">查看套餐</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal：槽位管理与解绑 -->
+  <div id="modal-slots" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllModals()"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="管理账号槽位">
+      <div class="modal-hd">
+        <div>
+          <div class="h2">前台工作站 · 账号槽位</div>
+          <div class="label">滨江店 · macOS 15.2 · 在线</div>
+        </div>
+        <button class="btn ghost" type="button" onclick="closeAllModals()">关闭</button>
+      </div>
+      <div class="modal-bd">
+        <div class="slot-item">
+          <div>
+            <div style="font-weight: 500;">知乎 · 滨江店官方号 <span class="pill ok">就绪</span></div>
+            <div class="label">独立指纹槽位 · 凭据仅存本机</div>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <select class="select" aria-label="门店归属"><option>滨江店</option><option>云栖总店</option></select>
+            <select class="select" aria-label="槽位用途"><option>内容发布</option><option>GEO 探测</option><option>通用</option></select>
+          </div>
+        </div>
+        <div class="slot-item">
+          <div>
+            <div style="font-weight: 500;">知乎 · GEO 探针 01 <span class="pill ok">就绪</span></div>
+            <div class="label">独立指纹槽位 · 凭据仅存本机</div>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <select class="select" aria-label="门店归属"><option>全店通用</option><option>滨江店</option></select>
+            <select class="select" aria-label="槽位用途"><option>GEO 探测</option><option>内容发布</option><option>通用</option></select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button class="btn" style="color: var(--danger); border-color: var(--danger-bg);" type="button" onclick="openModal('modal-unbind')">解绑设备</button>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn" type="button" onclick="closeAllModals()">取消</button>
+          <button class="btn primary" type="button" onclick="closeAllModals()">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 AlertDialog：解绑二次确认 -->
+  <div id="modal-unbind" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllModals()"></div>
+    <div class="modal-card" style="max-width: 440px;" role="alertdialog" aria-modal="true" aria-label="确认解绑设备">
+      <div class="modal-hd"><span class="h2">确认解绑设备</span></div>
+      <div class="modal-bd">
+        <div class="muted">解绑后，前台工作站 将立即断开连接，未执行的待领任务会自动取消，本机浏览器账号数据不会被删除。</div>
+      </div>
+      <div class="modal-ft">
+        <span></span>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn" type="button" onclick="closeAllModals()">取消</button>
+          <button class="btn danger" type="button" onclick="closeAllModals()">确认解绑</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal：离线排查 -->
+  <div id="modal-offline" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllModals()"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="离线排查">
+      <div class="modal-hd">
+        <span class="h2">离线排查 · 总店运营电脑</span>
+        <button class="btn ghost" type="button" onclick="closeAllModals()">关闭</button>
+      </div>
+      <div class="modal-bd">
+        <div class="muted">这台电脑暂时无法接收实时任务。已确认的后台任务已进入 24 小时待领队列，电脑上线后会自动执行。</div>
+        <ol style="margin: 0; padding-left: 18px; line-height: 1.9;">
+          <li>确认电脑已开机，未进入休眠状态</li>
+          <li>检查网络连接是否正常</li>
+          <li>打开灵枢桌面执行端，确认顶部状态为「已连接」</li>
+        </ol>
+      </div>
+      <div class="modal-ft">
+        <button class="btn" style="color: var(--danger); border-color: var(--danger-bg);" type="button" onclick="openModal('modal-unbind')">解绑设备</button>
+        <div style="display: flex; gap: 8px;">
+          <button class="btn" type="button" onclick="closeAllModals()">返回</button>
+          <button class="btn primary" type="button" onclick="closeAllModals()">重新检查</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal：截图大图预览 -->
+  <div id="modal-shot" class="modal-wrap" hidden>
+    <div class="overlay" onclick="closeAllModals()"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="全页截图预览">
+      <div class="modal-hd">
+        <span class="h2">执行存证截图</span>
+        <button class="btn ghost" type="button" onclick="closeAllModals()">关闭</button>
+      </div>
+      <div class="modal-bd">
+        <div style="height: 240px; border-radius: 10px; border: 1px solid var(--outline); background: #f4f8ff; display: grid; place-items: center; color: var(--brand-action);">
+          COS 预签名高清全页截图预览区（2026-12-20 19:20）
+        </div>
+      </div>
+      <div class="modal-ft">
+        <span class="label">已留存至企业存储</span>
+        <button class="btn primary" type="button" onclick="closeAllModals()">关闭预览</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 原型底部状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型演示控制条">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="switchView('merchant')">1. 商家端管理</button>
+    <button type="button" aria-pressed="false" onclick="switchView('desktop')">2. 桌面端 400×580</button>
+    <button type="button" aria-pressed="false" onclick="switchView('workbench')">3. 工作台 A2UI</button>
+    <span class="sep">|</span>
+    <button type="button" onclick="switchView('desktop'); setDtState('normal')">桌面·正常</button>
+    <button type="button" onclick="switchView('desktop'); setDtState('paused')">桌面·急停暂停</button>
+    <button type="button" onclick="switchView('desktop'); setDtState('pair')">桌面·未绑定配对</button>
+    <button type="button" onclick="switchView('desktop'); setDtState('hitl')">桌面·人工接管</button>
+  </div>
+
+  <script>
+    const views = ['merchant', 'desktop', 'workbench'];
+    function switchView(name) {
+      views.forEach((v) => {
+        document.getElementById('view-' + v).hidden = v !== name;
+      });
+      document.querySelectorAll('.tab-btn').forEach((b) => {
+        b.setAttribute('aria-selected', String(b.dataset.view === name));
+      });
+      document.querySelectorAll('.proto-bar button[aria-pressed]').forEach((b, i) => {
+        b.setAttribute('aria-pressed', String(views[i] === name));
+      });
+    }
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      b.addEventListener('click', () => switchView(b.dataset.view));
+    });
+
+    function openModal(id) {
+      closeAllModals();
+      if (id === 'modal-pair') setPairStep(1);
+      document.getElementById(id).hidden = false;
+    }
+    function closeAllModals() {
+      document.querySelectorAll('.modal-wrap').forEach((el) => { el.hidden = true; });
+    }
+    function setPairStep(step) {
+      const titles = { 1: '连接电脑', 2: '确认设备', 3: '连接成功' };
+      document.getElementById('pair-modal-title').textContent = titles[step];
+      [1, 2, 3].forEach((n) => {
+        document.getElementById('pair-step-' + n).hidden = n !== step;
+      });
+    }
+
+    function setMerchantMode(mode) {
+      const isDev = mode === 'devices';
+      document.getElementById('mc-view-devices').hidden = !isDev;
+      document.getElementById('mc-view-accounts').hidden = isDev;
+      document.getElementById('mc-device-filters').style.display = isDev ? 'flex' : 'none';
+      document.getElementById('mc-account-filters').style.display = isDev ? 'none' : 'flex';
+      const devBtn = document.getElementById('mc-mode-devices');
+      const accBtn = document.getElementById('mc-mode-accounts');
+      devBtn.classList.toggle('active', isDev);
+      accBtn.classList.toggle('active', !isDev);
+      devBtn.setAttribute('aria-selected', String(isDev));
+      accBtn.setAttribute('aria-selected', String(!isDev));
+    }
+
+    function openDtSlotModal(mode, platform, name, store, purpose) {
+      document.getElementById('dt-slot-title').textContent = mode === 'edit' ? '编辑平台账号' : '添加平台账号';
+      document.getElementById('dt-slot-platform').value = platform || '知乎';
+      document.getElementById('dt-slot-name').value = name || '';
+      document.getElementById('dt-slot-store').value = store || '滨江店';
+      document.getElementById('dt-slot-purpose').value = purpose || '通用';
+      document.getElementById('dt-slot-delete').hidden = mode !== 'edit';
+      document.getElementById('dt-slot-modal').hidden = false;
+    }
+    function closeDtSlotModal() {
+      document.getElementById('dt-slot-modal').hidden = true;
+    }
+
+    let dtPaused = false;
+    function setDtState(mode) {
+      const main = document.getElementById('dt-main');
+      const pair = document.getElementById('dt-pair');
+      const hitl = document.getElementById('dt-hitl');
+      const pauseConfirm = document.getElementById('dt-pause-confirm');
+      const banner = document.getElementById('dt-pause-banner');
+      const btn = document.getElementById('dt-pause-btn');
+      const statusLine = document.getElementById('dt-status-line');
+      main.hidden = mode === 'pair';
+      pair.hidden = mode !== 'pair';
+      hitl.hidden = mode !== 'hitl';
+      pauseConfirm.hidden = true;
+      dtPaused = mode === 'paused';
+      banner.hidden = !dtPaused;
+      btn.hidden = dtPaused;
+      statusLine.innerHTML = dtPaused
+        ? '<span class="dot warn"></span>已暂停 · 滨江店'
+        : '<span class="dot ok"></span>已连接 · 滨江店 · 接单中';
+    }
+    function handleDtPauseAction() {
+      if (dtPaused) {
+        setDtState('normal');
+      } else {
+        document.getElementById('dt-pause-confirm').hidden = false;
+      }
+    }
+    function closeDtPauseConfirm() {
+      document.getElementById('dt-pause-confirm').hidden = true;
+    }
+    function confirmDtPause() {
+      setDtState('paused');
+    }
+    function toggleDtPause() {
+      setDtState(dtPaused ? 'normal' : 'paused');
+    }
+
+    let wbState = 'online';
+    function cycleWbState() {
+      wbState = wbState === 'online' ? 'offline' : wbState === 'offline' ? 'need_human' : 'online';
+      const offWarn = document.getElementById('wb-offline-warn');
+      const humanWarn = document.getElementById('wb-human-warn');
+      const confirmBtn = document.getElementById('wb-confirm-btn');
+      const secBtn = document.getElementById('wb-secondary-btn');
+      offWarn.hidden = wbState !== 'offline';
+      humanWarn.hidden = wbState !== 'need_human';
+      confirmBtn.disabled = wbState !== 'online';
+      confirmBtn.textContent = wbState === 'need_human' ? '等待本机验证…' : '确认并写入草稿箱';
+      secBtn.textContent = wbState === 'need_human' ? '中止任务' : '查看重连指引';
+    }
+  </script>
+</body>
+</html>

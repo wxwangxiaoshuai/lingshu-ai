@@ -39,6 +39,7 @@ export const A2UI_DIRECT_API_KEYS = [
   'media.cancel_job',
   'media.download_url',
   'lead.retry_handoff',
+  'desktop.cancel_execution',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;

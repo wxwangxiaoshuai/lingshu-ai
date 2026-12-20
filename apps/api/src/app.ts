@@ -1,6 +1,7 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
+import websocket from '@fastify/websocket';
 import {
   calculateUsageMetering,
   createRedisCreditGateAdapter,
@@ -194,6 +195,7 @@ import {
   AgentToolGovernanceRegistry,
   createDbPresetResolverAdapter,
   createModelAsyncHandsAdapter,
+  createRedisDesktopHandsGateway,
   registerSystemPackGovernanceSpecs,
   type HandsDispatchPort,
 } from '@lingshu/agent-runtime';
@@ -216,14 +218,19 @@ import { createAgentHandoffService } from './modules/agent/agent-handoff.service
 import { registerMerchantAgentCollabRoutes } from './modules/agent/merchant-agent-collab.routes.js';
 import { createAgentDossierService } from './modules/agent/agent-dossier.service.js';
 import {
-  createNotConnectedDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
+  createPgDesktopHandsGatewayStore,
   createProactiveBriefAggregator,
   createProactiveCreditQueryAdapter,
   createProactiveProbeRunner,
   createProactiveRoutineExecutor,
   createProactiveRoutineService,
+  createRedisDesktopStatusPort,
 } from '@lingshu/core-domains/agent-ops';
+import { createDesktopService } from './modules/desktop/desktop.service.js';
+import { registerDesktopWssGateway } from './modules/desktop/desktop-wss.gateway.js';
+import { registerMerchantDesktopRoutes } from './modules/desktop/merchant-desktop.routes.js';
+import { registerPublicDesktopRoutes } from './modules/desktop/public-desktop.routes.js';
 import type { ProactiveRoutineRevocationPort } from '@lingshu/core-domains/org';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutineRoutes } from './modules/agent/merchant-agent-routine.routes.js';
@@ -1125,6 +1132,44 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     exposedHeaders: [MERCHANT_CONTEXT_HEADER],
   });
   await app.register(cookie, { secret: env.COOKIE_SECRET });
+  await app.register(websocket);
+
+  // Feature 935：初始化桌面端服务、跨实例 RPC 网关与 WSS 网关（挂载在根 app 避免 /api/v1/merchant 前缀污染）
+  const desktopInstanceId = process.env.HOSTNAME ?? `api-${process.pid}`;
+  let desktopService: ReturnType<typeof createDesktopService> | undefined;
+  let desktopHandsGateway: Awaited<ReturnType<typeof createRedisDesktopHandsGateway>> | undefined;
+  let desktopWssGateway: Awaited<ReturnType<typeof registerDesktopWssGateway>> | undefined;
+  let desktopRpcSub: RedisHandle['client'] | undefined;
+  let desktopWssSub: RedisHandle['client'] | undefined;
+  if (dbHandle && redisHandle) {
+    desktopService = createDesktopService({
+      db: dbHandle.db,
+      redis: redisHandle.client,
+      logger,
+      instanceId: desktopInstanceId,
+    });
+    desktopRpcSub = redisHandle.client.duplicate();
+    desktopHandsGateway = await createRedisDesktopHandsGateway({
+      callerInstanceId: desktopInstanceId,
+      redis: redisHandle.client,
+      pubSubSubscriber: desktopRpcSub,
+      store: createPgDesktopHandsGatewayStore(dbHandle.db),
+      logger,
+    });
+    desktopWssSub = redisHandle.client.duplicate();
+    desktopWssGateway = await registerDesktopWssGateway(app, {
+      instanceId: desktopInstanceId,
+      db: dbHandle.db,
+      redis: redisHandle.client,
+      pubSubSubscriber: desktopWssSub,
+      desktopService,
+      logger,
+    });
+    await registerPublicDesktopRoutes(app, {
+      desktopService,
+      fileService: fileCenter?.fileService,
+    });
+  }
   const otelTracer = createOtelGenAiTracer({
     serviceName: env.OTEL_SERVICE_NAME ?? 'lingshu-api',
     endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
@@ -1343,7 +1388,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           creditQueryPort: proactiveCreditAdapter,
         });
         proactiveRevocationImpl = proactiveRoutineService.revocationPort;
-        const proactiveDesktopPort = createNotConnectedDesktopStatusPort();
+        const proactiveDesktopPort = createRedisDesktopStatusPort({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+        });
         const proactiveBriefAggregator = createProactiveBriefAggregator({
           db: dbHandle.db,
           creditQueryPort: proactiveCreditAdapter,
@@ -1401,6 +1449,17 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           leadAttributionQueryPort,
           leadManagementService,
         });
+
+        // Feature 935：桌面端设备/槽位管理 REST 路由（复用根级已初始化的 desktopService 与 desktopHandsGateway）
+        if (desktopService && desktopHandsGateway) {
+          const gw = desktopHandsGateway;
+          await registerMerchantDesktopRoutes(merchantApp, {
+            guards,
+            desktopService,
+            cancelExecution: (ctx, executionId, reason) =>
+              gw.sendCancel(ctx, { executionId: executionId as never, reason }),
+          });
+        }
       }
     },
     { prefix: '/api/v1/merchant' },
@@ -1596,6 +1655,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   app.addHook('onClose', async () => {
     isShuttingDown = true;
+    if (desktopWssGateway) await desktopWssGateway.close();
+    if (desktopHandsGateway) await desktopHandsGateway.close();
+    if (desktopWssSub) await desktopWssSub.quit().catch(() => desktopWssSub?.disconnect());
+    if (desktopRpcSub) await desktopRpcSub.quit().catch(() => desktopRpcSub?.disconnect());
     if (agentSseHub) await agentSseHub.close();
     if (ownedQueueRegistry) await ownedQueueRegistry.close();
     if (ownsRedis && redisHandle) await redisHandle.close();

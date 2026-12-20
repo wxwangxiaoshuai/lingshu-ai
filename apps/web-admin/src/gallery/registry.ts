@@ -191,6 +191,7 @@ export const covers: readonly string[] = [
   'ProactiveBriefCard',
   'WebSourcesCard',
   'MediaGenerationCard',
+  'DesktopExecutionCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

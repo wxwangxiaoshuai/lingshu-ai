@@ -195,12 +195,50 @@ export interface HandsWsCancelPayload {
   readonly reason?: string;
 }
 
+export interface HandsWsProgressPayload {
+  readonly executionId: AgentLedgerEntryId;
+  readonly stage: 'RUNNING' | 'NEED_HUMAN';
+  readonly stepLabel: string;
+  readonly humanReason?: string;
+  readonly slotId?: string;
+}
+
+export interface DesktopSlotReportItem {
+  readonly slotId: string;
+  readonly platform: string;
+  readonly accountLabel: string;
+  readonly purpose: 'GENERAL' | 'CONTENT_PUBLISH' | 'GEO_PROBE';
+  readonly health: 'READY' | 'BUSY' | 'LOGIN_EXPIRED' | 'NEED_HUMAN';
+  readonly storeId?: string | null;
+  readonly metadataVersion: number;
+}
+
+export interface DesktopSlotReportPayload {
+  readonly slots: readonly DesktopSlotReportItem[];
+}
+
+export interface DesktopSlotSyncPayload {
+  readonly slotId: string;
+  readonly storeId: string | null;
+  readonly purpose: 'GENERAL' | 'CONTENT_PUBLISH' | 'GEO_PROBE';
+  readonly metadataVersion: number;
+}
+
+export interface DesktopDeviceRevokedPayload {
+  readonly deviceId: string;
+  readonly reason: 'UNBOUND_BY_ADMIN';
+}
+
 export interface HandsWsMessagePayloads {
   readonly 'hands.dispatch': HandsWsDispatchPayload;
   readonly 'hands.ack': HandsWsAckPayload;
+  readonly 'hands.progress': HandsWsProgressPayload;
   readonly 'hands.result': HandsWsResultPayload;
   readonly 'hands.query': HandsWsQueryPayload;
   readonly 'hands.cancel': HandsWsCancelPayload;
+  readonly 'slot.report': DesktopSlotReportPayload;
+  readonly 'slot.sync': DesktopSlotSyncPayload;
+  readonly 'device.revoked': DesktopDeviceRevokedPayload;
 }
 
 /** 运行中控制面 Redis Pub/Sub 消息载荷 */
@@ -370,6 +408,16 @@ export interface TurnStateEventPayload {
   readonly removedFromQueue?: boolean;
 }
 
+export interface DesktopExecutionCardPatch {
+  readonly executionId?: string;
+  readonly lifecycle?: 'AWAITING_CONFIRM' | 'QUEUED_OFFLINE' | 'RUNNING' | 'NEED_HUMAN' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  readonly stepLabel?: string;
+  readonly summary?: string;
+  readonly evidenceFileId?: FileId;
+  readonly externalUrl?: string;
+  readonly errorMessage?: string;
+}
+
 /** card/state_updated 卡片类型联合 */
 export type CardStateEventKind =
   | 'hitl_approval'
@@ -382,7 +430,8 @@ export type CardStateEventKind =
   | 'system_op_confirm'
   | 'business_profile_update'
   | 'media_generation'
-  | 'lead_handoff';
+  | 'lead_handoff'
+  | 'desktop_execution';
 
 /** card/state_updated 事实事件与 SSE card.state 帧载荷 */
 export interface CardStateEventPayload {
@@ -394,6 +443,8 @@ export interface CardStateEventPayload {
   readonly mediaPatch?: MediaGenerationCardPatch;
   /** 仅 lead_handoff 卡片使用的类型化状态增量补丁 */
   readonly leadHandoffPatch?: LeadHandoffCardPatch;
+  /** 仅 desktop_execution 卡片使用的类型化状态增量补丁 */
+  readonly desktopPatch?: DesktopExecutionCardPatch;
 }
 
 /** Turn 状态中文展示字典（前端严禁裸露英文枚举 · BR-06） */

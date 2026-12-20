@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import type { DesktopStatusQueryPort } from '@lingshu/core-domains/agent-ops';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
+  desktopRepository,
   kbDocumentRepository,
   kbRepository,
   storeRepository,
@@ -29,6 +31,7 @@ export interface SysOverviewPackDeps {
   readonly db: LingShuDb;
   readonly creditQueryPort?: CreditQueryPort;
   readonly skillCatalog?: DbSkillCatalogAdapter;
+  readonly desktopStatusPort?: DesktopStatusQueryPort;
 }
 
 async function queryKbOverview(db: LingShuDb, ctx: TenantContext) {
@@ -152,10 +155,64 @@ export function createSysOverviewPack(deps: SysOverviewPackDeps): SystemCapabili
       }
 
       if (dims.has('desktop')) {
-        result.desktop = { status: 'NOT_CONNECTED_YET', label: '数据接入中' };
+        if (deps.desktopStatusPort) {
+          const snapshot = await deps.desktopStatusPort.getDesktopStatus({
+            tenantId: ctx.tenantId,
+            storeId: ctx.role === 'tenant_owner' ? null : (ctx.storeId ?? null),
+            userId: ctx.userId,
+          });
+          result.desktop = snapshot;
+        } else {
+          result.desktop = { status: 'NOT_CONNECTED_YET', label: '数据接入中' };
+        }
       }
 
       return result;
+    },
+  };
+
+  const desktopListSlotsTool: ToolSpec<z.ZodObject<{ platform: z.ZodOptional<z.ZodString>; purpose: z.ZodOptional<z.ZodString> }>> = {
+    name: 'desktop_list_slots',
+    displayName: '查看本地桌面槽位',
+    description: '列出当前租户已绑定的桌面电脑及可用指纹浏览器账号槽位（不含任何密码或 Cookie）',
+    parameters: z.object({
+      platform: z.string().trim().optional(),
+      purpose: z.string().trim().optional(),
+    }),
+    requiredPermission: 'desktop.operate',
+    isReadOnly: true,
+    isWriteExternal: false,
+    hitlLevel: 'L1_AUTO',
+    executionMode: 'SYNC',
+    async execute(ctx, args) {
+      const scopedStoreId =
+        ctx.role === 'tenant_owner' || ctx.role === 'platform_admin' ? undefined : ctx.storeId;
+      if (ctx.role !== 'tenant_owner' && ctx.role !== 'platform_admin' && !scopedStoreId) {
+        return { slots: [] };
+      }
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const [devices, slots] = await Promise.all([
+          desktopRepository.listDevices(tx, ctx.tenantId, { includeRevoked: false }),
+          desktopRepository.listSlots(tx, ctx.tenantId, {
+            platform: args.platform,
+            purpose: args.purpose,
+            storeId: scopedStoreId,
+          }),
+        ]);
+        const devMap = new Map(devices.map((d) => [d.id, d.deviceName]));
+        return {
+          slots: slots.map((s) => ({
+            slotId: s.id,
+            deviceId: s.deviceId,
+            deviceName: devMap.get(s.deviceId) ?? '未知设备',
+            storeId: s.storeId,
+            platform: s.platform,
+            accountLabel: s.accountLabel,
+            purpose: s.purpose,
+            health: s.health,
+          })),
+        };
+      });
     },
   };
 
@@ -168,6 +225,6 @@ export function createSysOverviewPack(deps: SysOverviewPackDeps): SystemCapabili
     requiredPermissions: ['workspace.chat'],
     minPlanCode: 'TRIAL',
     usageGuide: '回答企业现状、知识库失败文档、门店概况或积分余额时优先调用 sys_overview_snapshot，严禁编造数据。',
-    tools: [snapshotTool],
+    tools: [snapshotTool, desktopListSlotsTool],
   };
 }

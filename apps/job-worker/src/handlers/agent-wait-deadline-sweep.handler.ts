@@ -1,5 +1,9 @@
 import { expireHandoff, type LeadExpiryHandler } from '@lingshu/core-domains/agent-ops';
-import { buildManualReconcileA2uiCard, deliverChildOutcomeInTx } from '@lingshu/agent-runtime';
+import {
+  buildManualReconcileA2uiCard,
+  deliverChildOutcomeInTx,
+  downgradeHandsEntryToReconcileInTx,
+} from '@lingshu/agent-runtime';
 import type { CreditService } from '@lingshu/core-domains/credit';
 import {
   agentEventRepository,
@@ -74,88 +78,6 @@ async function releaseHoldWithFallbackLog(
       '等待超时后事务外释放积分预冻结失败，已交由 985 CREDIT_HOLD_EXPIRY 周期任务兜底回收',
     );
   }
-}
-
-/** CANCELLING 30s 取消核实超时降级为 NEEDS_RECONCILE（保留 Hold，推 manual_reconcile 核实卡并置 Turn=WAITING） */
-async function downgradeHandsEntryToReconcileInTx(
-  tx: TenantTx,
-  tenantId: TenantId,
-  turnId: AgentTurnId,
-  entry: AgentLedgerEntryRow,
-  now: Date,
-): Promise<{ readonly sessionId: SessionId; readonly lastSeq: number } | null> {
-  const turn = await agentTurnRepository.findByIdForUpdate(tx, tenantId, turnId);
-  if (!turn || turn.status !== 'CANCELLING') return null;
-
-  const lockedEntry = await agentLedgerRepository.findByIdForUpdate(tx, tenantId, entry.id as AgentLedgerEntryId);
-  if (!lockedEntry || (lockedEntry.status !== 'WAITING' && lockedEntry.status !== 'DISPATCHED')) return null;
-
-  const entryId = lockedEntry.id as AgentLedgerEntryId;
-  const sessionId = lockedEntry.sessionId as SessionId;
-  const threadId = lockedEntry.threadId as AgentThreadId;
-  const deadlineAt = new Date(now.getTime() + WAIT_DEFAULT_DEADLINE_MS.MANUAL_RECONCILE);
-  const toolDisplayName = formatAgentToolStepLabel(lockedEntry.toolName ?? '');
-  const personalOnly = lockedEntry.evidenceRefsJson?.['personalOnly'] === true;
-
-  const card = buildManualReconcileA2uiCard({
-    entryId,
-    turnId,
-    toolDisplayName,
-    summary: `取消「${toolDisplayName}」时 30 秒内未收到执行端回执，请核实外部结果后选择处理方式`,
-    deadlineAtIso: deadlineAt.toISOString(),
-    personalOnly,
-  });
-
-  await agentLedgerRepository.applyMutation(tx, tenantId, {
-    entryId,
-    status: 'NEEDS_RECONCILE',
-    waitKind: 'MANUAL_RECONCILE',
-    signalKey: SignalKeys.reconcile(entryId),
-    deadlineAt,
-    resultJson: { reason: 'CANCEL_VERIFY_TIMEOUT_30S', personalOnly },
-    now,
-  });
-
-  await agentTurnRepository.markWaitingForReconcile(tx, tenantId, turnId, now);
-
-  const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
-    sessionId,
-    threadId,
-    turnId,
-    runId: null,
-    events: [
-      {
-        eventType: 'plugin:lingshu/reconcile-required',
-        payloadJson: {
-          executionId: entryId,
-          toolCallId: lockedEntry.toolCallId,
-          toolName: lockedEntry.toolName,
-          billingHoldId: lockedEntry.billingHoldId,
-          reason: 'CANCEL_VERIFY_TIMEOUT_30S',
-          a2uiCard: card,
-        },
-        ignorable: true,
-      },
-      {
-        eventType: 'a2ui/surface',
-        payloadJson: { message: card, entryId, turnId },
-        ignorable: false,
-      },
-      {
-        eventType: 'turn/state_changed',
-        payloadJson: {
-          turnId,
-          threadId,
-          status: 'WAITING',
-          waitKind: 'MANUAL_RECONCILE',
-          deadlineAt: deadlineAt.toISOString(),
-        },
-        ignorable: true,
-      },
-    ],
-  });
-  const lastSeq = seqs[seqs.length - 1];
-  return lastSeq !== undefined ? { sessionId, lastSeq } : null;
 }
 
 /** 等人工类（HITL / OAuth / ManualReconcile）先短事务锁行抢占终态（消除 TOCTOU 误释 Hold，零 LLM 调用） */
@@ -390,7 +312,9 @@ async function handleSingleOverdueEntry(
       entry.recoveryPolicy === 'VERIFY_BEFORE_RETRY' || entry.recoveryPolicy === 'MANUAL_RECONCILE';
     if (isHighRisk) {
       const downgraded = await withTenantTransaction(deps.db, tenantId, (tx) =>
-        downgradeHandsEntryToReconcileInTx(tx, tenantId, turnId, entry, now),
+        downgradeHandsEntryToReconcileInTx(tx, tenantId, turnId, entry.id as AgentLedgerEntryId, now, {
+          reason: 'CANCEL_VERIFY_TIMEOUT_30S',
+        }),
       );
       if (downgraded) {
         await deps.redis
@@ -469,12 +393,19 @@ async function handleSingleOverdueEntry(
 
   // 分支 3：等系统/异步类（ASYNC_TOOL_HANDS / SUBAGENT）
   if ((entry.waitKind === 'ASYNC_TOOL_HANDS' || entry.waitKind === 'SUBAGENT') && entry.signalKey) {
+    const isDesktopOfflineQueued = entry.evidenceRefsJson?.['desktopOfflineQueued'] === true;
     const asyncOutcome = await withTenantTransaction(deps.db, tenantId, async (tx) => {
       const res = await agentSignalRepository.signalTurn(tx, tenantId, {
         signalKey: entry.signalKey!,
         idempotencyKey: `deadline_timeout:${entry.id}`,
         targetStatus: 'FAILED',
-        resultJson: { ok: false, errorCode: 'WAIT_TIMEOUT', message: '异步任务等待超时' },
+        resultJson: isDesktopOfflineQueued
+          ? {
+              ok: false,
+              errorCode: 'DESKTOP_OFFLINE_EXPIRED_24H',
+              message: '桌面端超过 24 小时未上线，离线待领任务已自动作废',
+            }
+          : { ok: false, errorCode: 'WAIT_TIMEOUT', message: '异步任务等待超时' },
         now,
       });
       // DR-03：父 DELEGATION(SUBAGENT) 15m 超期 -> 同事务级联取消仍在途子 Turn，杜绝孤儿子任务继续烧 Token

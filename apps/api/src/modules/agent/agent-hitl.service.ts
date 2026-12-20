@@ -753,7 +753,9 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                       ? 'kb_chunk_edit_confirm'
                       : approval.actionType === 'media.generate_video'
                         ? 'media_generation'
-                        : 'hitl_approval';
+                        : approval.actionType === 'desktop.zhihu_article'
+                          ? 'desktop_execution'
+                          : 'hitl_approval';
               const decidedAtIso = updated.decidedAt ? updated.decidedAt.toISOString() : new Date().toISOString();
               // 945：L2 视频确认卡审批通过/拒绝后同步下发 mediaPatch，保证前端 SSE 原地收敛不卡死
               const mediaPatch =
@@ -762,6 +764,15 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                     ? { status: 'CANCELLED', chargedPoints: 0, resolvedAt: decidedAtIso }
                     : updated.status === 'APPROVED' || updated.status === 'APPROVED_WITH_EDITS'
                       ? { status: 'GENERATING' }
+                      : undefined
+                  : undefined;
+              // 935：L2 知乎发布确认卡审批通过/拒绝后同步下发 desktopPatch
+              const desktopPatch =
+                resolvedCardKind === 'desktop_execution'
+                  ? updated.status === 'REJECTED'
+                    ? { lifecycle: 'CANCELLED' as const, errorMessage: '已拒绝执行' }
+                    : updated.status === 'APPROVED' || updated.status === 'APPROVED_WITH_EDITS'
+                      ? { lifecycle: 'RUNNING' as const, stepLabel: '审批已通过，正在派发本地桌面端' }
                       : undefined
                   : undefined;
               const eventsToAppend: Array<{
@@ -783,6 +794,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
                       editDiff: (updated.editDiff as HitlEditDiff | null) ?? null,
                     },
                     ...(mediaPatch ? { mediaPatch } : {}),
+                    ...(desktopPatch ? { desktopPatch } : {}),
                   },
                   ignorable: true,
                 },

@@ -65,6 +65,8 @@ export interface CoreToolDefinition {
 export interface ToolExecuteContext {
   readonly turnId?: AgentTurnId;
   readonly executionId?: AgentLedgerEntryId;
+  /** true 表示 946 无人值守主动巡检或后台无头 Turn，工具可据此区分实时工作台与离线入队 */
+  readonly isHeadless?: boolean;
   readonly approvedHitlContext?: {
     readonly approvalId: string;
     readonly decidedBy: string;

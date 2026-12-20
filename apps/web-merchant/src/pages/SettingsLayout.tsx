@@ -48,7 +48,7 @@ export function SettingsLayout() {
           </NavLink>
         ))}
       </nav>
-      {current ? <SettingsPageTitle title={current.label} description={current.description} /> : null}
+      {current && current.id !== 'desktop' ? <SettingsPageTitle title={current.label} description={current.description} /> : null}
       <Outlet />
     </PageContainer>
   );

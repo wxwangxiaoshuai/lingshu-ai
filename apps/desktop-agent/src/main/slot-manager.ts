@@ -1,0 +1,400 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { BrowserContext, Page } from 'playwright-core';
+import { chromium } from 'playwright-core';
+import type { DesktopDriverRegistry } from '../drivers/registry.js';
+import { DEFAULT_MAX_EVIDENCE_BYTES } from '../drivers/screenshot-compressor.js';
+import type { DesktopBrowserPageLike, ScreenshotCompressor } from '../drivers/types.js';
+
+export interface ActiveExecutionState {
+  readonly executionId: string;
+  readonly slotId: string;
+  readonly actionCode: string;
+  readonly taskTitle: string;
+  status: 'RUNNING' | 'NEED_HUMAN';
+  stepLabel: string;
+  humanHint?: string;
+  readonly controller: AbortController;
+}
+
+export interface SlotManagerDeps {
+  readonly profilesRootDir: string;
+  readonly apiBaseUrl: string;
+  readonly getAuthHeader: () => string | null;
+  readonly registry: DesktopDriverRegistry;
+  readonly compressScreenshot: ScreenshotCompressor;
+  readonly onProgress: (payload: {
+    readonly executionId: string;
+    readonly stage: 'RUNNING' | 'NEED_HUMAN';
+    readonly stepLabel: string;
+    readonly humanReason?: string;
+    readonly slotId?: string;
+  }) => void;
+  readonly onResult: (payload: {
+    readonly executionId: string;
+    readonly status: 'COMPLETED' | 'FAILED';
+    readonly output?: string;
+    readonly errorCode?: string;
+    readonly evidenceRefs?: Record<string, unknown>;
+  }) => void;
+  readonly onStateChanged?: () => void;
+  readonly onSlotHealthDetected?: (slotId: string, health: 'READY' | 'LOGIN_EXPIRED') => void;
+}
+
+const PLATFORM_START_URLS: Record<string, string> = {
+  zhihu: 'https://www.zhihu.com/signin',
+  xiaohongshu: 'https://creator.xiaohongshu.com/login',
+  douyin: 'https://creator.douyin.com',
+  wechat_mp: 'https://mp.weixin.qq.com',
+  generic: 'https://example.com',
+};
+
+const PLATFORM_HOME_URLS: Record<string, string> = {
+  zhihu: 'https://www.zhihu.com',
+  xiaohongshu: 'https://creator.xiaohongshu.com',
+  douyin: 'https://creator.douyin.com',
+  wechat_mp: 'https://mp.weixin.qq.com',
+  generic: 'https://example.com',
+};
+
+/** 仅在本机检测平台登录态 Cookie 是否存在（布尔判定，绝不读取/上传任何 Cookie 原值） */
+async function detectPlatformLoggedIn(ctx: BrowserContext, platform: string): Promise<boolean> {
+  if (platform === 'generic') return true;
+  try {
+    const cookies = await ctx.cookies();
+    const names = new Set(cookies.map((c) => c.name));
+    if (platform === 'zhihu') {
+      return names.has('z_c0');
+    }
+    if (platform === 'xiaohongshu') {
+      return names.has('web_session') || names.has('a1');
+    }
+    if (platform === 'douyin') {
+      return names.has('sessionid') || names.has('sessionid_ss');
+    }
+    if (platform === 'wechat_mp') {
+      return names.has('slave_sid') || names.has('bizuin');
+    }
+    return cookies.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function adaptPlaywrightPage(page: Page): DesktopBrowserPageLike {
+  return {
+    goto: (url, opts) => page.goto(url, opts),
+    waitForLoadState: (state) => page.waitForLoadState(state),
+    waitForURL: (matcher, opts) => page.waitForURL(matcher, opts),
+    title: () => page.title(),
+    url: () => page.url(),
+    evaluate: (fn) => page.evaluate(fn),
+    screenshot: (opts) => page.screenshot(opts),
+    close: () => page.close(),
+    fill: (selector, value) => page.fill(selector, value),
+    click: (selector) => page.click(selector),
+    setInputFiles: (selector, files) => page.setInputFiles(selector, files),
+    locatorCount: (selector) => page.locator(selector).count(),
+    content: () => page.content(),
+  };
+}
+
+/**
+ * 本地指纹浏览器槽位管理器：
+ * - 每个 slotId 对应独立 userDataDir，凭据/Cookie 严格留存本机；
+ * - 进程内单槽位互斥队列 + AbortController 即时中止 + 人工接管等待器；
+ * - 内置 993 存证上传闭环（presign -> PUT COS -> confirm）。
+ */
+export function createDesktopSlotManager(deps: SlotManagerDeps) {
+  const slotLocks = new Map<string, Promise<void>>();
+  const loginContexts = new Map<string, BrowserContext>();
+  const activeExecutions = new Map<string, ActiveExecutionState>();
+  const takeoverWaiters = new Map<string, (decision: 'RESUMED' | 'ABORTED' | 'TIMEOUT') => void>();
+
+  async function launchSlotContext(slotId: string, headless: boolean): Promise<BrowserContext> {
+    const userDataDir = path.join(deps.profilesRootDir, slotId);
+    await fs.mkdir(userDataDir, { recursive: true });
+    for (const channel of ['chrome', 'msedge', undefined] as const) {
+      try {
+        return await chromium.launchPersistentContext(userDataDir, {
+          headless,
+          ...(channel ? { channel } : {}),
+          viewport: { width: 1280, height: 800 },
+        });
+      } catch {
+        // 依次降级定位本机 Chrome -> Edge -> Playwright Chromium
+      }
+    }
+    throw new Error('DESKTOP_BROWSER_LAUNCH_FAILED');
+  }
+
+  async function uploadEvidence(executionId: string, label: string, pngBuffer: Buffer) {
+    const authHeader = deps.getAuthHeader();
+    if (!authHeader) throw new Error('DESKTOP_UNAUTHENTICATED');
+    const compressed = await deps.compressScreenshot(pngBuffer, DEFAULT_MAX_EVIDENCE_BYTES);
+    const ext = compressed.mimeType === 'image/png' ? 'png' : 'jpg';
+    const fileName = `${label}_${Date.now()}.${ext}`;
+
+    const presignRes = await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/evidence/presign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+      body: JSON.stringify({
+        executionId,
+        fileName,
+        mimeType: compressed.mimeType,
+        declaredSizeBytes: compressed.buffer.byteLength,
+        idempotencyKey: `${label}:${Date.now()}`,
+      }),
+    });
+    if (!presignRes.ok) throw new Error(`EVIDENCE_PRESIGN_FAILED_${presignRes.status}`);
+    const presignBody = (await presignRes.json()) as {
+      data?: { fileId: string; uploadUrl?: string; headers?: Record<string, string> };
+    };
+    const fileId = presignBody.data?.fileId;
+    if (!fileId) throw new Error('EVIDENCE_PRESIGN_MISSING_FILE_ID');
+
+    if (presignBody.data?.uploadUrl) {
+      const putRes = await fetch(presignBody.data.uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': compressed.mimeType,
+          ...(presignBody.data.headers ?? {}),
+        },
+        body: new Uint8Array(compressed.buffer),
+      });
+      if (!putRes.ok) throw new Error(`EVIDENCE_UPLOAD_PUT_FAILED_${putRes.status}`);
+    }
+
+    const confirmRes = await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/evidence/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+      body: JSON.stringify({ executionId, fileId }),
+    });
+    if (!confirmRes.ok) throw new Error(`EVIDENCE_CONFIRM_FAILED_${confirmRes.status}`);
+
+    return { fileId, mimeType: compressed.mimeType, bytes: compressed.buffer.byteLength };
+  }
+
+  return {
+    listActiveExecutions(): ReadonlyArray<{
+      readonly executionId: string;
+      readonly slotId: string;
+      readonly actionCode: string;
+      readonly taskTitle: string;
+      readonly status: 'RUNNING' | 'NEED_HUMAN';
+      readonly stepLabel: string;
+      readonly humanHint?: string;
+    }> {
+      return [...activeExecutions.values()].map((e) => ({
+        executionId: e.executionId,
+        slotId: e.slotId,
+        actionCode: e.actionCode,
+        taskTitle: e.taskTitle,
+        status: e.status,
+        stepLabel: e.stepLabel,
+        humanHint: e.humanHint,
+      }));
+    },
+
+    getExecutionStatus(executionId: string): 'RUNNING' | 'NOT_FOUND' {
+      return activeExecutions.has(executionId) ? 'RUNNING' : 'NOT_FOUND';
+    },
+
+    /** 商家主动打开某槽位窗口进行首次登录或续期，复用意图窗口并实时检测登录态回写 READY */
+    async openSlotForLogin(slotId: string, platform = 'zhihu'): Promise<void> {
+      const existingCtx = loginContexts.get(slotId);
+      if (existingCtx) {
+        const pages = existingCtx.pages();
+        const existingPage = pages[0] ?? (await existingCtx.newPage());
+        await existingPage.bringToFront().catch(() => {});
+        const loggedIn = await detectPlatformLoggedIn(existingCtx, platform);
+        const targetUrl = loggedIn
+          ? (PLATFORM_HOME_URLS[platform] ?? 'https://www.zhihu.com')
+          : (PLATFORM_START_URLS[platform] ?? 'https://www.zhihu.com/signin');
+        if (!existingPage.url() || existingPage.url() === 'about:blank') {
+          await existingPage.goto(targetUrl, { waitUntil: 'commit', timeout: 60_000 }).catch(() => {});
+        }
+        return;
+      }
+
+      const ctx = await launchSlotContext(slotId, false);
+      loginContexts.set(slotId, ctx);
+
+      const alreadyLoggedIn = await detectPlatformLoggedIn(ctx, platform);
+      const targetUrl = alreadyLoggedIn
+        ? (PLATFORM_HOME_URLS[platform] ?? 'https://www.zhihu.com')
+        : (PLATFORM_START_URLS[platform] ?? 'https://www.zhihu.com/signin');
+
+      const page = ctx.pages()[0] ?? (await ctx.newPage());
+      await page.bringToFront().catch(() => {});
+      try {
+        await page.goto(targetUrl, { waitUntil: 'commit', timeout: 60_000 });
+      } catch {
+        // 首次启动窗口偶发首标签页卡 about:blank 时，新开标签页重试导航
+        const retryPage = await ctx.newPage();
+        await retryPage.goto(targetUrl, { waitUntil: 'commit', timeout: 60_000 }).catch(() => {});
+      }
+
+      let lastHealth: 'READY' | 'LOGIN_EXPIRED' | null = null;
+      const checkOnce = async () => {
+        const loggedIn = await detectPlatformLoggedIn(ctx, platform);
+        const nextHealth = loggedIn ? 'READY' : 'LOGIN_EXPIRED';
+        if (nextHealth !== lastHealth) {
+          lastHealth = nextHealth;
+          deps.onSlotHealthDetected?.(slotId, nextHealth);
+        }
+      };
+
+      await checkOnce();
+      const pollTimer = setInterval(() => {
+        void checkOnce();
+      }, 2_000);
+
+      ctx.on('close', () => {
+        clearInterval(pollTimer);
+        loginContexts.delete(slotId);
+      });
+    },
+
+    /** 提交端侧任务：同槽位进程内严格串行，支持即时 ack 与异步执行回传 */
+    acceptDispatch(input: {
+      readonly executionId: string;
+      readonly idempotencyKey: string;
+      readonly slotId: string;
+      readonly actionCode: string;
+      readonly taskTitle: string;
+      readonly args: Record<string, unknown>;
+    }): { readonly accepted: boolean; readonly errorCode?: string; readonly errorMessage?: string } {
+      const driver = deps.registry.get(input.actionCode);
+      if (!driver) {
+        return { accepted: false, errorCode: 'DESKTOP_DRIVER_NOT_FOUND', errorMessage: `未注册动作驱动：${input.actionCode}` };
+      }
+      if (slotLocks.has(input.slotId)) {
+        return { accepted: false, errorCode: 'DESKTOP_SLOT_BUSY', errorMessage: '本机该账号槽位正在执行其他任务' };
+      }
+
+      const controller = new AbortController();
+      const state: ActiveExecutionState = {
+        executionId: input.executionId,
+        slotId: input.slotId,
+        actionCode: input.actionCode,
+        taskTitle: input.taskTitle,
+        status: 'RUNNING',
+        stepLabel: '正在启动本地浏览器槽位',
+        controller,
+      };
+      activeExecutions.set(input.executionId, state);
+      deps.onStateChanged?.();
+
+      const runPromise = (async () => {
+        let context: BrowserContext | undefined;
+        try {
+          context = await launchSlotContext(input.slotId, false);
+          const rawPage = await context.newPage();
+          const page = adaptPlaywrightPage(rawPage);
+
+          const out = await driver.execute(
+            {
+              executionId: input.executionId,
+              idempotencyKey: input.idempotencyKey,
+              slotId: input.slotId,
+              signal: controller.signal,
+              page,
+              async reportProgress(stage: 'RUNNING' | 'NEED_HUMAN', stepLabel: string) {
+                state.status = stage;
+                state.stepLabel = stepLabel;
+                deps.onProgress({ executionId: input.executionId, stage, stepLabel, slotId: input.slotId });
+                deps.onStateChanged?.();
+              },
+              async requestHumanTakeover(reason: 'LOGIN_EXPIRED' | 'CAPTCHA_REQUIRED' | 'SMS_REQUIRED', hint: string) {
+                state.status = 'NEED_HUMAN';
+                state.stepLabel = '等待本机人工验证';
+                state.humanHint = hint;
+                deps.onProgress({
+                  executionId: input.executionId,
+                  stage: 'NEED_HUMAN',
+                  stepLabel: state.stepLabel,
+                  humanReason: reason,
+                  slotId: input.slotId,
+                });
+                deps.onStateChanged?.();
+                return new Promise<'RESUMED' | 'ABORTED' | 'TIMEOUT'>((resolve) => {
+                  const timer = setTimeout(() => {
+                    takeoverWaiters.delete(input.executionId);
+                    resolve('TIMEOUT');
+                  }, 10 * 60_000);
+                  takeoverWaiters.set(input.executionId, (decision) => {
+                    clearTimeout(timer);
+                    takeoverWaiters.delete(input.executionId);
+                    if (decision === 'RESUMED') {
+                      state.status = 'RUNNING';
+                      state.humanHint = undefined;
+                      deps.onProgress({
+                        executionId: input.executionId,
+                        stage: 'RUNNING',
+                        stepLabel: '人工验证已完成，恢复执行',
+                        slotId: input.slotId,
+                      });
+                    }
+                    deps.onStateChanged?.();
+                    resolve(decision);
+                  });
+                });
+              },
+              async captureAndUploadEvidence(label: string) {
+                const png = await rawPage.screenshot({ fullPage: true, type: 'png' });
+                return uploadEvidence(input.executionId, label, png);
+              },
+            },
+            input.args,
+          );
+
+          deps.onResult({
+            executionId: input.executionId,
+            status: 'COMPLETED',
+            output: JSON.stringify({ summary: out.summary, data: out.data }),
+            evidenceRefs: {
+              fileIds: out.evidenceFileIds,
+              evidenceFileId: out.evidenceFileIds[0],
+            },
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '本机执行异常';
+          deps.onResult({
+            executionId: input.executionId,
+            status: 'FAILED',
+            output: msg,
+            errorCode: msg.startsWith('DESKTOP_') || msg.startsWith('WEB_PROBE_') ? msg : 'DESKTOP_EXECUTION_FAILED',
+          });
+        } finally {
+          takeoverWaiters.delete(input.executionId);
+          activeExecutions.delete(input.executionId);
+          slotLocks.delete(input.slotId);
+          if (context) await context.close().catch(() => {});
+          deps.onStateChanged?.();
+        }
+      })();
+
+      slotLocks.set(input.slotId, runPromise);
+      return { accepted: true };
+    },
+
+    cancelExecution(executionId: string): boolean {
+      const exec = activeExecutions.get(executionId);
+      if (!exec) return false;
+      const waiter = takeoverWaiters.get(executionId);
+      if (waiter) waiter('ABORTED');
+      exec.controller.abort();
+      return true;
+    },
+
+    resolveHumanTakeover(executionId: string, decision: 'RESUMED' | 'ABORTED'): boolean {
+      const waiter = takeoverWaiters.get(executionId);
+      if (!waiter) return false;
+      waiter(decision);
+      return true;
+    },
+  };
+}
+
+export type DesktopSlotManager = ReturnType<typeof createDesktopSlotManager>;

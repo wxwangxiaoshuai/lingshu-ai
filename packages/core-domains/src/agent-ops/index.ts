@@ -3,6 +3,8 @@ export * from './agent-skill.service.js';
 export * from './agent-memory.service.js';
 export * from './agent-dossier-ops.service.js';
 export * from './desktop-status.port.js';
+export * from './desktop-status.adapter.js';
+export * from './desktop-hands-store.adapter.js';
 export * from './proactive-schedule.domain.js';
 export * from './proactive-routine.policy.js';
 export * from './proactive-routine.service.js';

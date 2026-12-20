@@ -1,6 +1,10 @@
 import { createRedisAgentCoordinator } from '@lingshu/agent-runtime';
 import {
-  createNotConnectedDesktopStatusPort,
+  runDesktopOfflineQueueSweeper,
+  runDesktopRunningTimeoutSweeper,
+} from './handlers/desktop-sweeper.handler.js';
+import {
+  createRedisDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
   createProactiveBriefAggregator,
   createProactiveCreditQueryAdapter,
@@ -499,7 +503,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     db: dbPool.db,
     creditQueryPort,
   });
-  const proactiveDesktopPort = createNotConnectedDesktopStatusPort();
+  const proactiveDesktopPort = createRedisDesktopStatusPort({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+  });
   const proactiveRoutineService = createProactiveRoutineService({
     db: dbPool.db,
     creditQueryPort: proactiveCreditQueryAdapter,
@@ -673,6 +680,14 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE, proactiveProbeHandler],
     [MAINTENANCE_JOB_NAMES.PROACTIVE_MORNING_FLUSH, proactiveMorningFlushHandler],
     [MAINTENANCE_JOB_NAMES.LEAD_SLA_FOLLOWUP_SWEEP, leadSlaSweepHandler],
+    [
+      MAINTENANCE_JOB_NAMES.DESKTOP_OFFLINE_QUEUE_SWEEP,
+      async () => runDesktopOfflineQueueSweeper({ db: dbPool.db, redis: redisGeneral.client, lock, logger }),
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.DESKTOP_RUNNING_TIMEOUT_SWEEP,
+      async () => runDesktopRunningTimeoutSweeper({ db: dbPool.db, redis: redisGeneral.client, lock, logger }),
+    ],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([

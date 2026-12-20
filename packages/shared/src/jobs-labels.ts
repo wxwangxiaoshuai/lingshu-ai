@@ -54,6 +54,8 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'proactive.threshold-probe': '0 积分主动托管阈值巡检',
   'proactive.morning-flush': '夜间静默异常晨间二次核验合并',
   'lead.sla-followup-sweep': '0 积分线索防漏单与预约到期巡检',
+  'desktop.offline-queue-sweep': '桌面端离线待领超期清理',
+  'desktop.running-timeout-sweep': '桌面端执行超时与人工接管巡检',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {

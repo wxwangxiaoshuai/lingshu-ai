@@ -8,7 +8,7 @@ import {
   type StorageAccessLevel,
 } from '@lingshu/shared';
 
-export type FileSceneUploadMode = 'CLIENT_PRESIGN' | 'SERVER_ONLY';
+export type FileSceneUploadMode = 'CLIENT_PRESIGN' | 'SERVER_ONLY' | 'DEVICE_PRESIGN';
 
 export interface FileScenePolicy {
   readonly bizDomain: string;
@@ -96,5 +96,14 @@ export function registerAgentFileScenePolicies(registry: FileScenePolicyRegistry
     accessLevel: 'PRIVATE',
     uploadMode: 'CLIENT_PRESIGN',
     requiredPermissions: ['workspace.chat'],
+  });
+  registry.register({
+    bizDomain: 'desktop',
+    bizScene: 'desktop_evidence',
+    allowedMimeTypes: ['image/png', 'image/jpeg'],
+    maxSizeBytes: 10 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'DEVICE_PRESIGN',
+    readPermission: 'workspace.chat',
   });
 }

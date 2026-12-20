@@ -1,0 +1,266 @@
+import { downgradeHandsEntryToReconcileInTx } from '@lingshu/agent-runtime';
+import {
+  agentSignalRepository,
+  desktopRepository,
+  withPlatformAdminTransaction,
+  withTenantTransaction,
+  type DesktopSweeperCandidate,
+  type LingShuDb,
+} from '@lingshu/db';
+import type { DistributedLockPort } from '@lingshu/redis';
+import {
+  RedisKeys,
+  SignalKeys,
+  type AgentLedgerEntryId,
+  type AgentTurnId,
+  type Logger,
+  type SessionId,
+  type TenantId,
+} from '@lingshu/shared';
+
+const MAX_BATCHES_PER_TICK = 5;
+const BATCH_SIZE = 100;
+const OFFLINE_SWEEPER_LOCK_RESOURCE = 'desktop_offline_queue_sweeper';
+const RUNNING_SWEEPER_LOCK_RESOURCE = 'desktop_running_timeout_sweeper';
+
+export interface DesktopSweeperRedisClient {
+  publish(channel: string, message: string): Promise<number>;
+}
+
+function groupByTenant(items: readonly DesktopSweeperCandidate[]): Map<TenantId, DesktopSweeperCandidate[]> {
+  const map = new Map<TenantId, DesktopSweeperCandidate[]>();
+  for (const item of items) {
+    const tid = item.tenantId as TenantId;
+    const list = map.get(tid) ?? [];
+    list.push(item);
+    map.set(tid, list);
+  }
+  return map;
+}
+
+async function runWithOptionalLock<T>(
+  lock: DistributedLockPort | undefined,
+  resource: string,
+  ttlMs: number,
+  fallback: T,
+  fn: () => Promise<T>,
+): Promise<T> {
+  if (!lock) return fn();
+  const handle = await lock.acquire({
+    target: { scope: 'system', resource },
+    ttlMs,
+  });
+  if (!handle) return fallback;
+  try {
+    return await fn();
+  } finally {
+    await handle.release().catch(() => {});
+  }
+}
+
+/**
+ * 守护任务 1（每 5 分钟）：扫描离线待领超过 24h 的任务 -> EXPIRED + signalTurn(FAILED) + 管家播报
+ * （绝不触 ManualReconcile；支持分布式锁、稳定 (ts, id) 游标与按租户异常隔离）
+ */
+export async function runDesktopOfflineQueueSweeper(deps: {
+  readonly db: LingShuDb;
+  readonly redis: DesktopSweeperRedisClient;
+  readonly lock?: DistributedLockPort;
+  readonly logger?: Logger;
+  readonly pushBriefNotification?: (
+    tenantId: TenantId,
+    payload: { readonly code: string; readonly taskTitle: string },
+  ) => Promise<void>;
+  readonly now?: Date;
+}): Promise<{ readonly expiredCount: number }> {
+  return runWithOptionalLock(deps.lock, OFFLINE_SWEEPER_LOCK_RESOURCE, 60_000, { expiredCount: 0 }, async () => {
+    const now = deps.now ?? new Date();
+    let expiredCount = 0;
+    let cursor: { readonly ts: Date; readonly id: string } | undefined;
+
+    for (let round = 0; round < MAX_BATCHES_PER_TICK; round++) {
+      const expiredBatch = await withPlatformAdminTransaction(deps.db, (tx) =>
+        desktopRepository.listExpiredOfflineExecutionsPlatform(tx, now, BATCH_SIZE, cursor),
+      );
+      if (expiredBatch.length === 0) break;
+      const lastItem = expiredBatch[expiredBatch.length - 1]!;
+      cursor = { ts: lastItem.cursorTs, id: lastItem.id };
+
+      const byTenant = groupByTenant(expiredBatch);
+      for (const [tenantId, items] of byTenant) {
+        const wakes: AgentTurnId[] = [];
+        const expiredForBrief: DesktopSweeperCandidate[] = [];
+
+        try {
+          await withTenantTransaction(deps.db, tenantId, async (tx) => {
+            for (const item of items) {
+              const updated = await desktopRepository.markOfflineExpiredIfStillQueued(tx, tenantId, item.id, now);
+              if (!updated) continue;
+              expiredForBrief.push(item);
+              expiredCount += 1;
+
+              if (updated.ledgerEntryId) {
+                const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
+                  signalKey: SignalKeys.exec(updated.ledgerEntryId as AgentLedgerEntryId),
+                  idempotencyKey: `desktop_expired:${updated.id}`,
+                  targetStatus: 'FAILED',
+                  resultJson: {
+                    ok: false,
+                    errorCode: 'DESKTOP_OFFLINE_EXPIRED_24H',
+                    output: '桌面端超过 24 小时未上线，离线待领任务已自动作废，未向目标平台发送任何操作',
+                  },
+                  now,
+                });
+                if (sig.shouldPublishWake && sig.turnId) wakes.push(sig.turnId);
+              }
+            }
+          });
+        } catch (err) {
+          deps.logger?.error({ err, tenantId, itemCount: items.length }, '桌面端离线队列过期清扫单租户事务失败，已隔离跳过');
+          continue;
+        }
+
+        if (wakes.length > 0) {
+          const pubRes = await Promise.allSettled(
+            wakes.map((turnId) => deps.redis.publish(RedisKeys.agentTurnWakeChannel(), turnId)),
+          );
+          const failed = pubRes.filter((r) => r.status === 'rejected').length;
+          if (failed > 0) {
+            deps.logger?.warn({ tenantId, failed }, '离线过期清扫发布 Turn 唤醒部分失败');
+          }
+        }
+        if (deps.pushBriefNotification && expiredForBrief.length > 0) {
+          const notifyRes = await Promise.allSettled(
+            expiredForBrief.map((item) =>
+              deps.pushBriefNotification!(tenantId, {
+                code: 'DESKTOP_OFFLINE_EXPIRED',
+                taskTitle: item.taskTitle,
+              }),
+            ),
+          );
+          const failed = notifyRes.filter((r) => r.status === 'rejected').length;
+          if (failed > 0) {
+            deps.logger?.warn({ tenantId, failed }, '离线过期清扫推送管家播报部分失败');
+          }
+        }
+      }
+
+      if (expiredBatch.length < BATCH_SIZE) break;
+    }
+
+    return { expiredCount };
+  });
+}
+
+/**
+ * 守护任务 2（每 1 分钟）：
+ * - NEED_HUMAN 超 10m -> FAILED + signalTurn(FAILED)（释放唯一部分索引）；
+ * - RUNNING 超 15m 或滞留 DISPATCHING 超 30s -> RECONCILE_REQUIRED + 同事务调用 downgradeHandsEntryToReconcileInTx。
+ */
+export async function runDesktopRunningTimeoutSweeper(deps: {
+  readonly db: LingShuDb;
+  readonly redis: DesktopSweeperRedisClient;
+  readonly lock?: DistributedLockPort;
+  readonly logger?: Logger;
+  readonly now?: Date;
+}): Promise<{ readonly failedCount: number; readonly reconciledCount: number }> {
+  return runWithOptionalLock(
+    deps.lock,
+    RUNNING_SWEEPER_LOCK_RESOURCE,
+    50_000,
+    { failedCount: 0, reconciledCount: 0 },
+    async () => {
+      const now = deps.now ?? new Date();
+      let failedCount = 0;
+      let reconciledCount = 0;
+      let cursor: { readonly ts: Date; readonly id: string } | undefined;
+
+      for (let round = 0; round < MAX_BATCHES_PER_TICK; round++) {
+        const timedOutBatch = await withPlatformAdminTransaction(deps.db, (tx) =>
+          desktopRepository.listTimedOutActiveExecutionsPlatform(tx, now, BATCH_SIZE, cursor),
+        );
+        if (timedOutBatch.length === 0) break;
+        const lastItem = timedOutBatch[timedOutBatch.length - 1]!;
+        cursor = { ts: lastItem.cursorTs, id: lastItem.id };
+
+        const byTenant = groupByTenant(timedOutBatch);
+        for (const [tenantId, items] of byTenant) {
+          const wakes: AgentTurnId[] = [];
+          const committedSessions: Array<{ sessionId: SessionId; lastSeq: number }> = [];
+
+          try {
+            await withTenantTransaction(deps.db, tenantId, async (tx) => {
+              for (const item of items) {
+                if (item.status === 'NEED_HUMAN') {
+                  const failed = await desktopRepository.markHumanTakeoverTimeout(tx, tenantId, item.id, now);
+                  if (!failed) continue;
+                  failedCount += 1;
+                  if (failed.ledgerEntryId) {
+                    const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
+                      signalKey: SignalKeys.exec(failed.ledgerEntryId as AgentLedgerEntryId),
+                      idempotencyKey: `desktop_human_timeout:${failed.id}`,
+                      targetStatus: 'FAILED',
+                      resultJson: {
+                        ok: false,
+                        errorCode: 'DESKTOP_HUMAN_TAKEOVER_TIMEOUT',
+                        output: '本机人工验证超时，任务已安全终止',
+                      },
+                      now,
+                    });
+                    if (sig.shouldPublishWake && sig.turnId) wakes.push(sig.turnId);
+                  }
+                } else {
+                  const reconciled = await desktopRepository.markActiveReconcileRequired(tx, tenantId, item.id, now);
+                  if (!reconciled) continue;
+                  reconciledCount += 1;
+                  if (reconciled.turnId && reconciled.ledgerEntryId) {
+                    const downgraded = await downgradeHandsEntryToReconcileInTx(
+                      tx,
+                      tenantId,
+                      reconciled.turnId as AgentTurnId,
+                      reconciled.ledgerEntryId as AgentLedgerEntryId,
+                      now,
+                      {
+                        reason: 'DESKTOP_EXECUTION_TIMEOUT_15M',
+                        summary: '已下发至桌面端执行后失联超时，请核对目标平台是否已发布后再选择处理方式',
+                      },
+                    );
+                    if (downgraded) committedSessions.push(downgraded);
+                  }
+                }
+              }
+            });
+          } catch (err) {
+            deps.logger?.error({ err, tenantId, itemCount: items.length }, '桌面端在线超时清扫单租户事务失败，已隔离跳过');
+            continue;
+          }
+
+          if (committedSessions.length > 0) {
+            const pubRes = await Promise.allSettled(
+              committedSessions.map((s) =>
+                deps.redis.publish(RedisKeys.agentSessionCommittedChannel(tenantId, s.sessionId), String(s.lastSeq)),
+              ),
+            );
+            const failed = pubRes.filter((r) => r.status === 'rejected').length;
+            if (failed > 0) {
+              deps.logger?.warn({ tenantId, failed }, '在线超时清扫发布会话提交事件部分失败');
+            }
+          }
+          if (wakes.length > 0) {
+            const pubRes = await Promise.allSettled(
+              wakes.map((turnId) => deps.redis.publish(RedisKeys.agentTurnWakeChannel(), turnId)),
+            );
+            const failed = pubRes.filter((r) => r.status === 'rejected').length;
+            if (failed > 0) {
+              deps.logger?.warn({ tenantId, failed }, '在线超时清扫发布 Turn 唤醒部分失败');
+            }
+          }
+        }
+
+        if (timedOutBatch.length < BATCH_SIZE) break;
+      }
+
+      return { failedCount, reconciledCount };
+    },
+  );
+}

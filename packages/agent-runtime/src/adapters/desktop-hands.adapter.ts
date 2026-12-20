@@ -1,4 +1,4 @@
-import { AppError } from '@lingshu/shared';
+import { AppError, type ErrorCode } from '@lingshu/shared';
 import type { DesktopHandsGatewayPort, HandsDispatchPort } from '../ports/hands-dispatch.port.js';
 
 /**
@@ -19,7 +19,7 @@ export function createDesktopHandsAdapter(gateway: DesktopHandsGatewayPort): Han
       });
       if (!ack.accepted) {
         throw AppError.of({
-          code: 'AGENT_TOOL_CIRCUIT_OPEN',
+          code: (ack.errorCode as ErrorCode | undefined) ?? 'DESKTOP_REJECTED',
           httpStatus: 503,
           message: ack.errorMessage ?? '桌面执行端暂不可用或拒绝受理该指令',
           retryable: true,

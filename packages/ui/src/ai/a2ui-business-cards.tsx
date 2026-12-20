@@ -4,6 +4,7 @@ import {
   type BusinessProfileUpdateCardProps,
   type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
+  type DesktopExecutionCardProps,
   type HandoffReceiptCardProps,
   type HitlApprovalResolvedState,
   type HitlEditableField,
@@ -34,6 +35,7 @@ import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-r
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { DeepLinkNavCard } from './deep-link-nav-card.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
+import { DesktopExecutionCard } from './desktop-execution-card.js';
 import { HandoffReceiptCard } from './handoff-receipt-card.js';
 import { LeadHandoffCard } from './lead-handoff-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
@@ -570,6 +572,22 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
       return (
         <MediaGenerationCard
+          {...p}
+          canDecide={effectiveCanDecide}
+          readonlyMode={readonlyMode}
+        />
+      );
+    },
+  });
+
+  // 23. desktop_execution：桌面端执行与知乎发布确认单卡（935）
+  registerA2UIBusinessCard('desktop_execution', {
+    allowedActionKinds: ['HITL_DECISION', 'DIRECT_API', 'INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as DesktopExecutionCardProps;
+      const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
+      return (
+        <DesktopExecutionCard
           {...p}
           canDecide={effectiveCanDecide}
           readonlyMode={readonlyMode}

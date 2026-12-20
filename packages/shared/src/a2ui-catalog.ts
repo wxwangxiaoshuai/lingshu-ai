@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentLedgerEntryIdSchema, AgentTurnIdSchema } from './ids.js';
+import { AgentLedgerEntryIdSchema, AgentTurnIdSchema, FileIdSchema } from './ids.js';
 import {
   HitlApprovalResolvedStateSchema,
   HitlEditableFieldSchema,
@@ -14,6 +14,7 @@ import {
   RoutineConfigConfirmPropsSchema,
 } from './proactive-routine.js';
 import {
+  isSafeExternalHttpUrl,
   MediaGenerationCardPropsSchema,
   WebSourcesCardPropsSchema,
 } from './open-execution.js';
@@ -76,6 +77,7 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'proactive_brief',
   'web_sources',
   'media_generation',
+  'desktop_execution',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -411,6 +413,43 @@ export const LeadHandoffCardPropsSchema = z
   .strict();
 export type LeadHandoffCardProps = z.infer<typeof LeadHandoffCardPropsSchema>;
 
+/** 桌面端执行与知乎发布确认单卡 Props Schema（935） */
+export const DesktopExecutionCardPropsSchema = z
+  .object({
+    executionId: z.string().min(1).optional(),
+    approvalId: z.string().min(1).optional(),
+    lifecycle: z.enum([
+      'AWAITING_CONFIRM',
+      'QUEUED_OFFLINE',
+      'RUNNING',
+      'NEED_HUMAN',
+      'COMPLETED',
+      'FAILED',
+      'CANCELLED',
+    ]),
+    actionCode: z.enum(['web.probe', 'zhihu.article']),
+    publishMode: z.enum(['DRAFT', 'PUBLISH']).optional(),
+    taskTitle: z.string().min(1).max(160),
+    deviceName: z.string().min(1).max(80),
+    slotLabel: z.string().min(1).max(80),
+    storeName: z.string().min(1).max(80).optional(),
+    compliancePassed: z.boolean().optional(),
+    stepLabel: z.string().max(120).optional(),
+    summary: z.string().max(1000).optional(),
+    evidenceFileId: FileIdSchema.optional(),
+    externalUrl: z
+      .string()
+      .refine((v) => isSafeExternalHttpUrl(v), { message: '仅允许安全的 http/https 外链' })
+      .optional(),
+    offlineBlocked: z.boolean().optional(),
+    canDecide: z.boolean().optional(),
+    cannotDecideReason: z.string().max(160).optional(),
+    resolvedState: HitlApprovalResolvedStateSchema.optional(),
+    errorMessage: z.string().max(300).optional(),
+  })
+  .strict();
+export type DesktopExecutionCardProps = z.infer<typeof DesktopExecutionCardPropsSchema>;
+
 /** lingshu.business 15 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
@@ -481,6 +520,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   proactive_brief: ProactiveBriefPropsSchema,
   web_sources: WebSourcesCardPropsSchema,
   media_generation: MediaGenerationCardPropsSchema,
+  desktop_execution: DesktopExecutionCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

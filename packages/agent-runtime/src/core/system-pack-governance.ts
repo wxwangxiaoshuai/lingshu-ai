@@ -516,6 +516,37 @@ export const SYS_LEAD_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   },
 ];
 
+export const DESKTOP_ZHIHU_ARTICLE_ARGS_SCHEMA = z.object({
+  slotId: z.string().trim().min(1, '请选择目标知乎账号槽位'),
+  mode: z.enum(['DRAFT', 'PUBLISH']).default('DRAFT'),
+  title: z.string().trim().min(1, '文章标题不能为空').max(120, '文章标题不能超过 120 字'),
+  bodyMarkdown: z.string().trim().min(1, '文章正文不能为空').max(30_000, '文章正文不能超过 30000 字'),
+  imageFileIds: z.array(z.string().startsWith('file_')).max(9).optional(),
+});
+
+export const OPEN_DESKTOP_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'desktop_zhihu_article',
+    description: '通过商家本地桌面执行端将合规图文保存至知乎草稿箱或直接发布',
+    parameters: DESKTOP_ZHIHU_ARTICLE_ARGS_SCHEMA,
+    requiredPermission: 'content.publish',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'desktop.zhihu_article',
+    isHardRedline: false,
+    isWriteExternal: true,
+    complianceChannel: 'GENERAL',
+    extractComplianceText: (args) => {
+      const title = typeof args.title === 'string' ? args.title : '';
+      const body = typeof args.bodyMarkdown === 'string' ? args.bodyMarkdown : '';
+      return `${title}\n${body}`.trim();
+    },
+    editableFieldDefs: [
+      { key: 'title', label: '文章标题', maxLength: 120 },
+      { key: 'bodyMarkdown', label: '文章正文', multiline: true, maxLength: 30_000 },
+    ],
+  },
+];
+
 const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_KB_GOVERNANCE_SPECS,
   ...SYS_STORE_TEAM_GOVERNANCE_SPECS,
@@ -524,6 +555,7 @@ const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_MEMORY_GOVERNANCE_SPECS,
   ...SYS_ROUTINE_GOVERNANCE_SPECS,
   ...SYS_LEAD_GOVERNANCE_SPECS,
+  ...OPEN_DESKTOP_GOVERNANCE_SPECS,
 ];
 
 /** 将全部系统能力包共享声明式治理契约注册到目标注册表（api 与 agent-worker 共同调用） */

@@ -8,7 +8,7 @@ import {
 } from './desktop-stage.js';
 
 describe('DesktopFleetHero / DesktopDeviceList', () => {
-  it('渲染舰队英雄区与设备槽位条，并触发查看槽位', () => {
+  it('渲染舰队英雄区与设备槽位条，并触发查看详情', () => {
     const onInspect = vi.fn();
     render(
       <>
@@ -33,7 +33,7 @@ describe('DesktopFleetHero / DesktopDeviceList', () => {
     expect(screen.getByText(/2 台在线/)).toBeTruthy();
     expect(screen.getByText('前台工作站')).toBeTruthy();
     expect(screen.getByLabelText('配对码 482 619')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '查看槽位' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     expect(onInspect).toHaveBeenCalledOnce();
   });
 
