@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 搜索获客 · 全流程评审 · 第三版</title>
+<link rel="stylesheet" href="fonts/harmonyos-sans-sc.css"><link rel="stylesheet" href="system.css"><link rel="stylesheet" href="theme.css"></head>
+<body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo1" viewBox="0 0 48 48">
+  <g><defs><linearGradient id="_colorR_1_-plane0" x2="25%" y2="100%"><stop stop-color="#38bdf8"></stop><stop offset="1" stop-color="#53e5ff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane1" x2="25%" y2="100%"><stop stop-color="#249bff"></stop><stop offset="1" stop-color="#1a66ff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane2" x2="25%" y2="100%"><stop stop-color="#1a66ff"></stop><stop offset="1" stop-color="#249bff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane3" x2="25%" y2="100%"><stop stop-color="#003dbd"></stop><stop offset="1" stop-color="#1a66ff"></stop></linearGradient>
+  </defs><path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#_colorR_1_-plane0)"></path><path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#_colorR_1_-plane1)"></path><path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#_colorR_1_-plane2)"></path><path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#_colorR_1_-plane3)"></path><path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#fff" stroke-width="0.8" style="filter:drop-shadow(0 0 2px #00cfff) drop-shadow(0 0 4px #1a66ff80)"></path></g></symbol></svg>
+<style>
+article{padding:28px clamp(16px,3vw,48px)}.wrap{max-width:1120px;margin:auto}.narrow{max-width:740px;margin:24px auto}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:30px 0;border-block:1px solid var(--line);padding:24px 0;gap:20px}
+.num{font-size:28px;font-weight:600;letter-spacing:-1px}.blue{color:var(--action)}.green{color:var(--green)}.amber{color:var(--amber)}
+.line{display:grid;grid-template-columns:minmax(0,1fr) 20% 15% 100px;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid var(--line)}
+.line>:last-child{text-align:right;justify-self:end}.line:has(>div:last-child:empty){grid-template-columns:minmax(0,1fr) 20% 15% 0}.muted{color:var(--muted)}.line:first-child{color:var(--muted);font-size:12px;padding:6px 0 12px}
+.mark{display:inline-grid;place-items:center;background:var(--selected);color:var(--action);width:34px;height:34px;border-radius:10px;font-size:16px;font-weight:600}
+.track{background:var(--wash);height:5px;border-radius:6px;margin-top:6px}.track i{display:block;height:100%;background:var(--signal);border-radius:6px}
+dialog{width:460px;padding:24px}dialog::backdrop{background:#10284252}label{display:block;margin:14px 0}input,textarea{display:block;width:100%;margin-top:6px}
+.card{padding:22px;margin:18px 0}.notice{background:#fff6e6;color:var(--amber);padding:12px;border-radius:8px;margin:14px 0}
+.empty{text-align:center;padding:72px 0}.empty h2{margin:16px 0 6px}.state{margin:16px 0 0;display:flex;flex-wrap:wrap;gap:8px}.state button{font-size:12px;height:28px}.state [aria-pressed=true]{background:var(--selected);border-color:transparent;color:var(--action)}
+aside{min-width:0}nav a{gap:12px}.public{display:grid;grid-template-columns:1.4fr 1fr;gap:38px;align-items:start}.public .card{margin:0}.public p,.card p{font-size:13px;line-height:1.85}
+@media(max-width:960px){.metrics{grid-template-columns:1fr 1fr}.public{display:block}.public .card{margin-top:22px}.line,.line:has(>div:last-child:empty){grid-template-columns:1fr auto;gap:6px}.line:first-child,.line>div:last-child:empty{display:none}.line>:nth-child(3){font-size:12px;color:var(--muted)}.narrow{margin:12px auto}article{padding:18px 14px}.card{padding:14px}nav{padding-bottom:6px}}
+body.shop{display:block;background:white}.shop aside,.shop header,.shop .state{display:none}.shop main,.shop article{padding:0;margin:0;box-shadow:none}.shop .wrap{max-width:1280px;margin:auto;padding:0 5%}.shop .narrow{max-width:none;margin:0}
+.studio{display:flex;align-items:center;gap:12px;height:88px}.studio b{font:700 22px "Songti SC",serif;letter-spacing:3px}.studio small{display:block;font:10px Georgia;letter-spacing:2px}.studio button{border:none}.studio .primary,.hero button{padding:0 22px;height:40px}
+.hero{background:url(geo-family.png) center 43%/cover;border-radius:16px;height:clamp(390px,36vw,510px);color:white;display:flex;align-items:center;padding:6%;position:relative}
+.hero h1{font:600 clamp(36px,4vw,61px)/1.32 "Songti SC",serif;letter-spacing:2px;margin:22px 0}.hero button{color:var(--ink);margin-top:32px;border:0}.hero span{letter-spacing:3px;font-size:12px}.hero em{position:absolute;right:26px;bottom:18px;font:italic 15px Georgia}
+.visit{display:grid;grid-template-columns:1fr 1fr;gap:9%;padding:48px 1%}.visit h2{font-size:21px;margin:9px 0 18px}.visit small{letter-spacing:2px;font:12px Georgia;color:var(--action)}.visit details{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:15px 0;margin:0}.visit summary{list-style:none;font-size:15px}.visit summary:after{content:'+';float:right;color:var(--action)}.visit details[open] summary:after{content:'−'}.visit p{font-size:14px}.visit .row{gap:14px;font-size:14px;margin:16px 0}.visit svg,nav svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}.visit svg{color:var(--action)}
+.reviewbar{border-top:1px solid var(--line);padding:20px 0;color:var(--muted)}.reviewbar button{font-size:12px}
+.metrics>div:first-child{position:relative}.metrics .num{margin:6px 0;font-size:32px}.metrics .track{max-width:145px}.line .mark{background:none;color:var(--muted);font:14px Georgia;width:22px}.line:hover:not(:first-child){background:var(--wash)}.narrow .card{padding:28px}.card section{margin-top:14px;padding-top:14px}.card .num{font-size:23px}.card .row b{font-size:17px}.state{justify-content:flex-end}.state button{border:0}.line .link.danger{color:var(--red)}
+@media(max-width:740px){.studio{height:72px;gap:8px}.studio b{font-size:18px}.studio .link{display:none}.studio .push{margin-left:auto}.studio .primary{padding:0 13px;height:36px}.hero{height:510px;background-position:82% center;align-items:end;padding:25px;box-shadow:inset 0 -210px 110px -80px #091206cc}.hero h1{font-size:32px;margin:10px 0}.hero h1 br{display:block}.hero button,.hero em{display:none}.visit{display:block;padding:28px 0}.visit>div+div{margin-top:28px}.narrow .card{padding:16px}.shop .wrap{padding:0 4%}}
+</style>
+<link rel="stylesheet" href="geo-review.css">
+<link rel="stylesheet" href="geo-v3/visual.css"><aside><strong><svg width="30" height="30"><use href="#logo1"/></svg>灵枢 AI</strong><nav></nav></aside>
+<main><header>全流程评审 · 第三版　/　<span id="crumb"></span><small>交互样稿　·　示例数据，不执行真实操作</small></header><article></article></main>
+<dialog></dialog>
+<div id="toast934" role="status"></div><script src="geo-v3/base.js"></script><script src="geo-v3/store.js"></script><script src="geo-v3/search.js"></script><script src="geo-v3/content.js"></script><script src="geo-v3/platform.js"></script><script src="geo-v3/app.js"></script></body></html>

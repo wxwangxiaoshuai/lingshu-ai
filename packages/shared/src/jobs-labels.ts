@@ -56,6 +56,9 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'lead.sla-followup-sweep': '0 积分线索防漏单与预约到期巡检',
   'desktop.offline-queue-sweep': '桌面端离线待领超期清理',
   'desktop.running-timeout-sweep': '桌面端执行超时与人工接管巡检',
+  'geo.lifecycle-sweep': 'GEO 降级宽限与到期收敛巡检',
+  'geo.source-graph-rebuild': 'GEO 平台脱敏信源权重图谱每日重算',
+  'geo.crawler-stats-flush': 'GEO 30 天滑动窗口爬虫抓取统计汇总',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
@@ -64,6 +67,9 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'kb.reindex': '知识库向量重建',
   'kb.cleanup-deleted': '知识库已删文档清理',
   'proactive.routine-execute': '主动托管周期任务异步执行',
+  'geo.lifecycle-reconcile': 'GEO 订阅变更生命周期对账',
+  'geo.anchor-freshness-check': 'GEO 托管名片页活页保鲜检查',
+  'geo.desktop-exec-settled': 'GEO 桌面端终态回执结算与接力',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

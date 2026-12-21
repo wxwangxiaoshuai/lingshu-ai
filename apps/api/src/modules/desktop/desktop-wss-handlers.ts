@@ -11,6 +11,7 @@ import {
   type TenantTx,
 } from '@lingshu/db';
 import {
+  isGeoDesktopActionCode,
   RedisKeys,
   SignalKeys,
   type AgentLedgerEntryId,
@@ -35,6 +36,22 @@ const RUNNING_TIMEOUT_MS = 15 * 60_000;
 const HUMAN_TIMEOUT_MS = 10 * 60_000;
 const LEDGER_BUFFER_MS = 2 * 60_000;
 
+export interface GeoDesktopSettledEnqueuePayload {
+  readonly tenantId: TenantId;
+  readonly desktopExecutionId?: string;
+  readonly probeResultId?: string;
+  readonly terminalClass:
+    | 'SUCCEEDED'
+    | 'FAILED_NOT_DISPATCHED'
+    | 'EXPIRED'
+    | 'CANCELLED'
+    | 'FAILED_AFTER_DISPATCH'
+    | 'RECONCILE_REQUIRED';
+  readonly evidence?: Record<string, unknown>;
+  readonly publishedUrl?: string | null;
+  readonly draftSaved?: boolean;
+}
+
 export interface WssHandlersDeps {
   readonly db: LingShuDb;
   readonly redis: DesktopRedisClient;
@@ -45,6 +62,20 @@ export interface WssHandlersDeps {
     deviceId: DesktopDeviceId,
     payload: Record<string, unknown>,
   ) => Promise<{ readonly accepted: boolean; readonly errorCode?: string; readonly errorMessage?: string }>;
+  /** Feature 934：GEO 探针或寄生发布到达终态时幂等入队 geo.desktop-exec-settled */
+  readonly enqueueGeoDesktopSettled?: (payload: GeoDesktopSettledEnqueuePayload) => Promise<void>;
+  /** Feature 934：NEED_HUMAN 阶段实时签发 120s 二维码预签名 URL */
+  readonly signVerifyMediaUrl?: (cosKey: string, ttlSec: number) => Promise<string | null>;
+}
+
+function tryParseJsonObject(raw: string | undefined): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 function extractEvidenceFileIds(refs: Record<string, unknown> | undefined): FileId[] {
@@ -106,6 +137,16 @@ export async function handleHandsProgress(
   payload: HandsWsProgressPayload,
 ): Promise<void> {
   const now = new Date();
+  // 事件流只写有效期，由有权限的用户按需请求短效链接。
+  const expectedPrefix = `tenants/${tenantId}/desktop/verify/${payload.executionId}/`;
+  const verifiedMedia =
+    payload.stage === 'NEED_HUMAN' &&
+    payload.humanVerifyMedia &&
+    payload.humanVerifyMedia.cosKey.startsWith(expectedPrefix) &&
+    Date.parse(payload.humanVerifyMedia.expiresAtIso) > now.getTime() &&
+    Date.parse(payload.humanVerifyMedia.expiresAtIso) <= now.getTime() + HUMAN_TIMEOUT_MS
+      ? payload.humanVerifyMedia
+      : undefined;
   const committed = await withTenantTransaction(deps.db, tenantId, async (tx) => {
     if (payload.stage === 'NEED_HUMAN') {
       const humanDeadlineAt = new Date(now.getTime() + HUMAN_TIMEOUT_MS);
@@ -116,13 +157,16 @@ export async function handleHandsProgress(
         payload.executionId,
         humanDeadlineAt,
         now,
+        verifiedMedia,
       );
       if (!updated) return null;
+      // 原地刷新不续期原 humanDeadlineAt，waitDeadline 以实际落库的 humanDeadlineAt 为准
+      const effectiveHumanDeadline = updated.humanDeadlineAt ?? humanDeadlineAt;
       await agentLedgerRepository.updateWaitDeadlineIfWaiting(
         tx,
         tenantId,
         payload.executionId as AgentLedgerEntryId,
-        new Date(humanDeadlineAt.getTime() + LEDGER_BUFFER_MS),
+        new Date(effectiveHumanDeadline.getTime() + LEDGER_BUFFER_MS),
         { now },
       );
       if (payload.slotId) {
@@ -133,6 +177,7 @@ export async function handleHandsProgress(
         executionId: payload.executionId,
         stepLabel: payload.stepLabel,
         errorMessage: payload.humanReason,
+        ...(verifiedMedia ? { humanVerifyExpiresAt: verifiedMedia.expiresAtIso } : {}),
       });
     }
 
@@ -293,14 +338,47 @@ export async function handleHandsResult(
       errorMessage: terminalStatus === 'FAILED' ? payload.output : undefined,
     });
 
+    const envelope=tryParseJsonObject(payload.output);
+    const parsedOut=envelope?.data&&typeof envelope.data==='object'?envelope.data as Record<string,unknown>:envelope;
+    const geoSettledPayload: GeoDesktopSettledEnqueuePayload | null = isGeoDesktopActionCode(exec.actionCode)
+      ? {
+          tenantId,
+          desktopExecutionId: payload.executionId,
+          probeResultId:
+            typeof exec.argsJson?.['probeResultId'] === 'string'
+              ? (exec.argsJson['probeResultId'] as string)
+              : undefined,
+          terminalClass: terminalStatus === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED_AFTER_DISPATCH',
+          evidence:parsedOut?{answerSummary:parsedOut.answerSummary,citedDomains:parsedOut.citedDomains,citedUrlsJson:parsedOut.citedUrls,
+           screenshotCosKey:firstVerifiedFileId?'file:'+firstVerifiedFileId:null}:undefined,
+          publishedUrl:
+            typeof parsedOut?.['publishedUrl'] === 'string'
+              ? (parsedOut['publishedUrl'] as string)
+              : typeof parsedOut?.articleUrl==='string'?parsedOut.articleUrl: typeof verifiedEvidenceRefs?.['publishedUrl'] === 'string'
+                ? (verifiedEvidenceRefs['publishedUrl'] as string)
+                : null,
+          draftSaved: parsedOut?.['draftSaved'] === true,
+        }
+      : null;
+
     return {
       wakeTurnId: sig.shouldPublishWake ? sig.turnId : null,
       committed,
       shouldPullNext: true,
+      geoSettledPayload,
     };
   });
 
   if (!txResult) return;
+
+  if (txResult.geoSettledPayload && deps.enqueueGeoDesktopSettled) {
+    await deps.enqueueGeoDesktopSettled(txResult.geoSettledPayload).catch((err) => {
+      deps.logger.warn(
+        { err, tenantId, executionId: payload.executionId },
+        '935 终态出口入队 geo.desktop-exec-settled 失败',
+      );
+    });
+  }
 
   if (txResult.committed) {
     await deps.redis
@@ -331,22 +409,25 @@ export async function dispatchNextQueuedForDevice(
   deviceId: DesktopDeviceId,
 ): Promise<number> {
   const now = new Date();
-  const { promoted, wakes } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+  const { promoted, wakes, cancelledGeoItems } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
     const device = await desktopRepository.findDeviceById(tx, tenantId, deviceId);
     if (!device || device.status !== 'ACTIVE' || device.paused) {
-      return { promoted: [], wakes: [] as AgentTurnId[] };
+      return { promoted: [], wakes: [] as AgentTurnId[], cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[] };
     }
     const [queued, slots] = await Promise.all([
       desktopRepository.listUnexpiredQueuedForDevice(tx, tenantId, deviceId, now, 20),
       desktopRepository.listSlots(tx, tenantId, { deviceId }),
     ]);
-    if (queued.length === 0) return { promoted: [], wakes: [] as AgentTurnId[] };
+    if (queued.length === 0) {
+      return { promoted: [], wakes: [] as AgentTurnId[], cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[] };
+    }
 
     const readySlotIds = new Set(slots.filter((s) => s.health === 'READY').map((s) => s.id));
     const storeActiveCache = new Map<string, boolean>();
     const promotedList: typeof queued = [];
     const seenSlots = new Set<string>();
     const wakeList: AgentTurnId[] = [];
+    const cancelledGeo: GeoDesktopSettledEnqueuePayload[] = [];
 
     for (const item of queued) {
       // 复核目标门店仍 ACTIVE；冻结/删除则置 CANCELLED 并立即唤醒 962 Turn
@@ -376,6 +457,17 @@ export async function dispatchNextQueuedForDevice(
             });
             if (sig.shouldPublishWake && sig.turnId) wakeList.push(sig.turnId);
           }
+          if (cancelled && isGeoDesktopActionCode(item.actionCode)) {
+            cancelledGeo.push({
+              tenantId,
+              desktopExecutionId: item.ledgerEntryId ?? item.id,
+              probeResultId:
+                typeof item.argsJson?.['probeResultId'] === 'string'
+                  ? (item.argsJson['probeResultId'] as string)
+                  : undefined,
+              terminalClass: 'CANCELLED',
+            });
+          }
           continue;
         }
       }
@@ -395,8 +487,12 @@ export async function dispatchNextQueuedForDevice(
         promotedList.push(item);
       }
     }
-    return { promoted: promotedList, wakes: wakeList };
+    return { promoted: promotedList, wakes: wakeList, cancelledGeoItems: cancelledGeo };
   });
+
+  if (cancelledGeoItems.length > 0 && deps.enqueueGeoDesktopSettled) {
+    await Promise.allSettled(cancelledGeoItems.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+  }
 
   if (wakes.length > 0) {
     await Promise.allSettled(wakes.map((t) => deps.redis.publish(RedisKeys.agentTurnWakeChannel(), t)));

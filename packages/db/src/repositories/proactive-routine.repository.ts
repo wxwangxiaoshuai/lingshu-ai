@@ -369,6 +369,29 @@ export const proactiveRoutineRepository = {
     );
   },
 
+  /** 套餐降级/到期时批量暂停该租户所有活跃的 GEO_PERIODIC_PROBE 主动托管任务 */
+  async pauseActiveGeoPeriodicRoutines(
+    tx: TenantTx,
+    tenantId: TenantId,
+    reason = 'PLAN_DOWNGRADED',
+  ): Promise<number> {
+    const scope = createTenantScope(tx, tenantId);
+    const updated = await scope
+      .update(
+        proactiveRoutines,
+        {
+          status: 'PAUSED_PERMISSION_REVOKED',
+          statusReason: reason,
+          updatedAt: new Date(),
+        },
+        eq(proactiveRoutines.routineType, 'GEO_PERIODIC_PROBE'),
+        eq(proactiveRoutines.status, 'ACTIVE'),
+        isNull(proactiveRoutines.deletedAt),
+      )
+      .returning({ id: proactiveRoutines.id });
+    return updated.length;
+  },
+
   async listActiveByOwner(
     tx: TenantTx,
     tenantId: TenantId,

@@ -195,12 +195,29 @@ export interface HandsWsCancelPayload {
   readonly reason?: string;
 }
 
+/** NEED_HUMAN 阶段短效验证二维码介质契约（严禁存预签名 URL，仅存租户隔离 cosKey） */
+export const HumanVerifyMediaSchema = z
+  .object({
+    kind: z.literal('QR_CODE_IMAGE'),
+    cosKey: z.string().min(10).max(256),
+    expiresAtIso: z.string().datetime(),
+    refreshable: z.boolean(),
+  })
+  .strict();
+export type HumanVerifyMediaPayload = z.infer<typeof HumanVerifyMediaSchema>;
+
+export interface HandsWsRefreshVerifyMediaPayload {
+  readonly executionId: AgentLedgerEntryId;
+  readonly requestedAtIso: string;
+}
+
 export interface HandsWsProgressPayload {
   readonly executionId: AgentLedgerEntryId;
   readonly stage: 'RUNNING' | 'NEED_HUMAN';
   readonly stepLabel: string;
   readonly humanReason?: string;
   readonly slotId?: string;
+  readonly humanVerifyMedia?: HumanVerifyMediaPayload;
 }
 
 export interface DesktopSlotReportItem {
@@ -236,6 +253,7 @@ export interface HandsWsMessagePayloads {
   readonly 'hands.result': HandsWsResultPayload;
   readonly 'hands.query': HandsWsQueryPayload;
   readonly 'hands.cancel': HandsWsCancelPayload;
+  readonly 'hands.refresh_verify_media': HandsWsRefreshVerifyMediaPayload;
   readonly 'slot.report': DesktopSlotReportPayload;
   readonly 'slot.sync': DesktopSlotSyncPayload;
   readonly 'device.revoked': DesktopDeviceRevokedPayload;
@@ -416,6 +434,9 @@ export interface DesktopExecutionCardPatch {
   readonly evidenceFileId?: FileId;
   readonly externalUrl?: string;
   readonly errorMessage?: string;
+  /** NEED_HUMAN 阶段实时签发的短效（120s）二维码图片预签名 URL（严禁持久化） */
+  readonly humanVerifyQrUrl?: string;
+  readonly humanVerifyExpiresAt?: string;
 }
 
 /** card/state_updated 卡片类型联合 */
@@ -431,7 +452,10 @@ export type CardStateEventKind =
   | 'business_profile_update'
   | 'media_generation'
   | 'lead_handoff'
-  | 'desktop_execution';
+  | 'desktop_execution'
+  | 'geo_diagnosis_card'
+  | 'geo_anchor_sync_card'
+  | 'geo_publish_approval_card';
 
 /** card/state_updated 事实事件与 SSE card.state 帧载荷 */
 export interface CardStateEventPayload {

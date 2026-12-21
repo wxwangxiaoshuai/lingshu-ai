@@ -79,10 +79,23 @@ import {
   complianceRepository,
   createDbPool,
   fileParseCacheRepository,
+  subscriptionRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
 } from '@lingshu/db';
+import {
+  createGeoAnchorService,
+  createGeoBusinessProfileReader,
+  createGeoComplianceAdapter,
+  createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,
+  createGeoDesktopDispatchAdapter,
+  createGeoProbeService,
+  createGeoSyndicateService,
+  type GeoPublicCachePort,
+  type GeoSubscriptionReaderPort,
+} from '@lingshu/core-domains/geo';
+import { createLeadAttributionRuleSyncService } from '@lingshu/core-domains/lead';
 import {
   AgentToolGovernanceRegistry,
   createAgentHandoffService,
@@ -129,6 +142,7 @@ import {
   type ComplianceWordId,
   type HoldId,
   type Logger,
+  RedisKeys,
 } from '@lingshu/shared';
 import type { AgentWorkerEnv } from './config/env.js';
 import { createInFlightRegistry } from './in-flight-registry.js';
@@ -511,6 +525,96 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     handsGateway: desktopHandsGateway,
   });
 
+  // Feature 934：装配 sys_geo 完整依赖（980 合规、积分最前置预检、935 桌面端派发、公开缓存与 944 归因）
+  const geoCreditQueryPort = opts.creditQueryPort ?? createCreditQueryPort(createPgCreditStore(dbHandle.db));
+  const geoSubscriptionReader: GeoSubscriptionReaderPort = {
+    async getTenantSubscriptionSnapshot(tenantId) {
+      const sub = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+        subscriptionRepository.findByTenant(tx, tenantId),
+      );
+      if (!sub) {
+        return { planCode: 'TRIAL' as const, status: 'TRIAL' as const, gracePeriodEnd: null };
+      }
+      return {
+        planCode: sub.planCode as import('@lingshu/shared').PlanCode,
+        status: sub.status as import('@lingshu/shared').SubscriptionStatus,
+        gracePeriodEnd: sub.gracePeriodEnd ?? null,
+      };
+    },
+  };
+  const geoPublicCache: GeoPublicCachePort = {
+    async invalidateAnchorSlug(tenantSlug, storeSlug) {
+      await redisHandle.client.del(
+        RedisKeys.geoSsrPage(tenantSlug, storeSlug),
+        RedisKeys.geoLlmsTxt(tenantSlug, storeSlug),
+      );
+    },
+    async bumpIndexVersion() {
+      return redisHandle.client.incr(RedisKeys.geoIndexVersion());
+    },
+    async recordCrawlerHit(anchorPageId, dayKey) {
+      await redisHandle.client.hincrby(RedisKeys.geoCrawlerHitsDay(dayKey), anchorPageId, 1);
+    },
+  };
+  const geoComplianceCheck = createGeoComplianceAdapter(complianceGuard);
+  const geoCreditPrecheck = createGeoCreditPrecheckAdapter(geoCreditQueryPort);
+  const geoDesktopDispatch = createGeoDesktopDispatchAdapter({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+    handsGateway: desktopHandsGateway,
+  });
+  const geoProfileReader = createGeoBusinessProfileReader(dbHandle.db);
+  const geoPublicBaseUrl = process.env.GEO_PUBLIC_BASE_URL || 'http://localhost:3010';
+  const geoCloudSearch = webSearchProvider
+    ? {
+        async searchPublicAnswers(query: string) {
+          const res = await webSearchProvider.search({ query, limit: 5 });
+          const citedUrls = res.items.map((h) => {
+            let domain = '';
+            try {
+              domain = new URL(h.url).hostname.replace(/^www\./, '');
+            } catch {
+              domain = 'web';
+            }
+            return { title: h.title, url: h.url, domain };
+          });
+          const citedDomains = Array.from(new Set(citedUrls.map((u) => u.domain)));
+          const answerSummary =
+            res.items
+              .slice(0, 3)
+              .map((h) => `${h.title}：${h.snippet}`)
+              .join('\n') || `围绕「${query}」暂未检索到高权重公开结果。`;
+          return { answerSummary, citedDomains, citedUrls };
+        },
+      }
+    : undefined;
+  const geoProbeService = createGeoProbeService({
+    db: dbHandle.db,
+    publicBaseUrl: geoPublicBaseUrl,
+    subscriptionReader: geoSubscriptionReader,
+    creditPrecheck: geoCreditPrecheck,
+    cloudSearch: opts.env.WEB_SEARCH_PROVIDER==='bocha'?geoCloudSearch:undefined,
+    creditDeduct:opts.creditService?createGeoCreditDeductAdapter(opts.creditService):undefined,
+    profileReader: geoProfileReader,
+    desktopDispatch: geoDesktopDispatch,
+    logger,
+  });
+  const geoAnchorService = createGeoAnchorService({
+    db: dbHandle.db,
+    subscriptionReader: geoSubscriptionReader,
+    complianceCheck: geoComplianceCheck,
+    publicCache: geoPublicCache,
+  });
+  const geoSyndicateService = createGeoSyndicateService({
+    db: dbHandle.db,
+    subscriptionReader: geoSubscriptionReader,
+    complianceCheck: geoComplianceCheck,
+    creditPrecheck: geoCreditPrecheck,
+    desktopDispatch: geoDesktopDispatch,
+    leadAttributionQuery: leadAttributionQueryPort,
+    leadAttributionRuleSync: createLeadAttributionRuleSyncService(),
+  });
+
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     db: dbHandle.db,
     creditQueryPort: opts.creditQueryPort,
@@ -540,6 +644,12 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     fileQueryPort,
     desktopDispatcher,
     desktopStatusPort,
+    geoPackDeps: {
+      publicBaseUrl:geoPublicBaseUrl,
+      probeService: geoProbeService,
+      anchorService: geoAnchorService,
+      syndicateService: geoSyndicateService,
+    },
   });
   const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
   const planBoardStore = createDbPlanBoardStore(dbHandle.db);

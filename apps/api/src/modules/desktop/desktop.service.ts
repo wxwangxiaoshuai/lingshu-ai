@@ -22,6 +22,7 @@ import {
   AppError,
   assertPermission,
   IdFactory,
+  isGeoDesktopActionCode,
   RedisKeys,
   SignalKeys,
   type AgentLedgerEntryId,
@@ -167,6 +168,13 @@ export interface DesktopServiceDeps {
   readonly redis: DesktopRedisClient;
   readonly logger: Logger;
   readonly instanceId: string;
+  /** Feature 934：解绑设备清理 GEO 在途/离线任务时幂等入队 geo.desktop-exec-settled */
+  readonly enqueueGeoDesktopSettled?: (payload: {
+    readonly tenantId: TenantId;
+    readonly desktopExecutionId?: string;
+    readonly probeResultId?: string;
+    readonly terminalClass: 'CANCELLED' | 'RECONCILE_REQUIRED';
+  }) => Promise<void>;
 }
 
 function isTenantWideRole(role: TenantContext['role']): boolean {
@@ -281,7 +289,7 @@ export function createDesktopService(deps: DesktopServiceDeps) {
     async assertExecutionOwnedByDevice(
       device: AuthedDesktopDevice,
       executionId: string,
-    ): Promise<{ readonly desktopExecutionId: DesktopExecutionId; readonly uploadedBy: UserId }> {
+    ): Promise<{ readonly actionCode:string;readonly status:string;readonly desktopExecutionId: DesktopExecutionId; readonly uploadedBy: UserId }> {
       const exec = await withTenantTransaction(deps.db, device.tenantId, async (tx) => {
         if (executionId.startsWith('dexec_')) {
           return desktopRepository.findExecutionById(tx, device.tenantId, executionId as DesktopExecutionId);
@@ -300,7 +308,7 @@ export function createDesktopService(deps: DesktopServiceDeps) {
         throw AppError.conflict('当前执行任务已收口，禁止继续上传存证');
       }
       return {
-        desktopExecutionId: exec.id as DesktopExecutionId,
+        actionCode:exec.actionCode,status:exec.status,desktopExecutionId: exec.id as DesktopExecutionId,
         uploadedBy: ((exec.createdByUserId as UserId | null) ?? device.boundByUserId),
       };
     },
@@ -739,7 +747,7 @@ export function createDesktopService(deps: DesktopServiceDeps) {
       const now = new Date();
       const onlineKey = RedisKeys.desktopOnline(ctx.tenantId, deviceId);
 
-      const { cancelledCount, reconcileCount, wakes, committed } = await withTenantTransaction(
+      const { cancelledCount, reconcileCount, wakes, committed, geoSettledItems } = await withTenantTransaction(
         deps.db,
         ctx.tenantId,
         async (tx) => {
@@ -755,8 +763,25 @@ export function createDesktopService(deps: DesktopServiceDeps) {
           );
           const wakeList: string[] = [];
           const committedList: Array<{ sessionId: string; lastSeq: number }> = [];
+          const geoList: Array<{
+            readonly tenantId: TenantId;
+            readonly desktopExecutionId?: string;
+            readonly probeResultId?: string;
+            readonly terminalClass: 'CANCELLED' | 'RECONCILE_REQUIRED';
+          }> = [];
 
           for (const item of cleanup.cancelledOffline) {
+            if (isGeoDesktopActionCode(item.actionCode)) {
+              geoList.push({
+                tenantId: ctx.tenantId,
+                desktopExecutionId: item.ledgerEntryId ?? item.id,
+                probeResultId:
+                  typeof item.argsJson?.['probeResultId'] === 'string'
+                    ? (item.argsJson['probeResultId'] as string)
+                    : undefined,
+                terminalClass: 'CANCELLED',
+              });
+            }
             if (item.ledgerEntryId) {
               const sig = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
                 signalKey: SignalKeys.exec(item.ledgerEntryId as AgentLedgerEntryId),
@@ -769,6 +794,17 @@ export function createDesktopService(deps: DesktopServiceDeps) {
             }
           }
           for (const item of cleanup.inFlightReconcile) {
+            if (isGeoDesktopActionCode(item.actionCode)) {
+              geoList.push({
+                tenantId: ctx.tenantId,
+                desktopExecutionId: item.ledgerEntryId ?? item.id,
+                probeResultId:
+                  typeof item.argsJson?.['probeResultId'] === 'string'
+                    ? (item.argsJson['probeResultId'] as string)
+                    : undefined,
+                terminalClass: 'RECONCILE_REQUIRED',
+              });
+            }
             if (item.turnId && item.ledgerEntryId) {
               const downgraded = await downgradeHandsEntryToReconcileInTx(
                 tx,
@@ -786,9 +822,14 @@ export function createDesktopService(deps: DesktopServiceDeps) {
             reconcileCount: cleanup.inFlightReconcile.length,
             wakes: wakeList,
             committed: committedList,
+            geoSettledItems: geoList,
           };
         },
       );
+
+      if (geoSettledItems.length > 0 && deps.enqueueGeoDesktopSettled) {
+        await Promise.allSettled(geoSettledItems.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+      }
 
       // 事务提交后先写 120s 撤销黑名单，再原子 GET+DEL 读取最新在线路由（防事务期间重连至新实例漏踢）
       await deps.redis.set(RedisKeys.desktopRevoked(ctx.tenantId, deviceId), '1', 'EX', REVOKED_BLACKLIST_TTL_SEC);

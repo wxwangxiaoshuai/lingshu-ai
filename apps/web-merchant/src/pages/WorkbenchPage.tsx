@@ -29,6 +29,8 @@ import { ChevronRight, History, Plus, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { merchantAgentApi } from '../api/agent-api';
+import {GeoPreview} from './growth/GeoAnchor';
+import { geoApi, type GeoAnchorPageItemDto, type GeoProbeEvidenceDto } from '../api/geo-api';
 import { previewUploadedFile } from '../api/file-api';
 import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
@@ -113,6 +115,8 @@ export function WorkbenchPage() {
   const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
   const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
   const [mediaPreviewTarget, setMediaPreviewTarget] = useState<MediaPreviewTarget | null>(null);
+  const [geoEvidence, setGeoEvidence] = useState<GeoProbeEvidenceDto | null>(null);
+  const [geoAnchorPreview, setGeoAnchorPreview] = useState<GeoAnchorPageItemDto | null>(null);
   const mediaUrlCacheRef = useRef<Map<string, { url: string; expiresAtMs: number }>>(new Map());
 
   const resolveMediaUrl = useCallback(async (fileId: FileId): Promise<string> => {
@@ -299,6 +303,23 @@ export function WorkbenchPage() {
             mediaKind: matchedKind,
             promptSummary: matchedPrompt,
           });
+        } else if (req.modalKind === 'geo_probe_evidence') {
+          void geoApi
+            .getProbeEvidence(req.refId)
+            .then((res) => setGeoEvidence(res.data))
+            .catch(() => toast.error('无法加载搜店存证详情'));
+        } else if (req.modalKind === 'geo_anchor_preview') {
+          void geoApi
+            .listAnchorPages()
+            .then((res) => {
+              const found = res.data.find((p) => p.id === req.refId) ?? null;
+              if (!found) {
+                toast.info('暂未找到可预览的托管名片页');
+                return;
+              }
+              setGeoAnchorPreview(found);
+            })
+            .catch(() => toast.error('无法加载名片页预览'));
         }
       },
       resolveMediaUrl,
@@ -677,6 +698,73 @@ export function WorkbenchPage() {
         }}
         onClose={() => setMediaPreviewTarget(null)}
       />
+
+      <Modal
+        open={Boolean(geoEvidence)}
+        onOpenChange={(open) => {
+          if (!open) setGeoEvidence(null);
+        }}
+        title="AI 搜店实测存证"
+        size="lg"
+      >
+        {geoEvidence ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge tone={geoEvidence.brandMentioned ? 'green' : 'orange'}>
+                {geoEvidence.status!=='SUCCEEDED'?'未获得有效结果':geoEvidence.brandMentioned ? '已提及本品牌' : '暂未提及本品牌'}
+              </StatusBadge>
+              {geoEvidence.brandRank ? (
+                <Text size="label" tone="muted" className="tabular-nums">
+                  推荐位次：第 {geoEvidence.brandRank} 位
+                </Text>
+              ) : null}
+            </div>
+            <Text size="body">{geoEvidence.answerSummary || '暂无回答摘要'}</Text>
+            {geoEvidence.citedDomains.length > 0 ? (
+              <Text size="label" tone="muted">
+                主要引用来源：{geoEvidence.citedDomains.join('、')}
+              </Text>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(geoAnchorPreview)}
+        onOpenChange={(open) => {
+          if (!open) setGeoAnchorPreview(null);
+        }}
+        title="平台托管名片页预览"
+        size="lg"
+      >
+        {geoAnchorPreview ? (
+          <div className="flex flex-col gap-3">
+            <Heading level={3} size="section">
+              {String(
+                geoAnchorPreview.publishedSnapshotJson?.['storeName'] ??
+                  geoAnchorPreview.draftSnapshotJson?.['storeName'] ??
+                  geoAnchorPreview.tenantSlug,
+              )}
+            </Heading>
+            <Text size="label" tone="muted" className="break-all">
+              访问路径：/{geoAnchorPreview.tenantSlug}
+              {geoAnchorPreview.storeSlug ? `/${geoAnchorPreview.storeSlug}` : ''}
+            </Text>
+            <Text size="body" tone="muted">
+              {String(
+                geoAnchorPreview.publishedSnapshotJson?.['mainBusiness'] ??
+                  geoAnchorPreview.draftSnapshotJson?.['mainBusiness'] ??
+                  '官方核验品牌与门店事实名片。',
+              )}
+            </Text>
+            <div className="flex justify-end">
+              <GeoPreview page={geoAnchorPreview}/><Button variant="primary" onClick={() => navigate('/growth/geo?tab=anchors')}>
+                前往名片页管理
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       <Modal
         open={Boolean(previewImageUrl)}

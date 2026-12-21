@@ -1,9 +1,10 @@
-import { createRedisAgentCoordinator } from '@lingshu/agent-runtime';
+import { createRedisAgentCoordinator, createRedisDesktopHandsGateway } from '@lingshu/agent-runtime';
 import {
   runDesktopOfflineQueueSweeper,
   runDesktopRunningTimeoutSweeper,
 } from './handlers/desktop-sweeper.handler.js';
 import {
+  createPgDesktopHandsGatewayStore,
   createRedisDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
   createProactiveBriefAggregator,
@@ -79,7 +80,19 @@ import { createAgentColdArchiveJob } from './handlers/agent-cold-archive.handler
 import { createAgentHandsCompletionHandler } from './handlers/agent-hands-completion.handler.js';
 import { createAgentWaitDeadlineSweepJob } from './handlers/agent-wait-deadline-sweep.handler.js';
 import { createLeadSlaSweepHandler } from './handlers/lead-sla-sweep.handler.js';
-import { createLeadHandoffBusService, createLeadSlaSweepService } from '@lingshu/core-domains/lead';
+import { createGeoMaintenanceHandlers } from './handlers/geo/geo-maintenance.handlers.js';
+import { createGeoAsyncHandlers } from './handlers/geo/geo-async.handlers.js';
+import {
+  createGeoCreditPrecheckAdapter,
+  createGeoDesktopDispatchAdapter,
+  createGeoJobEnqueueAdapter,
+  createPgGeoComplianceCheckPort,
+} from '@lingshu/core-domains/geo';
+import {
+  createLeadAttributionQueryService,
+  createLeadHandoffBusService,
+  createLeadSlaSweepService,
+} from '@lingshu/core-domains/lead';
 import { createModelDriftSweepJob } from './handlers/model-drift-sweep.handler.js';
 import { createRecoveryScanJob } from './handlers/recovery-scan.job.js';
 import {
@@ -255,6 +268,21 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     entitlementSync,
     lock,
     logger,
+    onTenantLifecycleChanged: async (tenantId, reason) => {
+      const idempotencyKey = `geo_lifecycle_${tenantId}_${reason}_${Math.floor(Date.now() / 60_000)}`;
+      await queueRegistry.enqueue(
+        JOB_QUEUES.ASYNC_WORKLOAD,
+        ASYNC_WORKLOAD_JOB_NAMES.GEO_LIFECYCLE_RECONCILE,
+        {
+          tenantId,
+          traceId: `geo_life_${tenantId}` as import('@lingshu/shared').TraceId,
+          idempotencyKey,
+          deliveryId: buildFreshDeliveryId(),
+          triggerSource: 'event',
+          payload: { tenantId, reason },
+        },
+      );
+    },
   });
 
   // 注册订阅/加油包履约处理器，保障 order.timeout-sweep 遇渠道已付时自动完成补单履约（P0-1）
@@ -475,6 +503,50 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     lock,
     logger,
   });
+  const geoPublicBaseUrl = process.env.GEO_PUBLIC_BASE_URL || 'http://localhost:3010';
+  const leadAttributionQueryPort = createLeadAttributionQueryService({ db: dbPool.db });
+  const geoComplianceCheck = createPgGeoComplianceCheckPort({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    logger,
+  });
+  const geoCreditPrecheck = createGeoCreditPrecheckAdapter(creditQueryPort);
+  const geoJobEnqueue = createGeoJobEnqueueAdapter(queueRegistry);
+  // Feature 934/935：为 job-worker 装配跨实例桌面端 RPC 网关，打通 3 引擎单槽位接力与 PRO 周期真探针派发
+  const desktopRpcSub = redisGeneral.client.duplicate();
+  const desktopHandsGateway = await createRedisDesktopHandsGateway({
+    callerInstanceId: `job-worker-${process.pid}-${Math.random().toString(36).slice(2, 8)}`,
+    redis: redisGeneral.client,
+    pubSubSubscriber: desktopRpcSub,
+    store: createPgDesktopHandsGatewayStore(dbPool.db),
+    logger,
+  });
+  const geoDesktopDispatch = createGeoDesktopDispatchAdapter({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    handsGateway: desktopHandsGateway,
+  });
+  const geoMaintenanceHandlers = createGeoMaintenanceHandlers({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    lock,
+    logger,
+    publicBaseUrl: geoPublicBaseUrl,
+    complianceCheck: geoComplianceCheck,
+    leadAttributionQuery: leadAttributionQueryPort,
+    desktopDispatch: geoDesktopDispatch,
+    jobEnqueue: geoJobEnqueue,
+  });
+  const geoAsyncHandlers = createGeoAsyncHandlers({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    logger,
+    publicBaseUrl: geoPublicBaseUrl,
+    complianceCheck: geoComplianceCheck,
+    creditPrecheck: geoCreditPrecheck,
+    desktopDispatch: geoDesktopDispatch,
+    jobEnqueue: geoJobEnqueue,
+  });
   const agentWaitDeadlineSweepJob = createAgentWaitDeadlineSweepJob({
     db: dbPool.db,
     redis: redisGeneral.client,
@@ -544,6 +616,26 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         await agentCoordinator.publishTurnWake(turnId as import('@lingshu/shared').AgentTurnId);
       },
     }),
+    geoPeriodicProbeTrigger: async ({ ctx, routine, windowKey }) => {
+      const keywords = await geoAsyncHandlers.probeService.listKeywords(ctx);
+      const activeIds = keywords
+        .filter((k) => k.status === 'ACTIVE')
+        .map((k) => k.id as import('@lingshu/shared').GeoKeywordId);
+      if (activeIds.length === 0) {
+        return { reservedWords: 0, summaryText: '当前暂无活跃意图词，已跳过本次周期真探针' };
+      }
+      const res = await geoAsyncHandlers.probeService.triggerProbe(ctx, {
+        probeMode: 'DESKTOP_REAL',
+        keywordIds: activeIds,
+        idempotencyKey: `routine_geo_probe:${routine.id}:${windowKey}`,
+        triggerSource: 'PROACTIVE_ROUTINE',
+      });
+      return {
+        probeRunId: res.probeRunId,
+        reservedWords: res.reservedWords,
+        summaryText: `已触发 ${res.reservedWords} 个意图词的桌面端三引擎周期真探针`,
+      };
+    },
   });
   const proactiveSweepHandler = createProactiveRoutineSweepHandler({
     db: dbPool.db,
@@ -682,12 +774,41 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [MAINTENANCE_JOB_NAMES.LEAD_SLA_FOLLOWUP_SWEEP, leadSlaSweepHandler],
     [
       MAINTENANCE_JOB_NAMES.DESKTOP_OFFLINE_QUEUE_SWEEP,
-      async () => runDesktopOfflineQueueSweeper({ db: dbPool.db, redis: redisGeneral.client, lock, logger }),
+      async () =>
+        runDesktopOfflineQueueSweeper({
+          db: dbPool.db,
+          redis: redisGeneral.client,
+          lock,
+          logger,
+          enqueueGeoDesktopSettled: (p) =>
+            geoJobEnqueue.enqueueDesktopExecSettled({
+              tenantId: p.tenantId,
+              desktopExecutionId: p.desktopExecutionId,
+              probeResultId: p.probeResultId as import('@lingshu/shared').GeoProbeResultId | undefined,
+              terminalClass: p.terminalClass,
+            }),
+        }),
     ],
     [
       MAINTENANCE_JOB_NAMES.DESKTOP_RUNNING_TIMEOUT_SWEEP,
-      async () => runDesktopRunningTimeoutSweeper({ db: dbPool.db, redis: redisGeneral.client, lock, logger }),
+      async () =>
+        runDesktopRunningTimeoutSweeper({
+          db: dbPool.db,
+          redis: redisGeneral.client,
+          lock,
+          logger,
+          enqueueGeoDesktopSettled: (p) =>
+            geoJobEnqueue.enqueueDesktopExecSettled({
+              tenantId: p.tenantId,
+              desktopExecutionId: p.desktopExecutionId,
+              probeResultId: p.probeResultId as import('@lingshu/shared').GeoProbeResultId | undefined,
+              terminalClass: p.terminalClass,
+            }),
+        }),
     ],
+    [MAINTENANCE_JOB_NAMES.GEO_LIFECYCLE_SWEEP, geoMaintenanceHandlers.lifecycleSweep],
+    [MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD, geoMaintenanceHandlers.sourceGraphRebuild],
+    [MAINTENANCE_JOB_NAMES.GEO_CRAWLER_STATS_FLUSH, geoMaintenanceHandlers.crawlerStatsFlush],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([
@@ -704,6 +825,9 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [ASYNC_WORKLOAD_JOB_NAMES.KB_REINDEX, kbHandlers.reindex],
     [ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, kbHandlers.cleanupDeleted],
     [ASYNC_WORKLOAD_JOB_NAMES.PROACTIVE_ROUTINE_EXECUTE, proactiveExecuteHandler],
+    [ASYNC_WORKLOAD_JOB_NAMES.GEO_LIFECYCLE_RECONCILE, geoAsyncHandlers.lifecycleReconcile],
+    [ASYNC_WORKLOAD_JOB_NAMES.GEO_ANCHOR_FRESHNESS_CHECK, geoAsyncHandlers.anchorFreshnessCheck],
+    [ASYNC_WORKLOAD_JOB_NAMES.GEO_DESKTOP_EXEC_SETTLED, geoAsyncHandlers.desktopExecSettled],
   ]);
   if (opts.asyncWorkloadHandlers) {
     for (const [name, handler] of opts.asyncWorkloadHandlers) {
@@ -786,8 +910,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       if (closed) return;
       shuttingDown = true;
       closed = true;
-      // 严格停机顺序：停拉新任务并等待在途完成 -> 关 Queue -> 关 redisGeneral -> 关 PG
+      // 严格停机顺序：停拉新任务并等待在途完成 -> 关桌面 RPC 网关 -> 关 Queue -> 关 redisGeneral -> 关 PG
       await workerHost.close();
+      await desktopHandsGateway.close();
+      await desktopRpcSub.quit().catch((err) => {
+        logger.warn({ err }, '关闭 job-worker 桌面端 RPC PubSub 连接失败');
+      });
       await queueRegistry.close();
       await redisGeneral.close();
       await dbPool.close();

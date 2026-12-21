@@ -26,6 +26,7 @@ export type RoutineKind = z.infer<typeof RoutineKindSchema>;
 export const ROUTINE_TYPES = [
   'BUSINESS_BRIEF',
   'CUSTOM_ROUTINE',
+  'GEO_PERIODIC_PROBE',
   'CREDIT_LOW_ALERT',
   'APPROVAL_EXPIRY_ALERT',
   'DESKTOP_OFFLINE_ALERT',
@@ -111,7 +112,9 @@ export const PROACTIVE_ROUTINE_LIMITS = {
 
 /** 根据场景类型推导大类 */
 export function getRoutineKindByType(type: RoutineType): RoutineKind {
-  return type === 'BUSINESS_BRIEF' || type === 'CUSTOM_ROUTINE' ? 'SCHEDULED' : 'THRESHOLD';
+  return type === 'BUSINESS_BRIEF' || type === 'CUSTOM_ROUTINE' || type === 'GEO_PERIODIC_PROBE'
+    ? 'SCHEDULED'
+    : 'THRESHOLD';
 }
 
 /** 周期配置：严格禁止裸 Cron，仅接受东八区结构化频次 */

@@ -39,7 +39,8 @@ describe('packages/billing dynamic catalog pricing & eligibility (v2)', () => {
     expect(enterprise.basePriceMicros).toBe(1_999_000_000);
     const lite = DEFAULT_CATALOG_SKUS.find((s) => s.skuCode === 'PLAN_LITE')!;
     expect(lite.cycleDiscounts.firstMonthPromoPriceMicros).toBe(99_000_000);
-    expect(DEFAULT_PRICING_METERS).toHaveLength(9);
+    expect(DEFAULT_PRICING_METERS).toHaveLength(10);
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('geo.desktop_probe');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('llm.deepseek.deepseek-chat');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('llm.qianwen.qwen-max');
     expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('kb.ingest');

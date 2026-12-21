@@ -7,8 +7,10 @@ const logger = createLogger('lingshu-api-boot', env.LOG_LEVEL);
 
 async function start(): Promise<void> {
   const app = await buildApp({ env });
+  const geoPublicSsrApp = (app as unknown as { geoPublicSsrApp?: import('fastify').FastifyInstance })
+    .geoPublicSsrApp;
 
-  // 优雅停机（Graceful Shutdown）：停接新流量，等待在途请求与计费 Commit 完成后安全退出
+  // 优雅停机（Graceful Shutdown）：先排空主 API 与公开 SSR 双端口，再关闭共享 PG Pool / Redis
   const shutdown = async (signal: string) => {
     logger.info({ signal }, '收到停机信号，开始执行优雅停机');
     const forceTimer = setTimeout(() => {
@@ -18,6 +20,7 @@ async function start(): Promise<void> {
     forceTimer.unref();
 
     try {
+      if (geoPublicSsrApp) await geoPublicSsrApp.close();
       await app.close();
       logger.info('优雅停机完成');
       process.exit(0);
@@ -31,6 +34,10 @@ async function start(): Promise<void> {
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
   await app.listen({ host: env.API_HOST, port: env.API_PORT });
+  if (geoPublicSsrApp && env.GEO_PUBLIC_PORT > 0) {
+    await geoPublicSsrApp.listen({ host: env.API_HOST, port: env.GEO_PUBLIC_PORT });
+    logger.info({ host: env.API_HOST, port: env.GEO_PUBLIC_PORT }, 'GEO 公开托管 SSR 服务启动成功');
+  }
   logger.info({ host: env.API_HOST, port: env.API_PORT }, '灵枢 AI API 服务启动成功');
 }
 

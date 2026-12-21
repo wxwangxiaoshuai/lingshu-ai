@@ -583,7 +583,7 @@ export const desktopRepository = {
     return row ?? null;
   },
 
-  /** 切换为 NEED_HUMAN：暂停 15m 在线超时，写入 10m 人工接管截止时间 */
+  /** 切换为 NEED_HUMAN 或原地刷新验证二维码：首次设置 10m 截止时间，原地刷新绝不续期原 humanDeadlineAt */
   async markExecutionNeedHuman(
     tx: TenantTx,
     tenantId: TenantId,
@@ -591,20 +591,30 @@ export const desktopRepository = {
     ledgerEntryId: string,
     humanDeadlineAt: Date,
     now: Date = new Date(),
+    humanVerifyMedia?: {
+      readonly kind: 'QR_CODE_IMAGE';
+      readonly cosKey: string;
+      readonly expiresAtIso: string;
+      readonly refreshable: boolean;
+    } | null,
   ): Promise<DesktopExecutionRow | null> {
     const scope = createTenantScope(tx, tenantId);
+    const patch: Record<string, unknown> = {
+      status: 'NEED_HUMAN',
+      runningDeadlineAt: null,
+      humanDeadlineAt: sql`COALESCE(${desktopExecutions.humanDeadlineAt}, ${humanDeadlineAt})`,
+      updatedAt: now,
+    };
+    if (humanVerifyMedia !== undefined) {
+      patch.humanVerifyMediaJson = humanVerifyMedia;
+    }
     const [row] = await scope
       .update(
         desktopExecutions,
-        {
-          status: 'NEED_HUMAN',
-          runningDeadlineAt: null,
-          humanDeadlineAt,
-          updatedAt: now,
-        },
+        patch,
         eq(desktopExecutions.deviceId, deviceId),
         eq(desktopExecutions.ledgerEntryId, ledgerEntryId),
-        eq(desktopExecutions.status, 'RUNNING'),
+        inArray(desktopExecutions.status, ['RUNNING', 'NEED_HUMAN']),
       )
       .returning();
     return row ?? null;
@@ -758,6 +768,8 @@ export const desktopRepository = {
         id: desktopExecutions.id,
         turnId: desktopExecutions.turnId,
         ledgerEntryId: desktopExecutions.ledgerEntryId,
+        actionCode: desktopExecutions.actionCode,
+        argsJson: desktopExecutions.argsJson,
       });
 
     const inFlightReconcile = await scope
@@ -779,6 +791,8 @@ export const desktopRepository = {
         id: desktopExecutions.id,
         turnId: desktopExecutions.turnId,
         ledgerEntryId: desktopExecutions.ledgerEntryId,
+        actionCode: desktopExecutions.actionCode,
+        argsJson: desktopExecutions.argsJson,
       });
 
     return { cancelledOffline, inFlightReconcile };

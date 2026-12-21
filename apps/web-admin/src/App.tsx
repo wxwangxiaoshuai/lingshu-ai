@@ -13,6 +13,7 @@ import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
 import { AdminKbPage } from './pages/kb/AdminKbPage';
 import { AdminJobsPage } from './pages/jobs/AdminJobsPage';
 import { AdminCompliancePage } from './pages/compliance/AdminCompliancePage';
+import { AdminGeoGovernancePage } from './pages/geo/AdminGeoGovernancePage';
 import { AdminAgentObservabilityPage } from './pages/agent-observability/AdminAgentObservabilityPage';
 import { AdminConnectorsPage } from './pages/connectors/AdminConnectorsPage';
 import { AdminOAuthCallbackPage } from './pages/connectors/AdminOAuthCallbackPage';
@@ -183,6 +184,14 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.compliance.manage']}>
                 <AdminCompliancePage />
+              </AdminRouteGuard>
+            }
+          />
+          <Route
+            path="/geo-governance"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.overview.read']}>
+                <AdminGeoGovernancePage />
               </AdminRouteGuard>
             }
           />

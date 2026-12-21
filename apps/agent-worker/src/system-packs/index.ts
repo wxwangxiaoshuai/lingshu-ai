@@ -39,6 +39,8 @@ import { createSysNavPack } from './sys-nav.pack.js';
 import { createSysOverviewPack } from './sys-overview.pack.js';
 import { createSysRoutineCardBuilders, createSysRoutinePack } from './sys-routine.pack.js';
 import { createSysLeadCardBuilders, createSysLeadPack } from './sys-lead.pack.js';
+import {geoBuilders} from './geo-approvals.js';
+import { createSysGeoPack, type SysGeoPackDeps } from './sys-geo.pack.js';
 import { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 import { createSysStoreTeamPack } from './sys-store-team.pack.js';
 import { createOpenWebPack } from './open-web.pack.js';
@@ -79,6 +81,7 @@ export interface AssembleSystemPacksDeps {
   readonly fileQueryPort?: FileQueryPort;
   readonly desktopDispatcher?: DesktopPackDispatcherPort;
   readonly desktopStatusPort?: DesktopStatusQueryPort;
+  readonly geoPackDeps?: SysGeoPackDeps;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -133,6 +136,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       leadAttributionQueryPort: deps.leadAttributionQueryPort,
       leadManagementService: deps.leadManagementService,
     }),
+    createSysGeoPack(deps.geoPackDeps ?? {}),
     ...(deps.webSearchProvider && deps.webFetchImpl
       ? [
           createOpenWebPack({
@@ -191,6 +195,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       routineExecutor: deps.proactiveRoutineExecutor,
     }),
     ...createSysLeadCardBuilders(),
+    ...geoBuilders(deps.geoPackDeps??{}),
     ...(deps.modelRuntime
       ? createOpenMediaCardBuilders({
           modelRuntime: deps.modelRuntime,
@@ -216,6 +221,7 @@ export { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 export { createSysAgentOpsPack, createSysAgentOpsCardBuilders } from './sys-agent-ops.pack.js';
 export { createSysRoutinePack, createSysRoutineCardBuilders } from './sys-routine.pack.js';
 export { createSysLeadPack, createSysLeadCardBuilders, buildLeadHandoffSurfaceMessage } from './sys-lead.pack.js';
+export { createSysGeoPack, buildGeoDiagnosisCardSurface, type SysGeoPackDeps } from './sys-geo.pack.js';
 export { createSysCompliancePack, createSysComplianceCardBuilders } from './sys-compliance.pack.js';
 export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.pack.js';
 export { createOpenWebPack, buildWebSourcesSurfaceMessage } from './open-web.pack.js';

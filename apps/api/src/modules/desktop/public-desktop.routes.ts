@@ -53,6 +53,7 @@ const EvidenceConfirmBodySchema = z.object({
 });
 
 export interface PublicDesktopRoutesDeps {
+  readonly signCode?:(objectKey:string,bytes:number)=>Promise<{uploadUrl:string;headers:Record<string,string>}>;
   readonly desktopService: DesktopService;
   readonly fileService?: FileService;
 }
@@ -115,6 +116,15 @@ export async function registerPublicDesktopRoutes(
     return ApiResult.ok(await deps.desktopService.deleteSlotFromDevice(device, slotId as DesktopSlotId), IdFactory.trace());
   });
 
+  app.post('/api/v1/public/desktop/publication-code',async req=>{
+    const device=await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    const {executionId,bytes}=z.object({executionId:z.string().regex(/^[a-zA-Z0-9_-]{4,128}$/),bytes:z.number().int().min(1).max(262144)}).parse(req.body);
+    const task=await deps.desktopService.assertExecutionOwnedByDevice(device,executionId);
+    if(!deps.signCode||task.actionCode!=='wechat_mp.article'||task.status!=='NEED_HUMAN')throw AppError.forbidden('当前任务无需群发验证');
+    const cosKey=`tenants/${device.tenantId}/desktop/verify/${executionId}/${IdFactory.trace()}.png`;
+    const {uploadUrl,headers}=await deps.signCode(cosKey,bytes);
+    return ApiResult.ok({uploadUrl,headers,media:{kind:'QR_CODE_IMAGE',cosKey,refreshable:true,expiresAtIso:new Date(Date.now()+120000).toISOString()}},IdFactory.trace());
+  });
   app.post('/api/v1/public/desktop/evidence/presign', async (req) => {
     const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
     const body = EvidencePresignBodySchema.safeParse(req.body ?? {});

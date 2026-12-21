@@ -1,0 +1,972 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI 搜索获客与官方品牌名片 · 高保真原型（静态演示）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --signal: #0085ff;
+      --brand: #0073eb;
+      --brand-action: #0065ce;
+      --brand-subtle: #eaf4ff;
+      --brand-soft: #f4f8ff;
+      --accent: #00d6b9;
+      --accent-bg: #e6fbf7;
+      --accent-text: #007a69;
+    }
+    body { padding-bottom: 68px; }
+    .app-wrap { max-width: 1120px; margin: 20px auto; padding: 0 20px; }
+    .canvas-card { padding: 24px; }
+    th { background: var(--surface); }
+    .row-flex { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .gap-8 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0 20px; }
+    .kpi-box { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 14px 16px; }
+    .kpi-val { font-size: 24px; font-weight: 600; line-height: 32px; margin-top: 4px; color: var(--content); }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--outline); margin-bottom: 16px; }
+    .tab-btn { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 2px; font: inherit; font-weight: 500; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
+    .tab-btn[aria-selected="true"] { color: var(--brand-action); border-bottom-color: var(--brand-action); font-weight: 600; }
+    .sub-id { font-size: 12px; color: var(--subtle); margin-top: 2px; }
+    .empty-box { text-align: center; padding: 56px 24px; border: 1px dashed var(--outline); border-radius: var(--r-xl); margin-top: 16px; }
+    .empty-box p { max-width: 480px; margin: 8px auto 18px; color: var(--muted); }
+
+    /* 居中 Modal（全局零抽屉） */
+    .modal-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, .42); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .modal-dialog { width: min(620px, 100%); max-height: 86vh; background: var(--surface); border-radius: var(--r-2xl); box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+    .modal-header, .modal-footer { padding: 16px 22px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .modal-footer { border-top: 1px solid var(--hairline); border-bottom: 0; justify-content: flex-end; }
+    .modal-body { padding: 20px 22px; overflow: auto; display: grid; gap: 14px; }
+
+    /* 视图 2：AI 总管家对话流 */
+    .chat-stream { max-width: 760px; margin: 20px auto; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-2xl); padding: 24px 28px; display: grid; gap: 20px; }
+    .user-msg { justify-self: end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; max-width: 82%; }
+    .ai-para { margin: 0; color: var(--content); }
+    .a2ui-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 20px; display: grid; gap: 14px; }
+    .a2ui-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .a2ui-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
+    .diff-row { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 8px; font-size: 13px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-subtle); }
+    .qr-box { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 14px; display: flex; align-items: center; gap: 14px; background: var(--surface); }
+    .qr-placeholder { width: 88px; height: 88px; border: 1px solid var(--outline); border-radius: var(--r-md); display: grid; place-items: center; font-size: 11px; color: var(--muted); background: var(--surface-subtle); flex-shrink: 0; text-align: center; }
+
+    /* ==================== 视图 3：C 端官方品牌名片页（门面级高信任 UI） ==================== */
+    .site-shell { max-width: 1040px; margin: 20px auto; padding: 0 20px; }
+    .preview-notice {
+      max-width: 1040px; margin: 0 auto 14px; padding: 12px 18px;
+      border-radius: var(--r-xl); background: var(--warning-bg); color: var(--warning);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .brand-page {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 12px 36px rgba(15, 23, 42, .06);
+    }
+    /* 顶部极简导航条 */
+    .site-nav {
+      padding: 14px 32px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--surface);
+    }
+    .brand-mark { display: flex; align-items: center; gap: 10px; }
+    .brand-monogram {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: var(--brand-action); color: #fff;
+      display: grid; place-items: center; font-weight: 700; font-size: 15px; letter-spacing: .5px;
+    }
+    .nav-links { display: flex; gap: 22px; font-size: 13px; color: var(--muted); }
+    .nav-links a { color: inherit; text-decoration: none; }
+    .nav-links a:hover { color: var(--brand-action); }
+
+    /* 门面 Hero 区域 */
+    .site-hero {
+      padding: 36px 32px 28px;
+      background: radial-gradient(900px 320px at 85% -20%, rgba(0, 133, 255, .08), transparent 70%),
+                  radial-gradient(600px 260px at 10% 0%, rgba(0, 214, 185, .06), transparent 65%),
+                  #ffffff;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+    .hero-title { font-size: 28px; font-weight: 700; line-height: 36px; letter-spacing: -0.02em; margin: 10px 0 8px; color: #111827; }
+    .hero-subtitle { font-size: 15px; color: var(--muted); margin: 0 0 16px; max-width: 600px; }
+    .verified-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 24px; padding: 0 10px; border-radius: 99px;
+      background: var(--accent-bg); color: var(--accent-text);
+      font-size: 12px; font-weight: 600;
+    }
+    .verified-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .open-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 24px; padding: 0 10px; border-radius: 99px;
+      background: var(--brand-subtle); color: var(--brand-action);
+      font-size: 12px; font-weight: 500;
+    }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: #374151; }
+    .hero-meta-item { display: inline-flex; align-items: center; gap: 6px; }
+    .hero-meta-item svg { width: 15px; height: 15px; color: var(--brand); flex-shrink: 0; }
+
+    /* 硬核信任背书指标带 */
+    .trust-strip {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px; margin-top: 24px; padding-top: 22px;
+      border-top: 1px solid var(--hairline);
+    }
+    .trust-item {
+      padding: 12px 14px; border-radius: var(--r-xl);
+      background: rgba(255, 255, 255, .86); border: 1px solid var(--outline);
+    }
+    .trust-num { font-size: 20px; font-weight: 700; color: #111827; line-height: 26px; }
+    .trust-label { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* 主内容双栏布局：左内容 + 右悬浮预约卡 */
+    .site-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+      gap: 28px;
+      padding: 28px 32px 36px;
+      align-items: start;
+    }
+    .site-main { display: grid; gap: 28px; }
+    .sec-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
+    .sec-title { font-size: 18px; font-weight: 600; color: #111827; margin: 0; }
+    .sec-note { font-size: 12px; color: var(--muted); }
+
+    /* 透明价目卡片 */
+    .service-cards { display: grid; gap: 12px; }
+    .service-card {
+      border: 1px solid var(--outline); border-radius: var(--r-xl);
+      padding: 16px 18px; background: var(--surface);
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+      transition: border-color .15s ease;
+    }
+    .service-card:hover { border-color: #9dc6ff; }
+    .service-name { font-size: 15px; font-weight: 600; color: #111827; margin-bottom: 4px; }
+    .service-desc { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+    .tag-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .soft-tag { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--surface-subtle); color: #4b5563; }
+    .service-price { text-align: right; flex-shrink: 0; }
+    .price-main { font-size: 18px; font-weight: 700; color: var(--brand-action); line-height: 24px; }
+    .price-unit { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* 医疗团队与资质背书 */
+    .team-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .doc-card {
+      border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 16px;
+      display: flex; gap: 12px; align-items: flex-start;
+    }
+    .doc-avatar {
+      width: 44px; height: 44px; border-radius: 50%;
+      background: var(--brand-subtle); color: var(--brand-action);
+      display: grid; place-items: center; font-weight: 600; font-size: 15px; flex-shrink: 0;
+    }
+    .doc-name { font-weight: 600; color: #111827; }
+    .doc-role { font-size: 12px; color: var(--brand-action); margin: 2px 0 6px; }
+    .doc-bio { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+    /* 真实顾客评价 */
+    .review-card {
+      border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 16px 18px;
+      background: #fafbfc; display: grid; gap: 8px;
+    }
+    .review-quote { font-size: 13px; color: #374151; line-height: 1.65; margin: 0; }
+    .review-meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+
+    /* 可折叠常见问题 */
+    .faq-list { display: grid; gap: 8px; }
+    .faq-item { border: 1px solid var(--outline); border-radius: var(--r-xl); overflow: hidden; background: var(--surface); }
+    .faq-q {
+      width: 100%; text-align: left; padding: 14px 16px;
+      background: transparent; border: 0; font: inherit; font-weight: 500; color: #111827;
+      display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+    }
+    .faq-q:hover { background: #f9fafb; }
+    .faq-a { padding: 0 16px 14px; font-size: 13px; color: var(--muted); line-height: 1.65; }
+
+    /* 右侧悬浮预约转化卡 */
+    .aside-card {
+      position: sticky; top: 20px;
+      border: 1px solid #d6e6ff; border-radius: 16px; padding: 20px;
+      background: linear-gradient(180deg, #f7faff 0%, #ffffff 42%);
+      display: grid; gap: 14px;
+      box-shadow: 0 6px 20px rgba(0, 101, 206, .06);
+    }
+    .aside-title { font-size: 16px; font-weight: 600; color: #111827; margin: 0; }
+    .aside-perk {
+      padding: 10px 12px; border-radius: var(--r-lg);
+      background: var(--surface); border: 1px solid var(--outline);
+      font-size: 12px; color: #374151; line-height: 1.55;
+    }
+    .aside-perk strong { color: var(--brand-action); }
+    .aside-actions { display: grid; gap: 8px; }
+    .btn.lg { height: 40px; font-weight: 500; width: 100%; }
+    .aside-meta {
+      padding-top: 12px; border-top: 1px solid var(--hairline);
+      font-size: 12px; color: var(--muted); display: grid; gap: 6px;
+    }
+    .site-footer {
+      padding: 16px 32px; border-top: 1px solid var(--hairline);
+      background: #fafbfc; display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; color: var(--subtle); flex-wrap: wrap; gap: 8px;
+    }
+
+    .radio-card { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border: 1px solid var(--outline); border-radius: var(--r-lg); cursor: pointer; }
+    .radio-card.selected { border-color: var(--brand); background: var(--brand-subtle); }
+
+    @media (max-width: 860px) {
+      .kpi-grid, .trust-strip, .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .site-grid { grid-template-columns: 1fr; padding: 20px; }
+      .site-hero, .site-nav, .site-footer { padding-left: 20px; padding-right: 20px; }
+      .nav-links { display: none; }
+      .diff-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 视图 1：商家端 AI 搜索获客中心 ==================== -->
+  <main id="view-hub" class="app-wrap">
+    <section class="canvas-card">
+      <!-- 套餐降级宽限期横幅（仅降级态可见） -->
+      <div id="downgrade-banner" class="banner warn" style="margin-bottom:16px" hidden>
+        <span>套餐已调整为轻量获客组（含 1 家门店正式收录）。请在 <strong class="mono">6</strong> 天内指定保留的主力门店，其余门店将自动切回未收录保护状态，历史资料完整保留。</span>
+        <button class="btn primary" type="button" onclick="openModal('modal-downgrade')">选择保留门店</button>
+      </div>
+
+      <div class="row-flex">
+        <div class="gap-8">
+          <h1 class="h1">AI 搜索获客</h1>
+          <select id="store-select" class="input" style="width:188px;height:32px" aria-label="选择门店">
+            <option>全部门店（3 家）</option>
+            <option>美嘉口腔 · 朝阳国贸店</option>
+            <option>美嘉口腔 · 海淀中关村店</option>
+            <option>美嘉口腔 · 西城金融街店</option>
+          </select>
+          <span class="pill info">全能增长小队</span>
+        </div>
+        <div class="gap-8">
+          <button class="btn" type="button" onclick="switchView('public')">预览官方名片页</button>
+          <button class="btn primary" type="button" onclick="switchView('chat')">发起 AI 搜店首诊</button>
+        </div>
+      </div>
+
+      <!-- 新租户冷启动空态 -->
+      <div id="hub-empty" class="empty-box" hidden>
+        <h2 class="h2">开始你的 AI 搜索获客闭环</h2>
+        <p>还没做过 AI 搜店体检。基于现有门店资料，3 分钟查清豆包、DeepSeek、元宝对你的真实推荐情况。</p>
+        <button class="btn primary" type="button" onclick="switchView('chat')">开始 3 分钟 AI 搜店首诊</button>
+      </div>
+
+      <!-- 正常数据态 -->
+      <div id="hub-data">
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <div class="label">AI 推荐提及率（三大平台）</div>
+            <div class="kpi-val mono">46.7%</div>
+            <div class="kpi-sub">较上周 +13.4% · 本月已检测 128/300 次</div>
+          </div>
+          <div class="kpi-box">
+            <div class="label">官方名片页 AI 读取次数</div>
+            <div class="kpi-val mono">1,420</div>
+            <div class="kpi-sub">近 30 天 · 3 家门店已开放收录</div>
+          </div>
+          <div class="kpi-box">
+            <div class="label">AI 搜索带来线索数</div>
+            <div class="kpi-val mono">38</div>
+            <div class="kpi-sub">名片页留资 26 条 · 福利口令咨询 12 条</div>
+          </div>
+          <div class="kpi-box">
+            <div class="label">归因成交金额</div>
+            <div class="kpi-val mono">¥84,600</div>
+            <div class="kpi-sub">高意向 14 条 · 已成交 6 单</div>
+          </div>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="AI 搜索获客视图">
+          <button class="tab-btn" role="tab" aria-selected="true" onclick="switchHubTab('keywords', this)">AI 搜店诊断与搜索词</button>
+          <button class="tab-btn" role="tab" aria-selected="false" onclick="switchHubTab('pages', this)">官方品牌名片页</button>
+          <button class="tab-btn" role="tab" aria-selected="false" onclick="switchHubTab('syndicate', this)">内容分发与地图核查</button>
+        </div>
+
+        <!-- Tab 1：搜索词与成交回报 -->
+        <div id="tab-keywords">
+          <table>
+            <thead>
+              <tr>
+                <th>客户搜索词与分类</th>
+                <th>豆包</th>
+                <th>DeepSeek</th>
+                <th>腾讯元宝</th>
+                <th>近 30 天线索 / 成交</th>
+                <th>效果判断</th>
+                <th style="text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row">
+                <td>
+                  <strong>朝阳区种植牙哪家靠谱</strong>
+                  <div class="sub-id">同城推荐 · 美嘉口腔 · 朝阳国贸店</div>
+                </td>
+                <td><span class="pill ok mono">第 2 位</span></td>
+                <td><span class="pill ok mono">第 1 位</span></td>
+                <td><span class="pill info mono">第 3 位</span></td>
+                <td class="mono">18 条 / ¥46,800</td>
+                <td><span class="pill ok">主力出单词</span></td>
+                <td style="text-align:right">
+                  <button class="btn ghost" type="button" onclick="openModal('modal-evidence')">查看搜店截图</button>
+                </td>
+              </tr>
+              <tr class="row">
+                <td>
+                  <strong>北京瑞士 ITI 种植牙避坑指南</strong>
+                  <div class="sub-id">避坑口碑 · 竞品引用知乎与公众号占位</div>
+                </td>
+                <td><span class="pill warn">未进入前 5</span></td>
+                <td><span class="pill info mono">第 4 位</span></td>
+                <td><span class="pill warn">未提及</span></td>
+                <td class="mono">6 条 / ¥18,200</td>
+                <td><span class="pill warn">高潜力失分</span></td>
+                <td style="text-align:right">
+                  <button class="btn ghost" type="button" onclick="switchView('chat')">生成纠偏稿</button>
+                </td>
+              </tr>
+              <tr class="row">
+                <td>
+                  <strong>牙齿矫正隐形牙套价格表</strong>
+                  <div class="sub-id">品类对比 · 曝光高但无咨询</div>
+                </td>
+                <td><span class="pill ok mono">第 2 位</span></td>
+                <td><span class="pill ok mono">第 2 位</span></td>
+                <td><span class="pill ok mono">第 3 位</span></td>
+                <td class="mono">0 条 / ¥0</td>
+                <td><span class="pill bad">建议淘汰（无效曝光词）</span></td>
+                <td style="text-align:right">
+                  <button class="btn ghost" type="button">淘汰换词</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab 2：官方品牌名片页 -->
+        <div id="tab-pages" hidden>
+          <div class="banner" style="margin-bottom:14px">
+            <span>检测到门店资料更新：<strong>美嘉口腔 · 朝阳国贸店</strong> 营业时间与种植牙质保说明有 2 项变更，待确认后同步至官方名片页。</span>
+            <button class="btn primary" type="button" onclick="switchView('chat')">去对话流一键同步</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>门店与官方名片地址</th>
+                <th>行业模板</th>
+                <th>收录状态</th>
+                <th>资料完整度</th>
+                <th>近 30 天 AI 读取</th>
+                <th style="text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <strong>美嘉口腔 · 朝阳国贸店</strong>
+                  <div class="sub-id mono">https://p.lingshu.ai/meijia-dental/guomao</div>
+                </td>
+                <td>本地到店服务</td>
+                <td><span class="pill ok">已开放收录</span></td>
+                <td class="mono">96%</td>
+                <td class="mono">680 次</td>
+                <td style="text-align:right"><button class="btn ghost" type="button" onclick="switchView('public')">查看门面</button></td>
+              </tr>
+              <tr>
+                <td>
+                  <strong>美嘉口腔 · 海淀中关村店</strong>
+                  <div class="sub-id mono">https://p.lingshu.ai/meijia-dental/zhongguancun</div>
+                </td>
+                <td>本地到店服务</td>
+                <td><span class="pill ok">已开放收录</span></td>
+                <td class="mono">92%</td>
+                <td class="mono">490 次</td>
+                <td style="text-align:right"><button class="btn ghost" type="button" onclick="switchView('public')">查看门面</button></td>
+              </tr>
+              <tr>
+                <td>
+                  <strong>美嘉口腔 · 西城金融街店</strong>
+                  <div class="sub-id mono">https://p.lingshu.ai/meijia-dental/jinrongjie</div>
+                </td>
+                <td>本地到店服务</td>
+                <td><span class="pill ok">已开放收录</span></td>
+                <td class="mono">88%</td>
+                <td class="mono">250 次</td>
+                <td style="text-align:right"><button class="btn ghost" type="button" onclick="switchView('public')">查看门面</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tab 3：内容分发与地图核查 -->
+        <div id="tab-syndicate" hidden>
+          <h2 class="h2" style="margin-bottom:10px">外部平台内容分发</h2>
+          <table style="margin-bottom:20px">
+            <thead>
+              <tr>
+                <th>文章标题与福利口令</th>
+                <th>目标平台</th>
+                <th>合规检查</th>
+                <th>发布状态</th>
+                <th style="text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <strong>2026 北京朝阳种植牙避坑实录：从方案报价到术后质保怎么选</strong>
+                  <div class="sub-id">福利口令：国贸领方案 · 已核对国贸店参考价</div>
+                </td>
+                <td>微信公众号（自动群发）</td>
+                <td><span class="pill ok">合规通过</span></td>
+                <td><span class="pill warn">待老板确认群发</span></td>
+                <td style="text-align:right"><button class="btn primary" type="button" onclick="switchView('chat')">系统内确认群发</button></td>
+              </tr>
+              <tr>
+                <td>
+                  <strong>瑞士 ITI 与国产种植体临床适配对比（附国贸门诊真实问答）</strong>
+                  <div class="sub-id">电脑助手自动发布 · 不消耗能量点</div>
+                </td>
+                <td>知乎 / 百家号</td>
+                <td><span class="pill ok">合规通过</span></td>
+                <td><span class="pill ok">已发布并追踪收录</span></td>
+                <td style="text-align:right"><button class="btn ghost" type="button">查看链接</button></td>
+              </tr>
+              <tr>
+                <td>
+                  <strong>中关村上班族看牙攻略：午休就能做的隐形复诊流程</strong>
+                  <div class="sub-id">一键复制图文包，发布后回填链接</div>
+                </td>
+                <td>小红书</td>
+                <td><span class="pill ok">合规通过</span></td>
+                <td><span class="pill mute">待复制发布</span></td>
+                <td style="text-align:right"><button class="btn" type="button">复制图文包并回填链接</button></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2 class="h2" style="margin-bottom:10px">地图与点评门店信息核查（4 大平台）</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>本地平台</th>
+                <th>检测到的信息偏差</th>
+                <th>建议统一修改为</th>
+                <th style="text-align:right">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>高德地图</strong></td>
+                <td><span class="pill warn">营业时间不一致</span>（平台显示 18:00 闭店，门店最新资料为 20:00）</td>
+                <td>周一至周日 09:00-20:00（午间不休，支持晚间预约）</td>
+                <td style="text-align:right"><button class="btn" type="button">复制标准文案</button></td>
+              </tr>
+              <tr>
+                <td><strong>大众点评</strong></td>
+                <td><span class="pill ok">信息一致</span></td>
+                <td>无需修改</td>
+                <td style="text-align:right"><span class="muted">已核验</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 视图 2：AI 总管家对话流 ==================== -->
+  <main id="view-chat" class="app-wrap" hidden>
+    <div class="chat-stream">
+      <div class="user-msg">帮我查一下豆包、DeepSeek 和元宝现在搜“朝阳区种植牙哪家靠谱”有没有推我们，并把刚才那篇公众号避坑稿发出去。</div>
+      <p class="ai-para">已完成本轮 AI 搜店诊断，同时检测到国贸门店营业时间有更新待同步至官方名片页，公众号避坑文章也已通过广告法合规检查，可在下方直接确认执行。</p>
+
+      <!-- 卡片 1：AI 搜店体检卡 -->
+      <article class="a2ui-card">
+        <div class="a2ui-head">
+          <strong>AI 搜店体检报告 · 朝阳区种植牙哪家靠谱</strong>
+          <span class="pill info">真实页面检测</span>
+        </div>
+        <div class="banner" style="font-size:13px">
+          <span>官方名片页已就绪（含门店信息与预约入口），当前处于未收录保护状态。升级轻量获客组（¥199/月）一键开启全网 AI 收录、自动巡检与首篇纠偏稿发布。</span>
+          <button class="btn primary" type="button">升级开启收录</button>
+        </div>
+        <div class="diff-row">
+          <strong>失血点摘要</strong>
+          <span>腾讯元宝未提及本品牌，前 2 位均引用竞品公众号与知乎问答。</span>
+          <span class="muted">豆包第 2 位 / DeepSeek 第 1 位</span>
+        </div>
+        <div class="a2ui-foot">
+          <span class="label">建议优先补齐公众号与知乎专业问答</span>
+          <div class="gap-8">
+            <button class="btn" type="button" onclick="openModal('modal-evidence')">查看搜店截图</button>
+            <button class="btn primary" type="button">一键生成纠偏稿</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 卡片 2：官方名片页资料更新确认卡 -->
+      <article class="a2ui-card">
+        <div class="a2ui-head">
+          <strong>官方名片页同步建议 · 美嘉口腔 · 朝阳国贸店</strong>
+          <span class="pill ok">广告法合规通过</span>
+        </div>
+        <div class="diff-row">
+          <strong>营业时间</strong>
+          <span class="muted">原：09:00-18:00</span>
+          <span><strong>新：09:00-20:00（支持晚间预约）</strong></span>
+        </div>
+        <div class="a2ui-foot">
+          <span class="label">确认后约 30 秒内生效，无需手动改网页</span>
+          <div class="gap-8" id="sync-actions">
+            <button class="btn" type="button" onclick="switchView('public')">预览名片页</button>
+            <button class="btn primary" type="button" onclick="convergeSync()">确认同步上线</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 卡片 3：公众号系统内一键群发确认卡 -->
+      <article class="a2ui-card">
+        <div class="a2ui-head">
+          <strong>内容发布确认 · 微信公众号</strong>
+          <span class="pill ok">广告法与违禁词全通过</span>
+        </div>
+        <div>
+          <strong>2026 北京朝阳种植牙避坑实录：从方案报价到术后质保怎么选</strong>
+          <div class="sub-id">福利口令：国贸领方案 · 电脑助手（在线）· 不消耗能量点</div>
+        </div>
+        <div class="banner warn" style="font-size:13px">
+          <span>将直接推送至公众号粉丝，发出后不可撤回。广告法与平台合规已通过，今日剩余群发次数：<strong class="mono">1</strong> 次。</span>
+        </div>
+        <!-- 微信安全扫码验证（系统内直接完成） -->
+        <div id="wechat-qr-block" class="qr-box" hidden>
+          <div class="qr-placeholder">微信安全<br/>验证二维码</div>
+          <div>
+            <strong>请管理员用微信扫码完成安全验证</strong>
+            <div class="sub-id">无需登录微信公众平台后台。手机扫码确认后，系统将自动完成本次群发。</div>
+          </div>
+        </div>
+        <div class="a2ui-foot">
+          <span class="label">无需切换微信后台，在此直接掌控发布</span>
+          <div class="gap-8" id="publish-actions">
+            <button class="btn" type="button" onclick="toggleWechatQr()">模拟触发微信扫码</button>
+            <button class="btn" type="button" onclick="convergePublish('存为草稿')">仅存草稿</button>
+            <button class="btn primary" type="button" onclick="convergePublish('正式群发')">确认正式群发</button>
+          </div>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <!-- ==================== 视图 3：C 端官方品牌名片页（高信任门面设计） ==================== -->
+  <main id="view-public" class="site-shell" hidden>
+    <!-- 仅在商家体验版预览时显示在网页外部的提示条，C 端正式访问不可见 -->
+    <div id="public-trial-bar" class="preview-notice" hidden>
+      <span>官方名片页已就绪（含门店信息与预约入口），当前处于未收录保护状态。升级轻量获客组（¥199/月）一键开启全网 AI 收录、自动巡检与首篇纠偏稿发布。</span>
+      <button class="btn primary" type="button">升级开启收录</button>
+    </div>
+
+    <div class="brand-page">
+      <!-- 顶部极简官网导航 -->
+      <header class="site-nav">
+        <div class="brand-mark">
+          <div class="brand-monogram">美</div>
+          <div>
+            <strong style="font-size:15px;color:#111827">美嘉口腔</strong>
+            <div style="font-size:11px;color:var(--muted)">朝阳国贸旗舰门诊 · 官方认证主页</div>
+          </div>
+        </div>
+        <nav class="nav-links" aria-label="页面导航">
+          <a href="#sec-services">核心项目与价目</a>
+          <a href="#sec-team">专家团队</a>
+          <a href="#sec-reviews">顾客口碑</a>
+          <a href="#sec-faq">常见问答</a>
+        </nav>
+        <div class="gap-8">
+          <button class="btn" type="button">400-820-6688</button>
+          <button class="btn primary" type="button" onclick="openModal('modal-wecom')">免费咨询方案</button>
+        </div>
+      </header>
+
+      <!-- 品牌门面 Hero 区 -->
+      <section class="site-hero">
+        <div class="hero-top">
+          <div>
+            <div class="gap-8">
+              <span class="verified-badge"><span class="verified-dot"></span>企业资质与执业许可已核验</span>
+              <span class="open-badge">营业中 · 今日 09:00–20:00</span>
+            </div>
+            <h1 class="hero-title">美嘉口腔 · 朝阳国贸店</h1>
+            <p class="hero-subtitle">专注数字化微创种植牙与隐形正畸 12 年，全程透明报价、书面质保，支持上班族晚间与周末预约复诊。</p>
+            <div class="hero-meta">
+              <span class="hero-meta-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>
+                北京市朝阳区建国门外大街国贸大厦 B 座 6 层（地铁 1/10 号线国贸站 C 口步行 3 分钟）
+              </span>
+              <span class="hero-meta-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+                独立诊室 · 免费停车 2 小时 · 费用清单提前确认
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 硬核信任背书数据带 -->
+        <div class="trust-strip">
+          <div class="trust-item">
+            <div class="trust-num mono">12 年</div>
+            <div class="trust-label">深耕北京朝阳口腔临床</div>
+          </div>
+          <div class="trust-item">
+            <div class="trust-num mono">18,600+</div>
+            <div class="trust-label">累计服务种植与正畸顾客</div>
+          </div>
+          <div class="trust-item">
+            <div class="trust-num mono">5 年</div>
+            <div class="trust-label">书面种植质保与免费年度复查</div>
+          </div>
+          <div class="trust-item">
+            <div class="trust-num mono">4.9 / 5.0</div>
+            <div class="trust-label">真实到店顾客综合满意度</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 双栏主体内容 -->
+      <div class="site-grid">
+        <div class="site-main">
+          <!-- 模块 1：核心服务与透明价目 -->
+          <section id="sec-services">
+            <div class="sec-head">
+              <h2 class="sec-title">核心服务与透明参考价</h2>
+              <span class="sec-note">方案与费用术前书面确认，无隐形消费</span>
+            </div>
+            <div class="service-cards">
+              <div class="service-card">
+                <div>
+                  <div class="service-name">瑞士 ITI 单颗数字化种植牙</div>
+                  <div class="service-desc">含瑞士原厂植体、基台、全瓷牙冠、3D CBCT 拍片与数字化导板设计，签署 5 年书面质保协议。</div>
+                  <div class="tag-row">
+                    <span class="soft-tag">原厂防伪可查</span>
+                    <span class="soft-tag">微创当天可进食</span>
+                    <span class="soft-tag">含术后年度洁牙复查</span>
+                  </div>
+                </div>
+                <div class="service-price">
+                  <div class="price-main mono">¥6,800 – ¥9,800</div>
+                  <div class="price-unit">每颗参考价</div>
+                </div>
+              </div>
+
+              <div class="service-card">
+                <div>
+                  <div class="service-name">全口数字化隐形矫正方案评估</div>
+                  <div class="service-desc">3D 口内扫描 10 分钟预见矫正后效果，由正畸主治医师一对一出具周期与分期方案。</div>
+                  <div class="tag-row">
+                    <span class="soft-tag">3D 动画预见效果</span>
+                    <span class="soft-tag">支持午休与晚间复诊</span>
+                    <span class="soft-tag">凭口令“国贸领方案”免评估费</span>
+                  </div>
+                </div>
+                <div class="service-price">
+                  <div class="price-main mono">¥0</div>
+                  <div class="price-unit">首次评估与拍片</div>
+                </div>
+              </div>
+
+              <div class="service-card">
+                <div>
+                  <div class="service-name">舒适超声波洁牙 + 全口口腔健康检查</div>
+                  <div class="service-desc">瑞士 EMS 温水洁牙减少敏感酸痛，同步出具全口牙周与龋齿健康报告。</div>
+                  <div class="tag-row">
+                    <span class="soft-tag">一医一护独立诊室</span>
+                    <span class="soft-tag">器械一人一用一消毒</span>
+                  </div>
+                </div>
+                <div class="service-price">
+                  <div class="price-main mono">¥168</div>
+                  <div class="price-unit">含抛光与检查</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 模块 2：核心专家与执业资质 -->
+          <section id="sec-team">
+            <div class="sec-head">
+              <h2 class="sec-title">核心执业医师团队</h2>
+              <span class="sec-note">卫健委注册医师亲诊，不转手实习生</span>
+            </div>
+            <div class="team-grid">
+              <div class="doc-card">
+                <div class="doc-avatar">陈</div>
+                <div>
+                  <div class="doc-name">陈志远 院长</div>
+                  <div class="doc-role">种植学科带头人 · 16 年临床经验</div>
+                  <div class="doc-bio">擅长即刻微创种植、半口/全口咬合重建及骨量不足复杂病例，累计完成种植手术 6,200+ 例。</div>
+                </div>
+              </div>
+              <div class="doc-card">
+                <div class="doc-avatar">林</div>
+                <div>
+                  <div class="doc-name">林舒雅 主任</div>
+                  <div class="doc-role">隐形正畸主治医师 · 11 年临床经验</div>
+                  <div class="doc-bio">隐适美与时代天使认证讲师，专注成人隐形矫正与颜面美学管理，注重舒适度与复诊效率。</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 模块 3：真实顾客口碑 -->
+          <section id="sec-reviews">
+            <div class="sec-head">
+              <h2 class="sec-title">近期到店顾客反馈</h2>
+              <span class="sec-note">摘录自真实复诊回访记录</span>
+            </div>
+            <div class="review-card">
+              <p class="review-quote">“在国贸上班平时根本请不了假，特意选了这家晚上开到 8 点的门诊。陈院长把拍片和植体拆开讲得很明白，报价单当场写清楚没有任何临时加项，做完半年复查状态非常好。”</p>
+              <div class="review-meta">
+                <span>王女士 · 瑞士 ITI 单颗种植</span>
+                <span>朝阳国贸店 · 2026 年 11 月回访</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 模块 4：就诊常见问答（手风琴交互） -->
+          <section id="sec-faq">
+            <div class="sec-head">
+              <h2 class="sec-title">就诊与服务常见问答</h2>
+            </div>
+            <div class="faq-list">
+              <div class="faq-item">
+                <button class="faq-q" type="button" onclick="toggleFaq(this)">
+                  <span>晚上下班后或周末可以来看牙、复诊吗？</span>
+                  <span class="muted">收起</span>
+                </button>
+                <div class="faq-a">可以。国贸旗舰店周一至周日 09:00–20:00 全年无休，午间不休息，上班族可提前预约 18:30 后的晚间种植评估、洁牙或隐形矫正复诊。</div>
+              </div>
+              <div class="faq-item">
+                <button class="faq-q" type="button" onclick="toggleFaq(this)">
+                  <span>种植牙报价是否包含术后复查与质保？会不会临时加价？</span>
+                  <span class="muted">展开</span>
+                </button>
+                <div class="faq-a" hidden>所有方案在拍片评估后均出具书面明细报价单，确认无误再开始治疗。种植项目统一签署 5 年书面质保协议，包含术后每年一次免费洁牙与全景拍片复查。</div>
+              </div>
+              <div class="faq-item">
+                <button class="faq-q" type="button" onclick="toggleFaq(this)">
+                  <span>第一次到店检查需要提前准备什么？</span>
+                  <span class="muted">展开</span>
+                </button>
+                <div class="faq-a" hidden>无需特殊准备，建议提前通过右侧微信或表单预约到店时段，减少现场等候；如有近期牙片也可一并携带供医师对比。</div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 右侧悬浮转化卡 -->
+        <aside class="aside-card" aria-label="预约与咨询">
+          <div>
+            <h3 class="aside-title">预约免费方案评估</h3>
+            <div class="sub-id">国贸门店专属顾问 1 对 1 响应</div>
+          </div>
+          <div class="aside-perk">
+            专属到店礼遇：添加顾问微信并发送 <strong>“国贸领方案”</strong>，免费享 3D 口腔全景拍片与医师一对一报价评估（原价 ¥280）。
+          </div>
+          <div class="aside-actions">
+            <button class="btn primary lg" type="button" onclick="openModal('modal-wecom')">添加企业微信顾问</button>
+            <button class="btn lg" type="button" onclick="openModal('modal-lead-form')">在线预约到店时段</button>
+            <button class="btn lg" type="button">一键拨打门店电话</button>
+          </div>
+          <div class="aside-meta">
+            <div>营业时间：周一至周日 09:00–20:00</div>
+            <div>门诊电话：<span class="mono">400-820-6688</span></div>
+            <div>停车指引：国贸大厦地下车库可领 2 小时免费停车券</div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 极简官方页脚 -->
+      <footer class="site-footer">
+        <span>美嘉口腔（朝阳国贸店）· 执业许可证号：京朝卫医证字 20140821</span>
+        <span>官方认证品牌主页 · 由灵枢提供认证托管</span>
+      </footer>
+    </div>
+  </main>
+
+  <!-- ==================== 居中 Modal 1：真实搜店截图存证 ==================== -->
+  <div id="modal-evidence" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ev-title">
+      <div class="modal-header">
+        <strong id="ev-title">AI 真实搜店截图存证 · 朝阳区种植牙哪家靠谱</strong>
+        <button class="btn ghost" type="button" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="row-flex">
+          <span class="pill ok">DeepSeek · 第 1 位推荐</span>
+          <span class="label mono">检测时间：2026-12-20 09:15 · 电脑助手 #1</span>
+        </div>
+        <div style="border:1px solid var(--outline);border-radius:8px;padding:14px;background:var(--surface-subtle)">
+          <strong>AI 回答实际引用的参考来源：</strong>
+          <div class="sub-id mono">1. p.lingshu.ai/meijia-dental/guomao（自家官方名片页）<br/>2. zhuanlan.zhihu.com/p/7891234（自家知乎专业问答）</div>
+        </div>
+        <div style="height:140px;border:1px solid var(--outline);border-radius:8px;display:grid;place-items:center;color:var(--muted);background:#fafbfc">
+          [ 真实 AI 回答整页截图展示区 ]
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn primary" type="button" onclick="closeModals()">完成查看</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 居中 Modal 2：降级指定保留门店 ==================== -->
+  <div id="modal-downgrade" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="dg-title">
+      <div class="modal-header">
+        <strong id="dg-title">选择保留正式收录的 1 家主力门店</strong>
+        <button class="btn ghost" type="button" onclick="closeModals()">取消</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin:0">轻量获客组（¥199/月）包含 1 家门店正式收录。未被选中的门店将切回未收录保护状态，历史资料完整保留，随时升级即可一键恢复。</p>
+        <label class="radio-card selected">
+          <div>
+            <strong>美嘉口腔 · 朝阳国贸店</strong>
+            <div class="sub-id mono">近 30 天：22 条线索 · 680 次 AI 读取（推荐保留）</div>
+          </div>
+          <input type="radio" name="keepStore" checked />
+        </label>
+        <label class="radio-card">
+          <div>
+            <strong>美嘉口腔 · 海淀中关村店</strong>
+            <div class="sub-id mono">近 30 天：11 条线索 · 490 次 AI 读取</div>
+          </div>
+          <input type="radio" name="keepStore" />
+        </label>
+        <label class="radio-card">
+          <div>
+            <strong>美嘉口腔 · 西城金融街店</strong>
+            <div class="sub-id mono">近 30 天：5 条线索 · 250 次 AI 读取</div>
+          </div>
+          <input type="radio" name="keepStore" />
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" type="button" onclick="closeModals()">稍后选择</button>
+        <button class="btn primary" type="button" onclick="closeModals()">确认保留所选门店</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 居中 Modal 3：公开页预约留资 ==================== -->
+  <div id="modal-lead-form" class="modal-backdrop" hidden>
+    <div class="modal-dialog" style="width:min(440px,100%)" role="dialog" aria-modal="true" aria-labelledby="lf-title">
+      <div class="modal-header">
+        <strong id="lf-title">预约免费口腔方案评估</strong>
+        <button class="btn ghost" type="button" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="field"><label class="label">您的称呼</label><input class="input" placeholder="例如：张先生" /></div>
+        <div class="field"><label class="label">联系电话</label><input class="input mono" placeholder="用于门店顾问回电确认时段" /></div>
+        <div class="field"><label class="label">希望咨询的项目（选填）</label><textarea class="input" placeholder="例如：想了解瑞士 ITI 种植牙报价与晚间预约"></textarea></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" type="button" onclick="closeModals()">取消</button>
+        <button class="btn primary" type="button" onclick="closeModals()">提交预约</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 居中 Modal 4：添加企业微信顾问 ==================== -->
+  <div id="modal-wecom" class="modal-backdrop" hidden>
+    <div class="modal-dialog" style="width:min(380px,100%)" role="dialog" aria-modal="true" aria-labelledby="wc-title">
+      <div class="modal-header">
+        <strong id="wc-title">添加国贸门店企微顾问</strong>
+        <button class="btn ghost" type="button" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body" style="text-align:center">
+        <div class="qr-placeholder" style="width:168px;height:168px;margin:0 auto">微信扫码添加<br/>美嘉口腔国贸顾问</div>
+        <div class="muted">扫码后发送 <strong>“国贸领方案”</strong>，免费领取全景拍片与一对一方案评估</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 底部原型状态切换栏 ==================== -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="switchView('hub')">1. 商家获客中心</button>
+    <button type="button" aria-pressed="false" onclick="switchView('chat')">2. AI 总管家对话流</button>
+    <button type="button" aria-pressed="false" onclick="switchView('public')">3. 官方品牌名片页（门面）</button>
+    <span class="sep">|</span>
+    <button type="button" onclick="setHubMode('normal')">正常多店态</button>
+    <button type="button" onclick="setHubMode('empty')">新租户空态</button>
+    <button type="button" onclick="setHubMode('downgrade')">套餐降级宽限态</button>
+    <button type="button" onclick="togglePublicTrial()">切换商家预览保护条</button>
+  </div>
+
+  <script>
+    function switchView(name) {
+      ['hub', 'chat', 'public'].forEach(v => {
+        document.getElementById('view-' + v).hidden = (v !== name);
+      });
+      document.querySelectorAll('.proto-bar button[aria-pressed]').forEach((b, idx) => {
+        const map = ['hub', 'chat', 'public'];
+        b.setAttribute('aria-pressed', String(map[idx] === name));
+      });
+    }
+    function switchHubTab(tab, btn) {
+      ['keywords', 'pages', 'syndicate'].forEach(t => {
+        document.getElementById('tab-' + t).hidden = (t !== tab);
+      });
+      document.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', 'false'));
+      btn.setAttribute('aria-selected', 'true');
+    }
+    function setHubMode(mode) {
+      switchView('hub');
+      document.getElementById('hub-empty').hidden = (mode !== 'empty');
+      document.getElementById('hub-data').hidden = (mode === 'empty');
+      document.getElementById('downgrade-banner').hidden = (mode !== 'downgrade');
+    }
+    function togglePublicTrial() {
+      switchView('public');
+      const bar = document.getElementById('public-trial-bar');
+      bar.hidden = !bar.hidden;
+    }
+    function toggleFaq(btn) {
+      const ans = btn.nextElementSibling;
+      const isHidden = ans.hidden;
+      ans.hidden = !isHidden;
+      btn.querySelector('span:last-child').textContent = isHidden ? '收起' : '展开';
+    }
+    function openModal(id) {
+      closeModals();
+      document.getElementById(id).hidden = false;
+    }
+    function closeModals() {
+      document.querySelectorAll('.modal-backdrop').forEach(m => m.hidden = true);
+    }
+    function convergeSync() {
+      document.getElementById('sync-actions').innerHTML = '<span class="pill ok">已确认并同步上线 · 约 30 秒内生效</span>';
+    }
+    function toggleWechatQr() {
+      const el = document.getElementById('wechat-qr-block');
+      el.hidden = !el.hidden;
+    }
+    function convergePublish(mode) {
+      document.getElementById('publish-actions').innerHTML =
+        '<span class="pill ok">已确认' + mode + '并派发至电脑助手 · 不消耗能量点</span>';
+    }
+  </script>
+</body>
+</html>

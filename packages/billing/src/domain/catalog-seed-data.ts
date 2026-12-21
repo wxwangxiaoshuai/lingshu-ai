@@ -267,7 +267,7 @@ export const DEFAULT_PRICING_METERS: readonly CreatePricingMeterInput[] = [
   },
   {
     meterKey: 'geo.probe',
-    displayName: 'GEO 全引擎品牌探测',
+    displayName: 'GEO 云端全引擎品牌快检',
     mode: 'FLAT_UNIT',
     status: 'ACTIVE',
     costConfig: {
@@ -283,7 +283,26 @@ export const DEFAULT_PRICING_METERS: readonly CreatePricingMeterInput[] = [
     },
     freeOnFailure: true,
     planDiscountBps: { ...DEFAULT_PLAN_DISCOUNT_BPS },
-    changeNote: '系统初始化 Seed',
+    changeNote: '系统初始化 Seed（专用于 CLOUD_LIGHT 付费云端探针）',
+  },
+  {
+    meterKey: 'geo.desktop_probe',
+    displayName: 'GEO 桌面端真探针（平台吸收 0 积分，按月度词次计量）',
+    mode: 'FLAT_UNIT',
+    status: 'ACTIVE',
+    costConfig: {
+      mode: 'FLAT_UNIT',
+      unitName: '词次',
+      unitStep: 1,
+      roundingMode: 'CEIL',
+      unitCostMicros: 0,
+    },
+    chargeConfig: {
+      strategy: 'PLATFORM_ABSORBED',
+    },
+    freeOnFailure: true,
+    planDiscountBps: { ...DEFAULT_PLAN_DISCOUNT_BPS },
+    changeNote: '系统初始化 Seed（934 DESKTOP_REAL 真探针，0 积分平台吸收）',
   },
   {
     meterKey: 'media.video-remix',

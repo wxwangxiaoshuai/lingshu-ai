@@ -62,6 +62,12 @@ export interface ProactiveExecutorDeps {
   readonly probeRunner: ProactiveProbeRunner;
   readonly concurrencySlot?: ProactiveConcurrencySlotPort;
   readonly customRoutineTurnDispatch?: CustomRoutineTurnDispatchPort;
+  /** Feature 934：PRO 套餐 GEO 周期真探针专用执行分支（严禁跌入 BUSINESS_BRIEF 错跑经营简报） */
+  readonly geoPeriodicProbeTrigger?: (input: {
+    readonly ctx: TenantContext;
+    readonly routine: ProactiveRoutineRow;
+    readonly windowKey: string;
+  }) => Promise<{ readonly probeRunId?: string; readonly reservedWords: number; readonly summaryText: string }>;
 }
 
 export interface ExecuteRoutineOptions {
@@ -342,10 +348,13 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
         return { mode: 'SYNC', status: 'DUPLICATE', summaryText: '同窗口运行记录已存在，已幂等跳过' };
       }
 
-      // 最前置定量只读余额预检（零 Hold、零 LLM）
-      const creditSummary = await deps.creditQueryPort.getAccountSummary(preflight.ownerCtx);
+      // 最前置定量只读余额预检（零 Hold、零 LLM；GEO 桌面端周期探针按 0 积分月度词次控制，跳过 50 积分门槛）
+      const skipCreditGate = preflight.routine.routineType === 'GEO_PERIODIC_PROBE';
+      const creditSummary = skipCreditGate
+        ? { signedNetAvailablePoints: PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS }
+        : await deps.creditQueryPort.getAccountSummary(preflight.ownerCtx);
       const minPoints = PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS;
-      if (creditSummary.signedNetAvailablePoints < minPoints) {
+      if (!skipCreditGate && creditSummary.signedNetAvailablePoints < minPoints) {
         await checkLease();
         let firstBroadcastId: ProactiveBroadcastItemId | undefined;
         await withTenantTransaction(deps.db, tenantId, async (tx) => {
@@ -431,6 +440,102 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             ),
           );
           return { mode: 'SYNC', status: 'FAILED', summaryText: `派发失败：${safeMsg}`, runId: run.id };
+        }
+      }
+
+      if (preflight.routine.routineType === 'GEO_PERIODIC_PROBE') {
+        if (!deps.geoPeriodicProbeTrigger) {
+          await checkLease();
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              'GEO 周期探针执行器未配置',
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: 'GEO 周期探针执行器未配置', runId: run.id };
+        }
+        try {
+          await checkLease();
+          const probeOut = await deps.geoPeriodicProbeTrigger({
+            ctx: preflight.ownerCtx,
+            routine: preflight.routine,
+            windowKey: options.windowKey,
+          });
+          await checkLease();
+          let firstBroadcastId: ProactiveBroadcastItemId | undefined;
+          await withTenantTransaction(deps.db, tenantId, async (tx) => {
+            await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+              status: 'SUCCEEDED',
+              consumedPoints: 0,
+              summaryText: truncateText(probeOut.summaryText, 400),
+              agentRunId: null,
+            });
+            if (options.triggerMode === 'SCHEDULED') {
+              await proactiveRoutineRepository.resetFailureCountersAndMarkRan(
+                tx,
+                tenantId,
+                preflight.routine.id,
+                now,
+                'SUCCEEDED',
+              );
+            }
+            const ids = await deps.routineService.fanoutBroadcastInTx(
+              tx,
+              tenantId,
+              preflight.recipients,
+              {
+                routineId: preflight.routine.id,
+                runId: run.id,
+                broadcastKind: 'BRIEF',
+                title: `${preflight.routine.name}已触发`,
+                cardPayload: {
+                  broadcastKind: 'BRIEF',
+                  routineId: preflight.routine.id,
+                  routineType: 'GEO_PERIODIC_PROBE',
+                  routineName: preflight.routine.name,
+                  title: `${preflight.routine.name}已触发`,
+                  timestampLabel: now.toISOString().slice(0, 16).replace('T', ' '),
+                  tone: 'brand',
+                  summaryText: truncateText(probeOut.summaryText, 240),
+                  metrics: [
+                    { label: '触发意图词', value: `${probeOut.reservedWords} 词` },
+                  ],
+                },
+              },
+            );
+            firstBroadcastId = ids[0];
+          });
+          return {
+            mode: 'SYNC',
+            status: 'SUCCEEDED',
+            summaryText: probeOut.summaryText,
+            broadcastId: firstBroadcastId,
+            runId: run.id,
+          };
+        } catch (err) {
+          await checkLease();
+          const safeMsg = sanitizeErrorMessage(err);
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              safeMsg,
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: `GEO 周期探针触发失败：${safeMsg}`, runId: run.id };
         }
       }
 

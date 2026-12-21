@@ -97,6 +97,15 @@ export type LeadRoutingConfigId = Brand<string, 'LeadRoutingConfigId'>;
 export type DesktopDeviceId = Brand<string, 'DesktopDeviceId'>;
 export type DesktopSlotId = Brand<string, 'DesktopSlotId'>;
 export type DesktopExecutionId = Brand<string, 'DesktopExecutionId'>;
+export type GeoMonthlyQuotaId = Brand<string, 'GeoMonthlyQuotaId'>;
+export type GeoKeywordId = Brand<string, 'GeoKeywordId'>;
+export type GeoProbeRunId = Brand<string, 'GeoProbeRunId'>;
+export type GeoProbeResultId = Brand<string, 'GeoProbeResultId'>;
+export type GeoAnchorPageId = Brand<string, 'GeoAnchorPageId'>;
+export type GeoAnchorSlugRedirectId = Brand<string, 'GeoAnchorSlugRedirectId'>;
+export type GeoSyndicateContentId = Brand<string, 'GeoSyndicateContentId'>;
+export type GeoPoiAuditId = Brand<string, 'GeoPoiAuditId'>;
+export type GeoSourceAuthorityGraphId = Brand<string, 'GeoSourceAuthorityGraphId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -109,6 +118,9 @@ export const SYSTEM_CREDIT_ACTOR_ID = 'usr_system_credit' as UserId;
 
 /** 订阅中心后台守护扫表与状态跃迁任务专用审计操作人 ID */
 export const SYSTEM_SUBSCRIPTION_ACTOR_ID = 'usr_system_subscription' as UserId;
+
+/** GEO 公开名片页留资系统入池专用审计操作人 ID */
+export const SYSTEM_GEO_LEAD_USER_ID = 'usr_system_geo_lead' as UserId;
 
 /**
  * 构造带前缀校验的 Zod Branded ID Schema：
@@ -209,6 +221,15 @@ export const LeadRoutingConfigIdSchema = brandedIdSchema<LeadRoutingConfigId>('l
 export const DesktopDeviceIdSchema = brandedIdSchema<DesktopDeviceId>('ddev', '桌面设备 ID');
 export const DesktopSlotIdSchema = brandedIdSchema<DesktopSlotId>('dslot', '桌面槽位 ID');
 export const DesktopExecutionIdSchema = brandedIdSchema<DesktopExecutionId>('dexec', '桌面端执行 ID');
+export const GeoMonthlyQuotaIdSchema = brandedIdSchema<GeoMonthlyQuotaId>('gmq', 'GEO 月度配额 ID');
+export const GeoKeywordIdSchema = brandedIdSchema<GeoKeywordId>('gkw', 'GEO 意图词 ID');
+export const GeoProbeRunIdSchema = brandedIdSchema<GeoProbeRunId>('gpr', 'GEO 探针批次 ID');
+export const GeoProbeResultIdSchema = brandedIdSchema<GeoProbeResultId>('gpres', 'GEO 探针结果 ID');
+export const GeoAnchorPageIdSchema = brandedIdSchema<GeoAnchorPageId>('gap', 'GEO 托管名片页 ID');
+export const GeoAnchorSlugRedirectIdSchema = brandedIdSchema<GeoAnchorSlugRedirectId>('gsr', 'GEO 路径重定向 ID');
+export const GeoSyndicateContentIdSchema = brandedIdSchema<GeoSyndicateContentId>('gsc', 'GEO 寄生分发稿件 ID');
+export const GeoPoiAuditIdSchema = brandedIdSchema<GeoPoiAuditId>('gpia', 'GEO POI 核查 ID');
+export const GeoSourceAuthorityGraphIdSchema = brandedIdSchema<GeoSourceAuthorityGraphId>('gsag', 'GEO 信源图谱 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -322,4 +343,13 @@ export const IdFactory = {
   desktopDevice: () => createPrefixedId<DesktopDeviceId>('ddev'),
   desktopSlot: () => createPrefixedId<DesktopSlotId>('dslot'),
   desktopExecution: () => createPrefixedId<DesktopExecutionId>('dexec'),
+  geoMonthlyQuota: () => createPrefixedId<GeoMonthlyQuotaId>('gmq'),
+  geoKeyword: () => createPrefixedId<GeoKeywordId>('gkw'),
+  geoProbeRun: () => createPrefixedId<GeoProbeRunId>('gpr'),
+  geoProbeResult: () => createPrefixedId<GeoProbeResultId>('gpres'),
+  geoAnchorPage: () => createPrefixedId<GeoAnchorPageId>('gap'),
+  geoAnchorSlugRedirect: () => createPrefixedId<GeoAnchorSlugRedirectId>('gsr'),
+  geoSyndicateContent: () => createPrefixedId<GeoSyndicateContentId>('gsc'),
+  geoPoiAudit: () => createPrefixedId<GeoPoiAuditId>('gpia'),
+  geoSourceAuthorityGraph: () => createPrefixedId<GeoSourceAuthorityGraphId>('gsag'),
 } as const;

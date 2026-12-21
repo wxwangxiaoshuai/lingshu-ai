@@ -50,6 +50,7 @@ export function createLeadAttributionQueryService(deps: { readonly db: LingShuDb
             dateTo,
             attributionModel: query.attributionModel,
             groupBy: query.groupBy,
+            sourceChannels: query.sourceChannels,
           }),
           query.groupBy === 'storeId' ? storeRepository.listByTenant(tx, ctx.tenantId) : Promise.resolve([]),
         ]);

@@ -5,6 +5,9 @@ import {
   type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
   type DesktopExecutionCardProps,
+  type GeoAnchorSyncCardProps,
+  type GeoDiagnosisCardProps,
+  type GeoPublishApprovalCardProps,
   type HandoffReceiptCardProps,
   type HitlApprovalResolvedState,
   type HitlEditableField,
@@ -36,6 +39,9 @@ import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth
 import { DeepLinkNavCard } from './deep-link-nav-card.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { DesktopExecutionCard } from './desktop-execution-card.js';
+import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
+import { GeoAnchorSyncCard } from './geo-anchor-sync-card.js';
+import { GeoPublishApprovalCard } from './geo-publish-approval-card.js';
 import { HandoffReceiptCard } from './handoff-receipt-card.js';
 import { LeadHandoffCard } from './lead-handoff-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
@@ -593,6 +599,35 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           readonlyMode={readonlyMode}
         />
       );
+    },
+  });
+
+  // 24. geo_diagnosis_card：GEO AI 搜店首诊体检卡（934）
+  registerA2UIBusinessCard('geo_diagnosis_card', {
+    allowedActionKinds: ['INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as GeoDiagnosisCardProps;
+      return <GeoDiagnosisCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 25. geo_anchor_sync_card：GEO 托管名片页活页同步确认卡（934）
+  registerA2UIBusinessCard('geo_anchor_sync_card', {
+    allowedActionKinds: ['INSPECT_NAV', 'HITL_DECISION'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as GeoAnchorSyncCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <GeoAnchorSyncCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 26. geo_publish_approval_card：GEO 寄生分发与公众号一键群发审批卡（934）
+  registerA2UIBusinessCard('geo_publish_approval_card', {
+    allowedActionKinds: ['LOCAL_UI', 'HITL_DECISION', 'DIRECT_API', 'AGENT_CONTINUE'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as GeoPublishApprovalCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <GeoPublishApprovalCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
     },
   });
 }

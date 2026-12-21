@@ -8,6 +8,7 @@ import type {
   LeadIntentLevel,
   LeadInvalidReason,
   LeadLostReason,
+  LeadSourceChannelCode,
   LeadStatus,
   StoreId,
   TenantContext,
@@ -173,6 +174,8 @@ export interface LeadAttributionQueryInput {
   readonly dateToIso?: string | null;
   readonly attributionModel: 'FIRST_TOUCH' | 'LAST_TOUCH';
   readonly groupBy: 'sourceChannel' | 'sourceObject' | 'sourceEngine' | 'intentTag' | 'storeId';
+  /** 可选来源渠道过滤（按 attributionModel 动态匹配 firstTouchChannel / lastTouchChannel） */
+  readonly sourceChannels?: readonly LeadSourceChannelCode[];
 }
 
 export interface LeadAttributionQueryPort {
@@ -180,6 +183,25 @@ export interface LeadAttributionQueryPort {
     ctx: TenantContext,
     query: LeadAttributionQueryInput,
   ): Promise<LeadAttributionSummaryDto>;
+}
+
+/** GEO/内容模块跨领域同步 944 软归因规则（暗号/活码）端口，严禁跨域直写 lead_attribution_rules 表 */
+export interface LeadAttributionRuleSyncPort {
+  upsertSoftAttributionRule(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly storeId?: StoreId | null;
+      readonly sourceChannel: 'GEO_PAGE' | 'GEO_CONTENT';
+      readonly sourceObjectId: string;
+      readonly sourceObjectName?: string | null;
+      readonly keywordCode?: string;
+      readonly wecomStateTag?: string;
+      readonly intentTag?: string;
+      readonly actorUserId?: UserId;
+    },
+  ): Promise<void>;
+  disableSoftAttributionRule(tx: TenantTx, tenantId: TenantId, sourceObjectId: string): Promise<void>;
 }
 
 /** 内部领域事件载荷定义（只读广播，供未来新飞轮订阅） */

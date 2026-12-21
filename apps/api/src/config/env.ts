@@ -13,6 +13,9 @@ export const EnvSchema = z
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
     API_HOST: z.string().default('0.0.0.0'),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    GEO_PUBLIC_BASE_URL: z.string().trim().url().default('http://localhost:3010'),
+    GEO_PUBLIC_PORT: z.coerce.number().int().min(0).max(65535).default(3010),
+    GEO_LEAD_API_BASE_URL: z.string().trim().url().optional(),
     COOKIE_SECRET: z.string().min(16).default(DEV_COOKIE_SECRET),
     COOKIE_SECURE: z.preprocess(
       (val) => (val === 'true' || val === true ? true : val === 'false' || val === false ? false : undefined),
@@ -226,6 +229,13 @@ export const EnvSchema = z
         code: z.ZodIssueCode.custom,
         path: ['DATABASE_URL'],
         message: '生产环境必须配置 DATABASE_URL',
+      });
+    }
+    if (!data.GEO_PUBLIC_BASE_URL || data.GEO_PUBLIC_BASE_URL.includes('localhost')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['GEO_PUBLIC_BASE_URL'],
+        message: '生产环境必须显式配置非 localhost 的 GEO_PUBLIC_BASE_URL（如 https://p.lingshu.ai）',
       });
     }
     if (!data.REDIS_URL?.trim()) {

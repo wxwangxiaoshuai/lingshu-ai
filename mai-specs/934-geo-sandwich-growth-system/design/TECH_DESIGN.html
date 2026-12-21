@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>无官网 GEO 三明治获客系统与 GEO 数字员工重构 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构</a>
+        <a href="#database">数据结构</a>
+        <a href="#flows">核心链路</a>
+        <a href="#contracts">接口与契约</a>
+        <a href="#code">关键代码</a>
+        <a href="#risks">风险与兼容</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">无官网 GEO 三明治获客系统与 GEO 数字员工重构</h1>
+          <p class="hero-lead">面向无官网中小企业的「诊 → 建 → 铺 → 收 → 反哺」AI 搜索获客闭环技术方案（L4 风险等级，基线 <code>main@8051829</code>）：以独立无前缀公开 SSR 托管域、双模探针原子词次账本、935 桌面端系统内发布与 944 统一线索归因构建核心增长引擎，并彻底重构 <code>geo</code> 数字员工、5 个生产级 Skill 与 <code>sys_geo</code> 能力包。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="GEO 三明治获客闭环架构示意">
+              <defs>
+                <marker id="geo-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="14" y="24" width="118" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="73" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">诊 · 双模探针</text>
+              <text x="73" y="72" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">云端初筛 / 935 真探针</text>
+
+              <rect x="154" y="24" width="122" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="215" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">建 · 托管名片页</text>
+              <text x="215" y="72" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">SSR + JSON-LD + llms.txt</text>
+
+              <rect x="298" y="24" width="122" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="359" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">铺 · 寄生分发</text>
+              <text x="359" y="72" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">980 合规 + 系统内群发</text>
+
+              <rect x="442" y="24" width="104" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="494" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">收 · 944 ROI</text>
+              <text x="494" y="72" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">强/软归因与淘汰词</text>
+
+              <line x1="132" y1="60" x2="152" y2="60" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#geo-arrow)" />
+              <line x1="276" y1="60" x2="296" y2="60" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#geo-arrow)" />
+              <line x1="420" y1="60" x2="440" y2="60" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#geo-arrow)" />
+
+              <rect x="74" y="136" width="412" height="58" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-dasharray="5 4" stroke-width="1.4" />
+              <text x="280" y="160" text-anchor="middle" fill="var(--doc-text)" font-size="12.5" font-weight="600">核心护栏：四档配额最前置预检 · 托管域防连坐三重门禁 · 脱敏信源权重图谱</text>
+              <text x="280" y="179" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">sys_geo 能力包 + 重构 geo 专员 + 5 个生产级 Skill · 全局零 Drawer 与 5 类 A2UI 动作契约</text>
+
+              <path d="M 494 96 L 494 118 L 73 118 L 73 98" fill="none" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#geo-arrow)" />
+            </svg>
+          </div>
+          <figcaption>GEO 三明治获客系统四步闭环与核心安全/配额护栏</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="architecture" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>遵循战略 DDD 与战术轻量六边形范式，将 GEO 核心纯领域逻辑与用例编排下沉至 <code>packages/core-domains/src/geo/</code>，由 <code>apps/api</code>、<code>apps/agent-worker</code> 与 <code>apps/job-worker</code> 共同复用；所有服务严格无状态，零进程内业务缓存，全环境使用真实 PG/Redis。</p>
+          <ul>
+            <li><strong>跨域零直查</strong>：严禁直查/直写 <code>leads</code> 及 944 规则表，统一经 <code>LeadIngestPort</code>、按首/末触列过滤 <code>sourceChannels</code> 的 <code>LeadAttributionQueryPort</code> 及新增 <code>LeadAttributionRuleSyncPort</code> 协作。</li>
+            <li><strong>独立公开 SSR 端口与读路径隔离</strong>：在 <code>apps/api</code> 内以 <code>GEO_PUBLIC_PORT</code>（本地默认 <code>3010</code>）启动独立公开 SSR Fastify 实例，全环境无 <code>/p/</code> 前缀；公开读路径收口为极窄白名单 <code>*Platform(tx: PlatformTx)</code> 方法，<code>geoSchema</code> 注册入 <code>packages/db/src/client.ts</code> 纳入运行时防串租守卫。</li>
+            <li><strong>防连坐白名单与逾额最前置</strong>：所有计费与月度词次配额校验排在 HITL 与外调之前；<code>evaluateAnchorIndexability</code> 复用 7 态 <code>SubscriptionStatus</code> 实行白名单放行（阻断 <code>INACTIVE</code>），管理端紧急下线同步双清 HTML + <code>llms.txt</code> 缓存并直接返回 <code>410 Gone</code>（≤ 3 秒生效）。</li>
+            <li><strong>双 UI 门禁</strong>：严守零紫色、零裸原生控件、全局零 Drawer（统一固定视口居中 Modal）、3 张新 A2UI 卡片严格收口 5 类 <code>LiquidActionKind</code>（<code>render: (ctx) =&gt; ...</code> 签名）并登记画廊。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多端接入、双端口 API、无状态 Worker 与共享核心域架构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: GEO 系统整体架构图
+    subgraph Clients["多端接入"]
+        C1["C 端用户 / AI 爬虫&lt;br/&gt;{GEO_PUBLIC_BASE_URL}/{tenantSlug}"]
+        M1["商家端 web-merchant&lt;br/&gt;/growth/geo 与工作台 A2UI"]
+        A1["管理端 web-admin&lt;br/&gt;托管域风控与信源图谱"]
+        D1["935 桌面端 desktop-agent&lt;br/&gt;GEO_PROBE 与发布驱动"]
+    end
+    subgraph ApiHost["apps/api（无状态双端口）"]
+        SSR["独立公开 SSR 端口 (3010)&lt;br/&gt;/{tenantSlug} · /llms.txt · /sitemap.xml · /directory"]
+        API["主 API 端口&lt;br/&gt;/api/v1/{merchant,admin,public}/geo/*"]
+        WSS["935 Desktop WSS 网关"]
+    end
+    subgraph Workers["无状态执行进程"]
+        AW["apps/agent-worker&lt;br/&gt;sys_geo + geo 专员 + 5 Skill"]
+        JW["apps/job-worker&lt;br/&gt;降级收敛 · 935终态接力 · 活页检查 · 每日图谱重算"]
+    end
+    subgraph Core["packages/core-domains/src/geo"]
+        DOM["domain/（配额/防连坐/Slug/模板/SSR/降级纯函数）"]
+        SVC["services/（首诊/词库/探针/名片页/分发/POI/ROI/治理）"]
+    end
+    subgraph Base["复用底座"]
+        LEAD["944 Lead Ports"]
+        COMP["980 ComplianceGuard"]
+        KB["947 画像 &amp; 976 知识库"]
+        PG["PG 16 (FORCE RLS) &amp; Redis"]
+    end
+    C1 --&gt; SSR
+    C1 --&gt; API
+    M1 --&gt; API
+    A1 --&gt; API
+    D1 &lt;--&gt; WSS
+    SSR --&gt; SVC
+    API --&gt; SVC
+    AW --&gt; SVC
+    JW --&gt; SVC
+    SVC --&gt; DOM
+    SVC --&gt; LEAD
+    SVC --&gt; COMP
+    SVC --&gt; KB
+    SVC --&gt; PG
+    SVC &lt;--&gt; WSS</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="database" aria-labelledby="h-db">
+          <h2 id="h-db"><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>新增 10 张表（迁移 <code>0051_geo_sandwich_tables.sql</code>），全部采用逻辑外键 + 复合索引 + 全表全列中文 <code>COMMENT</code>；9 张租户表全部开启 <code>FORCE RLS</code> 并注册进 <code>packages/db/src/client.ts</code> 运行时守卫，平台级脱敏表 <code>geo_source_authority_graph</code> 物理不含 <code>tenant_id</code> 列。<code>geo_tenant_states</code> 不冗余存储到期宽限期（直读 <code>subscriptions.gracePeriodEnd</code> 真源），<code>geo_anchor_pages</code> 补齐 <code>city</code>/<code>industry_code</code> 目录索引与 <code>snapshot_version</code> 乐观锁。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>GEO 核心实体 ER 关系与关键字段</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: GEO 核心表结构 ER 图
+    geo_tenant_states ||--o{ geo_monthly_quotas : "tenant_id"
+    geo_tenant_states ||--o{ geo_intent_keywords : "tenant_id"
+    geo_tenant_states ||--o{ geo_anchor_pages : "tenant_id"
+    geo_probe_runs ||--o{ geo_probe_results : "probe_run_id"
+    geo_anchor_pages ||--o{ geo_anchor_slug_redirects : "anchor_page_id"
+    geo_intent_keywords ||--o{ geo_syndicate_contents : "keyword_id"
+    geo_tenant_states ||--o{ geo_poi_audits : "tenant_id"
+    geo_tenant_states {
+        text tenant_id PK "租户ID"
+        int trial_diagnosis_used "TRIAL首诊次数"
+        timestamptz downgrade_grace_deadline_at "降级宽限截止"
+        text downgrade_retained_store_id "保留主力门店"
+    }
+    geo_monthly_quotas {
+        text id PK "gmq_主键"
+        text tenant_id "租户ID"
+        text period_ym "YYYY-MM账期"
+        int desktop_probe_reserved "预扣词次"
+        int desktop_probe_used "已扣词次"
+    }
+    geo_intent_keywords {
+        text id PK "gkw_主键"
+        text tenant_id "租户ID"
+        text keyword "买单意图词"
+        text category "词类枚举"
+        text status "ACTIVE|ARCHIVED"
+        int priority_order "降级活跃窗排序"
+    }
+    geo_probe_runs {
+        text id PK "gpr_主键"
+        text tenant_id "租户ID"
+        text probe_mode "CLOUD_LIGHT|DESKTOP_REAL"
+        int word_credits_reserved "预扣词次"
+        int word_credits_charged "实扣词次"
+        int word_credits_refunded "退还词次"
+        text idempotency_key "租户级幂等键"
+        text request_fingerprint "入参指纹(409防异参)"
+    }
+    geo_probe_results {
+        text id PK "gpres_主键"
+        text probe_run_id "探针批次ID"
+        text engine "DOUBAO|DEEPSEEK|YUANBAO"
+        text error_code "失败分类"
+        boolean word_settled "单词已结算标记"
+        boolean brand_mentioned "是否提及"
+        int brand_rank "推荐顺位"
+        text answer_summary "AI回答摘要"
+        text screenshot_cos_key "COS截图路径"
+    }
+    geo_anchor_pages {
+        text id PK "gap_主键"
+        text tenant_id "租户ID"
+        text tenant_slug "无前缀根Slug"
+        text store_slug "分店子Slug"
+        text city "城市索引列"
+        text industry_code "行业索引列"
+        text index_state "收录状态枚举"
+        text compliance_state "980合规状态"
+        boolean admin_force_offline "管理端下线"
+        int snapshot_version "乐观锁版本"
+        int crawler_hits_30d "近30天滑动窗口抓取"
+    }
+    geo_anchor_slug_redirects {
+        text id PK "gsr_主键"
+        text old_tenant_slug "旧Slug"
+        text new_tenant_slug "新Slug(301)"
+    }
+    geo_syndicate_contents {
+        text id PK "gsc_主键"
+        text channel "知乎|百家号|公众号|其他"
+        text publish_mode "群发|草稿|手动包"
+        text title "稿件标题"
+        text body_markdown "Markdown正文"
+        text publish_status "发布状态机"
+        text published_url "回填外链"
+    }
+    geo_poi_audits {
+        text id PK "gpia_主键"
+        text store_id "门店ID"
+        text platform "高德|百度|点评|抖音"
+        text audit_status "差异状态"
+    }
+    geo_source_authority_graph {
+        text id PK "平台级无tenant_id"
+        text industry_code "行业编码"
+        text engine "AI引擎"
+        text cited_domain "脱敏域名"
+        bigint weighted_rank_score "加权分(×10000)"
+    }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flows" aria-labelledby="h-flows">
+          <h2 id="h-flows"><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <p>桌面端真探针锁定「1 词 × 1 轮 3 引擎 = 1 词次、0 积分（<code>PLATFORM_ABSORBED</code>）」，采用<strong>单槽位在途 ≤ 1 条有界串行接力</strong>（规避 935 <code>409/429</code>），全链路统一锁序（先锁 <code>geo_monthly_quotas</code> 再锁 <code>geo_probe_runs</code> 防 AB-BA 死锁），935 全终态出口入队 <code>geo.desktop-exec-settled</code> 推进接力与结算；公众号群发遇扫码通过 935 <code>NEED_HUMAN</code> 原地刷新（不续期原 10m 截止时间），<code>agent_events</code> 仅存 <code>cosKey</code>。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>桌面端真探针单槽位串行接力、935 终态桥接与统一锁序结算时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 桌面端真探针词次预扣与结算时序图
+    participant M as 商家 / 946定时任务
+    participant S as GeoProbeService
+    participant Q as PG 配额账本(统一锁序)
+    participant H as 935 DesktopHandsGateway
+    participant D as 桌面端 GEO_PROBE 单槽位
+    participant J as geo.desktop-exec-settled
+    M-&gt;&gt;S: 发起真探针 (K 词, idempotencyKey, fingerprint)
+    S-&gt;&gt;Q: 先锁 geo_monthly_quotas 预扣 K 词次 → 写 geo_probe_runs + 3K PENDING
+    alt 配额不足
+        Q--&gt;&gt;M: 400 GEO_PROBE_QUOTA_EXCEEDED (不派发)
+    else 预扣成功
+        S-&gt;&gt;H: 事务外仅派发队首 1 条 PENDING (防 409/429；异常即落 NOT_DISPATCHED)
+        alt 桌面端在线
+            H-&gt;&gt;D: WSS hands.dispatch
+        else 桌面端离线
+            H--&gt;&gt;S: QUEUED_OFFLINE (仅首条入队，余项留表接力)
+        end
+        H-&gt;&gt;J: 935 全终态出口(result/sweeper/cancel/unbind)统一入队
+        J-&gt;&gt;S: settleProbeEngineResultInTx (先锁 quotas → 再锁 runs)
+        S-&gt;&gt;Q: 单词3引擎全终态：全未发出(NOT_DISPATCHED/EXPIRED/CANCELLED)退1词次，否则实扣
+        S-&gt;&gt;H: 推进下一条 PENDING 接力派发
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="contracts" aria-labelledby="h-contracts">
+          <h2 id="h-contracts"><span data-icon="module" aria-hidden="true"></span>三域接口与跨模块契约扩展</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>契约域</th>
+                  <th>入口 / 符号</th>
+                  <th>权限与核心约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>公开 SSR 托管域</td>
+                  <td><code>{GEO_PUBLIC_BASE_URL}/{tenantSlug}</code>、<code>/llms.txt</code>、<code>/robots.txt</code>、<code>/sitemap.xml</code>、<code>/directory</code></td>
+                  <td>无 <code>/p/</code> 前缀；先查活跃页再查 301 表（防跨租户抢占与死循环）；Redis 同步双清 HTML + <code>llms.txt</code>（管理端下线 ≤ 3s 且返回 <code>410 Gone</code>）；HTML 实体 + JSON-LD <code>\u003c</code> 防 XSS；<code>/sitemap.xml</code> 上界 <code>LIMIT 50000</code></td>
+                </tr>
+                <tr>
+                  <td>公开留资 API</td>
+                  <td><code>POST /api/v1/public/geo/leads</code></td>
+                  <td>拦截下线/停服页；先 <code>normalizeLeadPhone(phone)</code> + IP/指纹/<code>(anchorPageId, phoneHash)</code> 三维限流 + 10 分钟幂等键，构造系统 <code>TenantContext</code>（无外层事务）直调 944 <code>LeadIngestPort.ingestLead(ctx, input)</code></td>
+                </tr>
+                <tr>
+                  <td>商家端 API</td>
+                  <td><code>/api/v1/merchant/geo/*</code></td>
+                  <td>强制 <code>TenantContext</code> + RBAC：<code>store_operator</code> 仅可起草与回链，正式上线/群发需 <code>content.publish</code>，降级选店限 <code>tenant_owner</code></td>
+                </tr>
+                <tr>
+                  <td>管理端 API</td>
+                  <td><code>/api/v1/admin/geo/*</code></td>
+                  <td>强制 <code>PlatformTx</code>；主行返回可读商家/门店名；紧急下线需 <code>admin.compliance.manage</code> 并写审计日志</td>
+                </tr>
+                <tr>
+                  <td>跨模块最小扩展</td>
+                  <td>944 <code>sourceChannels?</code> + <code>LeadAttributionRuleSyncPort</code>、935 <code>humanVerifyMedia?</code> + <code>hands.refresh_verify_media</code>、946 <code>GEO_PERIODIC_PROBE</code>、948 <code>sys_geo</code>、A2UI 3 张新卡</td>
+                  <td>全部向下兼容；944 跟随首/末触列过滤；946 归类 <code>SCHEDULED</code> 且桌面模式跳过 50 积分门槛；A2UI 严格收口 5 类 <code>LiquidActionKind</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码骨架</h2>
+          <pre><code class="language-diff">+ packages/shared/src/geo.ts                                          # GEO 枚举、Schema、Branded ID 与错误码 SSOT
+! packages/shared/src/{lead,tenant,a2ui-catalog,a2ui-actions,agent-durable,proactive-routine,system-capability-pack}.ts # 导出 LeadSourceChannelCode、登记 RedisKeys、A2UI 3 卡、935 二维码与 946 SCHEDULED
+! packages/billing/src/domain/{plans,catalog-seed-data}.ts            # 四档套餐 GEO 权益矩阵（含 poiAuditScope）与 geo.probe / geo.desktop_probe 计费对齐
+! packages/core-domains/src/lead/{ports,lead-attribution-query.service}.ts # 扩展首/末触 sourceChannels 过滤与 LeadAttributionRuleSyncPort
++ packages/db/src/schema/geo.ts                                       # 10 张 GEO 表 Drizzle Schema（零物理外键）
+! packages/db/src/{client,index}.ts                                   # 注册 geoSchema 纳入 TENANT_TABLE_REGISTRY 运行时防串租守卫
++ packages/db/migrations/0051_geo_sandwich_tables.sql                 # 建表、中文 COMMENT、FORCE RLS 与 agent_skills.enabled=FALSE / jsonb 幂等迁移
++ packages/db/src/repositories/geo.repository.ts                      # TenantTx 与极窄白名单公开只读 *Platform(PlatformTx) 隔离仓储
++ packages/core-domains/src/geo/{domain/*,ports.ts,services/*}        # 纯领域白名单防连坐/配额/单槽位接力/SSR/降级与核心服务（package.json 导出 ./geo）
++ apps/api/src/modules/geo/{merchant,admin,public,public-ssr}.routes.ts # 三域 API 与独立公开 SSR 端口路由（server.ts 双端口优雅停机）
+! apps/api/src/modules/desktop/{desktop-wss.gateway,desktop-wss-handlers}.ts &amp; packages/db/src/repositories/desktop.repo.ts # 放行 humanVerifyMedia、NEED_HUMAN 原地刷新与全终态出口入队
++ apps/job-worker/src/handlers/geo/{lifecycle-*,anchor-freshness,desktop-exec-settled,source-graph-rebuild,crawler-stats-flush}.handler.ts # 降级自愈、935 终态桥接、乐观锁保鲜、每日图谱重算与30天滑动爬虫刷盘
++ apps/desktop-agent/src/drivers/{geo-probe-*,baijiahao,wechat-mp}.ts # 3 引擎真探针 + 百家号/公众号系统内群发驱动（main/wss-client.ts 接刷新帧）
++ apps/agent-worker/src/system-packs/sys-geo.pack.ts                  # sys_geo 能力包（TRIAL 首诊一体生成预览页）
+! packages/db/src/seeds/{agent-presets,agent-skills}.seed.ts &amp; skill-preparation-defaults.ts # 重构 geo 专员与 5 个生产级 Skill
++ packages/ui/src/ai/geo-{diagnosis,anchor-sync,publish-approval}-card.tsx # 3 张对话流 A2UI 业务卡（render 签名、登记画廊）
++ apps/web-merchant/src/pages/growth/GrowthGeoPage.tsx                # 全域获客 /growth/geo 战报页（@lingshu/ui Tabs + 4 居中 Modal，App.tsx 排除占位）
++ apps/web-admin/src/pages/geo/AdminGeoGovernancePage.tsx             # 管理端托管域风控与脱敏信源图谱页</code></pre>
+
+          <div data-tabs>
+            <div role="tablist">
+              <button type="button" role="tab" aria-selected="true">白名单防连坐门禁（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">统一锁序词次结算（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">935 扫码刷新与 A2UI 契约（拟议代码）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// 拟议代码：packages/core-domains/src/geo/domain/geo-anchor-gate.ts
+export function evaluateAnchorIndexability(input: AnchorGateInput) {
+  if (input.adminForceOffline) return noindex('BLOCKED_NOINDEX', 'ADMIN_FORCE_OFFLINE', false); // 410 Gone
+  if (input.complianceState !== 'PASS') return noindex('BLOCKED_NOINDEX', 'COMPLIANCE_NOT_PASSED', true);
+  if (input.planCode === 'TRIAL' || input.subscriptionStatus === 'TRIAL') {
+    return noindex('PREVIEW_NOINDEX', 'TRIAL_PREVIEW_ONLY', true);
+  }
+  // 严格 7 态白名单放行：阻断 INACTIVE / FROZEN_READONLY / ARCHIVED 及过期 GRACE_PERIOD
+  const subscriptionEligible =
+    input.subscriptionStatus === 'ACTIVE' ||
+    input.subscriptionStatus === 'PENDING_DOWNGRADE' ||
+    (input.subscriptionStatus === 'GRACE_PERIOD' &amp;&amp; !input.expiryGraceExpired);
+  if (!subscriptionEligible || !input.isWithinStoreIndexQuota) {
+    return noindex('DOWNGRADED_NOINDEX', 'PLAN_OR_STORE_QUOTA_EXCEEDED', true);
+  }
+  if (!input.factsComplete || !input.approvedForPublish) {
+    return noindex('PREVIEW_NOINDEX', 'FACTS_OR_APPROVAL_PENDING', true);
+  }
+  return { indexState: 'INDEXABLE', robotsMeta: 'index,follow', includeInSitemapAndDirectory: true, servePublicBody: true };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码：packages/core-domains/src/geo/services/geo-probe.service.ts
+export async function settleProbeEngineResultInTx(tx: TenantTx, tenantId: TenantId, input: SettleInput) {
+  // 统一锁序：先锁 geo_monthly_quotas，再锁 geo_probe_runs（与 reserve 一致，零 AB-BA 死锁）
+  await geoRepo.lockOrCreateMonthlyQuota(tx, tenantId, input.periodYm);
+  await geoRepo.lockProbeRun(tx, tenantId, input.probeRunId);
+  await geoRepo.markProbeResultTerminal(tx, tenantId, input.probeResultId, input.terminalClass);
+
+  const siblings = await geoRepo.listProbeResultsForKeyword(tx, tenantId, input.probeRunId, input.keywordId);
+  const allTerminal = siblings.every((r) =&gt; ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(r.status));
+  if (!allTerminal || siblings.some((r) =&gt; r.wordSettled)) return { wordRefunded: false, allEnginesTerminal: allTerminal };
+
+  // EXPIRED / CANCELLED / NOT_DISPATCHED 归未发出失败可退；RECONCILE_REQUIRED 保留扣减
+  const allFailedWithoutDispatch = siblings.every(
+    (r) =&gt; r.status === 'CANCELLED' || (r.status === 'FAILED' &amp;&amp; ['NOT_DISPATCHED', 'EXPIRED', 'CANCELLED'].includes(r.errorCode ?? '')),
+  );
+  if (allFailedWithoutDispatch) {
+    await geoRepo.releaseReservedWords(tx, tenantId, input.periodYm, 1);
+    await geoRepo.markKeywordSettled(tx, tenantId, input.probeRunId, input.keywordId, { refunded: 1, charged: 0 });
+    return { wordRefunded: true, allEnginesTerminal: true };
+  }
+  await geoRepo.commitReservedWords(tx, tenantId, input.periodYm, 1);
+  await geoRepo.markKeywordSettled(tx, tenantId, input.probeRunId, input.keywordId, { refunded: 0, charged: 1 });
+  return { wordRefunded: false, allEnginesTerminal: true };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// 拟议代码：935 原地刷新二维码（agent_events 仅存 cosKey）与 A2UI 真实注册签名
+export const HumanVerifyMediaSchema = z.object({
+  kind: z.literal('QR_CODE_IMAGE'),
+  cosKey: z.string().min(10).max(256), // 强校验前缀 tenants/${tenantId}/desktop/verify/
+  expiresAtIso: z.string().datetime(),
+  refreshable: z.boolean(),            // 触发 hands.refresh_verify_media（15s 节流，不续期 10m deadline）
+});
+
+registerA2UIBusinessCard('geo_publish_approval_card', {
+  allowedActionKinds: ['LOCAL_UI', 'HITL_DECISION', 'DIRECT_API', 'AGENT_CONTINUE'],
+  render: (ctx) =&gt; &lt;GeoPublishApprovalCard ctx={ctx} /&gt;,
+});</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="risks" aria-labelledby="h-risks">
+          <h2 id="h-risks"><span data-icon="metrics" aria-hidden="true"></span>风险缓解与发版顺序</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>核心风险</th>
+                  <th>缓解机制</th>
+                  <th>上线顺序 / 兼容约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>托管域连坐降权与隐私泄密</td>
+                  <td>单一纯函数 7 态白名单收口 + 管理端下线返回 <code>410 Gone</code> 并同步双清 HTML/<code>llms.txt</code>（≤3s）+ 公开白名单 <code>*Platform</code> 投影 + JSON-LD <code>\u003c</code> 防 XSS</td>
+                  <td>先发后端与 <code>0051</code> 迁移（<code>agent_skills.enabled=FALSE</code> + <code>jsonb</code> 重建），再发桌面端驱动与前后端页面</td>
+                </tr>
+                <tr>
+                  <td>真探针槽位冲突与双扣/漏退词次</td>
+                  <td>单槽位在途 ≤ 1 串行接力 + 统一锁序（先 <code>quotas</code> 后 <code>runs</code>）+ <code>request_fingerprint</code>（409）+ <code>word_settled</code> + 935 全终态桥接</td>
+                  <td>944 <code>sourceChannels</code> 与 935 <code>humanVerifyMedia</code> 均为可选字段，完全向后兼容</td>
+                </tr>
+                <tr>
+                  <td>公开留资表单恶意刷库</td>
+                  <td>下线/停服页拦截 + <code>normalizeLeadPhone</code> + IP/指纹/<code>(anchorPageId, phoneHash)</code> 三维限流 + 10 分钟幂等键 + 系统 <code>TenantContext</code> 调 944</td>
+                  <td>严禁直写 <code>leads</code> 与 944 规则表，不破坏既有线索中心契约</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不引入额外微服务或重型基础设施的前提下，以 <code>packages/core-domains/src/geo</code> 承载核心领域，通过独立公开 SSR 端口、Redis 主动失效缓存、行锁原子词次账本与 935/944/946/948/980 的最小契约扩展，完整闭合了无官网 GEO 三明治获客与数字员工重构的全部 L4 需求与不变量约束。完整代码骨架详见同目录 <code>CODE_DESIGN.md</code>。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

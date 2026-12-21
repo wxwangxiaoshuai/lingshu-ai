@@ -79,6 +79,9 @@ export const MAINTENANCE_JOB_NAMES = {
   LEAD_SLA_FOLLOWUP_SWEEP: 'lead.sla-followup-sweep',
   DESKTOP_OFFLINE_QUEUE_SWEEP: 'desktop.offline-queue-sweep',
   DESKTOP_RUNNING_TIMEOUT_SWEEP: 'desktop.running-timeout-sweep',
+  GEO_LIFECYCLE_SWEEP: 'geo.lifecycle-sweep',
+  GEO_SOURCE_GRAPH_REBUILD: 'geo.source-graph-rebuild',
+  GEO_CRAWLER_STATS_FLUSH: 'geo.crawler-stats-flush',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -88,6 +91,9 @@ export const ASYNC_WORKLOAD_JOB_NAMES = {
   KB_REINDEX: 'kb.reindex',
   KB_CLEANUP_DELETED: 'kb.cleanup-deleted',
   PROACTIVE_ROUTINE_EXECUTE: 'proactive.routine-execute',
+  GEO_LIFECYCLE_RECONCILE: 'geo.lifecycle-reconcile',
+  GEO_ANCHOR_FRESHNESS_CHECK: 'geo.anchor-freshness-check',
+  GEO_DESKTOP_EXEC_SETTLED: 'geo.desktop-exec-settled',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -121,6 +127,9 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.LEAD_SLA_FOLLOWUP_SWEEP,
   MAINTENANCE_JOB_NAMES.DESKTOP_OFFLINE_QUEUE_SWEEP,
   MAINTENANCE_JOB_NAMES.DESKTOP_RUNNING_TIMEOUT_SWEEP,
+  MAINTENANCE_JOB_NAMES.GEO_LIFECYCLE_SWEEP,
+  MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD,
+  MAINTENANCE_JOB_NAMES.GEO_CRAWLER_STATS_FLUSH,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -331,6 +340,30 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/1 * * * *',
     tz: 'Asia/Shanghai',
     description: '扫描桌面端人工接管超 10m、执行失联超 15m 及滞留 DISPATCHING 超 30s 任务',
+  },
+  {
+    schedulerId: 'sched_geo_lifecycle_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.GEO_LIFECYCLE_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/15 * * * *',
+    tz: 'Asia/Shanghai',
+    description: 'GEO 降级宽限期收敛、订阅到期回收与僵死 DISPATCHING 探针自愈',
+  },
+  {
+    schedulerId: 'sched_geo_crawler_stats_flush',
+    jobName: MAINTENANCE_JOB_NAMES.GEO_CRAWLER_STATS_FLUSH,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/15 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '汇总近 30 天滑动窗口 AI 与搜索爬虫抓取计数至名片页',
+  },
+  {
+    schedulerId: 'sched_geo_source_graph_rebuild',
+    jobName: MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '30 3 * * *',
+    tz: 'Asia/Shanghai',
+    description: '每日按近 30/90 天滑动窗口脱敏重算平台级 GEO 信源权重图谱',
   },
 ] as const;
 

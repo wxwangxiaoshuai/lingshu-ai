@@ -8,5 +8,6 @@ export * from './lead-broadcast-helper.js';
 export * from './lead-ingest.service.js';
 export * from './lead-handoff-bus.service.js';
 export * from './lead-attribution-query.service.js';
+export * from './lead-attribution-rule-sync.service.js';
 export * from './lead-management.service.js';
 export * from './lead-sla-sweep.service.js';

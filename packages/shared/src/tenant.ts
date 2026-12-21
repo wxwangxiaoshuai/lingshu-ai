@@ -242,6 +242,49 @@ export const RedisKeys = {
   desktopRpcReply(callerInstanceId: string): string {
     return RedisKeys.system('desktop', `rpc_reply:${callerInstanceId}`);
   },
+  /** 桌面端二维码刷新 15s 节流键（ls:{tenantId}:desktop:verify_refresh:{executionId}） */
+  desktopRefreshVerifyThrottle(tenantId: TenantId, executionId: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop', `verify_refresh:${executionId}`);
+  },
+  /** GEO 公开托管名片页 SSR HTML 缓存（ls:sys:geo:ssr:v1:{tenantSlug}:{storeSlug|root}） */
+  geoSsrPage(tenantSlug: string, storeSlug?: string | null): string {
+    return RedisKeys.system('geo', `ssr:v1:${tenantSlug.toLowerCase()}:${(storeSlug ?? 'root').toLowerCase()}`);
+  },
+  /** GEO 公开托管名片页 llms.txt 缓存（ls:sys:geo:llms:v1:{tenantSlug}:{storeSlug|root}） */
+  geoLlmsTxt(tenantSlug: string, storeSlug?: string | null): string {
+    return RedisKeys.system('geo', `llms:v1:${tenantSlug.toLowerCase()}:${(storeSlug ?? 'root').toLowerCase()}`);
+  },
+  /** GEO 公开索引（sitemap + directory）全局失效版本号（ls:sys:geo:index_ver） */
+  geoIndexVersion(): string {
+    return RedisKeys.system('geo', 'index_ver');
+  },
+  /** GEO 公开 sitemap.xml 缓存（含版本号键） */
+  geoSitemapCache(indexVersion: string | number): string {
+    return RedisKeys.system('geo', `sitemap:v${indexVersion}`);
+  },
+  /** GEO 公开 /directory 名录缓存（含版本号与筛选键） */
+  geoDirectoryCache(indexVersion: string | number, filterKey: string): string {
+    return RedisKeys.system('geo', `directory:v${indexVersion}:${filterKey}`);
+  },
+  /** GEO 30 天滑动窗口爬虫抓取按日分桶 Hash（ls:sys:geo:crawler_hits:{yyyyMMdd}） */
+  geoCrawlerHitsDay(yyyyMMdd: string): string {
+    return RedisKeys.system('geo', `crawler_hits:${yyyyMMdd}`);
+  },
+  /** GEO 公开留资 IP 限流键 */
+  geoConversionTotals(tenantId: TenantId, anchorPageId: string): string {
+    return RedisKeys.tenant(tenantId, 'geo', `conversion:${anchorPageId}`);
+  },
+  geoPublicLeadIpLimit(ip: string): string {
+    return RedisKeys.system('geo', `lead_rl:ip:${ip}`);
+  },
+  /** GEO 公开留资设备指纹限流键 */
+  geoPublicLeadFpLimit(fingerprint: string): string {
+    return RedisKeys.system('geo', `lead_rl:fp:${fingerprint}`);
+  },
+  /** GEO 公开留资单页单手机号限流键 */
+  geoPublicLeadPhoneLimit(anchorPageId: string, phoneHash: string): string {
+    return RedisKeys.system('geo', `lead_rl:ph:${anchorPageId}:${phoneHash}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

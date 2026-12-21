@@ -97,6 +97,8 @@ export interface ToolSpec<TParams extends z.ZodTypeAny = z.ZodTypeAny> extends T
   readonly parameters: TParams;
   readonly rawJsonSchema?: Record<string, unknown>;
   readonly requiredPermission?: PermissionCode;
+  /** 可选工具级最低套餐要求（在 Pack 剪枝阶段剔除低档位不可用工具，并在执行前二次兜底） */
+  readonly minPlanCode?: import('@lingshu/shared').PlanCode;
   /** 可选角色白名单（如仅限 tenant_owner 的系统工具），在能力包剪枝与 ToolPlane Step 4 双重生效 */
   readonly allowedRoles?: readonly TenantContext['role'][];
   /** 可选只读前置业务守卫（在 ToolPlane Step 4、HITL 挂起前执行，拦截对象级越权避免先建垃圾审批单） */

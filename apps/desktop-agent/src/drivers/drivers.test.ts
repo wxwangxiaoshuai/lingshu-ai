@@ -30,7 +30,15 @@ function createMockCtx(page: DesktopBrowserPageLike, signal?: AbortSignal): Desk
 describe('desktop-agent drivers & runtime', () => {
   it('默认注册表包含 web.probe 与 zhihu.article', () => {
     const reg = createDefaultDriverRegistry();
-    expect(reg.listCodes()).toEqual(['web.probe', 'zhihu.article']);
+    expect(reg.listCodes()).toEqual([
+      'web.probe',
+      'zhihu.article',
+      'geo.probe.doubao',
+      'geo.probe.deepseek',
+      'geo.probe.yuanbao',
+      'baijiahao.article',
+      'wechat_mp.article',
+    ]);
   });
 
   it('web.probe 提取标题、正文摘要并完成存证，且拦截 file:// 与内网 SSRF 地址', async () => {

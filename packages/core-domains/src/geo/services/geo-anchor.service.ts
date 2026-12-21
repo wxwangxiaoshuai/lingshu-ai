@@ -1,0 +1,399 @@
+import { publicCheckFields } from '../domain/geo-anchor-gate.js';
+import {
+  AppError,
+  type GeoAnchorPageId,
+  type GeoComplianceState,
+  type GeoTemplateCode,
+  type StoreId,
+  type TenantContext,
+  type TenantId,
+} from '@lingshu/shared';
+import { getGeoPlanEntitlements } from '@lingshu/billing';
+import {
+  geoProbeRepository,
+  geoPublicRepository,
+  geoRepository,
+  proactiveRoutineRepository,
+  withPlatformAdminTransaction,
+  withTenantTransaction,
+  type GeoAnchorPageRow,
+  type LingShuDb,
+} from '@lingshu/db';
+import {
+  checkAnchorFactsComplete,
+  evaluateAnchorIndexability,
+} from '../domain/geo-anchor-gate.js';
+import { selectRetainedStoreOnDowngrade } from '../domain/geo-downgrade.js';
+import { validateGeoSlug } from '../domain/geo-slug.js';
+import type {
+  GeoComplianceCheckPort,
+  GeoPublicCachePort,
+  GeoSubscriptionReaderPort,
+} from '../ports.js';
+
+export interface GeoAnchorServiceDeps {
+  readonly db: LingShuDb;
+  readonly subscriptionReader: GeoSubscriptionReaderPort;
+  /** 强制必填：禁止在缺失 980 合规端口时静默放行 PASS */
+  readonly complianceCheck: GeoComplianceCheckPort;
+  readonly publicCache?: GeoPublicCachePort;
+}
+
+function isPgUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code;
+  return code === '23505';
+}
+
+const DOWNGRADE_GRACE_MS = 7 * 24 * 60 * 60_000;
+
+export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
+  async function invalidateSlugsAndIndex(
+    pairs: ReadonlyArray<{ readonly tenantSlug: string; readonly storeSlug?: string | null }>,
+  ): Promise<void> {
+    if (!deps.publicCache) return;
+    await Promise.all(pairs.map((p) => deps.publicCache!.invalidateAnchorSlug(p.tenantSlug, p.storeSlug)));
+    await deps.publicCache.bumpIndexVersion();
+  }
+
+  return {
+    async listAnchorPages(ctx: TenantContext): Promise<GeoAnchorPageRow[]> {
+      return withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        geoRepository.listAnchorPages(tx, ctx.tenantId),
+      );
+    },
+
+    /** 创建或编辑名片页草稿（含全局 Slug 冲突与防他租户抢占检测、乐观锁、301 压平、980 强制预检） */
+    async upsertAnchorPage(
+      ctx: TenantContext,
+      input: {
+        readonly storeId?: StoreId | null;
+        readonly tenantSlug: string;
+        readonly storeSlug?: string | null;
+        readonly city?: string | null;
+        readonly industryCode?: string | null;
+        readonly templateCode: GeoTemplateCode;
+        readonly draftSnapshot: Record<string, unknown>;
+        readonly conversionConfig?: Record<string, unknown>;
+        readonly expectedSnapshotVersion?: number;
+      },
+    ): Promise<GeoAnchorPageRow> {
+      const tenantSlug = validateGeoSlug(input.tenantSlug, '企业路径');
+      const storeSlug = input.storeSlug ? validateGeoSlug(input.storeSlug, '门店路径') : null;
+
+      const existingPre = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        geoRepository.findAnchorPageByStore(tx, ctx.tenantId, input.storeId ?? null),
+      );
+
+      // 全局唯一与防跨租户抢占检测（PlatformTx 只读，后续落库时仍兜底捕获 23505 转 409）
+      const conflict = await withPlatformAdminTransaction(deps.db, (ptx) =>
+        geoPublicRepository.checkSlugConflictPlatform(ptx, {
+          tenantId: ctx.tenantId,
+          excludeAnchorPageId: existingPre?.id as GeoAnchorPageId | undefined,
+          tenantSlug,
+          storeSlug,
+        }),
+      );
+      if (conflict.conflict) {
+        throw new AppError({
+          code: 'GEO_SLUG_CONFLICT',
+          httpStatus: 409,
+          message:
+            conflict.reason === 'REDIRECT_RESERVED_BY_OTHER'
+              ? '该路径为其他商家的历史重定向路径，不可占用，请更换'
+              : '该路径已被占用，请更换',
+        });
+      }
+
+      // 联系方式随草稿版本审批，不能让未通过审核的活码提前覆盖线上版本。
+      const config = input.conversionConfig ?? existingPre?.conversionConfigJson ?? {};
+      const snapshot: Record<string, unknown> = {
+        ...input.draftSnapshot,
+        _route:{tenantSlug,storeSlug,city:input.city??existingPre?.city??null,industryCode:input.industryCode??existingPre?.industryCode??null,templateCode:input.templateCode},
+        contactPhone: input.draftSnapshot.contactPhone ?? config.phone ?? '',
+        wecomQrUrl: input.draftSnapshot.wecomQrUrl ?? config.wecomQrUrl ?? config.wechatQrUrl ?? '',
+        leadFormEnabled: input.draftSnapshot.leadFormEnabled ?? config.leadFormEnabled ?? true,
+      };
+      // 强制 980 合规预检（严禁静默 PASS）
+      const textFields=publicCheckFields(snapshot);
+      const checkRes = await deps.complianceCheck.checkFields(ctx, textFields);
+      const complianceState: GeoComplianceState = checkRes.passed ? 'PASS' : 'REJECTED';
+
+      const factsComplete = checkAnchorFactsComplete(snapshot);
+      let oldSlugPair: { tenantSlug: string; storeSlug: string | null } | null = null;
+
+      let saved: GeoAnchorPageRow;
+      try {
+        saved = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const found = await geoRepository.findAnchorPageByStore(tx, ctx.tenantId, input.storeId ?? null);
+          const locked = found
+            ? await geoRepository.lockAnchorPageById(tx, ctx.tenantId, found.id as GeoAnchorPageId)
+            : null;
+          if (!locked) {
+            return geoRepository.createAnchorPage(tx, ctx.tenantId, {
+              storeId: input.storeId ?? null,
+              tenantSlug,
+              storeSlug,
+              city: input.city ?? null,
+              industryCode: input.industryCode ?? null,
+              templateCode: input.templateCode,
+              indexState: 'PREVIEW_NOINDEX',
+              complianceState,
+              factsComplete,
+              approvedForPublish: false,
+              draftSnapshotJson: snapshot,
+              publishedSnapshotJson: null,
+              conversionConfigJson: {},
+            });
+          }
+
+          if (
+            input.expectedSnapshotVersion !== undefined &&
+            locked.snapshotVersion !== input.expectedSnapshotVersion
+          ) {
+            throw new AppError({
+              code: 'RESOURCE_CONFLICT',
+              httpStatus: 409,
+              message: '名片页已被他人或保鲜任务更新，请刷新最新版本后再保存',
+            });
+          }
+
+          oldSlugPair = { tenantSlug: locked.tenantSlug, storeSlug: locked.storeSlug };
+          // 公开路由与模板必须和审批的快照一起切换。
+          return (await geoRepository.updateAnchorPage(tx,ctx.tenantId,locked.id as GeoAnchorPageId,{
+            pendingDiffJson:null,
+            complianceState,
+            factsComplete,
+            snapshotVersion: locked.snapshotVersion + 1,
+            draftSnapshotJson: snapshot,
+          }))!;
+        });
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new AppError({
+            code: 'GEO_SLUG_CONFLICT',
+            httpStatus: 409,
+            message: '该路径已被并发抢占，请更换其他路径',
+          });
+        }
+        throw err;
+      }
+
+      const pairsToClear = [{ tenantSlug, storeSlug }, ...(oldSlugPair ? [oldSlugPair] : [])];
+      await invalidateSlugsAndIndex(pairsToClear);
+      return saved;
+    },
+
+    /** L2 确认上线或确认活页同步（严格执行 7 态白名单防连坐门禁） */
+    async publishAnchorPage(ctx: TenantContext, anchorPageId: GeoAnchorPageId, expectedVersion?: number): Promise<GeoAnchorPageRow> {
+      const sub = await deps.subscriptionReader.getTenantSubscriptionSnapshot(ctx.tenantId);
+      const entitlements = getGeoPlanEntitlements(sub.planCode);
+      const now = new Date();
+      const previous:{tenantSlug:string;storeSlug:string|null}[]=[];
+
+      const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        // 先锁 geo_tenant_states 串行化同租户上线配额核验，杜绝 READ COMMITTED 并发突破 maxIndexedStores
+        await geoProbeRepository.lockOrCreateTenantState(tx, ctx.tenantId);
+        const page = await geoRepository.lockAnchorPageById(tx, ctx.tenantId, anchorPageId);
+        if (!page) throw new AppError({ code: 'GEO_ANCHOR_NOT_FOUND', httpStatus: 404, message: '未找到该托管名片页' });
+        if (expectedVersion !== undefined && expectedVersion !== page.snapshotVersion) {
+          throw new AppError({ code: 'RESOURCE_CONFLICT', httpStatus: 409, message: '资料已变化，请重新核对后再发布' });
+        }
+        if (page.adminForceOffline) {
+          throw new AppError({ code: 'GEO_ANCHOR_FORCE_OFFLINE', httpStatus: 403, message: '该名片页已被平台风控强制下线，无法自行上线' });
+        }
+        if (page.complianceState !== 'PASS') {
+          throw new AppError({ code: 'GEO_ANCHOR_COMPLIANCE_REQUIRED', httpStatus: 400, message: '请先通过内容合规检查后再上线' });
+        }
+        if (!page.factsComplete) {
+          throw new AppError({ code: 'GEO_ANCHOR_FACTS_INCOMPLETE', httpStatus: 400, message: '请补全门店名称、主营业务、城市与联系方式后再上线' });
+        }
+
+        const allPages = await geoRepository.listAnchorPages(tx, ctx.tenantId);
+        const alreadyIndexedCount = allPages.filter(
+          (p) => p.id !== page.id && p.indexState === 'INDEXABLE',
+        ).length;
+        const isWithinStoreIndexQuota = alreadyIndexedCount + 1 <= entitlements.maxIndexedStores;
+
+        const gate = evaluateAnchorIndexability({
+          planCode: sub.planCode,
+          subscriptionStatus: sub.status,
+          expiryGraceExpired: Boolean(sub.gracePeriodEnd && sub.gracePeriodEnd.getTime() < now.getTime()),
+          isWithinStoreIndexQuota,
+          complianceState: page.complianceState as GeoComplianceState,
+          factsComplete: page.factsComplete,
+          approvedForPublish: true,
+          adminForceOffline: page.adminForceOffline,
+        });
+
+        const route=page.draftSnapshotJson?._route as Pick<GeoAnchorPageRow,'tenantSlug'|'storeSlug'|'templateCode'|'industryCode'|'city'>|undefined;
+        const promote=gate.indexState==='INDEXABLE';
+        if(promote && route && (route.tenantSlug!==page.tenantSlug||route.storeSlug!==page.storeSlug)){
+          previous.push({tenantSlug:page.tenantSlug,storeSlug:page.storeSlug});
+          await geoRepository.recordSlugRedirectAndFlatten(tx,ctx.tenantId,{anchorPageId,
+            oldTenantSlug:page.tenantSlug,oldStoreSlug:page.storeSlug,newTenantSlug:route.tenantSlug,newStoreSlug:route.storeSlug});
+        }
+        return (await geoRepository.updateAnchorPage(tx, ctx.tenantId, anchorPageId, {
+          ...(promote&&route?{tenantSlug:route.tenantSlug,storeSlug:route.storeSlug,industryCode:route.industryCode,city:route.city,templateCode:route.templateCode}:{}),
+          approvedForPublish: promote,
+          indexState: gate.indexState,
+          conversionConfigJson: !promote?page.conversionConfigJson:{
+            phone: page.draftSnapshotJson?.contactPhone ?? page.conversionConfigJson.phone,
+            wecomQrUrl: page.draftSnapshotJson?.wecomQrUrl ?? page.conversionConfigJson.wecomQrUrl ?? page.conversionConfigJson.wechatQrUrl,
+            leadFormEnabled: page.draftSnapshotJson?.leadFormEnabled !== false,
+          },
+          snapshotVersion: page.snapshotVersion + 1,
+          publishedSnapshotJson: gate.indexState === 'INDEXABLE' ? page.draftSnapshotJson ?? page.publishedSnapshotJson : page.publishedSnapshotJson,
+          pendingDiffJson: null,
+          publishedAt: promote?now:page.publishedAt,
+        }))!;
+      });
+
+      await invalidateSlugsAndIndex([...previous,{ tenantSlug: updated.tenantSlug, storeSlug: updated.storeSlug }]);
+      return updated;
+    },
+
+    async updateAnchorSettings(
+      ctx: TenantContext,
+      anchorPageId: GeoAnchorPageId,
+      autoRefreshOnCompliancePass: boolean,
+    ): Promise<GeoAnchorPageRow> {
+      const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        geoRepository.updateAnchorPage(tx, ctx.tenantId, anchorPageId, {
+          autoRefreshOnCompliancePass,
+        }),
+      );
+      if (!updated) throw new AppError({ code: 'GEO_ANCHOR_NOT_FOUND', httpStatus: 404, message: '未找到该托管名片页' });
+      return updated;
+    },
+
+    /** PRO → LITE 7 天宽限期内由老板指定保留 1 家主力门店，其余切回 DOWNGRADED_NOINDEX */
+    async retainStoreOnDowngrade(ctx: TenantContext, retainStoreId: StoreId): Promise<{ readonly demotedCount: number }> {
+      const demotedSlugs: Array<{ tenantSlug: string; storeSlug: string | null }> = [];
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const pages = await geoRepository.listAnchorPages(tx, ctx.tenantId);
+        const target = pages.find((p) => p.storeId === retainStoreId);
+        if (!target) throw new AppError({ code: 'GEO_STORE_ANCHOR_NOT_FOUND', httpStatus: 404, message: '未找到该门店对应的名片页' });
+
+        await geoProbeRepository.updateTenantState(tx, ctx.tenantId, {
+          downgradeRetainedStoreId: retainStoreId,
+          downgradeGraceDeadlineAt: null,
+        });
+        const toDemote = pages.filter((p) => p.id !== target.id && p.indexState === 'INDEXABLE');
+        if (toDemote.length > 0) {
+          await geoRepository.batchUpdateAnchorIndexState(
+            tx,
+            ctx.tenantId,
+            toDemote.map((p) => p.id as GeoAnchorPageId),
+            'DOWNGRADED_NOINDEX',
+          );
+          for (const p of toDemote) {
+            demotedSlugs.push({ tenantSlug: p.tenantSlug, storeSlug: p.storeSlug });
+          }
+        }
+      });
+      if (demotedSlugs.length > 0) await invalidateSlugsAndIndex(demotedSlugs);
+      return { demotedCount: demotedSlugs.length };
+    },
+
+    /** 订阅降级/到期/续费自愈对账（由 geo.lifecycle-reconcile 与 geo.lifecycle-sweep 共同调用） */
+    async reconcileTenantLifecycle(
+      tenantId: TenantId,
+      leadsByStore30d: ReadonlyMap<string, number> = new Map(),
+      now: Date = new Date(),
+    ): Promise<{ readonly demotedCount: number; readonly graceStarted: boolean; readonly healed: boolean }> {
+      const sub = await deps.subscriptionReader.getTenantSubscriptionSnapshot(tenantId);
+      const entitlements = getGeoPlanEntitlements(sub.planCode);
+      const expiryGraceExpired = Boolean(sub.gracePeriodEnd && sub.gracePeriodEnd.getTime() < now.getTime());
+      const subEligible =
+        sub.planCode !== 'TRIAL' &&
+        (sub.status === 'ACTIVE' ||
+          sub.status === 'PENDING_DOWNGRADE' ||
+          (sub.status === 'GRACE_PERIOD' && !expiryGraceExpired));
+
+      const affectedSlugs: Array<{ tenantSlug: string; storeSlug: string | null }> = [];
+      let graceStarted = false;
+      let healed = false;
+
+      await withTenantTransaction(deps.db, tenantId, async (tx) => {
+        const state = await geoProbeRepository.lockOrCreateTenantState(tx, tenantId);
+        const pages = await geoRepository.listAnchorPages(tx, tenantId);
+        const indexedPages = pages.filter((p) => p.indexState === 'INDEXABLE');
+
+        // 若套餐不再支持周期桌面端真探针（如 PRO → LITE 或订阅到期），自动暂停 GEO_PERIODIC_PROBE 定时任务
+        if (!subEligible || !entitlements.allowAutoRoutine) {
+          await proactiveRoutineRepository.pauseActiveGeoPeriodicRoutines(tx, tenantId, 'PLAN_DOWNGRADED');
+        }
+
+        // 1. 订阅已到期/冻结/未激活：全部切回 DOWNGRADED_NOINDEX
+        if (!subEligible) {
+          if (indexedPages.length > 0) {
+            await geoRepository.batchUpdateAnchorIndexState(
+              tx,
+              tenantId,
+              indexedPages.map((p) => p.id as GeoAnchorPageId),
+              'DOWNGRADED_NOINDEX',
+            );
+            for (const p of indexedPages) {
+              affectedSlugs.push({ tenantSlug: p.tenantSlug, storeSlug: p.storeSlug });
+            }
+          }
+          return;
+        }
+
+        // 2. 续费/升级自愈：若当前额度已覆盖全部已索引门店，自动清除降级宽限态
+        if (indexedPages.length <= entitlements.maxIndexedStores) {
+          if (state.downgradeGraceDeadlineAt || state.downgradeRetainedStoreId) {
+            await geoProbeRepository.updateTenantState(tx, tenantId, {
+              downgradeGraceDeadlineAt: null,
+              downgradeSourcePlan: null,
+              downgradeRetainedStoreId: null,
+            });
+            healed = true;
+          }
+          return;
+        }
+
+        // 3. PRO -> LITE 超门店收录上限：先给 7 天宽限期，超时自动按近 30 天线索 > 爬虫抓取选 1 家
+        if (!state.downgradeGraceDeadlineAt) {
+          await geoProbeRepository.updateTenantState(tx, tenantId, {
+            downgradeGraceDeadlineAt: new Date(now.getTime() + DOWNGRADE_GRACE_MS),
+            downgradeSourcePlan: sub.planCode,
+          });
+          graceStarted = true;
+          return;
+        }
+        if (state.downgradeGraceDeadlineAt.getTime() > now.getTime()) return;
+
+        const retained = selectRetainedStoreOnDowngrade(
+          indexedPages.map((p) => ({
+            anchorPageId: p.id as GeoAnchorPageId,
+            storeId: (p.storeId as StoreId | null) ?? null,
+            leads30d: p.storeId ? (leadsByStore30d.get(p.storeId) ?? 0) : 0,
+            crawlerHits30d: p.crawlerHits30d,
+            createdAtMs: p.createdAt.getTime(),
+          })),
+        );
+        const demotePages = indexedPages.filter((p) => !retained || p.id !== retained.anchorPageId);
+        if (demotePages.length > 0) {
+          await geoRepository.batchUpdateAnchorIndexState(
+            tx,
+            tenantId,
+            demotePages.map((p) => p.id as GeoAnchorPageId),
+            'DOWNGRADED_NOINDEX',
+          );
+          for (const p of demotePages) {
+            affectedSlugs.push({ tenantSlug: p.tenantSlug, storeSlug: p.storeSlug });
+          }
+        }
+        await geoProbeRepository.updateTenantState(tx, tenantId, {
+          downgradeGraceDeadlineAt: null,
+          downgradeRetainedStoreId: retained?.storeId ?? null,
+        });
+      });
+
+      if (affectedSlugs.length > 0) await invalidateSlugsAndIndex(affectedSlugs);
+      return { demotedCount: affectedSlugs.length, graceStarted, healed };
+    },
+  };
+}

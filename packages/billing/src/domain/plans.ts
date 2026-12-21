@@ -1,6 +1,6 @@
-import type { BillingCycle, CatalogPurchaseChannel, PlanCode } from '@lingshu/shared';
+import type { BillingCycle, CatalogPurchaseChannel, GeoPlanEntitlements, PlanCode } from '@lingshu/shared';
 
-export type { BillingCycle, PlanCode };
+export type { BillingCycle, GeoPlanEntitlements, PlanCode };
 
 /**
  * 四档订阅套餐目录与纯函数算价引擎（商业模式 v2：雇佣 AI 增长小队，零 I/O 依赖）
@@ -30,6 +30,8 @@ export interface PlanSpec {
   /** 月度赠送能量点 */
   readonly monthlyGrantPoints: number;
   readonly enabledAgents: readonly string[];
+  /** GEO 三明治获客系统四档权益规格（SSOT） */
+  readonly geo: GeoPlanEntitlements;
 }
 
 const FULL_SQUAD_AGENTS = [
@@ -61,6 +63,17 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     allowTempHire: false,
     monthlyGrantPoints: 5_000,
     enabledAgents: ['orchestrator', 'growth_trial'],
+    geo: {
+      maxIndexedStores: 0,
+      maxIntentKeywords: 5,
+      monthlyDesktopProbeWords: 0,
+      trialDiagnosisLimit: 1,
+      trialDraftLimit: 1,
+      poiAuditScope: 'NONE',
+      allowAutoRoutine: false,
+      allowFullRoiFunnel: false,
+      allowAutoPublish: false,
+    },
   },
   LITE: {
     code: 'LITE',
@@ -77,6 +90,17 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     allowTempHire: true,
     monthlyGrantPoints: 15_000,
     enabledAgents: ['orchestrator', 'acquisition', 'geo', 'wecom_basic'],
+    geo: {
+      maxIndexedStores: 1,
+      maxIntentKeywords: 15,
+      monthlyDesktopProbeWords: 30,
+      trialDiagnosisLimit: 0,
+      trialDraftLimit: 0,
+      poiAuditScope: 'PRIMARY_STORE',
+      allowAutoRoutine: false,
+      allowFullRoiFunnel: false,
+      allowAutoPublish: true,
+    },
   },
   PRO: {
     code: 'PRO',
@@ -93,6 +117,17 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     allowTempHire: false,
     monthlyGrantPoints: 55_000,
     enabledAgents: [...FULL_SQUAD_AGENTS],
+    geo: {
+      maxIndexedStores: 10,
+      maxIntentKeywords: 60,
+      monthlyDesktopProbeWords: 300,
+      trialDiagnosisLimit: 0,
+      trialDraftLimit: 0,
+      poiAuditScope: 'ALL_STORES',
+      allowAutoRoutine: true,
+      allowFullRoiFunnel: true,
+      allowAutoPublish: true,
+    },
   },
   ENTERPRISE: {
     code: 'ENTERPRISE',
@@ -109,8 +144,24 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     allowTempHire: false,
     monthlyGrantPoints: 200_000,
     enabledAgents: [...FULL_SQUAD_AGENTS],
+    geo: {
+      maxIndexedStores: 1000,
+      maxIntentKeywords: 300,
+      monthlyDesktopProbeWords: 2000,
+      trialDiagnosisLimit: 0,
+      trialDraftLimit: 0,
+      poiAuditScope: 'ALL_STORES',
+      allowAutoRoutine: true,
+      allowFullRoiFunnel: true,
+      allowAutoPublish: true,
+    },
   },
 };
+
+/** 读取指定套餐的 GEO 权益规格（SSOT） */
+export function getGeoPlanEntitlements(planCode: PlanCode): GeoPlanEntitlements {
+  return PLAN_CATALOG[planCode].geo;
+}
 
 /** 按周期计算实付价格（月付 100%、季付 9 折、年付 8 折） */
 export function calculateCyclePriceMicros(planCode: PlanCode, cycle: BillingCycle): number {

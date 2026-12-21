@@ -20,6 +20,11 @@ import {
 } from './open-execution.js';
 import { LeadHandoffDegradedCodeSchema } from './lead.js';
 import {
+  GeoAnchorSyncCardPropsSchema,
+  GeoDiagnosisCardPropsSchema,
+  GeoPublishApprovalCardPropsSchema,
+} from './geo.js';
+import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
   A2UIBindableStringSchema,
@@ -78,6 +83,9 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'web_sources',
   'media_generation',
   'desktop_execution',
+  'geo_diagnosis_card',
+  'geo_anchor_sync_card',
+  'geo_publish_approval_card',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -427,7 +435,15 @@ export const DesktopExecutionCardPropsSchema = z
       'FAILED',
       'CANCELLED',
     ]),
-    actionCode: z.enum(['web.probe', 'zhihu.article']),
+    actionCode: z.enum([
+      'web.probe',
+      'zhihu.article',
+      'geo.probe.doubao',
+      'geo.probe.deepseek',
+      'geo.probe.yuanbao',
+      'baijiahao.article',
+      'wechat_mp.article',
+    ]),
     publishMode: z.enum(['DRAFT', 'PUBLISH']).optional(),
     taskTitle: z.string().min(1).max(160),
     deviceName: z.string().min(1).max(80),
@@ -521,6 +537,9 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   web_sources: WebSourcesCardPropsSchema,
   media_generation: MediaGenerationCardPropsSchema,
   desktop_execution: DesktopExecutionCardPropsSchema,
+  geo_diagnosis_card: GeoDiagnosisCardPropsSchema,
+  geo_anchor_sync_card: GeoAnchorSyncCardPropsSchema,
+  geo_publish_approval_card: GeoPublishApprovalCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

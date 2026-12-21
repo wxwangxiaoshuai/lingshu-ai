@@ -178,6 +178,15 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         implemented: true,
       },
       {
+        id: 'geo-governance',
+        label: 'GEO 托管域治理',
+        path: '/geo-governance',
+        description: '巡检托管名片页防连坐收录状态、执行紧急下线并观测平台脱敏信源权重图谱。',
+        icon: <ShieldAlert className="h-4 w-4" strokeWidth={1.75} />,
+        requiredPermissions: ['admin.overview.read'],
+        implemented: true,
+      },
+      {
         id: 'audit-logs',
         label: '审计日志',
         path: '/audit-logs',

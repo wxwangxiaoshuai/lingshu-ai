@@ -1,3 +1,4 @@
+import {AppError as GeoRequestError} from '@lingshu/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -16,7 +17,15 @@ import {
   type RewriteCandidateScorerPort,
   type VersionedSnapshotCache,
 } from '@lingshu/compliance';
-import { createDbPool, type DbPoolHandle } from '@lingshu/db';
+import { createDbPool, desktopRepository, withTenantTransaction, type DbPoolHandle } from '@lingshu/db';
+import {
+  createGeoComplianceAdapter,
+  createBochaWebSearchAdapter,
+  createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,
+  createGeoDesktopDispatchAdapter,
+  createGeoJobEnqueueAdapter,
+  createPgGeoComplianceCheckPort,
+} from '@lingshu/core-domains/geo';
 import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
@@ -262,6 +271,10 @@ import { createPgTenantStore, type TenantStorePort } from './modules/tenant/tena
 import { createAuthGuards } from './plugins/auth-guard.js';
 import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
 import { registerAdminComplianceRoutes } from './modules/compliance/admin-compliance.routes.js';
+import { createGeoModule, type GeoModule } from './modules/geo/geo.module.js';
+import { registerMerchantGeoRoutes } from './modules/geo/merchant-geo.routes.js';
+import { registerAdminGeoRoutes } from './modules/geo/admin-geo.routes.js';
+import { registerPublicGeoRoutes } from './modules/geo/public-geo.routes.js';
 import {
   createComplianceAdminService,
   type ComplianceAdminService,
@@ -603,7 +616,27 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     logger,
   });
   const tenantService = createTenantService({ tenantStore, creditQueryPort, sessionStore, logger });
-  const storeService = createStoreService({ storeStore: storeDataStore, sessionStore, logger });
+  const storeService = createStoreService({
+    storeStore: storeDataStore,
+    sessionStore,
+    logger,
+    onStoreUpdated: async (tenantId, storeId, changedFields) => {
+      if (!ownedQueueRegistry) return;
+      const idempotencyKey = `geo_freshness_store_${tenantId}_${storeId}_${Math.floor(Date.now() / 10_000)}`;
+      await ownedQueueRegistry.enqueue(
+        JOB_QUEUES.ASYNC_WORKLOAD,
+        ASYNC_WORKLOAD_JOB_NAMES.GEO_ANCHOR_FRESHNESS_CHECK,
+        {
+          tenantId,
+          traceId: `geo_fresh_${storeId}` as import('@lingshu/shared').TraceId,
+          idempotencyKey,
+          deliveryId: buildFreshDeliveryId(),
+          triggerSource: 'event',
+          payload: { tenantId, storeId, source: 'store_update', changedFields },
+        },
+      );
+    },
+  });
   const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, logger });
   const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, logger });
   const orderService = createOrderService({
@@ -1137,16 +1170,52 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // Feature 935：初始化桌面端服务、跨实例 RPC 网关与 WSS 网关（挂载在根 app 避免 /api/v1/merchant 前缀污染）
   const desktopInstanceId = process.env.HOSTNAME ?? `api-${process.pid}`;
   let desktopService: ReturnType<typeof createDesktopService> | undefined;
+  let geoModule: GeoModule | undefined;
+  let geoLeadIngestPort: import('@lingshu/core-domains/lead').LeadIngestPort | undefined;
   let desktopHandsGateway: Awaited<ReturnType<typeof createRedisDesktopHandsGateway>> | undefined;
   let desktopWssGateway: Awaited<ReturnType<typeof registerDesktopWssGateway>> | undefined;
   let desktopRpcSub: RedisHandle['client'] | undefined;
   let desktopWssSub: RedisHandle['client'] | undefined;
   if (dbHandle && redisHandle) {
+    const enqueueGeoDesktopSettled = ownedQueueRegistry
+      ? async (payload: {
+          readonly tenantId: import('@lingshu/shared').TenantId;
+          readonly desktopExecutionId?: string;
+          readonly probeResultId?: string;
+          readonly terminalClass: string;
+          readonly evidence?: Record<string, unknown>;
+          readonly publishedUrl?: string | null;
+          readonly draftSaved?: boolean;
+        }) => {
+          const dedupSuffix = payload.probeResultId ?? payload.desktopExecutionId ?? Date.now();
+          const idempotencyKey = `geo_settled_${payload.tenantId}_${dedupSuffix}_${payload.terminalClass}`;
+          await ownedQueueRegistry!.enqueue(
+            JOB_QUEUES.ASYNC_WORKLOAD,
+            ASYNC_WORKLOAD_JOB_NAMES.GEO_DESKTOP_EXEC_SETTLED,
+            {
+              tenantId: payload.tenantId,
+              traceId: `geo_settled_${dedupSuffix}` as import('@lingshu/shared').TraceId,
+              idempotencyKey,
+              deliveryId: buildFreshDeliveryId(),
+              triggerSource: 'event',
+              payload: payload as unknown as Record<string, unknown>,
+            },
+          );
+        }
+      : undefined;
+    const signVerifyMediaUrl = async (cosKey: string, ttlSec: number): Promise<string | null> => {
+      const signed = await storageRegistry.getDefault().presignDownload({
+        objectKey: cosKey,
+        expiresInSeconds: ttlSec,
+      });
+      return signed.downloadUrl;
+    };
     desktopService = createDesktopService({
       db: dbHandle.db,
       redis: redisHandle.client,
       logger,
       instanceId: desktopInstanceId,
+      enqueueGeoDesktopSettled,
     });
     desktopRpcSub = redisHandle.client.duplicate();
     desktopHandsGateway = await createRedisDesktopHandsGateway({
@@ -1164,8 +1233,11 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       pubSubSubscriber: desktopWssSub,
       desktopService,
       logger,
+      enqueueGeoDesktopSettled,
+      signVerifyMediaUrl,
     });
     await registerPublicDesktopRoutes(app, {
+      signCode:(objectKey,contentLength)=>storageRegistry.getDefault().presignUpload({objectKey,contentLength,contentType:'image/png',expiresInSeconds:120}),
       desktopService,
       fileService: fileCenter?.fileService,
     });
@@ -1416,6 +1488,25 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               await redisHandle.client.publish(RedisKeys.agentTurnWakeChannel(), turnId);
             },
           }),
+          geoPeriodicProbeTrigger: async ({ ctx, routine, windowKey }) => {
+            if (!geoModule) throw new Error('GEO 模块尚未装配');
+            const keywords = await geoModule.probeService.listKeywords(ctx);
+            const activeIds = keywords.filter((k) => k.status === 'ACTIVE').map((k) => k.id as import('@lingshu/shared').GeoKeywordId);
+            if (activeIds.length === 0) {
+              return { reservedWords: 0, summaryText: '当前暂无活跃意图词，已跳过本次周期真探针' };
+            }
+            const res = await geoModule.probeService.triggerProbe(ctx, {
+              probeMode: 'DESKTOP_REAL',
+              keywordIds: activeIds,
+              idempotencyKey: `routine_geo_probe:${routine.id}:${windowKey}`,
+              triggerSource: 'PROACTIVE_ROUTINE',
+            });
+            return {
+              probeRunId: res.probeRunId,
+              reservedWords: res.reservedWords,
+              summaryText: `已触发 ${res.reservedWords} 个意图词的桌面端三引擎周期真探针`,
+            };
+          },
         });
         registerMerchantAgentRoutineRoutes(merchantApp, {
           guards,
@@ -1450,6 +1541,87 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           leadManagementService,
         });
 
+        // Feature 934：无官网 GEO 三明治获客系统三域路由与独立 SSR 实例（完整注入 980 合规、积分预检、935 派发与异步队列）
+        geoLeadIngestPort = leadIngestPort;
+        const geoComplianceCheck = complianceCenter
+          ? createGeoComplianceAdapter(complianceCenter.guardService)
+          : createPgGeoComplianceCheckPort({
+              db: dbHandle.db,
+              redis: redisHandle.client,
+              logger,
+            });
+        const geoCreditPrecheck = createGeoCreditPrecheckAdapter(creditQueryPort);
+        const geoDesktopDispatch = desktopHandsGateway
+          ? createGeoDesktopDispatchAdapter({
+              db: dbHandle.db,
+              redis: redisHandle.client,
+              handsGateway: desktopHandsGateway,
+            })
+          : undefined;
+        const geoJobEnqueue = ownedQueueRegistry
+          ? createGeoJobEnqueueAdapter(ownedQueueRegistry)
+          : undefined;
+
+        const search=process.env.WEB_SEARCH_PROVIDER==='bocha'&&process.env.BOCHA_API_KEY?.trim()
+          ? createBochaWebSearchAdapter({apiKey:process.env.BOCHA_API_KEY.trim(),baseUrl:process.env.BOCHA_API_BASE_URL,logger}):undefined;
+        geoModule = createGeoModule({
+          cloudSearch:search?{async searchPublicAnswers(query){
+            const {items}=await search.search({query,limit:5});
+            const citedUrls=items.map(({title,url})=>({title,url,domain:new URL(url).hostname}));
+            return {citedUrls,citedDomains:[...new Set(citedUrls.map(c=>c.domain))],answerSummary:items.map(i=>i.title+' '+i.snippet).join('\n')};
+          }}:undefined,
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          logger,
+          publicBaseUrl: env.GEO_PUBLIC_BASE_URL,
+          leadApiBaseUrl: env.GEO_PUBLIC_BASE_URL,
+          leadAttributionQueryPort,
+          complianceCheck: geoComplianceCheck,
+          creditPrecheck: geoCreditPrecheck,creditDeduct:createGeoCreditDeductAdapter(creditService),
+          desktopDispatch: geoDesktopDispatch,
+          jobEnqueue: geoJobEnqueue,
+        });
+        registerMerchantGeoRoutes(merchantApp, {
+          publicBaseUrl: env.GEO_PUBLIC_BASE_URL,
+          guards,
+          redis: redisHandle.client,
+          probeService: geoModule.probeService,
+          anchorService: geoModule.anchorService,
+          syndicateService: geoModule.syndicateService,
+          profileReader: geoModule.profileReader,
+          getPublicationCode:async(tenantId,id)=>{
+            const task=await withTenantTransaction(dbHandle.db,tenantId,tx=>desktopRepository.findLatestExecutionByLedgerId(tx,tenantId,id));
+            const media=task?.humanVerifyMediaJson;
+            if(!task||task.actionCode!=='wechat_mp.article'||task.status!=='NEED_HUMAN'||!media?.cosKey.startsWith(`tenants/${tenantId}/desktop/verify/${id}/`))return null;
+            const ttl=Math.min(120,Math.floor((Date.parse(media.expiresAtIso)-Date.now())/1000));
+            if(!(ttl>0))return null;
+            const {downloadUrl}=await storageRegistry.getDefault().presignDownload({objectKey:media.cosKey,expiresInSeconds:ttl});
+            return {downloadUrl,expiresAtIso:media.expiresAtIso};
+          },
+          sendRefreshVerifyMedia: async (tenantId, executionId) => {
+            const exec = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+              desktopRepository.findLatestExecutionByLedgerId(tx, tenantId, executionId),
+            );
+            if (!exec||exec.status!=='NEED_HUMAN'||exec.actionCode!=='wechat_mp.article')throw GeoRequestError.desktopOffline('当前没有待验证的群发任务');
+            const onlineRaw = await redisHandle.client.get(RedisKeys.desktopOnline(tenantId, exec.deviceId));
+            if (!onlineRaw)throw GeoRequestError.desktopOffline();
+            let instanceId: string | undefined;
+            try {
+              instanceId = (JSON.parse(onlineRaw) as { instanceId?: string }).instanceId;
+            } catch {throw GeoRequestError.desktopOffline()}
+            if (!instanceId)throw GeoRequestError.desktopOffline();
+            await redisHandle.client.publish(
+              RedisKeys.desktopInstanceChannel(instanceId),
+              JSON.stringify({
+                kind: 'REFRESH_VERIFY_MEDIA',
+                tenantId,
+                deviceId: exec.deviceId,
+                payload: { executionId },
+              }),
+            );
+          },
+        });
+
         // Feature 935：桌面端设备/槽位管理 REST 路由（复用根级已初始化的 desktopService 与 desktopHandsGateway）
         if (desktopService && desktopHandsGateway) {
           const gw = desktopHandsGateway;
@@ -1473,6 +1645,20 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
       registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, guards });
       if (dbHandle) registerRecoveryRoutes(adminApp, dbHandle.db, guards);
+      if (dbHandle && geoModule) {
+        registerAdminGeoRoutes(adminApp, {
+          db: dbHandle.db,
+          guards,
+          publicCache: geoModule.publicCache,
+          logger,
+          notifyTenantForceOffline: async (tenantId, info) => {
+            logger.warn(
+              { tenantId, anchorPageId: info.anchorPageId, offline: info.offline, reason: info.reason },
+              '托管名片页风控状态已变更，商家可在名片页查看',
+            );
+          },
+        });
+      }
       if (jobControl) {
         registerAdminJobRoutes(adminApp, { jobControl, guards });
       }
@@ -1628,6 +1814,20 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     async (publicApp) => {
       registerPublicInviteRoutes(publicApp, { inviteService });
       registerPublicPaymentRoutes(publicApp, { orderService, refundService, channelRegistry, env });
+      if (dbHandle && redisHandle && geoLeadIngestPort) {
+        // 托管站点只挂载匿名转化端口，避免为访客放宽商家接口的跨域凭据策略。
+        if (geoModule) {
+          const publicDeps = { db: dbHandle.db, redis: redisHandle.client, leadIngestPort: geoLeadIngestPort };
+          await geoModule.publicSsrApp.register(async (site) => registerPublicGeoRoutes(site, publicDeps), {
+            prefix: '/api/v1/public',
+          });
+        }
+        registerPublicGeoRoutes(publicApp, {
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          leadIngestPort: geoLeadIngestPort,
+        });
+      }
       if (env.TENCENT_COS_MODE === 'mock' && env.NODE_ENV !== 'production' && mockCos) {
         registerPublicMockStorageRoutes(publicApp, { mockCos });
       }
@@ -1653,8 +1853,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     );
   }
 
+  if (geoModule) {
+    (app as unknown as { geoPublicSsrApp?: import('fastify').FastifyInstance }).geoPublicSsrApp =
+      geoModule.publicSsrApp;
+  }
+
   app.addHook('onClose', async () => {
     isShuttingDown = true;
+    if (geoModule) {
+      await geoModule.publicSsrApp.close().catch((err) => {
+        logger.warn({ err }, '关闭 GEO 公开 SSR 实例失败');
+      });
+    }
     if (desktopWssGateway) await desktopWssGateway.close();
     if (desktopHandsGateway) await desktopHandsGateway.close();
     if (desktopWssSub) await desktopWssSub.quit().catch(() => desktopWssSub?.disconnect());

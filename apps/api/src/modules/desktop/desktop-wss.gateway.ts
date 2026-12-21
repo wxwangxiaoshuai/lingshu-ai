@@ -10,6 +10,7 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  HumanVerifyMediaSchema,
   RedisKeys,
   type DesktopDeviceId,
   type DesktopSlotId,
@@ -68,6 +69,7 @@ const HandsProgressPayloadSchema = z.object({
   stepLabel: z.string().max(200),
   humanReason: z.string().max(300).optional(),
   slotId: z.string().startsWith('dslot_').optional(),
+  humanVerifyMedia: HumanVerifyMediaSchema.optional(),
 });
 
 const HandsResultPayloadSchema = z.object({
@@ -128,6 +130,10 @@ export interface DesktopWssGatewayDeps {
   readonly pubSubSubscriber: DesktopRedisClient;
   readonly desktopService: DesktopService;
   readonly logger: Logger;
+  /** Feature 934：935 桌面端终态出口入队 geo.desktop-exec-settled 回调 */
+  readonly enqueueGeoDesktopSettled?: WssHandlersDeps['enqueueGeoDesktopSettled'];
+  /** Feature 934：NEED_HUMAN 短效二维码 cosKey 实时签发 120s URL */
+  readonly signVerifyMediaUrl?: WssHandlersDeps['signVerifyMediaUrl'];
 }
 
 /**
@@ -236,6 +242,8 @@ export async function registerDesktopWssGateway(
     db: deps.db,
     redis: deps.redis,
     logger: deps.logger,
+    enqueueGeoDesktopSettled: deps.enqueueGeoDesktopSettled,
+    signVerifyMediaUrl: deps.signVerifyMediaUrl,
     async dispatchToLocalDevice(tenantId, deviceId, payload) {
       const ack = (await sendLocalRpc(tenantId, deviceId, 'DISPATCH', payload, crypto.randomUUID())) as HandsWsAckPayload;
       return { accepted: ack.accepted, errorCode: ack.errorCode, errorMessage: ack.errorMessage };
@@ -245,7 +253,7 @@ export async function registerDesktopWssGateway(
   const onChannelMessage = async (channel: string, raw: string) => {
     if (channel !== instChannel) return;
     let msg: {
-      kind: 'DISPATCH' | 'QUERY' | 'CANCEL' | 'KICK' | 'SLOT_SYNC';
+      kind: 'DISPATCH' | 'QUERY' | 'CANCEL' | 'KICK' | 'SLOT_SYNC' | 'REFRESH_VERIFY_MEDIA';
       tenantId: TenantId;
       deviceId: DesktopDeviceId;
       reqId?: string;
@@ -281,6 +289,15 @@ export async function registerDesktopWssGateway(
         entry.socket.send(JSON.stringify({ type: 'slot.sync', payload: msg.payload }));
       } catch (err) {
         deps.logger.warn({ err, deviceId: msg.deviceId }, '发送 slot.sync 帧失败');
+      }
+      return;
+    }
+
+    if (msg.kind === 'REFRESH_VERIFY_MEDIA') {
+      try {
+        entry.socket.send(JSON.stringify({ type: 'hands.refresh_verify_media', payload: msg.payload ?? {} }));
+      } catch (err) {
+        deps.logger.warn({ err, deviceId: msg.deviceId }, '发送 hands.refresh_verify_media 帧失败');
       }
       return;
     }

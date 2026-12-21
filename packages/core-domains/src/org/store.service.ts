@@ -24,6 +24,12 @@ export function createStoreService(deps: {
   storeStore: StoreDataStorePort;
   sessionStore: SessionStorePort;
   logger: Logger;
+  /** Feature 934：门店资料更新后异步触发 GEO 托管名片页活页保鲜检查 */
+  onStoreUpdated?: (
+    tenantId: import('@lingshu/shared').TenantId,
+    storeId: StoreId,
+    changedFields: Record<string, unknown>,
+  ) => Promise<void>;
 }) {
   return {
     async listStores(ctx: TenantContext): Promise<{
@@ -56,6 +62,17 @@ export function createStoreService(deps: {
       input: { name: string; city?: string; address?: string },
     ): Promise<{ store: StoreManageItemDto }> {
       const updated = await deps.storeStore.updateStore(ctx.tenantId, storeId, input);
+      if (deps.onStoreUpdated) {
+        await deps
+          .onStoreUpdated(ctx.tenantId, storeId, {
+            storeName: updated.name,
+            ...(updated.city ? { city: updated.city } : {}),
+            ...(updated.address ? { address: updated.address } : {}),
+          })
+          .catch((err) => {
+            deps.logger.warn({ err, traceId: ctx.traceId, tenantId: ctx.tenantId, storeId }, '门店更新后入队 GEO 活页保鲜失败');
+          });
+      }
       const list = await deps.storeStore.listStores(ctx.tenantId);
       const isPrimary = list.items[0]?.id === updated.id;
       return { store: toDto(updated, isPrimary) };

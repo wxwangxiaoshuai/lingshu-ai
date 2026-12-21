@@ -1,3 +1,4 @@
+import {capturePublicationCode} from './publication-media.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { BrowserContext, Page } from 'playwright-core';
@@ -28,6 +29,7 @@ export interface SlotManagerDeps {
     readonly stage: 'RUNNING' | 'NEED_HUMAN';
     readonly stepLabel: string;
     readonly humanReason?: string;
+    readonly humanVerifyMedia?:import('@lingshu/shared').HumanVerifyMediaPayload;
     readonly slotId?: string;
   }) => void;
   readonly onResult: (payload: {
@@ -109,6 +111,7 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
   const slotLocks = new Map<string, Promise<void>>();
   const loginContexts = new Map<string, BrowserContext>();
   const activeExecutions = new Map<string, ActiveExecutionState>();
+  const publicationCodes=new Map<string,()=>Promise<void>>();
   const takeoverWaiters = new Map<string, (decision: 'RESUMED' | 'ABORTED' | 'TIMEOUT') => void>();
 
   async function launchSlotContext(slotId: string, headless: boolean): Promise<BrowserContext> {
@@ -303,7 +306,7 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
               async reportProgress(stage: 'RUNNING' | 'NEED_HUMAN', stepLabel: string) {
                 state.status = stage;
                 state.stepLabel = stepLabel;
-                deps.onProgress({ executionId: input.executionId, stage, stepLabel, slotId: input.slotId });
+                deps.onProgress({ executionId: input.executionId, stage, stepLabel, slotId: input.slotId.startsWith("dslot_")?input.slotId:undefined });
                 deps.onStateChanged?.();
               },
               async requestHumanTakeover(reason: 'LOGIN_EXPIRED' | 'CAPTCHA_REQUIRED' | 'SMS_REQUIRED', hint: string) {
@@ -315,15 +318,27 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
                   stage: 'NEED_HUMAN',
                   stepLabel: state.stepLabel,
                   humanReason: reason,
-                  slotId: input.slotId,
+                  slotId: input.slotId.startsWith("dslot_")?input.slotId:undefined,
                 });
                 deps.onStateChanged?.();
+                if(input.actionCode==='wechat_mp.article'&&reason==='CAPTCHA_REQUIRED'&&hint.includes('发布验证')){
+                  const refresh=async()=>{
+                    try{
+                      const media=await capturePublicationCode(rawPage,input.executionId,deps.apiBaseUrl,deps.getAuthHeader());
+                      if(media&&state.status==='NEED_HUMAN'&&publicationCodes.get(input.executionId)===refresh)
+                        deps.onProgress({executionId:input.executionId,stage:'NEED_HUMAN',stepLabel:'请管理员扫码确认本次群发',humanVerifyMedia:media,slotId:input.slotId.startsWith("dslot_") ? input.slotId : undefined});
+                    }catch{state.humanHint='请在本机浏览器完成管理员验证';}
+                  };
+                  publicationCodes.set(input.executionId,refresh);
+                  void refresh();
+                }
                 return new Promise<'RESUMED' | 'ABORTED' | 'TIMEOUT'>((resolve) => {
                   const timer = setTimeout(() => {
                     takeoverWaiters.delete(input.executionId);
                     resolve('TIMEOUT');
                   }, 10 * 60_000);
                   takeoverWaiters.set(input.executionId, (decision) => {
+                    publicationCodes.delete(input.executionId);
                     clearTimeout(timer);
                     takeoverWaiters.delete(input.executionId);
                     if (decision === 'RESUMED') {
@@ -333,7 +348,7 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
                         executionId: input.executionId,
                         stage: 'RUNNING',
                         stepLabel: '人工验证已完成，恢复执行',
-                        slotId: input.slotId,
+                        slotId: input.slotId.startsWith("dslot_")?input.slotId:undefined,
                       });
                     }
                     deps.onStateChanged?.();
@@ -367,6 +382,7 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
             errorCode: msg.startsWith('DESKTOP_') || msg.startsWith('WEB_PROBE_') ? msg : 'DESKTOP_EXECUTION_FAILED',
           });
         } finally {
+          publicationCodes.delete(input.executionId);
           takeoverWaiters.delete(input.executionId);
           activeExecutions.delete(input.executionId);
           slotLocks.delete(input.slotId);
@@ -379,6 +395,7 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
       return { accepted: true };
     },
 
+    refreshPublicationCode(id:string){void publicationCodes.get(id)?.()},
     cancelExecution(executionId: string): boolean {
       const exec = activeExecutions.get(executionId);
       if (!exec) return false;

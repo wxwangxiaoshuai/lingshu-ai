@@ -126,12 +126,10 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     group: 'tools',
     label: '全域获客',
     path: '/growth',
-    description: '多渠道线索追踪',
+    description: 'AI 搜索获客与全网高意向线索转化。',
     icon: <Compass className="h-[18px] w-[18px]" strokeWidth={1.75} />,
     requiredPermissions: ['lead.view'],
     canvasMode: 'standard',
-    comingSoon: true,
-    capabilities: ['小红书线索捕获', '抖音评论截流', '知乎高意向识别', '视频号私信转化'],
   },
   {
     id: 'crm',

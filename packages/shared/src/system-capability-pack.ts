@@ -17,6 +17,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_memory',
   'sys_routine',
   'sys_lead',
+  'sys_geo',
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
@@ -91,6 +92,7 @@ export const MERCHANT_DEEP_LINK_PAGE_KEYS = [
   'settings_desktop',
   'settings_kyb',
   'crm_leads',
+  'growth_geo',
 ] as const;
 export const MerchantDeepLinkPageKeySchema = z.enum(MERCHANT_DEEP_LINK_PAGE_KEYS);
 export type MerchantDeepLinkPageKey = z.infer<typeof MerchantDeepLinkPageKeySchema>;
@@ -218,6 +220,14 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     requiredPermissions: ['lead.view'],
     suggestedRole: '店长或老板',
     allowedQueryKeys: ['leadId', 'status'],
+  },
+  growth_geo: {
+    pageKey: 'growth_geo',
+    routePath: '/growth/geo',
+    label: 'AI 搜索获客',
+    requiredPermissions: ['lead.view'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['tab', 'keywordId', 'anchorPageId'],
   },
 };
 

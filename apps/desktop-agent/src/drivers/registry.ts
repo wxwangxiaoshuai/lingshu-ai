@@ -1,6 +1,11 @@
 import type { DesktopActionDriver } from './types.js';
 import { webProbeDriver } from './web-probe.driver.js';
 import { zhihuArticleDriver } from './zhihu-article.driver.js';
+import { geoProbeDoubaoDriver } from './geo-probe-doubao.driver.js';
+import { geoProbeDeepSeekDriver } from './geo-probe-deepseek.driver.js';
+import { geoProbeYuanbaoDriver } from './geo-probe-yuanbao.driver.js';
+import { baijiahaoArticleDriver } from './baijiahao-article.driver.js';
+import { wechatMpArticleDriver } from './wechat-mp-article.driver.js';
 
 /** 标准化 DesktopActionDriver 注册表（供 GEO / 矩阵发布零侵入扩展） */
 export class DesktopDriverRegistry {
@@ -21,5 +26,12 @@ export class DesktopDriverRegistry {
 }
 
 export function createDefaultDriverRegistry(): DesktopDriverRegistry {
-  return new DesktopDriverRegistry().register(webProbeDriver).register(zhihuArticleDriver);
+  return new DesktopDriverRegistry()
+    .register(webProbeDriver)
+    .register(zhihuArticleDriver)
+    .register(geoProbeDoubaoDriver)
+    .register(geoProbeDeepSeekDriver)
+    .register(geoProbeYuanbaoDriver)
+    .register(baijiahaoArticleDriver)
+    .register(wechatMpArticleDriver);
 }

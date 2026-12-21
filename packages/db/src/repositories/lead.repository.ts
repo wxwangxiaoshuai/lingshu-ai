@@ -404,13 +404,18 @@ export const leadRepository = {
       readonly dateTo?: Date | null;
       readonly attributionModel: 'FIRST_TOUCH' | 'LAST_TOUCH';
       readonly groupBy: 'sourceChannel' | 'sourceObject' | 'sourceEngine' | 'intentTag' | 'storeId';
+      readonly sourceChannels?: readonly string[];
     },
   ): Promise<LeadAttributionAggregateResult> {
     const isLast = filter.attributionModel === 'LAST_TOUCH';
     const timeCol = isLast ? leads.lastTouchAt : leads.firstTouchAt;
+    const channelCol = isLast ? leads.lastTouchChannel : leads.firstTouchChannel;
     const baseConds: SQL[] = [eq(leads.tenantId, tenantId), isNull(leads.deletedAt)];
     if (filter.storeIds && filter.storeIds.length > 0) {
       baseConds.push(inArray(leads.storeId, [...filter.storeIds]));
+    }
+    if (filter.sourceChannels && filter.sourceChannels.length > 0) {
+      baseConds.push(inArray(channelCol, [...filter.sourceChannels]));
     }
     if (filter.dateFrom) baseConds.push(gte(timeCol, filter.dateFrom));
     if (filter.dateTo) baseConds.push(lte(timeCol, filter.dateTo));

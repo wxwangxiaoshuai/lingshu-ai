@@ -170,6 +170,37 @@ export const leadConfigRepository = {
     return rows.length > 0;
   },
 
+  async listAttributionRulesBySourceObject(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sourceObjectId: string,
+  ): Promise<LeadAttributionRuleRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(
+      leadAttributionRules,
+      eq(leadAttributionRules.sourceObjectId, sourceObjectId),
+      isNull(leadAttributionRules.deletedAt),
+    );
+  },
+
+  async disableAttributionRulesBySourceObject(
+    tx: TenantTx,
+    tenantId: TenantId,
+    sourceObjectId: string,
+  ): Promise<number> {
+    const scope = createTenantScope(tx, tenantId);
+    const now = new Date();
+    const rows = await scope
+      .update(
+        leadAttributionRules,
+        { isEnabled: false, updatedAt: now },
+        eq(leadAttributionRules.sourceObjectId, sourceObjectId),
+        isNull(leadAttributionRules.deletedAt),
+      )
+      .returning({ id: leadAttributionRules.id });
+    return rows.length;
+  },
+
   async listRoutingConfigs(tx: TenantTx, tenantId: TenantId): Promise<LeadRoutingConfigRow[]> {
     const scope = createTenantScope(tx, tenantId);
     return scope.selectFrom(leadRoutingConfigs);

@@ -1,3 +1,4 @@
+import {GeoAnchorApprovalSchema,GeoContentApprovalSchema,UpsertGeoAnchorPageBodySchema} from '@lingshu/shared';
 import { z } from 'zod';
 import {
   BUSINESS_PROFILE_KEYS,
@@ -555,6 +556,9 @@ const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_MEMORY_GOVERNANCE_SPECS,
   ...SYS_ROUTINE_GOVERNANCE_SPECS,
   ...SYS_LEAD_GOVERNANCE_SPECS,
+  {name:'geo_draft_anchor_page',description:'保存名片草稿',parameters:UpsertGeoAnchorPageBodySchema,requiredPermission:'content.generate',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.draft',isHardRedline:false},
+  {name:'geo_publish_anchor',description:'审批指定版本名片',parameters:GeoAnchorApprovalSchema,requiredPermission:'content.publish',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.publish_anchor',isHardRedline:true,isWriteExternal:true},
+  {name:'geo_publish_content',description:'审批渠道稿件',parameters:GeoContentApprovalSchema,requiredPermission:'content.publish',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.publish_content',isHardRedline:true,isWriteExternal:true},
   ...OPEN_DESKTOP_GOVERNANCE_SPECS,
 ];
 

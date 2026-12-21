@@ -113,6 +113,9 @@ export function prunePacksForContext(
             `Async pack ${pack.packCode} tool ${tool.name} must declare executionMode='ASYNC_HANDS'`,
           );
         }
+        if (tool.minPlanCode && PLAN_CODE_RANKS[tenantPlanCode] < PLAN_CODE_RANKS[tool.minPlanCode]) {
+          return false;
+        }
         if (tool.allowedRoles && tool.allowedRoles.length > 0 && !tool.allowedRoles.includes(ctx.role)) {
           return false;
         }

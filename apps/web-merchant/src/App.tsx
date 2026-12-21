@@ -19,6 +19,7 @@ import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePag
 import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
 import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
 import { LeadCenterPage } from './pages/crm/LeadCenterPage';
+import { GrowthGeoPage } from './pages/growth/GrowthGeoPage';
 import { AgentsWorkspacePage } from './pages/agents/AgentsWorkspacePage';
 import { ConnectorOAuthCallbackPage } from './pages/agents/ConnectorOAuthCallbackPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
@@ -60,7 +61,8 @@ export function App() {
       route.id !== 'settings' &&
       route.id !== 'reach' &&
       route.id !== 'knowledge' &&
-      route.id !== 'crm',
+      route.id !== 'crm' &&
+      route.id !== 'growth',
   );
   const reachRoute = MERCHANT_PRIMARY_ROUTES.find((route) => route.id === 'reach');
 
@@ -100,6 +102,16 @@ export function App() {
             element={
               <MerchantRouteGuard requiredPermissions={['lead.view']}>
                 <LeadCenterPage />
+              </MerchantRouteGuard>
+            }
+          />
+
+          <Route path="/growth" element={<Navigate to="/growth/geo" replace />} />
+          <Route
+            path="/growth/geo"
+            element={
+              <MerchantRouteGuard requiredPermissions={['lead.view']}>
+                <GrowthGeoPage />
               </MerchantRouteGuard>
             }
           />

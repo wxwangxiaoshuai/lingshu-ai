@@ -83,6 +83,12 @@ export const desktopExecutions = pgTable(
     argsJson: jsonb('args_json').$type<Record<string, unknown>>().notNull(),
     resultJson: jsonb('result_json').$type<Record<string, unknown> | null>(),
     evidenceRefsJson: jsonb('evidence_refs_json').$type<Record<string, unknown> | null>(),
+    humanVerifyMediaJson: jsonb('human_verify_media_json').$type<{
+      kind: 'QR_CODE_IMAGE';
+      cosKey: string;
+      expiresAtIso: string;
+      refreshable: boolean;
+    } | null>(),
     errorCode: text('error_code'),
     errorMessage: text('error_message'),
     queuedExpiresAt: timestamp('queued_expires_at', { withTimezone: true }), // 阶段 1：24h 离线待领上限

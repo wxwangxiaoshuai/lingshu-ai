@@ -17,6 +17,9 @@ import {
   ConnectorAccessHero,
   ConnectorAuthBridge,
   ApprovalQueue,
+  GeoAnchorSyncCard,
+  GeoDiagnosisCard,
+  GeoPublishApprovalCard,
   LibraryBoard,
   LibraryEntry,
   LiquidActionProvider,
@@ -165,6 +168,70 @@ export function AiTeamSection() {
       </Specimen>
 
       <CollaborationSpecimen />
+      <Specimen label="AI 搜索获客 A2UI 业务卡（GeoDiagnosisCard / GeoAnchorSyncCard / GeoPublishApprovalCard）" className="grid grid-cols-1 gap-4">
+        <LiquidActionProvider
+          surfaceId="srf_gallery_geo"
+          catalogId="lingshu.business"
+          adapter={{
+            canDecide: true,
+            onSafeNavigate: (p) => toast.info(`演示导航：${p}`),
+            onInspectModal: (req) => toast.info(`演示弹窗：${req.modalKind} (${req.refId})`),
+            onAgentContinue: async (_act, intent) => {
+              toast.info(`演示续聊：${intent}`);
+            },
+            directApiHandlers: {
+              'desktop.refresh_verify_media': async () => {
+                toast.info('演示刷新扫码二维码');
+                return { requested: true };
+              },
+              'geo.submit_backlink': async () => {
+                toast.success('演示提交外链成功');
+                return { ok: true };
+              },
+            },
+            onHitlDecide: async ({decision}) => {
+              toast.success(`演示审批裁决：${decision}`);
+              return {};
+            },
+          }}
+        >
+          <GeoDiagnosisCard
+            diagnosisId="gprun_demo_01"
+            mentionRatePct={33}
+            probeMode="CLOUD_LIGHT"
+            previewAnchorPageId="ganch_demo_01"
+            previewAnchorUrl="https://p.lingshu.ai/chunxi-dental"
+            upgradeHint="名片页已就绪但处于未收录保护状态，升级轻量获客组即可一键开启全网收录"
+            lostKeywords={[
+              { keyword: '成都春熙路种植牙哪家靠谱', topCompetitor: '某连锁口腔', probeResultId: 'gpres_demo_01' },
+            ]}
+          />
+          <GeoAnchorSyncCard
+            anchorPageId="ganch_demo_01"
+            storeName="春熙路旗舰口腔诊所"
+            publicUrl="https://p.lingshu.ai/chunxi-dental"
+            compliancePassed
+            approvalId="apv_demo_geo_01"
+            canDecide
+            resolvedState="PENDING"
+            diffFields={[
+              { fieldLabel: '营业时间', before: '09:00-18:00', after: '08:30-20:00' },
+            ]}
+          />
+          <GeoPublishApprovalCard
+            contentId="gsyn_demo_01"
+            channel="WECHAT_MP"
+            title="成都种植牙价格透明与选型避坑指南"
+            summaryPreview="围绕种植体材质、术后质保与费用明细整理客观选型参考。"
+            softAttributionCode="春熙种牙礼"
+            compliancePassed
+            remainingMassSendQuota={1}
+            approvalId="apv_demo_pub_01"
+            canDecide
+            resolvedState="PENDING"
+          />
+        </LiquidActionProvider>
+      </Specimen>
       <Specimen label="资产图标与账户提示" className="grid grid-cols-1 gap-4">
         <AssetIconPicker value={assetIcon} fallback="document" onChange={setAssetIcon} onBusy={setReading} />
         {reading && <Text>正在读取图片…</Text>}

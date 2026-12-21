@@ -524,4 +524,7 @@ export { ProactiveBriefCard, type ProactiveBriefCardComponentProps } from './ai/
 export { WebSourcesCard, type WebSourcesCardComponentProps } from './ai/web-sources-card.js';
 export { MediaGenerationCard, type MediaGenerationCardComponentProps } from './ai/media-generation-card.js';
 export { DesktopExecutionCard, type DesktopExecutionCardRenderProps } from './ai/desktop-execution-card.js';
+export { GeoDiagnosisCard, type GeoDiagnosisCardComponentProps } from './ai/geo-diagnosis-card.js';
+export { GeoAnchorSyncCard, type GeoAnchorSyncCardComponentProps } from './ai/geo-anchor-sync-card.js';
+export { GeoPublishApprovalCard, type GeoPublishApprovalCardComponentProps } from './ai/geo-publish-approval-card.js';
 export * from './desktop-console.js';

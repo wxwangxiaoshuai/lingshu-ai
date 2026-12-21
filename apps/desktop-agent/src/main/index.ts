@@ -143,6 +143,7 @@ async function bootstrapElectronApp() {
       });
     },
     onQuery: (executionId) => ({ status: slotManager.getExecutionStatus(executionId) }),
+    onRefreshVerifyMedia:(id)=>slotManager.refreshPublicationCode(id),
     onCancel: (executionId) => ({ status: slotManager.cancelExecution(executionId) ? 'CANCELLED' : 'UNREACHABLE' }),
     onSlotSync: (payload) => {
       const slotId = String(payload['slotId'] ?? '');

@@ -21,6 +21,11 @@ export interface SubscriptionLifecycleJobsDeps {
   readonly entitlementSync: EntitlementSyncTxPort;
   readonly lock: DistributedLockPort;
   readonly logger: Logger;
+  /** Feature 934：订阅降级切换或到期跃迁提交后异步通知下游（如入队 geo.lifecycle-reconcile） */
+  readonly onTenantLifecycleChanged?: (
+    tenantId: TenantId,
+    reason: 'DOWNGRADE_SWITCHED' | 'LIFECYCLE_EXPIRED',
+  ) => Promise<void>;
 }
 
 export type SubscriptionLifecycleJobs = ReturnType<typeof createSubscriptionLifecycleJobs>;
@@ -77,6 +82,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
       for (const tenantId of tenantIds) {
         await handle.checkpoint('remote');
         try {
+          let didSwitch = false;
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
             await handle.checkpoint('remote');
@@ -114,6 +120,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
 
             await deps.entitlementSync.syncInTx(tx, tenantId, now);
             switchedCount += 1;
+            didSwitch = true;
 
             await deps.subStore.appendAudit(tx, {
               tenantId,
@@ -129,6 +136,11 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
               },
             });
           });
+          if (didSwitch && deps.onTenantLifecycleChanged) {
+            await deps.onTenantLifecycleChanged(tenantId, 'DOWNGRADE_SWITCHED').catch((err) => {
+              deps.logger.warn({ err, traceId, tenantId }, '订阅降级切换后触发下游生命周期联动失败');
+            });
+          }
         } catch (err) {
           failedCount += 1;
           deps.logger.warn({ err, traceId, tenantId }, '预约降级切换守护任务处理单租户失败，已隔离跳过');
@@ -166,6 +178,7 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
       for (const tenantId of tenantIds) {
         await handle.checkpoint('remote');
         try {
+          let didTransition = false;
           await deps.subStore.runInTenantTx(tenantId, async (tx) => {
             const sub = await deps.subStore.ensureAndLockSubscription(tx, tenantId, now);
             await handle.checkpoint('remote');
@@ -215,8 +228,14 @@ export function createSubscriptionLifecycleJobs(deps: SubscriptionLifecycleJobsD
             if (changed) {
               await deps.entitlementSync.syncInTx(tx, tenantId, now);
               transitionedCount += 1;
+              didTransition = true;
             }
           });
+          if (didTransition && deps.onTenantLifecycleChanged) {
+            await deps.onTenantLifecycleChanged(tenantId, 'LIFECYCLE_EXPIRED').catch((err) => {
+              deps.logger.warn({ err, traceId, tenantId }, '订阅到期跃迁后触发下游生命周期联动失败');
+            });
+          }
         } catch (err) {
           failedCount += 1;
           deps.logger.warn({ err, traceId, tenantId }, '订阅到期守护任务处理单租户失败，已隔离跳过');

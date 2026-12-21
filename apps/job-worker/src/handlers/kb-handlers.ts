@@ -87,6 +87,33 @@ export function createKbWorkerHandlers(deps: {
           envelope: ctx.envelope,
           jobId: ctx.jobId,
         });
+        // 976 知识库文档发布成功后，对商家租户异步入队 GEO 活页保鲜检查
+        if (payload.tenantId !== PLATFORM_TENANT_ID) {
+          const idempotencyKey = `geo_freshness_kb_${payload.tenantId}_${payload.documentId}_${payload.targetVersion}`;
+          await deps.jobQueue
+            .enqueue(
+              JOB_QUEUES.ASYNC_WORKLOAD,
+              ASYNC_WORKLOAD_JOB_NAMES.GEO_ANCHOR_FRESHNESS_CHECK,
+              {
+                tenantId: payload.tenantId,
+                traceId: ctx.envelope.traceId,
+                idempotencyKey,
+                deliveryId: buildFreshDeliveryId(),
+                triggerSource: 'event',
+                payload: {
+                  tenantId: payload.tenantId,
+                  source: 'kb_ingest',
+                  changedFields: { lastKbDocumentId: payload.documentId, lastKbUpdatedAt: new Date().toISOString() },
+                },
+              },
+            )
+            .catch((err) => {
+              ctx.logger.warn(
+                { err, tenantId: payload.tenantId, documentId: payload.documentId },
+                '知识库入库后入队 GEO 活页保鲜失败（不阻断入库主流程）',
+              );
+            });
+        }
         return { ok: true, documentId: payload.documentId };
       } catch (err) {
         // 并发槽满时延迟重入队列，不浪费失败重试次数

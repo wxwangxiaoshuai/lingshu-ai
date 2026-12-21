@@ -34,6 +34,8 @@ describe('a2ui-actions & agent-labels', () => {
       'media.download_url',
       'lead.retry_handoff',
       'desktop.cancel_execution',
+      'desktop.refresh_verify_media',
+      'geo.submit_backlink',
     ]);
   });
 

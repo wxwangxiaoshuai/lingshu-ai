@@ -9,6 +9,7 @@ import {
 } from '@lingshu/db';
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
+  isGeoDesktopActionCode,
   RedisKeys,
   SignalKeys,
   type AgentLedgerEntryId,
@@ -58,8 +59,17 @@ async function runWithOptionalLock<T>(
   }
 }
 
+export interface DesktopSweeperGeoSettledHook {
+  (payload: {
+    readonly tenantId: TenantId;
+    readonly desktopExecutionId?: string;
+    readonly probeResultId?: string;
+    readonly terminalClass: 'EXPIRED' | 'FAILED_AFTER_DISPATCH' | 'RECONCILE_REQUIRED';
+  }): Promise<void>;
+}
+
 /**
- * 守护任务 1（每 5 分钟）：扫描离线待领超过 24h 的任务 -> EXPIRED + signalTurn(FAILED) + 管家播报
+ * 守护任务 1（每 5 分钟）：扫描离线待领超过 24h 的任务 -> EXPIRED + signalTurn(FAILED) + 管家播报 + GEO 终态入队
  * （绝不触 ManualReconcile；支持分布式锁、稳定 (ts, id) 游标与按租户异常隔离）
  */
 export async function runDesktopOfflineQueueSweeper(deps: {
@@ -67,6 +77,7 @@ export async function runDesktopOfflineQueueSweeper(deps: {
   readonly redis: DesktopSweeperRedisClient;
   readonly lock?: DistributedLockPort;
   readonly logger?: Logger;
+  readonly enqueueGeoDesktopSettled?: DesktopSweeperGeoSettledHook;
   readonly pushBriefNotification?: (
     tenantId: TenantId,
     payload: { readonly code: string; readonly taskTitle: string },
@@ -90,6 +101,12 @@ export async function runDesktopOfflineQueueSweeper(deps: {
       for (const [tenantId, items] of byTenant) {
         const wakes: AgentTurnId[] = [];
         const expiredForBrief: DesktopSweeperCandidate[] = [];
+        const geoSettledList: Array<{
+          readonly tenantId: TenantId;
+          readonly desktopExecutionId?: string;
+          readonly probeResultId?: string;
+          readonly terminalClass: 'EXPIRED';
+        }> = [];
 
         try {
           await withTenantTransaction(deps.db, tenantId, async (tx) => {
@@ -98,6 +115,17 @@ export async function runDesktopOfflineQueueSweeper(deps: {
               if (!updated) continue;
               expiredForBrief.push(item);
               expiredCount += 1;
+              if (isGeoDesktopActionCode(updated.actionCode)) {
+                geoSettledList.push({
+                  tenantId,
+                  desktopExecutionId: updated.ledgerEntryId ?? updated.id,
+                  probeResultId:
+                    typeof updated.argsJson?.['probeResultId'] === 'string'
+                      ? (updated.argsJson['probeResultId'] as string)
+                      : undefined,
+                  terminalClass: 'EXPIRED',
+                });
+              }
 
               if (updated.ledgerEntryId) {
                 const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
@@ -120,6 +148,9 @@ export async function runDesktopOfflineQueueSweeper(deps: {
           continue;
         }
 
+        if (geoSettledList.length > 0 && deps.enqueueGeoDesktopSettled) {
+          await Promise.allSettled(geoSettledList.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+        }
         if (wakes.length > 0) {
           const pubRes = await Promise.allSettled(
             wakes.map((turnId) => deps.redis.publish(RedisKeys.agentTurnWakeChannel(), turnId)),
@@ -162,6 +193,7 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
   readonly redis: DesktopSweeperRedisClient;
   readonly lock?: DistributedLockPort;
   readonly logger?: Logger;
+  readonly enqueueGeoDesktopSettled?: DesktopSweeperGeoSettledHook;
   readonly now?: Date;
 }): Promise<{ readonly failedCount: number; readonly reconciledCount: number }> {
   return runWithOptionalLock(
@@ -187,6 +219,12 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
         for (const [tenantId, items] of byTenant) {
           const wakes: AgentTurnId[] = [];
           const committedSessions: Array<{ sessionId: SessionId; lastSeq: number }> = [];
+          const geoSettledList: Array<{
+            readonly tenantId: TenantId;
+            readonly desktopExecutionId?: string;
+            readonly probeResultId?: string;
+            readonly terminalClass: 'FAILED_AFTER_DISPATCH' | 'RECONCILE_REQUIRED';
+          }> = [];
 
           try {
             await withTenantTransaction(deps.db, tenantId, async (tx) => {
@@ -195,6 +233,17 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
                   const failed = await desktopRepository.markHumanTakeoverTimeout(tx, tenantId, item.id, now);
                   if (!failed) continue;
                   failedCount += 1;
+                  if (isGeoDesktopActionCode(failed.actionCode)) {
+                    geoSettledList.push({
+                      tenantId,
+                      desktopExecutionId: failed.ledgerEntryId ?? failed.id,
+                      probeResultId:
+                        typeof failed.argsJson?.['probeResultId'] === 'string'
+                          ? (failed.argsJson['probeResultId'] as string)
+                          : undefined,
+                      terminalClass: 'FAILED_AFTER_DISPATCH',
+                    });
+                  }
                   if (failed.ledgerEntryId) {
                     const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
                       signalKey: SignalKeys.exec(failed.ledgerEntryId as AgentLedgerEntryId),
@@ -213,6 +262,17 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
                   const reconciled = await desktopRepository.markActiveReconcileRequired(tx, tenantId, item.id, now);
                   if (!reconciled) continue;
                   reconciledCount += 1;
+                  if (isGeoDesktopActionCode(reconciled.actionCode)) {
+                    geoSettledList.push({
+                      tenantId,
+                      desktopExecutionId: reconciled.ledgerEntryId ?? reconciled.id,
+                      probeResultId:
+                        typeof reconciled.argsJson?.['probeResultId'] === 'string'
+                          ? (reconciled.argsJson['probeResultId'] as string)
+                          : undefined,
+                      terminalClass: 'RECONCILE_REQUIRED',
+                    });
+                  }
                   if (reconciled.turnId && reconciled.ledgerEntryId) {
                     const downgraded = await downgradeHandsEntryToReconcileInTx(
                       tx,
@@ -235,6 +295,9 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
             continue;
           }
 
+          if (geoSettledList.length > 0 && deps.enqueueGeoDesktopSettled) {
+            await Promise.allSettled(geoSettledList.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+          }
           if (committedSessions.length > 0) {
             const pubRes = await Promise.allSettled(
               committedSessions.map((s) =>

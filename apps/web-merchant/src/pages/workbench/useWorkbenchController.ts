@@ -32,6 +32,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
 import { merchantLeadApi } from '../crm/lead-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
+import { geoApi } from '../../api/geo-api';
 import { merchantComplianceApi } from '../../api/compliance-api';
 import { fileApi } from '../../api/file-api';
 import { consumeAgentSessionSse } from '../../api/sse-stream';
@@ -1275,6 +1276,19 @@ export function useWorkbenchController(opts: {
           activeOAuthWatchersRef.current.delete(authRequestId);
           setOAuthFallback((current) => (current?.watchKey === authRequestId ? null : current));
           return merchantCapabilityApi.cancelAuthRequest(authRequestId);
+        },
+        'desktop.refresh_verify_media': async (payload: Record<string, unknown>) => {
+          const executionId = String(payload.executionId ?? '');
+          const res = await geoApi.refreshVerifyMedia(executionId);
+          toast.info('已通知桌面端刷新扫码二维码');
+          return res.data;
+        },
+        'geo.submit_backlink': async (payload: Record<string, unknown>) => {
+          const contentId = String(payload.contentId ?? '');
+          const publishedUrl = String(payload.publishedUrl ?? '');
+          const res = await geoApi.submitBacklink(contentId, publishedUrl);
+          toast.success('已回填外部发布链接，系统将自动追踪收录效果');
+          return res.data;
         },
       }) as const,
     [actionSessionId, refreshConnectors, refreshSessionDetail],

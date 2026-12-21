@@ -148,6 +148,7 @@ export const LeadSourceChannelCodeSchema = z
   .string()
   .trim()
   .regex(LEAD_SOURCE_CHANNEL_CODE_RE, '来源渠道编码须为 2-48 位大写字母/数字/下划线');
+export type LeadSourceChannelCode = z.infer<typeof LeadSourceChannelCodeSchema>;
 
 export const BUILTIN_LEAD_SOURCE_CHANNELS: Readonly<Record<string, string>> = {
   GEO_PAGE: 'AI 品牌名片页',

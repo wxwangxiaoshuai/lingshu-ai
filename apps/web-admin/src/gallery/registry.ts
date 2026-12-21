@@ -192,6 +192,9 @@ export const covers: readonly string[] = [
   'WebSourcesCard',
   'MediaGenerationCard',
   'DesktopExecutionCard',
+  'GeoDiagnosisCard',
+  'GeoAnchorSyncCard',
+  'GeoPublishApprovalCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {
