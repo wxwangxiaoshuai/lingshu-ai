@@ -233,6 +233,22 @@ function createStubDeps(overrides?: {
 }
 
 describe('packages/model-runtime 6 层可靠性治理管线', () => {
+  it('只读预估取主备最高价，不冻结或调用模型', async () => {
+    const deps = createStubDeps();
+    vi.mocked(deps.billingPort.calculateSubCallMetering)
+      .mockResolvedValueOnce({ points: 2, costCnyMicros: 100 })
+      .mockResolvedValueOnce({ points: 83, costCnyMicros: 1000 });
+    const executor = { generateText: vi.fn(), streamText: vi.fn() };
+    const chat = createChatCapability(deps, executor);
+    const points = await chat.estimateHold(tenantCtx, {
+      target: { mode: 'profile', profileKey: 'compliance.rewrite' },
+      idempotencyKey: 'estimate_only', messages: [{ role: 'user', content: '测试' }],
+    });
+    expect(points).toBe(83);
+    expect(deps.billingPort.estimateAndHold).not.toHaveBeenCalled();
+    expect(executor.generateText).not.toHaveBeenCalled();
+  });
+
   it('AC-01: 主模型 503 失败切换备模型时必须 forceCancel:true 释放旧 Hold 并派生子幂等键重 Hold', async () => {
     const deps = createStubDeps();
     const executor: ProtocolExecutor = {
@@ -588,5 +604,32 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
       outputTokens: 20,
       reasoningTokens: 0,
     });
+  });
+
+  it('933 T1 / TC-03: SubCallBillingContext PLATFORM_WAIVED 跳过用户 Hold 扣费并仅记 COST_ONLY', async () => {
+    const deps = createStubDeps();
+    const executor: ProtocolExecutor = {
+      generateText: vi.fn(async () => ({
+        text: '体验版免费试写结果',
+        toolCalls: [],
+        usage: { inputUncachedTokens: 80, inputCachedTokens: 0, cacheWriteTokens: 0, outputTokens: 40, reasoningTokens: 0 },
+      })),
+      streamText: vi.fn(),
+    };
+
+    const chat = createChatCapability(deps, executor);
+    const res = await chat.invoke(tenantCtx, {
+      target: { mode: 'profile', profileKey: 'compliance.rewrite' },
+      idempotencyKey: 'idem_trial_platform_waived_1',
+      billingContext: { mode: 'PLATFORM_WAIVED', reason: 'geo_trial_free_draft' },
+      messages: [{ role: 'user', content: '体验版试写' }],
+    });
+
+    expect(res.text).toBe('体验版免费试写结果');
+    expect(res.meta.chargedPoints).toBe(0);
+    expect(res.meta.costCnyMicros).toBeGreaterThanOrEqual(0);
+    expect(deps.billingPort.estimateAndHold).not.toHaveBeenCalled();
+    expect(deps.billingPort.settleCommit).not.toHaveBeenCalled();
+    expect(deps.billingPort.calculatePlatformCost).toHaveBeenCalledTimes(1);
   });
 });

@@ -118,6 +118,12 @@ export const geoProbeResults = pgTable(
     index('idx_geo_probe_results_desktop_exec')
       .on(t.desktopExecutionId)
       .where(sql`${t.desktopExecutionId} IS NOT NULL`),
+    index('idx_geo_probe_results_tenant_succeeded_created')
+      .on(t.tenantId, t.createdAt)
+      .where(sql`${t.status} = 'SUCCEEDED'`),
+    index('idx_geo_probe_results_succeeded_created')
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'SUCCEEDED'`),
   ],
 );
 
@@ -132,6 +138,7 @@ export const geoAnchorPages = pgTable(
     storeSlug: text('store_slug'),
     city: text('city'),
     industryCode: text('industry_code'),
+    subIndustryCode: text('sub_industry_code'),
     templateCode: text('template_code').notNull().default('GENERAL'),
     indexState: text('index_state').notNull().default('PREVIEW_NOINDEX'),
     complianceState: text('compliance_state').notNull().default('PENDING'),
@@ -147,6 +154,8 @@ export const geoAnchorPages = pgTable(
     conversionConfigJson: jsonb('conversion_config_json').$type<Record<string, unknown>>().notNull().default({}),
     crawlerHits30d: integer('crawler_hits_30d').notNull().default(0),
     lastCrawledAt: timestamp('last_crawled_at', { withTimezone: true }),
+    aiCitedCount: integer('ai_cited_count').notNull().default(0),
+    lastCitedAt: timestamp('last_cited_at', { withTimezone: true }),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -160,7 +169,7 @@ export const geoAnchorPages = pgTable(
       .on(t.tenantId, t.storeId)
       .where(sql`${t.deletedAt} IS NULL`),
     index('idx_geo_anchor_pages_directory')
-      .on(t.indexState, t.city, t.industryCode, t.updatedAt)
+      .on(t.indexState, t.city, t.industryCode, t.subIndustryCode, t.updatedAt)
       .where(sql`${t.deletedAt} IS NULL`),
   ],
 );
@@ -207,6 +216,25 @@ export const geoSyndicateContents = pgTable(
     publishStatus: text('publish_status').notNull().default('DRAFT'),
     publishedUrl: text('published_url'),
     idempotencyKey: text('idempotency_key').notNull(),
+    batchGroupId: text('batch_group_id'),
+    batchIdempotencyKey: text('batch_idempotency_key'),
+    batchFingerprint: text('batch_fingerprint'),
+    tagsJson: jsonb('tags_json').$type<string[]>().notNull().default([]),
+    mediaFileIdsJson: jsonb('media_file_ids_json').$type<string[]>().notNull().default([]),
+    mediaSource: text('media_source').notNull().default('NONE'),
+    infoCardSlidesJson: jsonb('info_card_slides_json')
+      .$type<Array<{ heading: string; bullets: string[]; footerLabel: string }>>()
+      .notNull()
+      .default([]),
+    targetSlotId: text('target_slot_id'),
+    dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    scheduleNonce: text('schedule_nonce'),
+    canonicalContentKey: text('canonical_content_key'),
+    aiCitedCount: integer('ai_cited_count').notNull().default(0),
+    citedEnginesJson: jsonb('cited_engines_json').$type<string[]>().notNull().default([]),
+    lastCitedAt: timestamp('last_cited_at', { withTimezone: true }),
+    consecutiveRiskFailures: integer('consecutive_risk_failures').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -223,6 +251,24 @@ export const geoSyndicateContents = pgTable(
     index('idx_geo_syndicate_contents_desktop_exec')
       .on(t.desktopExecutionId)
       .where(sql`${t.desktopExecutionId} IS NOT NULL`),
+    index('idx_geo_syndicate_contents_tenant_batch')
+      .on(t.tenantId, t.batchGroupId)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.batchGroupId} IS NOT NULL`),
+    index('idx_geo_syndicate_contents_tenant_batch_idem')
+      .on(t.tenantId, t.batchIdempotencyKey)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.batchIdempotencyKey} IS NOT NULL`),
+    index('idx_geo_syndicate_contents_tenant_slot_dispatched')
+      .on(t.tenantId, t.targetSlotId, t.dispatchedAt)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.publishStatus} IN ('DISPATCHING', 'PUBLISHED')`),
+    index('idx_geo_syndicate_contents_tenant_slot_scheduled')
+      .on(t.tenantId, t.targetSlotId, t.scheduledAt)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.publishStatus} = 'SCHEDULED'`),
+    index('idx_geo_syndicate_contents_scheduled_due')
+      .on(t.scheduledAt)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.publishStatus} = 'SCHEDULED'`),
+    index('idx_geo_syndicate_contents_tenant_canonical')
+      .on(t.tenantId, t.canonicalContentKey)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.canonicalContentKey} IS NOT NULL`),
   ],
 );
 
@@ -250,6 +296,7 @@ export const geoSourceAuthorityGraph = pgTable(
   {
     id: text('id').primaryKey(),
     industryCode: text('industry_code').notNull(),
+    subIndustryCode: text('sub_industry_code').notNull().default(''),
     engine: text('engine').notNull(),
     citedDomain: text('cited_domain').notNull(),
     contentFormTag: text('content_form_tag').notNull(),
@@ -263,6 +310,7 @@ export const geoSourceAuthorityGraph = pgTable(
   (t) => [
     uniqueIndex('uq_geo_source_graph_key').on(
       t.industryCode,
+      t.subIndustryCode,
       t.engine,
       t.citedDomain,
       t.contentFormTag,
@@ -270,6 +318,7 @@ export const geoSourceAuthorityGraph = pgTable(
     ),
     index('idx_geo_source_graph_rank').on(
       t.industryCode,
+      t.subIndustryCode,
       t.engine,
       t.windowDays,
       t.weightedRankScore,

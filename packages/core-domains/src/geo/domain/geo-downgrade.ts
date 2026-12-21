@@ -91,6 +91,7 @@ export function selectRetainedStoreOnDowngrade(
 
 export interface AnonymizedCitationSample {
   readonly industryCode: string;
+  readonly subIndustryCode?: string | null;
   readonly engine: string;
   readonly brandRank: number | null;
   readonly citedDomains: readonly string[];
@@ -98,6 +99,7 @@ export interface AnonymizedCitationSample {
 
 export interface AggregatedSourceGraphEntry {
   readonly industryCode: string;
+  readonly subIndustryCode: string;
   readonly engine: string;
   readonly citedDomain: string;
   readonly contentFormTag: string;
@@ -106,14 +108,16 @@ export interface AggregatedSourceGraphEntry {
   readonly weightedRankScore: number;
 }
 
-/** 每日 30/90 天滑动窗口脱敏信源权重图谱纯函数聚合（零租户隐私、零浮点） */
-export function aggregateAnonymizedSourceGraph(
-  samples: readonly AnonymizedCitationSample[],
-): AggregatedSourceGraphEntry[] {
+/** 933：流式增量信源权重图谱累加器（供游标分页零 OOM 聚合，同时写入一级大类聚合行 '' 与细分赛道行） */
+export function createSourceGraphAccumulator(): {
+  addBatch(samples: readonly AnonymizedCitationSample[]): void;
+  finalize(): AggregatedSourceGraphEntry[];
+} {
   const buckets = new Map<
     string,
     {
       industryCode: string;
+      subIndustryCode: string;
       engine: string;
       citedDomain: string;
       contentFormTag: string;
@@ -122,31 +126,64 @@ export function aggregateAnonymizedSourceGraph(
     }
   >();
 
-  for (const s of samples) {
-    const rankWeight =
-      s.brandRank && s.brandRank >= 1 ? Math.max(10_000, Math.trunc(100_000 / s.brandRank)) : 20_000;
-    for (const rawDomain of s.citedDomains) {
-      const domain = rawDomain.trim().toLowerCase();
-      if (!domain || domain.length > 120) continue;
-      const contentFormTag = inferContentFormTag(domain);
-      const key = `${s.industryCode}|${s.engine}|${domain}|${contentFormTag}`;
-      const existing = buckets.get(key);
-      if (existing) {
-        existing.citationCount += 1;
-        existing.weightedRankScore += rankWeight;
-      } else {
-        buckets.set(key, {
-          industryCode: s.industryCode,
-          engine: s.engine,
-          citedDomain: domain,
-          contentFormTag,
-          citationCount: 1,
-          weightedRankScore: rankWeight,
-        });
-      }
+  const accumulate = (
+    industryCode: string,
+    subIndustryCode: string,
+    engine: string,
+    domain: string,
+    contentFormTag: string,
+    rankWeight: number,
+  ) => {
+    const key = `${industryCode}|${subIndustryCode}|${engine}|${domain}|${contentFormTag}`;
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.citationCount += 1;
+      existing.weightedRankScore += rankWeight;
+    } else {
+      buckets.set(key, {
+        industryCode,
+        subIndustryCode,
+        engine,
+        citedDomain: domain,
+        contentFormTag,
+        citationCount: 1,
+        weightedRankScore: rankWeight,
+      });
     }
-  }
-  return Array.from(buckets.values()).sort((a, b) => b.weightedRankScore - a.weightedRankScore);
+  };
+
+  return {
+    addBatch(samples) {
+      for (const s of samples) {
+        const rankWeight =
+          s.brandRank && s.brandRank >= 1 ? Math.max(10_000, Math.trunc(100_000 / s.brandRank)) : 20_000;
+        const subCode = s.subIndustryCode?.trim() || '';
+        for (const rawDomain of s.citedDomains) {
+          const domain = rawDomain.trim().toLowerCase();
+          if (!domain || domain.length > 120) continue;
+          const contentFormTag = inferContentFormTag(domain);
+          // 1. 始终写入一级大类聚合行（subIndustryCode = ''）
+          accumulate(s.industryCode, '', s.engine, domain, contentFormTag, rankWeight);
+          // 2. 若具备二级细分赛道，同步写入细分赛道行
+          if (subCode) {
+            accumulate(s.industryCode, subCode, s.engine, domain, contentFormTag, rankWeight);
+          }
+        }
+      }
+    },
+    finalize() {
+      return Array.from(buckets.values()).sort((a, b) => b.weightedRankScore - a.weightedRankScore);
+    },
+  };
+}
+
+/** 每日 30/90 天滑动窗口脱敏信源权重图谱纯函数聚合（零租户隐私、零浮点） */
+export function aggregateAnonymizedSourceGraph(
+  samples: readonly AnonymizedCitationSample[],
+): AggregatedSourceGraphEntry[] {
+  const acc = createSourceGraphAccumulator();
+  acc.addBatch(samples);
+  return acc.finalize();
 }
 
 function inferContentFormTag(domain: string): string {

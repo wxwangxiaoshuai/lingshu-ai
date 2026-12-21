@@ -1,6 +1,7 @@
 import {ApiResult} from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import {
+  normalizeLegacyGeoIndustryCode, isValidSubIndustry,
   AdminForceOfflineAnchorBodySchema,
   AppError,
   GeoAnchorPageIdSchema,
@@ -110,28 +111,53 @@ export function registerAdminGeoRoutes(app: FastifyInstance, deps: AdminGeoRoute
     '/geo/source-graph',
     { preHandler: [guards.requireAdminAuth({ permission: 'admin.overview.read' })] },
     async (req) => {
-      const q = (req.query ?? {}) as { industryCode?: string; engine?: string; windowDays?: string };
+      const q = (req.query ?? {}) as {
+        industryCode?: string;
+        subIndustryCode?: string;
+        engine?: string;
+        windowDays?: string;
+      };
+      const normalized = q.industryCode ? normalizeLegacyGeoIndustryCode(q.industryCode) : null;
+      const subIndustry = q.subIndustryCode ?? normalized?.subIndustry ?? '';
+      if (subIndustry && (!normalized || !isValidSubIndustry(normalized.industry, subIndustry))) {
+        throw AppError.validation({}, '细分赛道不属于当前主行业');
+      }
       const rows = await withPlatformAdminTransaction(deps.db, (ptx) =>
         geoPublicRepository.listSourceAuthorityGraphPlatform(ptx, {
-          industryCode: q.industryCode,
-          engine: q.engine,
+          industryCode: normalized?.industry,
+          // 933：大类聚合显式传 ''（避免与细分赛道行混叠翻倍），未传时默认 ''
+          subIndustryCode: subIndustry,
+          engine: q.engine || undefined,
           windowDays: q.windowDays ? Number(q.windowDays) : 30,
         }),
       );
-      // 仅输出脱敏平台字段，物理无 tenantId/品牌名
-      return ApiResult.ok({
-        data: rows.map((r) => ({
-          id: r.id,
-          industryCode: r.industryCode,
-          engine: r.engine,
-          citedDomain: r.citedDomain,
-          contentFormTag: r.contentFormTag,
-          windowDays: r.windowDays,
-          citationCount: r.citationCount,
-          weightedRankScore: r.weightedRankScore,
-          lastAggregatedAt: r.lastAggregatedAt.toISOString(),
-        })),
-      },req.traceId);
+      const sampleCount = rows.reduce((sum, r) => sum + r.citationCount, 0);
+      const effectiveTier =
+        subIndustry && sampleCount >= 20
+          ? 'SUB_REALTIME'
+          : sampleCount >= 20
+            ? 'INDUSTRY_REALTIME'
+            : 'PRIOR_FALLBACK';
+      // 仅输出脱敏平台字段，物理无 tenantId/品牌名/完整文章 URL
+      return ApiResult.ok(
+        {
+          effectiveTier,
+          sampleCount,
+          data: rows.map((r) => ({
+            id: r.id,
+            industryCode: r.industryCode,
+            subIndustryCode: r.subIndustryCode,
+            engine: r.engine,
+            citedDomain: r.citedDomain,
+            contentFormTag: r.contentFormTag,
+            windowDays: r.windowDays,
+            citationCount: r.citationCount,
+            weightedRankScore: r.weightedRankScore,
+            lastAggregatedAt: r.lastAggregatedAt.toISOString(),
+          })),
+        },
+        req.traceId,
+      );
     },
   );
 }

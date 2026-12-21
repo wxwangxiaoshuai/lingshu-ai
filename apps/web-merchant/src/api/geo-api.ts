@@ -49,6 +49,73 @@ export const geoApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  batchGenerate: (body: {
+    keywordIds: readonly string[];
+    channels: readonly string[];
+    softAttributionCode?: string;
+    customMediaFileIds?: readonly string[];
+    idempotencyKey: string;
+  }) =>
+    write<{
+      batchGroupId: string;
+      items: readonly GeoSyndicateItemDto[];
+      failed: ReadonlyArray<{ keywordId: string; channel: string; errorCode: string; message: string }>;
+      trialRemaining?: number | null;
+    }>('syndicate/batch-generate', body),
+  updateVariant: (
+    contentId: string,
+    body: {
+      title?: string;
+      summary?: string;
+      mediaSource?: 'UPLOADED' | 'NONE';
+      bodyMarkdown?: string;
+      tags?: readonly string[];
+      mediaFileIds?: readonly string[];
+      expectedUpdatedAt: string;
+    },
+  ) => write<{ content: GeoSyndicateItemDto }>(`syndicate/${contentId}`, body, 'PATCH'),
+  regenerateInfoCards: (contentId: string, idempotencyKey?: string) =>
+    write<{ content: GeoSyndicateItemDto }>(
+      `syndicate/${contentId}/regenerate-infocards`,
+      { idempotencyKey: idempotencyKey ?? crypto.randomUUID() },
+    ),
+  batchDispatch: (body: {
+    items: ReadonlyArray<{
+      contentId: string;
+      publishMode: string;
+      scheduledAtIso?: string | null;
+      slotId?: string | null;
+    }>;
+    idempotencyKey: string;
+  }) =>
+    write<{
+      dispatched: ReadonlyArray<{ contentId: string; status: string; scheduledAtIso?: string | null }>;
+      rejected: ReadonlyArray<{ contentId: string; errorCode: string; message: string }>;
+    }>('syndicate/batch-dispatch', body),
+  cancelSchedule: (contentId: string) =>
+    write<{ content: GeoSyndicateItemDto }>(`syndicate/${contentId}/cancel-schedule`, {}),
+  getChannelMetrics: () =>
+    merchantFetch<{
+      data: ReadonlyArray<{
+        channel: string;
+        publishedCount: number;
+        aiCitedCount: number;
+        leadsCount: number;
+      }>;
+    }>('/api/v1/merchant/geo/syndicate/channel-metrics'),
+  getIndustryPlaybooks: () =>
+    merchantFetch<{
+      data: {
+        currentIndustry: string;
+        currentSubIndustry: string | null;
+        currentPlaybook: {
+          displayName: string;
+          recommendedChannels: readonly string[];
+          contentAngleHints: readonly string[];
+          antiDiversionStrict: boolean;
+        };
+      };
+    }>('/api/v1/merchant/geo/industry-playbooks'),
   submitBacklink: (contentId: string, publishedUrl: string) =>
     merchantFetch<{ data: GeoSyndicateItemDto }>(`/api/v1/merchant/geo/syndicate/${contentId}/backlink`, {
       method: 'POST',

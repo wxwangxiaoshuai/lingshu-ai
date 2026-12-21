@@ -107,3 +107,24 @@ export function registerAgentFileScenePolicies(registry: FileScenePolicyRegistry
     readPermission: 'workspace.chat',
   });
 }
+
+/** 933：注册 GEO 干货信息卡（SERVER_ONLY）与内容配图（CLIENT_PRESIGN）场景策略 */
+export function registerGeoFileScenePolicies(registry: FileScenePolicyRegistry): void {
+  registry.register({
+    bizDomain: 'geo',
+    bizScene: 'infocards',
+    allowedMimeTypes: ['image/png'],
+    maxSizeBytes: 2 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
+  });
+  registry.register({
+    bizDomain: 'geo',
+    bizScene: 'syndicate_media',
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    maxSizeBytes: 10 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'CLIENT_PRESIGN',
+    requiredPermissions: ['content.generate', 'content.publish'],
+  });
+}

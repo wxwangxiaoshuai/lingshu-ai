@@ -15,6 +15,7 @@ import {
   type StoreId,
   type TenantId,
   type TenantIndustry,
+  type TenantSubIndustry,
   type TraceId,
   type UserId,
 } from '@lingshu/shared';
@@ -60,6 +61,7 @@ export interface TenantStorePort {
     companyName: string;
     displayName: string;
     industry: TenantIndustry;
+    subIndustry?: TenantSubIndustry | null;
     entitlementsSnapshot?: Record<string, unknown>;
   }): Promise<{
     tenant: AuthIdentityTenant;

@@ -236,6 +236,89 @@ export const TENANT_INDUSTRY_LABELS: Record<TenantIndustry, string> = {
   general: '其他行业',
 };
 
+/** 二级细分赛道按一级大类分组（8 大类 × 19 细分赛道，7 精调 + 12 大类兜底） */
+export const TENANT_SUB_INDUSTRIES_BY_PARENT = {
+  local_food: ['chinese_dining', 'hotpot_bbq', 'tea_bakery'],
+  beauty_health: ['medical_beauty', 'dental', 'beauty_salon'],
+  retail: ['brand_specialty', 'gift_tea_wine', 'mom_baby_pet'],
+  education: ['vocational_exam', 'youth_quality', 'language_abroad'],
+  home_service: ['home_decor', 'home_maintenance'],
+  culture_tourism: ['hotel_homestay', 'scenic_camping', 'sports_fitness'],
+  b2b_service: ['b2b_saas', 'legal_finance'],
+  general: [],
+} as const satisfies Record<TenantIndustry, readonly string[]>;
+
+export type TenantSubIndustry =
+  (typeof TENANT_SUB_INDUSTRIES_BY_PARENT)[TenantIndustry][number];
+
+export const TENANT_SUB_INDUSTRIES = [
+  ...TENANT_SUB_INDUSTRIES_BY_PARENT.local_food,
+  ...TENANT_SUB_INDUSTRIES_BY_PARENT.beauty_health,
+  ...TENANT_SUB_INDUSTRIES_BY_PARENT.retail,
+  ...TENANT_SUB_INDUSTRIES_BY_PARENT.education,
+  ...TENANT_SUB_INDUSTRIES_BY_PARENT.home_service,
+  ...TENANT_SUB_INDUSTRIES_BY_PARENT.culture_tourism,
+  ...TENANT_SUB_INDUSTRIES_BY_PARENT.b2b_service,
+] as const;
+
+export const TenantSubIndustrySchema = z.enum(TENANT_SUB_INDUSTRIES);
+
+/** 二级细分赛道中文显示名映射 */
+export const TENANT_SUB_INDUSTRY_LABELS: Readonly<Record<TenantSubIndustry, string>> = {
+  chinese_dining: '正餐美食',
+  hotpot_bbq: '火锅烧烤',
+  tea_bakery: '茶饮烘焙',
+  medical_beauty: '医美护肤',
+  dental: '口腔医疗',
+  beauty_salon: '美业养生',
+  brand_specialty: '品牌专卖',
+  gift_tea_wine: '烟酒茶礼',
+  mom_baby_pet: '母婴宠物',
+  vocational_exam: '职业考证',
+  youth_quality: '少儿素质',
+  language_abroad: '语言留学',
+  home_decor: '家装设计',
+  home_maintenance: '家政维修与车服',
+  hotel_homestay: '民宿酒店',
+  scenic_camping: '景区露营',
+  sports_fitness: '运动健身',
+  b2b_saas: '企业软件与数字化',
+  legal_finance: '律所与财税咨询',
+};
+
+/** 严格校验二级细分赛道是否归属于指定一级大类（跨类错配返回 false → 业务层抛 422） */
+export function isValidSubIndustry(
+  industry: TenantIndustry,
+  subIndustry: string | null | undefined,
+): subIndustry is TenantSubIndustry {
+  if (!subIndustry) return false;
+  return (TENANT_SUB_INDUSTRIES_BY_PARENT[industry] as readonly string[]).includes(subIndustry);
+}
+
+/** 存量旧 GEO 12 项行业编码归一化映射（与 0052 迁移 SQL 严格同源） */
+export function normalizeLegacyGeoIndustryCode(raw: string): {
+  readonly industry: TenantIndustry;
+  readonly subIndustry: TenantSubIndustry | null;
+} {
+  const LEGACY_MAP: Readonly<Record<string, { industry: TenantIndustry; subIndustry: TenantSubIndustry | null }>> = {
+    catering: { industry: 'local_food', subIndustry: null },
+    dental: { industry: 'beauty_health', subIndustry: 'dental' },
+    medical_beauty: { industry: 'beauty_health', subIndustry: 'medical_beauty' },
+    home_decor: { industry: 'home_service', subIndustry: 'home_decor' },
+    auto_service: { industry: 'home_service', subIndustry: 'home_maintenance' },
+    pet_service: { industry: 'retail', subIndustry: 'mom_baby_pet' },
+    fitness: { industry: 'culture_tourism', subIndustry: 'sports_fitness' },
+    b2b_saas: { industry: 'b2b_service', subIndustry: 'b2b_saas' },
+    legal: { industry: 'b2b_service', subIndustry: 'legal_finance' },
+    finance: { industry: 'b2b_service', subIndustry: 'legal_finance' },
+  };
+  if (Object.hasOwn(LEGACY_MAP, raw)) return LEGACY_MAP[raw]!;
+  if ((TENANT_INDUSTRIES as readonly string[]).includes(raw)) {
+    return { industry: raw as TenantIndustry, subIndustry: null };
+  }
+  return { industry: 'general', subIndustry: null };
+}
+
 /** 业务订单支付状态（与履约状态严格正交） */
 export const ORDER_PAYMENT_STATUSES = [
   'UNPAID',

@@ -1,3 +1,4 @@
+import { getGeoIndustryPlaybook } from '../domain/geo-industry-playbook.js';
 import {
   AppError,
   DESKTOP_PROBE_ENGINES,
@@ -30,6 +31,7 @@ import {
   type DesktopProbeTerminalClass,
 } from '../domain/geo-downgrade.js';
 import { buildPublicAnchorUrl, formatShanghaiYearMonth, normalizeGeoSlug } from '../domain/geo-slug.js';
+import { recalculateTenantCitationStats } from './geo-citation-recalc.js';
 import type {
   GeoBusinessProfileReaderPort,
   GeoCloudSearchPort,
@@ -245,6 +247,13 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
         return { wordRefunded: false, allEnginesTerminal: false, alreadyTerminal: true };
       }
 
+      // 933：探针成功时同事务幂等重算本租户稿件与托管名片页 AI 引用命中统计（INV-05 / TC-08）
+      if (patch.status === 'SUCCEEDED' && (input.evidence?.citedUrlsJson?.length ?? 0) > 0) {
+        await recalculateTenantCitationStats(tx, input.tenantId, deps.publicBaseUrl, {
+          includeAnchors: true,
+        });
+      }
+
       const siblings = await geoProbeRepository.listProbeResultsForKeyword(
         tx,
         input.tenantId,
@@ -417,7 +426,9 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
       if(!storeName||!mainBusiness||!city) throw new AppError({code:'VALIDATION_FAILED',httpStatus:400,message:'请补全门店名称、主营业务、城市'});
       const address = input.address?.trim() || profile?.address || '';
       const contactPhone = input.contactPhone?.trim() || profile?.contactPhone || '';
-      const industryCode = input.industryCode?.trim() || profile?.industryCode || 'general';
+      const { industry: industryCode, subIndustry: subIndustryCode } = getGeoIndustryPlaybook(
+        profile?.industryCode || input.industryCode?.trim(), profile?.subIndustryCode,
+      );
       const idemKey = input.idempotencyKey ?? `cold_start:${ctx.tenantId}:${Date.now()}`;
 
       // 幂等重放先查（防止同 idempotencyKey 二次请求触发 23505 抛 500）
@@ -539,6 +550,7 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
             storeSlug:(await geoRepository.listAnchorPages(tx,ctx.tenantId)).length&&storeId?normalizeGeoSlug(storeId):null,
             city,
             industryCode,
+            subIndustryCode,
             templateCode: 'LOCAL_STORE',
             indexState: 'PREVIEW_NOINDEX',
             complianceState: 'PENDING',

@@ -984,16 +984,55 @@ export function useWorkbenchController(opts: {
           const fields = Array.isArray(payload.fields)
             ? (payload.fields as Array<{ key: string; text: string }>)
             : [];
+          const channel =
+            typeof payload.channel === 'string' && payload.channel
+              ? (payload.channel as import('@lingshu/shared').ComplianceChannel)
+              : 'GENERAL';
+          const industry =
+            typeof payload.industry === 'string' && payload.industry
+              ? (payload.industry as import('@lingshu/shared').TenantIndustry)
+              : undefined;
           const rewritten: Record<string, string> = {};
+          const fieldDecisions: Record<string, 'PASS' | 'NEED_CONFIRM' | 'REJECTED'> = {};
+          const fieldAnnotations: Record<string, ComplianceAnnotationItem[]> = {};
           for (const f of fields) {
-            const r = await merchantComplianceApi.rewrite({ mode: 'auto', channel: 'GENERAL', text: f.text });
+            const r = await merchantComplianceApi.rewrite({
+              mode: 'auto',
+              channel,
+              ...(industry ? { industry } : {}),
+              text: f.text,
+            });
             rewritten[f.key] = r.rewrittenText ?? f.text;
+            fieldDecisions[f.key] =
+              r.decision === 'BLOCK' ? 'REJECTED' : r.decision === 'WARN' ? 'NEED_CONFIRM' : 'PASS';
+            fieldAnnotations[f.key] = (r.remainingFields ?? []).flatMap((rf) =>
+              rf.hits.map((h) => ({
+                start: h.start,
+                end: h.end,
+                matchedText: h.matchedText,
+                severity: h.severity,
+                reason: h.legalBasis,
+                suggestedReplacement: h.suggestedReplacement ?? undefined,
+              })),
+            );
           }
-          return { rewritten };
+          return { rewritten, fieldDecisions, fieldAnnotations };
         },
         'compliance.check': async (payload: Record<string, unknown>) => {
           const text = String(payload.text ?? '');
-          const check = await merchantComplianceApi.check({ channel: 'GENERAL', text });
+          const channel =
+            typeof payload.channel === 'string' && payload.channel
+              ? (payload.channel as import('@lingshu/shared').ComplianceChannel)
+              : 'GENERAL';
+          const industry =
+            typeof payload.industry === 'string' && payload.industry
+              ? (payload.industry as import('@lingshu/shared').TenantIndustry)
+              : undefined;
+          const check = await merchantComplianceApi.check({
+            channel,
+            ...(industry ? { industry } : {}),
+            text,
+          });
           return {
             decision: check.decision,
             annotations: check.fields.flatMap((f) =>
@@ -1288,6 +1327,28 @@ export function useWorkbenchController(opts: {
           const publishedUrl = String(payload.publishedUrl ?? '');
           const res = await geoApi.submitBacklink(contentId, publishedUrl);
           toast.success('已回填外部发布链接，系统将自动追踪收录效果');
+          return res.data;
+        },
+        'geo.save_variant_edit': async (payload: Record<string, unknown>) => {
+          const contentId = String(payload.contentId ?? '');
+          const res = await geoApi.updateVariant(contentId, {
+            ...(typeof payload.title === 'string' ? { title: payload.title } : {}),
+            ...(typeof payload.bodyMarkdown === 'string' ? { bodyMarkdown: payload.bodyMarkdown } : {}),
+            ...(Array.isArray(payload.tags) ? { tags: payload.tags.map(String) } : {}),
+            expectedUpdatedAt:
+              typeof payload.expectedUpdatedAt === 'string'
+                ? payload.expectedUpdatedAt
+                : new Date().toISOString(),
+          });
+          toast.success('已保存稿件修改并重新完成合规检测');
+          if (actionSessionId) void refreshSessionDetail(actionSessionId);
+          return res.data;
+        },
+        'geo.regenerate_infocards': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const contentId = String(payload.contentId ?? '');
+          const res = await geoApi.regenerateInfoCards(contentId, meta?.idempotencyKey);
+          toast.success('已重新生成 3:4 干货信息卡');
+          if (actionSessionId) void refreshSessionDetail(actionSessionId);
           return res.data;
         },
       }) as const,

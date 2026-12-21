@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { AppError, IdFactory, type TenantIndustry } from '@lingshu/shared';
+import { AppError, IdFactory, type TenantIndustry, type TenantSubIndustry } from '@lingshu/shared';
 import type { LingShuDb, RawTx } from '../client.js';
 import { tenantGuardStorage } from '../tenant-guard.js';
 import { stores, tenants, users } from '../schema/tenant.js';
@@ -58,6 +58,7 @@ export interface RegisterMerchantAtomicInput {
   readonly companyName: string;
   readonly displayName: string;
   readonly industry: TenantIndustry;
+  readonly subIndustry?: TenantSubIndustry | null;
   readonly entitlementsSnapshot?: Record<string, unknown>;
 }
 
@@ -144,6 +145,7 @@ export const authRepository = {
             id: tenantId,
             name: normalizedCompanyName,
             industry: input.industry,
+            subIndustry: input.subIndustry ?? null,
             status: 'INACTIVE',
             entitlementsSnapshot: input.entitlementsSnapshot ?? DEFAULT_TRIAL_SNAPSHOT,
           })

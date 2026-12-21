@@ -261,8 +261,8 @@ describe('Feature 934 GEO 三明治获客系统（真机 PG + Redis + HTTP 集�
 
       const litePruned = prunePacksForContext([sysGeoPack], ownerCtx, 'LITE');
       const liteToolNames = litePruned.onDemandPacks.get('sys_geo')?.tools.map((t) => t.name) ?? [];
-      expect(liteToolNames).toHaveLength(9);
-      for(const tool of ['geo_publish_anchor','geo_publish_content']){
+      expect(liteToolNames).toHaveLength(10);
+      for(const tool of ['geo_publish_anchor','geo_publish_content','geo_batch_syndicate_dispatch']){
         expect(liteToolNames).toContain(tool);
         expect(trialToolNames).not.toContain(tool);
       }
@@ -345,6 +345,14 @@ describe('Feature 934 GEO 三明治获客系统（真机 PG + Redis + HTTP 集�
       const activeSlug = activePage.tenantSlug;
 
       // SSR + FAQPage JSON-LD + llms.txt + /directory 缓存边界
+      const home = await publicSsrApp.inject({ method: 'GET', url: '/' });
+      expect(home.statusCode).toBe(302);
+      expect(home.headers.location).toBe('/directory');
+      const missing = await publicSsrApp.inject({ method: 'GET', url: '/missing-' + activeSlug });
+      expect(missing.statusCode).toBe(404);
+      expect(missing.body).toContain('未找到商家名片');
+      expect(missing.body).toContain('href="/directory"');
+      expect(missing.headers['x-robots-tag']).toBe('noindex, nofollow');
       const ssrRes = await publicSsrApp.inject({ method: 'GET', url: `/${activeSlug}` });
       expect(ssrRes.statusCode).toBe(200);
       expect(ssrRes.headers['x-robots-tag']).toBe('index, follow');
@@ -563,6 +571,7 @@ describe('Feature 934 GEO 三明治获客系统（真机 PG + Redis + HTTP 集�
         publicSsrApp.inject({ method: 'GET', url: `/${slugA2}/llms.txt` }),
       ]);
       expect(goneHtml.statusCode).toBe(410);
+      expect(goneHtml.body).toContain('商家名片已下线');
       expect(goneLlms.statusCode).toBe(410);
 
       const checkClient = await dbHandle.pool.connect();

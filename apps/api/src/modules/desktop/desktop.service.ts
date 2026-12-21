@@ -285,11 +285,18 @@ export function createDesktopService(deps: DesktopServiceDeps) {
       };
     },
 
-    /** 校验指定执行记录归属当前设备（供存证预签与确认入口复核，杜绝越权代确认） */
+    /** 校验指定执行记录归属当前设备（供存证预签、确认与 933 配图白名单下载复核，杜绝越权） */
     async assertExecutionOwnedByDevice(
       device: AuthedDesktopDevice,
       executionId: string,
-    ): Promise<{ readonly actionCode:string;readonly status:string;readonly desktopExecutionId: DesktopExecutionId; readonly uploadedBy: UserId }> {
+      options?: { readonly allowNonActiveStatus?: boolean },
+    ): Promise<{
+      readonly actionCode: string;
+      readonly status: string;
+      readonly desktopExecutionId: DesktopExecutionId;
+      readonly uploadedBy: UserId;
+      readonly argsJson: Record<string, unknown> | null;
+    }> {
       const exec = await withTenantTransaction(deps.db, device.tenantId, async (tx) => {
         if (executionId.startsWith('dexec_')) {
           return desktopRepository.findExecutionById(tx, device.tenantId, executionId as DesktopExecutionId);
@@ -300,6 +307,7 @@ export function createDesktopService(deps: DesktopServiceDeps) {
         throw AppError.forbidden('执行任务不存在或不属于当前桌面设备');
       }
       if (
+        !options?.allowNonActiveStatus &&
         exec.status !== 'DISPATCHING' &&
         exec.status !== 'RUNNING' &&
         exec.status !== 'NEED_HUMAN' &&
@@ -308,8 +316,11 @@ export function createDesktopService(deps: DesktopServiceDeps) {
         throw AppError.conflict('当前执行任务已收口，禁止继续上传存证');
       }
       return {
-        actionCode:exec.actionCode,status:exec.status,desktopExecutionId: exec.id as DesktopExecutionId,
+        actionCode: exec.actionCode,
+        status: exec.status,
+        desktopExecutionId: exec.id as DesktopExecutionId,
         uploadedBy: ((exec.createdByUserId as UserId | null) ?? device.boundByUserId),
+        argsJson: (exec.argsJson as Record<string, unknown> | null) ?? null,
       };
     },
 

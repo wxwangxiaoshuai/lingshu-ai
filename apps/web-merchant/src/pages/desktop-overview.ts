@@ -50,6 +50,9 @@ export const PLATFORM_LABELS: Record<string, string> = {
   xiaohongshu: '小红书',
   douyin: '抖音',
   wechat_mp: '公众号',
+  baijiahao: '百家号',
+  toutiao: '今日头条',
+  sohu: '搜狐号',
   generic: '通用网页',
 };
 

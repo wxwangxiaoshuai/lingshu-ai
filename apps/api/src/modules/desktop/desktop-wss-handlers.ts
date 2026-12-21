@@ -40,6 +40,10 @@ export interface GeoDesktopSettledEnqueuePayload {
   readonly tenantId: TenantId;
   readonly desktopExecutionId?: string;
   readonly probeResultId?: string;
+  readonly actionCode?: string;
+  readonly contentId?: string;
+  readonly backfillAttempt?: 1 | 2 | 3;
+  readonly errorCode?: string;
   readonly terminalClass:
     | 'SUCCEEDED'
     | 'FAILED_NOT_DISPATCHED'
@@ -348,15 +352,38 @@ export async function handleHandsResult(
             typeof exec.argsJson?.['probeResultId'] === 'string'
               ? (exec.argsJson['probeResultId'] as string)
               : undefined,
+          actionCode: exec.actionCode,
+          contentId:
+            typeof exec.argsJson?.['contentId'] === 'string'
+              ? (exec.argsJson['contentId'] as string)
+              : undefined,
+          backfillAttempt:
+            exec.argsJson?.['backfillAttempt'] === 1 ||
+            exec.argsJson?.['backfillAttempt'] === 2 ||
+            exec.argsJson?.['backfillAttempt'] === 3
+              ? (exec.argsJson['backfillAttempt'] as 1 | 2 | 3)
+              : undefined,
+          errorCode: payload.errorCode,
           terminalClass: terminalStatus === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED_AFTER_DISPATCH',
-          evidence:parsedOut?{answerSummary:parsedOut.answerSummary,citedDomains:parsedOut.citedDomains,citedUrlsJson:parsedOut.citedUrls,
-           screenshotCosKey:firstVerifiedFileId?'file:'+firstVerifiedFileId:null}:undefined,
+          evidence: parsedOut
+            ? {
+                answerSummary: parsedOut.answerSummary,
+                citedDomains: parsedOut.citedDomains,
+                citedUrlsJson: parsedOut.citedUrls,
+                found: parsedOut.found,
+                publishedUrl: parsedOut.publishedUrl,
+                skippedReason: parsedOut.skippedReason,
+                screenshotCosKey: firstVerifiedFileId ? 'file:' + firstVerifiedFileId : null,
+              }
+            : undefined,
           publishedUrl:
             typeof parsedOut?.['publishedUrl'] === 'string'
               ? (parsedOut['publishedUrl'] as string)
-              : typeof parsedOut?.articleUrl==='string'?parsedOut.articleUrl: typeof verifiedEvidenceRefs?.['publishedUrl'] === 'string'
-                ? (verifiedEvidenceRefs['publishedUrl'] as string)
-                : null,
+              : typeof parsedOut?.articleUrl === 'string'
+                ? parsedOut.articleUrl
+                : typeof verifiedEvidenceRefs?.['publishedUrl'] === 'string'
+                  ? (verifiedEvidenceRefs['publishedUrl'] as string)
+                  : null,
           draftSaved: parsedOut?.['draftSaved'] === true,
         }
       : null;

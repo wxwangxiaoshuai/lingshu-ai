@@ -1,10 +1,12 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import {
   IdFactory,
+  type DesktopSlotId,
   type GeoAnchorPageId,
   type GeoComplianceState,
   type GeoIndexState,
   type GeoKeywordId,
+  type GeoMediaSource,
   type GeoPoiAuditId,
   type GeoPoiAuditStatus,
   type GeoPoiPlatform,
@@ -19,6 +21,7 @@ import {
 import type { TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import {
+  geoIntentKeywords,
   geoAnchorPages,
   geoAnchorSlugRedirects,
   geoPoiAudits,
@@ -33,6 +36,21 @@ import {
  * GEO 托管名片页、寄生分发稿件与本地 POI 核查租户仓储（强制显式 tenantId + TenantTx）
  */
 export const geoRepository = {
+  async channelMetrics(tx: TenantTx, tenantId: TenantId, since: Date, storeId?: StoreId | null) {
+    const c = geoSyndicateContents;
+    const k = geoIntentKeywords;
+    // 门店归属沿意图词解析，在聚合前完成双表租户隔离与时间窗过滤。
+    return tx.select({
+      channel: c.channel,
+      publishedCount: sql<number>`count(*) filter (where ${c.publishStatus} = 'PUBLISHED')::int`,
+      draftCount: sql<number>`count(*) filter (where ${c.publishStatus} in ('DRAFT','PENDING_APPROVAL','DRAFT_SAVED','SCHEDULED'))::int`,
+      citedCount: sql<number>`count(*) filter (where ${c.publishStatus} = 'PUBLISHED' and ${c.aiCitedCount} > 0)::int`,
+      ids: sql<string[]>`array_agg(${c.id})`,
+    }).from(c).innerJoin(k, and(eq(k.id, c.keywordId), eq(k.tenantId, tenantId)))
+      .where(and(eq(c.tenantId, tenantId), isNull(c.deletedAt), gte(c.createdAt, since),
+        storeId ? eq(k.storeId, storeId) : undefined)).groupBy(c.channel);
+  },
+
   // ── 托管名片页 ────────────────────────────────────────────────────────────────
 
   async listAnchorPages(tx: TenantTx, tenantId: TenantId): Promise<GeoAnchorPageRow[]> {
@@ -89,6 +107,7 @@ export const geoRepository = {
       readonly storeSlug?: string | null;
       readonly city?: string | null;
       readonly industryCode?: string | null;
+      readonly subIndustryCode?: string | null;
       readonly templateCode: GeoTemplateCode;
       readonly indexState: GeoIndexState;
       readonly complianceState: GeoComplianceState;
@@ -110,6 +129,7 @@ export const geoRepository = {
         storeSlug: input.storeSlug ? input.storeSlug.toLowerCase() : null,
         city: input.city ?? null,
         industryCode: input.industryCode ?? null,
+        subIndustryCode: input.subIndustryCode ?? null,
         templateCode: input.templateCode,
         indexState: input.indexState,
         complianceState: input.complianceState,
@@ -139,6 +159,57 @@ export const geoRepository = {
       )
       .returning();
     return row ?? null;
+  },
+
+  /** 933：平滑同步租户下所有名片页的两级行业元数据（绝不覆盖门店地址/电话/FAQ 事实字段） */
+  async syncAnchorPagesIndustry(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: { readonly industryCode: string; readonly subIndustryCode: string | null },
+  ): Promise<Array<{ readonly id: GeoAnchorPageId; readonly tenantSlug: string; readonly storeSlug: string | null }>> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        geoAnchorPages,
+        {
+          industryCode: input.industryCode,
+          subIndustryCode: input.subIndustryCode,
+          draftSnapshotJson: sql`CASE WHEN ${geoAnchorPages.draftSnapshotJson} IS NOT NULL AND jsonb_typeof(${geoAnchorPages.draftSnapshotJson} -> '_route') = 'object' THEN jsonb_set(${geoAnchorPages.draftSnapshotJson}, '{_route,industryCode}', to_jsonb(${input.industryCode}::text), true) ELSE ${geoAnchorPages.draftSnapshotJson} END`,
+          publishedSnapshotJson: sql`CASE WHEN ${geoAnchorPages.publishedSnapshotJson} IS NOT NULL AND jsonb_typeof(${geoAnchorPages.publishedSnapshotJson} -> '_route') = 'object' THEN jsonb_set(${geoAnchorPages.publishedSnapshotJson}, '{_route,industryCode}', to_jsonb(${input.industryCode}::text), true) ELSE ${geoAnchorPages.publishedSnapshotJson} END`,
+          updatedAt: new Date(),
+        },
+        isNull(geoAnchorPages.deletedAt),
+      )
+      .returning({
+        id: geoAnchorPages.id,
+        tenantSlug: geoAnchorPages.tenantSlug,
+        storeSlug: geoAnchorPages.storeSlug,
+      });
+    return rows.map((r) => ({
+      id: r.id as GeoAnchorPageId,
+      tenantSlug: r.tenantSlug,
+      storeSlug: r.storeSlug,
+    }));
+  },
+
+  /** 933：幂等重算赋值名片页 AI 引用统计（FR-10） */
+  async updateAnchorCitationStats(
+    tx: TenantTx,
+    tenantId: TenantId,
+    anchorPageId: GeoAnchorPageId,
+    input: { readonly aiCitedCount: number; readonly lastCitedAt: Date | null },
+  ): Promise<void> {
+    const scope = createTenantScope(tx, tenantId);
+    await scope.update(
+      geoAnchorPages,
+      {
+        aiCitedCount: input.aiCitedCount,
+        lastCitedAt: input.lastCitedAt,
+        updatedAt: new Date(),
+      },
+      eq(geoAnchorPages.id, anchorPageId),
+      isNull(geoAnchorPages.deletedAt),
+    );
   },
 
   /** 批量切换同租户多张名片页索引状态（消除循环单行 UPDATE） */
@@ -299,6 +370,15 @@ export const geoRepository = {
       readonly complianceState: GeoComplianceState;
       readonly publishStatus?: GeoSyndicatePublishStatus;
       readonly idempotencyKey: string;
+      readonly batchGroupId?: string | null;
+      readonly batchIdempotencyKey?: string | null;
+      readonly batchFingerprint?: string | null;
+      readonly tagsJson?: string[];
+      readonly mediaFileIdsJson?: string[];
+      readonly mediaSource?: GeoMediaSource;
+      readonly infoCardSlidesJson?: Array<{ heading: string; bullets: string[]; footerLabel: string }>;
+      readonly targetSlotId?: DesktopSlotId | null;
+      readonly canonicalContentKey?: string | null;
     },
   ): Promise<GeoSyndicateContentRow> {
     const scope = createTenantScope(tx, tenantId);
@@ -318,9 +398,130 @@ export const geoRepository = {
         complianceState: input.complianceState,
         publishStatus: input.publishStatus ?? 'DRAFT',
         idempotencyKey: input.idempotencyKey,
+        batchGroupId: input.batchGroupId ?? null,
+        batchIdempotencyKey: input.batchIdempotencyKey ?? null,
+        batchFingerprint: input.batchFingerprint ?? null,
+        tagsJson: input.tagsJson ?? [],
+        mediaFileIdsJson: input.mediaFileIdsJson ?? [],
+        mediaSource: input.mediaSource ?? 'NONE',
+        infoCardSlidesJson: input.infoCardSlidesJson ?? [],
+        targetSlotId: input.targetSlotId ?? null,
+        canonicalContentKey: input.canonicalContentKey ?? null,
       })
       .returning();
     return row!;
+  },
+
+  /** 933：按批次幂等键精确查询已落库变体（替代 LIKE 前缀查） */
+  async listSyndicateContentsByBatchIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    batchIdempotencyKey: string,
+  ): Promise<GeoSyndicateContentRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(
+        geoSyndicateContents,
+        eq(geoSyndicateContents.batchIdempotencyKey, batchIdempotencyKey),
+        isNull(geoSyndicateContents.deletedAt),
+      )
+      .orderBy(desc(geoSyndicateContents.createdAt));
+  },
+
+  /** 933：按批次号查询同批所有渠道变体 */
+  async listSyndicateContentsByBatchGroupId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    batchGroupId: string,
+  ): Promise<GeoSyndicateContentRow[]> {
+    const scope = createTenantScope(tx, tenantId);
+    return scope
+      .selectFrom(
+        geoSyndicateContents,
+        eq(geoSyndicateContents.batchGroupId, batchGroupId),
+        isNull(geoSyndicateContents.deletedAt),
+      )
+      .orderBy(desc(geoSyndicateContents.createdAt));
+  },
+
+  /** 933：按东八区目标自然日统计单槽位已发/派发中（dispatched_at）+ 排期中（scheduled_at）篇数 */
+  async countSlotDailySyndicateUsage(
+    tx: TenantTx,
+    tenantId: TenantId,
+    targetSlotId: DesktopSlotId,
+    dayStartUtc: Date,
+    dayEndUtc: Date,
+  ): Promise<number> {
+    const scope = createTenantScope(tx, tenantId);
+    const [[dispatchedRes], [scheduledRes]] = await Promise.all([
+      tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(geoSyndicateContents)
+        .where(
+          scope.where(
+            geoSyndicateContents,
+            eq(geoSyndicateContents.targetSlotId, targetSlotId),
+            inArray(geoSyndicateContents.publishStatus, ['DISPATCHING', 'PUBLISHED']),
+            gte(geoSyndicateContents.dispatchedAt, dayStartUtc),
+            lt(geoSyndicateContents.dispatchedAt, dayEndUtc),
+            isNull(geoSyndicateContents.deletedAt),
+          ),
+        ),
+      tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(geoSyndicateContents)
+        .where(
+          scope.where(
+            geoSyndicateContents,
+            eq(geoSyndicateContents.targetSlotId, targetSlotId),
+            eq(geoSyndicateContents.publishStatus, 'SCHEDULED'),
+            gte(geoSyndicateContents.scheduledAt, dayStartUtc),
+            lt(geoSyndicateContents.scheduledAt, dayEndUtc),
+            isNull(geoSyndicateContents.deletedAt),
+          ),
+        ),
+    ]);
+    return (dispatchedRes?.count ?? 0) + (scheduledRes?.count ?? 0);
+  },
+
+  /** 933：按平台级等价内容标识批量查询租户内已发布稿件（用于探针命中回链归因） */
+  async listSyndicateContentsByCanonicalKeys(
+    tx: TenantTx,
+    tenantId: TenantId,
+    canonicalKeys: readonly string[],
+  ): Promise<GeoSyndicateContentRow[]> {
+    if (canonicalKeys.length === 0) return [];
+    const scope = createTenantScope(tx, tenantId);
+    return scope.selectFrom(
+      geoSyndicateContents,
+      inArray(geoSyndicateContents.canonicalContentKey, [...canonicalKeys]),
+      isNull(geoSyndicateContents.deletedAt),
+    );
+  },
+
+  /** 933：幂等重算赋值单篇稿件的 AI 引用统计（杜绝重复累加漂移） */
+  async updateSyndicateCitationStats(
+    tx: TenantTx,
+    tenantId: TenantId,
+    contentId: GeoSyndicateContentId,
+    input: {
+      readonly aiCitedCount: number;
+      readonly citedEnginesJson: string[];
+      readonly lastCitedAt: Date | null;
+    },
+  ): Promise<void> {
+    const scope = createTenantScope(tx, tenantId);
+    await scope.update(
+      geoSyndicateContents,
+      {
+        aiCitedCount: input.aiCitedCount,
+        citedEnginesJson: input.citedEnginesJson,
+        lastCitedAt: input.lastCitedAt,
+        updatedAt: new Date(),
+      },
+      eq(geoSyndicateContents.id, contentId),
+      isNull(geoSyndicateContents.deletedAt),
+    );
   },
 
   async updateSyndicateContent(

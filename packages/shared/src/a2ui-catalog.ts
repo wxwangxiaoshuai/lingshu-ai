@@ -22,8 +22,11 @@ import { LeadHandoffDegradedCodeSchema } from './lead.js';
 import {
   GeoAnchorSyncCardPropsSchema,
   GeoDiagnosisCardPropsSchema,
+  GeoMultiSyndicateCardPropsSchema,
   GeoPublishApprovalCardPropsSchema,
 } from './geo.js';
+import { ComplianceChannelSchema } from './compliance.js';
+import { TenantIndustrySchema } from './enums.js';
 import {
   A2UIBindableBooleanSchema,
   A2UIBindableNumberSchema,
@@ -86,6 +89,7 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'geo_diagnosis_card',
   'geo_anchor_sync_card',
   'geo_publish_approval_card',
+  'geo_multi_syndicate',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -443,6 +447,12 @@ export const DesktopExecutionCardPropsSchema = z
       'geo.probe.yuanbao',
       'baijiahao.article',
       'wechat_mp.article',
+      'toutiao.article',
+      'xiaohongshu.note',
+      'sohu.article',
+      'douyin.imagetext',
+      'xiaohongshu.backfill_url',
+      'douyin.backfill_url',
     ]),
     publishMode: z.enum(['DRAFT', 'PUBLISH']).optional(),
     taskTitle: z.string().min(1).max(160),
@@ -489,7 +499,15 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       hitlMatchedKey: z.string().max(128).nullable().optional(),
     })
     .strict(),
-  compliance_rewrite: z.object({ decision: z.enum(['PASS', 'WARN', 'BLOCK']), blockCount: z.number().int().min(0), warnCount: z.number().int().min(0), affectedFields: z.array(z.string()), dataPath: z.string().startsWith('/').default('/compliance') }).strict(),
+  compliance_rewrite: z.object({
+    decision: z.enum(['PASS', 'WARN', 'BLOCK']),
+    blockCount: z.number().int().min(0),
+    warnCount: z.number().int().min(0),
+    affectedFields: z.array(z.string()),
+    dataPath: z.string().startsWith('/').default('/compliance'),
+    channel: ComplianceChannelSchema.optional(),
+    industry: TenantIndustrySchema.optional(),
+  }).strict(),
   credit_insufficient: z.object({ requiredPoints: z.number().int().min(0), availablePoints: z.number().int().min(0), suggestedSkuCode: z.string().optional() }).strict(),
   temp_hire_confirm: z
     .object({
@@ -540,6 +558,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   geo_diagnosis_card: GeoDiagnosisCardPropsSchema,
   geo_anchor_sync_card: GeoAnchorSyncCardPropsSchema,
   geo_publish_approval_card: GeoPublishApprovalCardPropsSchema,
+  geo_multi_syndicate: GeoMultiSyndicateCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

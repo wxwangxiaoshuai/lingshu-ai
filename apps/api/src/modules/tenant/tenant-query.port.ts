@@ -1,5 +1,5 @@
 import type { TenantTx } from '@lingshu/db';
-import type { TenantId, TenantIndustry } from '@lingshu/shared';
+import type { TenantId, TenantIndustry, TenantSubIndustry } from '@lingshu/shared';
 export {
   createPgTenantEntitlementPort,
   type TenantEntitlementPort,
@@ -27,6 +27,7 @@ export interface TenantProvisioningPort {
     companyName: string;
     displayName: string;
     industry: TenantIndustry;
+    subIndustry?: TenantSubIndustry | null;
     entitlementsSnapshot?: Record<string, unknown>;
   }): Promise<{
     tenant: AuthIdentityTenant;

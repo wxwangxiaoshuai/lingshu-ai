@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>933 其余内容渠道桌面端自动发布扩展与全行业 GEO 增长闭环 · 技术方案（R3）</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与迁移</a>
+        <a href="#sec-flow">核心数据流与状态机</a>
+        <a href="#sec-modules">模块与安全约束</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">其余内容渠道桌面端自动发布扩展与全行业 GEO 增长闭环（R3 定稿版）</h1>
+          <p class="hero-lead">建立「8 大行业全覆盖 + 19 细分赛道」声明式增长方案，打通多词批量与竞品跟写的一稿多态真实模型改写、先合规反导流后 3:4 干货信息卡离线 TTF 渲染、工作台 HITL 强事务审批、今日头条/小红书/搜狐号/抖音图文 4 发布 + 2 二次回查桌面端驱动，以及全平台内容 ID 等价归一化幂等命中与流式脱敏信源图谱闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="R2 全行业 GEO 增长与四渠道桌面端闭环架构">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="16" y="20" width="144" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="88" y="50" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">两级行业方案</text>
+              <text x="88" y="70" text-anchor="middle" font-size="11" fill="var(--doc-muted)">8大类 + 19细分赛道</text>
+
+              <rect x="200" y="20" width="190" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="295" y="50" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">一稿多态 + 980 反导流</text>
+              <text x="295" y="70" text-anchor="middle" font-size="11" fill="var(--doc-muted)">多词/竞品 · 先合规后 TTF 成卡</text>
+
+              <rect x="430" y="20" width="194" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="527" y="50" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">HITL 审批 + 错峰补偿</text>
+              <text x="527" y="70" text-anchor="middle" font-size="11" fill="var(--doc-muted)">L2 强事务 · Nonce 守卫</text>
+
+              <rect x="16" y="144" width="184" height="72" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.4" stroke-dasharray="4 3"/>
+              <text x="108" y="174" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">探针幂等重算与图谱</text>
+              <text x="108" y="194" text-anchor="middle" font-size="11" fill="var(--doc-muted)">全平台 ID 归一化 · 游标流式</text>
+
+              <rect x="240" y="144" width="184" height="72" rx="10" fill="none" stroke="var(--doc-text)" stroke-width="1.4"/>
+              <text x="332" y="174" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">设备安全下载与本地去重</text>
+              <text x="332" y="194" text-anchor="middle" font-size="11" fill="var(--doc-muted)">场景白名单 · finally 清零</text>
+
+              <rect x="464" y="144" width="160" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="544" y="174" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">935 桌面端 6 新驱动</text>
+              <text x="544" y="194" text-anchor="middle" font-size="11" fill="var(--doc-muted)">4 发布 + 2 审核二次回查</text>
+
+              <line x1="160" y1="56" x2="196" y2="56" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="390" y1="56" x2="426" y2="56" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="544" y1="92" x2="544" y2="140" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="464" y1="180" x2="428" y2="180" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="240" y1="180" x2="204" y2="180" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="88" y1="144" x2="88" y2="96" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+            </svg>
+          </div>
+          <figcaption>R2 闭环架构：行业声明式方案 → 真实模型多态改写与反导流 → HITL 审批 → 935 四渠道发布与二次回查 → 等价回链幂等重算与脱敏图谱回流</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>本次 R2 修订完整闭环了首轮 L4 评审的 7 项 P0 阻断与 P1-1~P1-7 重要项，并落实 4 项负责人拍板结论：确认引入 <code>@resvg/resvg-js</code> 搭配官方未裁剪 <code>HarmonyOS_Sans_SC_{Regular,Bold}.ttf</code>；<code>batch-generate</code> 扩展 PRO/ENTERPRISE 多词批量与竞品跟写；新增小红书/抖音审核中二次回查驱动与定时任务；新增独立 <code>/settings/company</code> 且仅限 <code>tenant_owner</code> 修改行业并即时失效 SSR 缓存。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>全系统子模块职责与通信边界</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: 933 R2 全系统子模块架构图
+    subgraph Client["前端与执行端"]
+        WM["web-merchant: 注册 / /settings/company / 工作台 / /growth/geo"]
+        WA["web-admin: GEO 治理信源图谱两级下钻"]
+        DA["desktop-agent: 4发布 + 2回查驱动 / slot-manager 去重"]
+    end
+    subgraph Core["控制面与领域服务"]
+        REG["GeoIndustryPlaybookRegistry (8大类+19细分)"]
+        SYN["GeoSyndicateService (幂等/预检/并发/日频/错峰)"]
+        CMP["980 ComplianceGuardService (内聚反导流双路扫描)"]
+        INF["ResvgInfoCardRenderer Adapter (TTF 3:4 PNG)"]
+        PRB["ProbeSettler &amp; Backfill &amp; SourceGraphRebuild"]
+        HITL["geo-approvals.ts (L2_INLINE_CONFIRM)"]
+    end
+    subgraph Infra["真实中间件"]
+        PG["PostgreSQL 16 (0052 + FORCE RLS)"]
+        RD["Redis 7 + BullMQ (错峰/补偿/回查)"]
+        COS["腾讯云 COS (geo/infocards &amp; geo/syndicate_media)"]
+    end
+    WM --&gt; SYN &amp; HITL
+    WA --&gt; PRB
+    SYN --&gt; REG &amp; CMP &amp; INF &amp; PG &amp; RD
+    INF --&gt; COS
+    SYN -.-&gt;|"WSS / enqueueOfflineExecution"| DA
+    DA -.-&gt;|"白名单短效下载 / 993存证"| COS
+    DA -.-&gt;|"终态回调 / 二次回查"| PRB
+    PRB --&gt; PG</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与 0052 迁移</h2>
+          <p>单一迁移 <code>0052_geo_extended_channels_and_sub_industry.sql</code> 遵守零物理外键与全字段中文注释；<code>geo_source_authority_graph</code> 采用临时表 <code>GROUP BY</code> 合并冲突旧行业（如 <code>legal+finance</code>），避免撞唯一索引 23505，并补齐 <code>geo_probe_results</code> 两类 <code>SUCCEEDED</code> 部分索引及 <code>dispatched_at</code> / <code>schedule_nonce</code> 索引。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>R2 数据库增量实体关系图</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: 933 R2 数据库增量实体关系图
+    tenants {
+        text id PK "租户ID"
+        text industry "8大类主行业SSOT"
+        text sub_industry "新增: 19细分赛道(可空)"
+    }
+    geo_anchor_pages {
+        text id PK "名片页ID"
+        text tenant_id "租户ID(逻辑外键)"
+        text industry_code "8大类主行业"
+        text sub_industry_code "新增: 细分赛道"
+        int ai_cited_count "新增: 名片页AI引用次数"
+        timestamptz last_cited_at "新增: 最近引用时间"
+    }
+    geo_syndicate_contents {
+        text id PK "稿件ID"
+        text tenant_id "租户ID(逻辑外键)"
+        text batch_group_id "新增: 批次号"
+        text batch_fingerprint "新增: 幂等参数指纹"
+        jsonb tags_json "新增: 话题标签"
+        jsonb media_file_ids_json "新增: 1-9张配图fileId"
+        jsonb info_card_slides_json "新增: 信息卡文案(供二次合规)"
+        text target_slot_id "新增: 目标槽位"
+        timestamptz dispatched_at "新增: 实际派发时间(日频口径)"
+        timestamptz scheduled_at "新增: 错峰计划时间"
+        text schedule_nonce "新增: 错峰防误消费令牌"
+        text canonical_content_key "新增: 全平台等价内容键"
+        int ai_cited_count "新增: 幂等重算AI引用数"
+    }
+    geo_source_authority_graph {
+        text id PK "图谱行ID(无tenant_id)"
+        text industry_code "8大类主行业"
+        text sub_industry_code "新增: 细分赛道(空串表大类)"
+        text engine "AI引擎"
+        text cited_domain "引用域名"
+        int citation_count "脱敏样本引用数"
+    }
+    tenants ||--o{ geo_anchor_pages : "tenant_id"
+    tenants ||--o{ geo_syndicate_contents : "tenant_id"</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流、HITL 事务与故障恢复</h2>
+          <p>一稿多态严格执行「幂等重放 → 余额/TRIAL 最前置预检 → <code>modelRuntime.chat.invoke</code> 并发改写 → <strong>先 980+反导流合规再 TTF 渲染上传 COS</strong> → 创建 <code>hitl_approvals</code>」顺序；审批确认、存草稿与错峰排队全部收敛为 <code>HITL_DECISION</code>，杜绝审批单悬空；错峰带 <code>schedule_nonce</code> 与 5 分钟扫表补偿，取消统一回退 <code>PENDING_APPROVAL</code>。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>一稿多态、HITL 强事务审批与 935 执行/回查时序图</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: 933 R2 主链路时序图
+    actor M as 商家
+    participant API as apps/api &amp; agent-worker
+    participant MR as model-runtime
+    participant CG as 980 Compliance+反导流
+    participant IC as ResvgInfoCard(TTF)
+    participant BQ as BullMQ / 935 Gateway
+    participant DA as desktop-agent
+    M-&gt;&gt;API: POST /api/v1/merchant/geo/syndicate/batch-generate
+    API-&gt;&gt;API: 幂等重放 + 套餐/门店/配图白名单 + 动态余额预检
+    API-&gt;&gt;MR: chat.invoke(target, outputSchema, maxOutputTokens)
+    MR--&gt;&gt;API: 渠道原生变体 + infoCardSlides
+    API-&gt;&gt;CG: checkFields(industry, channel, 全字段+双路反导流)
+    opt 合规 PASS 且无实拍图
+        API-&gt;&gt;IC: HarmonyOS_Sans_SC_*.ttf 渲染 3:4 PNG 并存 COS
+    end
+    API--&gt;&gt;M: geo_multi_syndicate (含真实 approvalId)
+    M-&gt;&gt;API: HITL_DECISION (确认派发 / 存草稿 / 错峰排队)
+    API-&gt;&gt;BQ: 单渠道隔离 + 二次合规(422) + 派发/错峰/离线待领
+    BQ-&gt;&gt;DA: WSS 派发 (slot-manager 本地去重 + 白名单下载 + finally 清零)
+    DA--&gt;&gt;BQ: 终态回调 (放行 DISPATCHING/NEED_HUMAN)
+    opt 小红书/抖音审核中无直链
+        BQ-&gt;&gt;DA: 15min/2h/6h 定时派发 backfill_url 回查直链并触发 30 天补标
+    end</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>关键防线与安全约束</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>防线维度</th><th>核心机制</th><th>失败恢复与反例阻断</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>离线 TTF 渲染（P0-1）</td><td>纯函数 <code>geo-infocard-layout.ts</code> 按中英文视觉宽 <code>&lt;tspan&gt;</code> 折行；Infra Adapter 加载 <code>HarmonyOS_Sans_SC_{Regular,Bold}.ttf</code>，<code>loadSystemFonts: false</code></td><td>缺失 <code>.ttf</code> 启动报错 <code>GEO_INFOCARD_FONT_MISSING</code>，单测断言无系统字体环境 PNG 非空像素占比</td></tr>
+                <tr><td>内聚反导流（P0-2）</td><td>下沉 <code>packages/compliance/src/domain/anti-diversion.ts</code>，复用 <code>normalizeWithIndexMap</code> 精确回溯 <code>[start, end]</code>；工作台 <code>useWorkbenchController</code> 透传 <code>channel</code> 与 <code>industry</code></td><td>拦截微信号变体、插空手机号、座机/400 及短链；违规稿件先拦截不传 COS</td></tr>
+                <tr><td>资金/套餐/多门店（P0-3）</td><td>按 <code>maxHold × 1.3 × pendingPairs</code> 预检余额与账户未冻结；<code>TRIAL</code> 锁表占位 <code>trialDraftUsed</code> 且禁自动发布；<code>adapters.ts</code> 透传真实角色禁止提权</td><td>余额不足 402 零扣费；<code>GEO_PLAN_UPGRADE_REQUIRED</code> 注册免跳 <code>/forbidden</code></td></tr>
+                <tr><td>设备安全下载与去重（P0-4/5）</td><td>路由 <code>/api/v1/public/desktop/executions/:id/files/:fileId/presign-download</code> 复用 <code>assertExecutionOwnedByDevice</code> + 场景白名单 + <code>getSignedReadUrl(tenantId, fileId, 120)</code></td><td>跨场景读取 <code>kyb/business_license</code> 403；<code>slot-manager</code> 本地 24h 去重 + 顶层 <code>finally</code> 清空 <code>execTempDir</code></td></tr>
+                <tr><td>全平台内容 ID 与流式图谱（P0-6, P1-2）</td><td>补全 <code>baijiahao:&lt;id&gt;</code>、<code>wxmp:&lt;__biz&gt;:&lt;mid&gt;:&lt;idx&gt;</code>、<code>m.toutiao.com/is/&lt;id&gt;</code>；探针结算按 <code>SUCCEEDED</code> 幂等重算；图谱游标流式聚合</td><td>彻底消除百家号/公众号全域键碰撞、重复累加与 90 天全量样本 OOM</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心设计示意</h2>
+          <pre><code class="language-diff">+ packages/shared/src/desktop.ts                               # 统一小写 DESKTOP_PLATFORMS（并由 index.ts 导出）
+! packages/shared/src/{enums,geo,errors,jobs,a2ui-actions,a2ui-catalog}.ts  # 19细分赛道、6动作码、错误码与审批卡 Schema
++ packages/db/migrations/0052_geo_extended_channels_and_sub_industry.sql    # 增量列、新索引、临时表合并图谱与 _route 清洗
++ packages/compliance/src/domain/anti-diversion.ts           # 内聚双路反导流扫描与 normalizeWithIndexMap 精确高亮
++ packages/core-domains/assets/fonts/HarmonyOS_Sans_SC_{Regular,Bold}.ttf   # 官方离线字体（.ttf）
++ packages/core-domains/src/geo/domain/{geo-industry-playbook,geo-citation-matcher,geo-infocard-layout}.ts
++ packages/core-domains/src/geo/infra/resvg-infocard-renderer.adapter.ts    # @resvg/resvg-js 渲染适配器
+! packages/core-domains/src/file/file-scene-policy.registry.ts              # 注册 geo/infocards 与 geo/syndicate_media
+! packages/core-domains/src/geo/services/{geo-syndicate,geo-probe,geo-anchor}.service.ts
+! apps/api/src/modules/{tenant/merchant-tenant,geo/*,desktop/public-desktop}.routes.ts
+! apps/agent-worker/src/system-packs/{sys-geo.pack,geo-approvals}.ts        # L2_INLINE_CONFIRM geo_batch_syndicate_dispatch
++ apps/desktop-agent/src/drivers/{toutiao-article,sohu-article,xiaohongshu-note,douyin-imagetext,xiaohongshu-backfill-url,douyin-backfill-url}.driver.ts
+! apps/desktop-agent/src/main/slot-manager.ts                # 本地 24h idempotencyKey 去重 + 顶层 finally 清空 execTempDir
++ apps/web-merchant/src/pages/settings/SettingsCompanyPage.tsx              # 独立 /settings/company 企业设置页（限 tenant_owner）
+! apps/web-merchant/src/pages/{workbench/useWorkbenchController,growth/GeoContent,growth/GeoAnchor}.tsx</code></pre>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>R3 技术方案已将首轮评审 7 项 P0 + P1-1~P1-7 与 R2 独立复评识别的 2 项新 P0（<code>model-runtime</code> 真实类型与 <code>PLATFORM_WAIVED</code> 豁免、审核中二次回查独立回调链与阶梯重试推进）及 6 项 P1 源码契约细节全部对齐落地。方案已达到实施就绪状态，建议先补齐 L4 专项业务测试计划后按 T1–T9 推进开发。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

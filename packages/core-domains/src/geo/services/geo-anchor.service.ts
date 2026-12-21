@@ -1,3 +1,4 @@
+import { getGeoIndustryPlaybook } from '../domain/geo-industry-playbook.js';
 import { publicCheckFields } from '../domain/geo-anchor-gate.js';
 import {
   AppError,
@@ -36,6 +37,7 @@ export interface GeoAnchorServiceDeps {
   readonly subscriptionReader: GeoSubscriptionReaderPort;
   /** 强制必填：禁止在缺失 980 合规端口时静默放行 PASS */
   readonly complianceCheck: GeoComplianceCheckPort;
+  readonly profileReader?: import('../ports.js').GeoBusinessProfileReaderPort;
   readonly publicCache?: GeoPublicCachePort;
 }
 
@@ -106,10 +108,15 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
       }
 
       // 联系方式随草稿版本审批，不能让未通过审核的活码提前覆盖线上版本。
+      const profile = await deps.profileReader?.readStoreProfile(ctx.tenantId, input.storeId);
+      const classification = getGeoIndustryPlaybook(
+        profile?.industryCode ?? input.industryCode ?? existingPre?.industryCode,
+        profile ? profile.subIndustryCode : existingPre?.subIndustryCode,
+      );
       const config = input.conversionConfig ?? existingPre?.conversionConfigJson ?? {};
       const snapshot: Record<string, unknown> = {
         ...input.draftSnapshot,
-        _route:{tenantSlug,storeSlug,city:input.city??existingPre?.city??null,industryCode:input.industryCode??existingPre?.industryCode??null,templateCode:input.templateCode},
+        _route:{tenantSlug,storeSlug,city:input.city??existingPre?.city??null,industryCode:classification.industry,templateCode:input.templateCode},
         contactPhone: input.draftSnapshot.contactPhone ?? config.phone ?? '',
         wecomQrUrl: input.draftSnapshot.wecomQrUrl ?? config.wecomQrUrl ?? config.wechatQrUrl ?? '',
         leadFormEnabled: input.draftSnapshot.leadFormEnabled ?? config.leadFormEnabled ?? true,
@@ -135,7 +142,8 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
               tenantSlug,
               storeSlug,
               city: input.city ?? null,
-              industryCode: input.industryCode ?? null,
+              industryCode: classification.industry,
+              subIndustryCode: classification.subIndustry,
               templateCode: input.templateCode,
               indexState: 'PREVIEW_NOINDEX',
               complianceState,
@@ -234,7 +242,7 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
             oldTenantSlug:page.tenantSlug,oldStoreSlug:page.storeSlug,newTenantSlug:route.tenantSlug,newStoreSlug:route.storeSlug});
         }
         return (await geoRepository.updateAnchorPage(tx, ctx.tenantId, anchorPageId, {
-          ...(promote&&route?{tenantSlug:route.tenantSlug,storeSlug:route.storeSlug,industryCode:route.industryCode,city:route.city,templateCode:route.templateCode}:{}),
+          ...(promote&&route?{tenantSlug:route.tenantSlug,storeSlug:route.storeSlug,industryCode:page.industryCode ?? getGeoIndustryPlaybook(route.industryCode).industry,city:route.city,templateCode:route.templateCode}:{}),
           approvedForPublish: promote,
           indexState: gate.indexState,
           conversionConfigJson: !promote?page.conversionConfigJson:{

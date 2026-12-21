@@ -334,14 +334,20 @@ export interface DiscoveredVendorModelsResult {
   readonly models: readonly DiscoveredVendorModel[];
 }
 
-/** 978 复合业务聚合子调用计费上下文（如 kb.ingest） */
-export interface SubCallBillingContext {
-  readonly mode: 'AGGREGATE_TO_PARENT';
-  /** 父业务键（如 kb.ingest） */
-  readonly parentBizKey: string;
-  /** 父级 995 预冻结单 ID（用于对账归因） */
-  readonly parentHoldId: string;
-}
+/** 978/933 复合业务子调用或平台豁免计费上下文（如 kb.ingest 聚合子调用、TRIAL 免费试写平台豁免） */
+export type SubCallBillingContext =
+  | {
+      readonly mode: 'AGGREGATE_TO_PARENT';
+      /** 父业务键（如 kb.ingest） */
+      readonly parentBizKey: string;
+      /** 父级 995 预冻结单 ID（用于对账归因） */
+      readonly parentHoldId: string;
+    }
+  | {
+      /** 933：平台豁免扣费（如 TRIAL 免费试写配额内，仅记租户级 COGS、跳过用户 Hold） */
+      readonly mode: 'PLATFORM_WAIVED';
+      readonly reason: string;
+    };
 
 /** 978 多模态原语统一执行元信息 */
 export interface ModalityExecutionMeta {
@@ -885,6 +891,7 @@ export interface ModelRuntimeClient {
   /** 945：只读解析媒资路由可用性与参数级计费单位（零 Hold、零外调） */
   estimateMediaRoute?(ctx: TenantContext, req: MediaRouteEstimateRequest): Promise<MediaRouteEstimateResult>;
   readonly chat: {
+    estimateHold?<T>(ctx: TenantContext, req: ChatInvokeRequest<T>): Promise<number>;
     invoke<T = string>(ctx: TenantContext, req: ChatInvokeRequest<T>): Promise<ChatInvokeResult<T>>;
     stream<T = string>(ctx: TenantContext, req: ChatStreamRequest<T>): AsyncIterable<ChatStreamChunk<T>>;
   };

@@ -292,6 +292,7 @@ export async function executeSyncWithGovernance<T>(
   const invocationId: ModelInvocationLogId = IdFactory.modelInvocation();
   const isPlatform = params.ctx.tenantId === PLATFORM_TENANT_ID;
   const isAggregated = !isPlatform && params.billingContext?.mode === 'AGGREGATE_TO_PARENT';
+  const isPlatformWaived = !isPlatform && params.billingContext?.mode === 'PLATFORM_WAIVED';
   const snapshot = await deps.configCache.getSnapshot();
 
   const plan = await resolveCandidatePlan({
@@ -409,7 +410,7 @@ export async function executeSyncWithGovernance<T>(
           });
           continue;
         }
-        isCandidateCostOnly = meterPolicy.chargeStrategy === 'PLATFORM_ABSORBED';
+        isCandidateCostOnly = isPlatformWaived || meterPolicy.chargeStrategy === 'PLATFORM_ABSORBED';
         lastAttemptCostOnly = isCandidateCostOnly;
 
         // 平台承担策略：普通租户跳过独立 Hold，若前序收费候选曾建 Hold 则先强制释放
@@ -589,8 +590,17 @@ export async function executeSyncWithGovernance<T>(
           totalLatencyMs,
           status: 'SUCCEEDED',
           billingMode: attemptBillingMode,
-          parentBizKey: isAggregated ? params.billingContext?.parentBizKey ?? null : null,
-          parentHoldId: isAggregated ? params.billingContext?.parentHoldId ?? null : null,
+          parentBizKey: isAggregated
+            ? params.billingContext?.mode === 'AGGREGATE_TO_PARENT'
+              ? params.billingContext.parentBizKey
+              : null
+            : isPlatformWaived && params.billingContext?.mode === 'PLATFORM_WAIVED'
+              ? params.billingContext.reason
+              : null,
+          parentHoldId:
+            isAggregated && params.billingContext?.mode === 'AGGREGATE_TO_PARENT'
+              ? params.billingContext.parentHoldId
+              : null,
           holdId: holdIdForLog,
           ledgerId: billingRes.ledgerId ?? null,
           chargedPoints: billingRes.actualPoints,
@@ -722,8 +732,17 @@ export async function executeSyncWithGovernance<T>(
         status: finalStatus,
         errorCode: lastErrorCode,
         billingMode: failedBillingMode,
-        parentBizKey: isAggregated ? params.billingContext?.parentBizKey ?? null : null,
-        parentHoldId: isAggregated ? params.billingContext?.parentHoldId ?? null : null,
+        parentBizKey: isAggregated
+          ? params.billingContext?.mode === 'AGGREGATE_TO_PARENT'
+            ? params.billingContext.parentBizKey
+            : null
+          : isPlatformWaived && params.billingContext?.mode === 'PLATFORM_WAIVED'
+            ? params.billingContext.reason
+            : null,
+        parentHoldId:
+          isAggregated && params.billingContext?.mode === 'AGGREGATE_TO_PARENT'
+            ? params.billingContext.parentHoldId
+            : null,
         holdId: holdIdBeforeCleanup,
         ledgerId: cleanupSettlement.ledgerId,
         chargedPoints: cleanupSettlement.actualPoints,

@@ -28,6 +28,8 @@ export const tenants = pgTable(
     name: text('name').notNull(),
     /** 所属行业标签 */
     industry: text('industry').notNull().default('general'),
+    /** 二级细分赛道编码，须归属于 industry 大类，NULL 表示使用一级大类通用方案 */
+    subIndustry: text('sub_industry'),
     /** 租户生命周期状态（商业订阅态，与 kybStatus 正交） */
     status: text('status').$type<TenantStatus>().notNull().default('INACTIVE'),
     /** 企业实名认证状态（独立并行门禁，仅 APPROVED 放行 requireKyb） */
@@ -49,6 +51,7 @@ export const tenants = pgTable(
   (t) => [
     uniqueIndex('uq_tenants_active_name').on(sql`lower(btrim(${t.name}))`).where(sql`${t.deletedAt} IS NULL`),
     index('idx_tenants_status').on(t.status),
+    index('idx_tenants_industry_sub').on(t.industry, t.subIndustry),
     index('idx_tenants_kyb_status').on(t.kybStatus),
     index('idx_tenants_is_frozen').on(t.isFrozen),
   ],

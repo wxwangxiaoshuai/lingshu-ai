@@ -7,6 +7,7 @@ import { MerchantForgotPasswordPage } from './pages/MerchantForgotPasswordPage';
 import { MerchantLoginPage } from './pages/MerchantLoginPage';
 import { MerchantRegisterPage } from './pages/MerchantRegisterPage';
 import { SettingsDesktopPage } from './pages/SettingsDesktopPage';
+import { SettingsCompanyPage } from './pages/settings/SettingsCompanyPage';
 import { SettingsIndexRedirect, SettingsLayout } from './pages/SettingsLayout';
 import { StoresSettingsPage } from './pages/StoresSettingsPage';
 import { TeamSettingsPage } from './pages/TeamSettingsPage';
@@ -193,7 +194,9 @@ export function App() {
                 path={sub.id}
                 element={
                   <MerchantRouteGuard requiredPermissions={sub.permission ? [sub.permission] : undefined}>
-                    {sub.id === 'stores' ? (
+                    {sub.id === 'company' ? (
+                      <SettingsCompanyPage />
+                    ) : sub.id === 'stores' ? (
                       <StoresSettingsPage />
                     ) : sub.id === 'team' ? (
                       <TeamSettingsPage />

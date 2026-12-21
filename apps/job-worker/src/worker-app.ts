@@ -34,6 +34,7 @@ import {
   createPgFileStore,
   createStorageOrphanSweepJob,
   registerAgentFileScenePolicies,
+  registerGeoFileScenePolicies,
 } from '@lingshu/core-domains/file';
 import {
   createPaymentChannelRegistry,
@@ -337,6 +338,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   const fileStore = createPgFileStore(dbPool.db);
   const filePolicyRegistry = createFileScenePolicyRegistry();
   registerAgentFileScenePolicies(filePolicyRegistry);
+  registerGeoFileScenePolicies(filePolicyRegistry);
   filePolicyRegistry.register({
     bizDomain: 'model_runtime',
     bizScene: 'generated_media',
@@ -809,6 +811,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [MAINTENANCE_JOB_NAMES.GEO_LIFECYCLE_SWEEP, geoMaintenanceHandlers.lifecycleSweep],
     [MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD, geoMaintenanceHandlers.sourceGraphRebuild],
     [MAINTENANCE_JOB_NAMES.GEO_CRAWLER_STATS_FLUSH, geoMaintenanceHandlers.crawlerStatsFlush],
+    [MAINTENANCE_JOB_NAMES.GEO_SYNDICATE_SCHEDULE_SWEEP, geoMaintenanceHandlers.syndicateScheduleSweep],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([
@@ -828,6 +831,8 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [ASYNC_WORKLOAD_JOB_NAMES.GEO_LIFECYCLE_RECONCILE, geoAsyncHandlers.lifecycleReconcile],
     [ASYNC_WORKLOAD_JOB_NAMES.GEO_ANCHOR_FRESHNESS_CHECK, geoAsyncHandlers.anchorFreshnessCheck],
     [ASYNC_WORKLOAD_JOB_NAMES.GEO_DESKTOP_EXEC_SETTLED, geoAsyncHandlers.desktopExecSettled],
+    [ASYNC_WORKLOAD_JOB_NAMES.GEO_SYNDICATE_DELAYED_DISPATCH, geoAsyncHandlers.syndicateDelayedDispatch],
+    [ASYNC_WORKLOAD_JOB_NAMES.GEO_SYNDICATE_BACKFILL_URL, geoAsyncHandlers.syndicateBackfillUrl],
   ]);
   if (opts.asyncWorkloadHandlers) {
     for (const [name, handler] of opts.asyncWorkloadHandlers) {

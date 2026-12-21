@@ -42,6 +42,8 @@ export const A2UI_DIRECT_API_KEYS = [
   'desktop.cancel_execution',
   'desktop.refresh_verify_media',
   'geo.submit_backlink',
+  'geo.save_variant_edit',
+  'geo.regenerate_infocards',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -80,6 +82,8 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'media_preview',
   'geo_probe_evidence',
   'geo_anchor_preview',
+  'geo_variant_editor',
+  'geo_citation_evidence',
 ] as const;
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;

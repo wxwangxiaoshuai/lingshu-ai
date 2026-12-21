@@ -3,18 +3,20 @@ import {
   IdFactory,
   type GeoAnchorPageId,
   type GeoIndexState,
+  type GeoSyndicateContentId,
   type GeoTemplateCode,
   type StoreId,
   type SubscriptionStatus,
   type TenantId,
 } from '@lingshu/shared';
-import type { PlatformTx } from '../client.js';
+import type { AnyDbTx, PlatformTx } from '../client.js';
 import { subscriptions } from '../schema/billing.js';
 import {
   geoAnchorPages,
   geoAnchorSlugRedirects,
   geoProbeResults,
   geoSourceAuthorityGraph,
+  geoSyndicateContents,
   geoTenantStates,
   type GeoSourceAuthorityGraphRow,
 } from '../schema/geo.js';
@@ -29,11 +31,14 @@ export interface PublicAnchorPageProjection {
   readonly storeSlug: string | null;
   readonly city: string | null;
   readonly industryCode: string | null;
+  readonly subIndustryCode: string | null;
   readonly templateCode: GeoTemplateCode;
   readonly indexState: GeoIndexState;
   readonly adminForceOffline: boolean;
   readonly publishedSnapshotJson: Record<string, unknown> | null;
   readonly conversionConfigJson: Record<string, unknown>;
+  readonly aiCitedCount: number;
+  readonly lastCitedAt: Date | null;
   readonly updatedAt: Date;
 }
 
@@ -75,11 +80,14 @@ const PUBLIC_ANCHOR_SELECT = {
   storeSlug: geoAnchorPages.storeSlug,
   city: geoAnchorPages.city,
   industryCode: geoAnchorPages.industryCode,
+  subIndustryCode: geoAnchorPages.subIndustryCode,
   templateCode: geoAnchorPages.templateCode,
   indexState: geoAnchorPages.indexState,
   adminForceOffline: geoAnchorPages.adminForceOffline,
   publishedSnapshotJson: geoAnchorPages.publishedSnapshotJson,
   conversionConfigJson: geoAnchorPages.conversionConfigJson,
+  aiCitedCount: geoAnchorPages.aiCitedCount,
+  lastCitedAt: geoAnchorPages.lastCitedAt,
   updatedAt: geoAnchorPages.updatedAt,
 } as const;
 
@@ -205,6 +213,7 @@ export const geoPublicRepository = {
     filter: {
       readonly city?: string;
       readonly industryCode?: string;
+      readonly subIndustryCode?: string;
       readonly offset?: number;
       readonly limit?: number;
     },
@@ -216,6 +225,7 @@ export const geoPublicRepository = {
     ];
     if (filter.city) conds.push(eq(geoAnchorPages.city, filter.city));
     if (filter.industryCode) conds.push(eq(geoAnchorPages.industryCode, filter.industryCode));
+    if (filter.subIndustryCode) conds.push(eq(geoAnchorPages.subIndustryCode, filter.subIndustryCode));
     const safeLimit = Math.min(Math.max(1, filter.limit ?? 50), 50_000);
     const safeOffset = Math.max(0, filter.offset ?? 0);
     const rows = await tx
@@ -420,10 +430,12 @@ export const geoPublicRepository = {
 
   // ── 平台级脱敏信源权重图谱（物理无 tenant_id） ─────────────────────────────────
 
-  async listSourceAuthorityGraphPlatform(
-    tx: PlatformTx,
+  /** 933：脱敏只读信源图谱查询（接受 AnyDbTx，供商家侧在 TenantTx 内无冲突读取；强制显式匹配 subIndustryCode） */
+  async listSourceAuthorityGraphReadonly(
+    tx: AnyDbTx,
     filter: {
       readonly industryCode?: string;
+      readonly subIndustryCode?: string;
       readonly engine?: string;
       readonly windowDays?: number;
       readonly limit?: number;
@@ -431,6 +443,9 @@ export const geoPublicRepository = {
   ): Promise<GeoSourceAuthorityGraphRow[]> {
     const conds: SQL[] = [];
     if (filter.industryCode) conds.push(eq(geoSourceAuthorityGraph.industryCode, filter.industryCode));
+    if (filter.subIndustryCode !== undefined) {
+      conds.push(eq(geoSourceAuthorityGraph.subIndustryCode, filter.subIndustryCode));
+    }
     if (filter.engine) conds.push(eq(geoSourceAuthorityGraph.engine, filter.engine));
     if (filter.windowDays) conds.push(eq(geoSourceAuthorityGraph.windowDays, filter.windowDays));
     return tx
@@ -441,16 +456,31 @@ export const geoPublicRepository = {
       .limit(Math.min(filter.limit ?? 100, 500));
   },
 
-  /** 扫描近 N 天已成功探针结果的脱敏白名单列（严禁投影 tenantId/品牌名/正文；按主键升序游标分页） */
+  async listSourceAuthorityGraphPlatform(
+    tx: PlatformTx,
+    filter: {
+      readonly industryCode?: string;
+      readonly subIndustryCode?: string;
+      readonly engine?: string;
+      readonly windowDays?: number;
+      readonly limit?: number;
+    },
+  ): Promise<GeoSourceAuthorityGraphRow[]> {
+    return geoPublicRepository.listSourceAuthorityGraphReadonly(tx, filter);
+  },
+
+  /** 扫描近 N 天已成功探针结果的脱敏白名单列（按 (created_at, id) 游标分页，过滤已软删租户，严禁投影 tenantId/品牌名/正文） */
   async listAnonymizedProbeCitationsPlatform(
     tx: PlatformTx,
     since: Date,
-    limit = 1000,
-    afterId?: string,
+    limit = 2000,
+    cursor?: { readonly createdAt: Date; readonly id: string } | string,
   ): Promise<
     Array<{
       readonly id: string;
+      readonly createdAt: Date;
       readonly industryCode: string;
+      readonly subIndustryCode: string | null;
       readonly engine: string;
       readonly brandRank: number | null;
       readonly citedDomains: string[];
@@ -459,14 +489,21 @@ export const geoPublicRepository = {
     const conds: SQL[] = [
       eq(geoProbeResults.status, 'SUCCEEDED'),
       gte(geoProbeResults.createdAt, since),
+      isNull(tenants.deletedAt),
     ];
-    if (afterId) {
-      conds.push(gt(geoProbeResults.id, afterId));
+    if (typeof cursor === 'string' && cursor) {
+      conds.push(gt(geoProbeResults.id, cursor));
+    } else if (cursor && typeof cursor === 'object') {
+      conds.push(
+        sql`(${geoProbeResults.createdAt}, ${geoProbeResults.id}) > (${cursor.createdAt}, ${cursor.id})`,
+      );
     }
     const rows = await tx
       .select({
         id: geoProbeResults.id,
+        createdAt: geoProbeResults.createdAt,
         industryCode: tenants.industry,
+        subIndustryCode: tenants.subIndustry,
         engine: geoProbeResults.engine,
         brandRank: geoProbeResults.brandRank,
         citedDomains: geoProbeResults.citedDomains,
@@ -474,23 +511,26 @@ export const geoPublicRepository = {
       .from(geoProbeResults)
       .innerJoin(tenants, eq(tenants.id, geoProbeResults.tenantId))
       .where(and(...conds))
-      .orderBy(asc(geoProbeResults.id))
+      .orderBy(asc(geoProbeResults.createdAt), asc(geoProbeResults.id))
       .limit(limit);
     return rows.map((r) => ({
       id: r.id,
+      createdAt: r.createdAt,
       industryCode: r.industryCode ?? 'general',
+      subIndustryCode: r.subIndustryCode ?? null,
       engine: r.engine,
       brandRank: r.brandRank,
       citedDomains: Array.isArray(r.citedDomains) ? r.citedDomains : [],
     }));
   },
 
-  /** 原子覆盖指定窗口的脱敏信源图谱（按 500 行分片写入防单句参数超限） */
+  /** 原子覆盖指定窗口的脱敏信源图谱（含 subIndustryCode 两级复合键，按 500 行分片写入） */
   async replaceSourceGraphWindowPlatform(
     tx: PlatformTx,
     windowDays: number,
     entries: ReadonlyArray<{
       readonly industryCode: string;
+      readonly subIndustryCode?: string;
       readonly engine: string;
       readonly citedDomain: string;
       readonly contentFormTag: string;
@@ -508,6 +548,7 @@ export const geoPublicRepository = {
         slice.map((e) => ({
           id: IdFactory.geoSourceAuthorityGraph(),
           industryCode: e.industryCode,
+          subIndustryCode: e.subIndustryCode ?? '',
           engine: e.engine,
           citedDomain: e.citedDomain,
           contentFormTag: e.contentFormTag,
@@ -519,5 +560,44 @@ export const geoPublicRepository = {
         })),
       );
     }
+  },
+
+  /** 933：扫描到点漏派的 SCHEDULED 错峰排队稿件（供 geo.syndicate-schedule-sweep 每 5 分钟补偿） */
+  async listDueScheduledSyndicateContentsPlatform(
+    tx: PlatformTx,
+    cutoff: Date,
+    limit = 100,
+  ): Promise<
+    Array<{
+      readonly id: GeoSyndicateContentId;
+      readonly tenantId: TenantId;
+      readonly scheduleNonce: string;
+      readonly scheduledAt: Date;
+    }>
+  > {
+    const rows = await tx
+      .select({
+        id: geoSyndicateContents.id,
+        tenantId: geoSyndicateContents.tenantId,
+        scheduleNonce: geoSyndicateContents.scheduleNonce,
+        scheduledAt: geoSyndicateContents.scheduledAt,
+      })
+      .from(geoSyndicateContents)
+      .where(
+        and(
+          eq(geoSyndicateContents.publishStatus, 'SCHEDULED'),
+          isNull(geoSyndicateContents.deletedAt),
+          isNotNull(geoSyndicateContents.scheduleNonce),
+          lte(geoSyndicateContents.scheduledAt, cutoff),
+        ),
+      )
+      .orderBy(asc(geoSyndicateContents.scheduledAt))
+      .limit(limit);
+    return rows.map((r) => ({
+      id: r.id as GeoSyndicateContentId,
+      tenantId: r.tenantId as TenantId,
+      scheduleNonce: r.scheduleNonce!,
+      scheduledAt: r.scheduledAt!,
+    }));
   },
 };

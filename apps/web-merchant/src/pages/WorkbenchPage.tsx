@@ -1,3 +1,4 @@
+import { GeoVariantEditor } from './workbench/GeoVariantEditor';
 import {
   AGENT_KERNEL_INVARIANTS,
   AGENT_VISIBILITY_LABELS,
@@ -10,6 +11,7 @@ import {
 import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
 import {
   AgentConversationCanvas,
+  GeoVariantUpdates,
   AsyncInboxCapsule,
   Button,
   Divider,
@@ -116,6 +118,9 @@ export function WorkbenchPage() {
   const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
   const [mediaPreviewTarget, setMediaPreviewTarget] = useState<MediaPreviewTarget | null>(null);
   const [geoEvidence, setGeoEvidence] = useState<GeoProbeEvidenceDto | null>(null);
+  const [variant, setVariant] = useState<import('@lingshu/shared').GeoSyndicateItemDto | null>(null);
+  const [variantEdits, setVariantEdits] = useState<Record<string, import('@lingshu/shared').GeoSyndicateItemDto>>({});
+  const [savingVariant, setSavingVariant] = useState(false);
   const [geoAnchorPreview, setGeoAnchorPreview] = useState<GeoAnchorPageItemDto | null>(null);
   const mediaUrlCacheRef = useRef<Map<string, { url: string; expiresAtMs: number }>>(new Map());
 
@@ -308,6 +313,12 @@ export function WorkbenchPage() {
             .getProbeEvidence(req.refId)
             .then((res) => setGeoEvidence(res.data))
             .catch(() => toast.error('无法加载搜店存证详情'));
+        } else if (req.modalKind === 'geo_variant_editor') {
+          void geoApi.listSyndicate().then(({ data }) => {
+            const item = data.find(row => row.id === req.refId);
+            if (!item?.updatedAt) return toast.error('稿件已失效，请刷新后重试');
+            setVariant(item);
+          }).catch(() => toast.error('无法加载稿件'));
         } else if (req.modalKind === 'geo_anchor_preview') {
           void geoApi
             .listAnchorPages()
@@ -521,7 +532,7 @@ export function WorkbenchPage() {
   useMerchantTopbarSlot(topbarNode);
 
   return (
-    <>
+    <GeoVariantUpdates.Provider value={variantEdits}>
       <AgentConversationCanvas
         hideHeader
         identity={{ agentCode: activeAgentCode, name: agentLabel }}
@@ -789,6 +800,8 @@ export function WorkbenchPage() {
           </div>
         ) : null}
       </Modal>
-    </>
+      {variant && <GeoVariantEditor key={variant.id} item={variant} onClose={() => setVariant(null)}
+        onSaved={row => setVariantEdits(prev => ({ ...prev, [row.id]: row }))} />}
+    </GeoVariantUpdates.Provider>
   );
 }

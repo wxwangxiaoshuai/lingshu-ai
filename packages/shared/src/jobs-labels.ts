@@ -59,6 +59,7 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'geo.lifecycle-sweep': 'GEO 降级宽限与到期收敛巡检',
   'geo.source-graph-rebuild': 'GEO 平台脱敏信源权重图谱每日重算',
   'geo.crawler-stats-flush': 'GEO 30 天滑动窗口爬虫抓取统计汇总',
+  'geo.syndicate-schedule-sweep': 'GEO 错峰排队漏派补偿巡检',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
@@ -70,6 +71,8 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'geo.lifecycle-reconcile': 'GEO 订阅变更生命周期对账',
   'geo.anchor-freshness-check': 'GEO 托管名片页活页保鲜检查',
   'geo.desktop-exec-settled': 'GEO 桌面端终态回执结算与接力',
+  'geo.syndicate-delayed-dispatch': 'GEO 寄生分发错峰定时派发',
+  'geo.syndicate-backfill-url': 'GEO 审核中作品直链二次回查',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

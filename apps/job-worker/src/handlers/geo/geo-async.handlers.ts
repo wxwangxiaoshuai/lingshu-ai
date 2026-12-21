@@ -4,8 +4,10 @@ import {
   RedisKeys,
   type GeoAnchorPageId,
   type GeoProbeResultId,
+  type GeoSyndicateContentId,
   type Logger,
   type PlanCode,
+  type StoreId,
   type SubscriptionStatus,
   type TenantContext,
   type TenantId,
@@ -70,7 +72,10 @@ export function createGeoAsyncHandlers(deps: GeoAsyncHandlersDeps): {
   readonly lifecycleReconcile: JobHandler;
   readonly anchorFreshnessCheck: JobHandler;
   readonly desktopExecSettled: JobHandler;
+  readonly syndicateDelayedDispatch: JobHandler;
+  readonly syndicateBackfillUrl: JobHandler;
   readonly probeService: ReturnType<typeof createGeoProbeService>;
+  readonly syndicateService: ReturnType<typeof createGeoSyndicateService>;
 } {
   const publicCache: GeoPublicCachePort = {
     async invalidateAnchorSlug(tenantSlug: string, storeSlug?: string | null) {
@@ -98,6 +103,7 @@ export function createGeoAsyncHandlers(deps: GeoAsyncHandlersDeps): {
   };
 
   const anchorService = createGeoAnchorService({
+    profileReader: createGeoBusinessProfileReader(deps.db),
     db: deps.db,
     subscriptionReader,
     complianceCheck: deps.complianceCheck,
@@ -113,11 +119,14 @@ export function createGeoAsyncHandlers(deps: GeoAsyncHandlersDeps): {
     jobEnqueue: deps.jobEnqueue,
   });
   const syndicateService = createGeoSyndicateService({
+    profileReader: createGeoBusinessProfileReader(deps.db),
     db: deps.db,
+    publicBaseUrl: deps.publicBaseUrl,
     subscriptionReader,
     complianceCheck: deps.complianceCheck,
     creditPrecheck: deps.creditPrecheck,
     desktopDispatch: deps.desktopDispatch,
+    jobEnqueue: deps.jobEnqueue,
   });
 
   const lifecycleReconcile: JobHandler = async (ctx) => {
@@ -225,6 +234,10 @@ export function createGeoAsyncHandlers(deps: GeoAsyncHandlersDeps): {
       tenantId?: string;
       desktopExecutionId?: string;
       probeResultId?: string;
+      actionCode?: string;
+      contentId?: string;
+      backfillAttempt?: 1 | 2 | 3;
+      errorCode?: string;
       terminalClass?: DesktopProbeTerminalClass;
       evidence?: Record<string, unknown>;
       publishedUrl?: string | null;
@@ -232,6 +245,18 @@ export function createGeoAsyncHandlers(deps: GeoAsyncHandlersDeps): {
     };
     const tenantId = (raw.tenantId ?? ctx.envelope.tenantId) as TenantId;
     if (!tenantId || !raw.terminalClass) return { skipped: true };
+
+    // 933：小红书/抖音审核中二次回查驱动独立路由至 onBackfillUrlSettled（不走普通发布状态机）
+    if (raw.actionCode?.endsWith('.backfill_url') && raw.contentId) {
+      const ev = (raw.evidence ?? {}) as { found?: boolean; publishedUrl?: string | null };
+      const backfillRes = await syndicateService.onBackfillUrlSettled(tenantId, {
+        contentId: raw.contentId as GeoSyndicateContentId,
+        attempt: raw.backfillAttempt ?? 1,
+        found: raw.terminalClass === 'SUCCEEDED' && Boolean(ev.found ?? ev.publishedUrl ?? raw.publishedUrl),
+        publishedUrl: ev.publishedUrl ?? raw.publishedUrl ?? null,
+      });
+      return { ok: true, backfillRes };
+    }
 
     const probeOutcome = await probeService.onDesktopExecutionSettled({
       tenantId,
@@ -245,15 +270,70 @@ export function createGeoAsyncHandlers(deps: GeoAsyncHandlersDeps): {
 
     let syndicateMatched = false;
     if (!probeOutcome.matched && raw.desktopExecutionId) {
+      const ev = (raw.evidence ?? {}) as { publishedUrl?: string | null; draftSaved?: boolean };
       syndicateMatched = await syndicateService.onSyndicateExecutionSettled(tenantId, raw.desktopExecutionId, {
         succeeded: raw.terminalClass === 'SUCCEEDED',
-        publishedUrl: raw.publishedUrl,
-        draftSaved: raw.draftSaved,
+        publishedUrl: raw.publishedUrl ?? ev.publishedUrl ?? null,
+        draftSaved: raw.draftSaved ?? ev.draftSaved,
+        errorCode: raw.errorCode,
       });
     }
 
     return { ok: true, probeOutcome, syndicateMatched };
   };
 
-  return { lifecycleReconcile, anchorFreshnessCheck, desktopExecSettled, probeService };
+  /** 933：错峰延迟派发消费端（凭 scheduleNonce 原子 CAS 防取消重排后误消费） */
+  const syndicateDelayedDispatch: JobHandler = async (ctx) => {
+    const raw = (ctx.envelope.payload ?? {}) as {
+      tenantId?: string;
+      contentId?: string;
+      scheduleNonce?: string;
+      actorUserId?: string;
+      actorRole?: TenantContext['role'];
+      actorStoreId?: string | null;
+    };
+    const tenantId = (raw.tenantId ?? ctx.envelope.tenantId) as TenantId;
+    if (!tenantId || !raw.contentId || !raw.scheduleNonce) return { skipped: true };
+    const actorCtx: TenantContext = {
+      tenantId,
+      userId: (raw.actorUserId ?? 'usr_system') as UserId,
+      role: raw.actorRole ?? 'store_manager',
+      storeId: (raw.actorStoreId ?? undefined) as StoreId | undefined,
+      traceId: ctx.envelope.traceId,
+    };
+    const res = await syndicateService.executeScheduledDispatch(
+      tenantId,
+      raw.contentId as GeoSyndicateContentId,
+      raw.scheduleNonce,
+      actorCtx,
+    );
+    return { ok: true, ...res };
+  };
+
+  /** 933：小红书/抖音审核中作品直链二次回查消费端（15min→2h→6h，禁用离线队列） */
+  const syndicateBackfillUrl: JobHandler = async (ctx) => {
+    const raw = (ctx.envelope.payload ?? {}) as {
+      tenantId?: string;
+      contentId?: string;
+      attempt?: 1 | 2 | 3;
+    };
+    const tenantId = (raw.tenantId ?? ctx.envelope.tenantId) as TenantId;
+    if (!tenantId || !raw.contentId) return { skipped: true };
+    const res = await syndicateService.executeBackfillUrlAttempt(
+      tenantId,
+      raw.contentId as GeoSyndicateContentId,
+      raw.attempt ?? 1,
+    );
+    return { ok: true, ...res };
+  };
+
+  return {
+    lifecycleReconcile,
+    anchorFreshnessCheck,
+    desktopExecSettled,
+    syndicateDelayedDispatch,
+    syndicateBackfillUrl,
+    probeService,
+    syndicateService,
+  };
 }

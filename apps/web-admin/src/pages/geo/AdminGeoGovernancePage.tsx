@@ -3,10 +3,15 @@ import { useSearchParams } from 'react-router';
 import {
   GEO_CONTENT_FORM_LABELS,
   GEO_INDEX_STATE_LABELS,
-  GEO_INDUSTRY_LABELS,
   GEO_PROBE_ENGINE_LABELS,
+  TENANT_INDUSTRIES,
+  TENANT_INDUSTRY_LABELS,
+  TENANT_SUB_INDUSTRIES_BY_PARENT,
+  TENANT_SUB_INDUSTRY_LABELS,
   type GeoIndexState,
   type GeoProbeEngine,
+  type TenantIndustry,
+  type TenantSubIndustry,
 } from '@lingshu/shared';
 import {
   Button,SelectInput,
@@ -45,6 +50,7 @@ interface AdminAnchorRow {
 interface SourceGraphRow {
   readonly id: string;
   readonly industryCode: string;
+  readonly subIndustryCode?: string;
   readonly engine: string;
   readonly citedDomain: string;
   readonly contentFormTag: string;
@@ -84,23 +90,52 @@ export function AdminGeoGovernancePage() {
     setReason('');
   };
 
-  const [industry,industryChange]=useState(''),[engine,engineChange]=useState(''),[days,period]=useState('30'),[page,paginate]=useState(0)
-  const [detail,inspect]=useState<AdminAnchorRow>()
+  const [industry, setIndustry] = useState('');
+  const [subIndustry, setSubIndustry] = useState('');
+  const [effectiveTier, setEffectiveTier] = useState<'SUB_REALTIME' | 'INDUSTRY_REALTIME' | 'PRIOR_FALLBACK'>('PRIOR_FALLBACK');
+  const [sampleCount, setSampleCount] = useState(0);
+  const [engine, engineChange] = useState('');
+  const [days, period] = useState('30');
+  const [page, paginate] = useState(0);
+  const [detail, inspect] = useState<AdminAnchorRow>();
+  const industryChange = (next: string) => {
+    setIndustry(next);
+    setSubIndustry('');
+  };
+  const subIndustryOptions =
+    industry && (TENANT_INDUSTRIES as readonly string[]).includes(industry)
+      ? (TENANT_SUB_INDUSTRIES_BY_PARENT[industry as TenantIndustry] as readonly TenantSubIndustry[]).map((code) => ({
+          value: code,
+          label: TENANT_SUB_INDUSTRY_LABELS[code],
+        }))
+      : [];
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      const graphParams = new URLSearchParams({
+        windowDays: days,
+        subIndustryCode: subIndustry,
+        ...(industry ? { industryCode: industry } : {}),
+        ...(engine ? { engine } : {}),
+      });
       const [aRes, gRes] = await Promise.all([
-        adminFetch<{ data: AdminAnchorRow[] }>(`/api/v1/admin/geo/anchor-pages?limit=50&offset=${page*50}`),
-        adminFetch<{ data: SourceGraphRow[] }>(`/api/v1/admin/geo/source-graph?${new URLSearchParams({windowDays:days,...industry?{industryCode:industry}:{},...engine?{engine}:{}})}`),
+        adminFetch<{ data: AdminAnchorRow[] }>(`/api/v1/admin/geo/anchor-pages?limit=50&offset=${page * 50}`),
+        adminFetch<{
+          data: SourceGraphRow[];
+          effectiveTier?: 'SUB_REALTIME' | 'INDUSTRY_REALTIME' | 'PRIOR_FALLBACK';
+          sampleCount?: number;
+        }>(`/api/v1/admin/geo/source-graph?${graphParams}`),
       ]);
       setAnchors(aRes.data);
       setGraphRows(gRes.data);
+      setEffectiveTier(gRes.effectiveTier ?? 'PRIOR_FALLBACK');
+      setSampleCount(gRes.sampleCount ?? 0);
     } catch {
       toast.error('加载 GEO 治理数据失败');
     } finally {
       setLoading(false);
     }
-  }, [industry,engine,days,page]);
+  }, [industry, subIndustry, engine, days, page]);
 
   useEffect(() => {
     void loadData();
@@ -149,10 +184,67 @@ export function AdminGeoGovernancePage() {
           ]}
         />
 
-        {tab==='source-graph'?<div className="flex flex-wrap gap-3">
- <div><SelectInput aria-label="行业" value={industry} onValueChange={industryChange} options={[{label:'全部行业',value:''},...Object.entries(GEO_INDUSTRY_LABELS).map(([value,label])=>({value,label}))]}/></div>
- <div><SelectInput aria-label="引擎" value={engine} onValueChange={engineChange} options={[{label:'全部引擎',value:''},...Object.entries(GEO_PROBE_ENGINE_LABELS).map(([value,label])=>({value,label}))]}/></div>
- <div><SelectInput aria-label="统计周期" value={days} onValueChange={period} options={['7','30','90'].map(value=>({label:'近 '+value+' 天',value}))}/></div></div>:<div className="flex gap-3 items-center"><Button variant="secondary" disabled={!page||loading} onClick={()=>paginate(page-1)}>上一页</Button><Text>第 {page+1} 页</Text><Button variant="secondary" disabled={anchors.length<50||loading} onClick={()=>paginate(page+1)}>下一页</Button></div>}
+        {tab === 'source-graph' ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <SelectInput
+                aria-label="主行业"
+                value={industry}
+                onValueChange={industryChange}
+                options={[
+                  { label: '全部主行业', value: '' },
+                  ...TENANT_INDUSTRIES.map((value) => ({ value, label: TENANT_INDUSTRY_LABELS[value] })),
+                ]}
+              />
+            </div>
+            {subIndustryOptions.length > 0 ? (
+              <div>
+                <SelectInput
+                  aria-label="细分赛道"
+                  value={subIndustry}
+                  onValueChange={setSubIndustry}
+                  options={[{ label: '全行业聚合', value: '' }, ...subIndustryOptions]}
+                />
+              </div>
+            ) : null}
+            <div>
+              <SelectInput
+                aria-label="引擎"
+                value={engine}
+                onValueChange={engineChange}
+                options={[
+                  { label: '全部引擎', value: '' },
+                  ...Object.entries(GEO_PROBE_ENGINE_LABELS).map(([value, label]) => ({ value, label })),
+                ]}
+              />
+            </div>
+            <div>
+              <SelectInput
+                aria-label="统计周期"
+                value={days}
+                onValueChange={period}
+                options={['7', '30', '90'].map((value) => ({ label: '近 ' + value + ' 天', value }))}
+              />
+            </div>
+            <StatusBadge tone={effectiveTier === 'PRIOR_FALLBACK' ? 'gray' : 'blue'}>
+              {effectiveTier === 'SUB_REALTIME'
+                ? `细分赛道实时权重 · ${sampleCount} 样本`
+                : effectiveTier === 'INDUSTRY_REALTIME'
+                  ? `主行业实时权重 · ${sampleCount} 样本`
+                  : `先验权重兜底 · ${sampleCount} 样本`}
+            </StatusBadge>
+          </div>
+        ) : (
+          <div className="flex gap-3 items-center">
+            <Button variant="secondary" disabled={!page || loading} onClick={() => paginate(page - 1)}>
+              上一页
+            </Button>
+            <Text>第 {page + 1} 页</Text>
+            <Button variant="secondary" disabled={anchors.length < 50 || loading} onClick={() => paginate(page + 1)}>
+              下一页
+            </Button>
+          </div>
+        )}
  <Modal open={!!detail} title="名片合规详情" onOpenChange={()=>inspect(undefined)}>{detail&&<div className="flex flex-col gap-3"><Text>{detail.tenantName} · {detail.storeName} · {detail.city} · {detail.planCode}</Text><Text>合规检查　{detail.complianceState==='PASS'?'通过':detail.complianceState==='REJECTED'?'未通过':'待检查'}</Text><Text>风控记录　{detail.adminOfflineReason||'暂无'}</Text><Text>最近更新　{new Date(detail.updatedAt).toLocaleString()}</Text></div>}</Modal>
  {loading ? (
           <Surface padding="lg">
@@ -209,8 +301,11 @@ export function AdminGeoGovernancePage() {
                   <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                     <Text size="body" className="break-all">{g.citedDomain}</Text>
                     <Text size="label" tone="muted">
-                      {GEO_INDUSTRY_LABELS[g.industryCode] ?? '综合服务'} ·{' '}
-                      {GEO_PROBE_ENGINE_LABELS[g.engine as GeoProbeEngine] ?? g.engine} ·{' '}
+                      {TENANT_INDUSTRY_LABELS[g.industryCode as TenantIndustry] ?? '其他行业'}
+                      {g.subIndustryCode
+                        ? ` · ${TENANT_SUB_INDUSTRY_LABELS[g.subIndustryCode as TenantSubIndustry] ?? g.subIndustryCode}`
+                        : ' · 大类聚合'}{' '}
+                      · {GEO_PROBE_ENGINE_LABELS[g.engine as GeoProbeEngine] ?? g.engine} ·{' '}
                       {GEO_CONTENT_FORM_LABELS[g.contentFormTag] ?? '权威内容'}
                     </Text>
                   </div>

@@ -7,6 +7,7 @@ import {
   type DesktopExecutionCardProps,
   type GeoAnchorSyncCardProps,
   type GeoDiagnosisCardProps,
+  type GeoMultiSyndicateCardProps,
   type GeoPublishApprovalCardProps,
   type HandoffReceiptCardProps,
   type HitlApprovalResolvedState,
@@ -41,6 +42,7 @@ import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { DesktopExecutionCard } from './desktop-execution-card.js';
 import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
 import { GeoAnchorSyncCard } from './geo-anchor-sync-card.js';
+import { GeoMultiSyndicateCard } from './geo-multi-syndicate-card.js';
 import { GeoPublishApprovalCard } from './geo-publish-approval-card.js';
 import { HandoffReceiptCard } from './handoff-receipt-card.js';
 import { LeadHandoffCard } from './lead-handoff-card.js';
@@ -313,6 +315,8 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           warnCount={Number(p.warnCount ?? 0)}
           affectedFields={Array.isArray(p.affectedFields) ? p.affectedFields.map(String) : []}
           fields={bound?.fields}
+          channel={typeof p.channel === 'string' ? (p.channel as import('@lingshu/shared').ComplianceChannel) : undefined}
+          industry={typeof p.industry === 'string' ? (p.industry as import('@lingshu/shared').TenantIndustry) : undefined}
         />
       );
     },
@@ -628,6 +632,16 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       const p = component.props as unknown as GeoPublishApprovalCardProps;
       const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
       return <GeoPublishApprovalCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 27. geo_multi_syndicate：GEO 一稿多态多渠道审批卡（933）
+  registerA2UIBusinessCard('geo_multi_syndicate', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'HITL_DECISION', 'DIRECT_API'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as GeoMultiSyndicateCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <GeoMultiSyndicateCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
     },
   });
 }

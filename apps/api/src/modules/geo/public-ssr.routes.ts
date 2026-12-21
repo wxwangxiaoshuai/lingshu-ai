@@ -1,10 +1,13 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
-  GEO_INDUSTRY_LABELS,
   RedisKeys,
+  TENANT_INDUSTRIES,
+  isValidSubIndustry,
+  normalizeLegacyGeoIndustryCode,
   type GeoAnchorPageId,
   type GeoTemplateCode,
   type Logger,
+  type TenantIndustry,
 } from '@lingshu/shared';
 import {
   geoPublicRepository,
@@ -16,6 +19,7 @@ import {
   formatShanghaiDay,
   isKnownSearchOrAiCrawler,
   renderPublicAnchorHtml,
+  renderPublicNotice,
   renderPublicDirectoryHtml,
   renderPublicLlmsTxt,
   renderPublicSitemapXml,
@@ -26,8 +30,8 @@ import type { RedisHandle } from '@lingshu/redis';
 type RedisClient = RedisHandle['client'];
 
 const SSR_CACHE_TTL_SEC = 2;
-const GONE_HTML =
-  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="robots" content="noindex,nofollow"/><title>页面已下线</title></head><body><h1>该页面已下线</h1><p>内容暂不可访问。</p><a href="/directory">浏览商家名录</a></body></html>';
+const GONE_HTML = renderPublicNotice(410);
+const MISSING_HTML = renderPublicNotice(404);
 const GONE_TEXT = 'This page is no longer available.\n';
 
 export interface BuildGeoPublicSsrAppDeps {
@@ -69,11 +73,30 @@ export function buildGeoPublicSsrApp(deps: BuildGeoPublicSsrAppDeps): FastifyIns
     return reply.type('application/xml; charset=utf-8').send(xml);
   });
 
+  // 根路径是名录入口，避免被空商家路径匹配。
+  app.get('/', async (_, reply) => reply.redirect('/directory'));
+
   app.get('/directory', async (req, reply) => {
-    const q = (req.query ?? {}) as { city?: string; industry?: string; page?: string };
+    const q = (req.query ?? {}) as { city?: string; industry?: string; subIndustry?: string; page?: string };
     const city = typeof q.city === 'string' && q.city.trim() ? q.city.trim().slice(0, 32) : undefined;
     const rawIndustry = typeof q.industry === 'string' && q.industry.trim() ? q.industry.trim() : undefined;
-    const industryCode = rawIndustry && Object.hasOwn(GEO_INDUSTRY_LABELS, rawIndustry) ? rawIndustry : undefined;
+    const rawSub = typeof q.subIndustry === 'string' && q.subIndustry.trim() ? q.subIndustry.trim() : undefined;
+
+    let industryCode: TenantIndustry | undefined;
+    let subIndustryCode: string | undefined;
+    if (rawIndustry) {
+      if ((TENANT_INDUSTRIES as readonly string[]).includes(rawIndustry)) {
+        industryCode = rawIndustry as TenantIndustry;
+        if (rawSub && isValidSubIndustry(industryCode, rawSub)) {
+          subIndustryCode = rawSub;
+        }
+      } else {
+        const norm = normalizeLegacyGeoIndustryCode(rawIndustry);
+        industryCode = norm.industry;
+        subIndustryCode = norm.subIndustry ?? undefined;
+      }
+    }
+
     const parsedPage = Number.parseInt(q.page ?? '1', 10);
     const page = Number.isFinite(parsedPage) ? Math.min(100, Math.max(1, parsedPage)) : 1;
     const limit = 50;
@@ -82,18 +105,26 @@ export function buildGeoPublicSsrApp(deps: BuildGeoPublicSsrAppDeps): FastifyIns
     // 防止随机查询参数放大 Redis 内存：仅对无自由文本 city 筛选且 page <= 5 的规范组合启用 Redis 缓存
     const cacheable = !city && page <= 5;
     const ver = cacheable ? await readIndexVersion() : '0';
-    const cacheKey = cacheable ? RedisKeys.geoDirectoryCache(ver, `${industryCode ?? 'all'}:${page}`) : null;
+    const cacheKey = cacheable
+      ? RedisKeys.geoDirectoryCache(ver, `${industryCode ?? 'all'}:${subIndustryCode ?? 'all'}:${page}`)
+      : null;
     if (cacheKey) {
       const cached = await deps.redis.get(cacheKey);
       if (cached) return reply.type('text/html; charset=utf-8').send(cached);
     }
 
     const rows = await withPlatformAdminTransaction(deps.db, (ptx) =>
-      geoPublicRepository.listIndexableAnchorPagesPlatform(ptx, { city, industryCode, limit: limit + 1, offset }),
+      geoPublicRepository.listIndexableAnchorPagesPlatform(ptx, {
+        city,
+        industryCode,
+        subIndustryCode,
+        limit: limit + 1,
+        offset,
+      }),
     );
     const html = renderPublicDirectoryHtml(
       deps.publicBaseUrl,
-      rows.slice(0,limit).map((r) => {
+      rows.slice(0, limit).map((r) => {
         const snap = r.publishedSnapshotJson ?? {};
         const displayName =
           (typeof snap.storeName === 'string' && snap.storeName.trim()) ||
@@ -104,10 +135,12 @@ export function buildGeoPublicSsrApp(deps: BuildGeoPublicSsrAppDeps): FastifyIns
           storeSlug: r.storeSlug,
           city: r.city,
           industryCode: r.industryCode,
-          displayName, coverUrl: snap.coverUrl,
+          subIndustryCode: r.subIndustryCode,
+          displayName,
+          coverUrl: snap.coverUrl,
         };
       }),
-      { city, industryCode, page, more: rows.length > limit },
+      { city, industryCode, subIndustryCode, page, more: rows.length > limit },
     );
     if (cacheKey) {
       await deps.redis.set(cacheKey, html, 'EX', SSR_CACHE_TTL_SEC);
@@ -163,7 +196,10 @@ export function buildGeoPublicSsrApp(deps: BuildGeoPublicSsrAppDeps): FastifyIns
     });
 
     if (lookup.kind === 'NOT_FOUND') {
-      return reply.code(404).header('X-Robots-Tag', 'noindex, nofollow').type('text/html; charset=utf-8').send('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>找不到这个页面</title><h1>找不到这个页面</h1><a href="/directory">浏览商家名录</a></html>');
+      return reply.code(404)
+        .header('X-Robots-Tag', 'noindex, nofollow')
+        .type(asLlmsTxt ? 'text/plain; charset=utf-8' : 'text/html; charset=utf-8')
+        .send(asLlmsTxt ? 'Not found.' : MISSING_HTML);
     }
     if (lookup.kind === 'REDIRECT') {
       const baseLoc = buildPublicAnchorUrl(
@@ -219,6 +255,8 @@ export function buildGeoPublicSsrApp(deps: BuildGeoPublicSsrAppDeps): FastifyIns
           tenantSlug: page.tenantSlug,
           storeSlug: page.storeSlug,
           templateCode: page.templateCode as GeoTemplateCode,
+          industryCode: page.industryCode,
+          subIndustryCode: page.subIndustryCode,
           robotsMeta,
           isTrialPreview: page.indexState === 'PREVIEW_NOINDEX',
           snapshot,

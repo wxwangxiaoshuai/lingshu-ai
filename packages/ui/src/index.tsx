@@ -527,4 +527,5 @@ export { DesktopExecutionCard, type DesktopExecutionCardRenderProps } from './ai
 export { GeoDiagnosisCard, type GeoDiagnosisCardComponentProps } from './ai/geo-diagnosis-card.js';
 export { GeoAnchorSyncCard, type GeoAnchorSyncCardComponentProps } from './ai/geo-anchor-sync-card.js';
 export { GeoPublishApprovalCard, type GeoPublishApprovalCardComponentProps } from './ai/geo-publish-approval-card.js';
+export { GeoMultiSyndicateCard, GeoVariantUpdates } from './ai/geo-multi-syndicate-card.js';
 export * from './desktop-console.js';

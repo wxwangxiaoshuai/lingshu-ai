@@ -1,4 +1,5 @@
 import type {
+  ComplianceChannel,
   ComplianceCheckRequest,
   ComplianceCheckResult,
   ComplianceDecision,
@@ -23,6 +24,7 @@ import {
   scanWithDfa,
 } from './domain/dfa-engine.js';
 import { isEligibleWordLevelCandidate } from './domain/evolution.js';
+import { scanAntiDiversionHits } from './domain/anti-diversion.js';
 import { checkAiDisclosure, checkReachSchedule } from './domain/policy-checks.js';
 import type {
   ComplianceAuditSinkPort,
@@ -80,13 +82,17 @@ function flattenRequestFields(
 
 function scanSingleField(
   snapshot: CompiledComplianceSnapshot,
+  channel: ComplianceChannel,
   fieldPath: string,
   text: string,
 ): ComplianceFieldCheckResult {
-  const hits = scanWithDfa(snapshot.dfa, text, {
+  const dfaHits = scanWithDfa(snapshot.dfa, text, {
     activeWhitelist: snapshot.activeWhitelist,
     evolvedReplacements: snapshot.evolvedReplacements,
   });
+  // 933：小红书/抖音强反导流双路扫描内聚于统一扫描管线，覆盖 checkFields 与 rewriteFields 二次复检
+  const antiDiversionHits = scanAntiDiversionHits(channel, text);
+  const hits = antiDiversionHits.length > 0 ? [...dfaHits, ...antiDiversionHits] : dfaHits;
   let blockCount = 0;
   let warnCount = 0;
   for (const h of hits) {
@@ -107,6 +113,7 @@ export function createComplianceGuardService(
   async function rewriteSingleText(
     ctx: TenantContext,
     snapshot: CompiledComplianceSnapshot,
+    channel: ComplianceChannel,
     fieldPath: string,
     original: string,
     hits: readonly ComplianceHit[],
@@ -125,7 +132,7 @@ export function createComplianceGuardService(
     // Tier 1：静态替换优先（租户 ACTIVE 进化词 > 平台 ACTIVE 进化词 > 词条默认建议词）
     if (mode === 'auto' && allHaveStatic) {
       const staticOut = applyStaticReplacementsReverse(original, nonOverlapping, (h) => h.suggestedReplacement);
-      const recheck = scanSingleField(snapshot, fieldPath, staticOut.text);
+      const recheck = scanSingleField(snapshot, channel, fieldPath, staticOut.text);
       if (recheck.blockCount === 0) {
         return {
           text: staticOut.text,
@@ -143,9 +150,9 @@ export function createComplianceGuardService(
       }
     }
 
-    // Tier 2：调用 ComplianceRewritePort 并强制二次 DFA 复检（最多重试 1 次）
+    // Tier 2：调用 ComplianceRewritePort 并强制二次 DFA + 反导流复检（最多重试 1 次）
     let candidate = await rewritePort.rewrite({ ctx, fieldPath, text: original, hits: nonOverlapping, mode });
-    let recheck = scanSingleField(snapshot, fieldPath, candidate.rewrittenText);
+    let recheck = scanSingleField(snapshot, channel, fieldPath, candidate.rewrittenText);
     if (recheck.blockCount > 0) {
       candidate = await rewritePort.rewrite({
         ctx,
@@ -154,7 +161,7 @@ export function createComplianceGuardService(
         hits: mergeNonOverlappingHits(recheck.hits),
         mode,
       });
-      recheck = scanSingleField(snapshot, fieldPath, candidate.rewrittenText);
+      recheck = scanSingleField(snapshot, channel, fieldPath, candidate.rewrittenText);
     }
 
     const provider: ComplianceRewriteProvider = allHaveStatic && mode === 'auto' ? 'hybrid' : 'llm';
@@ -180,14 +187,15 @@ export function createComplianceGuardService(
 
   return {
     async checkFields(ctx, input) {
+      const channel = input.channel ?? 'GENERAL';
       const snapshot = await deps.snapshotCache.getSnapshot({
         tenantId: ctx.tenantId,
         industry: input.industry,
-        channel: input.channel ?? 'GENERAL',
+        channel,
       });
 
       const entries = flattenRequestFields(input.text, input.fields);
-      const fieldResults = entries.map((e) => scanSingleField(snapshot, e.fieldPath, e.value));
+      const fieldResults = entries.map((e) => scanSingleField(snapshot, channel, e.fieldPath, e.value));
 
       let blockCount = 0;
       let warnCount = 0;
@@ -268,10 +276,11 @@ export function createComplianceGuardService(
     },
 
     async rewriteFields(ctx, input) {
+      const channel = input.channel ?? 'GENERAL';
       const snapshot = await deps.snapshotCache.getSnapshot({
         tenantId: ctx.tenantId,
         industry: input.industry,
-        channel: input.channel ?? 'GENERAL',
+        channel,
       });
 
       const entries = flattenRequestFields(input.text, input.fields);
@@ -287,7 +296,7 @@ export function createComplianceGuardService(
         : undefined;
 
       for (const entry of entries) {
-        const initial = scanSingleField(snapshot, entry.fieldPath, entry.value);
+        const initial = scanSingleField(snapshot, channel, entry.fieldPath, entry.value);
         const isTargeted = !targetSet || targetSet.has(entry.fieldPath) || (entry.parentKey && targetSet.has(entry.parentKey));
         const rewriteMode = input.mode ?? 'auto';
         // 自动改写只处理命中的敏感词；全文润色即使没有命中也要调用模型，否则按钮看起来没有反应
@@ -297,7 +306,7 @@ export function createComplianceGuardService(
           continue;
         }
 
-        const out = await rewriteSingleText(ctx, snapshot, entry.fieldPath, entry.value, initial.hits, rewriteMode);
+        const out = await rewriteSingleText(ctx, snapshot, channel, entry.fieldPath, entry.value, initial.hits, rewriteMode);
         providers.add(out.provider);
         changes.push(...out.changes);
         remainingFields.push(out.recheck);

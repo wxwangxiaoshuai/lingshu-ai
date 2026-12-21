@@ -202,8 +202,16 @@ async function settlePartialOrReleaseOnFailure(
     ledgerId,
     chargedPoints,
     computedPoints,
-    parentBizKey: input.isAggregated ? input.billingContext!.parentBizKey : null,
-    parentHoldId: input.isAggregated ? input.billingContext!.parentHoldId : null,
+    parentBizKey:
+      input.isAggregated && input.billingContext?.mode === 'AGGREGATE_TO_PARENT'
+        ? input.billingContext.parentBizKey
+        : input.billingContext?.mode === 'PLATFORM_WAIVED'
+          ? input.billingContext.reason
+          : null,
+    parentHoldId:
+      input.isAggregated && input.billingContext?.mode === 'AGGREGATE_TO_PARENT'
+        ? input.billingContext.parentHoldId
+        : null,
     costCnyMicros,
     costUnpriced,
     redactedRequestBody: redactPayload(input.redactedRequestSummary),

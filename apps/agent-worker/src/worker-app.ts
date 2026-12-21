@@ -600,12 +600,14 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     logger,
   });
   const geoAnchorService = createGeoAnchorService({
+    profileReader: geoProfileReader,
     db: dbHandle.db,
     subscriptionReader: geoSubscriptionReader,
     complianceCheck: geoComplianceCheck,
     publicCache: geoPublicCache,
   });
   const geoSyndicateService = createGeoSyndicateService({
+    profileReader: geoProfileReader,
     db: dbHandle.db,
     subscriptionReader: geoSubscriptionReader,
     complianceCheck: geoComplianceCheck,

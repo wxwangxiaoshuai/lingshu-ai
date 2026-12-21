@@ -1,20 +1,25 @@
 import {
   AppError,
-  GEO_INDUSTRY_LABELS,
   ASYNC_WORKLOAD_JOB_NAMES,
   buildFreshDeliveryId,
   COMPLIANCE_LIMITS,
   IdFactory,
   JOB_QUEUES,
   RedisKeys,
+  TENANT_INDUSTRY_LABELS,
+  type ComplianceChannel,
   type ComplianceWordId,
   type DesktopDeviceId,
+  type DesktopPlatform,
   type DesktopProbeEngine,
   type DesktopSlotId,
+  type GeoSyndicateChannel,
   type Logger,
   type StoreId,
   type TenantContext,
   type TenantId,
+  type TenantIndustry,
+  type TenantSubIndustry,
   type UserId,
 } from '@lingshu/shared';
 import {
@@ -37,7 +42,8 @@ import type { CreditQueryPort } from '../credit/credit-query.port.js';
 import type {
   GeoBusinessProfileReaderPort,
   GeoComplianceCheckPort,
-  GeoCreditPrecheckPort, GeoCreditDeductPort,
+  GeoCreditDeductPort,
+  GeoCreditPrecheckPort,
   GeoDesktopDispatchPort,
   GeoJobEnqueuePort,
 } from './ports.js';
@@ -48,22 +54,41 @@ const PROBE_ENGINE_ACTION_MAP: Readonly<Record<DesktopProbeEngine, string>> = {
   YUANBAO: 'geo.probe.yuanbao',
 };
 
-const SYNDICATE_CHANNEL_ACTION_MAP: Readonly<Record<'ZHIHU' | 'BAIJIAHAO' | 'WECHAT_MP', string>> = {
+const SYNDICATE_CHANNEL_ACTION_MAP: Readonly<Record<Exclude<GeoSyndicateChannel, 'MANUAL_PACK'>, string>> = {
   ZHIHU: 'zhihu.article',
   BAIJIAHAO: 'baijiahao.article',
   WECHAT_MP: 'wechat_mp.article',
+  TOUTIAO: 'toutiao.article',
+  XIAOHONGSHU: 'xiaohongshu.note',
+  SOHU: 'sohu.article',
+  DOUYIN_IMAGETEXT: 'douyin.imagetext',
 };
 
-const SYNDICATE_CHANNEL_PLATFORM_MAP: Readonly<Record<'ZHIHU' | 'BAIJIAHAO' | 'WECHAT_MP', string>> = {
-  ZHIHU: 'ZHIHU',
-  BAIJIAHAO: 'BAIJIAHAO',
-  WECHAT_MP: 'WECHAT_MP',
+const SYNDICATE_CHANNEL_PLATFORM_MAP: Readonly<Record<Exclude<GeoSyndicateChannel, 'MANUAL_PACK'>, DesktopPlatform>> = {
+  ZHIHU: 'zhihu',
+  BAIJIAHAO: 'baijiahao',
+  WECHAT_MP: 'wechat_mp',
+  TOUTIAO: 'toutiao',
+  XIAOHONGSHU: 'xiaohongshu',
+  SOHU: 'sohu',
+  DOUYIN_IMAGETEXT: 'douyin',
 };
 
-/** 将 980 ComplianceGuardService 适配为 GEO 合规检查端口 */
+const BACKFILL_CHANNEL_ACTION_MAP: Readonly<Record<'XIAOHONGSHU' | 'DOUYIN_IMAGETEXT', string>> = {
+  XIAOHONGSHU: 'xiaohongshu.backfill_url',
+  DOUYIN_IMAGETEXT: 'douyin.backfill_url',
+};
+
+function mapGeoChannelToComplianceChannel(channel?: GeoSyndicateChannel): ComplianceChannel {
+  if (channel === 'XIAOHONGSHU') return 'XIAOHONGSHU';
+  if (channel === 'DOUYIN_IMAGETEXT') return 'DOUYIN';
+  return 'GENERAL';
+}
+
+/** 将 980 ComplianceGuardService 适配为 GEO 合规检查端口（933 透传 industry 与 channel 激活反导流硬闸门） */
 export function createGeoComplianceAdapter(guardService: ComplianceGuardService): GeoComplianceCheckPort {
   return {
-    async checkFields(ctx, fields) {
+    async checkFields(ctx, fields, options) {
       const nonEmptyFields: Record<string, string> = {};
       for (const [k, v] of Object.entries(fields)) {
         if (typeof v === 'string' && v.trim().length > 0) nonEmptyFields[k] = v;
@@ -72,16 +97,21 @@ export function createGeoComplianceAdapter(guardService: ComplianceGuardService)
         return { passed: true, blockCount: 0, reasons: [] };
       }
       const res = await guardService.checkFields(ctx, {
-        channel: 'GENERAL',
+        channel: mapGeoChannelToComplianceChannel(options?.channel),
+        industry: options?.industry,
         scene: 'public_publish',
         fields: nonEmptyFields,
       });
       const reasons: string[] = [];
-      if(res.aiDisclosureCheck?.reason) reasons.push(res.aiDisclosureCheck.reason);
+      if (res.aiDisclosureCheck?.reason) reasons.push(res.aiDisclosureCheck.reason);
       for (const f of res.fields) {
         for (const h of f.hits) {
           if (h.severity === 'BLOCK') {
-            reasons.push(`字段 ${f.fieldPath} 命中违禁词「${h.word}」`);
+            reasons.push(
+              h.category === 'ANTI_DIVERSION'
+                ? `字段 ${f.fieldPath} 触发平台反导流拦截「${h.matchedText}」`
+                : `字段 ${f.fieldPath} 命中违禁词「${h.word}」`,
+            );
           }
         }
       }
@@ -148,22 +178,63 @@ export function createPgGeoComplianceCheckPort(deps: {
   return createGeoComplianceAdapter(guardService);
 }
 
-/** 将 CreditQueryPort 适配为 GEO 最前置只读积分预检端口 */
-export function createGeoCreditDeductAdapter(service:Pick<import('../credit/credit.service.js').CreditService,'consumeDirect'>):GeoCreditDeductPort{
- return {async chargeCloudProbePoints(ctx,input){
- await service.consumeDirect(ctx,{points:input.points,meterKey:'geo.probe',idempotencyKey:input.idempotencyKey,
- costCnyMicros:15000*input.keywordCount,storeId:ctx.storeId,actorId:ctx.userId,meta:{keywordCount:input.keywordCount}})
- }}
+/** 云端快检真实扣费适配器 */
+export function createGeoCreditDeductAdapter(
+  service: Pick<import('../credit/credit.service.js').CreditService, 'consumeDirect'>,
+): GeoCreditDeductPort {
+  return {
+    async chargeCloudProbePoints(ctx, input) {
+      await service.consumeDirect(ctx, {
+        points: input.points,
+        meterKey: 'geo.probe',
+        idempotencyKey: input.idempotencyKey,
+        costCnyMicros: 15000 * input.keywordCount,
+        storeId: ctx.storeId,
+        actorId: ctx.userId,
+        meta: { keywordCount: input.keywordCount },
+      });
+    },
+  };
 }
+
+/** 将 CreditQueryPort 适配为 GEO 最前置只读积分预检端口（同时校验账户 FROZEN 与退款暂停桶） */
 export function createGeoCreditPrecheckAdapter(creditQueryPort: CreditQueryPort): GeoCreditPrecheckPort {
   return {
-    async assertSufficientPoints(tenantId, requiredPoints) {
+    async assertSufficientPoints(tenantIdOrCtx, requiredPoints) {
       if (requiredPoints <= 0) return;
-      const summary = await creditQueryPort.getAccountSummaryByTenantId(tenantId);
+      if (typeof tenantIdOrCtx !== 'string') {
+        const spendable = await creditQueryPort.getSpendableSummary(tenantIdOrCtx);
+        if (spendable.status === 'FROZEN') {
+          throw AppError.of({
+            code: 'CREDIT_ACCOUNT_FROZEN',
+            httpStatus: 403,
+            message: '当前积分账户已冻结，暂不可消耗积分',
+          });
+        }
+        if (spendable.spendableNetAvailablePoints < requiredPoints) {
+          throw new AppError({
+            code: 'BILLING_INSUFFICIENT_CREDITS',
+            httpStatus: 402,
+            action: 'TOPUP_CREDITS',
+            message: `可用能量点不足（本次预计需 ${requiredPoints} 点，当前可用 ${spendable.spendableNetAvailablePoints} 点）`,
+            meta: { requiredPoints, availablePoints: spendable.spendableNetAvailablePoints },
+          });
+        }
+        return;
+      }
+      const summary = await creditQueryPort.getAccountSummaryByTenantId(tenantIdOrCtx);
+      if (summary.status === 'FROZEN') {
+        throw AppError.of({
+          code: 'CREDIT_ACCOUNT_FROZEN',
+          httpStatus: 403,
+          message: '当前积分账户已冻结，暂不可消耗积分',
+        });
+      }
       if (summary.signedNetAvailablePoints < requiredPoints) {
         throw new AppError({
           code: 'BILLING_INSUFFICIENT_CREDITS',
           httpStatus: 402,
+          action: 'TOPUP_CREDITS',
           message: `可用能量点不足（需要 ${requiredPoints} 点，当前可用 ${summary.signedNetAvailablePoints} 点）`,
           meta: { requiredPoints, availablePoints: summary.signedNetAvailablePoints },
         });
@@ -172,7 +243,7 @@ export function createGeoCreditPrecheckAdapter(creditQueryPort: CreditQueryPort)
   };
 }
 
-/** 将 BullMQ JobQueuePort 适配为 GEO 异步结算入队端口 */
+/** 将 BullMQ JobQueuePort 适配为 GEO 异步结算、错峰排队与二次回查入队端口 */
 export function createGeoJobEnqueueAdapter(
   queuePort: import('@lingshu/shared').JobQueuePort,
 ): GeoJobEnqueuePort {
@@ -193,6 +264,49 @@ export function createGeoJobEnqueueAdapter(
         },
       );
     },
+
+    async enqueueDelayedSyndicateDispatch(payload) {
+      await queuePort.enqueue(
+        JOB_QUEUES.ASYNC_WORKLOAD,
+        ASYNC_WORKLOAD_JOB_NAMES.GEO_SYNDICATE_DELAYED_DISPATCH,
+        {
+          tenantId: payload.tenantId,
+          traceId: IdFactory.trace(),
+          idempotencyKey: payload.idempotencyKey,
+          deliveryId: buildFreshDeliveryId(),
+          triggerSource: 'event',
+          payload: {
+            tenantId: payload.tenantId,
+            contentId: payload.contentId,
+            scheduleNonce: payload.scheduleNonce,
+            actorUserId: payload.actorUserId,
+            actorRole: payload.actorRole,
+            actorStoreId: payload.actorStoreId ?? null,
+          },
+        },
+        { delayMs: Math.max(0, payload.delayMs) },
+      );
+    },
+
+    async enqueueBackfillUrl(payload) {
+      await queuePort.enqueue(
+        JOB_QUEUES.ASYNC_WORKLOAD,
+        ASYNC_WORKLOAD_JOB_NAMES.GEO_SYNDICATE_BACKFILL_URL,
+        {
+          tenantId: payload.tenantId,
+          traceId: IdFactory.trace(),
+          idempotencyKey: payload.idempotencyKey,
+          deliveryId: buildFreshDeliveryId(),
+          triggerSource: 'event',
+          payload: {
+            tenantId: payload.tenantId,
+            contentId: payload.contentId,
+            attempt: payload.attempt,
+          },
+        },
+        { delayMs: Math.max(0, payload.delayMs) },
+      );
+    },
   };
 }
 
@@ -210,16 +324,22 @@ export interface GeoDesktopHandsGatewayLike {
   ): Promise<{ readonly accepted: boolean; readonly errorCode?: string; readonly errorMessage?: string }>;
 }
 
-/** 将 935 DesktopHandsGateway 适配为 GEO 桌面端真探针与寄生发布派发端口 */
+/** 将 935 DesktopHandsGateway 适配为 GEO 桌面端真探针、7 渠道寄生发布与二次回查派发端口 */
 export function createGeoDesktopDispatchAdapter(deps: {
   readonly db: LingShuDb;
   readonly redis: { get(key: string): Promise<string | null> };
   readonly handsGateway: GeoDesktopHandsGatewayLike;
 }): GeoDesktopDispatchPort {
-  async function pickOnlineDeviceAndSlot(
+  async function findDeviceAndSlot(
     tenantId: TenantId,
-    platform?: string,
-  ): Promise<{ readonly deviceId: DesktopDeviceId; readonly slotId?: DesktopSlotId; readonly ownerUserId: UserId }> {
+    platform?: DesktopPlatform,
+    preferredSlotId?: DesktopSlotId | null,
+  ): Promise<{
+    readonly deviceId: DesktopDeviceId;
+    readonly slotId?: DesktopSlotId;
+    readonly online: boolean;
+    readonly ownerUserId: UserId;
+  } | null> {
     const { devices, slots } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
       const [d, s] = await Promise.all([
         desktopRepository.listDevices(tx, tenantId, { includeRevoked: false }),
@@ -229,19 +349,36 @@ export function createGeoDesktopDispatchAdapter(deps: {
     });
 
     if (platform) {
-      const readySlots = slots.filter((s) => s.health === 'READY');
-      for (const slot of readySlots) {
-        const raw = await deps.redis.get(RedisKeys.desktopOnline(tenantId, slot.deviceId));
-        if (raw) {
-          const dev = devices.find((d) => d.id === slot.deviceId);
+      const matchedSlots = preferredSlotId
+        ? slots.filter((s) => s.id === preferredSlotId)
+        : slots.filter((s) => s.health === 'READY');
+      for (const slot of matchedSlots) {
+        const dev = devices.find((d) => d.id === slot.deviceId && !d.paused);
+        if (!dev) continue;
+        const online = Boolean(await deps.redis.get(RedisKeys.desktopOnline(tenantId, slot.deviceId)));
+        if (online) {
           return {
             deviceId: slot.deviceId as DesktopDeviceId,
             slotId: slot.id as DesktopSlotId,
-            ownerUserId: (dev?.boundByUserId ?? 'usr_system') as UserId,
+            online: true,
+            ownerUserId: dev.boundByUserId as UserId,
           };
         }
       }
-      throw AppError.desktopOffline(`未找到在线且登录就绪的 ${platform} 桌面端账号槽位`);
+      // 离线候选（用于 allowOfflineQueue=true 时落盘 24h 待领队列）
+      const fallbackSlot = matchedSlots[0];
+      if (fallbackSlot) {
+        const dev = devices.find((d) => d.id === fallbackSlot.deviceId);
+        if (dev) {
+          return {
+            deviceId: fallbackSlot.deviceId as DesktopDeviceId,
+            slotId: fallbackSlot.id as DesktopSlotId,
+            online: false,
+            ownerUserId: dev.boundByUserId as UserId,
+          };
+        }
+      }
+      return null;
     }
 
     for (const dev of devices) {
@@ -250,28 +387,33 @@ export function createGeoDesktopDispatchAdapter(deps: {
       if (raw) {
         return {
           deviceId: dev.id as DesktopDeviceId,
+          online: true,
           ownerUserId: dev.boundByUserId as UserId,
         };
       }
     }
-    throw AppError.desktopOffline('当前无在线桌面端设备，请先打开灵枢桌面端客户端');
+    return null;
   }
 
-  function buildSystemTenantCtx(tenantId: TenantId, userId: UserId): TenantContext {
+  function resolveDispatchCtx(tenantIdOrCtx: TenantId | TenantContext, fallbackUserId: UserId): TenantContext {
+    if (typeof tenantIdOrCtx !== 'string') return tenantIdOrCtx;
     return {
-      tenantId,
-      userId,
-      role: 'tenant_owner',
+      tenantId: tenantIdOrCtx,
+      userId: fallbackUserId,
+      role: 'store_manager',
       traceId: IdFactory.trace(),
     };
   }
 
   return {
     async dispatchProbeExecution(tenantId, input) {
-      const target = await pickOnlineDeviceAndSlot(tenantId);
+      const target = await findDeviceAndSlot(tenantId);
+      if (!target || !target.online) {
+        throw AppError.desktopOffline('当前无在线桌面端设备，请先打开灵枢桌面端客户端');
+      }
       const executionId = IdFactory.agentLedgerEntry();
       const actionCode = PROBE_ENGINE_ACTION_MAP[input.engine];
-      const ack = await deps.handsGateway.sendDispatch(buildSystemTenantCtx(tenantId, target.ownerUserId), {
+      const ack = await deps.handsGateway.sendDispatch(resolveDispatchCtx(tenantId, target.ownerUserId), {
         executionId,
         turnId: '',
         idempotencyKey: input.idempotencyKey,
@@ -297,27 +439,74 @@ export function createGeoDesktopDispatchAdapter(deps: {
       return { executionId, queuedOffline: false };
     },
 
-    async dispatchSyndicatePublish(tenantId, input) {
+    async dispatchSyndicatePublish(tenantIdOrCtx, input) {
+      const tenantId = typeof tenantIdOrCtx === 'string' ? tenantIdOrCtx : tenantIdOrCtx.tenantId;
       const platform = SYNDICATE_CHANNEL_PLATFORM_MAP[input.channel];
-      const target = await pickOnlineDeviceAndSlot(tenantId, platform);
+      const target = await findDeviceAndSlot(tenantId, platform, input.targetSlotId);
+      if (!target) {
+        throw AppError.desktopOffline(`未找到已绑定的 ${platform} 桌面端账号槽位`);
+      }
+
       const executionId = input.executionId;
       const actionCode = SYNDICATE_CHANNEL_ACTION_MAP[input.channel];
-      const ack = await deps.handsGateway.sendDispatch(buildSystemTenantCtx(tenantId, target.ownerUserId), {
+      const mode: 'PUBLISH' | 'DRAFT' =
+        input.publishMode === 'AUTO_DRAFT' || input.publishMode === 'WECHAT_DRAFT_ONLY'
+          ? 'DRAFT'
+          : 'PUBLISH';
+      const args: Record<string, unknown> = {
+        deviceId: target.deviceId,
+        slotId: target.slotId,
+        actionCode,
+        taskTitle: `GEO 分发 · ${input.channel} · ${input.title.slice(0, 24)}`,
+        contentId: input.contentId,
+        publishMode: input.publishMode,
+        mode,
+        title: input.title,
+        bodyMarkdown: input.bodyMarkdown,
+        ...(input.tags ? { tags: [...input.tags] } : {}),
+        ...(input.mediaFileIds ? { mediaFileIds: [...input.mediaFileIds] } : {}),
+      };
+
+      if (!target.online) {
+        if (!input.allowOfflineQueue) {
+          throw AppError.desktopOffline(`目标 ${platform} 桌面端设备当前离线，可勾选离线待领队列自动执行`);
+        }
+        const ctx = resolveDispatchCtx(tenantIdOrCtx, target.ownerUserId);
+        const execId = IdFactory.desktopExecution();
+        const expiresAt = new Date(Date.now() + 24 * 3600_000);
+        await withTenantTransaction(deps.db, tenantId, (tx) =>
+          desktopRepository.enqueueOfflineExecution(tx, tenantId, {
+            id: execId,
+            deviceId: target.deviceId,
+            idempotencyKey: input.idempotencyKey,
+            maxQueuePerDevice: 50,
+            queuedExpiresAt: expiresAt,
+            payload: {
+              id: execId,
+              ledgerEntryId: executionId,
+              deviceId: target.deviceId,
+              slotId: target.slotId ?? null,
+              storeId: ctx.storeId ?? null,
+              actionCode,
+              dispatchMode: 'OFFLINE_QUEUE',
+              taskTitle: `GEO 分发 · ${input.channel} · ${input.title.slice(0, 24)}`,
+              argsJson: args,
+              status: 'QUEUED_OFFLINE',
+              idempotencyKey: input.idempotencyKey,
+              queuedExpiresAt: expiresAt,
+            },
+          }),
+        );
+        return { executionId, queuedOffline: true, slotId: target.slotId };
+      }
+
+      const ctx = resolveDispatchCtx(tenantIdOrCtx, target.ownerUserId);
+      const ack = await deps.handsGateway.sendDispatch(ctx, {
         executionId,
         turnId: '',
         idempotencyKey: input.idempotencyKey,
         toolName: actionCode,
-        args: {
-          deviceId: target.deviceId,
-          slotId: target.slotId,
-          actionCode,
-          taskTitle: `GEO 分发 · ${input.channel} · ${input.title.slice(0, 24)}`,
-          contentId: input.contentId,
-          publishMode: input.publishMode,
-          mode:input.channel==='ZHIHU'?'PUBLISH':undefined,
-          title: input.title,
-          bodyMarkdown: input.bodyMarkdown,
-        },
+        args,
         timeoutMs: 15 * 60_000,
       });
       if (!ack.accepted) {
@@ -328,12 +517,43 @@ export function createGeoDesktopDispatchAdapter(deps: {
           retryable: true,
         });
       }
-      return { executionId, queuedOffline: false };
+      return { executionId, queuedOffline: false, slotId: target.slotId };
+    },
+
+    async dispatchBackfillUrl(ctx, input) {
+      const platform = SYNDICATE_CHANNEL_PLATFORM_MAP[input.channel];
+      const target = await findDeviceAndSlot(ctx.tenantId, platform, input.targetSlotId);
+      // 二次回查严格禁用离线队列：离线直接静默返回，由调用方推进下一档重试
+      if (!target || !target.online) {
+        return { executionId: input.executionId, dispatched: false, reason: 'DESKTOP_OFFLINE' };
+      }
+      const actionCode = BACKFILL_CHANNEL_ACTION_MAP[input.channel];
+      const ack = await deps.handsGateway.sendDispatch(ctx, {
+        executionId: input.executionId,
+        turnId: '',
+        idempotencyKey: input.idempotencyKey,
+        toolName: actionCode,
+        args: {
+          deviceId: target.deviceId,
+          slotId: target.slotId,
+          actionCode,
+          taskTitle: `GEO 直链回查 · ${input.channel} · 第 ${input.backfillAttempt} 轮`,
+          contentId: input.contentId,
+          expectedTitle: input.expectedTitle,
+          backfillAttempt: input.backfillAttempt,
+        },
+        timeoutMs: 5 * 60_000,
+      });
+      return {
+        executionId: input.executionId,
+        dispatched: ack.accepted,
+        reason: ack.accepted ? undefined : (ack.errorCode ?? 'DESKTOP_REJECTED'),
+      };
     },
   };
 }
 
-/** 读取 947 租户与门店档案作为 GEO 首诊与 POI 体检的真实事实源 */
+/** 读取 947 租户与门店档案作为 GEO 首诊、一稿多态与 POI 体检的真实事实源 */
 export function createGeoBusinessProfileReader(db: LingShuDb): GeoBusinessProfileReaderPort {
   return {
     async readStoreProfile(tenantId: TenantId, storeId?: StoreId | null) {
@@ -346,13 +566,16 @@ export function createGeoBusinessProfileReader(db: LingShuDb): GeoBusinessProfil
           ? stores.find((s) => s.id === storeId && !s.deletedAt)
           : stores.find((s) => !s.deletedAt);
         if (!tenant && !targetStore) return null;
+        const industry = (tenant?.industry ?? 'general') as TenantIndustry;
         return {
           storeId: (targetStore?.id as StoreId | undefined) ?? null,
+          brandName: tenant?.name ?? targetStore?.name ?? undefined,
           storeName: targetStore?.name ?? tenant?.name ?? undefined,
-          mainBusiness: tenant?.industry ? GEO_INDUSTRY_LABELS[tenant.industry] ?? tenant.industry : undefined,
+          mainBusiness: TENANT_INDUSTRY_LABELS[industry] ?? industry,
           city: targetStore?.city || undefined,
           address: targetStore?.address || undefined,
-          industryCode: tenant?.industry ?? 'general',
+          industryCode: industry,
+          subIndustryCode: (tenant?.subIndustry as TenantSubIndustry | null | undefined) ?? null,
         };
       });
     },

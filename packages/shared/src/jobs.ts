@@ -82,6 +82,7 @@ export const MAINTENANCE_JOB_NAMES = {
   GEO_LIFECYCLE_SWEEP: 'geo.lifecycle-sweep',
   GEO_SOURCE_GRAPH_REBUILD: 'geo.source-graph-rebuild',
   GEO_CRAWLER_STATS_FLUSH: 'geo.crawler-stats-flush',
+  GEO_SYNDICATE_SCHEDULE_SWEEP: 'geo.syndicate-schedule-sweep',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -94,6 +95,8 @@ export const ASYNC_WORKLOAD_JOB_NAMES = {
   GEO_LIFECYCLE_RECONCILE: 'geo.lifecycle-reconcile',
   GEO_ANCHOR_FRESHNESS_CHECK: 'geo.anchor-freshness-check',
   GEO_DESKTOP_EXEC_SETTLED: 'geo.desktop-exec-settled',
+  GEO_SYNDICATE_DELAYED_DISPATCH: 'geo.syndicate-delayed-dispatch',
+  GEO_SYNDICATE_BACKFILL_URL: 'geo.syndicate-backfill-url',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -130,6 +133,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.GEO_LIFECYCLE_SWEEP,
   MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD,
   MAINTENANCE_JOB_NAMES.GEO_CRAWLER_STATS_FLUSH,
+  MAINTENANCE_JOB_NAMES.GEO_SYNDICATE_SCHEDULE_SWEEP,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -364,6 +368,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '30 3 * * *',
     tz: 'Asia/Shanghai',
     description: '每日按近 30/90 天滑动窗口脱敏重算平台级 GEO 信源权重图谱',
+  },
+  {
+    schedulerId: 'sched_geo_syndicate_schedule_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.GEO_SYNDICATE_SCHEDULE_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '扫描到点漏派的 GEO 错峰排队稿件并补派（防 PG/Redis 非原子双写卡死）',
   },
 ] as const;
 

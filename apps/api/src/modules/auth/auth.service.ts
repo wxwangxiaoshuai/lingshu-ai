@@ -1,10 +1,12 @@
 import { buildDefaultTrialEntitlementsSnapshot } from '@lingshu/billing';
 import {
   AppError,
+  isValidSubIndustry,
   type Logger,
   type SmsScene,
   type StoreId,
   type TenantIndustry,
+  type TenantSubIndustry,
   type TraceId,
 } from '@lingshu/shared';
 import {
@@ -92,10 +94,14 @@ export function createAuthService(deps: {
       companyName: string;
       displayName: string;
       industry: TenantIndustry;
+      subIndustry?: TenantSubIndustry | null;
       traceId: TraceId;
     }): Promise<{ session: SessionRecord; payload: MerchantSessionPayload }> {
       if (!isStrongPassword(input.password)) {
         throw AppError.validation({ password: ['密码需为 8~32 位，且同时包含字母和数字'] });
+      }
+      if (input.subIndustry && !isValidSubIndustry(input.industry, input.subIndustry)) {
+        throw AppError.validation({ subIndustry: ['所选细分赛道不属于当前主行业'] });
       }
       const normalizedCompanyName = input.companyName.trim();
       if (await deps.tenantProvisioning.existsTenantByName(normalizedCompanyName)) {
@@ -118,6 +124,7 @@ export function createAuthService(deps: {
         companyName: normalizedCompanyName,
         displayName: input.displayName,
         industry: input.industry,
+        subIndustry: input.subIndustry ?? null,
         entitlementsSnapshot: buildDefaultTrialEntitlementsSnapshot(),
       });
 

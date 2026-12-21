@@ -36,6 +36,8 @@ describe('a2ui-actions & agent-labels', () => {
       'desktop.cancel_execution',
       'desktop.refresh_verify_media',
       'geo.submit_backlink',
+      'geo.save_variant_edit',
+      'geo.regenerate_infocards',
     ]);
   });
 

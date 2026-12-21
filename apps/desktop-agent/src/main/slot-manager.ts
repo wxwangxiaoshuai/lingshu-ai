@@ -1,5 +1,7 @@
 import {capturePublicationCode} from './publication-media.js';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { BrowserContext, Page } from 'playwright-core';
 import { chromium } from 'playwright-core';
@@ -41,21 +43,30 @@ export interface SlotManagerDeps {
   }) => void;
   readonly onStateChanged?: () => void;
   readonly onSlotHealthDetected?: (slotId: string, health: 'READY' | 'LOGIN_EXPIRED') => void;
+  /** 仅用于无头单测注入浏览器上下文与下载桩，生产环境不传 */
+  readonly launchPageOverride?: (slotId: string) => Promise<{ readonly page: DesktopBrowserPageLike; readonly close: () => Promise<void> }>;
+  readonly downloadTempFileOverride?: (executionId: string, fileId: string, execTempDir: string) => Promise<string>;
 }
 
 const PLATFORM_START_URLS: Record<string, string> = {
   zhihu: 'https://www.zhihu.com/signin',
-  xiaohongshu: 'https://creator.xiaohongshu.com/login',
-  douyin: 'https://creator.douyin.com',
+  baijiahao: 'https://baijiahao.baidu.com/builder/author/register/index',
   wechat_mp: 'https://mp.weixin.qq.com',
+  toutiao: 'https://mp.toutiao.com/auth/page/login',
+  xiaohongshu: 'https://creator.xiaohongshu.com/login',
+  sohu: 'https://mp.sohu.com/mpfe/v3/login',
+  douyin: 'https://creator.douyin.com',
   generic: 'https://example.com',
 };
 
 const PLATFORM_HOME_URLS: Record<string, string> = {
   zhihu: 'https://www.zhihu.com',
-  xiaohongshu: 'https://creator.xiaohongshu.com',
-  douyin: 'https://creator.douyin.com',
+  baijiahao: 'https://baijiahao.baidu.com',
   wechat_mp: 'https://mp.weixin.qq.com',
+  toutiao: 'https://mp.toutiao.com',
+  xiaohongshu: 'https://creator.xiaohongshu.com',
+  sohu: 'https://mp.sohu.com',
+  douyin: 'https://creator.douyin.com',
   generic: 'https://example.com',
 };
 
@@ -111,8 +122,87 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
   const slotLocks = new Map<string, Promise<void>>();
   const loginContexts = new Map<string, BrowserContext>();
   const activeExecutions = new Map<string, ActiveExecutionState>();
-  const publicationCodes=new Map<string,()=>Promise<void>>();
+  const publicationCodes = new Map<string, () => Promise<void>>();
   const takeoverWaiters = new Map<string, (decision: 'RESUMED' | 'ABORTED' | 'TIMEOUT') => void>();
+
+  // 933：本地 24h 幂等去重（初始化同步加载至内存 Map，写入异步落盘，保持 acceptDispatch 同步签名）
+  const inFlightKeys = new Set<string>();
+  const idempotencyCachePath = path.join(deps.profilesRootDir, 'idempotency-cache.json');
+  interface CachedIdempotencyResult {
+    readonly expiresAt: number;
+    readonly result: {
+      readonly status: 'COMPLETED' | 'FAILED';
+      readonly output?: string;
+      readonly errorCode?: string;
+      readonly evidenceRefs?: Record<string, unknown>;
+    };
+  }
+  const idempotencyMap = new Map<string, CachedIdempotencyResult>();
+  try {
+    if (fsSync.existsSync(idempotencyCachePath)) {
+      const raw = JSON.parse(fsSync.readFileSync(idempotencyCachePath, 'utf8')) as Record<string, CachedIdempotencyResult>;
+      const now = Date.now();
+      for (const [k, v] of Object.entries(raw)) {
+        if (v && typeof v.expiresAt === 'number' && v.expiresAt > now) {
+          idempotencyMap.set(k, v);
+        }
+      }
+    }
+  } catch {
+    // 缓存文件损坏时忽略，自动重建
+  }
+
+  function recordCompletedIdempotency(
+    key: string,
+    result: CachedIdempotencyResult['result'],
+    ttlMs = 24 * 3600_000,
+  ): void {
+    const now = Date.now();
+    idempotencyMap.set(key, { expiresAt: now + ttlMs, result });
+    // 清理已过期条目并异步落盘
+    const snapshot: Record<string, CachedIdempotencyResult> = {};
+    for (const [k, v] of idempotencyMap.entries()) {
+      if (v.expiresAt > now) snapshot[k] = v;
+      else idempotencyMap.delete(k);
+    }
+    void fs
+      .mkdir(deps.profilesRootDir, { recursive: true })
+      .then(() => fs.writeFile(idempotencyCachePath, JSON.stringify(snapshot), 'utf8'))
+      .catch(() => {});
+  }
+
+  async function downloadAuthorizedFileToDir(
+    executionId: string,
+    fileId: string,
+    execTempDir: string,
+  ): Promise<string> {
+    if (deps.downloadTempFileOverride) {
+      return deps.downloadTempFileOverride(executionId, fileId, execTempDir);
+    }
+    const authHeader = deps.getAuthHeader();
+    if (!authHeader) throw new Error('DESKTOP_UNAUTHENTICATED');
+    const presignRes = await fetch(
+      `${deps.apiBaseUrl}/api/v1/public/desktop/executions/${encodeURIComponent(executionId)}/files/${encodeURIComponent(fileId)}/presign-download`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+      },
+    );
+    if (!presignRes.ok) throw new Error(`TEMP_FILE_PRESIGN_FAILED_${presignRes.status}`);
+    const body = (await presignRes.json()) as {
+      data?: { downloadUrl?: string; mimeType?: string; originalFileName?: string };
+    };
+    const downloadUrl = body.data?.downloadUrl;
+    if (!downloadUrl) throw new Error('TEMP_FILE_MISSING_DOWNLOAD_URL');
+
+    const fileRes = await fetch(downloadUrl);
+    if (!fileRes.ok) throw new Error(`TEMP_FILE_DOWNLOAD_FAILED_${fileRes.status}`);
+    const arrBuf = await fileRes.arrayBuffer();
+    const safeName = (body.data?.originalFileName ?? `${fileId}.png`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const localPath = path.join(execTempDir, `${fileId.replace(/[^a-zA-Z0-9_-]/g, '_')}_${safeName}`);
+    await fs.writeFile(localPath, Buffer.from(arrBuf));
+    return localPath;
+  }
 
   async function launchSlotContext(slotId: string, headless: boolean): Promise<BrowserContext> {
     const userDataDir = path.join(deps.profilesRootDir, slotId);
@@ -272,9 +362,29 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
       if (!driver) {
         return { accepted: false, errorCode: 'DESKTOP_DRIVER_NOT_FOUND', errorMessage: `未注册动作驱动：${input.actionCode}` };
       }
+
+      // 933：同步本地 24h 幂等重放与在途去重（绝不 throw，保持同步签名）
+      const cached = idempotencyMap.get(input.idempotencyKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        queueMicrotask(() => {
+          deps.onResult({ ...cached.result, executionId: input.executionId });
+        });
+        return { accepted: true };
+      }
+      if (inFlightKeys.has(input.idempotencyKey)) {
+        return {
+          accepted: false,
+          errorCode: 'DESKTOP_EXECUTION_DUPLICATE_IN_FLIGHT',
+          errorMessage: '相同幂等键任务正在执行中',
+        };
+      }
       if (slotLocks.has(input.slotId)) {
         return { accepted: false, errorCode: 'DESKTOP_SLOT_BUSY', errorMessage: '本机该账号槽位正在执行其他任务' };
       }
+
+      inFlightKeys.add(input.idempotencyKey);
+      const safeExecId = input.executionId.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const execTempDir = path.join(os.tmpdir(), `lingshu-exec-${safeExecId}`);
 
       const controller = new AbortController();
       const state: ActiveExecutionState = {
@@ -291,10 +401,20 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
 
       const runPromise = (async () => {
         let context: BrowserContext | undefined;
+        let closeOverride: (() => Promise<void>) | undefined;
         try {
-          context = await launchSlotContext(input.slotId, false);
-          const rawPage = await context.newPage();
-          const page = adaptPlaywrightPage(rawPage);
+          await fs.mkdir(execTempDir, { recursive: true });
+          let page: DesktopBrowserPageLike;
+          let rawPage: Page | undefined;
+          if (deps.launchPageOverride) {
+            const launched = await deps.launchPageOverride(input.slotId);
+            page = launched.page;
+            closeOverride = launched.close;
+          } else {
+            context = await launchSlotContext(input.slotId, false);
+            rawPage = await context.newPage();
+            page = adaptPlaywrightPage(rawPage);
+          }
 
           const out = await driver.execute(
             {
@@ -303,6 +423,7 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
               slotId: input.slotId,
               signal: controller.signal,
               page,
+              downloadTempFile: (fileId) => downloadAuthorizedFileToDir(input.executionId, fileId, execTempDir),
               async reportProgress(stage: 'RUNNING' | 'NEED_HUMAN', stepLabel: string) {
                 state.status = stage;
                 state.stepLabel = stepLabel;
@@ -321,10 +442,10 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
                   slotId: input.slotId.startsWith("dslot_")?input.slotId:undefined,
                 });
                 deps.onStateChanged?.();
-                if(input.actionCode==='wechat_mp.article'&&reason==='CAPTCHA_REQUIRED'&&hint.includes('发布验证')){
+                if(rawPage && input.actionCode==='wechat_mp.article'&&reason==='CAPTCHA_REQUIRED'&&hint.includes('发布验证')){
                   const refresh=async()=>{
                     try{
-                      const media=await capturePublicationCode(rawPage,input.executionId,deps.apiBaseUrl,deps.getAuthHeader());
+                      const media=await capturePublicationCode(rawPage!,input.executionId,deps.apiBaseUrl,deps.getAuthHeader());
                       if(media&&state.status==='NEED_HUMAN'&&publicationCodes.get(input.executionId)===refresh)
                         deps.onProgress({executionId:input.executionId,stage:'NEED_HUMAN',stepLabel:'请管理员扫码确认本次群发',humanVerifyMedia:media,slotId:input.slotId.startsWith("dslot_") ? input.slotId : undefined});
                     }catch{state.humanHint='请在本机浏览器完成管理员验证';}
@@ -357,21 +478,28 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
                 });
               },
               async captureAndUploadEvidence(label: string) {
-                const png = await rawPage.screenshot({ fullPage: true, type: 'png' });
+                const png = await page.screenshot({ fullPage: true, type: 'png' });
                 return uploadEvidence(input.executionId, label, png);
               },
             },
             input.args,
           );
 
-          deps.onResult({
-            executionId: input.executionId,
-            status: 'COMPLETED',
+          const completedResult = {
+            status: 'COMPLETED' as const,
             output: JSON.stringify({ summary: out.summary, data: out.data }),
             evidenceRefs: {
               fileIds: out.evidenceFileIds,
               evidenceFileId: out.evidenceFileIds[0],
             },
+          };
+          // *.backfill_url 回查驱动不写 24h 本地去重缓存（TC-07 边界 C）
+          if (!input.actionCode.endsWith('.backfill_url')) {
+            recordCompletedIdempotency(input.idempotencyKey, completedResult);
+          }
+          deps.onResult({
+            executionId: input.executionId,
+            ...completedResult,
           });
         } catch (err) {
           const msg = err instanceof Error ? err.message : '本机执行异常';
@@ -382,11 +510,15 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
             errorCode: msg.startsWith('DESKTOP_') || msg.startsWith('WEB_PROBE_') ? msg : 'DESKTOP_EXECUTION_FAILED',
           });
         } finally {
+          inFlightKeys.delete(input.idempotencyKey);
           publicationCodes.delete(input.executionId);
           takeoverWaiters.delete(input.executionId);
           activeExecutions.delete(input.executionId);
           slotLocks.delete(input.slotId);
+          if (closeOverride) await closeOverride().catch(() => {});
           if (context) await context.close().catch(() => {});
+          // 顶层 finally 无条件物理清空本任务临时目录，确保零残留（TC-10）
+          await fs.rm(execTempDir, { recursive: true, force: true }).catch(() => {});
           deps.onStateChanged?.();
         }
       })();

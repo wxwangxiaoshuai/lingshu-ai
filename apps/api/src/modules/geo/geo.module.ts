@@ -5,6 +5,7 @@ import {
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
+import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   createGeoAnchorService,
   createGeoBusinessProfileReader,
@@ -12,9 +13,11 @@ import {
   createGeoSyndicateService,
   type GeoCloudSearchPort,
   type GeoComplianceCheckPort,
+  type GeoContentRewriterPort,
   type GeoCreditDeductPort,
   type GeoCreditPrecheckPort,
   type GeoDesktopDispatchPort,
+  type GeoInfoCardServicePort,
   type GeoJobEnqueuePort,
   type GeoPublicCachePort,
   type GeoSubscriptionReaderPort,
@@ -42,6 +45,9 @@ export interface GeoModuleDeps {
   readonly cloudSearch?: GeoCloudSearchPort;
   readonly desktopDispatch?: GeoDesktopDispatchPort;
   readonly jobEnqueue?: GeoJobEnqueuePort;
+  readonly contentRewriter?: GeoContentRewriterPort;
+  readonly infoCardService?: GeoInfoCardServicePort;
+  readonly fileQueryPort?: FileQueryPort;
 }
 
 export interface GeoModule {
@@ -90,6 +96,7 @@ export function createGeoModule(deps: GeoModuleDeps): GeoModule {
     jobEnqueue: deps.jobEnqueue,
   });
   const anchorService = createGeoAnchorService({
+    profileReader,
     db: deps.db,
     subscriptionReader,
     complianceCheck: deps.complianceCheck,
@@ -97,10 +104,16 @@ export function createGeoModule(deps: GeoModuleDeps): GeoModule {
   });
   const syndicateService = createGeoSyndicateService({
     db: deps.db,
+    publicBaseUrl: deps.publicBaseUrl,
     subscriptionReader,
     complianceCheck: deps.complianceCheck,
     creditPrecheck: deps.creditPrecheck,
     desktopDispatch: deps.desktopDispatch,
+    jobEnqueue: deps.jobEnqueue,
+    contentRewriter: deps.contentRewriter,
+    infoCardService: deps.infoCardService,
+    profileReader,
+    fileQueryPort: deps.fileQueryPort,
     leadAttributionQuery: deps.leadAttributionQueryPort,
     leadAttributionRuleSync,
   });

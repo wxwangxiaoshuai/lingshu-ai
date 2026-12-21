@@ -5,6 +5,7 @@ import {
   GeoProbeResultIdSchema,
   GeoSyndicateContentIdSchema,
 } from './ids.js';
+import { HitlApprovalResolvedStateSchema } from './hitl-handoff.js';
 
 /**
  * 无官网 GEO 三明治获客系统（Feature 934）核心枚举、权益与 A2UI 卡片契约（SSOT）
@@ -48,7 +49,7 @@ export const GEO_PROBE_ENGINE_LABELS: Readonly<Record<GeoProbeEngine, string>> =
   CLOUD_OPEN_WEB: '全网云端检索',
 };
 
-/** 935 桌面端 GEO 探针与寄生分发动作码集合（用于全终态出口精确入队 geo.desktop-exec-settled） */
+/** 935 桌面端 GEO 探针与寄生分发动作码集合（含 933 四渠道发布 + 二次回查，均走 935 零积分） */
 export const GEO_DESKTOP_ACTION_CODES = [
   'geo.probe.doubao',
   'geo.probe.deepseek',
@@ -56,6 +57,12 @@ export const GEO_DESKTOP_ACTION_CODES = [
   'zhihu.article',
   'baijiahao.article',
   'wechat_mp.article',
+  'toutiao.article',
+  'xiaohongshu.note',
+  'sohu.article',
+  'douyin.imagetext',
+  'xiaohongshu.backfill_url',
+  'douyin.backfill_url',
 ] as const;
 
 const GEO_DESKTOP_ACTION_CODE_SET = new Set<string>(GEO_DESKTOP_ACTION_CODES);
@@ -75,20 +82,7 @@ export const GEO_CONTENT_FORM_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** 公开名录与信源图谱行业中文标签 */
-export const GEO_INDUSTRY_LABELS: Readonly<Record<string, string>> = {
-  general: '综合服务',
-  dental: '口腔医疗',
-  medical_beauty: '医美护肤',
-  home_decor: '家装设计',
-  education: '教育培训',
-  catering: '餐饮美食',
-  b2b_saas: '企业服务',
-  legal: '法律咨询',
-  finance: '财税金融',
-  auto_service: '汽车服务',
-  pet_service: '宠物服务',
-  fitness: '运动健身',
-};
+export { TENANT_INDUSTRY_LABELS as GEO_INDUSTRY_LABELS } from './enums.js';
 
 export const GEO_PROBE_RESULT_STATUSES = [
   'PENDING',
@@ -155,7 +149,16 @@ export const GEO_COMPLIANCE_STATES = ['PENDING', 'PASS', 'REJECTED'] as const;
 export const GeoComplianceStateSchema = z.enum(GEO_COMPLIANCE_STATES);
 export type GeoComplianceState = z.infer<typeof GeoComplianceStateSchema>;
 
-export const GEO_SYNDICATE_CHANNELS = ['ZHIHU', 'BAIJIAHAO', 'WECHAT_MP', 'MANUAL_PACK'] as const;
+export const GEO_SYNDICATE_CHANNELS = [
+  'ZHIHU',
+  'BAIJIAHAO',
+  'WECHAT_MP',
+  'TOUTIAO',
+  'XIAOHONGSHU',
+  'SOHU',
+  'DOUYIN_IMAGETEXT',
+  'MANUAL_PACK',
+] as const;
 export const GeoSyndicateChannelSchema = z.enum(GEO_SYNDICATE_CHANNELS);
 export type GeoSyndicateChannel = z.infer<typeof GeoSyndicateChannelSchema>;
 
@@ -163,11 +166,39 @@ export const GEO_SYNDICATE_CHANNEL_LABELS: Readonly<Record<GeoSyndicateChannel, 
   ZHIHU: '知乎',
   BAIJIAHAO: '百家号',
   WECHAT_MP: '微信公众号',
+  TOUTIAO: '今日头条',
+  XIAOHONGSHU: '小红书',
+  SOHU: '搜狐号',
+  DOUYIN_IMAGETEXT: '抖音图文',
   MANUAL_PACK: '人工图文包',
 };
 
+/** 单槽位每日安全发布软护栏阈值（按东八区自然日统计） */
+export const GEO_CHANNEL_DAILY_SOFT_LIMITS: Readonly<Record<GeoSyndicateChannel, number>> = {
+  XIAOHONGSHU: 2,
+  DOUYIN_IMAGETEXT: 2,
+  TOUTIAO: 5,
+  SOHU: 5,
+  ZHIHU: 5,
+  BAIJIAHAO: 5,
+  WECHAT_MP: 1,
+  MANUAL_PACK: Number.MAX_SAFE_INTEGER,
+};
+
+/** 寄生分发配图来源 */
+export const GEO_MEDIA_SOURCES = [
+  'NONE',
+  'STORE_PHOTO',
+  'UPLOADED',
+  'INFOCARD_AUTO',
+  'AI_GENERATED',
+] as const;
+export const GeoMediaSourceSchema = z.enum(GEO_MEDIA_SOURCES);
+export type GeoMediaSource = z.infer<typeof GeoMediaSourceSchema>;
+
 export const GEO_SYNDICATE_PUBLISH_MODES = [
   'AUTO_PUBLISH',
+  'AUTO_DRAFT',
   'WECHAT_MASS_SEND',
   'WECHAT_DRAFT_ONLY',
   'MANUAL_COPY_PACK',
@@ -178,6 +209,7 @@ export type GeoSyndicatePublishMode = z.infer<typeof GeoSyndicatePublishModeSche
 export const GEO_SYNDICATE_PUBLISH_STATUSES = [
   'DRAFT',
   'PENDING_APPROVAL',
+  'SCHEDULED',
   'APPROVED',
   'DISPATCHING',
   'PUBLISHED',
@@ -321,6 +353,60 @@ export const GeoPublishApprovalCardPropsSchema = z
   })
   .strict();
 export type GeoPublishApprovalCardProps = z.infer<typeof GeoPublishApprovalCardPropsSchema>;
+
+/** 933 一稿多态审批卡单渠道变体条目 Props Schema */
+export const GeoMultiSyndicateVariantItemSchema = z
+  .object({
+    contentId: GeoSyndicateContentIdSchema,
+    keywordId: GeoKeywordIdSchema,
+    keywordText: z.string().min(1).max(120),
+    channel: GeoSyndicateChannelSchema,
+    channelLabel: z.string().min(1).max(32),
+    title: z.string().min(1).max(160),
+    summaryPreview: z.string().max(400),
+    publishMode: GeoSyndicatePublishModeSchema,
+    complianceState: GeoComplianceStateSchema,
+    complianceReasons: z.array(z.string().max(200)).max(10),
+    mediaSource: GeoMediaSourceSchema,
+    mediaCount: z.number().int().min(0).max(9),
+    coverPreviewUrl: z.string().optional(),
+    slotId: z.string().startsWith('dslot_').nullable(),
+    slotLabel: z.string().max(80).nullable(),
+    slotOnline: z.boolean(),
+    todayPublishedCount: z.number().int().min(0),
+    dailySoftLimit: z.number().int().min(1),
+    overDailyLimit: z.boolean(),
+    expectedUpdatedAt: z.string().datetime(),
+  })
+  .strict();
+export type GeoMultiSyndicateVariantItem = z.infer<typeof GeoMultiSyndicateVariantItemSchema>;
+
+/** A2UI 业务卡 4（933）：服务端强事务一稿多态多渠道审批卡 Props Schema */
+export const GeoMultiSyndicateCardPropsSchema = z
+  .object({
+    approvalId: z.string().min(1),
+    batchGroupId: z.string().min(1),
+    storeName: z.string().min(1).max(80).optional(),
+    recommendationReason: z.string().max(300),
+    effectiveWeightTier: z.enum(['SUB_REALTIME', 'INDUSTRY_REALTIME', 'PRIOR_FALLBACK']),
+    totalChargedPoints: z.number().int().min(0),
+    variants: z.array(GeoMultiSyndicateVariantItemSchema).min(1).max(20),
+    failedChannels: z
+      .array(
+        z.object({
+          keywordId: GeoKeywordIdSchema,
+          channel: GeoSyndicateChannelSchema,
+          reason: z.string().max(200),
+        }),
+      )
+      .max(20),
+    canPublishFormal: z.boolean(),
+    canDecide: z.boolean(),
+    cannotDecideReason: z.string().max(160).optional(),
+    resolvedState: HitlApprovalResolvedStateSchema.optional(),
+  })
+  .strict();
+export type GeoMultiSyndicateCardProps = z.infer<typeof GeoMultiSyndicateCardPropsSchema>;
 
 export const _GeoIdSchemasRef = {
   GeoAnchorPageIdSchema,

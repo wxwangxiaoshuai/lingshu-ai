@@ -104,6 +104,7 @@ export type GeoProbeResultId = Brand<string, 'GeoProbeResultId'>;
 export type GeoAnchorPageId = Brand<string, 'GeoAnchorPageId'>;
 export type GeoAnchorSlugRedirectId = Brand<string, 'GeoAnchorSlugRedirectId'>;
 export type GeoSyndicateContentId = Brand<string, 'GeoSyndicateContentId'>;
+export type GeoSyndicateBatchId = Brand<string, 'GeoSyndicateBatchId'>;
 export type GeoPoiAuditId = Brand<string, 'GeoPoiAuditId'>;
 export type GeoSourceAuthorityGraphId = Brand<string, 'GeoSourceAuthorityGraphId'>;
 
@@ -228,6 +229,7 @@ export const GeoProbeResultIdSchema = brandedIdSchema<GeoProbeResultId>('gpres',
 export const GeoAnchorPageIdSchema = brandedIdSchema<GeoAnchorPageId>('gap', 'GEO 托管名片页 ID');
 export const GeoAnchorSlugRedirectIdSchema = brandedIdSchema<GeoAnchorSlugRedirectId>('gsr', 'GEO 路径重定向 ID');
 export const GeoSyndicateContentIdSchema = brandedIdSchema<GeoSyndicateContentId>('gsc', 'GEO 寄生分发稿件 ID');
+export const GeoSyndicateBatchIdSchema = brandedIdSchema<GeoSyndicateBatchId>('gbatch', 'GEO 一稿多态批次 ID');
 export const GeoPoiAuditIdSchema = brandedIdSchema<GeoPoiAuditId>('gpia', 'GEO POI 核查 ID');
 export const GeoSourceAuthorityGraphIdSchema = brandedIdSchema<GeoSourceAuthorityGraphId>('gsag', 'GEO 信源图谱 ID');
 
@@ -350,6 +352,7 @@ export const IdFactory = {
   geoAnchorPage: () => createPrefixedId<GeoAnchorPageId>('gap'),
   geoAnchorSlugRedirect: () => createPrefixedId<GeoAnchorSlugRedirectId>('gsr'),
   geoSyndicateContent: () => createPrefixedId<GeoSyndicateContentId>('gsc'),
+  geoSyndicateBatch: () => createPrefixedId<GeoSyndicateBatchId>('gbatch'),
   geoPoiAudit: () => createPrefixedId<GeoPoiAuditId>('gpia'),
   geoSourceAuthorityGraph: () => createPrefixedId<GeoSourceAuthorityGraphId>('gsag'),
 } as const;

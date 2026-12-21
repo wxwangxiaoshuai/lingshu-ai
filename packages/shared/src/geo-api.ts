@@ -1,11 +1,19 @@
 import { z } from 'zod';
 import {
+  DesktopSlotIdSchema,
+  FileIdSchema,
   GeoAnchorPageIdSchema,
-  GeoKeywordIdSchema,GeoSyndicateContentIdSchema,
+  GeoKeywordIdSchema,
+  GeoSyndicateContentIdSchema,
   StoreIdSchema,
 } from './ids.js';
 import {
+  TenantIndustrySchema,
+  TenantSubIndustrySchema,
+} from './enums.js';
+import {
   GeoKeywordCategorySchema,
+  GeoMediaSourceSchema,
   GeoPoiPlatformSchema,
   GeoProbeModeSchema,
   GeoSyndicateChannelSchema,
@@ -130,6 +138,82 @@ export const GeoReportQuerySchema = z.object({
 export const GeoPublishVersionSchema = z.object({ expectedSnapshotVersion: z.number().int().nonnegative() });
 export const GeoAnchorApprovalSchema=GeoPublishVersionSchema.extend({anchorPageId:GeoAnchorPageIdSchema}).strict();
 export const GeoContentApprovalSchema=z.object({contentId:GeoSyndicateContentIdSchema,expectedUpdatedAt:z.string().datetime(),publishMode:GeoSyndicatePublishModeSchema.optional(),title:z.string().trim().min(1).max(200).optional(),summary:z.string().trim().min(1).max(40000).optional()}).strict();
+
+/** 933：商家端企业行业设置修改入参（仅限 tenant_owner） */
+export const UpdateMerchantTenantProfileBodySchema = z.object({
+  industry: TenantIndustrySchema,
+  subIndustry: TenantSubIndustrySchema.nullable().optional(),
+});
+export type UpdateMerchantTenantProfileBody = z.infer<typeof UpdateMerchantTenantProfileBodySchema>;
+
+/** 933：一稿多态批量生成入参（兼容单 keywordId 与 PRO/ENTERPRISE 多 keywordIds[] + 竞品跟写） */
+export const BatchGenerateGeoSyndicateBodySchema = z
+  .object({
+    keywordId: GeoKeywordIdSchema.optional(),
+    keywordIds: z.array(GeoKeywordIdSchema).min(1).max(10).optional(),
+    channels: z.array(GeoSyndicateChannelSchema).min(1).max(8),
+    storeId: StoreIdSchema.nullable().optional(),
+    mediaFileIds: z.array(FileIdSchema).max(9).optional(),
+    softAttributionCode: z.string().trim().max(120).optional(),
+    competitorCitationContext: z
+      .object({
+        domain: z.string().trim().min(1).max(160),
+        title: z.string().trim().max(200).optional(),
+        url: z.string().trim().max(500).optional(),
+        snippet: z.string().trim().max(1000).optional(),
+      })
+      .optional(),
+    idempotencyKey: z.string().trim().min(4).max(128),
+  })
+  .refine((v) => Boolean(v.keywordId || (v.keywordIds && v.keywordIds.length > 0)), {
+    message: '请至少选择一个意图词',
+  });
+export type BatchGenerateGeoSyndicateBody = z.infer<typeof BatchGenerateGeoSyndicateBodySchema>;
+
+/** 933：精修弹窗保存单渠道变体入参 */
+export const UpdateGeoSyndicateVariantBodySchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  summary: z.string().trim().max(600).optional(),
+  bodyMarkdown: z.string().trim().min(1).max(40_000).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
+  mediaFileIds: z.array(FileIdSchema).max(9).optional(),
+  mediaSource: GeoMediaSourceSchema.optional(),
+  expectedUpdatedAt: z.string().datetime(),
+});
+export type UpdateGeoSyndicateVariantBody = z.infer<typeof UpdateGeoSyndicateVariantBodySchema>;
+
+/** 933：批量派发 / 错峰排队 / 离线入队单条目入参 */
+export const BatchDispatchGeoSyndicateItemSchema = z.object({
+  contentId: GeoSyndicateContentIdSchema,
+  publishMode: GeoSyndicatePublishModeSchema,
+  targetSlotId: DesktopSlotIdSchema.optional(),
+  scheduleAt: z.string().datetime().optional(),
+  allowOfflineQueue: z.boolean().optional(),
+  forceOverDailyLimit: z.boolean().optional(),
+});
+export type BatchDispatchGeoSyndicateItem = z.infer<typeof BatchDispatchGeoSyndicateItemSchema>;
+
+export const BatchDispatchGeoSyndicateBodySchema = z.object({
+  items: z.array(BatchDispatchGeoSyndicateItemSchema).min(1).max(20),
+  idempotencyKey: z.string().trim().min(4).max(128),
+});
+export type BatchDispatchGeoSyndicateBody = z.infer<typeof BatchDispatchGeoSyndicateBodySchema>;
+
+/** 933：工作台 HITL 审批参数（geo_batch_syndicate_dispatch） */
+export const GeoBatchSyndicateApprovalSchema = z
+  .object({
+    batchGroupId: z.string().min(1).max(64),
+    items: z.array(BatchDispatchGeoSyndicateItemSchema).min(1).max(20),
+  })
+  .strict();
+export type GeoBatchSyndicateApproval = z.infer<typeof GeoBatchSyndicateApprovalSchema>;
+
+/** 933：7 渠道效果矩阵查询参数 */
+export const GeoSyndicateChannelMetricsQuerySchema = z.object({
+  storeId: StoreIdSchema.optional(),
+  windowDays: z.coerce.number().int().refine((v) => v === 7 || v === 30 || v === 90, '仅支持 7/30/90 天窗口').default(30),
+});
+export type GeoSyndicateChannelMetricsQuery = z.infer<typeof GeoSyndicateChannelMetricsQuerySchema>;
 export const PublicGeoEventSubmitBodySchema = z.object({
   anchorPageId: GeoAnchorPageIdSchema,
   eventType: z.enum(['WECOM_QR_OPEN', 'PHONE_CALL_CLICK']),
@@ -195,6 +279,8 @@ export interface GeoAnchorPageItemDto {
 }
 
 export interface GeoSyndicateItemDto {
+  readonly mediaFileIdsJson?: readonly string[];
+  readonly tagsJson?: readonly string[];
   keywordId:string;bodyMarkdown:string;desktopExecutionId:string|null;softAttributionCode:string|null;
   readonly id: string;
   readonly channel: string;
@@ -204,6 +290,13 @@ export interface GeoSyndicateItemDto {
   readonly complianceState: string;
   readonly publishStatus: string;
   readonly publishedUrl: string | null;
+  readonly aiCitedCount?: number;
+  readonly scheduledAt?: string | null;
+  readonly updatedAt?: string;
+  readonly batchGroupId?: string | null;
+  readonly tags?: readonly string[];
+  readonly mediaFileIds?: readonly string[];
+  readonly mediaSource?: string | null;
 }
 
 export interface GeoProbeEvidenceDto {

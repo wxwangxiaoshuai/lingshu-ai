@@ -6,6 +6,12 @@ import { geoProbeDeepSeekDriver } from './geo-probe-deepseek.driver.js';
 import { geoProbeYuanbaoDriver } from './geo-probe-yuanbao.driver.js';
 import { baijiahaoArticleDriver } from './baijiahao-article.driver.js';
 import { wechatMpArticleDriver } from './wechat-mp-article.driver.js';
+import { toutiaoArticleDriver } from './toutiao-article.driver.js';
+import { sohuArticleDriver } from './sohu-article.driver.js';
+import { xiaohongshuNoteDriver } from './xiaohongshu-note.driver.js';
+import { douyinImageTextDriver } from './douyin-imagetext.driver.js';
+import { xiaohongshuBackfillUrlDriver } from './xiaohongshu-backfill-url.driver.js';
+import { douyinBackfillUrlDriver } from './douyin-backfill-url.driver.js';
 
 /** 标准化 DesktopActionDriver 注册表（供 GEO / 矩阵发布零侵入扩展） */
 export class DesktopDriverRegistry {
@@ -33,5 +39,11 @@ export function createDefaultDriverRegistry(): DesktopDriverRegistry {
     .register(geoProbeDeepSeekDriver)
     .register(geoProbeYuanbaoDriver)
     .register(baijiahaoArticleDriver)
-    .register(wechatMpArticleDriver);
+    .register(wechatMpArticleDriver)
+    .register(toutiaoArticleDriver)
+    .register(sohuArticleDriver)
+    .register(xiaohongshuNoteDriver)
+    .register(douyinImageTextDriver)
+    .register(xiaohongshuBackfillUrlDriver)
+    .register(douyinBackfillUrlDriver);
 }

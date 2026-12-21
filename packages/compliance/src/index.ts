@@ -1,5 +1,6 @@
 export * from './domain/normalizer.js';
 export * from './domain/dfa-engine.js';
+export * from './domain/anti-diversion.js';
 export * from './domain/policy-checks.js';
 export * from './domain/evolution.js';
 export * from './ports/index.js';

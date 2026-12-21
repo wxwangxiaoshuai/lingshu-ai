@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import {
   DESKTOP_PROBE_ENGINES,
   IdFactory,
@@ -543,5 +543,45 @@ export const geoProbeRepository = {
       isNull(geoProbeResults.desktopExecutionId),
       lte(geoProbeResults.updatedAt, olderThan),
     );
+  },
+
+  /** 933：查询租户近 N 天内所有已成功探针结果的引用 URL（供探针结算与 30 天补标幂等重算赋值） */
+  async listRecentSucceededProbeResultsForCitationMatch(
+    tx: TenantTx,
+    tenantId: TenantId,
+    since: Date,
+    limit = 2000,
+  ): Promise<
+    Array<{
+      readonly id: string;
+      readonly engine: string;
+      readonly citedUrlsJson: Array<{ title?: string; url: string; domain: string }>;
+      readonly createdAt: Date;
+    }>
+  > {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await tx
+      .select({
+        id: geoProbeResults.id,
+        engine: geoProbeResults.engine,
+        citedUrlsJson: geoProbeResults.citedUrlsJson,
+        createdAt: geoProbeResults.createdAt,
+      })
+      .from(geoProbeResults)
+      .where(
+        scope.where(
+          geoProbeResults,
+          eq(geoProbeResults.status, 'SUCCEEDED'),
+          gte(geoProbeResults.createdAt, since),
+        ),
+      )
+      .orderBy(desc(geoProbeResults.createdAt))
+      .limit(limit);
+    return rows.map((r) => ({
+      id: r.id,
+      engine: r.engine,
+      citedUrlsJson: Array.isArray(r.citedUrlsJson) ? r.citedUrlsJson : [],
+      createdAt: r.createdAt,
+    }));
   },
 };

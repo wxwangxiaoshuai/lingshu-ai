@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { DesktopSlotId, GeoKeywordId, GeoSyndicateContentId } from '@lingshu/shared';
 import { LiquidActionProvider, type LiquidActionHostAdapter } from './liquid-action-button.js';
 import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
 import { GeoAnchorSyncCard } from './geo-anchor-sync-card.js';
 import { GeoPublishApprovalCard } from './geo-publish-approval-card.js';
+import { GeoMultiSyndicateCard } from './geo-multi-syndicate-card.js';
 
 function createMockHost(overrides: Partial<LiquidActionHostAdapter> = {}): LiquidActionHostAdapter {
   return {
@@ -225,6 +227,92 @@ describe('GEO A2UI 业务卡片组件与键盘交互测试 (AC-09)', () => {
       expect(host.directApiHandlers?.['geo.submit_backlink']).toHaveBeenCalledWith(
         { contentId: 'gsyn_manual_1', publishedUrl: 'https://zhuanlan.zhihu.com/p/12345' },
         expect.objectContaining({ idempotencyKey: 'geo_backlink_gsyn_manual_1' }),
+      );
+    });
+  });
+
+  it('GeoMultiSyndicateCard 自动取消勾选合规拦截渠道，统一走 HITL_DECISION 派发与存草稿 (933 TC-12)', async () => {
+    const host = createMockHost();
+    render(
+      <LiquidActionProvider adapter={host} surfaceId="srf_multi" catalogId="lingshu.business">
+        <GeoMultiSyndicateCard
+          approvalId="apv_multi_1"
+          batchGroupId="gbatch_1"
+          storeName="春熙路旗舰店"
+          recommendationReason="根据口腔种植细分赛道实时信源推荐：优先小红书与今日头条"
+          effectiveWeightTier="SUB_REALTIME"
+          totalChargedPoints={15}
+          canPublishFormal
+          canDecide
+          failedChannels={[]}
+          variants={[
+            {
+              contentId: 'gsyn_xhs_1' as GeoSyndicateContentId,
+              keywordId: 'gkw_1' as GeoKeywordId,
+              keywordText: '成都种植牙',
+              channel: 'XIAOHONGSHU',
+              channelLabel: '小红书',
+              title: '成都种植牙避坑清单',
+              summaryPreview: '4 张干货信息卡拆解种植体材质与质保对比',
+              complianceState: 'PASS',
+              complianceReasons: [],
+              mediaSource: 'INFOCARD_AUTO',
+              mediaCount: 4,
+              publishMode: 'AUTO_PUBLISH',
+              expectedUpdatedAt: '2026-12-21T10:00:00.000Z',
+              slotId: 'dslot_1' as DesktopSlotId,
+              slotLabel: '小红书主号',
+              slotOnline: true,
+              todayPublishedCount: 2,
+              dailySoftLimit: 3,
+              overDailyLimit: false,
+            },
+            {
+              contentId: 'gsyn_dy_1' as GeoSyndicateContentId,
+              keywordId: 'gkw_1' as GeoKeywordId,
+              keywordText: '成都种植牙',
+              channel: 'DOUYIN_IMAGETEXT',
+              channelLabel: '抖音图文',
+              title: '加薇看种牙价目表',
+              summaryPreview: '命中反导流规则',
+              complianceState: 'REJECTED',
+              complianceReasons: ['小红书/抖音图文禁止包含联系方式或站外导流'],
+              mediaSource: 'NONE',
+              mediaCount: 0,
+              publishMode: 'AUTO_DRAFT',
+              expectedUpdatedAt: '2026-12-21T10:00:00.000Z',
+              slotId: null,
+              slotLabel: null,
+              slotOnline: false,
+              todayPublishedCount: 0,
+              dailySoftLimit: 3,
+              overDailyLimit: false,
+            },
+          ]}
+        />
+      </LiquidActionProvider>,
+    );
+
+    expect(screen.getByText('细分赛道实时信源推荐')).toBeTruthy();
+    expect(screen.getByText('本次消耗 15 能量点')).toBeTruthy();
+    expect(screen.getByText(/部分渠道变体触发行业合规或反导流拦截/)).toBeTruthy();
+
+    expect(screen.getByRole('button', { name: '小红书' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '离线时排队' }));
+    // 仅 1 个合规通过渠道被勾选
+    const approveBtn = screen.getByRole('button', { name: '确认派发 (1)' });
+    fireEvent.click(approveBtn);
+    await waitFor(() => {
+      expect(host.onHitlDecide).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'HITL_DECISION',
+          approvalId: 'apv_multi_1',
+          decision: 'APPROVED_WITH_EDITS',
+          editedArgs: expect.objectContaining({
+            batchGroupId: 'gbatch_1',
+            items: [expect.objectContaining({ contentId: 'gsyn_xhs_1', publishMode: 'AUTO_PUBLISH', allowOfflineQueue: true })],
+          }),
+        }),
       );
     });
   });

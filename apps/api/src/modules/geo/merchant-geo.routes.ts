@@ -1,10 +1,12 @@
 import {activeStore,assertGeoResource,scopedPages,scopedContent} from './geo-scope.js';
-import {renderPublicAnchorHtml} from '@lingshu/core-domains/geo';
+import {listGeoIndustryPlaybookCatalog, renderPublicAnchorHtml} from '@lingshu/core-domains/geo';
 import {ApiResult} from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import {
   AppError,
   assertPermission,
+  BatchDispatchGeoSyndicateBodySchema,
+  BatchGenerateGeoSyndicateBodySchema,
   CreateGeoKeywordBodySchema,
   EliminateGeoKeywordBodySchema,
   GenerateGeoSyndicateBodySchema,
@@ -15,6 +17,7 @@ import {
   GeoPublishVersionSchema,
   GeoPoiAuditIdSchema,
   GeoProbeResultIdSchema,
+  GeoSyndicateChannelMetricsQuerySchema,
   GeoSyndicateContentIdSchema,
   PublishGeoSyndicateBodySchema,
   RedisKeys,
@@ -24,7 +27,10 @@ import {
   SubmitGeoBacklinkBodySchema,
   UpdateGeoAnchorSettingsBodySchema,
   UpdateGeoKeywordBodySchema,
+  UpdateGeoSyndicateVariantBodySchema,
   UpsertGeoAnchorPageBodySchema,
+  type DesktopSlotId,
+  type GeoKeywordId,
   type StoreId,
 } from '@lingshu/shared';
 import type {
@@ -219,6 +225,109 @@ export function registerMerchantGeoRoutes(app: FastifyInstance, deps: MerchantGe
       const body = SubmitGeoBacklinkBodySchema.parse(req.body);
       const data = await deps.syndicateService.submitBacklink(req.tenantContext!, contentId, body.publishedUrl);
       return ApiResult.ok({ data },req.traceId);
+    },
+  );
+
+  // ── 933 扩展路由：行业方案目录、一稿多态批生成/精修/重绘/批派发/取消错峰/7渠道矩阵 ──
+
+  app.get('/geo/industry-playbooks', { preHandler: [guards.requireMerchantAuth()] }, async (req) => {
+    return ApiResult.ok({ data: listGeoIndustryPlaybookCatalog() }, req.traceId);
+  });
+
+  app.post(
+    '/geo/syndicate/batch-generate',
+    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] },
+    async (req) => {
+      const body = BatchGenerateGeoSyndicateBodySchema.parse(req.body ?? {});
+      const keywordIds = (body.keywordIds ?? (body.keywordId ? [body.keywordId] : [])) as GeoKeywordId[];
+      for (const kwId of keywordIds) {
+        await assertGeoResource(deps, req.tenantContext!, 'term', kwId);
+      }
+      const data = await deps.syndicateService.batchGenerateVariants(req.tenantContext!, {
+        keywordIds,
+        channels: body.channels,
+        storeId: activeStore(req.tenantContext!, body.storeId ?? undefined),
+        mediaFileIds: body.mediaFileIds,
+        softAttributionCode: body.softAttributionCode,
+        competitorCitationContext: body.competitorCitationContext,
+        idempotencyKey: body.idempotencyKey,
+      });
+      return ApiResult.ok({ data }, req.traceId);
+    },
+  );
+
+  app.patch(
+    '/geo/syndicate/:id',
+    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] },
+    async (req) => {
+      const contentId = GeoSyndicateContentIdSchema.parse((req.params as { id: string }).id);
+      await assertGeoResource(deps, req.tenantContext!, 'content', contentId);
+      const body = UpdateGeoSyndicateVariantBodySchema.parse(req.body ?? {});
+      const data = await deps.syndicateService.updateVariant(req.tenantContext!, contentId, body);
+      return ApiResult.ok({ data }, req.traceId);
+    },
+  );
+
+  app.post(
+    '/geo/syndicate/:id/regenerate-infocards',
+    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] },
+    async (req) => {
+      const contentId = GeoSyndicateContentIdSchema.parse((req.params as { id: string }).id);
+      await assertGeoResource(deps, req.tenantContext!, 'content', contentId);
+      const data = await deps.syndicateService.regenerateInfoCards(req.tenantContext!, contentId);
+      return ApiResult.ok({ data }, req.traceId);
+    },
+  );
+
+  app.post(
+    '/geo/syndicate/batch-dispatch',
+    { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] },
+    async (req) => {
+      const body = BatchDispatchGeoSyndicateBodySchema.parse(req.body ?? {});
+      // 混合批次在任何单项生效前统一拒绝。
+      if (req.tenantContext!.role === 'store_operator' &&
+        body.items.some(({ publishMode }) => publishMode === 'AUTO_PUBLISH' || publishMode === 'WECHAT_MASS_SEND')) {
+        throw AppError.forbidden('门店运营仅可保存草稿，正式发布需由老板或店长审批');
+      }
+      for (const item of body.items) {
+        await assertGeoResource(deps, req.tenantContext!, 'content', item.contentId);
+      }
+      const data = await deps.syndicateService.batchDispatch(req.tenantContext!, {
+        items: body.items.map((item) => ({
+          contentId: item.contentId,
+          publishMode: item.publishMode,
+          targetSlotId: item.targetSlotId as DesktopSlotId | undefined,
+          scheduleAt: item.scheduleAt ? new Date(item.scheduleAt) : undefined,
+          allowOfflineQueue: item.allowOfflineQueue,
+          forceOverDailyLimit: item.forceOverDailyLimit,
+        })),
+        idempotencyKey: body.idempotencyKey,
+      });
+      return ApiResult.ok({ data }, req.traceId);
+    },
+  );
+
+  app.post(
+    '/geo/syndicate/:id/cancel-schedule',
+    { preHandler: [guards.requireMerchantAuth({ permission: 'content.publish' })] },
+    async (req) => {
+      const contentId = GeoSyndicateContentIdSchema.parse((req.params as { id: string }).id);
+      await assertGeoResource(deps, req.tenantContext!, 'content', contentId);
+      const data = await deps.syndicateService.cancelSchedule(req.tenantContext!, contentId);
+      return ApiResult.ok({ data }, req.traceId);
+    },
+  );
+
+  app.get(
+    '/geo/syndicate/channel-metrics',
+    { preHandler: [guards.requireMerchantAuth({ permission: 'lead.view' })] },
+    async (req) => {
+      const q = GeoSyndicateChannelMetricsQuerySchema.parse(req.query ?? {});
+      const data = await deps.syndicateService.getChannelMetrics(req.tenantContext!, {
+        storeId: activeStore(req.tenantContext!, q.storeId),
+        windowDays: q.windowDays as 7 | 30 | 90,
+      });
+      return ApiResult.ok({ data }, req.traceId);
     },
   );
 

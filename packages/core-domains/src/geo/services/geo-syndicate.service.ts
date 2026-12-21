@@ -22,22 +22,44 @@ import {
   type GeoSyndicateContentRow,
   type LingShuDb,
 } from '@lingshu/db';
+import type { FileQueryPort } from '../../file/file-query.port.js';
 import type { LeadAttributionQueryPort, LeadAttributionRuleSyncPort } from '../../lead/ports.js';
+import {
+  assertUrlMatchesSyndicateChannel,
+  extractCanonicalContentKey,
+} from '../domain/geo-citation-matcher.js';
 import { formatShanghaiDay, formatShanghaiYearMonth } from '../domain/geo-slug.js';
 import type {
+  GeoBusinessProfileReaderPort,
   GeoComplianceCheckPort,
+  GeoContentRewriterPort,
   GeoCreditPrecheckPort,
   GeoDesktopDispatchPort,
+  GeoInfoCardServicePort,
+  GeoJobEnqueuePort,
   GeoSubscriptionReaderPort,
 } from '../ports.js';
+import { recalculateTenantCitationStats } from './geo-citation-recalc.js';
+import { createGeoSyndicate933Methods } from './geo-syndicate-933.methods.js';
+import {
+  ANTI_DIVERSION_GEO_CHANNELS,
+  BACKFILL_DELAY_MS,
+  RISK_FAILURE_ERROR_CODES,
+} from './geo-syndicate-batch.helpers.js';
 
 export interface GeoSyndicateServiceDeps {
   readonly db: LingShuDb;
+  readonly publicBaseUrl?: string;
   readonly subscriptionReader: GeoSubscriptionReaderPort;
   /** 强制必填：禁止在缺失 980 合规端口时静默放行 PASS */
   readonly complianceCheck: GeoComplianceCheckPort;
   readonly creditPrecheck?: GeoCreditPrecheckPort;
   readonly desktopDispatch?: GeoDesktopDispatchPort;
+  readonly jobEnqueue?: GeoJobEnqueuePort;
+  readonly contentRewriter?: GeoContentRewriterPort;
+  readonly infoCardService?: GeoInfoCardServicePort;
+  readonly profileReader?: GeoBusinessProfileReaderPort;
+  readonly fileQueryPort?: FileQueryPort;
   readonly leadAttributionQuery?: LeadAttributionQueryPort;
   readonly leadAttributionRuleSync?: LeadAttributionRuleSyncPort;
 }
@@ -45,7 +67,11 @@ export interface GeoSyndicateServiceDeps {
 const SYNDICATE_DRAFT_POINTS = 10;
 
 export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
+  const methods933 = createGeoSyndicate933Methods(deps);
+  const publicBaseUrl = deps.publicBaseUrl ?? 'https://p.lingshu.ai';
+
   return {
+    ...methods933,
     async listSyndicateContents(ctx: TenantContext): Promise<GeoSyndicateContentRow[]> {
       return withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         geoRepository.listSyndicateContents(tx, ctx.tenantId),
@@ -83,15 +109,21 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
       );
       if (!kw) throw new AppError({ code: 'GEO_KEYWORD_NOT_FOUND', httpStatus: 404, message: '未找到目标意图词' });
 
+      const allowSoftCode = !ANTI_DIVERSION_GEO_CHANNELS.has(input.channel);
+      const effectiveSoftCode = allowSoftCode ? input.softAttributionCode : undefined;
       const title = `${kw.keyword}：服务选择与咨询指南`;
       const summary = `围绕「${kw.keyword}」整理客观选型维度、服务透明度与实操建议，帮助用户快速决策。`;
-      const attributionTail = input.softAttributionCode
-        ? `\n\n> 如需获取完整报价清单与门店体验预约，可私信回复口令「${input.softAttributionCode}」。`
+      const attributionTail = effectiveSoftCode
+        ? `\n\n> 如需获取完整报价清单与门店体验预约，可私信回复口令「${effectiveSoftCode}」。`
         : '';
       const bodyMarkdown = `# ${title}\n\n## 核心评估维度\n\n1. 服务流程与价格透明度\n2. 资质与真实案例核验\n3. 售后保障与响应时效\n\n## 总结建议\n\n建议优先核对官方公开事实页并实地或线上沟通确认方案。${attributionTail}\n\n${GEO_DISCLOSURE}`;
 
-      // 强制过 980 合规检查（严禁缺省 PASS）
-      const complianceRes = await deps.complianceCheck.checkFields(ctx, { title, summary, bodyMarkdown });
+      // 强制过 980 合规检查（透传 channel 激活小红书/抖音反导流硬闸门）
+      const complianceRes = await deps.complianceCheck.checkFields(
+        ctx,
+        { title, summary, bodyMarkdown },
+        { channel: input.channel },
+      );
       const compliancePassed = complianceRes.passed;
       const complianceReasons = complianceRes.reasons;
       const complianceState: GeoComplianceState = compliancePassed ? 'PASS' : 'REJECTED';
@@ -115,7 +147,7 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
           title,
           summary,
           bodyMarkdown,
-          softAttributionCode: input.softAttributionCode ?? null,
+          softAttributionCode: effectiveSoftCode ?? null,
           complianceState,
           publishStatus: compliancePassed ? 'PENDING_APPROVAL' : 'DRAFT',
           idempotencyKey: idemKey,
@@ -125,13 +157,13 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
             trialDraftUsed: state.trialDraftUsed + 1,
           });
         }
-        if (input.softAttributionCode && deps.leadAttributionRuleSync) {
+        if (effectiveSoftCode && deps.leadAttributionRuleSync) {
           await deps.leadAttributionRuleSync.upsertSoftAttributionRule(tx, ctx.tenantId, {
             storeId: (kw.storeId as StoreId | null) ?? null,
             sourceChannel: 'GEO_CONTENT',
             sourceObjectId: created.id,
             sourceObjectName: created.title,
-            keywordCode: input.softAttributionCode,
+            keywordCode: effectiveSoftCode,
             intentTag: kw.keyword,
             actorUserId: ctx.userId,
           });
@@ -264,11 +296,33 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
       contentId: GeoSyndicateContentId,
       publishedUrl: string,
     ): Promise<GeoSyndicateContentRow> {
-      const updated=await withTenantTransaction(deps.db,ctx.tenantId,async tx=>{
-        const item=await geoRepository.lockSyndicateContentById(tx,ctx.tenantId,contentId);
-        if(!item)return null;
-        if(item.complianceState!=='PASS'||!['APPROVED','PUBLISHED','DRAFT_SAVED','NEED_HUMAN'].includes(item.publishStatus))throw new AppError({code:'RESOURCE_CONFLICT',httpStatus:409,message:'请先审核稿件再回填'});
-        return geoRepository.updateSyndicateContent(tx,ctx.tenantId,contentId,{publishedUrl,publishStatus:'PUBLISHED'});
+      const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const item = await geoRepository.lockSyndicateContentById(tx, ctx.tenantId, contentId);
+        if (!item) return null;
+        if (
+          item.complianceState !== 'PASS' ||
+          !['APPROVED', 'PUBLISHED', 'DRAFT_SAVED', 'NEED_HUMAN'].includes(item.publishStatus)
+        ) {
+          throw new AppError({ code: 'RESOURCE_CONFLICT', httpStatus: 409, message: '请先审核稿件再回填' });
+        }
+        // 933：强校验 URL 域名归属目标渠道并提取平台级等价内容键（TC-08）
+        const canonicalKey = assertUrlMatchesSyndicateChannel(
+          item.channel as GeoSyndicateChannel,
+          publishedUrl,
+        );
+        const row = await geoRepository.updateSyndicateContent(tx, ctx.tenantId, contentId, {
+          publishedUrl,
+          canonicalContentKey: canonicalKey,
+          publishStatus: 'PUBLISHED',
+        });
+        if (row) {
+          await recalculateTenantCitationStats(tx, ctx.tenantId, publicBaseUrl, {
+            canonicalKeysFilter: [canonicalKey],
+            includeAnchors: false,
+          });
+          return geoRepository.findSyndicateContentById(tx, ctx.tenantId, contentId);
+        }
+        return row;
       });
       if (!updated) throw new AppError({ code: 'GEO_CONTENT_NOT_FOUND', httpStatus: 404, message: '未找到该稿件' });
       return updated;
@@ -277,26 +331,74 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
     async onSyndicateExecutionSettled(
       tenantId: TenantId,
       desktopExecutionId: string,
-      outcome: { readonly succeeded: boolean; readonly publishedUrl?: string | null; readonly draftSaved?: boolean },
+      outcome: {
+        readonly succeeded: boolean;
+        readonly publishedUrl?: string | null;
+        readonly draftSaved?: boolean;
+        readonly errorCode?: string;
+      },
     ): Promise<boolean> {
-      return withTenantTransaction(deps.db, tenantId, async (tx) => {
+      const settled = await withTenantTransaction(deps.db, tenantId, async (tx) => {
         const content = await geoRepository.findSyndicateContentByDesktopExecutionId(
           tx,
           tenantId,
           desktopExecutionId,
         );
-        if (!content) return false;
-        if(content.publishStatus!=='DISPATCHING')return true;
+        if (!content) return { matched: false, needsBackfill: false, contentId: null as GeoSyndicateContentId | null };
+        // 933：同时放行 DISPATCHING 与 NEED_HUMAN 终态回执
+        if (content.publishStatus !== 'DISPATCHING' && content.publishStatus !== 'NEED_HUMAN') {
+          return { matched: true, needsBackfill: false, contentId: null as GeoSyndicateContentId | null };
+        }
+
+        const nextStatus = outcome.succeeded
+          ? outcome.draftSaved
+            ? 'DRAFT_SAVED'
+            : 'PUBLISHED'
+          : 'FAILED';
+        const finalUrl = outcome.publishedUrl ?? content.publishedUrl;
+        const canonicalKey = finalUrl ? extractCanonicalContentKey(finalUrl) : content.canonicalContentKey;
+        const nextRiskFailures = outcome.succeeded
+          ? 0
+          : RISK_FAILURE_ERROR_CODES.has(outcome.errorCode ?? '')
+            ? content.consecutiveRiskFailures + 1
+            : content.consecutiveRiskFailures;
+
         await geoRepository.updateSyndicateContent(tx, tenantId, content.id as GeoSyndicateContentId, {
-          publishStatus: outcome.succeeded
-            ? outcome.draftSaved
-              ? 'DRAFT_SAVED'
-              : 'PUBLISHED'
-            : 'FAILED',
-          publishedUrl: outcome.publishedUrl ?? content.publishedUrl,
+          publishStatus: nextStatus,
+          publishedUrl: finalUrl,
+          canonicalContentKey: canonicalKey,
+          consecutiveRiskFailures: nextRiskFailures,
         });
-        return true;
+
+        if (nextStatus === 'PUBLISHED' && canonicalKey) {
+          await recalculateTenantCitationStats(tx, tenantId, publicBaseUrl, {
+            canonicalKeysFilter: [canonicalKey],
+            includeAnchors: false,
+          });
+        }
+
+        const needsBackfill =
+          nextStatus === 'PUBLISHED' &&
+          !finalUrl &&
+          (content.channel === 'XIAOHONGSHU' || content.channel === 'DOUYIN_IMAGETEXT');
+        return {
+          matched: true,
+          needsBackfill,
+          contentId: content.id as GeoSyndicateContentId,
+        };
       });
+
+      // 933：小红书/抖音已发布但审核中未出直链，自动入队第 1 档 15min 二次回查（TC-07）
+      if (settled.needsBackfill && settled.contentId) {
+        await deps.jobEnqueue?.enqueueBackfillUrl?.({
+          tenantId,
+          contentId: settled.contentId,
+          attempt: 1,
+          delayMs: BACKFILL_DELAY_MS[1],
+          idempotencyKey: `geo_backfill:${settled.contentId}:attempt_1`,
+        });
+      }
+      return settled.matched;
     },
 
     // ── 本地 4 平台 POI 核查 ──────────────────────────────────────────────────────

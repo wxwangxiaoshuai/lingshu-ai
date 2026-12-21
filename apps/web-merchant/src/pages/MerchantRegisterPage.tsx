@@ -3,7 +3,10 @@ import { Link, useNavigate } from 'react-router';
 import {
   TENANT_INDUSTRIES,
   TENANT_INDUSTRY_LABELS,
+  TENANT_SUB_INDUSTRIES_BY_PARENT,
+  TENANT_SUB_INDUSTRY_LABELS,
   type TenantIndustry,
+  type TenantSubIndustry,
 } from '@lingshu/shared/enums';
 import { AuthLayout, Button, FormField, InlineCallout, PasswordInput, PhoneInput, SelectInput, SmsCodeInput, TextInput, toast, Text, linkClassName } from '@lingshu/ui';
 import { MerchantApiError, merchantAuthApi } from '../api-client';
@@ -26,6 +29,7 @@ export function MerchantRegisterPage() {
   const [companyName, setCompanyName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [industry, setIndustry] = useState<TenantIndustry | ''>('');
+  const [subIndustry, setSubIndustry] = useState<TenantSubIndustry | ''>('');
 
   const [mobileError, setMobileError] = useState<string | undefined>();
   const [mobileConflict, setMobileConflict] = useState(false);
@@ -114,6 +118,7 @@ export function MerchantRegisterPage() {
         companyName: compTrim,
         displayName: nameTrim,
         industry,
+        ...(subIndustry ? { subIndustry } : {}),
       });
       applyAuthPayload(payload);
       toast.success('注册成功，已为您创建默认总店');
@@ -246,6 +251,7 @@ export function MerchantRegisterPage() {
               placeholder="请选择行业"
               onValueChange={(next) => {
                 setIndustry(next as TenantIndustry | '');
+                setSubIndustry('');
                 if (industryError) setIndustryError(undefined);
               }}
               options={TENANT_INDUSTRIES.map((key) => ({
@@ -255,6 +261,30 @@ export function MerchantRegisterPage() {
             />
           )}
         </FormField>
+
+        {industry && (TENANT_SUB_INDUSTRIES_BY_PARENT[industry]?.length ?? 0) > 0 ? (
+          <FormField
+            label="细分赛道（选填）"
+            description="细分后可获得更贴合业务的 AI 获客渠道建议，后续可在企业设置随时调整"
+          >
+            {(control) => (
+              <SelectInput
+                {...control}
+                disabled={submitting}
+                value={subIndustry}
+                placeholder="不限 / 暂不细分"
+                onValueChange={(next) => setSubIndustry(next as TenantSubIndustry | '')}
+                options={[
+                  { value: '', label: '暂不细分（使用主行业通用方案）' },
+                  ...(TENANT_SUB_INDUSTRIES_BY_PARENT[industry] ?? []).map((key) => ({
+                    value: key,
+                    label: TENANT_SUB_INDUSTRY_LABELS[key],
+                  })),
+                ]}
+              />
+            )}
+          </FormField>
+        ) : null}
 
         <Button
           type="submit"

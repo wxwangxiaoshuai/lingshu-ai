@@ -19,9 +19,11 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import {
-  aggregateAnonymizedSourceGraph,
+  createGeoBusinessProfileReader,
   createGeoAnchorService,
   createGeoProbeService,
+  createGeoSyndicateService,
+  createSourceGraphAccumulator,
   formatShanghaiDay,
   type GeoComplianceCheckPort,
   type GeoDesktopDispatchPort,
@@ -47,7 +49,7 @@ export interface GeoMaintenanceHandlersDeps {
 }
 
 const TENANT_PAGE_SIZE = 200;
-const CITATION_PAGE_SIZE = 1000;
+const CITATION_PAGE_SIZE = 2000;
 
 function createWorkerGeoCachePort(redis: RedisClient): GeoPublicCachePort {
   return {
@@ -89,10 +91,12 @@ export function createGeoMaintenanceHandlers(deps: GeoMaintenanceHandlersDeps): 
   readonly lifecycleSweep: JobHandler;
   readonly sourceGraphRebuild: JobHandler;
   readonly crawlerStatsFlush: JobHandler;
+  readonly syndicateScheduleSweep: JobHandler;
 } {
   const publicCache = createWorkerGeoCachePort(deps.redis);
   const subscriptionReader = createWorkerSubReader(deps.db);
   const anchorService = createGeoAnchorService({
+    profileReader: createGeoBusinessProfileReader(deps.db),
     db: deps.db,
     subscriptionReader,
     complianceCheck: deps.complianceCheck,
@@ -102,6 +106,15 @@ export function createGeoMaintenanceHandlers(deps: GeoMaintenanceHandlersDeps): 
     db: deps.db,
     publicBaseUrl: deps.publicBaseUrl,
     subscriptionReader,
+    desktopDispatch: deps.desktopDispatch,
+    jobEnqueue: deps.jobEnqueue,
+  });
+  const syndicateService = createGeoSyndicateService({
+    profileReader: createGeoBusinessProfileReader(deps.db),
+    db: deps.db,
+    publicBaseUrl: deps.publicBaseUrl,
+    subscriptionReader,
+    complianceCheck: deps.complianceCheck,
     desktopDispatch: deps.desktopDispatch,
     jobEnqueue: deps.jobEnqueue,
   });
@@ -229,31 +242,21 @@ export function createGeoMaintenanceHandlers(deps: GeoMaintenanceHandlersDeps): 
       for (const windowDays of [30, 90] as const) {
         await lockHandle.checkpoint('remote');
         const since = new Date(now.getTime() - windowDays * 24 * 60 * 60_000);
-        const allSamples: Array<{
-          readonly industryCode: string;
-          readonly engine: string;
-          readonly brandRank: number | null;
-          readonly citedDomains: string[];
-        }> = [];
-        let cursorId: string | undefined;
+        // 933：按 (created_at, id) 游标分页流式归并，杜绝全量样本 push 进数组 OOM（P1-2）
+        const accumulator = createSourceGraphAccumulator();
+        let cursor: { readonly createdAt: Date; readonly id: string } | undefined;
         for (;;) {
           await lockHandle.checkpoint('remote');
           const batch = await withPlatformAdminTransaction(deps.db, (ptx) =>
-            geoPublicRepository.listAnonymizedProbeCitationsPlatform(ptx, since, CITATION_PAGE_SIZE, cursorId),
+            geoPublicRepository.listAnonymizedProbeCitationsPlatform(ptx, since, CITATION_PAGE_SIZE, cursor),
           );
           if (batch.length === 0) break;
-          cursorId = batch[batch.length - 1]!.id;
-          for (const item of batch) {
-            allSamples.push({
-              industryCode: item.industryCode,
-              engine: item.engine,
-              brandRank: item.brandRank,
-              citedDomains: item.citedDomains,
-            });
-          }
+          const last = batch[batch.length - 1]!;
+          cursor = { createdAt: last.createdAt, id: last.id };
+          accumulator.addBatch(batch);
           if (batch.length < CITATION_PAGE_SIZE) break;
         }
-        const aggregated = aggregateAnonymizedSourceGraph(allSamples);
+        const aggregated = accumulator.finalize();
         await withPlatformAdminTransaction(deps.db, (ptx) =>
           geoPublicRepository.replaceSourceGraphWindowPlatform(ptx, windowDays, aggregated, now),
         );
@@ -322,5 +325,46 @@ export function createGeoMaintenanceHandlers(deps: GeoMaintenanceHandlersDeps): 
     }
   };
 
-  return { lifecycleSweep, sourceGraphRebuild, crawlerStatsFlush };
+  /** 933：每 5 分钟扫描到点漏派的 SCHEDULED 错峰排队稿件并补派（防 PG/Redis 非原子双写卡死） */
+  const syndicateScheduleSweep: JobHandler = async (ctx) => {
+    const lockHandle = await deps.lock.acquire({
+      target: { scope: 'system', resource: 'geo:syndicate_schedule_sweep_lock' },
+      ttlMs: 60_000,
+      maxDurationMs: 300_000,
+      waitTimeoutMs: 0,
+      autoRenew: true,
+      traceId: ctx.envelope.traceId,
+    });
+    if (!lockHandle) return { skipped: true, reason: 'lock_busy' };
+
+    try {
+      const cutoff = new Date(Date.now() - 60_000);
+      const dueRows = await withPlatformAdminTransaction(deps.db, (ptx) =>
+        geoPublicRepository.listDueScheduledSyndicateContentsPlatform(ptx, cutoff, 100),
+      );
+      let dispatchedCount = 0;
+      let skippedCount = 0;
+      for (const row of dueRows) {
+        await lockHandle.checkpoint('remote');
+        try {
+          const res = await syndicateService.executeScheduledDispatch(
+            row.tenantId,
+            row.id,
+            row.scheduleNonce,
+          );
+          if (res.skipped) skippedCount += 1;
+          else dispatchedCount += 1;
+        } catch (err) {
+          deps.logger.warn({ err, tenantId: row.tenantId, contentId: row.id }, '错峰扫表补派单条失败（已隔离跳过）');
+        }
+      }
+      return { skipped: false, scanned: dueRows.length, dispatchedCount, skippedCount };
+    } finally {
+      await lockHandle.release().catch((err) => {
+        deps.logger.warn({ err }, '释放 geo:syndicate_schedule_sweep_lock 分布式锁失败');
+      });
+    }
+  };
+
+  return { lifecycleSweep, sourceGraphRebuild, crawlerStatsFlush, syndicateScheduleSweep };
 }

@@ -195,9 +195,11 @@ export const covers: readonly string[] = [
   'GeoDiagnosisCard',
   'GeoAnchorSyncCard',
   'GeoPublishApprovalCard',
+  'GeoMultiSyndicateCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {
+  'GeoVariantUpdates': '审批卡精修结果上下文，无独立视觉界面，随 GeoMultiSyndicateCard 展示',
   'UnderlineTabs': '与 Tabs 为同一实现的别名，已在 Tabs 样张中展示',
   'AuthRedirectingView': '整页跳转占位，依赖会话路由上下文，由商家端 / 管理端路由测试覆盖',
   'AppShell': '整屏壳层，无法内嵌；由 shell.test.tsx 与两端 App.test.tsx 覆盖，画廊以三屏样张展示其内容区',

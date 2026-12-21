@@ -1,5 +1,5 @@
 import { and, count, desc, eq, exists, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { PLATFORM_TENANT_ID, type TenantId, type TenantIndustry, type TenantStatus } from '@lingshu/shared';
+import { PLATFORM_TENANT_ID, type TenantId, type TenantIndustry, type TenantStatus, type TenantSubIndustry } from '@lingshu/shared';
 import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { telecomLedger } from '../schema/billing.js';
 import { stores, tenants, users } from '../schema/tenant.js';
@@ -10,6 +10,7 @@ export interface CreateTenantInput {
   readonly id: TenantId;
   readonly name: string;
   readonly industry: TenantIndustry;
+  readonly subIndustry?: TenantSubIndustry | null;
   readonly status?: TenantStatus;
   readonly entitlementsSnapshot?: Record<string, unknown>;
 }
@@ -263,10 +264,29 @@ export const tenantRepository = {
         id: input.id,
         name: input.name,
         industry: input.industry,
+        subIndustry: input.subIndustry ?? null,
         status: input.status ?? 'INACTIVE',
         ...(input.entitlementsSnapshot ? { entitlementsSnapshot: input.entitlementsSnapshot } : {}),
       })
       .returning();
     return rows[0]!;
+  },
+
+  /** 933：更新租户两级行业元数据（仅限 tenant_owner 路由层鉴权后调用） */
+  async updateIndustryProfile(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: { readonly industry: TenantIndustry; readonly subIndustry: TenantSubIndustry | null },
+  ): Promise<TenantRow | null> {
+    const rows = await tx
+      .update(tenants)
+      .set({
+        industry: input.industry,
+        subIndustry: input.subIndustry,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(tenants.id, tenantId), isNull(tenants.deletedAt)))
+      .returning();
+    return rows[0] ?? null;
   },
 };

@@ -1,3 +1,5 @@
+import { resolveCandidatePlan } from '../core/candidate-planner.js';
+import { RUNTIME_HARD_CAPS } from '../domain/param-merger.js';
 import type { TenantContext } from '@lingshu/shared';
 import type {
   ChatInvokeRequest,
@@ -17,6 +19,36 @@ import { executeStreamWithGovernance } from '../core/stream-pipeline.js';
  */
 export function createChatCapability(deps: PipelineDeps, executor: ProtocolExecutor) {
   return {
+    // 按实际请求遍历可回退候选，仅查价，不冻结、不调用模型。
+    async estimateHold<T>(ctx: TenantContext, req: ChatInvokeRequest<T>) {
+      const plan = await resolveCandidatePlan({
+        ctx, target: req.target, messages: req.messages, tools: req.tools,
+        callerOverrides: { maxOutputTokens: req.maxOutputTokens },
+        hasOutputSchema: Boolean(req.outputSchema), affinityKey: req.affinityKey,
+        snapshot: await deps.configCache.getSnapshot(), circuitBreaker: deps.circuitBreaker,
+        stickyStore: deps.stickyStore, customRouter: deps.customRouter,
+      });
+      let maximum = -1;
+      for (const candidate of plan.candidates) {
+        const meterKey = candidate.modelKey;
+        const policy = await deps.billingPort.getActiveMeterPolicy(meterKey);
+        if (!policy.active) continue;
+        if (policy.chargeStrategy === 'PLATFORM_ABSORBED') {
+          maximum = Math.max(0, maximum);
+          continue;
+        }
+        const { points } = await deps.billingPort.calculateSubCallMetering(ctx, {
+          meterKey, actualUsage: {
+            mode: 'LLM_TOKEN', inputUncachedTokens: plan.estimatedInputTokens,
+            inputCachedTokens: 0, cacheWriteTokens: 0,
+            outputTokens: Math.max(RUNTIME_HARD_CAPS.minOutputTokensForHoldFloor, candidate.mergedParams.maxOutputTokens),
+          },
+        });
+        maximum = Math.max(maximum, points);
+      }
+      if (maximum < 0) throw new Error('没有可用的模型计价规则');
+      return maximum;
+    },
     async invoke<T = string>(
       ctx: TenantContext,
       req: ChatInvokeRequest<T>,

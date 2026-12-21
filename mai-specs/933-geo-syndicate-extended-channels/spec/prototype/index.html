@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>933 静态交互原型 · 全行业 GEO 闭环与多渠道自动发布</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --ls-brand: #0073EB;
+      --ls-brand-hover: #0065CE;
+      --ls-signal: #0085FF;
+      --ls-accent: #00B89C;
+      --ls-bg: #F5F7FA;
+      --ls-surface: #FFFFFF;
+      --ls-outline: #E5E8EF;
+      --ls-hairline: #EEF1F6;
+      --ls-ink: #111827;
+      --ls-muted: #5B6475;
+      --ls-subtle: #8C95A6;
+      --ls-warn-bg: #FFF7E6;
+      --ls-warn-ink: #B45309;
+      --ls-warn-bd: #FDE68A;
+      --ls-danger-bg: #FEF2F2;
+      --ls-danger-ink: #B91C1C;
+      --ls-danger-bd: #FECACA;
+      --ls-ok-bg: #ECFDF5;
+      --ls-ok-ink: #047857;
+      --ls-ok-bd: #A7F3D0;
+      --ls-info-bg: #EFF6FF;
+      --ls-info-ink: #1D4ED8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--ls-bg);
+      color: var(--ls-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      padding-bottom: 72px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .topbar {
+      position: sticky; top: 0; z-index: 20;
+      background: var(--ls-surface); border-bottom: 1px solid var(--ls-outline);
+      padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand-title { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ls-brand); }
+    .nav-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-tab {
+      border: 1px solid transparent; background: transparent; color: var(--ls-muted);
+      padding: 6px 12px; border-radius: 7px; font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .nav-tab:hover { background: #F1F5F9; color: var(--ls-ink); }
+    .nav-tab.active { background: var(--ls-info-bg); color: var(--ls-brand); border-color: #BFDBFE; }
+    .shell { max-width: 1080px; margin: 24px auto; padding: 0 20px; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .canvas-card {
+      background: var(--ls-surface); border: 1px solid var(--ls-outline); border-radius: 16px; padding: 24px;
+    }
+    .narrow-card { max-width: 620px; margin: 0 auto; }
+    .wb-stream { max-width: 760px; margin: 0 auto; }
+    .user-bubble {
+      margin-left: auto; max-width: 78%; background: var(--ls-info-bg); color: var(--ls-ink);
+      padding: 10px 14px; border-radius: 12px 12px 4px 12px; font-size: 14px; line-height: 1.6;
+      margin-bottom: 18px; width: fit-content;
+    }
+    .ai-prose { font-size: 14px; line-height: 1.7; color: var(--ls-ink); margin: 0 0 14px; }
+    .a2ui-card {
+      background: var(--ls-surface); border: 1px solid var(--ls-outline); border-radius: 12px; padding: 20px;
+      margin-bottom: 16px;
+    }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--ls-hairline); }
+    .card-title { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+    .card-sub { font-size: 12px; color: var(--ls-muted); margin: 0; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px;
+      font-size: 12px; font-weight: 500; white-space: nowrap;
+    }
+    .badge-ok { background: var(--ls-ok-bg); color: var(--ls-ok-ink); border: 1px solid var(--ls-ok-bd); }
+    .badge-warn { background: var(--ls-warn-bg); color: var(--ls-warn-ink); border: 1px solid var(--ls-warn-bd); }
+    .badge-danger { background: var(--ls-danger-bg); color: var(--ls-danger-ink); border: 1px solid var(--ls-danger-bd); }
+    .badge-info { background: var(--ls-info-bg); color: var(--ls-info-ink); border: 1px solid #BFDBFE; }
+    .badge-neutral { background: #F3F4F6; color: var(--ls-muted); border: 1px solid var(--ls-outline); }
+    .ch-row {
+      display: grid; grid-template-columns: 24px 124px 1fr auto auto auto; align-items: center; gap: 12px;
+      padding: 12px 0; border-bottom: 1px solid var(--ls-hairline); font-size: 13px;
+    }
+    .ch-row:last-child { border-bottom: none; }
+    .ch-mark {
+      display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+      border-radius: 6px; font-size: 11px; font-weight: 600; background: #EFF6FF; color: var(--ls-brand);
+      margin-right: 6px;
+    }
+    .seg {
+      display: inline-flex; border: 1px solid var(--ls-outline); border-radius: 7px; overflow: hidden;
+    }
+    .seg button {
+      border: none; background: #FFF; color: var(--ls-muted); padding: 4px 9px; font-size: 12px; cursor: pointer;
+    }
+    .seg button.active { background: var(--ls-info-bg); color: var(--ls-brand); font-weight: 500; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 34px; padding: 0 14px; border-radius: 7px; font-size: 13px; font-weight: 500;
+      cursor: pointer; border: 1px solid var(--ls-outline); background: #FFF; color: var(--ls-ink);
+    }
+    .btn:hover { background: #F8FAFC; }
+    .btn-primary { background: var(--ls-brand); border-color: var(--ls-brand); color: #FFF; }
+    .btn-primary:hover { background: var(--ls-brand-hover); }
+    .btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .card-footer {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding-top: 14px; margin-top: 6px; border-top: 1px solid var(--ls-hairline);
+    }
+    .field { margin-bottom: 16px; }
+    .field label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+    .select, .input, .textarea {
+      width: 100%; border: 1px solid var(--ls-outline); border-radius: 7px; padding: 8px 10px;
+      font-size: 13px; color: var(--ls-ink); background: #FFF; outline: none;
+    }
+    .select:focus, .input:focus, .textarea:focus {
+      border-color: var(--ls-brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.14);
+    }
+    .playbook-box {
+      border: 1px solid var(--ls-outline); border-radius: 10px; padding: 14px 16px; margin-top: 16px;
+      background: #FFF;
+    }
+    .playbook-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+    .playbook-item { border-top: 1px solid var(--ls-hairline); padding-top: 8px; }
+    .playbook-k { font-size: 12px; color: var(--ls-subtle); margin-bottom: 2px; }
+    .playbook-v { font-size: 13px; font-weight: 500; color: var(--ls-ink); }
+    .alert-inline {
+      border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-bottom: 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .alert-danger { background: var(--ls-danger-bg); border: 1px solid var(--ls-danger-bd); color: var(--ls-danger-ink); }
+    .alert-warn { background: var(--ls-warn-bg); border: 1px solid var(--ls-warn-bd); color: var(--ls-warn-ink); }
+    .alert-ok { background: var(--ls-ok-bg); border: 1px solid var(--ls-ok-bd); color: var(--ls-ok-ink); }
+    .hl-bad { background: #FEE2E2; color: #991B1B; padding: 1px 4px; border-radius: 4px; text-decoration: underline wavy #DC2626; }
+    .metric-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .metric-pill {
+      border: 1px solid var(--ls-outline); border-radius: 10px; padding: 12px 14px; background: #FFF; cursor: pointer;
+    }
+    .metric-pill.active { border-color: var(--ls-brand); background: var(--ls-info-bg); }
+    .metric-pill .name { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    .metric-pill .nums { font-size: 12px; color: var(--ls-muted); display: flex; gap: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-weight: 500; color: var(--ls-muted); padding: 10px 12px; border-bottom: 1px solid var(--ls-outline); background: #FFF; }
+    td { padding: 12px; border-bottom: 1px solid var(--ls-hairline); vertical-align: middle; }
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.42); z-index: 50;
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 860px; max-width: 100%; height: 580px; background: #FFF; border-radius: 16px;
+      border: 1px solid var(--ls-outline); display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--ls-hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal-body { flex: 1; overflow: auto; padding: 18px 20px; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 20px; }
+    .modal-foot { padding: 12px 20px; border-top: 1px solid var(--ls-hairline); display: flex; justify-content: flex-end; gap: 10px; }
+    .info-card-preview {
+      aspect-ratio: 3 / 4; border: 1px solid var(--ls-outline); border-radius: 10px; padding: 16px;
+      background: #FFF; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .proto-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+      background: #111827; color: #E5E7EB; padding: 10px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px;
+    }
+    .proto-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .proto-btn {
+      border: 1px solid #374151; background: #1F2937; color: #E5E7EB;
+      padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
+    }
+    .proto-btn.active { background: var(--ls-brand); border-color: var(--ls-brand); color: #FFF; }
+    @media (max-width: 760px) {
+      .ch-row { grid-template-columns: 24px 1fr auto; }
+      .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .modal-body { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-title"><span class="brand-dot"></span>灵枢 AI · 933 全行业 GEO 闭环与多渠道发布原型</div>
+    <nav class="nav-tabs" aria-label="原型视图切换">
+      <button class="nav-tab active" data-view="industry">1. 行业方案闭环</button>
+      <button class="nav-tab" data-view="workbench">2. 工作台一稿多态审批</button>
+      <button class="nav-tab" data-view="geo">3. AI 搜索获客 · 内容分发</button>
+      <button class="nav-tab" data-view="admin">4. 管理端信源图谱</button>
+    </nav>
+  </header>
+
+  <main class="shell">
+    <!-- 视图 1：行业方案闭环 -->
+    <section id="view-industry" class="view active">
+      <div class="canvas-card narrow-card">
+        <h2 style="margin:0 0 18px;font-size:17px;">企业行业与增长方案</h2>
+        <div class="field">
+          <label for="ind-select">所属行业（8 大类全覆盖）</label>
+          <select id="ind-select" class="select">
+            <option value="local_food">本地餐饮</option>
+            <option value="beauty_health" selected>美业丽人</option>
+            <option value="retail">零售商超</option>
+            <option value="education">教育培训</option>
+            <option value="home_service">家居生活服务</option>
+            <option value="culture_tourism">文旅休闲</option>
+            <option value="b2b_service">企业服务</option>
+            <option value="general">其他行业</option>
+          </select>
+        </div>
+        <div class="field" id="sub-field">
+          <label for="sub-select">细分赛道（可选，缺省使用大类通用方案）</label>
+          <select id="sub-select" class="select"></select>
+        </div>
+        <div class="playbook-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:14px;" id="pb-title">已匹配：口腔医疗增长方案</strong>
+            <span class="badge badge-ok">自动激活 4 项资产</span>
+          </div>
+          <div class="playbook-grid" id="pb-grid"></div>
+        </div>
+        <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:10px;">
+          <button class="btn btn-primary" id="save-ind-btn">保存行业设置</button>
+        </div>
+        <div id="ind-toast" class="alert-inline alert-ok" style="display:none;margin-top:14px;margin-bottom:0;"></div>
+      </div>
+    </section>
+
+    <!-- 视图 2：工作台一稿多态审批 -->
+    <section id="view-workbench" class="view">
+      <div class="wb-stream">
+        <div class="user-bubble">帮我针对「杭州隐形矫正哪家靠谱」这个失分词，按豆包和 DeepSeek 权重高的渠道生成一稿多态分发方案</div>
+        <p class="ai-prose">已结合「口腔医疗」行业信源图谱与门店核验事实生成 4 个原生变体。本次模型改写实耗 <span class="mono">68</span> 积分；桌面端执行免费（<span class="mono">0</span> 积分）。</p>
+
+        <div id="wb-state-banner" style="display:none;"></div>
+
+        <div class="a2ui-card" id="wb-syndicate-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">多渠道分发方案 · 杭州隐形矫正哪家靠谱</h3>
+              <p class="card-sub">西湖明皓口腔（武林广场店） · 豆包前 3 引用 62% 来自小红书与今日头条</p>
+            </div>
+            <span class="badge badge-ok" id="wb-comp-badge">行业合规与反导流已通过</span>
+          </div>
+
+          <div id="wb-channel-list">
+            <div class="ch-row">
+              <input type="checkbox" checked aria-label="选择小红书" />
+              <div><span class="ch-mark">红</span>小红书</div>
+              <div>
+                <div style="font-weight:500;">明皓口腔官方号 <span class="badge badge-ok" style="margin-left:4px;">在线</span></div>
+                <div style="font-size:12px;color:var(--ls-muted);margin-top:2px;">无实拍图 · 已生成 3:4 干货信息卡（3 张）</div>
+              </div>
+              <span class="badge badge-warn wb-freq-tag" style="display:none;">今日已发 <span class="mono">2</span> 篇 · 建议错峰</span>
+              <div class="seg" role="group" aria-label="小红书发布模式">
+                <button class="active" data-mode="publish">正式发布</button>
+                <button data-mode="draft">存草稿</button>
+              </div>
+              <button class="btn btn-sm open-modal-btn" data-channel="小红书">精修</button>
+            </div>
+
+            <div class="ch-row">
+              <input type="checkbox" checked aria-label="选择抖音图文" />
+              <div><span class="ch-mark">抖</span>抖音图文</div>
+              <div>
+                <div style="font-weight:500;">明皓口腔杭州店 <span class="badge badge-ok" style="margin-left:4px;">在线</span></div>
+                <div style="font-size:12px;color:var(--ls-muted);margin-top:2px;">复用 3:4 干货信息卡（3 张） · 严禁外链已过滤</div>
+              </div>
+              <span></span>
+              <div class="seg" role="group" aria-label="抖音图文发布模式">
+                <button class="active" data-mode="publish">正式发布</button>
+                <button data-mode="draft">存草稿</button>
+              </div>
+              <button class="btn btn-sm open-modal-btn" data-channel="抖音图文">精修</button>
+            </div>
+
+            <div class="ch-row">
+              <input type="checkbox" checked aria-label="选择今日头条" />
+              <div><span class="ch-mark">头</span>今日头条</div>
+              <div>
+                <div style="font-weight:500;">明皓口腔科普专栏 <span class="badge badge-ok" style="margin-left:4px;">在线</span></div>
+                <div style="font-size:12px;color:var(--ls-muted);margin-top:2px;">16:9 资讯体封面 · 附门店核验事实</div>
+              </div>
+              <span></span>
+              <div class="seg" role="group" aria-label="今日头条发布模式">
+                <button class="active" data-mode="publish">正式发布</button>
+                <button data-mode="draft">存草稿</button>
+              </div>
+              <button class="btn btn-sm open-modal-btn" data-channel="今日头条">精修</button>
+            </div>
+
+            <div class="ch-row">
+              <input type="checkbox" checked aria-label="选择搜狐号" />
+              <div><span class="ch-mark">狐</span>搜狐号</div>
+              <div>
+                <div style="font-weight:500;">杭州明皓口腔 <span class="badge badge-ok" style="margin-left:4px;">在线</span></div>
+                <div style="font-size:12px;color:var(--ls-muted);margin-top:2px;">高权重快收录新闻源 · 含机构资质说明</div>
+              </div>
+              <span></span>
+              <div class="seg" role="group" aria-label="搜狐号发布模式">
+                <button class="active" data-mode="publish">正式发布</button>
+                <button data-mode="draft">存草稿</button>
+              </div>
+              <button class="btn btn-sm open-modal-btn" data-channel="搜狐号">精修</button>
+            </div>
+          </div>
+
+          <div class="card-footer" id="wb-footer">
+            <span style="font-size:12px;color:var(--ls-muted);" id="wb-foot-hint">L2 需确认 · 桌面端执行 0 积分</span>
+            <div style="display:flex;gap:8px;">
+              <button class="btn" id="wb-draft-all">全部存草稿</button>
+              <button class="btn btn-primary" id="wb-confirm-btn">确认派发已选（4 个渠道）</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 3：复用现有 /growth/geo（AI 搜索获客 → 内容分发 Tab 升级） -->
+    <section id="view-geo" class="view">
+      <div class="canvas-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:12px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <h2 style="margin:0;font-size:18px;">AI 搜索获客</h2>
+            <span class="badge badge-info">西湖明皓口腔 · 口腔医疗</span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn">+ 新增意图词</button>
+            <button class="btn btn-primary">发起 AI 搜店首诊</button>
+          </div>
+        </div>
+        <!-- 承接 934 现有 4 项总览指标 -->
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:12px 0 18px;border-bottom:1px solid var(--ls-hairline);margin-bottom:16px;">
+          <div><div style="font-size:12px;color:var(--ls-muted);">品牌 AI 提及率</div><div class="mono" style="font-size:22px;font-weight:700;margin-top:4px;">66.7%</div></div>
+          <div><div style="font-size:12px;color:var(--ls-muted);">本月桌面探测</div><div class="mono" style="font-size:22px;font-weight:700;margin-top:4px;">36 <span style="font-size:12px;font-weight:400;color:var(--ls-subtle);">/ 60 词次</span></div></div>
+          <div><div style="font-size:12px;color:var(--ls-muted);">30 天爬虫读取</div><div class="mono" style="font-size:22px;font-weight:700;margin-top:4px;">1,286</div></div>
+          <div><div style="font-size:12px;color:var(--ls-muted);">归因获客线索</div><div class="mono" style="font-size:22px;font-weight:700;margin-top:4px;">28</div></div>
+        </div>
+        <!-- 承接 934 现有 3 Tab（聚焦第 3 个 Tab：内容分发） -->
+        <div style="display:flex;gap:20px;border-bottom:1px solid var(--ls-outline);margin-bottom:16px;font-size:13px;">
+          <span style="padding:8px 2px;color:var(--ls-muted);">意图词库 <span class="mono">6</span></span>
+          <span style="padding:8px 2px;color:var(--ls-muted);">托管名片页 <span class="mono">3</span></span>
+          <span style="padding:8px 2px;color:var(--ls-brand);font-weight:600;border-bottom:2px solid var(--ls-brand);">内容分发 <span class="mono">47</span></span>
+        </div>
+        <div class="metric-strip">
+          <div class="metric-pill active"><div class="name">全部 7 渠道</div><div class="nums"><span>已发 <b class="mono">47</b></span><span>引用 <b class="mono">51%</b></span><span>线索 <b class="mono">24</b></span></div></div>
+          <div class="metric-pill"><div class="name">小红书</div><div class="nums"><span>已发 <b class="mono">12</b></span><span>引用 <b class="mono">58%</b></span><span>线索 <b class="mono">9</b></span></div></div>
+          <div class="metric-pill"><div class="name">今日头条</div><div class="nums"><span>已发 <b class="mono">15</b></span><span>引用 <b class="mono">53%</b></span><span>线索 <b class="mono">6</b></span></div></div>
+          <div class="metric-pill"><div class="name">抖音图文 / 搜狐号</div><div class="nums"><span>已发 <b class="mono">20</b></span><span>引用 <b class="mono">45%</b></span><span>线索 <b class="mono">9</b></span></div></div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>稿件标题与买单词</th>
+              <th>渠道与模式</th>
+              <th>发布状态</th>
+              <th>AI 引用命中</th>
+              <th>关联线索</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><div style="font-weight:500;">杭州隐形矫正避坑：3 项必看资质与透明价目</div><div style="font-size:12px;color:var(--ls-muted);">杭州隐形矫正哪家靠谱</div></td>
+              <td>小红书 · 正式发布</td>
+              <td><span class="badge badge-ok">已发布</span></td>
+              <td><span class="badge badge-info">已被 AI 引用 · 豆包 / DeepSeek</span></td>
+              <td class="mono">4</td>
+              <td><button class="btn btn-sm open-modal-btn" data-channel="小红书">查看凭证</button></td>
+            </tr>
+            <tr>
+              <td><div style="font-weight:500;">2026 杭州隐形矫正怎么选？武林广场周边机构对比</div><div style="font-size:12px;color:var(--ls-muted);">杭州隐形矫正哪家靠谱</div></td>
+              <td>今日头条 · 正式发布</td>
+              <td><span class="badge badge-ok">已发布</span></td>
+              <td><span class="badge badge-info">已被 AI 引用 · 豆包</span></td>
+              <td class="mono">2</td>
+              <td><button class="btn btn-sm open-modal-btn" data-channel="今日头条">查看凭证</button></td>
+            </tr>
+            <tr>
+              <td><div style="font-weight:500;">隐形矫正前必问医生的 5 个问题（干货图卡）</div><div style="font-size:12px;color:var(--ls-muted);">杭州隐形矫正大概多少钱</div></td>
+              <td>抖音图文 · 存草稿</td>
+              <td><span class="badge badge-neutral">草稿已保存</span></td>
+              <td style="color:var(--ls-subtle);">待发布后追踪</td>
+              <td class="mono">0</td>
+              <td><button class="btn btn-sm">打开桌面端</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 视图 4：管理端两级行业信源权重图谱 -->
+    <section id="view-admin" class="view">
+      <div class="canvas-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+          <h2 style="margin:0;font-size:17px;">平台脱敏信源权重图谱（两级行业下钻）</h2>
+          <div style="display:flex;gap:8px;">
+            <select class="select" style="width:140px;" aria-label="筛选行业大类"><option>美业丽人</option><option>本地餐饮</option><option>家居生活服务</option><option>企业服务</option></select>
+            <select class="select" style="width:140px;" aria-label="筛选细分赛道"><option>口腔医疗</option><option>医美护肤</option><option>美业养生</option></select>
+            <select class="select" style="width:130px;" aria-label="筛选 AI 引擎"><option>豆包</option><option>DeepSeek</option><option>腾讯元宝</option></select>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>引用域名</th>
+              <th>内容形态</th>
+              <th>权重占比</th>
+              <th>近 30 天脱敏样本量</th>
+              <th>权重来源</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="mono">xiaohongshu.com</td><td>小红书避坑图集</td><td class="mono">36.4%</td><td class="mono">184</td><td><span class="badge badge-ok">实时图谱生效</span></td></tr>
+            <tr><td class="mono">toutiao.com</td><td>头条本地科普资讯</td><td class="mono">25.8%</td><td class="mono">131</td><td><span class="badge badge-ok">实时图谱生效</span></td></tr>
+            <tr><td class="mono">zhihu.com</td><td>知乎深度问答</td><td class="mono">19.2%</td><td class="mono">97</td><td><span class="badge badge-ok">实时图谱生效</span></td></tr>
+            <tr><td class="mono">sohu.com</td><td>搜狐号新闻源</td><td class="mono">10.5%</td><td class="mono">53</td><td><span class="badge badge-ok">实时图谱生效</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- 居中精修 Modal（遵循 951 锁高规范，零抽屉） -->
+  <div class="modal-backdrop" id="edit-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <strong id="modal-title">渠道变体精修 · 小红书</strong>
+        <button class="btn btn-sm" id="close-modal-btn">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <div class="field">
+            <label for="m-title">标题</label>
+            <input id="m-title" class="input" value="杭州隐形矫正怎么选不踩坑？3 项必看核验清单" />
+          </div>
+          <div class="field">
+            <label for="m-body">正文（保存自动复检行业违禁词与反导流）</label>
+            <textarea id="m-body" class="textarea" rows="8">整理了杭州武林广场附近做隐形矫正最容易忽略的 3 件事：
+1. 查机构医疗执业许可证与主诊医师备案；
+2. 确认方案报价是否包含保持器与复诊拍片；
+3. 优先选择可提供数字化口扫方案预览的机构。
+
+以上为门店核验公开信息整理，具体方案以到院面诊检查为准。</textarea>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label for="m-tags">话题标签</label>
+            <input id="m-tags" class="input" value="#杭州隐形矫正 #杭州看牙攻略 #口腔科普" />
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-size:13px;font-weight:500;">3:4 干货信息卡预览（无实拍图自动兜底）</span>
+            <button class="btn btn-sm">上传门店实拍图</button>
+          </div>
+          <div class="info-card-preview">
+            <div>
+              <div style="font-size:11px;color:var(--ls-brand);font-weight:600;margin-bottom:8px;">杭州口腔避坑清单 · 01/03</div>
+              <div style="font-size:16px;font-weight:700;line-height:1.4;margin-bottom:12px;">隐形矫正前必核验的 3 项硬指标</div>
+              <ul style="margin:0;padding-left:16px;font-size:12px;line-height:1.8;color:#374151;">
+                <li>机构执业资质与主诊医师执业证</li>
+                <li>透明报价清单（含保持器与复诊）</li>
+                <li>数字化口扫 3D 方案可见可追溯</li>
+              </ul>
+            </div>
+            <div style="border-top:1px solid var(--ls-hairline);padding-top:8px;font-size:11px;color:var(--ls-subtle);display:flex;justify-content:space-between;">
+              <span>西湖明皓口腔 · 核验事实</span><span class="mono">3:4 PNG</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="close-modal-btn-2">取消</button>
+        <button class="btn btn-primary" id="save-modal-btn">保存微调并复检合规</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部状态切换栏（与业务 UI 视觉隔离） -->
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口 · 933 多态切换：</span>
+    <div class="proto-btns">
+      <button class="proto-btn active" data-state="default">默认可派发</button>
+      <button class="proto-btn" data-state="anti_leak">反导流拦截态</button>
+      <button class="proto-btn" data-state="freq_warn">日频护栏提醒</button>
+      <button class="proto-btn" data-state="offline">桌面端离线态</button>
+      <button class="proto-btn" data-state="converged">已确认收敛态</button>
+    </div>
+  </div>
+
+  <script>
+    const PLAYBOOKS = {
+      local_food: { title: '本地餐饮增长方案', subs: [['', '使用本地餐饮通用方案'], ['hotpot', '正餐与火锅'], ['tea_bakery', '茶饮与烘焙']], tpl: '餐饮门店专属名片（含招牌菜与预约）', ch: '小红书、抖音图文、今日头条', comp: '餐饮广告与食品安全词库', words: '12 个到店买单词骨架' },
+      beauty_health: { title: '美业丽人增长方案', subs: [['', '使用美业丽人通用方案'], ['dental', '口腔医疗'], ['medical_beauty', '医美护肤'], ['beauty_salon', '美业养生']], tpl: '口腔诊所 / 医美机构专属名片（含资质与价目）', ch: '小红书、知乎、抖音图文、百家号', comp: '医疗广告法强合规红线词库', words: '15 个高客单决策买单词' },
+      retail: { title: '零售商超增长方案', subs: [['', '使用零售商超通用方案']], tpl: '零售门店专属名片（含品类与配送）', ch: '小红书、抖音图文、今日头条、搜狐号', comp: '零售价格与正品承诺词库', words: '10 个品类选购买单词' },
+      education: { title: '教育培训增长方案', subs: [['', '使用教育培训通用方案']], tpl: '教培机构专属名片（含课程与试听）', ch: '知乎、小红书、百家号、公众号', comp: '教培反保过承诺词库', words: '14 个课程与避坑买单词' },
+      home_service: { title: '家居生活服务增长方案', subs: [['', '使用家居服务通用方案'], ['home_decor', '家装设计'], ['home_maintenance', '家政与汽车服务']], tpl: '家装与生活服务专属名片（含案例与质保）', ch: '知乎、小红书、今日头条、搜狐号', comp: '家装质保与报价合规词库', words: '14 个本地口碑买单词' },
+      culture_tourism: { title: '文旅休闲增长方案', subs: [['', '使用文旅休闲通用方案']], tpl: '文旅休闲专属名片（含攻略与预订）', ch: '小红书、抖音图文、今日头条、公众号', comp: '文旅票务与消费提示词库', words: '12 个攻略与预订买单词' },
+      b2b_service: { title: '企业服务增长方案', subs: [['', '使用企业服务通用方案'], ['b2b_saas', '软件与数字化'], ['legal_finance', '律所与财税咨询']], tpl: '企业服务专属名片（含案例与方案咨询）', ch: '知乎、百家号、搜狐号、公众号', comp: '企服资质与案例合规词库', words: '16 个选型对比买单词' },
+      general: { title: '通用行业增长方案', subs: [['', '标准通用方案']], tpl: '通用品牌事实名片', ch: '知乎、百家号、今日头条、搜狐号', comp: '全行业通用广告法词库', words: '10 个通用品牌买单词' }
+    };
+
+    const indSel = document.getElementById('ind-select');
+    const subSel = document.getElementById('sub-select');
+    function renderPlaybook() {
+      const p = PLAYBOOKS[indSel.value];
+      subSel.innerHTML = p.subs.map(([v, l], i) => `<option value="${v}" ${indSel.value==='beauty_health'&&v==='dental'?'selected':''}>${l}</option>`).join('');
+      const subLabel = subSel.options[subSel.selectedIndex]?.text || p.title;
+      document.getElementById('pb-title').textContent = `已匹配：${subSel.value ? subLabel + '增长方案' : p.title}`;
+      document.getElementById('pb-grid').innerHTML = `
+        <div class="playbook-item"><div class="playbook-k">托管名片模板</div><div class="playbook-v">${p.tpl}</div></div>
+        <div class="playbook-item"><div class="playbook-k">冷启动主攻渠道</div><div class="playbook-v">${p.ch}</div></div>
+        <div class="playbook-item"><div class="playbook-k">自动挂载合规词库</div><div class="playbook-v">${p.comp}</div></div>
+        <div class="playbook-item"><div class="playbook-k">首诊意图词包</div><div class="playbook-v">${p.words}</div></div>`;
+    }
+    indSel.addEventListener('change', renderPlaybook);
+    subSel.addEventListener('change', () => {
+      const p = PLAYBOOKS[indSel.value];
+      const subLabel = subSel.options[subSel.selectedIndex]?.text;
+      document.getElementById('pb-title').textContent = `已匹配：${subSel.value ? subLabel + '增长方案' : p.title}`;
+    });
+    renderPlaybook();
+
+    document.getElementById('save-ind-btn').addEventListener('click', () => {
+      const t = document.getElementById('ind-toast');
+      const label = subSel.value ? subSel.options[subSel.selectedIndex].text : indSel.options[indSel.selectedIndex].text;
+      t.textContent = `已切换至「${label}」增长方案，已有门店资料完整保留，下次发布名片页生效`;
+      t.style.display = 'flex';
+    });
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('view-' + btn.dataset.view).classList.add('active');
+      });
+    });
+
+    document.querySelectorAll('.seg').forEach(seg => {
+      seg.querySelectorAll('button').forEach(b => {
+        b.addEventListener('click', () => {
+          seg.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+          b.classList.add('active');
+        });
+      });
+    });
+
+    const modal = document.getElementById('edit-modal');
+    document.querySelectorAll('.open-modal-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        document.getElementById('modal-title').textContent = `渠道变体精修 · ${b.dataset.channel}`;
+        modal.classList.add('open');
+      });
+    });
+    ['close-modal-btn', 'close-modal-btn-2', 'save-modal-btn'].forEach(id => {
+      document.getElementById(id).addEventListener('click', () => modal.classList.remove('open'));
+    });
+
+    function applyWorkbenchState(state) {
+      document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.querySelector('[data-view="workbench"]').classList.add('active');
+      document.getElementById('view-workbench').classList.add('active');
+
+      const banner = document.getElementById('wb-state-banner');
+      const badge = document.getElementById('wb-comp-badge');
+      const freqTags = document.querySelectorAll('.wb-freq-tag');
+      const confirmBtn = document.getElementById('wb-confirm-btn');
+      const draftAllBtn = document.getElementById('wb-draft-all');
+      const footHint = document.getElementById('wb-foot-hint');
+
+      banner.style.display = 'none';
+      freqTags.forEach(el => el.style.display = 'none');
+      badge.className = 'badge badge-ok';
+      badge.textContent = '行业合规与反导流已通过';
+      confirmBtn.disabled = false;
+      confirmBtn.style.display = 'inline-flex';
+      draftAllBtn.style.display = 'inline-flex';
+      confirmBtn.textContent = '确认派发已选（4 个渠道）';
+      footHint.textContent = 'L2 需确认 · 桌面端执行 0 积分';
+
+      if (state === 'anti_leak') {
+        banner.style.display = 'flex';
+        banner.className = 'alert-inline alert-danger';
+        banner.innerHTML = `<div><strong>小红书正文命中反导流拦截：</strong>检测到外链 <span class="hl-bad">p.lingshu.ai/minghao</span> 与微信号 <span class="hl-bad">wx_mh888</span>，小红书与抖音图文严禁正文或图卡出现外部链接及联系方式。</div><button class="btn btn-sm btn-primary" onclick="applyWorkbenchState('default')">AI 一键合规改写</button>`;
+        badge.className = 'badge badge-danger';
+        badge.textContent = '1 个渠道命中反导流拦截';
+        confirmBtn.disabled = true;
+      } else if (state === 'freq_warn') {
+        freqTags.forEach(el => el.style.display = 'inline-flex');
+        banner.style.display = 'flex';
+        banner.className = 'alert-inline alert-warn';
+        banner.innerHTML = `<div>小红书槽位「明皓口腔官方号」今日已发 <span class="mono">2</span> 篇，继续发送可能触发平台限流，建议错峰排队。</div>`;
+        draftAllBtn.textContent = '小红书错峰排队';
+        confirmBtn.textContent = '仍要立即派发（4 个渠道）';
+      } else if (state === 'offline') {
+        banner.style.display = 'flex';
+        banner.className = 'alert-inline alert-warn';
+        banner.innerHTML = `<div>桌面执行端当前离线：可转入 24 小时待领队列（开机自动静默发布），或直接复制合规图文包手动发布。</div>`;
+        confirmBtn.textContent = '转入 24h 离线待领队列';
+      } else if (state === 'converged') {
+        confirmBtn.style.display = 'none';
+        draftAllBtn.style.display = 'none';
+        footHint.innerHTML = `<span class="badge badge-ok">已确认并派发至桌面端（4 个渠道） · 桌面端执行 0 积分</span>`;
+      }
+    }
+
+    document.querySelectorAll('.proto-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.proto-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyWorkbenchState(btn.dataset.state);
+      });
+    });
+  </script>
+</body>
+</html>

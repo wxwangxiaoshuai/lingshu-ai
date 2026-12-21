@@ -1,4 +1,8 @@
-import type { ComplianceAnnotationItem } from '@lingshu/shared';
+import type {
+  ComplianceAnnotationItem,
+  ComplianceChannel,
+  TenantIndustry,
+} from '@lingshu/shared';
 import { CheckCircle2, ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
@@ -22,6 +26,8 @@ export interface ComplianceRewriteCardProps {
   readonly warnCount: number;
   readonly affectedFields: readonly string[];
   readonly fields?: readonly ComplianceFieldDraft[];
+  readonly channel?: ComplianceChannel;
+  readonly industry?: TenantIndustry;
   readonly className?: string;
 }
 
@@ -32,6 +38,8 @@ export function ComplianceRewriteCard({
   warnCount,
   affectedFields,
   fields: initialFields,
+  channel,
+  industry,
   className,
 }: ComplianceRewriteCardProps) {
   const { dispatch } = useLiquidActionDispatch();
@@ -59,15 +67,26 @@ export function ComplianceRewriteCard({
         handlerKey: 'compliance.rewrite',
         payload: {
           fields: targetFields.map((f) => ({ key: f.key, text: f.text })),
+          ...(channel ? { channel } : {}),
+          ...(industry ? { industry } : {}),
         },
-      })) as { readonly rewritten?: Readonly<Record<string, string>> } | undefined;
+      })) as
+        | {
+            readonly rewritten?: Readonly<Record<string, string>>;
+            readonly fieldDecisions?: Readonly<Record<string, 'PASS' | 'WARN' | 'BLOCK'>>;
+            readonly fieldAnnotations?: Readonly<Record<string, readonly ComplianceAnnotationItem[]>>;
+          }
+        | undefined;
 
       if (res?.rewritten) {
         setFields((prev) =>
           prev.map((f) => {
             const nextText = res.rewritten?.[f.key];
             if (nextText === undefined) return f;
-            return { ...f, text: nextText, decision: 'PASS', annotations: [] };
+            // 933：严格按后端真实复检结果更新字段态，严禁硬编码 PASS 造成反导流假绿标
+            const nextDecision = res.fieldDecisions?.[f.key] ?? 'PASS';
+            const nextAnnotations = res.fieldAnnotations?.[f.key] ?? [];
+            return { ...f, text: nextText, decision: nextDecision, annotations: nextAnnotations };
           }),
         );
       }
@@ -85,7 +104,12 @@ export function ComplianceRewriteCard({
       const res = (await dispatch({
         kind: 'DIRECT_API',
         handlerKey: 'compliance.check',
-        payload: { key, text },
+        payload: {
+          key,
+          text,
+          ...(channel ? { channel } : {}),
+          ...(industry ? { industry } : {}),
+        },
       })) as { readonly decision?: 'PASS' | 'WARN' | 'BLOCK'; readonly annotations?: readonly ComplianceAnnotationItem[] } | undefined;
       if (res?.decision) {
         setFields((prev) =>

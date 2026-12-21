@@ -38,6 +38,12 @@ describe('desktop-agent drivers & runtime', () => {
       'geo.probe.yuanbao',
       'baijiahao.article',
       'wechat_mp.article',
+      'toutiao.article',
+      'sohu.article',
+      'xiaohongshu.note',
+      'douyin.imagetext',
+      'xiaohongshu.backfill_url',
+      'douyin.backfill_url',
     ]);
   });
 
@@ -207,4 +213,26 @@ describe('desktop-agent drivers & runtime', () => {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+});
+
+import { confirmSubmission, matchPublishedLink } from './publication-confirmation.js';
+
+it('回查跳过空标题，重名或仅前缀相同不能自动归因', () => {
+  const rows = [{ text: '', href: 'wrong' }, { text: '目标', href: 'correct' }];
+  expect(matchPublishedLink(rows, '目标', 20)).toBe('correct');
+  expect(matchPublishedLink(rows, '目标详情', 20)).toBeNull();
+  expect(matchPublishedLink([...rows, { text: '目标', href: 'other' }], '目标', 20)).toBeNull();
+});
+
+it('提交后验证码需接管，平台拒绝不能误报成功', async () => {
+  const page = { evaluate: async () => '发布失败' } as unknown as DesktopBrowserPageLike;
+  const ctx = createMockCtx(page);
+  let blocked = true;
+  await expect(confirmSubmission(ctx, page, false, async () => {
+    if (!blocked) return null;
+    blocked = false;
+    return 'CAPTCHA_REQUIRED';
+  }, null)).rejects.toThrow('未确认');
+  expect(ctx.requestHumanTakeover).toHaveBeenCalledOnce();
+  await expect(confirmSubmission(ctx, page, true, async () => null, null)).rejects.toThrow('未确认');
 });

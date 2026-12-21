@@ -1,6 +1,18 @@
+import { directoryEmpty, directoryStyles } from './geo-directory-view.js';
 import { publicImage, publicBody, publicTheme } from './geo-public-view.js';
-import { GEO_INDUSTRY_LABELS, type GeoTemplateCode } from '@lingshu/shared';
+import {
+  TENANT_INDUSTRIES,
+  TENANT_INDUSTRY_LABELS,
+  TENANT_SUB_INDUSTRIES_BY_PARENT,
+  TENANT_SUB_INDUSTRY_LABELS,
+  isValidSubIndustry,
+  normalizeLegacyGeoIndustryCode,
+  type GeoTemplateCode,
+  type TenantIndustry,
+  type TenantSubIndustry,
+} from '@lingshu/shared';
 import { escapeHtml, serializeSafeJsonLd } from './geo-anchor-gate.js';
+import { getGeoIndustryPlaybook } from './geo-industry-playbook.js';
 import { buildPublicAnchorUrl } from './geo-slug.js';
 
 export interface GeoIndustryTemplateSpec {
@@ -65,6 +77,8 @@ export function renderPublicAnchorHtml(input: {
   readonly tenantSlug: string;
   readonly storeSlug: string | null;
   readonly templateCode: GeoTemplateCode;
+  readonly industryCode?: string | null;
+  readonly subIndustryCode?: string | null;
   readonly robotsMeta: 'index,follow' | 'noindex,nofollow';
   readonly isTrialPreview?: boolean;
   readonly snapshot: Record<string, unknown>;
@@ -72,6 +86,10 @@ export function renderPublicAnchorHtml(input: {
   readonly leadApiUrl: string;
 }): string {
   const template = GeoIndustryTemplateRegistry[input.templateCode] ?? GeoIndustryTemplateRegistry.GENERAL;
+  const playbook = input.industryCode
+    ? getGeoIndustryPlaybook(input.industryCode, input.subIndustryCode)
+    : null;
+  const schemaOrgType = playbook?.schemaOrgType ?? template.schemaOrgType;
   const snap = input.snapshot;
   const conv = input.conversionConfig ?? {};
   const title = readStr(snap, 'storeName') || readStr(snap, 'brandName') || '官方品牌事实名片';
@@ -86,7 +104,7 @@ export function renderPublicAnchorHtml(input: {
 
   const entityJsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
-    '@type': template.schemaOrgType,
+    '@type': schemaOrgType,
     name: title,
     url: canonicalUrl,
     ...(mainBusiness ? { description: mainBusiness } : {}),
@@ -175,7 +193,7 @@ export function renderPublicSitemapXml(
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items}\n</urlset>\n`;
 }
 
-/** 渲染公开 /directory 城市/行业合规名录聚合页（零内部 ID、行业枚举转中文标签、完整语义地标） */
+/** 渲染公开 /directory 城市/行业合规名录聚合页（零内部 ID、两级中文行业标签、完整语义地标） */
 export function renderPublicDirectoryHtml(
   publicBaseUrl: string,
   pages: ReadonlyArray<{
@@ -183,25 +201,47 @@ export function renderPublicDirectoryHtml(
     readonly storeSlug: string | null;
     readonly city: string | null;
     readonly industryCode: string | null;
+    readonly subIndustryCode?: string | null;
     readonly displayName: string;
     readonly coverUrl?: unknown;
   }>,
-  filter: { page?: number; city?: string; industryCode?: string; more?: boolean } = {},
+  filter: { page?: number; city?: string; industryCode?: string; subIndustryCode?: string; more?: boolean } = {},
 ): string {
   const page = filter.page ?? 1;
   const city = escapeHtml(filter.city ?? '');
-  const url = (n:number) => escapeHtml('/directory?' + new URLSearchParams({
-    city: filter.city ?? '', industry: filter.industryCode ?? '', page:String(n),
-  }));
+  const selectedIndustry = filter.industryCode && (TENANT_INDUSTRIES as readonly string[]).includes(filter.industryCode)
+    ? (filter.industryCode as TenantIndustry)
+    : undefined;
+  const subOptions = selectedIndustry
+    ? (TENANT_SUB_INDUSTRIES_BY_PARENT[selectedIndustry] as readonly TenantSubIndustry[])
+    : [];
+  const url = (n: number) =>
+    escapeHtml(
+      '/directory?' +
+        new URLSearchParams({
+          city: filter.city ?? '',
+          industry: filter.industryCode ?? '',
+          ...(filter.subIndustryCode ? { subIndustry: filter.subIndustryCode } : {}),
+          page: String(n),
+        }),
+    );
   const listHtml =
     pages.length === 0
-      ? '<p>暂无已开放收录的认证商家。</p>'
+      ? directoryEmpty(Boolean(city || filter.industryCode || filter.subIndustryCode || page > 1))
       : `<ul class="catalog">${pages
           .map((p) => {
             const href = escapeHtml(buildPublicAnchorUrl(publicBaseUrl, p.tenantSlug, p.storeSlug));
-            const industryLabel = p.industryCode
-              ? (GEO_INDUSTRY_LABELS[p.industryCode] ?? '认证服务商')
-              : null;
+            let industryLabel: string | null = null;
+            if (p.industryCode) {
+              const norm = normalizeLegacyGeoIndustryCode(p.industryCode);
+              const mainLabel = TENANT_INDUSTRY_LABELS[norm.industry];
+              const effectiveSub =
+                p.subIndustryCode && isValidSubIndustry(norm.industry, p.subIndustryCode)
+                  ? p.subIndustryCode
+                  : norm.subIndustry;
+              const subLabel = effectiveSub ? TENANT_SUB_INDUSTRY_LABELS[effectiveSub] : null;
+              industryLabel = subLabel ? `${mainLabel} · ${subLabel}` : mainLabel;
+            }
             const meta = [p.city, industryLabel].filter(Boolean).join(' · ');
             const cover = publicImage(p.coverUrl);
             return `<li><a href="${href}">${cover ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${cover}">` : ''}${escapeHtml(p.displayName)}</a>${meta ? ` <span>(${escapeHtml(meta)})</span>` : ''}</li>`;
@@ -214,19 +254,28 @@ export function renderPublicDirectoryHtml(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="robots" content="index,follow" />
-  <title>认证商家合规事实名录</title>
-  ${BASE_PUBLIC_STYLES}${publicTheme}
+  <title>商家名录 · 灵枢</title>
+  ${directoryStyles}
 </head>
 <body>
   <a href="#main-content" class="skip-link">跳到正文</a>
-  <header><h1>发现身边的好店</h1></header>
-  <main id="main-content"><form action="/directory">
-    <label>城市<input name="city" value="${city}" maxlength="32" autocomplete="address-level2"></label>
+  <main id="main-content"><header><div class="tag">灵枢 · 商家名录</div><h1>发现身边的好店</h1></header><form action="/directory">
+    <label><span>城市</span><input placeholder="输入城市名称" name="city" value="${city}" maxlength="32" autocomplete="address-level2"></label>
     <select name="industry" aria-label="行业"><option value="">全部行业</option>
-    ${Object.entries(GEO_INDUSTRY_LABELS).map(([k,v])=>`<option value="${escapeHtml(k)}" ${filter.industryCode===k?'selected':''}>${escapeHtml(v)}</option>`).join('')}</select>
+    ${TENANT_INDUSTRIES.map((k) => `<option value="${escapeHtml(k)}" ${filter.industryCode === k ? 'selected' : ''}>${escapeHtml(TENANT_INDUSTRY_LABELS[k])}</option>`).join('')}</select>
+    ${
+      subOptions.length > 0
+        ? `<select name="subIndustry" aria-label="细分赛道"><option value="">全部细分赛道</option>${subOptions
+            .map(
+              (sub) =>
+                `<option value="${escapeHtml(sub)}" ${filter.subIndustryCode === sub ? 'selected' : ''}>${escapeHtml(TENANT_SUB_INDUSTRY_LABELS[sub])}</option>`,
+            )
+            .join('')}</select>`
+        : ''
+    }
     <button class="main">筛选</button> <a href="/directory">重置</a></form>
     ${listHtml}
-    <nav>${page>1?`<a href="${url(page-1)}">上一页</a>`:''} 第 ${page} 页 ${filter.more&&page<100?`<a href="${url(page+1)}">下一页</a>`:''}</nav>
+    ${page > 1 || filter.more ? `<nav aria-label="名录分页">${page > 1 ? `<a href="${url(page - 1)}">上一页</a>` : ''} 第 ${page} 页 ${filter.more && page < 100 ? `<a href="${url(page + 1)}">下一页</a>` : ''}</nav>` : ''}
   </main>
 </body>
 </html>`;

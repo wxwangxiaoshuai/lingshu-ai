@@ -23,8 +23,11 @@ import {
   createBochaWebSearchAdapter,
   createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,
   createGeoDesktopDispatchAdapter,
+  createGeoInfoCardService,
   createGeoJobEnqueueAdapter,
+  createModelGeoContentRewriter,
   createPgGeoComplianceCheckPort,
+  createResvgInfoCardRenderer,
 } from '@lingshu/core-domains/geo';
 import {
   createModelBillingAdapter,
@@ -135,6 +138,7 @@ import { createFileQueryPort, type FileQueryPort } from '@lingshu/core-domains/f
 import {
   createFileScenePolicyRegistry,
   registerAgentFileScenePolicies,
+  registerGeoFileScenePolicies,
   type FileScenePolicyRegistry,
 } from '@lingshu/core-domains/file';
 import { createFileService, type FileService } from '@lingshu/core-domains/file';
@@ -273,6 +277,7 @@ import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
 import { registerAdminComplianceRoutes } from './modules/compliance/admin-compliance.routes.js';
 import { createGeoModule, type GeoModule } from './modules/geo/geo.module.js';
 import { registerMerchantGeoRoutes } from './modules/geo/merchant-geo.routes.js';
+import { registerMerchantTenantRoutes } from './modules/tenant/merchant-tenant.routes.js';
 import { registerAdminGeoRoutes } from './modules/geo/admin-geo.routes.js';
 import { registerPublicGeoRoutes } from './modules/geo/public-geo.routes.js';
 import {
@@ -895,6 +900,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         uploadMode: 'SERVER_ONLY',
       });
       registerAgentFileScenePolicies(filePolicyRegistry);
+      registerGeoFileScenePolicies(filePolicyRegistry);
 
       // 979/978/977 全模态模型执行底座与控制面装配（真实 PG + Redis + 985 计费中心 + 993 COS）
       if (catalogPricingCenter) {
@@ -1240,6 +1246,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       signCode:(objectKey,contentLength)=>storageRegistry.getDefault().presignUpload({objectKey,contentLength,contentType:'image/png',expiresInSeconds:120}),
       desktopService,
       fileService: fileCenter?.fileService,
+      fileQueryPort: fileCenter?.fileQueryPort,
     });
   }
   const otelTracer = createOtelGenAiTracer({
@@ -1580,6 +1587,29 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           creditPrecheck: geoCreditPrecheck,creditDeduct:createGeoCreditDeductAdapter(creditService),
           desktopDispatch: geoDesktopDispatch,
           jobEnqueue: geoJobEnqueue,
+          contentRewriter: createModelGeoContentRewriter({
+            modelRuntime: modelRuntimeCenter?.client,
+          }),
+          infoCardService: fileCenter
+            ? createGeoInfoCardService({
+                renderer: createResvgInfoCardRenderer(),
+                ingestServerStream: (ctx, input) =>
+                  fileCenter.fileService.ingestServerStream(ctx, {
+                    bizDomain: input.bizDomain,
+                    bizScene: input.bizScene,
+                    fileName: input.fileName,
+                    mimeType: input.mimeType,
+                    stream: input.stream,
+                    idempotencyKey: `geo_infocard:${ctx.tenantId}:${input.fileName}`,
+                  }),
+              })
+            : undefined,
+          fileQueryPort: fileCenter?.fileQueryPort,
+        });
+        registerMerchantTenantRoutes(merchantApp, {
+          db: dbHandle.db,
+          guards,
+          publicCache: geoModule.publicCache,
         });
         registerMerchantGeoRoutes(merchantApp, {
           publicBaseUrl: env.GEO_PUBLIC_BASE_URL,

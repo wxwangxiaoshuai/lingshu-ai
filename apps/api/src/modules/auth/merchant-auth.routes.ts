@@ -6,6 +6,7 @@ import {
   ApiResult,
   PublicAuthSmsSceneSchema,
   TenantIndustrySchema,
+  TenantSubIndustrySchema,
 } from '@lingshu/shared';
 import { resolveCookieSecure, type ApiEnv } from '../../config/env.js';
 import { SESSION_COOKIE_NAME, clearSessionCookie, setSessionCookie, type AuthGuards } from '../../plugins/auth-guard.js';
@@ -41,6 +42,7 @@ const RegisterBodySchema = z.object({
   companyName: z.string().trim().min(2, '请输入 2~50 字企业或品牌名称').max(50, '企业或品牌名称不超过 50 字'),
   displayName: z.string().trim().min(2, '请输入 2~20 字主理人姓名').max(20, '主理人姓名不超过 20 字'),
   industry: TenantIndustrySchema,
+  subIndustry: TenantSubIndustrySchema.nullable().optional(),
 });
 
 const PasswordLoginBodySchema = z.object({

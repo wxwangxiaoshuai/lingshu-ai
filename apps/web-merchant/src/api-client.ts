@@ -19,6 +19,7 @@ import type {
   TeamJoinRequestStatus,
   TenantId,
   TenantIndustry,
+  TenantSubIndustry,
   TenantStatus,
   UserId,
   UserRole,
@@ -299,6 +300,7 @@ export const merchantAuthApi = {
     companyName: string;
     displayName: string;
     industry: TenantIndustry;
+    subIndustry?: TenantSubIndustry | null;
   }) {
     return exclusiveAuth(() => merchantFetch<MerchantAuthPayload>('/api/v1/merchant/auth/register', {
       method: 'POST',

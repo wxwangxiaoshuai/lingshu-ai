@@ -163,6 +163,12 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
 /** 商家端设置二级子路由注册表（严格对齐 957 merchant-shell.js） */
 export const MERCHANT_SETTINGS_ROUTES: readonly MerchantSettingsSubRouteMeta[] = [
   {
+    id: 'company',
+    path: '/settings/company',
+    label: '企业设置',
+    description: '维护企业所属行业与细分赛道，同步品牌名片与内容增长方案',
+  },
+  {
     id: 'stores',
     path: '/settings/stores',
     label: '门店管理',

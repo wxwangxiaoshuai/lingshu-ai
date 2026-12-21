@@ -1,15 +1,36 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { FileService } from '@lingshu/core-domains/file';
+import type { FileQueryPort, FileService } from '@lingshu/core-domains/file';
 import {
   ApiResult,
   AppError,
+  DesktopPlatformSchema,
   IdFactory,
   type DesktopSlotId,
   type FileId,
   type StoreId,
 } from '@lingshu/shared';
 import type { DesktopService } from './desktop.service.js';
+
+const GEO_ALLOWED_DEVICE_DOWNLOAD_SCENES = new Set([
+  'geo:infocards',
+  'geo:syndicate_media',
+  'geo:anchor_photos',
+]);
+
+function extractAllowedFileIdsFromArgs(argsJson: Record<string, unknown> | null): Set<string> {
+  const allowed = new Set<string>();
+  if (!argsJson) return allowed;
+  const arr = argsJson['mediaFileIds'];
+  if (Array.isArray(arr)) {
+    for (const item of arr) {
+      if (typeof item === 'string' && item.startsWith('file_')) allowed.add(item);
+    }
+  }
+  const cover = argsJson['coverFileId'];
+  if (typeof cover === 'string' && cover.startsWith('file_')) allowed.add(cover);
+  return allowed;
+}
 
 const ClaimBodySchema = z.object({
   code: z.string().regex(/^\d{6}$/, '请输入 6 位数字配对码'),
@@ -25,7 +46,7 @@ const PollBodySchema = z.object({
 
 const CreateSlotBodySchema = z.object({
   slotId: z.string().startsWith('dslot_').optional(),
-  platform: z.enum(['zhihu', 'xiaohongshu', 'douyin', 'wechat_mp', 'generic']),
+  platform: DesktopPlatformSchema,
   accountLabel: z.string().trim().min(1).max(80),
   purpose: z.enum(['GENERAL', 'CONTENT_PUBLISH', 'GEO_PROBE']).optional(),
   storeId: z.string().startsWith('st_').nullable().optional(),
@@ -56,6 +77,7 @@ export interface PublicDesktopRoutesDeps {
   readonly signCode?:(objectKey:string,bytes:number)=>Promise<{uploadUrl:string;headers:Record<string,string>}>;
   readonly desktopService: DesktopService;
   readonly fileService?: FileService;
+  readonly fileQueryPort?: FileQueryPort;
 }
 
 /** 桌面端免登录配对与设备签名协议路由（/api/v1/public/desktop/*） */
@@ -166,5 +188,38 @@ export async function registerPublicDesktopRoutes(
       traceId,
     });
     return ApiResult.ok(confirmed, traceId);
+  });
+
+  /** 933：设备端白名单配图短效预签名下载（双端场景白名单纵深防御，严禁跨设备/跨租户/跨场景 403） */
+  app.post('/api/v1/public/desktop/executions/:executionId/files/:fileId/presign-download', async (req) => {
+    const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
+    const { executionId, fileId } = req.params as { executionId: string; fileId: string };
+    if (!deps.fileQueryPort) {
+      throw AppError.internal('文件查询端口未装配');
+    }
+
+    const ownership = await deps.desktopService.assertExecutionOwnedByDevice(device, executionId, {
+      allowNonActiveStatus: true,
+    });
+    if (!['DISPATCHING', 'RUNNING', 'NEED_HUMAN'].includes(ownership.status)) {
+      throw AppError.forbidden('当前执行任务非活跃运行态，禁止拉取配图');
+    }
+    const allowedIds = extractAllowedFileIdsFromArgs(ownership.argsJson);
+    if (!allowedIds.has(fileId)) {
+      throw AppError.forbidden('请求文件不在当前执行授权白名单内');
+    }
+    const confirmed = await deps.fileQueryPort.getConfirmedFile(device.tenantId, fileId as FileId);
+    if (!GEO_ALLOWED_DEVICE_DOWNLOAD_SCENES.has(`${confirmed.bizDomain}:${confirmed.bizScene}`)) {
+      throw AppError.forbidden('目标文件场景不允许设备端下载');
+    }
+    const signed = await deps.fileQueryPort.getSignedReadUrl(device.tenantId, fileId as FileId, 120);
+    return ApiResult.ok(
+      {
+        ...signed,
+        mimeType: confirmed.mimeType,
+        originalFileName: confirmed.originalFileName,
+      },
+      IdFactory.trace(),
+    );
   });
 }
