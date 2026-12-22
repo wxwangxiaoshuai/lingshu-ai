@@ -1,3 +1,4 @@
+import { LibrarySpecimen } from './sections/LibrarySpecimen';
 import { AppToaster, Heading, Text, TooltipProvider, Surface, Divider, linkClassName } from '@lingshu/ui';
 import { TokenSection } from './sections/TokenSection';
 import { BrandSection } from './sections/BrandSection';
@@ -32,6 +33,7 @@ export default function GalleryPage() {
           <BrandSection />
           <ControlSection />
           <DataSection />
+          <LibrarySpecimen />
           <FeedbackSection />
           <OverlaySection />
           <AiTeamSection />

@@ -7,6 +7,7 @@ export interface ShellFrameProps {
   aside: ReactNode;
   /** 顶栏 */
   topbar: ReactNode;
+  sidebarIdentity?:boolean;
   topBanner?: ReactNode;
   canvasMode?: 'standard' | 'immersive';
   variant?: 'merchant' | 'admin';
@@ -38,8 +39,8 @@ export function ShellFrame(props: ShellFrameProps) {
         }`}
       >
         <SkipLink />
-        {props.topbar}
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        {props.sidebarIdentity?<div className="min-[601px]:hidden">{props.topbar}</div>:props.topbar}
+        <div className={'flex min-h-0 flex-1 overflow-hidden '+(props.sidebarIdentity?'library-frame':'')}>
           {props.aside}
           <div
             className={

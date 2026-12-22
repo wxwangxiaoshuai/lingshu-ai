@@ -20,7 +20,7 @@ export interface NarrowFileIngestService {
 
 export interface NarrowFileQuarantineQueryPort {
   markFileDeleted(tenantId: TenantId, fileId: FileId): Promise<unknown>;
-  getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number): Promise<{ readonly url: string }>;
+  getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number,actor?:TenantContext): Promise<{ readonly url: string }>;
 }
 
 /** 共享 ModelMediaStoragePort 薄适配器：对接 993 流式转存与复检隔离（markFileDeleted） */
@@ -46,8 +46,8 @@ export function createModelMediaStorageAdapter(deps: {
       await deps.fileQueryPort.markFileDeleted(tenantId, fileId);
     },
 
-    async getSignedReadUrl(tenantId, fileId, ttlSeconds = 300) {
-      return deps.fileQueryPort.getSignedReadUrl(tenantId, fileId, ttlSeconds);
+    async getSignedReadUrl(tenantId, fileId, ttlSeconds = 300,actor) {
+      return deps.fileQueryPort.getSignedReadUrl(tenantId, fileId, ttlSeconds,actor);
     },
   };
 }

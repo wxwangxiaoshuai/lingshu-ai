@@ -1,3 +1,4 @@
+import type { AssetCapacity } from '@lingshu/shared';
 import {
   shouldEndPortalSession,
   shouldOpenForbiddenPage,
@@ -65,6 +66,7 @@ export interface AdminTenantDetailDto {
     readonly maxSocialAccounts: number;
   };
   readonly usage: {
+    readonly assetCapacity?: AssetCapacity;
     readonly activeStoreCount: number;
     readonly totalStoreCount: number;
     readonly activeSubAccountCount: number;

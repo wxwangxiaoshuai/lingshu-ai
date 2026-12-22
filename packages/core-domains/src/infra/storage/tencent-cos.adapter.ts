@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { AppError, type Logger } from '@lingshu/shared';
 import {
@@ -92,6 +93,7 @@ export interface MockCosObject {
 }
 
 export interface MockCosPendingToken {
+  readonly exclusive?: boolean;
   readonly token: string;
   readonly objectKey: string;
   readonly expectedContentType: string;
@@ -137,6 +139,7 @@ export function createMockTencentCosAdapter(opts: {
         token,
         objectKey: input.objectKey,
         expectedContentType: input.contentType,
+        exclusive: input.exclusive,
         expectedContentLength: input.contentLength,
         expiresAt,
       });
@@ -216,6 +219,9 @@ export function createMockTencentCosAdapter(opts: {
       if (normalizedType !== ticket.expectedContentType.toLowerCase()) {
         return { ok: false, status: 403, message: 'Content-Type 与预签名声明不匹配' };
       }
+      if (ticket.exclusive && objects.has(ticket.objectKey)) {
+        return { ok:false, status:403, message:'禁止覆盖已上传的文件' };
+      }
       if (body.byteLength !== ticket.expectedContentLength) {
         return { ok: false, status: 403, message: 'Content-Length 与预签名声明不匹配' };
       }
@@ -263,10 +269,11 @@ export function createProdTencentCosAdapter(config: ProdTencentCosConfig): Stora
     async presignUpload(input) {
       const nowSec = Math.floor(Date.now() / 1000);
       const endSec = nowSec + input.expiresInSeconds;
-      // 浏览器直传只签名 Host + Content-Type：Content-Length 由浏览器自动附加且常触发 CORS 预检失败
+      // 素材直传锁定字节和不可覆盖头，实际长度由浏览器随请求体自动发送。
       const headers = {
         host,
         'content-type': input.contentType,
+        ...(input.exclusive ? {'content-length':String(input.contentLength),'x-cos-forbid-overwrite':'true'} : {}),
       };
       const signed = buildCosV5Authorization({
         secretId: config.secretId,
@@ -282,6 +289,7 @@ export function createProdTencentCosAdapter(config: ProdTencentCosConfig): Stora
         method: 'PUT',
         headers: {
           'Content-Type': input.contentType,
+          ...(input.exclusive ? {'x-cos-forbid-overwrite':'true'} : {}),
         },
         expiresAt: new Date(endSec * 1000),
       };
@@ -363,6 +371,31 @@ export function createProdTencentCosAdapter(config: ProdTencentCosConfig): Stora
         downloadUrl: buildObjectUrl(input.objectKey, signed.authorization),
         expiresAt: new Date(endSec * 1000),
       };
+    },
+
+    async readRange(objectKey, start, end) {
+      const { downloadUrl } = await this.presignDownload({ objectKey, expiresInSeconds: 120 });
+      const response = await fetch(downloadUrl, {
+        redirect: 'error', headers: { Range: `bytes=${start}-${end}` },
+        signal: AbortSignal.timeout(COS_HTTP_TIMEOUT_MS * 3),
+      });
+      if (response.status !== 206 || !response.body ||
+        !response.headers.get('content-range')?.startsWith(`bytes ${start}-${end}/`)) {
+        await response.body?.cancel();
+        throw new StorageProviderUnavailableError('TENCENT_COS', '媒体范围读取失败');
+      }
+      const reader = response.body.getReader();
+      return Readable.from((async function* () {
+        try {
+          while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) return;
+            yield chunk.value;
+          }
+        } finally {
+          await reader.cancel();
+        }
+      })(), { objectMode: false });
     },
 
     async getObjectBuffer(objectKey) {

@@ -715,7 +715,7 @@ export function createModelGatewayObservabilityOps(deps: {
           snapshot.outputFiles.map(async (f) => {
             if (!deps.fileQueryPort) return { ...f, previewUrl: null as string | null };
             try {
-              const signed = await deps.fileQueryPort.getSignedReadUrl(row.tenantId as TenantId, f.fileId as FileId, 300);
+              const signed = await deps.fileQueryPort.getSignedReadUrlPlatform({fileId:f.fileId as FileId,actorUserId:ctx.userId,traceId:ctx.traceId,ttlSeconds:300});
               return { ...f, previewUrl: signed.url };
             } catch {
               return { ...f, previewUrl: null as string | null };

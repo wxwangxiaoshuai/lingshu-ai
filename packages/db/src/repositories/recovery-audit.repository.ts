@@ -1,3 +1,4 @@
+import {assetAttempts} from '../schema/assets.js';
 import { and, asc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { TenantId } from '@lingshu/shared';
 import type { PlatformTx, TenantTx } from '../client.js';
@@ -354,6 +355,11 @@ export const recoveryAuditRepository = {
     kind: string,
     objectId: string,
   ): Promise<boolean> {
+    if(kind==='ASSET_UNDERSTANDING'){
+      const [row]=await tx.select({endedAt:assetAttempts.endedAt}).from(assetAttempts)
+        .where(tenantWhere(assetAttempts,tenantId,eq(assetAttempts.id,objectId)));
+      return !row||row.endedAt===null;
+    }
     if (kind === 'PAYMENT_UNFULFILLED') {
       const [row] = await tx
         .select({ paymentStatus: orders.paymentStatus, fulfillmentStatus: orders.fulfillmentStatus, resolvedAt: orders.resolvedAt })

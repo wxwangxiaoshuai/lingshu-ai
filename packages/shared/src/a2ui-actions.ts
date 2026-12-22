@@ -1,3 +1,4 @@
+import {AssetIdSchema, FileIdSchema} from './ids.js';
 import { z } from 'zod';
 
 /**
@@ -38,6 +39,8 @@ export const A2UI_DIRECT_API_KEYS = [
   'routine.resume',
   'media.cancel_job',
   'media.download_url',
+  'assets.save_from_media',
+  'assets.trigger_understand',
   'lead.retry_handoff',
   'desktop.cancel_execution',
   'desktop.refresh_verify_media',
@@ -55,6 +58,7 @@ export const ALLOWED_MERCHANT_ROUTE_PREFIXES = [
   '/settings',
   '/agents',
   '/knowledge',
+  '/assets',
   '/crm',
   '/growth',
 ] as const;
@@ -111,7 +115,9 @@ export const LiquidActionSpecSchema = z.discriminatedUnion('kind', [
       z.object({
         modalKind: LiquidInspectModalKindSchema,
         refId: z.string().min(1),
-      }),
+      }).strict(),
+      z.object({modalKind:z.literal('media_preview'),source:z.literal('asset'),refId:AssetIdSchema}).strict(),
+      z.object({modalKind:z.literal('media_preview'),source:z.literal('generated'),refId:FileIdSchema}).strict(),
       z.object({
         routePath: z.string().min(1),
       }),

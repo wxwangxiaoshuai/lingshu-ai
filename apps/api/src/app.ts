@@ -1,3 +1,4 @@
+import {createAssetModelBounds,createAssetEncoder} from '@lingshu/model-runtime';
 import {AppError as GeoRequestError} from '@lingshu/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
@@ -138,11 +139,14 @@ import { createFileQueryPort, type FileQueryPort } from '@lingshu/core-domains/f
 import {
   createFileScenePolicyRegistry,
   registerAgentFileScenePolicies,
+  registerAssetFileScenePolicies,
   registerGeoFileScenePolicies,
   type FileScenePolicyRegistry,
 } from '@lingshu/core-domains/file';
 import { createFileService, type FileService } from '@lingshu/core-domains/file';
 import { createPgFileStore } from '@lingshu/core-domains/file';
+import { registerMerchantAssetRoutes } from './modules/assets/merchant-assets.routes.js';
+import { createAssetDistribution, createAssetSubmission,createAssetQuote, createAssetManagement, createAssetService, createAssetIngest } from '@lingshu/core-domains/assets';
 import { registerMerchantFileRoutes } from './modules/file/merchant-file.routes.js';
 import { registerAdminFileRoutes } from './modules/file/admin-file.routes.js';
 import { registerPublicMockStorageRoutes } from './modules/file/public-mock-storage.routes.js';
@@ -712,6 +716,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     maxSizeBytes: 10 * 1024 * 1024,
     accessLevel: 'PRIVATE',
     requiredPermission: 'compliance.manage',
+    readPermission: 'compliance.manage',
   });
 
   let fileCenter: FileCenterRuntime | undefined;
@@ -881,6 +886,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         accessLevel: 'PRIVATE',
         uploadMode: 'CLIENT_PRESIGN',
         requiredPermissions: ['kb.manage', 'admin.kb.manage'],
+        readPermission: 'kb.manage',
       });
       filePolicyRegistry.register({
         bizDomain: 'kb',
@@ -890,6 +896,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         accessLevel: 'PRIVATE',
         uploadMode: 'CLIENT_PRESIGN',
         requiredPermissions: ['kb.manage', 'admin.kb.manage'],
+        readPermission: 'kb.manage',
       });
       filePolicyRegistry.register({
         bizDomain: 'kb',
@@ -900,6 +907,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         uploadMode: 'SERVER_ONLY',
       });
       registerAgentFileScenePolicies(filePolicyRegistry);
+      registerAssetFileScenePolicies(filePolicyRegistry);
       registerGeoFileScenePolicies(filePolicyRegistry);
 
       // 979/978/977 全模态模型执行底座与控制面装配（真实 PG + Redis + 985 计费中心 + 993 COS）
@@ -1268,6 +1276,26 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // 三域显式入口与 Path 物理隔离：merchant / admin / public
   await app.register(
     async (merchantApp) => {
+      if (dbHandle && fileCenter) registerMerchantAssetRoutes(merchantApp, guards, createAssetService(dbHandle.db,
+          modelRuntimeCenter?createAssetEncoder(modelRuntimeCenter.client):undefined, complianceCenter?.guardService),
+        createAssetManagement(
+          dbHandle.db,
+          complianceCenter?.guardService,
+          complianceCenter?.snapshotCache,
+          async (tx, ctx, anchorPageIds) => {
+            if (!geoModule) return;
+            const slugs = await geoModule.anchorService.handleBlockedAssetInTx(
+              tx,
+              ctx,
+              anchorPageIds as import('@lingshu/shared').GeoAnchorPageId[],
+            );
+            return () => geoModule!.anchorService.invalidatePublicAnchors(slugs);
+          },
+        ), fileCenter.storageRegistry, createAssetIngest(dbHandle.db,fileCenter.storageRegistry),
+        createAssetQuote({db:dbHandle.db,credit:creditQueryPort,pricing:catalogPricingCenter?.pricingService,
+          models:modelRuntimeCenter?createAssetModelBounds(modelRuntimeCenter.runtime):undefined}),
+        createAssetSubmission({db:dbHandle.db,credit:creditQueryPort,pricing:catalogPricingCenter?.pricingService,
+          models:modelRuntimeCenter?createAssetModelBounds(modelRuntimeCenter.runtime):undefined,logger,queue:ownedQueueRegistry}));
       registerMerchantAuthRoutes(merchantApp, { authService, guards, env });
       if (fileCenter) {
         registerMerchantFileRoutes(merchantApp, { fileService: fileCenter.fileService, guards });
@@ -1571,7 +1599,25 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
         const search=process.env.WEB_SEARCH_PROVIDER==='bocha'&&process.env.BOCHA_API_KEY?.trim()
           ? createBochaWebSearchAdapter({apiKey:process.env.BOCHA_API_KEY.trim(),baseUrl:process.env.BOCHA_API_BASE_URL,logger}):undefined;
+        const assetDistribution = createAssetDistribution({
+          db: dbHandle.db,
+          version: async (tenantId) =>
+            complianceCenter?.snapshotCache
+              ? (await complianceCenter.snapshotCache.getSnapshot({ tenantId, channel: 'GENERAL' })).version
+              : 'v0',
+        });
         geoModule = createGeoModule({
+          assetPort: {
+            async registerOrReleaseReference(ctx, input) {
+              await assetDistribution.registerOrReleaseAssetReference(ctx.tenantId, ctx, input);
+            },
+            async syncReferencesInTx(tx, ctx, items, options) {
+              await assetDistribution.syncAssetReferencesInTx(tx, ctx.tenantId, ctx, items, options);
+            },
+            async recordUsage(ctx, input) {
+              await assetDistribution.recordAssetUsage(ctx.tenantId, ctx, { ...input, parentIds: [] });
+            },
+          },
           cloudSearch:search?{async searchPublicAnswers(query){
             const {items}=await search.search({query,limit:5});
             const citedUrls=items.map(({title,url})=>({title,url,domain:new URL(url).hostname}));

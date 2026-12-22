@@ -11,7 +11,7 @@ import {
 } from '@lingshu/db';
 import type { KbSearchPort } from '@lingshu/kb';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
-import type { Logger, MaterializeProgressItem } from '@lingshu/shared';
+import { AppError, type Logger, type MaterializeProgressItem } from '@lingshu/shared';
 import type { RedisAgentCoordinator } from '../coordination/redis-coordinator.js';
 import { createAgentRuntimeEngine } from '../core/engine.js';
 import type { DurableCommitPort } from '../core/durable-types.js';
@@ -166,22 +166,35 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
 
   const attachmentResolver: AttachmentResolverPort = {
     async resolve(ctx, fileIds) {
-      const userImages: Array<{ imageUrl: string; mimeType: string }> = [];
-      const documentAttachments: Array<{ fileId: string; fileName: string; mimeType: string }> = [];
-      for (const fid of fileIds) {
-        const info = await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid);
-        if (info.mimeType.startsWith('image/')) {
-          const signed = await deps.fileQueryPort.getSignedReadUrl(ctx.tenantId, fid, 300);
-          userImages.push({ imageUrl: signed.url, mimeType: info.mimeType });
-        } else {
-          documentAttachments.push({
-            fileId: info.fileId,
-            fileName: info.originalFileName,
-            mimeType: info.mimeType,
-          });
-        }
+      const chatAttachmentScenes = [{ bizDomain: 'agent', bizScene: 'chat_attachment' }] as const;
+      const uniqueIds = [...new Set(fileIds)];
+      const confirmed = deps.fileQueryPort.getConfirmedFilesBatch
+        ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, uniqueIds, ctx, chatAttachmentScenes)
+        : await Promise.all(
+            uniqueIds.map((fid) =>
+              deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid, { actor: ctx, allowedScenes: chatAttachmentScenes }),
+            ),
+          );
+      if (confirmed.length !== uniqueIds.length) {
+        throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '引用的附件不存在或无权访问' });
       }
-      return { userImages, documentAttachments };
+      const byId = new Map(confirmed.map((item) => [item.fileId, item]));
+      const ordered = fileIds.map((fid) => byId.get(fid)!);
+      const imageInfos = ordered.filter((info) => info.mimeType.startsWith('image/'));
+      const signedImages = await Promise.all(
+        imageInfos.map(async (info) => {
+          const signed = await deps.fileQueryPort.getSignedReadUrl(ctx.tenantId, info.fileId, 300, ctx, chatAttachmentScenes);
+          return { imageUrl: signed.url, mimeType: info.mimeType };
+        }),
+      );
+      const documentAttachments = ordered
+        .filter((info) => !info.mimeType.startsWith('image/'))
+        .map((info) => ({
+          fileId: info.fileId,
+          fileName: info.originalFileName,
+          mimeType: info.mimeType,
+        }));
+      return { userImages: signedImages, documentAttachments };
     },
   };
 

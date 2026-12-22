@@ -39,7 +39,6 @@ export function AdminLoginPage() {
   });
 
   const redirectTo = resolveSafeRedirect(searchParams.get('redirect'));
-  const sessionExpired = searchParams.get('reason') === 'expired';
   const fieldsDisabled = submitting || accountLocked;
 
   const clearFieldMarks = () => {
@@ -101,9 +100,6 @@ export function AdminLoginPage() {
       variant="admin"
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        {sessionExpired && !formError ? (
-          <InlineCallout tone="warn">当前管理员会话已失效或已在其他设备登录，请重新验证身份。</InlineCallout>
-        ) : null}
         {formError ? <InlineCallout tone="error">{formError}</InlineCallout> : null}
         {fieldSummary.length > 0 ? (
           <div id="admin-login-errors" tabIndex={-1} role="alert" className="space-y-1">
@@ -170,9 +166,7 @@ export function AdminLoginPage() {
               ? '正在验证身份…'
               : accountLocked
                 ? '账号已临时锁定'
-                : sessionExpired
-                  ? '重新登录'
-                  : '登录管理控制台'}
+                : '登录管理控制台'}
           </Button>
         </div>
       </form>

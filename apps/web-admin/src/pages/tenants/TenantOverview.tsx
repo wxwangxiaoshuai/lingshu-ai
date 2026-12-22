@@ -1,3 +1,4 @@
+import { LibraryCapacity } from '@lingshu/ui';
 import { Copy } from 'lucide-react';
 import { microsToYuanString } from '@lingshu/shared/money';
 import { Button, InlineCallout, LightTable, OpsEntityMark, OpsStateDot, Surface, Text, toast } from '@lingshu/ui';
@@ -65,6 +66,10 @@ export function TenantOverview({ data: { tenant, balances, usage } }: Props) {
           </div>
         ))}
       </Surface>
+      {usage.assetCapacity && <section aria-label="素材库容量" className="grid gap-2">
+        <Text weight="medium">素材库容量</Text>
+        <LibraryCapacity quota={usage.assetCapacity}/>
+      </section>}
       <Text as="p" size="label" tone="muted">
         团队共 {usage.totalMemberCount} 人。
       </Text>

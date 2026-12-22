@@ -1,6 +1,24 @@
-import { AppError, type FileId, type TenantId, type TraceId, type UserId } from '@lingshu/shared';
+import { AppError, type TenantContext, type FileId, type TenantId, type TraceId, type UserId } from '@lingshu/shared';
 import type { StorageProviderRegistry } from '../infra/storage/storage-provider.port.js';
 import type { FileStore } from './file.store.js';
+
+type Actor=Pick<TenantContext,'tenantId'|'userId'|'storeId'>;
+export type AllowedFileScene={ readonly bizDomain:string; readonly bizScene?:string };
+
+function matchesAllowedScenes(row:import('@lingshu/db').StorageFileRow,allowedScenes?:readonly AllowedFileScene[]) {
+  if(!allowedScenes)return true;
+  return allowedScenes.some(s=>s.bizDomain===row.bizDomain&&(!s.bizScene||s.bizScene===row.bizScene));
+}
+
+// 只在受信任调用链传递主体，不能从客户端提供的文件编号推断访问权。
+export function canReadSourceFile(row:import('@lingshu/db').StorageFileRow,actor?:Actor,allowedScenes?:readonly AllowedFileScene[]) {
+  if(row.bizDomain==='assets'||row.sourceReleasedAt)return false;
+  if(!matchesAllowedScenes(row,allowedScenes))return false;
+  if (row.bizScene !== 'chat_attachment' && row.bizScene !== 'tool_spill' && row.bizDomain !== 'model_runtime') {
+    return true;
+  }
+  return actor?.tenantId===row.tenantId&&actor.userId===row.uploadedBy&&(actor.storeId??null)===row.originStoreId;
+}
 
 const DEFAULT_READ_TTL_SECONDS = 300;
 
@@ -28,15 +46,15 @@ export interface FileQueryPort {
   getConfirmedFile(
     tenantId: TenantId,
     fileId: FileId,
-    expected?: { readonly bizDomain?: string; readonly bizScene?: string },
+    expected?: { readonly actor?:Actor; readonly bizDomain?: string; readonly bizScene?: string; readonly allowedScenes?: readonly AllowedFileScene[] },
   ): Promise<ConfirmedFileInfo>;
-  /** 单次 IN 批量查询同租户下已确认文件（缺失或跨租户文件不会出现在结果中） */
-  getConfirmedFilesBatch?(tenantId: TenantId, fileIds: readonly FileId[]): Promise<ConfirmedFileInfo[]>;
-  getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number): Promise<{ url: string; expiresAt: string }>;
-  /** 服务端直读已确认文件的二进制内容（租户隔离 + CONFIRMED 强校验） */
+  /** 单次 IN 批量查询同租户下已确认文件（缺失、越权或不在白名单场景的文件不会出现在结果中） */
+  getConfirmedFilesBatch?(tenantId: TenantId, fileIds: readonly FileId[],actor?:Actor,allowedScenes?:readonly AllowedFileScene[]): Promise<ConfirmedFileInfo[]>;
+  getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number,actor?:Actor,allowedScenes?:readonly AllowedFileScene[]): Promise<{ url: string; expiresAt: string }>;
+  /** 服务端直读已确认文件的二进制内容（租户隔离 + CONFIRMED + 场景白名单强校验） */
   getObjectBuffer(
     tenantId: TenantId,
-    fileId: FileId,
+    fileId: FileId,actor?:Actor,allowedScenes?:readonly AllowedFileScene[],
   ): Promise<{ readonly buffer: Buffer; readonly mimeType: string; readonly originalFileName: string }>;
   /** 仅限平台管理端合规审核预览使用，强制写入 audit_logs */
   getSignedReadUrlPlatform(input: {
@@ -60,7 +78,7 @@ export function createFileQueryPort(deps: {
       const row = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
         deps.fileStore.findById(tx, tenantId, fileId),
       );
-      if (!row) {
+      if (!row || !canReadSourceFile(row,expected?.actor,expected?.allowedScenes)) {
         throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '引用的文件不存在' });
       }
       if (row.status !== 'CONFIRMED') {
@@ -84,7 +102,7 @@ export function createFileQueryPort(deps: {
       };
     },
 
-    async getConfirmedFilesBatch(tenantId, fileIds) {
+    async getConfirmedFilesBatch(tenantId, fileIds,actor,allowedScenes) {
       if (fileIds.length === 0) return [];
       const uniqueIds = [...new Set(fileIds)];
       const rows = deps.fileStore.findConfirmedByIds
@@ -96,7 +114,7 @@ export function createFileQueryPort(deps: {
               Promise.all(uniqueIds.map((fid) => deps.fileStore.findById(tx, tenantId, fid))),
             )
           ).filter((r): r is NonNullable<typeof r> => Boolean(r && r.status === 'CONFIRMED'));
-      return rows.map((row) => ({
+      return rows.filter(row=>canReadSourceFile(row,actor,allowedScenes)).map((row) => ({
         fileId: row.id as FileId,
         tenantId: row.tenantId as TenantId,
         bizDomain: row.bizDomain,
@@ -108,11 +126,11 @@ export function createFileQueryPort(deps: {
       }));
     },
 
-    async getSignedReadUrl(tenantId, fileId, ttlSeconds = DEFAULT_READ_TTL_SECONDS) {
+    async getSignedReadUrl(tenantId, fileId, ttlSeconds = DEFAULT_READ_TTL_SECONDS,actor,allowedScenes) {
       const row = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
         deps.fileStore.findById(tx, tenantId, fileId),
       );
-      if (!row) {
+      if (!row || !canReadSourceFile(row,actor,allowedScenes)) {
         throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
       }
       if (row.status !== 'CONFIRMED') {
@@ -128,11 +146,11 @@ export function createFileQueryPort(deps: {
       };
     },
 
-    async getObjectBuffer(tenantId, fileId) {
+    async getObjectBuffer(tenantId, fileId,actor,allowedScenes) {
       const row = await deps.fileStore.runInTenantTx(tenantId, (tx) =>
         deps.fileStore.findById(tx, tenantId, fileId),
       );
-      if (!row) {
+      if (!row || !canReadSourceFile(row,actor,allowedScenes)) {
         throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
       }
       if (row.status !== 'CONFIRMED') {

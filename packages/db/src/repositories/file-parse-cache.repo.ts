@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, notLike } from 'drizzle-orm';
 import { IdFactory, type FileId, type TenantId } from '@lingshu/shared';
 import type { AnyDbTx } from '../client.js';
 import { storageFileParseCaches, type FileParseSource } from '../schema/storage.js';
@@ -8,7 +8,7 @@ export type FileParseCacheRecord = typeof storageFileParseCaches.$inferSelect;
 
 export interface UpsertFileParseCacheInput {
   readonly fileId: FileId;
-  readonly modality: 'image' | 'audio' | 'document';
+  readonly modality: 'image' | 'audio' | 'document' | 'video';
   readonly bridgeStrategyVersion: string;
   readonly parseSource: FileParseSource;
   readonly parsedText: string;
@@ -44,7 +44,8 @@ export const fileParseCacheRepository = {
   ): Promise<FileParseCacheRecord | null> {
     const scope = createTenantScope(tx, tenantId);
     const [row] = await scope
-      .selectFrom(storageFileParseCaches, eq(storageFileParseCaches.fileId, fileId))
+      .selectFrom(storageFileParseCaches, eq(storageFileParseCaches.fileId, fileId),
+        notLike(storageFileParseCaches.bridgeStrategyVersion,'asset:%'))
       .orderBy(desc(storageFileParseCaches.updatedAt))
       .limit(1);
     return row ?? null;

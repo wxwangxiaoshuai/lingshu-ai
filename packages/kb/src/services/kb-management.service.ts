@@ -179,7 +179,7 @@ async function resolveConfirmedKbUploadFile(
     }
     // FR-C03 & F-05 / CR-03：受控降级复用同租户已确认的 agent/chat_attachment，
     // 按真实 MIME 自动区分图片（IMAGE）与文档（FILE），强制校验各自白名单与体积上限。
-    const chatFile = await fileQueryPort.getConfirmedFile(ctx.tenantId, storageFileId, {
+    const chatFile = await fileQueryPort.getConfirmedFile(ctx.tenantId, storageFileId, {actor:ctx,
       bizDomain: 'agent',
       bizScene: 'chat_attachment',
     });

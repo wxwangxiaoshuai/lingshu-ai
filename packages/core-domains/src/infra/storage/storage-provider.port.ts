@@ -14,6 +14,7 @@ export class StorageProviderUnavailableError extends Error {
 }
 
 export interface PresignUploadInput {
+  readonly exclusive?: boolean;
   readonly objectKey: string;
   readonly contentType: string;
   /** 必须签入预签名 Header，由云存储网关从源头阻断超大上传 */
@@ -61,6 +62,8 @@ export interface StorageProviderPort {
   headObject(objectKey: string): Promise<HeadObjectOutput>;
   presignDownload(input: { objectKey: string; expiresInSeconds: number }): Promise<PresignDownloadOutput>;
   /** 服务端直读对象二进制内容（免预签名二次绕行与 SSRF 风险） */
+  /** 指定范围读取私有媒体，避免拖动播放位置时反复下载完整视频。 */
+  readRange?(objectKey: string, start: number, end: number): Promise<Readable>;
   getObjectBuffer(objectKey: string): Promise<Buffer>;
   deleteObject(objectKey: string): Promise<void>;
 }

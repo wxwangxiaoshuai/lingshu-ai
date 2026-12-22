@@ -21,7 +21,7 @@ type BaseDialogProps = {
   children: ReactNode;
 };
 
-type ModalAppearance = 'default' | 'shop' | 'checkout' | 'gateway';
+type ModalAppearance = 'library' | 'default' | 'shop' | 'checkout' | 'gateway';
 
 type ModalProps = BaseDialogProps & {
   /** md(520px 默认) / lg(760px 表单或双栏) / xl(1040px 多列对比矩阵) */
@@ -52,6 +52,7 @@ const stableHeightClass: Record<ModalSize, string> = {
 };
 
 function resolveSizeClass(size: ModalSize, appearance: ModalAppearance, viewport: ModalViewport) {
+  if (appearance === 'library') return size === 'xl' ? 'library-dialog library-detail' : 'library-dialog';
   if (appearance === 'shop') return 'w-[min(970px,96vw)]';
   if (appearance === 'checkout') return 'w-[min(736px,95vw)] h-[min(44rem,calc(100dvh_-_2rem))]';
   if (appearance === 'gateway') return 'w-[min(1000px,96vw)] h-[min(755px,91dvh)]';
@@ -62,6 +63,7 @@ function resolveSizeClass(size: ModalSize, appearance: ModalAppearance, viewport
 /** pane 只在外壳高度已经有界时生效，避免贴内容弹窗把内部滚动层撑开后永不滚动 */
 function bodyLocksScroll(appearance: ModalAppearance, viewport: ModalViewport, scroll: ModalScroll) {
   if (scroll !== 'pane') return false;
+  if (appearance === 'library') return false;
   if (appearance !== 'default') return true;
   return viewport === 'stable';
 }

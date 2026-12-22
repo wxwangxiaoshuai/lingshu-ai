@@ -1,6 +1,7 @@
 import { resolveTenantQuota } from '@lingshu/billing';
 import {
   auditRepository,
+  quotaPlatform,
   authRepository,
   storeRepository,
   tenantRepository,
@@ -106,11 +107,13 @@ export function createPgTenantStore(db: LingShuDb): TenantStorePort {
         if (!tenant || tenant.id === 'tn_platform') {
           throw AppError.notFound('目标租户不存在');
         }
-        const [storeRows, userRows, telecomMicros] = await Promise.all([
+        const [storeRows, userRows, telecomMicros, assetBytes] = await Promise.all([
           storeRepository.listByTenant(tx, tenantId),
           userRepository.listByTenant(tx, tenantId),
           tenantRepository.getTelecomBalance(tx, tenantId),
+          quotaPlatform(tx,tenantId),
         ]);
+        const quota = resolveTenantQuota(tenant.entitlementsSnapshot);
         const storeMap = new Map(storeRows.map((s) => [s.id, s]));
         return {
           tenant: {
@@ -123,8 +126,9 @@ export function createPgTenantStore(db: LingShuDb): TenantStorePort {
             frozenReason: tenant.frozenReason,
             createdAt: tenant.createdAt,
           },
-          quota: resolveTenantQuota(tenant.entitlementsSnapshot),
+          quota,
           usage: {
+            assetCapacity:{usedBytes:Number(assetBytes),quotaBytes:quota.freeStorageGb*1024**3},
             activeStoreCount: storeRows.filter((s) => s.status === 'ACTIVE').length,
             totalStoreCount: storeRows.length,
             activeSubAccountCount: userRows.filter(

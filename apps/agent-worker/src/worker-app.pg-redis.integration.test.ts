@@ -96,6 +96,24 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
       mockCos = createMockTencentCosAdapter();
       tenantId = IdFactory.tenant();
       userId = IdFactory.user();
+      // 932 P0-1/P1-1：turn-poller 实时回查 users 表并执行 Fail-Closed 鉴权，夹具需写入真实 ACTIVE 老板账号并在 afterAll 清理。
+      {
+        const seedClient = await dbHandle.pool.connect();
+        try {
+          await seedClient.query('BEGIN');
+          await seedClient.query("SELECT set_config('app.is_platform_admin', 'true', true)");
+          await seedClient.query(
+            `INSERT INTO users (id, tenant_id, mobile, display_name, password_hash, role, status) VALUES ($1, $2, $3, '测试老板', 'test_hash', 'tenant_owner', 'ACTIVE')`,
+            [userId, tenantId, `139${String(Date.now()).slice(-8)}`],
+          );
+          await seedClient.query('COMMIT');
+        } catch (err) {
+          await seedClient.query('ROLLBACK').catch(() => {});
+          throw err;
+        } finally {
+          seedClient.release();
+        }
+      }
 
       const blockRules: DfaRuleEntry[] = [
         {
@@ -341,6 +359,7 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
             'agent_threads',
             'agent_sessions',
             'storage_files',
+            'users',
           ]) {
             await client.query(`DELETE FROM ${tbl} WHERE tenant_id = $1`, [tenantId]);
           }
@@ -591,5 +610,53 @@ describe('972 apps/agent-worker 真实 buildAgentWorkerApp 真机集成测试（
       expect(res2.turnEndReason).toBe('COMPLETED');
       expect(res2.finalText).toContain('已继承历史工具结果');
     }, 20_000);
+
+    it('immediately fails queued turn with AUTH_FORBIDDEN when triggering user no longer exists (P0-1)', async () => {
+      const coordinator = createRedisAgentCoordinator(redisHandle.client);
+      const sessionId = IdFactory.session();
+      const missingUserId = IdFactory.user();
+      let threadId = '';
+      const receipt = await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+        const session = await agentSessionRepository.create(tx, tenantId, {
+          id: sessionId,
+          createdBy: userId,
+          title: '鉴权拦截不卡 RUNNING 回归测试',
+        });
+        const thread = await agentThreadRepository.lockOrCreatePrimaryForUpdate(tx, tenantId, {
+          sessionId: session.id as SessionId,
+          agentCode: session.agentCode,
+        });
+        threadId = thread.id;
+        return agentTurnRepository.intakeMessage(tx, tenantId, {
+          sessionId,
+          thread,
+          triggeredBy: missingUserId,
+          actorRole: 'tenant_owner',
+          traceId: IdFactory.trace(),
+          clientRequestId: `auth_fail_${IdFactory.trace()}`,
+          content: '已被删除账号发起的排队任务',
+          fileIds: [],
+        });
+      });
+
+      await coordinator.publishTurnWake(receipt.turnId);
+      await workerApp.triggerPoll();
+
+      const failedTurn = await pollUntil(
+        () =>
+          withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+            agentTurnRepository.findById(tx, tenantId, receipt.turnId),
+          ),
+        (row) => row !== null && row.status === 'FAILED',
+        5_000,
+      );
+      expect(failedTurn?.status).toBe('FAILED');
+      expect(failedTurn?.errorCode).toBe('AUTH_FORBIDDEN');
+
+      const threadRow = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+        agentThreadRepository.findById(tx, tenantId, threadId as never),
+      );
+      expect(threadRow?.activeTurnId).toBeNull();
+    }, 15_000);
   },
 );

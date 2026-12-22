@@ -414,3 +414,5 @@ export function createModelRuntime(deps: CreateModelRuntimeDeps): ModelRuntimeIn
 
   return { client, configCache, circuitBreaker, rateLimiter };
 }
+export {createAssetEncoder,createAssetModelBounds} from './adapters/asset-encoder.js';
+export {createAssetModelRunner} from './adapters/asset-understanding.js';

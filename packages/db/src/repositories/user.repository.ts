@@ -31,12 +31,9 @@ export interface UpdateSubAccountInput {
 
 /** 用户仓储：所有租户侧查询与变更均强制显式绑定 tenantId，不依赖数据库 RLS 机制 */
 export const userRepository = {
-  async findById(tx: TenantTx, tenantId: TenantId, id: UserId): Promise<UserRow | null> {
-    const rows = await tx
-      .select()
-      .from(users)
-      .where(and(eq(users.tenantId, tenantId), eq(users.id, id)))
-      .limit(1);
+  async findById(tx: TenantTx, tenantId: TenantId, id: UserId,lockMode?:'share'): Promise<UserRow | null> {
+    const query = tx.select().from(users).where(and(eq(users.tenantId, tenantId), eq(users.id, id))).limit(1);
+    const rows=await (lockMode?query.for(lockMode):query);
     return rows[0] ?? null;
   },
 

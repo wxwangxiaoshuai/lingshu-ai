@@ -12,6 +12,7 @@ import { readStoredCollapsed, useSearchShortcut, writeStoredCollapsed } from './
 export function AppShell(props: AppShellProps) {
   const [collapsed, setCollapsed] = useState<boolean>(() => readStoredCollapsed(props.storageKey));
   const variant = props.sidebarVariant ?? 'admin';
+  const sideIdentity=props.sidebarIdentity&&!collapsed;
   const isMerchant = variant === 'merchant';
   useSearchShortcut(props.onSearchTrigger);
 
@@ -88,6 +89,7 @@ export function AppShell(props: AppShellProps) {
 
   return (
     <ShellFrame
+      sidebarIdentity={sideIdentity}
       variant={variant}
       canvasMode={props.canvasMode}
       topBanner={props.topBanner}
@@ -97,8 +99,10 @@ export function AppShell(props: AppShellProps) {
             {...bodyProps}
             collapsed={collapsed}
             onSelectItem={() => undefined}
-            header={props.sidebarHeader?.({ collapsed })}
-            footer={props.sidebarFooter?.({ collapsed })}
+            header={sideIdentity?<div className="flex items-center justify-between px-1 pt-4">
+              {props.brand}{collapseBtn}
+            </div>:props.sidebarHeader?.({ collapsed })}
+            footer={sideIdentity?<div className="[&>div]:flex-wrap">{props.topbarTrailing}</div>:props.sidebarFooter?.({ collapsed })}
           />
         </SidebarShell>
       }

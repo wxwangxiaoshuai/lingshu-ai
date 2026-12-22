@@ -3,6 +3,7 @@
  * 或 `exempt`（豁免并写明理由）中。画廊 `GalleryPage` 的各分区逐项展示这些组件。
  */
 export const covers: readonly string[] = [
+  'LibraryCapacity','LibraryDrop','LibraryAnchor','LibraryTitle','LibraryCard','LibraryPreview',
   'Button','Textarea','BrandMark','BrandLogo','Modal','FormField','TextInput','TooltipProvider','Tooltip','Popover',
   'AppToaster','TopBanner','InlineCallout','DismissibleNoticeBar','StatusBadge','Card','MetricCapsule','SelectInput',
   'DropdownMenu','DropdownMenuTrigger','DropdownMenuContent','DropdownMenuItem','DropdownMenuSeparator','Notification',
@@ -196,6 +197,8 @@ export const covers: readonly string[] = [
   'GeoAnchorSyncCard',
   'GeoPublishApprovalCard',
   'GeoMultiSyndicateCard',
+  'AssetPickerCard',
+  'AssetUnderstandCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

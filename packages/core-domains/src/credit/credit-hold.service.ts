@@ -54,6 +54,8 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
 
   return {
     async holdCredits(ctx: TenantContext, input: HoldCreditsInput): Promise<HoldCreditsResult> {
+      if(input.meterKey==='asset.understand'&&(!input.bizRefId||input.idempotencyKey!==input.bizRefId))
+        throw AppError.validation({bizRefId:['素材父单必须复用理解尝试键']});
       if (!Number.isInteger(input.estimatedPoints) || input.estimatedPoints <= 0) {
         throw AppError.validation({ estimatedPoints: ['预冻结点数必须为正整数'] });
       }
@@ -342,7 +344,12 @@ export function createCreditHoldService(deps: CreditServiceDeps, helpers: Credit
         const pending = hold.meta.pendingFee !== undefined;
         const now = pending ? await deps.store.pendingFeeClock(tx) : new Date();
         if (pending) {
-          const { decision } = getPendingFee(hold, now);
+          const { decision,snapshot } = getPendingFee(hold, now);
+          if(hold.meterKey==='asset.understand'&&decision==='release'){
+            const receipt=snapshot.evidence?.receiptId;
+            const expected=receipt?.startsWith('asset-success:')?'ZERO_USAGE':receipt;
+            if(expected!==input.reason)throw AppError.conflict('素材父单释放原因与回执不符');
+          }
           if (decision !== 'release' && decision !== 'release_platform_paid') {
             return { holdId: hold.id, releasedPoints: 0, status: hold.status, replayed: true, syncPayload: null };
           }

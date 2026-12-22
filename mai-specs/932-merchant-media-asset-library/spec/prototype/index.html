@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>932 商家端 AI 创意素材库 — 静态高保真原型（V4 明亮科技蓝）</title>
+<link rel="stylesheet" href="../../../_ui/base.css" />
+<style>
+  /* V4 灵动版 + 明亮科技蓝局部覆盖（零紫色，严格遵循 docs/design/lingshu-design-v4.html） */
+  :root {
+    --signal: #0085ff;
+    --brand: #0073eb;
+    --brand-action: #0065ce;
+    --brand-subtle: #e8f3ff;
+    --accent: #00d6b9;
+    --ai-grad: linear-gradient(135deg, #0085ff 0%, #00d6b9 100%);
+  }
+  body { padding-bottom: 68px; }
+  .shell { display: grid; grid-template-columns: 224px 1fr; min-height: calc(100vh - 48px); }
+  .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .brand-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px 14px; font-weight: 600; font-size: 15px; }
+  .brand-dot { width: 24px; height: 24px; border-radius: 7px; background: var(--ai-grad); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .nav-group { font-size: 11px; color: var(--subtle); padding: 10px 10px 4px; }
+  .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 7px; color: var(--muted); cursor: pointer; text-decoration: none; font-size: 13px; }
+  .nav-item:hover { background: var(--surface-hover); color: var(--content); }
+  .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+
+  .main { padding: 20px 24px; max-width: 1280px; width: 100%; }
+  .canvas-wrap { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 20px 24px; box-shadow: var(--shadow-1); }
+
+  .top-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); }
+  .head-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .tabs { display: inline-flex; gap: 4px; background: var(--surface-subtle); padding: 3px; border-radius: 8px; }
+  .tab-btn { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .tab-btn.active { background: var(--surface); color: var(--content); font-weight: 600; box-shadow: 0 1px 2px rgba(10,42,110,.06); }
+
+  .head-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .quota-box { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .quota-bar { width: 112px; height: 6px; background: var(--surface-subtle); border-radius: 99px; overflow: hidden; }
+  .quota-fill { height: 100%; background: var(--brand); border-radius: 99px; transition: width .2s; }
+  .quota-fill.warn { background: #d97706; }
+  .quota-fill.full { background: var(--danger-solid); }
+
+  /* 7 类品牌视觉锚点横条 */
+  .anchor-section { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface); }
+  .anchor-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .anchor-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+  .anchor-slot { border: 1px solid var(--outline); border-radius: 8px; padding: 8px; background: var(--surface); cursor: pointer; transition: border-color .15s, background .15s; display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .anchor-slot:hover { border-color: var(--brand); background: var(--workspace); }
+  .anchor-slot.active-slot { border-color: var(--brand); background: var(--brand-subtle); box-shadow: 0 0 0 2px rgba(0, 115, 235, 0.14); }
+  .anchor-slot.empty { border-style: dashed; background: var(--workspace); }
+  .anchor-slot.disabled-slot { opacity: .65; cursor: not-allowed; }
+  .slot-manage-btn { position: absolute; top: 6px; right: 6px; height: 22px; padding: 0 7px; border-radius: 4px; border: 1px solid var(--outline); background: rgba(255,255,255,.94); color: var(--brand-action); font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .anchor-slot:hover .slot-manage-btn, .anchor-slot.active-slot .slot-manage-btn { opacity: 1; }
+  .slot-filter-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 6px; background: var(--brand-subtle); color: var(--brand-action); font-size: 12px; }
+
+  .anchor-thumb { height: 54px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); background: #eef4fb; overflow: hidden; }
+  .anchor-thumb.has-img { background: linear-gradient(135deg, #dcecff 0%, #e7faf7 100%); color: #0a4fd6; font-weight: 600; }
+  .anchor-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .anchor-meta { font-size: 11px; color: var(--subtle); }
+
+  /* 搜索与筛选栏 */
+  .filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .search-wrap { flex: 1; min-width: 210px; }
+  .select-ctrl { height: 36px; padding: 0 10px; border: 1px solid var(--control-outline); border-radius: 6px; background: var(--surface); font: inherit; font-size: 13px; color: var(--content); }
+  .select-ctrl:focus, .input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 133, 255, 0.14); }
+
+  /* 素材画廊 */
+  .gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+  .asset-card { border: 1px solid var(--outline); border-radius: 10px; background: var(--surface); overflow: hidden; cursor: pointer; transition: border-color .15s; display: flex; flex-direction: column; }
+  .asset-card:hover { border-color: var(--brand); }
+  .asset-preview { height: 148px; background: #f0f5fc; position: relative; display: flex; align-items: center; justify-content: center; padding: 12px; color: var(--brand-action); font-size: 12px; font-weight: 600; }
+  .asset-preview.video { background: #e8f1fa; }
+  .asset-preview.audio { background: #eaf7f5; color: #0f766e; }
+  .badge-tl { position: absolute; top: 8px; left: 8px; background: rgba(31,35,41,.72); color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 5px; }
+  .badge-tr { position: absolute; top: 8px; right: 8px; }
+  .asset-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .asset-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag-row { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--surface-subtle); color: var(--muted); }
+  .asset-foot { margin-top: auto; padding-top: 6px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: var(--subtle); }
+
+  /* 居中大弹窗 Modal（严禁 Drawer） */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(31,35,41,.38); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
+  .modal { background: var(--surface); border-radius: 16px; width: 100%; max-width: 820px; max-height: 86vh; display: flex; flex-direction: column; box-shadow: var(--shadow-3); overflow: hidden; }
+  .modal.sm { max-width: 580px; }
+  .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+  .modal-body { padding: 20px; overflow: auto; }
+  .modal-foot { padding: 14px 20px; border-top: 1px solid var(--hairline); display: flex; justify-content: flex-end; gap: 8px; }
+
+  .detail-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 20px; }
+  .detail-stage { background: #eef4fb; border-radius: 10px; height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--brand-action); border: 1px solid var(--outline); }
+  .hl-danger { background: var(--danger-bg); color: var(--danger); padding: 0 3px; border-radius: 3px; font-weight: 600; }
+  .compliance-box { border: 1px solid #f7c7c5; background: #fff8f8; border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+
+  /* 工作台 A2UI 联动演示 */
+  .chat-flow { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .user-bubble { align-self: flex-end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; font-size: 14px; }
+  .a2ui-card { background: var(--surface); border: 1px solid var(--outline); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .a2ui-footer { padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .mini-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .mini-pick { border: 1px solid var(--outline); border-radius: 8px; padding: 10px; font-size: 12px; cursor: pointer; position: relative; transition: border-color .15s, background .15s; }
+  .mini-pick.selected { border-color: var(--brand); background: var(--brand-subtle); }
+  .mini-preview-btn { position: absolute; top: 8px; right: 8px; border: 1px solid var(--outline); background: #fff; color: var(--brand-action); border-radius: 4px; font-size: 11px; padding: 1px 6px; cursor: pointer; }
+
+  .empty-state { padding: 56px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .banner.danger { background: var(--danger-bg); color: var(--danger); }
+  @media (max-width: 1120px) {
+    .anchor-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 820px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .detail-grid { grid-template-columns: 1fr; }
+  }
+</style>
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="dialogs.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" aria-label="商家端导航">
+    <div class="brand-row"><svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo1" viewBox="0 0 48 48">
+  <g><defs><linearGradient id="_colorR_1_-plane0" x2="25%" y2="100%"><stop stop-color="#38bdf8"></stop><stop offset="1" stop-color="#53e5ff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane1" x2="25%" y2="100%"><stop stop-color="#249bff"></stop><stop offset="1" stop-color="#1a66ff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane2" x2="25%" y2="100%"><stop stop-color="#1a66ff"></stop><stop offset="1" stop-color="#249bff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane3" x2="25%" y2="100%"><stop stop-color="#003dbd"></stop><stop offset="1" stop-color="#1a66ff"></stop></linearGradient>
+  </defs><path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#_colorR_1_-plane0)"></path><path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#_colorR_1_-plane1)"></path><path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#_colorR_1_-plane2)"></path><path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#_colorR_1_-plane3)"></path><path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#fff" stroke-width="0.8" style="filter:drop-shadow(0 0 2px #00cfff) drop-shadow(0 0 4px #1a66ff80)"></path></g></symbol></svg>
+<svg width="29" height="29" aria-hidden="true"><use href="#logo1"/></svg><span>灵枢 AI · 悦颜轻医美</span></div>
+    <div class="nav-group">工作台</div>
+    <a class="nav-item" id="nav-workbench" onclick="setState('workbench_a2ui')">AI 总管家</a>
+    <a class="nav-item" href="javascript:void(0)">数字员工团队</a>
+    <a class="nav-item" href="javascript:void(0)">知识库</a>
+    <a class="nav-item active" id="nav-assets" onclick="setState('default')">素材库</a>
+    <a class="nav-item" href="javascript:void(0)">待处理审批</a>
+    <div class="nav-group">增长与线索</div>
+    <a class="nav-item" href="javascript:void(0)">AI 搜索获客</a>
+    <a class="nav-item" href="javascript:void(0)">线索中心</a>
+  </aside>
+
+  <main class="main">
+    <!-- 视图 A：独立素材库 /assets -->
+    <section class="canvas-wrap" id="view-assets">
+      <div class="top-head">
+        <div class="head-left">
+          <h1 class="h1">素材库</h1>
+          <div class="tabs" role="group" aria-label="素材状态">
+            <button class="tab-btn active" id="tab-all" onclick="setState('default')">全部素材 <span class="mono">24</span></button>
+            <div class="tab-pair"><button class="tab-btn" id="tab-archived" onclick="setState('archived_ref')">归档保护 <span class="mono">2</span></button>
+              <button class="rule-info" aria-label="查看归档保护规则" onclick="showRule('archived')">i</button>
+            </div>
+            <div class="tab-pair"><button class="tab-btn" id="tab-trash" onclick="setState('trash')">回收站 <span class="mono">3</span></button>
+              <button class="rule-info" aria-label="查看回收站规则" onclick="showRule('trash')">i</button>
+            </div>
+            <button hidden id="operator-info" class="tab-btn" onclick="showRule('operator')">运营权限 ⓘ</button>
+          </div>
+        </div>
+        <div class="head-right">
+          <div class="quota-box">
+            <span><span id="used">已用</span><button hidden id="over-limit" onclick="showRule('quota-full')">超额 ⓘ</button> <strong class="mono" id="quota-text">18.4 / 100.0 GB</strong></span>
+            <div class="quota-bar"><div class="quota-fill" id="quota-fill" style="width:18.4%"></div></div>
+          </div>
+          <button class="btn primary" id="btn-upload" onclick="openNormalUpload()">＋ 上传素材</button>
+        </div>
+      </div>
+
+      <dialog id="rule-dialog" aria-labelledby="rule-title">
+        <form method="dialog"><strong id="rule-title"></strong><button aria-label="关闭">×</button></form>
+        <div class="banner" id="banner-trash" hidden>
+          <div class="fact"><b>保留 7 天</b>到期后自动删除，期间仍占用存储空间。</div>
+          <p>现在清空可释放 1.8 GB，删除后无法恢复。</p>
+          <div class="choices"><button class="btn danger" id="btn-purge-all">清空回收站</button></div>
+        </div>
+        <div class="banner" id="banner-quota-full" hidden>
+          <div class="capacity mono">
+            <div><strong>24.6 <small>GB</small></strong><span>超出 4.6 GB</span></div>
+            <div class="meter" aria-hidden="true"></div>
+            <div>套餐容量 20 GB<span>已用 123%</span></div>
+          </div>
+          <p>现有素材仍可使用。清空回收站可释放 <b>1.8 GB</b>，还需再腾出 <b>2.8 GB</b> 才能回到套餐上限。</p>
+          <div class="choices"><button class="btn" onclick="this.closest('dialog').close();setState('trash')">前往回收站</button><button class="btn primary">升级套餐</button></div>
+        </div>
+        <div class="banner" id="banner-archived" hidden>
+          <div class="fact"><b>线上页面照常展示</b>新任务搜不到归档素材，原文件仍占用空间。</div>
+          <p>更换配图或下线引用页面后，即可恢复素材或彻底删除。</p>
+        </div>
+        <div class="banner" id="banner-operator" hidden>
+          <div class="fact"><b>静安旗舰店</b>可查看、上传本店素材，也可在工作台引用。</div>
+          <p>删除素材、清空回收站或管理品牌锚点，请联系店长或老板。</p>
+        </div>
+      </dialog>
+      <!-- 7 类品牌视觉锚点横条 -->
+      <section id="scenario" hidden aria-live="polite" class="anchor-section">
+        <strong id="scenario-text"></strong>
+        <button class="btn" id="scenario-action"></button>
+      </section>
+      <div class="anchor-section" id="anchor-section">
+        <div class="anchor-head">
+          <div>
+            <span class="h2" style="font-size:14px">品牌视觉锚点</span>
+            <span class="label" style="margin-left:8px">已配置 <strong class="mono">5 / 7</strong> · AI 创作优先使用</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <select class="select-ctrl" id="anchor-scope-select" style="height:28px;font-size:12px">
+              <option>全品牌默认锚点</option>
+              <option>静安旗舰店（本店覆写）</option>
+              <option>徐汇中心店（本店覆写）</option>
+            </select>
+            <span class="label" id="anchor-perm-note">点击已配槽位筛选画廊 · 点击空槽快速补充</span>
+          </div>
+        </div>
+        <div class="anchor-grid">
+          <div class="anchor-slot" data-slot="BRAND_LOGO" onclick="toggleAnchorFilter('BRAND_LOGO','品牌 Logo')"><button class="slot-manage-btn" onclick="event.stopPropagation();openAnchorManage('BRAND_LOGO','品牌 Logo')">管理</button><div class="anchor-thumb has-img">LOGO</div><div class="anchor-name">品牌 Logo</div><div class="anchor-meta mono">主视觉 · 2 条</div></div>
+          <div class="anchor-slot" data-slot="STORE_ENV" onclick="toggleAnchorFilter('STORE_ENV','门店门头与环境')"><button class="slot-manage-btn" onclick="event.stopPropagation();openAnchorManage('STORE_ENV','门店门头与环境')">管理</button><div class="anchor-thumb has-img">门头实景</div><div class="anchor-name">门店门头与环境</div><div class="anchor-meta mono">主视觉 · 4 条</div></div>
+          <div class="anchor-slot" data-slot="HERO_PRODUCT" onclick="toggleAnchorFilter('HERO_PRODUCT','主推产品与服务')"><button class="slot-manage-btn" onclick="event.stopPropagation();openAnchorManage('HERO_PRODUCT','主推产品与服务')">管理</button><div class="anchor-thumb has-img">爆品特写</div><div class="anchor-name">主推产品与服务</div><div class="anchor-meta mono">主视觉 · 5 条</div></div>
+          <div class="anchor-slot empty" data-slot="FOUNDER_IP" onclick="handleEmptySlotClick('FOUNDER_IP','创始人 IP 形象')"><div class="anchor-thumb">+ 待补充</div><div class="anchor-name">创始人 IP 形象</div><div class="anchor-meta" data-empty-hint>点击上传或从库选</div></div>
+          <div class="anchor-slot" data-slot="CUSTOMER_CASE" onclick="toggleAnchorFilter('CUSTOMER_CASE','客户案例与效果对比')"><button class="slot-manage-btn" onclick="event.stopPropagation();openAnchorManage('CUSTOMER_CASE','客户案例与效果对比')">管理</button><div class="anchor-thumb has-img">前后对比</div><div class="anchor-name">客户案例与效果对比</div><div class="anchor-meta mono">主视觉 · 3 条</div></div>
+          <div class="anchor-slot" data-slot="CREDENTIAL_PROOF" onclick="toggleAnchorFilter('CREDENTIAL_PROOF','资质与口碑背书')"><button class="slot-manage-btn" onclick="event.stopPropagation();openAnchorManage('CREDENTIAL_PROOF','资质与口碑背书')">管理</button><div class="anchor-thumb has-img">荣誉资质</div><div class="anchor-name">资质与口碑背书</div><div class="anchor-meta mono">主视觉 · 2 条</div></div>
+          <div class="anchor-slot empty" data-slot="VISUAL_STYLE_REF" onclick="handleEmptySlotClick('VISUAL_STYLE_REF','品牌视觉参考')"><div class="anchor-thumb">+ 待补充</div><div class="anchor-name">品牌视觉参考</div><div class="anchor-meta" data-empty-hint>点击上传或从库选</div></div>
+        </div>
+        <div id="slot-filter-bar" style="margin-top:10px;display:flex;align-items:center;justify-content:space-between" hidden>
+          <span class="slot-filter-chip">已按锚点筛选：<strong id="slot-filter-name"></strong> <button class="btn ghost" style="height:20px;padding:0 4px;font-size:12px" onclick="clearAnchorFilter()">清除</button></span>
+          <button class="btn" id="slot-filter-manage-btn" title="补充素材或更换主视觉">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+            </svg>管理锚点
+          </button>
+        </div>
+      </div>
+
+      <!-- 语义搜索与筛选排序栏 -->
+      <div class="filter-bar" id="filter-bar">
+        <div class="search-wrap"><b>✦ AI 搜索</b>
+          <input class="input" type="search" aria-label="搜索素材" placeholder="描述你想找的画面、声音或用途…" />
+          <button class="btn ghost" id="reset">重置</button></div>
+        <select class="select-ctrl"><option>全部类型</option><option>图片</option><option>短视频</option><option>音频</option></select>
+        <select class="select-ctrl"><option>全部镜头角色</option><option>钩子吸睛</option><option>痛点场景</option><option>产品展示</option><option>信任背书</option><option>行动号召</option></select>
+        <select class="select-ctrl"><option>全部画幅</option><option>竖屏 9:16</option><option>横屏 16:9</option><option>方图 1:1</option></select>
+        <select class="select-ctrl"><option>全部合规状态</option><option>合规通过</option><option>建议优化</option><option>违规拦截</option></select>
+        <select class="select-ctrl"><option>全部来源</option><option>网页上传</option><option>对话入库</option><option>AI 生成沉淀</option><option>业务成片归档</option></select>
+        <select class="select-ctrl" id="store-filter"><option>全部门店与全品牌</option><option>全品牌通用</option><option>静安旗舰店</option><option>徐汇中心店</option></select>
+        <select class="select-ctrl"><option>按最新上传</option><option>按使用最多</option><option>按线索贡献最高</option></select>
+      </div>
+
+      <p class="muted" id="miss" role="status" hidden>没有匹配的演示素材，请更换关键词或重置筛选。</p>
+      <!-- 画廊主视图（活跃） -->
+      <div class="gallery" id="gallery-grid">
+        <article class="asset-card" data-slot="CUSTOMER_CASE" onclick="setState('detail_modal')">
+          <div class="asset-preview video">
+            <span class="badge-tl mono">9:16 · 00:38</span>
+            <span class="badge-tr pill ok">合规通过</span>
+            [短视频封面帧 · 客户护理前后对比]
+          </div>
+          <div class="asset-body">
+            <div class="asset-title">秋季水光客户实拍对比原片</div>
+            <div class="tag-row"><span class="tag">客户案例</span><span class="tag">信任背书</span><span class="tag">静安旗舰店</span></div>
+            <div class="asset-foot"><span><span id="used">已用</span><button hidden id="over-limit" onclick="showRule('quota-full')">超额 ⓘ</button> <strong class="mono">6</strong> 次 · 抖音冷却中</span><span class="mono" style="color:var(--brand-action)">带来 4 线索</span></div>
+          </div>
+        </article>
+
+        <article class="asset-card" data-slot="HERO_PRODUCT" onclick="setState('detail_modal')">
+          <div class="asset-preview">
+            <span class="badge-tl mono">3:4 · 图片</span>
+            <span class="badge-tr pill bad">违规拦截</span>
+            [海报原图 · 含极限词]
+          </div>
+          <div class="asset-body">
+            <div class="asset-title">双十一活动海报初稿（含极限词）</div>
+            <div class="tag-row"><span class="tag">主推产品</span><span class="tag">已锁自动分发</span></div>
+            <div class="asset-foot"><span>合规检出 2 处极限词</span><span class="mono">0 次使用</span></div>
+          </div>
+        </article>
+
+        <article class="asset-card" data-slot="STORE_ENV" onclick="setState('detail_modal')">
+          <div class="asset-preview">
+            <span class="badge-tl mono">16:9 · 图片</span>
+            <span class="badge-tr pill info">AI 理解中…</span>
+            [门店门头清晨实拍]
+          </div>
+          <div class="asset-body">
+            <div class="asset-title">静安旗舰店外立面与前台实拍</div>
+            <div class="tag-row"><span class="tag">门店门头</span><span class="tag">全品牌通用</span></div>
+            <div class="asset-foot"><span>正在提取视觉标签与合规体检</span><span class="mono">4.2 MB</span></div>
+          </div>
+        </article>
+
+        <article class="asset-card" data-slot="NONE" onclick="setState('detail_modal')">
+          <div class="asset-preview audio">
+            <span class="badge-tl mono">音频 · 01:12</span>
+            <span class="badge-tr pill ok">合规通过</span>
+            [口播原声 · ASR 已转写]
+          </div>
+          <div class="asset-body">
+            <div class="asset-title">主理人秋冬护肤避坑口播配音</div>
+            <div class="tag-row"><span class="tag">钩子吸睛</span><span class="tag">AI 生成沉淀</span></div>
+            <div class="asset-foot"><span><span id="used">已用</span><button hidden id="over-limit" onclick="showRule('quota-full')">超额 ⓘ</button> <strong class="mono">3</strong> 次 · 可用</span><span class="mono" style="color:var(--brand-action)">带来 2 线索</span></div>
+          </div>
+        </article>
+      </div>
+
+      <!-- 回收站单条操作卡片视图 -->
+      <div class="gallery" id="trash-grid" hidden>
+        <article class="asset-card">
+          <div class="asset-preview"><span class="badge-tl mono">剩余 5 天</span><span class="badge-tr pill mute">回收站</span>[旧版活动横幅]</div>
+          <div class="asset-body">
+            <div class="asset-title">夏季旧版促销横幅.png</div>
+            <div class="label mono">占空间 18.5 MB · 移入于 2 天前</div>
+            <div class="asset-foot">
+              <button class="btn" style="height:24px;font-size:12px">恢复</button>
+              <button class="btn ghost" style="height:24px;font-size:12px;color:var(--danger)">彻底清理</button>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- 归档保护视图 -->
+      <div class="gallery" id="archived-grid" hidden>
+        <article class="asset-card">
+          <div class="asset-preview"><span class="badge-tl mono">16:9 · 图片</span><span class="badge-tr pill warn">归档保护</span>[GEO 名片头图]</div>
+          <div class="asset-body">
+            <div class="asset-title">悦颜轻医美总店形象头图</div>
+            <div class="label">正被引用：GEO 名片页《悦颜轻医美静安总店》</div>
+            <div class="asset-foot">
+              <span class="mono">6.4 MB</span>
+              <button class="btn" style="height:24px;font-size:12px">恢复到全部素材</button>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- 空态 -->
+      <div class="empty-state" id="empty-state" hidden>
+        <div class="h2">暂无创意素材</div>
+        <div class="muted" style="max-width:420px">上传门店实拍、产品视频或口播音频，AI 将自动打标并排雷，供追爆与 GEO 直接复用。</div>
+        <button class="btn primary" onclick="openNormalUpload()">＋ 上传素材</button>
+      </div>
+    </section>
+
+    <!-- 视图 B：工作台对话流 A2UI 联动 -->
+    <section class="canvas-wrap" id="view-workbench" hidden>
+      <div class="chat-flow">
+        <div class="user-bubble">帮我找几张竖屏的客户案例实拍图，准备做本周抖音追爆；顺便把刚才生成的口播音频存进素材库。</div>
+        <div>
+          <p style="margin:0 0 12px">已为你把刚生成的口播配音沉淀至素材库，并从素材库筛选出 3 条合规通过且未撞车的竖屏客户案例素材：</p>
+          <!-- 卡片 1：成品一键沉淀收敛态（零研发黑话） -->
+          <div class="a2ui-card" style="margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong>主理人秋冬护肤避坑口播配音（01:12）</strong>
+              <span class="pill ok">已沉淀至素材库</span>
+            </div>
+            <div class="label">来源：AI 生成沉淀 · 已自动完成智能理解与合规体检（合规通过）</div>
+            <div class="a2ui-footer">
+              <span class="label">已保存至静安旗舰店素材库</span>
+              <button class="btn ghost" onclick="setState('default')">在素材库查看</button>
+            </div>
+          </div>
+          <!-- 卡片 2：素材精选卡（LOCAL_UI 勾选 + INSPECT_NAV 预览/查看全部 + AGENT_CONTINUE 继续生成） -->
+          <div class="a2ui-card" style="margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong>素材库精选推荐（已自动过滤违规与冷却素材）</strong>
+              <span class="pill info" id="pick-count-pill">已选 1 / 3 条</span>
+            </div>
+            <div class="mini-picks">
+              <div class="mini-pick selected" onclick="togglePick(this)">
+                <button class="mini-preview-btn" onclick="event.stopPropagation();setState('detail_modal')">预览</button>
+                <strong>客户护理前后对比</strong>
+                <div class="label mono">9:16 · 00:38 · 4 线索</div>
+                <span class="pill ok" style="margin-top:4px">合规通过</span>
+              </div>
+              <div class="mini-pick" onclick="togglePick(this)">
+                <button class="mini-preview-btn" onclick="event.stopPropagation();setState('detail_modal')">预览</button>
+                <strong>静安店实拍打卡图</strong>
+                <div class="label mono">9:16 · 图片 · 2 线索</div>
+                <span class="pill ok" style="margin-top:4px">合规通过</span>
+              </div>
+              <div class="mini-pick" onclick="togglePick(this)">
+                <button class="mini-preview-btn" onclick="event.stopPropagation();setState('detail_modal')">预览</button>
+                <strong>资质检测报告特写</strong>
+                <div class="label mono">9:16 · 图片 · 可用</div>
+                <span class="pill ok" style="margin-top:4px">合规通过</span>
+              </div>
+            </div>
+            <div class="a2ui-footer">
+              <button class="btn" onclick="setState('default')">打开素材库查看全部</button>
+              <button class="btn primary" id="btn-continue-pick">使用选中素材继续生成（1）</button>
+            </div>
+          </div>
+          <!-- 卡片 3：对话随手甩图入库理解回执卡（余额不足降级/重试演示） -->
+          <div class="a2ui-card">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong>门店前台实拍_1221.jpg</strong>
+              <span class="pill warn">仅存储（待补全理解）</span>
+            </div>
+            <div class="label">当前积分余额不足，原文件已免费保存（0 积分）；充值后可一键补全 AI 理解与合规体检。</div>
+            <div class="a2ui-footer">
+              <button class="btn ghost" onclick="setState('default')">在素材库查看</button>
+              <button class="btn primary">补全 AI 理解</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 居中大弹窗 1：批量上传与 AI 理解 -->
+<div class="modal-backdrop studio-dialog" id="modal-upload" hidden>
+  <div class="modal sm" role="dialog" aria-modal="true" aria-label="上传创意素材">
+    <div class="modal-head">
+      <strong class="h2">上传创意素材</strong>
+      <button class="btn ghost" onclick="setState('default')">关闭</button>
+    </div>
+    <div class="modal-body" style="display:grid;gap:14px">
+      <input id="files" type="file" hidden multiple accept="image/*,video/*,audio/*">
+      <button id="drop" type="button">
+        <svg width="72" height="58" viewBox="0 0 72 58" fill="none" aria-hidden="true">
+          <rect x="4" y="13" width="35" height="37" rx="7" fill="#88e7db" transform="rotate(-14 4 13)"/>
+          <rect x="36" y="4" width="35" height="39" rx="7" fill="#91caff" transform="rotate(14 36 4)"/>
+          <rect x="15" y="9" width="42" height="45" rx="11" fill="url(#tile)" stroke="white" stroke-width="2"/>
+          <path d="M36 40V22m-8 8 8-8 8 8M26 43h20" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs><linearGradient id="tile" x2="1" y2="1"><stop stop-color="#43bcff"/><stop offset="1" stop-color="#0065eb"/></linearGradient></defs>
+        </svg>
+        <strong>拖放文件到这里，或<span>选择文件</span></strong>
+        <small>每批最多 20 个文件</small>
+        <span class="limits"><span>图片 ≤ 20 MB</span><span>视频 ≤ 200 MB · 5 分钟</span><span>音频 ≤ 50 MB · 15 分钟</span></span>
+      </button>
+      <div id="queue" aria-live="polite"></div>
+      <div class="destinations">
+      <div class="field" id="upload-store-field">
+        <label class="label">归属门店</label>
+        <select id="upload-store" class="select-ctrl"><option>全品牌通用</option><option>静安旗舰店</option><option>徐汇中心店</option></select>
+      </div>
+      <p id="store-warning" role="alert" hidden>未关联门店，请联系老板分配门店后再上传。</p>
+      <div class="field" id="upload-anchor-field">
+        <label class="label">品牌视觉锚点 · 可选</label>
+        <select class="select-ctrl" id="upload-anchor-select">
+          <option value="">暂不绑定（普通创意素材）</option>
+          <option value="BRAND_LOGO">品牌 Logo</option>
+          <option value="STORE_ENV">门店门头与环境</option>
+          <option value="HERO_PRODUCT">主推产品与服务</option>
+          <option value="FOUNDER_IP">创始人 IP 形象</option>
+          <option value="CUSTOMER_CASE">客户案例与效果对比</option>
+          <option value="CREDENTIAL_PROOF">资质与口碑背书</option>
+          <option value="VISUAL_STYLE_REF">品牌视觉参考</option>
+        </select>
+      </div>
+      </div>
+      <div class="intelligence">
+        <label><b>✦　AI 理解与合规体检</b><input type="checkbox" id="understand" role="switch"></label>
+        <div class="label">自动识别画面、提取标签并检查合规风险。按实际消耗扣分，失败不扣分。</div>
+        <div class="banner warn" id="credits">
+          <span>积分不足，当前仅保存原文件。充值后可补做 AI 理解。</span>
+          <button class="btn ghost" id="recharge">去充值 ↗</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="setState('default')">取消</button>
+      <button class="btn primary" onclick="setState('default')">上传素材</button>
+    </div>
+  </div>
+</div>
+
+<!-- 居中大弹窗 2：素材详情（可编辑元信息 + 合规高亮） -->
+<div class="modal-backdrop studio-dialog" id="modal-detail" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="素材详情">
+    <div class="modal-head">
+      <strong class="h2">素材详情</strong>
+      <button class="btn ghost" onclick="setState('default')">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="detail-grid">
+        <div>
+          <div class="detail-stage art serum poster"><span>3:4 · 4.6 MB</span></div>
+          <div class="metrics"><span>使用次数 <b>0</b></span><span>贡献线索 <b>0</b></span></div>
+          <div class="origin">网页上传　·　全品牌通用</div>
+        </div>
+        <div style="display:grid;gap:12px;align-content:start">
+          <div class="field">
+            <label class="label">素材名称</label>
+            <input class="input" id="detail-title-input" value="双十一活动海报初稿（含极限词）" />
+          </div>
+          <div class="compliance-box">
+            <div style="font-weight:600;color:var(--danger);margin-bottom:4px">发现 2 处风险 · 禁止自动分发和绑定锚点</div>
+            <div>画面文字识别：「秋季焕肤<span class="hl-danger">全网第一</span>，一次<span class="hl-danger">彻底根治</span>敏感肌」</div>
+            <div class="label" style="margin-top:6px">避免绝对化用语和医疗功效承诺。建议改为「人气口碑之选」「舒缓修护体验」。</div>
+          </div>
+          <div class="insight">
+            <div class="label">✦ AI 营销摘要</div>
+            <div style="font-size:13px;margin-top:2px">竖屏促销海报，主体为护肤项目价目与限时福利视觉，适合替换合规文案后用于活动预热。</div>
+          </div>
+          <div aria-label="语义标签">
+            <div class="tag-row" style="margin-top:4px"><span class="tag">促销海报</span><span class="tag">产品展示</span><span class="tag">竖屏 3:4</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot" id="detail-modal-foot">
+      <button class="btn danger" id="detail-btn-delete" onclick="setState('archive_confirm')">移入回收站</button>
+      <button class="btn" id="detail-btn-recheck">免费复检</button>
+      <button class="btn primary" id="detail-btn-save" onclick="setState('default')">保存并免费复检</button>
+    </div>
+  </div>
+</div>
+
+<!-- 居中大弹窗 3：归档引用保护确认弹窗 -->
+<div class="modal-backdrop" id="modal-archive-confirm" hidden>
+  <div class="modal sm" role="dialog" aria-modal="true" aria-label="归档保护确认">
+    <div class="modal-head">
+      <strong class="h2">将素材转为归档保护？</strong>
+      <button class="btn ghost" onclick="setState('default')">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="reference">
+        <div class="art clinic" aria-hidden="true"></div>
+        <div><small>正在引用此素材的 GEO 名片</small><strong>悦颜轻医美 · 静安总店</strong></div>
+      </div>
+      <div class="effects">
+        <p><b>线上展示</b>名片继续使用这张图片。</p>
+        <p><b>新任务</b>搜索结果中隐藏这张图片。</p>
+        <p><b>存储空间</b>仍占用空间。换图或下线名片后可彻底删除。</p>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="setState('default')">取消</button>
+      <button class="btn primary" onclick="setState('archived_ref')">转为归档保护</button>
+    </div>
+  </div>
+</div>
+
+<!-- 居中大弹窗 4：空槽补充锚点 -->
+<div class="modal-backdrop studio-dialog" id="modal-anchor-empty" hidden>
+  <div class="modal sm" role="dialog" aria-modal="true" aria-label="补充品牌视觉锚点">
+    <div class="modal-head">
+      <strong class="h2">补充锚点：<span id="empty-slot-title">创始人 IP 形象</span></strong>
+      <button class="btn ghost" onclick="closeAnchorModals()">关闭</button>
+    </div>
+    <div class="modal-body" style="display:grid;gap:14px">
+      <div class="label">首条素材将设为主视觉，每个锚点最多绑定 5 条。</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div style="border:1px solid var(--outline);border-radius:10px;padding:16px;display:grid;gap:8px;background:var(--workspace)">
+          <strong>上传新素材并绑定</strong>
+          <div class="label">上传时自动绑定当前锚点。</div>
+          <button class="btn primary" onclick="jumpUploadWithSlot()">选择本地文件</button>
+        </div>
+        <div style="border:1px solid var(--outline);border-radius:10px;padding:16px;display:grid;gap:8px;background:var(--surface)">
+          <strong>从素材库挑选</strong>
+          <div class="label">复用合规素材，不重复占用空间。</div>
+          <button class="btn" onclick="closeAnchorModals()">浏览合规素材</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 居中大弹窗 5：管理已配置锚点槽位 -->
+<div class="modal-backdrop studio-dialog" id="modal-anchor-manage" hidden>
+  <div class="modal sm" role="dialog" aria-modal="true" aria-label="管理品牌视觉锚点">
+    <div class="modal-head">
+      <strong class="h2">管理锚点：<span id="manage-slot-title">门店门头与环境</span></strong>
+      <button class="btn ghost" onclick="closeAnchorModals()">关闭</button>
+    </div>
+    <div class="modal-body" style="display:grid;gap:12px">
+      <div class="binding-count"><span>已绑定 <strong id="bound-count"></strong></span><div id="slots"></div></div>
+      <div id="bound-list"></div>
+      <div class="label">AI 创作优先使用主视觉。移出仅解除绑定，原文件仍保留在素材库。</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="jumpUploadWithSlot()">＋ 上传素材</button>
+      <button class="btn primary" onclick="closeAnchorModals()">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 底部原型状态切换栏（静态演示专用，与业务 UI 隔离） -->
+<div class="proto-bar" role="toolbar" aria-label="原型状态切换">
+  <span>静态演示，未接真实接口</span>
+  <span class="sep">|</span>
+  <button data-s="default" aria-pressed="true" onclick="setState('default')">默认多店</button>
+  <button data-s="single_store" aria-pressed="false" onclick="setState('single_store')">单店折叠</button>
+  <button data-s="upload_modal" aria-pressed="false" onclick="setState('upload_modal')">上传与余额不足降级</button>
+  <button data-s="quota_full" aria-pressed="false" onclick="setState('quota_full')">容量满载/降级超额</button>
+  <button data-s="detail_modal" aria-pressed="false" onclick="setState('detail_modal')">详情可编辑与合规高亮</button>
+  <button data-s="archive_confirm" aria-pressed="false" onclick="setState('archive_confirm')">归档引用保护确认</button>
+  <button data-s="archived_ref" aria-pressed="false" onclick="setState('archived_ref')">归档保护视图</button>
+  <button data-s="trash" aria-pressed="false" onclick="setState('trash')">回收站</button>
+  <button data-s="operator" aria-pressed="false" onclick="setState('operator')">运营专员权限</button>
+  <button data-s="missing" aria-pressed="false" onclick="setState('missing')">运营未关联门店</button>
+  <button data-s="recover" aria-pressed="false" onclick="setState('recover')">结果恢复</button>
+  <button data-s="speech" aria-pressed="false" onclick="setState('speech')">转写失败</button>
+  <button data-s="fallback" aria-pressed="false" onclick="setState('fallback')">未体检主视觉</button>
+  <button data-s="scope" aria-pressed="false" onclick="setState('scope')">调整归属</button>
+  <button data-s="empty" aria-pressed="false" onclick="setState('empty')">空态</button>
+  <button data-s="workbench_a2ui" aria-pressed="false" onclick="setState('workbench_a2ui')">工作台 A2UI 联动</button>
+</div>
+
+<script>
+  let activeSlot = null;
+  let pendingSlotCode = '';
+  let isOperatorMode = false;
+
+  function closeAnchorModals() {
+    document.getElementById('modal-anchor-empty').hidden = true;
+    document.getElementById('modal-anchor-manage').hidden = true;
+  }
+
+  function openNormalUpload() {
+    document.getElementById('upload-anchor-select').value = '';
+    setState('upload_ready');
+  }
+
+  function handleEmptySlotClick(code, name) {
+    if (isOperatorMode) return;
+    pendingSlotCode = code;
+    document.getElementById('empty-slot-title').textContent = name;
+    document.getElementById('modal-anchor-empty').hidden = false;
+  }
+
+  function openAnchorManage(code, name) {
+    if (isOperatorMode) return;
+    pendingSlotCode = code;
+    document.getElementById('manage-slot-title').textContent = name;
+    renderBindings(code);
+    document.getElementById('modal-anchor-manage').hidden = false;
+  }
+
+  function jumpUploadWithSlot() {
+    closeAnchorModals();
+    document.getElementById('upload-anchor-select').value = pendingSlotCode || '';
+    setState('upload_ready');
+  }
+
+  function toggleAnchorFilter(code, name) {
+    if (activeSlot === code) { clearAnchorFilter(); return; }
+    activeSlot = code;
+    document.querySelectorAll('.anchor-slot').forEach(el => el.classList.toggle('active-slot', el.dataset.slot === code));
+    document.querySelectorAll('#gallery-grid .asset-card').forEach(card => { card.hidden = card.dataset.slot !== code; });
+    document.getElementById('slot-filter-name').textContent = name;
+    const manageBtn = document.getElementById('slot-filter-manage-btn');
+    manageBtn.hidden = isOperatorMode;
+    manageBtn.onclick = () => openAnchorManage(code, name);
+    document.getElementById('slot-filter-bar').hidden = false;
+    refresh();
+  }
+
+  function clearAnchorFilter() {
+    activeSlot = null;
+    document.querySelectorAll('.anchor-slot').forEach(el => el.classList.remove('active-slot'));
+    document.querySelectorAll('#gallery-grid .asset-card').forEach(card => { card.hidden = false; });
+    document.getElementById('slot-filter-bar').hidden = true;
+    refresh();
+  }
+
+  function togglePick(el) {
+    el.classList.toggle('selected');
+    const count = document.querySelectorAll('.mini-pick.selected').length;
+    document.getElementById('pick-count-pill').textContent = '已选 ' + count + ' / 3 条';
+    const btn = document.getElementById('btn-continue-pick');
+    btn.disabled = count === 0;
+    btn.textContent = count > 0 ? '使用选中素材继续生成（' + count + '）' : '请先勾选至少 1 条素材';
+  }
+
+  function setState(s) {
+    if (s === 'upload_ready' || s === 'upload_modal') {
+      prepareUpload(s === 'upload_modal');
+      s = 'upload_modal';
+    }
+    closeAnchorModals();
+    if (s !== 'default' && s !== 'operator') clearAnchorFilter();
+    const roleView = s === 'upload_modal' ? returnState : s;
+    isOperatorMode = ['operator','missing'].includes(roleView);
+    showScenario(s);
+    configureStore(roleView);
+    document.querySelectorAll('.proto-bar button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === s)));
+
+    const isWb = s === 'workbench_a2ui';
+    document.getElementById('view-assets').hidden = isWb;
+    document.getElementById('view-workbench').hidden = !isWb;
+    document.getElementById('nav-assets').classList.toggle('active', !isWb);
+    document.getElementById('nav-workbench').classList.toggle('active', isWb);
+
+    document.getElementById('modal-upload').hidden = s !== 'upload_modal';
+    document.getElementById('modal-detail').hidden = s !== 'detail_modal';
+    document.getElementById('modal-archive-confirm').hidden = s !== 'archive_confirm';
+
+    document.getElementById('used').hidden = s === 'quota_full';
+    document.getElementById('over-limit').hidden = s !== 'quota_full';
+    document.getElementById('operator-info').hidden = !isOperatorMode;
+
+    const isTrash = s === 'trash';
+    const isArchived = s === 'archived_ref';
+    const isEmpty = s === 'empty';
+    document.getElementById('anchor-section').hidden = isTrash || isArchived || isEmpty;
+    document.getElementById('filter-bar').hidden = isEmpty;
+    document.getElementById('gallery-grid').hidden = isEmpty || isTrash || isArchived;
+    document.getElementById('trash-grid').hidden = !isTrash;
+    document.getElementById('archived-grid').hidden = !isArchived;
+    document.getElementById('empty-state').hidden = !isEmpty;
+
+    refresh();
+    // 单店折叠
+    const isSingle = s === 'single_store' || (s === 'upload_modal' && returnState === 'single_store');
+    document.getElementById('store-filter').hidden = isSingle;
+    document.getElementById('anchor-scope-select').hidden = isSingle;
+    document.getElementById('upload-store-field').hidden = isSingle;
+
+    // 运营专员权限真实裁剪
+    document.getElementById('tab-trash').parentElement.hidden = isOperatorMode;
+    document.getElementById('upload-anchor-field').hidden = isOperatorMode;
+    document.querySelectorAll('.slot-manage-btn').forEach(btn => { btn.hidden = isOperatorMode; });
+    document.querySelectorAll('.anchor-slot.empty').forEach(el => {
+      el.classList.toggle('disabled-slot', isOperatorMode);
+      const hint = el.querySelector('[data-empty-hint]');
+      if (hint) hint.textContent = isOperatorMode ? '仅店长或老板可配置' : '点击上传或从库选';
+    });
+    document.getElementById('anchor-perm-note').textContent = isOperatorMode
+      ? '仅可点击已配槽位筛选查看（管理需店长或老板）'
+      : '点击已配槽位筛选画廊 · 点击空槽快速补充';
+
+    // Tab 激活态
+    document.getElementById('tab-all').classList.toggle('active', !isTrash && !isArchived);
+    document.getElementById('tab-archived').classList.toggle('active', isArchived);
+    document.getElementById('tab-trash').classList.toggle('active', isTrash);
+
+    // 容量状态
+    const qText = document.getElementById('quota-text');
+    const qFill = document.getElementById('quota-fill');
+    const uploadBtn = document.getElementById('btn-upload');
+    if (s === 'quota_full') {
+      qText.textContent = '24.6 / 20.0 GB';
+      qFill.style.width = '100%';
+      qFill.className = 'quota-fill full';
+      uploadBtn.disabled = true;
+    } else if (s === 'trash') {
+      qText.textContent = '91.2 / 100.0 GB';
+      qFill.style.width = '91.2%';
+      qFill.className = 'quota-fill warn';
+      uploadBtn.disabled = false;
+    } else {
+      qText.textContent = '18.4 / 100.0 GB';
+      qFill.style.width = '18.4%';
+      qFill.className = 'quota-fill';
+      uploadBtn.disabled = false;
+    }
+  }
+</script>
+<script src="studio.js"></script>
+<script src="components.js"></script>
+</body>
+</html>

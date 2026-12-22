@@ -37,15 +37,15 @@ function renderMerchantApp(initialPath: string, override: MerchantSessionOverrid
 }
 
 describe('@lingshu/web-merchant 商家端页面框架', () => {
-  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏直接展示 7 条已上线路由，账本摘要位于头像弹层', () => {
+  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏直接展示 9 条已上线路由，账本摘要位于头像弹层', () => {
     renderMerchantApp('/');
 
     expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: '商家端主导航' });
-    // 960 FR-02：主侧栏展示 7 条已上线路由，3 条未上线路由收敛至「即将上线」弹出菜单
+    // 960 FR-02：主侧栏展示 9 条已上线路由，2 条未上线路由收敛至「即将上线」弹出菜单
     const reachable = Array.from(nav.querySelectorAll('li > a')).map((a) => a.getAttribute('href'));
     expect(reachable.sort()).toEqual(
-      ['/workbench', '/agents', '/reach', '/approvals', '/knowledge', '/crm', '/settings'].sort(),
+      ['/workbench', '/agents', '/reach', '/approvals', '/growth', '/assets', '/knowledge', '/crm', '/settings'].sort(),
     );
     fireEvent.click(screen.getByRole('button', { name: /即将上线/ }));
     expect(screen.getByRole('link', { name: '经营驾驶舱' })).toBeTruthy();
@@ -112,7 +112,8 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/settings');
 
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
-    expect(subNav.querySelectorAll('a')).toHaveLength(7);
+    expect(subNav.querySelectorAll('a')).toHaveLength(8);
+    expect(screen.getByRole('link', { name: '桌面执行端' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '合规与词库' })).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByText('星辰总店')).toBeTruthy();
@@ -138,7 +139,8 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     renderMerchantApp('/settings', managerOverride);
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
-    expect(subNav.querySelectorAll('a')).toHaveLength(5);
+    expect(subNav.querySelectorAll('a')).toHaveLength(6);
+    expect(screen.getByRole('link', { name: '桌面执行端' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '企业认证' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '合规与词库' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '订阅与账本' }).getAttribute('aria-current')).toBe('page');
@@ -383,12 +385,71 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
     });
-    expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
+    expect(warnSpy).not.toHaveBeenCalled();
 
     // getMe 不应携带脏 X-Store-Id，且过期后应清除本地脏 storeId
     const [, init] = fetchSpy.mock.calls[0]!;
     expect(new Headers(init?.headers).get('X-Store-Id')).toBeNull();
     expect(globalThis.localStorage.getItem(MERCHANT_STORE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('运行中 401 只 toast 登录失效并回到登录页', async () => {
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
+    const mePayload = {
+      ok: true,
+      data: {
+        user: {
+          id: 'usr_owner_1',
+          mobile: '138****8001',
+          displayName: '林晚晴',
+          role: 'tenant_owner',
+          storeId: 'st_hq_01',
+        },
+        tenant: {
+          id: 'tn_multi_01',
+          name: '多门店品牌',
+          industry: 'local_food',
+          status: 'ACTIVE',
+        },
+        stores: [{ id: 'st_hq_01', name: '品牌总店', city: '上海', address: '', status: 'ACTIVE' }],
+        currentStoreId: 'st_hq_01',
+        permissions: ['workspace.chat', 'store.manage'],
+      },
+      traceId: 'trc_runtime_me',
+    };
+
+    let meCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/auth/me') && meCalls === 0) {
+        meCalls += 1;
+        return new Response(JSON.stringify(mePayload), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-merchant-context': 'test-context' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          error: { code: 'AUTH_SESSION_EXPIRED', message: '登录状态已过期，请重新登录', action: 'REAUTH' },
+          traceId: 'trc_runtime_401',
+        }),
+        { status: 401, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/workbench']}>
+        <MerchantSessionProvider>
+          <App />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
+    });
+    expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'merchant-session-expired' });
   });
 
   it('970: 401 提示后回到登录页，403 只进入无权限页', async () => {
@@ -415,7 +476,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '登录商家工作台' })).toBeTruthy();
     });
-    expect(warnSpy).toHaveBeenCalledWith('请先登录后再继续操作', { id: 'merchant-session-expired' });
+    expect(warnSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole('heading', { name: '登录已失效' })).toBeNull();
     cleanup();
 

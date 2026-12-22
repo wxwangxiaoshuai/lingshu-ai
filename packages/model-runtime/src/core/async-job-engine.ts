@@ -7,6 +7,7 @@ import {
   RedisKeys,
   type AgentTraceLink,
   type ExternalOperationReceiptEnvelope,
+  type FileId,
   type ImageGenModelConfig,
   type ModelAsyncCapabilityFamily,
   type ModelAsyncJobId,
@@ -14,14 +15,17 @@ import {
   type ModelBillingMode,
   type ModelTarget,
   type ModelWireProtocol,
+  type StoreId,
   type TenantContext,
   type TenantId,
   type TraceId,
   type TtsModelConfig,
   type UserId,
+  type UserRole,
 } from '@lingshu/shared';
 import {
   modelAsyncJobRepository,
+  userRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type ModelAsyncDispatchState,
@@ -342,6 +346,7 @@ export async function submitAsyncModelJob(
         tenantId: input.ctx.tenantId,
         userId: input.ctx.userId,
         actorRole: input.ctx.role,
+        originStoreId:input.ctx.storeId??null,
         planCode: input.ctx.entitlements?.planCode ?? null,
         traceId: input.ctx.traceId,
         idempotencyKey: input.idempotencyKey,
@@ -1116,6 +1121,44 @@ async function executePollOrDeferredWorkerTask(
   };
 }
 
+export interface DeferredImageRefPayload {
+  readonly referenceImages?: ReadonlyArray<{ readonly cosFileId?: FileId; readonly imageUrl?: string; readonly signedUrl?: string }>;
+  readonly maskImage?: { readonly cosFileId?: FileId; readonly imageUrl?: string; readonly signedUrl?: string };
+  readonly referenceImageUrls?: readonly string[];
+  readonly maskImageUrl?: string;
+}
+
+/** 解析延迟生图参考图/遮罩图引用：cosFileId 实时现签，外部直链兼容 imageUrl 与历史 signedUrl 字段。 */
+export async function resolveDeferredImageRefs(
+  rawPayload: DeferredImageRefPayload,
+  liveCtx: TenantContext,
+  fileResolver: AsyncEngineDeps['fileResolver'],
+): Promise<{ readonly referenceImageUrls?: string[]; readonly maskImageUrl?: string }> {
+  const resolveOne = async (ref: { readonly cosFileId?: FileId; readonly imageUrl?: string; readonly signedUrl?: string }): Promise<string> => {
+    if (ref.cosFileId) {
+      if (!fileResolver) {
+        throw AppError.of({ code: 'SYS_INTERNAL_ERROR', httpStatus: 500, message: '未配置文件解析适配器' });
+      }
+      const resolved = await fileResolver.resolveFileForInference(liveCtx, ref.cosFileId);
+      return resolved.signedUrl;
+    }
+    const directUrl = ref.imageUrl ?? ref.signedUrl;
+    if (!directUrl) {
+      throw AppError.validation({ referenceImages: ['参考图缺少有效文件引用'] });
+    }
+    return directUrl;
+  };
+  const referenceImageUrls = rawPayload.referenceImages?.length
+    ? await Promise.all(rawPayload.referenceImages.map(resolveOne))
+    : rawPayload.referenceImageUrls
+      ? [...rawPayload.referenceImageUrls]
+      : undefined;
+  const maskImageUrl = rawPayload.maskImage
+    ? await resolveOne(rawPayload.maskImage)
+    : rawPayload.maskImageUrl;
+  return { referenceImageUrls, maskImageUrl };
+}
+
 /** D2 方案 A：image_openai Worker 执行器（CAS QUEUED->RUNNING 防超时重跑；仅明确 HTTP 429/5xx 允许单次 Failover） */
 async function executeSyncImageWithPlanAFailover(
   deps: AsyncEngineDeps,
@@ -1125,16 +1168,26 @@ async function executeSyncImageWithPlanAFailover(
   providerModelId: string,
   check: () => Promise<void>,
 ): Promise<PollOutcome> {
-  const claimed = await claimDeferred(deps, jobCtx, job);
-    if (!claimed) {
-    return { state: 'RUNNING', supportsWebhook: false };
+  // 派发前先在 claimDeferred 之前回查发起人实时状态并现签参考图；鉴权失败或源释放直接收口 FAILED 释放 Hold，禁止卡死 SENDING。
+  const liveUser = await withTenantTransaction(deps.db, jobCtx.tenantId, (tx) =>
+    userRepository.findById(tx, jobCtx.tenantId, jobCtx.userId),
+  );
+  if (!liveUser || liveUser.status !== 'ACTIVE') {
+    return {
+      state: 'FAILED',
+      errorCode: 'AUTH_FORBIDDEN',
+      errorMessage: '发起人账号已停用或不存在，无法继续执行延迟生图任务',
+    };
   }
+  const liveCtx: TenantContext = {
+    ...jobCtx,
+    role: liveUser.role as UserRole,
+    storeId: (liveUser.storeId as StoreId | null) ?? undefined,
+  };
 
-  const payload = (claimed.workerPayloadJson ?? {}) as {
+  const rawPayload = (job.workerPayloadJson ?? {}) as unknown as DeferredImageRefPayload & {
     prompt: string;
     negativePrompt?: string;
-    referenceImageUrls?: string[];
-    maskImageUrl?: string;
     size?: string;
     aspectRatio?: string;
     quality?: 'standard' | 'hd' | 'ultra';
@@ -1143,6 +1196,26 @@ async function executeSyncImageWithPlanAFailover(
     watermark?: boolean;
   };
 
+  let resolvedReferenceUrls: string[] | undefined;
+  let resolvedMaskUrl: string | undefined;
+  try {
+    const resolved = await resolveDeferredImageRefs(rawPayload, liveCtx, deps.fileResolver);
+    resolvedReferenceUrls = resolved.referenceImageUrls;
+    resolvedMaskUrl = resolved.maskImageUrl;
+  } catch (err) {
+    return {
+      state: 'FAILED',
+      errorCode: err instanceof AppError ? err.code : 'FILE_NOT_FOUND',
+      errorMessage: err instanceof AppError ? err.message : '参考图已失效或当前账号无权访问',
+    };
+  }
+
+  const claimed = await claimDeferred(deps, liveCtx, job);
+  if (!claimed) {
+    return { state: 'RUNNING', supportsWebhook: false };
+  }
+  const payload = (claimed.workerPayloadJson ?? rawPayload) as typeof rawPayload;
+
   await check();
   try {
     const res = await deps.imageDriver.generateSync({
@@ -1150,8 +1223,8 @@ async function executeSyncImageWithPlanAFailover(
       providerModelId,
       prompt: payload.prompt,
       negativePrompt: payload.negativePrompt,
-      referenceImageUrls: payload.referenceImageUrls,
-      maskImageUrl: payload.maskImageUrl,
+      referenceImageUrls: resolvedReferenceUrls,
+      maskImageUrl: resolvedMaskUrl,
       size: payload.size,
       aspectRatio: payload.aspectRatio,
       quality: payload.quality,
@@ -1266,7 +1339,7 @@ async function executeSyncImageWithPlanAFailover(
           providerModelId: backup.providerModelId,
           prompt: payload.prompt,
           negativePrompt: payload.negativePrompt,
-          referenceImageUrls: payload.referenceImageUrls,
+          referenceImageUrls: resolvedReferenceUrls,
           size: payload.size,
           quality: payload.quality,
           n,
@@ -1305,8 +1378,8 @@ async function executeSyncImageWithPlanAFailover(
         providerModelId: backup.providerModelId,
         prompt: payload.prompt,
         negativePrompt: payload.negativePrompt,
-        referenceImageUrls: payload.referenceImageUrls,
-        maskImageUrl: payload.maskImageUrl,
+        referenceImageUrls: resolvedReferenceUrls,
+        maskImageUrl: resolvedMaskUrl,
         size: payload.size,
         aspectRatio: payload.aspectRatio,
         quality: payload.quality,

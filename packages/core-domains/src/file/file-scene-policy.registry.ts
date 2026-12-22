@@ -1,5 +1,7 @@
 import {
   AppError,
+  ASSET_MEDIA_FORMATS,
+  assetMediaLimits,
   CHAT_ATTACHMENT_ALL_ALLOWED_MIME_TYPES,
   CHAT_ATTACHMENT_MAX_SIZE_BY_MODALITY,
   CHAT_ATTACHMENT_MODALITY_DEFAULTS,
@@ -126,5 +128,18 @@ export function registerGeoFileScenePolicies(registry: FileScenePolicyRegistry):
     accessLevel: 'PRIVATE',
     uploadMode: 'CLIENT_PRESIGN',
     requiredPermissions: ['content.generate', 'content.publish'],
+  });
+}
+
+/** 上传与确认需要在素材域先验证门店及配额，不向通用预签入口开放。 */
+export function registerAssetFileScenePolicies(registry: FileScenePolicyRegistry): void {
+  registry.register({
+    bizDomain: 'assets',
+    bizScene: 'upload',
+    uploadMode: 'SERVER_ONLY',
+    allowedMimeTypes: Object.keys(ASSET_MEDIA_FORMATS),
+    maxSizeBytes: assetMediaLimits('VIDEO', false).bytes,
+    accessLevel: 'PRIVATE',
+    requiredPermission: 'workspace.chat',
   });
 }

@@ -1,4 +1,6 @@
-import { and, count, eq, gt, inArray, isNull, lt } from 'drizzle-orm';
+import {filePins} from '../schema/assets.js';
+import {tenantWhere} from '../tenant-scope.js';
+import { notExists, and, count, eq, gt, inArray, isNull, lt } from 'drizzle-orm';
 import type {
   FileId,
   StorageAccessLevel,
@@ -25,6 +27,7 @@ export interface CreateStorageFileInput {
   readonly accessLevel: StorageAccessLevel;
   readonly idempotencyKey: string;
   readonly uploadedBy: UserId;
+  readonly originStoreId?: string | null;
   readonly expiresAt: Date;
 }
 
@@ -121,6 +124,7 @@ export const fileRepository = {
         status: 'PENDING',
         idempotencyKey: input.idempotencyKey,
         uploadedBy: input.uploadedBy,
+        originStoreId:input.originStoreId,
         expiresAt: input.expiresAt,
       })
       .returning();
@@ -149,6 +153,13 @@ export const fileRepository = {
   },
 
   async markDeleted(tx: TenantTx, tenantId: TenantId, fileId: FileId, now: Date): Promise<StorageFileRow | null> {
+    // 先锁文件再读引用，避免并发入库刚提交的保留标记落在更新快照之外。
+    await tx.select({id:storageFiles.id}).from(storageFiles)
+      .where(tenantWhere(storageFiles,tenantId,eq(storageFiles.id,fileId))).for('update');
+    // 即使素材仍在使用，也必须保留来源释放意图，禁止来源再次取流。
+    await tx.update(storageFiles).set({sourceReleasedAt:now}).where(tenantWhere(storageFiles,tenantId,
+      eq(storageFiles.id,fileId),isNull(storageFiles.sourceReleasedAt)));
+    const pins=tx.select({id:filePins.id}).from(filePins).where(tenantWhere(filePins,tenantId,eq(filePins.fileId,fileId)));
     const rows = await tx
       .update(storageFiles)
       .set({
@@ -156,7 +167,7 @@ export const fileRepository = {
         deletedAt: now,
         updatedAt: now,
       })
-      .where(and(eq(storageFiles.tenantId, tenantId), eq(storageFiles.id, fileId)))
+      .where(and(eq(storageFiles.tenantId, tenantId), eq(storageFiles.id, fileId),notExists(pins)))
       .returning();
     return rows[0] ?? null;
   },

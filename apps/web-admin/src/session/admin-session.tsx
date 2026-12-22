@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -23,8 +24,6 @@ export interface AdminSessionValue {
   readonly status: 'loading' | 'authenticated' | 'unauthenticated';
   /** 首次进入时服务不可达。已登录态不会因此被清掉，恢复后自动继续。 */
   readonly connectionIssue: boolean;
-  /** 是否因 401 会话过期触发回跳登录页（用于拼接 ?reason=expired） */
-  readonly sessionExpired: boolean;
   readonly user: {
     readonly id: UserId;
     readonly name: string;
@@ -40,7 +39,6 @@ export interface AdminSessionValue {
 
 export interface AdminSessionOverride {
   status?: AdminSessionValue['status'];
-  sessionExpired?: boolean;
   user?: AdminSessionValue['user'];
   permissions?: readonly PermissionCode[];
   logout?: () => Promise<void> | void;
@@ -66,7 +64,10 @@ export function AdminSessionProvider(props: {
   const [remoteUser, setRemoteUser] = useState<AdminSessionValue['user']>(null);
   const [remotePermissions, setRemotePermissions] = useState<readonly PermissionCode[]>([]);
   const [connectionIssue, setConnectionIssue] = useState(false);
-  const [sessionExpired, setSessionExpired] = useState(false);
+  /** 仅在已经进入过登录态后，401 才提示“登录失效”；首次打开未登录页保持静默。 */
+  const hadAuthenticatedSessionRef = useRef(
+    hasOverride && (props.initialOverride?.status ?? 'authenticated') === 'authenticated',
+  );
 
   const applyAdminPayload = useCallback((payload: AdminAuthPayload) => {
     setRemoteUser({
@@ -80,7 +81,7 @@ export function AdminSessionProvider(props: {
     );
     setRemoteStatus('authenticated');
     setConnectionIssue(false);
-    setSessionExpired(false);
+    hadAuthenticatedSessionRef.current = true;
   }, []);
 
   const markRemoteSignedOut = useCallback(() => {
@@ -118,12 +119,13 @@ export function AdminSessionProvider(props: {
 
   useEffect(() => {
     registerAdminSessionExpiredHandler((message) => {
+      const notifyRuntimeExpiry = hadAuthenticatedSessionRef.current;
+      hadAuthenticatedSessionRef.current = false;
       setRemoteUser(null);
       setRemoteStatus('unauthenticated');
-      setSessionExpired(true);
       const path = typeof window !== 'undefined' ? window.location.pathname : '';
-      if (path !== '/login') {
-        toast.warning(message?.trim() || '登录状态已过期，请重新登录', {
+      if (notifyRuntimeExpiry && path !== '/login') {
+        toast.warning(message?.trim() || '登录失效，请重新登录', {
           id: 'admin-session-expired',
         });
       }
@@ -178,7 +180,7 @@ export function AdminSessionProvider(props: {
     setRemotePermissions([]);
     setRemoteStatus('unauthenticated');
     setConnectionIssue(false);
-    setSessionExpired(false);
+    hadAuthenticatedSessionRef.current = false;
     toast.success('已退出管理控制台');
   }, [props.initialOverride]);
 
@@ -186,14 +188,13 @@ export function AdminSessionProvider(props: {
     () => ({
       status,
       connectionIssue: hasOverride ? false : connectionIssue,
-      sessionExpired: hasOverride ? (props.initialOverride?.sessionExpired ?? false) : sessionExpired,
       user,
       permissions,
       applyAdminPayload,
       refreshSession,
       logout: handleLogout,
     }),
-    [status, connectionIssue, sessionExpired, hasOverride, props.initialOverride?.sessionExpired, user, permissions, applyAdminPayload, refreshSession, handleLogout],
+    [status, connectionIssue, hasOverride, user, permissions, applyAdminPayload, refreshSession, handleLogout],
   );
 
   return (

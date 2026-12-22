@@ -210,6 +210,10 @@ export function MerchantSessionProvider(props: {
   });
 
   const permissions = useRef('');
+  /** 仅在已经进入过登录态后，401 才提示“登录失效”；首次打开未登录页保持静默。 */
+  const hadAuthenticatedSessionRef = useRef(
+    hasOverride && (props.initialOverride?.status ?? 'authenticated') === 'authenticated',
+  );
   const applyAuthPayload = useCallback((payload: MerchantAuthPayload) => {
     const mapped = mapPayloadToState(payload);
     setRemoteUser(mapped.user);
@@ -232,6 +236,7 @@ export function MerchantSessionProvider(props: {
     setSelectedStoreId(choice === PICK_STORE ? null : choice as StoreId | null);
     setRemoteStatus('authenticated');
     setConnectionIssue(false);
+    hadAuthenticatedSessionRef.current = true;
   }, []);
 
   const markRemoteSignedOut = useCallback(() => {
@@ -282,6 +287,8 @@ export function MerchantSessionProvider(props: {
   useContextSync(!hasOverride, refreshSession);
   useEffect(() => {
     registerMerchantSessionExpiredHandler((message) => {
+      const notifyRuntimeExpiry = hadAuthenticatedSessionRef.current;
+      hadAuthenticatedSessionRef.current = false;
       invalidateScope();
       clearStoredMerchantStoreId();
       setSelectedStoreId(null);
@@ -292,8 +299,8 @@ export function MerchantSessionProvider(props: {
         path === '/register' ||
         path === '/forgot-password' ||
         path.startsWith('/invite/');
-      if (!isAuthPage) {
-        toast.warning(message?.trim() || '登录状态已过期，请重新登录', {
+      if (notifyRuntimeExpiry && !isAuthPage) {
+        toast.warning(message?.trim() || '登录失效，请重新登录', {
           id: 'merchant-session-expired',
         });
       }
@@ -369,6 +376,7 @@ export function MerchantSessionProvider(props: {
     : remoteTenant;
 
   const handleLogout = useCallback(async () => {
+    hadAuthenticatedSessionRef.current = false;
     clearStoredMerchantStoreId();
     setSelectedStoreId(null);
     if (props.initialOverride?.logout) {
@@ -533,4 +541,9 @@ export function useMerchantSession(): MerchantSessionValue {
     throw new Error('useMerchantSession 必须在 MerchantSessionProvider 内调用');
   }
   return ctx;
+}
+
+export function useMerchantReadOnly() {
+  const {tenant}=useMerchantSession();
+  return !!tenant?.isFrozen || tenant?.status==='FROZEN_READONLY';
 }

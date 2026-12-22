@@ -2,6 +2,8 @@ import { getGeoIndustryPlaybook } from '../domain/geo-industry-playbook.js';
 import { publicCheckFields } from '../domain/geo-anchor-gate.js';
 import {
   AppError,
+  AssetIdSchema,
+  type AssetId,
   type GeoAnchorPageId,
   type GeoComplianceState,
   type GeoTemplateCode,
@@ -14,11 +16,13 @@ import {
   geoProbeRepository,
   geoPublicRepository,
   geoRepository,
+  lockAssetQuota,
   proactiveRoutineRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type GeoAnchorPageRow,
   type LingShuDb,
+  type TenantTx,
 } from '@lingshu/db';
 import {
   checkAnchorFactsComplete,
@@ -27,6 +31,8 @@ import {
 import { selectRetainedStoreOnDowngrade } from '../domain/geo-downgrade.js';
 import { validateGeoSlug } from '../domain/geo-slug.js';
 import type {
+  GeoAssetIntegrationPort,
+  GeoAssetReferenceInput,
   GeoComplianceCheckPort,
   GeoPublicCachePort,
   GeoSubscriptionReaderPort,
@@ -39,6 +45,8 @@ export interface GeoAnchorServiceDeps {
   readonly complianceCheck: GeoComplianceCheckPort;
   readonly profileReader?: import('../ports.js').GeoBusinessProfileReaderPort;
   readonly publicCache?: GeoPublicCachePort;
+  /** 932 素材库闭环端口：名片发布/更换封面或企微码时自动登记或释放素材引用保护 */
+  readonly assetPort?: GeoAssetIntegrationPort;
 }
 
 function isPgUniqueViolation(err: unknown): boolean {
@@ -198,12 +206,18 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
       const entitlements = getGeoPlanEntitlements(sub.planCode);
       const now = new Date();
       const previous:{tenantSlug:string;storeSlug:string|null}[]=[];
+      let pendingFallbackRefs: GeoAssetReferenceInput[] = [];
 
       const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        // 与 manage.edit / settlement.publish 统一顶级锁序：在锁 geo_tenant_states / geo_anchor_pages 之前先持可重入租户资产咨询锁，杜绝跨表 AB-BA 死锁。
+        if (deps.assetPort) {
+          await lockAssetQuota(tx, ctx.tenantId);
+        }
         // 先锁 geo_tenant_states 串行化同租户上线配额核验，杜绝 READ COMMITTED 并发突破 maxIndexedStores
         await geoProbeRepository.lockOrCreateTenantState(tx, ctx.tenantId);
         const page = await geoRepository.lockAnchorPageById(tx, ctx.tenantId, anchorPageId);
         if (!page) throw new AppError({ code: 'GEO_ANCHOR_NOT_FOUND', httpStatus: 404, message: '未找到该托管名片页' });
+        const prevPublished = (page.publishedSnapshotJson ?? null) as Record<string, unknown> | null;
         if (expectedVersion !== undefined && expectedVersion !== page.snapshotVersion) {
           throw new AppError({ code: 'RESOURCE_CONFLICT', httpStatus: 409, message: '资料已变化，请重新核对后再发布' });
         }
@@ -241,7 +255,7 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
           await geoRepository.recordSlugRedirectAndFlatten(tx,ctx.tenantId,{anchorPageId,
             oldTenantSlug:page.tenantSlug,oldStoreSlug:page.storeSlug,newTenantSlug:route.tenantSlug,newStoreSlug:route.storeSlug});
         }
-        return (await geoRepository.updateAnchorPage(tx, ctx.tenantId, anchorPageId, {
+        const saved = (await geoRepository.updateAnchorPage(tx, ctx.tenantId, anchorPageId, {
           ...(promote&&route?{tenantSlug:route.tenantSlug,storeSlug:route.storeSlug,industryCode:page.industryCode ?? getGeoIndustryPlaybook(route.industryCode).industry,city:route.city,templateCode:route.templateCode}:{}),
           approvedForPublish: promote,
           indexState: gate.indexState,
@@ -255,10 +269,78 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
           pendingDiffJson: null,
           publishedAt: promote?now:page.publishedAt,
         }))!;
+
+        // 932 素材库双向闭环：在同一事务内原子校验素材存在性、门店归属兼容性与非 BLOCKED 合规态，并批量登记/释放引用，杜绝半状态。
+        if (promote && deps.assetPort) {
+          const nextSnap: Record<string, unknown> = (saved.publishedSnapshotJson ?? {}) as Record<string, unknown>;
+          const prevSnap: Record<string, unknown> = prevPublished ?? {};
+          const displayName = `GEO 品牌名片 · ${String(nextSnap.storeName || saved.tenantSlug)}`;
+          const slots = [
+            { field: 'coverAssetId', refType: 'GEO_ANCHOR_COVER' as const },
+            { field: 'wecomQrAssetId', refType: 'GEO_ANCHOR_QR' as const },
+          ];
+          const refItems: GeoAssetReferenceInput[] = [];
+          for (const { field, refType } of slots) {
+            const prevId = AssetIdSchema.safeParse(prevSnap[field]).data;
+            const nextId = AssetIdSchema.safeParse(nextSnap[field]).data;
+            if (prevId && prevId !== nextId) {
+              refItems.push({
+                idempotencyKey: `geo_anchor_rel:${anchorPageId}:${refType}:${saved.snapshotVersion}:${prevId}`,
+                assetId: prevId,
+                refType,
+                refId: anchorPageId,
+                displayName,
+                active: false,
+                sequence: saved.snapshotVersion,
+              });
+            }
+            if (nextId) {
+              refItems.push({
+                idempotencyKey: `geo_anchor_ref:${anchorPageId}:${refType}:${saved.snapshotVersion}:${nextId}`,
+                assetId: nextId,
+                refType,
+                refId: anchorPageId,
+                displayName,
+                active: true,
+                sequence: saved.snapshotVersion,
+              });
+            }
+          }
+          if (refItems.length > 0) {
+            if (deps.assetPort.syncReferencesInTx) {
+              await deps.assetPort.syncReferencesInTx(tx, ctx, refItems, {
+                targetStoreId: (page.storeId as StoreId | null) ?? null,
+              });
+            } else {
+              pendingFallbackRefs = refItems;
+            }
+          }
+        }
+        return saved;
       });
 
+      if (pendingFallbackRefs.length > 0 && deps.assetPort) {
+        await Promise.all(pendingFallbackRefs.map((item) => deps.assetPort!.registerOrReleaseReference(ctx, item)));
+      }
       await invalidateSlugsAndIndex([...previous,{ tenantSlug: updated.tenantSlug, storeSlug: updated.storeSlug }]);
       return updated;
+    },
+
+    /** 932 双向闭环：当被线上名片引用的素材复检变为 BLOCKED 时，同事务下线受影响名片并标 REJECTED，由调用方在事务提交后清理公开缓存 */
+    async handleBlockedAssetInTx(
+      tx: TenantTx,
+      ctx: TenantContext,
+      anchorPageIds: readonly GeoAnchorPageId[],
+    ): Promise<Array<{ readonly tenantSlug: string; readonly storeSlug: string | null }>> {
+      return geoRepository.batchRejectAnchorsForBlockedAsset(tx, ctx.tenantId, anchorPageIds);
+    },
+
+    /** 事务提交后失效受影响名片的公开 SSR 缓存与索引版本号 */
+    async invalidatePublicAnchors(
+      pairs: ReadonlyArray<{ readonly tenantSlug: string; readonly storeSlug?: string | null }>,
+    ): Promise<void> {
+      if (pairs.length === 0) return;
+      await invalidateSlugsAndIndex(pairs);
     },
 
     async updateAnchorSettings(
@@ -288,6 +370,7 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
           downgradeGraceDeadlineAt: null,
         });
         const toDemote = pages.filter((p) => p.id !== target.id && p.indexState === 'INDEXABLE');
+        // 降级切至 DOWNGRADED_NOINDEX 时保留 publishedSnapshotJson 供续费/升级自动恢复，故故意保留素材引用保护以防误删。
         if (toDemote.length > 0) {
           await geoRepository.batchUpdateAnchorIndexState(
             tx,

@@ -395,9 +395,10 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           );
         }
         const uniqueIds = [...new Set(fileIds)];
+        const chatAttachmentScenes = [{ bizDomain: 'agent', bizScene: 'chat_attachment' }] as const;
         const confirmedFiles = deps.fileQueryPort.getConfirmedFilesBatch
-          ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, uniqueIds)
-          : await Promise.all(uniqueIds.map((fid) => deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid)));
+          ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, uniqueIds, ctx, chatAttachmentScenes)
+          : await Promise.all(uniqueIds.map((fid) => deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fid, {actor:ctx,allowedScenes:chatAttachmentScenes})));
         if (confirmedFiles.length !== uniqueIds.length) {
           await persistFailureThenThrow(
             failureDeps,

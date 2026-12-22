@@ -1,3 +1,5 @@
+import {AssetPreview} from './workbench/AssetPreview';
+import {AssetIdSchema,FileIdSchema,OpenMediaKindSchema,type AssetId} from '@lingshu/shared';
 import { GeoVariantEditor } from './workbench/GeoVariantEditor';
 import {
   AGENT_KERNEL_INVARIANTS,
@@ -116,6 +118,13 @@ export function WorkbenchPage() {
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
   const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
+  const previewScope=[tenant?.id,user?.id,user?.role,currentStoreId].join('/');
+  const [assetPreview,setAssetPreview]=useState<{id:AssetId;scope:string}>();
+  const previewTrigger=useRef<HTMLElement|null>(null);
+  useEffect(()=>{
+    setAssetPreview(undefined);
+    setMediaPreviewTarget(null);
+  },[previewScope]);
   const [mediaPreviewTarget, setMediaPreviewTarget] = useState<MediaPreviewTarget | null>(null);
   const [geoEvidence, setGeoEvidence] = useState<GeoProbeEvidenceDto | null>(null);
   const [variant, setVariant] = useState<import('@lingshu/shared').GeoSyndicateItemDto | null>(null);
@@ -284,11 +293,19 @@ export function WorkbenchPage() {
         } else if (req.modalKind === 'async_inbox_preview') {
           setAsyncInboxOpen(true);
         } else if (req.modalKind === 'media_preview') {
+          if(req.source==='asset'){
+            const parsed=AssetIdSchema.safeParse(req.refId);
+            if(!parsed.success){toast.error('素材不可用');return;}
+            previewTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+            setAssetPreview({id:parsed.data,scope:previewScope});
+            return;
+          }
+          if(!FileIdSchema.safeParse(req.refId).success){toast.error('素材不可用');return;}
           const allSurfaces = [
             ...(ctrl.activeSession?.messages.flatMap((m) => m.a2uiSurfaces ?? []) ?? []),
             ...(ctrl.streaming?.a2uiSurfaces ?? []),
           ];
-          let matchedKind: OpenMediaKind = 'image';
+          let matchedKind: OpenMediaKind|undefined;
           let matchedPrompt: string | undefined;
           for (const s of allSurfaces) {
             if (!('updateComponents' in s)) continue;
@@ -298,11 +315,12 @@ export function WorkbenchPage() {
                 ? (c.props.outputAssets as Array<{ fileId?: string }>)
                 : [];
               if (assets.some((a) => a.fileId === req.refId)) {
-                matchedKind = (c.props.mediaKind as OpenMediaKind) ?? 'image';
+                matchedKind = OpenMediaKindSchema.safeParse(c.props.mediaKind).data;
                 matchedPrompt = typeof c.props.promptSummary === 'string' ? c.props.promptSummary : undefined;
               }
             }
           }
+          if(!matchedKind){toast.error('素材不可用');return;}
           setMediaPreviewTarget({
             fileId: req.refId as FileId,
             mediaKind: matchedKind,
@@ -340,7 +358,7 @@ export function WorkbenchPage() {
       directApiHandlers: ctrl.directApiHandlers,
       onHitlDecide: ctrl.handleHitlDecide,
     }),
-    [canApprove, disabledReason, navigate, resolveMediaUrl, ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces, ctrl.startNewSession, ctrl.updateDraft, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
+    [previewScope, canApprove, disabledReason, navigate, resolveMediaUrl, ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces, ctrl.startNewSession, ctrl.updateDraft, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
   );
 
   const asyncInboxItems = ctrl.activeSession?.asyncInboxItems ?? [];
@@ -701,6 +719,11 @@ export function WorkbenchPage() {
         onClose={() => setAsyncInboxOpen(false)}
       />
 
+      {ctrl.assetConsent}
+      {assetPreview?.scope===previewScope && <AssetPreview id={assetPreview.id} key={assetPreview.id} close={()=>{
+        setAssetPreview(undefined);
+        requestAnimationFrame(()=>{(previewTrigger.current?.isConnected?previewTrigger.current:document.getElementById('main-content'))?.focus();});
+      }}/>}
       <MediaPreviewModal
         target={mediaPreviewTarget}
         resolveMediaUrl={resolveMediaUrl}

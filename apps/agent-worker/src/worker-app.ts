@@ -25,6 +25,7 @@ import {
   createProactiveRoutineService,
   type AgentOpsConnectorQueryPort,
 } from '@lingshu/core-domains/agent-ops';
+import { createAssetDistribution } from '@lingshu/core-domains/assets';
 import {
   createComplianceMerchantService,
   registerComplianceFileScenePolicies,
@@ -599,12 +600,30 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     desktopDispatch: geoDesktopDispatch,
     logger,
   });
+  const assetDistribution = createAssetDistribution({
+    db: dbHandle.db,
+    version: async (tenantId) => {
+      const { version } = await defaultCompliance.snapshotCache.getSnapshot({ tenantId, channel: 'GENERAL' });
+      return version.startsWith('degraded') ? '' : version;
+    },
+  });
   const geoAnchorService = createGeoAnchorService({
     profileReader: geoProfileReader,
     db: dbHandle.db,
     subscriptionReader: geoSubscriptionReader,
     complianceCheck: geoComplianceCheck,
     publicCache: geoPublicCache,
+    assetPort: {
+      async registerOrReleaseReference(ctx, input) {
+        await assetDistribution.registerOrReleaseAssetReference(ctx.tenantId, ctx, input);
+      },
+      async syncReferencesInTx(tx, ctx, items, options) {
+        await assetDistribution.syncAssetReferencesInTx(tx, ctx.tenantId, ctx, items, options);
+      },
+      async recordUsage(ctx, input) {
+        await assetDistribution.recordAssetUsage(ctx.tenantId, ctx, { ...input, parentIds: [] });
+      },
+    },
   });
   const geoSyndicateService = createGeoSyndicateService({
     profileReader: geoProfileReader,
@@ -618,6 +637,10 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   });
 
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
+    assetVersion:async tenantId=>{
+      const {version}=await defaultCompliance.snapshotCache.getSnapshot({tenantId,channel:'GENERAL'});
+      return version.startsWith('degraded')?'':version;
+    },
     db: dbHandle.db,
     creditQueryPort: opts.creditQueryPort,
     skillCatalog,

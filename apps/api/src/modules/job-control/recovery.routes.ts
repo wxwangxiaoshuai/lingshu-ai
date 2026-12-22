@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import {
-  recoveryRepository, userRepository, withPlatformAdminTransaction, withTenantTransaction, type LingShuDb,
+  recoveryRepository, supplementAssetReceipt, userRepository, withPlatformAdminTransaction, withTenantTransaction, type LingShuDb,
 } from '@lingshu/db';
-import { ApiResult, AppError, RecoveryCommandSchema, RecoveryHistorySchema, RecoveryListSchema } from '@lingshu/shared';
+import { ApiResult, AppError, AssetRecoverySchema, RecoveryCommandSchema, RecoveryHistorySchema, RecoveryListSchema } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 
 export function registerRecoveryRoutes(app: FastifyInstance, db: LingShuDb, guards: AuthGuards) {
@@ -19,6 +19,15 @@ export function registerRecoveryRoutes(app: FastifyInstance, db: LingShuDb, guar
     const { tenantId, caseId } = RecoveryHistorySchema.parse(req.query);
     const events = await withTenantTransaction(db, tenantId, tx => recoveryRepository.history(tx, tenantId, caseId));
     return ApiResult.ok(events.map(({ digest: _digest, idempotencyKey: _key, ...event }) => event), req.traceId);
+  });
+
+  app.post('/jobs/recovery/asset-receipt',{preHandler:manage},async req=>{
+    const input=AssetRecoverySchema.parse(req.body);
+    const {tenantId,caseId,claimId}=input;
+    const result=await withTenantTransaction(db,tenantId,tx=>
+      supplementAssetReceipt(tx,tenantId,input,req.tenantContext!.userId));
+    req.log.info({traceId:req.traceId,tenantId,caseId,claimId},'素材回执补录后等待原任务复核');
+    return ApiResult.ok({caseId,revision:result.revision,status:result.status},req.traceId);
   });
 
   app.post('/jobs/recovery/actions', { preHandler: manage }, async req => {

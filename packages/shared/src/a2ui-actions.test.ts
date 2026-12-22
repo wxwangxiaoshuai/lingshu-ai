@@ -32,6 +32,8 @@ describe('a2ui-actions & agent-labels', () => {
       'routine.resume',
       'media.cancel_job',
       'media.download_url',
+      'assets.save_from_media',
+  'assets.trigger_understand',
       'lead.retry_handoff',
       'desktop.cancel_execution',
       'desktop.refresh_verify_media',

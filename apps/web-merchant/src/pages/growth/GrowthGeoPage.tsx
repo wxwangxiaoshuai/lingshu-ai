@@ -3,7 +3,7 @@ import {useNavigate,useSearchParams} from 'react-router'
 import {hasPermission} from '@lingshu/shared/permissions'
 import {Button,Modal,MetricCapsule,PageContainer,Heading,Text,TextInput,FormField,Tabs,SelectInput,TopBanner,toast} from '@lingshu/ui'
 import {geoApi} from '../../api/geo-api'
-import {useMerchantSession} from '../../session/merchant-session'
+import {useMerchantReadOnly,useMerchantSession} from '../../session/merchant-session'
 import {GeoSearch} from './GeoSearch'
 import {GeoAnchor,GeoPreview} from './GeoAnchor'
 import {GeoContent} from './GeoContent'
@@ -21,7 +21,8 @@ export function GrowthGeoPage(){
 }
 function Workspace(){
  const {currentStoreId,stores,setCurrentStoreId,user}=useMerchantSession()
- const id=currentStoreId??undefined,edit=!!user&&hasPermission(user.role,'content.generate'),publish=!!user&&hasPermission(user.role,'content.publish')
+ const readOnly=useMerchantReadOnly()
+ const id=currentStoreId??undefined,edit=!readOnly&&!!user&&hasPermission(user.role,'content.generate'),publish=!readOnly&&!!user&&hasPermission(user.role,'content.publish')
  const [params,route]=useSearchParams(),go=useNavigate()
  const tab=params.get('tab')==='anchors'?'anchors':['syndicate','poi'].includes(params.get('tab')??'')?'syndicate':'keywords'
  const [days,period]=useState('30'),[model,attribute]=useState('FIRST_TOUCH'),[seed,choose]=useState(''),[modal,set]=useState(''),[busy,wait]=useState(false)

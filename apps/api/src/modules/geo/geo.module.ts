@@ -11,6 +11,7 @@ import {
   createGeoBusinessProfileReader,
   createGeoProbeService,
   createGeoSyndicateService,
+  type GeoAssetIntegrationPort,
   type GeoCloudSearchPort,
   type GeoComplianceCheckPort,
   type GeoContentRewriterPort,
@@ -48,6 +49,7 @@ export interface GeoModuleDeps {
   readonly contentRewriter?: GeoContentRewriterPort;
   readonly infoCardService?: GeoInfoCardServicePort;
   readonly fileQueryPort?: FileQueryPort;
+  readonly assetPort?: GeoAssetIntegrationPort;
 }
 
 export interface GeoModule {
@@ -101,6 +103,7 @@ export function createGeoModule(deps: GeoModuleDeps): GeoModule {
     subscriptionReader,
     complianceCheck: deps.complianceCheck,
     publicCache,
+    assetPort: deps.assetPort,
   });
   const syndicateService = createGeoSyndicateService({
     db: deps.db,

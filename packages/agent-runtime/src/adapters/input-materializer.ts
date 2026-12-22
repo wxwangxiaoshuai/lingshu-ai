@@ -342,15 +342,39 @@ export function createInputMaterializer(deps: {
     };
   }
 
+  const CHAT_ATTACHMENT_SCENES = [{ bizDomain: 'agent', bizScene: 'chat_attachment' }] as const;
+
   return {
     async materialize(params) {
       if (params.fileIds.length === 0) {
         return { inlineBlocks: [], pointerAttachments: [], nativeParts: [], materializedRecords: [] };
       }
 
-      const files = await Promise.all(
-        params.fileIds.map((fid) => deps.fileQueryPort.getConfirmedFile(params.ctx.tenantId, fid)),
-      );
+      const files = deps.fileQueryPort.getConfirmedFilesBatch
+        ? await (async () => {
+            const batch = await deps.fileQueryPort.getConfirmedFilesBatch!(
+              params.ctx.tenantId,
+              params.fileIds,
+              params.ctx,
+              CHAT_ATTACHMENT_SCENES,
+            );
+            const byId = new Map(batch.map((f) => [f.fileId, f]));
+            return params.fileIds.map((fid) => {
+              const found = byId.get(fid);
+              if (!found) {
+                throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '引用的文件不存在' });
+              }
+              return found;
+            });
+          })()
+        : await Promise.all(
+            params.fileIds.map((fid) =>
+              deps.fileQueryPort.getConfirmedFile(params.ctx.tenantId, fid, {
+                actor: params.ctx,
+                allowedScenes: CHAT_ATTACHMENT_SCENES,
+              }),
+            ),
+          );
 
       const agentTrace: AgentTraceLink | undefined =
         params.threadId && params.turnId
@@ -427,7 +451,7 @@ export function createInputMaterializer(deps: {
               // 1. 文档模态：NATIVE 直通，否则优先零成本本地提取，扫描版 PDF 再走 OCR 桥接
               if (modality === 'document') {
                 if (rule.status === 'NATIVE') {
-                  const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300);
+                  const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300, params.ctx, CHAT_ATTACHMENT_SCENES);
                   await updateItem(idx, { status: 'done', summary: `已直传文档 ${file.originalFileName}` });
                   return {
                     nativePart: {
@@ -440,7 +464,7 @@ export function createInputMaterializer(deps: {
                   };
                 }
 
-                const { buffer } = await deps.fileQueryPort.getObjectBuffer(params.ctx.tenantId, file.fileId);
+                const { buffer } = await deps.fileQueryPort.getObjectBuffer(params.ctx.tenantId, file.fileId, params.ctx, CHAT_ATTACHMENT_SCENES);
                 const parsed = await decodeAttachmentBuffer(buffer, file.mimeType, file.originalFileName);
                 const isPdf = normalizeMimeType(file.mimeType) === 'application/pdf';
 
@@ -548,7 +572,7 @@ export function createInputMaterializer(deps: {
               // 2. 图片模态：NATIVE 签发短时 URL 直通；BRIDGE 优先查缓存，未命中走 OCR 或 Vision 桥接
               if (modality === 'image') {
                 if (rule.status === 'NATIVE') {
-                  const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300);
+                  const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300, params.ctx, CHAT_ATTACHMENT_SCENES);
                   await updateItem(idx, { status: 'done', summary: `已加载图片 ${file.originalFileName}` });
                   return {
                     nativePart: {
@@ -606,7 +630,7 @@ export function createInputMaterializer(deps: {
                     (err.code === 'MODEL_CAPABILITY_MISMATCH' || err.code === 'MODEL_NOT_FOUND')
                   ) {
                     parseSource = 'bridge_vision';
-                    const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300);
+                    const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300, params.ctx, CHAT_ATTACHMENT_SCENES);
                     const visionRes = await deps.modelRuntime.chat.invoke(params.ctx, {
                       target: { mode: 'profile', profileKey: rule.bridgeProfileKey! },
                       idempotencyKey: `mat:img_vis:${params.runId}:${file.fileId}`,
@@ -677,7 +701,7 @@ export function createInputMaterializer(deps: {
                   }
                 }
 
-                const { buffer } = await deps.fileQueryPort.getObjectBuffer(params.ctx.tenantId, file.fileId);
+                const { buffer } = await deps.fileQueryPort.getObjectBuffer(params.ctx.tenantId, file.fileId, params.ctx, CHAT_ATTACHMENT_SCENES);
                 const probedSec = probeMediaDurationSeconds(buffer, file.mimeType);
                 if (probedSec !== null && probedSec > maxDurSec) {
                   throw AppError.of({
@@ -816,7 +840,7 @@ export function createInputMaterializer(deps: {
               // 4. 视频模态：仅支持 NATIVE 直通（BR-08：签发 URL 前探测容器头真实时长）
               if (rule.status === 'NATIVE') {
                 const maxVideoDurSec = rule.maxDurationSeconds ?? 120;
-                const { buffer } = await deps.fileQueryPort.getObjectBuffer(params.ctx.tenantId, file.fileId);
+                const { buffer } = await deps.fileQueryPort.getObjectBuffer(params.ctx.tenantId, file.fileId, params.ctx, CHAT_ATTACHMENT_SCENES);
                 const probedSec = probeMediaDurationSeconds(buffer, file.mimeType);
                 if (probedSec !== null && probedSec > maxVideoDurSec) {
                   throw AppError.of({
@@ -825,7 +849,7 @@ export function createInputMaterializer(deps: {
                     message: `视频「${file.originalFileName}」实际时长超过 ${Math.ceil(maxVideoDurSec / 60)} 分钟上限`,
                   });
                 }
-                const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300);
+                const signed = await deps.fileQueryPort.getSignedReadUrl(params.ctx.tenantId, file.fileId, 300, params.ctx, CHAT_ATTACHMENT_SCENES);
                 await updateItem(idx, { status: 'done', summary: `已加载视频 ${file.originalFileName}` });
                 return {
                   nativePart: {

@@ -64,6 +64,7 @@ export const MAINTENANCE_JOB_NAMES = {
   SUBSCRIPTION_DOWNGRADE_SWITCH: 'subscription.downgrade-switch',
   SUBSCRIPTION_LIFECYCLE_EXPIRY: 'subscription.lifecycle-expiry',
   STORAGE_ORPHAN_SWEEP: 'storage.orphan-sweep',
+  ASSET_ATTEMPT_SWEEP: 'assets.attempt-sweep',
   MODEL_INVOCATION_BODY_PURGE: 'model.invocation-body-purge',
   MODEL_ASYNC_RECONCILE: 'model-runtime.reconcile-stale-async-jobs',
   MODEL_DRIFT_SWEEP: 'model.drift.sweep',
@@ -88,6 +89,7 @@ export const MAINTENANCE_JOB_NAMES = {
 /** 异步重负载队列任务名（SSOT） */
 export const ASYNC_WORKLOAD_JOB_NAMES = {
   MODEL_ASYNC_POLL: 'model-runtime.poll-async-job',
+  ASSET_UNDERSTAND: 'assets.understand',
   KB_INGEST_DOCUMENT: 'kb.ingest-document',
   KB_REINDEX: 'kb.reindex',
   KB_CLEANUP_DELETED: 'kb.cleanup-deleted',
@@ -115,6 +117,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.SUBSCRIPTION_DOWNGRADE_SWITCH,
   MAINTENANCE_JOB_NAMES.SUBSCRIPTION_LIFECYCLE_EXPIRY,
   MAINTENANCE_JOB_NAMES.STORAGE_ORPHAN_SWEEP,
+  MAINTENANCE_JOB_NAMES.ASSET_ATTEMPT_SWEEP,
   MAINTENANCE_JOB_NAMES.MODEL_INVOCATION_BODY_PURGE,
   MAINTENANCE_JOB_NAMES.MODEL_ASYNC_RECONCILE,
   MAINTENANCE_JOB_NAMES.MODEL_DRIFT_SWEEP,
@@ -216,6 +219,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '15 * * * *',
     tz: 'Asia/Shanghai',
     description: '过期未确认孤儿文件与已删除 COS 对象清理',
+  },
+  {
+    schedulerId: 'sched_asset_attempt_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.ASSET_ATTEMPT_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '素材理解排队与到期尝试分钟级补发巡检',
   },
   {
     schedulerId: 'sched_credit_reconciliation',

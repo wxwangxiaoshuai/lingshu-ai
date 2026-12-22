@@ -5,7 +5,7 @@ import {
   IdFactory,
   PLATFORM_TENANT_ID,
   RedisKeys,
-  SYSTEM_ROUTING_PROFILE_KEYS,
+  SYSTEM_ROUTING_PROFILE_KEYS,StoreIdSchema,
   type AgentTraceLink,
   type FileId,
   type HoldId,
@@ -127,6 +127,7 @@ export function rebuildJobTenantContext(job: ModelAsyncJobRow): TenantContext {
     tenantId: job.tenantId as TenantId,
     userId: job.userId as UserId,
     role: job.actorRole as UserRole,
+    storeId:job.originStoreId?StoreIdSchema.parse(job.originStoreId):undefined,
     entitlements: job.planCode ? { planCode: job.planCode as PlanCode } : undefined,
   };
 }
@@ -311,7 +312,7 @@ export async function transferAssetsAndModerate(
       };
       const modItems = await Promise.all(
         imageOutputs.map(async (f) => {
-          const signed = await deps.mediaStoragePort!.getSignedReadUrl(jobCtx.tenantId, f.fileId, 180);
+          const signed = await deps.mediaStoragePort!.getSignedReadUrl(jobCtx.tenantId, f.fileId, 180,jobCtx);
           return { type: 'image' as const, imageUrl: signed.url, mimeType: f.mimeType };
         }),
       );

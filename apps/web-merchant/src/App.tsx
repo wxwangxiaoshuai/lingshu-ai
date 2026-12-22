@@ -1,3 +1,4 @@
+import { AssetsPage } from './pages/AssetsPage';
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
 import { AppErrorBoundary, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
 import { MerchantAppShell } from './layout/MerchantAppShell';
@@ -61,6 +62,7 @@ export function App() {
       route.id !== 'approvals' &&
       route.id !== 'settings' &&
       route.id !== 'reach' &&
+      route.id !== 'assets' &&
       route.id !== 'knowledge' &&
       route.id !== 'crm' &&
       route.id !== 'growth',
@@ -141,6 +143,9 @@ export function App() {
             }
           />
 
+          <Route path="/assets" element={
+            <MerchantRouteGuard requiredPermissions={['workspace.chat']}><AssetsPage /></MerchantRouteGuard>
+          } />
           <Route
             path="/knowledge"
             element={

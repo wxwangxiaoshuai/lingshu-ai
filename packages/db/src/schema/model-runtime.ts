@@ -283,6 +283,7 @@ export const modelAsyncJobs = pgTable(
     id: text('id').primaryKey(),
     tenantId: text('tenant_id').notNull(),
     userId: text('user_id').notNull(),
+    originStoreId:text('origin_store_id'),
     actorRole: text('actor_role').$type<UserRole>().notNull(),
     planCode: text('plan_code').$type<PlanCode | null>(),
     traceId: text('trace_id').notNull(),
@@ -326,6 +327,7 @@ export const modelAsyncJobs = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index('idx_majob_origin_store').on(t.tenantId,t.originStoreId),
     uniqueIndex('uq_majob_tenant_idem').on(t.tenantId, t.idempotencyKey),
     index('idx_majob_poll_scan')
       .on(t.status, t.nextPollAt)

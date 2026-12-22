@@ -228,6 +228,33 @@ export const geoRepository = {
       isNull(geoAnchorPages.deletedAt),
     );
   },
+
+  /** 932 双向闭环：引用素材复检变 BLOCKED 时批量下线受影响名片并标 REJECTED，返回待失效的公开 Slug */
+  async batchRejectAnchorsForBlockedAsset(
+    tx: TenantTx,
+    tenantId: TenantId,
+    anchorPageIds: readonly GeoAnchorPageId[],
+  ): Promise<Array<{ readonly tenantSlug: string; readonly storeSlug: string | null }>> {
+    if (anchorPageIds.length === 0) return [];
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .update(
+        geoAnchorPages,
+        {
+          complianceState: 'REJECTED',
+          indexState: 'PREVIEW_NOINDEX',
+          approvedForPublish: false,
+          updatedAt: new Date(),
+        },
+        inArray(geoAnchorPages.id, [...anchorPageIds]),
+        isNull(geoAnchorPages.deletedAt),
+      )
+      .returning({
+        tenantSlug: geoAnchorPages.tenantSlug,
+        storeSlug: geoAnchorPages.storeSlug,
+      });
+    return rows.map((r) => ({ tenantSlug: r.tenantSlug, storeSlug: r.storeSlug }));
+  },
   async recordSlugRedirectAndFlatten(
     tx: TenantTx,
     tenantId: TenantId,

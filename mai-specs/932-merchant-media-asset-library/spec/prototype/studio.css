@@ -1,0 +1,73 @@
+@import "../../../../docs/design/fonts/harmonyos-sans-sc.css";
+body{font-family:"HarmonyOS Sans SC",sans-serif;background:#f7faff;color:#17263a}
+.shell{grid-template-columns:206px minmax(0,1fr)}
+.main{margin:auto;margin-top:0;max-width:1536px;padding:25px 3%}
+#view-assets{background:none;border:0;padding:0;box-shadow:none}
+.sidebar{padding-top:22px;border-color:#e4ebf3}
+.brand-row{font-size:14px;padding-inline:5px}
+.nav-item{justify-content:flex-start;gap:12px;height:39px;font-size:14px}
+.nav-item svg{width:18px;height:18px}
+.h1{font-size:24px}
+.top-head{border:0;padding-bottom:5px}
+.tabs{background:#eaf0f7;border-radius:10px;padding:4px}
+.btn,.select-ctrl{border-radius:9px}
+.btn.primary:enabled{background:var(--brand);border-color:transparent;box-shadow:0 3px 9px #0073eb26}
+.btn.primary:enabled:hover{background:var(--brand-action)}
+#btn-upload{height:38px}
+.quota-box{flex-direction:column;align-items:stretch;gap:4px}
+.quota-bar{width:auto;height:4px;background:#dfebf6}
+.anchor-section{padding:17px;background:linear-gradient(118deg,#fff 25%,#edf6ff 76%,#e4faf7);border-color:#dbe8f6;border-radius:18px}
+.anchor-head>div{flex-wrap:wrap}
+.anchor-slot{min-width:0;border-color:#dfe8f1;border-radius:12px;gap:3px;padding:6px 6px 8px}
+.anchor-slot.empty{background:#ffffff85;border-color:#afc9df}
+.anchor-thumb{height:clamp(56px,5vw,82px);margin-bottom:4px;border-radius:8px;color:#0065ce}
+.anchor-name,.anchor-meta{padding-inline:3px}
+.anchor-meta,.asset-foot{color:#59697c}
+.slot-manage-btn{z-index:2}
+.anchor-slot:focus-within .slot-manage-btn{opacity:1}
+.filter-bar{margin-top:20px;gap:7px}
+.search-wrap{flex:1 0 100%;display:flex;align-items:center;gap:10px;padding:6px 12px 6px 17px;background:linear-gradient(white,white) padding-box,linear-gradient(110deg,#69afff,#86dfd4) border-box;border:1px solid transparent;border-radius:15px;box-shadow:0 5px 18px #0073eb0d;margin-bottom:9px;color:#0065ce}
+.search-wrap:focus-within{box-shadow:0 0 0 3px #0085ff22}
+.search-wrap .input{border:0;flex:1;min-width:0;box-shadow:none;font-size:15px}
+.search-wrap b{white-space:nowrap}
+.search-wrap b:first-letter{font-size:19px}
+.filter-bar select{font-size:12px;height:32px;border-color:#dde6ef;padding-inline:6px}
+.filter-bar select:last-child{margin-left:auto}
+.gallery{gap:18px}
+.asset-card{border-radius:15px;border-color:#e1e8f0;box-shadow:0 3px 10px #22395706;transition:transform .18s,box-shadow .18s}
+.asset-card:hover{transform:translateY(-3px);box-shadow:0 10px 24px #17498017}
+.asset-preview{height:auto;aspect-ratio:1.42;overflow:hidden}
+.asset-body{padding:14px;gap:10px}
+.asset-title{font-size:14px}
+.tag{background:#f1f5fa;color:#526277;padding:2px 6px}
+.asset-foot{padding-top:10px;flex-wrap:wrap}
+.badge-tl{top:auto;bottom:10px;left:10px}
+.badge-tr{top:10px;right:10px}
+.asset-preview.video:after{content:"▶";display:grid;place-items:center;color:white;background:#16253655;border:1px solid #ffffffaa;border-radius:50%;width:40px;height:40px;backdrop-filter:blur(6px)}
+.asset-preview.audio{background:radial-gradient(ellipse at top right,#178b94,transparent 72%),linear-gradient(135deg,#10274b,#07599d);gap:2px}
+.audio i{width:2px;border-radius:3px;background:linear-gradient(#91fcdf,#71bfff)}
+.pose{--pos:0% 10%}
+.serum{--pos:100% 21%}
+.clinic{--pos:0% 89%}
+.proof{--pos:100% 83%}
+.art.art{background-image:url(covers.png);background-size:202% auto;background-position:var(--pos);background-repeat:no-repeat}
+.mark.mark{background:linear-gradient(135deg,#10334a,#227777);color:#fff;font:italic 18px Georgia;letter-spacing:2px}
+.poster:before{content:"11.11\A 水润焕肤";white-space:pre;position:absolute;left:10%;top:29%;font:600 19px/1.45 Georgia;color:#124564}
+.detail-stage{position:relative;overflow:hidden}
+.detail-stage .label{position:absolute;bottom:8px;background:white;padding:3px 8px;border-radius:6px}
+.modal-backdrop{backdrop-filter:blur(7px);background:#122c494d}
+.modal{max-height:calc(100dvh - 105px)}
+.proto-bar{flex-wrap:nowrap;overflow:auto;white-space:nowrap;background:#14243af5;padding:10px 14px}
+.proto-bar button{height:29px;border-color:#465970;border-radius:7px}
+.proto-bar button[aria-pressed=true]{background:#def1ff;color:#004d99}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+@media(max-width:1120px){.anchor-grid{display:flex;overflow:auto;padding:3px}.anchor-slot{min-width:136px}}
+@media(max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}.anchor-head>div{display:flex;gap:5px}.head-left{gap:9px}.tabs button{padding-inline:7px}}
+@media(max-width:560px){.gallery{grid-template-columns:minmax(0,1fr)}.search-wrap{padding-inline:8px;gap:0}.search-wrap b{font-size:12px}.modal-backdrop{padding:8px}.modal-body{overflow:auto}.asset-preview{aspect-ratio:1.55}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.quick-view{width:min(92vw,640px);padding:0;border:none;border-radius:18px;color:var(--content);box-shadow:var(--shadow-3)}
+.quick-view::backdrop{background:#122c495c;backdrop-filter:blur(6px)}
+.quick-view form{padding:16px;display:flex;align-items:center;flex-direction:row-reverse;justify-content:space-between}
+.quick-view .asset-preview{aspect-ratio:1.2}
+.quick-view .asset-title{display:none}
+.quick-view .audio i{width:4px}

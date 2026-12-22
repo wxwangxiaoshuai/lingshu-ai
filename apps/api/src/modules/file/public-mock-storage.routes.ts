@@ -1,7 +1,8 @@
+import { assetMediaLimits } from '@lingshu/shared';
 import type { FastifyInstance } from 'fastify';
 import type { MockTencentCosHandle } from '@lingshu/core-domains/infra/storage';
 
-const MOCK_UPLOAD_BODY_LIMIT = 52 * 1024 * 1024;
+const MOCK_UPLOAD_BODY_LIMIT = assetMediaLimits('VIDEO', false).bytes;
 
 function buildSampleLicenseSvg(objectKey: string): string {
   const safeName = objectKey.split('/').pop() ?? 'business-license.png';
@@ -28,12 +29,12 @@ export function registerPublicMockStorageRoutes(
   app: FastifyInstance,
   deps: { mockCos: MockTencentCosHandle },
 ): void {
-  // 放宽至 52 MiB，避免本地联调 20MB 图片或 50MB 知识库文档超过 Fastify 上限报 413
+  // 覆盖短视频的最大文件限制，单次长度仍由预签名凭证核验
   app.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: MOCK_UPLOAD_BODY_LIMIT }, (_req, payload, done) => {
     done(null, payload);
   });
 
-  app.put('/storage/mock-upload/:token', async (req, reply) => {
+  app.put('/storage/mock-upload/:token', {bodyLimit:MOCK_UPLOAD_BODY_LIMIT}, async (req, reply) => {
     const params = req.params as { token?: string };
     const token = params.token ?? '';
     const contentType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : '';

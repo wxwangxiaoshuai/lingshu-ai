@@ -104,8 +104,8 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
       const res = await deps.downloadFileBuffer(ctx, fileId);
       return { buffer: res.buffer, mimeType: res.mimeType, fileName: res.fileName };
     }
-    const meta = await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fileId);
-    const { url } = await deps.fileQueryPort.getSignedReadUrl(ctx.tenantId, fileId, 300);
+    const meta = await deps.fileQueryPort.getConfirmedFile(ctx.tenantId, fileId, {actor:ctx});
+    const { url } = await deps.fileQueryPort.getSignedReadUrl(ctx.tenantId, fileId, 300, ctx);
     const downloadUrl = resolveIngestDownloadUrl(url, deps.internalApiOrigin);
     const res = await fetch(downloadUrl);
     if (!res.ok) {

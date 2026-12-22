@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import { calculateUsageMetering, canExecuteActiveAiTasks, type SubscriptionStatus } from '@lingshu/billing';
 import {
   AppError,
@@ -192,6 +193,8 @@ export function createMeteringService(deps: MeteringServiceDeps) {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
         const rel = await deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: 'ZERO_USAGE' });
+        if(hold.meterKey==='asset.understand'&&(rel.status!=='RELEASED'||(hold.status==='RELEASED'&&hold.releaseReason!=='ZERO_USAGE')))
+          throw AppError.conflict('素材零用量释放尚未确认');
         if (rel.status === 'COMMITTED') {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
@@ -272,6 +275,20 @@ export function createMeteringService(deps: MeteringServiceDeps) {
       if (!hold) {
         throw AppError.of({ code: 'CREDIT_HOLD_NOT_FOUND', httpStatus: 404, message: '预冻结记录不存在' });
       }
+      let receiptId:string|undefined;
+      if(hold.meterKey==='asset.understand'){
+        // 执行中若子模型调价允许按 995 既有多退少补语义结算，但仍强制安全整数、非负与明细去重一致。
+        if(!hold.bizRefId||!input.breakdown.length||!Number.isSafeInteger(input.actualPoints)||
+          !Number.isSafeInteger(input.costCnyMicros)||
+          input.breakdown.some(i=>![i.points,i.costCnyMicros].every(n=>Number.isSafeInteger(n)&&n>=0))||
+          new Set(input.breakdown.map(i=>i.invocationId)).size!==input.breakdown.length)
+          throw AppError.validation({breakdown:['素材费用明细不完整、重复或含非法金额']});
+        // 父回执固定字段顺序，重放时对象键顺序变化不影响判定，拆项变化则必须隔离。
+        const evidence=input.breakdown.map(i=>[i.invocationId,i.modelKey,i.capabilityFamily,i.points,i.costCnyMicros]);
+        receiptId='asset-success:'+createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
+        await deps.creditService.recordPendingFeeEvidence(ctx,{holdId:hold.id,actionId:hold.bizRefId,receiptId,
+          actualPoints:input.actualPoints,costCnyMicros:input.costCnyMicros});
+      }
       const lockedMeta = extractLockedMeteringMeta(hold.meta);
       const rateCardVersion = lockedMeta?.rateCardVersion ?? 1;
 
@@ -280,6 +297,8 @@ export function createMeteringService(deps: MeteringServiceDeps) {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
         const rel = await deps.creditService.releaseHold(ctx, { holdId: input.holdId, reason: 'ZERO_USAGE' });
+        if(hold.meterKey==='asset.understand'&&(rel.status!=='RELEASED'||(hold.status==='RELEASED'&&hold.releaseReason!=='ZERO_USAGE')))
+          throw AppError.conflict('素材零用量释放尚未确认');
         if (rel.status === 'COMMITTED') {
           throw AppError.conflict('预冻结单已结算扣款，不能以零用量重放释放', 'BILLING_IDEMPOTENCY_CONFLICT');
         }
@@ -302,6 +321,7 @@ export function createMeteringService(deps: MeteringServiceDeps) {
         meterKey: hold.meterKey,
         meta: {
           ...(input.meta ?? {}),
+          ...(receiptId?{receiptId}:{}),
           metering: {
             rateCardVersion,
             aggregated: true,

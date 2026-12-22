@@ -1,3 +1,4 @@
+import { AssetPickerCardSchema,AssetUnderstandCardSchema } from './assets.js';
 import { z } from 'zod';
 import { AgentLedgerEntryIdSchema, AgentTurnIdSchema, FileIdSchema } from './ids.js';
 import {
@@ -85,6 +86,8 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'proactive_brief',
   'web_sources',
   'media_generation',
+  'asset_picker_card',
+  'asset_understand_card',
   'desktop_execution',
   'geo_diagnosis_card',
   'geo_anchor_sync_card',
@@ -554,6 +557,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   proactive_brief: ProactiveBriefPropsSchema,
   web_sources: WebSourcesCardPropsSchema,
   media_generation: MediaGenerationCardPropsSchema,
+  asset_picker_card: AssetPickerCardSchema,
+  asset_understand_card: AssetUnderstandCardSchema,
   desktop_execution: DesktopExecutionCardPropsSchema,
   geo_diagnosis_card: GeoDiagnosisCardPropsSchema,
   geo_anchor_sync_card: GeoAnchorSyncCardPropsSchema,

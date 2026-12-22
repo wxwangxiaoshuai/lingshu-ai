@@ -30,7 +30,7 @@ const tsvectorColumn = customType<{ data: string; driverData: string }>({
   },
 });
 
-const pgVectorColumn = customType<{ data: number[]; driverData: string }>({
+export const pgVectorColumn = customType<{ data: number[]; driverData: string }>({
   dataType() {
     return 'vector';
   },

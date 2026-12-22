@@ -56,3 +56,4 @@ export * from './cache-lifecycle.js';
 export * from './geo.js';
 export * from './geo-api.js';
 export * from './desktop.js';
+export * from './assets.js';

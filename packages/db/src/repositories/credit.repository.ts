@@ -111,7 +111,8 @@ function expiredBucketSourceConds(filter: ExpiredBucketSourceFilter): SQL[] {
 // 同一过滤条件用于领取及落定，避免待结算冻结占满扫描页。
 function canExpireHold(now: Date): SQL {
   // 知识库发布已写入计量快照的冻结必须等补结，不能按默认租期免单
-  return sql`not (${creditHolds.meta} ? 'kbMetering') and (not (${creditHolds.meta} ? 'pendingFee') or (
+  // 素材父单包含多项外调，截止只升级核账，不由通用清理释放。建单到回填之间亦须保护。
+  return sql`${creditHolds.meterKey} <> 'asset.understand' and not (${creditHolds.meta} ? 'kbMetering') and (not (${creditHolds.meta} ? 'pendingFee') or (
             (${creditHolds.meta}->'pendingFee'->>'deadlineMs')::bigint <= ${now.getTime()}
             and coalesce(
               (${creditHolds.meta}->'pendingFee'->'evidence'->>'receivedAtMs')::bigint <
@@ -624,7 +625,7 @@ export const creditRepository = {
 
   listPendingFeeEvidencePlatform(tx: PlatformTx, limit: number, tenantId?: TenantId) {
     return tx.select().from(creditHolds).where(and(
-      eq(creditHolds.status, 'HELD'),
+      eq(creditHolds.status, 'HELD'), sql`${creditHolds.meterKey} <> 'asset.understand'`,
       tenantId ? eq(creditHolds.tenantId, tenantId) : undefined,
       sql`(${creditHolds.meta}->'pendingFee'->'evidence'->>'receivedAtMs')::bigint <
         (${creditHolds.meta}->'pendingFee'->>'deadlineMs')::bigint`,

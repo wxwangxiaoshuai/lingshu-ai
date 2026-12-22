@@ -1,3 +1,4 @@
+import {recordAssetReceipt} from './asset-receipt.js';
 import { LeaseError } from '@lingshu/shared';
 import {
   AppError,
@@ -569,6 +570,9 @@ export async function executeSyncWithGovernance<T>(
           latencyMs: Date.now() - attemptStartMs,
         });
 
+        const assetDigest=params.billingContext?.mode==='AGGREGATE_TO_PARENT'&&params.billingContext.parentBizKey==='asset.understand'
+          ?await recordAssetReceipt(deps.db,params.ctx,params.billingContext.parentHoldId,params.idempotencyKey,
+            outcome.data,{invocationId,modelKey:candidate.modelKey,points:billingSummary.points,costCnyMicros:billingSummary.costCnyMicros}):undefined;
         recordObservationSafely(deps.db, {
           id: invocationId,
           traceId: params.ctx.traceId,
@@ -604,15 +608,16 @@ export async function executeSyncWithGovernance<T>(
           holdId: holdIdForLog,
           ledgerId: billingRes.ledgerId ?? null,
           chargedPoints: billingRes.actualPoints,
+          computedPoints:assetDigest?billingSummary.points:null,
           costCnyMicros: billingRes.costCnyMicros,
           costUnpriced: billingRes.costUnpriced,
           jsonRepairLevel: outcome.jsonRepairLevel ?? null,
           jevCalibrated: outcome.jevCalibrated ?? null,
           jevEngineTier: outcome.jevEngineTier ?? null,
           redactedRequestBody: redactedReq,
-          redactedResponseBody: outcome.responseSummary,
+          redactedResponseBody: assetDigest??outcome.responseSummary,
           requestPayloadJson: plainReqJson as unknown as Record<string, unknown>,
-          responsePayloadJson: (typeof outcome.data === 'object' && outcome.data !== null
+          responsePayloadJson: assetDigest?null:(typeof outcome.data === 'object' && outcome.data !== null
             ? outcome.data
             : { text: outcome.responseSummary }) as Record<string, unknown>,
           agentTraceJson: params.agentTrace ?? null,

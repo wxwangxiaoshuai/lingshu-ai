@@ -528,4 +528,6 @@ export { GeoDiagnosisCard, type GeoDiagnosisCardComponentProps } from './ai/geo-
 export { GeoAnchorSyncCard, type GeoAnchorSyncCardComponentProps } from './ai/geo-anchor-sync-card.js';
 export { GeoPublishApprovalCard, type GeoPublishApprovalCardComponentProps } from './ai/geo-publish-approval-card.js';
 export { GeoMultiSyndicateCard, GeoVariantUpdates } from './ai/geo-multi-syndicate-card.js';
+export { AssetPickerCard, AssetUnderstandCard } from './ai/asset-picker-card.js';
 export * from './desktop-console.js';
+export * from './media-library.js';

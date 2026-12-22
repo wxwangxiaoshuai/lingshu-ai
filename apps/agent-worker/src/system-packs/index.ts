@@ -1,3 +1,6 @@
+import {createAssetEncoder} from '@lingshu/model-runtime';
+import {createAssetService,createAssetDistribution} from '@lingshu/core-domains/assets';
+import {createSysAssetsPack} from './sys-assets.pack.js';
 import type {
   AgentDossierOpsService,
   AgentMemoryService,
@@ -81,6 +84,7 @@ export interface AssembleSystemPacksDeps {
   readonly fileQueryPort?: FileQueryPort;
   readonly desktopDispatcher?: DesktopPackDispatcherPort;
   readonly desktopStatusPort?: DesktopStatusQueryPort;
+  readonly assetVersion?:Parameters<typeof createAssetDistribution>[0]['version'];
   readonly geoPackDeps?: SysGeoPackDeps;
 }
 
@@ -97,6 +101,8 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       desktopStatusPort: deps.desktopStatusPort,
     }),
     createSysNavPack(),
+    ...(deps.assetVersion?[createSysAssetsPack(createAssetDistribution({db:deps.db,version:deps.assetVersion,
+      encode:deps.modelRuntime?createAssetEncoder(deps.modelRuntime):undefined}),createAssetService(deps.db))]:[]),
     createSysApprovalPack({ db: deps.db }),
     createSysKbPack({
       db: deps.db,

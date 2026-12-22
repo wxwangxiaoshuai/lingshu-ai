@@ -1,3 +1,4 @@
+import * as assetsSchema from './schema/assets.js';
 import * as quoteSchema from './schema/refund-quote.js';
 import * as subscriptionSegmentSchema from './schema/subscription-segments.js';
 import * as connectorDispatchSchema from './schema/connector-dispatch.js';
@@ -37,6 +38,7 @@ export const schema = {
   ...creditSchema,
   ...orderSchema,
   ...storageSchema,
+  ...assetsSchema,
   ...catalogPricingSchema,
   ...complianceSchema,
   ...modelRuntimeSchema,

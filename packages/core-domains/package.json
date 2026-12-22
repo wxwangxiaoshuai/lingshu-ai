@@ -60,6 +60,10 @@
       "types": "./dist/lead/index.d.ts",
       "import": "./dist/lead/index.js"
     },
+    "./assets": {
+      "types": "./dist/assets/index.d.ts",
+      "import": "./dist/assets/index.js"
+    },
     "./geo": {
       "types": "./dist/geo/index.d.ts",
       "import": "./dist/geo/index.js"

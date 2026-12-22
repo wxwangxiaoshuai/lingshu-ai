@@ -1,3 +1,4 @@
+import {AssetIdSchema} from '@lingshu/shared';
 import type { FileId, MediaGenerationCardProps, OpenMediaKind } from '@lingshu/shared';
 import {
   AlertCircle,
@@ -96,6 +97,7 @@ function useResolvedMediaUrl(
  */
 export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
   const { adapter, dispatch } = useLiquidActionDispatch();
+  const [saved,setSaved]=useState<{fileId:string;assetId:string}>();
   const [actionError, setActionError] = useState<string | null>(null);
   const primaryAsset = props.status === 'COMPLETED' ? props.outputAssets?.[0] : undefined;
   const { url: previewUrl, loading: previewLoading } = useResolvedMediaUrl(
@@ -193,6 +195,18 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
       case 'COMPLETED':
         return (
           <>
+            {primaryAsset && (saved?.fileId===primaryAsset.fileId?
+              <LiquidActionButton variant="secondary" label="✓ 已沉淀至素材库 · 查看"
+                action={{kind:'INSPECT_NAV',target:{routePath:'/assets?assetId='+saved.assetId}}}/>:
+              <LiquidActionButton variant="secondary" label="沉淀入素材库" disabled={props.readonlyMode}
+                action={{kind:'DIRECT_API',handlerKey:'assets.save_from_media',payload:{fileId:primaryAsset.fileId}}}
+                onSuccess={res=>{
+                  if(res&&typeof res==='object'&&'assetId' in res){
+                    setSaved({fileId:primaryAsset.fileId,assetId:AssetIdSchema.parse(res.assetId)});
+                    setActionError(null);
+                  }
+                }}
+                onError={err=>setActionError(err instanceof Error?err.message:'沉淀失败，请重试')}/>)}
             {primaryAsset ? (
               <LiquidActionButton
                 variant="secondary"
@@ -312,7 +326,7 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
                     onClick={() => {
                       void dispatch({
                         kind: 'INSPECT_NAV',
-                        target: { modalKind: 'media_preview', refId: primaryAsset.fileId },
+                        target: { modalKind: 'media_preview', source:'generated', refId: primaryAsset.fileId },
                       });
                     }}
                     className="group relative block h-auto w-full p-0"

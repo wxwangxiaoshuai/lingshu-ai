@@ -1,3 +1,4 @@
+import {recordAssetReceipt} from './asset-receipt.js';
 import { LeaseError } from '@lingshu/shared';
 import {
   AppError,
@@ -362,7 +363,8 @@ export async function executeModalityWithGovernance<T>(
           continue;
         }
         resolvedMeterMode = policy.mode;
-        isCandidateCostOnly = policy.chargeStrategy === 'PLATFORM_ABSORBED';
+        // 平台豁免请求及其回退候选只能记成本，不能为商家创建预冻结。
+        isCandidateCostOnly = params.billingContext?.mode === 'PLATFORM_WAIVED' || policy.chargeStrategy === 'PLATFORM_ABSORBED';
         lastAttemptCostOnly = isCandidateCostOnly;
 
         if (isCandidateCostOnly && !isAggregated) {
@@ -515,6 +517,9 @@ export async function executeModalityWithGovernance<T>(
         latencyMs: Date.now() - attemptStartMs,
       });
 
+      const assetDigest=params.billingContext?.mode==='AGGREGATE_TO_PARENT'&&params.billingContext.parentBizKey==='asset.understand'
+          ?await recordAssetReceipt(deps.db,params.ctx,params.billingContext.parentHoldId,params.idempotencyKey,
+            outcome.data,{invocationId,modelKey:candidate.modelKey,points:computedPoints??0,costCnyMicros}):undefined;
       recordObservationSafely(deps.db, {
         id: invocationId,
         traceId: params.ctx.traceId,
@@ -540,12 +545,13 @@ export async function executeModalityWithGovernance<T>(
         ledgerId,
         chargedPoints,
         computedPoints,
-        parentBizKey: isAggregated ? params.billingContext!.parentBizKey : null,
-        parentHoldId: isAggregated ? params.billingContext!.parentHoldId : null,
+        parentBizKey: params.billingContext?.mode==='AGGREGATE_TO_PARENT'?params.billingContext.parentBizKey:
+          params.billingContext?.mode==='PLATFORM_WAIVED'?params.billingContext.reason:null,
+        parentHoldId: params.billingContext?.mode==='AGGREGATE_TO_PARENT'?params.billingContext.parentHoldId:null,
         costCnyMicros,
         costUnpriced,
         redactedRequestBody: redactPayload(params.redactedRequestSummary),
-        redactedResponseBody: redactPayload(outcome.responseSummary),
+        redactedResponseBody: assetDigest??redactPayload(outcome.responseSummary),
         agentTraceJson: params.agentTrace ?? null,
       });
 

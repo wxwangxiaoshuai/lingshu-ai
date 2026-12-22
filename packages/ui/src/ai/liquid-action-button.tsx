@@ -23,7 +23,7 @@ export interface LiquidDirectApiMeta {
 
 /** 宿主注入的统一动作执行适配器（仅由 useLiquidActionDispatch 消费，卡片不得绕过） */
 export interface LiquidActionHostAdapter {
-  readonly onInspectModal?: (req: { readonly modalKind: LiquidInspectModalKind; readonly refId: string }) => void;
+  readonly onInspectModal?: (req: { readonly modalKind: LiquidInspectModalKind; readonly source?:'asset'|'generated'; readonly refId: string }) => void;
   readonly onSafeNavigate?: (path: string) => void;
   readonly onDraftChat?: (payload: DraftChatPayload) => void;
   readonly onAgentContinue?: (action: A2UIUserAction, readableIntent: string) => Promise<void>;

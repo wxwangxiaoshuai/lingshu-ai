@@ -24,6 +24,7 @@ export function createStorageOrphanSweepJob(deps: {
   readonly lock: DistributedLockPort;
   readonly logger: Logger;
   readonly now?: () => Date;
+  readonly sweepAssets?: (traceId:TraceId, checkpoint:()=>Promise<void>)=>Promise<number>;
 }): StorageOrphanSweepJob {
   const nowFn = deps.now ?? (() => new Date());
 
@@ -47,7 +48,7 @@ export function createStorageOrphanSweepJob(deps: {
         const now = nowFn();
         let expiredCount = 0;
         let purgedCount = 0;
-        let failedCount = 0;
+        let failedCount = await deps.sweepAssets?.(traceId, async()=>{await handle.checkpoint('remote');}) ?? 0;
 
         const expiredPending = await deps.fileStore.runInPlatformTx((tx) =>
           deps.fileStore.listExpiredPendingPlatform(tx, now, batchSize),

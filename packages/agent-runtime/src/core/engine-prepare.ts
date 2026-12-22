@@ -599,11 +599,11 @@ export async function prepareRunContext(deps: {
     if (historyFileIds.length > 0) {
       const metaMap = new Map<FileId, HistoryAttachmentMeta>();
       const confirmedFiles = deps.fileQueryPort.getConfirmedFilesBatch
-        ? await deps.fileQueryPort.getConfirmedFilesBatch(input.ctx.tenantId, historyFileIds).catch(() => [])
+        ? await deps.fileQueryPort.getConfirmedFilesBatch(input.ctx.tenantId, historyFileIds, input.ctx).catch(() => [])
         : (
             await Promise.all(
               historyFileIds.map((fid) =>
-                deps.fileQueryPort!.getConfirmedFile(input.ctx.tenantId, fid).catch(() => null),
+                deps.fileQueryPort!.getConfirmedFile(input.ctx.tenantId, fid, {actor:input.ctx}).catch(() => null),
               ),
             )
           ).filter((f): f is NonNullable<typeof f> => f !== null);
@@ -619,7 +619,7 @@ export async function prepareRunContext(deps: {
         nativeImageEnabled: effectiveCapabilities.modalities.image.status === 'NATIVE',
         attachmentMetaMap: metaMap,
         signUrlFn: async (fid) => {
-          const signed = await deps.fileQueryPort!.getSignedReadUrl(input.ctx.tenantId, fid, 300).catch(() => null);
+          const signed = await deps.fileQueryPort!.getSignedReadUrl(input.ctx.tenantId, fid, 300, input.ctx).catch(() => null);
           return signed?.url ?? null;
         },
       });

@@ -200,24 +200,32 @@ async function assertPromptCompliant(
   throw AppError.validation({ [fieldKey]: [reasonMessage] }, reasonMessage);
 }
 
-/** 校验并构造同租户参考图引用（防跨租户引用他人文件） */
+/** 校验并构造同租户参考图引用（强制白名单场景，防跨租户及跨业务域引用敏感文件） */
+const OPEN_MEDIA_REF_SCENES = [
+  { bizDomain: 'agent', bizScene: 'chat_attachment' },
+  { bizDomain: 'model_runtime', bizScene: 'generated_media' },
+] as const;
+
 async function resolveTenantReferenceImages(
   fileQueryPort: FileQueryPort | undefined,
   ctx: TenantContext,
   fileIds: readonly (typeof FileIdSchema._output)[] | undefined,
 ): Promise<MediaImageRef[]> {
   if (!fileIds || fileIds.length === 0) return [];
-  const refs: MediaImageRef[] = [];
-  for (const fid of fileIds) {
-    if (fileQueryPort) {
-      const confirmed = await fileQueryPort.getConfirmedFile(ctx.tenantId, fid);
-      if (!confirmed) {
-        throw AppError.validation({ referenceFileIds: ['参考图文件不存在或无权访问，请重新上传'] });
-      }
+  if (fileQueryPort) {
+    const uniqueIds = [...new Set(fileIds)];
+    const confirmed = fileQueryPort.getConfirmedFilesBatch
+      ? await fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, uniqueIds, ctx, OPEN_MEDIA_REF_SCENES)
+      : await Promise.all(
+          uniqueIds.map((fid) =>
+            fileQueryPort.getConfirmedFile(ctx.tenantId, fid, { actor: ctx, allowedScenes: OPEN_MEDIA_REF_SCENES }),
+          ),
+        );
+    if (confirmed.length !== uniqueIds.length) {
+      throw AppError.validation({ referenceFileIds: ['参考图文件不存在或无权访问，请重新上传'] });
     }
-    refs.push({ cosFileId: fid });
   }
-  return refs;
+  return fileIds.map((fid) => ({ cosFileId: fid }));
 }
 
 export function createOpenMediaPack(deps: CreateOpenMediaPackDeps): SystemCapabilityPack {

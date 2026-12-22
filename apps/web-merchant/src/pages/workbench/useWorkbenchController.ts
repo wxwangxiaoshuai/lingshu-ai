@@ -1,3 +1,5 @@
+import {useAssetConsent} from './useAssetConsent';
+import {archiveAttachments} from './archive-attachments';
 import { merchantFetch } from '../../api-client';
 import {
   AGENT_KERNEL_INVARIANTS,
@@ -98,6 +100,12 @@ export function useWorkbenchController(opts: {
   readonly onRefreshPendingBadge: () => Promise<void>;
 }) {
   const { currentStoreId, initialSkillCode, initialSessionId } = opts;
+  const archiveScope=useRef(new AbortController());
+  useEffect(()=>{
+    const next=new AbortController();
+    archiveScope.current=next;
+    return ()=>next.abort();
+  },[currentStoreId]);
   const onRefreshBadgeRef = useRef(opts.onRefreshPendingBadge);
   onRefreshBadgeRef.current = opts.onRefreshPendingBadge;
   const onActiveSessionChangeRef = useRef(opts.onActiveSessionChange);
@@ -775,6 +783,7 @@ export function useWorkbenchController(opts: {
           setDraft(EMPTY_DRAFT);
         }
 
+        const archiveSignal=archiveScope.current.signal;
         const receipt = await merchantAgentApi.sendMessage(targetSessionId, {
           content,
           ...(fileIds.length > 0 ? { fileIds } : {}),
@@ -787,6 +796,13 @@ export function useWorkbenchController(opts: {
           idempotencyKey: clientRequestId,
         });
 
+        if(!archiveSignal.aborted&&pendingAttachments.length&&fileIds.length){
+          void archiveAttachments(pendingAttachments,fileIds,currentStoreId,archiveSignal).then(({saved,total})=>{
+            if(archiveSignal.aborted||!total)return;
+            if(saved===total)toast.success('已存入素材库，未扣积分');
+            else toast.info('已存入 '+saved+' / '+total+' 份素材，请检查剩余容量及文件限制');
+          });
+        }
         if (receipt.coalesced) {
           toast.info(`消息已合并到当前待处理任务（共 ${receipt.segmentCount} 条片段）`);
         }
@@ -876,7 +892,7 @@ export function useWorkbenchController(opts: {
         setSending(false);
       }
     },
-    [activeSession, composerMode, draft, subscribeSession, loadSessions],
+    [currentStoreId, activeSession, composerMode, draft, subscribeSession, loadSessions],
   );
 
   const pauseActiveTurn = useCallback(async () => {
@@ -977,6 +993,7 @@ export function useWorkbenchController(opts: {
   );
 
   const actionSessionId = (activeSession?.id ?? null) as SessionId | null;
+  const {trigger:triggerAsset,dialog:assetConsent}=useAssetConsent([currentStoreId,actionSessionId].join('/'));
   const directApiHandlers = useMemo(
     () =>
       ({
@@ -1230,6 +1247,12 @@ export function useWorkbenchController(opts: {
           toast.info(res.status === 'ALREADY_COMPLETED' ? '素材已生成完成' : '已取消生成，未扣除积分');
           return res;
         },
+        'assets.trigger_understand':triggerAsset,
+        'assets.save_from_media':async(payload:Record<string,unknown>,meta?:LiquidDirectApiMeta)=>
+          merchantFetch('/api/v1/merchant/assets/import',{method:'POST',body:JSON.stringify({
+            source:'OPEN_MEDIA',fileId:payload.fileId,storeId:currentStoreId??undefined,
+            idempotencyKey:meta?.idempotencyKey??crypto.randomUUID(),
+          })}),
         'media.download_url': async (payload: Record<string, unknown>) => {
           const fileId = String(payload.fileId ?? '') as FileId;
           const res = await fileApi.downloadUrl(fileId);
@@ -1352,7 +1375,7 @@ export function useWorkbenchController(opts: {
           return res.data;
         },
       }) as const,
-    [actionSessionId, refreshConnectors, refreshSessionDetail],
+    [triggerAsset,currentStoreId, actionSessionId, refreshConnectors, refreshSessionDetail],
   );
 
   return {
@@ -1454,6 +1477,7 @@ export function useWorkbenchController(opts: {
       toast.success('已删除会话');
     },
     handleHitlDecide,
+    assetConsent,
     directApiHandlers,
   };
 }

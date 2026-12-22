@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import './a2ui-business-cards.js';
 import { A2UISurfaceRenderer, reduceA2UISurfaces } from './a2ui-renderer.js';
 import { ComplianceHighlightedText } from './compliance-highlighted-text.js';
+import { LibraryPreview } from '../media-library.js';
 
 const sfc = (id: string) => id as SurfaceId;
 
@@ -285,5 +286,127 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
     expect(screen.queryByRole('button', { name: '确认执行' })).toBeNull();
     expect(screen.queryByRole('button', { name: '驳回' })).toBeNull();
     expect(screen.getByText('已提交门店负责人确认，通过后将自动继续执行')).toBeTruthy();
+  });
+
+  it('asset_picker_card 正确区分 PASS/WARNING 合规态并派发选中素材 AGENT_CONTINUE', async () => {
+    const onAgentContinue = vi.fn(async () => undefined);
+    const frames: A2UIV1Message[] = [
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: sfc('sfc_asset_picker'),
+          components: [
+            {
+              id: 'ap1',
+              component: 'asset_picker_card',
+              props: {
+                items: [
+                  { assetId: 'ast_1', title: '门店门头主图', mediaType: 'IMAGE', light: 'PASS', aspectRatio: '16:9', durationMs: null, leads: 5 },
+                  { assetId: 'ast_2', title: '活动海报待优化', mediaType: 'IMAGE', light: 'WARNING', aspectRatio: '3:4', durationMs: null, leads: 1 },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ];
+    render(<A2UISurfaceRenderer frames={frames} adapter={{ onAgentContinue }} />);
+    expect(screen.getByText('合规通过')).toBeTruthy();
+    expect(screen.getByText('建议优化')).toBeTruthy();
+    const submitBtn = screen.getByRole('button', { name: '使用选中素材继续生成（0）' });
+    expect((submitBtn as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '选择门店门头主图' }));
+    const activeSubmit = await screen.findByRole('button', { name: '使用选中素材继续生成（1）' });
+    expect((activeSubmit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(activeSubmit);
+    await waitFor(() => {
+      expect(onAgentContinue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actionName: 'assets_continue',
+          formValues: { selectedIds: ['ast_1'] },
+        }),
+        '请用我选中的素材继续创作',
+      );
+    });
+  });
+
+  it('asset_understand_card 支持 DIRECT_API 补全理解与失败原位提示', async () => {
+    const onDirectApi = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('余额不足'))
+      .mockResolvedValueOnce({ queued: true });
+    const frames: A2UIV1Message[] = [
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: sfc('sfc_asset_understand'),
+          components: [
+            {
+              id: 'au1',
+              component: 'asset_understand_card',
+              props: {
+                id: 'ast_9',
+                title: '口播短视频',
+                revision: 2,
+                analysis: 'STORED_ONLY',
+                light: 'UNCHECKED',
+              },
+            },
+          ],
+        },
+      },
+    ];
+    render(<A2UISurfaceRenderer frames={frames} adapter={{ directApiHandlers: { 'assets.trigger_understand': onDirectApi } }} />);
+    fireEvent.click(screen.getByRole('button', { name: '补全 AI 理解' }));
+    expect(await screen.findByText('余额不足')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '补全 AI 理解' }));
+    expect(await screen.findByText(/已排队/)).toBeTruthy();
+  });
+
+  it('LibraryPreview 渲染违规片段高亮、法规依据与替换建议（P1-4）', () => {
+    render(
+      <LibraryPreview
+        asset={{
+          id: 'ast_block_1' as never,
+          revision: 1,
+          title: '全网第一门店招牌',
+          description: '门店实拍',
+          tags: ['招牌'],
+          semanticTags: [],
+          mediaType: 'IMAGE',
+          mimeType: 'image/png',
+          source: 'WEB_UPLOAD',
+          status: 'ACTIVE',
+          analysis: 'READY',
+          light: 'BLOCKED',
+          complianceHits: [
+            {
+              field: 'title',
+              matchedText: '全网第一',
+              severity: 'BLOCK',
+              category: 'ABSOLUTE_CLAIM',
+              legalBasis: '广告法第九条',
+              suggestedReplacement: '口碑优选',
+            },
+          ],
+          scope: 'BRAND_SHARED',
+          storeId: null,
+          shotRole: 'GENERAL',
+          aspectRatio: '16:9',
+          durationMs: null,
+          sizeBytes: 102400,
+          transcript: null,
+          usageCount: 0,
+          leads: 0,
+          trashUntil: null,
+          createdAt: '2026-12-22T00:00:00.000Z',
+        }}
+        url="/api/v1/merchant/assets/ast_block_1/preview"
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByText('全网第一')).toBeTruthy();
+    expect(screen.getByText(/广告法第九条/)).toBeTruthy();
+    expect(screen.getByText(/建议替换为「口碑优选」/)).toBeTruthy();
   });
 });

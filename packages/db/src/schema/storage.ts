@@ -42,6 +42,8 @@ export const storageFiles = pgTable(
     /** 租户内预签名幂等键 */
     idempotencyKey: text('idempotency_key').notNull(),
     /** 发起上传用户 ID */
+    originStoreId:text('origin_store_id'),
+    sourceReleasedAt:timestamp('source_released_at',{withTimezone:true}),
     uploadedBy: text('uploaded_by').notNull(),
     /** 预签名过期时间（UTC） */
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -55,6 +57,7 @@ export const storageFiles = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index('idx_storage_files_origin_store').on(t.tenantId,t.originStoreId),
     uniqueIndex('uq_storage_files_tenant_idem').on(t.tenantId, t.idempotencyKey),
     uniqueIndex('uq_storage_files_object').on(t.providerCode, t.bucketName, t.objectKey),
     index('idx_storage_files_tenant_status_expires').on(t.tenantId, t.status, t.expiresAt),
@@ -81,7 +84,7 @@ export const storageFileParseCaches = pgTable(
     tenantId: text('tenant_id').notNull(),
     /** 关联文件 ID（storage_files.id，逻辑外键） */
     fileId: text('file_id').notNull(),
-    /** 解析模态：image | audio | document */
+    /** 解析模态：image | audio | document | video */
     modality: text('modality').notNull(),
     /** 桥接策略版本指纹（本地提取固定为 local_v1，策略变更自动不命中） */
     bridgeStrategyVersion: text('bridge_strategy_version').notNull(),

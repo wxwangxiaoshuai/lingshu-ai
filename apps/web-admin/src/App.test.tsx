@@ -150,6 +150,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
       expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     });
     expect(screen.queryByRole('heading', { name: '登录已失效' })).toBeNull();
+    expect(screen.queryByText('当前管理员会话已失效或已在其他设备登录，请重新验证身份。')).toBeNull();
     expect(warnSpy).toHaveBeenCalledWith('未登录', { id: 'admin-session-expired' });
     cleanup();
 
@@ -204,6 +205,13 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     expect(screen.queryByText(/扫码/)).toBeNull();
     expect(screen.getByLabelText('管理员手机号')).toBeTruthy();
     expect(screen.getByLabelText('登录密码')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '登录管理控制台' })).toBeTruthy();
+    expect(screen.queryByText('当前管理员会话已失效或已在其他设备登录，请重新验证身份。')).toBeNull();
+    cleanup();
+
+    renderAdminApp('/login?redirect=%2Foverview&reason=expired', { status: 'unauthenticated', user: null });
+    expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
+    expect(screen.queryByText('当前管理员会话已失效或已在其他设备登录，请重新验证身份。')).toBeNull();
     expect(screen.getByRole('button', { name: '登录管理控制台' })).toBeTruthy();
   });
 
@@ -354,7 +362,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     });
   });
 
-  it('997 P0-2 & V-03: 管理端真实 fetch 收到 401 AUTH_SESSION_EXPIRED 弹一次 Toast 并自动跳回 /login', async () => {
+  it('首次打开未登录时回到登录页，不提示会话失效', async () => {
     const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       mockJsonResponse(
@@ -379,10 +387,28 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
-      expect(
-        screen.getByText('当前管理员会话已失效或已在其他设备登录，请重新验证身份。'),
-      ).toBeTruthy();
+    });
+    expect(screen.queryByText('当前管理员会话已失效或已在其他设备登录，请重新验证身份。')).toBeNull();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('运行中 401 只 toast 登录失效并回到登录页，登录页不再展示失效提示', async () => {
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      mockJsonResponse(
+        {
+          ok: false,
+          error: { code: 'AUTH_SESSION_EXPIRED', message: '登录状态已过期，请重新登录' },
+        },
+        401,
+      ),
+    );
+
+    renderAdminApp('/tenants');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '登录管理控制台' })).toBeTruthy();
     });
     expect(warnSpy).toHaveBeenCalledWith('登录状态已过期，请重新登录', { id: 'admin-session-expired' });
+    expect(screen.queryByText('当前管理员会话已失效或已在其他设备登录，请重新验证身份。')).toBeNull();
   });
 });

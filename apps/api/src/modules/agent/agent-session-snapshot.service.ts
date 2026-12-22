@@ -473,10 +473,10 @@ export function createAgentSessionSnapshotService(deps: {
     const fileInfoById = new Map<FileId, ProjectedMessageAttachment>();
     if (allFileIds.length > 0 && deps.fileQueryPort) {
       const confirmed = deps.fileQueryPort.getConfirmedFilesBatch
-        ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, allFileIds).catch(() => [])
+        ? await deps.fileQueryPort.getConfirmedFilesBatch(ctx.tenantId, allFileIds, ctx).catch(() => [])
         : (
             await Promise.all(
-              allFileIds.map((fid) => deps.fileQueryPort!.getConfirmedFile(ctx.tenantId, fid).catch(() => null)),
+              allFileIds.map((fid) => deps.fileQueryPort!.getConfirmedFile(ctx.tenantId, fid, {actor:ctx}).catch(() => null)),
             )
           ).filter((x): x is NonNullable<typeof x> => Boolean(x));
       for (const f of confirmed) {

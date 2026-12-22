@@ -1,3 +1,4 @@
+import { createAssetWorker,createAssetMaintenance,createAssetAttemptDispatchSweep } from '@lingshu/core-domains/assets';
 import { createRedisAgentCoordinator, createRedisDesktopHandsGateway } from '@lingshu/agent-runtime';
 import {
   runDesktopOfflineQueueSweeper,
@@ -84,10 +85,11 @@ import { createLeadSlaSweepHandler } from './handlers/lead-sla-sweep.handler.js'
 import { createGeoMaintenanceHandlers } from './handlers/geo/geo-maintenance.handlers.js';
 import { createGeoAsyncHandlers } from './handlers/geo/geo-async.handlers.js';
 import {
+  createGeoAnchorService,
   createGeoCreditPrecheckAdapter,
   createGeoDesktopDispatchAdapter,
   createGeoJobEnqueueAdapter,
-  createPgGeoComplianceCheckPort,
+  createPgFieldGuard,createGeoComplianceAdapter,
 } from '@lingshu/core-domains/geo';
 import {
   createLeadAttributionQueryService,
@@ -106,7 +108,7 @@ import {
   createModelBillingAdapter,
   createModelFileResolverAdapter,
   createModelMediaStorageAdapter,
-  createModelRuntime,
+  createAssetModelBounds,createAssetModelRunner,createModelRuntime,
   type ModelRuntimeInstance,
 } from '@lingshu/model-runtime';
 import {
@@ -124,8 +126,12 @@ import {
   JOB_QUEUES,
   MAINTENANCE_JOB_DEFINITIONS,
   MAINTENANCE_JOB_NAMES,
+  RedisKeys,
+  type GeoAnchorPageId,
   type Logger,
   type ModelAsyncJobId,
+  type PlanCode,
+  type SubscriptionStatus,
   type TenantId,
 } from '@lingshu/shared';
 import type { JobWorkerEnv } from './config/env.js';
@@ -451,6 +457,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   );
 
   const storageOrphanSweepJob = createStorageOrphanSweepJob({
+    sweepAssets: createAssetMaintenance(dbPool.db,storageRegistry,logger,queueRegistry),
     fileStore,
     storageRegistry,
     lock,
@@ -507,11 +514,50 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   });
   const geoPublicBaseUrl = process.env.GEO_PUBLIC_BASE_URL || 'http://localhost:3010';
   const leadAttributionQueryPort = createLeadAttributionQueryService({ db: dbPool.db });
-  const geoComplianceCheck = createPgGeoComplianceCheckPort({
+  const fieldGuard = createPgFieldGuard({
     db: dbPool.db,
     redis: redisGeneral.client,
     logger,
   });
+  const geoComplianceCheck=createGeoComplianceAdapter(fieldGuard);
+  // 932 双向闭环：供异步素材理解变 BLOCKED 时同事务下线引用该素材的线上 GEO 名片并失效公开缓存。
+  const geoAnchorForAssetHook = createGeoAnchorService({
+    db: dbPool.db,
+    subscriptionReader: {
+      async getTenantSubscriptionSnapshot() {
+        return { planCode: 'TRIAL' as PlanCode, status: 'TRIAL' as SubscriptionStatus, gracePeriodEnd: null };
+      },
+    },
+    complianceCheck: geoComplianceCheck,
+    publicCache: {
+      async invalidateAnchorSlug(tenantSlug, storeSlug) {
+        await redisGeneral.client.del(
+          RedisKeys.geoSsrPage(tenantSlug, storeSlug),
+          RedisKeys.geoLlmsTxt(tenantSlug, storeSlug),
+        );
+      },
+      async bumpIndexVersion() {
+        return redisGeneral.client.incr(RedisKeys.geoIndexVersion());
+      },
+      async recordCrawlerHit(anchorPageId, dayKey) {
+        await redisGeneral.client.hincrby(RedisKeys.geoCrawlerHitsDay(dayKey), anchorPageId, 1);
+      },
+    },
+  });
+  const processAsset=createAssetWorker({
+    db:dbPool.db,redis:redisGeneral.client,storage:storageRegistry,lock,compliance:fieldGuard,queue:queueRegistry,
+    meter:meteringService,credit:creditQueryPort,creditStore,refundConsumption:creditService.refundConsumption,pricing:pricingService,
+    models:createAssetModelBounds(modelRuntime),run:createAssetModelRunner(modelRuntime.client),
+    onGeoAnchorsBlocked: async (tx, ctx, anchorPageIds) => {
+      const slugs = await geoAnchorForAssetHook.handleBlockedAssetInTx(
+        tx,
+        ctx,
+        anchorPageIds as GeoAnchorPageId[],
+      );
+      return () => geoAnchorForAssetHook.invalidatePublicAnchors(slugs);
+    },
+  });
+  const sweepAssetAttempts=createAssetAttemptDispatchSweep(dbPool.db,logger,queueRegistry);
   const geoCreditPrecheck = createGeoCreditPrecheckAdapter(creditQueryPort);
   const geoJobEnqueue = createGeoJobEnqueueAdapter(queueRegistry);
   // Feature 934/935：为 job-worker 装配跨实例桌面端 RPC 网关，打通 3 引擎单槽位接力与 PRO 周期真探针派发
@@ -707,6 +753,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       },
     ],
     [
+      MAINTENANCE_JOB_NAMES.ASSET_ATTEMPT_SWEEP,
+      (ctx) => sweepAssetAttempts(ctx.envelope.traceId),
+    ],
+    [
       MAINTENANCE_JOB_NAMES.MODEL_INVOCATION_BODY_PURGE,
       async (ctx) => {
         const p = extractMaintenancePayload(ctx.envelope.payload);
@@ -824,6 +874,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         return { ok: true, jobId: raw.jobId };
       },
     ],
+    [ASYNC_WORKLOAD_JOB_NAMES.ASSET_UNDERSTAND,processAsset],
     [ASYNC_WORKLOAD_JOB_NAMES.KB_INGEST_DOCUMENT, kbHandlers.ingestDocument],
     [ASYNC_WORKLOAD_JOB_NAMES.KB_REINDEX, kbHandlers.reindex],
     [ASYNC_WORKLOAD_JOB_NAMES.KB_CLEANUP_DELETED, kbHandlers.cleanupDeleted],

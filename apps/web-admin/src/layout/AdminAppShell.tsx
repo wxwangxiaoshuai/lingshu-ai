@@ -69,7 +69,7 @@ export function resolveAdminSidebarActivePath(pathname: string): string {
 }
 
 export function AdminAppShell() {
-  const { status, sessionExpired, user } = useAdminSession();
+  const { status, user } = useAdminSession();
   const location = useLocation();
   const navigate = useNavigate();
   const [commandOpen, setCommandOpen] = useState(false);
@@ -133,10 +133,8 @@ export function AdminAppShell() {
   const shouldAutoRedirect = status === 'unauthenticated';
   const loginTargetUrl = useMemo(() => {
     const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
-    return sessionExpired
-      ? `/login?redirect=${redirect}&reason=expired`
-      : `/login?redirect=${redirect}`;
-  }, [location.pathname, location.search, sessionExpired]);
+    return `/login?redirect=${redirect}`;
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     if (!shouldAutoRedirect) return;

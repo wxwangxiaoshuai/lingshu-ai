@@ -322,7 +322,7 @@ function onPickerKey(event: KeyboardEvent<HTMLButtonElement>, open: () => void) 
   open();
 }
 
-function FileInput(props: {
+export function FileInput(props: {
   inputRef: RefObject<HTMLInputElement | null>;
   accept: readonly string[];
   multiple: boolean;

@@ -728,3 +728,17 @@ describe('Feature 978: 四大多模态原语、聚合结算与 kb_ingest 分档�
     }
   });
 });
+
+it('素材查询使用平台豁免时即使模型按量收费，也不能创建或结算商家冻结单',async()=>{
+  const deps=createDeps();
+  const embedding=createEmbeddingCapability(deps,{
+    embedMany:vi.fn(async()=>({vectors:[[3,4,0,0]],inputTokens:8})),
+  });
+  const result=await embedding.embed(tenantCtx,{
+    target:{mode:'profile',profileKey:'kb.embedding'},text:'门头照片',idempotencyKey:'asset_query_test',
+    billingContext:{mode:'PLATFORM_WAIVED',reason:'素材搜索'},
+  });
+  expect(result.billingSummary).toMatchObject({billingMode:'COST_ONLY',points:0});
+  expect(deps.billingPort.estimateAndHold).not.toHaveBeenCalled();
+  expect(deps.billingPort.settleCommit).not.toHaveBeenCalled();
+});

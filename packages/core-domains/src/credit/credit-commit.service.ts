@@ -25,6 +25,12 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
         if (!hold) {
           throw AppError.of({ code: 'CREDIT_HOLD_NOT_FOUND', httpStatus: 404, message: '预冻结记录不存在' });
         }
+        if(hold.meterKey==='asset.understand'){
+          const receipt=hold.meta.pendingFee===undefined?null:getPendingFee(hold,await deps.store.pendingFeeClock(tx)).snapshot;
+          if(!receipt?.evidence||receipt.actionId!==hold.bizRefId||!receipt.evidence.receiptId.startsWith('asset-success:')||
+            receipt.evidence.receiptId!==input.meta?.receiptId||receipt.evidence.actualPoints!==input.actualPoints||
+            receipt.evidence.costCnyMicros!==input.costCnyMicros)throw AppError.conflict('素材父单缺少一致的成功凭据');
+        }
         if (hold.status === 'COMMITTED') {
           if (hold.actualPoints !== input.actualPoints) {
             throw AppError.conflict('预冻结结算幂等重放实耗点数不一致', 'BILLING_IDEMPOTENCY_CONFLICT');

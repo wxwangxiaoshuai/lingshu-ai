@@ -41,6 +41,7 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'subscription.downgrade-switch': '预约降级到期切换',
   'subscription.lifecycle-expiry': '订阅到期生命周期跃迁',
   'storage.orphan-sweep': '孤儿存储文件清理',
+  'assets.attempt-sweep': '素材理解排队与到期尝试补发巡检',
   'model.invocation-body-purge': '模型调用正文滚动清理',
   'model-runtime.reconcile-stale-async-jobs': '异步模型作业失联巡检',
   'model.drift.sweep': '上游模型漂移每日巡检',
@@ -64,6 +65,7 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
   'model-runtime.poll-async-job': '异步模型作业状态轮询',
+  'assets.understand': '素材理解与合规体检',
   'kb.ingest-document': '知识库文档解析入库',
   'kb.reindex': '知识库向量重建',
   'kb.cleanup-deleted': '知识库已删文档清理',

@@ -127,8 +127,12 @@ export function createReadAttachmentTool(
     retryable: true,
     async execute(ctx, args) {
       const fileId = args.fileId as FileId;
-      // 强制校验租户归属与 CONFIRMED 状态（跨租户自动抛 404 FILE_NOT_FOUND）
-      const info = await fileQueryPort.getConfirmedFile(ctx.tenantId, fileId);
+      // 强制校验租户归属、CONFIRMED 状态与允许的场景白名单（禁止借道读取 KYB/合规/知识库等敏感文件）
+      const allowedScenes = [
+        { bizDomain: 'agent', bizScene: 'chat_attachment' },
+        { bizDomain: 'agent', bizScene: 'tool_spill' },
+      ] as const;
+      const info = await fileQueryPort.getConfirmedFile(ctx.tenantId, fileId, {actor:ctx,allowedScenes});
       const cached = parseCachePort
         ? await parseCachePort.findLatestByFile(ctx.tenantId, fileId).catch(() => null)
         : null;
@@ -139,7 +143,7 @@ export function createReadAttachmentTool(
             headings: [],
           }
         : await (async () => {
-            const { buffer } = await fileQueryPort.getObjectBuffer(ctx.tenantId, fileId);
+            const { buffer } = await fileQueryPort.getObjectBuffer(ctx.tenantId, fileId, ctx, allowedScenes);
             return decodeAttachmentBuffer(buffer, info.mimeType, info.originalFileName);
           })();
       const totalChars = parsed.text.length;

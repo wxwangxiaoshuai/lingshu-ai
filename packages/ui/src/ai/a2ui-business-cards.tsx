@@ -1,3 +1,5 @@
+import {AssetPickerCard,AssetUnderstandCard} from './asset-picker-card.js';
+import {AssetPickerCardSchema,AssetUnderstandCardSchema} from '@lingshu/shared';
 import {
   HITL_APPROVAL_STATUS_LABELS,
   OFFICIAL_AI_AGENT_CATALOG,
@@ -603,6 +605,22 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           readonlyMode={readonlyMode}
         />
       );
+    },
+  });
+
+  registerA2UIBusinessCard('asset_understand_card',{
+    allowedActionKinds:['DIRECT_API','INSPECT_NAV'],
+    render:({component,readonlyMode})=>{
+      const parsed=AssetUnderstandCardSchema.safeParse(component.props);
+      return parsed.success?<AssetUnderstandCard key={parsed.data.id} {...parsed.data} readonlyMode={readonlyMode}/>:<>素材不可用</>;
+    },
+  });
+
+  registerA2UIBusinessCard('asset_picker_card',{
+    allowedActionKinds:['LOCAL_UI','INSPECT_NAV','AGENT_CONTINUE'],
+    render:({component,readonlyMode})=>{
+      const parsed=AssetPickerCardSchema.safeParse(component.props);
+      return parsed.success?<AssetPickerCard {...parsed.data} readonlyMode={readonlyMode}/>:<>素材不可用</>;
     },
   });
 

@@ -1,4 +1,5 @@
 import type {
+  AssetId,
   DesktopProbeEngine,
   DesktopSlotId,
   FileId,
@@ -241,4 +242,36 @@ export interface GeoSubscriptionReaderPort {
     readonly status: SubscriptionStatus;
     readonly gracePeriodEnd: Date | null;
   }>;
+}
+
+export interface GeoAssetReferenceInput {
+  readonly idempotencyKey: string;
+  readonly assetId: AssetId;
+  readonly refType: 'GEO_ANCHOR_COVER' | 'GEO_ANCHOR_QR' | 'GEO_SYNDICATE_MEDIA';
+  readonly refId: string;
+  readonly displayName: string;
+  readonly active: boolean;
+  readonly sequence: number;
+}
+
+/** 932 素材库闭环端口：GEO 品牌名片与内容分发通过标准端口登记/释放引用保护与记录使用 */
+export interface GeoAssetIntegrationPort {
+  registerOrReleaseReference(ctx: TenantContext, input: GeoAssetReferenceInput): Promise<void>;
+  /** 在名片发布同一租户事务内原子批量校验（存在性/门店兼容/非 BLOCKED）并登记释放引用 */
+  syncReferencesInTx?(
+    tx: import('@lingshu/db').TenantTx,
+    ctx: TenantContext,
+    items: readonly GeoAssetReferenceInput[],
+    options?: { readonly targetStoreId?: StoreId | null },
+  ): Promise<void>;
+  recordUsage?(
+    ctx: TenantContext,
+    input: {
+      readonly idempotencyKey: string;
+      readonly assetId: AssetId;
+      readonly platform: string;
+      readonly accountId: string;
+      readonly publishedAt: string;
+    },
+  ): Promise<void>;
 }

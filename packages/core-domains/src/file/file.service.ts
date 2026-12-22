@@ -1,3 +1,4 @@
+import {canReadSourceFile} from './file-query.port.js';
 import { Readable, Transform } from 'node:stream';
 import {
   AppError,
@@ -240,6 +241,7 @@ export function createFileService(deps: {
     uploadedBy: UserId,
     input: PresignFileRequest,
     policy: ReturnType<FileScenePolicyRegistry['getOrThrow']>,
+    originStoreId?:string,
   ) {
     const normalizedMime = normalizeMimeType(input.mimeType);
     if (!policy.allowedMimeTypes.includes(normalizedMime)) {
@@ -317,6 +319,7 @@ export function createFileService(deps: {
           accessLevel: policy.accessLevel,
           idempotencyKey: input.idempotencyKey,
           uploadedBy,
+          originStoreId:policy.bizScene==='chat_attachment'?originStoreId??null:null,
           expiresAt,
         });
       });
@@ -330,6 +333,8 @@ export function createFileService(deps: {
       record = raced;
     }
 
+    if(record.sourceReleasedAt||record.bizScene==='chat_attachment'&&(record.uploadedBy!==uploadedBy||record.originStoreId!==(originStoreId??null)))
+      throw AppError.forbidden();
     if (record.status === 'CONFIRMED') {
       return {
         fileId: record.id as FileId,
@@ -348,6 +353,7 @@ export function createFileService(deps: {
         contentType: record.declaredMimeType,
         contentLength: record.declaredSizeBytes,
         expiresInSeconds: remainingSec,
+        ...(record.bizScene==='chat_attachment'?{exclusive:true}:{}),
       });
       return {
         fileId: record.id as FileId,
@@ -375,6 +381,7 @@ export function createFileService(deps: {
     fileId: FileId,
     opts: {
       readonly traceId?: TraceId;
+      readonly actor?:TenantContext;
       readonly deviceMode?: {
         readonly expectedBizDomain: string;
         readonly expectedBizScene: string;
@@ -389,6 +396,8 @@ export function createFileService(deps: {
       throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
     }
     const policy = deps.policyRegistry.getOrThrow(record.bizDomain, record.bizScene);
+    if(record.sourceReleasedAt||record.bizScene==='chat_attachment'&&
+      (record.uploadedBy!==opts.actor?.userId||record.originStoreId!==(opts.actor?.storeId??null)))throw AppError.forbidden();
     if (opts.deviceMode) {
       if (
         policy.uploadMode !== 'DEVICE_PRESIGN' ||
@@ -520,7 +529,7 @@ export function createFileService(deps: {
       } else if (policy.requiredPermission) {
         assertPermission({ role: ctx.role }, policy.requiredPermission);
       }
-      return executePresign(ctx.tenantId, ctx.userId, input, policy);
+      return executePresign(ctx.tenantId, ctx.userId, input, policy,ctx.storeId);
     },
 
     async presignDeviceUpload(input) {
@@ -536,7 +545,7 @@ export function createFileService(deps: {
     },
 
     async confirmUpload(ctx, fileId) {
-      return executeConfirm(ctx.tenantId, fileId, { traceId: ctx.traceId });
+      return executeConfirm(ctx.tenantId, fileId, { traceId: ctx.traceId,actor:ctx });
     },
 
     async confirmDeviceUpload(input) {
@@ -557,9 +566,14 @@ export function createFileService(deps: {
       if (!record) {
         throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '文件不存在' });
       }
-      // 私有材料的原件读取独立鉴权，避免仅凭同租户文件编号绕过业务页权限。
-      const { readPermission } = deps.policyRegistry.getOrThrow(record.bizDomain, record.bizScene);
-      if (readPermission) assertPermission({ role: ctx.role }, readPermission);
+      // 素材每次取流都需重新验证门店和生命周期，不能签发可转发的直链。
+      if(!canReadSourceFile(record,ctx))throw AppError.forbidden('无权直接读取原件');
+      // 私有材料的原件读取独立鉴权，并禁止服务端内部场景（SERVER_ONLY）直接签发客户端下载链接。
+      const policy = deps.policyRegistry.getOrThrow(record.bizDomain, record.bizScene);
+      if (policy.uploadMode === 'SERVER_ONLY') {
+        throw AppError.forbidden('内部系统文件不允许直接下载');
+      }
+      if (policy.readPermission) assertPermission({ role: ctx.role }, policy.readPermission);
       if (record.status !== 'CONFIRMED') {
         throw AppError.of({ code: 'FILE_NOT_CONFIRMED', httpStatus: 409, message: '文件尚未确认完成，无法访问' });
       }
@@ -602,6 +616,11 @@ export function createFileService(deps: {
       const existing = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
         deps.fileStore.findByIdempotencyKey(tx, ctx.tenantId, input.idempotencyKey),
       );
+      if(existing&&(existing.bizScene!==policy.bizScene||existing.bizDomain!==policy.bizDomain||
+        !canReadSourceFile(existing,ctx))){
+        input.stream.resume();
+        throw AppError.forbidden();
+      }
       if (existing && existing.status === 'CONFIRMED') {
         input.stream.resume();
         return {
@@ -692,6 +711,11 @@ export function createFileService(deps: {
             accessLevel: policy.accessLevel,
             idempotencyKey: input.idempotencyKey,
             uploadedBy: ctx.userId,
+            originStoreId:
+              policy.bizDomain === 'model_runtime' ||
+              (policy.bizDomain === 'agent' && policy.bizScene === 'tool_spill')
+                ? ctx.storeId ?? null
+                : null,
             expiresAt: new Date(confirmedAt.getTime() + DEFAULT_PRESIGN_TTL_SECONDS * 1000),
           });
         }
@@ -728,7 +752,8 @@ export function createFileService(deps: {
       const sourceFile = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
         deps.fileStore.findById(tx, ctx.tenantId, input.sourceFileId),
       );
-      if (!sourceFile) {
+      if (!sourceFile||sourceFile.sourceReleasedAt||sourceFile.uploadedBy!==ctx.userId||
+        sourceFile.originStoreId!==(ctx.storeId??null)) {
         throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '原聊天附件不存在或无权访问' });
       }
       if (sourceFile.status !== 'CONFIRMED') {
@@ -774,7 +799,8 @@ export function createFileService(deps: {
       const sourceFile = await deps.fileStore.runInTenantTx(ctx.tenantId, (tx) =>
         deps.fileStore.findById(tx, ctx.tenantId, input.sourceFileId),
       );
-      if (!sourceFile) {
+      if (!sourceFile||sourceFile.sourceReleasedAt||sourceFile.uploadedBy!==ctx.userId||
+        sourceFile.originStoreId!==(ctx.storeId??null)) {
         throw AppError.of({ code: 'FILE_NOT_FOUND', httpStatus: 404, message: '原聊天附件不存在或无权访问' });
       }
 

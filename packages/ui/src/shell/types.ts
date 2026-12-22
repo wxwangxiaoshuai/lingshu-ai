@@ -45,6 +45,8 @@ export interface AppShellProps {
   sidebarVariant?: 'merchant' | 'admin';
   /** 持久化折叠态的 localStorage 键名 */
   storageKey?: string;
+  /** 桌面素材画廊将身份和门店菜单收至侧栏，窄屏保留顶栏。 */
+  sidebarIdentity?: boolean;
   navAriaLabel: string;
   /** 品牌区：置于顶栏左侧 */
   brand: ReactNode;

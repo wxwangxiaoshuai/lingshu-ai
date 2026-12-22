@@ -6,7 +6,7 @@ import { ApiHttpError, mapErrorToVariant } from '../api-client';
 
 /**
  * 管理端 API 失败的页面落点：
- * - 401：提示一次并回到登录页
+ * - 401：回到登录页；失效提示由接口层 toast 负责
  * - 403 无权限：交给全局跳转到无权限页，这里不再铺第二份错误
  * - 业务 403：仍留在当前页的无权限说明
  * - 404 / 429 / 500 / network：沿用对应 ErrorPage
@@ -29,9 +29,9 @@ export function AdminApiErrorPage(props: {
 
   useEffect(() => {
     if (!leaveForLogin) return;
-    toast.warning(detail?.trim() || '请重新登录后再继续操作', { id: 'admin-session-expired' });
+    // 401 的失效提示只在接口层 toast 一次，这里只负责回到登录页。
     void navigate(`/login?redirect=${redirect}`, { replace: true });
-  }, [leaveForLogin, detail, navigate, redirect]);
+  }, [leaveForLogin, navigate, redirect]);
 
   if (leaveForLogin || leaveForForbidden) return null;
 

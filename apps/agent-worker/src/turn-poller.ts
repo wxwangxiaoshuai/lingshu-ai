@@ -10,6 +10,7 @@ import {
   agentSessionRepository,
   agentThreadRepository,
   agentTurnRepository,
+  userRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type AgentTurnRow,
@@ -31,10 +32,12 @@ import {
 } from '@lingshu/agent-runtime';
 import {
   AGENT_KERNEL_INVARIANTS,
+  AppError,
   IdFactory,
   RedisKeys,
   WebSearchModeSchema,
   createChildSpanContext,
+  hasPermission,
   parseOrCreateTraceparent,
   resolveHarnessRunPolicy,
   type A2UIUserAction,
@@ -206,17 +209,6 @@ export function createTurnPoller(deps: TurnPollerDeps) {
     const turnSpanCtx = hasUpstreamTrace ? createChildSpanContext(parentTrace) : parentTrace;
     const turnParentSpanId = hasUpstreamTrace ? parentTrace.spanId : undefined;
     const turnStartedAtMs = Date.now();
-
-    const ctx: TenantContext = {
-      traceId: turn.traceId as TraceId,
-      traceparent: turnSpanCtx.traceparent,
-      tenantId,
-      ...(turn.storeId ? { storeId: turn.storeId as StoreId } : {}),
-      userId: turn.triggeredBy as UserId,
-      role: turn.actorRole as UserRole,
-      ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
-    };
-
     let heartbeat: ReturnType<typeof monitorTurn> | undefined;
     // 事务外先做远程双验；持行锁后只核本地资格，禁止在事务内等待网络恢复。
     const fenced = async <T>(fn: (tx: TenantTx) => Promise<T>) => {
@@ -250,6 +242,69 @@ export function createTurnPoller(deps: TurnPollerDeps) {
     };
 
     try {
+      // 消费排队 Turn 前实时回查用户状态与门店归属，放在 try 内防止 PG 瞬断触发 unhandledRejection。
+      const liveUser = await withTenantTransaction(deps.db, tenantId, (tx) =>
+        userRepository.findById(tx, tenantId, turn.triggeredBy as UserId),
+      );
+      const liveStoreId = (liveUser?.storeId as StoreId | null) ?? null;
+      const liveRole = (liveUser?.role as UserRole) ?? (turn.actorRole as UserRole);
+      const ctx: TenantContext = {
+        traceId: turn.traceId as TraceId,
+        traceparent: turnSpanCtx.traceparent,
+        tenantId,
+        ...(liveStoreId ? { storeId: liveStoreId } : {}),
+        userId: turn.triggeredBy as UserId,
+        role: liveRole,
+        ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
+      };
+
+      if (!liveUser || liveUser.status !== 'ACTIVE' || !hasPermission(liveRole, 'workspace.chat')) {
+        // 鉴权拦截发生在获取并发槽之前，必须凭 fencingToken 立即收口 FAILED(AUTH_FORBIDDEN)，防止被 catch 吞掉卡死 RUNNING。
+        deps.logger.warn(
+          { tenantId, turnId, runId, userId: turn.triggeredBy, liveStatus: liveUser?.status ?? null },
+          '发起人账号已停用、不存在或无工作台对话权限，立即终止排队 Turn',
+        );
+        const authFailSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+          const ok = await agentTurnRepository.assertFencingToken(tx, tenantId, { turnId, fencingToken, workerId });
+          if (!ok) return null;
+          await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
+            turnId,
+            fencingToken,
+            targetStatus: 'FAILED',
+            errorCode: 'AUTH_FORBIDDEN',
+          });
+          await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
+          const proactiveMeta = opts['proactiveRoutineRun'] as
+            | {
+                readonly routineId: import('@lingshu/shared').ProactiveRoutineId;
+                readonly runId: import('@lingshu/shared').ProactiveRoutineRunId;
+                readonly triggerMode: 'SCHEDULED' | 'MANUAL_TEST';
+                readonly recipientUserIds: readonly UserId[];
+              }
+            | undefined;
+          if (proactiveMeta && deps.proactiveRoutineExecutor) {
+            await deps.proactiveRoutineExecutor.finalizeCustomRoutineTurnInTx(tx, tenantId, {
+              routineId: proactiveMeta.routineId,
+              runId: proactiveMeta.runId,
+              triggerMode: proactiveMeta.triggerMode,
+              recipientUserIds: proactiveMeta.recipientUserIds,
+              agentRunId: runId,
+              succeeded: false,
+              finalText: '',
+              consumedCredits: 0,
+              errorMessage: 'AUTH_FORBIDDEN',
+            });
+          }
+          return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, null, {
+            turnId,
+            threadId,
+            status: 'FAILED',
+            errorCode: 'AUTH_FORBIDDEN',
+          });
+        });
+        await notifyCommitted(tenantId, sessionId, authFailSeq);
+        return;
+      }
       // 0. P0-3：获取租户 Redis 并发槽；若暂满则延后重新入队，不标 FAILED、不消耗重试次数
       const concLimit =
         ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;

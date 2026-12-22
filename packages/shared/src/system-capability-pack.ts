@@ -18,6 +18,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_routine',
   'sys_lead',
   'sys_geo',
+  'sys_assets',
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
@@ -93,6 +94,8 @@ export const MERCHANT_DEEP_LINK_PAGE_KEYS = [
   'settings_kyb',
   'crm_leads',
   'growth_geo',
+  'assets_library',
+  'assets_anchors',
 ] as const;
 export const MerchantDeepLinkPageKeySchema = z.enum(MERCHANT_DEEP_LINK_PAGE_KEYS);
 export type MerchantDeepLinkPageKey = z.infer<typeof MerchantDeepLinkPageKeySchema>;
@@ -221,6 +224,14 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     suggestedRole: '店长或老板',
     allowedQueryKeys: ['leadId', 'status'],
   },
+  assets_library: {
+    pageKey:'assets_library',routePath:'/assets',label:'素材库',requiredPermissions:['workspace.chat'],
+    suggestedRole:'店长或老板',allowedQueryKeys:['tab','view','assetId','anchorSlot'],
+  },
+  assets_anchors: {
+    pageKey:'assets_anchors',routePath:'/assets',label:'品牌视觉锚点',requiredPermissions:['workspace.chat'],
+    suggestedRole:'店长或老板',allowedQueryKeys:['tab','view','assetId','anchorSlot'],
+  },
   growth_geo: {
     pageKey: 'growth_geo',
     routePath: '/growth/geo',
@@ -234,6 +245,7 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
 /** 预设页面对应的默认固定 query（确保不同逻辑键落位到正确子视图） */
 const DEFAULT_PAGE_QUERY: Partial<Record<MerchantDeepLinkPageKey, Readonly<Record<string, string>>>> = {
   knowledge_platform: { tab: 'platform' },
+  assets_anchors: { view:'anchors' },
   approvals_pending: { tab: 'pending', status: 'PENDING' },
   approvals_all: { tab: 'all' },
   agents_team: { tab: 'agents' },

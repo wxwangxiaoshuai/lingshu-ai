@@ -130,6 +130,10 @@ export function createPgGeoComplianceCheckPort(deps: {
   readonly redis: RedisHandle['client'];
   readonly logger: Logger;
 }): GeoComplianceCheckPort {
+  return createGeoComplianceAdapter(createPgFieldGuard(deps));
+}
+
+export function createPgFieldGuard(deps:{db:LingShuDb;redis:RedisHandle['client'];logger:Logger}) {
   const snapshotCache = createVersionedSnapshotCache({
     redis: deps.redis,
     logger: deps.logger,
@@ -175,7 +179,7 @@ export function createPgGeoComplianceCheckPort(deps: {
     },
   });
   const guardService = createComplianceGuardService({ snapshotCache, logger: deps.logger });
-  return createGeoComplianceAdapter(guardService);
+  return guardService;
 }
 
 /** 云端快检真实扣费适配器 */

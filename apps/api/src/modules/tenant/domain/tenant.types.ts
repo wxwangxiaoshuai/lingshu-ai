@@ -1,3 +1,4 @@
+import type { AssetCapacity } from '@lingshu/shared';
 import type { ResolvedTenantQuota } from '@lingshu/billing';
 import type {
   PlanCode,
@@ -40,6 +41,7 @@ export interface TenantDetailRecord {
   };
   readonly quota: ResolvedTenantQuota;
   readonly usage: {
+    readonly assetCapacity?: AssetCapacity;
     readonly activeStoreCount: number;
     readonly totalStoreCount: number;
     readonly activeSubAccountCount: number;
@@ -119,6 +121,7 @@ export interface AdminTenantDetailDto {
   };
   readonly quota: ResolvedTenantQuota;
   readonly usage: {
+    readonly assetCapacity?: AssetCapacity;
     readonly activeStoreCount: number;
     readonly totalStoreCount: number;
     readonly activeSubAccountCount: number;

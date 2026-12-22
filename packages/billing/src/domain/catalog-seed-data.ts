@@ -6,7 +6,7 @@ import { PLAN_CATALOG } from './plans.js';
 
 /**
  * 985/982 预置初始化 Seed 基线数据（商业模式 v2）
- * 严格对齐 PRD 第 8 节：7 个商品 SKU（零月付 Add-on）+ 7 条计量计价规则，均以 ACTIVE / version=1 初始化
+ * 严格对齐 PRD 第 8 节：7 个商品 SKU（零月付 Add-on）+ 11 条计量计价规则，均以 ACTIVE / version=1 初始化
  */
 
 export const DEFAULT_CATALOG_SKUS: readonly CreateCatalogSkuInput[] = [
@@ -323,6 +323,18 @@ export const DEFAULT_PRICING_METERS: readonly CreatePricingMeterInput[] = [
     freeOnFailure: true,
     planDiscountBps: { ...DEFAULT_PLAN_DISCOUNT_BPS },
     changeNote: '系统初始化 Seed',
+  },
+  {
+    // 各子项先依锁定版本取整，父单只汇总，不能再次折扣或重复计成本。
+    meterKey:'asset.understand',
+    displayName:'素材理解与合规体检',
+    mode:'FLAT_UNIT',
+    status:'ACTIVE',
+    costConfig:{mode:'FLAT_UNIT',unitName:'积分',unitStep:1,roundingMode:'CEIL',unitCostMicros:0},
+    chargeConfig:{strategy:'FIXED_POINTS',pointsPerUnit:1},
+    freeOnFailure:true,
+    planDiscountBps:{...DEFAULT_PLAN_DISCOUNT_BPS},
+    changeNote:'素材理解聚合计量',
   },
   {
     meterKey: 'kb.ingest',

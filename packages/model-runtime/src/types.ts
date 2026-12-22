@@ -632,7 +632,7 @@ export interface ModelMediaStoragePort {
 
   quarantineFile(tenantId: TenantId, fileId: FileId): Promise<void>;
 
-  getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number): Promise<{ readonly url: string }>;
+  getSignedReadUrl(tenantId: TenantId, fileId: FileId, ttlSeconds?: number,actor?:TenantContext): Promise<{ readonly url: string }>;
 }
 
 /** 977 新增：异步作业产出 COS 文件元数据（仅存 fileId，绝不透出上游临时裸链） */

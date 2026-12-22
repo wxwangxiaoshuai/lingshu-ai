@@ -64,16 +64,12 @@ export function createMediaCapability(deps: AsyncEngineDeps): MediaCapability {
     async submitImageJob(ctx, req, retriedFromJobId) {
       const n = Math.max(1, Math.trunc(req.n ?? 1));
       const quality = req.quality ?? 'standard';
-      const referenceImageUrls = req.referenceImages?.length
-        ? await Promise.all(req.referenceImages.map((r) => resolveImageRefUrl(deps, ctx, r)))
-        : undefined;
-      const maskImageUrl = req.maskImage ? await resolveImageRefUrl(deps, ctx, req.maskImage) : undefined;
-
+      // 延迟执行载荷仅保存文件引用（cosFileId），禁止持久化预签名 URL，防止排队期间撤权/源释放绕过复验。
       const workerPayload = {
         prompt: req.prompt,
         negativePrompt: req.negativePrompt,
-        referenceImageUrls,
-        maskImageUrl,
+        referenceImages: req.referenceImages,
+        maskImage: req.maskImage,
         size: req.size,
         aspectRatio: req.aspectRatio,
         quality,
@@ -87,7 +83,7 @@ export function createMediaCapability(deps: AsyncEngineDeps): MediaCapability {
         target: req.target,
         idempotencyKey: req.idempotencyKey,
         capabilityFamily: 'media.image_gen',
-        requiredCapability: maskImageUrl ? 'image_edit' : 'image_gen',
+        requiredCapability: req.maskImage ? 'image_edit' : 'image_gen',
         billingContext: req.billingContext,
         bizType: req.bizType,
         bizRefId: req.bizRefId,
@@ -98,7 +94,7 @@ export function createMediaCapability(deps: AsyncEngineDeps): MediaCapability {
           aspectRatio: req.aspectRatio,
           quality,
           n,
-          referenceImageCount: referenceImageUrls?.length ?? 0,
+          referenceImageCount: req.referenceImages?.length ?? 0,
         },
         deferredWorkerPayload: workerPayload,
         validateCandidateConfig(candidate) {
@@ -110,7 +106,7 @@ export function createMediaCapability(deps: AsyncEngineDeps): MediaCapability {
               message: `单次出图张数（${n}）超过模型上限（${cfg.maxImagesPerCall}）`,
             });
           }
-          if ((referenceImageUrls?.length ?? 0) > cfg.maxReferenceImages) {
+          if ((req.referenceImages?.length ?? 0) > cfg.maxReferenceImages) {
             throw AppError.of({
               code: 'MODEL_CAPABILITY_MISMATCH',
               httpStatus: 422,
@@ -131,10 +127,14 @@ export function createMediaCapability(deps: AsyncEngineDeps): MediaCapability {
           return { multiplierBps, estimatedUnits: scaleUnitsByMultiplierBps(n, multiplierBps) };
         },
         async submitToVendor(candidate, webhookUrl) {
-          // D2 方案 A：image_openai 延迟至 Worker 执行，避免阻塞 API 线程
+          // D2 方案 A：image_openai 延迟至 Worker 执行，避免阻塞 API 线程；参考图由 Worker 消费前现签复验
           if (candidate.provider.protocol === 'image_openai') {
             return { vendorTaskId: null, immediateWorkerExec: true, supportsWebhook: false };
           }
+          const referenceImageUrls = req.referenceImages?.length
+            ? await Promise.all(req.referenceImages.map((r) => resolveImageRefUrl(deps, ctx, r)))
+            : undefined;
+          const maskImageUrl = req.maskImage ? await resolveImageRefUrl(deps, ctx, req.maskImage) : undefined;
           const res = await deps.imageDriver.submitAsync({
             provider: candidate.provider,
             providerModelId: candidate.providerModelId,
