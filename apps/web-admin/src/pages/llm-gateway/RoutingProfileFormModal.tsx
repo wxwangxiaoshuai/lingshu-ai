@@ -45,6 +45,12 @@ import {msToSecondsText, parseSecondsToMs} from '../../components/pricing/pricin
 import {extractAssetImpactError, type AssetImpactGuardState} from './AssetImpactGuardModal';
 import {RoutingChainNodeCard} from './RoutingChainNodeCard';
 import {formatRoutingCapabilityPreview, RoutingProfileContractSection, } from './RoutingProfileContractSection';
+import {
+  buildSelectedModelContractHint,
+  formatContractMismatch,
+  markIneligibleChoiceLabel,
+  prioritizeSelectedIneligibleModel,
+} from './routing-profile-chain-hints';
 
 export interface RoutingProfileFormModalProps {
   readonly open: boolean;
@@ -361,12 +367,6 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     [proCandidates, proPrimary, proBackup, primaryType],
   );
 
-  function formatContractMismatch(map: ReadonlyMap<string, string[]>, modelKey: string): string | undefined {
-    if (!modelKey || modelKey === '__none__') return undefined;
-    const reasons = map.get(modelKey);
-    return reasons && reasons.length > 0 ? reasons.join('；') : undefined;
-  }
-
   // 计算当前草稿（含主备链与桥接辅助策略）中的待配价模型列表（COPY-10 非阻塞预警）
   const unpricedModelsInDraft = useMemo(() => {
     const keySet = new Set<string>([
@@ -397,6 +397,17 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     const jevPrefix =
       primaryType === 'jev' ? (model.modelType === 'jev' ? '[专用模型] ' : '[大模型兜底] ') : '';
     return `${jevPrefix}${model.displayName}（${model.providerName} · ${model.meterStatus === 'ACTIVE' ? '已生效' : '待配价'}）`;
+  }
+
+  function modelChoiceLabelWithContract(
+    model: AdminModelAssetDto,
+    mismatchMap: ReadonlyMap<string, string[]>,
+    primaryKey?: string,
+  ): string {
+    return markIneligibleChoiceLabel(
+      modelChoiceLabel(model, primaryKey),
+      Boolean(formatContractMismatch(mismatchMap, model.modelKey)),
+    );
   }
 
   function handleSelectPrimaryType(nextType: ModelType) {
@@ -598,12 +609,19 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       ? '向量检索 · 需固定输出维度'
       : `生效能力预览　${MODEL_TYPE_LABELS[primaryType]}`;
 
-  const ineligibleModels = props.models.filter((m) => {
-    if (m.status !== 'ACTIVE') return false;
-    if (m.modelType !== primaryType && !(primaryType === 'jev' && m.modelType === 'llm')) return false;
-    const map =
-      routingMode === 'auto_tier' ? fastIneligibleMap : fixedIneligibleMap;
-    return Boolean(formatContractMismatch(map, m.modelKey));
+  const ineligibleMismatchMap = routingMode === 'auto_tier' ? fastIneligibleMap : fixedIneligibleMap;
+  const ineligibleModels = prioritizeSelectedIneligibleModel(
+    props.models.filter((m) => {
+      if (m.status !== 'ACTIVE') return false;
+      if (m.modelType !== primaryType && !(primaryType === 'jev' && m.modelType === 'llm')) return false;
+      return Boolean(formatContractMismatch(ineligibleMismatchMap, m.modelKey));
+    }),
+    routingMode === 'fixed' ? addModelKey : '',
+  );
+  const selectedAddHint = buildSelectedModelContractHint({
+    selectedKey: addModelKey,
+    selectedDisplayName: modelMap.get(addModelKey)?.displayName,
+    mismatch: formatContractMismatch(fixedIneligibleMap, addModelKey),
   });
 
   const canaryCostHigherWarning = useMemo(() => {
@@ -882,13 +900,16 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
               <div className="gw-tools" style={{ marginTop: 10 }}>
                 <div className="min-w-0 flex-1">
                   <SelectInput
-                    aria-label="选择达标模型"
+                    aria-label="选择要加入链路的模型"
                     value={addModelKey}
                     onValueChange={setAddModelKey}
-                    placeholder={fixedSelectable.length === 0 ? '暂无可用模型' : '选择达标模型'}
+                    placeholder={fixedSelectable.length === 0 ? '暂无可用模型' : '选择要加入的模型…'}
                     options={fixedSelectable
                       .filter((m) => !fixedChain.includes(m.modelKey))
-                      .map((m) => ({ value: m.modelKey, label: modelChoiceLabel(m) }))}
+                      .map((m) => ({
+                        value: m.modelKey,
+                        label: modelChoiceLabelWithContract(m, fixedIneligibleMap),
+                      }))}
                   />
                 </div>
                 <Button
@@ -905,6 +926,16 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                   加入链路
                 </Button>
               </div>
+              {selectedAddHint ? (
+                <Text
+                  as="div"
+                  size="label"
+                  tone={selectedAddHint.tone === 'danger' ? 'danger' : 'muted'}
+                  role="status"
+                >
+                  {selectedAddHint.text}
+                </Text>
+              ) : null}
             </div>
           </>
         ) : (
@@ -927,7 +958,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                       placeholder="选择快链主模型…"
                       options={fastSelectable.map((m) => ({
                         value: m.modelKey,
-                        label: modelChoiceLabel(m),
+                        label: modelChoiceLabelWithContract(m, fastIneligibleMap),
                       }))}
                     />
                   )}
@@ -946,7 +977,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                         { value: '__none__', label: '不配置' },
                         ...fastSelectable.map((m) => ({
                           value: m.modelKey,
-                          label: modelChoiceLabel(m, fastPrimary),
+                          label: modelChoiceLabelWithContract(m, fastIneligibleMap, fastPrimary),
                           disabled: m.modelKey === fastPrimary,
                         })),
                       ]}
@@ -976,7 +1007,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                       placeholder="选择强链主模型…"
                       options={proSelectable.map((m) => ({
                         value: m.modelKey,
-                        label: modelChoiceLabel(m),
+                        label: modelChoiceLabelWithContract(m, proIneligibleMap),
                       }))}
                     />
                   )}
@@ -995,7 +1026,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                         { value: '__none__', label: '不配置' },
                         ...proSelectable.map((m) => ({
                           value: m.modelKey,
-                          label: modelChoiceLabel(m, proPrimary),
+                          label: modelChoiceLabelWithContract(m, proIneligibleMap, proPrimary),
                           disabled: m.modelKey === proPrimary,
                         })),
                       ]}
@@ -1018,17 +1049,22 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
             items={[
               {
                 value: 'ineligible',
-                title: '未达标模型 · 查看原因',
+                title: `未达标模型（${ineligibleModels.length}）· 查看原因`,
                 content: (
-                  <div className="space-y-1 py-1">
+                  <div className="space-y-2 py-1">
+                    <Text as="div" size="label" tone="muted">
+                      以下活跃模型不满足当前策略契约，原因按模型分别列出。
+                    </Text>
                     {ineligibleModels.slice(0, 8).map((m) => (
-                      <Text as="div" key={m.modelKey} size="label" tone="muted">
-                        {m.displayName}　
-                        {formatContractMismatch(
-                          routingMode === 'auto_tier' ? fastIneligibleMap : fixedIneligibleMap,
-                          m.modelKey,
-                        ) ?? '缺少当前策略要求的能力'}
-                      </Text>
+                      <div key={m.modelKey} className="space-y-0.5">
+                        <Text as="div" size="label" weight="semibold">
+                          {m.displayName}
+                        </Text>
+                        <Text as="div" size="label" tone="muted">
+                          {formatContractMismatch(ineligibleMismatchMap, m.modelKey) ??
+                            '缺少当前策略要求的能力'}
+                        </Text>
+                      </div>
                     ))}
                   </div>
                 ),
@@ -1211,7 +1247,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                               { value: '__none__', label: '请选择灰度模型…' },
                               ...fixedSelectable.map((m) => ({
                                 value: m.modelKey,
-                                label: modelChoiceLabel(m, fixedChain[0]),
+                                label: modelChoiceLabelWithContract(m, fixedIneligibleMap, fixedChain[0]),
                                 disabled: m.modelKey === fixedChain[0],
                               })),
                             ]}
@@ -1230,7 +1266,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                                 { value: '__none__', label: '不配置极速档灰度' },
                                 ...fastSelectable.map((m) => ({
                                   value: m.modelKey,
-                                  label: modelChoiceLabel(m, fastPrimary),
+                                  label: modelChoiceLabelWithContract(m, fastIneligibleMap, fastPrimary),
                                   disabled: m.modelKey === fastPrimary,
                                 })),
                               ]}
@@ -1247,7 +1283,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                                 { value: '__none__', label: '不配置旗舰档灰度' },
                                 ...proSelectable.map((m) => ({
                                   value: m.modelKey,
-                                  label: modelChoiceLabel(m, proPrimary),
+                                  label: modelChoiceLabelWithContract(m, proIneligibleMap, proPrimary),
                                   disabled: m.modelKey === proPrimary,
                                 })),
                               ]}
