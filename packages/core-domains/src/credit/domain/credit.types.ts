@@ -199,6 +199,8 @@ export interface CommitHoldInput {
   readonly actualPoints: number;
   readonly costCnyMicros: number;
   readonly meterKey?: string;
+  /** 当允许透支且实际尾差超出 overdraftLimitPoints 时，封顶透支并由平台吸收尾差（严守第三会计恒等式） */
+  readonly capOverdraftAtLimit?: boolean;
   readonly meta?: Record<string, unknown>;
 }
 

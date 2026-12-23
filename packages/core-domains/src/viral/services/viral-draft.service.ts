@@ -13,7 +13,7 @@ import {
   type ViralRenderJobId,
   type ViralTaskId,
 } from '@lingshu/shared';
-import { viralRepository, withTenantTransaction, type TenantTx } from '@lingshu/db';
+import { viralRepository, wecomChannelEntryRepository, withTenantTransaction, type TenantTx } from '@lingshu/db';
 import { checkCrossPlatformDifferentiation } from '../domain/differentiation.js';
 import { computeContentSnapshotHash } from '../domain/snapshot-hash.js';
 import type { ViralCoreDeps } from '../ports.js';
@@ -379,6 +379,33 @@ export function createViralDraftService(deps: ViralCoreDeps) {
         const nextStoryboard = (body.storyboard ?? draft.storyboardJson) as Array<Record<string, unknown>>;
         const nextVideoPack = (body.videoPack ?? draft.videoPackJson) as Record<string, unknown>;
 
+        // CHG-02 / P1-3：931 追爆绑定 930 专属暗号归因（硬禁止向公域正文写入微信二维码或外链）
+        let nextAttributionHookJson: Record<string, unknown> | undefined;
+        if (body.wecomChannelEntryId !== undefined) {
+          if (body.wecomChannelEntryId === null) {
+            nextAttributionHookJson = { type: 'NONE' };
+          } else {
+            const entry = await wecomChannelEntryRepository.findById(
+              tx,
+              ctx.tenantId,
+              body.wecomChannelEntryId,
+            );
+            if (!entry || !entry.isEnabled) {
+              throw AppError.validation({ wecomChannelEntryId: ['所选企微私域入口不存在或已停用'] });
+            }
+            if (!entry.secretCode) {
+              throw AppError.validation({
+                wecomChannelEntryId: ['931 公域追爆仅允许绑定已配置专属暗号的企微入口，禁止挂载二维码或外链'],
+              });
+            }
+            nextAttributionHookJson = {
+              type: 'SECRET_CODE',
+              token: entry.secretCode,
+              wecomChannelEntryId: entry.id,
+            };
+          }
+        }
+
         // 0 积分 980 合规复检
         const compliance = await deps.compliance.checkFields(ctx, {
           title: nextTitle,
@@ -416,6 +443,7 @@ export function createViralDraftService(deps: ViralCoreDeps) {
           scriptText: nextScript,
           storyboardJson: nextStoryboard,
           videoPackJson: nextVideoPack,
+          ...(nextAttributionHookJson ? { attributionHookJson: nextAttributionHookJson } : {}),
           complianceStatus: compliance.status,
           complianceResultJson: { hits: compliance.hits },
         });

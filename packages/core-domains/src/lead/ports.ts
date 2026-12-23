@@ -209,9 +209,13 @@ export interface LeadAttributionQueryPort {
   ): Promise<Map<string, ViralAttributionSummary>>;
 }
 
-export type SoftAttributionSourceChannel = 'GEO_PAGE' | 'GEO_CONTENT' | 'VIRAL_CONTENT';
+export type SoftAttributionSourceChannel =
+  | 'GEO_PAGE'
+  | 'GEO_CONTENT'
+  | 'VIRAL_CONTENT'
+  | 'WECOM_PRIVATE';
 
-/** GEO/内容/追爆模块跨领域同步 944 归因规则端口，严禁跨域直写 lead_attribution_rules 表 */
+/** GEO/内容/追爆/企微私域模块跨领域同步 944 归因规则端口，严禁跨域直写 lead_attribution_rules 表 */
 export interface LeadAttributionRuleSyncPort {
   upsertSoftAttributionRule(
     tx: TenantTx,
@@ -225,10 +229,34 @@ export interface LeadAttributionRuleSyncPort {
       readonly wecomStateTag?: string;
       readonly pageParamToken?: string;
       readonly intentTag?: string;
+      /** 仅在显式提供时覆盖 944 default_promised_offer（null 表示清空，undefined 表示保持不变） */
+      readonly promisedOffer?: string | null;
       readonly actorUserId?: UserId;
     },
   ): Promise<void>;
   disableSoftAttributionRule(tx: TenantTx, tenantId: TenantId, sourceObjectId: string): Promise<void>;
+}
+
+export interface EnrichLeadFromAgentInput {
+  readonly leadId: LeadId;
+  readonly intentLevel?: LeadIntentLevel;
+  readonly intentTag?: string | null;
+  readonly nextFollowUpAt?: Date | null;
+  readonly summaryNote?: string;
+}
+
+export interface EnrichLeadFromAgentResult {
+  readonly updated: boolean;
+  readonly skippedReason?: 'NOT_FOUND' | 'TERMINAL_STATUS' | 'NO_EFFECTIVE_CHANGE';
+  readonly effectiveIntentLevel?: LeadIntentLevel;
+}
+
+/** 944 线索无感意向回写端口（严禁跨域直查/直写 leads 表） */
+export interface LeadEnrichmentPort {
+  enrichLeadFromAgent(
+    ctx: TenantContext,
+    input: EnrichLeadFromAgentInput,
+  ): Promise<EnrichLeadFromAgentResult>;
 }
 
 /** 线索末次归因对象因迟到事件发生迁移时发出的领域事件（驱动 931 重算冲正旧/新作品） */

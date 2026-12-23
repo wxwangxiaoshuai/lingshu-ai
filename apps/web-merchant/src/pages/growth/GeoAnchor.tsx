@@ -3,6 +3,7 @@ import {Button,Modal,Text,TextInput,Checkbox,LocalFilePicker,FormField,Tabs,Surf
 import {GEO_INDEX_STATE_LABELS,GEO_TEMPLATE_LABELS,type AssetUploadTicket,type AssetView,type GeoAnchorPageItemDto as Page,type GeoIndexState} from '@lingshu/shared';
 import {merchantFetch} from '../../api-client';
 import {geoApi} from '../../api/geo-api';
+import {scrmApi,type ScrmChannelEntryDto} from '../scrm/scrm.api';
 
 const ASSETS_BASE='/api/v1/merchant/assets';
 const groups:Record<string,Record<string,string>>={
@@ -10,11 +11,11 @@ const groups:Record<string,Record<string,string>>={
  proof:{serviceTitle:'项目名称',servicePrice:'价格',serviceDetail:'项目详情',team:'团队与资质',review:'口碑 / 服务案例',experience:'服务经验',served:'累计服务',delivery:'交付周期',satisfaction:'回访满意度'},
  contact:{contactPhone:'公开电话',benefit:'到店权益',giftCode:'咨询口令'}
 };
-const labels:Record<string,string>={...groups.basic,...groups.proof,...groups.contact,coverUrl:'封面图片',wecomQrUrl:'企业微信二维码',faq:'常见问题',leadFormEnabled:'在线预约',noteEnabled:'咨询需求'};
+const labels:Record<string,string>={...groups.basic,...groups.proof,...groups.contact,coverUrl:'封面图片',wecomQrUrl:'企业微信二维码',wecomKfUrl:'微信客服获客链接',faq:'常见问题',leadFormEnabled:'在线预约',noteEnabled:'咨询需求'};
 type Draft=Record<string,unknown>;
 function initial(p:Page):Draft{
  const c=p.conversionConfigJson??{};
- return {leadFormEnabled:c.leadFormEnabled!==false,noteEnabled:true,wecomQrUrl:c.wecomQrUrl??c.wechatQrUrl??'',contactPhone:c.phone??'',...p.draftSnapshotJson??p.publishedSnapshotJson};
+ return {leadFormEnabled:c.leadFormEnabled!==false,noteEnabled:true,wecomQrUrl:c.wecomQrUrl??c.wechatQrUrl??'',wecomKfUrl:(c as {wecomKfUrl?:string}).wecomKfUrl??'',wecomChannelEntryId:(c as {wecomChannelEntryId?:string}).wecomChannelEntryId??'',contactPhone:c.phone??'',...p.draftSnapshotJson??p.publishedSnapshotJson};
 }
 function payload(p:Page,d:Draft,templateCode=p.templateCode){
  return {storeId:p.storeId,tenantSlug:p.tenantSlug,storeSlug:p.storeSlug,templateCode,city:String(d.city??''),draftSnapshot:d,expectedSnapshotVersion:p.snapshotVersion};
@@ -137,6 +138,12 @@ export function GeoAnchor({page:p,publish,edit,reload}:Props){
  const [mode,set]=useState(''),[tab,select]=useState('basic'),[d,update]=useState(initial(p)),[template,choose]=useState(p.templateCode),[busy,wait]=useState(false);
  const route=initial(p)._route as Partial<Page>|undefined;
  const [slug,path]=useState(route?.tenantSlug??p.tenantSlug),[branch,subpath]=useState((route?route.storeSlug:p.storeSlug)??'')
+ const [scrmEntries,setScrmEntries]=useState<ScrmChannelEntryDto[]>([]);
+ useEffect(()=>{
+  if(mode==='edit'&&tab==='contact'){
+   void scrmApi.listChannelEntries(p.storeId??undefined).then(r=>setScrmEntries(r.items.filter(e=>e.isEnabled))).catch(()=>undefined);
+  }
+ },[mode,tab,p.storeId]);
  const put=(key:string,value:unknown)=>update(prev=>({...prev,[key]:value}));
  const faq=Array.isArray(d.faq)?d.faq as {q:string;a:string}[]:[];
  const media=tab==='basic'?'coverUrl':'wecomQrUrl';
@@ -176,6 +183,11 @@ export function GeoAnchor({page:p,publish,edit,reload}:Props){
  {tab==='basic'&&<SelectInput aria-label="行业模板" value={template} onValueChange={choose} options={Object.entries(GEO_TEMPLATE_LABELS).map(([value,label])=>({value,label}))}/>}
  <div className="grid gap-3 sm:grid-cols-2">{Object.entries(groups[tab]!).map(([k,label])=><FormField key={k} id={'geo-'+k} label={label}>{field=><TextInput {...field} value={String(d[k]??'')} onChange={e=>put(k,e.target.value)}/>}</FormField>)}</div>
  {tab==='proof'?<>{faq.map((item,i)=><div key={i} className="flex gap-2">{(['q','a'] as const).map(k=><TextInput key={k} aria-label={k==='q'?'问题':'回答'} placeholder={k==='q'?'问题':'回答'} value={item[k]} onChange={e=>put('faq',faq.map((a,j)=>i===j?{...a,[k]:e.target.value}:a))}/>)}<Button variant="ghost" onClick={()=>put('faq',faq.filter((_,j)=>i!==j))}>移除</Button></div>)}<Button variant="secondary" onClick={()=>put('faq',[...faq,{q:'',a:''}])}>添加常见问题</Button></>:<Media key={media} label={labels[media]!} value={String(d[media]??'')} assetId={typeof d[mediaAssetKey]==='string'?String(d[mediaAssetKey]):undefined} storeId={p.storeId} qr={tab==='contact'} change={(v,aid)=>update(prev=>({...prev,[media]:v,[mediaAssetKey]:aid??null}))}/>}
+ {tab==='contact'&&scrmEntries.length>0&&<FormField id="geo-wecom-entry" label="挂载私域活码或微信客服入口（可选）">{field=><SelectInput {...field} value={String(d.wecomChannelEntryId||'__NONE__')} onValueChange={v=>{
+  if(v==='__NONE__'){update(prev=>({...prev,wecomChannelEntryId:undefined,wecomKfUrl:''}));return;}
+  const found=scrmEntries.find(e=>e.id===v);
+  if(found){update(prev=>({...prev,wecomChannelEntryId:found.id,...(found.qrCodeUrl?{wecomQrUrl:found.qrCodeUrl}:{}),...(found.kfUrl?{wecomKfUrl:found.kfUrl}:{})}));}
+ }} options={[{value:'__NONE__',label:'手动配置二维码/电话'},...scrmEntries.map(e=>({value:e.id,label:`${e.name}（${e.entryType==='KF_LINK'?'微信客服':'好友活码'}）`}))]}/>}</FormField>}
  {tab==='contact'&&<>{['leadFormEnabled','noteEnabled'].map(k=><Checkbox key={k} label={labels[k]} checked={d[k]!==false} onCheckedChange={v=>put(k,v)}/>)}</>}
  </div>:<div className="flex flex-col gap-3"><Text tone="muted">当前线上 → 待发布版本 · 发布前重新检查合规与套餐额度</Text>
  {route&&<Text>路径 /{p.tenantSlug}/{p.storeSlug} → /{route.tenantSlug}/{route.storeSlug}　模板 {GEO_TEMPLATE_LABELS[(route.templateCode??p.templateCode) as keyof typeof GEO_TEMPLATE_LABELS]}</Text>}

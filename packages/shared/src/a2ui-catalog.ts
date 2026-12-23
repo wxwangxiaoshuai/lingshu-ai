@@ -31,6 +31,11 @@ import {
   ViralDraftCardPropsSchema,
   ViralPublishCardPropsSchema,
 } from './viral.js';
+import {
+  WecomCodeConfirmCardPropsSchema,
+  WecomDailyBriefCardPropsSchema,
+  WecomOpsConfirmCardPropsSchema,
+} from './wecom.js';
 import { ComplianceChannelSchema } from './compliance.js';
 import { TenantIndustrySchema } from './enums.js';
 import {
@@ -101,6 +106,9 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'viral_deconstruct_card',
   'viral_draft_card',
   'viral_publish_card',
+  'wecom_daily_brief',
+  'wecom_code_confirm',
+  'wecom_ops_confirm',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -579,6 +587,9 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   viral_deconstruct_card: ViralDeconstructCardPropsSchema,
   viral_draft_card: ViralDraftCardPropsSchema,
   viral_publish_card: ViralPublishCardPropsSchema,
+  wecom_daily_brief: WecomDailyBriefCardPropsSchema,
+  wecom_code_confirm: WecomCodeConfirmCardPropsSchema,
+  wecom_ops_confirm: WecomOpsConfirmCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

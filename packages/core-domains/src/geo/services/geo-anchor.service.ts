@@ -18,6 +18,7 @@ import {
   geoRepository,
   lockAssetQuota,
   proactiveRoutineRepository,
+  wecomChannelEntryRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type GeoAnchorPageRow,
@@ -122,11 +123,38 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
         profile ? profile.subIndustryCode : existingPre?.subIndustryCode,
       );
       const config = input.conversionConfig ?? existingPre?.conversionConfigJson ?? {};
+      // CHG-02 / P1-3：校验 930 微信客服链接白名单，并在选用 930 入口时自动填充二维码/客服链接
+      let resolvedWecomQrUrl = (input.draftSnapshot.wecomQrUrl ?? config.wecomQrUrl ?? config.wechatQrUrl ?? '') as string;
+      let resolvedWecomKfUrl = (input.draftSnapshot.wecomKfUrl ?? config.wecomKfUrl ?? '') as string;
+      const wecomEntryId = (config.wecomChannelEntryId ?? input.draftSnapshot.wecomChannelEntryId) as
+        | import('@lingshu/shared').WecomChannelEntryId
+        | undefined;
+      if (wecomEntryId) {
+        const entry = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          wecomChannelEntryRepository.findById(tx, ctx.tenantId, wecomEntryId),
+        );
+        if (!entry || !entry.isEnabled) {
+          throw AppError.validation({ wecomChannelEntryId: ['所选企微活码或客服入口不存在或已停用'] });
+        }
+        if (
+          (input.storeId && entry.storeId !== input.storeId) ||
+          (ctx.role !== 'tenant_owner' && ctx.storeId && entry.storeId !== ctx.storeId)
+        ) {
+          throw AppError.forbidden('所选企微入口不属于当前门店');
+        }
+        if (entry.qrCodeUrl && !resolvedWecomQrUrl) resolvedWecomQrUrl = entry.qrCodeUrl;
+        if (entry.kfUrl && !resolvedWecomKfUrl) resolvedWecomKfUrl = entry.kfUrl;
+      }
+      if (resolvedWecomKfUrl && !resolvedWecomKfUrl.startsWith('https://work.weixin.qq.com/')) {
+        throw AppError.validation({ wecomKfUrl: ['微信客服链接必须以 https://work.weixin.qq.com/ 开头'] });
+      }
       const snapshot: Record<string, unknown> = {
         ...input.draftSnapshot,
         _route:{tenantSlug,storeSlug,city:input.city??existingPre?.city??null,industryCode:classification.industry,templateCode:input.templateCode},
         contactPhone: input.draftSnapshot.contactPhone ?? config.phone ?? '',
-        wecomQrUrl: input.draftSnapshot.wecomQrUrl ?? config.wecomQrUrl ?? config.wechatQrUrl ?? '',
+        wecomQrUrl: resolvedWecomQrUrl,
+        ...(resolvedWecomKfUrl ? { wecomKfUrl: resolvedWecomKfUrl } : {}),
+        ...(wecomEntryId ? { wecomChannelEntryId: wecomEntryId } : {}),
         leadFormEnabled: input.draftSnapshot.leadFormEnabled ?? config.leadFormEnabled ?? true,
       };
       // 强制 980 合规预检（严禁静默 PASS）
@@ -262,6 +290,15 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
           conversionConfigJson: !promote?page.conversionConfigJson:{
             phone: page.draftSnapshotJson?.contactPhone ?? page.conversionConfigJson.phone,
             wecomQrUrl: page.draftSnapshotJson?.wecomQrUrl ?? page.conversionConfigJson.wecomQrUrl ?? page.conversionConfigJson.wechatQrUrl,
+            ...(page.draftSnapshotJson?.wecomKfUrl ?? page.conversionConfigJson.wecomKfUrl
+              ? { wecomKfUrl: (page.draftSnapshotJson?.wecomKfUrl ?? page.conversionConfigJson.wecomKfUrl) as string }
+              : {}),
+            ...(page.draftSnapshotJson?.wecomChannelEntryId ?? page.conversionConfigJson.wecomChannelEntryId
+              ? {
+                  wecomChannelEntryId: (page.draftSnapshotJson?.wecomChannelEntryId ??
+                    page.conversionConfigJson.wecomChannelEntryId) as string,
+                }
+              : {}),
             leadFormEnabled: page.draftSnapshotJson?.leadFormEnabled !== false,
           },
           snapshotVersion: page.snapshotVersion + 1,

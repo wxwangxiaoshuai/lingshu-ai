@@ -148,7 +148,15 @@ import {
   createModelRuntimeSemanticReviewAdapter,
   type ModelRuntimeClient,
 } from '@lingshu/model-runtime';
-import { createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
+import {
+  createWecomChannelEntryService,
+  createWecomConnectionService,
+  createWecomHandoffMuteService,
+  createWecomMockGateway,
+  createWecomProdGateway,
+  createWecomRulesService,
+} from '@lingshu/core-domains/wecom';
+import { createBullMqQueueRegistry, createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import {
   COMPLIANCE_LIMITS,
   createLogger,
@@ -825,6 +833,70 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       });
   });
 
+  const wecomQueueRegistry = createBullMqQueueRegistry({
+    redisUrl: opts.env.REDIS_URL,
+    logger,
+  });
+  const wecomKeyRing = resolveCredentialKeyRing(process.env);
+  const wecomGateway =
+    process.env.WECOM_ADAPTER_MODE === 'prod'
+      ? createWecomProdGateway({
+          redis: redisHandle.client,
+          lock: redisLock,
+          logger,
+          apiBaseUrl: process.env.WECOM_API_BASE_URL,
+        })
+      : createWecomMockGateway().gateway;
+  const getWecomTenantPlanCode = async (tCtx: import('@lingshu/shared').TenantContext) => {
+    const sub = await withTenantTransaction(dbHandle.db, tCtx.tenantId, (tx) =>
+      subscriptionRepository.findByTenant(tx, tCtx.tenantId),
+    );
+    return (sub?.planCode ?? 'TRIAL') as import('@lingshu/shared').PlanCode;
+  };
+  const wecomConnectionService = createWecomConnectionService({
+    db: dbHandle.db,
+    gateway: wecomGateway,
+    keyRing: wecomKeyRing,
+    logger,
+    getTenantPlanCode: getWecomTenantPlanCode,
+  });
+  const wecomComplianceChecker = {
+    async checkWelcomeText(tCtx: import('@lingshu/shared').TenantContext, text: string) {
+      const res = await complianceGuard.checkText(tCtx, {
+        text,
+        channel: 'WECOM',
+        scene: 'output',
+      });
+      const blocked = res.decision === 'BLOCK' || res.decision === 'WARN';
+      return {
+        blocked,
+        reason: blocked ? '内容触发合规限制，请修改后再保存' : undefined,
+      };
+    },
+  };
+  const wecomChannelEntryService = createWecomChannelEntryService({
+    db: dbHandle.db,
+    gateway: wecomGateway,
+    connectionService: wecomConnectionService,
+    attributionRuleSync: createLeadAttributionRuleSyncService(),
+    getTenantPlanCode: getWecomTenantPlanCode,
+    complianceChecker: wecomComplianceChecker,
+  });
+  const wecomRulesService = createWecomRulesService({
+    db: dbHandle.db,
+    lock: redisLock,
+    getTenantPlanCode: getWecomTenantPlanCode,
+    complianceChecker: wecomComplianceChecker,
+  });
+  const wecomHandoffMuteService = createWecomHandoffMuteService({
+    db: dbHandle.db,
+    lock: redisLock,
+    gateway: wecomGateway,
+    connectionService: wecomConnectionService,
+    jobQueue: wecomQueueRegistry,
+    logger,
+  });
+
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     assetVersion:async tenantId=>{
       const {version}=await defaultCompliance.snapshotCache.getSnapshot({tenantId,channel:'GENERAL'});
@@ -967,6 +1039,12 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
         const roi = await viralRoiService.getRoiOverview(tCtx);
         return { publishedCount: roi.summary.publishedCount, totalExposure: roi.summary.totalExposure };
       },
+    },
+    wecomPackDeps: {
+      channelEntryService: wecomChannelEntryService,
+      rulesService: wecomRulesService,
+      handoffMuteService: wecomHandoffMuteService,
+      getTenantPlanCode: getWecomTenantPlanCode,
     },
   });
   const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
@@ -1238,6 +1316,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       await inFlight.beginGracefulDrain(opts.env.AGENT_SHUTDOWN_GRACE_MS);
       await internalServer.close();
       await desktopHandsGateway.close();
+      await wecomQueueRegistry.close().catch(() => undefined);
       await desktopRpcSub.quit().catch(() => desktopRpcSub.disconnect());
       await otelTracer.flush();
       await pubsubHandle.close();

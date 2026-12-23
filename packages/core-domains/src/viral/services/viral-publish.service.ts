@@ -16,7 +16,7 @@ import {
   type ViralPublishItemId,
   type ViralTaskId,
 } from '@lingshu/shared';
-import { viralRepository, withTenantTransaction, type TenantTx } from '@lingshu/db';
+import { viralRepository, wecomChannelEntryRepository, withTenantTransaction, type TenantTx } from '@lingshu/db';
 import { canTransitionPublishItem, deriveParentTaskStatus } from '../domain/publish-state-machine.js';
 import { computeTargetSnapshotHash } from '../domain/snapshot-hash.js';
 import type { ViralCoreDeps } from '../ports.js';
@@ -102,8 +102,18 @@ export function createViralPublishService(deps: ViralCoreDeps) {
         parentIds: [],
       });
     }
-    const hook = (draft.attributionHookJson ?? {}) as { type?: string; token?: string };
-    if (hook.token && hook.type && hook.type !== 'NONE') {
+    const hook = (draft.attributionHookJson ?? {}) as {
+      type?: string;
+      token?: string;
+      wecomChannelEntryId?: import('@lingshu/shared').WecomChannelEntryId;
+    };
+    if (hook.wecomChannelEntryId) {
+      // CHG-02 / P1-3：已绑定 930 专属暗号入口时，校验该入口处于启用态后直接复用既有 944 规则，杜绝 409 冲突
+      const entry = await wecomChannelEntryRepository.findById(tx, tenantId, hook.wecomChannelEntryId);
+      await viralRepository.updatePublishItem(tx, tenantId, itemId, {
+        attributionSyncStatus: entry && entry.isEnabled ? 'SYNCED' : 'FAILED',
+      });
+    } else if (hook.token && hook.type && hook.type !== 'NONE') {
       try {
         await deps.leadRuleSync.upsertSoftAttributionRule(tx, tenantId, {
           storeId: item.storeId as StoreId,

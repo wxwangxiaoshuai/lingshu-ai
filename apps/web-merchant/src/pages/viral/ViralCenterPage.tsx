@@ -47,6 +47,7 @@ import {
   type ViralTaskDetailResponse,
   type ViralTaskSummaryView,
 } from '../../api/viral';
+import { scrmApi, type ScrmChannelEntryDto } from '../scrm/scrm.api';
 
 type ViralTabKey = 'radar' | 'tasks' | 'genes' | 'roi';
 
@@ -136,7 +137,17 @@ function ViralCenterWorkspace() {
     Array<{ segmentId: string; timeRangeLabel: string; assetId: string | null; assetName: string; spokenText: string }>
   >([]);
   const [aiHook, setAiHook] = useState(false);
+  const [scrmEntries, setScrmEntries] = useState<ScrmChannelEntryDto[]>([]);
+  const [selectedScrmEntryId, setSelectedScrmEntryId] = useState<string>('__NONE__');
   const [consumedDeepLinkDraftId, setConsumedDeepLinkDraftId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editorTask) return;
+    void scrmApi
+      .listChannelEntries(scopedStoreId)
+      .then((res) => setScrmEntries(res.items.filter((e) => e.isEnabled && Boolean(e.secretCode))))
+      .catch(() => undefined);
+  }, [editorTask, scopedStoreId]);
 
   const loadAll = useCallback(
     async (signal?: AbortSignal) => {
@@ -891,6 +902,37 @@ function ViralCenterWorkspace() {
               <InlineCallout tone="info">
                 仅换素材、字幕或背景音乐免重跑配音（0 积分）；修改口播词将即时触发 0 积分合规复检，并自动作废旧版本审批单防止旧稿误发。
               </InlineCallout>
+              {scrmEntries.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Text size="label" tone="muted">挂载私域暗号钩子：</Text>
+                  <SelectInput
+                    aria-label="挂载私域暗号钩子"
+                    value={selectedScrmEntryId}
+                    onValueChange={(val) => {
+                      setSelectedScrmEntryId(val);
+                      const found = scrmEntries.find((e) => e.id === val);
+                      if (found?.secretCode && editableSegments.length > 0) {
+                        setEditableSegments((prev) => {
+                          const lastIdx = prev.length - 1;
+                          return prev.map((s, i) =>
+                            i === lastIdx && !s.spokenText.includes(found.secretCode!)
+                              ? { ...s, spokenText: `${s.spokenText}\n私信回复「${found.secretCode}」领取门店专属福利` }
+                              : s,
+                          );
+                        });
+                        toast.success(`已插入私域暗号「${found.secretCode}」`);
+                      }
+                    }}
+                    options={[
+                      { value: '__NONE__', label: '选择已启用的私域活码暗号…' },
+                      ...scrmEntries.map((e) => ({
+                        value: e.id,
+                        label: `${e.name}（暗号：${e.secretCode}）`,
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
               {editableSegments.map((seg, idx) => (
                 <div key={seg.segmentId} className="flex flex-col gap-2">
                   <ViralStoryboardCard

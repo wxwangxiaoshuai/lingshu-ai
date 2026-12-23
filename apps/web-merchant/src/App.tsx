@@ -23,6 +23,7 @@ import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
 import { LeadCenterPage } from './pages/crm/LeadCenterPage';
 import { GrowthGeoPage } from './pages/growth/GrowthGeoPage';
 import { ViralCenterPage } from './pages/viral/ViralCenterPage';
+import { ScrmPage } from './pages/scrm/ScrmPage';
 import { AgentsWorkspacePage } from './pages/agents/AgentsWorkspacePage';
 import { ConnectorOAuthCallbackPage } from './pages/agents/ConnectorOAuthCallbackPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
@@ -66,6 +67,7 @@ export function App() {
       route.id !== 'assets' &&
       route.id !== 'knowledge' &&
       route.id !== 'crm' &&
+      route.id !== 'scrm' &&
       route.id !== 'growth' &&
       route.id !== 'viral',
   );
@@ -107,6 +109,15 @@ export function App() {
             element={
               <MerchantRouteGuard requiredPermissions={['lead.view']}>
                 <LeadCenterPage />
+              </MerchantRouteGuard>
+            }
+          />
+
+          <Route
+            path="/scrm"
+            element={
+              <MerchantRouteGuard requiredPermissions={['lead.view']}>
+                <ScrmPage />
               </MerchantRouteGuard>
             }
           />

@@ -5,11 +5,13 @@ import {
   COMPLIANCE_CHAT_BATCH_MAX_WORDS,
   CreateLeadBodySchema,
   CreateProactiveRoutineInputSchema,
+  CreateScrmChannelEntryBodySchema,
   KbBizScopeCategorySchema,
   LeadIdSchema,
   ProactiveRoutineIdSchema,
   UpdateLeadProgressBodySchema,
   UpdateProactiveRoutineInputSchema,
+  WecomSessionIdSchema,
 } from '@lingshu/shared';
 import type {
   AgentToolGovernanceRegistry,
@@ -548,6 +550,48 @@ export const OPEN_DESKTOP_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] =
   },
 ];
 
+export const SYS_WECOM_ADD_KEYWORD_ARGS_SCHEMA = z.object({
+  keyword: z.string().trim().min(1, '关键词不能为空').max(32, '关键词最多 32 字'),
+  reasonSummary: z.string().trim().max(120).optional(),
+});
+
+export const SYS_WECOM_HANDBACK_ARGS_SCHEMA = z.object({
+  sessionId: WecomSessionIdSchema,
+  reasonSummary: z.string().trim().max(120).optional(),
+});
+
+export const SYS_WECOM_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
+  {
+    name: 'sys_wecom_prepare_channel_code',
+    description: '准备创建企微渠道活码或微信客服入口（L2 审批后写入企微与 944 归因规则）',
+    parameters: CreateScrmChannelEntryBodySchema,
+    requiredPermission: 'connector.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_wecom.create_channel_code',
+    isHardRedline: false,
+    isWriteExternal: true,
+  },
+  {
+    name: 'sys_wecom_prepare_add_keyword',
+    description: '新增企业自定义转人工触发关键词（L2 审批后生效）',
+    parameters: SYS_WECOM_ADD_KEYWORD_ARGS_SCHEMA,
+    requiredPermission: 'connector.manage',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_wecom.add_handoff_keyword',
+    isHardRedline: false,
+  },
+  {
+    name: 'sys_wecom_prepare_handback',
+    description: '将人工接管中的企微私域会话一键交回 AI 托管（L2 审批后同步企微官方状态）',
+    parameters: SYS_WECOM_HANDBACK_ARGS_SCHEMA,
+    requiredPermission: 'lead.follow',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_wecom.handback_session',
+    isHardRedline: false,
+    isWriteExternal: true,
+  },
+];
+
 const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_KB_GOVERNANCE_SPECS,
   ...SYS_STORE_TEAM_GOVERNANCE_SPECS,
@@ -556,6 +600,7 @@ const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_MEMORY_GOVERNANCE_SPECS,
   ...SYS_ROUTINE_GOVERNANCE_SPECS,
   ...SYS_LEAD_GOVERNANCE_SPECS,
+  ...SYS_WECOM_GOVERNANCE_SPECS,
   {name:'geo_draft_anchor_page',description:'保存名片草稿',parameters:UpsertGeoAnchorPageBodySchema,requiredPermission:'content.generate',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.draft',isHardRedline:false},
   {name:'geo_publish_anchor',description:'审批指定版本名片',parameters:GeoAnchorApprovalSchema,requiredPermission:'content.publish',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.publish_anchor',isHardRedline:true,isWriteExternal:true},
   {name:'geo_publish_content',description:'审批渠道稿件',parameters:GeoContentApprovalSchema,requiredPermission:'content.publish',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.publish_content',isHardRedline:true,isWriteExternal:true},

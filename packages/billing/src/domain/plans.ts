@@ -4,9 +4,16 @@ import type {
   GeoPlanEntitlements,
   PlanCode,
   ViralPlanEntitlements,
+  WecomPlanEntitlements,
 } from '@lingshu/shared';
 
-export type { BillingCycle, GeoPlanEntitlements, PlanCode, ViralPlanEntitlements };
+export type {
+  BillingCycle,
+  GeoPlanEntitlements,
+  PlanCode,
+  ViralPlanEntitlements,
+  WecomPlanEntitlements,
+};
 
 /**
  * 四档订阅套餐目录与纯函数算价引擎（商业模式 v2：雇佣 AI 增长小队，零 I/O 依赖）
@@ -40,6 +47,8 @@ export interface PlanSpec {
   readonly geo: GeoPlanEntitlements;
   /** 追爆内容工厂四档权益规格（SSOT） */
   readonly viral: ViralPlanEntitlements;
+  /** 企微私域中心四档权益规格（SSOT） */
+  readonly wecom: WecomPlanEntitlements;
 }
 
 const FULL_SQUAD_AGENTS = [
@@ -89,6 +98,15 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowAutoMatrixSchedule: false,
       trialManualPublishLimit: 3,
     },
+    wecom: {
+      allowRealBinding: false,
+      maxKfAccounts: 0,
+      maxChannelCodes: 0,
+      allowMultiStoreRouting: false,
+      maxCustomHandoffKeywords: 0,
+      allowEmergencyOverdraft: false,
+      emergencyOverdraftLimitPoints: 0,
+    },
   },
   LITE: {
     code: 'LITE',
@@ -122,6 +140,15 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       sweepCadence: 'DAILY_1',
       allowAutoMatrixSchedule: true,
       trialManualPublishLimit: null,
+    },
+    wecom: {
+      allowRealBinding: true,
+      maxKfAccounts: 1,
+      maxChannelCodes: 5,
+      allowMultiStoreRouting: false,
+      maxCustomHandoffKeywords: 10,
+      allowEmergencyOverdraft: true,
+      emergencyOverdraftLimitPoints: 50,
     },
   },
   PRO: {
@@ -157,6 +184,15 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowAutoMatrixSchedule: true,
       trialManualPublishLimit: null,
     },
+    wecom: {
+      allowRealBinding: true,
+      maxKfAccounts: 10,
+      maxChannelCodes: 50,
+      allowMultiStoreRouting: true,
+      maxCustomHandoffKeywords: 50,
+      allowEmergencyOverdraft: true,
+      emergencyOverdraftLimitPoints: 50,
+    },
   },
   ENTERPRISE: {
     code: 'ENTERPRISE',
@@ -191,6 +227,15 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowAutoMatrixSchedule: true,
       trialManualPublishLimit: null,
     },
+    wecom: {
+      allowRealBinding: true,
+      maxKfAccounts: 100,
+      maxChannelCodes: 500,
+      allowMultiStoreRouting: true,
+      maxCustomHandoffKeywords: 200,
+      allowEmergencyOverdraft: true,
+      emergencyOverdraftLimitPoints: 50,
+    },
   },
 };
 
@@ -202,6 +247,11 @@ export function getGeoPlanEntitlements(planCode: PlanCode): GeoPlanEntitlements 
 /** 读取指定套餐的追爆内容工厂权益规格（SSOT） */
 export function getViralPlanEntitlements(planCode: PlanCode): ViralPlanEntitlements {
   return PLAN_CATALOG[planCode].viral;
+}
+
+/** 读取指定套餐的企微私域权益规格（SSOT） */
+export function getWecomPlanEntitlements(planCode: PlanCode): WecomPlanEntitlements {
+  return PLAN_CATALOG[planCode].wecom;
 }
 
 /** 按周期计算实付价格（月付 100%、季付 9 折、年付 8 折） */

@@ -90,8 +90,19 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
           await deps.store.updateBucketBalance(tx, ctx.tenantId, a.bucketId, a.nextRemainingPoints, a.nextStatus);
         }
 
+        let finalOverdraftDelta = plan.overdraftDelta;
+        let platformAbsorbedPoints = 0;
+        if (input.capOverdraftAtLimit && hold.allowOverdraft && plan.overdraftDelta > 0) {
+          const maxAdditionalOverdraft = Math.max(0, hold.overdraftLimitPoints - locked.overdraftPoints);
+          if (plan.overdraftDelta > maxAdditionalOverdraft) {
+            platformAbsorbedPoints = plan.overdraftDelta - maxAdditionalOverdraft;
+            finalOverdraftDelta = maxAdditionalOverdraft;
+          }
+        }
+        // 第三会计恒等式守恒：ledger.deltaPoints 严格等于 -(bucketDeductedSum + finalOverdraftDelta)
+        const chargedPoints = bucketDeductedSum + finalOverdraftDelta;
         const nextBalance = locked.totalRemainingPoints - bucketDeductedSum;
-        const nextOverdraft = locked.overdraftPoints + plan.overdraftDelta;
+        const nextOverdraft = locked.overdraftPoints + finalOverdraftDelta;
         const ledgerId = IdFactory.ledger();
 
         await deps.store.insertLedger(tx, {
@@ -101,8 +112,8 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
           requestFingerprint: creditFingerprint({ holdId: hold.id, actualPoints: input.actualPoints }),
           entryType: 'CONSUME',
           meterKey: input.meterKey ?? hold.meterKey,
-          deltaPoints: -input.actualPoints,
-          overdraftDelta: plan.overdraftDelta,
+          deltaPoints: -chargedPoints,
+          overdraftDelta: finalOverdraftDelta,
           balanceAfterPoints: nextBalance,
           overdraftAfterPoints: nextOverdraft,
           costCnyMicros: input.costCnyMicros,
@@ -110,7 +121,14 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
           holdId: hold.id,
           storeId: hold.storeId,
           actorId: hold.actorId,
-          meta: { ...(input.meta ?? {}), lateCommitted: isLateCommit, estimatedPoints: hold.estimatedPoints },
+          meta: {
+            ...(input.meta ?? {}),
+            lateCommitted: isLateCommit,
+            estimatedPoints: hold.estimatedPoints,
+            ...(platformAbsorbedPoints > 0
+              ? { rawActualPoints: input.actualPoints, platformAbsorbedPoints }
+              : {}),
+          },
         });
 
         const allocRows: InsertAllocationRecord[] = plan.allocations.map((a) => ({
@@ -153,7 +171,7 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
             ledgerId,
             actualPoints: input.actualPoints,
             revenueCnyMicros: plan.totalRevenueCnyMicros,
-            overdraftDelta: plan.overdraftDelta,
+            overdraftDelta: finalOverdraftDelta,
             allocations: persistedAllocs,
             lateCommitted: isLateCommit,
             replayed: false,

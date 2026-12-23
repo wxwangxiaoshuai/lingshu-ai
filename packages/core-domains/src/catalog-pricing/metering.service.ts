@@ -319,6 +319,7 @@ export function createMeteringService(deps: MeteringServiceDeps) {
         actualPoints: input.actualPoints,
         costCnyMicros: input.costCnyMicros,
         meterKey: hold.meterKey,
+        capOverdraftAtLimit: input.capOverdraftAtLimit,
         meta: {
           ...(input.meta ?? {}),
           ...(receiptId?{receiptId}:{}),

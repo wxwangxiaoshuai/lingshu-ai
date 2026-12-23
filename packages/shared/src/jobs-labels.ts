@@ -15,6 +15,8 @@ export const JOB_QUEUE_LABELS: Readonly<Record<JobQueueName, string>> = {
   system_maintenance: '系统守护队列',
   async_workload: '异步重负载队列',
   viral_media_render: '追爆成片队列',
+  wecom_realtime: '企微客服实时队列',
+  wecom_welcome: '企微欢迎语专属队列',
 };
 
 export const JOB_STATE_LABELS: Readonly<Record<JobQueryState, string>> = {
@@ -67,6 +69,8 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'viral.publish-schedule-sweep': '追爆定时排期作品到点派发巡检',
   'viral.publish-timeout-sweep': '追爆桌面发布超时保守待核实巡检',
   'viral.attribution-retry-sweep': '追爆作品 944 归因规则补录巡检',
+  'wecom.mute_expiry_sweep': '企微人工静音到期提醒与自动恢复 AI 托管巡检',
+  'wecom.action_job_sweep': '企微持久任务漏投补发与待好友标签唤醒巡检',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
@@ -84,6 +88,10 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'viral.video-render': '追爆零时间轴轻量短视频自动合成',
   'viral.desktop-exec-settled': '追爆桌面端执行终态回执收敛',
   'viral.lead-attribution-recalc': '追爆作品线索归因迟到冲正重算',
+  'wecom.ingest': '企微客户身份收敛与线索入池',
+  'wecom.tag': '企微原生企业标签异步补打同步',
+  'wecom.lead_enrich_and_tag': '企微私域意向回写与企业标签同步',
+  'wecom.service_state_retry': '企微客服官方会话状态补偿重试',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

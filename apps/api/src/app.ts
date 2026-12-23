@@ -18,9 +18,9 @@ import {
   type RewriteCandidateScorerPort,
   type VersionedSnapshotCache,
 } from '@lingshu/compliance';
-import { createDbPool, desktopRepository, withTenantTransaction, type DbPoolHandle } from '@lingshu/db';
-import {
-  createGeoComplianceAdapter,
+import { createDbPool, desktopRepository, subscriptionRepository, tenantRepository, withTenantTransaction, type DbPoolHandle } from '@lingshu/db';
+import { createWecomApiModule, registerWecomScrmRoutes, registerWecomWebhookRoutes } from './modules/wecom/index.js';
+import { createGeoComplianceAdapter,
   createBochaWebSearchAdapter,
   createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,
   createGeoDesktopDispatchAdapter,
@@ -1898,6 +1898,59 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             desktopService,
             cancelExecution: (ctx, executionId, reason) =>
               gw.sendCancel(ctx, { executionId: executionId as never, reason }),
+          });
+        }
+
+        // Feature 930：企微官方接入、活码归因与私域中心 (/api/v1/merchant/scrm/*)
+        if (ownedQueueRegistry && geoLeadIngestPort) {
+          const wecomLock = createRedisLock(redisHandle.client, logger);
+          const getTenantPlanCode = async (ctx: import('@lingshu/shared').TenantContext) => {
+            const sub = await withTenantTransaction(dbHandle.db, ctx.tenantId, (tx) =>
+              subscriptionRepository.findByTenant(tx, ctx.tenantId),
+            );
+            return (sub?.planCode ?? 'TRIAL') as import('@lingshu/shared').PlanCode;
+          };
+          const wecomMod = createWecomApiModule({
+            db: dbHandle.db,
+            redis: redisHandle.client,
+            lock: wecomLock,
+            jobQueue: ownedQueueRegistry,
+            leadIngestPort: geoLeadIngestPort,
+            getTenantPlanCode,
+            complianceChecker: complianceCenter
+              ? {
+                  async checkWelcomeText(ctx, text) {
+                    const res = await complianceCenter.guardService.checkFields(ctx, {
+                      text,
+                      channel: 'WECHAT_PRIVATE',
+                      scene: 'private_assist',
+                      aiDisclosureIncluded: true,
+                    });
+                    const blocked = res.decision === 'BLOCK' || res.decision === 'WARN';
+                    return {
+                      blocked,
+                      reason: blocked ? '文案触发合规限制或警告，请修改后再保存' : undefined,
+                    };
+                  },
+                }
+              : undefined,
+            logger,
+          });
+          registerWecomScrmRoutes(merchantApp, {
+            db: dbHandle.db,
+            guards,
+            connectionService: wecomMod.connectionService,
+            rulesService: wecomMod.rulesService,
+            channelEntryService: wecomMod.channelEntryService,
+            handoffMuteService: wecomMod.handoffMuteService,
+            getTenantPlanCode,
+          });
+          registerWecomWebhookRoutes(app, {
+            db: dbHandle.db,
+            keyRing: wecomMod.keyRing,
+            jobQueue: ownedQueueRegistry,
+            welcomeService: wecomMod.welcomeService,
+            logger,
           });
         }
       }

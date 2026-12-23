@@ -9,6 +9,8 @@ export const JOB_QUEUES = {
   SYSTEM_MAINTENANCE: 'system_maintenance',
   ASYNC_WORKLOAD: 'async_workload',
   VIRAL_MEDIA_RENDER: 'viral_media_render',
+  WECOM_REALTIME: 'wecom_realtime',
+  WECOM_WELCOME: 'wecom_welcome',
 } as const;
 
 export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
@@ -17,6 +19,8 @@ export const JOB_QUEUE_VALUES: readonly [JobQueueName, ...JobQueueName[]] = [
   JOB_QUEUES.SYSTEM_MAINTENANCE,
   JOB_QUEUES.ASYNC_WORKLOAD,
   JOB_QUEUES.VIRAL_MEDIA_RENDER,
+  JOB_QUEUES.WECOM_REALTIME,
+  JOB_QUEUES.WECOM_WELCOME,
 ];
 
 export const JobQueueNameSchema = z.enum(JOB_QUEUE_VALUES);
@@ -28,6 +32,8 @@ export const JOB_DLQ_QUEUES = {
   SYSTEM_MAINTENANCE_DLQ: 'system_maintenance_dlq',
   ASYNC_WORKLOAD_DLQ: 'async_workload_dlq',
   VIRAL_MEDIA_RENDER_DLQ: 'viral_media_render_dlq',
+  WECOM_REALTIME_DLQ: 'wecom_realtime_dlq',
+  WECOM_WELCOME_DLQ: 'wecom_welcome_dlq',
 } as const;
 
 export type JobDlqQueueName = (typeof JOB_DLQ_QUEUES)[keyof typeof JOB_DLQ_QUEUES];
@@ -36,6 +42,8 @@ export const JOB_DLQ_QUEUE_VALUES: readonly [JobDlqQueueName, ...JobDlqQueueName
   JOB_DLQ_QUEUES.SYSTEM_MAINTENANCE_DLQ,
   JOB_DLQ_QUEUES.ASYNC_WORKLOAD_DLQ,
   JOB_DLQ_QUEUES.VIRAL_MEDIA_RENDER_DLQ,
+  JOB_DLQ_QUEUES.WECOM_REALTIME_DLQ,
+  JOB_DLQ_QUEUES.WECOM_WELCOME_DLQ,
 ];
 
 export const JobDlqQueueNameSchema = z.enum(JOB_DLQ_QUEUE_VALUES);
@@ -44,18 +52,24 @@ export const JOB_QUEUE_TO_DLQ: Record<JobQueueName, JobDlqQueueName> = {
   system_maintenance: 'system_maintenance_dlq',
   async_workload: 'async_workload_dlq',
   viral_media_render: 'viral_media_render_dlq',
+  wecom_realtime: 'wecom_realtime_dlq',
+  wecom_welcome: 'wecom_welcome_dlq',
 };
 
 export const JOB_DLQ_TO_QUEUE: Record<JobDlqQueueName, JobQueueName> = {
   system_maintenance_dlq: 'system_maintenance',
   async_workload_dlq: 'async_workload',
   viral_media_render_dlq: 'viral_media_render',
+  wecom_realtime_dlq: 'wecom_realtime',
+  wecom_welcome_dlq: 'wecom_welcome',
 };
 
 export const JOB_QUEUE_DESCRIPTIONS: Record<JobQueueName, string> = {
   system_maintenance: '平台周期守护任务（订单超时、积分维护、订阅生命周期、孤儿存储清理）',
   async_workload: '租户级异步重负载队列（向量化、AI 简报与探针等后续扩展）',
   viral_media_render: '追爆轻量短视频 FFmpeg 自动成片独立并发队列',
+  wecom_realtime: '企微微信客服消息同步与 3 秒防抖实时回复独立队列',
+  wecom_welcome: '企微新好友 20 秒硬窗欢迎语专属隔离队列',
 };
 
 /**
@@ -96,7 +110,24 @@ export const MAINTENANCE_JOB_NAMES = {
   VIRAL_PUBLISH_SCHEDULE_SWEEP: 'viral.publish-schedule-sweep',
   VIRAL_PUBLISH_TIMEOUT_SWEEP: 'viral.publish-timeout-sweep',
   VIRAL_ATTRIBUTION_RETRY_SWEEP: 'viral.attribution-retry-sweep',
+  WECOM_MUTE_EXPIRY_SWEEP: 'wecom.mute_expiry_sweep',
+  WECOM_ACTION_JOB_SWEEP: 'wecom.action_job_sweep',
 } as const;
+
+/** 企微实时客服队列任务名（SSOT） */
+export const WECOM_REALTIME_JOB_NAMES = {
+  KF_SYNC_MSG: 'wecom.kf_sync_msg',
+  KF_DEBOUNCE_REPLY: 'wecom.kf_debounce_reply',
+} as const;
+export type WecomRealtimeJobName =
+  (typeof WECOM_REALTIME_JOB_NAMES)[keyof typeof WECOM_REALTIME_JOB_NAMES];
+
+/** 企微欢迎语专属队列任务名（SSOT） */
+export const WECOM_WELCOME_JOB_NAMES = {
+  CONTACT_WELCOME: 'wecom.contact_welcome',
+} as const;
+export type WecomWelcomeJobName =
+  (typeof WECOM_WELCOME_JOB_NAMES)[keyof typeof WECOM_WELCOME_JOB_NAMES];
 
 /** 异步重负载队列任务名（SSOT） */
 export const ASYNC_WORKLOAD_JOB_NAMES = {
@@ -114,6 +145,10 @@ export const ASYNC_WORKLOAD_JOB_NAMES = {
   VIRAL_VIDEO_RENDER: 'viral.video-render',
   VIRAL_DESKTOP_EXEC_SETTLED: 'viral.desktop-exec-settled',
   VIRAL_LEAD_ATTRIBUTION_RECALC: 'viral.lead-attribution-recalc',
+  WECOM_INGEST: 'wecom.ingest',
+  WECOM_TAG: 'wecom.tag',
+  WECOM_LEAD_ENRICH_AND_TAG: 'wecom.lead_enrich_and_tag',
+  WECOM_SERVICE_STATE_RETRY: 'wecom.service_state_retry',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -157,6 +192,8 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_SCHEDULE_SWEEP,
   MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_TIMEOUT_SWEEP,
   MAINTENANCE_JOB_NAMES.VIRAL_ATTRIBUTION_RETRY_SWEEP,
+  MAINTENANCE_JOB_NAMES.WECOM_MUTE_EXPIRY_SWEEP,
+  MAINTENANCE_JOB_NAMES.WECOM_ACTION_JOB_SWEEP,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -447,6 +484,22 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/5 * * * *',
     tz: 'Asia/Shanghai',
     description: '追爆已发作品 944 归因规则失败补录巡检',
+  },
+  {
+    schedulerId: 'sched_wecom_mute_expiry_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.WECOM_MUTE_EXPIRY_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '企微微信客服 2 小时人工静音到期前 15 分钟提醒与自动恢复 AI 托管巡检',
+  },
+  {
+    schedulerId: 'sched_wecom_action_job_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.WECOM_ACTION_JOB_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '企微持久任务漏投补发、租约恢复与待好友标签唤醒巡检',
   },
 ] as const;
 

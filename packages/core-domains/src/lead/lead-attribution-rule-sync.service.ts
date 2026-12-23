@@ -11,10 +11,12 @@ import type { LeadAttributionRuleSyncPort, SoftAttributionSourceChannel } from '
 function resolveSourceObjectType(sourceChannel: SoftAttributionSourceChannel): string {
   if (sourceChannel === 'GEO_PAGE') return 'GEO_ANCHOR_PAGE';
   if (sourceChannel === 'VIRAL_CONTENT') return 'VIRAL_WORK';
+  if (sourceChannel === 'WECOM_PRIVATE') return 'WECOM_CHANNEL_ENTRY';
   return 'GEO_SYNDICATE_CONTENT';
 }
 
 function resolveRuleNamePrefix(sourceChannel: SoftAttributionSourceChannel): string {
+  if (sourceChannel === 'WECOM_PRIVATE') return '企微私域 · ';
   return sourceChannel === 'VIRAL_CONTENT' ? '追爆归因 · ' : 'GEO 归因 · ';
 }
 
@@ -33,6 +35,7 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
       readonly ruleType: LeadAttributionRuleType;
       readonly matchValue: string;
       readonly intentTag?: string;
+      readonly promisedOffer?: string | null;
       readonly actorUserId?: import('@lingshu/shared').UserId;
     },
   ): Promise<void> {
@@ -52,11 +55,14 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
       trimmed,
     );
     if (conflict && conflict.id !== existing?.id) {
-      if (params.sourceChannel === 'VIRAL_CONTENT') {
-        throw AppError.conflict('归因标识已被其他作品占用，请更换后重试', 'ATTRIBUTION_RULE_CONFLICT');
+      if (params.sourceChannel === 'VIRAL_CONTENT' || params.sourceChannel === 'WECOM_PRIVATE') {
+        throw AppError.conflict('归因标识已被其他作品或入口占用，请更换后重试', 'ATTRIBUTION_RULE_CONFLICT');
       }
       return;
     }
+
+    const offerPatch =
+      params.promisedOffer === undefined ? {} : { defaultPromisedOffer: params.promisedOffer };
 
     if (existing) {
       await leadConfigRepository.updateAttributionRule(tx, tenantId, existing.id as LeadAttributionRuleId, {
@@ -66,6 +72,7 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
         sourceObjectType,
         sourceObjectName: params.sourceObjectName ?? existing.sourceObjectName,
         defaultIntentTag: params.intentTag ?? existing.defaultIntentTag,
+        ...offerPatch,
         isEnabled: true,
       });
       return;
@@ -84,6 +91,7 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
       sourceObjectId: params.sourceObjectId,
       sourceObjectName: params.sourceObjectName ?? null,
       defaultIntentTag: params.intentTag ?? null,
+      defaultPromisedOffer: params.promisedOffer ?? null,
       isEnabled: true,
       createdBy: params.actorUserId ?? SYSTEM_GEO_LEAD_USER_ID,
     });
@@ -100,6 +108,7 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
           ruleType: 'SECRET_CODE',
           matchValue: input.keywordCode,
           intentTag: input.intentTag,
+          promisedOffer: input.promisedOffer,
           actorUserId: input.actorUserId,
         });
       }
@@ -112,6 +121,7 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
           ruleType: 'QRCODE',
           matchValue: input.wecomStateTag,
           intentTag: input.intentTag,
+          promisedOffer: input.promisedOffer,
           actorUserId: input.actorUserId,
         });
       }
@@ -124,6 +134,7 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
           ruleType: 'PAGE_PARAM',
           matchValue: input.pageParamToken,
           intentTag: input.intentTag,
+          promisedOffer: input.promisedOffer,
           actorUserId: input.actorUserId,
         });
       }

@@ -65,6 +65,7 @@ export const ALLOWED_MERCHANT_ROUTE_PREFIXES = [
   '/crm',
   '/geo',
   '/viral',
+  '/scrm',
 ] as const;
 
 /** 校验目标路径是否在商家端站内白名单内 */

@@ -184,6 +184,8 @@ export interface SettleAggregatedCommitInput {
   readonly costCnyMicros: number;
   /** 子调用成本与积分归因明细（写入账本 meta 供审计与对账） */
   readonly breakdown: readonly AggregatedSubCallBreakdownItem[];
+  /** 是否在透支结算时按 hold.overdraftLimitPoints 封顶（超出尾差由平台吸收，严守第三会计恒等式） */
+  readonly capOverdraftAtLimit?: boolean;
   readonly meta?: Record<string, unknown>;
 }
 

@@ -58,3 +58,6 @@ export * from './geo-api.js';
 export * from './desktop.js';
 export * from './assets.js';
 export * from './viral.js';
+export * from './wecom.js';
+export * from './wecom-helpers.js';
+export * from './wecom-api.js';

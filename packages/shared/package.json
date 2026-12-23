@@ -41,6 +41,10 @@
     "./test-env": {
       "types": "./dist/test-env.d.ts",
       "import": "./dist/test-env.js"
+    },
+    "./credential-cipher": {
+      "types": "./dist/security/credential-cipher.d.ts",
+      "import": "./dist/security/credential-cipher.js"
     }
   },
   "scripts": {

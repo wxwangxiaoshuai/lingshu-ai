@@ -108,6 +108,22 @@ export function createAssetDistribution(deps:Dependencies) {
   return {
     searchAssetsForAgent:(tenantId:TenantId,ctx:TenantContext,q:AssetListQuery,options:SearchOptions={})=>
       search(deps,tenantId,ctx,q,options),
+    /** 后台无人值守系统只读素材检索口（如 job-worker 微信客服实拍图召回，跳过交互态 verifyActor，强制 passOnly） */
+    searchAssetsForSystem:async(tenantId:TenantId,storeId:StoreId,q:string,limit=3)=>{
+      const safeLimit=Math.min(10,Math.max(1,limit));
+      const query=AssetListSchema.parse({storeId,q,limit:safeLimit,mediaType:'IMAGE'});
+      const version=await deps.version(tenantId);
+      if(!version)return [];
+      return withTenantTransaction(deps.db,tenantId,async tx=>{
+        const time=+(await assetClock(tx));
+        const rows=await matchAssets(tx,tenantId,storeId,query,{version,passOnly:true});
+        return rankAssets(rows,new Date(time)).slice(0,safeLimit).map(({item})=>({
+          assetId:item.id,
+          title:item.title,
+          fileId:item.fileId,
+        }));
+      });
+    },
     getBrandAnchors:async(tenantId:TenantId,ctx:TenantContext,store?:StoreId)=>{
       const target=allowed(tenantId,ctx,store)??null;
       const version=await deps.version(tenantId);

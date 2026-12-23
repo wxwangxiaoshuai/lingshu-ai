@@ -71,6 +71,10 @@
     "./viral": {
       "types": "./dist/viral/index.d.ts",
       "import": "./dist/viral/index.js"
+    },
+    "./wecom": {
+      "types": "./dist/wecom/index.d.ts",
+      "import": "./dist/wecom/index.js"
     }
   },
   "scripts": {

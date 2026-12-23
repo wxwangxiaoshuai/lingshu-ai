@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import { createAssetWorker,createAssetMaintenance,createAssetAttemptDispatchSweep } from '@lingshu/core-domains/assets';
 import { createRedisAgentCoordinator, createRedisDesktopHandsGateway } from '@lingshu/agent-runtime';
+import { createWecomWorkerHandlers } from './handlers/wecom.handlers.js';
 import {
   runDesktopOfflineQueueSweeper,
   runDesktopRunningTimeoutSweeper,
@@ -83,6 +84,7 @@ import {
   createJiebaTokenizer,
   createKbIngestPipeline,
   createKbReindexService,
+  createKbSearchService,
 } from '@lingshu/kb';
 import { createKbWorkerHandlers } from './handlers/kb-handlers.js';
 import { createAgentZombieRunSweepJob } from './handlers/agent-zombie-sweep.js';
@@ -1338,6 +1340,244 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       },
     ],
   ]);
+  const wecomWorkerLock = createRedisLock(redisGeneral.client, logger);
+  const wecomLeadEventBus = (await import('@lingshu/core-domains/lead')).createLeadDomainEventBus();
+  const wecomLeadIngestPort = (await import('@lingshu/core-domains/lead')).createLeadIngestService({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    eventBus: wecomLeadEventBus,
+    handoffBus: {
+      async dispatchLeadHandoff() {
+        return {
+          handoffState: 'NONE',
+          handoffId: null,
+          toAgentCode: null,
+          toAgentName: null,
+          degradedCode: null,
+          degradedReasonZh: null,
+        };
+      },
+      async onHandoffSettledInTx() {
+        return { handoffState: 'NONE' };
+      },
+    },
+  });
+  const wecomKbSearchService = createKbSearchService({
+    db: dbPool.db,
+    modelRuntime: modelRuntime.client,
+    tokenizer: kbTokenizer,
+    logger,
+  });
+  const wecomHandlers = createWecomWorkerHandlers({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    lock: wecomWorkerLock,
+    jobQueue: queueRegistry,
+    leadIngestPort: wecomLeadIngestPort,
+    meteringService,
+    creditQueryPort,
+    complianceGuard: {
+      async checkFields(ctx, input) {
+        return fieldGuard.checkFields(ctx, input);
+      },
+      async rewriteFields(ctx, input) {
+        return fieldGuard.rewriteFields(ctx, input);
+      },
+    },
+    kbSearchPort: {
+      async search(ctx, input) {
+        const res = await wecomKbSearchService.search(ctx, {
+          query: input.query,
+          storeId: input.storeId,
+          topK: input.topK ?? 3,
+          callerSource: 'AGENT_TOOL',
+        });
+        return res.hits.map((h) => ({
+          chunkId: h.parentChunkId,
+          title: h.documentTitle,
+          content: h.content,
+        }));
+      },
+    },
+    assetSearchPort: {
+      async searchStorePhotos(ctx, input) {
+        const items = await viralAssetDist.searchAssetsForSystem(
+          ctx.tenantId,
+          input.storeId,
+          input.query,
+          input.limit ?? 2,
+        );
+        return items.map((it) => ({
+          assetId: it.assetId,
+          title: it.title,
+          storageKey: `${ctx.tenantId}::${it.fileId}`,
+        }));
+      },
+      async downloadAssetBuffer(storageKey) {
+        const sep = storageKey.indexOf('::');
+        if (sep > 0) {
+          const tid = storageKey.slice(0, sep) as import('@lingshu/shared').TenantId;
+          const fileId = storageKey.slice(sep + 2) as import('@lingshu/shared').FileId;
+          const res = await fileQueryPort.getObjectBuffer(tid, fileId);
+          return { buffer: res.buffer, filename: `${fileId}.jpg` };
+        }
+        const buffer = await storageRegistry.getDefault().getObjectBuffer(storageKey);
+        return { buffer, filename: 'store-photo.jpg' };
+      },
+    },
+    modelPort: {
+      async transcribeSpeech(ctx, input) {
+        const asrRes = await modelRuntime.client.speech.transcribe(ctx, {
+          target: { mode: 'profile', profileKey: 'speech.asr' },
+          idempotencyKey: `${input.billingContext.parentBizKey}:asr:${input.wavBuffer.length}`,
+          source: {
+            buffer: input.wavBuffer,
+            mimeType: 'audio/wav',
+            fileName: 'wecom-voice.wav',
+          },
+          billingContext: input.billingContext,
+        });
+        return {
+          text: asrRes.text,
+          usage: {
+            invocationId: asrRes.meta.invocationId ?? 'wecom_asr',
+            modelKey: asrRes.meta.modelKey ?? 'speech.asr',
+            capabilityFamily: 'speech.asr',
+            points: asrRes.billingSummary.points,
+            costCnyMicros: asrRes.billingSummary.costCnyMicros,
+          },
+        };
+      },
+      async describeImage(ctx, input) {
+        const dataUrl = `data:${input.mimeType};base64,${input.imageBuffer.toString('base64')}`;
+        const res = await modelRuntime.client.chat.invoke(ctx, {
+          target: { mode: 'profile', profileKey: 'chat.general' },
+          idempotencyKey: `${input.billingContext.parentBizKey}:vl:${input.imageBuffer.length}`,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: '请简明描述这张客户发来的图片内容，提取商品、型号、价格或关键文字信息，不超过120字。' },
+                { type: 'image', imageUrl: dataUrl, mimeType: input.mimeType },
+              ],
+            },
+          ],
+          billingContext: input.billingContext,
+        });
+        return {
+          text: res.text.trim() || '[客户图片]',
+          usage: {
+            invocationId: res.meta.invocationId ?? 'wecom_vl',
+            modelKey: res.meta.modelKey ?? 'chat.general',
+            capabilityFamily: 'LLM',
+            points: res.meta.chargedPoints ?? 1,
+            costCnyMicros: res.meta.costCnyMicros ?? 0,
+          },
+        };
+      },
+      async generateKfReply(ctx, input) {
+        const res = await modelRuntime.client.chat.invoke(ctx, {
+          target: { mode: 'profile', profileKey: 'chat.default' },
+          idempotencyKey: `${input.billingContext.parentBizKey}:llm`,
+          messages: [
+            { role: 'system', content: input.systemPrompt },
+            ...input.history,
+            { role: 'user', content: input.customerMessage },
+          ],
+          billingContext: input.billingContext,
+        });
+        return {
+          replyText: res.text || '您好，收到您的咨询，门店顾问将尽快为您解答。',
+          needsHandoff: false,
+          usage: {
+            invocationId: res.meta.invocationId ?? 'wecom_llm',
+            modelKey: res.meta.modelKey ?? 'chat.default',
+            capabilityFamily: 'LLM',
+            points: res.meta.chargedPoints ?? 1,
+            costCnyMicros: res.meta.costCnyMicros ?? 0,
+          },
+        };
+      },
+      async extractLeadEnrichment(ctx, input) {
+        const candidateDesc = input.candidateTags
+          .map((t) => `${t.tagId}（${t.groupName}/${t.tagName}）`)
+          .join('、');
+        const res = await modelRuntime.client.chat.invoke(ctx, {
+          target: { mode: 'profile', profileKey: 'chat.default' },
+          idempotencyKey: `${input.billingContext.parentBizKey}:enrich`,
+          messages: [
+            {
+              role: 'system',
+              content:
+                '你是线索意向与企微标签结构化抽取助手。请仅输出严格 JSON：{"intentLevel":"A"|"B"|"C","intentTag":string|null,"summaryNote":string,"matchedTagIds":string[]}。' +
+                'matchedTagIds 只能从给定的候选 tagId 列表中挑选，严禁自造 ID。',
+            },
+            {
+              role: 'user',
+              content: `对话记录：\n${input.conversationSummary}\n\n候选标签：\n${candidateDesc || '无'}`,
+            },
+          ],
+          billingContext: input.billingContext,
+        });
+        let parsed: {
+          intentLevel?: 'A' | 'B' | 'C';
+          intentTag?: string | null;
+          summaryNote?: string;
+          matchedTagIds?: string[];
+        } = {};
+        try {
+          const jsonMatch = res.text.match(/\{[\s\S]*\}/u);
+          if (jsonMatch) parsed = JSON.parse(jsonMatch[0]) as typeof parsed;
+        } catch {
+          parsed = {};
+        }
+        const intentLevel =
+          parsed.intentLevel === 'A' || parsed.intentLevel === 'B' || parsed.intentLevel === 'C'
+            ? parsed.intentLevel
+            : 'B';
+        const allowedSet = new Set(input.candidateTags.map((t) => t.tagId));
+        const matchedTagIds = Array.isArray(parsed.matchedTagIds)
+          ? parsed.matchedTagIds.filter((id): id is string => typeof id === 'string' && allowedSet.has(id))
+          : [];
+        return {
+          intentLevel,
+          intentTag: typeof parsed.intentTag === 'string' ? parsed.intentTag.slice(0, 60) : null,
+          summaryNote: typeof parsed.summaryNote === 'string' ? parsed.summaryNote.slice(0, 200) : undefined,
+          matchedTagIds,
+          usage: {
+            invocationId: res.meta.invocationId ?? 'wecom_enrich',
+            modelKey: res.meta.modelKey ?? 'chat.default',
+            capabilityFamily: 'LLM',
+            points: res.meta.chargedPoints ?? 1,
+            costCnyMicros: res.meta.costCnyMicros ?? 0,
+          },
+        };
+      },
+    },
+    getTenantPlanCode: async (ctx) => {
+      const sub = await withTenantTransaction(dbPool.db, ctx.tenantId, (tx) =>
+        subscriptionRepository.findByTenant(tx, ctx.tenantId),
+      );
+      return (sub?.planCode ?? 'TRIAL') as import('@lingshu/shared').PlanCode;
+    },
+    logger,
+  });
+
+  for (const [name, handler] of wecomHandlers.maintenanceHandlers) {
+    maintenanceHandlers.set(name, (ctx) => handler(ctx.envelope));
+  }
+  for (const [name, handler] of wecomHandlers.asyncHandlers) {
+    asyncWorkloadHandlers.set(name, (ctx) => handler(ctx.envelope));
+  }
+  const wecomRealtimeJobHandlers = new Map<string, JobHandler>();
+  for (const [name, handler] of wecomHandlers.realtimeHandlers) {
+    wecomRealtimeJobHandlers.set(name, (ctx) => handler(ctx.envelope));
+  }
+  const wecomWelcomeJobHandlers = new Map<string, JobHandler>();
+  for (const [name, handler] of wecomHandlers.welcomeHandlers) {
+    wecomWelcomeJobHandlers.set(name, (ctx) => handler(ctx.envelope));
+  }
+
   if (opts.asyncWorkloadHandlers) {
     for (const [name, handler] of opts.asyncWorkloadHandlers) {
       asyncWorkloadHandlers.set(name, handler);
@@ -1369,6 +1609,16 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         queueName: JOB_QUEUES.VIRAL_MEDIA_RENDER,
         concurrency: 2,
         handlers: viralRenderHandlers,
+      },
+      {
+        queueName: JOB_QUEUES.WECOM_REALTIME,
+        concurrency: 10,
+        handlers: wecomRealtimeJobHandlers,
+      },
+      {
+        queueName: JOB_QUEUES.WECOM_WELCOME,
+        concurrency: 5,
+        handlers: wecomWelcomeJobHandlers,
       },
     ],
   });

@@ -552,3 +552,8 @@ export {
   ViralDraftCard,
   ViralPublishCard,
 } from './ai/a2ui-viral-cards.js';
+export {
+  WecomDailyBriefCard,
+  WecomCodeConfirmCard,
+  WecomOpsConfirmCard,
+} from './ai/wecom-cards.js';

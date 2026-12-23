@@ -123,6 +123,16 @@ export type ViralMetricsSnapshotId = Brand<string, 'ViralMetricsSnapshotId'>;
 export type ViralMetricsSyncBaselineId = Brand<string, 'ViralMetricsSyncBaselineId'>;
 export type ViralReconcileAuditId = Brand<string, 'ViralReconcileAuditId'>;
 export type ViralWorkId = Brand<string, 'ViralWorkId'>;
+export type WecomConnectionId = Brand<string, 'WecomConnectionId'>;
+export type WecomKfAccountId = Brand<string, 'WecomKfAccountId'>;
+export type WecomMemberId = Brand<string, 'WecomMemberId'>;
+export type WecomCorpTagId = Brand<string, 'WecomCorpTagId'>;
+export type WecomTagMappingId = Brand<string, 'WecomTagMappingId'>;
+export type WecomChannelEntryId = Brand<string, 'WecomChannelEntryId'>;
+export type WecomContactIdentityId = Brand<string, 'WecomContactIdentityId'>;
+export type WecomSessionId = Brand<string, 'WecomSessionId'>;
+export type WecomMessageId = Brand<string, 'WecomMessageId'>;
+export type WecomActionJobId = Brand<string, 'WecomActionJobId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -264,6 +274,16 @@ export const ViralMetricsSnapshotIdSchema = brandedIdSchema<ViralMetricsSnapshot
 export const ViralMetricsSyncBaselineIdSchema = brandedIdSchema<ViralMetricsSyncBaselineId>('vmsb', '追爆指标冲正基线 ID');
 export const ViralReconcileAuditIdSchema = brandedIdSchema<ViralReconcileAuditId>('vrec', '追爆核实审计 ID');
 export const ViralWorkIdSchema = brandedIdSchema<ViralWorkId>('vwrk', '追爆归因作品 ID');
+export const WecomConnectionIdSchema = brandedIdSchema<WecomConnectionId>('wconn', '企微连接 ID');
+export const WecomKfAccountIdSchema = brandedIdSchema<WecomKfAccountId>('wkf', '微信客服账号 ID');
+export const WecomMemberIdSchema = brandedIdSchema<WecomMemberId>('wmem', '企微成员 ID');
+export const WecomCorpTagIdSchema = brandedIdSchema<WecomCorpTagId>('wtag', '企微企业标签 ID');
+export const WecomTagMappingIdSchema = brandedIdSchema<WecomTagMappingId>('wtmap', '企微标签映射 ID');
+export const WecomChannelEntryIdSchema = brandedIdSchema<WecomChannelEntryId>('wce', '企微活码或客服入口 ID');
+export const WecomContactIdentityIdSchema = brandedIdSchema<WecomContactIdentityId>('wcid', '企微客户身份 ID');
+export const WecomSessionIdSchema = brandedIdSchema<WecomSessionId>('wsess', '企微私域会话 ID');
+export const WecomMessageIdSchema = brandedIdSchema<WecomMessageId>('wmsg', '企微私域消息 ID');
+export const WecomActionJobIdSchema = brandedIdSchema<WecomActionJobId>('wajob', '企微持久任务 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -403,4 +423,14 @@ export const IdFactory = {
   viralMetricsSyncBaseline: () => createPrefixedId<ViralMetricsSyncBaselineId>('vmsb'),
   viralReconcileAudit: () => createPrefixedId<ViralReconcileAuditId>('vrec'),
   viralWork: () => createPrefixedId<ViralWorkId>('vwrk'),
+  wecomConnection: () => createPrefixedId<WecomConnectionId>('wconn'),
+  wecomKfAccount: () => createPrefixedId<WecomKfAccountId>('wkf'),
+  wecomMember: () => createPrefixedId<WecomMemberId>('wmem'),
+  wecomCorpTag: () => createPrefixedId<WecomCorpTagId>('wtag'),
+  wecomTagMapping: () => createPrefixedId<WecomTagMappingId>('wtmap'),
+  wecomChannelEntry: () => createPrefixedId<WecomChannelEntryId>('wce'),
+  wecomContactIdentity: () => createPrefixedId<WecomContactIdentityId>('wcid'),
+  wecomSession: () => createPrefixedId<WecomSessionId>('wsess'),
+  wecomMessage: () => createPrefixedId<WecomMessageId>('wmsg'),
+  wecomActionJob: () => createPrefixedId<WecomActionJobId>('wajob'),
 } as const;

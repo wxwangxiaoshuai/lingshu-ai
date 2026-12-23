@@ -17,6 +17,8 @@ export const BULLMQ_QUEUE_LOCK_DURATION_MS: Record<JobQueueName, number> = {
   system_maintenance: 120_000,
   async_workload: 300_000,
   viral_media_render: 600_000,
+  wecom_realtime: 120_000,
+  wecom_welcome: 60_000,
 };
 
 /**

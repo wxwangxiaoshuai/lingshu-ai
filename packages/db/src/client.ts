@@ -21,6 +21,7 @@ import * as agentSchema from './schema/agent.js';
 import * as capabilitySchema from './schema/capability.js';
 import * as desktopSchema from './schema/desktop.js';
 import * as geoSchema from './schema/geo.js';
+import * as wecomSchema from './schema/wecom.js';
 import {
   buildTenantTableRegistry,
   createTenantGuardLogger,
@@ -48,6 +49,7 @@ export const schema = {
   ...capabilitySchema,
   ...desktopSchema,
   ...geoSchema,
+  ...wecomSchema,
 };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 

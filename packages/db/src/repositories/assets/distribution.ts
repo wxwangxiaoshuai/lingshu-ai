@@ -186,7 +186,7 @@ export async function matchAssets(tx:TenantTx,tenantId:TenantId,range:AssetRange
     when strpos(lower(concat_ws(' ',${a.description},${a.aiSummary},${a.ocrText},${a.transcript})),lower(${query.q}))>0 then 1 end`:sql<number>`1`;
   const order=query.sort==='leads'?a.leads:query.sort==='usage'?a.usageCount:
     sql<number>`(extract(epoch from ${a.createdAt})*1000000)::double precision`;
-  const rows=await tx.select({id:a.id,title:a.title,mediaType:a.mediaType,aspectRatio:a.aspectRatio,durationMs:a.durationMs,leads:a.leads,keyword,distance,order,
+  const rows=await tx.select({id:a.id,fileId:a.fileId,title:a.title,mediaType:a.mediaType,aspectRatio:a.aspectRatio,durationMs:a.durationMs,leads:a.leads,keyword,distance,order,
     lastAccountUse:usage.publishedAt,light:a.light}).from(a)
     .leftJoin(usage,account?and(eq(usage.tenantId,tenantId),eq(usage.assetId,a.id),
       eq(usage.platform,account.platform),eq(usage.accountId,account.accountId)):sql`false`)

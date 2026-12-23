@@ -20,6 +20,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_geo',
   'sys_assets',
   'sys_viral',
+  'sys_wecom',
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
@@ -100,6 +101,9 @@ export const MERCHANT_DEEP_LINK_PAGE_KEYS = [
   'viral_center',
   'viral_task_detail',
   'viral_roi',
+  'scrm_hosting',
+  'scrm_codes',
+  'scrm_settings',
 ] as const;
 export const MerchantDeepLinkPageKeySchema = z.enum(MERCHANT_DEEP_LINK_PAGE_KEYS);
 export type MerchantDeepLinkPageKey = z.infer<typeof MerchantDeepLinkPageKeySchema>;
@@ -268,6 +272,30 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     suggestedRole: '店长或老板',
     allowedQueryKeys: ['tab', 'workId'],
   },
+  scrm_hosting: {
+    pageKey: 'scrm_hosting',
+    routePath: '/scrm',
+    label: '私域实时托管',
+    requiredPermissions: ['lead.view'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['tab', 'sessionId'],
+  },
+  scrm_codes: {
+    pageKey: 'scrm_codes',
+    routePath: '/scrm',
+    label: '活码与客服入口',
+    requiredPermissions: ['lead.view'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['tab'],
+  },
+  scrm_settings: {
+    pageKey: 'scrm_settings',
+    routePath: '/scrm',
+    label: '企微接入与接待规则',
+    requiredPermissions: ['lead.view'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['tab'],
+  },
 };
 
 /** 预设页面对应的默认固定 query（确保不同逻辑键落位到正确子视图） */
@@ -281,6 +309,9 @@ const DEFAULT_PAGE_QUERY: Partial<Record<MerchantDeepLinkPageKey, Readonly<Recor
   agents_connectors: { tab: 'connectors' },
   viral_task_detail: { tab: 'tasks' },
   viral_roi: { tab: 'roi' },
+  scrm_hosting: { tab: 'hosting' },
+  scrm_codes: { tab: 'codes' },
+  scrm_settings: { tab: 'settings' },
 };
 
 /**

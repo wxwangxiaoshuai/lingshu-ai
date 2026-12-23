@@ -30,6 +30,9 @@ import {
   type ViralDraftCardProps,
   type ViralPublishCardProps,
   type WebSourcesCardProps,
+  type WecomCodeConfirmCardProps,
+  type WecomDailyBriefCardProps,
+  type WecomOpsConfirmCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles } from 'lucide-react';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
@@ -43,6 +46,7 @@ import { BusinessProfileUpdateCard } from './business-profile-update-card.js';
 import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-rewrite-card.js';
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { DeepLinkNavCard } from './deep-link-nav-card.js';
+import { WecomCodeConfirmCard, WecomDailyBriefCard, WecomOpsConfirmCard } from './wecom-cards.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { DesktopExecutionCard } from './desktop-execution-card.js';
 import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
@@ -692,6 +696,35 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component }) => {
       const p = component.props as unknown as ViralPublishCardProps;
       return <ViralPublishCard props={p} />;
+    },
+  });
+
+  // 31. wecom_daily_brief：私域中心每日战报卡（930）
+  registerA2UIBusinessCard('wecom_daily_brief', {
+    allowedActionKinds: ['INSPECT_NAV'],
+    render: ({ component }) => {
+      const p = component.props as unknown as WecomDailyBriefCardProps;
+      return <WecomDailyBriefCard {...p} />;
+    },
+  });
+
+  // 32. wecom_code_confirm：企微活码/客服入口 L2 审批确认卡（930）
+  registerA2UIBusinessCard('wecom_code_confirm', {
+    allowedActionKinds: ['HITL_DECISION', 'LOCAL_UI'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as WecomCodeConfirmCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <WecomCodeConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 33. wecom_ops_confirm：企微规则/交回 AI 托管 L2 审批确认卡（930）
+  registerA2UIBusinessCard('wecom_ops_confirm', {
+    allowedActionKinds: ['HITL_DECISION'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as WecomOpsConfirmCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <WecomOpsConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
     },
   });
 }

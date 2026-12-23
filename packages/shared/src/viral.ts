@@ -13,6 +13,7 @@ import {
   ViralRadarItemIdSchema,
   ViralRenderJobIdSchema,
   ViralTaskIdSchema,
+  WecomChannelEntryIdSchema,
   type AssetId,
   type DesktopSlotId,
   type FileId,
@@ -446,6 +447,7 @@ export const UpdateViralDraftBodySchema = z
     scriptText: z.string().max(10000).optional(),
     storyboard: z.array(ViralStoryboardSegmentSchema).min(1).max(6).optional(),
     videoPack: ViralVideoPackSchema.optional(),
+    wecomChannelEntryId: WecomChannelEntryIdSchema.nullable().optional(),
   })
   .strict();
 export type UpdateViralDraftBody = z.infer<typeof UpdateViralDraftBodySchema>;
