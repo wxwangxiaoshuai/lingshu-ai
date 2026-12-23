@@ -1,3 +1,5 @@
+import { createReadStream } from 'node:fs';
+import { promises as fsPromises } from 'node:fs';
 import { createAssetWorker,createAssetMaintenance,createAssetAttemptDispatchSweep } from '@lingshu/core-domains/assets';
 import { createRedisAgentCoordinator, createRedisDesktopHandsGateway } from '@lingshu/agent-runtime';
 import {
@@ -14,7 +16,7 @@ import {
   createProactiveRoutineExecutor,
   createProactiveRoutineService,
 } from '@lingshu/core-domains/agent-ops';
-import { calculateUsageMetering, createRedisCreditGateAdapter } from '@lingshu/billing';
+import { calculateUsageMetering, createRedisCreditGateAdapter, getViralPlanEntitlements } from '@lingshu/billing';
 import {
   createMeteringService,
   createPgCatalogPricingStore,
@@ -68,8 +70,14 @@ import {
 } from '@lingshu/core-domains/subscription';
 import {
   createDbPool,
+  desktopRepository,
   modelInvocationLogRepository,
+  subscriptionRepository,
+  tenantRepository,
+  userRepository,
+  viralRepository,
   withPlatformAdminTransaction,
+  withTenantTransaction,
 } from '@lingshu/db';
 import {
   createJiebaTokenizer,
@@ -84,7 +92,19 @@ import { createAgentWaitDeadlineSweepJob } from './handlers/agent-wait-deadline-
 import { createLeadSlaSweepHandler } from './handlers/lead-sla-sweep.handler.js';
 import { createGeoMaintenanceHandlers } from './handlers/geo/geo-maintenance.handlers.js';
 import { createGeoAsyncHandlers } from './handlers/geo/geo-async.handlers.js';
+import { createViralMaintenanceHandlers } from './handlers/viral-maintenance.handlers.js';
+import { executeViralVideoRenderJob } from './handlers/viral-video-render.handler.js';
+import { createAssetDistribution } from '@lingshu/core-domains/assets';
+import { createLeadAttributionRuleSyncService } from '@lingshu/core-domains/lead';
 import {
+  createViralBenchmarkSweepExecutor,
+  createViralDesktopDispatchAdapter,
+  createViralPublishService,
+  createViralRoiService,
+  type ViralCoreDeps,
+} from '@lingshu/core-domains/viral';
+import {
+  createBochaWebSearchAdapter,
   createGeoAnchorService,
   createGeoCreditPrecheckAdapter,
   createGeoDesktopDispatchAdapter,
@@ -394,6 +414,14 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     accessLevel: 'PRIVATE',
     uploadMode: 'SERVER_ONLY',
   });
+  filePolicyRegistry.register({
+    bizDomain: 'viral',
+    bizScene: 'rendered_video',
+    allowedMimeTypes: ['video/mp4'],
+    maxSizeBytes: 200 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    uploadMode: 'SERVER_ONLY',
+  });
   const fileService = createFileService({
     fileStore,
     policyRegistry: filePolicyRegistry,
@@ -642,6 +670,118 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     creditQueryPort: proactiveCreditQueryAdapter,
     desktopStatusPort: proactiveDesktopPort,
   });
+  const viralLeadRuleSync = createLeadAttributionRuleSyncService();
+  const viralAssetDist = createAssetDistribution({
+    db: dbPool.db,
+    version: async () => 'v0',
+  });
+  const viralLeadQuery = createLeadAttributionQueryService({ db: dbPool.db });
+  const viralDesktopDispatch = createViralDesktopDispatchAdapter({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    handsGateway: desktopHandsGateway,
+    logger,
+  });
+  const viralWebSearch =
+    process.env.WEB_SEARCH_PROVIDER === 'bocha' && process.env.BOCHA_API_KEY?.trim()
+      ? createBochaWebSearchAdapter({
+          apiKey: process.env.BOCHA_API_KEY.trim(),
+          baseUrl: process.env.BOCHA_API_BASE_URL,
+          logger,
+        })
+      : undefined;
+  const runViralBenchmarkSweep = createViralBenchmarkSweepExecutor({
+    db: dbPool.db,
+    webSearchProvider: viralWebSearch,
+    dispatchBenchmarkSweep: viralDesktopDispatch.dispatchBenchmarkSweep,
+    logger,
+  });
+
+  const viralCoreDeps: ViralCoreDeps = {
+    db: dbPool.db,
+    creditGate: {
+      getSpendablePoints: async (tCtx) => {
+        const summary = await creditQueryPort.getAccountSummary(tCtx);
+        return summary.signedNetAvailablePoints;
+      },
+    },
+    compliance: { checkFields: async () => ({ status: 'PASS', hits: [] }) },
+    assets: {
+      syncAssetReferencesInTx: async () => ({ count: 0 }),
+      syncAssetReferencesSystemInTx: (tx, tenantId, items) =>
+        viralAssetDist.syncAssetReferencesSystemInTx(tx, tenantId, items),
+      recordAssetUsageSystemInTx: (tx, tenantId, item) =>
+        viralAssetDist.recordAssetUsageSystemInTx(tx, tenantId, item),
+      syncWorkAttributionContributionInTx: (tx, tenantId, input) =>
+        viralAssetDist.syncWorkAttributionContributionInTx(tx, tenantId, input),
+    },
+    hands: {
+      async assertSlotAuthorizedForPublish(tx, tenantId, input) {
+        const slot = await desktopRepository.findSlotById(tx, tenantId, input.slotId);
+        if (!slot) throw new Error('VIRAL_SLOT_NOT_FOUND');
+        if (slot.storeId && slot.storeId !== input.storeId) throw new Error('VIRAL_SLOT_STORE_MISMATCH');
+        if (slot.platform !== input.platform) throw new Error('VIRAL_SLOT_PLATFORM_MISMATCH');
+        const dev = await desktopRepository.findDeviceById(tx, tenantId, slot.deviceId as never);
+        if (!dev || dev.status !== 'ACTIVE') throw new Error('VIRAL_DEVICE_INACTIVE');
+        return { accountDisplayName: slot.accountLabel || `${slot.platform}账号` };
+      },
+      dispatchPublishExecution: viralDesktopDispatch.dispatchPublishExecution,
+      cancelExecutionBestEffort: async (tenantId, desktopExecutionId, reason) => {
+        await desktopHandsGateway
+          .sendCancel(
+            {
+              traceId: `viral_cancel_${desktopExecutionId}` as import('@lingshu/shared').TraceId,
+              tenantId,
+              userId: 'usr_system' as import('@lingshu/shared').UserId,
+              role: 'tenant_owner',
+            },
+            { executionId: desktopExecutionId as never, reason },
+          )
+          .catch((err) => {
+            logger.warn({ err, tenantId, desktopExecutionId, reason }, '追爆取消桌面执行尽力通知失败');
+          });
+      },
+    },
+    entitlements: {
+      async resolve(tx, tenantId) {
+        const [tenant, sub] = await Promise.all([
+          tenantRepository.findById(tx, tenantId),
+          subscriptionRepository.findByTenant(tx, tenantId),
+        ]);
+        const planCode = (sub?.planCode ?? 'TRIAL') as import('@lingshu/shared').PlanCode;
+        const baseViral = getViralPlanEntitlements(planCode);
+        const snap = (tenant?.entitlementsSnapshot ?? {}) as { viral?: Partial<import('@lingshu/shared').ViralPlanEntitlements> };
+        const now = new Date();
+        return {
+          planCode,
+          viral: { ...baseViral, ...(snap.viral ?? {}) },
+          currentPeriodStart: sub?.currentPeriodStart ?? new Date(now.getTime() - 86_400_000),
+          currentPeriodEnd: sub?.currentPeriodEnd ?? new Date(now.getTime() + 30 * 86_400_000),
+        };
+      },
+    },
+    actorVerifier: {
+      assertActorAndTenantActiveInTx: async () => {},
+      async assertAuthorizerActiveInTx(tx, tenantId, authorizerUserId, storeId, requiredPermissions) {
+        const [tenant, user] = await Promise.all([
+          tenantRepository.findById(tx, tenantId),
+          userRepository.findById(tx, tenantId, authorizerUserId),
+        ]);
+        if (!tenant || tenant.status === 'FROZEN_READONLY' || tenant.status === 'ARCHIVED' || tenant.status === 'INACTIVE') {
+          throw new Error('TENANT_FROZEN_READONLY');
+        }
+        if (!user || user.status !== 'ACTIVE') throw new Error('AUTH_ACCOUNT_DISABLED');
+        const { hasAllPermissions } = await import('@lingshu/shared');
+        if (!hasAllPermissions(user.role, requiredPermissions)) throw new Error('FORBIDDEN');
+        if (user.role !== 'tenant_owner' && user.storeId !== storeId) throw new Error('FORBIDDEN');
+      },
+    },
+    leadRuleSync: viralLeadRuleSync,
+    leadQuery: viralLeadQuery,
+  };
+  const viralPublishService = createViralPublishService(viralCoreDeps);
+  const viralRoiService = createViralRoiService(viralCoreDeps);
+
   const proactiveRoutineExecutor = createProactiveRoutineExecutor({
     db: dbPool.db,
     lock,
@@ -684,6 +824,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         summaryText: `已触发 ${res.reservedWords} 个意图词的桌面端三引擎周期真探针`,
       };
     },
+    viralBenchmarkSweepTrigger: async ({ ctx }) => runViralBenchmarkSweep({ ctx }),
   });
   const proactiveSweepHandler = createProactiveRoutineSweepHandler({
     db: dbPool.db,
@@ -696,6 +837,225 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   });
   const proactiveProbeHandler = createProactiveThresholdProbeHandler(proactiveProbeRunner);
   const proactiveMorningFlushHandler = createProactiveMorningFlushHandler(proactiveProbeRunner);
+
+  const viralMaintenanceHandlers = createViralMaintenanceHandlers({
+    db: dbPool.db,
+    logger,
+    settlePendingRenderJob: async ({ tenantId, renderJobId, holdId, payload }) => {
+      const actualPoints = Number(payload['actualPoints'] ?? 0);
+      const costCnyMicros = Number(payload['costCnyMicros'] ?? 0);
+      await creditService.commitHold(
+        {
+          traceId: `viral_settle_${renderJobId}` as import('@lingshu/shared').TraceId,
+          tenantId,
+          userId: 'usr_system' as import('@lingshu/shared').UserId,
+          role: 'tenant_owner',
+        },
+        {
+          holdId,
+          actualPoints: Math.max(0, Math.trunc(actualPoints)),
+          costCnyMicros: Math.max(0, Math.trunc(costCnyMicros)),
+        },
+      );
+    },
+    // R2-P0-2：统一委派 viralPublishService.settlePublishOutcome，保障状态机守卫、932/944 副作用与父任务同步
+    onPublishTimedOut: async (tenantId, publishItemId) => {
+      await viralPublishService.settlePublishOutcome(tenantId, {
+        publishItemId,
+        outcome: 'TIMEOUT_OR_DISCONNECTED',
+      });
+    },
+    // R2-P0-3：真实派发 935 互动回采任务并推进下一衰减窗口
+    onMetricsCollectDue: async (tenantId, publishItemId, windowType) => {
+      const item = await withTenantTransaction(dbPool.db, tenantId, (tx) =>
+        viralRepository.findPublishItemById(tx, tenantId, publishItemId),
+      );
+      if (!item || item.status !== 'PUBLISHED') return;
+      await viralDesktopDispatch.dispatchMetricsCollect(tenantId, {
+        publishItemId,
+        storeId: item.storeId as import('@lingshu/shared').StoreId,
+        accountSlotId: item.accountSlotId as import('@lingshu/shared').DesktopSlotId,
+        platform: item.platform,
+        windowType: windowType === '24H' || windowType === '72H' || windowType === '168H' ? windowType : '24H',
+        platformWorkId: item.platformWorkId,
+        publishedUrl: item.publishedUrl,
+      });
+      await withTenantTransaction(dbPool.db, tenantId, (tx) =>
+        viralRepository.updatePublishItem(tx, tenantId, publishItemId, {
+          metricsStatus: 'SCHEDULED',
+          nextCollectWindow: windowType === '24H' ? '72H' : windowType === '72H' ? '168H' : null,
+          nextCollectDueAt:
+            windowType === '24H'
+              ? new Date(Date.now() + 48 * 3_600_000)
+              : windowType === '72H'
+                ? new Date(Date.now() + 96 * 3_600_000)
+                : null,
+        }),
+      );
+    },
+    // R2-P0-3：排期到点复核授权人/槽位后派发 935 并回写 desktopExecutionId
+    onScheduledPublishDue: async (tenantId, publishItemId) => {
+      await viralPublishService.dispatchDueScheduledItem(tenantId, publishItemId);
+    },
+    onAttributionRetryDue: async (tenantId, publishItemId) => {
+      await withTenantTransaction(dbPool.db, tenantId, async (tx) => {
+        const item = await viralRepository.findPublishItemById(tx, tenantId, publishItemId);
+        if (!item) return;
+        const draft = await viralRepository.findDraftById(tx, tenantId, item.draftId as never);
+        if (!draft) return;
+        const hook = (draft.attributionHookJson ?? {}) as { type?: string; token?: string };
+        if (hook.token && hook.type && hook.type !== 'NONE') {
+          await viralLeadRuleSync.upsertSoftAttributionRule(tx, tenantId, {
+            storeId: item.storeId as import('@lingshu/shared').StoreId,
+            sourceChannel: 'VIRAL_CONTENT',
+            sourceObjectId: draft.attributionSourceObjectId,
+            sourceObjectName: draft.title,
+            keywordCode: hook.type === 'SECRET_CODE' ? hook.token : undefined,
+            wecomStateTag: hook.type === 'QRCODE' ? hook.token : undefined,
+            pageParamToken: hook.type === 'PAGE_PARAM' ? hook.token : undefined,
+          });
+        }
+        await viralRepository.updatePublishItem(tx, tenantId, publishItemId, {
+          attributionSyncStatus: 'SYNCED',
+        });
+      });
+    },
+  });
+
+  const viralRenderHandlers = new Map<string, JobHandler>([
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.VIRAL_VIDEO_RENDER,
+      async (ctx) => {
+        const p = ctx.envelope.payload as {
+          renderJobId?: string;
+          tenantId?: string;
+          storeId?: string;
+          draftId?: string;
+          draftVersion?: number;
+          userId?: string;
+          role?: string;
+        };
+        if (!p.renderJobId || !p.tenantId || !p.draftId) {
+          return { skipped: true };
+        }
+        const tenantId = p.tenantId as import('@lingshu/shared').TenantId;
+        const renderJobId = p.renderJobId as import('@lingshu/shared').ViralRenderJobId;
+        const jobRow = await withTenantTransaction(dbPool.db, tenantId, (tx) =>
+          viralRepository.findRenderJobById(tx, tenantId, renderJobId),
+        );
+        if (!jobRow) return { skipped: true };
+        await executeViralVideoRenderJob(
+          {
+            db: dbPool.db,
+            logger,
+            speech: {
+              // R2-P0-1：完整透传 saveToCos 与 AGGREGATE_TO_PARENT 聚合计费上下文，并回传 billingSummary
+              synthesize: async (tCtx, req) => {
+                const res = await modelRuntime.client.speech.synthesize(tCtx, {
+                  target: req.target,
+                  idempotencyKey: req.idempotencyKey,
+                  text: req.text,
+                  voiceId: req.voiceId,
+                  saveToCos: req.saveToCos,
+                  billingContext: req.billingContext,
+                });
+                return {
+                  fileId: res.fileId,
+                  durationMs: res.durationMs,
+                  voiceFallbackApplied: res.voiceFallbackApplied,
+                  meta: { invocationId: res.meta.invocationId, modelKey: res.meta.modelKey },
+                  billingSummary: {
+                    points: res.billingSummary.points,
+                    costCnyMicros: res.billingSummary.costCnyMicros,
+                  },
+                };
+              },
+            },
+            metering: {
+              settleAggregatedCommit: async (tCtx, input) => {
+                await creditService.commitHold(tCtx, {
+                  holdId: input.holdId,
+                  actualPoints: input.actualPoints,
+                  costCnyMicros: input.costCnyMicros,
+                });
+              },
+              releaseHold: async (tCtx, input) => {
+                await creditService.releaseHold(tCtx, {
+                  holdId: input.holdId,
+                  reason: input.failureReason,
+                });
+              },
+            },
+            // R2-P0-1：注入真实 storageRegistry / fileQueryPort / fileService 实现 COS 下载、上传与清理
+            cos: {
+              downloadToFile: async (fileIdOrKey, destPath) => {
+                const buf = fileIdOrKey.startsWith('file_')
+                  ? (await fileQueryPort.getObjectBuffer(tenantId, fileIdOrKey as import('@lingshu/shared').FileId)).buffer
+                  : await storageRegistry.getDefault().getObjectBuffer(fileIdOrKey);
+                await fsPromises.writeFile(destPath, buf);
+                return destPath;
+              },
+              uploadVideoStream: async (tid, localPath) => {
+                const ingested = await fileService.ingestServerStream(
+                  {
+                    traceId: ctx.envelope.traceId,
+                    tenantId: tid,
+                    storeId: (p.storeId ?? jobRow.storeId) as import('@lingshu/shared').StoreId,
+                    userId: (p.userId ?? 'usr_system') as import('@lingshu/shared').UserId,
+                    role: (p.role ?? 'tenant_owner') as import('@lingshu/shared').UserRole,
+                  },
+                  {
+                    bizDomain: 'viral',
+                    bizScene: 'rendered_video',
+                    fileName: `${renderJobId}.mp4`,
+                    mimeType: 'video/mp4',
+                    stream: createReadStream(localPath),
+                    idempotencyKey: `viral_render_mp4:${tid}:${renderJobId}`,
+                  },
+                );
+                return ingested.fileId;
+              },
+              deleteBestEffort: async (tid, fileId) => {
+                try {
+                  const row = await withTenantTransaction(dbPool.db, tid, (tx) =>
+                    fileStore.findById(tx, tid, fileId as import('@lingshu/shared').FileId),
+                  );
+                  if (row?.objectKey) {
+                    await storageRegistry.getDefault().deleteObject(row.objectKey);
+                  }
+                } catch (err) {
+                  logger.warn({ err, tenantId: tid, fileId }, '清理追爆临时音频对象失败，已忽略');
+                }
+              },
+              exists: async (cosKey) => {
+                try {
+                  const head = await storageRegistry.getDefault().headObject(cosKey);
+                  return head.exists;
+                } catch {
+                  return false;
+                }
+              },
+            },
+          },
+          {
+            tenantId,
+            renderJobId,
+            draftId: p.draftId as import('@lingshu/shared').ViralDraftId,
+            draftVersion: Number(p.draftVersion ?? jobRow.draftVersion),
+            holdId: (jobRow.holdId ?? '') as import('@lingshu/shared').HoldId,
+            ctx: {
+              traceId: ctx.envelope.traceId,
+              tenantId,
+              storeId: (p.storeId ?? jobRow.storeId) as import('@lingshu/shared').StoreId,
+              userId: (p.userId ?? 'usr_system') as import('@lingshu/shared').UserId,
+              role: (p.role ?? 'tenant_owner') as import('@lingshu/shared').UserRole,
+            },
+          },
+        );
+        return { ok: true, renderJobId };
+      },
+    ],
+  ]);
 
   const maintenanceHandlers = new Map<string, JobHandler>([
     [
@@ -839,6 +1199,26 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
               probeResultId: p.probeResultId as import('@lingshu/shared').GeoProbeResultId | undefined,
               terminalClass: p.terminalClass,
             }),
+          // R2-P1-5：935 离线队列 24h 过期同步回调 931 释放 932 占用与 TRIAL 体验额度
+          enqueueViralDesktopSettled: async (p) => {
+            await queueRegistry.enqueue(
+              JOB_QUEUES.ASYNC_WORKLOAD,
+              ASYNC_WORKLOAD_JOB_NAMES.VIRAL_DESKTOP_EXEC_SETTLED,
+              {
+                tenantId: p.tenantId,
+                traceId: `viral_offline_exp_${p.desktopExecutionId}` as import('@lingshu/shared').TraceId,
+                idempotencyKey: `viral_offline_exp:${p.tenantId}:${p.desktopExecutionId}`,
+                deliveryId: buildFreshDeliveryId(),
+                triggerSource: 'schedule',
+                payload: {
+                  tenantId: p.tenantId,
+                  desktopExecutionId: p.desktopExecutionId,
+                  publishItemId: p.publishItemId,
+                  outcome: 'PRE_SUBMIT_ABORTED',
+                },
+              },
+            );
+          },
         }),
     ],
     [
@@ -856,12 +1236,36 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
               probeResultId: p.probeResultId as import('@lingshu/shared').GeoProbeResultId | undefined,
               terminalClass: p.terminalClass,
             }),
+          enqueueViralDesktopSettled: async (p) => {
+            await queueRegistry.enqueue(
+              JOB_QUEUES.ASYNC_WORKLOAD,
+              ASYNC_WORKLOAD_JOB_NAMES.VIRAL_DESKTOP_EXEC_SETTLED,
+              {
+                tenantId: p.tenantId,
+                traceId: `viral_timeout_${p.desktopExecutionId}` as import('@lingshu/shared').TraceId,
+                idempotencyKey: `viral_timeout_settled:${p.tenantId}:${p.desktopExecutionId}`,
+                deliveryId: `dlv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                triggerSource: 'schedule',
+                payload: {
+                  tenantId: p.tenantId,
+                  desktopExecutionId: p.desktopExecutionId,
+                  publishItemId: p.publishItemId,
+                  outcome: 'TIMEOUT_OR_DISCONNECTED',
+                },
+              },
+            );
+          },
         }),
     ],
     [MAINTENANCE_JOB_NAMES.GEO_LIFECYCLE_SWEEP, geoMaintenanceHandlers.lifecycleSweep],
     [MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD, geoMaintenanceHandlers.sourceGraphRebuild],
     [MAINTENANCE_JOB_NAMES.GEO_CRAWLER_STATS_FLUSH, geoMaintenanceHandlers.crawlerStatsFlush],
     [MAINTENANCE_JOB_NAMES.GEO_SYNDICATE_SCHEDULE_SWEEP, geoMaintenanceHandlers.syndicateScheduleSweep],
+    [MAINTENANCE_JOB_NAMES.VIRAL_SETTLEMENT_RECOVERY, () => viralMaintenanceHandlers.runSettlementRecovery()],
+    [MAINTENANCE_JOB_NAMES.VIRAL_METRICS_SWEEP, () => viralMaintenanceHandlers.runMetricsSweep()],
+    [MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_SCHEDULE_SWEEP, () => viralMaintenanceHandlers.runScheduledPublishSweep()],
+    [MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_TIMEOUT_SWEEP, () => viralMaintenanceHandlers.runPublishTimeoutSweep()],
+    [MAINTENANCE_JOB_NAMES.VIRAL_ATTRIBUTION_RETRY_SWEEP, () => viralMaintenanceHandlers.runAttributionRetrySweep()],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([
@@ -884,6 +1288,55 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [ASYNC_WORKLOAD_JOB_NAMES.GEO_DESKTOP_EXEC_SETTLED, geoAsyncHandlers.desktopExecSettled],
     [ASYNC_WORKLOAD_JOB_NAMES.GEO_SYNDICATE_DELAYED_DISPATCH, geoAsyncHandlers.syndicateDelayedDispatch],
     [ASYNC_WORKLOAD_JOB_NAMES.GEO_SYNDICATE_BACKFILL_URL, geoAsyncHandlers.syndicateBackfillUrl],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.VIRAL_DESKTOP_EXEC_SETTLED,
+      async (ctx) => {
+        const p = ctx.envelope.payload as {
+          tenantId?: string;
+          desktopExecutionId?: string;
+          publishItemId?: string;
+          outcome?: 'PUBLISHED' | 'PRE_SUBMIT_ABORTED' | 'PLATFORM_REJECTED' | 'TIMEOUT_OR_DISCONNECTED';
+          publishedUrl?: string | null;
+          platformWorkId?: string | null;
+          evidenceFileIds?: string[];
+        };
+        if (!p.tenantId || !p.outcome) return { skipped: true };
+        const tenantId = p.tenantId as import('@lingshu/shared').TenantId;
+        let targetPublishItemId = p.publishItemId as import('@lingshu/shared').ViralPublishItemId | undefined;
+        if (!targetPublishItemId && p.desktopExecutionId) {
+          const found = await withTenantTransaction(dbPool.db, tenantId, (tx) =>
+            viralRepository.findPublishItemByDesktopExecutionId(tx, tenantId, p.desktopExecutionId!),
+          );
+          targetPublishItemId = found?.id as import('@lingshu/shared').ViralPublishItemId | undefined;
+        }
+        if (!targetPublishItemId) return { skipped: true };
+        // R2-P0-2：严格走 viralPublishService.settlePublishOutcome，保障状态机守卫、932/944 闭环与父任务同步
+        await viralPublishService.settlePublishOutcome(tenantId, {
+          publishItemId: targetPublishItemId,
+          outcome: p.outcome,
+          publishedUrl: p.publishedUrl,
+          platformWorkId: p.platformWorkId,
+          evidenceFileIds: p.evidenceFileIds,
+        });
+        return { ok: true };
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.VIRAL_LEAD_ATTRIBUTION_RECALC,
+      async (ctx) => {
+        const p = ctx.envelope.payload as {
+          tenantId?: string;
+          affectedSourceObjectIds?: string[];
+        };
+        if (!p.tenantId || !Array.isArray(p.affectedSourceObjectIds) || p.affectedSourceObjectIds.length === 0) {
+          return { skipped: true };
+        }
+        return viralRoiService.recalcAttributionForSourceObjects(
+          p.tenantId as import('@lingshu/shared').TenantId,
+          p.affectedSourceObjectIds,
+        );
+      },
+    ],
   ]);
   if (opts.asyncWorkloadHandlers) {
     for (const [name, handler] of opts.asyncWorkloadHandlers) {
@@ -911,6 +1364,11 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         queueName: JOB_QUEUES.ASYNC_WORKLOAD,
         concurrency: 5,
         handlers: asyncWorkloadHandlers,
+      },
+      {
+        queueName: JOB_QUEUES.VIRAL_MEDIA_RENDER,
+        concurrency: 2,
+        handlers: viralRenderHandlers,
       },
     ],
   });

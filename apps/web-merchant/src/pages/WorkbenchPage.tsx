@@ -349,6 +349,8 @@ export function WorkbenchPage() {
               setGeoAnchorPreview(found);
             })
             .catch(() => toast.error('无法加载名片页预览'));
+        } else if (req.modalKind === 'viral_storyboard_editor') {
+          navigate(`/viral?tab=tasks&draftId=${encodeURIComponent(req.refId)}`);
         }
       },
       resolveMediaUrl,
@@ -792,7 +794,7 @@ export function WorkbenchPage() {
               )}
             </Text>
             <div className="flex justify-end">
-              <GeoPreview page={geoAnchorPreview}/><Button variant="primary" onClick={() => navigate('/growth/geo?tab=anchors')}>
+              <GeoPreview page={geoAnchorPreview}/><Button variant="primary" onClick={() => navigate('/geo?tab=anchors')}>
                 前往名片页管理
               </Button>
             </div>

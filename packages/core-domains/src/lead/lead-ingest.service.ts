@@ -168,6 +168,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
             shouldTriggerHandoff: false,
             handoffState: (existingLead?.handoffState ?? 'NONE') as LeadHandoffState,
             handoffId: (existingLead?.latestHandoffId as HandoffId | null) ?? null,
+            affectedAttributionObjectIds: [] as string[],
           };
         }
 
@@ -201,6 +202,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
         const rule = resolved.matchedRule;
         const storeId = await resolveTargetStoreId(tx, ctx, input.storeId, rule?.storeId);
         const now = new Date();
+        const eventTime = input.touchedAt ?? now;
         const sourceObjectType = input.sourceObjectType?.trim() || rule?.sourceObjectType || null;
         const sourceObjectId = input.sourceObjectId?.trim() || rule?.sourceObjectId || null;
         const sourceObjectName = input.sourceObjectName?.trim() || rule?.sourceObjectName || null;
@@ -254,7 +256,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
             firstTouchEngine: sourceEngine,
             firstTouchIntentTag: intentTag,
             firstTouchRuleId: rule?.id ?? null,
-            firstTouchAt: now,
+            firstTouchAt: eventTime,
             lastTouchChannel: resolved.sourceChannel,
             lastTouchAttributionMode: resolved.attributionMode,
             lastTouchObjectType: sourceObjectType,
@@ -264,7 +266,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
             lastTouchIntentTag: intentTag,
             promisedOffer,
             touchpointCount: 1,
-            lastTouchAt: now,
+            lastTouchAt: eventTime,
             handoffState: 'NONE',
             metadataJson: input.metadata ?? {},
             createdAt: now,
@@ -285,7 +287,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
             intentTag,
             promisedOffer,
             metadataJson: input.metadata ?? {},
-            touchedAt: now,
+            touchedAt: eventTime,
           });
           return {
             leadId,
@@ -299,12 +301,28 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
             shouldTriggerHandoff: autoHandoff,
             handoffState: 'NONE' as LeadHandoffState,
             handoffId: null as HandoffId | null,
+            affectedAttributionObjectIds: [] as string[],
           };
         }
 
-        // 4. 命中已有线索：锁定 firstTouch 永不覆盖，更新 lastTouch 与分状态合拢策略（BR-02）
+        // 4. 命中已有线索：锁定 firstTouch 永不覆盖；首次 WON 后不迁移末次归因，迟到事件按 eventTime 判定是否晚于原 lastTouchAt 且早于 wonAt
         const decision = decideMergeBehavior(existingLead.status, autoHandoff);
         const leadId = existingLead.id as LeadId;
+        const prevWonAt = existingLead.wonAt ? new Date(existingLead.wonAt) : null;
+        const prevLastTouchAt = new Date(existingLead.lastTouchAt);
+        const canMigrateLastTouch =
+          eventTime >= prevLastTouchAt &&
+          (existingLead.status !== 'WON' || (prevWonAt !== null && eventTime < prevWonAt));
+        const affectedAttributionObjectIds: string[] = [];
+        if (
+          canMigrateLastTouch &&
+          sourceObjectId &&
+          existingLead.lastTouchObjectId &&
+          existingLead.lastTouchObjectId !== sourceObjectId
+        ) {
+          affectedAttributionObjectIds.push(existingLead.lastTouchObjectId, sourceObjectId);
+        }
+
         await leadRepository.updateById(tx, ctx.tenantId, leadId, {
           status: decision.nextStatus,
           ...(decision.clearCloseFields
@@ -317,16 +335,20 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
           ...(extPlatform && extAccountId && !existingLead.externalAccountId
             ? { externalPlatform: extPlatform, externalAccountId: extAccountId }
             : {}),
-          lastTouchChannel: resolved.sourceChannel,
-          lastTouchAttributionMode: resolved.attributionMode,
-          lastTouchObjectType: sourceObjectType ?? existingLead.lastTouchObjectType,
-          lastTouchObjectId: sourceObjectId ?? existingLead.lastTouchObjectId,
-          lastTouchObjectName: sourceObjectName ?? existingLead.lastTouchObjectName,
-          lastTouchEngine: sourceEngine ?? existingLead.lastTouchEngine,
-          lastTouchIntentTag: intentTag ?? existingLead.lastTouchIntentTag,
+          ...(canMigrateLastTouch
+            ? {
+                lastTouchChannel: resolved.sourceChannel,
+                lastTouchAttributionMode: resolved.attributionMode,
+                lastTouchObjectType: sourceObjectType ?? existingLead.lastTouchObjectType,
+                lastTouchObjectId: sourceObjectId ?? existingLead.lastTouchObjectId,
+                lastTouchObjectName: sourceObjectName ?? existingLead.lastTouchObjectName,
+                lastTouchEngine: sourceEngine ?? existingLead.lastTouchEngine,
+                lastTouchIntentTag: intentTag ?? existingLead.lastTouchIntentTag,
+                lastTouchAt: eventTime,
+              }
+            : {}),
           promisedOffer: promisedOffer ?? existingLead.promisedOffer,
           touchpointCount: existingLead.touchpointCount + 1,
-          lastTouchAt: now,
           updatedAt: now,
         });
         await leadRepository.createTouchpoint(tx, ctx.tenantId, {
@@ -344,7 +366,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
           intentTag,
           promisedOffer,
           metadataJson: input.metadata ?? {},
-          touchedAt: now,
+          touchedAt: eventTime,
         });
 
         if (decision.recordWonRepeatInquiry) {
@@ -372,6 +394,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
           shouldTriggerHandoff: decision.shouldTriggerHandoff,
           handoffState: existingLead.handoffState,
           handoffId: (existingLead.latestHandoffId as HandoffId | null) ?? null,
+          affectedAttributionObjectIds,
         };
       });
 
@@ -442,6 +465,15 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
         triggerSource,
         traceId: ctx.traceId,
       });
+      if (persisted.affectedAttributionObjectIds.length > 0) {
+        await deps.eventBus.emitAttributionChanged({
+          tenantId: ctx.tenantId,
+          storeId: persisted.storeId,
+          leadId: persisted.leadId,
+          affectedSourceObjectIds: persisted.affectedAttributionObjectIds,
+          occurredAtIso: new Date().toISOString(),
+        });
+      }
     }
 
     return {

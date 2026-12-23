@@ -40,8 +40,10 @@ export interface DesktopDriverContext {
     readonly mimeType: 'image/png' | 'image/jpeg';
     readonly bytes: number;
   }>;
-  /** 可选：下载已授权云端图片至本机临时目录供图文发布插图使用，调用方须在 finally 中清理 */
+  /** 可选：下载已授权云端文件至本机临时目录供图文/视频发布使用，调用方须在 finally 中清理 */
   downloadTempFile?(fileId: string): Promise<string>;
+  /** 可选（931）：点击最终发布按钮前同步复核版本/授权/撤权（Fail-Closed，异常或 false 一律中止并报 PRE_SUBMIT_ABORTED） */
+  preSubmitCheck?(publishItemId: string): Promise<{ readonly allowed: boolean; readonly reason?: string }>;
 }
 
 export interface DesktopActionDriver<

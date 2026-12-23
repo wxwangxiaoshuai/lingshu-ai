@@ -15,7 +15,7 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import { resolveScopedStoreIds } from './domain/lead-lifecycle.domain.js';
-import type { LeadAttributionQueryPort } from './ports.js';
+import type { LeadAttributionQueryPort, ViralAttributionSummary } from './ports.js';
 
 function resolveGroupLabel(
   groupBy: 'sourceChannel' | 'sourceObject' | 'sourceEngine' | 'intentTag' | 'storeId',
@@ -124,6 +124,38 @@ export function createLeadAttributionQueryService(deps: { readonly db: LingShuDb
         lostReasons,
         invalidReasons,
       };
+    },
+
+    async queryViralAttributionMetrics(tx, tenantId, input): Promise<Map<string, ViralAttributionSummary>> {
+      const rows = await leadRepository.queryViralAttributionMetricsBatch(tx, tenantId, {
+        storeId: input.storeId,
+        sourceObjectIds: input.sourceObjectIds,
+        publishedWindows: input.publishedWindows,
+      });
+      const result = new Map<string, ViralAttributionSummary>();
+      for (const id of input.sourceObjectIds) {
+        result.set(id, {
+          sourceObjectId: id,
+          leadCount: 0,
+          qualifiedCount: 0,
+          intentACount: 0,
+          wonDealCount: 0,
+          wonAmountCents: null,
+          historyIncomplete: false,
+        });
+      }
+      for (const row of rows) {
+        result.set(row.sourceObjectId, {
+          sourceObjectId: row.sourceObjectId,
+          leadCount: row.leadCount,
+          qualifiedCount: row.qualifiedCount,
+          intentACount: row.intentACount,
+          wonDealCount: row.wonDealCount,
+          wonAmountCents: row.wonAmountCents,
+          historyIncomplete: false,
+        });
+      }
+      return result;
     },
   };
 }

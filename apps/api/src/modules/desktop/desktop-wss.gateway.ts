@@ -132,6 +132,8 @@ export interface DesktopWssGatewayDeps {
   readonly logger: Logger;
   /** Feature 934：935 桌面端终态出口入队 geo.desktop-exec-settled 回调 */
   readonly enqueueGeoDesktopSettled?: WssHandlersDeps['enqueueGeoDesktopSettled'];
+  /** Feature 931：935 桌面端终态出口入队 viral.desktop-exec-settled 回调（R2-P1-3） */
+  readonly enqueueViralDesktopSettled?: WssHandlersDeps['enqueueViralDesktopSettled'];
   /** Feature 934：NEED_HUMAN 短效二维码 cosKey 实时签发 120s URL */
   readonly signVerifyMediaUrl?: WssHandlersDeps['signVerifyMediaUrl'];
 }
@@ -243,6 +245,7 @@ export async function registerDesktopWssGateway(
     redis: deps.redis,
     logger: deps.logger,
     enqueueGeoDesktopSettled: deps.enqueueGeoDesktopSettled,
+    enqueueViralDesktopSettled: deps.enqueueViralDesktopSettled,
     signVerifyMediaUrl: deps.signVerifyMediaUrl,
     async dispatchToLocalDevice(tenantId, deviceId, payload) {
       const ack = (await sendLocalRpc(tenantId, deviceId, 'DISPATCH', payload, crypto.randomUUID())) as HandsWsAckPayload;
@@ -517,6 +520,13 @@ export async function registerDesktopWssGateway(
           const parsed = HandsResultPayloadSchema.safeParse(frame.payload);
           if (!parsed.success) return;
           await handleHandsResult(handlerDeps, authed.tenantId, authed.deviceId, parsed.data as HandsWsResultPayload);
+          // P0-5：终态入库收敛后回发 hands.result_ack，供桌面端 TerminalReceiptQueue 清除本地补报队列
+          socket.send(
+            JSON.stringify({
+              type: 'hands.result_ack',
+              payload: { executionId: parsed.data.executionId },
+            }),
+          );
         }
       } catch (err) {
         deps.logger.error({ err, tenantId: authed.tenantId, deviceId: authed.deviceId }, 'WSS 入站消息处理发生未捕获异常');

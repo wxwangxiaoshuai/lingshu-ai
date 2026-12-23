@@ -26,6 +26,9 @@ import {
   type ProactiveBriefProps,
   type RoutineConfigConfirmProps,
   type SystemOpConfirmCardProps,
+  type ViralDeconstructCardProps,
+  type ViralDraftCardProps,
+  type ViralPublishCardProps,
   type WebSourcesCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles } from 'lucide-react';
@@ -59,6 +62,7 @@ import { PlanBoardCard } from './plan-board-card.js';
 import { ProactiveBriefCard } from './proactive-brief-card.js';
 import { RoutineConfigConfirmCard } from './routine-config-confirm-card.js';
 import { SystemOpConfirmCard } from './system-op-confirm-card.js';
+import { ViralDeconstructCard, ViralDraftCard, ViralPublishCard } from './a2ui-viral-cards.js';
 import { WebSourcesCard } from './web-sources-card.js';
 
 function resolveAgentName(code: string): string {
@@ -660,6 +664,34 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       const p = component.props as unknown as GeoMultiSyndicateCardProps;
       const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
       return <GeoMultiSyndicateCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 28. viral_deconstruct_card：追爆爆款拆解卡（931）
+  registerA2UIBusinessCard('viral_deconstruct_card', {
+    allowedActionKinds: ['INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component }) => {
+      const p = component.props as unknown as ViralDeconstructCardProps;
+      return <ViralDeconstructCard props={p} />;
+    },
+  });
+
+  // 29. viral_draft_card：追爆草稿与审批卡（931）
+  registerA2UIBusinessCard('viral_draft_card', {
+    allowedActionKinds: ['INSPECT_NAV', 'HITL_DECISION', 'AGENT_CONTINUE'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as ViralDraftCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <ViralDraftCard props={{ ...p, canDecide: effectiveCanDecide }} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 30. viral_publish_card：追爆矩阵发布状态卡（931）
+  registerA2UIBusinessCard('viral_publish_card', {
+    allowedActionKinds: ['DIRECT_API', 'INSPECT_NAV'],
+    render: ({ component }) => {
+      const p = component.props as unknown as ViralPublishCardProps;
+      return <ViralPublishCard props={p} />;
     },
   });
 }

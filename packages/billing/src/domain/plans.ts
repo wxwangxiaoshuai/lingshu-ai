@@ -1,6 +1,12 @@
-import type { BillingCycle, CatalogPurchaseChannel, GeoPlanEntitlements, PlanCode } from '@lingshu/shared';
+import type {
+  BillingCycle,
+  CatalogPurchaseChannel,
+  GeoPlanEntitlements,
+  PlanCode,
+  ViralPlanEntitlements,
+} from '@lingshu/shared';
 
-export type { BillingCycle, GeoPlanEntitlements, PlanCode };
+export type { BillingCycle, GeoPlanEntitlements, PlanCode, ViralPlanEntitlements };
 
 /**
  * 四档订阅套餐目录与纯函数算价引擎（商业模式 v2：雇佣 AI 增长小队，零 I/O 依赖）
@@ -32,6 +38,8 @@ export interface PlanSpec {
   readonly enabledAgents: readonly string[];
   /** GEO 三明治获客系统四档权益规格（SSOT） */
   readonly geo: GeoPlanEntitlements;
+  /** 追爆内容工厂四档权益规格（SSOT） */
+  readonly viral: ViralPlanEntitlements;
 }
 
 const FULL_SQUAD_AGENTS = [
@@ -74,6 +82,13 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowFullRoiFunnel: false,
       allowAutoPublish: false,
     },
+    viral: {
+      maxKeywords: 2,
+      maxBenchmarkAccounts: 2,
+      sweepCadence: 'WEEKLY_2',
+      allowAutoMatrixSchedule: false,
+      trialManualPublishLimit: 3,
+    },
   },
   LITE: {
     code: 'LITE',
@@ -100,6 +115,13 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowAutoRoutine: false,
       allowFullRoiFunnel: false,
       allowAutoPublish: true,
+    },
+    viral: {
+      maxKeywords: 5,
+      maxBenchmarkAccounts: 5,
+      sweepCadence: 'DAILY_1',
+      allowAutoMatrixSchedule: true,
+      trialManualPublishLimit: null,
     },
   },
   PRO: {
@@ -128,6 +150,13 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowFullRoiFunnel: true,
       allowAutoPublish: true,
     },
+    viral: {
+      maxKeywords: 15,
+      maxBenchmarkAccounts: 15,
+      sweepCadence: 'DAILY_1',
+      allowAutoMatrixSchedule: true,
+      trialManualPublishLimit: null,
+    },
   },
   ENTERPRISE: {
     code: 'ENTERPRISE',
@@ -155,12 +184,24 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowFullRoiFunnel: true,
       allowAutoPublish: true,
     },
+    viral: {
+      maxKeywords: 50,
+      maxBenchmarkAccounts: 50,
+      sweepCadence: 'DAILY_2',
+      allowAutoMatrixSchedule: true,
+      trialManualPublishLimit: null,
+    },
   },
 };
 
 /** 读取指定套餐的 GEO 权益规格（SSOT） */
 export function getGeoPlanEntitlements(planCode: PlanCode): GeoPlanEntitlements {
   return PLAN_CATALOG[planCode].geo;
+}
+
+/** 读取指定套餐的追爆内容工厂权益规格（SSOT） */
+export function getViralPlanEntitlements(planCode: PlanCode): ViralPlanEntitlements {
+  return PLAN_CATALOG[planCode].viral;
 }
 
 /** 按周期计算实付价格（月付 100%、季付 9 折、年付 8 折） */

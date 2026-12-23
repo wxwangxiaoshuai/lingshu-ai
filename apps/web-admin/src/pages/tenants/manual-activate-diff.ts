@@ -34,5 +34,24 @@ export function buildCustomEntitlementsOverrideDiff(
     }
   }
 
+  if (form.viral) {
+    const viralDiff: Record<string, unknown> = {};
+    const baseViral = baseline.viral ?? {};
+    for (const k of [
+      'maxKeywords',
+      'maxBenchmarkAccounts',
+      'sweepCadence',
+      'allowAutoMatrixSchedule',
+      'trialManualPublishLimit',
+    ] as const) {
+      if (form.viral[k] !== undefined && form.viral[k] !== baseViral[k]) {
+        viralDiff[k] = form.viral[k];
+      }
+    }
+    if (Object.keys(viralDiff).length > 0) {
+      diff.viral = viralDiff;
+    }
+  }
+
   return Object.keys(diff).length > 0 ? (diff as CustomEntitlementsOverride) : undefined;
 }

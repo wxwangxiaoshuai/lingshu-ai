@@ -12,6 +12,10 @@ import { xiaohongshuNoteDriver } from './xiaohongshu-note.driver.js';
 import { douyinImageTextDriver } from './douyin-imagetext.driver.js';
 import { xiaohongshuBackfillUrlDriver } from './xiaohongshu-backfill-url.driver.js';
 import { douyinBackfillUrlDriver } from './douyin-backfill-url.driver.js';
+import { douyinVideoDriver } from './douyin-video.driver.js';
+import { wechatChannelsVideoDriver } from './wechat-channels-video.driver.js';
+import { viralBenchmarkSweepDriver } from './viral-benchmark-sweep.driver.js';
+import { viralMetricsCollectDriver } from './viral-metrics-collect.driver.js';
 
 /** 标准化 DesktopActionDriver 注册表（供 GEO / 矩阵发布零侵入扩展） */
 export class DesktopDriverRegistry {
@@ -45,5 +49,9 @@ export function createDefaultDriverRegistry(): DesktopDriverRegistry {
     .register(xiaohongshuNoteDriver)
     .register(douyinImageTextDriver)
     .register(xiaohongshuBackfillUrlDriver)
-    .register(douyinBackfillUrlDriver);
+    .register(douyinBackfillUrlDriver)
+    .register(douyinVideoDriver)
+    .register(wechatChannelsVideoDriver)
+    .register(viralBenchmarkSweepDriver)
+    .register(viralMetricsCollectDriver);
 }

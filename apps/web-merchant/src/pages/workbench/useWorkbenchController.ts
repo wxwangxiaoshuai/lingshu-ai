@@ -32,6 +32,7 @@ import {
 import { toast, type LiquidDirectApiMeta, type WorkbenchConnectionStatus } from '@lingshu/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { viralApi } from '../../api/viral';
 import { merchantLeadApi } from '../crm/lead-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
 import { geoApi } from '../../api/geo-api';
@@ -1373,6 +1374,45 @@ export function useWorkbenchController(opts: {
           toast.success('已重新生成 3:4 干货信息卡');
           if (actionSessionId) void refreshSessionDetail(actionSessionId);
           return res.data;
+        },
+        // Feature 931：工作台 A2UI 追爆发布状态卡 DIRECT_API 接线（P0-7）
+        'viral.retry_publish': async (payload: Record<string, unknown>) => {
+          const publishItemId = String(payload.publishItemId ?? '');
+          const res = await viralApi.retryPublishItem(publishItemId);
+          toast.success('已重新发起追爆发布任务');
+          if (actionSessionId) void refreshSessionDetail(actionSessionId);
+          return res;
+        },
+        'viral.reconcile_publish': async (payload: Record<string, unknown>) => {
+          const publishItemId = String(payload.publishItemId ?? '');
+          const conclusion =
+            payload.conclusion === 'CONFIRMED_PUBLISHED' ||
+            payload.conclusion === 'CONFIRMED_UNSUBMITTED' ||
+            payload.conclusion === 'STILL_UNKNOWN'
+              ? payload.conclusion
+              : 'STILL_UNKNOWN';
+          const res = await viralApi.reconcilePublishItem(publishItemId, {
+            action: 'MANUAL_CONFIRM',
+            conclusion,
+            evidenceRef:
+              payload.evidenceRef && typeof payload.evidenceRef === 'object'
+                ? (payload.evidenceRef as Record<string, string>)
+                : undefined,
+          });
+          if (conclusion === 'STILL_UNKNOWN') {
+            toast.info('当前任务仍处于防重发保护态，请前往追爆中心核对平台作品并提交核实凭证');
+          } else {
+            toast.success('已完成人工核实登记');
+          }
+          if (actionSessionId) void refreshSessionDetail(actionSessionId);
+          return res;
+        },
+        'viral.refresh_metrics': async (payload: Record<string, unknown>) => {
+          const publishItemId = String(payload.publishItemId ?? '');
+          const res = await viralApi.refreshWorkMetrics(publishItemId);
+          toast.success('已触发互动数据刷新');
+          if (actionSessionId) void refreshSessionDetail(actionSessionId);
+          return res;
         },
       }) as const,
     [triggerAsset,currentStoreId, actionSessionId, refreshConnectors, refreshSessionDetail],

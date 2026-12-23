@@ -153,3 +153,15 @@ export const filePins = pgTable('file_pins', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 素材单作品绝对贡献明细（931 CHG-06 同事务幂等 UPSERT） */
+export const assetWorkContributions = pgTable('asset_work_contributions', {
+  id: text('id').primaryKey(),
+  tenantId: text('tenant_id').notNull(),
+  assetId: text('asset_id').notNull(),
+  sourceType: text('source_type').notNull(),
+  sourceObjectId: text('source_object_id').notNull(),
+  impressions: bigint('impressions', { mode: 'number' }).notNull().default(0),
+  leads: bigint('leads', { mode: 'number' }).notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

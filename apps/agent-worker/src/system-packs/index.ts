@@ -44,6 +44,7 @@ import { createSysRoutineCardBuilders, createSysRoutinePack } from './sys-routin
 import { createSysLeadCardBuilders, createSysLeadPack } from './sys-lead.pack.js';
 import {geoBuilders} from './geo-approvals.js';
 import { createSysGeoPack, type SysGeoPackDeps } from './sys-geo.pack.js';
+import { createSysViralPack, type SysViralPackDeps } from './sys-viral.pack.js';
 import { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 import { createSysStoreTeamPack } from './sys-store-team.pack.js';
 import { createOpenWebPack } from './open-web.pack.js';
@@ -86,6 +87,7 @@ export interface AssembleSystemPacksDeps {
   readonly desktopStatusPort?: DesktopStatusQueryPort;
   readonly assetVersion?:Parameters<typeof createAssetDistribution>[0]['version'];
   readonly geoPackDeps?: SysGeoPackDeps;
+  readonly viralPackDeps?: SysViralPackDeps;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -143,6 +145,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       leadManagementService: deps.leadManagementService,
     }),
     createSysGeoPack(deps.geoPackDeps ?? {}),
+    createSysViralPack(deps.viralPackDeps ?? {}),
     ...(deps.webSearchProvider && deps.webFetchImpl
       ? [
           createOpenWebPack({
@@ -228,6 +231,7 @@ export { createSysAgentOpsPack, createSysAgentOpsCardBuilders } from './sys-agen
 export { createSysRoutinePack, createSysRoutineCardBuilders } from './sys-routine.pack.js';
 export { createSysLeadPack, createSysLeadCardBuilders, buildLeadHandoffSurfaceMessage } from './sys-lead.pack.js';
 export { createSysGeoPack, buildGeoDiagnosisCardSurface, type SysGeoPackDeps } from './sys-geo.pack.js';
+export { createSysViralPack, type SysViralPackDeps } from './sys-viral.pack.js';
 export { createSysCompliancePack, createSysComplianceCardBuilders } from './sys-compliance.pack.js';
 export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.pack.js';
 export { createOpenWebPack, buildWebSourcesSurfaceMessage } from './open-web.pack.js';

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BillingCycleSchema, PlanCodeSchema } from './enums.js';
 import { TenantIdSchema, RefundOrderIdSchema, SubscriptionRefundRecordIdSchema, OrderIdSchema } from './ids.js';
+import { ViralPlanEntitlementsSchema } from './viral.js';
 
 /**
  * 984 订阅生命周期、商业履约与权益中心共享契约（SSOT）
@@ -128,6 +129,7 @@ export const CustomEntitlementsOverrideSchema = z.object({
   enabledAgents: z.array(z.string().trim().min(1).max(64)).min(1).max(64).optional(),
   maxDesktopNodes: z.number().int().min(1).max(100_000).optional(),
   maxSocialAccounts: z.number().int().min(1).max(100_000).optional(),
+  viral: ViralPlanEntitlementsSchema.partial().optional(),
 });
 export type CustomEntitlementsOverride = z.infer<typeof CustomEntitlementsOverrideSchema>;
 

@@ -12,8 +12,10 @@ import {
 } from '@lingshu/db';
 import {
   isGeoDesktopActionCode,
+  isViralDesktopActionCode,
   RedisKeys,
   SignalKeys,
+  VIRAL_DESKTOP_TIMEOUTS_MS,
   type AgentLedgerEntryId,
   type AgentTurnId,
   type DesktopDeviceId,
@@ -56,6 +58,17 @@ export interface GeoDesktopSettledEnqueuePayload {
   readonly draftSaved?: boolean;
 }
 
+export interface ViralDesktopSettledEnqueuePayload {
+  readonly tenantId: TenantId;
+  readonly desktopExecutionId: string;
+  readonly publishItemId?: string;
+  readonly actionCode?: string;
+  readonly outcome: 'PUBLISHED' | 'PRE_SUBMIT_ABORTED' | 'PLATFORM_REJECTED' | 'TIMEOUT_OR_DISCONNECTED';
+  readonly publishedUrl?: string | null;
+  readonly platformWorkId?: string | null;
+  readonly evidenceFileIds?: readonly string[];
+}
+
 export interface WssHandlersDeps {
   readonly db: LingShuDb;
   readonly redis: DesktopRedisClient;
@@ -68,6 +81,8 @@ export interface WssHandlersDeps {
   ) => Promise<{ readonly accepted: boolean; readonly errorCode?: string; readonly errorMessage?: string }>;
   /** Feature 934：GEO 探针或寄生发布到达终态时幂等入队 geo.desktop-exec-settled */
   readonly enqueueGeoDesktopSettled?: (payload: GeoDesktopSettledEnqueuePayload) => Promise<void>;
+  /** Feature 931：追爆发布/回采到达终态时幂等入队 viral.desktop-exec-settled（R2-P1-3） */
+  readonly enqueueViralDesktopSettled?: (payload: ViralDesktopSettledEnqueuePayload) => Promise<void>;
   /** Feature 934：NEED_HUMAN 阶段实时签发 120s 二维码预签名 URL */
   readonly signVerifyMediaUrl?: (cosKey: string, ttlSec: number) => Promise<string | null>;
 }
@@ -152,8 +167,14 @@ export async function handleHandsProgress(
       ? payload.humanVerifyMedia
       : undefined;
   const committed = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+    // R2-P1-3：931 追爆动作码按 15m 人工接管 / 30m 视频上传写入截止时间，防止 935 sweeper 按 10m/15m 误杀
+    const currentExec = await desktopRepository.findLatestExecutionByLedgerId(tx, tenantId, payload.executionId);
+    const isViralAction = isViralDesktopActionCode(currentExec?.actionCode);
+    const effectiveHumanTimeoutMs = isViralAction ? VIRAL_DESKTOP_TIMEOUTS_MS.NEED_HUMAN : HUMAN_TIMEOUT_MS;
+    const effectiveRunningTimeoutMs = isViralAction ? VIRAL_DESKTOP_TIMEOUTS_MS.RUNNING_UPLOAD : RUNNING_TIMEOUT_MS;
+
     if (payload.stage === 'NEED_HUMAN') {
-      const humanDeadlineAt = new Date(now.getTime() + HUMAN_TIMEOUT_MS);
+      const humanDeadlineAt = new Date(now.getTime() + effectiveHumanTimeoutMs);
       const updated = await desktopRepository.markExecutionNeedHuman(
         tx,
         tenantId,
@@ -186,7 +207,7 @@ export async function handleHandsProgress(
     }
 
     // RUNNING：可能是从 NEED_HUMAN 恢复，也可能是常规阶段进度
-    const runningDeadlineAt = new Date(now.getTime() + RUNNING_TIMEOUT_MS);
+    const runningDeadlineAt = new Date(now.getTime() + effectiveRunningTimeoutMs);
     const resumed = await desktopRepository.markExecutionResumedFromHuman(
       tx,
       tenantId,
@@ -388,11 +409,38 @@ export async function handleHandsResult(
         }
       : null;
 
+    // R2-P1-3：931 追爆动作终态出口入队 viral.desktop-exec-settled
+    const viralSettledPayload: ViralDesktopSettledEnqueuePayload | null = isViralDesktopActionCode(exec.actionCode)
+      ? {
+          tenantId,
+          desktopExecutionId: payload.executionId,
+          publishItemId:
+            typeof exec.argsJson?.['publishItemId'] === 'string'
+              ? (exec.argsJson['publishItemId'] as string)
+              : undefined,
+          actionCode: exec.actionCode,
+          outcome:
+            parsedOut?.['status'] === 'PRE_SUBMIT_ABORTED'
+              ? 'PRE_SUBMIT_ABORTED'
+              : terminalStatus === 'COMPLETED'
+                ? 'PUBLISHED'
+                : payload.errorCode === 'PLATFORM_REJECTED'
+                  ? 'PLATFORM_REJECTED'
+                  : 'TIMEOUT_OR_DISCONNECTED',
+          publishedUrl:
+            typeof parsedOut?.['publishedUrl'] === 'string' ? (parsedOut['publishedUrl'] as string) : null,
+          platformWorkId:
+            typeof parsedOut?.['platformWorkId'] === 'string' ? (parsedOut['platformWorkId'] as string) : null,
+          evidenceFileIds: firstVerifiedFileId ? [firstVerifiedFileId] : [],
+        }
+      : null;
+
     return {
       wakeTurnId: sig.shouldPublishWake ? sig.turnId : null,
       committed,
       shouldPullNext: true,
       geoSettledPayload,
+      viralSettledPayload,
     };
   });
 
@@ -403,6 +451,15 @@ export async function handleHandsResult(
       deps.logger.warn(
         { err, tenantId, executionId: payload.executionId },
         '935 终态出口入队 geo.desktop-exec-settled 失败',
+      );
+    });
+  }
+
+  if (txResult.viralSettledPayload && deps.enqueueViralDesktopSettled) {
+    await deps.enqueueViralDesktopSettled(txResult.viralSettledPayload).catch((err) => {
+      deps.logger.warn(
+        { err, tenantId, executionId: payload.executionId },
+        '935 终态出口入队 viral.desktop-exec-settled 失败',
       );
     });
   }
@@ -436,17 +493,27 @@ export async function dispatchNextQueuedForDevice(
   deviceId: DesktopDeviceId,
 ): Promise<number> {
   const now = new Date();
-  const { promoted, wakes, cancelledGeoItems } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+  const { promoted, wakes, cancelledGeoItems, cancelledViralItems } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
     const device = await desktopRepository.findDeviceById(tx, tenantId, deviceId);
     if (!device || device.status !== 'ACTIVE' || device.paused) {
-      return { promoted: [], wakes: [] as AgentTurnId[], cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[] };
+      return {
+        promoted: [],
+        wakes: [] as AgentTurnId[],
+        cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[],
+        cancelledViralItems: [] as ViralDesktopSettledEnqueuePayload[],
+      };
     }
     const [queued, slots] = await Promise.all([
       desktopRepository.listUnexpiredQueuedForDevice(tx, tenantId, deviceId, now, 20),
       desktopRepository.listSlots(tx, tenantId, { deviceId }),
     ]);
     if (queued.length === 0) {
-      return { promoted: [], wakes: [] as AgentTurnId[], cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[] };
+      return {
+        promoted: [],
+        wakes: [] as AgentTurnId[],
+        cancelledGeoItems: [] as GeoDesktopSettledEnqueuePayload[],
+        cancelledViralItems: [] as ViralDesktopSettledEnqueuePayload[],
+      };
     }
 
     const readySlotIds = new Set(slots.filter((s) => s.health === 'READY').map((s) => s.id));
@@ -455,6 +522,7 @@ export async function dispatchNextQueuedForDevice(
     const seenSlots = new Set<string>();
     const wakeList: AgentTurnId[] = [];
     const cancelledGeo: GeoDesktopSettledEnqueuePayload[] = [];
+    const cancelledViral: ViralDesktopSettledEnqueuePayload[] = [];
 
     for (const item of queued) {
       // 复核目标门店仍 ACTIVE；冻结/删除则置 CANCELLED 并立即唤醒 962 Turn
@@ -495,6 +563,17 @@ export async function dispatchNextQueuedForDevice(
               terminalClass: 'CANCELLED',
             });
           }
+          if (cancelled && isViralDesktopActionCode(item.actionCode)) {
+            cancelledViral.push({
+              tenantId,
+              desktopExecutionId: item.ledgerEntryId ?? item.id,
+              publishItemId:
+                typeof item.argsJson?.['publishItemId'] === 'string'
+                  ? (item.argsJson['publishItemId'] as string)
+                  : undefined,
+              outcome: 'PRE_SUBMIT_ABORTED',
+            });
+          }
           continue;
         }
       }
@@ -514,11 +593,14 @@ export async function dispatchNextQueuedForDevice(
         promotedList.push(item);
       }
     }
-    return { promoted: promotedList, wakes: wakeList, cancelledGeoItems: cancelledGeo };
+    return { promoted: promotedList, wakes: wakeList, cancelledGeoItems: cancelledGeo, cancelledViralItems: cancelledViral };
   });
 
   if (cancelledGeoItems.length > 0 && deps.enqueueGeoDesktopSettled) {
     await Promise.allSettled(cancelledGeoItems.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+  }
+  if (cancelledViralItems.length > 0 && deps.enqueueViralDesktopSettled) {
+    await Promise.allSettled(cancelledViralItems.map((p) => deps.enqueueViralDesktopSettled!(p)));
   }
 
   if (wakes.length > 0) {
@@ -528,6 +610,10 @@ export async function dispatchNextQueuedForDevice(
   let dispatchedCount = 0;
   for (const item of promoted) {
     const ledgerId = item.ledgerEntryId ?? item.id;
+    // R2-P1-3：931 追爆动作离线补跑同样放宽至 30 分钟
+    const itemRunningTimeoutMs = isViralDesktopActionCode(item.actionCode)
+      ? VIRAL_DESKTOP_TIMEOUTS_MS.RUNNING_UPLOAD
+      : RUNNING_TIMEOUT_MS;
     try {
       const ack = await deps.dispatchToLocalDevice(tenantId, deviceId, {
         executionId: ledgerId,
@@ -541,7 +627,7 @@ export async function dispatchNextQueuedForDevice(
           actionCode: item.actionCode,
           taskTitle: item.taskTitle,
         },
-        timeoutMs: RUNNING_TIMEOUT_MS,
+        timeoutMs: itemRunningTimeoutMs,
       });
       if (ack.accepted) {
         const ackNow = new Date();
@@ -550,7 +636,7 @@ export async function dispatchNextQueuedForDevice(
             tx,
             tenantId,
             ledgerId,
-            new Date(ackNow.getTime() + RUNNING_TIMEOUT_MS),
+            new Date(ackNow.getTime() + itemRunningTimeoutMs),
             ackNow,
           );
           if (item.ledgerEntryId) {
@@ -558,7 +644,7 @@ export async function dispatchNextQueuedForDevice(
               tx,
               tenantId,
               item.ledgerEntryId as AgentLedgerEntryId,
-              new Date(ackNow.getTime() + RUNNING_TIMEOUT_MS + LEDGER_BUFFER_MS),
+              new Date(ackNow.getTime() + itemRunningTimeoutMs + LEDGER_BUFFER_MS),
               { clearDesktopOfflineQueued: true, now: ackNow },
             );
           }

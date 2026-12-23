@@ -27,6 +27,7 @@ export const ROUTINE_TYPES = [
   'BUSINESS_BRIEF',
   'CUSTOM_ROUTINE',
   'GEO_PERIODIC_PROBE',
+  'VIRAL_BENCHMARK_SWEEP',
   'CREDIT_LOW_ALERT',
   'APPROVAL_EXPIRY_ALERT',
   'DESKTOP_OFFLINE_ALERT',
@@ -112,7 +113,10 @@ export const PROACTIVE_ROUTINE_LIMITS = {
 
 /** 根据场景类型推导大类 */
 export function getRoutineKindByType(type: RoutineType): RoutineKind {
-  return type === 'BUSINESS_BRIEF' || type === 'CUSTOM_ROUTINE' || type === 'GEO_PERIODIC_PROBE'
+  return type === 'BUSINESS_BRIEF'
+    || type === 'CUSTOM_ROUTINE'
+    || type === 'GEO_PERIODIC_PROBE'
+    || type === 'VIRAL_BENCHMARK_SWEEP'
     ? 'SCHEDULED'
     : 'THRESHOLD';
 }

@@ -108,6 +108,21 @@ export type GeoSyndicateContentId = Brand<string, 'GeoSyndicateContentId'>;
 export type GeoSyndicateBatchId = Brand<string, 'GeoSyndicateBatchId'>;
 export type GeoPoiAuditId = Brand<string, 'GeoPoiAuditId'>;
 export type GeoSourceAuthorityGraphId = Brand<string, 'GeoSourceAuthorityGraphId'>;
+export type ViralMonitorId = Brand<string, 'ViralMonitorId'>;
+export type ViralRadarItemId = Brand<string, 'ViralRadarItemId'>;
+export type ViralGeneId = Brand<string, 'ViralGeneId'>;
+export type ViralTaskId = Brand<string, 'ViralTaskId'>;
+export type ViralDraftId = Brand<string, 'ViralDraftId'>;
+export type ViralApprovalId = Brand<string, 'ViralApprovalId'>;
+export type ViralAudioTrackId = Brand<string, 'ViralAudioTrackId'>;
+export type ViralRenderJobId = Brand<string, 'ViralRenderJobId'>;
+export type ViralPublishItemId = Brand<string, 'ViralPublishItemId'>;
+export type ViralAssetReservationId = Brand<string, 'ViralAssetReservationId'>;
+export type ViralTrialPublishLedgerId = Brand<string, 'ViralTrialPublishLedgerId'>;
+export type ViralMetricsSnapshotId = Brand<string, 'ViralMetricsSnapshotId'>;
+export type ViralMetricsSyncBaselineId = Brand<string, 'ViralMetricsSyncBaselineId'>;
+export type ViralReconcileAuditId = Brand<string, 'ViralReconcileAuditId'>;
+export type ViralWorkId = Brand<string, 'ViralWorkId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -234,6 +249,21 @@ export const GeoSyndicateContentIdSchema = brandedIdSchema<GeoSyndicateContentId
 export const GeoSyndicateBatchIdSchema = brandedIdSchema<GeoSyndicateBatchId>('gbatch', 'GEO 一稿多态批次 ID');
 export const GeoPoiAuditIdSchema = brandedIdSchema<GeoPoiAuditId>('gpia', 'GEO POI 核查 ID');
 export const GeoSourceAuthorityGraphIdSchema = brandedIdSchema<GeoSourceAuthorityGraphId>('gsag', 'GEO 信源图谱 ID');
+export const ViralMonitorIdSchema = brandedIdSchema<ViralMonitorId>('vmon', '追爆监控配置 ID');
+export const ViralRadarItemIdSchema = brandedIdSchema<ViralRadarItemId>('vrad', '爆款雷达条目 ID');
+export const ViralGeneIdSchema = brandedIdSchema<ViralGeneId>('vgen', '爆款基因 ID');
+export const ViralTaskIdSchema = brandedIdSchema<ViralTaskId>('vtsk', '追爆任务 ID');
+export const ViralDraftIdSchema = brandedIdSchema<ViralDraftId>('vdft', '追爆草稿 ID');
+export const ViralApprovalIdSchema = brandedIdSchema<ViralApprovalId>('vapp', '追爆审批单 ID');
+export const ViralAudioTrackIdSchema = brandedIdSchema<ViralAudioTrackId>('vaud', '追爆音轨缓存 ID');
+export const ViralRenderJobIdSchema = brandedIdSchema<ViralRenderJobId>('vrnd', '追爆视频渲染任务 ID');
+export const ViralPublishItemIdSchema = brandedIdSchema<ViralPublishItemId>('vpub', '追爆发布明细 ID');
+export const ViralAssetReservationIdSchema = brandedIdSchema<ViralAssetReservationId>('vres', '追爆素材占位 ID');
+export const ViralTrialPublishLedgerIdSchema = brandedIdSchema<ViralTrialPublishLedgerId>('vtpl', '体验版发布预占流水 ID');
+export const ViralMetricsSnapshotIdSchema = brandedIdSchema<ViralMetricsSnapshotId>('vmts', '追爆互动快照 ID');
+export const ViralMetricsSyncBaselineIdSchema = brandedIdSchema<ViralMetricsSyncBaselineId>('vmsb', '追爆指标冲正基线 ID');
+export const ViralReconcileAuditIdSchema = brandedIdSchema<ViralReconcileAuditId>('vrec', '追爆核实审计 ID');
+export const ViralWorkIdSchema = brandedIdSchema<ViralWorkId>('vwrk', '追爆归因作品 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -358,4 +388,19 @@ export const IdFactory = {
   geoSyndicateBatch: () => createPrefixedId<GeoSyndicateBatchId>('gbatch'),
   geoPoiAudit: () => createPrefixedId<GeoPoiAuditId>('gpia'),
   geoSourceAuthorityGraph: () => createPrefixedId<GeoSourceAuthorityGraphId>('gsag'),
+  viralMonitor: () => createPrefixedId<ViralMonitorId>('vmon'),
+  viralRadarItem: () => createPrefixedId<ViralRadarItemId>('vrad'),
+  viralGene: () => createPrefixedId<ViralGeneId>('vgen'),
+  viralTask: () => createPrefixedId<ViralTaskId>('vtsk'),
+  viralDraft: () => createPrefixedId<ViralDraftId>('vdft'),
+  viralApproval: () => createPrefixedId<ViralApprovalId>('vapp'),
+  viralAudioTrack: () => createPrefixedId<ViralAudioTrackId>('vaud'),
+  viralRenderJob: () => createPrefixedId<ViralRenderJobId>('vrnd'),
+  viralPublishItem: () => createPrefixedId<ViralPublishItemId>('vpub'),
+  viralAssetReservation: () => createPrefixedId<ViralAssetReservationId>('vres'),
+  viralTrialPublishLedger: () => createPrefixedId<ViralTrialPublishLedgerId>('vtpl'),
+  viralMetricsSnapshot: () => createPrefixedId<ViralMetricsSnapshotId>('vmts'),
+  viralMetricsSyncBaseline: () => createPrefixedId<ViralMetricsSyncBaselineId>('vmsb'),
+  viralReconcileAudit: () => createPrefixedId<ViralReconcileAuditId>('vrec'),
+  viralWork: () => createPrefixedId<ViralWorkId>('vwrk'),
 } as const;

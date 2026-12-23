@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>931 一键追爆内容工厂 — 静态高保真原型（V4 明亮科技蓝）</title>
+<link rel="stylesheet" href="../../../_ui/base.css" />
+<style>
+  /* V4 灵动版 + 明亮科技蓝局部覆盖（零紫色，严格遵循 docs/design/lingshu-design-v4.html） */
+  :root {
+    --signal: #0085ff;
+    --brand: #0073eb;
+    --brand-action: #0065ce;
+    --brand-subtle: #e8f3ff;
+    --accent: #00d6b9;
+    --ai-grad: linear-gradient(135deg, #0085ff 0%, #00d6b9 100%);
+  }
+  body { padding-bottom: 72px; }
+  .shell { display: grid; grid-template-columns: 224px 1fr; min-height: calc(100vh - 52px); }
+  .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .brand-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px 14px; font-weight: 600; font-size: 15px; }
+  .brand-dot { width: 24px; height: 24px; border-radius: 7px; background: var(--ai-grad); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .nav-group { font-size: 11px; color: var(--subtle); padding: 10px 10px 4px; }
+  .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 7px; color: var(--muted); cursor: pointer; text-decoration: none; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; font-family: inherit; }
+  .nav-item:hover { background: var(--surface-hover); color: var(--content); }
+  .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+
+  .main { padding: 20px 24px; max-width: 1320px; width: 100%; }
+  .canvas-wrap { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 20px 24px; box-shadow: var(--shadow-1); }
+
+  .top-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); }
+  .head-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  .tabs { display: inline-flex; gap: 4px; background: var(--surface-subtle); padding: 3px; border-radius: 8px; }
+  .tab-btn { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; font-size: 13px; color: var(--muted); cursor: pointer; font-family: inherit; }
+  .tab-btn.active { background: var(--surface); color: var(--content); font-weight: 600; box-shadow: 0 1px 2px rgba(10,42,110,.06); }
+
+  /* 单层聚焦环（严格无双层 outline） */
+  .input:focus, .select-ctrl:focus, textarea.input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 133, 255, 0.14); }
+  .select-ctrl { height: 36px; padding: 0 10px; border: 1px solid var(--control-outline); border-radius: 6px; background: var(--surface); font: inherit; font-size: 13px; color: var(--content); }
+
+  /* 手动追爆弹窗 */
+  .feed-bar { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+  .feed-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .feed-input { flex: 1; min-width: 260px; }
+  .mode-chips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .chip { height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--outline); background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; font-family: inherit; }
+  .chip.active { border-color: var(--brand); background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+
+  .quota-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--outline); border-radius: 8px; font-size: 12px; color: var(--muted); background: var(--surface); }
+  .banner { margin-top: 14px; }
+  .banner.danger { background: var(--danger-bg); color: var(--danger); }
+
+  /* 爆款雷达 & 基因库卡片流 */
+  .card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+  .viral-card { border: 1px solid var(--outline); border-radius: 10px; background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; transition: border-color .15s; }
+  .viral-card:hover { border-color: var(--brand); }
+  .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .card-title { font-size: 14px; font-weight: 600; line-height: 20px; }
+  .meta-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .hook-box { padding: 8px 10px; border-radius: 6px; background: var(--workspace); border: 1px solid var(--hairline); font-size: 12px; color: var(--content); }
+  .card-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+  /* 指标胶囊（白底细边，严禁整块灰底） */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+  .kpi-card { background: var(--surface); border: 1px solid var(--outline); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+  .kpi-val { font-size: 22px; font-weight: 700; color: var(--content); }
+  .kpi-sub { font-size: 12px; color: var(--muted); }
+
+  /* 表格表头白底 */
+  .table-wrap { margin-top: 16px; overflow-x: auto; border: 1px solid var(--hairline); border-radius: 10px; }
+  table th { background: var(--surface); font-weight: 600; color: var(--muted); }
+  .sticky-act { position: sticky; right: 0; background: var(--surface); text-align: right; white-space: nowrap; }
+  tr.row:hover .sticky-act { background: var(--surface-hover); }
+
+  /* 居中大弹窗 Modal（严禁 Drawer，固定视口+内部细滚动） */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(31,35,41,.38); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+  .modal { background: var(--surface); border-radius: 16px; width: 100%; max-width: 1020px; height: 84vh; display: flex; flex-direction: column; box-shadow: var(--shadow-3); overflow: hidden; }
+  .modal.md { max-width: 660px; height: auto; max-height: 82vh; }
+  .modal-head { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .modal-body { padding: 18px 20px; overflow: auto; flex: 1; }
+  .modal-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+  /* 零时间轴分镜卡片流布局 */
+  .studio-grid { display: grid; grid-template-columns: 300px 1fr; gap: 20px; align-items: start; }
+  .phone-stage { border: 1px solid var(--outline); border-radius: 14px; background: #0f172a; color: #fff; aspect-ratio: 9 / 16; max-height: 440px; width: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: 14px; position: relative; overflow: hidden; }
+  .phone-bg { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,115,235,.22) 0%, rgba(15,23,42,.88) 100%); pointer-events: none; }
+  .phone-top, .phone-sub, .phone-bottom { position: relative; z-index: 1; }
+  .phone-sub { text-align: center; padding: 6px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 1.45; }
+  .phone-sub.stroke { text-shadow: 0 1px 3px rgba(0,0,0,.9); color: #fff; }
+  .phone-sub.warm { background: rgba(15,23,42,.72); color: #fde047; }
+  .phone-sub.capsule { background: rgba(255,255,255,.94); color: #1f2329; }
+
+  .pack-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .story-list { display: flex; flex-direction: column; gap: 10px; }
+  .story-card { border: 1px solid var(--outline); border-radius: 10px; padding: 12px 14px; background: var(--surface); display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: start; }
+  .story-thumb { width: 88px; height: 112px; border-radius: 8px; border: 1px solid var(--outline); background: #eef4fb; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: var(--brand-action); text-align: center; padding: 6px; }
+  .hl-danger { background: var(--danger-bg); color: var(--danger); padding: 0 4px; border-radius: 3px; font-weight: 600; }
+
+  /* 工作台 A2UI 联动流 */
+  .chat-flow { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .user-bubble { align-self: flex-end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; font-size: 14px; }
+  .a2ui-card { background: var(--surface); border: 1px solid var(--outline); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .a2ui-footer { padding-top: 10px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .pub-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: 8px; font-size: 13px; }
+
+  .empty-state { padding: 56px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .sub-id { font-size: 11px; color: var(--subtle); display: block; }
+
+  @media (max-width: 1120px) {
+    .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 820px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .card-grid, .studio-grid { grid-template-columns: 1fr; }
+  }
+  [hidden] { display:none !important }
+  .pub-row { flex-wrap:wrap }
+  .review { margin-bottom:12px; display:grid; gap:8px }
+  .review summary { cursor:pointer; color:var(--signal); font-size:13px }
+  .review p { font-size:13px; line-height:1.7; margin:6px 0 }
+  .modal-foot { flex-wrap:wrap }
+  .notice { position:fixed; bottom:72px; left:50%; transform:translateX(-50%); z-index:9999; padding:12px 18px; border-radius:10px; background:var(--surface); border:1px solid var(--outline); box-shadow:0 6px 24px #14274320 }
+</style>
+<link rel="stylesheet" href="../../../../docs/design/fonts/harmonyos-sans-sc.css">
+<link rel="stylesheet" href="workspace.css">
+</head>
+<body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo1" viewBox="0 0 48 48">
+  <g><defs><linearGradient id="_colorR_1_-plane0" x2="25%" y2="100%"><stop stop-color="#38bdf8"></stop><stop offset="1" stop-color="#53e5ff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane1" x2="25%" y2="100%"><stop stop-color="#249bff"></stop><stop offset="1" stop-color="#1a66ff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane2" x2="25%" y2="100%"><stop stop-color="#1a66ff"></stop><stop offset="1" stop-color="#249bff"></stop></linearGradient>
+  <linearGradient id="_colorR_1_-plane3" x2="25%" y2="100%"><stop stop-color="#003dbd"></stop><stop offset="1" stop-color="#1a66ff"></stop></linearGradient>
+  </defs><path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#_colorR_1_-plane0)"></path><path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#_colorR_1_-plane1)"></path><path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#_colorR_1_-plane2)"></path><path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#_colorR_1_-plane3)"></path><path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#fff" stroke-width="0.8" style="filter:drop-shadow(0 0 2px #00cfff) drop-shadow(0 0 4px #1a66ff80)"></path></g></symbol></svg>
+<div class="notice" id="notice" role="status" hidden></div>
+<div class="shell">
+  <!-- 商家端侧栏 -->
+  <aside class="sidebar" aria-label="主导航">
+    <div class="brand-row"><svg width="32" height="32"><use href="#logo1"/></svg>灵枢 AI</div>
+    <div class="nav-group">工作台</div>
+    <button class="nav-item" id="nav-workbench" onclick="setScene('a2ui')"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg>AI 总管家</button>
+    <button class="nav-item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>审批中心</button>
+    <button class="nav-item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 22H4a2 2 0 0 1-2-2V6"></path><path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"></path><circle cx="12" cy="8" r="2"></circle><rect width="16" height="16" x="6" y="2" rx="2"></rect></svg>素材库</button>
+    <button class="nav-item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg>知识库</button>
+    <div class="nav-group">获客增长</div>
+    <button class="nav-item active" id="nav-viral" onclick="setScene(mode)"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"></path><path d="M4 6h.01"></path><path d="M2.29 9.62A10 10 0 1 0 21.31 8.35"></path><path d="M16.24 7.76A6 6 0 1 0 8.23 16.67"></path><path d="M12 18h.01"></path><path d="M17.99 11.66A6 6 0 0 1 15.77 16.67"></path><circle cx="12" cy="12" r="2"></circle><path d="m13.41 10.59 5.66-5.66"></path></svg>追爆中心</button>
+    <button class="nav-item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" x2="18" y1="20" y2="10"></line><line x1="12" x2="12" y1="20" y2="4"></line><line x1="6" x2="6" y1="20" y2="14"></line></svg>GEO 获客</button>
+    <button class="nav-item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><path d="M16 3.128a4 4 0 0 1 0 7.744"></path><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><circle cx="9" cy="7" r="4"></circle></svg>线索池</button>
+    <div class="nav-group">管理</div>
+    <button class="nav-item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line></svg>桌面执行端</button>
+    <button class="nav-item"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9"></path><path d="M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg>组织与订阅</button>
+    <div class="profile"><b>王</b><div>王店长<small>静安寺旗舰店</small></div></div></aside>
+
+  <main class="main">
+    <!-- 主视角 1：追爆中心 (/viral) -->
+    <section class="canvas-wrap" id="view-viral">
+      <div class="top-head">
+        <div class="head-left">
+          <h1 class="h1">追爆中心</h1>
+          
+        </div>
+        <div class="head-right">
+          <select class="select-ctrl" id="store-select" aria-label="选择门店">
+            <option>全部门店（连锁总览）</option>
+            <option>静安寺旗舰店</option>
+            <option>陆家嘴体验店</option>
+          </select>
+          <div class="quota-pill" id="quota-pill">
+            <span>监控配额</span>
+            <strong class="mono" id="quota-text">4/5 词 · 3/5 号</strong>
+          </div>
+          <button class="btn" id="btn-monitor-cfg" onclick="openMonitorModal()"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"></line><line x1="10" x2="3" y1="4" y2="4"></line><line x1="21" x2="12" y1="12" y2="12"></line><line x1="8" x2="3" y1="12" y2="12"></line><line x1="21" x2="16" y1="20" y2="20"></line><line x1="12" x2="3" y1="20" y2="20"></line><line x1="14" x2="14" y1="2" y2="6"></line><line x1="8" x2="8" y1="10" y2="14"></line><line x1="16" x2="16" y1="18" y2="22"></line></svg>监控配置</button>
+          <button class="btn primary" id="open-feed" aria-haspopup="dialog" aria-controls="feed-dialog"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg>发起追爆</button>
+        </div>
+      </div>
+
+      <!-- 动态状态横幅（余额不足 / TRIAL 限额 / 链接受限 / 素材空库等） -->
+      <div class="banner warn" id="state-banner" hidden>
+        <span id="state-banner-text"></span>
+        <button class="btn" id="state-banner-action" onclick="dismissBanner()">知道了</button>
+      </div>
+
+<div class="tabs" role="tablist" aria-label="追爆模块切换">
+            <button class="tab-btn active" data-tab="radar" onclick="switchTab('radar')">爆款雷达</button>
+            <button class="tab-btn" data-tab="tasks" onclick="switchTab('tasks')">追爆任务</button>
+            <button class="tab-btn" data-tab="genes" onclick="switchTab('genes')">爆款基因库</button>
+            <button class="tab-btn" data-tab="roi" onclick="switchTab('roi')">效果与 ROI</button>
+          </div>
+      <!-- Tab 1：爆款雷达 -->
+      <div id="panel-radar">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap;gap:8px;">
+          <span class="label"><strong class="section-name">今日推荐</strong><span class="live">巡检中</span> 发现内容不消耗积分</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select class="select-ctrl" aria-label="按来源筛选">
+              <option>全部来源</option>
+              <option>行业关键词（云端）</option>
+              <option>精准对标账号（桌面端）</option>
+            </select>
+            <button class="btn" id="btn-radar-refresh" onclick="toastHint('已触发雷达刷新，下次手动刷新冷却 30 分钟')"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>刷新雷达</button>
+          </div>
+        </div>
+        <div class="card-grid" id="radar-grid">
+          <article class="viral-card" data-origin="2">
+ <button class="cover photo p0" aria-label="查看拆解 · 399 元的护理，为什么老客愿意再来？" onclick="inspectWork(0)"><span>抖音</span><small><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>00:30</small></button>
+ <div class="evidence"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 7h6v6"></path><path d="m22 7-8.5 8.5-5-5L2 17"></path></svg>互动达均值 2.4 倍<span>18.6 万播放</span></div>
+ <div class="card-title">399 元的护理，为什么老客愿意再来？</div>
+ <div class="meta-row">对标号 · 沪上轻医美严选</div>
+ <div class="insight"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg><span>先报价格，再用门店实拍解释体验。可用本店 4 段素材剪成 30 秒短片。</span></div>
+ <div class="card-foot"><span>短视频</span><div><button class="btn ghost" onclick="ignoreWork(this)">忽略</button>
+ <button class="btn primary" onclick="startWork(0,'video')">一键追爆</button></div></div></article><article class="viral-card" data-origin="1">
+ <button class="cover photo p1" aria-label="查看拆解 · 下班后的一小时，藏在静安的放松小店" onclick="inspectWork(1)"><span>小红书</span><small><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></svg>6 张</small></button>
+ <div class="evidence"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 7h6v6"></path><path d="m22 7-8.5 8.5-5-5L2 17"></path></svg>近 7 天上榜<span>4,180 赞藏</span></div>
+ <div class="card-title">下班后的一小时，藏在静安的放松小店</div>
+ <div class="meta-row">行业词 · 静安护理探店</div>
+ <div class="insight"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg><span>从下班场景切入，用环境、服务和价目表串起一篇探店笔记。</span></div>
+ <div class="card-foot"><span>图文笔记</span><div><button class="btn ghost" onclick="ignoreWork(this)">忽略</button>
+ <button class="btn primary" onclick="startWork(1,'image')">一键追爆</button></div></div></article><article class="viral-card" data-origin="2">
+ <button class="cover photo p2" aria-label="查看拆解 · 店主说，为什么我们坚持明码标价？" onclick="inspectWork(2)"><span>视频号</span><small><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>00:48</small></button>
+ <div class="evidence"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 7h6v6"></path><path d="m22 7-8.5 8.5-5-5L2 17"></path></svg>互动达均值 2.1 倍<span>1,920 转发</span></div>
+ <div class="card-title">店主说，为什么我们坚持明码标价？</div>
+ <div class="meta-row">对标号 · 陈总聊实体</div>
+ <div class="insight"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M5 18H3"></path></svg><span>让店主回答顾客最关心的问题。用一个真实故事讲清服务承诺。</span></div>
+ <div class="card-foot"><span>口播脚本</span><div><button class="btn ghost" onclick="ignoreWork(this)">忽略</button>
+ <button class="btn primary" onclick="startWork(2,'script')">一键追爆</button></div></div></article>
+        </div>
+
+        <!-- 空态（仅在空态场景显示） -->
+        <div class="empty-state" id="radar-empty" hidden>
+          <div class="h2">尚未配置行业关键词与对标账号</div>
+          <p class="muted" style="margin:0;">配置后系统将按套餐频次自动巡检同行高潜爆款，发现列表 0 积分包干。</p>
+          <button class="btn primary" onclick="openMonitorModal()">配置行业对标</button>
+        </div>
+      </div>
+
+      <!-- Tab 2：追爆任务 -->
+      <div id="panel-tasks" hidden><div class="section-line"><strong>最近任务</strong><select aria-label="筛选任务" class="select-ctrl" id="taskFilter"><option>全部状态</option><option>待微调</option><option>需桌面验证</option><option>待核实</option></select></div>
+        <div class="review" id="conflict" hidden>
+          <div class="pub-row"><span>静安官方主号 · 包间实拍已被「冬季护理」排期占用，本次未排期</span>
+          <button class="btn" onclick="this.parentElement.hidden=true;toastHint('已取消未发布排期，素材可重新选择')">取消原排期</button></div>
+          <div class="pub-row">视频上传超时 · 尚未确认是否发出，核实前保留素材和发布次数</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>追爆任务</th>
+                <th class="col-store">归属门店</th>
+                <th>形态与目标平台</th>
+                <th>合规态</th>
+                <th>当前状态</th>
+                <th class="sticky-act">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row" onclick="openStoryboardModal()">
+                <td>
+                  <strong>静安冬季护理体验·价格反差追爆</strong>
+                  <span class="sub-id">来源：对标号「沪上轻医美严选」 · 30秒竖屏成片</span>
+                </td>
+                <td class="col-store">静安寺旗舰店</td>
+                <td>轻量短视频 · 抖音 / 视频号 / 小红书</td>
+                <td><span class="pill ok">合规通过</span></td>
+                <td><span class="pill info">待微调发布</span></td>
+                <td class="sticky-act"><button class="btn primary" onclick="event.stopPropagation();openStoryboardModal()">微调并发布</button></td>
+              </tr>
+              <tr class="row" id="row-need-human">
+                <td>
+                  <strong>周末到店实拍·6图探店种草笔记</strong>
+                  <span class="sub-id">来源：行业词「静安护理探店」 · 图文笔记</span>
+                </td>
+                <td class="col-store">静安寺旗舰店</td>
+                <td>图文笔记 · 小红书 / 抖音图文</td>
+                <td><span class="pill ok">合规通过</span></td>
+                <td><span class="pill warn" id="task-nh-status">需桌面验证</span></td>
+                <td class="sticky-act"><button class="btn" onclick="toastHint('平台触发安全验证，请在桌面端浏览器完成验证后点击「继续发布」')">继续发布</button></td>
+              </tr>
+              <tr class="row" id="row-reconcile">
+                <td>
+                  <strong>创始人明码标价承诺·口播包装片</strong>
+                  <span class="sub-id">来源：手动投喂链接 · 真人原片包装</span>
+                </td>
+                <td class="col-store">陆家嘴体验店</td>
+                <td>轻量短视频 · 微信视频号</td>
+                <td><span class="pill warn">1 处建议优化</span></td>
+                <td><span class="pill bad" id="task-rec-status">待核实防重发</span></td>
+                <td class="sticky-act"><button class="btn" onclick="toastHint('正在查询视频号创作者中心作品列表核实，严禁盲目重发…')">核实发布状态</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3：爆款基因库 -->
+      <div id="panel-genes" hidden><div class="section-line"><strong>我的创作结构</strong><span class="label">根据已发布作品的线索表现沉淀</span></div>
+        <div class="card-grid">
+          <article class="viral-card">
+            <div class="card-top">
+              <div class="card-title">价格反差 + 门店实景三步拆解结构</div>
+              <span class="pill ok">全品牌共享</span>
+            </div>
+            <div class="meta-row">
+              <span>钩子：反常识提问</span>
+              <span>适用：轻量短视频</span>
+            </div>
+            <div class="hook-box">历史复用 <strong class="mono">8</strong> 次 · 平均带来 <strong class="mono">14.5</strong> 条线索 · 最高单条成交 <strong class="mono">6</strong> 单</div>
+            <div class="card-foot">
+              <span class="label">最近复用：3 天前</span>
+              <button class="btn primary" onclick="openStoryboardModal()">复用此基因创作</button>
+            </div>
+          </article>
+          <article class="viral-card">
+            <div class="card-top">
+              <div class="card-title">老板真诚揭秘 + 明码标价信任背书</div>
+              <span class="pill ok">全品牌共享</span>
+            </div>
+            <div class="meta-row">
+              <span>钩子：痛点直击</span>
+              <span>适用：真人原片 / 口播</span>
+            </div>
+            <div class="hook-box">历史复用 <strong class="mono">5</strong> 次 · 平均带来 <strong class="mono">11.2</strong> 条线索 · 收藏率 <strong class="mono">6.8%</strong></div>
+            <div class="card-foot">
+              <span class="label">最近复用：5 天前</span>
+              <button class="btn primary" onclick="openStoryboardModal()">复用此基因创作</button>
+            </div>
+          </article>
+          <article class="viral-card">
+            <div class="card-top">
+              <div class="card-title">同城人群精准点名 + 6 图对比清单</div>
+              <span class="pill info">静安寺旗舰店</span>
+            </div>
+            <div class="meta-row">
+              <span>钩子：地域人群召唤</span>
+              <span>适用：小红书/抖音图文</span>
+            </div>
+            <div class="hook-box">历史复用 <strong class="mono">4</strong> 次 · 平均带来 <strong class="mono">9.0</strong> 条线索 · 评论咨询率 <strong class="mono">4.2%</strong></div>
+            <div class="card-foot">
+              <span class="label">最近复用：1 周前</span>
+              <button class="btn primary" onclick="openStoryboardModal('image')">复用此基因创作</button>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <!-- Tab 4：效果与 ROI -->
+      <div id="panel-roi" hidden><div class="section-line"><strong>近 30 天 · 作品表现</strong><button class="btn" onclick="report()">查看作品趋势</button></div>
+        <details class="review"><summary>统计口径</summary>
+          <p>每条作品取最新累计值。综合互动率按赞、藏、评总和除以视频播放与图文曝光总和计算，缺数或分母为零的作品不参与。</p>
+          <div class="pub-row"><strong>静安店 · 冬季护理</strong><span class="mono">24 小时 61,800 → 72 小时 94,200 → 7 天 待采集</span><span class="pill info">新增 32,400 播放</span></div>
+          <p>作品暗号「静安冬季01」 · 发布后 30 天内同店线索按成交前最后一次有效触达去重，高意向为 A 级。投入成本尚不完整，暂不计算回报倍数。</p>
+        </details>
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="label">近 30 天追爆发布</span>
+            <span class="kpi-val mono">24</span>
+            <span class="kpi-sub">抖音短视频 9 · 视频号 7 · 小红书 8</span>
+          </div>
+          <div class="kpi-card">
+            <span class="label">累计曝光 / 播放</span>
+            <span class="kpi-val mono">418,620</span>
+            <span class="kpi-sub">桌面端 24h / 72h / 7d 自动回采</span>
+          </div>
+          <div class="kpi-card">
+            <span class="label">累计互动（赞藏评）</span>
+            <span class="kpi-val mono">15,290</span>
+            <span class="kpi-sub">综合互动率 <span class="mono">3.65%</span></span>
+          </div>
+          <div class="kpi-card">
+            <span class="label">归因线索 / 成交</span>
+            <span class="kpi-val mono">136 / 29</span>
+            <span class="kpi-sub">高意向（A 级） <span class="mono">58</span> · 成交额 <span class="mono">¥68,400</span></span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>已发布作品</th>
+                <th>平台与发布账号</th>
+                <th>曝光 / 互动（桌面回采）</th>
+                <th>归因线索 / 成交</th>
+                <th>回采状态</th>
+                <th class="sticky-act">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row">
+                <td><strong>静安店冬季护理为什么复购高？</strong><span class="sub-id">素材贡献已回流 · 绑定 4 项实拍素材</span></td>
+                <td>抖音短视频 · 静安官方主号</td>
+                <td class="mono">94,200 播 · 3,120 互动</td>
+                <td class="mono">38 线索 · 9 成交</td>
+                <td><span class="pill ok">72h 已回采</span></td>
+                <td class="sticky-act"><button class="btn" onclick="toastHint('数据刚刷新过，为保护账号安全请 85 分钟后再试')">刷新数据</button></td>
+              </tr>
+              <tr class="row">
+                <td><strong>老板亲述：明码标价不推销承诺</strong><span class="sub-id">已沉淀至爆款基因库</span></td>
+                <td>微信视频号 · 品牌创始人号</td>
+                <td class="mono">62,400 播 · 2,410 互动</td>
+                <td class="mono">29 线索 · 7 成交</td>
+                <td><span class="pill info">离线恢复 · 仅补采 72h</span></td>
+                <td class="sticky-act"><button class="btn" onclick="toastHint('已派发桌面端立即回采，完成后自动更新')">刷新数据</button></td>
+              </tr>
+              <tr class="row">
+                <td><strong>陆家嘴午休 40 分钟快速放松指南</strong><span class="sub-id">作品已被平台下架，保留历史快照</span></td>
+                <td>小红书 · 陆家嘴店小助手</td>
+                <td class="mono">12,800 曝 · 410 互动</td>
+                <td class="mono">6 线索 · 1 成交</td>
+                <td><span class="pill mute">不可见（已停采）</span></td>
+                <td class="sticky-act"><button class="btn" disabled>已停采</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主视角 2：AI 总管家对话流 A2UI 联动 -->
+    <section class="canvas-wrap" id="view-a2ui" hidden>
+      <div class="top-head">
+        <div class="head-left">
+          <h1 class="h1">AI 经营总管家</h1>
+          <span class="pill info">静安店 · 内容创作</span>
+        </div>
+        <button class="btn" onclick="setScene(mode)">返回追爆中心</button>
+      </div>
+      <div class="chat-flow" style="margin-top:18px;">
+        <div class="user-bubble">帮我拆一下这条同行爆款，用静安店的实拍图和碎毛片做一条 30 秒抖音短视频和一篇小红书笔记。</div>
+
+        <!-- A2UI 1: viral_deconstruct_card -->
+        <div class="a2ui-card">
+          <div class="card-top">
+            <div>
+              <div class="h2">爆款基因拆解完成</div>
+              <div class="label">来源：抖音同行视频「399 元护理套餐为什么老客复购率翻倍」 · 预估适配度 94%</div>
+            </div>
+            <span class="pill ok">拆解完成</span>
+          </div>
+          <div class="hook-box">
+            <strong>前 3 秒钩子：</strong>价格反差提问 + 门店实景开门镜头<br />
+            <strong>叙事结构：</strong>痛点提问(3s) → 环境实拍打破顾虑(8s) → 明码标价服务细节(12s) → 评论区暗号领券(7s)
+          </div>
+          <div class="a2ui-footer">
+            <button class="btn" onclick="setScene(mode)">在追爆中心查看</button>
+            <button class="btn primary" onclick="toastHint('按此基因生成本品牌多平台内容')">按此基因生成本品牌内容</button>
+          </div>
+        </div>
+
+        <!-- A2UI 2: viral_draft_card -->
+        <div class="a2ui-card" id="draft-card">
+          <div class="card-top">
+            <div>
+              <div class="h2">追爆成稿与轻量短视频已就绪</div>
+              <div class="label">已融合静安寺旗舰店画像 + 4 项未冷却实拍素材</div>
+            </div>
+            <span class="pill ok">合规通过</span>
+          </div>
+          <div class="meta-row">
+            <span>抖音短视频：30s 竖屏 9:16（碎毛片混剪 + 轻快节奏 背景音乐）</span>
+            <span>小红书：6 图实拍笔记（差异化文案 + 暗号钩子）</span>
+          </div>
+          <div class="a2ui-footer">
+            <button class="btn" onclick="openStoryboardModal()">微调分镜与预览</button>
+            <div style="display:flex;gap:8px;">
+              <button class="btn" id="reject" onclick="rejectDraft()">退回修改</button>
+              <button class="btn primary" id="approve" onclick="handlePublishClick()">审批并派发矩阵发布</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- A2UI 3: viral_publish_card -->
+        <div class="a2ui-card">
+          <div class="card-top">
+            <div>
+              <div class="h2">多平台矩阵发布进度</div>
+              <div class="label">错峰派发中 · 完成后自动写入素材 7 天冷却并开启 24h/72h/7d 数据回采</div>
+            </div>
+            <span class="pill info"><span id="matrix">待核实 · 已发 1 / 失败 1 / 待核实 1</span></span>
+          </div>
+          <div class="pub-row">
+            <span><strong>抖音短视频</strong> · 静安官方主号</span>
+            <span><span class="pill ok">已发布</span> <button class="btn ghost" onclick="toastHint('已复制作品留证链接')">查看回链</button></span>
+          </div>
+          <div class="pub-row">
+            <span><strong>微信视频号</strong> · 品牌创始人号</span>
+            <span><span class="pill warn">验证超时 · 确认未发</span> <button class="btn" onclick="recover(this,'retry')">仅重试此条</button></span>
+          </div>
+          <div class="pub-row">
+            <span><strong>小红书图文</strong> · 静安店小助手</span>
+            <span><span class="pill bad">回执中断 · 待核实</span> <button class="btn" onclick="recover(this,'verify')">核实状态</button></span>
+          </div>
+          <div class="a2ui-footer">
+            <span class="label">本地临时视频文件已于上传结束后自动销毁</span>
+            <button class="btn" onclick="setScene(mode);switchTab('roi')">查看效果与 ROI</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 居中大弹窗 1：零时间轴分镜卡片流微调与发布（Modal size="xl"，严禁 Drawer） -->
+<div class="modal-backdrop" id="modal-storyboard" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sb-title">
+    <div class="modal-head">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <h2 class="h2" id="sb-title">静安冬季护理 · 创作预览</h2>
+        <div class="tabs">
+          <button class="tab-btn active" id="m-tab-video" onclick="switchModalFormat('video')">短视频</button>
+          <button class="tab-btn" id="m-tab-script" onclick="switchModalFormat('script')">口播脚本</button>
+          <button class="tab-btn" id="m-tab-image" onclick="switchModalFormat('image')">图文笔记</button>
+        </div>
+      </div>
+      <button class="btn" onclick="closeModal('modal-storyboard')">关闭</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="banner" id="modal-cold-banner" hidden style="margin:0 0 14px;">
+        <span>当前门店素材库暂无实拍素材，图文与脚本已正常生成；合成短视频建议先上传 3 张实拍图，或启用 AI 补图</span>
+        <button class="btn" onclick="toastHint('请选择本店实拍照片或视频上传')">去素材库上传</button>
+      </div>
+
+      <section id="modal-script-view" class="review" hidden>
+        <div class="pub-row"><strong>真人口播 · 静安店冬季护理</strong><span class="pill info">独立脚本 · 无需合成视频</span></div>
+        <label for="speech" class="label">按段拍摄，保存后可直接复制到提词器</label>
+        <textarea id="speech" class="input" style="min-height:210px">开场｜下班只剩一小时，想做护理又怕被推销？
+
+实拍｜跟我看静安店的价目表和独立包间，护理前先确认每一步。
+
+收尾｜想看晚间档期，欢迎留言。</textarea>
+        <div class="pub-row"><span id="script-state" role="status">已保存 · 不消耗积分</span><button class="btn" onclick="copySpeech()">复制脚本</button></div>
+      </section>
+      <div id="no-media" class="empty-state" hidden><strong>待补充素材</strong><p>可先编辑口播脚本，补齐素材后再制作。</p><button class="btn" onclick="switchModalFormat('script')">查看口播脚本</button></div>
+      <div id="diff" class="review" hidden><strong>版本变化 · 请核对后再确认</strong><div id="changes" class="label"></div></div>
+      <!-- 短视频分镜卡片流视图 -->
+      <div class="studio-grid" id="modal-video-view">
+        <div>
+          <div class="phone-stage">
+            <div class="phone-bg"></div>
+            <div class="phone-top" style="display:flex;justify-content:space-between;font-size:11px;">
+              <span>9:16 竖屏 · 自动混剪</span>
+              <span class="mono">00:30</span>
+            </div>
+            <div class="phone-sub stroke" id="preview-sub">“为什么静安这家店，399 的护理老客复购率能翻倍？”</div>
+            <div class="phone-bottom" style="display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:.88;">
+              <span>背景音乐：<span id="preview-bgm">轻快节奏</span></span>
+              <span>已添加专属暗号</span>
+            </div>
+          </div>
+
+          <div class="pack-bar">
+            <select class="select-ctrl" aria-label="配音音色">
+              <option>温暖女声</option>
+              <option>沉稳男声</option>
+              <option>活力种草</option>
+            </select>
+            <select class="select-ctrl" id="bgm-select" aria-label="免版权背景音乐" onchange="updatePreviewStyle()">
+              <option value="轻快节奏">轻快节奏</option>
+              <option value="温暖治愈">温暖治愈</option>
+              <option value="干货专业">干货专业</option>
+              <option value="门店热络">门店热络</option>
+              <option value="清新种草">清新种草</option>
+              <option value="关闭音乐">关闭音乐</option>
+            </select>
+            <select class="select-ctrl" id="sub-select" aria-label="字幕样式" onchange="updatePreviewStyle()">
+              <option value="stroke">白字黑边</option>
+              <option value="warm">暖黄重点</option>
+              <option value="capsule">白底胶囊</option>
+            </select>
+          </div>
+          <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+            <button class="btn" style="width:100%;" onclick="renderPreview()">重新合成预览</button>
+            <button class="btn" id="cancel-preview" hidden onclick="generation++;this.hidden=true;summary.textContent='合成已取消，请重新合成后发布'">取消合成</button>
+            <span class="label">仅换素材、调字幕或换音乐不重跑配音，不重复扣除配音积分</span>
+          </div>
+        </div>
+
+        <div class="story-list">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13px;">分镜脚本 · 4 段 / 30 秒</strong>
+            <span class="pill ok">4 段本店实拍</span>
+          </div>
+
+          <div class="story-card">
+            <div class="story-thumb">
+              <strong>分镜 1</strong>
+              <span class="mono">0-3s 钩子</span>
+              <span>门头开镜.mp4</span>
+              <button class="btn ghost" style="height:22px;padding:0 6px;font-size:11px;" onclick="toastHint('已打开合规实拍素材选择器（自动屏蔽违规与冷却素材）')">换素材</button>
+            </div>
+            <div class="field">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="label">开场钩子口播词</span>
+                <label class="label"><input type="checkbox" /> 启用前 3 秒 AI 开场</label>
+              </div>
+              <textarea class="input" style="height:64px;">为什么静安这家店，399 的冬季护理老客复购率能翻倍？今天带你看真实服务细节。</textarea>
+            </div>
+          </div>
+
+          <div class="story-card">
+            <div class="story-thumb">
+              <strong>分镜 2</strong>
+              <span class="mono">3-11s 痛点</span>
+              <span>接待区实拍.jpg</span>
+              <button class="btn ghost" style="height:22px;padding:0 6px;font-size:11px;" onclick="toastHint('已切换为「静安店独立包间实拍.jpg」，未改口播免重扣配音分')">换素材</button>
+            </div>
+            <div class="field">
+              <span class="label">痛点拆解口播词</span>
+              <textarea class="input" style="height:64px;">很多人怕进店被隐形消费，我们在门口直接公示全部项目价目表，全程零推销。</textarea>
+              <span class="label">合规检查：<span class="pill ok">通过</span> · 已将 <span class="hl-danger">全网第一</span> 替换为「口碑前列」</span>
+            </div>
+          </div>
+
+          <div class="story-card">
+            <div class="story-thumb">
+              <strong>分镜 3</strong>
+              <span class="mono">11-23s 实景</span>
+              <span>护理操作.mp4</span>
+              <button class="btn ghost" style="height:22px;padding:0 6px;font-size:11px;" onclick="toastHint('已打开合规实拍素材选择器')">换素材</button>
+            </div>
+            <div class="field">
+              <span class="label">产品/服务实景口播词</span>
+              <textarea class="input" style="height:64px;">单人单间独立新风，仪器探头当面拆封核验，60 分钟实打实做足每一道步骤。</textarea>
+            </div>
+          </div>
+
+          <div class="story-card">
+            <div class="story-thumb">
+              <strong>分镜 4</strong>
+              <span class="mono">23-30s 转化</span>
+              <span>价目锚点.jpg</span>
+              <button class="btn ghost" style="height:22px;padding:0 6px;font-size:11px;" onclick="toastHint('已打开合规实拍素材选择器')">换素材</button>
+            </div>
+            <div class="field">
+              <span class="label">行动号召口播词（已嵌入归因暗号）</span>
+              <textarea class="input" style="height:64px;">想体验的上海姐妹，评论区扣「静安冬季01」，我把门店预约名额直接发你。</textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 图文笔记视图 -->
+      <div id="modal-image-view" hidden style="display:grid;grid-template-columns:1fr 1.2fr;gap:20px;">
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">
+          <div class="story-thumb" style="width:100%;height:120px;"><strong>图 1 封面</strong><span>门头实景（未冷却）</span></div>
+          <div class="story-thumb" style="width:100%;height:120px;"><strong>图 2 环境</strong><span>独立包间（未冷却）</span></div>
+          <div class="story-thumb" style="width:100%;height:120px;"><strong>图 3 细节</strong><span>仪器当面拆封</span></div>
+          <div class="story-thumb" style="width:100%;height:120px;"><strong>图 4 背书</strong><span>明码标价清单</span></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <label class="field">跨平台文案对照
+            <select class="select-ctrl" id="compare" onchange="compareCopy()">
+              <option value="unique">探店实录 · 开场和主体均已调整</option>
+              <option value="same">示例 · 仅更换平台和标签</option>
+              <option value="opening">示例 · 仅调整开场</option>
+            </select>
+            <span id="comparison" role="status" class="label">抖音以价格提问，小红书从下班体验切入并补充环境细节。</span>
+          </label>
+          <div class="field">
+            <span class="label">小红书差异化标题</span>
+            <input class="input" value="上海静安下班放松实录｜明码标价零推销的宝藏护理店" />
+          </div>
+          <div class="field">
+            <span class="label">正文内容</span>
+            <textarea class="input" style="height:132px;">最近被朋友按头安利了静安寺这家护理店，最戳我的是进门就摆着透明价目表，完全没有推销压力。单人单间很安静，60 分钟做完脸蛋透亮一整个度。想约同款档期在评论区留「静安冬季02」～</textarea>
+          </div>
+          <div class="field">
+            <span class="label">归因钩子与话题标签</span>
+            <input class="input" value="#上海探店 #静安寺护理 #打工人下班放松 · 线索暗号：静安冬季02" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <span class="label" id="modal-compliance-summary" aria-live="polite">合规总览：<span class="pill ok">通过</span> · 目标账号：静安官方主号（抖音）、品牌创始人号（视频号）</span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="schedule" onclick="planTime()">立即发布</button>
+        <button class="btn" onclick="saveDraft()">保存修改</button>
+        <button class="btn primary" id="btn-modal-publish" onclick="handlePublishClick()">确认矩阵发布</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 预览 2：行业对标监控配置（Modal，严禁 Drawer） -->
+<div class="modal-backdrop" id="modal-monitor" hidden>
+  <div class="modal md" role="dialog" aria-modal="true" aria-labelledby="mon-title">
+    <div class="modal-head">
+      <h2 class="h2" id="mon-title">行业对标监控配置</h2>
+      <button class="btn" onclick="closeModal('modal-monitor')">关闭</button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:16px;">
+      <div class="banner" style="margin:0;">
+        <span id="normal-plan">当前套餐：<strong>轻量获客组</strong> · 上限 <strong class="mono">5 词 / 5 号</strong> · 每日 1 次自动巡检（不消耗积分）</span>
+      </div>
+      <span id="trial-plan" class="label" hidden>体验版 · 2 词 / 2 号 · 每周 2 次巡检，已达上限</span>
+      <label class="field">对标账号高潜灵敏度
+        <select class="select-ctrl" onchange="document.getElementById('threshold').textContent=this.value">
+          <option value="1.5">宽松</option><option value="2" selected>标准</option><option value="3">严格</option>
+        </select>
+        <span class="label">赞藏评达到账号此前 7 天均值的 <strong id="threshold">2</strong> 倍。少于 5 条或均值为零时仅供参考，下次巡检生效。行业词单独参考近 7 天公开热榜或两家独立来源。</span>
+      </label>
+      <div class="field">
+        <span class="label">行业关键词（云端自动巡检 · 已配 <span id="word-count">4/5</span>）</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0;">
+          <span class="pill info">静安护理探店 ×</span>
+          <span class="pill info">冬季补水实测 ×</span>
+          <span class="pill info">门店零推销体验 ×</span>
+          <span class="pill info">上海下班放松 ×</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <input class="input" placeholder="输入新的行业关键词，如：抗初老门店实拍" />
+          <button class="btn">添加</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label">精准对标账号（桌面端空闲低频巡检 · 已配 <span id="account-count">3/5</span>）</span>
+        <div class="pub-row"><span>抖音 · 沪上轻医美严选</span><span class="pill ok">巡检中</span></div>
+        <div class="pub-row"><span>视频号 · 陈总聊实体</span><span class="pill ok">巡检中</span></div>
+        <div class="pub-row"><span>小红书 · 魔都探店笔记</span><span id="last-account" class="pill warn">超配已暂停</span></div>
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <input class="input" placeholder="粘贴同行抖音/小红书/视频号主页链接" />
+          <button class="btn">添加对标号</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="label">离线桌面端将自动顺延补采，不额外扣分</span>
+      <button class="btn primary" onclick="saveMonitor()">保存配置</button>
+    </div>
+  </div>
+</div>
+
+<!-- 底部状态切换栏（与业务 UI 隔离，仅用于静态评审） -->
+<div class="proto-bar" role="region" aria-label="原型状态切换">
+  <span><strong>原型预览</strong></span>
+
+  <button aria-pressed="true" data-scene="default" onclick="setScene('default')">多店</button>
+  <button aria-pressed="false" data-scene="single" onclick="setScene('single')">单店</button>
+  <button aria-pressed="false" data-scene="operator" onclick="setScene('operator')">运营</button>
+  <button aria-pressed="false" data-scene="trial" onclick="setScene('trial')">体验用尽</button>
+  <button aria-pressed="false" data-scene="zero" onclick="setScene('zero')">零余额</button>
+  <button aria-pressed="false" data-scene="cold" onclick="setScene('cold')">空素材库</button>
+  <button aria-pressed="false" data-scene="abnormal" onclick="setScene('abnormal')">桌面异常</button>
+  <button aria-pressed="false" data-scene="empty" onclick="setScene('empty')">空态</button>
+  <button aria-pressed="false" data-scene="a2ui" onclick="setScene('a2ui')">总管家对话</button>
+
+  <button onclick="openStoryboardModal()">分镜</button>
+  <button onclick="openMonitorModal()">监控</button><button onclick="desktop()">执行端</button><button onclick="adminPanel()">管理端</button>
+</div>
+
+<script>
+  const byId = id => document.getElementById(id);
+  let mode = 'default', dirty = false, timer, retried = false, verified = false;
+  const editor = byId('modal-storyboard');
+  const summary = byId('modal-compliance-summary');
+  const original = summary.innerHTML;
+  let format = 'video', decision = '', ready = true, revised = false, generation = 0;
+  const draft = byId('draft-card');
+  const controls = [...editor.querySelectorAll('textarea:not(#speech),input,select')];
+  const initial = controls.map(el => el.value);
+  const kpis = byId('panel-roi').querySelector('.kpi-grid');
+  const script = byId('speech');
+  let savedSpeech = script.value;
+  async function copySpeech() {
+    try {
+      await navigator.clipboard.writeText(script.value);
+      toastHint('已复制口播脚本');
+    } catch {
+      script.select();
+      toastHint('已选中脚本，请使用复制快捷键');
+    }
+  }
+  function syncDecision() {
+    const operator = mode === 'operator', empty = mode === 'cold';
+    const limit = mode === 'trial';
+    const block = decision || (limit ? '本期发布次数已用完' : empty ? '待补充素材' : '');
+    const approve = byId('approve'), publish = byId('btn-modal-publish');
+    const reason = block || (dirty ? '请保存复检' : !ready ? '待重新合成' : '');
+    approve.disabled = publish.disabled = Boolean(reason);
+    approve.textContent = reason || (operator ? '提交审批' : revised ? '查看新版并确认' : '审批并派发矩阵发布');
+    publish.textContent = block || (operator ? '提交审批' : revised ? '确认新版并发布' : '确认矩阵发布');
+    publish.hidden = format === 'script';
+    byId('schedule').hidden = publish.hidden || empty || limit || operator || Boolean(decision);
+    if (decision && !dirty) summary.textContent = decision;
+    if (!decision && !dirty && !ready) summary.textContent = '请等待当前版本合成完成，或重新合成预览';
+    byId('reject').hidden = operator || Boolean(block) || dirty || revised;
+    draft.querySelector('.h2').textContent = reason || (revised ? '新版本待确认' : '追爆成稿与轻量短视频已就绪');
+    draft.querySelector('.label').hidden = empty || dirty || revised;
+    draft.querySelector('.meta-row').hidden = empty;
+    draft.querySelector('.pill').hidden = Boolean(reason);
+    byId('diff').hidden = !revised || dirty || format === 'script';
+  }
+  function rejectDraft() {
+    if (mode === 'operator' || decision || dirty || revised) return;
+    decision = '已退回 · 请补充门店实拍说明';
+    syncDecision();
+    toastHint(decision);
+  }
+  function renderPreview() {
+    if (decision || mode === 'cold' || mode === 'zero') return toastHint('当前状态不可重新合成');
+    if (dirty) return toastHint('请先保存复检');
+    const id = ++generation;
+    byId('cancel-preview').hidden = false;
+    ready = false;
+    syncDecision();
+    summary.textContent = '正在合成当前版本…';
+    setTimeout(() => {
+      if (generation !== id) return;
+      byId('cancel-preview').hidden = true;
+      ready = true;
+      summary.textContent = '新版成片已就绪 · 请核对差异后确认';
+      syncDecision();
+    }, 650);
+  }
+  function markChanged(event) {
+    if (event?.target === script) {
+      byId('script-state').textContent = '脚本尚未保存';
+      return;
+    }
+    generation++;
+    if (format === 'video' && event?.target !== byId('schedule')) ready = false;
+    byId('cancel-preview').hidden = true;
+    revised = true;
+    dirty = true;
+    syncDecision();
+    summary.textContent = '内容已变更，原审批失效。请保存复检后重新确认或送审。';
+  }
+  editor.addEventListener('input', markChanged);
+  function compareCopy() {
+    const ok = byId('compare').value === 'unique';
+    byId('comparison').textContent = ok ? '开场和主体均已调整，请保存复检。' : '与抖音口播过于相似，请调整至少两处再送审。';
+  }
+  function saveDraft() {
+    if (format === 'script') {
+      savedSpeech = script.value;
+      byId('script-state').textContent = '脚本已保存 · 不消耗积分';
+      return;
+    }
+    if (byId('compare').value !== 'unique') {
+      summary.textContent = '图文与口播过于相似，请调整开场、主体或引导中的两项';
+      return;
+    }
+    if (controls.some(el => el.value.includes('全网第一'))) {
+      summary.textContent = '请先修改「全网第一」等不合规表述';
+      dirty = true;
+      return;
+    }
+    if (!dirty) return toastHint('当前版本没有新修改');
+    dirty = false;
+    if (revised) decision = '';
+    byId('changes').textContent = controls.flatMap((el,i) => el.value === initial[i] ? [] : [initial[i] + ' → ' + el.value]).join(' · ') || '分镜素材已调整';
+    summary.textContent = ready ? '复检通过 · 请核对新版' : '复检通过 · 请重新合成预览';
+    syncDecision();
+    toastHint('修改已保存，本次复检不扣积分');
+  }
+  function recover(btn, action) {
+    if (action === 'retry') retried = true;
+    else verified = true;
+    btn.parentElement.textContent = retried && action === 'retry' ? '重试成功 · 已发布' : '已核实账号及作品回链 · 未重发';
+    byId('matrix').textContent = verified ? (retried ? '全部已发布 · 3/3' : '部分成功 · 已发 2 / 失败 1') : '待核实 · 已发 2 / 待核实 1';
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const label = button.textContent.trim();
+    if (button.closest('.proto-bar') && !editor.hidden) closeModal('modal-storyboard');
+
+    let reason = '';
+    if (['zero','cold'].includes(mode) && /一键追爆|复用此基因创作|重新合成预览|按此基因生成/.test(label))
+      reason = '积分不足，请充值后再试。尚未开始处理。';
+    if (mode === 'operator' && /核实|继续发布|刷新数据|仅重试/.test(label))
+      reason = '请联系老板或店长操作桌面账号';
+    if (mode === 'trial' && /仅重试|确认矩阵发布|审批并派发/.test(label))
+      reason = '本期 3 次手动发布已用完，请升级套餐';
+    if (reason) { event.stopImmediatePropagation(); toastHint(reason); }
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !byId('detail').open) document.querySelectorAll('.modal-backdrop:not([hidden])').forEach(el => closeModal(el.id));
+  });
+  let currentRole = 'owner';
+
+  function switchTab(name) {
+    ['radar', 'tasks', 'genes', 'roi'].forEach(t => {
+      document.getElementById('panel-' + t).hidden = (t !== name);
+      const btn = document.querySelector(`.tab-btn[data-tab="${t}"]`);
+      if (btn) btn.classList.toggle('active', t === name);
+    });
+  }
+
+  function openStoryboardModal(fmt) {
+    document.getElementById('modal-storyboard').hidden = false;
+    editor.querySelector('.modal-body').scrollTop=0;
+    switchModalFormat(['image','script'].includes(fmt) ? fmt : 'video');
+  }
+
+  function openMonitorModal() {
+    if (mode === 'operator') return toastHint('请联系店长管理监控');
+    const trial = mode === 'trial';
+    byId('normal-plan').hidden = trial;
+    byId('trial-plan').hidden = !trial;
+    loadMonitor();
+    document.getElementById('modal-monitor').hidden = false;
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).hidden = true;
+  }
+
+  function switchModalFormat(fmt) {
+    format = fmt;
+    const empty = mode === 'cold';
+    for (const key of ['video','image','script']) {
+      byId('modal-' + key + '-view').hidden = key !== fmt || (empty && key !== 'script');
+      byId('m-tab-' + key).classList.toggle('active', key === fmt);
+    }
+    byId('no-media').hidden = !empty || fmt === 'script';
+    summary.hidden = fmt === 'script';
+    if (mode === 'operator' && !dirty && !revised && !decision) summary.textContent = '静安寺旗舰店 · 由本店店长或老板审批';
+    if (empty) summary.textContent = '素材不足，暂不能发布';
+    syncDecision();
+  }
+
+  function updatePreviewStyle() {
+    document.getElementById('preview-bgm').textContent = document.getElementById('bgm-select').value;
+    const sub = document.getElementById('preview-sub');
+    sub.className = 'phone-sub ' + document.getElementById('sub-select').value;
+  }
+
+  function handlePublishClick() {
+    if (mode === 'trial') return toastHint('体验次数已用完，请升级套餐');
+    if (dirty) return toastHint('请先保存修改并重新检查合规状态');
+    if (decision || !ready || mode === 'cold') return;
+    if (revised && editor.hidden) return openStoryboardModal();
+    if (!editor.hidden && format === 'script') return;
+    decision = currentRole === 'operator' ? '已提交审批' : '已安排发布';
+    syncDecision();
+    if (currentRole === 'operator') {
+      toastHint('已提交至老板/店长审批中心，审批通过后将自动派发桌面端发布');
+    } else {
+      toastHint('已安排桌面端错峰发布');
+    }
+    closeModal('modal-storyboard');
+  }
+
+  function dismissBanner() {
+    if (mode === 'abnormal') switchTab('tasks');
+    if (mode === 'trial') toastHint('请在套餐管理中升级后再发布');
+    if (mode === 'cold') toastHint('请在积分账户中充值后重试');
+    document.getElementById('state-banner').hidden = true;
+  }
+
+  function toastHint(msg) {
+    byId('notice').textContent = msg;
+    byId('notice').hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => byId('notice').hidden = true, 3200);
+  }
+
+  function setScene(scene) {
+    byId('notice').hidden = true;
+    if (scene !== 'a2ui' && scene !== mode) {
+      document.querySelector('.phone-bg').className='phone-bg';
+      byId('sb-title').textContent='静安冬季护理 · 创作预览';
+      document.querySelectorAll('.story-card .story-thumb').forEach((el,i)=>el.className='story-thumb p'+[4,1,0,2][i]);
+      generation++;
+      decision = '';
+      ready = true;
+      revised = dirty = false;
+      byId('schedule').textContent='立即发布';
+      controls.forEach((el,i) => el.value = initial[i]);
+      updatePreviewStyle();
+      compareCopy();
+      byId('cancel-preview').hidden = true;
+      script.value = savedSpeech;
+      closeModal('modal-storyboard');
+      closeModal('modal-monitor');
+    }
+    if (scene !== 'a2ui') mode = scene;
+    byId('store-select').selectedIndex=0;
+    byId('panel-roi').querySelector('details').hidden=false;
+    byId('panel-roi').querySelector('.section-line button').hidden=false;
+    byId('panel-genes').querySelector('article:last-child').hidden=false;
+    document.querySelector('.profile div').innerHTML=mode==='operator'?'王专员<small>静安寺旗舰店</small>':'王店长<small>静安寺旗舰店</small>';
+    byId('taskFilter').selectedIndex=0;byId('taskFilter').onchange({target:byId('taskFilter')});
+    byId('conflict').hidden = mode !== 'abnormal';
+    byId('btn-modal-publish').disabled = mode === 'trial';
+    byId('state-banner-action').textContent = '知道了';
+    if (scene !== 'a2ui' && !dirty && !revised) {
+      summary.innerHTML = original;
+    }
+    document.querySelectorAll('.proto-bar button[data-scene]').forEach(btn => {
+      btn.setAttribute('aria-pressed', btn.dataset.scene === scene ? 'true' : 'false');
+    });
+
+    const isA2ui = scene === 'a2ui';
+    document.getElementById('view-viral').hidden = isA2ui;
+    document.getElementById('view-a2ui').hidden = !isA2ui;
+    document.getElementById('nav-viral').classList.toggle('active', !isA2ui);
+    document.getElementById('nav-workbench').classList.toggle('active', isA2ui);
+    const first = document.querySelector('#panel-tasks tbody tr');
+    first.querySelector('.pill.info').textContent = mode === 'cold' ? '待补充素材' : '待微调发布';
+    first.querySelector('.sub-id').textContent = mode === 'cold' ? '已有口播脚本 · 还未合成视频' : '来源：对标号「沪上轻医美严选」 · 30秒竖屏成片';
+    first.querySelector('button').textContent = mode === 'cold' ? '查看脚本与素材' : '微调并发布';
+    document.querySelector('.film').hidden = mode === 'cold';
+    const scoped = mode === 'operator' || mode === 'single';
+    document.querySelectorAll('tbody tr').forEach(row => row.hidden = scoped && /陆家嘴|品牌创始人/.test(row.textContent));
+    kpis.hidden = scoped;
+    document.querySelectorAll('#view-a2ui .pub-row').forEach(row => row.hidden = scoped && row.textContent.includes('品牌创始人'));
+    draft.nextElementSibling.hidden = scoped;
+    document.querySelectorAll('button').forEach(btn => {
+      if (/^(继续发布|核实发布状态|刷新数据|仅重试此条|核实状态)$/.test(btn.textContent.trim())) btn.hidden = mode === 'operator';
+    });
+    syncDecision();
+    if (isA2ui) return;
+
+    // 重置基础可见性
+    currentRole = 'owner';
+    document.getElementById('store-select').hidden = false;
+    document.querySelectorAll('.col-store').forEach(el => el.hidden = false);
+    document.getElementById('btn-monitor-cfg').hidden = false;
+    syncDecision();
+    document.getElementById('quota-text').textContent = '4/5 词 · 3/5 号';
+    document.getElementById('radar-grid').hidden = false;
+    document.getElementById('radar-empty').hidden = true;
+    document.getElementById('modal-cold-banner').hidden = true;
+    const b = document.getElementById('state-banner');
+    b.hidden = true;
+    b.className = 'banner warn';
+
+    if (scene === 'single') {
+      document.getElementById('store-select').hidden = true;
+      document.querySelectorAll('.col-store').forEach(el => el.hidden = true);
+      switchTab('radar');
+    } else if (scene === 'operator') {
+      currentRole = 'operator';
+      byId('store-select').hidden = true;
+      summary.textContent = '静安寺旗舰店 · 仅提交本店内容给店长或老板审批';
+      document.getElementById('btn-monitor-cfg').hidden = true;
+      document.getElementById('btn-modal-publish').textContent = '提交审批';
+      b.className = 'banner';
+      document.getElementById('state-banner-text').textContent = '当前角色为门店执行专员：可投喂拆解与微调分镜，外发将自动提交老板/店长审批。';
+      b.hidden = false;
+      switchTab('tasks');
+    } else if (scene === 'trial') {
+      byId('btn-modal-publish').textContent = '本期发布次数已用完';
+      summary.textContent = '体验版仅支持手动单条发布 · 本期已用 3/3';
+      document.getElementById('quota-text').textContent = '2/2 词 · 2/2 号（体验版）';
+      document.getElementById('state-banner-text').textContent = '当前体验版 3 次手动发布体验已用完，升级轻量获客组即可解锁完整矩阵发布与自动排期';
+      document.getElementById('state-banner-action').textContent = '升级套餐';
+      b.hidden = false;
+      switchTab('radar');
+    } else if (scene === 'zero') {
+      byId('state-banner-text').textContent = '余额为零，已完成的合规成片仍可免费发布。';
+      b.hidden = false;
+      switchTab('tasks');
+    } else if (scene === 'cold') {
+      document.getElementById('modal-cold-banner').hidden = false;
+      b.className = 'banner danger';
+      document.getElementById('state-banner-text').textContent = '当前积分余额不足（预估需 120 积分），请充值后再发起操作 · 链接受限时可切截图/口播文兜底';
+      document.getElementById('state-banner-action').textContent = '去充值';
+      b.hidden = false;
+      switchTab('radar');
+    } else if (scene === 'abnormal') {
+      document.getElementById('state-banner-text').textContent = '存在 1 条任务需桌面端完成安全验证、1 条任务回执中断待核实防重发，请及时处理。';
+      document.getElementById('state-banner-action').textContent = '查看任务';
+      b.hidden = false;
+      switchTab('tasks');
+    } else if (scene === 'empty') {
+      document.getElementById('radar-grid').hidden = true;
+      document.getElementById('radar-empty').hidden = false;
+      document.getElementById('quota-text').textContent = '0/5 词 · 0/5 号';
+      switchTab('radar');
+    } else {
+      switchTab('radar');
+    }
+  }
+</script>
+<dialog id="feed-dialog" aria-labelledby="feed-title">
+  <header><h2 id="feed-title">发起追爆</h2><button id="close-feed" aria-label="关闭发起追爆"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg></button></header>
+      <div class="feed-bar" id="feed-bar">
+        <div class="feed-row">
+          <div class="mode-chips" role="group" aria-label="参考内容类型">
+            <button class="chip active" id="chip-link" aria-pressed="true"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>链接</button>
+            <button class="chip" id="chip-img" aria-pressed="false"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg>图文 / 口播</button>
+          </div>
+          <span class="label" id="feed-hint">支持抖音 / 小红书 / 视频号 / 头条分享链接</span>
+        </div>
+        <div class="feed-row" id="feed-body">
+          <input class="input feed-input" name="referenceLink" inputmode="url" spellcheck="false" autocomplete="off" id="feed-input" aria-describedby="feed-hint" type="text" placeholder="粘贴一条分享链接，帮你拆解亮点，生成适合本店的内容…" />
+          <div id="mixed" hidden>
+            <div class="media-field">
+              <div class="field-head"><strong>参考图片</strong><span id="media-count" role="status">0 / 6</span></div>
+              <input type="file" id="feed-files" multiple hidden accept="image/png,image/jpeg,image/webp" aria-label="选择参考图片">
+              <div id="media-grid">
+                <button id="add-media" aria-label="添加参考图片" aria-describedby="file-note">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="16" height="16" rx="3"/><circle cx="8" cy="9" r="1.4"/><path d="m3 17 5-5 3 3 2-2M18 12v8m-4-4h8" /></svg>
+                  <span><b>选择图片</b> 或拖到这里</span>
+                  <small>也可以直接粘贴截图</small>
+                </button>
+              </div>
+            </div>
+            <div class="text-field">
+              <div class="field-head"><label for="feed-copy">图文正文或口播稿</label><button class="expand-copy" aria-expanded="false" aria-controls="feed-copy">展开编辑</button></div>
+              <div class="writing">
+                <textarea id="feed-copy" name="referenceCopy" rows="5" placeholder="粘贴整篇笔记、口播稿，或补充图片里的关键信息…" aria-describedby="copy-size"></textarea>
+                <span id="copy-size">0 / 5,000</span>
+              </div>
+            </div>
+          </div>
+          <span id="file-note" hidden>JPG、PNG、WebP · 每张不超过 10 MB</span>
+
+          <div id="feed-error" role="alert" hidden></div>
+        </div>
+      </div>
+
+  <footer><button class="btn" id="cancel-feed">取消</button>
+          <button class="btn primary" id="btn-feed-go"><svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"></path><path d="m14 7 3 3"></path><path d="M5 6v4"></path><path d="M19 14v4"></path><path d="M10 2v2"></path><path d="M7 8H3"></path><path d="M21 16h-4"></path><path d="M11 3H9"></path></svg>拆解并追爆</button>
+  </footer>
+</dialog>
+<dialog id="detail" aria-labelledby="detailTitle"></dialog>
+<script src="workspace.js"></script>
+<script src="composer.js"></script></body>
+</html>

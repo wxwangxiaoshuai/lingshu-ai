@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import {
   IdFactory,
   type HandoffId,
@@ -602,5 +602,112 @@ export const leadRepository = {
         inArray(leads.id, [...input.followUpLeadIds]),
       );
     }
+  },
+
+  /**
+   * 931 追爆作品级批量归因聚合查询（单次查询杜绝 N+1）：
+   * - 保留 qualifiedCount（status IN ('QUALIFIED','WON')），新增 intentACount（intentLevel = 'A' 独立去重）
+   * - 仅统计同门店、30 天左闭右开、成交前末次有效触达独占归属（首次 WON 后不迁移）
+   */
+  async queryViralAttributionMetricsBatch(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly storeId?: StoreId | null;
+      readonly sourceObjectIds: readonly string[];
+      readonly publishedWindows?: ReadonlyArray<{
+        readonly sourceObjectId: string;
+        readonly publishedAt: Date;
+      }>;
+    },
+  ): Promise<
+    Array<{
+      readonly sourceObjectId: string;
+      readonly leadCount: number;
+      readonly qualifiedCount: number;
+      readonly intentACount: number;
+      readonly wonDealCount: number;
+      readonly wonAmountCents: number | null;
+    }>
+  > {
+    const uniqueIds = [...new Set(input.sourceObjectIds.filter(Boolean))];
+    if (uniqueIds.length === 0) return [];
+    const windowMap = new Map<string, Date>();
+    for (const w of input.publishedWindows ?? []) {
+      if (w.sourceObjectId) windowMap.set(w.sourceObjectId, w.publishedAt);
+    }
+
+    const conds: SQL[] = [
+      eq(leads.tenantId, tenantId),
+      isNull(leads.deletedAt),
+      eq(leads.lastTouchObjectType, 'VIRAL_WORK'),
+      sql`${leads.status} <> 'INVALID'`,
+    ];
+    if (input.storeId) {
+      conds.push(eq(leads.storeId, input.storeId));
+    }
+
+    // AC-21/23：按作品发布时间执行 [publishedAt, publishedAt + 30d) 左闭右开窗口过滤线索、高意向与成交
+    if (windowMap.size > 0) {
+      const perObjectConds: SQL[] = uniqueIds.map((id) => {
+        const pubAt = windowMap.get(id);
+        if (!pubAt) return eq(leads.lastTouchObjectId, id);
+        const endAt = new Date(pubAt.getTime() + 30 * 86_400_000);
+        return and(
+          eq(leads.lastTouchObjectId, id),
+          gte(leads.lastTouchAt, pubAt),
+          lt(leads.lastTouchAt, endAt),
+        )!;
+      });
+      conds.push(or(...perObjectConds)!);
+    } else {
+      conds.push(inArray(leads.lastTouchObjectId, uniqueIds));
+    }
+
+    // R2-P1-6 / AC-23：成交 30 天左闭右开窗必须按作品 publishedAt 判断（[publishedAt, publishedAt + 30d)）
+    const wonWindowCond: SQL =
+      windowMap.size > 0
+        ? or(
+            ...uniqueIds.map((id) => {
+              const pubAt = windowMap.get(id);
+              if (!pubAt) {
+                return and(
+                  eq(leads.lastTouchObjectId, id),
+                  sql`(${leads.wonAt} IS NULL OR ${leads.wonAt} < ${leads.lastTouchAt} + interval '30 days')`,
+                )!;
+              }
+              const endAt = new Date(pubAt.getTime() + 30 * 86_400_000);
+              return and(
+                eq(leads.lastTouchObjectId, id),
+                sql`(${leads.wonAt} IS NULL OR (${leads.wonAt} >= ${pubAt} AND ${leads.wonAt} < ${endAt}))`,
+              )!;
+            }),
+          )!
+        : sql`(${leads.wonAt} IS NULL OR ${leads.wonAt} < ${leads.lastTouchAt} + interval '30 days')`;
+
+    const rows = await tx
+      .select({
+        sourceObjectId: leads.lastTouchObjectId,
+        leadCount: sql<number>`COUNT(*)::int`,
+        qualifiedCount: sql<number>`COUNT(*) FILTER (WHERE ${leads.status} IN ('QUALIFIED', 'WON'))::int`,
+        intentACount: sql<number>`COUNT(*) FILTER (WHERE ${leads.intentLevel} = 'A')::int`,
+        wonDealCount: sql<number>`COUNT(*) FILTER (WHERE ${leads.status} = 'WON' AND ${wonWindowCond})::int`,
+        pricedWonCount: sql<number>`COUNT(*) FILTER (WHERE ${leads.status} = 'WON' AND ${leads.dealAmountCents} IS NOT NULL AND ${leads.dealAmountCents} > 0 AND ${wonWindowCond})::int`,
+        wonAmountCents: sql<string>`COALESCE(SUM(${leads.dealAmountCents}) FILTER (WHERE ${leads.status} = 'WON' AND ${leads.dealAmountCents} IS NOT NULL AND ${leads.dealAmountCents} > 0 AND ${wonWindowCond}), 0)::bigint`,
+      })
+      .from(leads)
+      .where(and(...conds))
+      .groupBy(leads.lastTouchObjectId);
+
+    return rows
+      .filter((r) => Boolean(r.sourceObjectId))
+      .map((r) => ({
+        sourceObjectId: r.sourceObjectId!,
+        leadCount: Number(r.leadCount),
+        qualifiedCount: Number(r.qualifiedCount),
+        intentACount: Number(r.intentACount),
+        wonDealCount: Number(r.wonDealCount),
+        wonAmountCents: Number(r.pricedWonCount) > 0 ? Number(r.wonAmountCents ?? 0) : null,
+      }));
   },
 };

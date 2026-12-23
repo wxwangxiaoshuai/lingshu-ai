@@ -285,6 +285,22 @@ export const RedisKeys = {
   geoPublicLeadPhoneLimit(anchorPageId: string, phoneHash: string): string {
     return RedisKeys.system('geo', `lead_rl:ph:${anchorPageId}:${phoneHash}`);
   },
+  /** 追爆互动手动刷新 2 小时冷却键（ls:{tenantId}:viral:metrics_cd:{accountSlotId}:{publishItemId}） */
+  viralMetricsManualCooldown(tenantId: TenantId, accountSlotId: string, publishItemId: string): string {
+    return RedisKeys.tenant(tenantId, 'viral', `metrics_cd:${accountSlotId}:${publishItemId}`);
+  },
+  /** 追爆雷达手动刷新 30 分钟冷却键（ls:{tenantId}:viral:radar_cd:{storeId}） */
+  viralRadarManualRefreshCooldown(tenantId: TenantId, storeId: string): string {
+    return RedisKeys.tenant(tenantId, 'viral', `radar_cd:${storeId}`);
+  },
+  /** 追爆作品互动回采自动/手动在途合并键（ls:{tenantId}:viral:metrics_inflight:{publishItemId}） */
+  viralMetricsInflight(tenantId: TenantId, publishItemId: string): string {
+    return RedisKeys.tenant(tenantId, 'viral', `metrics_inflight:${publishItemId}`);
+  },
+  /** 追爆单条发布派发分布式锁键（ls:{tenantId}:viral:pub_lock:{publishItemId}） */
+  viralPublishDispatchLock(tenantId: TenantId, publishItemId: string): string {
+    return RedisKeys.tenant(tenantId, 'viral', `pub_lock:${publishItemId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

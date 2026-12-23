@@ -94,3 +94,6 @@ export * from './repositories/assets/source.js';
 export * from './repositories/assets/attempts.js';
 export * from './repositories/assets/cache.js';
 export * from './repositories/assets/receipts.js';
+export * from './schema/viral.js';
+export * from './repositories/viral.repository.js';
+export * from './testing/viral-fixture-cleanup.js';

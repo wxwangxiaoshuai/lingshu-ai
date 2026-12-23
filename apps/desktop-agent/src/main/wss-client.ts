@@ -20,6 +20,7 @@ export interface DesktopWssClientDeps {
   readonly onCancel: (executionId: string) => { readonly status: string };
   readonly onSlotSync: (payload: Record<string, unknown>) => void;
   readonly onRefreshVerifyMedia?: (executionId: string) => void;
+  readonly onResultAck?: (executionId: string) => void;
   readonly onRevoked: () => void;
   readonly onConnectionChanged?: (connected: boolean) => void;
   readonly createSocket?: (url: string, headers: Record<string, string>) => WssSocketLike;
@@ -148,6 +149,11 @@ export function createDesktopWssClient(deps: DesktopWssClientDeps) {
         const executionId = String(frame.payload['executionId'] ?? '');
         const res = deps.onCancel(executionId);
         sendFrame('hands.cancel_reply', { executionId, ...res });
+        return;
+      }
+      if (frame.type === 'hands.result_ack' && frame.payload) {
+        const executionId = String(frame.payload['executionId'] ?? '');
+        if (executionId) deps.onResultAck?.(executionId);
       }
     });
 

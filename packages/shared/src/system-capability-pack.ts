@@ -19,6 +19,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_lead',
   'sys_geo',
   'sys_assets',
+  'sys_viral',
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
@@ -96,6 +97,9 @@ export const MERCHANT_DEEP_LINK_PAGE_KEYS = [
   'growth_geo',
   'assets_library',
   'assets_anchors',
+  'viral_center',
+  'viral_task_detail',
+  'viral_roi',
 ] as const;
 export const MerchantDeepLinkPageKeySchema = z.enum(MERCHANT_DEEP_LINK_PAGE_KEYS);
 export type MerchantDeepLinkPageKey = z.infer<typeof MerchantDeepLinkPageKeySchema>;
@@ -234,11 +238,35 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
   },
   growth_geo: {
     pageKey: 'growth_geo',
-    routePath: '/growth/geo',
+    routePath: '/geo',
     label: 'AI 搜索获客',
     requiredPermissions: ['lead.view'],
     suggestedRole: '店长或老板',
     allowedQueryKeys: ['tab', 'keywordId', 'anchorPageId'],
+  },
+  viral_center: {
+    pageKey: 'viral_center',
+    routePath: '/viral',
+    label: '追爆中心',
+    requiredPermissions: ['content.generate'],
+    suggestedRole: '运营、店长或老板',
+    allowedQueryKeys: ['tab', 'taskId', 'radarId'],
+  },
+  viral_task_detail: {
+    pageKey: 'viral_task_detail',
+    routePath: '/viral',
+    label: '追爆任务详情',
+    requiredPermissions: ['content.generate'],
+    suggestedRole: '运营、店长或老板',
+    allowedQueryKeys: ['tab', 'taskId'],
+  },
+  viral_roi: {
+    pageKey: 'viral_roi',
+    routePath: '/viral',
+    label: '追爆效果与 ROI',
+    requiredPermissions: ['content.generate'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['tab', 'workId'],
   },
 };
 
@@ -251,6 +279,8 @@ const DEFAULT_PAGE_QUERY: Partial<Record<MerchantDeepLinkPageKey, Readonly<Recor
   agents_team: { tab: 'agents' },
   agents_skills: { tab: 'skills' },
   agents_connectors: { tab: 'connectors' },
+  viral_task_detail: { tab: 'tasks' },
+  viral_roi: { tab: 'roi' },
 };
 
 /**

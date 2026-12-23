@@ -40,6 +40,9 @@ describe('a2ui-actions & agent-labels', () => {
       'geo.submit_backlink',
       'geo.save_variant_edit',
       'geo.regenerate_infocards',
+      'viral.retry_publish',
+      'viral.reconcile_publish',
+      'viral.refresh_metrics',
     ]);
   });
 

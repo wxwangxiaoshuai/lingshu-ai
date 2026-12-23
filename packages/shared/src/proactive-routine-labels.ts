@@ -17,6 +17,7 @@ export const ROUTINE_TYPE_LABELS: Readonly<Record<RoutineType, string>> = {
   BUSINESS_BRIEF: '经营简报',
   CUSTOM_ROUTINE: '自定义周期指令',
   GEO_PERIODIC_PROBE: 'GEO 周期搜店监测',
+  VIRAL_BENCHMARK_SWEEP: '爆款雷达定时巡检',
   CREDIT_LOW_ALERT: '积分余额预警',
   APPROVAL_EXPIRY_ALERT: '审批临期提醒',
   DESKTOP_OFFLINE_ALERT: '桌面端离线巡检',

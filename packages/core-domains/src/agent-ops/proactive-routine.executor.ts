@@ -68,6 +68,16 @@ export interface ProactiveExecutorDeps {
     readonly routine: ProactiveRoutineRow;
     readonly windowKey: string;
   }) => Promise<{ readonly probeRunId?: string; readonly reservedWords: number; readonly summaryText: string }>;
+  /** Feature 931：爆款雷达双模免费定时巡检执行分支（0 积分，仅当 newHighPotentialCount > 0 才推管家播报） */
+  readonly viralBenchmarkSweepTrigger?: (input: {
+    readonly ctx: TenantContext;
+    readonly routine: ProactiveRoutineRow;
+    readonly windowKey: string;
+  }) => Promise<{
+    readonly newHighPotentialCount: number;
+    readonly summaryText: string;
+    readonly bullets: readonly string[];
+  }>;
 }
 
 export interface ExecuteRoutineOptions {
@@ -348,8 +358,10 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
         return { mode: 'SYNC', status: 'DUPLICATE', summaryText: '同窗口运行记录已存在，已幂等跳过' };
       }
 
-      // 最前置定量只读余额预检（零 Hold、零 LLM；GEO 桌面端周期探针按 0 积分月度词次控制，跳过 50 积分门槛）
-      const skipCreditGate = preflight.routine.routineType === 'GEO_PERIODIC_PROBE';
+      // 最前置定量只读余额预检（零 Hold、零 LLM；GEO 周期探针与 931 爆款雷达巡检均免费，跳过 50 积分门槛）
+      const skipCreditGate =
+        preflight.routine.routineType === 'GEO_PERIODIC_PROBE' ||
+        preflight.routine.routineType === 'VIRAL_BENCHMARK_SWEEP';
       const creditSummary = skipCreditGate
         ? { signedNetAvailablePoints: PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS }
         : await deps.creditQueryPort.getAccountSummary(preflight.ownerCtx);
@@ -440,6 +452,104 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             ),
           );
           return { mode: 'SYNC', status: 'FAILED', summaryText: `派发失败：${safeMsg}`, runId: run.id };
+        }
+      }
+
+      if (preflight.routine.routineType === 'VIRAL_BENCHMARK_SWEEP') {
+        if (!deps.viralBenchmarkSweepTrigger) {
+          await checkLease();
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              '爆款雷达巡检执行器未配置',
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: '爆款雷达巡检执行器未配置', runId: run.id };
+        }
+        try {
+          const sweepRes = await deps.viralBenchmarkSweepTrigger({
+            ctx: preflight.ownerCtx,
+            routine: preflight.routine,
+            windowKey: options.windowKey,
+          });
+          await checkLease();
+          let firstBroadcastId: ProactiveBroadcastItemId | undefined;
+          await withTenantTransaction(deps.db, tenantId, async (tx) => {
+            await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+              status: 'SUCCEEDED',
+              consumedPoints: 0,
+              summaryText: truncateText(sweepRes.summaryText, 400),
+            });
+            if (options.triggerMode === 'SCHEDULED') {
+              await proactiveRoutineRepository.resetFailureCountersAndMarkRan(
+                tx,
+                tenantId,
+                preflight.routine.id,
+                now,
+                'SUCCEEDED',
+              );
+            }
+            if (sweepRes.newHighPotentialCount > 0) {
+              const ids = await deps.routineService.fanoutBroadcastInTx(
+                tx,
+                tenantId,
+                preflight.recipients,
+                {
+                  routineId: preflight.routine.id,
+                  runId: run.id,
+                  broadcastKind: 'BRIEF',
+                  title: `发现 ${sweepRes.newHighPotentialCount} 条高潜爆款推荐`,
+                  cardPayload: {
+                    broadcastKind: 'BRIEF',
+                    routineId: preflight.routine.id,
+                    routineType: preflight.routine.routineType,
+                    routineName: preflight.routine.name,
+                    title: `发现 ${sweepRes.newHighPotentialCount} 条高潜爆款推荐`,
+                    timestampLabel: formatChinaShortDateTime(now),
+                    tone: 'brand',
+                    summaryText: sweepRes.summaryText,
+                    bullets: [...sweepRes.bullets].slice(0, 8),
+                    primaryNavPath: '/viral',
+                    primaryNavLabel: '前往追爆中心',
+                    allowDraftChat: true,
+                    allowPauseRoutine: true,
+                  },
+                },
+              );
+              firstBroadcastId = ids[0];
+            }
+          });
+          return {
+            mode: 'SYNC',
+            status: 'SUCCEEDED',
+            summaryText: sweepRes.summaryText,
+            broadcastId: firstBroadcastId,
+            runId: run.id,
+          };
+        } catch (err) {
+          await checkLease();
+          const safeMsg = sanitizeErrorMessage(err);
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              safeMsg,
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: `巡检失败：${safeMsg}`, runId: run.id };
         }
       }
 

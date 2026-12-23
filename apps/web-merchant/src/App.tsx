@@ -22,6 +22,7 @@ import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
 import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
 import { LeadCenterPage } from './pages/crm/LeadCenterPage';
 import { GrowthGeoPage } from './pages/growth/GrowthGeoPage';
+import { ViralCenterPage } from './pages/viral/ViralCenterPage';
 import { AgentsWorkspacePage } from './pages/agents/AgentsWorkspacePage';
 import { ConnectorOAuthCallbackPage } from './pages/agents/ConnectorOAuthCallbackPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
@@ -65,7 +66,8 @@ export function App() {
       route.id !== 'assets' &&
       route.id !== 'knowledge' &&
       route.id !== 'crm' &&
-      route.id !== 'growth',
+      route.id !== 'growth' &&
+      route.id !== 'viral',
   );
   const reachRoute = MERCHANT_PRIMARY_ROUTES.find((route) => route.id === 'reach');
 
@@ -109,12 +111,20 @@ export function App() {
             }
           />
 
-          <Route path="/growth" element={<Navigate to="/growth/geo" replace />} />
           <Route
-            path="/growth/geo"
+            path="/geo"
             element={
               <MerchantRouteGuard requiredPermissions={['lead.view']}>
                 <GrowthGeoPage />
+              </MerchantRouteGuard>
+            }
+          />
+
+          <Route
+            path="/viral"
+            element={
+              <MerchantRouteGuard requiredPermissions={['content.generate']}>
+                <ViralCenterPage />
               </MerchantRouteGuard>
             }
           />

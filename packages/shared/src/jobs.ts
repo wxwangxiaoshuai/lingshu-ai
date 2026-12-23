@@ -8,6 +8,7 @@ import { TenantIdSchema, type TenantId, type TraceId } from './ids.js';
 export const JOB_QUEUES = {
   SYSTEM_MAINTENANCE: 'system_maintenance',
   ASYNC_WORKLOAD: 'async_workload',
+  VIRAL_MEDIA_RENDER: 'viral_media_render',
 } as const;
 
 export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
@@ -15,6 +16,7 @@ export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
 export const JOB_QUEUE_VALUES: readonly [JobQueueName, ...JobQueueName[]] = [
   JOB_QUEUES.SYSTEM_MAINTENANCE,
   JOB_QUEUES.ASYNC_WORKLOAD,
+  JOB_QUEUES.VIRAL_MEDIA_RENDER,
 ];
 
 export const JobQueueNameSchema = z.enum(JOB_QUEUE_VALUES);
@@ -25,6 +27,7 @@ export const JobQueueNameSchema = z.enum(JOB_QUEUE_VALUES);
 export const JOB_DLQ_QUEUES = {
   SYSTEM_MAINTENANCE_DLQ: 'system_maintenance_dlq',
   ASYNC_WORKLOAD_DLQ: 'async_workload_dlq',
+  VIRAL_MEDIA_RENDER_DLQ: 'viral_media_render_dlq',
 } as const;
 
 export type JobDlqQueueName = (typeof JOB_DLQ_QUEUES)[keyof typeof JOB_DLQ_QUEUES];
@@ -32,6 +35,7 @@ export type JobDlqQueueName = (typeof JOB_DLQ_QUEUES)[keyof typeof JOB_DLQ_QUEUE
 export const JOB_DLQ_QUEUE_VALUES: readonly [JobDlqQueueName, ...JobDlqQueueName[]] = [
   JOB_DLQ_QUEUES.SYSTEM_MAINTENANCE_DLQ,
   JOB_DLQ_QUEUES.ASYNC_WORKLOAD_DLQ,
+  JOB_DLQ_QUEUES.VIRAL_MEDIA_RENDER_DLQ,
 ];
 
 export const JobDlqQueueNameSchema = z.enum(JOB_DLQ_QUEUE_VALUES);
@@ -39,16 +43,19 @@ export const JobDlqQueueNameSchema = z.enum(JOB_DLQ_QUEUE_VALUES);
 export const JOB_QUEUE_TO_DLQ: Record<JobQueueName, JobDlqQueueName> = {
   system_maintenance: 'system_maintenance_dlq',
   async_workload: 'async_workload_dlq',
+  viral_media_render: 'viral_media_render_dlq',
 };
 
 export const JOB_DLQ_TO_QUEUE: Record<JobDlqQueueName, JobQueueName> = {
   system_maintenance_dlq: 'system_maintenance',
   async_workload_dlq: 'async_workload',
+  viral_media_render_dlq: 'viral_media_render',
 };
 
 export const JOB_QUEUE_DESCRIPTIONS: Record<JobQueueName, string> = {
   system_maintenance: '平台周期守护任务（订单超时、积分维护、订阅生命周期、孤儿存储清理）',
   async_workload: '租户级异步重负载队列（向量化、AI 简报与探针等后续扩展）',
+  viral_media_render: '追爆轻量短视频 FFmpeg 自动成片独立并发队列',
 };
 
 /**
@@ -84,6 +91,11 @@ export const MAINTENANCE_JOB_NAMES = {
   GEO_SOURCE_GRAPH_REBUILD: 'geo.source-graph-rebuild',
   GEO_CRAWLER_STATS_FLUSH: 'geo.crawler-stats-flush',
   GEO_SYNDICATE_SCHEDULE_SWEEP: 'geo.syndicate-schedule-sweep',
+  VIRAL_SETTLEMENT_RECOVERY: 'viral.settlement-recovery',
+  VIRAL_METRICS_SWEEP: 'viral.metrics-sweep',
+  VIRAL_PUBLISH_SCHEDULE_SWEEP: 'viral.publish-schedule-sweep',
+  VIRAL_PUBLISH_TIMEOUT_SWEEP: 'viral.publish-timeout-sweep',
+  VIRAL_ATTRIBUTION_RETRY_SWEEP: 'viral.attribution-retry-sweep',
 } as const;
 
 /** 异步重负载队列任务名（SSOT） */
@@ -99,6 +111,9 @@ export const ASYNC_WORKLOAD_JOB_NAMES = {
   GEO_DESKTOP_EXEC_SETTLED: 'geo.desktop-exec-settled',
   GEO_SYNDICATE_DELAYED_DISPATCH: 'geo.syndicate-delayed-dispatch',
   GEO_SYNDICATE_BACKFILL_URL: 'geo.syndicate-backfill-url',
+  VIRAL_VIDEO_RENDER: 'viral.video-render',
+  VIRAL_DESKTOP_EXEC_SETTLED: 'viral.desktop-exec-settled',
+  VIRAL_LEAD_ATTRIBUTION_RECALC: 'viral.lead-attribution-recalc',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -137,6 +152,11 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD,
   MAINTENANCE_JOB_NAMES.GEO_CRAWLER_STATS_FLUSH,
   MAINTENANCE_JOB_NAMES.GEO_SYNDICATE_SCHEDULE_SWEEP,
+  MAINTENANCE_JOB_NAMES.VIRAL_SETTLEMENT_RECOVERY,
+  MAINTENANCE_JOB_NAMES.VIRAL_METRICS_SWEEP,
+  MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_SCHEDULE_SWEEP,
+  MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_TIMEOUT_SWEEP,
+  MAINTENANCE_JOB_NAMES.VIRAL_ATTRIBUTION_RETRY_SWEEP,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -387,6 +407,46 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '*/5 * * * *',
     tz: 'Asia/Shanghai',
     description: '扫描到点漏派的 GEO 错峰排队稿件并补派（防 PG/Redis 非原子双写卡死）',
+  },
+  {
+    schedulerId: 'sched_viral_settlement_recovery',
+    jobName: MAINTENANCE_JOB_NAMES.VIRAL_SETTLEMENT_RECOVERY,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/2 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '追爆成片产物落库后待聚合结算任务幂等补结巡检',
+  },
+  {
+    schedulerId: 'sched_viral_metrics_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.VIRAL_METRICS_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/15 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '追爆已发作品 24h/72h/7d 衰减窗口互动数据回采调度',
+  },
+  {
+    schedulerId: 'sched_viral_publish_schedule_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_SCHEDULE_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '追爆定时排期作品到点复核并派发桌面端巡检',
+  },
+  {
+    schedulerId: 'sched_viral_publish_timeout_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_TIMEOUT_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/1 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '追爆桌面发布 30s/15m/30m 超时保守转待核实巡检',
+  },
+  {
+    schedulerId: 'sched_viral_attribution_retry_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.VIRAL_ATTRIBUTION_RETRY_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '追爆已发作品 944 归因规则失败补录巡检',
   },
 ] as const;
 

@@ -17,6 +17,9 @@ import {
   StoreIdSchema,
   TenantAgentMemoryIdSchema,
   TenantAgentMemoryScopeSchema,
+  ViralApprovalIdSchema,
+  type HitlApprovalId,
+  type ViralApprovalId,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { AgentDossierService } from './agent-dossier.service.js';
@@ -189,16 +192,20 @@ export function registerMerchantAgentGovernanceRoutes(
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
+  const AnyApprovalIdSchema = z.union([HitlApprovalIdSchema, ViralApprovalIdSchema]);
+
   app.get('/agent/approvals/:approvalId', { preHandler: [chatReadAuth] }, async (req, reply) => {
-    const { approvalId } = parseOrThrow(z.object({ approvalId: HitlApprovalIdSchema }), req.params);
+    const { approvalId } = parseOrThrow(z.object({ approvalId: AnyApprovalIdSchema }), req.params);
     const data = await deps.hitlService.getApproval(req.tenantContext!, approvalId);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
   app.post('/agent/approvals/:approvalId/decide', { preHandler: [chatWriteAuth] }, async (req, reply) => {
-    const { approvalId } = parseOrThrow(z.object({ approvalId: HitlApprovalIdSchema }), req.params);
+    const { approvalId } = parseOrThrow(z.object({ approvalId: AnyApprovalIdSchema }), req.params);
     const body = parseOrThrow(DecideApprovalBodySchema, req.body ?? {});
-    const data = await deps.hitlService.decideApproval(req.tenantContext!, approvalId, body);
+    const data = String(approvalId).startsWith('vapp_')
+      ? await deps.hitlService.decideViralApproval(req.tenantContext!, approvalId as ViralApprovalId, body)
+      : await deps.hitlService.decideApproval(req.tenantContext!, approvalId as HitlApprovalId, body);
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 

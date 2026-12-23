@@ -14,6 +14,7 @@ import type {
 export const JOB_QUEUE_LABELS: Readonly<Record<JobQueueName, string>> = {
   system_maintenance: '系统守护队列',
   async_workload: '异步重负载队列',
+  viral_media_render: '追爆成片队列',
 };
 
 export const JOB_STATE_LABELS: Readonly<Record<JobQueryState, string>> = {
@@ -61,6 +62,11 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'geo.source-graph-rebuild': 'GEO 平台脱敏信源权重图谱每日重算',
   'geo.crawler-stats-flush': 'GEO 30 天滑动窗口爬虫抓取统计汇总',
   'geo.syndicate-schedule-sweep': 'GEO 错峰排队漏派补偿巡检',
+  'viral.settlement-recovery': '追爆成片产物聚合结算幂等补结巡检',
+  'viral.metrics-sweep': '追爆作品 24h/72h/7d 衰减回采调度',
+  'viral.publish-schedule-sweep': '追爆定时排期作品到点派发巡检',
+  'viral.publish-timeout-sweep': '追爆桌面发布超时保守待核实巡检',
+  'viral.attribution-retry-sweep': '追爆作品 944 归因规则补录巡检',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
@@ -75,6 +81,9 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'geo.desktop-exec-settled': 'GEO 桌面端终态回执结算与接力',
   'geo.syndicate-delayed-dispatch': 'GEO 寄生分发错峰定时派发',
   'geo.syndicate-backfill-url': 'GEO 审核中作品直链二次回查',
+  'viral.video-render': '追爆零时间轴轻量短视频自动合成',
+  'viral.desktop-exec-settled': '追爆桌面端执行终态回执收敛',
+  'viral.lead-attribution-recalc': '追爆作品线索归因迟到冲正重算',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

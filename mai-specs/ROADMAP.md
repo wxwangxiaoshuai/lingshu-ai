@@ -4,7 +4,6 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
-| 931 | [一键追爆内容工厂与多平台矩阵发布闭环](931-viral-content-factory/BRIEF.md) | standard | P1 | 建设商家端独立「追爆中心」一级工作台与总管家 sys_viral 能力包双轨闭环，支持手动投喂链接/截图与行业对标定时巡检双入口发现爆款、结构化拆解爆款基因、结合品牌知识库与 932 实拍素材库生成多平台差异化图文与口播脚本、过 980 合规闸门与 HITL 审批后派发桌面端安全矩阵发布（补齐抖音短视频与视频号 Driver），并打通桌面端互动数据回采与 944 线索 ROI 归因反哺飞轮 |
 
 ## 进行中
 
@@ -15,6 +14,7 @@
 
 | 需求 | 标题 | 规格 | 优先级 | 说明 |
 |---|---|---|---|---|
+| 931 | [一键追爆内容工厂与多平台矩阵发布闭环](931-viral-content-factory/BRIEF.md) | standard | P1 | 交付商家端独立一级工作台「追爆中心」（`/viral`）与总管家 `sys_viral` 能力包双轨闭环：落地 `0057_viral_content_factory.sql` 与 `0058_lead_assets_viral_ext.sql` 迁移（零物理外键/全中文注释/FORCE RLS）；实现手动投喂链接/截图与行业对标定时巡检（`open_web` + 桌面端低频巡检，复用 946 主动托管播报）、爆款基因结构化拆解、结合品牌知识库与 932 实拍素材库生成多平台差异化图文/口播脚本及零时间轴轻量自动合成短视频（`job-worker` FFmpeg + 977 TTS 聚合计费与 COS 真实流式读写、音轨缓存、终态幂等守卫与稳定 `deliveryId` 补入队）、980 合规闸门与统一审批中心 `vapp_*` 聚合（SQL 精确计数与动态窗口分页、最前置余额预检与咨询锁并发防超配）、桌面端抖音短视频与视频号发布 Driver（`pre-submit-check` Fail-Closed、`DISPATCHING 30s / NEED_HUMAN 15m / PUBLISHING 30m` 分级超时扫表与终态回执闭环），以及衰减窗口互动回采与 944 线索 30 天发布窗 ROI 归因反哺；已通过 L4 三轮三方独立代码复评（0 P0 / 0 P1）、`pnpm check:constraints`（30/30 + UI 规范全绿）、931 相关包零编译错误及本地真机 PG + Redis 集成验收（零残留），真实外网抖音/视频号发布与回采保留为 `TEST_PLAN.md` 人工真机验收项，详见[代码评审](931-viral-content-factory/review/code_review.md)。 |
 | 932 | [商家端 AI 创意素材库与多模态资产中枢](932-merchant-media-asset-library/BRIEF.md) | standard | P1 | 交付商家端独立 AI 创意素材库（`/assets`）、总管家 `sys_assets` 能力包及 GEO 品牌名片双向素材闭环：落地 `0053`~`0056` 迁移（`media_assets`、`asset_attempts`、`asset_references`、`asset_anchors` 等，零物理外键/全中文注释/FORCE RLS）；实现图片/短视频/音频三源入库与 `ffmpeg`/`ffprobe` 真机解码及 60s WAV 切片、四档套餐存储硬配额咨询锁防穿仓、978 聚合算分多退少补与余额不足降级 `STORED_ONLY`、980 前置与复检合规体检（详情弹窗违规片段高亮与替换建议、自动摘品牌锚点及同步/异步变 `BLOCKED` 联动下线线上 GEO 名片并清公开缓存）、统一租户咨询锁序防跨表 AB-BA 死锁、多租户文件场景白名单与 `turn-poller`/延迟生图实时鉴权收口，以及配套多目标生产 `docker/Dockerfile`（`api`/`job-worker` 内置 `ffmpeg`）；已通过 L4 五轮三方独立代码复评（0 P0 / 0 P1）、`pnpm check:constraints`（30/30 + 双 UI 门禁全绿）及全部单测与真机 PG + Redis + `ffmpeg` 集成验收（零残留），详见[代码评审](932-merchant-media-asset-library/review/code_review.md)。 |
 | 933 | [其余内容渠道桌面端自动发布扩展（头条/小红书/搜狐号/抖音图文）](933-geo-syndicate-extended-channels/BRIEF.md) | standard | P2 | 四渠道桌面发布与回链、两级行业收敛已交付。[代码复评与验收边界](933-geo-syndicate-extended-channels/review/code_review.md) |
 | 934 | [无官网 GEO 三明治获客系统与 GEO 数字员工重构](934-geo-sandwich-growth-system/BRIEF.md) | standard | P1 | 按当前交付范围结项，名片发布、预约入池、平台治理已本机验证。[未验收项及实现缺口](934-geo-sandwich-growth-system/test/implementation-acceptance.md) |

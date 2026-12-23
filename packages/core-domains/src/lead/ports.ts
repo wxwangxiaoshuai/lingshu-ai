@@ -49,6 +49,8 @@ export interface IngestLeadInput {
   /** CSV_IMPORT 强制 false；外部获客默认 true；手动录入由入参显式决定 */
   readonly autoHandoff?: boolean;
   readonly triggerSource?: LeadHandoffTriggerSource;
+  /** 可选：事件原发生时间（供迟到回流事件按原触达时间入库重算末次归因） */
+  readonly touchedAt?: Date;
   readonly metadata?: Record<string, unknown>;
 }
 
@@ -178,30 +180,64 @@ export interface LeadAttributionQueryInput {
   readonly sourceChannels?: readonly LeadSourceChannelCode[];
 }
 
+export interface ViralAttributionSummary {
+  readonly sourceObjectId: string;
+  readonly leadCount: number;
+  readonly qualifiedCount: number;
+  readonly intentACount: number;
+  readonly wonDealCount: number;
+  readonly wonAmountCents: number | null;
+  readonly historyIncomplete: boolean;
+}
+
 export interface LeadAttributionQueryPort {
   queryAttributionSummary(
     ctx: TenantContext,
     query: LeadAttributionQueryInput,
   ): Promise<LeadAttributionSummaryDto>;
+  queryViralAttributionMetrics(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly storeId?: StoreId | null;
+      readonly sourceObjectIds: readonly string[];
+      readonly publishedWindows?: ReadonlyArray<{
+        readonly sourceObjectId: string;
+        readonly publishedAt: Date;
+      }>;
+    },
+  ): Promise<Map<string, ViralAttributionSummary>>;
 }
 
-/** GEO/内容模块跨领域同步 944 软归因规则（暗号/活码）端口，严禁跨域直写 lead_attribution_rules 表 */
+export type SoftAttributionSourceChannel = 'GEO_PAGE' | 'GEO_CONTENT' | 'VIRAL_CONTENT';
+
+/** GEO/内容/追爆模块跨领域同步 944 归因规则端口，严禁跨域直写 lead_attribution_rules 表 */
 export interface LeadAttributionRuleSyncPort {
   upsertSoftAttributionRule(
     tx: TenantTx,
     tenantId: TenantId,
     input: {
       readonly storeId?: StoreId | null;
-      readonly sourceChannel: 'GEO_PAGE' | 'GEO_CONTENT';
+      readonly sourceChannel: SoftAttributionSourceChannel;
       readonly sourceObjectId: string;
       readonly sourceObjectName?: string | null;
       readonly keywordCode?: string;
       readonly wecomStateTag?: string;
+      readonly pageParamToken?: string;
       readonly intentTag?: string;
       readonly actorUserId?: UserId;
     },
   ): Promise<void>;
   disableSoftAttributionRule(tx: TenantTx, tenantId: TenantId, sourceObjectId: string): Promise<void>;
+}
+
+/** 线索末次归因对象因迟到事件发生迁移时发出的领域事件（驱动 931 重算冲正旧/新作品） */
+export interface LeadAttributionChangedEvent {
+  readonly tenantId: TenantId;
+  readonly storeId: StoreId;
+  readonly leadId: LeadId;
+  readonly affectedSourceObjectIds: readonly string[];
+  readonly occurredAtIso: string;
 }
 
 /** 内部领域事件载荷定义（只读广播，供未来新飞轮订阅） */

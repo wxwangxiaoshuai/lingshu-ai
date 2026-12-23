@@ -1,14 +1,25 @@
 import {
+  AppError,
   SYSTEM_GEO_LEAD_USER_ID,
   type LeadAttributionRuleId,
   type LeadAttributionRuleType,
   type TenantId,
 } from '@lingshu/shared';
 import { leadConfigRepository, type TenantTx } from '@lingshu/db';
-import type { LeadAttributionRuleSyncPort } from './ports.js';
+import type { LeadAttributionRuleSyncPort, SoftAttributionSourceChannel } from './ports.js';
+
+function resolveSourceObjectType(sourceChannel: SoftAttributionSourceChannel): string {
+  if (sourceChannel === 'GEO_PAGE') return 'GEO_ANCHOR_PAGE';
+  if (sourceChannel === 'VIRAL_CONTENT') return 'VIRAL_WORK';
+  return 'GEO_SYNDICATE_CONTENT';
+}
+
+function resolveRuleNamePrefix(sourceChannel: SoftAttributionSourceChannel): string {
+  return sourceChannel === 'VIRAL_CONTENT' ? '追爆归因 · ' : 'GEO 归因 · ';
+}
 
 /**
- * 944 软归因规则同步适配器（供 GEO 名片页与寄生稿件同步暗号/活码归因规则，杜绝跨域直写表）
+ * 944 归因规则同步适配器（供 GEO 名片页/寄生稿件与 931 追爆作品同步暗号/活码/页面参数归因规则，杜绝跨域直写表）
  */
 export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncPort {
   async function upsertSingleRule(
@@ -16,7 +27,7 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
     tenantId: TenantId,
     params: {
       readonly storeId?: import('@lingshu/shared').StoreId | null;
-      readonly sourceChannel: 'GEO_PAGE' | 'GEO_CONTENT';
+      readonly sourceChannel: SoftAttributionSourceChannel;
       readonly sourceObjectId: string;
       readonly sourceObjectName?: string | null;
       readonly ruleType: LeadAttributionRuleType;
@@ -33,7 +44,20 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
       params.sourceObjectId,
     );
     const existing = existingList.find((r) => r.ruleType === params.ruleType);
-    const sourceObjectType = params.sourceChannel === 'GEO_PAGE' ? 'GEO_ANCHOR_PAGE' : 'GEO_SYNDICATE_CONTENT';
+    const sourceObjectType = resolveSourceObjectType(params.sourceChannel);
+    const conflict = await leadConfigRepository.findConflictingEnabledRule(
+      tx,
+      tenantId,
+      params.ruleType,
+      trimmed,
+    );
+    if (conflict && conflict.id !== existing?.id) {
+      if (params.sourceChannel === 'VIRAL_CONTENT') {
+        throw AppError.conflict('归因标识已被其他作品占用，请更换后重试', 'ATTRIBUTION_RULE_CONFLICT');
+      }
+      return;
+    }
+
     if (existing) {
       await leadConfigRepository.updateAttributionRule(tx, tenantId, existing.id as LeadAttributionRuleId, {
         storeId: params.storeId ?? null,
@@ -46,19 +70,13 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
       });
       return;
     }
-    const conflict = await leadConfigRepository.findConflictingEnabledRule(
-      tx,
-      tenantId,
-      params.ruleType,
-      trimmed,
-    );
-    if (conflict) return;
 
+    const prefix = resolveRuleNamePrefix(params.sourceChannel);
     await leadConfigRepository.createAttributionRule(tx, tenantId, {
       storeId: params.storeId ?? null,
       name: params.sourceObjectName
-        ? `GEO 归因 · ${params.sourceObjectName.slice(0, 60)}`
-        : `GEO 归因 · ${trimmed.slice(0, 40)}`,
+        ? `${prefix}${params.sourceObjectName.slice(0, 60)}`
+        : `${prefix}${trimmed.slice(0, 40)}`,
       ruleType: params.ruleType,
       matchValue: trimmed,
       targetChannel: params.sourceChannel,
@@ -93,6 +111,18 @@ export function createLeadAttributionRuleSyncService(): LeadAttributionRuleSyncP
           sourceObjectName: input.sourceObjectName,
           ruleType: 'QRCODE',
           matchValue: input.wecomStateTag,
+          intentTag: input.intentTag,
+          actorUserId: input.actorUserId,
+        });
+      }
+      if (input.pageParamToken) {
+        await upsertSingleRule(tx, tenantId, {
+          storeId: input.storeId,
+          sourceChannel: input.sourceChannel,
+          sourceObjectId: input.sourceObjectId,
+          sourceObjectName: input.sourceObjectName,
+          ruleType: 'PAGE_PARAM',
+          matchValue: input.pageParamToken,
           intentTag: input.intentTag,
           actorUserId: input.actorUserId,
         });

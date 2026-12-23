@@ -257,6 +257,8 @@ export const GEO_RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'favicon.ico',
   'p',
   'growth',
+  'geo',
+  'viral',
   'login',
   'register',
   'www',

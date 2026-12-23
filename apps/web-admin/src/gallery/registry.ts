@@ -3,6 +3,8 @@
  * 或 `exempt`（豁免并写明理由）中。画廊 `GalleryPage` 的各分区逐项展示这些组件。
  */
 export const covers: readonly string[] = [
+  'ViralQuotaPill', 'ViralRadarCard', 'ViralFeedComposer', 'ViralPhoneStage', 'ViralStoryboardCard',
+  'ViralGeneArt', 'ViralGeneCard', 'ViralDeconstructCard', 'ViralDraftCard', 'ViralPublishCard',
   'LibraryCapacity','LibraryDrop','LibraryAnchor','LibraryTitle','LibraryCard','LibraryPreview',
   'Button','Textarea','BrandMark','BrandLogo','Modal','FormField','TextInput','TooltipProvider','Tooltip','Popover',
   'AppToaster','TopBanner','InlineCallout','DismissibleNoticeBar','StatusBadge','Card','MetricCapsule','SelectInput',

@@ -39,4 +39,12 @@ describe('buildCustomEntitlementsOverrideDiff', () => {
     });
     expect(diff).toBeUndefined();
   });
+
+  it('extracts modified 931 viral quota overrides only', () => {
+    const diff = buildCustomEntitlementsOverrideDiff(
+      { ...baseline, viral: { maxKeywords: 50, maxBenchmarkAccounts: 50, sweepCadence: 'DAILY_2' } },
+      { ...baseline, viral: { maxKeywords: 120, maxBenchmarkAccounts: 50, sweepCadence: 'DAILY_2' } },
+    );
+    expect(diff).toEqual({ viral: { maxKeywords: 120 } });
+  });
 });

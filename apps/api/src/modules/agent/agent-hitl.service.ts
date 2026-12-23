@@ -13,6 +13,7 @@ import {
   agentThreadRepository,
   capabilityConnectorRepository,
   hitlApprovalRepository,
+  viralRepository,
   withTenantTransaction,
   type HitlApprovalRow,
   type LingShuDb,
@@ -48,6 +49,7 @@ import {
   type TenantAgentMemoryId,
   type TenantAgentMemoryScope,
   type TenantContext,
+  type ViralApprovalId,
 } from '@lingshu/shared';
 import {
   computeArgsDiff,
@@ -86,6 +88,11 @@ export interface AgentHitlServiceDeps {
   readonly creditQueryPort?: Pick<CreditQueryPort, 'findLedgerByIdempotencyKey' | 'getSpendableSummary'>;
   readonly creditService?: CreditService;
   readonly handoffService?: AgentHandoffService;
+  /** Feature 931：工作台/审批中心统一按 vapp_ 前缀路由至追爆独立审批（R2-P1-1） */
+  readonly decideViralApproval?: (
+    ctx: TenantContext,
+    input: { readonly approvalId: import('@lingshu/shared').ViralApprovalId; readonly decision: 'APPROVED' | 'REJECTED'; readonly note?: string },
+  ) => Promise<{ readonly status: 'APPROVED' | 'REJECTED'; readonly publishItemId?: string }>;
   readonly logger: Logger;
 }
 
@@ -168,7 +175,14 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
       const now = new Date();
       const nowMs = now.getTime();
 
-      const { rows, total, lookup, workbenchSessionMap } = await withTenantTransaction(
+      const viralStatusFilter =
+        filter.status === 'PENDING' || filter.status === 'APPROVED' || filter.status === 'REJECTED'
+          ? filter.status
+          : filter.status === undefined
+            ? undefined
+            : null;
+
+      const { rows, total, viralRows, lookup, workbenchSessionMap } = await withTenantTransaction(
         deps.db,
         ctx.tenantId,
         async (tx) => {
@@ -180,14 +194,30 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             keyword: filter.keyword,
             now,
           };
-          const [listRows, totalCount] = await Promise.all([
+          const fetchWindow = offset + pageSize;
+          const viralFilter =
+            !filter.sessionId && viralStatusFilter !== null
+              ? {
+                  storeId: effectiveStoreId,
+                  status: viralStatusFilter,
+                  requesterUserId: requestedBy,
+                  keyword: filter.keyword,
+                  oldestFirst: filter.sort === 'expires_asc',
+                }
+              : null;
+          // 两路各取前 offset+pageSize 条后在内存合并排序；total 使用 SQL 精确计数，不受 limit 影响
+          const [listRows, totalCount, scopedViralRows, viralTotal] = await Promise.all([
             hitlApprovalRepository.list(tx, ctx.tenantId, {
               ...baseFilter,
               sort: filter.sort ?? 'created_desc',
-              offset,
-              limit: pageSize,
+              offset: 0,
+              limit: fetchWindow,
             }),
             hitlApprovalRepository.count(tx, ctx.tenantId, baseFilter),
+            viralFilter
+              ? viralRepository.listApprovals(tx, ctx.tenantId, { ...viralFilter, limit: fetchWindow })
+              : Promise.resolve([]),
+            viralFilter ? viralRepository.countApprovals(tx, ctx.tenantId, viralFilter) : Promise.resolve(0),
           ]);
           const overdueIds = listRows
             .filter((r) => r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs)
@@ -197,8 +227,11 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           }
           const [displayLookup, wbSessionMap] = await Promise.all([
             resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
-              userIds: listRows.flatMap((r) => [r.requestedBy, r.decidedBy]),
-              storeIds: listRows.map((r) => r.storeId),
+              userIds: [
+                ...listRows.flatMap((r) => [r.requestedBy, r.decidedBy]),
+                ...scopedViralRows.flatMap((r) => [r.requesterUserId, r.decidedBy]),
+              ],
+              storeIds: [...listRows.map((r) => r.storeId), ...scopedViralRows.map((r) => r.storeId)],
               agentCodes: listRows.map((r) => r.agentCode),
             }),
             resolveApprovalWorkbenchSessionIds(
@@ -207,11 +240,17 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               listRows.map((r) => r.sessionId),
             ),
           ]);
-          return { rows: listRows, total: totalCount, lookup: displayLookup, workbenchSessionMap: wbSessionMap };
+          return {
+            rows: listRows,
+            total: totalCount + viralTotal,
+            viralRows: scopedViralRows,
+            lookup: displayLookup,
+            workbenchSessionMap: wbSessionMap,
+          };
         },
       );
 
-      const normalized = rows.map((r) => {
+      const normalizedHitl = rows.map((r) => {
         const effectiveRow =
           r.status === 'PENDING' && r.expiresAt.getTime() <= nowMs
             ? { ...r, status: 'EXPIRED' as const }
@@ -224,7 +263,69 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           workbenchSessionMap.get(r.sessionId) ?? null,
         );
       });
-      return { items: normalized, total, page, pageSize };
+      const normalizedViral: HitlApprovalViewDto[] = viralRows.map((v) => {
+        const mappedStatus: HitlApprovalStatus =
+          v.status === 'PENDING' || v.status === 'APPROVED' || v.status === 'REJECTED'
+            ? v.status
+            : 'EXPIRED';
+        const canDecide =
+          v.status === 'PENDING' &&
+          hasPermission(ctx.role, 'content.publish') &&
+          hasPermission(ctx.role, 'desktop.operate') &&
+          (ctx.role === 'tenant_owner' || v.storeId === ctx.storeId);
+        return {
+          id: v.id,
+          tenantId: v.tenantId,
+          storeId: v.storeId,
+          sessionId: v.taskId,
+          workbenchSessionId: null,
+          runId: v.draftId,
+          agentCode: 'orchestrator',
+          traceId: v.idempotencyKey,
+          level: 'L2_INLINE_CONFIRM',
+          actionType: 'viral.publish',
+          title: `追爆内容发布审批（${v.platform}）`,
+          summary: `草稿版本 v${v.draftVersion} 待确认发布`,
+          payloadJson: {
+            taskId: v.taskId,
+            draftId: v.draftId,
+            draftVersion: v.draftVersion,
+            platform: v.platform,
+            accountSlotId: v.accountSlotId,
+            scheduledAt: v.scheduledAt ? v.scheduledAt.toISOString() : null,
+          },
+          requiredPermission: 'content.publish',
+          status: mappedStatus,
+          requestedBy: v.requesterUserId,
+          decidedBy: v.decidedBy,
+          decisionReason: v.decisionNote,
+          editedPayloadJson: null,
+          editDiff: null,
+          expiresAt: new Date(v.createdAt.getTime() + 72 * 3600 * 1000).toISOString(),
+          decidedAt: v.decidedAt ? v.decidedAt.toISOString() : null,
+          createdAt: v.createdAt.toISOString(),
+          updatedAt: v.decidedAt ? v.decidedAt.toISOString() : v.createdAt.toISOString(),
+          requestedByName: lookup.users.get(v.requesterUserId) ?? '企业成员',
+          decidedByName: v.decidedBy ? (lookup.users.get(v.decidedBy) ?? '企业成员') : null,
+          storeName: v.storeId ? (lookup.stores.get(v.storeId) ?? null) : null,
+          agentName: '追爆内容工厂',
+          actionLabel: '追爆内容发布',
+          authScope: 'TENANT',
+          estimatedCreditPoints: null,
+          editableFields: [],
+          canDecide,
+          ...(canDecide ? {} : { cannotDecideReason: v.status === 'PENDING' ? '当前角色无权审批追爆发布' : '审批单已终结' }),
+        };
+      });
+      const sortMode = filter.sort ?? 'created_desc';
+      const merged = [...normalizedHitl, ...normalizedViral]
+        .sort((a, b) =>
+          sortMode === 'expires_asc'
+            ? new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()
+            : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        )
+        .slice(offset, offset + pageSize);
+      return { items: merged, total, page, pageSize };
     },
 
     async getPendingCount(ctx: TenantContext): Promise<{ readonly pendingCount: number }> {
@@ -233,13 +334,20 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
       }
       const now = new Date();
       const nowMs = now.getTime();
-      const rows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        hitlApprovalRepository.listActivePendingForCount(tx, ctx.tenantId, {
-          storeId: ctx.role === 'tenant_owner' ? undefined : ctx.storeId,
-          now,
-        }),
-      );
-      let pendingCount = 0;
+      const { rows, viralPendingCount } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const storeFilter = ctx.role === 'tenant_owner' ? undefined : ctx.storeId;
+        const [hitlRows, viralPending] = await Promise.all([
+          hitlApprovalRepository.listActivePendingForCount(tx, ctx.tenantId, {
+            storeId: storeFilter,
+            now,
+          }),
+          hasPermission(ctx.role, 'content.publish') && hasPermission(ctx.role, 'desktop.operate')
+            ? viralRepository.countApprovals(tx, ctx.tenantId, { storeId: storeFilter, status: 'PENDING' })
+            : Promise.resolve(0),
+        ]);
+        return { rows: hitlRows, viralPendingCount: viralPending };
+      });
+      let pendingCount = viralPendingCount;
       for (const row of rows) {
         if (evaluateCanDecideApproval(ctx, row, nowMs).canDecide) {
           pendingCount += 1;
@@ -248,12 +356,86 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
       return { pendingCount };
     },
 
-    async getApproval(ctx: TenantContext, approvalId: HitlApprovalId): Promise<HitlApprovalViewDto> {
+    async getApproval(
+      ctx: TenantContext,
+      approvalId: HitlApprovalId | ViralApprovalId,
+    ): Promise<HitlApprovalViewDto> {
+      if (String(approvalId).startsWith('vapp_')) {
+        const { row, lookup } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const found = await viralRepository.findApprovalById(tx, ctx.tenantId, approvalId as ViralApprovalId);
+          if (!found) {
+            throw AppError.of({ code: 'HITL_APPROVAL_NOT_FOUND', httpStatus: 404, message: '追爆审批单不存在' });
+          }
+          if (ctx.role !== 'tenant_owner' && found.storeId !== ctx.storeId) {
+            throw AppError.forbidden('您无权查看该门店的审批单');
+          }
+          if (ctx.role === 'store_operator' && found.requesterUserId !== ctx.userId) {
+            throw AppError.forbidden('您无权查看他人发起的审批单');
+          }
+          const displayLookup = await resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
+            userIds: [found.requesterUserId, found.decidedBy],
+            storeIds: [found.storeId],
+            agentCodes: [],
+          });
+          return { row: found, lookup: displayLookup };
+        });
+        const mappedStatus: HitlApprovalStatus =
+          row.status === 'PENDING' || row.status === 'APPROVED' || row.status === 'REJECTED'
+            ? row.status
+            : 'EXPIRED';
+        const canDecide =
+          row.status === 'PENDING' &&
+          hasPermission(ctx.role, 'content.publish') &&
+          (ctx.role === 'tenant_owner' || row.storeId === ctx.storeId);
+        return {
+          id: row.id,
+          tenantId: row.tenantId,
+          storeId: row.storeId,
+          sessionId: row.taskId,
+          workbenchSessionId: null,
+          runId: row.draftId,
+          agentCode: 'orchestrator',
+          traceId: row.idempotencyKey,
+          level: 'L2_INLINE_CONFIRM',
+          actionType: 'viral.publish',
+          title: `追爆内容发布审批（${row.platform}）`,
+          summary: `草稿版本 v${row.draftVersion} 待确认发布`,
+          payloadJson: {
+            taskId: row.taskId,
+            draftId: row.draftId,
+            draftVersion: row.draftVersion,
+            platform: row.platform,
+            accountSlotId: row.accountSlotId,
+            scheduledAt: row.scheduledAt ? row.scheduledAt.toISOString() : null,
+          },
+          requiredPermission: 'content.publish',
+          status: mappedStatus,
+          requestedBy: row.requesterUserId,
+          decidedBy: row.decidedBy,
+          decisionReason: row.decisionNote,
+          editedPayloadJson: null,
+          editDiff: null,
+          expiresAt: new Date(row.createdAt.getTime() + 72 * 3600 * 1000).toISOString(),
+          decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.decidedAt ? row.decidedAt.toISOString() : row.createdAt.toISOString(),
+          requestedByName: lookup.users.get(row.requesterUserId) ?? '企业成员',
+          decidedByName: row.decidedBy ? (lookup.users.get(row.decidedBy) ?? '企业成员') : null,
+          storeName: row.storeId ? (lookup.stores.get(row.storeId) ?? null) : null,
+          agentName: '追爆内容工厂',
+          actionLabel: '追爆内容发布',
+          authScope: 'TENANT',
+          estimatedCreditPoints: null,
+          editableFields: [],
+          canDecide,
+          ...(canDecide ? {} : { cannotDecideReason: row.status === 'PENDING' ? '当前角色无权审批追爆发布' : '审批单已终结' }),
+        };
+      }
       const { row, lookup, workbenchSessionId } = await withTenantTransaction(
         deps.db,
         ctx.tenantId,
         async (tx) => {
-          const found = await hitlApprovalRepository.findById(tx, ctx.tenantId, approvalId);
+          const found = await hitlApprovalRepository.findById(tx, ctx.tenantId, approvalId as HitlApprovalId);
           if (!found) {
             throw AppError.of({ code: 'HITL_APPROVAL_NOT_FOUND', httpStatus: 404, message: '审批单不存在' });
           }
@@ -284,6 +466,33 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           ? { ...row, status: 'EXPIRED' as const }
           : row;
       return toHitlApprovalViewDto(ctx, effectiveRow, lookup, nowMs, workbenchSessionId);
+    },
+
+    /** Feature 931（R2-P1-1）：vapp_ 追爆审批单独立路由，显式拒绝 APPROVED_WITH_EDITS 原位直通 */
+    async decideViralApproval(
+      ctx: TenantContext,
+      approvalId: ViralApprovalId,
+      input: DecideHitlInput,
+    ) {
+      if (input.decision === 'APPROVED_WITH_EDITS') {
+        throw AppError.conflict('追爆发布审批不支持原位修改直通，请在编辑器保存新版本后重新确认');
+      }
+      if (!deps.decideViralApproval) {
+        throw AppError.notFound('追爆审批处理器未就绪');
+      }
+      const viralRes = await deps.decideViralApproval(ctx, {
+        approvalId,
+        decision: input.decision,
+        note: input.reason,
+      });
+      return {
+        approvalId,
+        status: viralRes.status,
+        turnId: null as AgentTurnId | null,
+        signalApplied: false,
+        publishItemId: viralRes.publishItemId,
+        idempotentHit: false,
+      };
     },
 
     async decideApproval(

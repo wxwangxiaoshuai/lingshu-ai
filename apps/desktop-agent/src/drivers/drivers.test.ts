@@ -44,6 +44,10 @@ describe('desktop-agent drivers & runtime', () => {
       'douyin.imagetext',
       'xiaohongshu.backfill_url',
       'douyin.backfill_url',
+      'douyin.video',
+      'wechat_channels.video',
+      'viral.benchmark_sweep',
+      'viral.metrics_collect',
     ]);
   });
 

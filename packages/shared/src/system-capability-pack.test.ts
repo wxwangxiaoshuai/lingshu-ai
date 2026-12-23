@@ -30,10 +30,13 @@ describe('buildMerchantDeepLink', () => {
 
     expect(buildMerchantDeepLink('approvals_pending')).toBe('/approvals?tab=pending&status=PENDING');
     expect(buildMerchantDeepLink('settings_billing', { tab: 'hack' })).toBe('/settings/billing');
-    expect(buildMerchantDeepLink('growth_geo', { tab: 'keywords' })).toBe('/growth/geo?tab=keywords');
+    expect(buildMerchantDeepLink('growth_geo', { tab: 'keywords' })).toBe('/geo?tab=keywords');
+    expect(buildMerchantDeepLink('viral_center')).toBe('/viral');
+    expect(buildMerchantDeepLink('viral_task_detail', { taskId: 'vtsk_1' })).toBe('/viral?tab=tasks&taskId=vtsk_1');
+    expect(buildMerchantDeepLink('viral_roi')).toBe('/viral?tab=roi');
     expect(buildMerchantDeepLink('assets_anchors')).toBe('/assets?view=anchors');
     expect(buildMerchantDeepLink('assets_library',{tab:'TRASHED',token:'x'})).toBe('/assets?tab=TRASHED');
-    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(18);
+    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(21);
   });
 });
 

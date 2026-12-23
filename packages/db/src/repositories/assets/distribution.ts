@@ -3,7 +3,7 @@ import {and,eq,inArray,sql} from 'drizzle-orm';
 import {AssetIdSchema,type AssetListQuery,type AssetReference,type AssetUse,type TenantId} from '@lingshu/shared';
 import type {TenantTx} from '../../client.js';
 import {tenantWhere} from '../../tenant-scope.js';
-import {assetRefs as refs,assetUsage as usage,mediaAssets as a} from '../../schema/assets.js';
+import {assetRefs as refs,assetUsage as usage,assetWorkContributions as workContrib,mediaAssets as a} from '../../schema/assets.js';
 import {assetFilters,type AssetRange} from './library.js';
 
 export async function addAssetUsage(tx:TenantTx,tenantId:TenantId,item:AssetUse) {
@@ -73,6 +73,94 @@ export async function addAssetMetrics(tx:TenantTx,tenantId:TenantId,
   const values=sql.join(items.map(i=>sql`(${i.assetId}::text,${i.leads}::bigint,${i.impressions}::bigint)`),sql`,`);
   await tx.execute(sql`update media_assets as m set leads=m.leads+v.leads,impressions=m.impressions+v.impressions,
     updated_at=now() from (values ${values}) as v(id,leads,impressions)
+    where m.tenant_id=${tenantId} and m.id=v.id`);
+}
+
+/** 批量查询指定作品对一组素材的历史绝对贡献（931 CHG-06 同事务防 N+1） */
+export async function findWorkContributionsBatch(
+  tx: TenantTx,
+  tenantId: TenantId,
+  assetIds: readonly string[],
+  sourceType: string,
+  sourceObjectId: string,
+): Promise<Map<string, { readonly impressions: number; readonly leads: number }>> {
+  if (assetIds.length === 0) return new Map();
+  const rows = await tx
+    .select({
+      assetId: workContrib.assetId,
+      impressions: workContrib.impressions,
+      leads: workContrib.leads,
+    })
+    .from(workContrib)
+    .where(
+      tenantWhere(
+        workContrib,
+        tenantId,
+        inArray(workContrib.assetId, [...assetIds]),
+        eq(workContrib.sourceType, sourceType),
+        eq(workContrib.sourceObjectId, sourceObjectId),
+      ),
+    );
+  return new Map(
+    rows.map((r) => [r.assetId, { impressions: Number(r.impressions), leads: Number(r.leads) }]),
+  );
+}
+
+/** 批量 UPSERT 单作品对一组素材的绝对贡献 */
+export async function upsertWorkContributionsBatch(
+  tx: TenantTx,
+  tenantId: TenantId,
+  items: readonly {
+    readonly assetId: string;
+    readonly sourceType: string;
+    readonly sourceObjectId: string;
+    readonly impressions: number;
+    readonly leads: number;
+  }[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const now = new Date();
+  await tx
+    .insert(workContrib)
+    .values(
+      items.map((item) => ({
+        id: randomUUID(),
+        tenantId,
+        assetId: item.assetId,
+        sourceType: item.sourceType,
+        sourceObjectId: item.sourceObjectId,
+        impressions: Math.max(0, Math.trunc(item.impressions)),
+        leads: Math.max(0, Math.trunc(item.leads)),
+        updatedAt: now,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [workContrib.tenantId, workContrib.assetId, workContrib.sourceType, workContrib.sourceObjectId],
+      set: {
+        impressions: sql`excluded.impressions`,
+        leads: sql`excluded.leads`,
+        updatedAt: now,
+      },
+      setWhere: tenantWhere(workContrib, tenantId),
+    });
+}
+
+/** 批量按差额更新 media_assets 汇总指标列（GREATEST(0, ...) 防负值） */
+export async function applyAssetMetricsDeltaBatch(
+  tx: TenantTx,
+  tenantId: TenantId,
+  deltas: readonly { readonly assetId: string; readonly deltaImpressions: number; readonly deltaLeads: number }[],
+): Promise<void> {
+  if (deltas.length === 0) return;
+  const values = sql.join(
+    deltas.map((d) => sql`(${d.assetId}::text,${d.deltaLeads}::bigint,${d.deltaImpressions}::bigint)`),
+    sql`,`,
+  );
+  await tx.execute(sql`update media_assets as m
+    set leads=GREATEST(0, m.leads+v.delta_leads),
+        impressions=GREATEST(0, m.impressions+v.delta_impressions),
+        updated_at=now()
+    from (values ${values}) as v(id,delta_leads,delta_impressions)
     where m.tenant_id=${tenantId} and m.id=v.id`);
 }
 

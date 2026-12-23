@@ -531,3 +531,24 @@ export { GeoMultiSyndicateCard, GeoVariantUpdates } from './ai/geo-multi-syndica
 export { AssetPickerCard, AssetUnderstandCard } from './ai/asset-picker-card.js';
 export * from './desktop-console.js';
 export * from './media-library.js';
+export {
+  ViralQuotaPill,
+  ViralRadarCard,
+  ViralFeedComposer,
+  ViralPhoneStage,
+  ViralStoryboardCard,
+  ViralGeneArt,
+  ViralGeneCard,
+  type ViralQuotaPillProps,
+  type ViralRadarCardProps,
+  type ViralFeedComposerProps,
+  type ViralPhoneStageProps,
+  type ViralStoryboardCardProps,
+  type ViralGeneArtProps,
+  type ViralGeneCardProps,
+} from './viral/viral-components.js';
+export {
+  ViralDeconstructCard,
+  ViralDraftCard,
+  ViralPublishCard,
+} from './ai/a2ui-viral-cards.js';

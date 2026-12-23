@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>一键追爆内容工厂与多平台矩阵发布闭环（v1.2） — 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">状态机与流程</a>
+        <a href="#sec-ui">导航与 UI 映射</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">一键追爆内容工厂与多平台矩阵发布闭环（v1.2）</h1>
+          <p class="hero-lead">下线历史 <code>/content</code> 占位，正式上线商家端独立「追爆中心（<code>/viral</code>）」并同步将 <code>/growth</code> 重构迁移至 <code>/geo</code>（「AI 搜索获客」）；与总管家 <code>sys_viral</code> 形成双轨闭环，打通「双模发现 → 爆款拆解 → 真素材重构与零时间轴轻量成片 → 980 合规与两层快照审批 → 桌面端安全矩阵发布 → 衰减回采与 944/932 同事务归因反哺」全链路。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 210" width="100%" role="img" aria-label="一键追爆内容工厂七步闭环与双入口架构示意">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1L9 5L0 9Z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="16" y="16" width="176" height="52" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="104" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">/viral 追爆中心</text>
+              <text x="104" y="56" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.7">1:1 原型 · /geo AI 搜索获客</text>
+
+              <rect x="216" y="16" width="192" height="52" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="312" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">总管家 sys_viral</text>
+              <text x="312" y="56" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.7">3 张 A2UI 卡 · 五类动作契约</text>
+
+              <rect x="432" y="16" width="192" height="52" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="528" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">desktop-agent</text>
+              <text x="528" y="56" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.7">pre-submit-check · 4 类 Driver</text>
+
+              <line x1="104" y1="68" x2="104" y2="102" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arr)"/>
+              <line x1="312" y1="68" x2="312" y2="102" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arr)"/>
+              <line x1="528" y1="104" x2="528" y2="72" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arr)"/>
+
+              <rect x="16" y="106" width="608" height="86" rx="12" fill="none" stroke="var(--doc-text)" stroke-opacity="0.25" stroke-width="1.2"/>
+              <text x="32" y="128" font-size="12" font-weight="600" fill="var(--doc-brand)">core-domains/viral + 独立队列 viral_media_render + 复用 Port 底座</text>
+              <text x="32" y="152" font-size="11" fill="var(--doc-text)" opacity="0.8">932 同事务绝对贡献 UPSERT · 944 VIRAL_CONTENT(PAGE_PARAM) · 977/978 AGGREGATE_TO_PARENT 解耦补结</text>
+              <text x="32" y="174" font-size="11" fill="var(--doc-text)" opacity="0.8">PG 16 FORCE RLS + 咨询锁 · 两层快照 viral_approvals · 保守对账 NEEDS_RECONCILE · 946 免费巡检</text>
+            </svg>
+          </div>
+        </figure>
+      </section>
+
+      <section id="sec-arch">
+        <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+        <ul>
+          <li><strong>最前置积分预检与聚合解耦</strong>：任何外调前只读预检保守上限；所有复合子模型调用透传 <code>billingContext: AGGREGATE_TO_PARENT</code>，产物落库与聚合结算解耦（先落产物与 <code>settlement_payload_json</code> 再幂等结算，超时交 <code>job-worker</code> 补结）；全命中音轨缓存走 <code>RELEASED_ZERO_USAGE</code> 零扣分。</li>
+          <li><strong>两层快照哈希与保守防重发</strong>：<code>viral_drafts.content_snapshot_hash</code> 锁内容，<code>viral_approvals</code> / <code>viral_publish_items</code> 锁 <code>target_snapshot_hash</code>；固定锁序（先锁草稿再原子转出审批单），禁直通 <code>APPROVED_WITH_EDITS</code>；桌面端点击发布前同步调 <code>pre-submit-check</code>，超时/断网默认保守转 <code>NEEDS_RECONCILE</code>。</li>
+          <li><strong>同事务绝对贡献与零 N+1</strong>：932 新增同事务 <code>syncWorkAttributionContributionInTx</code>（<code>UPSERT</code> 单作品绝对贡献，无嵌套事务死锁）；944 扩展 <code>PAGE_PARAM</code>、<code>VIRAL_WORK</code>、<code>touchedAt</code> 与迟到归因变更冲正事件；ROI 列表直读冗余列并批量单次调 944。</li>
+        </ul>
+        <figure class="diagram-card" data-diagram>
+          <div class="diagram-output" tabindex="0" hidden></div>
+          <figcaption>整体系统分层与跨模块复用边界</figcaption>
+          <details>
+            <summary>查看图源</summary>
+            <pre data-mermaid>flowchart TB
+    accTitle: 931 一键追爆内容工厂整体架构
+    WM["web-merchant&lt;br/&gt;/viral 追爆中心 · /geo AI 搜索获客"]
+    WA["web-admin&lt;br/&gt;新开通与存量企业配额覆写 + 监控"]
+    DA["desktop-agent&lt;br/&gt;4 类 Driver + stream.pipeline + pre-submit-check"]
+    API["apps/api&lt;br/&gt;modules/viral + 审批中心聚合"]
+    AW["apps/agent-worker&lt;br/&gt;sys_viral + 3 A2UI Cards"]
+    JW["apps/job-worker&lt;br/&gt;独立队列 viral_media_render + 补结/游标 sweep"]
+    VD["core-domains/viral"]
+    PORTS["932 / 944 / 946 / 935 / 977 / 978 / 980 Ports"]
+    INFRA[("PG 16 FORCE RLS + Advisory Locks / Redis / COS")]
+    WM --&gt; API
+    WA --&gt; API
+    WM &lt;--&gt; AW
+    API --&gt; VD
+    AW --&gt; VD
+    JW --&gt; VD
+    VD --&gt; PORTS
+    PORTS &lt;--&gt;|WSS + pre-submit-check| DA
+    VD --&gt; INFRA
+    JW --&gt; INFRA</pre>
+          </details>
+        </figure>
+      </section>
+
+      <section id="sec-data">
+        <h2><span data-icon="database" aria-hidden="true"></span>数据结构与多租户隔离</h2>
+        <p>所有新增表位于 <code>packages/db/src/schema/viral.ts</code>（迁移 <code>0057</code>），932 同事务贡献表 <code>asset_work_contributions</code> 与 944 <code>lead_touchpoints</code> 复合索引位于迁移 <code>0058</code>。全表强制 <code>tenant_id NOT NULL</code>、<code>FORCE RLS</code>、零物理外键、全中文 <code>COMMENT</code>；除 <code>viral_genes</code> 外全部业务表强制 <code>store_id TEXT NOT NULL</code>；配额与体验次数采用 PG 事务咨询锁 <code>pg_advisory_xact_lock</code> 免建冗余锁表。</p>
+        <figure class="diagram-card" data-diagram>
+          <div class="diagram-output" tabindex="0" hidden></div>
+          <figcaption>追爆业务域核心实体关系（ER）</figcaption>
+          <details>
+            <summary>查看图源</summary>
+            <pre data-mermaid>erDiagram
+    accTitle: 931 追爆内容工厂核心数据模型
+    viral_monitors ||--o{ viral_radar_items : "discovers"
+    viral_radar_items ||--o{ viral_tasks : "spawns"
+    viral_genes ||--o{ viral_tasks : "reuses"
+    viral_tasks ||--o{ viral_drafts : "has_platform_drafts"
+    viral_drafts ||--o{ viral_render_jobs : "renders_video"
+    viral_drafts ||--o{ viral_approvals : "requests_approval"
+    viral_drafts ||--o{ viral_publish_items : "dispatches_targets"
+    viral_publish_items ||--o{ viral_asset_reservations : "locks_assets"
+    viral_publish_items ||--o{ viral_metrics_snapshots : "collects_24h_72h_7d"
+    viral_publish_items ||--o{ viral_metrics_sync_baselines : "syncs_gene"
+    viral_trial_publish_ledgers }o--|| viral_publish_items : "tracks_trial_3_quota"</pre>
+          </details>
+        </figure>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>表名</th><th>主键前缀</th><th>核心约束与部分索引</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>viral_monitors</code></td><td><code>vmon_</code></td><td><code>store_id NOT NULL</code>；<code>UNIQUE NULLS NOT DISTINCT (tenant_id, store_id, monitor_type, platform, target_value) WHERE deleted_at IS NULL</code></td></tr>
+              <tr><td><code>viral_drafts</code></td><td><code>vdft_</code></td><td>新增 <code>content_snapshot_hash</code> 与 <code>sections_json ({opening,body,cta})</code> 供 BR-16 bigram 相似度差异化校验</td></tr>
+              <tr><td><code>viral_approvals</code></td><td><code>vapp_</code></td><td>独立审批表锁定 <code>target_snapshot_hash</code>，含 <code>UNIQUE(tenant_id, draft_id, account_slot_id) WHERE status='PENDING'</code> 防重复送审；<code>agent-hitl</code> 按 <code>vapp_</code> 统一分发</td></tr>
+              <tr><td><code>viral_render_jobs</code></td><td><code>vrnd_</code></td><td>新增 <code>settlement_status</code> 与 <code>settlement_payload_json</code> 及 <code>WHERE settlement_status='PENDING'</code> 部分索引</td></tr>
+              <tr><td><code>viral_publish_items</code></td><td><code>vpub_</code></td><td>新增 <code>target_snapshot_hash</code>、<code>latest_metrics_json</code>、<code>hidden_from_list</code> 及 4 个极稀疏部分索引</td></tr>
+              <tr><td><code>viral_asset_reservations</code></td><td><code>vres_</code></td><td><code>UNIQUE(tenant_id, platform, account_slot_id, asset_id) WHERE status='ACTIVE'</code> 原子防并发撞车</td></tr>
+              <tr><td><code>asset_work_contributions</code></td><td><code>awc_</code></td><td>932 新增（0058）：<code>UNIQUE(tenant_id, asset_id, source_type, source_object_id)</code> 支持同事务绝对贡献 UPSERT</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="sec-flow">
+        <h2><span data-icon="flow" aria-hidden="true"></span>保守防重发状态机与核心流程</h2>
+        <p><strong>保守对账铁律</strong>：严禁仅凭云端 <code>submit_attempted=false</code> 判未发；超时（接管 15m / 上传 30m，同步改造 935 云端 sweeper 与桌面端）及断网一律先发 <code>cancelExecution</code> 并默认保守转 <code>NEEDS_RECONCILE</code>，仅收到桌面端明确结构化中止/拒发回执或人工核实后才置 <code>FAILED(failure_confirmed_unsubmitted=true)</code> 并释放占用。</p>
+        <figure class="diagram-card" data-diagram>
+          <div class="diagram-output" tabindex="0" hidden></div>
+          <figcaption>单条发布明细（viral_publish_items）保守防重发状态机</figcaption>
+          <details>
+            <summary>查看图源</summary>
+            <pre data-mermaid>stateDiagram-v2
+    accTitle: 发布明细保守防重发状态机
+    [*] --&gt; SCHEDULED : 原子占位+体验预占
+    [*] --&gt; DISPATCHING : 立即发布
+    SCHEDULED --&gt; CANCELLED : 改稿/撤权/取消
+    SCHEDULED --&gt; DISPATCHING : 复核版本/授权/935账号通过
+    DISPATCHING --&gt; PUBLISHING : 桌面ACK(stage_started_at)
+    DISPATCHING --&gt; FAILED : 明确未受理/提交前中止
+    DISPATCHING --&gt; NEEDS_RECONCILE : 30s未ACK/断网(保守)
+    PUBLISHING --&gt; NEED_HUMAN : 滑块/验证(15m)
+    NEED_HUMAN --&gt; PUBLISHING : 人工验证后 pre-submit-check 通过
+    NEED_HUMAN --&gt; FAILED : 明确提交前中止回执
+    NEED_HUMAN --&gt; NEEDS_RECONCILE : 15m超时或断网(保守)
+    PUBLISHING --&gt; PUBLISHED : 回链+留证(7d冷却+944激活)
+    PUBLISHING --&gt; FAILED : 明确提交前中止/平台拒发回执
+    PUBLISHING --&gt; NEEDS_RECONCILE : 30m超时/断网/回执丢失(保守)
+    NEEDS_RECONCILE --&gt; PUBLISHED : 核实已发
+    NEEDS_RECONCILE --&gt; FAILED : 证据证实未发(释放占位)
+    FAILED --&gt; DISPATCHING : 仅明确未发可单行重试</pre>
+          </details>
+        </figure>
+      </section>
+
+      <section id="sec-ui">
+        <h2><span data-icon="module" aria-hidden="true"></span>导航重构与 1:1 原型 UI 映射</h2>
+        <ul>
+          <li><strong>已确认导航重构</strong>：下线 <code>/content</code>（「内容增长」占位）；正式上线 <code>/viral</code>（「追爆中心」）；既有 <code>growth</code> 更名为「AI 搜索获客」并全量迁至 <code>/geo</code>（同步 10 处路由、深链与单测）。</li>
+          <li><strong>双 UI 门禁与语义 Token</strong>：原型硬编码色值 100% 映射 <code>tokens.css</code> 语义层（U1–U3）；专属视觉组件统一下沉 <code>packages/ui/src/viral/</code> 并登记画廊；业务层零样式类（U4）、零 Drawer、零裸原生控件；3 张 A2UI 卡严守 <code>INSPECT_NAV</code> 仅传 <code>routePath</code>/<code>modalKind</code>，避开 <code>publish*</code> 黑名单前缀，支持 4 态与 <code>resolvedState</code>。</li>
+          <li><strong>管理端完整覆盖</strong>：同步扩展新开通（<code>AdminManualActivateModal</code>）、存量企业改配额（<code>AdminTenantSubscriptionPanel</code>）与中文 Diff 审计（<code>manual-activate-diff.ts</code>）。</li>
+        </ul>
+      </section>
+
+      <section id="sec-code">
+        <h2><span data-icon="code" aria-hidden="true"></span>主要变更清单与核心代码边界</h2>
+        <pre><code class="language-diff">+ packages/shared/src/viral.ts                                  # 枚举/sections/四档配额契约
+! packages/shared/src/proactive-routine.ts                      # VIRAL_BENCHMARK_SWEEP 归为 SCHEDULED
+! packages/shared/src/a2ui-actions.ts &amp; a2ui-catalog.ts         # /growth→/geo、/viral 与 3 张新卡 Schema
++ packages/db/migrations/0057_viral_content_factory.sql         # 13 张核心表(FORCE RLS + 4 个稀疏部分索引)
++ packages/db/migrations/0058_lead_assets_viral_ext.sql         # 932 asset_work_contributions + 944 复合索引
+! packages/core-domains/src/assets/distribution.ts              # batchKey 哈希修复 + 系统上下文 + 同事务绝对贡献 UPSERT
+! packages/core-domains/src/lead/lead-attribution-*.service.ts  # PAGE_PARAM / VIRAL_WORK / 冲突 409 / touchedAt
++ packages/core-domains/src/viral/{domain,repositories,services}/* # 整数高潜/bigram 差异化/两层快照审批/发布编排
++ apps/job-worker/src/handlers/viral-*.handler.ts               # 独立队列 viral_media_render + 补结 + 游标 sweep
+! apps/job-worker/src/handlers/desktop-sweeper.handler.ts       # 按任务透传 15m/30m 超时，防误杀 931
++ apps/desktop-agent/src/drivers/{douyin,wechat-channels,viral-*}.ts # 4 类 Driver + stream.pipeline + pre-submit-check
++ packages/ui/src/viral/* &amp; ai/a2ui-viral-cards.tsx             # 1:1 原型组件与 3 张 A2UI 卡
+! apps/web-merchant/src/router/routes.tsx &amp; pages/viral/*       # 下线 /content、上线 /viral、/growth→/geo
+! apps/web-admin/src/pages/tenants/{AdminManualSubscriptionModals,AdminTenantSubscriptionPanel,manual-activate-diff}.ts*</code></pre>
+      </section>
+
+      <section id="sec-summary">
+        <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+        <p>v1.2 方案已全量收敛首轮 L4 三方独立评审的全部 7 项 P0、9 项 P1、3 项 P2 意见，第二轮 L4 复评的 5 项 P1 生效条件与 4 项 P2 建议，以及 <code>/content</code> 下线与 <code>/growth → /geo</code>（「AI 搜索获客」）导航重构决策，正式达到 L4 实施就绪状态。</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

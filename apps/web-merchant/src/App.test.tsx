@@ -45,12 +45,12 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     // 960 FR-02：主侧栏展示 9 条已上线路由，2 条未上线路由收敛至「即将上线」弹出菜单
     const reachable = Array.from(nav.querySelectorAll('li > a')).map((a) => a.getAttribute('href'));
     expect(reachable.sort()).toEqual(
-      ['/workbench', '/agents', '/reach', '/approvals', '/growth', '/assets', '/knowledge', '/crm', '/settings'].sort(),
+      ['/workbench', '/agents', '/reach', '/approvals', '/geo', '/viral', '/assets', '/knowledge', '/crm', '/settings'].sort(),
     );
     fireEvent.click(screen.getByRole('button', { name: /即将上线/ }));
     expect(screen.getByRole('link', { name: '经营驾驶舱' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '内容增长' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '全域获客' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '追爆中心' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'AI 搜索获客' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '线索中心' })).toBeTruthy();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     const current = screen

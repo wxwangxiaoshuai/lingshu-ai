@@ -1,12 +1,13 @@
-import {createHmac} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {
   AppError, AssetListSchema, AssetMetricsSchema, AssetUseSchema, AssetReferenceSchema,
   BrandAnchorSlotSchema, assertPermission, type TenantContext, type TenantId, type AssetId,
   type AssetListQuery, type AssetMetrics, type AssetUse, type AssetReference, type StoreId,
 } from '@lingshu/shared';
 import {
-  addAssetMetrics, addAssetUsage, anchorRows, assetClock, lockAssets, matchAssets,
-  setAssetReference, setAssetReferencesBatch, withTenantTransaction, type LingShuDb, type TenantTx,
+  addAssetMetrics, addAssetUsage, anchorRows, applyAssetMetricsDeltaBatch, assetClock,
+  findWorkContributionsBatch, lockAssets, matchAssets, setAssetReference, setAssetReferencesBatch,
+  upsertWorkContributionsBatch, withTenantTransaction, type LingShuDb, type TenantTx,
 } from '@lingshu/db';
 import {canAccessAsset,pickAssetAnchor} from './domain/policy.js';
 import {distributeAssetMetrics,rankAssets} from './domain/ranking.js';
@@ -160,11 +161,81 @@ export function createAssetDistribution(deps:Dependencies) {
           throw AppError.forbidden('不可跨门店引用其他门店专属素材');
         }
       }
-      const batchKey=items.map(i=>i.idempotencyKey).sort().join('|').slice(0,120);
+      const batchKey=createHash('sha256').update(items.map(i=>i.idempotencyKey).sort().join('|')).digest('hex');
       return execute(tx,ctx,'reference_batch',batchKey,{items,targetStoreId:options?.targetStoreId??null},async()=>{
         const count=await setAssetReferencesBatch(tx,tenantId,items);
         return {count};
       });
+    },
+    /** 系统上下文释放素材引用（豁免操作者撤权/离职/租户冻结拦阻，按排序 ID 固定锁序） */
+    async syncAssetReferencesSystemInTx(
+      tx: TenantTx,
+      tenantId: TenantId,
+      rawItems: readonly AssetReference[],
+    ) {
+      if (rawItems.length === 0) return { count: 0 };
+      const items = rawItems.map((raw) => AssetReferenceSchema.parse(raw));
+      const uniqueIds = [...new Set(items.map((i) => i.assetId))].sort();
+      await lockAssets(tx, tenantId, uniqueIds);
+      const count = await setAssetReferencesBatch(tx, tenantId, items);
+      return { count };
+    },
+    /** 系统上下文记录素材冷却使用（用于 931 异步终态回执转 7 天冷却，豁免撤权/冻结拦阻） */
+    async recordAssetUsageSystemInTx(tx: TenantTx, tenantId: TenantId, raw: AssetUse) {
+      const item = AssetUseSchema.parse(raw);
+      const uniqueIds = [...new Set([item.assetId, ...item.parentIds])].sort();
+      await lockAssets(tx, tenantId, uniqueIds);
+      await addAssetUsage(tx, tenantId, item);
+      return { assetId: item.assetId, parentIds: item.parentIds };
+    },
+    /** 在调用方已有 TenantTx 内按单作品绝对贡献幂等 UPSERT 并原子差额更新 media_assets 汇总列（CHG-06） */
+    async syncWorkAttributionContributionInTx(
+      tx: TenantTx,
+      tenantId: TenantId,
+      input: {
+        readonly assetIds: readonly AssetId[];
+        readonly sourceType: 'VIRAL_CONTENT';
+        readonly sourceObjectId: string;
+        readonly impressions: number;
+        readonly leads: number;
+      },
+    ): Promise<void> {
+      const uniqueAssetIds = [...new Set(input.assetIds)].sort();
+      if (uniqueAssetIds.length === 0) return;
+      const safeImpressions = Math.max(0, Math.trunc(input.impressions));
+      const safeLeads = Math.max(0, Math.trunc(input.leads));
+      await lockAssets(tx, tenantId, uniqueAssetIds);
+      const prevMap = await findWorkContributionsBatch(
+        tx,
+        tenantId,
+        uniqueAssetIds,
+        input.sourceType,
+        input.sourceObjectId,
+      );
+      await upsertWorkContributionsBatch(
+        tx,
+        tenantId,
+        uniqueAssetIds.map((assetId) => ({
+          assetId,
+          sourceType: input.sourceType,
+          sourceObjectId: input.sourceObjectId,
+          impressions: safeImpressions,
+          leads: safeLeads,
+        })),
+      );
+      const deltas = uniqueAssetIds
+        .map((assetId) => {
+          const prev = prevMap.get(assetId);
+          return {
+            assetId,
+            deltaImpressions: safeImpressions - (prev?.impressions ?? 0),
+            deltaLeads: safeLeads - (prev?.leads ?? 0),
+          };
+        })
+        .filter((d) => d.deltaImpressions !== 0 || d.deltaLeads !== 0);
+      if (deltas.length > 0) {
+        await applyAssetMetricsDeltaBatch(tx, tenantId, deltas);
+      }
     },
     ingestAssetAttributionMetrics(tenantId:TenantId,ctx:TenantContext,raw:AssetMetrics) {
       const item=AssetMetricsSchema.parse(raw);

@@ -26,6 +26,11 @@ import {
   GeoMultiSyndicateCardPropsSchema,
   GeoPublishApprovalCardPropsSchema,
 } from './geo.js';
+import {
+  ViralDeconstructCardPropsSchema,
+  ViralDraftCardPropsSchema,
+  ViralPublishCardPropsSchema,
+} from './viral.js';
 import { ComplianceChannelSchema } from './compliance.js';
 import { TenantIndustrySchema } from './enums.js';
 import {
@@ -93,6 +98,9 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'geo_anchor_sync_card',
   'geo_publish_approval_card',
   'geo_multi_syndicate',
+  'viral_deconstruct_card',
+  'viral_draft_card',
+  'viral_publish_card',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -456,6 +464,10 @@ export const DesktopExecutionCardPropsSchema = z
       'douyin.imagetext',
       'xiaohongshu.backfill_url',
       'douyin.backfill_url',
+      'douyin.video',
+      'wechat_channels.video',
+      'viral.benchmark_sweep',
+      'viral.metrics_collect',
     ]),
     publishMode: z.enum(['DRAFT', 'PUBLISH']).optional(),
     taskTitle: z.string().min(1).max(160),
@@ -564,6 +576,9 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   geo_anchor_sync_card: GeoAnchorSyncCardPropsSchema,
   geo_publish_approval_card: GeoPublishApprovalCardPropsSchema,
   geo_multi_syndicate: GeoMultiSyndicateCardPropsSchema,
+  viral_deconstruct_card: ViralDeconstructCardPropsSchema,
+  viral_draft_card: ViralDraftCardPropsSchema,
+  viral_publish_card: ViralPublishCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

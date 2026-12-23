@@ -6,6 +6,7 @@ import { createDefaultDriverRegistry } from '../drivers/registry.js';
 import { createLadderScreenshotCompressor } from '../drivers/screenshot-compressor.js';
 import { createDeviceCredentialStore, type StoredDeviceCredentials } from './credential-store.js';
 import { createDesktopSlotManager } from './slot-manager.js';
+import { cleanupDesktopTempDirsOnBoot, TerminalReceiptQueue } from './terminal-receipt-queue.js';
 import { createDesktopWssClient, type DesktopWssClient } from './wss-client.js';
 
 const API_BASE_URL = process.env.DESKTOP_CLOUD_API_BASE_URL ?? 'http://127.0.0.1:3000';
@@ -94,6 +95,8 @@ function createTrayWindow(): BrowserWindow {
 
 async function bootstrapElectronApp() {
   const userDataDir = app.getPath('userData');
+  await cleanupDesktopTempDirsOnBoot(os.tmpdir(), userDataDir);
+  const receiptQueue = new TerminalReceiptQueue(userDataDir);
   const credStore = createDeviceCredentialStore({ userDataDir, safeStorage });
   const registry = createDefaultDriverRegistry();
   const compressScreenshot = createLadderScreenshotCompressor((buf) => nativeImage.createFromBuffer(buf));
@@ -112,7 +115,18 @@ async function bootstrapElectronApp() {
       }
     },
     onResult: (payload) => {
-      wssClient?.sendHandsResult(payload);
+      const executionId = String(payload['executionId'] ?? '');
+      const status = payload['status'] === 'COMPLETED' ? 'COMPLETED' : 'FAILED';
+      void receiptQueue
+        .enqueue({
+          executionId,
+          status,
+          payload,
+          createdAtIso: new Date().toISOString(),
+        })
+        .finally(() => {
+          wssClient?.sendHandsResult(payload);
+        });
     },
     onStateChanged: () => broadcastState(slotManager),
     onSlotHealthDetected: (slotId, health) => {
@@ -166,9 +180,19 @@ async function bootstrapElectronApp() {
       void credStore.clear();
       broadcastState(slotManager);
     },
+    onResultAck: (executionId) => {
+      void receiptQueue.acknowledge(executionId);
+    },
     onConnectionChanged: (isOnline) => {
       connected = isOnline;
-      if (isOnline) void fetchBootstrap(slotManager);
+      if (isOnline) {
+        void fetchBootstrap(slotManager);
+        void receiptQueue.list().then((pending) => {
+          for (const receipt of pending) {
+            wssClient?.sendHandsResult(receipt.payload);
+          }
+        });
+      }
       broadcastState(slotManager);
     },
   });
@@ -298,4 +322,7 @@ async function bootstrapElectronApp() {
   });
 }
 
-void app.whenReady().then(bootstrapElectronApp);
+void app.whenReady().then(async () => {
+  await cleanupDesktopTempDirsOnBoot(os.tmpdir(), app.getPath('userData'));
+  await bootstrapElectronApp();
+});

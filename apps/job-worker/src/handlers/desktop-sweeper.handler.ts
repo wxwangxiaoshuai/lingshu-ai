@@ -10,6 +10,7 @@ import {
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
   isGeoDesktopActionCode,
+  isViralDesktopActionCode,
   RedisKeys,
   SignalKeys,
   type AgentLedgerEntryId,
@@ -68,6 +69,16 @@ export interface DesktopSweeperGeoSettledHook {
   }): Promise<void>;
 }
 
+/** Feature 931：桌面端超时回调（R2-P1-3：931 NEED_HUMAN/RUNNING/DISPATCHING 超时一律保守转 NEEDS_RECONCILE） */
+export interface DesktopSweeperViralSettledHook {
+  (payload: {
+    readonly tenantId: TenantId;
+    readonly desktopExecutionId: string;
+    readonly publishItemId?: string;
+    readonly terminalClass: 'EXPIRED' | 'RECONCILE_REQUIRED';
+  }): Promise<void>;
+}
+
 /**
  * 守护任务 1（每 5 分钟）：扫描离线待领超过 24h 的任务 -> EXPIRED + signalTurn(FAILED) + 管家播报 + GEO 终态入队
  * （绝不触 ManualReconcile；支持分布式锁、稳定 (ts, id) 游标与按租户异常隔离）
@@ -78,6 +89,7 @@ export async function runDesktopOfflineQueueSweeper(deps: {
   readonly lock?: DistributedLockPort;
   readonly logger?: Logger;
   readonly enqueueGeoDesktopSettled?: DesktopSweeperGeoSettledHook;
+  readonly enqueueViralDesktopSettled?: DesktopSweeperViralSettledHook;
   readonly pushBriefNotification?: (
     tenantId: TenantId,
     payload: { readonly code: string; readonly taskTitle: string },
@@ -107,6 +119,12 @@ export async function runDesktopOfflineQueueSweeper(deps: {
           readonly probeResultId?: string;
           readonly terminalClass: 'EXPIRED';
         }> = [];
+        const viralSettledList: Array<{
+          readonly tenantId: TenantId;
+          readonly desktopExecutionId: string;
+          readonly publishItemId?: string;
+          readonly terminalClass: 'EXPIRED';
+        }> = [];
 
         try {
           await withTenantTransaction(deps.db, tenantId, async (tx) => {
@@ -122,6 +140,17 @@ export async function runDesktopOfflineQueueSweeper(deps: {
                   probeResultId:
                     typeof updated.argsJson?.['probeResultId'] === 'string'
                       ? (updated.argsJson['probeResultId'] as string)
+                      : undefined,
+                  terminalClass: 'EXPIRED',
+                });
+              }
+              if (isViralDesktopActionCode(updated.actionCode)) {
+                viralSettledList.push({
+                  tenantId,
+                  desktopExecutionId: updated.ledgerEntryId ?? updated.id,
+                  publishItemId:
+                    typeof updated.argsJson?.['publishItemId'] === 'string'
+                      ? (updated.argsJson['publishItemId'] as string)
                       : undefined,
                   terminalClass: 'EXPIRED',
                 });
@@ -150,6 +179,9 @@ export async function runDesktopOfflineQueueSweeper(deps: {
 
         if (geoSettledList.length > 0 && deps.enqueueGeoDesktopSettled) {
           await Promise.allSettled(geoSettledList.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+        }
+        if (viralSettledList.length > 0 && deps.enqueueViralDesktopSettled) {
+          await Promise.allSettled(viralSettledList.map((p) => deps.enqueueViralDesktopSettled!(p)));
         }
         if (wakes.length > 0) {
           const pubRes = await Promise.allSettled(
@@ -194,6 +226,7 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
   readonly lock?: DistributedLockPort;
   readonly logger?: Logger;
   readonly enqueueGeoDesktopSettled?: DesktopSweeperGeoSettledHook;
+  readonly enqueueViralDesktopSettled?: DesktopSweeperViralSettledHook;
   readonly now?: Date;
 }): Promise<{ readonly failedCount: number; readonly reconciledCount: number }> {
   return runWithOptionalLock(
@@ -225,6 +258,12 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
             readonly probeResultId?: string;
             readonly terminalClass: 'FAILED_AFTER_DISPATCH' | 'RECONCILE_REQUIRED';
           }> = [];
+          const viralSettledList: Array<{
+            readonly tenantId: TenantId;
+            readonly desktopExecutionId: string;
+            readonly publishItemId?: string;
+            readonly terminalClass: 'RECONCILE_REQUIRED';
+          }> = [];
 
           try {
             await withTenantTransaction(deps.db, tenantId, async (tx) => {
@@ -242,6 +281,17 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
                           ? (failed.argsJson['probeResultId'] as string)
                           : undefined,
                       terminalClass: 'FAILED_AFTER_DISPATCH',
+                    });
+                  }
+                  if (isViralDesktopActionCode(failed.actionCode)) {
+                    viralSettledList.push({
+                      tenantId,
+                      desktopExecutionId: failed.ledgerEntryId ?? failed.id,
+                      publishItemId:
+                        typeof failed.argsJson?.['publishItemId'] === 'string'
+                          ? (failed.argsJson['publishItemId'] as string)
+                          : undefined,
+                      terminalClass: 'RECONCILE_REQUIRED',
                     });
                   }
                   if (failed.ledgerEntryId) {
@@ -273,6 +323,17 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
                       terminalClass: 'RECONCILE_REQUIRED',
                     });
                   }
+                  if (isViralDesktopActionCode(reconciled.actionCode)) {
+                    viralSettledList.push({
+                      tenantId,
+                      desktopExecutionId: reconciled.ledgerEntryId ?? reconciled.id,
+                      publishItemId:
+                        typeof reconciled.argsJson?.['publishItemId'] === 'string'
+                          ? (reconciled.argsJson['publishItemId'] as string)
+                          : undefined,
+                      terminalClass: 'RECONCILE_REQUIRED',
+                    });
+                  }
                   if (reconciled.turnId && reconciled.ledgerEntryId) {
                     const downgraded = await downgradeHandsEntryToReconcileInTx(
                       tx,
@@ -297,6 +358,9 @@ export async function runDesktopRunningTimeoutSweeper(deps: {
 
           if (geoSettledList.length > 0 && deps.enqueueGeoDesktopSettled) {
             await Promise.allSettled(geoSettledList.map((p) => deps.enqueueGeoDesktopSettled!(p)));
+          }
+          if (viralSettledList.length > 0 && deps.enqueueViralDesktopSettled) {
+            await Promise.allSettled(viralSettledList.map((p) => deps.enqueueViralDesktopSettled!(p)));
           }
           if (committedSessions.length > 0) {
             const pubRes = await Promise.allSettled(

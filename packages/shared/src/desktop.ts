@@ -12,6 +12,7 @@ export const DESKTOP_PLATFORMS = [
   'xiaohongshu',
   'sohu',
   'douyin',
+  'wechat_channels',
   'generic',
 ] as const;
 
@@ -27,5 +28,6 @@ export const DESKTOP_PLATFORM_LABELS: Readonly<Record<DesktopPlatform, string>> 
   xiaohongshu: '小红书',
   sohu: '搜狐号',
   douyin: '抖音',
+  wechat_channels: '视频号',
   generic: '通用浏览',
 };

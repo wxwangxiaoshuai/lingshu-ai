@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildMerchantNav } from './merchant-nav';
 
-const ACTIVE_PATHS = ['/workbench', '/agents', '/reach', '/approvals', '/assets', '/growth', '/knowledge', '/crm', '/settings'];
-const COMING_SOON_PATHS = ['/dashboard', '/content'];
+const ACTIVE_PATHS = ['/workbench', '/agents', '/reach', '/approvals', '/assets', '/geo', '/viral', '/knowledge', '/crm', '/settings'];
+const COMING_SOON_PATHS = ['/dashboard'];
 
 function activePaths(result: ReturnType<typeof buildMerchantNav>): string[] {
   const all = [...result.groups, ...(result.footerGroup ? [result.footerGroup] : [])];

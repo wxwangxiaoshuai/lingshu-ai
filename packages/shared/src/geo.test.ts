@@ -31,9 +31,11 @@ describe('GEO 934 shared contracts (T1)', () => {
     expect(getRoutineKindByType('GEO_PERIODIC_PROBE')).toBe('SCHEDULED');
   });
 
-  it('allows /growth and /growth/geo in merchant route whitelist', () => {
-    expect(isAllowedMerchantPath('/growth')).toBe(true);
-    expect(isAllowedMerchantPath('/growth/geo?tab=keywords')).toBe(true);
+  it('allows /geo and /viral in merchant route whitelist and blocks legacy /growth', () => {
+    expect(isAllowedMerchantPath('/geo')).toBe(true);
+    expect(isAllowedMerchantPath('/geo?tab=keywords')).toBe(true);
+    expect(isAllowedMerchantPath('/viral')).toBe(true);
+    expect(isAllowedMerchantPath('/growth')).toBe(false);
   });
 
   it('validates 3 GEO A2UI card schemas with strict object checks', () => {

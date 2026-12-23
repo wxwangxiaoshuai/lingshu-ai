@@ -424,6 +424,28 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
               signal: controller.signal,
               page,
               downloadTempFile: (fileId) => downloadAuthorizedFileToDir(input.executionId, fileId, execTempDir),
+              async preSubmitCheck(publishItemId: string) {
+                const auth = deps.getAuthHeader();
+                if (!auth) return { allowed: false, reason: 'DEVICE_AUTH_MISSING' };
+                const res = await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/viral/pre-submit-check`, {
+                  method: 'POST',
+                  headers: {
+                    'content-type': 'application/json',
+                    authorization: auth,
+                  },
+                  body: JSON.stringify({
+                    desktopExecutionId: input.executionId,
+                    publishItemId,
+                  }),
+                  signal: AbortSignal.timeout(10_000),
+                });
+                if (!res.ok) return { allowed: false, reason: `HTTP_${res.status}` };
+                const json = (await res.json()) as { data?: { allowed?: boolean; reason?: string } };
+                return {
+                  allowed: json.data?.allowed === true,
+                  reason: json.data?.reason,
+                };
+              },
               async reportProgress(stage: 'RUNNING' | 'NEED_HUMAN', stepLabel: string) {
                 state.status = stage;
                 state.stepLabel = stepLabel;
@@ -453,11 +475,17 @@ export function createDesktopSlotManager(deps: SlotManagerDeps) {
                   publicationCodes.set(input.executionId,refresh);
                   void refresh();
                 }
+                // R2-P1-3：931 追爆动作人工接管放宽至 15 分钟，其余保持 10 分钟
+                const isViralAction =
+                  input.actionCode === 'douyin.video' ||
+                  input.actionCode === 'wechat_channels.video' ||
+                  input.actionCode.startsWith('viral.');
+                const takeoverTimeoutMs = isViralAction ? 15 * 60_000 : 10 * 60_000;
                 return new Promise<'RESUMED' | 'ABORTED' | 'TIMEOUT'>((resolve) => {
                   const timer = setTimeout(() => {
                     takeoverWaiters.delete(input.executionId);
                     resolve('TIMEOUT');
-                  }, 10 * 60_000);
+                  }, takeoverTimeoutMs);
                   takeoverWaiters.set(input.executionId, (decision) => {
                     publicationCodes.delete(input.executionId);
                     clearTimeout(timer);

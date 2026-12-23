@@ -284,6 +284,12 @@ import { registerMerchantGeoRoutes } from './modules/geo/merchant-geo.routes.js'
 import { registerMerchantTenantRoutes } from './modules/tenant/merchant-tenant.routes.js';
 import { registerAdminGeoRoutes } from './modules/geo/admin-geo.routes.js';
 import { registerPublicGeoRoutes } from './modules/geo/public-geo.routes.js';
+import { createViralModule, type ViralModule } from './modules/viral/viral.module.js';
+import {
+  createViralBenchmarkSweepExecutor,
+  createViralDesktopDispatchAdapter,
+} from '@lingshu/core-domains/viral';
+import { registerMerchantViralRoutes, registerPublicDesktopViralRoutes } from './modules/viral/viral.routes.js';
 import {
   createComplianceAdminService,
   type ComplianceAdminService,
@@ -1185,6 +1191,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const desktopInstanceId = process.env.HOSTNAME ?? `api-${process.pid}`;
   let desktopService: ReturnType<typeof createDesktopService> | undefined;
   let geoModule: GeoModule | undefined;
+  let sharedViralModule: ViralModule | undefined;
   let geoLeadIngestPort: import('@lingshu/core-domains/lead').LeadIngestPort | undefined;
   let desktopHandsGateway: Awaited<ReturnType<typeof createRedisDesktopHandsGateway>> | undefined;
   let desktopWssGateway: Awaited<ReturnType<typeof registerDesktopWssGateway>> | undefined;
@@ -1210,6 +1217,32 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               tenantId: payload.tenantId,
               traceId: `geo_settled_${dedupSuffix}` as import('@lingshu/shared').TraceId,
               idempotencyKey,
+              deliveryId: buildFreshDeliveryId(),
+              triggerSource: 'event',
+              payload: payload as unknown as Record<string, unknown>,
+            },
+          );
+        }
+      : undefined;
+    const enqueueViralDesktopSettled = ownedQueueRegistry
+      ? async (payload: {
+          readonly tenantId: import('@lingshu/shared').TenantId;
+          readonly desktopExecutionId: string;
+          readonly publishItemId?: string;
+          readonly actionCode?: string;
+          readonly outcome: string;
+          readonly publishedUrl?: string | null;
+          readonly platformWorkId?: string | null;
+          readonly evidenceFileIds?: readonly string[];
+        }) => {
+          const dedupSuffix = payload.publishItemId ?? payload.desktopExecutionId;
+          await ownedQueueRegistry!.enqueue(
+            JOB_QUEUES.ASYNC_WORKLOAD,
+            ASYNC_WORKLOAD_JOB_NAMES.VIRAL_DESKTOP_EXEC_SETTLED,
+            {
+              tenantId: payload.tenantId,
+              traceId: `viral_settled_${dedupSuffix}` as import('@lingshu/shared').TraceId,
+              idempotencyKey: `viral_settled_${payload.tenantId}_${dedupSuffix}_${payload.outcome}`,
               deliveryId: buildFreshDeliveryId(),
               triggerSource: 'event',
               payload: payload as unknown as Record<string, unknown>,
@@ -1248,8 +1281,67 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       desktopService,
       logger,
       enqueueGeoDesktopSettled,
+      enqueueViralDesktopSettled,
       signVerifyMediaUrl,
     });
+    const viralDesktopDispatch = desktopHandsGateway
+      ? createViralDesktopDispatchAdapter({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          handsGateway: desktopHandsGateway,
+          logger,
+        })
+      : undefined;
+    if (complianceCenter) {
+      sharedViralModule = createViralModule({
+        db: dbHandle.db,
+        creditQueryPort,
+        complianceGuard: complianceCenter.guardService,
+        assetVersion: async (tenantId) =>
+          (await complianceCenter.snapshotCache.getSnapshot({ tenantId, channel: 'GENERAL' })).version,
+        dispatchDesktopPublish: viralDesktopDispatch?.dispatchPublishExecution,
+        cancelDesktopExecution: async (tenantId, desktopExecutionId, reason) => {
+          if (!desktopHandsGateway) return;
+          await desktopHandsGateway.sendCancel(
+            {
+              traceId: `viral_cancel_${desktopExecutionId}` as import('@lingshu/shared').TraceId,
+              tenantId,
+              userId: 'usr_system' as import('@lingshu/shared').UserId,
+              role: 'tenant_owner',
+            },
+            { executionId: desktopExecutionId as never, reason },
+          );
+        },
+        creditSettlement: {
+          async reserveHold(ctx, input) {
+            const res = await creditService.holdCredits(ctx, {
+              meterKey: input.meterKey,
+              estimatedPoints: input.estimatedPoints,
+              bizRefId: input.idempotencyKey,
+              idempotencyKey: input.idempotencyKey,
+            });
+            return { holdId: res.holdId };
+          },
+          async settleHold(ctx, input) {
+            await creditService.commitHold(ctx, {
+              holdId: input.holdId as import('@lingshu/shared').HoldId,
+              actualPoints: input.actualPoints,
+              costCnyMicros: 0,
+            });
+          },
+          async releaseHold(ctx, input) {
+            await creditService.releaseHold(ctx, {
+              holdId: input.holdId as import('@lingshu/shared').HoldId,
+              reason: input.reason,
+            });
+          },
+        },
+      });
+      registerPublicDesktopViralRoutes(app, {
+        desktopService,
+        viral: sharedViralModule,
+      });
+    }
     await registerPublicDesktopRoutes(app, {
       signCode:(objectKey,contentLength)=>storageRegistry.getDefault().presignUpload({objectKey,contentLength,contentType:'image/png',expiresInSeconds:120}),
       desktopService,
@@ -1451,6 +1543,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           connectorService: merchantCapability.connectorService,
         });
         if (complianceCenter) {
+          const viralModule = sharedViralModule;
           const agentHitlService = createAgentHitlService({
             db: dbHandle.db,
             redis: redisHandle.client,
@@ -1461,6 +1554,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             creditQueryPort,
             creditService,
             handoffService: agentHandoffService,
+            decideViralApproval: viralModule
+              ? (ctx, input) => viralModule.publishService.decideApproval(ctx, input)
+              : undefined,
             logger,
           });
           sharedAgentHitlService = agentHitlService;
@@ -1542,6 +1638,31 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               summaryText: `已触发 ${res.reservedWords} 个意图词的桌面端三引擎周期真探针`,
             };
           },
+          viralBenchmarkSweepTrigger: async ({ ctx }) => {
+            const webSearch =
+              process.env.WEB_SEARCH_PROVIDER === 'bocha' && process.env.BOCHA_API_KEY?.trim()
+                ? createBochaWebSearchAdapter({
+                    apiKey: process.env.BOCHA_API_KEY.trim(),
+                    baseUrl: process.env.BOCHA_API_BASE_URL,
+                    logger,
+                  })
+                : undefined;
+            const dispatchAdapter = desktopHandsGateway
+              ? createViralDesktopDispatchAdapter({
+                  db: dbHandle.db,
+                  redis: redisHandle.client,
+                  handsGateway: desktopHandsGateway,
+                  logger,
+                })
+              : undefined;
+            const runSweep = createViralBenchmarkSweepExecutor({
+              db: dbHandle.db,
+              webSearchProvider: webSearch,
+              dispatchBenchmarkSweep: dispatchAdapter?.dispatchBenchmarkSweep,
+              logger,
+            });
+            return runSweep({ ctx });
+          },
         });
         registerMerchantAgentRoutineRoutes(merchantApp, {
           guards,
@@ -1551,6 +1672,28 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
         // Feature 944：统一线索池与跨 Agent 线索交接总线 REST 路由
         const leadEventBus = createLeadDomainEventBus();
+        // P1-2：订阅 944 归因迁移事件，异步入队重算受影响 931 作品的素材贡献与基因基线
+        if (ownedQueueRegistry) {
+          leadEventBus.onAttributionChanged(async (ev) => {
+            await ownedQueueRegistry!.enqueue(
+              JOB_QUEUES.ASYNC_WORKLOAD,
+              ASYNC_WORKLOAD_JOB_NAMES.VIRAL_LEAD_ATTRIBUTION_RECALC,
+              {
+                tenantId: ev.tenantId,
+                traceId: `viral_attr_${ev.leadId}` as import('@lingshu/shared').TraceId,
+                idempotencyKey: `viral_attr_recalc:${ev.tenantId}:${ev.leadId}:${ev.occurredAtIso}`,
+                deliveryId: buildFreshDeliveryId(),
+                triggerSource: 'event',
+                payload: {
+                  tenantId: ev.tenantId,
+                  storeId: ev.storeId,
+                  leadId: ev.leadId,
+                  affectedSourceObjectIds: [...ev.affectedSourceObjectIds],
+                },
+              },
+            );
+          });
+        }
         const leadAttributionQueryPort = createLeadAttributionQueryService({ db: dbHandle.db });
         const leadManagementService = createLeadManagementService({
           db: dbHandle.db,
@@ -1657,6 +1800,55 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           guards,
           publicCache: geoModule.publicCache,
         });
+        if (sharedViralModule) {
+          const routeViralDispatch = desktopHandsGateway
+            ? createViralDesktopDispatchAdapter({
+                db: dbHandle.db,
+                redis: redisHandle.client,
+                handsGateway: desktopHandsGateway,
+                logger,
+              })
+            : undefined;
+          const runRouteRadarSweep = createViralBenchmarkSweepExecutor({
+            db: dbHandle.db,
+            webSearchProvider: search,
+            dispatchBenchmarkSweep: routeViralDispatch?.dispatchBenchmarkSweep,
+            logger,
+          });
+          registerMerchantViralRoutes(merchantApp, {
+            db: dbHandle.db,
+            redis: redisHandle.client,
+            guards,
+            viral: sharedViralModule,
+            queuePort: ownedQueueRegistry,
+            getSpendablePoints: async (ctx) => {
+              const summary = await creditQueryPort.getAccountSummary(ctx);
+              return summary.signedNetAvailablePoints;
+            },
+            reserveRenderHold: async (ctx, input) => {
+              const res = await creditService.holdCredits(ctx, {
+                meterKey: 'viral_video_render',
+                estimatedPoints: input.estimatedPoints,
+                bizRefId: input.idempotencyKey,
+                idempotencyKey: input.idempotencyKey,
+              });
+              return { holdId: res.holdId };
+            },
+            triggerRadarSweep: async (ctx, storeId) => {
+              await runRouteRadarSweep({ ctx, storeId });
+            },
+            triggerMetricsCollect: async (ctx, item) => {
+              if (!routeViralDispatch) return;
+              await routeViralDispatch.dispatchMetricsCollect(ctx.tenantId, {
+                publishItemId: item.id as import('@lingshu/shared').ViralPublishItemId,
+                storeId: item.storeId as import('@lingshu/shared').StoreId,
+                accountSlotId: item.accountSlotId as import('@lingshu/shared').DesktopSlotId,
+                platform: item.platform as import('@lingshu/shared').ViralPlatform,
+                windowType: 'MANUAL',
+              });
+            },
+          });
+        }
         registerMerchantGeoRoutes(merchantApp, {
           publicBaseUrl: env.GEO_PUBLIC_BASE_URL,
           guards,

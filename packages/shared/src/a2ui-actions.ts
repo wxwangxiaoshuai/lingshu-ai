@@ -47,6 +47,9 @@ export const A2UI_DIRECT_API_KEYS = [
   'geo.submit_backlink',
   'geo.save_variant_edit',
   'geo.regenerate_infocards',
+  'viral.retry_publish',
+  'viral.reconcile_publish',
+  'viral.refresh_metrics',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -60,7 +63,8 @@ export const ALLOWED_MERCHANT_ROUTE_PREFIXES = [
   '/knowledge',
   '/assets',
   '/crm',
-  '/growth',
+  '/geo',
+  '/viral',
 ] as const;
 
 /** 校验目标路径是否在商家端站内白名单内 */
@@ -88,6 +92,7 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'geo_anchor_preview',
   'geo_variant_editor',
   'geo_citation_evidence',
+  'viral_storyboard_editor',
 ] as const;
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;
