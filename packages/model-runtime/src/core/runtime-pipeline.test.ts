@@ -632,4 +632,60 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
     expect(deps.billingPort.settleCommit).not.toHaveBeenCalled();
     expect(deps.billingPort.calculatePlatformCost).toHaveBeenCalledTimes(1);
   });
+
+  it('纯工具调用流也必须记录首 token TTFT', async () => {
+    const insertedRows: Array<Record<string, unknown>> = [];
+    const fakeDb = {
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
+        const fakeTx = {
+          execute: vi.fn().mockResolvedValue(undefined),
+          insert: vi.fn(() => ({
+            values: vi.fn(async (row: Record<string, unknown>) => {
+              insertedRows.push(row);
+            }),
+          })),
+        };
+        return fn(fakeTx);
+      }),
+    } as unknown as LingShuDb;
+    const deps = createStubDeps({ db: fakeDb });
+    const executor: ProtocolExecutor = {
+      generateText: vi.fn(),
+      streamText: vi.fn(async function* () {
+        await new Promise((r) => setTimeout(r, 5));
+        yield {
+          type: 'tool-call' as const,
+          toolCall: { toolCallId: 'tc_geo_1', toolName: 'geo_overview_query', args: {} },
+        };
+        yield {
+          type: 'finish' as const,
+          usage: {
+            inputUncachedTokens: 40,
+            inputCachedTokens: 0,
+            cacheWriteTokens: 0,
+            outputTokens: 12,
+            reasoningTokens: 0,
+          },
+        };
+      }),
+    };
+    const chat = createChatCapability(deps, executor);
+    for await (const _chunk of chat.stream(tenantCtx, {
+      target: { mode: 'model', modelKey: 'llm.deepseek.deepseek-chat' },
+      idempotencyKey: 'idem_stream_tool_ttft',
+      messages: [{ role: 'user', content: '查 GEO 战报' }],
+      tools: [
+        {
+          name: 'geo_overview_query',
+          description: '查询 GEO 战报',
+          parameters: z.object({}),
+        },
+      ],
+    })) {
+      // consume
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    expect(insertedRows[0]?.status).toBe('SUCCEEDED');
+    expect(Number(insertedRows[0]?.ttftMs)).toBeGreaterThan(0);
+  });
 });

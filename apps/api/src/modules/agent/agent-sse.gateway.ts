@@ -44,10 +44,12 @@ async function flushCommittedFromPg(
         break;
       }
     }
+    let refreshed = false;
     for (const item of frames) {
       if (isClosed()) break;
       if (item.seq <= cursor) continue;
-      if (item.event === 'a2ui.surface' && deps.onSurfaceCommitted) {
+      if (!refreshed && item.event === 'a2ui.surface' && deps.onSurfaceCommitted && JSON.stringify(item.data).includes('system_op_confirm')) {
+        refreshed = true;
         await deps.onSurfaceCommitted().catch(() => {});
       }
       // P1-05：助手消息或轮次状态提交时清空预览轨滞留尾巴，防止跨消息/跨轮串文
@@ -116,10 +118,8 @@ export async function streamSessionDualTrack(deps: {
   let redactionTokens: readonly string[] = [];
   // P1-05：正文与思考预览轨使用独立脱敏缓冲，严禁思考片段尾巴串入正文
   const textPreviewRedactor = createStreamingInviteRedactor(() => redactionTokens);
-  const thinkingPreviewRedactor = createStreamingInviteRedactor(() => redactionTokens);
   const discardPreviewBuffers = () => {
     textPreviewRedactor.discardPending();
-    thinkingPreviewRedactor.discardPending();
   };
   const refreshRedactionTokens = async () => {
     if (!deps.loadRedactionTokens) return;
@@ -157,14 +157,14 @@ export async function streamSessionDualTrack(deps: {
           }
           if (!liveReady || closed || deps.reply.raw.writableEnded) return;
           const frame = JSON.parse(raw) as SessionLivePreviewFrame;
-          if (!frame || typeof frame.event !== 'string') return;
+          if (!frame || typeof frame.event !== 'string' || frame.event === 'thinking.delta') return;
           if (
-            (frame.event === 'text.delta' || frame.event === 'thinking.delta') &&
+            frame.event === 'text.delta' &&
             typeof frame.data === 'object' &&
             frame.data !== null &&
             typeof (frame.data as { delta?: unknown }).delta === 'string'
           ) {
-            const redactor = frame.event === 'thinking.delta' ? thinkingPreviewRedactor : textPreviewRedactor;
+            const redactor = textPreviewRedactor;
             const safeDelta = redactor.push((frame.data as { delta: string }).delta);
             if (!safeDelta) return;
             deps.reply.raw.write(

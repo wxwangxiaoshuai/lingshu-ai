@@ -1,4 +1,4 @@
-import { AGENT_KERNEL_INVARIANTS, type Logger, type SessionId, type TenantContext } from '@lingshu/shared';
+import { redactInviteSecretsInText, AGENT_KERNEL_INVARIANTS, type Logger, type SessionId, type TenantContext } from '@lingshu/shared';
 import { agentSessionRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import type { AgentHarnessPlugin } from '../core/plugin.js';
@@ -6,7 +6,7 @@ import { invokeUtilityChat } from './model-runtime.adapter.js';
 
 /** 首条消息立即清洗截断生成初始占位标题（≤24字） */
 export function buildImmediateSessionTitle(firstUserMessage: string): string {
-  const cleaned = firstUserMessage
+  const cleaned = redactInviteSecretsInText(firstUserMessage)
     .replace(/\s+/g, ' ')
     .replace(/[#>*`[\]()]/g, '')
     .trim();
@@ -38,13 +38,13 @@ export function scheduleAsyncSemanticTitle(deps: {
           },
           {
             role: 'user',
-            content: `用户：${deps.userText.slice(0, 300)}\n助手：${deps.assistantText.slice(0, 300)}`,
+            content: `用户：${redactInviteSecretsInText(deps.userText).slice(0, 300)}\n助手：${redactInviteSecretsInText(deps.assistantText).slice(0, 300)}`,
           },
         ],
         maxOutputTokens: 32,
         temperature: 0.2,
       });
-      const candidate = res.text.replace(/["'“”‘’\n\r]/g, '').trim().slice(0, 24);
+      const candidate = redactInviteSecretsInText(res.text).replace(/["'“”‘’\n\r]/g, '').trim().slice(0, 24);
       if (candidate.length >= 2) {
         await withTenantTransaction(deps.db, deps.ctx.tenantId, (tx) =>
           agentSessionRepository.updateGeneratedTitleIfTruncated(tx, deps.ctx.tenantId, deps.sessionId, candidate),

@@ -50,6 +50,7 @@ export function redactInviteSecretsInText(
   if (!text) return text;
   let next = text
     .replace(INVITE_PATH_RE, INVITE_SECRET_MASK_COPY)
+    .replace(/(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, INVITE_SECRET_MASK_COPY)
     .replace(INVITE_TOKEN_FIELD_RE, '"token":""');
   for (const token of sessionTokens) {
     if (token && token.length >= 8 && next.includes(token)) {
@@ -152,16 +153,15 @@ export function projectInviteSecretsForReader(
   tokenToInviteId?: ReadonlyMap<string, TeamInviteId>,
 ): ProjectedSessionMessage {
   const nextContent = redactInviteSecretsInText(message.content, sessionTokens);
-  const nextThinking = message.thinking
-    ? redactInviteSecretsInText(message.thinking, sessionTokens)
-    : message.thinking;
+  const { thinking: _privateThinking, ...visible } = message;
   const nextSurfaces = message.a2uiSurfaces?.map((surface) =>
     projectInviteSurface(viewer, surface, tokenToInviteId),
   );
   return {
-    ...message,
+    ...visible,
     content: nextContent,
-    ...(nextThinking !== undefined ? { thinking: nextThinking } : {}),
+    ...(message.toolCalls ? { toolCalls: message.toolCalls.map(({ toolCallId, toolName, succeeded }) =>
+      ({ toolCallId, toolName, succeeded, args: {} })) } : {}),
     ...(nextSurfaces ? { a2uiSurfaces: nextSurfaces } : {}),
   };
 }
@@ -174,15 +174,16 @@ export function projectInviteSecretsForReader(
  */
 export function createStreamingInviteRedactor(getTokens: () => readonly string[]) {
   let pending = '';
+  let overflow = false;
 
   function findHoldbackStart(text: string, tokens: readonly string[]): number {
     // 1. 检查尾部是否可能是不完整的 /invite/... 或 http(s)://.../invite/... 或敏感 JSON 键
-    const tailLen = Math.min(text.length, MAX_STREAM_PENDING_CHARS);
-    const baseOffset = text.length - tailLen;
-    const tail = text.slice(baseOffset);
 
     let earliestHold = text.length;
     const markerPatterns = [
+      // 刷新凭证列表之前也要保护跨帧的裸凭证和未闭合字段名。
+      /(?:^|(?<=[^A-Za-z0-9_-]))[A-Za-z0-9_-]{1,43}$/,
+      /"[a-zA-Z]{0,12}$/,
       /https?:\/\/[^\s"'<>]*$/,
       /\/invi(?:t(?:e(?:\/[A-Za-z0-9_-]*)?)?)?$/,
       /\/inv$/,
@@ -192,16 +193,16 @@ export function createStreamingInviteRedactor(getTokens: () => readonly string[]
       /"(?:token|invitePath|copyableLink)"?\s*:?\s*"?[^"]*$/,
     ];
     for (const re of markerPatterns) {
-      const m = re.exec(tail);
+      const m = re.exec(text);
       if (m) {
-        earliestHold = Math.min(earliestHold, baseOffset + m.index);
+        earliestHold = Math.min(earliestHold, m.index);
       }
     }
 
     // 2. 检查尾部是否匹配任意已知 token 的非空前缀（至少保留最后 maxTokenLen-1 字符校验）
     for (const token of tokens) {
       if (!token || token.length < 8) continue;
-      const maxCheck = Math.min(token.length - 1, text.length);
+      const maxCheck = Math.min(token.length, text.length);
       for (let len = maxCheck; len >= 1; len -= 1) {
         if (text.endsWith(token.slice(0, len))) {
           earliestHold = Math.min(earliestHold, text.length - len);
@@ -216,19 +217,28 @@ export function createStreamingInviteRedactor(getTokens: () => readonly string[]
     push(delta: string): string {
       if (!delta) return '';
       const tokens = getTokens();
-      const combined = redactInviteSecretsInText(pending + delta, tokens);
+      // 必须在原文定位边界，提前替换半个链接会让下一帧尾段泄漏。
+      if (overflow) {
+        const boundary = delta.search(/[\s"'<>]/);
+        if (boundary < 0) return '';
+        delta = delta.slice(boundary);
+        overflow = false;
+      }
+      const combined = pending + delta;
       const holdAt = findHoldbackStart(combined, tokens);
-      const safeOut = combined.slice(0, holdAt);
+      const safeOut = redactInviteSecretsInText(combined.slice(0, holdAt), tokens);
       const rest = combined.slice(holdAt);
       // 单连接残留上限 256 字符：超过仍无法判定时丢弃尾巴，绝不将未脱敏内容发给浏览器
       if (rest.length > MAX_STREAM_PENDING_CHARS) {
         pending = '';
-        return safeOut;
+        overflow = true;
+        return safeOut + INVITE_SECRET_MASK_COPY;
       }
       pending = rest;
       return safeOut;
     },
     discardPending(): void {
+      overflow = false;
       pending = '';
     },
   };

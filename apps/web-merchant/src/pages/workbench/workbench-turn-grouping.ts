@@ -6,6 +6,7 @@ import {
   type ComplianceAnnotationItem,
   type ProjectedSessionMessage,
 } from '@lingshu/shared';
+import { buildTurnTimeline } from './workbench-timeline.js';
 import type { StepRailItem } from '@lingshu/ui';
 
 export interface GroupedUserItem {
@@ -19,6 +20,7 @@ export interface GroupedAssistantTurn {
   readonly key: string;
   readonly turnId: string | null;
   readonly turnStatus?: AgentTurnStatus;
+  readonly timeline: ReturnType<typeof buildTurnTimeline>;
   readonly thinkingBlocks: readonly string[];
   readonly toolSteps: readonly StepRailItem[];
   readonly contentBlocks: readonly {
@@ -36,7 +38,7 @@ export type GroupedFeedItem = GroupedUserItem | GroupedAssistantTurn;
 
 /** 判断单张 A2UI 卡片是否为尚未收敛的待审批卡（用于「查看待确认」锚点定位） */
 export function isSurfacePendingApproval(frame: A2UIV1Message): boolean {
-  if (!('updateComponents' in frame)) return false;
+  if (!frame || !('updateComponents' in frame) || !Array.isArray(frame.updateComponents?.components)) return false;
   return frame.updateComponents.components.some((comp) => {
     if (!HITL_CONVERGEABLE_CARD_COMPONENTS.has(comp.component)) return false;
     if (comp.component === 'system_op_confirm' && comp.props.mode === 'RECEIPT') return false;
@@ -93,6 +95,7 @@ export function resolveTurnCreditSummaryText(params: {
     if (turnCreditSettling) {
       return '已停止，费用待核算';
     }
+    if (authoritativeCredits === 0) return '已停止，未扣费';
     const known = authoritativeCredits !== undefined ? authoritativeCredits : fallbackCredits;
     if (known !== undefined && known > 0) {
       return `已停止 · 本轮消耗 ${known} 积分`;
@@ -135,7 +138,7 @@ export function groupMessagesIntoTurns(
     let hasFallbackUsage = false;
     const thinkingBlocks: string[] = [];
     const seenToolIds = new Set<string>();
-    const rawToolCalls: Array<{ readonly id: string; readonly name: string }> = [];
+    const rawToolCalls: Array<{ readonly id: string; readonly name: string; readonly succeeded?: boolean }> = [];
     const contentBlocks: Array<{
       readonly seq: number;
       readonly content: string;
@@ -161,7 +164,7 @@ export function groupMessagesIntoTurns(
       for (const tc of m.toolCalls ?? []) {
         if (seenToolIds.has(tc.toolCallId)) continue;
         seenToolIds.add(tc.toolCallId);
-        rawToolCalls.push({ id: tc.toolCallId, name: tc.toolName });
+        rawToolCalls.push({ id: tc.toolCallId, name: tc.toolName, succeeded: tc.succeeded });
       }
       if (m.content.trim().length > 0) {
         contentBlocks.push({
@@ -175,12 +178,19 @@ export function groupMessagesIntoTurns(
       }
     }
 
+    const citation = a2uiSurfaces.flatMap((surface) =>
+      surface && 'updateComponents' in surface ? surface.updateComponents?.components ?? [] : []
+    ).find((c) => c.component === 'kb_citations')?.props;
+    const kbLabel = citation?.['status'] === 'ZERO_HIT' ? '知识库未找到相关资料'
+      : citation?.['status'] === 'HIT_UNUSED' ? '检索到相关资料，本次未引用'
+      : citation?.['status'] === 'SEARCH_ERROR' ? '知识库检索失败'
+      : citation?.['status'] === 'CITED' ? '已引用知识库资料' : null;
     const toolSteps: StepRailItem[] = rawToolCalls.map((tc, idx) => ({
       id: tc.id,
-      label: formatAgentToolStepLabel(tc.name),
-      status: resolveStepStatus(turnStatus, idx === rawToolCalls.length - 1),
+      label: tc.name === 'kb_search' && kbLabel ? kbLabel : formatAgentToolStepLabel(tc.name),
+      status: tc.succeeded === true ? 'complete' : tc.succeeded === false ? 'blocked' : resolveStepStatus(turnStatus, idx === rawToolCalls.length - 1),
     }));
-    const copyText = contentBlocks.map((b) => b.content).join('\n\n').trim();
+    const copyText = contentBlocks.at(-1)?.content.trim() ?? '';
     const isStreamingActive = Boolean(turnId && activeStreamingTurnId && turnId === activeStreamingTurnId);
     const creditSummaryText = resolveTurnCreditSummaryText({
       turnStatus,
@@ -189,13 +199,16 @@ export function groupMessagesIntoTurns(
       fallbackUsagePoints: hasFallbackUsage ? fallbackUsagePoints : undefined,
       isStreamingActive,
     });
-    const hasPendingApprovalCard = a2uiSurfaces.some(isSurfacePendingApproval);
+    const timeline = buildTurnTimeline(bucket);
+    const hasPendingApprovalCard = timeline.some((block) =>
+      block.kind === 'card' && block.pending);
 
     return {
       kind: 'assistant_turn' as const,
       key: turnId ? `turn_${turnId}` : `msg_${first.seq}`,
       turnId,
       turnStatus,
+      timeline,
       thinkingBlocks,
       toolSteps,
       contentBlocks,
@@ -234,6 +247,7 @@ export function groupMessagesIntoTurns(
       kind: 'assistant_turn',
       key: `__bucket_${bucketIdx}`,
       turnId: tid,
+      timeline: [],
       thinkingBlocks: [],
       toolSteps: [],
       contentBlocks: [],
@@ -260,22 +274,23 @@ export function groupMessagesIntoTurns(
     if (
       item.kind === 'user' &&
       item.msg.turnId &&
-      item.msg.turnStatus === 'CANCELLED' &&
+      (item.msg.turnStatus === 'CANCELLED' || item.msg.turnStatus === 'FAILED') &&
       !bucketIndexByTurnId.has(item.msg.turnId)
     ) {
       const tid = item.msg.turnId;
       withCancelledFallback.push({
         kind: 'assistant_turn',
-        key: `turn_${tid}_cancelled`,
+        key: `turn_${tid}`,
         turnId: tid,
-        turnStatus: 'CANCELLED',
-        thinkingBlocks: [],
+        turnStatus: item.msg.turnStatus,
+        timeline: [],
+      thinkingBlocks: [],
         toolSteps: [],
         contentBlocks: [],
         a2uiSurfaces: [],
         copyText: '',
         creditSummaryText: resolveTurnCreditSummaryText({
-          turnStatus: 'CANCELLED',
+          turnStatus: item.msg.turnStatus,
           turnConsumedCredits: item.msg.turnConsumedCredits,
           turnCreditSettling: item.msg.turnCreditSettling,
         }),

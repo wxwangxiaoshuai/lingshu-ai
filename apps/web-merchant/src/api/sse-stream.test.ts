@@ -72,6 +72,26 @@ describe('sse-stream (Session 双轨 SSE)', () => {
     ]);
   });
 
+  it('连续 200 空流重试六次后终止，不报告连接恢复', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => makeStreamResponse([]));
+      const onFatalError = vi.fn();
+      const onReconnected = vi.fn();
+      const task = consumeAgentSessionSse({
+        sessionId: 'ses_empty' as SessionId, signal: new AbortController().signal,
+        onCommittedEvent: vi.fn(), onPreviewEvent: vi.fn(), onReconnected, onFatalError,
+      });
+      await vi.runAllTimersAsync();
+      await task;
+      expect(fetcher).toHaveBeenCalledTimes(7);
+      expect(onReconnected).not.toHaveBeenCalled();
+      expect(onFatalError).toHaveBeenCalledWith(expect.objectContaining({ code: 'SSE_RECONNECT_EXHAUSTED' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('HTTP 403 立即终止并回调 onFatalError', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
     const onFatalError = vi.fn();

@@ -70,9 +70,13 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
 
   const noopFileQueryPort: FileQueryPort = {
     async getConfirmedFile() {
-      return null;
+      throw new Error('此场景不应读取文件');
     },
-    async getConfirmedFilesByIds() {
+    async getSignedReadUrl() { throw new Error('意外读取文件地址'); },
+    async getObjectBuffer() { throw new Error('意外读取文件内容'); },
+    async getSignedReadUrlPlatform() { throw new Error('意外读取平台文件'); },
+    async markFileDeleted() { throw new Error('意外删除文件'); },
+    async getConfirmedFilesBatch() {
       return [];
     },
   };
@@ -115,6 +119,8 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
       if (dbHandle) {
         await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
           for (const tid of [tenantId, otherTenantId]) {
+            await tx.execute(`DELETE FROM model_invocation_logs WHERE tenant_id = '${tid}'`);
+            await tx.execute(`DELETE FROM credit_holds WHERE tenant_id = '${tid}'`);
             await tx.execute(`DELETE FROM agent_events WHERE tenant_id = '${tid}'`);
             await tx.execute(`DELETE FROM hitl_approvals WHERE tenant_id = '${tid}'`);
             await tx.execute(`DELETE FROM agent_runs WHERE tenant_id = '${tid}'`);
@@ -170,9 +176,9 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
         createdBy: ownerId,
         agentCode: 'orchestrator',
         title: 'B2 真机测试会话',
-        visibilityScope: 'TENANT_ALL',
+        visibilityScope: 'TENANT_SHARED',
       });
-      const threadRow = await agentThreadRepository.createPrimaryIfAbsent(tx, tenantId, {
+      const threadRow = await agentThreadRepository.createPrimaryIfAbsent(tx, tenantId, { agentCode: 'orchestrator',
         id: threadId,
         sessionId,
       });
@@ -210,7 +216,7 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
       await agentRunRepository.addConsumedCredits(tx, tenantId, run1a, 9);
       await agentRunRepository.completeRun(tx, tenantId, run1a, {
         status: 'COMPLETED',
-        turnEndReason: 'MODEL_COMPLETED',
+        turnEndReason: 'COMPLETED',
         stepCount: 1,
         totalDurationMs: 1000,
         toolCallCount: 0,
@@ -243,7 +249,7 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
       await agentRunRepository.addConsumedCredits(tx, tenantId, run1b, 6);
       await agentRunRepository.completeRun(tx, tenantId, run1b, {
         status: 'COMPLETED',
-        turnEndReason: 'MODEL_COMPLETED',
+        turnEndReason: 'COMPLETED',
         stepCount: 1,
         totalDurationMs: 800,
         toolCallCount: 0,
@@ -423,6 +429,28 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
     expect(t1State?.creditSettling).toBe(false);
     expect(t2State?.consumedCredits).toBe(4);
     expect(t2State?.creditSettling).toBe(true);
+
+    // 已结束的多段执行仍可能有未释放的冻结，关联日志不能放大已扣金额。
+    await withPlatformAdminTransaction(dbHandle.db, async tx => {
+      await tx.execute(`INSERT INTO credit_holds
+        (id,tenant_id,idempotency_key,request_fingerprint,meter_key,estimated_points,expires_at)
+        VALUES ('hld_${suffix}','${tenantId}','hold_${suffix}','test','test',9,NOW()+INTERVAL '1 hour')`);
+      await tx.execute(`INSERT INTO model_invocation_logs
+        (id,trace_id,idempotency_key,tenant_id,user_id,call_mode,capability_family,resource_pool,
+         model_key,protocol,status,billing_mode,hold_id)
+        SELECT 'minv_${suffix}',trace_id,'turn:${turn1Id}:llm:step:2',tenant_id,'${ownerId}','PROFILE','chat.stream',
+          'STANDARD','test','TEST','ABORTED','CREDIT_HOLD_COMMIT','hld_${suffix}'
+        FROM agent_runs WHERE tenant_id='${tenantId}' AND turn_id='${turn1Id}' LIMIT 1`);
+    });
+    const readCredits = async () => (await withTenantTransaction(dbHandle.db, tenantId, tx =>
+      agentRunRepository.summarizeCreditsByTurnIds(tx, tenantId, [turn1Id]))).get(turn1Id);
+    expect(await readCredits()).toEqual({ consumedCredits: 15, hasUnsettledRun: true });
+    await withPlatformAdminTransaction(dbHandle.db, tx => tx.execute(
+      `UPDATE credit_holds SET status='RELEASED' WHERE tenant_id='${tenantId}' AND id='hld_${suffix}'`));
+    expect(await readCredits()).toEqual({ consumedCredits: 15, hasUnsettledRun: false });
+    await withPlatformAdminTransaction(dbHandle.db, tx => tx.execute(
+      `UPDATE credit_holds SET status='COMMITTED',actual_points=3 WHERE tenant_id='${tenantId}' AND id='hld_${suffix}'`));
+    expect(await readCredits()).toEqual({ consumedCredits: 18, hasUnsettledRun: false });
   });
 
   it('AC-10：kb_citations 读路径按读者门店权限与文档软删重校验原文，同轮多次检索合并去重，且区分 HIT_UNUSED', async () => {
@@ -444,8 +472,9 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
         id: kbStore2Id,
         storeId: store2Id,
         name: '二店机密手册',
-        scope: 'STORE_ONLY',
+        scope: 'STORE_SCOPED',
         bizScope: 'general',
+        status: 'ACTIVE', embeddingModelKey: 'emb.aliyun.text-embedding-v3', embeddingDimensions: 1024,
         createdBy: ownerId,
       });
       await kbRepository.create(tx, tenantId, {
@@ -454,6 +483,7 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
         name: '全局手册',
         scope: 'TENANT_GLOBAL',
         bizScope: 'general',
+        status: 'ACTIVE', embeddingModelKey: 'emb.aliyun.text-embedding-v3', embeddingDimensions: 1024,
         createdBy: ownerId,
       });
       await kbDocumentRepository.createDocument(tx, tenantId, {
@@ -504,9 +534,9 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
         createdBy: ownerId,
         agentCode: 'orchestrator',
         title: 'KB 引用权限测试',
-        visibilityScope: 'TENANT_ALL',
+        visibilityScope: 'TENANT_SHARED',
       });
-      const kbThread = await agentThreadRepository.createPrimaryIfAbsent(tx, tenantId, { id: threadId, sessionId });
+      const kbThread = await agentThreadRepository.createPrimaryIfAbsent(tx, tenantId, { agentCode: 'orchestrator', id: threadId, sessionId });
       return { sessionRow: sess, kbThreadId: kbThread.id as AgentThreadId };
     });
 
@@ -632,6 +662,8 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
 
     // 1. 一店运营读取共享会话：二店专属资料被拦截（无 snippet），软删文档被拦截（无 snippet）
     const opSnap = await snapshotService.buildSessionSnapshot(operatorStore1Ctx, sessionRow);
+    expect(opSnap.snapshot.messages.some(m => m.role === 'tool')).toBe(false);
+    expect(JSON.stringify(opSnap.snapshot)).not.toContain(chunkStore2Id);
     const opCitedMsg = opSnap.snapshot.messages.find((m) => m.role === 'assistant' && m.turnId === turnCitedId);
     expect(opCitedMsg?.a2uiSurfaces).toHaveLength(1);
     const opSurface = opCitedMsg!.a2uiSurfaces![0]!;
@@ -673,6 +705,7 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
 
     // 4. 实时 SSE 路径（含跨分页截断 tool/result 场景）：同样按读者门店权限与软删状态剥离 snippet
     const liveOpFrames = await snapshotService.loadCommittedFramesAfterSeq(operatorStore1Ctx, sessionRow, 2, 10);
+    expect(JSON.stringify(liveOpFrames.frames)).not.toContain(chunkStore2Id);
     const liveKbcFrame = liveOpFrames.frames.find((f) => {
       if (f.event !== 'a2ui.surface') return false;
       const msg = (f.data as { message?: A2UIV1Message }).message;
@@ -682,5 +715,19 @@ describe('会话单轮 turnId、费用账本聚合与 kb_citations 读者权限�
     const liveSerialized = JSON.stringify(liveKbcFrame!.data);
     expect(liveSerialized).not.toContain('二店底价不低于八折');
     expect(liveSerialized).not.toContain('旧版退货条款原文');
+
+    // 文档换版后旧切片仍在库中，按标题或仅按切片存活判断都会错误地保留旧摘要。
+    await withTenantTransaction(dbHandle.db, tenantId, tx =>
+      kbDocumentRepository.updateDocument(tx, tenantId, docStore2Id, { activeVersion: 2 }));
+    const next = await snapshotService.buildSessionSnapshot(ownerCtx, sessionRow);
+    const history = await snapshotService.listSessionHistoryPage(ownerCtx, sessionRow, {
+      beforeSeq: next.snapshot.snapshotSeq + 1, limit: 20,
+    });
+    for (const messages of [next.snapshot.messages, history.messages]) {
+      expect(messages.some(m => m.role === 'tool')).toBe(false);
+      const cards = JSON.stringify(messages.flatMap(m => m.a2uiSurfaces ?? []));
+      expect(cards).not.toContain('二店底价不低于八折');
+      expect(cards).toContain('不可用');
+    }
   });
 });

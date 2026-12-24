@@ -24,14 +24,12 @@ import {
   Modal,
   StatusBadge,
   Text,
-  Tooltip,
-  TooltipProvider,
   TopBanner,
   toast,
   type LiquidActionHostAdapter,
   type PulseStripItem,
 } from '@lingshu/ui';
-import { ChevronRight, History, Plus, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { merchantAgentApi } from '../api/agent-api';
@@ -54,7 +52,7 @@ import { ProactiveBroadcastView } from './workbench/ProactiveBroadcastView';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
 import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
-import { isSurfacePendingApproval } from './workbench/workbench-turn-grouping';
+import { groupMessagesIntoTurns, isSurfacePendingApproval } from './workbench/workbench-turn-grouping';
 import { WorkbenchSidebarPanel } from './workbench/WorkbenchSidebarPanel';
 import { useAgentCapabilities } from '../hooks/use-agent-capabilities';
 import { useWorkbenchController } from './workbench/useWorkbenchController';
@@ -89,8 +87,12 @@ export function WorkbenchPage() {
     setSearchParams(next, { replace: true });
   }, [hasLegacyAgentCode, searchParams, setSearchParams]);
 
-  // 对齐工作台原型：会话栏默认收起，由顶栏历史按钮展开；窄屏切回时收起，避免轨道盖住对话
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // 桌面端默认展开会话栏（直接进入聊天），窄屏默认收起并在缩窄时自动收起，避免轨道盖住对话
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+      ? true
+      : !window.matchMedia('(max-width: 639px)').matches,
+  );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(max-width: 639px)');
@@ -168,7 +170,7 @@ export function WorkbenchPage() {
   const handleJumpToPendingApproval = useCallback(() => {
     const el = document.querySelector<HTMLElement>('[data-pending-approval="true"]');
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.scrollIntoView({ behavior: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     el.focus?.({ preventScroll: true });
   }, []);
 
@@ -180,10 +182,9 @@ export function WorkbenchPage() {
   // B2-P1-07：控制条待确认计数仅统计当前会话内未收敛审批卡数量，不混用全租户待审角标
   const sessionPendingApprovalCount = useMemo(() => {
     let count = 0;
-    for (const msg of ctrl.activeSession?.messages ?? []) {
-      for (const surface of msg.a2uiSurfaces ?? []) {
-        if (isSurfacePendingApproval(surface)) count += 1;
-      }
+    for (const turn of groupMessagesIntoTurns(ctrl.activeSession?.messages ?? [])) {
+      if (turn.kind !== 'assistant_turn') continue;
+      count += turn.timeline.filter(block => block.kind === 'card' && block.pending).length;
     }
     for (const surface of ctrl.streaming?.a2uiSurfaces ?? []) {
       if (isSurfacePendingApproval(surface)) count += 1;
@@ -259,11 +260,15 @@ export function WorkbenchPage() {
   /** 冻结原因由全局横幅呈现，避免重复提示和误导用户充值 */
   const billingNotice = useMemo(() => {
     if (tenant?.isFrozen) return null;
+    const last = ctrl.activeSession?.messages.at(-1);
+    const frames = ctrl.streaming?.a2uiSurfaces.length ? ctrl.streaming.a2uiSurfaces : last?.a2uiSurfaces;
+    if (frames?.some(frame => 'updateComponents' in frame &&
+        frame.updateComponents.components.some(c => c.component === 'credit_insufficient'))) return null;
     if (typeof tenant?.creditBalance === 'number' && tenant.creditBalance <= 0) {
       return '算力积分不足，充值后可继续对话';
     }
     return null;
-  }, [tenant]);
+  }, [tenant, ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces]);
 
   const canvasPulseItems = useMemo(() => {
     const canvas: PulseStripItem[] = [];
@@ -562,69 +567,38 @@ export function WorkbenchPage() {
 
   const headerTitle = ctrl.activeSession?.title ?? agentLabel;
 
-  /** 对齐 merchant-shell.js：总管家页将历史会话切换、新对话、标题与 AI 偏好融合至壳层顶栏 .where 区域 */
+  /** 总管家页将标题、可见范围与管家设置融合至壳层顶栏 .where 区域；会话折叠与新对话收口在左侧会话栏内 */
   const topbarNode = useMemo(
     () => (
-      <TooltipProvider>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Tooltip content={sidebarOpen ? '收起历史会话' : '历史会话'}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={sidebarOpen ? '收起历史会话栏' : '展开历史会话栏'}
-              aria-pressed={sidebarOpen}
-              aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen((v) => !v)}
-            >
-              <History className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
-            </Button>
-          </Tooltip>
-          {sidebarOpen ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label="新对话"
-              onClick={() => {
-                setBroadcastViewOpen(false);
-                ctrl.startNewSession();
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="max-sm:sr-only">新对话</span>
-            </Button>
-          )}
-          <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
-          <Heading level={1} size="section" className="max-w-52 truncate max-sm:sr-only">
-            {headerTitle}
-          </Heading>
-          {ctrl.activeSession ? (
-            <span className="max-[840px]:hidden"><StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge></span>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Heading level={1} size="section" className="max-w-52 truncate max-sm:sr-only">
+          {headerTitle}
+        </Heading>
+        {ctrl.activeSession ? (
+          <span className="max-[840px]:hidden"><StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge></span>
+        ) : null}
+        <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setHighlightMemoryId(null);
+            setPrefInitialTab(
+              (broadcastSummary?.pausedAttentionCount ?? 0) > 0 ? 'routines' : 'profile',
+            );
+            setPrefOpen(true);
+          }}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="max-sm:sr-only">管家设置</span>
+          {(broadcastSummary?.pausedAttentionCount ?? 0) > 0 ? (
+            <StatusBadge tone="orange">{broadcastSummary!.pausedAttentionCount}</StatusBadge>
           ) : null}
-          <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setHighlightMemoryId(null);
-              setPrefInitialTab(
-                (broadcastSummary?.pausedAttentionCount ?? 0) > 0 ? 'routines' : 'profile',
-              );
-              setPrefOpen(true);
-            }}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="max-sm:sr-only">管家设置</span>
-            {(broadcastSummary?.pausedAttentionCount ?? 0) > 0 ? (
-              <StatusBadge tone="orange">{broadcastSummary!.pausedAttentionCount}</StatusBadge>
-            ) : null}
-          </Button>
-        </div>
-      </TooltipProvider>
+        </Button>
+      </div>
     ),
-    [sidebarOpen, headerTitle, ctrl.activeSession, ctrl.startNewSession, broadcastSummary],
+    [headerTitle, ctrl.activeSession, broadcastSummary],
   );
   useMerchantTopbarSlot(topbarNode);
 
@@ -635,6 +609,7 @@ export function WorkbenchPage() {
         identity={{ agentCode: activeAgentCode, name: agentLabel }}
         headerTitle={headerTitle}
         sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
         sidebar={
           <WorkbenchSidebarPanel
             sessions={ctrl.sessions ?? []}
@@ -724,7 +699,7 @@ export function WorkbenchPage() {
                   .catch(() => toast.error('无法加载附件预览'))
               }
               onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
-              onRetryLast={ctrl.retryLast}
+              onRetryLast={disabledReason ? undefined : ctrl.retryLast}
             />
           ) : null
         }

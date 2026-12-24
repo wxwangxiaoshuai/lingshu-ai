@@ -2,15 +2,15 @@ import type { AgentSessionDto, AgentSessionStatus, AgentSessionVisibility, Sessi
 import {
   AlertDialog,
   Button,
-  Divider,
   Modal,
   SegmentedControl,
   SessionListItem,
   StatusBadge,
   Text,
   TextInput,
+  TooltipProvider,
 } from '@lingshu/ui';
-import { Bell, MessageSquarePlus, PanelLeft, Search } from 'lucide-react';
+import { Bell, Search, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
@@ -79,7 +79,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
   }
 
   return (
-    <div className="flex h-full flex-col gap-2.5 p-3">
+    <div className="flex h-full flex-col gap-2 p-3">
       {props.onCollapse ? (
         <Button
           type="button"
@@ -91,56 +91,38 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
           返回对话
         </Button>
       ) : null}
-      <div className="flex items-center gap-1">
-        <Button type="button" variant="rail" size="md" onClick={props.onCreateNew} className="min-w-0 flex-1">
-          <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
-          新对话
-        </Button>
-        {props.onCollapse ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="收起会话列表"
-            title="收起会话列表"
-            onClick={props.onCollapse}
-            className="hidden shrink-0 sm:inline-flex"
-          >
-            <PanelLeft className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        ) : null}
-      </div>
+      <Button type="button" variant="primary" size="md" onClick={props.onCreateNew} className="w-full justify-center">
+        <Sparkles aria-hidden="true" />
+        新对话
+      </Button>
 
       {props.onSelectBroadcast ? (
-        <>
-          <Button
-            type="button"
-            variant={props.broadcastSelected ? 'secondary' : 'ghost'}
-            size="md"
-            aria-current={props.broadcastSelected ? 'page' : undefined}
-            onClick={() => {
-              props.onSelectBroadcast?.();
-              if (
-                typeof window.matchMedia === 'function' &&
-                window.matchMedia('(max-width: 639px)').matches
-              ) {
-                props.onCollapse?.();
-              }
-            }}
-            className="w-full justify-between"
-          >
-            <span className="flex items-center gap-2">
-              <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>管家播报</span>
-            </span>
-            {props.broadcastUnreadCount && props.broadcastUnreadCount > 0 ? (
-              <StatusBadge tone="blue">
-                {props.broadcastUnreadCount > 99 ? '99+' : props.broadcastUnreadCount}
-              </StatusBadge>
-            ) : null}
-          </Button>
-          <Divider />
-        </>
+        <Button
+          type="button"
+          variant={props.broadcastSelected ? 'secondary' : 'ghost'}
+          size="md"
+          aria-current={props.broadcastSelected ? 'page' : undefined}
+          onClick={() => {
+            props.onSelectBroadcast?.();
+            if (
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(max-width: 639px)').matches
+            ) {
+              props.onCollapse?.();
+            }
+          }}
+          className="w-full justify-between"
+        >
+          <span className="flex items-center gap-2">
+            <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>管家播报</span>
+          </span>
+          {props.broadcastUnreadCount && props.broadcastUnreadCount > 0 ? (
+            <StatusBadge tone="blue">
+              {props.broadcastUnreadCount > 99 ? '99+' : props.broadcastUnreadCount}
+            </StatusBadge>
+          ) : null}
+        </Button>
       ) : null}
 
       <TextInput
@@ -166,36 +148,38 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
         ]}
       />
 
-      <div className="flex-1 space-y-1 overflow-y-auto">
-        {props.sessions.length === 0 && !props.loading ? (
-          <div className="px-2 pt-10 text-center">
-            <Text as="p" size="label" tone="subtle">
-              新对话会显示在这里
-            </Text>
-          </div>
-        ) : null}
+      <TooltipProvider delayDuration={350}>
+        <div className="mt-0.5 flex-1 space-y-1 overflow-y-auto">
+          {props.sessions.length === 0 && !props.loading ? (
+            <div className="px-2 pt-10 text-center">
+              <Text as="p" size="label" tone="subtle">
+                新对话会显示在这里
+              </Text>
+            </div>
+          ) : null}
 
-        {props.sessions.map((session) => {
-          const subtitle = buildSessionListSubtitle({
-            lastActiveAt: session.lastActiveAt,
-            agentName: session.agentName,
-            storeName: session.storeName,
-            isSingleStore: props.isSingleStore,
-            pageAgentLabel: props.pageAgentLabel,
-          });
-          const canManage = session.canWrite !== false;
+          {props.sessions.map((session) => {
+            const subtitle = buildSessionListSubtitle({
+              lastActiveAt: session.lastActiveAt,
+              agentName: session.agentName,
+              storeName: session.storeName,
+              isSingleStore: props.isSingleStore,
+              pageAgentLabel: props.pageAgentLabel,
+            });
+            const canManage = session.canWrite !== false;
 
-          return (
-            <SessionListItem
-              key={session.id}
-              title={session.title}
-              subtitle={subtitle || undefined}
-              active={session.id === props.activeSessionId}
-              hasActiveRun={Boolean(session.hasActiveRun)}
-              hasPendingApproval={Boolean(session.hasPendingApproval)}
-              unread={props.unreadSessionIds.has(session.id)}
-              archived={session.status === 'ARCHIVED'}
-              onSelect={() => props.onSelectSession(session.id)}
+            return (
+              <SessionListItem
+                key={session.id}
+                title={session.title}
+                subtitle={subtitle || undefined}
+                active={session.id === props.activeSessionId}
+                hasActiveRun={Boolean(session.hasActiveRun)}
+                hasPendingApproval={Boolean(session.hasPendingApproval)}
+                unread={props.unreadSessionIds.has(session.id)}
+                archived={session.status === 'ARCHIVED'}
+                showTooltip
+                onSelect={() => props.onSelectSession(session.id)}
               menu={canManage ? {
                 visibility: session.visibilityScope,
                 options: visibilityOptions,
@@ -227,7 +211,8 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
             </Button>
           </div>
         ) : null}
-      </div>
+        </div>
+      </TooltipProvider>
 
       <Modal
         open={Boolean(renamingSession)}

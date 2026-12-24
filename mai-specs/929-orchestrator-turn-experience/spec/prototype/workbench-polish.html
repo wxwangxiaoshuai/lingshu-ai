@@ -1,0 +1,2187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>929 · AI 经营总管家聊天页精装修设计稿（V4 灵动版）</title>
+<style>
+  /* 灵枢 AI V4 灵动版 + 明亮科技蓝（零紫色） */
+  :root {
+    --brand: #0073eb;
+    --signal: #0085ff;
+    --action: #0065ce;
+    --pressed: #0054af;
+    --selected: #e5f4ff;
+    --selected-soft: #eff7ff;
+    --accent: #00d6b9;
+    --accent-soft: #e2faf6;
+
+    --ink: #172438;
+    --secondary: #475b74;
+    --muted: #5d6b7e;
+    --subtle: #7e8da3;
+
+    --line: #e3ecf6;
+    --hairline: #edf3fa;
+    --edge: #cbd8e9;
+    --surface: #ffffff;
+    --surface-subtle: #f5f9fe;
+    --rail-bg: #f8fbff;
+
+    --success: #16794a;
+    --success-bg: #e8f7ef;
+    --success-dot: #1db96b;
+    --warning: #9a5700;
+    --warning-bg: #fff5e5;
+    --warning-dot: #f59e0b;
+    --danger: #c02820;
+    --danger-bg: #fef0ef;
+    --danger-dot: #e5484d;
+
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 16px;
+    --radius-composer: 18px;
+
+    --shadow-xs: 0 1px 2px rgb(15 45 90 / 5%);
+    --shadow-card: 0 4px 18px rgb(20 68 129 / 6%), 0 1px 2px rgb(20 68 129 / 4%);
+    --shadow-overlay: 0 14px 40px rgb(16 48 92 / 12%), 0 2px 6px rgb(16 48 92 / 5%);
+    --shadow-brand: inset 0 1px 0 rgb(255 255 255 / 26%), 0 2px 6px rgb(0 115 235 / 24%);
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    color: var(--ink);
+    background: linear-gradient(135deg, #e7f1ff 0%, #f4f8fc 42%, #eef6fb 100%);
+    font: 13.5px/1.6 -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", "Inter", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(0 133 255 / 18%);
+  }
+  svg { display: block; flex-shrink: 0; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* 顶部设计稿评审切换条（仅预览用） */
+  .preview-bar {
+    height: 44px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: rgb(255 255 255 / 88%);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--secondary);
+  }
+  .preview-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--selected);
+    color: var(--action);
+    font-weight: 600;
+  }
+  .preview-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+    background: #eef4fb;
+    border: 1px solid #e1ebf6;
+  }
+  .preview-tabs button {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--secondary);
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .preview-tabs button:hover { color: var(--ink); }
+  .preview-tabs button[aria-pressed="true"] {
+    background: #fff;
+    color: var(--action);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgb(15 45 90 / 8%);
+  }
+  .preview-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .preview-toggle {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--edge);
+    background: #fff;
+    color: var(--secondary);
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .preview-toggle[aria-pressed="true"] {
+    border-color: rgb(0 115 235 / 35%);
+    background: var(--selected-soft);
+    color: var(--action);
+  }
+
+  /* 商家端全局壳层 */
+  .shell {
+    height: calc(100dvh - 44px);
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar {
+    height: 52px;
+    padding: 0 16px 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .brand-group {
+    width: 170px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-shrink: 0;
+  }
+  .petals {
+    display: block;
+    width: 24px;
+    height: 24px;
+    position: relative;
+    transform: rotate(7deg);
+    flex-shrink: 0;
+  }
+  .petals i {
+    width: 11px;
+    height: 13px;
+    position: absolute;
+    left: 6.5px;
+    top: -1px;
+    background: linear-gradient(40deg, #1b5fc0, #79c9ff);
+    border-radius: 75% 56% 60% 38%;
+    transform-origin: 50% 100%;
+    transform: rotate(25deg);
+  }
+  .petals i:nth-child(2) {
+    transform: rotate(145deg);
+    background: linear-gradient(145deg, #5ef0d5, #00ae98);
+  }
+  .petals i:nth-child(3) {
+    transform: rotate(265deg);
+    background: linear-gradient(145deg, #91c7ff, #154eb8);
+  }
+  .brand-name {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .brand-name span { color: var(--brand); font-weight: 600; margin-left: 2px; }
+
+  /* 顶栏左侧：工作台上下文控制区（本次重点精装修） */
+  .wb-top-ctx {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .top-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--secondary);
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .top-icon-btn:hover { background: rgb(255 255 255 / 80%); color: var(--action); }
+  .top-icon-btn[aria-pressed="true"] {
+    background: rgb(255 255 255 / 92%);
+    color: var(--brand);
+    box-shadow: var(--shadow-xs);
+  }
+  .top-ghost-btn {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--secondary);
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .top-ghost-btn:hover { background: rgb(255 255 255 / 82%); color: var(--action); }
+  .v-sep {
+    width: 1px;
+    height: 16px;
+    background: #d5e1ef;
+    margin: 0 6px;
+    flex-shrink: 0;
+  }
+  .session-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .session-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--ink);
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .scope-chip {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 72%);
+    border: 1px solid #dde7f3;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .scope-chip:hover {
+    background: #fff;
+    border-color: #c4d7ee;
+    color: var(--ink);
+  }
+  .settings-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warning-dot);
+  }
+
+  /* 顶栏右侧：全局搜索 + 门店 + 通知 + 头像 */
+  .top-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .global-search {
+    width: 236px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid #dce6f2;
+    background: rgb(255 255 255 / 78%);
+    color: var(--subtle);
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .global-search kbd {
+    margin-left: auto;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #dde6f0;
+    background: #f6f9fd;
+    font: 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+  }
+  .store-pill {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--secondary);
+    font-weight: 500;
+  }
+  .user-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1.5px solid #fff;
+    background: linear-gradient(135deg, #dff0ff, #c9f5ef);
+    box-shadow: 0 0 0 1px #cfe2f7;
+    color: #0e54b5;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+  }
+
+  /* 主体框架：左侧全局导航 + 右侧悬浮白画布 */
+  .body-frame {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    padding: 0 10px 10px 0;
+  }
+  .app-nav {
+    width: 184px;
+    padding: 4px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .nav-group {
+    padding: 12px 10px 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--subtle);
+  }
+  .nav-item {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    color: var(--secondary);
+    position: relative;
+  }
+  .nav-item.active {
+    background: linear-gradient(110deg, #e7f3ff, #f2f9ff);
+    color: var(--action);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px #d4e7fc, 0 2px 8px rgb(20 68 129 / 5%);
+  }
+  .nav-item.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 18px;
+    border-radius: 4px;
+    background: linear-gradient(180deg, var(--signal), var(--brand));
+  }
+  .nav-bottom { margin-top: auto; }
+
+  /* 悬浮白色工作台主画布 */
+  .canvas {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    background: var(--surface);
+    border: 1px solid #dde7f3;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 24px rgb(36 74 128 / 5%);
+  }
+
+  /* =========================================================
+     1. 左侧历史会话栏（精装修）
+     ========================================================= */
+  .rail {
+    width: 248px;
+    flex-shrink: 0;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 12px 10px 10px;
+    gap: 8px;
+  }
+  .rail[hidden] { display: none; }
+  .rail-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-new-chat {
+    flex: 1;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: #fff;
+    border: 1px solid #cfe1f7;
+    color: var(--action);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    box-shadow: 0 1px 3px rgb(0 115 235 / 6%);
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .btn-new-chat:hover {
+    border-color: rgb(0 115 235 / 45%);
+    background: #f5faff;
+    box-shadow: 0 3px 10px rgb(0 115 235 / 10%);
+  }
+  .rail-collapse-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .rail-collapse-btn:hover { background: #ebf3fc; color: var(--action); }
+
+  .rail-broadcast {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--secondary);
+    font-size: 13px;
+    font-weight: 500;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .rail-broadcast:hover { background: #edf4fc; color: var(--ink); }
+  .rail-broadcast-left { display: flex; align-items: center; gap: 8px; }
+  .count-pill {
+    min-width: 20px;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--selected);
+    color: var(--action);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .rail-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .rail-search svg {
+    position: absolute;
+    left: 10px;
+    color: var(--subtle);
+    pointer-events: none;
+  }
+  .rail-search input {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px 0 32px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: #eef4fb;
+    font-size: 12.5px;
+    color: var(--ink);
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .rail-search input::placeholder { color: var(--subtle); }
+  .rail-search input:focus {
+    background: #fff;
+    border-color: var(--signal);
+    box-shadow: 0 0 0 3px rgb(0 133 255 / 12%);
+  }
+
+  .rail-seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 2px;
+    border-radius: 8px;
+    background: #edf3fa;
+    border: 1px solid #e3ecf6;
+  }
+  .rail-seg button {
+    height: 26px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 500;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .rail-seg button[aria-pressed="true"] {
+    background: #fff;
+    color: var(--action);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(15 45 90 / 7%);
+  }
+
+  .rail-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-right: 2px;
+  }
+  .rail-date {
+    padding: 10px 8px 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--subtle);
+  }
+  .session-item {
+    width: 100%;
+    text-align: left;
+    padding: 9px 10px 9px 14px;
+    border-radius: 9px;
+    position: relative;
+    transition: background-color 140ms var(--ease);
+  }
+  .session-item:hover { background: rgb(0 115 235 / 4.5%); }
+  .session-item[aria-current="true"] {
+    background: linear-gradient(110deg, #e7f3ff, #f1f8ff);
+    box-shadow: inset 0 0 0 1px #d5e7fc;
+  }
+  .session-item[aria-current="true"]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 20px;
+    border-radius: 4px;
+    background: linear-gradient(180deg, var(--signal), var(--brand));
+  }
+  .session-item-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .s-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .s-dot.run { background: var(--signal); box-shadow: 0 0 0 3px rgb(0 133 255 / 16%); }
+  .s-dot.warn { background: var(--warning-dot); box-shadow: 0 0 0 3px rgb(245 158 11 / 16%); }
+  .session-item-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .session-item[aria-current="true"] .session-item-title {
+    color: var(--action);
+    font-weight: 600;
+  }
+  .session-item-meta {
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--subtle);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* =========================================================
+     2. 右侧主对话画布（消息流 + 吸附任务栏 + 精修输入区）
+     ========================================================= */
+  .chat-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background:
+      radial-gradient(ellipse 68% 36% at 50% 0%, rgb(233 246 255 / 38%), transparent 70%),
+      var(--surface);
+  }
+  .feed-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 24px 24px 20px;
+  }
+  .feed-col {
+    width: min(760px, 100%);
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  /* 用户消息气泡（V4 轻渐变 + 圆形头像） */
+  .user-row {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .user-bubble {
+    max-width: min(76%, 560px);
+    padding: 10px 15px;
+    border-radius: 16px 5px 16px 16px;
+    background: linear-gradient(115deg, #e8f3ff, #f1f8ff);
+    border: 1px solid #d7e9fc;
+    color: #103b7a;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .user-sender {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 1px solid #fff;
+    background: linear-gradient(140deg, #e5f3ff, #d3e6ff 68%, #cbf2f3);
+    box-shadow: 0 0 0 1px #dceafb, 0 2px 5px rgb(21 75 137 / 8%);
+    color: #1759bc;
+    font-size: 13px;
+    font-weight: 600;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  /* AI 单轮容器（一轮唯一身份 + 智能进展胶囊 + 卡片 + 无框正文 + 权威底栏） */
+  .turn {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .turn-who {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .turn-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #eef7ff, #e2fbf7);
+    border: 1px solid #d9eafb;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .turn-avatar canvas { width: 32px; height: 32px; display: block; }
+  .turn-who-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .turn-who-time {
+    font-size: 11.5px;
+    color: var(--subtle);
+  }
+
+  /* 智能单行进展胶囊（彻底替代 11 行工具刷屏） */
+  .process-wrap {
+    margin-left: 41px;
+  }
+  .process-pill {
+    width: fit-content;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 4px 10px 4px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface-subtle);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--secondary);
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .process-pill:hover {
+    background: #eef5fd;
+    border-color: #d0e1f4;
+  }
+  .process-pill.warn { background: #fffaf2; border-color: #f6dfbe; color: #8c5206; }
+  .process-pill.bad { background: #fff5f5; border-color: #f7d5d3; color: #a92b24; }
+  .process-pill.ok { background: #f2fbf6; border-color: #cdecd9; color: #166a41; }
+  .process-pill .chevron {
+    color: var(--subtle);
+    transition: transform 180ms var(--ease);
+  }
+  .process-pill[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+  .process-detail {
+    margin-top: 8px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--hairline);
+    background: #fafcff;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--secondary);
+  }
+  .process-detail[hidden] { display: none; }
+  .p-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .p-step-meta { margin-left: auto; font-size: 11.5px; color: var(--subtle); }
+
+  /* 主内容缩进对齐管家名称 */
+  .turn-body {
+    margin-left: 41px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* =========================================================
+     3. 多步任务规划卡（PlanBoardCard 全面精装修）
+     ========================================================= */
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .plan-progress-bar {
+    height: 2.5px;
+    background: #edf3fa;
+    width: 100%;
+  }
+  .plan-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--signal), var(--accent));
+    border-radius: 0 2px 2px 0;
+    transition: width 240ms var(--ease);
+  }
+  .plan-progress-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+  .plan-progress-fill.bad { background: linear-gradient(90deg, #e5484d, #f59e0b); }
+
+  .card-head {
+    padding: 14px 16px 12px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .card-head-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+  .card-badge-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #e9f4ff, #e0faf6);
+    border: 1px solid #d4e8fc;
+    color: var(--brand);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .card-badge-icon.ok { background: var(--success-bg); border-color: #c5ebd4; color: var(--success); }
+  .card-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.4;
+  }
+  .card-sub {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .card-head-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .step-ratio {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--secondary);
+  }
+
+  /* 语义状态胶囊 */
+  .badge {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .badge.run { background: var(--selected); color: var(--action); }
+  .badge.wait { background: var(--warning-bg); color: var(--warning); }
+  .badge.bad { background: var(--danger-bg); color: var(--danger); }
+  .badge.ok { background: var(--success-bg); color: var(--success); }
+  .badge.neutral { background: #f1f5fa; color: var(--muted); }
+
+  /* 步骤列表（强弱分层：当前焦点突出，已完成与未开始退后） */
+  .step-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .step-row {
+    display: grid;
+    grid-template-columns: 20px 1fr;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    align-items: flex-start;
+  }
+  .step-row.done { color: var(--muted); }
+  .step-row.pending { color: var(--subtle); padding-top: 6px; padding-bottom: 6px; }
+  .step-row.focus {
+    background: #f6faff;
+    border: 1px solid #d9eafd;
+    padding: 11px 12px;
+  }
+  .step-row.focus.warn {
+    background: #fffbf4;
+    border-color: #f6dfb8;
+  }
+  .step-row.focus.bad {
+    background: #fff8f8;
+    border-color: #f7d6d4;
+  }
+  .step-ico { margin-top: 2px; display: grid; place-items: center; }
+  .step-main { min-width: 0; }
+  .step-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .step-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .step-row.done .step-name { color: var(--secondary); font-weight: 450; }
+  .step-row.pending .step-name { color: var(--subtle); font-weight: 400; }
+  .step-row.focus .step-name { font-weight: 600; color: var(--ink); }
+  .step-note {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .step-err {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--danger);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .step-actions {
+    margin-top: 9px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 通用精修按钮（严格遵守 V4 轻盈无厚重阴影） */
+  .btn {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .btn-primary {
+    background: linear-gradient(180deg, #0b7ff7, #006ee3);
+    color: #fff;
+    box-shadow: var(--shadow-brand);
+  }
+  .btn-primary:hover { background: linear-gradient(180deg, #1688ff, #0065ce); }
+  .btn-secondary {
+    background: #fff;
+    border: 1px solid var(--edge);
+    color: var(--ink);
+  }
+  .btn-secondary:hover { background: #f5f9fe; border-color: #b8cae0; }
+  .btn-text {
+    color: var(--action);
+    padding: 0 8px;
+  }
+  .btn-text:hover { background: var(--selected-soft); }
+  .btn-muted {
+    color: var(--muted);
+    padding: 0 8px;
+  }
+  .btn-muted:hover { background: #f1f5fa; color: var(--ink); }
+
+  /* 审批卡键值网格 & 邀请回执卡 */
+  .kv-grid {
+    padding: 12px 16px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .kv-item {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--hairline);
+  }
+  .kv-label { font-size: 11.5px; color: var(--subtle); }
+  .kv-val { margin-top: 3px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .card-foot {
+    padding: 10px 16px 12px;
+    border-top: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: #fbfdff;
+  }
+  .card-foot-hint { font-size: 12px; color: var(--muted); }
+  .card-foot-ops { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+  .receipt-link-box {
+    margin: 12px 16px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #f5f9fe;
+    border: 1px solid #dce8f6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .receipt-url {
+    font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--action);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* AI 正文（无气泡外框，文档流排版） */
+  .prose {
+    font-size: 14px;
+    line-height: 1.75;
+    color: var(--ink);
+  }
+  .prose p { margin: 0 0 8px; }
+  .prose p:last-child { margin-bottom: 0; }
+  .prose strong { font-weight: 600; color: #0f1d30; }
+
+  /* 单轮唯一底部元信息行 */
+  .turn-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 4px;
+    font-size: 12px;
+    color: var(--subtle);
+  }
+  .turn-foot-left { display: flex; align-items: center; gap: 6px; }
+  .foot-action {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .foot-action:hover { background: #f1f6fc; color: var(--action); }
+
+  /* =========================================================
+     4. 底部交互区：吸附进度栏 + 精修运行控制条 + V4 炫彩输入框
+     ========================================================= */
+  .dock-container {
+    width: min(760px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 6px 0 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+    position: relative;
+  }
+
+  /* 方案 B 核心：输入框上方动态吸附进度栏（42px 毛玻璃微浮条） */
+  .sticky-dock {
+    min-height: 42px;
+    padding: 5px 8px 5px 12px;
+    border-radius: 12px;
+    border: 1px solid #d7e6f8;
+    background: rgb(255 255 255 / 92%);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 4px 16px rgb(20 68 129 / 7%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sticky-dock[hidden] { display: none; }
+  .dock-ring {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid #d8e8fb;
+    border-top-color: var(--signal);
+    flex-shrink: 0;
+  }
+  .dock-ring.warn { border-color: #fae3be; border-top-color: var(--warning-dot); }
+  .dock-title { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .dock-meta {
+    font-size: 12.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .dock-ops { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* 向上展开的原位任务浮层（不打断阅读位置） */
+  .dock-popover {
+    border-radius: 14px;
+    border: 1px solid #d5e4f6;
+    background: #fff;
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+  }
+  .dock-popover[hidden] { display: none; }
+
+  /* 精修 5 态运行控制条（对齐用户红框 ① 改造） */
+  .turn-ctrl {
+    min-height: 36px;
+    padding: 4px 6px 4px 12px;
+    border-radius: 11px;
+    border: 1px solid #e3ecf6;
+    background: #f7fbff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--secondary);
+  }
+  .turn-ctrl[hidden] { display: none; }
+  .turn-ctrl.hitl {
+    background: #fffaf2;
+    border-color: #f6dfbe;
+    color: var(--warning);
+  }
+  .turn-ctrl-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .turn-ctrl-label {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .turn-ctrl-ops {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .ctrl-btn {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .ctrl-btn:hover { background: #eaf2fc; color: var(--ink); }
+  .ctrl-btn.danger:hover { background: var(--danger-bg); color: var(--danger); }
+  .ctrl-btn.accent {
+    background: #fff;
+    border: 1px solid #efd2a2;
+    color: var(--warning);
+  }
+  .ctrl-btn.accent:hover { background: #fff5e5; }
+
+  /* V4 炫彩微光聊天输入框（对齐用户红框 ② 改造） */
+  .composer-box {
+    position: relative;
+    padding: 12px 12px 10px 14px;
+    border: 1.5px solid transparent;
+    border-radius: var(--radius-composer);
+    background:
+      linear-gradient(#fff, #fff) padding-box,
+      linear-gradient(115deg, #86b4ff, #b8d8ff 44%, #7be2d4 88%, #57d6c3) border-box;
+    box-shadow: 0 10px 34px rgb(24 108 240 / 8%), 0 0 0 4px rgb(223 237 255 / 45%);
+    transition: box-shadow 180ms var(--ease);
+  }
+  .composer-box:focus-within {
+    box-shadow: 0 12px 38px rgb(24 108 240 / 12%), 0 0 0 4px rgb(198 226 255 / 70%);
+  }
+  .composer-input {
+    width: 100%;
+    min-height: 40px;
+    max-height: 160px;
+    border: 0;
+    resize: none;
+    background: transparent;
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: var(--ink);
+    padding: 2px 2px 6px;
+  }
+  .composer-input:focus-visible { box-shadow: none; }
+  .composer-input::placeholder { color: #7e8da3; }
+
+  .composer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .composer-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .tool-btn {
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .tool-btn.icon-only { width: 30px; padding: 0; justify-content: center; }
+  .tool-btn:hover { background: #edf5ff; color: var(--action); }
+  .tool-btn[aria-pressed="true"] {
+    background: var(--selected);
+    color: var(--action);
+  }
+
+  /* 右侧提交区：精致发送模式选择器 + 渐变蓝发送按钮 */
+  .composer-submit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .mode-trigger {
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid #d7e5f5;
+    background: #f6faff;
+    color: var(--action);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .mode-trigger:hover { background: var(--selected); border-color: #b7d4f6; }
+  .mode-trigger[hidden] { display: none; }
+  .mode-menu {
+    position: absolute;
+    right: 42px;
+    bottom: calc(100% + 8px);
+    width: 228px;
+    padding: 6px;
+    border-radius: 12px;
+    border: 1px solid #dce7f5;
+    background: #fff;
+    box-shadow: var(--shadow-overlay);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mode-menu[hidden] { display: none; }
+  .mode-opt {
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mode-opt:hover { background: #f4f9ff; }
+  .mode-opt[aria-selected="true"] { background: var(--selected-soft); }
+  .mode-opt-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .mode-opt[aria-selected="true"] .mode-opt-title { color: var(--action); }
+  .mode-opt-desc { font-size: 11.5px; color: var(--muted); }
+
+  .send-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #0b80f8, #006ce0);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    box-shadow: var(--shadow-brand);
+    transition: transform 120ms var(--ease), background 140ms var(--ease);
+  }
+  .send-btn:hover { background: linear-gradient(180deg, #1789ff, #0063cc); transform: translateY(-1px); }
+
+  /* 居中完整计划弹窗（Modal，严禁抽屉） */
+  dialog.plan-modal {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 0;
+    width: min(680px, 92vw);
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+  }
+  dialog.plan-modal::backdrop {
+    background: rgb(23 36 56 / 32%);
+    backdrop-filter: blur(2px);
+  }
+  .modal-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .modal-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .modal-body { padding: 16px 20px 20px; max-height: 70vh; overflow-y: auto; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin 1.1s linear infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    .spin { animation: none; }
+    * { transition: none !important; }
+  }
+  @media (max-width: 1080px) {
+    .app-nav, .global-search, .store-pill { display: none; }
+    .brand-group { width: auto; }
+  }
+</style>
+</head>
+<body>
+  <!-- 顶部评审场景切换条 -->
+  <div class="preview-bar">
+    <span class="preview-pill">929 · V4 精装修设计稿</span>
+    <div class="preview-tabs" role="group" aria-label="切换设计场景">
+      <button type="button" data-scene="need" aria-pressed="true">任务需处理</button>
+      <button type="button" data-scene="wait" aria-pressed="false">等待补充地址</button>
+      <button type="button" data-scene="run" aria-pressed="false">执行中</button>
+      <button type="button" data-scene="dock" aria-pressed="false">卡片离开视野（吸附栏）</button>
+      <button type="button" data-scene="approve" aria-pressed="false">邀请审批 → 原位回执</button>
+    </div>
+    <div class="preview-right">
+      <button type="button" class="preview-toggle" id="toggleRailPreview" aria-pressed="true">左侧会话栏：展开</button>
+    </div>
+  </div>
+
+  <div class="shell">
+    <!-- 商家端全局顶栏 + 工作台融合操作区 -->
+    <header class="topbar">
+      <div class="brand-group">
+        <span class="petals" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="brand-name">灵枢<span>AI</span></span>
+        <button type="button" class="top-icon-btn" style="margin-left:auto" aria-label="收起导航栏" title="收起导航栏">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+        </button>
+      </div>
+
+      <!-- 工作台左上角按钮区（重构后层次清晰） -->
+      <div class="wb-top-ctx">
+        <button type="button" class="top-icon-btn" id="railToggleTop" aria-pressed="true" aria-label="收起历史会话栏" title="收起历史会话栏">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+        </button>
+        <button type="button" class="top-ghost-btn" id="topNewBtn" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          <span>新对话</span>
+        </button>
+        <span class="v-sep" aria-hidden="true"></span>
+        <div class="session-head">
+          <h1 class="session-title" id="topTitle">AI 搜索获客推广启动</h1>
+          <button type="button" class="scope-chip" title="点击切换会话可见范围">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>仅自己可见</span>
+          </button>
+        </div>
+        <span class="v-sep" aria-hidden="true"></span>
+        <button type="button" class="top-ghost-btn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+          <span>管家设置</span>
+          <span class="settings-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="top-right">
+        <div class="global-search">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>搜索员工、技能、功能</span>
+          <kbd>⌘K</kbd>
+        </div>
+        <div class="store-pill">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M2 7h20"/></svg>
+          <span>飞扬美发（总店）</span>
+        </div>
+        <button type="button" class="top-icon-btn" aria-label="消息通知">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+        </button>
+        <span class="user-avatar">汪</span>
+      </div>
+    </header>
+
+    <div class="body-frame">
+      <!-- 全局左侧导航 -->
+      <aside class="app-nav" aria-label="商家导航">
+        <span class="nav-group">工作台</span>
+        <div class="nav-item active">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+          <span>AI 经营总管家</span>
+        </div>
+        <div class="nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
+          <span>数字员工</span>
+        </div>
+        <div class="nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+          <span>素材库</span>
+        </div>
+        <div class="nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
+          <span>知识库</span>
+        </div>
+        <div class="nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>审批中心</span>
+        </div>
+        <span class="nav-group">经营工具</span>
+        <div class="nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          <span>AI 搜索获客</span>
+        </div>
+        <div class="nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+          <span>私域中心</span>
+        </div>
+        <div class="nav-item nav-bottom">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>设置</span>
+        </div>
+      </aside>
+
+      <!-- 主白色工作台画布 -->
+      <main class="canvas">
+        <!-- 左侧历史会话栏 -->
+        <aside class="rail" id="rail" aria-label="历史会话">
+          <div class="rail-head">
+            <button type="button" class="btn-new-chat">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/></svg>
+              <span>新对话</span>
+            </button>
+            <button type="button" class="rail-collapse-btn" id="railCollapseBtn" aria-label="收起会话列表" title="收起会话列表">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
+            </button>
+          </div>
+
+          <button type="button" class="rail-broadcast">
+            <span class="rail-broadcast-left">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span>管家播报</span>
+            </span>
+            <span class="count-pill num">2</span>
+          </button>
+
+          <div class="rail-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" placeholder="搜索对话…" aria-label="搜索历史会话">
+          </div>
+
+          <div class="rail-seg" role="group" aria-label="筛选会话状态">
+            <button type="button" aria-pressed="true">全部</button>
+            <button type="button" aria-pressed="false">进行中</button>
+            <button type="button" aria-pressed="false">已归档</button>
+          </div>
+
+          <div class="rail-list">
+            <div class="rail-date">今天</div>
+            <button type="button" class="session-item" aria-current="true">
+              <div class="session-item-top">
+                <span class="s-dot warn" aria-hidden="true"></span>
+                <span class="session-item-title">AI 搜索获客推广启动</span>
+              </div>
+              <div class="session-item-meta"><span>需处理</span><span>·</span><span>刚刚</span></div>
+            </button>
+            <button type="button" class="session-item">
+              <div class="session-item-top">
+                <span class="s-dot run" aria-hidden="true"></span>
+                <span class="session-item-title">给二店运营同事发邀请链接</span>
+              </div>
+              <div class="session-item-meta"><span>进行中</span><span>·</span><span>12 分钟前</span></div>
+            </button>
+
+            <div class="rail-date">昨天</div>
+            <button type="button" class="session-item">
+              <div class="session-item-top">
+                <span class="session-item-title">周末烫染不伤发活动文案</span>
+              </div>
+              <div class="session-item-meta"><span>昨天 18:20</span></div>
+            </button>
+            <button type="button" class="session-item">
+              <div class="session-item-top">
+                <span class="session-item-title">老客 30 天回访企微话术</span>
+              </div>
+              <div class="session-item-meta"><span>昨天 11:05</span></div>
+            </button>
+          </div>
+        </aside>
+
+        <!-- 右侧主对话画布 -->
+        <section class="chat-pane">
+          <div class="feed-scroll" id="feedScroll">
+            <div class="feed-col" id="feedCol"></div>
+          </div>
+
+          <!-- 底部吸附进度栏 + 5 态控制条 + 精修输入框 -->
+          <div class="dock-container">
+            <!-- 方案 B：原位展开任务浮层（位于吸附栏正上方） -->
+            <div class="dock-popover" id="dockPopover" hidden>
+              <div class="plan-progress-bar"><div class="plan-progress-fill bad" style="width: 20%"></div></div>
+              <div class="card-head">
+                <div class="card-head-left">
+                  <div class="card-badge-icon">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                  </div>
+                  <div>
+                    <h2 class="card-title">飞扬美发 AI 搜索获客推广</h2>
+                    <p class="card-sub">仅展示当前可操作项，保留原阅读位置</p>
+                  </div>
+                </div>
+                <div class="card-head-right">
+                  <span class="step-ratio num">1/5</span>
+                  <button type="button" class="btn btn-text" id="openFullModalBtn">
+                    <span>完整计划</span>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                  </button>
+                </div>
+              </div>
+              <ol class="step-list">
+                <li class="step-row focus bad">
+                  <span class="step-ico" style="color:var(--danger)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg></span>
+                  <div class="step-main">
+                    <div class="step-top"><span class="step-name">AI 搜店首诊 + 生成预览名片页</span><span class="badge bad">失败</span></div>
+                    <p class="step-err">首诊服务本次执行失败，可立即重试或先跳过</p>
+                    <div class="step-actions">
+                      <button type="button" class="btn btn-primary">重试此步</button>
+                      <button type="button" class="btn btn-secondary">跳过继续</button>
+                    </div>
+                  </div>
+                </li>
+                <li class="step-row focus warn">
+                  <span class="step-ico" style="color:var(--warning)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+                  <div class="step-main">
+                    <div class="step-top"><span class="step-name">失分词合规寄生稿起草与分发确认</span><span class="badge wait">等你确认</span></div>
+                    <p class="step-note">知乎深度稿已通过广告法合规检测，确认后提交发布审批</p>
+                    <div class="step-actions">
+                      <button type="button" class="btn btn-primary">预览并确认稿件</button>
+                    </div>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <!-- 方案 B：42px 轻量吸附进度栏 -->
+            <div class="sticky-dock" id="stickyDock" hidden>
+              <span class="dock-ring warn" aria-hidden="true"></span>
+              <span class="dock-title">AI 搜索获客推广</span>
+              <span class="step-ratio num">1/5</span>
+              <span class="dock-meta">· 3 步失败需处理，1 篇合规稿等你确认</span>
+              <div class="dock-ops">
+                <button type="button" class="btn btn-secondary" style="height:28px" id="dockToggleBtn" aria-expanded="false">
+                  <span>展开任务</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- 5 态运行控制条（红框 ① 精装修） -->
+            <div class="turn-ctrl" id="turnCtrl" role="status" aria-live="polite">
+              <div class="turn-ctrl-left">
+                <span id="ctrlIcon"></span>
+                <span class="turn-ctrl-label" id="ctrlLabel">正在核对附近搜索结果与名片草稿…</span>
+              </div>
+              <div class="turn-ctrl-ops" id="ctrlOps"></div>
+            </div>
+
+            <!-- V4 炫彩输入框（红框 ② 精装修） -->
+            <form class="composer-box" onsubmit="return false">
+              <textarea class="composer-input" rows="2" aria-label="输入经营目标" placeholder="描述你想推进的经营目标，输入 / 唤起专业技能…"></textarea>
+              <div class="composer-bar">
+                <div class="composer-tools">
+                  <button type="button" class="tool-btn icon-only" aria-label="上传附件" title="上传附件">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                  </button>
+                  <button type="button" class="tool-btn icon-only" aria-label="语音输入" title="语音输入">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                  </button>
+                  <button type="button" class="tool-btn">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="14" y="3" rx="1"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></svg>
+                    <span>技能</span>
+                  </button>
+                  <button type="button" class="tool-btn">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+                    <span>连接器</span>
+                  </button>
+                  <button type="button" class="tool-btn" id="thinkBtn" aria-pressed="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>
+                    <span>深度思考</span>
+                  </button>
+                  <button type="button" class="tool-btn" id="webBtn" aria-pressed="false">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+                    <span>联网搜索</span>
+                  </button>
+                </div>
+
+                <div class="composer-submit">
+                  <button type="button" class="mode-trigger" id="modeTrigger" aria-expanded="false">
+                    <span id="modeTriggerText">下一条执行</span>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div class="mode-menu" id="modeMenu" role="listbox" aria-label="发送方式" hidden>
+                    <button type="button" class="mode-opt" data-mode="queue" aria-selected="true">
+                      <span class="mode-opt-title"><span>下一条执行</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <span class="mode-opt-desc">当前任务完成后自动按序执行</span>
+                    </button>
+                    <button type="button" class="mode-opt" data-mode="steer" aria-selected="false">
+                      <span class="mode-opt-title"><span>补充当前任务</span></span>
+                      <span class="mode-opt-desc">立即补充要求，调整正在执行的方案</span>
+                    </button>
+                  </div>
+                  <button type="submit" class="send-btn" aria-label="发送">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 方案 C 吸收：居中完整计划弹窗（严禁抽屉） -->
+  <dialog class="plan-modal" id="fullPlanModal">
+    <div class="modal-head">
+      <h2>完整任务规划 · 飞扬美发 AI 搜索获客推广</h2>
+      <button type="button" class="top-icon-btn" id="closeModalBtn" aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="fullPlanBody"></div>
+  </dialog>
+
+<script>
+/* 绘制 V4 官方 3D AI 经营总管家机甲头像（取自 docs/design/scenes/workbench.html） */
+function paintMascot(canvas) {
+  const c = canvas.getContext('2d');
+  canvas.width = canvas.height = 192;
+  c.scale(0.96, 0.96);
+  const grad = (x, y, u, v, ...colors) => {
+    const g = c.createLinearGradient(x, y, u, v);
+    colors.forEach((s, i) => g.addColorStop(i / (colors.length - 1), s));
+    return g;
+  };
+  const oval = (x, y, a, b, s, e, w) => {
+    c.beginPath(); c.ellipse(x, y, a, b, 0, 0, Math.PI * 2);
+    c.fillStyle = s; c.fill();
+    if (e) { c.strokeStyle = e; c.lineWidth = w || 1; c.stroke(); }
+  };
+  const box = (x, y, w, h, r, s, e, l) => {
+    c.beginPath(); c.roundRect(x, y, w, h, r);
+    c.fillStyle = s; c.fill();
+    if (e) { c.strokeStyle = e; c.lineWidth = l || 1; c.stroke(); }
+  };
+  // 天线
+  c.strokeStyle = '#6da7f0'; c.lineWidth = 6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(100, 38); c.lineTo(100, 18); c.stroke();
+  oval(100, 16, 10, 10, grad(92, 8, 108, 24, '#8af4ff', '#1677ff'));
+  // 机身
+  box(58, 128, 84, 54, 24, grad(60, 128, 140, 182, '#ffffff', '#dfeeff', '#b9d4f2'), '#b3cde8', 2);
+  oval(100, 155, 16, 16, grad(88, 143, 112, 167, '#63eeff', '#176af4'));
+  oval(100, 155, 8, 8, '#ffffff');
+  // 头部外壳
+  box(38, 36, 124, 96, 36, grad(40, 36, 158, 132, '#ffffff', '#eff7ff', '#c6def8'), '#b5d0ec', 2);
+  // 双耳
+  box(26, 68, 14, 34, 7, grad(26, 68, 40, 102, '#5ad8ff', '#0b68e6'));
+  box(160, 68, 14, 34, 7, grad(160, 68, 174, 102, '#5ad8ff', '#0b68e6'));
+  // 屏幕面罩
+  box(52, 52, 96, 64, 22, grad(52, 52, 148, 116, '#13284a', '#0c1a33'), '#3a6db3', 2);
+  // 灵动双眼 + 微笑
+  box(72, 72, 16, 20, 8, '#5ef3ff');
+  box(112, 72, 16, 20, 8, '#5ef3ff');
+  c.strokeStyle = '#5ef3ff'; c.lineWidth = 4; c.lineCap = 'round';
+  c.beginPath(); c.arc(100, 96, 10, 0.18 * Math.PI, 0.82 * Math.PI); c.stroke();
+}
+
+const ICONS = {
+  check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>',
+  alert: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>',
+  clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  circle: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/></svg>',
+  spin: '<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>',
+  copy: '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
+  chevron: '<svg class="chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  pause: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+  stop: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>',
+  up: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>',
+  sparkles: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>',
+  link: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+  userPlus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>'
+};
+
+function whoBlock(timeText) {
+  return `<div class="turn-who">
+    <span class="turn-avatar"><canvas data-mascot></canvas></span>
+    <span class="turn-who-name">AI 经营总管家</span>
+    <span class="turn-who-time">${timeText}</span>
+  </div>`;
+}
+
+const SCENES = {
+  need: {
+    title: 'AI 搜索获客推广启动',
+    dock: false,
+    ctrl: null,
+    mode: false,
+    html: `
+      <div class="user-row">
+        <div class="user-bubble">门店地址是成都市双流区华阳镇街道佳兆业君汇上品，继续推进 AI 搜索获客推广</div>
+        <span class="user-sender">汪</span>
+      </div>
+      <article class="turn">
+        ${whoBlock('刚刚')}
+        <div class="process-wrap">
+          <button type="button" class="process-pill bad" id="procBtn" aria-expanded="false">
+            <span style="color:var(--danger)">${ICONS.alert}</span>
+            <span>已完成门店补全与合规稿起草，3 项云端服务暂时不可用</span>
+            ${ICONS.chevron}
+          </button>
+          <div class="process-detail" id="procDetail" hidden>
+            <div class="p-step"><span style="color:var(--success)">${ICONS.check}</span><span>更新门店城市与详细地址</span><span class="p-step-meta">已完成</span></div>
+            <div class="p-step"><span style="color:var(--danger)">${ICONS.alert}</span><span>调用 AI 搜店首诊、名片草稿与买单意图探测</span><span class="p-step-meta">服务临时异常</span></div>
+            <div class="p-step"><span style="color:var(--success)">${ICONS.check}</span><span>生成知乎合规深度稿并通过广告法检测</span><span class="p-step-meta">无违禁词</span></div>
+          </div>
+        </div>
+        <div class="turn-body">
+          <section class="card">
+            <div class="plan-progress-bar"><div class="plan-progress-fill bad" style="width: 20%"></div></div>
+            <div class="card-head">
+              <div class="card-head-left">
+                <div class="card-badge-icon">${ICONS.sparkles}</div>
+                <div>
+                  <h2 class="card-title">飞扬美发 AI 搜索获客推广</h2>
+                  <p class="card-sub">当前聚焦 2 项需处理步骤，已完成项自动收起</p>
+                </div>
+              </div>
+              <div class="card-head-right">
+                <span class="step-ratio num">1/5</span>
+                <span class="badge bad">需处理</span>
+              </div>
+            </div>
+            <ol class="step-list">
+              <li class="step-row done">
+                <span class="step-ico" style="color:var(--success-dot)">${ICONS.check}</span>
+                <div class="step-main">
+                  <div class="step-top"><span class="step-name">补全门店城市/地址信息</span><span class="badge ok">已完成</span></div>
+                  <p class="step-note">成都市双流区华阳镇街道佳兆业君汇上品</p>
+                </div>
+              </li>
+              <li class="step-row focus bad">
+                <span class="step-ico" style="color:var(--danger)">${ICONS.alert}</span>
+                <div class="step-main">
+                  <div class="step-top"><span class="step-name">AI 搜店首诊、名片草稿与意图词探测（3 步）</span><span class="badge bad">服务异常</span></div>
+                  <p class="step-err">平台云端探测服务本次未响应，不消耗额外积分</p>
+                  <div class="step-actions">
+                    <button type="button" class="btn btn-primary">重试失败步骤</button>
+                    <button type="button" class="btn btn-secondary">先跳过继续</button>
+                  </div>
+                </div>
+              </li>
+              <li class="step-row focus warn">
+                <span class="step-ico" style="color:var(--warning)">${ICONS.clock}</span>
+                <div class="step-main">
+                  <div class="step-top"><span class="step-name">知乎合规寄生稿确认与发布审批</span><span class="badge wait">等你确认</span></div>
+                  <p class="step-note">《在成都华阳想烫染又怕伤发？聊聊「健康烫染」到底怎么做》已通过合规检测</p>
+                  <div class="step-actions">
+                    <button type="button" class="btn btn-primary">预览稿件并提交审批</button>
+                  </div>
+                </div>
+              </li>
+            </ol>
+          </section>
+
+          <div class="prose">
+            <p>地址已写入门店档案。首诊、名片和探测三项受平台侧临时波动影响，恢复后点卡片里的<strong>重试失败步骤</strong>即可，不会重复扣积分。</p>
+            <p>顺便把营业时间和对外电话发给我，名片服务恢复时我会一并填好。</p>
+          </div>
+
+          <div class="turn-foot">
+            <div class="turn-foot-left">
+              <button type="button" class="foot-action">${ICONS.copy}<span>复制回答</span></button>
+            </div>
+            <span class="num">本轮消耗 43 积分</span>
+          </div>
+        </div>
+      </article>
+    `
+  },
+
+  wait: {
+    title: 'AI 搜索获客推广启动',
+    dock: false,
+    ctrl: null,
+    mode: false,
+    html: `
+      <div class="user-row">
+        <div class="user-bubble">帮我启动飞扬美发的 AI 搜索获客推广</div>
+        <span class="user-sender">汪</span>
+      </div>
+      <article class="turn">
+        ${whoBlock('刚刚')}
+        <div class="process-wrap">
+          <button type="button" class="process-pill warn" id="procBtn" aria-expanded="false">
+            <span style="color:var(--warning)">${ICONS.clock}</span>
+            <span>已核对门店档案，缺少城市与详细地址</span>
+            ${ICONS.chevron}
+          </button>
+          <div class="process-detail" id="procDetail" hidden>
+            <div class="p-step"><span style="color:var(--success)">${ICONS.check}</span><span>读取飞扬美发（总店）基础信息与 GEO 战报</span><span class="p-step-meta">提及率 0%</span></div>
+            <div class="p-step"><span style="color:var(--warning)">${ICONS.clock}</span><span>定位缺失字段：城市、门店详细地址</span><span class="p-step-meta">等待补充</span></div>
+          </div>
+        </div>
+        <div class="turn-body">
+          <section class="card">
+            <div class="plan-progress-bar"><div class="plan-progress-fill warn" style="width: 8%"></div></div>
+            <div class="card-head">
+              <div class="card-head-left">
+                <div class="card-badge-icon">${ICONS.sparkles}</div>
+                <div>
+                  <h2 class="card-title">飞扬美发 AI 搜索获客推广</h2>
+                  <p class="card-sub">等待补充门店地址后自动推进后续 4 步</p>
+                </div>
+              </div>
+              <div class="card-head-right">
+                <span class="step-ratio num">0/5</span>
+                <span class="badge wait">等你补充</span>
+              </div>
+            </div>
+            <ol class="step-list">
+              <li class="step-row focus warn">
+                <span class="step-ico" style="color:var(--warning)">${ICONS.clock}</span>
+                <div class="step-main">
+                  <div class="step-top"><span class="step-name">补全门店城市与详细地址</span><span class="badge wait">需你处理</span></div>
+                  <p class="step-note">知识库与门店档案均无地址记录，提供后立即启动本地搜索首诊</p>
+                  <div class="step-actions">
+                    <button type="button" class="btn btn-primary">填写门店地址</button>
+                  </div>
+                </div>
+              </li>
+              <li class="step-row pending"><span class="step-ico">${ICONS.circle}</span><div class="step-main"><span class="step-name">AI 搜店首诊与名片生成</span></div></li>
+              <li class="step-row pending"><span class="step-ico">${ICONS.circle}</span><div class="step-main"><span class="step-name">名片页完善与审批上线</span></div></li>
+              <li class="step-row pending"><span class="step-ico">${ICONS.circle}</span><div class="step-main"><span class="step-name">买单意图词云端探测</span></div></li>
+              <li class="step-row pending"><span class="step-ico">${ICONS.circle}</span><div class="step-main"><span class="step-name">失分词合规内容生成与分发</span></div></li>
+            </ol>
+          </section>
+          <div class="prose">
+            <p>我查了飞扬美发当前的 AI 搜索曝光，本地提及率还是 0%。建议按上面 5 步推进，你直接把门店地址发给我即可开始。</p>
+          </div>
+        </div>
+      </article>
+    `
+  },
+
+  run: {
+    title: 'AI 搜索获客推广启动',
+    dock: false,
+    ctrl: { kind: 'run', label: '正在执行 AI 搜店首诊并生成名片草稿…' },
+    mode: true,
+    html: `
+      <div class="user-row">
+        <div class="user-bubble">成都市双流区华阳镇街道佳兆业君汇上品</div>
+        <span class="user-sender">汪</span>
+      </div>
+      <article class="turn">
+        ${whoBlock('正在处理')}
+        <div class="process-wrap">
+          <button type="button" class="process-pill" id="procBtn" aria-expanded="false">
+            <span style="color:var(--signal)">${ICONS.spin}</span>
+            <span>正在做 AI 搜店首诊，预计 15 秒完成</span>
+            ${ICONS.chevron}
+          </button>
+          <div class="process-detail" id="procDetail" hidden>
+            <div class="p-step"><span style="color:var(--success)">${ICONS.check}</span><span>门店地址已保存至飞扬美发（总店）</span><span class="p-step-meta">已完成</span></div>
+            <div class="p-step"><span style="color:var(--signal)">${ICONS.spin}</span><span>探测周边核心买单意图词与 AI 推荐位次</span><span class="p-step-meta">进行中</span></div>
+          </div>
+        </div>
+        <div class="turn-body">
+          <section class="card">
+            <div class="plan-progress-bar"><div class="plan-progress-fill" style="width: 32%"></div></div>
+            <div class="card-head">
+              <div class="card-head-left">
+                <div class="card-badge-icon">${ICONS.sparkles}</div>
+                <div>
+                  <h2 class="card-title">飞扬美发 AI 搜索获客推广</h2>
+                  <p class="card-sub">地址已确认，正在推进第 2 步</p>
+                </div>
+              </div>
+              <div class="card-head-right">
+                <span class="step-ratio num">1/5</span>
+                <span class="badge run">进行中</span>
+              </div>
+            </div>
+            <ol class="step-list">
+              <li class="step-row done"><span class="step-ico" style="color:var(--success-dot)">${ICONS.check}</span><div class="step-main"><span class="step-name">补全门店城市与详细地址</span></div></li>
+              <li class="step-row focus">
+                <span class="step-ico" style="color:var(--signal)">${ICONS.spin}</span>
+                <div class="step-main">
+                  <div class="step-top"><span class="step-name">AI 搜店首诊与名片生成</span><span class="badge run">执行中</span></div>
+                  <p class="step-note">正在核对「华阳烫染」「成都健康烫染」等买单词下的门店曝光情况…</p>
+                </div>
+              </li>
+              <li class="step-row pending"><span class="step-ico">${ICONS.circle}</span><div class="step-main"><span class="step-name">名片页完善与审批上线</span></div></li>
+              <li class="step-row pending"><span class="step-ico">${ICONS.circle}</span><div class="step-main"><span class="step-name">买单意图词云端探测</span></div></li>
+              <li class="step-row pending"><span class="step-ico">${ICONS.circle}</span><div class="step-main"><span class="step-name">失分词合规内容生成与分发</span></div></li>
+            </ol>
+          </section>
+          <div class="prose"><p>地址已记下。我先完成首诊并生成名片页草稿，做好后发你预览。</p></div>
+        </div>
+      </article>
+    `
+  },
+
+  dock: {
+    title: 'AI 搜索获客推广启动',
+    dock: true,
+    ctrl: { kind: 'run', label: '正在重试首诊、名片与意图探测…' },
+    mode: true,
+    html: `
+      <article class="turn">
+        ${whoBlock('3 分钟前')}
+        <div class="turn-body">
+          <div class="prose">
+            <p>随着对话往下聊，第一轮的<strong>任务规划卡</strong>已经滚出屏幕上方。</p>
+            <p>你不用再费力往上翻找卡片——它已经自动收成下方输入框正上方的一条 <strong>42px 轻量吸附进度栏</strong>，点击「展开任务」就能原位处理失败项或确认稿件，复杂详情再点「完整计划」进居中弹窗。</p>
+          </div>
+          <div class="turn-foot">
+            <div class="turn-foot-left"><button type="button" class="foot-action">${ICONS.copy}<span>复制回答</span></button></div>
+            <span class="num">本轮消耗 18 积分</span>
+          </div>
+        </div>
+      </article>
+      <div class="user-row">
+        <div class="user-bubble">先把失败的三步重试一下，营业时间是 9:00-21:00</div>
+        <span class="user-sender">汪</span>
+      </div>
+      <article class="turn">
+        ${whoBlock('正在处理')}
+        <div class="process-wrap">
+          <button type="button" class="process-pill" id="procBtn" aria-expanded="false">
+            <span style="color:var(--signal)">${ICONS.spin}</span>
+            <span>正在更新原任务规划，不会重复新建卡片</span>
+            ${ICONS.chevron}
+          </button>
+          <div class="process-detail" id="procDetail" hidden>
+            <div class="p-step"><span style="color:var(--success)">${ICONS.check}</span><span>记录营业时间 9:00-21:00</span><span class="p-step-meta">已完成</span></div>
+            <div class="p-step"><span style="color:var(--signal)">${ICONS.spin}</span><span>沿用原任务实体重试首诊与名片服务</span><span class="p-step-meta">进行中</span></div>
+          </div>
+        </div>
+        <div class="turn-body">
+          <div class="prose"><p>收到，营业时间已同步记好，正在原任务内为你重试失败的三步。</p></div>
+        </div>
+      </article>
+    `
+  },
+
+  approve: {
+    title: '给二店运营同事发邀请链接',
+    dock: false,
+    ctrl: { kind: 'hitl', label: '等待您确认邀请信息后生成链接' },
+    mode: false,
+    html: `
+      <div class="user-row">
+        <div class="user-bubble">给二店运营发一个邀请链接，有效期 1 天</div>
+        <span class="user-sender">汪</span>
+      </div>
+      <article class="turn">
+        ${whoBlock('刚刚')}
+        <div class="process-wrap">
+          <button type="button" class="process-pill ok" id="procBtn" aria-expanded="false">
+            <span style="color:var(--success)">${ICONS.check}</span>
+            <span>已核对飞扬美发（二店）有效邀请，可直接生成</span>
+            ${ICONS.chevron}
+          </button>
+          <div class="process-detail" id="procDetail" hidden>
+            <div class="p-step"><span style="color:var(--success)">${ICONS.check}</span><span>校验当前操作人团队管理权限（team.manage）</span><span class="p-step-meta">已通过</span></div>
+            <div class="p-step"><span style="color:var(--success)">${ICONS.check}</span><span>核对目标门店：飞扬美发（二店）· 运营角色 · 24 小时有效</span><span class="p-step-meta">已就绪</span></div>
+          </div>
+        </div>
+        <div class="turn-body">
+          <section class="card" id="inviteCard">
+            <div class="card-head">
+              <div class="card-head-left">
+                <div class="card-badge-icon">${ICONS.userPlus}</div>
+                <div>
+                  <h2 class="card-title">邀请团队成员</h2>
+                  <p class="card-sub">确认后立即生成可分享链接，仅本人与老板可复制</p>
+                </div>
+              </div>
+              <span class="badge wait">待确认</span>
+            </div>
+            <div class="kv-grid">
+              <div class="kv-item"><div class="kv-label">加入门店</div><div class="kv-val">飞扬美发（二店）</div></div>
+              <div class="kv-item"><div class="kv-label">预设角色</div><div class="kv-val">门店运营</div></div>
+              <div class="kv-item"><div class="kv-label">有效时长</div><div class="kv-val num">1 天（24 小时）</div></div>
+            </div>
+            <div class="card-foot">
+              <span class="card-foot-hint">同事打开链接申请入职后，需由你审核通过</span>
+              <div class="card-foot-ops">
+                <button type="button" class="btn btn-muted">取消</button>
+                <button type="button" class="btn btn-primary" id="approveBtn">生成邀请链接</button>
+              </div>
+            </div>
+          </section>
+          <div class="prose" id="approveProse"><p>已按你说的二店与运营角色准备好，点上面按钮确认即可生成。</p></div>
+        </div>
+      </article>
+    `
+  }
+};
+
+let currentScene = 'need';
+const feedCol = document.getElementById('feedCol');
+const topTitle = document.getElementById('topTitle');
+const stickyDock = document.getElementById('stickyDock');
+const dockPopover = document.getElementById('dockPopover');
+const dockToggleBtn = document.getElementById('dockToggleBtn');
+const turnCtrl = document.getElementById('turnCtrl');
+const ctrlIcon = document.getElementById('ctrlIcon');
+const ctrlLabel = document.getElementById('ctrlLabel');
+const ctrlOps = document.getElementById('ctrlOps');
+const modeTrigger = document.getElementById('modeTrigger');
+const modeMenu = document.getElementById('modeMenu');
+const modeTriggerText = document.getElementById('modeTriggerText');
+const rail = document.getElementById('rail');
+const railToggleTop = document.getElementById('railToggleTop');
+const topNewBtn = document.getElementById('topNewBtn');
+const toggleRailPreview = document.getElementById('toggleRailPreview');
+
+function renderScene(key) {
+  currentScene = key;
+  const s = SCENES[key];
+  topTitle.textContent = s.title;
+  feedCol.innerHTML = s.html;
+  feedCol.querySelectorAll('canvas[data-mascot]').forEach(paintMascot);
+
+  stickyDock.hidden = !s.dock;
+  dockPopover.hidden = true;
+  dockToggleBtn.setAttribute('aria-expanded', 'false');
+  dockToggleBtn.querySelector('span').textContent = '展开任务';
+
+  modeTrigger.hidden = !s.mode;
+  modeMenu.hidden = true;
+
+  if (!s.ctrl) {
+    turnCtrl.hidden = true;
+  } else {
+    turnCtrl.hidden = false;
+    turnCtrl.className = 'turn-ctrl' + (s.ctrl.kind === 'hitl' ? ' hitl' : '');
+    ctrlLabel.textContent = s.ctrl.label;
+    if (s.ctrl.kind === 'hitl') {
+      ctrlIcon.innerHTML = ICONS.clock;
+      ctrlOps.innerHTML = `
+        <button type="button" class="ctrl-btn accent">${ICONS.up}<span>查看待确认</span></button>
+        <button type="button" class="ctrl-btn danger"><span>取消本轮</span></button>`;
+    } else {
+      ctrlIcon.innerHTML = `<span style="color:var(--signal)">${ICONS.spin}</span>`;
+      ctrlOps.innerHTML = `
+        <button type="button" class="ctrl-btn">${ICONS.pause}<span>暂停</span></button>
+        <button type="button" class="ctrl-btn danger">${ICONS.stop}<span>停止</span></button>`;
+    }
+  }
+
+  const procBtn = document.getElementById('procBtn');
+  const procDetail = document.getElementById('procDetail');
+  if (procBtn && procDetail) {
+    procBtn.addEventListener('click', () => {
+      const next = procDetail.hidden;
+      procDetail.hidden = !next;
+      procBtn.setAttribute('aria-expanded', String(next));
+    });
+  }
+
+  const approveBtn = document.getElementById('approveBtn');
+  if (approveBtn) {
+    approveBtn.addEventListener('click', () => {
+      const card = document.getElementById('inviteCard');
+      card.innerHTML = `
+        <div class="card-head">
+          <div class="card-head-left">
+            <div class="card-badge-icon ok">${ICONS.link}</div>
+            <div>
+              <h2 class="card-title">团队邀请链接已生成</h2>
+              <p class="card-sub">飞扬美发（二店） · 门店运营 · 明天 22:50 前有效</p>
+            </div>
+          </div>
+          <span class="badge ok">已生效</span>
+        </div>
+        <div class="receipt-link-box">
+          <span class="receipt-url">https://app.lingshu.ai/invite/inv_929_store2_op_8f3k2a</span>
+          <button type="button" class="btn btn-primary" id="copyInviteBtn">${ICONS.copy}<span>复制邀请链接</span></button>
+        </div>
+        <div class="card-foot">
+          <span class="card-foot-hint">共享会话时其他成员仅见脱敏状态，不会暴露完整链接</span>
+          <div class="card-foot-ops">
+            <button type="button" class="btn btn-text">查看邀请记录</button>
+          </div>
+        </div>
+      `;
+      turnCtrl.hidden = true;
+      document.getElementById('approveProse').innerHTML = '<p>链接已生成，直接点上面按钮发给同事即可。对方提交申请后我会提醒你审核。</p>';
+      const copyBtn = document.getElementById('copyInviteBtn');
+      copyBtn.addEventListener('click', () => {
+        copyBtn.innerHTML = `${ICONS.check}<span>已复制</span>`;
+        setTimeout(() => { copyBtn.innerHTML = `${ICONS.copy}<span>复制邀请链接</span>`; }, 1500);
+      });
+    });
+  }
+}
+
+document.querySelectorAll('.preview-tabs button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.preview-tabs button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    btn.setAttribute('aria-pressed', 'true');
+    renderScene(btn.dataset.scene);
+  });
+});
+
+function setRailOpen(open) {
+  rail.hidden = !open;
+  railToggleTop.setAttribute('aria-pressed', String(open));
+  railToggleTop.setAttribute('aria-label', open ? '收起历史会话栏' : '展开历史会话栏');
+  topNewBtn.hidden = open;
+  toggleRailPreview.setAttribute('aria-pressed', String(open));
+  toggleRailPreview.textContent = open ? '左侧会话栏：展开' : '左侧会话栏：收起';
+}
+railToggleTop.addEventListener('click', () => setRailOpen(rail.hidden));
+document.getElementById('railCollapseBtn').addEventListener('click', () => setRailOpen(false));
+toggleRailPreview.addEventListener('click', () => setRailOpen(rail.hidden));
+
+dockToggleBtn.addEventListener('click', () => {
+  const open = dockPopover.hidden;
+  dockPopover.hidden = !open;
+  dockToggleBtn.setAttribute('aria-expanded', String(open));
+  dockToggleBtn.querySelector('span').textContent = open ? '收起任务' : '展开任务';
+});
+
+document.getElementById('openFullModalBtn').addEventListener('click', () => {
+  document.getElementById('fullPlanBody').innerHTML = SCENES.need.html;
+  document.getElementById('fullPlanBody').querySelectorAll('canvas[data-mascot]').forEach(paintMascot);
+  document.getElementById('fullPlanModal').showModal();
+});
+document.getElementById('closeModalBtn').addEventListener('click', () => {
+  document.getElementById('fullPlanModal').close();
+});
+
+modeTrigger.addEventListener('click', () => {
+  const open = modeMenu.hidden;
+  modeMenu.hidden = !open;
+  modeTrigger.setAttribute('aria-expanded', String(open));
+});
+modeMenu.querySelectorAll('.mode-opt').forEach((opt) => {
+  opt.addEventListener('click', () => {
+    modeMenu.querySelectorAll('.mode-opt').forEach((o) => o.setAttribute('aria-selected', 'false'));
+    opt.setAttribute('aria-selected', 'true');
+    modeTriggerText.textContent = opt.dataset.mode === 'steer' ? '补充当前任务' : '下一条执行';
+    modeMenu.hidden = true;
+    modeTrigger.setAttribute('aria-expanded', 'false');
+  });
+});
+
+document.getElementById('thinkBtn').addEventListener('click', (e) => {
+  const btn = e.currentTarget;
+  btn.setAttribute('aria-pressed', btn.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+});
+document.getElementById('webBtn').addEventListener('click', (e) => {
+  const btn = e.currentTarget;
+  btn.setAttribute('aria-pressed', btn.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+});
+
+renderScene('need');
+</script>
+</body>
+</html>

@@ -715,7 +715,8 @@ export async function executeSyncWithGovernance<T>(
       });
 
       const usageForLog = producedUsage ?? ZERO_TOKEN_USAGE;
-      recordObservationSafely(deps.db, {
+      // 终态发布前先记录未释放的冻结单，避免取消轮次被误判为免费。
+      await recordObservationSafely(deps.db, {
         id: invocationId,
         traceId: params.ctx.traceId,
         idempotencyKey: params.idempotencyKey,

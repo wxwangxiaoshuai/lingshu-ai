@@ -16,6 +16,8 @@ export interface AgentConversationCanvasProps {
   /** 可选左侧会话栏；不传则按无会话栏独立 Agent 单轴画布渲染 */
   readonly sidebar?: ReactNode;
   readonly sidebarOpen?: boolean;
+  /** 桌面端分割线微浮收起/展开把手回调（不占用全局顶栏） */
+  readonly onToggleSidebar?: () => void;
   readonly headerLeading?: ReactNode;
   readonly headerMeta?: ReactNode;
   readonly headerActions?: ReactNode;
@@ -52,6 +54,7 @@ export function AgentConversationCanvas(props: AgentConversationCanvasProps) {
     <WorkbenchLayout
       sidebar={props.sidebar}
       sidebarOpen={Boolean(props.sidebar && props.sidebarOpen)}
+      onToggleSidebar={props.onToggleSidebar}
       className={props.className}
     >
       {props.hideHeader ? null : (

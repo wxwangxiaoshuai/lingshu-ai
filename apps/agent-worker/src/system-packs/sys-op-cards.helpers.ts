@@ -61,6 +61,7 @@ export function buildSystemOpConfirmSurface(input: {
 /** 构造 system_op_confirm 执行回执态 A2UI 卡片（UI-01 RECEIPT 模式，经 ToolA2uiResultMarker 持久化） */
 export function buildSystemOpReceiptSurface(input: {
   readonly surfaceId?: string;
+  readonly approvalId?: string;
   readonly operationTitle: string;
   readonly targetDisplayName?: string;
   readonly receiptSummary?: string;
@@ -74,6 +75,7 @@ export function buildSystemOpReceiptSurface(input: {
   const surfaceId = input.surfaceId ? SurfaceIdSchema.parse(input.surfaceId) : IdFactory.surface();
   const props: SystemOpConfirmCardProps = {
     mode: 'RECEIPT',
+    ...(input.approvalId ? { approvalId: input.approvalId } : {}),
     operationTitle: input.operationTitle,
     ...(input.targetDisplayName ? { targetDisplayName: input.targetDisplayName } : {}),
     ...(input.receiptSummary ? { receiptSummary: input.receiptSummary } : {}),

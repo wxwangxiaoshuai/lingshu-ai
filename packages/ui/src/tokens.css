@@ -962,26 +962,27 @@
 }
 
 @utility w-workbench-rail {
-  width: 202px;
-  @media (max-width: 1000px) { width: 178px; }
+  width: 240px;
+  @media (max-width: 1000px) { width: 216px; }
   @media (max-width: 600px) { width: 100%; }
 }
 
 @utility workbench-rail-find {
   && {
-    background-color: transparent;
+    background-color: var(--color-surface-subtle);
     border-color: transparent;
     box-shadow: none;
   }
   &&:focus-within {
-    border-color: transparent;
-    box-shadow: none;
+    background-color: var(--ref-white);
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 12%, transparent);
   }
 }
 
-/* 会话轨道副文案：比标题（12px）再轻一档，避免相对时间抢标题 */
+/* 会话轨道副文案：比标题再轻一档，避免相对时间抢标题 */
 @utility text-workbench-meta {
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 16px;
   font-weight: 400;
 }
@@ -989,15 +990,16 @@
 @utility workbench-rail-new {
   && {
     width: 100%;
-    height: auto;
-    min-height: 32px;
+    height: 34px;
+    min-height: 34px;
     justify-content: flex-start;
     border: 1px solid var(--ref-wb-rail-new-border);
     background-color: var(--ref-white);
     color: var(--color-brand-action);
+    font-size: 13px;
     font-weight: 600;
-    border-radius: 6px;
-    padding: 9px 12px;
+    border-radius: 8px;
+    padding: 0 11px;
   }
   &&:enabled:hover { background-color: var(--ref-wb-tool-hover-bg); }
 }

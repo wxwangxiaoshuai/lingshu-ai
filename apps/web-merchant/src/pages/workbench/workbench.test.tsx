@@ -895,16 +895,17 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       </MemoryRouter>,
     );
 
-    expect(screen.queryByRole('complementary', { name: '历史会话列表' })).toBeNull();
-    expect(await screen.findByRole('button', { name: '新对话' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: '展开历史会话栏' }));
     expect(await screen.findByRole('complementary', { name: '历史会话列表' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '新对话' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '展开历史会话栏' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '新对话' })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: '收起会话列表' }));
     expect(screen.queryByRole('complementary', { name: '历史会话列表' })).toBeNull();
-    expect(screen.getByRole('button', { name: '展开历史会话栏' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: '新对话' })).toBeNull();
+    expect(screen.getByRole('button', { name: '展开会话列表' }).getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: '展开会话列表' }));
+    expect(await screen.findByRole('complementary', { name: '历史会话列表' })).toBeTruthy();
   });
 
   it('从职业档案跳转 /workbench 且 listSkills 异步延迟返回时，自动补齐预填技能胶囊且不自动发送', async () => {

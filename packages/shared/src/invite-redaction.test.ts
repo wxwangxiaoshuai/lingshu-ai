@@ -87,7 +87,7 @@ describe('invite-redaction 与 12 卡协议二次校验', () => {
     };
     const out = projectInviteSecretsForReader({ role: 'tenant_owner' }, msg, [token]);
     expect(out.content).not.toContain(token);
-    expect(out.thinking).not.toContain(token);
+    expect(out.thinking).toBeUndefined();
   });
 
   it('createStreamingInviteRedactor 支持跨帧拆分路径与 256 字符残留上限及关流丢弃', () => {
@@ -108,6 +108,21 @@ describe('invite-redaction 与 12 卡协议二次校验', () => {
     bounded.discardPending();
     expect(out).not.toContain('/invite/');
     expect(out).toContain(INVITE_SECRET_MASK_COPY);
+  });
+
+  it('每个切分点都保护邀请尾段，超长链接只在边界后恢复', () => {
+    const token = 'secret_abcdefghijk_suffix';
+    const raw = 'a'.repeat(43);
+    const unknown = createStreamingInviteRedactor(() => []);
+    expect(unknown.push(raw.slice(0, 20)) + unknown.push(raw.slice(20) + ' 结束')).toBe(INVITE_SECRET_MASK_COPY + ' 结束');
+    const link = '/invite/' + token;
+    for (let i = 0; i <= link.length; i++) {
+      const stream = createStreamingInviteRedactor(() => []);
+      expect(stream.push(link.slice(0, i)) + stream.push(link.slice(i) + ' 结束')).toBe(INVITE_SECRET_MASK_COPY + ' 结束');
+    }
+    const stream = createStreamingInviteRedactor(() => []);
+    stream.push('/invite/' + 'a'.repeat(300));
+    expect(stream.push('suffix 后文')).toBe(' 后文');
   });
 
   it('formatBeijingDateTime 输出东八区北京时间且不含 UTC 后缀', () => {

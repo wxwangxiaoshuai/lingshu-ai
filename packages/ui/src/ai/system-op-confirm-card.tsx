@@ -3,7 +3,7 @@ import {
   type HitlApprovalResolvedState,
   type SystemOpConfirmCardProps,
 } from '@lingshu/shared';
-import { AlertTriangle, ArrowRight, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ShieldAlert, Link2, ClipboardCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { StatusBadge } from '../tag.js';
@@ -59,18 +59,22 @@ export function SystemOpConfirmCard({
     // 相对路径（如 /invite/xxx）在浏览器环境自动拼接当前站点 origin，确保复制给员工可直接点击打开
     const fullLink = resolveShareableUrl(copyableLink);
     return (
-      <LiquidSurfaceFrame
-        state="interactive"
-        title={operationTitle}
-        headerExtra={
-          degradedNotice ? (
-            <StatusBadge tone="orange">短信发送失败</StatusBadge>
-          ) : (
-            <StatusBadge tone="green">已完成</StatusBadge>
-          )
-        }
-        footerActions={
-          <>
+      <LiquidSurfaceFrame state="interactive" plain className="max-w-xl min-w-0">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-surface px-4 py-3">
+          <div className="flex min-w-0 flex-1 basis-56 items-start gap-3">
+            <span className="rounded-lg bg-surface-subtle p-2 text-brand" aria-hidden="true">
+              {inviteId || fullLink ? <Link2 size={18} /> : <ClipboardCheck size={18} />}
+            </span>
+            <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+              <h4 className="text-body font-semibold text-content">{operationTitle}</h4>
+              {targetDisplayName ? <p className="text-label text-content">{targetDisplayName}</p> : null}
+              {receiptSummary ? (
+                <p className="text-label tabular-nums text-content-muted">{receiptSummary}</p>
+              ) : null}
+              {degradedNotice ? <StatusBadge tone="orange">短信发送失败</StatusBadge> : null}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 empty:hidden" aria-live="polite">
             {inviteId ? (
               <LiquidActionButton
                 label={inviteCopied ? '✓ 已复制' : copyableLinkLabel}
@@ -110,10 +114,8 @@ export function SystemOpConfirmCard({
                 action={{ kind: 'INSPECT_NAV', target: { routePath: fallbackRoutePath } }}
               />
             ) : null}
-          </>
-        }
-      >
-        {receiptSummary ? <p className="text-body text-content-muted leading-relaxed">{receiptSummary}</p> : null}
+          </div>
+        </div>
         {degradedNotice ? <InlineCallout tone="warn">{degradedNotice}</InlineCallout> : null}
         {errorMsg ? <InlineCallout tone="error" aria-live="polite">{errorMsg}</InlineCallout> : null}
       </LiquidSurfaceFrame>
@@ -129,6 +131,7 @@ export function SystemOpConfirmCard({
     return (
       <LiquidSurfaceFrame
         state="converged"
+        plain
         convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
@@ -141,14 +144,15 @@ export function SystemOpConfirmCard({
 
   const isL3 = level === 'L3_STRONG_APPROVAL';
   const showButtons = canDecide && !readonlyMode && Boolean(approvalId);
-  const displayTitle = targetDisplayName ? `${operationTitle} · ${targetDisplayName}` : operationTitle;
+  const displayTitle = targetDisplayName && !(operationTitle === '生成团队邀请链接' && diffRows.length > 0) ? `${operationTitle} · ${targetDisplayName}` : operationTitle;
 
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      className="max-w-xl bg-none bg-surface [overflow-wrap:anywhere]"
       title={displayTitle}
       headerExtra={
-        <StatusBadge tone={isL3 ? 'red' : 'blue'}>{isL3 ? 'L3 强审批' : 'L2 需确认'}</StatusBadge>
+        <StatusBadge tone={isL3 ? 'red' : 'blue'}>{isL3 ? '重要操作，请核对' : '待确认'}</StatusBadge>
       }
       footerActions={
         showButtons ? (
@@ -188,11 +192,11 @@ export function SystemOpConfirmCard({
       }
     >
       {diffRows.length > 0 ? (
-        <dl className="space-y-2 text-label">
+        <dl className="space-y-2 rounded-lg bg-surface-subtle px-3 py-2.5 text-label">
           {diffRows.map((row, idx) => (
-            <div key={`${row.label}-${idx}`} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0">
+            <div key={`${row.label}-${idx}`} className="grid grid-cols-[minmax(4em,25%)_1fr] items-baseline gap-3">
               <dt className="shrink-0 text-content-muted">{row.label}</dt>
-              <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-right font-medium text-content">
+              <dd className="flex min-w-0 flex-wrap items-center gap-1.5 font-medium text-content">
                 {row.before ? (
                   <>
                     <span className="text-content-muted line-through">{row.before}</span>

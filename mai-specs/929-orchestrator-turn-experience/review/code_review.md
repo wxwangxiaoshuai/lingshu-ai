@@ -1,4 +1,62 @@
 # 929: AI 总管家对话体验与审批续跑修复 代码评审报告
+## 929 修复后代码复评 · 浏览器验收前
+
+本节覆盖下方旧复审结论。工作区从 fe92312 推进到 a99c780，已检查暂存、未暂存与新增文件。未纳入其他任务的修改。核心文件按 workbench-timeline.ts、WorkbenchMessageFeed.tsx、useWorkbenchController.ts、system-op-confirm-card.tsx、agent-session-snapshot.service.ts、invite-redaction.ts、agent-run.repo.ts 的内容顺序拼接，SHA-256 为 `1bc04b53b80b4c9aeb33443565185e4840a385998813b1de3b32426fbe01532e`。
+
+### 最新截图与修复
+
+- workbench-timeline.ts:23、56 和 WorkbenchMessageFeed.tsx:178 按同轮消息顺序放置正文和卡片。先归并同画布增量，再按审批编号原位替换。旧邀请要求唯一匹配已批准的门店与角色，关联不清时保留原卡。历史坏帧交给共享渲染器处理。组件测试覆盖前置正文、审批、回执、后续正文、单一复制入口、迟到更新与多笔审批。
+- system-op-confirm-card.tsx:62、132、150 采用紧凑邀请回执、弱化已处理状态、分列核对明细，保留高风险提示和原有五类动作授权。WorkbenchPage.tsx:168 与 WorkbenchMessageFeed.tsx:179 聚焦实际审批卡并尊重减少动态效果偏好。已核对 V4 语义控件、播报、焦点与换行代码，未做本版视觉验收。
+- useWorkbenchController.ts:336–365、467–492、900、1828 防旧响应覆盖、恢复订阅、保护已加载历史与跨会话草稿。sse-stream.test.ts 覆盖连续 200 空响应耗尽重试。失败轮次从持久化状态恢复，复制只取最终正文。
+- agent-session-snapshot.service.ts:516、658、1055 校验文档与切片归属、版本和生效期，移除同标题回退与商家端原始工具消息，补内嵌卡片投影。引用采用情况在终态拉取核对。邀请凭证清理覆盖排队、标题和跨帧预览。turn-poller.ts 与 turn-recovery-signals.ts 重新核对执行人、审批人及门店范围。
+- agent-run.repo.ts:205–227 按租户和任务核对冻结状态与中断实扣，两个模型管线在失败终态前等待观测写入。PG 用例覆盖多次运行共 15 分、其后冻结、释放及额外实扣 3 分。租约夹具和聊天附件转存门店已修正。
+
+### 验证结果与边界
+
+主审已处理三路独立只读审查反馈。权限审查完结，交互及恢复审查分别返回具体问题后因额度中止，未取得两路最终签核。不能声明 L4 完整通过。
+
+- 本机 PG 和 Redis 显式传参。按各套件最近结果去重，商家工作台及 SSE 63、API 7、Worker 32、shared 154、model-runtime 120、agent-runtime 19、UI 5、KB 20 均通过。KB 使用隔离数据库补齐审核候选链和独立 Redis，共享库路由未变。core-domains 74 通过、1 失败。合计 494 通过、1 失败。
+- 930 wecom-resilience-and-billing.pg-redis.integration.test.ts:466 静默到期预期 1 条提醒实际 0，单独重跑仍失败，未改变 930 业务逻辑。pnpm check:constraints 退出 0。API 类型检查尚有 44 项测试错误，商家端 growth/geo-page-helpers.ts:77 尚有 1 项，均在本轮改动文件之外。
+- 用户暂停前，仅在临时环境进行了注册和零余额发送等初步检查。隔离进程、数据库及 Redis 已清理。新增卡片的真机排版、双窗口断线恢复、实际模型邀请与知识库业务链路未验收。正式验收前保留原有阶段和路线图。
+
+---
+
+## 2026-12-24 结项后复审 · 修改后重新审查
+
+以下保留修复前的复审记录。对照 d306437 → fb2c3bc（128 个文件）、PRD AC-01～15、context/WALKTHROUGH.md。复审中工作区由并行提交推进到 fe92312，其增量为网关和管理端等 10 个文件，不归入 929。未修改业务、阶段或路线图。L4 主审核对源码与测试，独立只读评审 scope 负责权限与凭证、stream 负责恢复与性能、coverage 负责账本、知识库与测试可信度。未重新执行全套浏览器和真实模型业务验收。
+
+### 阻断项
+
+|级别及归因|触发条件与影响|最小修复与回归|
+|---|---|---|
+|P0 · F04 共享凭证，旧出口漏改及新增流式缺陷|apps/api/src/modules/agent/agent-session-snapshot.service.ts:95–108、754–761、1165 和 agent.service.ts:559 把排队输入原文返回给共享读者，editable=false 仍保留完整路径。packages/shared/src/invite-redaction.ts:219 在判断保留尾部前先替换，邀请路径分帧后仍输出后段。独立评审用合成数据分别复现。|对快照、队列事件、标题和流式输出共用读者投影。对路径每一切分点及共享用户验证，无完整凭证和后段。|
+|P0 · F11 原始资料绕过引用卡，既有消息出口漏改|packages/agent-runtime/src/adapters/builtin-tools.ts:236–246 包含原文和附件，core/session-format.ts:443–452 将工具输出写入消息。agent-session-snapshot.service.ts:685–710、1064–1093 将工具消息下发，仅卡片按资料权限过滤。前端隐藏工具行无法撤回已发送内容。静态证据，未对真实账户读取受限资料。|服务端内部保留溯源，商家 DTO 只投影可见字段。删文档、撤权、跨店共享后在详情、历史和 SSE 完整响应上断言无测试原文及附件。|
+|P1 · F01 门店变更，新的执行上下文校验不完整|apps/agent-worker/src/turn-poller.ts:247–257、301–333 改为绑定任务门店，但实时只验账号、工作台权限和门店状态。调店或老板降为他店店长后仍可携原店上下文进入执行。packages/agent-runtime/src/core/turn-recovery-signals.ts:425–438 需同查。未实测实际越权写入。|保留原店，重新核对当前授权范围，失权则终止。覆盖排队期间调店、审批后降权，以及老板合法切店。|
+|P1 · F03 快照回退，旧逻辑被新调用放大|apps/web-merchant/src/pages/workbench/useWorkbenchController.ts:343–348、460、546、1209 仅校验会话 ID。审批触发的旧详情 seq 39 若晚于完成事件 50 返回，界面回退，游标仍为 50，后续重放不能修复。|拒绝过期快照，按请求代际及已应用序号合并。人为延迟详情响应验证完成态、回执和权限不倒退。|
+|P1 · F03 重连仍失效|同文件:354–356、463–474、741–745 重试耗尽未释放订阅标记，手动重连命中同会话早退。apps/web-merchant/src/api/sse-stream.ts:158–168、200–210 收到 HTTP 200 即重置次数，连续空流无法耗尽重试。|退出时仅释放所属连接，收到有效数据后再复位。测连续 200 空流和网络恢复后点击重连实际产生新请求。|
+|P1 · F09 刷新后重试仍丢失|workbench-turn-grouping.ts:256–278 只补 CANCELLED。实际调用分组函数，首条助手消息前失败只得到 user。WorkbenchMessageFeed.tsx:94、176–178 重试依赖临时错误。|从持久化失败状态恢复原轮次和可重试标记，测试中途失败、无助手消息和刷新重试。|
+|P1 · F08 结算状态推断错误|packages/db/src/repositories/agent-run.repo.ts:209 以 RUNNING 推断未结算。workbench-turn-grouping.ts:92–100 在前段已扣分、后段仍冻结时给最终费用，已确认零费用停止也显示待核算。|使用可核实的结算状态，覆盖部分实扣加冻结、已解冻零费用、延迟结算。无重复扣款证据。|
+|P1 · F11 引用依据及实时状态|agent-session-snapshot.service.ts:516–555 缺切片时仍能返回旧片段，按标题回退混淆同名材料。:723–731 实时分支缺终态正文，刷新后才可能从 CITED 变成 HIT_UNUSED。|按唯一来源、当前版本和有效期校验，缺证据隐藏原文；终态同步采用情况。测试同名、切片移除和命中未采用。|
+|P1 · F09/F12 草稿隔离|useWorkbenchController.ts:953–964 在已有会话发送也清空 __new__ 未发送草稿。:1797–1808 重试只比较文本，会清除同文但新增附件的草稿。|只清理来源会话与同版输入。验证新对话留稿→打开旧对话发送→返回，以及重试时新增附件。|
+
+### 其他缺口和已见改善
+
+- F01/F02 正常二店选择、有效期、邀请幂等已有实现和服务级回归。F03 增加审批回执、静默看门狗与恢复补卡。F04 已有按权限复制及普通消息脱敏。F05 计划画布前缀已改且测试通过。F07 零余额文案、F12 单轮聚合和用户企业级偏好、F13 跨店提示、F14 控制条和发送模式均有实现。上述不能替代真人链路复验。
+- P2 · F12。WorkbenchMessageFeed.tsx:62–79 仍用步骤数概括完成，workbench-turn-grouping.ts:49–62、178–183 用整轮状态猜测部分步骤，实测复制文本合并前置说明和最终回答。应按业务结果呈现零命中、失败和部分完成，最终正文可单独复制。V4 及离线交互检查见 WorkbenchMessageFeed.tsx:105–118 已有 aria-expanded，workbench-turn-control-bar.tsx:150 已有播报。390px、键盘定位、上滚与长卡片仍需浏览器验证。
+- P2 · 规模。agent-sse.gateway.ts:50–52、agent-session.service.ts:364–368 和 agent-session-snapshot.service.ts:1316 对卡片反复加载整租户邀请并聚合申请计数。建议每批按需查询，回归长对话与多窗口查询次数。
+- F10/F15、AC-12/13 提示与权限路径有变更，待真实模型重复验证运营意图、同事申请与通用审批、一次确认、无权限费用和既有功能。AC-14/15 已见工具预算、审批、协议测试，不能据此认定全部工具的实际调用和跨端回放已验收。
+
+### 本次测试与交付条件
+
+项目根运行 pnpm check:constraints 退出 0。pnpm --dir 各包 exec vitest run，显式传本机 TEST_DATABASE_URL、TEST_RLS_DATABASE_URL 和 TEST_REDIS_URL。首组按变更选取商家端 44、API 7、Runtime 29、UI 13 均通过。第二组因并行提交改变 HEAD，实际执行五包全套，shared 153、model-runtime 120、core-domains 68 通过，agent-worker 30/32、kb 19/20。总计去重 483 通过、3 失败，失败包退出非零。串行 45 秒复验消除了知识库基础套件首次 5 秒超时。测试清理后已复核 929 与超时知识库测试租户前缀，清除该次超时遗留的单个 Redis 锁。
+
+1. AC-11 · packages/kb/src/services/kb-moderation-routing.pg-redis.integration.test.ts:208 两次失败。当前 PG 的 safety.moderation 为 ACTIVE、fixed，fixed_chain_json 为空，文本 updateChunk 无候选模型。此为当前环境阻塞，未认定为代码分流错误。测试替代外部供应商及计费，需恢复有效候选后再测标准问答、纯图、图文完整入库与检索。
+2. apps/agent-worker/src/adapters/pg-delegation-handoff.pg-redis.integration.test.ts:217 报任务执行权已结束。src/system-packs/orchestrator-write-packs.pg-redis.integration.test.ts:297 报原聊天附件不存在或无权访问。单独串行复跑仍失败。未做旧版对照，不归因为 929 新增。
+3. 上述 P0/P1 修复后补反例，重跑失败用例，再以双窗口、受限成员、切店、审批和刷新实测。当前结论不支持沿用上轮零阻断表述。
+
+---
+
+## 以下为此前评审记录
 
 > Feature：929 | 评审对象：全量三批（Batch 1 T1～T6 + Batch 2 T7～T9 + Batch 3 FR-12～FR-13 / T10～T11）工作区代码实现 | 有效需求来源：[PRD.md](../spec/PRD.md)（FR-01～FR-15 / AC-01～AC-15）· [TECH_DESIGN.md](../design/TECH_DESIGN.md) · [design_review.md](design_review.md) | 比较基线：`main@d306437` + 当前工作区（Batch 1 二轮 diff SHA-256：`36e4b309990fc4706fb962bcf6beaeb048cb3336e71b0461cffcf16690267359`；Batch 2 二轮闭环 diff SHA-256：`60acc0d52552220b4f16feae5841f31976f2522acdda6c344b61f5b36823db23`；Batch 3 初评 diff SHA-256：`6bc9fc470244552f5226f142a30704704fe13395d53497a185a76dfc9a39cb64`；Batch 3 闭环 diff SHA-256：`2504b73b380c80fb03d9a3e5cc1c350fe62098dbce28201abcec867592523451`） | 评审日期：2026-12-24 | 风险：L4
 

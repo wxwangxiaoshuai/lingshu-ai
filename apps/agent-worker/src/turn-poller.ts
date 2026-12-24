@@ -299,7 +299,8 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         await notifyCommitted(tenantId, sessionId, failSeq);
       };
 
-      if (!liveUser || liveUser.status !== 'ACTIVE' || !hasPermission(liveRole, 'workspace.chat')) {
+      if (!liveUser || liveUser.status !== 'ACTIVE' ||
+          (liveRole !== 'tenant_owner' && (!liveUser.storeId || liveUser.storeId !== executionStoreId)) || !hasPermission(liveRole, 'workspace.chat')) {
         deps.logger.warn(
           { tenantId, turnId, runId, userId: turn.triggeredBy, liveStatus: liveUser?.status ?? null },
           '发起人账号已停用、不存在或无工作台对话权限，立即终止排队 Turn',

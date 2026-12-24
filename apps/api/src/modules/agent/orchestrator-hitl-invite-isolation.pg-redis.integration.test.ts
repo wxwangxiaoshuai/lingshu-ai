@@ -18,6 +18,7 @@ import {
   teamInviteRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
+  type TenantTx,
   type DbPoolHandle,
 } from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
@@ -130,7 +131,7 @@ describe('总管家门店钉死、邀请幂等脱敏与权限/余额最前置拦
   it('AC-01 / AC-02: 二店 1 天运营邀请落库 store_id 一致、expires_at 误差 ≤ 5 分钟、幂等重放不双建且冻结门店被拒绝', async () => {
     const teamStore = createPgTeamDataStore(dbHandle.db, {
       storeQuery: {
-        findStoreBasic: async (tid, sid, tx) => {
+        findStoreBasic: async (tid: TenantId, sid: StoreId, tx?: TenantTx) => {
           const row = tx
             ? await storeRepository.findById(tx, tid, sid)
             : await withTenantTransaction(dbHandle.db, tid, (t) => storeRepository.findById(t, tid, sid));
@@ -188,7 +189,7 @@ describe('总管家门店钉死、邀请幂等脱敏与权限/余额最前置拦
   it('AC-03 / AC-04 + P1-02: 共享会话快照与 SSE 事实流对老板保留 inviteId、对运营隐藏复制且全路径零明文 token；纯控制帧不扫 team_invites', async () => {
     const teamStore = createPgTeamDataStore(dbHandle.db, {
       storeQuery: {
-        findStoreBasic: async (tid, sid, tx) => {
+        findStoreBasic: async (tid: TenantId, sid: StoreId, tx?: TenantTx) => {
           const row = tx
             ? await storeRepository.findById(tx, tid, sid)
             : await withTenantTransaction(dbHandle.db, tid, (t) => storeRepository.findById(t, tid, sid));
@@ -229,7 +230,6 @@ describe('总管家门店钉死、邀请幂等脱敏与权限/余额最前置拦
           {
             eventType: 'assistant/message',
             payloadJson: { content: `已生成邀请链接 /invite/${rawToken}` },
-            surfaceOp: 'append',
             ignorable: false,
           },
           {
@@ -255,13 +255,11 @@ describe('总管家门店钉死、邀请幂等脱敏与权限/余额最前置拦
                 },
               },
             },
-            surfaceOp: 'append',
             ignorable: true,
           },
           {
             eventType: 'turn/state_changed',
             payloadJson: { turnId: 'turn_ctrl_1', status: 'COMPLETED' },
-            surfaceOp: 'none',
             ignorable: true,
           },
         ],
@@ -299,12 +297,24 @@ describe('总管家门店钉死、邀请幂等脱敏与权限/余额最前置拦
     }
 
     // P1-02：纯控制帧（seq > 2 仅含 turn/state_changed）严禁查询 team_invites
-    const inviteListSpy = vi.spyOn(teamInviteRepository, 'listInvitesByTenant');
+    const inviteListSpy = vi.spyOn(teamInviteRepository, 'listRedactionKeys');
     const ctrlBatch = await snapshotService.loadCommittedFramesAfterSeq(ownerCtx, sessionRow, 2, 50);
     expect(ctrlBatch.frames).toHaveLength(1);
     expect(ctrlBatch.frames[0]!.event).toBe('turn.state');
     expect(inviteListSpy).not.toHaveBeenCalled();
     inviteListSpy.mockRestore();
+    await withTenantTransaction(dbHandle.db, tenantId, tx =>
+      agentEventRepository.appendEventsAtomic(tx, tenantId, {
+        sessionId, threadId, events: [{
+          eventType: 'turn/state_changed',
+          payloadJson: { turnId: 'atrn_queue', status: 'QUEUED',
+            queuedItem: { editable: false, text: '分享 /invite/' + rawToken } },
+        }],
+      }));
+    const queued = await snapshotService.loadCommittedFramesAfterSeq(operatorCtx, sessionRow, 3, 50);
+    expect(queued.frames).toHaveLength(1);
+    expect(JSON.stringify(queued.frames)).toContain(INVITE_SECRET_MASK_COPY);
+    expect(JSON.stringify(queued.frames)).not.toContain(rawToken);
   });
 
   it('AC-14: store_operator 越权与零余额调用高风险工具均前置拦截，hitl_approvals 新增行数为 0', async () => {
@@ -333,8 +343,8 @@ describe('总管家门店钉死、邀请幂等脱敏与权限/余额最前置拦
       hitlGate,
       toolBillingGate: {
         preCheckQuota: async () => ({ allowed: false, requiredPoints: 10, availablePoints: 0 }),
-        holdCredits: async () => ({ holdId: IdFactory.hold() }),
-        commitHold: async () => undefined,
+        holdCredits: async () => ({ ok: true, estimatedPoints: 10, holdId: IdFactory.hold() }),
+        commitHold: async () => ({ chargedPoints: 0 }),
         releaseHold: async () => undefined,
       },
       logger,

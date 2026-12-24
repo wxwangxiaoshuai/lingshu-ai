@@ -155,11 +155,6 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
           throw new Error(`SSE_HTTP_${res.status}`);
         }
 
-        if (attempt > 0) {
-          attempt = 0;
-          opts.onReconnected?.();
-        }
-
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -177,6 +172,10 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
 
           for (const rawFrame of frames) {
             const parsed = parseSseFrame(rawFrame);
+            if (attempt > 0 && (parsed || rawFrame.trimStart().startsWith(':'))) {
+              attempt = 0;
+              opts.onReconnected?.();
+            }
             if (!parsed) continue;
             // 预览轨无 id：绝不更新 lastEventSeq
             if (!parsed.id) {

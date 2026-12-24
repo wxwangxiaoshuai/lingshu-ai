@@ -135,7 +135,7 @@ describe('PgDelegationDispatchAdapter & SYNC_WAIT recovery (real PG + Redis)', (
 
     await withPlatformAdminTransaction(dbHandle.db, async (tx) => {
       await tx.execute(
-        `UPDATE agent_turns SET status = 'RUNNING', lease_fencing_token = 1 WHERE tenant_id = '${tenantId}' AND id = '${parentTurnId}'`,
+        `UPDATE agent_turns SET status = 'RUNNING', lease_fencing_token = 1, lease_owner = 'test_worker', lease_expires_at = NOW() + INTERVAL '5 minutes' WHERE tenant_id = '${tenantId}' AND id = '${parentTurnId}'`,
       );
     });
   });

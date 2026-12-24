@@ -754,6 +754,8 @@ export const kbDocumentRepository = {
         readonly id: string;
         readonly kbId: string;
         readonly status: string;
+        readonly activeVersion: number;
+        readonly effectiveFrom: Date | null;
         readonly expiresAt: Date | null;
         readonly deletedAt: Date | null;
         readonly storeId: string | null;
@@ -767,6 +769,8 @@ export const kbDocumentRepository = {
         readonly id: string;
         readonly documentId: string;
         readonly isEnabled: boolean;
+        readonly docVersion: number;
+        readonly effectiveFrom: Date | null;
         readonly expiresAt: Date | null;
         readonly deletedAt: Date | null;
       }
@@ -781,6 +785,8 @@ export const kbDocumentRepository = {
               id: kbDocuments.id,
               kbId: kbDocuments.kbId,
               status: kbDocuments.status,
+              activeVersion: kbDocuments.activeVersion,
+              effectiveFrom: kbDocuments.effectiveFrom,
               expiresAt: kbDocuments.expiresAt,
               deletedAt: kbDocuments.deletedAt,
               storeId: knowledgeBases.storeId,
@@ -800,6 +806,8 @@ export const kbDocumentRepository = {
               id: kbParentChunks.id,
               documentId: kbParentChunks.documentId,
               isEnabled: kbParentChunks.isEnabled,
+              docVersion: kbParentChunks.docVersion,
+              effectiveFrom: kbParentChunks.effectiveFrom,
               expiresAt: kbParentChunks.expiresAt,
               deletedAt: kbParentChunks.deletedAt,
             })

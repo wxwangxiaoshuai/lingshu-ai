@@ -51,7 +51,7 @@ export interface WorkbenchMessageFeedProps {
   readonly adapter: LiquidActionHostAdapter;
   readonly onPreviewAttachment: (fileId: string) => void;
   readonly onRefillPrompt: (content: string) => void;
-  readonly onRetryLast?: () => void;
+  readonly onRetryLast?: (turnId?: string) => void;
 }
 
 function summarizeProcessHeader(params: {
@@ -76,7 +76,11 @@ function summarizeProcessHeader(params: {
   if (turnStatus === 'PAUSED') {
     return { label: '已暂停', tone: 'gray' };
   }
-  return { label: steps.length > 0 ? `已完成 · 共 ${steps.length} 步` : '已完成', tone: 'green' };
+  if (steps.some((step) => step.status === 'blocked')) {
+    return { label: steps.some((step) => step.status === 'complete') ? '部分完成，展开查看未完成事项' : '操作未完成', tone: 'orange' };
+  }
+  const kb = steps.find(step => /^(知识库未找到|检索到相关|已引用知识库|知识库检索失败)/.test(step.label));
+  return { label: kb?.label ?? '处理完成', tone: 'green' };
 }
 
 /** 单行业务进展胶囊 + 可展开可收起的业务步骤轨（COPY-01 / COPY-02 / FR-06：严禁暴露原始推理文本） */
@@ -97,7 +101,7 @@ function TurnProcessDisclosure({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <StatusBadge tone={summary.tone}>{summary.label}</StatusBadge>
         </div>
@@ -135,7 +139,7 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
   readonly agentCode: string;
   readonly agentLabel: string;
   readonly adapter: LiquidActionHostAdapter;
-  readonly onRetryLast?: () => void;
+  readonly onRetryLast?: (turnId?: string) => void;
 }) {
   const combinedSteps: readonly StepRailItem[] = useMemo(() => {
     if (!mergedStreaming?.steps.length) return turn.toolSteps;
@@ -144,18 +148,8 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
     return [...turn.toolSteps, ...extras];
   }, [turn.toolSteps, mergedStreaming?.steps]);
 
-  const combinedSurfaces: readonly A2UIV1Message[] = useMemo(() => {
-    if (!mergedStreaming?.a2uiSurfaces.length) return turn.a2uiSurfaces;
-    return [...turn.a2uiSurfaces, ...mergedStreaming.a2uiSurfaces];
-  }, [turn.a2uiSurfaces, mergedStreaming?.a2uiSurfaces]);
-
-  const effectiveCopyText = [
-    turn.copyText,
-    mergedStreaming?.content?.trim() ?? '',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-
+  const effectiveCopyText = mergedStreaming?.content?.trim() || turn.copyText;
+  const failure = mergedStreaming?.errorMessage || (turn.turnStatus === 'FAILED' ? '本轮执行失败' : null);
   const isStreamingActive = Boolean(mergedStreaming && !mergedStreaming.errorMessage);
   const labelWithReconnect =
     mergedStreaming && mergedStreaming.reconnectingAttempt > 0
@@ -165,16 +159,14 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
   return (
     <div
       data-turn-id={turn.turnId ?? undefined}
-      data-pending-approval={turn.hasPendingApprovalCard ? 'true' : undefined}
-      tabIndex={turn.hasPendingApprovalCard ? -1 : undefined}
     >
       <WorkbenchAssistantTurn
         agentCode={agentCode}
         agentLabel={labelWithReconnect}
         copyText={effectiveCopyText || undefined}
         creditSummaryText={isStreamingActive ? null : turn.creditSummaryText}
-        failedMessage={mergedStreaming?.errorMessage ?? null}
-        onRetry={mergedStreaming?.errorMessage ? onRetryLast : undefined}
+        failedMessage={failure}
+        onRetry={failure && onRetryLast ? () => onRetryLast(turn.turnStatus === 'FAILED' ? turn.turnId ?? undefined : undefined) : undefined}
         retryLabel="重试发送"
       >
         <TurnProcessDisclosure
@@ -183,11 +175,16 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
           turnStatus={turn.turnStatus}
         />
 
-        {turn.contentBlocks.map((block) => (
+        {turn.timeline.map((block) => block.kind === 'card' ? (
+          <div key={block.key} data-pending-approval={block.pending ? 'true' : undefined}
+            tabIndex={block.pending ? -1 : undefined} className="min-w-0 scroll-my-6">
+            <A2UISurfaceRenderer frames={block.frames} adapter={adapter} />
+          </div>
+        ) : (
           <ComplianceHighlightedText
-            key={block.seq}
-            content={block.content}
-            annotations={block.annotations}
+            key={block.key}
+            content={block.message.content}
+            annotations={block.message.annotations}
           />
         ))}
 
@@ -198,8 +195,8 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
           />
         ) : null}
 
-        {combinedSurfaces.length > 0 ? (
-          <A2UISurfaceRenderer frames={combinedSurfaces} adapter={adapter} />
+        {mergedStreaming?.a2uiSurfaces.length ? (
+          <A2UISurfaceRenderer frames={mergedStreaming.a2uiSurfaces} adapter={adapter} />
         ) : null}
       </WorkbenchAssistantTurn>
     </div>
@@ -225,9 +222,10 @@ export function WorkbenchMessageFeed({
   const prevScrollHeightRef = useRef<number | null>(null);
   const [sticky, setSticky] = useState(true);
 
+  const streamingTurn = streaming && !streaming.errorMessage ? streaming.turnId : null;
   const groupedItems = useMemo(
-    () => groupMessagesIntoTurns(messages, streaming && !streaming.errorMessage ? streaming.turnId : null),
-    [messages, streaming],
+    () => groupMessagesIntoTurns(messages, streamingTurn),
+    [messages, streamingTurn],
   );
 
   // 若实时流所属 turnId 已有已落库助手消息（如审批后恢复续跑），合并入原轮避免双头像
@@ -271,7 +269,8 @@ export function WorkbenchMessageFeed({
   function scrollToBottom() {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
     setSticky(true);
   }
 
@@ -281,7 +280,7 @@ export function WorkbenchMessageFeed({
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length, streaming?.content, streaming?.thinking, streaming?.a2uiSurfaces.length, sticky]);
+  }, [messages, streaming?.content, streaming?.a2uiSurfaces.length, sticky]);
 
   return (
     <WorkbenchMessageStream
@@ -343,7 +342,7 @@ export function WorkbenchMessageFeed({
             agentCode={agentCode}
             agentLabel={agentLabel}
             adapter={adapter}
-            onRetryLast={onRetryLast}
+            onRetryLast={item === groupedItems.at(-1) ? onRetryLast : undefined}
           />
         );
       })}
@@ -357,7 +356,7 @@ export function WorkbenchMessageFeed({
               : agentLabel
           }
           failedMessage={streaming.errorMessage}
-          onRetry={streaming.errorMessage ? onRetryLast : undefined}
+          onRetry={streaming.errorMessage && onRetryLast ? () => onRetryLast() : undefined}
           retryLabel="重试发送"
         >
           <TurnProcessDisclosure

@@ -1,3 +1,4 @@
+import { redactInviteSecretsInText } from '@lingshu/shared';
 import {
   agentPresetRepository,
   agentSessionRepository,
@@ -184,7 +185,7 @@ export function toHitlApprovalViewDto(
     traceId: row.toolCallId,
     level: row.level,
     actionType: row.actionType,
-    title: row.title,
+    title: redactInviteSecretsInText(row.title),
     summary: row.summary,
     payloadJson: (row.originalArgs ?? {}) as Record<string, unknown>,
     requiredPermission: row.requiredPermission,

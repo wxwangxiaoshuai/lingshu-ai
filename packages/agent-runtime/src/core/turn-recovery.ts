@@ -90,7 +90,7 @@ export interface TurnRecoveryDeps {
   readonly loadLiveUser?: (
     tenantId: TenantId,
     userId: UserId,
-  ) => Promise<{ readonly role: UserRole; readonly status: string } | null>;
+  ) => Promise<{ readonly role: UserRole; readonly storeId: string | null; readonly status: string } | null>;
   readonly leaseGuard?: Pick<import('@lingshu/redis').LeaseGuard, 'checkpoint'>;
   readonly signal: AbortSignal;
   readonly dryRun?: boolean;

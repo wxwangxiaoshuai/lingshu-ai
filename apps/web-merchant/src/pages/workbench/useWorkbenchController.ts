@@ -122,7 +122,7 @@ export function useWorkbenchController(opts: {
     const next=new AbortController();
     archiveScope.current=next;
     return ()=>next.abort();
-  },[currentStoreId]);
+  },[currentStoreId, tenantId, userId]);
   const onRefreshBadgeRef = useRef(opts.onRefreshPendingBadge);
   onRefreshBadgeRef.current = opts.onRefreshPendingBadge;
   const onActiveSessionChangeRef = useRef(opts.onActiveSessionChange);
@@ -333,7 +333,10 @@ export function useWorkbenchController(opts: {
     }
   }, [activeSession?.activeTurn?.status]);
 
+  const detailGeneration = useRef(0);
+  const clearPendingPreview = useRef<(() => void) | null>(null);
   const stopSse = useCallback(() => {
+    detailGeneration.current++;
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
     subscribedSessionRef.current = null;
@@ -341,9 +344,21 @@ export function useWorkbenchController(opts: {
   }, []);
 
   const refreshSessionDetail = useCallback(async (sessionId: SessionId) => {
-    const detail = await merchantAgentApi.getSessionDetail(sessionId);
-    if (activeSessionIdRef.current === sessionId) {
-      setActiveSession(detail);
+    if (activeSessionIdRef.current !== sessionId) return;
+    const request = ++detailGeneration.current;
+    const detail = await merchantAgentApi.getSessionDetail(sessionId).catch(() => null);
+    if (detail && request === detailGeneration.current && activeSessionIdRef.current === sessionId &&
+        detail.snapshotSeq >= lastCommittedSeqRef.current) {
+      if (!detail.activeTurn) {
+        clearPendingPreview.current?.();
+        setStreaming(prev => prev?.errorMessage ? prev : null);
+      }
+      setActiveSession(prev => {
+        if (!prev || prev.id !== sessionId || !detail.hasEarlier || detail.oldestSeq == null ||
+            !prev.oldestSeq || prev.oldestSeq >= detail.oldestSeq) return detail;
+        const earlier = prev.messages.filter(m => m.seq < detail.oldestSeq!);
+        return { ...detail, messages: [...earlier, ...detail.messages], oldestSeq: prev.oldestSeq, hasEarlier: prev.hasEarlier };
+      });
       lastCommittedSeqRef.current = Math.max(lastCommittedSeqRef.current, detail.snapshotSeq);
     }
     return detail;
@@ -377,6 +392,8 @@ export function useWorkbenchController(opts: {
         rafId = null;
       };
 
+      clearPendingPreview.current = clearPreviewBuffers;
+      abort.signal.addEventListener('abort', clearPreviewBuffers, { once: true });
       const flushDeltas = () => {
         rafId = null;
         if (!pendingText && !pendingThinking) return;
@@ -448,12 +465,15 @@ export function useWorkbenchController(opts: {
         initialLastEventSeq,
         signal: abort.signal,
         onReconnecting: () => {
+          if (sseAbortRef.current !== abort) return;
+          detailGeneration.current++;
           if (activeSessionIdRef.current === sessionId) {
             setConnectionStatus('reconnecting');
             stripLocalInviteCopy();
           }
         },
         onReconnected: () => {
+          if (sseAbortRef.current !== abort) return;
           if (activeSessionIdRef.current === sessionId) {
             setConnectionStatus('connected');
             // P1-06：瞬时重连成功后只读刷新当前会话投影，恢复合法老板在 onReconnecting 中被保守收起的复制入口
@@ -461,6 +481,10 @@ export function useWorkbenchController(opts: {
           }
         },
         onFatalError: (err) => {
+          if (sseAbortRef.current !== abort) return;
+          detailGeneration.current++;
+          sseAbortRef.current = null;
+          subscribedSessionRef.current = null;
           clearPreviewBuffers();
           if (activeSessionIdRef.current !== sessionId) return;
           setConnectionStatus('disconnected');
@@ -534,7 +558,10 @@ export function useWorkbenchController(opts: {
           }
         },
         onCommittedEvent: (seq, type, rawData) => {
+          if (sseAbortRef.current !== abort || activeSessionIdRef.current !== sessionId) return;
           if (type === 'snapshot.reset') {
+            if ((rawData as SessionSnapshotPayload).snapshotSeq < lastCommittedSeqRef.current) return;
+            detailGeneration.current++;
             clearPreviewBuffers();
             const snap = rawData as SessionSnapshotPayload;
             lastCommittedSeqRef.current = snap.snapshotSeq;
@@ -601,6 +628,8 @@ export function useWorkbenchController(opts: {
               void loadSessions();
               void onRefreshBadgeRef.current();
             }
+            // 终态对齐跨帧的工具结果、引用采用情况及账本，避免刷新后内容变化。
+            if (['COMPLETED', 'FAILED', 'CANCELLED'].includes(payload.status)) void refreshSessionDetail(sessionId);
             setActiveSession((prev) => (prev && prev.id === sessionId ? applyTurnStateEvent(prev, payload) : prev));
           } else if (type === 'card.state') {
             setActiveSession((prev) =>
@@ -742,7 +771,8 @@ export function useWorkbenchController(opts: {
     if (!activeSession?.id) return;
     const seq = lastCommittedSeqRef.current || activeSession.snapshotSeq;
     subscribeSession(activeSession.id, seq);
-  }, [activeSession?.id, activeSession?.snapshotSeq, subscribeSession]);
+    void refreshSessionDetail(activeSession.id);
+  }, [activeSession?.id, activeSession?.snapshotSeq, subscribeSession, refreshSessionDetail]);
 
   const loadEarlierMessages = useCallback(async () => {
     if (!activeSession || !activeSession.hasEarlier || !activeSession.oldestSeq || loadingEarlier) return;
@@ -865,6 +895,10 @@ export function useWorkbenchController(opts: {
       }
 
       let targetSessionId = activeSession?.id ?? null;
+      const originScope = archiveScope.current;
+      const selection = selectRequestIdRef.current;
+      const stillHere = () => !originScope.signal.aborted && activeSessionIdRef.current === targetSessionId &&
+        (targetSessionId !== null || selection === selectRequestIdRef.current);
       let optimisticSeq: number | null = null;
       setSending(true);
       try {
@@ -903,6 +937,7 @@ export function useWorkbenchController(opts: {
 
         if (!targetSessionId) {
           const created = await merchantAgentApi.createSession({});
+          if (!stillHere()) return false;
           targetSessionId = created.id;
           lastSubmittedRef.current.delete(makeScopedMemoryKey('__new__'));
           lastSubmittedRef.current.set(makeScopedMemoryKey(created.id), submitSnapshot);
@@ -958,9 +993,9 @@ export function useWorkbenchController(opts: {
             webSearchMode: snapshotDraft.webSearchMode,
           };
           draftsRef.current.set(makeScopedMemoryKey(targetSessionId), keptPrefsDraft);
-          draftsRef.current.set(makeScopedMemoryKey('__new__'), keptPrefsDraft);
+          if (!activeSession) draftsRef.current.set(makeScopedMemoryKey('__new__'), keptPrefsDraft);
           writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: targetSessionId }, '');
-          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, '');
+          if (!activeSession) writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, '');
           setDraft(keptPrefsDraft);
         }
 
@@ -977,6 +1012,7 @@ export function useWorkbenchController(opts: {
           idempotencyKey: clientRequestId,
         });
 
+        if (!stillHere()) return true;
         if(!archiveSignal.aborted&&pendingAttachments.length&&fileIds.length){
           void archiveAttachments(pendingAttachments,fileIds,currentStoreId,archiveSignal).then(({saved,total})=>{
             if(archiveSignal.aborted||!total)return;
@@ -991,6 +1027,7 @@ export function useWorkbenchController(opts: {
         void loadSessions();
         return true;
       } catch (err) {
+        if (!stillHere()) return false;
         const apiErr = err as {
           readonly code?: string;
           readonly httpStatus?: number;
@@ -1788,15 +1825,21 @@ export function useWorkbenchController(opts: {
     cancelActiveTurn,
     editQueuedTurn,
     withdrawQueuedTurn,
-    retryLast: () => {
+    retryLast: (failedTurnId?: string) => {
+      const scope = archiveScope.current;
       const sessionKey = activeSession?.id ?? '__new__';
       const submitScope = { tenantId, userId, storeId: currentStoreId };
       const snap = lastSubmittedRef.current.get(makeScopedMemoryKey(sessionKey))
         ?? readWorkbenchSubmitSnapshot(activeSession?.id, submitScope);
-      const plan = planWorkbenchRetry(streaming?.turnId ?? activeSession?.activeTurn?.turnId, snap);
+      const plan = planWorkbenchRetry(failedTurnId ?? streaming?.turnId ?? activeSession?.activeTurn?.turnId, snap);
       const clearMatchingDraft = (sentContent: string) => {
         setDraft((prev) => {
-          if (prev.text.trim() !== sentContent.trim()) return prev;
+          if (scope.signal.aborted || (activeSessionIdRef.current ?? '__new__') !== sessionKey ||
+              prev !== draft || prev.text.trim() !== sentContent.trim() || !snap ||
+              JSON.stringify(prev.attachments) !== JSON.stringify(snap.attachments ?? []) ||
+              JSON.stringify(prev.skills.map((s) => s.skillCode)) !== JSON.stringify(snap.skillCodes) ||
+              prev.connectorMode !== snap.connectorMode ||
+              JSON.stringify(prev.selectedConnectorIds) !== JSON.stringify(snap.connectorIds)) return prev;
           const cleared: ComposerDraft = {
             ...EMPTY_DRAFT,
             thinkingMode: prev.thinkingMode,
@@ -1811,6 +1854,7 @@ export function useWorkbenchController(opts: {
         void merchantAgentApi
           .retryTurn(plan.turnId as AgentTurnId)
           .then(() => {
+            if (scope.signal.aborted || activeSessionIdRef.current !== activeSession.id) return;
             if (snap?.content) clearMatchingDraft(snap.content);
             setStreaming((prev) => (prev ? { ...prev, errorMessage: null } : prev));
             subscribeSession(activeSession.id, lastCommittedSeqRef.current);

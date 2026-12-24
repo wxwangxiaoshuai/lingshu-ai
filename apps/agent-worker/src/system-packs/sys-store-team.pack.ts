@@ -256,8 +256,10 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
           __a2uiSurfaces: [
             buildSystemOpReceiptSurface({
               surfaceId: `sfc_inv_${res.invite.id}`,
-              operationTitle: `已生成「${res.invite.storeName} · ${res.invite.roleLabel}」邀请链接`,
-              receiptSummary: `有效期至 ${expiresDisplay}，可一键复制发给同事自助申请加入`,
+              approvalId: execCtx?.approvedHitlContext?.approvalId,
+              operationTitle: '团队邀请链接',
+              targetDisplayName: `${res.invite.storeName} · ${res.invite.roleLabel}`,
+              receiptSummary: `有效期至 ${expiresDisplay}`,
               inviteId: res.invite.id,
               copyableLinkLabel: '复制邀请链接',
             }),
@@ -281,7 +283,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         if (!target) throw AppError.of({ code: 'RESOURCE_NOT_FOUND', httpStatus: 404, message: '目标门店不存在' });
         if (target.status === 'FROZEN') throw AppError.of({ code: 'STORE_FROZEN', httpStatus: 422, message: '目标门店已冻结，无法新增成员' });
       },
-      async execute(ctx, args) {
+      async execute(ctx, args, _signal, execCtx) {
         const res = await requireTeam().createMemberDirect(ctx, {
           displayName: args.displayName,
           mobile: args.mobile,
@@ -307,6 +309,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
           return {
             __a2uiSurfaces: [
               buildSystemOpReceiptSurface({
+                approvalId: execCtx?.approvedHitlContext?.approvalId,
                 operationTitle: `已创建成员「${res.member.displayName}」`,
                 degradedNotice: data.degradedNotice,
                 fallbackRoutePath: '/settings/team',
@@ -505,7 +508,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
       async beforeHitlGuard(ctx, args) {
         await assertNotTenantOwnerTarget(ctx, args.userId);
       },
-      async execute(ctx, args) {
+      async execute(ctx, args, _signal, execCtx) {
         const res = await requireTeam().resetMemberPassword(ctx, args.userId as UserId);
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.reset_password',
@@ -523,6 +526,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
           return {
             __a2uiSurfaces: [
               buildSystemOpReceiptSurface({
+                approvalId: execCtx?.approvedHitlContext?.approvalId,
                 operationTitle: '已重置成员登录密码',
                 degradedNotice: data.degradedNotice,
                 fallbackRoutePath: '/settings/team',

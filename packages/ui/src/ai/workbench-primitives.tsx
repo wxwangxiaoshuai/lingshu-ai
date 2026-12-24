@@ -1,7 +1,8 @@
 import { SessionActions, type SessionActionsProps } from './session-actions.js';
-import { ArrowDown, X } from 'lucide-react';
+import { ArrowDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { type DragEvent, type ReactNode } from 'react';
 import { Button } from '../button.js';
+import { Tooltip } from '../overlays.js';
 import { cn } from '../utils/cn.js';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
 
@@ -9,24 +10,56 @@ export interface WorkbenchLayoutProps {
   /** 可选左侧会话轨道；不传时自动退化为无会话栏的单轴沉浸式画布 */
   readonly sidebar?: ReactNode;
   readonly sidebarOpen?: boolean;
+  /** 桌面端分割线微浮收起/展开把手回调 */
+  readonly onToggleSidebar?: () => void;
   readonly children: ReactNode;
   readonly className?: string;
 }
 
-/** 工作台双栏画布：202px 会话轨道 + 纯白阅读区；窄屏轨道展开时独占主区 */
-export function WorkbenchLayout({ sidebar, sidebarOpen = false, children, className }: WorkbenchLayoutProps) {
+/** 工作台双栏画布：240px 会话轨道 + 纯白阅读区；分割线边缘微浮把手控制收起/展开，窄屏轨道展开时独占主区 */
+export function WorkbenchLayout({
+  sidebar,
+  sidebarOpen = false,
+  onToggleSidebar,
+  children,
+  className,
+}: WorkbenchLayoutProps) {
   const railOpen = Boolean(sidebar && sidebarOpen);
   return (
     <div className={cn('relative flex h-full min-h-0 w-full overflow-hidden bg-surface', className)}>
       {railOpen ? (
         <aside
           aria-label="历史会话列表"
-          className="flex w-workbench-rail shrink-0 flex-col border-r border-hairline bg-workbench-rail max-sm:w-full"
+          className="relative flex w-workbench-rail shrink-0 flex-col border-r border-hairline bg-workbench-rail max-sm:w-full"
         >
           {sidebar}
+          {onToggleSidebar ? (
+            <button
+              type="button"
+              aria-label="收起会话列表"
+              title="收起会话列表"
+              aria-expanded={true}
+              onClick={onToggleSidebar}
+              className="absolute -right-3 top-4 z-20 hidden size-6 items-center justify-center rounded-full border border-hairline bg-surface text-content-muted shadow-xs transition-[color,background-color,border-color,box-shadow] duration-fast hover:border-control-outline hover:text-brand focus-visible:outline-2 focus-visible:outline-focus sm:inline-flex"
+            >
+              <ChevronLeft className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
         </aside>
       ) : null}
       <div className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', railOpen && 'max-sm:hidden')}>
+        {sidebar && !railOpen && onToggleSidebar ? (
+          <button
+            type="button"
+            aria-label="展开会话列表"
+            title="展开会话列表"
+            aria-expanded={false}
+            onClick={onToggleSidebar}
+            className="absolute left-0 top-4 z-20 inline-flex h-8 w-5 items-center justify-center rounded-r-full border-y border-r border-hairline bg-surface text-content-muted shadow-xs transition-[color,background-color,border-color,width] duration-fast hover:w-6 hover:border-control-outline hover:text-brand focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </button>
+        ) : null}
         {children}
       </div>
     </div>
@@ -41,12 +74,14 @@ export interface SessionListItemProps {
   readonly hasPendingApproval?: boolean;
   readonly unread?: boolean;
   readonly archived?: boolean;
+  /** 是否启用悬停右侧浮层展示完整标题（需外层包裹 TooltipProvider） */
+  readonly showTooltip?: boolean;
   readonly onSelect: () => void;
   readonly menu?: Omit<SessionActionsProps, 'title' | 'archived' | 'running'>;
   readonly actions?: ReactNode;
 }
 
-/** 会话轨道列表项：支持运行中呼吸点、待审批暖橙点与新结果未读点；给操作钮预留空间，避免悬停遮挡长标题 */
+/** 会话轨道列表项：单行截断不换行，悬停右侧展示完整标题；支持运行中呼吸点、待审批暖橙点与新结果未读点 */
 export function SessionListItem({
   title,
   subtitle,
@@ -55,10 +90,52 @@ export function SessionListItem({
   hasPendingApproval = false,
   unread = false,
   archived = false,
+  showTooltip = false,
   onSelect,
   menu,
   actions,
 }: SessionListItemProps) {
+  const triggerButton = (
+    <button
+      type="button"
+      onClick={onSelect}
+      title={showTooltip ? undefined : title}
+      aria-current={active ? 'true' : undefined}
+      className={cn(
+        'flex w-full min-w-0 flex-col rounded-lg py-2 pl-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+        menu || actions ? 'pr-9 pointer-coarse:pr-12' : 'pr-3',
+      )}
+    >
+      <div className="flex w-full min-w-0 items-center gap-1.5">
+        {hasActiveRun ? (
+          <span
+            role="img"
+            className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
+            aria-label="正在执行"
+          />
+        ) : hasPendingApproval ? (
+          <span role="img" className="size-1.5 shrink-0 rounded-full bg-warning" aria-label="待审批" />
+        ) : unread ? (
+          <span role="img" className="size-1.5 shrink-0 rounded-full bg-success" aria-label="有新结果" />
+        ) : null}
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-body leading-snug',
+            active ? 'font-medium text-brand-action' : 'font-normal text-content',
+          )}
+        >
+          {title}
+        </span>
+      </div>
+      {subtitle ? (
+        <span className="mt-0.5 max-w-full truncate font-normal text-workbench-meta text-content-muted">
+          {archived ? '已归档 · ' : ''}
+          {subtitle}
+        </span>
+      ) : null}
+    </button>
+  );
+
   return (
     <div
       className={cn(
@@ -68,44 +145,13 @@ export function SessionListItem({
           : 'text-content hover:bg-brand/5 has-[[aria-expanded=true]]:bg-brand/5',
       )}
     >
-      <button
-        type="button"
-        onClick={onSelect}
-        title={title}
-        aria-current={active ? 'true' : undefined}
-        className={cn(
-          'flex w-full min-w-0 flex-col rounded-lg py-2 pl-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-          menu || actions ? 'pr-9 pointer-coarse:pr-12' : 'pr-2.5',
-        )}
-      >
-        <div className="flex w-full min-w-0 items-start">
-          {hasActiveRun ? (
-            <span
-              role="img"
-              className="absolute left-1.5 mt-1.5 size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
-              aria-label="正在执行"
-            />
-          ) : hasPendingApproval ? (
-            <span role="img" className="absolute left-1.5 mt-1.5 size-1.5 rounded-full bg-warning" aria-label="待审批" />
-          ) : unread ? (
-            <span role="img" className="absolute left-1.5 mt-1.5 size-1.5 rounded-full bg-success" aria-label="有新结果" />
-          ) : null}
-          <span
-            className={cn(
-              'line-clamp-2 break-words text-pretty text-label',
-              active ? 'font-semibold text-brand-action' : 'font-medium text-content',
-            )}
-          >
-            {title}
-          </span>
-        </div>
-        {subtitle ? (
-          <span className="mt-0.5 max-w-full truncate font-normal text-workbench-meta text-content-muted">
-            {archived ? '已归档 · ' : ''}
-            {subtitle}
-          </span>
-        ) : null}
-      </button>
+      {showTooltip ? (
+        <Tooltip content={title} side="right">
+          {triggerButton}
+        </Tooltip>
+      ) : (
+        triggerButton
+      )}
       {menu || actions ? (
         <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
           {menu ? <SessionActions {...menu} title={title} archived={archived} running={hasActiveRun} /> : actions}

@@ -135,7 +135,7 @@ describe('929 Batch 2（FR-06 ~ FR-10）核心契约与行为验证', () => {
   it('AC-07：费用汇总区分暂停/待审批/停止待核算（COPY-09），402 卡 requiredPoints=0 不显示「还差 0」', () => {
     expect(resolveTurnCreditSummaryText({ turnStatus: 'PAUSED', turnConsumedCredits: 10 })).toBeNull();
     expect(resolveTurnCreditSummaryText({ turnStatus: 'WAITING', turnConsumedCredits: 10 })).toBeNull();
-    expect(resolveTurnCreditSummaryText({ turnStatus: 'CANCELLED', turnConsumedCredits: 0 })).toBe('已停止，费用待核算');
+    expect(resolveTurnCreditSummaryText({ turnStatus: 'CANCELLED', turnConsumedCredits: 0 })).toBe('已停止，未扣费');
     expect(resolveTurnCreditSummaryText({ turnStatus: 'COMPLETED', turnConsumedCredits: 24 })).toBe('本轮消耗 24 积分');
 
     const adapter: LiquidActionHostAdapter = {
@@ -325,10 +325,9 @@ describe('929 Batch 2（FR-06 ~ FR-10）核心契约与行为验证', () => {
             id: 'root',
             component: 'system_op_confirm',
             props: {
-              mode: 'APPROVAL',
+              mode: 'CONFIRM',
               approvalId: 'hitl_pending_1',
-              title: '待确认操作',
-              summary: '请确认',
+              operationTitle: '待确认操作',
               canDecide: true,
             },
           },
@@ -397,9 +396,82 @@ describe('929 Batch 2（FR-06 ~ FR-10）核心契约与行为验证', () => {
     // 待审批锚点支持编程聚焦
     const pendingAnchor = container.querySelector('[data-pending-approval="true"]');
     expect(pendingAnchor?.getAttribute('tabindex')).toBe('-1');
+    expect(pendingAnchor?.querySelector('button')).toBeTruthy();
     // TempHireConfirmCard 驳回态展示已驳回，且无绿勾（text-success）
     expect(screen.getByText(/临时雇佣「合规顾问」/)).toBeTruthy();
     const convergedBanner = screen.getByText(/临时雇佣「合规顾问」/).closest('[data-surface-state="converged"]') ?? screen.getByText(/临时雇佣「合规顾问」/).parentElement;
     expect(convergedBanner?.querySelector('.text-success')).toBeNull();
+  });
+});
+
+describe('工作台按事件顺序显示正文与审批', () => {
+  const turnId = 'atrn_inline' as AgentTurnId;
+  function message(seq: number, content: string, ...a2uiSurfaces: A2UIV1Message[]): ProjectedSessionMessage {
+    return { seq, content, role: 'assistant', turnId, a2uiSurfaces, createdAt: new Date().toISOString() };
+  }
+  function card(id: string, props: Record<string, unknown>): A2UIV1Message {
+    return { version: '1.0', updateComponents: {
+      surfaceId: ('sfc_' + id) as SurfaceId,
+      components: [{ id, component: 'system_op_confirm', props }],
+    } };
+  }
+  const confirm = card('confirm', {
+    approvalId: 'hitl_one', mode: 'CONFIRM', operationTitle: '生成团队邀请链接',
+    targetDisplayName: '二店 · 运营',
+  });
+  const receipt = card('receipt', {
+    approvalId: 'hitl_one', mode: 'RECEIPT', operationTitle: '团队邀请链接', inviteId: 'inv_demo',
+  });
+
+  it('回执替换原审批，迟到的更新不重开审批，最终正文单独复制', () => {
+    const [turn] = groupMessagesIntoTurns([
+      message(1, '已核对门店', confirm), message(2, '请发给同事'),
+      message(3, '', receipt), message(4, '', confirm),
+    ]);
+    if (turn?.kind !== 'assistant_turn') throw new Error('缺少任务轮');
+    expect(turn.timeline.map(b => b.kind)).toEqual(['text', 'card', 'text']);
+    expect(turn.timeline[1]).toMatchObject({ frames: [receipt], pending: false });
+    expect(turn.hasPendingApprovalCard).toBe(false);
+    expect(turn.copyText).toBe('请发给同事');
+  });
+
+  it('聊天内容原位替换，回执位于后续说明上方且复制入口唯一', () => {
+    const view = (messages: ProjectedSessionMessage[]) => (
+      <WorkbenchMessageFeed agentLabel="AI 经营总管家" messages={messages} streaming={null}
+        adapter={{ onInspectModal: vi.fn() }} onPreviewAttachment={vi.fn()} onRefillPrompt={vi.fn()} />
+    );
+    const before = message(1, '开始办理', confirm);
+    const { rerender } = render(view([before]));
+    expect(screen.getByText('待确认')).toBeTruthy();
+    rerender(view([before, message(2, '', receipt), message(3, '打开后申请加入')]));
+    const copy = screen.getByRole('button', { name: '复制邀请链接' });
+    expect(screen.queryByText('待确认')).toBeNull();
+    expect(screen.getByText('开始办理').compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(copy.compareDocumentPosition(screen.getByText('打开后申请加入')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('旧回执只替换匹配门店和角色的已批卡', () => {
+    const old = card('old', { mode: 'CONFIRM', approvalId: 'hitl_legacy', operationTitle: '生成团队邀请链接',
+      targetDisplayName: '二店 · 运营', resolvedState: { status: 'APPROVED', decidedAt: new Date().toISOString() } });
+    const result = card('result', { mode: 'RECEIPT', operationTitle: '已生成「二店 · 运营」邀请链接' });
+    const [turn] = groupMessagesIntoTurns([message(1, '', old), message(2, '', result), message(3, '下一步')]);
+    if (turn?.kind !== 'assistant_turn') throw new Error('缺少任务轮');
+    expect(turn.timeline.map(b => b.kind)).toEqual(['card', 'text']);
+    expect(turn.timeline[0]).toMatchObject({ frames: [result] });
+  });
+
+  it('多笔审批不误合并，历史坏帧不影响正文', () => {
+    const other = card('other', { approvalId: 'hitl_two', mode: 'CONFIRM', operationTitle: '新建门店' });
+    const [turn] = groupMessagesIntoTurns([
+      message(1, '', confirm, other), message(2, '', receipt), message(3, '正文', {} as A2UIV1Message),
+    ]);
+    if (turn?.kind !== 'assistant_turn') throw new Error('缺少任务轮');
+    expect(turn.timeline.map(b => b.kind)).toEqual(['card', 'card', 'text', 'card']);
+    expect(turn.hasPendingApprovalCard).toBe(true);
+  });
+
+  it('首条回复之前失败，刷新可恢复原轮次', () => {
+    expect(groupMessagesIntoTurns([{ ...message(1, '重试'), role: 'user', turnStatus: 'FAILED' }])[1])
+      .toMatchObject({ kind: 'assistant_turn', turnId, turnStatus: 'FAILED' });
   });
 });

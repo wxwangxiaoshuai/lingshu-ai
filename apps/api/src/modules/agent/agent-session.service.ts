@@ -1,3 +1,4 @@
+import { hasPermission, redactInviteSecretsInText } from '@lingshu/shared';
 import { checkAgentAccess, type PlanAgentAccessPolicy } from '@lingshu/billing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
@@ -55,7 +56,7 @@ function toSessionDto(
     agentCode: row.agentCode,
     presetVersion: row.presetVersion,
     ...(extra?.tempHireRequired !== undefined ? { tempHireRequired: extra.tempHireRequired } : {}),
-    title: row.title,
+    title: redactInviteSecretsInText(row.title),
     titleSource: row.titleSource,
     status: row.status,
     visibilityScope: row.visibilityScope,
@@ -356,14 +357,15 @@ export function createMerchantAgentSessionOperations(deps: {
       const liveUser = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         userRepository.findById(tx, ctx.tenantId, ctx.userId),
       );
-      if (!liveUser || liveUser.status !== 'ACTIVE') return null;
+      if (!liveUser || liveUser.status !== 'ACTIVE' || !hasPermission(liveUser.role, 'workspace.chat')) return null;
+      if (liveUser.role !== 'tenant_owner' && (!liveUser.storeId || liveUser.storeId !== ctx.storeId)) return null;
       // 保留该连接建连时已解析的窗口门店，禁止用 users.store_id 覆盖老板当前 X-Store-Id
       return { ...ctx, role: liveUser.role };
     },
 
     async listSessionRedactionTokens(ctx: TenantContext): Promise<readonly string[]> {
       const invites = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        teamInviteRepository.listInvitesByTenant(tx, ctx.tenantId).catch(() => []),
+        teamInviteRepository.listRedactionKeys(tx, ctx.tenantId),
       );
       return invites.map(({ invite }) => invite.token).filter((t): t is string => Boolean(t));
     },

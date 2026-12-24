@@ -630,7 +630,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     publicBaseUrl: geoPublicBaseUrl,
     subscriptionReader: geoSubscriptionReader,
     creditPrecheck: geoCreditPrecheck,
-    cloudSearch: opts.env.WEB_SEARCH_PROVIDER==='bocha'?geoCloudSearch:undefined,
+    // 开发环境默认 mock 搜索；仅生产且未配置检索时才关闭云端探测
+    cloudSearch: geoCloudSearch,
     creditDeduct:opts.creditService?createGeoCreditDeductAdapter(opts.creditService):undefined,
     profileReader: geoProfileReader,
     desktopDispatch: geoDesktopDispatch,
@@ -668,6 +669,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     complianceCheck: geoComplianceCheck,
     creditPrecheck: geoCreditPrecheck,
     desktopDispatch: geoDesktopDispatch,
+    poiSearch: webSearchProvider ?? undefined,
     leadAttributionQuery: leadAttributionQueryPort,
     leadAttributionRuleSync: createLeadAttributionRuleSyncService(),
   });
@@ -862,10 +864,10 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
   });
   const wecomComplianceChecker = {
     async checkWelcomeText(tCtx: import('@lingshu/shared').TenantContext, text: string) {
-      const res = await complianceGuard.checkText(tCtx, {
-        text,
-        channel: 'WECOM',
-        scene: 'output',
+      const res = await complianceGuard.checkFields(tCtx, {
+        fields: { welcomeText: text },
+        channel: 'GENERAL',
+        scene: 'public_publish',
       });
       const blocked = res.decision === 'BLOCK' || res.decision === 'WARN';
       return {

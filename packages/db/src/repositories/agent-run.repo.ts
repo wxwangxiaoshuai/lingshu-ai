@@ -205,8 +205,23 @@ export const agentRunRepository = {
     const rows = await tx
       .select({
         turnId: agentRuns.turnId,
-        consumedCredits: sql<number>`COALESCE(SUM(${agentRuns.consumedCredits}), 0)::int`,
-        hasUnsettledRun: sql<boolean>`COALESCE(BOOL_OR(${agentRuns.status} = 'RUNNING'), false)`,
+        // 中断流没有 finish 帧，执行记录未含清算费用。按任务幂等键核对冻结单，一单只加一次。
+        consumedCredits: sql<number>`(COALESCE(SUM(${agentRuns.consumedCredits}), 0) + COALESCE((
+          SELECT SUM(h.actual_points) FROM credit_holds h
+          WHERE h.tenant_id = ${tenantId} AND h.status = 'COMMITTED' AND h.id IN (
+            SELECT m.hold_id FROM model_invocation_logs m
+            WHERE m.tenant_id = ${tenantId} AND m.capability_family = 'chat.stream'
+              AND m.status <> 'SUCCEEDED' AND m.hold_id IS NOT NULL
+              AND starts_with(m.idempotency_key, 'turn:' || agent_runs.turn_id || ':llm:step:')
+              AND m.trace_id IN (SELECT ar.trace_id FROM agent_runs ar
+                WHERE ar.tenant_id = ${tenantId} AND ar.turn_id = agent_runs.turn_id)
+          )
+        ), 0))::int`,
+        hasUnsettledRun: sql<boolean>`COALESCE(BOOL_OR(${agentRuns.status} = 'RUNNING' OR EXISTS (
+          SELECT 1 FROM model_invocation_logs m JOIN credit_holds h
+            ON h.tenant_id = m.tenant_id AND (h.id = m.hold_id OR h.biz_ref_id = m.id)
+          WHERE m.tenant_id = agent_runs.tenant_id AND m.trace_id = agent_runs.trace_id AND h.status = 'HELD'
+        )), false)`,
       })
       .from(agentRuns)
       .where(and(eq(agentRuns.tenantId, tenantId), inArray(agentRuns.turnId, [...turnIds])))

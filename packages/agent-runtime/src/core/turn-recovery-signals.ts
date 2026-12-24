@@ -422,13 +422,18 @@ export async function applySignaledLedgerEntry(
     const decidedBy = typeof res['decidedBy'] === 'string' ? (res['decidedBy'] as UserId) : ctx.userId;
     let effectiveDeciderRole: UserRole =
       typeof res['decidedByRole'] === 'string' ? (res['decidedByRole'] as UserRole) : ctx.role;
+    const approvedArgs = (res['effectiveArgs'] as Record<string, unknown> | undefined) ?? entry.inputJson ?? {};
     if (deps.loadLiveUser) {
       const liveDecider = await deps.loadLiveUser(ctx.tenantId, decidedBy);
-      if (!liveDecider || liveDecider.status !== 'ACTIVE') {
+      // 审批后可能调店或降权，任务与实际写入的门店都要重新核对。
+      const targetStore = approvedArgs['storeId'] ?? ctx.storeId;
+      if (!liveDecider || liveDecider.status !== 'ACTIVE' ||
+          (liveDecider.role !== 'tenant_owner' && (!liveDecider.storeId ||
+            liveDecider.storeId !== ctx.storeId || targetStore !== liveDecider.storeId))) {
         const failEvt = buildToolResultEvent(
           entry,
           false,
-          JSON.stringify({ ok: false, code: 'APPROVER_UNAVAILABLE', message: '审批人账号已停用或不存在，无法继续执行' }),
+          JSON.stringify({ ok: false, code: 'APPROVER_UNAVAILABLE', message: '审批人账号或门店权限已变更，无法继续执行' }),
         );
         await commitWithEvent(failEvt, 'FAILED', { ok: false, errorCode: 'APPROVER_UNAVAILABLE' });
         return { kind: 'APPLIED', events: [failEvt] };
@@ -445,7 +450,7 @@ export async function applySignaledLedgerEntry(
       agentCode: deps.agentCode,
       toolCallId: entry.toolCallId,
       toolName: entry.toolName ?? '',
-      rawArgs: (res['effectiveArgs'] as Record<string, unknown> | undefined) ?? entry.inputJson ?? {},
+      rawArgs: approvedArgs,
       runSignal: deps.signal,
       checkQualification: async () => { await deps.leaseGuard?.checkpoint('remote'); },
       dryRun: deps.dryRun,

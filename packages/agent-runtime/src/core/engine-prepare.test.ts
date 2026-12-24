@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IdFactory, type TenantContext } from '@lingshu/shared';
 import { evaluateTempHireEntryGate } from './engine-prepare.js';
-import type { DurableStepContext, ExecuteAgentRunInput, StreamSinkPort, TempHireGatePort } from './engine.types.js';
+import type { DurableStepContext } from './step-loop-tools.js';
+import type { ExecuteAgentRunInput, StreamSinkPort } from './types.js';
+import type { TempHireGatePort } from './hitl-types.js';
 
 function makeInput(): ExecuteAgentRunInput {
   const ctx: TenantContext = {
@@ -46,6 +48,7 @@ describe('evaluateTempHireEntryGate - BLOCK_CREDIT_INSUFFICIENT 幂等重入', (
       threadId: IdFactory.agentThread(),
       turnId: IdFactory.agentTurn(),
       fencingToken: 1,
+      retryCount: 0,
       durableStore: {
         hasTurnEventType: vi.fn().mockImplementation(async (_tenantId, _turnId, eventType) => eventType === 'turn/end'),
         commitMilestone,
@@ -93,6 +96,7 @@ describe('evaluateTempHireEntryGate - BLOCK_CREDIT_INSUFFICIENT 幂等重入', (
       threadId: IdFactory.agentThread(),
       turnId: IdFactory.agentTurn(),
       fencingToken: 1,
+      retryCount: 0,
       durableStore: {
         hasTurnEventType: vi.fn().mockResolvedValue(false),
         commitMilestone,

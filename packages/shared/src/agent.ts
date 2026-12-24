@@ -167,6 +167,7 @@ export function clampAgentToolTimeoutMs(timeoutMs?: number): number {
 
 /** 投影到前端展示的工具调用摘要 */
 export interface ProjectedSessionToolCall {
+  readonly succeeded?: boolean;
   readonly toolCallId: string;
   readonly toolName: string;
   readonly args: unknown;

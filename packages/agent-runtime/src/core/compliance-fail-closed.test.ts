@@ -161,7 +161,7 @@ describe('936 AC-04：上游 Agent Runtime 合规 fail-closed 闭环', () => {
           name: 'mock_media_gen',
           description: 'mock',
           parameters: z.object({ prompt: z.string() }),
-          hitlLevel: 'L1',
+          hitlLevel: 'L1_AUTO',
           isWriteExternal: true,
           recoveryPolicy: 'IDEMPOTENT_REPLAY',
           retryable: false,

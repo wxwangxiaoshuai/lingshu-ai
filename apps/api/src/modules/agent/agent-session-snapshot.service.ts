@@ -1,3 +1,4 @@
+import { redactInviteSecretsInText } from '@lingshu/shared';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   agentEventRepository,
@@ -105,7 +106,7 @@ export function toQueuedTurnViewDto(turn: AgentTurnRow, editable: boolean): Queu
     turnId: turn.id as AgentTurnId,
     threadId: turn.threadId as AgentThreadId,
     queueOrder: Number(turn.queueOrder),
-    text: texts.join('\n'),
+    text: redactInviteSecretsInText(texts.join('\n')),
     fileCount: fileIds.length,
     fileIds,
     editable,
@@ -168,7 +169,7 @@ export function mergeReplayCardStates(input: {
           };
         }
         if (HITL_CONVERGEABLE_CARD_COMPONENTS.has(comp.component)) {
-          // system_op_confirm 的 RECEIPT 执行回执模式无审批单，保持原样直出
+          // 回执只用审批编号定位原卡，不再参与审批决策
           if (comp.component === 'system_op_confirm' && comp.props.mode === 'RECEIPT') {
             return comp;
           }
@@ -408,37 +409,12 @@ interface KbCitationSourceRef {
   readonly documentTitle?: string;
 }
 
-interface KbCitationAccessLookup {
-  readonly documents: ReadonlyMap<
-    string,
-    {
-      readonly id: string;
-      readonly kbId: string;
-      readonly status: string;
-      readonly expiresAt: Date | null;
-      readonly deletedAt: Date | null;
-      readonly storeId: string | null;
-      readonly kbStatus: string | null;
-      readonly kbDeletedAt: Date | null;
-    }
-  >;
-  readonly chunks: ReadonlyMap<
-    string,
-    {
-      readonly id: string;
-      readonly documentId: string;
-      readonly isEnabled: boolean;
-      readonly expiresAt: Date | null;
-      readonly deletedAt: Date | null;
-    }
-  >;
-}
+type KbCitationAccessLookup = Awaited<ReturnType<typeof kbDocumentRepository.findCitationAccessStates>>;
 
 /** 从 kb_search 的 tool/result 文本或载荷中抽取 citationKey -> { documentId, chunkId } 映射（严禁暴露给前端卡片） */
 function collectKbCitationSourcesFromHits(
   hits: unknown,
   byKey: Map<string, KbCitationSourceRef>,
-  byTitle: Map<string, KbCitationSourceRef>,
 ): void {
   if (!Array.isArray(hits)) return;
   for (const h of hits) {
@@ -452,21 +428,17 @@ function collectKbCitationSourcesFromHits(
     if (typeof rec['citationKey'] === 'string' && rec['citationKey']) {
       byKey.set(rec['citationKey'], ref);
     }
-    if (documentTitle && !byTitle.has(documentTitle)) {
-      byTitle.set(documentTitle, ref);
-    }
   }
 }
 
 function collectKbCitationSourcesFromToolContent(
   content: string,
   byKey: Map<string, KbCitationSourceRef>,
-  byTitle: Map<string, KbCitationSourceRef>,
 ): void {
   if (!content || !content.includes('"documentId"')) return;
   try {
     const parsed = JSON.parse(content) as Record<string, unknown>;
-    collectKbCitationSourcesFromHits(parsed['hits'], byKey, byTitle);
+    collectKbCitationSourcesFromHits(parsed['hits'], byKey);
   } catch {
     // 非 JSON 工具输出直接忽略
   }
@@ -498,7 +470,6 @@ function projectKbCitationsSurfaceForReader(
   ctx: TenantContext,
   card: A2UIV1Message,
   byKey: ReadonlyMap<string, KbCitationSourceRef>,
-  byTitle: ReadonlyMap<string, KbCitationSourceRef>,
   accessLookup: KbCitationAccessLookup | undefined,
   nowMs: number,
   assistantTextForTurn?: string,
@@ -526,8 +497,8 @@ function projectKbCitationsSurfaceForReader(
       }
     }
     const nextItems: KbCitationItem[] = rawItems.map((item) => {
-      const src = byKey.get(item.citationKey) ?? byTitle.get(item.documentTitle.trim());
-      if (!src || !accessLookup) {
+      const src = byKey.get(item.citationKey);
+      if (!src || !accessLookup || (src.documentTitle && src.documentTitle !== item.documentTitle.trim())) {
         // R2-P1-01：Fail-Closed，缺溯源映射或权限查询异常时绝不透出原文 snippet
         if (!item.snippet) return item;
         changed = true;
@@ -542,7 +513,7 @@ function projectKbCitationsSurfaceForReader(
       let unavailableReason: string | undefined;
       if (!doc || doc.deletedAt !== null || doc.kbDeletedAt !== null || doc.status !== 'READY' || doc.kbStatus !== 'ACTIVE') {
         unavailableReason = '该资料或片段已删除或不可用';
-      } else if (chunk && (chunk.deletedAt !== null || !chunk.isEnabled)) {
+      } else if (!chunk || chunk.documentId !== doc.id || chunk.docVersion !== doc.activeVersion || chunk.deletedAt !== null || !chunk.isEnabled || (doc.effectiveFrom && doc.effectiveFrom.getTime() > nowMs) || (chunk.effectiveFrom && chunk.effectiveFrom.getTime() > nowMs)) {
         unavailableReason = '该资料或片段已删除或不可用';
       } else if (
         (doc.expiresAt && doc.expiresAt.getTime() <= nowMs) ||
@@ -638,7 +609,7 @@ function mergeKbCitationsAcrossTurnMessages(
   messages: readonly ProjectedSessionMessage[],
 ): ProjectedSessionMessage[] {
   const mergedByTurn = new Map<string, A2UIV1Message>();
-  const lastMsgIdxByTurn = new Map<string, number>();
+  const firstMsgIdxByTurn = new Map<string, number>();
   for (let i = 0; i < messages.length; i += 1) {
     const m = messages[i]!;
     if (!m.turnId || !m.a2uiSurfaces?.length) continue;
@@ -646,15 +617,20 @@ function mergeKbCitationsAcrossTurnMessages(
       if (!isKbCitationsSurface(s)) continue;
       const existing = mergedByTurn.get(m.turnId);
       mergedByTurn.set(m.turnId, existing ? mergeTwoKbCitationsSurfaces(existing, s) : s);
-      lastMsgIdxByTurn.set(m.turnId, i);
+      if (!existing) firstMsgIdxByTurn.set(m.turnId, i);
     }
   }
   if (mergedByTurn.size === 0) return [...messages];
   return messages.map((m, idx) => {
     if (!m.turnId || !m.a2uiSurfaces?.length || !mergedByTurn.has(m.turnId)) return m;
-    const isLast = lastMsgIdxByTurn.get(m.turnId) === idx;
-    const withoutKb = m.a2uiSurfaces.filter((s) => !isKbCitationsSurface(s));
-    const nextSurfaces = isLast ? [...withoutKb, mergedByTurn.get(m.turnId)!] : withoutKb;
+    // 与实时轨一致，保留首次命中位置，不把合并后的资料移动到回答末尾。
+    const firstIndex = firstMsgIdxByTurn.get(m.turnId) === idx
+      ? m.a2uiSurfaces.findIndex(isKbCitationsSurface) : -1;
+    const merged = mergedByTurn.get(m.turnId)!;
+    const nextSurfaces = m.a2uiSurfaces.flatMap((surface, index) => {
+      if (!isKbCitationsSurface(surface)) return [surface];
+      return index === firstIndex ? [merged] : [];
+    });
     return {
       ...m,
       a2uiSurfaces: nextSurfaces,
@@ -675,14 +651,30 @@ function mapDurableEventToSseFrames(
   terminalCreditsByTurnId?: ReadonlyMap<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>,
   kbCitationCtx?: {
     readonly byKey: ReadonlyMap<string, KbCitationSourceRef>;
-    readonly byTitle: ReadonlyMap<string, KbCitationSourceRef>;
     readonly accessLookup?: KbCitationAccessLookup;
     readonly nowMs: number;
   },
 ): CommittedSseFrame[] {
+  function projectCard(rawCard: A2UIV1Message) {
+    let enriched = projectInviteSurface(
+      ctx,
+      enrichRealtimeA2uiSurface(rawCard, ctx, session, turnTriggeredByMap),
+      tokenToInviteId,
+    );
+    if (isKbCitationsSurface(enriched)) {
+      enriched = projectKbCitationsSurfaceForReader(
+        ctx,
+        enriched,
+        kbCitationCtx?.byKey ?? new Map(),
+        kbCitationCtx?.accessLookup,
+        kbCitationCtx?.nowMs ?? Date.now(),
+      );
+    }
+    return enriched;
+  }
   const seq = row.seq;
   const frameTurnId = (row.turnId as AgentTurnId | null) ?? null;
-  if (row.eventType === 'user/message' || row.eventType === 'assistant/message' || row.eventType === 'tool/result') {
+  if (row.eventType === 'user/message' || row.eventType === 'assistant/message') {
     const projected = projectDisplayMessages([
       {
         type: row.eventType as LingshuSessionEvent['type'],
@@ -694,7 +686,10 @@ function mapDurableEventToSseFrames(
     ]);
     const msg = projected[0];
     if (!msg) return [];
-    const redacted = projectInviteSecretsForReader(ctx, msg, sessionTokens, tokenToInviteId);
+    const redacted = {
+      ...projectInviteSecretsForReader(ctx, msg, sessionTokens, tokenToInviteId),
+      a2uiSurfaces: msg.a2uiSurfaces?.map(projectCard),
+    };
     const creditSummary = frameTurnId ? terminalCreditsByTurnId?.get(frameTurnId) : undefined;
     return [
       {
@@ -715,21 +710,7 @@ function mapDurableEventToSseFrames(
       | A2UIV1Message
       | undefined;
     if (!rawCard) return [];
-    let enriched = projectInviteSurface(
-      ctx,
-      enrichRealtimeA2uiSurface(rawCard, ctx, session, turnTriggeredByMap),
-      tokenToInviteId,
-    );
-    if (kbCitationCtx && isKbCitationsSurface(enriched)) {
-      enriched = projectKbCitationsSurfaceForReader(
-        ctx,
-        enriched,
-        kbCitationCtx.byKey,
-        kbCitationCtx.byTitle,
-        kbCitationCtx.accessLookup,
-        kbCitationCtx.nowMs,
-      );
-    }
+    const enriched = projectCard(rawCard);
     return [{ seq, event: 'a2ui.surface', data: { message: enriched, turnId: frameTurnId } }];
   }
   if (row.eventType === 'plugin:lingshu/hitl-suspended' || row.eventType === 'plugin:lingshu/auth-suspended') {
@@ -751,6 +732,10 @@ function mapDurableEventToSseFrames(
   if (row.eventType === 'turn/state_changed') {
     const tid = typeof payload['turnId'] === 'string' ? payload['turnId'] : frameTurnId;
     const creditSummary = tid ? terminalCreditsByTurnId?.get(tid) : undefined;
+    const queued = payload['queuedItem'];
+    if (queued && typeof queued === 'object' && 'text' in queued && typeof queued.text === 'string') {
+      payload['queuedItem'] = { ...queued, text: redactInviteSecretsInText(queued.text, sessionTokens) };
+    }
     const enrichedPayload = creditSummary
       ? {
           ...payload,
@@ -852,15 +837,14 @@ export function createAgentSessionSnapshotService(deps: {
         : rawMessages;
 
     const kbCitationByKey = new Map<string, KbCitationSourceRef>();
-    const kbCitationByTitle = new Map<string, KbCitationSourceRef>();
     const kbCitationDocIds = new Set<KbDocumentId>();
     const kbCitationChunkIds = new Set<KbParentChunkId>();
     for (const m of enrichedRawMessages) {
       if (m.role === 'tool' && m.toolName === 'kb_search') {
-        collectKbCitationSourcesFromToolContent(m.content, kbCitationByKey, kbCitationByTitle);
+        collectKbCitationSourcesFromToolContent(m.content, kbCitationByKey);
       }
     }
-    for (const ref of [...kbCitationByKey.values(), ...kbCitationByTitle.values()]) {
+    for (const ref of kbCitationByKey.values()) {
       kbCitationDocIds.add(ref.documentId);
       if (ref.chunkId) kbCitationChunkIds.add(ref.chunkId);
     }
@@ -885,7 +869,7 @@ export function createAgentSessionSnapshotService(deps: {
           capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
           hitlApprovalRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
           agentLedgerRepository.listReconcileEntriesBySession(tx, ctx.tenantId, sessionId).catch(() => []),
-          teamInviteRepository.listInvitesByTenant(tx, ctx.tenantId).catch(() => []),
+          teamInviteRepository.listRedactionKeys(tx, ctx.tenantId),
         ]);
         const turnIds = new Set<AgentTurnId>();
         const referencedApprovalIds = new Set<HitlApprovalId>();
@@ -1060,9 +1044,21 @@ export function createAgentSessionSnapshotService(deps: {
         assistantTextByTurnId.set(m.turnId, prevText ? `${prevText}\n${m.content}` : m.content);
       }
     }
+    // 只透传业务步骤的执行结果，原始参数、附件和工具输出留在服务端。
+    const outcomes = new Map<string, boolean>();
+    for (const event of lingshuEvents) {
+      if (event.type === 'tool/result' && typeof event.data['ok'] === 'boolean') {
+        outcomes.set(`${event.turnId}:${event.data['toolCallId']}`, event.data['ok']);
+      }
+    }
     const mergedKbMessages = mergeKbCitationsAcrossTurnMessages(mergedMessages);
-    const messages = mergedKbMessages.map((msg) => {
-      const redacted = projectInviteSecretsForReader(ctx, msg, sessionTokens, tokenToInviteId);
+    const messages = mergedKbMessages.filter((msg) => msg.role !== 'tool').map((msg) => {
+      const redacted = projectInviteSecretsForReader(ctx, {
+        ...msg,
+        toolCalls: msg.toolCalls?.map((call) => ({
+          ...call, succeeded: outcomes.get(String(msg.turnId) + ':' + call.toolCallId),
+        })),
+      }, sessionTokens, tokenToInviteId);
       const turnStatus = redacted.turnId ? turnStatusById.get(redacted.turnId) : undefined;
       const creditSummary = redacted.turnId ? turnCreditSummaryByTurnId.get(redacted.turnId) : undefined;
       const projectedSurfaces = redacted.a2uiSurfaces?.map((s) =>
@@ -1071,7 +1067,6 @@ export function createAgentSessionSnapshotService(deps: {
               ctx,
               s,
               kbCitationByKey,
-              kbCitationByTitle,
               resolvedKbCitationAccess,
               nowMs,
               redacted.turnId ? assistantTextByTurnId.get(redacted.turnId) : undefined,
@@ -1223,7 +1218,6 @@ export function createAgentSessionSnapshotService(deps: {
       const suspendedApprovalIds = new Set<HitlApprovalId>();
       const terminalTurnIds = new Set<AgentTurnId>();
       const batchKbByKey = new Map<string, KbCitationSourceRef>();
-      const batchKbByTitle = new Map<string, KbCitationSourceRef>();
       const batchKbDocIds = new Set<KbDocumentId>();
       const batchKbChunkIds = new Set<KbParentChunkId>();
       let needsInviteProjection = false;
@@ -1232,7 +1226,7 @@ export function createAgentSessionSnapshotService(deps: {
         if (
           row.eventType === 'user/message' ||
           row.eventType === 'assistant/message' ||
-          row.eventType === 'tool/result' ||
+          (row.eventType === 'turn/state_changed' && !!payload['queuedItem']) ||
           row.eventType === 'a2ui/surface'
         ) {
           needsInviteProjection = true;
@@ -1240,13 +1234,15 @@ export function createAgentSessionSnapshotService(deps: {
         if (row.eventType === 'tool/result' && payload['toolName'] === 'kb_search') {
           const dataObj = payload['data'] as Record<string, unknown> | undefined;
           if (dataObj && typeof dataObj === 'object') {
-            collectKbCitationSourcesFromHits(dataObj['hits'], batchKbByKey, batchKbByTitle);
+            collectKbCitationSourcesFromHits(dataObj['hits'], batchKbByKey);
           } else if (typeof payload['output'] === 'string') {
-            collectKbCitationSourcesFromToolContent(payload['output'], batchKbByKey, batchKbByTitle);
+            collectKbCitationSourcesFromToolContent(payload['output'], batchKbByKey);
           } else if (typeof payload['content'] === 'string') {
-            collectKbCitationSourcesFromToolContent(payload['content'], batchKbByKey, batchKbByTitle);
+            collectKbCitationSourcesFromToolContent(payload['content'], batchKbByKey);
           }
         }
+        if (row.eventType === 'assistant/message' && Array.isArray(payload['a2uiSurfaces']) &&
+            payload['a2uiSurfaces'].some(isKbCitationsSurface)) batchHasKbCitationsSurface = true;
         if (row.eventType === 'a2ui/surface') {
           if (typeof payload['turnId'] === 'string') {
             reconcileTurnIds.add(payload['turnId'] as AgentTurnId);
@@ -1267,7 +1263,7 @@ export function createAgentSessionSnapshotService(deps: {
           if (tid) terminalTurnIds.add(tid);
         }
       }
-      for (const ref of [...batchKbByKey.values(), ...batchKbByTitle.values()]) {
+      for (const ref of batchKbByKey.values()) {
         batchKbDocIds.add(ref.documentId);
         if (ref.chunkId) batchKbChunkIds.add(ref.chunkId);
       }
@@ -1298,12 +1294,12 @@ export function createAgentSessionSnapshotService(deps: {
                 const p = (ev.payloadJson ?? {}) as Record<string, unknown>;
                 if (p['toolName'] !== 'kb_search') continue;
                 if (typeof p['output'] === 'string') {
-                  collectKbCitationSourcesFromToolContent(p['output'], batchKbByKey, batchKbByTitle);
+                  collectKbCitationSourcesFromToolContent(p['output'], batchKbByKey);
                 } else if (typeof p['content'] === 'string') {
-                  collectKbCitationSourcesFromToolContent(p['content'], batchKbByKey, batchKbByTitle);
+                  collectKbCitationSourcesFromToolContent(p['content'], batchKbByKey);
                 }
               }
-              for (const ref of [...batchKbByKey.values(), ...batchKbByTitle.values()]) {
+              for (const ref of batchKbByKey.values()) {
                 batchKbDocIds.add(ref.documentId);
                 if (ref.chunkId) batchKbChunkIds.add(ref.chunkId);
               }
@@ -1313,7 +1309,7 @@ export function createAgentSessionSnapshotService(deps: {
                 ? agentTurnRepository.findByIds(tx, ctx.tenantId, [...reconcileTurnIds])
                 : Promise.resolve([]),
               needsInviteProjection
-                ? teamInviteRepository.listInvitesByTenant(tx, ctx.tenantId).catch(() => [])
+                ? teamInviteRepository.listRedactionKeys(tx, ctx.tenantId)
                 : Promise.resolve([]),
               suspendedApprovalIds.size > 0
                 ? hitlApprovalRepository.findByIds(tx, ctx.tenantId, [...suspendedApprovalIds]).catch(() => [])
@@ -1389,7 +1385,6 @@ export function createAgentSessionSnapshotService(deps: {
 
       const kbCitationCtx = {
         byKey: batchKbByKey,
-        byTitle: batchKbByTitle,
         accessLookup: resolvedBatchKbAccess,
         nowMs: Date.now(),
       };

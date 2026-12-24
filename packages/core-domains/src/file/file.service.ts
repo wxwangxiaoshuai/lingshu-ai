@@ -713,7 +713,7 @@ export function createFileService(deps: {
             uploadedBy: ctx.userId,
             originStoreId:
               policy.bizDomain === 'model_runtime' ||
-              (policy.bizDomain === 'agent' && policy.bizScene === 'tool_spill')
+              (policy.bizDomain === 'agent' && (policy.bizScene === 'tool_spill' || policy.bizScene === 'chat_attachment'))
                 ? ctx.storeId ?? null
                 : null,
             expiresAt: new Date(confirmedAt.getTime() + DEFAULT_PRESIGN_TTL_SECONDS * 1000),

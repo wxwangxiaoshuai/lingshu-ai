@@ -145,7 +145,7 @@ export function formatActivePlanBoardTailHint(state: PlanBoardState): string | n
   const currentPart = currentStep
     ? `；当前步骤：${currentStep.stepId}「${currentStep.title}」(${currentStep.status})`
     : '';
-  return `[当前活跃任务计划(planId=${state.planId})] 目标：${state.goal}（进度 ${doneCount}/${state.steps.length}${currentPart}）`;
+  return `[当前活跃任务计划(planId=${state.planId})] 目标：${state.goal}（进度 ${doneCount}/${state.steps.length}${currentPart}）。步骤失败必须来自本轮真实工具错误，禁止未调用业务工具就标记 failed。`;
 }
 
 const PLAN_WRITE_PARAMS_SCHEMA = z.object({
@@ -214,7 +214,8 @@ export function createPlanBoardTools(deps: {
   const planStepUpdateTool: ToolSpec<typeof PLAN_STEP_UPDATE_PARAMS_SCHEMA> = {
     name: 'plan_step_update',
     displayName: '更新任务计划步骤',
-    description: '更新当前规划白板中指定步骤的状态与摘要，前端卡片原地刷新不新增气泡。',
+    description:
+      '更新当前规划白板中指定步骤的状态与摘要，前端卡片原地刷新不新增气泡。将步骤标为 failed 前必须先实际调用对应业务工具并拿到真实错误；禁止未调用工具就编造云端故障。',
     parameters: PLAN_STEP_UPDATE_PARAMS_SCHEMA,
     requiredPermission: 'workspace.chat',
     timeoutMs: 8_000,

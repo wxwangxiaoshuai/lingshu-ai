@@ -50,7 +50,7 @@ describe('工作台系统写操作与双层记忆 A2UI 业务卡', () => {
       </LiquidActionProvider>,
     );
 
-    expect(screen.getByText('L3 强审批')).toBeTruthy();
+    expect(screen.getByText('重要操作，请核对')).toBeTruthy();
     expect(screen.getByText(/强制下线该门店 2 名在线成员/)).toBeTruthy();
     expect(screen.getByRole('button', { name: '确认冻结门店' })).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();

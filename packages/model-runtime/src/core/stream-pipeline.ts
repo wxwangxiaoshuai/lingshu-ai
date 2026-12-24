@@ -256,7 +256,11 @@ export async function* executeStreamWithGovernance<T = string>(
             const partialObject = req.outputSchema ? tryParsePartialObject<T>(fullText) : undefined;
             yield { type: 'text-delta', delta: part.delta, ...(partialObject ? { partialObject } : {}) };
           } else if (part.type === 'tool-call') {
-            hasYieldedOutput = true;
+            // 纯工具调用流没有 text-delta，首个 tool-call 同样视为首字到达
+            if (!hasYieldedOutput) {
+              hasYieldedOutput = true;
+              ttftMs = Date.now() - startMs;
+            }
             toolCalls.push(part.toolCall);
           } else if (part.type === 'finish') {
             producedUsage = part.usage;
@@ -486,7 +490,8 @@ export async function* executeStreamWithGovernance<T = string>(
       });
 
       const usageForLog = producedUsage ?? ZERO_TOKEN_USAGE;
-      recordObservationSafely(deps.db, {
+      // 终态发布前先记录未释放的冻结单，避免取消轮次被误判为免费。
+      await recordObservationSafely(deps.db, {
         id: invocationId,
         traceId: ctx.traceId,
         idempotencyKey: req.idempotencyKey,

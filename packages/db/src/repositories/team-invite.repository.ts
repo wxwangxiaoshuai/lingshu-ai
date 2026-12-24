@@ -98,6 +98,12 @@ export const teamInviteRepository = {
     return rows[0] ?? null;
   },
 
+  /** 会话脱敏只读取凭证，不加载邀请详情或统计申请。 */
+  async listRedactionKeys(tx: TenantTx, tenantId: TenantId) {
+    return tx.select({ invite: { id: teamInvites.id, token: teamInvites.token } })
+      .from(teamInvites).where(eq(teamInvites.tenantId, tenantId));
+  },
+
   async listInvitesByTenant(
     tx: TenantTx,
     tenantId: TenantId,
