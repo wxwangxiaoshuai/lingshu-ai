@@ -75,6 +75,11 @@ describe('Tag / StatCard', () => {
     expect(screen.getByText('待审')).toBeTruthy();
   });
 
+  it('Tag 保持内容宽度，避免在纵向布局里被拉满', () => {
+    render(<StatusBadge tone="orange">尚未取得有效结果</StatusBadge>);
+    expect(screen.getByText('尚未取得有效结果').className).toContain('w-fit');
+  });
+
   it('StatCard 无环比时显示「—」而不是编造数据', () => {
     render(<StatCard label="活跃租户" value="42" />);
     expect(screen.getByText('—').getAttribute('title')).toBe('数据接入中');

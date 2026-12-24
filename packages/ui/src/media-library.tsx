@@ -185,7 +185,7 @@ export function LibraryDrop({choose,disabled,trial}:{
     e.preventDefault();
     if(!disabled)choose([...e.dataTransfer.files]);
   }}>
-    <Button variant="ghost" className="library-drop" onClick={()=>ref.current?.click()} disabled={disabled}>
+    <Button variant="ghost" className="library-drop h-auto w-full flex-col whitespace-normal [&_svg]:size-auto" onClick={()=>ref.current?.click()} disabled={disabled}>
       <svg width="72" height="58" viewBox="0 0 72 58" fill="none" aria-hidden="true">
           <rect x="4" y="13" width="35" height="37" rx="7" fill="var(--library-upload-rear)" transform="rotate(-14 4 13)"/>
           <rect x="36" y="4" width="35" height="39" rx="7" fill="var(--library-upload-front)" transform="rotate(14 36 4)"/>

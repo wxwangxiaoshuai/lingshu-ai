@@ -5,11 +5,9 @@ import {
   LightTable,
   Modal,
   SelectInput,
-  StatusBadge,
   Surface,
   Text,
   TextInput,
-  linkClassName,
   toast,
 } from '@lingshu/ui';
 import {
@@ -18,12 +16,11 @@ import {
   type GeoKeywordCategory,
   type GeoKeywordItemDto as Term,
   type GeoOverviewDto,
-  type GeoProbeEngine,
   type GeoProbeEvidenceDto,
 } from '@lingshu/shared';
-import { previewUploadedFile } from '../../api/file-api';
 import { geoApi } from '../../api/geo-api';
 import { GeoDiagnoseButton } from './GeoDiagnoseButton';
+import { GeoProofModal } from './GeoProofModal';
 
 type Props = {
   items: Term[];
@@ -50,7 +47,6 @@ export function GeoSearch({ items, report: r, storeId, edit, desktop, reload, co
   const [word, write] = useState('');
   const [names, change] = useState('');
   const [category, choose] = useState('GENERAL');
-  const [shot, image] = useState('');
   const [busy, wait] = useState(false);
   const [proof, show] = useState<GeoProbeEvidenceDto>();
   const [archive, toggle] = useState(false);
@@ -230,35 +226,7 @@ export function GeoSearch({ items, report: r, storeId, edit, desktop, reload, co
           )}
         </div>
       </Modal>
-      <Modal open={!!proof} onOpenChange={() => { show(undefined); image(''); }} title="搜店存证">
-        {proof ? (
-          <div className="flex flex-col gap-3">
-            <Text>{engines[proof.engine as GeoProbeEngine]} · {new Date(proof.updatedAt).toLocaleString()}</Text>
-            <StatusBadge tone={proof.brandMentioned ? 'green' : 'orange'}>
-              {proof.status !== 'SUCCEEDED' ? '尚未取得有效结果' : proof.brandMentioned ? '已提及' : '未提及'}
-            </StatusBadge>
-            <Text>{proof.answerSummary}</Text>
-            {proof.screenshotCosKey?.startsWith('file:') ? (
-              <Button
-                variant="text"
-                onClick={() =>
-                  void previewUploadedFile(proof.screenshotCosKey!.slice(5)).then(image).catch(() => toast.error('无法读取存证图片'))
-                }
-              >
-                查看截图
-              </Button>
-            ) : null}
-            {shot ? <img src={shot} alt="原始搜店截图" width={640} height={360} /> : null}
-            <Text tone="muted">引用来源　{proof.citedDomains.join('、') || '暂无'}</Text>
-            <Text>提及竞品　{proof.competitorsMentioned?.join('、') || '暂无'}</Text>
-            {proof.citedUrlsJson?.filter((l) => /^https?:\/\//i.test(l.url)).map((l, i) => (
-              <a className={linkClassName()} href={l.url} key={i} rel="noreferrer" target="_blank">
-                {l.title || l.domain} ↗
-              </a>
-            ))}
-          </div>
-        ) : null}
-      </Modal>
+      <GeoProofModal proof={proof} onClose={() => show(undefined)} />
     </Surface>
   );
 }

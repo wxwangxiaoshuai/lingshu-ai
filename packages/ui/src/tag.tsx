@@ -4,7 +4,7 @@ import { Tooltip } from './overlays.js';
 import { cn } from './utils/cn.js';
 
 /** 多彩语义标签：7 色 + 灰；文字一律用加深后的 `-fg`，浅底用 `-bg`，保证 ≥ 4.5:1 */
-export const tagVariants = cva('inline-flex items-center gap-1.5 rounded-sm font-medium leading-tight whitespace-nowrap', {
+export const tagVariants = cva('inline-flex w-fit max-w-full items-center gap-1.5 rounded-sm font-medium leading-tight whitespace-nowrap', {
   variants: {
     tone: {
       blue: 'bg-hue-blue-bg text-hue-blue-fg',
