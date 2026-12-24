@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, DocumentPreview, FileUploader, FormField, LocalFilePicker, Progress, RadioGroup, TimePicker,
+  AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, DocumentPreview, FileUploader, FormField, LocalFilePicker, Progress, ProgressRing, RadioGroup, TimePicker,
   SegmentedControl, SegmentedMeter, Skeleton, Switch, Tag, TextInput, TextMark, Textarea, type DateRangeValue, type UploadedFile,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
@@ -100,6 +100,8 @@ export function ControlSection() {
         <AppIcon hue="orange" size="lg">枢</AppIcon>
         <Progress aria-label="进度 60%" value={60} className="w-40" />
         <Progress aria-label="不确定进度" className="w-40" />
+        <ProgressRing aria-label="提及率 67%" value={67} />
+        <ProgressRing aria-label="尚无提及率" />
         <SegmentedMeter
           aria-label="分段容量示例"
           budget={1500}

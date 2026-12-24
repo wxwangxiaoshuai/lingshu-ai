@@ -228,9 +228,10 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
     requiredPermissions: ['lead.view'],
     minPlanCode: 'TRIAL',
     usageGuide:
-      '1. 新客首诊调用 geo_cold_start_diagnose（TRIAL 免费 1 次并一体生成预览页）；\n' +
-      '2. 查询战报与词级 ROI 调用 geo_overview_query / geo_roi_funnel_query；\n' +
-      '3. 起草名片页或合规寄生稿调用 geo_draft_anchor_page / geo_draft_syndicate_content（使用 geo_publish_anchor 或 geo_publish_content 提交版本审批，确认后执行）。',
+      '1. 新客首诊必须实际调用 geo_cold_start_diagnose（TRIAL 免费 1 次并一体生成预览页），缺城市时先向老板补全，禁止未调用工具就把步骤标失败；\n' +
+      '2. 查询战报与词级 ROI 调用 geo_overview_query / geo_roi_funnel_query；探测调用 geo_trigger_probe；\n' +
+      '3. 起草名片页或合规寄生稿必须调用 geo_draft_anchor_page / geo_draft_syndicate_content（使用 geo_publish_anchor 或 geo_publish_content 提交版本审批，确认后执行）；\n' +
+      '4. 历史探测失败记录不能当作本次云端故障；只有对应 GEO 工具返回真实错误时，才能用 plan_step_update 把步骤标为 failed。',
     tools: [
       coldStartTool as ToolSpec,
       overviewTool,

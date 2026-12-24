@@ -90,7 +90,32 @@ export interface BatchGenerateVariantsInput {
   readonly softAttributionCode?: string;
   readonly competitorCitationContext?: GeoCompetitorCitationContext;
   readonly idempotencyKey: string;
+  readonly onProgress?: (event: GeoSyndicateGenerateProgress) => void;
 }
+
+export type GeoSyndicateGenerateProgress =
+  | { readonly type: 'started'; readonly total: number }
+  | {
+      readonly type: 'channel_started';
+      readonly keywordId: GeoKeywordId;
+      readonly channel: GeoSyndicateChannel;
+      readonly index: number;
+      readonly total: number;
+    }
+  | {
+      readonly type: 'delta';
+      readonly keywordId: GeoKeywordId;
+      readonly channel: GeoSyndicateChannel;
+      readonly title?: string;
+      readonly bodyMarkdown?: string;
+    }
+  | { readonly type: 'item'; readonly item: GeoSyndicateContentRow }
+  | {
+      readonly type: 'failed';
+      readonly keywordId: GeoKeywordId;
+      readonly channel: GeoSyndicateChannel;
+      readonly reason: string;
+    };
 
 export interface BatchDispatchItemInput {
   readonly contentId: GeoSyndicateContentId;
@@ -337,14 +362,19 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
       const { effectiveWeightTier } = await resolveTenantWeightTier(ctx.tenantId, industry, subIndustry);
 
       if (pendingPairs.length === 0) {
-        return {
+        const replay = {
           batchGroupId,
           effectiveWeightTier,
           totalChargedPoints: 0,
           items: existingRows,
           failedChannels: [] as Array<{ keywordId: GeoKeywordId; channel: GeoSyndicateChannel; reason: string }>,
         };
+        input.onProgress?.({ type: 'started', total: 0 });
+        for (const item of existingRows) input.onProgress?.({ type: 'item', item });
+        return replay;
       }
+
+      input.onProgress?.({ type: 'started', total: pendingPairs.length });
 
       // 最前置动态余额预检（含账户冻结与 1.3x L3 修复冗余）或 TRIAL 占位
       const makeRequest = ({ kw, channel }: typeof pendingPairs[number]) => {
@@ -395,7 +425,26 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
 
       const settled = await runWithConcurrency(pendingPairs, REWRITE_CONCURRENCY, async ({ kw, channel }) => {
         const allowSoftCode = !ANTI_DIVERSION_GEO_CHANNELS.has(channel);
-        const variant = await rewriter.rewriteForChannel(ctx, makeRequest({ kw, channel }));
+        const pairIndex = pendingPairs.findIndex((pair) => pair.kw.id === kw.id && pair.channel === channel) + 1;
+        input.onProgress?.({
+          type: 'channel_started',
+          keywordId: kw.id as GeoKeywordId,
+          channel,
+          index: pairIndex,
+          total: pendingPairs.length,
+        });
+        try {
+        const variant = await rewriter.rewriteForChannel(ctx, {
+          ...makeRequest({ kw, channel }),
+          onProgress: (partial) =>
+            input.onProgress?.({
+              type: 'delta',
+              keywordId: kw.id as GeoKeywordId,
+              channel,
+              title: partial.title,
+              bodyMarkdown: partial.bodyMarkdown,
+            }),
+        });
 
         // 先跑 980 行业 + 反导流合规校验，违规稿件绝不渲染上传 COS（INV-02 / TC-04）
         // 页脚含品牌兜底，必须检查真正交给渲染器的完整文案。
@@ -456,7 +505,17 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
             idempotencyKey: `${input.idempotencyKey}:${kw.id}:${channel}`,
           }),
         );
+        input.onProgress?.({ type: 'item', item: created });
         return { row: created, chargedPoints: variant.chargedPoints, complianceReasons: compliance.reasons };
+        } catch (err) {
+          input.onProgress?.({
+            type: 'failed',
+            keywordId: kw.id as GeoKeywordId,
+            channel,
+            reason: err instanceof Error ? err.message : '模型改写失败',
+          });
+          throw err;
+        }
       });
 
       if (trialReserved && settled.every((r) => r.status === 'rejected')) {

@@ -26,6 +26,7 @@ import {
   complianceEvolutionRepository,
   complianceRepository,
   desktopRepository,
+  geoRepository,
   storeRepository,
   tenantRepository,
   withTenantTransaction,
@@ -562,22 +563,29 @@ export function createGeoBusinessProfileReader(db: LingShuDb): GeoBusinessProfil
   return {
     async readStoreProfile(tenantId: TenantId, storeId?: StoreId | null) {
       return withTenantTransaction(db, tenantId, async (tx) => {
-        const [tenant, stores] = await Promise.all([
+        const [tenant, stores, pages] = await Promise.all([
           tenantRepository.findById(tx, tenantId),
           storeRepository.listByTenant(tx, tenantId),
+          geoRepository.listAnchorPages(tx, tenantId),
         ]);
         const targetStore = storeId
           ? stores.find((s) => s.id === storeId && !s.deletedAt)
           : stores.find((s) => !s.deletedAt);
         if (!tenant && !targetStore) return null;
         const industry = (tenant?.industry ?? 'general') as TenantIndustry;
+        const page = pages.find((item) => item.storeId === (targetStore?.id ?? null)) ?? pages[0];
+        const snap = page?.draftSnapshotJson ?? page?.publishedSnapshotJson ?? {};
+        const phone = typeof snap.contactPhone === 'string' ? snap.contactPhone : undefined;
+        const hours = typeof snap.businessHours === 'string' ? snap.businessHours : undefined;
         return {
           storeId: (targetStore?.id as StoreId | undefined) ?? null,
           brandName: tenant?.name ?? targetStore?.name ?? undefined,
           storeName: targetStore?.name ?? tenant?.name ?? undefined,
           mainBusiness: TENANT_INDUSTRY_LABELS[industry] ?? industry,
           city: targetStore?.city || undefined,
-          address: targetStore?.address || undefined,
+          address: targetStore?.address || (typeof snap.address === 'string' ? snap.address : undefined),
+          contactPhone: phone,
+          businessHours: hours,
           industryCode: industry,
           subIndustryCode: (tenant?.subIndustry as TenantSubIndustry | null | undefined) ?? null,
         };

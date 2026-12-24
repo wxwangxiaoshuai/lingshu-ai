@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MODEL_BILLING_MODE_LABELS, type ModelBillingMode } from '@lingshu/shared/model-runtime';
+import {
+  MODEL_BILLING_MODE_LABELS,
+  type ModelBillingMode,
+  type ModelInvocationStatus,
+} from '@lingshu/shared/model-runtime';
 import { microsToYuanString } from '@lingshu/shared/money';
 import {
   Button,
@@ -53,6 +57,18 @@ const TRAFFIC_LANE_OPTIONS = [
   { value: 'jev_fallback', label: '语义分流降级' },
 ];
 
+const STATUS_FILTER_OPTIONS = [
+  { value: '__all__', label: '全部状态' },
+  { value: 'SUCCEEDED', label: '成功' },
+  { value: 'FAILED', label: '失败' },
+  { value: 'ABORTED', label: '已中止' },
+];
+
+function formatTtftLatency(ttftMs: number | null, totalLatencyMs: number): string {
+  const ttft = ttftMs !== null ? String(ttftMs) : '—';
+  return `${ttft} / ${totalLatencyMs} ms`;
+}
+
 function formatModelDisplayName(modelKey: string): string {
   return modelKey.split('.').slice(2).join('.') || modelKey;
 }
@@ -60,6 +76,7 @@ function formatModelDisplayName(modelKey: string): string {
 export interface InvocationsTabProps {
   readonly initialProfileKey?: string;
   readonly initialTrafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+  readonly initialStatus?: ModelInvocationStatus;
   readonly focusSeq?: number;
   readonly onJumpToAsyncJobs?: (opts?: { activeOnly?: boolean; jobId?: string }) => void;
 }
@@ -68,6 +85,7 @@ export interface InvocationsTabProps {
 export function InvocationsTab({
   initialProfileKey,
   initialTrafficLane,
+  initialStatus,
   focusSeq = 0,
   onJumpToAsyncJobs,
 }: InvocationsTabProps) {
@@ -79,6 +97,9 @@ export function InvocationsTab({
   const [trafficLaneFilter, setTrafficLaneFilter] = useState<
     'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback'
   >(initialTrafficLane ?? 'all');
+  const [statusFilter, setStatusFilter] = useState<'__all__' | ModelInvocationStatus>(
+    initialStatus ?? '__all__',
+  );
   const [keywordFilter, setKeywordFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -94,8 +115,9 @@ export function InvocationsTab({
     if (focusSeq <= 0) return;
     setProfileKeyFilter(initialProfileKey ?? '');
     setTrafficLaneFilter(initialTrafficLane ?? 'all');
+    setStatusFilter(initialStatus ?? '__all__');
     setPage(1);
-  }, [focusSeq, initialProfileKey, initialTrafficLane]);
+  }, [focusSeq, initialProfileKey, initialTrafficLane, initialStatus]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -110,6 +132,7 @@ export function InvocationsTab({
         capabilityFamily: capabilityFilter === '__all__' ? undefined : capabilityFilter,
         billingMode: billingModeFilter === '__all__' ? undefined : billingModeFilter,
         trafficLane: trafficLaneFilter === 'all' ? undefined : trafficLaneFilter,
+        status: statusFilter === '__all__' ? undefined : statusFilter,
         keyword: keywordFilter.trim() || undefined,
       });
       setLogs(lRes.items);
@@ -127,6 +150,7 @@ export function InvocationsTab({
     capabilityFilter,
     billingModeFilter,
     trafficLaneFilter,
+    statusFilter,
     page,
     pageSize,
     keywordFilter,
@@ -242,8 +266,7 @@ export function InvocationsTab({
       numeric: true,
       cell: (r) => (
         <Text size="label" mono>
-          {r.ttftMs !== null && r.ttftMs > 0 ? `${r.ttftMs} / ` : ''}
-          {r.totalLatencyMs} ms
+          {formatTtftLatency(r.ttftMs, r.totalLatencyMs)}
         </Text>
       ),
     },
@@ -303,6 +326,17 @@ export function InvocationsTab({
               { value: 'merchant', label: '商家计费' },
               { value: 'platform', label: '平台内部' },
             ]}
+          />
+        </div>
+        <div className="w-32">
+          <SelectInput
+            aria-label="按调用状态筛选"
+            value={statusFilter}
+            onValueChange={(v) => {
+              setStatusFilter(v as '__all__' | ModelInvocationStatus);
+              setPage(1);
+            }}
+            options={STATUS_FILTER_OPTIONS}
           />
         </div>
         <div className="w-36">

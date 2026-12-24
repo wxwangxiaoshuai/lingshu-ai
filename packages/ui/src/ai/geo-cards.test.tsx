@@ -152,7 +152,7 @@ describe('GEO A2UI 业务卡片组件与键盘交互测试 (AC-09)', () => {
     // 1. 严禁暴露裸内部 ID 与「软归因」黑话，无决策权不得显示「行内微调」
     expect(screen.queryByText(/gsyn_secret_id_123/)).toBeNull();
     expect(screen.queryByText(/软归因/)).toBeNull();
-    expect(screen.getByText(/已绑定福利口令：种牙礼/)).toBeTruthy();
+    expect(screen.getByText(/已绑定咨询暗号：种牙礼/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '行内微调' })).toBeNull();
 
     // 2. 有决策权时可展开带可见 label 的微调表单

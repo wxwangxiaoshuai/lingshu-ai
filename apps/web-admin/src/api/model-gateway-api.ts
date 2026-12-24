@@ -206,6 +206,7 @@ export interface AdminRoutingProfileDto {
 export interface AdminOverviewMetricsDto {
   readonly kpis: {
     readonly totalCalls: number;
+    readonly failedCalls: number;
     readonly successRateBps: number;
     readonly p95LatencyMs: number;
     readonly totalCostCnyMicros: number;

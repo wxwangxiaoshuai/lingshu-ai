@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>企微智能沉默唤醒、合规朋友圈养熟与私域反哺闭环 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">原则与架构</a>
+        <a href="#schema">数据结构</a>
+        <a href="#flows">核心流程</a>
+        <a href="#modules">模块与接口</a>
+        <a href="#code">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">企微智能沉默唤醒、合规朋友圈养熟与私域反哺闭环</h1>
+          <p class="hero-lead">复用企微官方接入与多租户安全底座，以最小增量打通「存量老客 0 积分批量同步 → 智能沉默唤醒与合规朋友圈养熟 → 20s 冷查记忆欢迎语 → 盲区与流失抗拒点一键反哺公域」双向增长飞轮（已完整吸收 L4 首轮评审 P0/P1 修订，P0-01 采用方案 A 绝对 0 透支）。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" height="auto" role="img" aria-label="企微私域养熟与反哺飞轮架构示意">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0,1 L9,5 L0,9 z" fill="var(--doc-brand, #0073EB)" />
+                </marker>
+              </defs>
+              <rect x="16" y="24" width="136" height="72" rx="10" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" />
+              <text x="84" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #1F2329)">存量老客同步</text>
+              <text x="84" y="74" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">5000上限 · 逐页批量入池</text>
+
+              <rect x="184" y="24" width="144" height="72" rx="10" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" />
+              <text x="256" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #1F2329)">智能沉默唤醒</text>
+              <text x="256" y="74" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">东八区频控 · ≤5互斥组</text>
+
+              <rect x="360" y="24" width="136" height="72" rx="10" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" />
+              <text x="428" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #1F2329)">合规朋友圈养熟</text>
+              <text x="428" y="74" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">实际下发日限3条 · 932实拍</text>
+
+              <rect x="520" y="24" width="104" height="72" rx="10" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6" />
+              <text x="572" y="54" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #1F2329)">盲区反哺</text>
+              <text x="572" y="74" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">976/934/931</text>
+
+              <line x1="152" y1="60" x2="180" y2="60" stroke="var(--doc-brand, #0073EB)" stroke-width="1.5" marker-end="url(#arr)" />
+              <line x1="328" y1="60" x2="356" y2="60" stroke="var(--doc-brand, #0073EB)" stroke-width="1.5" marker-end="url(#arr)" />
+              <line x1="496" y1="60" x2="516" y2="60" stroke="var(--doc-brand, #0073EB)" stroke-width="1.5" marker-end="url(#arr)" />
+
+              <rect x="16" y="136" width="608" height="84" rx="10" fill="none" stroke="var(--doc-border, #D0D5DD)" stroke-width="1.4" stroke-dasharray="5 4" />
+              <text x="320" y="160" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #1F2329)">六大 L4 不可破坏防线（底座硬隔离）</text>
+              <text x="172" y="182" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">方案 A 绝对 0 透支 · 余额≥0且ACTIVE</text>
+              <text x="468" y="182" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">解绑优先短事务 · 24h回执暂存箱补偿</text>
+              <text x="172" y="204" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">20s窗 800ms冷查unionid · 250ms getdel</text>
+              <text x="468" y="204" text-anchor="middle" font-size="11" fill="var(--doc-muted, #646A73)">全表FORCE RLS · 5类A2UI · 零Drawer</text>
+
+              <path d="M572,96 C572,122 84,122 84,100" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr)" />
+            </svg>
+          </div>
+          <figcaption>企微私域养熟与公私域反哺双向飞轮及六大 L4 安全防线</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>本方案遵循 MVP 复用与强隔离原则，不另建平行客户主表、不自建审批或定时调度引擎，全部复用企微官方底座、多租户 RLS、980 合规闸门、932 素材库（经专属分发端口 <code>resolveAssetsForWecomDispatch</code> 绕开硬拒 <code>assets</code> 的 <code>file-query.port.ts</code>）与 946 主动巡检框架。</p>
+          <ul>
+            <li><strong>资金边界绝对 0 透支（方案 A）</strong>：`-50` 应急透支仅限客服实时回复；928 全量 AI 生成前只读预检 <code>status === 'ACTIVE'</code> 且余额 ≥ 动态预冻基线；扩展 <code>commitHold</code> 在 <code>capOverdraftAtLimit &amp;&amp; !hold.allowOverdraft</code> 时由平台吸收极端尾差（<code>finalOverdraftDelta = 0</code>），严守第三会计恒等式。</li>
+            <li><strong>解绑最高优先与回执补偿闭环</strong>：解绑/撤权直接走短 PG 事务置 <code>DISCONNECTED</code> 并停同步/946，绝不等待长任务锁；审批短锁仅占配额置 <code>DISPATCHING</code>，外调移出长锁并在每批前做轻量 PG 只读状态复核；外部受理后写库失败落 <code>RedisKeys.externalOperationReceipt</code>（TTL 24h）由轮询幂等回补，超 5 分钟真无回执转 <code>UNKNOWN</code> 登记 952 核查，绝不重发或误退配额。</li>
+            <li><strong>20 秒欢迎语窗首加命中与落库一致</strong>：本地未命中 <code>unionid</code> 且套餐允许、剩余窗口 &gt; 5s 时，在 <code>800ms</code> 硬超时内冷查一次 <code>getExternalContactDetail</code>，再 <code>withRedisTimeout(getdel, 250, op)</code> 原子消费；持久化实发正文供 <code>executeIngestJob</code> 一致落库。</li>
+            <li><strong>契约 SSOT 与 MVP 减法</strong>：<code>PLAN_QUOTA_EXCEEDED</code> / <code>WECOM_PLAN_REQUIRED</code> 登记至 <code>PORTAL_FORBIDDEN_KEEP_CODES</code> 避免 403 跳 <code>/forbidden</code>；后端对 <code>TRIAL</code> 统一返回 <code>WECOM_PLAN_REQUIRED</code>，前端保留纯静态沙箱；工作台 3 个 <code>INSPECT_NAV</code> Modal 直接复用 <code>/scrm</code> 同款弹窗组件。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模块职责、跨域端口边界与运行进程拓扑</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 企微养熟与反哺整体架构
+  subgraph Client["前端与对话入口"]
+    SCRM["/scrm 四 Tab 轻工作台 + Modal"]
+    WB["/workbench 3张新A2UI卡 + 复用/scrm Modal"]
+    CRM["/crm 线索详情时间轴(只读+深链)"]
+  end
+  subgraph Runtime["控制面与执行进程"]
+    API["apps/api /api/v1/merchant/scrm/*"]
+    AGW["apps/agent-worker sys_wecom 7工具"]
+    JBW["apps/job-worker 欢迎语/同步/回采补偿"]
+  end
+  subgraph Core["core-domains/wecom 增量服务"]
+    SYNC["WecomContactSyncService 逐页自续投"]
+    WAKE["WecomWakeupService 频控/分桶/短锁派发"]
+    MOM["WecomMomentsService 实际日限3条/媒体复核"]
+    MEM["WecomWelcomeMemoryService 800ms冷查兜底"]
+    FBK["WecomFeedbackService 脱敏聚类/幂等反哺"]
+  end
+  subgraph Ports["上下游公开端口与基础设施"]
+    GW["WecomGatewayPort (+8官方合规API)"]
+    BILL["billing + credit (方案A绝对0透支)"]
+    ASSET["932 resolveAssetsForWecomDispatch + COS"]
+    CROSS["944批量入池与活动 / 976 Port / 934 / 931 / 946 / 952"]
+  end
+  SCRM --&gt; API
+  CRM --&gt; API
+  WB --&gt; AGW
+  API --&gt; Core
+  AGW --&gt; Core
+  JBW --&gt; Core
+  Core --&gt; GW
+  Core --&gt; BILL
+  Core --&gt; ASSET
+  Core --&gt; CROSS</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="schema">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与多租户约束</h2>
+          <p>在复用企微现有 10 张表的基础上，对 <code>wecom_connections</code>（+3 列）、<code>wecom_contact_identities</code>（+3 列，重加好友/同步自动重置 <code>is_deleted_by_customer = false</code>）、<code>wecom_sessions</code>（+<code>contact_way_pushed_at</code>）做向后兼容增量扩展，并新增 6 张核心业务表。全表强制显式 <code>tenant_id</code>、零物理外键、中文 <code>COMMENT</code>、启用 <code>ENABLE + FORCE ROW LEVEL SECURITY</code>；所有日期键与月份键统一按东八区 <code>Asia/Shanghai</code> 计算。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增 6 张核心表逻辑关系与高风险索引约束（无物理外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: 企微养熟与反哺核心数据模型
+  wecom_connections ||--o{ wecom_contact_sync_runs : "connection_id (逻辑外键)"
+  wecom_connections ||--o{ wecom_wakeup_campaigns : "connection_id"
+  wecom_connections ||--o{ wecom_moments_tasks : "connection_id"
+  wecom_wakeup_campaigns ||--o{ wecom_wakeup_dispatches : "campaign_id"
+  wecom_wakeup_dispatches ||--o{ wecom_wakeup_recipients : "dispatch_id"
+
+  wecom_contact_sync_runs {
+    text id PK "wcsync_ 同步批次ID"
+    text tenant_id "租户ID (RLS)"
+    text connection_id "企微连接ID"
+    text status "RUNNING|PAUSED_RATE_LIMIT|COMPLETED|CAP_REACHED|FAILED|CANCELLED"
+    int cursor_member_idx "成员批次游标"
+    text cursor_next_page "企微分页游标"
+    int synced_count "新增入池数(上限5000)"
+    int retry_count "故障重试次数"
+  }
+
+  wecom_wakeup_campaigns {
+    text id PK "wwcamp_ 唤醒批次ID"
+    text tenant_id "租户ID (RLS)"
+    text status "DRAFT|PENDING_APPROVAL|DISPATCHING|SENT|PARTIAL_FAILED|FAILED|UNKNOWN|CANCELLED"
+    jsonb groups_json "仅存≤5组摘要(不含全量客户)"
+    boolean quota_consumed "当月配额占扣标志"
+    text quota_month_key "东八区YYYY-MM"
+    text idempotency_key UK "租户内幂等键"
+  }
+
+  wecom_wakeup_dispatches {
+    text id PK "wwdisp_ 员工子任务ID"
+    text tenant_id "租户ID (RLS)"
+    text campaign_id "批次ID"
+    text wecom_userid "执行员工ID"
+    text claim_id "确定性回执暂存箱键"
+    text wecom_msgid "企微官方群发ID"
+    text dispatch_status "PENDING|DISPATCHED|CONFIRMED|PARTIAL_REJECTED|FAILED|UNKNOWN|STAFF_RESIGNED"
+    timestamptz last_synced_at "回采游标推进时间"
+  }
+
+  wecom_wakeup_recipients {
+    text id PK "wwrcpt_ 逐客明细ID"
+    text tenant_id "租户ID (RLS)"
+    text campaign_id UK "与external_userid构成单客互斥唯一锁"
+    text external_userid UK "企微外部联系人ID"
+    text sent_month_key "东八区YYYY-MM"
+    text sent_date_key "东八区YYYY-MM-DD"
+    text receipt_status "QUEUED|DELIVERED|REJECTED_*|FAILED"
+    timestamptz touched_at "部分频控索引排序键(覆跨月3天冷却)"
+  }
+
+  wecom_moments_tasks {
+    text id PK "wmom_ 朋友圈任务ID"
+    text tenant_id "租户ID (RLS)"
+    text scheduled_date "草稿排期日YYYY-MM-DD"
+    text dispatched_date_key "东八区实际下发日(日限3条校验口径)"
+    jsonb asset_ids_json "仅存0~9个932 AssetId"
+    text claim_id "确定性回执暂存箱键"
+    text wecom_job_id "企微官方任务ID"
+    text status "统一任务状态机含UNKNOWN"
+  }
+
+  wecom_feedback_insights {
+    text id PK "wfbk_ 洞察ID"
+    text tenant_id "租户ID (RLS)"
+    text kind "UNANSWERED_BLIND_SPOT|LOST_OBJECTION"
+    text cluster_fingerprint UK "聚类指纹防重"
+    int hit_count "命中频次"
+    text status "PENDING|FEEDBACK_APPLIED|IGNORED"
+    jsonb applied_targets_json "按目标幂等记录产物引用"
+  }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flows">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心状态机与异常恢复流程</h2>
+          <p>覆盖高风险外发状态机（含 24h 暂存箱补偿与 <code>UNKNOWN</code> 态 952 兜底）、20 秒欢迎语硬窗 800ms 冷查与实发一致落库。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>沉默唤醒与朋友圈统一状态机（含短锁占配额、全败退配额与暂存箱恢复）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+  accTitle: 唤醒与朋友圈状态机及异常恢复
+  DRAFT["DRAFT 起草"] --&gt; PA["PENDING_APPROVAL L2待审"]
+  PA --&gt;|"驳回/取消(不扣配额)"| CAN["CANCELLED"]
+  PA --&gt;|"短锁:复核连接/配额/二次频控/实际日限3条"| DISP["DISPATCHING 写入claim_id"]
+  DISP --&gt;|"外调全部成功"| SENT["SENT 回采/72h归因/轻催"]
+  DISP --&gt;|"部分成功(失败项recipients置FAILED)"| PF["PARTIAL_FAILED 保留配额"]
+  DISP --&gt;|"整批全败(退quotaConsumed=false)"| FAIL["FAILED"]
+  DISP --&gt;|"写库异常→写24h暂存箱"| OUTBOX["Redis externalOperationReceipt"]
+  OUTBOX --&gt;|"轮询&gt;2m命中回补"| SENT
+  DISP --&gt;|"轮询&gt;5m无暂存回执"| UNK["UNKNOWN 登记952核查(绝不重发)"]</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>20 秒欢迎语硬窗冷查 unionid、原子 getdel 与落库一致时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: AI动态记忆欢迎语20秒窗降级与一致落库
+  participant KF as 930 微信客服
+  participant Q as async_workload
+  participant MEM as WelcomeMemoryService
+  participant RDS as Redis (TTL 72h)
+  participant WLC as executeWelcomeJob (20s窗)
+  participant GW as WecomGateway (800ms冷查)
+  participant ING as executeIngestJob
+
+  KF-&gt;&gt;Q: 推活码(contact_way_pushed_at) &amp; A/B意向 -&gt; 幂等入队
+  Q-&gt;&gt;MEM: 余额&gt;=0且ACTIVE预检(方案A绝对0透支)
+  MEM-&gt;&gt;RDS: 合规通过后写入 ls:{tid}:wecom:welcome-memory:{unionid}
+  WLC-&gt;&gt;WLC: 查本地 wecomIdentityRepository 获取 unionid
+  alt 本地未命中 &amp; 套餐允许 &amp; 剩余窗口 &gt; 5s
+    WLC-&gt;&gt;GW: getExternalContactDetail (800ms AbortSignal)
+  end
+  alt 拿到 unionid
+    WLC-&gt;&gt;RDS: withRedisTimeout(GETDEL, 250ms, op)
+  end
+  alt 命中且合规
+    WLC-&gt;&gt;WLC: 发记忆版欢迎语并持久化 sentWelcomeText
+  else 未命中 / 超时 / 秒加未就绪
+    WLC-&gt;&gt;WLC: 零等待降级发冻结0积分模板并持久化 sentWelcomeText
+  end
+  ING-&gt;&gt;ING: 读取同批次 sentWelcomeText 一致落库 wecom_messages</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块边界、权限与宿主接线</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>能力域</th>
+                  <th>核心端口 / 路由 / 工具</th>
+                  <th>权限与安全约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>存量同步（0 积分）</td>
+                  <td><code>POST /api/v1/merchant/scrm/contacts/sync</code>；<code>LeadIngestPort.ingestLeadsBatch</code></td>
+                  <td><code>connector.manage</code>；单次 Job 仅 1~2 页（≤ 200 人）自续投；乐观条件更新防覆写 <code>CANCELLED</code>；维护轮询恢复超 5m 僵尸 <code>RUNNING</code></td>
+                </tr>
+                <tr>
+                  <td>沉默唤醒与回执轻催</td>
+                  <td><code>/scrm/wakeup/campaigns/*</code>；<code>LeadNurtureQueryPort.appendNurtureActivitiesBatch</code></td>
+                  <td>起草 <code>content.generate</code> + 余额≥0/<code>ACTIVE</code>；审批 <code>content.publish</code>（仅老板/店长）；东八区部分索引覆盖跨月 3 天冷却；失败项同事务置明细 <code>FAILED</code></td>
+                </tr>
+                <tr>
+                  <td>合规朋友圈养熟</td>
+                  <td><code>/scrm/moments/tasks/*</code>；<code>resolveAssetsForWecomDispatch</code></td>
+                  <td>按员工东八区实际下发日 <code>dispatched_date_key</code> 限 3 条（409 冲突名单）；草稿仅存 <code>AssetId</code>，下发实时复核 <code>PASS</code>；弹窗支持 <code>asset.manage</code> 本地上传直入 932</td>
+                </tr>
+                <tr>
+                  <td>盲区反哺与自动化</td>
+                  <td><code>/scrm/feedback/insights/*</code>；<code>PUT /scrm/nurture/automation</code>；<code>WecomKbFeedbackPort</code></td>
+                  <td>976 需 <code>kb.manage</code>（<code>sourceChannel: 'wecom_feedback'</code>）；934 无页抛 <code>GEO_ANCHOR_NOT_FOUND</code> 且保持 <code>PENDING</code>；自动化开关仅 <code>canManageTenantConfig</code>（老板或单店店长）</td>
+                </tr>
+                <tr>
+                  <td>总管家与工作台宿主</td>
+                  <td><code>sys_wecom</code> 7 个工具（含 <code>sys_wecom_nudge_unconfirmed_staff</code>）；3 张新 A2UI 卡</td>
+                  <td><code>WorkbenchPage.tsx</code> 3 个 <code>modalKind</code> 复用 <code>/scrm</code> 弹窗；<code>useWorkbenchController.ts</code> 4 个 <code>DIRECT_API</code> handler；同步确认复用 <code>system_op_confirm</code>；零 <code>Drawer</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/errors.ts                       # 新增5错误码，PLAN_QUOTA_EXCEEDED/WECOM_PLAN_REQUIRED入PORTAL_FORBIDDEN_KEEP_CODES
+! packages/shared/src/tenant.ts                       # RedisKeys 注册 wecomWelcomeMemory / wecomFeedbackRefreshCooldown
+! packages/shared/src/kb.ts, lead.ts, proactive-routine.ts # 增补 wecom_feedback、2类线索活动、3类SCHEDULED巡检
+! packages/shared/src/a2ui-catalog.ts, a2ui-actions.ts # 3张新卡 .strict() Props Schema + 4个DIRECT_API + 3个modalKind
+! packages/billing/src/domain/plans.ts, catalog-seed-data.ts # wecom 9项权益 + 4项MeterKey(复用asset.understand结构)
++ packages/db/src/schema/wecom-nurture.ts             # 6张新表 + 东八区部分频控索引 + 跨租户回采部分索引
++ packages/db/migrations/0060_wecom_nurture_and_feedback.sql # 建表/7增量列(含contact_way_pushed_at)/中文COMMENT/FORCE RLS
+! packages/core-domains/src/credit/credit-commit.service.ts  # P0-01方案A：!allowOverdraft &amp;&amp; capOverdraftAtLimit 平台吸收尾差
+! packages/core-domains/src/lead/lead-ingest.service.ts      # 新增 ingestLeadsBatch + appendNurtureActivitiesBatch
+! packages/core-domains/src/assets/distribution.ts           # 新增 resolveAssetsForWecomDispatch 绕开 file-query.port.ts
+! packages/core-domains/src/agent-ops/proactive-routine.service.ts # 新增系统级 pauseRoutinesByTypesForSystem
++ packages/core-domains/src/wecom/services/wecom-{credit-precheck,contact-sync,wakeup,moments,welcome-memory,feedback}.service.ts
+! packages/core-domains/src/wecom/services/wecom-{welcome,connection,session-host,tag-enrich}.service.ts
++ apps/api/src/modules/wecom/wecom-nurture.routes.ts  # 19个 /api/v1/merchant/scrm/* 路由
+! apps/job-worker/src/handlers/wecom.handlers.ts      # 平台只读枚举回采 + 24h暂存箱补偿 + 僵尸同步恢复 + 03:30错峰入队
+! apps/agent-worker/src/system-packs/sys-wecom.pack.ts # 7个总管家工具(含一键轻催)
+! packages/ui/src/ai/wecom-cards.tsx, apps/web-admin/src/gallery/registry.ts
+! apps/web-merchant/src/pages/WorkbenchPage.tsx, workbench/useWorkbenchController.ts, crm/LeadDetailModal.tsx
++ apps/web-merchant/src/pages/scrm/ScrmNurtureTab.tsx # 及8个子视图/Modal(复用FileUploader直入932)</code></pre>
+
+          <div data-tabs>
+            <div data-tab="方案 A 绝对 0 透支结算（拟议代码）">
+              <pre><code class="language-ts">// packages/core-domains/src/credit/credit-commit.service.ts（P0-01 方案 A）
+let finalOverdraftDelta = plan.overdraftDelta;
+let platformAbsorbedPoints = 0;
+if (input.capOverdraftAtLimit &amp;&amp; plan.overdraftDelta &gt; 0) {
+  const maxAdditionalOverdraft = hold.allowOverdraft
+    ? Math.max(0, hold.overdraftLimitPoints - locked.overdraftPoints)
+    : 0; // 禁透支预冻实耗略超预估时，平台吸收尾差，严禁写入 overdraft_points
+  if (plan.overdraftDelta &gt; maxAdditionalOverdraft) {
+    platformAbsorbedPoints = plan.overdraftDelta - maxAdditionalOverdraft;
+    finalOverdraftDelta = maxAdditionalOverdraft;
+  }
+}
+// 第三会计恒等式守恒：ledger.deltaPoints === -(bucketDeductedSum + finalOverdraftDelta)</code></pre>
+            </div>
+            <div data-tab="短锁占配额与撤权优先（拟议代码）">
+              <pre><code class="language-ts">// Step 1: 短连接锁仅包毫秒级状态与配额事务（不包外调，解绑可随时立即生效）
+const prepared = await deps.lock.withLock(
+  {
+    target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `wecom:conn-write:${preCamp.connectionId}` },
+    ttlMs: 15_000,
+    autoRenew: true,
+    maxDurationMs: 30_000,
+  },
+  async () =&gt; withTenantTransaction(deps.db, ctx.tenantId, async (tx) =&gt; {
+    const conn = await wecomConnectionRepository.lockActiveByTenant(tx, ctx.tenantId);
+    if (!conn || conn.status !== 'ACTIVE') {
+      throw new AppError({ code: 'WECOM_CONNECTION_INACTIVE', httpStatus: 409, message: '企业微信连接已失效' });
+    }
+    // 复核月度配额 + 二次过滤东八区日/月/跨月3天冷却 -&gt; 置 DISPATCHING + claimId
+    return wecomNurtureRepository.markWakeupDispatchingInTx(tx, ctx.tenantId, camp, monthKey, now, ctx.userId);
+  }),
+);
+// Step 2: 外调移出连接锁，每批前轻量 PG 只读复核连接/门店/员工有效态；写库失败落 24h 暂存箱</code></pre>
+            </div>
+            <div data-tab="20s 欢迎语冷查与降级（拟议代码）">
+              <pre><code class="language-ts">// packages/core-domains/src/wecom/services/wecom-welcome.service.ts（P0-02）
+const identity = await withTenantTransaction(deps.db, input.tenantId, (tx) =&gt;
+  wecomIdentityRepository.findByContactExternalUserId(tx, input.tenantId, input.contactExternalUserId),
+);
+let unionid = identity?.unionid ?? null;
+if (!unionid &amp;&amp; input.expiresAt.getTime() - Date.now() &gt; 5_000) {
+  const detail = await deps.gateway.getExternalContactDetail(
+    input.tenantId, input.connectionId, input.creds, input.contactExternalUserId,
+    { signal: AbortSignal.timeout(800) },
+  );
+  unionid = detail?.unionid ?? null;
+}
+if (!unionid) return { text: input.frozenTemplateText, source: 'TEMPLATE_FALLBACK' };
+const raw = await withRedisTimeout(
+  deps.redis.getdel(RedisKeys.wecomWelcomeMemory(input.tenantId, unionid)),
+  250,
+  'wecom.welcome_memory_getdel',
+);</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本次修订已逐项闭环 L4 首轮评审识别的全部 7 项 P0、8 项 P1 与 3 项 P2 建议：通过方案 A 扩展 <code>commitHold</code> 守住绝对 0 透支红线；以「解绑优先短事务 + 审批短锁占配额 + 外调每批查库 + 24h 暂存箱补偿」消除并发撤权与悬挂状态风险；以 800ms 冷查 <code>unionid</code> 与实发正文回写打通 20 秒动态欢迎语命中链；以逐页自续投 + 批量入池和 932 专属分发端口消除 N+1 风暴与媒体读取阻断，同时完成工作台宿主接线与前端 MVP 减法，已具备进入复评的条件。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

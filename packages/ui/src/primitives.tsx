@@ -43,6 +43,7 @@ const headingVariants = cva('font-semibold tracking-tight text-content', {
   variants: {
     size: {
       section: 'text-section',
+      'viral-section': 'text-viral-section',
       heading: 'text-heading',
       metric: 'text-metric',
       'display-sm': 'text-display-sm',

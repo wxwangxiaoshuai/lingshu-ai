@@ -10,7 +10,7 @@ export { RadioGroup, type RadioGroupProps, type RadioOption } from './radio-grou
 export { Switch, type SwitchProps } from './switch.js';
 export { SegmentedControl, type SegmentedControlProps, type SegmentedOption } from './segmented-control.js';
 export { Avatar, type AvatarProps } from './avatar.js';
-export { Progress, type ProgressProps } from './progress.js';
+export { Progress, ProgressRing, type ProgressProps, type ProgressRingProps } from './progress.js';
 export {
   SegmentedMeter,
   type SegmentedMeterProps,
@@ -47,7 +47,7 @@ export {
   type DropdownMenuItemProps,
 } from './dropdown-menu.js';
 export { BrandMark, BrandLogo, type BrandMarkProps, type BrandLogoProps } from './brand-logo.js';
-export { Modal, type ModalScroll, type ModalSize, type ModalViewport } from './dialog.js';
+export { Modal, type ModalAppearance, type ModalScroll, type ModalSize, type ModalViewport } from './dialog.js';
 export { ModalFormFooter, type ModalFormFooterProps } from './form-actions.js';
 export { Notification } from './notification.js';
 export {
@@ -546,13 +546,27 @@ export {
   ViralStoryboardCard,
   ViralGeneArt,
   ViralGeneCard,
+  ViralKpiStrip,
+  ViralReviewNote,
+  ViralButton,
+  ViralSelect,
+  ViralTabs,
   type ViralQuotaPillProps,
   type ViralRadarCardProps,
   type ViralFeedComposerProps,
+  type ViralFeedImage,
   type ViralPhoneStageProps,
+  type ViralPhoneSubtitleStyle,
   type ViralStoryboardCardProps,
   type ViralGeneArtProps,
   type ViralGeneCardProps,
+  type ViralKpiItem,
+  type ViralReviewNoteProps,
+  type ViralButtonProps,
+  type ViralButtonSize,
+  type ViralSelectProps,
+  type ViralTabItem,
+  type ViralTabsProps,
 } from './viral/viral-components.js';
 export {
   ViralDeconstructCard,

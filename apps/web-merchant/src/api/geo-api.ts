@@ -1,7 +1,8 @@
 import { merchantFetch } from '../api-client';
+import { consumeSyndicateGenerateStream } from './geo-generate-stream';
 
-import type {GeoOverviewDto, GeoKeywordItemDto, GeoAnchorPageItemDto, GeoSyndicateItemDto, GeoProbeEvidenceDto, GeoPoiAuditItemDto} from '@lingshu/shared';
-export type {GeoOverviewDto, GeoKeywordItemDto, GeoAnchorPageItemDto, GeoSyndicateItemDto, GeoProbeEvidenceDto, GeoPoiAuditItemDto} from '@lingshu/shared';
+import type {GeoOverviewDto, GeoKeywordItemDto, GeoAnchorPageItemDto, GeoSyndicateItemDto, GeoProbeEvidenceDto, GeoPoiAuditItemDto, GeoSyndicateChannelMetricsItemDto} from '@lingshu/shared';
+export type {GeoOverviewDto, GeoKeywordItemDto, GeoAnchorPageItemDto, GeoSyndicateItemDto, GeoProbeEvidenceDto, GeoPoiAuditItemDto, GeoSyndicateChannelMetricsItemDto} from '@lingshu/shared';
 function write<T=unknown>(path:string,body:unknown,method='POST'){
   return merchantFetch<{data:T}>('/api/v1/merchant/geo/'+path,{method,body:JSON.stringify(body)})
 }
@@ -59,9 +60,11 @@ export const geoApi = {
     write<{
       batchGroupId: string;
       items: readonly GeoSyndicateItemDto[];
-      failed: ReadonlyArray<{ keywordId: string; channel: string; errorCode: string; message: string }>;
+      failed?: ReadonlyArray<{ keywordId: string; channel: string; errorCode?: string; message?: string; reason?: string }>;
+      failedChannels?: ReadonlyArray<{ keywordId: string; channel: string; reason: string }>;
       trialRemaining?: number | null;
     }>('syndicate/batch-generate', body),
+  batchGenerateStream: consumeSyndicateGenerateStream,
   updateVariant: (
     contentId: string,
     body: {
@@ -96,12 +99,7 @@ export const geoApi = {
     write<{ content: GeoSyndicateItemDto }>(`syndicate/${contentId}/cancel-schedule`, {}),
   getChannelMetrics: () =>
     merchantFetch<{
-      data: ReadonlyArray<{
-        channel: string;
-        publishedCount: number;
-        aiCitedCount: number;
-        leadsCount: number;
-      }>;
+      data: ReadonlyArray<GeoSyndicateChannelMetricsItemDto>;
     }>('/api/v1/merchant/geo/syndicate/channel-metrics'),
   getIndustryPlaybooks: () =>
     merchantFetch<{

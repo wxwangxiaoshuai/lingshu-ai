@@ -32,6 +32,7 @@ import type { AuthGuards } from '../../plugins/auth-guard.js';
 import type { DesktopService } from '../desktop/desktop.service.js';
 import type { ViralModule } from './viral.module.js';
 import { enqueueViralRenderJob, shouldEnqueueRenderJob } from './viral-render-enqueue.js';
+import { toViralTaskListItems } from './viral-task-list.helpers.js';
 
 const resolveRouteScopedStoreId = (ctx: TenantContext, rawStore?: string): StoreId | null => {
   const parsed = rawStore ? StoreIdSchema.parse(rawStore) : null;
@@ -163,10 +164,16 @@ export function registerMerchantViralRoutes(app: FastifyInstance, deps: Merchant
     const ctx = req.tenantContext!;
     const rawStore = (req.query as Record<string, string | undefined>)?.storeId;
     const storeId = resolveRouteScopedStoreId(ctx, rawStore);
-    const tasks = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-      viralRepository.listTasks(tx, ctx.tenantId, storeId),
-    );
-    return ApiResult.ok({ items: tasks }, req.traceId);
+    const items = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const tasks = await viralRepository.listTasks(tx, ctx.tenantId, storeId);
+      const taskIds = tasks.map((task) => task.id as never);
+      const [drafts, publishItems] = await Promise.all([
+        viralRepository.listDraftsByTaskIds(tx, ctx.tenantId, taskIds),
+        viralRepository.listPublishItemsByTaskIds(tx, ctx.tenantId, taskIds),
+      ]);
+      return toViralTaskListItems(tasks, drafts, publishItems);
+    });
+    return ApiResult.ok({ items }, req.traceId);
   });
 
   app.get('/viral/tasks/:id', { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] }, async (req) => {

@@ -1,0 +1,40 @@
+/* 931 追爆中心：封面遮罩、9:16 预览舞台与字幕样式，色值全部走 Token */
+@utility viral-cover-shade {
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-viral-phone) 17%, transparent),
+    transparent 55%,
+    color-mix(in srgb, var(--color-viral-phone) 33%, transparent)
+  );
+}
+
+@utility viral-phone-stage {
+  background: var(--color-viral-phone);
+  color: var(--color-surface);
+}
+
+@utility viral-phone-fade {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-brand) 22%, transparent) 0%,
+    var(--color-viral-phone-fade) 100%
+  );
+}
+
+@utility viral-sub-stroke {
+  color: var(--color-surface);
+  text-shadow: 0 1px 3px color-mix(in srgb, var(--color-viral-phone) 90%, transparent);
+}
+
+@utility viral-sub-warm {
+  background: var(--color-viral-phone-fade);
+  color: var(--color-viral-warm-sub);
+}
+
+@utility viral-sub-capsule {
+  background: var(--color-surface);
+  color: var(--color-content);
+}
+
+@utility viral-phone-sub-slot {
+  margin-bottom: 18%;
+}

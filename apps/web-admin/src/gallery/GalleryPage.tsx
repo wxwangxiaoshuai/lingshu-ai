@@ -8,10 +8,11 @@ import { OverlaySection } from './sections/OverlaySection';
 import { FeedbackSection } from './sections/FeedbackSection';
 import { AiTeamSection } from './sections/AiTeamSection';
 import { ScreensSection } from './sections/ScreensSection';
+import { ViralSpecimen } from './sections/ViralSpecimen';
 
 const NAV = [
   ['tokens', '设计 Token'], ['brand', '品牌与原语'], ['controls', 'L1 控件'], ['data', '数据与导航'],
-  ['feedback', '提示与状态'], ['overlays', '浮层与反馈'], ['ai-team', '数字员工与对话'], ['screens', '三屏样张'],
+  ['feedback', '提示与状态'], ['overlays', '浮层与反馈'], ['ai-team', '数字员工与对话'], ['viral', '追爆中心'], ['screens', '三屏样张'],
 ] as const;
 
 /** 画廊入口：位于登录壳层之外，仅开发环境或 VITE_UI_GALLERY=on 时注册 */
@@ -37,6 +38,7 @@ export default function GalleryPage() {
           <FeedbackSection />
           <OverlaySection />
           <AiTeamSection />
+          <ViralSpecimen />
           <ScreensSection />
         </div>
       </Surface>

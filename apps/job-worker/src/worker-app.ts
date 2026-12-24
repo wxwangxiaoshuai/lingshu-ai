@@ -158,6 +158,7 @@ import {
 } from '@lingshu/shared';
 import type { JobWorkerEnv } from './config/env.js';
 import type { ReadyCheckResult } from './health-server.js';
+import { assertRequiredJobHandlers } from './job-handler-coverage.js';
 
 export interface BuildJobWorkerAppOptions {
   readonly env: JobWorkerEnv;
@@ -1590,37 +1591,41 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     }
   }
 
+  const workers = [
+    {
+      queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+      concurrency: env.JOB_MAINTENANCE_CONCURRENCY,
+      handlers: maintenanceHandlers,
+    },
+    {
+      queueName: JOB_QUEUES.ASYNC_WORKLOAD,
+      concurrency: 5,
+      handlers: asyncWorkloadHandlers,
+    },
+    {
+      queueName: JOB_QUEUES.VIRAL_MEDIA_RENDER,
+      concurrency: 2,
+      handlers: viralRenderHandlers,
+    },
+    {
+      queueName: JOB_QUEUES.WECOM_REALTIME,
+      concurrency: 10,
+      handlers: wecomRealtimeJobHandlers,
+    },
+    {
+      queueName: JOB_QUEUES.WECOM_WELCOME,
+      concurrency: 5,
+      handlers: wecomWelcomeJobHandlers,
+    },
+  ] as const;
+  // 调度计划会按 SSOT 全量注册；缺处理器时必须启动失败，避免周期任务持续写入「未注册任务处理器」
+  assertRequiredJobHandlers(workers);
+
   const workerHost = createBullMqWorkerHost({
     redisUrl: env.REDIS_URL,
     queueRegistry,
     logger,
-    workers: [
-      {
-        queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
-        concurrency: env.JOB_MAINTENANCE_CONCURRENCY,
-        handlers: maintenanceHandlers,
-      },
-      {
-        queueName: JOB_QUEUES.ASYNC_WORKLOAD,
-        concurrency: 5,
-        handlers: asyncWorkloadHandlers,
-      },
-      {
-        queueName: JOB_QUEUES.VIRAL_MEDIA_RENDER,
-        concurrency: 2,
-        handlers: viralRenderHandlers,
-      },
-      {
-        queueName: JOB_QUEUES.WECOM_REALTIME,
-        concurrency: 10,
-        handlers: wecomRealtimeJobHandlers,
-      },
-      {
-        queueName: JOB_QUEUES.WECOM_WELCOME,
-        concurrency: 5,
-        handlers: wecomWelcomeJobHandlers,
-      },
-    ],
+    workers: [...workers],
   });
 
   let shuttingDown = false;

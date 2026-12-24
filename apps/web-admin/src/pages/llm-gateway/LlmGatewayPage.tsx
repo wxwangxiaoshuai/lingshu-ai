@@ -52,6 +52,7 @@ export function LlmGatewayPage() {
   const [invocationsFocus, setInvocationsFocus] = useState<{
     profileKey?: string;
     trafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+    status?: 'FAILED' | 'SUCCEEDED' | 'ABORTED';
     seq: number;
   }>({ seq: 0 });
 
@@ -205,6 +206,7 @@ export function LlmGatewayPage() {
                     setInvocationsFocus((prev) => ({
                       profileKey: opts?.profileKey,
                       trafficLane: opts?.trafficLane ?? 'all',
+                      status: opts?.status,
                       seq: prev.seq + 1,
                     }));
                     setActiveTab('invocations');
@@ -270,6 +272,7 @@ export function LlmGatewayPage() {
                 <InvocationsTab
                   initialProfileKey={invocationsFocus.profileKey}
                   initialTrafficLane={invocationsFocus.trafficLane}
+                  initialStatus={invocationsFocus.status}
                   focusSeq={invocationsFocus.seq}
                   onJumpToAsyncJobs={handleJumpToAsyncJobs}
                 />

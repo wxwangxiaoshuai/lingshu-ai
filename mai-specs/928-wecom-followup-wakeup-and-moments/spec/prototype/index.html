@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>私域中心 · 养熟与复盘（Feature 928 静态高保真原型）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 覆盖为 V4 明亮科技蓝（零紫色，无厚重阴影） */
+    :root {
+      --brand: #0073eb;
+      --brand-hover: #0085ff;
+      --brand-action: #0065ce;
+      --brand-subtle: #e8f3ff;
+    }
+    body { padding-bottom: 64px; }
+    .app-shell { display: grid; grid-template-columns: 216px 1fr; min-height: 100vh; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .brand-mark { display: flex; align-items: center; gap: 8px; padding: 6px 10px 14px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #0085ff, #00d6b9); display: inline-block; }
+    .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: var(--r-md); color: var(--muted); text-decoration: none; font-size: 13px; cursor: pointer; }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { padding: 20px 28px; max-width: 1180px; width: 100%; margin: 0 auto; }
+    .page-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--hairline); margin-bottom: 16px; }
+    .tab-btn { position: relative; padding: 8px 2px 10px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .tab-btn.active { color: var(--brand-action); }
+    .tab-btn.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--brand-action); border-radius: 2px; }
+    .sub-pills { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+    .sub-pill { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--outline); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .sub-pill.active { background: var(--brand-subtle); border-color: var(--brand); color: var(--brand-action); font-weight: 500; }
+    th { background: var(--surface); }
+    .summary-strip { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--outline); border-radius: var(--r-lg); background: var(--surface); flex-wrap: wrap; }
+    .toggle-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--content); cursor: pointer; }
+    .toggle-switch input { accent-color: var(--brand-action); width: 15px; height: 15px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+    .kpi-val { font-size: 22px; font-weight: 600; line-height: 28px; color: var(--content); }
+    .panel { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-2xl); padding: 18px 20px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .progress-bar { width: 96px; height: 6px; background: var(--surface-subtle); border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+    .progress-fill { height: 100%; background: var(--brand); border-radius: 999px; }
+    .progress-fill.ok { background: var(--success); }
+    .card-list { display: grid; gap: 12px; }
+    .item-card { border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+    .item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .item-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
+    .quote-box { padding: 8px 12px; border-left: 2px solid var(--outline); color: var(--muted); font-size: 13px; background: var(--workspace); border-radius: 0 var(--r-md) var(--r-md) 0; }
+    .actions-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .select-sm { height: 32px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--control-outline); background: var(--surface); font: inherit; font-size: 13px; color: var(--content); }
+    /* 居中大弹窗 Modal（全端零 Drawer） */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(31, 35, 41, 0.36); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+    .modal { width: 100%; max-width: 680px; max-height: 84vh; background: var(--surface); border-radius: var(--r-2xl); box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+    .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal-body { padding: 18px 20px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+    .modal-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .cluster-card { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .thumb { width: 52px; height: 52px; border-radius: var(--r-md); background: var(--brand-subtle); color: var(--brand-action); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; flex-shrink: 0; border: 1px solid var(--outline); }
+    .img-grid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .img-chip { position: relative; width: 64px; height: 64px; border-radius: var(--r-md); border: 1px solid var(--outline); background: var(--workspace); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); text-align: center; padding: 4px; }
+    .img-chip .rm { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--outline); background: var(--surface); color: var(--muted); font-size: 11px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .img-add { width: 64px; height: 64px; border-radius: var(--r-md); border: 1px dashed var(--control-outline); background: var(--surface); color: var(--brand-action); font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-align: center; padding: 4px; }
+    /* A2UI 对话流卡片预览 */
+    .chat-stream { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .user-bubble { align-self: flex-end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; max-width: 80%; }
+    .a2ui-card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+    .a2ui-foot { padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    /* 覆盖禁用态为低饱和通透色相，不压成死灰块 */
+    .btn.primary[disabled] { background: #8ec1f7; border-color: #8ec1f7; color: #fff; opacity: 0.9; }
+    .btn:focus-visible, .input:focus-visible, .select-sm:focus-visible { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.16); }
+    .empty-box { text-align: center; padding: 44px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    @media (max-width: 820px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <div class="brand-mark"><span class="brand-dot"></span>灵枢 AI</div>
+      <a class="nav-item" onclick="setScenario('a2ui')">AI 总管家工作台</a>
+      <a class="nav-item active" onclick="setScenario('pro')">私域中心 <span class="pill info mono">2</span></a>
+      <a class="nav-item">线索池</a>
+      <a class="nav-item">追爆中心</a>
+      <a class="nav-item">品牌名片 (GEO)</a>
+      <a class="nav-item">知识库与素材</a>
+    </aside>
+
+    <main class="main">
+      <!-- 顶部栏 -->
+      <div class="page-header" id="scrm-header">
+        <div>
+          <h1 class="h1">私域中心</h1>
+        </div>
+        <div class="header-actions" id="header-actions">
+          <select id="store-filter" class="select-sm" aria-label="按门店筛选">
+            <option value="ALL">全部门店（2 家）</option>
+            <option value="s1">静安旗舰店</option>
+            <option value="s2">徐汇万象店</option>
+          </select>
+          <button class="btn" id="btn-sync-contacts" onclick="openModal('sync')">同步存量客户</button>
+          <button class="btn primary" id="btn-primary-cta" onclick="openPrimaryModal()">发起沉默唤醒</button>
+        </div>
+      </div>
+
+      <!-- 4 Tab 导航 -->
+      <nav class="tabs" id="scrm-tabs" aria-label="私域中心模块">
+        <button class="tab-btn" type="button">实时托管</button>
+        <button class="tab-btn" type="button">活码与入口</button>
+        <button class="tab-btn active" type="button">养熟与复盘 <span class="pill info mono" id="tab-badge">2</span></button>
+        <button class="tab-btn" type="button">接入与规则</button>
+      </nav>
+
+      <!-- 状态横幅区 -->
+      <div id="state-banner" class="banner warn" style="margin-bottom: 14px;" hidden>
+        <span id="state-banner-text"></span>
+        <button class="btn primary" id="state-banner-cta" type="button"></button>
+      </div>
+
+      <!-- 主内容区：常规 /scrm 养熟与复盘 -->
+      <section id="view-scrm-nurture">
+        <div class="sub-pills" role="tablist" aria-label="养熟与复盘视图">
+          <button class="sub-pill active" data-sub="wakeup" onclick="switchSub('wakeup')">沉默唤醒 <span class="mono">42</span></button>
+          <button class="sub-pill" data-sub="moments" onclick="switchSub('moments')">朋友圈 <span class="mono">3</span></button>
+          <button class="sub-pill" data-sub="feedback" onclick="switchSub('feedback')">盲区反哺 <span class="mono">5</span></button>
+        </div>
+
+        <!-- 子视图 1：沉默唤醒 -->
+        <div id="sub-wakeup">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="label">可唤醒沉默商机（3 / 7 / 15 天）</span>
+              <span class="kpi-val mono" id="kpi-silent">42 人</span>
+              <span class="label">已自动剔除本月满 4 次及 3 天冷却期客户 <span class="mono">11</span> 人</span>
+            </div>
+            <div class="kpi-card">
+              <span class="label">本月沉默唤醒配额</span>
+              <span class="kpi-val mono" id="kpi-wakeup-quota">6 / 30 次</span>
+              <span class="label" id="kpi-wakeup-mode">专业版 · 已开启每周自动沉默巡检</span>
+            </div>
+            <div class="kpi-card">
+              <span class="label">员工手机确认率 / 唤醒回访</span>
+              <span class="kpi-val mono">82% · 14 人回聊</span>
+              <span class="label">超时未确认支持 0 积分一键轻催</span>
+            </div>
+          </div>
+
+          <div class="panel" id="wakeup-list-panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="h2">沉默唤醒任务与执行回执</h2>
+              </div>
+              <div class="actions-row">
+                <label class="toggle-switch" id="auto-wakeup-toggle">
+                  <input type="checkbox" checked onchange="toastMsg(this.checked ? '已开启每周自动沉默巡检' : '已暂停自动沉默巡检')" />
+                  自动沉默巡检
+                </label>
+                <span class="pill ok">防骚扰守护中（日 1 / 月 4 / 冷却 3 天）</span>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>唤醒任务与话术分组</th>
+                  <th>目标人数（跳过）</th>
+                  <th>员工确认进度</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row">
+                  <td>
+                    <div style="font-weight:500;">7 天破冰唤醒 · 种植牙价格与医保顾虑</div>
+                    <div class="label">静安旗舰店 · 按顾虑分 3 组（互斥去重） · 已配门店实拍图</div>
+                  </td>
+                  <td class="mono">28 人 <span class="muted">（跳过 7）</span></td>
+                  <td><span class="pill info">待老板审批</span></td>
+                  <td><span class="pill ok">合规通过</span></td>
+                  <td><button class="btn primary approve-btn" onclick="openModal('wakeup')">审阅并下发</button></td>
+                </tr>
+                <tr class="row">
+                  <td>
+                    <div style="font-weight:500;">3 天热追 · 周末到店预约提醒</div>
+                    <div class="label">静安旗舰店 · 按顾虑分 2 组 · 昨日 10:30 下发</div>
+                  </td>
+                  <td class="mono">19 人 <span class="muted">（跳过 4）</span></td>
+                  <td>
+                    <span class="progress-bar"><span class="progress-fill" style="width:66%"></span></span>
+                    <span class="mono">4/6 员工</span>
+                  </td>
+                  <td><span class="pill warn">2 人超时未确认</span></td>
+                  <td><button class="btn approve-btn" id="btn-nudge-1" onclick="triggerNudge('btn-nudge-1')">轻催未确认员工（2人）</button></td>
+                </tr>
+                <tr class="row">
+                  <td>
+                    <div style="font-weight:500;">15 天温情唤醒 · 存量老客秋季洁牙礼</div>
+                    <div class="label">徐汇万象店 · 按企业标签分 2 组 · 3 天前下发</div>
+                  </td>
+                  <td class="mono">45 人 <span class="muted">（跳过 12）</span></td>
+                  <td>
+                    <span class="progress-bar"><span class="progress-fill ok" style="width:100%"></span></span>
+                    <span class="mono">5/5 员工</span>
+                  </td>
+                  <td><span class="pill ok">已送达 41 人 · 72h 回聊 9</span></td>
+                  <td><button class="btn ghost" onclick="openModal('receipt')">查看明细</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- 企业版跨门店执行排行（仅 ENTERPRISE 显示） -->
+          <div class="panel" id="ent-store-rank" style="margin-top: 14px;" hidden>
+            <div class="panel-head">
+              <h2 class="h2">跨门店养熟执行排行（企业版）</h2>
+              <span class="label">按近 30 天员工手机 24 小时确认率排序</span>
+            </div>
+            <table>
+              <thead>
+                <tr><th>门店名称</th><th>唤醒/发圈任务数</th><th>员工 24h 确认率</th><th>72h 唤醒回聊转化</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>静安旗舰店</td><td class="mono">18 次</td><td class="mono">94%</td><td class="mono">38 人（21%）</td></tr>
+                <tr><td>徐汇万象店</td><td class="mono">14 次</td><td class="mono">81%</td><td class="mono">22 人（16%）</td></tr>
+                <tr><td>浦东陆家嘴店</td><td class="mono">9 次</td><td class="mono">68%</td><td class="mono">11 人（12%）</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 子视图 2：朋友圈 -->
+        <div id="sub-moments" hidden>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="label">本周朋友圈养熟排期</span>
+              <span class="kpi-val mono">3 条待发</span>
+              <span class="label">按门店日常 / 案例答疑 / 轻量福利节律轮换</span>
+            </div>
+            <div class="kpi-card">
+              <span class="label">本月朋友圈配额</span>
+              <span class="kpi-val mono" id="kpi-moments-quota">8 / 30 条</span>
+              <span class="label">企微官方单日上限 3 条 · 今日已发 <span class="mono">1 / 3</span> 条</span>
+            </div>
+            <div class="kpi-card">
+              <span class="label">员工发圈执行率</span>
+              <span class="kpi-val mono">91%</span>
+              <span class="label">关联门店经营画像与实拍素材库</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="h2">合规朋友圈排期</h2>
+              <div class="actions-row">
+                <label class="toggle-switch" id="auto-moments-toggle">
+                  <input type="checkbox" checked onchange="toastMsg(this.checked ? '已开启自动周排期（每周一 09:00 推送）' : '已暂停自动周排期')" />
+                  自动周排期
+                </label>
+              </div>
+            </div>
+            <div class="card-list">
+              <div class="item-card">
+                <div class="item-top">
+                  <div style="display:flex;gap:12px;align-items:flex-start;">
+                    <div class="thumb">门店实拍</div>
+                    <div>
+                      <div style="font-weight:600;">案例答疑 · 3980 全包到底包含哪些项目？</div>
+                      <div class="item-meta">
+                        <span>计划周四 18:30</span>
+                        <span>静安旗舰店</span>
+                        <span class="pill ok">合规通过</span>
+                        <span class="pill info">复用高转化爆款卖点</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="actions-row">
+                    <button class="btn primary" onclick="openModal('moments')">批准并下发员工手机</button>
+                  </div>
+                </div>
+                <div class="quote-box">很多朋友问 3980 种植套餐有没有隐形收费，今天把清单拍给大家看：含拍片、方案设计、种植体与基台全流程透明，到店前可先发片评估。</div>
+              </div>
+
+              <div class="item-card">
+                <div class="item-top">
+                  <div style="display:flex;gap:12px;align-items:flex-start;">
+                    <div class="thumb">门店日常</div>
+                    <div>
+                      <div style="font-weight:600;">门店日常 · 周末消杀与无菌诊室实拍</div>
+                      <div class="item-meta">
+                        <span>昨日已下发 · 6/7 员工已发表</span>
+                        <span>静安旗舰店</span>
+                        <span class="pill warn">1 人超时未确认</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="actions-row">
+                    <button class="btn" id="btn-nudge-m1" onclick="triggerNudge('btn-nudge-m1')">轻催未确认员工（1人）</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 子视图 3：盲区反哺 -->
+        <div id="sub-feedback" hidden>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="h2">近 7 天私域盲区与流失抗拒点</h2>
+              </div>
+              <span class="label">自动汇总微信客服高频未答问题与线索流失真实顾虑</span>
+            </div>
+
+            <div class="banner" id="lite-feedback-banner" style="margin-bottom: 14px;" hidden>
+              <span>轻量版仅支持预览前 3 条高频盲区，升级专业版可解锁全量分析与一键沉淀至知识库、品牌页及追爆选题。</span>
+              <button class="btn primary" type="button">升级专业版</button>
+            </div>
+
+            <div class="card-list">
+              <div class="item-card">
+                <div class="item-top">
+                  <div>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      <span class="pill warn">高频未答盲区</span>
+                      <span style="font-weight:600;">种植牙是否支持医保个人账户历年余额结算？</span>
+                    </div>
+                    <div class="item-meta" style="margin-top:4px;">
+                      <span>近 7 天触发转人工 <strong class="mono">12</strong> 次</span>
+                      <span>静安旗舰店</span>
+                    </div>
+                  </div>
+                  <span class="pill mute" id="fb-status-1">待处理</span>
+                </div>
+                <div class="quote-box">典型原声：“你们种植牙可以刷医保卡里的钱吗？还是全自费？”</div>
+                <div class="actions-row">
+                  <button class="btn primary fb-action" onclick="openFeedbackModal('kb', '种植牙是否支持医保个人账户历年余额结算？')">沉淀至知识库</button>
+                  <button class="btn fb-action" onclick="openFeedbackModal('geo', '种植牙是否支持医保个人账户历年余额结算？')">补进品牌页 FAQ</button>
+                  <button class="btn fb-action" onclick="openFeedbackModal('viral', '种植牙能否刷医保？门店收费透明度详解')">生成破抗拒选题</button>
+                  <button class="btn ghost fb-action" onclick="ignoreFeedback('fb-status-1')">忽略</button>
+                </div>
+              </div>
+
+              <div class="item-card">
+                <div class="item-top">
+                  <div>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      <span class="pill bad">流失抗拒点</span>
+                      <span style="font-weight:600;">担心 3980 套餐到店后额外加项（隐形消费顾虑）</span>
+                    </div>
+                    <div class="item-meta" style="margin-top:4px;">
+                      <span>近 7 天关联未成交线索 <strong class="mono">9</strong> 条</span>
+                      <span>全部门店</span>
+                    </div>
+                  </div>
+                  <span class="pill ok">已生成追爆选题</span>
+                </div>
+                <div class="quote-box">典型原声：“怕到店又让我加骨粉加牙冠，算下来要七八千。”</div>
+                <div class="actions-row">
+                  <button class="btn fb-action" onclick="openFeedbackModal('kb', '3980 种植牙套餐是否包含隐形加项？')">沉淀至知识库</button>
+                  <button class="btn fb-action" onclick="openFeedbackModal('geo', '3980 套餐包含哪些项目，是否有隐形消费？')">补进品牌页 FAQ</button>
+                  <button class="btn ghost">查看追爆选题草稿</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TRIAL 沙箱预览态 -->
+      <section id="view-trial" hidden>
+        <div class="banner" style="margin-bottom: 16px;">
+          <span>当前为体验版演练沙箱，可预览智能唤醒、朋友圈排期与盲区反哺流程，升级轻量版/专业版解锁真实企微接入。</span>
+          <button class="btn primary" type="button">升级解锁真实企微</button>
+        </div>
+        <div class="panel">
+          <h2 class="h2" style="margin-bottom: 10px;">养熟与复盘效果演练（只读演示）</h2>
+          <p class="muted" style="margin-top:0;">演示数据不外发消息、不消耗积分。</p>
+          <div class="item-card">
+            <div style="font-weight:600;">示例：AI 发现 28 位沉默 7 天意向客并已写好破冰话术</div>
+            <div class="quote-box">“张女士您好，上周您问的周末预约名额这周六下午空出 1 位，门店实拍环境和价目清单整理好了发您参考，方便随时回复我。”</div>
+            <div class="item-meta"><span class="pill ok">合规通过</span><span class="pill info">员工手机 1 秒确认发出</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 空态 -->
+      <section id="view-empty" class="panel" hidden>
+        <div class="empty-box">
+          <h2 class="h2">暂无可唤醒的沉默客户</h2>
+          <p class="muted" style="margin:0;">可先同步企业微信存量外部联系人，系统将自动合并去重并识别可唤醒商机。</p>
+          <button class="btn primary" onclick="openModal('sync')">同步存量客户</button>
+        </div>
+      </section>
+
+      <!-- 工作台 A2UI 业务卡预览态 -->
+      <section id="view-a2ui" class="chat-stream" hidden>
+        <div class="user-bubble">帮我看看这周有哪些沉默老客可以唤醒，顺便把话术准备好</div>
+        <div>
+          <p style="margin:0 0 12px;">已为您扫描近 15 天沉默线索，剔除本月已达 4 次上限及近 3 天刚联系的 7 位客户，共聚出 <strong>28 位</strong>可唤醒意向客，按共同顾虑分为 2 个话术分组（1 对 1 企微私聊下发）并已通过合规校验：</p>
+          <div class="a2ui-card">
+            <div class="item-top">
+              <div>
+                <div style="font-weight:600;">沉默唤醒审批 · 7 天破冰（28 人）</div>
+                <div class="label">静安旗舰店 · 可触达 <span class="mono">28</span> 人 · 已跳过防骚扰 <span class="mono">7</span> 人</div>
+              </div>
+              <span class="pill ok">合规通过</span>
+            </div>
+            <div class="cluster-card">
+              <div style="display:flex;justify-content:space-between;">
+                <strong>分组 1：价格与医保顾虑（16 人）</strong>
+                <span class="label">配门店实拍：价目清单.jpg</span>
+              </div>
+              <div class="muted" style="font-size:13px;">“您好，上周您咨询的种植牙透明清单和医保个人账户使用说明整理好了发您参考，本周六有免费拍片评估名额，需要帮您留位吗？”</div>
+            </div>
+            <div class="cluster-card">
+              <div style="display:flex;justify-content:space-between;">
+                <strong>分组 2：担心周末排队时间久（12 人）</strong>
+                <span class="label">配门店实拍：门店环境.jpg</span>
+              </div>
+              <div class="muted" style="font-size:13px;">“您好，这周六下午新增 2 个错峰预约位，提前登记到店免排队，发您一份到店指引参考。”</div>
+            </div>
+            <div class="a2ui-foot" id="a2ui-foot-bar">
+              <span class="label">L2 需确认 · 本次起草消耗 <span class="mono">18</span> 点 · 下发 0 积分</span>
+              <div class="actions-row">
+                <button class="btn" onclick="openModal('wakeup')">行内微调</button>
+                <button class="btn primary" onclick="convergeA2ui()">批准并下发员工手机</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 居中 Modal 1：存量外部联系人同步 -->
+  <div class="modal-backdrop" id="modal-sync" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-sync-title">
+      <div class="modal-head">
+        <h2 class="h2" id="modal-sync-title">同步企微存量客户</h2>
+        <button class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="summary-strip">
+          <span>默认同步企业已授权在职成员名下的存量客户并自动合并去重，单次最多同步 <strong class="mono">5,000</strong> 人，全程不消耗算力积分。</span>
+        </div>
+        <div class="field">
+          <label class="label">按企业微信标签筛选（可选，不选则同步全量）</label>
+          <div class="actions-row">
+            <label><input type="checkbox" checked /> 意向咨询</label>
+            <label><input type="checkbox" /> 到店未成交</label>
+            <label><input type="checkbox" /> 历史老客</label>
+          </div>
+        </div>
+        <div class="label">上次同步：昨日 03:00 自动增量刷新 · 已收敛 <span class="mono">1,284</span> 位外部联系人</div>
+      </div>
+      <div class="modal-foot">
+        <span class="label">每日凌晨自动增量刷新，支持断点续传</span>
+        <div class="actions-row">
+          <button class="btn" onclick="closeModals()">取消</button>
+          <button class="btn primary" onclick="closeModals(); alert('已启动存量客户分页同步（0 积分）')">开始同步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal 2：沉默唤醒话术分组审批与微调 -->
+  <div class="modal-backdrop" id="modal-wakeup" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-wakeup-title">
+      <div class="modal-head">
+        <h2 class="h2" id="modal-wakeup-title">审阅沉默唤醒方案（7 天破冰）</h2>
+        <button class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="summary-strip">
+          <span>本次可触达 <strong class="mono" id="wakeup-live-count">28</strong> 人（单客互斥去重），已自动跳过 <strong class="mono">7</strong> 人（本月满 4 次或近 3 天刚联系）。</span>
+          <span class="pill ok">合规通过</span>
+        </div>
+        <div class="cluster-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="font-weight:600;"><input type="checkbox" class="wakeup-grp-chk" data-count="16" checked onchange="recalcWakeupCount()" /> 分组 1：价格与医保顾虑（16 人）</label>
+            <span class="label">门店实拍配图（支持 0~9 张，建议 0~3 张，可纯文字）</span>
+          </div>
+          <textarea class="input">您好，上周您咨询的种植牙透明清单和医保个人账户使用说明整理好了发您参考，本周六有免费拍片评估名额，需要帮您留位吗？</textarea>
+          <div class="img-grid" id="wakeup-imgs-1">
+            <div class="img-chip">价目清单<button class="rm" type="button" aria-label="移除配图" onclick="this.parentElement.remove()">×</button></div>
+            <button class="img-add" type="button" onclick="addDemoImg('wakeup-imgs-1', '实拍补充')">+ 选素材</button>
+          </div>
+        </div>
+        <div class="cluster-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="font-weight:600;"><input type="checkbox" class="wakeup-grp-chk" data-count="12" checked onchange="recalcWakeupCount()" /> 分组 2：担心周末排队时间久（12 人）</label>
+            <span class="label">门店实拍配图（支持 0~9 张，可纯文字）</span>
+          </div>
+          <textarea class="input">您好，这周六下午新增 2 个错峰预约位，提前登记到店免排队，发您一份到店指引参考。</textarea>
+          <div class="img-grid" id="wakeup-imgs-2">
+            <div class="img-chip">无菌诊室<button class="rm" type="button" aria-label="移除配图" onclick="this.parentElement.remove()">×</button></div>
+            <button class="img-add" type="button" onclick="addDemoImg('wakeup-imgs-2', '门店环境')">+ 选素材</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="label">本批次扣 1 次唤醒配额 · 修改文案自动重检合规</span>
+        <div class="actions-row">
+          <button class="btn ghost" onclick="closeModals(); toastMsg('已驳回并取消本次唤醒任务，不扣配额')">驳回取消</button>
+          <button class="btn" onclick="closeModals()">暂存草稿</button>
+          <button class="btn primary" id="btn-approve-wakeup" onclick="closeModals(); toastMsg('已派发至 6 位员工企微，员工手机点「发送」即刻送达客户')">批准并下发员工手机</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal 2B：执行回执明细 -->
+  <div class="modal-backdrop" id="modal-receipt" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-receipt-title">
+      <div class="modal-head">
+        <h2 class="h2" id="modal-receipt-title">唤醒执行回执明细 · 15 天温情唤醒</h2>
+        <button class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="summary-strip">
+          <span>已送达 <strong class="mono">41 / 45</strong> 人 · 72 小时内回聊/推进 <strong class="mono">9</strong> 人 · 外部月限拒发 <strong class="mono">4</strong> 人</span>
+          <span class="pill ok">5/5 员工已确认</span>
+        </div>
+        <table>
+          <thead>
+            <tr><th>顾问姓名</th><th>手机确认状态</th><th>送达 / 拒发</th><th>72h 回聊</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>林婉（徐汇万象店）</td><td><span class="pill ok">已确认发送</span></td><td class="mono">14 / 1（客户本月已满 4 次）</td><td class="mono">4 人</td></tr>
+            <tr><td>周明（徐汇万象店）</td><td><span class="pill ok">已确认发送</span></td><td class="mono">15 / 2（客户已删好友）</td><td class="mono">3 人</td></tr>
+            <tr><td>陈思（徐汇万象店）</td><td><span class="pill ok">已确认发送</span></td><td class="mono">12 / 1（客户本月已满 4 次）</td><td class="mono">2 人</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="modal-foot">
+        <span class="label">数据源自企微官方执行回执与线索池 72 小时归因</span>
+        <button class="btn primary" onclick="closeModals()">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal 3：朋友圈排期审批 -->
+  <div class="modal-backdrop" id="modal-moments" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-moments-title">
+      <div class="modal-head">
+        <h2 class="h2" id="modal-moments-title">审阅朋友圈内容</h2>
+        <button class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="summary-strip">
+          <span>静安旗舰店 · 目标员工今日官方余量 <strong class="mono">2 / 3</strong> 条 · 已关联门店实拍素材</span>
+          <span class="pill ok">合规通过</span>
+        </div>
+        <div class="field">
+          <label class="label">朋友圈正文（可微调）</label>
+          <textarea class="input">很多朋友问 3980 种植套餐有没有隐形收费，今天把清单拍给大家看：含拍片、方案设计、种植体与基台全流程透明，到店前可先发片评估。</textarea>
+        </div>
+        <div class="field">
+          <label class="label">门店实拍配图（支持 0~9 张九宫格，自动匹配素材库合规实拍图）</label>
+          <div class="img-grid" id="moments-imgs">
+            <div class="img-chip">价目清单<button class="rm" type="button" aria-label="移除配图" onclick="this.parentElement.remove()">×</button></div>
+            <div class="img-chip">拍片设备<button class="rm" type="button" aria-label="移除配图" onclick="this.parentElement.remove()">×</button></div>
+            <div class="img-chip">无菌诊室<button class="rm" type="button" aria-label="移除配图" onclick="this.parentElement.remove()">×</button></div>
+            <button class="img-add" type="button" onclick="addDemoImg('moments-imgs', '案例对比')">+ 添加实拍</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="label">下发至静安旗舰店 7 位员工手机确认发表（0 积分）</span>
+        <div class="actions-row">
+          <button class="btn" onclick="closeModals()">取消</button>
+          <button class="btn primary" onclick="closeModals(); toastMsg('已派发至 7 位员工企微，员工手机点「发表」即刻展示')">批准并下发员工手机</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中 Modal 4：盲区/抗拒点一键反哺轻量确认弹窗 -->
+  <div class="modal-backdrop" id="modal-feedback" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-fb-title">
+      <div class="modal-head">
+        <h2 class="h2" id="modal-fb-title">确认反哺内容</h2>
+        <button class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="summary-strip" id="fb-mode-tip"></div>
+        <div class="field">
+          <label class="label">标题 / 问题</label>
+          <input class="input" id="fb-input-title" type="text" />
+        </div>
+        <div class="field">
+          <label class="label">建议回答 / 选题切入点（可微调）</label>
+          <textarea class="input" id="fb-input-body">本店种植牙基础治疗与拍片部分支持按当地医保政策使用医保个人账户历年余额结算，具体项目明细到店前可发片免费核对，无隐形加项。</textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="label">同一洞察重复提交自动幂等防重</span>
+        <div class="actions-row">
+          <button class="btn" onclick="closeModals()">取消</button>
+          <button class="btn primary" id="fb-confirm-btn" onclick="confirmFeedback()">确认写入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部原型状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型演示状态切换">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="setScenario('pro', this)">PRO 多店</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('enterprise', this)">企业版跨店排行</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('single', this)">单店极简</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('lite', this)">LITE 套餐</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('operator', this)">执行专员</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('lowbalance', this)">余额不足</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('trial', this)">TRIAL 沙箱</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('empty', this)">空态</button>
+    <button type="button" aria-pressed="false" onclick="setScenario('a2ui', this)">工作台 A2UI 卡片</button>
+  </div>
+
+  <script>
+    let currentSub = 'wakeup';
+    function toastMsg(msg) {
+      const bar = document.getElementById('state-banner');
+      bar.hidden = false;
+      bar.className = 'banner';
+      document.getElementById('state-banner-text').textContent = msg;
+      document.getElementById('state-banner-cta').hidden = true;
+    }
+    function recalcWakeupCount() {
+      let total = 0;
+      document.querySelectorAll('.wakeup-grp-chk').forEach((el) => {
+        if (el.checked) total += Number(el.dataset.count || 0);
+      });
+      document.getElementById('wakeup-live-count').textContent = String(total);
+      document.getElementById('btn-approve-wakeup').disabled = total === 0;
+    }
+    function ignoreFeedback(statusId) {
+      const s = document.getElementById(statusId);
+      s.className = 'pill mute';
+      s.textContent = '已忽略';
+    }
+    function addDemoImg(containerId, label) {
+      const box = document.getElementById(containerId);
+      const count = box.querySelectorAll('.img-chip').length;
+      if (count >= 9) {
+        toastMsg('企微单条最多支持 9 张配图');
+        return;
+      }
+      const chip = document.createElement('div');
+      chip.className = 'img-chip';
+      chip.innerHTML = label + (count + 1) + '<button class="rm" type="button" aria-label="移除配图" onclick="this.parentElement.remove()">×</button>';
+      box.insertBefore(chip, box.querySelector('.img-add'));
+    }
+    function switchSub(sub) {
+      currentSub = sub;
+      document.querySelectorAll('.sub-pill').forEach((el) => {
+        el.classList.toggle('active', el.dataset.sub === sub);
+      });
+      ['wakeup', 'moments', 'feedback'].forEach((k) => {
+        document.getElementById('sub-' + k).hidden = k !== sub;
+      });
+      const cta = document.getElementById('btn-primary-cta');
+      cta.textContent = sub === 'wakeup' ? '发起沉默唤醒' : sub === 'moments' ? '新建朋友圈' : '重新分析近 7 天';
+    }
+    function openModal(id) {
+      closeModals();
+      document.getElementById('modal-' + id).hidden = false;
+    }
+    function openPrimaryModal() {
+      if (currentSub === 'wakeup') openModal('wakeup');
+      else if (currentSub === 'moments') openModal('moments');
+      else alert('已触发近 7 天私域盲区与流失抗拒点重新聚类');
+    }
+    function openFeedbackModal(target, title) {
+      document.getElementById('fb-input-title').value = title;
+      const tip = document.getElementById('fb-mode-tip');
+      const btn = document.getElementById('fb-confirm-btn');
+      if (target === 'kb') {
+        tip.textContent = '确认后将通过合规检查并直接加入商家知识库，AI 客服立即生效。';
+        btn.textContent = '确认沉淀至知识库';
+      } else if (target === 'geo') {
+        tip.textContent = '确认后将写入品牌名片页「常见问题」草稿，需您在品牌页确认后才会更新至公开页面。';
+        btn.textContent = '确认写入品牌页草稿';
+      } else {
+        tip.textContent = '确认后将作为「破抗拒」选题存入追爆中心草稿池，随时可一键生成短视频或图文。';
+        btn.textContent = '确认存入追爆选题池';
+      }
+      openModal('feedback');
+    }
+    function confirmFeedback() {
+      closeModals();
+      const s = document.getElementById('fb-status-1');
+      s.className = 'pill ok';
+      s.textContent = '已反哺';
+    }
+    function closeModals() {
+      document.querySelectorAll('.modal-backdrop').forEach((m) => (m.hidden = true));
+    }
+    function triggerNudge(btnId) {
+      const btn = document.getElementById(btnId);
+      btn.disabled = true;
+      btn.textContent = '已发送轻催（12 小时内不重复打扰）';
+    }
+    function convergeA2ui() {
+      document.getElementById('a2ui-foot-bar').innerHTML =
+        '<span class="pill ok">✓ 已批准并下发至 6 位员工手机 · 等待 1 秒确认发出</span><button class="btn ghost" onclick="setScenario(\'pro\')">前往私域中心查看回执</button>';
+    }
+    function setScenario(mode, btn) {
+      if (btn) {
+        document.querySelectorAll('.proto-bar button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+      }
+      const isA2ui = mode === 'a2ui';
+      const isTrial = mode === 'trial';
+      const isEmpty = mode === 'empty';
+      document.getElementById('scrm-header').hidden = isA2ui;
+      document.getElementById('scrm-tabs').hidden = isA2ui || isTrial;
+      document.getElementById('view-scrm-nurture').hidden = isA2ui || isTrial || isEmpty;
+      document.getElementById('view-trial').hidden = !isTrial;
+      document.getElementById('view-empty').hidden = !isEmpty;
+      document.getElementById('view-a2ui').hidden = !isA2ui;
+      document.getElementById('store-filter').hidden = mode === 'single' || mode === 'lite' || mode === 'trial';
+      const banner = document.getElementById('state-banner');
+      const bannerCta = document.getElementById('state-banner-cta');
+      const primaryBtn = document.getElementById('btn-primary-cta');
+      const liteFb = document.getElementById('lite-feedback-banner');
+      banner.hidden = true;
+      banner.className = 'banner warn';
+      bannerCta.hidden = false;
+      primaryBtn.disabled = false;
+      liteFb.hidden = true;
+      document.getElementById('ent-store-rank').hidden = mode !== 'enterprise';
+      document.getElementById('btn-sync-contacts').hidden = mode === 'operator';
+      document.getElementById('auto-wakeup-toggle').hidden = mode === 'lite' || mode === 'operator';
+      document.getElementById('auto-moments-toggle').hidden = mode === 'lite' || mode === 'operator';
+      document.querySelectorAll('.fb-action').forEach((b) => (b.disabled = false));
+      document.querySelectorAll('.approve-btn').forEach((b) => (b.disabled = false));
+      document.getElementById('kpi-wakeup-quota').textContent =
+        mode === 'lite' ? '3 / 4 次' : mode === 'enterprise' ? '41 / 200 次' : '6 / 30 次';
+      document.getElementById('kpi-wakeup-mode').textContent =
+        mode === 'lite'
+          ? '轻量版 · 手动发起（升级专业版解锁自动巡检）'
+          : mode === 'enterprise'
+            ? '企业版 · 多店自动巡检与跨店排行'
+            : '专业版 · 已开启每周自动沉默巡检';
+      document.getElementById('kpi-moments-quota').textContent =
+        mode === 'lite' ? '2 / 4 条' : mode === 'enterprise' ? '36 / 200 条' : '8 / 30 条';
+      if (mode === 'lite') {
+        liteFb.hidden = false;
+        document.querySelectorAll('.fb-action').forEach((b) => (b.disabled = true));
+      } else if (mode === 'operator') {
+        banner.hidden = false;
+        banner.className = 'banner';
+        document.getElementById('state-banner-text').textContent = '当前为执行专员视角：支持查看本店动态与起草方案，外发审批需由老板或店长确认。';
+        bannerCta.hidden = true;
+        document.querySelectorAll('.approve-btn').forEach((b) => (b.disabled = true));
+      } else if (mode === 'lowbalance') {
+        banner.hidden = false;
+        document.getElementById('state-banner-text').textContent = '当前算力余额不足，无法由 AI 起草唤醒话术或朋友圈，请先充值。不影响现有微信客服正常接待。';
+        bannerCta.textContent = '前往充值';
+        primaryBtn.disabled = true;
+      }
+    }
+  </script>
+</body>
+</html>

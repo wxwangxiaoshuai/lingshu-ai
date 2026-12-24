@@ -210,6 +210,7 @@ export function createModelGatewayObservabilityOps(deps: {
       return {
         kpis: {
           totalCalls: core.totalCalls,
+          failedCalls: core.failedCalls,
           successRateBps: core.totalCalls > 0 ? Math.round((core.succeededCalls / core.totalCalls) * 10_000) : 10_000,
           p95LatencyMs: core.p95LatencyMs,
           totalCostCnyMicros: core.totalCostMicros,

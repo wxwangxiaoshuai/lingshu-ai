@@ -84,6 +84,8 @@ export interface GeoContentRewriterPort {
       readonly softAttributionCode?: string;
       readonly billingMode: 'TRIAL_WAIVED' | 'TENANT_METERED';
       readonly idempotencyKey: string;
+      /** 流式预览：模型边写边回传标题/正文，供审核弹窗即时渲染 */
+      readonly onProgress?: (partial: { readonly title?: string; readonly bodyMarkdown?: string }) => void;
     },
   ): Promise<GeoChannelVariantOutput>;
 }

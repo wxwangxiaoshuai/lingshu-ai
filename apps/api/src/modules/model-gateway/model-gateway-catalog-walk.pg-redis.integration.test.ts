@@ -242,6 +242,7 @@ describe('计价目录翻页读全真机验收', () => {
     );
     const overview = await gw.getOverviewMetrics({ window: '24h', trafficSource: 'all', modelKey: listedKey });
     expect(overview.kpis.totalCalls).toBe(1);
+    expect(overview.kpis.failedCalls).toBe(0);
     expect(overview.experienceKpis.cacheSavingsPricedCalls).toBe(1);
     expect(overview.experienceKpis.cacheNetSavingsMicros).toBe(1960);
     const meter = await app.catalogPricingCenter!.pricingService.getMeterAdmin(listedKey);

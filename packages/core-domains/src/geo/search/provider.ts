@@ -92,6 +92,30 @@ function mapBochaPages(rawPages: readonly BochaWebPageRow[], limit: number): Web
  * - 启动期校验 URL 协议合法性与 API Key 非空；
  * - 强制 ≤ 8s 超时，非 2xx / 超时统一映射为脱敏中文 AppError（严禁打印 Authorization 或上游原始错误体）。
  */
+/**
+ * 开发/测试用确定性检索 Mock：不访问外网，保证 GEO 首诊与云端探测在未配置博查时仍可走通。
+ */
+export function createMockWebSearchAdapter(): WebSearchProviderPort {
+  return {
+    providerName: 'mock',
+    async search(input: WebSearchRequest): Promise<WebSearchResponse> {
+      const q = input.query.trim();
+      if (!q) return { items: [], totalEstimated: 0 };
+      const limit = Math.min(Math.max(input.limit, 1), 10);
+      const encoded = encodeURIComponent(q.slice(0, 40));
+      const items: WebSearchResultItem[] = [
+        {
+          title: `${q} 公开介绍`,
+          url: `https://insights.example.com/search?q=${encoded}`,
+          siteName: '本地检索',
+          snippet: `围绕「${q}」的本地检索样本，供开发环境完成 GEO 首诊与云端探测。`,
+        },
+      ];
+      return { items: items.slice(0, limit), totalEstimated: items.length };
+    },
+  };
+}
+
 export function createBochaWebSearchAdapter(
   opts: BochaWebSearchAdapterOptions,
 ): WebSearchProviderPort {

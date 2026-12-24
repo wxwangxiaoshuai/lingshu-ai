@@ -51,6 +51,44 @@ describe('Modal 视口', () => {
     expect(dialog.className).not.toContain('h-[min(36rem');
   });
 
+  it('发起追爆弹窗锁定 860×490', () => {
+    render(
+      <Modal open title="发起追爆" appearance="feed" onOpenChange={() => {}}>
+        投喂
+      </Modal>,
+    );
+    const dialog = screen.getByRole('dialog', { name: '发起追爆' });
+    expect(dialog.className).toContain('w-[min(860px,94vw)]');
+    expect(dialog.className).toContain('h-[min(490px,90dvh)]');
+    expect(bodyOf(dialog)?.className).toContain('overflow-hidden');
+    expect(screen.getByRole('heading', { name: '发起追爆' }).className).toContain('text-viral-modal');
+  });
+
+  it('追爆监控弹窗锁定 660px', () => {
+    render(
+      <Modal open title="行业对标监控配置" appearance="viral" onOpenChange={() => {}}>
+        监控
+      </Modal>,
+    );
+    expect(screen.getByRole('dialog', { name: '行业对标监控配置' }).className).toContain('w-[min(660px,94vw)]');
+  });
+
+  it('嵌套弹窗抬高层级，后一层盖住前一层', () => {
+    render(
+      <Modal open title="编辑名片" onOpenChange={() => {}}>
+        <Modal open title="从素材库选择图片" onOpenChange={() => {}}>
+          素材
+        </Modal>
+      </Modal>,
+    );
+    const dialogs = document.querySelectorAll('[data-slot="dialog-content"]');
+    expect(dialogs).toHaveLength(2);
+    expect(Number((dialogs[1] as HTMLElement).style.zIndex)).toBeGreaterThan(Number((dialogs[0] as HTMLElement).style.zIndex));
+    const overlays = document.querySelectorAll('[data-slot="dialog-overlay"]');
+    expect(overlays).toHaveLength(2);
+    expect(Number((overlays[1] as HTMLElement).style.zIndex)).toBeGreaterThan(Number((overlays[0] as HTMLElement).style.zIndex));
+  });
+
   it('收银台锁在 44rem', () => {
     render(
       <Modal open title="订单支付" appearance="checkout" onOpenChange={() => {}}>

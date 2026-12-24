@@ -244,7 +244,10 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
     afterAll(async () => {
       try {
         if (createdLogIds.length > 0) {
-          await dbPool.pool.query('DELETE FROM model_invocation_logs WHERE id = ANY($1::text[])', [createdLogIds]);
+          // model_invocation_logs 受 RLS 保护，必须走平台事务才能删掉本轮测试日志
+          await withPlatformAdminTransaction(dbPool.db, async (tx) => {
+            await tx.execute(`DELETE FROM model_invocation_logs WHERE tenant_id = '${tenantId}'`);
+          });
         }
         await dbPool.pool.query('DELETE FROM audit_logs WHERE actor_user_id = $1', [actorUserId]);
         await dbPool.pool.query('DELETE FROM model_routing_profiles WHERE id = $1', [profileId]);
@@ -312,6 +315,7 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
         profileKey,
       });
       expect(overview.kpis.totalCalls).toBe(3);
+      expect(overview.kpis.failedCalls).toBe(0);
       expect(overview.experienceKpis.ttftP50Ms).toBe(500);
       expect(overview.experienceKpis.tpotP50TokensPerSec).toBe(100);
       expect(overview.experienceKpis.stickyHitCalls).toBe(1);
@@ -393,6 +397,49 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
 
       // 纯函数边界验证
       expect(computeCacheNetSavingsMicros([], new Map())).toEqual({ netSavingsMicros: null, pricedCalls: 0 });
+
+      const failedLogId = IdFactory.modelInvocation();
+      createdLogIds.push(failedLogId);
+      await withPlatformAdminTransaction(dbPool.db, (tx) =>
+        modelInvocationLogRepository.insert(tx, {
+          id: failedLogId,
+          traceId: IdFactory.trace(),
+          idempotencyKey: `idem_gov_fail_${suffix}`,
+          tenantId,
+          userId: actorUserId,
+          callMode: 'profile',
+          profileKey,
+          routingMode: 'auto_tier',
+          resolvedTier: 'fast',
+          tierDecisionSource: 'rule_engine',
+          capabilityFamily: 'chat.invoke',
+          resourcePool: 'standard',
+          providerId,
+          modelKey: modelKeyA,
+          protocol: 'openai_chat',
+          fallbackTraceJson: [{ attempt: 1, modelKey: modelKeyA, status: 'FAILED' }],
+          inputUncachedTokens: 10,
+          inputCachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 0,
+          reasoningTokens: 0,
+          ttftMs: null,
+          totalLatencyMs: 80,
+          status: 'FAILED',
+          errorCode: 'MODEL_PROVIDER_UNAVAILABLE',
+          billingMode: 'CREDIT_HOLD_COMMIT',
+          chargedPoints: 0,
+          costCnyMicros: 0,
+          costUnpriced: false,
+        }),
+      );
+      const overviewAfterFail = await obsOps.getOverviewMetrics({
+        window: '24h',
+        trafficSource: 'all',
+        profileKey,
+      });
+      expect(overviewAfterFail.kpis.totalCalls).toBe(4);
+      expect(overviewAfterFail.kpis.failedCalls).toBe(1);
     });
   },
 );

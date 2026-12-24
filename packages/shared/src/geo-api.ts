@@ -214,6 +214,17 @@ export const GeoSyndicateChannelMetricsQuerySchema = z.object({
   windowDays: z.coerce.number().int().refine((v) => v === 7 || v === 30 || v === 90, '仅支持 7/30/90 天窗口').default(30),
 });
 export type GeoSyndicateChannelMetricsQuery = z.infer<typeof GeoSyndicateChannelMetricsQuerySchema>;
+
+/** 933：单渠道效果矩阵（已发篇数、AI 引用命中篇数、归因线索） */
+export interface GeoSyndicateChannelMetricsItemDto {
+  readonly channel: string;
+  readonly channelLabel: string;
+  readonly publishedCount: number;
+  readonly draftCount: number;
+  readonly citedCount: number;
+  readonly citationRatePct: number;
+  readonly leadsCount: number;
+}
 export const PublicGeoEventSubmitBodySchema = z.object({
   anchorPageId: GeoAnchorPageIdSchema,
   eventType: z.enum(['WECOM_QR_OPEN', 'PHONE_CALL_CLICK']),
@@ -317,6 +328,7 @@ export interface GeoPoiAuditItemDto {
   readonly storeId: string;
   readonly platform: string;
   readonly auditStatus: string;
+  readonly diffItemsJson?: ReadonlyArray<{ field: string; expected: string; observed: string }>;
   readonly fixCopyPack: string | null;
   readonly updatedAt: string;
 }

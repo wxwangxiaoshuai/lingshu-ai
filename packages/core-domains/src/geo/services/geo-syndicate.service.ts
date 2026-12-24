@@ -1,7 +1,6 @@
 import { GEO_DISCLOSURE } from '../domain/geo-anchor-gate.js';
 import {
   AppError,IdFactory,
-  GEO_POI_PLATFORMS,
   type GeoComplianceState,
   type GeoKeywordId,
   type GeoPoiAuditId,
@@ -59,6 +58,7 @@ export interface GeoSyndicateServiceDeps {
   readonly contentRewriter?: GeoContentRewriterPort;
   readonly infoCardService?: GeoInfoCardServicePort;
   readonly profileReader?: GeoBusinessProfileReaderPort;
+  readonly poiSearch?: import('../search/web-search.port.js').WebSearchProviderPort;
   readonly fileQueryPort?: FileQueryPort;
   readonly leadAttributionQuery?: LeadAttributionQueryPort;
   readonly leadAttributionRuleSync?: LeadAttributionRuleSyncPort;
@@ -114,7 +114,7 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
       const title = `${kw.keyword}：服务选择与咨询指南`;
       const summary = `围绕「${kw.keyword}」整理客观选型维度、服务透明度与实操建议，帮助用户快速决策。`;
       const attributionTail = effectiveSoftCode
-        ? `\n\n> 如需获取完整报价清单与门店体验预约，可私信回复口令「${effectiveSoftCode}」。`
+        ? `\n\n> 如需获取完整报价清单与门店体验预约，咨询时请说「${effectiveSoftCode}」。`
         : '';
       const bodyMarkdown = `# ${title}\n\n## 核心评估维度\n\n1. 服务流程与价格透明度\n2. 资质与真实案例核验\n3. 售后保障与响应时效\n\n## 总结建议\n\n建议优先核对官方公开事实页并实地或线上沟通确认方案。${attributionTail}\n\n${GEO_DISCLOSURE}`;
 
@@ -413,28 +413,8 @@ export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
       ctx: TenantContext,
       input: { readonly storeId: StoreId; readonly storeName: string; readonly address?: string; readonly platforms?: readonly GeoPoiPlatform[] },
     ): Promise<GeoPoiAuditRow[]> {
-      const sub = await deps.subscriptionReader.getTenantSubscriptionSnapshot(ctx.tenantId);
-      if (getGeoPlanEntitlements(sub.planCode).poiAuditScope === 'NONE') {
-        throw new AppError({ code: 'GEO_POI_AUDIT_PLAN_REQUIRED', httpStatus: 403, message: '体验版不支持 POI 一致性体检，请升级至轻量获客组' });
-      }
-      const platforms = input.platforms ?? GEO_POI_PLATFORMS;
-      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const rows: GeoPoiAuditRow[] = [];
-        for (const platform of platforms) {
-          const row = await geoRepository.upsertPoiAudit(tx, ctx.tenantId, {
-            storeId: input.storeId,
-            platform,
-            // 尚未取得平台观测值，不能仅凭官方地址判定冲突。
-            auditStatus: 'NOT_FOUND',
-            diffItemsJson: input.address
-              ? [{ field: '门店地址与营业时间', expected: `${input.storeName} · ${input.address}`, observed: '待商家核对平台展示信息' }]
-              : [],
-            fixCopyPack: `【官方标准信息】门店名称：${input.storeName}${input.address ? `；详细地址：${input.address}` : ''}`,
-          });
-          rows.push(row);
-        }
-        return rows;
-      });
+      const { runGeoPoiAudits } = await import('./geo-poi-audit.run.js');
+      return runGeoPoiAudits(deps, ctx, input);
     },
 
     async resolvePoiAudit(ctx: TenantContext, auditId: GeoPoiAuditId): Promise<GeoPoiAuditRow> {

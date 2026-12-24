@@ -13,6 +13,7 @@ import {
   createGeoSyndicateService,
   type GeoAssetIntegrationPort,
   type GeoCloudSearchPort,
+  type WebSearchProviderPort,
   type GeoComplianceCheckPort,
   type GeoContentRewriterPort,
   type GeoCreditDeductPort,
@@ -44,6 +45,7 @@ export interface GeoModuleDeps {
   readonly creditPrecheck?: GeoCreditPrecheckPort;
   readonly creditDeduct?: GeoCreditDeductPort;
   readonly cloudSearch?: GeoCloudSearchPort;
+  readonly poiSearch?: WebSearchProviderPort;
   readonly desktopDispatch?: GeoDesktopDispatchPort;
   readonly jobEnqueue?: GeoJobEnqueuePort;
   readonly contentRewriter?: GeoContentRewriterPort;
@@ -116,6 +118,7 @@ export function createGeoModule(deps: GeoModuleDeps): GeoModule {
     contentRewriter: deps.contentRewriter,
     infoCardService: deps.infoCardService,
     profileReader,
+    poiSearch: deps.poiSearch,
     fileQueryPort: deps.fileQueryPort,
     leadAttributionQuery: deps.leadAttributionQueryPort,
     leadAttributionRuleSync,

@@ -40,6 +40,7 @@ import type {
 } from '@lingshu/core-domains/geo';
 import type { RedisHandle } from '@lingshu/redis';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
+import { registerMerchantGeoSyndicateStreamRoute } from './merchant-geo-syndicate-stream.routes.js';
 
 type RedisClient = RedisHandle['client'];
 
@@ -60,6 +61,7 @@ export interface MerchantGeoRoutesDeps {
  */
 export function registerMerchantGeoRoutes(app: FastifyInstance, deps: MerchantGeoRoutesDeps): void {
   const { guards } = deps;
+  registerMerchantGeoSyndicateStreamRoute(app, deps);
 
   app.get('/geo/overview', { preHandler: [guards.requireMerchantAuth({ permission: 'lead.view' })] }, async (req) => {
     const ctx=req.tenantContext!;

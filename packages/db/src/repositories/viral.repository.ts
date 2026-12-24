@@ -325,6 +325,15 @@ export const viralRepository = {
       .orderBy(asc(viralDrafts.createdAt));
   },
 
+  /** 任务列表页批量拉取草稿，避免按任务 N+1 查询形态/合规列 */
+  async listDraftsByTaskIds(tx: TenantTx, tenantId: TenantId, taskIds: readonly ViralTaskId[]) {
+    const uniqueIds = [...new Set(taskIds)];
+    if (uniqueIds.length === 0) return [];
+    return createTenantScope(tx, tenantId)
+      .selectFrom(viralDrafts, inArray(viralDrafts.taskId, uniqueIds))
+      .orderBy(asc(viralDrafts.createdAt));
+  },
+
   async updateDraftWithVersion(
     tx: TenantTx,
     tenantId: TenantId,
@@ -586,6 +595,15 @@ export const viralRepository = {
   async listPublishItemsByTask(tx: TenantTx, tenantId: TenantId, taskId: ViralTaskId) {
     return createTenantScope(tx, tenantId)
       .selectFrom(viralPublishItems, eq(viralPublishItems.taskId, taskId))
+      .orderBy(asc(viralPublishItems.createdAt));
+  },
+
+  /** 任务列表页批量拉取发布明细，供「继续发布 / 核实」动作定位条目 */
+  async listPublishItemsByTaskIds(tx: TenantTx, tenantId: TenantId, taskIds: readonly ViralTaskId[]) {
+    const uniqueIds = [...new Set(taskIds)];
+    if (uniqueIds.length === 0) return [];
+    return createTenantScope(tx, tenantId)
+      .selectFrom(viralPublishItems, inArray(viralPublishItems.taskId, uniqueIds))
       .orderBy(asc(viralPublishItems.createdAt));
   },
 

@@ -91,7 +91,7 @@ export function GeoPublishApprovalCard({
               action={{
                 kind: 'LOCAL_UI',
                 op: 'copy',
-                payload: `${draftTitle}\n\n${draftSummary}${softAttributionCode ? `\n\n福利口令：${softAttributionCode}` : ''}`,
+                payload: `${draftTitle}\n\n${draftSummary}${softAttributionCode ? `\n\n咨询暗号：${softAttributionCode}` : ''}`,
               }}
               onSuccess={() => setCopiedNotice(true)}
             />
@@ -277,7 +277,7 @@ export function GeoPublishApprovalCard({
 
         {softAttributionCode ? (
           <Text size="label" tone="muted">
-            已绑定福利口令：{softAttributionCode}
+            已绑定咨询暗号：{softAttributionCode}
           </Text>
         ) : null}
 

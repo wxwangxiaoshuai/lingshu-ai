@@ -4,7 +4,8 @@
  */
 export const covers: readonly string[] = [
   'ViralQuotaPill', 'ViralRadarCard', 'ViralFeedComposer', 'ViralPhoneStage', 'ViralStoryboardCard',
-  'ViralGeneArt', 'ViralGeneCard', 'ViralDeconstructCard', 'ViralDraftCard', 'ViralPublishCard',
+  'ViralGeneArt', 'ViralGeneCard', 'ViralKpiStrip', 'ViralReviewNote', 'ViralButton', 'ViralSelect', 'ViralTabs',
+  'ViralDeconstructCard', 'ViralDraftCard', 'ViralPublishCard',
   'LibraryCapacity','LibraryDrop','LibraryAnchor','LibraryTitle','LibraryCard','LibraryPreview',
   'Button','Textarea','BrandMark','BrandLogo','Modal','FormField','TextInput','TooltipProvider','Tooltip','Popover',
   'AppToaster','TopBanner','InlineCallout','DismissibleNoticeBar','StatusBadge','Card','MetricCapsule','SelectInput',
@@ -20,6 +21,7 @@ export const covers: readonly string[] = [
   'SegmentedControl',
   'Avatar',
   'Progress',
+  'ProgressRing',
   'SegmentedMeter',
   'FileUploader',
   'DocumentPreview',

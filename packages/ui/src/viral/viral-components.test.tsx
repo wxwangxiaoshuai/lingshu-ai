@@ -9,9 +9,14 @@ import {
   ViralGeneCard,
   ViralPhoneStage,
   ViralPublishCard,
+  ViralButton,
+  ViralKpiStrip,
   ViralQuotaPill,
   ViralRadarCard,
+  ViralReviewNote,
+  ViralSelect,
   ViralStoryboardCard,
+  ViralTabs,
 } from '../index.js';
 import type { ViralApprovalId, ViralDraftId, ViralPublishItemId, ViralTaskId } from '@lingshu/shared';
 
@@ -43,13 +48,12 @@ describe('Feature 931 @lingshu/ui viral & A2UI components (interactive + state m
           onStartChase={onStartChase}
         />
         <ViralFeedComposer
-          mode="text"
+          mode="mixed"
           onModeChange={() => {}}
           linkValue=""
           onLinkChange={() => {}}
           textValue="口播测试内容"
           onTextChange={() => {}}
-          estimatedPointsText="预估 10 积分"
         />
         <ViralPhoneStage
           formatLabel="轻量短视频"
@@ -83,10 +87,10 @@ describe('Feature 931 @lingshu/ui viral & A2UI components (interactive + state m
       </div>,
     );
 
-    expect(screen.getByText('词 3/5 · 号 2/5')).toBeTruthy();
+    expect(screen.getByText('3/5 词 · 2/5 号')).toBeTruthy();
     expect(screen.getByText('互动达均值 2.4 倍')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '拆解' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看拆解 · 同城口腔真实探店避坑' }));
     fireEvent.click(screen.getByRole('button', { name: '忽略' }));
     fireEvent.click(screen.getByRole('button', { name: '一键追爆' }));
     fireEvent.click(screen.getByRole('button', { name: '复用此基因创作' }));
@@ -97,6 +101,39 @@ describe('Feature 931 @lingshu/ui viral & A2UI components (interactive + state m
     expect(onStartChase).toHaveBeenCalledTimes(1);
     expect(onReuse).toHaveBeenCalledTimes(1);
     expect(onChangeSpokenText).toHaveBeenCalledWith('更新后的口播词');
+  });
+
+  it('renders viral toolbar controls and switches tabs', () => {
+    const onTab = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <div>
+        <ViralButton variant="secondary">监控配置</ViralButton>
+        <ViralButton size="cta" variant="primary">发起追爆</ViralButton>
+        <ViralSelect aria-label="选择门店" value="" onValueChange={onSelect} options={[{ value: '', label: '全部门店（连锁总览）' }]} />
+        <ViralTabs ariaLabel="追爆模块切换" value="radar" onChange={onTab} items={[{ value: 'radar', label: '爆款雷达' }, { value: 'tasks', label: '追爆任务' }]} />
+      </div>,
+    );
+    expect(screen.getByRole('button', { name: '监控配置' }).className).toContain('h-control-viral');
+    expect(screen.getByRole('button', { name: '发起追爆' }).className).toContain('h-control-viral-cta');
+    expect(screen.getByLabelText('选择门店').className).toContain('h-control-viral-select');
+    expect(screen.getByRole('tab', { name: '爆款雷达' }).className).not.toContain('outline-2');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '追爆任务' }));
+    expect(onTab).toHaveBeenCalledWith('tasks');
+  });
+
+  it('renders ROI KPI at prototype scale and expands the caliber note', () => {
+    render(
+      <div>
+        <ViralKpiStrip items={[{ label: '近 30 天追爆发布', value: '0', subText: '桌面端错峰发布后计入' }]} />
+        <ViralReviewNote title="统计口径">每条作品取最新累计值。</ViralReviewNote>
+      </div>,
+    );
+    expect(screen.getByText('近 30 天追爆发布').className).toContain('text-label');
+    expect(screen.getByText('0').className).toContain('text-viral-kpi');
+    expect(screen.queryByText('每条作品取最新累计值。')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '统计口径' }));
+    expect(screen.getByText('每条作品取最新累计值。')).toBeTruthy();
   });
 
   it('dispatches all 5 A2UI action categories and hides edit button in readonlyMode', async () => {
@@ -176,19 +213,19 @@ describe('Feature 931 @lingshu/ui viral & A2UI components (interactive + state m
       </LiquidActionProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '进入追爆中心' }));
+    fireEvent.click(screen.getByRole('button', { name: '在追爆中心查看' }));
     expect(onSafeNavigate).toHaveBeenCalledWith('/viral');
 
-    fireEvent.click(screen.getByRole('button', { name: '分镜微调' }));
+    fireEvent.click(screen.getByRole('button', { name: '微调分镜与预览' }));
     expect(onInspectModal).toHaveBeenCalledWith({
       modalKind: 'viral_storyboard_editor',
       refId: 'vdft_1',
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '批准并发布' }));
+    fireEvent.click(screen.getByRole('button', { name: '审批并派发矩阵发布' }));
     expect(onHitlDecide).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    fireEvent.click(screen.getByRole('button', { name: '仅重试此条' }));
     expect(onDirectApi).toHaveBeenCalledTimes(1);
 
     // 只读态应隐藏「分镜微调」与审批操作按钮
@@ -218,7 +255,7 @@ describe('Feature 931 @lingshu/ui viral & A2UI components (interactive + state m
         />
       </LiquidActionProvider>,
     );
-    expect(screen.queryByRole('button', { name: '分镜微调' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '批准并发布' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '微调分镜与预览' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '审批并派发矩阵发布' })).toBeNull();
   });
 });

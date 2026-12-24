@@ -1,6 +1,13 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useRef, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useRef, type ReactElement, type ReactNode } from 'react';
+
+/** 嵌套弹窗按层抬高遮罩和内容，避免后一层被前一层挡住或透出底表单 */
+export const DialogLayerContext = createContext(0);
+
+export function dialogLayerZ(layer: number) {
+  return { overlay: 30 + layer * 20, content: 40 + layer * 20 };
+}
 
 export type ModalSize = 'md' | 'lg' | 'xl';
 /** hug：外壳贴内容；stable：按 size 锁外壳高度，切换主内容时不再跳动 */
@@ -21,7 +28,7 @@ type BaseDialogProps = {
   children: ReactNode;
 };
 
-type ModalAppearance = 'library' | 'default' | 'shop' | 'checkout' | 'gateway';
+export type ModalAppearance = 'library' | 'default' | 'shop' | 'checkout' | 'gateway' | 'feed' | 'viral';
 
 type ModalProps = BaseDialogProps & {
   /** md(520px 默认) / lg(760px 表单或双栏) / xl(1040px 多列对比矩阵) */
@@ -29,7 +36,9 @@ type ModalProps = BaseDialogProps & {
   /**
    * shop：订阅选购居中大窗；
    * checkout：双栏收银台；
-   * gateway：模型网关 flowbox（渐变 dock + 固定高度，对齐 gateway.html dialog.flowbox）
+   * gateway：模型网关 flowbox（渐变 dock + 固定高度，对齐 gateway.html dialog.flowbox）；
+   * feed：发起追爆固定 860×490 工作台弹窗；
+   * viral：追爆监控/拆解 660px 居中弹窗
    */
   appearance?: ModalAppearance;
   /** 仅 default 外观生效。默认 hug，现有短表单不用改调用 */
@@ -56,12 +65,15 @@ function resolveSizeClass(size: ModalSize, appearance: ModalAppearance, viewport
   if (appearance === 'shop') return 'w-[min(970px,96vw)]';
   if (appearance === 'checkout') return 'w-[min(736px,95vw)] h-[min(44rem,calc(100dvh_-_2rem))]';
   if (appearance === 'gateway') return 'w-[min(1000px,96vw)] h-[min(755px,91dvh)]';
+  if (appearance === 'feed') return 'w-[min(860px,94vw)] h-[min(490px,90dvh)] overflow-hidden';
+  if (appearance === 'viral') return 'w-[min(660px,94vw)]';
   const lock = viewport === 'stable' ? stableHeightClass[size] : '';
   return `${modalSizeClass[size]} ${lock}`.trim();
 }
 
 /** pane 只在外壳高度已经有界时生效，避免贴内容弹窗把内部滚动层撑开后永不滚动 */
 function bodyLocksScroll(appearance: ModalAppearance, viewport: ModalViewport, scroll: ModalScroll) {
+  if (appearance === 'feed') return true;
   if (scroll !== 'pane') return false;
   if (appearance === 'library') return false;
   if (appearance !== 'default') return true;
@@ -88,9 +100,12 @@ function DialogPanel({
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const layer = useContext(DialogLayerContext);
+  const z = dialogLayerZ(layer);
   const isShop = appearance === 'shop';
   const isCheckout = appearance === 'checkout';
   const isGateway = appearance === 'gateway';
+  const isFeed = appearance === 'feed';
   const hideChrome = isShop || isCheckout;
   return (
     <Dialog.Root modal open={open} onOpenChange={onOpenChange}>
@@ -98,10 +113,13 @@ function DialogPanel({
       <Dialog.Portal>
         <Dialog.Overlay
           data-slot="dialog-overlay"
-          className="fixed inset-0 z-30 bg-overlay/35 backdrop-blur-xs transition-opacity duration-200 motion-reduce:transition-none"
+          className={`fixed inset-0 backdrop-blur-xs transition-opacity duration-200 motion-reduce:transition-none ${layer > 0 ? 'bg-overlay/55' : 'bg-overlay/35'}`}
+          style={{ zIndex: z.overlay }}
         />
         <Dialog.Content
-          className={`fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl text-content ${sizeClass} ${isShop ? 'billing-shop-shell billing-shop-dialog shadow-overlay' : 'border border-hairline bg-surface shadow-overlay'} ${isCheckout ? 'overflow-hidden' : ''} ${isGateway ? 'gw-flowbox' : ''}`}
+          data-slot="dialog-content"
+          style={{ zIndex: z.content }}
+          className={`fixed top-1/2 left-1/2 flex max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl text-content ${sizeClass} ${isShop ? 'billing-shop-shell billing-shop-dialog shadow-overlay' : 'border border-hairline bg-surface shadow-overlay'} ${isCheckout ? 'overflow-hidden' : ''} ${isGateway ? 'gw-flowbox' : ''}`}
           {...(!description && { 'aria-describedby': undefined })}
           onOpenAutoFocus={() => {
             // 受控浮层可以由面板外的按钮打开，关闭后仍需归还键盘焦点。
@@ -127,7 +145,7 @@ function DialogPanel({
           >
             <div className={`min-w-0 flex-1 space-y-1 ${isCheckout ? 'sr-only' : ''}`}>
               <Dialog.Title
-                className={`${isGateway ? 'text-section font-semibold leading-snug text-content' : 'text-section font-semibold text-content'} ${hideChrome || identity ? 'sr-only' : ''}`}
+                className={`${isGateway ? 'text-section font-semibold leading-snug text-content' : isFeed ? 'text-viral-modal font-semibold text-content' : 'text-section font-semibold text-content'} ${hideChrome || identity ? 'sr-only' : ''}`}
               >
                 {title}
               </Dialog.Title>
@@ -150,29 +168,31 @@ function DialogPanel({
               <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </Dialog.Close>
           </header>
-          <div
-            data-slot="modal-body"
-            className={`${
-              pane
-                ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-                : 'modal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain'
-            } ${isCheckout ? 'p-0' : isGateway ? 'gw-inside px-5 py-4' : `px-6 py-5 ${isShop ? 'billing-shop-body' : ''}`}`}
-          >
-            {children}
-          </div>
-          {footer ? (
-            <footer
-              className={`flex shrink-0 flex-wrap items-center justify-end gap-2.5 ${
-                hideChrome
-                  ? 'border-0 bg-transparent px-6 py-4'
-                  : isGateway
-                    ? 'gw-bottom border-t border-hairline px-5 py-3.5'
-                    : 'border-t border-hairline px-6 py-4'
-              }`}
+          <DialogLayerContext.Provider value={layer + 1}>
+            <div
+              data-slot="modal-body"
+              className={`${
+                pane
+                  ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+                  : 'modal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain'
+              } ${isCheckout ? 'p-0' : isGateway ? 'gw-inside px-5 py-4' : `px-6 py-5 ${isShop ? 'billing-shop-body' : ''}`}`}
             >
-              {footer}
-            </footer>
-          ) : null}
+              {children}
+            </div>
+            {footer ? (
+              <footer
+                className={`flex shrink-0 flex-wrap items-center justify-end gap-2.5 ${
+                  hideChrome
+                    ? 'border-0 bg-transparent px-6 py-4'
+                    : isGateway
+                      ? 'gw-bottom border-t border-hairline px-5 py-3.5'
+                      : 'border-t border-hairline px-6 py-4'
+                }`}
+              >
+                {footer}
+              </footer>
+            ) : null}
+          </DialogLayerContext.Provider>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

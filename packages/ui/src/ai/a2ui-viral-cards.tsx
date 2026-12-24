@@ -26,7 +26,7 @@ export function ViralDeconstructCard({ props }: { readonly props: ViralDeconstru
       footerActions={
         <>
           <LiquidActionButton
-            label="进入追爆中心"
+            label="在追爆中心查看"
             variant="ghost"
             action={{ kind: 'INSPECT_NAV', target: { routePath: props.viralCenterPath } }}
           />
@@ -49,12 +49,15 @@ export function ViralDeconstructCard({ props }: { readonly props: ViralDeconstru
           <Tag tone="gray">{props.hookType}</Tag>
           <Tag tone="gray">{VIRAL_CONTENT_FORMAT_LABELS[props.recommendedFormat]}</Tag>
         </div>
-        <h4 className="text-pretty text-subhead font-semibold text-content">{props.title}</h4>
-        <ul className="list-disc space-y-1 pl-4 text-caption text-content-muted">
+        <h4 className="text-pretty text-subhead font-semibold text-brand-action">爆款基因拆解完成</h4>
+        <p className="text-caption text-content-muted">
+          来源：{props.sourceLabel}「{props.title}」 · {props.hookType} · {VIRAL_CONTENT_FORMAT_LABELS[props.recommendedFormat]}
+        </p>
+        <div className="rounded-md bg-surface-subtle px-3 py-2.5 text-caption leading-relaxed text-content">
           {props.highlights.map((h, i) => (
-            <li key={i}>{h}</li>
+            <p key={i}>{h}</p>
           ))}
-        </ul>
+        </div>
       </div>
     </LiquidSurfaceFrame>
   );
@@ -93,7 +96,7 @@ export function ViralDraftCard({
         <>
           {!readonlyMode ? (
             <LiquidActionButton
-              label="分镜微调"
+              label="微调分镜与预览"
               variant="secondary"
               action={{
                 kind: 'INSPECT_NAV',
@@ -114,7 +117,7 @@ export function ViralDraftCard({
                 }}
               />
               <LiquidActionButton
-                label="批准并发布"
+                label="审批并派发矩阵发布"
                 variant="primary"
                 action={{
                   kind: 'HITL_DECISION',
@@ -162,8 +165,23 @@ export function ViralDraftCard({
             <StatusBadge tone="red">跨平台差异不足</StatusBadge>
           ) : null}
         </div>
-        <h4 className="text-pretty text-subhead font-semibold text-content">{props.title}</h4>
+        <h4 className="text-pretty text-subhead font-semibold text-brand-action">追爆成稿与轻量短视频已就绪</h4>
+        <p className="text-caption text-content-muted">{props.title}</p>
         <p className="line-clamp-2 text-caption text-content-muted">{props.summaryPreview}</p>
+        {props.storyboardThumbs.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {props.storyboardThumbs.slice(0, 4).map((thumb, idx) => (
+              <img
+                key={`${thumb}-${idx}`}
+                src={thumb}
+                alt=""
+                width={76}
+                height={56}
+                className="h-14 w-[76px] rounded-md object-cover"
+              />
+            ))}
+          </div>
+        ) : null}
         {props.cannotDecideReason && !canApprove ? (
           <p className="text-caption text-content-muted">{props.cannotDecideReason}</p>
         ) : null}
@@ -187,7 +205,7 @@ export function ViralPublishCard({ props }: { readonly props: ViralPublishCardPr
     >
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-subhead font-semibold text-content">矩阵发布进度</span>
+          <span className="text-subhead font-semibold text-content">多平台矩阵发布进度</span>
           <StatusBadge
             tone={
               props.taskStatus === 'PUBLISHED'
@@ -227,7 +245,7 @@ export function ViralPublishCard({ props }: { readonly props: ViralPublishCardPr
                 </StatusBadge>
                 {item.canRetry ? (
                   <LiquidActionButton
-                    label="重试"
+                    label="仅重试此条"
                     variant="secondary"
                     action={{
                       kind: 'DIRECT_API',

@@ -243,7 +243,11 @@ export function InvocationDetailModal({
               </div>
               <div>
                 <Text size="label" tone="muted">首字 / 总耗时</Text>
-                <div><Text mono weight="semibold">{detail.ttftMs ?? '-'} / {detail.totalLatencyMs} ms</Text></div>
+                <div>
+                  <Text mono weight="semibold">
+                    {detail.ttftMs !== null ? detail.ttftMs : '—'} / {detail.totalLatencyMs} ms
+                  </Text>
+                </div>
               </div>
               <div>
                 <Text size="label" tone="muted">采购成本</Text>

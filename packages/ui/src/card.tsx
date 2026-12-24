@@ -32,15 +32,20 @@ export function MetricCapsule(props: {
   highlight?: boolean;
   active?: boolean;
   onClick?: () => void;
+  /** 左侧图形，如提及率环形进度 */
+  visual?: ReactNode;
+  /** 卡片内入口；仅在未传 onClick 时渲染，避免按钮套按钮 */
+  action?: ReactNode;
 }) {
   const { highlight, active, onClick } = props;
   const baseCls = cn(
-    'space-y-1 rounded-md border p-4 text-left',
+    'rounded-md border p-4 text-left',
+    props.visual ? 'flex items-center gap-3' : 'space-y-1',
     highlight || active ? 'border-brand/30 bg-surface-selected' : 'border-hairline bg-surface',
     onClick && 'w-full cursor-pointer transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
   );
-  const content = (
-    <>
+  const body = (
+    <div className={cn('min-w-0', props.visual ? 'flex-1 space-y-1' : 'space-y-1')}>
       <div className={cn('text-label', highlight || active ? 'text-brand-action' : 'text-content-muted')}>
         {props.label}
       </div>
@@ -48,6 +53,13 @@ export function MetricCapsule(props: {
         {props.value}
       </div>
       {props.subText ? <div className="text-label text-content-subtle">{props.subText}</div> : null}
+      {!onClick && props.action ? <div className="pt-1">{props.action}</div> : null}
+    </div>
+  );
+  const content = (
+    <>
+      {props.visual}
+      {body}
     </>
   );
   if (onClick) {

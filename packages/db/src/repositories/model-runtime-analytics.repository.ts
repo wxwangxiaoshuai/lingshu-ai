@@ -13,6 +13,7 @@ export interface OverviewAggregateFilter {
 export interface OverviewCoreAggregateRow {
   readonly totalCalls: number;
   readonly succeededCalls: number;
+  readonly failedCalls: number;
   readonly totalCostMicros: number;
   readonly totalDirectPoints: number;
   readonly totalAggregatedPoints: number;
@@ -156,6 +157,7 @@ export const modelInvocationAnalyticsRepository = {
         SELECT
           COUNT(*)::int AS total_calls,
           COUNT(*) FILTER (WHERE status = 'SUCCEEDED')::int AS succeeded_calls,
+          COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed_calls,
           COALESCE(SUM(cost_cny_micros), 0)::bigint AS total_cost_micros,
           COALESCE(SUM(charged_points), 0)::bigint AS total_direct_points,
           COALESCE(SUM(COALESCE(computed_points, 0)), 0)::bigint AS total_aggregated_points,
@@ -262,6 +264,7 @@ export const modelInvocationAnalyticsRepository = {
     const core: OverviewCoreAggregateRow = {
       totalCalls: Number(c.total_calls ?? 0),
       succeededCalls: Number(c.succeeded_calls ?? 0),
+      failedCalls: Number(c.failed_calls ?? 0),
       totalCostMicros: Number(c.total_cost_micros ?? 0),
       totalDirectPoints: Number(c.total_direct_points ?? 0),
       totalAggregatedPoints: Number(c.total_aggregated_points ?? 0),

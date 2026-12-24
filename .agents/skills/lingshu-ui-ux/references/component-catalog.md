@@ -9,7 +9,7 @@
 | 语义原语 | `Text`、`Heading`、`Surface`、`Divider`、`Icon`、`linkClassName`、`subNavItemClassName` |
 | 操作 | `Button`、`ButtonGroup`、`Tabs`（`UnderlineTabs`）、`SegmentedControl`、`DropdownMenu` |
 | 表单 | `FormField`、`TextInput`、`PhoneInput`、`PasswordInput`、`SmsCodeInput`、`SelectInput`、`Combobox`、`Textarea`、`Checkbox`、`RadioGroup`、`Switch`、`DatePicker`、`DateRange` |
-| 展示 | `Card`、`StatCard`、`MetricCapsule`、`Tag`、`StatusBadge`、`Avatar`、`AppIcon`、`Progress`、`Skeleton`、`Breadcrumb`、`Accordion` |
+| 展示 | `Card`、`StatCard`、`MetricCapsule`、`Tag`、`StatusBadge`、`Avatar`、`AppIcon`、`Progress`、`ProgressRing`、`Skeleton`、`Breadcrumb`、`Accordion` |
 | 数据 | `DataTable`、`LightTable`、`Pagination`、`StepRail`、`A2UISurface` |
 | 浮层与反馈 | `Modal`、`Drawer`、`AlertDialog`、`CommandPalette`、`Tooltip`、`Popover`、`toast` / `AppToaster`、`Notification`、`TopBanner`、`InlineCallout`、`DismissibleNoticeBar` |
 | 状态页 | `PageSkeleton`、`EmptyState`、`ComingSoonState`、`ErrorPage`、`AppErrorBoundary` |

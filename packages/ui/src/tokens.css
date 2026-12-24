@@ -20,6 +20,7 @@
 @import "./admin-ops-stage.css"; /* 管理端租户/认证/计费/订单运营面板 */
 @import "./ai/gateway-stage.css"; /* 管理端模型网关挂载步骤 / 配价双列 / 策略轨道 */
 @import "./knowledge-stage.css"; /* 知识库双端 3D 书本封面 / 轻列表 / 原件纸张 / 占比条 */
+@import "./viral-stage.css"; /* 追爆中心封面、竖屏预览与基因三帧 */
 
 @source "./";
 
@@ -51,6 +52,10 @@
   --ref-teal-500: #00d6b9;
 
   /* 中性（V4 冷调蓝灰） */
+  --ref-viral-phone: #0f172a;
+  --ref-viral-phone-fade: rgb(15 23 42 / 88%);
+  --ref-viral-cover-chip: rgb(18 30 48 / 56%);
+  --ref-viral-warm-sub: #fde047;
   --ref-gray-900: #172438;
   --ref-gray-600: #475b74;
   --ref-gray-550: #5d6b7e;
@@ -435,6 +440,10 @@
   --color-surface-hover: var(--ref-gray-200);
   --color-surface-selected: var(--ref-blue-50);
   --color-surface-selected-hover: var(--ref-blue-100);
+  --color-viral-phone: var(--ref-viral-phone);
+  --color-viral-phone-fade: var(--ref-viral-phone-fade);
+  --color-viral-cover-chip: var(--ref-viral-cover-chip);
+  --color-viral-warm-sub: var(--ref-viral-warm-sub);
 
   --color-content: var(--ref-gray-900);
   --color-content-muted: var(--ref-gray-600);
@@ -546,15 +555,27 @@
   --spacing-control-md: 32px;
   --spacing-control-lg: 40px;
   --spacing-control-auth: 40px;
+  --spacing-control-viral: 35px;
+  --spacing-control-viral-cta: 36px;
+  --spacing-control-viral-select: 36px;
+  --spacing-control-viral-footer: 38px;
+  --spacing-control-viral-feed: 50px;
+  --spacing-viral-tab: 13px;
+  --spacing-viral-tab-bar: 3px;
 
   /* 字阶：label/body/section/heading/metric 沿用，新增 Display 三档 */
   --text-label: 12px;
+  --text-caption: 12px;
   --text-auth-note: 13px;
+  --text-viral-tab: 15px;
+  --text-viral-section: 17px;
+  --text-viral-modal: 19px;
   --text-auth-title: 25px;
   --text-body: 14px;
   --text-section: 16px;
   --text-heading: 20px;
   --text-metric: 24px;
+  --text-viral-kpi: 29px;
   --text-display-sm: 28px;
   --text-display-md: 32px;
   --text-display-lg: 40px;
@@ -562,6 +583,7 @@
   /* 圆角五档 4/6/8/12/16 + 商家端主画布 15px（对齐 merchant-shell.css） */
   --radius-xs: 4px;
   --radius-sm: 6px;
+  --radius-viral: 7px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;

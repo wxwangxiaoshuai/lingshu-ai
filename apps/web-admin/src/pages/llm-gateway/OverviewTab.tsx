@@ -46,6 +46,7 @@ export interface OverviewTabProps {
   readonly onJumpToInvocations?: (opts?: {
     profileKey?: string;
     trafficLane?: 'all' | 'primary' | 'canary' | 'canary_fallback' | 'jev_fallback';
+    status?: 'FAILED' | 'SUCCEEDED' | 'ABORTED';
   }) => void;
   readonly onJumpToProviders?: () => void;
   readonly onOpenProfileConfig?: (profileKey?: string) => void;
@@ -117,6 +118,7 @@ export function OverviewTab({
   const profileRanks = (metrics?.profileRanking ?? []).filter((item) => item.calls > 0);
   const activeCanaryProfiles = metrics?.activeCanaryProfiles ?? [];
 
+  const failedCalls = k?.failedCalls ?? 0;
   const kpi = [
     {
       label: '总调用次数',
@@ -126,10 +128,17 @@ export function OverviewTab({
         : '暂无切换',
     },
     {
+      label: '失败次数',
+      value: failedCalls.toLocaleString(),
+      sub: failedCalls > 0 ? '查看失败明细' : hasCalls ? '近窗无失败调用' : '暂无调用记录',
+      alert: failedCalls > 0,
+      jumpFailed: failedCalls > 0,
+    },
+    {
       label: '整体成功率',
       value: formatGatewaySuccessRate(k?.totalCalls, k?.successRateBps),
       sub: hasCalls
-        ? `24h 异步成功 ${formatAsyncSuccessRate(k!.asyncFinished24h, k!.asyncSuccessRate24h)}`
+        ? `失败 ${failedCalls.toLocaleString()} 次 · 异步成功 ${formatAsyncSuccessRate(k!.asyncFinished24h, k!.asyncSuccessRate24h)}`
         : '暂无调用记录',
     },
     {
@@ -151,7 +160,7 @@ export function OverviewTab({
       value: (k?.activeAsyncJobsCount ?? 0).toLocaleString(),
       sub: `24h 完结 ${(k?.asyncFinished24h ?? 0).toLocaleString()} 笔`,
     },
-  ] as const;
+  ];
 
   const expStrip = [
     {
@@ -282,20 +291,34 @@ export function OverviewTab({
         </InlineCallout>
       ) : null}
 
-      {/* 第一层 A：核心 5 项 KPI */}
+      {/* 第一层 A：核心运行 KPI，失败次数单独露出便于一眼发现异常 */}
       <section className="gw-metrics-panel" aria-label="核心运行指标">
         <div className="gw-metrics">
           {kpi.map((item) => (
-            <div key={item.label} className="gw-metric">
+            <div
+              key={item.label}
+              className={'alert' in item && item.alert ? 'gw-metric gw-metric-alert' : 'gw-metric'}
+            >
               <span className="gw-metric-label">{item.label}</span>
               <strong className="gw-metric-value">{item.value}</strong>
-              <span className="gw-metric-sub">{item.sub}</span>
+              {'jumpFailed' in item && item.jumpFailed && onJumpToInvocations ? (
+                <Button
+                  type="button"
+                  variant="danger-ghost"
+                  size="sm"
+                  onClick={() => onJumpToInvocations({ status: 'FAILED' })}
+                >
+                  {item.sub}
+                </Button>
+              ) : (
+                <span className="gw-metric-sub">{item.sub}</span>
+              )}
             </div>
           ))}
         </div>
       </section>
 
-      {/* 第一层 B：体验与缓存护航条（4 格） */}
+      {/* 第一层 B：体验与缓存护航条（4 格）；失败次数只在上方 KPI 露出 */}
       <Surface
         as="section"
         aria-label="体验与缓存护航指标"

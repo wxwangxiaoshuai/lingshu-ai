@@ -13,6 +13,15 @@ vi.mock('../../session/merchant-session', () => ({
   useMerchantReadOnly: () => mockUseMerchantReadOnly(),
 }));
 
+vi.mock('../../api/file-api', () => ({
+  previewUploadedFile: vi.fn().mockResolvedValue(''),
+  fileApi: { downloadUrl: vi.fn() },
+}));
+
+vi.mock('../../hooks/use-file-upload', () => ({
+  useFileUpload: () => vi.fn(),
+}));
+
 vi.mock('../../api/viral', () => ({
   viralApi: {
     getMonitors: vi.fn(),
@@ -22,10 +31,14 @@ vi.mock('../../api/viral', () => ({
     ignoreRadar: vi.fn(),
     restoreRadar: vi.fn(),
     feedTask: vi.fn(),
+    generateDrafts: vi.fn(),
     listTasks: vi.fn(),
     getTaskDetail: vi.fn(),
     updateDraft: vi.fn(),
+    renderDraft: vi.fn(),
     publishTask: vi.fn(),
+    resumePublishItem: vi.fn(),
+    reconcilePublishItem: vi.fn(),
     listGenes: vi.fn(),
     getRoiOverview: vi.fn(),
     refreshWorkMetrics: vi.fn(),
@@ -45,6 +58,7 @@ describe('ViralCenterPage interactive UI & role tests (P0-7 / P1-1 / P1-8)', () 
     mockUseMerchantSession.mockReturnValue({
       user: { id: 'usr_owner', role: 'tenant_owner', displayName: '王老板' },
       tenant: { id: 'tn_demo', name: '静安口腔' },
+      stores: [{ id: 'str_1', name: '静安店' }],
       currentStoreId: 'str_1',
     });
     vi.mocked(viralApi.getMonitors).mockResolvedValue({
@@ -118,6 +132,7 @@ describe('ViralCenterPage interactive UI & role tests (P0-7 / P1-1 / P1-8)', () 
     vi.mocked(viralApi.updateDraft).mockResolvedValue({ ok: true });
     vi.mocked(viralApi.publishTask).mockResolvedValue({ ok: true });
     vi.mocked(viralApi.feedTask).mockResolvedValue({ id: 'vtsk_new', title: '新追爆任务' });
+    vi.mocked(viralApi.generateDrafts).mockResolvedValue({ ok: true });
     vi.mocked(viralApi.saveMonitors).mockResolvedValue({ ok: true });
     vi.mocked(viralApi.listCandidateAssets).mockResolvedValue({
       items: [{ id: 'ast_real_1', title: '静安店门头实拍' }],
@@ -171,20 +186,20 @@ describe('ViralCenterPage interactive UI & role tests (P0-7 / P1-1 / P1-8)', () 
     fireEvent.mouseDown(roiTab, { button: 0 });
     fireEvent.click(roiTab);
     await waitFor(() => {
-      expect(screen.getByText(/1,234\.56/)).toBeTruthy();
+      expect(screen.getAllByText(/1,234\.56/).length).toBeGreaterThan(0);
     });
 
     // 切到「追爆任务」打开分镜微调弹窗，验证真实加载草稿并调用 updateDraft
     const tasksTab = screen.getByRole('tab', { name: /追爆任务/ });
     fireEvent.mouseDown(tasksTab, { button: 0 });
     fireEvent.click(tasksTab);
-    fireEvent.click(await screen.findByRole('button', { name: '分镜微调' }));
+    fireEvent.click(await screen.findByRole('button', { name: '微调并发布' }));
 
     const textarea = await screen.findByLabelText('分镜 1 口播词');
     expect((textarea as HTMLTextAreaElement).value).toBe('原始分镜口播');
 
     fireEvent.change(textarea, { target: { value: '修改后的门店实拍口播' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存分镜修改' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
 
     await waitFor(() => {
       expect(viralApi.updateDraft).toHaveBeenCalledWith(
@@ -201,6 +216,7 @@ describe('ViralCenterPage interactive UI & role tests (P0-7 / P1-1 / P1-8)', () 
     mockUseMerchantSession.mockReturnValue({
       user: { id: 'usr_op', role: 'store_operator', displayName: '小李运营' },
       tenant: { id: 'tn_demo', name: '静安口腔' },
+      stores: [{ id: 'str_1', name: '静安店' }],
       currentStoreId: 'str_1',
     });
     mockUseMerchantReadOnly.mockReturnValue(true);
@@ -259,20 +275,23 @@ describe('ViralCenterPage interactive UI & role tests (P0-7 / P1-1 / P1-8)', () 
 
     // 打开监控配置弹窗，验证展示既有监控项并保存新词
     fireEvent.click(screen.getByRole('button', { name: '监控配置' }));
-    expect(await screen.findByText('静安种植牙')).toBeTruthy();
+    expect(await screen.findByText(/静安种植牙/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('新增行业关键词'), { target: { value: '同城矫正' } });
+    fireEvent.click(screen.getByRole('button', { name: '添加' }));
     fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
     await waitFor(() => {
       expect(viralApi.saveMonitors).toHaveBeenCalledWith(
         expect.objectContaining({
-          keywords: [{ value: '同城矫正', status: 'ACTIVE' }],
+          keywords: expect.arrayContaining([
+            expect.objectContaining({ value: '静安种植牙' }),
+            expect.objectContaining({ value: '同城矫正', status: 'ACTIVE' }),
+          ]),
         }),
       );
     });
 
     // 点击雷达追爆按钮，提交时应透传 radarItemId
     fireEvent.click(screen.getByRole('button', { name: '一键追爆' }));
-    fireEvent.click(await screen.findByRole('button', { name: '开始拆解爆款' }));
     await waitFor(() => {
       expect(viralApi.feedTask).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -299,7 +318,7 @@ describe('ViralCenterPage interactive UI & role tests (P0-7 / P1-1 / P1-8)', () 
     expect(screen.getByText('静安店门头实拍')).toBeTruthy();
 
     // 弹窗内确认发布调用 publishTask
-    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认矩阵发布' }));
     await waitFor(() => {
       expect(viralApi.publishTask).toHaveBeenCalledWith(
         'vtsk_1',

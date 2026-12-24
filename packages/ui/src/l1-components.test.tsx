@@ -13,6 +13,7 @@ import {
   InlineCallout,
   Pagination,
   Progress,
+  ProgressRing,
   SegmentedMeter,
   RadioGroup,
   SegmentedControl,
@@ -179,6 +180,13 @@ describe('导航与反馈', () => {
     expect(screen.getByRole('meter', { name: '记忆容量占用' })).toBeTruthy();
     expect(screen.getByText('经营画像')).toBeTruthy();
     expect(screen.getByText('620 / 1,500 Tokens')).toBeTruthy();
+  });
+
+  it('ProgressRing 暴露可读名称，无数据时仍画出空轨道', () => {
+    const { rerender } = render(<ProgressRing aria-label="提及率 67%" value={67} />);
+    expect(screen.getByRole('img', { name: '提及率 67%' })).toBeTruthy();
+    rerender(<ProgressRing aria-label="尚无提及率" />);
+    expect(screen.getByRole('img', { name: '尚无提及率' })).toBeTruthy();
   });
 
   it('InlineCallout error 使用 alert 角色', () => {

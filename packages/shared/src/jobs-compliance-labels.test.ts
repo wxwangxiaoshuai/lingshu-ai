@@ -25,8 +25,11 @@ import {
   JOB_QUEUE_VALUES,
   JOB_STATE_LABELS,
   JOB_TRIGGER_SOURCE_LABELS,
+  ASYNC_WORKLOAD_JOB_LABELS,
+  ASYNC_WORKLOAD_JOB_NAME_VALUES,
   MAINTENANCE_JOB_LABELS,
   MAINTENANCE_JOB_NAME_VALUES,
+  REQUIRED_QUEUE_JOB_HANDLERS,
   REWRITE_CANDIDATE_SOURCE_LABELS,
   REWRITE_CANDIDATE_SOURCES,
   REWRITE_CANDIDATE_STATUS_LABELS,
@@ -42,6 +45,13 @@ describe('jobs-labels & compliance-labels SSOT', () => {
       expect(MAINTENANCE_JOB_LABELS[jobName]).toBeTruthy();
       expect(getJobDisplayName(jobName)).toBe(MAINTENANCE_JOB_LABELS[jobName]);
     }
+    for (const jobName of ASYNC_WORKLOAD_JOB_NAME_VALUES) {
+      expect(ASYNC_WORKLOAD_JOB_LABELS[jobName]).toBeTruthy();
+      expect(getJobDisplayName(jobName)).toBe(ASYNC_WORKLOAD_JOB_LABELS[jobName]);
+    }
+    expect(REQUIRED_QUEUE_JOB_HANDLERS.system_maintenance).toEqual(MAINTENANCE_JOB_NAME_VALUES);
+    expect(REQUIRED_QUEUE_JOB_HANDLERS.viral_media_render).toEqual(['viral.video-render']);
+    expect(REQUIRED_QUEUE_JOB_HANDLERS.async_workload).not.toContain('viral.video-render');
     expect(getJobDisplayName('custom.unknown')).toBe('custom.unknown');
     expect(JOB_STATE_LABELS.failed).toBe('失败');
     expect(JOB_TRIGGER_SOURCE_LABELS.dlq_replay).toBe('死信重放');

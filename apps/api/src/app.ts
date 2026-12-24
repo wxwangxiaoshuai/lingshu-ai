@@ -22,6 +22,7 @@ import { createDbPool, desktopRepository, subscriptionRepository, tenantReposito
 import { createWecomApiModule, registerWecomScrmRoutes, registerWecomWebhookRoutes } from './modules/wecom/index.js';
 import { createGeoComplianceAdapter,
   createBochaWebSearchAdapter,
+  createMockWebSearchAdapter,
   createGeoCreditPrecheckAdapter,createGeoCreditDeductAdapter,
   createGeoDesktopDispatchAdapter,
   createGeoInfoCardService,
@@ -1741,7 +1742,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           : undefined;
 
         const search=process.env.WEB_SEARCH_PROVIDER==='bocha'&&process.env.BOCHA_API_KEY?.trim()
-          ? createBochaWebSearchAdapter({apiKey:process.env.BOCHA_API_KEY.trim(),baseUrl:process.env.BOCHA_API_BASE_URL,logger}):undefined;
+          ? createBochaWebSearchAdapter({apiKey:process.env.BOCHA_API_KEY.trim(),baseUrl:process.env.BOCHA_API_BASE_URL,logger})
+          : env.NODE_ENV !== 'production' && process.env.WEB_SEARCH_PROVIDER !== 'disabled'
+            ? createMockWebSearchAdapter()
+            : undefined;
         const assetDistribution = createAssetDistribution({
           db: dbHandle.db,
           version: async (tenantId) =>
@@ -1761,6 +1765,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               await assetDistribution.recordAssetUsage(ctx.tenantId, ctx, { ...input, parentIds: [] });
             },
           },
+          poiSearch: search,
           cloudSearch:search?{async searchPublicAnswers(query){
             const {items}=await search.search({query,limit:5});
             const citedUrls=items.map(({title,url})=>({title,url,domain:new URL(url).hostname}));
