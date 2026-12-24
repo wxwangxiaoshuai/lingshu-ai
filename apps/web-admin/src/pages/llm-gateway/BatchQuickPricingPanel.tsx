@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import type { PricingMeterMode } from '@lingshu/shared';
 import {
   MODEL_TYPE_MANIFEST,
@@ -6,7 +6,6 @@ import {
   resolveRecommendedMeterMode,
 } from '@lingshu/shared/model-runtime';
 import {
-  Button,
   FormField,
   InlineCallout,
   SelectInput,
@@ -48,6 +47,19 @@ const FLAT_CHARGE_MODE_OPTIONS = [
   { value: 'PLATFORM_ABSORBED', label: '平台承担（不扣分）' },
 ];
 
+/** 判断该行是否已开始填写进价；完成并返回时据此决定保存还是暂跳过 */
+function rowHasPriceDraft(row: QuickPricingRow): boolean {
+  if (row.mode === 'LLM_TOKEN') {
+    return Boolean(
+      row.inputUncachedYuan.trim() ||
+        row.outputYuan.trim() ||
+        row.inputCachedYuan.trim() ||
+        row.cacheWriteYuan.trim(),
+    );
+  }
+  return Boolean(row.unitCostYuan.trim());
+}
+
 function buildInitialRows(models: readonly AdminModelAssetDto[]): QuickPricingRow[] {
   return models
     .filter((m) => m.meterStatus !== 'ACTIVE' && m.modelType !== 'realtime_voice')
@@ -72,10 +84,16 @@ function buildInitialRows(models: readonly AdminModelAssetDto[]): QuickPricingRo
     });
 }
 
+export interface BatchQuickPricingPanelHandle {
+  /** 完成并返回前落库：已填进价则保存，全部留空则视为暂跳过 */
+  savePending: () => Promise<boolean>;
+}
+
 export interface BatchQuickPricingPanelProps {
   readonly canManagePricing: boolean;
   readonly models: readonly AdminModelAssetDto[];
   readonly onPricingSaved: () => void;
+  readonly ref?: Ref<BatchQuickPricingPanelHandle>;
 }
 
 /**
@@ -85,9 +103,131 @@ export function BatchQuickPricingPanel({
   canManagePricing,
   models,
   onPricingSaved,
+  ref,
 }: BatchQuickPricingPanelProps) {
   const [rows, setRows] = useState<QuickPricingRow[]>(() => buildInitialRows(models));
   const [saving, setSaving] = useState(false);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  function patchRow(modelKey: string, patch: Partial<QuickPricingRow>) {
+    setRows((prev) => prev.map((r) => (r.model.modelKey === modelKey ? { ...r, ...patch } : r)));
+  }
+
+  async function handleSaveAll(): Promise<boolean> {
+    if (saving) return false;
+    const currentRows = rowsRef.current;
+    // 完成并返回：已填进价的行一并落库，全部留空则视为暂跳过
+    if (currentRows.every((row) => row.status === 'saved' || !rowHasPriceDraft(row))) {
+      return true;
+    }
+    setSaving(true);
+    try {
+      let savedCount = 0;
+      let failed = false;
+      const nextRows = [...currentRows];
+
+      for (let i = 0; i < nextRows.length; i += 1) {
+        const row = nextRows[i]!;
+        if (row.status === 'saved') continue;
+        if (!rowHasPriceDraft(row)) continue;
+        nextRows[i] = { ...row, status: 'saving', errorMsg: undefined };
+        setRows([...nextRows]);
+
+        try {
+          const manifest = MODEL_TYPE_MANIFEST[row.model.modelType];
+          if (row.mode === 'LLM_TOKEN') {
+            const inMicros = yuanStringToMicros(row.inputUncachedYuan.trim());
+            const cachedMicros =
+              manifest.supportsPromptCache && row.inputCachedYuan.trim()
+                ? yuanStringToMicros(row.inputCachedYuan.trim())
+                : 0;
+            const cacheWriteMicros =
+              manifest.supportsPromptCache && row.cacheWriteYuan.trim()
+                ? yuanStringToMicros(row.cacheWriteYuan.trim())
+                : 0;
+            const outMicros = manifest.hasOutputTokens ? yuanStringToMicros(row.outputYuan.trim()) : 0;
+            const parsedMul = parseMultiplierToMarkupBps(row.multiplierText);
+            if (!parsedMul.ok) throw new Error(parsedMul.error);
+            await adminBillingApi.createMeter({
+              meterKey: row.model.modelKey,
+              displayName: row.model.displayName,
+              mode: 'LLM_TOKEN',
+              status: 'ACTIVE',
+              costConfig: {
+                mode: 'LLM_TOKEN',
+                inputUncachedPricePerMillionMicros: inMicros,
+                inputCachedPricePerMillionMicros: cachedMicros,
+                cacheWritePricePerMillionMicros: cacheWriteMicros,
+                outputPricePerMillionMicros: outMicros,
+              },
+              chargeConfig: {
+                strategy: 'COST_MARKUP',
+                markupBps: parsedMul.bps,
+                pointFaceValueMicros: 10_000,
+                offPeakBenefitMode: 'PLATFORM_ARBITRAGE',
+                cacheBenefitMode: 'PASS_THROUGH',
+              },
+              freeOnFailure: true,
+              planDiscountBps: {},
+              changeNote: '发现弹窗批量快捷配价',
+            });
+          } else {
+            const unitCostMicros = yuanStringToMicros(row.unitCostYuan.trim());
+            const priceBasis = Math.max(1, Math.trunc(Number(row.priceBasisText || '1')));
+            const points = Math.max(0, Math.trunc(Number(row.pointsPerUnit || '0')));
+            await adminBillingApi.createMeter({
+              meterKey: row.model.modelKey,
+              displayName: row.model.displayName,
+              mode: 'FLAT_UNIT',
+              status: 'ACTIVE',
+              costConfig: {
+                mode: 'FLAT_UNIT',
+                unitName: row.unitName,
+                unitStep: 1,
+                roundingMode: 'CEIL',
+                unitCostMicros,
+                ...(priceBasis > 1 ? { priceBasisUnits: priceBasis } : {}),
+              },
+              chargeConfig:
+                row.flatChargeMode === 'PLATFORM_ABSORBED'
+                  ? { strategy: 'PLATFORM_ABSORBED' }
+                  : { strategy: 'FIXED_POINTS', pointsPerUnit: points },
+              freeOnFailure: true,
+              planDiscountBps: {},
+              changeNote: '发现弹窗批量快捷配价',
+            });
+          }
+          nextRows[i] = { ...row, status: 'saved', errorMsg: undefined };
+          savedCount += 1;
+        } catch (err) {
+          nextRows[i] = {
+            ...row,
+            status: 'error',
+            errorMsg: err instanceof Error ? err.message : '保存计价规则失败',
+          };
+          failed = true;
+        }
+        setRows([...nextRows]);
+      }
+
+      if (savedCount > 0) {
+        toast.success(`已生效 ${savedCount} 条模型计价规则`);
+        onPricingSaved();
+      }
+      return !failed;
+    } finally {
+      // 无论保存成功、失败或中途抛错，都要解除 saving，避免完成并返回被永久卡住
+      setSaving(false);
+    }
+  }
+
+  useImperativeHandle(ref, () => ({
+    savePending: async () => {
+      if (!canManagePricing || rowsRef.current.length === 0) return true;
+      return handleSaveAll();
+    },
+  }));
 
   if (!canManagePricing) {
     return (
@@ -105,118 +245,15 @@ export function BatchQuickPricingPanel({
     );
   }
 
-  function patchRow(modelKey: string, patch: Partial<QuickPricingRow>) {
-    setRows((prev) => prev.map((r) => (r.model.modelKey === modelKey ? { ...r, ...patch } : r)));
-  }
-
-  async function handleSaveAll() {
-    if (saving) return;
-    setSaving(true);
-    let savedCount = 0;
-    const nextRows = [...rows];
-
-    for (let i = 0; i < nextRows.length; i += 1) {
-      const row = nextRows[i]!;
-      if (row.status === 'saved') continue;
-      nextRows[i] = { ...row, status: 'saving', errorMsg: undefined };
-      setRows([...nextRows]);
-
-      try {
-        const manifest = MODEL_TYPE_MANIFEST[row.model.modelType];
-        if (row.mode === 'LLM_TOKEN') {
-          const inMicros = yuanStringToMicros(row.inputUncachedYuan.trim());
-          const cachedMicros =
-            manifest.supportsPromptCache && row.inputCachedYuan.trim()
-              ? yuanStringToMicros(row.inputCachedYuan.trim())
-              : 0;
-          const cacheWriteMicros =
-            manifest.supportsPromptCache && row.cacheWriteYuan.trim()
-              ? yuanStringToMicros(row.cacheWriteYuan.trim())
-              : 0;
-          const outMicros = manifest.hasOutputTokens ? yuanStringToMicros(row.outputYuan.trim()) : 0;
-          const parsedMul = parseMultiplierToMarkupBps(row.multiplierText);
-          if (!parsedMul.ok) throw new Error(parsedMul.error);
-          await adminBillingApi.createMeter({
-            meterKey: row.model.modelKey,
-            displayName: row.model.displayName,
-            mode: 'LLM_TOKEN',
-            status: 'ACTIVE',
-            costConfig: {
-              mode: 'LLM_TOKEN',
-              inputUncachedPricePerMillionMicros: inMicros,
-              inputCachedPricePerMillionMicros: cachedMicros,
-              cacheWritePricePerMillionMicros: cacheWriteMicros,
-              outputPricePerMillionMicros: outMicros,
-            },
-            chargeConfig: {
-              strategy: 'COST_MARKUP',
-              markupBps: parsedMul.bps,
-              pointFaceValueMicros: 10_000,
-              offPeakBenefitMode: 'PLATFORM_ARBITRAGE',
-              cacheBenefitMode: 'PASS_THROUGH',
-            },
-            freeOnFailure: true,
-            planDiscountBps: {},
-            changeNote: '发现弹窗批量快捷配价',
-          });
-        } else {
-          const unitCostMicros = yuanStringToMicros(row.unitCostYuan.trim());
-          const priceBasis = Math.max(1, Math.trunc(Number(row.priceBasisText || '1')));
-          const points = Math.max(0, Math.trunc(Number(row.pointsPerUnit || '0')));
-          await adminBillingApi.createMeter({
-            meterKey: row.model.modelKey,
-            displayName: row.model.displayName,
-            mode: 'FLAT_UNIT',
-            status: 'ACTIVE',
-            costConfig: {
-              mode: 'FLAT_UNIT',
-              unitName: row.unitName,
-              unitStep: 1,
-              roundingMode: 'CEIL',
-              unitCostMicros,
-              ...(priceBasis > 1 ? { priceBasisUnits: priceBasis } : {}),
-            },
-            chargeConfig:
-              row.flatChargeMode === 'PLATFORM_ABSORBED'
-                ? { strategy: 'PLATFORM_ABSORBED' }
-                : { strategy: 'FIXED_POINTS', pointsPerUnit: points },
-            freeOnFailure: true,
-            planDiscountBps: {},
-            changeNote: '发现弹窗批量快捷配价',
-          });
-        }
-        nextRows[i] = { ...row, status: 'saved', errorMsg: undefined };
-        savedCount += 1;
-      } catch (err) {
-        nextRows[i] = {
-          ...row,
-          status: 'error',
-          errorMsg: err instanceof Error ? err.message : '保存计价规则失败',
-        };
-      }
-      setRows([...nextRows]);
-    }
-
-    setSaving(false);
-    if (savedCount > 0) {
-      toast.success(`已生效 ${savedCount} 条模型计价规则`);
-      onPricingSaved();
-    }
-  }
-
-  const allSaved = rows.every((r) => r.status === 'saved');
-
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="space-y-0.5">
         <Text size="body" weight="semibold">
           快捷批量配价（{rows.filter((r) => r.status !== 'saved').length} 项待配价）
         </Text>
-        {!allSaved ? (
-          <Button variant="primary" size="sm" loading={saving} onClick={() => void handleSaveAll()}>
-            保存并生效配价
-          </Button>
-        ) : null}
+        <Text size="label" tone="muted">
+          填写进价后点击「完成并返回」，将一并保存并生效。
+        </Text>
       </div>
 
       <div className="gw-quick-list">

@@ -256,7 +256,7 @@ export async function executeModelRemovalInTx(
       throw AppError.of({
         code: 'MODEL_POLICY_BACKUP_CONFIRM_REQUIRED',
         httpStatus: 409,
-        message: '目标模型在以下启用策略中作为备选或灰度节点，勾选确认后可同步移出并停用',
+        message: '目标模型在以下启用策略中作为备选或灰度节点，勾选确认后可同步移出',
         meta: { impacts: impact.impacts },
       });
     }

@@ -299,7 +299,7 @@ export function ProvidersAndModelsTab({
     } catch (err) {
       const guard = extractAssetImpactError(err, `无法删除厂商「${p.displayName}」`, async () => {
         await handleDeleteProvider(p, true);
-      });
+      }, '删除');
       if (guard) {
         setImpactGuard(guard);
         return;
@@ -337,7 +337,7 @@ export function ProvidersAndModelsTab({
     } catch (err) {
       const guard = extractAssetImpactError(err, '无法删除该模型', async () => {
         await handleDeleteModel(m, true);
-      });
+      }, '删除');
       if (guard) {
         setImpactGuard(guard);
         return;
@@ -557,6 +557,27 @@ export function ProvidersAndModelsTab({
             <Button variant="secondary" size="sm" onClick={() => void handleOpenPricing(r)}>
               {r.meterStatus === 'ACTIVE' ? '改价' : '去配价'}
             </Button>
+          ) : null}
+          {canManage ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="secondary" size="sm">
+                  更多 ⋯
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void handleToggleModelStatus(r)}>
+                  {r.status === 'ACTIVE' ? '停用' : '启用'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  tone="danger"
+                  onSelect={() => setConfirmDelete({ kind: 'model', target: r })}
+                >
+                  删除
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
       ),

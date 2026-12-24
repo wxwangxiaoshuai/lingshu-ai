@@ -429,7 +429,7 @@ export function ModelAssetFormModal(props: ModelAssetFormModalProps) {
     );
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(removeFromBackupChains = false) {
     if (submitting) return;
     setError(null);
 
@@ -454,6 +454,7 @@ export function ModelAssetFormModal(props: ModelAssetFormModalProps) {
           status,
           ...(modelType === 'llm' ? { thinkingMode } : {}),
           configJson,
+          ...(removeFromBackupChains ? { removeFromBackupChains: true } : {}),
         });
         toast.success('模型配置已更新');
       } else {
@@ -472,7 +473,13 @@ export function ModelAssetFormModal(props: ModelAssetFormModalProps) {
       props.onOpenChange(false);
       props.onSaved();
     } catch (err) {
-      const guard = extractAssetImpactError(err, '无法移除能力标签或修改思考模式');
+      // 编辑里停用与列表停用走同一套路由影响校验，备选节点需二次确认后才能移出
+      const disabling = Boolean(isEdit && props.editingModel?.status === 'ACTIVE' && status === 'DISABLED');
+      const guard = extractAssetImpactError(
+        err,
+        disabling ? '无法停用该模型' : '无法移除能力标签或修改思考模式',
+        disabling ? async () => { await handleSubmit(true); } : undefined,
+      );
       if (guard && props.onImpactGuard) {
         props.onImpactGuard(guard);
         return;

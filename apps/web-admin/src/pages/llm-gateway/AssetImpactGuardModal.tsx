@@ -3,12 +3,15 @@ import type { AssetImpactItem } from '@lingshu/shared';
 import { Button, Checkbox, InlineCallout, Modal, Surface, Tag, Text } from '@lingshu/ui';
 import { ApiHttpError } from '../../api-client';
 
+export type AssetImpactConfirmVerb = '停用' | '删除';
+
 export interface AssetImpactGuardState {
   readonly mode: 'BLOCKED' | 'CONFIRM_REMOVE_BACKUP';
   readonly title: string;
   readonly description: string;
   readonly impacts: readonly AssetImpactItem[];
   readonly onConfirmPrune?: () => Promise<void>;
+  readonly confirmVerb?: AssetImpactConfirmVerb;
 }
 
 /** 从后端 409 异常中解析反向保护双路径上下文；非反向保护异常返回 null */
@@ -16,6 +19,7 @@ export function extractAssetImpactError(
   err: unknown,
   title: string,
   onConfirmPrune?: () => Promise<void>,
+  confirmVerb: AssetImpactConfirmVerb = '停用',
 ): AssetImpactGuardState | null {
   if (!(err instanceof ApiHttpError)) return null;
   if (
@@ -34,6 +38,7 @@ export function extractAssetImpactError(
     description: err.message,
     impacts,
     onConfirmPrune: mode === 'CONFIRM_REMOVE_BACKUP' ? onConfirmPrune : undefined,
+    confirmVerb,
   };
 }
 
@@ -58,7 +63,7 @@ const CHAIN_LABELS: Record<
 /**
  * UI-04 资产变更反向依赖保护弹窗：
  * - 严格拦截态（COPY-06）：列出受影响策略与「去调整策略」直达按钮，仅「知道了」关闭
- * - 备选移出态（COPY-07）：提供默认未勾选复选框，勾选后激活「确认移出并停用」危险按钮
+ * - 备选移出态（COPY-07）：提供默认未勾选复选框，勾选后激活「确认移出并停用/删除」危险按钮
  */
 export function AssetImpactGuardModal({
   state,
@@ -76,6 +81,7 @@ export function AssetImpactGuardModal({
   if (!state) return null;
 
   const isConfirmMode = state.mode === 'CONFIRM_REMOVE_BACKUP' && Boolean(state.onConfirmPrune);
+  const confirmVerb = state.confirmVerb ?? '停用';
   const count = state.impacts.length;
 
   async function handleConfirm() {
@@ -110,7 +116,7 @@ export function AssetImpactGuardModal({
               loading={submitting}
               onClick={() => void handleConfirm()}
             >
-              确认移出并停用
+              确认移出并{confirmVerb}
             </Button>
           </div>
         ) : (
@@ -181,7 +187,7 @@ export function AssetImpactGuardModal({
             <Checkbox
               checked={confirmed}
               onCheckedChange={(v) => setConfirmed(Boolean(v))}
-              label={`同时从以上 ${count} 个策略的备选链中移出并停用该模型`}
+              label={`同时从以上 ${count} 个策略的备选链中移出并${confirmVerb}该模型`}
             />
           </Surface>
         ) : null}

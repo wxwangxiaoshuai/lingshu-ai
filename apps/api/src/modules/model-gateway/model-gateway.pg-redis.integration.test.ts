@@ -814,6 +814,14 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       expect(disableUniqueRes.statusCode).toBe(409);
       expect(disableUniqueRes.json().error.code).toBe('MODEL_POLICY_IMPACT_BLOCKED');
 
+      const deleteUniqueRes = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/model-gateway/models/${mFast.id}`,
+        headers,
+      });
+      expect(deleteUniqueRes.statusCode).toBe(409);
+      expect(deleteUniqueRes.json().error.code).toBe('MODEL_POLICY_IMPACT_BLOCKED');
+
       const disableVendorRes = await app.inject({
         method: 'PATCH',
         url: `/api/v1/admin/model-gateway/providers/${providerId}`,
@@ -852,6 +860,14 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       expect(askConfirmRes.json().error.code).toBe('MODEL_POLICY_BACKUP_CONFIRM_REQUIRED');
       expect(askConfirmRes.json().error.meta.impacts[0].profileKey).toBe(mainKey);
 
+      const deleteAskConfirmRes = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/model-gateway/models/${mProBackup.id}`,
+        headers,
+      });
+      expect(deleteAskConfirmRes.statusCode).toBe(409);
+      expect(deleteAskConfirmRes.json().error.code).toBe('MODEL_POLICY_BACKUP_CONFIRM_REQUIRED');
+
       const confirmPruneRes = await app.inject({
         method: 'PATCH',
         url: `/api/v1/admin/model-gateway/models/${mProBackup.id}`,
@@ -889,6 +905,31 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         await pgClient.query('COMMIT');
       } finally {
         pgClient.release();
+      }
+
+      const deleteBackupRes = await app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/model-gateway/models/${mProBackup.id}?removeFromBackupChains=true`,
+        headers,
+      });
+      expect(deleteBackupRes.statusCode, deleteBackupRes.body).toBe(200);
+      expect(deleteBackupRes.json().data.deleted).toBe(true);
+
+      const meterClient = await dbHandle.pool.connect();
+      try {
+        await meterClient.query('BEGIN');
+        await meterClient.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
+        const meterAfterDelete = await meterClient.query(
+          `SELECT status FROM pricing_meters WHERE meter_key = $1`,
+          [mProBackup.modelKey],
+        );
+        expect(meterAfterDelete.rows[0]?.status).toBe('ACTIVE');
+        await meterClient.query('COMMIT');
+      } catch (err) {
+        await meterClient.query('ROLLBACK');
+        throw err;
+      } finally {
+        meterClient.release();
       }
 
       // 7. NFR-03 咨询锁防并发竞态负例：并发执行「移除候选模型 vision」与「新建绑定该模型且要求图片 NATIVE 的 ACTIVE 策略」

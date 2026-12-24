@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {CAPABILITY_SOURCE_LABELS, MODEL_CAPABILITY_LABELS, MODEL_TYPE_LABELS, THINKING_MODE_LABELS, type ModelType, } from '@lingshu/shared/model-runtime';
 import {Button, Checkbox, Modal, EmptyState, InlineCallout, SegmentedControl, StatusBadge, Surface, Tag, Text, TextInput, toast, } from '@lingshu/ui';
 import {adminModelGatewayApi, type AdminModelAssetDto, type AdminModelProviderDto, type DiscoverUnifiedResultDto, type DiscoveredUnifiedModelDto, type ProbeCapabilitiesResultItemDto, type RecommendedProfileDto, } from '../../api/model-gateway-api';
-import {BatchQuickPricingPanel} from './BatchQuickPricingPanel';
+import {BatchQuickPricingPanel, type BatchQuickPricingPanelHandle} from './BatchQuickPricingPanel';
 
 const PROBE_BATCH_SIZE = 5;
 
@@ -58,8 +58,10 @@ export function ModelDiscoveryModal({
   const [batchProbing, setBatchProbing] = useState(false);
 
   const [importing, setImporting] = useState(false);
+  const [completing, setCompleting] = useState(false);
   const [completedAssets, setCompletedAssets] = useState<readonly AdminModelAssetDto[] | null>(null);
   const [recommendedProfiles, setRecommendedProfiles] = useState<readonly RecommendedProfileDto[]>([]);
+  const pricingPanelRef = useRef<BatchQuickPricingPanelHandle>(null);
 
   const request = useRef(0);
   const loadDiscover = useCallback(async () => {
@@ -260,18 +262,41 @@ export function ModelDiscoveryModal({
   }
   const selectedProbeCount = selectedUnmountedModels.filter((m) => m.modelType === 'llm').length;
 
+  async function handleCompleteAndReturn() {
+    if (completing) return;
+    setCompleting(true);
+    try {
+      // 完成并返回必须先落库已填进价，避免只关窗导致模型继续停在待配价
+      if (canManagePricing && pricingPanelRef.current) {
+        try {
+          const saved = await pricingPanelRef.current.savePending();
+          if (!saved) {
+            toast.error('保存进价失败，请修正后重试');
+            return;
+          }
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : '保存进价时发生错误，请重试');
+          return;
+        }
+      }
+      onOpenChange(false);
+    } finally {
+      setCompleting(false);
+    }
+  }
+
   return (
     <Modal
       open={open}
       onOpenChange={(v) => {
-        if (!importing && !batchProbing) onOpenChange(v);
+        if (!importing && !batchProbing && !completing) onOpenChange(v);
       }}
       appearance="gateway"
       title={provider ? `发现与挂载模型 · ${provider.displayName}` : '发现与挂载模型'}
       footer={
         completedAssets ? (
           <div className="flex justify-end">
-            <Button variant="primary" onClick={() => onOpenChange(false)}>
+            <Button variant="primary" loading={completing} onClick={() => void handleCompleteAndReturn()}>
               完成并返回
             </Button>
           </div>
@@ -367,6 +392,7 @@ export function ModelDiscoveryModal({
           ) : null}
 
           <BatchQuickPricingPanel
+            ref={pricingPanelRef}
             canManagePricing={canManagePricing}
             models={completedAssets}
             onPricingSaved={onImported}
