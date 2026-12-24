@@ -55,6 +55,7 @@ export interface AiChatComposerProps {
   readonly stopLabel?: string;
   readonly capsules?: readonly AiChatComposerCapsule[];
   readonly slashMenu?: ReactNode;
+  readonly activeDescendantId?: string;
   readonly leadingTools?: ReactNode;
   readonly shortcutHint?: string;
   readonly dropHint?: string;
@@ -92,6 +93,7 @@ export function AiChatComposer({
   stopLabel = '停止生成',
   capsules,
   slashMenu,
+  activeDescendantId,
   leadingTools,
   shortcutHint = '',
   dropHint = '松开即可添加附件到本轮对话',
@@ -281,6 +283,7 @@ export function AiChatComposer({
             ref={textareaRef}
             rows={2}
             aria-label={ariaLabel}
+            aria-activedescendant={activeDescendantId}
             disabled={disabled}
             value={value}
             onChange={(e) => onChange(e.target.value)}

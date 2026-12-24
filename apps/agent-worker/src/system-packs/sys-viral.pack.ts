@@ -1,16 +1,20 @@
 import { z } from 'zod';
 import {
+  AppError,
   buildMerchantDeepLink,
+  hasPermission,
+  IdFactory,
   ViralContentFormatSchema,
   ViralPlatformSchema,
   ViralTaskIdSchema,
+  type A2UIV1Message,
   type SystemCapabilityPackCode,
   type TenantContext,
   type ViralDraftId,
   type ViralPlatform,
   type ViralTaskId,
 } from '@lingshu/shared';
-import type { SystemCapabilityPack, ToolSpec } from '@lingshu/agent-runtime';
+import type { SystemCapabilityPack, ToolA2uiResultMarker, ToolSpec } from '@lingshu/agent-runtime';
 
 export interface SysViralPackDeps {
   readonly feedAndDeconstruct?: (
@@ -74,37 +78,54 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
       referenceLink: z.string().trim().max(1000).optional(),
       referenceText: z.string().trim().max(5000).optional(),
     }),
+    requiredPermission: 'content.generate',
+    isReadOnly: false,
+    meterKey: 'agent.llm_step',
     async execute(ctx, args) {
+      if (!deps.feedAndDeconstruct) {
+        throw AppError.of({
+          code: 'VIRAL_SERVICE_UNAVAILABLE',
+          httpStatus: 503,
+          message: '追爆拆解服务暂未就绪，请稍后重试',
+        });
+      }
       const parsed = args as { referenceLink?: string; referenceText?: string };
-      const task = deps.feedAndDeconstruct
-        ? await deps.feedAndDeconstruct(ctx, parsed)
-        : {
-            id: 'vtsk_preview',
-            title: parsed.referenceLink || parsed.referenceText?.slice(0, 24) || '爆款拆解任务',
-            hookType: '痛点反差钩子',
-            highlights: ['前 3 秒抛出痛点反差', '中段展示门店实拍证据', '结尾附带到店核验钩子'],
-          };
+      const task = await deps.feedAndDeconstruct(ctx, parsed);
       const viralCenterPath = buildMerchantDeepLink('viral_center');
-      return {
-        ok: true,
-        output: `已完成爆款结构拆解：${task.title}，可直接在下方卡片一键生成本品牌差异化内容。`,
-        cardType: 'viral_deconstruct_card',
-        taskId: task.id,
-        viralCenterPath,
-        a2uiSurface: {
-          component: 'ViralDeconstructCard',
-          props: {
-            taskId: task.id,
-            title: task.title,
-            sourceLabel: parsed.referenceLink ? '手动链接' : '口播文本',
-            hookType: task.hookType ?? '痛点反差钩子',
-            recommendedFormat: 'LIGHT_VIDEO',
-            highlights: task.highlights ?? ['前 3 秒抛出痛点反差', '中段门店实拍证言'],
-            viralCenterPath,
-            resolvedState: 'ACTIVE',
-          },
+      const surface: A2UIV1Message = {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: IdFactory.surface(),
+          components: [
+            {
+              id: `viral_deconstruct_${task.id}`,
+              component: 'viral_deconstruct_card',
+              props: {
+                taskId: task.id,
+                title: task.title,
+                sourceLabel: parsed.referenceLink ? '手动链接' : '口播文本',
+                hookType: task.hookType ?? '痛点反差钩子',
+                recommendedFormat: 'LIGHT_VIDEO',
+                highlights:
+                  task.highlights && task.highlights.length > 0
+                    ? [...task.highlights]
+                    : ['前 3 秒抛出痛点反差', '中段展示门店实拍证据'],
+                viralCenterPath,
+                resolvedState: 'ACTIVE',
+              },
+            },
+          ],
         },
       };
+      return {
+        __a2uiSurfaces: [surface],
+        data: {
+          ok: true,
+          output: `已完成爆款结构拆解：${task.title}，可直接在下方卡片一键生成本品牌差异化内容。`,
+          taskId: task.id,
+          viralCenterPath,
+        },
+      } satisfies ToolA2uiResultMarker;
     },
   };
 
@@ -116,45 +137,62 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
       platforms: z.array(ViralPlatformSchema).min(1).max(5),
       formats: z.array(ViralContentFormatSchema).min(1).max(3),
     }),
+    requiredPermission: 'content.generate',
+    isReadOnly: false,
+    meterKey: 'agent.llm_step',
     async execute(ctx, args) {
+      if (!deps.generateDrafts) {
+        throw AppError.of({
+          code: 'VIRAL_SERVICE_UNAVAILABLE',
+          httpStatus: 503,
+          message: '追爆草稿生成服务暂未就绪，请稍后重试',
+        });
+      }
       const parsed = args as {
         taskId: ViralTaskId;
         platforms: ViralPlatform[];
         formats: ('IMAGE_NOTE' | 'LIGHT_VIDEO' | 'SPOKEN_SCRIPT')[];
       };
-      const generated = deps.generateDrafts
-        ? await deps.generateDrafts(ctx, parsed)
-        : { taskId: parsed.taskId, drafts: [] };
+      const generated = await deps.generateDrafts(ctx, parsed);
       const first = generated.drafts[0];
-      return {
+      const data = {
         ok: true,
-        output: `已为任务生成 ${generated.drafts.length || parsed.platforms.length} 个平台差异化草稿，支持在分镜大弹窗微调并确认发布。`,
-        cardType: 'viral_draft_card',
+        output: `已为任务生成 ${generated.drafts.length} 个平台差异化草稿，支持在分镜大弹窗微调并确认发布。`,
         taskId: parsed.taskId,
         drafts: generated.drafts,
         detailPath: buildMerchantDeepLink('viral_task_detail', { taskId: parsed.taskId }),
-        ...(first
-          ? {
-              a2uiSurface: {
-                component: 'ViralDraftCard',
-                props: {
-                  taskId: parsed.taskId,
-                  draftId: first.id,
-                  draftVersion: first.version,
-                  platform: first.platform,
-                  platformLabel: PLATFORM_LABEL[first.platform] ?? first.platform,
-                  contentFormat: first.contentFormat,
-                  title: first.title,
-                  summaryPreview: first.bodyText.slice(0, 120),
-                  complianceStatus: first.complianceStatus,
-                  diffCheckStatus: first.diffCheckStatus,
-                  storyboardThumbs: [],
-                  canDecide: ctx.role !== 'store_operator',
-                },
-              },
-            }
-          : {}),
       };
+      if (!first) return data;
+      const surface: A2UIV1Message = {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: IdFactory.surface(),
+          components: [
+            {
+              id: `viral_draft_${first.id}`,
+              component: 'viral_draft_card',
+              props: {
+                taskId: parsed.taskId,
+                draftId: first.id,
+                draftVersion: first.version,
+                platform: first.platform,
+                platformLabel: PLATFORM_LABEL[first.platform] ?? first.platform,
+                contentFormat: first.contentFormat,
+                title: first.title,
+                summaryPreview: first.bodyText.slice(0, 120),
+                complianceStatus: first.complianceStatus,
+                diffCheckStatus: first.diffCheckStatus,
+                storyboardThumbs: [],
+                canDecide: hasPermission(ctx.role, 'content.publish'),
+              },
+            },
+          ],
+        },
+      };
+      return {
+        __a2uiSurfaces: [surface],
+        data,
+      } satisfies ToolA2uiResultMarker;
     },
   };
 
@@ -164,33 +202,53 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
     parameters: z.object({
       taskId: ViralTaskIdSchema,
     }),
+    requiredPermission: 'content.publish',
+    isReadOnly: false,
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_viral.submit_or_publish',
     async execute(ctx, args) {
+      if (!deps.submitOrPublish) {
+        throw AppError.of({
+          code: 'VIRAL_SERVICE_UNAVAILABLE',
+          httpStatus: 503,
+          message: '追爆发布服务暂未就绪，请稍后重试',
+        });
+      }
       const parsed = args as { taskId: ViralTaskId };
-      const res = deps.submitOrPublish
-        ? await deps.submitOrPublish(ctx, parsed)
-        : {
-            mode: 'PUBLISHED_ENQUEUED' as const,
-            summaryText: '已提交发布请求，可在追爆中心追踪桌面端执行状态',
-            items: [],
-          };
+      const res = await deps.submitOrPublish(ctx, parsed);
       const roiRoutePath = buildMerchantDeepLink('viral_roi');
-      return {
+      const data = {
         ok: true,
         output: res.summaryText,
-        cardType: 'viral_publish_card',
         taskId: parsed.taskId,
         roiRoutePath,
-        a2uiSurface: {
-          component: 'ViralPublishCard',
-          props: {
-            taskId: parsed.taskId,
-            taskStatus: res.mode === 'APPROVAL_REQUESTED' ? 'PENDING_APPROVAL' : 'PUBLISHING',
-            summaryText: res.summaryText,
-            items: res.items,
-            roiRoutePath,
-          },
+        items: res.items,
+      };
+      // ViralPublishCardPropsSchema 要求 items.min(1)，无发布子项时不发非法空卡片
+      if (res.items.length === 0) return data;
+      const surface: A2UIV1Message = {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: IdFactory.surface(),
+          components: [
+            {
+              id: `viral_publish_${parsed.taskId}`,
+              component: 'viral_publish_card',
+              props: {
+                taskId: parsed.taskId,
+                taskStatus: res.mode === 'APPROVAL_REQUESTED' ? 'PENDING_APPROVAL' : 'PUBLISHING',
+                summaryText: res.summaryText,
+                items: res.items,
+                roiRoutePath,
+              },
+            },
+          ],
         },
       };
+      return {
+        __a2uiSurfaces: [surface],
+        data,
+      } satisfies ToolA2uiResultMarker;
     },
   };
 
@@ -198,6 +256,8 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
     name: 'viral_query_radar',
     description: '查询本店今日爆款雷达高潜推荐条目（发现列表 0 积分）。',
     parameters: z.object({}),
+    requiredPermission: 'workspace.chat',
+    isReadOnly: true,
     async execute(ctx) {
       const items = deps.queryRadar ? await deps.queryRadar(ctx) : [];
       return {
@@ -216,6 +276,8 @@ export function createSysViralPack(deps: SysViralPackDeps = {}): SystemCapabilit
     name: 'viral_query_roi',
     description: '查询追爆已发作品的互动与线索转化 ROI 概览。',
     parameters: z.object({}),
+    requiredPermission: 'lead.view',
+    isReadOnly: true,
     async execute(ctx) {
       const roi = deps.queryRoi ? await deps.queryRoi(ctx) : { publishedCount: 0, totalExposure: 0 };
       return {

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>929 供评审的代码设计</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#store">执行门店</a>
+        <a href="#invite">邀请与脱敏</a>
+        <a href="#resume">审批恢复</a>
+        <a href="#moderation">审核分流</a>
+        <a href="#later">后续批次规则</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">929 供评审的代码设计</h1>
+          <p class="hero-lead">本页收录决定正确性的拟议代码。片段未写入生产源码，未执行测试。主方案见同目录技术方案。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 180" width="100%" height="180" role="img" aria-label="代码设计覆盖的四个正确性切面">
+              <rect x="16" y="36" width="120" height="108" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="76" y="84" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">会话门店</text>
+              <text x="76" y="106" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">先读再装载</text>
+              <rect x="152" y="36" width="120" height="108" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="212" y="84" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">邀请回执</text>
+              <text x="212" y="106" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">幂等与脱敏</text>
+              <rect x="288" y="36" width="120" height="108" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="348" y="84" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">审批恢复</text>
+              <text x="348" y="106" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">实时角色</text>
+              <rect x="424" y="36" width="120" height="108" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="484" y="84" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">审核分流</text>
+              <text x="484" y="106" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">2000 字窗口</text>
+            </svg>
+          </div>
+          <figcaption>四个切面分别对应门店不漂移、凭证最小可见、批准后续跑可见、审核不串模态。</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section id="store">
+          <h2><span data-icon="code" aria-hidden="true"></span>入队与执行门店</h2>
+          <p>现有入队写请求门店，执行进程先装上下文再读会话。拟议以会话创建门店为真源，并先读会话再组装上下文。</p>
+          <pre><code class="language-typescript">// 拟议代码 · agent.service.ts 入队
+if (session.storeId &amp;&amp; ctx.storeId &amp;&amp; session.storeId !== ctx.storeId) {
+  throw AppError.of({
+    code: 'STORE_CONTEXT_MISMATCH',
+    httpStatus: 409,
+    message: '该对话属于其他门店，切换后可打开',
+  });
+}
+
+// 拟议代码 · turn-poller.ts：必须先读 session，再装 TenantContext
+const session = await loadSession(tenantId, sessionId);
+const executionStoreId = (turn.storeId as StoreId | null)
+  ?? (session?.storeId as StoreId | null);
+if (!executionStoreId) {
+  throw AppError.of({ code: 'STORE_REQUIRED', httpStatus: 422, message: '本轮缺少执行门店' });
+}
+await assertStoreExecutable(deps, tenantId, executionStoreId);</code></pre>
+          <p>审查问题：单店会话门店为空时是否允许继续；冻结店失败且不回落账号所属店。</p>
+        </section>
+        <section id="invite">
+          <h2><span data-icon="code" aria-hidden="true"></span>邀请期限、幂等与读者出口脱敏</h2>
+          <pre><code class="language-typescript">// 拟议代码 · sys-store-team.pack.ts
+const days = args.expiresInDays ?? 7;
+const res = await requireInvite().createInvite(ctx, {
+  storeId: args.storeId as StoreId,
+  role: args.role,
+  expiresInHours: days * 24,
+  idempotencyKey: execCtx?.approvedHitlContext?.approvalId ?? execCtx?.executionId,
+});
+
+export function redactInviteSecretsInText(
+  text: string,
+  sessionTokens: readonly string[] = [],
+): string {
+  let next = text.replace(/(?:https?:\/\/[^\s]+)?\/invite\/[A-Za-z0-9_-]+/g,
+    '邀请链接仅对有权限的操作人可见');
+  for (const token of sessionTokens) {
+    if (token) next = next.split(token).join('');
+  }
+  return next;
+}
+
+// 邀请复制失败关闭：未注入钩子也不得直写 payload
+if (isInviteReceiptCopy(action.payload)) {
+  if (!adapter.onInviteCopy) return { ok: false };
+  const allowed = await adapter.onInviteCopy(surfaceId);
+  if (!allowed) return { ok: false };
+  await navigator.clipboard?.writeText(allowed);
+}
+
+export function canCopyInviteLink(viewer: { role: UserRole }): boolean {
+  return hasPermission(viewer.role, 'team.manage');
+}</code></pre>
+          <p>所有读者的正文、思考、工具结果、预览轨和回答复制都去掉路径、token 字段和本会话裸 token。模型上下文、压缩摘要和恢复注入使用同一精确匹配。预览连接先收集本会话 token，新回执后再刷新。完整链接只留在仍有团队管理权限的回执卡。邀请复制失败关闭，未注入核验钩子也不得直写完整链接。快照与事实轨使用实时角色，门店保持窗口门店。设置页仍返回完整路径，本需求不改设置页。</p>
+        </section>
+        <section id="resume">
+          <h2><span data-icon="code" aria-hidden="true"></span>审批恢复补发回执卡</h2>
+          <pre><code class="language-typescript">// 拟议代码 · 以 appliedAtEventSeq 判断是否已交付
+if (entry.appliedAtEventSeq !== null) continue;
+
+const liveDecider = await loadLiveUser(tenantId, decidedBy);
+if (!liveDecider || liveDecider.status !== 'ACTIVE') {
+  await commitFailedToolResult(entry, 'APPROVER_UNAVAILABLE');
+  return { kind: 'APPLIED' };
+}
+const endorsedCtx = { ...ctx, userId: decidedBy, role: liveDecider.role };
+const outcome = await toolPlane.executeTool({ ctx: endorsedCtx, approvedHitlContext });
+if (outcome.ok &amp;&amp; outcome.emittedA2uiCards?.length) {
+  events.push({
+    type: 'a2ui/surface',
+    payload: { message: card },
+    ignorable: true,
+  });
+}</code></pre>
+          <p>账本 COMPLETED 只表示裁决已写入，批准后的首次执行仍要跑工具。恢复写入裁决人实时角色后，由该工具自己的权限校验；仅邀请工具要求团队管理权限。重复恢复按已落库画布标识去重。同轮排队状态须更新当前轮。看门狗阈值是两个心跳周期，健康待审批期间不因无业务帧轮询快照。</p>
+        </section>
+        <section id="moderation">
+          <h2><span data-icon="code" aria-hidden="true"></span>审核模态过滤与知识库拆批</h2>
+          <pre><code class="language-typescript">export function resolveCandidateModalities(candidate: ResolvedModelCandidate): readonly string[] {
+  const builtIn = findBuiltInGuardrailService(candidate.provider.protocol, candidate.providerModelId);
+  if (builtIn) return builtIn.modalities;
+  return ModerationModelConfigSchema.parse(candidate.configJson ?? {}).supportedModalities;
+}
+
+await moderation.check(ctx, { items, inputModerationOnly: true });
+if (inputOnly &amp;&amp; builtIn?.direction === 'output') return false;</code></pre>
+          <p>审核能力把候选过滤钩子交给治理管道，管道在占租约前过滤并写回估价、超时和候选循环。知识库入库与切片改正文显式声明仅输入审核，不靠计费键猜测。纯图片 IMAGE_DESC 的原图走图片审核，派生描述另走文字审核。带图问答才走图文联合。文字窗口与图片条目都逐条送审。带图 500 条最坏约 3 万次调用，版本锁提升到 4 小时；超 RPM 时按条等待下一分钟窗口，仍失败则阻断。</p>
+        </section>
+        <section id="later">
+          <h2><span data-icon="module" aria-hidden="true"></span>第二、三批可核对规则</h2>
+          <ul>
+            <li>轮次标识取事件表上的 turn_id；快照映射、实时 message.committed 与实时 a2ui.surface 都要带出。卡片先到时，服务端与客户端合成的助手消息都继承该标识。对话流按轮次聚合，只渲染一次管家身份；步骤使用真实终态；思考块去掉字数。</li>
+            <li>偏好键按企业与用户；草稿键再加门店与会话。发送成功后恢复偏好。</li>
+            <li>引用卡展示文档标题与可用章节，无权或过期不给原文，不展示内部编号。</li>
+            <li>查询加入申请只走团队加入申请工具。目标齐全时直接出邀请审批卡。</li>
+          </ul>
+        </section>
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>代码设计覆盖决定正确性的分支：门店装载顺序、邀请幂等、读者出口、实时角色恢复、断流核对和审核窗口。全部片段待实施后用真机数据库、缓存与浏览器验收。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

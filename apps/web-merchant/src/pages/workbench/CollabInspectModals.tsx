@@ -1,4 +1,10 @@
-import { DelegationTaskGraphCardStepSchema, type A2UIV1Message, type AsyncInboxItem, type HandoffViewDto } from '@lingshu/shared';
+import {
+  DelegationTaskGraphCardStepSchema,
+  formatBeijingDateTime,
+  type A2UIV1Message,
+  type AsyncInboxItem,
+  type HandoffViewDto,
+} from '@lingshu/shared';
 import { Button, Divider, Heading, Modal, Skeleton, StatusBadge, Surface, Text } from '@lingshu/ui';
 import { useEffect, useState } from 'react';
 import { merchantAgentApi } from '../../api/agent-api';
@@ -21,7 +27,6 @@ export function findTaskSummary(frames: readonly A2UIV1Message[], id: string) {
 /** 子数字员工结果检视居中 Modal（U7 仅居中 Modal，U4 仅布局类） */
 export function SubagentResultModal({
   open,
-  delegationId,
   summary,
   onClose,
 }: {
@@ -38,11 +43,6 @@ export function SubagentResultModal({
             {summary?.trim() || '暂未获取到结果，请稍后重新打开。'}
           </Text>
         </Surface>
-        {delegationId ? (
-          <Text size="label" tone="muted" mono>
-            任务编号：{delegationId}
-          </Text>
-        ) : null}
         <div className="flex justify-end">
           <Button variant="primary" size="sm" onClick={onClose}>
             我知道了
@@ -179,7 +179,7 @@ export function HandoffDetailModal({
                   </Text>
                   {detail.outcome.completedAt ? (
                     <Text size="label" tone="muted" className="tabular-nums">
-                      {new Date(detail.outcome.completedAt).toLocaleString('zh-CN')}
+                      {formatBeijingDateTime(detail.outcome.completedAt)}
                     </Text>
                   ) : null}
                 </div>
@@ -207,7 +207,7 @@ export function HandoffDetailModal({
                   <li key={`${t.at}-${i}`} className="flex items-center justify-between gap-2">
                     <Text size="label">{t.label}</Text>
                     <Text size="label" tone="muted" className="tabular-nums">
-                      {new Date(t.at).toLocaleString('zh-CN')}
+                      {formatBeijingDateTime(t.at)}
                     </Text>
                   </li>
                 ))}

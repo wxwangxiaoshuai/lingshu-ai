@@ -610,16 +610,28 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
     };
     const tools = createBuiltinAgentTools({ kbSearchPort: mockKbPort, complianceGuard: createNoopComplianceGuard(), fileQueryPort: mockFileQuery });
     const kbTool = tools.find((t) => t.name === 'kb_search')!;
-    const kbOut = (await kbTool.execute(testCtx, { query: '开业', topK: 5, includePlatformShared: true }, new AbortController().signal)) as {
-      hits: Array<Record<string, unknown>>;
+    const kbRaw = (await kbTool.execute(
+      testCtx,
+      { query: '开业', topK: 5, includePlatformShared: true },
+      new AbortController().signal,
+    )) as {
+      __a2uiSurfaces: Array<Record<string, unknown>>;
+      data: { hits: Array<Record<string, unknown>> };
     };
-    expect(kbOut.hits[0]).toMatchObject({
+    expect(kbRaw.data.hits[0]).toMatchObject({
       documentId: 'kbdoc_01',
       chunkId: 'kbpc_01',
       documentTitle: '门店SOP',
       score: 0.92,
     });
-    expect(kbOut.hits[0]?.['attachments']).toHaveLength(1);
+    expect(kbRaw.data.hits[0]?.['attachments']).toHaveLength(1);
+    // 929 FR-10：kb_search 发射 kb_citations 业务卡且绝不暴露 documentId / chunkId
+    expect(kbRaw.__a2uiSurfaces).toHaveLength(1);
+    const serializedCard = JSON.stringify(kbRaw.__a2uiSurfaces[0]);
+    expect(serializedCard).toContain('kb_citations');
+    expect(serializedCard).toContain('门店SOP');
+    expect(serializedCard).not.toContain('kbdoc_01');
+    expect(serializedCard).not.toContain('kbpc_01');
   });
 
   it('HR-01: secondary compaction with splitIdx=1 skips redundant summary and preserves keepRecent messages', async () => {
@@ -815,5 +827,64 @@ describe('972 Hardening Core & Adapter Regression Suite (H-01 ~ H-13)', () => {
     expect(emitFinished).toBe(true);
     expect(emittedTexts.join('')).toContain('<a2ui');
     expect(snapshot.plainText).toContain('<a2ui');
+  });
+
+  it('AC-10: kb_search 产出卡片通过协议校验、同轮多次调用不互相覆盖、超 200 字标题截断', async () => {
+    const { createScopedKbSearchTool } = await import('../adapters/builtin-tools.js');
+    const { validateA2UIMessage } = await import('@lingshu/shared');
+    const longTitle = '超长企业知识库文档标题'.repeat(25); // > 200 chars
+    const kbPort = {
+      async search(_ctx: unknown, input: { query: string }) {
+        return {
+          query: input.query,
+          hits: [
+            {
+              documentId: 'kdoc_secret_1' as never,
+              parentChunkId: 'kpc_secret_1' as never,
+              matchedChildChunkId: 'kcc_secret_1' as never,
+              documentTitle: longTitle,
+              score: 0.92,
+              content: '门店会员卡充值满 1000 送 200。',
+              pageNo: 3,
+              sectionPath: ['会员权益', '充值活动'],
+              attachments: [],
+            },
+          ],
+          totalScanned: 1,
+          latencyMs: 12,
+          degraded: false,
+        };
+      },
+    };
+    const tool = createScopedKbSearchTool(kbPort as never, { mode: 'ALL' });
+    const turnId = 'atrn_same_turn_kbc';
+    const r1 = (await tool.execute(testCtx, { query: '会员充值', topK: 5, includePlatformShared: true }, new AbortController().signal, {
+      turnId: turnId as never,
+      executionId: 'exec_kbc_001' as never,
+    })) as { __a2uiSurfaces: A2UIV1Message[]; data: { hits: Array<{ citationKey?: string }> } };
+    const r2 = (await tool.execute(testCtx, { query: '退卡规则', topK: 5, includePlatformShared: true }, new AbortController().signal, {
+      turnId: turnId as never,
+      executionId: 'exec_kbc_002' as never,
+    })) as { __a2uiSurfaces: A2UIV1Message[]; data: { hits: Array<{ citationKey?: string }> } };
+
+    expect(r1.__a2uiSurfaces).toHaveLength(1);
+    expect(r2.__a2uiSurfaces).toHaveLength(1);
+    const s1 = r1.__a2uiSurfaces[0]!;
+    const s2 = r2.__a2uiSurfaces[0]!;
+    expect(validateA2UIMessage(s1, { allowServerBusinessCatalog: true }).ok).toBe(true);
+    expect(validateA2UIMessage(s2, { allowServerBusinessCatalog: true }).ok).toBe(true);
+    const sid1 = 'updateComponents' in s1 ? s1.updateComponents.surfaceId : '';
+    const sid2 = 'updateComponents' in s2 ? s2.updateComponents.surfaceId : '';
+    expect(sid1).not.toBe(sid2);
+    const rawJson = JSON.stringify(s1);
+    expect(rawJson).not.toContain('kdoc_secret_1');
+    expect(rawJson).not.toContain('kpc_secret_1');
+    const titleOut = (
+      ('updateComponents' in s1 ? s1.updateComponents.components[0]?.props['items'] : []) as Array<{
+        documentTitle: string;
+      }>
+    )[0]!.documentTitle;
+    expect(titleOut.length).toBeLessThanOrEqual(200);
+    expect(r1.data.hits[0]?.citationKey).toBeTruthy();
   });
 });

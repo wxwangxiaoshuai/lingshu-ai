@@ -209,9 +209,12 @@ export function HitlApprovalCard({
 
   if (viewMode === 'converged' && effectiveResolved) {
     const statusLabel = HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已处理';
+    const isApproved =
+      effectiveResolved.status === 'APPROVED' || effectiveResolved.status === 'APPROVED_WITH_EDITS';
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={isApproved ? 'success' : 'neutral'}
         className={className}
         plain={plain}
         convergedSummary={
@@ -349,12 +352,12 @@ export function HitlApprovalCard({
         </div>
       ) : null}
 
-      {plain ? null : (
+      {!plain && editableFields.length > 0 ? (
         <div className="flex items-center gap-1.5 text-label text-success">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>广告法与平台合规闸门已前置校验</span>
         </div>
-      )}
+      ) : null}
 
       {desktopOffline ? (
         plain ? (
@@ -507,7 +510,7 @@ export function HitlApprovalCard({
         </div>
       ) : null}
 
-      {plain && canDecide && !readonlyMode && !desktopOffline && viewMode !== 'rejecting' ? (
+      {plain && canDecide && !readonlyMode && !desktopOffline && viewMode !== 'rejecting' && (complianceHits.length > 0 || editableFields.length > 0) ? (
         <p
           role="status"
           className={cn('ops-note', complianceHits.length > 0 ? 'ops-note-urgent' : 'ops-note-good')}
@@ -521,7 +524,9 @@ export function HitlApprovalCard({
       ) : null}
 
       {errorMessage ? (
-        <InlineCallout tone="error">{errorMessage}</InlineCallout>
+        <div role="status" aria-live="polite">
+          <InlineCallout tone="error">{errorMessage}</InlineCallout>
+        </div>
       ) : null}
     </LiquidSurfaceFrame>
   );

@@ -24,6 +24,7 @@ import {
   kbChunkVectors,
   kbDocuments,
   kbParentChunks,
+  knowledgeBases,
   type KbChildChunkRow,
   type KbChunkAssetRow,
   type KbDocumentRow,
@@ -738,6 +739,78 @@ export const kbDocumentRepository = {
       .where(tenantWhere(kbDocuments, tenantId, isNull(kbDocuments.deletedAt), sql`${kbDocuments.hitCount} > 0`))
       .orderBy(desc(kbDocuments.hitCount))
       .limit(limit);
+  },
+
+  /** 批量查询知识引用卡片对应的文档与父切片权限及存活状态（不滤除 deletedAt，供读路径按当前读者重校验） */
+  async findCitationAccessStates(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    documentIds: readonly KbDocumentId[],
+    chunkIds: readonly KbParentChunkId[],
+  ): Promise<{
+    readonly documents: Map<
+      string,
+      {
+        readonly id: string;
+        readonly kbId: string;
+        readonly status: string;
+        readonly expiresAt: Date | null;
+        readonly deletedAt: Date | null;
+        readonly storeId: string | null;
+        readonly kbStatus: string | null;
+        readonly kbDeletedAt: Date | null;
+      }
+    >;
+    readonly chunks: Map<
+      string,
+      {
+        readonly id: string;
+        readonly documentId: string;
+        readonly isEnabled: boolean;
+        readonly expiresAt: Date | null;
+        readonly deletedAt: Date | null;
+      }
+    >;
+  }> {
+    const uniqueDocIds = [...new Set(documentIds)];
+    const uniqueChunkIds = [...new Set(chunkIds)];
+    const [docRows, chunkRows] = await Promise.all([
+      uniqueDocIds.length > 0
+        ? tx
+            .select({
+              id: kbDocuments.id,
+              kbId: kbDocuments.kbId,
+              status: kbDocuments.status,
+              expiresAt: kbDocuments.expiresAt,
+              deletedAt: kbDocuments.deletedAt,
+              storeId: knowledgeBases.storeId,
+              kbStatus: knowledgeBases.status,
+              kbDeletedAt: knowledgeBases.deletedAt,
+            })
+            .from(kbDocuments)
+            .leftJoin(
+              knowledgeBases,
+              and(eq(knowledgeBases.id, kbDocuments.kbId), eq(knowledgeBases.tenantId, tenantId)),
+            )
+            .where(tenantWhere(kbDocuments, tenantId, inArray(kbDocuments.id, uniqueDocIds)))
+        : Promise.resolve([]),
+      uniqueChunkIds.length > 0
+        ? tx
+            .select({
+              id: kbParentChunks.id,
+              documentId: kbParentChunks.documentId,
+              isEnabled: kbParentChunks.isEnabled,
+              expiresAt: kbParentChunks.expiresAt,
+              deletedAt: kbParentChunks.deletedAt,
+            })
+            .from(kbParentChunks)
+            .where(tenantWhere(kbParentChunks, tenantId, inArray(kbParentChunks.id, uniqueChunkIds)))
+        : Promise.resolve([]),
+    ]);
+    return {
+      documents: new Map(docRows.map((r) => [r.id, r])),
+      chunks: new Map(chunkRows.map((r) => [r.id, r])),
+    };
   },
 
   /** 952 AC-30 / AC-34：跨租户扫描超时仍停留在 QUEUED 的漏投文档 */

@@ -2,6 +2,9 @@ import { acquireSlot, type LeaseGuard } from '@lingshu/redis';
 import type { Redis } from 'ioredis';
 import { AppError, type PlanCode, type TenantContext } from '@lingshu/shared';
 
+/** 知识库入库版本锁与并发槽共享最大时长上限：4 小时（对齐大批量带图 QA_SET 限流重试预算） */
+export const KB_INGEST_MAX_DURATION_MS = 14_400_000;
+
 const PLAN_KB_INGEST_CONCURRENCY: Record<PlanCode, number> = {
   TRIAL: 1,
   LITE: 2,
@@ -51,7 +54,7 @@ export async function acquireKbIngestSlot(
   const limit = resolveKbIngestConcurrencyLimit(ctx);
   const guard = await acquireSlot(redis, {
     pool: 'kb', tenantId: ctx.tenantId, task: memberId, limit, traceId: ctx.traceId,
-    ttlMs: leaseTtlMs, maxDurationMs: 7_200_000, autoRenew: true,
+    ttlMs: leaseTtlMs, maxDurationMs: KB_INGEST_MAX_DURATION_MS, autoRenew: true,
   });
   if (!guard) throw new KbIngestConcurrencyLimitedError(ctx.tenantId, limit);
   return { limit, guard, async release() { await guard.release(); } };

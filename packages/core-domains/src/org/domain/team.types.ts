@@ -108,9 +108,17 @@ export interface TeamDataStorePort {
   resetSubAccountPassword(tenantId: TenantId, userId: UserId, passwordHash: string,
     actor: PasswordNoticeContext): Promise<{ userId: UserId; mobile: string } & DeliveryReceipt>;
   listInvites(tenantId: TenantId): Promise<readonly TeamInviteEntity[]>;
+  findInviteByIdempotencyKey?(tenantId: TenantId, idempotencyKey: string): Promise<TeamInviteEntity | null>;
   createInvite(
     tenantId: TenantId,
-    input: { storeId: StoreId; role: MerchantSubRole; token: string; expiresAt: Date; createdBy: UserId },
+    input: {
+      storeId: StoreId;
+      role: MerchantSubRole;
+      token: string;
+      expiresAt: Date;
+      createdBy: UserId;
+      idempotencyKey?: string;
+    },
   ): Promise<TeamInviteEntity>;
   revokeInvite(tenantId: TenantId, inviteId: TeamInviteId): Promise<TeamInviteEntity>;
   listJoinRequests(

@@ -43,6 +43,7 @@ describe('a2ui-actions & agent-labels', () => {
       'viral.retry_publish',
       'viral.reconcile_publish',
       'viral.refresh_metrics',
+      'team.copy_invite_link',
     ]);
   });
 
@@ -114,6 +115,6 @@ describe('a2ui-actions & agent-labels', () => {
     expect(formatHitlActionTypeLabel('content.publish')).toBe('对外发布内容');
     expect(formatHitlActionTypeLabel('unknown.op')).toBe('高风险业务操作');
     expect(formatAgentToolStepLabel('kb_search')).toBe('检索企业知识库');
-    expect(formatAgentToolStepLabel('some_custom_tool')).toBe('执行业务工具处理');
+    expect(formatAgentToolStepLabel('some_custom_tool')).toBe('正在处理');
   });
 });

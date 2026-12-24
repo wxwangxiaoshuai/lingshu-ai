@@ -305,6 +305,7 @@ export async function applySignaledLedgerEntry(
   entry: AgentLedgerEntryRow,
   lastEventSeq: number,
   recoveredDynamicTools: Map<string, ToolSpec>,
+  persistedSurfaceIds?: Set<string>,
 ): Promise<ApplySignalResult> {
   const { ctx, turn, runId, fencingToken, durableStore, toolPlane } = deps;
   const sessionId = turn.sessionId as SessionId;
@@ -316,8 +317,8 @@ export async function applySignaledLedgerEntry(
     ? await durableStore.resolveSpilledPayload(ctx.tenantId, entry.resultJson)
     : {};
 
-  const commitWithEvent = async (
-    evt: NewDurableEvent,
+  const commitWithEvents = async (
+    evts: readonly NewDurableEvent[],
     finalStatus: 'COMPLETED' | 'FAILED' | 'CANCELLED' = entry.status === 'FAILED' ? 'FAILED' : 'COMPLETED',
     resultPatch?: Record<string, unknown>,
   ) => {
@@ -327,7 +328,7 @@ export async function applySignaledLedgerEntry(
       turnId,
       runId,
       fencingToken,
-      events: [evt],
+      events: [...evts],
       ledgerMutations: [
         {
           entryId,
@@ -337,6 +338,30 @@ export async function applySignaledLedgerEntry(
         },
       ],
     });
+  };
+
+  const commitWithEvent = (
+    evt: NewDurableEvent,
+    finalStatus: 'COMPLETED' | 'FAILED' | 'CANCELLED' = entry.status === 'FAILED' ? 'FAILED' : 'COMPLETED',
+    resultPatch?: Record<string, unknown>,
+  ) => commitWithEvents([evt], finalStatus, resultPatch);
+
+  /** 恢复路径补发工具返回的回执 A2UI 卡片（按 surfaceId 幂等去重，防止重复恢复双卡） */
+  const collectEmittedSurfaceEvents = (outcome: ToolExecutionOutcome): NewDurableEvent[] => {
+    if (!outcome.ok || !outcome.emittedA2uiCards?.length) return [];
+    const surfaceEvents: NewDurableEvent[] = [];
+    for (const card of outcome.emittedA2uiCards) {
+      const sid =
+        'updateComponents' in card ? card.updateComponents.surfaceId : undefined;
+      if (sid && persistedSurfaceIds?.has(sid)) continue;
+      if (sid) persistedSurfaceIds?.add(sid);
+      surfaceEvents.push({
+        type: 'a2ui/surface',
+        payload: { message: card },
+        ignorable: true,
+      });
+    }
+    return surfaceEvents;
   };
 
   // 1) 会话准入级 HITL（agent.temp_hire，stepSeq === 0 且无 toolCallId）
@@ -392,11 +417,25 @@ export async function applySignaledLedgerEntry(
       return { kind: 'APPLIED', events: [evt] };
     }
 
-    // APPROVED / APPROVED_WITH_EDITS：预加载动态工具 + 审批人签注上下文执行
+    // APPROVED / APPROVED_WITH_EDITS：重读裁决人实时角色与账号状态，严禁沿用信号快照角色绕过降权检查
     await ensureDynamicToolLoaded(deps, entry.toolName ?? '', entry.evidenceRefsJson, recoveredDynamicTools);
     const decidedBy = typeof res['decidedBy'] === 'string' ? (res['decidedBy'] as UserId) : ctx.userId;
-    const decidedByRole = typeof res['decidedByRole'] === 'string' ? (res['decidedByRole'] as UserRole) : ctx.role;
-    const endorsedCtx: TenantContext = { ...ctx, userId: decidedBy, role: decidedByRole };
+    let effectiveDeciderRole: UserRole =
+      typeof res['decidedByRole'] === 'string' ? (res['decidedByRole'] as UserRole) : ctx.role;
+    if (deps.loadLiveUser) {
+      const liveDecider = await deps.loadLiveUser(ctx.tenantId, decidedBy);
+      if (!liveDecider || liveDecider.status !== 'ACTIVE') {
+        const failEvt = buildToolResultEvent(
+          entry,
+          false,
+          JSON.stringify({ ok: false, code: 'APPROVER_UNAVAILABLE', message: '审批人账号已停用或不存在，无法继续执行' }),
+        );
+        await commitWithEvent(failEvt, 'FAILED', { ok: false, errorCode: 'APPROVER_UNAVAILABLE' });
+        return { kind: 'APPLIED', events: [failEvt] };
+      }
+      effectiveDeciderRole = liveDecider.role;
+    }
+    const endorsedCtx: TenantContext = { ...ctx, userId: decidedBy, role: effectiveDeciderRole };
     await deps.leaseGuard?.checkpoint('remote');
     const outcome = await toolPlane.executeTool({
       ctx: endorsedCtx,
@@ -419,14 +458,15 @@ export async function applySignaledLedgerEntry(
       approvedHitlContext: {
         approvalId: String(res['approvalId'] ?? ''),
         decidedBy,
-        decidedByRole,
+        decidedByRole: effectiveDeciderRole,
       },
     });
     if (await commitSecondarySuspendIfAny(deps, entry, outcome)) {
       return { kind: 'SUSPEND', targetStatus: 'WAITING' };
     }
     const evt = buildToolResultEvent(entry, outcome.ok, outcome.output, outcome.spillFileId);
-    await commitWithEvent(evt, outcome.ok ? 'COMPLETED' : 'FAILED', {
+    const emittedSurfaceEvents = collectEmittedSurfaceEvents(outcome);
+    await commitWithEvents([evt, ...emittedSurfaceEvents], outcome.ok ? 'COMPLETED' : 'FAILED', {
       ok: outcome.ok,
       output: outcome.output,
       ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
@@ -467,7 +507,8 @@ export async function applySignaledLedgerEntry(
       return { kind: 'SUSPEND', targetStatus: 'WAITING' };
     }
     const evt = buildToolResultEvent(entry, outcome.ok, outcome.output, outcome.spillFileId);
-    await commitWithEvent(evt, outcome.ok ? 'COMPLETED' : 'FAILED', {
+    const emittedSurfaceEvents = collectEmittedSurfaceEvents(outcome);
+    await commitWithEvents([evt, ...emittedSurfaceEvents], outcome.ok ? 'COMPLETED' : 'FAILED', {
       ok: outcome.ok,
       output: outcome.output,
       ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),

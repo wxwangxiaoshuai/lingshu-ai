@@ -61,3 +61,4 @@ export * from './viral.js';
 export * from './wecom.js';
 export * from './wecom-helpers.js';
 export * from './wecom-api.js';
+export * from './invite-redaction.js';

@@ -39,7 +39,27 @@ import {
   getPdfPageCount,
   probePdfPages,
 } from '../ingest/pdf-router.js';
-import { assertKbIngestLease, acquireKbIngestSlot, KbIngestConcurrencyLimitedError } from './kb-ingest-concurrency.js';
+import {
+  assertKbIngestLease,
+  acquireKbIngestSlot,
+  KB_INGEST_MAX_DURATION_MS,
+  KbIngestConcurrencyLimitedError,
+} from './kb-ingest-concurrency.js';
+
+const KB_MODERATION_TEXT_WINDOW = 2000;
+const KB_MODERATION_429_WAIT_CAP_MS = 65_000;
+
+/** 按 Unicode 字符数切分 2000 字审核窗口，与护栏 [...content].length 计数严格一致 */
+export function splitModerationTextWindows(text: string, size = KB_MODERATION_TEXT_WINDOW): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const chars = [...trimmed];
+  const windows: string[] = [];
+  for (let i = 0; i < chars.length; i += size) {
+    windows.push(chars.slice(i, i + size).join(''));
+  }
+  return windows;
+}
 
 export interface KbIngestPipelineDeps {
   readonly db: LingShuDb;
@@ -467,25 +487,98 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
     drafts: readonly ParentChildDraft[];
     billingContext?: SubCallBillingContext;
     breakdown: AggregatedSubCallBreakdownItem[];
+    assertLeaseFn?: () => Promise<void>;
   }): Promise<{ passed: boolean; reasonSummary?: string; categories?: unknown }> {
-    const items: ModerationItem[] = [];
+    const calls: Array<{ readonly idempotencyKey: string; readonly items: ModerationItem[] }> = [];
+    let textBatchIdx = 0;
+    let imgBatchIdx = 0;
+    let mixedBatchIdx = 0;
+
     for (const d of params.drafts) {
-      if (d.content.trim()) items.push({ type: 'text', text: d.content.slice(0, 4000) });
-      for (const a of d.assets ?? []) {
-        items.push({ type: 'image', cosFileId: a.storageFileId });
+      const text = d.content.trim();
+      const images = d.assets ?? [];
+      const isDerivedImageDesc = d.chunkType === 'IMAGE_DESC';
+
+      if (isDerivedImageDesc) {
+        // 纯图片资料或文档内嵌图：原图逐条走图片审核，VLM/文件名派生文本另走文字审核，严禁误判为图文联合
+        for (const img of images) {
+          calls.push({
+            idempotencyKey: `kb_mod:${params.documentId}:v${params.targetVersion}:i${imgBatchIdx}`,
+            items: [{ type: 'image', cosFileId: img.storageFileId }],
+          });
+          imgBatchIdx += 1;
+        }
+        if (text) {
+          for (const [windowIndex, win] of splitModerationTextWindows(text).entries()) {
+            calls.push({
+              idempotencyKey: `kb_mod:${params.documentId}:v${params.targetVersion}:t${windowIndex}:b${textBatchIdx}`,
+              items: [{ type: 'text', text: win }],
+            });
+            textBatchIdx += 1;
+          }
+        }
+      } else if (text && images.length === 0) {
+        for (const [windowIndex, win] of splitModerationTextWindows(text).entries()) {
+          calls.push({
+            idempotencyKey: `kb_mod:${params.documentId}:v${params.targetVersion}:t${windowIndex}:b${textBatchIdx}`,
+            items: [{ type: 'text', text: win }],
+          });
+          textBatchIdx += 1;
+        }
+      } else if (!text && images.length > 0) {
+        for (const img of images) {
+          calls.push({
+            idempotencyKey: `kb_mod:${params.documentId}:v${params.targetVersion}:i${imgBatchIdx}`,
+            items: [{ type: 'image', cosFileId: img.storageFileId }],
+          });
+          imgBatchIdx += 1;
+        }
+      } else if (text && images.length > 0) {
+        // 用户提交的带图问答：按 2000 字窗口 × 图片逐对串行送审图文联合模型
+        for (const [windowIndex, win] of splitModerationTextWindows(text).entries()) {
+          for (const img of images) {
+            calls.push({
+              idempotencyKey: `kb_mod:${params.documentId}:v${params.targetVersion}:t${windowIndex}:m${mixedBatchIdx}`,
+              items: [
+                { type: 'text', text: win },
+                { type: 'image', cosFileId: img.storageFileId },
+              ],
+            });
+            mixedBatchIdx += 1;
+          }
+        }
       }
     }
-    if (items.length === 0) return { passed: true };
 
-    const BATCH_SIZE = 16;
-    for (let i = 0; i < items.length; i += BATCH_SIZE) {
-      const batch = items.slice(i, i + BATCH_SIZE);
-      const res = await deps.modelRuntime.moderation.check(params.ctx, {
-        target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
-        idempotencyKey: `kb_mod:${params.documentId}:v${params.targetVersion}:b${i}`,
-        items: batch,
-        billingContext: params.billingContext,
-      });
+    if (calls.length === 0) return { passed: true };
+
+    const checkWithRpmRetry = async (call: { readonly idempotencyKey: string; readonly items: ModerationItem[] }) => {
+      const exec = () =>
+        deps.modelRuntime.moderation.check(params.ctx, {
+          target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
+          idempotencyKey: call.idempotencyKey,
+          items: call.items,
+          billingContext: params.billingContext,
+          inputModerationOnly: true,
+        });
+      try {
+        return await exec();
+      } catch (err) {
+        if (err instanceof AppError && err.code === 'MODEL_RATE_LIMITED') {
+          const msToNextMinute = 60_000 - (Date.now() % 60_000) + 1_000;
+          const waitMs = Math.min(KB_MODERATION_429_WAIT_CAP_MS, Math.max(1_000, msToNextMinute));
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+          if (params.assertLeaseFn) await params.assertLeaseFn();
+          return await exec();
+        }
+        throw err;
+      }
+    };
+
+    for (const call of calls) {
+      // P1-07：每次付费审核外调前校验任务租约，失权立即中止，杜绝持续空耗算力
+      if (params.assertLeaseFn) await params.assertLeaseFn();
+      const res = await checkWithRpmRetry(call);
       params.breakdown.push({
         invocationId: res.meta.invocationId,
         modelKey: res.meta.modelKey,
@@ -495,7 +588,11 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
       });
       // FR-04 / BR-06 Fail-Close：任一 block 或 review 立即阻断整篇入库
       if (res.decision !== 'pass') {
-        return { passed: false, reasonSummary: res.reasonSummary, categories: res.categories };
+        return {
+          passed: false,
+          reasonSummary: '内容未通过安全审核，请修改后重试',
+          categories: res.categories,
+        };
       }
     }
     return { passed: true };
@@ -581,7 +678,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           resource: `kb:ingest:${payload.documentId}:v${payload.targetVersion}`,
         },
         ttlMs: 600_000,
-        maxDurationMs: 7_200_000,
+        maxDurationMs: KB_INGEST_MAX_DURATION_MS,
         autoRenew: true,
       });
       if (!versionLock) throw new KbIngestConcurrencyLimitedError(ctx.tenantId, 0);
@@ -707,6 +804,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
           drafts,
           billingContext,
           breakdown,
+          assertLeaseFn: () => assertLease(versionLock),
         });
         if (!mod.passed) {
           await assertLease(versionLock);

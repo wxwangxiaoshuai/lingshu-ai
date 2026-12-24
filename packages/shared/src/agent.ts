@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { A2UIV1Message } from './a2ui.js';
-import type { AgentThreadId, FileId, SessionId } from './ids.js';
+import type { AgentThreadId, AgentTurnId, FileId, SessionId } from './ids.js';
 import type { ModalityKey } from './model-runtime.js';
 import type { ComplianceAnnotationItem } from './realtime.js';
-import type { ActiveTurnViewDto, QueuedTurnViewDto } from './agent-durable.js';
+import type { ActiveTurnViewDto, AgentTurnStatus, QueuedTurnViewDto } from './agent-durable.js';
 
 /** Agent 会话生命周期状态 */
 export const AGENT_SESSION_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
@@ -187,6 +187,14 @@ export interface ProjectedMessageAttachment {
 export interface ProjectedSessionMessage {
   readonly seq: number;
   readonly role: 'user' | 'assistant' | 'tool';
+  /** 归属轮次 ID（源自 agent_events.turn_id，无 turnId 的历史旧消息保持 undefined/null 不跨轮合并） */
+  readonly turnId?: AgentTurnId | null;
+  /** 本轮服务端权威运行终态（供步骤轨终态与取消态待核算提示使用） */
+  readonly turnStatus?: AgentTurnStatus;
+  /** 本轮按 turnId 汇总的权威积分消耗（源自 agent_runs.consumed_credits） */
+  readonly turnConsumedCredits?: number;
+  /** 本轮是否仍存在未完成结算的运行记录（展示「费用结算中…」） */
+  readonly turnCreditSettling?: boolean;
   readonly content: string;
   readonly thinking?: string;
   readonly fileIds?: readonly FileId[];

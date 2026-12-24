@@ -310,28 +310,27 @@ export async function transferAssetsAndModerate(
         userId: jobCtx.userId,
         role: 'platform_admin',
       };
-      const modItems = await Promise.all(
-        imageOutputs.map(async (f) => {
-          const signed = await deps.mediaStoragePort!.getSignedReadUrl(jobCtx.tenantId, f.fileId, 180,jobCtx);
-          return { type: 'image' as const, imageUrl: signed.url, mimeType: f.mimeType };
-        }),
-      );
-      const modRes = await deps.moderationCheck(platformCtx, {
-        target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
-        idempotencyKey: `mod:${job.id}`,
-        items: modItems,
-      });
-      moderationDecision = modRes.decision;
-      if (modRes.decision === 'block') {
-        for (const f of outputFiles) {
-          await deps.mediaStoragePort.quarantineFile(jobCtx.tenantId, f.fileId).catch(() => undefined);
-        }
-        throw AppError.of({
-          code: 'MODEL_OUTPUT_BLOCKED',
-          httpStatus: 422,
-          message: '生成内容未通过平台安全复检，已自动拦截并隔离，未向业务侧交付。',
-          retryable: false,
+      for (let outputIndex = 0; outputIndex < imageOutputs.length; outputIndex += 1) {
+        const f = imageOutputs[outputIndex]!;
+        const signed = await deps.mediaStoragePort!.getSignedReadUrl(jobCtx.tenantId, f.fileId, 180, jobCtx);
+        // 逐条送审并按输出序号区分幂等键，避免重试时后图命中前图结果或混批打满 30s 超时
+        const modRes = await deps.moderationCheck(platformCtx, {
+          target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
+          idempotencyKey: `mod:${job.id}:${outputIndex}`,
+          items: [{ type: 'image' as const, imageUrl: signed.url, mimeType: f.mimeType }],
         });
+        moderationDecision = modRes.decision;
+        if (modRes.decision === 'block') {
+          for (const outFile of outputFiles) {
+            await deps.mediaStoragePort.quarantineFile(jobCtx.tenantId, outFile.fileId).catch(() => undefined);
+          }
+          throw AppError.of({
+            code: 'MODEL_OUTPUT_BLOCKED',
+            httpStatus: 422,
+            message: '生成内容未通过平台安全复检，已自动拦截并隔离，未向业务侧交付。',
+            retryable: false,
+          });
+        }
       }
     }
   }

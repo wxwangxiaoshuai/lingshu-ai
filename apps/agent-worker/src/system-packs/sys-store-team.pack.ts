@@ -3,6 +3,7 @@ import type { LingShuDb } from '@lingshu/db';
 import type { InviteService, StoreService, TeamService } from '@lingshu/core-domains/org';
 import {
   AppError,
+  formatBeijingDateTime,
   type StoreId,
   type SystemCapabilityPackCode,
   type TeamJoinRequestId,
@@ -113,13 +114,17 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx) {
-        return requireInvite().listInvites(ctx);
+        const { items } = await requireInvite().listInvites(ctx);
+        // NFR-02：模型可见结果严禁包含 token 或 invitePath，避免凭证回流正文/日志
+        return {
+          items: items.map(({ token: _token, invitePath: _path, ...safe }) => safe),
+        };
       },
     },
     {
       name: 'sys_team_list_join_requests',
       displayName: '查询待审加入申请',
-      description: '查询通过邀请链接提交的成员加入申请列表。',
+      description: '查询通过邀请链接提交的团队成员自助加入申请列表（查询「加入申请/入队申请」优先调用本工具，勿用 sys_approval_list）。',
       parameters: EMPTY_PARAMS,
       requiredPermission: 'team.manage',
       allowedRoles: ['tenant_owner'],
@@ -210,7 +215,8 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
     {
       name: 'sys_team_create_invite',
       displayName: '生成团队邀请链接',
-      description: '为指定门店与预设角色生成邀请链接（L2 需确认，完成后附一键复制回执卡）。',
+      description:
+        '为指定门店与预设角色生成邀请链接（L2 需老板审批；目标门店、角色与期限齐全时直接调用即弹交互审批卡，勿先文字追问确认；有效期 1-30 天默认 7 天，完成后附一键复制回执卡）。',
       parameters: SYS_TEAM_CREATE_INVITE_ARGS_SCHEMA,
       requiredPermission: 'team.manage',
       allowedRoles: ['tenant_owner'],
@@ -222,24 +228,37 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         if (!target) throw AppError.of({ code: 'RESOURCE_NOT_FOUND', httpStatus: 404, message: '目标门店不存在' });
         if (target.status === 'FROZEN') throw AppError.of({ code: 'STORE_FROZEN', httpStatus: 422, message: '目标门店已冻结，无法生成邀请链接' });
       },
-      async execute(ctx, args) {
+      async execute(ctx, args, _signal, execCtx) {
+        const days = args.expiresInDays ?? 7;
+        const idempotencyKey = execCtx?.approvedHitlContext?.approvalId ?? execCtx?.executionId;
         const res = await requireInvite().createInvite(ctx, {
           storeId: args.storeId as StoreId,
           role: args.role,
+          expiresInHours: days * 24,
+          idempotencyKey,
         });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.create_invite',
           targetType: 'team_invite',
           targetId: res.invite.id,
-          afterSnapshot: { storeName: res.invite.storeName, role: res.invite.role },
+          afterSnapshot: { storeName: res.invite.storeName, role: res.invite.role, expiresAt: res.invite.expiresAt },
         });
-        const data = { ok: true, invite: res.invite };
+        // NFR-02：模型可见 data 与回执卡 props 均不携带明文 token / invitePath，复制通过 DIRECT_API 按 inviteId 实时拉取
+        const data = {
+          ok: true,
+          inviteId: res.invite.id,
+          storeName: res.invite.storeName,
+          roleLabel: res.invite.roleLabel,
+          expiresAt: res.invite.expiresAt,
+        };
+        const expiresDisplay = formatBeijingDateTime(res.invite.expiresAt);
         return {
           __a2uiSurfaces: [
             buildSystemOpReceiptSurface({
+              surfaceId: `sfc_inv_${res.invite.id}`,
               operationTitle: `已生成「${res.invite.storeName} · ${res.invite.roleLabel}」邀请链接`,
-              receiptSummary: `有效期至 ${res.invite.expiresAt.slice(0, 10)}，可一键复制发给同事自助申请加入`,
-              copyableLink: res.invite.invitePath,
+              receiptSummary: `有效期至 ${expiresDisplay}，可一键复制发给同事自助申请加入`,
+              inviteId: res.invite.id,
               copyableLinkLabel: '复制邀请链接',
             }),
           ],
@@ -521,9 +540,9 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
   return {
     packCode: 'sys_store_team' as SystemCapabilityPackCode,
     displayName: '门店与团队管理',
-    description: '管理企业门店（新建/改名/冻结/恢复）与团队成员（邀请链接/直建成员/改角色/停启用/重置密码）。',
+    description: '管理企业门店（新建/改名/冻结/恢复）与团队成员（邀请链接/加入申请查询与审批/直建成员/改角色/停启用/重置密码）。',
     usageGuide:
-      '【重要红线】1) 严禁向用户索要或在对话中展示明文密码；2) 若用户要求「物理删除门店」，严禁调用写工具，直接说明风险并调用 sys_nav_open(pageKey="settings_stores") 引导前往门店管理页；3) 优先用可读姓名与门店名汇报结果。',
+      '【重要红线】1) 严禁向用户索要或在对话中展示明文密码；2) 若用户要求「物理删除门店」，严禁调用写工具，直接说明风险并调用 sys_nav_open(pageKey="settings_stores") 引导前往门店管理页；3) 查询成员自助加入申请必须调用 sys_team_list_join_requests，严禁用 sys_approval_list 代替；4) 生成邀请链接时目标门店、角色、期限齐全直接调用 sys_team_create_invite 弹出审批卡，勿先文字追问确认；5) 优先用可读姓名与门店名汇报结果，严禁输出内部 ID。',
     preload: false,
     executionMode: 'sync',
     requiredPermissions: [],

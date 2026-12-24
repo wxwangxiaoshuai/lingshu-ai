@@ -941,7 +941,13 @@ export function registerAdminModelGatewayRoutes(
     const body = PlaygroundModerationBodySchema.parse(req.body);
     const ctx = buildPlatformPlaygroundCtx(req.tenantContext!);
     const items: ModerationItem[] = [];
-    if (body.text) items.push({ type: 'text', text: body.text });
+    if (body.text !== undefined) {
+      const trimmedText = body.text.trim();
+      if ([...trimmedText].length > 2000) {
+        throw AppError.validation({ text: ['单次审核文本不能超过 2000 字，请精简或分段后重试'] });
+      }
+      if (trimmedText) items.push({ type: 'text', text: trimmedText });
+    }
     if (body.fileUrl) items.push({ type: 'file', fileUrl: body.fileUrl });
     const image = body.imageDataUrl ?? body.imageUrl;
     if (image) {

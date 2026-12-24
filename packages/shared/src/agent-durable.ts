@@ -424,6 +424,10 @@ export interface TurnStateEventPayload {
   readonly errorCode?: string | null;
   readonly queuedItem?: QueuedTurnViewDto;
   readonly removedFromQueue?: boolean;
+  /** 终态时由服务端附加的权威积分消耗（源自 agent_runs.consumed_credits，确保实时与刷新口径一致） */
+  readonly consumedCredits?: number;
+  /** 终态时是否存在尚未结算完成的运行记录（前端展示「费用结算中…」） */
+  readonly creditSettling?: boolean;
 }
 
 export interface DesktopExecutionCardPatch {
@@ -450,12 +454,17 @@ export type CardStateEventKind =
   | 'kb_chunk_edit_confirm'
   | 'system_op_confirm'
   | 'business_profile_update'
+  | 'routine_config_confirm'
   | 'media_generation'
   | 'lead_handoff'
   | 'desktop_execution'
   | 'geo_diagnosis_card'
   | 'geo_anchor_sync_card'
-  | 'geo_publish_approval_card';
+  | 'geo_publish_approval_card'
+  | 'geo_multi_syndicate'
+  | 'viral_draft_card'
+  | 'wecom_code_confirm'
+  | 'wecom_ops_confirm';
 
 /** card/state_updated 事实事件与 SSE card.state 帧载荷 */
 export interface CardStateEventPayload {

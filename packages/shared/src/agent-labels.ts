@@ -82,12 +82,30 @@ export const HITL_ACTION_TYPE_LABELS: Readonly<Record<string, string>> = {
   'sys_compliance.submit_whitelist': '提交企业白名单申请',
   'sys_memory.propose_business_profile': '更新经营画像',
   'sys_memory.propose_team_rule': '沉淀团队规范',
+  'media.generate_video': '生成短视频素材',
 };
 
 /** 将审批动作编码转换为商家可读中文名称，未知项优雅兜底 */
 export function formatHitlActionTypeLabel(actionType: string): string {
   const key = actionType.trim();
   return HITL_ACTION_TYPE_LABELS[key] ?? '高风险业务操作';
+}
+
+/** 将 ISO 时间格式化为北京时间（Asia/Shanghai）展示文案，禁止暴露 UTC 后缀 */
+export function formatBeijingDateTime(isoOrDate: string | Date): string {
+  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(date.getTime())) return typeof isoOrDate === 'string' ? isoOrDate : '';
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${pick('year')}-${pick('month')}-${pick('day')} ${pick('hour')}:${pick('minute')}`;
 }
 
 export const AGENT_TOOL_STEP_LABELS: Readonly<Record<string, string>> = {
@@ -98,9 +116,21 @@ export const AGENT_TOOL_STEP_LABELS: Readonly<Record<string, string>> = {
   content_publish: '准备对外发布内容',
   lead_handoff: '整理并交接销售线索',
   agent_handoff: '协同其他数字员工处理',
-  web_search: '检索外部参考信息',
+  delegate_to_agent: '委派数字员工协同处理',
+  handoff_to_agent: '转交数字员工跟进',
+  web_search: '联网检索外部参考信息',
+  web_fetch: '读取外部网页参考内容',
+  read_attachment: '读取对话附件内容',
+  skill_load: '加载业务技能规范',
+  connector_load: '加载外部连接器能力',
+  plan_write: '制定任务执行计划',
+  plan_step_update: '更新任务执行进度',
   store_overview: '读取门店经营概况',
-  sys_store_list: '查询门店',
+  sys_overview_snapshot: '汇总企业经营概览',
+  sys_nav_open: '准备站内导航入口',
+  sys_approval_list: '查询待处理审批',
+  sys_approval_detail: '查看审批单详情',
+  sys_store_list: '查询门店列表',
   sys_store_create: '准备新建门店',
   sys_store_update: '准备修改门店信息',
   sys_store_restore: '准备恢复门店',
@@ -136,10 +166,59 @@ export const AGENT_TOOL_STEP_LABELS: Readonly<Record<string, string>> = {
   sys_memory_propose_team_rule: '沉淀团队规范',
   sys_memory_save_personal: '记住个人工作偏好',
   sys_memory_delete_personal: '清理个人工作偏好',
+  sys_kb_list: '查询企业知识库',
+  sys_kb_create_kb: '准备新建知识库',
+  sys_kb_add_qa: '录入标准问答资料',
+  sys_kb_ingest_attachment: '解析并导入文档资料',
+  sys_kb_update_chunk: '准备修改知识切片',
+  sys_kb_delete_document: '准备删除知识文档',
+  sys_kb_override_document: '准备覆盖更新知识文档',
+  sys_kb_retry_document: '重试失败的知识文档',
+  sys_kb_diagnose_search: '诊断知识库命中效果',
+  sys_kb_analytics_zero_hit: '分析知识库未命中问题',
+  sys_kb_platform_catalog: '查询平台行业知识包',
+  sys_kb_mount_platform: '挂载平台行业知识包',
+  sys_kb_unmount_platform: '卸载平台行业知识包',
+  sys_lead_list: '查询销售线索列表',
+  sys_lead_create: '准备录入销售线索',
+  sys_lead_handoff: '准备交接销售线索',
+  sys_lead_progress: '跟进线索流转状态',
+  sys_lead_roi_summary: '统计线索转化效果',
+  sys_routine_list: '查询主动托管任务',
+  sys_routine_propose_create: '准备创建定时托管任务',
+  sys_routine_propose_update: '准备调整定时托管任务',
+  sys_routine_propose_delete: '准备删除定时托管任务',
+  sys_routine_toggle_status: '切换定时托管任务状态',
+  sys_routine_run_now: '立即触发定时托管任务',
+  sys_wecom_daily_brief: '汇总企微客户服务简报',
+  sys_wecom_prepare_channel_code: '准备生成企微渠道活码',
+  sys_wecom_prepare_add_keyword: '准备配置企微关键词回复',
+  sys_wecom_prepare_handback: '准备交回企微自动托管',
+  geo_overview_query: '查询 GEO 品牌可见度概况',
+  geo_roi_funnel_query: '统计 GEO 转化漏斗数据',
+  geo_cold_start_diagnose: '诊断 GEO 冷启动覆盖短板',
+  geo_run_poi_audit: '核验门店 POI 地图信息',
+  geo_trigger_probe: '发起 GEO 搜索可见度探测',
+  geo_draft_anchor_page: '起草门店 GEO 锚点内容',
+  geo_publish_anchor: '准备发布门店 GEO 锚点页',
+  geo_draft_syndicate_content: '起草多渠道 GEO 分发稿件',
+  geo_publish_content: '准备发布 GEO 推广内容',
+  geo_batch_syndicate_dispatch: '准备批量分发 GEO 内容',
+  viral_query_radar: '查询爆款内容雷达',
+  viral_query_roi: '统计爆款内容投放效果',
+  viral_feed_and_deconstruct: '拆解爆款内容结构',
+  viral_generate_drafts: '生成爆款仿写草稿',
+  viral_submit_or_publish: '准备提交或发布爆款内容',
+  media_generate_image: '生成营销配图素材',
+  media_generate_speech: '合成语音口播素材',
+  media_generate_video: '准备生成短视频素材',
+  desktop_list_slots: '检查桌面执行端在线状态',
+  desktop_web_probe: '通过桌面端探查目标页面',
+  desktop_zhihu_article: '准备通过桌面端发布知乎文章',
 };
 
 /** 将底层工具名映射为商家可读中文步骤名，杜绝裸露英文 toolName */
 export function formatAgentToolStepLabel(toolName: string): string {
   const key = toolName.trim();
-  return AGENT_TOOL_STEP_LABELS[key] ?? '执行业务工具处理';
+  return AGENT_TOOL_STEP_LABELS[key] ?? '正在处理';
 }

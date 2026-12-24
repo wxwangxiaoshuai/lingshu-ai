@@ -272,6 +272,8 @@ export const teamInvites = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     /** 创建该邀请的企业主理人用户 ID */
     createdBy: text('created_by').notNull(),
+    /** 总管家路径业务幂等键（有审批单写 approvalId，自动放行写 executionId；设置页 REST 留空） */
+    idempotencyKey: text('idempotency_key'),
     /** 手动撤销时间（UTC） */
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -279,6 +281,9 @@ export const teamInvites = pgTable(
   },
   (t) => [
     uniqueIndex('uq_team_invites_token').on(t.token),
+    uniqueIndex('uq_team_invites_tenant_idem')
+      .on(t.tenantId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
     index('idx_team_invites_tenant_created').on(t.tenantId, t.createdAt),
     index('idx_team_invites_tenant_store').on(t.tenantId, t.storeId),
   ],

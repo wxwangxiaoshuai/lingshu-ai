@@ -193,6 +193,8 @@ export function registerMerchantAgentRoutes(
     // 建连前先校验会话可见性（跨租户/不存在 404，无权 403）
     await deps.agentService.requireReadableSession(ctx, sessionId);
 
+    const liveReaderCtx = async () => deps.agentService.resolveLiveReaderContext(ctx);
+
     await streamSessionDualTrack({
       hub: deps.sseHub,
       req,
@@ -202,13 +204,27 @@ export function registerMerchantAgentRoutes(
       lastEventIdRaw,
       verifyAccess: async () => {
         if (req.reverifyAuth && !(await req.reverifyAuth())) return false;
-        await deps.agentService.requireReadableSession(ctx, sessionId);
+        const liveCtx = await liveReaderCtx();
+        if (!liveCtx) return false;
+        await deps.agentService.requireReadableSession(liveCtx, sessionId);
         return true;
       },
-      loadLastEventSeq: () => deps.agentService.getSessionLastEventSeq(ctx, sessionId),
-      loadSnapshot: () => deps.agentService.getSessionSnapshot(ctx, sessionId),
-      loadEventsAfterSeq: (afterSeq, limit) =>
-        deps.agentService.loadCommittedFramesAfterSeq(ctx, sessionId, afterSeq, limit),
+      loadLastEventSeq: async () => {
+        const liveCtx = await liveReaderCtx();
+        if (!liveCtx) throw AppError.forbidden('您无权查看该会话');
+        return deps.agentService.getSessionLastEventSeq(liveCtx, sessionId);
+      },
+      loadSnapshot: async () => {
+        const liveCtx = await liveReaderCtx();
+        if (!liveCtx) throw AppError.forbidden('您无权查看该会话');
+        return deps.agentService.getSessionSnapshot(liveCtx, sessionId);
+      },
+      loadEventsAfterSeq: async (afterSeq, limit) => {
+        const liveCtx = await liveReaderCtx();
+        if (!liveCtx) throw AppError.forbidden('您无权查看该会话');
+        return deps.agentService.loadCommittedFramesAfterSeq(liveCtx, sessionId, afterSeq, limit);
+      },
+      loadRedactionTokens: () => deps.agentService.listSessionRedactionTokens(ctx),
     });
   });
 }

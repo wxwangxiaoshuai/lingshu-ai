@@ -156,6 +156,8 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it.each(['OAuth', 'API Key'])('968：%s 完成后不接管另一个会话的输出', async (mode) => {
@@ -331,8 +333,8 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onStop).not.toHaveBeenCalled();
 
-    // 切换至「插入纠偏」模式，主按钮文案为「发送纠偏」且可点击
-    fireEvent.click(screen.getByRole('button', { name: '排入下一条' }));
+    // 929 D11：显式二选一按钮，切换至「补充当前任务」模式，主按钮文案为「发送补充」
+    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
     expect(onComposerModeChange).toHaveBeenCalledWith('steer');
 
     rerender(
@@ -358,7 +360,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '发送纠偏' }));
+    fireEvent.click(screen.getByRole('button', { name: '发送补充' }));
     expect(onSend).toHaveBeenCalledTimes(2);
     expect(onStop).not.toHaveBeenCalled();
   });
@@ -402,7 +404,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       />,
     );
 
-    expect(screen.getByText('连接中断，请重新连接')).toBeTruthy();
+    expect(screen.getByText('连接已中断，可点击只读核对最新进度')).toBeTruthy();
     expect(screen.getByText('待执行的营销复盘')).toBeTruthy();
     expect(screen.getByText('当前会话已归档，仅支持查看')).toBeTruthy();
     expect(screen.queryByLabelText('输入经营目标')).toBeNull();
@@ -410,7 +412,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
     expect(screen.queryByRole('button', { name: '撤回' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '重新连接' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看进度' }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 
@@ -486,7 +488,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     fireEvent.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByText(/升级套餐解锁更高并发/)).toBeTruthy();
 
-    const retryBtn = screen.getByRole('button', { name: '继续生成' });
+    const retryBtn = screen.getByRole('button', { name: '重试发送' });
     fireEvent.click(retryBtn);
     await waitFor(() => {
       expect(sendSpy).toHaveBeenCalledTimes(3);
@@ -960,5 +962,223 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
 
     expect(await screen.findByText('小红书种草笔记')).toBeTruthy();
     expect(createSessionSpy).not.toHaveBeenCalled();
+  });
+
+  it('B2-P1-02：跨店历史点击「返回」保持原会话 SSE 不断流，点击「切换门店并打开」切店后成功打开目标会话', async () => {
+    const store1 = 'st_01' as StoreId;
+    const store2 = 'st_02' as StoreId;
+    const sess1 = 'sess_s1' as SessionId;
+    const sess2 = 'sess_s2' as SessionId;
+    const makeDetail = (id: SessionId, storeId: StoreId): AgentSessionDetailDto => ({
+      id,
+      storeId,
+      createdBy: 'usr_owner' as UserId,
+      agentCode: 'orchestrator',
+      title: id === sess1 ? '一店会话' : '二店会话',
+      titleSource: 'TRUNCATED',
+      spawnSource: 'USER_CHAT',
+      status: 'ACTIVE',
+      visibilityScope: 'PRIVATE',
+      eventCount: 1,
+      lastRunId: null,
+      archivedAt: null,
+      lastActiveAt: '2026-12-24T10:00:00.000Z',
+      createdAt: '2026-12-24T10:00:00.000Z',
+      primaryThreadId: null,
+      snapshotSeq: 1,
+      oldestSeq: 1,
+      hasEarlier: false,
+      messages: [],
+      activeTurn: null,
+      queuedTurns: [],
+    });
+
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantAgentApi, 'getSessionDetail').mockImplementation(async (id) =>
+      id === sess1 ? makeDetail(sess1, store1) : makeDetail(sess2, store2),
+    );
+    const sseSignals: Array<{ sessionId: SessionId; signal: AbortSignal }> = [];
+    vi.spyOn(runSse, 'consumeAgentSessionSse').mockImplementation(async (opts) => {
+      sseSignals.push({ sessionId: opts.sessionId, signal: opts.signal });
+    });
+
+    const { result, rerender } = renderHook(
+      ({ storeId }: { storeId: StoreId }) =>
+        useWorkbenchController({
+          tenantId: 'tn_01',
+          userId: 'usr_owner',
+          currentStoreId: storeId,
+          onRefreshPendingBadge: vi.fn(),
+        }),
+      { initialProps: { storeId: store1 } },
+    );
+
+    // 1. 打开一店会话，建立 SSE
+    await act(async () => {
+      await result.current.selectSession(sess1);
+    });
+    expect(result.current.activeSession?.id).toBe(sess1);
+    expect(sseSignals).toHaveLength(1);
+    expect(sseSignals[0]!.signal.aborted).toBe(false);
+
+    // 2. 尝试打开二店会话 → 弹出跨店提示，原一店 SSE 绝不断流
+    await act(async () => {
+      await result.current.selectSession(sess2);
+    });
+    expect(result.current.crossStoreNotice?.targetStoreId).toBe(store2);
+    expect(result.current.activeSession?.id).toBe(sess1);
+    expect(sseSignals[0]!.signal.aborted).toBe(false);
+
+    // 3. 点击「返回」关闭提示，原一店 SSE 仍存活
+    act(() => {
+      result.current.dismissCrossStoreNotice();
+    });
+    expect(result.current.crossStoreNotice).toBeNull();
+    expect(sseSignals[0]!.signal.aborted).toBe(false);
+
+    // 4. 切换门店到 store2 后打开 sess2 → 成功打开并建立新 SSE
+    rerender({ storeId: store2 });
+    await act(async () => {
+      await result.current.selectSession(sess2);
+    });
+    expect(result.current.crossStoreNotice).toBeNull();
+    expect(result.current.activeSession?.id).toBe(sess2);
+    expect(sseSignals.at(-1)?.sessionId).toBe(sess2);
+  });
+
+  it('B2-P1-06：retryLast 重试再次失败时保留已恢复草稿，重试成功后仅清理同版草稿', async () => {
+    const sessId = 'sess_retry_b2' as SessionId;
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+    vi.spyOn(runSse, 'consumeAgentSessionSse').mockResolvedValue(undefined);
+    vi.spyOn(merchantAgentApi, 'createSession').mockResolvedValue({
+      id: sessId,
+      storeId: 'st_01' as StoreId,
+      createdBy: 'usr_owner' as UserId,
+      agentCode: 'orchestrator',
+      title: '重试测试',
+      titleSource: 'TRUNCATED',
+      spawnSource: 'USER_CHAT',
+      status: 'ACTIVE',
+      visibilityScope: 'PRIVATE',
+      eventCount: 0,
+      lastRunId: null,
+      archivedAt: null,
+      lastActiveAt: '2026-12-24T10:00:00.000Z',
+      createdAt: '2026-12-24T10:00:00.000Z',
+    });
+
+    const sendSpy = vi
+      .spyOn(merchantAgentApi, 'sendMessage')
+      .mockRejectedValueOnce(new Error('首次发送网络波动'))
+      .mockRejectedValueOnce(new Error('重试仍然失败'))
+      .mockResolvedValueOnce({
+        turnId: 'atrn_ok_1' as AgentTurnId,
+        threadId: 'athr_ok_1' as AgentThreadId,
+        coalesced: false,
+        segmentCount: 1,
+        queueOrder: 0,
+      } as never);
+
+    const { result } = renderHook(() =>
+      useWorkbenchController({
+        tenantId: 'tn_retry',
+        userId: 'usr_retry',
+        currentStoreId: 'st_01' as StoreId,
+        onRefreshPendingBadge: vi.fn(),
+      }),
+    );
+
+    act(() => {
+      result.current.updateDraft((prev) => ({ ...prev, text: '帮我查二店营业额' }));
+    });
+
+    // 1. 首次发送失败 → 恢复草稿
+    await act(async () => {
+      const ok = await result.current.sendMessage();
+      expect(ok).toBe(false);
+    });
+    expect(result.current.draft.text).toBe('帮我查二店营业额');
+
+    // 2. 重试再次失败 → 绝不清空草稿
+    await act(async () => {
+      result.current.retryLast();
+    });
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(2));
+    expect(result.current.draft.text).toBe('帮我查二店营业额');
+
+    // 3. 第三次重试成功 → 清理与已发送内容相同的草稿
+    await act(async () => {
+      result.current.retryLast();
+    });
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(result.current.draft.text).toBe(''));
+  });
+
+  it('B2-P1-01：WorkbenchPage 能力契约临时受限时仅派生受限态，不覆写 localStorage 偏好，能力恢复后自动还原', async () => {
+    window.localStorage.setItem(
+      'ls.workbench.prefs:tn_cap:usr_cap',
+      JSON.stringify({ thinkingMode: 'DEEP', webSearchMode: 'ON' }),
+    );
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+
+    const baseModality = { status: 'ON', maxSizeMb: 10, acceptedMimeTypes: [] };
+    const restrictedCap = {
+      agentCode: 'orchestrator',
+      thinkingControl: 'HIDDEN',
+      maxAttachmentsPerTurn: 5,
+      modalities: { image: baseModality, document: baseModality, audio: baseModality, video: baseModality },
+      webSearch: { enabled: false, unavailableReason: '暂未开通联网' },
+    };
+    const recoveredCap = {
+      ...restrictedCap,
+      thinkingControl: 'TOGGLEABLE',
+      webSearch: { enabled: true },
+    };
+    const getCapSpy = vi
+      .spyOn(merchantAgentApi, 'getCapabilities')
+      .mockResolvedValueOnce(restrictedCap as never)
+      .mockResolvedValueOnce(recoveredCap as never);
+
+    const { readWorkbenchPrefs } = await import('./workbench-storage');
+    render(
+      <MemoryRouter>
+        <MerchantSessionProvider
+          initialOverride={{
+            tenant: { id: 'tn_cap', name: '测试企业', isFrozen: false, creditBalance: 100 } as never,
+            user: { id: 'usr_cap' as UserId, name: '王总', role: 'tenant_owner' },
+            stores: [{ id: 'st_01' as StoreId, name: '一店' }],
+            pendingApprovalCount: 0,
+          }}
+        >
+          <WorkbenchPage />
+        </MerchantSessionProvider>
+      </MemoryRouter>,
+    );
+
+    // 1. 能力受限态：深度思考按钮隐藏、联网搜索禁用，但 localStorage 原始偏好未被篡改
+    await waitFor(() => expect(getCapSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '深度思考' })).toBeNull());
+    expect(readWorkbenchPrefs('tn_cap', 'usr_cap')).toEqual({
+      thinkingMode: 'DEEP',
+      webSearchMode: 'ON',
+    });
+
+    // 2. 触发窗口聚焦刷新能力契约恢复 → 自动还原 DEEP 与 ON
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(getCapSpy).toHaveBeenCalledTimes(2));
+    const deepBtn = await screen.findByRole('button', { name: '深度思考' });
+    expect(deepBtn.getAttribute('aria-pressed')).toBe('true');
+    const webBtn = await screen.findByRole('button', { name: '已开启联网' });
+    expect(webBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(readWorkbenchPrefs('tn_cap', 'usr_cap')).toEqual({
+      thinkingMode: 'DEEP',
+      webSearchMode: 'ON',
+    });
   });
 });

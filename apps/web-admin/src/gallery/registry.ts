@@ -193,6 +193,7 @@ export const covers: readonly string[] = [
   'RoutineConfigConfirmCard',
   'ProactiveBriefCard',
   'WebSourcesCard',
+  'KbCitationsCard',
   'MediaGenerationCard',
   'DesktopExecutionCard',
   'GeoDiagnosisCard',

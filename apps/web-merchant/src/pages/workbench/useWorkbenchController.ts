@@ -5,6 +5,7 @@ import {
   AGENT_KERNEL_INVARIANTS,
   formatAgentToolStepLabel,
   inferModalityFromMime,
+  INVITE_SECRET_MASK_COPY,
   type A2UIUserAction,
   type A2UIV1Message,
   type AgentLedgerEntryId,
@@ -59,7 +60,14 @@ import {
   messageHasCreditInsufficientCard,
   applySnapshotReset,
   applyTurnStateEvent,
+  type A2uiSurfaceFramePayload,
 } from './workbench-sse-reducer';
+import {
+  readWorkbenchDraftText,
+  readWorkbenchPrefs,
+  writeWorkbenchDraftText,
+  writeWorkbenchPrefs,
+} from './workbench-storage';
 
 interface ComposerDraft {
   readonly suggested?: { code: string; text: string } | undefined;
@@ -92,15 +100,23 @@ function isConflictError(err: unknown): boolean {
   return apiErr?.httpStatus === 409 || apiErr?.code === 'RESOURCE_CONFLICT';
 }
 
+export interface CrossStoreSessionNotice {
+  readonly sessionId: SessionId;
+  readonly targetStoreId: StoreId | null;
+  readonly message: string;
+}
+
 /** 商家端多会话 AI 工作台核心控制器（L4 Session 双轨 SSE、上翻分页、运行中控制面与排队编辑撤回） */
 export function useWorkbenchController(opts: {
+  readonly tenantId?: string | null;
+  readonly userId?: string | null;
   readonly currentStoreId: StoreId | null;
   readonly initialSkillCode?: string | null;
   readonly initialSessionId?: SessionId | null;
   readonly onActiveSessionChange?: (sessionId: SessionId | null) => void;
   readonly onRefreshPendingBadge: () => Promise<void>;
 }) {
-  const { currentStoreId, initialSkillCode, initialSessionId } = opts;
+  const { tenantId, userId, currentStoreId, initialSkillCode, initialSessionId } = opts;
   const archiveScope=useRef(new AbortController());
   useEffect(()=>{
     const next=new AbortController();
@@ -140,25 +156,88 @@ export function useWorkbenchController(opts: {
   const initialSkillAppliedRef = useRef<string | null>(null);
   const pendingPrefillSkillCodesRef = useRef<readonly string[]>([]);
 
+  const [crossStoreNotice, setCrossStoreNotice] = useState<CrossStoreSessionNotice | null>(null);
   const draftsRef = useRef<Map<string, ComposerDraft>>(new Map());
-  const [draft, setDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<ComposerDraft>(() => {
+    const prefs = readWorkbenchPrefs(tenantId, userId);
+    const savedText = readWorkbenchDraftText({
+      tenantId,
+      userId,
+      storeId: currentStoreId,
+      sessionId: '__new__',
+    });
+    return {
+      ...EMPTY_DRAFT,
+      text: savedText,
+      thinkingMode: prefs.thinkingMode,
+      webSearchMode: prefs.webSearchMode,
+    };
+  });
   const sseAbortRef = useRef<AbortController | null>(null);
   const subscribedSessionRef = useRef<SessionId | null>(null);
   const lastCommittedSeqRef = useRef<number>(0);
   const activeSessionIdRef = useRef<SessionId | null>(null);
+  const selectRequestIdRef = useRef<number>(0);
   const lastSubmittedRef = useRef(new Map<string, WorkbenchSubmitSnapshot>());
 
-  const currentDraftKey = activeSession?.id ?? '__new__';
+  const activeSessionKey = activeSession?.id ?? '__new__';
+  const makeScopedMemoryKey = useCallback(
+    (sessionKey: string) => `${tenantId ?? ''}:${userId ?? ''}:${currentStoreId ?? 'global'}:${sessionKey}`,
+    [tenantId, userId, currentStoreId],
+  );
+  const readScopedDraft = useCallback(
+    (sessionKey: string): ComposerDraft => {
+      const prefs = readWorkbenchPrefs(tenantId, userId);
+      const memKey = makeScopedMemoryKey(sessionKey);
+      const mem = draftsRef.current.get(memKey);
+      if (mem) {
+        return { ...mem, thinkingMode: prefs.thinkingMode, webSearchMode: prefs.webSearchMode };
+      }
+      const savedText = readWorkbenchDraftText({
+        tenantId,
+        userId,
+        storeId: currentStoreId,
+        sessionId: sessionKey,
+      });
+      return {
+        ...EMPTY_DRAFT,
+        text: savedText,
+        thinkingMode: prefs.thinkingMode,
+        webSearchMode: prefs.webSearchMode,
+      };
+    },
+    [tenantId, userId, currentStoreId, makeScopedMemoryKey],
+  );
+
+  // 换账号、换企业或切门店时重新加载对应主体的偏好与隔离草稿（AC-09）
+  useEffect(() => {
+    setDraft(readScopedDraft(activeSessionIdRef.current ?? '__new__'));
+    setCrossStoreNotice(null);
+  }, [tenantId, userId, currentStoreId, readScopedDraft]);
 
   const updateDraft = useCallback(
-    (updater: (prev: ComposerDraft) => ComposerDraft) => {
+    (updater: (prev: ComposerDraft) => ComposerDraft, options?: { readonly persistPrefs?: boolean }) => {
+      const shouldPersistPrefs = options?.persistPrefs !== false;
       setDraft((prev) => {
         const next = updater(prev);
-        draftsRef.current.set(currentDraftKey, next);
+        const memKey = makeScopedMemoryKey(activeSessionKey);
+        draftsRef.current.set(memKey, next);
+        if (shouldPersistPrefs && (next.thinkingMode !== prev.thinkingMode || next.webSearchMode !== prev.webSearchMode)) {
+          writeWorkbenchPrefs(tenantId, userId, {
+            thinkingMode: next.thinkingMode,
+            webSearchMode: next.webSearchMode,
+          });
+        }
+        if (next.text !== prev.text) {
+          writeWorkbenchDraftText(
+            { tenantId, userId, storeId: currentStoreId, sessionId: activeSessionKey },
+            next.text,
+          );
+        }
         return next;
       });
     },
-    [currentDraftKey],
+    [activeSessionKey, makeScopedMemoryKey, tenantId, userId, currentStoreId],
   );
 
   const loadSessions = useCallback(
@@ -233,17 +312,18 @@ export function useWorkbenchController(opts: {
       .map((code) => availableSkills.find((s) => s.skillCode === code))
       .filter((s): s is AgentSkillItemDto => Boolean(s));
     if (matched.length === 0) return;
-    const base = draftsRef.current.get('__new__') ?? EMPTY_DRAFT;
+    const scopedNewKey = makeScopedMemoryKey('__new__');
+    const base = draftsRef.current.get(scopedNewKey) ?? readScopedDraft('__new__');
     const mergedSkills = matched.reduce(
       (acc, item) => (acc.some((s) => s.skillCode === item.skillCode) ? acc : [...acc, item]),
       [...base.skills],
     );
     const next: ComposerDraft = { ...base, skills: mergedSkills };
-    draftsRef.current.set('__new__', next);
+    draftsRef.current.set(scopedNewKey, next);
     if (activeSessionIdRef.current === null) {
       setDraft(next);
     }
-  }, [availableSkills]);
+  }, [availableSkills, makeScopedMemoryKey, readScopedDraft]);
 
   // 活跃 Turn 消失或进入 CANCELLING 时自动复位为默认排队模式
   useEffect(() => {
@@ -284,11 +364,13 @@ export function useWorkbenchController(opts: {
 
       let pendingText = '';
       let pendingThinking = '';
+      let pendingTurnId = '';
       let rafId: number | null = null;
 
       const clearPreviewBuffers = () => {
         pendingText = '';
         pendingThinking = '';
+        pendingTurnId = '';
         if (rafId !== null && globalThis.cancelAnimationFrame) {
           globalThis.cancelAnimationFrame(rafId);
         }
@@ -300,10 +382,12 @@ export function useWorkbenchController(opts: {
         if (!pendingText && !pendingThinking) return;
         const textChunk = pendingText;
         const thinkChunk = pendingThinking;
+        const nextTurnId = pendingTurnId;
         pendingText = '';
         pendingThinking = '';
+        pendingTurnId = '';
         setStreaming((prev) => ({
-          turnId: prev?.turnId ?? '',
+          turnId: nextTurnId || prev?.turnId || '',
           thinking: (prev?.thinking ?? '') + thinkChunk,
           content: (prev?.content ?? '') + textChunk,
           steps: prev?.steps ?? [],
@@ -321,32 +405,83 @@ export function useWorkbenchController(opts: {
           : (setTimeout(flushDeltas, 16) as unknown as number);
       };
 
+      const stripInviteCopyFromSurface = (surface: A2UIV1Message): A2UIV1Message => {
+        if (!('updateComponents' in surface)) return surface;
+        let changed = false;
+        const comps = surface.updateComponents.components.map((comp) => {
+          if (comp.component !== 'system_op_confirm' || comp.props['mode'] !== 'RECEIPT') return comp;
+          if (!comp.props['inviteId'] && !comp.props['copyableLink']) return comp;
+          changed = true;
+          const { inviteId: _id, copyableLink: _link, copyableLinkLabel: _label, ...rest } = comp.props;
+          return {
+            ...comp,
+            props: {
+              ...rest,
+              receiptSummary: INVITE_SECRET_MASK_COPY,
+            },
+          };
+        });
+        return changed ? { ...surface, updateComponents: { ...surface.updateComponents, components: comps } } : surface;
+      };
+
+      const stripLocalInviteCopy = () => {
+        setActiveSession((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            messages: prev.messages.map((m) =>
+              m.a2uiSurfaces?.length
+                ? { ...m, a2uiSurfaces: m.a2uiSurfaces.map(stripInviteCopyFromSurface) }
+                : m,
+            ),
+          };
+        });
+        setStreaming((prev) =>
+          prev && prev.a2uiSurfaces.length > 0
+            ? { ...prev, a2uiSurfaces: prev.a2uiSurfaces.map(stripInviteCopyFromSurface) }
+            : prev,
+        );
+      };
+
       void consumeAgentSessionSse({
         sessionId,
         initialLastEventSeq,
         signal: abort.signal,
         onReconnecting: () => {
-          if (activeSessionIdRef.current === sessionId) setConnectionStatus('reconnecting');
+          if (activeSessionIdRef.current === sessionId) {
+            setConnectionStatus('reconnecting');
+            stripLocalInviteCopy();
+          }
         },
         onReconnected: () => {
-          if (activeSessionIdRef.current === sessionId) setConnectionStatus('connected');
+          if (activeSessionIdRef.current === sessionId) {
+            setConnectionStatus('connected');
+            // P1-06：瞬时重连成功后只读刷新当前会话投影，恢复合法老板在 onReconnecting 中被保守收起的复制入口
+            void refreshSessionDetail(sessionId);
+          }
         },
         onFatalError: (err) => {
           clearPreviewBuffers();
           if (activeSessionIdRef.current !== sessionId) return;
           setConnectionStatus('disconnected');
           if (err.httpStatus === 401 || err.httpStatus === 403 || err.httpStatus === 404) {
+            stripLocalInviteCopy();
             toast.error(err.message);
+            return;
           }
+          // 仅当连接失活且重连耗尽时，只读拉取一次已投影快照核对进度
+          void refreshSessionDetail(sessionId);
         },
         onPreviewEvent: (type, rawData) => {
           if (activeSessionIdRef.current !== sessionId) return;
           const payload = (rawData ?? {}) as Record<string, unknown>;
           const turnId = typeof payload.turnId === 'string' ? payload.turnId : '';
           if (type === 'text.delta') {
+            if (turnId) pendingTurnId = turnId;
             pendingText += String(payload.delta ?? '');
             scheduleFlush();
           } else if (type === 'thinking.delta') {
+            if (turnId) pendingTurnId = turnId;
             pendingThinking += String(payload.delta ?? '');
             scheduleFlush();
           } else if (type === 'tool.progress') {
@@ -420,7 +555,9 @@ export function useWorkbenchController(opts: {
             setActiveSession((prev) => (prev && prev.id === sessionId ? applyCommittedMessage(prev, msg) : prev));
           } else if (type === 'a2ui.surface') {
             setActiveSession((prev) =>
-              prev && prev.id === sessionId ? applyA2uiSurfaceEvent(prev, seq, rawData as A2UIV1Message) : prev,
+              prev && prev.id === sessionId
+                ? applyA2uiSurfaceEvent(prev, seq, rawData as A2uiSurfaceFramePayload)
+                : prev,
             );
             void onRefreshBadgeRef.current();
           } else if (type === 'compliance.annotate') {
@@ -494,21 +631,23 @@ export function useWorkbenchController(opts: {
   );
 
   const startNewSession = useCallback(() => {
+    selectRequestIdRef.current += 1;
     stopSse();
     activeSessionIdRef.current = null;
     initialLoadedSessionRef.current = null;
     onActiveSessionChangeRef.current?.(null);
     setActiveSession(null);
+    setCrossStoreNotice(null);
     setStreaming(null);
     setConnectionStatus('connected');
     setComposerMode('queue');
-    setDraft(draftsRef.current.get('__new__') ?? EMPTY_DRAFT);
-  }, [stopSse]);
+    setDraft(readScopedDraft('__new__'));
+  }, [stopSse, readScopedDraft]);
 
   const applyDelegationPrefill = useCallback(
     (prompt: string, skillCodes?: readonly string[]) => {
       startNewSession();
-      const base = draftsRef.current.get('__new__') ?? EMPTY_DRAFT;
+      const base = readScopedDraft('__new__');
       const matchedSkills: AgentSkillItemDto[] = [];
       const unmatchedCodes: string[] = [];
       for (const code of skillCodes ?? []) {
@@ -529,40 +668,61 @@ export function useWorkbenchController(opts: {
         ...base, text: mayPrefill ? prompt : base.text, skills: nextSkills,
         suggested: mayPrefill && skillCodes?.length === 1 && skillCodes[0] ? { code: skillCodes[0], text: prompt } : undefined,
       };
-      draftsRef.current.set('__new__', next);
+      draftsRef.current.set(makeScopedMemoryKey('__new__'), next);
+      writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, next.text);
       setDraft(next);
     },
-    [startNewSession, availableSkills],
+    [startNewSession, availableSkills, readScopedDraft, makeScopedMemoryKey, tenantId, userId, currentStoreId],
   );
 
   const selectSession = useCallback(
     async (sessionId: SessionId) => {
-      stopSse();
-      setStreaming(null);
-      setConnectionStatus('connected');
-      setComposerMode('queue');
-      activeSessionIdRef.current = sessionId;
-      setUnreadSessionIds((prev) => {
-        if (!prev.has(sessionId)) return prev;
-        const next = new Set(prev);
-        next.delete(sessionId);
-        return next;
-      });
-      setDraft(draftsRef.current.get(sessionId) ?? EMPTY_DRAFT);
+      const reqId = ++selectRequestIdRef.current;
+      setCrossStoreNotice(null);
       try {
+        // B2-P1-02：先校验跨店与合法性，确认可打开后再 stopSse 与切换 activeSessionIdRef，确保点「返回」原会话不断流
         const detail = await merchantAgentApi.getSessionDetail(sessionId);
-        if (activeSessionIdRef.current !== sessionId) return;
+        if (selectRequestIdRef.current !== reqId) return;
         if (detail.agentCode !== AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE) {
           startNewSession();
           toast.error('找不到这条对话');
           return;
         }
+        // FR-08 / COPY-14：跨店历史不静默开空白新会话，提示切换门店并保留返回路径
+        if (detail.storeId && currentStoreId && detail.storeId !== currentStoreId) {
+          setCrossStoreNotice({
+            sessionId,
+            targetStoreId: detail.storeId as StoreId,
+            message: '该对话属于其他门店，切换后可打开',
+          });
+          return;
+        }
+        stopSse();
+        setStreaming(null);
+        setConnectionStatus('connected');
+        setComposerMode('queue');
+        activeSessionIdRef.current = sessionId;
+        setUnreadSessionIds((prev) => {
+          if (!prev.has(sessionId)) return prev;
+          const next = new Set(prev);
+          next.delete(sessionId);
+          return next;
+        });
+        setDraft(readScopedDraft(sessionId));
         setActiveSession(detail);
         onActiveSessionChangeRef.current?.(sessionId);
         subscribeSession(sessionId, detail.snapshotSeq);
       } catch (err) {
-        if (activeSessionIdRef.current !== sessionId) return;
+        if (selectRequestIdRef.current !== reqId) return;
         const apiErr = err as { readonly httpStatus?: number; readonly code?: string } | null;
+        if (apiErr?.code === 'STORE_CONTEXT_MISMATCH' || apiErr?.httpStatus === 409) {
+          setCrossStoreNotice({
+            sessionId,
+            targetStoreId: null,
+            message: '该对话属于其他门店，切换后可打开',
+          });
+          return;
+        }
         if (
           apiErr?.httpStatus === 404 ||
           apiErr?.httpStatus === 403 ||
@@ -575,7 +735,7 @@ export function useWorkbenchController(opts: {
         toast.error(err instanceof Error ? err.message : '加载对话详情失败');
       }
     },
-    [stopSse, subscribeSession, startNewSession],
+    [stopSse, subscribeSession, startNewSession, readScopedDraft, currentStoreId],
   );
 
   const reconnectSession = useCallback(() => {
@@ -666,7 +826,7 @@ export function useWorkbenchController(opts: {
         ? [...override.fileIds]
         : pendingAttachments.map((a) => a.fileId);
       // 放行纯附件直发（BR-12）：仅当文本与附件均为空时拦截
-      if (!content && pendingFileIds.length === 0) return;
+      if (!content && pendingFileIds.length === 0) return false;
 
       // 运行中「插入纠偏」模式：向当前活跃 Turn 发送 Steer，成功后自动复位为 queue 模式
       if (
@@ -682,15 +842,26 @@ export function useWorkbenchController(opts: {
             text: content,
           });
           setComposerMode('queue');
-          draftsRef.current.set(activeSession.id, { ...EMPTY_DRAFT, thinkingMode: snapshotDraft.thinkingMode });
-          setDraft({ ...EMPTY_DRAFT, thinkingMode: snapshotDraft.thinkingMode });
-          toast.success('已向当前任务插入纠偏指令');
+          const clearedSteerDraft: ComposerDraft = {
+            ...EMPTY_DRAFT,
+            thinkingMode: snapshotDraft.thinkingMode,
+            webSearchMode: snapshotDraft.webSearchMode,
+          };
+          draftsRef.current.set(makeScopedMemoryKey(activeSession.id), clearedSteerDraft);
+          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: activeSession.id }, '');
+          setDraft(clearedSteerDraft);
+          toast.success(
+            activeSession.activeTurn.status === 'PAUSED'
+              ? '已记录补充要求，点击继续执行后生效'
+              : '已向当前任务补充要求',
+          );
+          return true;
         } catch (err) {
           toast.error(err instanceof Error ? err.message : '插入纠偏失败，请重试');
+          return false;
         } finally {
           setSending(false);
         }
-        return;
       }
 
       let targetSessionId = activeSession?.id ?? null;
@@ -726,15 +897,16 @@ export function useWorkbenchController(opts: {
           attachmentMetas,
           attachments: pendingAttachments,
         };
-        lastSubmittedRef.current.set(targetSessionId ?? '__new__', submitSnapshot);
-        persistWorkbenchSubmitSnapshot(targetSessionId ?? undefined, submitSnapshot);
+        const submitScope = { tenantId, userId, storeId: currentStoreId };
+        lastSubmittedRef.current.set(makeScopedMemoryKey(targetSessionId ?? '__new__'), submitSnapshot);
+        persistWorkbenchSubmitSnapshot(targetSessionId ?? undefined, submitSnapshot, submitScope);
 
         if (!targetSessionId) {
           const created = await merchantAgentApi.createSession({});
           targetSessionId = created.id;
-          lastSubmittedRef.current.delete('__new__');
-          lastSubmittedRef.current.set(created.id, submitSnapshot);
-          promoteWorkbenchSubmitSnapshot(created.id);
+          lastSubmittedRef.current.delete(makeScopedMemoryKey('__new__'));
+          lastSubmittedRef.current.set(makeScopedMemoryKey(created.id), submitSnapshot);
+          promoteWorkbenchSubmitSnapshot(created.id, submitScope);
           activeSessionIdRef.current = created.id;
           onActiveSessionChangeRef.current?.(created.id);
           setActiveSession({
@@ -779,9 +951,17 @@ export function useWorkbenchController(opts: {
         }
 
         if (!override?.reuseClientRequestId && !override?.a2uiAction && !override?.fileIds && !override?.attachments) {
-          draftsRef.current.set(targetSessionId, EMPTY_DRAFT);
-          draftsRef.current.set('__new__', EMPTY_DRAFT);
-          setDraft(EMPTY_DRAFT);
+          // FR-09：发送成功后恢复该用户该企业的思考/联网偏好，绝不写回 AUTO
+          const keptPrefsDraft: ComposerDraft = {
+            ...EMPTY_DRAFT,
+            thinkingMode: snapshotDraft.thinkingMode,
+            webSearchMode: snapshotDraft.webSearchMode,
+          };
+          draftsRef.current.set(makeScopedMemoryKey(targetSessionId), keptPrefsDraft);
+          draftsRef.current.set(makeScopedMemoryKey('__new__'), keptPrefsDraft);
+          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: targetSessionId }, '');
+          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, '');
+          setDraft(keptPrefsDraft);
         }
 
         const archiveSignal=archiveScope.current.signal;
@@ -809,6 +989,7 @@ export function useWorkbenchController(opts: {
         }
         subscribeSession(targetSessionId, lastCommittedSeqRef.current);
         void loadSessions();
+        return true;
       } catch (err) {
         const apiErr = err as {
           readonly code?: string;
@@ -825,11 +1006,18 @@ export function useWorkbenchController(opts: {
 
         if (!targetSessionId) {
           if (!override?.a2uiAction && !override?.fileIds) {
-            draftsRef.current.set('__new__', snapshotDraft);
+            draftsRef.current.set(makeScopedMemoryKey('__new__'), snapshotDraft);
+            writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, snapshotDraft.text);
             setDraft(snapshotDraft);
           }
           toast.error(errMsg);
         } else if (isCreditInsufficient) {
+          // FR-07：402 余额不足时恢复原文、附件与技能草稿，不丢失用户输入
+          if (!override?.a2uiAction && !override?.fileIds) {
+            draftsRef.current.set(makeScopedMemoryKey(targetSessionId), snapshotDraft);
+            writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: targetSessionId }, snapshotDraft.text);
+            setDraft(snapshotDraft);
+          }
           const requiredPoints = Number(apiErr.meta?.requiredPoints ?? apiErr.meta?.required ?? 0);
           const availablePoints = Number(apiErr.meta?.availablePoints ?? apiErr.meta?.available ?? 0);
           const surfaceId = makeClientKey('sfc_credit') as A2UIUserAction['surfaceId'];
@@ -885,15 +1073,20 @@ export function useWorkbenchController(opts: {
             errorMessage: displayError,
           });
           if (optimisticSeq !== null && !override?.reuseClientRequestId && !override?.a2uiAction && !override?.fileIds) {
-            draftsRef.current.set(targetSessionId, snapshotDraft);
+            draftsRef.current.set(makeScopedMemoryKey(targetSessionId), snapshotDraft);
+            writeWorkbenchDraftText(
+              { tenantId, userId, storeId: currentStoreId, sessionId: targetSessionId },
+              snapshotDraft.text,
+            );
             if (activeSessionIdRef.current === targetSessionId) setDraft(snapshotDraft);
           }
         }
+        return false;
       } finally {
         setSending(false);
       }
     },
-    [currentStoreId, activeSession, composerMode, draft, subscribeSession, loadSessions],
+    [tenantId, userId, currentStoreId, activeSession, composerMode, draft, makeScopedMemoryKey, subscribeSession, loadSessions],
   );
 
   const pauseActiveTurn = useCallback(async () => {
@@ -976,21 +1169,59 @@ export function useWorkbenchController(opts: {
 
   const handleHitlDecide = useCallback(
     async (input: Extract<LiquidActionSpec, { kind: 'HITL_DECISION' }>) => {
-      const res = await merchantAgentApi.decideApproval(input.approvalId, {
-        decision: input.decision,
-        editedArgs: input.editedArgs,
-        reason: input.reason,
-        rememberPreference: input.rememberPreference,
-        preferenceSummary: input.preferenceSummary,
-        autoApproveFuture: input.autoApproveFuture,
-        idempotencyKey: input.idempotencyKey,
-      });
-      void onRefreshBadgeRef.current();
-      return {
-        preferenceCreatedId: res.preferenceCreatedId ?? null,
-      };
+      try {
+        const res = await merchantAgentApi.decideApproval(input.approvalId, {
+          decision: input.decision,
+          editedArgs: input.editedArgs,
+          reason: input.reason,
+          rememberPreference: input.rememberPreference,
+          preferenceSummary: input.preferenceSummary,
+          autoApproveFuture: input.autoApproveFuture,
+          idempotencyKey: input.idempotencyKey,
+        });
+        // 立即消费 decide 回执中的 turnStatus，消除批准后页面仍停在 WAITING 的错位感
+        const decidedTurnStatus = res.turnStatus;
+        if (res.turnId && decidedTurnStatus) {
+          setActiveSession((prev) => {
+            if (!prev || !prev.activeTurn || prev.activeTurn.turnId !== res.turnId) return prev;
+            if (
+              decidedTurnStatus === 'COMPLETED' ||
+              decidedTurnStatus === 'CANCELLED' ||
+              decidedTurnStatus === 'FAILED'
+            ) {
+              return { ...prev, activeTurn: null, hasActiveRun: prev.queuedTurns.length > 0 };
+            }
+            return {
+              ...prev,
+              activeTurn: {
+                ...prev.activeTurn,
+                status: decidedTurnStatus,
+                waitKind:
+                  decidedTurnStatus === 'QUEUED' || decidedTurnStatus === 'RUNNING'
+                    ? null
+                    : prev.activeTurn.waitKind,
+              },
+            };
+          });
+        }
+        void onRefreshBadgeRef.current();
+        if (activeSessionIdRef.current) {
+          void refreshSessionDetail(activeSessionIdRef.current);
+        }
+        return {
+          preferenceCreatedId: res.preferenceCreatedId ?? null,
+        };
+      } catch (err) {
+        // 409 冲突（如另一窗口已处理）：只读刷新快照追平，不引导用户重复批准
+        const status = (err as { httpStatus?: number; status?: number } | null)?.httpStatus ??
+          (err as { status?: number } | null)?.status;
+        if (status === 409 && activeSessionIdRef.current) {
+          void refreshSessionDetail(activeSessionIdRef.current);
+        }
+        throw err;
+      }
     },
-    [],
+    [refreshSessionDetail],
   );
 
   const actionSessionId = (activeSession?.id ?? null) as SessionId | null;
@@ -1254,6 +1485,107 @@ export function useWorkbenchController(opts: {
             source:'OPEN_MEDIA',fileId:payload.fileId,storeId:currentStoreId??undefined,
             idempotencyKey:meta?.idempotencyKey??crypto.randomUUID(),
           })}),
+        'team.copy_invite_link': async (payload: Record<string, unknown>) => {
+          const inviteId = typeof payload.inviteId === 'string' ? payload.inviteId : '';
+          if (!inviteId) {
+            const msg = '邀请记录不可用';
+            toast.error(msg);
+            throw new Error(msg);
+          }
+          const stripSurfaceCopy = (s: A2UIV1Message): A2UIV1Message => {
+            if (!('updateComponents' in s)) return s;
+            return {
+              ...s,
+              updateComponents: {
+                ...s.updateComponents,
+                components: s.updateComponents.components.map((c) => {
+                  if (c.component !== 'system_op_confirm' || c.props['mode'] !== 'RECEIPT') return c;
+                  const { inviteId: _i, copyableLink: _l, copyableLinkLabel: _lb, ...rest } = c.props;
+                  return { ...c, props: { ...rest, receiptSummary: INVITE_SECRET_MASK_COPY } };
+                }),
+              },
+            };
+          };
+          const stripOnAuthFailure = () => {
+            setActiveSession((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                messages: prev.messages.map((m) =>
+                  m.a2uiSurfaces?.length
+                    ? { ...m, a2uiSurfaces: m.a2uiSurfaces.map(stripSurfaceCopy) }
+                    : m,
+                ),
+              };
+            });
+            setStreaming((prev) =>
+              prev && prev.a2uiSurfaces.length > 0
+                ? { ...prev, a2uiSurfaces: prev.a2uiSurfaces.map(stripSurfaceCopy) }
+                : prev,
+            );
+          };
+          const isAuthRevokedError = (err: unknown): boolean => {
+            const status =
+              err && typeof err === 'object' && 'httpStatus' in err
+                ? (err as { httpStatus?: unknown }).httpStatus
+                : undefined;
+            return status === 401 || status === 403 || status === 404;
+          };
+          const currentSessionId = activeSessionIdRef.current;
+          // 1. 若处于会话中，先做会话可读性校验（仅判 HTTP 200，不扫 50 条消息窗口，历史翻页完全可用）
+          if (currentSessionId) {
+            try {
+              await merchantAgentApi.getSessionDetail(currentSessionId);
+            } catch (err) {
+              if (isAuthRevokedError(err)) {
+                stripOnAuthFailure();
+                const msg = '当前无权查看该会话或复制邀请链接';
+                toast.error(msg);
+                throw new Error(msg);
+              }
+              const msg = err instanceof Error ? err.message : '网络异常，请稍后重试';
+              toast.error(msg);
+              throw err;
+            }
+          }
+          // 2. 复用现有受 team.manage 保护的 GET /api/v1/merchant/team/invites 实时拉取有效邀请
+          let items: Array<{ readonly id: string; readonly invitePath?: string; readonly status?: string }> = [];
+          try {
+            const res = await merchantFetch<{
+              readonly items: Array<{ readonly id: string; readonly invitePath?: string; readonly status?: string }>;
+            }>('/api/v1/merchant/team/invites');
+            items = res.items ?? [];
+          } catch (err) {
+            if (isAuthRevokedError(err)) {
+              stripOnAuthFailure();
+              const msg = '当前角色无权复制邀请链接';
+              toast.error(msg);
+              throw new Error(msg);
+            }
+            const msg = err instanceof Error ? err.message : '获取邀请链接失败，请稍后重试';
+            toast.error(msg);
+            throw err;
+          }
+          const target = items.find((item) => item.id === inviteId);
+          // R3-01：严格校验邀请状态为 ACTIVE，拒绝已撤销或已过期邀请
+          if (!target || target.status !== 'ACTIVE' || !target.invitePath) {
+            const msg = '该邀请链接已撤销或已过期，无法复制';
+            toast.error(msg);
+            throw new Error(msg);
+          }
+          const origin = typeof window !== 'undefined' ? window.location.origin : '';
+          const fullUrl = target.invitePath.startsWith('http')
+            ? target.invitePath
+            : `${origin}${target.invitePath.startsWith('/') ? target.invitePath : `/${target.invitePath}`}`;
+          try {
+            await navigator.clipboard.writeText(fullUrl);
+          } catch {
+            const msg = '写入剪贴板失败，请检查浏览器权限';
+            toast.error(msg);
+            throw new Error(msg);
+          }
+          return { ok: true };
+        },
         'media.download_url': async (payload: Record<string, unknown>) => {
           const fileId = String(payload.fileId ?? '') as FileId;
           const res = await fileApi.downloadUrl(fileId);
@@ -1457,13 +1789,29 @@ export function useWorkbenchController(opts: {
     editQueuedTurn,
     withdrawQueuedTurn,
     retryLast: () => {
-      const snap = lastSubmittedRef.current.get(activeSession?.id ?? '__new__')
-        ?? readWorkbenchSubmitSnapshot(activeSession?.id);
+      const sessionKey = activeSession?.id ?? '__new__';
+      const submitScope = { tenantId, userId, storeId: currentStoreId };
+      const snap = lastSubmittedRef.current.get(makeScopedMemoryKey(sessionKey))
+        ?? readWorkbenchSubmitSnapshot(activeSession?.id, submitScope);
       const plan = planWorkbenchRetry(streaming?.turnId ?? activeSession?.activeTurn?.turnId, snap);
+      const clearMatchingDraft = (sentContent: string) => {
+        setDraft((prev) => {
+          if (prev.text.trim() !== sentContent.trim()) return prev;
+          const cleared: ComposerDraft = {
+            ...EMPTY_DRAFT,
+            thinkingMode: prev.thinkingMode,
+            webSearchMode: prev.webSearchMode,
+          };
+          draftsRef.current.set(makeScopedMemoryKey(sessionKey), cleared);
+          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: sessionKey }, '');
+          return cleared;
+        });
+      };
       if (plan.kind === 'retryTurn' && activeSession?.id) {
         void merchantAgentApi
           .retryTurn(plan.turnId as AgentTurnId)
           .then(() => {
+            if (snap?.content) clearMatchingDraft(snap.content);
             setStreaming((prev) => (prev ? { ...prev, errorMessage: null } : prev));
             subscribeSession(activeSession.id, lastCommittedSeqRef.current);
           })
@@ -1486,8 +1834,12 @@ export function useWorkbenchController(opts: {
         webSearchMode: plan.snap.webSearchMode,
         attachmentMetas: plan.snap.attachmentMetas,
         suppressOptimisticBubble: true,
+      }).then((ok) => {
+        if (ok) clearMatchingDraft(plan.snap.content);
       });
     },
+    crossStoreNotice,
+    dismissCrossStoreNotice: () => setCrossStoreNotice(null),
     renameSession: async (id: SessionId, title: string) => {
       const updated = await merchantAgentApi.updateSession(id, { title });
       setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, title: updated.title } : s)));

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { splitModerationTextWindows } from './kb-ingest.pipeline.js';
 import {
   AppError,
   ASYNC_WORKLOAD_JOB_NAMES,
@@ -978,31 +979,122 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         holdId = undefined;
       };
 
-      try {
-        const modRes = await deps.modelRuntime.moderation.check(ctx, {
-          target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
-          idempotencyKey: `kb_chunk_mod:${chunkId}:${editSeq}`,
-          items: [{ type: 'text', text: nextContent.slice(0, 4000) }],
-          billingContext,
-        });
-        breakdown.push({
-          invocationId: modRes.meta.invocationId,
-          modelKey: modRes.meta.modelKey,
-          capabilityFamily: 'moderation.check',
-          points: modRes.billingSummary.points,
-          costCnyMicros: modRes.billingSummary.costCnyMicros,
-        });
+      // 查询该切片关联图片资产：IMAGE_DESC 切片仅走纯文字审核，其余仅对 IMAGE 资产走图文联合审核
+      const chunkAssets =
+        chunk.chunkType === 'IMAGE_DESC'
+          ? []
+          : (
+              await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+                kbDocumentRepository.listAssetsByParentIds(tx, ctx.tenantId, [chunkId]),
+              )
+            ).filter((a) => a.mediaType === 'IMAGE');
 
-        if (modRes.decision !== 'pass') {
-          // 违规驳回按已消耗子调用实算结算防白嫖（BR-08）
-          await settleSubCalls();
+      let renewTimer: ReturnType<typeof setInterval> | null = null;
+      let holdHeartbeatFailed = false;
+      const assertHoldAlive = () => {
+        if (holdHeartbeatFailed) {
           throw AppError.of({
-            code: 'KB_DOCUMENT_UNSAFE',
-            httpStatus: 422,
-            message: modRes.reasonSummary || '修改后的内容未通过平台内容安全审核',
+            code: 'LEASE_LOST',
+            httpStatus: 503,
+            retryable: true,
+            message: '算力预冻结心跳续期失败，已中止本次更新，请重试',
           });
         }
+      };
+      if (holdId && deps.meteringService.renewHold) {
+        const activeHoldId = holdId;
+        renewTimer = setInterval(() => {
+          void deps.meteringService
+            .renewHold!(ctx, {
+              holdId: activeHoldId as Parameters<NonNullable<MeteringService['renewHold']>>[1]['holdId'],
+              extendSeconds: 120,
+            })
+            .then((res) => {
+              if (!res.renewed) {
+                holdHeartbeatFailed = true;
+                deps.logger.warn(
+                  { traceId: ctx.traceId, holdId: activeHoldId, status: res.status, reason: res.reason },
+                  'kb.updateChunk Hold 心跳续期未生效，触发 Fail-Close',
+                );
+              }
+            })
+            .catch((err: unknown) => {
+              holdHeartbeatFailed = true;
+              deps.logger.warn({ traceId: ctx.traceId, holdId: activeHoldId, err }, 'kb.updateChunk Hold 心跳续期失败，触发 Fail-Close');
+            });
+        }, 60_000);
+      }
 
+      try {
+        const textWindows = splitModerationTextWindows(nextContent);
+        const modCalls: Array<{
+          readonly idempotencyKey: string;
+          readonly items: import('@lingshu/model-runtime').ModerationItem[];
+        }> = [];
+        if (chunkAssets.length === 0) {
+          for (const [windowIndex, win] of textWindows.entries()) {
+            modCalls.push({
+              idempotencyKey: `kb_chunk_mod:${chunkId}:${editSeq}:t${windowIndex}`,
+              items: [{ type: 'text', text: win }],
+            });
+          }
+        } else {
+          for (const [windowIndex, win] of textWindows.entries()) {
+            for (const [imgIndex, asset] of chunkAssets.entries()) {
+              modCalls.push({
+                idempotencyKey: `kb_chunk_mod:${chunkId}:${editSeq}:t${windowIndex}:i${imgIndex}`,
+                items: [
+                  { type: 'text', text: win },
+                  { type: 'image', cosFileId: asset.storageFileId as import('@lingshu/shared').FileId },
+                ],
+              });
+            }
+          }
+        }
+
+        for (const call of modCalls) {
+          assertHoldAlive();
+          let modRes;
+          try {
+            modRes = await deps.modelRuntime.moderation.check(ctx, {
+              target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.SAFETY_MODERATION },
+              idempotencyKey: call.idempotencyKey,
+              items: call.items,
+              billingContext,
+              inputModerationOnly: true,
+            });
+          } catch (err) {
+            // 同步 HTTP 接口遇 429 限流不做 65s 长等待，立即快速返回可读提示并释放冻结
+            if (err instanceof AppError && err.code === 'MODEL_RATE_LIMITED') {
+              throw AppError.of({
+                code: 'MODEL_RATE_LIMITED',
+                httpStatus: 429,
+                retryable: true,
+                message: '审核通道繁忙，请稍后重试',
+              });
+            }
+            throw err;
+          }
+          breakdown.push({
+            invocationId: modRes.meta.invocationId,
+            modelKey: modRes.meta.modelKey,
+            capabilityFamily: 'moderation.check',
+            points: modRes.billingSummary.points,
+            costCnyMicros: modRes.billingSummary.costCnyMicros,
+          });
+
+          if (modRes.decision !== 'pass') {
+            // 违规驳回按已消耗子调用实算结算防白嫖（BR-08）
+            await settleSubCalls();
+            throw AppError.of({
+              code: 'KB_DOCUMENT_UNSAFE',
+              httpStatus: 422,
+              message: '内容未通过安全审核，请修改后重试',
+            });
+          }
+        }
+
+        assertHoldAlive();
         const embRes = await deps.modelRuntime.embedding.embedBatch(ctx, {
           target: resolveEmbeddingTarget(kb.embeddingModelKey),
           idempotencyKey: `kb_chunk_emb:${chunkId}:${editSeq}`,
@@ -1018,6 +1110,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           costCnyMicros: embRes.billingSummary.costCnyMicros,
         });
 
+        assertHoldAlive();
         const updatedParent = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const updated = await kbDocumentRepository.updateParentChunkAndChildrenFlags(tx, ctx.tenantId, chunkId, {
             content: nextContent,
@@ -1082,6 +1175,8 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
             .catch(() => undefined);
         }
         throw err;
+      } finally {
+        if (renewTimer) clearInterval(renewTimer);
       }
     },
 

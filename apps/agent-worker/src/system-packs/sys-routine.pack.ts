@@ -321,6 +321,7 @@ export function createSysRoutinePack(deps: SysRoutinePackDeps): SystemCapability
     requiredPermission: 'workspace.chat',
     isReadOnly: false,
     hitlLevel: 'L1_AUTO',
+    meterKey: 'agent.llm_step',
     timeoutMs: 25_000,
     retryable: false,
     async execute(ctx, args) {
@@ -343,6 +344,19 @@ export function createSysRoutinePack(deps: SysRoutinePackDeps): SystemCapability
     actionType: 'sys_routine.create',
     timeoutMs: 15_000,
     retryable: false,
+    async beforeHitlGuard(ctx, args) {
+      if (ctx.role === 'store_operator') {
+        if (args.scope !== 'USER') {
+          throw AppError.forbidden('执行专员仅支持创建个人视角（USER）的主动托管任务');
+        }
+        if (args.routineType === 'CREDIT_LOW_ALERT') {
+          throw AppError.forbidden('执行专员无权创建企业积分余额预警任务');
+        }
+      }
+      if (ctx.role === 'store_manager' && args.scope === 'TENANT') {
+        throw AppError.forbidden('店长无权创建全企业级主动托管任务');
+      }
+    },
     async execute(ctx, args) {
       const res = await ensureService().createRoutine(ctx, args as CreateProactiveRoutineInput);
       return {
@@ -367,6 +381,19 @@ export function createSysRoutinePack(deps: SysRoutinePackDeps): SystemCapability
     actionType: 'sys_routine.update',
     timeoutMs: 15_000,
     retryable: false,
+    async beforeHitlGuard(ctx, args) {
+      const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        proactiveRoutineRepository.findById(tx, ctx.tenantId, args.routineId as ProactiveRoutineId),
+      );
+      if (!existing) {
+        throw AppError.of({ code: 'RESOURCE_NOT_FOUND', httpStatus: 404, message: '目标主动托管任务不存在' });
+      }
+      if (ctx.role !== 'tenant_owner' && existing.ownerUserId !== ctx.userId) {
+        if (ctx.role !== 'store_manager' || existing.scope !== 'STORE' || existing.storeId !== ctx.storeId) {
+          throw AppError.forbidden('当前账号无权修改该主动托管任务');
+        }
+      }
+    },
     async execute(ctx, args) {
       const { routineId, ...patch } = args;
       const res = await ensureService().updateRoutine(
@@ -396,6 +423,19 @@ export function createSysRoutinePack(deps: SysRoutinePackDeps): SystemCapability
     actionType: 'sys_routine.delete',
     timeoutMs: 10_000,
     retryable: false,
+    async beforeHitlGuard(ctx, args) {
+      const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        proactiveRoutineRepository.findById(tx, ctx.tenantId, args.routineId as ProactiveRoutineId),
+      );
+      if (!existing) {
+        throw AppError.of({ code: 'RESOURCE_NOT_FOUND', httpStatus: 404, message: '目标主动托管任务不存在' });
+      }
+      if (ctx.role !== 'tenant_owner' && existing.ownerUserId !== ctx.userId) {
+        if (ctx.role !== 'store_manager' || existing.scope !== 'STORE' || existing.storeId !== ctx.storeId) {
+          throw AppError.forbidden('当前账号无权删除该主动托管任务');
+        }
+      }
+    },
     async execute(ctx, args) {
       await ensureService().deleteRoutine(ctx, args.routineId as ProactiveRoutineId);
       return { ok: true, deleted: true, routineId: args.routineId };

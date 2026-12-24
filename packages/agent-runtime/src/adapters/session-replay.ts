@@ -20,6 +20,7 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  type AgentTurnId,
   type SessionId,
   type TenantId,
 } from '@lingshu/shared';
@@ -65,7 +66,12 @@ async function hydrateSpilledEventsBounded(
 ): Promise<LingshuSessionEvent[]> {
   const views = eventRows.map((row) => {
     const view = toLingshuSessionEvent(row);
-    return { ...view, threadId: row.threadId, turnId: row.turnId, type: view.type as LingshuSessionEvent['type'] };
+    return {
+      ...view,
+      threadId: row.threadId,
+      turnId: (row.turnId as AgentTurnId | null) ?? null,
+      type: view.type as LingshuSessionEvent['type'],
+    };
   });
   const spillIndices = views
     .map((v, idx) => (isSpilledPayloadRef(v.data) ? idx : -1))

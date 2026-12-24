@@ -20,6 +20,8 @@ export interface SessionSseOptions {
   readonly onPreviewEvent: (type: PreviewSseEventType, data: unknown) => void;
   readonly onReconnecting?: (attempt: number) => void;
   readonly onReconnected?: () => void;
+  /** 连接半开失活看门狗阈值（默认 30000ms = 2 × KEEPALIVE_INTERVAL_MS，收到任意字节含 keepalive 均重置） */
+  readonly watchdogTimeoutMs?: number;
   readonly onFatalError: (err: {
     readonly code: string;
     readonly message: string;
@@ -29,6 +31,7 @@ export interface SessionSseOptions {
 
 const RECONNECT_DELAYS_MS = [800, 1500, 2500, 5000] as const;
 const MAX_RECONNECT_ATTEMPTS = 6;
+const DEFAULT_SSE_WATCHDOG_MS = 30_000;
 
 /** 解析单个 SSE 帧，显式忽略 `: keepalive` 等注释行；预览帧 id 为空字符串 */
 export function parseSseFrame(rawFrame: string): ParsedSseEvent | null {
@@ -104,63 +107,95 @@ export async function consumeAgentSessionSse(opts: SessionSseOptions): Promise<v
 
       const url = `/api/v1/merchant/agent/sessions/${encodeURIComponent(opts.sessionId)}/stream`;
       const scope = bindRequest(url, headers, opts.signal);
-      const res = await fetch(
-        url,
-        {
-          method: 'GET',
-          credentials: 'include',
-          headers,
-          signal: scope.signal,
-        },
-      );
+      const watchdogMs = opts.watchdogTimeoutMs ?? DEFAULT_SSE_WATCHDOG_MS;
+      const watchdogCtrl = new AbortController();
+      const combinedSignal =
+        typeof AbortSignal.any === 'function'
+          ? AbortSignal.any(scope.signal ? [scope.signal, watchdogCtrl.signal] : [watchdogCtrl.signal])
+          : (scope.signal ?? watchdogCtrl.signal);
+      let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+      const resetWatchdog = () => {
+        if (watchdogTimer !== null) clearTimeout(watchdogTimer);
+        if (watchdogMs > 0) {
+          watchdogTimer = setTimeout(() => {
+            watchdogCtrl.abort('SSE_WATCHDOG_TIMEOUT');
+          }, watchdogMs);
+        }
+      };
+      const clearWatchdog = () => {
+        if (watchdogTimer !== null) {
+          clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
+      };
 
-      scope.check();
-      if (res.status === 401 || res.status === 403 || res.status === 404) {
-        opts.onFatalError({
-          code: `HTTP_${res.status}`,
-          message: res.status === 401 ? '登录状态已失效，请重新登录' : '会话不存在或无权访问',
-          httpStatus: res.status,
-        });
-        return;
-      }
-      if (!res.ok || !res.body) {
-        throw new Error(`SSE_HTTP_${res.status}`);
-      }
+      resetWatchdog();
+      try {
+        const res = await fetch(
+          url,
+          {
+            method: 'GET',
+            credentials: 'include',
+            headers,
+            signal: combinedSignal,
+          },
+        );
 
-      if (attempt > 0) {
-        attempt = 0;
-        opts.onReconnected?.();
-      }
+        scope.check();
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          clearWatchdog();
+          opts.onFatalError({
+            code: `HTTP_${res.status}`,
+            message: res.status === 401 ? '登录状态已失效，请重新登录' : '会话不存在或无权访问',
+            httpStatus: res.status,
+          });
+          return;
+        }
+        if (!res.ok || !res.body) {
+          throw new Error(`SSE_HTTP_${res.status}`);
+        }
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
+        if (attempt > 0) {
+          attempt = 0;
+          opts.onReconnected?.();
+        }
 
-      while (!opts.signal.aborted && current()) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split('\n\n');
-        buffer = frames.pop() ?? '';
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
 
-        for (const rawFrame of frames) {
-          const parsed = parseSseFrame(rawFrame);
-          if (!parsed) continue;
-          // 预览轨无 id：绝不更新 lastEventSeq
-          if (!parsed.id) {
-            opts.onPreviewEvent(parsed.type as PreviewSseEventType, parsed.data);
-            continue;
+        while (!opts.signal.aborted && !watchdogCtrl.signal.aborted && current()) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          // 收到任意字节（包含 `: keepalive` 注释行）立即重置看门狗，健康待审批期间绝不误判失活
+          if (value && value.byteLength > 0) {
+            resetWatchdog();
           }
-          const seq = Number(parsed.id);
-          if (Number.isInteger(seq) && seq >= 0) {
-            lastEventSeq = Math.max(lastEventSeq ?? 0, seq);
-            opts.onCommittedEvent(seq, parsed.type as CommittedSseEventType, parsed.data);
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+
+          for (const rawFrame of frames) {
+            const parsed = parseSseFrame(rawFrame);
+            if (!parsed) continue;
+            // 预览轨无 id：绝不更新 lastEventSeq
+            if (!parsed.id) {
+              opts.onPreviewEvent(parsed.type as PreviewSseEventType, parsed.data);
+              continue;
+            }
+            const seq = Number(parsed.id);
+            if (Number.isInteger(seq) && seq >= 0) {
+              lastEventSeq = Math.max(lastEventSeq ?? 0, seq);
+              opts.onCommittedEvent(seq, parsed.type as CommittedSseEventType, parsed.data);
+            }
           }
         }
+      } finally {
+        clearWatchdog();
       }
 
       if (opts.signal.aborted || !current()) return;
-      throw new Error('SSE_EOF');
+      throw new Error(watchdogCtrl.signal.aborted ? 'SSE_WATCHDOG_TIMEOUT' : 'SSE_EOF');
     } catch {
       if (opts.signal.aborted || !current()) return;
       attempt += 1;

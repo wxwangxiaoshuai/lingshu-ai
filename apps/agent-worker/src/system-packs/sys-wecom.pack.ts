@@ -9,7 +9,9 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import {
+  AppError,
   CreateScrmChannelEntryBodySchema,
+  hasPermission,
   IdFactory,
   WECOM_STANDARD_COPY,
   WecomSessionIdSchema,
@@ -54,28 +56,33 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
 
       if (planCode === 'TRIAL') {
         return {
-          ok: true,
-          output: WECOM_STANDARD_COPY.COPY_01_TRIAL_BANNER,
-          a2uiSurface: {
-            surfaceId: IdFactory.surface(),
-            catalogId: 'lingshu.business',
-            catalogVersion: '1.0',
-            components: [
-              {
-                id: 'wecom_brief_trial',
-                component: 'wecom_daily_brief',
-                props: {
-                  dateLabel: '体验演练模式',
-                  aiHostedCount: 0,
-                  pendingHumanCount: 0,
-                  todayLeadsCount: 0,
-                  topHandoffReason: '体验版请前往私域中心演练 3 步接待流程',
-                  deepLinkPath: '/scrm',
-                },
+          __a2uiSurfaces: [
+            {
+              version: '1.0',
+              updateComponents: {
+                surfaceId: IdFactory.surface(),
+                components: [
+                  {
+                    id: 'wecom_brief_trial',
+                    component: 'wecom_daily_brief',
+                    props: {
+                      dateLabel: '体验演练模式',
+                      aiHostedCount: 0,
+                      pendingHumanCount: 0,
+                      todayLeadsCount: 0,
+                      topHandoffReason: '体验版请前往私域中心演练 3 步接待流程',
+                      deepLinkPath: '/scrm',
+                    },
+                  },
+                ],
               },
-            ],
+            },
+          ],
+          data: {
+            ok: true,
+            output: WECOM_STANDARD_COPY.COPY_01_TRIAL_BANNER,
           },
-        };
+        } satisfies import('@lingshu/agent-runtime').ToolA2uiResultMarker;
       }
 
       const storeIds = ctx.role !== 'tenant_owner' && ctx.storeId ? [ctx.storeId] : undefined;
@@ -89,28 +96,33 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
         return { counts: c, todayLeadsCount: leads };
       });
       return {
-        ok: true,
-        output: `当前 AI 接待中 ${counts.aiHosted} 个，待人工接管 ${counts.pendingHuman} 个，人工跟进中 ${counts.humanActive} 个，今日私域新增线索 ${todayLeadsCount} 条。`,
-        a2uiSurface: {
-          surfaceId: IdFactory.surface(),
-          catalogId: 'lingshu.business',
-          catalogVersion: '1.0',
-          components: [
-            {
-              id: 'wecom_brief_root',
-              component: 'wecom_daily_brief',
-              props: {
-                dateLabel: '今日实时',
-                aiHostedCount: counts.aiHosted,
-                pendingHumanCount: counts.pendingHuman,
-                todayLeadsCount,
-                topHandoffReason: counts.pendingHuman > 0 ? '客户咨询待人工跟进' : null,
-                deepLinkPath: '/scrm?tab=hosting',
-              },
+        __a2uiSurfaces: [
+          {
+            version: '1.0',
+            updateComponents: {
+              surfaceId: IdFactory.surface(),
+              components: [
+                {
+                  id: 'wecom_brief_root',
+                  component: 'wecom_daily_brief',
+                  props: {
+                    dateLabel: '今日实时',
+                    aiHostedCount: counts.aiHosted,
+                    pendingHumanCount: counts.pendingHuman,
+                    todayLeadsCount,
+                    topHandoffReason: counts.pendingHuman > 0 ? '客户咨询待人工跟进' : null,
+                    deepLinkPath: '/scrm?tab=hosting',
+                  },
+                },
+              ],
             },
-          ],
+          },
+        ],
+        data: {
+          ok: true,
+          output: `当前 AI 接待中 ${counts.aiHosted} 个，待人工接管 ${counts.pendingHuman} 个，人工跟进中 ${counts.humanActive} 个，今日私域新增线索 ${todayLeadsCount} 条。`,
         },
-      };
+      } satisfies import('@lingshu/agent-runtime').ToolA2uiResultMarker;
     },
   };
 
@@ -120,6 +132,18 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
     parameters: CreateScrmChannelEntryBodySchema,
     requiredPermission: 'connector.manage',
     hitlLevel: 'L2_INLINE_CONFIRM',
+    async beforeHitlGuard(ctx) {
+      const active = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId),
+      );
+      if (!active) {
+        throw AppError.of({
+          code: 'WECOM_CONNECTION_NOT_FOUND',
+          httpStatus: 400,
+          message: '当前企业尚未绑定企微连接，请先前往私域中心完成接入后再创建活码。',
+        });
+      }
+    },
     async execute(ctx, rawArgs) {
       if (!deps.channelEntryService) {
         return { ok: false, output: '当前环境未挂载企微渠道入口服务，请前往私域中心操作。' };
@@ -145,7 +169,19 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
     }),
     requiredPermission: 'connector.manage',
     hitlLevel: 'L2_INLINE_CONFIRM',
-    async execute(ctx, rawArgs) {
+    async beforeHitlGuard(ctx) {
+      const active = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId),
+      );
+      if (!active) {
+        throw AppError.of({
+          code: 'WECOM_CONNECTION_NOT_FOUND',
+          httpStatus: 400,
+          message: '当前企业尚未绑定企微连接，请先前往私域中心完成接入后再配置转人工词。',
+        });
+      }
+    },
+    async execute(ctx, rawArgs, _signal, execCtx) {
       if (!deps.rulesService) {
         return { ok: false, output: '当前环境未挂载企微规则服务，请前往私域中心操作。' };
       }
@@ -158,6 +194,10 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
       }
       const nextKeywords = [...active.customHandoffKeywordsJson, args.keyword.trim()];
       await deps.rulesService.updateHandoffKeywords(ctx, {
+        idempotencyKey:
+          execCtx?.approvedHitlContext?.approvalId ??
+          execCtx?.executionId ??
+          `wecom_kw:${ctx.tenantId}:${active.configVersion}`,
         expectedVersion: active.configVersion,
         customKeywords: nextKeywords,
       });
@@ -177,6 +217,25 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
     }),
     requiredPermission: 'lead.follow',
     hitlLevel: 'L2_INLINE_CONFIRM',
+    async beforeHitlGuard(ctx, rawArgs) {
+      const args = rawArgs as { sessionId: WecomSessionId };
+      const sess = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        wecomSessionRepository.findById(tx, ctx.tenantId, args.sessionId),
+      );
+      if (!sess) {
+        throw AppError.of({
+          code: 'WECOM_SESSION_NOT_FOUND',
+          httpStatus: 404,
+          message: '目标企微会话不存在或不属于当前企业，无法发起交回托管审批。',
+        });
+      }
+      if (ctx.role !== 'tenant_owner' && sess.storeId && ctx.storeId && sess.storeId !== ctx.storeId) {
+        throw AppError.forbidden('当前角色无权跨门店操作其他门店的企微会话。');
+      }
+      if (sess.hostState === 'AI_HOSTED') {
+        throw AppError.conflict('该企微会话当前已处于 AI 自动托管状态，无需重复交回。');
+      }
+    },
     async execute(ctx, rawArgs) {
       if (!deps.handoffMuteService) {
         return { ok: false, output: '当前环境未挂载企微托管状态机服务。' };
@@ -228,33 +287,34 @@ export function createSysWecomCardBuilders(deps: {
       summary: `为门店「${storeName}」创建${args.entryType === 'CONTACT_WAY' ? '企微好友活码' : '微信客服入口'}「${args.name}」`,
       cardKind: 'wecom_code_confirm',
       a2uiCard: {
-        surfaceId: IdFactory.surface(),
-        catalogId: 'lingshu.business',
-        catalogVersion: '1.0',
-        components: [
-          {
-            id: 'wecom_code_confirm_root',
-            component: 'wecom_code_confirm',
-            props: {
-              approvalId: input.approvalId,
-              canDecide: true,
-              name: args.name,
-              entryType: args.entryType,
-              storeId: args.storeId,
-              storeName,
-              sourceChannel: args.sourceChannel,
-              kfAccountId: args.kfAccountId ?? null,
-              servicerWecomUserIds: args.servicerWecomUserIds,
-              targetServicerName,
-              promisedOffer: args.promisedOffer ?? null,
+        version: '1.0',
+        updateComponents: {
+          surfaceId: IdFactory.surface(),
+          components: [
+            {
+              id: 'wecom_code_confirm_root',
+              component: 'wecom_code_confirm',
+              props: {
+                approvalId: input.approvalId,
+                canDecide: hasPermission(ctx.role, 'connector.manage'),
+                name: args.name,
+                entryType: args.entryType,
+                storeId: args.storeId,
+                storeName,
+                sourceChannel: args.sourceChannel,
+                kfAccountId: args.kfAccountId ?? null,
+                servicerWecomUserIds: args.servicerWecomUserIds,
+                targetServicerName,
+                promisedOffer: args.promisedOffer ?? null,
+              },
             },
-          },
-        ],
+          ],
+        },
       },
     };
   });
 
-  builders.set('sys_wecom_prepare_add_keyword', async (_ctx, input) => {
+  builders.set('sys_wecom_prepare_add_keyword', async (ctx, input) => {
     const keyword = String(input.args.keyword ?? '').trim();
     const reasonSummary =
       typeof input.args.reasonSummary === 'string' && input.args.reasonSummary.trim()
@@ -266,23 +326,24 @@ export function createSysWecomCardBuilders(deps: {
       summary: `将「${keyword}」加入企业自定义转人工词库`,
       cardKind: 'wecom_ops_confirm',
       a2uiCard: {
-        surfaceId: IdFactory.surface(),
-        catalogId: 'lingshu.business',
-        catalogVersion: '1.0',
-        components: [
-          {
-            id: 'wecom_ops_add_kw_root',
-            component: 'wecom_ops_confirm',
-            props: {
-              approvalId: input.approvalId,
-              canDecide: true,
-              opKind: 'ADD_HANDOFF_KEYWORD',
-              targetLabel: `新增转人工关键词「${keyword}」`,
-              keyword,
-              reasonSummary,
+        version: '1.0',
+        updateComponents: {
+          surfaceId: IdFactory.surface(),
+          components: [
+            {
+              id: 'wecom_ops_add_kw_root',
+              component: 'wecom_ops_confirm',
+              props: {
+                approvalId: input.approvalId,
+                canDecide: hasPermission(ctx.role, 'connector.manage'),
+                opKind: 'ADD_HANDOFF_KEYWORD',
+                targetLabel: `新增转人工关键词「${keyword}」`,
+                keyword,
+                reasonSummary,
+              },
             },
-          },
-        ],
+          ],
+        },
       },
     };
   });
@@ -301,25 +362,27 @@ export function createSysWecomCardBuilders(deps: {
       title: '交回 AI 自动托管',
       summary: reasonSummary,
       cardKind: 'wecom_ops_confirm',
+      checkpointRefExtra: sess?.storeId ? { targetStoreId: sess.storeId } : undefined,
       a2uiCard: {
-        surfaceId: IdFactory.surface(),
-        catalogId: 'lingshu.business',
-        catalogVersion: '1.0',
-        components: [
-          {
-            id: 'wecom_ops_handback_root',
-            component: 'wecom_ops_confirm',
-            props: {
-              approvalId: input.approvalId,
-              canDecide: true,
-              opKind: 'HANDBACK_SESSION',
-              targetLabel: '解除静音并交回 AI 托管',
-              sessionId,
-              ...(sess?.storeId ? { storeId: sess.storeId as StoreId } : {}),
-              reasonSummary,
+        version: '1.0',
+        updateComponents: {
+          surfaceId: IdFactory.surface(),
+          components: [
+            {
+              id: 'wecom_ops_handback_root',
+              component: 'wecom_ops_confirm',
+              props: {
+                approvalId: input.approvalId,
+                canDecide: hasPermission(ctx.role, 'lead.follow'),
+                opKind: 'HANDBACK_SESSION',
+                targetLabel: '解除静音并交回 AI 托管',
+                sessionId,
+                ...(sess?.storeId ? { storeId: sess.storeId as StoreId } : {}),
+                reasonSummary,
+              },
             },
-          },
-        ],
+          ],
+        },
       },
     };
   });

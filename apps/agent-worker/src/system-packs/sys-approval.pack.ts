@@ -53,7 +53,7 @@ export function createSysApprovalPack(deps: { readonly db: LingShuDb }): SystemC
     name: 'sys_approval_list',
     displayName: '查询待处理审批',
     description:
-      '按当前账号角色与门店作用域查询待处理或历史审批单，并在对话流原位渲染最多 5 张标准审批卡片供用户本人点击确认。严禁代用户审批。',
+      '按当前账号角色与门店作用域查询待处理或历史 HITL 业务审批单，并在对话流原位渲染最多 5 张标准审批卡片供用户本人点击确认。严禁代用户审批；查询团队成员自助加入申请请调用 sys_team_list_join_requests。',
     parameters: SYS_APPROVAL_LIST_PARAMS,
     requiredPermission: 'workspace.chat',
     timeoutMs: 8_000,
@@ -167,7 +167,7 @@ export function createSysApprovalPack(deps: { readonly db: LingShuDb }): SystemC
   return {
     packCode: 'sys_approval' satisfies SystemCapabilityPackCode,
     displayName: '审批对话办理',
-    description: '查询待处理审批并在对话流原位渲染标准审批卡片（只读，严禁代批）',
+    description: '查询待处理 HITL 业务审批并在对话流原位渲染标准审批卡片（只读，严禁代批；成员加入申请请走 sys_store_team）',
     executionMode: 'sync',
     preload: false,
     requiredPermissions: ['workspace.chat'],

@@ -122,7 +122,10 @@ export function buildKbIngestSummaryCard(props: {
             kbName: props.kbName,
             sourceKind: props.sourceKind,
             itemCount: props.itemCount,
-            previewItems: props.previewItems.slice(0, 3),
+            previewItems: props.previewItems.slice(0, 3).map((item) => ({
+              title: item.title.slice(0, 120),
+              ...(item.subtitle ? { subtitle: item.subtitle.slice(0, 160) } : {}),
+            })),
             targetRoutePath,
           },
         },

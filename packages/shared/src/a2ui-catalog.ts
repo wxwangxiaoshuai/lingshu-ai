@@ -88,6 +88,7 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'plan_board',
   'kb_ingest_summary',
   'kb_chunk_edit_confirm',
+  'kb_citations',
   'deep_link_nav',
   'system_op_confirm',
   'business_profile_update',
@@ -111,6 +112,36 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'wecom_ops_confirm',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
+
+/** 全部 12 张需随 hitl_approvals 同步终态与 canDecide 的业务审批卡（SSE reducer 与快照回放唯一真源） */
+export const HITL_CONVERGEABLE_CARD_COMPONENTS: ReadonlySet<string> = new Set<A2UIBusinessComponentName>([
+  'hitl_approval',
+  'temp_hire_confirm',
+  'kb_chunk_edit_confirm',
+  'system_op_confirm',
+  'business_profile_update',
+  'routine_config_confirm',
+  'geo_anchor_sync_card',
+  'geo_publish_approval_card',
+  'geo_multi_syndicate',
+  'viral_draft_card',
+  'wecom_code_confirm',
+  'wecom_ops_confirm',
+]);
+
+/** 异构 resolvedState 卡片集合：此 2 张卡使用字符串枚举而非对象型 HitlApprovalResolvedState */
+export const HITL_STRING_RESOLVED_STATE_CARDS: ReadonlySet<string> = new Set<A2UIBusinessComponentName>([
+  'geo_anchor_sync_card',
+  'geo_publish_approval_card',
+]);
+
+/** 按卡片 Schema 契约格式化收敛终态，保证回放与 SSE 写入后全部 12 卡二次通过严格校验 */
+export function formatConvergedResolvedState(
+  component: string,
+  resolved: import('./hitl-handoff.js').HitlApprovalResolvedState,
+): import('./hitl-handoff.js').HitlApprovalResolvedState | import('./hitl-handoff.js').HitlApprovalResolvedState['status'] {
+  return HITL_STRING_RESOLVED_STATE_CARDS.has(component) ? resolved.status : resolved;
+}
 
 /** 轨道 B 禁止直执的高危写域前缀黑名单（覆盖点号/下划线/冒号/斜杠/连字符或裸域） */
 export const A2UI_FORBIDDEN_ACTION_DOMAINS = [
@@ -309,6 +340,8 @@ export const KbChunkEditConfirmCardPropsSchema = z
     afterContent: z.string().min(1).max(8000),
     hitlLevel: z.literal('L2_INLINE_CONFIRM'),
     estimatedCredits: z.number().int().min(0).optional(),
+    canDecide: z.boolean().optional(),
+    cannotDecideReason: z.string().max(200).optional(),
     resolvedState: HitlApprovalResolvedStateSchema.optional(),
   })
   .strict();
@@ -356,8 +389,9 @@ export const SystemOpConfirmCardPropsSchema = z
     canDecide: z.boolean().optional(),
     cannotDecideReason: z.string().max(200).optional(),
     resolvedState: HitlApprovalResolvedStateSchema.optional(),
-    /** RECEIPT 模式字段：执行完成摘要、可复制链接与短信降级提示 */
+    /** RECEIPT 模式字段：执行完成摘要、可复制链接（历史兼容）/邀请 ID（DIRECT_API 复制）与短信降级提示 */
     receiptSummary: z.string().max(400).optional(),
+    inviteId: z.string().startsWith('inv_').optional(),
     copyableLink: z.string().max(500).optional(),
     copyableLinkLabel: z.string().max(40).optional(),
     degradedNotice: z.string().max(300).optional(),
@@ -499,6 +533,42 @@ export const DesktopExecutionCardPropsSchema = z
   .strict();
 export type DesktopExecutionCardProps = z.infer<typeof DesktopExecutionCardPropsSchema>;
 
+/** 企业知识引用卡 5 态枚举（FR-10 / AC-10：未检索 / 零命中 / 命中未采用 / 确实引用 / 检索故障） */
+export const KB_CITATION_STATUSES = [
+  'NOT_SEARCHED',
+  'ZERO_HIT',
+  'HIT_UNUSED',
+  'CITED',
+  'SEARCH_ERROR',
+] as const;
+export const KbCitationStatusSchema = z.enum(KB_CITATION_STATUSES);
+export type KbCitationStatus = z.infer<typeof KbCitationStatusSchema>;
+
+/** 单条企业知识引用项（严禁包含 documentId / chunkId 等内部编号） */
+export const KbCitationItemSchema = z
+  .object({
+    citationKey: z.string().min(1).max(64),
+    documentTitle: z.string().min(1).max(200),
+    pageNo: z.number().int().positive().optional(),
+    sectionPath: z.array(z.string().max(120)).max(6).optional(),
+    snippet: z.string().max(1200).optional(),
+    excerptUnavailableReason: z.string().max(200).optional(),
+  })
+  .strict();
+export type KbCitationItem = z.infer<typeof KbCitationItemSchema>;
+
+/** 企业知识引用业务卡 Props Schema（kb_citations · lingshu.business） */
+export const KbCitationsCardPropsSchema = z
+  .object({
+    status: KbCitationStatusSchema,
+    querySummary: z.string().max(200).optional(),
+    statusMessage: z.string().max(240).optional(),
+    items: z.array(KbCitationItemSchema).max(12),
+    defaultExpanded: z.boolean().optional(),
+  })
+  .strict();
+export type KbCitationsCardProps = z.infer<typeof KbCitationsCardPropsSchema>;
+
 /** lingshu.business 15 张 server_only 强事务业务卡 Props Schema */
 export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessComponentName, z.ZodTypeAny>> = {
   step_rail: z.object({ steps: z.array(z.object({ key: z.string(), label: z.string(), status: z.enum(['pending', 'running', 'done', 'error']) })).min(1) }).strict(),
@@ -540,6 +610,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
       agentName: z.string().min(1),
       estimatedCreditPoints: z.number().int().min(0),
       sessionScoped: z.boolean().optional(),
+      canDecide: z.boolean().optional(),
+      cannotDecideReason: z.string().max(200).optional(),
       resolvedState: HitlApprovalResolvedStateSchema.optional(),
     })
     .strict(),
@@ -569,6 +641,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   plan_board: PlanBoardCardPropsSchema,
   kb_ingest_summary: KbIngestSummaryCardPropsSchema,
   kb_chunk_edit_confirm: KbChunkEditConfirmCardPropsSchema,
+  kb_citations: KbCitationsCardPropsSchema,
   deep_link_nav: DeepLinkNavCardPropsSchema,
   system_op_confirm: SystemOpConfirmCardPropsSchema,
   business_profile_update: BusinessProfileUpdateCardPropsSchema,

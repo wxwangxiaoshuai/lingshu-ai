@@ -29,6 +29,7 @@ export interface DurableSessionEventView {
   readonly type: string;
   readonly seq: number;
   readonly time: number;
+  readonly turnId?: AgentTurnId | null;
   readonly data: Record<string, unknown>;
   readonly ignorable?: true;
   readonly surfaceOp?: 'append' | { readonly op: 'replace'; readonly startSeq: number; readonly endSeq: number };
@@ -40,6 +41,7 @@ export function toLingshuSessionEvent(row: AgentEventRow): DurableSessionEventVi
     type: row.eventType,
     seq: row.seq,
     time: row.createdAt.getTime(),
+    ...(row.turnId ? { turnId: row.turnId as AgentTurnId } : {}),
     data: row.payloadJson ?? {},
     ...(row.ignorable ? { ignorable: true as const } : {}),
     ...(row.surfaceOpJson

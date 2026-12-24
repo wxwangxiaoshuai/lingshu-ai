@@ -1,4 +1,10 @@
-import {GeoAnchorApprovalSchema,GeoContentApprovalSchema,UpsertGeoAnchorPageBodySchema} from '@lingshu/shared';
+import {
+  GeoAnchorApprovalSchema,
+  GeoBatchSyndicateApprovalSchema,
+  GeoContentApprovalSchema,
+  UpsertGeoAnchorPageBodySchema,
+  ViralTaskIdSchema,
+} from '@lingshu/shared';
 import { z } from 'zod';
 import {
   BUSINESS_PROFILE_KEYS,
@@ -73,17 +79,21 @@ export const SYS_STORE_ID_ARGS_SCHEMA = z.object({
   storeId: z.string().trim().min(1, '门店 ID 不能为空'),
 });
 
+const TEAM_ASSIGNABLE_ROLE_SCHEMA = z
+  .enum(['store_manager', 'store_operator'])
+  .describe('成员角色：store_operator=运营/运营专员/运营决策/门店运营；store_manager=店长/门店负责人');
+
 export const SYS_TEAM_CREATE_INVITE_ARGS_SCHEMA = z.object({
-  storeId: z.string().trim().min(1, '门店 ID 不能为空'),
-  role: z.enum(['store_manager', 'store_operator']),
-  expiresInDays: z.number().int().min(1).max(30).optional(),
+  storeId: z.string().trim().min(1, '门店 ID 不能为空').describe('目标门店 ID（多店「当前门店」以当前会话门店为准）'),
+  role: TEAM_ASSIGNABLE_ROLE_SCHEMA,
+  expiresInDays: z.number().int().min(1).max(30).optional().describe('邀请链接有效期天数，支持 1～30 天，不填默认 7 天'),
 });
 
 export const SYS_TEAM_CREATE_MEMBER_DIRECT_ARGS_SCHEMA = z.object({
   displayName: z.string().trim().min(1, '成员姓名不能为空').max(64),
   mobile: z.string().trim().regex(/^1[3-9]\d{9}$/, '请输入有效的 11 位中国大陆手机号'),
-  role: z.enum(['store_manager', 'store_operator']),
-  storeId: z.string().trim().min(1, '所属门店不能为空'),
+  role: TEAM_ASSIGNABLE_ROLE_SCHEMA,
+  storeId: z.string().trim().min(1, '所属门店不能为空').describe('目标门店 ID'),
 });
 
 export const SYS_TEAM_REVIEW_JOIN_REQUEST_ARGS_SCHEMA = z.object({
@@ -104,7 +114,7 @@ export const SYS_TEAM_MEMBER_ID_ARGS_SCHEMA = z.object({
 
 export const SYS_TEAM_CHANGE_ROLE_ARGS_SCHEMA = z.object({
   userId: z.string().trim().min(1, '成员 ID 不能为空'),
-  role: z.enum(['store_manager', 'store_operator']),
+  role: TEAM_ASSIGNABLE_ROLE_SCHEMA,
 });
 
 /* ── sys_agent_ops 写工具入参 Schema ───────────────────────────────────────────── */
@@ -601,9 +611,39 @@ const ALL_SYSTEM_PACK_GOVERNANCE_SPECS: readonly AgentToolGovernanceSpec[] = [
   ...SYS_ROUTINE_GOVERNANCE_SPECS,
   ...SYS_LEAD_GOVERNANCE_SPECS,
   ...SYS_WECOM_GOVERNANCE_SPECS,
-  {name:'geo_draft_anchor_page',description:'保存名片草稿',parameters:UpsertGeoAnchorPageBodySchema,requiredPermission:'content.generate',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.draft',isHardRedline:false},
+  // 仅保存品牌名片草稿（不公开上线），设为 L1_AUTO 消除与 geo_publish_anchor（L2 硬红线）的双层审批
+  {name:'geo_draft_anchor_page',description:'保存名片草稿',parameters:UpsertGeoAnchorPageBodySchema,requiredPermission:'content.generate',hitlLevel:'L1_AUTO',actionType:'geo.draft',isHardRedline:false},
   {name:'geo_publish_anchor',description:'审批指定版本名片',parameters:GeoAnchorApprovalSchema,requiredPermission:'content.publish',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.publish_anchor',isHardRedline:true,isWriteExternal:true},
   {name:'geo_publish_content',description:'审批渠道稿件',parameters:GeoContentApprovalSchema,requiredPermission:'content.publish',hitlLevel:'L2_INLINE_CONFIRM',actionType:'geo.publish_content',isHardRedline:true,isWriteExternal:true},
+  {
+    name: 'geo_batch_syndicate_dispatch',
+    description: '提交一稿多态多渠道分发审批（支持正式发布、存草稿与错峰排队）',
+    parameters: GeoBatchSyndicateApprovalSchema,
+    requiredPermission: 'content.publish',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'geo.batch_syndicate_dispatch',
+    isHardRedline: true,
+    isWriteExternal: true,
+  },
+  {
+    name: 'media_generate_video',
+    description: '生成高消耗短视频素材（L2 确认后进入异步媒资任务）',
+    parameters: z.object({ prompt: z.string().trim().min(1).max(1500) }).passthrough(),
+    requiredPermission: 'content.generate',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'media.generate_video',
+    isHardRedline: false,
+  },
+  {
+    name: 'viral_submit_or_publish',
+    description: '提交追爆内容发布审批或发起矩阵发布（L2 确认后生效）',
+    parameters: z.object({ taskId: ViralTaskIdSchema }),
+    requiredPermission: 'content.publish',
+    hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'sys_viral.submit_or_publish',
+    isHardRedline: false,
+    isWriteExternal: true,
+  },
   ...OPEN_DESKTOP_GOVERNANCE_SPECS,
 ];
 

@@ -580,4 +580,69 @@ describe('5-step deterministic turn recovery & 4-level side-effect matrix (T4)',
     expect(third.action).toBe('RESUME_LOOP');
     expect(unDispatchedStore.entries[0]?.status).toBe('FAILED');
   });
+
+  it('P1-04: 自动放行工具 DISPATCHED 崩溃恢复时补发 emittedA2uiCards 并按 surfaceId 幂等去重', async () => {
+    const receiptSurfaceId = 'sfc_inv_recover_001' as import('@lingshu/shared').SurfaceId;
+    const inviteTool: ToolSpec = {
+      name: 'sys_team_create_invite',
+      description: '生成团队邀请链接',
+      parameters: z.object({}),
+      recoveryPolicy: 'IDEMPOTENT_REPLAY',
+      async execute() {
+        return {
+          __a2uiSurfaces: [
+            {
+              version: '1.0' as const,
+              updateComponents: {
+                surfaceId: receiptSurfaceId,
+                components: [
+                  {
+                    id: 'rcpt_recover',
+                    component: 'system_op_confirm',
+                    props: {
+                      mode: 'RECEIPT',
+                      operationTitle: '已生成邀请链接',
+                      inviteId: 'inv_recover_001',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          data: { ok: true, inviteId: 'inv_recover_001' },
+        };
+      },
+    };
+    const plane = createCoreToolPlane({
+      tools: [inviteTool],
+      hitlGate: { async evaluateBeforeTool() { return { decision: 'ALLOW' }; } },
+      logger,
+    });
+    const entry = makeLedgerEntry({
+      entryKind: 'TOOL_CALL',
+      stepSeq: 1,
+      status: 'DISPATCHED',
+      recoveryPolicy: 'IDEMPOTENT_REPLAY',
+      toolCallId: 'tc_inv_recover',
+      toolName: 'sys_team_create_invite',
+      inputJson: {},
+    });
+    const fakeStore = createFakeDurableStore([entry]);
+    const outcome = await runDeterministicTurnRecovery({
+      ctx,
+      turn: makeTurn(),
+      runId,
+      agentCode: 'orchestrator',
+      fencingToken: 2,
+      durableStore: fakeStore.port,
+      llmRecovery: { async lookupByIdempotencyKey() { return { state: 'NOT_COMPLETED' }; } },
+      toolPlane: plane,
+      signal: new AbortController().signal,
+      logger,
+    });
+    expect(outcome.action).toBe('RESUME_LOOP');
+    const surfaceEvents = fakeStore.committedEvents.filter((e) => e.type === 'a2ui/surface');
+    expect(surfaceEvents).toHaveLength(1);
+    expect(JSON.stringify(surfaceEvents[0]!.payload)).toContain('sfc_inv_recover_001');
+  });
 });

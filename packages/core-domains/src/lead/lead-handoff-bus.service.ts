@@ -293,7 +293,9 @@ export function createLeadHandoffBusService(deps: LeadHandoffBusDeps): HandoffBu
       lastTouchIntentTag: lead.lastTouchIntentTag,
       promisedOffer: lead.promisedOffer,
       touchpointCount: lead.touchpointCount,
-      recentActivitySummary: recentSummary,
+      recentActivitySummary: [recentSummary, input.note ? `交接备注：${input.note}` : null]
+        .filter(Boolean)
+        .join('；') || null,
       hasOutboundConnector: hasOutbound,
     });
 

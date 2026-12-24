@@ -7,9 +7,9 @@ import {
   GeoProbeModeSchema,
   GeoSyndicateChannelSchema,
   GeoSyndicatePublishModeSchema,
-  GeoTemplateCodeSchema,
   IdFactory,
   StoreIdSchema,
+  UpsertGeoAnchorPageBodySchema,
   type A2UIV1Message,
   type GeoDiagnosisCardProps,
   type StoreId,
@@ -59,16 +59,6 @@ const TRIGGER_PROBE_PARAMS = z.object({
   probeMode: GeoProbeModeSchema,
   keywordIds: z.array(GeoKeywordIdSchema).min(1).max(60),
   idempotencyKey: z.string().trim().min(4).max(128).optional(),
-});
-
-const DRAFT_ANCHOR_PARAMS = z.object({
-  storeId: StoreIdSchema.nullable().optional(),
-  tenantSlug: z.string().trim().min(2).max(64),
-  storeSlug: z.string().trim().min(1).max(64).nullable().optional(),
-  city: z.string().trim().max(64).nullable().optional(),
-  industryCode: z.string().trim().max(64).nullable().optional(),
-  templateCode: GeoTemplateCodeSchema.default('LOCAL_STORE'),
-  draftSnapshot: z.record(z.string(), z.unknown()),
 });
 
 const DRAFT_SYNDICATE_PARAMS = z.object({
@@ -131,6 +121,7 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
     hitlLevel: 'L1_AUTO',
     minPlanCode: 'LITE',
     requiredPermission: 'content.generate',
+    meterKey: 'agent.llm_step',
     async execute(ctx, args) {
       if (!deps.probeService) return { ok: false, error: 'GEO 服务未装配' };
       if (args.probeMode === 'DESKTOP_REAL') {
@@ -144,11 +135,12 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
     },
   };
 
-  const draftAnchorTool: ToolSpec<typeof DRAFT_ANCHOR_PARAMS> = {
+  const draftAnchorTool: ToolSpec<typeof UpsertGeoAnchorPageBodySchema> = {
     name: 'geo_draft_anchor_page',
-    description: '起草或更新平台托管品牌名片页（SSR+JSON-LD+llms.txt）草稿并进行合规预检（正式上线需 L2 确认）',
-    parameters: DRAFT_ANCHOR_PARAMS,
-    hitlLevel: 'L2_INLINE_CONFIRM',
+    description: '起草或更新平台托管品牌名片页（SSR+JSON-LD+llms.txt）草稿并进行合规预检（仅存草稿，不直接公开；正式上线请调用 geo_publish_anchor 走 L2 审批确认）',
+    parameters: UpsertGeoAnchorPageBodySchema,
+    hitlLevel: 'L1_AUTO',
+    actionType: 'geo.draft',
     minPlanCode: 'LITE',
     requiredPermission: 'content.generate',
     async execute(ctx, args) {
@@ -170,6 +162,7 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
     hitlLevel: 'L1_AUTO',
     minPlanCode: 'TRIAL',
     requiredPermission: 'content.generate',
+    meterKey: 'agent.llm_step',
     async execute(ctx, args) {
       if (!deps.syndicateService) return { ok: false, error: 'GEO 服务未装配' };
       const res = await deps.syndicateService.generateDraft(ctx, args);
@@ -192,8 +185,12 @@ export function createSysGeoPack(deps: SysGeoPackDeps): SystemCapabilityPack {
     requiredPermission: 'content.generate',
     async execute(ctx, args) {
       if (!deps.syndicateService) return { ok: false, error: 'GEO 服务未装配' };
+      const targetStoreId = (args.storeId ?? ctx.storeId) as StoreId | undefined;
+      if (!targetStoreId) {
+        return { ok: false, error: '请先选择或指定需要体检的门店' };
+      }
       const rows = await deps.syndicateService.runPoiAudits(ctx, {
-        storeId: (args.storeId ?? ctx.storeId ?? 'st_default') as StoreId,
+        storeId: targetStoreId,
         storeName: args.storeName,
         address: args.address,
         platforms: args.platforms,

@@ -88,6 +88,8 @@ export interface DispatchLeadHandoffInput {
   readonly sourceTurnId?: string | null;
   readonly cardRefId?: string | null;
   readonly idempotencyKey?: string;
+  /** 可选：调用方补充的交接备注，注入目标数字员工任务上下文 */
+  readonly note?: string;
 }
 
 export interface DispatchLeadHandoffResult {

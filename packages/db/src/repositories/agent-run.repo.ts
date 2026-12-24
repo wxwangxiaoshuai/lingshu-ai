@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type {
   AgentAbortTiming,
   AgentOutputComplianceMode,
@@ -192,6 +192,46 @@ export const agentRunRepository = {
       )
       .returning({ id: agentRuns.id });
     return rows.length > 0;
+  },
+
+  /** 批量按 turnId 汇总权威积分消耗及结算态（源自 agent_runs，单次 GROUP BY 查询命中 idx_agent_runs_tenant_turn） */
+  async summarizeCreditsByTurnIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnIds: readonly AgentTurnId[],
+  ): Promise<Map<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>> {
+    const out = new Map<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>();
+    if (turnIds.length === 0) return out;
+    const rows = await tx
+      .select({
+        turnId: agentRuns.turnId,
+        consumedCredits: sql<number>`COALESCE(SUM(${agentRuns.consumedCredits}), 0)::int`,
+        hasUnsettledRun: sql<boolean>`COALESCE(BOOL_OR(${agentRuns.status} = 'RUNNING'), false)`,
+      })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.tenantId, tenantId), inArray(agentRuns.turnId, [...turnIds])))
+      .groupBy(agentRuns.turnId);
+    for (const r of rows) {
+      out.set(r.turnId, {
+        consumedCredits: Number(r.consumedCredits ?? 0),
+        hasUnsettledRun: Boolean(r.hasUnsettledRun),
+      });
+    }
+    return out;
+  },
+
+  /** 批量按 turnId 汇总权威积分消耗（兼容旧调用方，内部复用 summarizeCreditsByTurnIds） */
+  async sumConsumedCreditsByTurnIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnIds: readonly AgentTurnId[],
+  ): Promise<Map<string, number>> {
+    const summary = await this.summarizeCreditsByTurnIds(tx, tenantId, turnIds);
+    const out = new Map<string, number>();
+    for (const [turnId, item] of summary.entries()) {
+      out.set(turnId, item.consumedCredits);
+    }
+    return out;
   },
 
   /** 标记客户端 SSE 意外断连（与主动 Abort 正交，不更改运行状态） */

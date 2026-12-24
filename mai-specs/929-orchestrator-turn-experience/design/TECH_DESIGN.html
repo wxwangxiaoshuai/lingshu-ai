@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI 总管家对话体验与审批续跑修复 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#schema">数据结构</a>
+        <a href="#flows">核心数据流</a>
+        <a href="#invariants">失败恢复与不变量</a>
+        <a href="#modules">接口与模块设计</a>
+        <a href="#code">核心代码与变更</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">AI 总管家对话体验与审批续跑修复</h1>
+          <p class="hero-lead">把一轮任务钉在会话创建时的门店，批准后无需刷新即可看到按当前权限投影的邀请回执，并让知识库按文字、图片、图文分别送审。不新建表，不改权限包与计费口径。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="220" role="img" aria-label="929 会话门店、审批回执与审核分流关系">
+              <defs>
+                <marker id="arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand, #1a66ff)"/>
+                </marker>
+                <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-muted, #64748b)"/>
+                </marker>
+              </defs>
+              <rect x="12" y="24" width="150" height="72" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="87" y="52" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">工作台一轮任务</text>
+              <text x="87" y="72" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">会话门店 · 审批回执</text>
+              <rect x="12" y="124" width="150" height="72" rx="10" fill="none" stroke="var(--doc-muted, #64748b)" stroke-width="1.4" stroke-dasharray="4 3"/>
+              <text x="87" y="152" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #0f172a)">共享读者</text>
+              <text x="87" y="172" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">读者出口脱敏</text>
+              <rect x="206" y="54" width="148" height="112" rx="12" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.8"/>
+              <text x="280" y="88" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text, #0f172a)">API + Worker</text>
+              <text x="280" y="110" text-anchor="middle" font-size="11" fill="var(--doc-brand, #1a66ff)">先读会话再装门店</text>
+              <text x="280" y="132" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">恢复重读实时角色</text>
+              <text x="280" y="152" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">decide 回执即时收敛</text>
+              <rect x="398" y="20" width="150" height="74" rx="10" fill="none" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6"/>
+              <text x="473" y="48" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text, #0f172a)">邀请与审批</text>
+              <text x="473" y="68" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">期限换算 · 审批单幂等</text>
+              <rect x="398" y="126" width="150" height="74" rx="10" fill="none" stroke="var(--doc-muted, #64748b)" stroke-width="1.5" stroke-dasharray="5 3"/>
+              <text x="473" y="154" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--doc-text, #0f172a)">内容安全审核</text>
+              <text x="473" y="174" text-anchor="middle" font-size="11" fill="var(--doc-muted, #64748b)">文字 / 图片 / 图文</text>
+              <line x1="162" y1="60" x2="204" y2="90" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" marker-end="url(#arr-brand)"/>
+              <line x1="162" y1="160" x2="204" y2="130" stroke="var(--doc-muted, #64748b)" stroke-width="1.4" marker-end="url(#arr-muted)"/>
+              <line x1="354" y1="90" x2="396" y2="58" stroke="var(--doc-brand, #1a66ff)" stroke-width="1.6" marker-end="url(#arr-brand)"/>
+              <line x1="354" y1="130" x2="396" y2="162" stroke="var(--doc-muted, #64748b)" stroke-width="1.4" marker-end="url(#arr-muted)"/>
+            </svg>
+          </div>
+          <figcaption>执行门店以会话创建门店为准；完整邀请链接只留在授权回执卡；审核主备不跨模态。</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>当前闭环：老板在二店会话生成运营邀请，审批卡目标与期限正确，批准后无需刷新看到可复制回执，共享阅读者只见脱敏结果；纯文字标准问答按文字审核入库。</p>
+          <ul>
+            <li>不改角色权限包、计费口径、自动批准；不新建业务表。邀请表只增加可空幂等键。</li>
+            <li>「当前门店」等于会话创建时写入的门店。执行进程先读会话再组装上下文。</li>
+            <li>所有读者的正文、工具结果、共享历史、回答复制和日志都不携带邀请凭证。完整链接只出现在仍有团队管理权限的回执卡。</li>
+            <li>审核能力传入仅审核使用的候选过滤钩子，管道在占租约前按模态过滤。纯图片资料的原图走图片审核，派生描述另走文字审核。文字与图文都按 2000 字窗口送审。</li>
+            <li>工作台控件复用组件库，详情用居中弹窗，交互收口在五类 A2UI 动作。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>工作台、执行面、邀请审批与审核分流的依赖边界。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+    UI[商家工作台] --&gt; API[会话与审批]
+    API --&gt; PG[(会话与轮次门店)]
+    Worker[执行进程] --&gt; PG
+    Worker --&gt; HITL[审批门闸]
+    Worker --&gt; Invite[邀请服务]
+    Worker --&gt; Runtime[恢复与回执卡]
+    API --&gt; Snap[按当前读者投影]
+    KB[知识库入库] --&gt; Mod[内容安全审核]
+    Mod --&gt; Plan[审核入口按模态过滤]
+    accTitle: 929 整体架构
+    accDescr: 工作台经 API 入队，Worker 按会话门店执行邀请与审批恢复，知识库审核按模态选模。</pre></details>
+          </figure>
+        </section>
+
+        <section id="schema">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构</h2>
+          <p>不新增表。会话门店是「当前门店」真源。邀请表增加可空幂等键，供审批路径重放时返回原邀请。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>沿用现有门店字段，邀请表增加幂等键。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    agent_sessions {
+      text id PK
+      text tenant_id
+      text store_id
+    }
+    agent_turns {
+      text id PK
+      text tenant_id
+      text session_id
+      text store_id
+    }
+    hitl_approvals {
+      text id PK
+      text tenant_id
+      text store_id
+      text turn_id
+    }
+    team_invites {
+      text id PK
+      text tenant_id
+      text store_id
+      text idempotency_key
+      timestamptz expires_at
+    }
+    agent_sessions ||--o{ agent_turns : session_id
+    agent_turns ||--o{ hitl_approvals : turn_id
+    accTitle: 929 沿用数据结构
+    accDescr: 会话、轮次、审批沿用现有门店字段，邀请表增加可空幂等键。</pre></details>
+          </figure>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>存储</th><th>本次用法</th></tr></thead>
+              <tbody>
+                <tr><td><code>agent_sessions.store_id</code></td><td>会话创建门店，当前门店真源</td></tr>
+                <tr><td><code>agent_turns.store_id</code></td><td>本轮执行门店，入队时写入会话门店</td></tr>
+                <tr><td><code>hitl_approvals.store_id</code></td><td>邀请写目标店，其余写本轮门店</td></tr>
+                <tr><td><code>team_invites.idempotency_key</code></td><td>总管家路径有审批单写审批单号，否则写执行号；设置页保持空值</td></tr>
+                <tr><td>浏览器偏好键</td><td>按企业与用户记住思考和联网选择</td></tr>
+                <tr><td>草稿键</td><td>按企业、用户、门店、会话隔离</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flows">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>批准后前端立即消费裁决回执，执行前重读实时角色，仅连接失活时只读核对快照。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    participant UI as 工作台
+    participant API as 审批接口
+    participant SSE as 会话流
+    participant W as 执行进程
+    UI->>API: 提交批准
+    API-->>UI: 返回轮次状态
+    UI->>UI: 立即刷新卡片
+    API->>W: 唤醒本轮
+    W->>W: 重读裁决人实时角色后执行
+    W->>W: 落工具结果与回执卡
+    SSE-->>UI: 卡片与轮次状态
+    UI->>API: 仅连接失活时只读拉一次快照
+    accTitle: 审批续跑时序
+    accDescr: 批准后不依赖手动刷新，健康等待不轮询快照，断流时只读追平。</pre></details>
+          </figure>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>知识库按草稿形态拆分送审，文字与图文都按 2000 字窗口，任一批失败则整篇阻断。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+    A[待入库草稿] --&gt; B{内容形态}
+    B --&gt;|纯文字| C[文本审核窗口]
+    B --&gt;|纯图片| D[图片审核批]
+    B --&gt;|同条图文| E[一文一图联合审核]
+    C --&gt; F{裁决}
+    D --&gt; F
+    E --&gt; F
+    F --&gt;|通过| G[入库]
+    F --&gt;|拦截或缺模| H[失败并说明原因]
+    accTitle: 审核分流
+    accDescr: 纯文字、纯图片、图文分别送审，主备不跨模态。</pre></details>
+          </figure>
+        </section>
+
+        <section id="invariants">
+          <h2><span data-icon="flow" aria-hidden="true"></span>失败恢复与不变量</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>不变量</th><th>失败后状态</th><th>恢复动作</th></tr></thead>
+              <tbody>
+                <tr><td>执行目标不漂移</td><td>门店冻结或缺失则本轮失败</td><td>切回正确门店后新开会话，不改写本轮目标</td></tr>
+                <tr><td>期限不被静默改写</td><td>超出 1 至 30 天则拒绝创建</td><td>用户改天数后重发</td></tr>
+                <tr><td>批准后续跑可见</td><td>实时流中断则停在只读查看进度</td><td>只读拉快照，不再次批准</td></tr>
+                <tr><td>一次意图一条邀请</td><td>结果未知时不二次创建</td><td>按审批单幂等键对账已有邀请</td></tr>
+                <tr><td>降权后不继续写</td><td>裁决人失权则工具失败</td><td>重新授权后由用户再次发起</td></tr>
+                <tr><td>凭证最小可见</td><td>失权后立即去掉本地复制</td><td>重新授权后再按当前角色投影</td></tr>
+                <tr><td>审核不串模态</td><td>缺模或非通过则入库失败</td><td>改内容或补配置后重试</td></tr>
+                <tr><td>费用展示不改账本</td><td>用量未知显示待核算</td><td>沿用现有结算与补偿</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>接口与模块设计</h2>
+          <p>复用现有审批裁决、会话快照、实时流和审核检查接口。新增行为发生在入队门店校验、读者出口脱敏、邀请幂等和审核候选过滤，不新增商家 HTTP 路径。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>模块</th><th>目标行为</th></tr></thead>
+              <tbody>
+                <tr><td>执行门店</td><td>入队钉会话门店；执行进程先读会话再装上下文；恢复执行前重读裁决人实时角色</td></tr>
+                <tr><td>邀请期限与幂等</td><td>把卡片天数换成小时；审批路径按审批单号幂等创建；回执展示服务端到期时刻</td></tr>
+                <tr><td>回执与共享</td><td>所有读者正文、思考、工具结果、预览轨去凭证；邀请复制失败关闭，先拉已投影详情再写入；快照与事实轨使用实时角色；可见性变更后跨实例复验关流</td></tr>
+                <tr><td>审批续跑</td><td>消费裁决回执；重放也返回轮次状态；恢复按工具自身权限校验实时角色；仅连接失活时核对一次快照</td></tr>
+                <tr><td>计划卡</td><td>画布标识改为合法前缀；旧帧降级为可读摘要</td></tr>
+                <tr><td>审核分流</td><td>占租约前按模态过滤；知识库显式声明仅输入审核；纯图片原图走图片审核；带图问答才走联合审核；带图批量按 RPM 与 4 小时版本锁预算，超限失败关闭</td></tr>
+                <tr><td>一轮展示</td><td>按事件表轮次标识聚合身份；快照、实时消息和实时卡片都带出；卡片先到时合成消息也继承该标识</td></tr>
+                <tr><td>知识引用</td><td>新增企业资料引用卡，与联网来源分开，不展示内部编号</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>关键取舍</h3>
+          <ul>
+            <li>执行门店钉会话创建门店，避免发送时窗口门店或账号所属店改写本轮目标。</li>
+            <li>完整邀请链接继续放在授权读者的回执卡中，以便原地复制；脱敏发生在服务端读者出口。</li>
+            <li>复制资格取当前是否仍具备团队管理权限，老板可跨店批准。</li>
+            <li>审核继续使用同一条内容安全策略链，按模态过滤，不拆成三条策略。</li>
+            <li>思考与联网偏好存在本机，满足跨菜单、刷新和新会话，不跨设备。</li>
+          </ul>
+          <h3>配置</h3>
+          <p>内容安全审核当前本地链为文本输入审核与图片输入审核。实施时把已挂载的图文联合审核加入同一条链，并补齐空链种子。缺对应模态模型时明确失败。过滤优先使用内置服务目录的模态，不依赖配置缺省值。</p>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码</h2>
+          <pre><code class="language-diff">! apps/api/src/modules/agent/agent.service.ts                 # 入队钉会话门店
+! apps/agent-worker/src/turn-poller.ts                        # 先读会话再装执行门店
+! packages/agent-runtime/src/adapters/db-hitl-gate.ts         # 邀请审批写目标店
+! apps/agent-worker/src/system-packs/sys-store-team.pack.ts   # 期限换算、无凭证 data、审批单幂等
+! packages/core-domains/src/org/invite.service.ts             # 按幂等键返回原邀请
++ packages/db 迁移 team_invites.idempotency_key
+! packages/agent-runtime/src/core/turn-recovery.ts            # 以 appliedAtEventSeq 判断交付
+! packages/agent-runtime/src/core/turn-recovery-signals.ts    # 重读实时角色并补发回执卡
+! packages/agent-runtime/src/core/session-format.ts           # 模型上下文剥离凭证
+! apps/api/src/modules/agent/agent-session-snapshot.service.ts # 读者出口脱敏与实时 turnId
+! apps/api/src/modules/agent/agent-sse.gateway.ts             # 预览出口脱敏
+! apps/api/src/modules/agent/merchant-agent.routes.ts         # 复验重读实时角色
+! apps/api/src/modules/agent/agent-session.service.ts         # 可见性变更后唤醒复验
+! packages/ui/src/ai/liquid-action-button.tsx                 # 邀请复制先核验
+! apps/api/src/modules/agent/agent-hitl.service.ts            # 重放返回 turnStatus
+! packages/model-runtime/src/capabilities/moderation.ts       # 传入仅审核使用的候选过滤
+! packages/model-runtime/src/core/modality-pipeline.ts        # 解析完整链后应用审核过滤钩子
+! packages/kb/src/services/kb-ingest.pipeline.ts              # 按草稿形态拆批、2000 字窗口与版本锁
+! packages/kb/src/services/kb-management.service.ts           # 切片改正文窗口与仅输入审核
+! apps/web-merchant/src/pages/workbench/workbench-sse-reducer.ts # 实时卡片合成消息带出轮次标识
+! packages/agent-runtime/src/adapters/plan-board-tools.ts     # 计划卡画布前缀
+! apps/web-merchant/src/pages/workbench/*                     # 审批回执、失权回收、断流核对
++ packages/ui 知识引用卡与目录登记</code></pre>
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button role="tab" aria-selected="true" data-tab="t-store">执行门店（拟议代码）</button>
+              <button role="tab" aria-selected="false" data-tab="t-invite">邀请回执（拟议代码）</button>
+              <button role="tab" aria-selected="false" data-tab="t-mod">审核分流（拟议代码）</button>
+            </div>
+            <div data-panel="t-store">
+              <pre><code class="language-typescript">// 拟议代码：先读会话，再装执行门店，不再读取账号所属店
+const session = await loadSession(tenantId, sessionId);
+const executionStoreId = (turn.storeId as StoreId | null)
+  ?? (session?.storeId as StoreId | null);
+if (!executionStoreId) {
+  throw AppError.of({ code: 'STORE_REQUIRED', httpStatus: 422, message: '本轮缺少执行门店' });
+}</code></pre>
+            </div>
+            <div data-panel="t-invite" hidden>
+              <pre><code class="language-typescript">// 拟议代码：天数换算小时，审批路径带幂等键，模型可见载荷去掉凭证
+const days = args.expiresInDays ?? 7;
+const res = await requireInvite().createInvite(ctx, {
+  storeId: args.storeId as StoreId,
+  role: args.role,
+  expiresInHours: days * 24,
+  idempotencyKey: execCtx?.approvedHitlContext?.approvalId ?? execCtx?.executionId,
+});
+return {
+  __a2uiSurfaces: [buildInviteReceiptSurface(res.invite)],
+  data: {
+    ok: true,
+    inviteId: res.invite.id,
+    storeName: res.invite.storeName,
+    roleLabel: res.invite.roleLabel,
+    expiresAt: res.invite.expiresAt,
+  },
+};</code></pre>
+            </div>
+            <div data-panel="t-mod" hidden>
+              <pre><code class="language-typescript">// 拟议代码：知识库显式声明仅输入审核，主备不跨模态
+await moderation.check(ctx, { items, inputModerationOnly: true });
+if (inputOnly &amp;&amp; builtIn?.direction === 'output') return false;</code></pre>
+            </div>
+          </div>
+          <p>以上片段均为设计示意，未写入生产源码，未执行测试。完整骨架见同目录代码附录。</p>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案把一轮任务的执行门店钉在会话创建门店，补齐邀请期限与稳定意图键幂等、审批续跑回执和读者出口脱敏，并让内容安全审核按文字、图片、图文分流。实现上复用现有门店字段、邀请服务、审批恢复和审核原语，不新建表、不改计费与权限包。方案已按第五轮复评残留项修订，仍待独立复评，不能视为已批准或已实现。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

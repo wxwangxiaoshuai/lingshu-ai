@@ -74,6 +74,8 @@ export interface WorkbenchComposerProps {
   readonly activeTurn?: ActiveTurnViewDto | null;
   readonly queuedTurns?: readonly QueuedTurnViewDto[];
   readonly agentName?: string;
+  readonly currentProgressLabel?: string | null;
+  readonly pendingApprovalCount?: number;
   readonly connectionStatus?: WorkbenchConnectionStatus;
   readonly turnBusyAction?: 'pause' | 'resume' | 'cancel' | null;
   readonly queueBusyTurnId?: AgentTurnId | null;
@@ -82,6 +84,7 @@ export interface WorkbenchComposerProps {
   readonly onPauseTurn?: () => void;
   readonly onResumeTurn?: () => void;
   readonly onCancelTurn?: () => void;
+  readonly onJumpToPendingApproval?: () => void;
   readonly onReconnect?: () => void;
   readonly onEditQueuedTurn?: (turnId: AgentTurnId, nextText: string) => Promise<void> | void;
   readonly onWithdrawQueuedTurn?: (turnId: AgentTurnId) => Promise<void> | void;
@@ -239,7 +242,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   async function uploadFiles(files: readonly File[]) {
     if (props.disabledReason) return;
     if (isSteerMode) {
-      toast.info('插入纠偏模式仅支持纯文本，如需附带文件请切回「排入下一条」');
+      toast.info('补充当前任务仅支持纯文本，如需附带文件请切回「下一条执行」');
       return;
     }
     setUploading(true);
@@ -378,12 +381,15 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       <WorkbenchTurnControlBar
         activeTurn={props.activeTurn ?? null}
         agentName={props.agentName}
+        currentProgressLabel={props.currentProgressLabel}
+        pendingApprovalCount={props.pendingApprovalCount}
         connectionStatus={props.connectionStatus}
         busyAction={props.turnBusyAction}
         readonlyMode={Boolean(props.disabledReason)}
         onPause={props.onPauseTurn}
         onResume={props.onResumeTurn}
         onCancel={props.onCancelTurn}
+        onJumpToPendingApproval={props.onJumpToPendingApproval}
         onReconnect={props.onReconnect}
       />
 
@@ -411,9 +417,9 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       {steerHasDraftFiles ? (
         <InlineCallout tone="info">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>插入纠偏模式仅支持纯文本，如需附带当前附件请切回排队模式。</span>
+            <span>补充当前任务仅支持纯文本，如需附带当前附件请切回「下一条执行」。</span>
             <Button type="button" variant="secondary" size="sm" onClick={() => props.onComposerModeChange?.('queue')}>
-              切回排入下一条
+              切回下一条执行
             </Button>
           </div>
         </InlineCallout>
@@ -427,7 +433,11 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           ariaLabel="输入经营目标"
           placeholder={
             isSteerMode
-              ? '补充要求给当前执行中的任务…'
+              ? props.activeTurn?.status === 'PAUSED'
+                ? '补充要求给当前任务（点击继续执行后生效）…'
+                : props.activeTurn?.status === 'WAITING'
+                  ? '补充要求以调整当前方案…'
+                  : '补充要求给当前执行中的任务…'
               : props.selectedSkills.length === 1
                 ? `使用「${props.selectedSkills[0]?.title}」，请补充你的具体要求…`
                 : '描述你想推进的经营目标，输入 / 唤起专业技能…'
@@ -437,9 +447,9 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           onSend={props.onSend}
           onStop={props.onStop}
           isStreaming={props.activeTurn ? false : props.isStreaming}
-          sendLabel={isSteerMode ? '发送纠偏' : '发送'}
+          sendLabel={isSteerMode ? '发送补充' : '发送'}
           sending={props.sending}
-          sendDisabled={sendBlocked}
+          sendDisabled={sendBlocked || props.activeTurn?.status === 'CANCELLING'}
           allowEmptyTextSend={!isSteerMode && props.attachments.length > 0}
           recorderBar={
             recorder.recording ? (
@@ -465,6 +475,9 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           onKeyDown={handleSlashKeyDown}
           onPasteFiles={anyAttachmentEnabled && !isSteerMode ? (files) => void uploadFiles(files) : undefined}
           onDropFiles={anyAttachmentEnabled && !isSteerMode ? (files) => void uploadFiles(files) : undefined}
+          activeDescendantId={
+            slashQuery !== null && matchedSkills.length > 0 ? `slash-skill-opt-${slashIndex}` : undefined
+          }
           slashMenu={
             slashQuery !== null ? (
               matchedSkills.length > 0 ? (
@@ -472,6 +485,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                   {matchedSkills.map((skill, idx) => (
                     <Button
                       key={skill.skillCode}
+                      id={`slash-skill-opt-${idx}`}
                       type="button"
                       role="option"
                       aria-selected={idx === slashIndex}
@@ -506,7 +520,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                         ? '能力契约加载失败，可点击右侧重试（纯文本对话不受影响）'
                         : '正在同步数字员工附件能力…'
                       : isSteerMode
-                        ? '插入纠偏模式暂不支持附件'
+                        ? '补充当前任务模式暂不支持附件'
                         : attachmentSummary
                   }
                 >
@@ -545,7 +559,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                 <Tooltip
                   content={
                     isSteerMode
-                      ? '插入纠偏模式暂不支持录音'
+                      ? '补充当前任务模式暂不支持录音'
                       : audioStatus === 'DEGRADED'
                         ? (audioDegradedReason || '语音识别服务暂时不可用，请稍后重试')
                         : `按住或点击录制语音（最长 ${Math.ceil(audioMaxDuration / 60)} 分钟）`
@@ -661,15 +675,38 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
               ) : null}
 
               {canSwitchSteer ? (
-                <Button
-                  type="button"
-                  variant={isSteerMode ? 'secondary' : 'ghost'}
-                  size="sm"
-                  aria-pressed={isSteerMode}
-                  onClick={() => props.onComposerModeChange?.(isSteerMode ? 'queue' : 'steer')}
-                >
-                  {isSteerMode ? '插入纠偏' : '排入下一条'}
-                </Button>
+                <div className="inline-flex flex-wrap items-center gap-1" role="group" aria-label="发送方式选择">
+                  <Button
+                    type="button"
+                    variant={!isSteerMode ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={!isSteerMode}
+                    onClick={() => props.onComposerModeChange?.('queue')}
+                  >
+                    下一条执行
+                  </Button>
+                  <Tooltip
+                    content={
+                      props.activeTurn?.status === 'PAUSED'
+                        ? '补充内容会在点击「继续执行」后生效'
+                        : props.activeTurn?.status === 'WAITING'
+                          ? '补充内容将调整当前待确认方案'
+                          : '立即补充要求到当前执行中的任务'
+                    }
+                  >
+                    <span>
+                      <Button
+                        type="button"
+                        variant={isSteerMode ? 'secondary' : 'ghost'}
+                        size="sm"
+                        aria-pressed={isSteerMode}
+                        onClick={() => props.onComposerModeChange?.('steer')}
+                      >
+                        {props.activeTurn?.status === 'PAUSED' ? '补充当前任务（继续后生效）' : '补充当前任务'}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </div>
               ) : null}
             </>
           }

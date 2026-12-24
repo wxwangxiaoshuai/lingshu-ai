@@ -111,11 +111,7 @@ export function AiReasoningBlock({
               aria-hidden="true"
               className="h-1.5 w-1.5 rounded-full bg-brand motion-safe:animate-pulse"
             />
-          ) : (
-            <span className="font-mono text-label text-content-subtle tabular-nums">
-              {content.length} 字
-            </span>
-          )}
+          ) : null}
         </span>
         {open ? (
           <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -290,6 +286,7 @@ export function AiPromptComposer({
       <div className="rounded-xl border border-outline bg-surface p-2.5 shadow-xs transition-colors duration-fast focus-within:border-brand">
         <textarea
           name="aiPrompt"
+          autoComplete="off"
           aria-label="测试输入提示词"
           rows={3}
           value={value}

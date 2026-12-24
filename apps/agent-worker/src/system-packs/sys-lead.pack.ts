@@ -291,6 +291,7 @@ export function createSysLeadPack(deps: SysLeadPackDeps): SystemCapabilityPack {
         sourceThreadId: turnMeta?.threadId ?? null,
         sourceTurnId: execCtx?.turnId ?? null,
         cardRefId,
+        ...(args.note ? { note: args.note } : {}),
       });
 
       const isDegraded = dispatchRes.handoffState === 'DEGRADED';

@@ -216,10 +216,13 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
             bizScopes: input.bizScopes,
             kbIds: input.kbIds,
           });
+      const hasExplicitKbIds = Boolean(input.kbIds && input.kbIds.length > 0);
       const visibleOwn = ownKbs.filter((kb) => {
         if (isPlatformCaller) return kb.status === 'PUBLISHED' || kb.status === 'ACTIVE';
         if (kb.scope === 'TENANT_GLOBAL') return true;
         if (isStoreScopedRole) return Boolean(currentStoreId && kb.storeId === currentStoreId);
+        // 老板显式指定 kbIds 或处于企业全局视角时，不被当前 ctx.storeId 静默过滤
+        if (ctx.role === 'tenant_owner' && hasExplicitKbIds) return true;
         return !currentStoreId || kb.storeId === currentStoreId;
       });
       const mounted = includePlatformShared

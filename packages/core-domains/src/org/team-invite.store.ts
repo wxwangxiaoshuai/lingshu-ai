@@ -21,6 +21,7 @@ import type { TeamDataStorePort } from './domain/team.types.js';
 export type TeamInviteStoreMethods = Pick<
   TeamDataStorePort,
   | 'listInvites'
+  | 'findInviteByIdempotencyKey'
   | 'createInvite'
   | 'revokeInvite'
   | 'listJoinRequests'
@@ -62,6 +63,29 @@ export function createPgTeamInviteStore(
       });
     },
 
+    async findInviteByIdempotencyKey(tenantId, idempotencyKey) {
+      return withTenantTransaction(db, tenantId, async (tx) => {
+        const existing = await teamInviteRepository.findInviteByIdempotencyKey(tx, tenantId, idempotencyKey);
+        if (!existing) return null;
+        const st = await deps.storeQuery.findStoreBasic(tenantId, existing.storeId as StoreId, tx);
+        return {
+          id: existing.id as TeamInviteId,
+          tenantId: existing.tenantId as TenantId,
+          storeId: existing.storeId as StoreId,
+          storeName: st?.name ?? '已删除门店',
+          storeStatus: st?.status ?? null,
+          role: existing.role,
+          token: existing.token,
+          persistedStatus: existing.status,
+          expiresAt: existing.expiresAt,
+          createdBy: existing.createdBy as UserId,
+          revokedAt: existing.revokedAt,
+          requestCount: 0,
+          createdAt: existing.createdAt,
+        };
+      });
+    },
+
     async createInvite(tenantId, input) {
       return withTenantTransaction(db, tenantId, async (tx) => {
         const st = await deps.storeQuery.findStoreBasic(tenantId, input.storeId, tx, true);
@@ -76,6 +100,7 @@ export function createPgTeamInviteStore(
           token: input.token,
           expiresAt: input.expiresAt,
           createdBy: input.createdBy,
+          idempotencyKey: input.idempotencyKey,
         });
         return {
           id: created.id as TeamInviteId,

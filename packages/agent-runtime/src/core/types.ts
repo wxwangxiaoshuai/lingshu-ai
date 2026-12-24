@@ -258,6 +258,7 @@ export interface LingshuSessionEvent {
     | 'plugin:lingshu/reconcile-required';
   readonly seq: number;
   readonly time: number;
+  readonly turnId?: AgentTurnId | null;
   readonly data: Record<string, unknown>;
   readonly ignorable?: true;
   readonly surfaceOp?: 'append' | { readonly op: 'replace'; readonly startSeq: number; readonly endSeq: number };

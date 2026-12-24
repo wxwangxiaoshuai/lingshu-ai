@@ -1,11 +1,13 @@
 import { promisify } from 'node:util';
 import { zstdCompress, zstdDecompress } from 'node:zlib';
-import type {
-  A2UIV1Message,
-  ComplianceAnnotationItem,
-  FileId,
-  ProjectedSessionMessage,
-  ProjectedSessionToolCall,
+import {
+  extractInviteTokensFromSurface,
+  redactInviteSecretsInText,
+  type A2UIV1Message,
+  type ComplianceAnnotationItem,
+  type FileId,
+  type ProjectedSessionMessage,
+  type ProjectedSessionToolCall,
 } from '@lingshu/shared';
 import type {
   CoreChatMessage,
@@ -79,7 +81,10 @@ export async function decodeSessionArchiveZstd(compressed: Buffer): Promise<{
   };
 }
 
-function eventToChatMessage(evt: LingshuSessionEvent): CoreChatMessage | null {
+function eventToChatMessage(
+  evt: LingshuSessionEvent,
+  sessionTokens: readonly string[] = [],
+): CoreChatMessage | null {
   if (evt.type === 'user/message') {
     return { role: 'user', content: String(evt.data['text'] ?? '') };
   }
@@ -92,7 +97,7 @@ function eventToChatMessage(evt: LingshuSessionEvent): CoreChatMessage | null {
       : undefined;
     return {
       role: 'assistant',
-      content: String(evt.data['text'] ?? ''),
+      content: redactInviteSecretsInText(String(evt.data['text'] ?? ''), sessionTokens),
       ...(toolCalls && toolCalls.length > 0 ? { toolCalls } : {}),
     };
   }
@@ -101,7 +106,7 @@ function eventToChatMessage(evt: LingshuSessionEvent): CoreChatMessage | null {
       role: 'tool',
       toolCallId: String(evt.data['toolCallId'] ?? ''),
       toolName: String(evt.data['toolName'] ?? 'tool'),
-      content: String(evt.data['output'] ?? ''),
+      content: redactInviteSecretsInText(String(evt.data['output'] ?? ''), sessionTokens),
     };
   }
   if (evt.type === 'plugin:lingshu/hitl-resumed' && typeof evt.data['summaryText'] === 'string') {
@@ -129,6 +134,7 @@ function formatMaterializedHistorySuffix(records: readonly StoredMaterializedRec
 function eventToSequencedMessage(
   evt: LingshuSessionEvent,
   materializedByTurn: ReadonlyMap<string, readonly StoredMaterializedRecord[]>,
+  sessionTokens: readonly string[] = [],
 ): SequencedChatMessage | null {
   if (evt.type === 'user/message') {
     const turnId = typeof evt.data['turnId'] === 'string' ? evt.data['turnId'] : undefined;
@@ -152,8 +158,22 @@ function eventToSequencedMessage(
       ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
     };
   }
-  const msg = eventToChatMessage(evt);
+  const msg = eventToChatMessage(evt, sessionTokens);
   return msg ? { seq: evt.seq, message: msg } : null;
+}
+
+/** 收集会话历史事件中所有 WAL 回执卡片可能遗留的邀请 token，用于模型上下文精确剥离 */
+export function collectSessionInviteTokens(events: readonly LingshuSessionEvent[]): string[] {
+  const tokenSet = new Set<string>();
+  for (const evt of events) {
+    if (evt.type !== 'a2ui/surface') continue;
+    const rawCard = (evt.data['message'] ?? evt.data['a2uiMessage'] ?? evt.data['a2uiCard']) as A2UIV1Message | undefined;
+    if (!rawCard) continue;
+    for (const token of extractInviteTokensFromSurface(rawCard)) {
+      tokenSet.add(token);
+    }
+  }
+  return [...tokenSet];
 }
 
 /**
@@ -161,6 +181,7 @@ function eventToSequencedMessage(
  * 无损保留 [summary] + keepRecent + 压缩后所有轮次消息；同步合并 attachment/materialized 物化文本供次轮零扣费追问。
  */
 export function projectHistoryWithSeqs(events: readonly LingshuSessionEvent[]): SequencedChatMessage[] {
+  const sessionTokens = collectSessionInviteTokens(events);
   const materializedByTurn = new Map<string, readonly StoredMaterializedRecord[]>();
   for (const evt of events) {
     if (evt.type === 'attachment/materialized') {
@@ -187,7 +208,7 @@ export function projectHistoryWithSeqs(events: readonly LingshuSessionEvent[]): 
       } else if (evt.surfaceOp && typeof evt.surfaceOp === 'object' && evt.surfaceOp.op === 'replace') {
         coveredUntilSeq = evt.surfaceOp.endSeq;
       }
-      const summary = String(evt.data['summary'] ?? '');
+      const summary = redactInviteSecretsInText(String(evt.data['summary'] ?? ''), sessionTokens);
       if (summary) {
         result.push({
           // 使用 coveredUntilSeq 保持投影序列单调不降，避免二次 Compaction 误跳过后续 keepRecent 消息
@@ -203,7 +224,7 @@ export function projectHistoryWithSeqs(events: readonly LingshuSessionEvent[]): 
   if (latestSummaryIdx >= 0 && coveredUntilSeq !== undefined) {
     for (const evt of events) {
       if (evt.seq <= coveredUntilSeq || evt.type === 'compaction/summary') continue;
-      const item = eventToSequencedMessage(evt, materializedByTurn);
+      const item = eventToSequencedMessage(evt, materializedByTurn, sessionTokens);
       if (item) result.push(item);
     }
     return result;
@@ -213,7 +234,7 @@ export function projectHistoryWithSeqs(events: readonly LingshuSessionEvent[]): 
   const startIndex = latestSummaryIdx >= 0 ? latestSummaryIdx + 1 : 0;
   for (let i = startIndex; i < events.length; i += 1) {
     const evt = events[i]!;
-    const item = eventToSequencedMessage(evt, materializedByTurn);
+    const item = eventToSequencedMessage(evt, materializedByTurn, sessionTokens);
     if (item) result.push(item);
   }
   return result;
@@ -231,11 +252,13 @@ function extractReconcileComponentId(frame: A2UIV1Message): string | null {
   return comp?.id ?? null;
 }
 
-/** 提取 web_sources 业务卡的 surfaceId（同 Turn 复用固定 surfaceId 原位覆盖去重） */
-function extractWebSourcesSurfaceId(frame: A2UIV1Message): string | null {
+/** 提取 web_sources 或 kb_citations 业务卡的 surfaceId（同 Turn 复用固定 surfaceId 原位覆盖去重） */
+function extractReplaceableSurfaceId(frame: A2UIV1Message): string | null {
   if (!('updateComponents' in frame)) return null;
-  const hasWebSources = frame.updateComponents.components.some((c) => c.component === 'web_sources');
-  return hasWebSources ? frame.updateComponents.surfaceId : null;
+  const replaceable = frame.updateComponents.components.some(
+    (c) => c.component === 'web_sources' || c.component === 'kb_citations',
+  );
+  return replaceable ? frame.updateComponents.surfaceId : null;
 }
 
 /** 回放 card/state_updated 事实事件，原地合并 media_generation 卡片的 mediaPatch（还原 executionId 与终态） */
@@ -346,12 +369,12 @@ function upsertSurfaceIntoMessages(
       }
     }
   }
-  const webSourcesSid = extractWebSourcesSurfaceId(card);
-  if (webSourcesSid) {
+  const replaceableSid = extractReplaceableSurfaceId(card);
+  if (replaceableSid) {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const surfaces = messages[i]!.a2uiSurfaces;
       if (!surfaces) continue;
-      const hitIdx = surfaces.findIndex((s) => extractWebSourcesSurfaceId(s) === webSourcesSid);
+      const hitIdx = surfaces.findIndex((s) => extractReplaceableSurfaceId(s) === replaceableSid);
       if (hitIdx >= 0) {
         const nextSurfaces = [...surfaces];
         nextSurfaces[hitIdx] = card;
@@ -360,7 +383,10 @@ function upsertSurfaceIntoMessages(
       }
     }
   }
-  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+  // 若事件带 turnId，则只挂载到同轮 assistant 消息；避免 A2UI 先到时误挂到上一轮
+  const lastAssistant = evt.turnId
+    ? [...messages].reverse().find((m) => m.role === 'assistant' && m.turnId === evt.turnId)
+    : [...messages].reverse().find((m) => m.role === 'assistant');
   if (lastAssistant) {
     const idx = messages.indexOf(lastAssistant);
     messages[idx] = { ...lastAssistant, a2uiSurfaces: [...(lastAssistant.a2uiSurfaces ?? []), card] };
@@ -368,6 +394,7 @@ function upsertSurfaceIntoMessages(
     messages.push({
       seq: evt.seq,
       role: 'assistant',
+      ...(evt.turnId ? { turnId: evt.turnId } : {}),
       content: '',
       a2uiSurfaces: [card],
       createdAt: new Date(evt.time).toISOString(),
@@ -387,6 +414,7 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
       result.push({
         seq: evt.seq,
         role: 'user',
+        ...(evt.turnId ? { turnId: evt.turnId } : {}),
         content: String(evt.data['text'] ?? ''),
         ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
         ...(selectedSkillCodes && selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
@@ -404,6 +432,7 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
       result.push({
         seq: evt.seq,
         role: 'assistant',
+        ...(evt.turnId ? { turnId: evt.turnId } : {}),
         content: String(evt.data['text'] ?? ''),
         ...(thinking ? { thinking } : {}),
         ...(usagePoints !== undefined ? { usagePoints } : {}),
@@ -415,6 +444,7 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
       result.push({
         seq: evt.seq,
         role: 'tool',
+        ...(evt.turnId ? { turnId: evt.turnId } : {}),
         content: String(evt.data['output'] ?? ''),
         toolCallId: String(evt.data['toolCallId'] ?? ''),
         toolName: String(evt.data['toolName'] ?? 'tool'),

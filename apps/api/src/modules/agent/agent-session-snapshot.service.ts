@@ -2,12 +2,16 @@ import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
   agentEventRepository,
   agentLedgerRepository,
+  agentRunRepository,
   agentThreadRepository,
   agentThreadStateRepository,
   agentTurnRepository,
   capabilityAuthRequestRepository,
   hitlApprovalRepository,
+  kbDocumentRepository,
+  kbRepository,
   modelAsyncJobRepository,
+  teamInviteRepository,
   tenantAgentMemoryRepository,
   toLingshuSessionEvent,
   withTenantTransaction,
@@ -27,7 +31,13 @@ import {
 } from '@lingshu/agent-runtime';
 import {
   AGENT_SSE_INVARIANTS,
+  extractInviteTokensFromSurface,
+  formatConvergedResolvedState,
+  HITL_CONVERGEABLE_CARD_COMPONENTS,
   inferModalityFromMime,
+  PLATFORM_TENANT_ID,
+  projectInviteSecretsForReader,
+  projectInviteSurface,
   type A2UIV1Message,
   type ActiveTurnViewDto,
   type AgentLedgerEntryId,
@@ -38,12 +48,17 @@ import {
   type FileId,
   type HitlApprovalId,
   type HitlEditDiff,
+  type KbCitationItem,
+  type KbCitationsCardProps,
+  type KbDocumentId,
+  type KbParentChunkId,
   type ProjectedMessageAttachment,
   type ProjectedSessionMessage,
   type QueuedTurnViewDto,
   type SessionHistoryPageDto,
   type SessionId,
   type SessionSnapshotPayload,
+  type TeamInviteId,
   type TenantAgentMemoryId,
   type TenantContext,
   type TurnInputSegment,
@@ -99,7 +114,7 @@ export function toQueuedTurnViewDto(turn: AgentTurnRow, editable: boolean): Queu
 }
 
 /** 回放态合并：按 DB 最新终态覆写 connector_auth / hitl_approval / temp_hire_confirm / manual_reconcile */
-function mergeReplayCardStates(input: {
+export function mergeReplayCardStates(input: {
   readonly ctx: TenantContext;
   readonly session: AgentSessionRow;
   readonly rawMessages: readonly ProjectedSessionMessage[];
@@ -152,13 +167,7 @@ function mergeReplayCardStates(input: {
             },
           };
         }
-        if (
-          comp.component === 'hitl_approval' ||
-          comp.component === 'temp_hire_confirm' ||
-          comp.component === 'kb_chunk_edit_confirm' ||
-          comp.component === 'system_op_confirm' ||
-          comp.component === 'business_profile_update'
-        ) {
+        if (HITL_CONVERGEABLE_CARD_COMPONENTS.has(comp.component)) {
           // system_op_confirm 的 RECEIPT 执行回执模式无审批单，保持原样直出
           if (comp.component === 'system_op_confirm' && comp.props.mode === 'RECEIPT') {
             return comp;
@@ -170,14 +179,8 @@ function mergeReplayCardStates(input: {
             approvalRow.status === 'PENDING' && approvalRow.expiresAt.getTime() <= nowMs
               ? 'EXPIRED'
               : approvalRow.status;
-          const decisionCheck =
-            comp.component === 'hitl_approval' ||
-            comp.component === 'system_op_confirm' ||
-            comp.component === 'business_profile_update'
-              ? evaluateCanDecideApproval(ctx, approvalRow, nowMs)
-              : null;
+          const decisionCheck = evaluateCanDecideApproval(ctx, approvalRow, nowMs);
           if (effectiveStatus === 'PENDING') {
-            if (!decisionCheck) return comp;
             return {
               ...comp,
               props: {
@@ -187,23 +190,20 @@ function mergeReplayCardStates(input: {
               },
             };
           }
+          const resolvedObj = {
+            status: effectiveStatus,
+            decidedByName: approvalRow.decidedBy ? (userNames.get(approvalRow.decidedBy) ?? '企业成员') : null,
+            decidedAt: approvalRow.decidedAt ? approvalRow.decidedAt.toISOString() : null,
+            decisionReason: approvalRow.decisionReason ?? null,
+            editDiff: (approvalRow.editDiff as HitlEditDiff | null) ?? null,
+          };
           return {
             ...comp,
             props: {
               ...comp.props,
-              ...(decisionCheck
-                ? {
-                    canDecide: false,
-                    ...(decisionCheck.reason ? { cannotDecideReason: decisionCheck.reason } : {}),
-                  }
-                : {}),
-              resolvedState: {
-                status: effectiveStatus,
-                decidedByName: approvalRow.decidedBy ? (userNames.get(approvalRow.decidedBy) ?? '企业成员') : null,
-                decidedAt: approvalRow.decidedAt ? approvalRow.decidedAt.toISOString() : null,
-                decisionReason: approvalRow.decisionReason ?? null,
-                editDiff: (approvalRow.editDiff as HitlEditDiff | null) ?? null,
-              },
+              canDecide: false,
+              ...(decisionCheck.reason ? { cannotDecideReason: decisionCheck.reason } : {}),
+              resolvedState: formatConvergedResolvedState(comp.component, resolvedObj),
             },
           };
         }
@@ -374,6 +374,294 @@ function enrichRealtimeA2uiSurface(
   return { ...card, updateComponents: { ...card.updateComponents, components: nextComps } };
 }
 
+/** 为实时 SSE plugin:lingshu/hitl-suspended 卡片按当前实时读者重算 canDecide/cannotDecideReason */
+function enrichRealtimeHitlCardForReader(
+  card: A2UIV1Message,
+  ctx: TenantContext,
+  approvalById: ReadonlyMap<string, HitlApprovalRow>,
+  nowMs: number,
+): A2UIV1Message {
+  if (!('updateComponents' in card)) return card;
+  let changed = false;
+  const nextComps = card.updateComponents.components.map((comp) => {
+    const approvalId = typeof comp.props['approvalId'] === 'string' ? comp.props['approvalId'] : '';
+    const row = approvalId ? approvalById.get(approvalId) : undefined;
+    if (!row) return comp;
+    changed = true;
+    const check = evaluateCanDecideApproval(ctx, row, nowMs);
+    return {
+      ...comp,
+      props: {
+        ...comp.props,
+        canDecide: check.canDecide,
+        ...(check.reason ? { cannotDecideReason: check.reason } : { cannotDecideReason: undefined }),
+      },
+    };
+  });
+  if (!changed) return card;
+  return { ...card, updateComponents: { ...card.updateComponents, components: nextComps } };
+}
+
+interface KbCitationSourceRef {
+  readonly documentId: KbDocumentId;
+  readonly chunkId?: KbParentChunkId;
+  readonly documentTitle?: string;
+}
+
+interface KbCitationAccessLookup {
+  readonly documents: ReadonlyMap<
+    string,
+    {
+      readonly id: string;
+      readonly kbId: string;
+      readonly status: string;
+      readonly expiresAt: Date | null;
+      readonly deletedAt: Date | null;
+      readonly storeId: string | null;
+      readonly kbStatus: string | null;
+      readonly kbDeletedAt: Date | null;
+    }
+  >;
+  readonly chunks: ReadonlyMap<
+    string,
+    {
+      readonly id: string;
+      readonly documentId: string;
+      readonly isEnabled: boolean;
+      readonly expiresAt: Date | null;
+      readonly deletedAt: Date | null;
+    }
+  >;
+}
+
+/** 从 kb_search 的 tool/result 文本或载荷中抽取 citationKey -> { documentId, chunkId } 映射（严禁暴露给前端卡片） */
+function collectKbCitationSourcesFromHits(
+  hits: unknown,
+  byKey: Map<string, KbCitationSourceRef>,
+  byTitle: Map<string, KbCitationSourceRef>,
+): void {
+  if (!Array.isArray(hits)) return;
+  for (const h of hits) {
+    if (!h || typeof h !== 'object') continue;
+    const rec = h as Record<string, unknown>;
+    const documentId = typeof rec['documentId'] === 'string' && rec['documentId'] ? (rec['documentId'] as KbDocumentId) : null;
+    if (!documentId) continue;
+    const chunkId = typeof rec['chunkId'] === 'string' && rec['chunkId'] ? (rec['chunkId'] as KbParentChunkId) : undefined;
+    const documentTitle = typeof rec['documentTitle'] === 'string' ? rec['documentTitle'].trim() : undefined;
+    const ref: KbCitationSourceRef = { documentId, ...(chunkId ? { chunkId } : {}), ...(documentTitle ? { documentTitle } : {}) };
+    if (typeof rec['citationKey'] === 'string' && rec['citationKey']) {
+      byKey.set(rec['citationKey'], ref);
+    }
+    if (documentTitle && !byTitle.has(documentTitle)) {
+      byTitle.set(documentTitle, ref);
+    }
+  }
+}
+
+function collectKbCitationSourcesFromToolContent(
+  content: string,
+  byKey: Map<string, KbCitationSourceRef>,
+  byTitle: Map<string, KbCitationSourceRef>,
+): void {
+  if (!content || !content.includes('"documentId"')) return;
+  try {
+    const parsed = JSON.parse(content) as Record<string, unknown>;
+    collectKbCitationSourcesFromHits(parsed['hits'], byKey, byTitle);
+  } catch {
+    // 非 JSON 工具输出直接忽略
+  }
+}
+
+function checkAssistantCitedItem(assistantText: string, item: KbCitationItem): boolean {
+  const text = assistantText.trim();
+  if (!text) return true;
+  const title = item.documentTitle.trim();
+  if (title.length >= 2 && text.includes(title)) return true;
+  const stem = title.replace(/\.(pdf|docx?|xlsx?|pptx?|md|txt|csv)$/i, '').trim();
+  if (stem.length >= 2 && text.includes(stem)) return true;
+  for (const seg of item.sectionPath ?? []) {
+    const s = seg.trim();
+    if (s.length >= 2 && text.includes(s)) return true;
+  }
+  const snippet = (item.snippet ?? '').replace(/\s+/g, '');
+  if (snippet.length >= 6) {
+    const probeLen = Math.min(8, snippet.length);
+    for (let i = 0; i + probeLen <= Math.min(snippet.length, 48); i += probeLen) {
+      if (text.replace(/\s+/g, '').includes(snippet.slice(i, i + probeLen))) return true;
+    }
+  }
+  return false;
+}
+
+/** 读路径按当前读者权限与文档/切片存活重投影 kb_citations，无权/删除/过期剥离原文并填原因，同时区分 HIT_UNUSED */
+function projectKbCitationsSurfaceForReader(
+  ctx: TenantContext,
+  card: A2UIV1Message,
+  byKey: ReadonlyMap<string, KbCitationSourceRef>,
+  byTitle: ReadonlyMap<string, KbCitationSourceRef>,
+  accessLookup: KbCitationAccessLookup | undefined,
+  nowMs: number,
+  assistantTextForTurn?: string,
+  turnCompleted?: boolean,
+): A2UIV1Message {
+  if (!('updateComponents' in card)) return card;
+  let changed = false;
+  const isStoreScopedRole = ctx.role === 'store_manager' || ctx.role === 'store_operator';
+  const nextComps = card.updateComponents.components.map((comp) => {
+    if (comp.component !== 'kb_citations') return comp;
+    const props = comp.props as unknown as KbCitationsCardProps;
+    const rawItems = Array.isArray(props.items) ? props.items : [];
+    let nextStatus = props.status;
+    if (
+      nextStatus === 'CITED' &&
+      rawItems.length > 0 &&
+      turnCompleted &&
+      assistantTextForTurn &&
+      assistantTextForTurn.trim().length > 0
+    ) {
+      const anyUsed = rawItems.some((item) => checkAssistantCitedItem(assistantTextForTurn, item));
+      if (!anyUsed) {
+        nextStatus = 'HIT_UNUSED';
+        changed = true;
+      }
+    }
+    const nextItems: KbCitationItem[] = rawItems.map((item) => {
+      const src = byKey.get(item.citationKey) ?? byTitle.get(item.documentTitle.trim());
+      if (!src || !accessLookup) {
+        // R2-P1-01：Fail-Closed，缺溯源映射或权限查询异常时绝不透出原文 snippet
+        if (!item.snippet) return item;
+        changed = true;
+        const { snippet: _omitted, ...rest } = item;
+        return {
+          ...rest,
+          excerptUnavailableReason: '暂无法核验该资料访问权限，请刷新后重试',
+        };
+      }
+      const doc = accessLookup.documents.get(src.documentId);
+      const chunk = src.chunkId ? accessLookup.chunks.get(src.chunkId) : undefined;
+      let unavailableReason: string | undefined;
+      if (!doc || doc.deletedAt !== null || doc.kbDeletedAt !== null || doc.status !== 'READY' || doc.kbStatus !== 'ACTIVE') {
+        unavailableReason = '该资料或片段已删除或不可用';
+      } else if (chunk && (chunk.deletedAt !== null || !chunk.isEnabled)) {
+        unavailableReason = '该资料或片段已删除或不可用';
+      } else if (
+        (doc.expiresAt && doc.expiresAt.getTime() <= nowMs) ||
+        (chunk?.expiresAt && chunk.expiresAt.getTime() <= nowMs)
+      ) {
+        unavailableReason = '该资料片段已过期';
+      } else if (doc.storeId !== null && isStoreScopedRole && ctx.storeId !== doc.storeId) {
+        unavailableReason = '当前账号无权查看该门店专属资料原文';
+      }
+      if (!unavailableReason) return item;
+      changed = true;
+      const { snippet: _omitted, ...rest } = item;
+      return {
+        ...rest,
+        excerptUnavailableReason: unavailableReason,
+      };
+    });
+    if (!changed) return comp;
+    return {
+      ...comp,
+      props: {
+        ...props,
+        status: nextStatus,
+        items: nextItems,
+      },
+    };
+  });
+  if (!changed) return card;
+  return { ...card, updateComponents: { ...card.updateComponents, components: nextComps } };
+}
+
+/** 合并同轮多次 kb_search 产出的 kb_citations 卡片，避免后一次空结果或报错覆盖前一次有效命中 */
+function mergeTwoKbCitationsSurfaces(prev: A2UIV1Message, next: A2UIV1Message): A2UIV1Message {
+  if (!('updateComponents' in prev) || !('updateComponents' in next)) return next;
+  const prevComp = prev.updateComponents.components.find((c) => c.component === 'kb_citations');
+  const nextComp = next.updateComponents.components.find((c) => c.component === 'kb_citations');
+  if (!prevComp || !nextComp) return next;
+  const p = prevComp.props as unknown as KbCitationsCardProps;
+  const n = nextComp.props as unknown as KbCitationsCardProps;
+  const prevItems = Array.isArray(p.items) ? p.items : [];
+  const nextItems = Array.isArray(n.items) ? n.items : [];
+  const deduped: KbCitationItem[] = [];
+  const seen = new Set<string>();
+  for (const item of [...prevItems, ...nextItems]) {
+    const sig = `${item.documentTitle}::${item.pageNo ?? ''}::${(item.sectionPath ?? []).join('/')}::${(item.snippet ?? item.excerptUnavailableReason ?? '').slice(0, 80)}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    deduped.push(item);
+    if (deduped.length >= 10) break;
+  }
+  const mergedQuery =
+    p.querySummary && n.querySummary && p.querySummary !== n.querySummary
+      ? `${p.querySummary}；${n.querySummary}`.slice(0, 120)
+      : (n.querySummary ?? p.querySummary);
+  let mergedStatus: KbCitationsCardProps['status'];
+  if (deduped.length > 0) {
+    mergedStatus = p.status === 'CITED' || n.status === 'CITED' ? 'CITED' : 'HIT_UNUSED';
+  } else if (p.status === 'SEARCH_ERROR' || n.status === 'SEARCH_ERROR') {
+    mergedStatus = 'SEARCH_ERROR';
+  } else if (p.status === 'ZERO_HIT' || n.status === 'ZERO_HIT') {
+    mergedStatus = 'ZERO_HIT';
+  } else {
+    mergedStatus = n.status;
+  }
+  const mergedProps: KbCitationsCardProps = {
+    status: mergedStatus,
+    ...(mergedQuery ? { querySummary: mergedQuery } : {}),
+    ...(deduped.length === 0 && (n.statusMessage ?? p.statusMessage)
+      ? { statusMessage: n.statusMessage ?? p.statusMessage }
+      : {}),
+    items: deduped,
+  };
+  return {
+    ...prev,
+    updateComponents: {
+      ...prev.updateComponents,
+      components: prev.updateComponents.components.map((c) =>
+        c.component === 'kb_citations' ? { ...c, props: mergedProps } : c,
+      ),
+    },
+  };
+}
+
+function isKbCitationsSurface(card: A2UIV1Message): boolean {
+  return (
+    'updateComponents' in card &&
+    card.updateComponents.components.some((c) => c.component === 'kb_citations')
+  );
+}
+
+/** 将同一 turnId 下多条消息里的 kb_citations 合并去重为单张卡片 */
+function mergeKbCitationsAcrossTurnMessages(
+  messages: readonly ProjectedSessionMessage[],
+): ProjectedSessionMessage[] {
+  const mergedByTurn = new Map<string, A2UIV1Message>();
+  const lastMsgIdxByTurn = new Map<string, number>();
+  for (let i = 0; i < messages.length; i += 1) {
+    const m = messages[i]!;
+    if (!m.turnId || !m.a2uiSurfaces?.length) continue;
+    for (const s of m.a2uiSurfaces) {
+      if (!isKbCitationsSurface(s)) continue;
+      const existing = mergedByTurn.get(m.turnId);
+      mergedByTurn.set(m.turnId, existing ? mergeTwoKbCitationsSurfaces(existing, s) : s);
+      lastMsgIdxByTurn.set(m.turnId, i);
+    }
+  }
+  if (mergedByTurn.size === 0) return [...messages];
+  return messages.map((m, idx) => {
+    if (!m.turnId || !m.a2uiSurfaces?.length || !mergedByTurn.has(m.turnId)) return m;
+    const isLast = lastMsgIdxByTurn.get(m.turnId) === idx;
+    const withoutKb = m.a2uiSurfaces.filter((s) => !isKbCitationsSurface(s));
+    const nextSurfaces = isLast ? [...withoutKb, mergedByTurn.get(m.turnId)!] : withoutKb;
+    return {
+      ...m,
+      a2uiSurfaces: nextSurfaces,
+    };
+  });
+}
+
 /** 将单条 PG agent_events 行映射为 0..N 条前端消费的事实轨 SSE 帧 */
 function mapDurableEventToSseFrames(
   row: AgentEventRow,
@@ -381,31 +669,77 @@ function mapDurableEventToSseFrames(
   ctx: TenantContext,
   session: AgentSessionRow,
   turnTriggeredByMap: ReadonlyMap<string, string>,
+  sessionTokens: readonly string[] = [],
+  tokenToInviteId?: ReadonlyMap<string, TeamInviteId>,
+  approvalById?: ReadonlyMap<string, HitlApprovalRow>,
+  terminalCreditsByTurnId?: ReadonlyMap<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>,
+  kbCitationCtx?: {
+    readonly byKey: ReadonlyMap<string, KbCitationSourceRef>;
+    readonly byTitle: ReadonlyMap<string, KbCitationSourceRef>;
+    readonly accessLookup?: KbCitationAccessLookup;
+    readonly nowMs: number;
+  },
 ): CommittedSseFrame[] {
   const seq = row.seq;
+  const frameTurnId = (row.turnId as AgentTurnId | null) ?? null;
   if (row.eventType === 'user/message' || row.eventType === 'assistant/message' || row.eventType === 'tool/result') {
     const projected = projectDisplayMessages([
       {
         type: row.eventType as LingshuSessionEvent['type'],
         seq,
         time: row.createdAt.getTime(),
+        ...(frameTurnId ? { turnId: frameTurnId } : {}),
         data: payload,
       },
     ]);
     const msg = projected[0];
-    return msg ? [{ seq, event: 'message.committed', data: msg }] : [];
+    if (!msg) return [];
+    const redacted = projectInviteSecretsForReader(ctx, msg, sessionTokens, tokenToInviteId);
+    const creditSummary = frameTurnId ? terminalCreditsByTurnId?.get(frameTurnId) : undefined;
+    return [
+      {
+        seq,
+        event: 'message.committed',
+        data: creditSummary
+          ? {
+              ...redacted,
+              turnConsumedCredits: creditSummary.consumedCredits,
+              turnCreditSettling: creditSummary.hasUnsettledRun,
+            }
+          : redacted,
+      },
+    ];
   }
   if (row.eventType === 'a2ui/surface') {
     const rawCard = (payload['message'] ?? payload['a2uiMessage'] ?? payload['a2uiCard']) as
       | A2UIV1Message
       | undefined;
     if (!rawCard) return [];
-    const enriched = enrichRealtimeA2uiSurface(rawCard, ctx, session, turnTriggeredByMap);
-    return [{ seq, event: 'a2ui.surface', data: enriched }];
+    let enriched = projectInviteSurface(
+      ctx,
+      enrichRealtimeA2uiSurface(rawCard, ctx, session, turnTriggeredByMap),
+      tokenToInviteId,
+    );
+    if (kbCitationCtx && isKbCitationsSurface(enriched)) {
+      enriched = projectKbCitationsSurfaceForReader(
+        ctx,
+        enriched,
+        kbCitationCtx.byKey,
+        kbCitationCtx.byTitle,
+        kbCitationCtx.accessLookup,
+        kbCitationCtx.nowMs,
+      );
+    }
+    return [{ seq, event: 'a2ui.surface', data: { message: enriched, turnId: frameTurnId } }];
   }
   if (row.eventType === 'plugin:lingshu/hitl-suspended' || row.eventType === 'plugin:lingshu/auth-suspended') {
-    const card = payload['a2uiCard'] as A2UIV1Message | undefined;
-    return card ? [{ seq, event: 'a2ui.surface', data: card }] : [];
+    const rawCard = payload['a2uiCard'] as A2UIV1Message | undefined;
+    if (!rawCard) return [];
+    const enriched =
+      row.eventType === 'plugin:lingshu/hitl-suspended' && approvalById
+        ? enrichRealtimeHitlCardForReader(rawCard, ctx, approvalById, Date.now())
+        : rawCard;
+    return [{ seq, event: 'a2ui.surface', data: { message: enriched, turnId: frameTurnId } }];
   }
   if (row.eventType === 'plugin:lingshu/compliance-annotate') {
     const annotations = Array.isArray(payload['annotations']) ? payload['annotations'] : [];
@@ -415,7 +749,16 @@ function mapDurableEventToSseFrames(
     return [{ seq, event: 'async_inbox.updated', data: payload }];
   }
   if (row.eventType === 'turn/state_changed') {
-    return [{ seq, event: 'turn.state', data: payload }];
+    const tid = typeof payload['turnId'] === 'string' ? payload['turnId'] : frameTurnId;
+    const creditSummary = tid ? terminalCreditsByTurnId?.get(tid) : undefined;
+    const enrichedPayload = creditSummary
+      ? {
+          ...payload,
+          consumedCredits: creditSummary.consumedCredits,
+          creditSettling: creditSummary.hasUnsettledRun,
+        }
+      : payload;
+    return [{ seq, event: 'turn.state', data: enrichedPayload }];
   }
   if (row.eventType === 'card/state_updated') {
     return [{ seq, event: 'card.state', data: payload }];
@@ -508,22 +851,41 @@ export function createAgentSessionSnapshotService(deps: {
           })
         : rawMessages;
 
+    const kbCitationByKey = new Map<string, KbCitationSourceRef>();
+    const kbCitationByTitle = new Map<string, KbCitationSourceRef>();
+    const kbCitationDocIds = new Set<KbDocumentId>();
+    const kbCitationChunkIds = new Set<KbParentChunkId>();
+    for (const m of enrichedRawMessages) {
+      if (m.role === 'tool' && m.toolName === 'kb_search') {
+        collectKbCitationSourcesFromToolContent(m.content, kbCitationByKey, kbCitationByTitle);
+      }
+    }
+    for (const ref of [...kbCitationByKey.values(), ...kbCitationByTitle.values()]) {
+      kbCitationDocIds.add(ref.documentId);
+      if (ref.chunkId) kbCitationChunkIds.add(ref.chunkId);
+    }
+
     const {
       authRequests,
       sessionApprovals,
       reconcileEntries,
       turnsForCards,
+      turnCreditSummaryByTurnId,
+      kbCitationAccess,
+      mountedPlatformKbIds,
       personalMemoryDeletedAtMap,
       mediaLedgerById,
       mediaJobByBizRef,
+      tenantInvites,
     } = await withTenantTransaction(
       deps.db,
       ctx.tenantId,
       async (tx) => {
-        const [auths, approvals, reconciles] = await Promise.all([
+        const [auths, approvals, reconciles, invites] = await Promise.all([
           capabilityAuthRequestRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
           hitlApprovalRepository.listBySession(tx, ctx.tenantId, sessionId).catch(() => []),
           agentLedgerRepository.listReconcileEntriesBySession(tx, ctx.tenantId, sessionId).catch(() => []),
+          teamInviteRepository.listInvitesByTenant(tx, ctx.tenantId).catch(() => []),
         ]);
         const turnIds = new Set<AgentTurnId>();
         const referencedApprovalIds = new Set<HitlApprovalId>();
@@ -531,6 +893,7 @@ export function createAgentSessionSnapshotService(deps: {
         const mediaExecutionIds = new Set<AgentLedgerEntryId>();
         for (const r of reconciles) turnIds.add(r.turnId as AgentTurnId);
         for (const m of rawMessages) {
+          if (m.turnId) turnIds.add(m.turnId);
           for (const s of m.a2uiSurfaces ?? []) {
             if (!('updateComponents' in s)) continue;
             for (const c of s.updateComponents.components) {
@@ -549,11 +912,8 @@ export function createAgentSessionSnapshotService(deps: {
                 }
               }
               if (
-                (c.component === 'hitl_approval' ||
-                  c.component === 'temp_hire_confirm' ||
-                  c.component === 'kb_chunk_edit_confirm' ||
-                  c.component === 'system_op_confirm' ||
-                  c.component === 'business_profile_update') &&
+                HITL_CONVERGEABLE_CARD_COMPONENTS.has(c.component) &&
+                !(c.component === 'system_op_confirm' && c.props.mode === 'RECEIPT') &&
                 typeof c.props.approvalId === 'string' &&
                 c.props.approvalId.startsWith('hitl_')
               ) {
@@ -565,23 +925,37 @@ export function createAgentSessionSnapshotService(deps: {
         // F-04：扫描窗口消息中跨会话引用的审批卡（如总管家 sys_approval_list 渲染的他会话待审批单），批量水合最新终态
         const existingApprovalIds = new Set(approvals.map((a) => a.id));
         const extraApprovalIds = [...referencedApprovalIds].filter((id) => !existingApprovalIds.has(id));
-        const [turns, crossSessionApprovals, personalMemories, mediaLedgers, mediaJobs] = await Promise.all([
-          agentTurnRepository.findByIds(tx, ctx.tenantId, [...turnIds]),
-          extraApprovalIds.length > 0
-            ? hitlApprovalRepository.findByIds(tx, ctx.tenantId, extraApprovalIds).catch(() => [])
-            : Promise.resolve([]),
-          referencedMemoryIds.size > 0
-            ? tenantAgentMemoryRepository.listByIdsIncludeDeleted(tx, ctx.tenantId, [...referencedMemoryIds]).catch(() => [])
-            : Promise.resolve([]),
-          mediaExecutionIds.size > 0
-            ? agentLedgerRepository.findByIds(tx, ctx.tenantId, [...mediaExecutionIds]).catch(() => [])
-            : Promise.resolve([]),
-          mediaExecutionIds.size > 0
-            ? modelAsyncJobRepository
-                .findByBizRefs(tx, ctx.tenantId, AGENT_HANDS_BIZ_TYPE, [...mediaExecutionIds])
-                .catch(() => [])
-            : Promise.resolve([]),
-        ]);
+        const [turns, turnCreditsSummaryMap, kbAccess, mountedPlatformKbIds, crossSessionApprovals, personalMemories, mediaLedgers, mediaJobs] =
+          await Promise.all([
+            agentTurnRepository.findByIds(tx, ctx.tenantId, [...turnIds]),
+            turnIds.size > 0
+              ? agentRunRepository
+                  .summarizeCreditsByTurnIds(tx, ctx.tenantId, [...turnIds])
+                  .catch(() => new Map<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>())
+              : Promise.resolve(new Map<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>()),
+            kbCitationDocIds.size > 0
+              ? kbDocumentRepository
+                  .findCitationAccessStates(tx, ctx.tenantId, [...kbCitationDocIds], [...kbCitationChunkIds])
+                  .catch(() => undefined)
+              : Promise.resolve(undefined),
+            kbCitationDocIds.size > 0
+              ? kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId).catch(() => [])
+              : Promise.resolve([]),
+            extraApprovalIds.length > 0
+              ? hitlApprovalRepository.findByIds(tx, ctx.tenantId, extraApprovalIds).catch(() => [])
+              : Promise.resolve([]),
+            referencedMemoryIds.size > 0
+              ? tenantAgentMemoryRepository.listByIdsIncludeDeleted(tx, ctx.tenantId, [...referencedMemoryIds]).catch(() => [])
+              : Promise.resolve([]),
+            mediaExecutionIds.size > 0
+              ? agentLedgerRepository.findByIds(tx, ctx.tenantId, [...mediaExecutionIds]).catch(() => [])
+              : Promise.resolve([]),
+            mediaExecutionIds.size > 0
+              ? modelAsyncJobRepository
+                  .findByBizRefs(tx, ctx.tenantId, AGENT_HANDS_BIZ_TYPE, [...mediaExecutionIds])
+                  .catch(() => [])
+              : Promise.resolve([]),
+          ]);
         const deletedMap = new Map<string, string>();
         for (const pm of personalMemories) {
           if (pm.deletedAt) deletedMap.set(pm.id, pm.deletedAt.toISOString());
@@ -598,12 +972,41 @@ export function createAgentSessionSnapshotService(deps: {
           sessionApprovals: mergedApprovals,
           reconcileEntries: reconciles,
           turnsForCards: turns,
+          turnCreditSummaryByTurnId: turnCreditsSummaryMap,
+          kbCitationAccess: kbAccess,
+          mountedPlatformKbIds,
           personalMemoryDeletedAtMap: deletedMap,
           mediaLedgerById: ledgerMap,
           mediaJobByBizRef: jobMap,
+          tenantInvites: invites,
         };
       },
     );
+
+    // R2-P1-02：对租户表未命中的 docId，若租户挂载了平台共享知识库，则按 PLATFORM_TENANT_ID 核验挂载文档与切片存活状态
+    let resolvedKbCitationAccess: KbCitationAccessLookup | undefined = kbCitationAccess;
+    if (kbCitationAccess && mountedPlatformKbIds.length > 0 && kbCitationDocIds.size > 0) {
+      const missingDocIds = [...kbCitationDocIds].filter((id) => !kbCitationAccess.documents.has(id));
+      if (missingDocIds.length > 0) {
+        const mountedSet = new Set<string>(mountedPlatformKbIds);
+        const platformAccess = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (ptx) =>
+          kbDocumentRepository.findCitationAccessStates(ptx, PLATFORM_TENANT_ID, missingDocIds, [...kbCitationChunkIds]),
+        ).catch(() => undefined);
+        if (platformAccess) {
+          const mergedDocs = new Map(kbCitationAccess.documents);
+          for (const [docId, docState] of platformAccess.documents.entries()) {
+            if (mountedSet.has(docState.kbId)) {
+              mergedDocs.set(docId, { ...docState, storeId: null });
+            }
+          }
+          const mergedChunks = new Map(kbCitationAccess.chunks);
+          for (const [chunkId, chunkState] of platformAccess.chunks.entries()) {
+            mergedChunks.set(chunkId, chunkState);
+          }
+          resolvedKbCitationAccess = { documents: mergedDocs, chunks: mergedChunks };
+        }
+      }
+    }
 
     const reconcileActorIds = reconcileEntries
       .map((r) => (r.resultJson as Record<string, unknown> | null)?.['reconcileDecidedBy'])
@@ -619,7 +1022,7 @@ export function createAgentSessionSnapshotService(deps: {
 
     const authStatusMap = new Map(authRequests.map((r) => [r.id, r.status]));
     const turnTriggeredByMap = new Map(turnsForCards.map((t) => [t.id, t.triggeredBy]));
-    const messages = mergeReplayCardStates({
+    const mergedMessages = mergeReplayCardStates({
       ctx,
       session,
       rawMessages: enrichedRawMessages,
@@ -632,7 +1035,58 @@ export function createAgentSessionSnapshotService(deps: {
       mediaLedgerById,
       mediaJobByBizRef,
     });
+    // 读者出口统一脱敏：复用主事务拉取的租户邀请 token 映射与历史 WAL 回执 token，在 mergeReplayCardStates 之后投影
+    const tokenToInviteId = new Map<string, TeamInviteId>();
+    const tokenSet = new Set<string>();
+    for (const { invite } of tenantInvites) {
+      if (invite.token) {
+        tokenToInviteId.set(invite.token, invite.id as TeamInviteId);
+        tokenSet.add(invite.token);
+      }
+    }
+    for (const msg of mergedMessages) {
+      for (const surface of msg.a2uiSurfaces ?? []) {
+        for (const t of extractInviteTokensFromSurface(surface)) tokenSet.add(t);
+      }
+    }
+    const sessionTokens = [...tokenSet];
+    const turnStatusById = new Map(turnsForCards.map((t) => [t.id, t.status]));
     const nowMs = Date.now();
+    // 聚合每轮助手回复正文，供 kb_citations 判定 HIT_UNUSED（仅对已完结轮次判断）
+    const assistantTextByTurnId = new Map<string, string>();
+    for (const m of mergedMessages) {
+      if (m.role === 'assistant' && m.turnId && m.content.trim()) {
+        const prevText = assistantTextByTurnId.get(m.turnId) ?? '';
+        assistantTextByTurnId.set(m.turnId, prevText ? `${prevText}\n${m.content}` : m.content);
+      }
+    }
+    const mergedKbMessages = mergeKbCitationsAcrossTurnMessages(mergedMessages);
+    const messages = mergedKbMessages.map((msg) => {
+      const redacted = projectInviteSecretsForReader(ctx, msg, sessionTokens, tokenToInviteId);
+      const turnStatus = redacted.turnId ? turnStatusById.get(redacted.turnId) : undefined;
+      const creditSummary = redacted.turnId ? turnCreditSummaryByTurnId.get(redacted.turnId) : undefined;
+      const projectedSurfaces = redacted.a2uiSurfaces?.map((s) =>
+        isKbCitationsSurface(s)
+          ? projectKbCitationsSurfaceForReader(
+              ctx,
+              s,
+              kbCitationByKey,
+              kbCitationByTitle,
+              resolvedKbCitationAccess,
+              nowMs,
+              redacted.turnId ? assistantTextByTurnId.get(redacted.turnId) : undefined,
+              turnStatus === 'COMPLETED',
+            )
+          : s,
+      );
+      return {
+        ...redacted,
+        ...(projectedSurfaces ? { a2uiSurfaces: projectedSurfaces } : {}),
+        ...(turnStatus ? { turnStatus } : {}),
+        ...(creditSummary !== undefined ? { turnConsumedCredits: creditSummary.consumedCredits } : {}),
+        ...(creditSummary?.hasUnsettledRun ? { turnCreditSettling: true } : {}),
+      };
+    });
     const hasPendingApproval = sessionApprovals.some(
       (a) => a.status === 'PENDING' && a.expiresAt.getTime() > nowMs,
     );
@@ -766,22 +1220,195 @@ export function createAgentSessionSnapshotService(deps: {
 
       const resolved = await resolveSpilledRows(ctx.tenantId, pageRows);
       const reconcileTurnIds = new Set<AgentTurnId>();
+      const suspendedApprovalIds = new Set<HitlApprovalId>();
+      const terminalTurnIds = new Set<AgentTurnId>();
+      const batchKbByKey = new Map<string, KbCitationSourceRef>();
+      const batchKbByTitle = new Map<string, KbCitationSourceRef>();
+      const batchKbDocIds = new Set<KbDocumentId>();
+      const batchKbChunkIds = new Set<KbParentChunkId>();
+      let needsInviteProjection = false;
+      let batchHasKbCitationsSurface = false;
       for (const { row, payload } of resolved) {
-        if (row.eventType === 'a2ui/surface' && typeof payload['turnId'] === 'string') {
-          reconcileTurnIds.add(payload['turnId'] as AgentTurnId);
+        if (
+          row.eventType === 'user/message' ||
+          row.eventType === 'assistant/message' ||
+          row.eventType === 'tool/result' ||
+          row.eventType === 'a2ui/surface'
+        ) {
+          needsInviteProjection = true;
+        }
+        if (row.eventType === 'tool/result' && payload['toolName'] === 'kb_search') {
+          const dataObj = payload['data'] as Record<string, unknown> | undefined;
+          if (dataObj && typeof dataObj === 'object') {
+            collectKbCitationSourcesFromHits(dataObj['hits'], batchKbByKey, batchKbByTitle);
+          } else if (typeof payload['output'] === 'string') {
+            collectKbCitationSourcesFromToolContent(payload['output'], batchKbByKey, batchKbByTitle);
+          } else if (typeof payload['content'] === 'string') {
+            collectKbCitationSourcesFromToolContent(payload['content'], batchKbByKey, batchKbByTitle);
+          }
+        }
+        if (row.eventType === 'a2ui/surface') {
+          if (typeof payload['turnId'] === 'string') {
+            reconcileTurnIds.add(payload['turnId'] as AgentTurnId);
+          }
+          const rawCard = (payload['message'] ?? payload['a2uiMessage'] ?? payload['a2uiCard']) as A2UIV1Message | undefined;
+          if (rawCard && isKbCitationsSurface(rawCard)) {
+            batchHasKbCitationsSurface = true;
+          }
+        }
+        if (row.eventType === 'plugin:lingshu/hitl-suspended' && typeof payload['approvalId'] === 'string') {
+          suspendedApprovalIds.add(payload['approvalId'] as HitlApprovalId);
+        }
+        if (
+          row.eventType === 'turn/state_changed' &&
+          (payload['status'] === 'COMPLETED' || payload['status'] === 'CANCELLED' || payload['status'] === 'FAILED')
+        ) {
+          const tid = (typeof payload['turnId'] === 'string' ? payload['turnId'] : row.turnId) as AgentTurnId | null;
+          if (tid) terminalTurnIds.add(tid);
         }
       }
-      const turnTriggeredByMap = new Map<string, string>();
-      if (reconcileTurnIds.size > 0) {
-        const turns = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          agentTurnRepository.findByIds(tx, ctx.tenantId, [...reconcileTurnIds]),
-        );
-        for (const t of turns) turnTriggeredByMap.set(t.id, t.triggeredBy);
+      for (const ref of [...batchKbByKey.values(), ...batchKbByTitle.values()]) {
+        batchKbDocIds.add(ref.documentId);
+        if (ref.chunkId) batchKbChunkIds.add(ref.chunkId);
+      }
+      const needsLookupTx =
+        reconcileTurnIds.size > 0 ||
+        needsInviteProjection ||
+        suspendedApprovalIds.size > 0 ||
+        terminalTurnIds.size > 0 ||
+        batchKbDocIds.size > 0 ||
+        batchHasKbCitationsSurface;
+      const {
+        turnTriggeredByMap,
+        tokenToInviteId,
+        sessionTokens,
+        approvalById,
+        terminalCreditsByTurnId,
+        batchKbAccess,
+        batchMountedPlatformKbIds,
+      } = needsLookupTx
+        ? await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+            // R2-P1-01：若 SSE 分页将 tool/result 与 kb_citations a2ui/surface 截断在不同批次，补扫近期窗口取回溯源映射
+            if (batchHasKbCitationsSurface && batchKbByKey.size === 0) {
+              const recent = await agentEventRepository
+                .listRecentWindowBySession(tx, ctx.tenantId, sessionId, { messageLimit: 20 })
+                .catch(() => ({ events: [] }));
+              for (const ev of recent.events) {
+                if (ev.eventType !== 'tool/result') continue;
+                const p = (ev.payloadJson ?? {}) as Record<string, unknown>;
+                if (p['toolName'] !== 'kb_search') continue;
+                if (typeof p['output'] === 'string') {
+                  collectKbCitationSourcesFromToolContent(p['output'], batchKbByKey, batchKbByTitle);
+                } else if (typeof p['content'] === 'string') {
+                  collectKbCitationSourcesFromToolContent(p['content'], batchKbByKey, batchKbByTitle);
+                }
+              }
+              for (const ref of [...batchKbByKey.values(), ...batchKbByTitle.values()]) {
+                batchKbDocIds.add(ref.documentId);
+                if (ref.chunkId) batchKbChunkIds.add(ref.chunkId);
+              }
+            }
+            const [turns, invites, approvals, terminalCredits, kbAccess, mountedPlatformIds] = await Promise.all([
+              reconcileTurnIds.size > 0
+                ? agentTurnRepository.findByIds(tx, ctx.tenantId, [...reconcileTurnIds])
+                : Promise.resolve([]),
+              needsInviteProjection
+                ? teamInviteRepository.listInvitesByTenant(tx, ctx.tenantId).catch(() => [])
+                : Promise.resolve([]),
+              suspendedApprovalIds.size > 0
+                ? hitlApprovalRepository.findByIds(tx, ctx.tenantId, [...suspendedApprovalIds]).catch(() => [])
+                : Promise.resolve([]),
+              terminalTurnIds.size > 0
+                ? agentRunRepository
+                    .summarizeCreditsByTurnIds(tx, ctx.tenantId, [...terminalTurnIds])
+                    .catch(() => new Map<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>())
+                : Promise.resolve(new Map<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>()),
+              batchKbDocIds.size > 0
+                ? kbDocumentRepository
+                    .findCitationAccessStates(tx, ctx.tenantId, [...batchKbDocIds], [...batchKbChunkIds])
+                    .catch(() => undefined)
+                : Promise.resolve(undefined),
+              batchKbDocIds.size > 0
+                ? kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId).catch(() => [])
+                : Promise.resolve([]),
+            ]);
+            const tMap = new Map<string, string>();
+            for (const t of turns) tMap.set(t.id, t.triggeredBy);
+            const tokMap = new Map<string, TeamInviteId>();
+            const tokSet = new Set<string>();
+            for (const { invite } of invites) {
+              if (invite.token) {
+                tokMap.set(invite.token, invite.id as TeamInviteId);
+                tokSet.add(invite.token);
+              }
+            }
+            const appMap = new Map<string, HitlApprovalRow>(approvals.map((a) => [a.id, a]));
+            return {
+              turnTriggeredByMap: tMap,
+              tokenToInviteId: tokMap,
+              sessionTokens: [...tokSet],
+              approvalById: appMap,
+              terminalCreditsByTurnId: terminalCredits,
+              batchKbAccess: kbAccess,
+              batchMountedPlatformKbIds: mountedPlatformIds,
+            };
+          })
+        : {
+            turnTriggeredByMap: new Map<string, string>(),
+            tokenToInviteId: new Map<string, TeamInviteId>(),
+            sessionTokens: [] as string[],
+            approvalById: new Map<string, HitlApprovalRow>(),
+            terminalCreditsByTurnId: new Map<string, { readonly consumedCredits: number; readonly hasUnsettledRun: boolean }>(),
+            batchKbAccess: undefined,
+            batchMountedPlatformKbIds: [] as string[],
+          };
+
+      let resolvedBatchKbAccess: KbCitationAccessLookup | undefined = batchKbAccess;
+      if (batchKbAccess && batchMountedPlatformKbIds.length > 0 && batchKbDocIds.size > 0) {
+        const missingDocIds = [...batchKbDocIds].filter((id) => !batchKbAccess.documents.has(id));
+        if (missingDocIds.length > 0) {
+          const mountedSet = new Set<string>(batchMountedPlatformKbIds);
+          const platformAccess = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (ptx) =>
+            kbDocumentRepository.findCitationAccessStates(ptx, PLATFORM_TENANT_ID, missingDocIds, [...batchKbChunkIds]),
+          ).catch(() => undefined);
+          if (platformAccess) {
+            const mergedDocs = new Map(batchKbAccess.documents);
+            for (const [docId, docState] of platformAccess.documents.entries()) {
+              if (mountedSet.has(docState.kbId)) {
+                mergedDocs.set(docId, { ...docState, storeId: null });
+              }
+            }
+            const mergedChunks = new Map(batchKbAccess.chunks);
+            for (const [chunkId, chunkState] of platformAccess.chunks.entries()) {
+              mergedChunks.set(chunkId, chunkState);
+            }
+            resolvedBatchKbAccess = { documents: mergedDocs, chunks: mergedChunks };
+          }
+        }
       }
 
+      const kbCitationCtx = {
+        byKey: batchKbByKey,
+        byTitle: batchKbByTitle,
+        accessLookup: resolvedBatchKbAccess,
+        nowMs: Date.now(),
+      };
       const frames: CommittedSseFrame[] = [];
       for (const { row, payload } of resolved) {
-        frames.push(...mapDurableEventToSseFrames(row, payload, ctx, session, turnTriggeredByMap));
+        frames.push(
+          ...mapDurableEventToSseFrames(
+            row,
+            payload,
+            ctx,
+            session,
+            turnTriggeredByMap,
+            sessionTokens,
+            tokenToInviteId,
+            approvalById,
+            terminalCreditsByTurnId,
+            kbCitationCtx,
+          ),
+        );
       }
       const nextCursor = pageRows[pageRows.length - 1]!.seq;
       return { frames, nextCursor, hasMore };

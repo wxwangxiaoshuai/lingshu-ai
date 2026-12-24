@@ -56,7 +56,13 @@ export async function resolveAgentDisplayNames(
     uniqueStores.length > 0 ? storeRepository.findByIds(tx, tenantId, uniqueStores as StoreId[]) : [],
   ]);
 
-  const users = new Map(userRows.map((u) => [u.id, u.displayName || u.mobile]));
+  const users = new Map(
+    userRows.map((u) => [
+      u.id,
+      u.displayName?.trim() ||
+        (u.mobile.length >= 7 ? `${u.mobile.slice(0, 3)}****${u.mobile.slice(-4)}` : '企业成员'),
+    ]),
+  );
   const stores = new Map(storeRows.map((s) => [s.id, s.name]));
   const agents = new Map<string, string>();
   const missingAgentCodes: string[] = [];

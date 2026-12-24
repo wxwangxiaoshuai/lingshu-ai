@@ -4,7 +4,7 @@ import {
   type BusinessProfileUpdateCardProps,
   type HitlApprovalResolvedState,
 } from '@lingshu/shared';
-import { ArrowRight, CheckCircle2, Pencil } from 'lucide-react';
+import { ArrowRight, Pencil } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
@@ -75,14 +75,12 @@ export function BusinessProfileUpdateCard({
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={approved ? 'success' : 'neutral'}
         convergedSummary={
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
-            <span>
-              {approved
-                ? `已更新 ${selectedCount || items.length} 项经营画像 · 全部数字员工已同步`
-                : `更新经营画像 · ${HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已取消'}`}
-            </span>
+          <span>
+            {approved
+              ? `已更新 ${selectedCount || items.length} 项经营画像 · 全部数字员工已同步`
+              : `更新经营画像 · ${HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已取消'}`}
           </span>
         }
       />

@@ -1,4 +1,10 @@
-import { SYSTEM_ROUTING_PROFILE_KEYS, type FileId, type Logger, type TenantContext } from '@lingshu/shared';
+import {
+  redactInviteSecretsInText,
+  SYSTEM_ROUTING_PROFILE_KEYS,
+  type FileId,
+  type Logger,
+  type TenantContext,
+} from '@lingshu/shared';
 import type { SequencedChatMessage } from './session-format.js';
 import type { CoreChatMessage, LlmStreamPort, LlmUsageStats, SpillStoragePort } from './types.js';
 
@@ -131,16 +137,18 @@ export async function compactHistoryIfNeeded(deps: {
   const startSeq = Math.min(...olderItems.map((item) => item.seq));
   const coveredUntilSeq = Math.max(...olderItems.map((item) => item.seq));
 
-  const olderTranscript = olderItems
-    .map((item) => {
-      if (typeof item.message.content === 'string') {
-        return `${item.message.role}: ${item.message.content}`;
-      }
-      const parts = item.message.content.map((p) => (p.type === 'text' ? p.text : '[附件]'));
-      return `${item.message.role}: ${parts.join(' ').trim() || '[多模态消息]'}`;
-    })
-    .join('\n')
-    .slice(0, 12_000);
+  const olderTranscript = redactInviteSecretsInText(
+    olderItems
+      .map((item) => {
+        if (typeof item.message.content === 'string') {
+          return `${item.message.role}: ${item.message.content}`;
+        }
+        const parts = item.message.content.map((p) => (p.type === 'text' ? p.text : '[附件]'));
+        return `${item.message.role}: ${parts.join(' ').trim() || '[多模态消息]'}`;
+      })
+      .join('\n')
+      .slice(0, 12_000),
+  );
 
   let summaryText = `早期 ${olderItems.length} 条历史对话摘要：${olderTranscript.slice(0, 600)}`;
   let usage: LlmUsageStats | undefined;

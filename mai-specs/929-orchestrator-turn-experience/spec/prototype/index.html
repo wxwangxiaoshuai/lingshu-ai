@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>929 · 总管家一轮任务原型</title>
+<link rel="stylesheet" href="../../../_ui/base.css">
+<style>
+  body { padding-bottom: 64px; }
+  main { max-width: 880px; margin: 0 auto; padding: 24px 20px; display: grid; gap: 16px; }
+  .proto-note { font-size: 12px; color: var(--subtle); margin: 6px 0 0; }
+  .chat { padding: 24px; display: grid; gap: 16px; }
+  .user { display: flex; justify-content: flex-end; }
+  .bubble { max-width: 68%; background: var(--brand-subtle); color: var(--brand-action); border-radius: 16px 16px 4px 16px; padding: 10px 14px; }
+  .turn { display: grid; gap: 10px; }
+  .who { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--brand-subtle); color: var(--brand-action); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+  .progress { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+  .card { border: 1px solid var(--outline); border-radius: var(--r-lg); padding: 16px; display: grid; gap: 10px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cite, .web { font-size: 13px; }
+  .foot { display: flex; gap: 14px; font-size: 12px; color: var(--subtle); }
+  .composer { border-top: 1px solid var(--hairline); padding-top: 12px; display: grid; gap: 8px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--control-outline); background: var(--surface); font: inherit; font-size: 12px; }
+  .chip[aria-pressed="true"] { background: var(--brand-subtle); border-color: var(--brand); color: var(--brand-action); }
+  .ctrl { display: flex; gap: 8px; }
+  details { font-size: 13px; color: var(--muted); }
+  .answer { max-width: 720px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 class="h1">929 · 总管家一轮任务</h1>
+    <p class="proto-note">静态演示，未接真实接口。底部切换本轮状态。文案与 PRD 文案表一致。</p>
+  </header>
+  <section class="canvas-card chat" aria-live="polite">
+    <div class="user"><div class="bubble">给二店生成运营邀请，有效期 1 天</div></div>
+    <article class="turn">
+      <div class="who"><span class="mark" aria-hidden="true">管</span><span>经营总管家</span></div>
+      <div id="progress" class="progress"><span class="dot" aria-hidden="true"></span><span id="progressText">正在核对二店邀请</span></div>
+      <details id="detail">
+        <summary>查看处理过程</summary>
+        <p>已确认目标门店为二店，角色为运营，有效期 1 天。</p>
+      </details>
+      <div id="approval" class="card">
+        <strong>生成团队邀请链接</strong>
+        <div class="row"><span class="muted">目标门店</span><span>二店</span></div>
+        <div class="row"><span class="muted">预设角色</span><span>运营</span></div>
+        <div class="row"><span class="muted">有效期</span><span>1 天</span></div>
+        <div class="actions">
+          <button class="btn" type="button">驳回</button>
+          <button class="btn primary" type="button">批准并生成</button>
+        </div>
+      </div>
+      <div id="receipt" class="card" hidden>
+        <strong>邀请链接已生成</strong>
+        <div class="row"><span class="muted">门店</span><span>二店</span></div>
+        <div class="row"><span class="muted">角色</span><span>运营</span></div>
+        <div class="row"><span class="muted">到期时间</span><span class="mono">2026-12-24 22:10</span></div>
+        <div class="actions" id="copyWrap">
+          <button class="btn primary" type="button" id="copyBtn">复制邀请链接</button>
+        </div>
+        <p id="masked" class="muted" hidden>邀请链接仅对有权限的操作人可见</p>
+      </div>
+      <div id="cites" hidden>
+        <p class="cite">引用：门店手册 · 邀请成员</p>
+        <p class="web muted">联网来源：本地生活运营说明</p>
+      </div>
+      <p id="answer" class="answer" hidden>已为二店生成运营邀请，有效期 1 天。</p>
+      <div class="foot">
+        <span id="usage">结算中</span>
+        <button class="btn ghost" type="button" id="copyAnswer" hidden>复制</button>
+      </div>
+    </article>
+    <div class="ctrl" id="runCtrl">
+      <button class="btn" type="button">暂停</button>
+      <button class="btn" type="button">停止</button>
+    </div>
+    <div class="composer">
+      <div class="chips">
+        <button class="chip" type="button" aria-pressed="true">深度思考</button>
+        <button class="chip" type="button" aria-pressed="true">已开启联网</button>
+        <button class="chip" type="button" aria-pressed="false">下一条执行</button>
+        <button class="chip" type="button" aria-pressed="true">补充当前任务</button>
+      </div>
+      <label class="label" for="draft">继续说明</label>
+      <textarea id="draft" class="input" placeholder="补充当前任务，恢复后生效"></textarea>
+    </div>
+  </section>
+</main>
+<div class="proto-bar" role="toolbar" aria-label="原型状态切换">
+  <span>状态</span>
+  <button type="button" data-state="running" aria-pressed="true">执行中</button>
+  <button type="button" data-state="approval" aria-pressed="false">待审批</button>
+  <button type="button" data-state="receipt" aria-pressed="false">邀请回执</button>
+  <button type="button" data-state="shared" aria-pressed="false">共享脱敏</button>
+  <button type="button" data-state="cite" aria-pressed="false">知识引用</button>
+  <button type="button" data-state="credit" aria-pressed="false">余额不足</button>
+  <button type="button" data-state="paused" aria-pressed="false">已暂停</button>
+  <button type="button" data-state="stopped" aria-pressed="false">停止待核算</button>
+  <span class="sep">静态演示，未接真实接口</span>
+</div>
+<script>
+  const states = {
+    running: { progress: '正在核对二店邀请', approval: false, receipt: false, masked: false, cites: false, answer: false, usage: '结算中', run: true, copy: false },
+    approval: { progress: '等待确认邀请', approval: true, receipt: false, masked: false, cites: false, answer: false, usage: '结算中', run: false, copy: false },
+    receipt: { progress: '邀请已生成', approval: false, receipt: true, masked: false, cites: false, answer: true, usage: '本轮消耗 6', run: false, copy: true },
+    shared: { progress: '邀请已生成', approval: false, receipt: true, masked: true, cites: false, answer: true, usage: '本轮消耗 6', run: false, copy: true },
+    cite: { progress: '已完成资料核对', approval: false, receipt: false, masked: false, cites: true, answer: true, usage: '本轮消耗 4', run: false, copy: true },
+    credit: { progress: '可用积分不足', approval: false, receipt: false, masked: false, cites: false, answer: false, usage: '可用积分不足', run: false, copy: false },
+    paused: { progress: '已暂停，补充将在恢复后生效', approval: false, receipt: false, masked: false, cites: false, answer: false, usage: '结算中', run: true, copy: false },
+    stopped: { progress: '已停止，费用待核算', approval: false, receipt: false, masked: false, cites: false, answer: false, usage: '已停止，费用待核算', run: false, copy: false }
+  };
+  const $ = (id) => document.getElementById(id);
+  function apply(name) {
+    const s = states[name];
+    $('progressText').textContent = s.progress;
+    $('approval').hidden = !s.approval;
+    $('receipt').hidden = !s.receipt;
+    $('copyWrap').hidden = s.masked;
+    $('masked').hidden = !s.masked;
+    $('cites').hidden = !s.cites;
+    $('answer').hidden = !s.answer;
+    $('answer').textContent = name === 'cite' ? '按门店手册，邀请需指定门店和角色。' : '已为二店生成运营邀请，有效期 1 天。';
+    $('usage').textContent = s.usage;
+    $('runCtrl').hidden = !s.run;
+    $('copyAnswer').hidden = !s.copy;
+    document.querySelectorAll('.proto-bar button[data-state]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', btn.dataset.state === name ? 'true' : 'false');
+    });
+  }
+  document.querySelectorAll('.proto-bar button[data-state]').forEach((btn) => {
+    btn.addEventListener('click', () => apply(btn.dataset.state));
+  });
+  $('copyBtn').addEventListener('click', () => {
+    $('copyBtn').textContent = '已复制';
+    setTimeout(() => { $('copyBtn').textContent = '复制邀请链接'; }, 1500);
+  });
+  apply('approval');
+</script>
+</body>
+</html>

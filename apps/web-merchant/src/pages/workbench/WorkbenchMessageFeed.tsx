@@ -1,15 +1,15 @@
-import {
-  formatAgentToolStepLabel,
-  type A2UIV1Message,
-  type ComplianceAnnotationItem,
-  type ProjectedSessionMessage,
+import type {
+  A2UIV1Message,
+  ComplianceAnnotationItem,
+  ProjectedSessionMessage,
 } from '@lingshu/shared';
 import {
   A2UISurfaceRenderer,
-  AiReasoningBlock,
   Button,
   ComplianceHighlightedText,
+  StatusBadge,
   StepRail,
+  Text,
   WorkbenchAssistantTurn,
   WorkbenchMessageStream,
   WorkbenchUserBubble,
@@ -17,7 +17,11 @@ import {
   type StepRailDetailItem,
   type StepRailItem,
 } from '@lingshu/ui';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  groupMessagesIntoTurns,
+  type GroupedAssistantTurn,
+} from './workbench-turn-grouping';
 
 export interface StreamingAssistantState {
   readonly turnId: string;
@@ -50,92 +54,159 @@ export interface WorkbenchMessageFeedProps {
   readonly onRetryLast?: () => void;
 }
 
-/** 判断当前轮次 A2UI 卡片是否包含多步规划白板（用于三轨视觉收口：存在 plan_board 时默认折叠常规 StepRail） */
-function hasPlanBoardSurface(surfaces?: readonly A2UIV1Message[]): boolean {
-  if (!surfaces?.length) return false;
-  return surfaces.some(
-    (frame) =>
-      'updateComponents' in frame &&
-      frame.updateComponents.components.some((c) => c.component === 'plan_board'),
+function summarizeProcessHeader(params: {
+  readonly isStreaming: boolean;
+  readonly turnStatus?: GroupedAssistantTurn['turnStatus'];
+  readonly steps: readonly StepRailItem[];
+}): { readonly label: string; readonly tone: 'blue' | 'green' | 'orange' | 'red' | 'gray' } {
+  const { isStreaming, turnStatus, steps } = params;
+  if (isStreaming) {
+    const active = [...steps].reverse().find((s) => s.status === 'current');
+    return { label: active?.label || '正在处理', tone: 'blue' };
+  }
+  if (turnStatus === 'FAILED') {
+    return { label: '执行未完成', tone: 'red' };
+  }
+  if (turnStatus === 'CANCELLED') {
+    return { label: '已停止', tone: 'orange' };
+  }
+  if (turnStatus === 'WAITING') {
+    return { label: '等待确认后继续', tone: 'orange' };
+  }
+  if (turnStatus === 'PAUSED') {
+    return { label: '已暂停', tone: 'gray' };
+  }
+  return { label: steps.length > 0 ? `已完成 · 共 ${steps.length} 步` : '已完成', tone: 'green' };
+}
+
+/** 单行业务进展胶囊 + 可展开可收起的业务步骤轨（COPY-01 / COPY-02 / FR-06：严禁暴露原始推理文本） */
+function TurnProcessDisclosure({
+  steps,
+  isStreaming,
+  turnStatus,
+}: {
+  readonly steps: readonly StepRailItem[];
+  readonly isStreaming: boolean;
+  readonly turnStatus?: GroupedAssistantTurn['turnStatus'];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const hasSteps = steps.length > 0;
+  if (!hasSteps && !isStreaming && turnStatus !== 'CANCELLED') return null;
+
+  const summary = summarizeProcessHeader({ isStreaming, turnStatus, steps });
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <StatusBadge tone={summary.tone}>{summary.label}</StatusBadge>
+        </div>
+        {hasSteps ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? '收起处理过程' : '查看处理过程'}
+          </Button>
+        ) : null}
+      </div>
+      {expanded && hasSteps ? (
+        <div className="space-y-2">
+          <StepRail label="处理过程" steps={steps} />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
-const HistoryMessageItem = memo(function HistoryMessageItem({
-  msg,
+const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
+  turn,
+  mergedStreaming,
   agentCode,
   agentLabel,
-  senderMark,
   adapter,
-  onPreviewAttachment,
-  onRefillPrompt,
+  onRetryLast,
 }: {
-  readonly msg: ProjectedSessionMessage;
+  readonly turn: GroupedAssistantTurn;
+  readonly mergedStreaming: StreamingAssistantState | null;
   readonly agentCode: string;
   readonly agentLabel: string;
-  readonly senderMark: string;
   readonly adapter: LiquidActionHostAdapter;
-  readonly onPreviewAttachment: (fileId: string) => void;
-  readonly onRefillPrompt: (content: string) => void;
+  readonly onRetryLast?: () => void;
 }) {
-  if (msg.role === 'tool') return null;
+  const combinedSteps: readonly StepRailItem[] = useMemo(() => {
+    if (!mergedStreaming?.steps.length) return turn.toolSteps;
+    const seen = new Set(turn.toolSteps.map((s) => s.id));
+    const extras = mergedStreaming.steps.filter((s) => !seen.has(s.id));
+    return [...turn.toolSteps, ...extras];
+  }, [turn.toolSteps, mergedStreaming?.steps]);
 
-  if (msg.role === 'user') {
-    const mappedAttachments = msg.attachments?.length
-      ? msg.attachments.map((att) => ({
-          id: att.fileId,
-          name: att.fileName,
-          isImage: att.modality === 'image',
-          modality: att.modality,
-          sizeBytes: att.sizeBytes,
-          durationSeconds: att.durationSeconds,
-          expired: att.expired,
-        }))
-      : (msg.fileIds ?? []).map((id, idx) => ({ id, name: `附件 ${idx + 1}` }));
-    return (
-      <WorkbenchUserBubble
-        content={msg.content}
-        senderMark={senderMark}
-        attachments={mappedAttachments}
-        onPreviewAttachment={onPreviewAttachment}
-        onRefill={onRefillPrompt}
-      />
-    );
-  }
+  const combinedSurfaces: readonly A2UIV1Message[] = useMemo(() => {
+    if (!mergedStreaming?.a2uiSurfaces.length) return turn.a2uiSurfaces;
+    return [...turn.a2uiSurfaces, ...mergedStreaming.a2uiSurfaces];
+  }, [turn.a2uiSurfaces, mergedStreaming?.a2uiSurfaces]);
 
-  const toolSteps: StepRailItem[] = (msg.toolCalls ?? []).map((tc) => ({
-    id: tc.toolCallId,
-    label: formatAgentToolStepLabel(tc.toolName),
-    status: 'complete',
-  }));
-  const hasPlanBoard = hasPlanBoardSurface(msg.a2uiSurfaces);
-  const [expandSteps, setExpandSteps] = useState(false);
+  const effectiveCopyText = [
+    turn.copyText,
+    mergedStreaming?.content?.trim() ?? '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const isStreamingActive = Boolean(mergedStreaming && !mergedStreaming.errorMessage);
+  const labelWithReconnect =
+    mergedStreaming && mergedStreaming.reconnectingAttempt > 0
+      ? `${agentLabel} · 正在同步最新进展…`
+      : agentLabel;
 
   return (
-    <WorkbenchAssistantTurn
-      agentCode={agentCode}
-      agentLabel={agentLabel}
-      copyText={msg.content || undefined}
-      usagePoints={msg.usagePoints}
+    <div
+      data-turn-id={turn.turnId ?? undefined}
+      data-pending-approval={turn.hasPendingApprovalCard ? 'true' : undefined}
+      tabIndex={turn.hasPendingApprovalCard ? -1 : undefined}
     >
-      {msg.thinking ? <AiReasoningBlock content={msg.thinking} defaultOpen={false} /> : null}
-      {toolSteps.length > 0 && (!hasPlanBoard || expandSteps) ? (
-        <StepRail label="工具执行步骤" steps={toolSteps} />
-      ) : toolSteps.length > 0 && hasPlanBoard ? (
-        <div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setExpandSteps(true)}>
-            查看底层工具轨迹（{toolSteps.length} 步）
-          </Button>
-        </div>
-      ) : null}
-      {msg.content ? <ComplianceHighlightedText content={msg.content} annotations={msg.annotations} /> : null}
-      {msg.a2uiSurfaces && msg.a2uiSurfaces.length > 0 ? (
-        <A2UISurfaceRenderer frames={msg.a2uiSurfaces} adapter={adapter} />
-      ) : null}
-    </WorkbenchAssistantTurn>
+      <WorkbenchAssistantTurn
+        agentCode={agentCode}
+        agentLabel={labelWithReconnect}
+        copyText={effectiveCopyText || undefined}
+        creditSummaryText={isStreamingActive ? null : turn.creditSummaryText}
+        failedMessage={mergedStreaming?.errorMessage ?? null}
+        onRetry={mergedStreaming?.errorMessage ? onRetryLast : undefined}
+        retryLabel="重试发送"
+      >
+        <TurnProcessDisclosure
+          steps={combinedSteps}
+          isStreaming={isStreamingActive}
+          turnStatus={turn.turnStatus}
+        />
+
+        {turn.contentBlocks.map((block) => (
+          <ComplianceHighlightedText
+            key={block.seq}
+            content={block.content}
+            annotations={block.annotations}
+          />
+        ))}
+
+        {mergedStreaming?.content ? (
+          <ComplianceHighlightedText
+            content={mergedStreaming.content}
+            annotations={mergedStreaming.annotations}
+          />
+        ) : null}
+
+        {combinedSurfaces.length > 0 ? (
+          <A2UISurfaceRenderer frames={combinedSurfaces} adapter={adapter} />
+        ) : null}
+      </WorkbenchAssistantTurn>
+    </div>
   );
 });
 
-/** 单轴居中沉浸式对话流：历史消息 React.memo 隔离 + 智能粘底滚动 + 实时流式生长 */
+/** 单轴居中沉浸式对话流：按 turnId 聚合单轮 + 智能粘底滚动 + 实时流式合并 */
 export function WorkbenchMessageFeed({
   agentCode = 'orchestrator',
   agentLabel,
@@ -154,6 +225,20 @@ export function WorkbenchMessageFeed({
   const prevScrollHeightRef = useRef<number | null>(null);
   const [sticky, setSticky] = useState(true);
 
+  const groupedItems = useMemo(
+    () => groupMessagesIntoTurns(messages, streaming && !streaming.errorMessage ? streaming.turnId : null),
+    [messages, streaming],
+  );
+
+  // 若实时流所属 turnId 已有已落库助手消息（如审批后恢复续跑），合并入原轮避免双头像
+  const streamingMergedIntoTurnId = useMemo(() => {
+    if (!streaming?.turnId) return null;
+    const matched = groupedItems.some(
+      (item) => item.kind === 'assistant_turn' && item.turnId === streaming.turnId,
+    );
+    return matched ? streaming.turnId : null;
+  }, [groupedItems, streaming?.turnId]);
+
   function triggerLoadEarlier() {
     if (!hasEarlier || loadingEarlier || !onLoadEarlier) return;
     const el = scrollRef.current;
@@ -171,7 +256,6 @@ export function WorkbenchMessageFeed({
     }
   }
 
-  // 向上分页 prepend 后锁定视口滚动位置，防止跳动（AC-02）
   useLayoutEffect(() => {
     const prevHeight = prevScrollHeightRef.current;
     const el = scrollRef.current;
@@ -221,59 +305,71 @@ export function WorkbenchMessageFeed({
         </div>
       ) : null}
 
-      {messages.map((msg) => (
-        <HistoryMessageItem
-          key={`${msg.seq}_${msg.role}`}
-          msg={msg}
-          agentCode={agentCode}
-          agentLabel={agentLabel}
-          senderMark={senderMark}
-          adapter={adapter}
-          onPreviewAttachment={onPreviewAttachment}
-          onRefillPrompt={onRefillPrompt}
-        />
-      ))}
+      {groupedItems.map((item) => {
+        if (item.kind === 'user') {
+          const msg = item.msg;
+          const mappedAttachments = msg.attachments?.length
+            ? msg.attachments.map((att) => ({
+                id: att.fileId,
+                name: att.fileName,
+                isImage: att.modality === 'image',
+                modality: att.modality,
+                sizeBytes: att.sizeBytes,
+                durationSeconds: att.durationSeconds,
+                expired: att.expired,
+              }))
+            : (msg.fileIds ?? []).map((id, idx) => ({ id, name: `附件 ${idx + 1}` }));
+          return (
+            <WorkbenchUserBubble
+              key={item.key}
+              content={msg.content}
+              senderMark={senderMark}
+              attachments={mappedAttachments}
+              onPreviewAttachment={onPreviewAttachment}
+              onRefill={onRefillPrompt}
+            />
+          );
+        }
 
-      {streaming ? (
+        const mergedStreaming =
+          streaming && streamingMergedIntoTurnId && item.turnId === streamingMergedIntoTurnId
+            ? streaming
+            : null;
+        return (
+          <AggregatedAssistantTurnItem
+            key={item.key}
+            turn={item}
+            mergedStreaming={mergedStreaming}
+            agentCode={agentCode}
+            agentLabel={agentLabel}
+            adapter={adapter}
+            onRetryLast={onRetryLast}
+          />
+        );
+      })}
+
+      {streaming && !streamingMergedIntoTurnId ? (
         <WorkbenchAssistantTurn
           agentCode={agentCode}
           agentLabel={
             streaming.reconnectingAttempt > 0
-              ? `${agentLabel} · 正在自动续流（第 ${streaming.reconnectingAttempt} 次）…`
+              ? `${agentLabel} · 正在同步最新进展…`
               : agentLabel
           }
           failedMessage={streaming.errorMessage}
-          onRetry={onRetryLast}
-          retryLabel={streaming.turnId.startsWith('atrn_') ? '重试发送' : '继续生成'}
-          statusHint={
-            !streaming.errorMessage &&
-            !streaming.thinking &&
-            !streaming.content &&
-            streaming.steps.length === 0 &&
-            streaming.a2uiSurfaces.length === 0
-              ? '正在调度数字员工…'
-              : null
-          }
+          onRetry={streaming.errorMessage ? onRetryLast : undefined}
+          retryLabel="重试发送"
         >
-          {streaming.thinking ? (
-            <AiReasoningBlock content={streaming.thinking} streaming={!streaming.content} defaultOpen />
-          ) : null}
-          {streaming.steps.length > 0 && !hasPlanBoardSurface(streaming.a2uiSurfaces) ? (
-            <StepRail
-              label="当前执行进度"
-              steps={streaming.steps.map((s) => ({
-                id: s.id,
-                label: s.label,
-                status: s.status,
-              }))}
-            />
-          ) : null}
+          <TurnProcessDisclosure
+            steps={streaming.steps}
+            isStreaming={!streaming.errorMessage}
+          />
           {streaming.content ? (
-            <ComplianceHighlightedText
-              content={streaming.content}
-              annotations={streaming.annotations}
-              streaming={!streaming.errorMessage}
-            />
+            <ComplianceHighlightedText content={streaming.content} annotations={streaming.annotations} />
+          ) : !streaming.errorMessage && streaming.steps.length === 0 && !streaming.thinking ? (
+            <Text size="label" tone="muted">
+              正在处理…
+            </Text>
           ) : null}
           {streaming.a2uiSurfaces.length > 0 ? (
             <A2UISurfaceRenderer frames={streaming.a2uiSurfaces} adapter={adapter} />

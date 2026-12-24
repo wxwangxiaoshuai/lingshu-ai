@@ -7,7 +7,7 @@ import {
   parseXlsxBuffer,
   probePdfPages,
 } from '@lingshu/kb';
-import { FileIdSchema, type FileId, type TenantId } from '@lingshu/shared';
+import { FileIdSchema, redactInviteSecretsInText, type FileId, type TenantId } from '@lingshu/shared';
 import type { ToolSpec } from '../core/types.js';
 
 const MAX_RANGE_CHARS = 8_000;
@@ -146,8 +146,10 @@ export function createReadAttachmentTool(
             const { buffer } = await fileQueryPort.getObjectBuffer(ctx.tenantId, fileId, ctx, allowedScenes);
             return decodeAttachmentBuffer(buffer, info.mimeType, info.originalFileName);
           })();
-      const totalChars = parsed.text.length;
-      const totalLines = totalChars === 0 ? 0 : parsed.text.split('\n').length;
+      // NFR-02：读取附件或 spill 溢出文件返回给模型前统一剥离邀请链接路径与敏感字段
+      const safeText = redactInviteSecretsInText(parsed.text);
+      const totalChars = safeText.length;
+      const totalLines = totalChars === 0 ? 0 : safeText.split('\n').length;
 
       if (args.mode === 'meta') {
         return {
@@ -161,7 +163,7 @@ export function createReadAttachmentTool(
           totalLines,
           ...(parsed.pageCount !== undefined ? { pageCount: parsed.pageCount } : {}),
           headings: parsed.headings,
-          preview: parsed.text.slice(0, 600),
+          preview: safeText.slice(0, 600),
         };
       }
 
@@ -178,7 +180,7 @@ export function createReadAttachmentTool(
           totalChars,
           hasMore: end < totalChars,
           nextOffset: end < totalChars ? end : null,
-          content: parsed.text.slice(start, end),
+          content: safeText.slice(start, end),
         };
       }
 
@@ -191,7 +193,7 @@ export function createReadAttachmentTool(
           message: 'search 模式必须提供非空 keyword 参数',
         };
       }
-      const lowerText = parsed.text.toLowerCase();
+      const lowerText = safeText.toLowerCase();
       const lowerKw = kw.toLowerCase();
       const matches: Array<{ readonly offset: number; readonly snippet: string }> = [];
       let searchFrom = 0;
@@ -202,7 +204,7 @@ export function createReadAttachmentTool(
         const snippetEnd = Math.min(totalChars, idx + kw.length + 180);
         matches.push({
           offset: idx,
-          snippet: parsed.text.slice(snippetStart, snippetEnd),
+          snippet: safeText.slice(snippetStart, snippetEnd),
         });
         searchFrom = idx + Math.max(1, lowerKw.length);
       }

@@ -154,6 +154,7 @@ export const WecomCodeConfirmCardPropsSchema = z
   .object({
     approvalId: z.string().startsWith('hitl_'),
     canDecide: z.boolean(),
+    cannotDecideReason: z.string().max(200).optional(),
     resolvedState: HitlApprovalResolvedStateSchema.optional(),
     name: z.string().min(1).max(60),
     entryType: WecomChannelEntryTypeSchema,
@@ -174,6 +175,7 @@ export const WecomOpsConfirmCardPropsSchema = z
   .object({
     approvalId: z.string().startsWith('hitl_'),
     canDecide: z.boolean(),
+    cannotDecideReason: z.string().max(200).optional(),
     resolvedState: HitlApprovalResolvedStateSchema.optional(),
     opKind: z.enum(['ADD_HANDOFF_KEYWORD', 'HANDBACK_SESSION']),
     targetLabel: z.string().min(1).max(80),

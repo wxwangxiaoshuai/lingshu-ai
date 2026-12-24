@@ -3,8 +3,8 @@ import {
   type HitlApprovalResolvedState,
   type SystemOpConfirmCardProps,
 } from '@lingshu/shared';
-import { AlertTriangle, ArrowRight, CheckCircle2, ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, ArrowRight, ShieldAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { StatusBadge } from '../tag.js';
 import { resolveShareableUrl } from '../utils/resolve-url.js';
@@ -34,6 +34,7 @@ export function SystemOpConfirmCard({
   cannotDecideReason,
   resolvedState,
   receiptSummary,
+  inviteId,
   copyableLink,
   copyableLinkLabel = '复制邀请链接',
   degradedNotice,
@@ -43,6 +44,16 @@ export function SystemOpConfirmCard({
 }: SystemOpConfirmCardComponentProps) {
   const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        globalThis.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   if (mode === 'RECEIPT') {
     // 相对路径（如 /invite/xxx）在浏览器环境自动拼接当前站点 origin，确保复制给员工可直接点击打开
@@ -60,7 +71,32 @@ export function SystemOpConfirmCard({
         }
         footerActions={
           <>
-            {fullLink ? (
+            {inviteId ? (
+              <LiquidActionButton
+                label={inviteCopied ? '✓ 已复制' : copyableLinkLabel}
+                variant="primary"
+                action={{
+                  kind: 'DIRECT_API',
+                  handlerKey: 'team.copy_invite_link',
+                  payload: { inviteId },
+                }}
+                onSuccess={() => {
+                  setErrorMsg(null);
+                  setInviteCopied(true);
+                  if (copiedTimerRef.current !== null) {
+                    globalThis.clearTimeout(copiedTimerRef.current);
+                  }
+                  copiedTimerRef.current = globalThis.setTimeout(() => {
+                    copiedTimerRef.current = null;
+                    setInviteCopied(false);
+                  }, 1500);
+                }}
+                onError={(err) => {
+                  setInviteCopied(false);
+                  setErrorMsg(err instanceof Error ? err.message : '复制邀请链接失败，请稍后重试');
+                }}
+              />
+            ) : fullLink ? (
               <LiquidActionButton
                 label={copyableLinkLabel}
                 variant="primary"
@@ -79,6 +115,7 @@ export function SystemOpConfirmCard({
       >
         {receiptSummary ? <p className="text-body text-content-muted leading-relaxed">{receiptSummary}</p> : null}
         {degradedNotice ? <InlineCallout tone="warn">{degradedNotice}</InlineCallout> : null}
+        {errorMsg ? <InlineCallout tone="error" aria-live="polite">{errorMsg}</InlineCallout> : null}
       </LiquidSurfaceFrame>
     );
   }
@@ -87,15 +124,15 @@ export function SystemOpConfirmCard({
   if (effectiveResolved) {
     const statusText = HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已处理';
     const headline = targetDisplayName ? `${operationTitle} · ${targetDisplayName}` : operationTitle;
+    const isApproved =
+      effectiveResolved.status === 'APPROVED' || effectiveResolved.status === 'APPROVED_WITH_EDITS';
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
-            <span>
-              {headline} · {statusText}
-            </span>
+          <span>
+            {headline} · {statusText}
           </span>
         }
       />

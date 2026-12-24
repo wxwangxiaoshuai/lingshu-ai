@@ -8,6 +8,7 @@ import {
   AppError,
   PlanBoardStateSchema,
   PlanStepStatusSchema,
+  SurfaceIdSchema,
   type A2UIV1Message,
   type AgentThreadId,
   type PlanBoardState,
@@ -96,7 +97,7 @@ export function buildPlanBoardSurfaceMessages(
   const allDone =
     state.steps.length > 0 &&
     state.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
-  const surfaceId = `srf_plan_${state.planId}` as SurfaceId;
+  const surfaceId = SurfaceIdSchema.parse(`sfc_plan_${state.planId}`);
   const updateMsg: A2UIV1Message = {
     version: '1.0',
     updateComponents: {

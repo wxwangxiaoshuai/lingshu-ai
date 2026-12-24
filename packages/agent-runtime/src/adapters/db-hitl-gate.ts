@@ -25,6 +25,7 @@ import {
   type HitlProgressiveTrustSignal,
   type PermissionCode,
   type PlanCode,
+  type StoreId,
   type TenantContext,
 } from '@lingshu/shared';
 import type { TempHireGatePort } from '../core/hitl-types.js';
@@ -138,6 +139,40 @@ function buildEditableFields(
   }));
 }
 
+/** 全部 14 个门店级 HITL 工具集合：审批单 store_id 优先取目标门店而非回落窗口门店 */
+export const STORE_TARGETED_HITL_TOOLS = new Set<string>([
+  'sys_store_update',
+  'sys_store_restore',
+  'sys_store_freeze',
+  'sys_team_create_invite',
+  'sys_team_create_member_direct',
+  'sys_team_update_member',
+  'sys_kb_create_kb',
+  'sys_memory_propose_business_profile',
+  'sys_memory_propose_team_rule',
+  'sys_routine_propose_create',
+  'sys_lead_create',
+  'geo_draft_anchor_page',
+  'sys_wecom_prepare_channel_code',
+  'sys_wecom_prepare_handback',
+]);
+
+/** 解析 HITL 审批单归属门店：优先 checkpointRefExtra.targetStoreId -> 门店级工具 args.storeId -> ctx.storeId */
+export function resolveHitlStoreId(
+  toolName: string,
+  rawArgs: Record<string, unknown>,
+  ctxStoreId: StoreId | undefined,
+  extra?: Readonly<Record<string, unknown>>,
+): StoreId | null {
+  if (typeof extra?.targetStoreId === 'string' && extra.targetStoreId.length > 0) {
+    return extra.targetStoreId as StoreId;
+  }
+  if (STORE_TARGETED_HITL_TOOLS.has(toolName) && typeof rawArgs.storeId === 'string' && rawArgs.storeId.length > 0) {
+    return rawArgs.storeId as StoreId;
+  }
+  return ctxStoreId ?? null;
+}
+
 /** 自定义 HITL 确认卡富返回结构（同步审批中心可读 title/summary 与 cardKind / checkpointRefExtra） */
 export interface HitlCustomCardResult {
   readonly a2uiCard: A2UIV1Message;
@@ -149,7 +184,13 @@ export interface HitlCustomCardResult {
     | 'kb_chunk_edit_confirm'
     | 'temp_hire_confirm'
     | 'hitl_approval'
-    | 'routine_config_confirm';
+    | 'routine_config_confirm'
+    | 'geo_anchor_sync_card'
+    | 'geo_publish_approval_card'
+    | 'geo_multi_syndicate'
+    | 'viral_draft_card'
+    | 'wecom_code_confirm'
+    | 'wecom_ops_confirm';
   /** 追加写入 hitl_approvals.checkpoint_ref 的元数据（如 sys_memory 的 memoryScope / targetStoreId） */
   readonly checkpointRefExtra?: Readonly<Record<string, unknown>>;
 }
@@ -218,67 +259,80 @@ export function createDbHitlGateAdapter(deps: {
           : undefined;
 
       const isPlatformTest = input.ctx.tenantId === PLATFORM_TENANT_ID;
+      const approvalId = IdFactory.hitlApproval();
+      const toolDisplay = dynGov?.rawToolName ?? staticSpec?.description.slice(0, 24) ?? input.toolName;
+      const defaultTitle = `确认执行：${toolDisplay}`;
+      const defaultSummary = `数字员工「${getAiAgentDisplay(input.agentCode).name}」请求执行 ${toolDisplay}，需人工审批确认`;
+      const requiredPermission: PermissionCode =
+        dynGov?.requiredPermission ?? staticSpec?.requiredPermission ?? 'workspace.chat';
+      const expiresAt = new Date(Date.now() + HITL_DEFAULT_TTL_MS);
+
+      // D3 + R3-03 + P1-01：在开启外层 PG 事务前先调用只读 customCardBuilder，
+      // 既让无 storeId 入参的工具（如 sys_wecom_prepare_handback）拿到 checkpointRefExtra.targetStoreId，
+      // 又彻底避免 customBuilder 内部自开 withTenantTransaction 与外层事务争抢连接池导致死锁
+      const customBuilder = deps.customCardBuilders?.get(input.toolName);
+      let customCard: A2UIV1Message | undefined;
+      let effectiveTitle = defaultTitle;
+      let effectiveSummary = defaultSummary;
+      let customCardKind: string | undefined;
+      let checkpointRefExtra: Readonly<Record<string, unknown>> | undefined;
+
+      if (customBuilder) {
+        const built = await customBuilder(input.ctx, {
+          approvalId,
+          toolName: input.toolName,
+          args: rawArgs,
+          level: effectiveLevel,
+          estimatedCreditPoints,
+        });
+        if (isHitlCustomCardResult(built)) {
+          customCard = built.a2uiCard;
+          if (built.title) effectiveTitle = built.title;
+          if (built.summary) effectiveSummary = built.summary;
+          customCardKind = built.cardKind ?? inferCardKindFromA2ui(built.a2uiCard);
+          checkpointRefExtra = built.checkpointRefExtra;
+        } else {
+          customCard = built;
+          customCardKind = inferCardKindFromA2ui(built);
+        }
+      }
+
+      const resolvedStoreId = resolveHitlStoreId(
+        input.toolName,
+        rawArgs,
+        input.ctx.storeId,
+        checkpointRefExtra,
+      );
+      const isCrossStoreTarget =
+        resolvedStoreId !== null &&
+        input.ctx.storeId !== undefined &&
+        resolvedStoreId !== input.ctx.storeId;
 
       return withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
-        // 平台试跑不读取 progressiveTrust、不做 L2 自动降级，100% 忠实反映当前版本配置（P0-1）
-        const trustRow = isPlatformTest
-          ? null
-          : await tenantAgentMemoryRepository.findProgressiveTrust(tx, input.ctx.tenantId, {
-              storeId: input.ctx.storeId ?? null,
-              agentCode: input.agentCode,
-              actionType,
-            });
+        // 平台试跑或跨店点名（BR-01）禁止读取 progressiveTrust 做 L2 自动降级，必须弹出审批卡由用户显式确认
+        const trustRow =
+          isPlatformTest || isCrossStoreTarget
+            ? null
+            : await tenantAgentMemoryRepository.findProgressiveTrust(tx, input.ctx.tenantId, {
+                storeId: resolvedStoreId,
+                agentCode: input.agentCode,
+                actionType,
+              });
         const trustState = trustRow?.trustState ?? null;
 
         // BR-04：仅 L2 允许门店级显式确认后的渐进授权降级为 L1，L3 永久禁止降级
-        if (!isPlatformTest && effectiveLevel === 'L2_INLINE_CONFIRM' && trustState?.upgradedToAuto) {
+        if (!isPlatformTest && !isCrossStoreTarget && effectiveLevel === 'L2_INLINE_CONFIRM' && trustState?.upgradedToAuto) {
           return { decision: 'ALLOW' as const };
         }
 
-        const approvalId = IdFactory.hitlApproval();
-        const toolDisplay = dynGov?.rawToolName ?? staticSpec?.description.slice(0, 24) ?? input.toolName;
-        const defaultTitle = `确认执行：${toolDisplay}`;
-        const defaultSummary = `数字员工「${getAiAgentDisplay(input.agentCode).name}」请求执行 ${toolDisplay}，需人工审批确认`;
-        const requiredPermission: PermissionCode =
-          dynGov?.requiredPermission ?? staticSpec?.requiredPermission ?? 'workspace.chat';
-        const expiresAt = new Date(Date.now() + HITL_DEFAULT_TTL_MS);
-
         const consecutive = trustState?.consecutiveApprovedCount ?? 0;
         const progressiveTrust: HitlProgressiveTrustSignal | undefined =
-          !isPlatformTest && effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
+          !isPlatformTest && !isCrossStoreTarget && effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
             ? {
                 consecutiveApprovedCount: consecutive,
                 eligibleForUpgradeToAuto: consecutive >= HITL_PROGRESSIVE_TRUST_THRESHOLD,
               }
             : undefined;
-
-        // D3：前置调用 customCardBuilder，使对话流确认卡与 /approvals 审批中心共用同一可读 title/summary 与 cardKind
-        const customBuilder = deps.customCardBuilders?.get(input.toolName);
-        let customCard: A2UIV1Message | undefined;
-        let effectiveTitle = defaultTitle;
-        let effectiveSummary = defaultSummary;
-        let customCardKind: string | undefined;
-        let checkpointRefExtra: Readonly<Record<string, unknown>> | undefined;
-
-        if (customBuilder) {
-          const built = await customBuilder(input.ctx, {
-            approvalId,
-            toolName: input.toolName,
-            args: rawArgs,
-            level: effectiveLevel,
-            estimatedCreditPoints,
-          });
-          if (isHitlCustomCardResult(built)) {
-            customCard = built.a2uiCard;
-            if (built.title) effectiveTitle = built.title;
-            if (built.summary) effectiveSummary = built.summary;
-            customCardKind = built.cardKind ?? inferCardKindFromA2ui(built.a2uiCard);
-            checkpointRefExtra = built.checkpointRefExtra;
-          } else {
-            customCard = built;
-            customCardKind = inferCardKindFromA2ui(built);
-          }
-        }
 
         const baseCheckpointRef: Record<string, unknown> = input.checkpointRef
           ? { ...input.checkpointRef }
@@ -302,7 +356,7 @@ export function createDbHitlGateAdapter(deps: {
 
         await hitlApprovalRepository.replacePendingAndCreate(tx, input.ctx.tenantId, {
           id: approvalId,
-          storeId: input.ctx.storeId ?? null,
+          storeId: resolvedStoreId,
           sessionId: input.sessionId,
           runId: input.runId,
           turnId: input.turnId ?? null,

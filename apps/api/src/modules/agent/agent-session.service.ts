@@ -7,6 +7,8 @@ import {
   canReadAgentSession,
   canWriteAgentSession,
   hitlApprovalRepository,
+  teamInviteRepository,
+  userRepository,
   withTenantTransaction,
   type AgentSessionRow,
   type LingShuDb,
@@ -20,6 +22,7 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   IdFactory,
+  RedisKeys,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentSessionStatus,
@@ -349,6 +352,22 @@ export function createMerchantAgentSessionOperations(deps: {
       return snapshotService.loadCommittedFramesAfterSeq(ctx, row, afterSeq, limit);
     },
 
+    async resolveLiveReaderContext(ctx: TenantContext): Promise<TenantContext | null> {
+      const liveUser = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        userRepository.findById(tx, ctx.tenantId, ctx.userId),
+      );
+      if (!liveUser || liveUser.status !== 'ACTIVE') return null;
+      // 保留该连接建连时已解析的窗口门店，禁止用 users.store_id 覆盖老板当前 X-Store-Id
+      return { ...ctx, role: liveUser.role };
+    },
+
+    async listSessionRedactionTokens(ctx: TenantContext): Promise<readonly string[]> {
+      const invites = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        teamInviteRepository.listInvitesByTenant(tx, ctx.tenantId).catch(() => []),
+      );
+      return invites.map(({ invite }) => invite.token).filter((t): t is string => Boolean(t));
+    },
+
     async updateSession(
       ctx: TenantContext,
       sessionId: SessionId,
@@ -364,6 +383,12 @@ export function createMerchantAgentSessionOperations(deps: {
       );
       if (!updated) {
         throw AppError.of({ code: 'AGENT_SESSION_NOT_FOUND', httpStatus: 404, message: '会话不存在' });
+      }
+      // BR-04：可见性变更后立即通过 Redis 唤醒所有 API 实例上的 SSE 连接复验权限并踢出失权读者
+      if (patch.visibilityScope !== undefined) {
+        await deps.redis
+          .publish(RedisKeys.agentSessionCommittedChannel(ctx.tenantId, sessionId), 'access.reverify')
+          .catch(() => {});
       }
       return toSessionDto(updated);
     },

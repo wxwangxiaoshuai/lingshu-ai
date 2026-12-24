@@ -1,5 +1,6 @@
 import type { AgentLedgerEntryRow, AgentTurnRow } from '@lingshu/db';
 import {
+  redactInviteSecretsInText,
   SignalKeys,
   WAIT_DEFAULT_DEADLINE_MS,
   type AgentLedgerEntryId,
@@ -12,7 +13,10 @@ import {
   type SessionId,
   type SystemCapabilityPackCode,
   type TenantContext,
+  type TenantId,
   type ToolRecoveryPolicy,
+  type UserId,
+  type UserRole,
 } from '@lingshu/shared';
 import type { CapabilityProviderPort } from '../ports/extension-ports.js';
 import type {
@@ -21,7 +25,7 @@ import type {
   NewDurableEvent,
   RecoveredLlmResponsePayload,
 } from './durable-types.js';
-import { projectHistoryWithSeqs } from './session-format.js';
+import { collectSessionInviteTokens, projectHistoryWithSeqs } from './session-format.js';
 import type { CoreToolPlane } from './tool-plane.js';
 import {
   applySignaledLedgerEntry,
@@ -82,6 +86,11 @@ export interface TurnRecoveryDeps {
     packCode: SystemCapabilityPackCode,
     toolName: string,
   ) => Promise<ToolSpec | null>;
+  /** 审批恢复前按裁决人 userId 重读实时角色与账号状态（防止降权/停用后仍继续执行写工具） */
+  readonly loadLiveUser?: (
+    tenantId: TenantId,
+    userId: UserId,
+  ) => Promise<{ readonly role: UserRole; readonly status: string } | null>;
   readonly leaseGuard?: Pick<import('@lingshu/redis').LeaseGuard, 'checkpoint'>;
   readonly signal: AbortSignal;
   readonly dryRun?: boolean;
@@ -140,6 +149,7 @@ async function recoverDispatchedToolCall(
   entry: AgentLedgerEntryRow,
   policy: ToolRecoveryPolicy,
   recoveredDynamicTools: Map<string, ToolSpec>,
+  persistedSurfaceIds: Set<string>,
 ): Promise<
   | { readonly kind: 'APPLIED'; readonly toolResultEvent: NewDurableEvent }
   | { readonly kind: 'SUSPENDED' }
@@ -307,13 +317,22 @@ async function recoverDispatchedToolCall(
     return { kind: 'SUSPENDED' };
   }
   const evt = buildToolResultEvent(entry, outcome.ok, outcome.output, outcome.spillFileId);
+  const emittedSurfaceEvents: NewDurableEvent[] = [];
+  if (outcome.ok && outcome.emittedA2uiCards?.length) {
+    for (const card of outcome.emittedA2uiCards) {
+      const sid = 'updateComponents' in card ? card.updateComponents.surfaceId : undefined;
+      if (sid && persistedSurfaceIds.has(sid)) continue;
+      if (sid) persistedSurfaceIds.add(sid);
+      emittedSurfaceEvents.push({ type: 'a2ui/surface', payload: { message: card }, ignorable: true });
+    }
+  }
   await durableStore.commitMilestone(ctx, {
     sessionId,
     threadId,
     turnId,
     runId,
     fencingToken,
-    events: [evt],
+    events: [evt, ...emittedSurfaceEvents],
     ledgerMutations: [
       {
         entryId,
@@ -350,11 +369,22 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
 
   // 步骤 1：重建现场
   const loaded = await durableStore.loadContextFromPg(ctx, { sessionId, threadId });
+  const sessionTokens = collectSessionInviteTokens(loaded.events);
+  // 收集本会话已落库的 A2UI surfaceId，供恢复路径补发回执卡时按 surfaceId 幂等去重
+  const persistedSurfaceIds = new Set<string>();
+  for (const evt of loaded.events) {
+    if (evt.type !== 'a2ui/surface') continue;
+    const rawCard = evt.data['message'] ?? evt.data['a2uiMessage'] ?? evt.data['a2uiCard'];
+    if (rawCard && typeof rawCard === 'object' && 'updateComponents' in rawCard) {
+      const sid = (rawCard as { updateComponents?: { surfaceId?: unknown } }).updateComponents?.surfaceId;
+      if (typeof sid === 'string' && sid) persistedSurfaceIds.add(sid);
+    }
+  }
   const loopMessages: CoreChatMessage[] = [];
   if (loaded.compactionSummaryText) {
     loopMessages.push({
       role: 'assistant',
-      content: `[历史对话压缩摘要]\n${loaded.compactionSummaryText}`,
+      content: `[历史对话压缩摘要]\n${redactInviteSecretsInText(loaded.compactionSummaryText, sessionTokens)}`,
     });
   }
   for (const item of projectHistoryWithSeqs(loaded.events)) {
@@ -421,7 +451,13 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
     }
 
     if (entry.waitKind || entry.entryKind === 'TOOL_CALL' || entry.entryKind === 'WAIT_SIGNAL') {
-      const applied = await applySignaledLedgerEntry(deps, entry, lastEventSeq, recoveredDynamicTools);
+      const applied = await applySignaledLedgerEntry(
+        deps,
+        entry,
+        lastEventSeq,
+        recoveredDynamicTools,
+        persistedSurfaceIds,
+      );
       if (applied.kind === 'SUSPEND') {
         hasBlockingWaitOrReconcile = true;
         break;
@@ -526,7 +562,13 @@ export async function runDeterministicTurnRecovery(deps: TurnRecoveryDeps): Prom
 
       if (entry.entryKind === 'TOOL_CALL') {
         const policy = entry.recoveryPolicy ?? 'MANUAL_RECONCILE';
-        const resolved = await recoverDispatchedToolCall(deps, entry, policy, recoveredDynamicTools);
+        const resolved = await recoverDispatchedToolCall(
+          deps,
+          entry,
+          policy,
+          recoveredDynamicTools,
+          persistedSurfaceIds,
+        );
         if (resolved.kind === 'APPLIED') {
           appendProjectedEvent(loopMessages, resolved.toolResultEvent);
         } else {

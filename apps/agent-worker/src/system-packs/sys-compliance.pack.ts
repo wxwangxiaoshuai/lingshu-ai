@@ -78,22 +78,49 @@ export function createSysComplianceCardBuilders(
     };
   });
 
-  builders.set('sys_compliance_update_or_delete_blacklist', async (_ctx, input) => {
+  builders.set('sys_compliance_update_or_delete_blacklist', async (ctx, input) => {
     const isDelete = input.args.operation === 'DELETE';
+    const entryId = typeof input.args.entryId === 'string' ? input.args.entryId : '';
+    const existing =
+      entryId && deps.complianceMerchantService
+        ? await deps.complianceMerchantService
+            .listEntries(ctx, { page: 1, pageSize: 100, layer: 'TENANT_BLACKLIST' })
+            .then((res) => res.items.find((item) => item.id === entryId) ?? null)
+            .catch(() => null)
+        : null;
+    const wordDisplay =
+      typeof input.args.word === 'string' && input.args.word.trim()
+        ? input.args.word.trim()
+        : existing?.word ?? '';
+    const severityVal = typeof input.args.severity === 'string' ? input.args.severity : undefined;
+    const replacementVal =
+      typeof input.args.suggestedReplacement === 'string' && input.args.suggestedReplacement.trim()
+        ? input.args.suggestedReplacement.trim()
+        : undefined;
     const diffRows: SystemOpConfirmDiffRow[] = [
       { label: '操作类型', after: isDelete ? '删除企业禁用词' : '更新禁用词配置', highlight: true },
+      ...(wordDisplay ? [{ label: '目标词条', after: wordDisplay, highlight: true }] : []),
+      ...(severityVal
+        ? [{ label: '拦截级别', after: severityVal === 'WARN' ? '温和提醒（WARN）' : '严格拦截（BLOCK）' }]
+        : []),
+      ...(replacementVal ? [{ label: '建议替换词', after: replacementVal }] : []),
       ...(typeof input.args.isActive === 'boolean'
         ? [{ label: '启用状态', after: input.args.isActive ? '启用' : '停用' }]
         : []),
     ];
     return {
-      title: isDelete ? '删除企业禁用词' : '修改企业禁用词',
-      summary: isDelete ? '删除指定企业黑名单禁用词并刷新合规快照' : '更新指定企业黑名单禁用词配置',
+      title: isDelete
+        ? `删除企业禁用词${wordDisplay ? ` · ${wordDisplay}` : ''}`
+        : `修改企业禁用词${wordDisplay ? ` · ${wordDisplay}` : ''}`,
+      summary: isDelete
+        ? `删除企业黑名单禁用词${wordDisplay ? `「${wordDisplay}」` : ''}并刷新合规快照`
+        : `更新企业黑名单禁用词${wordDisplay ? `「${wordDisplay}」` : ''}配置`,
       cardKind: 'system_op_confirm',
       a2uiCard: buildSystemOpConfirmSurface({
         approvalId: input.approvalId,
         level: input.level,
         operationTitle: isDelete ? '删除企业禁用词' : '修改企业禁用词',
+        ...(wordDisplay ? { targetDisplayName: wordDisplay } : {}),
         diffRows,
         confirmLabel: isDelete ? '确认删除词条' : '确认保存修改',
         confirmTone: isDelete ? 'danger' : 'primary',

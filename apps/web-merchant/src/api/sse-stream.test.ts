@@ -86,4 +86,56 @@ describe('sse-stream (Session 双轨 SSE)', () => {
 
     expect(onFatalError).toHaveBeenCalledWith(expect.objectContaining({ httpStatus: 403 }));
   });
+
+  it('看门狗在半开流长时间无字节时自动中断并重连，收到 keepalive 注释行则重置计时不误断', async () => {
+    const encoder = new TextEncoder();
+    const ac = new AbortController();
+    const onReconnecting = vi.fn();
+    let calls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      calls += 1;
+      const sig = init?.signal as AbortSignal | undefined;
+      if (calls === 1) {
+        // 模拟半开连接：先发一条 keepalive 重置计时，随后挂起直到被看门狗打断
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(': keepalive\n\n'));
+            sig?.addEventListener('abort', () => {
+              controller.error(new DOMException('aborted', 'AbortError'));
+            });
+          },
+        });
+        return Promise.resolve(new Response(stream, { status: 200 }));
+      }
+      // 第 2 次重连成功收到事实帧
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('id: 9\nevent: turn.state\ndata: {"turnId":"atrn_1","threadId":"athr_1","status":"QUEUED"}\n\n'),
+          );
+          controller.close();
+        },
+      });
+      return Promise.resolve(new Response(stream, { status: 200 }));
+    });
+
+    const committed: Array<{ seq: number; type: string }> = [];
+    await consumeAgentSessionSse({
+      sessionId: 'ses_watchdog' as SessionId,
+      signal: ac.signal,
+      watchdogTimeoutMs: 60,
+      onReconnecting,
+      onCommittedEvent: (seq, type) => {
+        committed.push({ seq, type });
+        ac.abort();
+      },
+      onPreviewEvent: vi.fn(),
+      onFatalError: vi.fn(),
+    });
+
+    expect(calls).toBe(2);
+    expect(onReconnecting).toHaveBeenCalledTimes(1);
+    expect(committed).toEqual([{ seq: 9, type: 'turn.state' }]);
+  });
 });

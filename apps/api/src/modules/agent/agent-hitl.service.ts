@@ -11,6 +11,7 @@ import {
   agentSessionRepository,
   agentSignalRepository,
   agentThreadRepository,
+  agentTurnRepository,
   capabilityConnectorRepository,
   hitlApprovalRepository,
   viralRepository,
@@ -512,12 +513,18 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
         async (lease) => {
           await lease.checkpoint('remote');
           const approval = await loadAndAuthorizeApproval(ctx, approvalId, opts);
-          // 幂等重放须在鉴权与分布式锁内执行：同单同键直接返回原结果，异单同键报 409
+          // 幂等重放须在鉴权与分布式锁内执行：同单同键直接返回原结果及当前 turnStatus，异单同键报 409
           if (approval.decisionIdempotencyKey === input.idempotencyKey) {
+            const turn = approval.turnId
+              ? await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+                  agentTurnRepository.findById(tx, ctx.tenantId, approval.turnId as AgentTurnId),
+                )
+              : null;
             return {
               approvalId: approval.id,
               status: approval.status,
               turnId: (approval.turnId as AgentTurnId | null) ?? null,
+              turnStatus: turn?.status ?? null,
               signalApplied: false,
               approval,
               idempotentHit: true,

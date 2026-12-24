@@ -5,9 +5,11 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AGENT_VISIBILITY_LABELS,
   type FileId,
+  type KbCitationItem,
   type OpenMediaKind,
   type ProactiveBroadcastSummaryDto,
   type SessionId,
+  type StoreId,
   type WebSearchMode,
 } from '@lingshu/shared';
 import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
@@ -52,6 +54,7 @@ import { ProactiveBroadcastView } from './workbench/ProactiveBroadcastView';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
 import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
+import { isSurfacePendingApproval } from './workbench/workbench-turn-grouping';
 import { WorkbenchSidebarPanel } from './workbench/WorkbenchSidebarPanel';
 import { useAgentCapabilities } from '../hooks/use-agent-capabilities';
 import { useWorkbenchController } from './workbench/useWorkbenchController';
@@ -66,6 +69,7 @@ export function WorkbenchPage() {
     tenant,
     stores,
     currentStoreId,
+    setCurrentStoreId,
     pendingApprovalCount,
     refreshPendingApprovalCount,
   } = useMerchantSession();
@@ -116,6 +120,7 @@ export function WorkbenchPage() {
     () => searchParams.get('approvalId'),
   );
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [inspectKbCitation, setInspectKbCitation] = useState<KbCitationItem | null>(null);
   const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
   const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
   const previewScope=[tenant?.id,user?.id,user?.role,currentStoreId].join('/');
@@ -145,6 +150,8 @@ export function WorkbenchPage() {
   const [asyncInboxOpen, setAsyncInboxOpen] = useState(false);
 
   const ctrl = useWorkbenchController({
+    tenantId: tenant?.id ?? null,
+    userId: user?.id ?? null,
     currentStoreId,
     initialSkillCode: urlSkillCode,
     initialSessionId: urlSessionId,
@@ -157,6 +164,32 @@ export function WorkbenchPage() {
     },
     onRefreshPendingBadge: refreshPendingApprovalCount,
   });
+
+  const handleJumpToPendingApproval = useCallback(() => {
+    const el = document.querySelector<HTMLElement>('[data-pending-approval="true"]');
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.focus?.({ preventScroll: true });
+  }, []);
+
+  const currentProgressLabel = useMemo(() => {
+    const active = [...(ctrl.streaming?.steps ?? [])].reverse().find((s) => s.status === 'current');
+    return active?.label ?? null;
+  }, [ctrl.streaming?.steps]);
+
+  // B2-P1-07：控制条待确认计数仅统计当前会话内未收敛审批卡数量，不混用全租户待审角标
+  const sessionPendingApprovalCount = useMemo(() => {
+    let count = 0;
+    for (const msg of ctrl.activeSession?.messages ?? []) {
+      for (const surface of msg.a2uiSurfaces ?? []) {
+        if (isSurfacePendingApproval(surface)) count += 1;
+      }
+    }
+    for (const surface of ctrl.streaming?.a2uiSurfaces ?? []) {
+      if (isSurfacePendingApproval(surface)) count += 1;
+    }
+    return count;
+  }, [ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces]);
 
   // FR-03 / 950 FR-04：消费团队页或职业档案传入的一次性预填引导语与技能胶囊，切回新对话草稿并立即清空导航状态防刷新覆盖
   const navState = location.state as {
@@ -180,6 +213,20 @@ export function WorkbenchPage() {
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, [prefillPrompt, prefillSkillCodesKey, ctrl.applyDelegationPrefill, location.pathname, location.search, navigate]);
 
+  const [pendingCrossStoreOpen, setPendingCrossStoreOpen] = useState<{
+    readonly sessionId: SessionId;
+    readonly targetStoreId: StoreId;
+  } | null>(null);
+
+  // B2-P1-02：等待门店上下文切换生效后再打开目标跨店历史会话，避免闭包捕获旧 currentStoreId
+  useEffect(() => {
+    if (!pendingCrossStoreOpen) return;
+    if (currentStoreId !== pendingCrossStoreOpen.targetStoreId) return;
+    const { sessionId } = pendingCrossStoreOpen;
+    setPendingCrossStoreOpen(null);
+    void ctrl.selectSession(sessionId);
+  }, [pendingCrossStoreOpen, currentStoreId, ctrl.selectSession]);
+
   const activeAgentCode = AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE;
   const {
     capabilities: agentCapabilities,
@@ -187,22 +234,17 @@ export function WorkbenchPage() {
     refresh: refreshCapabilities,
   } = useAgentCapabilities(activeAgentCode, ctrl.activeSession?.id);
   const thinkingControl = agentCapabilities?.thinkingControl;
-
-  // 能力契约热变更时同步草稿 thinkingMode 与 webSearchMode，避免界面与提交载荷漂移
-  useEffect(() => {
-    if (thinkingControl === 'LOCKED_ON') {
-      ctrl.updateDraft((prev) => (prev.thinkingMode === 'DEEP' ? prev : { ...prev, thinkingMode: 'DEEP' }));
-    } else if (thinkingControl === 'HIDDEN') {
-      ctrl.updateDraft((prev) => (prev.thinkingMode === 'AUTO' ? prev : { ...prev, thinkingMode: 'AUTO' }));
-    }
-  }, [thinkingControl, ctrl.updateDraft]);
-
   const webSearchEnabled = agentCapabilities?.webSearch?.enabled;
-  useEffect(() => {
-    if (webSearchEnabled === false) {
-      ctrl.updateDraft((prev) => (prev.webSearchMode === 'OFF' ? prev : { ...prev, webSearchMode: 'OFF' }));
-    }
-  }, [webSearchEnabled, ctrl.updateDraft]);
+
+  // B2-P1-01：能力契约临时受限时仅派生渲染与提交有效值，绝不改写 draft 与 localStorage 原始偏好
+  const effectiveThinkingMode =
+    thinkingControl === 'LOCKED_ON'
+      ? ('DEEP' as const)
+      : thinkingControl === 'HIDDEN'
+        ? ('AUTO' as const)
+        : ctrl.draft.thinkingMode;
+  const effectiveWebSearchMode: WebSearchMode =
+    webSearchEnabled === false ? 'OFF' : ctrl.draft.webSearchMode;
   const agentLabel = 'AI 经营总管家';
 
   const canApprove = hasAnyPermission(role, ['content.publish', 'lead.handoff']);
@@ -326,7 +368,27 @@ export function WorkbenchPage() {
             mediaKind: matchedKind,
             promptSummary: matchedPrompt,
           });
-        } else if (req.modalKind === 'geo_probe_evidence') {
+        } else if (req.modalKind === 'kb_citation_snippet') {
+          const allSurfaces = [
+            ...(ctrl.activeSession?.messages.flatMap((m) => m.a2uiSurfaces ?? []) ?? []),
+            ...(ctrl.streaming?.a2uiSurfaces ?? []),
+          ];
+          let matched: KbCitationItem | null = null;
+          for (const s of allSurfaces) {
+            if (!('updateComponents' in s)) continue;
+            for (const c of s.updateComponents.components) {
+              if (c.component !== 'kb_citations') continue;
+              const items = Array.isArray(c.props.items) ? (c.props.items as readonly KbCitationItem[]) : [];
+              const found = items.find((it) => it.citationKey === req.refId);
+              if (found) matched = found;
+            }
+          }
+          if (!matched || matched.excerptUnavailableReason || !matched.snippet) {
+            toast.info(matched?.excerptUnavailableReason || '当前无权查看或该资料片段已失效');
+            return;
+          }
+          setInspectKbCitation(matched);
+        } else if (req.modalKind === 'geo_probe_evidence' || req.modalKind === 'geo_citation_evidence') {
           void geoApi
             .getProbeEvidence(req.refId)
             .then((res) => setGeoEvidence(res.data))
@@ -406,12 +468,19 @@ export function WorkbenchPage() {
       onRemoveAttachments={(fileIds) =>
         ctrl.updateDraft((prev) => ({ ...prev, attachments: prev.attachments.filter((a) => !fileIds.has(a.fileId)) }))
       }
-      onSendVoiceDirect={(att) => ctrl.sendMessage({ content: '', attachments: [att] })}
-      thinkingMode={ctrl.draft.thinkingMode}
+      onSendVoiceDirect={async (att) => {
+        await ctrl.sendMessage({
+          content: '',
+          attachments: [att],
+          thinkingMode: effectiveThinkingMode,
+          webSearchMode: effectiveWebSearchMode,
+        });
+      }}
+      thinkingMode={effectiveThinkingMode}
       onToggleThinkingMode={() =>
         ctrl.updateDraft((prev) => ({ ...prev, thinkingMode: prev.thinkingMode === 'DEEP' ? 'AUTO' : 'DEEP' }))
       }
-      webSearchMode={ctrl.draft.webSearchMode}
+      webSearchMode={effectiveWebSearchMode}
       onCycleWebSearchMode={() =>
         ctrl.updateDraft((prev) => {
           const next: WebSearchMode =
@@ -423,6 +492,8 @@ export function WorkbenchPage() {
       activeTurn={ctrl.activeSession?.activeTurn ?? null}
       queuedTurns={ctrl.activeSession?.queuedTurns ?? []}
       agentName={agentLabel}
+      currentProgressLabel={currentProgressLabel}
+      pendingApprovalCount={sessionPendingApprovalCount}
       connectionStatus={ctrl.connectionStatus}
       turnBusyAction={ctrl.turnBusyAction}
       queueBusyTurnId={ctrl.queueBusyTurnId}
@@ -431,6 +502,7 @@ export function WorkbenchPage() {
       onPauseTurn={() => void ctrl.pauseActiveTurn()}
       onResumeTurn={() => void ctrl.resumeActiveTurn()}
       onCancelTurn={() => void ctrl.cancelActiveTurn()}
+      onJumpToPendingApproval={handleJumpToPendingApproval}
       onReconnect={ctrl.reconnectSession}
       onEditQueuedTurn={ctrl.editQueuedTurn}
       onWithdrawQueuedTurn={ctrl.withdrawQueuedTurn}
@@ -465,7 +537,12 @@ export function WorkbenchPage() {
           : null
       }
       focusEndToken={focusEndToken}
-      onSend={() => ctrl.sendMessage()}
+      onSend={async () => {
+        await ctrl.sendMessage({
+          thinkingMode: effectiveThinkingMode,
+          webSearchMode: effectiveWebSearchMode,
+        });
+      }}
       onStop={ctrl.stopGeneration}
     />
       {billingNotice ? (
@@ -573,6 +650,7 @@ export function WorkbenchPage() {
             onKeywordChange={ctrl.setKeyword}
             onStatusFilterChange={ctrl.setStatusFilter}
             onCreateNew={() => {
+              setPendingCrossStoreOpen(null);
               setBroadcastViewOpen(false);
               ctrl.startNewSession();
             }}
@@ -581,6 +659,7 @@ export function WorkbenchPage() {
             onSelectBroadcast={() => setBroadcastViewOpen(true)}
             onCollapse={() => setSidebarOpen(false)}
             onSelectSession={(id) => {
+              setPendingCrossStoreOpen(null);
               setBroadcastViewOpen(false);
               void ctrl.selectSession(id);
               if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches) {
@@ -651,15 +730,46 @@ export function WorkbenchPage() {
         }
         composer={broadcastViewOpen ? null : composerElement}
         composerNotice={
-          ctrl.oauthFallbackUrl ? (
-            <InlineCallout tone="warn">
-              <Button asChild variant="link">
-                <a href={ctrl.oauthFallbackUrl} target="_blank" rel="noopener noreferrer">
-                  打开授权页面（新标签页）
-                </a>
-              </Button>
-            </InlineCallout>
-          ) : null
+          <div className="space-y-2">
+            {ctrl.crossStoreNotice ? (
+              <InlineCallout tone="warn">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{ctrl.crossStoreNotice.message}</span>
+                  <div className="flex items-center gap-2">
+                    {ctrl.crossStoreNotice.targetStoreId ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          const targetStoreId = ctrl.crossStoreNotice?.targetStoreId;
+                          const targetSessionId = ctrl.crossStoreNotice?.sessionId;
+                          if (!targetStoreId || !targetSessionId) return;
+                          setPendingCrossStoreOpen({ sessionId: targetSessionId, targetStoreId });
+                          ctrl.dismissCrossStoreNotice();
+                          setCurrentStoreId(targetStoreId);
+                        }}
+                      >
+                        切换门店并打开
+                      </Button>
+                    ) : null}
+                    <Button type="button" variant="ghost" size="sm" onClick={ctrl.dismissCrossStoreNotice}>
+                      返回
+                    </Button>
+                  </div>
+                </div>
+              </InlineCallout>
+            ) : null}
+            {ctrl.oauthFallbackUrl ? (
+              <InlineCallout tone="warn">
+                <Button asChild variant="link">
+                  <a href={ctrl.oauthFallbackUrl} target="_blank" rel="noopener noreferrer">
+                    打开授权页面（新标签页）
+                  </a>
+                </Button>
+              </InlineCallout>
+            ) : null}
+          </div>
         }
       />
 
@@ -796,6 +906,40 @@ export function WorkbenchPage() {
             <div className="flex justify-end">
               <GeoPreview page={geoAnchorPreview}/><Button variant="primary" onClick={() => navigate('/geo?tab=anchors')}>
                 前往名片页管理
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(inspectKbCitation)}
+        onOpenChange={(open) => {
+          if (!open) setInspectKbCitation(null);
+        }}
+        title={inspectKbCitation?.documentTitle || '企业资料原文片段'}
+        size="md"
+      >
+        {inspectKbCitation ? (
+          <div className="space-y-3">
+            {inspectKbCitation.pageNo || inspectKbCitation.sectionPath?.length ? (
+              <Text size="label" tone="muted">
+                {[
+                  inspectKbCitation.pageNo ? `第 ${inspectKbCitation.pageNo} 页` : null,
+                  inspectKbCitation.sectionPath?.length ? inspectKbCitation.sectionPath.join(' / ') : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            ) : null}
+            <div className="max-h-[55vh] overflow-y-auto overscroll-contain">
+              <Text size="body" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {inspectKbCitation.snippet || '当前无权查看或该资料片段已失效'}
+              </Text>
+            </div>
+            <div className="flex justify-end">
+              <Button type="button" variant="primary" size="sm" onClick={() => setInspectKbCitation(null)}>
+                关闭
               </Button>
             </div>
           </div>

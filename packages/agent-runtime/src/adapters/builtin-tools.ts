@@ -4,8 +4,12 @@ import type { FileQueryPort } from '@lingshu/core-domains/file';
 import type { KbSearchPort } from '@lingshu/kb';
 import {
   KbBizScopeCategorySchema,
+  SurfaceIdSchema,
+  type A2UIV1Message,
   type AgentKbPolicy,
   type KbBizScopeCategory,
+  type KbCitationItem,
+  type KbCitationsCardProps,
   type KbId,
 } from '@lingshu/shared';
 import type { ToolSpec } from '../core/types.js';
@@ -123,6 +127,28 @@ export function intersectKbSearchScope(
   };
 }
 
+/** 构造标准 kb_citations A2UI v1.0 卡片（严禁暴露 documentId / chunkId 等内部编号） */
+function buildKbCitationsSurface(
+  surfaceKey: string,
+  props: KbCitationsCardProps,
+): A2UIV1Message {
+  const safeKey = surfaceKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'turn';
+  return {
+    version: '1.0',
+    updateComponents: {
+      surfaceId: SurfaceIdSchema.parse(`sfc_kbc_${safeKey}`),
+      rootComponentId: 'kb_citations_root',
+      components: [
+        {
+          id: 'kb_citations_root',
+          component: 'kb_citations',
+          props,
+        },
+      ],
+    },
+  };
+}
+
 /** 按当前员工作用域构造 kb_search 工具（支持受控 kbIds/bizScopes 收窄，服务端强制交集截断） */
 export function createScopedKbSearchTool(
   kbPort: KbSearchPort,
@@ -131,7 +157,7 @@ export function createScopedKbSearchTool(
   return {
     name: 'kb_search',
     description:
-      '检索当前企业或门店的知识库文档与业务规则，返回最相关的知识片段、文档溯源 ID 与内嵌图引用。可按花名册传入 kbIds 或 bizScopes 精准收窄检索范围。',
+      '检索当前企业或门店的知识库文档与业务规则，返回最相关的知识片段、文档溯源与内嵌图引用。可按花名册传入 kbIds 或 bizScopes 精准收窄检索范围。回答引用资料时只写文档标题与章节，严禁输出内部编号。',
     parameters: z.object({
       query: z.string().trim().min(1, '检索词不能为空').max(500),
       topK: z.number().int().min(1).max(10).optional().default(5),
@@ -143,44 +169,101 @@ export function createScopedKbSearchTool(
     isReadOnly: true,
     timeoutMs: 15_000,
     retryable: true,
-    async execute(ctx, args) {
+    async execute(ctx, args, _signal, execCtx) {
+      // B2-P1-04：同轮多次 kb_search 使用 executionId 隔离 surfaceId 与 citationKey，避免后一次覆盖前一次命中
+      const surfaceKey = execCtx?.executionId ?? execCtx?.turnId ?? ctx.traceId;
+      const querySummary = args.query.slice(0, 120);
       const intersected = intersectKbSearchScope(scope, args.kbIds, args.bizScopes);
       if (intersected.empty) {
+        const surface = buildKbCitationsSurface(surfaceKey, {
+          status: 'ZERO_HIT',
+          querySummary,
+          statusMessage: '未找到可引用的企业资料',
+          items: [],
+        });
         return {
-          ok: true,
-          hitCount: 0,
-          hits: [],
-          notice: intersected.reason,
+          __a2uiSurfaces: [surface],
+          data: {
+            ok: true,
+            hitCount: 0,
+            hits: [],
+            notice: intersected.reason,
+          },
         };
       }
-      const res = await kbPort.search(ctx, {
-        query: args.query,
-        storeId: ctx.storeId,
-        topK: args.topK,
-        includePlatformShared: args.includePlatformShared,
-        callerSource: 'agent_chat',
-        ...(intersected.kbIds ? { kbIds: intersected.kbIds as readonly KbId[] } : {}),
-        ...(intersected.bizScopes !== undefined ? { bizScopes: intersected.bizScopes } : {}),
-        ...(intersected.platformKbIds
-          ? { recommendedPlatformKbIds: intersected.platformKbIds as readonly KbId[] }
-          : {}),
-      });
-      // H-10：完整透出文档/分块溯源与内嵌图引用字段
-      return {
-        ok: true,
-        hitCount: res.hits.length,
-        hits: res.hits.map((h) => ({
-          documentId: h.documentId,
-          chunkId: h.parentChunkId,
-          matchedChildChunkId: h.matchedChildChunkId,
-          documentTitle: h.documentTitle,
-          score: h.score,
-          content: h.content,
-          ...(h.pageNo !== undefined ? { pageNo: h.pageNo } : {}),
-          ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath } : {}),
-          ...(h.attachments.length > 0 ? { attachments: h.attachments } : {}),
-        })),
-      };
+      try {
+        const res = await kbPort.search(ctx, {
+          query: args.query,
+          storeId: ctx.storeId,
+          topK: args.topK,
+          includePlatformShared: args.includePlatformShared,
+          callerSource: 'agent_chat',
+          ...(intersected.kbIds ? { kbIds: intersected.kbIds as readonly KbId[] } : {}),
+          ...(intersected.bizScopes !== undefined ? { bizScopes: intersected.bizScopes } : {}),
+          ...(intersected.platformKbIds
+            ? { recommendedPlatformKbIds: intersected.platformKbIds as readonly KbId[] }
+            : {}),
+        });
+        const keyPrefix = surfaceKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(-12) || 'kbc';
+        const citationItems: KbCitationItem[] = res.hits.slice(0, 10).map((h, idx) => ({
+          citationKey: `cite_${keyPrefix}_${idx}`,
+          documentTitle: h.documentTitle.trim().slice(0, 200) || '企业资料',
+          ...(typeof h.pageNo === 'number' && h.pageNo > 0 ? { pageNo: h.pageNo } : {}),
+          ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath.slice(0, 6).map((s) => s.slice(0, 120)) } : {}),
+          ...(h.content.trim() ? { snippet: h.content.trim().slice(0, 1000) } : {}),
+        }));
+        const surface = buildKbCitationsSurface(
+          surfaceKey,
+          citationItems.length > 0
+            ? {
+                status: 'CITED',
+                querySummary,
+                items: citationItems,
+              }
+            : {
+                status: 'ZERO_HIT',
+                querySummary,
+                statusMessage: '未找到可引用的企业资料',
+                items: [],
+              },
+        );
+        // H-10 / B2-P1-04：工具结果保留 citationKey 与内部溯源字段供服务端读路径重校验权限，卡片 props 严禁暴露内部编号
+        return {
+          __a2uiSurfaces: [surface],
+          data: {
+            ok: true,
+            hitCount: res.hits.length,
+            hits: res.hits.map((h, idx) => ({
+              ...(idx < 10 ? { citationKey: `cite_${keyPrefix}_${idx}` } : {}),
+              documentId: h.documentId,
+              chunkId: h.parentChunkId,
+              matchedChildChunkId: h.matchedChildChunkId,
+              documentTitle: h.documentTitle,
+              score: h.score,
+              content: h.content,
+              ...(h.pageNo !== undefined ? { pageNo: h.pageNo } : {}),
+              ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath } : {}),
+              ...(h.attachments.length > 0 ? { attachments: h.attachments } : {}),
+            })),
+          },
+        };
+      } catch {
+        const surface = buildKbCitationsSurface(surfaceKey, {
+          status: 'SEARCH_ERROR',
+          querySummary,
+          statusMessage: '企业资料检索暂时不可用，请稍后重试',
+          items: [],
+        });
+        return {
+          __a2uiSurfaces: [surface],
+          data: {
+            ok: false,
+            hitCount: 0,
+            hits: [],
+            notice: '企业资料检索暂时不可用',
+          },
+        };
+      }
     },
   };
 }

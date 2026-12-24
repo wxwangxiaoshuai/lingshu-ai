@@ -46,6 +46,7 @@ import {
   type PlanCode,
   type SendMessageReceiptDto,
   type SessionId,
+  type StoreId,
   type TenantContext,
   type WebSearchCapabilityDto,
   type WebSearchMode,
@@ -98,6 +99,8 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
     getSessionSnapshot: sessionOps.getSessionSnapshot,
     loadCommittedFramesAfterSeq: sessionOps.loadCommittedFramesAfterSeq,
     requireReadableSession: sessionOps.requireReadableSession,
+    resolveLiveReaderContext: sessionOps.resolveLiveReaderContext,
+    listSessionRedactionTokens: sessionOps.listSessionRedactionTokens,
     updateSession: sessionOps.updateSession,
     archiveSession: sessionOps.archiveSession,
     unarchiveSession: sessionOps.unarchiveSession,
@@ -319,6 +322,15 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           }),
         );
       }
+      // BR-01：当前门店钉在会话创建时的 store_id，跨店发消息直接拒绝，防止执行目标漂移
+      if (session.storeId && ctx.storeId && session.storeId !== ctx.storeId) {
+        throw AppError.of({
+          code: 'STORE_CONTEXT_MISMATCH',
+          httpStatus: 409,
+          message: '该对话属于其他门店，切换后可打开',
+        });
+      }
+      const executionStoreId = (session.storeId as StoreId | null) ?? ctx.storeId ?? null;
 
       // 【BR-01】积分预检仍在任何可执行 Turn 之前；余额不足时只落一条已完成回执，供历史回放，不入队
       const balance = await deps.creditQueryPort.getAccountSummary(ctx);
@@ -512,7 +524,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           thread,
           triggeredBy: ctx.userId,
           actorRole: ctx.role,
-          storeId: ctx.storeId ?? null,
+          storeId: executionStoreId,
           traceId: ctx.traceId,
           clientRequestId,
           content: input.content,

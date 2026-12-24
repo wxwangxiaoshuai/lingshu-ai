@@ -98,6 +98,10 @@ async function settlePartialOrReleaseOnFailure(
     readonly attempts: readonly ModelAttemptTrace[];
     readonly startMs: number;
     readonly redactedRequestSummary: unknown;
+    /** 仅审核能力使用的候选过滤钩子：在估价与并发租约申请前过滤非同模态候选 */
+    readonly candidateFilter?: (
+      candidates: readonly ResolvedModelCandidate[],
+    ) => readonly ResolvedModelCandidate[];
     readonly platformMeterMode?: (candidate: ResolvedModelCandidate) => PricingMeterMode | undefined;
   },
 ): Promise<{ readonly points: number; readonly costCnyMicros: number }> {
@@ -253,6 +257,10 @@ export async function executeModalityWithGovernance<T>(
     readonly expectedEmbeddingDimensions?: number;
     readonly preferRealtimePoolForSync?: boolean;
     readonly redactedRequestSummary: unknown;
+    /** 仅审核能力使用的候选过滤钩子：在估价与并发租约申请前过滤非同模态候选 */
+    readonly candidateFilter?: (
+      candidates: readonly ResolvedModelCandidate[],
+    ) => readonly ResolvedModelCandidate[];
     readonly platformMeterMode?: (candidate: ResolvedModelCandidate) => PricingMeterMode | undefined;
     readonly estimateForMode: (
       meterMode: PricingMeterMode,
@@ -278,7 +286,7 @@ export async function executeModalityWithGovernance<T>(
   const isAggregated = !isPlatform && params.billingContext?.mode === 'AGGREGATE_TO_PARENT';
   const snapshot = await deps.configCache.getSnapshot();
 
-  const plan = await resolveModalityCandidatePlan({
+  let plan = await resolveModalityCandidatePlan({
     ctx: params.ctx,
     target: params.target,
     requiredCapability: params.requiredCapability,
@@ -287,6 +295,23 @@ export async function executeModalityWithGovernance<T>(
     snapshot,
     circuitBreaker: deps.circuitBreaker,
   });
+
+  if (params.candidateFilter) {
+    const filtered = params.candidateFilter(plan.candidates);
+    if (filtered.length === 0) {
+      throw AppError.of({
+        code: 'MODERATION_NO_CANDIDATE',
+        httpStatus: 503,
+        retryable: false,
+        message: '没有可用的同模态审核模型',
+      });
+    }
+    plan = {
+      ...plan,
+      candidates: [...filtered],
+      totalTimeoutMs: filtered[0]!.mergedParams.totalTimeoutMs,
+    };
+  }
 
   const firstEst = params.estimateForMode('LLM_TOKEN', plan.candidates[0]!);
   const lease = await deps.rateLimiter.acquireOrThrow({

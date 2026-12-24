@@ -78,11 +78,25 @@ export function ApprovalInspectModal({
       }
     >
       {loading ? <Text tone="muted">正在加载审批详情…</Text> : null}
-      {error ? <Text tone="danger">{error}</Text> : null}
+      {error ? (
+        <div aria-live="polite">
+          <Text tone="danger">{error}</Text>
+        </div>
+      ) : null}
       {detail && !loading ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone={detail.status === 'PENDING' ? 'orange' : detail.status === 'REJECTED' ? 'red' : 'green'}>
+            <StatusBadge
+              tone={
+                detail.status === 'PENDING'
+                  ? 'orange'
+                  : detail.status === 'REJECTED'
+                    ? 'red'
+                    : detail.status === 'EXPIRED' || detail.status === 'CANCELLED'
+                      ? 'gray'
+                      : 'green'
+              }
+            >
               {HITL_APPROVAL_STATUS_LABELS[detail.status]}
             </StatusBadge>
             <StatusBadge tone="blue">{HITL_LEVEL_LABELS[detail.level]}</StatusBadge>
@@ -104,6 +118,11 @@ export function ApprovalInspectModal({
                   return res;
                 },
                 onSafeNavigate: onNavigate,
+                onInspectModal: (req) => {
+                  if (req.modalKind === 'approval_diff' && req.refId && onNavigate) {
+                    onNavigate(`/approvals?id=${encodeURIComponent(req.refId)}`);
+                  }
+                },
                 canDecide: detail.canDecide,
               }}
             >

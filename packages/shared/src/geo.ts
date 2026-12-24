@@ -325,7 +325,10 @@ export const GeoAnchorSyncCardPropsSchema = z
     compliancePassed: z.boolean(),
     approvalId: z.string().min(1).max(64),
     canDecide: z.boolean(),
-    resolvedState: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED']).default('PENDING'),
+    cannotDecideReason: z.string().max(200).optional(),
+    resolvedState: z
+      .enum(['PENDING', 'APPROVED', 'APPROVED_WITH_EDITS', 'REJECTED', 'EXPIRED', 'CANCELLED'])
+      .default('PENDING'),
   })
   .strict();
 export type GeoAnchorSyncCardProps = z.infer<typeof GeoAnchorSyncCardPropsSchema>;
@@ -349,8 +352,19 @@ export const GeoPublishApprovalCardPropsSchema = z
     verifyQrImageUrl: z.string().url().optional(),
     verifyQrExpiresAtIso: z.string().datetime().optional(),
     canDecide: z.boolean(),
+    cannotDecideReason: z.string().max(200).optional(),
     resolvedState: z
-      .enum(['PENDING', 'APPROVED', 'APPROVED_WITH_EDITS', 'REJECTED', 'SUCCEEDED', 'FAILED', 'NEED_HUMAN'])
+      .enum([
+        'PENDING',
+        'APPROVED',
+        'APPROVED_WITH_EDITS',
+        'REJECTED',
+        'EXPIRED',
+        'CANCELLED',
+        'SUCCEEDED',
+        'FAILED',
+        'NEED_HUMAN',
+      ])
       .default('PENDING'),
   })
   .strict();

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BusinessProfileUpdateCard,
+  HitlApprovalCard,
   LiquidActionProvider,
   PersonalMemoryNoticeBar,
   SystemOpConfirmCard,
@@ -176,5 +177,36 @@ describe('工作台系统写操作与双层记忆 A2UI 业务卡', () => {
     );
     expect(screen.getByText('已撤销该条个人偏好')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '撤销' })).toBeNull();
+  });
+
+  it('HitlApprovalCard 收敛态仅 APPROVED 渲染绿勾，REJECTED/EXPIRED/CANCELLED 使用中性图标（B3-P1-01）', () => {
+    const host = createMockHost();
+    const { container, rerender } = render(
+      <LiquidActionProvider adapter={host} surfaceId="sfc_hitl_1" catalogId="lingshu.business">
+        <HitlApprovalCard
+          approvalId="hitl_tone_01"
+          level="L2_INLINE_CONFIRM"
+          title="对外发布稿件"
+          summary="发布门店活动稿"
+          resolvedState={{ status: 'APPROVED', decidedAt: '2026-12-24T08:00:00.000Z' }}
+        />
+      </LiquidActionProvider>,
+    );
+    expect(container.querySelector('.text-success')).not.toBeNull();
+
+    for (const status of ['REJECTED', 'EXPIRED', 'CANCELLED'] as const) {
+      rerender(
+        <LiquidActionProvider adapter={host} surfaceId="sfc_hitl_1" catalogId="lingshu.business">
+          <HitlApprovalCard
+            approvalId="hitl_tone_01"
+            level="L2_INLINE_CONFIRM"
+            title="对外发布稿件"
+            summary="发布门店活动稿"
+            resolvedState={{ status, decidedAt: '2026-12-24T08:00:00.000Z' }}
+          />
+        </LiquidActionProvider>,
+      );
+      expect(container.querySelector('.text-success')).toBeNull();
+    }
   });
 });

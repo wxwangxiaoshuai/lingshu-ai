@@ -522,6 +522,7 @@ export { PersonalMemoryNoticeBar, type PersonalMemoryNoticeBarComponentProps } f
 export { RoutineConfigConfirmCard, type RoutineConfigConfirmCardComponentProps } from './ai/routine-config-confirm-card.js';
 export { ProactiveBriefCard, type ProactiveBriefCardComponentProps } from './ai/proactive-brief-card.js';
 export { WebSourcesCard, type WebSourcesCardComponentProps } from './ai/web-sources-card.js';
+export { KbCitationsCard, type KbCitationsCardComponentProps } from './ai/kb-citations-card.js';
 export { MediaGenerationCard, type MediaGenerationCardComponentProps } from './ai/media-generation-card.js';
 export { DesktopExecutionCard, type DesktopExecutionCardRenderProps } from './ai/desktop-execution-card.js';
 export { GeoDiagnosisCard, type GeoDiagnosisCardComponentProps } from './ai/geo-diagnosis-card.js';

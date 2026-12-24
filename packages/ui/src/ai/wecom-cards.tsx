@@ -6,6 +6,7 @@ import type {
 } from '@lingshu/shared';
 import { Text } from '../primitives.js';
 import { StatusBadge } from '../tag.js';
+import { resolveShareableUrl } from '../utils/resolve-url.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 
 const SOURCE_CHANNEL_LABELS: Readonly<Record<string, string>> = {
@@ -104,7 +105,7 @@ export function WecomCodeConfirmCard(
     );
   }
 
-  const copyPayload = props.createdEntryUrl ?? props.createdQrUrl;
+  const copyPayload = resolveShareableUrl(props.createdEntryUrl ?? props.createdQrUrl ?? undefined);
   const canOperate = props.canDecide && !props.readonlyMode;
 
   return (

@@ -507,6 +507,8 @@ export interface ModerationCheckRequest {
     readonly blockBps?: number;
   };
   readonly billingContext?: SubCallBillingContext;
+  /** 仅 KB 入库与切片改正文传 true，排除 direction === 'output' 的输出审核模型；playground 与媒资复检不传 */
+  readonly inputModerationOnly?: boolean;
   readonly signal?: AbortSignal;
 }
 

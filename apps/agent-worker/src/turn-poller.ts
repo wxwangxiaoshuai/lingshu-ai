@@ -10,6 +10,7 @@ import {
   agentSessionRepository,
   agentThreadRepository,
   agentTurnRepository,
+  storeRepository,
   userRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
@@ -242,36 +243,29 @@ export function createTurnPoller(deps: TurnPollerDeps) {
     };
 
     try {
-      // 消费排队 Turn 前实时回查用户状态与门店归属，放在 try 内防止 PG 瞬断触发 unhandledRejection。
-      const liveUser = await withTenantTransaction(deps.db, tenantId, (tx) =>
-        userRepository.findById(tx, tenantId, turn.triggeredBy as UserId),
+      // 消费排队 Turn 前先加载实时用户状态与会话记录，再组装 TenantContext（BR-01：绝不回落 users.store_id）
+      const [liveUser, preloadedSession] = await withTenantTransaction(deps.db, tenantId, (tx) =>
+        Promise.all([
+          userRepository.findById(tx, tenantId, turn.triggeredBy as UserId),
+          agentSessionRepository.findById(tx, tenantId, sessionId),
+        ]),
       );
-      const liveStoreId = (liveUser?.storeId as StoreId | null) ?? null;
       const liveRole = (liveUser?.role as UserRole) ?? (turn.actorRole as UserRole);
-      const ctx: TenantContext = {
-        traceId: turn.traceId as TraceId,
-        traceparent: turnSpanCtx.traceparent,
-        tenantId,
-        ...(liveStoreId ? { storeId: liveStoreId } : {}),
-        userId: turn.triggeredBy as UserId,
-        role: liveRole,
-        ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
-      };
+      const executionStoreId =
+        (turn.storeId as StoreId | null) ??
+        (preloadedSession?.storeId as StoreId | null) ??
+        null;
 
-      if (!liveUser || liveUser.status !== 'ACTIVE' || !hasPermission(liveRole, 'workspace.chat')) {
-        // 鉴权拦截发生在获取并发槽之前，必须凭 fencingToken 立即收口 FAILED(AUTH_FORBIDDEN)，防止被 catch 吞掉卡死 RUNNING。
-        deps.logger.warn(
-          { tenantId, turnId, runId, userId: turn.triggeredBy, liveStatus: liveUser?.status ?? null },
-          '发起人账号已停用、不存在或无工作台对话权限，立即终止排队 Turn',
-        );
-        const authFailSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
+      // 槽前早退收口辅助：凭 fencingToken 将 Turn 标为 FAILED 并清空 activeTurn，禁止落入通用 catch
+      const failTurnBeforeSlot = async (errorCode: string) => {
+        const failSeq = await withTenantTransaction(deps.db, tenantId, async (tx) => {
           const ok = await agentTurnRepository.assertFencingToken(tx, tenantId, { turnId, fencingToken, workerId });
           if (!ok) return null;
           await agentTurnRepository.transitionStatusFenced(tx, tenantId, {
             turnId,
             fencingToken,
             targetStatus: 'FAILED',
-            errorCode: 'AUTH_FORBIDDEN',
+            errorCode,
           });
           await agentThreadRepository.updateActiveTurn(tx, tenantId, threadId, null);
           const proactiveMeta = opts['proactiveRoutineRun'] as
@@ -292,19 +286,52 @@ export function createTurnPoller(deps: TurnPollerDeps) {
               succeeded: false,
               finalText: '',
               consumedCredits: 0,
-              errorMessage: 'AUTH_FORBIDDEN',
+              errorMessage: errorCode,
             });
           }
           return appendTurnStateInTx(tx, tenantId, sessionId, threadId, turnId, null, {
             turnId,
             threadId,
             status: 'FAILED',
-            errorCode: 'AUTH_FORBIDDEN',
+            errorCode,
           });
         });
-        await notifyCommitted(tenantId, sessionId, authFailSeq);
+        await notifyCommitted(tenantId, sessionId, failSeq);
+      };
+
+      if (!liveUser || liveUser.status !== 'ACTIVE' || !hasPermission(liveRole, 'workspace.chat')) {
+        deps.logger.warn(
+          { tenantId, turnId, runId, userId: turn.triggeredBy, liveStatus: liveUser?.status ?? null },
+          '发起人账号已停用、不存在或无工作台对话权限，立即终止排队 Turn',
+        );
+        await failTurnBeforeSlot('AUTH_FORBIDDEN');
         return;
       }
+
+      // 仅当本轮绑定了门店时校验本租户归属与未冻结；允许企业全局/主动托管/无门店历史会话继续执行
+      if (executionStoreId) {
+        const boundStore = await withTenantTransaction(deps.db, tenantId, (tx) =>
+          storeRepository.findById(tx, tenantId, executionStoreId),
+        );
+        if (!boundStore || boundStore.status !== 'ACTIVE') {
+          deps.logger.warn(
+            { tenantId, turnId, runId, executionStoreId, storeStatus: boundStore?.status ?? null },
+            '本轮绑定门店不存在或已冻结，立即按 fencing 早退收口为 STORE_FROZEN',
+          );
+          await failTurnBeforeSlot('STORE_FROZEN');
+          return;
+        }
+      }
+
+      const ctx: TenantContext = {
+        traceId: turn.traceId as TraceId,
+        traceparent: turnSpanCtx.traceparent,
+        tenantId,
+        ...(executionStoreId ? { storeId: executionStoreId } : {}),
+        userId: turn.triggeredBy as UserId,
+        role: liveRole,
+        ...(opts['entitlements'] ? { entitlements: opts['entitlements'] as TenantEntitlements } : {}),
+      };
       // 0. P0-3：获取租户 Redis 并发槽；若暂满则延后重新入队，不标 FAILED、不消耗重试次数
       const concLimit =
         ctx.entitlements?.cloudConcurrencyLimit ?? AGENT_KERNEL_INVARIANTS.DEFAULT_CONCURRENCY_FALLBACK;
@@ -406,6 +433,8 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           toolPlane: deps.toolPlane,
           capabilityProvider: deps.capabilityProvider,
           resolveSystemPackTool: deps.resolveSystemPackTool,
+          loadLiveUser: (tid, uid) =>
+            withTenantTransaction(deps.db, tid, (tx) => userRepository.findById(tx, tid, uid)),
           signal: abortCtrl.signal,
           logger: deps.logger,
         });

@@ -85,7 +85,9 @@ async function queryOrgOverview(db: LingShuDb, ctx: TenantContext) {
             memberCount: members.length,
             members: members.slice(0, 20).map((m) => ({
               userId: m.id,
-              displayName: m.displayName || m.mobile,
+              displayName:
+                m.displayName?.trim() ||
+                (m.mobile.length >= 7 ? `${m.mobile.slice(0, 3)}****${m.mobile.slice(-4)}` : '企业成员'),
               role: m.role,
             })),
           }

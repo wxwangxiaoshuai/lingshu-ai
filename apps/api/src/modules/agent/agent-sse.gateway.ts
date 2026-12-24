@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   AGENT_SSE_INVARIANTS,
   AppError,
+  createStreamingInviteRedactor,
   RedisKeys,
   SseEvent,
   type CommittedSseFrame,
@@ -18,6 +19,8 @@ async function flushCommittedFromPg(
   deps: {
     readonly reply: FastifyReply;
     readonly verifyAccess?: () => Promise<boolean>;
+    readonly onSurfaceCommitted?: () => Promise<void>;
+    readonly onPreviewBoundary?: () => void;
     readonly loadEventsAfterSeq: (
       afterSeq: number,
       limit: number,
@@ -44,6 +47,16 @@ async function flushCommittedFromPg(
     for (const item of frames) {
       if (isClosed()) break;
       if (item.seq <= cursor) continue;
+      if (item.event === 'a2ui.surface' && deps.onSurfaceCommitted) {
+        await deps.onSurfaceCommitted().catch(() => {});
+      }
+      // P1-05：助手消息或轮次状态提交时清空预览轨滞留尾巴，防止跨消息/跨轮串文
+      if (
+        deps.onPreviewBoundary &&
+        (item.event === 'message.committed' || item.event === 'turn.state')
+      ) {
+        deps.onPreviewBoundary();
+      }
       deps.reply.raw.write(SseEvent.formatCommitted(item.seq, item.event, item.data));
     }
     // P2-2：按原始 PG 行最大 seq 单调推进，避免整批均为内部忽略事件时提前中断
@@ -81,6 +94,7 @@ export async function streamSessionDualTrack(deps: {
     readonly hasMore: boolean;
   }>;
   readonly verifyAccess?: () => Promise<boolean>;
+  readonly loadRedactionTokens?: () => Promise<readonly string[]>;
   readonly keepaliveIntervalMs?: number;
 }): Promise<void> {
   // 1. 校验 Last-Event-ID 必须为非负整数 seq
@@ -99,10 +113,23 @@ export async function streamSessionDualTrack(deps: {
 
   let closed = false;
   let liveReady = false;
+  let redactionTokens: readonly string[] = [];
+  // P1-05：正文与思考预览轨使用独立脱敏缓冲，严禁思考片段尾巴串入正文
+  const textPreviewRedactor = createStreamingInviteRedactor(() => redactionTokens);
+  const thinkingPreviewRedactor = createStreamingInviteRedactor(() => redactionTokens);
+  const discardPreviewBuffers = () => {
+    textPreviewRedactor.discardPending();
+    thinkingPreviewRedactor.discardPending();
+  };
+  const refreshRedactionTokens = async () => {
+    if (!deps.loadRedactionTokens) return;
+    redactionTokens = await deps.loadRedactionTokens().catch(() => redactionTokens);
+  };
   const disconnectCtrl = new AbortController();
   const closeRevoked = () => {
     closed = true;
     liveReady = false;
+    discardPreviewBuffers();
     disconnectCtrl.abort();
   };
 
@@ -131,6 +158,23 @@ export async function streamSessionDualTrack(deps: {
           if (!liveReady || closed || deps.reply.raw.writableEnded) return;
           const frame = JSON.parse(raw) as SessionLivePreviewFrame;
           if (!frame || typeof frame.event !== 'string') return;
+          if (
+            (frame.event === 'text.delta' || frame.event === 'thinking.delta') &&
+            typeof frame.data === 'object' &&
+            frame.data !== null &&
+            typeof (frame.data as { delta?: unknown }).delta === 'string'
+          ) {
+            const redactor = frame.event === 'thinking.delta' ? thinkingPreviewRedactor : textPreviewRedactor;
+            const safeDelta = redactor.push((frame.data as { delta: string }).delta);
+            if (!safeDelta) return;
+            deps.reply.raw.write(
+              SseEvent.formatPreview({
+                ...frame,
+                data: { ...(frame.data as Record<string, unknown>), delta: safeDelta },
+              } as SessionLivePreviewFrame),
+            );
+            return;
+          }
           deps.reply.raw.write(SseEvent.formatPreview(frame));
         };
         previewQueue = previewQueue
@@ -168,8 +212,15 @@ export async function streamSessionDualTrack(deps: {
         cursor = lastSeq;
       }
 
-      // 5. 首次追平 cursor 之后的新提交事实，完成后开启预览轨透传
-      cursor = await flushCommittedFromPg(deps, cursor, () => closed, closeRevoked);
+      // 5. 首次追平 cursor 之后的新提交事实，完成后加载脱敏 token 集合再开启预览轨透传
+      const flushDeps = {
+        ...deps,
+        onSurfaceCommitted: refreshRedactionTokens,
+        onPreviewBoundary: discardPreviewBuffers,
+      };
+      cursor = await flushCommittedFromPg(flushDeps, cursor, () => closed, closeRevoked);
+      if (closed) return;
+      await refreshRedactionTokens();
       if (closed) return;
       liveReady = true;
 
@@ -188,10 +239,11 @@ export async function streamSessionDualTrack(deps: {
         if (reason === 'timeout') {
           deps.reply.raw.write(': keepalive\n\n');
         }
-        cursor = await flushCommittedFromPg(deps, cursor, () => closed, closeRevoked);
+        cursor = await flushCommittedFromPg(flushDeps, cursor, () => closed, closeRevoked);
       }
     } finally {
       liveReady = false;
+      discardPreviewBuffers();
       await unsubscribeLive?.().catch(() => {});
       await committedSub.unsubscribe().catch(() => {});
       if (!deps.reply.raw.writableEnded) {

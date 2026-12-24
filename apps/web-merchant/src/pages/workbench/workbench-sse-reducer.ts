@@ -1,13 +1,19 @@
-import type {
-  A2UIV1Message,
-  ActiveTurnViewDto,
-  AgentSessionDetailDto,
-  AsyncInboxUpdatedEventPayload,
-  CardStateEventPayload,
-  ComplianceAnnotationItem,
-  ProjectedSessionMessage,
-  SessionSnapshotPayload,
-  TurnStateEventPayload,
+import {
+  formatConvergedResolvedState,
+  HITL_CONVERGEABLE_CARD_COMPONENTS,
+  type A2UIV1Message,
+  type ActiveTurnViewDto,
+  type AgentSessionDetailDto,
+  type AgentTurnId,
+  type AsyncInboxUpdatedEventPayload,
+  type CardStateEventPayload,
+  type ComplianceAnnotationItem,
+  type HitlApprovalResolvedState,
+  type KbCitationItem,
+  type KbCitationsCardProps,
+  type ProjectedSessionMessage,
+  type SessionSnapshotPayload,
+  type TurnStateEventPayload,
 } from '@lingshu/shared';
 
 function extractReconcileComponentId(frame: A2UIV1Message): string | null {
@@ -87,19 +93,88 @@ export function applyCommittedMessage(
   return { ...prev, messages: nextMessages };
 }
 
-/** 提取 web_sources 业务卡的 surfaceId，确保同 Turn 多次搜索原位覆盖去重（防堆叠多胶囊） */
-function extractWebSourcesSurfaceId(frame: A2UIV1Message): string | null {
+/** 提取 web_sources 业务卡的 surfaceId，确保同 Turn 多次联网原位覆盖去重 */
+function extractReplaceableSurfaceId(frame: A2UIV1Message): string | null {
   if (!('updateComponents' in frame)) return null;
-  const hasWebSources = frame.updateComponents.components.some((c) => c.component === 'web_sources');
-  return hasWebSources ? frame.updateComponents.surfaceId : null;
+  const replaceable = frame.updateComponents.components.some((c) => c.component === 'web_sources');
+  return replaceable ? frame.updateComponents.surfaceId : null;
 }
 
-/** 应用 a2ui.surface：挂载至最近 assistant 消息，并对 manual_reconcile / web_sources 原位覆盖去重 */
+function isKbCitationsSurface(frame: A2UIV1Message): boolean {
+  return (
+    'updateComponents' in frame &&
+    frame.updateComponents.components.some((c) => c.component === 'kb_citations')
+  );
+}
+
+/** B2-P1-04：同轮多次 kb_search 合并去重（保留有效命中，不被后续零命中/故障覆盖） */
+function mergeKbCitationsSurfaces(prev: A2UIV1Message, next: A2UIV1Message): A2UIV1Message {
+  if (!('updateComponents' in prev) || !('updateComponents' in next)) return next;
+  const prevComp = prev.updateComponents.components.find((c) => c.component === 'kb_citations');
+  const nextComp = next.updateComponents.components.find((c) => c.component === 'kb_citations');
+  if (!prevComp || !nextComp) return next;
+  const p = prevComp.props as unknown as KbCitationsCardProps;
+  const n = nextComp.props as unknown as KbCitationsCardProps;
+  const prevItems = Array.isArray(p.items) ? p.items : [];
+  const nextItems = Array.isArray(n.items) ? n.items : [];
+  const deduped: KbCitationItem[] = [];
+  const seen = new Set<string>();
+  for (const item of [...prevItems, ...nextItems]) {
+    const sig = `${item.documentTitle}::${item.pageNo ?? ''}::${(item.sectionPath ?? []).join('/')}::${(item.snippet ?? item.excerptUnavailableReason ?? '').slice(0, 80)}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    deduped.push(item);
+    if (deduped.length >= 10) break;
+  }
+  const mergedQuery =
+    p.querySummary && n.querySummary && p.querySummary !== n.querySummary
+      ? `${p.querySummary}；${n.querySummary}`.slice(0, 120)
+      : (n.querySummary ?? p.querySummary);
+  let mergedStatus: KbCitationsCardProps['status'];
+  if (deduped.length > 0) {
+    mergedStatus = p.status === 'CITED' || n.status === 'CITED' ? 'CITED' : 'HIT_UNUSED';
+  } else if (p.status === 'SEARCH_ERROR' || n.status === 'SEARCH_ERROR') {
+    mergedStatus = 'SEARCH_ERROR';
+  } else if (p.status === 'ZERO_HIT' || n.status === 'ZERO_HIT') {
+    mergedStatus = 'ZERO_HIT';
+  } else {
+    mergedStatus = n.status;
+  }
+  const mergedProps: KbCitationsCardProps = {
+    status: mergedStatus,
+    ...(mergedQuery ? { querySummary: mergedQuery } : {}),
+    ...(deduped.length === 0 && (n.statusMessage ?? p.statusMessage)
+      ? { statusMessage: n.statusMessage ?? p.statusMessage }
+      : {}),
+    items: deduped,
+  };
+  return {
+    ...prev,
+    updateComponents: {
+      ...prev.updateComponents,
+      components: prev.updateComponents.components.map((c) =>
+        c.component === 'kb_citations' ? { ...c, props: mergedProps } : c,
+      ),
+    },
+  };
+}
+
+export type A2uiSurfaceFramePayload =
+  | A2UIV1Message
+  | { readonly message: A2UIV1Message; readonly turnId?: AgentTurnId | null };
+
+/** 应用 a2ui.surface：解包 { message, turnId } 信封（兼容历史裸消息），同 turnId 挂载，并对 manual_reconcile / web_sources 去重、kb_citations 累积合并 */
 export function applyA2uiSurfaceEvent(
   prev: AgentSessionDetailDto,
   seq: number,
-  card: A2UIV1Message,
+  rawData: A2uiSurfaceFramePayload,
 ): AgentSessionDetailDto {
+  const envelope =
+    rawData && typeof rawData === 'object' && 'message' in rawData
+      ? (rawData as { readonly message: A2UIV1Message; readonly turnId?: AgentTurnId | null })
+      : { message: rawData as A2UIV1Message, turnId: null };
+  const card = envelope.message;
+  const frameTurnId = envelope.turnId ?? null;
   const nextMessages = [...prev.messages];
   const reconcileCompId = extractReconcileComponentId(card);
   if (reconcileCompId) {
@@ -116,12 +191,28 @@ export function applyA2uiSurfaceEvent(
     }
   }
 
-  const webSourcesSid = extractWebSourcesSurfaceId(card);
-  if (webSourcesSid) {
+  if (isKbCitationsSurface(card)) {
+    for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
+      const candidate = nextMessages[i]!;
+      if (frameTurnId && candidate.turnId !== frameTurnId) continue;
+      const surfaces = candidate.a2uiSurfaces;
+      if (!surfaces) continue;
+      const hitIdx = surfaces.findIndex(isKbCitationsSurface);
+      if (hitIdx >= 0) {
+        const nextSurfaces = [...surfaces];
+        nextSurfaces[hitIdx] = mergeKbCitationsSurfaces(surfaces[hitIdx]!, card);
+        nextMessages[i] = { ...candidate, a2uiSurfaces: nextSurfaces };
+        return { ...prev, messages: nextMessages };
+      }
+    }
+  }
+
+  const replaceableSid = extractReplaceableSurfaceId(card);
+  if (replaceableSid) {
     for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
       const surfaces = nextMessages[i]!.a2uiSurfaces;
       if (!surfaces) continue;
-      const hitIdx = surfaces.findIndex((s) => extractWebSourcesSurfaceId(s) === webSourcesSid);
+      const hitIdx = surfaces.findIndex((s) => extractReplaceableSurfaceId(s) === replaceableSid);
       if (hitIdx >= 0) {
         const nextSurfaces = [...surfaces];
         nextSurfaces[hitIdx] = card;
@@ -132,15 +223,16 @@ export function applyA2uiSurfaceEvent(
   }
 
   for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
-    if (nextMessages[i]!.role === 'assistant') {
-      const target = nextMessages[i]!;
-      nextMessages[i] = { ...target, a2uiSurfaces: [...(target.a2uiSurfaces ?? []), card] };
-      return { ...prev, messages: nextMessages };
-    }
+    const candidate = nextMessages[i]!;
+    if (candidate.role !== 'assistant') continue;
+    if (frameTurnId && candidate.turnId !== frameTurnId) continue;
+    nextMessages[i] = { ...candidate, a2uiSurfaces: [...(candidate.a2uiSurfaces ?? []), card] };
+    return { ...prev, messages: nextMessages };
   }
   nextMessages.push({
     seq,
     role: 'assistant',
+    ...(frameTurnId ? { turnId: frameTurnId } : {}),
     content: '',
     a2uiSurfaces: [card],
     createdAt: new Date().toISOString(),
@@ -186,7 +278,15 @@ export function applyTurnStateEvent(
   }
 
   let nextActive: ActiveTurnViewDto | null = prev.activeTurn;
-  if (
+  if (payload.status === 'QUEUED' && prev.activeTurn?.turnId === payload.turnId) {
+    // 审批/信号唤醒后同轮回到 QUEUED，立即清除 WAITING 态避免界面残留「等待审批」
+    nextActive = {
+      ...prev.activeTurn,
+      status: 'QUEUED',
+      waitKind: null,
+      deadlineAt: null,
+    };
+  } else if (
     payload.status === 'RUNNING' ||
     payload.status === 'WAITING' ||
     payload.status === 'PAUSED' ||
@@ -215,8 +315,32 @@ export function applyTurnStateEvent(
     nextActive = null;
   }
 
+  const hasCreditPatch =
+    typeof payload.consumedCredits === 'number' || typeof payload.creditSettling === 'boolean';
+  const nextMessages = prev.messages.some(
+    (m) =>
+      m.turnId === payload.turnId &&
+      (m.turnStatus !== payload.status || hasCreditPatch),
+  )
+    ? prev.messages.map((m) =>
+        m.turnId === payload.turnId
+          ? {
+              ...m,
+              turnStatus: payload.status,
+              ...(typeof payload.consumedCredits === 'number'
+                ? { turnConsumedCredits: payload.consumedCredits }
+                : {}),
+              ...(typeof payload.creditSettling === 'boolean'
+                ? { turnCreditSettling: payload.creditSettling }
+                : {}),
+            }
+          : m,
+      )
+    : prev.messages;
+
   return {
     ...prev,
+    messages: nextMessages,
     activeTurn: nextActive,
     queuedTurns: nextQueued,
     hasActiveRun: Boolean(nextActive || nextQueued.length > 0),
@@ -344,17 +468,24 @@ export function applyCardStateEvent(
           }
         }
         if (
-          (payload.cardKind === 'hitl_approval' ||
-            payload.cardKind === 'temp_hire_confirm' ||
-            payload.cardKind === 'kb_chunk_edit_confirm' ||
-            payload.cardKind === 'system_op_confirm' ||
-            payload.cardKind === 'business_profile_update') &&
-          comp.component === payload.cardKind &&
+          HITL_CONVERGEABLE_CARD_COMPONENTS.has(comp.component) &&
+          !(comp.component === 'system_op_confirm' && comp.props.mode === 'RECEIPT') &&
+          (payload.cardKind === comp.component || payload.cardKind === 'hitl_approval') &&
           comp.props.approvalId === payload.refId &&
           payload.resolvedState
         ) {
           surfaceChanged = true;
-          return { ...comp, props: { ...comp.props, resolvedState: payload.resolvedState } };
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              canDecide: false,
+              resolvedState: formatConvergedResolvedState(
+                comp.component,
+                payload.resolvedState as unknown as HitlApprovalResolvedState,
+              ),
+            },
+          };
         }
         if (
           payload.cardKind === 'manual_reconcile' &&

@@ -180,7 +180,7 @@ function createModalitySnapshot(): ModelRuntimeSnapshot {
     displayName: '内容安全审核',
     modelType: 'moderation',
     capabilities: ['moderation'],
-    configJson: { supportedModalities: ['text', 'image'] },
+    configJson: { supportedModalities: ['text'] },
   };
 
   const baseProfile: ModelRoutingProfileRow = {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   IdFactory,
+  validateA2UIMessage,
   type PlanBoardState,
   type TenantContext,
 } from '@lingshu/shared';
@@ -73,13 +74,14 @@ describe('plan_write / plan_step_update 与 A2UI v1.0 固定 surfaceId 更新', 
     const updateMsg = doneRes.__a2uiSurfaces[0]!;
     expect('updateComponents' in updateMsg).toBe(true);
     if ('updateComponents' in updateMsg) {
-      expect(updateMsg.updateComponents.surfaceId).toBe(`srf_plan_${planId}`);
+      expect(updateMsg.updateComponents.surfaceId).toBe(`sfc_plan_${planId}`);
       expect(updateMsg.updateComponents.components[0]?.props.collapsedByDefault).toBe(true);
     }
+    expect(validateA2UIMessage(updateMsg, { allowServerBusinessCatalog: true }).ok).toBe(true);
     expect(formatActivePlanBoardTailHint(stored!)).toBeNull();
   });
 
-  it('buildPlanBoardSurfaceMessages 严格输出标准 A2UI v1.0 帧', () => {
+  it('buildPlanBoardSurfaceMessages 严格输出标准 A2UI v1.0 帧且通过共享校验器', () => {
     const msgs = buildPlanBoardSurfaceMessages(
       {
         planId: 'p_abc',
@@ -95,7 +97,7 @@ describe('plan_write / plan_step_update 与 A2UI v1.0 固定 surfaceId 更新', 
     expect(msgs[0]).toMatchObject({
       version: '1.0',
       createSurface: {
-        surfaceId: 'srf_plan_p_abc',
+        surfaceId: 'sfc_plan_p_abc',
         catalogId: 'lingshu.business',
         catalogVersion: '1.0',
       },
@@ -103,9 +105,12 @@ describe('plan_write / plan_step_update 与 A2UI v1.0 固定 surfaceId 更新', 
     expect(msgs[1]).toMatchObject({
       version: '1.0',
       updateComponents: {
-        surfaceId: 'srf_plan_p_abc',
+        surfaceId: 'sfc_plan_p_abc',
         components: [{ component: 'plan_board', props: { collapsedByDefault: true } }],
       },
     });
+    for (const msg of msgs) {
+      expect(validateA2UIMessage(msg, { allowServerBusinessCatalog: true }).ok).toBe(true);
+    }
   });
 });

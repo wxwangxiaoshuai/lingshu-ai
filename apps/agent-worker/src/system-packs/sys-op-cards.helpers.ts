@@ -1,5 +1,6 @@
 import {
   IdFactory,
+  SurfaceIdSchema,
   type A2UIV1Message,
   type BusinessProfileUpdateCardProps,
   type PersonalMemoryNoticeBarProps,
@@ -59,21 +60,24 @@ export function buildSystemOpConfirmSurface(input: {
 
 /** 构造 system_op_confirm 执行回执态 A2UI 卡片（UI-01 RECEIPT 模式，经 ToolA2uiResultMarker 持久化） */
 export function buildSystemOpReceiptSurface(input: {
+  readonly surfaceId?: string;
   readonly operationTitle: string;
   readonly targetDisplayName?: string;
   readonly receiptSummary?: string;
+  readonly inviteId?: string;
   readonly copyableLink?: string;
   readonly copyableLinkLabel?: string;
   readonly degradedNotice?: string;
   readonly fallbackRoutePath?: string;
   readonly fallbackRouteLabel?: string;
 }): A2UIV1Message {
-  const surfaceId = IdFactory.surface();
+  const surfaceId = input.surfaceId ? SurfaceIdSchema.parse(input.surfaceId) : IdFactory.surface();
   const props: SystemOpConfirmCardProps = {
     mode: 'RECEIPT',
     operationTitle: input.operationTitle,
     ...(input.targetDisplayName ? { targetDisplayName: input.targetDisplayName } : {}),
     ...(input.receiptSummary ? { receiptSummary: input.receiptSummary } : {}),
+    ...(input.inviteId ? { inviteId: input.inviteId } : {}),
     ...(input.copyableLink ? { copyableLink: input.copyableLink } : {}),
     ...(input.copyableLinkLabel ? { copyableLinkLabel: input.copyableLinkLabel } : {}),
     ...(input.degradedNotice ? { degradedNotice: input.degradedNotice } : {}),

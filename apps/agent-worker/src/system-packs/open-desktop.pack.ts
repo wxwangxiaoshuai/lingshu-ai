@@ -10,6 +10,7 @@ import type { ComplianceGuardService } from '@lingshu/compliance';
 import {
   AppError,
   assertPermission,
+  hasPermission,
   IdFactory,
   isSafeExternalHttpUrl,
   type A2UIV1Message,
@@ -66,11 +67,6 @@ export function buildDesktopExecutionCard(props: DesktopExecutionCardProps): A2U
   const surfaceId = IdFactory.surface();
   return {
     version: '1.0',
-    createSurface: {
-      surfaceId,
-      catalogId: 'lingshu.business',
-      catalogVersion: '1.0',
-    },
     updateComponents: {
       surfaceId,
       components: [
@@ -81,7 +77,7 @@ export function buildDesktopExecutionCard(props: DesktopExecutionCardProps): A2U
         },
       ],
     },
-  } as unknown as A2UIV1Message;
+  };
 }
 
 export interface CreateOpenDesktopPackDeps {
@@ -142,7 +138,7 @@ export function createOpenDesktopPack(deps: CreateOpenDesktopPackDeps): SystemCa
     displayName: '知乎图文草稿/发布',
     description: '通过商家本地桌面执行端将合规图文保存至知乎草稿箱或直接发布',
     parameters: DESKTOP_ZHIHU_ARTICLE_ARGS_SCHEMA,
-    requiredPermission: 'desktop.operate',
+    requiredPermission: 'content.publish',
     isReadOnly: false,
     isWriteExternal: true,
     hitlLevel: 'L2_INLINE_CONFIRM',
@@ -153,6 +149,7 @@ export function createOpenDesktopPack(deps: CreateOpenDesktopPackDeps): SystemCa
     meterKey: null,
     async beforeHitlGuard(ctx, args) {
       assertPermission(ctx, 'content.publish');
+      assertPermission(ctx, 'desktop.operate');
       const compliance = await deps.complianceGuard.checkFields(ctx, {
         channel: 'GENERAL',
         scene: args.mode === 'PUBLISH' ? 'public_publish' : 'internal_draft',
@@ -263,7 +260,7 @@ export function createOpenDesktopCardBuilders(
       slotLabel: slotInfo?.accountLabel ?? '知乎账号槽位',
       storeName: slotInfo?.storeName,
       compliancePassed: true,
-      canDecide: true,
+      canDecide: hasPermission(ctx.role, 'desktop.operate'),
     });
   };
   return [['desktop_zhihu_article', zhihuBuilder]];

@@ -18,7 +18,7 @@ import {
   type SmsProviderPort,
   type SmsVerificationServicePort,
 } from '../infra/sms/sms.port.js';
-import { toMaskedMemberDto } from './domain/team.rules.js';
+import { isPgUniqueViolation, toMaskedMemberDto } from './domain/team.rules.js';
 import type {
   TeamDataStorePort,
   TeamInviteEntity,
@@ -116,19 +116,43 @@ export function createInviteService(deps: {
 
     async createInvite(
       ctx: TenantContext,
-      input: { role: MerchantSubRole; storeId: StoreId; expiresInHours?: number },
+      input: { role: MerchantSubRole; storeId: StoreId; expiresInHours?: number; idempotencyKey?: string },
     ): Promise<{ invite: TeamInviteDto; invitePath: string }> {
+      const readByKey = async (key: string) => {
+        if (!deps.teamStore.findInviteByIdempotencyKey) return null;
+        const existing = await deps.teamStore.findInviteByIdempotencyKey(ctx.tenantId, key);
+        if (!existing) return null;
+        const dto = toInviteDto(existing);
+        return { invite: dto, invitePath: dto.invitePath };
+      };
+
+      if (input.idempotencyKey) {
+        const replay = await readByKey(input.idempotencyKey);
+        if (replay) return replay;
+      }
+
       const hours = input.expiresInHours ?? 168;
       const token = randomBytes(32).toString('base64url');
       const expiresAt = new Date(Date.now() + hours * 3600 * 1000);
 
-      const created = await deps.teamStore.createInvite(ctx.tenantId, {
-        storeId: input.storeId,
-        role: input.role,
-        token,
-        expiresAt,
-        createdBy: ctx.userId,
-      });
+      let created: TeamInviteEntity;
+      try {
+        created = await deps.teamStore.createInvite(ctx.tenantId, {
+          storeId: input.storeId,
+          role: input.role,
+          token,
+          expiresAt,
+          createdBy: ctx.userId,
+          idempotencyKey: input.idempotencyKey,
+        });
+      } catch (err) {
+        // 并发写入命中唯一索引 (tenant_id, idempotency_key) 冲突时，待插入事务回滚后回读原邀请
+        if (input.idempotencyKey && isPgUniqueViolation(err)) {
+          const raced = await readByKey(input.idempotencyKey);
+          if (raced) return raced;
+        }
+        throw err;
+      }
 
       const dto = toInviteDto(created);
       deps.logger.info(

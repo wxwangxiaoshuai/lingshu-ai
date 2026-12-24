@@ -5,8 +5,8 @@ import {
   type PrunedPackView,
 } from '../core/system-capability-pack.js';
 
-/** 静态自省总预算上限（约 ≤ 800 Token，按中文 1.5 字符/Token 严控） */
-export const MAX_STATIC_INTROSPECTION_CHARS = 1200;
+/** 静态自省总预算上限（扩容至 3200 字符，确保全部 17 个能力包完整注入不被尾部截断） */
+export const MAX_STATIC_INTROSPECTION_CHARS = 3200;
 
 export interface OrchestratorIntrospectionSnapshot {
   readonly staticContext: {
@@ -59,6 +59,9 @@ export function formatStaticIntrospectionSection(
   if (staticCtx.teamRosterLines.length > 0) {
     lines.push(`数字员工团队：${staticCtx.teamRosterLines.join('；')}`);
   }
+  lines.push(
+    '[总管家交互准则] 1) L2/L3 需确认工具参数齐全直接调用弹审批卡，勿先文字追问确认，缺项仅简短补问；2) 查团队加入申请走 sys_store_team(sys_team_list_join_requests)，勿用 sys_approval_list；3) 无邀请权限直接回复「当前角色不能生成邀请链接，请联系老板处理」，勿反复试探；4) 最终回复严禁输出内部 ID、工具标识或协议错误原文。',
+  );
   if (packCatalogLines.length > 0) {
     lines.push('可用系统能力包（已按当前账号权限与套餐剪枝）：');
     lines.push(...packCatalogLines);

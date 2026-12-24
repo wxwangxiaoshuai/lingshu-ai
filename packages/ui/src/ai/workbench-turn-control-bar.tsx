@@ -1,5 +1,5 @@
 import type { ActiveTurnViewDto } from '@lingshu/shared';
-import { Clock, Loader2, Pause, Play, RefreshCw, Square, WifiOff } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Clock, Loader2, Pause, Play, RefreshCw, Square, WifiOff } from 'lucide-react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
 
@@ -8,12 +8,15 @@ export type WorkbenchConnectionStatus = 'connected' | 'reconnecting' | 'disconne
 export interface WorkbenchTurnControlBarProps {
   readonly activeTurn: ActiveTurnViewDto | null;
   readonly agentName?: string;
+  readonly currentProgressLabel?: string | null;
+  readonly pendingApprovalCount?: number;
   readonly connectionStatus?: WorkbenchConnectionStatus;
   readonly busyAction?: 'pause' | 'resume' | 'cancel' | null;
   readonly readonlyMode?: boolean;
   readonly onPause?: () => void;
   readonly onResume?: () => void;
   readonly onCancel?: () => void;
+  readonly onJumpToPendingApproval?: () => void;
   readonly onReconnect?: () => void;
   readonly className?: string;
 }
@@ -22,25 +25,34 @@ function formatTimerDeadline(iso: string | null): string {
   if (!iso) return '稍后';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '稍后';
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mi}`;
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
 }
 
 /**
- * 工作台输入框正上方单行运行态控制条（严格对齐 PRD COPY-02 ~ COPY-09）：
+ * 工作台输入框正上方单行 5 态运行控制条（严格对齐 PRD UI-01 §5.2 与 D11）：
  * - 空闲且连接正常时返回 null（零常驻占位）；
- * - 覆盖 RUNNING / WAITING(外部/定时/人工) / PAUSED / CANCELLING / RECONNECTING / DISCONNECTED。
+ * - RUNNING：暂停 + 停止；
+ * - WAITING(HITL)：隐藏暂停，提供「查看待确认」+ 弱化「取消本轮」；
+ * - WAITING(ASYNC/TIMER)：离页继续提示 + 弱化「停止」；
+ * - PAUSED：主按钮「继续执行」+ 弱化「停止」及待生效补充计数；
+ * - CANCELLING / 断流未知：禁用或只读「查看进度」（COPY-07，绝不重放写操作）。
  */
 export function WorkbenchTurnControlBar({
   activeTurn,
   agentName = '总管家',
+  currentProgressLabel,
+  pendingApprovalCount = 0,
   connectionStatus = 'connected',
   busyAction = null,
   readonlyMode = false,
   onPause,
   onResume,
   onCancel,
+  onJumpToPendingApproval,
   onReconnect,
   className,
 }: WorkbenchTurnControlBarProps) {
@@ -56,44 +68,57 @@ export function WorkbenchTurnControlBar({
     return null;
   }
 
-  let statusLabel = `${agentName}处理中`;
+  let statusLabel = currentProgressLabel?.trim() || `${agentName}正在处理`;
   let showPause = false;
   let showResume = false;
   let showCancel = false;
+  let showJumpToApproval = false;
+  let cancelLabel = '停止';
   let cancelDisabled = false;
+  let isHitlWaiting = false;
   let toneClass = 'border-hairline bg-surface-subtle/70 text-content';
 
   if (connectionStatus === 'disconnected') {
-    statusLabel = '连接中断，请重新连接';
+    statusLabel = '连接已中断，可点击只读核对最新进度';
     toneClass = 'border-danger/30 bg-danger-soft/40 text-content';
   } else if (connectionStatus === 'reconnecting') {
-    statusLabel = '连接已断开，正在自动追平…';
+    statusLabel = '正在同步最新进展…';
     toneClass = 'border-warning/30 bg-warning-soft/40 text-content';
   } else if (activeTurn) {
     switch (activeTurn.status) {
       case 'RUNNING':
-        statusLabel = `${agentName}处理中`;
+        statusLabel = currentProgressLabel?.trim() || `${agentName}正在处理`;
         showPause = true;
         showCancel = true;
         break;
       case 'WAITING':
-        showPause = true;
         showCancel = true;
         if (activeTurn.waitKind === 'ASYNC_TOOL_HANDS' || activeTurn.waitKind === 'SUBAGENT') {
           statusLabel = '外部执行中 · 离开页面也会继续';
         } else if (activeTurn.waitKind === 'TIMER') {
           statusLabel = `定时等待中 · 预计 ${formatTimerDeadline(activeTurn.deadlineAt)} 自动继续`;
         } else {
-          statusLabel = '等待确认后继续';
+          // WAITING(HITL)：隐藏“暂停”，突出定位待确认卡片与弱化取消
+          isHitlWaiting = true;
+          statusLabel =
+            pendingApprovalCount > 1
+              ? `等待您确认操作后继续（剩余 ${pendingApprovalCount} 项）`
+              : '等待您确认操作后继续';
+          showJumpToApproval = Boolean(onJumpToPendingApproval);
+          cancelLabel = '取消本轮';
+          toneClass = 'border-warning/30 bg-warning-soft/35 text-content';
         }
         break;
       case 'PAUSED':
-        statusLabel = '已暂停';
+        statusLabel =
+          activeTurn.pendingSteersCount > 0
+            ? `已暂停 · 已记录 ${activeTurn.pendingSteersCount} 条补充，继续后生效`
+            : '已暂停';
         showResume = true;
         showCancel = true;
         break;
       case 'CANCELLING':
-        statusLabel = '正在向执行端确认取消，最多等待 30 秒…';
+        statusLabel = '正在停止本轮任务…';
         showCancel = true;
         cancelDisabled = true;
         toneClass = 'border-warning/30 bg-warning-soft/40 text-content';
@@ -110,6 +135,9 @@ export function WorkbenchTurnControlBar({
     if (connectionStatus === 'reconnecting' || activeTurn?.status === 'RUNNING' || activeTurn?.status === 'CANCELLING') {
       return <Loader2 className="h-3.5 w-3.5 shrink-0 text-brand motion-safe:animate-spin" aria-hidden="true" />;
     }
+    if (isHitlWaiting) {
+      return <AlertCircle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />;
+    }
     if (activeTurn?.status === 'PAUSED') {
       return <Pause className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />;
     }
@@ -121,7 +149,7 @@ export function WorkbenchTurnControlBar({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-label transition-colors duration-200',
+        'flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-label transition-colors duration-200 motion-reduce:transition-none',
         toneClass,
         className,
       )}
@@ -129,23 +157,37 @@ export function WorkbenchTurnControlBar({
       <div className="flex min-w-0 items-center gap-2">
         {renderIcon()}
         <span className="truncate font-medium tabular-nums">{statusLabel}</span>
-        {activeTurn && activeTurn.pendingSteersCount > 0 && !showConnectionBanner ? (
+        {activeTurn &&
+        activeTurn.pendingSteersCount > 0 &&
+        activeTurn.status !== 'PAUSED' &&
+        !showConnectionBanner ? (
           <span className="rounded-sm bg-brand-soft px-1.5 py-0.5 font-mono text-label text-brand tabular-nums">
-            已插入纠偏 {activeTurn.pendingSteersCount}
+            已补充 {activeTurn.pendingSteersCount} 条
           </span>
         ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
         {connectionStatus === 'disconnected' && onReconnect ? (
-          <Button type="button" variant="primary" size="sm" onClick={onReconnect}>
+          <Button type="button" variant="secondary" size="sm" onClick={onReconnect}>
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>重新连接</span>
+            <span>查看进度</span>
           </Button>
         ) : null}
 
         {!showConnectionBanner && !readonlyMode ? (
           <>
+            {showJumpToApproval && onJumpToPendingApproval ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={onJumpToPendingApproval}
+              >
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>查看待确认</span>
+              </Button>
+            ) : null}
             {showPause && onPause ? (
               <Button
                 type="button"
@@ -169,7 +211,7 @@ export function WorkbenchTurnControlBar({
                 onClick={onResume}
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>继续</span>
+                <span>继续执行</span>
               </Button>
             ) : null}
             {showCancel && onCancel ? (
@@ -182,7 +224,7 @@ export function WorkbenchTurnControlBar({
                 onClick={onCancel}
               >
                 <Square className="h-3 w-3" aria-hidden="true" />
-                <span>停止</span>
+                <span>{cancelLabel}</span>
               </Button>
             ) : null}
           </>

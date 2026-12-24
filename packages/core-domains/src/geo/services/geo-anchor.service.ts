@@ -18,6 +18,7 @@ import {
   geoRepository,
   lockAssetQuota,
   proactiveRoutineRepository,
+  storeRepository,
   wecomChannelEntryRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
@@ -92,9 +93,40 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
       const tenantSlug = validateGeoSlug(input.tenantSlug, '企业路径');
       const storeSlug = input.storeSlug ? validateGeoSlug(input.storeSlug, '门店路径') : null;
 
-      const existingPre = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        geoRepository.findAnchorPageByStore(tx, ctx.tenantId, input.storeId ?? null),
-      );
+      // BR-01 多店隔离：非老板角色严禁跨店或编辑租户级（null）名片草稿
+      let effectiveStoreId: StoreId | null;
+      if (ctx.role !== 'tenant_owner') {
+        if (!ctx.storeId) {
+          throw AppError.forbidden('当前角色仅允许在已分配门店下编辑品牌名片草稿');
+        }
+        if (input.storeId !== undefined && input.storeId !== ctx.storeId) {
+          throw AppError.forbidden('当前角色仅允许编辑所属门店的品牌名片草稿');
+        }
+        effectiveStoreId = ctx.storeId;
+      } else {
+        effectiveStoreId = input.storeId === undefined ? (ctx.storeId ?? null) : input.storeId;
+      }
+
+      const existingPre = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        if (effectiveStoreId !== null) {
+          const store = await storeRepository.findById(tx, ctx.tenantId, effectiveStoreId);
+          if (!store) {
+            throw AppError.of({
+              code: 'RESOURCE_NOT_FOUND',
+              httpStatus: 404,
+              message: '目标门店不存在或无权访问',
+            });
+          }
+          if (store.status === 'FROZEN') {
+            throw AppError.of({
+              code: 'STORE_FROZEN',
+              httpStatus: 422,
+              message: '目标门店已冻结，无法编辑品牌名片草稿',
+            });
+          }
+        }
+        return geoRepository.findAnchorPageByStore(tx, ctx.tenantId, effectiveStoreId);
+      });
 
       // 全局唯一与防跨租户抢占检测（PlatformTx 只读，后续落库时仍兜底捕获 23505 转 409）
       const conflict = await withPlatformAdminTransaction(deps.db, (ptx) =>
@@ -117,7 +149,7 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
       }
 
       // 联系方式随草稿版本审批，不能让未通过审核的活码提前覆盖线上版本。
-      const profile = await deps.profileReader?.readStoreProfile(ctx.tenantId, input.storeId);
+      const profile = await deps.profileReader?.readStoreProfile(ctx.tenantId, effectiveStoreId);
       const classification = getGeoIndustryPlaybook(
         profile?.industryCode ?? input.industryCode ?? existingPre?.industryCode,
         profile ? profile.subIndustryCode : existingPre?.subIndustryCode,
@@ -137,7 +169,7 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
           throw AppError.validation({ wecomChannelEntryId: ['所选企微活码或客服入口不存在或已停用'] });
         }
         if (
-          (input.storeId && entry.storeId !== input.storeId) ||
+          (effectiveStoreId && entry.storeId !== effectiveStoreId) ||
           (ctx.role !== 'tenant_owner' && ctx.storeId && entry.storeId !== ctx.storeId)
         ) {
           throw AppError.forbidden('所选企微入口不属于当前门店');
@@ -168,13 +200,13 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
       let saved: GeoAnchorPageRow;
       try {
         saved = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-          const found = await geoRepository.findAnchorPageByStore(tx, ctx.tenantId, input.storeId ?? null);
+          const found = await geoRepository.findAnchorPageByStore(tx, ctx.tenantId, effectiveStoreId);
           const locked = found
             ? await geoRepository.lockAnchorPageById(tx, ctx.tenantId, found.id as GeoAnchorPageId)
             : null;
           if (!locked) {
             return geoRepository.createAnchorPage(tx, ctx.tenantId, {
-              storeId: input.storeId ?? null,
+              storeId: effectiveStoreId,
               tenantSlug,
               storeSlug,
               city: input.city ?? null,

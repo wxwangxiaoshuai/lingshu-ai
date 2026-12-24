@@ -1,5 +1,5 @@
 import { Copy, RotateCcw } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
@@ -56,7 +56,27 @@ export function WorkbenchUserBubble({
 }: WorkbenchUserBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const long = content.length > LONG_BUBBLE_CHARS;
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
+
+  async function handleCopy() {
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   return (
     <div className="group relative flex flex-col items-end gap-1.5 pr-11">
@@ -97,23 +117,27 @@ export function WorkbenchUserBubble({
             onClick={() => setExpanded((open) => !open)}
             className="mt-1 text-label text-brand focus-visible:outline-2 focus-visible:outline-focus"
           >
-            {expanded ? '收起 ↑' : '展开全文 ↓'}
+            {expanded ? (
+              <>
+                收起 <span aria-hidden="true">↑</span>
+              </>
+            ) : (
+              <>
+                展开全文 <span aria-hidden="true">↓</span>
+              </>
+            )}
           </button>
         ) : null}
       </div>
-      <div className="flex items-center gap-1 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100">
+      <div className="flex items-center gap-1 opacity-0 transition-opacity duration-fast motion-reduce:transition-none group-hover:opacity-100 group-focus-within:opacity-100">
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          onClick={() => {
-            void navigator.clipboard?.writeText(content).catch(() => {});
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
+          onClick={() => void handleCopy()}
         >
           <Copy className="h-3 w-3" aria-hidden="true" />
-          {copied ? '已复制' : '复制'}
+          <span aria-live="polite">{copied ? '已复制' : '复制'}</span>
         </Button>
         {onRefill ? (
           <Button type="button" variant="ghost" size="sm" onClick={() => onRefill(content)}>
@@ -131,6 +155,8 @@ export interface WorkbenchAssistantTurnProps {
   readonly agentLabel?: string;
   readonly children: ReactNode;
   readonly usagePoints?: number;
+  /** 本轮唯一权威费用文案（优先于 usagePoints，支持「本轮消耗 N 积分」「费用结算中…」「已停止，费用待核算」） */
+  readonly creditSummaryText?: string | null;
   readonly copyText?: string;
   readonly failedMessage?: string | null;
   readonly onRetry?: () => void;
@@ -144,6 +170,7 @@ export function WorkbenchAssistantTurn({
   agentLabel = 'AI 经营总管家',
   children,
   usagePoints,
+  creditSummaryText,
   copyText,
   failedMessage,
   onRetry,
@@ -151,6 +178,32 @@ export function WorkbenchAssistantTurn({
   statusHint,
 }: WorkbenchAssistantTurnProps) {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resolvedCreditText =
+    creditSummaryText !== undefined
+      ? creditSummaryText
+      : typeof usagePoints === 'number'
+        ? `本轮消耗 ${usagePoints} 积分`
+        : null;
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
+
+  async function handleCopyAnswer() {
+    if (!copyText || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(copyText);
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   return (
     <article className="space-y-2">
@@ -170,24 +223,22 @@ export function WorkbenchAssistantTurn({
           ) : null}
         </div>
       ) : null}
-      {copyText || typeof usagePoints === 'number' ? (
-        <div className="flex items-center gap-3 text-label text-content-subtle">
-          {copyText ? (
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(copyText).catch(() => {});
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-              className="inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-brand hover:bg-brand-subtle focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{copied ? '已复制' : '复制回答'}</span>
-            </button>
-          ) : null}
-          {typeof usagePoints === 'number' ? (
-            <span className="font-mono tabular-nums">本轮消耗 {usagePoints} 积分</span>
+      {copyText || resolvedCreditText ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5 text-label text-content-subtle">
+          <div>
+            {copyText ? (
+              <button
+                type="button"
+                onClick={() => void handleCopyAnswer()}
+                className="inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-brand hover:bg-brand-subtle focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span aria-live="polite">{copied ? '已复制' : '复制回答'}</span>
+              </button>
+            ) : null}
+          </div>
+          {resolvedCreditText ? (
+            <span className="font-mono tabular-nums">{resolvedCreditText}</span>
           ) : null}
         </div>
       ) : null}

@@ -18,6 +18,7 @@ import {
   type HitlOverrideMatchSource,
   type HitlProgressiveTrustSignal,
   type KbChunkEditConfirmCardProps,
+  type KbCitationsCardProps,
   type KbIngestSummaryCardProps,
   type ManualReconcileCardProps as SharedManualReconcileCardProps,
   type MediaGenerationCardProps,
@@ -57,6 +58,7 @@ import { HandoffReceiptCard } from './handoff-receipt-card.js';
 import { LeadHandoffCard } from './lead-handoff-card.js';
 import { HitlApprovalCard } from './hitl-approval-card.js';
 import { KbChunkEditConfirmCard } from './kb-chunk-edit-confirm-card.js';
+import { KbCitationsCard } from './kb-citations-card.js';
 import { KbIngestSummaryCard } from './kb-ingest-summary-card.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 import { ManualReconcileCard } from './manual-reconcile-card.js';
@@ -99,9 +101,12 @@ function TempHireConfirmCard({
   const effectiveResolved = resolvedState ?? localResolved;
 
   if (effectiveResolved) {
+    const isApproved =
+      effectiveResolved.status === 'APPROVED' || effectiveResolved.status === 'APPROVED_WITH_EDITS';
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
             临时雇佣「{agentName}」· {HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已处理'}
@@ -237,7 +242,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           resolvedState={(p.resolvedState as HitlApprovalResolvedState | undefined) ?? null}
           hitlMatchSource={p.hitlMatchSource as HitlOverrideMatchSource | undefined}
           hitlMatchedKey={typeof p.hitlMatchedKey === 'string' ? p.hitlMatchedKey : null}
-          canDecide={canDecide}
+          canDecide={typeof p.canDecide === 'boolean' ? p.canDecide : canDecide}
           cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
           readonlyMode={readonlyMode}
         />
@@ -262,7 +267,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           agentName={agentName}
           points={points}
           resolvedState={resolved}
-          canDecide={canDecide}
+          canDecide={typeof p.canDecide === 'boolean' ? p.canDecide : canDecide}
           cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
           readonlyMode={readonlyMode}
         />
@@ -270,14 +275,15 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     },
   });
 
-  // 4. credit_insufficient：算力积分不足卡
+  // 4. credit_insufficient：算力积分不足卡（COPY-10：requiredPoints 缺失或为 0 时绝不显示「还差 0」）
   registerA2UIBusinessCard('credit_insufficient', {
     allowedActionKinds: ['INSPECT_NAV'],
     render: ({ component }) => {
-      const required = Number(component.props.requiredPoints ?? 0);
-      const available = Number(component.props.availablePoints ?? 0);
-      const gap = Math.max(0, required - available);
-      const ratio = required > 0 ? Math.min(100, Math.round((available / required) * 100)) : 0;
+      const rawRequired = Number(component.props.requiredPoints ?? 0);
+      const hasKnownRequired = Number.isFinite(rawRequired) && rawRequired > 0;
+      const available = Math.max(0, Number(component.props.availablePoints ?? 0));
+      const gap = hasKnownRequired ? Math.max(0, rawRequired - available) : 0;
+      const ratio = hasKnownRequired ? Math.min(100, Math.round((available / rawRequired) * 100)) : 0;
       return (
         <LiquidSurfaceFrame
           state="interactive"
@@ -291,20 +297,35 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
         >
           <div className="flex items-center gap-2 text-body font-semibold text-content">
             <Coins className="h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
-            <span>
-              还差 <span className="text-section tabular-nums text-brand">{gap}</span> 积分
-            </span>
+            {hasKnownRequired && gap > 0 ? (
+              <span>
+                可用积分不足，还差 <span className="text-section tabular-nums text-brand">{gap}</span> 积分
+              </span>
+            ) : (
+              <span>可用积分不足</span>
+            )}
           </div>
-          <div className="workbench-credit-track" role="img" aria-label={`积分已满足 ${ratio}%`}>
-            <div className="workbench-credit-fill" style={{ width: `${ratio}%` }} />
-          </div>
+          {hasKnownRequired ? (
+            <div
+              className="workbench-credit-track"
+              role="progressbar"
+              aria-label="积分满足比例"
+              aria-valuenow={ratio}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div className="workbench-credit-fill" style={{ width: `${ratio}%` }} />
+            </div>
+          ) : null}
           <div className="flex justify-between text-label text-content-muted">
             <span>
-              可用 <b className="text-body font-semibold text-content">{available}</b>
+              当前可用 <b className="font-mono text-body font-semibold tabular-nums text-content">{available}</b> 积分
             </span>
-            <span>
-              预计消耗 <b className="text-body font-semibold text-content">{required}</b>
-            </span>
+            {hasKnownRequired ? (
+              <span>
+                预计消耗 <b className="font-mono text-body font-semibold tabular-nums text-content">{rawRequired}</b> 积分
+              </span>
+            ) : null}
           </div>
         </LiquidSurfaceFrame>
       );
@@ -491,9 +512,17 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
   // 14. kb_chunk_edit_confirm：知识库切片原位微调 L2 确认卡（UI-03）
   registerA2UIBusinessCard('kb_chunk_edit_confirm', {
     allowedActionKinds: ['LOCAL_UI', 'HITL_DECISION'],
-    render: ({ component }) => {
+    render: ({ component, canDecide, readonlyMode }) => {
       const p = component.props as unknown as KbChunkEditConfirmCardProps;
-      return <KbChunkEditConfirmCard {...p} />;
+      const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
+      return (
+        <KbChunkEditConfirmCard
+          {...p}
+          canDecide={effectiveCanDecide}
+          cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
+          readonlyMode={readonlyMode}
+        />
+      );
     },
   });
 
@@ -508,7 +537,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
 
   // 16. system_op_confirm：系统写操作分级确认与执行回执卡（947 UI-01）
   registerA2UIBusinessCard('system_op_confirm', {
-    allowedActionKinds: ['HITL_DECISION', 'LOCAL_UI', 'INSPECT_NAV'],
+    allowedActionKinds: ['HITL_DECISION', 'LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API'],
     render: ({ component, canDecide, readonlyMode }) => {
       const p = component.props as unknown as SystemOpConfirmCardProps;
       const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
@@ -581,6 +610,15 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component }) => {
       const p = component.props as unknown as WebSourcesCardProps;
       return <WebSourcesCard {...p} />;
+    },
+  });
+
+  // 21b. kb_citations：企业知识库引用折叠胶囊卡（929 FR-10 / AC-10）
+  registerA2UIBusinessCard('kb_citations', {
+    allowedActionKinds: ['INSPECT_NAV', 'LOCAL_UI'],
+    render: ({ component }) => {
+      const p = component.props as unknown as KbCitationsCardProps;
+      return <KbCitationsCard {...p} />;
     },
   });
 

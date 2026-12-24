@@ -9,6 +9,7 @@ import {
   GeoContentApprovalSchema,
   GeoMultiSyndicateCardPropsSchema,
   GeoPublishApprovalCardPropsSchema,
+  hasPermission,
   IdFactory,
   type DesktopSlotId,
   type GeoSyndicateChannel,
@@ -25,6 +26,11 @@ function stale(): never {
   });
 }
 
+function isStoreAccessibleForGeo(ctx: { role: string; storeId?: string }, targetStoreId: string | null): boolean {
+  if (ctx.role === 'tenant_owner' && !ctx.storeId) return true;
+  return targetStoreId === (ctx.storeId ?? null);
+}
+
 export function geoApprovals(deps: SysGeoPackDeps): ToolSpec[] {
   if (!deps.anchorService || !deps.syndicateService) return [];
 
@@ -38,7 +44,7 @@ export function geoApprovals(deps: SysGeoPackDeps): ToolSpec[] {
     async execute(ctx, args) {
       assertPermission(ctx, 'content.publish');
       const rows = await deps.anchorService!.listAnchorPages(ctx);
-      if (!rows.some((row) => row.id === args.anchorPageId && row.storeId === (ctx.storeId ?? null))) stale();
+      if (!rows.some((row) => row.id === args.anchorPageId && isStoreAccessibleForGeo(ctx, row.storeId))) stale();
       const page = await deps.anchorService!.publishAnchorPage(ctx, args.anchorPageId, args.expectedSnapshotVersion);
       return { anchorPageId: page.id, indexState: page.indexState };
     },
@@ -57,7 +63,7 @@ export function geoApprovals(deps: SysGeoPackDeps): ToolSpec[] {
       if (
         !item ||
         !(await deps.probeService!.listKeywords(ctx)).some(
-          (t) => t.id === item.keywordId && t.storeId === (ctx.storeId ?? null),
+          (t) => t.id === item.keywordId && isStoreAccessibleForGeo(ctx, t.storeId),
         )
       ) {
         stale();
@@ -78,9 +84,11 @@ export function geoApprovals(deps: SysGeoPackDeps): ToolSpec[] {
     description: '提交一稿多态多渠道分发审批（支持正式发布、存草稿与错峰排队，统一走 HITL_DECISION）',
     parameters: GeoBatchSyndicateApprovalSchema,
     minPlanCode: 'LITE',
-    requiredPermission: 'content.generate',
+    requiredPermission: 'content.publish',
     hitlLevel: 'L2_INLINE_CONFIRM',
+    actionType: 'geo.batch_syndicate_dispatch',
     async execute(ctx, args) {
+      assertPermission(ctx, 'content.publish');
       return deps.syndicateService!.batchDispatch(ctx, {
         items: args.items.map((item) => ({
           contentId: item.contentId,
@@ -107,7 +115,7 @@ export function geoBuilders(deps: SysGeoPackDeps) {
     if (
       !page ||
       !deps.publicBaseUrl ||
-      page.storeId !== (ctx.storeId ?? null) ||
+      !isStoreAccessibleForGeo(ctx, page.storeId) ||
       page.snapshotVersion !== args.expectedSnapshotVersion
     ) {
       stale();
@@ -139,7 +147,7 @@ export function geoBuilders(deps: SysGeoPackDeps) {
         route?.tenantSlug ?? page.tenantSlug,
         route ? route.storeSlug : page.storeSlug,
       ),
-      canDecide: true,
+      canDecide: hasPermission(ctx.role, 'content.publish'),
       diffFields,
       compliancePassed: page.complianceState === 'PASS' && page.factsComplete && !page.adminForceOffline,
     });
@@ -159,7 +167,7 @@ export function geoBuilders(deps: SysGeoPackDeps) {
       !item ||
       item.updatedAt.toISOString() !== args.expectedUpdatedAt ||
       !(await deps.probeService!.listKeywords(ctx)).some(
-        (t) => t.id === item.keywordId && t.storeId === (ctx.storeId ?? null),
+        (t) => t.id === item.keywordId && isStoreAccessibleForGeo(ctx, t.storeId),
       )
     ) {
       stale();
@@ -172,7 +180,7 @@ export function geoBuilders(deps: SysGeoPackDeps) {
       summaryPreview: item.summary,
       bodyMarkdown: args.summary ?? item.bodyMarkdown,
       expectedUpdatedAt: args.expectedUpdatedAt,
-      canDecide: true,
+      canDecide: hasPermission(ctx.role, 'content.publish'),
       compliancePassed: item.complianceState === 'PASS',
       softAttributionCode: item.softAttributionCode ?? undefined,
     });
@@ -234,7 +242,7 @@ export function geoBuilders(deps: SysGeoPackDeps) {
       variants,
       failedChannels: [],
       canPublishFormal: ctx.role !== 'store_operator',
-      canDecide: true,
+      canDecide: hasPermission(ctx.role, 'content.publish'),
     });
     return {
       version: '1.0',

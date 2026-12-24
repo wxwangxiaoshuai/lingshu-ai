@@ -222,12 +222,28 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
         onCancel={onCancel}
       />,
     );
-    expect(screen.getByText('获客总管家处理中')).toBeInTheDocument();
-    expect(screen.getByText('已插入纠偏 1')).toBeInTheDocument();
+    expect(screen.getByText('获客总管家正在处理')).toBeInTheDocument();
+    expect(screen.getByText('已补充 1 条')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '暂停' }));
     expect(onPause).toHaveBeenCalledTimes(1);
 
-    // P2-2：WAITING 态展示「暂停」按钮并可点击
+    // 929 D11：WAITING(HITL) 隐藏“暂停”，展示「查看待确认」与「取消本轮」
+    const onJump = vi.fn();
+    rerender(
+      <WorkbenchTurnControlBar
+        activeTurn={{ ...baseTurn, status: 'WAITING', waitKind: 'HITL_APPROVAL' }}
+        onPause={onPause}
+        onCancel={onCancel}
+        onJumpToPendingApproval={onJump}
+      />,
+    );
+    expect(screen.getByText('等待您确认操作后继续')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '暂停' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看待确认' }));
+    expect(onJump).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '取消本轮' })).toBeInTheDocument();
+
+    // WAITING(ASYNC_TOOL_HANDS) 展示离页继续提示，不展示暂停按钮
     rerender(
       <WorkbenchTurnControlBar
         activeTurn={{ ...baseTurn, status: 'WAITING', waitKind: 'ASYNC_TOOL_HANDS' }}
@@ -236,8 +252,20 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
       />,
     );
     expect(screen.getByText('外部执行中 · 离开页面也会继续')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '暂停' }));
-    expect(onPause).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: '暂停' })).not.toBeInTheDocument();
+
+    // PAUSED 态展示「继续执行」与待生效补充条数
+    const onResume = vi.fn();
+    rerender(
+      <WorkbenchTurnControlBar
+        activeTurn={{ ...baseTurn, status: 'PAUSED', pendingSteersCount: 2 }}
+        onResume={onResume}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.getByText('已暂停 · 已记录 2 条补充，继续后生效')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '继续执行' }));
+    expect(onResume).toHaveBeenCalledTimes(1);
 
     rerender(
       <WorkbenchTurnControlBar
@@ -245,7 +273,7 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
         onCancel={onCancel}
       />,
     );
-    expect(screen.getByText('正在向执行端确认取消，最多等待 30 秒…')).toBeInTheDocument();
+    expect(screen.getByText('正在停止本轮任务…')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '停止' })).toBeDisabled();
 
     const onReconnect = vi.fn();
@@ -256,7 +284,7 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
         onReconnect={onReconnect}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '重新连接' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看进度' }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 

@@ -48,6 +48,7 @@ export interface CreateTeamInviteInput {
   readonly token: string;
   readonly expiresAt: Date;
   readonly createdBy: UserId;
+  readonly idempotencyKey?: string;
 }
 
 export interface CreatePublicJoinRequestInput {
@@ -78,9 +79,23 @@ export const teamInviteRepository = {
         status: 'ACTIVE',
         expiresAt: input.expiresAt,
         createdBy: input.createdBy,
+        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
       })
       .returning();
     return rows[0]!;
+  },
+
+  async findInviteByIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    idempotencyKey: string,
+  ): Promise<TeamInviteRow | null> {
+    const rows = await tx
+      .select()
+      .from(teamInvites)
+      .where(and(eq(teamInvites.tenantId, tenantId), eq(teamInvites.idempotencyKey, idempotencyKey)))
+      .limit(1);
+    return rows[0] ?? null;
   },
 
   async listInvitesByTenant(

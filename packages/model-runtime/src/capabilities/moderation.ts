@@ -1,5 +1,5 @@
-import { AppError, findBuiltInGuardrailService, ModerationModelConfigSchema, type TenantContext } from '@lingshu/shared';
-import type { ModerationCheckRequest, ModerationCheckResult } from '../types.js';
+import { AppError, createLogger, findBuiltInGuardrailService, ModerationModelConfigSchema, type TenantContext } from '@lingshu/shared';
+import type { ModerationCheckRequest, ModerationCheckResult, ModerationItem, ResolvedModelCandidate } from '../types.js';
 import type { PipelineDeps } from '../core/runtime-pipeline.js';
 import { executeModalityWithGovernance } from '../core/modality-pipeline.js';
 import { ZERO_TOKEN_USAGE } from '../domain/token-normalizer.js';
@@ -9,6 +9,55 @@ import {
   type ModerationProtocolDriver,
   type ResolvedModerationItem,
 } from '../protocols/moderation-driver.js';
+
+export type ModerationNeed = 'text' | 'image' | 'text_image' | 'file';
+
+const logger = createLogger('model-runtime:moderation');
+
+/** 根据待审核项解析所需审核模态（纯文字/纯图片/图文联合/文件） */
+export function resolveModerationNeed(
+  items: readonly Pick<ModerationItem | ResolvedModerationItem, 'type'>[],
+): ModerationNeed {
+  const types = new Set(items.map((i) => i.type));
+  if (types.has('file')) return 'file';
+  if (types.has('text') && types.has('image')) return 'text_image';
+  if (types.has('image')) return 'image';
+  return 'text';
+}
+
+/** 解析候选审核模型支持的模态：优先内置护栏目录，非内置资产严禁使用缺省全模态回退 */
+export function resolveCandidateModalities(candidate: ResolvedModelCandidate): readonly string[] {
+  const builtIn = findBuiltInGuardrailService(candidate.provider.protocol, candidate.providerModelId);
+  if (builtIn) return builtIn.modalities;
+  const rawCfg = candidate.configJson as Record<string, unknown> | null | undefined;
+  const rawModalities = rawCfg?.['supportedModalities'];
+  if (!Array.isArray(rawModalities) || rawModalities.length === 0) {
+    throw AppError.of({
+      code: 'MODERATION_MODALITY_UNKNOWN',
+      httpStatus: 503,
+      retryable: false,
+      message: '审核模型模态未配置',
+    });
+  }
+  const parsed = ModerationModelConfigSchema.safeParse(rawCfg);
+  if (!parsed.success || !parsed.data.supportedModalities?.length) {
+    throw AppError.of({
+      code: 'MODERATION_MODALITY_UNKNOWN',
+      httpStatus: 503,
+      retryable: false,
+      message: '审核模型模态配置无效',
+    });
+  }
+  return parsed.data.supportedModalities;
+}
+
+/** 严格模态匹配：主备不跨模态，禁止纯文字落入图片或图文模型、禁止纯图片落入图文模型 */
+export function candidateSupportsNeed(mods: readonly string[], need: ModerationNeed): boolean {
+  if (need === 'text') return mods.length === 1 && mods[0] === 'text';
+  if (need === 'image') return mods.length === 1 && mods[0] === 'image';
+  if (need === 'text_image') return mods.includes('text') && mods.includes('image') && !mods.includes('file');
+  return mods.includes('file');
+}
 
 /** 978 Moderation 原语：moderation.check（多模态底线内容安全，全通道不可用时 Fail-Close） */
 export function createModerationCapability(deps: PipelineDeps, driver: ModerationProtocolDriver) {
@@ -49,6 +98,8 @@ export function createModerationCapability(deps: PipelineDeps, driver: Moderatio
       const blockBps = req.policyProfile?.blockBps ?? MODERATION_DEFAULT_THRESHOLDS.blockBps;
       const totalChars = resolvedItems.reduce((acc, i) => acc + (i.text?.length ?? 512), 0);
       const estInputTokens = Math.max(32, Math.ceil(totalChars / 2));
+      const need = resolveModerationNeed(resolvedItems);
+      const inputOnly = req.inputModerationOnly === true;
 
       const res = await executeModalityWithGovernance(deps, {
         ctx,
@@ -57,6 +108,22 @@ export function createModerationCapability(deps: PipelineDeps, driver: Moderatio
         requiredCapability: 'moderation',
         capabilityFamily: 'moderation.check',
         billingContext: req.billingContext,
+        candidateFilter: (candidates) =>
+          candidates.filter((c) => {
+            const builtIn = findBuiltInGuardrailService(c.provider.protocol, c.providerModelId);
+            // 仅 KB 入库与切片改正文排除 output 审核模型；playground 与媒资复检不过滤 direction
+            if (inputOnly && builtIn?.direction === 'output') return false;
+            try {
+              return candidateSupportsNeed(resolveCandidateModalities(c), need);
+            } catch (err) {
+              // P1-03：单条未配置模态的自定义候选仅跳过并打 warn，严禁阻断同链其他合法候选；整链为空由上游 Fail-Close
+              logger.warn(
+                { traceId: ctx.traceId, tenantId: ctx.tenantId, modelKey: c.modelKey, err },
+                'moderation.candidateFilter 跳过模态配置无效的候选模型',
+              );
+              return false;
+            }
+          }),
         redactedRequestSummary: {
           itemCount: resolvedItems.length,
           textItems: resolvedItems.filter((i) => i.type === 'text').length,
