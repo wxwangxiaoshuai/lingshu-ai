@@ -1,8 +1,10 @@
 import type {
+  BindScrmMemberBody,
   CreateScrmChannelEntryBody,
   SaveWecomConnectionBody,
   UpdateScrmChannelEntryBody,
   UpdateScrmHandoffKeywordsBody,
+  UpdateScrmKfAccountBody,
   UpdateScrmTagMappingsBody,
   UpdateScrmTagPolicyBody,
   UpdateScrmWelcomeRuleBody,
@@ -19,8 +21,12 @@ export interface ScrmOverviewDto {
   readonly aiHostedCount: number;
   readonly pendingHumanCount: number;
   readonly humanActiveCount: number;
+  readonly todayLeadsCount: number;
   readonly enabledChannelCodeCount: number;
   readonly maxChannelCodes: number;
+  readonly kfAccountCount: number;
+  readonly maxKfAccounts: number;
+  readonly maxCustomHandoffKeywords: number;
   readonly overdraftUsedPoints: number;
   readonly emergencyOverdraftLimitPoints: number;
 }
@@ -29,9 +35,11 @@ export interface ScrmSessionItemDto {
   readonly id: string;
   readonly sessionKind: 'KF_CHAT' | 'CONTACT_WELCOME';
   readonly storeId: string;
+  readonly channelEntryId: string | null;
   readonly hostState: 'AI_HOSTED' | 'PENDING_HUMAN' | 'HUMAN_ACTIVE' | 'WINDOW_LIMITED' | 'CLOSED';
   readonly officialServiceState: number;
   readonly windowSentCount: number;
+  readonly windowExpiresAt: string | null;
   readonly mutedUntil: string | null;
   readonly muteReason: string | null;
   readonly suggestedReplyText: string | null;
@@ -39,6 +47,9 @@ export interface ScrmSessionItemDto {
   readonly lastMessageAt: string;
   readonly customerNickname: string;
   readonly externalUserDisplayId: string | null;
+  readonly channelEntryName: string | null;
+  readonly sourceChannel: string | null;
+  readonly assignedServicerWecomUserId: string | null;
 }
 
 export interface ScrmSessionDetailDto {
@@ -65,6 +76,9 @@ export interface ScrmSessionDetailDto {
     readonly intentLevel: string;
     readonly lastTouchIntentTag: string | null;
     readonly firstTouchChannel: string;
+    readonly promisedOffer: string | null;
+    readonly storeId: string;
+    readonly sourceObjectName: string | null;
   } | null;
 }
 
@@ -100,6 +114,7 @@ export interface ScrmConnectionSummaryDto {
   readonly welcomeTemplateText: string;
   readonly customHandoffKeywords: string[];
   readonly lastSyncedAt: string | null;
+  readonly probeResult?: WecomProbeResult | Record<string, unknown>;
   readonly kfAccounts: ReadonlyArray<{
     readonly id: string;
     readonly openKfId: string;
@@ -113,6 +128,7 @@ export interface ScrmConnectionSummaryDto {
     readonly wecomUserId: string;
     readonly name: string;
     readonly storeId: string | null;
+    readonly boundUserId: string | null;
     readonly isActive: boolean;
   }>;
 }
@@ -137,9 +153,10 @@ export interface ScrmTagsResponseDto {
 
 export const scrmApi = {
   getOverview: () => merchantFetch<ScrmOverviewDto>('/api/v1/merchant/scrm/overview'),
-  listSessions: (filter: string, storeId?: string) => {
-    const params = new URLSearchParams({ filter });
+  listSessions: (filter: string, storeId?: string, q?: string) => {
+    const params = new URLSearchParams({ filter, pageSize: '50' });
     if (storeId) params.set('storeId', storeId);
+    if (q) params.set('q', q);
     return merchantFetch<{ items: ScrmSessionItemDto[]; total: number }>(
       `/api/v1/merchant/scrm/sessions?${params.toString()}`,
     );
@@ -172,6 +189,10 @@ export const scrmApi = {
     merchantFetch<ScrmChannelEntryDto>(`/api/v1/merchant/scrm/channel-entries/${encodeURIComponent(id)}/disable`, {
       method: 'POST',
     }),
+  enableChannelEntry: (id: string) =>
+    merchantFetch<ScrmChannelEntryDto>(`/api/v1/merchant/scrm/channel-entries/${encodeURIComponent(id)}/enable`, {
+      method: 'POST',
+    }),
   getConnection: () => merchantFetch<ScrmConnectionSummaryDto | null>('/api/v1/merchant/scrm/connection'),
   probeConnection: (body: SaveWecomConnectionBody) =>
     merchantFetch<WecomProbeResult>('/api/v1/merchant/scrm/connection/probe', {
@@ -190,6 +211,16 @@ export const scrmApi = {
       '/api/v1/merchant/scrm/connection/sync-resources',
       { method: 'POST' },
     ),
+  updateKfAccount: (id: string, body: UpdateScrmKfAccountBody) =>
+    merchantFetch<unknown>(`/api/v1/merchant/scrm/kf-accounts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  bindMember: (id: string, body: BindScrmMemberBody) =>
+    merchantFetch<unknown>(`/api/v1/merchant/scrm/members/${encodeURIComponent(id)}/bind`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   updateWelcomeRule: (body: UpdateScrmWelcomeRuleBody) =>
     merchantFetch<{ configVersion: number; welcomeTemplateText: string }>(
       '/api/v1/merchant/scrm/rules/welcome',

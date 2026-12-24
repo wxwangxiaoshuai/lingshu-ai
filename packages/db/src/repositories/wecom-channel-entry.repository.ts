@@ -230,6 +230,23 @@ export const wecomChannelEntryRepository = {
     return row ?? null;
   },
 
+  async enable(
+    tx: TenantTx,
+    tenantId: TenantId,
+    entryId: WecomChannelEntryId,
+  ): Promise<WecomChannelEntryRow | null> {
+    const [row] = await tx
+      .update(wecomChannelEntries)
+      .set({
+        isEnabled: true,
+        entryVersion: sql`${wecomChannelEntries.entryVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(tenantWhere(wecomChannelEntries, tenantId, eq(wecomChannelEntries.id, entryId)))
+      .returning();
+    return row ?? null;
+  },
+
   async incrementLeadCount(
     tx: TenantTx,
     tenantId: TenantId,

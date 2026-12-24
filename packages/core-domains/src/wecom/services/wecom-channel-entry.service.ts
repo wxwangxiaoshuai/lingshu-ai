@@ -333,5 +333,41 @@ export function createWecomChannelEntryService(deps: WecomChannelEntryServiceDep
         return disabled!;
       });
     },
+
+    async enableEntry(ctx: TenantContext, entryId: WecomChannelEntryId) {
+      const ent = await assertPlanAllowsRealBinding(ctx);
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const existing = await wecomChannelEntryRepository.findById(tx, ctx.tenantId, entryId);
+        if (!existing) {
+          throw AppError.of({ code: 'WECOM_CHANNEL_ENTRY_NOT_FOUND', httpStatus: 404, message: '未找到指定企微入口' });
+        }
+        assertWritePermission(ctx, existing.storeId);
+        if (existing.isEnabled) return existing;
+        const enabledCount = await wecomChannelEntryRepository.countEnabled(tx, ctx.tenantId, existing.connectionId);
+        if (enabledCount >= ent.maxChannelCodes) {
+          throw AppError.of({
+            code: 'WECOM_CHANNEL_CODE_QUOTA_EXCEEDED',
+            httpStatus: 403,
+            message: `当前套餐最多支持 ${ent.maxChannelCodes} 个活跃活码/客服入口，请停用旧入口或升级套餐`,
+          });
+        }
+        const enabled = await wecomChannelEntryRepository.enable(tx, ctx.tenantId, entryId);
+        await deps.attributionRuleSync.upsertSoftAttributionRule(tx, ctx.tenantId, {
+          storeId: existing.storeId,
+          sourceChannel: 'WECOM_PRIVATE',
+          sourceObjectId: existing.id,
+          sourceObjectName: existing.name,
+          keywordCode: existing.secretCode ?? undefined,
+          wecomStateTag: existing.stateCode ?? existing.sceneCode ?? undefined,
+          intentTag: existing.intentTag ?? undefined,
+          promisedOffer: existing.promisedOffer,
+          actorUserId: ctx.userId,
+        });
+        await wecomConnectionRepository.updateConnectionFields(tx, ctx.tenantId, existing.connectionId, {
+          bumpVersion: true,
+        });
+        return enabled!;
+      });
+    },
   };
 }

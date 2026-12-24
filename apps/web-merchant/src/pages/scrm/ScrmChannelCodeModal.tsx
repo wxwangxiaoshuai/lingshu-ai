@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, FormField, Modal, SelectInput, Text, TextInput, toast } from '@lingshu/ui';
+import type { StoreId, WecomKfAccountId } from '@lingshu/shared';
+import { FormField, Modal, ModalFormFooter, SelectInput, Text, TextInput, toast } from '@lingshu/ui';
+import { useMerchantSession } from '../../session/merchant-session';
 import { scrmApi, type ScrmChannelEntryDto, type ScrmConnectionSummaryDto } from './scrm.api';
 
 interface ScrmChannelCodeModalProps {
@@ -8,10 +10,10 @@ interface ScrmChannelCodeModalProps {
   readonly connection: ScrmConnectionSummaryDto | null;
   readonly defaultStoreId: string;
   readonly onClose: () => void;
-  readonly onSaved: () => void;
+  readonly onSaved: (created?: ScrmChannelEntryDto) => void;
 }
 
-/** 居中 Modal：新建或编辑企微活码与微信客服入口（零 Drawer，福利维护源） */
+/** 居中 Modal：新建或编辑活码 / 客服入口 */
 export function ScrmChannelCodeModal({
   open,
   editing,
@@ -20,8 +22,10 @@ export function ScrmChannelCodeModal({
   onClose,
   onSaved,
 }: ScrmChannelCodeModalProps) {
+  const { stores } = useMerchantSession();
   const [entryType, setEntryType] = useState<'CONTACT_WAY' | 'KF_LINK'>('CONTACT_WAY');
   const [name, setName] = useState('');
+  const [storeId, setStoreId] = useState(defaultStoreId);
   const [sourceChannel, setSourceChannel] = useState('DOUYIN');
   const [kfAccountId, setKfAccountId] = useState('');
   const [servicerUserId, setServicerUserId] = useState('');
@@ -38,23 +42,25 @@ export function ScrmChannelCodeModal({
     if (editing) {
       setEntryType(editing.entryType);
       setName(editing.name);
+      setStoreId(editing.storeId);
       setSourceChannel(editing.sourceChannel);
       setKfAccountId(editing.kfAccountId ?? '');
       setServicerUserId(editing.servicerWecomUserIdsJson[0] ?? '');
       setIntentTag(editing.intentTag ?? '');
       setPromisedOffer(editing.promisedOffer ?? '');
       setSecretCode(editing.secretCode ?? '');
-    } else {
-      setEntryType('CONTACT_WAY');
-      setName('');
-      setSourceChannel('DOUYIN');
-      setKfAccountId(connection?.kfAccounts[0]?.id ?? '');
-      setServicerUserId(connection?.members[0]?.wecomUserId ?? '');
-      setIntentTag('');
-      setPromisedOffer('');
-      setSecretCode('');
+      return;
     }
-  }, [open, editing, connection]);
+    setEntryType('CONTACT_WAY');
+    setName('');
+    setStoreId(defaultStoreId);
+    setSourceChannel('DOUYIN');
+    setKfAccountId(connection?.kfAccounts[0]?.id ?? '');
+    setServicerUserId(connection?.members[0]?.wecomUserId ?? '');
+    setIntentTag('');
+    setPromisedOffer('');
+    setSecretCode('');
+  }, [open, editing, connection, defaultStoreId]);
 
   const handleSubmit = async () => {
     if (!name.trim()) {
@@ -62,7 +68,6 @@ export function ScrmChannelCodeModal({
       nameInputRef.current?.focus();
       return;
     }
-    setNameError(undefined);
     setSaving(true);
     try {
       if (editing) {
@@ -75,25 +80,23 @@ export function ScrmChannelCodeModal({
           promisedOffer: promisedOffer.trim() || null,
           secretCode: secretCode.trim() || null,
         });
-        toast.success('入口配置已更新并同步线索池归因规则');
+        toast.success('入口已保存');
+        onSaved();
       } else {
-        await scrmApi.createChannelEntry({
+        const created = await scrmApi.createChannelEntry({
           entryType,
           name: name.trim(),
-          storeId: defaultStoreId as import('@lingshu/shared').StoreId,
+          storeId: storeId as StoreId,
           sourceChannel,
-          kfAccountId:
-            entryType === 'KF_LINK' && kfAccountId
-              ? (kfAccountId as import('@lingshu/shared').WecomKfAccountId)
-              : null,
+          kfAccountId: entryType === 'KF_LINK' && kfAccountId ? (kfAccountId as WecomKfAccountId) : null,
           servicerWecomUserIds: servicerUserId ? [servicerUserId] : [],
           intentTag: intentTag.trim() || null,
           promisedOffer: promisedOffer.trim() || null,
           secretCode: secretCode.trim() || null,
         });
-        toast.success('企微入口已创建');
+        toast.success('入口已保存');
+        onSaved(created);
       }
-      onSaved();
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败');
@@ -105,27 +108,35 @@ export function ScrmChannelCodeModal({
   return (
     <Modal
       open={open}
-      onOpenChange={(v) => !v && onClose()}
-      title={editing ? '编辑企微入口与福利' : '新建活码或客服入口'}
+      onOpenChange={(next) => !next && onClose()}
+      title={editing ? '编辑入口' : '新建活码 / 入口'}
       size="md"
+      viewport="stable"
+      footer={
+        <ModalFormFooter
+          onCancel={onClose}
+          onSubmit={() => void handleSubmit()}
+          submitLabel={editing ? '保存修改' : '确认生成'}
+          loading={saving}
+        />
+      }
     >
       <div className="flex flex-col gap-3">
-        {!editing && (
+        {!editing ? (
           <FormField id="scrm-entry-type" label="入口类型">
             {(field) => (
               <SelectInput
                 {...field}
                 value={entryType}
-                onValueChange={(v) => setEntryType(v as 'CONTACT_WAY' | 'KF_LINK')}
+                onValueChange={(value) => setEntryType(value as 'CONTACT_WAY' | 'KF_LINK')}
                 options={[
-                  { value: 'CONTACT_WAY', label: '企微好友活码（加好友发欢迎语）' },
-                  { value: 'KF_LINK', label: '微信客服获客链接（免加好友 7×24 深聊）' },
+                  { value: 'CONTACT_WAY', label: '企微好友活码' },
+                  { value: 'KF_LINK', label: '微信客服入口' },
                 ]}
               />
             )}
           </FormField>
-        )}
-
+        ) : null}
         <FormField id="scrm-entry-name" label="入口名称" error={nameError}>
           {(field) => (
             <TextInput
@@ -133,7 +144,7 @@ export function ScrmChannelCodeModal({
               ref={nameInputRef}
               name="entryName"
               autoComplete="off"
-              placeholder="例如：抖音探店专享活码…"
+              placeholder="例如：春季保洁咨询…"
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -142,8 +153,19 @@ export function ScrmChannelCodeModal({
             />
           )}
         </FormField>
-
-        <FormField id="scrm-entry-source" label="来源渠道">
+        {stores.length > 1 ? (
+          <FormField id="scrm-entry-store" label="归属门店">
+            {(field) => (
+              <SelectInput
+                {...field}
+                value={storeId}
+                onValueChange={setStoreId}
+                options={stores.map((store) => ({ value: store.id, label: store.name }))}
+              />
+            )}
+          </FormField>
+        ) : null}
+        <FormField id="scrm-entry-source" label="来源场景">
           {(field) => (
             <SelectInput
               {...field}
@@ -159,34 +181,44 @@ export function ScrmChannelCodeModal({
             />
           )}
         </FormField>
-
-        {!editing && entryType === 'KF_LINK' && connection && connection.kfAccounts.length > 0 && (
+        {!editing && entryType === 'KF_LINK' && connection && connection.kfAccounts.length > 0 ? (
           <FormField id="scrm-entry-kf" label="关联微信客服账号">
             {(field) => (
               <SelectInput
                 {...field}
                 value={kfAccountId}
                 onValueChange={setKfAccountId}
-                options={connection.kfAccounts.map((k) => ({ value: k.id, label: k.name }))}
+                options={connection.kfAccounts.map((item) => ({ value: item.id, label: item.name }))}
               />
             )}
           </FormField>
-        )}
-
-        {!editing && entryType === 'CONTACT_WAY' && connection && connection.members.length > 0 && (
-          <FormField id="scrm-entry-servicer" label="接待员工">
+        ) : null}
+        {!editing && connection && connection.members.length > 0 ? (
+          <FormField id="scrm-entry-servicer" label="接待人">
             {(field) => (
               <SelectInput
                 {...field}
                 value={servicerUserId}
                 onValueChange={setServicerUserId}
-                options={connection.members.map((m) => ({ value: m.wecomUserId, label: m.name }))}
+                options={connection.members.map((item) => ({ value: item.wecomUserId, label: item.name }))}
               />
             )}
           </FormField>
-        )}
-
-        <FormField id="scrm-entry-intent" label="来源意图标签（可选）">
+        ) : null}
+        <FormField id="scrm-entry-offer" label="承诺福利（选填）">
+          {(field) => (
+            <TextInput
+              {...field}
+              name="promisedOffer"
+              maxLength={120}
+              autoComplete="off"
+              placeholder="例如：首单立减 50 元…"
+              value={promisedOffer}
+              onChange={(e) => setPromisedOffer(e.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField id="scrm-entry-intent" label="来源意图（选填）">
           {(field) => (
             <TextInput
               {...field}
@@ -198,25 +230,7 @@ export function ScrmChannelCodeModal({
             />
           )}
         </FormField>
-
-        <FormField
-          id="scrm-entry-offer"
-          label={`预约福利（清空则不发福利句 · ${promisedOffer.length}/120）`}
-        >
-          {(field) => (
-            <TextInput
-              {...field}
-              name="promisedOffer"
-              maxLength={120}
-              autoComplete="off"
-              placeholder="例如：到店免费体验检测一次…"
-              value={promisedOffer}
-              onChange={(e) => setPromisedOffer(e.target.value)}
-            />
-          )}
-        </FormField>
-
-        <FormField id="scrm-entry-secret" label="专属暗号（供公域内容合规挂载）">
+        <FormField id="scrm-entry-secret" label="专属暗号（选填）">
           {(field) => (
             <TextInput
               {...field}
@@ -229,18 +243,7 @@ export function ScrmChannelCodeModal({
             />
           )}
         </FormField>
-
-        <div className="flex items-center justify-between gap-2 pt-2">
-          <Text size="label" tone="muted">
-            修改福利将自动同步至欢迎语预览与线索归因。
-          </Text>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={onClose}>取消</Button>
-            <Button variant="primary" loading={saving} onClick={handleSubmit}>
-              {editing ? '保存修改' : '确认创建'}
-            </Button>
-          </div>
-        </div>
+        <Text size="label" tone="muted">好友活码用于添加顾问，微信客服入口支持免加好友咨询。</Text>
       </div>
     </Modal>
   );

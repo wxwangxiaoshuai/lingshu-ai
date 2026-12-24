@@ -1,39 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import QRCode from 'qrcode';
 import { WECOM_STANDARD_COPY } from '@lingshu/shared';
-import { Button, buttonVariants, Heading, InlineCallout, StatusBadge, Surface, Text } from '@lingshu/ui';
+import { Button, buttonVariants, Heading, InlineCallout, Surface, Text } from '@lingshu/ui';
 
 const SANDBOX_STEPS = [
   {
-    step: 1,
-    title: '步骤 1：公域扫码强归因入池',
-    customerMsg: '你好，我在抖音看到你们门店的护理体验活动，怎么预约？',
-    aiReply:
-      '您好！欢迎咨询门店护理体验，常规护理 198 元起，新客到店可享免费检测一次。（本回复由门店 AI 助手实时解答，如需专属顾问服务可随时告知）',
-    badge: '0 积分自动归因入池 · 抖音活码',
+    title: '问价与实拍图',
+    customerMsg: '100 平全屋保洁多少钱？有实拍吗？',
+    aiReply: '您好，我是 AI 客服。100㎡ 以内 398 元，给您发一张完工图参考。',
+    note: '已附实拍图 · 已发 2 / 5 条',
   },
   {
-    step: 2,
-    title: '步骤 2：7×24 多轮答疑与无感打标',
-    customerMsg: '周末下午 2 点有空位吗？我发张照片给你看看位置',
-    aiReply:
-      '周末下午 2 点目前有 2 个空闲时段，我可以先帮您登记预约意向，到店前顾问会与您确认。',
-    badge: '已升级 A 级高意向 · 已匹配企业标签',
+    title: '到店与活码',
+    customerMsg: '想周日到店，怎么联系？',
+    aiReply: '周日九点开门，扫码添加顾问即可预约。',
+    note: '演示活码仅供预览，无法接入真实客服。',
   },
   {
-    step: 3,
-    title: '步骤 3：触发系统必转词一键转人工',
-    customerMsg: '我想申请退费，帮我找店长处理一下',
-    aiReply:
-      '系统已触发安全必转防线：同步企微官方会话转接至门店顾问手机，AI 自动静音 2 小时（员工回复自动顺延 2 小时），零抢话。',
-    badge: '已转人工 · AI 静音 2 小时',
+    title: '转人工提醒',
+    customerMsg: '最低价多少？找你们店长。',
+    aiReply: '',
+    note: '命中底价与人工请求，AI 已静音 2 小时。已向店长推送接管提醒。',
   },
 ] as const;
 
-/** 体验版（TRIAL）3 步可交互私域演练沙箱（COPY-01 + 引导升级） */
+/** TRIAL 3 步沙箱：COPY-01 + 升级解锁真实企微 */
 export function ScrmTrialSandbox() {
-  const [activeStep, setActiveStep] = useState(0);
-  const current = SANDBOX_STEPS[activeStep]!;
+  const [step, setStep] = useState(0);
+  const [qrSrc, setQrSrc] = useState('');
+  const current = SANDBOX_STEPS[step]!;
+
+  useEffect(() => {
+    void QRCode.toDataURL('https://example.invalid/scrm-sandbox', { width: 144, margin: 1 })
+      .then(setQrSrc)
+      .catch(() => setQrSrc(''));
+  }, []);
 
   return (
     <div className="flex flex-col gap-5">
@@ -41,57 +43,49 @@ export function ScrmTrialSandbox() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Text size="body">{WECOM_STANDARD_COPY.COPY_01_TRIAL_BANNER}</Text>
           <Link to="/settings/billing" className={buttonVariants({ variant: 'primary', size: 'sm' })}>
-            升级套餐接入企微
+            升级解锁真实企微
           </Link>
         </div>
       </InlineCallout>
 
-      <Surface tone="plain" border="outline" radius="lg" padding="lg">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Heading level={2} size="section">{current.title}</Heading>
-            <StatusBadge tone="blue">{current.badge}</StatusBadge>
-          </div>
-
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        <Heading level={2} size="section">体验一次客户接待</Heading>
+        <Text size="body" tone="muted">模拟对话，不外发消息，不消耗积分。</Text>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="沙箱步骤">
+          {SANDBOX_STEPS.map((item, index) => (
+            <Button
+              key={item.title}
+              variant={index === step ? 'primary' : 'secondary'}
+              size="sm"
+              aria-pressed={index === step}
+              onClick={() => setStep(index)}
+            >
+              {index + 1}　{item.title}
+            </Button>
+          ))}
+        </div>
+        <Surface tone="plain" border="hairline" radius="lg" padding="md">
           <div className="flex flex-col gap-3">
             <Surface tone="subtle" radius="md" padding="md">
-              <Text size="label" tone="muted">模拟微信客户</Text>
               <Text as="p" size="body">{current.customerMsg}</Text>
             </Surface>
-
-            <Surface tone="plain" border="hairline" radius="md" padding="md">
-              <Text size="label" tone="muted">灵枢 AI 私域接待</Text>
-              <Text as="p" size="body">{current.aiReply}</Text>
-            </Surface>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <div className="flex items-center gap-2">
-              {SANDBOX_STEPS.map((item, idx) => (
-                <Button
-                  key={item.step}
-                  variant={idx === activeStep ? 'primary' : 'secondary'}
-                  size="sm"
-                  aria-current={idx === activeStep ? 'step' : undefined}
-                  aria-pressed={idx === activeStep}
-                  onClick={() => setActiveStep(idx)}
-                >
-                  第 {item.step} 步
-                </Button>
-              ))}
-            </div>
-            {activeStep < SANDBOX_STEPS.length - 1 ? (
-              <Button variant="primary" size="sm" onClick={() => setActiveStep((s) => s + 1)}>
-                演练下一步
-              </Button>
+            {current.aiReply ? (
+              <Surface tone="selected" radius="md" padding="md">
+                <Text as="p" size="body">{current.aiReply}</Text>
+                {step === 1 && qrSrc ? (
+                  <img src={qrSrc} width={144} height={144} alt="演示活码，仅供预览" />
+                ) : null}
+                <Text size="label" tone="brand">{current.note}</Text>
+              </Surface>
             ) : (
-              <Link to="/settings/billing" className={buttonVariants({ variant: 'primary', size: 'sm' })}>
-                升级并绑定真实企业微信
-              </Link>
+              <InlineCallout tone="warn">{current.note}</InlineCallout>
             )}
           </div>
-        </div>
-      </Surface>
+        </Surface>
+        <Button variant="primary" onClick={() => setStep((prev) => (prev + 1) % SANDBOX_STEPS.length)}>
+          {step === 2 ? '重新体验' : '下一步'}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -211,5 +211,36 @@ describe('wecom repositories real PG integration (T2)', () => {
       }),
     );
     expect(secondClaim).toBeNull();
+
+    // 7. 客服状态筛选排除好友欢迎语记录，避免 CLOSED 欢迎语混入「已结束」
+    await withTenantTransaction(pool.db, tenantA, async (tx) => {
+      const identity = await wecomIdentityRepository.upsertByUnionidOrExternalId(tx, tenantA, {
+        connectionId: connA.id,
+        unionid: 'union_welcome',
+        contactExternalUserId: 'wm_contact_1',
+        nickname: '欢迎语客户',
+      });
+      await wecomSessionRepository.create(tx, tenantA, {
+        connectionId: connA.id,
+        sessionKind: 'CONTACT_WELCOME',
+        contactIdentityId: identity.id,
+        storeId: storeA,
+        hostState: 'CLOSED',
+        lastMessagePreview: '欢迎语已送达',
+      });
+      const closed = await wecomSessionRepository.list(tx, tenantA, {
+        filter: 'CLOSED',
+        page: 1,
+        pageSize: 20,
+      });
+      expect(closed.items.every((item) => item.sessionKind === 'KF_CHAT')).toBe(true);
+      const welcomes = await wecomSessionRepository.list(tx, tenantA, {
+        filter: 'CONTACT_WELCOME',
+        page: 1,
+        pageSize: 20,
+      });
+      expect(welcomes.items).toHaveLength(1);
+      expect(welcomes.items[0]?.sessionKind).toBe('CONTACT_WELCOME');
+    });
   });
 });

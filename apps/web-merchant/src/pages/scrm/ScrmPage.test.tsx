@@ -27,6 +27,12 @@ vi.mock('../../session/merchant-session', () => ({
   useMerchantSession: () => mockSessionState,
 }));
 
+vi.mock('../../api-client', () => ({
+  merchantTeamApi: {
+    listMembers: vi.fn().mockResolvedValue({ items: [], pendingJoinRequestCount: 0 }),
+  },
+}));
+
 vi.mock('./scrm.api', () => ({
   scrmApi: {
     getOverview: vi.fn(),
@@ -43,6 +49,24 @@ vi.mock('./scrm.api', () => ({
     disconnectConnection: vi.fn(),
   },
 }));
+
+const paidOverview = {
+  planCode: 'PRO',
+  isTrialSandbox: false,
+  connectionStatus: 'ACTIVE' as const,
+  corpName: '灵枢测试企业',
+  aiHostedCount: 4,
+  pendingHumanCount: 2,
+  humanActiveCount: 1,
+  todayLeadsCount: 18,
+  enabledChannelCodeCount: 1,
+  maxChannelCodes: 50,
+  kfAccountCount: 2,
+  maxKfAccounts: 10,
+  maxCustomHandoffKeywords: 10,
+  overdraftUsedPoints: 12,
+  emergencyOverdraftLimitPoints: 50,
+};
 
 describe('ScrmPage component tests (Gap #6)', () => {
   beforeEach(() => {
@@ -84,6 +108,7 @@ describe('ScrmPage component tests (Gap #6)', () => {
 
   it('renders TRIAL sandbox with 3 steps, COPY-01 and Link to billing without L0 jargon', async () => {
     vi.mocked(scrmApi.getOverview).mockResolvedValue({
+      ...paidOverview,
       planCode: 'TRIAL',
       isTrialSandbox: true,
       connectionStatus: 'DISCONNECTED',
@@ -91,6 +116,7 @@ describe('ScrmPage component tests (Gap #6)', () => {
       aiHostedCount: 0,
       pendingHumanCount: 0,
       humanActiveCount: 0,
+      todayLeadsCount: 0,
       enabledChannelCodeCount: 0,
       maxChannelCodes: 0,
       overdraftUsedPoints: 0,
@@ -105,28 +131,16 @@ describe('ScrmPage component tests (Gap #6)', () => {
     );
 
     expect(await screen.findByRole('heading', { level: 1, name: '私域中心' })).toBeTruthy();
-    expect(await screen.findByText(/当前为体验版/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: '升级套餐接入企微' }).getAttribute('href')).toBe('/settings/billing');
+    expect(await screen.findByText(/当前为体验沙箱模式/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '升级解锁真实企微' }).getAttribute('href')).toBe('/settings/billing');
 
-    fireEvent.click(screen.getByRole('button', { name: '第 3 步' }));
-    expect(screen.getByText(/触发系统必转词一键转人工/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '3　转人工提醒' }));
+    expect(screen.getByText(/命中底价与人工请求/)).toBeTruthy();
     expect(screen.queryByText(/\bL0\b/)).toBeNull();
   });
 
   it('renders paid mode overdraft CTA, settings welcome offer editor, local keyword test, AI tag rules, and multi-store read-only guard', async () => {
-    vi.mocked(scrmApi.getOverview).mockResolvedValue({
-      planCode: 'PRO',
-      isTrialSandbox: false,
-      connectionStatus: 'ACTIVE',
-      corpName: '灵枢测试企业',
-      aiHostedCount: 4,
-      pendingHumanCount: 2,
-      humanActiveCount: 1,
-      enabledChannelCodeCount: 1,
-      maxChannelCodes: 50,
-      overdraftUsedPoints: 12,
-      emergencyOverdraftLimitPoints: 50,
-    });
+    vi.mocked(scrmApi.getOverview).mockResolvedValue(paidOverview);
     vi.mocked(scrmApi.getConnection).mockResolvedValue({
       id: 'wconn_1',
       connectMode: 'SELF_BUILT',
@@ -150,21 +164,23 @@ describe('ScrmPage component tests (Gap #6)', () => {
     );
 
     expect((await screen.findByRole('link', { name: '立即充值' })).getAttribute('href')).toBe('/settings/billing');
+    expect(await screen.findByText('今日入池线索')).toBeTruthy();
     expect(await screen.findByRole('button', { name: '编辑福利' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '解绑企微' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '解除绑定' })).toBeTruthy();
 
-    // 本地关键词试测（底价 / 找人工）零副作用命中
-    const testInput = screen.getByLabelText(/本地关键词试测/);
+    fireEvent.click(screen.getByRole('button', { name: '试一句客户消息' }));
+    const testInput = await screen.findByLabelText('客户消息');
     fireEvent.change(testInput, { target: { value: '我想找人工问底价' } });
-    expect(await screen.findByText(/预计触发转人工.*找人工.*底价/)).toBeTruthy();
+    expect(await screen.findByText(/提到「找人工、底价」/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
 
-    // 固定打标规则按钮可见并可调用 updateTagMappings
+    fireEvent.click(screen.getByRole('button', { name: /遇到特定情况/ }));
     vi.mocked(scrmApi.updateTagMappings).mockResolvedValue({ configVersion: 2 });
-    const tagButtons = await screen.findAllByRole('button', { name: '高意向' });
-    fireEvent.click(tagButtons[0]!);
+    fireEvent.click((await screen.findAllByRole('button', { name: '选择标签' }))[0]!);
+    fireEvent.click(await screen.findByRole('checkbox', { name: '高意向' }));
+    fireEvent.click(screen.getByRole('button', { name: /保存规则/ }));
     await waitFor(() => expect(scrmApi.updateTagMappings).toHaveBeenCalledTimes(1));
 
-    // 多门店非老板只读态
     mockSessionState.user.role = 'store_manager';
     rerender(
       <MemoryRouter initialEntries={['/scrm?tab=settings']}>

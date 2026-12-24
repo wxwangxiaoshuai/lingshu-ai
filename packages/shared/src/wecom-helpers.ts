@@ -40,15 +40,15 @@ export const SYSTEM_DEFAULT_HANDOFF_KEYWORDS: readonly string[] = [
 /** 标准规范文案常量（PRD COPY-01 ~ COPY-06） */
 export const WECOM_STANDARD_COPY = {
   COPY_01_TRIAL_BANNER:
-    '当前为体验版，支持在下方 3 步演练私域 AI 接待与转人工流程；升级至轻量版或全能版即可接入真实企业微信。',
+    '当前为体验沙箱模式，升级「轻量获客组」即可绑定真实企业微信，开启 7×24 AI 接待与 -50 点应急透支。',
   COPY_02_MUTE_BANNER: (remainingMinutes: number) =>
-    `人工接管中，AI 已静音（预计 ${Math.max(1, remainingMinutes)} 分钟后自动恢复，员工回复将自动顺延 2 小时）`,
+    `人工接管静音中 · 剩余 ${Math.max(1, remainingMinutes)} 分钟`,
   COPY_03_MUTE_REMIND: (customerNickname: string) =>
-    `【灵枢私域提醒】您正在接待的微信客户「${customerNickname}」将于 15 分钟后恢复 AI 自动托管，如需继续人工跟进请在企微回复任意消息自动顺延 2 小时。`,
+    `客户「${customerNickname}」的人工接管静音将在 15 分钟后结束并自动交回 AI 托管。如需继续亲自跟进，直接在微信客服回复即可自动顺延 2 小时。`,
   COPY_04_WINDOW_LIMIT:
-    '本轮 48 小时互动窗口内已达微信客服官方 5 条消息上限，需客户再次发消息后方可继续发送。',
+    '本轮已达微信客服 5 条消息发送上限，AI 已暂停自动外发，待客户回复后自动刷新，或前往企业微信继续跟进。',
   COPY_05_OVERDRAFT_WARNING: (usedPoints: number, limitPoints = 50) =>
-    `当前算力已进入私域应急透支保护（已使用 ${usedPoints}/${limitPoints} 点），为避免接待中断请尽快充值加油包。`,
+    `算力余额不足，已启用私域应急透支（已用 ${usedPoints}/${limitPoints} 点），建议及时充值避免聊单转人工。`,
   COPY_06_UNSUPPORTED_MEDIA_FALLBACK:
     '抱歉，我暂时无法直接查看这条语音或附件内容，麻烦您用文字简单说明一下您的需求，或者我也可以为您安排门店专属顾问跟进~',
   DEFAULT_WELCOME_FALLBACK: '您好，欢迎咨询！请问有什么可以帮您？',

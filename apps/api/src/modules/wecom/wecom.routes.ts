@@ -2,22 +2,17 @@ import type { FastifyInstance } from 'fastify';
 import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
   creditRepository,
-  leadRepository,
   wecomChannelEntryRepository,
   wecomConnectionRepository,
-  wecomIdentityRepository,
-  wecomMessageRepository,
   wecomSessionRepository,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
 import {
   ApiResult,
-  AppError,
   BindScrmMemberBodySchema,
   CreateScrmChannelEntryBodySchema,
   ListScrmChannelEntriesQuerySchema,
-  ListScrmSessionsQuerySchema,
   ListScrmTagsQuerySchema,
   ProbeWecomConnectionBodySchema,
   SaveWecomConnectionBodySchema,
@@ -30,7 +25,6 @@ import {
   WecomChannelEntryIdSchema,
   WecomKfAccountIdSchema,
   WecomMemberIdSchema,
-  WecomSessionIdSchema,
   type PlanCode,
   type TenantContext,
 } from '@lingshu/shared';
@@ -41,6 +35,7 @@ import type {
   createWecomRulesService,
 } from '@lingshu/core-domains/wecom';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
+import { registerWecomSessionRoutes } from './wecom-session.routes.js';
 
 export interface WecomScrmRoutesDeps {
   readonly db: LingShuDb;
@@ -69,6 +64,17 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
         ? await wecomChannelEntryRepository.countEnabled(tx, ctx.tenantId, conn.id)
         : 0;
       const creditAcc = await creditRepository.findAccount(tx, ctx.tenantId);
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const todayLeadsCount = await wecomSessionRepository.countTodayLeads(
+        tx,
+        ctx.tenantId,
+        startOfToday,
+        storeIds,
+      );
+      const kfAccounts = conn
+        ? await wecomConnectionRepository.listKfAccounts(tx, ctx.tenantId, conn.id)
+        : [];
       return {
         planCode,
         isTrialSandbox: !entitlements.allowRealBinding,
@@ -77,8 +83,12 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
         aiHostedCount: counts.aiHosted,
         pendingHumanCount: counts.pendingHuman,
         humanActiveCount: counts.humanActive,
+        todayLeadsCount,
         enabledChannelCodeCount: enabledCodes,
         maxChannelCodes: entitlements.maxChannelCodes,
+        kfAccountCount: kfAccounts.filter((k) => k.isEnabled).length,
+        maxKfAccounts: entitlements.maxKfAccounts,
+        maxCustomHandoffKeywords: entitlements.maxCustomHandoffKeywords,
         overdraftUsedPoints: creditAcc?.overdraftPoints ?? 0,
         emergencyOverdraftLimitPoints: entitlements.emergencyOverdraftLimitPoints,
       };
@@ -86,116 +96,7 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
     return ApiResult.ok(data, ctx.traceId);
   });
 
-  app.get('/scrm/sessions', { preHandler: [guards.requireMerchantAuth({ permission: 'lead.view' })] }, async (req) => {
-    const ctx = req.tenantContext!;
-    const query = ListScrmSessionsQuerySchema.parse(req.query);
-    const storeIds =
-      ctx.role !== 'tenant_owner' && ctx.storeId
-        ? [ctx.storeId]
-        : query.storeId
-          ? [query.storeId]
-          : undefined;
-
-    const data = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-      const list = await wecomSessionRepository.list(tx, ctx.tenantId, {
-        filter: query.filter,
-        storeIds,
-        page: query.page,
-        pageSize: query.pageSize,
-      });
-      const identityIds = [...new Set(list.items.map((s) => s.contactIdentityId))];
-      const identities = await wecomIdentityRepository.findByIds(tx, ctx.tenantId, identityIds);
-      const identityMap = new Map(identities.map((id) => [id.id, id]));
-      const enriched = list.items.map((s) => {
-        const identity = identityMap.get(s.contactIdentityId);
-        return {
-          ...s,
-          customerNickname: identity?.nickname ?? '微信客户',
-          customerAvatarUrl: identity?.avatarUrl ?? null,
-          externalUserDisplayId: identity?.kfExternalUserId ?? identity?.contactExternalUserId ?? null,
-        };
-      });
-      return { items: enriched, total: list.total, page: query.page, pageSize: query.pageSize };
-    });
-    return ApiResult.ok(data, ctx.traceId);
-  });
-
-  app.get('/scrm/sessions/:sessionId', { preHandler: [guards.requireMerchantAuth({ permission: 'lead.view' })] }, async (req) => {
-    const ctx = req.tenantContext!;
-    const { sessionId } = req.params as { sessionId: string };
-    const parsedId = WecomSessionIdSchema.parse(sessionId);
-
-    const data = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-      const session = await wecomSessionRepository.findById(tx, ctx.tenantId, parsedId);
-      if (!session) throw AppError.of({ code: 'WECOM_SESSION_NOT_FOUND', httpStatus: 404, message: '未找到会话' });
-      if (ctx.role !== 'tenant_owner' && ctx.storeId && ctx.storeId !== session.storeId) {
-        throw AppError.forbidden('无权查看其他门店私域会话');
-      }
-      const [identity, messages, lead] = await Promise.all([
-        wecomIdentityRepository.findById(tx, ctx.tenantId, session.contactIdentityId),
-        wecomMessageRepository.listBySession(tx, ctx.tenantId, parsedId, 100),
-        session.leadId ? leadRepository.findById(tx, ctx.tenantId, session.leadId) : Promise.resolve(null),
-      ]);
-      return {
-        session,
-        identity,
-        messages,
-        leadSummary: lead
-          ? {
-              id: lead.id,
-              customerName: lead.customerName,
-              status: lead.status,
-              intentLevel: lead.intentLevel,
-              lastTouchIntentTag: lead.lastTouchIntentTag,
-              firstTouchChannel: lead.firstTouchChannel,
-            }
-          : null,
-      };
-    });
-    return ApiResult.ok(data, ctx.traceId);
-  });
-
-  app.post(
-    '/scrm/sessions/:sessionId/takeover',
-    { preHandler: [guards.requireMerchantAuth({ permission: 'lead.follow', isWriteAction: true })] },
-    async (req) => {
-      const ctx = req.tenantContext!;
-      const planCode = await deps.getTenantPlanCode(ctx);
-      if (!getWecomPlanEntitlements(planCode).allowRealBinding) {
-        throw AppError.of({ code: 'WECOM_PLAN_REQUIRED', httpStatus: 403, message: '体验版不支持真实接管操作' });
-      }
-      const { sessionId } = req.params as { sessionId: string };
-      const parsedId = WecomSessionIdSchema.parse(sessionId);
-      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const session = await wecomSessionRepository.findById(tx, ctx.tenantId, parsedId);
-        if (!session) throw AppError.of({ code: 'WECOM_SESSION_NOT_FOUND', httpStatus: 404, message: '未找到会话' });
-        if (ctx.role !== 'tenant_owner' && ctx.storeId && ctx.storeId !== session.storeId) {
-          throw AppError.forbidden('无权接管其他门店会话');
-        }
-      });
-      await deps.handoffMuteService.triggerHandoffToHuman(ctx, {
-        sessionId: parsedId,
-        reason: '商家在私域中心主动暂停 AI 人工接管',
-        triggerSource: 'MANUAL_TAKEOVER',
-      });
-      return ApiResult.ok({ ok: true }, ctx.traceId);
-    },
-  );
-
-  app.post(
-    '/scrm/sessions/:sessionId/handback',
-    { preHandler: [guards.requireMerchantAuth({ permission: 'lead.follow', isWriteAction: true })] },
-    async (req) => {
-      const ctx = req.tenantContext!;
-      const planCode = await deps.getTenantPlanCode(ctx);
-      if (!getWecomPlanEntitlements(planCode).allowRealBinding) {
-        throw AppError.of({ code: 'WECOM_PLAN_REQUIRED', httpStatus: 403, message: '体验版不支持真实托管操作' });
-      }
-      const { sessionId } = req.params as { sessionId: string };
-      const res = await deps.handoffMuteService.handbackToAi(ctx, WecomSessionIdSchema.parse(sessionId));
-      return ApiResult.ok(res, ctx.traceId);
-    },
-  );
+  registerWecomSessionRoutes(app, deps);
 
   app.get('/scrm/channel-entries', { preHandler: [guards.requireMerchantAuth({ permission: 'lead.view' })] }, async (req) => {
     const ctx = req.tenantContext!;
@@ -224,6 +125,13 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
     const { id } = req.params as { id: string };
     const disabled = await deps.channelEntryService.disableEntry(ctx, WecomChannelEntryIdSchema.parse(id));
     return ApiResult.ok(disabled, ctx.traceId);
+  });
+
+  app.post('/scrm/channel-entries/:id/enable', { preHandler: [guards.requireMerchantAuth({ isWriteAction: true })] }, async (req) => {
+    const ctx = req.tenantContext!;
+    const { id } = req.params as { id: string };
+    const enabled = await deps.channelEntryService.enableEntry(ctx, WecomChannelEntryIdSchema.parse(id));
+    return ApiResult.ok(enabled, ctx.traceId);
   });
 
   app.get('/scrm/connection', { preHandler: [guards.requireMerchantAuth({ permission: 'lead.view' })] }, async (req) => {

@@ -122,7 +122,14 @@ export const wecomSessionRepository = {
     tx: TenantTx,
     tenantId: TenantId,
     filter: {
-      readonly filter: 'ALL' | 'PENDING_HUMAN' | 'AI_HOSTED' | 'HUMAN_ACTIVE' | 'CONTACT_WELCOME';
+      readonly filter:
+        | 'ALL'
+        | 'PENDING_HUMAN'
+        | 'AI_HOSTED'
+        | 'HUMAN_ACTIVE'
+        | 'CONTACT_WELCOME'
+        | 'WINDOW_LIMITED'
+        | 'CLOSED';
       readonly storeIds?: readonly StoreId[];
       readonly page: number;
       readonly pageSize: number;
@@ -135,9 +142,10 @@ export const wecomSessionRepository = {
     if (filter.filter === 'CONTACT_WELCOME') {
       conds.push(eq(wecomSessions.sessionKind, 'CONTACT_WELCOME'));
     } else if (filter.filter !== 'ALL') {
+      // 好友欢迎语记录固定为 CLOSED，客服状态筛选必须排除，避免混入「已结束」
+      conds.push(eq(wecomSessions.sessionKind, 'KF_CHAT'));
       conds.push(eq(wecomSessions.hostState, filter.filter));
     }
-
     const whereClause = tenantWhere(wecomSessions, tenantId, ...conds);
     const [countRow] = await tx
       .select({ count: sql<number>`count(*)::int` })
@@ -163,7 +171,10 @@ export const wecomSessionRepository = {
     tenantId: TenantId,
     storeIds?: readonly StoreId[],
   ): Promise<{ readonly aiHosted: number; readonly pendingHuman: number; readonly humanActive: number }> {
-    const conds = storeIds && storeIds.length > 0 ? [inArray(wecomSessions.storeId, [...storeIds])] : [];
+    const conds = [
+      eq(wecomSessions.sessionKind, 'KF_CHAT'),
+      ...(storeIds && storeIds.length > 0 ? [inArray(wecomSessions.storeId, [...storeIds])] : []),
+    ];
     const rows = await tx
       .select({
         hostState: wecomSessions.hostState,

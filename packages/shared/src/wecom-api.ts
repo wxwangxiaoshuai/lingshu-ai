@@ -36,7 +36,7 @@ export type SaveWecomConnectionBody = z.infer<typeof SaveWecomConnectionBodySche
 
 export const ListScrmSessionsQuerySchema = z.object({
   filter: z
-    .enum(['ALL', 'PENDING_HUMAN', 'AI_HOSTED', 'HUMAN_ACTIVE', 'CONTACT_WELCOME'])
+    .enum(['ALL', 'PENDING_HUMAN', 'AI_HOSTED', 'HUMAN_ACTIVE', 'CONTACT_WELCOME', 'WINDOW_LIMITED', 'CLOSED'])
     .default('ALL'),
   storeId: StoreIdSchema.optional(),
   q: z.string().trim().max(80).optional(),
