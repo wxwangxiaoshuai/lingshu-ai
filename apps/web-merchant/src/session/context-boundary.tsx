@@ -85,35 +85,37 @@ export function ContextBoundary({ children }: { children: ReactNode }) {
   );
 }
 
-// 恢复旧历史页前先核对共享身份。后台不可见时不做定时续期。
+function setDocumentVisible(visible: boolean) {
+  document.documentElement.style.visibility = visible ? '' : 'hidden';
+}
+
+// 恢复旧历史页前先核对共享身份。后台页保持可见，避免切回前台时整页空白。
 export function useContextSync(enabled: boolean, refresh: () => Promise<void>) {
   useEffect(() => {
     if (!enabled) return;
     let last = Date.now();
     function check() {
       if (!contextCurrent()) {
-        document.documentElement.style.visibility = 'hidden';
+        setDocumentVisible(false);
         window.location.reload();
         return false;
       }
       return true;
     }
     function resume() {
-      if (document.hidden) { hide(); return; }
+      if (document.hidden) return;
       if (!check()) return;
+      // 身份仍有效时先恢复可见，会话续期在后台完成，避免刷新稍慢就白屏。
+      setDocumentVisible(true);
       last = Date.now();
       void refresh().finally(() => {
-        if (check() && !document.hidden) {
-          requestAnimationFrame(() => {
-            if (check() && !document.hidden) document.documentElement.style.visibility = '';
-          });
-        }
+        if (check() && !document.hidden) setDocumentVisible(true);
       });
     }
     function activity() {
       if (Date.now() - last > 60000) resume();
     }
-    function hide() { document.documentElement.style.visibility = 'hidden'; }
+    function hide() { setDocumentVisible(false); }
     function restore(event: PageTransitionEvent) { if (event.persisted) resume(); }
     check();
     window.addEventListener('storage', check);
@@ -131,6 +133,7 @@ export function useContextSync(enabled: boolean, refresh: () => Promise<void>) {
       window.removeEventListener('pointerdown', activity);
       window.removeEventListener('keydown', activity);
       document.removeEventListener('visibilitychange', resume);
+      setDocumentVisible(true);
     };
   }, [enabled, refresh]);
 }

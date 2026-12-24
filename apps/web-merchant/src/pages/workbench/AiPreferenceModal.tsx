@@ -1,6 +1,4 @@
 import {
-  AGENT_MEMORY_CATEGORY_LABELS,
-  AGENT_MEMORY_SOURCE_LABELS,
   AGENT_MEMORY_TOKEN_BUDGET,
   BUSINESS_PROFILE_KEYS,
   type BusinessProfileKey,
@@ -13,26 +11,19 @@ import {
 import {
   AlertDialog,
   Button,
-  EmptyState,
   InlineCallout,
   Modal,
-  Progress,
   ScrollArea,
-  SelectInput,
-  StatusBadge,
-  Surface,
-  Switch,
+  SegmentedMeter,
   Tabs,
   Text,
-  Textarea,
-  TextInput,
   toast,
 } from '@lingshu/ui';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { merchantAgentApi, type AgentMemoryItemDto } from '../../api/agent-api';
 import type { MerchantRole, StoreSummary } from '../../session/merchant-session';
 import { BusinessProfileTab } from './BusinessProfileTab';
+import { MemoryEntriesPanel } from './MemoryEntriesPanel';
 import { ProactiveRoutinesTab } from './ProactiveRoutinesTab';
 import { estimateMemoryTokens, resolveMemoryPermission } from './workbench-rules';
 
@@ -65,16 +56,31 @@ const TOKEN_NUMBER_FORMATTER = new Intl.NumberFormat('zh-CN');
 function buildProfileDraft(
   profile: BusinessProfileViewDto | null,
   scope: 'TENANT' | 'STORE',
+  isSingleStore: boolean,
 ): Record<BusinessProfileKey, string> {
   const out = {} as Record<BusinessProfileKey, string>;
   for (const key of BUSINESS_PROFILE_KEYS) {
-    const val = scope === 'STORE' ? profile?.storeProfile[key] : profile?.brandProfile[key];
+    // 单店折叠门店概念：对话可能把门店覆写写入 STORE，表单必须回显当前生效值
+    const val = isSingleStore
+      ? profile?.effectiveProfile[key]
+      : scope === 'STORE'
+        ? profile?.storeProfile[key]
+        : profile?.brandProfile[key];
     out[key] = val ?? '';
   }
   return out;
 }
 
-/** 工作台顶栏「画像与偏好」固定视口三 Tab 居中弹窗（UI-04：经营画像 / 团队规范 / 个人偏好，零抽屉） */
+function resolveDefaultProfileScope(
+  role: MerchantRole,
+  isSingleStore: boolean,
+): 'TENANT' | 'STORE' {
+  if (role === 'tenant_owner') return 'TENANT';
+  if (role === 'store_manager') return 'STORE';
+  return isSingleStore ? 'TENANT' : 'STORE';
+}
+
+/** 工作台顶栏「管家设置」固定视口四 Tab 居中弹窗（经营画像 / 团队规范 / 个人偏好 / 主动托管，零抽屉） */
 export function AiPreferenceModal({
   open,
   onOpenChange,
@@ -94,11 +100,11 @@ export function AiPreferenceModal({
   const [breakdown, setBreakdown] = useState<MemoryTokenBreakdownDto | null>(null);
   const [profile, setProfile] = useState<BusinessProfileViewDto | null>(null);
   const [profileScope, setProfileScope] = useState<'TENANT' | 'STORE'>(
-    isSingleStore || role === 'tenant_owner' ? 'TENANT' : 'STORE',
+    resolveDefaultProfileScope(role, isSingleStore),
   );
   const [profileStoreId, setProfileStoreId] = useState<StoreId | null>(currentStoreId);
   const [profileDraft, setProfileDraft] = useState<Record<BusinessProfileKey, string>>(() =>
-    buildProfileDraft(null, 'TENANT'),
+    buildProfileDraft(null, 'TENANT', isSingleStore),
   );
   const [profileDirty, setProfileDirty] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
@@ -131,7 +137,7 @@ export function AiPreferenceModal({
         setItems(memRes.items);
         setBreakdown(memRes.tokenBreakdown ?? null);
         setProfile(profRes);
-        setProfileDraft(buildProfileDraft(profRes, targetScope));
+        setProfileDraft(buildProfileDraft(profRes, targetScope, isSingleStore));
         setProfileDirty(false);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : '加载画像与偏好失败');
@@ -139,13 +145,12 @@ export function AiPreferenceModal({
         setLoading(false);
       }
     },
-    [],
+    [isSingleStore],
   );
 
   useEffect(() => {
     if (!open) return;
-    const defaultScope: 'TENANT' | 'STORE' =
-      isSingleStore || role === 'tenant_owner' ? 'TENANT' : 'STORE';
+    const defaultScope = resolveDefaultProfileScope(role, isSingleStore);
     setActiveTab(highlightMemoryId ? 'team' : initialTab);
     setProfileScope(defaultScope);
     setProfileStoreId(currentStoreId);
@@ -196,7 +201,7 @@ export function AiPreferenceModal({
         fields,
       });
       setProfile(saved);
-      setProfileDraft(buildProfileDraft(saved, profileScope));
+      setProfileDraft(buildProfileDraft(saved, profileScope, isSingleStore));
       setProfileDirty(false);
       toast.success('已保存经营画像，全部数字员工已同步');
       const memRes = await merchantAgentApi.listMemories();
@@ -301,19 +306,33 @@ export function AiPreferenceModal({
           }
         }}
         title="管家设置"
-        description="统一管理企业经营画像、团队规范、个人偏好与 AI 总管家主动托管任务。"
         size="lg"
         viewport="stable"
         scroll="pane"
         footer={
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              {activeTab === 'profile' && canEditProfileScope && profileDirty ? (
+          <div className="flex w-full items-center justify-between gap-2">
+            <Text size="label" tone="muted">
+              {activeTab === 'routines'
+                ? '保存后立即生效，结果将按时送达「管家播报」'
+                : canEditProfileScope || activeTab !== 'profile'
+                  ? '保存后立即同步给总管家与全部数字员工'
+                  : '当前角色在此视图仅支持查看'}
+            </Text>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => guardDirty(() => onOpenChange(false))}
+              >
+                取消
+              </Button>
+              {activeTab === 'profile' && canEditProfileScope ? (
                 <Button
                   type="button"
                   variant="primary"
                   size="sm"
-                  disabled={saving}
+                  disabled={saving || !profileDirty}
                   onClick={() => void handleSaveProfile()}
                 >
                   {saving ? '保存中…' : '保存经营画像'}
@@ -321,19 +340,10 @@ export function AiPreferenceModal({
               ) : null}
               {activeTab !== 'profile' && activeTab !== 'routines' && canCreateInCurrentTab && !creating ? (
                 <Button type="button" variant="primary" size="sm" onClick={() => setCreating(true)}>
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   {activeTab === 'personal' ? '新增个人偏好' : '新增团队规范'}
                 </Button>
               ) : null}
             </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => guardDirty(() => onOpenChange(false))}
-            >
-              关闭
-            </Button>
           </div>
         }
       >
@@ -341,17 +351,16 @@ export function AiPreferenceModal({
           <div className="shrink-0 space-y-2.5">
             {activeTab !== 'routines' ? (
               <div className="space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Text size="label" tone="muted">
-                    经营画像 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.profile)}</Text>
-                    {' · '}团队规范 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.team)}</Text>
-                    {' · '}个人偏好 <Text size="label" tone="muted" mono>{TOKEN_NUMBER_FORMATTER.format(tokenStats.personal)}</Text>
-                  </Text>
-                  <Text size="label" mono>
-                    {TOKEN_NUMBER_FORMATTER.format(tokenStats.total)} / {TOKEN_NUMBER_FORMATTER.format(tokenStats.budget)} Tokens
-                  </Text>
-                </div>
-                <Progress aria-label="记忆注入容量占用" value={tokenPercent} />
+                <SegmentedMeter
+                  aria-label="记忆容量占用"
+                  budget={tokenStats.budget}
+                  totalLabel={`${TOKEN_NUMBER_FORMATTER.format(tokenStats.total)} / ${TOKEN_NUMBER_FORMATTER.format(tokenStats.budget)} Tokens`}
+                  segments={[
+                    { key: 'profile', label: '经营画像', value: tokenStats.profile, tone: 'brand' },
+                    { key: 'team', label: '团队规范', value: tokenStats.team, tone: 'accent' },
+                    { key: 'personal', label: '个人偏好', value: tokenStats.personal, tone: 'muted' },
+                  ]}
+                />
                 {tokenPercent >= 85 ? (
                   <InlineCallout tone="warn">
                     已启用记忆接近单轮注入上限（{tokenStats.budget} Tokens），建议精简低频条目以防末尾记忆被裁剪。
@@ -424,196 +433,42 @@ export function AiPreferenceModal({
                 }
               />
             ) : (
-              <div className="space-y-2.5">
-                {creating ? (
-                  <Surface padding="md" className="space-y-3">
-                    {activeTab === 'team' ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <SelectInput
-                          aria-label="规范分类"
-                          value={newCategory}
-                          onValueChange={(v) => setNewCategory(v as TeamRuleCategory)}
-                          options={[
-                            { value: 'TONE', label: AGENT_MEMORY_CATEGORY_LABELS.TONE },
-                            { value: 'TABOO', label: AGENT_MEMORY_CATEGORY_LABELS.TABOO },
-                            { value: 'HABIT', label: AGENT_MEMORY_CATEGORY_LABELS.HABIT },
-                          ]}
-                        />
-                        {!isSingleStore && perm.canWriteTenantScope ? (
-                          <SelectInput
-                            aria-label="生效范围"
-                            value={newScope}
-                            onValueChange={(v) => setNewScope(v as TenantAgentMemoryScope)}
-                            options={[
-                              { value: 'TENANT', label: '品牌通用（全企生效）' },
-                              { value: 'STORE', label: '仅当前门店生效' },
-                            ]}
-                          />
-                        ) : null}
-                      </div>
-                    ) : null}
-                    <TextInput
-                      aria-label={activeTab === 'personal' ? '偏好主题' : '规范简称'}
-                      placeholder={
-                        activeTab === 'personal'
-                          ? '例如：汇报格式、回复长度…'
-                          : '例如：小红书语气要求、价格表述红线…'
-                      }
-                      value={newKey}
-                      maxLength={64}
-                      onChange={(e) => setNewKey(e.target.value)}
-                    />
-                    <Textarea
-                      aria-label="详细内容"
-                      rows={3}
-                      placeholder={
-                        activeTab === 'personal'
-                          ? '例如：每次汇报先给结论，最多列 3 条重点…'
-                          : '例如：面向老客多用亲切自然口吻，避免夸张促销词…'
-                      }
-                      value={newContent}
-                      maxLength={activeTab === 'personal' ? 300 : 2000}
-                      onChange={(e) => setNewContent(e.target.value)}
-                    />
-                    <div className="flex justify-end gap-2">
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setCreating(false)}>
-                        取消
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        disabled={saving || !newKey.trim() || !newContent.trim()}
-                        onClick={() => void handleCreateMemory()}
-                      >
-                        {saving ? '保存中…' : '保存'}
-                      </Button>
-                    </div>
-                  </Surface>
-                ) : null}
-
-                {loading ? <Text tone="muted">正在加载…</Text> : null}
-                {!loading && activeList.length === 0 ? (
-                  <EmptyState
-                    title={activeTab === 'personal' ? '暂无个人偏好' : '暂无团队规范'}
-                    description={
-                      activeTab === 'personal'
-                        ? '个人偏好仅对您本人生效，可在对话中随口交代或点击左下角新增。'
-                        : '可点击左下角新增团队规范，或在审批改稿时勾选自动沉淀。'
-                    }
-                  />
-                ) : null}
-
-                {activeList.map((item) => {
-                  const editable = canEditItem(item);
-                  const isHighlighted = highlightMemoryId === item.id;
-                  const isEditing = editingId === item.id;
-                  const displayKey = item.memoryKey.replace(/^pref\./, '');
-                  return (
-                    <Surface
-                      key={item.id}
-                      tone={isHighlighted ? 'selected' : 'plain'}
-                      padding="sm"
-                      className="space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Text weight="semibold" size="label">
-                            {displayKey}
-                          </Text>
-                          {item.scope !== 'USER' ? (
-                            <StatusBadge tone="blue">{AGENT_MEMORY_CATEGORY_LABELS[item.category]}</StatusBadge>
-                          ) : null}
-                          <StatusBadge tone="gray">{AGENT_MEMORY_SOURCE_LABELS[item.sourceType]}</StatusBadge>
-                          {item.scope !== 'USER' && !isSingleStore ? (
-                            <StatusBadge tone="gray">
-                              {item.scope === 'TENANT'
-                                ? '品牌通用'
-                                : (item.storeId ? storeNameMap.get(item.storeId as StoreId) : null) ?? '当前门店'}
-                            </StatusBadge>
-                          ) : null}
-                          {isHighlighted ? <StatusBadge tone="green">刚沉淀</StatusBadge> : null}
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Switch
-                            aria-label={`启用 ${displayKey}`}
-                            checked={item.enabled}
-                            disabled={!editable}
-                            onCheckedChange={(checked) => void handleToggle(item, checked)}
-                          />
-                          {editable ? (
-                            <>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`编辑 ${displayKey}`}
-                                onClick={() => {
-                                  if (isEditing) {
-                                    setEditingId(null);
-                                    setEditingContent('');
-                                  } else {
-                                    setEditingId(item.id);
-                                    setEditingContent(item.content);
-                                  }
-                                }}
-                              >
-                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`删除 ${displayKey}`}
-                                onClick={() => setDeletingId(item.id)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </Button>
-                            </>
-                          ) : null}
-                        </div>
-                      </div>
-                      {isEditing ? (
-                        <div className="space-y-2 pt-1">
-                          <Textarea
-                            aria-label={`编辑 ${displayKey} 内容`}
-                            rows={2}
-                            maxLength={item.scope === 'USER' ? 300 : 2000}
-                            value={editingContent}
-                            onChange={(e) => setEditingContent(e.target.value)}
-                          />
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setEditingId(null);
-                                setEditingContent('');
-                              }}
-                            >
-                              取消
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="sm"
-                              disabled={saving || !editingContent.trim()}
-                              onClick={() => void handleSaveEdit(item)}
-                            >
-                              {saving ? '保存中…' : '保存'}
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <Text size="label" tone="muted">
-                          {item.content}
-                        </Text>
-                      )}
-                    </Surface>
-                  );
-                })}
-              </div>
+              <MemoryEntriesPanel
+                tab={activeTab === 'personal' ? 'personal' : 'team'}
+                loading={loading}
+                creating={creating}
+                saving={saving}
+                items={activeList}
+                highlightMemoryId={highlightMemoryId}
+                editingId={editingId}
+                editingContent={editingContent}
+                newCategory={newCategory}
+                newScope={newScope}
+                newKey={newKey}
+                newContent={newContent}
+                isSingleStore={isSingleStore}
+                canWriteTenantScope={perm.canWriteTenantScope}
+                storeNameMap={storeNameMap}
+                canEditItem={canEditItem}
+                onNewCategory={setNewCategory}
+                onNewScope={setNewScope}
+                onNewKey={setNewKey}
+                onNewContent={setNewContent}
+                onCancelCreate={() => setCreating(false)}
+                onSubmitCreate={() => void handleCreateMemory()}
+                onToggle={(item, checked) => void handleToggle(item, checked)}
+                onStartEdit={(item) => {
+                  setEditingId(item.id);
+                  setEditingContent(item.content);
+                }}
+                onCancelEdit={() => {
+                  setEditingId(null);
+                  setEditingContent('');
+                }}
+                onEditingContent={setEditingContent}
+                onSaveEdit={(item) => void handleSaveEdit(item)}
+                onDelete={setDeletingId}
+              />
             )}
           </ScrollArea>
         </div>

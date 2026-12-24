@@ -8,6 +8,7 @@ import {
   type LingShuDb,
   type ProgressiveTrustState,
   type TenantAgentMemoryRow,
+  type TenantTx,
 } from '@lingshu/db';
 import {
   AGENT_MEMORY_TOKEN_BUDGET,
@@ -86,6 +87,55 @@ export function assertMemoryWriteScope(
     return ctx.storeId;
   }
   throw AppError.forbidden('当前账号角色无权维护企业或门店记忆');
+}
+
+/** 单店老板写入折叠为品牌画像，并清掉同维门店覆写，避免设置页只回显品牌空值 */
+async function writeBusinessProfileFields(
+  tx: TenantTx,
+  ctx: TenantContext,
+  input: {
+    readonly scope: 'TENANT' | 'STORE';
+    readonly storeId?: StoreId | null;
+    readonly fields: Partial<Record<BusinessProfileKey, string | null>>;
+    readonly sourceType?: 'MANUAL' | 'CHAT_EXTRACTED';
+  },
+): Promise<StoreId | null> {
+  const activeStores = await storeRepository.listActiveByTenant(tx, ctx.tenantId);
+  const collapseSingleStore = ctx.role === 'tenant_owner' && activeStores.length <= 1;
+  const writeScope: 'TENANT' | 'STORE' = collapseSingleStore ? 'TENANT' : input.scope;
+  const writeStoreId = collapseSingleStore ? null : input.storeId;
+  const effectiveStoreId = assertMemoryWriteScope(ctx, writeScope, writeStoreId);
+  const collapseStoreId = collapseSingleStore
+    ? ((activeStores[0]?.id as StoreId | undefined) ?? ctx.storeId ?? input.storeId ?? null)
+    : null;
+  const sourceType = input.sourceType ?? 'MANUAL';
+
+  for (const [key, val] of Object.entries(input.fields) as Array<[BusinessProfileKey, string | null | undefined]>) {
+    if (val === undefined) continue;
+    const meta = BUSINESS_PROFILE_META[key];
+    if (!meta) continue;
+    await tenantAgentMemoryRepository.upsertBusinessProfileField(tx, ctx.tenantId, {
+      id: IdFactory.tenantAgentMemory(),
+      scope: writeScope,
+      storeId: effectiveStoreId,
+      memoryKey: meta.memoryKey,
+      content: val,
+      sourceType,
+      actorUserId: ctx.userId,
+    });
+    if (!collapseStoreId) continue;
+    await tenantAgentMemoryRepository.upsertBusinessProfileField(tx, ctx.tenantId, {
+      id: IdFactory.tenantAgentMemory(),
+      scope: 'STORE',
+      storeId: collapseStoreId,
+      memoryKey: meta.memoryKey,
+      content: null,
+      sourceType,
+      actorUserId: ctx.userId,
+    });
+  }
+
+  return collapseStoreId ?? effectiveStoreId;
 }
 
 function computeTokenBreakdown(rows: readonly TenantAgentMemoryRow[]): MemoryTokenBreakdownDto {
@@ -267,7 +317,6 @@ export function createAgentMemoryService(deps: {
         readonly sourceType?: 'MANUAL' | 'CHAT_EXTRACTED';
       },
     ): Promise<BusinessProfileViewDto> {
-      const effectiveStoreId = assertMemoryWriteScope(ctx, input.scope, input.storeId);
       const entries = Object.entries(input.fields) as Array<[BusinessProfileKey, string | null | undefined]>;
       for (const [key, val] of entries) {
         const meta = BUSINESS_PROFILE_META[key];
@@ -279,24 +328,12 @@ export function createAgentMemoryService(deps: {
         }
       }
 
+      let viewStoreId: StoreId | null = input.storeId ?? ctx.storeId ?? null;
       await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        for (const [key, val] of entries) {
-          if (val === undefined) continue;
-          const meta = BUSINESS_PROFILE_META[key];
-          if (!meta) continue;
-          await tenantAgentMemoryRepository.upsertBusinessProfileField(tx, ctx.tenantId, {
-            id: IdFactory.tenantAgentMemory(),
-            scope: input.scope,
-            storeId: effectiveStoreId,
-            memoryKey: meta.memoryKey,
-            content: val,
-            sourceType: input.sourceType ?? 'MANUAL',
-            actorUserId: ctx.userId,
-          });
-        }
+        viewStoreId = await writeBusinessProfileFields(tx, ctx, input);
       });
 
-      return this.getBusinessProfile(ctx, { storeId: effectiveStoreId });
+      return this.getBusinessProfile(ctx, { storeId: viewStoreId });
     },
 
     /** L1 个人偏好静默写入：同 topicKey 原位覆写，新主题校验 20 条活跃软上限 */

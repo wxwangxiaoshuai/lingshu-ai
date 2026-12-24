@@ -3,10 +3,12 @@ import {
   ROUTINE_STATUS_LABELS,
   ROUTINE_TYPE_LABELS,
   formatChinaShortDateTime,
+  hasPermission,
   type CreateProactiveRoutineInput,
   type ProactiveRoutineDto,
   type ProactiveRoutineId,
   type ProactiveRoutineRunDto,
+  type RoutineType,
   type StoreId,
   type UpdateProactiveRoutineInput,
 } from '@lingshu/shared';
@@ -21,7 +23,7 @@ import {
   Text,
   toast,
 } from '@lingshu/ui';
-import { History, Pencil, Play, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { merchantAgentApi } from '../../api/agent-api';
 import type { MerchantRole, StoreSummary } from '../../session/merchant-session';
@@ -60,6 +62,7 @@ export function ProactiveRoutinesTab({
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'LIST' | 'FORM'>('LIST');
   const [editingRoutine, setEditingRoutine] = useState<ProactiveRoutineDto | null>(null);
+  const [createType, setCreateType] = useState<RoutineType>('BUSINESS_BRIEF');
   const [saving, setSaving] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
   const [deletingTarget, setDeletingTarget] = useState<ProactiveRoutineDto | null>(null);
@@ -203,11 +206,13 @@ export function ProactiveRoutinesTab({
         currentStoreId={currentStoreId}
         reachWindow={reachWindow}
         editingRoutine={editingRoutine}
+        initialType={createType}
         saving={saving}
         duplicateWarning={duplicateWarning}
         onCancel={() => {
           setViewMode('LIST');
           setEditingRoutine(null);
+          setCreateType('BUSINESS_BRIEF');
           setDuplicateWarning(null);
         }}
         onSubmitCreate={handleCreate}
@@ -249,6 +254,7 @@ export function ProactiveRoutinesTab({
             size="sm"
             onClick={() => {
               setEditingRoutine(null);
+              setCreateType('BUSINESS_BRIEF');
               setDuplicateWarning(null);
               setViewMode('FORM');
             }}
@@ -268,23 +274,51 @@ export function ProactiveRoutinesTab({
       ) : items.length === 0 ? (
         <EmptyState
           title="还没有配置主动托管任务"
-          description="还没有配置主动托管任务。你可以直接新建，或告诉总管家你的巡检与汇报节奏。"
+          description="你可以直接新建，或告诉总管家你的巡检与汇报节奏，结果将按时送达「管家播报」。"
           action={
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setEditingRoutine(null);
-                  setViewMode('FORM');
-                }}
-              >
-                新建托管任务
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={onAskOrchestratorSetup}>
-                让总管家帮我建一个
-              </Button>
+            <div className="flex flex-col items-center gap-3">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setEditingRoutine(null);
+                    setCreateType('BUSINESS_BRIEF');
+                    setViewMode('FORM');
+                  }}
+                >
+                  新建托管任务
+                </Button>
+                <Button type="button" variant="secondary" size="sm" onClick={onAskOrchestratorSetup}>
+                  让总管家帮我建一个
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {(
+                  [
+                    { type: 'BUSINESS_BRIEF' as const, label: '每周一经营周报' },
+                    ...(hasPermission(role, 'billing.view')
+                      ? [{ type: 'CREDIT_LOW_ALERT' as const, label: '积分低水位预警' }]
+                      : []),
+                    { type: 'APPROVAL_EXPIRY_ALERT' as const, label: '审批临期提醒' },
+                  ] as const
+                ).map((chip) => (
+                  <Button
+                    key={chip.type}
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setEditingRoutine(null);
+                      setCreateType(chip.type);
+                      setViewMode('FORM');
+                    }}
+                  >
+                    {chip.label}
+                  </Button>
+                ))}
+              </div>
             </div>
           }
         />
@@ -361,45 +395,41 @@ export function ProactiveRoutinesTab({
                       <>
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="text"
                           size="sm"
                           onClick={() => {
                             setEditingRoutine(r);
                             setViewMode('FORM');
                           }}
                         >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                           编辑
                         </Button>
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="text"
                           size="sm"
                           disabled={runningTestId === r.id}
                           onClick={() => void handleTestRun(r)}
                         >
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          {runningTestId === r.id ? '试跑中…' : '立即试跑'}
+                          {runningTestId === r.id ? '试跑中…' : '试跑'}
                         </Button>
                       </>
                     ) : null}
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="text"
                       size="sm"
                       onClick={() => void handleExpandRuns(r.id)}
                     >
-                      <History className="h-3.5 w-3.5" aria-hidden="true" />
                       {expanded ? '收起记录' : '最近记录'}
                     </Button>
                     {r.canManage ? (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="text"
                         size="sm"
                         onClick={() => setDeletingTarget(r)}
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         删除
                       </Button>
                     ) : null}

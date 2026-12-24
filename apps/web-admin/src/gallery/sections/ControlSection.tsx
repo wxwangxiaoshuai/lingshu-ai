@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   AppIcon, Avatar, Button, ButtonGroup, Checkbox, Combobox, DatePicker, DateRange, DocumentPreview, FileUploader, FormField, LocalFilePicker, Progress, RadioGroup, TimePicker,
-  SegmentedControl, Skeleton, Switch, Tag, TextInput, TextMark, Textarea, type DateRangeValue, type UploadedFile,
+  SegmentedControl, SegmentedMeter, Skeleton, Switch, Tag, TextInput, TextMark, Textarea, type DateRangeValue, type UploadedFile,
 } from '@lingshu/ui';
 import { Section, Specimen } from '../Section';
 
@@ -100,6 +100,16 @@ export function ControlSection() {
         <AppIcon hue="orange" size="lg">枢</AppIcon>
         <Progress aria-label="进度 60%" value={60} className="w-40" />
         <Progress aria-label="不确定进度" className="w-40" />
+        <SegmentedMeter
+          aria-label="分段容量示例"
+          budget={1500}
+          totalLabel="620 / 1,500 Tokens"
+          segments={[
+            { key: 'profile', label: '经营画像', value: 360, tone: 'brand' },
+            { key: 'team', label: '团队规范', value: 180, tone: 'accent' },
+            { key: 'personal', label: '个人偏好', value: 80, tone: 'muted' },
+          ]}
+        />
         <Skeleton className="h-4 w-32" />
       </Specimen>
       <Specimen label="DocumentPreview · 附件切换与缩放">

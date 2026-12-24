@@ -13,6 +13,7 @@ import {
   InlineCallout,
   Pagination,
   Progress,
+  SegmentedMeter,
   RadioGroup,
   SegmentedControl,
   StatCard,
@@ -160,6 +161,24 @@ describe('导航与反馈', () => {
     expect((screen.getByRole('button', { name: '上一页' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     expect(onChange).toHaveBeenCalledWith(2);
+  });
+
+  it('SegmentedMeter 展示分项图例与合计', () => {
+    render(
+      <SegmentedMeter
+        aria-label="记忆容量占用"
+        budget={1500}
+        totalLabel="620 / 1,500 Tokens"
+        segments={[
+          { key: 'profile', label: '经营画像', value: 360, tone: 'brand' },
+          { key: 'team', label: '团队规范', value: 180, tone: 'accent' },
+          { key: 'personal', label: '个人偏好', value: 80, tone: 'muted' },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('meter', { name: '记忆容量占用' })).toBeTruthy();
+    expect(screen.getByText('经营画像')).toBeTruthy();
+    expect(screen.getByText('620 / 1,500 Tokens')).toBeTruthy();
   });
 
   it('InlineCallout error 使用 alert 角色', () => {

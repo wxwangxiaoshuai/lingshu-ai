@@ -12,6 +12,12 @@ export { SegmentedControl, type SegmentedControlProps, type SegmentedOption } fr
 export { Avatar, type AvatarProps } from './avatar.js';
 export { Progress, type ProgressProps } from './progress.js';
 export {
+  SegmentedMeter,
+  type SegmentedMeterProps,
+  type SegmentedMeterSegment,
+  type SegmentedMeterTone,
+} from './segmented-meter.js';
+export {
   FileUploader,
   type FileUploaderProps,
   type UploadedFile,

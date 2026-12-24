@@ -36,6 +36,7 @@ export interface ProactiveRoutineFormProps {
   readonly currentStoreId: StoreId | null;
   readonly reachWindow: { readonly startHm: string; readonly endHm: string };
   readonly editingRoutine: ProactiveRoutineDto | null;
+  readonly initialType?: RoutineType;
   readonly saving: boolean;
   readonly duplicateWarning?: string | null;
   readonly onCancel: () => void;
@@ -96,6 +97,7 @@ export function ProactiveRoutineForm({
   currentStoreId,
   reachWindow,
   editingRoutine,
+  initialType,
   saving,
   duplicateWarning,
   onCancel,
@@ -109,10 +111,11 @@ export function ProactiveRoutineForm({
     [canBilling],
   );
 
-  const [routineType, setRoutineType] = useState<RoutineType>(
-    editingRoutine?.routineType ?? 'BUSINESS_BRIEF',
+  const startType = editingRoutine?.routineType ?? initialType ?? 'BUSINESS_BRIEF';
+  const [routineType, setRoutineType] = useState<RoutineType>(startType);
+  const [name, setName] = useState(
+    editingRoutine?.name ?? (startType === 'BUSINESS_BRIEF' ? '每周经营周报' : ROUTINE_TYPE_LABELS[startType]),
   );
-  const [name, setName] = useState(editingRoutine?.name ?? '每周经营周报');
   const [cadence, setCadence] = useState<RoutineCadence>(
     editingRoutine?.scheduleConfig?.cadence ?? 'WEEKLY',
   );
@@ -125,7 +128,7 @@ export function ProactiveRoutineForm({
   const [timeHm, setTimeHm] = useState(editingRoutine?.scheduleConfig?.timeHm ?? '09:00');
   const [instructionText, setInstructionText] = useState(editingRoutine?.instructionText ?? '');
 
-  const initThreshold = defaultThresholdByType(editingRoutine?.routineType ?? 'CREDIT_LOW_ALERT');
+  const initThreshold = defaultThresholdByType(editingRoutine?.routineType ?? startType);
   const [thresholdValue, setThresholdValue] = useState<string>(
     String(editingRoutine?.thresholdConfig?.thresholdValue ?? initThreshold.value),
   );

@@ -1,20 +1,22 @@
 import {
   AGENT_MEMORY_SOURCE_LABELS,
   BUSINESS_PROFILE_DIMENSIONS,
+  BUSINESS_PROFILE_META,
   type BusinessProfileKey,
   type BusinessProfileViewDto,
   type StoreId,
 } from '@lingshu/shared';
 import {
   Button,
+  FormField,
   InlineCallout,
   SelectInput,
   StatusBadge,
   Surface,
   Text,
-  Textarea,
+  TextInput,
 } from '@lingshu/ui';
-import { RotateCcw, Sparkles } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { StoreSummary } from '../../session/merchant-session';
 
 const PROFILE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
@@ -24,6 +26,17 @@ const PROFILE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hour12: false,
 });
+
+const HALF_WIDTH_KEYS: ReadonlySet<BusinessProfileKey> = new Set(['industry', 'priceBand']);
+/** 原型把行业与客单价并排，不能按 SSOT 键序把主打产品插在中间。 */
+const PROFILE_FORM_ORDER: readonly BusinessProfileKey[] = [
+  'industry',
+  'priceBand',
+  'mainProducts',
+  'targetAudience',
+  'brandTone',
+  'businessKpi',
+];
 
 function formatProfileUpdatedAt(iso: string): string {
   const date = new Date(iso);
@@ -46,7 +59,7 @@ export interface BusinessProfileTabProps {
   readonly onStartProfileChat?: () => void;
 }
 
-/** 「画像与偏好」弹窗 Tab 1：6 维结构化经营画像（单店折叠、多店继承与覆写、冷启动引导、协作溯源） */
+/** 「管家设置」Tab 1：6 维结构化经营画像（单店折叠、多店继承与覆写、冷启动引导、协作溯源） */
 export function BusinessProfileTab({
   profile,
   loading,
@@ -71,46 +84,52 @@ export function BusinessProfileTab({
 
   const scopeValue = selectedScope === 'TENANT' ? 'TENANT' : `STORE:${selectedStoreId ?? ''}`;
   const scopeOptions = [
-    { value: 'TENANT', label: '品牌通用（全部门店共享）' },
-    ...stores.map((s) => ({ value: `STORE:${s.id}`, label: `门店覆写：${s.name}` })),
+    { value: 'TENANT', label: '品牌通用（全门店默认继承）' },
+    ...stores.map((s) => ({ value: `STORE:${s.id}`, label: `门店专属 · ${s.name}` })),
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-3">
       {!isSingleStore ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text size="label" tone="muted">
-            查看或编辑作用域
-          </Text>
-          <div className="w-64 max-w-full">
-            <SelectInput
-              aria-label="经营画像作用域"
-              value={scopeValue}
-              onValueChange={(v) => {
-                if (v === 'TENANT') {
-                  onChangeScope('TENANT', null);
-                } else if (v.startsWith('STORE:')) {
-                  onChangeScope('STORE', v.slice('STORE:'.length) as StoreId);
-                }
-              }}
-              options={scopeOptions}
-            />
+        <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <Text size="label" tone="muted">
+                当前查看作用域
+              </Text>
+              <div className="w-64 max-w-full">
+                <SelectInput
+                  aria-label="经营画像作用域"
+                  value={scopeValue}
+                  onValueChange={(v) => {
+                    if (v === 'TENANT') {
+                      onChangeScope('TENANT', null);
+                    } else if (v.startsWith('STORE:')) {
+                      onChangeScope('STORE', v.slice('STORE:'.length) as StoreId);
+                    }
+                  }}
+                  options={scopeOptions}
+                />
+              </div>
+            </div>
+            <StatusBadge tone={canEditCurrentScope ? 'gray' : 'orange'}>
+              {canEditCurrentScope ? '可编辑' : '只读'}
+            </StatusBadge>
           </div>
-        </div>
+        </Surface>
       ) : null}
 
       {allEmpty && canEditCurrentScope && onStartProfileChat ? (
-        <InlineCallout tone="info">
+        <Surface tone="selected" border="hairline" radius="md" padding="sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Text size="label">
-              尚未填写经营画像。填写后，总管家与所有专项数字员工都将自动按此口径工作。
+              还没有填写经营画像？只需和总管家聊两句，系统会自动为您提炼并同步给全部数字员工。
             </Text>
-            <Button type="button" variant="secondary" size="sm" onClick={onStartProfileChat}>
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <Button type="button" variant="primary" size="sm" onClick={onStartProfileChat}>
               让总管家帮我聊出来
             </Button>
           </div>
-        </InlineCallout>
+        </Surface>
       ) : null}
 
       {!canEditCurrentScope ? (
@@ -121,62 +140,65 @@ export function BusinessProfileTab({
         </InlineCallout>
       ) : null}
 
-      <div className="space-y-3">
-        {BUSINESS_PROFILE_DIMENSIONS.map((dim) => {
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {PROFILE_FORM_ORDER.map((key) => {
+          const dim = BUSINESS_PROFILE_META[key];
           const brandVal = profile?.brandProfile[dim.key] ?? null;
           const storeVal = profile?.storeProfile[dim.key] ?? null;
           const currentDraft = draft[dim.key] ?? '';
           const isStoreScope = !isSingleStore && selectedScope === 'STORE';
           const isOverridden = isStoreScope && (Boolean(storeVal) || Boolean(currentDraft.trim()));
           const isInherited = isStoreScope && !currentDraft.trim() && Boolean(brandVal);
+          const half = HALF_WIDTH_KEYS.has(dim.key);
 
           return (
-            <Surface key={dim.key} padding="sm" className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Text size="label" weight="semibold">
+            <div key={dim.key} className={half ? undefined : 'sm:col-span-2'}>
+              <FormField
+                label={
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
                     {dim.label}
-                  </Text>
-                  {isStoreScope && isOverridden ? (
-                    <StatusBadge tone="blue">本店专属</StatusBadge>
-                  ) : null}
-                  {isStoreScope && isInherited ? (
-                    <StatusBadge tone="gray">继承自品牌</StatusBadge>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-2">
-                  {isStoreScope && isOverridden && canEditCurrentScope ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => onRestoreInherit(dim.key)}
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      恢复继承
-                    </Button>
-                  ) : null}
-                  <Text size="label" tone="muted" mono>
-                    {currentDraft.length}/{dim.maxLength}
-                  </Text>
-                </div>
-              </div>
-              <Textarea
-                aria-label={dim.label}
-                rows={2}
-                maxLength={dim.maxLength}
-                disabled={!canEditCurrentScope}
-                placeholder={isInherited && brandVal ? `继承自品牌：${brandVal}` : dim.placeholder}
-                value={currentDraft}
-                onChange={(e) => onChangeField(dim.key, e.target.value)}
-              />
-            </Surface>
+                    {isStoreScope && isOverridden ? <StatusBadge tone="blue">本店专属</StatusBadge> : null}
+                    {isStoreScope && isInherited ? <StatusBadge tone="gray">继承自品牌</StatusBadge> : null}
+                  </span>
+                }
+              >
+                {(control) => (
+                  <div className="flex items-center gap-2">
+                    <TextInput
+                      {...control}
+                      className="min-w-0 flex-1"
+                      aria-label={dim.label}
+                      name={dim.key}
+                      autoComplete="off"
+                      maxLength={dim.maxLength}
+                      disabled={!canEditCurrentScope}
+                      placeholder={
+                        isInherited && brandVal ? `继承自品牌：${brandVal}` : dim.placeholder
+                      }
+                      value={currentDraft}
+                      onChange={(e) => onChangeField(dim.key, e.target.value)}
+                    />
+                    {isStoreScope && isOverridden && canEditCurrentScope ? (
+                      <Button
+                        type="button"
+                        variant="text"
+                        size="sm"
+                        onClick={() => onRestoreInherit(dim.key)}
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        恢复继承
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              </FormField>
+            </div>
           );
         })}
       </div>
 
       {profile?.lastUpdated ? (
-        <Text size="label" tone="muted">
+        <Text size="label" tone="subtle">
           最近更新：{profile.lastUpdated.byName ?? '企业成员'}
           {profile.lastUpdated.sourceType
             ? ` · ${AGENT_MEMORY_SOURCE_LABELS[profile.lastUpdated.sourceType]}`
