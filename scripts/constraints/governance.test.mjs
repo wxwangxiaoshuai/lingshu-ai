@@ -73,18 +73,15 @@ test('数组清库命令与仅命名为 Platform 的租户方法不能绕过检�
   assert.equal(inspect(repo, 'function listPlatform(tx: TenantTx, tenantId?: TenantId) {}').length, 1);
 });
 
-// 同步后即使装配检查健康，也要核对本项目实际依赖的阶段入口和定制段。
-test('SDD 风险契约、项目 UI 定制与离线双审入口在同步后仍可用', () => {
+// 工具资产保持上游原样；项目定制只能存在于 rules，且须保持可用。
+test('项目 UI 门禁规则与离线双审入口可用，工具 Skill 不嵌入项目内容', () => {
   const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
-  assert.match(read('.agents/rules/sdd-governance.md'), /risk-review\.md/);
-  assert.match(read('.agents/skills/my-create-feature/references/risk-review.md'), /L4/);
+  const gate = read('.agents/rules/12-ui-gate.md');
+  assert.match(gate, /lingshu-ui-ux/);
+  assert.match(gate, /web-design-guidelines/);
+  assert.match(gate, /command\.md/);
   for (const stage of ['create-prd', 'create-design', 'review-design', 'implement-code', 'review-code']) {
-    const body = read('.agents/skills/my-' + stage + '/SKILL.md');
-    assert.match(body, /sdd-governance\.md.*risk-review\.md/, stage);
-    const gate = body.split('## 项目 UI 门禁')[1] ?? '';
-    assert.match(gate, /lingshu-ui-ux/, stage);
-    if (stage !== 'review-design') assert.match(gate, /web-design-guidelines/, stage);
-    if (['implement-code', 'review-code'].includes(stage)) assert.match(gate, /command\.md/, stage);
+    assert.doesNotMatch(read('.agents/skills/my-' + stage + '/SKILL.md'), /lingshu|项目 UI 门禁/, stage);
   }
   for (const path of ['.agents/skills/lingshu-ui-ux/SKILL.md',
     '.agents/skills/web-design-guidelines/references/command.md', 'docs/design/lingshu-design-v4.html']) {

@@ -7,8 +7,6 @@ metadata:
   source: "assets/skills/my-create-design/SKILL.md"
 ---
 
-项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)列明复用、失败状态与恢复证据。缺契约时报告缺口，不假定满足。
-
 # 技术方案
 
 把已明确的产品行为转成可实施、可验证的设计与文件级任务。默认采用 MVP 思维：以最少必要复杂度完成当前可用、可验收的业务闭环，优先复用项目已有能力。
@@ -92,8 +90,3 @@ metadata:
 - 当前流程已结束时，明确结束即可，不凑后续调用。
 
 > 下一步建议不代表已执行、批准、状态推进或提交、发布授权。方案建议仍需相应决定，不能写成已获批准。
-
-## 项目 UI 门禁（lingshu-ai）
-
-- 凡涉及 `packages/ui`、`apps/web-*` 或 `apps/desktop-agent` 的技术方案，必须先读取 `.agents/skills/lingshu-ui-ux/SKILL.md`，核对 Token 单一真源（禁止硬编码 Hex）、圆角/高度/投影阶梯、业务层零原生表单控件、源码去外部品牌化与门面空间层级；任务分解中须包含 `web-design-guidelines` 离线逐行审计。
-- 本段为项目定制内容，升级 `mai` 资产时请使用 `mai sync --conflict merge` 保留。

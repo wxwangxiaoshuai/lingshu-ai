@@ -7,8 +7,6 @@ metadata:
   source: "assets/skills/my-review-code/SKILL.md"
 ---
 
-项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)按级独立复核并裁决证据。缺契约时报告缺口，不假定满足。
-
 # 对照契约审查代码
 
 从需求与设计意图建立预期行为，沿真实执行路径审查实现，以证据支持修复、验证和合并决策。按风险与变更规模调整深度，简单变更保持简洁。
@@ -88,8 +86,3 @@ metadata:
 - 有缺陷先修复并复评，`my-implement-code` 可用时给出对应请求；证据不足先补关键输入或运行验证。
 - Feature 无未关闭交付阻塞时，说明代码评审流程结束，汇总当前验证结果与未验证项；需要结项时按项目约定和用户授权处理，不再要求独立验收 Skill 或额外报告。
 - 独立审查完成时说明结论与剩余条件即可，不强推 Feature 流程。目标 Skill 不可用时用动作说明替代调用；已授权连续阶段时由编排者继续执行，不重复索取已有授权。
-
-## 项目 UI 门禁（lingshu-ai）
-
-- 凡评审涉及 `packages/ui`、`apps/web-*` 或 `apps/desktop-agent` 的代码变更，必须同时执行双 Skill 审查：① 对照 `.agents/skills/lingshu-ui-ux/SKILL.md` 复核视觉阶梯、零紫色、零原生控件与文案去研发化；② 离线直读 `.agents/skills/web-design-guidelines/references/command.md` 逐行审计 a11y、语义 HTML 与 Web 交互细节，并以 `file:line` 格式输出缺陷结论。
-- 本段为项目定制内容，升级 `mai` 资产时请使用 `mai sync --conflict merge` 保留。

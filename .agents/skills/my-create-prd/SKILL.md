@@ -7,8 +7,6 @@ metadata:
   source: "assets/skills/my-create-prd/SKILL.md"
 ---
 
-项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)关联业务不变量与 AC 反例。缺契约时报告缺口，不假定满足。
-
 # 编写产品规格
 
 基于 Feature 上下文与现有产品行为，生成可评审、可指导研发的 PRD。内容结构按 Profile 和实际模板选择，交互与原型细则按需读取引用。
@@ -26,8 +24,6 @@ metadata:
 若已安装 my-create-memory，按[个人记忆接入约定](../my-create-memory/references/sdd-integration.md)在开始时读取当前场景的已生效偏好。只有明确长期偏好、修订或有复用价值的用户纠正才条件触发抽取；默认异步委派，主任务继续，同一证据不重复派发。已作为子任务运行时仅回传证据，由主 Agent 统一委派，不递归派发。无新证据不生成记忆；收尾核对实际落盘结果。
 
 ## 工作流
-
-若有 `context/REQUIREMENTS.md`，先逐项核对范围、不变量、数值、排除项及验收基线在 PRD 的去向，标注变更依据和未决分歧。候选建议不得当成已确认需求。已有 PRD 保留有效 AC 与人工批注。
 
 ### Step 1：读取上下文
 
@@ -70,8 +66,3 @@ metadata:
 
 - 有阻塞时，先明确首要待确认问题。
 - 无阻塞时，进入技术设计；`my-create-design` 可用时给出调用请求，已有设计则提示同步更新。
-
-## 项目 UI 门禁（lingshu-ai）
-
-- 凡涉及 `packages/ui`、`apps/web-*` 或 `apps/desktop-agent` 的需求，必须先读取 `.agents/skills/lingshu-ui-ux/SKILL.md` 及其对应 `references/`，在 PRD 中对齐视觉阶梯、零紫色、去 ERP 化、文案去研发化与 `@lingshu/ui` 复用约束；验收标准须纳入 `web-design-guidelines` 离线逐行审计。
-- 本段为项目定制内容，升级 `mai` 资产时请使用 `mai sync --conflict merge` 保留。

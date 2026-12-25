@@ -7,8 +7,6 @@ metadata:
   source: "assets/skills/my-implement-code/SKILL.md"
 ---
 
-项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)检查前置评审、复用入口和项目门禁。缺契约时报告缺口，不假定满足。
-
 # 按方案实施代码
 
 - **设计保真**：遵循当前有效设计及必要评审结论。实现细节自主决定，需求、契约或关键设计变更先让用户选择。
@@ -85,8 +83,3 @@ metadata:
 
 - 有阻塞先解决；实现与自检完成后进入代码评审，`my-review-code` 可用时给出带实际 Feature 的调用请求。
 - 已获连续阶段授权时由编排者继续执行；提交、推送与发布遵循已有授权。
-
-## 项目 UI 门禁（lingshu-ai）
-
-- 凡实现涉及 `packages/ui`、`apps/web-*` 或 `apps/desktop-agent` 的代码，编码前读取 `.agents/skills/lingshu-ui-ux/SKILL.md` 严格对齐视觉与复用规范；提交自检阶段强制叠加 `.agents/skills/web-design-guidelines/SKILL.md`（离线直读其 `references/command.md` 逐行自检 ARIA、焦点环、键盘导航、表单 `autocomplete` 与防布局抖动），并运行 `pnpm check:constraints`。
-- 本段为项目定制内容，升级 `mai` 资产时请使用 `mai sync --conflict merge` 保留。

@@ -7,8 +7,6 @@ metadata:
   source: "assets/skills/my-review-design/SKILL.md"
 ---
 
-项目根有 `.agents/rules/sdd-governance.md` 或用户要求风险分级时，先按[风险评审契约](../my-create-feature/references/risk-review.md)按级独立反证设计。缺契约时报告缺口，不假定满足。
-
 # 评审技术方案
 
 默认采用 MVP 思维，判断方案能否以最少必要复杂度完成当前可用、可验收的业务闭环。主动识别过度设计与高代价错误，按变更规模和实际风险选择审查深度。
@@ -89,8 +87,3 @@ metadata:
 - 有阻断或证据缺口时，先解决首要问题，再复评；关键选择交用户决定。
 - 通过后进入实施；发现需补齐的业务测试场景时，回传给编排者安排，保留确实影响实施的前置条件。已有适用计划时不重复规划。
 - 有条件通过时先落实约定条件；用户已授权连续阶段时由编排者继续执行，只提示剩余动作。
-
-## 项目 UI 门禁（lingshu-ai）
-
-- 凡评审涉及 `packages/ui`、`apps/web-*` 或 `apps/desktop-agent` 的技术方案，必须对照 `.agents/skills/lingshu-ui-ux/SKILL.md` 核查视觉红线、容器选型、多视口降级与 `@lingshu/ui` 复用边界，防止退化为 ERP 刻板布局或引入原生 HTML 表单控件。
-- 本段为项目定制内容，升级 `mai` 资产时请使用 `mai sync --conflict merge` 保留。

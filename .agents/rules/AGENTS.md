@@ -1,7 +1,7 @@
 # 灵枢 AI（LingShu AI）工程宪章（AGENTS.md）
 
 > 面向 AI Coding 的精简常驻宪章（严格控制体积以节约 Token）。细则按域拆分在 `.agents/rules/` 与 `.agents/skills/`，**仅在处理对应任务时按需读取**。
-> SDD 开发流采用 [`wxwangxiaoshuai/my-ai-infra`](https://github.com/wxwangxiaoshuai/my-ai-infra/tree/codex/sdd-governance)（规格与交付记录存放于 `mai-specs/`）。
+> SDD 开发流采用上游 [`shanggqm/my-ai-infra`](https://github.com/shanggqm/my-ai-infra)（规格与交付记录存放于 `mai-specs/`）；工具资产保持上游原样，项目定制仅放在 `.agents/rules/`。
 
 ## 1. 项目概览与技术栈
 
@@ -67,6 +67,6 @@ packages/
 | **总技术架构 / 基础协议 / 异常处理** | `docs/system-technical-architecture.md`（可视化图：`docs/system-technical-architecture.html`） |
 | 产品蓝图 / Phase 1 架构 / 计费细则 | `docs/phase1-engineering-architecture.md`、`docs/subscription-billing-design.md` |
 
-> **SDD 治理**：按 [项目入口](.agents/rules/sdd-governance.md) 分级，L2/L3/L4 评审分别要求 1/2/3 位独立评审者。按变更加载 06–11，核查不变量、故障恢复、规模、上下文失效及复用，重要修复补回归。升级保留双 UI 门禁，仅用 merge。
+> **SDD 治理**：评审流程完全遵循上游 `my-review-design` / `my-review-code` Skill，项目不额外强制多 Agent 派发。按变更按需加载 [06–11](.agents/rules/)（配套案例 `.agents/engineering-cases/`）；涉及 UI 的任一 SDD 阶段必读 [12-ui-gate](.agents/rules/12-ui-gate.md)。防漂移以 `pnpm check:constraints` 静态门禁兜底（零 token）。
 >
 > **Feature 结项自动提交约定**：凡将某个 Feature 改为已完成（更新其 `BRIEF.md` 为 `Phase: done` 并移入 `mai-specs/ROADMAP.md` 已完成区）时，自动将当前 Feature 相关全部改动执行本地 `git commit` 提交（不纳入无关未提交文件），**但严禁自动 `git push`**，推送一律由用户手动触发或单独授权。
