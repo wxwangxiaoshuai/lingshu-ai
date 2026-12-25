@@ -11,7 +11,9 @@ import {
   userRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
+  type LeadRow,
   type LingShuDb,
+  type TenantTx,
 } from '@lingshu/db';
 import {
   formatShanghaiTimestampLabel,
@@ -27,19 +29,35 @@ export interface LeadSlaSweepResult {
   readonly followUpAlertsSent: number;
 }
 
+export interface LeadSlaSweepDeps {
+  readonly db: LingShuDb;
+  /** R2-P1-2 跨域解耦 Outbox 回调：由 job-worker 装配侧在 TenantTx 内写入 wecom_action_jobs(FOLLOWUP_REMINDER) */
+  readonly onFollowUpDueInTx?: (
+    tx: TenantTx,
+    tenantId: TenantId,
+    leads: readonly LeadRow[],
+    now: Date,
+  ) => Promise<ReadonlyArray<{ readonly leadId: LeadId; readonly actionJobId: string }>>;
+  readonly onFollowUpDueAfterCommit?: (
+    tenantId: TenantId,
+    items: ReadonlyArray<{ readonly leadId: LeadId; readonly actionJobId: string }>,
+  ) => Promise<void>;
+}
+
 /**
  * 防漏单 0 积分定时巡检服务（Feature 944 FR-09 / BR-09）：
  * - 两段式巡检：先用 PlatformTx 拉取候选租户 ID 列表，再逐租户开 TenantTx 按动态 SLA 阈值过滤；
  * - 24h 冷却去重（sla_alerted_at / followup_alerted_at），人工跟进后清零；
  * - 确定性路由接收人（assigneeUserId 优先，否则门店 store_manager + tenant_owner）。
  */
-export function createLeadSlaSweepService(deps: { readonly db: LingShuDb }) {
+export function createLeadSlaSweepService(deps: LeadSlaSweepDeps) {
   async function runSweepForTenant(tenantId: TenantId, now: Date): Promise<{
     readonly slaSent: number;
     readonly followUpSent: number;
   }> {
     let slaSent = 0;
     let followUpSent = 0;
+    let outboxItems: ReadonlyArray<{ readonly leadId: LeadId; readonly actionJobId: string }> = [];
 
     await withTenantTransaction(deps.db, tenantId, async (tx) => {
       const [{ unfollowedNew, dueFollowUp }, storeRows, tenantMembers] = await Promise.all([
@@ -80,11 +98,13 @@ export function createLeadSlaSweepService(deps: { readonly db: LingShuDb }) {
         }
       }
 
-      const followUpAlertedIds: LeadId[] = [];
+      const followUpAlertedSet = new Set<LeadId>();
+      const eligibleDueLeads: LeadRow[] = [];
       for (const lead of dueFollowUp) {
         if (lead.followupAlertedAt && now.getTime() - lead.followupAlertedAt.getTime() < COOLDOWN_MS) {
           continue;
         }
+        eligibleDueLeads.push(lead);
         const recipients = resolveLeadAlertRecipientsFromMembers(
           tenantMembers,
           lead.storeId as StoreId,
@@ -104,11 +124,20 @@ export function createLeadSlaSweepService(deps: { readonly db: LingShuDb }) {
           allowDraftChat: true,
         });
         if (inserted > 0) {
-          followUpAlertedIds.push(lead.id as LeadId);
+          followUpAlertedSet.add(lead.id as LeadId);
           followUpSent += inserted;
         }
       }
 
+      if (deps.onFollowUpDueInTx && eligibleDueLeads.length > 0) {
+        outboxItems = await deps.onFollowUpDueInTx(tx, tenantId, eligibleDueLeads, now);
+        for (const item of outboxItems) {
+          // 即使站内接收人为空，只要写入了企微提醒 Outbox 也计入 followUpAlertedIds 防重复扫盘
+          followUpAlertedSet.add(item.leadId);
+        }
+      }
+
+      const followUpAlertedIds = [...followUpAlertedSet];
       if (slaAlertedIds.length > 0 || followUpAlertedIds.length > 0) {
         await leadRepository.markAlertedBatch(tx, tenantId, {
           slaLeadIds: slaAlertedIds,
@@ -117,6 +146,10 @@ export function createLeadSlaSweepService(deps: { readonly db: LingShuDb }) {
         });
       }
     });
+
+    if (outboxItems.length > 0 && deps.onFollowUpDueAfterCommit) {
+      await deps.onFollowUpDueAfterCommit(tenantId, outboxItems);
+    }
 
     return { slaSent, followUpSent };
   }

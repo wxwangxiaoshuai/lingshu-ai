@@ -1,5 +1,5 @@
 import type { PlanCode, SessionScope, SmsScene, UserRole } from './enums.js';
-import type { AgentTurnId, FileId, SessionId, StoreId, TenantId, TraceId, UserId } from './ids.js';
+import type { AgentTurnId, AssetId, FileId, SessionId, StoreId, TenantId, TraceId, UserId, WecomConnectionId, WecomMemberId } from './ids.js';
 
 export type { UserRole };
 
@@ -312,6 +312,72 @@ export const RedisKeys = {
   /** 企微员工超时轻催 12 小时防刷屏冷却键（ls:{tenantId}:wecom:nudge-cd:{targetId}:{wecomUserId}） */
   wecomNudgeCooldown(tenantId: TenantId, targetId: string, wecomUserId: string): string {
     return RedisKeys.tenant(tenantId, 'wecom', `nudge-cd:${targetId}:${wecomUserId}`);
+  },
+  /** 企微侧边栏 OAuth2 一次性签名 state（TTL 300s，ls:sys:wecom:sidebar-oauth-state:{nonce}） */
+  wecomSidebarOAuthState(nonce: string): string {
+    return RedisKeys.system('wecom', `sidebar-oauth-state:${nonce}`);
+  },
+  /** 企微侧边栏受限会话键（TTL 12h，ls:{tenantId}:wecom:sidebar-sess:{sid}） */
+  wecomSidebarSession(tenantId: TenantId, sid: string): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `sidebar-sess:${sid}`);
+  },
+  /** 企微侧边栏成员会话集合键（TTL 12h，用于 O(1) 离职/变更驱逐） */
+  wecomSidebarMemberSids(tenantId: TenantId, memberId: WecomMemberId): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `sidebar-member-sids:${memberId}`);
+  },
+  /** 企微 JS-SDK ticket 缓存键（TTL 7000s） */
+  wecomJsApiTicket(tenantId: TenantId, connectionId: WecomConnectionId, kind: 'corp' | 'agent'): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `jsapi-ticket:${connectionId}:${kind}`);
+  },
+  /** 企微侧边栏 10 分钟胶囊缓存键（三态作用域严格隔离：ALL_STORES / {storeId} / GLOBAL） */
+  wecomSidebarCapsuleCache(
+    tenantId: TenantId,
+    storeScopeKey: 'ALL_STORES' | 'GLOBAL' | StoreId,
+    extId: string,
+    capsuleKey: string,
+    stageKey: string,
+  ): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `sidebar-capsule:${storeScopeKey}:${extId}:${capsuleKey}:${stageKey}`);
+  },
+  /** 企微临时素材 media_id 60 小时缓存键 */
+  wecomTempMediaCache(tenantId: TenantId, connectionId: WecomConnectionId, assetId: AssetId): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `temp-media:${connectionId}:${assetId}`);
+  },
+  /** 企微客户群手动全量同步 10 分钟冷却键 */
+  wecomGroupSyncCooldown(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'wecom', 'group-sync-cooldown');
+  },
+  /** 企微客户群事件回调 dirty 标记键（防抖闭环重扫） */
+  wecomGroupDirty(tenantId: TenantId, chatId: string): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `group-dirty:${chatId}`);
+  },
+  /** 企微客户群健康巡检管家播报冷却去重键 */
+  wecomGroupPatrolBroadcastCooldown(
+    tenantId: TenantId,
+    kind: 'URGENT_ROTATE' | 'DORMANT' | 'WEEKLY_ASSIST',
+    scopeKey: string,
+  ): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `group-patrol-bcast-cd:${kind}:${scopeKey}`);
+  },
+  /** 企微侧边栏单成员 AI 频控键（10次/分） */
+  wecomSidebarMemberRateLimit(tenantId: TenantId, memberId: WecomMemberId): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `sidebar-rl:${memberId}`);
+  },
+  /** 企微侧边栏自有域名连通性体检 10 秒租户频控键 */
+  wecomDomainProbeRateLimit(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'wecom', 'domain-probe-rl');
+  },
+  /** 企微 932 降级图文匿名公开素材代理 IP 频控键 */
+  wecomPublicMediaRateLimit(ip: string): string {
+    return RedisKeys.system('wecom', `public-media-rl:${ip}`);
+  },
+  /** 企微侧边栏简报浏览事件按日去重键（防写放大） */
+  wecomSidebarBriefViewDedup(tenantId: TenantId, memberId: WecomMemberId, dateKey: string): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `sidebar-brief-dedup:${memberId}:${dateKey}`);
+  },
+  /** 企微外部联系人并发建档分布式锁键 */
+  wecomContactIngestLock(tenantId: TenantId, extId: string): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `contact-ingest-lock:${extId}`);
   },
 } as const;
 

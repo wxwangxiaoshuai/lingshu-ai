@@ -10,7 +10,7 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
-  CreateScrmChannelEntryBodySchema,
+  CreateStandardScrmChannelEntryBodySchema,
   hasPermission,
   IdFactory,
   WECOM_STANDARD_COPY,
@@ -32,8 +32,13 @@ import {
   registerSysWecomNurtureCardBuilders,
   type SysWecomNurtureToolDeps,
 } from './sys-wecom-nurture.tools.js';
+import {
+  createSysWecomGroupTools,
+  registerSysWecomGroupCardBuilders,
+  type SysWecomGroupToolDeps,
+} from './sys-wecom-groups.tools.js';
 
-export interface SysWecomPackDeps extends SysWecomNurtureToolDeps {
+export interface SysWecomPackDeps extends SysWecomNurtureToolDeps, SysWecomGroupToolDeps {
   readonly db: LingShuDb;
   readonly channelEntryService?: ReturnType<typeof createWecomChannelEntryService>;
   readonly rulesService?: ReturnType<typeof createWecomRulesService>;
@@ -134,8 +139,8 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
 
   const prepareChannelCodeTool: ToolSpec = {
     name: 'sys_wecom_prepare_channel_code',
-    description: '创建企微好友活码或微信客服入口并自动同步归因规则',
-    parameters: CreateScrmChannelEntryBodySchema,
+    description: '创建企微好友活码或微信客服入口并自动同步归因规则（客户群活码请使用 sys_wecom_create_group_join_way）',
+    parameters: CreateStandardScrmChannelEntryBodySchema,
     requiredPermission: 'connector.manage',
     hitlLevel: 'L2_INLINE_CONFIRM',
     async beforeHitlGuard(ctx) {
@@ -154,7 +159,7 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
       if (!deps.channelEntryService) {
         return { ok: false, output: '当前环境未挂载企微渠道入口服务，请前往私域中心操作。' };
       }
-      const args = CreateScrmChannelEntryBodySchema.parse(rawArgs);
+      const args = CreateStandardScrmChannelEntryBodySchema.parse(rawArgs);
       const created = await deps.channelEntryService.createEntry(ctx, args);
       return {
         ok: true,
@@ -273,6 +278,7 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
       prepareAddKeywordTool,
       prepareHandbackTool,
       ...createSysWecomNurtureTools(deps),
+      ...createSysWecomGroupTools(deps),
     ],
   };
 }
@@ -280,11 +286,12 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
 /** 为 sys_wecom 3 个 L2 写工具构建专用 wecom_code_confirm / wecom_ops_confirm A2UI 确认卡（P0-4） */
 export function createSysWecomCardBuilders(deps: {
   readonly db: LingShuDb;
+  readonly assetSearchPort?: import('@lingshu/core-domains/wecom').WecomAssetSearchPort;
 }): ReadonlyMap<string, HitlCustomCardBuilder> {
   const builders = new Map<string, HitlCustomCardBuilder>();
 
   builders.set('sys_wecom_prepare_channel_code', async (ctx, input) => {
-    const args = CreateScrmChannelEntryBodySchema.parse(input.args);
+    const args = CreateStandardScrmChannelEntryBodySchema.parse(input.args);
     const storeName = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
       const stores = await storeRepository.listByTenant(tx, ctx.tenantId);
       return stores.find((s) => s.id === args.storeId)?.name ?? '指定门店';
@@ -402,5 +409,6 @@ export function createSysWecomCardBuilders(deps: {
   });
 
   registerSysWecomNurtureCardBuilders(builders, deps.db);
+  registerSysWecomGroupCardBuilders(builders, deps.db, deps.assetSearchPort);
   return builders;
 }

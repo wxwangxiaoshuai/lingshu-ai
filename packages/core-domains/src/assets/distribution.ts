@@ -6,9 +6,10 @@ import {
 } from '@lingshu/shared';
 import {
   addAssetMetrics, addAssetUsage, anchorRows, applyAssetMetricsDeltaBatch, assetClock,
-  findAssetsWithStorageForDispatch, findWorkContributionsBatch, lockAssets, matchAssets,
+  findAssetsWithStorageForDispatch, findPublicMediaAssetWithStorage, findWorkContributionsBatch,
+  lockAssets, matchAssets, searchSidebarAssetsRows,
   setAssetReference, setAssetReferencesBatch, upsertWorkContributionsBatch,
-  withTenantTransaction, type LingShuDb, type TenantTx,
+  withTenantTransaction, type AssetRange, type LingShuDb, type TenantTx,
 } from '@lingshu/db';
 import {canAccessAsset,pickAssetAnchor} from './domain/policy.js';
 import {distributeAssetMetrics,rankAssets} from './domain/ranking.js';
@@ -143,6 +144,10 @@ export function createAssetDistribution(deps:Dependencies) {
           if(!row||row.status!=='ACTIVE'||row.light!=='PASS') {
             throw AppError.complianceBlocked('所选实拍素材已下线、未通过合规体检或被拦截，请更换合规素材后再下发');
           }
+          // R3-P0-1：未分店非老板协作者仅可使用全品牌通用素材（storeId=null），严禁越权拉取他店专属素材
+          if(ctx.role!=='tenant_owner'&&storeId===null&&row.storeId!==null) {
+            throw AppError.forbidden('未分配门店成员仅可使用全品牌通用素材，不可使用门店专属素材');
+          }
           if(storeId&&row.storeId&&row.storeId!==storeId) {
             throw AppError.forbidden('不可跨门店使用其他门店专属素材');
           }
@@ -155,6 +160,25 @@ export function createAssetDistribution(deps:Dependencies) {
           };
         });
       });
+    },
+    /** 927 企微侧边栏三态作用域素材检索（免 verifyActor，支持 IMAGE|VIDEO 与 ACTIVE+PASS 强过滤） */
+    searchSidebarAssets:async(
+      tenantId:TenantId,
+      range:AssetRange,
+      query:{readonly q?:string;readonly limit?:number}={},
+    )=>{
+      return withTenantTransaction(deps.db,tenantId,(tx)=>
+        searchSidebarAssetsRows(tx,tenantId,range,query),
+      );
+    },
+    /** 927 1A 匿名公开素材代理只读端口（绕开 fileQueryPort 对 assets 域的拦截，同事务复核租户+合规+文件） */
+    resolveAssetForPublicWecomProxy:async(
+      tenantId:TenantId,
+      assetId:AssetId,
+    )=>{
+      return withTenantTransaction(deps.db,tenantId,(tx)=>
+        findPublicMediaAssetWithStorage(tx,tenantId,assetId),
+      );
     },
     getBrandAnchors:async(tenantId:TenantId,ctx:TenantContext,store?:StoreId)=>{
       const target=allowed(tenantId,ctx,store)??null;

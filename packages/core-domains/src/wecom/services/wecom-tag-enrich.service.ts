@@ -292,7 +292,7 @@ export function createWecomTagEnrichService(deps: WecomTagEnrichServiceDeps) {
           prep.session.contactIdentityId,
         );
         if (identity) {
-          const hasFriend = Boolean(identity.contactExternalUserId);
+          const hasFriend = Boolean(identity.isFriend && identity.contactExternalUserId);
           const tagJob = await wecomActionJobRepository.createOrGet(tx, ctx.tenantId, {
             connectionId: prep.conn.id,
             storeId: prep.session.storeId,
@@ -399,7 +399,7 @@ export function createWecomTagEnrichService(deps: WecomTagEnrichServiceDeps) {
             ctx.tenantId,
             claimed.subjectId as import('@lingshu/shared').WecomContactIdentityId,
           );
-          if (!identity?.contactExternalUserId) return { waitFriend: true as const };
+          if (!identity?.isFriend || !identity.contactExternalUserId) return { waitFriend: true as const };
 
           const policy = connCtx.connection.tagPolicyJson;
           if (policy.groupIds.length === 0) return { skip: true as const };

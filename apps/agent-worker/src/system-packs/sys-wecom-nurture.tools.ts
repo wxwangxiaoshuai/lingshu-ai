@@ -92,14 +92,28 @@ export function createSysWecomNurtureTools(deps: SysWecomNurtureToolDeps): ToolS
       const windowDays = args.windowDays ?? 7;
       const since = new Date(Date.now() - windowDays * 24 * 3600 * 1000);
       const { items, ent } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const storeIds = ctx.role !== 'tenant_owner' && ctx.storeId ? [ctx.storeId] : undefined;
         const [list, sub] = await Promise.all([
-          wecomNurtureSyncRepository.listFeedbackInsights(tx, ctx.tenantId, { windowSince: since, limit: 10 }),
+          wecomNurtureSyncRepository.listFeedbackInsights(tx, ctx.tenantId, {
+            windowSince: since,
+            storeIds,
+            includePendingSidebarCandidates: true,
+            limit: 10,
+          }),
           subscriptionRepository.findByTenant(tx, ctx.tenantId),
         ]);
         return { items: list, ent: getWecomPlanEntitlements(sub?.planCode ?? 'TRIAL') };
       });
+      if (ent.feedbackInsightScope === 'SANDBOX') {
+        return {
+          data: {
+            ok: true,
+            output: '当前体验版暂未开通私域盲区与反哺复盘，升级轻量版及以上即可查看近 7/30 天私域盲区与侧边栏推荐好问答。',
+          },
+        };
+      }
       const canApplyFeedback = ent.feedbackInsightScope === 'FULL_WITH_FEEDBACK';
-      const visibleItems = ent.feedbackInsightScope === 'TOP3_READONLY' ? items.slice(0, 3) : items;
+      const visibleItems = ent.feedbackInsightScope === 'TOP3_READONLY' ? items.slice(0, 3) : items.slice(0, 10);
       // P0-02：严格返回 ToolA2uiResultMarker（__a2uiSurfaces + data），避免整段卡片 JSON 泄漏给 LLM
       return {
         __a2uiSurfaces: [

@@ -7,6 +7,7 @@ import { ScrmConnectionPanel } from './ScrmConnectionPanel';
 import { ScrmContactSyncModal } from './ScrmContactSyncModal';
 import { ScrmHandoffPanel } from './ScrmHandoffPanel';
 import { ScrmOfferModal } from './ScrmOfferModal';
+import { ScrmSidebarConfigPanel } from './ScrmSidebarConfigPanel';
 import { ScrmTaggingPanel } from './ScrmTaggingPanel';
 import { ScrmWelcomePanel } from './ScrmWelcomePanel';
 import { scrmApi, type ScrmChannelEntryDto, type ScrmConnectionSummaryDto, type ScrmOverviewDto, type ScrmTagsResponseDto } from './scrm.api';
@@ -15,21 +16,25 @@ interface ScrmSettingsTabProps {
   readonly connection: ScrmConnectionSummaryDto | null;
   readonly overview: ScrmOverviewDto | null;
   readonly canManageTenantConfig: boolean;
+  readonly isTenantOwner?: boolean;
   readonly defaultStoreId: string;
   readonly probeNonce: number;
   readonly onRefresh: () => void;
   readonly onGoCodes: () => void;
+  readonly onOpenSidebarPreview?: () => void;
 }
 
-/** Tab 3：连接卡 + 打标/欢迎语双栏 + 转人工 */
+/** Tab 3：连接卡 + 侧边栏配置 + 打标/欢迎语双栏 + 转人工 */
 export function ScrmSettingsTab({
   connection,
   overview,
   canManageTenantConfig,
+  isTenantOwner = false,
   defaultStoreId,
   probeNonce,
   onRefresh,
   onGoCodes,
+  onOpenSidebarPreview,
 }: ScrmSettingsTabProps) {
   const { stores } = useMerchantSession();
   const [connectOpen, setConnectOpen] = useState(false);
@@ -180,6 +185,10 @@ export function ScrmSettingsTab({
         canManage={canManageTenantConfig && Boolean(connection)}
         saving={savingKeywords}
         onChange={(next) => void saveKeywords(next)}
+      />
+      <ScrmSidebarConfigPanel
+        isTenantOwner={isTenantOwner}
+        onOpenPreview={() => onOpenSidebarPreview?.()}
       />
       <ScrmConnectModal open={connectOpen} connection={connection} onClose={() => setConnectOpen(false)} onSaved={onRefresh} />
       <ScrmContactSyncModal open={contactSyncOpen} onClose={() => setContactSyncOpen(false)} onTriggered={onRefresh} />

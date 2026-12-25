@@ -168,7 +168,7 @@ export interface WecomHitlSyncPort {
     ctx: TenantContext,
     input: {
       readonly approvalId: HitlApprovalId;
-      readonly cardKind: 'wecom_wakeup_confirm' | 'wecom_moments_confirm';
+      readonly cardKind: 'wecom_wakeup_confirm' | 'wecom_moments_confirm' | 'wecom_group_broadcast_confirm';
       readonly decision: 'APPROVED' | 'REJECTED';
       readonly reason: string | null;
       readonly decisionIdempotencyKey: string;
@@ -232,4 +232,60 @@ export interface WecomModelNurturePort {
       readonly billingContext: WecomAggregatedBillingRef;
     },
   ): Promise<{ readonly text: string; readonly usage: WecomModelUsageResult }>;
+
+  generateSidebarReply?(
+    ctx: TenantContext,
+    input: {
+      readonly mode: 'SINGLE' | 'GROUP';
+      readonly customerContext: string;
+      readonly customerMessage: string;
+      readonly capsuleHint?: string;
+      readonly kbSnippets: readonly string[];
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly candidates: ReadonlyArray<{ readonly styleLabel: string; readonly text: string }>;
+    readonly usage: WecomModelUsageResult;
+  }>;
+
+  polishSidebarDraft?(
+    ctx: TenantContext,
+    input: {
+      readonly draftText: string;
+      readonly customerContext: string;
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly candidates: ReadonlyArray<{ readonly styleLabel: string; readonly text: string }>;
+    readonly usage: WecomModelUsageResult;
+  }>;
+
+  extractSidebarNote?(
+    ctx: TenantContext,
+    input: {
+      readonly rawText: string;
+      readonly candidateTags: ReadonlyArray<{ readonly tagId: string; readonly tagName: string }>;
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly cleanedSummary: string;
+    readonly suggestedIntentLevel?: 'A' | 'B' | 'C';
+    readonly suggestedFollowUpHours?: number | null;
+    readonly suggestedTagIds: readonly string[];
+    readonly usage: WecomModelUsageResult;
+  }>;
+
+  draftGroupWelcomeAndBroadcast?(
+    ctx: TenantContext,
+    input: {
+      readonly kind: 'WELCOME' | 'BROADCAST';
+      readonly storeName: string;
+      readonly topicHint: string;
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly title: string;
+    readonly contentText: string;
+    readonly usage: WecomModelUsageResult;
+  }>;
 }

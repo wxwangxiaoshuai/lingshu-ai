@@ -2,8 +2,10 @@ import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
   proactiveRoutineRepository,
   storeRepository,
+  userRepository,
   wecomConnectionRepository,
   wecomNurtureSyncRepository,
+  wecomSidebarRepository,
   withSavepoint,
   withTenantTransaction,
   type LingShuDb,
@@ -12,6 +14,7 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  assertPermission,
   assertWecomTenantConfigPermission,
   DEFAULT_WECOM_TAG_POLICY,
   type Logger,
@@ -19,6 +22,7 @@ import {
   type SaveWecomConnectionBody,
   type StoreId,
   type TenantContext,
+  type TenantId,
   type UserId,
   type WecomConnectionId,
   type WecomKfAccountId,
@@ -38,6 +42,8 @@ export interface WecomConnectionServiceDeps {
   readonly keyRing: CredentialKeyRing;
   readonly logger: Logger;
   readonly getTenantPlanCode: (ctx: TenantContext) => Promise<PlanCode>;
+  /** 成员分店/绑定变更后于事务外驱逐其侧边栏会话（R3-P2-3） */
+  readonly onMemberSessionsEvict?: (tenantId: TenantId, memberId: WecomMemberId) => Promise<void>;
 }
 
 function isPgUniqueViolation(err: unknown): boolean {
@@ -215,8 +221,21 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
             status: 'DISCONNECTED',
             encryptedCredentials: '',
             tagPolicyJson: DEFAULT_WECOM_TAG_POLICY,
+            autoWakeupEnabled: false,
+            autoMomentsEnabled: false,
+            autoGroupHealthEnabled: false,
             bumpVersion: true,
+            bumpSidebarRevocationEpoch: true,
           });
+          // R2-P1-6 / R4-P2-1：换主体断开旧连接时同事务清理旧校验文件、取消同步并暂停全部 4 类企微巡检
+          await wecomSidebarRepository.deleteVerifyFileByConnection(tx, ctx.tenantId, existing.id);
+          await wecomNurtureSyncRepository.cancelActiveSyncRunsByConnection(tx, ctx.tenantId, existing.id);
+          await proactiveRoutineRepository.pauseActiveByTypesInTx(
+            tx,
+            ctx.tenantId,
+            ['WECOM_WAKEUP_SCAN', 'WECOM_MOMENTS_SCHEDULE', 'WECOM_FEEDBACK_CLUSTER', 'WECOM_GROUP_HEALTH_PATROL'],
+            '企业微信主体已切换，自动暂停企微巡检',
+          );
         }
 
         try {
@@ -269,14 +288,17 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
           tagPolicyJson: DEFAULT_WECOM_TAG_POLICY,
           autoWakeupEnabled: false,
           autoMomentsEnabled: false,
+          autoGroupHealthEnabled: false,
           bumpVersion: true,
+          bumpSidebarRevocationEpoch: true,
         });
-        // P0-03 / P1-03：解绑最高优先短事务直接取消活跃存量同步并暂停 946 三类企微巡检
+        // P0-03 / P1-03 / R2-P1-6：解绑短事务直接清理校验文件、取消活跃存量同步并暂停 4 类企微巡检
+        await wecomSidebarRepository.deleteVerifyFileByConnection(tx, ctx.tenantId, active.id);
         await wecomNurtureSyncRepository.cancelActiveSyncRunsByConnection(tx, ctx.tenantId, active.id);
         await proactiveRoutineRepository.pauseActiveByTypesInTx(
           tx,
           ctx.tenantId,
-          ['WECOM_WAKEUP_SCAN', 'WECOM_MOMENTS_SCHEDULE', 'WECOM_FEEDBACK_CLUSTER'],
+          ['WECOM_WAKEUP_SCAN', 'WECOM_MOMENTS_SCHEDULE', 'WECOM_FEEDBACK_CLUSTER', 'WECOM_GROUP_HEALTH_PATROL'],
           '企业微信连接已解绑，自动暂停企微巡检',
         );
         return active.id;
@@ -316,6 +338,10 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
           welcomeTemplateText: active.welcomeTemplateText,
           customHandoffKeywords: active.customHandoffKeywordsJson,
           tagSyncWarning: active.tagSyncWarning,
+          sidebarDomain: active.sidebarDomain,
+          sidebarDomainVerifiedAt: active.sidebarDomainVerifiedAt,
+          sidebarAllowAllActiveMembers: active.sidebarAllowAllActiveMembers,
+          autoGroupHealthEnabled: active.autoGroupHealthEnabled,
           lastSyncedAt: active.lastSyncedAt,
           kfAccounts,
           members,
@@ -341,12 +367,70 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
       memberId: WecomMemberId,
       patch: { readonly boundUserId?: UserId | null; readonly storeId?: StoreId | null },
     ) {
-      await assertCanManageTenantConfig(ctx);
-      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const updated = await wecomConnectionRepository.bindMember(tx, ctx.tenantId, memberId, patch);
-        if (!updated) throw AppError.notFound('未找到指定企微成员');
-        return updated;
+      // R3-P2-3：保留 allowRealBinding 403 + connector.manage，严防店长提权绑老板或劫持他店成员，老板亦校验目标引用有效性
+      const planCode = await deps.getTenantPlanCode(ctx);
+      const ent = getWecomPlanEntitlements(planCode);
+      if (!ent.allowRealBinding) {
+        throw AppError.of({
+          code: 'WECOM_PLAN_REQUIRED',
+          httpStatus: 403,
+          message: '体验版仅支持沙箱预览，请升级套餐后管理企微成员绑定',
+          action: 'UPGRADE_PLAN',
+        });
+      }
+      assertPermission(ctx, 'connector.manage');
+      const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const member = await wecomConnectionRepository.findMemberById(tx, ctx.tenantId, memberId);
+        if (!member) throw AppError.notFound('未找到指定企微成员');
+
+        if (patch.storeId) {
+          const targetStore = await storeRepository.findById(tx, ctx.tenantId, patch.storeId);
+          if (!targetStore || targetStore.deletedAt || targetStore.status !== 'ACTIVE') {
+            throw AppError.validation({ storeId: ['目标门店不存在或已冻结'] });
+          }
+        }
+        let targetUserRole: string | null = null;
+        let targetUserStoreId: StoreId | null = null;
+        if (patch.boundUserId) {
+          const targetUser = await userRepository.findById(tx, ctx.tenantId, patch.boundUserId);
+          if (!targetUser || targetUser.status !== 'ACTIVE' || targetUser.role === 'platform_admin') {
+            throw AppError.validation({ boundUserId: ['目标灵枢账号不存在、已停用或不可绑定'] });
+          }
+          targetUserRole = targetUser.role;
+          targetUserStoreId = (targetUser.storeId as StoreId | null) ?? null;
+        }
+
+        if (ctx.role !== 'tenant_owner') {
+          if (!ctx.storeId) {
+            throw AppError.forbidden('当前账号未分配门店，无法管理企微成员');
+          }
+          if (member.storeId && member.storeId !== ctx.storeId) {
+            throw AppError.forbidden('仅允许管理本门店或未分店的企微成员');
+          }
+          if (member.boundUserId) {
+            const origUser = await userRepository.findById(tx, ctx.tenantId, member.boundUserId);
+            if (origUser && (origUser.role === 'tenant_owner' || (origUser.storeId && origUser.storeId !== ctx.storeId))) {
+              throw AppError.forbidden('无权修改企业主或其他门店成员的绑定关系');
+            }
+          }
+          if (patch.storeId && patch.storeId !== ctx.storeId) {
+            throw AppError.forbidden('店长仅可将成员分配至本门店');
+          }
+          if (patch.boundUserId) {
+            if (targetUserRole === 'tenant_owner' || targetUserStoreId !== ctx.storeId) {
+              throw AppError.forbidden('店长仅可绑定本门店的普通灵枢账号，禁止绑定企业主或他店账号');
+            }
+          }
+        }
+
+        const saved = await wecomConnectionRepository.bindMember(tx, ctx.tenantId, memberId, patch);
+        if (!saved) throw AppError.notFound('未找到指定企微成员');
+        return saved;
       });
+      if (deps.onMemberSessionsEvict) {
+        await deps.onMemberSessionsEvict(ctx.tenantId, memberId);
+      }
+      return updated;
     },
   };
 }

@@ -7,6 +7,7 @@ import { creditHolds, creditLedger } from '../schema/credit.js';
 import { kbChunkVectors, kbDocuments, knowledgeBases } from '../schema/kb.js';
 import { modelAsyncJobs } from '../schema/model-runtime.js';
 import { wecomMomentsTasks, wecomWakeupDispatches } from '../schema/wecom-nurture.js';
+import { wecomGroupBroadcastDispatches } from '../schema/wecom-sidebar-groups.js';
 import { orders, refundOrders } from '../schema/order.js';
 import { subscriptionCreditSchedules, subscriptionRefundRecords } from '../schema/billing.js';
 import { refundPlans } from '../schema/subscription-segments.js';
@@ -492,6 +493,19 @@ export const recoveryAuditRepository = {
         .from(wecomMomentsTasks)
         .where(tenantWhere(wecomMomentsTasks, tenantId, eq(wecomMomentsTasks.id, objectId as never)));
       return Boolean(row && row.status === 'UNKNOWN');
+    }
+    if (kind === 'WECOM_GROUP_BROADCAST_DISPATCH_UNKNOWN') {
+      const [row] = await tx
+        .select({ dispatchStatus: wecomGroupBroadcastDispatches.dispatchStatus })
+        .from(wecomGroupBroadcastDispatches)
+        .where(
+          tenantWhere(
+            wecomGroupBroadcastDispatches,
+            tenantId,
+            eq(wecomGroupBroadcastDispatches.id, objectId as never),
+          ),
+        );
+      return Boolean(row && row.dispatchStatus === 'UNKNOWN');
     }
     // 其余人工核查类（如 TOOL_FAILED_NET_CHARGE）默认不自动放行关闭，需明确冲正凭据后另行核销
     return true;

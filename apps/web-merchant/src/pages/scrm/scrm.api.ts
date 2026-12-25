@@ -24,6 +24,14 @@ export interface ScrmOverviewDto {
   readonly todayLeadsCount: number;
   readonly enabledChannelCodeCount: number;
   readonly maxChannelCodes: number;
+  readonly enabledGroupChannelCodeCount?: number;
+  readonly maxGroupChannelCodes?: number;
+  readonly sidebarAiMonthlyUsage?: {
+    readonly used: number;
+    readonly limit: number | null;
+    readonly remaining: number | null;
+    readonly monthKey: string;
+  };
   readonly kfAccountCount: number;
   readonly maxKfAccounts: number;
   readonly maxCustomHandoffKeywords: number;
@@ -84,7 +92,7 @@ export interface ScrmSessionDetailDto {
 
 export interface ScrmChannelEntryDto {
   readonly id: string;
-  readonly entryType: 'CONTACT_WAY' | 'KF_LINK';
+  readonly entryType: 'CONTACT_WAY' | 'KF_LINK' | 'GROUP_JOIN_WAY';
   readonly name: string;
   readonly storeId: string;
   readonly sourceChannel: string;

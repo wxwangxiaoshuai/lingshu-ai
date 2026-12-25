@@ -114,6 +114,8 @@ export const MAINTENANCE_JOB_NAMES = {
   WECOM_ACTION_JOB_SWEEP: 'wecom.action_job_sweep',
   WECOM_NURTURE_RECEIPT_POLL: 'wecom.nurture_receipt_poll',
   WECOM_CONTACT_SYNC_DAILY: 'wecom.contact_sync_daily',
+  WECOM_GROUP_RECEIPT_POLL: 'wecom.group_receipt_poll',
+  WECOM_MEMBER_STATUS_RECONCILE: 'wecom.member_status_reconcile',
 } as const;
 
 /** 企微实时客服队列任务名（SSOT） */
@@ -163,6 +165,9 @@ export const ASYNC_WORKLOAD_JOB_NAMES = {
   WECOM_CONTACT_SYNC_STEP: 'wecom.contact_sync_step',
   WECOM_WELCOME_MEMORY_PREPARE: 'wecom.welcome_memory_prepare',
   WECOM_ENTITLEMENT_RECONCILE: 'wecom.entitlement_reconcile',
+  WECOM_GROUP_CHAT_SYNC: 'wecom.group_chat_sync',
+  WECOM_FOLLOWUP_REMINDER_PUSH: 'wecom.followup_reminder_push',
+  WECOM_PLG_BOSS_NOTIFY: 'wecom.plg_boss_notify',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -190,6 +195,9 @@ export const ASYNC_WORKLOAD_JOB_NAME_VALUES: readonly [AsyncWorkloadJobName, ...
   ASYNC_WORKLOAD_JOB_NAMES.WECOM_CONTACT_SYNC_STEP,
   ASYNC_WORKLOAD_JOB_NAMES.WECOM_WELCOME_MEMORY_PREPARE,
   ASYNC_WORKLOAD_JOB_NAMES.WECOM_ENTITLEMENT_RECONCILE,
+  ASYNC_WORKLOAD_JOB_NAMES.WECOM_GROUP_CHAT_SYNC,
+  ASYNC_WORKLOAD_JOB_NAMES.WECOM_FOLLOWUP_REMINDER_PUSH,
+  ASYNC_WORKLOAD_JOB_NAMES.WECOM_PLG_BOSS_NOTIFY,
 ];
 
 export type MaintenanceJobName =
@@ -234,6 +242,8 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.WECOM_ACTION_JOB_SWEEP,
   MAINTENANCE_JOB_NAMES.WECOM_NURTURE_RECEIPT_POLL,
   MAINTENANCE_JOB_NAMES.WECOM_CONTACT_SYNC_DAILY,
+  MAINTENANCE_JOB_NAMES.WECOM_GROUP_RECEIPT_POLL,
+  MAINTENANCE_JOB_NAMES.WECOM_MEMBER_STATUS_RECONCILE,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -570,6 +580,22 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '30 3 * * *',
     tz: 'Asia/Shanghai',
     description: '每日凌晨错峰触发企微存量外部联系人增量同步',
+  },
+  {
+    schedulerId: 'sched_wecom_group_receipt_poll',
+    jobName: MAINTENANCE_JOB_NAMES.WECOM_GROUP_RECEIPT_POLL,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/10 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '企微客户群精准群发回执回采（72h 窗口）与暂存箱补偿巡检',
+  },
+  {
+    schedulerId: 'sched_wecom_member_status_reconcile',
+    jobName: MAINTENANCE_JOB_NAMES.WECOM_MEMBER_STATUS_RECONCILE,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '0 4 * * *',
+    tz: 'Asia/Shanghai',
+    description: '每日对账企微在职成员状态、实时驱逐离职侧边栏会话并清理超 180 天侧边栏事件',
   },
 ] as const;
 

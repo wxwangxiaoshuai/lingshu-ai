@@ -1,13 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import {
   wecomConnectionRepository,
+  wecomIdentityRepository,
   withPlatformAdminTransaction,
+  withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
+import type { RedisHandle } from '@lingshu/redis';
 import {
   ASYNC_WORKLOAD_JOB_NAMES,
   IdFactory,
   JOB_QUEUES,
+  RedisKeys,
   WECOM_REALTIME_JOB_NAMES,
   WECOM_WELCOME_JOB_NAMES,
   type JobQueuePort,
@@ -18,6 +22,7 @@ import {
 import { decryptCredentialPayload, type CredentialKeyRing } from '@lingshu/shared/credential-cipher';
 import {
   decryptWecomMessage,
+  evictSidebarSessionsForMember,
   extractXmlTag,
   verifyWecomSignature,
   type createWecomWelcomeService,
@@ -27,6 +32,7 @@ const SYSTEM_WECOM_ACTOR_ID = 'usr_system_wecom' as UserId;
 
 export interface WecomWebhookRoutesDeps {
   readonly db: LingShuDb;
+  readonly redis?: RedisHandle['client'];
   readonly keyRing: CredentialKeyRing;
   readonly jobQueue: JobQueuePort;
   readonly welcomeService: ReturnType<typeof createWecomWelcomeService>;
@@ -217,6 +223,70 @@ export function registerWecomWebhookRoutes(app: FastifyInstance, deps: WecomWebh
             payload: { actionJobId: ingestJobId },
           },
           { attempts: 3, backoffDelayMs: 3_000 },
+        );
+      }
+      return reply.code(200).type('text/plain').send('success');
+    }
+
+    // Feature 927：客户群变更回调 -> 写 dirty 时间戳 + 2.5s 防抖入队闭环同步
+    if (event === 'change_external_chat') {
+      const chatId = extractXmlTag(plainXml, 'ChatId') ?? '';
+      if (chatId) {
+        const nowMs = Date.now();
+        if (deps.redis) {
+          await deps.redis.set(RedisKeys.wecomGroupDirty(route.tenantId, chatId), String(nowMs), 'EX', 300);
+        }
+        await deps.jobQueue.enqueue(
+          JOB_QUEUES.ASYNC_WORKLOAD,
+          ASYNC_WORKLOAD_JOB_NAMES.WECOM_GROUP_CHAT_SYNC,
+          {
+            traceId,
+            tenantId: route.tenantId,
+            idempotencyKey: `wecom:group-sync:${chatId}:${Math.floor(nowMs / 2500)}`,
+            deliveryId: IdFactory.trace(),
+            triggerSource: 'event',
+            payload: { chatId, round: 1 },
+          },
+          { delayMs: 2500, attempts: 3 },
+        );
+      }
+      return reply.code(200).type('text/plain').send('success');
+    }
+
+    // Feature 927：企业通讯录成员离职/停用实时熔断（update_user 仅当 Status 显式非空且 !== '1' 时置停用）
+    if (event === 'change_contact' && (changeType === 'delete_user' || changeType === 'update_user')) {
+      const userId = extractXmlTag(plainXml, 'UserID') ?? '';
+      const statusTag = extractXmlTag(plainXml, 'Status')?.trim();
+      const shouldDeactivate =
+        changeType === 'delete_user' || (Boolean(statusTag) && statusTag !== '1');
+      if (userId && shouldDeactivate) {
+        const deactivated = await withTenantTransaction(deps.db, route.tenantId, (tx) =>
+          wecomConnectionRepository.setMemberActiveByWecomUserId(tx, route.tenantId, route.id, userId, false),
+        );
+        if (deactivated && deps.redis) {
+          await evictSidebarSessionsForMember(deps.redis, route.tenantId, deactivated.id);
+        }
+      }
+      return reply.code(200).type('text/plain').send('success');
+    }
+
+    // Feature 927：删好友回调 -> 从多跟进人并集移出，数组清空时置 is_friend=false
+    if (
+      event === 'change_external_contact' &&
+      (changeType === 'del_follow_user' || changeType === 'del_external_contact')
+    ) {
+      const externalUserId = extractXmlTag(plainXml, 'ExternalUserID') ?? '';
+      const followUserId = extractXmlTag(plainXml, 'UserID') ?? '';
+      if (externalUserId && followUserId) {
+        await withTenantTransaction(deps.db, route.tenantId, (tx) =>
+          wecomIdentityRepository.removeFollowWecomUserId(
+            tx,
+            route.tenantId,
+            route.id,
+            externalUserId,
+            followUserId,
+            changeType === 'del_follow_user',
+          ),
         );
       }
       return reply.code(200).type('text/plain').send('success');

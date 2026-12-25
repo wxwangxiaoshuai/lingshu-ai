@@ -60,6 +60,7 @@ export * from './assets.js';
 export * from './viral.js';
 export * from './wecom.js';
 export * from './wecom-nurture.js';
+export * from './wecom-sidebar.js';
 export * from './wecom-helpers.js';
 export * from './wecom-api.js';
 export * from './invite-redaction.js';

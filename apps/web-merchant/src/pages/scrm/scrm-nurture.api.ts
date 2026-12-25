@@ -109,6 +109,7 @@ export interface ScrmFeedbackInsightDto {
   readonly suggestedTitle: string;
   readonly suggestedContent: string;
   readonly status: WecomFeedbackStatus;
+  readonly submittedByName?: string | null;
   readonly appliedTargetsJson: Record<string, { readonly targetRefId: string; readonly deepLink: string }>;
 }
 

@@ -5,6 +5,7 @@ import {
   wecomChannelEntryRepository,
   wecomConnectionRepository,
   wecomSessionRepository,
+  wecomSidebarRepository,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
@@ -63,6 +64,13 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
       const enabledCodes = conn
         ? await wecomChannelEntryRepository.countEnabled(tx, ctx.tenantId, conn.id)
         : 0;
+      const enabledGroupCodes = conn
+        ? await wecomChannelEntryRepository.countEnabled(tx, ctx.tenantId, conn.id, 'GROUP')
+        : 0;
+      const nowCst = new Date(Date.now() + 8 * 3600_000);
+      const monthKey = `${nowCst.getUTCFullYear()}-${String(nowCst.getUTCMonth() + 1).padStart(2, '0')}`;
+      const sidebarAiUsed = await wecomSidebarRepository.getMonthlyAiUsedCount(tx, ctx.tenantId, monthKey);
+      const sidebarAiLimit = entitlements.monthlySidebarAiAssistLimit;
       const creditAcc = await creditRepository.findAccount(tx, ctx.tenantId);
       const startOfToday = new Date();
       startOfToday.setHours(0, 0, 0, 0);
@@ -86,6 +94,14 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
         todayLeadsCount,
         enabledChannelCodeCount: enabledCodes,
         maxChannelCodes: entitlements.maxChannelCodes,
+        enabledGroupChannelCodeCount: enabledGroupCodes,
+        maxGroupChannelCodes: entitlements.maxGroupChannelCodes,
+        sidebarAiMonthlyUsage: {
+          used: sidebarAiUsed,
+          limit: sidebarAiLimit,
+          remaining: sidebarAiLimit === null ? null : Math.max(0, sidebarAiLimit - sidebarAiUsed),
+          monthKey,
+        },
         kfAccountCount: kfAccounts.filter((k) => k.isEnabled).length,
         maxKfAccounts: entitlements.maxKfAccounts,
         maxCustomHandoffKeywords: entitlements.maxCustomHandoffKeywords,

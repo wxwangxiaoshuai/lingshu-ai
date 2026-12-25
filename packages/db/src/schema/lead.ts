@@ -105,6 +105,7 @@ export const leadActivities = pgTable('lead_activities', {
   handoffId: text('handoff_id'),
   summary: text('summary').notNull(),
   payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull().default({}),
+  idempotencyKey: text('idempotency_key'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -154,9 +154,11 @@ export const STORE_TARGETED_HITL_TOOLS = new Set<string>([
   'sys_lead_create',
   'geo_draft_anchor_page',
   'sys_wecom_prepare_channel_code',
+  'sys_wecom_create_group_join_way',
   'sys_wecom_prepare_handback',
   'sys_wecom_prepare_wakeup',
   'sys_wecom_prepare_moments',
+  'sys_wecom_draft_group_broadcast',
 ]);
 
 /** 解析 HITL 审批单归属门店：优先 checkpointRefExtra.targetStoreId -> 门店级工具 args.storeId -> ctx.storeId */
@@ -192,6 +194,8 @@ export interface HitlCustomCardResult {
     | 'geo_multi_syndicate'
     | 'viral_draft_card'
     | 'wecom_code_confirm'
+    | 'wecom_group_code_confirm'
+    | 'wecom_group_broadcast_confirm'
     | 'wecom_ops_confirm'
     | 'wecom_wakeup_confirm'
     | 'wecom_moments_confirm';

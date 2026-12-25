@@ -558,7 +558,8 @@ export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps)
       const isWecomNurtureRoutine =
         existingCheck.routineType === 'WECOM_WAKEUP_SCAN' ||
         existingCheck.routineType === 'WECOM_MOMENTS_SCHEDULE' ||
-        existingCheck.routineType === 'WECOM_FEEDBACK_CLUSTER';
+        existingCheck.routineType === 'WECOM_FEEDBACK_CLUSTER' ||
+        existingCheck.routineType === 'WECOM_GROUP_HEALTH_PATROL';
       if (
         existingCheck.kind === 'SCHEDULED' &&
         existingCheck.status === 'PAUSED_INSUFFICIENT_CREDITS' &&

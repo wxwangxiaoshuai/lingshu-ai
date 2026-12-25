@@ -44,6 +44,16 @@ export const storeRepository = {
       .orderBy(asc(stores.createdAt));
   },
 
+  /** O(1) 采样活跃门店（如 LIMIT 2 判断单店/多店，避免大租户拉全表） */
+  async listActiveSample(tx: TenantTx, tenantId: TenantId, limit = 2): Promise<StoreRow[]> {
+    return tx
+      .select()
+      .from(stores)
+      .where(and(eq(stores.tenantId, tenantId), isNull(stores.deletedAt), eq(stores.status, 'ACTIVE')))
+      .orderBy(asc(stores.createdAt))
+      .limit(limit);
+  },
+
   async findById(tx: TenantTx, tenantId: TenantId, storeId: StoreId, lockMode?: 'share' | 'update'): Promise<StoreRow | null> {
     const query = tx
       .select()

@@ -139,6 +139,16 @@ export type WecomWakeupDispatchId = Brand<string, 'WecomWakeupDispatchId'>;
 export type WecomWakeupRecipientId = Brand<string, 'WecomWakeupRecipientId'>;
 export type WecomMomentsTaskId = Brand<string, 'WecomMomentsTaskId'>;
 export type WecomFeedbackInsightId = Brand<string, 'WecomFeedbackInsightId'>;
+export type WecomDomainVerificationId = Brand<string, 'WecomDomainVerificationId'>;
+export type WecomSidebarAiUsageId = Brand<string, 'WecomSidebarAiUsageId'>;
+export type WecomSidebarEventId = Brand<string, 'WecomSidebarEventId'>;
+export type WecomGroupId = Brand<string, 'WecomGroupId'>;
+export type WecomGroupMemberId = Brand<string, 'WecomGroupMemberId'>;
+export type WecomGroupWelcomeTemplateId = Brand<string, 'WecomGroupWelcomeTemplateId'>;
+export type WecomGroupBroadcastId = Brand<string, 'WecomGroupBroadcastId'>;
+export type WecomGroupBroadcastDispatchId = Brand<string, 'WecomGroupBroadcastDispatchId'>;
+export type WecomGroupBroadcastTargetId = Brand<string, 'WecomGroupBroadcastTargetId'>;
+export type WecomGroupOwnerDailyStatId = Brand<string, 'WecomGroupOwnerDailyStatId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -296,6 +306,16 @@ export const WecomWakeupDispatchIdSchema = brandedIdSchema<WecomWakeupDispatchId
 export const WecomWakeupRecipientIdSchema = brandedIdSchema<WecomWakeupRecipientId>('wwrcpt', '企微沉默唤醒接收人明细 ID');
 export const WecomMomentsTaskIdSchema = brandedIdSchema<WecomMomentsTaskId>('wmom', '企微朋友圈任务 ID');
 export const WecomFeedbackInsightIdSchema = brandedIdSchema<WecomFeedbackInsightId>('wfbk', '企微私域盲区洞察 ID');
+export const WecomDomainVerificationIdSchema = brandedIdSchema<WecomDomainVerificationId>('wdv', '企微侧边栏域名校验文件 ID');
+export const WecomSidebarAiUsageIdSchema = brandedIdSchema<WecomSidebarAiUsageId>('wsau', '企微侧边栏月度 AI 用量 ID');
+export const WecomSidebarEventIdSchema = brandedIdSchema<WecomSidebarEventId>('wsev', '企微侧边栏助攻事件 ID');
+export const WecomGroupIdSchema = brandedIdSchema<WecomGroupId>('wgrp', '企微客户群 ID');
+export const WecomGroupMemberIdSchema = brandedIdSchema<WecomGroupMemberId>('wgmb', '企微客户群成员 ID');
+export const WecomGroupWelcomeTemplateIdSchema = brandedIdSchema<WecomGroupWelcomeTemplateId>('wgwt', '企微入群欢迎语模板 ID');
+export const WecomGroupBroadcastIdSchema = brandedIdSchema<WecomGroupBroadcastId>('wgb', '企微客户群群发主单 ID');
+export const WecomGroupBroadcastDispatchIdSchema = brandedIdSchema<WecomGroupBroadcastDispatchId>('wgbd', '企微客户群群发派发单 ID');
+export const WecomGroupBroadcastTargetIdSchema = brandedIdSchema<WecomGroupBroadcastTargetId>('wgbt', '企微客户群群发目标群回执 ID');
+export const WecomGroupOwnerDailyStatIdSchema = brandedIdSchema<WecomGroupOwnerDailyStatId>('wgds', '企微客户群群主日统计 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -451,4 +471,14 @@ export const IdFactory = {
   wecomWakeupRecipient: () => createPrefixedId<WecomWakeupRecipientId>('wwrcpt'),
   wecomMomentsTask: () => createPrefixedId<WecomMomentsTaskId>('wmom'),
   wecomFeedbackInsight: () => createPrefixedId<WecomFeedbackInsightId>('wfbk'),
+  wecomDomainVerification: () => createPrefixedId<WecomDomainVerificationId>('wdv'),
+  wecomSidebarAiUsage: () => createPrefixedId<WecomSidebarAiUsageId>('wsau'),
+  wecomSidebarEvent: () => createPrefixedId<WecomSidebarEventId>('wsev'),
+  wecomGroup: () => createPrefixedId<WecomGroupId>('wgrp'),
+  wecomGroupMember: () => createPrefixedId<WecomGroupMemberId>('wgmb'),
+  wecomGroupWelcomeTemplate: () => createPrefixedId<WecomGroupWelcomeTemplateId>('wgwt'),
+  wecomGroupBroadcast: () => createPrefixedId<WecomGroupBroadcastId>('wgb'),
+  wecomGroupBroadcastDispatch: () => createPrefixedId<WecomGroupBroadcastDispatchId>('wgbd'),
+  wecomGroupBroadcastTarget: () => createPrefixedId<WecomGroupBroadcastTargetId>('wgbt'),
+  wecomGroupOwnerDailyStat: () => createPrefixedId<WecomGroupOwnerDailyStatId>('wgds'),
 } as const;

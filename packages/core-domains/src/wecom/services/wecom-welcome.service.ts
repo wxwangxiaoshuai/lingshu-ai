@@ -350,6 +350,7 @@ export function createWecomWelcomeService(deps: WecomWelcomeServiceDeps) {
         nickname: detail.nickname,
         avatarUrl: detail.avatar,
         followWecomUserId: snap.followWecomUserId,
+        isFriend: true,
         sourceChannel: snap.sourceChannel,
         stateOrSceneCode: snap.stateCode,
         intentTag: snap.intentTag,

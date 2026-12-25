@@ -148,7 +148,8 @@ export function createWecomWakeupService(deps: WecomWakeupServiceDeps) {
       if (seenExt.has(lead.wecomExternalUserId)) continue;
       seenExt.add(lead.wecomExternalUserId);
       const idRow = identityByExt.get(lead.wecomExternalUserId);
-      if (idRow?.isDeletedByCustomer) {
+      // 强校验 isFriend 且未删好友，严禁缺行 fallback 误放行仅入群未加微成员（INV-06）
+      if (!idRow || !idRow.isFriend || idRow.isDeletedByCustomer) {
         skippedSummary.DELETED_FRIEND = (skippedSummary.DELETED_FRIEND ?? 0) + 1;
         continue;
       }
@@ -504,19 +505,19 @@ export function createWecomWakeupService(deps: WecomWakeupServiceDeps) {
             const members = await wecomConnectionRepository.listMembers(tx, ctx.tenantId, conn.id);
             const memberNameMap = new Map(members.map((m) => [m.wecomUserId, m.name]));
 
-            // 审批锁内二次频控过滤（P1-03）
+            // 审批锁内二次频控与实时线索状态/好友关系过滤（P1-03 + 927 INV-06）
             const freqSince = new Date(
               Math.min(startOfMonthInShanghai(now).getTime(), now.getTime() - 3 * 24 * 3600 * 1000),
             );
-            const candidateExts = camp.draftRecipientsJson
-              .filter((r) => enabledGroupMap.has(r.groupKey))
-              .map((r) => r.externalUserId);
-            const recentTouches = await wecomNurtureRepository.listRecentTouchesByExternalUserIds(
-              tx,
-              ctx.tenantId,
-              candidateExts,
-              freqSince,
-            );
+            const candidateRecipients = camp.draftRecipientsJson.filter((r) => enabledGroupMap.has(r.groupKey));
+            const candidateExts = candidateRecipients.map((r) => r.externalUserId);
+            const candidateLeadIds = candidateRecipients.map((r) => r.leadId);
+            const [recentTouches, leadStatusMap, identityRows] = await Promise.all([
+              wecomNurtureRepository.listRecentTouchesByExternalUserIds(tx, ctx.tenantId, candidateExts, freqSince),
+              deps.leadNurtureQuery.listLeadStatusesInTx(tx, ctx.tenantId, candidateLeadIds),
+              wecomNurtureWriteRepository.listIdentitiesByExternalIds(tx, ctx.tenantId, conn.id, candidateExts),
+            ]);
+            const identityMap = new Map(identityRows.map((i) => [i.contactExternalUserId!, i]));
             const touchesByExt = new Map<string, Array<{ sentMonthKey: string; sentDateKey: string; touchedAt: Date }>>();
             for (const t of recentTouches) {
               const arr = touchesByExt.get(t.externalUserId) ?? [];
@@ -531,6 +532,11 @@ export function createWecomWakeupService(deps: WecomWakeupServiceDeps) {
             const dedupExt = new Set<string>();
             for (const r of camp.draftRecipientsJson) {
               if (!enabledGroupMap.has(r.groupKey) || dedupExt.has(r.externalUserId)) continue;
+              const liveLead = leadStatusMap.get(r.leadId);
+              if (!liveLead || ['WON', 'LOST', 'INVALID'].includes(liveLead.status)) continue;
+              if (liveLead.lastFollowedAt && liveLead.lastFollowedAt.getTime() > camp.createdAt.getTime()) continue;
+              const liveId = identityMap.get(r.externalUserId);
+              if (!liveId || !liveId.isFriend || liveId.isDeletedByCustomer) continue;
               const freq = evaluateFrequencyEligibility(now, touchesByExt.get(r.externalUserId) ?? []);
               if (!freq.eligible) continue;
               dedupExt.add(r.externalUserId);

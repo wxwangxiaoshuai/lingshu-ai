@@ -255,8 +255,20 @@ export function WecomFeedbackDigestCard(
                 <div key={item.insightId} className="flex items-center justify-between gap-3 py-1">
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <div className="flex min-w-0 items-center gap-2">
-                      <StatusBadge tone={item.kind === 'KF_BLIND_SPOT' ? 'orange' : 'gray'}>
-                        {item.kind === 'KF_BLIND_SPOT' ? '未答盲区' : '流失抗拒'}
+                      <StatusBadge
+                        tone={
+                          item.kind === 'KF_BLIND_SPOT'
+                            ? 'orange'
+                            : item.kind === 'SIDEBAR_QA_CANDIDATE'
+                              ? 'blue'
+                              : 'gray'
+                        }
+                      >
+                        {item.kind === 'KF_BLIND_SPOT'
+                          ? '未答盲区'
+                          : item.kind === 'SIDEBAR_QA_CANDIDATE'
+                            ? '侧边栏推荐'
+                            : '流失抗拒'}
                       </StatusBadge>
                       <Text size="label" weight="semibold" tone="default" truncate className="min-w-0 break-words">
                         {item.title}

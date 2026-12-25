@@ -116,18 +116,21 @@ export const wecomChannelEntryRepository = {
     tx: TenantTx,
     tenantId: TenantId,
     connectionId: WecomConnectionId,
+    scope: 'STANDARD' | 'GROUP' | 'ALL' = 'STANDARD',
   ): Promise<number> {
+    const conds = [
+      eq(wecomChannelEntries.connectionId, connectionId),
+      eq(wecomChannelEntries.isEnabled, true),
+    ];
+    if (scope === 'STANDARD') {
+      conds.push(inArray(wecomChannelEntries.entryType, ['CONTACT_WAY', 'KF_LINK']));
+    } else if (scope === 'GROUP') {
+      conds.push(eq(wecomChannelEntries.entryType, 'GROUP_JOIN_WAY'));
+    }
     const [row] = await tx
       .select({ count: sql<number>`count(*)::int` })
       .from(wecomChannelEntries)
-      .where(
-        tenantWhere(
-          wecomChannelEntries,
-          tenantId,
-          eq(wecomChannelEntries.connectionId, connectionId),
-          eq(wecomChannelEntries.isEnabled, true),
-        ),
-      );
+      .where(tenantWhere(wecomChannelEntries, tenantId, ...conds));
     return row?.count ?? 0;
   },
 
@@ -142,6 +145,10 @@ export const wecomChannelEntryRepository = {
       readonly sourceChannel: string;
       readonly kfAccountId?: WecomKfAccountId | null;
       readonly servicerWecomUserIdsJson: string[];
+      readonly groupChatIdsJson?: string[];
+      readonly autoCreateRoom?: boolean;
+      readonly roomBaseName?: string | null;
+      readonly roomBaseId?: number | null;
       readonly wecomConfigId?: string | null;
       readonly stateCode?: string | null;
       readonly sceneCode?: string | null;
@@ -165,6 +172,10 @@ export const wecomChannelEntryRepository = {
         sourceChannel: input.sourceChannel,
         kfAccountId: input.kfAccountId ?? null,
         servicerWecomUserIdsJson: input.servicerWecomUserIdsJson,
+        groupChatIdsJson: input.groupChatIdsJson ?? [],
+        autoCreateRoom: input.autoCreateRoom ?? true,
+        roomBaseName: input.roomBaseName ?? null,
+        roomBaseId: input.roomBaseId ?? null,
         wecomConfigId: input.wecomConfigId ?? null,
         stateCode: input.stateCode ?? null,
         sceneCode: input.sceneCode ?? null,
@@ -259,5 +270,29 @@ export const wecomChannelEntryRepository = {
         updatedAt: new Date(),
       })
       .where(tenantWhere(wecomChannelEntries, tenantId, eq(wecomChannelEntries.id, entryId)));
+  },
+
+  async updateGroupChats(
+    tx: TenantTx,
+    tenantId: TenantId,
+    entryId: WecomChannelEntryId,
+    patch: {
+      readonly groupChatIdsJson: readonly string[];
+      readonly roomBaseName?: string | null;
+      readonly roomBaseId?: number | null;
+    },
+  ): Promise<WecomChannelEntryRow | null> {
+    const [row] = await tx
+      .update(wecomChannelEntries)
+      .set({
+        groupChatIdsJson: [...patch.groupChatIdsJson],
+        ...(patch.roomBaseName !== undefined ? { roomBaseName: patch.roomBaseName } : {}),
+        ...(patch.roomBaseId !== undefined ? { roomBaseId: patch.roomBaseId } : {}),
+        entryVersion: sql`${wecomChannelEntries.entryVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(tenantWhere(wecomChannelEntries, tenantId, eq(wecomChannelEntries.id, entryId)))
+      .returning();
+    return row ?? null;
   },
 };

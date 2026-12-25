@@ -79,6 +79,10 @@ export const EnvSchema = z
     AGENT_API_MAX_SSE_CONNECTIONS: z.coerce.number().int().min(1).max(100_000).default(1000),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().trim().url().optional(),
     OTEL_SERVICE_NAME: z.string().trim().min(1).optional(),
+    WECOM_SIDEBAR_CNAME_TARGET: z.string().trim().default('localhost'),
+    WECOM_SIDEBAR_STATE_SECRET: z.string().trim().optional(),
+    WECOM_PUBLIC_MEDIA_SECRET: z.string().trim().optional(),
+    WECOM_PUBLIC_MEDIA_BASE_URL: z.string().trim().default('http://localhost:5173'),
   })
   .superRefine((data, ctx) => {
     // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）
@@ -236,6 +240,25 @@ export const EnvSchema = z
         code: z.ZodIssueCode.custom,
         path: ['GEO_PUBLIC_BASE_URL'],
         message: '生产环境必须显式配置非 localhost 的 GEO_PUBLIC_BASE_URL（如 https://p.lingshu.ai）',
+      });
+    }
+    // R3-P2-4：生产环境强校验 WECOM_PUBLIC_MEDIA_BASE_URL 为非 localhost/127.0.0.1 的合法 https:// URL
+    const publicMediaUrlRaw = data.WECOM_PUBLIC_MEDIA_BASE_URL?.trim() ?? '';
+    let validPublicMediaUrl = false;
+    try {
+      const parsed = new URL(publicMediaUrlRaw);
+      validPublicMediaUrl =
+        parsed.protocol === 'https:' &&
+        parsed.hostname !== 'localhost' &&
+        parsed.hostname !== '127.0.0.1';
+    } catch {
+      validPublicMediaUrl = false;
+    }
+    if (!validPublicMediaUrl) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['WECOM_PUBLIC_MEDIA_BASE_URL'],
+        message: '生产环境必须显式配置非 localhost 的合法 HTTPS WECOM_PUBLIC_MEDIA_BASE_URL',
       });
     }
     if (!data.REDIS_URL?.trim()) {

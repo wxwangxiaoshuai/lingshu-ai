@@ -73,6 +73,8 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'wecom.action_job_sweep': '企微持久任务漏投补发与待好友标签唤醒巡检',
   'wecom.nurture_receipt_poll': '企微唤醒与朋友圈回执回采及暂存箱补偿巡检',
   'wecom.contact_sync_daily': '企微存量外部联系人每日错峰增量同步',
+  'wecom.group_receipt_poll': '企微客户群精准群发回执回采与暂存箱补偿巡检',
+  'wecom.member_status_reconcile': '企微在职成员状态每日对账与侧边栏事件清理',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {
@@ -97,6 +99,9 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'wecom.contact_sync_step': '企微存量外部联系人分页断点同步',
   'wecom.welcome_memory_prepare': '企微 AI 动态记忆欢迎语异步预生成',
   'wecom.entitlement_reconcile': '企微套餐降级权益对账与巡检自动暂停',
+  'wecom.group_chat_sync': '企微客户群详情与成员归因异步同步',
+  'wecom.followup_reminder_push': '企微客户预约跟进到期应用卡片提醒推送',
+  'wecom.plg_boss_notify': '企微侧边栏体验配额达标老板战报推送',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

@@ -1,12 +1,15 @@
+import { createHash } from 'node:crypto';
 import type { DistributedLockPort, RedisHandle } from '@lingshu/redis';
-import type { LingShuDb } from '@lingshu/db';
-import type { JobQueuePort, Logger, PlanCode, StoreId, TenantContext } from '@lingshu/shared';
+import type { LingShuDb, PublicWecomMediaAssetRow } from '@lingshu/db';
+import type { AssetId, JobQueuePort, Logger, PlanCode, StorageProviderCode, StoreId, TenantContext, TenantId } from '@lingshu/shared';
 import { resolveCredentialKeyRing } from '@lingshu/shared/credential-cipher';
 import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   createLeadAttributionRuleSyncService,
   createLeadNurtureQueryPort,
+  createLeadSidebarPort,
+  type LeadDomainEventBus,
   type LeadIngestPort,
 } from '@lingshu/core-domains/lead';
 import {
@@ -14,19 +17,28 @@ import {
   createWecomConnectionService,
   createWecomContactSyncService,
   createWecomFeedbackService,
+  createWecomGroupBroadcastService,
+  createWecomGroupHealthService,
+  createWecomGroupService,
   createWecomHandoffMuteService,
   createWecomIdentityService,
   createWecomMockGateway,
   createWecomMomentsService,
   createWecomProdGateway,
+  createWecomPublicMediaService,
   createWecomRulesService,
+  createWecomSidebarAuthService,
+  createWecomSidebarCopilotService,
   createWecomWakeupService,
   createWecomWelcomeService,
+  evictSidebarSessionsForMember,
   type WecomAssetSearchPort,
+  type WecomBrandCardPort,
   type WecomComplianceGuardPort,
   type WecomComplianceTextChecker,
   type WecomHitlSyncPort,
   type WecomKbFeedbackPort,
+  type WecomKbSearchPort,
   type WecomModelPort,
   type WecomTokenRedisPort,
 } from '@lingshu/core-domains/wecom';
@@ -34,6 +46,10 @@ import {
 export { registerWecomWebhookRoutes } from './wecom-webhook.routes.js';
 export { registerWecomScrmRoutes } from './wecom.routes.js';
 export { registerWecomNurtureRoutes } from './wecom-nurture.routes.js';
+export { registerWecomSidebarRoutes } from './wecom-sidebar.routes.js';
+export { registerWecomGroupsRoutes } from './wecom-groups.routes.js';
+export { registerWecomVerifyFileRoutes } from './wecom-verify-file.routes.js';
+export { registerWecomPublicMediaRoutes } from './wecom-public-media.routes.js';
 export { createWecomHitlSyncAdapter } from './wecom-hitl-sync.adapter.js';
 
 export interface CreateWecomApiModuleDeps {
@@ -50,7 +66,19 @@ export interface CreateWecomApiModuleDeps {
   readonly modelPort?: WecomModelPort;
   readonly assetSearchPort?: WecomAssetSearchPort;
   readonly kbFeedbackPort?: WecomKbFeedbackPort;
+  readonly kbSearchPort?: WecomKbSearchPort;
   readonly hitlSyncPort?: WecomHitlSyncPort;
+  readonly leadEventBus?: LeadDomainEventBus;
+  readonly brandCardPort?: WecomBrandCardPort;
+  readonly resolveAssetForPublicWecomProxy?: (tenantId: TenantId, assetId: AssetId) => Promise<PublicWecomMediaAssetRow | null>;
+  readonly signShortStorageUrl?: (input: { readonly providerCode: StorageProviderCode; readonly storageKey: string; readonly expiresInSeconds: number }) => Promise<string>;
+  readonly onToggleHealthRoutine?: (ctx: TenantContext, enabled: boolean) => Promise<void>;
+  readonly sidebarCnameTarget?: string;
+  readonly sidebarStateSecret?: string;
+  readonly publicMediaSecret?: string;
+  readonly publicMediaBaseUrl?: string;
+  readonly geoPublicBaseUrl?: string;
+  readonly isProduction?: boolean;
   readonly geoAnchor?: {
     appendFaqDraft(
       ctx: TenantContext,
@@ -92,6 +120,7 @@ export function createWecomApiModule(deps: CreateWecomApiModuleDeps) {
     keyRing,
     logger: deps.logger,
     getTenantPlanCode: deps.getTenantPlanCode,
+    onMemberSessionsEvict: (tenantId, memberId) => evictSidebarSessionsForMember(deps.redis, tenantId, memberId),
   });
   const rulesService = createWecomRulesService({
     db: deps.db,
@@ -206,6 +235,124 @@ export function createWecomApiModule(deps: CreateWecomApiModuleDeps) {
         })
       : null;
 
+  const leadSidebarPort = createLeadSidebarPort({
+    db: deps.db,
+    eventBus: deps.leadEventBus,
+  });
+
+  const cookieSecretFallback = process.env.COOKIE_SECRET ?? 'dev-cookie-secret';
+  const sidebarStateSecret =
+    deps.sidebarStateSecret ||
+    createHash('sha256').update(`${cookieSecretFallback}:wecom-sidebar-state`).digest('hex');
+  const publicMediaSecret =
+    deps.publicMediaSecret ||
+    createHash('sha256').update(`${cookieSecretFallback}:wecom-public-media`).digest('hex');
+  const publicMediaBaseUrl = deps.publicMediaBaseUrl || 'http://localhost:5173';
+
+  const publicMediaService = createWecomPublicMediaService({
+    secret: publicMediaSecret,
+    defaultBaseUrl: publicMediaBaseUrl,
+    resolveAssetForPublicWecomProxy:
+      deps.resolveAssetForPublicWecomProxy ?? (async () => null),
+    signShortStorageUrl:
+      deps.signShortStorageUrl ?? (async ({ storageKey }) => `${publicMediaBaseUrl}/mock-cos/${encodeURIComponent(storageKey)}`),
+  });
+
+  const sidebarAuthService = createWecomSidebarAuthService({
+    db: deps.db,
+    redis: deps.redis,
+    gateway,
+    connectionService,
+    stateSecret: sidebarStateSecret,
+    cnameTarget: deps.sidebarCnameTarget || 'localhost',
+    isProduction: Boolean(deps.isProduction),
+    devBaseUrl: publicMediaBaseUrl,
+    logger: deps.logger,
+  });
+
+  const fallbackAssetPort: WecomAssetSearchPort = deps.assetSearchPort ?? {
+    async searchStorePhotos() {
+      return [];
+    },
+    async downloadAssetBuffer() {
+      return { buffer: Buffer.alloc(0), filename: 'asset.jpg' };
+    },
+  };
+
+  const sidebarCopilotService =
+    deps.creditQuery && deps.meteringService
+      ? createWecomSidebarCopilotService({
+          db: deps.db,
+          redis: deps.redis,
+          lock: deps.lock,
+          gateway,
+          connectionService,
+          identityService,
+          leadSidebarPort,
+          creditQuery: deps.creditQuery,
+          meteringService: deps.meteringService,
+          modelPort: fallbackModel,
+          complianceGuard: fallbackCompliance,
+          kbSearchPort: deps.kbSearchPort,
+          assetSearchPort: fallbackAssetPort,
+          publicMediaService,
+          brandCardPort: deps.brandCardPort,
+          jobQueue: deps.jobQueue,
+          defaultPublicMediaBaseUrl: publicMediaBaseUrl,
+          geoPublicBaseUrl: deps.geoPublicBaseUrl,
+          logger: deps.logger,
+        })
+      : null;
+
+  const groupService =
+    deps.creditQuery && deps.meteringService
+      ? createWecomGroupService({
+          db: deps.db,
+          redis: deps.redis,
+          lock: deps.lock,
+          gateway,
+          connectionService,
+          identityService,
+          leadSidebarPort,
+          creditQuery: deps.creditQuery,
+          meteringService: deps.meteringService,
+          modelPort: fallbackModel,
+          complianceGuard: fallbackCompliance,
+          assetSearchPort: fallbackAssetPort,
+          brandCardPort: deps.brandCardPort,
+          jobQueue: deps.jobQueue,
+          geoPublicBaseUrl: deps.geoPublicBaseUrl,
+          logger: deps.logger,
+        })
+      : null;
+
+  const groupBroadcastService =
+    deps.creditQuery && deps.meteringService
+      ? createWecomGroupBroadcastService({
+          db: deps.db,
+          redis: deps.redis,
+          lock: deps.lock,
+          gateway,
+          connectionService,
+          creditQuery: deps.creditQuery,
+          meteringService: deps.meteringService,
+          modelPort: fallbackModel,
+          complianceGuard: fallbackCompliance,
+          assetSearchPort: fallbackAssetPort,
+          hitlSyncPort: deps.hitlSyncPort,
+          logger: deps.logger,
+        })
+      : null;
+
+  const groupHealthService = createWecomGroupHealthService({
+    db: deps.db,
+    redis: deps.redis,
+    gateway,
+    connectionService,
+    logger: deps.logger,
+    onToggleHealthRoutine: deps.onToggleHealthRoutine,
+  });
+
   return {
     keyRing,
     gateway,
@@ -220,5 +367,11 @@ export function createWecomApiModule(deps: CreateWecomApiModuleDeps) {
     wakeupService,
     momentsService,
     feedbackService,
+    publicMediaService,
+    sidebarAuthService,
+    sidebarCopilotService,
+    groupService,
+    groupBroadcastService,
+    groupHealthService,
   };
 }

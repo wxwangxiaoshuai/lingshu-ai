@@ -1,0 +1,1910 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>企微聊天侧边栏 AI 销冠副驾驶与客户群轻运营（静态高保真原型）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 严格对齐 V4 明亮科技蓝（packages/ui/src/tokens.css），零紫色、零 Emoji、零 Drawer、单层聚焦环 */
+    :root {
+      --brand: #0073eb;
+      --brand-hover: #0085ff;
+      --brand-action: #0065ce;
+      --brand-subtle: #e5f4ff;
+      --accent: #00d6b9;
+      --canvas: #f2f6fb;
+      --workspace: #f5f9fe;
+      --surface: #ffffff;
+      --surface-subtle: #f2f6fb;
+      --surface-hover: #e1e9f3;
+      --content: #172438;
+      --muted: #475b74;
+      --subtle: #5d6b7e;
+      --hairline: #e1e9f3;
+      --outline: #dbe6f2;
+      --control-outline: #cbd8e9;
+      --success: #237919;
+      --success-bg: #d9f5d6;
+      --warning: #9e5501;
+      --warning-bg: #feead2;
+      --danger: #bc322b;
+      --danger-bg: #fde2e2;
+      --danger-solid: #cf3640;
+      --ai-gradient: linear-gradient(120deg, #0073eb 0%, #007bb8 55%, #007e76 100%);
+      --shadow-card: 0 1px 2px rgba(16, 42, 72, 0.06), 0 8px 20px -8px rgba(16, 42, 72, 0.12);
+    }
+    body { padding-bottom: 68px; background: var(--canvas); color: var(--content); }
+    .btn { height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--control-outline); background: var(--surface); color: var(--content); font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; transition: background 120ms, border-color 120ms; }
+    .btn:hover { background: var(--workspace); border-color: #b4c2d2; }
+    .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    .btn.xs { height: 24px; padding: 0 8px; font-size: 11px; }
+    .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .btn.primary:hover { background: var(--brand-action); border-color: var(--brand-action); }
+    .btn.ai { background: var(--ai-gradient); border-color: transparent; color: #fff; }
+    .btn.ai:hover { opacity: 0.94; }
+    .btn.danger-outline { background: #fff9f9; border-color: #f5cfd2; color: var(--danger-solid); }
+    .btn.text { border-color: transparent; background: transparent; color: var(--brand-action); padding: 0 6px; }
+    .btn.text:hover { background: var(--brand-subtle); }
+    .btn.primary[disabled] { background: #eaf3fe; border-color: #d6ecff; color: #8fbdf4; cursor: not-allowed; }
+    .btn.ai[disabled] { background: linear-gradient(120deg, #e9f5ff 0%, #e4faf7 100%); color: #7cb5cb; cursor: not-allowed; }
+    .btn[disabled]:not(.primary):not(.ai) { background: #fbfdff; border-color: #eaf0f6; color: #b4c2d2; cursor: not-allowed; }
+    .btn:focus-visible, .input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.16); }
+    .input, select.input { height: 34px; padding: 0 10px; border: 1px solid var(--control-outline); border-radius: 6px; background: var(--surface); color: var(--content); font: inherit; font-size: 13px; width: 100%; }
+    textarea.input { height: 68px; padding: 8px 10px; resize: none; line-height: 1.5; }
+    .pill { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+    .pill.info { background: var(--brand-subtle); color: var(--brand-action); }
+    .pill.ok { background: var(--success-bg); color: var(--success); }
+    .pill.warn { background: var(--warning-bg); color: var(--warning); }
+    .pill.bad { background: var(--danger-bg); color: var(--danger); }
+    .pill.mute { background: var(--surface-subtle); color: var(--muted); }
+    .pill.teal { background: #d5f6f2; color: #067768; }
+    .link-btn { border: 0; background: transparent; color: var(--brand-action); font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 4px; font-weight: 500; }
+    .link-btn:hover { background: var(--brand-subtle); }
+
+    /* ========== 1. 企微聊天窗 + 360px 侧边栏 H5 仿真舞台 ========== */
+    .wecom-stage { max-width: 1080px; margin: 20px auto; padding: 0 16px; }
+    .wecom-window { display: grid; grid-template-columns: 1fr 360px; background: var(--surface); border: 1px solid var(--outline); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-card); min-height: 700px; max-height: 780px; }
+    .wecom-chat-pane { display: flex; flex-direction: column; background: #f6f8fb; border-right: 1px solid var(--outline); min-height: 0; }
+    .wecom-chat-head { height: 52px; padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; }
+    .wecom-chat-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .wecom-chat-body { flex: 1; padding: 16px 18px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+    .chat-row { display: flex; gap: 8px; align-items: flex-start; max-width: 82%; }
+    .chat-row.me { align-self: flex-end; flex-direction: row-reverse; }
+    .chat-avatar { width: 30px; height: 30px; border-radius: 6px; background: #d6ecff; color: var(--brand-action); font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .chat-avatar.me { background: #d5f6f2; color: #067768; }
+    .chat-msg { background: var(--surface); border: 1px solid var(--hairline); border-radius: 8px; padding: 9px 12px; font-size: 13px; line-height: 1.55; }
+    .chat-row.me .chat-msg { background: #e5f4ff; border-color: #c8e3ff; }
+    .chat-sys { align-self: center; font-size: 11px; color: var(--subtle); background: rgba(23, 36, 56, 0.04); padding: 2px 10px; border-radius: 999px; }
+    .wecom-composer { background: var(--surface); border-top: 1px solid var(--hairline); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .wecom-composer-label { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--subtle); }
+    .wecom-composer textarea { width: 100%; height: 68px; border: 1px solid var(--outline); border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px; resize: none; background: var(--workspace); color: var(--content); }
+    .wecom-composer textarea.flash { border-color: var(--brand); background: #eff7ff; }
+    .wecom-composer-foot { display: flex; justify-content: space-between; align-items: center; }
+
+    /* 右侧 360px 灵枢企微侧边栏 H5 */
+    .sb-pane { display: flex; flex-direction: column; background: var(--surface); min-height: 0; position: relative; }
+    .sb-top-bar { height: 42px; padding: 0 12px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+    .sb-brand { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--content); }
+    .brand-dot { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #0085ff, #00d6b9); display: inline-block; flex-shrink: 0; }
+    .sb-scroll { flex: 1; overflow: auto; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; }
+    .sb-profile { border: 1px solid var(--outline); border-radius: 10px; padding: 9px 11px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+    .sb-profile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .sb-profile-sub { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .sb-name { font-size: 15px; font-weight: 600; color: var(--content); }
+    .sb-offer-bar { background: var(--warning-bg); color: var(--warning); border-radius: 6px; padding: 5px 8px; font-size: 12px; font-weight: 500; line-height: 1.4; }
+    .sb-archive-bar { background: var(--brand-subtle); color: var(--brand-action); border-radius: 6px; padding: 6px 8px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .sb-undo-bar { background: var(--success-bg); color: var(--success); border-radius: 6px; padding: 5px 8px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .sb-brief { font-size: 12px; color: var(--muted); line-height: 1.48; border-top: 1px solid var(--hairline); padding-top: 6px; }
+    .sb-brief-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+    .sb-brief-list { margin: 0; padding-left: 14px; display: flex; flex-direction: column; gap: 2px; }
+    .sb-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; background: var(--surface-subtle); border-radius: 8px; flex-shrink: 0; }
+    .sb-seg button { height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
+    .sb-seg button.active { background: var(--surface); color: var(--brand-action); box-shadow: 0 1px 2px rgba(16, 42, 72, 0.08); }
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip { height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--outline); background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .chip:hover { border-color: var(--brand); color: var(--brand-action); }
+    .chip.active { background: var(--brand-subtle); border-color: var(--brand); color: var(--brand-action); font-weight: 500; }
+
+    /* 一体式 AI 输入盒（首屏零自动扣次 + 点胶囊自动折叠释放首屏） */
+    .ai-box { border: 1px solid var(--control-outline); border-radius: 10px; background: var(--surface); overflow: hidden; transition: border-color 120ms, box-shadow 120ms; }
+    .ai-box:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.14); }
+    .ai-mode-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: var(--workspace); border-bottom: 1px solid var(--hairline); gap: 6px; }
+    .ai-mode-tabs { display: inline-flex; gap: 12px; align-items: center; }
+    .ai-mode-btn { position: relative; border: 0; background: transparent; padding: 2px 0 4px; font: inherit; font-size: 12px; font-weight: 500; color: var(--muted); cursor: pointer; }
+    .ai-mode-btn.active { color: var(--brand-action); font-weight: 600; }
+    .ai-mode-btn.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 2px; background: var(--brand); border-radius: 2px; }
+    .ai-box textarea { width: 100%; height: 60px; border: 0; padding: 8px 10px 4px; font: inherit; font-size: 13px; line-height: 1.5; resize: none; background: transparent; color: var(--content); display: block; }
+    .ai-box textarea:focus { outline: none; box-shadow: none; }
+    .ai-box-foot { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px 7px 10px; gap: 8px; }
+    .ai-collapsed-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-top: 1px solid var(--hairline); background: var(--surface); cursor: pointer; font-size: 12px; color: var(--subtle); }
+    .ai-collapsed-row:hover { background: var(--workspace); color: var(--brand-action); }
+    .rec-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px dashed #b5dbfa; background: var(--workspace); border-radius: 8px; font-size: 12px; color: var(--content); }
+
+    .reply-card { border: 1px solid var(--outline); border-radius: 10px; padding: 10px 11px; background: var(--surface); display: flex; flex-direction: column; gap: 7px; }
+    .reply-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .reply-card-text { font-size: 13px; line-height: 1.55; color: var(--content); }
+    .reply-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 6px; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
+    .hl-bad { background: var(--danger-bg); color: var(--danger); padding: 0 3px; border-radius: 3px; text-decoration: underline wavy var(--danger-solid); }
+    .polish-alert { border: 1px solid #f5cfd2; background: #fff9f9; border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
+    .geo-card { border: 1px solid #c8e3ff; background: var(--workspace); border-radius: 10px; padding: 10px 11px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .asset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .asset-card { position: relative; border: 1px solid var(--outline); border-radius: 8px; padding: 8px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+    .sent-badge { position: absolute; top: 6px; right: 6px; background: var(--success-bg); color: var(--success); font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; }
+    .asset-thumb { height: 64px; border-radius: 6px; background: linear-gradient(135deg, #e5f4ff, #d5f6f2); border: 1px solid var(--hairline); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; color: var(--brand-action); font-weight: 500; cursor: pointer; }
+    .followup-banner { border: 1px solid #c8e3ff; background: var(--workspace); border-radius: 8px; padding: 8px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+    /* 底部常驻 1-Click 拇指条（300px 防折行，WON 自动隐藏标流失） */
+    .sb-dock { height: 48px; padding: 0 8px; border-top: 1px solid var(--hairline); background: var(--surface); display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
+    .dock-btn { flex: 1; height: 32px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--outline); background: var(--surface); color: var(--content); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+    .dock-btn:hover { background: var(--workspace); border-color: var(--brand); color: var(--brand-action); }
+    .dock-btn.won { border-color: #b7ebaf; color: var(--success); background: #f4fdf3; }
+    .dock-btn.ai-note { border-color: #b5dbfa; color: var(--brand-action); background: var(--brand-subtle); }
+    .dock-btn.lost-subtle { flex: 0.78; border-color: transparent; background: transparent; color: var(--subtle); font-weight: 400; }
+    .dock-btn.lost-subtle:hover { background: #fff9f9; border-color: #f5cfd2; color: var(--danger-solid); }
+    .lead-row { border: 1px solid var(--outline); border-radius: 8px; padding: 9px 10px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; cursor: pointer; }
+    .lead-row:hover { background: var(--workspace); border-color: var(--brand); }
+    .bar-track { width: 100%; height: 6px; background: var(--surface-subtle); border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--brand); border-radius: 999px; }
+    .bar-fill.warn { background: #ff8800; }
+    .bar-fill.ok { background: #34c724; }
+    .degrade-box { border: 1px solid var(--outline); background: var(--workspace); border-radius: 8px; padding: 9px 11px; font-size: 12px; color: var(--muted); line-height: 1.55; }
+    .info-banner { border: 1px solid #c8e3ff; background: var(--brand-subtle); color: var(--brand-action); border-radius: 8px; padding: 9px 12px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+
+    /* ========== 2. 商家端 PC /scrm 5 Tab & 工作台 A2UI ========== */
+    .pc-shell { display: grid; grid-template-columns: 212px 1fr; min-height: calc(100vh - 54px); }
+    .pc-nav { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .pc-nav-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 6px; color: var(--muted); font-size: 13px; cursor: pointer; text-decoration: none; }
+    .pc-nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+    .pc-main { padding: 20px 28px; max-width: 1180px; width: 100%; margin: 0 auto; }
+    .pc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .pc-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--hairline); margin-bottom: 16px; overflow-x: auto; }
+    .pc-tab { position: relative; padding: 8px 2px 10px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+    .pc-tab.active { color: var(--brand-action); font-weight: 600; }
+    .pc-tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--brand-action); border-radius: 2px; }
+    .kpi-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi-box { background: var(--surface); border: 1px solid var(--outline); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+    .kpi-num { font-size: 22px; font-weight: 600; line-height: 28px; }
+    .panel { background: var(--surface); border: 1px solid var(--outline); border-radius: 16px; padding: 18px 20px; margin-bottom: 14px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .sub-pills { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .sub-pill { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--outline); background: var(--surface); color: var(--muted); font-size: 13px; cursor: pointer; }
+    .sub-pill.active { background: var(--brand-subtle); border-color: var(--brand); color: var(--brand-action); font-weight: 500; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: var(--surface); color: var(--muted); font-weight: 500; font-size: 12px; padding: 9px 12px; border-bottom: 1px solid var(--outline); text-align: left; white-space: nowrap; }
+    td { padding: 11px 12px; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
+    th.sticky-r, td.sticky-r { position: sticky; right: 0; background: var(--surface); box-shadow: -6px 0 10px -8px rgba(16, 42, 72, 0.14); text-align: right; }
+    .step-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .step-box { border: 1px solid var(--outline); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
+    .step-num { width: 20px; height: 20px; border-radius: 50%; background: var(--brand-subtle); color: var(--brand-action); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+    .dns-table { width: 100%; font-size: 11px; border: 1px solid var(--outline); border-radius: 6px; overflow: hidden; }
+    .dns-table th, .dns-table td { padding: 5px 6px; border-bottom: 1px solid var(--hairline); }
+
+    /* A2UI 对话流 */
+    .wb-stream { max-width: 740px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .wb-user { align-self: flex-end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; max-width: 80%; font-size: 14px; }
+    .wb-ai-text { font-size: 14px; line-height: 1.65; color: var(--content); }
+    .a2ui-surface { background: var(--surface); border: 1px solid var(--outline); border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .a2ui-foot { padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .a2ui-media-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--outline); border-radius: 8px; background: var(--surface); }
+    .a2ui-thumb { width: 56px; height: 56px; border-radius: 6px; background: linear-gradient(135deg, #e5f4ff, #d5f6f2); border: 1px solid var(--hairline); display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--brand-action); font-weight: 600; cursor: pointer; flex-shrink: 0; }
+
+    /* 居中固定视口 Modal（全端严禁 Drawer） */
+    .modal-mask { position: fixed; inset: 0; background: rgba(23, 36, 56, 0.36); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
+    .modal-box { width: 100%; max-width: 580px; max-height: 86vh; background: var(--surface); border-radius: 16px; box-shadow: 0 16px 36px -10px rgba(16, 42, 72, 0.22); display: flex; flex-direction: column; overflow: hidden; }
+    .modal-box.sm { max-width: 420px; }
+    .modal-box.lg { max-width: 740px; }
+    .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; }
+    .modal-body { padding: 16px 18px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+    .modal-foot { padding: 12px 18px; border-top: 1px solid var(--hairline); display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+    .preview-frame { width: 340px; margin: 0 auto; border: 1px solid var(--outline); border-radius: 12px; overflow: hidden; background: var(--surface); }
+    .check-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--outline); border-radius: 8px; font-size: 13px; }
+    .check-row.disabled { background: var(--surface-subtle); color: var(--subtle); }
+    .state-page { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px 20px; gap: 10px; }
+    .state-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-subtle); border: 1px solid var(--outline); display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; color: var(--muted); }
+    .toast-bar { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #172438; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 90; box-shadow: 0 8px 20px rgba(16, 42, 72, 0.24); }
+    @media (max-width: 860px) {
+      .wecom-window { grid-template-columns: 1fr; max-height: none; }
+      .wecom-chat-pane { display: none; }
+      .pc-shell { grid-template-columns: 1fr; }
+      .pc-nav { display: none; }
+      .kpi-3, .step-list { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ================= 1. 企微侧边栏仿真舞台 ================= -->
+  <section id="view-sidebar" class="wecom-stage">
+    <div class="wecom-window">
+      <div class="wecom-chat-pane">
+        <div class="wecom-chat-head">
+          <div class="wecom-chat-title">
+            <span id="chat-target-name">林女士</span>
+            <span id="chat-target-badge" class="pill mute">微信联系人</span>
+          </div>
+          <span class="label">企业微信聊天窗模拟（文字点「填入发送框」上屏，图片/名片经确认发送）</span>
+        </div>
+        <div id="chat-messages" class="wecom-chat-body"></div>
+        <div class="wecom-composer">
+          <div class="wecom-composer-label">
+            <span>发送框（绝不静默代发，需人工核对后点击发送）</span>
+            <span id="composer-hint" class="mono"></span>
+          </div>
+          <textarea id="wecom-input" placeholder="点击右侧灵枢侧边栏的话术或开场白，文字将自动填入此处…"></textarea>
+          <div class="wecom-composer-foot">
+            <span class="label">企业微信官方聊天工具栏协议</span>
+            <button class="btn primary sm" onclick="sendMockChat()">人工确认发送</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：360px 灵枢企微侧边栏 H5 -->
+      <div class="sb-pane" aria-label="灵枢企微侧边栏">
+        <div class="sb-top-bar">
+          <div class="sb-brand"><span class="brand-dot"></span>灵枢 AI · 销冠副驾驶</div>
+          <span id="sb-role-tag" class="pill mute">在职免登 · 王敏</span>
+        </div>
+
+        <!-- 单聊容器 -->
+        <div id="sb-single-body" class="sb-scroll">
+          <div id="sb-unarchived-bar" class="sb-archive-bar" hidden>
+            <span>该好友暂未归档入线索池</span>
+            <button class="btn primary xs" onclick="archiveOldFriend()">1 秒入池</button>
+          </div>
+
+          <div id="sb-undo-bar" class="sb-undo-bar" hidden>
+            <span id="sb-undo-text">已标记成交</span>
+            <button class="link-btn" onclick="undoLastAction()">5 分钟内撤回</button>
+          </div>
+
+          <!-- 顶区：严格 <= 2 行身份头 + 承诺福利条 + 2 行紧凑简报 -->
+          <div class="sb-profile">
+            <div class="sb-profile-top">
+              <span id="sb-customer-name" class="sb-name">林女士</span>
+              <span id="sb-status-pill" class="pill teal">跟进中</span>
+            </div>
+            <div class="sb-profile-sub">
+              <span id="sb-intent-pill" class="pill info">A 级高意向</span>
+              <span id="sb-source-pill" class="pill mute">品牌名片</span>
+              <span id="sb-next-followup-pill" class="pill mute" hidden>下次跟进：明天 10:00</span>
+            </div>
+            <div id="sb-offer-bar" class="sb-offer-bar">
+              已承诺福利：到店赠 VISIA 皮肤检测 + 医用修复面膜 1 盒
+            </div>
+            <div id="sb-brief-box" class="sb-brief">
+              <div class="sb-brief-head">
+                <strong id="sb-brief-title" style="color:var(--content)">前情简报</strong>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button class="link-btn" id="btn-toggle-brief" onclick="toggleBriefDetail()">展开详情</button>
+                  <button class="btn text xs" id="btn-opener" onclick="fillOpener(this)">填入开场白</button>
+                </div>
+              </div>
+              <div id="sb-brief-compact">
+                客服问过超光子价格与<strong>怕返黑</strong> · 3 天前唤醒已读未复 · 建议先发实拍消虑再约检测。
+              </div>
+              <ul id="sb-brief-list" class="sb-brief-list" hidden>
+                <li><strong>前序咨询：</strong>微信客服问过超光子单次价与术后防晒，最担心“做了返黑”。</li>
+                <li><strong>最近养熟：</strong>3 天前已送达春季护理案例唤醒，客户已读未复。</li>
+                <li><strong>建议策略：</strong>先用门店实拍打消返黑顾虑，再引导周末到店兑现检测福利。</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="sb-seg" role="tablist" aria-label="单聊功能切换">
+            <button id="seg-reply" class="active" role="tab" onclick="switchSingleTab('reply')">AI 帮回</button>
+            <button id="seg-assets" role="tab" onclick="switchSingleTab('assets')">发素材</button>
+            <button id="seg-crm" role="tab" onclick="switchSingleTab('crm')">档案与标签</button>
+          </div>
+
+          <!-- Tab 1：AI 帮回（首屏不自动扣次 + 点胶囊自动折叠输入盒释放首屏） -->
+          <div id="single-tab-reply" style="display:flex;flex-direction:column;gap:9px">
+            <div id="sb-lite-degrade" class="degrade-box" hidden>
+              本月全店 AI 助手体验次数已用完（<span class="mono">20/20</span>，含帮回、改写与帮记），请联系老板升级套餐；客户简报、发素材与快捷记录不受影响。
+            </div>
+
+            <div id="sb-ai-workspace" style="display:flex;flex-direction:column;gap:9px">
+              <!-- 首屏轻推荐（零自动扣次，由销售主动点击触发） -->
+              <div id="sb-smart-rec" class="rec-strip">
+                <span>结合前情顾虑<strong>「怕返黑」</strong></span>
+                <button class="btn primary xs" onclick="triggerConcernRec()">一键生成回复</button>
+              </div>
+
+              <div class="ai-box">
+                <div class="ai-mode-bar" role="tablist" aria-label="AI 帮回模式">
+                  <div class="ai-mode-tabs">
+                    <button id="mode-reply" class="ai-mode-btn active" role="tab" aria-selected="true" onclick="switchAiMode('reply')">帮我回客户</button>
+                    <button id="mode-polish" class="ai-mode-btn" role="tab" aria-selected="false" onclick="switchAiMode('polish')">改写我的话（查违规）</button>
+                  </div>
+                  <span id="ai-quota-hint" class="label mono" style="font-size:11px">自动过广告法</span>
+                </div>
+
+                <!-- 售前/售后动态情景胶囊 -->
+                <div id="mode-reply-chips" style="padding:8px 10px 6px;display:flex;flex-direction:column;gap:5px">
+                  <div id="chips-heading" class="label" style="font-size:11px">常见情况 · 点一下直接出回复（10 分钟内缓存不重扣）：</div>
+                  <div class="chip-wrap" id="objection-chips"></div>
+                </div>
+
+                <!-- 完整输入区（点胶囊出结果后自动折叠，把 65% 首屏让给回复卡片） -->
+                <div id="ai-input-expanded">
+                  <textarea id="sb-prompt-input" placeholder="或者粘贴客户刚发来的原话，AI 按本店话术帮你答…"></textarea>
+                  <div class="ai-box-foot">
+                    <button id="ai-paste-btn" class="link-btn" onclick="pasteFromClipboard()">一键粘贴剪贴板</button>
+                    <button id="ai-submit-btn" class="btn ai sm" onclick="submitAiBox()">生成合规回复</button>
+                  </div>
+                </div>
+
+                <!-- 折叠后的单行条 -->
+                <div id="ai-input-collapsed" class="ai-collapsed-row" hidden onclick="expandAiInput()">
+                  <span>或粘贴客户原话定制回答…</span>
+                  <span style="color:var(--brand-action);font-weight:500">展开输入</span>
+                </div>
+              </div>
+
+              <div id="polish-result" class="polish-alert" hidden>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                  <strong style="color:var(--danger)">你的原话命中 2 处广告法风险词</strong>
+                  <span class="pill bad">已拦违规词</span>
+                </div>
+                <div style="margin-bottom:5px;color:var(--muted)">
+                  原句：我们家仪器是<span class="hl-bad">全网第一</span>，做完一次<span class="hl-bad">100% 不返黑根治色斑</span>。
+                </div>
+                <div class="label">原因：医疗美容禁用绝对化用语及治愈率承诺。已为你改写为下方安全版本：</div>
+              </div>
+
+              <div id="ai-result-label" class="label">选择上方情景或粘贴客户原话后生成（首屏不自动消耗额度）</div>
+              <div id="ai-reply-cards" style="display:flex;flex-direction:column;gap:8px"></div>
+            </div>
+          </div>
+
+          <!-- Tab 2：发素材 -->
+          <div id="single-tab-assets" hidden style="display:flex;flex-direction:column;gap:9px">
+            <div id="geo-card-published" class="geo-card">
+              <div>
+                <div style="font-size:13px;font-weight:600">朝阳旗舰店 · 品牌名片与预约页</div>
+                <div class="label">以企微图文卡片发出 · 自动计入本人归因</div>
+              </div>
+              <button class="btn primary sm" onclick="sendGeoCard(this)">发给客户</button>
+            </div>
+            <div id="geo-card-unpublished" class="degrade-box" hidden>门店品牌名片暂未发布（仅在后台发布后可一键发送）</div>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input class="input" placeholder="搜索门店已过审实拍图、案例视频…" oninput="filterAssets(this.value)" />
+              <button class="btn xs" onclick="toggleGeoUnpublished()" title="演示名片未发布态">切名片态</button>
+            </div>
+            <div class="label">已按客户顾虑置顶 · 自动屏蔽未过审与违规素材</div>
+            <div id="asset-grid" class="asset-grid"></div>
+          </div>
+
+          <!-- Tab 3：档案与标签（常驻下次跟进改期 + 手动调意向 + 企微标签增删） -->
+          <div id="single-tab-crm" hidden style="display:flex;flex-direction:column;gap:9px">
+            <div id="crm-followup-card" class="followup-banner" hidden>
+              <div>
+                <strong style="color:var(--content)">下次跟进：<span id="crm-followup-time" class="mono">明天 10:00</span></strong>
+                <div class="label" id="crm-followup-note">跟进到店免费做 VISIA 检测</div>
+              </div>
+              <div style="display:flex;gap:4px">
+                <button class="link-btn" onclick="openModal('followup')">改期</button>
+                <button class="link-btn" onclick="openModal('reminder-landing')">看提醒卡</button>
+              </div>
+            </div>
+
+            <div class="reply-card">
+              <div style="font-size:12px;font-weight:600">意向等级（点击实时更新，0 积分）</div>
+              <div class="chip-wrap" id="intent-switch-chips">
+                <button class="chip active" onclick="setLeadIntent('A', this)">A 高意向</button>
+                <button class="chip" onclick="setLeadIntent('B', this)">B 中意向</button>
+                <button class="chip" onclick="setLeadIntent('C', this)">C 待培育</button>
+              </div>
+            </div>
+
+            <div class="reply-card">
+              <div style="font-size:12px;font-weight:600">企业标签（支持打标与点击取消，实时同步企微）</div>
+              <div class="chip-wrap" id="corp-tags">
+                <button class="chip active" onclick="toggleTag(this)">A 级高意向</button>
+                <button class="chip active" onclick="toggleTag(this)">关注超光子</button>
+                <button class="chip" onclick="toggleTag(this)">敏感肌顾虑</button>
+                <button class="chip" onclick="toggleTag(this)">周末可到店</button>
+                <button class="chip" onclick="toggleTag(this)">价格敏感</button>
+              </div>
+            </div>
+
+            <div class="reply-card">
+              <div style="font-size:12px;font-weight:600">客户跟进记录</div>
+              <div id="lead-timeline" style="display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--muted)"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部常驻 1-Click 拇指条（300px 防折行，WON 自动隐藏标流失） -->
+        <div id="sb-single-dock" class="sb-dock">
+          <button class="dock-btn" onclick="openModal('followup')">约跟进</button>
+          <button class="dock-btn won" id="btn-won-dock" onclick="openModal('won')">标成交</button>
+          <button class="dock-btn ai-note" onclick="openModal('ainote')">AI 帮记</button>
+          <button class="dock-btn lost-subtle" id="btn-lost-dock" onclick="openModal('lost')">标流失</button>
+        </div>
+
+        <!-- 群聊视角容器 -->
+        <div id="sb-group-body" class="sb-scroll" hidden>
+          <div class="sb-profile">
+            <div class="sb-profile-top">
+              <span class="sb-name">朝阳店春季美肤VIP福利群</span>
+              <span class="pill warn">临近满员</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;justify-content:space-between;font-size:12px">
+                <span class="muted">群容量（≥180 人自动预警）</span>
+                <strong class="mono">186 / 200</strong>
+              </div>
+              <div class="bar-track"><div class="bar-fill warn" style="width:93%"></div></div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding-top:6px;border-top:1px solid var(--hairline);font-size:12px">
+              <div><div class="label">近 7 日入/退</div><strong class="mono">+14 / -2</strong></div>
+              <div><div class="label">距上次群发</div><strong class="mono">2 天前</strong></div>
+              <div><div class="label">潜伏高意向</div><strong class="mono" style="color:var(--brand-action)">4 人</strong></div>
+            </div>
+          </div>
+
+          <div class="sb-seg" role="tablist" aria-label="群聊功能切换">
+            <button id="gseg-leads" class="active" onclick="switchGroupTab('leads')">高意向名单</button>
+            <button id="gseg-qa" onclick="switchGroupTab('qa')">群问答帮回</button>
+            <button id="gseg-assets" onclick="switchGroupTab('assets')">群素材</button>
+          </div>
+
+          <div id="group-tab-leads" style="display:flex;flex-direction:column;gap:8px">
+            <div class="label">已识别的本群 A/B 级意向客户（点名字转私聊，绝不误发大群）</div>
+            <div class="lead-row" onclick="openGroupLeadDetail('林女士', 'A 级', '品牌名片', '已加好友', '担心超光子术后返黑，已承诺 VISIA 检测福利')">
+              <div>
+                <div style="font-size:13px;font-weight:600">林女士 <span class="pill info">A 级</span> <span class="pill ok">已加好友</span></div>
+                <div class="label">顾虑：超光子返黑 · 来源：品牌名片</div>
+              </div>
+              <span class="btn text xs">看简报</span>
+            </div>
+            <div class="lead-row" onclick="openGroupLeadDetail('周小姐', 'A 级', '短视频引流', '待群内加微', '询问水光针恢复期，计划周末和闺蜜同行')">
+              <div>
+                <div style="font-size:13px;font-weight:600">周小姐 <span class="pill info">A 级</span> <span class="pill warn">待群内加微</span></div>
+                <div class="label">顾虑：水光恢复期 · 来源：短视频引流</div>
+              </div>
+              <span class="btn text xs">看简报</span>
+            </div>
+            <div class="lead-row" onclick="openGroupLeadDetail('赵先生', 'B 级', '门店活码', '已加好友', '关心男士清洁毛孔项目时长与周末停车')">
+              <div>
+                <div style="font-size:13px;font-weight:600">赵先生 <span class="pill teal">B 级</span> <span class="pill ok">已加好友</span></div>
+                <div class="label">顾虑：周末停车/时长 · 来源：门店活码</div>
+              </div>
+              <span class="btn text xs">看简报</span>
+            </div>
+          </div>
+
+          <div id="group-tab-qa" hidden style="display:flex;flex-direction:column;gap:9px">
+            <div class="ai-box">
+              <div class="ai-mode-bar">
+                <strong style="font-size:12px;color:var(--content)">粘贴群友提问</strong>
+                <span class="label" style="font-size:11px">公开群聊语气 · 自动过广告法</span>
+              </div>
+              <textarea id="group-qa-input" placeholder="长按复制群里客户问的话，粘贴到这里生成公开回复…"></textarea>
+              <div class="ai-box-foot">
+                <button class="link-btn" onclick="pasteGroupClipboard()">一键粘贴剪贴板</button>
+                <button class="btn ai sm" onclick="generateGroupReply()">生成群内回复</button>
+              </div>
+            </div>
+            <div class="reply-card" id="group-qa-card">
+              <div class="reply-card-head">
+                <strong style="font-size:12px">公开群聊推荐答复</strong>
+                <span class="pill ok">合规已通过</span>
+              </div>
+              <div class="reply-card-text" id="group-qa-answer">
+                欢迎周末来朝阳店体验！地下车库 B2 层 C 区电梯直达门店，到店可在前台领 2 小时免费停车券；单次护理加术前检测全程约 45 分钟，提前私聊发我时间就能帮您留好位子。
+              </div>
+              <div class="reply-card-foot">
+                <button class="btn sm" id="btn-submit-kb" onclick="submitKbCandidate(this)">沉淀为知识候选</button>
+                <button class="btn primary sm" onclick="fillChat(document.getElementById('group-qa-answer').textContent.trim(), this)">填入发送框</button>
+              </div>
+            </div>
+            <div class="label">提交后将进入「养熟与复盘」待确认池，由老板/店长审核后写入正式知识库。</div>
+          </div>
+
+          <div id="group-tab-assets" hidden style="display:flex;flex-direction:column;gap:9px">
+            <div class="geo-card">
+              <div>
+                <div style="font-size:13px;font-weight:600">朝阳旗舰店 · 品牌名片与预约页</div>
+                <div class="label">以企微图文卡片发出 · 适合群内答疑附带预约</div>
+              </div>
+              <button class="btn primary sm" onclick="confirmMediaSend('群图文名片：灵枢美肤·朝阳旗舰店预约页')">发送至群</button>
+            </div>
+            <div class="reply-card">
+              <div style="font-size:13px;font-weight:500">门店环境与仪器实拍 4 宫格</div>
+              <div class="reply-card-foot">
+                <span class="pill ok">已过合规 · 实拍图</span>
+                <button class="btn primary sm" onclick="confirmMediaSend('实拍图：门店环境与仪器实拍 4 宫格')">发送至群</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 异常拦截态 -->
+        <div id="sb-error-body" class="state-page" hidden>
+          <div class="state-icon" id="sb-error-icon">!</div>
+          <div class="h2" id="sb-error-title">暂无法使用企微侧边栏</div>
+          <div class="label" id="sb-error-desc" style="max-width:260px">
+            你的企微账号未在职或企业暂未开启全员使用权限，请联系门店管理员处理。
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 2. 商家端 PC /scrm 5 Tab ================= -->
+  <section id="view-scrm" class="pc-shell" hidden>
+    <aside class="pc-nav" aria-label="商家端主导航">
+      <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 14px;font-weight:600;font-size:15px">
+        <span class="brand-dot"></span>灵枢 AI
+      </div>
+      <a class="pc-nav-item" onclick="setScenario('a2ui')">AI 总管家工作台</a>
+      <a class="pc-nav-item active">私域中心 <span class="pill info mono">3</span></a>
+      <a class="pc-nav-item">线索池</a>
+      <a class="pc-nav-item">追爆中心</a>
+      <a class="pc-nav-item">品牌名片</a>
+      <a class="pc-nav-item">创意素材库</a>
+    </aside>
+
+    <main class="pc-main">
+      <div class="pc-head">
+        <h1 class="h1">私域中心</h1>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select class="input" style="width:140px" aria-label="按门店筛选">
+            <option>全部门店</option>
+            <option>朝阳旗舰店</option>
+            <option>海淀中关村店</option>
+          </select>
+          <button class="btn primary" id="scrm-primary-btn" onclick="openModal('group-broadcast')">新建合规群发</button>
+        </div>
+      </div>
+
+      <div class="pc-tabs" role="tablist" aria-label="私域中心功能切换">
+        <button class="pc-tab" onclick="switchScrmTab('hosting', this)">实时托管</button>
+        <button class="pc-tab" onclick="switchScrmTab('codes', this)">活码与入口</button>
+        <button class="pc-tab active" id="tab-btn-groups" onclick="switchScrmTab('groups', this)">客户群</button>
+        <button class="pc-tab" onclick="switchScrmTab('nurture', this)">养熟与复盘</button>
+        <button class="pc-tab" onclick="switchScrmTab('settings', this)">接入与规则</button>
+      </div>
+
+      <!-- Tab: 客户群 -->
+      <div id="scrm-tab-groups">
+        <div class="kpi-3">
+          <div class="kpi-box"><span class="label">在运营客户群 · 官方活跃群占比</span><span class="kpi-num mono">12 群 · 75%</span><span class="label">群主级官方统计近 7 日 9/12 群有发言</span></div>
+          <div class="kpi-box"><span class="label">群内潜伏 A/B 高意向</span><span class="kpi-num mono" style="color:var(--brand-action)">38 人</span><span class="label">点击下方列表数字查看具体客户与跟进人</span></div>
+          <div class="kpi-box"><span class="label">需关注客户群</span><span class="kpi-num mono" style="color:var(--warning)">3 个</span><span class="label">1 个活码末槽临满 · 2 个连 7 天无入群无触达</span></div>
+        </div>
+
+        <div class="sub-pills">
+          <button class="sub-pill active" onclick="switchGroupSub('list', this)">客户群列表</button>
+          <button class="sub-pill" onclick="switchGroupSub('broadcast', this)">群发活动与回执</button>
+          <button class="sub-pill" onclick="switchGroupSub('welcome', this)">入群欢迎语素材库</button>
+        </div>
+
+        <div id="g-sub-list" class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="h2">客户群列表</h2>
+              <div class="label">官方活跃群占比按群主维度统计；单群逐人发言明细需企业微信会话内容存档。</div>
+            </div>
+            <button class="btn sm" onclick="showToast('已触发企业微信客户群增量同步（0 积分，冷却 10 分钟）')">同步客户群（0 积分）</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>客户群名称</th><th>归属门店</th><th>人数 / 容量</th><th>近 7 日入退与触达</th><th>高意向客</th><th>健康状态</th><th class="sticky-r">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>朝阳店春季美肤VIP福利群（第5群）</strong><div class="label">群主：王敏</div></td>
+                  <td>朝阳旗舰店</td>
+                  <td><div class="mono">186 / 200</div><div class="bar-track" style="width:92px;margin-top:4px"><div class="bar-fill warn" style="width:93%"></div></div></td>
+                  <td>入 +14 / 退 -2 · 2 天前群发</td>
+                  <td><button class="link-btn mono" onclick="openModal('group-high-intent', '朝阳店春季美肤VIP福利群')">4 人</button></td>
+                  <td><span class="pill warn">末槽紧急换码</span></td>
+                  <td class="sticky-r"><button class="btn text sm" onclick="openModal('replace-group-code', '朝阳店春季福利群活码')">替换活码群</button><button class="btn text sm" onclick="openModal('group-broadcast')">发起群发</button></td>
+                </tr>
+                <tr>
+                  <td><strong>海淀老客焕肤交流 2 群</strong><div class="label">群主：李强</div></td>
+                  <td>海淀中关村店</td>
+                  <td><div class="mono">134 / 200</div><div class="bar-track" style="width:92px;margin-top:4px"><div class="bar-fill" style="width:67%"></div></div></td>
+                  <td>连 7 天无新增 · 11 天未群发</td>
+                  <td><button class="link-btn mono" onclick="openModal('group-high-intent', '海淀老客焕肤交流 2 群')">9 人</button></td>
+                  <td><span class="pill bad">沉寂待破冰</span></td>
+                  <td class="sticky-r"><button class="btn text sm" onclick="openModal('group-broadcast')">起草破冰群发</button></td>
+                </tr>
+                <tr>
+                  <td><strong>朝阳新客检测预约群</strong><div class="label">群主：张莉</div></td>
+                  <td>朝阳旗舰店</td>
+                  <td><div class="mono">92 / 200</div><div class="bar-track" style="width:92px;margin-top:4px"><div class="bar-fill ok" style="width:46%"></div></div></td>
+                  <td>入 +9 / 退 -1 · 昨日群发</td>
+                  <td><button class="link-btn mono" onclick="openModal('group-high-intent', '朝阳新客检测预约群')">11 人</button></td>
+                  <td><span class="pill ok">健康活跃</span></td>
+                  <td class="sticky-r"><button class="btn text sm" onclick="openModal('group-broadcast')">发起群发</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="g-sub-broadcast" class="panel" hidden>
+          <div class="panel-head">
+            <h2 class="h2">客户群合规群发与回执</h2>
+            <span class="label">本月配额 <strong class="mono">3 / 15</strong> 次（全能增长小队）</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>活动主题</th><th>精准目标群数</th><th>群主确认进度</th><th>单群送达回执</th><th>状态</th><th class="sticky-r">操作</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>周末 VISIA 皮肤检测免费名额破冰</strong><div class="label">已自动跳过今日已发及群主异常 2 个群</div></td>
+                  <td class="mono">5 群</td>
+                  <td class="mono">2 / 3 位群主已确认</td>
+                  <td class="mono">3 / 5 群已送达</td>
+                  <td><span class="pill warn">待群主确认</span></td>
+                  <td class="sticky-r"><button class="btn text sm" onclick="openModal('broadcast-receipt')">查看回执</button><button class="btn sm" onclick="showToast('已向未确认群主李强发送企微应用轻催消息（0 积分）')">一键轻催</button></td>
+                </tr>
+                <tr>
+                  <td><strong>春季敏感肌舒缓实拍案例分享</strong><div class="label">昨日 15:00 下发 · 合规已通过</div></td>
+                  <td class="mono">8 群</td>
+                  <td class="mono">4 / 4 位群主已确认</td>
+                  <td class="mono">8 / 8 群已送达</td>
+                  <td><span class="pill ok">已完成</span></td>
+                  <td class="sticky-r"><button class="btn text sm" onclick="openModal('broadcast-receipt')">查看回执</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="g-sub-welcome" class="panel" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 class="h2">企业微信入群欢迎语素材库</h2>
+              <div class="label">已同步至企业微信「入群欢迎语素材库」并通知群主，请群主在目标群「群设置 → 入群欢迎语」中勾选启用。</div>
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn sm" onclick="openModal('welcome-edit')">手动新建模板（轻量版限 1 套）</button>
+              <button class="btn primary sm" onclick="openModal('welcome-edit', true)">AI 起草并同步素材库</button>
+            </div>
+          </div>
+          <div class="reply-card">
+            <div class="reply-card-head">
+              <div><strong>朝阳旗舰店 · 默认福利群欢迎语</strong> <span class="pill mute">适用：朝阳旗舰店</span></div>
+              <span class="pill ok">合规已通过 · 已同步企微素材库</span>
+            </div>
+            <div class="reply-card-text">欢迎新朋友加入朝阳店VIP群！群内每周五分享真实护肤实拍与检测名额，进群即可私聊群主王敏预约免费皮肤检测一次。（附门店品牌名片 1 张）</div>
+            <div class="reply-card-foot">
+              <span class="label">支持纯文本或附带 1 张实拍图 / 门店品牌名片</span>
+              <div style="display:flex;gap:6px">
+                <button class="btn text sm" onclick="showToast('已重新向各群主推送企微应用通知，引导在群设置中勾选启用')">重新通知群主</button>
+                <button class="btn sm" onclick="openModal('welcome-edit')">编辑</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab: 活码与入口 -->
+      <div id="scrm-tab-codes" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <div style="display:flex;gap:8px;align-items:center">
+              <h2 class="h2">活码与入口列表</h2>
+              <span class="pill info">含客户群活码</span>
+            </div>
+            <div style="display:flex;gap:12px;align-items:center">
+              <span class="label">普通入口 <strong class="mono">4 / 50</strong> · 群活码 <strong class="mono">3 / 20</strong></span>
+              <button class="btn primary sm" onclick="openModal('group-code')">新建客户群活码</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>入口名称</th><th>类型</th><th>归属门店</th><th>容量与自动建群</th><th>挂载场景</th><th>入池</th><th class="sticky-r">操作</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>朝阳店春季福利群活码</strong><div class="label">渠道标识 · 春季福利群</div></td>
+                  <td><span class="pill teal">客户群活码</span></td>
+                  <td>朝阳旗舰店</td>
+                  <td>已用 5 / 5 群（末群 186/200，需原码换新群）</td>
+                  <td>品牌名片 / 短视频引流</td>
+                  <td class="mono">986</td>
+                  <td class="sticky-r"><button class="btn text sm" onclick="showToast('已打开高清群活码海报')">查看二维码</button><button class="btn text sm" onclick="openModal('replace-group-code', '朝阳店春季福利群活码')">替换关联群</button></td>
+                </tr>
+                <tr>
+                  <td><strong>朝阳店顾问个人活码</strong><div class="label">渠道标识 · 顾问活码</div></td>
+                  <td>企微好友活码</td>
+                  <td>朝阳旗舰店</td>
+                  <td>王敏、张莉</td>
+                  <td>微信客服引流</td>
+                  <td class="mono">312</td>
+                  <td class="sticky-r"><button class="btn text sm">查看二维码</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab: 养熟与复盘（含来源筛选胶囊 + 跨店排行汇总表） -->
+      <div id="scrm-tab-nurture" hidden>
+        <div class="kpi-3">
+          <div class="kpi-box"><span class="label">本周侧边栏帮回采纳</span><span class="kpi-num mono">146 次</span><span class="label">在职销售采用率 82%</span></div>
+          <div class="kpi-box"><span class="label">快捷推进线索</span><span class="kpi-num mono">64 条</span><span class="label">含 29 次预约到店 · 14 笔流失原因</span></div>
+          <div class="kpi-box"><span class="label">侧边栏助攻成交额</span><span class="kpi-num mono" style="color:var(--success)">¥48,600</span><span class="label">已自动跳过 12 位已成交老客免打扰</span></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="h2">私域待确认反哺池</h2>
+            <div class="chip-wrap" id="feedback-filter">
+              <button class="chip active" onclick="filterFeedback('all', this)">全部 (3)</button>
+              <button class="chip" onclick="filterFeedback('sidebar', this)">侧边栏推荐 (1)</button>
+              <button class="chip" onclick="filterFeedback('kf', this)">客服盲区 (1)</button>
+              <button class="chip" onclick="filterFeedback('lost', this)">流失抗拒 (1)</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px" id="feedback-list">
+            <div class="reply-card" data-kind="sidebar" id="feedback-item-1">
+              <div class="reply-card-head">
+                <div style="display:flex;gap:8px;align-items:center">
+                  <span class="pill teal">侧边栏推荐</span>
+                  <strong>问：周末开车去朝阳店好停车吗？护理要多久？</strong>
+                </div>
+                <span class="label">提交人：王敏（企微在职免登） · 朝阳VIP福利群 · 超 7 天不隐藏</span>
+              </div>
+              <div class="reply-card-text">答：地下车库 B2 层 C 区电梯直达门店，到店前台领 2 小时免费停车券；单次护理加检测全程约 45 分钟。</div>
+              <div class="reply-card-foot">
+                <span class="label">目标库：朝阳旗舰店业务知识库</span>
+                <div style="display:flex;gap:6px">
+                  <button class="btn sm" onclick="document.getElementById('feedback-item-1').hidden=true;showToast('已忽略该候选')">忽略</button>
+                  <button class="btn primary sm" onclick="openModal('approve-kb')">审阅并入正式库</button>
+                </div>
+              </div>
+            </div>
+            <div class="reply-card" data-kind="kf">
+              <div class="reply-card-head">
+                <div style="display:flex;gap:8px;align-items:center"><span class="pill info">客服盲区</span><strong>问：敏感肌做完超光子能不能当天洗脸化妆？</strong></div>
+                <span class="label">近 7 日触发 11 次</span>
+              </div>
+              <div class="reply-card-text">建议入库答复：术后 6 小时后可用温清水轻柔洁面，前 3 天建议停用刺激性化妆品并做好物理防晒。</div>
+              <div class="reply-card-foot"><span class="label">目标库：通用护肤知识库</span><button class="btn primary sm" onclick="openModal('approve-kb')">审阅并入正式库</button></div>
+            </div>
+            <div class="reply-card" data-kind="lost">
+              <div class="reply-card-head">
+                <div style="display:flex;gap:8px;align-items:center"><span class="pill warn">流失抗拒</span><strong>高频抗拒：担心单次价格偏高且看不到术前对比</strong></div>
+                <span class="label">近 14 日流失归因 8 笔 · 已自动置顶侧边栏异议胶囊</span>
+              </div>
+              <div class="reply-card-foot"><span class="label">可一键生成品牌名片 FAQ 或追爆破抗拒选题</span><button class="btn sm" onclick="showToast('已生成破抗拒内容草稿')">一键反哺内容</button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 企业版专属跨门店汇总表 -->
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="h2">跨门店侧边栏采用与高采纳话术排行</h2>
+              <div class="label">企业定制版专属 · 仅企业老板可见</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>门店名称</th><th>在职采用率</th><th>本周帮回采纳</th><th>助攻成交额</th><th>门店最高采纳话术</th></tr></thead>
+              <tbody>
+                <tr><td><strong>朝阳旗舰店</strong></td><td class="mono">88%</td><td class="mono">94 次</td><td class="mono"><strong>¥31,400</strong></td><td>超光子术前测黑色素深度防返黑解释版（采纳 37 次）</td></tr>
+                <tr><td><strong>海淀中关村店</strong></td><td class="mono">74%</td><td class="mono">52 次</td><td class="mono"><strong>¥17,200</strong></td><td>明码标价无隐形加项对比版（采纳 21 次）</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab: 接入与规则（顶部解耦告知 + 3 列 DNS 表 + 一键体检 + 部门冲突弹窗 + 真交互 340px 居中预览器） -->
+      <div id="scrm-tab-settings" hidden>
+        <div class="info-banner">
+          <span><strong>提示：</strong>客户群活码、入群欢迎语与客户群合规群发<strong>无需配置侧边栏域名即可立即可用</strong>；下方配置仅用于启用企微聊天右侧边栏（仅企业老板可修改）。</span>
+          <button class="btn sm" onclick="openModal('sidebar-preview')">先用 340px 模拟器体验</button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="h2">企微聊天侧边栏配置（仅企业老板可操作）</h2>
+              <div class="label">按企业微信自建应用规范，需使用与企微主体备案一致的自有子域名；无自有域名商家请先完成域名备案</div>
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn sm" onclick="runConnectivityCheck()">一键体检连通性</button>
+              <button class="btn primary sm" onclick="openModal('sidebar-preview')">体验侧边栏预览</button>
+            </div>
+          </div>
+
+          <div class="step-list" style="margin-bottom:16px">
+            <div class="step-box">
+              <div style="display:flex;align-items:center;gap:6px"><span class="step-num">1</span><strong>填写自有已备案子域名</strong></div>
+              <input id="cname-domain" class="input mono" value="scrm.lingshumeifu.com" placeholder="如 scrm.您的已备案域名.com" />
+              <table class="dns-table">
+                <thead><tr><th>主机记录</th><th>类型</th><th>记录值（点击复制）</th></tr></thead>
+                <tbody><tr><td class="mono">scrm</td><td class="mono">CNAME</td><td class="mono" style="color:var(--brand-action);cursor:pointer" onclick="showToast('已复制 CNAME 目标值')">edge.lingshu.ai</td></tr></tbody>
+              </table>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="pill ok">HTTPS 证书已自动签发</span>
+                <button class="link-btn" onclick="openModal('wecom-paste-guide')">查看企微 2 处粘贴位置</button>
+              </div>
+            </div>
+
+            <div class="step-box">
+              <div style="display:flex;align-items:center;gap:6px"><span class="step-num">2</span><strong>托管可信域名校验文件</strong></div>
+              <div class="label">上传企微后台下载的 <span class="mono">WW_verify_*.txt</span>，网关根路径自动响应：</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;background:var(--workspace);padding:6px 8px;border-radius:6px;border:1px solid var(--outline)">
+                <span class="mono" style="font-size:12px">WW_verify_8xK9pQ2m.txt</span>
+                <span class="pill ok">已托管</span>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:auto">
+                <button class="btn sm" style="flex:1" onclick="showToast('已校验文件格式合法并更新根路径托管')">重新上传</button>
+                <button class="btn sm" style="flex:1" onclick="showToast('已复制侧边栏入口地址')">复制入口 URL</button>
+              </div>
+            </div>
+
+            <div class="step-box">
+              <div style="display:flex;align-items:center;gap:6px"><span class="step-num">3</span><strong>企微在职全员即开即用</strong></div>
+              <div class="label">开启后，企微在职员工免建后台账号即可使用侧边栏；监听企微离职事件实时吊销会话。</div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;cursor:pointer;margin-top:auto">
+                <input type="checkbox" checked style="accent-color:var(--brand);width:16px;height:16px" onchange="showToast(this.checked ? '已开启在职全员即开即用' : '已关闭全员开关，未绑定成员侧边栏会话已即时失效')" />
+                开启在职全员即开即用
+              </label>
+            </div>
+          </div>
+
+          <div id="connectivity-result" class="degrade-box" hidden style="margin-bottom:14px">
+            <strong style="color:var(--success)">连通性体检全部通过：</strong>
+            DNS CNAME 解析正常 · HTTPS 证书有效 · 根路径 <span class="mono">/WW_verify_8xK9pQ2m.txt</span> 返回 200 纯文本
+          </div>
+
+          <div class="panel-head" style="margin-top:16px">
+            <div>
+              <h3 style="margin:0;font-size:14px">企微成员分店归属与灵枢账号配对</h3>
+              <div class="label">多店商家请分配所属门店；一线员工无需绑定 PC 账号即可免登使用侧边栏</div>
+            </div>
+            <button class="btn sm" onclick="openModal('dept-store-map')">按企微部门批量分店</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>企微成员</th><th>所属门店（多店隔离边界）</th><th>在职状态</th><th>绑定灵枢账号（PC 权限打通）</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>张店长</strong></td>
+                  <td>
+                    <select class="input" style="max-width:170px" onchange="showToast('已更新张店长所属门店')">
+                      <option selected>朝阳旗舰店</option>
+                      <option>海淀中关村店</option>
+                      <option>未分配（仅本人好友与全局素材）</option>
+                    </select>
+                  </td>
+                  <td><span class="pill ok">在职</span></td>
+                  <td>
+                    <select class="input" style="max-width:240px" onchange="showToast('已更新张店长的灵枢账号配对')">
+                      <option selected>张伟（店长 · 138****6601）</option>
+                      <option>不绑定（仅侧边栏受限协作者）</option>
+                    </select>
+                  </td>
+                </tr>
+                <tr>
+                  <td><strong>王敏</strong></td>
+                  <td>
+                    <select class="input" style="max-width:170px" onchange="showToast('已更新王敏所属门店')">
+                      <option selected>朝阳旗舰店</option>
+                      <option>海淀中关村店</option>
+                      <option>未分配（仅本人好友与全局素材）</option>
+                    </select>
+                  </td>
+                  <td><span class="pill ok">在职</span></td>
+                  <td>
+                    <select class="input" style="max-width:240px" onchange="showToast('已更新王敏的灵枢账号配对')">
+                      <option selected>不绑定（侧边栏即开即用）</option>
+                      <option>王敏（执行专员 · 139****2019）</option>
+                    </select>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="scrm-tab-hosting" hidden>
+        <div class="panel">
+          <div class="panel-head"><h2 class="h2">微信客服实时托管</h2><span class="pill ok">AI 托管运行中</span></div>
+          <div class="label">客户经微信客服接待并添加企微好友后，前序问答、顾虑与已承诺福利将自动带入企微聊天侧边栏。</div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- ================= 3. 总管家工作台 A2UI 确认卡（补实拍缩略 + 单卡单态单操作栏） ================= -->
+  <section id="view-a2ui" class="pc-shell" hidden>
+    <aside class="pc-nav">
+      <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 14px;font-weight:600;font-size:15px"><span class="brand-dot"></span>灵枢 AI</div>
+      <a class="pc-nav-item active">AI 总管家工作台</a>
+      <a class="pc-nav-item" onclick="setScenario('scrm')">私域中心</a>
+    </aside>
+    <main class="pc-main">
+      <div class="wb-stream">
+        <div class="wb-user">给海淀店连续 7 天没动态的客户群起草一条周末破冰群发，带实拍图</div>
+        <div class="wb-ai-text">已扫描海淀中关村店客户群，筛选出 2 个连续 7 天无新增且未触达的沉寂群（另自动跳过今日已发或群主异常的 1 个群），结合门店画像与实拍素材起草以下合规群发方案，请确认后精准下发至对应群主手机：</div>
+
+        <div class="a2ui-surface" id="a2ui-broadcast-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <strong style="font-size:15px">客户群合规群发确认 · 周末焕肤检测破冰</strong>
+            <div style="display:flex;gap:6px">
+              <span id="a2ui-compliance-pill" class="pill ok">合规已通过</span>
+              <span class="pill warn mono">L2 需确认 · 预计 8 点</span>
+            </div>
+          </div>
+          <div class="label">本次预计触达 <strong class="mono">2</strong> 个客户群，已自动跳过 <strong class="mono">1</strong> 个群（今日已发或群主异常） · 群主：李强</div>
+          <div id="a2ui-copy-view" style="background:var(--workspace);border:1px solid var(--outline);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.6">
+            海淀店的老朋友们周末好！最近换季不少姐妹反馈皮肤干敏泛红，本周六日门店专门留了 10 个免费 VISIA 深层肤质检测名额（附实拍仪器图），想约的姐妹直接在群里扣“1”或私聊我留时间~
+          </div>
+          <!-- 实拍配图缩略预览 -->
+          <div class="a2ui-media-row">
+            <div class="a2ui-thumb" onclick="showToast('居中放大核对实拍图：海淀店 VISIA 检测仪器实拍')">实拍图</div>
+            <div>
+              <div style="font-size:13px;font-weight:500">海淀店 VISIA 检测仪器实拍.jpg</div>
+              <div class="label">已过合规 · 点击缩略图放大核对</div>
+            </div>
+          </div>
+          <!-- 编辑态输入区（编辑时外层确认栏隐藏，严守单卡单态单操作栏） -->
+          <div id="a2ui-edit-wrap" hidden style="display:flex;flex-direction:column;gap:8px">
+            <textarea id="a2ui-copy-edit" class="input" style="height:82px">海淀店的老朋友们周末好！最近换季不少姐妹反馈皮肤干敏泛红，本周六日门店专门留了 10 个免费 VISIA 深层肤质检测名额（附实拍仪器图），想约的姐妹直接在群里扣“1”或私聊我留时间~</textarea>
+            <div id="a2ui-edit-err" class="polish-alert" hidden>
+              <strong style="color:var(--danger)">二次合规复检未通过：</strong>命中绝对化风险词「<span class="hl-bad">全网第一</span>」，请删除风险词后再保存。
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <button class="link-btn" onclick="document.getElementById('a2ui-copy-edit').value+=' 我们仪器全网第一！'">插入风险词测试二次拦截</button>
+              <div style="display:flex;gap:8px">
+                <button class="btn sm" onclick="cancelA2uiEdit()">取消修改</button>
+                <button class="btn primary sm" onclick="saveA2uiEdit()">保存并复检合规</button>
+              </div>
+            </div>
+          </div>
+          <div class="a2ui-foot" id="a2ui-broadcast-foot">
+            <button class="btn sm" onclick="openA2uiEdit()">行内微调文案</button>
+            <div style="display:flex;gap:8px">
+              <button class="btn sm" onclick="convergeA2ui('a2ui-broadcast-foot', '已取消本次群发草稿')">取消</button>
+              <button class="btn primary sm" onclick="convergeA2ui('a2ui-broadcast-foot', '已重检合规并精准下发至群主李强手机 · 实扣 8 点')">确认下发群主</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="wb-user">再给朝阳店建一个夏季福利客户群活码，满 200 人自动建新群，用来挂品牌名片</div>
+        <div class="wb-ai-text">已核对朝阳旗舰店群活码配额（剩余 17 个），请确认以下客户群活码配置后调用企业微信接口创建：</div>
+
+        <div class="a2ui-surface">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <strong style="font-size:15px">创建客户群活码确认 · 朝阳店夏季福利群</strong>
+            <span class="pill warn">L2 需确认 · 0 积分</span>
+          </div>
+          <div class="label">归属门店：朝阳旗舰店 · 归因来源场景：品牌名片挂载 · 关联初始群：朝阳美肤福利 1 群、2 群 · 自动建群前缀：朝阳夏季福利群（起始序号 3，上限 5 群）</div>
+          <div class="a2ui-foot" id="a2ui-code-foot">
+            <span class="label">确认后同步至「活码与入口」；若初始群有误请点取消调整</span>
+            <div style="display:flex;gap:8px">
+              <button class="btn sm" onclick="convergeA2ui('a2ui-code-foot', '已取消创建')">取消</button>
+              <button class="btn primary sm" onclick="convergeCodeCard()">确认创建群活码</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- ================= 居中 Modal 容器（全端零 Drawer） ================= -->
+  <div id="modal-mask" class="modal-mask" hidden onclick="if(event.target===this)closeModal()">
+    <div id="modal-box" class="modal-box">
+      <div class="modal-head">
+        <strong id="modal-title" style="font-size:15px">操作</strong>
+        <button class="btn text sm" onclick="closeModal()">关闭</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-foot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast-bar" hidden></div>
+
+  <!-- 原型评审状态切换栏（与业务 UI 视觉隔离） -->
+  <nav class="proto-bar" aria-label="原型场景切换">
+    <strong>927 静态高保真原型（静态演示，未接真实接口）</strong>
+    <span class="sep">|</span>
+    <button id="p-single" aria-pressed="true" onclick="setScenario('single')">单聊 · 正常接棒</button>
+    <button id="p-cold" aria-pressed="false" onclick="setScenario('cold')">单聊 · 新客冷启动</button>
+    <button id="p-unarchived" aria-pressed="false" onclick="setScenario('unarchived')">单聊 · 未入池老好友</button>
+    <button id="p-degrade" aria-pressed="false" onclick="setScenario('degrade')">单聊 · 轻量版降级</button>
+    <button id="p-group" aria-pressed="false" onclick="setScenario('group')">群聊 · 高意向与沉淀</button>
+    <button id="p-scrm" aria-pressed="false" onclick="setScenario('scrm')">PC /scrm · 5 Tab</button>
+    <button id="p-a2ui" aria-pressed="false" onclick="setScenario('a2ui')">工作台 · 总管家 A2UI</button>
+    <button id="p-err403" aria-pressed="false" onclick="setScenario('err403')">异常 · 离职拦截</button>
+    <button id="p-nonwecom" aria-pressed="false" onclick="setScenario('nonwecom')">异常 · 非企微浏览器</button>
+  </nav>
+
+  <script>
+    const PRE_SALE_CHIPS = [
+      { key: 'price', label: '嫌价格贵' },
+      { key: 'effect', label: '怕返黑/没效果' },
+      { key: 'compare', label: '想再对比' },
+      { key: 'visit', label: '问地址预约' },
+    ];
+    const POST_SALE_CHIPS = [
+      { key: 'aftercare', label: '问术后护理' },
+      { key: 'rebook', label: '约下次到店' },
+      { key: 'refer', label: '推荐亲友/复购' },
+      { key: 'visit', label: '发门店定位' },
+    ];
+
+    const REPLY_PRESETS = {
+      price: [
+        { style: '温和专业解释版', text: '{name}完全理解您对价格的考量。咱们 1680 含正品仪器全模式双滤波+医用冷敷贴+VISIA 术前检测，术前先测黑色素深度再定能量，绝不盲打。周末先来做免费检测，看完皮肤报告再决定都可以。', asset: '术后 7 天防返黑实拍对比' },
+        { style: '价值对比促单版', text: '{name}您好，单看一次 1680 不算低，但咱们用的是正规持证设备加医师面诊参数，一次做足双模式更省反复修护成本。您的免费检测福利周末有效，我帮您约周六下午 2 点来测一下？', asset: '朝阳店持证设备实拍' },
+      ],
+      effect: [
+        { style: '科学消虑版', text: '{name}，返黑主要和能量过高及术后防晒不到位有关。我们术前都会用 VISIA 测皮下色素层、分档定能量，做完配医用冷敷贴降皮温并给 7 天防晒指南。我发一组敏感肌 7 天实拍给您看看？', asset: '敏感肌 7 天实拍案例' },
+        { style: '预约体验版', text: '完全不用靠猜，您周末到店先免费做 VISIA 检测，仪器直接拍出皮下斑点层次，医生当面告诉您适不适合做超光子以及反黑风险，放心了咱们再体验。', asset: 'VISIA 检测报告样例' },
+      ],
+      compare: [
+        { style: '不强推留好感版', text: '应该多对比一下的，脸上的事肯定选放心的。您对比时重点看三点：仪器能否官网扫码验真、术前有没有测深层色素、术后包不包含冷敷修护。免费检测随时欢迎来，不做也能先了解肤质。', asset: '仪器扫码验真指引图' },
+        { style: '差异化对比版', text: '理解您想多看看，咱们朝阳店明码标价无任何隐形加项，每位客人建术后 7 天跟踪档。您的免费检测券本周内有效，我先帮您保留着。', asset: '门店明码价目与环境实拍' },
+      ],
+      visit: [
+        { style: '路线与预约版', text: '咱们朝阳旗舰店就在国贸建外 SOHO 西区，地下车库 B2 层 C 区电梯直达，前台免费领 2 小时停车券。全程约 30 分钟，您看周六上午 10:30 还是下午 2:30 方便？', asset: '门店路线与停车指引图' },
+        { style: '简洁确认版', text: '好的{name}，您把大概到店时间发我，我提前把检测室留好，到了直接做不用排队。', asset: '朝阳旗舰店前台实拍' },
+      ],
+      aftercare: [
+        { style: '术后护理安抚版', text: '{name}您好，敷完医用修复面膜后不用大力揉洗，用温清水轻拍洗净再涂一层温和保湿霜即可；前 3 天重点做好硬防晒（帽子/口罩），有任何泛红随时发图给我看。', asset: '术后 7 天护理清单卡' },
+        { style: '暖心回访版', text: '昨天做完今天皮肤状态怎么样呀？这 3 天多补水少熬夜恢复最快，记得按咱们发的护理卡早晚涂修复乳哦。', asset: '医用修复涂抹示意' },
+      ],
+      rebook: [
+        { style: '疗程复约版', text: '{name}，超光子建议间隔 28 天做第二次巩固效果最好，您这周六日方便吗？我提前帮您锁上次那位操作医师的档期。', asset: '门店周末空闲时段表' },
+        { style: '温和提醒版', text: '离您上次护理快一个月啦，这次来可以顺便免费再拍一次 VISIA 对比一下肤质变化，您看哪天有空？', asset: 'VISIA 前后对比样例' },
+      ],
+      refer: [
+        { style: '老客带新福利版', text: '{name}太感谢您的认可！闺蜜随行过来可以同享一次免费 VISIA 皮肤检测，您这边也会加赠 1 盒医用冷敷贴，发我闺蜜预约时间就行。', asset: '老客带新权益卡' },
+        { style: '贴心安排版', text: '欢迎带朋友一起来呀，我提前把相邻两间护理室帮你们排在一起，周末过来边聊天边做很放松。', asset: '双人VIP护理间实拍' },
+      ],
+    };
+
+    const ASSETS = [
+      { id: 'a1', title: '超光子术后 7 天防返黑实拍', type: '实拍图 · 1.2MB', tag: '防返黑', mode: '企微原图确认发送' },
+      { id: 'a2', title: '朝阳店仪器扫码验真短视频', type: '18s 视频 · 6.4MB', tag: '信任资质', mode: '企微视频确认发送' },
+      { id: 'a3', title: 'VISIA 皮肤检测全流程记录', type: '高清视频 · 16MB', tag: '超限图文卡', mode: '自动转带封面图文卡发出' },
+      { id: 'a4', title: '国贸地下车库停车指引卡', type: '实拍图 · 0.8MB', tag: '路线停车', mode: '企微原图确认发送' },
+    ];
+
+    let currentScenario = 'single';
+    let currentCustomerName = '林女士';
+    let isUnarchived = false;
+    let isDegraded = false;
+    let isWon = false;
+    let totalDealAmount = 0;
+    let lastUndoable = null;
+    let currentAiMode = 'reply';
+    let activeChipKey = null;
+    let sentAssetIds = new Set();
+    let selectedFollowupQuick = '明天上午 10:00';
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+
+    function renderStageChips() {
+      const chips = isWon ? POST_SALE_CHIPS : PRE_SALE_CHIPS;
+      document.getElementById('chips-heading').textContent = isWon
+        ? '已成交售后/复购场景 · 点一下直接出回复：'
+        : '常见情况 · 点一下直接出回复（10 分钟内缓存不重扣）：';
+      document.getElementById('objection-chips').innerHTML = chips.map(c =>
+        `<button class="chip ${activeChipKey === c.key ? 'active' : ''}" onclick="pickObjection('${c.key}', '${c.label}', this)">${c.label}</button>`
+      ).join('');
+    }
+
+    function toggleBriefDetail() {
+      const compact = document.getElementById('sb-brief-compact');
+      const list = document.getElementById('sb-brief-list');
+      const btn = document.getElementById('btn-toggle-brief');
+      const expanding = list.hidden;
+      list.hidden = !expanding;
+      compact.hidden = expanding;
+      btn.textContent = expanding ? '收起' : '展开详情';
+    }
+
+    function collapseAiInput() {
+      document.getElementById('ai-input-expanded').hidden = true;
+      document.getElementById('ai-input-collapsed').hidden = false;
+    }
+
+    function expandAiInput() {
+      document.getElementById('ai-input-expanded').hidden = false;
+      document.getElementById('ai-input-collapsed').hidden = true;
+      document.getElementById('sb-prompt-input').focus();
+    }
+
+    function switchAiMode(mode) {
+      currentAiMode = mode;
+      const isReply = mode === 'reply';
+      document.getElementById('mode-reply').classList.toggle('active', isReply);
+      document.getElementById('mode-reply').setAttribute('aria-selected', String(isReply));
+      document.getElementById('mode-polish').classList.toggle('active', !isReply);
+      document.getElementById('mode-polish').setAttribute('aria-selected', String(!isReply));
+      document.getElementById('mode-reply-chips').hidden = !isReply;
+      document.getElementById('polish-result').hidden = true;
+      expandAiInput();
+      activeChipKey = null;
+      renderStageChips();
+
+      const ta = document.getElementById('sb-prompt-input');
+      const pasteBtn = document.getElementById('ai-paste-btn');
+      const submit = document.getElementById('ai-submit-btn');
+      const label = document.getElementById('ai-result-label');
+
+      ta.value = '';
+      document.getElementById('ai-reply-cards').innerHTML = '';
+      if (isReply) {
+        ta.placeholder = '或者粘贴客户刚发来的原话，AI 按本店话术帮你答…';
+        pasteBtn.textContent = '一键粘贴剪贴板';
+        submit.textContent = '生成合规回复';
+        label.textContent = '选择上方情景或粘贴客户原话后生成（首屏不自动消耗额度）';
+      } else {
+        ta.placeholder = '写下你原本想发的话（大白话就行），AI 帮你查违禁词并改得更专业…';
+        pasteBtn.textContent = '填入风险草稿体验体检';
+        submit.textContent = '查违规并润色';
+        label.textContent = '写下你想发的话，AI 将标出违禁词并润色为安全版本';
+      }
+    }
+
+    function pasteFromClipboard() {
+      const ta = document.getElementById('sb-prompt-input');
+      if (currentAiMode === 'reply') {
+        ta.value = currentCustomerName === '陈先生'
+          ? '去年在你们店办过卡，周末还能预约做个基础清洁吗？'
+          : '你们家超光子做一次要 1680，有点贵呀，会不会返黑？';
+        showToast('已从剪贴板粘贴内容');
+      } else {
+        ta.value = '我们家仪器是全网第一，做完一次 100% 不返黑根治色斑。';
+      }
+      ta.focus();
+    }
+
+    function pasteGroupClipboard() {
+      document.getElementById('group-qa-input').value = '周末开车去朝阳店好停车吗？做完护理大概要多久？';
+      showToast('已从剪贴板粘贴群友提问');
+    }
+
+    function generateGroupReply() {
+      showToast('已结合门店资料与知识库生成公开合规答复');
+    }
+
+    function triggerConcernRec() {
+      ensureAutoArchive();
+      document.getElementById('sb-smart-rec').hidden = true;
+      pickObjection('effect', '怕返黑/没效果');
+    }
+
+    function pickObjection(key, labelText, btn) {
+      ensureAutoArchive();
+      activeChipKey = key;
+      renderStageChips();
+      document.getElementById('polish-result').hidden = true;
+      document.getElementById('sb-smart-rec').hidden = true;
+      document.getElementById('sb-prompt-input').value = '';
+      document.getElementById('ai-result-label').textContent = `已按「${labelText}」生成 2 条合规回复 · 10 分钟内切换不重扣`;
+      renderReplies(key);
+      collapseAiInput();
+    }
+
+    function submitAiBox() {
+      ensureAutoArchive();
+      const text = document.getElementById('sb-prompt-input').value.trim();
+      if (currentAiMode === 'reply') {
+        document.getElementById('polish-result').hidden = true;
+        if (!text) return showToast('请先粘贴客户的话，或点击上方常见情景胶囊');
+        document.getElementById('sb-smart-rec').hidden = true;
+        document.getElementById('ai-result-label').textContent = '已按客户原话生成 2 条合规回复 · 点按钮填入发送框';
+        renderReplies(text.includes('清洁') || text.includes('预约') ? 'visit' : 'price');
+        collapseAiInput();
+        showToast('已结合门店知识库与广告法规则生成 2 条回复');
+      } else {
+        if (!text) pasteFromClipboard();
+        document.getElementById('polish-result').hidden = false;
+        document.getElementById('ai-result-label').textContent = '已剔除风险词并润色为 2 条高转化话术';
+        renderReplies('effect');
+      }
+    }
+
+    function renderReplies(key) {
+      const list = REPLY_PRESETS[key] || REPLY_PRESETS.price;
+      document.getElementById('ai-reply-cards').innerHTML = list.map((item) => {
+        const text = item.text.replace(/\{name\}/g, currentCustomerName);
+        return `
+          <div class="reply-card">
+            <div class="reply-card-head">
+              <strong style="font-size:12px">${item.style}</strong>
+              <span class="pill ok">合规已通过</span>
+            </div>
+            <div class="reply-card-text">${text}</div>
+            <div class="reply-card-foot">
+              <button class="link-btn" onclick="confirmMediaSend('配套实拍：${item.asset}')">发这张实拍：${item.asset}</button>
+              <button class="btn primary sm" onclick="fillChat(${JSON.stringify(text).replace(/"/g, '&quot;')}, this)">填入发送框</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderAssets(q = '') {
+      const list = ASSETS.filter(a => !q || a.title.includes(q) || a.tag.includes(q));
+      document.getElementById('asset-grid').innerHTML = list.map(a => `
+        <div class="asset-card">
+          ${sentAssetIds.has(a.id) ? '<span class="sent-badge">已发</span>' : ''}
+          <div class="asset-thumb" onclick="showToast('居中放大预览：${a.title}')">
+            <span>${a.type}</span>
+            <span class="label">${a.tag}</span>
+          </div>
+          <div style="font-size:12px;font-weight:500;line-height:1.35">${a.title}</div>
+          <button class="btn sm" onclick="sendAssetItem('${a.id}', '${a.title}（${a.mode}）')">发给客户</button>
+        </div>
+      `).join('');
+    }
+
+    function filterAssets(val) { renderAssets(val.trim()); }
+
+    function sendAssetItem(id, desc) {
+      sentAssetIds.add(id);
+      renderAssets();
+      confirmMediaSend(desc);
+    }
+
+    function sendGeoCard(btn) {
+      confirmMediaSend('图文名片：灵枢美肤·朝阳旗舰店（地址/资质/预约检测）');
+      btn.textContent = '已发';
+    }
+
+    function toggleGeoUnpublished() {
+      const pub = document.getElementById('geo-card-published');
+      const unpub = document.getElementById('geo-card-unpublished');
+      const nextUnpub = !pub.hidden;
+      pub.hidden = nextUnpub;
+      unpub.hidden = !nextUnpub;
+    }
+
+    function confirmMediaSend(desc) {
+      ensureAutoArchive();
+      showToast(`已唤起企微发送确认框：${desc}`);
+    }
+
+    function fillOpener(btn) {
+      const opener = currentCustomerName === '张小姐'
+        ? '张小姐您好，欢迎加我微信！看您刚通过朝阳店活码过来，请问今天想了解皮肤检测还是哪项护理呀？'
+        : '林女士您好，看到您刚预约了朝阳店 VISIA 皮肤检测，修复面膜已经给您留好了。关于您担心的超光子会不会返黑，我发份门店术后 7 天实拍给您参考下？';
+      fillChat(opener, btn);
+    }
+
+    function ensureAutoArchive() {
+      if (isUnarchived) {
+        isUnarchived = false;
+        document.getElementById('sb-unarchived-bar').hidden = true;
+        document.getElementById('sb-source-pill').textContent = '企微直加老客';
+        showToast(`已顺带将${currentCustomerName}归档至客户线索池（0 积分）`);
+      }
+    }
+
+    function archiveOldFriend() { ensureAutoArchive(); }
+
+    function fillChat(text, btn) {
+      ensureAutoArchive();
+      const input = document.getElementById('wecom-input');
+      input.value = text;
+      input.classList.add('flash');
+      document.getElementById('composer-hint').textContent = '已由侧边栏填入 · 请核对后发送';
+      setTimeout(() => input.classList.remove('flash'), 800);
+      if (btn) {
+        const old = btn.textContent;
+        btn.textContent = '已填入发送框';
+        setTimeout(() => { btn.textContent = old; }, 1500);
+      }
+    }
+
+    function sendMockChat() {
+      const input = document.getElementById('wecom-input');
+      const txt = input.value.trim();
+      if (!txt) return showToast('请先在右侧点一条话术填入发送框');
+      const box = document.getElementById('chat-messages');
+      box.insertAdjacentHTML('beforeend', `
+        <div class="chat-row me">
+          <div class="chat-avatar me">王</div>
+          <div class="chat-msg">${txt.replace(/</g, '&lt;')}</div>
+        </div>
+      `);
+      box.scrollTop = box.scrollHeight;
+      input.value = '';
+      document.getElementById('composer-hint').textContent = '人工已确认发出';
+    }
+
+    function switchSingleTab(tab) {
+      ['reply', 'assets', 'crm'].forEach(t => {
+        document.getElementById('seg-' + t).classList.toggle('active', t === tab);
+        document.getElementById('single-tab-' + t).hidden = t !== tab;
+      });
+    }
+
+    function switchGroupTab(tab) {
+      ['leads', 'qa', 'assets'].forEach(t => {
+        document.getElementById('gseg-' + t).classList.toggle('active', t === tab);
+        document.getElementById('group-tab-' + t).hidden = t !== tab;
+      });
+    }
+
+    function setLeadIntent(lvl, btn) {
+      ensureAutoArchive();
+      document.querySelectorAll('#intent-switch-chips .chip').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      const map = { A: 'A 级高意向', B: 'B 级中意向', C: 'C 级待培育' };
+      document.getElementById('sb-intent-pill').textContent = map[lvl];
+      showToast(`已更新意向等级为「${map[lvl]}」（0 积分）`);
+    }
+
+    function toggleTag(btn) {
+      ensureAutoArchive();
+      const active = btn.classList.toggle('active');
+      showToast(active ? `已打上企微标签「${btn.textContent}」（0 积分）` : `已移除企微标签「${btn.textContent}」（0 积分）`);
+    }
+
+    function submitKbCandidate(btn) {
+      btn.textContent = '已提交待老板确认';
+      btn.disabled = true;
+      showToast('已提交至「养熟与复盘」待确认池，审核通过后写入正式知识库');
+    }
+
+    function switchScrmTab(tab, btn) {
+      document.querySelectorAll('.pc-tab').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      ['hosting', 'codes', 'groups', 'nurture', 'settings'].forEach(t => {
+        document.getElementById('scrm-tab-' + t).hidden = t !== tab;
+      });
+      const primaryBtn = document.getElementById('scrm-primary-btn');
+      if (tab === 'codes') { primaryBtn.textContent = '新建客户群活码'; primaryBtn.onclick = () => openModal('group-code'); }
+      else if (tab === 'groups') { primaryBtn.textContent = '新建合规群发'; primaryBtn.onclick = () => openModal('group-broadcast'); }
+      else { primaryBtn.textContent = '同步企微状态'; primaryBtn.onclick = () => showToast('已同步企业微信成员、标签与客户群状态'); }
+    }
+
+    function switchGroupSub(sub, btn) {
+      document.querySelectorAll('.sub-pill').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      ['list', 'broadcast', 'welcome'].forEach(s => {
+        document.getElementById('g-sub-' + s).hidden = s !== sub;
+      });
+    }
+
+    function filterFeedback(kind, btn) {
+      document.querySelectorAll('#feedback-filter .chip').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#feedback-list > .reply-card').forEach(el => {
+        el.hidden = kind !== 'all' && el.dataset.kind !== kind;
+      });
+    }
+
+    function runConnectivityCheck() {
+      document.getElementById('connectivity-result').hidden = false;
+      showToast('DNS 解析、HTTPS 证书与根路径校验文件全部连通');
+    }
+
+    function openA2uiEdit() {
+      document.getElementById('a2ui-copy-view').hidden = true;
+      document.getElementById('a2ui-edit-wrap').hidden = false;
+      document.getElementById('a2ui-edit-err').hidden = true;
+      document.getElementById('a2ui-broadcast-foot').hidden = true;
+    }
+
+    function cancelA2uiEdit() {
+      document.getElementById('a2ui-copy-view').hidden = false;
+      document.getElementById('a2ui-edit-wrap').hidden = true;
+      document.getElementById('a2ui-broadcast-foot').hidden = false;
+    }
+
+    function saveA2uiEdit() {
+      const val = document.getElementById('a2ui-copy-edit').value;
+      if (val.includes('全网第一')) {
+        document.getElementById('a2ui-edit-err').hidden = false;
+        document.getElementById('a2ui-compliance-pill').className = 'pill bad';
+        document.getElementById('a2ui-compliance-pill').textContent = '含风险词待修正';
+        return;
+      }
+      document.getElementById('a2ui-copy-view').textContent = val;
+      document.getElementById('a2ui-compliance-pill').className = 'pill ok';
+      document.getElementById('a2ui-compliance-pill').textContent = '合规已通过';
+      cancelA2uiEdit();
+      showToast('二次合规复检通过，文案已保存');
+    }
+
+    function convergeA2ui(footId, msg) {
+      document.getElementById(footId).innerHTML = `<span class="pill ok">${msg}</span><button class="btn text sm" onclick="setScenario('scrm')">前往私域中心查看</button>`;
+    }
+
+    function convergeCodeCard() {
+      document.getElementById('a2ui-code-foot').innerHTML = `<span class="pill ok">群活码已创建并同步</span><div style="display:flex;gap:8px"><button class="btn sm" onclick="showToast('居中弹窗展示高清群活码海报')">查看高清海报</button><button class="btn text sm" onclick="setScenario('scrm');switchScrmTab('codes', document.querySelectorAll('.pc-tab')[1])">前往活码管理</button></div>`;
+    }
+
+    function openGroupLeadDetail(name, level, source, friendState, concern) {
+      openModal('group-lead', { name, level, source, friendState, concern });
+    }
+
+    function copyPrivateText(text) {
+      void navigator.clipboard?.writeText(text).catch(() => undefined);
+      closeModal();
+      showToast('已复制私聊破冰话术到剪贴板（绝不填入公开群发送框）');
+    }
+
+    function pickFollowupChip(label, btn) {
+      selectedFollowupQuick = label;
+      document.querySelectorAll('#followup-chips .chip').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function saveFollowup() {
+      const custom = document.getElementById('followup-custom')?.value;
+      const timeLabel = custom ? custom.replace('T', ' ') : selectedFollowupQuick;
+      const note = document.getElementById('followup-note')?.value || '预约跟进';
+      ensureAutoArchive();
+      closeModal();
+      document.getElementById('sb-next-followup-pill').textContent = `下次跟进：${timeLabel}`;
+      document.getElementById('sb-next-followup-pill').hidden = false;
+      document.getElementById('crm-followup-time').textContent = timeLabel;
+      document.getElementById('crm-followup-note').textContent = note;
+      document.getElementById('crm-followup-card').hidden = false;
+      document.getElementById('lead-timeline').insertAdjacentHTML('afterbegin', `<div><span class="mono">刚刚</span> · 约跟进 ${timeLabel}（${note}）</div>`);
+      showToast(`已保存提醒（${timeLabel}），到期将推送企微模板卡片`);
+    }
+
+    function runAiNoteExtract() {
+      const txt = document.getElementById('ainote-input').value.trim();
+      if (!txt) return showToast('请先输入或语音说一句跟进内容');
+      document.getElementById('ainote-preview').hidden = false;
+      document.getElementById('ainote-extract-btn').hidden = true;
+      document.getElementById('ainote-save-btn').hidden = false;
+      showToast('AI 已提炼结构化信息，请核对勾选后落库');
+    }
+
+    function switchPreviewMode(mode) {
+      document.getElementById('pv-single').hidden = mode !== 'single';
+      document.getElementById('pv-group').hidden = mode !== 'group';
+      document.getElementById('pv-tab-s').classList.toggle('active', mode === 'single');
+      document.getElementById('pv-tab-g').classList.toggle('active', mode === 'group');
+    }
+
+    function openModal(kind, extra) {
+      const mask = document.getElementById('modal-mask');
+      const box = document.getElementById('modal-box');
+      const title = document.getElementById('modal-title');
+      const body = document.getElementById('modal-body');
+      const foot = document.getElementById('modal-foot');
+      box.className = 'modal-box';
+
+      if (kind === 'followup') {
+        box.classList.add('sm');
+        title.textContent = '约跟进 / 到店提醒';
+        body.innerHTML = `
+          <div class="field"><label class="label">快捷选择</label>
+            <div class="chip-wrap" id="followup-chips">
+              <button class="chip active" onclick="pickFollowupChip('明天上午 10:00', this)">明天上午 10:00</button>
+              <button class="chip" onclick="pickFollowupChip('3 天后', this)">3 天后</button>
+              <button class="chip" onclick="pickFollowupChip('本周末', this)">本周末</button>
+            </div>
+          </div>
+          <div class="field"><label class="label">或自定义日期时间（选填）</label><input id="followup-custom" type="datetime-local" class="input mono" /></div>
+          <div class="field"><label class="label">跟进备注</label><input id="followup-note" class="input" value="跟进到店免费做 VISIA 检测" /></div>
+          <div class="label">到期时将通过企业微信模板卡片直达你本人，点击可一键转私聊或延后改期（0 积分）。</div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="saveFollowup()">保存提醒（0 积分）</button>`;
+      } else if (kind === 'reminder-landing') {
+        box.classList.add('sm');
+        title.textContent = '企微预约到期提醒卡片（侧边栏免登落地页）';
+        body.innerHTML = `
+          <div class="reply-card">
+            <div class="reply-card-head"><strong>预约跟进已到期 · 林女士（备注：朝阳超光子）</strong><span class="pill info">A 级</span></div>
+            <div class="label">原定时间：明天上午 10:00 · 事项：跟进到店免费做 VISIA 检测</div>
+            <div style="font-size:12px;color:var(--muted)">上次顾虑：担心超光子返黑 · 已承诺 VISIA 检测 + 医用面膜</div>
+          </div>`;
+        foot.innerHTML = `<button class="btn sm" onclick="closeModal();showToast('已延后 1 天再次提醒')">延后 1 天</button><button class="btn sm" onclick="closeModal();showToast('已标记本次跟进完成')">已完成跟进</button><button class="btn primary sm" onclick="closeModal();showToast('已调起企微客户资料页直达聊天')">打开客户聊天</button>`;
+      } else if (kind === 'won') {
+        box.classList.add('sm');
+        title.textContent = isWon ? '追加成交金额' : '标记成交（自动防打扰）';
+        body.innerHTML = `
+          <div class="field"><label class="label">${isWon ? '本次新增成交金额（元，仅追加不覆盖历史）' : '成交金额（元，选填整数）'}</label><input id="won-amt" class="input mono" value="${isWon ? '2000' : '3980'}" /></div>
+          <div class="field"><label class="label">成交备注</label><input class="input" value="${isWon ? '复购水光项目' : '超光子疗程 3 次卡'}" /></div>
+          <div class="label">保存后记入门店业绩并自动阻断沉默唤醒；5 分钟内支持精准撤回（追加撤回不丢历史成交）。</div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="markWon()">确认成交（0 积分）</button>`;
+      } else if (kind === 'lost') {
+        box.classList.add('sm');
+        title.textContent = '标记流失（沉淀复盘原因）';
+        body.innerHTML = `
+          <div class="field"><label class="label">主要抗拒点（单选）</label>
+            <select class="input">
+              <option>价格/预算不符</option><option>信任/效果顾虑</option><option>距离/门店不便</option><option>选了竞品</option><option>暂无需求/太早</option><option>失联/未回复</option>
+            </select>
+          </div>
+          <div class="field"><label class="label">补充一句原因（选填）</label><input class="input" placeholder="如：觉得单次偏贵，等周年庆活动" /></div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn danger-outline" onclick="markLost()">确认标流失（0 积分）</button>`;
+      } else if (kind === 'ainote') {
+        box.classList.add('sm');
+        title.textContent = 'AI 一键帮记跟进（先提炼核对再落库）';
+        body.innerHTML = isDegraded
+          ? `<div class="degrade-box">本月全店 AI 助手体验次数已用完（<span class="mono">20/20</span>，含帮回、改写与帮记），请联系老板升级套餐；您仍可使用「约跟进 / 标成交」手动记录。</div>`
+          : `<div class="field"><label class="label">第 1 步：打字或用手机输入法语音说一句</label><textarea id="ainote-input" class="input" placeholder="例如：林姐说周六带闺蜜来做检测，怕返黑，已留免费面膜">林姐说周六下午带闺蜜一起来朝阳店做检测，最怕做完返黑，已经给她留好免费修复面膜</textarea></div>
+             <div id="ainote-preview" class="reply-card" hidden>
+               <div style="font-size:12px;font-weight:600">第 2 步：核对 AI 提炼结果（可取消勾选不需要的项）</div>
+               <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" checked /> 更新意向等级为「A 级高意向」</label>
+               <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" checked /> 设置预约提醒：本周六 10:00</label>
+               <label style="font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" checked /> 企微打标：周末可到店、敏感肌顾虑</label>
+             </div>`;
+        foot.innerHTML = isDegraded
+          ? `<button class="btn primary" onclick="closeModal()">我知道了</button>`
+          : `<button class="btn" onclick="closeModal()">取消</button><button id="ainote-extract-btn" class="btn ai" onclick="runAiNoteExtract()">AI 提炼</button><button id="ainote-save-btn" class="btn primary" hidden onclick="saveAction('AI 帮记', '已按核对结果写入跟进纪要、到期提醒与企微标签')">确认落库（0 积分）</button>`;
+      } else if (kind === 'group-lead') {
+        box.classList.add('sm');
+        title.textContent = `${extra.name} · 群内高意向简报`;
+        const privCopy = `${extra.name}您好，刚在福利群里看到您，您之前关注的福利我还帮您留着呢，有空随时私聊我~`;
+        body.innerHTML = `
+          <div style="display:flex;gap:6px"><span class="pill info">${extra.level}</span><span class="pill mute">${extra.source}</span><span class="pill ${extra.friendState === '已加好友' ? 'ok' : 'warn'}">${extra.friendState}</span></div>
+          <div class="reply-card"><div class="label">历史核心顾虑与福利</div><div style="font-size:13px">${extra.concern}</div></div>
+          <div class="label">安全提醒：仅支持跳转企微客户资料页转私聊或复制话术，绝不误填入当前公开大群发送框。</div>`;
+        foot.innerHTML = `<button class="btn" onclick="copyPrivateText(${JSON.stringify(privCopy).replace(/"/g, '&quot;')})">复制破冰话术</button><button class="btn primary" onclick="closeModal();showToast('已调起企微客户资料页，可直接发起私聊或加好友')">打开资料转私聊</button>`;
+      } else if (kind === 'group-high-intent') {
+        title.textContent = `${extra} · 群内高意向客户名单`;
+        body.innerHTML = `
+          <table><thead><tr><th>客户昵称</th><th>意向</th><th>好友态</th><th>跟进销售</th><th>核心顾虑</th></tr></thead>
+          <tbody>
+            <tr><td><strong>林女士</strong></td><td><span class="pill info">A 级</span></td><td><span class="pill ok">已加好友</span></td><td>王敏</td><td>担心超光子返黑</td></tr>
+            <tr><td><strong>周小姐</strong></td><td><span class="pill info">A 级</span></td><td><span class="pill warn">待群内加微</span></td><td>未分配</td><td>询问水光恢复期</td></tr>
+            <tr><td><strong>赵先生</strong></td><td><span class="pill teal">B 级</span></td><td><span class="pill ok">已加好友</span></td><td>张莉</td><td>关心周末停车与时长</td></tr>
+          </tbody></table>`;
+        foot.innerHTML = `<button class="btn primary" onclick="closeModal()">关闭</button>`;
+      } else if (kind === 'replace-group-code') {
+        box.classList.add('lg');
+        title.textContent = `原码续命 · 替换关联群（${extra || '朝阳店春季福利群活码'}）`;
+        body.innerHTML = `
+          <div class="info-banner" style="margin-bottom:0">替换后<strong>原二维码图片 100% 保持不变</strong>，无需重印门店台卡，也无需更换品牌名片或短视频挂载。</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <strong style="font-size:13px">当前活码槽位（勾选移出已满群）</strong>
+              <label class="check-row"><input type="checkbox" checked /> <span>福利 1~4 群（已满 200/200）</span><span class="pill mute">建议移出</span></label>
+              <label class="check-row"><input type="checkbox" /> <span>福利 5 群（186/200 保留承接）</span><span class="pill warn">临满</span></label>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">选入本门店未满新群</strong><button class="link-btn" onclick="showToast('已刷新最新客户群列表')">刷新群列表</button></div>
+              <label class="check-row"><input type="checkbox" checked /> <span>朝阳福利 6 群（12/200）</span><span class="pill ok">可用</span></label>
+              <label class="check-row"><input type="checkbox" checked /> <span>朝阳福利 7 群（4/200）</span><span class="pill ok">可用</span></label>
+            </div>
+          </div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="closeModal();showToast('已完成原码关联群替换，原二维码图片保持不变')">确认替换（原码不变）</button>`;
+      } else if (kind === 'group-broadcast') {
+        box.classList.add('lg');
+        title.textContent = '新建客户群 AI 合规群发';
+        body.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="label">第 1 步：多选目标客户群（自动跳过今日已发与群主异常群）</span>
+            <span class="label mono">本月配额 3/15 · 预计 8 点</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <label class="check-row"><input type="checkbox" checked /> <span>海淀老客焕肤 2 群（李强）</span><span class="pill ok">可发</span></label>
+            <label class="check-row"><input type="checkbox" checked /> <span>朝阳新客检测群（张莉）</span><span class="pill ok">可发</span></label>
+            <label class="check-row disabled"><input type="checkbox" disabled /> <span>朝阳VIP 1 群（王敏）</span><span class="pill mute">今日已发</span></label>
+            <label class="check-row disabled"><input type="checkbox" disabled /> <span>海淀活动旧群</span><span class="pill bad">群主离职</span></label>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input class="input" value="周末免费 VISIA 检测名额破冰（引用门店高转化卖点）" />
+            <button class="btn ai sm" onclick="showToast('已结合门店画像与合规规则刷新群发草稿')">AI 一键起草</button>
+          </div>
+          <div class="field"><label class="label">群发正文（修改后提交将自动二次过合规）</label><textarea class="input" style="height:82px">换季护肤老客福利来啦！本周六日门店预留 10 个免费 VISIA 皮肤检测名额，附实拍仪器对比图，想约的朋友群内扣 1 或私聊群主留位~</textarea></div>
+          <div style="display:flex;justify-content:space-between;align-items:center"><span class="pill ok">合规已通过 · 已选门店实拍图 1 张</span><span class="label">本次预计触达 2 群，已跳过 2 群</span></div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="closeModal();showToast('已通过审批并按群主精准拆批下发至企微手机端')">批准并下发群主</button>`;
+      } else if (kind === 'broadcast-receipt') {
+        box.classList.add('lg');
+        title.textContent = '群发回执明细 · 周末 VISIA 皮肤检测破冰';
+        body.innerHTML = `
+          <table><thead><tr><th>群主</th><th>客户群名称</th><th>群主确认</th><th>单群送达回执</th><th class="sticky-r">操作</th></tr></thead>
+          <tbody>
+            <tr><td><strong>王敏</strong></td><td>朝阳VIP福利群</td><td><span class="pill ok">已确认</span></td><td><span class="pill ok">已送达</span></td><td class="sticky-r">—</td></tr>
+            <tr><td><strong>张莉</strong></td><td>朝阳新客检测群</td><td><span class="pill ok">已确认</span></td><td><span class="pill warn">企微当日上限拒收</span></td><td class="sticky-r">—</td></tr>
+            <tr><td><strong>李强</strong></td><td>海淀老客焕肤 2 群</td><td><span class="pill warn">超 4h 未确认</span></td><td><span class="pill mute">待发送</span></td><td class="sticky-r"><button class="btn xs" onclick="showToast('已向李强发送企微应用轻催消息（0 积分）')">一键轻催</button></td></tr>
+          </tbody></table>`;
+        foot.innerHTML = `<button class="btn primary" onclick="closeModal()">关闭</button>`;
+      } else if (kind === 'welcome-edit') {
+        title.textContent = extra ? 'AI 起草入群欢迎语并同步企微素材库' : '手动新建 / 编辑入群欢迎语模板';
+        body.innerHTML = `
+          <div class="field"><label class="label">适用门店</label><select class="input"><option>朝阳旗舰店</option><option>海淀中关村店</option></select></div>
+          <div class="field"><label class="label">欢迎语正文（保存前自动过广告法合规）</label><textarea class="input" style="height:88px">欢迎新朋友加入朝阳店VIP群！群内每周五分享真实护肤实拍与检测名额，进群即可私聊群主王敏预约免费皮肤检测一次。</textarea></div>
+          <div class="field"><label class="label">附带附件（选填，最多 1 项）</label><select class="input"><option>附带：朝阳旗舰店品牌名片卡片</option><option>附带：门店环境实拍图</option><option>仅纯文本</option></select></div>
+          <div class="label">保存后将同步至企业微信「入群欢迎语素材库」并通知群主，请群主在目标群「群设置 → 入群欢迎语」中勾选启用。</div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="closeModal();showToast('已过合规校验、同步企微素材库并通知群主')">保存并同步素材库</button>`;
+      } else if (kind === 'dept-store-map') {
+        title.textContent = '按企微部门批量分店（含多部门冲突保护）';
+        body.innerHTML = `
+          <table><thead><tr><th>企微部门</th><th>映射至灵枢门店</th><th>覆盖人数</th></tr></thead>
+          <tbody>
+            <tr><td>朝阳门店运营组</td><td><select class="input"><option selected>朝阳旗舰店</option><option>海淀中关村店</option></select></td><td class="mono">5 人</td></tr>
+            <tr><td>海淀门店运营组</td><td><select class="input"><option>朝阳旗舰店</option><option selected>海淀中关村店</option></select></td><td class="mono">4 人</td></tr>
+          </tbody></table>
+          <div class="polish-alert">
+            <strong style="color:var(--warning)">发现 1 位跨部门冲突成员（不自动覆盖，请手动确认）：</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+              <span>刘督导（同时属于朝阳组、海淀组）</span>
+              <select class="input" style="width:160px"><option>保持未分配（跨店）</option><option>指定朝阳旗舰店</option><option>指定海淀中关村店</option></select>
+            </div>
+          </div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="closeModal();showToast('已完成 9 位成员批量分店并保留冲突项人工选择')">确认应用分店</button>`;
+      } else if (kind === 'wecom-paste-guide') {
+        title.textContent = '企业微信后台 2 处配置位置指引';
+        body.innerHTML = `
+          <div class="reply-card"><strong>位置 1：配置可信域名</strong><div class="label">企业微信管理后台 → 应用管理 → 自建应用 → 网页授权及 JS-SDK → 填写您的子域名并上传本页托管的校验文件。</div></div>
+          <div class="reply-card"><strong>位置 2：挂载到聊天工具栏</strong><div class="label">企业微信管理后台 → 客户联系 → 聊天工具栏管理 → 配置应用页面 → 粘贴本页「侧边栏入口 URL」即可生效。</div></div>`;
+        foot.innerHTML = `<button class="btn primary" onclick="closeModal()">我知道了</button>`;
+      } else if (kind === 'group-code') {
+        title.textContent = '新建客户群活码（最多 5 群）';
+        body.innerHTML = `
+          <div class="field"><label class="label">活码名称</label><input class="input" value="朝阳店夏季美肤福利群活码" /></div>
+          <div class="field"><label class="label">归属门店</label><select class="input"><option>朝阳旗舰店</option><option>海淀中关村店</option></select></div>
+          <div class="field"><label class="label">关联初始群（1~5 群）</label><input class="input" value="朝阳店美肤VIP福利 1 群、2 群" /></div>
+          <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px">
+            <div class="field"><label class="label">自动建群名称前缀（必填）</label><input class="input" value="朝阳店夏季福利群" /></div>
+            <div class="field"><label class="label">起始序号（必填）</label><input class="input mono" value="3" /></div>
+          </div>
+          <div class="label">单个群活码含自动建群累计上限 5 群（1000 人），第 5 群临满时可原码续命替换新群。</div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="closeModal();showToast('已调用企微官方接口生成强归因群活码')">创建群活码</button>`;
+      } else if (kind === 'approve-kb') {
+        title.textContent = '审阅推荐问答并写入正式知识库';
+        body.innerHTML = `
+          <div class="field"><label class="label">标准问法</label><input class="input" value="周末开车去朝阳店好停车吗？单次护理要多久？" /></div>
+          <div class="field"><label class="label">标准回答（提交后自动过合规复检）</label><textarea class="input">地下车库 B2 层 C 区电梯直达门店，到店前台领 2 小时免费停车券；单次护理加检测全程约 45 分钟。</textarea></div>`;
+        foot.innerHTML = `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="closeModal();document.getElementById('feedback-item-1').hidden=true;showToast('已过合规复检并正式写入门店知识库')">确认入库</button>`;
+      } else if (kind === 'sidebar-preview') {
+        box.classList.add('sm');
+        title.textContent = '企微聊天侧边栏体验预览（340px 实时交互）';
+        body.innerHTML = `
+          <div class="preview-frame">
+            <div class="sb-top-bar">
+              <div class="sb-brand"><span class="brand-dot"></span>销冠副驾驶</div>
+              <div style="display:flex;gap:4px">
+                <button id="pv-tab-s" class="chip active" style="height:22px;font-size:11px" onclick="switchPreviewMode('single')">单聊</button>
+                <button id="pv-tab-g" class="chip" style="height:22px;font-size:11px" onclick="switchPreviewMode('group')">群聊</button>
+              </div>
+            </div>
+            <div id="pv-single" style="padding:11px;display:flex;flex-direction:column;gap:8px">
+              <div class="sb-profile">
+                <div class="sb-profile-top"><span class="sb-name">林女士</span><span class="pill teal">跟进中</span></div>
+                <div class="sb-offer-bar">已承诺福利：到店赠 VISIA 检测 + 医用面膜</div>
+                <div class="label">客服问过超光子价格与怕返黑 · 建议发实拍消虑。</div>
+              </div>
+              <div class="chip-wrap">
+                <button class="chip active" onclick="document.getElementById('pv-reply').textContent='林女士完全理解您对价格的考量，咱们术前先测黑色素深度再定能量，周末先来做免费检测放心再决定。'">嫌价格贵</button>
+                <button class="chip" onclick="document.getElementById('pv-reply').textContent='返黑主要和能量过高有关，我们术前用 VISIA 测色素层并配冷敷贴，我发一组敏感肌 7 天实拍给您看？'">怕返黑</button>
+              </div>
+              <div class="reply-card">
+                <div class="reply-card-head"><strong style="font-size:12px">AI 合规回复示例</strong><span class="pill ok">合规已通过</span></div>
+                <div id="pv-reply" class="reply-card-text">林女士完全理解您对价格的考量，咱们术前先测黑色素深度再定能量，周末先来做免费检测放心再决定。</div>
+                <div class="reply-card-foot"><span class="label">实拍配套</span><button class="btn primary xs" onclick="showToast('演示：已填入企微聊天发送框')">填入发送框</button></div>
+              </div>
+            </div>
+            <div id="pv-group" hidden style="padding:11px;display:flex;flex-direction:column;gap:8px">
+              <div class="sb-profile">
+                <div class="sb-profile-top"><span class="sb-name">朝阳春季福利群</span><span class="pill warn">186/200</span></div>
+                <div class="label">近 7 日入 +14 / 退 -2 · 潜伏高意向 4 人</div>
+              </div>
+              <div class="lead-row" onclick="showToast('演示：调起企微客户资料页转私聊，绝不误发大群')">
+                <div><div style="font-size:12px;font-weight:600">林女士 <span class="pill info">A 级</span></div><div class="label">顾虑：超光子返黑</div></div>
+                <span class="link-btn">转私聊</span>
+              </div>
+            </div>
+          </div>`;
+        foot.innerHTML = `<button class="btn primary" onclick="closeModal()">关闭预览</button>`;
+      }
+      mask.hidden = false;
+    }
+
+    function closeModal() { document.getElementById('modal-mask').hidden = true; }
+
+    function saveAction(label, msg) {
+      ensureAutoArchive();
+      closeModal();
+      document.getElementById('lead-timeline').insertAdjacentHTML('afterbegin', `<div><span class="mono">刚刚</span> · 侧边栏 ${label}（王敏）</div>`);
+      showToast(msg);
+    }
+
+    function markWon() {
+      const delta = parseInt(document.getElementById('won-amt')?.value || '3980', 10) || 3980;
+      ensureAutoArchive();
+      closeModal();
+      const wasWon = isWon;
+      const prevTotal = totalDealAmount;
+      isWon = true;
+      totalDealAmount += delta;
+      lastUndoable = { type: wasWon ? 'APPEND_DEAL_AMOUNT' : 'MARK_WON', delta, prevTotal };
+
+      const pill = document.getElementById('sb-status-pill');
+      pill.className = 'pill ok mono';
+      pill.textContent = `已成交 · ¥${totalDealAmount}`;
+      document.getElementById('btn-won-dock').textContent = '加成交';
+      document.getElementById('btn-lost-dock').hidden = true;
+      activeChipKey = null;
+      renderStageChips();
+      document.getElementById('sb-undo-text').textContent = wasWon
+        ? `已追加成交 ¥${delta}（总 ¥${totalDealAmount}）`
+        : `已标记成交 ¥${totalDealAmount}（已自动停唤醒）`;
+      document.getElementById('sb-undo-bar').hidden = false;
+      document.getElementById('lead-timeline').insertAdjacentHTML('afterbegin', `<div><span class="mono">刚刚</span> · ${wasWon ? '追加成交' : '标记成交'} ¥${delta}（自动停止沉默唤醒）</div>`);
+      showToast(wasWon ? `已追加成交 ¥${delta}，客户累计成交 ¥${totalDealAmount}` : `已标记成交 ¥${delta}，AI 胶囊已切为售后/复购场景`);
+    }
+
+    function markLost() {
+      ensureAutoArchive();
+      closeModal();
+      lastUndoable = { type: 'MARK_LOST' };
+      const pill = document.getElementById('sb-status-pill');
+      pill.className = 'pill mute';
+      pill.textContent = '已流失';
+      document.getElementById('sb-undo-text').textContent = '已标记流失并沉淀抗拒原因';
+      document.getElementById('sb-undo-bar').hidden = false;
+      document.getElementById('lead-timeline').insertAdjacentHTML('afterbegin', `<div><span class="mono">刚刚</span> · 标记流失（价格/预算不符）</div>`);
+      showToast('已更新客户状态并沉淀至抗拒点复盘池');
+    }
+
+    function undoLastAction() {
+      if (!lastUndoable) return;
+      const pill = document.getElementById('sb-status-pill');
+      if (lastUndoable.type === 'APPEND_DEAL_AMOUNT') {
+        totalDealAmount = lastUndoable.prevTotal;
+        pill.className = 'pill ok mono';
+        pill.textContent = `已成交 · ¥${totalDealAmount}`;
+        showToast(`已精准冲销本次追加金额，保留历史已成交 ¥${totalDealAmount}`);
+      } else {
+        isWon = false;
+        totalDealAmount = 0;
+        pill.className = 'pill teal';
+        pill.textContent = '跟进中';
+        document.getElementById('btn-won-dock').textContent = '标成交';
+        document.getElementById('btn-lost-dock').hidden = false;
+        activeChipKey = null;
+        renderStageChips();
+        showToast('已撤回上一条状态操作，客户恢复为「跟进中」');
+      }
+      lastUndoable = null;
+      document.getElementById('sb-undo-bar').hidden = true;
+    }
+
+    function setScenario(sc) {
+      currentScenario = sc;
+      document.querySelectorAll('.proto-bar button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+      const activeBtn = document.getElementById('p-' + sc);
+      if (activeBtn) activeBtn.setAttribute('aria-pressed', 'true');
+
+      document.getElementById('view-sidebar').hidden = (sc === 'scrm' || sc === 'a2ui');
+      document.getElementById('view-scrm').hidden = (sc !== 'scrm');
+      document.getElementById('view-a2ui').hidden = (sc !== 'a2ui');
+      if (sc === 'scrm' || sc === 'a2ui') return;
+
+      const singleBody = document.getElementById('sb-single-body');
+      const singleDock = document.getElementById('sb-single-dock');
+      const groupBody = document.getElementById('sb-group-body');
+      const errBody = document.getElementById('sb-error-body');
+
+      singleBody.hidden = true; singleDock.hidden = true; groupBody.hidden = true; errBody.hidden = true;
+      isUnarchived = false; isDegraded = false; isWon = false; totalDealAmount = 0; lastUndoable = null;
+      document.getElementById('btn-won-dock').textContent = '标成交';
+      document.getElementById('btn-lost-dock').hidden = false;
+      document.getElementById('sb-unarchived-bar').hidden = true;
+      document.getElementById('sb-undo-bar').hidden = true;
+      document.getElementById('sb-lite-degrade').hidden = true;
+      document.getElementById('sb-ai-workspace').hidden = false;
+      document.getElementById('polish-result').hidden = true;
+      document.getElementById('sb-offer-bar').hidden = false;
+      document.getElementById('sb-brief-box').hidden = false;
+      document.getElementById('sb-smart-rec').hidden = false;
+      document.getElementById('ai-quota-hint').textContent = '自动过广告法';
+      document.getElementById('sb-status-pill').className = 'pill teal';
+      document.getElementById('sb-status-pill').textContent = '跟进中';
+
+      if (sc === 'single' || sc === 'cold' || sc === 'unarchived' || sc === 'degrade') {
+        singleBody.hidden = false;
+        singleDock.hidden = false;
+        switchSingleTab('reply');
+
+        if (sc === 'unarchived') {
+          currentCustomerName = '陈先生';
+          isUnarchived = true;
+          document.getElementById('sb-unarchived-bar').hidden = false;
+          document.getElementById('sb-smart-rec').hidden = true;
+          document.getElementById('chat-target-name').textContent = '陈先生';
+          document.getElementById('sb-customer-name').textContent = '陈先生';
+          document.getElementById('sb-intent-pill').textContent = '未建档老好友';
+          document.getElementById('sb-source-pill').textContent = '企微历史好友';
+          document.getElementById('sb-offer-bar').hidden = true;
+          document.getElementById('sb-brief-box').hidden = true;
+          document.getElementById('lead-timeline').innerHTML = '<div class="label">暂无历史跟进记录（点击任意操作自动归档）</div>';
+          document.getElementById('chat-messages').innerHTML = `
+            <div class="chat-sys">该好友暂未归档，打开侧边栏不会静默污染客户线索池</div>
+            <div class="chat-row"><div class="chat-avatar">陈</div><div class="chat-msg">你好，去年在你们店办过卡，周末还能预约做个基础清洁吗？</div></div>`;
+          switchAiMode('reply');
+        } else if (sc === 'cold') {
+          currentCustomerName = '张小姐';
+          document.getElementById('sb-smart-rec').hidden = true;
+          document.getElementById('chat-target-name').textContent = '张小姐';
+          document.getElementById('sb-customer-name').textContent = '张小姐';
+          document.getElementById('sb-intent-pill').textContent = 'B 级中意向';
+          document.getElementById('sb-source-pill').textContent = '门店企微活码';
+          document.getElementById('sb-offer-bar').textContent = '已承诺福利：新客首次到店免挂号面诊';
+          document.getElementById('sb-brief-title').textContent = '新客速览（0 积分）';
+          document.getElementById('sb-brief-compact').innerHTML = '通过「朝阳店前厅活码」直接加微，暂无前序客服对话，建议先礼貌询问关注项目。';
+          document.getElementById('btn-toggle-brief').hidden = true;
+          document.getElementById('lead-timeline').innerHTML = '<div><span class="mono">刚刚</span> · 扫门店活码入池（张小姐）</div>';
+          document.getElementById('chat-messages').innerHTML = `
+            <div class="chat-sys">张小姐扫描「朝阳店前厅活码」添加您为好友</div>
+            <div class="chat-row"><div class="chat-avatar">张</div><div class="chat-msg">你好，刚扫码加的，周末可以预约皮肤检测吗？</div></div>`;
+          switchAiMode('reply');
+        } else {
+          currentCustomerName = '林女士';
+          document.getElementById('btn-toggle-brief').hidden = false;
+          document.getElementById('chat-target-name').textContent = '林女士';
+          document.getElementById('sb-customer-name').textContent = '林女士';
+          document.getElementById('sb-intent-pill').textContent = 'A 级高意向';
+          document.getElementById('sb-source-pill').textContent = '品牌名片';
+          document.getElementById('sb-offer-bar').textContent = '已承诺福利：到店赠 VISIA 皮肤检测 + 医用修复面膜 1 盒';
+          document.getElementById('sb-brief-title').textContent = '前情简报';
+          document.getElementById('sb-brief-compact').innerHTML = '客服问过超光子价格与<strong>怕返黑</strong> · 3 天前唤醒已读未复 · 建议先发实拍消虑再约检测。';
+          document.getElementById('sb-brief-compact').hidden = false;
+          document.getElementById('sb-brief-list').hidden = true;
+          document.getElementById('btn-toggle-brief').textContent = '展开详情';
+          document.getElementById('lead-timeline').innerHTML = `
+            <div><span class="mono">今天 14:20</span> · 企微好友承接（王敏）</div>
+            <div><span class="mono">3 天前</span> · 沉默唤醒已送达（春季护肤实拍）</div>
+            <div><span class="mono">6 天前</span> · 经品牌名片入池，微信客服已承诺 VISIA 检测福利</div>`;
+          document.getElementById('chat-messages').innerHTML = `
+            <div class="chat-sys">林女士通过「朝阳旗舰店品牌名片」添加您为企微好友</div>
+            <div class="chat-row"><div class="chat-avatar">林</div><div class="chat-msg">你好，刚才在线客服说预约送皮肤检测。你们家超光子做一次要 1680，有点贵呀，会不会返黑？</div></div>`;
+          switchAiMode('reply');
+          if (sc === 'degrade') {
+            isDegraded = true;
+            document.getElementById('sb-lite-degrade').hidden = false;
+            document.getElementById('sb-ai-workspace').hidden = true;
+          } else {
+            document.getElementById('ai-quota-hint').textContent = '本月剩 4 次';
+          }
+        }
+      } else if (sc === 'group') {
+        groupBody.hidden = false;
+        switchGroupTab('leads');
+        document.getElementById('chat-target-name').textContent = '朝阳店春季美肤VIP福利群（186）';
+        document.getElementById('chat-target-badge').textContent = '外部客户群';
+        document.getElementById('chat-messages').innerHTML = `
+          <div class="chat-sys">已自动识别当前客户群并切换至群聊视角</div>
+          <div class="chat-row"><div class="chat-avatar">周</div><div class="chat-msg">群主你好，周末开车去朝阳店好停车吗？做完护理大概要多久？</div></div>`;
+      } else if (sc === 'err403' || sc === 'nonwecom') {
+        errBody.hidden = false;
+        document.getElementById('sb-error-icon').textContent = sc === 'err403' ? '403' : '企微';
+        document.getElementById('sb-error-title').textContent = sc === 'err403' ? '暂无法使用企微侧边栏' : '请在企业微信聊天侧边栏中打开';
+        document.getElementById('sb-error-desc').textContent = sc === 'err403'
+          ? '你的企微账号未在职或企业暂未开启全员使用权限，请联系门店管理员处理。'
+          : '本页面需在企业微信客户聊天或客户群右侧边栏内自动识别当前客户后使用。';
+      }
+    }
+
+    renderAssets();
+    setScenario('single');
+  </script>
+</body>
+</html>

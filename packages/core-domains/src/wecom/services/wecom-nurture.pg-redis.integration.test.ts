@@ -72,6 +72,7 @@ import { createWecomIdentityService } from './wecom-identity.service.js';
 import { createWecomWelcomeService } from './wecom-welcome.service.js';
 import { openWecomUnknownRecoveryCaseInTx } from './wecom-nurture-dispatch.helper.js';
 import { createWecomFeedbackService } from './wecom-feedback.service.js';
+import { createWecomGroupHealthService } from './wecom-group-health.service.js';
 import { createWecomMomentsService } from './wecom-moments.service.js';
 import { stageExternalReceiptOutbox } from './wecom-nurture-dispatch.helper.js';
 import { createWecomWakeupService } from './wecom-wakeup.service.js';
@@ -614,6 +615,7 @@ describe('WeCom 沉默唤醒、合规朋友圈与私域复盘反哺（真实 PG 
         leadId: silentLeadId,
         followWecomUserId: 'staff_01',
         nickname: '王小姐',
+        isFriend: true,
         isDeletedByCustomer: false,
       });
     });
@@ -1047,6 +1049,19 @@ describe('WeCom 沉默唤醒、合规朋友圈与私域复盘反哺（真实 PG 
       wakeupService: wakeupSvc,
       momentsService: momentsSvc,
       feedbackService: feedbackSvc,
+      groupHealthService: createWecomGroupHealthService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        gateway: mockGw.gateway,
+        connectionService: createWecomConnectionService({
+          db: dbHandle.db,
+          gateway: mockGw.gateway,
+          keyRing,
+          logger,
+          getTenantPlanCode: async () => 'PRO',
+        }),
+        logger,
+      }),
     });
 
     // 1) 零余额租户触发返回 skippedCredit: true
@@ -1649,6 +1664,13 @@ describe('WeCom 沉默唤醒、合规朋友圈与私域复盘反哺（真实 PG 
         logger,
       }),
       feedbackService: feedbackSvcB,
+      groupHealthService: createWecomGroupHealthService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        gateway: mockGw.gateway,
+        connectionService: connSvcA,
+        logger,
+      }),
     });
     await redisHandle.client.del(RedisKeys.wecomFeedbackRefreshCooldown(tenantB));
     const frozenRes = await frozenTrigger({

@@ -15,6 +15,7 @@ import {
   capabilityConnectorRepository,
   hitlApprovalRepository,
   viralRepository,
+  wecomGroupRepository,
   wecomNurtureRepository,
   withTenantTransaction,
   type HitlApprovalRow,
@@ -227,6 +228,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           if (overdueIds.length > 0) {
             await hitlApprovalRepository.markExpiredBatch(tx, ctx.tenantId, overdueIds, now);
             await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(tx, ctx.tenantId, overdueIds, now);
+            await wecomGroupRepository.cancelPendingBroadcastsByApprovalIdsInTx(tx, ctx.tenantId, overdueIds, now);
           }
           const [displayLookup, wbSessionMap] = await Promise.all([
             resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
@@ -699,6 +701,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
                 await hitlApprovalRepository.markExpired(tx, ctx.tenantId, approvalId);
                 await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(tx, ctx.tenantId, [approvalId], new Date());
+                await wecomGroupRepository.cancelPendingBroadcastsByApprovalIdsInTx(tx, ctx.tenantId, [approvalId], new Date());
               });
               throw AppError.of({ code: 'HITL_APPROVAL_EXPIRED', httpStatus: 409, message: '审批单已超过 24 小时有效期' });
             }
@@ -723,28 +726,46 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
 
           let editDiff: HitlEditDiff | null = null;
           let editDistanceBps: number | null = null;
+          let normalizedEditedArgs: Record<string, unknown> | null = null;
           const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
           if (input.decision === 'APPROVED_WITH_EDITS') {
             if (
               approval.toolName === 'sys_wecom_prepare_wakeup' ||
-              approval.toolName === 'sys_wecom_prepare_moments'
+              approval.toolName === 'sys_wecom_prepare_moments' ||
+              approval.toolName === 'sys_wecom_create_group_join_way'
             ) {
               throw AppError.of({
                 code: 'HITL_EDIT_NOT_SUPPORTED',
                 httpStatus: 422,
-                message: '企微群发与朋友圈草稿不支持在审批流直接改参，请点击「查看详情」在弹窗内微调后再批准。',
+                message:
+                  approval.toolName === 'sys_wecom_create_group_join_way'
+                    ? '企微客户群活码确认单不支持行内改参，请直接批准或拒绝。'
+                    : '企微群发与朋友圈草稿不支持在审批流直接改参，请点击「查看详情」在弹窗内微调后再批准。',
               });
             }
             let validatedEditedArgs: Record<string, unknown>;
             let textToCheck: string;
             let channel: ComplianceChannel = 'GENERAL';
+            let rawArgsForValidation: Record<string, unknown> = (input.editedArgs ?? {}) as Record<string, unknown>;
+            // R3-P1-6：客户群群发确认单仅允许改 contentText，按 originalArgs 补齐其余结构参数防破坏范围/素材契约
+            if (approval.toolName === 'sys_wecom_draft_group_broadcast') {
+              const orig = (approval.originalArgs ?? {}) as Record<string, unknown>;
+              const nextContent =
+                typeof rawArgsForValidation.contentText === 'string'
+                  ? rawArgsForValidation.contentText.trim()
+                  : '';
+              if (!nextContent) {
+                throw AppError.validation({ contentText: ['群发正文不能为空'] }, '改稿参数不符合工具契约');
+              }
+              rawArgsForValidation = { ...orig, contentText: nextContent };
+            }
             if (typeof cpRef?.connectorId === 'string') {
               // P0-1：动态连接器工具使用 checkpointRef.rawJsonSchema 校验，免查静态 toolGovernanceRegistry
               const rawSchema = (cpRef.rawJsonSchema as Record<string, unknown> | undefined) ?? {
                 type: 'object',
                 properties: {},
               };
-              const res = validateArgsAgainstJsonSchema(rawSchema, input.editedArgs);
+              const res = validateArgsAgainstJsonSchema(rawSchema, rawArgsForValidation);
               if (!res.ok) {
                 throw AppError.validation({ editedArgs: res.issues }, '改稿参数不符合连接器工具契约');
               }
@@ -752,7 +773,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               textToCheck = JSON.stringify(res.data);
             } else {
               const toolSpec = deps.toolGovernanceRegistry.requireSpec(approval.toolName);
-              const parsed = toolSpec.parameters.safeParse(input.editedArgs);
+              const parsed = toolSpec.parameters.safeParse(rawArgsForValidation);
               if (!parsed.success) {
                 const fieldErrors: Record<string, string[]> = {};
                 for (const issue of parsed.error.issues) {
@@ -784,6 +805,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               const cpChannel = cpRef?.complianceChannel as ComplianceChannel | undefined;
               channel = cpChannel ?? toolSpec.complianceChannel ?? 'GENERAL';
             }
+            normalizedEditedArgs = validatedEditedArgs;
             await lease.checkpoint('remote');
             const check = await deps.complianceGuard.checkFields(ctx, { channel, text: textToCheck });
             if (check.decision === 'BLOCK') {
@@ -837,7 +859,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               decidedByRole: ctx.role,
               decisionReason: input.reason ?? null,
               decisionIdempotencyKey: input.idempotencyKey,
-              editedArgs: input.decision === 'APPROVED_WITH_EDITS' ? (input.editedArgs ?? {}) : null,
+              editedArgs: input.decision === 'APPROVED_WITH_EDITS' ? (normalizedEditedArgs ?? input.editedArgs ?? {}) : null,
               editDiff,
               editDistanceBps,
             } as const;
@@ -868,6 +890,12 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             // P0-5A：工作台驳回时同事务将关联 928 草稿置 CANCELLED
             if (input.decision === 'REJECTED') {
               await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(
+                tx,
+                ctx.tenantId,
+                [approval.id as HitlApprovalId],
+                new Date(),
+              );
+              await wecomGroupRepository.cancelPendingBroadcastsByApprovalIdsInTx(
                 tx,
                 ctx.tenantId,
                 [approval.id as HitlApprovalId],
@@ -938,7 +966,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             }
             const effectiveArgs =
               input.decision === 'APPROVED_WITH_EDITS'
-                ? (input.editedArgs ?? {})
+                ? (normalizedEditedArgs ?? input.editedArgs ?? {})
                 : ((approval.originalArgs ?? {}) as Record<string, unknown>);
 
             // D7 / DR-05：跨会话 Handoff PENDING_GATE 复用 hitl_approvals 同事务推进

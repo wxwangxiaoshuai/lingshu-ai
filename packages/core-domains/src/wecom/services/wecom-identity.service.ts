@@ -35,6 +35,7 @@ export interface ResolveAndIngestWecomContactInput {
   readonly nickname?: string | null;
   readonly avatarUrl?: string | null;
   readonly followWecomUserId?: string | null;
+  readonly isFriend?: boolean;
   readonly sourceChannel?: string | null;
   readonly stateOrSceneCode?: string | null;
   readonly intentTag?: string | null;
@@ -64,6 +65,7 @@ export function createWecomIdentityService(deps: WecomIdentityServiceDeps) {
           nickname: input.nickname,
           avatarUrl: input.avatarUrl,
           followWecomUserId: input.followWecomUserId,
+          isFriend: input.isFriend,
         }),
       );
 
@@ -94,7 +96,7 @@ export function createWecomIdentityService(deps: WecomIdentityServiceDeps) {
         if (input.channelEntryId && !ingestRes.isIdempotentReplay && !ingestRes.isMerged) {
           await wecomChannelEntryRepository.incrementLeadCount(tx, ctx.tenantId, input.channelEntryId);
         }
-        if (identity.contactExternalUserId) {
+        if (identity.isFriend && identity.contactExternalUserId) {
           return wecomActionJobRepository.wakeBySubject(tx, ctx.tenantId, {
             connectionId: input.connectionId,
             subjectId: identity.id,

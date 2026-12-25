@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import { createAssetWorker,createAssetMaintenance,createAssetAttemptDispatchSweep } from '@lingshu/core-domains/assets';
 import { createRedisAgentCoordinator, createRedisDesktopHandsGateway } from '@lingshu/agent-runtime';
-import { createWecomModelNurtureAdapter } from '@lingshu/core-domains/wecom';
+import { createWecomModelNurtureAdapter, resolveAssetFilenameByMime } from '@lingshu/core-domains/wecom';
 import { createWecomWorkerHandlers } from './handlers/wecom.handlers.js';
 import {
   runDesktopOfflineQueueSweeper,
@@ -75,6 +75,8 @@ import {
   desktopRepository,
   modelInvocationLogRepository,
   subscriptionRepository,
+  wecomActionJobRepository,
+  wecomConnectionRepository,
   tenantRepository,
   userRepository,
   viralRepository,
@@ -146,6 +148,7 @@ import {
   ASYNC_WORKLOAD_JOB_NAMES,
   buildFreshDeliveryId,
   createLogger,
+  IdFactory,
   JOB_QUEUES,
   MAINTENANCE_JOB_DEFINITIONS,
   MAINTENANCE_JOB_NAMES,
@@ -538,7 +541,60 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     redis: redisGeneral.client,
     creditQueryPort,
   });
-  const leadSlaSweepService = createLeadSlaSweepService({ db: dbPool.db });
+  const leadSlaSweepService = createLeadSlaSweepService({
+    db: dbPool.db,
+    onFollowUpDueInTx: async (tx, tenantId, leads, now) => {
+      const conn = await wecomConnectionRepository.findActiveByTenant(tx, tenantId);
+      if (!conn || !conn.agentId) return [];
+      const members = await wecomConnectionRepository.listMembers(tx, tenantId, conn.id);
+      const memberByUserId = new Map<string, string>(
+        members
+          .filter((m) => m.isActive && m.boundUserId)
+          .map((m) => [m.boundUserId as string, m.wecomUserId]),
+      );
+      const inserted: Array<{ readonly leadId: import('@lingshu/shared').LeadId; readonly actionJobId: string }> = [];
+      for (const lead of leads) {
+        const wecomUserId = lead.assigneeUserId ? memberByUserId.get(lead.assigneeUserId) : undefined;
+        if (!wecomUserId) continue;
+        const { row: job } = await wecomActionJobRepository.createOrGet(tx, tenantId, {
+          connectionId: conn.id,
+          storeId: (lead.storeId ?? null) as import('@lingshu/shared').StoreId | null,
+          subjectId: lead.id,
+          kind: 'FOLLOWUP_REMINDER',
+          status: 'READY',
+          idempotencyKey: `followup_reminder:${lead.id}:${now.toISOString().slice(0, 10)}`,
+          snapshotCipher: JSON.stringify({
+            leadId: lead.id,
+            leadName: lead.customerName ?? '意向客户',
+            wecomUserId,
+            nextFollowUpAt: lead.nextFollowUpAt?.toISOString() ?? null,
+          }),
+          nextRunAt: now,
+        });
+        if (job) {
+          inserted.push({ leadId: lead.id as import('@lingshu/shared').LeadId, actionJobId: job.id });
+        }
+      }
+      return inserted;
+    },
+    onFollowUpDueAfterCommit: async (tenantId, items) => {
+      for (const item of items) {
+        await queueRegistry.enqueue(
+          JOB_QUEUES.ASYNC_WORKLOAD,
+          ASYNC_WORKLOAD_JOB_NAMES.WECOM_FOLLOWUP_REMINDER_PUSH,
+          {
+            tenantId,
+            traceId: IdFactory.trace(),
+            idempotencyKey: `wecom:followup_reminder:${item.actionJobId}`,
+            deliveryId: buildFreshDeliveryId(),
+            triggerSource: 'schedule',
+            payload: { actionJobId: item.actionJobId },
+          },
+          { attempts: 3, backoffDelayMs: 3_000 },
+        );
+      }
+    },
+  });
   const leadSlaSweepHandler = createLeadSlaSweepHandler({
     leadSlaSweepService,
     lock,
@@ -1431,17 +1487,17 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       async resolveAssetsForWecomDispatch(ctx, tenantId, storeId, assetIds) {
         return viralAssetDist.resolveAssetsForWecomDispatch(ctx, tenantId, storeId, assetIds);
       },
-      async downloadAssetBuffer(storageKey, providerCode) {
+      async downloadAssetBuffer(storageKey, providerCode, mimeType) {
         const sep = storageKey.indexOf('::');
         if (sep > 0) {
           const tid = storageKey.slice(0, sep) as import('@lingshu/shared').TenantId;
           const fileId = storageKey.slice(sep + 2) as import('@lingshu/shared').FileId;
           const res = await fileQueryPort.getObjectBuffer(tid, fileId);
-          return { buffer: res.buffer, filename: `${fileId}.jpg` };
+          return { buffer: res.buffer, filename: resolveAssetFilenameByMime(fileId, mimeType) };
         }
         const storage = providerCode ? storageRegistry.get(providerCode) : storageRegistry.getDefault();
         const buffer = await storage.getObjectBuffer(storageKey);
-        return { buffer, filename: 'store-photo.jpg' };
+        return { buffer, filename: resolveAssetFilenameByMime(storageKey, mimeType) };
       },
     },
     modelPort: {

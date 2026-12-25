@@ -1,6 +1,7 @@
-import { AppError, type StoreId, type TenantContext, type WecomFeedbackKind, type WecomFeedbackTarget } from '@lingshu/shared';
+import { AppError, type ProactiveBriefProps, type ProactiveBroadcastKind, type StoreId, type TenantContext, type WecomFeedbackKind, type WecomFeedbackTarget } from '@lingshu/shared';
 import type { WecomModelNurturePort } from '../nurture-ports.js';
 import type { createWecomFeedbackService } from '../services/wecom-feedback.service.js';
+import type { createWecomGroupHealthService } from '../services/wecom-group-health.service.js';
 import type { createWecomMomentsService } from '../services/wecom-moments.service.js';
 import type { createWecomWakeupService } from '../services/wecom-wakeup.service.js';
 
@@ -239,56 +240,246 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         },
       };
     },
+
+    async generateSidebarReply(ctx, input) {
+      const kbDesc = input.kbSnippets.length > 0 ? input.kbSnippets.slice(0, 3).join('\n---\n') : '无补充知识片段';
+      const res = await client.chat.invoke(ctx, {
+        target: { mode: 'profile', profileKey: 'chat.default' },
+        idempotencyKey: `${input.billingContext.parentBizKey}:sidebar_reply`,
+        maxOutputTokens: 600,
+        billingContext: input.billingContext,
+        messages: [
+          {
+            role: 'system',
+            content:
+              input.mode === 'GROUP'
+                ? '你是门店企微客户群公开答疑助手。请生成 2 条不同风格的公开群回复（简短专业、热忱引导），严禁广告法违禁词。仅输出 JSON：{"candidates":[{"styleLabel":string,"text":string}]}。'
+                : '你是门店企微 1v1 销冠副驾驶。请结合客户前情与门店知识生成 2 条不同风格的回复（专业解答、亲和推进），严禁广告法违禁词。仅输出 JSON：{"candidates":[{"styleLabel":string,"text":string}]}。',
+          },
+          {
+            role: 'user',
+            content: `客户背景：${input.customerContext}\n场景提示：${input.capsuleHint ?? '自由回复'}\n客户问题：${input.customerMessage}\n门店知识：\n${kbDesc}`,
+          },
+        ],
+      });
+      const parsed = parseJsonObject<{ candidates?: Array<{ styleLabel?: string; text?: string }> }>(res.text);
+      const list = (parsed?.candidates ?? [])
+        .filter((c): c is { styleLabel: string; text: string } => typeof c.text === 'string' && c.text.trim().length > 0)
+        .slice(0, 3)
+        .map((c, idx) => ({
+          styleLabel: c.styleLabel?.trim() || (idx === 0 ? '专业版' : '亲和版'),
+          text: c.text.trim().slice(0, 500),
+        }));
+      return {
+        candidates:
+          list.length > 0
+            ? list
+            : [{ styleLabel: '推荐回复', text: '您好，关于您关注的问题，我们支持先到店免费体验实拍评估，方便的话我为您预留一个合适时段。' }],
+        usage: {
+          invocationId: res.meta.invocationId ?? 'wecom_sidebar_reply',
+          modelKey: res.meta.modelKey ?? 'chat.default',
+          capabilityFamily: 'LLM',
+          points: res.meta.chargedPoints ?? 1,
+          costCnyMicros: res.meta.costCnyMicros ?? 0,
+        },
+      };
+    },
+
+    async polishSidebarDraft(ctx, input) {
+      const res = await client.chat.invoke(ctx, {
+        target: { mode: 'profile', profileKey: 'chat.default' },
+        idempotencyKey: `${input.billingContext.parentBizKey}:sidebar_polish`,
+        maxOutputTokens: 500,
+        billingContext: input.billingContext,
+        messages: [
+          {
+            role: 'system',
+            content:
+              '你是企业微信销售话术合规润色专家。请将用户草稿改写为 2 条合规、真诚、高转化的回复，彻底去除绝对化极限词。仅输出 JSON：{"candidates":[{"styleLabel":string,"text":string}]}。',
+          },
+          {
+            role: 'user',
+            content: `客户背景：${input.customerContext}\n待润色草稿：${input.draftText}`,
+          },
+        ],
+      });
+      const parsed = parseJsonObject<{ candidates?: Array<{ styleLabel?: string; text?: string }> }>(res.text);
+      const list = (parsed?.candidates ?? [])
+        .filter((c): c is { styleLabel: string; text: string } => typeof c.text === 'string' && c.text.trim().length > 0)
+        .slice(0, 2)
+        .map((c, idx) => ({
+          styleLabel: c.styleLabel?.trim() || (idx === 0 ? '合规润色版' : '简洁直给版'),
+          text: c.text.trim().slice(0, 500),
+        }));
+      return {
+        candidates: list.length > 0 ? list : [{ styleLabel: '合规润色版', text: input.draftText.slice(0, 500) }],
+        usage: {
+          invocationId: res.meta.invocationId ?? 'wecom_sidebar_polish',
+          modelKey: res.meta.modelKey ?? 'chat.default',
+          capabilityFamily: 'LLM',
+          points: res.meta.chargedPoints ?? 1,
+          costCnyMicros: res.meta.costCnyMicros ?? 0,
+        },
+      };
+    },
+
+    async extractSidebarNote(ctx, input) {
+      const tagsDesc = input.candidateTags.map((t) => `${t.tagId}:${t.tagName}`).join(', ');
+      const res = await client.chat.invoke(ctx, {
+        target: { mode: 'profile', profileKey: 'chat.default' },
+        idempotencyKey: `${input.billingContext.parentBizKey}:sidebar_note`,
+        maxOutputTokens: 400,
+        billingContext: input.billingContext,
+        messages: [
+          {
+            role: 'system',
+            content:
+              '你是销售跟进记录结构化助手。从一段口语跟进中提炼简洁摘要、意向等级(A/B/C)、建议多少小时后回访及匹配的标签ID。仅输出 JSON：{"cleanedSummary":string,"suggestedIntentLevel":"A"|"B"|"C","suggestedFollowUpHours":number|null,"suggestedTagIds":string[]}。',
+          },
+          {
+            role: 'user',
+            content: `可用标签：${tagsDesc || '无'}\n销售口述：${input.rawText}`,
+          },
+        ],
+      });
+      const parsed = parseJsonObject<{
+        cleanedSummary?: string;
+        suggestedIntentLevel?: 'A' | 'B' | 'C';
+        suggestedFollowUpHours?: number | null;
+        suggestedTagIds?: string[];
+      }>(res.text);
+      const validIds = new Set(input.candidateTags.map((t) => t.tagId));
+      return {
+        cleanedSummary: parsed?.cleanedSummary?.trim() || input.rawText.slice(0, 200),
+        suggestedIntentLevel:
+          parsed?.suggestedIntentLevel === 'A' || parsed?.suggestedIntentLevel === 'B' || parsed?.suggestedIntentLevel === 'C'
+            ? parsed.suggestedIntentLevel
+            : undefined,
+        suggestedFollowUpHours:
+          typeof parsed?.suggestedFollowUpHours === 'number' && parsed.suggestedFollowUpHours > 0
+            ? Math.min(720, Math.round(parsed.suggestedFollowUpHours))
+            : null,
+        suggestedTagIds: Array.isArray(parsed?.suggestedTagIds)
+          ? parsed.suggestedTagIds.filter((id) => typeof id === 'string' && validIds.has(id))
+          : [],
+        usage: {
+          invocationId: res.meta.invocationId ?? 'wecom_sidebar_note',
+          modelKey: res.meta.modelKey ?? 'chat.default',
+          capabilityFamily: 'LLM',
+          points: res.meta.chargedPoints ?? 1,
+          costCnyMicros: res.meta.costCnyMicros ?? 0,
+        },
+      };
+    },
+
+    async draftGroupWelcomeAndBroadcast(ctx, input) {
+      const res = await client.chat.invoke(ctx, {
+        target: { mode: 'profile', profileKey: 'chat.default' },
+        idempotencyKey: `${input.billingContext.parentBizKey}:group_${input.kind.toLowerCase()}`,
+        maxOutputTokens: 500,
+        billingContext: input.billingContext,
+        messages: [
+          {
+            role: 'system',
+            content:
+              input.kind === 'WELCOME'
+                ? '你是企微客户群入群欢迎语文案助手。请生成热情简洁、符合广告法的入群欢迎语（60-180字）。仅输出 JSON：{"title":string,"contentText":string}。'
+                : '你是企微客户群精准合规群发助手。请生成有价值、克制不刷屏、符合广告法的群公告/活动文案（80-240字）。仅输出 JSON：{"title":string,"contentText":string}。',
+          },
+          {
+            role: 'user',
+            content: `门店：${input.storeName}\n主题要求：${input.topicHint || '门店日常福利与服务答疑'}`,
+          },
+        ],
+      });
+      const parsed = parseJsonObject<{ title?: string; contentText?: string }>(res.text);
+      return {
+        title: parsed?.title?.trim().slice(0, 60) || (input.kind === 'WELCOME' ? '新客入群欢迎语' : '客户群精选通知'),
+        contentText:
+          parsed?.contentText?.trim().slice(0, 1000) ||
+          `欢迎大家加入${input.storeName}专属服务群！有任何预约、体验或产品咨询，欢迎随时在群里 @顾问 或私信了解。`,
+        usage: {
+          invocationId: res.meta.invocationId ?? `wecom_group_${input.kind.toLowerCase()}_draft`,
+          modelKey: res.meta.modelKey ?? 'chat.default',
+          capabilityFamily: 'LLM',
+          points: res.meta.chargedPoints ?? 1,
+          costCnyMicros: res.meta.costCnyMicros ?? 0,
+        },
+      };
+    },
   };
 }
 
-/** 946 企微养熟与复盘 3 类定时巡检统一触发适配器（P0-05，供 api / job-worker / agent-worker 三端复用） */
+/** 946 企微养熟、复盘与社群健康 4 类定时巡检统一触发适配器（R3-P1-5：groupHealthService 必填，TS 兜底三端无遗漏） */
 export function createWecomNurtureRoutineTrigger(deps: {
   readonly wakeupService: ReturnType<typeof createWecomWakeupService>;
   readonly momentsService: ReturnType<typeof createWecomMomentsService>;
   readonly feedbackService: ReturnType<typeof createWecomFeedbackService>;
+  readonly groupHealthService: ReturnType<typeof createWecomGroupHealthService>;
 }) {
   return async (input: {
     readonly ctx: TenantContext;
     readonly routine: { readonly id: string; readonly routineType: string; readonly storeId: StoreId | null };
     readonly windowKey: string;
-  }): Promise<{ readonly skippedCredit?: boolean; readonly summaryText: string; readonly bullets?: readonly string[] }> => {
+  }): Promise<{
+    readonly skippedCredit?: boolean;
+    readonly summaryText: string;
+    readonly bullets?: readonly string[];
+    readonly broadcasts?: ReadonlyArray<{
+      readonly broadcastKind: ProactiveBroadcastKind;
+      readonly title: string;
+      readonly cardPayload: ProactiveBriefProps;
+    }>;
+  }> => {
     const idem = `routine:${input.routine.id}:${input.windowKey}`;
     try {
-      if (input.routine.routineType === 'WECOM_WAKEUP_SCAN') {
-        const scan = await deps.wakeupService.scanSilentOpportunities(input.ctx, { storeId: input.routine.storeId ?? undefined });
-        if (scan.eligible.length === 0) {
-          return { summaryText: '本次沉默唤醒巡检未发现新的可触达沉默客户，已跳过起草。' };
+      switch (input.routine.routineType) {
+        case 'WECOM_WAKEUP_SCAN': {
+          const scan = await deps.wakeupService.scanSilentOpportunities(input.ctx, { storeId: input.routine.storeId ?? undefined });
+          if (scan.eligible.length === 0) {
+            return { summaryText: '本次沉默唤醒巡检未发现新的可触达沉默客户，已跳过起草。' };
+          }
+          const camp = await deps.wakeupService.draftCampaign(input.ctx, {
+            storeId: input.routine.storeId ?? undefined,
+            triggerSource: 'ROUTINE',
+            idempotencyKey: idem,
+          });
+          return {
+            summaryText: `已生成沉默唤醒方案「${camp.title}」（可触达 ${camp.eligibleCount} 人），请前往私域中心或工作台审批下发。`,
+            bullets: [`可触达客户：${camp.eligibleCount} 人`, `话术分组：${camp.groupsJson.length} 组`],
+          };
         }
-        const camp = await deps.wakeupService.draftCampaign(input.ctx, {
-          storeId: input.routine.storeId ?? undefined,
-          triggerSource: 'ROUTINE',
-          idempotencyKey: idem,
-        });
-        return {
-          summaryText: `已生成沉默唤醒方案「${camp.title}」（可触达 ${camp.eligibleCount} 人），请前往私域中心或工作台审批下发。`,
-          bullets: [`可触达客户：${camp.eligibleCount} 人`, `话术分组：${camp.groupsJson.length} 组`],
-        };
+        case 'WECOM_MOMENTS_SCHEDULE': {
+          const tasks = await deps.momentsService.draftMoments(input.ctx, {
+            storeId: input.routine.storeId ?? undefined,
+            mode: 'WEEKLY',
+            triggerSource: 'ROUTINE',
+            idempotencyKey: idem,
+          });
+          return {
+            summaryText: `已自动排期 ${tasks.length} 条合规朋友圈待审批草稿，请确认后一键派发员工发表。`,
+            bullets: tasks.map((t) => `${t.scheduledDate}：${t.contentText.slice(0, 36)}`),
+          };
+        }
+        case 'WECOM_FEEDBACK_CLUSTER': {
+          const insights = await deps.feedbackService.refreshInsights(input.ctx, {
+            idempotencyKey: idem,
+          });
+          return {
+            summaryText: `本周私域复盘已更新 ${insights.length} 条高频盲区与流失抗拒点洞察。`,
+            bullets: insights.slice(0, 3).map((it) => `${it.title}（提及 ${it.hitCount} 次）`),
+          };
+        }
+        case 'WECOM_GROUP_HEALTH_PATROL': {
+          return deps.groupHealthService.runDailyPatrol(input.ctx, {
+            storeId: input.routine.storeId,
+            windowKey: input.windowKey,
+            idempotencyKey: idem,
+          });
+        }
+        default:
+          throw AppError.validation({ routineType: [`不支持的企微巡检类型: ${input.routine.routineType}`] });
       }
-      if (input.routine.routineType === 'WECOM_MOMENTS_SCHEDULE') {
-        const tasks = await deps.momentsService.draftMoments(input.ctx, {
-          storeId: input.routine.storeId ?? undefined,
-          mode: 'WEEKLY',
-          triggerSource: 'ROUTINE',
-          idempotencyKey: idem,
-        });
-        return {
-          summaryText: `已自动排期 ${tasks.length} 条合规朋友圈待审批草稿，请确认后一键派发员工发表。`,
-          bullets: tasks.map((t) => `${t.scheduledDate}：${t.contentText.slice(0, 36)}`),
-        };
-      }
-      const insights = await deps.feedbackService.refreshInsights(input.ctx, {
-        idempotencyKey: idem,
-      });
-      return {
-        summaryText: `本周私域复盘已更新 ${insights.length} 条高频盲区与流失抗拒点洞察。`,
-        bullets: insights.slice(0, 3).map((it) => `${it.title}（提及 ${it.hitCount} 次）`),
-      };
     } catch (err) {
       if (err instanceof AppError && (err.httpStatus === 402 || err.code === 'CREDIT_ACCOUNT_FROZEN')) {
         return { skippedCredit: true, summaryText: err.message };

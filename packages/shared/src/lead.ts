@@ -136,11 +136,12 @@ export const LEAD_ACTIVITY_TYPES = [
   'REPEAT_INQUIRY_WON',
   'WECOM_WAKEUP_SENT',
   'WECOM_WAKEUP_REPLIED',
+  'SIDEBAR_ACTION_UNDONE',
 ] as const;
 export const LeadActivityTypeSchema = z.enum(LEAD_ACTIVITY_TYPES);
 export type LeadActivityType = z.infer<typeof LeadActivityTypeSchema>;
 
-export const LEAD_ACTIVITY_ACTOR_TYPES = ['USER', 'AGENT', 'SYSTEM'] as const;
+export const LEAD_ACTIVITY_ACTOR_TYPES = ['USER', 'AGENT', 'SYSTEM', 'WECOM_MEMBER'] as const;
 export const LeadActivityActorTypeSchema = z.enum(LEAD_ACTIVITY_ACTOR_TYPES);
 export type LeadActivityActorType = z.infer<typeof LeadActivityActorTypeSchema>;
 
@@ -157,6 +158,7 @@ export const BUILTIN_LEAD_SOURCE_CHANNELS: Readonly<Record<string, string>> = {
   GEO_CONTENT: 'AI 推荐内容',
   VIRAL_CONTENT: '爆款内容获客',
   WECOM_PRIVATE: '企微私域',
+  WECOM_DIRECT: '企微好友直聊',
   SOCIAL_COMMENT: '社媒评论截流',
   DIRECT_MANUAL: '手动录入',
   CSV_IMPORT: '表格导入',

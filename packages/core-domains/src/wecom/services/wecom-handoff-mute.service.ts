@@ -99,7 +99,7 @@ export function createWecomHandoffMuteService(deps: WecomHandoffMuteServiceDeps)
         // 同事务登记 HANDOFF 触发标签任务（v1.4 §2.3.7：不等客服回复或官方重试）
         let readyTagJobId: import('@lingshu/shared').WecomActionJobId | null = null;
         if (identity) {
-          const hasFriend = Boolean(identity.contactExternalUserId);
+          const hasFriend = Boolean(identity.isFriend && identity.contactExternalUserId);
           const tagJob = await wecomActionJobRepository.createOrGet(tx, ctx.tenantId, {
             connectionId: session.connectionId,
             storeId: session.storeId,

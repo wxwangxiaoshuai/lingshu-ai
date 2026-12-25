@@ -100,6 +100,29 @@ export const wecomIdentityRepository = {
     return row ?? null;
   },
 
+  /** 批量按企微外部联系人 ID 查询身份映射（消除客户群高意向名单 N+1 查询） */
+  async findByContactExternalUserIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    contactExternalUserIds: readonly string[],
+  ): Promise<WecomContactIdentityRow[]> {
+    if (contactExternalUserIds.length === 0) return [];
+    const unique = [...new Set(contactExternalUserIds.filter(Boolean))];
+    if (unique.length === 0) return [];
+    return tx
+      .select()
+      .from(wecomContactIdentities)
+      .where(
+        tenantWhere(
+          wecomContactIdentities,
+          tenantId,
+          eq(wecomContactIdentities.connectionId, connectionId),
+          inArray(wecomContactIdentities.contactExternalUserId, unique),
+        ),
+      );
+  },
+
   async findByIds(
     tx: TenantTx,
     tenantId: TenantId,
@@ -129,6 +152,7 @@ export const wecomIdentityRepository = {
       readonly nickname?: string | null;
       readonly avatarUrl?: string | null;
       readonly followWecomUserId?: string | null;
+      readonly isFriend?: boolean;
     },
   ): Promise<WecomContactIdentityRow> {
     const queryMatchingLocked = async (): Promise<WecomContactIdentityRow[]> => {
@@ -164,6 +188,10 @@ export const wecomIdentityRepository = {
       let mergedNickname = input.nickname?.trim() || primary.nickname;
       let mergedAvatar = input.avatarUrl ?? primary.avatarUrl;
       let mergedFollowUser = input.followWecomUserId ?? primary.followWecomUserId;
+      const followSet = new Set<string>(primary.followWecomUserIdsJson ?? []);
+      if (primary.followWecomUserId) followSet.add(primary.followWecomUserId);
+      if (input.followWecomUserId) followSet.add(input.followWecomUserId);
+      let mergedIsFriend = primary.isFriend || input.isFriend === true;
       let mergedLeadId = primary.leadId;
       let mergedPendingTagSync = primary.pendingTagSync;
 
@@ -190,6 +218,9 @@ export const wecomIdentityRepository = {
           }
           mergedAvatar = mergedAvatar ?? dup.avatarUrl;
           mergedFollowUser = mergedFollowUser ?? dup.followWecomUserId;
+          for (const f of dup.followWecomUserIdsJson ?? []) followSet.add(f);
+          if (dup.followWecomUserId) followSet.add(dup.followWecomUserId);
+          mergedIsFriend = mergedIsFriend || dup.isFriend;
           mergedLeadId = mergedLeadId ?? dup.leadId;
           mergedPendingTagSync = mergedPendingTagSync || dup.pendingTagSync;
 
@@ -240,6 +271,8 @@ export const wecomIdentityRepository = {
           nickname: mergedNickname || '微信客户',
           avatarUrl: mergedAvatar,
           followWecomUserId: mergedFollowUser,
+          followWecomUserIdsJson: [...followSet],
+          isFriend: mergedIsFriend,
           leadId: mergedLeadId,
           pendingTagSync: mergedPendingTagSync,
           updatedAt: new Date(),
@@ -268,6 +301,8 @@ export const wecomIdentityRepository = {
             nickname: input.nickname?.trim() || '微信客户',
             avatarUrl: input.avatarUrl ?? null,
             followWecomUserId: input.followWecomUserId ?? null,
+            followWecomUserIdsJson: input.followWecomUserId ? [input.followWecomUserId] : [],
+            isFriend: input.isFriend === true,
           })
           .returning();
         return created!;
@@ -331,5 +366,55 @@ export const wecomIdentityRepository = {
       .from(wecomContactIdentities)
       .where(tenantWhere(wecomContactIdentities, tenantId, eq(wecomContactIdentities.leadId, leadId)));
     return row?.count ?? 0;
+  },
+
+  /** 删好友回调：从多跟进人集合移出对应员工；数组清空时置 isFriend=false */
+  async removeFollowWecomUserId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    contactExternalUserId: string,
+    wecomUserId: string,
+    markDeletedByCustomer: boolean,
+  ): Promise<void> {
+    const [row] = await tx
+      .select()
+      .from(wecomContactIdentities)
+      .where(
+        tenantWhere(
+          wecomContactIdentities,
+          tenantId,
+          eq(wecomContactIdentities.connectionId, connectionId),
+          eq(wecomContactIdentities.contactExternalUserId, contactExternalUserId),
+        ),
+      )
+      .for('update')
+      .limit(1);
+    if (!row) return;
+    const nextFollows = (row.followWecomUserIdsJson ?? []).filter((id) => id !== wecomUserId);
+    const nextPrimary = row.followWecomUserId === wecomUserId ? (nextFollows[0] ?? null) : row.followWecomUserId;
+    const nextIsFriend = nextFollows.length > 0;
+    await tx
+      .update(wecomContactIdentities)
+      .set({
+        followWecomUserId: nextPrimary,
+        followWecomUserIdsJson: nextFollows,
+        isFriend: nextIsFriend,
+        ...(markDeletedByCustomer && !nextIsFriend ? { isDeletedByCustomer: true } : {}),
+        updatedAt: new Date(),
+      })
+      .where(tenantWhere(wecomContactIdentities, tenantId, eq(wecomContactIdentities.id, row.id)));
+  },
+
+  async updateCorpTagIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    identityId: WecomContactIdentityId,
+    corpTagIds: readonly string[],
+  ): Promise<void> {
+    await tx
+      .update(wecomContactIdentities)
+      .set({ corpTagIdsJson: [...new Set(corpTagIds)], updatedAt: new Date() })
+      .where(tenantWhere(wecomContactIdentities, tenantId, eq(wecomContactIdentities.id, identityId)));
   },
 };

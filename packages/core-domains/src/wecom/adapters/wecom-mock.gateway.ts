@@ -369,6 +369,107 @@ export function createWecomMockGateway(): WecomMockGatewayHandle {
         })),
       };
     },
+
+    async getOAuthUserInfo(_t, _c, _creds, code) {
+      // mock 模式下 code 形如 "mock_code:<wecomUserId>" 直接解析，否则默认 emp_zhang
+      const wecomUserId = code.startsWith('mock_code:') ? code.slice('mock_code:'.length) : 'emp_zhang';
+      return { wecomUserId };
+    },
+
+    async getJsApiTickets() {
+      return { corpTicket: 'mock_corp_jsapi_ticket', agentTicket: 'mock_agent_jsapi_ticket' };
+    },
+
+    async listDepartments() {
+      return [
+        { id: 1, name: '总部', parentId: 0 },
+        { id: 2, name: '朝阳门店', parentId: 1 },
+        { id: 3, name: '海淀门店', parentId: 1 },
+      ];
+    },
+
+    async sendAppTemplateCard(_t, _c, _creds, input) {
+      sentAppMessages.push({
+        toWecomUserId: input.toWecomUserId,
+        content: `[卡片] ${input.mainTitle}${input.subTitle ? ` · ${input.subTitle}` : ''} -> ${input.cardActionUrl}`,
+      });
+    },
+
+    async createGroupJoinWay(_t, _c, _creds, input) {
+      const id = seq++;
+      return {
+        configId: `mock_gcfg_${id}`,
+        qrCodeUrl: `https://work.weixin.qq.com/mock-group-qr/${encodeURIComponent(input.state ?? String(id))}.png`,
+      };
+    },
+
+    async updateGroupJoinWay() {
+      return;
+    },
+
+    async listGroupChats() {
+      return {
+        items: [
+          { chatId: 'wr_mock_group_1', status: 0 },
+          { chatId: 'wr_mock_group_2', status: 0 },
+        ],
+      };
+    },
+
+    async getGroupChatDetail(_t, _c, _creds, chatId) {
+      return {
+        chatId,
+        name: `企微客户群_${chatId.slice(-4)}`,
+        owner: 'emp_zhang',
+        status: 0,
+        members: [
+          { userId: 'emp_zhang', type: 1, name: '张顾问', joinTime: Math.floor(Date.now() / 1000) - 86400 },
+          {
+            userId: `wm_ext_${chatId.slice(-4)}`,
+            type: 2,
+            unionid: `uni_${chatId.slice(-4)}`,
+            name: '意向客户小王',
+            joinTime: Math.floor(Date.now() / 1000) - 3600,
+            joinScene: 3,
+          },
+        ],
+      };
+    },
+
+    async upsertGroupWelcomeTemplate(_t, _c, _creds, input) {
+      return { templateId: input.templateId || `mock_gw_tpl_${seq++}` };
+    },
+
+    async addGroupMsgTemplate(_t, _c, _creds, input) {
+      if (faults.failAllAddMsgTemplate || faults.failAddMsgTemplateForUser === input.sender) {
+        throw AppError.of({ code: 'WECOM_GATEWAY_FAILED', httpStatus: 502, message: 'mock group add_msg_template 失败' });
+      }
+      const msgId = `mock_grpmsg_${seq++}`;
+      sentGroupMsgs.push({
+        msgId,
+        senderWecomUserId: input.sender,
+        externalUserIds: [...input.chatIdList],
+        text: input.text,
+        attachmentCount: input.imageMediaIds?.length ?? 0,
+      });
+      return { msgId, failList: [] };
+    },
+
+    async getGroupChatStatistic(_t, _c, _creds, input) {
+      const d = new Date(input.dayBeginTime * 1000);
+      const statDateKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      return input.ownerUserIds.map((uid) => ({
+        ownerWecomUserId: uid,
+        statDateKey,
+        chatTotal: 2,
+        chatHasMsg: 1,
+        newChatCnt: 0,
+        newMemberCnt: 3,
+        memberTotal: 45,
+        memberHasMsg: 8,
+        msgTotal: 24,
+      }));
+    },
   };
 
   return {

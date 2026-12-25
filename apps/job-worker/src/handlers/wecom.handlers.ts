@@ -1,11 +1,15 @@
 import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
+  proactiveBroadcastRepository,
   proactiveRoutineRepository,
   subscriptionRepository,
+  userRepository,
   wecomActionJobRepository,
   wecomConnectionRepository,
+  wecomGroupRepository,
   wecomNurtureRepository,
   wecomNurtureSyncRepository,
+  wecomSidebarRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type LingShuDb,
@@ -35,12 +39,16 @@ import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   createLeadEnrichmentService,
   createLeadNurtureQueryPort,
+  createLeadSidebarPort,
   type LeadIngestPort,
 } from '@lingshu/core-domains/lead';
 import {
   createWecomConnectionService,
   createWecomContactSyncService,
   createWecomFeedbackService,
+  createWecomGroupBroadcastService,
+  createWecomGroupHealthService,
+  createWecomGroupService,
   createWecomHandoffMuteService,
   createWecomIdentityService,
   createWecomKfSyncService,
@@ -53,6 +61,7 @@ import {
   createWecomWakeupService,
   createWecomWelcomeMemoryService,
   createWecomWelcomeService,
+  evictSidebarSessionsForMember,
   type WecomAssetSearchPort,
   type WecomComplianceGuardPort,
   type WecomKbSearchPort,
@@ -202,10 +211,59 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
     leadNurtureQuery,
     logger: deps.logger,
   });
+  const leadSidebarPort = createLeadSidebarPort({ db: deps.db });
+  const fallbackAssetPort: WecomAssetSearchPort = deps.assetSearchPort ?? {
+    async searchStorePhotos() {
+      return [];
+    },
+    async resolveAssetsForWecomDispatch() {
+      return [];
+    },
+    async downloadAssetBuffer() {
+      return { buffer: Buffer.alloc(0), filename: 'asset.jpg' };
+    },
+  };
+  const groupService = createWecomGroupService({
+    db: deps.db,
+    redis: deps.redis,
+    lock: deps.lock,
+    gateway,
+    connectionService,
+    identityService,
+    leadSidebarPort,
+    creditQuery: deps.creditQueryPort,
+    meteringService: deps.meteringService as MeteringService,
+    modelPort: deps.modelPort,
+    complianceGuard: deps.complianceGuard,
+    assetSearchPort: fallbackAssetPort,
+    jobQueue: deps.jobQueue,
+    logger: deps.logger,
+  });
+  const groupBroadcastService = createWecomGroupBroadcastService({
+    db: deps.db,
+    redis: deps.redis,
+    lock: deps.lock,
+    gateway,
+    connectionService,
+    creditQuery: deps.creditQueryPort,
+    meteringService: deps.meteringService as MeteringService,
+    modelPort: deps.modelPort,
+    complianceGuard: deps.complianceGuard,
+    assetSearchPort: fallbackAssetPort,
+    logger: deps.logger,
+  });
+  const groupHealthService = createWecomGroupHealthService({
+    db: deps.db,
+    redis: deps.redis,
+    gateway,
+    connectionService,
+    logger: deps.logger,
+  });
   const nurtureRoutineTrigger = createWecomNurtureRoutineTrigger({
     wakeupService,
     momentsService,
     feedbackService,
+    groupHealthService,
   });
   const handoffMuteService = createWecomHandoffMuteService({
     db: deps.db,
@@ -340,6 +398,172 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
       },
     ],
     [
+      ASYNC_WORKLOAD_JOB_NAMES.WECOM_GROUP_CHAT_SYNC,
+      async (env) => {
+        const p = env.payload as { chatId: string; round?: number };
+        return groupService.executeGroupChatSync(buildTenantCtx(env), { chatId: p.chatId, round: p.round });
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.WECOM_FOLLOWUP_REMINDER_PUSH,
+      async (env) => {
+        const ctx = buildTenantCtx(env);
+        const p = env.payload as { actionJobId: WecomActionJobId };
+        const now = new Date();
+        const leaseToken = IdFactory.trace();
+        const claimed = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          wecomActionJobRepository.claimLeaseAtomically(tx, ctx.tenantId, {
+            jobId: p.actionJobId,
+            allowedStatuses: ['PENDING', 'READY'],
+            nextStatus: 'SENDING',
+            leaseToken,
+            leaseMs: 60_000,
+            now,
+          }),
+        );
+        if (!claimed) return { skipped: true };
+
+        let payloadJson: { leadId?: string; leadName?: string; wecomUserId?: string; nextFollowUpAt?: string } = {};
+        if (claimed.snapshotCipher) {
+          try {
+            payloadJson = JSON.parse(claimed.snapshotCipher) as typeof payloadJson;
+          } catch {
+            payloadJson = {};
+          }
+        }
+        const connCtx = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          connectionService.getActiveConnectionWithCreds(tx, ctx.tenantId),
+        );
+        const fallbackSidebarBase = (process.env.WECOM_PUBLIC_MEDIA_BASE_URL ?? 'http://localhost:5173').replace(/\/$/, '');
+        const sidebarBase = connCtx?.connection.sidebarDomain
+          ? `https://${connCtx.connection.sidebarDomain.replace(/^https?:\/\//, '').replace(/\/$/, '')}`
+          : fallbackSidebarBase;
+        if (!connCtx || !connCtx.connection.agentId || !payloadJson.wecomUserId || (!gateway.sendAppTemplateCard && !gateway.sendAppMessage)) {
+          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            wecomActionJobRepository.updateStatus(tx, ctx.tenantId, claimed.id, {
+              status: 'SKIPPED',
+              expectedLeaseToken: leaseToken,
+              clearLease: true,
+              lastErrorCode: 'WECOM_REMINDER_TARGET_UNAVAILABLE',
+            }),
+          );
+          return { skipped: true };
+        }
+        try {
+          const url = `${sidebarBase}/wecom-sidebar/reminder?leadId=${encodeURIComponent(payloadJson.leadId ?? '')}`;
+          if (gateway.sendAppTemplateCard) {
+            await gateway.sendAppTemplateCard(ctx.tenantId, connCtx.connection.id, connCtx.creds, {
+              toWecomUserId: payloadJson.wecomUserId,
+              mainTitle: '预约跟进到期提醒',
+              subTitle: payloadJson.leadName ?? '意向客户',
+              desc: '已到预约跟进时间，点击进入侧边栏查看客户资料与承诺详情。',
+              cardActionUrl: url,
+            });
+          } else {
+            await gateway.sendAppMessage(ctx.tenantId, connCtx.connection.id, connCtx.creds, {
+              toWecomUserId: payloadJson.wecomUserId,
+              content: `预约跟进提醒：${payloadJson.leadName ?? '意向客户'} 已到预约跟进时间，请点击查看详情：${url}`,
+            });
+          }
+          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            wecomActionJobRepository.updateStatus(tx, ctx.tenantId, claimed.id, {
+              status: 'DONE',
+              expectedLeaseToken: leaseToken,
+              clearLease: true,
+            }),
+          );
+          return { ok: true };
+        } catch {
+          const attemptsNow = claimed.attempts;
+          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            attemptsNow >= 3
+              ? wecomActionJobRepository.updateStatus(tx, ctx.tenantId, claimed.id, {
+                  status: 'FAILED',
+                  expectedLeaseToken: leaseToken,
+                  clearLease: true,
+                  lastErrorCode: 'WECOM_REMINDER_PUSH_FAILED',
+                })
+              : wecomActionJobRepository.updateStatus(tx, ctx.tenantId, claimed.id, {
+                  status: 'READY',
+                  expectedLeaseToken: leaseToken,
+                  clearLease: true,
+                  nextRunAt: new Date(Date.now() + 60_000 * attemptsNow),
+                  lastErrorCode: 'WECOM_REMINDER_PUSH_RETRY',
+                }),
+          );
+          return { ok: false, retry: attemptsNow < 3 };
+        }
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.WECOM_PLG_BOSS_NOTIFY,
+      async (env) => {
+        const ctx = buildTenantCtx(env);
+        const p = env.payload as {
+          monthKey: string;
+          milestone: 80 | 100;
+          used: number;
+          limit: number;
+          actorName?: string;
+        };
+        const { owners, ownerWecomUserIds, connCtx } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const members = await userRepository.listByTenant(tx, ctx.tenantId);
+          const ownerUsers = members.filter((m) => m.status === 'ACTIVE' && m.role === 'tenant_owner');
+          if (ownerUsers.length === 0) return { owners: [], ownerWecomUserIds: [] as string[], connCtx: null };
+          const title =
+            p.milestone >= 100
+              ? `企微侧边栏 AI 助攻本月免费额度已用完（${p.used}/${p.limit}）`
+              : `企微侧边栏 AI 助攻本月已用达 80%（${p.used}/${p.limit}）`;
+          const summaryText =
+            p.milestone >= 100
+              ? `本月侧边栏 AI 助攻免费额度已达上限（${p.used}/${p.limit}），升级标准版可立即解锁不限量助攻。`
+              : `本月侧边栏 AI 助攻免费额度已使用 ${p.used}/${p.limit}，建议提前升级标准版避免导购中断。`;
+          await proactiveBroadcastRepository.insertMany(
+            tx,
+            ctx.tenantId,
+            ownerUsers.map((o) => ({
+              userId: o.id as UserId,
+              broadcastKind: 'THRESHOLD_ALERT' as const,
+              title,
+              cardPayload: {
+                title,
+                tone: p.milestone >= 100 ? ('danger' as const) : ('warning' as const),
+                broadcastKind: 'THRESHOLD_ALERT' as const,
+                timestampLabel: new Date().toISOString().slice(0, 16).replace('T', ' '),
+                summaryText,
+                primaryNavPath: '/settings/billing',
+                primaryNavLabel: '升级标准版解锁不限量助攻',
+              },
+            })),
+          );
+          const activeConn = await connectionService.getActiveConnectionWithCreds(tx, ctx.tenantId);
+          const wecomStaff = activeConn
+            ? await wecomConnectionRepository.listMembers(tx, ctx.tenantId, activeConn.connection.id)
+            : [];
+          const ownerIdSet = new Set(ownerUsers.map((o) => o.id));
+          const bossWecomIds = wecomStaff
+            .filter((s) => s.boundUserId && ownerIdSet.has(s.boundUserId) && s.isActive)
+            .map((s) => s.wecomUserId);
+          return { owners: ownerUsers, ownerWecomUserIds: bossWecomIds, connCtx: activeConn };
+        });
+        if (owners.length > 0 && connCtx && ownerWecomUserIds.length > 0 && gateway.sendAppMessage) {
+          const msg =
+            p.milestone >= 100
+              ? `【灵枢助攻提醒】本月企微侧边栏 AI 助攻免费额度已用完（${p.used}/${p.limit}），请前往灵枢工作台升级套餐以免影响一线导购使用。`
+              : `【灵枢助攻提醒】本月企微侧边栏 AI 助攻已使用 ${p.used}/${p.limit}（达 80%），建议提前在灵枢工作台升级标准版解锁不限量。`;
+          for (const wecomUid of ownerWecomUserIds) {
+            await gateway
+              .sendAppMessage(ctx.tenantId, connCtx.connection.id, connCtx.creds, {
+                toWecomUserId: wecomUid,
+                content: msg,
+              })
+              .catch(() => undefined);
+          }
+        }
+        return { ok: true };
+      },
+    ],
+    [
       ASYNC_WORKLOAD_JOB_NAMES.WECOM_ENTITLEMENT_RECONCILE,
       async (env) => {
         const ctx = buildTenantCtx(env);
@@ -347,17 +571,18 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
           const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
           const ent = getWecomPlanEntitlements(sub?.planCode ?? 'TRIAL');
           const conn = await wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId);
-          if (!ent.allowAutoWakeupRoutine || !ent.allowAutoMomentsSchedule) {
+          if (!ent.allowAutoWakeupRoutine || !ent.allowAutoMomentsSchedule || !ent.allowGroupHealthRoutine) {
             const routines = await proactiveRoutineRepository.listActiveOrPaused(tx, ctx.tenantId);
             for (const r of routines) {
               if (
                 r.status === 'ACTIVE' &&
                 ((r.routineType === 'WECOM_WAKEUP_SCAN' && !ent.allowAutoWakeupRoutine) ||
-                  (r.routineType === 'WECOM_MOMENTS_SCHEDULE' && !ent.allowAutoMomentsSchedule))
+                  (r.routineType === 'WECOM_MOMENTS_SCHEDULE' && !ent.allowAutoMomentsSchedule) ||
+                  (r.routineType === 'WECOM_GROUP_HEALTH_PATROL' && !ent.allowGroupHealthRoutine))
               ) {
                 await proactiveRoutineRepository.updateFields(tx, ctx.tenantId, r.id, {
                   status: 'PAUSED_MANUAL',
-                  statusReason: '套餐已调整为轻量版，自动沉默巡检与朋友圈周排期已暂停，历史记录仍可随时查看。',
+                  statusReason: '套餐权益已调整，自动巡检任务已暂停，历史记录仍可随时查看。',
                 });
               }
             }
@@ -365,6 +590,7 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
               await wecomConnectionRepository.updateConnectionFields(tx, ctx.tenantId, conn.id, {
                 autoWakeupEnabled: ent.allowAutoWakeupRoutine ? conn.autoWakeupEnabled : false,
                 autoMomentsEnabled: ent.allowAutoMomentsSchedule ? conn.autoMomentsEnabled : false,
+                autoGroupHealthEnabled: ent.allowGroupHealthRoutine ? conn.autoGroupHealthEnabled : false,
               } as never);
             }
           }
@@ -395,11 +621,11 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
           return { expiredWelcome, ...recovered };
         });
 
-        // 按类型独立扫描到期/漏投任务（WELCOME 走 wecom_welcome，INGEST/ENRICH/TAG 走 async_workload）
-        const [welcomeDue, ingestDue, enrichDue, tagDue] = await withPlatformAdminTransaction(
+        // 按类型独立扫描到期/漏投任务（WELCOME 走 wecom_welcome，INGEST/ENRICH/TAG/FOLLOWUP_REMINDER 走 async_workload）
+        const [welcomeDue, ingestDue, enrichDue, tagDue, reminderDue] = await withPlatformAdminTransaction(
           deps.db,
           async (tx) => {
-            const [w, ing, enr, t] = await Promise.all([
+            const [w, ing, enr, t, rem] = await Promise.all([
               wecomActionJobRepository.scanDueJobsPlatform(tx, {
                 kind: 'WELCOME',
                 statuses: ['PENDING', 'READY'],
@@ -424,11 +650,17 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
                 now,
                 limit: 100,
               }),
+              wecomActionJobRepository.scanDueJobsPlatform(tx, {
+                kind: 'FOLLOWUP_REMINDER',
+                statuses: ['READY', 'PENDING'],
+                now,
+                limit: 100,
+              }),
             ]);
             // P1-7：推后已扫到任务的 next_run_at 防止前 100 条积压饿死第 101 条
-            const allIds = [...w, ...ing, ...enr, ...t].map((item) => item.id);
+            const allIds = [...w, ...ing, ...enr, ...t, ...rem].map((item) => item.id);
             await wecomActionJobRepository.deferNextRunAtPlatform(tx, allIds, deferUntil);
-            return [w, ing, enr, t] as const;
+            return [w, ing, enr, t, rem] as const;
           },
         );
 
@@ -496,12 +728,29 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
           );
         }
 
+        for (const item of reminderDue) {
+          await deps.jobQueue.enqueue(
+            JOB_QUEUES.ASYNC_WORKLOAD,
+            ASYNC_WORKLOAD_JOB_NAMES.WECOM_FOLLOWUP_REMINDER_PUSH,
+            {
+              traceId: IdFactory.trace(),
+              tenantId: item.tenantId,
+              idempotencyKey: `wecom:followup_reminder:${item.id}`,
+              deliveryId: IdFactory.trace(),
+              triggerSource: 'schedule',
+              payload: { actionJobId: item.id },
+            },
+            { attempts: 3, backoffDelayMs: 3_000 },
+          );
+        }
+
         return {
           ...maintenanceStats,
           welcomeDispatched: welcomeDue.length,
           ingestDispatched: ingestDue.length,
           enrichDispatched: enrichDue.length,
           tagDispatched: tagDue.length,
+          reminderDispatched: reminderDue.length,
         };
       },
     ],
@@ -620,6 +869,56 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
           }
         });
         return { ok: true, totalConnections: activeConns.length, triggered, skipped };
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.WECOM_GROUP_RECEIPT_POLL,
+      async () => {
+        return groupBroadcastService.pollReceiptsPlatform({ now: new Date() });
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.WECOM_MEMBER_STATUS_RECONCILE,
+      async () => {
+        const now = new Date();
+        const activeConns = await withPlatformAdminTransaction(deps.db, (tx) =>
+          wecomConnectionRepository.listActiveConnectionsPlatform(tx, 500),
+        );
+        let syncedTenants = 0;
+        let deactivatedMembers = 0;
+        await runWithConcurrency(activeConns, 5, async (conn) => {
+          try {
+            const connCtx = await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
+              connectionService.getActiveConnectionWithCreds(tx, conn.tenantId),
+            );
+            if (!connCtx) return;
+            const liveMembers = await gateway.listMembers(conn.tenantId, connCtx.connection.id, connCtx.creds);
+            const liveIds = liveMembers.map((m) => m.wecomUserId);
+            const liveIdSet = new Set(liveIds);
+            const dbMembers = await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
+              wecomConnectionRepository.listMembers(tx, conn.tenantId, conn.id),
+            );
+            const toEvict = dbMembers.filter((m) => m.isActive && !liveIdSet.has(m.wecomUserId));
+            if (toEvict.length > 0) {
+              await withTenantTransaction(deps.db, conn.tenantId, (tx) =>
+                wecomConnectionRepository.deactivateMembersNotInList(tx, conn.tenantId, conn.id, liveIds),
+              );
+              for (const m of toEvict) {
+                await evictSidebarSessionsForMember(deps.redis, conn.tenantId, m.id);
+                deactivatedMembers += 1;
+              }
+            }
+            syncedTenants += 1;
+          } catch {
+            // 单租户失败不影响其余租户对账
+          }
+        });
+        // R4-P1-5：180 天滚动保留清理 wecom_sidebar_events
+        const cutoff = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
+        const purgedEvents = await withPlatformAdminTransaction(deps.db, (tx) =>
+          wecomSidebarRepository.purgeOldSidebarEventsPlatform(tx, cutoff, 5000),
+        );
+        return { ok: true, syncedTenants, deactivatedMembers, purgedEvents };
       },
     ],
   ]);

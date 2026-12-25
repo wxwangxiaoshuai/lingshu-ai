@@ -184,7 +184,27 @@ export const wecomNurtureSyncRepository = {
   ): Promise<Map<string, { readonly id: string; readonly leadId: LeadId | null }>> {
     const result = new Map<string, { readonly id: string; readonly leadId: LeadId | null }>();
     if (items.length === 0) return result;
-    const sorted = [...items].sort((a, b) => a.externalUserId.localeCompare(b.externalUserId));
+    // 同页先按 externalUserId 聚合多销售跟进人集合，防止共客覆写
+    const dedupMap = new Map<string, SyncedContactUpsertItem & { readonly followUserIds: string[] }>();
+    for (const item of items) {
+      const prev = dedupMap.get(item.externalUserId);
+      if (!prev) {
+        dedupMap.set(item.externalUserId, { ...item, followUserIds: [item.followWecomUserId] });
+      } else {
+        const followSet = new Set([...prev.followUserIds, item.followWecomUserId]);
+        const tagSet = new Set([...prev.corpTagIds, ...item.corpTagIds]);
+        dedupMap.set(item.externalUserId, {
+          ...prev,
+          unionid: prev.unionid ?? item.unionid,
+          nickname: prev.nickname !== '微信客户' ? prev.nickname : item.nickname,
+          avatarUrl: prev.avatarUrl ?? item.avatarUrl,
+          corpTagIds: [...tagSet],
+          leadId: prev.leadId ?? item.leadId,
+          followUserIds: [...followSet],
+        });
+      }
+    }
+    const sorted = [...dedupMap.values()].sort((a, b) => a.externalUserId.localeCompare(b.externalUserId));
     const extIds = sorted.map((i) => i.externalUserId);
     const unionids = [...new Set(sorted.map((i) => i.unionid).filter((u): u is string => Boolean(u)))];
 
@@ -202,6 +222,7 @@ export const wecomNurtureSyncRepository = {
         contactExternalUserId: wecomContactIdentities.contactExternalUserId,
         unionid: wecomContactIdentities.unionid,
         leadId: wecomContactIdentities.leadId,
+        followWecomUserIdsJson: wecomContactIdentities.followWecomUserIdsJson,
       })
       .from(wecomContactIdentities)
       .where(
@@ -219,8 +240,11 @@ export const wecomNurtureSyncRepository = {
       if (r.unionid) existingByUnionid.set(r.unionid, r);
     }
 
-    const toInsert: SyncedContactUpsertItem[] = [];
-    const toUpdate: Array<{ readonly item: SyncedContactUpsertItem; readonly existing: (typeof existingRows)[number] }> = [];
+    const toInsert: Array<SyncedContactUpsertItem & { readonly followUserIds: string[] }> = [];
+    const toUpdate: Array<{
+      readonly item: SyncedContactUpsertItem & { readonly followUserIds: string[] };
+      readonly existing: (typeof existingRows)[number];
+    }> = [];
     const claimedRowIds = new Set<string>();
     for (const item of sorted) {
       const matched =
@@ -246,6 +270,8 @@ export const wecomNurtureSyncRepository = {
             nickname: i.nickname || '微信客户',
             avatarUrl: i.avatarUrl,
             followWecomUserId: i.followWecomUserId,
+            followWecomUserIdsJson: i.followUserIds,
+            isFriend: true,
             leadId: i.leadId ?? null,
             corpTagIdsJson: [...i.corpTagIds],
             contactSyncedAt: now,
@@ -270,10 +296,10 @@ export const wecomNurtureSyncRepository = {
     if (toUpdate.length > 0) {
       const valuesSql = sql.join(
         toUpdate.map(({ item: i, existing }) => {
-          // 若同人历史已分裂为 ext_id 行与 unionid 行，避免更新 ext_id 行时覆写 unionid 触发 23505 回滚整页（P2-3）
           const unionOwner = i.unionid ? existingByUnionid.get(i.unionid) : undefined;
           const safeUnionid = unionOwner && unionOwner.id !== existing.id ? null : i.unionid;
-          return sql`(${existing.id}, ${i.externalUserId}, ${safeUnionid}, ${i.nickname || '微信客户'}, ${i.avatarUrl}, ${i.followWecomUserId}, ${JSON.stringify(i.corpTagIds)}::jsonb, ${i.leadId ?? null})`;
+          const mergedFollows = [...new Set([...(existing.followWecomUserIdsJson ?? []), ...i.followUserIds])];
+          return sql`(${existing.id}, ${i.externalUserId}, ${safeUnionid}, ${i.nickname || '微信客户'}, ${i.avatarUrl}, ${i.followWecomUserId}, ${JSON.stringify(mergedFollows)}::jsonb, ${JSON.stringify(i.corpTagIds)}::jsonb, ${i.leadId ?? null})`;
         }),
         sql`, `,
       );
@@ -285,12 +311,14 @@ export const wecomNurtureSyncRepository = {
           nickname = v.nickname,
           avatar_url = COALESCE(v.avatar_url, t.avatar_url),
           follow_wecom_userid = v.follow_userid,
+          follow_wecom_userids_json = v.follow_userids,
+          is_friend = true,
           corp_tag_ids_json = v.corp_tags,
           lead_id = COALESCE(v.lead_id, t.lead_id),
           contact_synced_at = ${now},
           is_deleted_by_customer = false,
           updated_at = ${now}
-        FROM (VALUES ${valuesSql}) AS v(row_id, ext_id, unionid, nickname, avatar_url, follow_userid, corp_tags, lead_id)
+        FROM (VALUES ${valuesSql}) AS v(row_id, ext_id, unionid, nickname, avatar_url, follow_userid, follow_userids, corp_tags, lead_id)
         WHERE t.tenant_id = ${tenantId}
           AND t.connection_id = ${connectionId}
           AND t.id = v.row_id
@@ -398,19 +426,112 @@ export const wecomNurtureSyncRepository = {
       readonly windowSince?: Date;
       readonly status?: WecomFeedbackStatus;
       readonly kind?: WecomFeedbackKind;
+      readonly storeIds?: readonly StoreId[];
+      readonly includePendingSidebarCandidates?: boolean;
       readonly limit?: number;
     },
   ): Promise<WecomFeedbackInsightRow[]> {
     const conds = [];
     if (filter.status) conds.push(eq(wecomFeedbackInsights.status, filter.status));
     if (filter.kind) conds.push(eq(wecomFeedbackInsights.kind, filter.kind));
-    if (filter.windowSince) conds.push(sql`${wecomFeedbackInsights.windowEndAt} >= ${filter.windowSince}`);
+    if (filter.storeIds && filter.storeIds.length > 0) {
+      conds.push(
+        or(
+          sql`${wecomFeedbackInsights.storeId} IS NULL`,
+          inArray(wecomFeedbackInsights.storeId, [...filter.storeIds]),
+        )!,
+      );
+    }
+    if (filter.windowSince) {
+      if (filter.includePendingSidebarCandidates) {
+        // 超 7 天未审侧边栏候选始终不隐藏（R4-P1-8）
+        conds.push(
+          or(
+            sql`${wecomFeedbackInsights.windowEndAt} >= ${filter.windowSince}`,
+            and(
+              eq(wecomFeedbackInsights.kind, 'SIDEBAR_QA_CANDIDATE'),
+              eq(wecomFeedbackInsights.status, 'PENDING'),
+            ),
+          )!,
+        );
+      } else {
+        conds.push(sql`${wecomFeedbackInsights.windowEndAt} >= ${filter.windowSince}`);
+      }
+    }
     return tx
       .select()
       .from(wecomFeedbackInsights)
       .where(tenantWhere(wecomFeedbackInsights, tenantId, ...conds))
       .orderBy(desc(wecomFeedbackInsights.hitCount), desc(wecomFeedbackInsights.createdAt))
       .limit(filter.limit ?? 50);
+  },
+
+  /** 单独列出待审侧边栏候选（命中稀疏部分索引，防 LITE 或大租户被 hitCount DESC 截断，R4-P1-8） */
+  async listPendingSidebarCandidates(
+    tx: TenantTx,
+    tenantId: TenantId,
+    filter?: { readonly storeIds?: readonly StoreId[]; readonly limit?: number },
+  ): Promise<WecomFeedbackInsightRow[]> {
+    const conds = [
+      eq(wecomFeedbackInsights.kind, 'SIDEBAR_QA_CANDIDATE'),
+      eq(wecomFeedbackInsights.status, 'PENDING'),
+    ];
+    if (filter?.storeIds && filter.storeIds.length > 0) {
+      conds.push(
+        or(
+          sql`${wecomFeedbackInsights.storeId} IS NULL`,
+          inArray(wecomFeedbackInsights.storeId, [...filter.storeIds]),
+        )!,
+      );
+    }
+    return tx
+      .select()
+      .from(wecomFeedbackInsights)
+      .where(tenantWhere(wecomFeedbackInsights, tenantId, ...conds))
+      .orderBy(desc(wecomFeedbackInsights.createdAt))
+      .limit(filter?.limit ?? 50);
+  },
+
+  async createSidebarQaCandidate(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly storeId: StoreId | null;
+      readonly clusterFingerprint: string;
+      readonly title: string;
+      readonly maskedSampleQuotes: readonly string[];
+      readonly suggestedTitle: string;
+      readonly suggestedContent: string;
+      readonly submittedByWecomMemberId: string;
+      readonly submittedByName: string;
+      readonly now?: Date;
+    },
+  ): Promise<WecomFeedbackInsightRow> {
+    const now = input.now ?? new Date();
+    const [row] = await tx
+      .insert(wecomFeedbackInsights)
+      .values({
+        id: IdFactory.wecomFeedbackInsight(),
+        tenantId,
+        storeId: input.storeId,
+        kind: 'SIDEBAR_QA_CANDIDATE',
+        clusterFingerprint: input.clusterFingerprint,
+        windowStartAt: now,
+        windowEndAt: now,
+        title: input.title,
+        hitCount: 1,
+        maskedSampleQuotesJson: [...input.maskedSampleQuotes],
+        suggestedTarget: 'KB_QA',
+        suggestedTitle: input.suggestedTitle,
+        suggestedContent: input.suggestedContent,
+        status: 'PENDING',
+        submittedByWecomMemberId: input.submittedByWecomMemberId,
+        submittedByName: input.submittedByName,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    return row!;
   },
 
   async findFeedbackInsightById(

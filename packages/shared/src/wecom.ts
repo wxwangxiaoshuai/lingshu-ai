@@ -20,9 +20,21 @@ export const WECOM_CONNECTION_STATUSES = ['ACTIVE', 'DISCONNECTED', 'ERROR'] as 
 export const WecomConnectionStatusSchema = z.enum(WECOM_CONNECTION_STATUSES);
 export type WecomConnectionStatus = z.infer<typeof WecomConnectionStatusSchema>;
 
-export const WECOM_CHANNEL_ENTRY_TYPES = ['CONTACT_WAY', 'KF_LINK'] as const;
+export const STANDARD_WECOM_CHANNEL_ENTRY_TYPES = ['CONTACT_WAY', 'KF_LINK'] as const;
+export const StandardWecomChannelEntryTypeSchema = z.enum(STANDARD_WECOM_CHANNEL_ENTRY_TYPES);
+export type StandardWecomChannelEntryType = z.infer<typeof StandardWecomChannelEntryTypeSchema>;
+
+export const WECOM_CHANNEL_ENTRY_TYPES = ['CONTACT_WAY', 'KF_LINK', 'GROUP_JOIN_WAY'] as const;
 export const WecomChannelEntryTypeSchema = z.enum(WECOM_CHANNEL_ENTRY_TYPES);
 export type WecomChannelEntryType = z.infer<typeof WecomChannelEntryTypeSchema>;
+
+export const WECOM_GROUP_HEALTH_STATUSES = ['HEALTHY', 'NEAR_FULL', 'URGENT_ROTATE', 'DORMANT'] as const;
+export const WecomGroupHealthStatusSchema = z.enum(WECOM_GROUP_HEALTH_STATUSES);
+export type WecomGroupHealthStatus = z.infer<typeof WecomGroupHealthStatusSchema>;
+
+export const WECOM_GROUP_WELCOME_SCOPES = ['NONE', 'TEMPLATE_1', 'AI_UNLIMITED'] as const;
+export const WecomGroupWelcomeScopeSchema = z.enum(WECOM_GROUP_WELCOME_SCOPES);
+export type WecomGroupWelcomeScope = z.infer<typeof WecomGroupWelcomeScopeSchema>;
 
 export const WECOM_SESSION_KINDS = ['KF_CHAT', 'CONTACT_WELCOME'] as const;
 export const WecomSessionKindSchema = z.enum(WECOM_SESSION_KINDS);
@@ -48,6 +60,7 @@ export const WECOM_ACTION_JOB_KINDS = [
   'TAG',
   'ENRICH',
   'CONFIG_RECEIPT',
+  'FOLLOWUP_REMINDER',
 ] as const;
 export const WecomActionJobKindSchema = z.enum(WECOM_ACTION_JOB_KINDS);
 export type WecomActionJobKind = z.infer<typeof WecomActionJobKindSchema>;
@@ -103,6 +116,22 @@ export const WecomPlanEntitlementsSchema = z
     allowDynamicMemoryWelcome: z.boolean(),
     /** 私域盲区与流失抗拒点复盘权限范围 */
     feedbackInsightScope: WecomFeedbackInsightScopeSchema,
+    /** 是否允许真实企微聊天侧边栏使用（TRIAL 为 false，仅限沙箱 340px 预览） */
+    allowSidebarRealUse: z.boolean(),
+    /** 侧边栏 AI 帮回/改写/帮记月度共享次数上限（TRIAL=0, LITE=20, PRO/ENT=null 不限） */
+    monthlySidebarAiAssistLimit: z.number().int().nonnegative().nullable(),
+    /** 是否允许在侧边栏向反哺池提交好问答候选（PRO/ENT） */
+    allowSidebarKbCandidate: z.boolean(),
+    /** 最大活跃客户群活码数量（独立于普通活码配额） */
+    maxGroupChannelCodes: z.number().int().nonnegative(),
+    /** 入群欢迎语素材库权限范围 */
+    groupWelcomeScope: WecomGroupWelcomeScopeSchema,
+    /** 月度客户群精准合规群发批次上限 */
+    monthlyGroupBroadcastLimit: z.number().int().nonnegative(),
+    /** 是否允许 946 社群健康与满员每日巡检 */
+    allowGroupHealthRoutine: z.boolean(),
+    /** 是否允许跨门店侧边栏采用率与助攻排行（仅 ENTERPRISE） */
+    allowCrossStoreSidebarRanking: z.boolean(),
   })
   .strict();
 export type WecomPlanEntitlements = z.infer<typeof WecomPlanEntitlementsSchema>;
@@ -176,7 +205,7 @@ export const WecomCodeConfirmCardPropsSchema = z
     cannotDecideReason: z.string().max(200).optional(),
     resolvedState: HitlApprovalResolvedStateSchema.optional(),
     name: z.string().min(1).max(60),
-    entryType: WecomChannelEntryTypeSchema,
+    entryType: StandardWecomChannelEntryTypeSchema,
     storeId: StoreIdSchema,
     storeName: z.string().min(1).max(80),
     sourceChannel: z.string().min(1).max(40),

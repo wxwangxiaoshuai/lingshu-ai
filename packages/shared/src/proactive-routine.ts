@@ -34,6 +34,7 @@ export const ROUTINE_TYPES = [
   'WECOM_WAKEUP_SCAN',
   'WECOM_MOMENTS_SCHEDULE',
   'WECOM_FEEDBACK_CLUSTER',
+  'WECOM_GROUP_HEALTH_PATROL',
 ] as const;
 export const RoutineTypeSchema = z.enum(ROUTINE_TYPES);
 export type RoutineType = z.infer<typeof RoutineTypeSchema>;
@@ -123,6 +124,7 @@ export function getRoutineKindByType(type: RoutineType): RoutineKind {
     || type === 'WECOM_WAKEUP_SCAN'
     || type === 'WECOM_MOMENTS_SCHEDULE'
     || type === 'WECOM_FEEDBACK_CLUSTER'
+    || type === 'WECOM_GROUP_HEALTH_PATROL'
     ? 'SCHEDULED'
     : 'THRESHOLD';
 }

@@ -578,3 +578,20 @@ export {
   WecomCodeConfirmCard,
   WecomOpsConfirmCard,
 } from './ai/wecom-cards.js';
+export {
+  WecomGroupCodeConfirmCard,
+  WecomGroupBroadcastConfirmCard,
+} from './ai/wecom-group-cards.js';
+export {
+  SidebarShellFrame,
+  SidebarBriefBanner,
+  SidebarActionDock,
+  SidebarCapsuleRow,
+  SidebarPreviewDeviceFrame,
+  type SidebarShellFrameProps,
+  type SidebarBriefBannerProps,
+  type SidebarActionDockProps,
+  type SidebarCapsuleItem,
+  type SidebarCapsuleRowProps,
+  type SidebarPreviewDeviceFrameProps,
+} from './wecom/sidebar-primitives.js';

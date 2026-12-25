@@ -15,6 +15,7 @@ import {
   auditRepository,
   capabilityAuthRequestRepository,
   hitlApprovalRepository,
+  wecomGroupRepository,
   wecomNurtureRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
@@ -117,6 +118,7 @@ async function expireHumanWaitDeterministicallyInTx(
     const approvalId = signalKey.slice('hitl:'.length) as HitlApprovalId;
     await hitlApprovalRepository.markExpiredByIdIdempotent(tx, tenantId, approvalId, now);
     await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(tx, tenantId, [approvalId], now);
+    await wecomGroupRepository.cancelPendingBroadcastsByApprovalIdsInTx(tx, tenantId, [approvalId], now);
   } else if (lockedEntry.waitKind === 'OAUTH_AUTH' && signalKey.startsWith('auth:')) {
     const authRequestId = signalKey.slice('auth:'.length) as ConnectorAuthRequestId;
     await capabilityAuthRequestRepository.markTerminalIfPending(

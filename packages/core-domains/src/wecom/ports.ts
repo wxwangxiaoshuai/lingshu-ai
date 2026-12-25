@@ -176,6 +176,7 @@ export interface WecomGatewayPort extends Partial<WecomGatewayNurturePort> {
       readonly wecomUserId: string;
       readonly externalUserId: string;
       readonly addTagIds: readonly string[];
+      readonly removeTagIds?: readonly string[];
     },
   ): Promise<void>;
 
@@ -197,8 +198,150 @@ export interface WecomGatewayPort extends Partial<WecomGatewayNurturePort> {
     tenantId: TenantId,
     connectionId: WecomConnectionId,
     creds: WecomDecryptedCredentials,
-    input: { readonly type: 'image'; readonly buffer: Buffer; readonly filename: string; readonly tokenScope?: 'kf' | 'app' },
+    input: { readonly type: 'image' | 'video'; readonly buffer: Buffer; readonly filename: string; readonly tokenScope?: 'kf' | 'app' },
   ): Promise<{ readonly mediaId: string }>;
+
+  // --- Feature 927：企微侧边栏与客户群 13 个官方合规扩展 API ---
+
+  getOAuthUserInfo?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    code: string,
+  ): Promise<{ readonly wecomUserId: string }>;
+
+  getJsApiTickets?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    forceRefresh?: boolean,
+  ): Promise<{ readonly corpTicket: string; readonly agentTicket: string }>;
+
+  listDepartments?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+  ): Promise<ReadonlyArray<{ readonly id: number; readonly name: string; readonly parentId: number }>>;
+
+  sendAppTemplateCard?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    input: {
+      readonly toWecomUserId: string;
+      readonly mainTitle: string;
+      readonly subTitle?: string;
+      readonly desc?: string;
+      readonly cardActionUrl: string;
+    },
+  ): Promise<void>;
+
+  createGroupJoinWay?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    input: {
+      readonly chatIdList: readonly string[];
+      readonly autoCreateRoom: boolean;
+      readonly roomBaseName?: string;
+      readonly roomBaseId?: number;
+      readonly state?: string;
+      readonly remark?: string;
+    },
+  ): Promise<{ readonly configId: string; readonly qrCodeUrl: string }>;
+
+  updateGroupJoinWay?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    input: {
+      readonly configId: string;
+      readonly chatIdList: readonly string[];
+      readonly autoCreateRoom: boolean;
+      readonly roomBaseName?: string;
+      readonly roomBaseId?: number;
+      readonly state?: string;
+    },
+  ): Promise<void>;
+
+  listGroupChats?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    input?: { readonly cursor?: string; readonly limit?: number },
+  ): Promise<{
+    readonly items: ReadonlyArray<{ readonly chatId: string; readonly status: number }>;
+    readonly nextCursor?: string;
+  }>;
+
+  getGroupChatDetail?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    chatId: string,
+  ): Promise<{
+    readonly chatId: string;
+    readonly name: string;
+    readonly owner: string;
+    readonly status: number;
+    readonly members: ReadonlyArray<{
+      readonly userId: string;
+      readonly type: 1 | 2;
+      readonly unionid?: string;
+      readonly name?: string;
+      readonly joinTime: number;
+      readonly joinScene?: number;
+      readonly state?: string;
+    }>;
+  }>;
+
+  upsertGroupWelcomeTemplate?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    input: {
+      readonly templateId?: string | null;
+      readonly text: string;
+      readonly imageMediaId?: string;
+      readonly link?: { readonly title: string; readonly desc: string; readonly url: string; readonly picurl?: string };
+      readonly notify: 0 | 1;
+    },
+  ): Promise<{ readonly templateId: string }>;
+
+  addGroupMsgTemplate?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    input: {
+      readonly sender: string;
+      readonly chatIdList: readonly string[];
+      readonly text: string;
+      readonly imageMediaIds?: readonly string[];
+    },
+  ): Promise<{ readonly msgId: string; readonly failList?: readonly string[] }>;
+
+  getGroupChatStatistic?(
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    creds: WecomDecryptedCredentials,
+    input: {
+      readonly dayBeginTime: number;
+      readonly dayEndTime: number;
+      readonly ownerUserIds: readonly string[];
+    },
+  ): Promise<
+    ReadonlyArray<{
+      readonly ownerWecomUserId: string;
+      readonly statDateKey: string;
+      readonly chatTotal: number;
+      readonly chatHasMsg: number;
+      readonly newChatCnt: number;
+      readonly newMemberCnt: number;
+      readonly memberTotal: number;
+      readonly memberHasMsg: number;
+      readonly msgTotal: number;
+    }>
+  >;
 }
 
 /** 窄 Port 1：976 知识库检索（由装配层注入，避免 core-domains 循环依赖 @lingshu/kb） */
@@ -269,14 +412,108 @@ export interface WecomModelPort extends WecomModelNurturePort {
     readonly matchedTagIds: readonly string[];
     readonly usage: WecomModelUsageResult;
   }>;
+
+  // --- Feature 927：侧边栏副驾驶与客户群 AI 起草 ---
+
+  generateSidebarReply?(
+    ctx: TenantContext,
+    input: {
+      readonly mode: 'SINGLE' | 'GROUP';
+      readonly customerContext: string;
+      readonly customerMessage: string;
+      readonly capsuleHint?: string;
+      readonly kbSnippets: readonly string[];
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly candidates: ReadonlyArray<{ readonly styleLabel: string; readonly text: string }>;
+    readonly usage: WecomModelUsageResult;
+  }>;
+
+  polishSidebarDraft?(
+    ctx: TenantContext,
+    input: {
+      readonly draftText: string;
+      readonly customerContext: string;
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly candidates: ReadonlyArray<{ readonly styleLabel: string; readonly text: string }>;
+    readonly usage: WecomModelUsageResult;
+  }>;
+
+  extractSidebarNote?(
+    ctx: TenantContext,
+    input: {
+      readonly rawText: string;
+      readonly candidateTags: ReadonlyArray<{ readonly tagId: string; readonly tagName: string }>;
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly cleanedSummary: string;
+    readonly suggestedIntentLevel?: 'A' | 'B' | 'C';
+    readonly suggestedFollowUpHours?: number | null;
+    readonly suggestedTagIds: readonly string[];
+    readonly usage: WecomModelUsageResult;
+  }>;
+
+  draftGroupWelcomeAndBroadcast?(
+    ctx: TenantContext,
+    input: {
+      readonly kind: 'WELCOME' | 'BROADCAST';
+      readonly storeName: string;
+      readonly topicHint: string;
+      readonly billingContext: WecomAggregatedBillingRef;
+    },
+  ): Promise<{
+    readonly title: string;
+    readonly contentText: string;
+    readonly usage: WecomModelUsageResult;
+  }>;
 }
 
-/** 窄 Port 3：932 素材库后台无人值守只读检索与 928 实时合规复核（避免交互态 verifyActor 403） */
+/** 根据真实 MIME 类型推导合规文件名后缀（R4-P1-6 三端共享纯函数） */
+export function resolveAssetFilenameByMime(storageKey: string, mimeType?: string): string {
+  const base = storageKey.split('/').pop()?.replace(/\.[^.]+$/, '') || 'asset';
+  const normalized = (mimeType ?? '').toLowerCase().trim();
+  const extMap: Readonly<Record<string, string>> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
+  };
+  const ext = extMap[normalized] ?? storageKey.split('.').pop()?.toLowerCase() ?? 'jpg';
+  return `${base}.${ext}`;
+}
+
+/** 窄 Port 3：932 素材库后台无人值守只读检索与 928/927 实时合规复核（避免交互态 verifyActor 403） */
 export interface WecomAssetSearchPort {
   searchStorePhotos(
     ctx: TenantContext,
     input: { readonly storeId: StoreId; readonly query: string; readonly limit?: number },
   ): Promise<ReadonlyArray<{ readonly assetId: AssetId; readonly title: string; readonly storageKey: string }>>;
+
+  /** R4-P1-6：设为可选（仅 apps/api 侧边栏路由强校验），避免破坏双 Worker 装配 */
+  searchSidebarAssets?(
+    tenantId: TenantId,
+    range: StoreId | null | undefined,
+    query?: { readonly q?: string; readonly limit?: number },
+  ): Promise<
+    ReadonlyArray<{
+      readonly assetId: string;
+      readonly storeId: string | null;
+      readonly title: string;
+      readonly mediaType: 'IMAGE' | 'VIDEO';
+      readonly mimeType: string;
+      readonly fileSize: number;
+      readonly providerCode: StorageProviderCode;
+      readonly storageKey: string;
+      readonly coverFileId: string | null;
+    }>
+  >;
 
   resolveAssetsForWecomDispatch?(
     ctx: TenantContext,
@@ -288,5 +525,6 @@ export interface WecomAssetSearchPort {
   downloadAssetBuffer(
     storageKey: string,
     providerCode?: StorageProviderCode,
+    mimeType?: string,
   ): Promise<{ readonly buffer: Buffer; readonly filename: string }>;
 }

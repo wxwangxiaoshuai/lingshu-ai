@@ -78,7 +78,7 @@ export interface ProactiveExecutorDeps {
     readonly summaryText: string;
     readonly bullets: readonly string[];
   }>;
-  /** Feature 928：企微养熟与复盘 3 类巡检专用执行分支（跳过 50 点门槛，内部复用余额 >= 0 且 ACTIVE 预检，P1-R2） */
+  /** Feature 928/927：企微养熟、复盘与社群健康 4 类巡检专用执行分支（跳过 50 点门槛，支持扇出管家播报） */
   readonly wecomNurtureRoutineTrigger?: (input: {
     readonly ctx: TenantContext;
     readonly routine: ProactiveRoutineRow;
@@ -87,6 +87,11 @@ export interface ProactiveExecutorDeps {
     readonly skippedCredit?: boolean;
     readonly summaryText: string;
     readonly bullets?: readonly string[];
+    readonly broadcasts?: ReadonlyArray<{
+      readonly broadcastKind: import('@lingshu/shared').ProactiveBroadcastKind;
+      readonly title: string;
+      readonly cardPayload: import('@lingshu/shared').ProactiveBriefProps;
+    }>;
   }>;
 }
 
@@ -374,7 +379,8 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
         preflight.routine.routineType === 'VIRAL_BENCHMARK_SWEEP' ||
         preflight.routine.routineType === 'WECOM_WAKEUP_SCAN' ||
         preflight.routine.routineType === 'WECOM_MOMENTS_SCHEDULE' ||
-        preflight.routine.routineType === 'WECOM_FEEDBACK_CLUSTER';
+        preflight.routine.routineType === 'WECOM_FEEDBACK_CLUSTER' ||
+        preflight.routine.routineType === 'WECOM_GROUP_HEALTH_PATROL';
       const creditSummary = skipCreditGate
         ? { signedNetAvailablePoints: PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS }
         : await deps.creditQueryPort.getAccountSummary(preflight.ownerCtx);
@@ -471,7 +477,8 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
       if (
         preflight.routine.routineType === 'WECOM_WAKEUP_SCAN' ||
         preflight.routine.routineType === 'WECOM_MOMENTS_SCHEDULE' ||
-        preflight.routine.routineType === 'WECOM_FEEDBACK_CLUSTER'
+        preflight.routine.routineType === 'WECOM_FEEDBACK_CLUSTER' ||
+        preflight.routine.routineType === 'WECOM_GROUP_HEALTH_PATROL'
       ) {
         if (!deps.wecomNurtureRoutineTrigger) {
           await checkLease();
@@ -507,17 +514,29 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             });
             return { mode: 'SYNC', status: 'SKIPPED_CREDIT', summaryText: res.summaryText, runId: run.id };
           }
+          let firstBroadcastId: ProactiveBroadcastItemId | undefined;
           await withTenantTransaction(deps.db, tenantId, async (tx) => {
             await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
               status: 'SUCCEEDED',
               consumedPoints: 0,
               summaryText: truncateText(res.summaryText, 400),
             });
+            // R3-P1-1 & R4-P2-1：同事务扇出 AC-10 三类管家播报（末槽换码/沉寂群破冰/周一侧边栏助攻战报）并记录首条 broadcastId
+            for (const b of res.broadcasts ?? []) {
+              const ids = await deps.routineService.fanoutBroadcastInTx(tx, tenantId, preflight.recipients, {
+                routineId: preflight.routine.id,
+                runId: run.id,
+                broadcastKind: b.broadcastKind,
+                title: b.title,
+                cardPayload: b.cardPayload,
+              });
+              if (!firstBroadcastId && ids[0]) firstBroadcastId = ids[0];
+            }
             if (options.triggerMode === 'SCHEDULED') {
               await proactiveRoutineRepository.resetFailureCountersAndMarkRan(tx, tenantId, preflight.routine.id, now, 'SUCCEEDED');
             }
           });
-          return { mode: 'SYNC', status: 'SUCCEEDED', summaryText: res.summaryText, runId: run.id };
+          return { mode: 'SYNC', status: 'SUCCEEDED', summaryText: res.summaryText, runId: run.id, broadcastId: firstBroadcastId };
         } catch (err) {
           await checkLease();
           const safeMsg = sanitizeErrorMessage(err);

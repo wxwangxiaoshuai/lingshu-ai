@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StoreId, WecomKfAccountId } from '@lingshu/shared';
-import { FormField, Modal, ModalFormFooter, SelectInput, Text, TextInput, toast } from '@lingshu/ui';
+import {
+  Checkbox,
+  FormField,
+  Modal,
+  ModalFormFooter,
+  SelectInput,
+  Surface,
+  Switch,
+  Text,
+  TextInput,
+  toast,
+} from '@lingshu/ui';
 import { useMerchantSession } from '../../session/merchant-session';
 import { scrmApi, type ScrmChannelEntryDto, type ScrmConnectionSummaryDto } from './scrm.api';
+import { scrmGroupsApi, type ScrmGroupItemDto } from './scrm-groups.api';
 
 interface ScrmChannelCodeModalProps {
   readonly open: boolean;
@@ -13,7 +25,7 @@ interface ScrmChannelCodeModalProps {
   readonly onSaved: (created?: ScrmChannelEntryDto) => void;
 }
 
-/** 居中 Modal：新建或编辑活码 / 客服入口 */
+/** 居中 Modal：新建或编辑活码 / 客服入口 / 客户群活码 */
 export function ScrmChannelCodeModal({
   open,
   editing,
@@ -23,12 +35,16 @@ export function ScrmChannelCodeModal({
   onSaved,
 }: ScrmChannelCodeModalProps) {
   const { stores } = useMerchantSession();
-  const [entryType, setEntryType] = useState<'CONTACT_WAY' | 'KF_LINK'>('CONTACT_WAY');
+  const [entryType, setEntryType] = useState<'CONTACT_WAY' | 'KF_LINK' | 'GROUP_JOIN_WAY'>('CONTACT_WAY');
   const [name, setName] = useState('');
   const [storeId, setStoreId] = useState(defaultStoreId);
   const [sourceChannel, setSourceChannel] = useState('DOUYIN');
   const [kfAccountId, setKfAccountId] = useState('');
   const [servicerUserId, setServicerUserId] = useState('');
+  const [groupOptions, setGroupOptions] = useState<readonly ScrmGroupItemDto[]>([]);
+  const [selectedGroupChatIds, setSelectedGroupChatIds] = useState<string[]>([]);
+  const [autoCreateRoom, setAutoCreateRoom] = useState(true);
+  const [roomBaseName, setRoomBaseName] = useState('');
   const [intentTag, setIntentTag] = useState('');
   const [promisedOffer, setPromisedOffer] = useState('');
   const [secretCode, setSecretCode] = useState('');
@@ -57,15 +73,48 @@ export function ScrmChannelCodeModal({
     setSourceChannel('DOUYIN');
     setKfAccountId(connection?.kfAccounts[0]?.id ?? '');
     setServicerUserId(connection?.members[0]?.wecomUserId ?? '');
+    setSelectedGroupChatIds([]);
+    setAutoCreateRoom(true);
+    setRoomBaseName('');
     setIntentTag('');
     setPromisedOffer('');
     setSecretCode('');
   }, [open, editing, connection, defaultStoreId]);
 
+  useEffect(() => {
+    if (!open || editing || entryType !== 'GROUP_JOIN_WAY') return;
+    void scrmGroupsApi
+      .listGroups({ storeId: storeId || undefined })
+      .then((res) => {
+        setGroupOptions(res.items);
+        if (selectedGroupChatIds.length === 0 && res.items.length > 0) {
+          setSelectedGroupChatIds(res.items.slice(0, 1).map((g) => g.chatId));
+        }
+      })
+      .catch(() => setGroupOptions([]));
+  }, [open, editing, entryType, storeId]);
+
+  const toggleGroupChat = (chatId: string, checked: boolean) => {
+    setSelectedGroupChatIds((prev) => {
+      if (checked) {
+        if (prev.length >= 5) {
+          toast.error('单个客户群活码最多关联 5 个客户群');
+          return prev;
+        }
+        return [...new Set([...prev, chatId])];
+      }
+      return prev.filter((id) => id !== chatId);
+    });
+  };
+
   const handleSubmit = async () => {
     if (!name.trim()) {
       setNameError('请填写入口名称');
       nameInputRef.current?.focus();
+      return;
+    }
+    if (!editing && entryType === 'GROUP_JOIN_WAY' && selectedGroupChatIds.length === 0) {
+      toast.error('请至少勾选 1 个客户群（最多 5 个）');
       return;
     }
     setSaving(true);
@@ -89,7 +138,14 @@ export function ScrmChannelCodeModal({
           storeId: storeId as StoreId,
           sourceChannel,
           kfAccountId: entryType === 'KF_LINK' && kfAccountId ? (kfAccountId as WecomKfAccountId) : null,
-          servicerWecomUserIds: servicerUserId ? [servicerUserId] : [],
+          servicerWecomUserIds: entryType !== 'GROUP_JOIN_WAY' && servicerUserId ? [servicerUserId] : [],
+          ...(entryType === 'GROUP_JOIN_WAY'
+            ? {
+                groupChatIds: selectedGroupChatIds,
+                autoCreateRoom,
+                ...(autoCreateRoom && roomBaseName.trim() ? { roomBaseName: roomBaseName.trim() } : {}),
+              }
+            : {}),
           intentTag: intentTag.trim() || null,
           promisedOffer: promisedOffer.trim() || null,
           secretCode: secretCode.trim() || null,
@@ -128,10 +184,11 @@ export function ScrmChannelCodeModal({
               <SelectInput
                 {...field}
                 value={entryType}
-                onValueChange={(value) => setEntryType(value as 'CONTACT_WAY' | 'KF_LINK')}
+                onValueChange={(value) => setEntryType(value as 'CONTACT_WAY' | 'KF_LINK' | 'GROUP_JOIN_WAY')}
                 options={[
                   { value: 'CONTACT_WAY', label: '企微好友活码' },
                   { value: 'KF_LINK', label: '微信客服入口' },
+                  { value: 'GROUP_JOIN_WAY', label: '客户群活码（支持满员自动建群）' },
                 ]}
               />
             )}
@@ -181,6 +238,51 @@ export function ScrmChannelCodeModal({
             />
           )}
         </FormField>
+        {!editing && entryType === 'GROUP_JOIN_WAY' ? (
+          <>
+            <FormField label={`关联客户群（已选 ${selectedGroupChatIds.length}/5 个）`}>
+              {() => (
+                <Surface tone="plain" border="hairline" radius="md" padding="sm">
+                  <div className="flex max-h-36 flex-col gap-1.5 overflow-y-auto overscroll-contain">
+                    {groupOptions.length === 0 ? (
+                      <Text size="label" tone="muted">暂未同步到客户群，请先在「客户群与侧边栏」同步客户群</Text>
+                    ) : (
+                      groupOptions.map((g) => (
+                        <Checkbox
+                          key={g.chatId}
+                          name={`groupJoin_${g.chatId}`}
+                          checked={selectedGroupChatIds.includes(g.chatId)}
+                          onCheckedChange={(checked) => toggleGroupChat(g.chatId, checked)}
+                          label={`${g.name}（${g.memberCount}/200 人）`}
+                        />
+                      ))
+                    )}
+                  </div>
+                </Surface>
+              )}
+            </FormField>
+            <Switch
+              name="autoCreateRoom"
+              checked={autoCreateRoom}
+              onCheckedChange={setAutoCreateRoom}
+              label="群满 200 人自动建新群"
+            />
+            {autoCreateRoom && (
+              <FormField id="scrm-room-base-name" label="自动建群名称前缀（选填）">
+                {(field) => (
+                  <TextInput
+                    {...field}
+                    name="roomBaseName"
+                    autoComplete="off"
+                    placeholder="例如：朝阳门店福利群…"
+                    value={roomBaseName}
+                    onChange={(e) => setRoomBaseName(e.target.value)}
+                  />
+                )}
+              </FormField>
+            )}
+          </>
+        ) : null}
         {!editing && entryType === 'KF_LINK' && connection && connection.kfAccounts.length > 0 ? (
           <FormField id="scrm-entry-kf" label="关联微信客服账号">
             {(field) => (
@@ -193,7 +295,7 @@ export function ScrmChannelCodeModal({
             )}
           </FormField>
         ) : null}
-        {!editing && connection && connection.members.length > 0 ? (
+        {!editing && entryType !== 'GROUP_JOIN_WAY' && connection && connection.members.length > 0 ? (
           <FormField id="scrm-entry-servicer" label="接待人">
             {(field) => (
               <SelectInput
@@ -243,7 +345,9 @@ export function ScrmChannelCodeModal({
             />
           )}
         </FormField>
-        <Text size="label" tone="muted">好友活码用于添加顾问，微信客服入口支持免加好友咨询。</Text>
+        <Text size="label" tone="muted">
+          好友活码用于添加顾问，微信客服入口支持免加好友咨询，客户群活码支持扫码自动拉群与满员续命。
+        </Text>
       </div>
     </Modal>
   );

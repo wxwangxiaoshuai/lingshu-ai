@@ -34,6 +34,8 @@ import {
   type WecomCodeConfirmCardProps,
   type WecomDailyBriefCardProps,
   type WecomFeedbackDigestCardProps,
+  type WecomGroupBroadcastConfirmCardProps,
+  type WecomGroupCodeConfirmCardProps,
   type WecomMomentsConfirmCardProps,
   type WecomOpsConfirmCardProps,
   type WecomWakeupConfirmCardProps,
@@ -56,6 +58,10 @@ import {
   WecomMomentsConfirmCard,
   WecomWakeupConfirmCard,
 } from './wecom-nurture-cards.js';
+import {
+  WecomGroupBroadcastConfirmCard,
+  WecomGroupCodeConfirmCard,
+} from './wecom-group-cards.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { DesktopExecutionCard } from './desktop-execution-card.js';
 import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
@@ -800,6 +806,26 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component }) => {
       const p = component.props as unknown as WecomFeedbackDigestCardProps;
       return <WecomFeedbackDigestCard {...p} />;
+    },
+  });
+
+  // 37. wecom_group_code_confirm：企微客户群活码 L2 审批确认卡（927）
+  registerA2UIBusinessCard('wecom_group_code_confirm', {
+    allowedActionKinds: ['HITL_DECISION', 'INSPECT_NAV'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as WecomGroupCodeConfirmCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <WecomGroupCodeConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 38. wecom_group_broadcast_confirm：企微客户群精准合规群发 L2 审批确认卡（927）
+  registerA2UIBusinessCard('wecom_group_broadcast_confirm', {
+    allowedActionKinds: ['HITL_DECISION', 'LOCAL_UI'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as WecomGroupBroadcastConfirmCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <WecomGroupBroadcastConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
     },
   });
 }

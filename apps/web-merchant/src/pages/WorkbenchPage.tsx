@@ -430,6 +430,8 @@ export function WorkbenchPage() {
           setWecomMomentsModalId(req.refId);
         } else if (req.modalKind === 'wecom_feedback_apply_confirm') {
           setWecomFeedbackModalId(req.refId);
+        } else if (req.modalKind === 'wecom_group_code_poster') {
+          navigate('/scrm?tab=codes');
         }
       },
       resolveMediaUrl,

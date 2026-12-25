@@ -653,7 +653,7 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
       const res = await callApi<
         WecomApiEnvelope & {
           next_cursor?: string;
-          send_list?: Array<{ external_userid: string; status: 0 | 1 | 2 | 3; send_time?: number }>;
+          send_list?: Array<{ external_userid?: string; chat_id?: string; status: 0 | 1 | 2 | 3; send_time?: number }>;
         }
       >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/get_groupmsg_send_result', 'POST', {
         msgid: input.msgid,
@@ -663,8 +663,9 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
       });
       assertOk(res, 'externalcontact/get_groupmsg_send_result');
       return {
+        // 企微客户群群发（chat_type='group'）返回 chat_id，单聊返回 external_userid，需同时兼容
         sendList: (res.send_list ?? []).map((s) => ({
-          externalUserId: s.external_userid,
+          externalUserId: s.external_userid ?? s.chat_id ?? '',
           status: s.status,
           sendTime: s.send_time,
         })),
@@ -729,6 +730,267 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
         })),
         nextCursor: res.next_cursor || undefined,
       };
+    },
+
+    async getOAuthUserInfo(tenantId, connectionId, creds, code) {
+      const res = await callApi<WecomApiEnvelope & { userid?: string; UserId?: string }>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        `/cgi-bin/auth/getuserinfo?code=${encodeURIComponent(code)}`,
+        'GET',
+      );
+      assertOk(res, 'auth/getuserinfo');
+      const wecomUserId = String(res.userid ?? res.UserId ?? '').trim();
+      if (!wecomUserId) {
+        throw AppError.of({ code: 'WECOM_SIDEBAR_ACCESS_DENIED', httpStatus: 403, message: '仅限企业内部成员使用企微侧边栏' });
+      }
+      return { wecomUserId };
+    },
+
+    async getJsApiTickets(tenantId, connectionId, creds, forceRefresh) {
+      const corpKey = RedisKeys.wecomJsApiTicket(tenantId, connectionId, 'corp');
+      const agentKey = RedisKeys.wecomJsApiTicket(tenantId, connectionId, 'agent');
+      if (!forceRefresh) {
+        const [c, a] = await Promise.all([deps.redis.get(corpKey), deps.redis.get(agentKey)]);
+        if (c && a) return { corpTicket: c, agentTicket: a };
+      }
+      const [corpRes, agentRes] = await Promise.all([
+        callApi<WecomApiEnvelope & { ticket?: string }>(tenantId, connectionId, creds, 'app', '/cgi-bin/get_jsapi_ticket', 'GET'),
+        callApi<WecomApiEnvelope & { ticket?: string }>(tenantId, connectionId, creds, 'app', '/cgi-bin/ticket/get?type=agent_config', 'GET'),
+      ]);
+      assertOk(corpRes, 'get_jsapi_ticket');
+      assertOk(agentRes, 'ticket/get?type=agent_config');
+      const corpTicket = String(corpRes.ticket ?? '');
+      const agentTicket = String(agentRes.ticket ?? '');
+      await Promise.all([
+        deps.redis.set(corpKey, corpTicket, 'EX', 7000),
+        deps.redis.set(agentKey, agentTicket, 'EX', 7000),
+      ]);
+      return { corpTicket, agentTicket };
+    },
+
+    async listDepartments(tenantId, connectionId, creds) {
+      const res = await callApi<
+        WecomApiEnvelope & { department?: Array<{ id: number; name?: string; parentid?: number }> }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/department/list', 'GET');
+      assertOk(res, 'department/list');
+      return (res.department ?? []).map((d) => ({
+        id: d.id,
+        name: d.name ?? `部门 ${d.id}`,
+        parentId: d.parentid ?? 0,
+      }));
+    },
+
+    async sendAppTemplateCard(tenantId, connectionId, creds, input) {
+      const res = await callApi<WecomApiEnvelope>(tenantId, connectionId, creds, 'app', '/cgi-bin/message/send', 'POST', {
+        touser: input.toWecomUserId,
+        msgtype: 'template_card',
+        agentid: creds.agentId,
+        template_card: {
+          card_type: 'text_notice',
+          main_title: { title: input.mainTitle, ...(input.subTitle ? { desc: input.subTitle } : {}) },
+          ...(input.desc ? { sub_title_text: input.desc } : {}),
+          card_action: { type: 1, url: input.cardActionUrl },
+        },
+      });
+      assertOk(res, 'message/send(template_card)');
+    },
+
+    async createGroupJoinWay(tenantId, connectionId, creds, input) {
+      const res = await callApi<WecomApiEnvelope & { config_id?: string }>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        '/cgi-bin/externalcontact/groupchat/add_join_way',
+        'POST',
+        {
+          scene: 2,
+          chat_id_list: [...input.chatIdList],
+          auto_create_room: input.autoCreateRoom ? 1 : 0,
+          ...(input.roomBaseName ? { room_base_name: input.roomBaseName } : {}),
+          ...(input.roomBaseId ? { room_base_id: input.roomBaseId } : {}),
+          ...(input.state ? { state: input.state } : {}),
+          ...(input.remark ? { remark: input.remark } : {}),
+        },
+      );
+      assertOk(res, 'groupchat/add_join_way');
+      const configId = String(res.config_id ?? '');
+      const detail = await callApi<WecomApiEnvelope & { join_way?: { qr_code?: string } }>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        '/cgi-bin/externalcontact/groupchat/get_join_way',
+        'POST',
+        { config_id: configId },
+      );
+      assertOk(detail, 'groupchat/get_join_way');
+      return { configId, qrCodeUrl: String(detail.join_way?.qr_code ?? '') };
+    },
+
+    async updateGroupJoinWay(tenantId, connectionId, creds, input) {
+      const res = await callApi<WecomApiEnvelope>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        '/cgi-bin/externalcontact/groupchat/update_join_way',
+        'POST',
+        {
+          config_id: input.configId,
+          scene: 2,
+          chat_id_list: [...input.chatIdList],
+          auto_create_room: input.autoCreateRoom ? 1 : 0,
+          ...(input.roomBaseName ? { room_base_name: input.roomBaseName } : {}),
+          ...(input.roomBaseId ? { room_base_id: input.roomBaseId } : {}),
+          ...(input.state ? { state: input.state } : {}),
+        },
+      );
+      assertOk(res, 'groupchat/update_join_way');
+    },
+
+    async listGroupChats(tenantId, connectionId, creds, input) {
+      const res = await callApi<
+        WecomApiEnvelope & { group_chat_list?: Array<{ chat_id: string; status: number }>; next_cursor?: string }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/groupchat/list', 'POST', {
+        ...(input?.cursor ? { cursor: input.cursor } : {}),
+        limit: Math.min(Math.max(input?.limit ?? 100, 1), 1000),
+      });
+      assertOk(res, 'groupchat/list');
+      return {
+        items: (res.group_chat_list ?? []).map((g) => ({ chatId: g.chat_id, status: g.status })),
+        nextCursor: res.next_cursor || undefined,
+      };
+    },
+
+    async getGroupChatDetail(tenantId, connectionId, creds, chatId) {
+      const res = await callApi<
+        WecomApiEnvelope & {
+          group_chat?: {
+            chat_id: string;
+            name?: string;
+            owner: string;
+            status?: number;
+            member_list?: Array<{
+              userid: string;
+              type: 1 | 2;
+              unionid?: string;
+              name?: string;
+              join_time: number;
+              join_scene?: number;
+              state?: string;
+            }>;
+          };
+        }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/groupchat/get', 'POST', {
+        chat_id: chatId,
+        need_name: 1,
+      });
+      assertOk(res, 'groupchat/get');
+      const g = res.group_chat;
+      return {
+        chatId: g?.chat_id ?? chatId,
+        name: g?.name || '未命名客户群',
+        owner: g?.owner ?? '',
+        status: g?.status ?? 0,
+        members: (g?.member_list ?? []).map((m) => ({
+          userId: m.userid,
+          type: m.type,
+          unionid: m.unionid,
+          name: m.name,
+          joinTime: m.join_time,
+          joinScene: m.join_scene,
+          state: m.state,
+        })),
+      };
+    },
+
+    async upsertGroupWelcomeTemplate(tenantId, connectionId, creds, input) {
+      const path = input.templateId
+        ? '/cgi-bin/externalcontact/group_welcome_template/edit'
+        : '/cgi-bin/externalcontact/group_welcome_template/add';
+      const payload: Record<string, unknown> = {
+        ...(input.templateId ? { template_id: input.templateId } : {}),
+        text: { content: input.text },
+        notify: input.notify,
+      };
+      if (input.imageMediaId) payload.image = { media_id: input.imageMediaId };
+      if (input.link) payload.link = input.link;
+      const res = await callApi<WecomApiEnvelope & { template_id?: string }>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        path,
+        'POST',
+        payload,
+      );
+      assertOk(res, path);
+      return { templateId: String(res.template_id ?? input.templateId ?? '') };
+    },
+
+    async addGroupMsgTemplate(tenantId, connectionId, creds, input) {
+      const attachments = (input.imageMediaIds ?? []).map((mediaId) => ({
+        msgtype: 'image',
+        image: { media_id: mediaId },
+      }));
+      const res = await callApi<WecomApiEnvelope & { msgid?: string; fail_list?: string[] }>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        '/cgi-bin/externalcontact/add_msg_template',
+        'POST',
+        {
+          chat_type: 'group',
+          sender: input.sender,
+          chat_id_list: [...input.chatIdList],
+          text: { content: input.text },
+          ...(attachments.length > 0 ? { attachments } : {}),
+        },
+      );
+      assertOk(res, 'externalcontact/add_msg_template(group)');
+      return { msgId: String(res.msgid ?? ''), failList: res.fail_list ?? [] };
+    },
+
+    async getGroupChatStatistic(tenantId, connectionId, creds, input) {
+      const res = await callApi<
+        WecomApiEnvelope & {
+          items?: Array<{
+            owner: string;
+            data: {
+              new_chat_cnt?: number;
+              chat_total?: number;
+              chat_has_msg?: number;
+              new_member_cnt?: number;
+              member_total?: number;
+              member_has_msg?: number;
+              msg_total?: number;
+            };
+          }>;
+        }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/groupchat/statistic', 'POST', {
+        day_begin_time: input.dayBeginTime,
+        day_end_time: input.dayEndTime,
+        owner_filter: { userid_list: [...input.ownerUserIds] },
+      });
+      assertOk(res, 'groupchat/statistic');
+      const d = new Date(input.dayBeginTime * 1000);
+      const statDateKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+      return (res.items ?? []).map((it) => ({
+        ownerWecomUserId: it.owner,
+        statDateKey,
+        chatTotal: it.data.chat_total ?? 0,
+        chatHasMsg: it.data.chat_has_msg ?? 0,
+        newChatCnt: it.data.new_chat_cnt ?? 0,
+        newMemberCnt: it.data.new_member_cnt ?? 0,
+        memberTotal: it.data.member_total ?? 0,
+        memberHasMsg: it.data.member_has_msg ?? 0,
+        msgTotal: it.data.msg_total ?? 0,
+      }));
     },
   };
 }

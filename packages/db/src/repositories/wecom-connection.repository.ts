@@ -154,16 +154,24 @@ export const wecomConnectionRepository = {
       readonly lastSyncedAt?: Date;
       readonly autoWakeupEnabled?: boolean;
       readonly autoMomentsEnabled?: boolean;
+      readonly sidebarDomain?: string | null;
+      readonly sidebarDomainVerifiedAt?: Date | null;
+      readonly sidebarAllowAllActiveMembers?: boolean;
+      readonly autoGroupHealthEnabled?: boolean;
       readonly lastContactSyncAt?: Date | null;
       readonly bumpVersion?: boolean;
+      readonly bumpSidebarRevocationEpoch?: boolean;
     },
   ): Promise<WecomConnectionRow | null> {
-    const { bumpVersion, ...fields } = patch;
+    const { bumpVersion, bumpSidebarRevocationEpoch, ...fields } = patch;
     const [row] = await tx
       .update(wecomConnections)
       .set({
         ...fields,
         ...(bumpVersion ? { configVersion: sql`${wecomConnections.configVersion} + 1` } : {}),
+        ...(bumpSidebarRevocationEpoch
+          ? { sidebarRevocationEpoch: sql`${wecomConnections.sidebarRevocationEpoch} + 1` }
+          : {}),
         updatedAt: new Date(),
       })
       .where(tenantWhere(wecomConnections, tenantId, eq(wecomConnections.id, connectionId)))
@@ -426,6 +434,121 @@ export const wecomConnectionRepository = {
     return row ?? null;
   },
 
+  async findMemberById(
+    tx: TenantTx,
+    tenantId: TenantId,
+    memberId: WecomMemberId,
+  ): Promise<WecomMemberRow | null> {
+    const [row] = await tx
+      .select()
+      .from(wecomMembers)
+      .where(tenantWhere(wecomMembers, tenantId, eq(wecomMembers.id, memberId)))
+      .limit(1);
+    return row ?? null;
+  },
+
+  async findMemberByWecomUserId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    wecomUserId: string,
+  ): Promise<WecomMemberRow | null> {
+    const [row] = await tx
+      .select()
+      .from(wecomMembers)
+      .where(
+        tenantWhere(
+          wecomMembers,
+          tenantId,
+          eq(wecomMembers.connectionId, connectionId),
+          eq(wecomMembers.wecomUserId, wecomUserId),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  },
+
+  async updateMemberLastPickedStore(
+    tx: TenantTx,
+    tenantId: TenantId,
+    memberId: WecomMemberId,
+    storeId: StoreId,
+  ): Promise<void> {
+    await tx
+      .update(wecomMembers)
+      .set({ lastPickedStoreId: storeId, updatedAt: new Date() })
+      .where(tenantWhere(wecomMembers, tenantId, eq(wecomMembers.id, memberId)));
+  },
+
+  async setMemberActiveByWecomUserId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    wecomUserId: string,
+    isActive: boolean,
+  ): Promise<WecomMemberRow | null> {
+    const [row] = await tx
+      .update(wecomMembers)
+      .set({ isActive, updatedAt: new Date() })
+      .where(
+        tenantWhere(
+          wecomMembers,
+          tenantId,
+          eq(wecomMembers.connectionId, connectionId),
+          eq(wecomMembers.wecomUserId, wecomUserId),
+        ),
+      )
+      .returning();
+    return row ?? null;
+  },
+
+  /** 批量将不在远端在职列表中的成员置为非在职，返回受影响成员 ID（供事务外驱逐会话） */
+  async deactivateMembersNotInList(
+    tx: TenantTx,
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    activeWecomUserIds: readonly string[],
+  ): Promise<WecomMemberId[]> {
+    if (activeWecomUserIds.length === 0) return [];
+    const rows = await tx
+      .update(wecomMembers)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(
+        tenantWhere(
+          wecomMembers,
+          tenantId,
+          eq(wecomMembers.connectionId, connectionId),
+          eq(wecomMembers.isActive, true),
+          sql`${wecomMembers.wecomUserId} NOT IN (${sql.join(
+            activeWecomUserIds.map((uid) => sql`${uid}`),
+            sql`, `,
+          )})`,
+        ),
+      )
+      .returning({ id: wecomMembers.id });
+    return rows.map((r) => r.id);
+  },
+
+  async batchUpdateMemberStores(
+    tx: TenantTx,
+    tenantId: TenantId,
+    updates: readonly { readonly memberId: WecomMemberId; readonly storeId: StoreId }[],
+  ): Promise<WecomMemberId[]> {
+    if (updates.length === 0) return [];
+    const now = new Date();
+    const valuesSql = sql.join(
+      updates.map((u) => sql`(${u.memberId}::text, ${u.storeId}::text)`),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      UPDATE wecom_members AS m
+      SET store_id = v.store_id, updated_at = ${now}
+      FROM (VALUES ${valuesSql}) AS v(id, store_id)
+      WHERE m.tenant_id = ${tenantId} AND m.id = v.id
+    `);
+    return updates.map((u) => u.memberId);
+  },
+
   async upsertCorpTag(
     tx: TenantTx,
     tenantId: TenantId,
@@ -584,6 +707,30 @@ export const wecomConnectionRepository = {
         wecomTagId,
       })),
     );
+  },
+
+  /** 平台只读游标分页列出活跃企微连接（按 id ASC，供每日 04:00 成员状态对账使用） */
+  async listActiveConnectionsCursorPlatform(
+    tx: PlatformTx,
+    afterId: string | null,
+    limit = 50,
+  ): Promise<readonly Pick<WecomConnectionRow, 'id' | 'tenantId' | 'corpId' | 'encryptedCredentials' | 'keyVersion'>[]> {
+    const conds = [eq(wecomConnections.status, 'ACTIVE'), isNull(wecomConnections.deletedAt)];
+    if (afterId) {
+      conds.push(sql`${wecomConnections.id} > ${afterId}`);
+    }
+    return tx
+      .select({
+        id: wecomConnections.id,
+        tenantId: wecomConnections.tenantId,
+        corpId: wecomConnections.corpId,
+        encryptedCredentials: wecomConnections.encryptedCredentials,
+        keyVersion: wecomConnections.keyVersion,
+      })
+      .from(wecomConnections)
+      .where(and(...conds))
+      .orderBy(asc(wecomConnections.id))
+      .limit(limit);
   },
 
   /** 平台只读列出全部活跃企微连接，供每日错峰存量同步调度使用 */

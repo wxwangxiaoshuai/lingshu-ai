@@ -3,14 +3,17 @@ import type {
   LeadActivityType,
   LeadId,
   LeadIntentLevel,
+  LeadStatus,
   StoreId,
   TenantContext,
+  TenantId,
 } from '@lingshu/shared';
 import {
   leadNurtureRepository,
   withTenantTransaction,
   type LingShuDb,
   type SilentWecomLeadRow,
+  type TenantTx,
 } from '@lingshu/db';
 
 export type { SilentWecomLeadRow };
@@ -63,6 +66,21 @@ export interface LeadNurtureQueryPort {
       readonly updatedAt: Date;
     }[]
   >;
+
+  listLeadStatusesInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    leadIds: readonly LeadId[],
+  ): Promise<
+    Map<
+      LeadId,
+      {
+        readonly status: LeadStatus;
+        readonly lastFollowedAt: Date | null;
+        readonly lastTouchAt: Date;
+      }
+    >
+  >;
 }
 
 export function createLeadNurtureQueryPort(db: LingShuDb): LeadNurtureQueryPort {
@@ -101,6 +119,10 @@ export function createLeadNurtureQueryPort(db: LingShuDb): LeadNurtureQueryPort 
       return withTenantTransaction(db, ctx.tenantId, (tx) =>
         leadNurtureRepository.listLostLeadsForFeedback(tx, ctx.tenantId, input.since, input.limit),
       );
+    },
+
+    listLeadStatusesInTx(tx, tenantId, leadIds) {
+      return leadNurtureRepository.listLeadStatusesInTx(tx, tenantId, leadIds);
     },
   };
 }

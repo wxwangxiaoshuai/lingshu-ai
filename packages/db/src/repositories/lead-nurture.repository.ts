@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm
 import {
   IdFactory,
   type LeadActivityActorType,
+  type LeadActivityId,
   type LeadActivityType,
   type LeadId,
   type LeadIntentLevel,
@@ -11,7 +12,7 @@ import {
 } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
 import { tenantWhere } from '../tenant-scope.js';
-import { leadActivities, leads, leadTouchpoints } from '../schema/lead.js';
+import { leadActivities, leads, leadTouchpoints, type LeadActivityRow, type LeadRow } from '../schema/lead.js';
 
 export interface SilentWecomLeadRow {
   readonly leadId: LeadId;
@@ -278,5 +279,147 @@ export const leadNurtureRepository = {
       closeNote: r.closeNote,
       updatedAt: r.updatedAt,
     }));
+  },
+
+  /** 同事务批量查询线索实时状态与最近跟进时间（供 928 审批锁内二次过滤 WON/LOST/INVALID） */
+  async listLeadStatusesInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    leadIds: readonly LeadId[],
+  ): Promise<
+    Map<
+      LeadId,
+      {
+        readonly status: LeadStatus;
+        readonly lastFollowedAt: Date | null;
+        readonly lastTouchAt: Date;
+      }
+    >
+  > {
+    const map = new Map<
+      LeadId,
+      { readonly status: LeadStatus; readonly lastFollowedAt: Date | null; readonly lastTouchAt: Date }
+    >();
+    if (leadIds.length === 0) return map;
+    const rows = await tx
+      .select({
+        id: leads.id,
+        status: leads.status,
+        lastFollowedAt: leads.lastFollowedAt,
+        lastTouchAt: leads.lastTouchAt,
+      })
+      .from(leads)
+      .where(tenantWhere(leads, tenantId, inArray(leads.id, [...leadIds]), isNull(leads.deletedAt)));
+    for (const r of rows) {
+      map.set(r.id as LeadId, {
+        status: r.status,
+        lastFollowedAt: r.lastFollowedAt,
+        lastTouchAt: r.lastTouchAt,
+      });
+    }
+    return map;
+  },
+
+  async findActivityByIdempotencyKey(
+    tx: TenantTx,
+    tenantId: TenantId,
+    idempotencyKey: string,
+  ): Promise<LeadActivityRow | null> {
+    const [row] = await tx
+      .select()
+      .from(leadActivities)
+      .where(tenantWhere(leadActivities, tenantId, eq(leadActivities.idempotencyKey, idempotencyKey)))
+      .limit(1);
+    return row ?? null;
+  },
+
+  async findActivityById(
+    tx: TenantTx,
+    tenantId: TenantId,
+    activityId: LeadActivityId,
+  ): Promise<LeadActivityRow | null> {
+    const [row] = await tx
+      .select()
+      .from(leadActivities)
+      .where(tenantWhere(leadActivities, tenantId, eq(leadActivities.id, activityId)))
+      .limit(1);
+    return row ?? null;
+  },
+
+  async listRecentActivitiesByLead(
+    tx: TenantTx,
+    tenantId: TenantId,
+    leadId: LeadId,
+    limit = 10,
+  ): Promise<LeadActivityRow[]> {
+    return tx
+      .select()
+      .from(leadActivities)
+      .where(tenantWhere(leadActivities, tenantId, eq(leadActivities.leadId, leadId)))
+      .orderBy(desc(leadActivities.createdAt), desc(leadActivities.id))
+      .limit(limit);
+  },
+
+  async insertSidebarActivity(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly leadId: LeadId;
+      readonly activityType: LeadActivityType;
+      readonly actorType: LeadActivityActorType;
+      readonly actorId: string;
+      readonly actorName: string;
+      readonly fromStatus?: LeadStatus | null;
+      readonly toStatus?: LeadStatus | null;
+      readonly amountCents?: number | null;
+      readonly summary: string;
+      readonly payloadJson?: Record<string, unknown>;
+      readonly idempotencyKey: string;
+      readonly createdAt?: Date;
+    },
+  ): Promise<LeadActivityRow> {
+    const [row] = await tx
+      .insert(leadActivities)
+      .values({
+        id: IdFactory.leadActivity(),
+        tenantId,
+        leadId: input.leadId,
+        activityType: input.activityType,
+        actorType: input.actorType,
+        actorId: input.actorId,
+        actorName: input.actorName,
+        fromStatus: input.fromStatus ?? null,
+        toStatus: input.toStatus ?? null,
+        amountCents: input.amountCents ?? null,
+        summary: input.summary,
+        payloadJson: input.payloadJson ?? {},
+        idempotencyKey: input.idempotencyKey,
+        createdAt: input.createdAt ?? new Date(),
+      })
+      .returning();
+    return row!;
+  },
+
+  /** 批量按外部联系人 ID 查高意向（A/B）且未成交未流失线索（供群聊侧边栏与 PC 高意向弹窗单次 SQL 交集） */
+  async batchFindHighIntentByExternalUserIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    externalUserIds: readonly string[],
+  ): Promise<LeadRow[]> {
+    if (externalUserIds.length === 0) return [];
+    return tx
+      .select()
+      .from(leads)
+      .where(
+        tenantWhere(
+          leads,
+          tenantId,
+          inArray(leads.wecomExternalUserId, [...externalUserIds]),
+          inArray(leads.intentLevel, ['A', 'B']),
+          inArray(leads.status, ['NEW', 'CONTACTING', 'QUALIFIED']),
+          isNull(leads.deletedAt),
+        ),
+      )
+      .orderBy(desc(leads.lastTouchAt));
   },
 };

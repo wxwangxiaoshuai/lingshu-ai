@@ -15,14 +15,16 @@ import {
 import { useMerchantSession } from '../../session/merchant-session';
 import { ScrmChannelCodesTab } from './ScrmChannelCodesTab';
 import { ScrmConnectModal } from './ScrmConnectModal';
+import { ScrmGroupsTab } from './ScrmGroupsTab';
 import { ScrmHostingTab } from './ScrmHostingTab';
 import { ScrmKpiStrip } from './ScrmKpiStrip';
 import { ScrmNurtureTab, type ScrmNurtureView } from './ScrmNurtureTab';
 import { ScrmSettingsTab } from './ScrmSettingsTab';
+import { ScrmSidebarPreviewModal } from './ScrmSidebarPreviewModal';
 import { ScrmTrialSandbox } from './ScrmTrialSandbox';
 import { scrmApi, type ScrmConnectionSummaryDto, type ScrmOverviewDto } from './scrm.api';
 
-type ScrmTab = 'hosting' | 'codes' | 'nurture' | 'settings';
+type ScrmTab = 'hosting' | 'codes' | 'groups' | 'nurture' | 'settings';
 
 /** 商家端独立一级「私域中心」（/scrm）三 Tab 轻工作台 */
 export function ScrmPage() {
@@ -38,6 +40,7 @@ export function ScrmPage() {
   const [createNonce, setCreateNonce] = useState(0);
   const [probeNonce, setProbeNonce] = useState(0);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [sidebarPreviewOpen, setSidebarPreviewOpen] = useState(false);
 
   const isMultiStoreOwner = user?.role === 'tenant_owner' && stores.length > 1;
   const canManageTenantConfig =
@@ -205,6 +208,17 @@ export function ScrmPage() {
                 ),
               },
               {
+                value: 'groups',
+                label: '客户群与侧边栏',
+                content: (
+                  <ScrmGroupsTab
+                    storeId={activeStoreFilter}
+                    canManage={canManageCodes}
+                    onOpenSidebarPreview={() => setSidebarPreviewOpen(true)}
+                  />
+                ),
+              },
+              {
                 value: 'nurture',
                 label: '养熟与复盘',
                 content: (
@@ -224,10 +238,12 @@ export function ScrmPage() {
                     connection={connection}
                     overview={overview}
                     canManageTenantConfig={canManageTenantConfig}
+                    isTenantOwner={user?.role === 'tenant_owner'}
                     defaultStoreId={defaultStoreId}
                     probeNonce={probeNonce}
                     onRefresh={() => void loadAll()}
                     onGoCodes={() => handleTabChange('codes')}
+                    onOpenSidebarPreview={() => setSidebarPreviewOpen(true)}
                   />
                 ),
               },
@@ -240,6 +256,10 @@ export function ScrmPage() {
         connection={connection}
         onClose={() => setConnectOpen(false)}
         onSaved={() => void loadAll()}
+      />
+      <ScrmSidebarPreviewModal
+        open={sidebarPreviewOpen}
+        onClose={() => setSidebarPreviewOpen(false)}
       />
     </PageContainer>
   );

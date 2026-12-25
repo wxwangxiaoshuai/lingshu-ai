@@ -22,10 +22,15 @@ import { createDbPool, desktopRepository, subscriptionRepository, tenantReposito
 import {
   createWecomApiModule,
   createWecomHitlSyncAdapter,
+  registerWecomGroupsRoutes,
   registerWecomNurtureRoutes,
+  registerWecomPublicMediaRoutes,
   registerWecomScrmRoutes,
+  registerWecomSidebarRoutes,
+  registerWecomVerifyFileRoutes,
   registerWecomWebhookRoutes,
 } from './modules/wecom/index.js';
+import { resolveAssetFilenameByMime } from '@lingshu/core-domains/wecom';
 import { createGeoComplianceAdapter,
   createBochaWebSearchAdapter,
   createMockWebSearchAdapter,
@@ -67,7 +72,7 @@ import {
 } from '@lingshu/shared';
 import { registerRecoveryRoutes } from './modules/job-control/recovery.routes.js';
 import { registerAdminJobRoutes } from './modules/job-control/admin-job.routes.js';
-import { loadEnv, type ApiEnv } from './config/env.js';
+import { loadEnv, resolveCookieSecure, type ApiEnv } from './config/env.js';
 import {
   createRedisSessionStore,
   type SessionStorePort,
@@ -1960,22 +1965,30 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
                   ) {
                     return assetDistribution.resolveAssetsForWecomDispatch(ctx, tenantId, storeId, assetIds);
                   },
+                  async searchSidebarAssets(
+                    tenantId: import('@lingshu/shared').TenantId,
+                    range: import('@lingshu/shared').StoreId | null | undefined,
+                    query?: { readonly q?: string; readonly limit?: number },
+                  ) {
+                    return assetDistribution.searchSidebarAssets(tenantId, range, query);
+                  },
                   async downloadAssetBuffer(
                     storageKey: string,
                     providerCode?: import('@lingshu/shared').StorageProviderCode,
+                    mimeType?: string,
                   ) {
                     const sep = storageKey.indexOf('::');
                     if (sep > 0) {
                       const tid = storageKey.slice(0, sep) as import('@lingshu/shared').TenantId;
                       const fileId = storageKey.slice(sep + 2) as import('@lingshu/shared').FileId;
                       const res = await fileCenter.fileQueryPort.getObjectBuffer(tid, fileId);
-                      return { buffer: res.buffer, filename: `${fileId}.jpg` };
+                      return { buffer: res.buffer, filename: resolveAssetFilenameByMime(fileId, mimeType) };
                     }
                     const storage = providerCode
                       ? fileCenter.storageRegistry.get(providerCode)
                       : fileCenter.storageRegistry.getDefault();
                     const buffer = await storage.getObjectBuffer(storageKey);
-                    return { buffer, filename: 'store-photo.jpg' };
+                    return { buffer, filename: resolveAssetFilenameByMime(storageKey, mimeType) };
                   },
                 }
               : undefined;
@@ -2009,6 +2022,75 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             modelPort: wecomModelPort,
             assetSearchPort: wecomAssetSearchPort,
             hitlSyncPort: createWecomHitlSyncAdapter({ coordinator: wecomCoordinator }),
+            leadEventBus,
+            brandCardPort: geoModule.anchorService,
+            resolveAssetForPublicWecomProxy: assetDistribution
+              ? (tenantId, assetId) => assetDistribution.resolveAssetForPublicWecomProxy(tenantId, assetId)
+              : undefined,
+            signShortStorageUrl: fileCenter
+              ? async ({ providerCode, storageKey, expiresInSeconds }) => {
+                  const storage = providerCode
+                    ? fileCenter.storageRegistry.get(providerCode)
+                    : fileCenter.storageRegistry.getDefault();
+                  const { downloadUrl } = await storage.presignDownload({
+                    objectKey: storageKey,
+                    expiresInSeconds,
+                  });
+                  return downloadUrl;
+                }
+              : undefined,
+            kbSearchPort: kbCenter
+              ? {
+                  async search(ctx, input) {
+                    const res = await kbCenter.searchService.search(ctx, {
+                      query: input.query,
+                      storeId: input.storeId,
+                      topK: input.topK ?? 3,
+                      callerSource: 'wecom_cs',
+                    });
+                    return res.hits.map((h) => ({
+                      chunkId: h.parentChunkId,
+                      title: h.documentTitle,
+                      content: h.content,
+                    }));
+                  },
+                }
+              : undefined,
+            onToggleHealthRoutine: async (ctx, enabled) => {
+              const { items: existingList } = await proactiveRoutineService.listRoutines(ctx, 'ALL');
+              const existing = existingList.find((r) => r.routineType === 'WECOM_GROUP_HEALTH_PATROL');
+              if (enabled) {
+                if (existing) {
+                  if (existing.status !== 'ACTIVE') {
+                    await proactiveRoutineService.resumeRoutine(ctx, existing.id);
+                  }
+                } else {
+                  await proactiveRoutineService.createRoutine(ctx, {
+                    routineType: 'WECOM_GROUP_HEALTH_PATROL',
+                    name: '企微客户群每日健康巡检',
+                    scope: 'TENANT',
+                    storeId: null,
+                    recipientPolicy: 'SCOPE_MANAGERS',
+                    scheduleConfig: { cadence: 'DAILY', timeHm: '09:00' },
+                  });
+                }
+              } else {
+                await withTenantTransaction(dbHandle.db, ctx.tenantId, (tx) =>
+                  proactiveRoutineService.pauseRoutinesByTypesForSystem(
+                    tx,
+                    ctx.tenantId,
+                    ['WECOM_GROUP_HEALTH_PATROL'],
+                    '商家在私域中心关闭客户群每日健康巡检',
+                  ),
+                );
+              }
+            },
+            sidebarCnameTarget: env.WECOM_SIDEBAR_CNAME_TARGET,
+            sidebarStateSecret: env.WECOM_SIDEBAR_STATE_SECRET,
+            publicMediaSecret: env.WECOM_PUBLIC_MEDIA_SECRET,
+            publicMediaBaseUrl: env.WECOM_PUBLIC_MEDIA_BASE_URL,
+            geoPublicBaseUrl: env.GEO_PUBLIC_BASE_URL,
+            isProduction: env.NODE_ENV === 'production',
             geoAnchor: geoModule.anchorService,
             viralRadar: sharedViralModule?.radarService,
             kbFeedbackPort: kbCenter
@@ -2066,6 +2148,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               wakeupService: wecomMod.wakeupService,
               momentsService: wecomMod.momentsService,
               feedbackService: wecomMod.feedbackService,
+              groupHealthService: wecomMod.groupHealthService,
             });
           }
           registerWecomScrmRoutes(merchantApp, {
@@ -2148,8 +2231,34 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               },
             });
           }
+          if (wecomMod.sidebarCopilotService && wecomMod.groupService && wecomMod.groupBroadcastService) {
+            registerWecomGroupsRoutes(merchantApp, {
+              guards,
+              sidebarAuthService: wecomMod.sidebarAuthService,
+              sidebarCopilotService: wecomMod.sidebarCopilotService,
+              channelEntryService: wecomMod.channelEntryService,
+              groupService: wecomMod.groupService,
+              groupBroadcastService: wecomMod.groupBroadcastService,
+              groupHealthService: wecomMod.groupHealthService,
+            });
+            registerWecomSidebarRoutes(app, {
+              authService: wecomMod.sidebarAuthService,
+              copilotService: wecomMod.sidebarCopilotService,
+              cookieSecure: resolveCookieSecure(env),
+              staticAllowedOrigins: (env.CORS_ALLOWED_ORIGINS ?? '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
+            });
+          }
+          registerWecomVerifyFileRoutes(app, dbHandle.db);
+          registerWecomPublicMediaRoutes(app, {
+            publicMediaService: wecomMod.publicMediaService,
+            redis: redisHandle.client,
+          });
           registerWecomWebhookRoutes(app, {
             db: dbHandle.db,
+            redis: redisHandle.client,
             keyRing: wecomMod.keyRing,
             jobQueue: ownedQueueRegistry,
             welcomeService: wecomMod.welcomeService,

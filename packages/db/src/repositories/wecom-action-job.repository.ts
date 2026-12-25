@@ -351,7 +351,7 @@ export const wecomActionJobRepository = {
         and(
           or(
             and(
-              inArray(wecomActionJobs.kind, ['INGEST', 'TAG']),
+              inArray(wecomActionJobs.kind, ['INGEST', 'TAG', 'FOLLOWUP_REMINDER']),
               inArray(wecomActionJobs.status, ['SENDING', 'INVOKING']),
             ),
             and(

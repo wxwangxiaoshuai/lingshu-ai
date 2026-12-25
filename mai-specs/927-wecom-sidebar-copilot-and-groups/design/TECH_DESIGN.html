@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>企微聊天侧边栏 AI 销冠副驾驶与客户群轻运营闭环 · 技术方案（v4）</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-overview">架构与原则</a>
+        <a href="#sec-data">数据结构（10新表+6改表）</a>
+        <a href="#sec-flows">核心链路与恢复</a>
+        <a href="#sec-modules">接口与模块边界</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结与取舍</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">企微聊天侧边栏 AI 销冠副驾驶与客户群轻运营闭环</h1>
+          <p class="hero-lead">v4 定点加固版：清零第 3 轮 L4 独立评审全部 2 项 P0、7 项 P1 并采纳全部 5 项 P2。修补未分店协作者素材跨店越权（升级 <code>resolveAssetsForWecomDispatch</code> + 新增免 <code>verifyActor</code> 三态 <code>searchSidebarAssets</code> + <code>/media/prepare</code> 非老板锁门店）与入池 <code>assertLeadStoreAccess</code> 403 死锁；补齐 946 三端强制装配与 <code>fanoutBroadcastInTx</code> 播报落库、群 diff 走身份服务禁误唤醒标签、<code>ComplianceHit</code> 兼容适配、双端三分支 <code>blue</code>/<code>LOST_OBJECTION</code>、952 绑案幂等裁决与 <code>DISPATCHED</code> 72h 轮询截断。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 270" width="100%" role="img" aria-label="企微侧边栏物理隔离域、社群精准群发与跨模块闭环架构图">
+              <defs>
+                <marker id="arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+                <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-muted)"/>
+                </marker>
+              </defs>
+              <!-- 左侧多端入口 -->
+              <rect x="14" y="20" width="152" height="68" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="90" y="44" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">企微侧边栏 H5 (双Lazy)</text>
+              <text x="90" y="63" text-anchor="middle" font-size="10" fill="var(--doc-muted)">/wecom-sidebar · 零载PC壳</text>
+              <text x="90" y="78" text-anchor="middle" font-size="10" fill="var(--doc-muted)">/p/wecom-media (30天禁续期)</text>
+
+              <rect x="14" y="106" width="152" height="58" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="90" y="130" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">PC 商家端 /scrm</text>
+              <text x="90" y="149" text-anchor="middle" font-size="10" fill="var(--doc-muted)">5 Tab · 沙盒340px预览</text>
+
+              <rect x="14" y="182" width="152" height="64" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="90" y="206" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">AI 总管家 /workbench</text>
+              <text x="90" y="224" text-anchor="middle" font-size="10" fill="var(--doc-muted)">L1起草 + 2张L2确认卡</text>
+              <text x="90" y="238" text-anchor="middle" font-size="10" fill="var(--doc-muted)">L754融合唯一980 · 24h过期清理</text>
+
+              <!-- 中间物理隔离边界与核心编排 -->
+              <rect x="210" y="18" width="194" height="232" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5" stroke-dasharray="5 3"/>
+              <text x="307" y="38" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-brand)">API 物理隔离与核心领域编排</text>
+
+              <rect x="224" y="50" width="166" height="44" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="307" y="69" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">/api/v1/wecom-sidebar/*</text>
+              <text x="307" y="84" text-anchor="middle" font-size="9.5" fill="var(--doc-muted)">AND防CSRF · 放行只读js-sdk</text>
+
+              <rect x="224" y="106" width="166" height="58" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="307" y="125" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">副驾驶 &amp; 零烧次零越权</text>
+              <text x="307" y="141" text-anchor="middle" font-size="9.5" fill="var(--doc-muted)">三态searchSidebarAssets</text>
+              <text x="307" y="155" text-anchor="middle" font-size="9.5" fill="var(--doc-muted)">入池局部Ctx · 释冻补偿减次</text>
+
+              <rect x="224" y="176" width="166" height="60" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <text x="307" y="195" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">客户群活码 · 精准群发</text>
+              <text x="307" y="211" text-anchor="middle" font-size="9.5" fill="var(--doc-muted)">SENT态 · 72h截断 · 952绑案</text>
+              <text x="307" y="225" text-anchor="middle" font-size="9.5" fill="var(--doc-muted)">946三端装配+播报扇出</text>
+
+              <!-- 右侧底座与外部网关 -->
+              <rect x="448" y="20" width="178" height="68" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="537" y="44" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-text)">企微官方合规网关</text>
+              <text x="537" y="62" text-anchor="middle" font-size="10" fill="var(--doc-muted)">+13 官方API · 防SSRF(agent:false)</text>
+              <text x="537" y="77" text-anchor="middle" font-size="10" fill="var(--doc-muted)">WW_verify 联查激活/换主体清理</text>
+
+              <rect x="448" y="106" width="178" height="64" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="537" y="129" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-text)">PG 16 + Redis 7</text>
+              <text x="537" y="147" text-anchor="middle" font-size="10" fill="var(--doc-muted)">10表 0061 RLS + client.ts 守卫</text>
+              <text x="537" y="162" text-anchor="middle" font-size="10" fill="var(--doc-muted)">14类租户/系统键 · 零私有槽</text>
+
+              <rect x="448" y="186" width="178" height="62" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="537" y="209" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-text)">跨模块联动底座</text>
+              <text x="537" y="227" text-anchor="middle" font-size="10" fill="var(--doc-muted)">944多跟进人真源 · 928零误唤醒</text>
+              <text x="537" y="241" text-anchor="middle" font-size="10" fill="var(--doc-muted)">980 Hit兼容适配 · 946播报落库</text>
+
+              <!-- 连线 -->
+              <line x1="166" y1="54" x2="222" y2="68" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-brand)"/>
+              <line x1="166" y1="135" x2="222" y2="135" stroke="var(--doc-muted)" stroke-width="1.4" marker-end="url(#arr-muted)"/>
+              <line x1="166" y1="214" x2="222" y2="206" stroke="var(--doc-muted)" stroke-width="1.4" marker-end="url(#arr-muted)"/>
+              <line x1="390" y1="72" x2="446" y2="54" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-brand)"/>
+              <line x1="390" y1="135" x2="446" y2="138" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-brand)"/>
+              <line x1="390" y1="206" x2="446" y2="216" stroke="var(--doc-muted)" stroke-width="1.4" marker-end="url(#arr-muted)"/>
+            </svg>
+          </div>
+          <figcaption>图 1：企微侧边栏物理隔离域、30 天安全素材代理与合规客户群引擎全景（v4）</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-overview">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>方案坚持<strong>复用优先、零假实现与减法落地</strong>：绝不自建平行客户主表、绝不向 <code>users</code> 伪造一线员工假账号、绝不另建知识审核池或 Outbox 表（复用 <code>wecom_feedback_insights</code> 与 <code>wecom_action_jobs(kind='FOLLOWUP_REMINDER')</code>）、零私有 Redis 并发槽（严守门禁 L1），并按已确认的 <strong>1A（30 天）+ 2A</strong> 方案放弃 COS <code>imageMogr2</code> 改造，通过 <code>@lingshu/core-domains/assets</code> 新增公开只读端口联查真实 <code>media_assets</code> 与 <code>storage_files</code> 降级为绝对 URL <code>news</code> 图文卡。</p>
+          <ul>
+            <li><strong>信任域物理隔离、未分店素材/入池闭环与唯一 <code>/bind</code> 防提权</strong>：侧边栏路由独立挂载于 <code>/api/v1/wecom-sidebar/*</code>，<code>requireSidebarAuth({ isWriteAction? })</code> 对 <code>POST /js-sdk/sign</code> 设 <code>false</code>（保留 AND CSRF 且在 <code>FROZEN_READONLY</code> 只读欠费态放行）；<code>verifySidebarSessionLive</code> 拦 <code>tenant/sub INACTIVE|TRIAL|ARCHIVED</code>、冻结与 <code>platform_admin</code>；升级 <code>resolveAssetsForWecomDispatch</code> 拦截未分店跨店素材 + 新增免 <code>verifyActor</code> 三态 <code>searchSidebarAssets</code>（<code>IMAGE|VIDEO</code> + 1A <code>cover</code> 缩略图）+ <code>/media/prepare</code> 非老板强锁 <code>resolvedStoreId</code>；<code>ensureLeadArchivedForExternalContact</code> 仅对 <code>leadIngestPort.ingestLead</code> 传已校验门店局部上下文 <code>{ ...sidebarCtx, storeId: targetStoreId }</code> 消除未分店 403 死锁，且 <code>LeadSidebarPort</code> 以企微多跟进人为授权真源不复用 <code>assertLeadStoreAccess</code>；唯一 <code>/bind</code> 保留 <code>allowRealBinding</code> 403 与老板目标引用校验。</li>
+            <li><strong>绝对零透支、先扣次后扣分、释冻精准补偿与提交后 PLG</strong>：全部侧边栏 AI 路由（帮回/改写/帮记/群答疑）预检统一对齐 2 点；927 新增 3 个计费项均配置 <code>freeOnFailure: true</code>；<code>LITE</code> 先 PG 原子扣次再 <code>settleAggregatedCommit</code>，仅在 commit 成功后落 PLG 标记并写 946 站内/企微战报；commit 失败且 <code>releaseHold</code> 返回 <code>RELEASED</code> 时精准补偿 <code>GREATEST(0, used_count - 1)</code>。</li>
+            <li><strong>官方协议硬边界、946 三端装配/播报落库与双 UI 门禁</strong>：10 张新表 FORCE RLS 复用 <code>0061</code> 模板并注册 <code>client.ts</code>；群 diff 统一调用 <code>wecomIdentityService.resolveAndIngestContact(..., isFriend: false)</code> 且 L96 唤醒标签收紧为 <code>identity.isFriend &amp;&amp; ...</code>；群发主单增 <code>SENT</code> 态，<code>WECOM_GROUP_RECEIPT_POLL</code> 拆 <code>PENDING</code>（不截断）与 <code>DISPATCHED</code>（限 72h）两路游标；952 裁决强校验 <code>ATTACH_MSGID</code> 非空、先锁核案件-对象绑定 → 先调 <code>command(REQUEST_REVIEW)</code> 判幂等重放 → 仅新建事件时校验 <code>UNKNOWN</code>；946 <code>createWecomNurtureRoutineTrigger</code> 设为必填依赖覆盖 <code>api/job-worker/agent-worker</code> 三端，<code>proactive-routine.executor.ts:512-520</code> 同事务调用 <code>fanoutBroadcastInTx</code> 真落库三类播报；<code>WecomFeedbackDigestCard</code> 与 <code>ScrmFeedbackPanel</code> 统一 <code>orange/blue/gray</code> 与 <code>LOST_OBJECTION</code>，<code>ScrmTrialSandbox</code> 补齐 340px 预览入口。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>图 2：模块职责、鉴权隔离边界与跨领域依赖流向</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 企微侧边栏与客户群系统整体架构
+    subgraph Client["前端入口 (apps/web-merchant · main.tsx 双 React.lazy 分流)"]
+        H5["企微侧边栏轻壳 (零载PC会话)&lt;br/&gt;/wecom-sidebar · /wecom-sidebar/reminder&lt;br/&gt;/p/wecom-media/:signedToken"]
+        SCRM["PC 商家端 /scrm (5 Tab)&lt;br/&gt;含TRIAL 340px预览 · 双端三分支blue/LOST_OBJECTION"]
+        WB["AI 总管家 /workbench&lt;br/&gt;L1起草 + 2张 L2 A2UI 确认卡"]
+    end
+
+    subgraph Edge["API 路由与物理隔离层 (apps/api)"]
+        PUB["免登公开路由&lt;br/&gt;GET /WW_verify_:rest (PlatformTx 联查激活)&lt;br/&gt;GET /api/v1/public/wecom-media/:token[/meta] (30天禁续期)&lt;br/&gt;POST /webhooks/wecom/callback/:corpId"]
+        SBAR["/api/v1/wecom-sidebar/*&lt;br/&gt;requireSidebarAuth(isWriteAction?) · 放行只读js-sdk"]
+        MERCH["/api/v1/merchant/scrm/* &amp; /admin/jobs/recovery/*&lt;br/&gt;唯一加固/bind(allowRealBinding) · 952绑案幂等裁决"]
+    end
+
+    subgraph Domain["核心领域服务 (packages/core-domains/src/wecom)"]
+        AUTH["WecomSidebarAuthService&lt;br/&gt;双轨鉴权 · O(1)门店 · 防SSRF(2s DNS/agent:false)"]
+        COP["WecomSidebarCopilotService&lt;br/&gt;三态searchSidebarAssets · 入池局部Ctx · 释冻补偿减次"]
+        GRP["WecomGroupService&lt;br/&gt;群活码原码续命 · 群diff走wecomIdentityService(isFriend=false)"]
+        BC["WecomGroupBroadcastService&lt;br/&gt;SENT态 · 72h截断游标 · 日1唯一锁含拒收 · 952绑案"]
+        HLT["WecomGroupHealthService&lt;br/&gt;三端必填装配 · 冷却去重broadcasts -&gt; fanoutBroadcastInTx"]
+    end
+
+    subgraph Infra["执行进程与跨模块底座"]
+        WRK["agent-worker (L1+2 L2 / 注入groupHealthService / hits透传)&lt;br/&gt;job-worker (群同步/72h轮询/Outbox扫盘/24h过期清理/巡检)"]
+        BASE["WecomGateway(+13 API) · 932 resolveAssets防越权+公开代理&lt;br/&gt;944多跟进人真源+Outbox · 928零误唤醒 · 980 Hit适配 · 952"]
+    end
+
+    H5 --&gt; SBAR
+    H5 --&gt; PUB
+    SCRM --&gt; MERCH
+    WB --&gt; WRK
+    PUB --&gt; AUTH
+    PUB --&gt; WRK
+    SBAR --&gt; AUTH
+    SBAR --&gt; COP
+    MERCH --&gt; AUTH
+    MERCH --&gt; GRP
+    MERCH --&gt; BC
+    WRK --&gt; GRP
+    WRK --&gt; BC
+    WRK --&gt; HLT
+    Domain --&gt; BASE</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（10 张新增表 + 6 张既有表增量）</h2>
+          <p>迁移脚本 <code>0062_wecom_sidebar_and_groups.sql</code> 严守零物理外键 DDL、全中文表/列 <code>COMMENT</code>、逻辑外键全索引，且 10 张新增表全部复用 <code>0061</code> 的 FORCE RLS 策略模板（含 <code>current_setting('app.is_platform_admin', true) = 'true' OR tenant_id = current_setting('app.current_tenant_id', true)</code>）并在 <code>packages/db/src/client.ts</code> 注册进 <code>schema</code> 与 <code>TENANT_TABLE_REGISTRY</code>。既有 6 张表增量包括：<code>wecom_connections</code>、<code>wecom_members</code>、<code>wecom_contact_identities</code>（含 <code>wecom-welcome → wecom-identity</code> 全链路透传 <code>is_friend</code> 与多跟进人并集）、<code>wecom_channel_entries</code>、<code>wecom_feedback_insights</code> 与 <code>lead_activities</code>（<code>idempotency_key</code> 部分唯一索引）。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>图 3：10 张新增表逻辑关系与核心唯一/部分唯一约束（全表均带 tenant_id + 0061 FORCE RLS + client.ts 守卫）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 企微侧边栏与客户群10张新增表ER图
+    wecom_connections ||--o| wecom_domain_verifications : "connection_id(单连接唯一)"
+    wecom_connections ||--o{ wecom_groups : "connection_id"
+    wecom_connections ||--o{ wecom_group_welcome_templates : "connection_id"
+    wecom_connections ||--o{ wecom_group_broadcasts : "connection_id"
+    wecom_connections ||--o{ wecom_group_owner_daily_stats : "connection_id"
+    wecom_groups ||--o{ wecom_group_members : "group_id"
+    wecom_group_broadcasts ||--o{ wecom_group_broadcast_dispatches : "broadcast_id"
+    wecom_group_broadcast_dispatches ||--o{ wecom_group_broadcast_targets : "dispatch_id"
+    wecom_members ||--o{ wecom_sidebar_events : "wecom_member_id"
+
+    wecom_domain_verifications {
+        text id PK "wdv_*"
+        text tenant_id "租户ID"
+        text connection_id UK "单连接唯一替换"
+        text file_name UK "全局唯一WW_verify文件名"
+        text file_content "校验文本(&lt;=1KB)"
+    }
+    wecom_sidebar_ai_usage_monthly {
+        text id PK "wsau_*"
+        text tenant_id UK "租户ID"
+        text month_key UK "东八区YYYY-MM"
+        int used_count "LITE共享已用(上限20)"
+        timestamptz notified_80_at "80%PLG触达"
+        timestamptz notified_100_at "100%PLG触达"
+    }
+    wecom_sidebar_events {
+        text id PK "wsev_*"
+        text tenant_id "租户ID"
+        text store_id "门店ID"
+        text wecom_member_id "企微成员ID"
+        text event_kind "采纳/助攻事件类型"
+        text lead_activity_id "关联944流水(撤回锚点)"
+        bigint deal_amount_cents "助攻成交额(分)"
+        timestamptz reverted_at "5分钟撤回冲销时间"
+    }
+    wecom_groups {
+        text id PK "wgrp_*"
+        text tenant_id UK "租户ID"
+        text connection_id UK "连接ID"
+        text chat_id UK "企微群chat_id"
+        text store_id "归属门店(换群主保留)"
+        text owner_wecom_userid "群主userid"
+        int official_status "0正常1离职2继承中3已继承"
+        int member_count "成员数(上限200)"
+        text health_status "HEALTHY/NEAR_FULL/URGENT_ROTATE/DORMANT"
+    }
+    wecom_group_members {
+        text id PK "wgmb_*"
+        text tenant_id UK "租户ID"
+        text group_id UK "逻辑外键群ID"
+        text member_user_id UK "成员userid"
+        int member_type "1企业成员2外部联系人"
+        text state_code "群活码归因state"
+        timestamptz left_at "退群时间(重入清NULL)"
+    }
+    wecom_group_welcome_templates {
+        text id PK "wgwt_*"
+        text tenant_id "租户ID"
+        text connection_id "连接ID"
+        text wecom_template_id UK "企微素材库template_id"
+        text content_text "欢迎语正文(过980)"
+        jsonb attachment_json "可选932实拍/934名片"
+    }
+    wecom_group_broadcasts {
+        text id PK "wgb_*"
+        text tenant_id UK "租户ID"
+        text idempotency_key UK "幂等键"
+        text approval_id "HITL审批ID"
+        text status "DRAFT/PENDING_APPROVAL/DISPATCHING/SENT/COMPLETED/PARTIAL_FAILED/FAILED/CANCELLED"
+        boolean quota_consumed "是否已耗月配额"
+    }
+    wecom_group_broadcast_dispatches {
+        text id PK "wgbd_*"
+        text tenant_id UK "租户ID"
+        text broadcast_id UK "群发主单ID"
+        text owner_wecom_userid UK "群主userid"
+        int batch_index UK "每批&lt;=200分片序号"
+        text claim_id "24h回执暂存箱键"
+        text wecom_msgid "企微msgid"
+        text dispatch_status "PENDING/DISPATCHED/CONFIRMED/PARTIAL_FAILED/FAILED/UNKNOWN"
+    }
+    wecom_group_broadcast_targets {
+        text id PK "wgbt_*"
+        text tenant_id UK "租户ID"
+        text broadcast_id UK "群发主单ID"
+        text chat_id UK "单群chat_id(日1唯一含拒收)"
+        text sent_date_key UK "东八区YYYY-MM-DD"
+        text receipt_status "QUEUED/DELIVERED/REJECTED_DAILY_LIMIT/FAILED"
+    }
+    wecom_group_owner_daily_stats {
+        text id PK "wgds_*"
+        text tenant_id UK "租户ID"
+        text connection_id UK "连接ID"
+        text owner_wecom_userid UK "群主userid"
+        text stat_date_key UK "统计日YYYY-MM-DD"
+        int chat_has_msg "当日发消息群数"
+    }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flows">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流程与失败恢复</h2>
+          <p>覆盖三条最高风险链路：侧边栏双轨免登（锁 DB 域名 + AND 防 CSRF + 全态订阅校验 + 事务外离职驱逐）、单聊 AI（三态 10m 缓存 + 2 点预检 + 先扣次后扣分 + 失败释冻补偿减次 + 提交后 PLG）、以及客户群群发（<code>SENT</code> 待确认态 + 日 1 唯一锁含拒收 + 952 <code>REQUEST_REVIEW</code> 正规状态机）。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>图 4：侧边栏双轨免登、全态租户/订阅校验（零事务内 Redis I/O）与离职秒级驱逐</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 侧边栏双轨免登与事务外驱逐时序图
+    autonumber
+    participant WW as 企微侧边栏 WebView
+    participant API as /api/v1/wecom-sidebar/*
+    participant RD as Redis (state/会话/12h成员集合)
+    participant DB as PG (TenantTx / PlatformTx)
+    participant GW as WeCom OAuth2 / Webhook
+
+    WW-&gt;&gt;API: GET /auth/authorize?corpId=...&amp;redirectPath=/wecom-sidebar
+    API-&gt;&gt;API: 规范化 Host 核验 === conn.sidebarDomain; redirect_uri 锁 DB 域名
+    API-&gt;&gt;DB: PlatformTx 查激活态 wecom_connections (0061 RLS 放行)
+    API-&gt;&gt;RD: SETEX sidebar-oauth-state:{nonce} (300s, 含corpId+HMAC)
+    API--&gt;&gt;WW: 302 企微 OAuth2 授权页
+
+    WW-&gt;&gt;API: POST /auth/exchange { code, state, corpId }
+    API-&gt;&gt;RD: GETDEL sidebar-oauth-state:{nonce} (corpId一致+timingSafeEqual)
+    API-&gt;&gt;GW: getOAuthUserInfo(code) -&gt; wecomUserId
+    API-&gt;&gt;DB: TenantTx 查 tenants + subscriptions + connection + member + boundUser + O(1)门店
+    alt 租户/订阅 INACTIVE·TRIAL·ARCHIVED·冻结 / platform_admin / 离职 / 关开关
+        API--&gt;&gt;WW: 403 (WECOM_SIDEBAR_ACCESS_DENIED / WECOM_PLAN_REQUIRED)
+    else 通过校验
+        API-&gt;&gt;RD: SETEX sidebar-sess:{sid} (12h) + SADD/EXPIRE member-sids:{memberId} (12h)
+        API--&gt;&gt;WW: 200 Set-Cookie ls_wcsid (resolveCookieSecure) + fallbackToken
+    end
+
+    Note over API,RD: Cookie 写路由强制 AND 校验 Origin白名单 + X-Requested-With
+    WW-&gt;&gt;API: POST /single-chat/... (Cookie ls_wcsid + CSRF双校验)
+    API-&gt;&gt;DB: TenantTx 核验全态与 BOUND_USER 角色门店 -&gt; 返回 verdict
+    alt 校验失败需驱逐
+        API-&gt;&gt;RD: 事务外执行 DEL 会话 / 成员集合 -&gt; 403
+    end
+
+    Note over GW,RD: 离职实时熔断 (update_user 仅当 Status 显式非空且 !== '1')
+    GW-&gt;&gt;API: Webhook change_contact (delete_user / update_user)
+    API-&gt;&gt;DB: TenantTx 置 wecom_members.isActive=false
+    API-&gt;&gt;RD: 事务外 SMEMBERS member-sids -&gt; DEL 全量会话</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>图 5：单聊 AI 帮回/改写——三态 10m 缓存、2 点预检、先扣次后扣分、释冻精准补偿与提交后 PLG</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TD
+    accTitle: 单聊AI帮回先扣次后扣分零烧次流程图
+    A["POST /api/v1/wecom-sidebar/single-chat/ai-assist"] --&gt; B{"REPLY 且命中 preset 胶囊?"}
+    B --&gt;|是| C["查三态隔离 10m 缓存 (ALL_STORES / storeId / GLOBAL)&lt;br/&gt;sidebar-capsule:{storeScopeKey}:{extId}:{capsule}:{stage}"]
+    C --&gt;|命中| C2["复核配套素材仍 ACTIVE+PASS&lt;br/&gt;否则剔除配图 -&gt; 0扣次0扣分直返"]
+    B --&gt;|否| E["未入池则先幂等顺带建档(0积分)"]
+    C --&gt;|未命中| E
+    E --&gt; F["最前置只读门禁:&lt;br/&gt;1) 非FROZEN_READONLY &amp; 余额&gt;=2点(对齐Hold, 禁-50透支)&lt;br/&gt;2) LITE 查 PG used_count &lt; 20 &amp; 成员频控"]
+    F --&gt;|拦截| G["柔和降级提示(基础能力100%可用)"]
+    F --&gt;|通过| H["estimateAndHold(wecom.sidebar_ai_assist, quantity:2, allowOverdraft:false)"]
+    H --&gt; I["WecomModelPort 推理 + 980 checkFields(回传ComplianceAnnotationItem[])"]
+    I --&gt;|失败/拦截| K["rel = meteringService.releaseHold (freeOnFailure:true)&lt;br/&gt;若已扣次且 rel.status==='RELEASED' 则补偿 GREATEST(0, used_count-1)"]
+    I --&gt;|过审| L{"套餐为 LITE?"}
+    L --&gt;|是| M["先 PG 条件原子扣次 WHERE used_count &lt; 20&lt;br/&gt;(并发撞满返null -&gt; 走releaseHold抛403, 暂不发PLG)"]
+    M --&gt;|扣次成功| N["执行 settleAggregatedCommit(capOverdraftAtLimit:true)&lt;br/&gt;commit 成功后才落 PLG 标记 + 写946站内播报 + 旁路投企微战报"]
+    L --&gt;|否 PRO/ENT| O["直接 settleAggregatedCommit(capOverdraftAtLimit:true)"]
+    N --&gt; P["胶囊模式写三态隔离 10m 缓存 -&gt; 返回结果"]
+    O --&gt; P</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>接口、端口契约与跨模块边界</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>接口/端口域</th>
+                  <th>关键入口与方法</th>
+                  <th>安全/隔离/恢复核心约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>侧边栏独立域</strong><br/><code>/api/v1/wecom-sidebar/*</code></td>
+                  <td><code>/auth/authorize|exchange</code>、<code>/session/me</code>、<code>/js-sdk/sign</code>、<code>/single-chat/brief|archive|ai-assist|progress|progress/undo|tags|ai-note/*</code>、<code>/assets</code>、<code>/media/prepare</code>、<code>/reminder/:leadId</code>、<code>/group-chat/overview|ai-assist|kb-candidate</code></td>
+                  <td>物理隔离禁认 <code>ls_sid</code>；Cookie 写路由强制 <strong>AND</strong> CSRF，<code>POST /js-sdk/sign</code> 设 <code>isWriteAction: false</code> 放行 <code>FROZEN_READONLY</code>；<code>GET /assets</code> 经免 <code>verifyActor</code> 三态 <code>searchSidebarAssets</code>（<code>IMAGE|VIDEO</code>+1A 缩略图）；<code>/media/prepare</code> 非老板强锁 <code>resolvedStoreId</code>；入池仅对 <code>leadIngestPort.ingestLead</code> 传局部 <code>{ ...sidebarCtx, storeId: targetStoreId }</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>公开免登路由与 952 裁决</strong></td>
+                  <td><code>GET /WW_verify_:rest</code>、<code>GET /api/v1/public/wecom-media/:signedToken</code>（仅 <code>file|cover</code>）&amp; <code>/meta</code>（仅 <code>preview</code>）、<code>POST /api/v1/admin/jobs/recovery/wecom-group-broadcast</code></td>
+                  <td>1A 代理经 <code>@lingshu/core-domains/assets</code> 只读端口联查 <code>tenants</code>+<code>media_assets(ACTIVE+PASS)</code>+<code>storage_files(CONFIRMED)</code>，视频 <code>cover</code> 查 <code>cover_file_id</code> 空回落默认静图，<code>/meta</code> 子 URL 继承原 <code>exp</code> 禁续期，<code>env.ts</code> 生产 <code>superRefine</code> 强校 <code>WECOM_PUBLIC_MEDIA_BASE_URL</code> 为非 localhost <code>https://</code>；952 强校 <code>ATTACH_MSGID</code> 非空、先锁核案件-对象绑定 → 先调 <code>command(REQUEST_REVIEW)</code> 判幂等重放 → 仅新建事件时锁核 <code>dispatchStatus==='UNKNOWN'</code>。</td>
+                </tr>
+                <tr>
+                  <td><strong>PC 商家端 <code>/api/v1/merchant/scrm/*</code></strong></td>
+                  <td><code>/overview</code>（含 <code>sidebarAiMonthlyUsage</code> + <code>enabledGroupChannelCodeCount</code>/<code>maxGroupChannelCodes</code>）、<code>/sidebar-config</code> + <code>/verify-file</code> + <code>/probe</code>、<code>/departments</code> + <code>/members/assign-by-department</code>、<strong>唯一加固 <code>PATCH /members/:id/bind</code></strong>、<code>/channel-entries/:id/replace-group-chats</code>、<code>/groups/*</code>、<code>/group-welcome-templates/*</code>、<code>/group-broadcasts/*</code>、<code>PUT /groups/health-patrol</code></td>
+                  <td>域名/校验文件/全员开关强制 <code>ctx.role === 'tenant_owner'</code>；唯一 <code>PATCH /members/:id/bind</code> 保留 <code>allowRealBinding</code> 403、无论老板/店长均校验非空 <code>boundUserId</code>(<code>ACTIVE &amp;&amp; !== platform_admin</code>) 与 <code>storeId</code> 有效，店长额外禁止劫持 <code>tenant_owner</code>/他店成员；<code>saveConnection</code> 换 <code>corpId</code> 与解绑同事务清理校验文件、递增 Epoch、暂停巡检。</td>
+                </tr>
+                <tr>
+                  <td><strong>跨领域端口与 946/930/928/944</strong></td>
+                  <td><code>LeadSidebarPort</code>（多跟进人真源不调 <code>assertLeadStoreAccess</code>）、<code>LeadSlaSweep</code> 回调解耦写 <code>wecom_action_jobs(FOLLOWUP_REMINDER)</code>、群 diff 调 <code>wecomIdentityService(isFriend=false)</code> + L96 <code>identity.isFriend &amp;&amp; ...</code>、<code>createWecomNurtureRoutineTrigger</code> 三端必填装配 + <code>executor.ts:512-520</code> <code>fanoutBroadcastInTx</code>、<code>WecomComplianceGuardPort.hits</code> 兼容 <code>ComplianceHit</code></td>
+                  <td>彻底消除未分店协作者入池 403 死锁与跨店素材越权、AC-10 播报 0 落库、<code>agent-worker</code> 漏装配 500、群未加好友误唤醒标签、<code>app.ts:2017</code> <code>ComplianceHit</code> 编译冲突与 >72h 永久空轮询。</td>
+                </tr>
+                <tr>
+                  <td><strong>总管家 <code>sys_wecom</code> 与前端架构</strong></td>
+                  <td>L1 <code>sys_wecom_generate_group_broadcast_draft</code> + L2 2 工具；<code>sys_wecom_feedback_summary</code> 复用 <code>listInsights</code> + <code>.slice(0,10)</code> + <code>TRIAL</code> 降级；<code>agent-hitl.service.ts:754</code> 融合改稿；<code>main.tsx</code> 双 <code>React.lazy</code>；<code>ScrmTrialSandbox</code> 340px 预览；<code>WecomFeedbackDigestCard</code> &amp; <code>ScrmFeedbackPanel</code> 统一三分支</td>
+                  <td>L754 前规范化 <code>{ ...orig, contentText }</code> 复用既有 <code>safeParse</code>/唯一 980/<code>computeArgsDiff</code>，L841/935 统一传 <code>validatedEditedArgs</code>；双端反哺卡片统一 <code>orange/blue/gray</code> 与 <code>LOST_OBJECTION</code>；严守 U4/U5/U7/U8/M1。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/{wecom.ts,wecom-api.ts,wecom-nurture.ts,lead.ts,proactive-routine.ts,jobs.ts,tenant.ts,ids.ts,errors.ts,a2ui-catalog.ts,a2ui-actions.ts} # WECOM_ACTION_JOB_KINDS+=FOLLOWUP_REMINDER/10 ID/14 RedisKeys(含播报冷却)/2张收敛卡
++ packages/shared/src/wecom-sidebar.ts                                                      # 侧边栏与客户群全量 DTO、dryRun冲突契约与确认卡 Props
+! packages/billing/src/domain/{plans.ts,catalog-seed-data.ts}                               # 四档8项wecom权益 + 3个freeOnFailure=true新计费项
++ packages/db/src/schema/wecom-sidebar-groups.ts                                            # 10张新增表 Schema（SENT态/日1唯一含拒收/PENDING+DISPATCHED两路部分索引）
+! packages/db/src/client.ts                                                                 # 注册 wecom-sidebar-groups.ts 进 schema 与 TENANT_TABLE_REGISTRY 运行时守卫
++ packages/db/migrations/0062_wecom_sidebar_and_groups.sql                                  # 10新表复用0061 FORCE RLS(含app.is_platform_admin) + 6改表 + 历史is_friend回填
++ packages/db/src/repositories/{wecom-sidebar.repository.ts,wecom-group.repository.ts}      # 侧边栏用量/事件与客户群/群发仓储
+! packages/db/src/repositories/{wecom-connection,wecom-channel-entry,wecom-identity,wecom-nurture-sync,store,assets/distribution}.repository.ts # findPublicMediaAssetWithStorage/searchSidebarAssetsRows/is_friend并集
++ packages/core-domains/src/lead/lead-sidebar.port.ts                                       # 944多跟进人真源幂等写入、ROI事件、防乱序5m撤回与高意向查询
+! packages/core-domains/src/lead/{lead-sla-sweep.service.ts,lead-nurture-query.port.ts}     # 回调解耦Outbox(无站内接收人亦记alerted) + listLeadStatusesInTx
+! packages/core-domains/src/assets/distribution.ts                                          # resolveAssetsForWecomDispatch防未分店越权 + searchSidebarAssets + resolveAssetForPublicWecomProxy
++ packages/core-domains/src/wecom/services/{wecom-sidebar-auth,wecom-sidebar-copilot,wecom-public-media,wecom-group,wecom-group-broadcast,wecom-group-health}.service.ts # 鉴权/防SSRF/入池局部Ctx/副驾驶/1A代理/dirty同步/群发/巡检播报
+! packages/core-domains/src/wecom/{ports.ts,nurture-ports.ts,adapters/wecom-*.ts,services/wecom-{welcome,identity,wakeup,feedback,channel-entry,connection,compliance.helper}.ts} # L96 isFriend唤醒守卫/Hit兼容适配/三端必填groupHealthService/bindMember保留allowRealBinding
+! packages/core-domains/src/agent-ops/{proactive-routine.executor.ts,proactive-routine.service.ts} # 946 WECOM_GROUP_HEALTH_PATROL + L512-520同事务fanoutBroadcastInTx播报落库
++ apps/api/src/modules/wecom/{wecom-sidebar.routes.ts,wecom-sidebar-auth.guard.ts,wecom-groups.routes.ts,wecom-verify-file.routes.ts,wecom-public-media.routes.ts} # 物理隔离侧边栏(isWriteAction?)/校验直出/1A代理与客户群路由
+! apps/api/src/{config/env.ts,app.ts,modules/agent/agent-hitl.service.ts,modules/job-control/recovery.routes.ts,modules/wecom/wecom-webhook.routes.ts} # 生产superRefine校验/searchSidebarAssets/L754融合改稿/952绑案幂等裁决
++ apps/agent-worker/src/system-packs/sys-wecom-groups.tools.ts                              # L1起草 + 2个L2确认工具与卡片构建器
+! apps/agent-worker/src/{system-packs/sys-wecom.pack.ts,system-packs/sys-wecom-nurture.tools.ts,worker-app.ts} # .slice(0,10)+TRIAL降级/L985保留hits/L1049注入groupHealthService/回填approval_id
+! apps/job-worker/src/{handlers/wecom.handlers.ts,handlers/lead-sla-sweep.handler.ts,handlers/agent-wait-deadline-sweep.handler.ts,worker-app.ts} # 注入groupHealthService/72h截断两路游标/FOLLOWUP_REMINDER扫盘/L116取消过期群发
++ packages/ui/src/{ai/wecom-group-cards.tsx,wecom/sidebar-primitives.tsx}                   # 2张A2UI确认卡 + 侧边栏视觉原语（同步登记画廊U5）
+! packages/ui/src/ai/wecom-nurture-cards.tsx                                                # WecomFeedbackDigestCard L249-251 三分支(orange/blue/gray)
+! apps/web-merchant/src/{main.tsx,App.tsx,pages/scrm/*,pages/WorkbenchPage.tsx}             # 双React.lazy分包/ScrmTrialSandbox 340px预览/ScrmFeedbackPanel三分支(blue+LOST_OBJECTION)/isTenantOwner
++ apps/web-merchant/src/pages/wecom-sidebar/*                                               # 独立轻壳侧边栏单/群聊、到期落地页与30天素材免登预览页</code></pre>
+
+          <div class="code-tabs" data-tabs>
+            <div class="tab-bar" role="tablist">
+              <button type="button" role="tab" aria-selected="true">未分店防越权与入池局部Ctx（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">2 点预检、释冻补偿与 Hit 适配（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">952 绑案幂等、72h 游标与 946 播报（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">L754 融合改稿与双端三分支（拟议代码）</button>
+            </div>
+            <div class="tab-panel" role="tabpanel">
+<pre><code class="language-ts">// 拟议代码：R3-P0-1 未分店防越权 + R3-P0-2 入池局部上下文免 403 死锁
+// 1) packages/core-domains/src/assets/distribution.ts:141 resolveAssetsForWecomDispatch：
+if (ctx.role !== 'tenant_owner' &amp;&amp; storeId === null &amp;&amp; row.storeId !== null) {
+  throw AppError.forbidden('未分配门店成员仅可使用全品牌通用素材，不可使用门店专属素材');
+}
+if (storeId &amp;&amp; row.storeId &amp;&amp; row.storeId !== storeId) {
+  throw AppError.forbidden('不可跨门店使用其他门店专属素材');
+}
+// 2) searchSidebarAssets(tenantId, range: AssetRange, query)：跳过 verifyActor，支持 IMAGE|VIDEO + 1A cover thumbUrl；
+//    POST /media/prepare 对非老板强锁 principal.storeScope.resolvedStoreId，严禁信任 body.storeId。
+
+// 3) ensureLeadArchivedForExternalContact：校验活跃门店后，仅对 ingestLead 传局部 { ...sidebarCtx, storeId: targetStoreId }
+const ingestCtx: TenantContext = { ...sidebarCtx, storeId: targetStoreId };
+return withLock(deps.lock, RedisKeys.wecomContactIngestLock(principal.tenantId, externalUserId), 8000, () =&gt;
+  deps.wecomIdentityService.resolveAndIngestContact(ingestCtx, {
+    connectionId: principal.connectionId, storeId: targetStoreId, contactExternalUserId: externalUserId,
+    followWecomUserId: principal.wecomUserId, sourceChannel: 'WECOM_DIRECT', isFriend: true,
+    idempotencyKey: `wecom:sidebar:archive:${principal.tenantId}:${externalUserId}`,
+  }),
+);</code></pre>
+            </div>
+            <div class="tab-panel" role="tabpanel" hidden>
+<pre><code class="language-ts">// 拟议代码：2 点预检 + commit 后发 PLG + 释冻补偿减次 + ComplianceHit 兼容适配 (R3-P1-3)
+await assertWecomNurtureCreditOrThrow(deps.creditQuery, ctx, 2);
+const hold = await deps.meteringService.estimateAndHold(ctx, {
+  meterKey: 'wecom.sidebar_ai_assist', estimatedUsage: { mode: 'FLAT_UNIT', quantity: 2 },
+  idempotencyKey: input.idempotencyKey, allowOverdraft: false,
+});
+// wecom-compliance.helper.ts：兼容 ComplianceHit (app.ts:2017 零冲突，worker-app.ts:985 保留 hits)
+export type WecomComplianceHitItem = Pick&lt;ComplianceHit, 'start' | 'end' | 'matchedText' | 'severity' | 'legalBasis' | 'suggestedReplacement'&gt;;
+export function toComplianceAnnotations(hits: readonly WecomComplianceHitItem[]): ComplianceAnnotationItem[] {
+  return hits.map((h) =&gt; ({
+    start: h.start, end: h.end, matchedText: h.matchedText, severity: h.severity,
+    reason: h.legalBasis || undefined, suggestedReplacement: h.suggestedReplacement ?? undefined,
+  }));
+}</code></pre>
+            </div>
+            <div class="tab-panel" role="tabpanel" hidden>
+<pre><code class="language-ts">// 拟议代码：R3-P1-6 952 绑案幂等裁决 + R3-P1-7 72h 截断 + R3-P1-1/5 946 播报落库
+// 1) 952 裁决事务内顺序：先锁核 recovery_cases(id, kind, objectId) -&gt; beforeRevision = incident.revision
+//    -&gt; 先调 recoveryRepository.command(tx, tenantId, { action: 'REQUEST_REVIEW', ... })
+//    -&gt; 若 beforeRevision !== revision 为幂等重放直接返回；仅新建事件时行锁强校 dispatchStatus === 'UNKNOWN' 再三态写回！
+
+// 2) WECOM_GROUP_RECEIPT_POLL 两路游标：
+//    PENDING：WHERE dispatch_status = 'PENDING' AND id &gt; $cursor ORDER BY id ASC LIMIT 50 (不截断)
+//    DISPATCHED：WHERE dispatch_status = 'DISPATCHED' AND dispatched_at &gt;= $since72h AND (dispatched_at, id) &gt; ($cAt, $cId) LIMIT 50
+
+// 3) proactive-routine.executor.ts:512-520 同事务扇出 AC-10 播报 + createWecomNurtureRoutineTrigger 必填 groupHealthService（三端注入）
+for (const b of res.broadcasts ?? []) {
+  await deps.routineService.fanoutBroadcastInTx(tx, tenantId, preflight.recipients, {
+    routineId: preflight.routine.id, runId: run.id, broadcastKind: b.broadcastKind, title: b.title, cardPayload: b.cardPayload,
+  });
+}</code></pre>
+            </div>
+            <div class="tab-panel" role="tabpanel" hidden>
+<pre><code class="language-ts">// 拟议代码：L754 融合改稿 + 双端反哺卡片三分支统一 (R3-P1-4) + TRIAL 沙盒预览 (R3-P2-1)
+let rawArgsForValidation: Record&lt;string, unknown&gt; = input.editedArgs ?? {};
+if (input.decision === 'APPROVED_WITH_EDITS' &amp;&amp; approval.toolName === 'sys_wecom_draft_group_broadcast') {
+  const orig = (approval.originalArgs ?? {}) as Record&lt;string, unknown&gt;;
+  const nextContent = typeof rawArgsForValidation.contentText === 'string' ? rawArgsForValidation.contentText.trim() : '';
+  if (!nextContent || nextContent.length &gt; 2000) throw AppError.validation({ contentText: ['群发文案不能为空且不超过 2000 字'] });
+  rawArgsForValidation = { ...orig, contentText: nextContent }; // 锁死非文案字段，L841/L935 统一传 validatedEditedArgs
+}
+// WecomFeedbackDigestCard (wecom-nurture-cards.tsx:249) &amp; ScrmFeedbackPanel.tsx 统一三分支：
+//   KF_BLIND_SPOT        -&gt; tone: 'orange', label: '高频未答盲区' / '未答盲区'
+//   SIDEBAR_QA_CANDIDATE -&gt; tone: 'blue',   label: '侧边栏推荐'
+//   LOST_OBJECTION       -&gt; tone: 'gray',   label: '流失抗拒点' / '流失抗拒'
+// sys_wecom_feedback_summary 复用 listInsights 后显式 .slice(0, 10) 并对 TRIAL 403 降级；
+// ScrmTrialSandbox.tsx 补齐「体验企微侧边栏（340px 预览）」按钮唤起 ScrmSidebarPreviewModal。</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结与关键取舍</h2>
+          <p>本次 v4 修订依据第 3 轮 L4 独立评审报告精准清零全部 2 项 P0、7 项 P1 并采纳全部 5 项 P2：在素材域封死未分店协作者跨店使用专属素材/名片漏洞并新增免 <code>verifyActor</code> 三态 <code>searchSidebarAssets</code>；在入池链路通过局部门店上下文消除未分店协作者撞 <code>assertLeadStoreAccess</code> 403 死锁；在 946/930/952 补齐三端强制装配与 <code>fanoutBroadcastInTx</code> 播报真落库、群 diff 走身份服务禁误唤醒标签、<code>ComplianceHit</code> 兼容适配、<code>DISPATCHED</code> 72h 截断游标与 952 绑案幂等裁决顺序；并同步统一双端三分支徽章（<code>blue</code>/<code>LOST_OBJECTION</code>）、<code>TRIAL</code> 沙盒 340px 预览与 <code>FROZEN_READONLY</code> 只读放行 <code>/js-sdk/sign</code>，现提交第 4 轮 L4 独立复评。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

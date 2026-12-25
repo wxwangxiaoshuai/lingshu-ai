@@ -1,4 +1,22 @@
-import type { TenantContext } from '@lingshu/shared';
+import type { ComplianceAnnotationItem, ComplianceHit, TenantContext } from '@lingshu/shared';
+
+export type WecomComplianceHitItem = Pick<
+  ComplianceHit,
+  'start' | 'end' | 'matchedText' | 'severity' | 'legalBasis' | 'suggestedReplacement'
+>;
+
+export function toComplianceAnnotations(
+  hits: readonly WecomComplianceHitItem[],
+): ComplianceAnnotationItem[] {
+  return hits.map((h) => ({
+    start: h.start,
+    end: h.end,
+    matchedText: h.matchedText,
+    severity: h.severity,
+    reason: h.legalBasis || undefined,
+    suggestedReplacement: h.suggestedReplacement ?? undefined,
+  }));
+}
 
 export interface WecomComplianceGuardPort {
   checkFields(
@@ -13,7 +31,10 @@ export interface WecomComplianceGuardPort {
     readonly decision: 'PASS' | 'WARN' | 'BLOCK';
     readonly warnCount: number;
     readonly blockCount: number;
-    readonly fields: ReadonlyArray<{ readonly decision: 'PASS' | 'WARN' | 'BLOCK' }>;
+    readonly fields: ReadonlyArray<{
+      readonly decision: 'PASS' | 'WARN' | 'BLOCK';
+      readonly hits?: readonly WecomComplianceHitItem[];
+    }>;
     readonly aiDisclosureCheck?: { readonly decision: 'PASS' | 'WARN' | 'BLOCK' } | null;
   }>;
 

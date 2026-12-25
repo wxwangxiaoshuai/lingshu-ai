@@ -610,5 +610,50 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
         return updated ?? locked;
       });
     },
+
+    /** 927 企微侧边栏与入群欢迎语只读查询指定门店已发布的品牌名片页（934-CH-01） */
+    async getPublishedBrandCardForWecom(
+      ctx: TenantContext,
+      storeId: StoreId,
+      publicBaseUrl?: string,
+    ): Promise<{
+      readonly published: boolean;
+      readonly anchorPageId: GeoAnchorPageId;
+      readonly storeId: StoreId;
+      readonly storeName: string;
+      readonly title: string;
+      readonly desc: string;
+      readonly url: string;
+      readonly picurl: string;
+    } | null> {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const [page, store] = await Promise.all([
+          geoRepository.findAnchorPageByStore(tx, ctx.tenantId, storeId),
+          storeRepository.findById(tx, ctx.tenantId, storeId),
+        ]);
+        if (!page || !store || store.deletedAt || store.status !== 'ACTIVE') return null;
+        const published = page.indexState === 'INDEXABLE' && Boolean(page.publishedSnapshotJson);
+        const snap = (page.publishedSnapshotJson ?? page.draftSnapshotJson ?? {}) as Record<string, unknown>;
+        const base = (publicBaseUrl || 'https://lingshu.ai').replace(/\/+$/, '');
+        const slugPath = page.storeSlug
+          ? `/p/${encodeURIComponent(page.tenantSlug)}/${encodeURIComponent(page.storeSlug)}`
+          : `/p/${encodeURIComponent(page.tenantSlug)}`;
+        const title = String(snap.brandTitle || snap.storeName || store.name || '门店品牌名片').slice(0, 64);
+        const desc = String(snap.tagline || snap.summary || `${store.name} · 官方认证品牌名片`).slice(0, 120);
+        const picurl = typeof snap.coverUrl === 'string' && snap.coverUrl.startsWith('http')
+          ? snap.coverUrl
+          : `${base}/og-default.png`;
+        return {
+          published,
+          anchorPageId: page.id as GeoAnchorPageId,
+          storeId,
+          storeName: store.name,
+          title,
+          desc,
+          url: `${base}${slugPath}`,
+          picurl,
+        };
+      });
+    },
   };
 }

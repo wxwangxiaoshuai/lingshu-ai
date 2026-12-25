@@ -87,14 +87,43 @@ export function createWecomFeedbackService(deps: WecomFeedbackServiceDeps) {
     }
     const windowDays = filter.windowDays ?? 7;
     const windowSince = new Date(Date.now() - windowDays * 24 * 3600 * 1000);
-    const items = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-      wecomNurtureSyncRepository.listFeedbackInsights(tx, ctx.tenantId, {
+    const storeIds = ctx.role !== 'tenant_owner' && ctx.storeId ? [ctx.storeId] : undefined;
+    const items = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      if (scope === 'TOP3_READONLY') {
+        // R4-P1-8：LITE 套餐做「常规 Top 3 + 待审侧边栏候选（上限 50）」两路并集去重，防止 hitCount=1 被挤出
+        const [topRegular, pendingSidebar] = await Promise.all([
+          wecomNurtureSyncRepository.listFeedbackInsights(tx, ctx.tenantId, {
+            windowSince,
+            status: filter.status,
+            kind: filter.kind,
+            storeIds,
+            includePendingSidebarCandidates: false,
+            limit: 3,
+          }),
+          !filter.kind || filter.kind === 'SIDEBAR_QA_CANDIDATE'
+            ? !filter.status || filter.status === 'PENDING'
+              ? wecomNurtureSyncRepository.listPendingSidebarCandidates(tx, ctx.tenantId, { storeIds, limit: 50 })
+              : []
+            : [],
+        ]);
+        const seen = new Set<string>();
+        const merged: WecomFeedbackInsightRow[] = [];
+        for (const row of [...pendingSidebar, ...topRegular]) {
+          if (seen.has(row.id)) continue;
+          seen.add(row.id);
+          merged.push(row);
+        }
+        return merged;
+      }
+      return wecomNurtureSyncRepository.listFeedbackInsights(tx, ctx.tenantId, {
         windowSince,
         status: filter.status,
         kind: filter.kind,
-        limit: scope === 'TOP3_READONLY' ? 3 : 50,
-      }),
-    );
+        storeIds,
+        includePendingSidebarCandidates: true,
+        limit: 50,
+      });
+    });
     return { scope, items };
   }
 

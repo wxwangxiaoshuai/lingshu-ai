@@ -79,7 +79,7 @@ export const WECOM_MOMENTS_RHYTHM_LABELS: Readonly<Record<WecomMomentsRhythm, st
   LIGHT_OFFER: '轻量福利',
 };
 
-export const WECOM_FEEDBACK_KINDS = ['KF_BLIND_SPOT', 'LOST_OBJECTION'] as const;
+export const WECOM_FEEDBACK_KINDS = ['KF_BLIND_SPOT', 'LOST_OBJECTION', 'SIDEBAR_QA_CANDIDATE'] as const;
 export const WecomFeedbackKindSchema = z.enum(WECOM_FEEDBACK_KINDS);
 export type WecomFeedbackKind = z.infer<typeof WecomFeedbackKindSchema>;
 

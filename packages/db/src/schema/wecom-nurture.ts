@@ -277,12 +277,17 @@ export const wecomFeedbackInsights = pgTable(
       .notNull()
       .default({}),
     ignoredAt: timestamp('ignored_at', { withTimezone: true }),
+    submittedByWecomMemberId: text('submitted_by_wecom_member_id'),
+    submittedByName: text('submitted_by_name'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('uq_wecom_feedback_insights_fp').on(t.tenantId, t.kind, t.clusterFingerprint, t.windowEndAt),
     index('idx_wecom_feedback_insights_list').on(t.tenantId, t.status, t.hitCount.desc()),
+    index('idx_wecom_feedback_pending_sidebar')
+      .on(t.tenantId, t.createdAt.desc())
+      .where(sql`${t.kind} = 'SIDEBAR_QA_CANDIDATE' AND ${t.status} = 'PENDING'`),
   ],
 );
 

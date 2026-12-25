@@ -12,6 +12,7 @@ export default defineConfig({
     allowedHosts: [MERCHANT_DEV_PORTAL_HOST, 'localhost', '127.0.0.1'],
     proxy: {
       '/api': 'http://127.0.0.1:3000',
+      '^/WW_verify_': 'http://127.0.0.1:3000',
     },
   },
 });

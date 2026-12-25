@@ -37,12 +37,29 @@ export function ScrmFeedbackPanel(props: ScrmFeedbackPanelProps) {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex min-w-0 items-center gap-2">
-                    <StatusBadge tone={item.kind === 'KF_BLIND_SPOT' ? 'orange' : 'gray'}>
-                      {item.kind === 'KF_BLIND_SPOT' ? '高频未答盲区' : '流失抗拒点'}
+                    <StatusBadge
+                      tone={
+                        item.kind === 'KF_BLIND_SPOT'
+                          ? 'orange'
+                          : item.kind === 'SIDEBAR_QA_CANDIDATE'
+                            ? 'blue'
+                            : 'gray'
+                      }
+                    >
+                      {item.kind === 'KF_BLIND_SPOT'
+                        ? '高频未答盲区'
+                        : item.kind === 'SIDEBAR_QA_CANDIDATE'
+                          ? '侧边栏推荐'
+                          : '流失抗拒点'}
                     </StatusBadge>
                     <Text size="body" weight="semibold" truncate>{item.title}</Text>
                     <Text size="label" tone="muted" mono className="shrink-0">命中 {item.hitCount} 次</Text>
                   </div>
+                  {item.submittedByName && (
+                    <Text size="label" tone="muted">
+                      推荐导购：{item.submittedByName}
+                    </Text>
+                  )}
                   {item.maskedSampleQuotesJson[0] && (
                     <Text size="label" tone="muted" className="break-words line-clamp-2">
                       客户原声：{item.maskedSampleQuotesJson[0]}

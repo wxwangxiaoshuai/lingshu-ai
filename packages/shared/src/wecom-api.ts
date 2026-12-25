@@ -5,6 +5,7 @@ import {
   WecomKfAccountIdSchema,
 } from './ids.js';
 import {
+  StandardWecomChannelEntryTypeSchema,
   WecomChannelEntryTypeSchema,
   WecomConnectModeSchema,
   WecomTagTriggerSchema,
@@ -54,6 +55,25 @@ export type ListScrmChannelEntriesQuery = z.infer<typeof ListScrmChannelEntriesQ
 
 const SCENE_CODE_RE = /^[0-9a-zA-Z_-]{1,32}$/;
 
+export const CreateStandardScrmChannelEntryBodySchema = z
+  .object({
+    entryType: StandardWecomChannelEntryTypeSchema,
+    name: z.string().trim().min(1).max(60),
+    storeId: StoreIdSchema,
+    sourceChannel: z.string().trim().min(1).max(40),
+    kfAccountId: WecomKfAccountIdSchema.nullable().optional(),
+    servicerWecomUserIds: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+    stateCode: z.string().trim().min(1).max(30).optional(),
+    sceneCode: z.string().trim().regex(SCENE_CODE_RE, 'scene 仅允许 1~32 位字母数字下划线或连字符').optional(),
+    sceneParam: z.string().trim().max(128).optional(),
+    intentTag: z.string().trim().max(60).nullable().optional(),
+    promisedOffer: z.string().trim().max(120).nullable().optional(),
+    secretCode: z.string().trim().min(2).max(32).nullable().optional(),
+    idempotencyKey: z.string().trim().min(4).max(128).optional(),
+  })
+  .strict();
+export type CreateStandardScrmChannelEntryBody = z.infer<typeof CreateStandardScrmChannelEntryBodySchema>;
+
 export const CreateScrmChannelEntryBodySchema = z
   .object({
     entryType: WecomChannelEntryTypeSchema,
@@ -62,6 +82,10 @@ export const CreateScrmChannelEntryBodySchema = z
     sourceChannel: z.string().trim().min(1).max(40),
     kfAccountId: WecomKfAccountIdSchema.nullable().optional(),
     servicerWecomUserIds: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+    groupChatIds: z.array(z.string().trim().min(1).max(128)).min(1).max(5).optional(),
+    autoCreateRoom: z.boolean().optional(),
+    roomBaseName: z.string().trim().min(1).max(40).optional(),
+    roomBaseId: z.coerce.number().int().min(1).max(9999).optional(),
     stateCode: z.string().trim().min(1).max(30).optional(),
     sceneCode: z.string().trim().regex(SCENE_CODE_RE, 'scene 仅允许 1~32 位字母数字下划线或连字符').optional(),
     sceneParam: z.string().trim().max(128).optional(),

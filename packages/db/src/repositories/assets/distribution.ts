@@ -1,10 +1,11 @@
 import {randomUUID} from 'node:crypto';
-import {and,eq,inArray,isNull,sql} from 'drizzle-orm';
+import {and,desc,eq,inArray,isNull,sql} from 'drizzle-orm';
 import {AssetIdSchema,type AssetListQuery,type AssetReference,type AssetUse,type StorageProviderCode,type TenantId} from '@lingshu/shared';
 import type {TenantTx} from '../../client.js';
 import {tenantWhere} from '../../tenant-scope.js';
 import {assetRefs as refs,assetUsage as usage,assetWorkContributions as workContrib,mediaAssets as a} from '../../schema/assets.js';
 import {storageFiles} from '../../schema/storage.js';
+import {tenants} from '../../schema/tenant.js';
 import {assetFilters,type AssetRange} from './library.js';
 
 export async function addAssetUsage(tx:TenantTx,tenantId:TenantId,item:AssetUse) {
@@ -251,4 +252,175 @@ export async function findAssetsWithStorageForDispatch(
     mimeType: r.actualMimeType ?? r.mimeType,
     fileSize: r.actualSizeBytes ?? r.fileSize,
   }));
+}
+
+export interface SidebarAssetSearchRow {
+  readonly assetId: string;
+  readonly storeId: string | null;
+  readonly title: string;
+  readonly mediaType: 'IMAGE' | 'VIDEO';
+  readonly mimeType: string;
+  readonly fileSize: number;
+  readonly providerCode: StorageProviderCode;
+  readonly storageKey: string;
+  readonly coverFileId: string | null;
+}
+
+/** 企微侧边栏三态作用域素材检索（跳过 verifyActor，仅返回 ACTIVE+PASS 且文件 CONFIRMED 的 IMAGE/VIDEO） */
+export async function searchSidebarAssetsRows(
+  tx: TenantTx,
+  tenantId: TenantId,
+  range: AssetRange,
+  query: { readonly q?: string; readonly limit?: number },
+): Promise<SidebarAssetSearchRow[]> {
+  const where = assetFilters(tx, tenantId, range, {
+    q: query.q,
+    status: 'ACTIVE',
+    compliance: 'PASS',
+    limit: query.limit ?? 12,
+    sort: 'latest',
+  });
+  const rows = await tx
+    .select({
+      assetId: a.id,
+      storeId: a.storeId,
+      title: a.title,
+      mediaType: a.mediaType,
+      coverFileId: a.coverFileId,
+      providerCode: storageFiles.providerCode,
+      storageKey: storageFiles.objectKey,
+      mimeType: storageFiles.declaredMimeType,
+      actualMimeType: storageFiles.actualMimeType,
+      fileSize: storageFiles.declaredSizeBytes,
+      actualSizeBytes: storageFiles.actualSizeBytes,
+    })
+    .from(a)
+    .innerJoin(
+      storageFiles,
+      and(
+        eq(storageFiles.id, a.fileId),
+        eq(storageFiles.tenantId, tenantId),
+        eq(storageFiles.status, 'CONFIRMED'),
+        isNull(storageFiles.deletedAt),
+      ),
+    )
+    .where(and(where, inArray(a.mediaType, ['IMAGE', 'VIDEO'])))
+    .orderBy(desc(a.createdAt))
+    .limit(Math.min(Math.max(query.limit ?? 12, 1), 30));
+
+  return rows.map((r) => ({
+    assetId: r.assetId,
+    storeId: r.storeId,
+    title: r.title,
+    mediaType: r.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE',
+    mimeType: r.actualMimeType ?? r.mimeType,
+    fileSize: r.actualSizeBytes ?? r.fileSize,
+    providerCode: r.providerCode,
+    storageKey: r.storageKey,
+    coverFileId: r.coverFileId ?? null,
+  }));
+}
+
+export interface PublicWecomMediaAssetRow {
+  readonly assetId: string;
+  readonly title: string;
+  readonly mediaType: 'IMAGE' | 'VIDEO';
+  readonly providerCode: StorageProviderCode;
+  readonly storageKey: string;
+  readonly mimeType: string;
+  readonly fileSize: number;
+  readonly coverStorageKey: string | null;
+  readonly coverProviderCode: StorageProviderCode | null;
+  readonly coverMimeType: string | null;
+}
+
+/** 1A 匿名公开素材代理只读查询：同事务强校验租户未归档/未冻结 + media_assets(ACTIVE+PASS) + storage_files(CONFIRMED) */
+export async function findPublicMediaAssetWithStorage(
+  tx: TenantTx,
+  tenantId: TenantId,
+  assetId: string,
+): Promise<PublicWecomMediaAssetRow | null> {
+  const [tenant] = await tx
+    .select({ status: tenants.status, isFrozen: tenants.isFrozen })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+  if (!tenant || tenant.status === 'ARCHIVED' || tenant.isFrozen) {
+    return null;
+  }
+  const [row] = await tx
+    .select({
+      assetId: a.id,
+      title: a.title,
+      mediaType: a.mediaType,
+      coverFileId: a.coverFileId,
+      providerCode: storageFiles.providerCode,
+      storageKey: storageFiles.objectKey,
+      mimeType: storageFiles.declaredMimeType,
+      actualMimeType: storageFiles.actualMimeType,
+      fileSize: storageFiles.declaredSizeBytes,
+      actualSizeBytes: storageFiles.actualSizeBytes,
+    })
+    .from(a)
+    .innerJoin(
+      storageFiles,
+      and(
+        eq(storageFiles.id, a.fileId),
+        eq(storageFiles.tenantId, tenantId),
+        eq(storageFiles.status, 'CONFIRMED'),
+        isNull(storageFiles.deletedAt),
+      ),
+    )
+    .where(
+      tenantWhere(
+        a,
+        tenantId,
+        eq(a.id, assetId),
+        eq(a.status, 'ACTIVE'),
+        eq(a.light, 'PASS'),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+
+  let coverStorageKey: string | null = null;
+  let coverProviderCode: StorageProviderCode | null = null;
+  let coverMimeType: string | null = null;
+  if (row.coverFileId) {
+    const [coverFile] = await tx
+      .select({
+        providerCode: storageFiles.providerCode,
+        objectKey: storageFiles.objectKey,
+        declaredMimeType: storageFiles.declaredMimeType,
+        actualMimeType: storageFiles.actualMimeType,
+      })
+      .from(storageFiles)
+      .where(
+        and(
+          eq(storageFiles.id, row.coverFileId),
+          eq(storageFiles.tenantId, tenantId),
+          eq(storageFiles.status, 'CONFIRMED'),
+          isNull(storageFiles.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (coverFile) {
+      coverStorageKey = coverFile.objectKey;
+      coverProviderCode = coverFile.providerCode;
+      coverMimeType = coverFile.actualMimeType ?? coverFile.declaredMimeType;
+    }
+  }
+
+  return {
+    assetId: row.assetId,
+    title: row.title,
+    mediaType: row.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE',
+    providerCode: row.providerCode,
+    storageKey: row.storageKey,
+    mimeType: row.actualMimeType ?? row.mimeType,
+    fileSize: row.actualSizeBytes ?? row.fileSize,
+    coverStorageKey,
+    coverProviderCode,
+    coverMimeType,
+  };
 }

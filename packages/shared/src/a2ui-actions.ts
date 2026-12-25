@@ -100,6 +100,7 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'wecom_wakeup_detail',
   'wecom_moments_detail',
   'wecom_feedback_apply_confirm',
+  'wecom_group_code_poster',
 ] as const;
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;

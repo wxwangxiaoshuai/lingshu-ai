@@ -186,4 +186,27 @@ export const recoveryRepository = {
     return tx.select().from(events).where(tenantWhere(events, tenantId, eq(events.caseId, caseId)))
       .orderBy(asc(events.revision));
   },
+  async lockByIdKindAndObject(
+    tx: TenantTx,
+    tenantId: TenantId,
+    caseId: string,
+    kind: string,
+    objectId: string,
+  ): Promise<Case | null> {
+    const [row] = await tx
+      .select()
+      .from(cases)
+      .where(
+        tenantWhere(
+          cases,
+          tenantId,
+          eq(cases.id, caseId),
+          eq(cases.kind, kind),
+          eq(cases.objectId, objectId),
+        ),
+      )
+      .for('update')
+      .limit(1);
+    return row ?? null;
+  },
 };

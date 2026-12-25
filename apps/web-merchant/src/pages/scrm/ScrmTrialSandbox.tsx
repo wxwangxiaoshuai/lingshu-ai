@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import QRCode from 'qrcode';
 import { WECOM_STANDARD_COPY } from '@lingshu/shared';
 import { Button, buttonVariants, Heading, InlineCallout, Surface, Text } from '@lingshu/ui';
+import { ScrmSidebarPreviewModal } from './ScrmSidebarPreviewModal';
 
 const SANDBOX_STEPS = [
   {
@@ -51,6 +52,7 @@ export function ScrmTrialSandbox() {
   const [scene, setScene] = useState<'reception' | 'nurture'>('reception');
   const [step, setStep] = useState(0);
   const [qrSrc, setQrSrc] = useState('');
+  const [sidebarPreviewOpen, setSidebarPreviewOpen] = useState(false);
   const steps = scene === 'reception' ? SANDBOX_STEPS : NURTURE_PREVIEW_STEPS;
   const current = steps[step]!;
 
@@ -102,6 +104,13 @@ export function ScrmTrialSandbox() {
             >
               养熟与复盘预览
             </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setSidebarPreviewOpen(true)}
+            >
+              预览 340px 聊天侧边栏
+            </Button>
           </div>
         </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="沙箱步骤">
@@ -139,6 +148,10 @@ export function ScrmTrialSandbox() {
           {step === steps.length - 1 ? '重新体验' : '下一步'}
         </Button>
       </div>
+      <ScrmSidebarPreviewModal
+        open={sidebarPreviewOpen}
+        onClose={() => setSidebarPreviewOpen(false)}
+      />
     </div>
   );
 }
