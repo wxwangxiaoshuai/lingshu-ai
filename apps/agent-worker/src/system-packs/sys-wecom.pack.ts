@@ -27,7 +27,13 @@ import type {
   createWecomRulesService,
 } from '@lingshu/core-domains/wecom';
 
-export interface SysWecomPackDeps {
+import {
+  createSysWecomNurtureTools,
+  registerSysWecomNurtureCardBuilders,
+  type SysWecomNurtureToolDeps,
+} from './sys-wecom-nurture.tools.js';
+
+export interface SysWecomPackDeps extends SysWecomNurtureToolDeps {
   readonly db: LingShuDb;
   readonly channelEntryService?: ReturnType<typeof createWecomChannelEntryService>;
   readonly rulesService?: ReturnType<typeof createWecomRulesService>;
@@ -258,8 +264,16 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
       '1. 查询今日私域托管概况调用 sys_wecom_daily_brief；\n' +
       '2. 建活码/客服入口调用 sys_wecom_prepare_channel_code（需 L2 审批）；\n' +
       '3. 加转人工词调用 sys_wecom_prepare_add_keyword（需 L2 审批）；\n' +
-      '4. 交回 AI 托管调用 sys_wecom_prepare_handback（需 L2 审批）。',
-    tools: [dailyBriefTool, prepareChannelCodeTool, prepareAddKeywordTool, prepareHandbackTool],
+      '4. 交回 AI 托管调用 sys_wecom_prepare_handback（需 L2 审批）；\n' +
+      '5. 扫描可触达沉默客户调用 sys_wecom_wakeup_radar，查询养熟回执调用 sys_wecom_nurture_receipts，查询私域盲区/流失抗拒点复盘调用 sys_wecom_feedback_summary；\n' +
+      '6. 下发沉默唤醒方案调用 sys_wecom_prepare_wakeup，下发合规朋友圈调用 sys_wecom_prepare_moments，触发存量客户同步调用 sys_wecom_trigger_contact_sync，轻催超时未确认员工调用 sys_wecom_nudge_unconfirmed_staff（均需 L2 审批）。',
+    tools: [
+      dailyBriefTool,
+      prepareChannelCodeTool,
+      prepareAddKeywordTool,
+      prepareHandbackTool,
+      ...createSysWecomNurtureTools(deps),
+    ],
   };
 }
 
@@ -387,5 +401,6 @@ export function createSysWecomCardBuilders(deps: {
     };
   });
 
+  registerSysWecomNurtureCardBuilders(builders, deps.db);
   return builders;
 }

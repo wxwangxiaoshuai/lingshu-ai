@@ -157,8 +157,26 @@ export interface LeadAgentHandoffExecutorPort {
   ): Promise<{ readonly handoffId: HandoffId }>;
 }
 
+export interface IngestLeadsBatchItem {
+  readonly idempotencyKey: string;
+  readonly storeId: StoreId;
+  readonly customerName: string;
+  readonly wecomExternalUserId: string;
+  readonly sourceChannel: string;
+  readonly intentTag?: string | null;
+  readonly touchedAt?: Date;
+}
+
+export interface IngestLeadsBatchResult {
+  readonly createdCount: number;
+  readonly mergedCount: number;
+  readonly leadIdByExternalUserId: ReadonlyMap<string, LeadId>;
+}
+
 export interface LeadIngestPort {
   ingestLead(ctx: TenantContext, input: IngestLeadInput): Promise<IngestLeadResult>;
+  /** 批量入池（928 存量外部联系人同步专用：单页 <=100 一次性 IN 查重+批量写，autoHandoff=false，P1-4J） */
+  ingestLeadsBatch?(ctx: TenantContext, items: readonly IngestLeadsBatchItem[]): Promise<IngestLeadsBatchResult>;
   importLeadsCsv(ctx: TenantContext, input: ImportLeadsCsvInput): Promise<ImportLeadsCsvResult>;
   registerSourceChannel(spec: LeadSourceChannelSpec): void;
 }

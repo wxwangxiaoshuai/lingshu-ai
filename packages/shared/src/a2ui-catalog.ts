@@ -36,6 +36,11 @@ import {
   WecomDailyBriefCardPropsSchema,
   WecomOpsConfirmCardPropsSchema,
 } from './wecom.js';
+import {
+  WecomFeedbackDigestCardPropsSchema,
+  WecomMomentsConfirmCardPropsSchema,
+  WecomWakeupConfirmCardPropsSchema,
+} from './wecom-nurture.js';
 import { ComplianceChannelSchema } from './compliance.js';
 import { TenantIndustrySchema } from './enums.js';
 import {
@@ -110,6 +115,9 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'wecom_daily_brief',
   'wecom_code_confirm',
   'wecom_ops_confirm',
+  'wecom_wakeup_confirm',
+  'wecom_moments_confirm',
+  'wecom_feedback_digest',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -127,6 +135,8 @@ export const HITL_CONVERGEABLE_CARD_COMPONENTS: ReadonlySet<string> = new Set<A2
   'viral_draft_card',
   'wecom_code_confirm',
   'wecom_ops_confirm',
+  'wecom_wakeup_confirm',
+  'wecom_moments_confirm',
 ]);
 
 /** 异构 resolvedState 卡片集合：此 2 张卡使用字符串枚举而非对象型 HitlApprovalResolvedState */
@@ -663,6 +673,9 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   wecom_daily_brief: WecomDailyBriefCardPropsSchema,
   wecom_code_confirm: WecomCodeConfirmCardPropsSchema,
   wecom_ops_confirm: WecomOpsConfirmCardPropsSchema,
+  wecom_wakeup_confirm: WecomWakeupConfirmCardPropsSchema,
+  wecom_moments_confirm: WecomMomentsConfirmCardPropsSchema,
+  wecom_feedback_digest: WecomFeedbackDigestCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

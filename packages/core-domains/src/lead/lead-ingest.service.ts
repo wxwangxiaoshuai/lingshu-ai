@@ -15,6 +15,7 @@ import {
 } from '@lingshu/shared';
 import {
   leadConfigRepository,
+  leadNurtureRepository,
   leadRepository,
   storeRepository,
   withTenantTransaction,
@@ -39,6 +40,8 @@ import type {
   ImportLeadsCsvResult,
   IngestLeadInput,
   IngestLeadResult,
+  IngestLeadsBatchItem,
+  IngestLeadsBatchResult,
   LeadIngestPort,
 } from './ports.js';
 
@@ -564,8 +567,90 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
     };
   }
 
+  /** 批量入池（928 存量外部联系人同步专用：单页 <=100 按 externalUserId 排序一次性 IN 查重+批量写，autoHandoff=false，P1-4J） */
+  async function ingestLeadsBatch(
+    ctx: TenantContext,
+    items: readonly IngestLeadsBatchItem[],
+  ): Promise<IngestLeadsBatchResult> {
+    const leadIdByExternalUserId = new Map<string, LeadId>();
+    if (items.length === 0) {
+      return { createdCount: 0, mergedCount: 0, leadIdByExternalUserId };
+    }
+    const deduped = new Map<string, IngestLeadsBatchItem>();
+    for (const item of items) {
+      if (!deduped.has(item.wecomExternalUserId)) deduped.set(item.wecomExternalUserId, item);
+    }
+    const sorted = [...deduped.values()].sort((a, b) => a.wecomExternalUserId.localeCompare(b.wecomExternalUserId));
+    const extIds = sorted.map((i) => i.wecomExternalUserId);
+
+    try {
+      let createdCount = 0;
+      let mergedCount = 0;
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const existingMap = await leadNurtureRepository.findByWecomExternalUserIds(tx, ctx.tenantId, extIds);
+        const toCreate: Array<{
+          readonly storeId: StoreId;
+          readonly customerName: string;
+          readonly wecomExternalUserId: string;
+          readonly idempotencyKey: string;
+          readonly sourceChannel: string;
+          readonly intentTag?: string | null;
+          readonly touchedAt: Date;
+        }> = [];
+        for (const item of sorted) {
+          const hit = existingMap.get(item.wecomExternalUserId);
+          if (hit) {
+            leadIdByExternalUserId.set(item.wecomExternalUserId, hit.id);
+            mergedCount += 1;
+          } else {
+            toCreate.push({
+              storeId: item.storeId,
+              customerName: item.customerName,
+              wecomExternalUserId: item.wecomExternalUserId,
+              idempotencyKey: item.idempotencyKey,
+              sourceChannel: item.sourceChannel,
+              intentTag: item.intentTag ?? null,
+              touchedAt: item.touchedAt ?? new Date(),
+            });
+          }
+        }
+        if (toCreate.length > 0) {
+          const createdMap = await leadNurtureRepository.insertSyncedLeadsBatch(tx, ctx.tenantId, toCreate);
+          for (const [extId, leadId] of createdMap.entries()) {
+            leadIdByExternalUserId.set(extId, leadId);
+          }
+          createdCount = createdMap.size;
+        }
+      });
+      return { createdCount, mergedCount, leadIdByExternalUserId };
+    } catch (err) {
+      if (!isPgUniqueViolation(err)) throw err;
+      // 并发唯一冲突（23505）降级为单条幂等重试，确保零失败丢单
+      let createdCount = 0;
+      let mergedCount = 0;
+      for (const item of sorted) {
+        const res = await ingestLead(ctx, {
+          idempotencyKey: item.idempotencyKey,
+          storeId: item.storeId,
+          customerName: item.customerName,
+          wecomExternalUserId: item.wecomExternalUserId,
+          sourceChannel: item.sourceChannel,
+          intentTag: item.intentTag ?? undefined,
+          autoHandoff: false,
+          triggerSource: 'AUTO_CAPTURE',
+          touchedAt: item.touchedAt,
+        });
+        leadIdByExternalUserId.set(item.wecomExternalUserId, res.leadId);
+        if (res.isMerged) mergedCount += 1;
+        else if (!res.isIdempotentReplay) createdCount += 1;
+      }
+      return { createdCount, mergedCount, leadIdByExternalUserId };
+    }
+  }
+
   return {
     ingestLead,
+    ingestLeadsBatch,
     importLeadsCsv,
     registerSourceChannel(spec) {
       registerLeadSourceChannelLabel(spec.code, spec.label);

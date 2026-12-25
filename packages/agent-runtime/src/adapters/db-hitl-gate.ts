@@ -155,6 +155,8 @@ export const STORE_TARGETED_HITL_TOOLS = new Set<string>([
   'geo_draft_anchor_page',
   'sys_wecom_prepare_channel_code',
   'sys_wecom_prepare_handback',
+  'sys_wecom_prepare_wakeup',
+  'sys_wecom_prepare_moments',
 ]);
 
 /** 解析 HITL 审批单归属门店：优先 checkpointRefExtra.targetStoreId -> 门店级工具 args.storeId -> ctx.storeId */
@@ -190,7 +192,9 @@ export interface HitlCustomCardResult {
     | 'geo_multi_syndicate'
     | 'viral_draft_card'
     | 'wecom_code_confirm'
-    | 'wecom_ops_confirm';
+    | 'wecom_ops_confirm'
+    | 'wecom_wakeup_confirm'
+    | 'wecom_moments_confirm';
   /** 追加写入 hitl_approvals.checkpoint_ref 的元数据（如 sys_memory 的 memoryScope / targetStoreId） */
   readonly checkpointRefExtra?: Readonly<Record<string, unknown>>;
 }
@@ -225,6 +229,15 @@ export function createDbHitlGateAdapter(deps: {
   readonly estimateMeterPoints?: (meterKey: string) => Promise<number | undefined>;
   /** 可选：按工具名定制专用 L2 确认卡（如 sys_kb_update_chunk -> kb_chunk_edit_confirm） */
   readonly customCardBuilders?: ReadonlyMap<string, HitlCustomCardBuilder>;
+  /** P1-5A / P1-5B：replacePendingAndCreate 同事务内原子回填 created.id 至业务草稿表并作废 cancelledApprovalIds 关联草稿 */
+  readonly onApprovalCreatedInTx?: (
+    tx: import('@lingshu/db').TenantTx,
+    ctx: TenantContext,
+    event: {
+      readonly created: import('@lingshu/db').HitlApprovalRow;
+      readonly cancelledApprovalIds: readonly import('@lingshu/shared').HitlApprovalId[];
+    },
+  ) => Promise<void>;
 }): HitlGatePort {
   return {
     async evaluateBeforeTool(input) {
@@ -309,9 +322,13 @@ export function createDbHitlGateAdapter(deps: {
         resolvedStoreId !== input.ctx.storeId;
 
       return withTenantTransaction(deps.db, input.ctx.tenantId, async (tx) => {
-        // 平台试跑或跨店点名（BR-01）禁止读取 progressiveTrust 做 L2 自动降级，必须弹出审批卡由用户显式确认
+        // P1-6A / P2-7：兼容静态与动态硬红线工具，严禁读取或通过渐进授权降级为 ALLOW
+        const hardRedline =
+          staticSpec?.isHardRedline === true ||
+          (dynGov as { readonly isHardRedline?: boolean } | null | undefined)?.isHardRedline === true;
+        // 平台试跑、跨店点名（BR-01）或硬红线（P1-6A）禁止读取 progressiveTrust 做 L2 自动降级，必须弹出审批卡由用户显式确认
         const trustRow =
-          isPlatformTest || isCrossStoreTarget
+          isPlatformTest || isCrossStoreTarget || hardRedline
             ? null
             : await tenantAgentMemoryRepository.findProgressiveTrust(tx, input.ctx.tenantId, {
                 storeId: resolvedStoreId,
@@ -320,14 +337,20 @@ export function createDbHitlGateAdapter(deps: {
               });
         const trustState = trustRow?.trustState ?? null;
 
-        // BR-04：仅 L2 允许门店级显式确认后的渐进授权降级为 L1，L3 永久禁止降级
-        if (!isPlatformTest && !isCrossStoreTarget && effectiveLevel === 'L2_INLINE_CONFIRM' && trustState?.upgradedToAuto) {
+        // BR-04：仅 L2 非硬红线工具允许门店级显式确认后的渐进授权降级为 L1，L3 与 hardRedline 永久禁止降级
+        if (
+          !isPlatformTest &&
+          !isCrossStoreTarget &&
+          !hardRedline &&
+          effectiveLevel === 'L2_INLINE_CONFIRM' &&
+          trustState?.upgradedToAuto
+        ) {
           return { decision: 'ALLOW' as const };
         }
 
         const consecutive = trustState?.consecutiveApprovedCount ?? 0;
         const progressiveTrust: HitlProgressiveTrustSignal | undefined =
-          !isPlatformTest && !isCrossStoreTarget && effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
+          !isPlatformTest && !isCrossStoreTarget && !hardRedline && effectiveLevel === 'L2_INLINE_CONFIRM' && consecutive > 0
             ? {
                 consecutiveApprovedCount: consecutive,
                 eligibleForUpgradeToAuto: consecutive >= HITL_PROGRESSIVE_TRUST_THRESHOLD,
@@ -354,7 +377,7 @@ export function createDbHitlGateAdapter(deps: {
           ...(checkpointRefExtra ?? {}),
         };
 
-        await hitlApprovalRepository.replacePendingAndCreate(tx, input.ctx.tenantId, {
+        const replaceRes = await hitlApprovalRepository.replacePendingAndCreate(tx, input.ctx.tenantId, {
           id: approvalId,
           storeId: resolvedStoreId,
           sessionId: input.sessionId,
@@ -373,6 +396,12 @@ export function createDbHitlGateAdapter(deps: {
           requestedBy: input.ctx.userId,
           expiresAt,
         });
+        if (deps.onApprovalCreatedInTx) {
+          await deps.onApprovalCreatedInTx(tx, input.ctx, {
+            created: replaceRes.created,
+            cancelledApprovalIds: replaceRes.cancelledApprovalIds,
+          });
+        }
 
         const a2uiCard =
           customCard ??

@@ -115,6 +115,31 @@ export const wecomActionJobRepository = {
     return row ?? null;
   },
 
+  /** 四列精准命中 uq_wecom_action_jobs_conn_kind_idem 唯一索引并加行锁（P1-4B / P2-5B） */
+  async lockByIdempotencyKeyForUpdate(
+    tx: TenantTx,
+    tenantId: TenantId,
+    connectionId: WecomConnectionId,
+    kind: WecomActionJobKind,
+    idempotencyKey: string,
+  ): Promise<WecomActionJobRow | null> {
+    const [row] = await tx
+      .select()
+      .from(wecomActionJobs)
+      .where(
+        tenantWhere(
+          wecomActionJobs,
+          tenantId,
+          eq(wecomActionJobs.connectionId, connectionId),
+          eq(wecomActionJobs.kind, kind),
+          eq(wecomActionJobs.idempotencyKey, idempotencyKey),
+        ),
+      )
+      .for('update')
+      .limit(1);
+    return row ?? null;
+  },
+
   /** CAS 领取持久任务（校验状态、租约到期并递增 attempts） */
   async claimLeaseAtomically(
     tx: TenantTx,

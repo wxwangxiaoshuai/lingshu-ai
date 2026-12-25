@@ -19,7 +19,13 @@ import {
   type VersionedSnapshotCache,
 } from '@lingshu/compliance';
 import { createDbPool, desktopRepository, subscriptionRepository, tenantRepository, withTenantTransaction, type DbPoolHandle } from '@lingshu/db';
-import { createWecomApiModule, registerWecomScrmRoutes, registerWecomWebhookRoutes } from './modules/wecom/index.js';
+import {
+  createWecomApiModule,
+  createWecomHitlSyncAdapter,
+  registerWecomNurtureRoutes,
+  registerWecomScrmRoutes,
+  registerWecomWebhookRoutes,
+} from './modules/wecom/index.js';
 import { createGeoComplianceAdapter,
   createBochaWebSearchAdapter,
   createMockWebSearchAdapter,
@@ -213,10 +219,12 @@ import {
   AgentToolGovernanceRegistry,
   createDbPresetResolverAdapter,
   createModelAsyncHandsAdapter,
+  createRedisAgentCoordinator,
   createRedisDesktopHandsGateway,
   registerSystemPackGovernanceSpecs,
   type HandsDispatchPort,
 } from '@lingshu/agent-runtime';
+import { createWecomModelNurtureAdapter, createWecomNurtureRoutineTrigger } from '@lingshu/core-domains/wecom';
 import { createAgentHitlService } from './modules/agent/agent-hitl.service.js';
 import { createAgentMemoryService } from './modules/agent/agent-memory.service.js';
 import { createAgentOpsService } from './modules/agent/agent-ops.service.js';
@@ -1607,6 +1615,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           creditQueryPort: proactiveCreditAdapter,
           desktopStatusPort: proactiveDesktopPort,
         });
+        let wecomNurtureRoutineTriggerFn:
+          | ReturnType<typeof createWecomNurtureRoutineTrigger>
+          | null = null;
         const proactiveRoutineExecutor = createProactiveRoutineExecutor({
           db: dbHandle.db,
           lock,
@@ -1620,6 +1631,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               await redisHandle.client.publish(RedisKeys.agentTurnWakeChannel(), turnId);
             },
           }),
+          wecomNurtureRoutineTrigger: async (input) => {
+            if (!wecomNurtureRoutineTriggerFn) {
+              return { summaryText: '企微养熟模块初始化中' };
+            }
+            return wecomNurtureRoutineTriggerFn(input);
+          },
           geoPeriodicProbeTrigger: async ({ ctx, routine, windowKey }) => {
             if (!geoModule) throw new Error('GEO 模块尚未装配');
             const keywords = await geoModule.probeService.listKeywords(ctx);
@@ -1915,6 +1932,70 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             );
             return (sub?.planCode ?? 'TRIAL') as import('@lingshu/shared').PlanCode;
           };
+          const wecomCoordinator = createRedisAgentCoordinator(redisHandle.client);
+          const wecomAssetSearchPort =
+            fileCenter
+              ? {
+                  async searchStorePhotos(
+                    ctx: import('@lingshu/shared').TenantContext,
+                    input: { readonly storeId: import('@lingshu/shared').StoreId; readonly query: string; readonly limit?: number },
+                  ) {
+                    const items = await assetDistribution.searchAssetsForSystem(
+                      ctx.tenantId,
+                      input.storeId,
+                      input.query,
+                      input.limit ?? 4,
+                    );
+                    return items.map((it) => ({
+                      assetId: it.assetId,
+                      title: it.title,
+                      storageKey: `${ctx.tenantId}::${it.fileId}`,
+                    }));
+                  },
+                  async resolveAssetsForWecomDispatch(
+                    ctx: import('@lingshu/shared').TenantContext,
+                    tenantId: import('@lingshu/shared').TenantId,
+                    storeId: import('@lingshu/shared').StoreId | null,
+                    assetIds: readonly import('@lingshu/shared').AssetId[],
+                  ) {
+                    return assetDistribution.resolveAssetsForWecomDispatch(ctx, tenantId, storeId, assetIds);
+                  },
+                  async downloadAssetBuffer(
+                    storageKey: string,
+                    providerCode?: import('@lingshu/shared').StorageProviderCode,
+                  ) {
+                    const sep = storageKey.indexOf('::');
+                    if (sep > 0) {
+                      const tid = storageKey.slice(0, sep) as import('@lingshu/shared').TenantId;
+                      const fileId = storageKey.slice(sep + 2) as import('@lingshu/shared').FileId;
+                      const res = await fileCenter.fileQueryPort.getObjectBuffer(tid, fileId);
+                      return { buffer: res.buffer, filename: `${fileId}.jpg` };
+                    }
+                    const storage = providerCode
+                      ? fileCenter.storageRegistry.get(providerCode)
+                      : fileCenter.storageRegistry.getDefault();
+                    const buffer = await storage.getObjectBuffer(storageKey);
+                    return { buffer, filename: 'store-photo.jpg' };
+                  },
+                }
+              : undefined;
+          const wecomModelPort = modelRuntimeCenter
+            ? ({
+                async transcribeSpeech() {
+                  throw GeoRequestError.of({ code: 'SYS_INTERNAL_ERROR', httpStatus: 501, message: 'API 侧不直接执行语音转写' });
+                },
+                async describeImage() {
+                  throw GeoRequestError.of({ code: 'SYS_INTERNAL_ERROR', httpStatus: 501, message: 'API 侧不直接执行图片理解' });
+                },
+                async generateKfReply() {
+                  throw GeoRequestError.of({ code: 'SYS_INTERNAL_ERROR', httpStatus: 501, message: 'API 侧不直接执行客服回复' });
+                },
+                async extractLeadEnrichment() {
+                  throw GeoRequestError.of({ code: 'SYS_INTERNAL_ERROR', httpStatus: 501, message: 'API 侧不直接执行意向抽取' });
+                },
+                ...createWecomModelNurtureAdapter(modelRuntimeCenter.client),
+              } satisfies import('@lingshu/core-domains/wecom').WecomModelPort)
+            : undefined;
           const wecomMod = createWecomApiModule({
             db: dbHandle.db,
             redis: redisHandle.client,
@@ -1922,6 +2003,45 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             jobQueue: ownedQueueRegistry,
             leadIngestPort: geoLeadIngestPort,
             getTenantPlanCode,
+            creditQuery: creditQueryPort,
+            meteringService: catalogPricingCenter?.meteringService,
+            complianceGuard: complianceCenter?.guardService,
+            modelPort: wecomModelPort,
+            assetSearchPort: wecomAssetSearchPort,
+            hitlSyncPort: createWecomHitlSyncAdapter({ coordinator: wecomCoordinator }),
+            geoAnchor: geoModule.anchorService,
+            viralRadar: sharedViralModule?.radarService,
+            kbFeedbackPort: kbCenter
+              ? {
+                  async submitQaBatch(ctx, input) {
+                    const { ownKbs } = await kbCenter.managementService.listMerchantKbs(ctx);
+                    const storeKbs = ownKbs.filter((k) => k.scope === 'STORE_SCOPED' && (!input.storeId || k.storeId === input.storeId));
+                    const globalKbs = ownKbs.filter((k) => k.scope === 'TENANT_GLOBAL');
+                    const chosen =
+                      ctx.role === 'store_manager'
+                        ? storeKbs[0]
+                        : (storeKbs[0] ?? globalKbs[0]);
+                    if (!chosen) {
+                      throw GeoRequestError.of({
+                        code: 'KB_NOT_FOUND',
+                        httpStatus: 404,
+                        message: '当前暂无可写入的知识库，请先创建门店或品牌知识库',
+                      });
+                    }
+                    const doc = await kbCenter.managementService.submitQaBatch(ctx, chosen.id as import('@lingshu/shared').KbId, {
+                      title: `私域盲区反哺_${new Date().toISOString().slice(0, 10)}`,
+                      items: input.items.map((it) => ({
+                        question: it.question,
+                        answer: it.answer,
+                        similarQuestions: [],
+                        attachmentFileIds: [],
+                      })),
+                      sourceChannel: input.sourceChannel,
+                    });
+                    return { id: doc.id };
+                  },
+                }
+              : undefined,
             complianceChecker: complianceCenter
               ? {
                   async checkWelcomeText(ctx, text) {
@@ -1941,6 +2061,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               : undefined,
             logger,
           });
+          if (wecomMod.wakeupService && wecomMod.momentsService && wecomMod.feedbackService) {
+            wecomNurtureRoutineTriggerFn = createWecomNurtureRoutineTrigger({
+              wakeupService: wecomMod.wakeupService,
+              momentsService: wecomMod.momentsService,
+              feedbackService: wecomMod.feedbackService,
+            });
+          }
           registerWecomScrmRoutes(merchantApp, {
             db: dbHandle.db,
             guards,
@@ -1950,6 +2077,77 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
             handoffMuteService: wecomMod.handoffMuteService,
             getTenantPlanCode,
           });
+          if (wecomMod.wakeupService && wecomMod.momentsService && wecomMod.feedbackService) {
+            registerWecomNurtureRoutes(merchantApp, {
+              db: dbHandle.db,
+              guards,
+              contactSyncService: wecomMod.contactSyncService,
+              wakeupService: wecomMod.wakeupService,
+              momentsService: wecomMod.momentsService,
+              feedbackService: wecomMod.feedbackService,
+              getTenantPlanCode,
+              syncNurtureRoutines: async (ctx, input) => {
+                const specs: Array<{
+                  readonly enabled: boolean | undefined;
+                  readonly routineType: 'WECOM_WAKEUP_SCAN' | 'WECOM_MOMENTS_SCHEDULE';
+                  readonly name: string;
+                  readonly scheduleConfig: {
+                    readonly cadence: 'DAILY' | 'WEEKLY';
+                    readonly dayOfWeek?: number;
+                    readonly timeHm: string;
+                  };
+                }> = [
+                  {
+                    enabled: input.autoWakeupEnabled,
+                    routineType: 'WECOM_WAKEUP_SCAN',
+                    name: '企微沉默客户每日唤醒巡检',
+                    scheduleConfig: { cadence: 'DAILY', timeHm: '10:00' },
+                  },
+                  {
+                    enabled: input.autoMomentsEnabled,
+                    routineType: 'WECOM_MOMENTS_SCHEDULE',
+                    name: '企微合规朋友圈每周自动排期',
+                    scheduleConfig: { cadence: 'WEEKLY', dayOfWeek: 1, timeHm: '10:00' },
+                  },
+                ];
+                const { items: existingList } = await proactiveRoutineService.listRoutines(ctx, 'ALL');
+                for (const spec of specs) {
+                  if (spec.enabled === undefined) continue;
+                  const existing = existingList.find(
+                    (r) =>
+                      r.routineType === spec.routineType &&
+                      r.scope === input.scope &&
+                      (r.storeId ?? null) === input.storeId,
+                  );
+                  if (spec.enabled) {
+                    if (existing) {
+                      if (existing.status !== 'ACTIVE') {
+                        await proactiveRoutineService.resumeRoutine(ctx, existing.id);
+                      }
+                    } else {
+                      await proactiveRoutineService.createRoutine(ctx, {
+                        routineType: spec.routineType,
+                        name: spec.name,
+                        scope: input.scope,
+                        storeId: input.storeId,
+                        recipientPolicy: 'SCOPE_MANAGERS',
+                        scheduleConfig: spec.scheduleConfig,
+                      });
+                    }
+                  } else {
+                    await withTenantTransaction(dbHandle.db, ctx.tenantId, (tx) =>
+                      proactiveRoutineService.pauseRoutinesByTypesForSystem(
+                        tx,
+                        ctx.tenantId,
+                        [spec.routineType],
+                        '商家在企微设置中关闭自动巡检开关',
+                      ),
+                    );
+                  }
+                }
+              },
+            });
+          }
           registerWecomWebhookRoutes(app, {
             db: dbHandle.db,
             keyRing: wecomMod.keyRing,

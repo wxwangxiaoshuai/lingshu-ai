@@ -1517,6 +1517,14 @@ export function useWorkbenchController(opts: {
           return res;
         },
         'assets.trigger_understand':triggerAsset,
+        'wecom.feedback.ignore': async (payload: Record<string, unknown>) => {
+          const insightId = typeof payload.insightId === 'string' ? payload.insightId : '';
+          if (!insightId) throw new Error('缺少洞察标识');
+          return merchantFetch(`/api/v1/merchant/scrm/feedback/insights/${encodeURIComponent(insightId)}/ignore`, {
+            method: 'POST',
+            body: JSON.stringify({}),
+          });
+        },
         'assets.save_from_media':async(payload:Record<string,unknown>,meta?:LiquidDirectApiMeta)=>
           merchantFetch('/api/v1/merchant/assets/import',{method:'POST',body:JSON.stringify({
             source:'OPEN_MEDIA',fileId:payload.fileId,storeId:currentStoreId??undefined,

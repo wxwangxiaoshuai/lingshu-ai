@@ -11,6 +11,7 @@ import {
   agentTurnRepository,
   capabilityAuthRequestRepository,
   hitlApprovalRepository,
+  wecomNurtureRepository,
   withTenantTransaction,
   type LingShuDb,
   type TenantTx,
@@ -440,7 +441,21 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
           };
         }
 
-        const cancelledApprovals = await hitlApprovalRepository.cancelPendingByTurnId(tx, ctx.tenantId, turnId, now);
+        const cancelledApprovalIds = await hitlApprovalRepository.cancelPendingByTurnIdReturningIds(
+          tx,
+          ctx.tenantId,
+          turnId,
+          now,
+        );
+        if (cancelledApprovalIds.length > 0) {
+          await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(
+            tx,
+            ctx.tenantId,
+            cancelledApprovalIds,
+            now,
+          );
+        }
+        const cancelledApprovals = cancelledApprovalIds.length;
         const expiredAuthRequests = await capabilityAuthRequestRepository.expirePendingByTurnId(
           tx,
           ctx.tenantId,

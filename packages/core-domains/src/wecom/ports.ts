@@ -1,12 +1,20 @@
 import type {
   AssetId,
   HoldId,
+  StorageProviderCode,
   StoreId,
   TenantContext,
   TenantId,
   WecomConnectionId,
   WecomProbeResult,
 } from '@lingshu/shared';
+import type {
+  WecomGatewayNurturePort,
+  WecomModelNurturePort,
+  WecomResolvedDispatchAsset,
+} from './nurture-ports.js';
+
+export * from './nurture-ports.js';
 
 /** 企微解密后的连接凭证 */
 export interface WecomDecryptedCredentials {
@@ -60,7 +68,7 @@ export interface WecomExternalContactFollowUser {
 }
 
 /** 企微官方 OpenAPI 网关端口（prod / mock 严格隔离，严禁在领域层直调 HTTP） */
-export interface WecomGatewayPort {
+export interface WecomGatewayPort extends Partial<WecomGatewayNurturePort> {
   probePermissions(creds: WecomDecryptedCredentials): Promise<WecomProbeResult>;
 
   invalidateAccessToken(tenantId: TenantId, connectionId: WecomConnectionId): Promise<void>;
@@ -151,6 +159,7 @@ export interface WecomGatewayPort {
     connectionId: WecomConnectionId,
     creds: WecomDecryptedCredentials,
     externalUserId: string,
+    opts?: { readonly signal?: AbortSignal },
   ): Promise<{
     readonly externalUserId: string;
     readonly nickname: string;
@@ -188,7 +197,7 @@ export interface WecomGatewayPort {
     tenantId: TenantId,
     connectionId: WecomConnectionId,
     creds: WecomDecryptedCredentials,
-    input: { readonly type: 'image'; readonly buffer: Buffer; readonly filename: string },
+    input: { readonly type: 'image'; readonly buffer: Buffer; readonly filename: string; readonly tokenScope?: 'kf' | 'app' },
   ): Promise<{ readonly mediaId: string }>;
 }
 
@@ -214,8 +223,8 @@ export interface WecomModelUsageResult {
   readonly costCnyMicros: number;
 }
 
-/** 窄 Port 2：956 模型运行时（聊天、视觉理解、语音转写与结构化意向/标签抽取） */
-export interface WecomModelPort {
+/** 窄 Port 2：956 模型运行时（聊天、视觉理解、语音转写、意向抽取与 928 养熟起草） */
+export interface WecomModelPort extends WecomModelNurturePort {
   transcribeSpeech(
     ctx: TenantContext,
     input: { readonly wavBuffer: Buffer; readonly billingContext: WecomAggregatedBillingRef },
@@ -262,12 +271,22 @@ export interface WecomModelPort {
   }>;
 }
 
-/** 窄 Port 3：932 素材库后台无人值守只读检索（避免交互态 verifyActor 403） */
+/** 窄 Port 3：932 素材库后台无人值守只读检索与 928 实时合规复核（避免交互态 verifyActor 403） */
 export interface WecomAssetSearchPort {
   searchStorePhotos(
     ctx: TenantContext,
     input: { readonly storeId: StoreId; readonly query: string; readonly limit?: number },
   ): Promise<ReadonlyArray<{ readonly assetId: AssetId; readonly title: string; readonly storageKey: string }>>;
 
-  downloadAssetBuffer(storageKey: string): Promise<{ readonly buffer: Buffer; readonly filename: string }>;
+  resolveAssetsForWecomDispatch?(
+    ctx: TenantContext,
+    tenantId: TenantId,
+    storeId: StoreId | null,
+    assetIds: readonly AssetId[],
+  ): Promise<readonly WecomResolvedDispatchAsset[]>;
+
+  downloadAssetBuffer(
+    storageKey: string,
+    providerCode?: StorageProviderCode,
+  ): Promise<{ readonly buffer: Buffer; readonly filename: string }>;
 }

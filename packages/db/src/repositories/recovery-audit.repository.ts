@@ -6,6 +6,7 @@ import { connectorInvocationAudits } from '../schema/capability.js';
 import { creditHolds, creditLedger } from '../schema/credit.js';
 import { kbChunkVectors, kbDocuments, knowledgeBases } from '../schema/kb.js';
 import { modelAsyncJobs } from '../schema/model-runtime.js';
+import { wecomMomentsTasks, wecomWakeupDispatches } from '../schema/wecom-nurture.js';
 import { orders, refundOrders } from '../schema/order.js';
 import { subscriptionCreditSchedules, subscriptionRefundRecords } from '../schema/billing.js';
 import { refundPlans } from '../schema/subscription-segments.js';
@@ -477,6 +478,20 @@ export const recoveryAuditRepository = {
           ds?.lateOutcome?.upstreamStatus === 'SUCCEEDED' &&
           !ds.manualResolution,
       );
+    }
+    if (kind === 'WECOM_WAKEUP_DISPATCH_UNKNOWN') {
+      const [row] = await tx
+        .select({ dispatchStatus: wecomWakeupDispatches.dispatchStatus })
+        .from(wecomWakeupDispatches)
+        .where(tenantWhere(wecomWakeupDispatches, tenantId, eq(wecomWakeupDispatches.id, objectId as never)));
+      return Boolean(row && row.dispatchStatus === 'UNKNOWN');
+    }
+    if (kind === 'WECOM_MOMENTS_DISPATCH_UNKNOWN') {
+      const [row] = await tx
+        .select({ status: wecomMomentsTasks.status })
+        .from(wecomMomentsTasks)
+        .where(tenantWhere(wecomMomentsTasks, tenantId, eq(wecomMomentsTasks.id, objectId as never)));
+      return Boolean(row && row.status === 'UNKNOWN');
     }
     // 其余人工核查类（如 TOOL_FAILED_NET_CHARGE）默认不自动放行关闭，需明确冲正凭据后另行核销
     return true;

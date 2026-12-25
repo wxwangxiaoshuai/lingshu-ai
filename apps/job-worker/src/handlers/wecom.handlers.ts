@@ -1,6 +1,13 @@
+import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
+  proactiveRoutineRepository,
+  subscriptionRepository,
   wecomActionJobRepository,
+  wecomConnectionRepository,
+  wecomNurtureRepository,
+  wecomNurtureSyncRepository,
   withPlatformAdminTransaction,
+  withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
 import type { DistributedLockPort, RedisHandle } from '@lingshu/redis';
@@ -19,21 +26,32 @@ import {
   type TenantId,
   type UserId,
   type WecomActionJobId,
+  type WecomContactSyncRunId,
   type WecomSessionId,
 } from '@lingshu/shared';
 import { resolveCredentialKeyRing } from '@lingshu/shared/credential-cipher';
 import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
-import { createLeadEnrichmentService, type LeadIngestPort } from '@lingshu/core-domains/lead';
+import {
+  createLeadEnrichmentService,
+  createLeadNurtureQueryPort,
+  type LeadIngestPort,
+} from '@lingshu/core-domains/lead';
 import {
   createWecomConnectionService,
+  createWecomContactSyncService,
+  createWecomFeedbackService,
   createWecomHandoffMuteService,
   createWecomIdentityService,
   createWecomKfSyncService,
   createWecomMockGateway,
+  createWecomMomentsService,
+  createWecomNurtureRoutineTrigger,
   createWecomProdGateway,
   createWecomSessionHostService,
   createWecomTagEnrichService,
+  createWecomWakeupService,
+  createWecomWelcomeMemoryService,
   createWecomWelcomeService,
   type WecomAssetSearchPort,
   type WecomComplianceGuardPort,
@@ -42,6 +60,32 @@ import {
 } from '@lingshu/core-domains/wecom';
 
 const SYSTEM_WECOM_WORKER_USER = 'usr_system_wecom_worker' as UserId;
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const current = items[cursor]!;
+      cursor += 1;
+      await worker(current);
+    }
+  });
+  await Promise.all(runners);
+}
+
+function stableHashBucket(input: string, mod: number): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0) % mod;
+}
 
 export interface CreateWecomWorkerHandlersDeps {
   readonly db: LingShuDb;
@@ -95,11 +139,73 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
   });
   const welcomeService = createWecomWelcomeService({
     db: deps.db,
+    redis: deps.redis,
     gateway,
     connectionService,
     identityService,
     keyRing,
     logger: deps.logger,
+  });
+  const leadNurtureQuery = createLeadNurtureQueryPort(deps.db);
+  const contactSyncService = createWecomContactSyncService({
+    db: deps.db,
+    lock: deps.lock,
+    gateway,
+    keyRing,
+    leadIngest: deps.leadIngestPort,
+    jobQueue: deps.jobQueue,
+    logger: deps.logger,
+  });
+  const welcomeMemoryService = createWecomWelcomeMemoryService({
+    db: deps.db,
+    redis: deps.redis,
+    creditQuery: deps.creditQueryPort,
+    meteringService: deps.meteringService as MeteringService,
+    modelPort: deps.modelPort,
+    complianceGuard: deps.complianceGuard,
+    logger: deps.logger,
+  });
+  const wakeupService = createWecomWakeupService({
+    db: deps.db,
+    redis: deps.redis,
+    lock: deps.lock,
+    gateway,
+    keyRing,
+    creditQuery: deps.creditQueryPort,
+    meteringService: deps.meteringService as MeteringService,
+    modelPort: deps.modelPort,
+    complianceGuard: deps.complianceGuard,
+    leadNurtureQuery,
+    assetSearchPort: deps.assetSearchPort,
+    logger: deps.logger,
+  });
+  const momentsService = createWecomMomentsService({
+    db: deps.db,
+    redis: deps.redis,
+    lock: deps.lock,
+    gateway,
+    keyRing,
+    creditQuery: deps.creditQueryPort,
+    meteringService: deps.meteringService as MeteringService,
+    modelPort: deps.modelPort,
+    complianceGuard: deps.complianceGuard,
+    assetSearchPort: deps.assetSearchPort,
+    logger: deps.logger,
+  });
+  const feedbackService = createWecomFeedbackService({
+    db: deps.db,
+    redis: deps.redis,
+    creditQuery: deps.creditQueryPort,
+    meteringService: deps.meteringService as MeteringService,
+    modelPort: deps.modelPort,
+    complianceGuard: deps.complianceGuard,
+    leadNurtureQuery,
+    logger: deps.logger,
+  });
+  const nurtureRoutineTrigger = createWecomNurtureRoutineTrigger({
+    wakeupService,
+    momentsService,
+    feedbackService,
   });
   const handoffMuteService = createWecomHandoffMuteService({
     db: deps.db,
@@ -208,6 +314,61 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
       async (env) => {
         const p = env.payload as { sessionId: WecomSessionId };
         await handoffMuteService.retryServiceStateSync(buildTenantCtx(env), p.sessionId);
+        return { ok: true };
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.WECOM_CONTACT_SYNC_STEP,
+      async (env) => {
+        const p = env.payload as { runId: WecomContactSyncRunId };
+        await contactSyncService.executeSyncStep(buildTenantCtx(env), p.runId);
+        return { ok: true };
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.WECOM_WELCOME_MEMORY_PREPARE,
+      async (env) => {
+        const p = env.payload as {
+          sessionId: WecomSessionId;
+          unionid: string;
+          intentSummary: string;
+        };
+        return welcomeMemoryService.prepareWelcomeMemory(buildTenantCtx(env), {
+          ...p,
+          idempotencyKey: env.idempotencyKey,
+        });
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.WECOM_ENTITLEMENT_RECONCILE,
+      async (env) => {
+        const ctx = buildTenantCtx(env);
+        await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
+          const ent = getWecomPlanEntitlements(sub?.planCode ?? 'TRIAL');
+          const conn = await wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId);
+          if (!ent.allowAutoWakeupRoutine || !ent.allowAutoMomentsSchedule) {
+            const routines = await proactiveRoutineRepository.listActiveOrPaused(tx, ctx.tenantId);
+            for (const r of routines) {
+              if (
+                r.status === 'ACTIVE' &&
+                ((r.routineType === 'WECOM_WAKEUP_SCAN' && !ent.allowAutoWakeupRoutine) ||
+                  (r.routineType === 'WECOM_MOMENTS_SCHEDULE' && !ent.allowAutoMomentsSchedule))
+              ) {
+                await proactiveRoutineRepository.updateFields(tx, ctx.tenantId, r.id, {
+                  status: 'PAUSED_MANUAL',
+                  statusReason: '套餐已调整为轻量版，自动沉默巡检与朋友圈周排期已暂停，历史记录仍可随时查看。',
+                });
+              }
+            }
+            if (conn) {
+              await wecomConnectionRepository.updateConnectionFields(tx, ctx.tenantId, conn.id, {
+                autoWakeupEnabled: ent.allowAutoWakeupRoutine ? conn.autoWakeupEnabled : false,
+                autoMomentsEnabled: ent.allowAutoMomentsSchedule ? conn.autoMomentsEnabled : false,
+              } as never);
+            }
+          }
+        });
         return { ok: true };
       },
     ],
@@ -344,6 +505,123 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
         };
       },
     ],
+    [
+      MAINTENANCE_JOB_NAMES.WECOM_NURTURE_RECEIPT_POLL,
+      async () => {
+        const now = new Date();
+        const staleBefore2m = new Date(now.getTime() - 2 * 60 * 1000);
+        const staleSync5m = new Date(now.getTime() - 5 * 60 * 1000);
+        const pollSince72h = new Date(now.getTime() - 72 * 3600 * 1000);
+
+        const { stuckDispatches, stuckMoments, activeDispatches, activeMoments, staleSyncs } =
+          await withPlatformAdminTransaction(deps.db, async (tx) => {
+            const [sd, sm, ad, am, ss] = await Promise.all([
+              wecomNurtureRepository.listStuckPendingDispatchesPlatform(tx, staleBefore2m, 200),
+              wecomNurtureRepository.listStuckDispatchingMomentsPlatform(tx, staleBefore2m, 200),
+              wecomNurtureRepository.listActiveDispatchesForPollPlatform(tx, pollSince72h, 200),
+              wecomNurtureRepository.listActiveMomentsForPollPlatform(tx, pollSince72h, 200),
+              wecomNurtureSyncRepository.listStaleSyncRunsPlatform(tx, staleSync5m, now, 100),
+            ]);
+            return { stuckDispatches: sd, stuckMoments: sm, activeDispatches: ad, activeMoments: am, staleSyncs: ss };
+          });
+
+        await runWithConcurrency(stuckDispatches, 5, async (d) => {
+          await wakeupService
+            .recoverStuckDispatch(
+              { tenantId: d.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
+              d,
+            )
+            .catch(() => undefined);
+        });
+        await runWithConcurrency(stuckMoments, 5, async (m) => {
+          await momentsService
+            .recoverStuckMomentsTask(
+              { tenantId: m.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
+              m,
+            )
+            .catch(() => undefined);
+        });
+        await runWithConcurrency(activeDispatches, 5, async (d) => {
+          await wakeupService
+            .pollDispatchReceipt(
+              { tenantId: d.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
+              d.id,
+            )
+            .catch(() => undefined);
+        });
+        await runWithConcurrency(activeMoments, 5, async (m) => {
+          await momentsService
+            .pollMomentsReceipt(
+              { tenantId: m.tenantId, userId: SYSTEM_WECOM_WORKER_USER, role: 'tenant_owner', traceId: IdFactory.trace() },
+              m.id,
+            )
+            .catch(() => undefined);
+        });
+        await runWithConcurrency(staleSyncs, 5, async (s) => {
+          const ctx: TenantContext = {
+            tenantId: s.tenantId,
+            userId: SYSTEM_WECOM_WORKER_USER,
+            role: 'tenant_owner',
+            traceId: IdFactory.trace(),
+          };
+          if (s.retryCount >= 3) {
+            await withTenantTransaction(deps.db, s.tenantId, (tx) =>
+              wecomNurtureSyncRepository.updateSyncProgressIfActive(tx, s.tenantId, s.id, {
+                status: 'FAILED',
+                lastErrorCode: 'SYNC_STALE_RETRY_EXHAUSTED',
+                finishedAt: now,
+              }),
+            );
+          } else {
+            // P1-04：僵尸恢复前先递增 retryCount 并刷 updatedAt，防失败时每 10 分钟无限重跑
+            const bumped = await withTenantTransaction(deps.db, s.tenantId, (tx) =>
+              wecomNurtureSyncRepository.updateSyncProgressIfActive(tx, s.tenantId, s.id, {
+                status: 'RUNNING',
+                retryCount: s.retryCount + 1,
+                nextRetryAt: null,
+              }),
+            );
+            if (bumped) {
+              await contactSyncService.executeSyncStep(ctx, s.id).catch(() => undefined);
+            }
+          }
+        });
+        return {
+          stuckDispatches: stuckDispatches.length,
+          stuckMoments: stuckMoments.length,
+          activeDispatches: activeDispatches.length,
+          activeMoments: activeMoments.length,
+          staleSyncs: staleSyncs.length,
+        };
+      },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.WECOM_CONTACT_SYNC_DAILY,
+      async () => {
+        // P1-04：每日 03:30 错峰触发增量同步（平台只读枚举活跃连接，按租户分散在 0~3600s 内防惊群）
+        const activeConns = await withPlatformAdminTransaction(deps.db, (tx) =>
+          wecomConnectionRepository.listActiveConnectionsPlatform(tx, 500),
+        );
+        let triggered = 0;
+        let skipped = 0;
+        await runWithConcurrency(activeConns, 5, async (conn) => {
+          const ctx: TenantContext = {
+            tenantId: conn.tenantId,
+            userId: SYSTEM_WECOM_WORKER_USER,
+            role: 'tenant_owner',
+            traceId: IdFactory.trace(),
+          };
+          const delayMs = stableHashBucket(conn.tenantId, 3600) * 1000;
+          try {
+            await contactSyncService.triggerSync(ctx, { triggerSource: 'DAILY_CRON', delayMs });
+            triggered += 1;
+          } catch {
+            skipped += 1;
+          }
+        });
+        return { ok: true, totalConnections: activeConns.length, triggered, skipped };
+      },
+    ],
   ]);
 
   return {
@@ -351,5 +629,6 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
     welcomeHandlers,
     asyncHandlers,
     maintenanceHandlers,
+    nurtureRoutineTrigger,
   };
 }

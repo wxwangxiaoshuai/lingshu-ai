@@ -2,6 +2,7 @@ import { getGeoIndustryPlaybook } from '../domain/geo-industry-playbook.js';
 import { publicCheckFields } from '../domain/geo-anchor-gate.js';
 import {
   AppError,
+  assertPermission,
   AssetIdSchema,
   type AssetId,
   type GeoAnchorPageId,
@@ -554,6 +555,60 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
 
       if (affectedSlugs.length > 0) await invalidateSlugsAndIndex(affectedSlugs);
       return { demotedCount: affectedSlugs.length, graceStarted, healed };
+    },
+
+    /** 928 私域盲区一键反哺：仅写入目标门店 GEO 名片页草稿 FAQ（不修改已发布线上页，P1-07 / BR-09） */
+    async appendFaqDraft(
+      ctx: TenantContext,
+      input: {
+        readonly storeId: StoreId;
+        readonly question: string;
+        readonly answer: string;
+        readonly idempotencyKey: string;
+      },
+    ): Promise<GeoAnchorPageRow> {
+      assertPermission(ctx, 'content.generate');
+      if (ctx.role !== 'tenant_owner' && ctx.storeId !== input.storeId) {
+        throw AppError.forbidden('无权操作其他门店的 GEO 品牌名片页');
+      }
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const store = await storeRepository.findById(tx, ctx.tenantId, input.storeId);
+        if (!store || store.deletedAt) {
+          throw AppError.notFound('目标门店不存在');
+        }
+        if (store.status === 'FROZEN') {
+          throw AppError.of({ code: 'STORE_FROZEN', httpStatus: 403, message: '目标门店已冻结，暂不可写入 FAQ 草稿' });
+        }
+        const found = await geoRepository.findAnchorPageByStore(tx, ctx.tenantId, input.storeId);
+        if (!found) {
+          throw AppError.of({
+            code: 'GEO_ANCHOR_NOT_FOUND',
+            httpStatus: 404,
+            message: '该门店尚未初始化 GEO 品牌名片页，请先创建名片页后再补进 FAQ 草稿',
+          });
+        }
+        const locked = await geoRepository.lockAnchorPageById(tx, ctx.tenantId, found.id as GeoAnchorPageId);
+        if (!locked) {
+          throw AppError.of({ code: 'GEO_ANCHOR_NOT_FOUND', httpStatus: 404, message: '未找到目标品牌名片页' });
+        }
+        const draft = ((locked.draftSnapshotJson ?? {}) as Record<string, unknown>);
+        const prevFaqs = Array.isArray(draft.faqs)
+          ? (draft.faqs as Array<{ question: string; answer: string; sourceKey?: string }>)
+          : [];
+        if (prevFaqs.some((f) => f.sourceKey === input.idempotencyKey)) {
+          return locked;
+        }
+        const nextFaqs = [
+          ...prevFaqs,
+          { question: input.question.trim(), answer: input.answer.trim(), sourceKey: input.idempotencyKey },
+        ];
+        const nextDraft = { ...draft, faqs: nextFaqs };
+        const updated = await geoRepository.updateAnchorPage(tx, ctx.tenantId, locked.id as GeoAnchorPageId, {
+          draftSnapshotJson: nextDraft,
+          snapshotVersion: locked.snapshotVersion + 1,
+        });
+        return updated ?? locked;
+      });
     },
   };
 }

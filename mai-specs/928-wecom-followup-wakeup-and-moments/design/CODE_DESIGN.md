@@ -1,6 +1,6 @@
 # Feature 928 供评审的代码设计附录（CODE_DESIGN）
 
-> 所属主文：[TECH_DESIGN.md](TECH_DESIGN.md) | 风险分级：`L4` | 声明：本文代码均为**设计示意与关键骨架（尚未写入生产源码，未编译/运行）**，全部跨包/库签名已对照 `main @ a99c780` 真实源码核实（含首轮及第 2 轮 L4 复评全部 P0/P1 修正与 P0-01 方案 A），待审核心分支均已展开，不以 TODO 隐藏决策。
+> 所属主文：[TECH_DESIGN.md](TECH_DESIGN.md) | 风险分级：`L4` | 声明：本文代码均为**设计示意与关键骨架（尚未写入生产源码，未编译/运行）**，全部跨包/库签名已对照 `main @ 601c191` 真实源码核实（含第 1~5 轮 L4 评审全部 P0/P1/P2 修正与 P0-01 方案 A），待审核心分支均已展开，不以 TODO 隐藏决策。
 
 ---
 
@@ -68,8 +68,8 @@ export const wecomWakeupRecipients = pgTable(
 
 **已闭环的评审要点**：
 - `wecom_wakeup_campaigns.groups_json` 仅存分组摘要（`groupKey`/`label`/`reasonBasis`/`text`/`assetIds`/`customerCount`），绝不冗余全量客户数组；
-- `wecom_moments_tasks` 增补 `dispatched_date_key`（东八区实际下发日），列表投影排除 `staff_results_json`；
-- `wecom_wakeup_dispatches` 与 `wecom_moments_tasks` 增补跨租户部分索引，支撑平台只读分页回采与滞留恢复。
+- `wecom_moments_tasks` 增补 `dispatched_date_key`（东八区实际下发日），`idx_wecom_moments_tasks_dispatch_date` 为部分索引 `WHERE dispatched_date_key IS NOT NULL`，列表查询显式 `.select(...)` 排除 `staff_results_json`（P2-4E）；
+- `wecom_wakeup_dispatches` 与 `wecom_moments_tasks` 增补跨租户部分索引，支撑平台只读分页回采与滞留恢复；迁移文件编号为 `0061_wecom_nurture_and_feedback.sql`（`0060` 已被主干占用，P1-4A）。
 
 ---
 
@@ -209,47 +209,108 @@ export function evaluateFrequencyEligibility(
 }
 
 /**
- * 2) L2 审批批准并下发（P0-03 主审裁决 + P0-04 回执暂存箱 + P0-06 真实签名）
+ * 2) L2 审批批准并下发（P0-03 主审裁决 + P0-04 回执暂存箱 + P0-5A 固定锁序与真实 HITL 信号链路）
+ * - 锁序红线（彻底消除 AB-BA 死锁）：
+ *   * 分布式锁：若存在 approvalId 且 !opts?.fromHitlResume，固定先 `hitl:decide:${approvalId}` 再 `wecom:conn-write:${connectionId}`；
+ *   * PG 事务：固定先 `hitl_approvals`（transitionFromPending） → `wecom_connections`（lockActiveByTenant） → 草稿表（lockCampaignForUpdate）。
+ * - 强校验 `transitionFromPending` 非空：若已被 `/workbench` 驳回/过期/作废，在事务内将草稿收敛 `CANCELLED` 并提交后抛 409，绝不误下发。
+ * - 移除不存在的 `cardStateBroadcaster`，经窄端口 `WecomHitlSyncPort` 在同事务调 `agentSignalRepository.signalTurn`
+ *   （resultJson 带 `decidedViaScrm: true`）+ `agentEventRepository.appendEventsAtomic`，提交后调 `AgentCoordinator.publishSessionCommitted` + `publishTurnWake`。
  */
 async function approveAndDispatchWakeup(
   ctx: TenantContext,
   campaignId: WecomWakeupCampaignId,
   idempotencyKey: string,
+  opts?: { readonly fromHitlResume?: boolean },
 ): Promise<WecomWakeupCampaignDto> {
   assertPermission(ctx, 'content.publish');
   const now = new Date();
   const monthKey = formatYearMonthInTz(now, SHANGHAI_TZ);
   const preCamp = await loadCampaignOrThrow(ctx.tenantId, campaignId);
+  const needHitlLock = Boolean(preCamp.approvalId) && opts?.fromHitlResume !== true;
 
-  // Step 1: 短连接锁（仅包毫秒级状态/配额事务，绝不包含外部网络 I/O）
-  const prepared = await deps.lock.withLock(
-    {
-      target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `wecom:conn-write:${preCamp.connectionId}` },
-      ttlMs: 15_000,
-      autoRenew: true,
-      maxDurationMs: 30_000,
-    },
-    async () =>
-      withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const conn = await wecomConnectionRepository.lockActiveByTenant(tx, ctx.tenantId);
-        if (!conn || conn.id !== preCamp.connectionId || conn.status !== 'ACTIVE') {
-          throw new AppError({ code: 'WECOM_CONNECTION_INACTIVE', httpStatus: 409, message: '企业微信连接已失效，已暂停新任务下发。' });
-        }
-        const camp = await wecomNurtureRepository.lockCampaignForUpdate(tx, ctx.tenantId, campaignId);
-        if (camp.status !== 'PENDING_APPROVAL') return { alreadyHandled: true as const, camp };
+  // Step 1: 短锁事务（绝不包含外部网络 I/O）
+  const runPrepareInConnLock = () =>
+    deps.lock.withLock(
+      {
+        target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `wecom:conn-write:${preCamp.connectionId}` },
+        ttlMs: 15_000,
+        autoRenew: true,
+        maxDurationMs: 30_000,
+      },
+      async () =>
+        withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          // PG 固定锁序 1/3：先收敛 hitl_approvals（与 agent-hitl.service.ts / sweep 保持同序，零 AB-BA 死锁）
+          let hitlSync: WecomHitlSyncTxResult | null = null;
+          if (needHitlLock && preCamp.approvalId && deps.hitlSyncPort) {
+            hitlSync = await deps.hitlSyncPort.syncScrmDecisionInTx(tx, ctx, {
+              approvalId: preCamp.approvalId,
+              cardKind: 'wecom_wakeup_confirm',
+              decision: 'APPROVED',
+              reason: null,
+              decisionIdempotencyKey: `scrm-decide:${idempotencyKey}`,
+              decidedAt: now,
+            });
+            if (hitlSync.outcome === 'CONFLICT_TERMINAL') {
+              // 审批单已被工作台驳回/过期/作废：同事务收敛草稿为 CANCELLED（提交落库后再在事务外抛 409，绝不误下发）
+              if (hitlSync.latestStatus !== 'APPROVED') {
+                await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(tx, ctx.tenantId, [preCamp.approvalId], now);
+              }
+              return { conflict: true as const, latestStatus: hitlSync.latestStatus };
+            }
+          }
 
-        // 校验门店非 FROZEN + 套餐月度配额 + 审批锁内二次过滤东八区日/月/跨月3天冷却（P1-03）
-        const entitlements = await resolveWecomEntitlementsInTx(tx, ctx.tenantId);
-        const usedCount = await wecomNurtureRepository.countMonthlyWakeupQuotaUsed(tx, ctx.tenantId, monthKey);
-        if (usedCount >= entitlements.monthlyWakeupCampaignLimit) {
-          throw new AppError({ code: 'PLAN_QUOTA_EXCEEDED', httpStatus: 403, message: '本月沉默唤醒配额已用完，请升级套餐。' });
-        }
-        // 写入 DISPATCHING + quotaConsumed=true + dispatches(含确定性 claimId) + recipients(互斥唯一索引)
-        return wecomNurtureRepository.markWakeupDispatchingInTx(tx, ctx.tenantId, camp, monthKey, now, ctx.userId);
-      }),
-  );
+          // PG 固定锁序 2/3：锁 wecom_connections
+          const conn = await wecomConnectionRepository.lockActiveByTenant(tx, ctx.tenantId);
+          if (!conn || conn.id !== preCamp.connectionId || conn.status !== 'ACTIVE') {
+            throw new AppError({ code: 'WECOM_CONNECTION_INACTIVE', httpStatus: 409, message: '企业微信连接已失效，已暂停新任务下发。' });
+          }
 
-  if (prepared.alreadyHandled) return toCampaignDto(prepared.camp);
+          // PG 固定锁序 3/3：锁草稿表
+          const camp = await wecomNurtureRepository.lockCampaignForUpdate(tx, ctx.tenantId, campaignId);
+          if (camp.status !== 'PENDING_APPROVAL') return { alreadyHandled: true as const, camp, hitlSync };
+
+          // 校验门店非 FROZEN + 套餐月度配额 + 审批锁内二次过滤东八区日/月/跨月3天冷却（P1-03）
+          const entitlements = await resolveWecomEntitlementsInTx(tx, ctx.tenantId);
+          const usedCount = await wecomNurtureRepository.countMonthlyWakeupQuotaUsed(tx, ctx.tenantId, monthKey);
+          if (usedCount >= entitlements.monthlyWakeupCampaignLimit) {
+            throw new AppError({ code: 'PLAN_QUOTA_EXCEEDED', httpStatus: 403, message: '本月沉默唤醒配额已用完，请升级套餐。' });
+          }
+          // 写入 DISPATCHING + quotaConsumed=true + dispatches(含确定性 claimId) + recipients(互斥唯一索引)
+          const next = await wecomNurtureRepository.markWakeupDispatchingInTx(tx, ctx.tenantId, camp, monthKey, now, ctx.userId);
+          return { ...next, hitlSync };
+        }),
+    );
+
+  // 分布式锁固定顺序：存在 approvalId 且非 fromHitlResume 时，先持 hitl:decide:${approvalId} 再持 wecom:conn-write:${connectionId}
+  const prepared = needHitlLock
+    ? await deps.lock.withLock(
+        {
+          target: { scope: 'tenant', tenantId: ctx.tenantId, resource: `hitl:decide:${preCamp.approvalId!}` },
+          ttlMs: 15_000,
+          autoRenew: true,
+          waitTimeoutMs: 3_000,
+        },
+        runPrepareInConnLock,
+      )
+    : await runPrepareInConnLock();
+
+  if ('conflict' in prepared) {
+    throw AppError.of({
+      code: 'HITL_APPROVAL_ALREADY_DECIDED',
+      httpStatus: 409,
+      message:
+        prepared.latestStatus === 'APPROVED'
+          ? '该唤醒方案已由工作台批准下发，请刷新查看进度'
+          : '该唤醒方案关联的工作台审批单已驳回、过期或作废，已自动取消草稿',
+    });
+  }
+
+  // P0-5A：短事务提交后经 WecomHitlSyncPort 调 AgentCoordinator.publishSessionCommitted + publishTurnWake
+  if (prepared.hitlSync?.afterCommit && deps.hitlSyncPort) {
+    await deps.hitlSyncPort.publishAfterCommit(ctx, prepared.hitlSync.afterCommit);
+  }
+  if ('alreadyHandled' in prepared && prepared.alreadyHandled) return toCampaignDto(prepared.camp);
 
   // Step 2: 外调移出连接长锁，改持任务级托管锁（autoRenew: true），解绑可随时立即生效
   return deps.lock.withLock(
@@ -260,10 +321,11 @@ async function approveAndDispatchWakeup(
       maxDurationMs: 120_000,
     },
     async (handle) => {
-      // 实时调用 932 resolveAssetsForWecomDispatch 校验全部 assetIds 为 PASS 并换取存储键（P0-05）
+      // 实时调用 932 resolveAssetsForWecomDispatch 校验全部 assetIds 为 PASS 并换取 { providerCode, storageKey }（P0-05 / P1-4J / P2-5A）
       const resolvedAssets = await deps.assetSearchPort.resolveAssetsForWecomDispatch(
         ctx, ctx.tenantId, prepared.storeId, prepared.allAssetIds,
       );
+      // 透传 providerCode 至 WecomAssetSearchPort.downloadAssetBuffer(storageKey, providerCode) -> storageRegistry.get(providerCode)
       const mediaIdMap = await uploadUniqueAssetsViaObjectStorage(ctx, prepared.creds, resolvedAssets);
 
       let succeededCount = 0;
@@ -321,9 +383,39 @@ async function approveAndDispatchWakeup(
  *   （两表列名不同：唤醒 dispatches 用 dispatch_status = 'PENDING'；朋友圈 moments_tasks 用 status = 'DISPATCHING'，分别查询，P2-N3）
  * 每次更新 dispatch 终态后，同事务聚合其 campaign 下全部 dispatch，自动收敛主单终态
  * （若主单卡 DISPATCHING 因外调崩溃/失锁，亦由本步骤收敛为 SENT / PARTIAL_FAILED / FAILED / UNKNOWN）。
- * 952 登记：recovery_cases.kind = 'WECOM_NURTURE_DISPATCH_UNKNOWN'，
- * recovery-audit.repository.ts#isAnomalyStillPresent 新增该 kind 分支：
- *   dispatch_status 仍为 'UNKNOWN'（或 campaign 仍 DISPATCHING）→ true；已回补/人工核销为终态 → false（工单 VERIFIED 关单）。
+ * 952 登记（P1-4C）：拆分为两个独立 kind，避免漏验朋友圈 wmom_*：
+ *   - 'WECOM_WAKEUP_DISPATCH_UNKNOWN'（objectId = wwdisp_*）→ recovery-audit.repository.ts#isAnomalyStillPresent 查 wecom_wakeup_dispatches.dispatch_status === 'UNKNOWN'；
+ *   - 'WECOM_MOMENTS_DISPATCH_UNKNOWN'（objectId = wmom_*）→ 查 wecom_moments_tasks.status === 'UNKNOWN'；
+ *   已回补/人工核销为终态时返回 false，952 复核消费者即可 VERIFIED 正常关单。
+ *
+ * P0-5A / P1-5A / P1-5B：双入口审批全路径双向同步契约（零死锁、零悬挂 Turn、全作废联动）：
+ *   1) WecomHitlSyncPort.syncScrmDecisionInTx（在 apps/api/src/modules/wecom/index.ts 装配实现，不引入 core-domains -> apps/api 倒依赖）：
+ *      - 若 decisionIdempotencyKey 已在同审批单命中（幂等重放），直接返回 { outcome: 'IDEMPOTENT_REPLAY' }；
+ *      - 调 hitlApprovalRepository.transitionFromPending(...)；
+ *      - 若返回 null，查 hitlApprovalRepository.findById 返回 { outcome: 'CONFLICT_TERMINAL', latestStatus }；
+ *      - 跃迁成功后同事务调：
+ *        a) agentSignalRepository.signalTurn(tx, ctx.tenantId, {
+ *             signalKey: SignalKeys.hitl(approvalId), idempotencyKey: decisionIdempotencyKey,
+ *             targetStatus: 'COMPLETED',
+ *             resultJson: { approvalId, decision, decidedBy: ctx.userId, decidedByRole: ctx.role,
+ *               effectiveArgs: updated.originalArgs ?? {}, decisionReason: reason ?? null, decidedViaScrm: true },
+ *           })（确保 agent_ledger_entries 与 agent_turns 立即退出 WAITING，避免 24h 后 wait_deadline_sweep 覆写 EXPIRED）；
+ *        b) agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, { sessionId, threadId, turnId, runId: null, events })
+ *           写入 card/state_updated（含 resolvedState）及（signalRes.applied 时）turn/state_changed；
+ *      - publishAfterCommit(ctx, afterCommit) 调 AgentCoordinator.publishSessionCommitted + publishTurnWake。
+ *   2) /scrm 驳回（decision === 'REJECTED'）：存在 approvalId 时同样持 hitl:decide:${approvalId} 锁，
+ *      PG 事务先调 syncScrmDecisionInTx('REJECTED') 再锁草稿置 CANCELLED，提交后 publishAfterCommit。
+ *   3) /workbench 与 /approvals 全部 4 处反向作废路径（同事务将关联 PENDING_APPROVAL 草稿置 CANCELLED）：
+ *      - apps/api/src/modules/agent/agent-hitl.service.ts（REJECTED 与惰性 markExpired）；
+ *      - apps/job-worker/src/handlers/agent-wait-deadline-sweep.handler.ts（markExpiredByIdIdempotent 超时过期）；
+ *      - packages/agent-runtime/src/adapters/db-hitl-gate.ts（onApprovalCreatedInTx 处理 replacePendingAndCreate 返回的 cancelledApprovalIds，并原子回填 created.id 至草稿表）；
+ *      - apps/api/src/modules/agent/agent-turn-control.service.ts（调 cancelPendingByTurnIdReturningIds 取消 Turn 时批量置关联草稿 CANCELLED）。
+ *   4) 禁用 APPROVED_WITH_EDITS（P1-5B）：
+ *      - agent-hitl.service.ts 对 toolName IN ('sys_wecom_prepare_wakeup', 'sys_wecom_prepare_moments') 拒绝 APPROVED_WITH_EDITS，
+ *        抛 AppError.of({ code: 'HITL_EDIT_NOT_SUPPORTED', httpStatus: 422, message: '...' })，引导至详情弹窗微调后再批准。
+ *   5) 工作台工具 execute() 幂等短路（P0-5A）：
+ *      - sys_wecom_prepare_wakeup / sys_wecom_prepare_moments 的 execute() 若检测到恢复信号含 decidedViaScrm === true，
+ *        或查库目标草稿已非 PENDING_APPROVAL，直接返回草稿最新状态摘要，严禁二次下发；正常从工作台批准恢复时传 `{ fromHitlResume: true }` 跳过 HITL 跃迁。
  */
 async function recoverStuckDispatchReceipt(
   ctx: TenantContext,
@@ -386,12 +478,13 @@ async function assertStaffDailyMomentsLimitInTx(
   }
 }
 
-// packages/core-domains/src/assets/distribution.ts（P0-05 新增端口方法）
+// packages/core-domains/src/assets/distribution.ts（P0-05 / P1-R9 / P1-4J 新增端口方法）
 // 一次批量校验 assetIds 归属当前租户/门店、状态为 ACTIVE 且 light === 'PASS'，
-// 返回 { assetId, storageKey, mimeType, fileSize }[]，由 wecom 经 ObjectStoragePort 读取 Buffer 上传企微。
-// 任意缺失或 light !== 'PASS'（含 BLOCKED / CHECKING）直接抛 AppError.complianceBlocked。
-// P1-R9：storageKey 由 932 内部直接查 storage_files.object_key 返回「纯 COS 对象键」（严禁含 '::' 的 assets 复合键，
-// 否则回落 worker-app.ts fileQueryPort 必 404）；wecom 经 ObjectStoragePort 以该纯键读 Buffer，不经 fileQueryPort。
+// 关联 storage_files 强制过滤 status = 'CONFIRMED' AND deleted_at IS NULL，
+// 返回 { assetId, providerCode, storageKey, mimeType, fileSize }[]：
+//   - storageKey 为 storage_files.object_key 纯 COS 对象键（严禁含 '::' 的 assets 复合键）；
+//   - worker-app.ts 经 storageRegistry.get(providerCode) 读取 Buffer 上传企微（并顺手清理既有 '::' 回落 fileQueryPort 的隐患）。
+// 任意缺失、文件未确认或 light !== 'PASS'（含 BLOCKED / CHECKING）直接抛 AppError.complianceBlocked。
 ```
 
 ---
@@ -464,13 +557,22 @@ async function resolveWelcomeTextWithinWindow(
     return { text: input.frozenTemplateText, source: 'TEMPLATE_FALLBACK' };
   }
 }
-// P1-R6：WELCOME（800ms 冷查）与 INGEST 并发乱序的双向一致性（wecom_action_jobs 无独立结果列，故复用既有加密快照列）：
-// 1) executeWelcomeJob 在 sendWelcomeMsg 成功后，于同一事务内
-//    a. 将 { sentWelcomeText, welcomeSource } 写回该 job 的 snapshotCipher（加密，同时清除 welcomeCode）；
-//    b. 若 welcomeSource === 'DYNAMIC_MEMORY'：按 wecom_msg_id（同 baseKey）幂等 UPDATE 已落库的
-//       wecom_messages.content_text 与 wecom_sessions.last_message_preview（INGEST 先于 WELCOME 落库的场景）。
-// 2) executeIngestJob 落库时先读同 baseKey WELCOME job 的 snapshotCipher.sentWelcomeText（WELCOME 先于 INGEST 的场景），
-//    读不到则写模板正文；两条路径均按 wecom_msg_id 幂等，最终内容一致，并重置 isDeletedByCustomer = false。
+// P1-4G：推活码入队 wecom.welcome_memory_prepare 的幂等键绑定本次推码时间戳：
+//   `wecom_welcome_mem:${sessionId}:${unionid}:${contactWayPushedAt.getTime()}`
+//   确保 72h 内同会话二次推码可重新生成并覆盖缓存、重置 TTL（避免静态键被队列去重丢弃）。
+//
+// P1-R6 / P1-4B：WELCOME（800ms 冷查）与 INGEST 并发乱序的确定性消息键 + 行锁串行化：
+// 1) wecom_messages.wecom_msg_id 统一改为确定性 `welcome_receipt:${baseKey}`（替代原 `welcome_receipt:${claimed.id}`），
+//    消除两任务键不匹配问题。
+// 2) executeWelcomeJob 与 executeIngestJob 提交事务均先通过 wecomActionJobRepository 新增的四列行锁方法：
+//    `lockByIdempotencyKeyForUpdate(tx, tenantId, connectionId, 'WELCOME', 'welcome:' + baseKey)`（P2-5B）
+//    精准命中既有唯一索引 `uq_wecom_action_jobs_conn_kind_idem (tenant_id, connection_id, kind, idempotency_key)`
+//    执行 `SELECT ... FOR UPDATE` 串行化（若无 welcomeCode 则 executeIngestJob 跳过该行锁），彻底消除 READ COMMITTED 并发丢更新竞态：
+//    a. executeWelcomeJob 持锁将 { sentWelcomeText, welcomeSource } 写回 snapshotCipher（加密并清 welcomeCode）；
+//       若 welcomeSource === 'DYNAMIC_MEMORY'，按 wecom_msg_id = `welcome_receipt:${baseKey}` 幂等 UPDATE
+//       已落库的 wecom_messages.content_text 与 wecom_sessions.last_message_preview（INGEST 先于 WELCOME 场景）。
+//    b. executeIngestJob 持锁读取同 baseKey WELCOME job 的 snapshotCipher.sentWelcomeText 落库
+//       （WELCOME 先于 INGEST 场景，读不到则落模板正文），并重置 isDeletedByCustomer = false。
 ```
 
 ---
@@ -513,7 +615,10 @@ async function executeSyncStep(ctx: TenantContext, runId: WecomContactSyncRunId)
           limit: Math.min(100, run.maxCap - totalProcessed),
         });
 
-        // P0-05：单事务批量 upsert wecom_contact_identities（重置 isDeletedByCustomer=false）+ 944 ingestLeadsBatch
+        // P0-05 / P1-4J：单页 <= 100 人严禁逐条循环：
+        //   1) 按 externalUserId 排序防并发死锁；
+        //   2) upsertSyncedContactsBatch 一次性批量 INSERT ... ON CONFLICT DO UPDATE（重置 isDeletedByCustomer=false）；
+        //   3) 944 ingestLeadsBatch 一次性 IN 查重 + 批量写入（autoHandoff: false），遇 23505 唯一冲突降级单条重试，单页 SQL <= 15 次。
         const stats = await ingestContactPageBatchInTx(ctx, run, page.items);
         totalProcessed += stats.synced + stats.merged;
         pagesDone += 1;
@@ -600,17 +705,20 @@ async function applyInsightFeedback(
     });
     ref = { targetRefId: doc.id, deepLink: `/knowledge?docId=${doc.id}` };
   } else if (input.target === 'GEO_FAQ_DRAFT') {
-    // P1-07：无活跃名片页抛 GEO_ANCHOR_NOT_FOUND(404)，原洞察保持 PENDING；内部校验非 FROZEN 与 snapshotVersion+1
+    // P1-07 / P2-4F：多店老板对 storeId=null 洞察反哺时弹窗必选目标门店（默认预选主门店），后端缺省兜底主门店；
+    // 无活跃名片页抛 GEO_ANCHOR_NOT_FOUND(404)，原洞察保持 PENDING；内部校验非 FROZEN 与 snapshotVersion+1
+    const targetStoreId = input.storeId ?? insight.storeId ?? (await resolvePrimaryActiveStoreIdOrThrow(ctx));
     const page = await deps.geoAnchor.appendFaqDraft(ctx, {
-      storeId: input.storeId ?? insight.storeId ?? undefined,
+      storeId: targetStoreId,
       question: input.title,
       answer: input.content,
       idempotencyKey: `wfbk:${insightId}:geo`,
     });
     ref = { targetRefId: page.id, deepLink: `/geo?anchorId=${page.id}` };
   } else {
+    const targetStoreId = input.storeId ?? insight.storeId ?? (await resolvePrimaryActiveStoreIdOrThrow(ctx));
     const item = await deps.viralRadar.createObjectionTopicDraft(ctx, {
-      storeId: input.storeId ?? insight.storeId ?? undefined,
+      storeId: targetStoreId,
       title: input.title,
       objectionSummary: input.content,
       idempotencyKey: `wfbk:${insightId}:viral`,
@@ -632,7 +740,7 @@ async function applyInsightFeedback(
 ## 8. A2UI 业务卡契约、Props Schema 与宿主接线
 
 - **目标文件**：`packages/shared/src/wecom.ts`（3 张卡 Props Schema 与 `WecomFeedbackKindSchema = z.enum(['KF_BLIND_SPOT','LOST_OBJECTION'])`，与 930 同构，`a2ui-catalog.ts` 仅引用并注册，避免循环引用；P2-N2）、`packages/shared/src/a2ui-catalog.ts`、`packages/shared/src/a2ui-actions.ts`、`packages/ui/src/ai/wecom-cards.tsx`、`apps/web-merchant/src/pages/WorkbenchPage.tsx`、`apps/web-merchant/src/pages/workbench/useWorkbenchController.ts`
-- **核心不变量**：`INV-06`（P0-07：完整 `.strict()` Props Zod Schema 含 `canDecide`/`resolvedState`/可读业务名；工作台宿主 3 个 `modalKind` 复用 `/scrm` 弹窗 + 4 个 `DIRECT_API` handler；`sys_wecom` 补齐轻催工具）
+- **核心不变量**：`INV-06`（P0-07 / P1-4E / P1-4F：完整 `.strict()` Props Zod Schema 含 `canDecide`/`resolvedState`/可读业务名；工作台宿主 3 个 `modalKind` 复用 `/scrm` 弹窗 + 1 个 `DIRECT_API` handler `wecom.feedback.ignore`；`sys_wecom` 补齐轻催工具与审批 `approvalId` 回填）
 
 ```ts
 // 1) packages/shared/src/wecom.ts（3 张新卡 .strict() Props Zod Schema，a2ui-catalog.ts 引用注册）
@@ -687,55 +795,122 @@ export const WecomFeedbackDigestCardPropsSchema = z.object({
   })).max(10),
 }).strict();
 
-// 1.1) P2-R1：3 张卡在 a2ui-catalog 中声明 allowedActionKinds：
-//   wecom_wakeup_confirm / wecom_moments_confirm → ['HITL_DECISION', 'INSPECT_NAV', 'DIRECT_API']（nudge 为 DIRECT_API）
-//   wecom_feedback_digest → ['DIRECT_API', 'INSPECT_NAV']（apply / ignore 为 DIRECT_API，详情为 INSPECT_NAV）
+// 1.1) P1-4E / P1-4F / P2-R1：3 张卡在 a2ui-catalog 中声明 allowedActionKinds：
+//   wecom_wakeup_confirm / wecom_moments_confirm → ['HITL_DECISION', 'INSPECT_NAV']
+//     （审批卡审批前未下发、审批后立即收敛，不承载轻催 DIRECT_API；工作台轻催统一由 sys_wecom_nudge_unconfirmed_staff 工具与详情弹窗承接）
+//   wecom_feedback_digest → ['INSPECT_NAV', 'DIRECT_API']
+//     （反哺统一走 INSPECT_NAV: wecom_feedback_apply_confirm 弹居中确认弹窗，不注册 DIRECT_API 避免绕过弹窗；ignore 走 DIRECT_API）
 
 // 2) packages/shared/src/a2ui-actions.ts 登记白名单：
-// A2UI_DIRECT_API_KEYS += 'wecom.wakeup.nudge' | 'wecom.moments.nudge' | 'wecom.feedback.apply' | 'wecom.feedback.ignore'
+// A2UI_DIRECT_API_KEYS += 'wecom.feedback.ignore'（仅新增此 1 项，P1-4E/P1-4F）
 // LIQUID_INSPECT_MODAL_KINDS += 'wecom_wakeup_detail' | 'wecom_moments_detail' | 'wecom_feedback_apply_confirm'
 
-// 3) 工作台宿主接线（P0-07 + P2-03）：
+// 3) 工作台宿主接线（P0-07 / P2-03 / P1-4E / P1-4F）：
 // - WorkbenchPage.tsx：新增 3 个 modalKind 分支，直接复用 ScrmWakeupDetailModal / ScrmMomentsModal / ScrmFeedbackApplyModal
-// - useWorkbenchController.ts：新增 4 个 DIRECT_API handler 映射到 scrm.api.ts
-// - sys-wecom.pack.ts：新增 7 工具（含 sys_wecom_nudge_unconfirmed_staff；存量同步确认复用 system_op_confirm）
+//   （ScrmFeedbackApplyModal 通过 GET /scrm/feedback/insights/:id 按 insightId 拉取单条洞察详情）
+// - useWorkbenchController.ts：新增 1 个 DIRECT_API handler（wecom.feedback.ignore）映射到 scrm.api.ts
+// - sys-wecom.pack.ts：新增 7 工具（含 sys_wecom_nudge_unconfirmed_staff；存量同步确认复用 system_op_confirm）；
+//   * system-pack-governance.ts：sys_wecom_prepare_wakeup / sys_wecom_prepare_moments 显式 isHardRedline: true（禁渐进授权自动降级，P1-5A）；
+//   * db-hitl-gate.ts：HitlCustomCardResult.cardKind 增补 'wecom_wakeup_confirm' | 'wecom_moments_confirm'、
+//     STORE_TARGETED_HITL_TOOLS 增补两工具、createDbHitlGateAdapter 增补可选 onApprovalCreatedInTx(tx, ctx, { created, cancelledApprovalIds })
+//     回调，在 replacePendingAndCreate 同事务内原子回填 created.id 至草稿表并将 cancelledApprovalIds 关联草稿置 CANCELLED（P1-5A/P1-5B）；
+//   * execute() 命中 decidedViaScrm: true 或草稿已非 PENDING_APPROVAL 时幂等短路返回摘要（P0-5A）。
 ```
 
 ---
 
-## 9. 第 2 轮复评补充契约（P1-R2 / P1-R3 / P1-R7 / P2-R1）
+## 9. 第 2~5 轮复评补充契约（P1-R2 / P1-R3 / P1-4D / P1-4H / P2-4A~4D / P0-5A / P1-5A~5B / P2-5A~5B）
 
-- **目标文件**：`packages/shared/src/proactive-routine.ts`、`packages/core-domains/src/agent-ops/proactive-routine.executor.ts`、`packages/core-domains/src/wecom/ports.ts`、`apps/api/src/modules/wecom/wecom-nurture.routes.ts`、`apps/job-worker/src/worker-app.ts`
+- **目标文件**：`packages/shared/src/proactive-routine.ts`、`packages/shared/src/proactive-routine-labels.ts`、`packages/core-domains/src/agent-ops/proactive-routine.service.ts`、`packages/core-domains/src/agent-ops/proactive-routine.executor.ts`、`packages/core-domains/src/wecom/ports.ts`、`packages/agent-runtime/src/core/system-pack-governance.ts`、`packages/agent-runtime/src/adapters/db-hitl-gate.ts`、`packages/db/src/repositories/hitl-approval.repo.ts`、`packages/db/src/repositories/wecom-action-job.repository.ts`、`apps/api/src/modules/wecom/wecom-nurture.routes.ts`、`apps/api/src/modules/agent/agent-hitl.service.ts`、`apps/api/src/modules/agent/agent-turn-control.service.ts`、`apps/job-worker/src/worker-app.ts`
 
 ```ts
-// 1) P1-R2/N3：直接在 packages/shared/src/proactive-routine.ts 既有 ROUTINE_TYPES（z.enum 数组）末尾追加 3 个值，
-//    不另建平行常量；getRoutineKindByType 全部归 'SCHEDULED'；同步核对 proactive_routines 的 DB CHECK 约束/迁移（0060 内一并更新）
-//   'WECOM_WAKEUP_SCAN'（沉默唤醒巡检）| 'WECOM_MOMENTS_SCHEDULE'（朋友圈周排期）| 'WECOM_FEEDBACK_CLUSTER'（盲区聚类）
-// ProactiveCreditQueryPort.getAccountSummary 不返回冻结态 status（proactive-routine.service.ts#L53-L58），
-// 且 executor 默认 MIN_CREDIT_ENTRY_POINTS = 50 门槛不适用。因此 executor 对这 3 类：
-//   - 跳过 50 点门槛与通用余额预检；
-//   - 调用装配层注入的 wecomNurtureRoutineTrigger(ctx, routineType)；其内部复用 checkWecomNurtureCreditPrecheck
-//     （含 status !== 'ACTIVE' 冻结判定），不通过则回传 { skippedCredit: true } 由 executor 记为「余额/冻结跳过」，不计失败、不扣点。
+// 1) P1-R2 / P1-N3 / P1-4A / P2-4B / P2-4D：
+//    - 直接在 packages/shared/src/proactive-routine.ts 既有 ROUTINE_TYPES 末尾追加 3 个值：
+//        'WECOM_WAKEUP_SCAN'（沉默唤醒巡检）| 'WECOM_MOMENTS_SCHEDULE'（朋友圈周排期）| 'WECOM_FEEDBACK_CLUSTER'（盲区聚类）
+//    - getRoutineKindByType 全部归 'SCHEDULED'；同步在 proactive-routine-labels.ts 的 ROUTINE_TYPE_LABELS 补齐 3 项中文标签（穷尽 Record<RoutineType, string> 防编译报错）；
+//    - 经核实 0043_proactive_routines_and_broadcasts.sql 中 routine_type 为普通 TEXT NOT NULL（无 DB CHECK 约束），仅在 0061 迁移中更新列注释。
+//    - ProactiveCreditQueryPort.getAccountSummary 不返回冻结态 status，且 50 点门槛不适用：
+//      * proactive-routine.executor.ts 与 proactive-routine.service.ts#resumeRoutine（P2-4D）均对这 3 类跳过 50 点门槛与通用余额预检；
+//      * executor 调用双端装配层（apps/api 与 apps/job-worker）注入的 wecomNurtureRoutineTrigger(ctx, routineType)，
+//        其内部复用 checkWecomNurtureCreditPrecheck（含 status !== 'ACTIVE' 冻结判定），不通过回传 { skippedCredit: true } 记为跳过不计失败。
+//    - P1-4D：PUT /scrm/nurture/automation 创建 946 Routine 时，若操作人为单店 store_manager（role === 'store_manager' && activeStoreCount === 1），
+//      以 scope: 'STORE', storeId: activeStoreId 创建；tenant_owner 保持 scope: 'TENANT'，避免 verifyOwnerAndScopeInTx 触发 PERMISSION_REVOKED 自动暂停。
 
-// 2) P1-R7：WecomModelPort 扩展 4 个 928 LLM 方法（均带 billingContext 与 maxOutputTokens，对齐 930 既有 4 方法风格，ports.ts#L207-L263）
+// 2) P1-R7 / P1-4H：WecomModelPort 扩展 4 个 928 LLM 方法，统一复用 ports.ts#L202-L206 既有 WecomAggregatedBillingRef
+//    （{ mode: 'AGGREGATE_TO_PARENT', parentBizKey, parentHoldId }），严禁使用不存在的 BillingCallContext
 export interface WecomModelPort {
   // ...930 既有 4 方法
-  draftWakeupGroups(ctx: TenantContext, input: DraftWakeupInput & { maxOutputTokens: number; billingContext: BillingCallContext }): Promise<DraftWakeupOutput>;
-  draftMomentsPosts(ctx: TenantContext, input: DraftMomentsInput & { maxOutputTokens: number; billingContext: BillingCallContext }): Promise<DraftMomentsOutput>;
-  clusterFeedbackInsights(ctx: TenantContext, input: ClusterFeedbackInput & { maxOutputTokens: number; billingContext: BillingCallContext }): Promise<ClusterFeedbackOutput>;
-  draftWelcomeMemory(ctx: TenantContext, input: DraftWelcomeMemoryInput & { maxOutputTokens: number; billingContext: BillingCallContext }): Promise<DraftWelcomeMemoryOutput>;
+  draftWakeupGroups(
+    ctx: TenantContext,
+    input: DraftWakeupInput & { readonly maxOutputTokens: number; readonly billingContext: WecomAggregatedBillingRef },
+  ): Promise<DraftWakeupOutput>;
+  draftMomentsPosts(
+    ctx: TenantContext,
+    input: DraftMomentsInput & { readonly maxOutputTokens: number; readonly billingContext: WecomAggregatedBillingRef },
+  ): Promise<DraftMomentsOutput>;
+  clusterFeedbackInsights(
+    ctx: TenantContext,
+    input: ClusterFeedbackInput & { readonly maxOutputTokens: number; readonly billingContext: WecomAggregatedBillingRef },
+  ): Promise<ClusterFeedbackOutput>;
+  draftWelcomeMemory(
+    ctx: TenantContext,
+    input: DraftWelcomeMemoryInput & { readonly maxOutputTokens: number; readonly billingContext: WecomAggregatedBillingRef },
+  ): Promise<DraftWelcomeMemoryOutput>;
 }
-// billingContext.aggregation = 'AGGREGATE_TO_PARENT' + parentHoldId，子调用不单独预冻。
-// 装配层：apps/api 与 apps/job-worker 各实现并透传 maxOutputTokens（worker-app.ts#L1430-L1545 现有适配器未透传，须补齐）。
+// 装配层：apps/api 与 apps/job-worker 各实现并透传 maxOutputTokens 至 modelRuntime.client.chat.invoke（worker-app.ts#L1430-L1545 须补齐透传）。
 
 // 3) P1-R3：审批接口统一请求体（唤醒与朋友圈同构，路径 .../approve）
 export const WecomNurtureApproveBodySchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
-  reason: z.string().max(200).optional(),   // REJECTED 时可填；驳回仅置 CANCELLED，不占配额、不外调
+  reason: z.string().max(200).optional(),   // REJECTED 时可填；驳回仅置 CANCELLED，不占配额、不外调；若关联 approvalId 同步收敛 hitl_approvals
   idempotencyKey: z.string().min(8).max(64),
 }).strict();
 
-// 4) P2-R1：PUT /scrm/nurture/automation 直接复用 @lingshu/shared 既有 assertWecomTenantConfigPermission(ctx)，不重复手写权限判断。
+// 4) P2-4A：PUT /scrm/nurture/automation 复用 @lingshu/shared 既有 assertWecomTenantConfigPermission({ role: ctx.role, activeStoreCount })（wecom-helpers.ts#L218-L226）。
+
+// 5) P0-5A / P2-5A：packages/core-domains/src/wecom/ports.ts 新增窄端口 WecomHitlSyncPort 与扩展 WecomAssetSearchPort.downloadAssetBuffer
+export interface WecomHitlSyncAfterCommit {
+  readonly sessionId: SessionId;
+  readonly committedSeq: number | null;
+  readonly wakeTurnId: AgentTurnId | null;
+}
+
+export type WecomHitlSyncTxResult =
+  | { readonly outcome: 'TRANSITIONED'; readonly afterCommit: WecomHitlSyncAfterCommit }
+  | { readonly outcome: 'IDEMPOTENT_REPLAY'; readonly afterCommit: null }
+  | { readonly outcome: 'CONFLICT_TERMINAL'; readonly latestStatus: string };
+
+export interface WecomHitlSyncPort {
+  /** 同事务执行 transitionFromPending + signalTurn(decidedViaScrm: true) + appendEventsAtomic */
+  syncScrmDecisionInTx(
+    tx: TenantTx,
+    ctx: TenantContext,
+    input: {
+      readonly approvalId: HitlApprovalId;
+      readonly cardKind: 'wecom_wakeup_confirm' | 'wecom_moments_confirm';
+      readonly decision: 'APPROVED' | 'REJECTED';
+      readonly reason: string | null;
+      readonly decisionIdempotencyKey: string;
+      readonly decidedAt: Date;
+    },
+  ): Promise<WecomHitlSyncTxResult>;
+
+  /** 提交后调 AgentCoordinator.publishSessionCommitted + publishTurnWake */
+  publishAfterCommit(ctx: TenantContext, afterCommit: WecomHitlSyncAfterCommit): Promise<void>;
+}
+
+// WecomAssetSearchPort 增量签名（P2-5A）：
+//   downloadAssetBuffer(storageKey: string, providerCode?: StorageProviderCode): Promise<{ readonly buffer: Buffer; readonly filename: string }>;
+
+// 6) P1-5A / P1-5B：db-hitl-gate.ts 事务内回调签名示意
+export type HitlOnApprovalCreatedInTx = (
+  tx: TenantTx,
+  ctx: TenantContext,
+  event: {
+    readonly created: HitlApprovalRow;
+    readonly cancelledApprovalIds: readonly HitlApprovalId[];
+  },
+) => Promise<void>;
 ```
 
-**前端 TRIAL 约束（P1-R3）**：`ScrmPage.tsx` 顶层先判定套餐（既有 `ctx/plan` 信息），`TRIAL` 租户直接渲染 `ScrmTrialSandbox`，**不发起** `GET /scrm/nurture/overview`，避免多余 403 toast；仅非 `TRIAL` 才请求 overview。
+**前端 TRIAL 约束（P1-R3 / P2-4C）**：`ScrmPage.tsx` 沿用既有实时 `overview.isTrialSandbox` 短路判定，仅在 `!overview.isTrialSandbox` 时挂载 `ScrmNurtureTab` 并发起 `GET /scrm/nurture/overview`，避免 `TRIAL` 租户产生多余 403 toast。

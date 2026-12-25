@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P1 |
 | 负责人 | wangxing |
@@ -32,6 +32,9 @@
 - [原始需求与决策](context/REQUIREMENTS.md)
 - [产品规格 PRD（有效需求与 AC 来源）](spec/PRD.md)
 - [静态高保真原型（/scrm 养熟与复盘 & 工作台 A2UI）](spec/prototype/index.html)
-- [技术设计方案（待 L4 独立评审）](design/TECH_DESIGN.md)
+- [技术设计方案](design/TECH_DESIGN.md)
 - [供评审代码设计附录](design/CODE_DESIGN.md)
 - [技术方案图解审阅版 HTML](design/TECH_DESIGN.html)
+- [技术方案评审记录（L4 独立评审）](review/design_review.md)
+- [业务测试计划（L4 缺口锁定）](test/TEST_PLAN.md)
+- [代码评审报告（L4 三轮独立评审 · 建议合并）](review/code_review.md)

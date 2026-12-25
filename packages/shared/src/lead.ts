@@ -134,6 +134,8 @@ export const LEAD_ACTIVITY_TYPES = [
   'HANDOFF_COMPLETED',
   'HANDOFF_DEGRADED',
   'REPEAT_INQUIRY_WON',
+  'WECOM_WAKEUP_SENT',
+  'WECOM_WAKEUP_REPLIED',
 ] as const;
 export const LeadActivityTypeSchema = z.enum(LEAD_ACTIVITY_TYPES);
 export type LeadActivityType = z.infer<typeof LeadActivityTypeSchema>;

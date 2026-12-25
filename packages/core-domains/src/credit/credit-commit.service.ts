@@ -92,8 +92,11 @@ export function createCreditCommitService(deps: CreditServiceDeps, helpers: Cred
 
         let finalOverdraftDelta = plan.overdraftDelta;
         let platformAbsorbedPoints = 0;
-        if (input.capOverdraftAtLimit && hold.allowOverdraft && plan.overdraftDelta > 0) {
-          const maxAdditionalOverdraft = Math.max(0, hold.overdraftLimitPoints - locked.overdraftPoints);
+        if (input.capOverdraftAtLimit && plan.overdraftDelta > 0) {
+          // 方案 A（INV-03 绝对 0 透支）：当 !hold.allowOverdraft 时允许的额外透支上限为 0，极端尾差由平台吸收
+          const maxAdditionalOverdraft = hold.allowOverdraft
+            ? Math.max(0, hold.overdraftLimitPoints - locked.overdraftPoints)
+            : 0;
           if (plan.overdraftDelta > maxAdditionalOverdraft) {
             platformAbsorbedPoints = plan.overdraftDelta - maxAdditionalOverdraft;
             finalOverdraftDelta = maxAdditionalOverdraft;

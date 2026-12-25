@@ -21,6 +21,9 @@ export const ROUTINE_TYPE_LABELS: Readonly<Record<RoutineType, string>> = {
   CREDIT_LOW_ALERT: '积分余额预警',
   APPROVAL_EXPIRY_ALERT: '审批临期提醒',
   DESKTOP_OFFLINE_ALERT: '桌面端离线巡检',
+  WECOM_WAKEUP_SCAN: '企微沉默客户巡检',
+  WECOM_MOMENTS_SCHEDULE: '企微朋友圈周排期',
+  WECOM_FEEDBACK_CLUSTER: '企微盲区复盘聚类',
 };
 
 export const ROUTINE_SCOPE_LABELS: Readonly<Record<RoutineScope, string>> = {

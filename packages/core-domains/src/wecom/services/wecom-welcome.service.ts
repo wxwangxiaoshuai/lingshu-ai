@@ -1,13 +1,17 @@
+import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
   storeRepository,
+  subscriptionRepository,
   wecomActionJobRepository,
   wecomChannelEntryRepository,
   wecomConnectionRepository,
   wecomMessageRepository,
+  wecomNurtureWriteRepository,
   wecomSessionRepository,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
+import type { RedisHandle } from '@lingshu/redis';
 import {
   IdFactory,
   renderWelcomeTemplate,
@@ -26,10 +30,14 @@ import {
 import type { WecomGatewayPort } from '../ports.js';
 import type { createWecomConnectionService } from './wecom-connection.service.js';
 import type { createWecomIdentityService } from './wecom-identity.service.js';
+import { resolveWelcomeTextWithinWindow } from './wecom-welcome-memory.service.js';
 
 export interface WelcomeJobSnapshot {
   readonly welcomeCode?: string;
   readonly renderedText: string;
+  readonly sentWelcomeText?: string;
+  readonly welcomeSource?: 'DYNAMIC_MEMORY' | 'TEMPLATE_FALLBACK';
+  readonly baseKey?: string;
   readonly templateVersion: number;
   readonly entryId: WecomChannelEntryId | null;
   readonly entryVersion: number | null;
@@ -44,6 +52,7 @@ export interface WelcomeJobSnapshot {
 
 export interface WecomWelcomeServiceDeps {
   readonly db: LingShuDb;
+  readonly redis?: RedisHandle['client'];
   readonly gateway: WecomGatewayPort;
   readonly connectionService: ReturnType<typeof createWecomConnectionService>;
   readonly identityService: ReturnType<typeof createWecomIdentityService>;
@@ -110,6 +119,7 @@ export function createWecomWelcomeService(deps: WecomWelcomeServiceDeps) {
         const snapshot: WelcomeJobSnapshot = {
           welcomeCode: input.welcomeCode ?? undefined,
           renderedText,
+          baseKey,
           templateVersion: conn.configVersion,
           entryId: entry?.id ?? null,
           entryVersion: entry?.entryVersion ?? null,
@@ -212,18 +222,70 @@ export function createWecomWelcomeService(deps: WecomWelcomeServiceDeps) {
       }
 
       try {
+        let finalWelcomeText = snap.renderedText;
+        let welcomeSource: 'DYNAMIC_MEMORY' | 'TEMPLATE_FALLBACK' = 'TEMPLATE_FALLBACK';
+        if (deps.redis) {
+          const sub = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            subscriptionRepository.findByTenant(tx, ctx.tenantId),
+          );
+          const ent = getWecomPlanEntitlements(sub?.planCode ?? 'TRIAL');
+          const resolved = await resolveWelcomeTextWithinWindow(
+            { redis: deps.redis, db: deps.db, gateway: deps.gateway, logger: deps.logger },
+            {
+              tenantId: ctx.tenantId,
+              connectionId: connCtx.connection.id,
+              creds: connCtx.creds,
+              allowDynamicMemoryWelcome: ent.allowDynamicMemoryWelcome,
+              contactExternalUserId: snap.contactExternalUserId,
+              frozenTemplateText: snap.renderedText,
+              expiresAt: claimed.expiresAt ?? new Date(Date.now() + 15_000),
+            },
+          );
+          finalWelcomeText = resolved.text;
+          welcomeSource = resolved.source;
+        }
+
         await deps.gateway.sendWelcomeMsg(ctx.tenantId, connCtx.connection.id, connCtx.creds, {
           welcomeCode: snap.welcomeCode,
-          text: snap.renderedText,
+          text: finalWelcomeText,
         });
-        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          wecomActionJobRepository.updateStatus(tx, ctx.tenantId, jobId, {
+
+        const baseKey = snap.baseKey ?? claimed.idempotencyKey.replace(/^welcome:/, '');
+        const sentSnapshotCipher = encryptCredentialPayload(
+          {
+            ...snap,
+            welcomeCode: undefined,
+            sentWelcomeText: finalWelcomeText,
+            welcomeSource,
+          } as unknown as Record<string, unknown>,
+          deps.keyRing,
+        ).encryptedPayload;
+
+        // P1-4B / P2-5B：四列行锁串行化 WELCOME 与 INGEST 落库一致性
+        await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          await wecomActionJobRepository.lockByIdempotencyKeyForUpdate(
+            tx,
+            ctx.tenantId,
+            claimed.connectionId,
+            'WELCOME',
+            `welcome:${baseKey}`,
+          );
+          await wecomActionJobRepository.updateStatus(tx, ctx.tenantId, jobId, {
             status: 'DONE',
             expectedLeaseToken: leaseToken,
-            snapshotCipher: cleanSnapshotCipher,
+            snapshotCipher: sentSnapshotCipher,
             clearLease: true,
-          }),
-        );
+          });
+          if (welcomeSource === 'DYNAMIC_MEMORY') {
+            await wecomNurtureWriteRepository.updateWelcomeMessageContentByWecomMsgId(
+              tx,
+              ctx.tenantId,
+              `welcome_receipt:${baseKey}`,
+              finalWelcomeText,
+              ['AI 记忆欢迎语', '已归因入池'],
+            );
+          }
+        });
       } catch (err) {
         deps.logger.warn(
           { traceId: ctx.traceId, tenantId: ctx.tenantId, jobId, err },
@@ -295,7 +357,36 @@ export function createWecomWelcomeService(deps: WecomWelcomeServiceDeps) {
         idempotencyKey: `wecom:contact-add:${claimed.idempotencyKey}`,
       });
 
+      const baseKey = snap.baseKey ?? claimed.idempotencyKey.replace(/^ingest:/, '');
       await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        // 重加好友自动重置 is_deleted_by_customer = false（P1-04）
+        await wecomNurtureWriteRepository.markIdentitiesDeletedByCustomer(
+          tx,
+          ctx.tenantId,
+          connCtx.connection.id,
+          [snap.contactExternalUserId],
+          false,
+          now,
+        );
+
+        // P1-4B / P2-5B：持同一 WELCOME job 行锁读取实发正文，确保 WELCOME/INGEST 乱序并发下 100% 一致
+        const lockedWelcome = await wecomActionJobRepository.lockByIdempotencyKeyForUpdate(
+          tx,
+          ctx.tenantId,
+          claimed.connectionId,
+          'WELCOME',
+          `welcome:${baseKey}`,
+        );
+        let effectiveText = snap.renderedText;
+        let isDynamic = false;
+        if (lockedWelcome?.snapshotCipher) {
+          const wSnap = decryptCredentialPayload<WelcomeJobSnapshot>(lockedWelcome.snapshotCipher, deps.keyRing);
+          if (wSnap.sentWelcomeText) {
+            effectiveText = wSnap.sentWelcomeText;
+            isDynamic = wSnap.welcomeSource === 'DYNAMIC_MEMORY';
+          }
+        }
+
         const sess = await wecomSessionRepository.create(tx, ctx.tenantId, {
           connectionId: connCtx.connection.id,
           sessionKind: 'CONTACT_WELCOME',
@@ -304,16 +395,16 @@ export function createWecomWelcomeService(deps: WecomWelcomeServiceDeps) {
           leadId,
           storeId: snap.storeId,
           hostState: 'CLOSED',
-          lastMessagePreview: snap.renderedText.slice(0, 120),
+          lastMessagePreview: effectiveText.slice(0, 120),
         });
         await wecomMessageRepository.insertIdempotent(tx, ctx.tenantId, {
           sessionId: sess.id,
-          wecomMsgId: `welcome_receipt:${claimed.id}`,
+          wecomMsgId: `welcome_receipt:${baseKey}`,
           origin: 99,
           direction: 'OUTBOUND',
           msgType: 'text',
-          contentText: snap.renderedText,
-          syncBadgesJson: ['0 积分欢迎语', '已归因入池'],
+          contentText: effectiveText,
+          syncBadgesJson: isDynamic ? ['AI 记忆欢迎语', '已归因入池'] : ['0 积分欢迎语', '已归因入池'],
           sentAt: now,
         });
         await wecomActionJobRepository.updateStatus(tx, ctx.tenantId, jobId, {

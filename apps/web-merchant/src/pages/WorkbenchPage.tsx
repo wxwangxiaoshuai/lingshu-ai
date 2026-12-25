@@ -40,6 +40,9 @@ import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
 import { AiPreferenceModal, type MemoryManagerTab } from './workbench/AiPreferenceModal';
 import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
+import { ScrmFeedbackApplyModal } from './scrm/ScrmFeedbackApplyModal';
+import { ScrmMomentsModal } from './scrm/ScrmMomentsModal';
+import { ScrmWakeupDetailModal } from './scrm/ScrmWakeupDetailModal';
 import {
   AsyncInboxPreviewModal,
   HandoffDetailModal,
@@ -125,6 +128,9 @@ export function WorkbenchPage() {
   const [inspectKbCitation, setInspectKbCitation] = useState<KbCitationItem | null>(null);
   const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
   const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
+  const [wecomWakeupModalId, setWecomWakeupModalId] = useState<string | null>(null);
+  const [wecomMomentsModalId, setWecomMomentsModalId] = useState<string | null>(null);
+  const [wecomFeedbackModalId, setWecomFeedbackModalId] = useState<string | null>(null);
   const previewScope=[tenant?.id,user?.id,user?.role,currentStoreId].join('/');
   const [assetPreview,setAssetPreview]=useState<{id:AssetId;scope:string}>();
   const previewTrigger=useRef<HTMLElement|null>(null);
@@ -418,6 +424,12 @@ export function WorkbenchPage() {
             .catch(() => toast.error('无法加载名片页预览'));
         } else if (req.modalKind === 'viral_storyboard_editor') {
           navigate(`/viral?tab=tasks&draftId=${encodeURIComponent(req.refId)}`);
+        } else if (req.modalKind === 'wecom_wakeup_detail') {
+          setWecomWakeupModalId(req.refId);
+        } else if (req.modalKind === 'wecom_moments_detail') {
+          setWecomMomentsModalId(req.refId);
+        } else if (req.modalKind === 'wecom_feedback_apply_confirm') {
+          setWecomFeedbackModalId(req.refId);
         }
       },
       resolveMediaUrl,
@@ -946,6 +958,29 @@ export function WorkbenchPage() {
       </Modal>
       {variant && <GeoVariantEditor key={variant.id} item={variant} onClose={() => setVariant(null)}
         onSaved={row => setVariantEdits(prev => ({ ...prev, [row.id]: row }))} />}
+      <ScrmWakeupDetailModal
+        open={Boolean(wecomWakeupModalId)}
+        campaignId={wecomWakeupModalId}
+        canPublish={Boolean(user && hasPermission(user.role, 'content.publish'))}
+        allowStaffNudge={Boolean(tenant && (tenant.planCode === 'PRO' || tenant.planCode === 'ENTERPRISE'))}
+        onClose={() => setWecomWakeupModalId(null)}
+      />
+      <ScrmMomentsModal
+        open={Boolean(wecomMomentsModalId)}
+        task={null}
+        taskId={wecomMomentsModalId}
+        canPublish={Boolean(user && hasPermission(user.role, 'content.publish'))}
+        allowStaffNudge={Boolean(tenant && (tenant.planCode === 'PRO' || tenant.planCode === 'ENTERPRISE'))}
+        onClose={() => setWecomMomentsModalId(null)}
+      />
+      <ScrmFeedbackApplyModal
+        open={Boolean(wecomFeedbackModalId)}
+        insight={null}
+        insightId={wecomFeedbackModalId}
+        canApplyKb={Boolean(user && hasPermission(user.role, 'kb.manage'))}
+        stores={stores.map((s) => ({ id: s.id, name: s.name }))}
+        onClose={() => setWecomFeedbackModalId(null)}
+      />
     </GeoVariantUpdates.Provider>
   );
 }

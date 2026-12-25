@@ -152,6 +152,9 @@ export const wecomConnectionRepository = {
       readonly customHandoffKeywordsJson?: string[];
       readonly tagSyncWarning?: string | null;
       readonly lastSyncedAt?: Date;
+      readonly autoWakeupEnabled?: boolean;
+      readonly autoMomentsEnabled?: boolean;
+      readonly lastContactSyncAt?: Date | null;
       readonly bumpVersion?: boolean;
     },
   ): Promise<WecomConnectionRow | null> {
@@ -581,6 +584,23 @@ export const wecomConnectionRepository = {
         wecomTagId,
       })),
     );
+  },
+
+  /** 平台只读列出全部活跃企微连接，供每日错峰存量同步调度使用 */
+  async listActiveConnectionsPlatform(
+    tx: PlatformTx,
+    limit = 500,
+  ): Promise<readonly Pick<WecomConnectionRow, 'id' | 'tenantId' | 'corpId'>[]> {
+    return tx
+      .select({
+        id: wecomConnections.id,
+        tenantId: wecomConnections.tenantId,
+        corpId: wecomConnections.corpId,
+      })
+      .from(wecomConnections)
+      .where(and(eq(wecomConnections.status, 'ACTIVE'), isNull(wecomConnections.deletedAt)))
+      .orderBy(asc(wecomConnections.createdAt))
+      .limit(limit);
   },
 
   async deleteTagMappingsNotInTagIds(

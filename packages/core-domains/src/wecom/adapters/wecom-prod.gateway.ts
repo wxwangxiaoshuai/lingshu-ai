@@ -113,6 +113,7 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
     method: 'GET' | 'POST',
     body?: Record<string, unknown>,
     timeoutMs = 8_000,
+    signal?: AbortSignal,
   ): Promise<T> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await getAccessToken(tenantId, connectionId, creds, scope);
@@ -122,7 +123,7 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
         method,
         headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
         body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ?? AbortSignal.timeout(timeoutMs),
       });
       const json = (await res.json()) as T;
       if ((json.errcode === 40014 || json.errcode === 42001) && attempt === 0) {
@@ -439,7 +440,7 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
       assertOk(res, 'externalcontact/send_welcome_msg');
     },
 
-    async getExternalContactDetail(tenantId, connectionId, creds, externalUserId) {
+    async getExternalContactDetail(tenantId, connectionId, creds, externalUserId, opts) {
       const res = await callApi<
         WecomApiEnvelope & {
           external_contact?: { external_userid: string; name?: string; avatar?: string; unionid?: string };
@@ -452,6 +453,9 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
         'app',
         `/cgi-bin/externalcontact/get?external_userid=${encodeURIComponent(externalUserId)}`,
         'GET',
+        undefined,
+        8_000,
+        opts?.signal,
       );
       assertOk(res, 'externalcontact/get');
       return {
@@ -562,7 +566,7 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
     },
 
     async uploadTempMedia(tenantId, connectionId, creds, input) {
-      const token = await getAccessToken(tenantId, connectionId, creds, 'kf');
+      const token = await getAccessToken(tenantId, connectionId, creds, input.tokenScope ?? 'kf');
       const url = `${baseUrl}/cgi-bin/media/upload?access_token=${encodeURIComponent(token)}&type=${input.type}`;
       const form = new FormData();
       form.append('media', new Blob([new Uint8Array(input.buffer)]), input.filename);
@@ -570,6 +574,161 @@ export function createWecomProdGateway(deps: WecomProdGatewayDeps): WecomGateway
       const json = (await res.json()) as WecomApiEnvelope & { media_id?: string };
       assertOk(json, 'media/upload');
       return { mediaId: String(json.media_id ?? '') };
+    },
+
+    async batchGetExternalContactsByUser(tenantId, connectionId, creds, input) {
+      const res = await callApi<
+        WecomApiEnvelope & {
+          next_cursor?: string;
+          external_contact_list?: Array<{
+            external_contact?: { external_userid: string; name?: string; avatar?: string; unionid?: string };
+            follow_info?: { userid: string; tag_id?: string[]; createtime?: number };
+          }>;
+        }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/batch/get_by_user', 'POST', {
+        userid_list: [...input.userIds],
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+        limit: input.limit ?? 100,
+      });
+      assertOk(res, 'externalcontact/batch/get_by_user');
+      return {
+        items: (res.external_contact_list ?? [])
+          .filter((item) => Boolean(item.external_contact?.external_userid && item.follow_info?.userid))
+          .map((item) => ({
+            externalUserId: item.external_contact!.external_userid,
+            unionid: item.external_contact?.unionid ?? null,
+            nickname: item.external_contact?.name ?? '微信客户',
+            avatarUrl: item.external_contact?.avatar ?? null,
+            followWecomUserId: item.follow_info!.userid,
+            corpTagIds: item.follow_info?.tag_id ?? [],
+            createTimeSec: item.follow_info?.createtime,
+          })),
+        nextCursor: res.next_cursor || undefined,
+      };
+    },
+
+    async addMsgTemplate(tenantId, connectionId, creds, input) {
+      const res = await callApi<WecomApiEnvelope & { msgid?: string; fail_list?: string[] }>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        '/cgi-bin/externalcontact/add_msg_template',
+        'POST',
+        {
+          chat_type: 'single',
+          external_userid: [...input.externalUserIds],
+          sender: input.senderWecomUserId,
+          text: { content: input.text },
+          ...(input.attachments && input.attachments.length > 0 ? { attachments: [...input.attachments] } : {}),
+        },
+      );
+      assertOk(res, 'externalcontact/add_msg_template');
+      return { msgId: String(res.msgid ?? ''), failList: res.fail_list ?? [] };
+    },
+
+    async getGroupmsgTask(tenantId, connectionId, creds, input) {
+      const res = await callApi<
+        WecomApiEnvelope & {
+          next_cursor?: string;
+          task_list?: Array<{ userid: string; status: 0 | 2; send_time?: number }>;
+        }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/get_groupmsg_task', 'POST', {
+        msgid: input.msgid,
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+        limit: input.limit ?? 100,
+      });
+      assertOk(res, 'externalcontact/get_groupmsg_task');
+      return {
+        taskList: (res.task_list ?? []).map((t) => ({
+          wecomUserId: t.userid,
+          status: t.status,
+          sendTime: t.send_time,
+        })),
+        nextCursor: res.next_cursor || undefined,
+      };
+    },
+
+    async getGroupmsgSendResult(tenantId, connectionId, creds, input) {
+      const res = await callApi<
+        WecomApiEnvelope & {
+          next_cursor?: string;
+          send_list?: Array<{ external_userid: string; status: 0 | 1 | 2 | 3; send_time?: number }>;
+        }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/get_groupmsg_send_result', 'POST', {
+        msgid: input.msgid,
+        userid: input.userId,
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+        limit: input.limit ?? 100,
+      });
+      assertOk(res, 'externalcontact/get_groupmsg_send_result');
+      return {
+        sendList: (res.send_list ?? []).map((s) => ({
+          externalUserId: s.external_userid,
+          status: s.status,
+          sendTime: s.send_time,
+        })),
+        nextCursor: res.next_cursor || undefined,
+      };
+    },
+
+    async addMomentTask(tenantId, connectionId, creds, input) {
+      const res = await callApi<WecomApiEnvelope & { jobid?: string }>(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        '/cgi-bin/externalcontact/add_moment_task',
+        'POST',
+        {
+          text: { content: input.text },
+          ...(input.attachments && input.attachments.length > 0 ? { attachments: [...input.attachments] } : {}),
+          visible_range: {
+            sender_list: { user_list: [...input.visibleRange.senderUserIds] },
+            ...(input.visibleRange.externalTagIds && input.visibleRange.externalTagIds.length > 0
+              ? { external_contact_list: { tag_list: [...input.visibleRange.externalTagIds] } }
+              : {}),
+          },
+        },
+      );
+      assertOk(res, 'externalcontact/add_moment_task');
+      return { jobId: String(res.jobid ?? '') };
+    },
+
+    async getMomentTaskResult(tenantId, connectionId, creds, input) {
+      const res = await callApi<
+        WecomApiEnvelope & { status?: 1 | 2 | 3; result?: { errcode?: number; moment_id?: string } }
+      >(
+        tenantId,
+        connectionId,
+        creds,
+        'app',
+        `/cgi-bin/externalcontact/get_moment_task_result?jobid=${encodeURIComponent(input.jobId)}`,
+        'GET',
+      );
+      assertOk(res, 'externalcontact/get_moment_task_result');
+      return { status: res.status ?? 2, momentId: res.result?.moment_id };
+    },
+
+    async getMomentSendResult(tenantId, connectionId, creds, input) {
+      const res = await callApi<
+        WecomApiEnvelope & {
+          next_cursor?: string;
+          task_list?: Array<{ userid: string; publish_status: 0 | 1 }>;
+        }
+      >(tenantId, connectionId, creds, 'app', '/cgi-bin/externalcontact/get_moment_task', 'POST', {
+        moment_id: input.momentId,
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+        limit: input.limit ?? 100,
+      });
+      assertOk(res, 'externalcontact/get_moment_task');
+      return {
+        sendList: (res.task_list ?? []).map((t) => ({
+          wecomUserId: t.userid,
+          publishStatus: t.publish_status,
+        })),
+        nextCursor: res.next_cursor || undefined,
+      };
     },
   };
 }

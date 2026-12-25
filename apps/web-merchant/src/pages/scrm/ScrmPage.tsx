@@ -17,17 +17,19 @@ import { ScrmChannelCodesTab } from './ScrmChannelCodesTab';
 import { ScrmConnectModal } from './ScrmConnectModal';
 import { ScrmHostingTab } from './ScrmHostingTab';
 import { ScrmKpiStrip } from './ScrmKpiStrip';
+import { ScrmNurtureTab, type ScrmNurtureView } from './ScrmNurtureTab';
 import { ScrmSettingsTab } from './ScrmSettingsTab';
 import { ScrmTrialSandbox } from './ScrmTrialSandbox';
 import { scrmApi, type ScrmConnectionSummaryDto, type ScrmOverviewDto } from './scrm.api';
 
-type ScrmTab = 'hosting' | 'codes' | 'settings';
+type ScrmTab = 'hosting' | 'codes' | 'nurture' | 'settings';
 
 /** 商家端独立一级「私域中心」（/scrm）三 Tab 轻工作台 */
 export function ScrmPage() {
   const { currentStoreId, stores, user } = useMerchantSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = (searchParams.get('tab') || 'hosting') as ScrmTab;
+  const nurtureView = ((searchParams.get('view') || 'wakeup') as ScrmNurtureView);
   const sessionIdParam = searchParams.get('sessionId');
   const [overview, setOverview] = useState<ScrmOverviewDto | null>(null);
   const [connection, setConnection] = useState<ScrmConnectionSummaryDto | null>(null);
@@ -66,6 +68,13 @@ export function ScrmPage() {
   const handleTabChange = (nextTab: ScrmTab) => {
     const next = new URLSearchParams(searchParams);
     next.set('tab', nextTab);
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleNurtureViewChange = (view: ScrmNurtureView) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'nurture');
+    next.set('view', view);
     setSearchParams(next, { replace: true });
   };
 
@@ -192,6 +201,18 @@ export function ScrmPage() {
                     maxChannelCodes={overview?.maxChannelCodes ?? 5}
                     storeId={activeStoreFilter}
                     createNonce={createNonce}
+                  />
+                ),
+              },
+              {
+                value: 'nurture',
+                label: '养熟与复盘',
+                content: (
+                  <ScrmNurtureTab
+                    storeId={activeStoreFilter}
+                    activeView={nurtureView}
+                    canManageTenantConfig={canManageTenantConfig}
+                    onViewChange={handleNurtureViewChange}
                   />
                 ),
               },

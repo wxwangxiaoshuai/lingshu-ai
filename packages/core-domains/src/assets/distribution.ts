@@ -6,8 +6,9 @@ import {
 } from '@lingshu/shared';
 import {
   addAssetMetrics, addAssetUsage, anchorRows, applyAssetMetricsDeltaBatch, assetClock,
-  findWorkContributionsBatch, lockAssets, matchAssets, setAssetReference, setAssetReferencesBatch,
-  upsertWorkContributionsBatch, withTenantTransaction, type LingShuDb, type TenantTx,
+  findAssetsWithStorageForDispatch, findWorkContributionsBatch, lockAssets, matchAssets,
+  setAssetReference, setAssetReferencesBatch, upsertWorkContributionsBatch,
+  withTenantTransaction, type LingShuDb, type TenantTx,
 } from '@lingshu/db';
 import {canAccessAsset,pickAssetAnchor} from './domain/policy.js';
 import {distributeAssetMetrics,rankAssets} from './domain/ranking.js';
@@ -122,6 +123,37 @@ export function createAssetDistribution(deps:Dependencies) {
           title:item.title,
           fileId:item.fileId,
         }));
+      });
+    },
+    /** 928 企微下发实时批量复核素材合规态与纯 COS 存储键（绕开 fileQueryPort 对 assets 的拦截，P0-05 / P1-4J） */
+    resolveAssetsForWecomDispatch:async(
+      ctx:TenantContext,
+      tenantId:TenantId,
+      storeId:StoreId|null,
+      assetIds:readonly AssetId[],
+    )=>{
+      if(tenantId!==ctx.tenantId)throw AppError.forbidden();
+      const uniqueIds=[...new Set(assetIds)];
+      if(uniqueIds.length===0)return [];
+      return withTenantTransaction(deps.db,tenantId,async tx=>{
+        const rows=await findAssetsWithStorageForDispatch(tx,tenantId,uniqueIds);
+        const byId=new Map(rows.map(r=>[r.assetId,r]));
+        return uniqueIds.map(id=>{
+          const row=byId.get(id);
+          if(!row||row.status!=='ACTIVE'||row.light!=='PASS') {
+            throw AppError.complianceBlocked('所选实拍素材已下线、未通过合规体检或被拦截，请更换合规素材后再下发');
+          }
+          if(storeId&&row.storeId&&row.storeId!==storeId) {
+            throw AppError.forbidden('不可跨门店使用其他门店专属素材');
+          }
+          return {
+            assetId:id,
+            providerCode:row.providerCode,
+            storageKey:row.storageKey,
+            mimeType:row.mimeType,
+            fileSize:row.fileSize,
+          };
+        });
       });
     },
     getBrandAnchors:async(tenantId:TenantId,ctx:TenantContext,store?:StoreId)=>{

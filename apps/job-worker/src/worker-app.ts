@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import { createAssetWorker,createAssetMaintenance,createAssetAttemptDispatchSweep } from '@lingshu/core-domains/assets';
 import { createRedisAgentCoordinator, createRedisDesktopHandsGateway } from '@lingshu/agent-runtime';
+import { createWecomModelNurtureAdapter } from '@lingshu/core-domains/wecom';
 import { createWecomWorkerHandlers } from './handlers/wecom.handlers.js';
 import {
   runDesktopOfflineQueueSweeper,
@@ -785,6 +786,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   const viralPublishService = createViralPublishService(viralCoreDeps);
   const viralRoiService = createViralRoiService(viralCoreDeps);
 
+  let wecomNurtureRoutineTriggerFn:
+    | ((input: {
+        readonly ctx: import('@lingshu/shared').TenantContext;
+        readonly routine: { readonly id: string; readonly routineType: string; readonly storeId: import('@lingshu/shared').StoreId | null };
+        readonly windowKey: string;
+      }) => Promise<{ readonly skippedCredit?: boolean; readonly summaryText: string; readonly bullets?: readonly string[] }>)
+    | null = null;
   const proactiveRoutineExecutor = createProactiveRoutineExecutor({
     db: dbPool.db,
     lock,
@@ -807,6 +815,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         await agentCoordinator.publishTurnWake(turnId as import('@lingshu/shared').AgentTurnId);
       },
     }),
+    wecomNurtureRoutineTrigger: async (input) => {
+      if (!wecomNurtureRoutineTriggerFn) {
+        return { summaryText: '企微养熟模块初始化中' };
+      }
+      return wecomNurtureRoutineTriggerFn(input);
+    },
     geoPeriodicProbeTrigger: async ({ ctx, routine, windowKey }) => {
       const keywords = await geoAsyncHandlers.probeService.listKeywords(ctx);
       const activeIds = keywords
@@ -1391,7 +1405,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           query: input.query,
           storeId: input.storeId,
           topK: input.topK ?? 3,
-          callerSource: 'AGENT_TOOL',
+          callerSource: 'wecom_cs',
         });
         return res.hits.map((h) => ({
           chunkId: h.parentChunkId,
@@ -1414,7 +1428,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           storageKey: `${ctx.tenantId}::${it.fileId}`,
         }));
       },
-      async downloadAssetBuffer(storageKey) {
+      async resolveAssetsForWecomDispatch(ctx, tenantId, storeId, assetIds) {
+        return viralAssetDist.resolveAssetsForWecomDispatch(ctx, tenantId, storeId, assetIds);
+      },
+      async downloadAssetBuffer(storageKey, providerCode) {
         const sep = storageKey.indexOf('::');
         if (sep > 0) {
           const tid = storageKey.slice(0, sep) as import('@lingshu/shared').TenantId;
@@ -1422,11 +1439,13 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           const res = await fileQueryPort.getObjectBuffer(tid, fileId);
           return { buffer: res.buffer, filename: `${fileId}.jpg` };
         }
-        const buffer = await storageRegistry.getDefault().getObjectBuffer(storageKey);
+        const storage = providerCode ? storageRegistry.get(providerCode) : storageRegistry.getDefault();
+        const buffer = await storage.getObjectBuffer(storageKey);
         return { buffer, filename: 'store-photo.jpg' };
       },
     },
     modelPort: {
+      ...createWecomModelNurtureAdapter(modelRuntime.client),
       async transcribeSpeech(ctx, input) {
         const asrRes = await modelRuntime.client.speech.transcribe(ctx, {
           target: { mode: 'profile', profileKey: 'speech.asr' },
@@ -1563,6 +1582,8 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     },
     logger,
   });
+
+  wecomNurtureRoutineTriggerFn = wecomHandlers.nurtureRoutineTrigger;
 
   for (const [name, handler] of wecomHandlers.maintenanceHandlers) {
     maintenanceHandlers.set(name, (ctx) => handler(ctx.envelope));

@@ -196,7 +196,7 @@ describe('Feature 930 Section 6: overdraft multimodal, mute race, 932 system sea
             planDiscountBps: {},
             createdAt: now,
             updatedAt: now,
-          } as Awaited<ReturnType<typeof rawPricingService.getActiveMeterByKey>>;
+          } as unknown as Awaited<ReturnType<typeof rawPricingService.getActiveMeterByKey>>;
         }
       },
     };
@@ -462,7 +462,7 @@ describe('Feature 930 Section 6: overdraft multimodal, mute race, 932 system sea
     );
     await handoffSvc.sweepMuteExpiryBatch(new Date(nowMs));
     await handoffSvc.sweepMuteExpiryBatch(new Date(nowMs + 1000));
-    const remindMsgs = mockGw.sentAppMessages.filter((m) => m.content.includes('15 分钟后恢复'));
+    const remindMsgs = mockGw.sentAppMessages.filter((m) => m.content.includes('15 分钟后结束并自动交回 AI 托管'));
     expect(remindMsgs).toHaveLength(1);
 
     // 模拟静音到期扫描时，transKfServiceState 期间并发收到 origin=5 递增 muteVersion -> 触发反向补偿

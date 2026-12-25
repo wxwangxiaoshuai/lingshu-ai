@@ -3,6 +3,7 @@ export * from './domain/lead-attribution.domain.js';
 export * from './domain/lead-lifecycle.domain.js';
 export * from './domain/lead-handoff-packet.domain.js';
 export * from './ports.js';
+export * from './lead-nurture-query.port.js';
 export * from './lead-event-bus.js';
 export * from './lead-broadcast-helper.js';
 export * from './lead-ingest.service.js';

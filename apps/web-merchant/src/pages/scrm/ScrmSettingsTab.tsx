@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { InlineCallout, toast } from '@lingshu/ui';
+import { Button, InlineCallout, Surface, Text, toast } from '@lingshu/ui';
 import { useMerchantSession } from '../../session/merchant-session';
 import { ScrmChannelCodeModal } from './ScrmChannelCodeModal';
 import { ScrmConnectModal } from './ScrmConnectModal';
 import { ScrmConnectionPanel } from './ScrmConnectionPanel';
+import { ScrmContactSyncModal } from './ScrmContactSyncModal';
 import { ScrmHandoffPanel } from './ScrmHandoffPanel';
 import { ScrmOfferModal } from './ScrmOfferModal';
 import { ScrmTaggingPanel } from './ScrmTaggingPanel';
@@ -32,6 +33,7 @@ export function ScrmSettingsTab({
 }: ScrmSettingsTabProps) {
   const { stores } = useMerchantSession();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [contactSyncOpen, setContactSyncOpen] = useState(false);
   const [welcomeDraft, setWelcomeDraft] = useState('');
   const [entries, setEntries] = useState<ScrmChannelEntryDto[]>([]);
   const [previewEntryId, setPreviewEntryId] = useState('');
@@ -127,6 +129,26 @@ export function ScrmSettingsTab({
         onConnect={() => setConnectOpen(true)}
         onRefresh={onRefresh}
       />
+      {connection && (
+        <Surface tone="plain" radius="lg" border="hairline" padding="md">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              <Text size="body" weight="semibold">存量外部联系人合规同步</Text>
+              <Text size="label" tone="muted">
+                从企业微信增量拉取在职成员名下存量客户并自动归并去重（单次上限 5,000 人，全程 0 积分）。
+              </Text>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!canManageTenantConfig}
+              onClick={() => setContactSyncOpen(true)}
+            >
+              立即同步（0 积分）
+            </Button>
+          </div>
+        </Surface>
+      )}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ScrmTaggingPanel
           tagsData={tagsData}
@@ -160,6 +182,7 @@ export function ScrmSettingsTab({
         onChange={(next) => void saveKeywords(next)}
       />
       <ScrmConnectModal open={connectOpen} connection={connection} onClose={() => setConnectOpen(false)} onSaved={onRefresh} />
+      <ScrmContactSyncModal open={contactSyncOpen} onClose={() => setContactSyncOpen(false)} onTriggered={onRefresh} />
       <ScrmOfferModal
         entry={offerEntry}
         storeName={storeName}

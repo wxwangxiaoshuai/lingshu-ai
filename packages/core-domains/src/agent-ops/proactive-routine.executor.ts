@@ -78,6 +78,16 @@ export interface ProactiveExecutorDeps {
     readonly summaryText: string;
     readonly bullets: readonly string[];
   }>;
+  /** Feature 928：企微养熟与复盘 3 类巡检专用执行分支（跳过 50 点门槛，内部复用余额 >= 0 且 ACTIVE 预检，P1-R2） */
+  readonly wecomNurtureRoutineTrigger?: (input: {
+    readonly ctx: TenantContext;
+    readonly routine: ProactiveRoutineRow;
+    readonly windowKey: string;
+  }) => Promise<{
+    readonly skippedCredit?: boolean;
+    readonly summaryText: string;
+    readonly bullets?: readonly string[];
+  }>;
 }
 
 export interface ExecuteRoutineOptions {
@@ -358,10 +368,13 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
         return { mode: 'SYNC', status: 'DUPLICATE', summaryText: '同窗口运行记录已存在，已幂等跳过' };
       }
 
-      // 最前置定量只读余额预检（零 Hold、零 LLM；GEO 周期探针与 931 爆款雷达巡检均免费，跳过 50 积分门槛）
+      // 最前置定量只读余额预检（零 Hold、零 LLM；GEO 周期探针、931 爆款雷达巡检与 928 企微 3 类巡检均跳过 50 积分门槛）
       const skipCreditGate =
         preflight.routine.routineType === 'GEO_PERIODIC_PROBE' ||
-        preflight.routine.routineType === 'VIRAL_BENCHMARK_SWEEP';
+        preflight.routine.routineType === 'VIRAL_BENCHMARK_SWEEP' ||
+        preflight.routine.routineType === 'WECOM_WAKEUP_SCAN' ||
+        preflight.routine.routineType === 'WECOM_MOMENTS_SCHEDULE' ||
+        preflight.routine.routineType === 'WECOM_FEEDBACK_CLUSTER';
       const creditSummary = skipCreditGate
         ? { signedNetAvailablePoints: PROACTIVE_ROUTINE_LIMITS.MIN_CREDIT_ENTRY_POINTS }
         : await deps.creditQueryPort.getAccountSummary(preflight.ownerCtx);
@@ -452,6 +465,76 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             ),
           );
           return { mode: 'SYNC', status: 'FAILED', summaryText: `派发失败：${safeMsg}`, runId: run.id };
+        }
+      }
+
+      if (
+        preflight.routine.routineType === 'WECOM_WAKEUP_SCAN' ||
+        preflight.routine.routineType === 'WECOM_MOMENTS_SCHEDULE' ||
+        preflight.routine.routineType === 'WECOM_FEEDBACK_CLUSTER'
+      ) {
+        if (!deps.wecomNurtureRoutineTrigger) {
+          await checkLease();
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              '企微养熟巡检执行器未配置',
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: '企微养熟巡检执行器未配置', runId: run.id };
+        }
+        try {
+          const res = await deps.wecomNurtureRoutineTrigger({
+            ctx: preflight.ownerCtx,
+            routine: preflight.routine,
+            windowKey: options.windowKey,
+          });
+          await checkLease();
+          if (res.skippedCredit) {
+            await withTenantTransaction(deps.db, tenantId, async (tx) => {
+              await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+                status: 'SKIPPED_CREDIT',
+                consumedPoints: 0,
+                summaryText: truncateText(res.summaryText, 400),
+              });
+            });
+            return { mode: 'SYNC', status: 'SKIPPED_CREDIT', summaryText: res.summaryText, runId: run.id };
+          }
+          await withTenantTransaction(deps.db, tenantId, async (tx) => {
+            await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+              status: 'SUCCEEDED',
+              consumedPoints: 0,
+              summaryText: truncateText(res.summaryText, 400),
+            });
+            if (options.triggerMode === 'SCHEDULED') {
+              await proactiveRoutineRepository.resetFailureCountersAndMarkRan(tx, tenantId, preflight.routine.id, now, 'SUCCEEDED');
+            }
+          });
+          return { mode: 'SYNC', status: 'SUCCEEDED', summaryText: res.summaryText, runId: run.id };
+        } catch (err) {
+          await checkLease();
+          const safeMsg = sanitizeErrorMessage(err);
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              safeMsg,
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: `执行失败：${safeMsg}`, runId: run.id };
         }
       }
 

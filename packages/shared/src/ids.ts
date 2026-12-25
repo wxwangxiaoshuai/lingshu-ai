@@ -133,6 +133,12 @@ export type WecomContactIdentityId = Brand<string, 'WecomContactIdentityId'>;
 export type WecomSessionId = Brand<string, 'WecomSessionId'>;
 export type WecomMessageId = Brand<string, 'WecomMessageId'>;
 export type WecomActionJobId = Brand<string, 'WecomActionJobId'>;
+export type WecomContactSyncRunId = Brand<string, 'WecomContactSyncRunId'>;
+export type WecomWakeupCampaignId = Brand<string, 'WecomWakeupCampaignId'>;
+export type WecomWakeupDispatchId = Brand<string, 'WecomWakeupDispatchId'>;
+export type WecomWakeupRecipientId = Brand<string, 'WecomWakeupRecipientId'>;
+export type WecomMomentsTaskId = Brand<string, 'WecomMomentsTaskId'>;
+export type WecomFeedbackInsightId = Brand<string, 'WecomFeedbackInsightId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -284,6 +290,12 @@ export const WecomContactIdentityIdSchema = brandedIdSchema<WecomContactIdentity
 export const WecomSessionIdSchema = brandedIdSchema<WecomSessionId>('wsess', '企微私域会话 ID');
 export const WecomMessageIdSchema = brandedIdSchema<WecomMessageId>('wmsg', '企微私域消息 ID');
 export const WecomActionJobIdSchema = brandedIdSchema<WecomActionJobId>('wajob', '企微持久任务 ID');
+export const WecomContactSyncRunIdSchema = brandedIdSchema<WecomContactSyncRunId>('wcsync', '企微存量同步批次 ID');
+export const WecomWakeupCampaignIdSchema = brandedIdSchema<WecomWakeupCampaignId>('wwcamp', '企微沉默唤醒方案 ID');
+export const WecomWakeupDispatchIdSchema = brandedIdSchema<WecomWakeupDispatchId>('wwdisp', '企微沉默唤醒派发子任务 ID');
+export const WecomWakeupRecipientIdSchema = brandedIdSchema<WecomWakeupRecipientId>('wwrcpt', '企微沉默唤醒接收人明细 ID');
+export const WecomMomentsTaskIdSchema = brandedIdSchema<WecomMomentsTaskId>('wmom', '企微朋友圈任务 ID');
+export const WecomFeedbackInsightIdSchema = brandedIdSchema<WecomFeedbackInsightId>('wfbk', '企微私域盲区洞察 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -433,4 +445,10 @@ export const IdFactory = {
   wecomSession: () => createPrefixedId<WecomSessionId>('wsess'),
   wecomMessage: () => createPrefixedId<WecomMessageId>('wmsg'),
   wecomActionJob: () => createPrefixedId<WecomActionJobId>('wajob'),
+  wecomContactSyncRun: () => createPrefixedId<WecomContactSyncRunId>('wcsync'),
+  wecomWakeupCampaign: () => createPrefixedId<WecomWakeupCampaignId>('wwcamp'),
+  wecomWakeupDispatch: () => createPrefixedId<WecomWakeupDispatchId>('wwdisp'),
+  wecomWakeupRecipient: () => createPrefixedId<WecomWakeupRecipientId>('wwrcpt'),
+  wecomMomentsTask: () => createPrefixedId<WecomMomentsTaskId>('wmom'),
+  wecomFeedbackInsight: () => createPrefixedId<WecomFeedbackInsightId>('wfbk'),
 } as const;

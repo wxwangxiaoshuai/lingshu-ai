@@ -85,6 +85,7 @@ import {
   subscriptionRepository,
   tenantRepository,
   userRepository,
+  wecomNurtureRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type DbPoolHandle,
@@ -110,7 +111,7 @@ import {
   type GeoPublicCachePort,
   type GeoSubscriptionReaderPort,
 } from '@lingshu/core-domains/geo';
-import { createLeadAttributionRuleSyncService } from '@lingshu/core-domains/lead';
+import { createLeadAttributionRuleSyncService, createLeadNurtureQueryPort } from '@lingshu/core-domains/lead';
 import {
   AgentToolGovernanceRegistry,
   createAgentHandoffService,
@@ -151,10 +152,16 @@ import {
 import {
   createWecomChannelEntryService,
   createWecomConnectionService,
+  createWecomContactSyncService,
+  createWecomFeedbackService,
   createWecomHandoffMuteService,
   createWecomMockGateway,
+  createWecomModelNurtureAdapter,
+  createWecomMomentsService,
+  createWecomNurtureRoutineTrigger,
   createWecomProdGateway,
   createWecomRulesService,
+  createWecomWakeupService,
 } from '@lingshu/core-domains/wecom';
 import { createBullMqQueueRegistry, createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import {
@@ -471,6 +478,9 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
         readonly bullets: readonly string[];
       }>)
     | null = null;
+  let wecomNurtureRoutineTriggerFn:
+    | ReturnType<typeof createWecomNurtureRoutineTrigger>
+    | null = null;
   const proactiveRoutineExecutor = createProactiveRoutineExecutor({
     db: dbHandle.db,
     lock: redisLock,
@@ -490,6 +500,13 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
         return { newHighPotentialCount: 0, summaryText: '追爆巡检执行器初始化中', bullets: [] };
       }
       return viralBenchmarkSweepFn({ ctx });
+    },
+    // P0-05：agent-worker 侧同步注入真实 946 企微养熟巡检执行器
+    wecomNurtureRoutineTrigger: async (input) => {
+      if (!wecomNurtureRoutineTriggerFn) {
+        return { summaryText: '企微养熟巡检执行器初始化中' };
+      }
+      return wecomNurtureRoutineTriggerFn(input);
     },
   });
   const webSearchProvider = resolveWebSearchProvider({
@@ -898,6 +915,143 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     jobQueue: wecomQueueRegistry,
     logger,
   });
+  // P0-06 & P0-05：装配 928 企微养熟 4 个服务并注入 wecomPackDeps 与 946 巡检执行器
+  const wecomLeadNurtureQuery = createLeadNurtureQueryPort(dbHandle.db);
+  const wecomContactSyncService = createWecomContactSyncService({
+    db: dbHandle.db,
+    lock: redisLock,
+    gateway: wecomGateway,
+    keyRing: wecomKeyRing,
+    leadIngest: leadIngestPort,
+    jobQueue: wecomQueueRegistry,
+    logger,
+  });
+  const wecomAssetSearchPort: import('@lingshu/core-domains/wecom').WecomAssetSearchPort = {
+    async searchStorePhotos(tCtx, input) {
+      const items = await assetDistribution.searchAssetsForSystem(
+        tCtx.tenantId,
+        input.storeId,
+        input.query,
+        input.limit ?? 4,
+      );
+      return items.map((it) => ({
+        assetId: it.assetId,
+        title: it.title,
+        storageKey: `${tCtx.tenantId}::${it.fileId}`,
+      }));
+    },
+    async resolveAssetsForWecomDispatch(tCtx, tenantId, storeId, assetIds) {
+      return assetDistribution.resolveAssetsForWecomDispatch(tCtx, tenantId, storeId, assetIds);
+    },
+    async downloadAssetBuffer(storageKey, providerCode) {
+      const sep = storageKey.indexOf('::');
+      if (sep > 0) {
+        const tid = storageKey.slice(0, sep) as import('@lingshu/shared').TenantId;
+        const fileId = storageKey.slice(sep + 2) as import('@lingshu/shared').FileId;
+        const res = await fileQueryPort.getObjectBuffer(tid, fileId);
+        return { buffer: res.buffer, filename: `${fileId}.jpg` };
+      }
+      const storage = providerCode ? storageRegistry.get(providerCode) : storageRegistry.getDefault();
+      const buffer = await storage.getObjectBuffer(storageKey);
+      return { buffer, filename: 'store-photo.jpg' };
+    },
+  };
+  const wecomNurtureModelPort: import('@lingshu/core-domains/wecom').WecomModelPort = {
+    async transcribeSpeech() {
+      throw new Error('agent-worker does not run speech transcription');
+    },
+    async describeImage() {
+      throw new Error('agent-worker does not run image description');
+    },
+    async generateKfReply() {
+      throw new Error('agent-worker does not run kf reply');
+    },
+    async extractLeadEnrichment() {
+      throw new Error('agent-worker does not run lead enrichment');
+    },
+    ...(opts.modelRuntime ? createWecomModelNurtureAdapter(opts.modelRuntime) : {}),
+  };
+  const wecomComplianceGuardAdapter: import('@lingshu/core-domains/wecom').WecomComplianceGuardPort = {
+    async checkFields(tCtx, input) {
+      const res = await complianceGuard.checkFields(tCtx, {
+        fields: { text: input.text },
+        channel: input.channel === 'WECHAT_PRIVATE' ? 'WECHAT_PRIVATE' : 'GENERAL',
+        scene: input.scene === 'private_assist' ? 'private_assist' : 'public_publish',
+        aiDisclosureIncluded: input.aiDisclosureIncluded,
+      });
+      return {
+        decision: res.decision,
+        warnCount: res.warnCount,
+        blockCount: res.blockCount,
+        fields: res.fields.map((f) => ({ decision: f.decision })),
+        aiDisclosureCheck: res.aiDisclosureCheck,
+      };
+    },
+    async rewriteFields(tCtx, input) {
+      const res = await complianceGuard.rewriteFields(tCtx, {
+        text: input.text,
+        mode: input.mode,
+        channel: input.channel,
+      });
+      return {
+        decision: res.decision,
+        rewrittenText: typeof res.rewrittenText === 'string' ? res.rewrittenText : null,
+      };
+    },
+  };
+  const wecomWakeupService =
+    opts.creditQueryPort && opts.meteringService
+      ? createWecomWakeupService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          lock: redisLock,
+          gateway: wecomGateway,
+          keyRing: wecomKeyRing,
+          creditQuery: opts.creditQueryPort,
+          meteringService: opts.meteringService,
+          modelPort: wecomNurtureModelPort,
+          complianceGuard: wecomComplianceGuardAdapter,
+          leadNurtureQuery: wecomLeadNurtureQuery,
+          assetSearchPort: wecomAssetSearchPort,
+          logger,
+        })
+      : undefined;
+  const wecomMomentsService =
+    opts.creditQueryPort && opts.meteringService
+      ? createWecomMomentsService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          lock: redisLock,
+          gateway: wecomGateway,
+          keyRing: wecomKeyRing,
+          creditQuery: opts.creditQueryPort,
+          meteringService: opts.meteringService,
+          modelPort: wecomNurtureModelPort,
+          complianceGuard: wecomComplianceGuardAdapter,
+          assetSearchPort: wecomAssetSearchPort,
+          logger,
+        })
+      : undefined;
+  const wecomFeedbackService =
+    opts.creditQueryPort && opts.meteringService
+      ? createWecomFeedbackService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          creditQuery: opts.creditQueryPort,
+          meteringService: opts.meteringService,
+          modelPort: wecomNurtureModelPort,
+          complianceGuard: wecomComplianceGuardAdapter,
+          leadNurtureQuery: wecomLeadNurtureQuery,
+          logger,
+        })
+      : undefined;
+  if (wecomWakeupService && wecomMomentsService && wecomFeedbackService) {
+    wecomNurtureRoutineTriggerFn = createWecomNurtureRoutineTrigger({
+      wakeupService: wecomWakeupService,
+      momentsService: wecomMomentsService,
+      feedbackService: wecomFeedbackService,
+    });
+  }
 
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     assetVersion:async tenantId=>{
@@ -1046,6 +1200,10 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       channelEntryService: wecomChannelEntryService,
       rulesService: wecomRulesService,
       handoffMuteService: wecomHandoffMuteService,
+      contactSyncService: wecomContactSyncService,
+      wakeupService: wecomWakeupService,
+      momentsService: wecomMomentsService,
+      feedbackService: wecomFeedbackService,
       getTenantPlanCode: getWecomTenantPlanCode,
     },
   });
@@ -1065,6 +1223,30 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       db: dbHandle.db,
       toolGovernanceRegistry,
       customCardBuilders,
+      async onApprovalCreatedInTx(tx, ctx, { created, cancelledApprovalIds }) {
+        const now = new Date();
+        if (cancelledApprovalIds.length > 0) {
+          await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(tx, ctx.tenantId, cancelledApprovalIds, now);
+        }
+        const args = (created.originalArgs ?? {}) as Record<string, unknown>;
+        if (created.toolName === 'sys_wecom_prepare_wakeup' && typeof args.campaignId === 'string') {
+          await wecomNurtureRepository.bindApprovalIdToWakeupInTx(
+            tx,
+            ctx.tenantId,
+            args.campaignId as import('@lingshu/shared').WecomWakeupCampaignId,
+            created.id as import('@lingshu/shared').HitlApprovalId,
+            now,
+          );
+        } else if (created.toolName === 'sys_wecom_prepare_moments' && typeof args.taskId === 'string') {
+          await wecomNurtureRepository.bindApprovalIdToMomentsInTx(
+            tx,
+            ctx.tenantId,
+            args.taskId as import('@lingshu/shared').WecomMomentsTaskId,
+            created.id as import('@lingshu/shared').HitlApprovalId,
+            now,
+          );
+        }
+      },
     });
   const tempHirePricingService =
     opts.pricingService ??

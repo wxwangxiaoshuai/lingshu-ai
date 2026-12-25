@@ -33,7 +33,10 @@ import {
   type WebSourcesCardProps,
   type WecomCodeConfirmCardProps,
   type WecomDailyBriefCardProps,
+  type WecomFeedbackDigestCardProps,
+  type WecomMomentsConfirmCardProps,
   type WecomOpsConfirmCardProps,
+  type WecomWakeupConfirmCardProps,
 } from '@lingshu/shared';
 import { ArrowRight, Coins, Sparkles } from 'lucide-react';
 import { AgentMechaAvatar } from './agent-mecha-avatar.js';
@@ -48,6 +51,11 @@ import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-r
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { DeepLinkNavCard } from './deep-link-nav-card.js';
 import { WecomCodeConfirmCard, WecomDailyBriefCard, WecomOpsConfirmCard } from './wecom-cards.js';
+import {
+  WecomFeedbackDigestCard,
+  WecomMomentsConfirmCard,
+  WecomWakeupConfirmCard,
+} from './wecom-nurture-cards.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { DesktopExecutionCard } from './desktop-execution-card.js';
 import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
@@ -763,6 +771,35 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       const p = component.props as unknown as WecomOpsConfirmCardProps;
       const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
       return <WecomOpsConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 34. wecom_wakeup_confirm：企微沉默唤醒 L2 审批确认卡（928）
+  registerA2UIBusinessCard('wecom_wakeup_confirm', {
+    allowedActionKinds: ['HITL_DECISION', 'INSPECT_NAV'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as WecomWakeupConfirmCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <WecomWakeupConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 35. wecom_moments_confirm：企微合规朋友圈 L2 审批确认卡（928）
+  registerA2UIBusinessCard('wecom_moments_confirm', {
+    allowedActionKinds: ['HITL_DECISION', 'INSPECT_NAV'],
+    render: ({ component, canDecide, readonlyMode }) => {
+      const p = component.props as unknown as WecomMomentsConfirmCardProps;
+      const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
+      return <WecomMomentsConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 36. wecom_feedback_digest：企微私域盲区与流失抗拒点复盘卡（928）
+  registerA2UIBusinessCard('wecom_feedback_digest', {
+    allowedActionKinds: ['INSPECT_NAV', 'DIRECT_API'],
+    render: ({ component }) => {
+      const p = component.props as unknown as WecomFeedbackDigestCardProps;
+      return <WecomFeedbackDigestCard {...p} />;
     },
   });
 }

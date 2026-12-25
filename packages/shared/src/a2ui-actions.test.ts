@@ -44,6 +44,7 @@ describe('a2ui-actions & agent-labels', () => {
       'viral.reconcile_publish',
       'viral.refresh_metrics',
       'team.copy_invite_link',
+      'wecom.feedback.ignore',
     ]);
   });
 

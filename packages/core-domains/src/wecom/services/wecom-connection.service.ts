@@ -1,7 +1,9 @@
 import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
+  proactiveRoutineRepository,
   storeRepository,
   wecomConnectionRepository,
+  wecomNurtureSyncRepository,
   withSavepoint,
   withTenantTransaction,
   type LingShuDb,
@@ -265,8 +267,18 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
           status: 'DISCONNECTED',
           encryptedCredentials: '',
           tagPolicyJson: DEFAULT_WECOM_TAG_POLICY,
+          autoWakeupEnabled: false,
+          autoMomentsEnabled: false,
           bumpVersion: true,
         });
+        // P0-03 / P1-03：解绑最高优先短事务直接取消活跃存量同步并暂停 946 三类企微巡检
+        await wecomNurtureSyncRepository.cancelActiveSyncRunsByConnection(tx, ctx.tenantId, active.id);
+        await proactiveRoutineRepository.pauseActiveByTypesInTx(
+          tx,
+          ctx.tenantId,
+          ['WECOM_WAKEUP_SCAN', 'WECOM_MOMENTS_SCHEDULE', 'WECOM_FEEDBACK_CLUSTER'],
+          '企业微信连接已解绑，自动暂停企微巡检',
+        );
         return active.id;
       });
       await deps.gateway.invalidateAccessToken(ctx.tenantId, disconnectedId);

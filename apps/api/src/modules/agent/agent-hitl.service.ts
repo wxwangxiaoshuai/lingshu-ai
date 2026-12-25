@@ -15,6 +15,7 @@ import {
   capabilityConnectorRepository,
   hitlApprovalRepository,
   viralRepository,
+  wecomNurtureRepository,
   withTenantTransaction,
   type HitlApprovalRow,
   type LingShuDb,
@@ -225,6 +226,7 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             .map((r) => r.id as HitlApprovalId);
           if (overdueIds.length > 0) {
             await hitlApprovalRepository.markExpiredBatch(tx, ctx.tenantId, overdueIds, now);
+            await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(tx, ctx.tenantId, overdueIds, now);
           }
           const [displayLookup, wbSessionMap] = await Promise.all([
             resolveAgentDisplayNames(deps.db, tx, ctx.tenantId, {
@@ -694,9 +696,10 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
             }
             if (approval.expiresAt.getTime() <= Date.now()) {
               await lease.checkpoint('remote');
-              await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-                hitlApprovalRepository.markExpired(tx, ctx.tenantId, approvalId),
-              );
+              await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+                await hitlApprovalRepository.markExpired(tx, ctx.tenantId, approvalId);
+                await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(tx, ctx.tenantId, [approvalId], new Date());
+              });
               throw AppError.of({ code: 'HITL_APPROVAL_EXPIRED', httpStatus: 409, message: '审批单已超过 24 小时有效期' });
             }
           }
@@ -722,6 +725,16 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
           let editDistanceBps: number | null = null;
           const cpRef = (approval.checkpointRef ?? null) as Record<string, unknown> | null;
           if (input.decision === 'APPROVED_WITH_EDITS') {
+            if (
+              approval.toolName === 'sys_wecom_prepare_wakeup' ||
+              approval.toolName === 'sys_wecom_prepare_moments'
+            ) {
+              throw AppError.of({
+                code: 'HITL_EDIT_NOT_SUPPORTED',
+                httpStatus: 422,
+                message: '企微群发与朋友圈草稿不支持在审批流直接改参，请点击「查看详情」在弹窗内微调后再批准。',
+              });
+            }
             let validatedEditedArgs: Record<string, unknown>;
             let textToCheck: string;
             let channel: ComplianceChannel = 'GENERAL';
@@ -852,9 +865,21 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               throw AppError.of({ code: 'HITL_APPROVAL_ALREADY_DECIDED', httpStatus: 409, message: '审批状态并发变更，请刷新' });
             }
             await lease.checkpoint('remote');
-            const progressiveTrust = isPlatformTest
-              ? null
-              : await updateProgressiveTrustInTx(tx, ctx, approval, input.decision);
+            // P0-5A：工作台驳回时同事务将关联 928 草稿置 CANCELLED
+            if (input.decision === 'REJECTED') {
+              await wecomNurtureRepository.cancelPendingDraftsByApprovalIdsInTx(
+                tx,
+                ctx.tenantId,
+                [approval.id as HitlApprovalId],
+                new Date(),
+              );
+            }
+            // P1-6A：isHardRedline === true 的高危外发工具严禁写入 L2 渐进授权计数
+            const toolSpecForTrust = deps.toolGovernanceRegistry.getSpec(approval.toolName);
+            const progressiveTrust =
+              isPlatformTest || toolSpecForTrust?.isHardRedline === true
+                ? null
+                : await updateProgressiveTrustInTx(tx, ctx, approval, input.decision);
             let preferenceCreatedId: TenantAgentMemoryId | null = null;
             if (!isPlatformTest && input.decision === 'APPROVED_WITH_EDITS' && input.rememberPreference) {
               await lease.checkpoint('remote');

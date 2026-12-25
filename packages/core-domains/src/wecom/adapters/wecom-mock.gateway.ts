@@ -13,6 +13,12 @@ export interface WecomMockFaultConfig {
   failTransOnce?: boolean;
   failSendKfOnce?: boolean;
   failMarkTag?: boolean;
+  rateLimitSyncOnPage?: number;
+  failAllAddMsgTemplate?: boolean;
+  failAddMsgTemplateForUser?: string;
+  failAddMomentTask?: boolean;
+  coldLookupDelayMs?: number;
+  rejectMonthlyLimitExternalUserIds?: string[];
 }
 
 export interface WecomMockGatewayHandle {
@@ -43,6 +49,28 @@ export interface WecomMockGatewayHandle {
   readonly followUsersByExternalId: Map<string, Array<{ wecomUserId: string; tagIds: string[] }>>;
   readonly corpTagGroups: WecomCorpTagGroupDto[];
   readonly mediaStore: Map<string, { buffer: Buffer; contentType: string }>;
+  readonly syncedContactsPool: Array<{
+    readonly externalUserId: string;
+    readonly unionid: string | null;
+    readonly nickname: string;
+    readonly avatarUrl: string | null;
+    readonly followWecomUserId: string;
+    readonly corpTagIds: readonly string[];
+  }>;
+  readonly sentGroupMsgs: Array<{
+    readonly msgId: string;
+    readonly senderWecomUserId: string;
+    readonly externalUserIds: readonly string[];
+    readonly text: string;
+    readonly attachmentCount: number;
+  }>;
+  readonly sentMoments: Array<{
+    readonly jobId: string;
+    readonly momentId: string;
+    readonly text: string;
+    readonly senderUserIds: readonly string[];
+    readonly attachmentCount: number;
+  }>;
   reset(): void;
 }
 
@@ -58,6 +86,10 @@ export function createWecomMockGateway(): WecomMockGatewayHandle {
   const customers = new Map<string, WecomKfCustomerInfo>();
   const followUsersByExternalId = new Map<string, Array<{ wecomUserId: string; tagIds: string[] }>>();
   const mediaStore = new Map<string, { buffer: Buffer; contentType: string }>();
+  const syncedContactsPool: WecomMockGatewayHandle['syncedContactsPool'] = [];
+  const sentGroupMsgs: WecomMockGatewayHandle['sentGroupMsgs'] = [];
+  const sentMoments: WecomMockGatewayHandle['sentMoments'] = [];
+  let syncPageHitCount = 0;
   const corpTagGroups: WecomCorpTagGroupDto[] = [
     {
       groupId: 'grp_intent',
@@ -196,7 +228,16 @@ export function createWecomMockGateway(): WecomMockGatewayHandle {
       sentWelcomeMsgs.push({ welcomeCode: input.welcomeCode, text: input.text });
     },
 
-    async getExternalContactDetail(_t, _c, _creds, externalUserId) {
+    async getExternalContactDetail(_t, _c, _creds, externalUserId, opts) {
+      if (faults.coldLookupDelayMs && faults.coldLookupDelayMs > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, faults.coldLookupDelayMs);
+          opts?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }
       const info = customers.get(externalUserId);
       return {
         externalUserId,
@@ -238,6 +279,96 @@ export function createWecomMockGateway(): WecomMockGatewayHandle {
     async uploadTempMedia() {
       return { mediaId: `mock_media_${seq++}` };
     },
+
+    async batchGetExternalContactsByUser(_t, _c, _creds, input) {
+      syncPageHitCount += 1;
+      if (faults.rateLimitSyncOnPage && syncPageHitCount === faults.rateLimitSyncOnPage) {
+        faults.rateLimitSyncOnPage = undefined;
+        throw AppError.of({
+          code: 'WECOM_GATEWAY_FAILED',
+          httpStatus: 429,
+          message: '企微接口频控 (45009)',
+          retryable: true,
+          detail: { errcode: 45009 },
+        });
+      }
+      const userSet = new Set(input.userIds);
+      const matched = syncedContactsPool.filter((c) => userSet.has(c.followWecomUserId));
+      const offset = input.cursor ? Number(input.cursor) || 0 : 0;
+      const limit = Math.min(100, Math.max(1, input.limit ?? 100));
+      const slice = matched.slice(offset, offset + limit);
+      const nextCursor = offset + slice.length < matched.length ? String(offset + slice.length) : undefined;
+      return { items: slice, nextCursor };
+    },
+
+    async addMsgTemplate(_t, _c, _creds, input) {
+      if (faults.failAllAddMsgTemplate || faults.failAddMsgTemplateForUser === input.senderWecomUserId) {
+        throw AppError.of({ code: 'WECOM_GATEWAY_FAILED', httpStatus: 502, message: 'mock add_msg_template 失败' });
+      }
+      const msgId = `mock_gmsg_${seq++}`;
+      sentGroupMsgs.push({
+        msgId,
+        senderWecomUserId: input.senderWecomUserId,
+        externalUserIds: [...input.externalUserIds],
+        text: input.text,
+        attachmentCount: input.attachments?.length ?? 0,
+      });
+      return { msgId, failList: [] };
+    },
+
+    async getGroupmsgTask(_t, _c, _creds, input) {
+      const found = sentGroupMsgs.find((m) => m.msgId === input.msgid);
+      if (!found) return { taskList: [] };
+      return {
+        taskList: [{ wecomUserId: found.senderWecomUserId, status: 2, sendTime: Math.floor(Date.now() / 1000) }],
+      };
+    },
+
+    async getGroupmsgSendResult(_t, _c, _creds, input) {
+      const found = sentGroupMsgs.find((m) => m.msgId === input.msgid);
+      if (!found) return { sendList: [] };
+      const rejectSet = new Set(faults.rejectMonthlyLimitExternalUserIds ?? []);
+      return {
+        sendList: found.externalUserIds.map((extId) => ({
+          externalUserId: extId,
+          status: rejectSet.has(extId) ? (3 as const) : (1 as const),
+          sendTime: Math.floor(Date.now() / 1000),
+        })),
+      };
+    },
+
+    async addMomentTask(_t, _c, _creds, input) {
+      if (faults.failAddMomentTask) {
+        throw AppError.of({ code: 'WECOM_GATEWAY_FAILED', httpStatus: 502, message: 'mock add_moment_task 失败' });
+      }
+      const jobId = `mock_mjob_${seq++}`;
+      const momentId = `mock_mom_${seq++}`;
+      sentMoments.push({
+        jobId,
+        momentId,
+        text: input.text,
+        senderUserIds: [...input.visibleRange.senderUserIds],
+        attachmentCount: input.attachments?.length ?? 0,
+      });
+      return { jobId };
+    },
+
+    async getMomentTaskResult(_t, _c, _creds, input) {
+      const found = sentMoments.find((m) => m.jobId === input.jobId);
+      return found ? { status: 3, momentId: found.momentId } : { status: 2 };
+    },
+
+    async getMomentSendResult(_t, _c, _creds, input) {
+      const found = sentMoments.find((m) => m.momentId === input.momentId);
+      if (!found) return { sendList: [] };
+      return {
+        sendList: found.senderUserIds.map((uid) => ({
+          wecomUserId: uid,
+          publishStatus: 1 as const,
+          visibleCustomerCount: 25,
+        })),
+      };
+    },
   };
 
   return {
@@ -253,6 +384,9 @@ export function createWecomMockGateway(): WecomMockGatewayHandle {
     followUsersByExternalId,
     corpTagGroups,
     mediaStore,
+    syncedContactsPool,
+    sentGroupMsgs,
+    sentMoments,
     reset() {
       Object.keys(faults).forEach((k) => delete faults[k as keyof WecomMockFaultConfig]);
       sentKfMessages.length = 0;
@@ -264,6 +398,10 @@ export function createWecomMockGateway(): WecomMockGatewayHandle {
       customers.clear();
       followUsersByExternalId.clear();
       mediaStore.clear();
+      syncedContactsPool.length = 0;
+      sentGroupMsgs.length = 0;
+      sentMoments.length = 0;
+      syncPageHitCount = 0;
     },
   };
 }

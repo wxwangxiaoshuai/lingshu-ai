@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import {
   LEAD_INVALID_REASON_LABELS,
   LEAD_INVALID_REASONS,
@@ -26,6 +27,7 @@ import {
   Textarea,
   TextInput,
   UnderlineTabs,
+  buttonVariants,
   toast,
   type TagTone,
 } from '@lingshu/ui';
@@ -532,17 +534,39 @@ export function LeadDetailModal({
                 {detail.activities.length === 0 ? (
                   <Text size="label" tone="muted">暂无接力或跟进记录</Text>
                 ) : (
-                  detail.activities.map((act) => (
-                    <Surface key={act.id} tone="plain" border="hairline" radius="sm" padding="sm" className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <Text size="label" weight="medium">{act.actorName}</Text>
-                        <Text size="label" tone="muted" mono>
-                          {new Date(act.createdAt).toLocaleString('zh-CN')}
-                        </Text>
-                      </div>
-                      <Text size="body" as="p">{act.summary}</Text>
-                    </Surface>
-                  ))
+                  detail.activities.map((act) => {
+                    const isWecomWakeup =
+                      act.activityType === 'WECOM_WAKEUP_SENT' || act.activityType === 'WECOM_WAKEUP_REPLIED';
+                    return (
+                      <Surface key={act.id} tone="plain" border="hairline" radius="sm" padding="sm" className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Text size="label" weight="medium">{act.actorName}</Text>
+                            {isWecomWakeup && (
+                              <StatusBadge tone={act.activityType === 'WECOM_WAKEUP_REPLIED' ? 'green' : 'blue'}>
+                                {act.activityType === 'WECOM_WAKEUP_REPLIED' ? '私域唤醒回聊' : '私域沉默唤醒'}
+                              </StatusBadge>
+                            )}
+                          </div>
+                          <Text size="label" tone="muted" mono>
+                            {new Date(act.createdAt).toLocaleString('zh-CN')}
+                          </Text>
+                        </div>
+                        <Text size="body" as="p">{act.summary}</Text>
+                        {isWecomWakeup && (
+                          <div className="pt-1">
+                            <Link
+                              to="/scrm?tab=nurture&view=wakeup"
+                              onClick={onClose}
+                              className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                            >
+                              查看养熟回执
+                            </Link>
+                          </div>
+                        )}
+                      </Surface>
+                    );
+                  })
                 )}
               </div>
 

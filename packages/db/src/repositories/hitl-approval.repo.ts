@@ -100,7 +100,11 @@ export const hitlApprovalRepository = {
     tx: TenantTx,
     tenantId: TenantId,
     input: CreateHitlApprovalInput,
-  ): Promise<{ readonly created: HitlApprovalRow; readonly cancelledCount: number }> {
+  ): Promise<{
+    readonly created: HitlApprovalRow;
+    readonly cancelledCount: number;
+    readonly cancelledApprovalIds: readonly HitlApprovalId[];
+  }> {
     const scope = createTenantScope(tx, tenantId);
     const now = new Date();
     const cancelled = await scope
@@ -145,7 +149,11 @@ export const hitlApprovalRepository = {
       })
       .returning();
 
-    return { created: rows[0]!, cancelledCount: cancelled.length };
+    return {
+      created: rows[0]!,
+      cancelledCount: cancelled.length,
+      cancelledApprovalIds: cancelled.map((c) => c.id as HitlApprovalId),
+    };
   },
 
   async findById(
@@ -350,13 +358,13 @@ export const hitlApprovalRepository = {
     return rows[0] ?? null;
   },
 
-  /** 取消 Turn 时单事务精确作废该 Turn 关联的所有 PENDING 审批单 */
-  async cancelPendingByTurnId(
+  /** 取消 Turn 时单事务精确作废该 Turn 关联的所有 PENDING 审批单并返回被作废 ID 列表（P1-5B） */
+  async cancelPendingByTurnIdReturningIds(
     tx: TenantTx,
     tenantId: TenantId,
     turnId: AgentTurnId,
     now: Date = new Date(),
-  ): Promise<number> {
+  ): Promise<readonly HitlApprovalId[]> {
     const scope = createTenantScope(tx, tenantId);
     const rows = await scope
       .update(
@@ -371,7 +379,18 @@ export const hitlApprovalRepository = {
         eq(hitlApprovals.status, 'PENDING'),
       )
       .returning({ id: hitlApprovals.id });
-    return rows.length;
+    return rows.map((r) => r.id as HitlApprovalId);
+  },
+
+  /** 取消 Turn 时单事务精确作废该 Turn 关联的所有 PENDING 审批单 */
+  async cancelPendingByTurnId(
+    tx: TenantTx,
+    tenantId: TenantId,
+    turnId: AgentTurnId,
+    now: Date = new Date(),
+  ): Promise<number> {
+    const ids = await this.cancelPendingByTurnIdReturningIds(tx, tenantId, turnId, now);
+    return ids.length;
   },
 
   /** 统一 Deadline 守护调用：幂等将指定审批单置 EXPIRED（已过期时不报错） */

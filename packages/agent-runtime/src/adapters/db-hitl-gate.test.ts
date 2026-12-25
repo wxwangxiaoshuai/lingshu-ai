@@ -18,13 +18,13 @@ import {
 import { AgentToolGovernanceRegistry } from '../core/tool-governance-registry.js';
 import { registerSystemPackGovernanceSpecs } from '../core/system-pack-governance.js';
 
-describe('db-hitl-gate: 14 个门店级工具归属、跨店禁渐进授权与事务外执行 customBuilder（P1-01）', () => {
+describe('db-hitl-gate: 16 个门店级工具归属、硬红线禁渐进授权、跨店禁渐进授权与事务外执行 customBuilder（P1-01 / P1-6A）', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('resolveHitlStoreId 精确覆盖全部 14 个门店级工具，优先 checkpointRefExtra.targetStoreId 其次 args.storeId 再次 ctx.storeId', () => {
-    expect(STORE_TARGETED_HITL_TOOLS.size).toBe(14);
+  it('resolveHitlStoreId 精确覆盖全部 16 个门店级工具，优先 checkpointRefExtra.targetStoreId 其次 args.storeId 再次 ctx.storeId', () => {
+    expect(STORE_TARGETED_HITL_TOOLS.size).toBe(16);
     const ctxStore = 'st_ctx_01' as StoreId;
     const argStore = 'st_arg_02' as StoreId;
     const extraStore = 'st_extra_03' as StoreId;
@@ -134,5 +134,61 @@ describe('db-hitl-gate: 14 个门店级工具归属、跨店禁渐进授权与�
     expect(createApprovalSpy).toHaveBeenCalledTimes(1);
     const createdRow = createApprovalSpy.mock.calls[0]![2] as { storeId?: string | null };
     expect(createdRow.storeId).toBe('st_store_2');
+  });
+
+  it('P1-6A：isHardRedline 工具（sys_wecom_prepare_wakeup / sys_wecom_prepare_moments）严禁读取渐进授权且永不自动升级放行', async () => {
+    vi.spyOn(dbModule, 'withTenantTransaction').mockImplementation(async (_db, _tenantId, fn) => {
+      return await fn({} as never);
+    });
+    const trustSpy = vi
+      .spyOn(dbModule.tenantAgentMemoryRepository, 'findProgressiveTrust')
+      .mockResolvedValue({
+        id: 'mem_trust_hard',
+        trustState: { consecutiveApprovedCount: 100, upgradedToAuto: true },
+      } as never);
+    const createApprovalSpy = vi
+      .spyOn(dbModule.hitlApprovalRepository, 'replacePendingAndCreate')
+      .mockResolvedValue({
+        approval: { id: IdFactory.hitlApproval() },
+        cancelledApprovalIds: [],
+      } as never);
+
+    const registry = new AgentToolGovernanceRegistry();
+    registerSystemPackGovernanceSpecs(registry);
+
+    expect(registry.getSpec('sys_wecom_prepare_wakeup')?.isHardRedline).toBe(true);
+    expect(registry.getSpec('sys_wecom_prepare_moments')?.isHardRedline).toBe(true);
+
+    const onApprovalCreatedInTx = vi.fn().mockResolvedValue(undefined);
+    const gate = createDbHitlGateAdapter({
+      db: {} as dbModule.LingShuDb,
+      toolGovernanceRegistry: registry,
+      onApprovalCreatedInTx,
+    });
+
+    const ctx: TenantContext = {
+      tenantId: 'ten_hitl_hard' as TenantId,
+      userId: 'usr_owner_hard' as UserId,
+      role: 'tenant_owner',
+      storeId: 'st_store_1' as StoreId,
+      traceId: 'trc_hitl_hard' as TraceId,
+    };
+
+    for (const toolName of ['sys_wecom_prepare_wakeup', 'sys_wecom_prepare_moments'] as const) {
+      const decision = await gate.evaluateBeforeTool({
+        ctx,
+        sessionId: 'sess_hard' as SessionId,
+        runId: 'run_hard' as AgentRunId,
+        agentCode: 'orchestrator',
+        toolCallId: `call_${toolName}`,
+        toolName,
+        args: { storeId: 'st_store_1', campaignId: 'wwcamp_1', taskId: 'wmom_1' },
+      });
+      expect(decision.decision).toBe('SUSPEND_HITL');
+    }
+
+    expect(trustSpy).not.toHaveBeenCalled();
+    expect(createApprovalSpy).toHaveBeenCalledTimes(2);
+    expect(onApprovalCreatedInTx).toHaveBeenCalledTimes(2);
   });
 });

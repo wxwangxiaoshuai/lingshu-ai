@@ -6,6 +6,7 @@ import {
   WecomKfAccountIdSchema,
   WecomSessionIdSchema,
 } from './ids.js';
+import { WecomFeedbackInsightScopeSchema } from './wecom-nurture.js';
 
 /**
  * 企微官方接入、活码归因与微信客服 7×24 AI 自动承接核心枚举、套餐权益与 A2UI 业务卡契约（SSOT）
@@ -84,6 +85,24 @@ export const WecomPlanEntitlementsSchema = z
     allowEmergencyOverdraft: z.boolean(),
     /** 私域应急透支上限点数（付费档固定 50 点） */
     emergencyOverdraftLimitPoints: z.number().int().nonnegative(),
+    /** 是否允许存量外部联系人合规同步 */
+    allowExternalContactSync: z.boolean(),
+    /** 月度沉默唤醒批次上限 */
+    monthlyWakeupCampaignLimit: z.number().int().nonnegative(),
+    /** 是否允许 946 自动沉默巡检 */
+    allowAutoWakeupRoutine: z.boolean(),
+    /** 月度朋友圈任务条数上限 */
+    monthlyMomentsTaskLimit: z.number().int().nonnegative(),
+    /** 是否允许 AI 自动周排期朋友圈 */
+    allowAutoMomentsSchedule: z.boolean(),
+    /** 是否允许员工超时轻催与逐人明细查看 */
+    allowStaffNudge: z.boolean(),
+    /** 是否允许多店差异化排期与跨门店执行排行 */
+    allowCrossStoreRanking: z.boolean(),
+    /** 是否允许 AI 动态记忆欢迎语预生成 */
+    allowDynamicMemoryWelcome: z.boolean(),
+    /** 私域盲区与流失抗拒点复盘权限范围 */
+    feedbackInsightScope: WecomFeedbackInsightScopeSchema,
   })
   .strict();
 export type WecomPlanEntitlements = z.infer<typeof WecomPlanEntitlementsSchema>;

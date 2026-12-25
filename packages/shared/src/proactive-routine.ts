@@ -31,6 +31,9 @@ export const ROUTINE_TYPES = [
   'CREDIT_LOW_ALERT',
   'APPROVAL_EXPIRY_ALERT',
   'DESKTOP_OFFLINE_ALERT',
+  'WECOM_WAKEUP_SCAN',
+  'WECOM_MOMENTS_SCHEDULE',
+  'WECOM_FEEDBACK_CLUSTER',
 ] as const;
 export const RoutineTypeSchema = z.enum(ROUTINE_TYPES);
 export type RoutineType = z.infer<typeof RoutineTypeSchema>;
@@ -117,6 +120,9 @@ export function getRoutineKindByType(type: RoutineType): RoutineKind {
     || type === 'CUSTOM_ROUTINE'
     || type === 'GEO_PERIODIC_PROBE'
     || type === 'VIRAL_BENCHMARK_SWEEP'
+    || type === 'WECOM_WAKEUP_SCAN'
+    || type === 'WECOM_MOMENTS_SCHEDULE'
+    || type === 'WECOM_FEEDBACK_CLUSTER'
     ? 'SCHEDULED'
     : 'THRESHOLD';
 }

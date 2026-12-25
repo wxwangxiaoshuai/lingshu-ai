@@ -23,6 +23,7 @@ import {
   type ProactiveBroadcastItemId,
   type ProactiveBroadcastKind,
   type ProactiveBroadcastSummaryDto,
+  type RoutineType,
   type ProactiveBriefProps,
   type ProactiveRoutineDto,
   type ProactiveRoutineId,
@@ -554,9 +555,14 @@ export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps)
       if (!canManageRoutine(ctx, existingCheck)) {
         throw AppError.forbidden('当前账号无权恢复此主动托管任务');
       }
+      const isWecomNurtureRoutine =
+        existingCheck.routineType === 'WECOM_WAKEUP_SCAN' ||
+        existingCheck.routineType === 'WECOM_MOMENTS_SCHEDULE' ||
+        existingCheck.routineType === 'WECOM_FEEDBACK_CLUSTER';
       if (
         existingCheck.kind === 'SCHEDULED' &&
         existingCheck.status === 'PAUSED_INSUFFICIENT_CREDITS' &&
+        !isWecomNurtureRoutine &&
         deps.creditQueryPort
       ) {
         const summary = await deps.creditQueryPort.getAccountSummary(ctx);
@@ -594,6 +600,16 @@ export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps)
         });
         return toProactiveRoutineDto(updated ?? existing, ctx, lookups);
       });
+    },
+
+    /** 系统级暂停指定类型的主动托管任务（无需人态上下文，供 928 降级/撤权联锁调用，P1-01） */
+    async pauseRoutinesByTypesForSystem(
+      tx: TenantTx,
+      tenantId: TenantId,
+      routineTypes: readonly RoutineType[],
+      reason: string,
+    ): Promise<number> {
+      return proactiveRoutineRepository.pauseActiveByTypesInTx(tx, tenantId, routineTypes, reason);
     },
 
     async deleteRoutine(ctx: TenantContext, routineId: ProactiveRoutineId): Promise<void> {

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import {
   IdFactory,
   type ProactiveRoutineId,
@@ -227,6 +227,32 @@ export const proactiveRoutineRepository = {
       )
       .returning({ id: proactiveRoutines.id });
     return rows.length > 0;
+  },
+
+  /** 按类型单条 SQL 批量暂停活跃托管任务（供解绑/降级联锁调用，消除循环 I/O） */
+  async pauseActiveByTypesInTx(
+    tx: TenantTx,
+    tenantId: TenantId,
+    routineTypes: readonly RoutineType[],
+    reason: string,
+  ): Promise<number> {
+    if (routineTypes.length === 0) return 0;
+    const scope = createTenantScope(tx, tenantId);
+    const now = new Date();
+    const rows = await scope
+      .update(
+        proactiveRoutines,
+        {
+          status: 'PAUSED_MANUAL',
+          statusReason: reason.trim().slice(0, 200),
+          updatedAt: now,
+        },
+        isNull(proactiveRoutines.deletedAt),
+        eq(proactiveRoutines.status, 'ACTIVE'),
+        inArray(proactiveRoutines.routineType, [...routineTypes]),
+      )
+      .returning({ id: proactiveRoutines.id });
+    return rows.length;
   },
 
   async rescheduleNextRunAt(

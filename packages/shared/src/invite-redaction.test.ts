@@ -138,8 +138,8 @@ describe('invite-redaction 与 12 卡协议二次校验', () => {
     expect(/1[3-9]\d{9}/.test(masked)).toBe(false);
   });
 
-  it('12 张审批卡收敛终态（含异构字符串与对象型）均通过严格 A2UI v1.0 校验', () => {
-    expect(HITL_CONVERGEABLE_CARD_COMPONENTS.size).toBe(12);
+  it('14 张审批卡收敛终态（含异构字符串与对象型）均通过严格 A2UI v1.0 校验', () => {
+    expect(HITL_CONVERGEABLE_CARD_COMPONENTS.size).toBe(14);
     const resolved: HitlApprovalResolvedState = {
       status: 'REJECTED',
       decidedByName: '王老板',
@@ -456,6 +456,59 @@ describe('invite-redaction 与 12 卡协议二次校验', () => {
                 canDecide: false,
                 cannotDecideReason: '无权审批',
                 resolvedState: formatConvergedResolvedState('geo_multi_syndicate', resolved),
+              },
+            },
+          ],
+        },
+      },
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'sfc_test_13' as SurfaceId,
+          components: [
+            {
+              id: 'c13',
+              component: 'wecom_wakeup_confirm',
+              props: {
+                campaignId: IdFactory.wecomWakeupCampaign(),
+                approvalId: 'hitl_13',
+                campaignTitle: '3 天热追沉默唤醒',
+                eligibleCount: 12,
+                skippedCount: 3,
+                groupSummaries: [
+                  { label: '价格顾虑', customerCount: 12, previewText: '您好，本周门店体验优惠已开放。', assetCount: 1 },
+                ],
+                quotaRemainingAfter: 29,
+                canDecide: false,
+                cannotDecideReason: '无权审批',
+                complianceSummary: '已通过合规检查',
+                resolvedState: formatConvergedResolvedState('wecom_wakeup_confirm', resolved),
+              },
+            },
+          ],
+        },
+      },
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: 'sfc_test_14' as SurfaceId,
+          components: [
+            {
+              id: 'c14',
+              component: 'wecom_moments_confirm',
+              props: {
+                taskId: IdFactory.wecomMomentsTask(),
+                approvalId: 'hitl_14',
+                taskTitle: '周三门店日常朋友圈',
+                scheduledDate: '2026-12-26',
+                rhythmLabel: '门店日常',
+                contentPreview: '门店今日实拍，欢迎预约体验。',
+                assetCount: 3,
+                targetStaffNames: ['李顾问'],
+                canDecide: false,
+                cannotDecideReason: '无权审批',
+                complianceSummary: '已通过合规检查',
+                resolvedState: formatConvergedResolvedState('wecom_moments_confirm', resolved),
               },
             },
           ],

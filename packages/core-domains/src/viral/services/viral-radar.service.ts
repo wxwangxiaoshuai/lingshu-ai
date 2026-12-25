@@ -1,6 +1,7 @@
 import {
   AppError,
   assertPermission,
+  IdFactory,
   type PutViralMonitorsBody,
   type StoreId,
   type TenantContext,
@@ -144,6 +145,53 @@ export function createViralRadarService(deps: Pick<ViralCoreDeps, 'db' | 'entitl
         );
         return updated;
       });
+    },
+
+    /** 928 私域流失抗拒点一键反哺：幂等写入 931 破抗拒选题草稿池（BR-09） */
+    async createObjectionTopicDraft(
+      ctx: TenantContext,
+      input: {
+        readonly storeId: StoreId;
+        readonly title: string;
+        readonly objectionSummary: string;
+        readonly idempotencyKey: string;
+      },
+    ) {
+      assertPermission(ctx, 'content.generate');
+      const storeId = resolveEffectiveStoreId(ctx, input.storeId);
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        await deps.actorVerifier.assertActorAndTenantActiveInTx(tx, ctx, storeId, ['content.generate']);
+        return viralRepository.upsertRadarItem(tx, ctx.tenantId, {
+          id: IdFactory.viralRadarItem(),
+          tenantId: ctx.tenantId,
+          storeId,
+          platform: 'douyin',
+          sourceType: 'RADAR_KEYWORD',
+          sourceExternalId: `wecom_obj:${input.idempotencyKey}`,
+          canonicalDedupKey: `wecom_obj:${input.idempotencyKey}`,
+          title: input.title.trim().slice(0, 120),
+          authorName: '私域破抗拒选题',
+          highPotentialReason: input.objectionSummary.trim().slice(0, 500),
+          isHighPotential: true,
+          status: 'NEW',
+        });
+      });
+    },
+
+    /** 928 朋友圈养熟排期参考：只读拉取近期高分爆款卖点 */
+    async listTopConvertingHooks(
+      ctx: TenantContext,
+      input: { readonly storeId?: StoreId | null; readonly limit?: number },
+    ): Promise<readonly { readonly title: string; readonly summary: string }[]> {
+      const scopedStoreId =
+        ctx.role === 'tenant_owner' ? (input.storeId ?? null) : resolveEffectiveStoreId(ctx, input.storeId);
+      const items = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        viralRepository.listRadarItems(tx, ctx.tenantId, { storeId: scopedStoreId, includeIgnored: false }),
+      );
+      return items.slice(0, input.limit ?? 5).map((item) => ({
+        title: item.title,
+        summary: item.highPotentialReason ?? item.title,
+      }));
     },
   };
 }

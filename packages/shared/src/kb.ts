@@ -78,6 +78,7 @@ export const KbSourceChannelSchema = z.enum([
   'a2ui_chat_ingest',
   'hitl_writeback',
   'zero_hit_convert',
+  'wecom_feedback',
 ]);
 export type KbSourceChannel = z.infer<typeof KbSourceChannelSchema>;
 

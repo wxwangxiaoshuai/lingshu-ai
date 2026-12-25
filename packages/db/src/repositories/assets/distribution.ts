@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
-import {and,eq,inArray,sql} from 'drizzle-orm';
-import {AssetIdSchema,type AssetListQuery,type AssetReference,type AssetUse,type TenantId} from '@lingshu/shared';
+import {and,eq,inArray,isNull,sql} from 'drizzle-orm';
+import {AssetIdSchema,type AssetListQuery,type AssetReference,type AssetUse,type StorageProviderCode,type TenantId} from '@lingshu/shared';
 import type {TenantTx} from '../../client.js';
 import {tenantWhere} from '../../tenant-scope.js';
 import {assetRefs as refs,assetUsage as usage,assetWorkContributions as workContrib,mediaAssets as a} from '../../schema/assets.js';
+import {storageFiles} from '../../schema/storage.js';
 import {assetFilters,type AssetRange} from './library.js';
 
 export async function addAssetUsage(tx:TenantTx,tenantId:TenantId,item:AssetUse) {
@@ -193,4 +194,61 @@ export async function matchAssets(tx:TenantTx,tenantId:TenantId,range:AssetRange
     .where(and(where,opts.version?and(eq(a.analysis,'READY'),eq(a.mediaComplete,true),eq(a.ruleVersion,opts.version),
       inArray(a.light,opts.passOnly?['PASS']:['PASS','WARNING'])):undefined));
   return rows.map(row=>({...row,id:AssetIdSchema.parse(row.id)}));
+}
+
+export interface WecomDispatchAssetRow {
+  readonly assetId: string;
+  readonly storeId: string | null;
+  readonly status: string;
+  readonly light: string;
+  readonly fileId: string;
+  readonly providerCode: StorageProviderCode;
+  readonly storageKey: string;
+  readonly mimeType: string;
+  readonly fileSize: number;
+}
+
+/** 批量查 932 素材及已确认未删除的 storage_files 纯 COS 键（P0-05 / P1-4J） */
+export async function findAssetsWithStorageForDispatch(
+  tx: TenantTx,
+  tenantId: TenantId,
+  assetIds: readonly string[],
+): Promise<WecomDispatchAssetRow[]> {
+  if (assetIds.length === 0) return [];
+  const rows = await tx
+    .select({
+      assetId: a.id,
+      storeId: a.storeId,
+      status: a.status,
+      light: a.light,
+      fileId: a.fileId,
+      providerCode: storageFiles.providerCode,
+      storageKey: storageFiles.objectKey,
+      mimeType: storageFiles.declaredMimeType,
+      actualMimeType: storageFiles.actualMimeType,
+      fileSize: storageFiles.declaredSizeBytes,
+      actualSizeBytes: storageFiles.actualSizeBytes,
+    })
+    .from(a)
+    .innerJoin(
+      storageFiles,
+      and(
+        eq(storageFiles.id, a.fileId),
+        eq(storageFiles.tenantId, tenantId),
+        eq(storageFiles.status, 'CONFIRMED'),
+        isNull(storageFiles.deletedAt),
+      ),
+    )
+    .where(tenantWhere(a, tenantId, inArray(a.id, [...assetIds])));
+  return rows.map((r) => ({
+    assetId: r.assetId,
+    storeId: r.storeId,
+    status: r.status,
+    light: r.light,
+    fileId: r.fileId,
+    providerCode: r.providerCode,
+    storageKey: r.storageKey,
+    mimeType: r.actualMimeType ?? r.mimeType,
+    fileSize: r.actualSizeBytes ?? r.fileSize,
+  }));
 }

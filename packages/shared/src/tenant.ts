@@ -301,6 +301,18 @@ export const RedisKeys = {
   viralPublishDispatchLock(tenantId: TenantId, publishItemId: string): string {
     return RedisKeys.tenant(tenantId, 'viral', `pub_lock:${publishItemId}`);
   },
+  /** 企微 AI 动态记忆欢迎语预生成缓存键（TTL 72h，ls:{tenantId}:wecom:welcome-memory:{unionid}） */
+  wecomWelcomeMemory(tenantId: TenantId, unionid: string): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `welcome-memory:${unionid}`);
+  },
+  /** 企微私域盲区聚类手动刷新 30 分钟冷却键（ls:{tenantId}:wecom:feedback-refresh-cooldown） */
+  wecomFeedbackRefreshCooldown(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'wecom', 'feedback-refresh-cooldown');
+  },
+  /** 企微员工超时轻催 12 小时防刷屏冷却键（ls:{tenantId}:wecom:nudge-cd:{targetId}:{wecomUserId}） */
+  wecomNudgeCooldown(tenantId: TenantId, targetId: string, wecomUserId: string): string {
+    return RedisKeys.tenant(tenantId, 'wecom', `nudge-cd:${targetId}:${wecomUserId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */
