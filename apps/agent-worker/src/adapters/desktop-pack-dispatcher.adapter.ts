@@ -11,6 +11,7 @@ import {
 } from '@lingshu/db';
 import {
   AppError,
+  createLogger,
   IdFactory,
   RedisKeys,
   type AgentLedgerEntryId,
@@ -26,6 +27,7 @@ import {
 import type { RedisHandle } from '@lingshu/redis';
 import type { DesktopDispatchResult, DesktopPackDispatcherPort } from '../system-packs/open-desktop.pack.js';
 
+const logger = createLogger('desktop-pack-dispatcher');
 const OFFLINE_QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
 const OFFLINE_QUEUE_MAX_PER_DEVICE = 20;
 const RUNNING_TIMEOUT_MS = 15 * 60 * 1000;
@@ -268,7 +270,9 @@ export function createDesktopPackDispatcherAdapter(deps: DesktopPackDispatcherDe
     },
 
     async refundGeoProbeQuota(key) {
-      await deps.redis.decr(key).catch(() => {});
+      await deps.redis.decr(key).catch((err) => {
+        logger.warn({ key, err }, '回补 AI 搜店真机实测日频控计数失败');
+      });
     },
 
     async findExecutionResultData(ctx, executionId) {
