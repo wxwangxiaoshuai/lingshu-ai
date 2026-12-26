@@ -100,25 +100,28 @@ describe('Model Gateway Governance (SQL 聚合 / Canary 切主 / 会话对账 / 
           configJson: { contextWindowTokens: 128_000, maxOutputTokens: 8_192 },
           createdBy: actorUserId,
         });
-        await modelRoutingProfileRepository.createPlatform(tx, {
-          id: profileId,
-          profileKey,
-          displayName: '治理测试策略',
-          profileType: 'custom',
-          requiredCapabilities: ['chat'],
-          routingMode: 'auto_tier',
-          fastChainJson: [modelKeyA],
-          proChainJson: [modelKeyA],
-          stickyTtlSeconds: 900,
-          canaryConfigJson: {
-            enabled: true,
-            percent: 20,
-            whitelistTenantIds: [tenantId],
-            fastModelKey: modelKeyB,
-            startedAt: new Date(Date.now() - 60_000).toISOString(),
-          },
-          createdBy: actorUserId,
-        });
+        await dbPool.pool.query(
+          `INSERT INTO model_routing_profiles (
+             id, profile_key, display_name, required_capabilities, routing_mode,
+             fast_chain_json, pro_chain_json, sticky_ttl_seconds, canary_config_json, created_by, updated_by
+           ) VALUES ($1, $2, $3, $4::jsonb, 'auto_tier', $5::jsonb, $6::jsonb, 900, $7::jsonb, $8, $8)`,
+          [
+            profileId,
+            profileKey,
+            '治理测试策略',
+            JSON.stringify(['chat']),
+            JSON.stringify([modelKeyA]),
+            JSON.stringify([modelKeyA]),
+            JSON.stringify({
+              enabled: true,
+              percent: 20,
+              whitelistTenantIds: [tenantId],
+              fastModelKey: modelKeyB,
+              startedAt: new Date(Date.now() - 60_000).toISOString(),
+            }),
+            actorUserId,
+          ],
+        );
 
         // 写入 3 条真实调用日志（2 条主链含粘滞/JEV/缓存，1 条灰度含回退）
         const logs = [

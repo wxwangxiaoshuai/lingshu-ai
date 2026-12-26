@@ -19,7 +19,7 @@ import type {ModelCapability} from '@lingshu/shared';
 
 const keys=SYSTEM_ROUTING_PROFILE_KEYS;
 const routes={
-  VISION:[keys.CHAT_DEFAULT,'vision'],SUMMARY:[keys.CHAT_DEFAULT,'chat'],
+  VISION:[keys.CHAT_MULTIMODAL,'vision'],SUMMARY:[keys.CHAT_FAST,'chat'],
   OCR:[keys.DOC_OCR,'ocr'],ASR:[keys.SPEECH_ASR,'asr'],EMBEDDING:[keys.KB_EMBEDDING,'embedding'],
 } as const satisfies Record<string,readonly [string,ModelCapability]>;
 

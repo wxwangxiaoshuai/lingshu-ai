@@ -27,7 +27,7 @@ const BASE_VERSION_V1: AgentPresetVersionDto = {
   version: 1,
   status: 'PUBLISHED',
   systemPrompt: '你是灵枢总管家。',
-  modelProfileKey: 'chat.default',
+  modelProfileKey: 'chat.standard',
   allowedTools: ['kb_search', 'delegate_to_agent'],
   featuredSkillCodes: null,
   connectorPolicy: { mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] },
@@ -116,7 +116,7 @@ beforeEach(() => {
   vi.mocked(adminCapabilityApi.listChatRoutingProfiles).mockResolvedValue({
     items: [
       {
-        profileKey: 'chat.default',
+        profileKey: 'chat.standard',
         displayName: '默认对话路由',
         description: '通用对话模型',
         status: 'ACTIVE',
@@ -481,7 +481,7 @@ describe('V3：AgentVersionCompareTab 默认正式版 vs 草稿、中文排队�
         versions={[BASE_VERSION_V2_DRAFT, BASE_VERSION_V1]}
         chatProfiles={[
           {
-            profileKey: 'chat.default',
+            profileKey: 'chat.standard',
             displayName: '默认对话路由',
             description: '通用对话模型',
             status: 'ACTIVE',

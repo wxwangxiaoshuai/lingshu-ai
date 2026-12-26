@@ -56,8 +56,8 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
     async listChatProfiles() {
       return [
         {
-          profileKey: 'chat.default',
-          displayName: '默认对话路由',
+          profileKey: 'chat.standard',
+          displayName: '标准经营对话',
           description: '通用对话模型',
           status: profileStatus,
           capabilitiesSummary: '标准对话',
@@ -66,8 +66,8 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
       ];
     },
     async findProfileByKey(key) {
-      if (key === 'chat.default') {
-        return { profileKey: key, displayName: '默认对话路由', taskType: 'CHAT', status: profileStatus };
+      if (key === 'chat.standard') {
+        return { profileKey: key, displayName: '标准经营对话', taskType: 'CHAT', status: profileStatus };
       }
       if (key === 'embed.default') {
         return { profileKey: key, displayName: '向量模型', taskType: 'EMBEDDING', status: 'ACTIVE' };
@@ -115,7 +115,7 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
       modelRoutingQueryPort: routingPort,
     });
 
-    // 1. 新建员工，拒绝非 CHAT 路由
+    // 1. 新建员工，拒绝非 4 档内置对话路由（AppError.validation 返回 422 VALIDATION_FAILED）
     await expect(
       presetService.createPreset(adminA, {
         agentCode,
@@ -123,13 +123,13 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
         systemPrompt: '你是测试员工',
         modelProfileKey: 'embed.default',
       }),
-    ).rejects.toMatchObject({ code: 'AGENT_PRESET_ROUTING_UNAVAILABLE', httpStatus: 422 });
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', httpStatus: 422 });
 
     const created = await presetService.createPreset(adminA, {
       agentCode,
       name: '闭环测试员工',
       systemPrompt: '初始提示词 v1',
-      modelProfileKey: 'chat.default',
+      modelProfileKey: 'chat.standard',
       allowedTools: ['kb_search', 'delegate_to_agent'],
       connectorPolicy: { mode: 'NONE', allowedCategories: [], allowedConnectorIds: [] },
       delegateTargetCodes: ['geo'],
@@ -235,7 +235,7 @@ describeReal('Feature 953 管理端数字员工版本治理与平台试跑（真
     const testSession = await testService.createTestSession(adminA, agentCode, { presetVersion: 2 });
     createdSessionIds.push(testSession.id);
     expect(testSession.isStale).toBe(false);
-    expect(testSession.presetSnapshot?.modelProfileDisplayName).toBe('默认对话路由');
+    expect(testSession.presetSnapshot?.modelProfileDisplayName).toBe('标准经营对话');
 
     const v2UpdatedAtBeforeTest = v2a.updatedAt.getTime();
     const sent = await testService.sendTestMessage(adminA, agentCode, testSession.id as SessionId, {

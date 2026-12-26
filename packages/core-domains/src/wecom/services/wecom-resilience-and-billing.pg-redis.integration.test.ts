@@ -309,14 +309,14 @@ describe('Feature 930 Section 6: overdraft multimodal, mute race, 932 system sea
       async describeImage() {
         return {
           text: '门店护理项目海报图片',
-          usage: { invocationId: IdFactory.trace(), modelKey: 'chat.general', capabilityFamily: 'LLM', points: 1, costCnyMicros: 5000 },
+          usage: { invocationId: IdFactory.trace(), modelKey: 'chat.multimodal', capabilityFamily: 'LLM', points: 1, costCnyMicros: 5000 },
         };
       },
       async generateKfReply() {
         return {
           replyText: '您好，周末护理目前有空位，欢迎预约体验。',
           needsHandoff: false,
-          usage: { invocationId: IdFactory.trace(), modelKey: 'chat.default', capabilityFamily: 'LLM', points: 2, costCnyMicros: 10000 },
+          usage: { invocationId: IdFactory.trace(), modelKey: 'chat.fast', capabilityFamily: 'LLM', points: 2, costCnyMicros: 10000 },
         };
       },
       async extractLeadEnrichment(_ctx, input) {
@@ -326,7 +326,7 @@ describe('Feature 930 Section 6: overdraft multimodal, mute race, 932 system sea
           intentTag: '周末护理预约',
           summaryNote: '客户发图并语音询问周末护理空位',
           matchedTagIds: input.candidateTags.slice(0, 1).map((t) => t.tagId),
-          usage: { invocationId: IdFactory.trace(), modelKey: 'chat.default', capabilityFamily: 'LLM', points: 1, costCnyMicros: 5000 },
+          usage: { invocationId: IdFactory.trace(), modelKey: 'chat.fast', capabilityFamily: 'LLM', points: 1, costCnyMicros: 5000 },
         };
       },
     };

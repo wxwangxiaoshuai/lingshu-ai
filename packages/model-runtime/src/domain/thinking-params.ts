@@ -72,6 +72,8 @@ export function buildVercelThinkingProviderOptions(input: {
   readonly reasoningEffort?: 'low' | 'medium' | 'high';
 }): Record<string, Record<string, unknown>> | undefined {
   if (input.thinkingMode === 'none' || input.effectiveThinking === 'inherit') return undefined;
+  // BR-05：PRO_NATIVE 升档命中 always_on 强链模型且用户关思考时，严禁下发关闭思考参数
+  if (input.thinkingMode === 'always_on' && input.effectiveThinking === 'off') return undefined;
 
   if (input.protocol === 'openai_responses') {
     const effort = input.effectiveThinking === 'off' ? 'low' : (input.reasoningEffort ?? 'medium');

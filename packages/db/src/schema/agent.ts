@@ -197,7 +197,7 @@ export const agentPresetVersions = pgTable('agent_preset_versions', {
   version: integer('version').notNull(),
   status: text('status').$type<AgentPresetVersionStatus>().notNull().default('DRAFT'),
   systemPrompt: text('system_prompt').notNull(),
-  modelProfileKey: text('model_profile_key').notNull().default('chat.default'),
+  modelProfileKey: text('model_profile_key').notNull().default('chat.standard'),
   allowedTools: jsonb('allowed_tools').$type<string[]>().notNull().default([]),
   featuredSkillCodes: jsonb('featured_skill_codes').$type<string[] | null>(),
   connectorPolicy: jsonb('connector_policy')

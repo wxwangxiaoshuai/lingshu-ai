@@ -1,6 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { createDbPool, type DbPoolHandle } from '@lingshu/db';
+import {
+  createDbPool,
+  modelRoutingProfileRepository,
+  withPlatformAdminTransaction,
+  type DbPoolHandle,
+} from '@lingshu/db';
 import { createRedisClient, type RedisHandle } from '@lingshu/redis';
 import {
   acquireBatchWalkSerialLock,
@@ -63,8 +68,9 @@ describe('计价目录翻页读全真机验收', () => {
   let serial: BatchWalkSerialLock;
   const meterKeys: string[] = [];
   const providerIds: string[] = [];
-  const profileKeys: string[] = [];
   const invocationIds: string[] = [];
+  let origUtilityProfile: Awaited<ReturnType<typeof modelRoutingProfileRepository.findByProfileKeyPlatform>> | null =
+    null;
   const logger = createLogger('catalog-walk-it', 'silent');
   const adminCtx: TenantContext = {
     traceId: IdFactory.trace(),
@@ -86,14 +92,25 @@ describe('计价目录翻页读全真机验收', () => {
 
   afterAll(async () => {
     try {
+      if (origUtilityProfile) {
+        const snapshot = origUtilityProfile;
+        await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+          modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, 'agent.utility', {
+            displayName: snapshot.displayName,
+            routingMode: snapshot.routingMode,
+            fixedChainJson: snapshot.fixedChainJson,
+            defaultMaxOutputTokens: snapshot.defaultMaxOutputTokens,
+            status: snapshot.status,
+            updatedBy: snapshot.updatedBy as UserId,
+          }),
+        );
+        await redisHandle.client.incr(RedisKeys.modelRuntimeConfigVersion());
+      }
       await withPlatformSql(dbHandle, async (query) => {
         await query('DELETE FROM model_invocation_logs WHERE id = ANY($1::text[])', [invocationIds]);
         for (const key of meterKeys) {
           await query(`DELETE FROM pricing_meter_versions WHERE meter_key = $1`, [key]);
           await query(`DELETE FROM pricing_meters WHERE meter_key = $1`, [key]);
-        }
-        for (const profileKey of profileKeys) {
-          await query(`DELETE FROM model_routing_profiles WHERE profile_key = $1`, [profileKey]);
         }
         for (const providerId of providerIds) {
           await query(`DELETE FROM model_assets WHERE provider_id = $1`, [providerId]);
@@ -205,15 +222,16 @@ describe('计价目录翻页读全真机验收', () => {
     ]);
     expect(imported.imported.find((m) => m.modelKey === importedKey)?.meterStatus).toBe('ACTIVE');
 
-    const profileKey = `walk942_${Date.now().toString(36)}`;
-    profileKeys.push(profileKey);
-    await gw.saveProfile(adminCtx, 'create', {
-      profileKey,
-      displayName: '目录翻页策略',
-      requiredCapabilities: ['chat'],
+    const profileKey = 'agent.utility';
+    origUtilityProfile = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+      modelRoutingProfileRepository.findByProfileKeyPlatform(tx, profileKey),
+    );
+    await gw.updateProfile(adminCtx, profileKey, {
+      displayName: origUtilityProfile?.displayName ?? '系统通用轻量辅助',
       routingMode: 'fixed',
       fixedChainJson: [listedKey],
       defaultMaxOutputTokens: 256,
+      status: 'ACTIVE',
     });
     const profiles = await gw.listProfiles();
     const profile = profiles.find((p) => p.profileKey === profileKey);

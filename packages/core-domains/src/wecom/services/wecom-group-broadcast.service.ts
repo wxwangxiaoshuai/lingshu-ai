@@ -432,7 +432,7 @@ export function createWecomGroupBroadcastService(deps: WecomGroupBroadcastServic
             : {
                 title: finalTitle,
                 contentText: `【${pre.storeName}通知】近期门店上新体验方案，有需要的老客户欢迎随时私信顾问预约体验时段。`,
-                usage: { invocationId: 'gb_fallback', modelKey: 'chat.default', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 },
+                usage: { invocationId: 'gb_fallback', modelKey: 'chat.fast', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 },
               };
           finalTitle = input.title?.trim() || drafted.title;
           finalContent = drafted.contentText;

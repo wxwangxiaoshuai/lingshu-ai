@@ -16,7 +16,7 @@ describe('canary-router', () => {
     expect(
       decideCanaryLane({
         tenantId: 'tnt_vip',
-        profileKey: 'chat.default',
+        profileKey: 'chat.standard',
         tier: 'fixed',
         canaryConfig: { ...baseCfg, enabled: false },
       }).lane,
@@ -25,7 +25,7 @@ describe('canary-router', () => {
     expect(
       decideCanaryLane({
         tenantId: 'tnt_vip',
-        profileKey: 'chat.default',
+        profileKey: 'chat.standard',
         tier: 'pro',
         canaryConfig: { ...baseCfg, proModelKey: null },
       }).lane,
@@ -35,7 +35,7 @@ describe('canary-router', () => {
   it('测试租户白名单 100% 优先命中 canary（即使 percent=0）', () => {
     const res = decideCanaryLane({
       tenantId: 'tnt_vip',
-      profileKey: 'chat.default',
+      profileKey: 'chat.standard',
       tier: 'fast',
       affinityKey: 'sess-1',
       canaryConfig: { ...baseCfg, percent: 0 },

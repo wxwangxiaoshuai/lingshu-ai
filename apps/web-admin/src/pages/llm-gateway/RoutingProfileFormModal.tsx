@@ -1,12 +1,19 @@
 ﻿import {useEffect, useMemo, useState} from 'react';
-import {DEFAULT_MODALITY_POLICY_JSON, filterCandidateModelsForChain, type ModalityPolicyJson, type ModelEntityStatus, type PolicyContractProfileRef, type ThinkingPolicy, } from '@lingshu/shared';
+import {
+  DEFAULT_MODALITY_POLICY_JSON,
+  MODALITY_KEYS,
+  filterCandidateModelsForChain,
+  type ModalityPolicyJson,
+  type ModelEntityStatus,
+  type PolicyContractProfileRef,
+  type ThinkingPolicy,
+} from '@lingshu/shared';
 import {
   DEFAULT_AUTO_TIER_RULES,
   DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
   MODEL_CAPABILITY_LABELS,
   MODEL_RESOURCE_POOL_LABELS,
   MODEL_TYPE_LABELS,
-  MODEL_TYPES,
   SYSTEM_ROUTING_PROFILE_KEYS,
   inferModelTypeFromCapabilities,
   validateCanaryBusinessRules,
@@ -21,7 +28,6 @@ import {
 import {
   Accordion,
   Button,
-  Checkbox,
   Combobox,
   Modal,
   FormField,
@@ -49,7 +55,6 @@ import {
   buildSelectedModelContractHint,
   formatContractMismatch,
   markIneligibleChoiceLabel,
-  prioritizeSelectedIneligibleModel,
 } from './routing-profile-chain-hints';
 
 export interface RoutingProfileFormModalProps {
@@ -68,25 +73,15 @@ export interface RoutingProfileFormModalProps {
   readonly onImpactGuard?: (guard: AssetImpactGuardState) => void;
 }
 
-const PRIMARY_TYPES: readonly ModelType[] = MODEL_TYPES.filter((t) => t !== 'realtime_voice');
-const LLM_BASE_EXTRA_CAPS: readonly ModelCapability[] = ['tool_use', 'structured', 'logprobs'];
-const LLM_PRO_EXTRA_CAPS: readonly ModelCapability[] = ['structured', 'tool_use', 'vision', 'audio_in', 'video_in', 'file_in', 'reasoning'];
-
-function defaultPrimaryCapForType(type: ModelType): ModelCapability {
-  return type === 'llm' ? 'chat' : (type as ModelCapability);
-}
-
-/** UI-03：720px 路由策略契约先行编排弹窗（有效能力预览 + 4 模态矩阵 + 3 档思考 + 契约过滤 + 原位配价） */
+/** UI-02：居中大弹窗配置内置路由策略（四态契约唯一真源 + 零重复勾选框 + 桥接未绑定引导） */
 export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
-  const isEdit = Boolean(props.editingProfile);
   const [profileKey, setProfileKey] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<ModelEntityStatus>('ACTIVE');
   const [primaryType, setPrimaryType] = useState<ModelType>('llm');
   const [routingMode, setRoutingMode] = useState<RoutingMode>('fixed');
-  const [requiredCaps, setRequiredCaps] = useState<ModelCapability[]>(['chat']);
-  const [proRequiredCaps, setProRequiredCaps] = useState<ModelCapability[]>([]);
+  const [requiredCaps, setRequiredCaps] = useState<ModelCapability[]>(['chat', 'tool_use']);
   const [modalityPolicy, setModalityPolicy] = useState<ModalityPolicyJson>(DEFAULT_MODALITY_POLICY_JSON);
   const [thinkingPolicy, setThinkingPolicy] = useState<ThinkingPolicy>('off');
   const [fixedChain, setFixedChain] = useState<string[]>([]);
@@ -95,8 +90,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
   const [fastBackup, setFastBackup] = useState('');
   const [proPrimary, setProPrimary] = useState('');
   const [proBackup, setProBackup] = useState('');
-  const [inputCharThreshold, setInputCharThreshold] = useState('4000');
-  const [upgradeOnToolsMinCount, setUpgradeOnToolsMinCount] = useState('3');
+  const [inputCharThreshold, setInputCharThreshold] = useState('1500');
   const [enableJevRouter, setEnableJevRouter] = useState(false);
   const [jevTimeoutMs, setJevTimeoutMs] = useState('800');
   const [stickyEnabled, setStickyEnabled] = useState(true);
@@ -137,9 +131,8 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       setDescription(p.description);
       setStatus(p.status);
       setPrimaryType(inferred === 'realtime_voice' ? 'llm' : inferred);
-      setRoutingMode(p.routingMode);
+      setRoutingMode(p.profileGroup === 'chat' ? p.routingMode : 'fixed');
       setRequiredCaps([...p.requiredCapabilities]);
-      setProRequiredCaps([...(p.proRequiredCapabilities ?? [])]);
       setModalityPolicy(p.modalityPolicyJson ?? DEFAULT_MODALITY_POLICY_JSON);
       setThinkingPolicy(p.thinkingPolicy ?? 'off');
       setFixedChain([...p.fixedChainJson]);
@@ -148,8 +141,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       setFastBackup(p.fastChainJson[1] ?? '');
       setProPrimary(p.proChainJson[0] ?? '');
       setProBackup(p.proChainJson[1] ?? '');
-      setInputCharThreshold(String(p.autoTierRulesJson?.inputCharThreshold ?? 4000));
-      setUpgradeOnToolsMinCount(String(p.autoTierRulesJson?.upgradeOnToolsMinCount ?? 3));
+      setInputCharThreshold(String(p.autoTierRulesJson?.inputCharThreshold ?? 1500));
       setEnableJevRouter(Boolean(p.autoTierRulesJson?.enableJevRouter));
       setJevTimeoutMs(String(p.autoTierRulesJson?.jevTimeoutMs ?? 800));
       const ttlSec = p.stickyTtlSeconds ?? 900;
@@ -176,48 +168,12 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
         PRO: String(p.planConcurrencyJson?.PRO ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.PRO),
         ENTERPRISE: String(p.planConcurrencyJson?.ENTERPRISE ?? DEFAULT_KB_INGEST_PLAN_CONCURRENCY.ENTERPRISE),
       });
-    } else {
-      setProfileKey('');
-      setDisplayName('');
-      setDescription('');
-      setStatus('ACTIVE');
-      setPrimaryType('llm');
-      setRoutingMode('fixed');
-      setRequiredCaps(['chat']);
-      setProRequiredCaps([]);
-      setModalityPolicy(DEFAULT_MODALITY_POLICY_JSON);
-      setThinkingPolicy('off');
-      setFixedChain([]);
-      setAddModelKey('');
-      setFastPrimary('');
-      setFastBackup('');
-      setProPrimary('');
-      setProBackup('');
-      setInputCharThreshold('4000');
-      setUpgradeOnToolsMinCount('3');
-      setEnableJevRouter(false);
-      setJevTimeoutMs('800');
-      setStickyEnabled(true);
-      setStickyMinutes('15');
-      setCanaryEnabled(false);
-      setCanaryPercent('10');
-      setCanaryWhitelistIds([]);
-      setCanaryFixedModelKey('');
-      setCanaryFastModelKey('');
-      setCanaryProModelKey('');
-      setDefaultMaxOut('4096');
-      setAttemptTimeoutSec('45');
-      setTotalTimeoutSec('90');
-      setPoolOverride('__default__');
-      setEmbeddingDimensions('1024');
-      setAllowCrossFamilyFallback(false);
-      setEnableOutputModeration(false);
-      setAllowVoiceFallback(false);
     }
   }, [props.open, props.editingProfile]);
 
   const isEmbeddingProfile = primaryType === 'embedding' || requiredCaps.includes('embedding');
-  const isConversational = primaryType === 'llm';
+  // 严格按 profileGroup === 'chat' 区分对话策略与系统专用策略（防止 compliance.rewrite / agent.utility 被误判）
+  const isChatProfile = props.editingProfile?.profileGroup === 'chat';
   const isJevDefaultBound = useMemo(() => {
     const jevProfile = props.allProfiles.find((p) => p.profileKey === SYSTEM_ROUTING_PROFILE_KEYS.JEV_DEFAULT);
     return Boolean(
@@ -258,24 +214,16 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       .then((list) => setTenantOptions(list))
       .catch(() => undefined);
   }
-  const isBuiltin = Boolean(
-    props.editingProfile &&
-      (props.editingProfile.profileType === 'system' ||
-        (Object.values(SYSTEM_ROUTING_PROFILE_KEYS) as readonly string[]).includes(props.editingProfile.profileKey)),
-  );
-
   const modelMap = useMemo(() => new Map(props.models.map((m) => [m.modelKey, m])), [props.models]);
 
   const draftProfileRef: PolicyContractProfileRef = useMemo(
     () => ({
       profileKey: profileKey.trim() || '__draft__',
-      displayName: displayName.trim() || '新策略',
-      profileType: isBuiltin ? 'system' : 'custom',
+      displayName: displayName.trim() || '内置策略',
       requiredCapabilities: requiredCaps,
-      proRequiredCapabilities: routingMode === 'auto_tier' ? proRequiredCaps : [],
-      modalityPolicyJson: isConversational ? modalityPolicy : null,
-      thinkingPolicy: isConversational ? thinkingPolicy : 'off',
-      routingMode,
+      modalityPolicyJson: isChatProfile ? modalityPolicy : null,
+      thinkingPolicy: isChatProfile ? thinkingPolicy : 'off',
+      routingMode: isChatProfile ? routingMode : 'fixed',
       fixedChainJson: routingMode === 'fixed' ? fixedChain : [],
       fastChainJson: routingMode === 'auto_tier' ? [fastPrimary, fastBackup].filter((v) => v && v !== '__none__') : [],
       proChainJson: routingMode === 'auto_tier' ? [proPrimary, proBackup].filter((v) => v && v !== '__none__') : [],
@@ -284,10 +232,8 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     [
       profileKey,
       displayName,
-      isBuiltin,
       requiredCaps,
-      proRequiredCaps,
-      isConversational,
+      isChatProfile,
       modalityPolicy,
       thinkingPolicy,
       routingMode,
@@ -326,18 +272,11 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     [proCandidates],
   );
 
-  // 按当前策略主类型列出所有可选活跃模型（达标排前，不达标排后；不因开启原生模态而隐藏模型导致无法选择）
+  // 仅列出满足当前策略对应能力的活跃模型；若已选中模型因策略能力变更而不再匹配，则保留该已选中项以便原位提示
   function buildSelectableModels(
     candidates: typeof fixedCandidates,
     selectedKeys: readonly string[],
   ): AdminModelAssetDto[] {
-    const isSameDomain = (m: AdminModelAssetDto) => {
-      if (m.modelType === primaryType) return true;
-      if ((primaryType === 'ocr' || primaryType === 'moderation' || primaryType === 'jev') && m.modelType === 'llm') {
-        return m.capabilities.includes(primaryType);
-      }
-      return false;
-    };
     const seen = new Set<string>();
     const list: AdminModelAssetDto[] = [];
     for (const m of candidates.eligible) {
@@ -346,7 +285,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     }
     for (const { model } of candidates.ineligible) {
       if (seen.has(model.modelKey)) continue;
-      if ((model.status === 'ACTIVE' && isSameDomain(model)) || selectedKeys.includes(model.modelKey)) {
+      if (selectedKeys.includes(model.modelKey)) {
         seen.add(model.modelKey);
         list.push(model);
       }
@@ -356,15 +295,15 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
 
   const fixedSelectable = useMemo(
     () => buildSelectableModels(fixedCandidates, fixedChain),
-    [fixedCandidates, fixedChain, primaryType],
+    [fixedCandidates, fixedChain],
   );
   const fastSelectable = useMemo(
     () => buildSelectableModels(fastCandidates, [fastPrimary, fastBackup].filter(Boolean)),
-    [fastCandidates, fastPrimary, fastBackup, primaryType],
+    [fastCandidates, fastPrimary, fastBackup],
   );
   const proSelectable = useMemo(
     () => buildSelectableModels(proCandidates, [proPrimary, proBackup].filter(Boolean)),
-    [proCandidates, proPrimary, proBackup, primaryType],
+    [proCandidates, proPrimary, proBackup],
   );
 
   // 计算当前草稿（含主备链与桥接辅助策略）中的待配价模型列表（COPY-10 非阻塞预警）
@@ -374,7 +313,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       ...draftProfileRef.fastChainJson,
       ...draftProfileRef.proChainJson,
     ]);
-    if (isConversational) {
+    if (isChatProfile) {
       for (const mod of ['image', 'audio', 'document'] as const) {
         const entry = modalityPolicy[mod];
         if (entry.mode === 'BRIDGE' && entry.bridgeProfileKey) {
@@ -390,7 +329,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     return [...keySet]
       .map((k) => modelMap.get(k))
       .filter((m): m is AdminModelAssetDto => Boolean(m && m.meterStatus !== 'ACTIVE' && m.modelType !== 'realtime_voice'));
-  }, [draftProfileRef, isConversational, modalityPolicy, props.allProfiles, modelMap]);
+  }, [draftProfileRef, isChatProfile, modalityPolicy, props.allProfiles, modelMap]);
 
   function modelChoiceLabel(model: AdminModelAssetDto, primaryKey?: string): string {
     if (primaryKey && model.modelKey === primaryKey) return `${model.displayName}（已选为主模型）`;
@@ -410,18 +349,22 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     );
   }
 
-  function handleSelectPrimaryType(nextType: ModelType) {
-    setPrimaryType(nextType);
-    setRequiredCaps([defaultPrimaryCapForType(nextType)]);
-    setProRequiredCaps([]);
-    if (nextType !== 'llm') setRoutingMode('fixed');
-  }
-
-  function toggleCapInList(list: readonly ModelCapability[], cap: ModelCapability, setter: (next: ModelCapability[]) => void, minOne = false) {
-    const has = list.includes(cap);
-    const next = has ? list.filter((c) => c !== cap) : [...list, cap];
-    if (minOne && next.length === 0) return;
-    setter(next);
+  function handleRoutingModeChange(nextMode: RoutingMode) {
+    setRoutingMode(nextMode);
+    if (nextMode === 'fixed') {
+      let downgraded = false;
+      const nextPolicy: ModalityPolicyJson = { ...modalityPolicy };
+      for (const mod of MODALITY_KEYS) {
+        if (nextPolicy[mod].mode === 'PRO_NATIVE') {
+          nextPolicy[mod] = { mode: 'NATIVE' };
+          downgraded = true;
+        }
+      }
+      if (downgraded) {
+        setModalityPolicy(nextPolicy);
+        toast.info('已将「仅强链原生」模态自动切换为「全链原生」');
+      }
+    }
   }
 
   function moveFixedItem(idx: number, delta: -1 | 1) {
@@ -490,7 +433,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     setSubmitting(true);
     try {
       const parsedMaxOut = Number.parseInt(defaultMaxOut, 10);
-      const effectiveMaxOut = isConversational
+      const effectiveMaxOut = isChatProfile || requiredCaps.includes('chat')
         ? Math.max(64, Number.isNaN(parsedMaxOut) ? 4096 : parsedMaxOut)
         : Math.max(0, Number.isNaN(parsedMaxOut) ? 0 : parsedMaxOut);
 
@@ -540,27 +483,23 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
         }
       }
 
-      const parsedToolsMin = Number.parseInt(upgradeOnToolsMinCount, 10);
       const parsedJevTimeout = Number.parseInt(jevTimeoutMs, 10);
+      const effectiveRoutingMode: RoutingMode = isChatProfile ? routingMode : 'fixed';
 
       const payload = {
-        profileKey: profileKey.trim(),
         displayName: displayName.trim(),
         description: description.trim(),
-        requiredCapabilities: requiredCaps,
-        proRequiredCapabilities: routingMode === 'auto_tier' ? proRequiredCaps : [],
-        modalityPolicyJson: isConversational ? modalityPolicy : null,
-        thinkingPolicy: isConversational ? thinkingPolicy : 'off',
-        routingMode,
+        modalityPolicyJson: isChatProfile ? modalityPolicy : null,
+        thinkingPolicy: isChatProfile ? thinkingPolicy : 'off',
+        routingMode: effectiveRoutingMode,
         fixedChainJson: draftProfileRef.fixedChainJson,
         fastChainJson: draftProfileRef.fastChainJson,
         proChainJson: draftProfileRef.proChainJson,
         autoTierRulesJson:
-          routingMode === 'auto_tier'
+          isChatProfile && effectiveRoutingMode === 'auto_tier'
             ? {
                 ...DEFAULT_AUTO_TIER_RULES,
-                inputCharThreshold: Math.max(200, Number.parseInt(inputCharThreshold, 10) || 4000),
-                upgradeOnToolsMinCount: Number.isNaN(parsedToolsMin) ? 3 : Math.min(50, Math.max(0, parsedToolsMin)),
+                inputCharThreshold: Math.min(50_000, Math.max(200, Number.parseInt(inputCharThreshold, 10) || 1500)),
                 enableJevRouter: isJevDefaultBound && enableJevRouter,
                 jevTimeoutMs: Number.isNaN(parsedJevTimeout)
                   ? 800
@@ -581,11 +520,10 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
         status,
       };
 
-      const res = isEdit
-        ? await adminModelGatewayApi.updateProfile(props.editingProfile!.profileKey, payload)
-        : await adminModelGatewayApi.createProfile(payload);
+      if (!props.editingProfile) return;
+      const res = await adminModelGatewayApi.updateProfile(props.editingProfile.profileKey, payload);
 
-      toast.success(isEdit ? '路由策略已更新并热生效' : '自定义路由策略已创建');
+      toast.success('路由策略已更新并热生效');
       props.onOpenChange(false);
       props.onSaved();
       if (openPlaygroundAfterSave && props.onSavedAndTest) {
@@ -603,21 +541,12 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
     }
   }
 
-  const capabilityPreview = isConversational
-    ? formatRoutingCapabilityPreview(draftProfileRef, props.allProfiles, MODEL_TYPE_LABELS[primaryType])
+  const capabilityPreview = isChatProfile
+    ? formatRoutingCapabilityPreview(draftProfileRef, props.allProfiles, '数字员工对话')
     : isEmbeddingProfile
       ? '向量检索 · 需固定输出维度'
       : `生效能力预览　${MODEL_TYPE_LABELS[primaryType]}`;
 
-  const ineligibleMismatchMap = routingMode === 'auto_tier' ? fastIneligibleMap : fixedIneligibleMap;
-  const ineligibleModels = prioritizeSelectedIneligibleModel(
-    props.models.filter((m) => {
-      if (m.status !== 'ACTIVE') return false;
-      if (m.modelType !== primaryType && !(primaryType === 'jev' && m.modelType === 'llm')) return false;
-      return Boolean(formatContractMismatch(ineligibleMismatchMap, m.modelKey));
-    }),
-    routingMode === 'fixed' ? addModelKey : '',
-  );
   const selectedAddHint = buildSelectedModelContractHint({
     selectedKey: addModelKey,
     selectedDisplayName: modelMap.get(addModelKey)?.displayName,
@@ -645,7 +574,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
       onOpenChange={props.onOpenChange}
       size="xl"
       appearance="gateway"
-      title={isEdit ? `配置路由策略 · ${props.editingProfile?.displayName}` : '新建自定义路由策略'}
+      title={`配置路由策略 · ${props.editingProfile?.displayName ?? ''}`}
       footer={
         <div className="flex w-full flex-wrap items-center justify-end gap-2">
           <Button type="button" variant="secondary" disabled={submitting} onClick={() => props.onOpenChange(false)}>
@@ -716,31 +645,29 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                 autoComplete="off"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="如 经营对话默认策略…"
+                placeholder="如 标准经营对话…"
               />
             )}
           </FormField>
-          <FormField label="策略标识" id="prf-key">
+          <FormField label="策略标识（系统内置只读）" id="prf-key">
             {(c) => (
               <TextInput
                 {...c}
-                disabled={isEdit}
+                disabled
                 autoComplete="off"
                 value={profileKey}
-                onChange={(e) => setProfileKey(e.target.value)}
-                placeholder="如 chat.custom_sales…"
               />
             )}
           </FormField>
-          <FormField label="能力大类" id="prf-type">
-            {(c) => (
-              <SelectInput
-                {...c}
-                disabled={isBuiltin}
-                value={primaryType}
-                onValueChange={(v) => handleSelectPrimaryType(v as ModelType)}
-                options={PRIMARY_TYPES.map((t) => ({ value: t, label: MODEL_TYPE_LABELS[t] }))}
-              />
+          <FormField label="系统锁定基础能力" id="prf-locked-caps">
+            {() => (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {requiredCaps.map((cap) => (
+                  <Tag key={cap} tone="gray" size="sm">
+                    {MODEL_CAPABILITY_LABELS[cap] ?? cap}
+                  </Tag>
+                ))}
+              </div>
             )}
           </FormField>
           <FormField label="生效状态" id="prf-status">
@@ -781,7 +708,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
           </div>
         ) : null}
 
-        {isConversational ? (
+        {isChatProfile ? (
           <Accordion
             showActionLabel
             type="single"
@@ -801,37 +728,9 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                       thinkingPolicy={thinkingPolicy}
                       onModalityChange={setModalityPolicy}
                       onThinkingPolicyChange={setThinkingPolicy}
+                      onJumpToProfile={props.onSwitchProfile}
                       hidePreview
                     />
-                    <div className="gw-cap-checks">
-                      {LLM_BASE_EXTRA_CAPS.map((cap) => (
-                        <Checkbox
-                          key={cap}
-                          checked={requiredCaps.includes(cap)}
-                          onCheckedChange={() => toggleCapInList(requiredCaps, cap, setRequiredCaps, true)}
-                          label={MODEL_CAPABILITY_LABELS[cap]}
-                        />
-                      ))}
-                    </div>
-                    {routingMode === 'auto_tier' ? (
-                      <div className="space-y-1.5">
-                        <Text size="label" tone="muted">
-                          强链专属附加能力
-                        </Text>
-                        <div className="gw-cap-checks">
-                          {LLM_PRO_EXTRA_CAPS.map((cap) => (
-                            <Checkbox
-                              key={cap}
-                              checked={proRequiredCaps.includes(cap)}
-                              onCheckedChange={() =>
-                                toggleCapInList(proRequiredCaps, cap, setProRequiredCaps, false)
-                              }
-                              label={MODEL_CAPABILITY_LABELS[cap]}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                   </div>
                 ),
               },
@@ -840,12 +739,12 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
         ) : null}
 
         <h3 className="gw-section-title">模型链编排</h3>
-        {isConversational ? (
+        {isChatProfile ? (
           <div className="gw-tools" style={{ marginTop: 0 }}>
             <SegmentedControl
               aria-label="路由模式"
               value={routingMode}
-              onValueChange={(v) => setRoutingMode(v as RoutingMode)}
+              onValueChange={(v) => handleRoutingModeChange(v as RoutingMode)}
               options={[
                 { value: 'fixed', label: '固定主备链' },
                 { value: 'auto_tier', label: '双档智能分级' },
@@ -986,7 +885,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                 </FormField>
               </div>
               <Text as="div" size="label" tone="muted">
-                关闭思考
+                日常轻量请求优先命中
               </Text>
             </div>
             <div className="gw-well">
@@ -1041,40 +940,8 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
           </div>
         )}
 
-        {ineligibleModels.length > 0 ? (
-          <Accordion
-            showActionLabel
-            type="single"
-            collapsible
-            items={[
-              {
-                value: 'ineligible',
-                title: `未达标模型（${ineligibleModels.length}）· 查看原因`,
-                content: (
-                  <div className="space-y-2 py-1">
-                    <Text as="div" size="label" tone="muted">
-                      以下活跃模型不满足当前策略契约，原因按模型分别列出。
-                    </Text>
-                    {ineligibleModels.slice(0, 8).map((m) => (
-                      <div key={m.modelKey} className="space-y-0.5">
-                        <Text as="div" size="label" weight="semibold">
-                          {m.displayName}
-                        </Text>
-                        <Text as="div" size="label" tone="muted">
-                          {formatContractMismatch(ineligibleMismatchMap, m.modelKey) ??
-                            '缺少当前策略要求的能力'}
-                        </Text>
-                      </div>
-                    ))}
-                  </div>
-                ),
-              },
-            ]}
-          />
-        ) : null}
-
         {/* 955 UI-02：会话粘滞路由 + 智能分级 JEV 规则 + 轻量灰度分流 */}
-        {isConversational ? (
+        {isChatProfile ? (
           <div className="space-y-3">
             {/* 1. 会话粘滞 */}
             <Surface tone="plain" radius="md" border="hairline" padding="md" className="space-y-3">
@@ -1113,33 +980,18 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
               ) : null}
             </Surface>
 
-            {/* 2. 智能分级规则增强（含 JEV 语义复杂度分流） */}
+            {/* 2. 智能分级规则（方案 A：仅统计本轮用户正文 + 可选 JEV 语义分流） */}
             {routingMode === 'auto_tier' ? (
               <Surface tone="plain" radius="md" border="hairline" padding="md" className="space-y-3">
                 <Text as="div" size="body" weight="semibold">
                   智能分级与语义分流规则
                 </Text>
-                {proRequiredCaps.includes('tool_use') ? (
-                  <InlineCallout tone="info">
-                    当前已将工具调用设为旗舰专属能力，带工具请求将直接走旗舰档
-                  </InlineCallout>
-                ) : null}
-                <div className="gw-fields">
-                  <FormField label="工具数量硬升档阈值（填 0 表示关闭）" id="prf-tools-min">
-                    {(c) => (
-                      <TextInput
-                        {...c}
-                        name="upgradeOnToolsMinCount"
-                        autoComplete="off"
-                        type="number"
-                        min={0}
-                        max={50}
-                        value={upgradeOnToolsMinCount}
-                        onChange={(e) => setUpgradeOnToolsMinCount(e.target.value)}
-                      />
-                    )}
-                  </FormField>
-                  <FormField label="输入字符硬升档阈值" id="prf-tier-chars-main">
+                <div className="max-w-sm">
+                  <FormField
+                    label="用户正文长度升档阈值（字）"
+                    description="仅统计本轮用户消息正文，不含系统提示词与工具定义"
+                    id="prf-tier-chars-main"
+                  >
                     {(c) => (
                       <TextInput
                         {...c}
@@ -1147,7 +999,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                         autoComplete="off"
                         type="number"
                         min={200}
-                        max={200000}
+                        max={50000}
                         value={inputCharThreshold}
                         onChange={(e) => setInputCharThreshold(e.target.value)}
                       />
@@ -1160,11 +1012,11 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                       checked={enableJevRouter}
                       disabled={!isJevDefaultBound}
                       onCheckedChange={setEnableJevRouter}
-                      label="启用轻量语义复杂度分流（复用 jev.default）"
+                      label="启用轻量语义复杂度分流（复用通用轻量裁决）"
                     />
                     {!isJevDefaultBound ? (
                       <Text as="div" size="label" tone="warning">
-                        轻量裁决系统策略（jev.default）尚未绑定模型，暂不可开启
+                        通用轻量裁决策略尚未绑定模型，暂不可开启
                       </Text>
                     ) : (
                       <Text as="div" size="label" tone="muted">
@@ -1389,7 +1241,7 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                       />
                     )}
                   </FormField>
-                  {isConversational ? (
+                  {isChatProfile || requiredCaps.includes('chat') ? (
                     <FormField label="最大输出" id="prf-max-out">
                       {(c) => (
                         <TextInput
@@ -1397,18 +1249,6 @@ export function RoutingProfileFormModal(props: RoutingProfileFormModalProps) {
                           type="number"
                           value={defaultMaxOut}
                           onChange={(e) => setDefaultMaxOut(e.target.value)}
-                        />
-                      )}
-                    </FormField>
-                  ) : null}
-                  {routingMode === 'auto_tier' ? (
-                    <FormField label="升档字符阈值" id="prf-tier-chars">
-                      {(c) => (
-                        <TextInput
-                          {...c}
-                          type="number"
-                          value={inputCharThreshold}
-                          onChange={(e) => setInputCharThreshold(e.target.value)}
                         />
                       )}
                     </FormField>

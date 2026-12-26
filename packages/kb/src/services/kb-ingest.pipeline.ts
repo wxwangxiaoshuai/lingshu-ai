@@ -151,7 +151,7 @@ export function createKbIngestPipeline(deps: KbIngestPipelineDeps) {
   }): Promise<string> {
     const dataUri = `data:${params.mimeType};base64,${params.buffer.toString('base64')}`;
     const res = await deps.modelRuntime.chat.invoke(params.ctx, {
-      target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_GENERAL },
+      target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_MULTIMODAL },
       idempotencyKey: params.idemKey,
       messages: [
         { role: 'system', content: VLM_IMAGE_PROMPT },

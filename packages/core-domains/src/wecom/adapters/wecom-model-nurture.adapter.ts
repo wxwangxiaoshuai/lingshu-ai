@@ -54,7 +54,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         .map((b) => `- key=${b.groupKey}，分组=${b.label}，人数=${b.customerCount}，依据=${b.reasonBasis}`)
         .join('\n');
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:wakeup_groups`,
         maxOutputTokens: input.maxOutputTokens,
         billingContext: input.billingContext,
@@ -88,7 +88,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         })),
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_wakeup_draft',
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -100,7 +100,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
       const itemsDesc = input.items.map((it) => `${it.scheduledDate}（节奏=${it.rhythm}）`).join('；');
       const hooksDesc = input.hooks.length > 0 ? input.hooks.join('、') : '门店真实服务体验与客户口碑';
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:moments_posts`,
         maxOutputTokens: input.maxOutputTokens,
         billingContext: input.billingContext,
@@ -133,7 +133,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         })),
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_moments_draft',
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -147,7 +147,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         .map((s, idx) => `${idx + 1}. [${s.kind}] ${s.text.slice(0, 120)}`)
         .join('\n');
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:feedback_cluster`,
         maxOutputTokens: input.maxOutputTokens,
         billingContext: input.billingContext,
@@ -202,7 +202,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         clusters,
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_feedback_cluster',
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -213,7 +213,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
     async draftWelcomeMemory(ctx, input) {
       const historyText = input.recentMessages.slice(-6).join('\n');
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:welcome_memory`,
         maxOutputTokens: input.maxOutputTokens,
         billingContext: input.billingContext,
@@ -233,7 +233,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         text: res.text.trim().slice(0, 300) || `${input.customerNickname}您好，刚才看到您在客服咨询${input.intentSummary}，这边直接为您跟进详情。`,
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_welcome_memory',
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -244,7 +244,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
     async generateSidebarReply(ctx, input) {
       const kbDesc = input.kbSnippets.length > 0 ? input.kbSnippets.slice(0, 3).join('\n---\n') : '无补充知识片段';
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:sidebar_reply`,
         maxOutputTokens: 600,
         billingContext: input.billingContext,
@@ -277,7 +277,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
             : [{ styleLabel: '推荐回复', text: '您好，关于您关注的问题，我们支持先到店免费体验实拍评估，方便的话我为您预留一个合适时段。' }],
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_sidebar_reply',
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -287,7 +287,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
 
     async polishSidebarDraft(ctx, input) {
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:sidebar_polish`,
         maxOutputTokens: 500,
         billingContext: input.billingContext,
@@ -315,7 +315,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         candidates: list.length > 0 ? list : [{ styleLabel: '合规润色版', text: input.draftText.slice(0, 500) }],
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_sidebar_polish',
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -326,7 +326,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
     async extractSidebarNote(ctx, input) {
       const tagsDesc = input.candidateTags.map((t) => `${t.tagId}:${t.tagName}`).join(', ');
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:sidebar_note`,
         maxOutputTokens: 400,
         billingContext: input.billingContext,
@@ -364,7 +364,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
           : [],
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_sidebar_note',
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -374,7 +374,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
 
     async draftGroupWelcomeAndBroadcast(ctx, input) {
       const res = await client.chat.invoke(ctx, {
-        target: { mode: 'profile', profileKey: 'chat.default' },
+        target: { mode: 'profile', profileKey: 'chat.fast' },
         idempotencyKey: `${input.billingContext.parentBizKey}:group_${input.kind.toLowerCase()}`,
         maxOutputTokens: 500,
         billingContext: input.billingContext,
@@ -400,7 +400,7 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
           `欢迎大家加入${input.storeName}专属服务群！有任何预约、体验或产品咨询，欢迎随时在群里 @顾问 或私信了解。`,
         usage: {
           invocationId: res.meta.invocationId ?? `wecom_group_${input.kind.toLowerCase()}_draft`,
-          modelKey: res.meta.modelKey ?? 'chat.default',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,
           costCnyMicros: res.meta.costCnyMicros ?? 0,

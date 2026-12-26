@@ -174,6 +174,28 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
       }),
     );
 
+    // 预置发起人账号（async-job-engine 延迟生图执行前会回查发起人实时状态）
+    {
+      const pgClient = await dbHandle.pool.connect();
+      try {
+        await pgClient.query('BEGIN');
+        await pgClient.query(`SELECT set_config('app.is_platform_admin', 'true', true)`);
+        const mobileSuffix = String(Date.now()).slice(-8);
+        await pgClient.query(
+          `INSERT INTO users (id, tenant_id, mobile, display_name, password_hash, role, status)
+           VALUES ($1, $2, $3, '测试老板A', 'hash_test', 'tenant_owner', 'ACTIVE'),
+                  ($4, $5, $6, '测试老板B', 'hash_test', 'tenant_owner', 'ACTIVE')`,
+          [userA, tenantA, `139${mobileSuffix}`, userB, tenantB, `138${mobileSuffix}`],
+        );
+        await pgClient.query('COMMIT');
+      } catch (err) {
+        await pgClient.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        pgClient.release();
+      }
+    }
+
     // 给租户 A / B 发放充足测试积分（租户 B 为 TRIAL 套餐，用于验证 AC-08 限流池隔离）
     await creditService.grantCredits(ctxAPro, {
       bucketCategory: 'TOPUP',
@@ -383,64 +405,71 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
         createdBy: userA,
       });
 
-      await modelRoutingProfileRepository.createPlatform(tx, {
-        id: IdFactory.modelRoutingProfile(),
-        profileKey: imgProfileKey,
-        displayName: '测试生图策略',
-        profileType: 'custom',
-        requiredCapabilities: ['image_gen'],
-        routingMode: 'fixed',
-        fixedChainJson: [imgOpenAiModelKey, imgBailianModelKey],
-        poolOverride: 'media_async',
-        planConcurrencyJson: { TRIAL: 1, LITE: 2, PRO: 5, ENTERPRISE: 10 },
-        createdBy: userA,
-      });
-      await modelRoutingProfileRepository.createPlatform(tx, {
-        id: IdFactory.modelRoutingProfile(),
-        profileKey: imgModProfileKey,
-        displayName: '测试生图安全复检策略',
-        profileType: 'custom',
-        requiredCapabilities: ['image_gen'],
-        routingMode: 'fixed',
-        fixedChainJson: [imgOpenAiModelKey],
-        poolOverride: 'media_async',
-        enableOutputModeration: true,
-        planConcurrencyJson: { TRIAL: 1, LITE: 2, PRO: 5, ENTERPRISE: 10 },
-        createdBy: userA,
-      });
-      await modelRoutingProfileRepository.createPlatform(tx, {
-        id: IdFactory.modelRoutingProfile(),
-        profileKey: vidProfileKey,
-        displayName: '测试视频策略',
-        profileType: 'custom',
-        requiredCapabilities: ['video_gen'],
-        routingMode: 'fixed',
-        fixedChainJson: [vidModelKey],
-        poolOverride: 'media_async',
-        planConcurrencyJson: { TRIAL: 1, LITE: 2, PRO: 4, ENTERPRISE: 8 },
-        createdBy: userA,
-      });
-      await modelRoutingProfileRepository.createPlatform(tx, {
-        id: IdFactory.modelRoutingProfile(),
-        profileKey: asrProfileKey,
-        displayName: '测试转写策略',
-        profileType: 'custom',
-        requiredCapabilities: ['asr'],
-        routingMode: 'fixed',
-        fixedChainJson: [asrModelKey],
-        poolOverride: 'media_async',
-        createdBy: userA,
-      });
-      await modelRoutingProfileRepository.createPlatform(tx, {
-        id: IdFactory.modelRoutingProfile(),
-        profileKey: ttsProfileKey,
-        displayName: '测试合成策略',
-        profileType: 'custom',
-        requiredCapabilities: ['tts'],
-        routingMode: 'fixed',
-        fixedChainJson: [ttsModelKey],
-        createdBy: userA,
-      });
+      for (const spec of [
+        {
+          key: imgProfileKey,
+          name: '测试生图策略',
+          caps: ['image_gen'],
+          chain: [imgOpenAiModelKey, imgBailianModelKey],
+          enableOutputModeration: false,
+          poolOverride: 'media_async',
+          planConc: { TRIAL: 1, LITE: 2, PRO: 5, ENTERPRISE: 10 },
+        },
+        {
+          key: imgModProfileKey,
+          name: '测试生图安全复检策略',
+          caps: ['image_gen'],
+          chain: [imgOpenAiModelKey],
+          enableOutputModeration: true,
+          poolOverride: 'media_async',
+          planConc: { TRIAL: 1, LITE: 2, PRO: 5, ENTERPRISE: 10 },
+        },
+        {
+          key: vidProfileKey,
+          name: '测试视频策略',
+          caps: ['video_gen'],
+          chain: [vidModelKey],
+          enableOutputModeration: false,
+          poolOverride: 'media_async',
+          planConc: { TRIAL: 1, LITE: 2, PRO: 4, ENTERPRISE: 8 },
+        },
+        {
+          key: asrProfileKey,
+          name: '测试转写策略',
+          caps: ['asr'],
+          chain: [asrModelKey],
+          enableOutputModeration: false,
+          poolOverride: 'media_async',
+          planConc: null,
+        },
+        {
+          key: ttsProfileKey,
+          name: '测试合成策略',
+          caps: ['tts'],
+          chain: [ttsModelKey],
+          enableOutputModeration: false,
+          poolOverride: null,
+          planConc: null,
+        },
+      ]) {
+        await dbHandle.pool.query(
+          `INSERT INTO model_routing_profiles (
+             id, profile_key, display_name, required_capabilities, routing_mode,
+             fixed_chain_json, pool_override, enable_output_moderation, plan_concurrency_json, created_by, updated_by
+           ) VALUES ($1, $2, $3, $4::jsonb, 'fixed', $5::jsonb, $6, $7, $8::jsonb, $9, $9)`,
+          [
+            IdFactory.modelRoutingProfile(),
+            spec.key,
+            spec.name,
+            JSON.stringify(spec.caps),
+            JSON.stringify(spec.chain),
+            spec.poolOverride,
+            spec.enableOutputModeration,
+            spec.planConc ? JSON.stringify(spec.planConc) : null,
+            userA,
+          ],
+        );
+      }
     });
 
     const adminCtx = { traceId: IdFactory.trace(), actorId: userA };
@@ -510,6 +539,7 @@ describe('Feature 977: 范式 B 异步媒资与语音引擎（PG + Redis 真机�
         await pgClient.query(`DELETE FROM credit_holds WHERE tenant_id = ANY($1::text[])`, [tenants]);
         await pgClient.query(`DELETE FROM credit_buckets WHERE tenant_id = ANY($1::text[])`, [tenants]);
         await pgClient.query(`DELETE FROM credit_accounts WHERE tenant_id = ANY($1::text[])`, [tenants]);
+        await pgClient.query(`DELETE FROM users WHERE tenant_id = ANY($1::text[])`, [tenants]);
         await pgClient.query(`DELETE FROM tenants WHERE id = ANY($1::text[])`, [tenants]);
         await pgClient.query('COMMIT');
       } catch {

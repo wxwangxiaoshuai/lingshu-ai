@@ -191,13 +191,10 @@ const UpdateModelBodySchema = z.object({
   removeFromBackupChains: z.boolean().optional(),
 });
 
-const ProfileBodySchema = z.object({
-  profileKey: z.string().trim().min(2).max(64).regex(/^[a-z0-9][a-z0-9._-]{1,63}$/),
+const UpdateProfileBodySchema = z.object({
   displayName: z.string().trim().min(1).max(64),
   description: z.string().trim().max(256).optional(),
   triggerDescription: z.string().trim().max(256).optional(),
-  requiredCapabilities: z.array(ModelCapabilitySchema).min(1),
-  proRequiredCapabilities: z.array(ModelCapabilitySchema).max(16).optional(),
   modalityPolicyJson: ModalityPolicyJsonSchema.nullable().optional(),
   thinkingPolicy: ThinkingPolicySchema.optional(),
   routingMode: RoutingModeSchema,
@@ -699,16 +696,10 @@ export function registerAdminModelGatewayRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
-  app.post('/model-gateway/profiles', { preHandler: [manageGuard] }, async (req, reply) => {
-    const body = ProfileBodySchema.parse(req.body);
-    const data = await deps.service.saveProfile(req.tenantContext!, 'create', body);
-    return reply.status(201).send(ApiResult.ok(data, req.traceId));
-  });
-
   const handleUpdateProfile = async (req: import('fastify').FastifyRequest) => {
     const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
-    const body = ProfileBodySchema.omit({ profileKey: true }).parse(req.body);
-    const data = await deps.service.saveProfile(req.tenantContext!, 'update', { ...body, profileKey });
+    const body = UpdateProfileBodySchema.parse(req.body);
+    const data = await deps.service.updateProfile(req.tenantContext!, profileKey, body);
     return ApiResult.ok(data, req.traceId);
   };
 
@@ -719,12 +710,6 @@ export function registerAdminModelGatewayRoutes(
     const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
     const { status } = z.object({ status: ModelEntityStatusSchema }).parse(req.body);
     const data = await deps.service.updateProfileStatus(req.tenantContext!, profileKey, status);
-    return ApiResult.ok(data, req.traceId);
-  });
-
-  app.delete('/model-gateway/profiles/:profileKey', { preHandler: [manageGuard] }, async (req) => {
-    const { profileKey } = z.object({ profileKey: z.string().trim().min(1) }).parse(req.params);
-    const data = await deps.service.deleteProfile(req.tenantContext!, profileKey);
     return ApiResult.ok(data, req.traceId);
   });
 

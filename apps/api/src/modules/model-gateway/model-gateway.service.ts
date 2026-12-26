@@ -1,6 +1,11 @@
 import {
+  ALL_BUILTIN_ROUTING_PROFILE_KEYS,
   AppError,
+  BUILTIN_PROFILE_CONSTRAINTS,
+  BuiltinRoutingProfileKeySchema,
   CAPABILITY_SOURCES,
+  DEFAULT_AUTO_TIER_RULES,
+  DEFAULT_MODALITY_POLICY_JSON,
   IdFactory,
   MODEL_PROTOCOL_MANIFEST,
   MODEL_TYPE_LABELS,
@@ -13,8 +18,10 @@ import {
   parseModelConfigByType,
   resolveBuiltInModerationConfig,
   sanitizeModelSlug,
+  validateBuiltinAndModalityConstraints,
   validateCanaryBusinessRules,
   type AutoTierRules,
+  type BuiltinRoutingProfileKey,
   type CanaryConfig,
   type CapabilitySource,
   type ModalityPolicyJson,
@@ -94,6 +101,8 @@ export interface ModelGatewayServiceDeps {
   readonly configCache: ModelConfigCache;
   readonly circuitBreaker: ModelCircuitBreaker;
   readonly fileQueryPort?: FileQueryPort;
+  /** 只读窄端口：按 model_profile_key 聚合统计关联的活跃数字员工数（严禁 N+1 与跨域直查表） */
+  readonly countBoundAgentsByProfile?: () => Promise<Record<string, number>>;
 }
 
 export type ModelGatewayService = ReturnType<typeof createModelGatewayService>;
@@ -1378,19 +1387,26 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       return { deleted: true, removedFromProfileKeys: res.removedFromProfileKeys };
     },
 
-    /** 3. 路由策略管理（强一致契约校验 + BR-11 待配价非阻塞预警 + 桥接反向保护） */
+    /** 3. 路由策略管理（固定 17 条系统内置策略：4 对话 + 13 专用，强一致契约校验 + 桥接反向保护） */
     async listProfiles() {
-      const [[profiles, assets], metersMap] = await Promise.all([
+      const [[profiles, assets], metersMap, boundAgentCounts] = await Promise.all([
         withPlatformAdminTransaction(deps.db, (tx) =>
           Promise.all([modelRoutingProfileRepository.listPlatform(tx), modelAssetRepository.listPlatform(tx)]),
         ),
         loadAllModelMetersMap(),
+        deps.countBoundAgentsByProfile ? deps.countBoundAgentsByProfile() : Promise.resolve<Record<string, number>>({}),
       ]);
       const assetsByKey = new Map(assets.map((a) => [a.modelKey, a]));
       const profileRefsByKey = new Map(profiles.map((p) => [p.profileKey, toPolicyProfileRef(p)]));
+      const orderIndex = new Map<string, number>(
+        ALL_BUILTIN_ROUTING_PROFILE_KEYS.map((k, idx) => [k, idx]),
+      );
+      const sortedProfiles = [...profiles].sort(
+        (a, b) => (orderIndex.get(a.profileKey) ?? 999) - (orderIndex.get(b.profileKey) ?? 999),
+      );
 
       return Promise.all(
-        profiles.map(async (p) => {
+        sortedProfiles.map(async (p) => {
           const allKeys = [...new Set([...p.fixedChainJson, ...p.fastChainJson, ...p.proChainJson])];
           const circuitStates: Record<string, string> = {};
           for (const k of allKeys) {
@@ -1398,6 +1414,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             circuitStates[k] = snap.state;
           }
           const ref = profileRefsByKey.get(p.profileKey)!;
+          const spec = BUILTIN_PROFILE_CONSTRAINTS[p.profileKey as BuiltinRoutingProfileKey];
           const effectiveCapabilities = computeEffectiveProfileCapabilities(ref, profileRefsByKey);
           const unpricedModelKeys = computeUnpricedModelKeysForProfile(
             ref,
@@ -1408,7 +1425,9 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           const driftedModels = collectProfileDriftedModels(p, assetsByKey);
           return {
             ...p,
-            proRequiredCapabilities: p.proRequiredCapabilities ?? [],
+            profileGroup: spec?.profileGroup ?? ('specialized' as const),
+            boundAgentCount: spec?.profileGroup === 'chat' ? (boundAgentCounts[p.profileKey] ?? 0) : 0,
+            bizUsageSummary: spec?.bizUsageSummary ?? '',
             modalityPolicyJson: p.modalityPolicyJson ?? null,
             thinkingPolicy: p.thinkingPolicy ?? 'off',
             stickyTtlSeconds: p.stickyTtlSeconds,
@@ -1424,16 +1443,13 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       );
     },
 
-    async saveProfile(
+    async updateProfile(
       ctx: TenantContext,
-      mode: 'create' | 'update',
+      profileKey: string,
       input: {
-        readonly profileKey: string;
         readonly displayName: string;
         readonly description?: string;
         readonly triggerDescription?: string;
-        readonly requiredCapabilities: readonly ModelCapability[];
-        readonly proRequiredCapabilities?: readonly ModelCapability[];
         readonly modalityPolicyJson?: ModalityPolicyJson | null;
         readonly thinkingPolicy?: ThinkingPolicy;
         readonly routingMode: RoutingMode;
@@ -1460,9 +1476,16 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         readonly status?: ModelEntityStatus;
       },
     ) {
-      const isConversational = input.requiredCapabilities.some(
-        (c) => c === 'chat' || c === 'vision' || c === 'reasoning',
-      );
+      const parsedKey = BuiltinRoutingProfileKeySchema.safeParse(profileKey);
+      if (!parsedKey.success) {
+        throw AppError.validation({
+          profileKey: ['仅允许配置系统内置的 17 条路由策略'],
+        });
+      }
+      const spec = BUILTIN_PROFILE_CONSTRAINTS[parsedKey.data];
+      const lockedRequiredCapabilities = [...spec.lockedRequiredCapabilities];
+
+      const isConversational = spec.profileGroup === 'chat' || lockedRequiredCapabilities.includes('chat');
       if (isConversational && input.defaultMaxOutputTokens !== undefined && input.defaultMaxOutputTokens < 64) {
         throw AppError.validation({
           defaultMaxOutputTokens: ['对话策略的默认最大输出 Token 不能小于 64'],
@@ -1504,24 +1527,50 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         );
         const profileRefsByKey = new Map(allProfiles.map((p) => [p.profileKey, toPolicyProfileRef(p)]));
 
-        const existing = allProfiles.find((p) => p.profileKey === input.profileKey);
-        if (mode === 'create' && existing) {
-          throw AppError.conflict(`路由策略标识 ${input.profileKey} 已存在`);
-        }
-        if (mode === 'update' && !existing) {
-          throw AppError.notFound(`路由策略 ${input.profileKey} 不存在`);
+        const existing = allProfiles.find((p) => p.profileKey === profileKey);
+        if (!existing) {
+          throw AppError.notFound(`路由策略 ${profileKey} 不存在`);
         }
 
-        const targetStatus: ModelEntityStatus = input.status ?? existing?.status ?? 'ACTIVE';
-        const nextFixedChain = input.fixedChainJson ?? existing?.fixedChainJson ?? [];
-        const nextFastChain = input.fastChainJson ?? existing?.fastChainJson ?? [];
-        const nextProChain = input.proChainJson ?? existing?.proChainJson ?? [];
+        const targetStatus: ModelEntityStatus = input.status ?? existing.status;
+        const nextFixedChain = input.fixedChainJson ?? existing.fixedChainJson;
+        const nextFastChain = input.fastChainJson ?? existing.fastChainJson;
+        const nextProChain = input.proChainJson ?? existing.proChainJson;
+
+        const resolvedModalityPolicy: ModalityPolicyJson | null =
+          spec.profileGroup === 'chat'
+            ? (input.modalityPolicyJson !== undefined
+                ? (input.modalityPolicyJson ?? DEFAULT_MODALITY_POLICY_JSON)
+                : (existing.modalityPolicyJson ?? DEFAULT_MODALITY_POLICY_JSON))
+            : null;
+        const resolvedThinkingPolicy: ThinkingPolicy =
+          input.thinkingPolicy ?? existing.thinkingPolicy ?? 'off';
+        const resolvedAutoTierRules: AutoTierRules | null =
+          spec.allowAutoTier && input.routingMode === 'auto_tier'
+            ? (input.autoTierRulesJson !== undefined
+                ? (input.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES)
+                : (existing.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES))
+            : null;
+
+        // 先行校验内置策略特化约束与 PRO_NATIVE 结构不变量（任意状态均返回 400，不受停用/冷启动豁免）
+        const structuralViolations = validateBuiltinAndModalityConstraints({
+          profileKey,
+          displayName: input.displayName,
+          routingMode: input.routingMode,
+          thinkingPolicy: resolvedThinkingPolicy,
+          modalityPolicyJson: resolvedModalityPolicy,
+        });
+        if (structuralViolations.length > 0) {
+          throw AppError.validation({
+            profile: structuralViolations.map((v) => v.message),
+          });
+        }
 
         // 955 FR-02 / BR-03 / BR-04：灰度业务校验 + 自动维护 startedAt 隔离本轮数据
         let resolvedCanaryConfig: CanaryConfig | null =
           input.canaryConfigJson !== undefined
             ? input.canaryConfigJson
-            : (existing?.canaryConfigJson ?? null);
+            : (existing.canaryConfigJson ?? null);
         if (resolvedCanaryConfig) {
           const pricedModelKeys = new Set<string>();
           for (const [k, m] of metersMap.entries()) {
@@ -1539,7 +1588,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             throw AppError.validation({ canaryConfigJson: [canaryErr] });
           }
 
-          const prevCanary = existing?.canaryConfigJson ?? null;
+          const prevCanary = existing.canaryConfigJson ?? null;
           const justEnabled = resolvedCanaryConfig.enabled && !prevCanary?.enabled;
           const targetChanged =
             resolvedCanaryConfig.enabled &&
@@ -1556,17 +1605,12 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           };
         }
 
-        const candidateRef = {
-          profileKey: input.profileKey,
+        const candidateRef: PolicyContractProfileRef = {
+          profileKey,
           displayName: input.displayName,
-          profileType: existing?.profileType ?? ('custom' as const),
-          requiredCapabilities: input.requiredCapabilities,
-          proRequiredCapabilities: input.proRequiredCapabilities ?? existing?.proRequiredCapabilities ?? [],
-          modalityPolicyJson:
-            input.modalityPolicyJson !== undefined
-              ? input.modalityPolicyJson
-              : (existing?.modalityPolicyJson ?? null),
-          thinkingPolicy: input.thinkingPolicy ?? existing?.thinkingPolicy ?? 'off',
+          requiredCapabilities: lockedRequiredCapabilities,
+          modalityPolicyJson: resolvedModalityPolicy,
+          thinkingPolicy: resolvedThinkingPolicy,
           routingMode: input.routingMode,
           fixedChainJson: nextFixedChain,
           fastChainJson: nextFastChain,
@@ -1575,11 +1619,19 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           status: targetStatus,
         };
 
-        // 若从 ACTIVE 切为 DISABLED，检查是否被其他 ACTIVE 策略 BRIDGE 引用
-        if (targetStatus === 'DISABLED' && existing?.status === 'ACTIVE') {
+        const isNextChainEmpty =
+          input.routingMode === 'fixed'
+            ? nextFixedChain.length === 0
+            : nextFastChain.length === 0 || nextProChain.length === 0;
+
+        // 若从 ACTIVE 切为 DISABLED 或清空了模型链，检查是否被其他 ACTIVE 策略 BRIDGE 引用
+        if (
+          (targetStatus === 'DISABLED' && existing.status === 'ACTIVE') ||
+          isNextChainEmpty
+        ) {
           const disableImpact = evaluateAssetChangeImpact({
-            kind: 'disable_or_delete_profile',
-            targetProfileKey: input.profileKey,
+            kind: 'disable_or_empty_profile',
+            targetProfileKey: profileKey,
             allAssetsByKey: assetRefsByKey,
             allProfilesByKey: profileRefsByKey,
           });
@@ -1587,16 +1639,19 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             throw AppError.of({
               code: 'MODEL_POLICY_BRIDGE_REFERENCED',
               httpStatus: 409,
-              message: '该策略正被其他启用中的对话策略作为模态桥接辅助策略绑定，请先解除上游绑定后再停用',
+              message:
+                targetStatus === 'DISABLED'
+                  ? '该策略正被其他启用中的对话策略作为模态桥接辅助策略绑定，请先解除上游绑定后再停用'
+                  : '该策略正被其他启用中的对话策略作为模态桥接辅助策略绑定，不可清空其模型链',
               meta: { impacts: disableImpact.impacts },
             });
           }
         }
 
         const nextProfilesMap = new Map(profileRefsByKey);
-        nextProfilesMap.set(input.profileKey, candidateRef);
+        nextProfilesMap.set(profileKey, candidateRef);
 
-        // ACTIVE 状态强制执行契约校验（不传 allowEmptySystemColdStart：人工保存 ACTIVE 策略必须绑满合规模型）
+        // ACTIVE 状态强制执行契约校验（人工保存 ACTIVE 策略必须绑满合规模型）
         if (targetStatus === 'ACTIVE') {
           const contractRes = evaluateRoutingProfileContract(candidateRef, assetRefsByKey, nextProfilesMap);
           if (!contractRes.valid) {
@@ -1608,15 +1663,15 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
             });
           }
 
-          // 同时复核是否有上游策略把当前策略作为 BRIDGE 绑定，避免修改 requiredCapabilities 破坏上游桥接
+          // 复核所有上游 BRIDGE 引用方，确保本次修改不破坏上游桥接契约
           for (const other of nextProfilesMap.values()) {
-            if (other.profileKey === input.profileKey || other.status !== 'ACTIVE' || !other.modalityPolicyJson) {
+            if (other.profileKey === profileKey || other.status !== 'ACTIVE' || !other.modalityPolicyJson) {
               continue;
             }
             const usedAsBridge = (['image', 'audio', 'document'] as const).some(
               (mod) =>
                 other.modalityPolicyJson![mod].mode === 'BRIDGE' &&
-                other.modalityPolicyJson![mod].bridgeProfileKey === input.profileKey,
+                other.modalityPolicyJson![mod].bridgeProfileKey === profileKey,
             );
             if (!usedAsBridge) continue;
             const upstreamCheck = evaluateRoutingProfileContract(other, assetRefsByKey, nextProfilesMap);
@@ -1639,43 +1694,33 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           ];
           validateEmbeddingProfileConstraints({
             requiredCapabilities: candidateRef.requiredCapabilities,
-            embeddingDimensions: input.embeddingDimensions ?? existing?.embeddingDimensions,
-            allowCrossFamilyFallback: input.allowCrossFamilyFallback ?? existing?.allowCrossFamilyFallback,
+            embeddingDimensions: input.embeddingDimensions ?? existing.embeddingDimensions,
+            allowCrossFamilyFallback: input.allowCrossFamilyFallback ?? existing.allowCrossFamilyFallback,
             orderedChainKeys: candidateRef.routingMode === 'fixed' ? candidateRef.fixedChainJson : uniqueKeys,
             assetMap: assetsByKey,
           });
         }
 
-        const saved: ModelRoutingProfileRow =
-          mode === 'create'
-            ? await modelRoutingProfileRepository.createPlatform(tx, {
-                id: IdFactory.modelRoutingProfile(),
-                ...input,
-                proRequiredCapabilities: candidateRef.proRequiredCapabilities,
-                modalityPolicyJson: candidateRef.modalityPolicyJson,
-                thinkingPolicy: candidateRef.thinkingPolicy,
-                stickyTtlSeconds: input.stickyTtlSeconds ?? 900,
-                canaryConfigJson: resolvedCanaryConfig,
-                status: targetStatus,
-                profileType: 'custom',
-                ownerModule: 'custom',
-                createdBy: ctx.userId,
-              })
-            : (await modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, input.profileKey, {
-                ...input,
-                proRequiredCapabilities: candidateRef.proRequiredCapabilities,
-                modalityPolicyJson: candidateRef.modalityPolicyJson,
-                thinkingPolicy: candidateRef.thinkingPolicy,
-                ...(input.stickyTtlSeconds !== undefined ? { stickyTtlSeconds: input.stickyTtlSeconds } : {}),
-                canaryConfigJson: resolvedCanaryConfig,
-                status: targetStatus,
-                updatedBy: ctx.userId,
-              }))!;
+        const saved: ModelRoutingProfileRow = (await modelRoutingProfileRepository.updateByProfileKeyPlatform(
+          tx,
+          profileKey,
+          {
+            ...input,
+            requiredCapabilities: lockedRequiredCapabilities,
+            modalityPolicyJson: resolvedModalityPolicy,
+            thinkingPolicy: resolvedThinkingPolicy,
+            autoTierRulesJson: resolvedAutoTierRules,
+            ...(input.stickyTtlSeconds !== undefined ? { stickyTtlSeconds: input.stickyTtlSeconds } : {}),
+            canaryConfigJson: resolvedCanaryConfig,
+            status: targetStatus,
+            updatedBy: ctx.userId,
+          },
+        ))!;
 
         await auditRepository.append(tx, {
           tenantId: PLATFORM_TENANT_ID,
           actorUserId: ctx.userId,
-          action: `model_gateway.profile.${mode}`,
+          action: 'model_gateway.profile.update',
           targetType: 'model_routing_profile',
           targetId: saved.id,
           traceId: ctx.traceId,
@@ -1701,6 +1746,8 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
       return {
         profile: {
           ...txRes.saved,
+          profileGroup: spec.profileGroup,
+          bizUsageSummary: spec.bizUsageSummary,
           effectiveCapabilities: txRes.effectiveCapabilities,
           unpricedModelKeys: txRes.unpricedModelKeys,
         },
@@ -1715,13 +1762,10 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         modelRoutingProfileRepository.findByProfileKeyPlatform(tx, profileKey),
       );
       if (!existing) throw AppError.notFound(`路由策略 ${profileKey} 不存在`);
-      return this.saveProfile(ctx, 'update', {
-        profileKey: existing.profileKey,
+      return this.updateProfile(ctx, profileKey, {
         displayName: existing.displayName,
         description: existing.description,
         triggerDescription: existing.triggerDescription,
-        requiredCapabilities: existing.requiredCapabilities,
-        proRequiredCapabilities: existing.proRequiredCapabilities,
         modalityPolicyJson: existing.modalityPolicyJson,
         thinkingPolicy: existing.thinkingPolicy,
         routingMode: existing.routingMode,
@@ -1745,50 +1789,6 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         planConcurrencyJson: existing.planConcurrencyJson,
         status,
       });
-    },
-
-    async deleteProfile(ctx: TenantContext, profileKey: string) {
-      await withPlatformAdminTransaction(deps.db, async (tx) => {
-        await modelRoutingProfileRepository.acquireConfigWriteLockPlatform(tx);
-        const existing = await modelRoutingProfileRepository.findByProfileKeyPlatform(tx, profileKey);
-        if (!existing) throw AppError.notFound('路由策略不存在');
-        if (existing.profileType === 'system') {
-          throw AppError.forbidden('系统内置路由策略与代码绑定，禁止删除');
-        }
-
-        const [allAssets, allProfiles] = await Promise.all([
-          modelAssetRepository.listPlatform(tx),
-          modelRoutingProfileRepository.listPlatform(tx),
-        ]);
-        const impact = evaluateAssetChangeImpact({
-          kind: 'disable_or_delete_profile',
-          targetProfileKey: profileKey,
-          allAssetsByKey: new Map(allAssets.map((a) => [a.modelKey, toPolicyAssetRef(a)])),
-          allProfilesByKey: new Map(allProfiles.map((p) => [p.profileKey, toPolicyProfileRef(p)])),
-        });
-        if (impact.verdict === 'BLOCKED') {
-          throw AppError.of({
-            code: 'MODEL_POLICY_BRIDGE_REFERENCED',
-            httpStatus: 409,
-            message: '该策略正被其他启用中的对话策略作为模态桥接辅助策略绑定，禁止删除',
-            meta: { impacts: impact.impacts },
-          });
-        }
-
-        await modelRoutingProfileRepository.softDeleteByProfileKeyPlatform(tx, profileKey, ctx.userId);
-        await auditRepository.append(tx, {
-          tenantId: PLATFORM_TENANT_ID,
-          actorUserId: ctx.userId,
-          action: 'model_gateway.profile.delete',
-          targetType: 'model_routing_profile',
-          targetId: existing.id,
-          traceId: ctx.traceId,
-          afterSnapshot: { profileKey },
-        });
-      });
-
-      await deps.configCache.invalidateAllInstances();
-      return { deleted: true };
     },
 
     async resetProfileCircuit(ctx: TenantContext, profileKey: string) {

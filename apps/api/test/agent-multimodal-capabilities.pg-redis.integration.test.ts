@@ -162,7 +162,7 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
           agentCode: 'orchestrator',
           name: 'AI 经营总管家',
           prompt: 'sys',
-          modelProfileKey: 'chat.default',
+          modelProfileKey: 'chat.standard',
         };
       },
     } as never;
@@ -228,7 +228,7 @@ describePgRedis('Feature 956 商家端多模态能力契约、消息/编辑门�
     expect(caps.thinkingControl).toBe('LOCKED_ON');
     expect(caps.modalities.audio.status).toBe('BRIDGE');
     expect(serializedCaps).not.toContain('asr_secret_internal');
-    expect(serializedCaps).not.toContain('chat.default');
+    expect(serializedCaps).not.toContain('chat.standard');
     expect(serializedCaps).not.toContain('profileKey');
 
     // 创建会话与测试文件（含跨租户文件）

@@ -112,8 +112,8 @@ export const MODALITY_KEYS = ['image', 'audio', 'video', 'document'] as const;
 export const ModalityKeySchema = z.enum(MODALITY_KEYS);
 export type ModalityKey = z.infer<typeof ModalityKeySchema>;
 
-/** 963 模态履行方式：OFF-关闭，NATIVE-模型原生，BRIDGE-策略桥接 */
-export const MODALITY_FULFILLMENT_MODES = ['OFF', 'NATIVE', 'BRIDGE'] as const;
+/** 对话策略四模态履行方式：OFF-关闭，NATIVE-全链原生，PRO_NATIVE-仅强链原生，BRIDGE-桥接 */
+export const MODALITY_FULFILLMENT_MODES = ['OFF', 'NATIVE', 'PRO_NATIVE', 'BRIDGE'] as const;
 export const ModalityFulfillmentModeSchema = z.enum(MODALITY_FULFILLMENT_MODES);
 export type ModalityFulfillmentMode = z.infer<typeof ModalityFulfillmentModeSchema>;
 
@@ -216,9 +216,6 @@ export const MODEL_TYPE_TO_KEY_PREFIX: Record<ModelType, ModelKeyPrefix> = {
 export const MODEL_ENTITY_STATUSES = ['ACTIVE', 'DISABLED'] as const;
 export const ModelEntityStatusSchema = z.enum(MODEL_ENTITY_STATUSES);
 export type ModelEntityStatus = z.infer<typeof ModelEntityStatusSchema>;
-
-export const RoutingProfileTypeSchema = z.enum(['system', 'custom']);
-export type RoutingProfileType = z.infer<typeof RoutingProfileTypeSchema>;
 
 export const RoutingModeSchema = z.enum(['fixed', 'auto_tier']);
 export type RoutingMode = z.infer<typeof RoutingModeSchema>;
@@ -1258,13 +1255,10 @@ export function getProtocolsByServiceType(serviceType: ProviderServiceType): Mod
   return MODEL_WIRE_PROTOCOLS.filter((p) => MODEL_PROTOCOL_MANIFEST[p].serviceType === serviceType);
 }
 
-/** 2 档智能分级确定性规则配置（含 955 可选 JEV 语义复杂度分流） */
+/** 双档智能分级确定性规则配置（方案 A：仅统计本轮用户消息正文 + 可选 JEV 语义分流） */
 export const AutoTierRulesSchema = z.object({
-  inputCharThreshold: z.number().int().min(200).max(200_000).default(4000),
-  upgradeOnVision: z.boolean().default(true),
-  /** 0 表示关闭工具数硬升档（配合 JEV 语义分流使用） */
-  upgradeOnToolsMinCount: z.number().int().min(0).max(50).default(3),
-  upgradeOnReasoning: z.boolean().default(true),
+  /** 仅统计本轮最新用户消息正文字符数（剔除 System Prompt、工具定义与历史消息） */
+  inputCharThreshold: z.number().int().min(200).max(50_000).default(1500),
   /** 是否启用基于 jev.default 的轻量语义复杂度分流（默认关闭） */
   enableJevRouter: z.boolean().default(false),
   /** JEV 语义分流硬超时毫秒数（范围 300..2000，默认 800ms，超时静默降级至 fast） */
@@ -1273,10 +1267,7 @@ export const AutoTierRulesSchema = z.object({
 export type AutoTierRules = z.infer<typeof AutoTierRulesSchema>;
 
 export const DEFAULT_AUTO_TIER_RULES: AutoTierRules = {
-  inputCharThreshold: 4000,
-  upgradeOnVision: true,
-  upgradeOnToolsMinCount: 3,
-  upgradeOnReasoning: true,
+  inputCharThreshold: 1500,
   enableJevRouter: false,
   jevTimeoutMs: 800,
 };
@@ -1386,31 +1377,229 @@ export const ModelTargetSchema = z.discriminatedUnion('mode', [
 ]);
 export type ModelTarget = z.infer<typeof ModelTargetSchema>;
 
-/** 系统内置路由策略键（13 条系统策略，运营台禁止删除） */
+/** 固定 4 档数字员工对话策略（有序） */
+export const BUILTIN_CHAT_PROFILE_KEYS = [
+  'chat.standard',
+  'chat.deep',
+  'chat.fast',
+  'chat.multimodal',
+] as const;
+export const BuiltinChatProfileKeySchema = z.enum(BUILTIN_CHAT_PROFILE_KEYS);
+export type BuiltinChatProfileKey = z.infer<typeof BuiltinChatProfileKeySchema>;
+
+/** 固定 13 条系统专用功能策略（有序） */
+export const SYSTEM_SPECIALIZED_PROFILE_KEYS = [
+  'compliance.rewrite',
+  'compliance.semantic_review',
+  'compliance.candidate_scorer',
+  'kb.embedding',
+  'kb.rerank',
+  'doc.ocr',
+  'safety.moderation',
+  'media.image_gen',
+  'media.video_gen',
+  'speech.asr',
+  'speech.tts',
+  'jev.default',
+  'agent.utility',
+] as const;
+export const SystemSpecializedProfileKeySchema = z.enum(SYSTEM_SPECIALIZED_PROFILE_KEYS);
+export type SystemSpecializedProfileKey = z.infer<typeof SystemSpecializedProfileKeySchema>;
+
+/** 系统内置路由策略键（固定 17 条：4 档数字员工对话 + 13 条系统专用功能） */
 export const SYSTEM_ROUTING_PROFILE_KEYS = {
-  CHAT_DEFAULT: 'chat.default',
+  CHAT_STANDARD: 'chat.standard',
+  CHAT_DEEP: 'chat.deep',
+  CHAT_FAST: 'chat.fast',
+  CHAT_MULTIMODAL: 'chat.multimodal',
   COMPLIANCE_REWRITE: 'compliance.rewrite',
   COMPLIANCE_SEMANTIC_REVIEW: 'compliance.semantic_review',
   COMPLIANCE_CANDIDATE_SCORER: 'compliance.candidate_scorer',
-  CHAT_GENERAL: 'chat.general',
-  // 978 新增 4 条系统策略
   KB_EMBEDDING: 'kb.embedding',
   KB_RERANK: 'kb.rerank',
   DOC_OCR: 'doc.ocr',
   SAFETY_MODERATION: 'safety.moderation',
-  // 977 新增 4 条系统策略
   MEDIA_IMAGE_GEN: 'media.image_gen',
   MEDIA_VIDEO_GEN: 'media.video_gen',
   SPEECH_ASR: 'speech.asr',
   SPEECH_TTS: 'speech.tts',
-  // 959 新增通用轻量裁决系统策略
   JEV_DEFAULT: 'jev.default',
-  // 961 新增 Agent 内部轻量辅助任务策略（上下文摘要、首轮起标题等，强制关思考）
   AGENT_UTILITY: 'agent.utility',
 } as const;
 
-export type SystemRoutingProfileKey =
-  (typeof SYSTEM_ROUTING_PROFILE_KEYS)[keyof typeof SYSTEM_ROUTING_PROFILE_KEYS];
+export const ALL_BUILTIN_ROUTING_PROFILE_KEYS = [
+  ...BUILTIN_CHAT_PROFILE_KEYS,
+  ...SYSTEM_SPECIALIZED_PROFILE_KEYS,
+] as const;
+export const BuiltinRoutingProfileKeySchema = z.enum(ALL_BUILTIN_ROUTING_PROFILE_KEYS);
+export type BuiltinRoutingProfileKey = z.infer<typeof BuiltinRoutingProfileKeySchema>;
+
+export type SystemRoutingProfileKey = BuiltinRoutingProfileKey;
+
+/** 桥接模态默认匹配的内置辅助策略 */
+export const DEFAULT_BRIDGE_PROFILE_BY_MODALITY: Record<
+  Exclude<ModalityKey, 'video'>,
+  BuiltinRoutingProfileKey
+> = {
+  image: 'doc.ocr',
+  audio: 'speech.asr',
+  document: 'doc.ocr',
+};
+
+export interface BuiltinProfileConstraintSpec {
+  readonly profileGroup: 'chat' | 'specialized';
+  readonly lockedRequiredCapabilities: readonly ModelCapability[];
+  readonly allowAutoTier: boolean;
+  /** 允许的深度思考契约集合（chat.fast 禁止 always_on，系统专用策略锁定 off） */
+  readonly allowedThinkingPolicies: readonly ThinkingPolicy[];
+  /** 图片模态必须保持原生（chat.multimodal 为 true） */
+  readonly requireNativeImage: boolean;
+  /** 后台业务调用/触发场景摘要（供管理端策略行辅助展示） */
+  readonly bizUsageSummary: string;
+}
+
+/** 17 条内置策略系统约束与使用方元数据（前后端与 Seed 唯一真源） */
+export const BUILTIN_PROFILE_CONSTRAINTS: Record<
+  BuiltinRoutingProfileKey,
+  BuiltinProfileConstraintSpec
+> = {
+  'chat.standard': {
+    profileGroup: 'chat',
+    lockedRequiredCapabilities: ['chat', 'tool_use'],
+    allowAutoTier: true,
+    allowedThinkingPolicies: ['off', 'user_controlled', 'always_on'],
+    requireNativeImage: false,
+    bizUsageSummary: '含 GEO 长文改写',
+  },
+  'chat.deep': {
+    profileGroup: 'chat',
+    lockedRequiredCapabilities: ['chat', 'tool_use'],
+    allowAutoTier: true,
+    allowedThinkingPolicies: ['off', 'user_controlled', 'always_on'],
+    requireNativeImage: false,
+    bizUsageSummary: '',
+  },
+  'chat.fast': {
+    profileGroup: 'chat',
+    lockedRequiredCapabilities: ['chat', 'tool_use'],
+    allowAutoTier: true,
+    allowedThinkingPolicies: ['off', 'user_controlled'],
+    requireNativeImage: false,
+    bizUsageSummary: '含企微客服/养熟/线索抽取、素材摘要预估与摘要回退',
+  },
+  'chat.multimodal': {
+    profileGroup: 'chat',
+    lockedRequiredCapabilities: ['chat', 'tool_use'],
+    allowAutoTier: true,
+    allowedThinkingPolicies: ['off', 'user_controlled', 'always_on'],
+    requireNativeImage: true,
+    bizUsageSummary: '含知识库图片理解、企微发图描述与素材视觉预估',
+  },
+  'compliance.rewrite': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['chat', 'structured'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '商家文案发布前触发合规改写',
+  },
+  'compliance.semantic_review': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['chat', 'structured'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '规则命中疑似违规时触发语义复核',
+  },
+  'compliance.candidate_scorer': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['jev'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '合规改写多候选文案自动择优打分',
+  },
+  'kb.embedding': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['embedding'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '知识库入库切片与检索向量化',
+  },
+  'kb.rerank': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['rerank'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '知识库多路召回结果语义精排',
+  },
+  'doc.ocr': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['ocr'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '知识库 PDF/图片版面解析与对话文档桥接',
+  },
+  'safety.moderation': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['moderation'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '输入输出文本与图片内容安全审核',
+  },
+  'media.image_gen': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['image_gen'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '营销海报与种草配图生成与编辑',
+  },
+  'media.video_gen': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['video_gen'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '商品短视频异步生成',
+  },
+  'speech.asr': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['asr'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '语音附件转写、视频口播提取与对话音频桥接',
+  },
+  'speech.tts': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['tts'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '营销口播与外呼语音合成',
+  },
+  'jev.default': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['jev'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: '双档智能分级语义判别与平台通用轻量裁决',
+  },
+  'agent.utility': {
+    profileGroup: 'specialized',
+    lockedRequiredCapabilities: ['chat'],
+    allowAutoTier: false,
+    allowedThinkingPolicies: ['off'],
+    requireNativeImage: false,
+    bizUsageSummary: 'Agent 上下文摘要与首轮会话起标题（空链回退 chat.fast）',
+  },
+};
 
 /** 观测回退尝试轨单项 */
 export interface ModelAttemptTrace {
@@ -1515,11 +1704,12 @@ export const MODALITY_KEY_LABELS: Record<ModalityKey, string> = {
   document: '文档理解',
 };
 
-/** 963 模态履行方式中文展示名 */
+/** 模态履行方式中文展示名 */
 export const MODALITY_MODE_LABELS: Record<ModalityFulfillmentMode, string> = {
   OFF: '关闭',
-  NATIVE: '模型原生',
-  BRIDGE: '策略桥接',
+  NATIVE: '全链原生',
+  PRO_NATIVE: '仅强链原生',
+  BRIDGE: '桥接',
 };
 
 /** 963 策略级深度思考契约中文展示名 */

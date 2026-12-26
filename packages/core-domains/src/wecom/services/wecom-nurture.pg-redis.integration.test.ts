@@ -427,7 +427,7 @@ describe('WeCom 沉默唤醒、合规朋友圈与私域复盘反哺（真实 PG 
         breakdown: [
           {
             invocationId: 'inv_planA_1',
-            modelKey: 'chat.default',
+            modelKey: 'chat.fast',
             capabilityFamily: 'LLM',
             points: 18,
             costCnyMicros: 90_000,

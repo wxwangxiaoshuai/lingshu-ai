@@ -19,6 +19,7 @@ import {
   AiAgentCodeSchema,
   ApiResult,
   AppError,
+  BuiltinChatProfileKeySchema,
   ForkEvidenceModeSchema,
   HarnessRunPolicyInputSchema,
   HitlActionOverrideMapSchema,
@@ -58,7 +59,7 @@ const CreatePresetBodySchema = z.object({
   icon: optionalAssetIcon(64),
   category: AgentRoleCategorySchema.optional(),
   systemPrompt: z.string().trim().min(1).max(20_000),
-  modelProfileKey: z.string().trim().min(1).max(64).optional(),
+  modelProfileKey: BuiltinChatProfileKeySchema.optional(),
   allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50).optional(),
   featuredSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).nullable().optional(),
   connectorPolicy: AgentConnectorPolicySchema.optional(),
@@ -86,7 +87,7 @@ const UpdatePresetBodySchema = z.object({
 
 const CreatePresetVersionBodySchema = z.object({
   systemPrompt: z.string().trim().min(1).max(20_000),
-  modelProfileKey: z.string().trim().min(1).max(64).optional(),
+  modelProfileKey: BuiltinChatProfileKeySchema.optional(),
   allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50),
   featuredSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).nullable().optional(),
   connectorPolicy: AgentConnectorPolicySchema.optional(),
@@ -104,7 +105,7 @@ const CreatePresetVersionBodySchema = z.object({
 const UpdateDraftVersionBodySchema = z.object({
   expectedRevision: z.number().int().positive(),
   systemPrompt: z.string().trim().min(1).max(20_000).optional(),
-  modelProfileKey: z.string().trim().min(1).max(64).optional(),
+  modelProfileKey: BuiltinChatProfileKeySchema.optional(),
   allowedTools: z.array(AgentBuiltinToolCodeSchema).max(50).optional(),
   featuredSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).nullable().optional(),
   connectorPolicy: AgentConnectorPolicySchema.optional(),

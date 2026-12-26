@@ -132,8 +132,8 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
 
       const preset = deps.presetResolver
         ? await deps.presetResolver.resolve(ctx, agentCode, { pinnedVersion })
-        : { modelProfileKey: 'chat.default' };
-      const profileKey = preset.modelProfileKey ?? 'chat.default';
+        : { modelProfileKey: 'chat.standard' };
+      const profileKey = preset.modelProfileKey ?? 'chat.standard';
 
       if (!deps.modelRuntime) {
         throw AppError.of({
@@ -245,9 +245,9 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
             ? await deps.presetResolver.resolve(ctx, session.agentCode, {
                 pinnedVersion: session.presetVersion ?? undefined,
               })
-            : { modelProfileKey: 'chat.default' };
+            : { modelProfileKey: 'chat.standard' };
           capabilities = await deps.modelRuntime
-            .resolveEffectiveCapabilities(preset.modelProfileKey ?? 'chat.default')
+            .resolveEffectiveCapabilities(preset.modelProfileKey ?? 'chat.standard')
             .catch(() => null);
         }
         const normalizedThinkingMode: AgentThinkingMode = capabilities
@@ -370,10 +370,10 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
           ? await deps.presetResolver.resolve(ctx, session.agentCode, {
               pinnedVersion: session.presetVersion ?? undefined,
             })
-          : { modelProfileKey: 'chat.default' };
+          : { modelProfileKey: 'chat.standard' };
         try {
           capabilities = await deps.modelRuntime.resolveEffectiveCapabilities(
-            preset.modelProfileKey ?? 'chat.default',
+            preset.modelProfileKey ?? 'chat.standard',
           );
         } catch (err) {
           // 仅纯文本对话允许能力自省异常降级放行；携带附件必须 fail-closed 拦截（BR-04）

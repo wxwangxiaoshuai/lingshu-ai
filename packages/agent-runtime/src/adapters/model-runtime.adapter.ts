@@ -2,7 +2,7 @@ import type { ChatInvokeRequest, ChatMessage, ChatToolDefinition, ModelRuntimeCl
 import { AppError, SYSTEM_ROUTING_PROFILE_KEYS, type TenantContext } from '@lingshu/shared';
 import type { LlmStreamChunk, LlmStreamPort } from '../core/types.js';
 
-/** 仅当策略未 Seed 或空链/全熔断时允许回退至 chat.default 快链，绝不吞掉 402/429 等业务错误（R2-P2-1） */
+/** 仅当策略未 Seed 或空链/全熔断时允许回退至 chat.fast，绝不吞掉 402/429 等业务错误（R2-P2-1） */
 export function isUnconfiguredProfileError(err: unknown): boolean {
   return (
     err instanceof AppError &&
@@ -12,7 +12,7 @@ export function isUnconfiguredProfileError(err: unknown): boolean {
 
 /**
  * 内部轻量辅助任务统一调用入口（D7）：
- * 优先走 agent.utility（固定强制关思考）；若尚未绑定模型链，平滑回退至 chat.default(fast + enableThinking: false)。
+ * 优先走 agent.utility（固定强制关思考）；若尚未绑定模型链，平滑回退至 chat.fast(enableThinking: false)。
  */
 export async function invokeUtilityChat(
   modelRuntime: ModelRuntimeClient,
@@ -28,7 +28,7 @@ export async function invokeUtilityChat(
     });
   } catch (err) {
     if (
-      preferredProfileKey === SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEFAULT ||
+      preferredProfileKey === SYSTEM_ROUTING_PROFILE_KEYS.CHAT_FAST ||
       !isUnconfiguredProfileError(err)
     ) {
       throw err;
@@ -37,7 +37,7 @@ export async function invokeUtilityChat(
       ...req,
       target: {
         mode: 'profile',
-        profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEFAULT,
+        profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_FAST,
         complexityHint: 'fast',
       },
       enableThinking: false,
@@ -50,7 +50,7 @@ export async function invokeUtilityChat(
  * - 透传 979 抛出的结构化 AppError（如 BILLING_INSUFFICIENT_CREDITS / CREDIT_ACCOUNT_FROZEN / MODEL_RATE_LIMITED），
  *   绝不吞掉业务错误码或 action；
  * - 显式透传 enableThinking（非 DEEP 关思考），避免静默丢弃思考 Token 仍扣费；
- * - 同步提供 summarize 能力（优先走 agent.utility，空链回退 chat.default 快链），支撑 H-13 Compaction 计费归因。
+ * - 同步提供 summarize 能力（优先走 agent.utility，空链回退 chat.fast），支撑 H-13 Compaction 计费归因。
  */
 export function createModelRuntimeLlmAdapter(modelRuntime: ModelRuntimeClient): LlmStreamPort {
   return {

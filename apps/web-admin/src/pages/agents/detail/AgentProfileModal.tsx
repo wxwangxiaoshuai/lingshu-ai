@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import {
   AGENT_BUILTIN_TOOL_CATALOG,
   AGENT_CONNECTOR_POLICY_MODE_LABELS,
@@ -26,6 +27,7 @@ import {
   Text,
   Textarea,
   TextInput,
+  linkClassName,
   toast,
 } from '@lingshu/ui';
 import { useEffect, useState } from 'react';
@@ -58,7 +60,7 @@ export function AgentProfileModal({
   const [description, setDescription] = useState('');
   const [active, setActive] = useState(true);
   const [systemPrompt, setSystemPrompt] = useState('');
-  const [modelProfileKey, setModelProfileKey] = useState('chat.default');
+  const [modelProfileKey, setModelProfileKey] = useState('chat.standard');
   const [allowedTools, setAllowedTools] = useState<readonly AgentBuiltinToolCode[]>([
     'kb_search',
     'read_attachment',
@@ -101,7 +103,7 @@ export function AgentProfileModal({
       setDescription('');
       setActive(true);
       setSystemPrompt('');
-      setModelProfileKey(activeChatProfiles[0]?.profileKey ?? 'chat.default');
+      setModelProfileKey(activeChatProfiles[0]?.profileKey ?? 'chat.standard');
       setAllowedTools(['kb_search', 'read_attachment', 'skill_load']);
       setConnectorPolicyMode('ALLOWLIST');
       setKbPolicyMode('SCOPED');
@@ -376,24 +378,42 @@ export function AgentProfileModal({
           {mode === 'create' ? (
             <>
               <FormField label="默认对话模型路由 *">
-                {(control) => (
-                  <SelectInput
-                    id={control.id}
-                    value={modelProfileKey}
-                    options={
-                      activeChatProfiles.length > 0
-                        ? activeChatProfiles.map((p) => ({
-                            value: p.profileKey,
-                            label: `${p.displayName}（${p.capabilitiesSummary}）`,
-                          }))
-                        : [{ value: 'chat.default', label: '默认对话路由（chat.default）' }]
-                    }
-                    onValueChange={(v) => {
-                      setModelProfileKey(v);
-                      setDirty(true);
-                    }}
-                  />
-                )}
+                {(control) => {
+                  const selectedChatProfile = activeChatProfiles.find((p) => p.profileKey === modelProfileKey);
+                  return (
+                    <div className="space-y-2">
+                      <SelectInput
+                        id={control.id}
+                        value={modelProfileKey}
+                        options={
+                          activeChatProfiles.length > 0
+                            ? activeChatProfiles.map((p) => ({
+                                value: p.profileKey,
+                                label: `${p.displayName} · ${p.capabilitiesSummary}${p.hasBoundModels === false ? '（未绑定模型）' : ''}`,
+                              }))
+                            : [{ value: 'chat.standard', label: '标准经营对话（chat.standard）' }]
+                        }
+                        onValueChange={(v) => {
+                          setModelProfileKey(v);
+                          setDirty(true);
+                        }}
+                      />
+                      {selectedChatProfile && selectedChatProfile.hasBoundModels === false ? (
+                        <InlineCallout tone="warn">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span>该策略在模型网关尚未绑定模型，发布或试跑前请先完成绑定</span>
+                            <Link
+                              to={`/model-gateway?tab=profiles&profileKey=${encodeURIComponent(modelProfileKey)}`}
+                              className={linkClassName({ tone: 'brand', underline: 'hover' })}
+                            >
+                              前往模型网关配置
+                            </Link>
+                          </div>
+                        </InlineCallout>
+                      ) : null}
+                    </div>
+                  );
+                }}
               </FormField>
 
               <FormField label="初始工作指令（System Prompt） *">

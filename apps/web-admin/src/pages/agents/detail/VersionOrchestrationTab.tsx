@@ -401,7 +401,7 @@ export function VersionOrchestrationTab({
                         .filter((p) => p.status === 'ACTIVE')
                         .map((p) => ({
                           value: p.profileKey,
-                          label: `${p.displayName} · ${p.capabilitiesSummary}`,
+                          label: `${p.displayName} · ${p.capabilitiesSummary}${p.hasBoundModels === false ? '（未绑定模型）' : ''}`,
                         }));
                       const hasCurrent = activeOptions.some((o) => o.value === form.modelProfileKey);
                       if (!hasCurrent && form.modelProfileKey) {
@@ -420,17 +420,23 @@ export function VersionOrchestrationTab({
                     <InlineCallout tone="warn">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span>所选对话模型路由已停用，该版本暂不可发布或开启灰度。</span>
-                        <Link to="/model-gateway" className={linkClassName({ tone: 'brand', underline: 'hover' })}>
-                          前往模型网关
+                        <Link
+                          to={`/model-gateway?tab=profiles&profileKey=${encodeURIComponent(form.modelProfileKey)}`}
+                          className={linkClassName({ tone: 'brand', underline: 'hover' })}
+                        >
+                          前往模型网关配置
                         </Link>
                       </div>
                     </InlineCallout>
                   ) : selectedProfile && selectedProfile.status === 'ACTIVE' && selectedProfile.hasBoundModels === false ? (
                     <InlineCallout tone="warn">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span>该对话模型路由尚未绑定可用模型，试跑与线上执行将失败，建议先完成模型绑定。</span>
-                        <Link to="/model-gateway" className={linkClassName({ tone: 'brand', underline: 'hover' })}>
-                          前往模型网关
+                        <span>该策略在模型网关尚未绑定模型，发布或试跑前请先完成绑定</span>
+                        <Link
+                          to={`/model-gateway?tab=profiles&profileKey=${encodeURIComponent(form.modelProfileKey)}`}
+                          className={linkClassName({ tone: 'brand', underline: 'hover' })}
+                        >
+                          前往模型网关配置
                         </Link>
                       </div>
                     </InlineCallout>

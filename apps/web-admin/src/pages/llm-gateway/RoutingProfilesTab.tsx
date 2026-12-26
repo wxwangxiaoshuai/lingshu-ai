@@ -1,21 +1,23 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PricingMeterEntity } from '@lingshu/shared';
 import {
-  MODEL_RESOURCE_POOL_LABELS,
+  MODALITY_KEYS,
+  MODALITY_MODE_LABELS,
   MODEL_TYPE_LABELS,
   MODEL_TYPES,
   SYSTEM_ROUTING_PROFILE_KEYS,
   THINKING_POLICY_LABELS,
   inferModelTypeFromCapabilities,
+  type ModalityKey,
   type ModelTarget,
   type ModelType,
   type ModelWireProtocol,
 } from '@lingshu/shared/model-runtime';
 import { hasPermission } from '@lingshu/shared/permissions';
 import {
-  AlertDialog,
   Button,
   EmptyState,
+  Heading,
   InlineCallout,
   SegmentedControl,
   SelectInput,
@@ -38,6 +40,7 @@ import {
   extractAssetImpactError,
   type AssetImpactGuardState,
 } from './AssetImpactGuardModal';
+import { RoutingProfileDetailModal } from './RoutingProfileDetailModal';
 import { RoutingProfileFormModal } from './RoutingProfileFormModal';
 
 export interface RoutingProfilesTabProps {
@@ -48,10 +51,18 @@ export interface RoutingProfilesTabProps {
   readonly onOpenPlayground: (target: ModelTarget, label: string, modelType?: ModelType) => void;
 }
 
+type ProfileGroupFilter = 'all' | 'chat' | 'specialized';
 type ProfileStatusFilter = 'all' | 'ready' | 'unbound' | 'unpriced' | 'open_circuit';
 type ProfileSortMode = 'domain' | 'unbound_first' | 'ready_first' | 'key_asc';
 
-/** 系统内置策略按业务主链路固定顺序排列，避免编辑保存后列表顺序跳动 */
+const MODALITY_SHORT_LABELS: Record<ModalityKey, string> = {
+  image: '图',
+  audio: '音',
+  video: '视',
+  document: '文',
+};
+
+/** 固定 17 条系统内置策略按业务主链路固定顺序排列，避免编辑保存后列表顺序跳动 */
 const SYSTEM_PROFILE_ORDER: readonly string[] = Object.values(SYSTEM_ROUTING_PROFILE_KEYS);
 
 function isProfileUnbound(p: AdminRoutingProfileDto): boolean {
@@ -62,7 +73,7 @@ function hasProfileOpenCircuit(p: AdminRoutingProfileDto): boolean {
   return Object.values(p.circuitStates).some((s) => s === 'open');
 }
 
-/** 路由策略 Tab（系统内置 + 自定义 + 可读模型链 + 熔断恢复 + 保存并试跑 + 原位配价） */
+/** 路由策略 Tab（固定 17 条内置策略：4 对话 + 13 系统专用，可读模型链 + 熔断恢复 + 保存并试跑 + 原位配价） */
 export function RoutingProfilesTab({
   focusProfileKey,
   focusOnlyOpenCircuit,
@@ -73,7 +84,7 @@ export function RoutingProfilesTab({
   const { user } = useAdminSession();
   const canManageGateway = Boolean(user && hasPermission(user.role, 'admin.model_gateway.manage'));
   const canManagePricing = Boolean(user && hasPermission(user.role, 'admin.pricing.manage'));
-  const [subTab, setSubTab] = useState<'system' | 'custom'>('system');
+  const [groupFilter, setGroupFilter] = useState<ProfileGroupFilter>('all');
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<ProfileStatusFilter>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -84,7 +95,7 @@ export function RoutingProfilesTab({
   const [error, setError] = useState<string | null>(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [editing, setEditing] = useState<AdminRoutingProfileDto | null>(null);
-  const [deleting, setDeleting] = useState<AdminRoutingProfileDto | null>(null);
+  const [viewingProfile, setViewingProfile] = useState<AdminRoutingProfileDto | null>(null);
   const [impactGuard, setImpactGuard] = useState<AssetImpactGuardState | null>(null);
 
   const [pricingModalOpen, setPricingModalOpen] = useState(false);
@@ -131,7 +142,6 @@ export function RoutingProfilesTab({
     handledFocusSeqRef.current = focusSeq;
     const target = profiles.find((p) => p.profileKey === focusProfileKey);
     if (target) {
-      setSubTab(target.profileType === 'system' ? 'system' : 'custom');
       if (canManageGateway) {
         setEditing(target);
         setDetailModalOpen(true);
@@ -157,25 +167,6 @@ export function RoutingProfilesTab({
       onGatewayMutated?.();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '恢复主通道失败');
-    }
-  }
-
-  async function handleConfirmDelete() {
-    if (!deleting) return;
-    try {
-      await adminModelGatewayApi.deleteProfile(deleting.profileKey);
-      toast.success(`已删除自定义策略 ${deleting.displayName}`);
-      setDeleting(null);
-      void loadData();
-      onGatewayMutated?.();
-    } catch (err) {
-      const guard = extractAssetImpactError(err, '无法删除该辅助策略');
-      if (guard) {
-        setDeleting(null);
-        setImpactGuard(guard);
-        return;
-      }
-      toast.error(err instanceof Error ? err.message : '删除策略失败');
     }
   }
 
@@ -249,10 +240,16 @@ export function RoutingProfilesTab({
     [keyword, statusFilter, typeFilter, sortMode, modelNameMap],
   );
 
-  const allSystemProfiles = useMemo(() => profiles.filter((p) => p.profileType === 'system'), [profiles]);
-  const allCustomProfiles = useMemo(() => profiles.filter((p) => p.profileType === 'custom'), [profiles]);
-  const systemProfiles = useMemo(() => applyFilterAndSort(allSystemProfiles), [applyFilterAndSort, allSystemProfiles]);
-  const customProfiles = useMemo(() => applyFilterAndSort(allCustomProfiles), [applyFilterAndSort, allCustomProfiles]);
+  const allChatProfiles = useMemo(() => profiles.filter((p) => p.profileGroup === 'chat'), [profiles]);
+  const allSpecializedProfiles = useMemo(
+    () => profiles.filter((p) => p.profileGroup !== 'chat'),
+    [profiles],
+  );
+  const chatProfiles = useMemo(() => applyFilterAndSort(allChatProfiles), [applyFilterAndSort, allChatProfiles]);
+  const specializedProfiles = useMemo(
+    () => applyFilterAndSort(allSpecializedProfiles),
+    [applyFilterAndSort, allSpecializedProfiles],
+  );
   const hasActiveFilters = Boolean(keyword.trim() || statusFilter !== 'all' || typeFilter !== 'all');
 
   function renderPolicyTrack(label: string, keys: readonly string[], variant: 'fast' | 'pro' | 'fixed') {
@@ -265,52 +262,62 @@ export function RoutingProfilesTab({
     );
   }
 
-  /** 单列策略行：身份 / 轨道链 / 健康态 / 操作（1:1 对齐 gateway.html .policy） */
+  /** 单列策略行（精简展示）：仅展示标题、核心能力与轨道链，完整说明与治理参数收敛至详情弹窗 */
   function renderProfileCard(p: AdminRoutingProfileDto) {
     const hasOpenCircuit = Object.values(p.circuitStates).some((s) => s === 'open');
     const isUnbound =
       p.fixedChainJson.length === 0 && p.fastChainJson.length === 0 && p.proChainJson.length === 0;
-    const modeLabel = p.routingMode === 'auto_tier' ? '智能分级' : '固定主备';
-    const capabilityHint = p.embeddingDimensions
-      ? `固定 ${p.embeddingDimensions} 维`
-      : p.requiredCapabilities.includes('chat')
-        ? `思考：${THINKING_POLICY_LABELS[p.thinkingPolicy ?? 'off']}`
-        : MODEL_TYPE_LABELS[inferModelTypeFromCapabilities(p.requiredCapabilities)];
+    const isChat = p.profileGroup === 'chat';
+
+    const modalityBadges: string[] = [];
+    if (isChat && p.modalityPolicyJson) {
+      for (const mod of MODALITY_KEYS) {
+        const m = p.modalityPolicyJson[mod];
+        if (m && m.mode !== 'OFF') {
+          modalityBadges.push(`${MODALITY_SHORT_LABELS[mod]}·${MODALITY_MODE_LABELS[m.mode]}`);
+        }
+      }
+    }
 
     const driftedModels = p.driftedModels ?? [];
-    const stickyMins = p.stickyTtlSeconds > 0 ? Math.round(p.stickyTtlSeconds / 60) : 0;
-    const canary = p.canaryConfigJson;
 
     return (
       <div key={p.id} className="space-y-2">
         <div className="gw-policy-row">
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <Text as="div" weight="semibold">{p.displayName}</Text>
-              {stickyMins > 0 ? (
-                <Tag tone="turquoise" size="sm">
-                  粘滞 {stickyMins}m
+              {isChat && p.boundAgentCount > 0 ? (
+                <Tag tone="gray" size="sm">
+                  {p.boundAgentCount} 位员工
                 </Tag>
               ) : null}
-              {canary?.enabled ? (
-                <Tag tone="blue" size="sm">
-                  {canary.percent > 0 ? `灰度 ${canary.percent}%` : '白名单灰度'}
-                </Tag>
+              {p.status === 'DISABLED' ? <Tag tone="gray" size="sm">草稿/停用</Tag> : null}
+              {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
+                <Tag tone="orange" size="sm">{p.unpricedModelKeys!.length} 个待配价</Tag>
               ) : null}
             </div>
-            <Text as="div" size="label" tone="muted" mono>
-              {p.profileKey} · {modeLabel}
-            </Text>
-            <Text as="div" size="label" tone="muted">{capabilityHint}</Text>
-            {(p.unpricedModelKeys?.length ?? 0) > 0 ? (
-              <Tag tone="orange">{p.unpricedModelKeys!.length} 个待配价</Tag>
-            ) : null}
-            {p.status === 'DISABLED' ? <Tag tone="gray">草稿/停用</Tag> : null}
-            {p.poolOverride ? (
-              <Tag tone={p.poolOverride === 'kb_ingest' ? 'wathet' : 'gray'}>
-                {MODEL_RESOURCE_POOL_LABELS[p.poolOverride]}
-              </Tag>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isChat ? (
+                <Tag tone="blue" size="sm">
+                  思考·{THINKING_POLICY_LABELS[p.thinkingPolicy ?? 'off']}
+                </Tag>
+              ) : (
+                <Tag tone="gray" size="sm">
+                  {p.embeddingDimensions
+                    ? `固定 ${p.embeddingDimensions} 维`
+                    : MODEL_TYPE_LABELS[inferModelTypeFromCapabilities(p.requiredCapabilities)]}
+                </Tag>
+              )}
+              {modalityBadges.map((b) => (
+                <Tag key={b} tone="wathet" size="sm">
+                  {b}
+                </Tag>
+              ))}
+              <Text as="span" size="label" tone="muted" mono>
+                {p.profileKey}
+              </Text>
+            </div>
           </div>
 
           <div className="gw-policy-tracks">
@@ -320,13 +327,13 @@ export function RoutingProfilesTab({
                 {renderPolicyTrack('旗舰', p.proChainJson, 'pro')}
               </>
             ) : (
-              renderPolicyTrack(isUnbound ? '草稿' : '主模型', p.fixedChainJson, 'fixed')
+              renderPolicyTrack(isUnbound ? '待绑定' : '主模型', p.fixedChainJson, 'fixed')
             )}
           </div>
 
           <div className="space-y-2">
             <StatusBadge tone={hasOpenCircuit ? 'red' : isUnbound ? 'orange' : 'green'}>
-              {hasOpenCircuit ? '存在熔断' : isUnbound ? '未绑定模型' : '通道健康'}
+              {hasOpenCircuit ? '存在熔断' : isUnbound ? '待绑定' : '已就绪'}
             </StatusBadge>
             {hasOpenCircuit && canManageGateway ? (
               <Button
@@ -340,43 +347,43 @@ export function RoutingProfilesTab({
             ) : null}
           </div>
 
-          {canManageGateway ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button
-                type="button"
-                variant="text"
-                size="sm"
-                disabled={isUnbound}
-                onClick={() =>
-                  onOpenPlayground(
-                    { mode: 'profile', profileKey: p.profileKey },
-                    p.displayName,
-                    inferModelTypeFromCapabilities(p.requiredCapabilities),
-                  )
-                }
-              >
-                测试策略
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setEditing(p);
-                  setDetailModalOpen(true);
-                }}
-              >
-                配置策略
-              </Button>
-              {p.profileType === 'custom' ? (
-                <Button type="button" variant="danger-outline" size="sm" onClick={() => setDeleting(p)}>
-                  删除
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <Text size="label" tone="muted">只读</Text>
-          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              onClick={() => setViewingProfile(p)}
+            >
+              详情
+            </Button>
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              disabled={isUnbound}
+              onClick={() =>
+                onOpenPlayground(
+                  { mode: 'profile', profileKey: p.profileKey },
+                  p.displayName,
+                  inferModelTypeFromCapabilities(p.requiredCapabilities),
+                )
+              }
+            >
+              试跑
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={!canManageGateway}
+              onClick={() => {
+                setEditing(p);
+                setDetailModalOpen(true);
+              }}
+            >
+              配置
+            </Button>
+          </div>
         </div>
         {driftedModels.length > 0 ? (
           <InlineCallout tone="warn">
@@ -410,19 +417,20 @@ export function RoutingProfilesTab({
     <div className="gw-stage">
       <div className="gw-tools">
         <SegmentedControl
-          aria-label="路由策略分类切换"
-          value={subTab}
-          onValueChange={(v) => setSubTab(v as 'system' | 'custom')}
+          aria-label="路由策略分组筛选"
+          value={groupFilter}
+          onValueChange={(v) => setGroupFilter(v as ProfileGroupFilter)}
           options={[
-            { value: 'system', label: '系统内置策略' },
-            { value: 'custom', label: '自定义策略' },
+            { value: 'all', label: `全部（${profiles.length}）` },
+            { value: 'chat', label: `数字员工对话（${allChatProfiles.length}）` },
+            { value: 'specialized', label: `系统专用功能（${allSpecializedProfiles.length}）` },
           ]}
         />
         {statusFilter === 'open_circuit' ? (
           <Button type="button" variant="text" size="sm" onClick={() => setStatusFilter('all')}>
             清除筛选 ×
           </Button>
-        ) : subTab === 'system' ? (
+        ) : (
           <Button
             type="button"
             variant="text"
@@ -431,22 +439,7 @@ export function RoutingProfilesTab({
           >
             仅看熔断策略
           </Button>
-        ) : null}
-        <div className="gw-tools-grow">
-          {canManageGateway ? (
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setEditing(null);
-                setDetailModalOpen(true);
-              }}
-            >
-              ＋ 新建自定义策略
-            </Button>
-          ) : null}
-        </div>
+        )}
       </div>
 
       <div className="gw-tools">
@@ -519,36 +512,70 @@ export function RoutingProfilesTab({
 
       {error ? <InlineCallout tone="error">{error}</InlineCallout> : null}
 
-      {subTab === 'system' ? (
-        !loading && systemProfiles.length === 0 ? (
-          <EmptyState
-            title={hasActiveFilters ? '没有符合当前筛选条件的系统策略' : '尚未初始化系统内置策略'}
-            description={
-              hasActiveFilters
-                ? '请尝试调整关键词或重置筛选条件。'
-                : '请执行种子初始化脚本后刷新页面。'
-            }
-          />
-        ) : (
-          <div className="gw-policy-list">{systemProfiles.map(renderProfileCard)}</div>
-        )
-      ) : !loading && customProfiles.length === 0 ? (
+      {!loading &&
+      ((groupFilter === 'all' && chatProfiles.length === 0 && specializedProfiles.length === 0) ||
+        (groupFilter === 'chat' && chatProfiles.length === 0) ||
+        (groupFilter === 'specialized' && specializedProfiles.length === 0)) ? (
         <EmptyState
-          title={hasActiveFilters ? '没有符合当前筛选条件的自定义策略' : '暂无自定义路由策略'}
+          title={hasActiveFilters ? '没有符合当前筛选条件的内置策略' : '尚未初始化系统内置策略'}
           description={
             hasActiveFilters
               ? '请尝试调整关键词或重置筛选条件。'
-              : '点击右上角「新建自定义策略」，可按业务场景编排固定主备或 2 档智能分级。'
+              : '请执行种子初始化脚本后刷新页面。'
           }
         />
       ) : (
-        <div className="gw-policy-list">{customProfiles.map(renderProfileCard)}</div>
+        <div className="space-y-6">
+          {(groupFilter === 'all' || groupFilter === 'chat') && chatProfiles.length > 0 ? (
+            <section className="space-y-3" aria-label="数字员工对话策略">
+              <div className="flex items-baseline justify-between gap-2">
+                <Heading level={3} size="section">
+                  数字员工对话策略（{chatProfiles.length}）
+                </Heading>
+                <Text size="label" tone="muted">
+                  固定 4 档对话路由，供数字员工与后台对话任务按需绑定
+                </Text>
+              </div>
+              <div className="gw-policy-list">{chatProfiles.map(renderProfileCard)}</div>
+            </section>
+          ) : null}
+
+          {(groupFilter === 'all' || groupFilter === 'specialized') && specializedProfiles.length > 0 ? (
+            <section className="space-y-3" aria-label="系统专用功能策略">
+              <div className="flex items-baseline justify-between gap-2">
+                <Heading level={3} size="section">
+                  系统专用功能策略（{specializedProfiles.length}）
+                </Heading>
+                <Text size="label" tone="muted">
+                  固定 13 条功能策略，支撑合规、知识库、审核、媒资语音与轻量裁决
+                </Text>
+              </div>
+              <div className="gw-policy-list">{specializedProfiles.map(renderProfileCard)}</div>
+            </section>
+          ) : null}
+        </div>
       )}
+
+      <RoutingProfileDetailModal
+        open={Boolean(viewingProfile)}
+        onOpenChange={(open) => {
+          if (!open) setViewingProfile(null);
+        }}
+        profile={viewingProfile}
+        allProfiles={profiles}
+        models={models}
+        canManageGateway={canManageGateway}
+        onEdit={(target) => {
+          setEditing(target);
+          setDetailModalOpen(true);
+        }}
+      />
 
       <RoutingProfileFormModal
         open={detailModalOpen}
         onOpenChange={setDetailModalOpen}
         editingProfile={editing}
+        onSwitchProfile={(target) => setEditing(target)}
         allProfiles={profiles}
         models={models}
         canManagePricing={canManagePricing}
@@ -589,18 +616,6 @@ export function RoutingProfilesTab({
           void loadData();
           onGatewayMutated?.();
         }}
-      />
-
-      <AlertDialog
-        open={Boolean(deleting)}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
-        }}
-        title="确认删除自定义策略"
-        description={`删除策略「${deleting?.displayName ?? ''}」后，引用该策略标识的调用将返回策略不存在错误。`}
-        confirmLabel="确认删除"
-        tone="danger"
-        onConfirm={() => void handleConfirmDelete()}
       />
     </div>
   );

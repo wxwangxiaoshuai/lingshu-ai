@@ -21,6 +21,7 @@ import {
   AGENT_ROLE_CATEGORY_LABELS,
   AgentWorkspaceEntrySchema,
   AppError,
+  BuiltinChatProfileKeySchema,
   buildDefaultDelegationPrompt,
   createLogger,
   DEFAULT_AGENT_CONNECTOR_POLICY,
@@ -77,11 +78,16 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
     await deps.redis.incr(RedisKeys.agentPresetVersionCache(agentCode)).catch(() => {});
   }
 
-  /** 校验模型路由策略是否为 CHAT 类；发布/灰度前还需确认处于 ACTIVE 状态 */
+  /** 校验模型路由策略是否属于固定 4 档内置对话策略；发布/灰度前还需确认处于 ACTIVE 状态 */
   async function assertChatRoutingReady(
     modelProfileKey: string,
     requireActive: boolean,
   ): Promise<void> {
+    if (!BuiltinChatProfileKeySchema.safeParse(modelProfileKey).success) {
+      throw AppError.validation({
+        modelProfileKey: ['数字员工仅允许绑定 4 档系统内置对话策略（chat.standard / chat.deep / chat.fast / chat.multimodal）'],
+      });
+    }
     if (!deps.modelRoutingQueryPort) return;
     const profile = await deps.modelRoutingQueryPort.findProfileByKey(modelProfileKey);
     if (!profile || profile.taskType !== 'CHAT') {
@@ -269,7 +275,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly workspaceEntry?: AgentWorkspaceEntry | null;
       },
     ): Promise<{ readonly preset: AgentPresetRow; readonly version: AgentPresetVersionRow }> {
-      const targetProfileKey = input.modelProfileKey ?? 'chat.default';
+      const targetProfileKey = input.modelProfileKey ?? 'chat.standard';
       await assertChatRoutingReady(targetProfileKey, false);
       const interactionConfig = normalizeAndValidatePresetInteractionConfig(
         { agentCode: input.agentCode, isProtected: false },
@@ -463,7 +469,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
         readonly cloneFromVersion?: number;
       },
     ): Promise<AgentPresetVersionRow> {
-      const targetProfileKey = input.modelProfileKey ?? 'chat.default';
+      const targetProfileKey = input.modelProfileKey ?? 'chat.standard';
       await assertChatRoutingReady(targetProfileKey, false);
       const clampedPolicy = resolveHarnessRunPolicy(input.harnessPolicy);
       const created = await withPlatformAdminTransaction(deps.db, async (tx) => {

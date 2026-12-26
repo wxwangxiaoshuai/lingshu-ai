@@ -1527,7 +1527,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       async describeImage(ctx, input) {
         const dataUrl = `data:${input.mimeType};base64,${input.imageBuffer.toString('base64')}`;
         const res = await modelRuntime.client.chat.invoke(ctx, {
-          target: { mode: 'profile', profileKey: 'chat.general' },
+          target: { mode: 'profile', profileKey: 'chat.multimodal' },
           idempotencyKey: `${input.billingContext.parentBizKey}:vl:${input.imageBuffer.length}`,
           messages: [
             {
@@ -1544,7 +1544,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           text: res.text.trim() || '[客户图片]',
           usage: {
             invocationId: res.meta.invocationId ?? 'wecom_vl',
-            modelKey: res.meta.modelKey ?? 'chat.general',
+            modelKey: res.meta.modelKey ?? 'chat.multimodal',
             capabilityFamily: 'LLM',
             points: res.meta.chargedPoints ?? 1,
             costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -1553,7 +1553,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       },
       async generateKfReply(ctx, input) {
         const res = await modelRuntime.client.chat.invoke(ctx, {
-          target: { mode: 'profile', profileKey: 'chat.default' },
+          target: { mode: 'profile', profileKey: 'chat.fast' },
           idempotencyKey: `${input.billingContext.parentBizKey}:llm`,
           messages: [
             { role: 'system', content: input.systemPrompt },
@@ -1567,7 +1567,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           needsHandoff: false,
           usage: {
             invocationId: res.meta.invocationId ?? 'wecom_llm',
-            modelKey: res.meta.modelKey ?? 'chat.default',
+            modelKey: res.meta.modelKey ?? 'chat.fast',
             capabilityFamily: 'LLM',
             points: res.meta.chargedPoints ?? 1,
             costCnyMicros: res.meta.costCnyMicros ?? 0,
@@ -1579,7 +1579,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           .map((t) => `${t.tagId}（${t.groupName}/${t.tagName}）`)
           .join('、');
         const res = await modelRuntime.client.chat.invoke(ctx, {
-          target: { mode: 'profile', profileKey: 'chat.default' },
+          target: { mode: 'profile', profileKey: 'chat.fast' },
           idempotencyKey: `${input.billingContext.parentBizKey}:enrich`,
           messages: [
             {
@@ -1622,7 +1622,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           matchedTagIds,
           usage: {
             invocationId: res.meta.invocationId ?? 'wecom_enrich',
-            modelKey: res.meta.modelKey ?? 'chat.default',
+            modelKey: res.meta.modelKey ?? 'chat.fast',
             capabilityFamily: 'LLM',
             points: res.meta.chargedPoints ?? 1,
             costCnyMicros: res.meta.costCnyMicros ?? 0,

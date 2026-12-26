@@ -252,7 +252,7 @@ export const agentPresetRepository = {
         version: input.version,
         status: input.status ?? 'DRAFT',
         systemPrompt: input.systemPrompt,
-        modelProfileKey: input.modelProfileKey ?? 'chat.default',
+        modelProfileKey: input.modelProfileKey ?? 'chat.standard',
         allowedTools: [...input.allowedTools],
         featuredSkillCodes:
           input.featuredSkillCodes === undefined
@@ -689,5 +689,34 @@ export const agentPresetRepository = {
       .where(sql`(${agentPresetVersions.kbPolicy}->'recommendedPlatformKbIds') @> ${idArr}::jsonb`)
       .returning({ id: agentPresetVersions.id });
     return updated.length;
+  },
+
+  /** 单条分组聚合统计每个活跃数字员工当前生效版（已发布版优先，否则最新草稿）绑定的模型路由策略数 */
+  async countActivePresetsByModelProfileKeyPlatform(
+    tx: PlatformTx,
+  ): Promise<Record<string, number>> {
+    const rows = await tx.execute<{ model_profile_key: string; cnt: string }>(sql`
+      WITH effective_versions AS (
+        SELECT DISTINCT ON (p.id)
+          p.id AS preset_id,
+          v.model_profile_key
+        FROM agent_presets p
+        INNER JOIN agent_preset_versions v ON v.preset_id = p.id
+        WHERE p.deleted_at IS NULL
+          AND p.status = 'ACTIVE'
+        ORDER BY
+          p.id,
+          CASE WHEN p.published_version IS NOT NULL AND v.version = p.published_version THEN 0 ELSE 1 END,
+          v.version DESC
+      )
+      SELECT model_profile_key, COUNT(*)::text AS cnt
+      FROM effective_versions
+      GROUP BY model_profile_key
+    `);
+    const counts: Record<string, number> = {};
+    for (const r of rows.rows) {
+      counts[r.model_profile_key] = Number(r.cnt);
+    }
+    return counts;
   },
 };

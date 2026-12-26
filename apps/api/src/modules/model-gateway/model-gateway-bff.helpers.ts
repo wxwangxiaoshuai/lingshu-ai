@@ -215,7 +215,6 @@ export async function computeGatewayReadiness(
   const unboundSystemProfileKeys = profiles
     .filter(
       (p) =>
-        p.profileType === 'system' &&
         p.status === 'ACTIVE' &&
         p.fixedChainJson.length === 0 &&
         p.fastChainJson.length === 0 &&

@@ -168,7 +168,7 @@ function evaluateModelsRemovalImpact(
 
 /** BR-09：资产/厂商/辅助策略变更的统一反向依赖影响评估 */
 export function evaluateAssetChangeImpact(input: {
-  readonly kind: 'edit_model' | 'disable_or_delete_models' | 'disable_or_delete_profile';
+  readonly kind: 'edit_model' | 'disable_or_delete_models' | 'disable_or_empty_profile';
   /** edit_model 时传入拟变更后的资产快照；disable_or_delete_models 时传入受影响的 modelKeys */
   readonly updatedModel?: PolicyContractAssetRef;
   readonly removedModelKeys?: readonly string[];
@@ -179,7 +179,7 @@ export function evaluateAssetChangeImpact(input: {
   readonly verdict: AssetImpactVerdict;
   readonly impacts: readonly AssetImpactItem[];
 } {
-  if (input.kind === 'disable_or_delete_profile' && input.targetProfileKey) {
+  if (input.kind === 'disable_or_empty_profile' && input.targetProfileKey) {
     return evaluateProfileDisableImpact(input.targetProfileKey, input.allProfilesByKey);
   }
   if (input.kind === 'edit_model' && input.updatedModel) {

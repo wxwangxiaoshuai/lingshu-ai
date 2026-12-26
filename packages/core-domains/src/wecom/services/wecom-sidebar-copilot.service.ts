@@ -666,7 +666,7 @@ export function createWecomSidebarCopilotService(deps: WecomSidebarCopilotServic
           let rawCandidates: ReadonlyArray<{ readonly styleLabel: string; readonly text: string }> = [];
           let usage = {
             invocationId: 'sidebar_fallback',
-            modelKey: 'chat.default',
+            modelKey: 'chat.fast',
             capabilityFamily: 'LLM',
             points: 1,
             costCnyMicros: 0,
@@ -1136,7 +1136,7 @@ export function createWecomSidebarCopilotService(deps: WecomSidebarCopilotServic
               },
               actualPoints: 1,
               costCnyMicros: 0,
-              breakdown: [{ invocationId: 'note_fallback', modelKey: 'chat.default', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 }],
+              breakdown: [{ invocationId: 'note_fallback', modelKey: 'chat.fast', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 }],
             };
           }
           const out = await deps.modelPort.extractSidebarNote(ctx, {
@@ -1355,7 +1355,7 @@ export function createWecomSidebarCopilotService(deps: WecomSidebarCopilotServic
               })
             : {
                 candidates: [{ styleLabel: '公开群回复', text: '感谢群里提问～关于这个细节我们已整理了标准说明，有个性化需求也欢迎随时私信顾问详聊。' }],
-                usage: { invocationId: 'grp_fallback', modelKey: 'chat.default', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 },
+                usage: { invocationId: 'grp_fallback', modelKey: 'chat.fast', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 },
               };
 
           const candidates = [];

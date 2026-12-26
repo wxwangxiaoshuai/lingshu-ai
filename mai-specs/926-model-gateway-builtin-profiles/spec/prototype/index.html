@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>926 原型 · 模型网关内置策略与多模态四态契约</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 926 评审原型专用布局与 V4 明亮科技蓝微调（仅用于静态原型） */
+    :root {
+      --signal: #0085ff;
+      --brand: #0073eb;
+      --brand-action: #0065ce;
+      --brand-subtle: #eaf4ff;
+      --teal-bg: #e6faf7;
+      --teal-fg: #007a68;
+    }
+    body { padding-bottom: 64px; }
+    .shell { display: grid; grid-template-columns: 224px 1fr; min-height: 100vh; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--hairline); padding: 18px 14px; display: flex; flex-direction: column; gap: 4px; }
+    .brand-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px 16px; font-weight: 600; font-size: 15px; }
+    .brand-dot { width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(135deg, #0085ff, #00d6b9); }
+    .nav-item { padding: 8px 10px; border-radius: var(--r-md); color: var(--muted); font-size: 13px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+    .main { padding: 24px 28px 40px; max-width: 1220px; width: 100%; }
+    .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+    .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--hairline); margin-bottom: 16px; }
+    .tab { padding: 10px 2px; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; }
+    .tab.active { color: var(--content); font-weight: 600; border-bottom-color: var(--brand-action); }
+
+    /* 就绪度条 */
+    .healthbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--outline); margin-bottom: 16px; }
+    .healthbar-lead { font-size: 13px; font-weight: 600; color: var(--warning); }
+    .health-link { background: transparent; border: 0; color: var(--brand-action); font: inherit; font-size: 13px; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+    .health-link:hover:not([disabled]) { background: var(--brand-subtle); }
+    .health-link[disabled] { color: var(--disabled); cursor: not-allowed; }
+
+    /* 工具条与分段控件 */
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .seg { display: inline-flex; background: var(--surface-subtle); padding: 3px; border-radius: var(--r-lg); gap: 2px; }
+    .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer; transition: background .15s; }
+    .seg button.active { background: var(--surface); color: var(--content); font-weight: 500; box-shadow: var(--shadow-1); }
+    .seg button[disabled] { color: var(--disabled); cursor: not-allowed; }
+    .seg.sm button { font-size: 12px; padding: 3px 9px; }
+
+    /* 分组画布 */
+    .group-block { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-2xl); padding: 16px 20px; margin-bottom: 16px; }
+    .group-head { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); margin-bottom: 4px; }
+    .policy-row { display: grid; grid-template-columns: minmax(260px, 1.35fr) minmax(280px, 1.5fr) 124px 136px; gap: 16px; align-items: center; padding: 14px 4px; border-bottom: 1px solid var(--hairline); }
+    .policy-row:last-child { border-bottom: 0; }
+    .policy-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; }
+    .policy-meta { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .key-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--subtle); }
+    .track { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 20px; }
+    .track-tag { width: 42px; color: var(--muted); flex-shrink: 0; }
+    .track-tag.pro { color: var(--brand-action); font-weight: 500; }
+    .track-chain { color: var(--content); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cap-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .pill.teal { background: var(--teal-bg); color: var(--teal-fg); }
+    .ops { display: flex; justify-content: flex-end; gap: 6px; }
+
+    /* 居中大弹窗 Modal（遵循全局规范：不使用抽屉） */
+    .modal-wrap { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 24px 16px 76px; background: rgba(15, 23, 42, .34); }
+    .modal { width: 100%; max-width: 820px; max-height: 100%; background: var(--surface); border-radius: var(--r-2xl); box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+    .modal.sm { max-width: 620px; }
+    .modal-head { padding: 16px 22px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .modal-body { padding: 18px 22px; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+    .modal-foot { padding: 14px 22px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+
+    .callout { padding: 10px 14px; border-radius: var(--r-lg); font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .callout.info { background: var(--brand-subtle); color: var(--brand-action); }
+    .callout.warn { background: var(--warning-bg); color: var(--warning); }
+    .sec-title { font-size: 13px; font-weight: 600; color: var(--content); margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; }
+
+    .contract-table th { background: var(--surface); border-bottom: 1px solid var(--hairline); padding: 6px 10px; }
+    .contract-table td { padding: 10px; vertical-align: middle; }
+    .parallel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .well { border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 14px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+    .input:focus, select.input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, .14); }
+    .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 120; background: #1f2329; color: #fff; padding: 9px 16px; border-radius: var(--r-lg); font-size: 13px; box-shadow: var(--shadow-3); }
+
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .policy-row { grid-template-columns: 1fr; gap: 8px; }
+      .parallel { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast" hidden role="status"></div>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="管理端导航">
+      <div class="brand-row"><span class="brand-dot" aria-hidden="true"></span><span>灵枢平台管理端</span></div>
+      <div class="nav-item">系统概览</div>
+      <div class="nav-item">租户与订阅</div>
+      <div class="nav-item active" id="nav-gateway">模型网关</div>
+      <div class="nav-item" id="nav-agents">数字员工</div>
+      <div class="nav-item">定价与计费</div>
+      <div class="nav-item">合规治理</div>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <h1 class="h1">模型网关</h1>
+          <div class="label">统一管理厂商渠道、固定系统内置路由策略与调用观测</div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="模型网关分区">
+        <div class="tab">厂商与模型</div>
+        <div class="tab active" role="tab" aria-selected="true">路由策略</div>
+        <div class="tab">调用观测与灰度</div>
+      </div>
+
+      <!-- 顶部就绪度引导条 -->
+      <div class="healthbar" role="status" id="readiness-bar">
+        <span class="healthbar-lead">配置待完善</span>
+        <button type="button" class="health-link" data-need-write="true" onclick="openModal('bridge-unbound')">
+          2 条策略未绑定（语音转写、深度决策对话）
+        </button>
+        <button type="button" class="health-link" data-need-write="true" onclick="showToast('已定位至待配价模型列表')">
+          1 个模型待配价
+        </button>
+        <span class="label" id="readonly-hint" hidden>只读账号，请联系具备网关管理权限的同事处理</span>
+      </div>
+
+      <!-- 筛选条：已彻底移除自定义策略 Tab 与新建按钮 -->
+      <div class="toolbar">
+        <div class="seg" role="tablist" aria-label="策略分类筛选">
+          <button type="button" class="active" data-group="all" onclick="filterGroup('all', this)">全部（17）</button>
+          <button type="button" data-group="chat" onclick="filterGroup('chat', this)">数字员工对话（4）</button>
+          <button type="button" data-group="system" onclick="filterGroup('system', this)">系统专用功能（13）</button>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input class="input" style="width:240px; height:32px;" type="search" placeholder="搜索策略名称、模型或业务场景…" aria-label="搜索路由策略" />
+        </div>
+      </div>
+
+      <!-- 分组 1：数字员工对话策略（4） -->
+      <section class="group-block" id="group-chat" aria-labelledby="title-chat">
+        <div class="group-head">
+          <div>
+            <h2 class="h2" id="title-chat">数字员工对话策略（4）</h2>
+            <div class="label">数字员工档案与版本仅允许关联以下 4 档内置对话策略</div>
+          </div>
+          <span class="label mono">已就绪 3 / 4</span>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title">
+              <span>标准经营对话</span>
+              <span class="pill info">默认档</span>
+              <span class="pill teal">粘滞 15m</span>
+            </div>
+            <div class="policy-meta">
+              <span>已关联 <strong class="mono">6</strong> 位数字员工 · 含 GEO 长文改写</span>
+              <span class="key-code">chat.standard</span>
+            </div>
+            <div class="cap-pills">
+              <span class="pill info">双档智能分级</span>
+              <span class="pill teal">图·仅强链原生</span>
+              <span class="pill mute">音·桥接</span>
+              <span class="pill mute">思考·用户可控</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">极速档</span><span class="track-chain">DeepSeek-V3.1 → Qwen3-Flash</span></div>
+            <div class="track"><span class="track-tag pro">旗舰档</span><span class="track-chain">Qwen3-VL-Max → Gemini-2.5-Pro</span></div>
+          </div>
+          <div><span class="pill ok">已就绪</span></div>
+          <div class="ops">
+            <button type="button" class="btn primary" data-need-write="true" onclick="openModal('standard')">配置</button>
+            <button type="button" class="btn" onclick="showToast('打开「标准经营对话」试跑窗口')">试跑</button>
+          </div>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title"><span>多模态对话</span></div>
+            <div class="policy-meta">
+              <span>已关联 <strong class="mono">1</strong> 位数字员工 · 含知识库与企微图片理解</span>
+              <span class="key-code">chat.multimodal</span>
+            </div>
+            <div class="cap-pills">
+              <span class="pill info">双档智能分级</span>
+              <span class="pill teal">图·仅强链原生</span>
+              <span class="pill teal">视·仅强链原生</span>
+              <span class="pill mute">思考·用户可控</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">极速档</span><span class="track-chain">Qwen3-Flash</span></div>
+            <div class="track"><span class="track-tag pro">旗舰档</span><span class="track-chain">Qwen3-VL-Max → Doubao-Seed-VL</span></div>
+          </div>
+          <div><span class="pill ok">已就绪</span></div>
+      <div class="ops">
+            <button type="button" class="btn primary" data-need-write="true" onclick="openModal('multimodal')">配置</button>
+            <button type="button" class="btn" onclick="showToast('打开「多模态对话」试跑窗口')">试跑</button>
+          </div>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title"><span>极速轻量对话</span></div>
+            <div class="policy-meta">
+              <span>已关联 <strong class="mono">2</strong> 位数字员工 · 含企微客服/养熟/线索抽取</span>
+              <span class="key-code">chat.fast</span>
+            </div>
+            <div class="cap-pills">
+              <span class="pill mute">固定主备</span>
+              <span class="pill mute">思考·关闭</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">固定链</span><span class="track-chain">Qwen3-Flash → DeepSeek-V3.1</span></div>
+          </div>
+          <div><span class="pill ok">已就绪</span></div>
+          <div class="ops">
+            <button type="button" class="btn primary" data-need-write="true" onclick="openModal('standard')">配置</button>
+            <button type="button" class="btn" onclick="showToast('打开「极速轻量对话」试跑窗口')">试跑</button>
+          </div>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title"><span>深度决策对话</span></div>
+            <div class="policy-meta">
+              <span>已关联 <strong class="mono">2</strong> 位数字员工（法务合规、多店经营参谋）</span>
+              <span class="key-code">chat.deep</span>
+            </div>
+            <div class="cap-pills">
+              <span class="pill mute">固定主备</span>
+              <span class="pill info">思考·强制开启</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">固定链</span><span class="muted">未配置模型</span></div>
+          </div>
+          <div><span class="pill warn">待绑定</span></div>
+          <div class="ops">
+            <button type="button" class="btn primary" data-need-write="true" onclick="openModal('standard')">配置</button>
+            <button type="button" class="btn" disabled>试跑</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 分组 2：系统专用功能策略（13，示例展示代表条目） -->
+      <section class="group-block" id="group-system" aria-labelledby="title-system">
+        <div class="group-head">
+          <div>
+            <h2 class="h2" id="title-system">系统专用功能策略（13）</h2>
+            <div class="label">由合规、知识库、安全审核、媒资语音与平台裁决自动调用，不可删除</div>
+          </div>
+          <span class="label mono">已就绪 12 / 13</span>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title"><span>文档解析与识别</span></div>
+            <div class="policy-meta">
+              <span>商家上传 PDF/图片资料解析 · 被「标准经营对话」文档桥接引用</span>
+              <span class="key-code">doc.ocr</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">固定链</span><span class="track-chain">GLM-OCR-Layout → Aliyun-DocParse</span></div>
+          </div>
+          <div><span class="pill ok">已就绪</span></div>
+          <div class="ops">
+            <button type="button" class="btn" data-need-write="true" onclick="showToast('打开「文档解析与识别」配置弹窗')">配置</button>
+            <button type="button" class="btn" onclick="showToast('打开「文档解析与识别」试跑窗口')">试跑</button>
+          </div>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title"><span>离线语音转写</span></div>
+            <div class="policy-meta">
+              <span>音频与视频语音转写请求 · 可作为对话音频桥接辅助策略</span>
+              <span class="key-code">speech.asr</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">固定链</span><span class="muted">未配置模型</span></div>
+          </div>
+          <div><span class="pill warn">待绑定</span></div>
+          <div class="ops">
+            <button type="button" class="btn primary" data-need-write="true" onclick="showToast('打开「离线语音转写」配置弹窗')">配置</button>
+            <button type="button" class="btn" disabled>试跑</button>
+          </div>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title"><span>合规文案改写</span></div>
+            <div class="policy-meta">
+              <span>商家文案发布前自动改写 · 系统锁定能力：对话、结构化输出</span>
+              <span class="key-code">compliance.rewrite</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">固定链</span><span class="track-chain">Qwen3-Max → DeepSeek-V3.1</span></div>
+          </div>
+          <div><span class="pill ok">已就绪</span></div>
+          <div class="ops">
+            <button type="button" class="btn" data-need-write="true" onclick="showToast('打开「合规文案改写」配置弹窗')">配置</button>
+            <button type="button" class="btn" onclick="showToast('打开「合规文案改写」试跑窗口')">试跑</button>
+          </div>
+        </div>
+
+        <div class="policy-row">
+          <div>
+            <div class="policy-title"><span>通用轻量裁决</span></div>
+            <div class="policy-meta">
+              <span>意图分流、是非判定与可选双档语义复杂度分流</span>
+              <span class="key-code">jev.default</span>
+            </div>
+          </div>
+          <div>
+            <div class="track"><span class="track-tag">固定链</span><span class="track-chain">Qwen3-JEV-0.6B → Qwen3-Flash</span></div>
+          </div>
+          <div><span class="pill ok">已就绪</span></div>
+          <div class="ops">
+            <button type="button" class="btn" data-need-write="true" onclick="showToast('打开「通用轻量裁决」配置弹窗')">配置</button>
+            <button type="button" class="btn" onclick="showToast('打开「通用轻量裁决」试跑窗口')">试跑</button>
+          </div>
+        </div>
+
+        <div class="label" style="padding:10px 4px 2px;">
+          其余 9 条系统专用策略同态展示：合规语义复核（compliance.semantic_review）、合规改写候选裁决（compliance.candidate_scorer）、知识库向量化（kb.embedding）、检索结果重排（kb.rerank）、内容安全审核（safety.moderation）、图像生成与编辑（media.image_gen）、AI 视频生成（media.video_gen）、语音合成配音（speech.tts）、Agent 轻量辅助任务（agent.utility）。
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 居中大弹窗 1：配置路由策略（四态契约 + 去重 + 真智能分级） -->
+  <div class="modal-wrap" id="modal-profile" hidden role="dialog" aria-modal="true" aria-labelledby="modal-profile-title">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 class="h2" id="modal-profile-title">配置策略：标准经营对话</h2>
+          <div class="label">系统内置对话策略 · <span class="key-code">chat.standard</span> · 系统锁定基础能力：对话、工具调用</div>
+        </div>
+        <button type="button" class="btn ghost" onclick="closeModals()" aria-label="关闭弹窗">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="callout info" id="preview-bar">
+          <span>生效能力预览：标准经营对话 · 图(仅强链原生) / 音(桥接) · 思考(用户可控)</span>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+          <div>
+            <div class="sec-title" style="margin:0;">路由模式</div>
+            <div class="label">双档智能分级支持「仅强链原生」多模态，日常纯文本走极速档省钱</div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="路由模式">
+            <button type="button" id="mode-auto" class="active" onclick="setRoutingMode('auto_tier')">双档智能分级</button>
+            <button type="button" id="mode-fixed" onclick="setRoutingMode('fixed')">固定主备链</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">
+            <span>多模态履行契约与深度思考</span>
+            <span class="label">唯一能力真源，不再手勾能力复选框</span>
+          </div>
+          <table class="contract-table">
+            <thead>
+              <tr>
+                <th style="width:88px;">输入模态</th>
+                <th>履行方式</th>
+                <th style="width:230px;">辅助策略</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>图片</strong></td>
+                <td>
+                  <div class="seg sm" id="seg-image">
+                    <button type="button" onclick="setModality('image','OFF')">关闭</button>
+                    <button type="button" onclick="setModality('image','NATIVE')">全链原生</button>
+                    <button type="button" class="active" data-pro-only="true" onclick="setModality('image','PRO_NATIVE')">仅强链原生</button>
+                    <button type="button" onclick="setModality('image','BRIDGE')">桥接</button>
+                  </div>
+                </td>
+                <td id="aux-image"><span class="label">强链原生直通</span></td>
+              </tr>
+              <tr>
+                <td><strong>音频</strong></td>
+                <td>
+                  <div class="seg sm" id="seg-audio">
+                    <button type="button" onclick="setModality('audio','OFF')">关闭</button>
+                    <button type="button" onclick="setModality('audio','NATIVE')">全链原生</button>
+                    <button type="button" data-pro-only="true" onclick="setModality('audio','PRO_NATIVE')">仅强链原生</button>
+                    <button type="button" class="active" onclick="setModality('audio','BRIDGE')">桥接</button>
+                  </div>
+                </td>
+                <td id="aux-audio">
+                  <div class="callout warn" style="padding:6px 10px; font-size:12px;">
+                    <span>辅助策略「离线语音转写」尚未绑定模型</span>
+                    <button type="button" class="health-link" style="font-size:12px; padding:0;" onclick="showToast('跳转至「离线语音转写」策略配置')">去配置</button>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>视频</strong></td>
+                <td>
+                  <div class="seg sm" id="seg-video">
+                    <button type="button" class="active" onclick="setModality('video','OFF')">关闭</button>
+                    <button type="button" onclick="setModality('video','NATIVE')">全链原生</button>
+                    <button type="button" data-pro-only="true" onclick="setModality('video','PRO_NATIVE')">仅强链原生</button>
+                    <button type="button" disabled title="视频暂不支持桥接">桥接</button>
+                  </div>
+                </td>
+                <td id="aux-video"><span class="label">不支持桥接</span></td>
+              </tr>
+              <tr>
+                <td><strong>文档</strong></td>
+                <td>
+                  <div class="seg sm" id="seg-document">
+                    <button type="button" class="active" onclick="setModality('document','OFF')">关闭</button>
+                    <button type="button" onclick="setModality('document','NATIVE')">全链原生</button>
+                    <button type="button" data-pro-only="true" onclick="setModality('document','PRO_NATIVE')">仅强链原生</button>
+                    <button type="button" onclick="setModality('document','BRIDGE')">桥接</button>
+                  </div>
+                </td>
+                <td id="aux-document"><span class="label">—</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+          <div>
+            <div class="sec-title" style="margin:0;">深度思考契约</div>
+            <div class="label" id="thinking-hint">双档分级：快链承担关闭态，强链承担开启态；开启后商家工作台可自主切换</div>
+          </div>
+          <div class="seg sm">
+            <button type="button" onclick="showToast('切换深度思考：关闭')">关闭</button>
+            <button type="button" class="active" onclick="showToast('切换深度思考：用户可控')">用户可控</button>
+            <button type="button" onclick="showToast('切换深度思考：强制开启')">强制开启</button>
+          </div>
+        </div>
+
+        <!-- 模型链编排 -->
+        <div>
+          <div class="sec-title"><span>模型链编排</span></div>
+          <div class="parallel" id="chain-auto">
+            <div class="well">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>极速省钱档（快链）</strong>
+                <span class="pill mute">纯文本可选</span>
+              </div>
+              <div class="field">
+                <label class="label" for="fast-1">主模型</label>
+                <select id="fast-1" class="input">
+                  <option>DeepSeek-V3.1（对话 / 工具 / 可开关思考）</option>
+                  <option>Qwen3-Flash（对话 / 工具 / 可开关思考）</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="fast-2">备选模型</label>
+                <select id="fast-2" class="input">
+                  <option>Qwen3-Flash（对话 / 工具 / 可开关思考）</option>
+                  <option>不配置</option>
+                </select>
+              </div>
+            </div>
+            <div class="well">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>旗舰强推理档（强链）</strong>
+                <span class="pill teal">需视觉能力</span>
+              </div>
+              <div class="field">
+                <label class="label" for="pro-1">主模型</label>
+                <select id="pro-1" class="input">
+                  <option>Qwen3-VL-Max（对话 / 工具 / 视觉 / 可开关思考）</option>
+                  <option>Gemini-2.5-Pro（对话 / 工具 / 视觉 / 可开关思考）</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="pro-2">备选模型</label>
+                <select id="pro-2" class="input">
+                  <option>Gemini-2.5-Pro（对话 / 工具 / 视觉 / 可开关思考）</option>
+                  <option>不配置</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="well" id="chain-fixed" hidden>
+            <strong>固定主备链（需全链具备视觉能力）</strong>
+            <div class="field">
+              <label class="label" for="fixed-1">主模型</label>
+              <select id="fixed-1" class="input">
+                <option>Qwen3-VL-Max（对话 / 工具 / 视觉 / 可开关思考）</option>
+                <option>Gemini-2.5-Pro（对话 / 工具 / 视觉 / 可开关思考）</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 修正后的真智能分级规则区（无工具数阈值） -->
+        <div class="well" id="auto-rules-box">
+          <div class="sec-title" style="margin:0;">智能分级规则（方案 A · 硬能力优先）</div>
+          <div class="parallel">
+            <div class="field">
+              <label class="label" for="char-threshold">用户正文长度升档阈值（字）</label>
+              <input id="char-threshold" class="input mono" type="number" value="1500" />
+              <span class="label">仅统计本轮用户消息正文，不含系统提示词与工具定义</span>
+            </div>
+            <div class="field" style="justify-content:center;">
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                <input type="checkbox" checked />
+                <span>启用轻量语义复杂度分流（复用通用轻量裁决）</span>
+              </label>
+              <span class="label">通用轻量裁决已就绪 · 800ms 超时自动降级极速档</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="label">保存后 5 秒内同步全局能力自省缓存</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn" onclick="closeModals()">取消</button>
+          <button type="button" class="btn primary" onclick="closeModals(); showToast('已保存「标准经营对话」策略配置')">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中大弹窗 2：数字员工选档联动（仅 4 档内置对话策略） -->
+  <div class="modal-wrap" id="modal-agent" hidden role="dialog" aria-modal="true" aria-labelledby="modal-agent-title">
+    <div class="modal sm">
+      <div class="modal-head">
+        <div>
+          <h2 class="h2" id="modal-agent-title">编辑数字员工：法务合规顾问</h2>
+          <div class="label">对话模型路由仅支持选择 4 档系统内置对话策略</div>
+        </div>
+        <button type="button" class="btn ghost" onclick="closeModals()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label class="label" for="agent-profile-select">对话模型路由 *</label>
+          <select id="agent-profile-select" class="input" onchange="onAgentProfileChange(this.value)">
+            <option value="chat.deep" selected>深度决策对话 · 固定主备 · 强制深度思考（待绑定模型）</option>
+            <option value="chat.standard">标准经营对话 · 双档智能分级 · 图(仅强链原生) / 音(桥接) · 已就绪</option>
+            <option value="chat.fast">极速轻量对话 · 固定主备 · 关闭思考 · 已就绪</option>
+            <option value="chat.multimodal">多模态对话 · 双档智能分级 · 图/视(仅强链原生) · 已就绪</option>
+          </select>
+        </div>
+        <div class="callout warn" id="agent-unbound-warn">
+          <span>该策略在模型网关尚未绑定模型，发布或试跑前请先完成绑定</span>
+          <button type="button" class="health-link" onclick="closeModals(); openModal('standard')">前往模型网关配置</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="label">仅允许关联 4 档内置对话策略</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn" onclick="closeModals()">取消</button>
+          <button type="button" class="btn primary" onclick="closeModals(); showToast('已更新数字员工模型路由')">保存档案</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部状态切换栏（与业务 UI 视觉隔离） -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换">
+    <strong>926 静态原型</strong>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" onclick="switchDemo('list', this)">列表：4+13 分组</button>
+    <button type="button" aria-pressed="false" onclick="switchDemo('modal-standard', this)">弹窗：标准对话四态</button>
+    <button type="button" aria-pressed="false" onclick="switchDemo('modal-multimodal', this)">弹窗：多模态图片锁定</button>
+    <button type="button" aria-pressed="false" onclick="switchDemo('modal-fixed-downgrade', this)">交互：切固定链自动降级</button>
+    <button type="button" aria-pressed="false" onclick="switchDemo('modal-agent', this)">员工选档：4 档联动</button>
+    <button type="button" aria-pressed="false" onclick="switchDemo('readonly', this)">只读权限态</button>
+    <span class="sep">|</span>
+    <span style="color:#bbbfc4;">静态演示，未接真实接口</span>
+  </div>
+
+  <script>
+    const state = {
+      profileKind: 'standard',
+      routingMode: 'auto_tier',
+      modalities: { image: 'PRO_NATIVE', audio: 'BRIDGE', video: 'OFF', document: 'OFF' },
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+
+    function filterGroup(group, btn) {
+      btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('group-chat').hidden = group === 'system';
+      document.getElementById('group-system').hidden = group === 'chat';
+    }
+
+    function closeModals() {
+      document.getElementById('modal-profile').hidden = true;
+      document.getElementById('modal-agent').hidden = true;
+    }
+
+    function openModal(kind) {
+      closeModals();
+      if (kind === 'agent') {
+        document.getElementById('modal-agent').hidden = false;
+        return;
+      }
+      state.profileKind = kind === 'multimodal' ? 'multimodal' : 'standard';
+      document.getElementById('modal-profile-title').textContent =
+        state.profileKind === 'multimodal' ? '配置策略：多模态对话' : '配置策略：标准经营对话';
+      document.getElementById('modal-profile').hidden = false;
+      renderModalState();
+    }
+
+    function setRoutingMode(mode) {
+      const prev = state.routingMode;
+      state.routingMode = mode;
+      let downgraded = false;
+      if (mode === 'fixed' && prev !== 'fixed') {
+        for (const k of Object.keys(state.modalities)) {
+          if (state.modalities[k] === 'PRO_NATIVE') {
+            state.modalities[k] = 'NATIVE';
+            downgraded = true;
+          }
+        }
+      }
+      renderModalState();
+      if (downgraded) {
+        showToast('已将「仅强链原生」模态自动切换为「全链原生」');
+      }
+    }
+
+    function setModality(mod, mode) {
+      if (mode === 'PRO_NATIVE' && state.routingMode === 'fixed') return;
+      if (state.profileKind === 'multimodal' && mod === 'image' && (mode === 'OFF' || mode === 'BRIDGE')) return;
+      state.modalities[mod] = mode;
+      renderModalState();
+    }
+
+    function renderModalState() {
+      const isFixed = state.routingMode === 'fixed';
+      document.getElementById('mode-auto').classList.toggle('active', !isFixed);
+      document.getElementById('mode-fixed').classList.toggle('active', isFixed);
+      document.getElementById('chain-auto').hidden = isFixed;
+      document.getElementById('chain-fixed').hidden = !isFixed;
+      document.getElementById('auto-rules-box').hidden = isFixed;
+
+      const labels = { OFF: '关闭', NATIVE: '全链原生', PRO_NATIVE: '仅强链原生', BRIDGE: '桥接' };
+      const modNames = { image: '图', audio: '音', video: '视', document: '文' };
+      const bits = [];
+
+      for (const mod of ['image', 'audio', 'video', 'document']) {
+        const seg = document.getElementById('seg-' + mod);
+        const cur = state.modalities[mod];
+        const lockImageNative = state.profileKind === 'multimodal' && mod === 'image';
+        if (cur !== 'OFF') bits.push(`${modNames[mod]}(${labels[cur]})`);
+        seg.querySelectorAll('button').forEach((b) => {
+          const isProBtn = b.hasAttribute('data-pro-only');
+          const txt = b.textContent;
+          if (isProBtn) {
+            b.disabled = isFixed;
+          } else if (lockImageNative && (txt === '关闭' || txt === '桥接')) {
+            b.disabled = true;
+          } else if (mod === 'video' && txt === '桥接') {
+            b.disabled = true;
+          } else {
+            b.disabled = false;
+          }
+          b.classList.toggle('active', txt === labels[cur]);
+        });
+        const aux = document.getElementById('aux-' + mod);
+        if (lockImageNative) {
+          aux.innerHTML = '<span class="label">多模态对话承接图片理解，须保持原生</span>';
+        } else if (mod === 'video') {
+          aux.innerHTML = cur === 'OFF' ? '<span class="label">不支持桥接</span>' : '<span class="label">模型原生直通</span>';
+        } else if (cur === 'BRIDGE') {
+          aux.innerHTML = mod === 'audio'
+            ? '<div class="callout warn" style="padding:6px 10px; font-size:12px;"><span>辅助策略「离线语音转写」尚未绑定模型</span><button type="button" class="health-link" style="font-size:12px; padding:0;" onclick="showToast(\'跳转至「离线语音转写」策略配置\')">去配置</button></div>'
+            : '<span class="label">文档解析与识别（doc.ocr · 已就绪）</span>';
+        } else if (cur === 'PRO_NATIVE') {
+          aux.innerHTML = '<span class="label">强链原生直通</span>';
+        } else if (cur === 'NATIVE') {
+          aux.innerHTML = '<span class="label">全链原生直通</span>';
+        } else {
+          aux.innerHTML = '<span class="label">—</span>';
+        }
+      }
+      document.getElementById('preview-bar').innerHTML =
+        `<span>生效能力预览：标准经营对话${bits.length ? ' · ' + bits.join(' / ') : ''} · 思考(用户可控)</span>`;
+    }
+
+    function onAgentProfileChange(val) {
+      document.getElementById('agent-unbound-warn').hidden = val !== 'chat.deep';
+    }
+
+    function setReadonly(isRo) {
+      document.querySelectorAll('[data-need-write="true"]').forEach((el) => { el.disabled = isRo; });
+      document.getElementById('readonly-hint').hidden = !isRo;
+    }
+
+    function switchDemo(mode, btn) {
+      btn.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      btn.setAttribute('aria-pressed', 'true');
+      setReadonly(false);
+      closeModals();
+      if (mode === 'readonly') {
+        setReadonly(true);
+      } else if (mode === 'modal-standard') {
+        state.routingMode = 'auto_tier';
+        state.modalities = { image: 'PRO_NATIVE', audio: 'BRIDGE', video: 'OFF', document: 'OFF' };
+        openModal('standard');
+      } else if (mode === 'modal-multimodal') {
+        state.routingMode = 'auto_tier';
+        state.modalities = { image: 'PRO_NATIVE', audio: 'OFF', video: 'PRO_NATIVE', document: 'OFF' };
+        openModal('multimodal');
+      } else if (mode === 'modal-fixed-downgrade') {
+        state.routingMode = 'auto_tier';
+        state.modalities = { image: 'PRO_NATIVE', audio: 'BRIDGE', video: 'OFF', document: 'OFF' };
+        openModal('standard');
+        setTimeout(() => setRoutingMode('fixed'), 180);
+      } else if (mode === 'modal-agent') {
+        openModal('agent');
+      }
+    }
+  </script>
+</body>
+</html>

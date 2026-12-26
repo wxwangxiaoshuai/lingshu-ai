@@ -60,6 +60,20 @@ describe('963 思考参数精确透传（AC-02）', () => {
     expect(
       buildVercelThinkingProviderOptions({ protocol: 'openai_chat', thinkingMode: 'none', effectiveThinking: 'on' }),
     ).toBeUndefined();
+
+    // 926 BR-05：always_on 模型在 effectiveThinking='off'（如 PRO_NATIVE 升档 + 用户关思考）时严禁下发关闭思考参数
+    expect(
+      buildVercelThinkingProviderOptions({ protocol: 'anthropic_messages', thinkingMode: 'always_on', effectiveThinking: 'off' }),
+    ).toBeUndefined();
+    expect(
+      buildVercelThinkingProviderOptions({ protocol: 'google_gemini', thinkingMode: 'always_on', effectiveThinking: 'off' }),
+    ).toBeUndefined();
+    expect(
+      buildVercelThinkingProviderOptions({ protocol: 'openai_responses', thinkingMode: 'always_on', effectiveThinking: 'off' }),
+    ).toBeUndefined();
+    expect(
+      buildOpenAiCompatThinkingBodyFields({ preset: 'aliyun_bailian', thinkingMode: 'always_on', effectiveThinking: 'off' }),
+    ).toEqual({});
   });
 
   it('音频/视频/文件内容块序列化', () => {

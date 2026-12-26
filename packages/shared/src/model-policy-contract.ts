@@ -1,7 +1,10 @@
 import {
+  BUILTIN_PROFILE_CONSTRAINTS,
   DEFAULT_MODALITY_POLICY_JSON,
+  MODALITY_KEYS,
   MODEL_CAPABILITY_LABELS,
   THINKING_MODE_LABELS,
+  type BuiltinRoutingProfileKey,
   type CanaryConfig,
   type ModalityFulfillmentMode,
   type ModalityKey,
@@ -49,9 +52,7 @@ export interface PolicyContractAssetRef {
 export interface PolicyContractProfileRef {
   readonly profileKey: string;
   readonly displayName: string;
-  readonly profileType: 'system' | 'custom';
   readonly requiredCapabilities: readonly ModelCapability[];
-  readonly proRequiredCapabilities: readonly ModelCapability[];
   readonly modalityPolicyJson: ModalityPolicyJson | null;
   readonly thinkingPolicy: ThinkingPolicy;
   readonly routingMode: RoutingMode;
@@ -70,7 +71,9 @@ export interface ContractViolation {
     | 'MISSING_CAPABILITY'
     | 'THINKING_POLICY_MISMATCH'
     | 'BRIDGE_TARGET_INVALID'
-    | 'VIDEO_BRIDGE_FORBIDDEN';
+    | 'VIDEO_BRIDGE_FORBIDDEN'
+    | 'PRO_NATIVE_REQUIRES_AUTO_TIER'
+    | 'BUILTIN_PROFILE_CONSTRAINT_VIOLATION';
   readonly chain?: 'fixed' | 'fast' | 'pro' | 'canary_fixed' | 'canary_fast' | 'canary_pro';
   readonly modelKey?: string;
   readonly modality?: ModalityKey;
@@ -91,23 +94,27 @@ export interface EffectiveProfileCapabilities {
   readonly isUnboundColdStart: boolean;
 }
 
-/** 计算策略对模型链生效的必填能力集合（基础必填 ∪ NATIVE 模态自动并入能力） */
+/** 计算策略对模型链生效的必填能力集合（唯一真源：系统锁定基础能力 ∪ NATIVE 进全链 ∪ PRO_NATIVE 仅进强链） */
 export function resolveEffectiveRequiredCapabilities(
-  profile: Pick<PolicyContractProfileRef, 'requiredCapabilities' | 'proRequiredCapabilities' | 'modalityPolicyJson'>,
+  profile: Pick<PolicyContractProfileRef, 'requiredCapabilities' | 'modalityPolicyJson'>,
 ): {
   readonly baseRequired: readonly ModelCapability[];
   readonly proRequired: readonly ModelCapability[];
 } {
   const base = new Set<ModelCapability>(profile.requiredCapabilities);
+  const pro = new Set<ModelCapability>(profile.requiredCapabilities);
   const mp = profile.modalityPolicyJson;
   if (mp) {
-    for (const key of ['image', 'audio', 'video', 'document'] as const) {
+    for (const key of MODALITY_KEYS) {
+      const cap = MODALITY_TO_NATIVE_CAPABILITY[key];
       if (mp[key].mode === 'NATIVE') {
-        base.add(MODALITY_TO_NATIVE_CAPABILITY[key]);
+        base.add(cap);
+        pro.add(cap);
+      } else if (mp[key].mode === 'PRO_NATIVE') {
+        pro.add(cap);
       }
     }
   }
-  const pro = new Set<ModelCapability>([...base, ...profile.proRequiredCapabilities]);
   return { baseRequired: [...base], proRequired: [...pro] };
 }
 
@@ -183,7 +190,7 @@ function validateModalityBridges(
     violations.push({
       code: 'VIDEO_BRIDGE_FORBIDDEN',
       modality: 'video',
-      message: '视频模态暂不支持策略桥接，仅可选择「关闭」或「模型原生」',
+      message: '视频模态暂不支持策略桥接，仅可选择「关闭」「全链原生」或「仅强链原生」',
     });
   }
   for (const mod of ['image', 'audio', 'document'] as const) {
@@ -277,26 +284,93 @@ function checkJevThinkingViolation(
   return null;
 }
 
-/** BR-07 & BR-08：策略强一致契约全量校验（仅对 ACTIVE 且非冷启动空链执行） */
+/** 校验内置策略特化约束与 PRO_NATIVE 路由模式结构不变量（任意状态均生效，不受停用或冷启动空链豁免） */
+export function validateBuiltinAndModalityConstraints(
+  profile: Pick<
+    PolicyContractProfileRef,
+    'profileKey' | 'displayName' | 'routingMode' | 'thinkingPolicy' | 'modalityPolicyJson'
+  >,
+): ContractViolation[] {
+  const violations: ContractViolation[] = [];
+  const mp = profile.modalityPolicyJson;
+
+  if (mp && profile.routingMode === 'fixed') {
+    for (const mod of MODALITY_KEYS) {
+      if (mp[mod].mode === 'PRO_NATIVE') {
+        violations.push({
+          code: 'PRO_NATIVE_REQUIRES_AUTO_TIER',
+          modality: mod,
+          message: '固定主备链模式下不支持「仅强链原生」，请切换为「全链原生」或启用双档智能分级',
+        });
+      }
+    }
+  }
+
+  if (mp?.video.mode === 'BRIDGE') {
+    violations.push({
+      code: 'VIDEO_BRIDGE_FORBIDDEN',
+      modality: 'video',
+      message: '视频模态暂不支持策略桥接，仅可选择「关闭」「全链原生」或「仅强链原生」',
+    });
+  }
+
+  const constraint = BUILTIN_PROFILE_CONSTRAINTS[profile.profileKey as BuiltinRoutingProfileKey];
+  if (!constraint) return violations;
+
+  if (!constraint.allowAutoTier && profile.routingMode === 'auto_tier') {
+    violations.push({
+      code: 'BUILTIN_PROFILE_CONSTRAINT_VIOLATION',
+      message: `系统专用策略「${profile.displayName}」仅支持固定主备链模式`,
+    });
+  }
+  if (!constraint.allowedThinkingPolicies.includes(profile.thinkingPolicy)) {
+    violations.push({
+      code: 'BUILTIN_PROFILE_CONSTRAINT_VIOLATION',
+      message: `策略「${profile.displayName}」不支持当前深度思考契约`,
+    });
+  }
+  if (constraint.requireNativeImage) {
+    const imgMode = mp?.image.mode ?? 'OFF';
+    if (imgMode !== 'NATIVE' && imgMode !== 'PRO_NATIVE') {
+      violations.push({
+        code: 'BUILTIN_PROFILE_CONSTRAINT_VIOLATION',
+        modality: 'image',
+        message: '多模态对话策略承接图片理解任务，图片模态须保持原生（全链原生或仅强链原生）',
+      });
+    }
+  }
+  return violations;
+}
+
+/** BR-07 & BR-08：策略强一致契约全量校验（结构与内置特化约束任意状态生效，模型链校验对 ACTIVE 非冷启动执行） */
 export function evaluateRoutingProfileContract(
   profile: PolicyContractProfileRef,
   assetsByKey: ReadonlyMap<string, PolicyContractAssetRef>,
   allProfilesByKey: ReadonlyMap<string, PolicyContractProfileRef>,
   options?: { readonly allowEmptySystemColdStart?: boolean },
 ): { readonly valid: boolean; readonly violations: readonly ContractViolation[] } {
+  const structuralViolations = validateBuiltinAndModalityConstraints(profile);
+  if (structuralViolations.length > 0 && profile.status !== 'ACTIVE') {
+    return { valid: false, violations: structuralViolations };
+  }
   if (profile.status !== 'ACTIVE') return { valid: true, violations: [] };
 
   const isAllEmpty =
     profile.fixedChainJson.length === 0 &&
     profile.fastChainJson.length === 0 &&
     profile.proChainJson.length === 0;
-  if (isAllEmpty && options?.allowEmptySystemColdStart && profile.profileType === 'system') {
-    return { valid: true, violations: [] };
+  if (isAllEmpty && options?.allowEmptySystemColdStart) {
+    return { valid: structuralViolations.length === 0, violations: structuralViolations };
   }
 
-  const violations: ContractViolation[] = [];
+  const violations: ContractViolation[] = [...structuralViolations];
   const { baseRequired, proRequired } = resolveEffectiveRequiredCapabilities(profile);
-  validateModalityBridges(profile, allProfilesByKey, violations);
+  // validateBuiltinAndModalityConstraints 已检查 video BRIDGE，避免重复追加
+  const bridgeViolations: ContractViolation[] = [];
+  validateModalityBridges(profile, allProfilesByKey, bridgeViolations);
+  for (const bv of bridgeViolations) {
+    if (bv.code !== 'VIDEO_BRIDGE_FORBIDDEN') violations.push(bv);
+  }
 
   const isLlmProfile = profile.requiredCapabilities.includes('chat');
   const checkThinking = (
@@ -375,7 +449,7 @@ export function evaluateRoutingProfileContract(
 export function filterCandidateModelsForChain<T extends PolicyContractAssetRef>(input: {
   readonly profile: Pick<
     PolicyContractProfileRef,
-    'requiredCapabilities' | 'proRequiredCapabilities' | 'modalityPolicyJson' | 'thinkingPolicy' | 'routingMode'
+    'requiredCapabilities' | 'modalityPolicyJson' | 'thinkingPolicy' | 'routingMode'
   >;
   readonly chain: 'fixed' | 'fast' | 'pro';
   readonly assets: readonly T[];

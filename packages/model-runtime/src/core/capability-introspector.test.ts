@@ -38,10 +38,8 @@ function makeProfile(partial: Partial<ModelRoutingProfileRow> & { profileKey: st
     profileKey: partial.profileKey,
     displayName: partial.profileKey,
     description: null,
-    profileType: 'system',
-    routingMode: 'fixed',
+    routingMode: partial.routingMode ?? 'fixed',
     requiredCapabilities: partial.requiredCapabilities ?? ['chat'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: partial.modalityPolicyJson ?? {
       image: { mode: 'NATIVE' },
       audio: { mode: 'BRIDGE', bridgeProfileKey: 'asr_default' },
@@ -52,6 +50,7 @@ function makeProfile(partial: Partial<ModelRoutingProfileRow> & { profileKey: st
     fixedChainJson: partial.fixedChainJson ?? ['llm_main'],
     fastChainJson: partial.fastChainJson ?? [],
     proChainJson: partial.proChainJson ?? [],
+    canaryConfigJson: partial.canaryConfigJson ?? null,
     enableInputModeration: false,
     enableOutputModeration: false,
     status: 'ACTIVE',
@@ -120,6 +119,102 @@ describe('capability-introspector', () => {
     expect(caps.modalities.video.status).toBe('OFF');
     expect(caps.modalities.document.status).toBe('DEGRADED');
     expect(caps.modalities.document.degradedReason).toContain('繁忙');
+  });
+
+  it('926 AC-03：PRO_NATIVE 对外投影为 NATIVE，且仅核查强链（含强链灰度）熔断态', async () => {
+    const buildSnapshot = (proCanary?: string): ModelRuntimeSnapshot => ({
+      providersById: new Map(),
+      assetsByKey: new Map([
+        ['llm_fast_text', makeAsset({ modelKey: 'llm_fast_text', capabilities: ['chat', 'tool_use'] })],
+        ['llm_pro_vl', makeAsset({ modelKey: 'llm_pro_vl', capabilities: ['chat', 'tool_use', 'vision'] })],
+        ...(proCanary
+          ? [['llm_pro_canary_vl', makeAsset({ modelKey: 'llm_pro_canary_vl', capabilities: ['chat', 'tool_use', 'vision'] })] as const]
+          : []),
+      ]),
+      profilesByKey: new Map([
+        [
+          'chat.standard',
+          makeProfile({
+            profileKey: 'chat.standard',
+            routingMode: 'auto_tier',
+            fixedChainJson: [],
+            fastChainJson: ['llm_fast_text'],
+            proChainJson: ['llm_pro_vl'],
+            canaryConfigJson: proCanary
+              ? { enabled: true, percent: 10, whitelistTenantIds: [], proModelKey: proCanary }
+              : null,
+            modalityPolicyJson: {
+              image: { mode: 'PRO_NATIVE' },
+              audio: { mode: 'OFF' },
+              video: { mode: 'OFF' },
+              document: { mode: 'OFF' },
+            },
+          }),
+        ],
+      ]),
+      version: proCanary ? 'v2' : 'v1',
+      loadedAtMs: Date.now(),
+    });
+
+    let proHealthy = true;
+    let useCanary = false;
+    const introspector = createCapabilityIntrospector({
+      configCache: {
+        async getSnapshot() {
+          return buildSnapshot(useCanary ? 'llm_pro_canary_vl' : undefined);
+        },
+        async invalidateAllInstances() {},
+      },
+      circuitBreaker: {
+        async getState() {
+          return { state: 'closed' as const, failures: 0, openedAtMs: null };
+        },
+        async isAllowingTraffic(modelKey: string) {
+          if (modelKey === 'llm_pro_vl') return proHealthy;
+          return true;
+        },
+        async recordSuccess() {},
+        async recordFailure() {
+          return 'closed' as const;
+        },
+        async resetModels() {},
+      },
+    });
+
+    // 强链健康：对外投影为 NATIVE（严禁泄漏 PRO_NATIVE）
+    const ok = await introspector.resolveEffectiveCapabilities('chat.standard');
+    expect(ok.modalities.image.status).toBe('NATIVE');
+
+    // 强链全熔断（即使快链健康）：降级为 DEGRADED
+    proHealthy = false;
+    const introspector2 = createCapabilityIntrospector({
+      configCache: {
+        async getSnapshot() {
+          return buildSnapshot(undefined);
+        },
+        async invalidateAllInstances() {},
+      },
+      circuitBreaker: {
+        async getState() {
+          return { state: 'closed' as const, failures: 0, openedAtMs: null };
+        },
+        async isAllowingTraffic(modelKey: string) {
+          return modelKey !== 'llm_pro_vl';
+        },
+        async recordSuccess() {},
+        async recordFailure() {
+          return 'closed' as const;
+        },
+        async resetModels() {},
+      },
+    });
+    const degraded = await introspector2.resolveEffectiveCapabilities('chat.standard');
+    expect(degraded.modalities.image.status).toBe('DEGRADED');
+
+    // 强链主节点熔断但启用中强链灰度视觉模型健康：仍返回 NATIVE
+    useCanary = true;
+    const withCanary = await introspector.resolveEffectiveCapabilities('chat.standard');
+    expect(withCanary.modalities.image.status).toBe('NATIVE');
   });
 
   const itRedis = it;

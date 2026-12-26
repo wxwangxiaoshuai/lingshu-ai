@@ -63,7 +63,7 @@ export function createJevComplexityRouter(deps: {
       };
       const prompt =
         `判断以下商家对话请求是否需要旗舰推理模型（pro），还是极速模型（fast）即可胜任。\n` +
-        `参考信息：工具数=${signals.toolCount}，输入字数=${signals.totalInputChars}。\n` +
+        `参考信息：本轮用户正文字数=${signals.latestUserMessageChars}。\n` +
         `用户输入：${snippet}`;
 
       try {

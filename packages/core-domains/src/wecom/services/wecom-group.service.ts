@@ -563,7 +563,7 @@ export function createWecomGroupService(deps: WecomGroupServiceDeps) {
           : {
               title: '新客入群欢迎语',
               contentText: `欢迎加入${storeName}专属客户群！有任何预约、体验或产品问题随时在群里提问，我们将第一时间为您解答。`,
-              usage: { invocationId: 'gw_fallback', modelKey: 'chat.default', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 },
+              usage: { invocationId: 'gw_fallback', modelKey: 'chat.fast', capabilityFamily: 'LLM', points: 1, costCnyMicros: 0 },
             };
         const chk = await deps.complianceGuard.checkFields(ctx, {
           text: drafted.contentText,

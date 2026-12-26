@@ -88,7 +88,7 @@ export function createDbPresetResolverAdapter(deps: { readonly db: LingShuDb }):
           presetVersion: verRow.version,
           interactionMode: preset.interactionMode,
           prompt: verRow.systemPrompt,
-          modelProfileKey: verRow.modelProfileKey || 'chat.default',
+          modelProfileKey: verRow.modelProfileKey || 'chat.standard',
           allowedTools: Array.isArray(verRow.allowedTools) ? verRow.allowedTools : [],
           connectorPolicy: verRow.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
           kbPolicy: verRow.kbPolicy ?? DEFAULT_AGENT_KB_POLICY,

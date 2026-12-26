@@ -109,10 +109,8 @@ function createFixtureSnapshot(): ModelRuntimeSnapshot {
     profileKey: 'compliance.rewrite',
     displayName: '合规改写',
     description: '',
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off' as const,
-    profileType: 'system',
     ownerModule: 'compliance',
     triggerDescription: '',
     requiredCapabilities: ['chat', 'structured'],
@@ -148,8 +146,8 @@ function createFixtureSnapshot(): ModelRuntimeSnapshot {
   const autoTierProfile: ModelRoutingProfileRow = {
     ...fixedProfile,
     id: 'mprf_2',
-    profileKey: 'chat.general',
-    displayName: '通用智能分级',
+    profileKey: 'chat.standard',
+    displayName: '标准经营对话',
     routingMode: 'auto_tier',
     fixedChainJson: [],
     fastChainJson: ['llm.deepseek.deepseek-chat'],
@@ -299,7 +297,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
     const deps1 = createStubDeps({ openModels: new Set(['llm.deepseek.deepseek-chat']) });
     const chat1 = createChatCapability(deps1, executor);
     const res = await chat1.invoke(tenantCtx, {
-      target: { mode: 'profile', profileKey: 'chat.general' },
+      target: { mode: 'profile', profileKey: 'chat.standard' },
       idempotencyKey: 'idem_esc_1',
       messages: [{ role: 'user', content: '简短提问' }],
     });
@@ -312,7 +310,7 @@ describe('packages/model-runtime 6 层可靠性治理管线', () => {
     const chat2 = createChatCapability(deps2, executor);
     await expect(
       chat2.invoke(tenantCtx, {
-        target: { mode: 'profile', profileKey: 'chat.general', complexityHint: 'pro' },
+        target: { mode: 'profile', profileKey: 'chat.standard', complexityHint: 'pro' },
         idempotencyKey: 'idem_no_down_1',
         messages: [{ role: 'user', content: '深度分析' }],
       }),

@@ -5,6 +5,7 @@ import {
   type AgentConnectorPolicy,
   type AgentKbPolicy,
   type AgentRoleCategory,
+  type BuiltinChatProfileKey,
   type OfficialAiAgentCode,
   type UserId,
 } from '@lingshu/shared';
@@ -312,6 +313,21 @@ const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
   },
 ];
 
+/** 11 位官方数字员工默认对话策略映射（严格对齐 PRD §8.2） */
+const OFFICIAL_AGENT_DEFAULT_MODEL_PROFILE: Record<OfficialAiAgentCode, BuiltinChatProfileKey> = {
+  orchestrator: 'chat.standard',
+  acquisition: 'chat.standard',
+  geo: 'chat.standard',
+  growth_trial: 'chat.standard',
+  radar: 'chat.standard',
+  private_skill: 'chat.standard',
+  legal: 'chat.deep',
+  multi_store_brain: 'chat.deep',
+  wecom_basic: 'chat.fast',
+  voice_outbound: 'chat.fast',
+  live_host: 'chat.multimodal',
+};
+
 /**
  * 幂等初始化 11 位官方数字员工 Preset 与 v1 PUBLISHED 版本：
  * - 仅在 agent_presets 不存在对应 agentCode 时插入，绝不覆盖管理端后续人工修改或软删状态。
@@ -357,7 +373,7 @@ export async function seedOfficialAgentPresets(
         version: 1,
         status: 'DRAFT',
         systemPrompt: spec.systemPrompt,
-        modelProfileKey: 'chat.default',
+        modelProfileKey: OFFICIAL_AGENT_DEFAULT_MODEL_PROFILE[spec.agentCode],
         allowedTools: spec.allowedTools,
         featuredSkillCodes: spec.featuredSkillCodes,
         connectorPolicy: spec.connectorPolicy,

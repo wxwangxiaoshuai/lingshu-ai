@@ -7,10 +7,8 @@ import {
 
 export interface ComplexitySignals {
   readonly explicitHint?: ModelComplexityTier;
-  readonly totalInputChars: number;
-  readonly hasVisionContent: boolean;
-  readonly toolCount: number;
-  readonly hasReasoningEffort: boolean;
+  /** 仅统计本轮最新用户消息正文字符数（剔除 System Prompt、工具定义与历史消息） */
+  readonly latestUserMessageChars: number;
   /** 955 最新用户消息摘要（最多 600 字符），供可选 JEV 语义分流使用 */
   readonly latestUserPromptSnippet?: string;
   /** 955 当前策略 Key、是否内部仅成本调用与父链路 traceId，用于自循环防护与追踪 */
@@ -40,8 +38,9 @@ export interface TierResolution {
 }
 
 /**
- * BR-13 + 955 FR-04：2 档智能分级判定
- * 优先级：显式 complexityHint -> 规则引擎（upgradeOnToolsMinCount=0 时跳过工具数硬升档）-> 可选 JEV 语义分流 -> 默认 fast
+ * 双档智能分级判定（方案 A）：
+ * 优先级：显式 complexityHint -> 本轮用户正文长度阈值 -> 可选 JEV 语义分流 -> 默认 fast
+ * （PRO_NATIVE 模态升档与快链不支持思考时的深度思考硬升档由 candidate-planner 在此前统一判定）
  */
 export async function resolveComplexityTier(
   signals: ComplexitySignals,
@@ -51,17 +50,12 @@ export async function resolveComplexityTier(
   if (signals.explicitHint) {
     return { tier: signals.explicitHint, source: 'explicit_hint', reason: '调用方显式指定档位' };
   }
-  if (rules.upgradeOnVision && signals.hasVisionContent) {
-    return { tier: 'pro', source: 'rule_engine', reason: '请求包含视觉图像内容' };
-  }
-  if (rules.upgradeOnReasoning && signals.hasReasoningEffort) {
-    return { tier: 'pro', source: 'rule_engine', reason: '请求启用深度思考模式' };
-  }
-  if (rules.upgradeOnToolsMinCount > 0 && signals.toolCount >= rules.upgradeOnToolsMinCount) {
-    return { tier: 'pro', source: 'rule_engine', reason: `工具数量(${signals.toolCount})达到旗舰档阈值` };
-  }
-  if (signals.totalInputChars >= rules.inputCharThreshold) {
-    return { tier: 'pro', source: 'rule_engine', reason: `输入长度(${signals.totalInputChars})超过极速档阈值` };
+  if (signals.latestUserMessageChars >= rules.inputCharThreshold) {
+    return {
+      tier: 'pro',
+      source: 'rule_engine',
+      reason: `本轮用户正文长度(${signals.latestUserMessageChars})超过极速档阈值`,
+    };
   }
 
   // 955 BR-05：仅当策略显式开启 enableJevRouter 且非 jev.default / 内部 COST_ONLY 调用时执行语义分流

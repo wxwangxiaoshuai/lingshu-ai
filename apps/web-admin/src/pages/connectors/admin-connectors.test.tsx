@@ -102,7 +102,7 @@ describe('AdminConnectorsPage (T6)', () => {
         version: 1,
         status: 'DRAFT',
         systemPrompt: '制作日报',
-        modelProfileKey: 'chat.default',
+        modelProfileKey: 'chat.standard',
         allowedTools: ['read_attachment', 'skill_load'],
         featuredSkillCodes: null,
         connectorPolicy: { mode: 'ALL', allowedCategories: [], allowedConnectorIds: [] },

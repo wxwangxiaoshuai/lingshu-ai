@@ -35,9 +35,7 @@ function makeProfile(
   return {
     profileKey,
     displayName: '测试对话策略',
-    profileType: 'custom',
     requiredCapabilities: ['chat'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -60,13 +58,12 @@ describe('955 模型运行时治理契约与灰度反向依赖保护', () => {
     expect(StickyTtlSecondsSchema.safeParse(7201).success).toBe(false);
   });
 
-  it('AutoTierRulesSchema 支持 upgradeOnToolsMinCount=0 与 JEV 超时配置', () => {
+  it('AutoTierRulesSchema 默认阈值为 1500 且支持 JEV 超时配置（物理移除废弃字段）', () => {
     const parsed = AutoTierRulesSchema.parse({
-      upgradeOnToolsMinCount: 0,
       enableJevRouter: true,
       jevTimeoutMs: 1200,
     });
-    expect(parsed.upgradeOnToolsMinCount).toBe(0);
+    expect(parsed.inputCharThreshold).toBe(1500);
     expect(parsed.enableJevRouter).toBe(true);
     expect(parsed.jevTimeoutMs).toBe(1200);
     expect(AutoTierRulesSchema.safeParse({ jevTimeoutMs: 200 }).success).toBe(false);
@@ -168,7 +165,7 @@ describe('955 模型运行时治理契约与灰度反向依赖保护', () => {
       whitelistTenantIds: [],
       fixedModelKey: 'llm.canary.v1',
     };
-    const profile = makeProfile('chat.default', {
+    const profile = makeProfile('chat.standard', {
       fixedChainJson: ['llm.ds.chat'],
       canaryConfigJson: canary,
     });

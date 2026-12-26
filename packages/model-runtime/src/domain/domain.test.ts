@@ -15,41 +15,35 @@ import { classifyProviderError, StructuredOutputRepairError } from './error-clas
 import { decryptApiKey, encryptApiKey, maskApiKey } from '../security/credential-cipher.js';
 
 describe('packages/model-runtime 纯领域层与安全加密', () => {
-  it('tier-router: 2 档智能分级按 显式Hint -> 规则引擎 -> 扩展路由 -> fast 顺序判定', async () => {
+  it('tier-router: 双档智能分级按 显式Hint -> 本轮用户正文长度 -> 可选JEV -> fast 顺序判定', async () => {
     const r1 = await resolveComplexityTier(
-      { explicitHint: 'pro', totalInputChars: 10, hasVisionContent: false, toolCount: 0, hasReasoningEffort: false },
+      { explicitHint: 'pro', latestUserMessageChars: 10 },
       DEFAULT_AUTO_TIER_RULES,
     );
     expect(r1.tier).toBe('pro');
     expect(r1.source).toBe('explicit_hint');
 
     const r2 = await resolveComplexityTier(
-      { totalInputChars: 100, hasVisionContent: true, toolCount: 0, hasReasoningEffort: false },
+      { latestUserMessageChars: 1500 },
       DEFAULT_AUTO_TIER_RULES,
     );
     expect(r2.tier).toBe('pro');
     expect(r2.source).toBe('rule_engine');
 
     const r3 = await resolveComplexityTier(
-      { totalInputChars: 5000, hasVisionContent: false, toolCount: 0, hasReasoningEffort: false },
+      { latestUserMessageChars: 1499 },
       DEFAULT_AUTO_TIER_RULES,
     );
-    expect(r3.tier).toBe('pro');
+    expect(r3.tier).toBe('fast');
+    expect(r3.source).toBe('rule_engine');
 
     const r4 = await resolveComplexityTier(
-      { totalInputChars: 100, hasVisionContent: false, toolCount: 1, hasReasoningEffort: false },
+      { latestUserMessageChars: 100 },
       { ...DEFAULT_AUTO_TIER_RULES, enableJevRouter: true },
       { classify: async () => 'pro' },
     );
     expect(r4.tier).toBe('pro');
     expect(r4.source).toBe('custom_router');
-
-    const r5 = await resolveComplexityTier(
-      { totalInputChars: 100, hasVisionContent: false, toolCount: 1, hasReasoningEffort: false },
-      DEFAULT_AUTO_TIER_RULES,
-    );
-    expect(r5.tier).toBe('fast');
-    expect(r5.source).toBe('rule_engine');
   });
 
   it('param-merger: 三层合并受硬顶约束并静默裁剪协议/推理模型不兼容参数', () => {

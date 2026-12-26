@@ -12,7 +12,7 @@ import { resolveComplexityTier } from './tier-router.js';
 describe('jev-complexity-router & tier-router (AC-04)', () => {
   const logger = createLogger('test:jev-router');
 
-  it('upgradeOnToolsMinCount=0 关闭工具数硬升档并交由 JEV 语义分流判定 fast/pro', async () => {
+  it('开启 JEV 语义分流时短正文请求交由 jev.default 判定 fast/pro', async () => {
     const invokeJevChoice = vi.fn(async (ctx, req) => {
       expect(ctx.tenantId).toBe(PLATFORM_TENANT_ID);
       expect(ctx.traceId).toBe('trace-parent-1');
@@ -27,15 +27,12 @@ describe('jev-complexity-router & tier-router (AC-04)', () => {
 
     const res = await resolveComplexityTier(
       {
-        totalInputChars: 120,
-        hasVisionContent: false,
-        toolCount: 5,
-        hasReasoningEffort: false,
+        latestUserMessageChars: 120,
         latestUserPromptSnippet: '你好，帮我查一下今天天气',
-        profileKey: 'chat.default',
+        profileKey: 'chat.standard',
         traceId: 'trace-parent-1' as TraceId,
       },
-      { ...DEFAULT_AUTO_TIER_RULES, upgradeOnToolsMinCount: 0, enableJevRouter: true, jevTimeoutMs: 800 },
+      { ...DEFAULT_AUTO_TIER_RULES, enableJevRouter: true, jevTimeoutMs: 800 },
       router,
     );
 
@@ -53,12 +50,9 @@ describe('jev-complexity-router & tier-router (AC-04)', () => {
     });
     const r1 = await resolveComplexityTier(
       {
-        totalInputChars: 50,
-        hasVisionContent: false,
-        toolCount: 0,
-        hasReasoningEffort: false,
+        latestUserMessageChars: 50,
         latestUserPromptSnippet: '简单问候',
-        profileKey: 'chat.default',
+        profileKey: 'chat.standard',
       },
       { ...DEFAULT_AUTO_TIER_RULES, enableJevRouter: true },
       unboundRouter,
@@ -78,12 +72,9 @@ describe('jev-complexity-router & tier-router (AC-04)', () => {
     });
     const r2 = await resolveComplexityTier(
       {
-        totalInputChars: 50,
-        hasVisionContent: false,
-        toolCount: 0,
-        hasReasoningEffort: false,
+        latestUserMessageChars: 50,
         latestUserPromptSnippet: '需要深度分析',
-        profileKey: 'chat.default',
+        profileKey: 'chat.standard',
       },
       { ...DEFAULT_AUTO_TIER_RULES, enableJevRouter: true, jevTimeoutMs: 50 },
       timeoutRouter,
@@ -97,10 +88,7 @@ describe('jev-complexity-router & tier-router (AC-04)', () => {
     const classify = vi.fn();
     const r1 = await resolveComplexityTier(
       {
-        totalInputChars: 50,
-        hasVisionContent: false,
-        toolCount: 0,
-        hasReasoningEffort: false,
+        latestUserMessageChars: 50,
         profileKey: SYSTEM_ROUTING_PROFILE_KEYS.JEV_DEFAULT,
       },
       { ...DEFAULT_AUTO_TIER_RULES, enableJevRouter: true },
@@ -111,11 +99,8 @@ describe('jev-complexity-router & tier-router (AC-04)', () => {
 
     const r2 = await resolveComplexityTier(
       {
-        totalInputChars: 50,
-        hasVisionContent: false,
-        toolCount: 0,
-        hasReasoningEffort: false,
-        profileKey: 'chat.default',
+        latestUserMessageChars: 50,
+        profileKey: 'chat.standard',
         isInternalCostOnly: true,
       },
       { ...DEFAULT_AUTO_TIER_RULES, enableJevRouter: true },

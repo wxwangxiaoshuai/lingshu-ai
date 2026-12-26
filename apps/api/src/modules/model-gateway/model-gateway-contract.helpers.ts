@@ -43,9 +43,7 @@ export function toPolicyProfileRef(row: ModelRoutingProfileRow): PolicyContractP
   return {
     profileKey: row.profileKey,
     displayName: row.displayName,
-    profileType: row.profileType,
     requiredCapabilities: row.requiredCapabilities,
-    proRequiredCapabilities: row.proRequiredCapabilities ?? [],
     modalityPolicyJson: row.modalityPolicyJson ?? null,
     thinkingPolicy: row.thinkingPolicy ?? 'off',
     routingMode: row.routingMode,

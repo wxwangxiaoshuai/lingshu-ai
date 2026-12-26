@@ -6,7 +6,7 @@ import { AgentProfileModal } from './AgentProfileModal';
 
 const CHAT_PROFILES: readonly ChatRoutingProfileSummaryDto[] = [
   {
-    profileKey: 'chat.default',
+    profileKey: 'chat.standard',
     displayName: '默认对话路由',
     description: '标准对话',
     status: 'ACTIVE',

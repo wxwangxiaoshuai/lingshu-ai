@@ -1,5 +1,5 @@
 import {createAssetModelBounds,createAssetEncoder} from '@lingshu/model-runtime';
-import {AppError as GeoRequestError} from '@lingshu/shared';
+import { AppError as GeoRequestError, BUILTIN_CHAT_PROFILE_KEYS } from '@lingshu/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -18,7 +18,7 @@ import {
   type RewriteCandidateScorerPort,
   type VersionedSnapshotCache,
 } from '@lingshu/compliance';
-import { createDbPool, desktopRepository, subscriptionRepository, tenantRepository, withTenantTransaction, type DbPoolHandle } from '@lingshu/db';
+import { agentPresetRepository, createDbPool, desktopRepository, subscriptionRepository, tenantRepository, withPlatformAdminTransaction, withTenantTransaction, type DbPoolHandle } from '@lingshu/db';
 import {
   createWecomApiModule,
   createWecomHitlSyncAdapter,
@@ -985,6 +985,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           configCache: modelRuntime.configCache,
           circuitBreaker: modelRuntime.circuitBreaker,
           fileQueryPort,
+          countBoundAgentsByProfile: () =>
+            withPlatformAdminTransaction(dbHandle.db, (tx) =>
+              agentPresetRepository.countActivePresetsByModelProfileKeyPlatform(tx),
+            ),
         });
         modelRuntimeCenter = {
           runtime: modelRuntime,
@@ -2356,15 +2360,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           ? {
               async listChatProfiles() {
                 const all = await modelRuntimeCenter.gatewayService.listProfiles();
-                return all
-                  .filter((p) => Array.isArray(p.requiredCapabilities) && p.requiredCapabilities.includes('chat'))
+                const byKey = new Map(all.map((p) => [p.profileKey, p]));
+                return BUILTIN_CHAT_PROFILE_KEYS.map((key) => byKey.get(key))
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p))
                   .map((p) => {
                     const caps: string[] = [];
-                    if (p.thinkingPolicy && p.thinkingPolicy !== 'off') caps.push('深度思考');
-                    if (p.effectiveCapabilities?.modalities?.image && p.effectiveCapabilities.modalities.image.mode !== 'OFF') {
-                      caps.push('图像理解');
-                    }
-                    if (p.routingMode === 'auto_tier') caps.push('自动快慢分档');
+                    if (p.thinkingPolicy === 'always_on') caps.push('强制深思');
+                    else if (p.thinkingPolicy === 'user_controlled') caps.push('深度思考');
+                    const imgMode = p.effectiveCapabilities?.modalities?.image?.mode;
+                    if (imgMode === 'PRO_NATIVE') caps.push('图·仅强链原生');
+                    else if (imgMode === 'NATIVE') caps.push('图·全链原生');
+                    else if (imgMode === 'BRIDGE') caps.push('图·桥接');
+                    if (p.routingMode === 'auto_tier') caps.push('双档智能分级');
                     const boundKeys =
                       p.routingMode === 'fixed'
                         ? p.fixedChainJson
@@ -2384,8 +2391,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
                 const all = await modelRuntimeCenter.gatewayService.listProfiles();
                 const found = all.find((p) => p.profileKey === profileKey);
                 if (!found) return null;
-                const isChat =
-                  Array.isArray(found.requiredCapabilities) && found.requiredCapabilities.includes('chat');
+                const isChat = (BUILTIN_CHAT_PROFILE_KEYS as readonly string[]).includes(found.profileKey);
                 return {
                   profileKey: found.profileKey,
                   displayName: found.displayName || found.profileKey,

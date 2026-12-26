@@ -30,7 +30,6 @@ import type {
   PlanConcurrencyMap,
   PricingMeterMode,
   RoutingMode,
-  RoutingProfileType,
   ThinkingMode,
   ThinkingPolicy,
   TierDecisionSource,
@@ -168,11 +167,12 @@ export interface AdminRoutingProfileDto {
   readonly profileKey: string;
   readonly displayName: string;
   readonly description: string;
-  readonly profileType: RoutingProfileType;
+  readonly profileGroup: 'chat' | 'specialized';
+  readonly boundAgentCount: number;
+  readonly bizUsageSummary: string;
   readonly ownerModule: string;
   readonly triggerDescription: string;
   readonly requiredCapabilities: readonly ModelCapability[];
-  readonly proRequiredCapabilities: readonly ModelCapability[];
   readonly modalityPolicyJson: ModalityPolicyJson | null;
   readonly thinkingPolicy: ThinkingPolicy;
   readonly effectiveCapabilities?: EffectiveProfileCapabilities;
@@ -1005,15 +1005,6 @@ export const adminModelGatewayApi = {
     return adminFetch<AdminRoutingProfileDto[]>('/api/v1/admin/model-gateway/profiles');
   },
 
-  createProfile(body: Record<string, unknown>) {
-    return adminFetch<{
-      profile: AdminRoutingProfileDto;
-      effectiveCapabilities?: EffectiveProfileCapabilities;
-      unpricedModelKeys?: readonly string[];
-      warnings: readonly string[];
-    }>('/api/v1/admin/model-gateway/profiles', { method: 'POST', body: JSON.stringify(body) });
-  },
-
   updateProfile(profileKey: string, body: Record<string, unknown>) {
     return adminFetch<{
       profile: AdminRoutingProfileDto;
@@ -1060,13 +1051,6 @@ export const adminModelGatewayApi = {
       method: 'POST',
       body: JSON.stringify(body),
     });
-  },
-
-  deleteProfile(profileKey: string) {
-    return adminFetch<{ deleted: boolean }>(
-      `/api/v1/admin/model-gateway/profiles/${encodeURIComponent(profileKey)}`,
-      { method: 'DELETE' },
-    );
   },
 
   resetProfileCircuit(profileKey: string) {

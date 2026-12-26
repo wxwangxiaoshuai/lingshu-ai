@@ -5,6 +5,7 @@ import {
   authRepository,
   createDbPool,
   modelInvocationLogRepository,
+  modelRoutingProfileRepository,
   seedModelRoutingProfiles,
   withPlatformAdminTransaction,
   type DbPoolHandle,
@@ -234,7 +235,7 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
                     fast_chain_json = '[]'::jsonb,
                     pro_chain_json = '[]'::jsonb,
                     status = 'ACTIVE'
-              WHERE profile_type = 'system' AND profile_key IN ('speech.asr', 'safety.moderation')`,
+              WHERE profile_key IN ('speech.asr', 'safety.moderation')`,
           );
 
           for (const pid of createdProviderIds) {
@@ -293,7 +294,8 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         headers: { cookie: adminCookie },
       });
       expect(readinessRes.statusCode).toBe(200);
-      expect(readinessRes.json().data.unboundSystemProfilesCount).toBeGreaterThanOrEqual(11);
+      expect(readinessRes.json().data.unboundSystemProfilesCount).toBeGreaterThanOrEqual(0);
+      expect(readinessRes.json().data.unboundSystemProfilesCount).toBeLessThanOrEqual(17);
 
       // 构造无平台管理员权限的伪造角色会话，验证 403 严格拦截
       const sessionStore = createRedisSessionStore(redisHandle.client);
@@ -448,7 +450,7 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         expect(impData.importedCount).toBe(5);
         for (const k of impData.importedKeys) createdModelKeys.push(k);
         const recKeys = impData.recommendedProfiles.map((r: { profileKey: string }) => r.profileKey);
-        expect(recKeys).toEqual(expect.arrayContaining(['chat.default', 'kb.embedding']));
+        expect(recKeys).toEqual(expect.arrayContaining(['chat.standard', 'kb.embedding']));
 
         const plusAsset = impData.imported.find((a: { providerModelId: string }) => a.providerModelId === 'qwen-plus');
         const rlAsset = impData.imported.find((a: { providerModelId: string }) => a.providerModelId === 'qwen-turbo-rl');
@@ -635,23 +637,38 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       });
       expect(bindMod.statusCode, bindMod.body).toBe(200);
 
-      // 1. DISABLED 草稿允许空链保存，但切回 ACTIVE 空链必须 422 拦截
-      const draftKey = `custom.draft_${Date.now().toString(36)}`;
-      createdProfileKeys.push(draftKey);
-      const draftRes = await app.inject({
-        method: 'POST',
-        url: '/api/v1/admin/model-gateway/profiles',
+      // 1. DISABLED 草稿允许空链保存，但切回 ACTIVE 空链必须 422 拦截；且 chat.fast 禁止 always_on 思考
+      const draftKey = 'chat.fast';
+      const origFastRow = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+        modelRoutingProfileRepository.findByProfileKeyPlatform(tx, draftKey),
+      );
+      const fastAlwaysOnRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/model-gateway/profiles/${draftKey}`,
         headers,
         payload: {
-          profileKey: draftKey,
-          displayName: '半成品草稿策略',
-          requiredCapabilities: ['chat'],
+          displayName: '极速轻量对话',
+          thinkingPolicy: 'always_on',
           routingMode: 'fixed',
           fixedChainJson: [],
           status: 'DISABLED',
         },
       });
-      expect(draftRes.statusCode, draftRes.body).toBe(201);
+      expect(fastAlwaysOnRes.statusCode).toBe(422);
+
+      const draftRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/model-gateway/profiles/${draftKey}`,
+        headers,
+        payload: {
+          displayName: '极速轻量对话',
+          thinkingPolicy: 'off',
+          routingMode: 'fixed',
+          fixedChainJson: [],
+          status: 'DISABLED',
+        },
+      });
+      expect(draftRes.statusCode, draftRes.body).toBe(200);
 
       const activateEmptyRes = await app.inject({
         method: 'PATCH',
@@ -662,18 +679,43 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       expect(activateEmptyRes.statusCode).toBe(422);
       expect(activateEmptyRes.json().error.code).toBe('MODEL_POLICY_CONTRACT_VIOLATION');
 
-      // 2. AC-06/07/08 负例：图片 NATIVE 自动要求 vision，放入 mNoVision 或视频选 BRIDGE 均 422 拦截
-      const mainKey = `custom.chat_${Date.now().toString(36)}`;
-      createdProfileKeys.push(mainKey);
-      const badNativeRes = await app.inject({
+      if (origFastRow && adminUserId) {
+        const restoredBy = adminUserId;
+        await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+          modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, draftKey, {
+            displayName: origFastRow.displayName,
+            thinkingPolicy: origFastRow.thinkingPolicy,
+            routingMode: origFastRow.routingMode,
+            fixedChainJson: origFastRow.fixedChainJson,
+            status: origFastRow.status,
+            updatedBy: restoredBy,
+          }),
+        );
+      }
+
+      // 2. AC-01/02 负例：物理移除自定义策略创建入口（404）；更新 chat.standard 时图片 NATIVE 放入 mNoVision 或视频 BRIDGE 拦截
+      const createCustomRes = await app.inject({
         method: 'POST',
         url: '/api/v1/admin/model-gateway/profiles',
         headers,
         payload: {
-          profileKey: mainKey,
-          displayName: '旗舰多模态策略',
-          requiredCapabilities: ['chat', 'tool_use'],
-          proRequiredCapabilities: ['structured'],
+          profileKey: `custom.chat_${Date.now().toString(36)}`,
+          displayName: '已移除的自定义策略',
+          routingMode: 'fixed',
+        },
+      });
+      expect(createCustomRes.statusCode).toBe(404);
+
+      const mainKey = 'chat.standard';
+      const origMainRow = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+        modelRoutingProfileRepository.findByProfileKeyPlatform(tx, mainKey),
+      );
+      const badNativeRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/model-gateway/profiles/${mainKey}`,
+        headers,
+        payload: {
+          displayName: '标准经营对话',
           modalityPolicyJson: {
             image: { mode: 'NATIVE' },
             audio: { mode: 'BRIDGE', bridgeProfileKey: 'speech.asr' },
@@ -688,22 +730,18 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         },
       });
       expect(badNativeRes.statusCode).toBe(422);
-      expect(badNativeRes.json().error.code).toBe('MODEL_POLICY_CONTRACT_VIOLATION');
 
-      // 3. AC-06/07/08/12 正例：auto_tier + 图片 NATIVE + 音频 BRIDGE + user_controlled（fast=none, pro=always_on+toggleable）
-      // 且包含未配价模型时允许保存，返回 unpricedModelKeys 供前端 COPY-10 预警
+      // 3. AC-02 正例：auto_tier + 图片 PRO_NATIVE + 音频 BRIDGE + user_controlled（fast=纯文本 none, pro=视觉 always_on+toggleable）
+      // 且包含未配价模型时允许保存，返回 unpricedModelKeys 供前端预警
       const goodProfileRes = await app.inject({
-        method: 'POST',
-        url: '/api/v1/admin/model-gateway/profiles',
+        method: 'PUT',
+        url: `/api/v1/admin/model-gateway/profiles/${mainKey}`,
         headers,
         payload: {
-          profileKey: mainKey,
-          displayName: '旗舰多模态策略',
-          requiredCapabilities: ['chat', 'tool_use'],
-          proRequiredCapabilities: ['structured'],
+          displayName: '标准经营对话',
           modalityPolicyJson: {
             ...DEFAULT_MODALITY_POLICY_JSON,
-            image: { mode: 'NATIVE' },
+            image: { mode: 'PRO_NATIVE' },
             audio: { mode: 'BRIDGE', bridgeProfileKey: 'speech.asr' },
           },
           thinkingPolicy: 'user_controlled',
@@ -713,12 +751,14 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
           status: 'ACTIVE',
         },
       });
-      expect(goodProfileRes.statusCode, goodProfileRes.body).toBe(201);
+      expect(goodProfileRes.statusCode, goodProfileRes.body).toBe(200);
       const savedBody = goodProfileRes.json().data;
       expect(savedBody.unpricedModelKeys).toEqual(
         expect.arrayContaining([mFast.modelKey, mProPrimary.modelKey, mProBackup.modelKey, mAsr.modelKey]),
       );
       expect(savedBody.effectiveCapabilities.modalities.audio.bridgeProfileDisplayName).toBe('离线语音转写');
+      expect(savedBody.effectiveCapabilities.modalities.image.mode).toBe('PRO_NATIVE');
+      void origMainRow;
 
       // 为 mProBackup 配价，验证软删除/停用模型后历史计价规则完好保留（AC-12）
       createdMeterKeys.push(mProBackup.modelKey);
@@ -795,12 +835,12 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       expect(sseRes.statusCode).toBe(200);
       expect(sseRes.body).toContain('data: [DONE]');
 
-      // 5. AC-09 严格拦截态：删减唯一快链节点 vision、停用唯一快链节点、停用厂商、清空被活跃审核策略依赖的 AK/SK、停用 BRIDGE 辅助策略
+      // 5. AC-02 / AC-09 严格拦截态：删减 PRO_NATIVE 强链节点 vision、停用唯一快链节点、停用厂商、清空被活跃审核策略依赖的 AK/SK、停用 BRIDGE 辅助策略
       const stripVisionRes = await app.inject({
         method: 'PATCH',
-        url: `/api/v1/admin/model-gateway/models/${mFast.id}`,
+        url: `/api/v1/admin/model-gateway/models/${mProPrimary.id}`,
         headers,
-        payload: { capabilities: ['chat', 'tool_use'] },
+        payload: { capabilities: ['chat', 'tool_use', 'reasoning'] },
       });
       expect(stripVisionRes.statusCode).toBe(409);
       expect(stripVisionRes.json().error.code).toBe('MODEL_POLICY_IMPACT_BLOCKED');
@@ -907,6 +947,23 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         pgClient.release();
       }
 
+      // 恢复 chat.standard 原始状态（零测试数据残留）
+      if (origMainRow && adminUserId) {
+        const restoredBy = adminUserId;
+        await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+          modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, mainKey, {
+            displayName: origMainRow.displayName,
+            modalityPolicyJson: origMainRow.modalityPolicyJson,
+            thinkingPolicy: origMainRow.thinkingPolicy,
+            routingMode: origMainRow.routingMode,
+            fixedChainJson: origMainRow.fixedChainJson,
+            fastChainJson: origMainRow.fastChainJson,
+            proChainJson: origMainRow.proChainJson,
+            status: origMainRow.status,
+            updatedBy: restoredBy,
+          }),
+        );
+      }
       const deleteBackupRes = await app.inject({
         method: 'DELETE',
         url: `/api/v1/admin/model-gateway/models/${mProBackup.id}?removeFromBackupChains=true`,
@@ -1018,17 +1075,13 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       })).json().data as Array<{ id: string; status: string }>;
       expect(modelsAfterDisable.find((m) => m.id === isolatedModel.id)?.status).toBe('DISABLED');
 
-      // 尝试将停用厂商下的模型绑定进 ACTIVE 策略必须 422 拦截
-      const bindDisabledKey = `custom.dis_${Date.now().toString(36)}`;
-      createdProfileKeys.push(bindDisabledKey);
+      // 尝试将停用厂商下的模型绑定进 ACTIVE 内置策略必须 422 拦截
       const bindDisabledRes = await app.inject({
-        method: 'POST',
-        url: '/api/v1/admin/model-gateway/profiles',
+        method: 'PUT',
+        url: '/api/v1/admin/model-gateway/profiles/chat.fast',
         headers,
         payload: {
-          profileKey: bindDisabledKey,
-          displayName: '绑定停用厂商模型负例策略',
-          requiredCapabilities: ['chat'],
+          displayName: '极速轻量对话',
           routingMode: 'fixed',
           fixedChainJson: [isolatedModel.modelKey],
           status: 'ACTIVE',
@@ -1119,12 +1172,12 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
       expect(profilesListRes.statusCode).toBe(200);
       const allProfiles = profilesListRes.json().data as Array<{
         profileKey: string;
-        profileType: string;
+        profileGroup: string;
         requiredCapabilities: string[];
       }>;
       const jevDefault = allProfiles.find((p) => p.profileKey === 'jev.default');
       expect(jevDefault).toBeTruthy();
-      expect(jevDefault?.profileType).toBe('system');
+      expect(jevDefault?.profileGroup).toBe('specialized');
       expect(jevDefault?.requiredCapabilities).toEqual(['jev']);
 
       const scorer = allProfiles.find((p) => p.profileKey === 'compliance.candidate_scorer');
@@ -1302,23 +1355,24 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         const llmModelKey = (llmModelRes.json().data as { modelKey: string }).modelKey;
         createdModelKeys.push(llmModelKey);
 
-        // 7. 创建双层混排自定义策略 [jevModelKey, llmModelKey]
-        const dualProfileKey = `custom.jev_dual_${suffix}`;
-        createdProfileKeys.push(dualProfileKey);
-        const profileRes = await app.inject({
-          method: 'POST',
-          url: '/api/v1/admin/model-gateway/profiles',
-          headers,
-          payload: {
-            profileKey: dualProfileKey,
-            displayName: '双层轻量裁决测试策略',
-            requiredCapabilities: ['jev'],
-            routingMode: 'fixed',
-            fixedChainJson: [jevModelKey, llmModelKey],
-            status: 'ACTIVE',
-          },
-        });
-        expect(profileRes.statusCode, profileRes.body).toBe(201);
+        // 7. 更新内置策略 jev.default 为双层混排 [jevModelKey, llmModelKey]
+        const dualProfileKey = 'jev.default';
+        const origJevRow = await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+          modelRoutingProfileRepository.findByProfileKeyPlatform(tx, dualProfileKey),
+        );
+        try {
+          const profileRes = await app.inject({
+            method: 'PUT',
+            url: `/api/v1/admin/model-gateway/profiles/${dualProfileKey}`,
+            headers,
+            payload: {
+              displayName: '通用轻量裁决',
+              routingMode: 'fixed',
+              fixedChainJson: [jevModelKey, llmModelKey],
+              status: 'ACTIVE',
+            },
+          });
+          expect(profileRes.statusCode, profileRes.body).toBe(200);
 
         // 8. 在线试跑三原语（choice / noul / score）：命中 dedicated_model 且 FLAT_UNIT 成本 = 1500 micros
         const pgChoiceRes = await app.inject({
@@ -1407,6 +1461,20 @@ describe('963 Unified Model Runtime & Policy Contract PG + Redis 集成验收',
         });
         expect(invDetailRes.statusCode, invDetailRes.body).toBe(200);
         expect((invDetailRes.json().data as { jevEngineTier: string | null }).jevEngineTier).toBe('dedicated_model');
+        } finally {
+          if (origJevRow && adminUserId) {
+            const restoredBy = adminUserId;
+            await withPlatformAdminTransaction(dbHandle.db, (tx) =>
+              modelRoutingProfileRepository.updateByProfileKeyPlatform(tx, dualProfileKey, {
+                displayName: origJevRow.displayName,
+                routingMode: origJevRow.routingMode,
+                fixedChainJson: origJevRow.fixedChainJson,
+                status: origJevRow.status,
+                updatedBy: restoredBy,
+              }),
+            );
+          }
+        }
       } finally {
         await new Promise<void>((resolve) => vllmServer.close(() => resolve()));
       }

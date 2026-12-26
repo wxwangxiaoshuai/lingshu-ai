@@ -29,9 +29,7 @@ function makeAsset(overrides: Partial<PolicyContractAssetRef> & { modelKey: stri
 function makeProfile(overrides: Partial<PolicyContractProfileRef> & { profileKey: string }): PolicyContractProfileRef {
   return {
     displayName: overrides.profileKey,
-    profileType: 'custom',
     requiredCapabilities: ['chat', 'tool_use'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: DEFAULT_MODALITY_POLICY_JSON,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -50,8 +48,11 @@ describe('963 model-policy-contract 纯函数引擎', () => {
     expect(normalizeLlmCapabilitiesWithThinking(['chat'], 'always_on')).toEqual(['chat', 'reasoning']);
   });
 
-  it('常量与 RedisKeys 契约完整', () => {
-    expect(SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEFAULT).toBe('chat.default');
+  it('常量与 RedisKeys 契约完整（17 条内置策略）', () => {
+    expect(SYSTEM_ROUTING_PROFILE_KEYS.CHAT_STANDARD).toBe('chat.standard');
+    expect(SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEEP).toBe('chat.deep');
+    expect(SYSTEM_ROUTING_PROFILE_KEYS.CHAT_FAST).toBe('chat.fast');
+    expect(SYSTEM_ROUTING_PROFILE_KEYS.CHAT_MULTIMODAL).toBe('chat.multimodal');
     expect(RedisKeys.modelRuntimeOpenCatalog()).toBe('ls:platform:model-runtime:open-catalog:v1');
   });
 
@@ -84,11 +85,11 @@ describe('963 model-policy-contract 纯函数引擎', () => {
     const profiles = new Map([docOcr, speechAsr, visionLlm].map((p) => [p.profileKey, p]));
 
     // 图片 BRIDGE 绑定通过 NATIVE 声明 vision 的对话策略合法，且禁止自环
-    expect(isBridgeTargetCompatible('chat.default', 'image', visionLlm)).toBe(true);
+    expect(isBridgeTargetCompatible('chat.standard', 'image', visionLlm)).toBe(true);
     expect(isBridgeTargetCompatible('chat.vision_only', 'image', visionLlm)).toBe(false);
-    expect(isBridgeTargetCompatible('chat.default', 'audio', speechAsr)).toBe(true);
-    expect(isBridgeTargetCompatible('chat.default', 'document', docOcr)).toBe(true);
-    expect(isBridgeTargetCompatible('chat.default', 'video', docOcr)).toBe(false);
+    expect(isBridgeTargetCompatible('chat.standard', 'audio', speechAsr)).toBe(true);
+    expect(isBridgeTargetCompatible('chat.standard', 'document', docOcr)).toBe(true);
+    expect(isBridgeTargetCompatible('chat.standard', 'video', docOcr)).toBe(false);
 
     // NATIVE 模态自动并入必填能力：chatPlain 缺少 audio_in 应拦截
     const audioNativeProfile = makeProfile({
@@ -128,48 +129,105 @@ describe('963 model-policy-contract 纯函数引擎', () => {
     const assets = new Map([mNone, mAlways, mToggle].map((a) => [a.modelKey, a]));
     const profiles = new Map<string, PolicyContractProfileRef>();
 
-    // auto_tier + user_controlled：fast=none、pro=always_on 合法
+    // auto_tier + user_controlled + PRO_NATIVE：fast=纯文本 none、pro=视觉 always_on 合法
+    const mAlwaysVision = makeAsset({
+      modelKey: 'llm.ds.r1_vl',
+      capabilities: ['chat', 'tool_use', 'reasoning', 'vision'],
+      thinkingMode: 'always_on',
+    });
+    const mToggleVision = makeAsset({
+      modelKey: 'llm.qw.max_vl',
+      capabilities: ['chat', 'tool_use', 'reasoning', 'vision'],
+      thinkingMode: 'toggleable',
+    });
+    const assetsWithVision = new Map([mNone, mAlways, mToggle, mAlwaysVision, mToggleVision].map((a) => [a.modelKey, a]));
+
     const validSplit = makeProfile({
-      profileKey: 'chat.default',
+      profileKey: 'chat.standard',
       routingMode: 'auto_tier',
-      proRequiredCapabilities: ['structured'],
+      modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON, image: { mode: 'PRO_NATIVE' } },
       thinkingPolicy: 'user_controlled',
       fastChainJson: ['llm.qw.fast'],
-      proChainJson: ['llm.ds.r1'],
+      proChainJson: ['llm.ds.r1_vl'],
     });
-    expect(evaluateRoutingProfileContract(validSplit, assets, profiles).valid).toBe(true);
+    expect(resolveEffectiveRequiredCapabilities(validSplit).baseRequired).not.toContain('vision');
+    expect(resolveEffectiveRequiredCapabilities(validSplit).proRequired).toContain('vision');
+    expect(evaluateRoutingProfileContract(validSplit, assetsWithVision, profiles).valid).toBe(true);
 
     // auto_tier + user_controlled：fast=always_on 或 pro=none 非法
     const badSplit = makeProfile({
-      profileKey: 'chat.bad',
+      profileKey: 'chat.standard',
       routingMode: 'auto_tier',
       thinkingPolicy: 'user_controlled',
       fastChainJson: ['llm.ds.r1'],
       proChainJson: ['llm.qw.fast'],
     });
-    const badRes = evaluateRoutingProfileContract(badSplit, assets, profiles);
+    const badRes = evaluateRoutingProfileContract(badSplit, assetsWithVision, profiles);
     expect(badRes.valid).toBe(false);
     expect(badRes.violations.filter((v) => v.code === 'THINKING_POLICY_MISMATCH')).toHaveLength(2);
 
     // fixed + user_controlled 仅允许 toggleable
     const fixedUserCtrl = makeProfile({
-      profileKey: 'chat.fixed_uc',
+      profileKey: 'chat.standard',
       routingMode: 'fixed',
       thinkingPolicy: 'user_controlled',
       fixedChainJson: ['llm.qw.fast'],
     });
-    expect(evaluateRoutingProfileContract(fixedUserCtrl, assets, profiles).valid).toBe(false);
+    expect(evaluateRoutingProfileContract(fixedUserCtrl, assetsWithVision, profiles).valid).toBe(false);
 
-    // filterCandidateModelsForChain 准确分组并附中文原因
-    const filtered = filterCandidateModelsForChain({
+    // filterCandidateModelsForChain 准确分组并附中文原因（PRO_NATIVE 仅强链要求 vision）
+    const filteredPro = filterCandidateModelsForChain({
       profile: validSplit,
       chain: 'pro',
-      assets: [mNone, mAlways, mToggle],
+      assets: [mNone, mAlwaysVision, mToggleVision],
     });
-    expect(filtered.eligible.map((m) => m.modelKey)).toEqual(['llm.ds.r1', 'llm.qw.max']);
-    expect(filtered.ineligible).toHaveLength(1);
-    expect(filtered.ineligible[0]?.model.modelKey).toBe('llm.qw.fast');
-    expect(filtered.ineligible[0]?.reasons.length).toBeGreaterThanOrEqual(2);
+    expect(filteredPro.eligible.map((m) => m.modelKey)).toEqual(['llm.ds.r1_vl', 'llm.qw.max_vl']);
+    expect(filteredPro.ineligible).toHaveLength(1);
+    expect(filteredPro.ineligible[0]?.model.modelKey).toBe('llm.qw.fast');
+    expect(filteredPro.ineligible[0]?.reasons.length).toBeGreaterThanOrEqual(2);
+
+    const filteredFast = filterCandidateModelsForChain({
+      profile: validSplit,
+      chain: 'fast',
+      assets: [mNone, mAlwaysVision],
+    });
+    expect(filteredFast.eligible.map((m) => m.modelKey)).toEqual(['llm.qw.fast']);
+  });
+
+  it('926 BR-01/BR-03：内置特化约束与 fixed+PRO_NATIVE 在停用/冷启动态同样拦截', () => {
+    const assets = new Map<string, PolicyContractAssetRef>();
+    const profiles = new Map<string, PolicyContractProfileRef>();
+
+    // fixed + PRO_NATIVE 即便 DISABLED 也必须拦截
+    const fixedProNative = makeProfile({
+      profileKey: 'chat.standard',
+      routingMode: 'fixed',
+      modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON, image: { mode: 'PRO_NATIVE' } },
+      status: 'DISABLED',
+    });
+    const r1 = evaluateRoutingProfileContract(fixedProNative, assets, profiles, { allowEmptySystemColdStart: true });
+    expect(r1.valid).toBe(false);
+    expect(r1.violations.some((v) => v.code === 'PRO_NATIVE_REQUIRES_AUTO_TIER')).toBe(true);
+
+    // chat.multimodal 图片禁止 OFF 或 BRIDGE
+    const mmOff = makeProfile({
+      profileKey: 'chat.multimodal',
+      routingMode: 'auto_tier',
+      modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON, image: { mode: 'OFF' } },
+    });
+    const r2 = evaluateRoutingProfileContract(mmOff, assets, profiles, { allowEmptySystemColdStart: true });
+    expect(r2.valid).toBe(false);
+    expect(r2.violations.some((v) => v.code === 'BUILTIN_PROFILE_CONSTRAINT_VIOLATION' && v.modality === 'image')).toBe(true);
+
+    // chat.fast 禁止 always_on 思考
+    const fastAlwaysOn = makeProfile({
+      profileKey: 'chat.fast',
+      routingMode: 'fixed',
+      thinkingPolicy: 'always_on',
+    });
+    const r3 = evaluateRoutingProfileContract(fastAlwaysOn, assets, profiles, { allowEmptySystemColdStart: true });
+    expect(r3.valid).toBe(false);
+    expect(r3.violations.some((v) => v.code === 'BUILTIN_PROFILE_CONSTRAINT_VIOLATION')).toBe(true);
   });
 
   it('AC-09：资产变更反向保护三态（BLOCKED / CONFIRM_REMOVE_BACKUP / SAFE）', () => {
@@ -225,9 +283,9 @@ describe('963 model-policy-contract 纯函数引擎', () => {
     });
     expect(allRemoveImpact.verdict).toBe('BLOCKED');
 
-    // 4. 停用被 BRIDGE 绑定的 doc.ocr → BLOCKED
+    // 4. 停用或清空被 BRIDGE 绑定的 doc.ocr → BLOCKED
     const bridgeImpact = evaluateAssetChangeImpact({
-      kind: 'disable_or_delete_profile',
+      kind: 'disable_or_empty_profile',
       targetProfileKey: 'doc.ocr',
       allAssetsByKey: assets,
       allProfilesByKey: profiles,
@@ -260,7 +318,6 @@ describe('963 model-policy-contract 纯函数引擎', () => {
 
     const jevProfile = makeProfile({
       profileKey: SYSTEM_ROUTING_PROFILE_KEYS.JEV_DEFAULT,
-      profileType: 'system',
       requiredCapabilities: ['jev'],
       modalityPolicyJson: null,
       thinkingPolicy: 'off',

@@ -11,7 +11,7 @@ it('删除备选模型时确认文案使用删除，而不是停用', async () =
     new ApiHttpError(409, '目标模型在以下启用策略中作为备选或灰度节点，勾选确认后可同步移出', 'MODEL_POLICY_BACKUP_CONFIRM_REQUIRED', false, false, {
       impacts: [
         {
-          profileKey: 'chat.default',
+          profileKey: 'chat.standard',
           profileDisplayName: '经营对话默认策略',
           reason: '该模型仅作为备选节点',
           affectedChains: ['fast'],

@@ -3,9 +3,11 @@ import {
   DEFAULT_AUTO_TIER_RULES,
   DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
   DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY,
+  MODALITY_KEYS,
   PLATFORM_TENANT_ID,
   type EmbeddingModelConfig,
   type LlmModelConfig,
+  type ModalityKey,
   type ModelCapability,
   type ModelComplexityTier,
   type ModelResourcePool,
@@ -40,69 +42,69 @@ import {
 } from '../domain/thinking-params.js';
 import { resolveEffectiveProviderEndpoint } from '../protocols/presets.js';
 
-/** 估算输入字符数与多模态内容信号（图像/音频/视频/文档），供智能分级与预冻结使用 */
+/**
+ * 提取输入信号：
+ * - latestUserMessageChars：仅统计本轮最新 user 消息正文字符数（剔除 system、工具定义与历史消息）
+ * - presentNativeModalities：扫描实际发往模型的全量 messages（含多轮保留的历史原生多模态块）
+ * - estimatedInputTokens：基于全量消息与工具保守估算，供计费 Hold 预冻结使用
+ */
 export function extractInputSignals(
   messages: readonly ChatMessage[],
   tools?: readonly ChatToolDefinition[],
-  reasoningEffort?: 'low' | 'medium' | 'high',
 ): {
-  readonly totalInputChars: number;
-  readonly hasVisionContent: boolean;
-  readonly hasAudioContent: boolean;
-  readonly hasVideoContent: boolean;
-  readonly hasFileContent: boolean;
-  readonly toolCount: number;
-  readonly hasReasoningEffort: boolean;
+  readonly latestUserMessageChars: number;
+  readonly presentNativeModalities: Record<ModalityKey, boolean>;
   readonly estimatedInputTokens: number;
-  /** 955 最新用户消息文本摘要（最多 600 字），供 JEV 语义复杂度分流使用 */
+  /** 最新用户消息文本摘要（最多 600 字），供 JEV 语义复杂度分流使用 */
   readonly latestUserPromptSnippet: string;
 } {
-  let totalInputChars = 0;
-  let hasVisionContent = false;
-  let hasAudioContent = false;
-  let hasVideoContent = false;
-  let hasFileContent = false;
+  let allCharsForEstimate = 0;
+  let latestUserMessageChars = 0;
   let latestUserPromptSnippet = '';
+  const presentNativeModalities: Record<ModalityKey, boolean> = {
+    image: false,
+    audio: false,
+    video: false,
+    document: false,
+  };
   for (const m of messages) {
     let msgText = '';
     if (typeof m.content === 'string') {
-      totalInputChars += m.content.length;
+      allCharsForEstimate += m.content.length;
       msgText = m.content;
     } else {
       for (const p of m.content) {
         if (p.type === 'text') {
-          totalInputChars += p.text.length;
+          allCharsForEstimate += p.text.length;
           msgText += (msgText ? ' ' : '') + p.text;
         } else if (p.type === 'image') {
-          hasVisionContent = true;
-          totalInputChars += 512;
+          presentNativeModalities.image = true;
+          allCharsForEstimate += 512;
         } else if (p.type === 'audio') {
-          hasAudioContent = true;
-          totalInputChars += 1024;
+          presentNativeModalities.audio = true;
+          allCharsForEstimate += 1024;
         } else if (p.type === 'video') {
-          hasVideoContent = true;
-          totalInputChars += 2048;
+          presentNativeModalities.video = true;
+          allCharsForEstimate += 2048;
         } else if (p.type === 'file') {
-          hasFileContent = true;
-          totalInputChars += 1024;
+          presentNativeModalities.document = true;
+          allCharsForEstimate += 1024;
         }
       }
     }
-    if (m.role === 'user' && msgText.trim()) {
-      latestUserPromptSnippet = msgText.trim().slice(0, 600);
+    if (m.role === 'user') {
+      latestUserMessageChars = msgText.length;
+      if (msgText.trim()) {
+        latestUserPromptSnippet = msgText.trim().slice(0, 600);
+      }
     }
   }
   const toolCount = tools?.length ?? 0;
   // 保守按每 2 字符 1 Token 估算输入，防止极短输入估出 0
-  const estimatedInputTokens = Math.max(16, Math.ceil(totalInputChars / 2) + toolCount * 80);
+  const estimatedInputTokens = Math.max(16, Math.ceil(allCharsForEstimate / 2) + toolCount * 80);
   return {
-    totalInputChars,
-    hasVisionContent,
-    hasAudioContent,
-    hasVideoContent,
-    hasFileContent,
-    toolCount,
-    hasReasoningEffort: reasoningEffort !== undefined,
+    latestUserMessageChars,
+    presentNativeModalities,
     estimatedInputTokens,
     latestUserPromptSnippet,
   };
@@ -144,11 +146,7 @@ export async function resolveCandidatePlan(input: {
   readonly stickyStore?: ModelStickyStore;
   readonly customRouter?: ComplexityRouterPort;
 }): Promise<CandidateResolutionPlan> {
-  const sig = extractInputSignals(
-    input.messages,
-    input.tools,
-    input.callerOverrides?.reasoningEffort,
-  );
+  const sig = extractInputSignals(input.messages, input.tools);
 
   // 模式 A：指定具体模型调用（深度思考模型单次默认放宽至 90s，总预算 150s，仍受底座硬顶约束）
   if (input.target.mode === 'model') {
@@ -236,45 +234,44 @@ export async function resolveCandidatePlan(input: {
       effectiveThinking,
     });
   } else {
-    // auto_tier 2 档智能分级 + 963 proRequiredCapabilities & 思考分档强一致硬触发
-    const proHardCaps = new Set<ModelCapability>(profile.proRequiredCapabilities ?? []);
-    const needsProByCapability =
-      (input.hasOutputSchema && proHardCaps.has('structured')) ||
-      (sig.toolCount > 0 && proHardCaps.has('tool_use')) ||
-      (sig.hasVisionContent && proHardCaps.has('vision')) ||
-      (sig.hasAudioContent && proHardCaps.has('audio_in')) ||
-      (sig.hasVideoContent && proHardCaps.has('video_in')) ||
-      (sig.hasFileContent && proHardCaps.has('file_in')) ||
-      (effectiveThinking === 'on' && proHardCaps.has('reasoning'));
-
-    const fastHasNonThinking = profile.fastChainJson.some(
-      (k) => input.snapshot.assetsByKey.get(k)?.thinkingMode === 'none',
-    );
-    const needsProByThinking =
-      profile.thinkingPolicy === 'user_controlled' && effectiveThinking === 'on' && fastHasNonThinking;
-
-    if (needsProByCapability || needsProByThinking) {
-      resolvedTier = 'pro';
-      tierDecisionSource = 'rule_engine';
+    // auto_tier 双档智能分级确定性漏斗（BR-05 / BR-06）：
+    // 1. 显式 complexityHint -> 2. 硬能力升档（PRO_NATIVE 全消息原生块 ∨ 开启思考且快链含 none 模型）-> 3. 本轮用户正文长度 -> 4. 可选 JEV -> fast
+    if (input.target.complexityHint) {
+      resolvedTier = input.target.complexityHint;
+      tierDecisionSource = 'explicit_hint';
     } else {
-      const tierRes = await resolveComplexityTier(
-        {
-          explicitHint: input.target.complexityHint,
-          totalInputChars: sig.totalInputChars,
-          hasVisionContent: sig.hasVisionContent,
-          toolCount: sig.toolCount,
-          hasReasoningEffort: sig.hasReasoningEffort || effectiveThinking === 'on',
-          latestUserPromptSnippet: sig.latestUserPromptSnippet,
-          profileKey: profile.profileKey,
-          isInternalCostOnly: input.ctx.tenantId === PLATFORM_TENANT_ID,
-          traceId: input.ctx.traceId,
-        },
-        profile.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES,
-        input.customRouter,
+      const mp = profile.modalityPolicyJson;
+      const needsProByProNative = Boolean(
+        mp &&
+          MODALITY_KEYS.some(
+            (mod) => mp[mod].mode === 'PRO_NATIVE' && sig.presentNativeModalities[mod],
+          ),
       );
-      resolvedTier = tierRes.tier;
-      tierDecisionSource = tierRes.source;
-      tierDecisionLatencyMs = tierRes.tierDecisionLatencyMs ?? null;
+      const fastHasNonThinking = profile.fastChainJson.some(
+        (k) => input.snapshot.assetsByKey.get(k)?.thinkingMode === 'none',
+      );
+      // auto_tier 下快链全部支持思考时留在快链走正常分级；仅当快链含 thinkingMode === 'none' 模型时硬升档至强链
+      const needsProByThinking = effectiveThinking === 'on' && fastHasNonThinking;
+
+      if (needsProByProNative || needsProByThinking) {
+        resolvedTier = 'pro';
+        tierDecisionSource = 'rule_engine';
+      } else {
+        const tierRes = await resolveComplexityTier(
+          {
+            latestUserMessageChars: sig.latestUserMessageChars,
+            latestUserPromptSnippet: sig.latestUserPromptSnippet,
+            profileKey: profile.profileKey,
+            isInternalCostOnly: input.ctx.tenantId === PLATFORM_TENANT_ID,
+            traceId: input.ctx.traceId,
+          },
+          profile.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES,
+          input.customRouter,
+        );
+        resolvedTier = tierRes.tier;
+        tierDecisionSource = tierRes.source;
+        tierDecisionLatencyMs = tierRes.tierDecisionLatencyMs ?? null;
+      }
     }
 
     if (resolvedTier === 'fast') {

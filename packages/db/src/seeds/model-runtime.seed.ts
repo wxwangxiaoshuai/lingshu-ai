@@ -23,7 +23,6 @@ interface SystemRoutingProfileSeedSpec {
   readonly ownerModule: string;
   readonly triggerDescription: string;
   readonly requiredCapabilities: readonly ModelCapability[];
-  readonly proRequiredCapabilities: readonly ModelCapability[];
   readonly modalityPolicyJson: ModalityPolicyJson | null;
   readonly thinkingPolicy: ThinkingPolicy;
   readonly routingMode: RoutingMode;
@@ -42,18 +41,17 @@ interface SystemRoutingProfileSeedSpec {
 const SYSTEM_SEED_ACTOR = 'usr_system_seed' as UserId;
 
 /**
- * 963 全量 13 条系统内置路由策略 Seed 唯一初始化源（运营台禁止删除）
+ * 固定 17 条系统内置模型路由策略 Seed 唯一初始化源（4 档数字员工对话 + 13 条系统专用功能）
  * 全部以空链（[]）待绑定态初始化，彻底杜绝幽灵模型 Key 硬编码
  */
 export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedSpec[] = [
   {
-    profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEFAULT,
-    displayName: '经营对话默认策略',
-    description: 'Agent Runtime 默认对话策略，支持极速省钱档与旗舰强推理档智能分级及用户可控深度思考',
+    profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_STANDARD,
+    displayName: '标准经营对话',
+    description: '面向日常经营对话与多步协作的主力档，兼顾响应速度与复杂分析质量',
     ownerModule: 'agent',
-    triggerDescription: 'Agent 预设未显式指定专用策略时命中',
+    triggerDescription: '默认数字员工对话档位及 GEO 一稿多态长文改写',
     requiredCapabilities: ['chat', 'tool_use'],
-    proRequiredCapabilities: ['structured'],
     modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON },
     thinkingPolicy: 'user_controlled',
     routingMode: 'auto_tier',
@@ -64,14 +62,48 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     poolOverride: null,
   },
   {
-    profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_GENERAL,
-    displayName: '通用对话与智能分级',
-    description: '面向商家日常对话与复杂任务的默认策略，支持极速省钱档与旗舰强推理档自动切换',
-    ownerModule: 'general',
-    triggerDescription: '通用对话、视觉理解或工具调用未指定专用策略时默认命中',
+    profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEEP,
+    displayName: '深度决策对话',
+    description: '面向法务审核、经营参谋与复杂策略推演，默认开启深度推理',
+    ownerModule: 'agent',
+    triggerDescription: '法务合规顾问、多店经营参谋等深度推理数字员工',
     requiredCapabilities: ['chat', 'tool_use'],
-    proRequiredCapabilities: ['structured'],
     modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON },
+    thinkingPolicy: 'always_on',
+    routingMode: 'fixed',
+    autoTierRulesJson: null,
+    defaultMaxOutputTokens: 8_192,
+    attemptTimeoutMs: 90_000,
+    totalTimeoutMs: 180_000,
+    poolOverride: null,
+  },
+  {
+    profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_FAST,
+    displayName: '极速轻量对话',
+    description: '面向高频短对话、企微客服自动回复与轻量后台生成，低延迟低成本',
+    ownerModule: 'agent',
+    triggerDescription: '企微基础客服、语音外呼、企微自动回复/养熟/线索抽取及摘要回退',
+    requiredCapabilities: ['chat', 'tool_use'],
+    modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON },
+    thinkingPolicy: 'off',
+    routingMode: 'fixed',
+    autoTierRulesJson: null,
+    defaultMaxOutputTokens: 2_048,
+    attemptTimeoutMs: 30_000,
+    totalTimeoutMs: 60_000,
+    poolOverride: null,
+  },
+  {
+    profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_MULTIMODAL,
+    displayName: '多模态对话',
+    description: '面向图文/音视频理解、创意内容与图片语义识别，保障原生视觉理解能力',
+    ownerModule: 'agent',
+    triggerDescription: '直播场控、知识库图片理解与企微客户发图描述',
+    requiredCapabilities: ['chat', 'tool_use'],
+    modalityPolicyJson: {
+      ...DEFAULT_MODALITY_POLICY_JSON,
+      image: { mode: 'PRO_NATIVE' },
+    },
     thinkingPolicy: 'user_controlled',
     routingMode: 'auto_tier',
     autoTierRulesJson: { ...DEFAULT_AUTO_TIER_RULES },
@@ -87,8 +119,7 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'compliance',
     triggerDescription: '商家文案发布前触发合规改写时自动调用',
     requiredCapabilities: ['chat', 'structured'],
-    proRequiredCapabilities: [],
-    modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON },
+    modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
     autoTierRulesJson: null,
@@ -104,8 +135,7 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'compliance',
     triggerDescription: '静态词库初筛命中 WARN 或开启深度语义审查时自动调用',
     requiredCapabilities: ['chat', 'structured'],
-    proRequiredCapabilities: [],
-    modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON },
+    modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
     autoTierRulesJson: null,
@@ -121,7 +151,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'compliance',
     triggerDescription: '平台词库进化引擎评估候选替换词是否自动转正时调用',
     requiredCapabilities: ['jev'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -138,7 +167,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'brand_kb',
     triggerDescription: '文档切片入库与知识库检索向量生成',
     requiredCapabilities: ['embedding'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -160,7 +188,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'brand_kb',
     triggerDescription: '对话 RAG 检索重排',
     requiredCapabilities: ['rerank'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -180,7 +207,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'brand_kb',
     triggerDescription: '商家上传 PDF/图片资料解析',
     requiredCapabilities: ['ocr'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -201,7 +227,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'content_safety',
     triggerDescription: '图文素材与对外发布前底线安全审核',
     requiredCapabilities: ['moderation'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -221,7 +246,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'content_factory',
     triggerDescription: '文生图与图生图异步生成请求',
     requiredCapabilities: ['image_gen'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -242,7 +266,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'short_video',
     triggerDescription: 'AIGC 短视频异步生成请求',
     requiredCapabilities: ['video_gen'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -263,7 +286,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'brand_kb',
     triggerDescription: '音频与视频语音转写请求',
     requiredCapabilities: ['asr'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -284,7 +306,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'content_factory',
     triggerDescription: '文本转语音合成请求',
     requiredCapabilities: ['tts'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -304,7 +325,6 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     ownerModule: 'general',
     triggerDescription: '业务模块发起通用轻量裁决（choice / noul / score）时默认命中',
     requiredCapabilities: ['jev'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -319,9 +339,8 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     displayName: 'Agent 轻量辅助任务',
     description: '用于长会话上下文摘要（Compaction）、首轮语义标题生成等内部轻量辅助任务，强制关闭深度思考以控制延迟与成本',
     ownerModule: 'agent',
-    triggerDescription: 'Agent Runtime 触发上下文压缩摘要或首轮会话标题生成时命中（未绑定模型链时自动回退 chat.default 极速档）',
+    triggerDescription: 'Agent Runtime 触发上下文压缩摘要或首轮会话标题生成时命中（未绑定模型链时自动回退 chat.fast）',
     requiredCapabilities: ['chat'],
-    proRequiredCapabilities: [],
     modalityPolicyJson: null,
     thinkingPolicy: 'off',
     routingMode: 'fixed',
@@ -334,7 +353,7 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
 ];
 
 /**
- * 幂等初始化 13 条系统内置模型路由策略（空链待绑定态，可重复执行，不覆盖运营已修改的路由链）
+ * 幂等初始化 17 条系统内置模型路由策略（空链待绑定态，可重复执行，不覆盖运营已修改的路由链）
  */
 export async function seedModelRoutingProfiles(db: LingShuDb): Promise<{
   readonly profilesEnsured: number;
@@ -361,11 +380,9 @@ export async function seedModelRoutingProfiles(db: LingShuDb): Promise<{
         profileKey: spec.profileKey,
         displayName: spec.displayName,
         description: spec.description,
-        profileType: 'system',
         ownerModule: spec.ownerModule,
         triggerDescription: spec.triggerDescription,
         requiredCapabilities: [...spec.requiredCapabilities],
-        proRequiredCapabilities: [...spec.proRequiredCapabilities],
         modalityPolicyJson: spec.modalityPolicyJson,
         thinkingPolicy: spec.thinkingPolicy,
         routingMode: spec.routingMode,

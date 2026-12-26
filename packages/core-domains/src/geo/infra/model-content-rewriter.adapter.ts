@@ -59,7 +59,7 @@ function buildRequest(req: RewriteInput) {
           : '';
 
       return {
-        target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_DEFAULT },
+        target: { mode: 'profile', profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_STANDARD },
         idempotencyKey: req.idempotencyKey,
         maxOutputTokens: 4096,
         billingContext:

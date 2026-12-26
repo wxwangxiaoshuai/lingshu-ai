@@ -407,7 +407,7 @@ export function createDefaultPresetResolverPort(): PresetResolverPort {
         allowedTools: ['kb_search', 'compliance_check', 'compliance_rewrite', 'read_attachment', 'skill_load'],
         connectorPolicy: DEFAULT_AGENT_CONNECTOR_POLICY,
         kbPolicy: DEFAULT_AGENT_KB_POLICY,
-        modelProfileKey: 'chat.default',
+        modelProfileKey: 'chat.standard',
       };
     },
     async exists(_ctx, agentCode) {

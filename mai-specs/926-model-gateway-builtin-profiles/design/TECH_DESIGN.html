@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>模型网关内置策略体系重构与多模态契约极简化 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构与原则</a>
+        <a href="#decisions">关键决策</a>
+        <a href="#schema">数据结构与迁移</a>
+        <a href="#dataflow">路由与自省数据流</a>
+        <a href="#modules">模块与接口边界</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#risks">风险与兼容</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">模型网关内置策略体系重构与多模态契约极简化</h1>
+          <p class="hero-lead">收敛模型网关为固定 17 条系统内置策略（4 档数字员工对话 + 13 条系统专用），以四模态四态契约（关闭 / 全链原生 / 仅强链原生 / 桥接）与深度思考契约作为唯一能力真源，重构双档智能分级并一次性物理清理全部历史废弃列与代码。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 420 210" width="100%" height="auto" role="img" aria-label="固定 17 条内置策略与四态契约架构示意图">
+              <rect x="10" y="14" width="175" height="84" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="24" y="36" fill="var(--doc-brand)" font-size="12" font-weight="700">4 档数字员工对话策略</text>
+              <text x="24" y="55" fill="var(--doc-text)" font-size="10.5">chat.standard · 默认双档</text>
+              <text x="24" y="70" fill="var(--doc-text)" font-size="10.5">chat.deep · 深度推理</text>
+              <text x="24" y="85" fill="var(--doc-text)" font-size="10.5">chat.fast / chat.multimodal</text>
+
+              <rect x="10" y="112" width="175" height="84" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.4"/>
+              <text x="24" y="134" fill="var(--doc-text)" font-size="12" font-weight="700">13 条系统专用功能策略</text>
+              <text x="24" y="153" fill="var(--doc-text)" font-size="10.5" opacity="0.8">compliance.* / kb.* / doc.ocr</text>
+              <text x="24" y="168" fill="var(--doc-text)" font-size="10.5" opacity="0.8">safety.* / media.* / speech.*</text>
+              <text x="24" y="183" fill="var(--doc-text)" font-size="10.5" opacity="0.8">jev.default / agent.utility</text>
+
+              <rect x="225" y="14" width="185" height="182" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" stroke-dasharray="4 3"/>
+              <text x="239" y="36" fill="var(--doc-brand)" font-size="12" font-weight="700">唯一能力真源（四态契约）</text>
+              <rect x="239" y="48" width="157" height="28" rx="6" fill="var(--doc-brand)" fill-opacity="0.08" stroke="var(--doc-brand)" stroke-opacity="0.35"/>
+              <text x="249" y="66" fill="var(--doc-text)" font-size="10.5">OFF · NATIVE · PRO_NATIVE · BRIDGE</text>
+              <text x="239" y="96" fill="var(--doc-text)" font-size="10.5" font-weight="600">运行期闭环</text>
+              <text x="239" y="114" fill="var(--doc-text)" font-size="10">• 全消息含 PRO_NATIVE 块 → 强链</text>
+              <text x="239" y="130" fill="var(--doc-text)" font-size="10">• 仅统计本轮用户正文（1500字）</text>
+              <text x="239" y="146" fill="var(--doc-text)" font-size="10">• always_on 严禁下发关思考参数</text>
+              <text x="239" y="162" fill="var(--doc-text)" font-size="10">• 自省投影 NATIVE，仅查强链熔断</text>
+              <text x="239" y="180" fill="var(--doc-brand)" font-size="10" font-weight="600">零技术债：物理清理废弃列与旧Key</text>
+
+              <line x1="185" y1="56" x2="225" y2="56" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <polygon points="225,56 218,52 218,60" fill="var(--doc-brand)"/>
+              <line x1="185" y1="154" x2="225" y2="154" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.4"/>
+              <polygon points="225,154 218,150 218,158" fill="var(--doc-text)" fill-opacity="0.4"/>
+            </svg>
+          </div>
+          <figcaption>固定 17 条内置策略体系与四态多模态唯一契约真源</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>单一事实来源（SSOT）</strong>：17 条内置策略目录、分组（<code>chat</code> / <code>specialized</code>）、系统锁定基础能力、特化约束（<code>chat.multimodal</code> 图片锁定原生、<code>chat.fast</code> 禁 <code>always_on</code> 思考）与四态推导纯函数全部集中于 <code>@lingshu/shared</code>。</li>
+            <li><strong>零技术债一次性清理</strong>：不保留旧策略 Key 兼容别名，物理删除 <code>pro_required_capabilities</code>、<code>profile_type</code> 列及索引、自定义策略 CRUD 与 <code>upgradeOnToolsMinCount</code> / <code>upgradeOnVision</code> 废弃规则。</li>
+            <li><strong>运行期强一致与防回归</strong>：能力自省、候选规划、复杂度分流与全协议思考参数构造统一对齐四态语义，保证多轮历史原图不落纯文本快链，且严禁向 <code>always_on</code> 模型下发关闭思考参数。</li>
+            <li><strong>最小侵入与 UI 规范</strong>：不新增表或中间件；管理端严格沿用 V4 灵动版设计规范与 <code>@lingshu/ui</code> 语义原语，零原生表单控件，零抽屉。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨包模块职责与依赖收敛架构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 跨包模块职责与依赖收敛架构
+    subgraph Shared["@lingshu/shared（唯一契约真源）"]
+        S1["17 条内置策略 SSOT 与锁定约束"]
+        S2["四态契约推导 OFF / NATIVE / PRO_NATIVE / BRIDGE"]
+        S3["反向依赖影响评估 model-policy-impact"]
+    end
+    subgraph DB["@lingshu/db（瘦身与幂等回迁）"]
+        D1["Migration 0063：建4档 → 继承链 → 回迁员工 → 删旧行与废弃列"]
+        D2["Schema 删 pro_required_capabilities / profile_type"]
+        D3["Seed 17 条内置策略 + 11 官方员工默认映射"]
+    end
+    subgraph Runtime["@lingshu/model-runtime（分流与自省）"]
+        R1["candidate-planner：PRO_NATIVE 全消息升档 + 本轮用户正文计数"]
+        R2["tier-router：删工具数/旧视觉规则，保留正文阈值 + JEV"]
+        R3["capability-introspector：PRO_NATIVE 投影 NATIVE，仅查强链熔断"]
+        R4["thinking-params：全协议保护 always_on 禁下发关思考参数"]
+    end
+    subgraph API["apps/api + 业务调用方"]
+        A1["model-gateway：删 POST/DELETE，PUT 强校验 17 条白名单"]
+        A2["agent-preset：modelProfileKey 强校验 4 档白名单"]
+        A3["后台归口：企微→fast / GEO→standard / KB图→multimodal"]
+    end
+    subgraph Admin["apps/web-admin"]
+        U1["RoutingProfilesTab：4+13 分组 + 关联员工数"]
+        U2["RoutingProfileFormModal：四态控件 + 删两排勾选框 + 桥接引导"]
+        U3["AgentProfileModal / VersionTab：仅 4 档 + 空链提醒"]
+    end
+    Shared --&gt; DB
+    Shared --&gt; Runtime
+    Shared --&gt; API
+    Shared --&gt; Admin
+    DB --&gt; API
+    Runtime --&gt; API
+    API --&gt; Admin</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="decisions">
+          <h2><span data-icon="summary" aria-hidden="true"></span>关键决策与取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>决策项</th>
+                  <th>推荐方案与理由</th>
+                  <th>代价与备选</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>内置策略规格集中于 <code>@lingshu/shared</code></td>
+                  <td>17 条 Key、锁定基础能力、特化约束与默认桥接映射收口为单一常量，前后端与 Seed 零漂移</td>
+                  <td>新增系统策略需同步改常量与 Seed（低频可接受）；备选存数据库元字段会增加表列与同步复杂度</td>
+                </tr>
+                <tr>
+                  <td>协议层统一保护 <code>always_on</code> 思考模型</td>
+                  <td>补齐 <code>buildVercelThinkingProviderOptions</code> 对 <code>always_on + off</code> 的拦截，与 OpenAI 兼容驱动一致，覆盖全部 4 类协议</td>
+                  <td>零运行开销；备选在规划层覆写用户思考意图会丢失原始请求观测</td>
+                </tr>
+                <tr>
+                  <td>单次聚合查询统计关联数字员工数</td>
+                  <td>经只读窄端口一次 <code>GROUP BY</code> 按活跃员工生效版（已发布优先，无则最新草稿）统计，杜绝 N+1 与跨域直查表</td>
+                  <td>需在 <code>agent-preset.repo.ts</code> 增 15 行聚合查询；备选由前端拉全量员工会扩大权限面</td>
+                </tr>
+                <tr>
+                  <td>迁移 0063 清洗废弃分级键与系统专用存量字段</td>
+                  <td>移除 <code>upgradeOnToolsMinCount</code> / <code>upgradeOnVision</code> / <code>upgradeOnReasoning</code>，旧默认 <code>4000</code> 校准为 <code>1500</code>；13 条系统专用策略统一归位 <code>fixed</code>、清 <code>modality_policy_json</code> 与校准锁定能力</td>
+                  <td>无法区分“恰好手填 4000”场景，但旧值含 System Prompt 恒升档，收敛至 1500 更契合方案 A</td>
+                </tr>
+                <tr>
+                  <td><code>auto_tier</code> 深度思考分流：快链支持思考则留快链</td>
+                  <td>移除 <code>tier-router</code> 的 <code>upgradeOnReasoning</code> 无条件升档，仅由 <code>candidate-planner</code> 在快链含 <code>thinkingMode === 'none'</code> 模型时硬升档</td>
+                  <td>避免 <code>toggleable</code> 快链被误升强链，且杜绝 <code>auto_tier + always_on</code> 锁死强链</td>
+                </tr>
+                <tr>
+                  <td>物理移除自定义策略 <code>POST / DELETE</code></td>
+                  <td>仅保留 <code>PUT /profiles/:profileKey</code> 且锁定 17 条白名单与基础能力，贯彻零技术债原则</td>
+                  <td>旧脚本调用 <code>POST / DELETE</code> 将返回 404，管理端与后端需同批发布</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="schema">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与幂等迁移</h2>
+          <p>本次不新增表，仅对 <code>model_routing_profiles</code> 执行废弃列物理清理，并将 <code>agent_preset_versions.model_profile_key</code> 列 DDL 默认值迁为 <code>'chat.standard'</code>。全表保持零物理外键与完整中文 <code>COMMENT</code>。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>变更后的核心表结构与逻辑关联（零物理外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 模型路由策略与数字员工版本逻辑关联
+    model_routing_profiles {
+        text id PK "主键 mprf_xxx"
+        text profile_key UK "固定 17 条内置策略键"
+        text display_name "中文展示名"
+        jsonb required_capabilities "系统锁定基础能力"
+        jsonb modality_policy_json "四模态四态 OFF/NATIVE/PRO_NATIVE/BRIDGE"
+        text thinking_policy "off / user_controlled / always_on"
+        text routing_mode "fixed / auto_tier"
+        jsonb fixed_chain_json "固定主备模型链"
+        jsonb fast_chain_json "极速省钱档模型链"
+        jsonb pro_chain_json "旗舰强推理档模型链"
+        jsonb auto_tier_rules_json "inputCharThreshold(1500) / enableJevRouter / jevTimeoutMs"
+        text status "ACTIVE / DISABLED"
+    }
+    agent_preset_versions {
+        text id PK "版本主键"
+        text preset_id "逻辑外键指向 agent_presets"
+        text agent_code "数字员工编码"
+        int version "版本号"
+        text model_profile_key "默认 chat.standard，限 4 档内置对话策略"
+        text status "DRAFT / PUBLISHED / ARCHIVED"
+    }
+    model_routing_profiles ||--o{ agent_preset_versions : "逻辑关联 profile_key"</pre>
+            </details>
+          </figure>
+
+          <h3>迁移 0063 幂等执行顺序</h3>
+          <ol>
+            <li><code>ON CONFLICT DO NOTHING</code> 初始化 4 档新对话策略空链骨架（<code>chat.standard</code> / <code>chat.deep</code> / <code>chat.fast</code> / <code>chat.multimodal</code>）；</li>
+            <li>仅当 <code>chat.standard</code> 三条链均为空时，按 <code>chat.default → chat.general</code> 优先级继承已有路由链、多模态、思考、粘滞、灰度与超时配置；</li>
+            <li>清洗全表 <code>auto_tier_rules_json</code>，删除 <code>upgradeOnToolsMinCount</code>、<code>upgradeOnVision</code> 与 <code>upgradeOnReasoning</code>，并将旧默认值 <code>4000</code> 校准为 <code>1500</code>；</li>
+            <li>规范化清洗 13 条系统专用策略存量字段：若误改 <code>auto_tier</code> 且 <code>fixed_chain_json</code> 为空则迁回非空链，随后统一置 <code>routing_mode = 'fixed'</code>、<code>modality_policy_json = NULL</code>、<code>auto_tier_rules_json = NULL</code>、<code>thinking_policy = 'off'</code> 并校准 <code>required_capabilities</code>；</li>
+            <li>按官方映射回迁所有非 4 档 <code>agent_preset_versions.model_profile_key</code>（法务/多店参谋→<code>chat.deep</code>，企微客服/语音外呼→<code>chat.fast</code>，直播场控→<code>chat.multimodal</code>，其余→<code>chat.standard</code>），更新列默认值为 <code>'chat.standard'</code>；</li>
+            <li>物理删除 17 条白名单之外的全部旧策略行（不影响历史 <code>model_invocation_logs</code> 逻辑文本查询）；</li>
+            <li><code>DROP INDEX IF EXISTS idx_mprf_type_status</code>，物理 <code>DROP COLUMN IF EXISTS pro_required_capabilities, profile_type</code>。</li>
+          </ol>
+        </section>
+
+        <section id="dataflow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>路由分流与能力自省数据流</h2>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>双档智能分级（auto_tier）与 PRO_NATIVE 强制升档决策漏斗</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TD
+    accTitle: 双档智能分级与 PRO_NATIVE 强制升档决策漏斗
+    A["收到对话请求（全量 messages + 思考意图）"] --&gt; B{"存在显式 complexityHint?"}
+    B --&gt;|"是"| C["按显式档位路由（explicit_hint）"]
+    B --&gt;|"否"| D{"触发硬能力升档?\n1. 全量 messages 含 PRO_NATIVE 原生块\n2. 开启深度思考且快链含 none 模型"}
+    D --&gt;|"是"| E["强制路由至强链 pro（禁静默降档 fast）"]
+    D --&gt;|"否"| F{"仅本轮最新 user 正文字数\n&gt;= inputCharThreshold（默认 1500）?"}
+    F --&gt;|"是"| E
+    F --&gt;|"否"| G{"开启 JEV 分流且 jev.default 就绪\n且非内部 COST_ONLY?"}
+    G --&gt;|"是"| H["调用 jev.default（800ms 超时降级 fast）"]
+    H --&gt;|"复杂任务"| E
+    H --&gt;|"简单任务/超时"| I["命中快链 fast"]
+    G --&gt;|"否"| I
+    E --&gt; J["协议层参数构造：\nalways_on 模型严禁下发关闭思考参数"]
+    I --&gt; K{"快链全熔断?"}
+    K --&gt;|"是且强链无 always_on 冲突"| E
+    K --&gt;|"否"| L["执行快链模型"]</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>PRO_NATIVE 能力自省投影与熔断降级时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: PRO_NATIVE 能力自省投影与熔断降级时序
+    participant W as 商家端工作台
+    participant I as CapabilityIntrospector
+    participant C as ConfigCache (5s L1+Ver)
+    participant B as RedisCircuitBreaker
+    W-&gt;&gt;I: resolveEffectiveCapabilities(profileKey)
+    I-&gt;&gt;C: getSnapshot()
+    C--&gt;&gt;I: snapshot (version + profiles + assets)
+    Note over I: 模态为 PRO_NATIVE 时仅收集 proChainJson<br/>及启用中强链灰度 proModelKey
+    I-&gt;&gt;B: isAllowingTraffic(capableProKeys)
+    alt 至少 1 个强链节点健康
+        B--&gt;&gt;I: true
+        I--&gt;&gt;W: status = NATIVE（脱敏，不暴露 PRO_NATIVE）
+    else 强链节点全部熔断或为空
+        B--&gt;&gt;I: false
+        I--&gt;&gt;W: status = DEGRADED + 友好提示
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块边界与接口契约</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块 / 端点</th>
+                  <th>变更行为与边界约束</th>
+                  <th>权限 / 失败与反向保护</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/admin/model-gateway/profiles</code></td>
+                  <td>移除 <code>profileType</code> / <code>proRequiredCapabilities</code>；新增 <code>profileGroup</code>、<code>boundAgentCount</code>（单次聚合）、<code>bizUsageSummary</code></td>
+                  <td>只读角色可查；零 N+1 查询</td>
+                </tr>
+                <tr>
+                  <td><code>PUT /api/v1/admin/model-gateway/profiles/:profileKey</code></td>
+                  <td>强校验 17 条白名单；强制锁定基础能力与特化约束（<code>chat.multimodal</code> 图片原生、<code>chat.fast</code> 禁 <code>always_on</code>、13 条系统策略锁定 <code>fixed</code>）</td>
+                  <td>需 <code>admin.model_gateway.manage</code> + 咨询锁 + 审计；清空被桥接辅助策略模型链返回 <code>409 MODEL_POLICY_BRIDGE_REFERENCED</code></td>
+                </tr>
+                <tr>
+                  <td><code>POST /profiles</code> 与 <code>DELETE /profiles/:key</code></td>
+                  <td>物理删除路由、Service 与前端调用代码</td>
+                  <td>直接返回 404</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/admin/agent/chat-routing-profiles</code></td>
+                  <td>严格返回 4 档内置对话策略及能力摘要与 <code>hasBoundModels</code>；员工写接口强制 4 档白名单</td>
+                  <td>非法 Key 返回 <code>400</code>；选空链策略前端展示 <code>InlineCallout</code> 引导跳转模型网关</td>
+                </tr>
+                <tr>
+                  <td>后台非对话调用归口</td>
+                  <td>企微客服/养熟/线索抽取/摘要回退及素材摘要（<code>asset-encoder SUMMARY</code>）→ <code>chat.fast</code>；GEO 长文改写 → <code>chat.standard</code>；KB 图片理解、企微发图描述及素材视觉（<code>asset-encoder VISION</code>）→ <code>chat.multimodal</code></td>
+                  <td>全仓零 <code>chat.default</code> / <code>chat.general</code> 残留</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/model-runtime.ts             # 17 条内置策略 SSOT、PRO_NATIVE、AutoTierRules 瘦身
+! packages/shared/src/model-policy-contract.ts     # 四态唯一真源推导、特化约束校验、删 proRequiredCapabilities
+! packages/shared/src/model-policy-impact.ts       # 反向保护覆盖 PRO_NATIVE 强链与桥接目标清空模型链
++ packages/db/migrations/0063_model_gateway_builtin_profiles.sql  # 幂等建4档/继承链/回迁员工/物理删废弃列与旧行
+! packages/db/src/schema/model-runtime.ts          # 删除 pro_required_capabilities / profile_type 列与索引
+! packages/db/src/schema/agent.ts                  # agent_preset_versions.model_profile_key 默认值迁为 chat.standard
+! packages/db/src/repositories/model-runtime.repository.ts  # 删自定义策略创建/删除与废弃字段
+! packages/db/src/repositories/agent-preset.repo.ts         # 新增 countActivePresetsByModelProfileKeyPlatform 单次聚合
+! packages/db/src/seeds/model-runtime.seed.ts      # 固定 17 条内置策略幂等 Seed
+! packages/db/src/seeds/agent-presets.seed.ts      # 11 位官方数字员工默认 4 档策略映射
+! packages/model-runtime/src/core/candidate-planner.ts      # PRO_NATIVE 全消息升档 + 仅快链含 none 时思考硬升档 + 本轮正文计数
+! packages/model-runtime/src/domain/tier-router.ts          # 物理删 upgradeOnToolsMinCount / upgradeOnVision / upgradeOnReasoning
+! packages/model-runtime/src/core/capability-introspector.ts # NATIVE/PRO_NATIVE 统一灰度核查口径，PRO_NATIVE 对外投影 NATIVE
+! packages/model-runtime/src/domain/thinking-params.ts      # 补齐 Vercel 驱动 always_on 禁下发关思考参数
+! packages/model-runtime/src/adapters/asset-encoder.ts      # VISION 归口 chat.multimodal，SUMMARY 归口 chat.fast
+! apps/api/src/modules/model-gateway/*             # 删 POST/DELETE，收紧 PUT 校验与上游桥接保护，聚合 boundAgentCount
+! apps/api/src/modules/agent/* &amp; apps/api/src/app.ts        # 员工模型路由收口至 4 档白名单与默认 chat.standard
+! packages/{agent-runtime,kb,core-domains}/** &amp; apps/job-worker/src/worker-app.ts  # 后台调用归口
+! apps/web-admin/src/pages/llm-gateway/* &amp; pages/agents/detail/*  # 4+13 分组、四态弹窗、桥接引导、员工 4 档联动</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计示意">
+              <button type="button" role="tab" aria-selected="true" data-tab="contract">四态能力推导（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="planner">PRO_NATIVE 升档与正文计数（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="introspect">自省强链投影与思考保护（拟议代码）</button>
+            </div>
+            <div role="tabpanel" data-panel="contract">
+              <pre><code class="language-typescript">// packages/shared/src/model-policy-contract.ts（拟议代码）
+export function resolveEffectiveRequiredCapabilities(
+  profile: Pick&lt;PolicyContractProfileRef, 'requiredCapabilities' | 'modalityPolicyJson'&gt;,
+): {
+  readonly baseRequired: readonly ModelCapability[];
+  readonly proRequired: readonly ModelCapability[];
+} {
+  const base = new Set&lt;ModelCapability&gt;(profile.requiredCapabilities);
+  const pro = new Set&lt;ModelCapability&gt;(profile.requiredCapabilities);
+  const mp = profile.modalityPolicyJson;
+  if (mp) {
+    for (const key of MODALITY_KEYS) {
+      const cap = MODALITY_TO_NATIVE_CAPABILITY[key];
+      if (mp[key].mode === 'NATIVE') {
+        base.add(cap);
+        pro.add(cap);
+      } else if (mp[key].mode === 'PRO_NATIVE') {
+        pro.add(cap);
+      }
+    }
+  }
+  return { baseRequired: [...base], proRequired: [...pro] };
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="planner" hidden>
+              <pre><code class="language-typescript">// packages/model-runtime/src/core/candidate-planner.ts（拟议代码）
+if (input.target.complexityHint) {
+  resolvedTier = input.target.complexityHint;
+  tierDecisionSource = 'explicit_hint';
+} else {
+  const mp = profile.modalityPolicyJson;
+  const needsProByProNative = Boolean(
+    mp &amp;&amp; MODALITY_KEYS.some((m) =&gt; mp[m].mode === 'PRO_NATIVE' &amp;&amp; sig.presentNativeModalities[m]),
+  );
+  const fastHasNonThinking = profile.fastChainJson.some(
+    (k) =&gt; input.snapshot.assetsByKey.get(k)?.thinkingMode === 'none',
+  );
+  // auto_tier 下快链全部支持思考时留在快链，仅快链含 none 模型时硬升档
+  const needsProByThinking = effectiveThinking === 'on' &amp;&amp; fastHasNonThinking;
+
+  if (needsProByProNative || needsProByThinking) {
+    resolvedTier = 'pro';
+    tierDecisionSource = 'rule_engine';
+  } else {
+    const tierRes = await resolveComplexityTier(
+      {
+        latestUserMessageChars: sig.latestUserMessageChars,
+        latestUserPromptSnippet: sig.latestUserPromptSnippet,
+        profileKey: profile.profileKey,
+        isInternalCostOnly: input.ctx.tenantId === PLATFORM_TENANT_ID,
+        traceId: input.ctx.traceId,
+      },
+      profile.autoTierRulesJson ?? DEFAULT_AUTO_TIER_RULES,
+      input.customRouter,
+    );
+    resolvedTier = tierRes.tier;
+    tierDecisionSource = tierRes.source;
+    tierDecisionLatencyMs = tierRes.tierDecisionLatencyMs ?? null;
+  }
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="introspect" hidden>
+              <pre><code class="language-typescript">// packages/model-runtime/src/core/capability-introspector.ts（拟议代码）
+const activeCanaryKeys = profile.canaryConfigJson?.enabled
+  ? (profile.routingMode === 'fixed'
+      ? [profile.canaryConfigJson.fixedModelKey]
+      : [profile.canaryConfigJson.fastModelKey, profile.canaryConfigJson.proModelKey]
+    ).filter((k): k is string =&gt; Boolean(k))
+  : [];
+const mainChainKeys = [
+  ...new Set([...profile.fixedChainJson, ...profile.fastChainJson, ...profile.proChainJson, ...activeCanaryKeys]),
+];
+if (entry.mode === 'NATIVE' || entry.mode === 'PRO_NATIVE') {
+  const reqCap = MODALITY_TO_NATIVE_CAPABILITY[mod];
+  const poolKeys =
+    entry.mode === 'PRO_NATIVE'
+      ? [
+          ...new Set([
+            ...profile.proChainJson,
+            ...(profile.canaryConfigJson?.enabled &amp;&amp; profile.canaryConfigJson.proModelKey
+              ? [profile.canaryConfigJson.proModelKey]
+              : []),
+          ]),
+        ]
+      : mainChainKeys;
+  const capableKeys = poolKeys
+    .map((k) =&gt; snapshot.assetsByKey.get(k))
+    .filter((a): a is NonNullable&lt;typeof a&gt; =&gt; Boolean(a &amp;&amp; a.capabilities.includes(reqCap)))
+    .map((a) =&gt; a.modelKey);
+  const healthy = await hasHealthyNode(capableKeys, snapshot);
+  return healthy
+    ? { status: 'NATIVE', allowedMimeTypes: defaults.allowedMimeTypes, maxSizeBytes: defaults.maxSizeBytes, ...durationProp }
+    : { status: 'DEGRADED', allowedMimeTypes: defaults.allowedMimeTypes, maxSizeBytes: defaults.maxSizeBytes, ...durationProp, degradedReason: `${defaults.label}识别暂时繁忙，请稍后再试` };
+}
+
+// packages/model-runtime/src/domain/thinking-params.ts（拟议代码）
+if (input.thinkingMode === 'always_on' &amp;&amp; input.effectiveThinking === 'off') {
+  return undefined; // 严禁向 always_on 模型下发禁用思考参数
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="risks">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>风险缓解与兼容性</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关注点</th>
+                  <th>影响与兼容说明</th>
+                  <th>缓解与发布顺序</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>存量策略继承与员工回迁</td>
+                  <td>旧库可能仅 <code>chat.general</code> 有链或存在自定义策略</td>
+                  <td>迁移 0063 按 <code>chat.default → chat.general</code> 优先级继承且幂等；真机 PG 覆盖多组合与重复执行测试</td>
+                </tr>
+                <tr>
+                  <td>多轮历史原图落纯文本快链</td>
+                  <td>第 2 轮纯文本追问带历史原图若只看本轮会触发 400</td>
+                  <td><code>extractInputSignals</code> 拆分本轮用户正文字数与全量消息原生块扫描，确保历史原图仍走强链</td>
+                </tr>
+                <tr>
+                  <td><code>PRO_NATIVE</code> + 关思考命中 <code>always_on</code></td>
+                  <td>旧 Vercel 驱动会下发禁用思考参数导致上游报错</td>
+                  <td>全驱动协议层统一拦截 <code>always_on + off</code>，由单测覆盖 4 类协议</td>
+                </tr>
+                <tr>
+                  <td>端侧兼容与发版顺序</td>
+                  <td>商家端 <code>AgentCapabilitiesDto</code> 完全兼容零改动；管理端与后端需同批发布</td>
+                  <td>发布顺序：DB 迁移 0063 → <code>api</code> / <code>agent-worker</code> / <code>job-worker</code> → <code>web-admin</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案将模型网关收敛为 <strong>4 档数字员工对话 + 13 条系统专用</strong> 的固定内置体系，在 <code>@lingshu/shared</code> 建立单一契约真源，通过四模态四态（新增 <code>PRO_NATIVE</code>）消除表单重复配置与前后端自省割裂；在运行期修复了双档分级被系统提示词、静态工具数及旧视觉规则误杀的问题，并补齐了多轮原图升档与 <code>always_on</code> 思考防冲突保护；最后以幂等迁移 0063 一次性完成存量零丢失回迁与废弃表列/代码物理清零。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

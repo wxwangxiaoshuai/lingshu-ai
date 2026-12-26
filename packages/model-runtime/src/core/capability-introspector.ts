@@ -121,8 +121,21 @@ export function createCapabilityIntrospector(deps: {
       });
     }
 
+    // 统一 NATIVE 与 PRO_NATIVE 的活跃灰度节点核查口径
+    const activeCanaryKeys = profile.canaryConfigJson?.enabled
+      ? (profile.routingMode === 'fixed'
+          ? [profile.canaryConfigJson.fixedModelKey]
+          : [profile.canaryConfigJson.fastModelKey, profile.canaryConfigJson.proModelKey]
+        ).filter((k): k is string => Boolean(k))
+      : [];
+
     const mainChainKeys = [
-      ...new Set([...profile.fixedChainJson, ...profile.fastChainJson, ...profile.proChainJson]),
+      ...new Set([
+        ...profile.fixedChainJson,
+        ...profile.fastChainJson,
+        ...profile.proChainJson,
+        ...activeCanaryKeys,
+      ]),
     ];
     const activeMainAssets = mainChainKeys
       .map((k) => snapshot.assetsByKey.get(k))
@@ -146,15 +159,28 @@ export function createCapabilityIntrospector(deps: {
         return { status: 'OFF', allowedMimeTypes: [], maxSizeBytes: 0 };
       }
 
-      if (entry.mode === 'NATIVE') {
+      if (entry.mode === 'NATIVE' || entry.mode === 'PRO_NATIVE') {
         const reqCap = MODALITY_TO_NATIVE_CAPABILITY[mod];
-        const capableKeys = activeMainAssets
-          .filter((a) => a.capabilities.includes(reqCap))
+        // PRO_NATIVE 仅核查强链（含启用中的强链灰度）具备该模态能力的活跃节点；NATIVE 核查主链（含对应活跃灰度）
+        const candidatePoolKeys =
+          entry.mode === 'PRO_NATIVE'
+            ? [
+                ...new Set([
+                  ...profile.proChainJson,
+                  ...(profile.canaryConfigJson?.enabled && profile.canaryConfigJson.proModelKey
+                    ? [profile.canaryConfigJson.proModelKey]
+                    : []),
+                ]),
+              ]
+            : mainChainKeys;
+        const capableKeys = candidatePoolKeys
+          .map((k) => snapshot.assetsByKey.get(k))
+          .filter((a): a is NonNullable<typeof a> => Boolean(a && a.capabilities.includes(reqCap)))
           .map((a) => a.modelKey);
         const healthy = await hasHealthyNode(capableKeys, snapshot);
         return healthy
           ? {
-              status: 'NATIVE',
+              status: 'NATIVE', // 对外统一投影为 NATIVE，严禁向商家端泄漏 PRO_NATIVE（NFR-02）
               allowedMimeTypes: defaults.allowedMimeTypes,
               maxSizeBytes: defaults.maxSizeBytes,
               ...durationProp,

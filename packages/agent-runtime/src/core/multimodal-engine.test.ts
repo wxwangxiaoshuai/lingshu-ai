@@ -45,7 +45,7 @@ function createNoopComplianceGuard(): ComplianceGuardService {
 
 function makeNativeImageCapabilities(overrides?: Partial<EffectiveCapabilities>): EffectiveCapabilities {
   return {
-    profileKey: 'chat.default',
+    profileKey: 'chat.standard',
     policyFingerprint: 'fp_engine_test',
     thinkingPolicy: 'always_on',
     thinkingControl: 'LOCKED_ON',

@@ -43,7 +43,6 @@ import type {
   PlanConcurrencyMap,
   ProviderCapabilityOverridesStored,
   RoutingMode,
-  RoutingProfileType,
   ThinkingMode,
   ThinkingPolicy,
   TierDecisionSource,
@@ -145,7 +144,7 @@ export const modelAssets = pgTable(
 
 /**
  * 3. 模型路由策略表（model_routing_profiles）
- * 支持系统内置（system，禁止删除）与自定义策略（custom），支持 fixed 固定主备与 auto_tier 2 档智能分级。
+ * 固定 17 条系统内置策略（4 档数字员工对话 + 13 条系统专用功能），支持 fixed 固定主备与 auto_tier 双档智能分级。
  */
 export const modelRoutingProfiles = pgTable(
   'model_routing_profiles',
@@ -154,11 +153,9 @@ export const modelRoutingProfiles = pgTable(
     profileKey: text('profile_key').notNull(),
     displayName: text('display_name').notNull(),
     description: text('description').notNull().default(''),
-    profileType: text('profile_type').$type<RoutingProfileType>().notNull().default('custom'),
-    ownerModule: text('owner_module').notNull().default('custom'),
+    ownerModule: text('owner_module').notNull().default('agent'),
     triggerDescription: text('trigger_description').notNull().default(''),
     requiredCapabilities: jsonb('required_capabilities').$type<ModelCapability[]>().notNull().default(sql`'["chat"]'::jsonb`),
-    proRequiredCapabilities: jsonb('pro_required_capabilities').$type<ModelCapability[]>().notNull().default(sql`'[]'::jsonb`),
     modalityPolicyJson: jsonb('modality_policy_json').$type<ModalityPolicyJson | null>(),
     thinkingPolicy: text('thinking_policy').$type<ThinkingPolicy>().notNull().default('off'),
     routingMode: text('routing_mode').$type<RoutingMode>().notNull().default('fixed'),
@@ -194,7 +191,6 @@ export const modelRoutingProfiles = pgTable(
     uniqueIndex('uq_mprf_profile_key')
       .on(t.profileKey)
       .where(sql`${t.deletedAt} IS NULL`),
-    index('idx_mprf_type_status').on(t.profileType, t.status),
   ],
 );
 

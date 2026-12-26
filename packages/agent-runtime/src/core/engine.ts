@@ -203,7 +203,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         loadedEventCount: loaded.events.length,
         systemPromptExtras: [],
         dynamicTailHints: [],
-        modelProfileKey: preset.modelProfileKey ?? 'chat.default',
+        modelProfileKey: preset.modelProfileKey ?? 'chat.standard',
         effectiveEnableThinking: policy.thinkingMode === 'DEEP',
         availableTools: deps.toolPlane.getToolDefinitions(effectiveAllowedTools),
         runToolSession: new Map(),

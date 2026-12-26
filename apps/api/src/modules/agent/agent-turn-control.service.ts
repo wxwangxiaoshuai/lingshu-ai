@@ -112,11 +112,11 @@ export function createAgentTurnControlService(deps: AgentTurnControlServiceDeps)
       ? await deps.presetResolver.resolve(ctx, session.agentCode, {
           pinnedVersion: session.presetVersion ?? undefined,
         })
-      : { modelProfileKey: 'chat.default' };
+      : { modelProfileKey: 'chat.standard' };
     let capabilities;
     try {
       capabilities = await deps.modelRuntime.resolveEffectiveCapabilities(
-        preset.modelProfileKey ?? 'chat.default',
+        preset.modelProfileKey ?? 'chat.standard',
       );
     } catch (err) {
       // 携带附件时能力自省异常必须 fail-closed 拦截，防止绕过 BR-04 入口强门禁

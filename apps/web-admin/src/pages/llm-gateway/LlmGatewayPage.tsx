@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import type { ModelConfigJson, ModelTarget, ModelType } from '@lingshu/shared';
 import { inferModelTypeFromCapabilities } from '@lingshu/shared/model-runtime';
 import { hasPermission } from '@lingshu/shared/permissions';
@@ -27,7 +28,16 @@ export function LlmGatewayPage() {
   const canManageGateway = Boolean(user && hasPermission(user.role, 'admin.model_gateway.manage'));
   const canManagePricing = Boolean(user && hasPermission(user.role, 'admin.pricing.manage'));
 
-  const [activeTab, setActiveTab] = useState<GatewayTabKey>('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<GatewayTabKey>(
+    initialTabParam === 'profiles' ||
+      initialTabParam === 'providers' ||
+      initialTabParam === 'invocations' ||
+      initialTabParam === 'async_jobs'
+      ? initialTabParam
+      : 'overview',
+  );
   const [activeAsyncCount, setActiveAsyncCount] = useState(0);
   const [asyncActiveOnly, setAsyncActiveOnly] = useState(false);
   const [asyncFocusJobId, setAsyncFocusJobId] = useState<string | null>(null);
@@ -93,6 +103,26 @@ export function LlmGatewayPage() {
   useEffect(() => {
     loadGatewaySummary();
   }, [loadGatewaySummary]);
+
+  // 响应外部深链（如数字员工页跳转 /model-gateway?tab=profiles&profileKey=chat.standard）
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const profileKeyParam = searchParams.get('profileKey');
+    if (tabParam === 'profiles') {
+      setActiveTab('profiles');
+    }
+    if (profileKeyParam) {
+      setActiveTab('profiles');
+      setProfilesFocus((prev) => ({
+        openProfileKey: profileKeyParam,
+        onlyOpenCircuit: false,
+        seq: prev.seq + 1,
+      }));
+      const next = new URLSearchParams(searchParams);
+      next.delete('profileKey');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const handleGatewayMutated = useCallback(() => {
     loadGatewaySummary();

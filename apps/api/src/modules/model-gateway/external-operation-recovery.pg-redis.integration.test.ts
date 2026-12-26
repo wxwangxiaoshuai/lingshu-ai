@@ -164,18 +164,21 @@ describe('Feature 937: 外部调用与异步任务恢复（PG + Redis 真机故�
         createdBy: adminId,
       });
 
-      await modelRoutingProfileRepository.createPlatform(tx, {
-        id: IdFactory.modelRoutingProfile(),
-        profileKey,
-        displayName: '937 图片路由策略',
-        profileType: 'custom',
-        requiredCapabilities: ['image_gen'],
-        routingMode: 'fixed',
-        fixedChainJson: [primaryModelKey, backupModelKey],
-        poolOverride: 'media_async',
-        planConcurrencyJson: { TRIAL: 1, LITE: 2, PRO: 10, ENTERPRISE: 10 },
-        createdBy: adminId,
-      });
+      await dbHandle.pool.query(
+        `INSERT INTO model_routing_profiles (
+           id, profile_key, display_name, required_capabilities, routing_mode,
+           fixed_chain_json, pool_override, plan_concurrency_json, created_by, updated_by
+         ) VALUES ($1, $2, $3, $4::jsonb, 'fixed', $5::jsonb, 'media_async', $6::jsonb, $7, $7)`,
+        [
+          IdFactory.modelRoutingProfile(),
+          profileKey,
+          '937 图片路由策略',
+          JSON.stringify(['image_gen']),
+          JSON.stringify([primaryModelKey, backupModelKey]),
+          JSON.stringify({ TRIAL: 1, LITE: 2, PRO: 10, ENTERPRISE: 10 }),
+          adminId,
+        ],
+      );
     });
 
     const adminCtx = { traceId: IdFactory.trace(), actorId: adminId };

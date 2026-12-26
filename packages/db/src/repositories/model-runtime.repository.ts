@@ -26,14 +26,12 @@ import {
   type ModelProviderId,
   type ModelProviderPreset,
   type ModelResourcePool,
-  type ModelRoutingProfileId,
   type ModelTrafficLane,
   type ModelType,
   type ModelWireProtocol,
   type PlanConcurrencyMap,
   type ProviderCapabilityOverridesStored,
   type RoutingMode,
-  type RoutingProfileType,
   type TenantId,
   type ThinkingMode,
   type ThinkingPolicy,
@@ -491,7 +489,7 @@ export const modelRoutingProfileRepository = {
       .select()
       .from(modelRoutingProfiles)
       .where(isNull(modelRoutingProfiles.deletedAt))
-      .orderBy(modelRoutingProfiles.profileType, modelRoutingProfiles.profileKey);
+      .orderBy(modelRoutingProfiles.profileKey);
   },
 
   async findByProfileKeyPlatform(tx: PlatformTx, profileKey: string): Promise<ModelRoutingProfileRow | null> {
@@ -503,88 +501,6 @@ export const modelRoutingProfileRepository = {
     return rows[0] ?? null;
   },
 
-  async createPlatform(
-    tx: PlatformTx,
-    input: {
-      readonly id: ModelRoutingProfileId;
-      readonly profileKey: string;
-      readonly displayName: string;
-      readonly description?: string;
-      readonly profileType: RoutingProfileType;
-      readonly ownerModule?: string;
-      readonly triggerDescription?: string;
-      readonly requiredCapabilities: readonly ModelCapability[];
-      readonly proRequiredCapabilities?: readonly ModelCapability[];
-      readonly modalityPolicyJson?: ModalityPolicyJson | null;
-      readonly thinkingPolicy?: ThinkingPolicy;
-      readonly routingMode: RoutingMode;
-      readonly fixedChainJson?: readonly string[];
-      readonly fastChainJson?: readonly string[];
-      readonly proChainJson?: readonly string[];
-      readonly autoTierRulesJson?: AutoTierRules | null;
-      readonly stickyTtlSeconds?: number;
-      readonly canaryConfigJson?: CanaryConfig | null;
-      readonly defaultMaxOutputTokens?: number;
-      readonly attemptTimeoutMs?: number;
-      readonly totalTimeoutMs?: number;
-      readonly circuitFailureThreshold?: number;
-      readonly circuitCooldownSeconds?: number;
-      readonly poolOverride?: ModelResourcePool | null;
-      readonly tenantMaxConcurrency?: number;
-      readonly tenantRpmLimit?: number;
-      readonly tenantTpmLimit?: number;
-      readonly embeddingDimensions?: number | null;
-      readonly allowCrossFamilyFallback?: boolean;
-      readonly enableOutputModeration?: boolean;
-      readonly allowVoiceFallback?: boolean;
-      readonly planConcurrencyJson?: PlanConcurrencyMap | null;
-      readonly status?: ModelEntityStatus;
-      readonly createdBy: UserId;
-    },
-  ): Promise<ModelRoutingProfileRow> {
-    const rows = await tx
-      .insert(modelRoutingProfiles)
-      .values({
-        id: input.id,
-        profileKey: input.profileKey,
-        displayName: input.displayName,
-        description: input.description ?? '',
-        profileType: input.profileType,
-        ownerModule: input.ownerModule ?? 'custom',
-        triggerDescription: input.triggerDescription ?? '',
-        requiredCapabilities: [...input.requiredCapabilities],
-        proRequiredCapabilities: [...(input.proRequiredCapabilities ?? [])],
-        modalityPolicyJson: input.modalityPolicyJson ?? null,
-        thinkingPolicy: input.thinkingPolicy ?? 'off',
-        routingMode: input.routingMode,
-        fixedChainJson: [...(input.fixedChainJson ?? [])],
-        fastChainJson: [...(input.fastChainJson ?? [])],
-        proChainJson: [...(input.proChainJson ?? [])],
-        autoTierRulesJson: input.autoTierRulesJson ?? null,
-        stickyTtlSeconds: input.stickyTtlSeconds ?? 900,
-        canaryConfigJson: input.canaryConfigJson ?? null,
-        defaultMaxOutputTokens: input.defaultMaxOutputTokens ?? 4_096,
-        attemptTimeoutMs: input.attemptTimeoutMs ?? 45_000,
-        totalTimeoutMs: input.totalTimeoutMs ?? 90_000,
-        circuitFailureThreshold: input.circuitFailureThreshold ?? 5,
-        circuitCooldownSeconds: input.circuitCooldownSeconds ?? 60,
-        poolOverride: input.poolOverride ?? null,
-        tenantMaxConcurrency: input.tenantMaxConcurrency ?? 5,
-        tenantRpmLimit: input.tenantRpmLimit ?? 60,
-        tenantTpmLimit: input.tenantTpmLimit ?? 200_000,
-        embeddingDimensions: input.embeddingDimensions ?? null,
-        allowCrossFamilyFallback: input.allowCrossFamilyFallback ?? false,
-        enableOutputModeration: input.enableOutputModeration ?? false,
-        allowVoiceFallback: input.allowVoiceFallback ?? false,
-        planConcurrencyJson: input.planConcurrencyJson ?? null,
-        status: input.status ?? 'ACTIVE',
-        createdBy: input.createdBy,
-        updatedBy: input.createdBy,
-      })
-      .returning();
-    return rows[0]!;
-  },
-
   async updateByProfileKeyPlatform(
     tx: PlatformTx,
     profileKey: string,
@@ -593,7 +509,6 @@ export const modelRoutingProfileRepository = {
       readonly description?: string;
       readonly triggerDescription?: string;
       readonly requiredCapabilities?: readonly ModelCapability[];
-      readonly proRequiredCapabilities?: readonly ModelCapability[];
       readonly modalityPolicyJson?: ModalityPolicyJson | null;
       readonly thinkingPolicy?: ThinkingPolicy;
       readonly routingMode?: RoutingMode;
@@ -628,9 +543,6 @@ export const modelRoutingProfileRepository = {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.triggerDescription !== undefined ? { triggerDescription: input.triggerDescription } : {}),
         ...(input.requiredCapabilities !== undefined ? { requiredCapabilities: [...input.requiredCapabilities] } : {}),
-        ...(input.proRequiredCapabilities !== undefined
-          ? { proRequiredCapabilities: [...input.proRequiredCapabilities] }
-          : {}),
         ...(input.modalityPolicyJson !== undefined ? { modalityPolicyJson: input.modalityPolicyJson } : {}),
         ...(input.thinkingPolicy !== undefined ? { thinkingPolicy: input.thinkingPolicy } : {}),
         ...(input.routingMode !== undefined ? { routingMode: input.routingMode } : {}),
@@ -661,25 +573,6 @@ export const modelRoutingProfileRepository = {
       .where(and(eq(modelRoutingProfiles.profileKey, profileKey), isNull(modelRoutingProfiles.deletedAt)))
       .returning();
     return rows[0] ?? null;
-  },
-
-  async softDeleteByProfileKeyPlatform(
-    tx: PlatformTx,
-    profileKey: string,
-    updatedBy: UserId,
-  ): Promise<boolean> {
-    const rows = await tx
-      .update(modelRoutingProfiles)
-      .set({ deletedAt: new Date(), updatedBy, updatedAt: new Date() })
-      .where(
-        and(
-          eq(modelRoutingProfiles.profileKey, profileKey),
-          eq(modelRoutingProfiles.profileType, 'custom'),
-          isNull(modelRoutingProfiles.deletedAt),
-        ),
-      )
-      .returning({ id: modelRoutingProfiles.id });
-    return rows.length > 0;
   },
 };
 
