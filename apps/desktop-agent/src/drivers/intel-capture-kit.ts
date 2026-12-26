@@ -14,6 +14,7 @@ const PLATFORM_LABELS: Readonly<Record<string, string>> = {
   xiaohongshu: '小红书',
   zhihu: '知乎',
   wechat_channels: '视频号',
+  dianping: '大众点评',
 };
 
 export function getIntelPlatformLabel(platform: string): string {

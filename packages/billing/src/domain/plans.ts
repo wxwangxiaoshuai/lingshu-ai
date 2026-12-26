@@ -2,6 +2,7 @@ import type {
   BillingCycle,
   CatalogPurchaseChannel,
   GeoPlanEntitlements,
+  MapRadarPlanEntitlements,
   PlanCode,
   ViralPlanEntitlements,
   WecomPlanEntitlements,
@@ -10,6 +11,7 @@ import type {
 export type {
   BillingCycle,
   GeoPlanEntitlements,
+  MapRadarPlanEntitlements,
   PlanCode,
   ViralPlanEntitlements,
   WecomPlanEntitlements,
@@ -49,6 +51,8 @@ export interface PlanSpec {
   readonly viral: ViralPlanEntitlements;
   /** 企微私域中心四档权益规格（SSOT） */
   readonly wecom: WecomPlanEntitlements;
+  /** 地图拓客与 POI 雷达四档权益规格（SSOT） */
+  readonly mapRadar: MapRadarPlanEntitlements;
 }
 
 const FULL_SQUAD_AGENTS = [
@@ -124,6 +128,16 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowGroupHealthRoutine: false,
       allowCrossStoreSidebarRanking: false,
     },
+    mapRadar: {
+      monthlySearchLimit: 2,
+      maxB2bResultCount: 10,
+      maxB2bUnlockedCount: 3,
+      allowBatchImportLeads: false,
+      allowStoreInspect: false,
+      maxCompetitorCount: 3,
+      maxUnlockedCompetitorCount: 1,
+      allowDistrictPatrolRoutine: false,
+    },
   },
   LITE: {
     code: 'LITE',
@@ -183,6 +197,16 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       monthlyGroupBroadcastLimit: 0,
       allowGroupHealthRoutine: false,
       allowCrossStoreSidebarRanking: false,
+    },
+    mapRadar: {
+      monthlySearchLimit: 30,
+      maxB2bResultCount: 20,
+      maxB2bUnlockedCount: 20,
+      allowBatchImportLeads: true,
+      allowStoreInspect: true,
+      maxCompetitorCount: 3,
+      maxUnlockedCompetitorCount: 3,
+      allowDistrictPatrolRoutine: false,
     },
   },
   PRO: {
@@ -244,6 +268,16 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowGroupHealthRoutine: true,
       allowCrossStoreSidebarRanking: false,
     },
+    mapRadar: {
+      monthlySearchLimit: 150,
+      maxB2bResultCount: 50,
+      maxB2bUnlockedCount: 50,
+      allowBatchImportLeads: true,
+      allowStoreInspect: true,
+      maxCompetitorCount: 5,
+      maxUnlockedCompetitorCount: 5,
+      allowDistrictPatrolRoutine: true,
+    },
   },
   ENTERPRISE: {
     code: 'ENTERPRISE',
@@ -304,6 +338,16 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       allowGroupHealthRoutine: true,
       allowCrossStoreSidebarRanking: true,
     },
+    mapRadar: {
+      monthlySearchLimit: 500,
+      maxB2bResultCount: 50,
+      maxB2bUnlockedCount: 50,
+      allowBatchImportLeads: true,
+      allowStoreInspect: true,
+      maxCompetitorCount: 5,
+      maxUnlockedCompetitorCount: 5,
+      allowDistrictPatrolRoutine: true,
+    },
   },
 };
 
@@ -320,6 +364,11 @@ export function getViralPlanEntitlements(planCode: PlanCode): ViralPlanEntitleme
 /** 读取指定套餐的企微私域权益规格（SSOT） */
 export function getWecomPlanEntitlements(planCode: PlanCode): WecomPlanEntitlements {
   return PLAN_CATALOG[planCode].wecom;
+}
+
+/** 读取指定套餐的地图拓客与 POI 雷达权益规格（SSOT） */
+export function getMapRadarPlanEntitlements(planCode: PlanCode): MapRadarPlanEntitlements {
+  return PLAN_CATALOG[planCode].mapRadar;
 }
 
 /** 按周期计算实付价格（月付 100%、季付 9 折、年付 8 折） */

@@ -151,6 +151,9 @@ export type WecomGroupBroadcastTargetId = Brand<string, 'WecomGroupBroadcastTarg
 export type CommentScanBatchId = Brand<string, 'CommentScanBatchId'>;
 export type CommentLeadItemId = Brand<string, 'CommentLeadItemId'>;
 export type CommentMiningPrefId = Brand<string, 'CommentMiningPrefId'>;
+export type MapQuotaLedgerId = Brand<string, 'MapQuotaLedgerId'>;
+export type MapSearchBatchId = Brand<string, 'MapSearchBatchId'>;
+export type MapPoiRadarSnapshotId = Brand<string, 'MapPoiRadarSnapshotId'>;
 export type WecomGroupOwnerDailyStatId = Brand<string, 'WecomGroupOwnerDailyStatId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
@@ -322,6 +325,9 @@ export const WecomGroupOwnerDailyStatIdSchema = brandedIdSchema<WecomGroupOwnerD
 export const CommentScanBatchIdSchema = brandedIdSchema<CommentScanBatchId>('cmtb', '公域评论巡检批次 ID');
 export const CommentLeadItemIdSchema = brandedIdSchema<CommentLeadItemId>('cmti', '公域评论线索明细 ID');
 export const CommentMiningPrefIdSchema = brandedIdSchema<CommentMiningPrefId>('cmtp', '公域评论挖掘偏好 ID');
+export const MapQuotaLedgerIdSchema = brandedIdSchema<MapQuotaLedgerId>('mmq', '地图拓客配额账本 ID');
+export const MapSearchBatchIdSchema = brandedIdSchema<MapSearchBatchId>('msb', '地图找客批次 ID');
+export const MapPoiRadarSnapshotIdSchema = brandedIdSchema<MapPoiRadarSnapshotId>('mpr', '门店 POI 竞品雷达快照 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -490,4 +496,7 @@ export const IdFactory = {
   commentScanBatch: () => createPrefixedId<CommentScanBatchId>('cmtb'),
   commentLeadItem: () => createPrefixedId<CommentLeadItemId>('cmti'),
   commentMiningPref: () => createPrefixedId<CommentMiningPrefId>('cmtp'),
+  mapQuotaLedger: () => createPrefixedId<MapQuotaLedgerId>('mmq'),
+  mapSearchBatch: () => createPrefixedId<MapSearchBatchId>('msb'),
+  mapPoiRadarSnapshot: () => createPrefixedId<MapPoiRadarSnapshotId>('mpr'),
 } as const;

@@ -42,6 +42,7 @@ import { AiPreferenceModal, type MemoryManagerTab } from './workbench/AiPreferen
 import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
 import { ScrmFeedbackApplyModal } from './scrm/ScrmFeedbackApplyModal';
 import { CommentPrefillRiskModal } from './workbench/CommentPrefillRiskModal';
+import { MapRoutePlannerModal } from './workbench/MapRoutePlannerModal';
 import { ScrmMomentsModal } from './scrm/ScrmMomentsModal';
 import { ScrmWakeupDetailModal } from './scrm/ScrmWakeupDetailModal';
 import {
@@ -143,6 +144,7 @@ export function WorkbenchPage() {
   const [wecomMomentsModalId, setWecomMomentsModalId] = useState<string | null>(null);
   const [wecomFeedbackModalId, setWecomFeedbackModalId] = useState<string | null>(null);
   const [commentPrefillRiskOpen, setCommentPrefillRiskOpen] = useState(false);
+  const [mapRouteBatchId, setMapRouteBatchId] = useState<string | null>(null);
   const previewScope=[tenant?.id,user?.id,user?.role,currentStoreId].join('/');
   const [assetPreview,setAssetPreview]=useState<{id:AssetId;scope:string}>();
   const previewTrigger=useRef<HTMLElement|null>(null);
@@ -528,6 +530,8 @@ export function WorkbenchPage() {
           navigate('/scrm?tab=codes');
         } else if (req.modalKind === 'comment_prefill_risk_confirm') {
           setCommentPrefillRiskOpen(true);
+        } else if (req.modalKind === 'map_route_planner') {
+          setMapRouteBatchId(req.refId);
         }
       },
       resolveMediaUrl,
@@ -1244,6 +1248,12 @@ export function WorkbenchPage() {
       <CommentPrefillRiskModal
         open={commentPrefillRiskOpen}
         onClose={() => setCommentPrefillRiskOpen(false)}
+      />
+      <MapRoutePlannerModal
+        open={Boolean(mapRouteBatchId)}
+        batchId={mapRouteBatchId}
+        sourceSessionId={ctrl.activeSession?.id ?? null}
+        onClose={() => setMapRouteBatchId(null)}
       />
     </GeoVariantUpdates.Provider>
   );

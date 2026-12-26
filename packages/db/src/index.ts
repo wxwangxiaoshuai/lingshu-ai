@@ -116,3 +116,5 @@ export * from './repositories/wecom-group.repository.js';
 export * from './schema/comment-mining.js';
 export * from './repositories/comment-mining.repo.js';
 export * from './testing/comment-mining-fixture-cleanup.js';
+export * from './schema/map-radar.js';
+export * from './repositories/map-radar.repository.js';

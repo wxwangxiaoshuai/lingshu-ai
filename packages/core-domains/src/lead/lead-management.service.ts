@@ -7,6 +7,7 @@ import {
   LEAD_INTENT_LEVEL_LABELS,
   LEAD_STATUS_LABELS,
   LeadIcebreakerAdvisorySchema,
+  LeadMapProspectMetadataSchema,
   type CorrectLeadAttributionBody,
   type CreateAttributionRuleBody,
   type HandoffId,
@@ -17,6 +18,8 @@ import {
   type LeadIcebreakerAdvisory,
   type LeadId,
   type LeadListItemDto,
+  type LeadMapProspectDetailDto,
+  type LeadMapProspectSummaryDto,
   type LeadRoutingConfigDto,
   type LeadRoutingConfigId,
   type LeadTouchpointDto,
@@ -58,6 +61,34 @@ export interface LeadManagementServiceDeps {
   readonly db: LingShuDb;
   readonly eventBus?: LeadDomainEventBus;
   readonly piiKey?: Buffer;
+}
+
+function extractMapProspectMeta(row: LeadRow): LeadMapProspectDetailDto | null {
+  if (row.firstTouchChannel !== 'MAP_PROSPECT' && row.lastTouchChannel !== 'MAP_PROSPECT') {
+    return null;
+  }
+  const parsed = LeadMapProspectMetadataSchema.safeParse(row.metadataJson);
+  if (!parsed.success) return null;
+  return {
+    districtLabel: parsed.data.districtLabel,
+    distanceMeters: parsed.data.distanceMeters ?? null,
+    lat: parsed.data.lat ?? null,
+    lng: parsed.data.lng ?? null,
+    noPublicPhone: parsed.data.noPublicPhone ?? false,
+    callScript: parsed.data.callScript ?? null,
+    visitScript: parsed.data.visitScript ?? null,
+  };
+}
+
+function toLeadMapProspectSummary(meta: LeadMapProspectDetailDto | null): LeadMapProspectSummaryDto | null {
+  if (!meta) return null;
+  return {
+    districtLabel: meta.districtLabel,
+    distanceMeters: meta.distanceMeters,
+    lat: meta.lat,
+    lng: meta.lng,
+    noPublicPhone: meta.noPublicPhone,
+  };
 }
 
 function toLeadListItemDto(
@@ -108,6 +139,7 @@ function toLeadListItemDto(
     nextFollowUpAt: row.nextFollowUpAt?.toISOString() ?? null,
     firstTouchAt: row.firstTouchAt.toISOString(),
     lastTouchAt: row.lastTouchAt.toISOString(),
+    mapProspectMeta: toLeadMapProspectSummary(extractMapProspectMeta(row)),
   };
 }
 
@@ -125,6 +157,44 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
   const piiKey = deps.piiKey ?? resolveLeadPiiKey();
 
   return {
+    /** 923 批量加密防撞单（实现 LeadDedupePort）：仅在 944 域内用租户加盐 HMAC 批量匹配，不解密密文 */
+    async findExistingMatches(
+      ctx: TenantContext,
+      input: {
+        readonly phones: readonly string[];
+        readonly normalizedCustomerNames: readonly string[];
+      },
+    ) {
+      const hashToNormPhone = new Map<string, string>();
+      for (const rawPhone of input.phones) {
+        const norm = normalizeLeadPhone(rawPhone);
+        if (!norm) continue;
+        hashToNormPhone.set(hashLeadPhone(ctx.tenantId, norm, piiKey), norm);
+      }
+      const lowerNames = Array.from(
+        new Set(
+          input.normalizedCustomerNames
+            .map((n) => n.trim().toLowerCase())
+            .filter((n) => n.length > 0),
+        ),
+      );
+      const res = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        leadRepository.findExistingDedupeMatches(tx, ctx.tenantId, {
+          phoneHashes: Array.from(hashToNormPhone.keys()),
+          normalizedNames: lowerNames,
+        }),
+      );
+      const matchedNormalizedPhones = new Set<string>();
+      for (const h of res.matchedPhoneHashes) {
+        const norm = hashToNormPhone.get(h);
+        if (norm) matchedNormalizedPhones.add(norm);
+      }
+      return {
+        matchedNormalizedPhones,
+        matchedNormalizedNames: res.matchedLowerNames,
+      };
+    },
+
     async listLeads(ctx: TenantContext, query: ListLeadsQuery) {
       const storeIds = resolveScopedStoreIds(ctx, query.storeId);
       const normalizedKwPhone = query.keyword ? normalizeLeadPhone(query.keyword) : null;
@@ -248,6 +318,7 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
           activities: activityDtos,
           recentDealAmountsCents,
           latestIcebreakerAdvisory: extractLatestIcebreaker(activities),
+          mapProspectMeta: extractMapProspectMeta(lead),
         };
       });
     },

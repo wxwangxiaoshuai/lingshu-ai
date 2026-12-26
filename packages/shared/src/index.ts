@@ -66,3 +66,5 @@ export * from './wecom-helpers.js';
 export * from './wecom-api.js';
 export * from './invite-redaction.js';
 export * from './comment-mining.js';
+export * from './map-radar.js';
+export * from './map-route-planner.js';

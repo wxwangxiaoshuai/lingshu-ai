@@ -46,6 +46,10 @@ import {
   WecomGroupCodeConfirmCardPropsSchema,
 } from './wecom-sidebar.js';
 import { CommentLeadRadarCardPropsSchema } from './comment-mining.js';
+import {
+  MapLeadRadarCardPropsSchema,
+  MapPoiCompetitorRadarCardPropsSchema,
+} from './map-radar.js';
 import { ComplianceChannelSchema } from './compliance.js';
 import { TenantIndustrySchema } from './enums.js';
 import {
@@ -129,6 +133,8 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'wecom_group_code_confirm',
   'wecom_group_broadcast_confirm',
   'comment_lead_radar',
+  'map_lead_radar',
+  'map_poi_competitor_radar',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -801,6 +807,8 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   wecom_group_code_confirm: WecomGroupCodeConfirmCardPropsSchema,
   wecom_group_broadcast_confirm: WecomGroupBroadcastConfirmCardPropsSchema,
   comment_lead_radar: CommentLeadRadarCardPropsSchema,
+  map_lead_radar: MapLeadRadarCardPropsSchema,
+  map_poi_competitor_radar: MapPoiCompetitorRadarCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

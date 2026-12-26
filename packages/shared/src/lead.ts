@@ -160,6 +160,7 @@ export const BUILTIN_LEAD_SOURCE_CHANNELS: Readonly<Record<string, string>> = {
   WECOM_PRIVATE: '企微私域',
   WECOM_DIRECT: '企微好友直聊',
   SOCIAL_COMMENT: '社媒评论截流',
+  MAP_PROSPECT: '地图拓客',
   DIRECT_MANUAL: '手动录入',
   CSV_IMPORT: '表格导入',
   EXTERNAL_WEBHOOK: '外部接入',
@@ -278,7 +279,7 @@ export const ListLeadsQuerySchema = z.object({
   status: LeadStatusSchema.optional(),
   intentLevel: LeadIntentLevelSchema.optional(),
   sourceChannel: LeadSourceChannelCodeSchema.optional(),
-  viewFilter: z.enum(['ALL', 'WITH_CONTACT', 'SOCIAL_COMMENT']).optional(),
+  viewFilter: z.enum(['ALL', 'WITH_CONTACT', 'SOCIAL_COMMENT', 'MAP_PROSPECT']).optional(),
   handoffState: LeadHandoffStateSchema.optional(),
   assigneeUserId: UserIdSchema.optional(),
   storeId: StoreIdSchema.optional(),
@@ -326,6 +327,31 @@ export const UpsertLeadRoutingConfigBodySchema = z.object({
 });
 export type UpsertLeadRoutingConfigBody = z.infer<typeof UpsertLeadRoutingConfigBodySchema>;
 
+/** 923 地图拓客线索受控元数据白名单（严禁裸透出 metadataJson） */
+export const LeadMapProspectMetadataSchema = z.object({
+  districtLabel: z.string().trim().min(1).max(120),
+  distanceMeters: z.number().int().nonnegative().nullable().optional(),
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
+  noPublicPhone: z.boolean().optional(),
+  callScript: z.string().trim().max(600).nullable().optional(),
+  visitScript: z.string().trim().max(600).nullable().optional(),
+});
+export type LeadMapProspectMetadata = z.infer<typeof LeadMapProspectMetadataSchema>;
+
+export interface LeadMapProspectSummaryDto {
+  readonly districtLabel: string;
+  readonly distanceMeters: number | null;
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly noPublicPhone: boolean;
+}
+
+export interface LeadMapProspectDetailDto extends LeadMapProspectSummaryDto {
+  readonly callScript: string | null;
+  readonly visitScript: string | null;
+}
+
 /** 商家端列表与详情 DTO（SSOT，脱敏优先 + 可读名称优先） */
 export interface LeadListItemDto {
   readonly id: LeadId;
@@ -365,6 +391,8 @@ export interface LeadListItemDto {
   readonly nextFollowUpAt: string | null;
   readonly firstTouchAt: string;
   readonly lastTouchAt: string;
+  /** 仅 MAP_PROSPECT 线索受控透出的商圈/距离/无电话白名单摘要 */
+  readonly mapProspectMeta?: LeadMapProspectSummaryDto | null;
 }
 
 export interface LeadTouchpointDto {
@@ -421,6 +449,8 @@ export interface LeadDetailDto extends LeadListItemDto {
   /** 当前租户最近已成交记录去重前 3 个快捷客单价（整数分，无则空数组） */
   readonly recentDealAmountsCents: readonly number[];
   readonly latestIcebreakerAdvisory: LeadIcebreakerAdvisory | null;
+  /** 仅 MAP_PROSPECT 线索受控透出的商圈/坐标/双破冰话术白名单详情 */
+  readonly mapProspectMeta?: LeadMapProspectDetailDto | null;
 }
 
 export interface LeadAttributionRuleDto {

@@ -56,6 +56,7 @@ const PLATFORM_START_URLS: Record<string, string> = {
   xiaohongshu: 'https://creator.xiaohongshu.com/login',
   sohu: 'https://mp.sohu.com/mpfe/v3/login',
   douyin: 'https://creator.douyin.com',
+  dianping: 'https://www.dianping.com',
   generic: 'https://example.com',
 };
 
@@ -67,6 +68,7 @@ const PLATFORM_HOME_URLS: Record<string, string> = {
   xiaohongshu: 'https://creator.xiaohongshu.com',
   sohu: 'https://mp.sohu.com',
   douyin: 'https://creator.douyin.com',
+  dianping: 'https://www.dianping.com',
   generic: 'https://example.com',
 };
 
@@ -84,6 +86,9 @@ async function detectPlatformLoggedIn(ctx: BrowserContext, platform: string): Pr
     }
     if (platform === 'douyin') {
       return names.has('sessionid') || names.has('sessionid_ss');
+    }
+    if (platform === 'dianping') {
+      return names.has('dper') || names.has('ll') || names.has('_lxsdk_cuid');
     }
     if (platform === 'wechat_mp') {
       return names.has('slave_sid') || names.has('bizuin');

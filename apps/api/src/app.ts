@@ -269,6 +269,8 @@ import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-
 import { registerMerchantAgentRoutineRoutes } from './modules/agent/merchant-agent-routine.routes.js';
 import { registerMerchantLeadRoutes } from './modules/lead/merchant-lead.routes.js';
 import { registerMerchantCommentMiningRoutes } from './modules/comment-mining/merchant-comment-mining.routes.js';
+import { createMapRadarModule } from './modules/map-radar/map-radar.module.js';
+import { registerMerchantMapRoutes } from './modules/map-radar/merchant-map.routes.js';
 import { createPrefillWaitBroker } from './modules/comment-mining/prefill-wait.js';
 import {
   createCommentMiningBusinessContextAdapter,
@@ -1308,6 +1310,30 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           );
         }
       : undefined;
+    const enqueueMapPoiReviewsSettled = ownedQueueRegistry
+      ? async (payload: {
+          readonly tenantId: import('@lingshu/shared').TenantId;
+          readonly executionId: string;
+          readonly snapshotId: string;
+          readonly status: 'COMPLETED' | 'FAILED' | 'CANCELLED';
+          readonly platform: 'dianping' | 'douyin';
+          readonly result?: Record<string, unknown>;
+          readonly errorMessage?: string;
+        }) => {
+          await ownedQueueRegistry!.enqueue(
+            JOB_QUEUES.ASYNC_WORKLOAD,
+            ASYNC_WORKLOAD_JOB_NAMES.MAP_POI_REVIEWS_SETTLED,
+            {
+              tenantId: payload.tenantId,
+              traceId: `map_poi_settled_${payload.executionId}` as import('@lingshu/shared').TraceId,
+              idempotencyKey: `map_poi_settled_${payload.tenantId}_${payload.executionId}`,
+              deliveryId: buildFreshDeliveryId(),
+              triggerSource: 'event',
+              payload: payload as unknown as Record<string, unknown>,
+            },
+          );
+        }
+      : undefined;
     const signVerifyMediaUrl = async (cosKey: string, ttlSec: number): Promise<string | null> => {
       const signed = await storageRegistry.getDefault().presignDownload({
         objectKey: cosKey,
@@ -1347,6 +1373,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       enqueueGeoDesktopSettled,
       enqueueViralDesktopSettled,
       enqueueCommentScanSettled,
+      enqueueMapPoiReviewsSettled,
       signVerifyMediaUrl,
     });
     const viralDesktopDispatch = desktopHandsGateway
@@ -1865,6 +1892,27 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           prefillWaitBroker,
         });
 
+        // Feature 923：地图拓客全闭环（B2B 官方地图找客与 C 端门店 POI 竞品雷达）
+        const mapRadarModule = createMapRadarModule({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          logger,
+          leadDedupePort: leadManagementService,
+          leadIngestPort,
+          compliancePort: {
+            async checkText(ctx, text) {
+              if (!commentCompliancePort) return { passed: true };
+              const res = await commentCompliancePort.checkAndRewritePublicReply(ctx, text);
+              return { passed: res.passed, sanitizedText: res.finalText };
+            },
+          },
+          creditQueryPort,
+          slotSelector: commentSlotSelector,
+          handsGateway: desktopHandsGateway,
+          modelRuntime: modelRuntimeCenter?.client,
+        });
+        registerMerchantMapRoutes(merchantApp, mapRadarModule);
+
         // Feature 934：无官网 GEO 三明治获客系统三域路由与独立 SSR 实例（完整注入 980 合规、积分预检、935 派发与异步队列）
         geoLeadIngestPort = leadIngestPort;
         const geoComplianceCheck = complianceCenter
@@ -2006,6 +2054,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           probeService: geoModule.probeService,
           anchorService: geoModule.anchorService,
           syndicateService: geoModule.syndicateService,
+          mapPoiRadarService: mapRadarModule.poiRadarService,
           profileReader: geoModule.profileReader,
           getPublicationCode:async(tenantId,id)=>{
             const task=await withTenantTransaction(dbHandle.db,tenantId,tx=>desktopRepository.findLatestExecutionByLedgerId(tx,tenantId,id));

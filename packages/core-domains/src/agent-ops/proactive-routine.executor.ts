@@ -1,5 +1,6 @@
 import { LeaseError } from '@lingshu/shared';
 import {
+  proactiveBroadcastRepository,
   proactiveRoutineRepository,
   subscriptionRepository,
   tenantRepository,
@@ -11,6 +12,7 @@ import {
 import type { DistributedLockPort } from '@lingshu/redis';
 import {
   AppError,
+  IdFactory,
   PROACTIVE_ROUTINE_LIMITS,
   formatChinaShortDateTime,
   type ProactiveBroadcastItemId,
@@ -103,6 +105,16 @@ export interface ProactiveExecutorDeps {
     readonly dispatchedCount: number;
     readonly skippedReasonZh?: string;
     readonly summaryText: string;
+  }>;
+  /** Feature 923：PRO+ 定期商圈门店竞品静默巡检执行分支（无异动返回 hasAnomaly=false 静默跳过） */
+  readonly mapDistrictPatrolTrigger?: (input: {
+    readonly ctx: TenantContext;
+    readonly routine: ProactiveRoutineRow;
+    readonly windowKey: string;
+  }) => Promise<{
+    readonly hasAnomaly: boolean;
+    readonly summaryText: string;
+    readonly bullets: readonly string[];
   }>;
 }
 
@@ -548,6 +560,85 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             }
           });
           return { mode: 'SYNC', status: 'SUCCEEDED', summaryText: res.summaryText, runId: run.id, broadcastId: firstBroadcastId };
+        } catch (err) {
+          await checkLease();
+          const safeMsg = sanitizeErrorMessage(err);
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              safeMsg,
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: `执行失败：${safeMsg}`, runId: run.id };
+        }
+      }
+
+      if (preflight.routine.routineType === 'MAP_DISTRICT_PATROL') {
+        if (!deps.mapDistrictPatrolTrigger) {
+          await checkLease();
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+              status: 'SKIPPED_NORMAL',
+              consumedPoints: 0,
+              summaryText: '商圈竞品巡检执行器未装配，本次跳过',
+            }),
+          );
+          return { mode: 'SYNC', status: 'SKIPPED_NORMAL', summaryText: '商圈竞品巡检执行器未装配', runId: run.id };
+        }
+        try {
+          const patrolRes = await deps.mapDistrictPatrolTrigger({
+            ctx: preflight.ownerCtx,
+            routine: preflight.routine,
+            windowKey: options.windowKey,
+          });
+          await checkLease();
+          if (!patrolRes.hasAnomaly) {
+            await withTenantTransaction(deps.db, tenantId, (tx) =>
+              proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+                status: 'SKIPPED_NORMAL',
+                consumedPoints: 0,
+                summaryText: truncateText(patrolRes.summaryText, 400),
+              }),
+            );
+            return { mode: 'SYNC', status: 'SKIPPED_NORMAL', summaryText: patrolRes.summaryText, runId: run.id };
+          }
+          await withTenantTransaction(deps.db, tenantId, async (tx) => {
+            await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+              status: 'SUCCEEDED',
+              consumedPoints: 0,
+              summaryText: truncateText(patrolRes.summaryText, 400),
+            });
+            await proactiveBroadcastRepository.insertMany(
+              tx,
+              tenantId,
+              preflight.recipients.map((recipientId) => ({
+                userId: recipientId,
+                routineId: preflight.routine.id as ProactiveRoutineId,
+                runId: run.id,
+                broadcastKind: 'BRIEF' as const,
+                title: `${preflight.routine.name}发现商圈异动`,
+                cardPayload: {
+                  broadcastId: IdFactory.proactiveBroadcastItem(),
+                  routineId: preflight.routine.id as ProactiveRoutineId,
+                  routineName: preflight.routine.name,
+                  broadcastKind: 'BRIEF' as const,
+                  tone: 'brand' as const,
+                  title: `${preflight.routine.name}发现商圈异动`,
+                  timestampLabel: formatChinaShortDateTime(now),
+                  summary: patrolRes.summaryText,
+                  bullets: [...patrolRes.bullets].slice(0, 5),
+                },
+              })),
+            );
+          });
+          return { mode: 'SYNC', status: 'SUCCEEDED', summaryText: patrolRes.summaryText, runId: run.id };
         } catch (err) {
           await checkLease();
           const safeMsg = sanitizeErrorMessage(err);

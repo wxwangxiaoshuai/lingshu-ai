@@ -38,6 +38,7 @@ import type {
   createGeoProbeService,
   createGeoSyndicateService,
 } from '@lingshu/core-domains/geo';
+import type { createMapPoiRadarService } from '@lingshu/core-domains/map-radar';
 import type { RedisHandle } from '@lingshu/redis';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 import { registerMerchantGeoSyndicateStreamRoute } from './merchant-geo-syndicate-stream.routes.js';
@@ -51,6 +52,7 @@ export interface MerchantGeoRoutesDeps {
   readonly probeService: ReturnType<typeof createGeoProbeService>;
   readonly anchorService: ReturnType<typeof createGeoAnchorService>;
   readonly syndicateService: ReturnType<typeof createGeoSyndicateService>;
+  readonly mapPoiRadarService?: ReturnType<typeof createMapPoiRadarService>;
   readonly profileReader?: import('@lingshu/core-domains/geo').GeoBusinessProfileReaderPort;
   readonly getPublicationCode?:(tenantId:import('@lingshu/shared').TenantId,id:string)=>Promise<{downloadUrl:string;expiresAtIso:string}|null>;
   readonly sendRefreshVerifyMedia?: (tenantId: import('@lingshu/shared').TenantId, executionId: string) => Promise<void>;
@@ -341,19 +343,34 @@ export function registerMerchantGeoRoutes(app: FastifyInstance, deps: MerchantGe
 
   app.post('/geo/poi-audits/run', { preHandler: [guards.requireMerchantAuth({ permission: 'content.generate' })] }, async (req) => {
     const body = RunGeoPoiAuditBodySchema.parse(req.body ?? {});
-    const requestedStoreId = activeStore(req.tenantContext!,body.storeId);
+    const requestedStoreId = activeStore(req.tenantContext!, body.storeId);
     const profile = deps.profileReader
       ? await deps.profileReader.readStoreProfile(req.tenantContext!.tenantId, requestedStoreId ?? null)
       : null;
-    const storeId=requestedStoreId??profile?.storeId;
-    if(!storeId||!profile?.storeName)throw new AppError({code:'VALIDATION_FAILED',httpStatus:400,message:'请先完善门店资料'});
+    const storeId = requestedStoreId ?? profile?.storeId;
+    if (!storeId || !profile?.storeName) {
+      throw new AppError({ code: 'VALIDATION_FAILED', httpStatus: 400, message: '请先完善门店资料' });
+    }
+    // 923 升级：优先委托至真实官方地图底座（TRIAL 2 次免费首探与正式版月度配额统一由 map_quota_ledgers 管控）
+    if (deps.mapPoiRadarService) {
+      const radarRes = await deps.mapPoiRadarService.runStorePoiAuditAndRadar(req.tenantContext!, {
+        storeId,
+        storeName: profile.storeName,
+        address: profile.address,
+        triggerSource: 'GEO_PANEL',
+      });
+      if (radarRes.kind === 'NEEDS_STORE_ADDRESS') {
+        throw new AppError({ code: 'VALIDATION_FAILED', httpStatus: 400, message: radarRes.message });
+      }
+      return ApiResult.ok({ data: radarRes.audits, snapshot: radarRes.snapshot }, req.traceId);
+    }
     const data = await deps.syndicateService.runPoiAudits(req.tenantContext!, {
       storeId,
       storeName: profile?.storeName ?? '品牌主门店',
       address: profile?.address,
       platforms: body.platforms,
     });
-    return ApiResult.ok({ data },req.traceId);
+    return ApiResult.ok({ data }, req.traceId);
   });
 
   app.post(

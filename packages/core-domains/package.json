@@ -79,6 +79,10 @@
     "./comment-mining": {
       "types": "./dist/comment-mining/index.d.ts",
       "import": "./dist/comment-mining/index.js"
+    },
+    "./map-radar": {
+      "types": "./dist/map-radar/index.d.ts",
+      "import": "./dist/map-radar/index.js"
     }
   },
   "scripts": {

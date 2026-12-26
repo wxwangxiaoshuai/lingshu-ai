@@ -21,6 +21,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_assets',
   'sys_viral',
   'sys_wecom',
+  'sys_map',
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
@@ -236,7 +237,7 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     label: '线索中心',
     requiredPermissions: ['lead.view'],
     suggestedRole: '店长或老板',
-    allowedQueryKeys: ['leadId', 'status'],
+    allowedQueryKeys: ['leadId', 'status', 'viewFilter'],
   },
   assets_library: {
     pageKey:'assets_library',routePath:'/assets',label:'素材库',requiredPermissions:['workspace.chat'],

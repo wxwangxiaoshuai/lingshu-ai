@@ -76,7 +76,7 @@ export function LeadCenterPage() {
   const canHandoff = hasPermission(role, 'lead.handoff');
 
   const [range, setRange] = useState<'7d' | '30d' | 'all'>('30d');
-  const [viewFilter, setViewFilter] = useState<'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT'>('ALL');
+  const [viewFilter, setViewFilter] = useState<'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT' | 'MAP_PROSPECT'>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [intentFilter, setIntentFilter] = useState<string>('ALL');
   const [channelFilter, setChannelFilter] = useState<string>('ALL');
@@ -111,7 +111,7 @@ export function LeadCenterPage() {
       setStatusFilter(paramStatus);
     }
     const paramView = searchParams.get('viewFilter');
-    if (paramView === 'ALL' || paramView === 'WITH_CONTACT' || paramView === 'SOCIAL_COMMENT') {
+    if (paramView === 'ALL' || paramView === 'WITH_CONTACT' || paramView === 'SOCIAL_COMMENT' || paramView === 'MAP_PROSPECT') {
       setViewFilter(paramView);
     }
   }, [searchParams]);
@@ -412,13 +412,14 @@ export function LeadCenterPage() {
             aria-label="线索视角切换"
             value={viewFilter}
             onValueChange={(v) => {
-              setViewFilter(v as 'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT');
+              setViewFilter(v as 'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT' | 'MAP_PROSPECT');
               setPage(1);
             }}
             options={[
               { value: 'ALL', label: '全部线索' },
               { value: 'WITH_CONTACT', label: '已留资/已加微' },
               { value: 'SOCIAL_COMMENT', label: '公域评论' },
+              { value: 'MAP_PROSPECT', label: '地图拓客' },
             ]}
           />
           <div className="w-40">

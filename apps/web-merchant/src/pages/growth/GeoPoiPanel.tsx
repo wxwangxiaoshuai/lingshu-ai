@@ -3,6 +3,7 @@ import {
   GEO_POI_PLATFORM_LABELS as platforms,
   type GeoPoiAuditItemDto,
   type GeoPoiPlatform,
+  type MapPoiRadarSnapshotDto,
 } from '@lingshu/shared';
 import { displayPoiCopy } from './geo-page-helpers';
 
@@ -15,18 +16,22 @@ function statusView(audit: GeoPoiAuditItemDto | undefined) {
 
 export function GeoPoiPanel({
   audits,
+  latestSnapshot,
   storeId,
   edit,
   busy,
   onRun,
   onResolve,
+  onCreateViralVideo,
 }: {
   audits: GeoPoiAuditItemDto[];
+  latestSnapshot?: MapPoiRadarSnapshotDto | null;
   storeId?: string;
   edit: boolean;
   busy: boolean;
   onRun: () => void;
   onResolve: (auditId: string) => void;
+  onCreateViralVideo?: (compName: string, counterAngle: string) => void;
 }) {
   return (
     <Surface tone="plain" border="hairline" radius="lg" padding="lg">
@@ -84,6 +89,58 @@ export function GeoPoiPanel({
             </div>
           );
         })}
+        {latestSnapshot && latestSnapshot.competitors.length > 0 ? (
+          <>
+            <Divider />
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Heading level={3} size="section">
+                  周边 {(latestSnapshot.actualRadiusMeters / 1000).toFixed(0)} 公里商圈竞品雷达摘要
+                </Heading>
+                <div className="flex items-center gap-2">
+                  <StatusBadge tone={latestSnapshot.healthScore >= 80 ? 'green' : 'orange'}>
+                    POI 健康分 {latestSnapshot.healthScore}
+                  </StatusBadge>
+                  {latestSnapshot.desktopEnhanced ? (
+                    <StatusBadge tone="green">桌面端已核验</StatusBadge>
+                  ) : null}
+                </div>
+              </div>
+              {latestSnapshot.competitors.slice(0, 3).map((comp, idx) => (
+                <div key={`${comp.name}_${idx}`} className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <Text size="body">{comp.name}</Text>
+                    <Text size="label" tone="muted">
+                      {(comp.distanceMeters / 1000).toFixed(1)}km
+                      {comp.rating !== null ? ` · ${comp.rating.toFixed(1)}分` : ''}
+                    </Text>
+                  </div>
+                  {!comp.locked && comp.painPoints[0] ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Text size="label" tone="muted">
+                        痛点：{comp.painPoints[0].weakness} → 反杀：{comp.painPoints[0].counterAngle}
+                      </Text>
+                      <Button
+                        variant="text"
+                        size="sm"
+                        onClick={() => {
+                          const angle = comp.painPoints[0]!.counterAngle;
+                          if (onCreateViralVideo) {
+                            onCreateViralVideo(comp.name, angle);
+                          } else if (typeof window !== 'undefined') {
+                            window.location.assign('/workbench');
+                          }
+                        }}
+                      >
+                        按痛点拍条追爆视频
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
       </div>
     </Surface>
   );

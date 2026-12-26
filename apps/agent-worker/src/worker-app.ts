@@ -177,6 +177,7 @@ import {
 import { createBullMqQueueRegistry, createRedisClient, createRedisLock, type RedisHandle } from '@lingshu/redis';
 import {
   COMPLIANCE_LIMITS,
+  IdFactory,
   createLogger,
   createOtelGenAiTracer,
   PLATFORM_TENANT_ID,
@@ -206,6 +207,14 @@ import {
   createLeadManagementService,
   type LeadAgentHandoffExecutorPort,
 } from '@lingshu/core-domains/lead';
+import {
+  createMapLeadProspectService,
+  createMapPoiRadarService,
+  createMapProviderFromEnv,
+  createModelMapAiGeneratorAdapter,
+  createRedisMapGridCacheAdapter,
+  type MapDesktopPoiScanPort,
+} from '@lingshu/core-domains/map-radar';
 import { createDesktopPackDispatcherAdapter } from './adapters/desktop-pack-dispatcher.adapter.js';
 import { assembleWorkerSystemPacks } from './system-packs/index.js';
 import {
@@ -1190,6 +1199,148 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       anchorService: geoAnchorService,
       syndicateService: geoSyndicateService,
     },
+    mapPackDeps: (() => {
+      const mapProvider = createMapProviderFromEnv(process.env);
+      const gridCache = createRedisMapGridCacheAdapter(redisHandle.client);
+      const entitlementPort = {
+        async getActivePlanCode(tenantId: import('@lingshu/shared').TenantId) {
+          const sub = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+            subscriptionRepository.findByTenant(tx, tenantId),
+          );
+          return sub?.planCode ?? 'TRIAL';
+        },
+      };
+      const creditPrecheck = {
+        async assertSufficientPoints(tenantId: import('@lingshu/shared').TenantId, minPoints: number) {
+          const summary = await geoCreditQueryPort.getAccountSummaryByTenantId(tenantId);
+          if (summary.availablePoints < minPoints) {
+            throw new Error(`可用能量点不足（剩余 ${summary.availablePoints} 点）`);
+          }
+        },
+      };
+      const compliancePort = {
+        async checkText(ctx: import('@lingshu/shared').TenantContext, text: string) {
+          const res = await geoComplianceCheck.checkFields(ctx, { content: text });
+          return { passed: res.passed };
+        },
+      };
+      const businessProfilePort = {
+        async getTenantProfileSummary(tenantId: import('@lingshu/shared').TenantId) {
+          const { tenantRepository, storeRepository } = await import('@lingshu/db');
+          return withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+            const [tenant, storeList] = await Promise.all([
+              tenantRepository.findById(tx, tenantId),
+              storeRepository.listByTenant(tx, tenantId),
+            ]);
+            const primary = storeList.find((s) => s.status === 'ACTIVE') ?? storeList[0];
+            return {
+              industry: tenant?.industry || '实体门店',
+              defaultCity: primary?.city || '北京',
+              defaultDistrict: primary?.name || '核心商圈',
+              businessSummary: tenant?.name || '本店',
+            };
+          });
+        },
+        async getStoreInfo(
+          tenantId: import('@lingshu/shared').TenantId,
+          storeId?: import('@lingshu/shared').StoreId | null,
+        ) {
+          const { storeRepository } = await import('@lingshu/db');
+          return withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+            const found = storeId
+              ? await storeRepository.findById(tx, tenantId, storeId)
+              : (await storeRepository.listByTenant(tx, tenantId))[0];
+            if (!found) return null;
+            return {
+              id: found.id as import('@lingshu/shared').StoreId,
+              name: found.name,
+              city: found.city,
+              address: found.address,
+              latitude: found.latitude ?? null,
+              longitude: found.longitude ?? null,
+            };
+          });
+        },
+      };
+      const aiGenerator = createModelMapAiGeneratorAdapter({
+        modelRuntime: opts.modelRuntime,
+      });
+      // R2-P1-1：agent-worker 装配桌面端 poi.reviews.scan 异步增强派发端口，复用既有 RedisKeys.desktopSlotCooldown
+      const desktopPoiScanPort: MapDesktopPoiScanPort = {
+        async dispatchReviewsScanIfEligible(ctx, input) {
+          const snap = await desktopSlotSelector.listEnrichedSlots(ctx);
+          const targetSlot = snap.slots.find(
+            (s) =>
+              (s.platform === input.args.platform || s.platform === 'douyin') &&
+              s.online &&
+              !s.paused &&
+              s.health !== 'NEED_LOGIN',
+          );
+          if (!targetSlot) {
+            return { dispatched: false, reason: 'NO_ONLINE_LOGGED_IN_SLOT' };
+          }
+          const cooldownRaw = await redisHandle.client.get(
+            RedisKeys.desktopSlotCooldown(ctx.tenantId, targetSlot.slotId),
+          );
+          if (cooldownRaw) {
+            return { dispatched: false, reason: 'SLOT_IN_COOLDOWN' };
+          }
+          const executionId = IdFactory.desktopExecution();
+          await desktopHandsGateway.sendDispatch(ctx, {
+            executionId: executionId as unknown as import('@lingshu/shared').AgentLedgerEntryId,
+            turnId: IdFactory.agentTurn() as import('@lingshu/shared').AgentTurnId,
+            toolName: 'poi.reviews.scan',
+            timeoutMs: 90_000,
+            idempotencyKey: `map_poi_scan:${ctx.tenantId}:${executionId}`,
+            args: {
+              ...input.args,
+              platform: targetSlot.platform === 'dianping' ? 'dianping' : 'douyin',
+              deviceId: targetSlot.deviceId,
+              slotId: targetSlot.slotId,
+              actionCode: 'poi.reviews.scan',
+            },
+          });
+          return { dispatched: true, executionId };
+        },
+      };
+      const prospectService = createMapLeadProspectService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        mapProvider,
+        gridCache,
+        entitlementPort,
+        creditPrecheck,
+        leadDedupePort: leadManagementService,
+        leadIngestPort,
+        compliancePort,
+        aiGenerator,
+        businessProfilePort,
+        logger,
+      });
+      const poiRadarService = createMapPoiRadarService({
+        db: dbHandle.db,
+        mapProvider,
+        entitlementPort,
+        creditPrecheck,
+        compliancePort,
+        aiGenerator,
+        businessProfilePort,
+        desktopPoiScanPort,
+        openWebSnippetPort: webSearchProvider
+          ? {
+              async searchStoreReviews(_ctx, q) {
+                const res = await webSearchProvider.search({
+                  query: `${q.city} ${q.storeName} 差评 评价 口碑`,
+                  limit: 4,
+                });
+                return res.items.map((h) => `${h.title}：${h.snippet}`);
+              },
+            }
+          : undefined,
+        logger,
+      });
+      return { db: dbHandle.db, prospectService, poiRadarService, webSearchProvider };
+    })(),
     viralPackDeps: {
       async feedAndDeconstruct(tCtx, input) {
         const inputType = input.referenceLink ? 'MANUAL_LINK' : 'MANUAL_TEXT';

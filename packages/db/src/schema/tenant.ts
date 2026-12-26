@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import type {
   KybAttemptType,
   KybCheckStatus,
@@ -71,6 +71,10 @@ export const stores = pgTable(
     city: text('city').notNull().default(''),
     /** 门店详细经营地址 */
     address: text('address').notNull().default(''),
+    /** 门店经地理编码归一化后的 GCJ-02 纬度缓存 */
+    latitude: doublePrecision('latitude'),
+    /** 门店经地理编码归一化后的 GCJ-02 经度缓存 */
+    longitude: doublePrecision('longitude'),
     /** 门店状态：ACTIVE-启用, FROZEN-降级冻结 */
     status: text('status').$type<StoreStatus>().notNull().default('ACTIVE'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

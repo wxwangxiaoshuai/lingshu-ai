@@ -399,6 +399,24 @@ export const RedisKeys = {
   commentMiningQuotaLock(tenantId: TenantId): string {
     return RedisKeys.tenant(tenantId, 'comment_mining', 'quota_lock');
   },
+  /** 923 平台级 24h 脱敏地图网格共享缓存键（严禁混入租户私有态，含图商与离散半径档位） */
+  mapGridCache(input: {
+    readonly providerGroup: string;
+    readonly city: string;
+    readonly gridLat: number;
+    readonly gridLng: number;
+    readonly radiusBucket: number;
+    readonly keywordHash: string;
+  }): string {
+    return RedisKeys.system(
+      'map',
+      `grid:${input.providerGroup}:${input.city}:${input.gridLat}_${input.gridLng}:${input.radiusBucket}:${input.keywordHash}`,
+    );
+  },
+  /** 923 B2B 地图找客批次幂等入 944 线索池分布式锁键 */
+  mapImportLock(tenantId: TenantId, batchId: string): string {
+    return RedisKeys.tenant(tenantId, 'map', `import_lock:${batchId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

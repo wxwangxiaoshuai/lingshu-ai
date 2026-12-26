@@ -35,6 +35,7 @@ vi.mock('../../api/geo-api', () => ({
       ],
     })),
     runPoiAudits: vi.fn(),
+    getLatestStoreRadar: vi.fn(async () => ({ audits: [], latestSnapshot: null })),
     resolvePoiAudit: vi.fn(),
     batchGenerate: vi.fn(),
     batchGenerateStream: vi.fn(),
@@ -262,6 +263,57 @@ describe('GeoContent 渠道效果矩阵', () => {
       expect(screen.getByText('稿件审核与发布')).toBeTruthy();
       expect(screen.getByText('结论先行')).toBeTruthy();
       expect(screen.getByText('正在写出的正文')).toBeTruthy();
+    });
+  });
+
+  it('有 storeId 时拉取 923 竞品雷达快照并在 GeoPoiPanel 渲染摘要与追爆视频入口（P0-2）', async () => {
+    const { geoApi } = await import('../../api/geo-api');
+    vi.mocked(geoApi.getLatestStoreRadar).mockResolvedValueOnce({
+      audits: [],
+      latestSnapshot: {
+        id: 'mpr_geo_test_1' as never,
+        storeId: 'str_a' as never,
+        triggerSource: 'GEO_PANEL',
+        actualRadiusMeters: 3000,
+        expandedTo5km: false,
+        desktopEnhanced: true,
+        enhancementStatus: 'COMPLETED',
+        healthScore: 88,
+        ownPoiItems: [],
+        competitors: [
+          {
+            poiFingerprint: 'fp_comp_1',
+            name: '周边热店口腔',
+            distanceMeters: 600,
+            rating: 4.3,
+            sourceLabel: '大众点评实测',
+            painPoints: [{ weakness: '周末排队太久', counterAngle: '强调预约免排队' }],
+            locked: false,
+          },
+        ],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+
+    render(
+      <GeoContent
+        trial={false}
+        terms={[]}
+        items={[]}
+        audits={[]}
+        storeId="str_a"
+        seed=""
+        edit
+        publish
+        reload={async () => undefined}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/周边 3 公里商圈竞品雷达摘要/)).toBeTruthy();
+      expect(screen.getByText('周边热店口腔')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '按痛点拍条追爆视频' })).toBeTruthy();
     });
   });
 });

@@ -45,6 +45,13 @@ describe('a2ui-actions & agent-labels', () => {
       'viral.refresh_metrics',
       'team.copy_invite_link',
       'wecom.feedback.ignore',
+      'comment_mining.ingest_lead',
+      'comment_mining.mark_replied',
+      'comment_mining.ignore_item',
+      'comment_mining.recheck_reply',
+      'comment_mining.prefill_reply',
+      'comment_mining.update_reply_mode',
+      'map.batch_import_leads',
     ]);
   });
 

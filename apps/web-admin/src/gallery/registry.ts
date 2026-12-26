@@ -228,6 +228,8 @@ export const covers: readonly string[] = [
   'GeoMultiSyndicateCard',
   'AssetPickerCard',
   'AssetUnderstandCard',
+  'MapLeadRadarCard',
+  'MapPoiCompetitorRadarCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

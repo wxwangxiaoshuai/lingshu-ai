@@ -637,3 +637,11 @@ export {
   type SidebarCapsuleRowProps,
   type SidebarPreviewDeviceFrameProps,
 } from './wecom/sidebar-primitives.js';
+export {
+  MapLeadRadarCard,
+  type MapLeadRadarCardRenderProps,
+} from './ai/map-lead-radar-card.js';
+export {
+  MapPoiCompetitorRadarCard,
+  type MapPoiCompetitorRadarCardRenderProps,
+} from './ai/map-poi-competitor-radar-card.js';

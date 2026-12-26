@@ -36,6 +36,7 @@ export const ROUTINE_TYPES = [
   'WECOM_FEEDBACK_CLUSTER',
   'WECOM_GROUP_HEALTH_PATROL',
   'PUBLIC_COMMENT_PATROL',
+  'MAP_DISTRICT_PATROL',
 ] as const;
 export const RoutineTypeSchema = z.enum(ROUTINE_TYPES);
 export type RoutineType = z.infer<typeof RoutineTypeSchema>;
@@ -127,6 +128,7 @@ export function getRoutineKindByType(type: RoutineType): RoutineKind {
     || type === 'WECOM_FEEDBACK_CLUSTER'
     || type === 'WECOM_GROUP_HEALTH_PATROL'
     || type === 'PUBLIC_COMMENT_PATROL'
+    || type === 'MAP_DISTRICT_PATROL'
     ? 'SCHEDULED'
     : 'THRESHOLD';
 }

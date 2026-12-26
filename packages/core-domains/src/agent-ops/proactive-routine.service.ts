@@ -365,12 +365,16 @@ export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps)
       });
 
       return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        // 924/946 商业化门禁（AC-08）：每日自动公域评论巡检仅限 PRO / ENTERPRISE 套餐创建
-        if (input.routineType === 'PUBLIC_COMMENT_PATROL') {
+        // 924/923/946 商业化门禁：每日自动公域评论巡检与定期商圈竞品巡检仅限 PRO / ENTERPRISE 套餐创建
+        if (input.routineType === 'PUBLIC_COMMENT_PATROL' || input.routineType === 'MAP_DISTRICT_PATROL') {
           const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
           const effectivePlan = sub?.planCode ?? ctx.entitlements?.planCode ?? 'TRIAL';
           if (effectivePlan !== 'PRO' && effectivePlan !== 'ENTERPRISE') {
-            throw AppError.forbidden('每日自动公域评论巡检仅限专业版或企业版套餐使用，升级后即可启用');
+            const label =
+              input.routineType === 'MAP_DISTRICT_PATROL'
+                ? '定期商圈门店竞品巡检'
+                : '每日自动公域评论巡检';
+            throw AppError.forbidden(`${label}仅限专业版或企业版套餐使用，升级后即可启用`);
           }
         }
         if (normalized.storeId) {
@@ -592,11 +596,15 @@ export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps)
         if (!authCheck.valid) {
           throw AppError.forbidden(`暂无法恢复该托管任务：${authCheck.reason}`);
         }
-        if (existing.routineType === 'PUBLIC_COMMENT_PATROL') {
+        if (existing.routineType === 'PUBLIC_COMMENT_PATROL' || existing.routineType === 'MAP_DISTRICT_PATROL') {
           const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
           const effectivePlan = sub?.planCode ?? ctx.entitlements?.planCode ?? 'TRIAL';
           if (effectivePlan !== 'PRO' && effectivePlan !== 'ENTERPRISE') {
-            throw AppError.forbidden('每日自动公域评论巡检仅限专业版或企业版套餐使用，升级后即可恢复');
+            const label =
+              existing.routineType === 'MAP_DISTRICT_PATROL'
+                ? '定期商圈门店竞品巡检'
+                : '每日自动公域评论巡检';
+            throw AppError.forbidden(`${label}仅限专业版或企业版套餐使用，升级后即可恢复`);
           }
         }
         const [reachWindow, lookups] = await Promise.all([

@@ -40,7 +40,7 @@ export interface LeadListFilter {
   readonly status?: LeadStatus;
   readonly intentLevel?: LeadIntentLevel;
   readonly sourceChannel?: string;
-  readonly viewFilter?: 'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT';
+  readonly viewFilter?: 'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT' | 'MAP_PROSPECT';
   readonly handoffState?: LeadHandoffState;
   readonly assigneeUserId?: UserId;
   readonly keyword?: string;
@@ -180,6 +180,44 @@ export const leadRepository = {
     return null;
   },
 
+  /** 923 批量防撞单：单次 SQL 批量命中 phone_hash 与 lower(customer_name)，不扫全表不解密 */
+  async findExistingDedupeMatches(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: {
+      readonly phoneHashes: readonly string[];
+      readonly normalizedNames: readonly string[];
+    },
+  ): Promise<{ readonly matchedPhoneHashes: Set<string>; readonly matchedLowerNames: Set<string> }> {
+    const matchedPhoneHashes = new Set<string>();
+    const matchedLowerNames = new Set<string>();
+    const hashes = input.phoneHashes.filter((h) => h.length > 0);
+    const names = input.normalizedNames.filter((n) => n.length > 0);
+    if (hashes.length === 0 && names.length === 0) {
+      return { matchedPhoneHashes, matchedLowerNames };
+    }
+    const scope = createTenantScope(tx, tenantId);
+    const orConds: SQL[] = [];
+    if (hashes.length > 0) {
+      orConds.push(inArray(leads.phoneHash, hashes));
+    }
+    if (names.length > 0) {
+      orConds.push(inArray(sql`lower(${leads.customerName})`, names));
+    }
+    const rows = await scope.tx
+      .select({
+        phoneHash: leads.phoneHash,
+        customerName: leads.customerName,
+      })
+      .from(leads)
+      .where(and(eq(leads.tenantId, tenantId), isNull(leads.deletedAt), or(...orConds)!));
+    for (const row of rows) {
+      if (row.phoneHash) matchedPhoneHashes.add(row.phoneHash);
+      if (row.customerName) matchedLowerNames.add(row.customerName.trim().toLowerCase());
+    }
+    return { matchedPhoneHashes, matchedLowerNames };
+  },
+
   async create(
     tx: TenantTx,
     tenantId: TenantId,
@@ -233,6 +271,13 @@ export const leadRepository = {
     }
     if (filter.viewFilter === 'SOCIAL_COMMENT') {
       conds.push(eq(leads.firstTouchChannel, 'SOCIAL_COMMENT'));
+    } else if (filter.viewFilter === 'MAP_PROSPECT') {
+      conds.push(
+        or(
+          eq(leads.firstTouchChannel, 'MAP_PROSPECT'),
+          eq(leads.lastTouchChannel, 'MAP_PROSPECT'),
+        )!,
+      );
     } else if (filter.viewFilter === 'WITH_CONTACT') {
       conds.push(or(isNotNull(leads.phoneHash), isNotNull(leads.wecomExternalUserId))!);
     }

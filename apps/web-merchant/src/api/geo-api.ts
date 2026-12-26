@@ -1,7 +1,16 @@
 import { merchantFetch } from '../api-client';
 import { consumeSyndicateGenerateStream } from './geo-generate-stream';
 
-import type {GeoOverviewDto, GeoKeywordItemDto, GeoAnchorPageItemDto, GeoSyndicateItemDto, GeoProbeEvidenceDto, GeoPoiAuditItemDto, GeoSyndicateChannelMetricsItemDto} from '@lingshu/shared';
+import type {
+  GeoOverviewDto,
+  GeoKeywordItemDto,
+  GeoAnchorPageItemDto,
+  GeoSyndicateItemDto,
+  GeoProbeEvidenceDto,
+  GeoPoiAuditItemDto,
+  GeoSyndicateChannelMetricsItemDto,
+  MapPoiRadarSnapshotDto,
+} from '@lingshu/shared';
 export type {GeoOverviewDto, GeoKeywordItemDto, GeoAnchorPageItemDto, GeoSyndicateItemDto, GeoProbeEvidenceDto, GeoPoiAuditItemDto, GeoSyndicateChannelMetricsItemDto} from '@lingshu/shared';
 function write<T=unknown>(path:string,body:unknown,method='POST'){
   return merchantFetch<{data:T}>('/api/v1/merchant/geo/'+path,{method,body:JSON.stringify(body)})
@@ -126,6 +135,10 @@ export const geoApi = {
       method: 'POST',
     }),
   listPoiAudits: () => merchantFetch<{ data: GeoPoiAuditItemDto[] }>('/api/v1/merchant/geo/poi-audits'),
+  getLatestStoreRadar: (storeId: string) =>
+    merchantFetch<{ audits: GeoPoiAuditItemDto[]; latestSnapshot: MapPoiRadarSnapshotDto | null }>(
+      `/api/v1/merchant/map/stores/${encodeURIComponent(storeId)}/radar/latest`,
+    ),
   runPoiAudits: (storeId?:string) =>
     merchantFetch<{ data: GeoPoiAuditItemDto[] }>('/api/v1/merchant/geo/poi-audits/run', {
       method: 'POST',

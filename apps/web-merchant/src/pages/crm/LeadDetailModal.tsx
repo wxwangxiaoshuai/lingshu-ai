@@ -275,6 +275,72 @@ export function LeadDetailModal({
                   onUpdated();
                 }}
               />
+              {detail.mapProspectMeta ? (
+                <Surface tone="subtle" border="hairline" radius="md" padding="md" className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Heading level={4} size="section">地图拓客商圈档案与破冰话术</Heading>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge tone="blue">{detail.mapProspectMeta.districtLabel}</StatusBadge>
+                      {detail.mapProspectMeta.distanceMeters !== null ? (
+                        <StatusBadge tone="gray">
+                          距中心 {(detail.mapProspectMeta.distanceMeters / 1000).toFixed(1)} km
+                        </StatusBadge>
+                      ) : null}
+                      {detail.mapProspectMeta.noPublicPhone ? (
+                        <StatusBadge tone="orange">暂无公开电话 · 适合顺路登门</StatusBadge>
+                      ) : null}
+                    </div>
+                  </div>
+                  {detail.mapProspectMeta.lat !== null && detail.mapProspectMeta.lng !== null ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <a
+                        href={`https://uri.amap.com/marker?position=${detail.mapProspectMeta.lng},${detail.mapProspectMeta.lat}&name=${encodeURIComponent(detail.customerName)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Text size="label" tone="brand">打开高德导航</Text>
+                      </a>
+                      <a
+                        href={`https://api.map.baidu.com/marker?location=${detail.mapProspectMeta.lat},${detail.mapProspectMeta.lng}&title=${encodeURIComponent(detail.customerName)}&output=html&coord_type=gcj02`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Text size="label" tone="brand">打开百度导航</Text>
+                      </a>
+                    </div>
+                  ) : null}
+                  {detail.mapProspectMeta.callScript ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <Text size="label" tone="muted">电联破冰话术</Text>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleCopyScript(detail.mapProspectMeta!.callScript!)}
+                        >
+                          复制电联话术
+                        </Button>
+                      </div>
+                      <Text size="body">{detail.mapProspectMeta.callScript}</Text>
+                    </div>
+                  ) : null}
+                  {detail.mapProspectMeta.visitScript ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <Text size="label" tone="muted">到店破冰话术</Text>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleCopyScript(detail.mapProspectMeta!.visitScript!)}
+                        >
+                          复制到店话术
+                        </Button>
+                      </div>
+                      <Text size="body">{detail.mapProspectMeta.visitScript}</Text>
+                    </div>
+                  ) : null}
+                </Surface>
+              ) : null}
               <Surface tone="plain" border="hairline" radius="md" padding="md" className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>

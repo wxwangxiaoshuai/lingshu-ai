@@ -21,9 +21,14 @@ export async function runGeoPoiAudits(
   ctx: TenantContext,
   input: { readonly storeId: StoreId; readonly storeName: string; readonly address?: string; readonly platforms?: readonly GeoPoiPlatform[] },
 ): Promise<GeoPoiAuditRow[]> {
+  // 旧版公网盲搜仅作兼容兜底，正式链路已由 /geo/poi-audits/run 委托至 923 MapPoiRadarService（含 TRIAL 2 次配额管控）；此处保留 TRIAL 拦截防绕过
   const sub = await deps.subscriptionReader.getTenantSubscriptionSnapshot(ctx.tenantId);
   if (getGeoPlanEntitlements(sub.planCode).poiAuditScope === 'NONE') {
-    throw new AppError({ code: 'GEO_POI_AUDIT_PLAN_REQUIRED', httpStatus: 403, message: '体验版不支持地图信息核查，请升级至轻量获客组' });
+    throw new AppError({
+      code: 'GEO_POI_AUDIT_PLAN_REQUIRED',
+      httpStatus: 403,
+      message: '体验版不支持旧版盲搜核查，请通过地图雷达接口体验 2 次免费首探或升级套餐',
+    });
   }
   if (!deps.poiSearch) {
     throw new AppError({

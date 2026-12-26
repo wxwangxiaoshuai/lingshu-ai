@@ -20,6 +20,7 @@ import {
   type GeoSyndicateChannel,
   type GeoSyndicateChannelMetricsItemDto,
   type GeoSyndicateItemDto as Item,
+  type MapPoiRadarSnapshotDto,
 } from '@lingshu/shared';
 import { geoApi } from '../../api/geo-api';
 import { GeoChannelMetrics } from './GeoChannelMetrics';
@@ -71,6 +72,7 @@ export function GeoContent({ trial, terms, items, audits, storeId, seed, edit, p
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [metrics, setMetrics] = useState<readonly GeoSyndicateChannelMetricsItemDto[]>([]);
+  const [latestSnapshot, setLatestSnapshot] = useState<MapPoiRadarSnapshotDto | null>(null);
 
   const loadMetrics = useCallback(async () => {
     try {
@@ -81,9 +83,26 @@ export function GeoContent({ trial, terms, items, audits, storeId, seed, edit, p
     }
   }, []);
 
+  const loadLatestRadar = useCallback(async () => {
+    if (!storeId || typeof geoApi.getLatestStoreRadar !== 'function') {
+      setLatestSnapshot(null);
+      return;
+    }
+    try {
+      const res = await geoApi.getLatestStoreRadar(storeId);
+      setLatestSnapshot(res.latestSnapshot ?? null);
+    } catch {
+      // 竞品雷达快照非阻塞项，失败时不阻断页面主内容
+    }
+  }, [storeId]);
+
   useEffect(() => {
     void loadMetrics();
   }, [loadMetrics, drafts.length]);
+
+  useEffect(() => {
+    void loadLatestRadar();
+  }, [loadLatestRadar, maps.length]);
 
   const reviewState = useGeoContentReview(reload, loadMetrics);
   const onlyAntiDiversion = chosen.length > 0 && chosen.every((c) => ANTI_DIVERSION_CHANNELS.has(c));
@@ -95,7 +114,7 @@ export function GeoContent({ trial, terms, items, audits, storeId, seed, edit, p
       toast.success(msg);
       if (closeModal) reviewState.closeAfterAct();
       await reload();
-      await loadMetrics();
+      await Promise.all([loadMetrics(), loadLatestRadar()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '操作失败');
     } finally {
@@ -241,6 +260,7 @@ export function GeoContent({ trial, terms, items, audits, storeId, seed, edit, p
 
         <GeoPoiPanel
           audits={maps}
+          latestSnapshot={latestSnapshot}
           storeId={storeId}
           edit={edit}
           busy={busy}

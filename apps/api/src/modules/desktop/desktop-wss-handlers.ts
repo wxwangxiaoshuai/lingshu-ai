@@ -92,6 +92,17 @@ export interface CommentScanSettledEnqueuePayload {
   readonly failureReasonZh?: string;
 }
 
+/** R2-P1-1：923 桌面端 poi.reviews.scan 回执轻量入队载荷（由 job-worker 异步调 AI/980 结算） */
+export interface MapPoiReviewsSettledEnqueuePayload {
+  readonly tenantId: TenantId;
+  readonly executionId: string;
+  readonly snapshotId: string;
+  readonly status: 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  readonly platform: 'dianping' | 'douyin';
+  readonly result?: Record<string, unknown>;
+  readonly errorMessage?: string;
+}
+
 export interface WssHandlersDeps {
   readonly db: LingShuDb;
   readonly redis: DesktopRedisClient;
@@ -108,6 +119,8 @@ export interface WssHandlersDeps {
   readonly enqueueViralDesktopSettled?: (payload: ViralDesktopSettledEnqueuePayload) => Promise<void>;
   /** Feature 924：公域评论区只读巡检到达终态时入队 comment-scan-settled（延迟 Turn 唤醒消除竞态 F-01） */
   readonly enqueueCommentScanSettled?: (payload: CommentScanSettledEnqueuePayload) => Promise<void>;
+  /** Feature 923（R2-P1-1）：桌面端 poi.reviews.scan 到达终态时入队 map.poi-reviews-settled */
+  readonly enqueueMapPoiReviewsSettled?: (payload: MapPoiReviewsSettledEnqueuePayload) => Promise<void>;
   /** Feature 934：NEED_HUMAN 阶段实时签发 120s 二维码预签名 URL */
   readonly signVerifyMediaUrl?: (cosKey: string, ttlSec: number) => Promise<string | null>;
 }
@@ -381,11 +394,12 @@ export async function handleHandsResult(
         ? `${payload.output ?? ''}\n\n[系统指令] 请基于上述真实采集结果提炼钩子、结构与评论痛点后，必须立即调用 desktop_present_inspect_card(executionId="${payload.executionId}", ...) 呈现单条爆款深挖卡，严禁在正文中手写长表。`
         : (payload.output ?? '');
 
-    // Feature 924（F-01 / F-05）：comments.scan 延迟 Turn 唤醒（由 job-worker 结算发卡后唤醒）；comments.prefill_reply 走 Redis pubsub 15s 直连回执
+    // Feature 924/923：comments.scan 与 poi.reviews.scan 延迟/交由 job-worker 异步结算，跳过默认 signalTurn；comments.prefill_reply 走 Redis pubsub 15s 直连回执
     const isCommentScanAction = exec.actionCode === 'comments.scan';
     const isCommentPrefillAction = exec.actionCode === 'comments.prefill_reply';
+    const isMapPoiReviewsScanAction = exec.actionCode === 'poi.reviews.scan';
     const sig =
-      isCommentScanAction || isCommentPrefillAction
+      isCommentScanAction || isCommentPrefillAction || isMapPoiReviewsScanAction
         ? { shouldPublishWake: false as const, turnId: null as AgentTurnId | null }
         : await agentSignalRepository.signalTurn(tx, tenantId, {
             signalKey: SignalKeys.exec(payload.executionId as AgentLedgerEntryId),
@@ -561,6 +575,19 @@ export async function handleHandsResult(
           }
         : null;
 
+    const mapPoiReviewsSettledPayload: MapPoiReviewsSettledEnqueuePayload | null =
+      isMapPoiReviewsScanAction && typeof exec.argsJson?.['snapshotId'] === 'string'
+        ? {
+            tenantId,
+            executionId: payload.executionId,
+            snapshotId: exec.argsJson['snapshotId'] as string,
+            status: terminalStatus,
+            platform: exec.argsJson?.['platform'] === 'douyin' ? 'douyin' : 'dianping',
+            result: parsedOut ?? undefined,
+            errorMessage: terminalStatus === 'FAILED' ? payload.output?.slice(0, 240) : undefined,
+          }
+        : null;
+
     return {
       wakeTurnId: sig.shouldPublishWake ? sig.turnId : null,
       committed,
@@ -569,6 +596,7 @@ export async function handleHandsResult(
       viralSettledPayload,
       commentScanSettledPayload,
       commentPrefillDonePayload,
+      mapPoiReviewsSettledPayload,
       riskCooldownSlotId,
       platform: typeof exec.argsJson?.['platform'] === 'string' ? exec.argsJson['platform'] : undefined,
     };
@@ -613,6 +641,15 @@ export async function handleHandsResult(
       deps.logger.warn(
         { err, tenantId, executionId: payload.executionId },
         '924 终态出口入队 comment-scan-settled 失败',
+      );
+    });
+  }
+
+  if (txResult.mapPoiReviewsSettledPayload && deps.enqueueMapPoiReviewsSettled) {
+    await deps.enqueueMapPoiReviewsSettled(txResult.mapPoiReviewsSettledPayload).catch((err) => {
+      deps.logger.warn(
+        { err, tenantId, executionId: payload.executionId },
+        '923 终态出口入队 map.poi-reviews-settled 失败',
       );
     });
   }

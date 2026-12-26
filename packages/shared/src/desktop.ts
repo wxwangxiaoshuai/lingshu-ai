@@ -13,6 +13,7 @@ export const DESKTOP_PLATFORMS = [
   'sohu',
   'douyin',
   'wechat_channels',
+  'dianping',
   'generic',
 ] as const;
 
@@ -29,6 +30,7 @@ export const DESKTOP_PLATFORM_LABELS: Readonly<Record<DesktopPlatform, string>> 
   sohu: '搜狐号',
   douyin: '抖音',
   wechat_channels: '视频号',
+  dianping: '大众点评',
   generic: '通用浏览',
 };
 
@@ -57,3 +59,8 @@ export const DESKTOP_COMMENT_ACTION_CODES = [
 ] as const;
 export const DesktopCommentActionCodeSchema = z.enum(DESKTOP_COMMENT_ACTION_CODES);
 export type DesktopCommentActionCode = z.infer<typeof DesktopCommentActionCodeSchema>;
+
+/** 923 桌面端门店 POI 与公开评价只读采集动作码（物理零写操作） */
+export const DESKTOP_MAP_POI_ACTION_CODES = ['poi.reviews.scan'] as const;
+export const DesktopMapPoiActionCodeSchema = z.enum(DESKTOP_MAP_POI_ACTION_CODES);
+export type DesktopMapPoiActionCode = z.infer<typeof DesktopMapPoiActionCodeSchema>;

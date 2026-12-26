@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>923 地图拓客全闭环 — 灵枢 AI 高保真交互原型（V4）</title>
+<link rel="stylesheet" href="../../../_ui/base.css" />
+<style>
+  :root {
+    --signal: #0085ff;
+    --brand: #0073eb;
+    --brand-action: #0065ce;
+    --brand-subtle: #eaf3ff;
+    --accent: #00d6b9;
+    --accent-subtle: #e6fbf7;
+  }
+  body { padding-bottom: 64px; background: var(--workspace); }
+
+  /* 顶部壳层示意 */
+  .app-shell { display: grid; grid-template-columns: 184px 1fr; min-height: calc(100vh - 44px); }
+  .sidebar { background: #fff; border-right: 1px solid var(--hairline); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .brand-mark { display: flex; align-items: center; gap: 8px; padding: 4px 8px 16px; font-weight: 600; font-size: 15px; color: var(--content); }
+  .brand-dot { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #0085ff, #00d6b9); display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; font-weight: 700; }
+  .nav-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 6px; color: var(--muted); font-size: 13px; cursor: pointer; border: 0; background: transparent; text-align: left; width: 100%; }
+  .nav-item:hover { background: var(--surface-hover); color: var(--content); }
+  .nav-item.active { background: var(--brand-subtle); color: var(--brand-action); font-weight: 500; }
+
+  .main { padding: 24px 32px; max-width: 1120px; width: 100%; margin: 0 auto; }
+  .workbench-stream { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+  /* 用户指令轻气泡 */
+  .user-msg { align-self: flex-end; background: var(--brand-subtle); color: var(--content); padding: 10px 14px; border-radius: 12px 12px 4px 12px; max-width: 82%; font-size: 14px; }
+  .ai-prose { color: var(--content); font-size: 14px; line-height: 1.7; }
+
+  /* LiquidSurfaceFrame A2UI 卡片 */
+  .a2ui-card { background: #fff; border: 1px solid var(--outline); border-radius: 10px; overflow: hidden; }
+  .a2ui-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--hairline); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .a2ui-title { font-size: 15px; font-weight: 600; color: var(--content); margin: 0; }
+  .a2ui-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .a2ui-body { padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .a2ui-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); background: #fff; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+  /* 芯片与分段筛选 */
+  .seg-bar { display: inline-flex; background: var(--surface-subtle); padding: 2px; border-radius: 7px; gap: 2px; }
+  .seg-btn { border: 0; background: transparent; padding: 4px 10px; border-radius: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .seg-btn.active { background: #fff; color: var(--content); font-weight: 500; box-shadow: 0 1px 2px rgba(10,42,110,.08); }
+
+  /* 商户行 */
+  .shop-row { border: 1px solid var(--hairline); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; transition: border-color .15s; }
+  .shop-row:hover { border-color: var(--outline); }
+  .shop-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .shop-left { display: flex; gap: 10px; align-items: flex-start; }
+  .shop-name { font-weight: 600; font-size: 14px; color: var(--content); }
+  .shop-meta { font-size: 12px; color: var(--muted); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .shop-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .btn-sm { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
+
+  /* 话术折叠区 */
+  .script-box { background: var(--workspace); border: 1px solid var(--hairline); border-radius: 6px; padding: 10px 12px; display: grid; gap: 8px; font-size: 12px; }
+  .script-item { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+  .script-tag { font-weight: 600; color: var(--brand-action); white-space: nowrap; }
+
+  /* 公域情报补丁 */
+  .intel-patch { background: var(--accent-subtle); border: 1px solid #bdeee4; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #0f5247; }
+
+  /* TRIAL 模糊锁定条 */
+  .trial-lock { position: relative; border: 1px dashed var(--control-outline); border-radius: 8px; padding: 14px 16px; background: #fafcff; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .trial-ghost { filter: blur(4px); user-select: none; opacity: .45; pointer-events: none; margin-bottom: 6px; font-size: 13px; }
+
+  /* 收敛态单行条 */
+  .converged-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 13px; color: var(--success); font-weight: 500; }
+
+  /* C端 POI 与竞品雷达 */
+  .score-box { display: flex; align-items: center; gap: 14px; }
+  .score-num { font-size: 28px; font-weight: 700; color: var(--brand-action); line-height: 1; }
+  .poi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .poi-item { border: 1px solid var(--hairline); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .comp-card { border: 1px solid var(--hairline); border-radius: 8px; padding: 12px 14px; display: grid; gap: 8px; }
+  .counter-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: var(--workspace); border-radius: 6px; padding: 10px 12px; font-size: 12px; }
+  .soft-notice { background: var(--brand-subtle); border-radius: 8px; padding: 10px 14px; font-size: 12px; color: var(--brand-action); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .soft-notice.warn { background: var(--warning-bg); color: var(--warning); }
+
+  /* 居中大弹窗 Modal size="xl"（零 Drawer） */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(31,35,41,.42); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .modal-xl { width: min(1040px, 96vw); height: min(680px, 86vh); background: #fff; border-radius: 16px; box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+  .modal-head { padding: 14px 20px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .modal-body-split { flex: 1; min-height: 0; display: grid; grid-template-columns: 55% 45%; }
+  .svg-pane { background: #f8fbff; border-right: 1px solid var(--hairline); position: relative; display: flex; flex-direction: column; padding: 14px; }
+  .svg-canvas { width: 100%; flex: 1; background: #fff; border: 1px solid var(--hairline); border-radius: 10px; }
+  .list-pane { display: flex; flex-direction: column; min-height: 0; }
+  .list-summary { padding: 10px 16px; border-bottom: 1px solid var(--hairline); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .stop-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .stop-card { border: 1px solid var(--hairline); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; cursor: pointer; transition: border-color .15s, background-color .15s, opacity .15s; }
+  .stop-card:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .nav-link-btn { display: inline-flex; align-items: center; text-decoration: none; }
+  .stop-card.active { border-color: var(--brand); background: #f4f9ff; }
+  .stop-card.skipped { opacity: .5; background: var(--surface-subtle); }
+  .modal-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  /* 934 / 944 独立页面视图 */
+  .page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .crm-card { background: #fff; border: 1px solid var(--hairline); border-radius: 12px; overflow: hidden; }
+  .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #1f2329; color: #fff; padding: 8px 16px; border-radius: 8px; font-size: 13px; z-index: 120; box-shadow: var(--shadow-3); }
+
+  @media (max-width: 860px) {
+    .app-shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .modal-body-split { grid-template-columns: 1fr; }
+    .poi-grid, .counter-box { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="商家端主导航（示意）">
+    <div class="brand-mark"><span class="brand-dot">灵</span><span>灵枢 AI</span></div>
+    <button class="nav-item active" id="nav-wb" onclick="switchView('b2b')">AI 总管家工作台</button>
+    <button class="nav-item" id="nav-geo" onclick="switchView('geo')">GEO 增长中心</button>
+    <button class="nav-item" id="nav-viral" onclick="showToast('点击竞品反杀卖点后将携带商圈脚本进入追爆中心')">追爆中心</button>
+    <button class="nav-item" id="nav-crm" onclick="switchView('crm')">线索中心</button>
+    <button class="nav-item" onclick="showToast('商圈定期巡检将沉淀至主动托管')">主动托管</button>
+  </aside>
+
+  <main class="main">
+    <!-- 视图 1 & 2：B2B 地图找客（工作台对话流） -->
+    <section id="view-b2b" class="workbench-stream">
+      <div class="user-msg">帮我找朝阳区三里屯附近 3 公里内、不是连锁的独立口腔诊所，准备推我们的数字化牙科耗材</div>
+      <div class="ai-prose">已读取您的企业经营画像（数字化口腔耗材供应）并检索朝阳区三里屯 3 公里内实体口腔门店。已自动过滤全国强连锁及您线索池中正在跟进的老客，并为每家独立门店准备了电联与顺路登门两版破冰话术：</div>
+
+      <article class="a2ui-card" aria-label="地图找客与扫街路线卡">
+        <header class="a2ui-head">
+          <div>
+            <h2 class="a2ui-title">地图找客 · 朝阳区三里屯 3km 独立口腔诊所</h2>
+            <div class="a2ui-sub mono" id="b2b-summary">发现 18 家 · 已排除 7 家连锁 · 已排除 2 家池中老客</div>
+          </div>
+          <span class="pill info" id="b2b-plan-badge">专业版 · 不额外收工具费</span>
+        </header>
+
+        <div class="a2ui-body">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div class="seg-bar" role="tablist" aria-label="商户筛选">
+              <button class="seg-btn active" onclick="filterB2B('all', this)">全部推荐 (<span class="mono">6</span>)</button>
+              <button class="seg-btn" onclick="filterB2B('phone', this)">有公开电话 (<span class="mono">4</span>)</button>
+              <button class="seg-btn" onclick="filterB2B('walkin', this)">顺路登门·无电话 (<span class="mono">2</span>)</button>
+            </div>
+            <span class="label">数据来源：官方地图检索（24h 商圈缓存命中）</span>
+          </div>
+
+          <div id="b2b-shop-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+          <!-- TRIAL 第 4 家起锁定块 -->
+          <div id="b2b-trial-lock" class="trial-lock" hidden>
+            <div style="flex:1;min-width:220px;">
+              <div class="trial-ghost">④ 悦芽齿科（工体西路店） · 距起点 1.2km · 公开座机 010-8523****</div>
+              <div style="font-size:13px;font-weight:500;color:var(--content);">还有 <span class="mono">6</span> 家精准独立门店已就绪</div>
+              <div class="label">升级套餐后解锁全部名单、SVG 扫街路线规划与一键批量入线索池（体验版剩余 <span class="mono">1</span> 次免费首探）</div>
+            </div>
+            <button class="btn primary" onclick="showToast('跳转 /settings/billing 查看套餐升级方案')">查看升级方案</button>
+          </div>
+
+          <!-- 空结果/配额耗尽友好态 -->
+          <div id="b2b-empty-box" class="soft-notice" hidden>
+            <span>当前 3 公里内未找到更多未跟进的独立门店，本次未消耗检索配额。</span>
+            <button class="btn primary btn-sm" onclick="setProtoState('b2b')">扩大至 5 公里重搜</button>
+          </div>
+        </div>
+
+        <footer class="a2ui-foot" id="b2b-footer-interactive">
+          <span class="label">已勾选 <strong class="mono" id="b2b-selected-count">6</strong> 家 · 批次标签：<span class="mono">12/26 三里屯3km口腔扫街</span></span>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" id="btn-open-route" onclick="openRouteModal()">查看扫街路线 (<span class="mono" id="btn-route-num">6</span> 家)</button>
+            <button class="btn primary" id="btn-import-crm" onclick="importToCrm()">一键入线索池</button>
+          </div>
+        </footer>
+
+        <footer class="a2ui-foot" id="b2b-footer-converged" hidden>
+          <div class="converged-bar">
+            <span>已入线索池 <span class="mono" id="converged-num">6</span> 家（已自动去重，无撞单）</span>
+            <button class="btn ghost btn-sm" onclick="switchView('crm')">前往「地图拓客」视角查看</button>
+          </div>
+        </footer>
+      </article>
+    </section>
+
+    <!-- 视图 3：C 端门店 POI 体检与 3km 商圈竞品雷达 -->
+    <section id="view-c2c" class="workbench-stream" hidden>
+      <div class="user-msg">帮我看看我家店在高德百度有没有信息漏水，再扫一下周边 3 公里同行都在被顾客吐槽什么</div>
+      <div class="ai-prose">已自动读取您的门店档案「禾木轻食·三里屯SOHO店」，完成多平台 POI 一致性体检与方圆 3 公里核心竞品口碑扫描：</div>
+
+      <article class="a2ui-card" aria-label="门店 POI 体检与商圈竞品雷达卡">
+        <header class="a2ui-head">
+          <div class="score-box">
+            <div>
+              <div class="score-num mono">68<span style="font-size:13px;font-weight:500;"> 分</span></div>
+              <div class="label">POI 健康分</div>
+            </div>
+            <div>
+              <h2 class="a2ui-title">禾木轻食 · 三里屯 SOHO 店</h2>
+              <div class="a2ui-sub">朝阳区工体北路 8 号院 2 号楼底商 · 发现 <span class="mono">2</span> 项客流漏水</div>
+            </div>
+          </div>
+          <span class="pill warn">建议今日修复</span>
+        </header>
+
+        <div class="a2ui-body">
+          <!-- 上半区：自家 POI 漏水 -->
+          <div style="font-size:13px;font-weight:600;">一、自家门店多平台漏水核查</div>
+          <div class="poi-grid">
+            <div class="poi-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>高德地图</strong><span class="pill bad">电话不一致</span>
+              </div>
+              <div class="label">本店档案：<span class="mono">010-6508-2219</span>；平台显示旧号 <span class="mono">010-6508-1102</span></div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-sm" onclick="copyText('店名：禾木轻食（三里屯SOHO店）\n电话：010-6508-2219\n营业时间：10:00-21:30', this)">复制标准文案</button>
+                <button class="btn ghost btn-sm" onclick="showToast('展开高德旺铺 3 步认领与改号指引')">3 步认领指引</button>
+              </div>
+            </div>
+            <div class="poi-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>百度地图</strong><span class="pill warn">营业时间过时</span>
+              </div>
+              <div class="label">平台仍显示 20:00 闭店，晚间 20:00-21:30 易流失堂食与外带客流</div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-sm" onclick="copyText('营业时间：每日 10:00-21:30', this)">复制营业时间</button>
+                <button class="btn ghost btn-sm" onclick="showToast('展开百度地图商户中心修改指引')">官方修改指引</button>
+              </div>
+            </div>
+            <div class="poi-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>大众点评</strong><span class="pill ok">信息一致</span>
+              </div>
+              <div class="label">名称、坐标、电话与门店档案一致</div>
+            </div>
+            <div class="poi-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>抖音门店</strong><span class="pill ok">信息一致</span>
+              </div>
+              <div class="label">POI 挂载与营业状态正常</div>
+            </div>
+          </div>
+
+          <!-- 桌面端离线优雅降级条 -->
+          <div id="c2c-desktop-fallback" class="soft-notice warn" hidden>
+            <span>当前未检测到在线桌面执行端，竞品软肋基于公网公开信息生成；安装桌面端后可解锁大众点评与抖音完整差评深挖。</span>
+            <button class="btn btn-sm" onclick="showToast('打开桌面执行端安装指引')">查看安装指引</button>
+          </div>
+
+          <!-- 3km 不足自动扩圈 5km 提示条 -->
+          <div id="c2c-expand-notice" class="soft-notice" hidden>
+            <span>方圆 3 公里同类同行较少，已自动扩至 5 公里为您锁定 <strong class="mono">2</strong> 家核心竞品。</span>
+          </div>
+
+          <!-- 下半区：3km 竞品差评雷达 -->
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+            <div style="font-size:13px;font-weight:600;" id="c2c-radar-title">二、方圆 3 公里核心竞品软肋与反杀卖点</div>
+            <span class="label">合规检测已通过 · 聚焦共性痛点</span>
+          </div>
+
+          <div class="comp-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div><strong>绿野能量碗（太古里南区店）</strong> <span class="label mono">· 距本店 640m · 评分 4.3</span></div>
+              <span class="pill info">同商圈高重合竞品</span>
+            </div>
+            <div class="counter-box">
+              <div>
+                <div class="label" style="color:var(--danger);font-weight:600;">高频差评软肋</div>
+                <div style="margin-top:4px;">午高峰出餐慢（12:00-13:00 普遍等位超 35 分钟）；热食鸡胸肉口感发柴。</div>
+              </div>
+              <div>
+                <div class="label" style="color:var(--success);font-weight:600;">我家反杀卖点（可直接投放）</div>
+                <div style="margin-top:4px;">主打「三里屯白领午间 8 分钟极速出餐 + 低温慢煮嫩鸡胸」，承诺超时赠饮。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="comp-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div><strong>轻氧沙拉实验室（世茂工三店）</strong> <span class="label mono">· 距本店 1.1km · 评分 4.1</span></div>
+              <span class="pill mute">团购隐形加价槽点</span>
+            </div>
+            <div class="counter-box">
+              <div>
+                <div class="label" style="color:var(--danger);font-weight:600;">高频差评软肋</div>
+                <div style="margin-top:4px;">团购套餐到店换酱汁或加温需额外收费，评论区反复抱怨“套路多”。</div>
+              </div>
+              <div>
+                <div class="label" style="color:var(--success);font-weight:600;">我家反杀卖点（可直接投放）</div>
+                <div style="margin-top:4px;">明示「6 款主厨酱汁任选 0 加价，冷热双拼同价」，主打透明无套路。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="a2ui-foot">
+          <button class="btn ghost btn-sm" onclick="showToast('已向总管家发起每月自动商圈巡检配置')">开启每月自动巡检</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" onclick="switchView('geo')">写进我家 GEO 名片</button>
+            <button class="btn primary" onclick="showToast('已携带反杀卖点继续生成同城追爆短视频脚本')">按痛点拍条追爆视频</button>
+          </div>
+        </footer>
+      </article>
+    </section>
+
+    <!-- 视图 4：GEO 增长中心地图体检与商圈雷达 -->
+    <section id="view-geo" hidden>
+      <div class="page-head">
+        <div>
+          <h1 class="h1">GEO 增长中心 · 地图体检与商圈雷达</h1>
+          <div class="label">实时对照官方地图数据核查门店信息，并持续跟踪周边 3 公里竞品口碑</div>
+        </div>
+        <button class="btn primary" onclick="showToast('正在核查本店官方地图信息与周边竞品…')">重新体检与扫描</button>
+      </div>
+      <div class="canvas-card" style="padding:20px;display:grid;gap:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--hairline);padding-bottom:12px;">
+          <div>
+            <div class="h2">禾木轻食 · 三里屯 SOHO 店（健康分 <span class="mono">68</span> 分）</div>
+            <div class="label">最近体检：2026-12-26 21:30 · 数据源：官方地图核验 + 桌面端公开评价增强</div>
+          </div>
+          <span class="pill warn">2 项待修复</span>
+        </div>
+        <div style="display:grid;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--hairline);">
+            <div><strong>高德地图</strong> <span class="label">· 电话不一致（平台 010-6508-1102 → 本店 010-6508-2219）</span></div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-sm" onclick="copyText('010-6508-2219', this)">复制修改文案</button>
+              <button class="btn ghost btn-sm" onclick="showToast('已标记高德地图信息已修正')">我已按文案改好</button>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--hairline);">
+            <div><strong>百度地图</strong> <span class="label">· 营业时间不一致（平台 20:00 闭店 → 本店 21:30 闭店）</span></div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-sm" onclick="copyText('10:00-21:30', this)">复制修改文案</button>
+              <button class="btn ghost btn-sm" onclick="showToast('已标记百度地图信息已修正')">我已按文案改好</button>
+            </div>
+          </div>
+        </div>
+        <div style="background:var(--workspace);border-radius:8px;padding:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:600;font-size:13px;">周边 3km 核心竞品软肋摘要（已锁定 2 家）</div>
+            <div class="label" style="margin-top:4px;">1）午高峰等位超 35 分钟 → 推「8 分钟极速出餐」；2）酱汁额外收费 → 推「6 款主厨酱汁 0 加价」</div>
+          </div>
+          <button class="btn primary btn-sm" onclick="showToast('已携带竞品反杀卖点前往工作台生成追爆脚本')">按痛点拍条追爆视频</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 5：线索中心「地图拓客」视角 -->
+    <section id="view-crm" hidden>
+      <div class="page-head">
+        <div>
+          <h1 class="h1">线索中心 · 地图拓客视角</h1>
+          <div class="label">按扫街批次集中跟进地图拓客线索，自动汇入成交归因</div>
+        </div>
+        <div class="seg-bar" role="tablist" aria-label="线索来源视角">
+          <button class="seg-btn" onclick="showToast('切换全部线索视角')">全部线索</button>
+          <button class="seg-btn" onclick="showToast('切换公域评论视角')">公域评论</button>
+          <button class="seg-btn active">地图拓客 (<span class="mono">6</span>)</button>
+        </div>
+      </div>
+
+      <div class="crm-card">
+        <table>
+          <thead>
+            <tr>
+              <th>目标商户</th>
+              <th>商圈与距离</th>
+              <th>扫街批次</th>
+              <th>官方公开电话</th>
+              <th>跟进状态</th>
+              <th style="text-align:right;">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row">
+              <td><strong>优米口腔门诊（三里屯店）</strong><div class="label">工体北路 13 号院 1 层</div></td>
+              <td class="mono">朝阳三里屯 · 320m</td>
+              <td><span class="pill info">12/26 三里屯口腔扫街</span></td>
+              <td class="mono">010-6501-8832</td>
+              <td><span class="pill info">待联系</span></td>
+              <td style="text-align:right;"><button class="btn btn-sm" onclick="showToast('打开线索详情居中弹窗（含高德导航与 AI 破冰话术）')">话术与导航</button></td>
+            </tr>
+            <tr class="row">
+              <td><strong>品冠牙科诊所</strong><div class="label">工人体育场东路 20 号底商</div></td>
+              <td class="mono">朝阳三里屯 · 580m</td>
+              <td><span class="pill info">12/26 三里屯口腔扫街</span></td>
+              <td><span class="pill mute">暂无公开电话 · 顺路登门</span></td>
+              <td><span class="pill ok">已拜访</span></td>
+              <td style="text-align:right;"><button class="btn btn-sm" onclick="showToast('打开线索详情居中弹窗（含高德导航与 AI 破冰话术）')">话术与导航</button></td>
+            </tr>
+            <tr class="row">
+              <td><strong>皓齿美口腔（幸福村店）</strong><div class="label">幸福一村东里甲 6 号</div></td>
+              <td class="mono">朝阳三里屯 · 910m</td>
+              <td><span class="pill info">12/26 三里屯口腔扫街</span></td>
+              <td class="mono">010-6417-2091</td>
+              <td><span class="pill info">跟进中</span></td>
+              <td style="text-align:right;"><button class="btn btn-sm" onclick="showToast('打开线索详情居中弹窗（含高德导航与 AI 破冰话术）')">话术与导航</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 居中大弹窗：SVG 矢量拓扑扫街路线工作台（Modal size="xl"，严禁 Drawer） -->
+<div id="route-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="route-modal-title">
+  <div class="modal-xl">
+    <header class="modal-head">
+      <div>
+        <h2 id="route-modal-title" class="h2">扫街作战路线 · 朝阳区三里屯 3km 口腔诊所</h2>
+        <div class="label">零第三方地图瓦片 · 纯矢量空间拓扑动线 · 点击左侧节点或跳过远店实时重排</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="seg-bar" role="tablist" aria-label="出行方式">
+          <button class="seg-btn active" id="mode-walk" onclick="setTravelMode('WALKING')">步行优先</button>
+          <button class="seg-btn" id="mode-drive" onclick="setTravelMode('DRIVING')">驾车优先</button>
+        </div>
+        <button class="btn btn-sm" onclick="closeRouteModal()" aria-label="关闭弹窗">关闭</button>
+      </div>
+    </header>
+
+    <div class="modal-body-split">
+      <!-- 左侧 55%：SVG 矢量空间拓扑画布 -->
+      <div class="svg-pane">
+        <svg id="route-svg" class="svg-canvas" viewBox="0 0 520 460" aria-label="扫街矢量拓扑路线图"></svg>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12px;color:var(--muted);">
+          <span>实线：已选顺序动线 · 虚框：智能片区聚类</span>
+          <span class="mono">比例尺 ━ 500m · 北 ↑</span>
+        </div>
+      </div>
+
+      <!-- 右侧 45%：同步高亮扫街作战单 -->
+      <div class="list-pane">
+        <div class="list-summary">
+          <span id="route-stats" class="mono">共 6 站 · 约 3.1 km · 预计 1.8 小时</span>
+          <span class="label">点击站点高亮定位</span>
+        </div>
+        <div id="route-stops" class="stop-scroll"></div>
+      </div>
+    </div>
+
+    <footer class="modal-foot">
+      <span class="label" id="modal-foot-hint">已选 <strong class="mono">6</strong> 家（跳过 <span class="mono">0</span> 家）</span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="btn-copy-wechat" onclick="copyWechatChecklist(this)">复制微信外勤清单</button>
+        <button class="btn primary" id="btn-modal-import" onclick="importFromModal()">全部入线索池</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<!-- 底部状态切换栏（与业务 UI 视觉隔离，静态演示说明） -->
+<div class="proto-bar" role="region" aria-label="原型状态切换栏">
+  <span>原型切换（静态演示，未接真实接口）</span>
+  <span class="sep">|</span>
+  <button id="pb-b2b" aria-pressed="true" onclick="setProtoState('b2b')">B2B 找客卡（正常）</button>
+  <button id="pb-trial" aria-pressed="false" onclick="setProtoState('trial')">体验版锁定态</button>
+  <button id="pb-empty" aria-pressed="false" onclick="setProtoState('empty')">B2B 空结果态</button>
+  <button id="pb-route" aria-pressed="false" onclick="setProtoState('route')">SVG 扫街路线弹窗</button>
+  <button id="pb-c2c" aria-pressed="false" onclick="setProtoState('c2c')">C 端 POI 与竞品雷达</button>
+  <button id="pb-c2c-off" aria-pressed="false" onclick="setProtoState('c2c-off')">C 端降级+5km扩圈</button>
+  <button id="pb-geo" aria-pressed="false" onclick="setProtoState('geo')">GEO 面板升级</button>
+  <button id="pb-crm" aria-pressed="false" onclick="setProtoState('crm')">线索池地图视角</button>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+const SHOPS = [
+  { id: 's1', name: '优米口腔门诊（三里屯店）', addr: '工体北路 13 号院 1 层', distM: 320, phone: '010-6501-8832', rating: '4.8', cluster: '东区商圈', x: 145, y: 120,
+    callScript: '老板您好，都在三里屯商圈，看到您家地图评分 4.8 挺高的。我们专做独立诊所数字化耗材直供，比常规代理省 18%，加个微信发您报价单参考，不合适您直接删。',
+    walkScript: '老板您好，我刚从前面工体北路那家诊所过来，看您家门头挺精致，顺路留一份耗材对比样品，不耽误您接诊。',
+    intel: '小红书近 30 天发过 4 条隐形矫正科普；评论区 2 位顾客提到“洁牙预约等待偏久”，可用“快速交付耗材+周转提效”切入。' },
+  { id: 's2', name: '品冠牙科诊所', addr: '工人体育场东路 20 号底商', distM: 580, phone: '', rating: '4.6', cluster: '东区商圈', x: 255, y: 105,
+    callScript: '',
+    walkScript: '老板您好，看您家就在工体东路底商位置特别好，我正好在片区拜访，顺手给您带了一份独立诊所常用的根管耗材体验装。',
+    intel: '公网公开摘要显示该店主打儿童齿科，未开抖音企业号，建议线下直接带儿牙专用耗材目录登门。' },
+  { id: 's3', name: '皓齿美口腔（幸福村店）', addr: '幸福一村东里甲 6 号', distM: 910, phone: '010-6417-2091', rating: '4.7', cluster: '东区商圈', x: 345, y: 165,
+    callScript: '老板您好，我们给朝阳几家社区口腔供耗材，看您家在幸福村口碑不错，方便加个微信把本月特惠耗材表发您备着吗？',
+    walkScript: '老板您好，刚在幸福村附近送货顺路进来打个招呼，留张名片和样品册，平时急缺耗材当天就能闪送。',
+    intel: '抖音门店近期上线 99 元涂氟团购，客流偏社区家庭，价格敏感度较高，建议主推高性价比基础耗材包。' },
+  { id: 's4', name: '悦芽齿科（三里屯西街店）', addr: '三里屯西六街 3 号', distM: 1240, phone: '010-8523-4190', rating: '4.9', cluster: '西区写字楼', x: 385, y: 290,
+    callScript: '老板您好，看您家主打美学修复评分 4.9，我们有几款进口替代级高透瓷块，周边两家诊所都在用，发您看下实测对比？',
+    walkScript: '老板您好，顺路路过三里屯西街，看您家装修偏高端美学风，特意留一份高透全瓷样品给医生摸一下手感。',
+    intel: '小红书有 1.2k 粉丝，主打美学贴面，对品质要求高于低价，谈单避开纯低价词。' },
+  { id: 's5', name: '启明口腔诊所', addr: '新东路 10 号院底商', distM: 1480, phone: '', rating: '4.5', cluster: '西区写字楼', x: 245, y: 340,
+    callScript: '',
+    walkScript: '老板您好，我刚从西六街走过来，看您家新东路店面刚翻新不久，顺路留个常用耗材应急配送联络方式。',
+    intel: '新装修社区店，暂无公开社媒号，适合线下扫街直接建立首触信任。' },
+  { id: 's6', name: '康贝尔齿科（东直门外店）', addr: '东直门外大街 42 号', distM: 1850, phone: '010-6416-7720', rating: '4.7', cluster: '西区写字楼', x: 125, y: 310,
+    callScript: '老板您好，我们在东直门外片区有固定配送车，您家如果平时补货周期长，我们可以按周小批量直供，零压货。',
+    walkScript: '老板您好，顺路经过东直门外大街，给您留份按周小批量补货方案，不占诊所库房。',
+    intel: '大众点评老店（开业 6 年），老客复购高，切入点放在“小批量高频闪送不压资金”。' },
+];
+
+let b2bFilter = 'all';
+let isTrialMode = false;
+let isEmptyMode = false;
+let isImported = false;
+let travelMode = 'WALKING';
+let activeStopId = 's1';
+const selectedIds = new Set(SHOPS.map(s => s.id));
+const expandedScriptIds = new Set(['s1']);
+const intelLoadedIds = new Set();
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(window.__t);
+  window.__t = setTimeout(() => { el.hidden = true; }, 2200);
+}
+
+function copyText(text, btn) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  const old = btn.textContent;
+  btn.textContent = '已复制';
+  setTimeout(() => { btn.textContent = old; }, 1500);
+  showToast('已复制到剪贴板');
+}
+
+function renderB2BList() {
+  const container = document.getElementById('b2b-shop-list');
+  const visible = SHOPS.filter(s => {
+    if (b2bFilter === 'phone') return Boolean(s.phone);
+    if (b2bFilter === 'walkin') return !s.phone;
+    return true;
+  });
+  const list = isEmptyMode ? [] : (isTrialMode ? visible.slice(0, 3) : visible);
+  container.innerHTML = list.map(s => {
+    const checked = selectedIds.has(s.id);
+    const scriptOpen = expandedScriptIds.has(s.id);
+    const hasIntel = intelLoadedIds.has(s.id);
+    return `
+      <div class="shop-row">
+        <div class="shop-top">
+          <div class="shop-left">
+            <input type="checkbox" ${checked ? 'checked' : ''} ${isTrialMode || isImported ? 'disabled' : ''} onchange="toggleSelect('${s.id}')" aria-label="勾选 ${s.name}" style="margin-top:3px;" />
+            <div>
+              <div class="shop-name">${s.name}</div>
+              <div class="shop-meta">
+                <span>${s.addr}</span>
+                <span class="mono">距起点 ${s.distM}m</span>
+                <span class="mono">评分 ${s.rating}</span>
+                ${s.phone ? `<span class="pill ok mono">${s.phone}</span>` : `<span class="pill mute">暂无公开电话 · 适合顺路登门</span>`}
+              </div>
+            </div>
+          </div>
+          <div class="shop-actions">
+            <button class="btn btn-sm" onclick="toggleScript('${s.id}')">${scriptOpen ? '收起话术' : '破冰话术'}</button>
+            <button class="btn ghost btn-sm" onclick="probeIntel('${s.id}')">${hasIntel ? '已摸底' : '摸底公域号'}</button>
+          </div>
+        </div>
+        ${scriptOpen ? `
+          <div class="script-box">
+            ${s.callScript ? `<div class="script-item"><div><span class="script-tag">电联 15 秒版：</span>${s.callScript}</div><button class="btn btn-sm" onclick="copyText('${s.callScript.replace(/'/g, '')}', this)">复制</button></div>` : ''}
+            <div class="script-item"><div><span class="script-tag">顺路登门版：</span>${s.walkScript}</div><button class="btn btn-sm" onclick="copyText('${s.walkScript.replace(/'/g, '')}', this)">复制</button></div>
+          </div>
+        ` : ''}
+        ${hasIntel ? `<div class="intel-patch"><strong>公域摸底补丁：</strong>${s.intel}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('b2b-trial-lock').hidden = !isTrialMode;
+  document.getElementById('b2b-empty-box').hidden = !isEmptyMode;
+  document.getElementById('b2b-plan-badge').textContent = isTrialMode ? '体验版 · 免费首探（解锁前 3 家）' : '专业版 · 不额外收工具费';
+  document.getElementById('b2b-selected-count').textContent = isEmptyMode ? 0 : selectedIds.size;
+  document.getElementById('btn-route-num').textContent = isEmptyMode ? 0 : selectedIds.size;
+  document.getElementById('btn-open-route').disabled = isTrialMode || isEmptyMode || selectedIds.size === 0;
+  document.getElementById('btn-import-crm').disabled = isTrialMode || isEmptyMode || selectedIds.size === 0;
+  document.getElementById('b2b-footer-interactive').hidden = isImported;
+  document.getElementById('b2b-footer-converged').hidden = !isImported;
+}
+
+function toggleSelect(id) {
+  if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+  renderB2BList();
+}
+function toggleScript(id) {
+  if (expandedScriptIds.has(id)) expandedScriptIds.delete(id); else expandedScriptIds.add(id);
+  renderB2BList();
+}
+function probeIntel(id) {
+  intelLoadedIds.add(id);
+  renderB2BList();
+  showToast('已完成单店公域摸底并补充谈单切入点');
+}
+function filterB2B(mode, btn) {
+  b2bFilter = mode;
+  btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderB2BList();
+}
+function importToCrm() {
+  isImported = true;
+  document.getElementById('converged-num').textContent = selectedIds.size;
+  renderB2BList();
+  showToast(`已入线索池 ${selectedIds.size} 家`);
+}
+
+/* SVG 矢量拓扑扫街路线弹窗渲染 */
+function openRouteModal() {
+  document.getElementById('route-modal').hidden = false;
+  renderRouteModal();
+}
+function closeRouteModal() {
+  document.getElementById('route-modal').hidden = true;
+}
+function setTravelMode(mode) {
+  travelMode = mode;
+  document.getElementById('mode-walk').classList.toggle('active', mode === 'WALKING');
+  document.getElementById('mode-drive').classList.toggle('active', mode === 'DRIVING');
+  renderRouteModal();
+}
+function toggleSkipInModal(id, e) {
+  e.stopPropagation();
+  if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+  renderRouteModal();
+  renderB2BList();
+}
+function renderRouteModal() {
+  const activeStops = SHOPS.filter(s => selectedIds.has(s.id));
+  const svg = document.getElementById('route-svg');
+  const origin = { x: 70, y: 78 };
+
+  // 计算总里程与时间
+  let totalM = 0;
+  let prev = origin;
+  const segments = activeStops.map((s, idx) => {
+    const pxDist = Math.hypot(s.x - prev.x, s.y - prev.y);
+    const meters = Math.round(pxDist * 3.8);
+    totalM += meters;
+    const seg = { from: prev, to: s, meters, num: idx + 1 };
+    prev = s;
+    return seg;
+  });
+  const km = (totalM / 1000).toFixed(1);
+  const hours = (travelMode === 'WALKING' ? (totalM / 1000) / 3.2 + activeStops.length * 0.18 : (totalM / 1000) / 14 + activeStops.length * 0.16).toFixed(1);
+
+  document.getElementById('route-stats').textContent = `共 ${activeStops.length} 站 · 约 ${km} km · 预计 ${hours} 小时`;
+  document.getElementById('modal-foot-hint').innerHTML = `已选 <strong class="mono">${activeStops.length}</strong> 家（跳过 <span class="mono">${SHOPS.length - activeStops.length}</span> 家）`;
+  document.getElementById('btn-modal-import').disabled = activeStops.length === 0;
+
+  // 背景浅灰网格 + 东西聚类片区框
+  let svgHtml = `
+    <defs>
+      <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+        <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#eff3f8" stroke-width="1"/>
+      </pattern>
+    </defs>
+    <rect width="520" height="460" fill="url(#grid)" />
+    <rect x="115" y="72" width="265" height="128" rx="14" fill="#eaf3ff" fill-opacity="0.45" stroke="#9ec5ff" stroke-dasharray="4 4" />
+    <text x="128" y="90" font-size="11" fill="#0065ce" font-weight="600">东区商圈片区（适合上午）</text>
+    <rect x="95" y="252" width="325" height="125" rx="14" fill="#e6fbf7" fill-opacity="0.48" stroke="#7fe3d2" stroke-dasharray="4 4" />
+    <text x="108" y="270" font-size="11" fill="#0f6b5e" font-weight="600">西区写字楼片区（适合下午）</text>
+  `;
+
+  // 动线连线与站间距离标注
+  segments.forEach(seg => {
+    const mx = (seg.from.x + seg.to.x) / 2;
+    const my = (seg.from.y + seg.to.y) / 2;
+    svgHtml += `
+      <line x1="${seg.from.x}" y1="${seg.from.y}" x2="${seg.to.x}" y2="${seg.to.y}" stroke="#0073eb" stroke-width="2.2" stroke-linecap="round" />
+      <rect x="${mx - 20}" y="${my - 9}" width="40" height="17" rx="4" fill="#fff" stroke="#dee0e3" />
+      <text x="${mx}" y="${my + 3}" text-anchor="middle" font-size="10" fill="#646a73" class="mono">${seg.meters}m</text>
+    `;
+  });
+
+  // 起点标记
+  svgHtml += `
+    <circle cx="${origin.x}" cy="${origin.y}" r="11" fill="#1f2329" />
+    <text x="${origin.x}" y="${origin.y + 4}" text-anchor="middle" font-size="10" fill="#fff" font-weight="600">起</text>
+  `;
+
+  // 各门店节点
+  SHOPS.forEach(s => {
+    const idx = activeStops.findIndex(a => a.id === s.id);
+    const isSkipped = idx === -1;
+    const isActive = s.id === activeStopId;
+    const r = isActive ? 15 : 13;
+    const fill = isSkipped ? '#eff0f1' : (isActive ? '#0065ce' : '#0085ff');
+    const stroke = isActive ? '#9ec5ff' : '#fff';
+    svgHtml += `
+      <g style="cursor:pointer;" tabindex="0" role="button" aria-label="${s.name}，${isSkipped ? '已跳过' : '第 ' + (idx + 1) + ' 站'}" onclick="focusStop('${s.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();focusStop('${s.id}');}">
+        <circle cx="${s.x}" cy="${s.y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${isActive ? 4 : 2}" />
+        <text x="${s.x}" y="${s.y + 4}" text-anchor="middle" font-size="11" fill="${isSkipped ? '#bbbfc4' : '#fff'}" font-weight="600" class="mono">${isSkipped ? '×' : idx + 1}</text>
+        <text x="${s.x}" y="${s.y + 27}" text-anchor="middle" font-size="11" fill="${isSkipped ? '#bbbfc4' : '#1f2329'}" font-weight="${isActive ? 600 : 400}">${s.name.slice(0, 7)}</text>
+      </g>
+    `;
+  });
+  svg.innerHTML = svgHtml;
+
+  // 右侧作战清单
+  const stopsEl = document.getElementById('route-stops');
+  stopsEl.innerHTML = SHOPS.map(s => {
+    const idx = activeStops.findIndex(a => a.id === s.id);
+    const isSkipped = idx === -1;
+    const isActive = s.id === activeStopId;
+    const amapUrl = `https://uri.amap.com/marker?name=${encodeURIComponent(s.name)}&src=lingshu`;
+    return `
+      <div class="stop-card ${isActive ? 'active' : ''} ${isSkipped ? 'skipped' : ''}" tabindex="0" role="button" aria-pressed="${isActive}" onclick="focusStop('${s.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();focusStop('${s.id}');}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div style="font-weight:600;font-size:13px;">
+            <span class="pill ${isSkipped ? 'mute' : 'info'} mono" style="margin-right:6px;">${isSkipped ? '已跳过' : '第 ' + (idx + 1) + ' 站'}</span>${s.name}
+          </div>
+          <button class="btn ghost btn-sm" onclick="toggleSkipInModal('${s.id}', event)">${isSkipped ? '恢复' : '跳过'}</button>
+        </div>
+        <div class="label">${s.addr} · ${s.cluster} · ${s.phone ? '电话 ' + s.phone : '暂无公开电话（适合直接登门）'}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
+          <span class="label" style="color:var(--brand-action);">登门开场：${s.walkScript.slice(0, 26)}…</span>
+          <a class="btn btn-sm nav-link-btn" href="${amapUrl}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">高德导航</a>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function focusStop(id) {
+  activeStopId = id;
+  renderRouteModal();
+}
+
+function copyWechatChecklist(btn) {
+  const activeStops = SHOPS.filter(s => selectedIds.has(s.id));
+  const lines = [`【扫街作战单 · 朝阳区三里屯 3km 口腔诊所 · 共 ${activeStops.length} 站】`];
+  activeStops.forEach((s, i) => {
+    lines.push(`${i + 1}. ${s.name}（${s.addr}）\n   电话：${s.phone || '暂无公开电话·直接登门'}\n   开场：${s.walkScript}`);
+  });
+  copyText(lines.join('\n\n'), btn);
+  showToast('已复制微信外勤清单，可直接粘贴发给销售或文件传输助手');
+}
+
+function importFromModal() {
+  closeRouteModal();
+  importToCrm();
+}
+
+function switchView(view) {
+  ['view-b2b', 'view-c2c', 'view-geo', 'view-crm'].forEach(id => document.getElementById(id).hidden = true);
+  document.getElementById('view-' + view).hidden = false;
+  ['nav-wb', 'nav-geo', 'nav-crm'].forEach(id => document.getElementById(id).classList.remove('active'));
+  if (view === 'b2b' || view === 'c2c') document.getElementById('nav-wb').classList.add('active');
+  if (view === 'geo') document.getElementById('nav-geo').classList.add('active');
+  if (view === 'crm') document.getElementById('nav-crm').classList.add('active');
+}
+
+function setProtoState(state) {
+  document.querySelectorAll('.proto-bar button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  const map = { b2b: 'pb-b2b', trial: 'pb-trial', empty: 'pb-empty', route: 'pb-route', c2c: 'pb-c2c', 'c2c-off': 'pb-c2c-off', geo: 'pb-geo', crm: 'pb-crm' };
+  if (map[state]) document.getElementById(map[state]).setAttribute('aria-pressed', 'true');
+  closeRouteModal();
+  isTrialMode = (state === 'trial');
+  isEmptyMode = (state === 'empty');
+  isImported = false;
+  if (state === 'b2b' || state === 'trial' || state === 'empty') {
+    switchView('b2b');
+    renderB2BList();
+  } else if (state === 'route') {
+    switchView('b2b');
+    renderB2BList();
+    openRouteModal();
+  } else if (state === 'c2c' || state === 'c2c-off') {
+    switchView('c2c');
+    const isFallback = (state === 'c2c-off');
+    document.getElementById('c2c-desktop-fallback').hidden = !isFallback;
+    document.getElementById('c2c-expand-notice').hidden = !isFallback;
+    document.getElementById('c2c-radar-title').textContent = isFallback ? '二、方圆 5 公里核心竞品软肋与反杀卖点' : '二、方圆 3 公里核心竞品软肋与反杀卖点';
+  } else if (state === 'geo') {
+    switchView('geo');
+  } else if (state === 'crm') {
+    switchView('crm');
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !document.getElementById('route-modal').hidden) {
+    closeRouteModal();
+  }
+});
+
+renderB2BList();
+</script>
+</body>
+</html>

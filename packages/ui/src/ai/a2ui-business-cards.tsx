@@ -6,6 +6,8 @@ import {
   type BusinessProfileUpdateCardProps,
   type CommentLeadRadarCardProps,
   type ContentInspectCardProps,
+  type MapLeadRadarCardProps,
+  type MapPoiCompetitorRadarCardProps,
   type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
   type DesktopExecutionCardProps,
@@ -56,6 +58,8 @@ import { BusinessProfileUpdateCard } from './business-profile-update-card.js';
 import { ComplianceRewriteCard, type ComplianceFieldDraft } from './compliance-rewrite-card.js';
 import { ConnectorAuthCard, type ConnectorAuthCardProps } from './connector-auth-card.js';
 import { DeepLinkNavCard } from './deep-link-nav-card.js';
+import { MapLeadRadarCard } from './map-lead-radar-card.js';
+import { MapPoiCompetitorRadarCard } from './map-poi-competitor-radar-card.js';
 import { WecomCodeConfirmCard, WecomDailyBriefCard, WecomOpsConfirmCard } from './wecom-cards.js';
 import {
   WecomFeedbackDigestCard,
@@ -871,6 +875,24 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component, readonlyMode }) => {
       const p = component.props as unknown as CommentLeadRadarCardProps;
       return <CommentLeadRadarCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 43. map_lead_radar：B2B 地图找客与扫街路线卡（923）
+  registerA2UIBusinessCard('map_lead_radar', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as MapLeadRadarCardProps;
+      return <MapLeadRadarCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 44. map_poi_competitor_radar：C 端门店 POI 体检与商圈竞品雷达卡（923）
+  registerA2UIBusinessCard('map_poi_competitor_radar', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as MapPoiCompetitorRadarCardProps;
+      return <MapPoiCompetitorRadarCard {...p} readonlyMode={readonlyMode} />;
     },
   });
 }

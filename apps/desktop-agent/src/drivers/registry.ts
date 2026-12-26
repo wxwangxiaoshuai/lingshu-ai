@@ -21,6 +21,7 @@ import { contentInspectDriver } from './content-inspect.driver.js';
 import { geoProbeBatchDriver } from './geo-probe-batch.driver.js';
 import { commentsScanDriver } from './comments-scan.driver.js';
 import { commentsPrefillReplyDriver } from './comments-prefill-reply.driver.js';
+import { poiReviewsScanDriver } from './poi-reviews-scan.driver.js';
 
 /** 标准化 DesktopActionDriver 注册表（供 GEO / 矩阵发布零侵入扩展） */
 export class DesktopDriverRegistry {
@@ -63,5 +64,6 @@ export function createDefaultDriverRegistry(): DesktopDriverRegistry {
     .register(contentInspectDriver)
     .register(geoProbeBatchDriver)
     .register(commentsScanDriver)
-    .register(commentsPrefillReplyDriver);
+    .register(commentsPrefillReplyDriver)
+    .register(poiReviewsScanDriver);
 }

@@ -342,6 +342,86 @@ function applyLeadHandoffCardPatchInPlace(
         },
       };
     });
+      if (messageChanged) {
+      messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+      return;
+    }
+  }
+}
+
+/** R2-P1-2：回放 card/state_updated 事实事件，原地合并 map_lead_radar 卡片入池状态（防刷新复活） */
+function applyMapLeadRadarCardPatchInPlace(
+  messages: ProjectedSessionMessage[],
+  refId: string,
+  patch: Record<string, unknown>,
+): void {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const surfaces = messages[i]!.a2uiSurfaces;
+    if (!surfaces || surfaces.length === 0) continue;
+    let messageChanged = false;
+    const nextSurfaces = surfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      let surfaceChanged = false;
+      const nextComponents = surface.updateComponents.components.map((comp) => {
+        if (comp.component !== 'map_lead_radar') return comp;
+        const p = comp.props as Record<string, unknown>;
+        if (p['batchId'] !== refId) return comp;
+        surfaceChanged = true;
+        return {
+          ...comp,
+          props: {
+            ...p,
+            ...(Array.isArray(patch['importedPoiKeys']) ? { importedPoiKeys: patch['importedPoiKeys'] } : {}),
+          },
+        };
+      });
+      if (!surfaceChanged) return surface;
+      messageChanged = true;
+      return {
+        ...surface,
+        updateComponents: { ...surface.updateComponents, components: nextComponents },
+      };
+    });
+    if (messageChanged) {
+      messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
+      return;
+    }
+  }
+}
+
+/** R2-P1-2：回放 card/state_updated 事实事件，原地合并 map_poi_competitor_radar 桌面端异步增强补丁 */
+function applyMapPoiRadarCardPatchInPlace(
+  messages: ProjectedSessionMessage[],
+  refId: string,
+  patch: Record<string, unknown>,
+): void {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const surfaces = messages[i]!.a2uiSurfaces;
+    if (!surfaces || surfaces.length === 0) continue;
+    let messageChanged = false;
+    const nextSurfaces = surfaces.map((surface) => {
+      if (!('updateComponents' in surface)) return surface;
+      let surfaceChanged = false;
+      const nextComponents = surface.updateComponents.components.map((comp) => {
+        if (comp.component !== 'map_poi_competitor_radar') return comp;
+        const p = comp.props as Record<string, unknown>;
+        if (p['snapshotId'] !== refId) return comp;
+        surfaceChanged = true;
+        return {
+          ...comp,
+          props: {
+            ...p,
+            ...patch,
+          },
+        };
+      });
+      if (!surfaceChanged) return surface;
+      messageChanged = true;
+      return {
+        ...surface,
+        updateComponents: { ...surface.updateComponents, components: nextComponents },
+      };
+    });
     if (messageChanged) {
       messages[i] = { ...messages[i]!, a2uiSurfaces: nextSurfaces };
       return;
@@ -490,6 +570,26 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
         !Array.isArray(leadHandoffPatch)
       ) {
         applyLeadHandoffCardPatchInPlace(result, refId, leadHandoffPatch as Record<string, unknown>);
+      }
+      const mapLeadRadarPatch = evt.data['mapLeadRadarPatch'];
+      if (
+        cardKind === 'map_lead_radar' &&
+        refId &&
+        mapLeadRadarPatch &&
+        typeof mapLeadRadarPatch === 'object' &&
+        !Array.isArray(mapLeadRadarPatch)
+      ) {
+        applyMapLeadRadarCardPatchInPlace(result, refId, mapLeadRadarPatch as Record<string, unknown>);
+      }
+      const mapPoiRadarPatch = evt.data['mapPoiRadarPatch'];
+      if (
+        cardKind === 'map_poi_competitor_radar' &&
+        refId &&
+        mapPoiRadarPatch &&
+        typeof mapPoiRadarPatch === 'object' &&
+        !Array.isArray(mapPoiRadarPatch)
+      ) {
+        applyMapPoiRadarCardPatchInPlace(result, refId, mapPoiRadarPatch as Record<string, unknown>);
       }
     }
   }

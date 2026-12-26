@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>地图拓客全闭环（B2B 找客与 C 端 POI 竞品雷达）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">架构与原则</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-module">模块与接口</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">地图拓客全闭环技术方案</h1>
+          <p class="hero-lead">以三段式低成本官方图商适配与 24h 脱敏网格缓存为底座，双轨交付 B2B 地图找客（HMAC 加密防撞单 + SVG 扫街路线 + 一键入 944 线索池）与 C 端两段式 POI 竞品雷达（同步官方+公网首版 + 桌面端大众点评/抖音异步增强回写）。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 440 232" role="img" aria-label="地图拓客全闭环双轨与两段式增强架构图" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arrow-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand, #0073EB)" />
+                </marker>
+                <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-muted, #6B7280)" />
+                </marker>
+              </defs>
+              <rect x="12" y="16" width="128" height="78" rx="10" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6"/>
+              <text x="76" y="44" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #111827)">B2B 地图找客</text>
+              <text x="76" y="63" text-anchor="middle" font-size="9.5" fill="var(--doc-muted, #6B7280)">HMAC防撞单 · SVG路线</text>
+              <text x="76" y="79" text-anchor="middle" font-size="9.5" fill="var(--doc-muted, #6B7280)">入944 · card/state回放</text>
+
+              <rect x="12" y="128" width="128" height="84" rx="10" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-width="1.6"/>
+              <text x="76" y="154" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text, #111827)">C 端 POI 雷达</text>
+              <text x="76" y="173" text-anchor="middle" font-size="9.5" fill="var(--doc-muted, #6B7280)">同步首版：官方+open_web</text>
+              <text x="76" y="190" text-anchor="middle" font-size="9.5" fill="var(--doc-brand, #0073EB)">异步增强：大众点评/抖音</text>
+
+              <rect x="172" y="44" width="124" height="132" rx="12" fill="var(--doc-brand, #0073EB)" fill-opacity="0.08" stroke="var(--doc-brand, #0073EB)" stroke-width="1.8"/>
+              <text x="234" y="74" text-anchor="middle" font-size="12" font-weight="700" fill="var(--doc-brand, #0073EB)">sys_map 领域核</text>
+              <text x="234" y="96" text-anchor="middle" font-size="9.5" fill="var(--doc-text, #111827)">reserved_count 原子预占</text>
+              <text x="234" y="114" text-anchor="middle" font-size="9.5" fill="var(--doc-text, #111827)">24h 离散半径网格缓存</text>
+              <text x="234" y="132" text-anchor="middle" font-size="9.5" fill="var(--doc-text, #111827)">AbortSignal 8s 主备路由</text>
+              <text x="234" y="152" text-anchor="middle" font-size="9.5" fill="var(--doc-muted, #6B7280)">980 合规闸门 · 零白扣</text>
+
+              <rect x="330" y="16" width="96" height="54" rx="8" fill="none" stroke="var(--doc-border, #D1D5DB)" stroke-width="1.4"/>
+              <text x="378" y="40" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text, #111827)">官方图商</text>
+              <text x="378" y="57" text-anchor="middle" font-size="9.5" fill="var(--doc-muted, #6B7280)">高德 / 百度 / 按量</text>
+
+              <rect x="330" y="88" width="96" height="56" rx="8" fill="none" stroke="var(--doc-border, #D1D5DB)" stroke-width="1.4"/>
+              <text x="378" y="112" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text, #111827)">944 / 934 / 946</text>
+              <text x="378" y="129" text-anchor="middle" font-size="9.5" fill="var(--doc-muted, #6B7280)">线索 · GEO · 巡检</text>
+
+              <rect x="330" y="162" width="96" height="54" rx="8" fill="none" stroke="var(--doc-brand, #0073EB)" stroke-dasharray="4 3" stroke-width="1.4"/>
+              <text x="378" y="185" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text, #111827)">桌面端增强</text>
+              <text x="378" y="202" text-anchor="middle" font-size="9.5" fill="var(--doc-muted, #6B7280)">poi.reviews.scan</text>
+
+              <line x1="140" y1="55" x2="170" y2="82" stroke="var(--doc-brand, #0073EB)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="140" y1="170" x2="170" y2="140" stroke="var(--doc-brand, #0073EB)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="296" y1="80" x2="328" y2="45" stroke="var(--doc-brand, #0073EB)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="296" y1="114" x2="328" y2="116" stroke="var(--doc-brand, #0073EB)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="296" y1="148" x2="328" y2="188" stroke="var(--doc-muted, #6B7280)" stroke-dasharray="4 3" stroke-width="1.4" marker-end="url(#arrow-muted)"/>
+            </svg>
+          </div>
+          <figcaption>双轨业务闭环 + 同步首版与原生桌面端异步增强协同总览</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>架构与设计原则</h2>
+          <ul>
+            <li><strong>零冗余菜单与零瓦片 SDK</strong>：不新增独立地图大屏，以工作台双 A2UI 卡（<code>map_lead_radar</code>、<code>map_poi_competitor_radar</code>）与居中大弹窗（纯 SVG 平面投影 + 2-opt 扫街路线）为主战场，工作台零 <code>Drawer</code>。</li>
+            <li><strong>两段式 C 端雷达（方案 A + 方案 B）</strong>：同步链路统一走官方地图 API + <code>open_web</code> 立即交付可用首版；桌面端在线且绑定大众点评/抖音槽位时，异步派发新增 <code>poi.reviews.scan</code> 只读驱动，回执更新快照并经 <code>card/state_updated</code> 原位升级卡片；单店深挖复用既有 <code>ASYNC_HANDS</code> 异步链路。</li>
+            <li><strong>配额原子预占防穿透</strong>：<code>map_quota_ledgers</code> 引入 <code>reserved_count</code>，最前置积分预检 + 行锁原子预占 1 次；事务外执行失败或 0 结果由 <code>finally</code> 释放预占，绝对零白扣。</li>
+            <li><strong>加密安全防撞单与受控 DTO 透出</strong>：944 防撞单经 <code>LeadDedupePort</code> 在 944 域内用租户加盐 HMAC <code>phoneHash</code> 批量查重；<code>LeadListItemDto</code> / <code>LeadDetailDto</code> 仅透出白名单 <code>mapProspectMeta</code>，严禁裸透出 <code>metadataJson</code>。</li>
+            <li><strong>全链路韧性与状态不复活</strong>：图商路由采用 <code>AbortSignal.timeout(8000)</code> + 可重试故障 1 次短退避 + 备源降级；网格缓存键含 <code>providerGroup</code> 与离散半径档位（<code>1000/2000/3000/5000</code>）；入池与桌面增强均持久化 <code>card/state_updated</code>。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>系统分层、两段式桌面增强与跨业务域协作架构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 地图拓客全闭环系统架构图
+    subgraph Client["前端与工作台（零瓦片SDK / 零Drawer）"]
+        WB["工作台双 A2UI 卡片&lt;br/&gt;SSE card.state 回放同步"]
+        MODAL["居中大弹窗 MapRoutePlannerModal&lt;br/&gt;纯SVG路线 + 宿主层白名单导航外链"]
+        GEO["934 /geo GeoPoiPanel"]
+        CRM["944 /crm LeadCenterPage&lt;br/&gt;地图拓客视角 + mapProspectMeta"]
+    end
+    subgraph Runtime["Agent Worker / API / Desktop Agent"]
+        PACK["sys_map 能力包&lt;br/&gt;inspect_store(ASYNC_HANDS)"]
+        API["/api/v1/merchant/map/*&lt;br/&gt;批次 / 入944 / 雷达 / 桌面回执"]
+        JOB["946 ProactiveRoutineExecutor&lt;br/&gt;MAP_DISTRICT_PATROL(PRO+)"]
+        DESK["desktop-agent&lt;br/&gt;dianping/douyin + poi.reviews.scan"]
+    end
+    subgraph Domain["packages/core-domains/src/map-radar"]
+        SVC1["MapLeadProspectService"]
+        SVC2["MapPoiRadarService"]
+        PORT["MapProviderPort + Router&lt;br/&gt;AbortSignal.timeout(8s)"]
+    end
+    subgraph Infra["PG / Redis / 下游域"]
+        REDIS[("Redis&lt;br/&gt;RedisKeys.mapGridCache(24h)&lt;br/&gt;mapImportLock / mapPoiScanCooldown")]
+        PG[("PostgreSQL&lt;br/&gt;map_quota_ledgers(reserved_count)&lt;br/&gt;map_prospect_batches / snapshots")]
+        DOWN["944 LeadDedupePort+LeadIngestPort&lt;br/&gt;980 合规 / model-runtime / open_web"]
+    end
+    WB --&gt; PACK &amp; MODAL &amp; API
+    GEO &amp; CRM --&gt; API
+    PACK &amp; API --&gt; SVC1 &amp; SVC2
+    JOB --&gt; SVC2
+    SVC2 -.-&gt;|异步派发| DESK
+    DESK -.-&gt;|WSS回执+card/state_updated| API
+    SVC1 &amp; SVC2 --&gt; PORT &amp; PG &amp; DOWN
+    PORT --&gt; REDIS</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data" aria-labelledby="h-data">
+          <h2 id="h-data"><span data-icon="database" aria-hidden="true"></span>数据结构与存储边界</h2>
+          <p>遵循零物理外键 DDL、全量中文 <code>COMMENT</code> 与四重多租户隔离（<code>withTenantTransaction</code> + <code>createTenantScope</code> / <code>tenantWhere</code>）。<code>map_quota_ledgers</code> 新增 <code>reserved_count</code> 封死并发穿透；<code>map_poi_radar_snapshots</code> 新增异步增强状态与会话卡片关联字段。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增三表与既有 stores / geo_poi_audits 逻辑实体关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 地图拓客数据库实体关系图
+    map_quota_ledgers {
+        text id PK "账本主键(mmq_)"
+        text tenant_id UK "所属租户ID(逻辑外键)"
+        text period_key UK "TRIAL_LIFETIME 或 YYYY-MM"
+        integer reserved_count "在途预占次数(防并发穿透)"
+        integer used_count "已消耗有效次数"
+        integer custom_limit_override "企业版配额覆写"
+    }
+    map_prospect_batches {
+        text id PK "找客批次主键(msb_)"
+        text tenant_id "所属租户ID(逻辑外键)"
+        text store_id "归属门店ID(逻辑外键)"
+        text provider_code "AMAP/BAIDU_MAP/PAYG_LBS"
+        boolean cache_hit "是否命中24h网格缓存"
+        text batch_tag "可读批次标签"
+        jsonb stats_json "清洗统计"
+        jsonb items_json "清洗后候选商户与双话术"
+        jsonb imported_poi_keys_json "已入944指纹数组"
+    }
+    map_poi_radar_snapshots {
+        text id PK "雷达快照主键(mpr_)"
+        text tenant_id "所属租户ID(逻辑外键)"
+        text store_id "被体检门店ID(逻辑外键)"
+        text trigger_source "CHAT/GEO_PANEL/PROACTIVE_ROUTINE"
+        integer actual_radius_meters "3000 或 5000"
+        boolean expanded_to_5km "是否自动扩圈"
+        boolean desktop_enhanced "是否已完成桌面增强"
+        text enhancement_status "NONE/PENDING/COMPLETED/DEGRADED"
+        text desktop_execution_id "桌面端异步任务ID"
+        text source_session_id "原工作台会话ID"
+        text source_surface_id "原A2UI卡片SurfaceID"
+        integer health_score "POI健康分(0-100)"
+        jsonb own_poi_summary_json "4平台核查与3步认领指引"
+        jsonb competitors_json "Top竞品清单"
+        jsonb pain_points_json "差评软肋与反杀卖点"
+    }
+    geo_poi_audits {
+        text id PK "既有934核查表"
+        text tenant_id "所属租户ID"
+        text store_id "门店ID"
+        text source_mode "新增:OFFICIAL_MAP_API/DESKTOP_VERIFIED/OPEN_WEB_FALLBACK"
+        jsonb claim_guide_json "新增:官方认领3步指引"
+    }
+    stores {
+        text id PK "既有门店表"
+        text tenant_id "所属租户ID"
+        double latitude "新增:GCJ-02纬度缓存"
+        double longitude "新增:GCJ-02经度缓存"
+    }
+    stores ||--o{ map_prospect_batches : "逻辑关联 store_id"
+    stores ||--o{ map_poi_radar_snapshots : "逻辑关联 store_id"
+    stores ||--o{ geo_poi_audits : "逻辑关联 store_id"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>核心流程与并发/失败边界</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>B2B 地图找客：原子预占 → 24h 网格缓存 → 944 HMAC 防撞单 → 提交/释放</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: B2B地图找客原子预占与防撞单时序图
+    participant U as 商家（工作台）
+    participant S as MapLeadProspectService
+    participant Q as 积分预检 + map_quota_ledgers
+    participant R as RedisKeys.mapGridCache
+    participant M as MapProviderRouter(8s)
+    participant L as 944 LeadDedupePort(HMAC)
+    participant AI as model-runtime + 980合规
+    participant DB as PostgreSQL
+
+    U-&gt;&gt;S: 发起地图找客
+    S-&gt;&gt;Q: 1. 积分只读预检 + 行锁原子 reserve(1)
+    alt 余额不足或 used+reserved &gt;= limit
+        Q--&gt;&gt;U: 立即拦截（0 外部调用、0 扣费）
+    end
+    S-&gt;&gt;R: 2. 查脱敏网格缓存（含 providerGroup + 离散半径档位）
+    alt 未命中
+        S-&gt;&gt;M: AbortSignal.timeout(8s) + 1次短退避 + 备源降级
+        alt 异常或 0 结果
+            S-&gt;&gt;Q: finally 原子 release(1)（零白扣）
+            M--&gt;&gt;U: 友好提示「未消耗配额与积分」
+        end
+        S-&gt;&gt;R: 写 24h 公开 POI 缓存
+    end
+    S-&gt;&gt;L: 3. 批量传 ≤50 候选电话/店名，944 域内以 phoneHash 单次 SQL 查重
+    S-&gt;&gt;S: 4. 排强连锁(≥5家) + 排944老客 + 保留无电话门店
+    S-&gt;&gt;AI: 5. 批量生成电联/到店双破冰话术 + 980 合规复检
+    S-&gt;&gt;DB: 6. 单事务：commitQuota(used+1, reserved-1) + 落盘批次
+    S--&gt;&gt;U: 吐出 map_lead_radar 卡片（内联前 20 家预览）</pre>
+            </details>
+          </figure>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>C 端 POI 体检与竞品雷达：同步首版 + 原生桌面端异步增强回写</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: C端POI雷达两段式同步首版与桌面异步增强时序图
+    participant U as 商家（工作台 /geo / 946）
+    participant S as MapPoiRadarService
+    participant M as MapProviderPort + open_web
+    participant DB as PostgreSQL + agent_events
+    participant D as desktop-agent(poi.reviews.scan)
+
+    U-&gt;&gt;S: 触发门店体检（缺地址轻声追问不占配额）
+    S-&gt;&gt;S: 1. 积分预检 + 原子 reserve(1)
+    S-&gt;&gt;M: 2. 同步：官方高德/百度核验 + 3km/5km 竞品 + open_web 口碑摘要
+    S-&gt;&gt;DB: 3. 提炼首版软肋 + 980 合规 → 单事务 commitQuota + 落盘首版快照
+    S--&gt;&gt;U: 立即返回可用首版卡片/快照（零阻塞）
+    opt 桌面端在线 且 已绑 dianping/douyin 槽位 且 未处 15min 冷却
+        S-&gt;&gt;D: 4. 异步派发 poi.reviews.scan（单次≤5家，只读公开评价）
+        D--&gt;&gt;S: 5. WSS 回执真实公开评价与门店基础字段
+        S-&gt;&gt;DB: 6. 重提炼+980合规 → 更新 snapshot(desktop_enhanced=true) + 追加 card/state_updated
+        DB--&gt;&gt;U: Redis publish 推送 SSE card.state，原卡片原地升级增强态
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-module" aria-labelledby="h-module">
+          <h2 id="h-module"><span data-icon="module" aria-hidden="true"></span>模块边界、契约与门禁对齐</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>接口 / 端口 / 契约</th>
+                  <th>归属模块</th>
+                  <th>权限 / 套餐 / 关键约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/merchant/map/batches/:batchId</code></td>
+                  <td><code>apps/api/src/modules/map-radar</code></td>
+                  <td><code>lead.view</code> + 门店范围校验；供弹窗按需加载完整 ≤50 家商户与长话术</td>
+                </tr>
+                <tr>
+                  <td><code>POST /api/v1/merchant/map/batches/:batchId/import-leads</code></td>
+                  <td><code>apps/api/src/modules/map-radar</code></td>
+                  <td><code>lead.follow</code> + 非 <code>TRIAL</code> + <code>idempotencyKey</code> + Redis 锁；同事务写 <code>card/state_updated</code> 防刷新复活</td>
+                </tr>
+                <tr>
+                  <td><code>POST /api/v1/merchant/map/stores/:storeId/radar/run</code></td>
+                  <td><code>apps/api/src/modules/map-radar</code></td>
+                  <td><code>content.generate</code>；934 <code>geo-poi-audit.run.ts</code> 移除旧 <code>TRIAL</code> 硬拦截并统一委托此处</td>
+                </tr>
+                <tr>
+                  <td><code>LeadDedupePort.findExistingMatches</code></td>
+                  <td><code>packages/core-domains/src/lead</code></td>
+                  <td>944 公开窄端口，域内用 <code>normalizeLeadPhone</code> + <code>hashLeadPhone</code> 批量查 <code>phone_hash</code>，零解密不扫全表</td>
+                </tr>
+                <tr>
+                  <td><code>LeadListItemDto / LeadDetailDto.mapProspectMeta</code></td>
+                  <td><code>packages/shared/src/lead.ts</code></td>
+                  <td>受控白名单元数据（商圈/距离/坐标/无电话/双话术），支撑 <code>/crm?viewFilter=MAP_PROSPECT</code>（已入深链白名单）</td>
+                </tr>
+                <tr>
+                  <td><code>poi.reviews.scan</code> + <code>dianping</code> 平台槽位</td>
+                  <td><code>packages/shared/src/desktop.ts</code> &amp; <code>apps/desktop-agent</code></td>
+                  <td>纯只读公开门店与评价采集（单次 ≤5 家、15min 冷却、风控部分保底、零写操作）</td>
+                </tr>
+                <tr>
+                  <td><code>MAP_DISTRICT_PATROL</code> 创建门禁与执行分支</td>
+                  <td><code>packages/core-domains/src/agent-ops</code></td>
+                  <td><code>proactive-routine.service.ts</code> 仅放行 <code>PRO/ENTERPRISE</code> 创建；<code>proactive-routine.executor.ts</code> 对比上期快照无异动静默跳过</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件与核心设计代码</h2>
+          <pre><code class="language-diff">+ packages/shared/src/map-radar.ts                          # A2UI双卡Schema(≤20内联)、card/state_updated补丁与枚举
++ packages/shared/src/map-route-planner.ts                  # 前后端同构纯函数：贪心+2-opt+片区聚类
+! packages/shared/src/lead.ts                               # viewFilter增MAP_PROSPECT + LeadMapProspectSummary/DetailDto
+! packages/shared/src/desktop.ts                            # 新增 dianping 平台枚举与 poi.reviews.scan 只读指令契约
+! packages/shared/src/system-capability-pack.ts             # crm_leads.allowedQueryKeys 放行 viewFilter
+! packages/shared/src/tenant.ts                             # RedisKeys.mapGridCache / mapImportLock / mapPoiScanCooldown
++ packages/db/src/schema/map-radar.ts                       # 3张新表(含reserved_count/enhancement_status)与零物理外键索引
+! packages/db/src/repositories/lead.repository.ts           # 批量 phoneHash/店名查重 + viewFilter=MAP_PROSPECT 过滤
++ packages/core-domains/src/map-radar/**                    # 三段式图商路由(AbortSignal 8s) / 清洗 / B2B与两段式C端服务
+! packages/core-domains/src/lead/ports.ts &amp; lead-management.service.ts # LeadDedupePort 实现 + mapProspectMeta 受控解析
+! packages/core-domains/src/geo/services/geo-poi-audit.run.ts          # 移除旧TRIAL拦截并委托 MapPoiRadarService
+! packages/core-domains/src/agent-ops/proactive-routine.{service,executor}.ts # MAP_DISTRICT_PATROL PRO+创建门禁与执行分支
++ apps/api/src/modules/map-radar/**                         # 商家端地图接口 + 桌面端 poi.reviews.scan 回执处理器
+! apps/api/src/modules/agent/agent-session-snapshot.service.ts # 合并 mapLeadRadarPatch / mapPoiRadarPatch 回放投影
++ apps/agent-worker/src/system-packs/sys-map.pack.ts        # 总管家 sys_map 工具包(inspect_store 复用 ASYNC_HANDS)
++ apps/desktop-agent/src/drivers/poi-reviews-scan.driver.ts # T8: 大众点评/抖音门店公开评价只读驱动与槽位注册
++ packages/ui/src/ai/map-lead-radar-card.tsx &amp; map-poi-competitor-radar-card.tsx # 双A2UI业务卡 + 画廊登记
++ apps/web-merchant/src/pages/workbench/MapRoutePlannerModal.tsx # 居中大弹窗纯SVG路线 + 宿主层白名单导航外链</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心设计代码切换">
+              <button role="tab" aria-selected="true" data-tab="router">图商路由与离散网格缓存</button>
+              <button role="tab" aria-selected="false" data-tab="quota">原子预占与零白扣</button>
+              <button role="tab" aria-selected="false" data-tab="dedupe">944 HMAC 防撞单</button>
+              <button role="tab" aria-selected="false" data-tab="patch">状态回放与受控 DTO</button>
+            </div>
+            <div role="tabpanel" data-panel="router">
+              <p><strong>拟议代码</strong>（<code>packages/core-domains/src/map-radar/domain/grid-cache-key.ts</code> &amp; <code>adapters/map-provider-router.ts</code>）：</p>
+              <pre><code class="language-ts">export function resolveMapRadiusBucket(radiusMeters: number): 1000 | 2000 | 3000 | 5000 {
+  if (radiusMeters &lt;= 1000) return 1000;
+  if (radiusMeters &lt;= 2000) return 2000;
+  if (radiusMeters &lt;= 3000) return 3000;
+  return 5000;
+}
+
+export function buildMapGridCacheKey(input: {
+  readonly providerGroup: MapProviderCode;
+  readonly city: string;
+  readonly centerLat: number;
+  readonly centerLng: number;
+  readonly radiusMeters: number;
+  readonly industryKeyword: string;
+}): string {
+  return RedisKeys.mapGridCache({
+    providerGroup: input.providerGroup,
+    city: input.city.trim().toLowerCase(),
+    gridLat: Math.round(input.centerLat / 0.0045),
+    gridLng: Math.round(input.centerLng / 0.0045),
+    radiusBucket: resolveMapRadiusBucket(input.radiusMeters),
+    keywordHash: createHash('sha256').update(input.industryKeyword.trim().toLowerCase()).digest('hex').slice(0, 12),
+  });
+}
+
+// 路由层透传 AbortSignal.timeout(8000)，仅对 429/5xx/超时执行 1 次短退避后切备源
+async function withResilience&lt;T&gt;(fn: (p: MapProviderPort, signal: AbortSignal) =&gt; Promise&lt;T&gt;): Promise&lt;T&gt; {
+  try {
+    return await fn(deps.primary, AbortSignal.timeout(timeoutMs));
+  } catch (firstErr) {
+    if (!isRetryableProviderError(firstErr)) throw firstErr;
+    await sleep(retryBackoffMs);
+    try {
+      return await fn(deps.primary, AbortSignal.timeout(timeoutMs));
+    } catch (retryErr) {
+      if (!deps.fallback || !isRetryableProviderError(retryErr)) throw retryErr;
+      return fn(deps.fallback, AbortSignal.timeout(timeoutMs));
+    }
+  }
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="quota" hidden>
+              <p><strong>拟议代码</strong>（<code>map-lead-prospect.service.ts</code>）：最前置行锁原子预占 + <code>finally</code> 兜底释放</p>
+              <pre><code class="language-ts">await deps.creditPrecheck.assertSufficientPoints(ctx.tenantId, MAP_PROSPECT_MIN_POINTS);
+
+const reserved = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) =&gt; {
+  const ledger = await deps.repo.lockOrCreateQuotaLedger(tx, ctx.tenantId, periodKey);
+  const effectiveLimit = ledger.customLimitOverride ?? entitlements.monthlySearchLimit;
+  if (ledger.usedCount + ledger.reservedCount &gt;= effectiveLimit) return false;
+  await deps.repo.reserveQuota(tx, ctx.tenantId, periodKey, 1);
+  return true;
+});
+if (!reserved) throw new AppError({ code: 'MAP_QUOTA_EXHAUSTED', httpStatus: 403, message: '地图检索配额已用完' });
+
+let committed = false;
+try {
+  const { rawPois, cacheHit, providerCode } = await fetchPoisWithGridCache(deps, resolvedQuery);
+  const cleaned = await cleanWith944Dedupe(deps, ctx, rawPois, input, entitlements);
+  if (cleaned.candidates.length === 0) return { kind: 'EMPTY', stats: cleaned.stats, quotaConsumed: false };
+  const enrichedItems = await generateCompliantScripts(deps, ctx, cleaned.candidates, profile);
+  const batch = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) =&gt; {
+    await deps.repo.commitReservedQuota(tx, ctx.tenantId, periodKey, 1);
+    return deps.repo.createProspectBatch(tx, ctx.tenantId, { ...payload, items: enrichedItems });
+  });
+  committed = true;
+  return { kind: 'READY', batch, cardProps: buildMapLeadRadarCardProps(batch, planCode, entitlements) };
+} finally {
+  if (!committed) {
+    await withTenantTransaction(deps.db, ctx.tenantId, (tx) =&gt;
+      deps.repo.releaseReservedQuota(tx, ctx.tenantId, periodKey, 1),
+    );
+  }
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="dedupe" hidden>
+              <p><strong>拟议代码</strong>（<code>packages/core-domains/src/lead/ports.ts</code>）：944 公开窄端口，零明文扫描</p>
+              <pre><code class="language-ts">export interface LeadDedupeMatchResult {
+  readonly matchedNormalizedPhones: ReadonlySet&lt;string&gt;;
+  readonly matchedNormalizedNames: ReadonlySet&lt;string&gt;;
+}
+
+export interface LeadDedupePort {
+  findExistingMatches(
+    ctx: TenantContext,
+    input: {
+      readonly phones: readonly string[];
+      readonly normalizedCustomerNames: readonly string[];
+    },
+  ): Promise&lt;LeadDedupeMatchResult&gt;;
+}
+// 944 实现内部：对本批 ≤50 家候选电话调 normalizeLeadPhone + hashLeadPhone(tenantId, norm, piiKey)
+// 单次 SQL: WHERE tenant_id = $1 AND deleted_at IS NULL AND (phone_hash IN (...) OR lower(customer_name) IN (...))</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="patch" hidden>
+              <p><strong>拟议代码</strong>（<code>packages/shared/src/map-radar.ts</code> &amp; <code>lead.ts</code>）：回放补丁与白名单 DTO</p>
+              <pre><code class="language-ts">export const MapLeadRadarCardPatchSchema = z.object({
+  importedPoiKeys: z.array(z.string()),
+}).strict();
+
+export const MapPoiRadarCardPatchSchema = z.object({
+  desktopEnhanced: z.boolean(),
+  enhancementStatus: z.enum(['NONE', 'PENDING', 'COMPLETED', 'DEGRADED']),
+  healthScore: z.number().int().min(0).max(100).optional(),
+  ownPoiItems: MapPoiCompetitorRadarCardPropsSchema.shape.ownPoiItems.optional(),
+  competitors: MapPoiCompetitorRadarCardPropsSchema.shape.competitors.optional(),
+}).strict();
+
+export interface LeadMapProspectSummaryDto {
+  readonly districtLabel: string;
+  readonly distanceMeters: number | null;
+  readonly lat: number | null;
+  readonly lng: number | null;
+  readonly noPublicPhone: boolean;
+}
+
+export interface LeadMapProspectDetailDto extends LeadMapProspectSummaryDto {
+  readonly callScript: string | null;
+  readonly visitScript: string | null;
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案已完成首轮评审全部 P0/P1 缺陷闭环：以「同步官方图商 + <code>open_web</code> 首版 + 原生桌面端 <code>poi.reviews.scan</code> 异步增强回写（T8）」打通 C 端体验与 <code>ASYNC_HANDS</code> 架构约束；以 944 <code>LeadDedupePort</code>（HMAC <code>phoneHash</code>）与受控 <code>mapProspectMeta</code> 打通安全防撞单与 <code>/crm</code> 展示；以 <code>reserved_count</code> 原子预占、<code>AbortSignal.timeout(8s)</code>、离散半径缓存键与 <code>card/state_updated</code> 持久回放补齐并发与状态一致性防线。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

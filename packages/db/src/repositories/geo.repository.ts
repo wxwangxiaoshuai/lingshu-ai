@@ -608,9 +608,13 @@ export const geoRepository = {
       readonly auditStatus: GeoPoiAuditStatus;
       readonly diffItemsJson: Array<{ field: string; expected: string; observed: string }>;
       readonly fixCopyPack: string;
+      readonly sourceMode?: string;
+      readonly claimGuideJson?: string[];
     },
   ): Promise<GeoPoiAuditRow> {
     const now = new Date();
+    const sourceMode = input.sourceMode ?? 'OFFICIAL_MAP_API';
+    const claimGuideJson = input.claimGuideJson ?? [];
     const [row] = await tx
       .insert(geoPoiAudits)
       .values({
@@ -621,6 +625,8 @@ export const geoRepository = {
         auditStatus: input.auditStatus,
         diffItemsJson: input.diffItemsJson,
         fixCopyPack: input.fixCopyPack,
+        sourceMode,
+        claimGuideJson,
         resolvedAt: input.auditStatus === 'CONSISTENT' ? now : null,
         updatedAt: now,
       })
@@ -630,6 +636,8 @@ export const geoRepository = {
           auditStatus: input.auditStatus,
           diffItemsJson: input.diffItemsJson,
           fixCopyPack: input.fixCopyPack,
+          sourceMode,
+          claimGuideJson,
           resolvedAt: input.auditStatus === 'CONSISTENT' ? now : null,
           updatedAt: now,
         },

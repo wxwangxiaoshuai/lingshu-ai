@@ -48,6 +48,7 @@ import {geoBuilders} from './geo-approvals.js';
 import { createSysGeoPack, type SysGeoPackDeps } from './sys-geo.pack.js';
 import { createSysViralPack, type SysViralPackDeps } from './sys-viral.pack.js';
 import { createSysWecomCardBuilders, createSysWecomPack, type SysWecomPackDeps } from './sys-wecom.pack.js';
+import { createSysMapPack, type SysMapPackDeps } from './sys-map.pack.js';
 import { createSysStoreTeamCardBuilders } from './sys-store-team.cards.js';
 import { createSysStoreTeamPack } from './sys-store-team.pack.js';
 import { createOpenWebPack } from './open-web.pack.js';
@@ -95,6 +96,7 @@ export interface AssembleSystemPacksDeps {
   readonly geoPackDeps?: SysGeoPackDeps;
   readonly viralPackDeps?: SysViralPackDeps;
   readonly wecomPackDeps?: Omit<SysWecomPackDeps, 'db'>;
+  readonly mapPackDeps?: SysMapPackDeps;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -155,6 +157,10 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
     createSysGeoPack(deps.geoPackDeps ?? {}),
     createSysViralPack(deps.viralPackDeps ?? {}),
     createSysWecomPack({ db: deps.db, ...(deps.wecomPackDeps ?? {}) }),
+    createSysMapPack({
+      ...(deps.mapPackDeps ?? {}),
+      webSearchProvider: deps.mapPackDeps?.webSearchProvider ?? deps.webSearchProvider,
+    }),
     ...(deps.webSearchProvider && deps.webFetchImpl
       ? [
           createOpenWebPack({
@@ -247,6 +253,12 @@ export { createSysLeadPack, createSysLeadCardBuilders, buildLeadHandoffSurfaceMe
 export { createSysGeoPack, buildGeoDiagnosisCardSurface, type SysGeoPackDeps } from './sys-geo.pack.js';
 export { createSysViralPack, type SysViralPackDeps } from './sys-viral.pack.js';
 export { createSysWecomCardBuilders, createSysWecomPack, type SysWecomPackDeps } from './sys-wecom.pack.js';
+export {
+  createSysMapPack,
+  buildMapLeadRadarCardSurface,
+  buildMapPoiCompetitorRadarCardSurface,
+  type SysMapPackDeps,
+} from './sys-map.pack.js';
 export { createSysCompliancePack, createSysComplianceCardBuilders } from './sys-compliance.pack.js';
 export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.pack.js';
 export { createOpenWebPack, buildWebSourcesSurfaceMessage } from './open-web.pack.js';

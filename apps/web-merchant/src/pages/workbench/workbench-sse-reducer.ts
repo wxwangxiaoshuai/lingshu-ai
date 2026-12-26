@@ -458,6 +458,38 @@ export function applyCardStateEvent(
             },
           };
         }
+        // R2-P1-2：合并 map_lead_radar 入池终态补丁（刷新/实时多端同步不复活）
+        if (
+          payload.cardKind === 'map_lead_radar' &&
+          comp.component === 'map_lead_radar' &&
+          payload.mapLeadRadarPatch &&
+          comp.props.batchId === payload.refId
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              importedPoiKeys: payload.mapLeadRadarPatch.importedPoiKeys,
+            },
+          };
+        }
+        // R2-P1-2：合并 map_poi_competitor_radar 桌面端异步增强补丁
+        if (
+          payload.cardKind === 'map_poi_competitor_radar' &&
+          comp.component === 'map_poi_competitor_radar' &&
+          payload.mapPoiRadarPatch &&
+          comp.props.snapshotId === payload.refId
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              ...payload.mapPoiRadarPatch,
+            },
+          };
+        }
         // 兜底：审批超时清扫等路径发出 cardKind='hitl_approval' 时，将匹配 approvalId 的桌面端确认卡原地收敛
         if (
           payload.cardKind === 'hitl_approval' &&

@@ -19,6 +19,12 @@ import {
   sweepTimedOutCommentScanBatches,
   type CommentScanSettledJobPayload,
 } from './handlers/comment-scan-settled.handler.js';
+import { createMapPoiReviewsSettledHandler } from './handlers/map-poi-reviews-settled.handler.js';
+import {
+  createMapPoiRadarService,
+  createMapProviderFromEnv,
+  createModelMapAiGeneratorAdapter,
+} from '@lingshu/core-domains/map-radar';
 import {
   createCommentMiningBusinessContextAdapter,
   createCommentMiningComplianceAdapter,
@@ -873,6 +879,9 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   let commentPatrolRoutineTriggerFn:
     | NonNullable<Parameters<typeof createProactiveRoutineExecutor>[0]['commentPatrolRoutineTrigger']>
     | null = null;
+  let mapDistrictPatrolTriggerFn:
+    | NonNullable<Parameters<typeof createProactiveRoutineExecutor>[0]['mapDistrictPatrolTrigger']>
+    | null = null;
   const proactiveRoutineExecutor = createProactiveRoutineExecutor({
     db: dbPool.db,
     lock,
@@ -927,6 +936,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         throw new Error('公域评论每日巡检执行器尚未就绪');
       }
       return commentPatrolRoutineTriggerFn(input);
+    },
+    mapDistrictPatrolTrigger: async (input) => {
+      if (!mapDistrictPatrolTriggerFn) {
+        return { hasAnomaly: false, summaryText: '商圈竞品巡检执行器尚未就绪', bullets: [] };
+      }
+      return mapDistrictPatrolTriggerFn(input);
     },
   });
   const proactiveSweepHandler = createProactiveRoutineSweepHandler({
@@ -1439,8 +1454,29 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         return { ok: true };
       },
     ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.MAP_POI_REVIEWS_SETTLED,
+      async (ctx) => {
+        if (!mapPoiReviewsSettledHandlerFn) {
+          return { skipped: true };
+        }
+        await mapPoiReviewsSettledHandlerFn({
+          tenantId: ctx.envelope.tenantId as import('@lingshu/shared').TenantId,
+          traceId: ctx.envelope.traceId,
+          payload: ctx.envelope.payload,
+        });
+        return { ok: true };
+      },
+    ],
   ]);
   let commentScanSettledHandlerFn: ((payload: CommentScanSettledJobPayload) => Promise<void>) | null = null;
+  let mapPoiReviewsSettledHandlerFn:
+    | ((input: {
+        readonly tenantId: import('@lingshu/shared').TenantId;
+        readonly traceId?: import('@lingshu/shared').TraceId;
+        readonly payload: unknown;
+      }) => Promise<void>)
+    | null = null;
   const wecomWorkerLock = createRedisLock(redisGeneral.client, logger);
   const wecomLeadEventBus = (await import('@lingshu/core-domains/lead')).createLeadDomainEventBus();
   const wecomLeadIngestPort = (await import('@lingshu/core-domains/lead')).createLeadIngestService({
@@ -1731,6 +1767,152 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     commentMiningService,
     routineService: proactiveRoutineService,
   });
+
+  // Feature 923（R2-P1-1 & 946）：装配地图门店 POI 竞品雷达服务、桌面端回执结算消费者与定期商圈巡检执行器
+  const mapRadarComplianceAdapter = createCommentMiningComplianceAdapter(fieldGuard);
+  const mapPoiRadarService = createMapPoiRadarService({
+    db: dbPool.db,
+    mapProvider: createMapProviderFromEnv(process.env),
+    entitlementPort: {
+      async getActivePlanCode(tenantId) {
+        const sub = await withTenantTransaction(dbPool.db, tenantId, (tx) =>
+          subscriptionRepository.findByTenant(tx, tenantId),
+        );
+        return sub?.planCode ?? 'TRIAL';
+      },
+    },
+    creditPrecheck: {
+      async assertSufficientPoints(tenantId, minRequiredPoints) {
+        const summary = await creditQueryPort.getAccountSummaryByTenantId(tenantId);
+        if (summary.availablePoints < minRequiredPoints) {
+          throw new Error(`可用能量点不足（剩余 ${summary.availablePoints} 点）`);
+        }
+      },
+    },
+    compliancePort: {
+      async checkText(ctx, text) {
+        const res = await mapRadarComplianceAdapter.checkAndRewritePublicReply(ctx, text);
+        return { passed: res.passed, sanitizedText: res.finalText };
+      },
+    },
+    aiGenerator: createModelMapAiGeneratorAdapter({
+      modelRuntime: modelRuntime.client,
+    }),
+    businessProfilePort: {
+      async getTenantProfileSummary(tenantId) {
+        const { tenantRepository, storeRepository } = await import('@lingshu/db');
+        return withTenantTransaction(dbPool.db, tenantId, async (tx) => {
+          const [tenant, storeList] = await Promise.all([
+            tenantRepository.findById(tx, tenantId),
+            storeRepository.listByTenant(tx, tenantId),
+          ]);
+          const primary = storeList.find((s) => s.status === 'ACTIVE') ?? storeList[0];
+          return {
+            industry: tenant?.industry || '实体门店',
+            defaultCity: primary?.city || '北京',
+            defaultDistrict: primary?.name || '核心商圈',
+            businessSummary: tenant?.name || '本店',
+          };
+        });
+      },
+      async getStoreInfo(tenantId, storeId) {
+        const { storeRepository } = await import('@lingshu/db');
+        return withTenantTransaction(dbPool.db, tenantId, async (tx) => {
+          const found = storeId
+            ? await storeRepository.findById(tx, tenantId, storeId)
+            : (await storeRepository.listByTenant(tx, tenantId))[0];
+          if (!found) return null;
+          return {
+            id: found.id as import('@lingshu/shared').StoreId,
+            name: found.name,
+            city: found.city,
+            address: found.address,
+            latitude: found.latitude ?? null,
+            longitude: found.longitude ?? null,
+          };
+        });
+      },
+    },
+    cardStateSyncPort: {
+      async publishLeadRadarImported() {},
+      async publishPoiRadarUpdated(ctx, input) {
+        const { agentEventRepository, agentSessionRepository, agentThreadRepository } = await import('@lingshu/db');
+        const committed = await withTenantTransaction(dbPool.db, ctx.tenantId, async (tx) => {
+          const session = await agentSessionRepository.findById(tx, ctx.tenantId, input.sessionId);
+          if (!session) return null;
+          const thread = await agentThreadRepository.findPrimaryBySession(tx, ctx.tenantId, input.sessionId);
+          if (!thread) return null;
+          const seqs = await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+            sessionId: input.sessionId,
+            threadId: thread.id as import('@lingshu/shared').AgentThreadId,
+            turnId: null,
+            runId: null,
+            events: [
+              {
+                eventType: 'card/state_updated',
+                payloadJson: {
+                  cardKind: 'map_poi_competitor_radar',
+                  refId: input.snapshotId,
+                  status: input.patch.enhancementStatus,
+                  mapPoiRadarPatch: input.patch,
+                },
+                ignorable: true,
+              },
+            ],
+          });
+          return seqs.length > 0 ? { sessionId: input.sessionId, lastSeq: seqs[seqs.length - 1]! } : null;
+        });
+        if (committed) {
+          await redisGeneral.client
+            .publish(
+              RedisKeys.agentSessionCommittedChannel(ctx.tenantId, committed.sessionId),
+              String(committed.lastSeq),
+            )
+            .catch(() => {});
+        }
+      },
+    },
+    logger,
+  });
+  mapPoiReviewsSettledHandlerFn = createMapPoiReviewsSettledHandler({
+    mapPoiRadarService,
+    logger,
+  });
+  mapDistrictPatrolTriggerFn = async ({ ctx, routine }) => {
+    const prev = routine.storeId
+      ? await mapPoiRadarService.getLatestStoreRadar(ctx, routine.storeId as import('@lingshu/shared').StoreId)
+      : null;
+    const res = await mapPoiRadarService.runStorePoiAuditAndRadar(ctx, {
+      storeId: (routine.storeId as import('@lingshu/shared').StoreId | null) ?? ctx.storeId ?? null,
+      triggerSource: 'PROACTIVE_ROUTINE',
+    });
+    if (res.kind !== 'READY') {
+      return { hasAnomaly: false, summaryText: res.message, bullets: [] };
+    }
+    const prevScore = prev?.latestSnapshot?.healthScore ?? res.snapshot.healthScore;
+    const prevCompNames = new Set((prev?.latestSnapshot?.competitors ?? []).map((c) => c.name));
+    const newComps = res.snapshot.competitors.filter((c) => !c.locked && !prevCompNames.has(c.name));
+    const scoreDropped = res.snapshot.healthScore < prevScore;
+    if (!scoreDropped && newComps.length === 0) {
+      return {
+        hasAnomaly: false,
+        summaryText: '商圈 POI 与周边竞品格局平稳，本次静默完成',
+        bullets: [],
+      };
+    }
+    const bullets: string[] = [];
+    if (scoreDropped) {
+      bullets.push(`自家门店 POI 一致性健康分由 ${prevScore} 降至 ${res.snapshot.healthScore}，建议及时核对认领`);
+    }
+    if (newComps.length > 0) {
+      bullets.push(`周边新增关注竞品：${newComps.map((c) => c.name).slice(0, 3).join('、')}`);
+    }
+    return {
+      hasAnomaly: true,
+      summaryText: bullets.join('；'),
+      bullets,
+    };
+  };
   commentPatrolRoutineTriggerFn = async ({ ctx, routine, runId }) => {
     const sub = await withTenantTransaction(dbPool.db, ctx.tenantId, (tx) =>
       subscriptionRepository.findByTenant(tx, ctx.tenantId),

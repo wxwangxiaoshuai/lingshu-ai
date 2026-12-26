@@ -1640,6 +1640,34 @@ export function useWorkbenchController(opts: {
           );
           return res;
         },
+        'map.batch_import_leads': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const batchId = typeof payload.batchId === 'string' ? payload.batchId : '';
+          const poiFingerprints = Array.isArray(payload.poiFingerprints)
+            ? payload.poiFingerprints.filter((x): x is string => typeof x === 'string')
+            : [];
+          if (!batchId || poiFingerprints.length === 0) {
+            throw new Error('缺少待入池的地图找客批次或商户清单');
+          }
+          const res = await merchantFetch<{
+            importedCount: number;
+            skippedDuplicateCount: number;
+            importedPoiKeys: string[];
+          }>(`/api/v1/merchant/map/batches/${encodeURIComponent(batchId)}/import-leads`, {
+            method: 'POST',
+            body: JSON.stringify({
+              poiFingerprints,
+              storeId: currentStoreId ?? undefined,
+              idempotencyKey: meta?.idempotencyKey ?? crypto.randomUUID(),
+              sourceSessionId: activeSession?.id ?? undefined,
+            }),
+          });
+          toast.success(
+            res.skippedDuplicateCount > 0
+              ? `已入 944 线索池 ${res.importedCount} 家（自动跳过重复 ${res.skippedDuplicateCount} 家）`
+              : `已一键入 944 线索池 ${res.importedCount} 家`,
+          );
+          return res;
+        },
         'assets.save_from_media':async(payload:Record<string,unknown>,meta?:LiquidDirectApiMeta)=>
           merchantFetch('/api/v1/merchant/assets/import',{method:'POST',body:JSON.stringify({
             source:'OPEN_MEDIA',fileId:payload.fileId,storeId:currentStoreId??undefined,

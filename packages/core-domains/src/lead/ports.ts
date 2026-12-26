@@ -122,6 +122,22 @@ export interface LeadHandoffSettledResult {
   readonly cardStateSeq?: number | null;
 }
 
+/** 923 批量加密防撞单窄端口：在 944 域内用租户加盐 HMAC phoneHash 与店名批量查重，不扫全表不解密 */
+export interface LeadDedupeMatchResult {
+  readonly matchedNormalizedPhones: ReadonlySet<string>;
+  readonly matchedNormalizedNames: ReadonlySet<string>;
+}
+
+export interface LeadDedupePort {
+  findExistingMatches(
+    ctx: TenantContext,
+    input: {
+      readonly phones: readonly string[];
+      readonly normalizedCustomerNames: readonly string[];
+    },
+  ): Promise<LeadDedupeMatchResult>;
+}
+
 /**
  * 依赖反转端口：声明在 @lingshu/core-domains，由 apps/api 与 apps/agent-worker 注入
  * AgentHandoffService 实现，严守单向包依赖（core-domains 绝不反向依赖 agent-runtime）

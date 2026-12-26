@@ -283,6 +283,8 @@ export const geoPoiAudits = pgTable(
     auditStatus: text('audit_status').notNull().default('NOT_FOUND'),
     diffItemsJson: jsonb('diff_items_json').$type<Array<{ field: string; expected: string; observed: string }>>().notNull().default([]),
     fixCopyPack: text('fix_copy_pack').notNull().default(''),
+    sourceMode: text('source_mode').notNull().default('OFFICIAL_MAP_API'),
+    claimGuideJson: jsonb('claim_guide_json').$type<string[]>().notNull().default([]),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

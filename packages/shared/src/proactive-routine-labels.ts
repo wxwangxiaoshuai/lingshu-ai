@@ -26,6 +26,7 @@ export const ROUTINE_TYPE_LABELS: Readonly<Record<RoutineType, string>> = {
   WECOM_FEEDBACK_CLUSTER: '企微盲区复盘聚类',
   WECOM_GROUP_HEALTH_PATROL: '社群健康与满员巡检',
   PUBLIC_COMMENT_PATROL: '公域评论每日巡检',
+  MAP_DISTRICT_PATROL: '商圈门店竞品巡检',
 };
 
 export const ROUTINE_SCOPE_LABELS: Readonly<Record<RoutineScope, string>> = {

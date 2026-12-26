@@ -136,6 +136,7 @@ export interface DesktopWssGatewayDeps {
   readonly enqueueViralDesktopSettled?: WssHandlersDeps['enqueueViralDesktopSettled'];
   /** Feature 924：935 桌面端终态出口入队 comment-scan-settled 回调 */
   readonly enqueueCommentScanSettled?: WssHandlersDeps['enqueueCommentScanSettled'];
+  readonly enqueueMapPoiReviewsSettled?: WssHandlersDeps['enqueueMapPoiReviewsSettled'];
   /** Feature 934：NEED_HUMAN 短效二维码 cosKey 实时签发 120s URL */
   readonly signVerifyMediaUrl?: WssHandlersDeps['signVerifyMediaUrl'];
 }
@@ -249,6 +250,7 @@ export async function registerDesktopWssGateway(
     enqueueGeoDesktopSettled: deps.enqueueGeoDesktopSettled,
     enqueueViralDesktopSettled: deps.enqueueViralDesktopSettled,
     enqueueCommentScanSettled: deps.enqueueCommentScanSettled,
+    enqueueMapPoiReviewsSettled: deps.enqueueMapPoiReviewsSettled,
     signVerifyMediaUrl: deps.signVerifyMediaUrl,
     async dispatchToLocalDevice(tenantId, deviceId, payload) {
       const ack = (await sendLocalRpc(tenantId, deviceId, 'DISPATCH', payload, crypto.randomUUID())) as HandsWsAckPayload;
