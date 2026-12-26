@@ -30,9 +30,11 @@ export function GeoAnchorSyncCard({
   const effectiveState = localResolved ?? resolvedState;
 
   if (effectiveState !== 'PENDING') {
+    const isApproved = effectiveState === 'APPROVED' || effectiveState === 'APPROVED_WITH_EDITS';
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
             「{storeName}」品牌名片页 · {RESOLVED_LABELS[effectiveState] ?? '已处理'}
@@ -106,7 +108,7 @@ export function GeoAnchorSyncCard({
             {diffFields.map((row) => (
               <div
                 key={row.fieldLabel}
-                className="flex flex-col gap-0.5 border-t border-border pt-1.5"
+                className="flex flex-col gap-0.5 border-t border-hairline pt-1.5"
               >
                 <Text size="label" tone="muted">
                   {row.fieldLabel}

@@ -85,62 +85,64 @@ export function SystemOpConfirmCard({
     }
     // 相对路径（如 /invite/xxx）在浏览器环境自动拼接当前站点 origin，确保复制给员工可直接点击打开
     const fullLink = resolveShareableUrl(copyableLink);
-    return (
-      <LiquidSurfaceFrame state="interactive" className="min-w-0">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex min-w-0 flex-1 basis-56 items-start gap-3">
-            <span className="rounded-lg bg-surface-subtle p-2 text-brand" aria-hidden="true">
-              {inviteId || fullLink ? <Link2 size={18} /> : <ClipboardCheck size={18} />}
-            </span>
-            <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
-              <h4 className="text-body font-semibold text-content">{operationTitle}</h4>
-              {targetDisplayName ? <p className="text-label text-content">{targetDisplayName}</p> : null}
-              {receiptSummary ? (
-                <p className="text-label tabular-nums text-content-muted">{receiptSummary}</p>
-              ) : null}
-              {degradedNotice ? <StatusBadge tone="orange">短信发送失败</StatusBadge> : null}
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2 empty:hidden" aria-live="polite">
-            {inviteId ? (
-              <LiquidActionButton
-                label={inviteCopied ? '✓ 已复制' : copyableLinkLabel}
-                variant="primary"
-                action={{
-                  kind: 'DIRECT_API',
-                  handlerKey: 'team.copy_invite_link',
-                  payload: { inviteId },
-                }}
-                onSuccess={() => {
-                  setErrorMsg(null);
-                  setInviteCopied(true);
-                  if (copiedTimerRef.current !== null) {
-                    globalThis.clearTimeout(copiedTimerRef.current);
-                  }
-                  copiedTimerRef.current = globalThis.setTimeout(() => {
-                    copiedTimerRef.current = null;
-                    setInviteCopied(false);
-                  }, 1500);
-                }}
-                onError={(err) => {
+    const receiptFooter =
+      inviteId || fullLink || fallbackRoutePath ? (
+        <div className="flex flex-wrap gap-2" aria-live="polite">
+          {inviteId ? (
+            <LiquidActionButton
+              label={inviteCopied ? '✓ 已复制' : copyableLinkLabel}
+              variant="primary"
+              action={{
+                kind: 'DIRECT_API',
+                handlerKey: 'team.copy_invite_link',
+                payload: { inviteId },
+              }}
+              onSuccess={() => {
+                setErrorMsg(null);
+                setInviteCopied(true);
+                if (copiedTimerRef.current !== null) {
+                  globalThis.clearTimeout(copiedTimerRef.current);
+                }
+                copiedTimerRef.current = globalThis.setTimeout(() => {
+                  copiedTimerRef.current = null;
                   setInviteCopied(false);
-                  setErrorMsg(err instanceof Error ? err.message : '复制邀请链接失败，请稍后重试');
-                }}
-              />
-            ) : fullLink ? (
-              <LiquidActionButton
-                label={copyableLinkLabel}
-                variant="primary"
-                action={{ kind: 'LOCAL_UI', op: 'copy', payload: fullLink }}
-              />
+                }, 1500);
+              }}
+              onError={(err) => {
+                setInviteCopied(false);
+                setErrorMsg(err instanceof Error ? err.message : '复制邀请链接失败，请稍后重试');
+              }}
+            />
+          ) : fullLink ? (
+            <LiquidActionButton
+              label={copyableLinkLabel}
+              variant="primary"
+              action={{ kind: 'LOCAL_UI', op: 'copy', payload: fullLink }}
+            />
+          ) : null}
+          {fallbackRoutePath ? (
+            <LiquidActionButton
+              label={fallbackRouteLabel}
+              variant="secondary"
+              action={{ kind: 'INSPECT_NAV', target: { routePath: fallbackRoutePath } }}
+            />
+          ) : null}
+        </div>
+      ) : undefined;
+
+    return (
+      <LiquidSurfaceFrame state="interactive" className="min-w-0" footerActions={receiptFooter}>
+        <div className="flex items-start gap-3">
+          <span className="rounded-lg bg-surface-subtle p-2 text-brand" aria-hidden="true">
+            {inviteId || fullLink ? <Link2 size={18} /> : <ClipboardCheck size={18} />}
+          </span>
+          <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
+            <h4 className="text-body font-semibold text-content">{operationTitle}</h4>
+            {targetDisplayName ? <p className="text-label text-content">{targetDisplayName}</p> : null}
+            {receiptSummary ? (
+              <p className="text-label tabular-nums text-content-muted">{receiptSummary}</p>
             ) : null}
-            {fallbackRoutePath ? (
-              <LiquidActionButton
-                label={fallbackRouteLabel}
-                variant="secondary"
-                action={{ kind: 'INSPECT_NAV', target: { routePath: fallbackRoutePath } }}
-              />
-            ) : null}
+            {degradedNotice ? <StatusBadge tone="orange">短信发送失败</StatusBadge> : null}
           </div>
         </div>
         {degradedNotice ? <InlineCallout tone="warn">{degradedNotice}</InlineCallout> : null}
@@ -158,7 +160,6 @@ export function SystemOpConfirmCard({
     return (
       <LiquidSurfaceFrame
         state="converged"
-        plain
         convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>

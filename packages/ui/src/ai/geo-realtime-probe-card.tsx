@@ -93,7 +93,7 @@ export function GeoRealtimeProbeCard({
           <div className="flex min-w-0 items-center gap-2">
             <Compass className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
             <div className="min-w-0">
-              <div className="truncate text-body font-semibold text-content-primary">
+              <div className="truncate text-body font-semibold text-content">
                 AI 搜店实测 · 「{keyword}」
               </div>
               <div className="text-label text-content-muted">{subtitle}</div>
@@ -113,7 +113,7 @@ export function GeoRealtimeProbeCard({
         {mode !== 'VERIFIED' ? (
           <InlineCallout tone="warn">
             <div className="flex flex-col gap-2">
-              <span className="text-label text-content-secondary">
+              <span className="text-label text-content-muted">
                 {noticeMessage ?? '当前暂无在线桌面端，无法执行真机实测。'}
               </span>
               {!readonlyMode ? (
@@ -177,7 +177,7 @@ export function GeoRealtimeProbeCard({
               role={results.length > 1 ? 'tabpanel' : undefined}
               aria-labelledby={results.length > 1 ? `${tabIdPrefix}-tab-${current.engine}` : undefined}
               tabIndex={results.length > 1 ? 0 : undefined}
-              className="space-y-2 rounded-lg border border-border-default p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+              className="space-y-2 rounded-lg border border-hairline p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
             >
               {current.status === 'FAILED' ? (
                 <div className="text-label text-content-muted">
@@ -185,7 +185,7 @@ export function GeoRealtimeProbeCard({
                 </div>
               ) : (
                 <>
-                  <div className="text-body text-content-secondary whitespace-pre-wrap">
+                  <div className="text-body text-content-muted whitespace-pre-wrap">
                     {current.answerSummary || '引擎未返回可见文本摘要，可查看存证截屏核对。'}
                   </div>
 

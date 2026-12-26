@@ -49,13 +49,13 @@ export function ViralDeconstructCard({ props }: { readonly props: ViralDeconstru
           <Tag tone="gray">{props.hookType}</Tag>
           <Tag tone="gray">{VIRAL_CONTENT_FORMAT_LABELS[props.recommendedFormat]}</Tag>
         </div>
-        <h4 className="text-pretty text-subhead font-semibold text-brand-action">爆款基因拆解完成</h4>
+        <h4 className="text-pretty text-section font-semibold text-brand-action">爆款基因拆解完成</h4>
         <p className="text-caption text-content-muted">
           来源：{props.sourceLabel}「{props.title}」 · {props.hookType} · {VIRAL_CONTENT_FORMAT_LABELS[props.recommendedFormat]}
         </p>
-        <div className="rounded-md bg-surface-subtle px-3 py-2.5 text-caption leading-relaxed text-content">
+        <div className="divide-y divide-hairline border-y border-hairline text-caption leading-relaxed text-content">
           {props.highlights.map((h, i) => (
-            <p key={i}>{h}</p>
+            <p key={i} className="py-1.5">{h}</p>
           ))}
         </div>
       </div>
@@ -72,9 +72,12 @@ export function ViralDraftCard({
   readonly readonlyMode?: boolean;
 }) {
   if (props.resolvedState) {
+    const isApproved =
+      props.resolvedState.status === 'APPROVED' || props.resolvedState.status === 'APPROVED_WITH_EDITS';
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
             {props.platformLabel} ·「{props.title}」·{' '}
@@ -165,7 +168,7 @@ export function ViralDraftCard({
             <StatusBadge tone="red">跨平台差异不足</StatusBadge>
           ) : null}
         </div>
-        <h4 className="text-pretty text-subhead font-semibold text-brand-action">追爆成稿与轻量短视频已就绪</h4>
+        <h4 className="text-pretty text-section font-semibold text-brand-action">追爆成稿与轻量短视频已就绪</h4>
         <p className="text-caption text-content-muted">{props.title}</p>
         <p className="line-clamp-2 text-caption text-content-muted">{props.summaryPreview}</p>
         {props.storyboardThumbs.length > 0 ? (
@@ -205,7 +208,7 @@ export function ViralPublishCard({ props }: { readonly props: ViralPublishCardPr
     >
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-subhead font-semibold text-content">多平台矩阵发布进度</span>
+          <span className="text-section font-semibold text-content">多平台矩阵发布进度</span>
           <StatusBadge
             tone={
               props.taskStatus === 'PUBLISHED'
@@ -221,7 +224,7 @@ export function ViralPublishCard({ props }: { readonly props: ViralPublishCardPr
           </StatusBadge>
         </div>
         <p className="text-caption text-content-muted">{props.summaryText}</p>
-        <div className="divide-y divide-border-subtle rounded-md border border-border-subtle">
+        <div className="divide-y divide-hairline rounded-md border border-hairline">
           {props.items.map((item) => (
             <div key={item.publishItemId} className="flex items-center justify-between gap-2 px-3 py-2 text-caption">
               <div className="min-w-0">

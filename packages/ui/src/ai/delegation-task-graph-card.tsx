@@ -91,7 +91,7 @@ export function DelegationTaskGraphCard({
                   </div>
 
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <p className="min-w-0 text-label text-content-secondary">{step.goal}</p>
+                    <p className="min-w-0 text-label text-content-muted">{step.goal}</p>
                     {step.resultSummary ? (
                       <LiquidActionButton
                         label="查看结果"

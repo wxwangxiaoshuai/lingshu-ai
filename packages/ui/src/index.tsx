@@ -186,6 +186,21 @@ export {
   type OffscreenTaskSummary,
 } from './ai/workbench-turn-control-bar.js';
 export {
+  WorkbenchWebSearchPopover,
+  WorkbenchThinkingPill,
+  WorkbenchConnectorPanel,
+  WorkbenchConnectorPopover,
+  WorkbenchPlusCascadeMenu,
+  type WorkbenchWebSearchPopoverProps,
+  type WorkbenchThinkingPillProps,
+  type WorkbenchConnectorOption,
+  type WorkbenchConnectorPanelProps,
+  type WorkbenchConnectorPopoverProps,
+  type WorkbenchUploadTypeEntry,
+  type WorkbenchSkillMenuOption,
+  type WorkbenchPlusCascadeMenuProps,
+} from './ai/workbench-liquid-menus.js';
+export {
   WorkbenchQueueStrip,
   type WorkbenchQueueStripProps,
 } from './ai/workbench-queue-strip.js';
@@ -403,6 +418,7 @@ export {
   WorkbenchMessageStream,
   WorkbenchUserBubble,
   WorkbenchAssistantTurn,
+  WorkbenchTracePill,
   IntentComposerShell,
   PulseStrip,
   IntentStarterGrid,
@@ -414,6 +430,7 @@ export {
   type WorkbenchMessageStreamProps,
   type WorkbenchUserBubbleProps,
   type WorkbenchAssistantTurnProps,
+  type WorkbenchTracePillProps,
   type IntentComposerShellProps,
   type PulseStripItem,
   type IntentStarterIcon,

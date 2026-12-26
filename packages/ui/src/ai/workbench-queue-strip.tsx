@@ -1,5 +1,5 @@
 import type { AgentTurnId, QueuedTurnViewDto } from '@lingshu/shared';
-import { ChevronDown, ChevronUp, ListOrdered, Paperclip } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, ListOrdered, Paperclip } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 import { Button } from '../button.js';
 import { TextInput } from '../form-field.js';
@@ -9,6 +9,10 @@ export interface WorkbenchQueueStripProps {
   readonly items: readonly QueuedTurnViewDto[];
   readonly busyTurnId?: AgentTurnId | null;
   readonly readonlyMode?: boolean;
+  /** FR-19：融入纯白一体输入胶囊时去掉灰底与外框，对齐 workbench-liquid.html .queue-strip */
+  readonly embedded?: boolean;
+  /** 当会话空闲但排队消息长时间未被后台执行服务认领时展示明确异常提示，避免误导用户以为在正常排队 */
+  readonly stalledNotice?: string | null;
   readonly onEdit?: (turnId: AgentTurnId, nextText: string) => Promise<void> | void;
   readonly onWithdraw?: (turnId: AgentTurnId) => Promise<void> | void;
   readonly className?: string;
@@ -26,6 +30,8 @@ export function WorkbenchQueueStrip({
   items,
   busyTurnId = null,
   readonlyMode = false,
+  embedded = false,
+  stalledNotice = null,
   onEdit,
   onWithdraw,
   className,
@@ -73,15 +79,35 @@ export function WorkbenchQueueStrip({
   return (
     <div
       className={cn(
-        'rounded-lg border border-hairline bg-surface-subtle/50 px-3 py-2 text-label',
+        embedded
+          ? 'bg-transparent px-0 py-0.5 text-label'
+          : 'rounded-lg border border-hairline bg-surface-subtle/50 px-3 py-2 text-label',
         className,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-label font-medium text-content-muted">
-          <ListOrdered className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+        <div
+          className={cn(
+            'flex items-center gap-1.5 text-label font-medium',
+            stalledNotice ? 'text-warning' : 'text-content-muted',
+          )}
+        >
+          {stalledNotice ? (
+            <AlertTriangle className="h-3.5 w-3.5 text-hue-orange" aria-hidden="true" />
+          ) : (
+            <ListOrdered className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+          )}
           <span>
-            排队中 · <span className="font-mono tabular-nums text-content">{items.length}</span> 条
+            {stalledNotice ? '任务执行服务暂未响应 · ' : '排队中 · '}
+            <span
+              className={cn(
+                'font-mono tabular-nums',
+                stalledNotice ? 'text-warning' : 'text-content',
+              )}
+            >
+              {items.length}
+            </span>{' '}
+            条
           </span>
         </div>
         {hasOverflow ? (
@@ -107,15 +133,34 @@ export function WorkbenchQueueStrip({
         ) : null}
       </div>
 
-      <ul className="mt-1.5 space-y-1.5">
-        {visibleItems.map((item) => {
+      {stalledNotice ? (
+        <div
+          role="alert"
+          className="mt-1.5 rounded-md border border-hue-orange/30 bg-warning-subtle px-2.5 py-1.5 text-label text-warning"
+        >
+          {stalledNotice}
+        </div>
+      ) : null}
+
+      <ul className="mt-1.5 space-y-1">
+        {visibleItems.map((item, idx) => {
           const isEditing = editingTurnId === item.turnId;
           const isBusy = busyTurnId === item.turnId;
           return (
             <li
               key={item.turnId}
-              className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-surface px-2.5 py-1.5"
+              className={cn(
+                'flex items-center justify-between gap-2',
+                embedded
+                  ? 'py-1'
+                  : 'rounded-md border border-hairline bg-surface px-2.5 py-1.5',
+              )}
             >
+              {embedded && !isEditing ? (
+                <span className="shrink-0 rounded-full bg-surface-selected px-2 py-0.5 text-label font-medium text-brand-action tabular-nums">
+                  排队 #{idx + 1}
+                </span>
+              ) : null}
               {isEditing ? (
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <TextInput

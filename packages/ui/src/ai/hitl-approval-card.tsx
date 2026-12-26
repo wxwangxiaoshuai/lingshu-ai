@@ -52,10 +52,10 @@ export function HitlDiffView({
       {diff.changes.map((item, idx) => (
         <div key={`${item.field}_${idx}`} className="rounded-md border border-hairline bg-surface-subtle/50 p-3 space-y-1.5">
           <div className="text-label font-semibold text-content">{item.field}</div>
-          <div className="rounded-sm bg-danger-soft/50 px-2.5 py-1.5 text-label text-danger line-through break-words">
+          <div className="rounded-sm bg-danger-subtle/50 px-2.5 py-1.5 text-label text-danger line-through break-words">
             {String(item.before ?? '（空）')}
           </div>
-          <div className="rounded-sm bg-success-soft/50 px-2.5 py-1.5 text-label text-content break-words">
+          <div className="rounded-sm bg-success-subtle/50 px-2.5 py-1.5 text-label text-content break-words">
             {String(item.after ?? '（空）')}
           </div>
         </div>
@@ -372,7 +372,7 @@ export function HitlApprovalCard({
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-soft/50 px-3 py-2 text-label text-content">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-subtle/50 px-3 py-2 text-label text-content">
             <span className="inline-flex items-center gap-1.5">
               <WifiOff className="h-4 w-4 text-warning" aria-hidden="true" />
               <span>桌面执行端当前离线，暂无法派发执行</span>
@@ -497,7 +497,7 @@ export function HitlApprovalCard({
       ) : null}
 
       {complianceHits.length > 0 && !(plain && viewMode !== 'rejecting') ? (
-        <div role="alert" className="rounded-md border border-danger/40 bg-danger-soft/50 p-3 space-y-1 text-label text-danger">
+        <div role="alert" className="rounded-md border border-danger/40 bg-danger-subtle/50 p-3 space-y-1 text-label text-danger">
           <div className="flex items-center gap-1.5 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>改稿二次合规复检未通过，请修改后重新提交：</span>

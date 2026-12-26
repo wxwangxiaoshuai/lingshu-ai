@@ -85,7 +85,7 @@ export function PublicContentIntelCard({
           <div className="flex min-w-0 items-center gap-2">
             <Flame className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
             <div className="min-w-0">
-              <div className="truncate text-body font-semibold text-content-primary">
+              <div className="truncate text-body font-semibold text-content">
                 「{keyword}」爆款情报
               </div>
               <div className="truncate text-label text-content-muted">
@@ -98,7 +98,7 @@ export function PublicContentIntelCard({
         </div>
 
         {visibleItems.length > 0 ? (
-          <ul className="divide-y divide-border-subtle rounded-lg border border-border-default">
+          <ul className="divide-y divide-hairline rounded-lg border border-hairline">
             {visibleItems.map((item, idx) => {
               const safeUrl = isSafeExternalHttpUrl(item.url) ? item.url : null;
               return (
@@ -114,13 +114,13 @@ export function PublicContentIntelCard({
                             href={safeUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex min-w-0 items-center gap-1 rounded-xs text-body font-medium text-content-primary underline-offset-2 hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                            className="inline-flex min-w-0 items-center gap-1 rounded-xs text-body font-medium text-content underline-offset-2 hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
                           >
                             <span className="truncate">{item.title}</span>
                             <ExternalLink className="h-3 w-3 shrink-0 text-content-muted" aria-hidden="true" />
                           </a>
                         ) : (
-                          <span className="truncate text-body font-medium text-content-primary">
+                          <span className="truncate text-body font-medium text-content">
                             {item.title}
                           </span>
                         )}
@@ -180,7 +180,7 @@ export function PublicContentIntelCard({
             })}
           </ul>
         ) : (
-          <div className="rounded-lg border border-border-default px-3 py-4 text-center text-label text-content-muted">
+          <div className="rounded-lg border border-hairline px-3 py-4 text-center text-label text-content-muted">
             暂未检索到匹配的高赞爆款作品
           </div>
         )}
@@ -212,7 +212,7 @@ export function PublicContentIntelCard({
         {degradedNotice ? (
           <InlineCallout tone="warn">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-label text-content-secondary">{degradedNotice}</span>
+              <span className="text-label text-content-muted">{degradedNotice}</span>
               {showBindDesktopCta && !readonlyMode ? (
                 <LiquidActionButton
                   label="去绑定桌面端"

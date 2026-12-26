@@ -108,7 +108,13 @@ export function prunePacksForContext(
     // 单工具二次剪枝：确保无权单工具不进入模型可用列表；同时打标 systemPackCode 供跨 Worker 恢复
     const allowedTools = pack.tools
       .filter((tool) => {
-        if (pack.executionMode === 'async_hands' && tool.executionMode !== 'ASYNC_HANDS') {
+        // async_hands 包以异步派发工具为主，允许同包内声明只读同步辅助工具（如结果回查与卡片呈现）
+        const isAllowedReadOnlySyncHelper = tool.executionMode === 'SYNC' && tool.isReadOnly === true;
+        if (
+          pack.executionMode === 'async_hands' &&
+          tool.executionMode !== 'ASYNC_HANDS' &&
+          !isAllowedReadOnlySyncHelper
+        ) {
           throw new Error(
             `Async pack ${pack.packCode} tool ${tool.name} must declare executionMode='ASYNC_HANDS'`,
           );
@@ -155,7 +161,8 @@ export function createSystemCapabilityPackRegistry(
   const register = (pack: SystemCapabilityPack): void => {
     if (pack.executionMode === 'async_hands') {
       for (const tool of pack.tools) {
-        if (tool.executionMode !== 'ASYNC_HANDS') {
+        const isAllowedReadOnlySyncHelper = tool.executionMode === 'SYNC' && tool.isReadOnly === true;
+        if (tool.executionMode !== 'ASYNC_HANDS' && !isAllowedReadOnlySyncHelper) {
           throw new Error(
             `Async pack ${pack.packCode} tool ${tool.name} must declare executionMode='ASYNC_HANDS'`,
           );

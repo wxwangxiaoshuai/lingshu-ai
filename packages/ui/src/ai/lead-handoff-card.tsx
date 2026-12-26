@@ -94,12 +94,9 @@ export function LeadHandoffCard({
       title="跨员工线索交接"
       headerExtra={<StatusBadge tone={STATUS_TONE[status]}>{statusLabel}</StatusBadge>}
       convergedSummary={
-        <span className="inline-flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-brand" aria-hidden="true" />
-          <span>
-            {fromLabel} → {toLabel}
-            {customerName ? ` · ${customerName}` : ''} · {statusLabel}
-          </span>
+        <span>
+          {fromLabel} → {toLabel}
+          {customerName ? ` · ${customerName}` : ''} · {statusLabel}
         </span>
       }
       footerActions={footerActions}
@@ -121,7 +118,7 @@ export function LeadHandoffCard({
           ) : null}
         </div>
 
-        {summary ? <p className="text-body text-content-secondary leading-relaxed">{summary}</p> : null}
+        {summary ? <p className="text-body text-content-muted leading-relaxed">{summary}</p> : null}
 
         {isDegraded ? (
           <InlineCallout tone="warn">

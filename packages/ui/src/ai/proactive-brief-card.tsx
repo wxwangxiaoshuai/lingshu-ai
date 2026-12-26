@@ -151,7 +151,7 @@ export function ProactiveBriefCard({
             {metrics.map((m) => (
               <div key={m.label} className="min-w-0">
                 <p className="text-label text-content-muted">{m.label}</p>
-                <p className="mt-0.5 font-mono tabular-nums text-title font-semibold text-content">{m.value}</p>
+                <p className="mt-0.5 font-mono tabular-nums text-section font-semibold text-content">{m.value}</p>
                 {m.delta ? <p className="mt-0.5 text-label text-content-subtle">{m.delta}</p> : null}
               </div>
             ))}

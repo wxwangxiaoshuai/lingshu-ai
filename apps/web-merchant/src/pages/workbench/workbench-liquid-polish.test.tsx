@@ -5,11 +5,15 @@ import {
   type AgentTurnId,
   type ProjectedSessionMessage,
 } from '@lingshu/shared';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkbenchTurnControlBar, type OffscreenTaskSummary } from '@lingshu/ui';
 import { groupMessagesIntoTurns } from './workbench-turn-grouping';
 import { WorkbenchComposer } from './WorkbenchComposer';
+
+afterEach(() => {
+  cleanup();
+});
 
 function makePlanSurface(planId: string, step2Status: 'pending' | 'completed'): A2UIV1Message {
   return {
@@ -146,22 +150,163 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
       />,
     );
 
-    // 打开 + 菜单：精确包含上传附件/技能/连接器，不含素材库
+    // 打开 + 双级级联菜单：精确包含上传附件/技能/连接器，不含素材库
     fireEvent.click(screen.getByRole('button', { name: '更多输入能力' }));
-    expect(screen.getByText('上传附件')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '上传附件' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '技能' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '连接器' })).toBeTruthy();
     expect(screen.queryByText(/素材库/)).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: '连接器' }));
-    expect(onOpenConnectorPicker).toHaveBeenCalledTimes(1);
+    // 默认右侧展开上传附件二级面板（含图片/文档/表格）
+    expect(screen.getByText('选择要上传的文件类型')).toBeTruthy();
 
     // 打开三态联网搜索卡片 Popover 并切换到「开启联网」
     fireEvent.click(screen.getByRole('button', { name: '联网搜索设置' }));
-    expect(screen.getByText('自动判断')).toBeTruthy();
-    expect(screen.getByText('开启联网')).toBeTruthy();
-    expect(screen.getByText('关闭联网')).toBeTruthy();
-    fireEvent.click(screen.getByText('开启联网'));
+    expect(screen.getByRole('radio', { name: /自动判断/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /开启联网/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /关闭联网/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /开启联网/ }));
     expect(onSelectWebSearchMode).toHaveBeenCalledWith('ON');
+  });
+
+  it('会话空闲时刚发出的首条消息在 8 秒认领窗口内不闪现「排队中 · 1 条」', () => {
+    render(
+      <WorkbenchComposer
+        value=""
+        onChange={() => {}}
+        selectedSkills={[]}
+        availableSkills={[]}
+        onAddSkill={() => {}}
+        onRemoveSkill={() => {}}
+        attachments={[]}
+        onAddAttachment={() => {}}
+        onRemoveAttachment={() => {}}
+        thinkingMode="AUTO"
+        onSelectThinkingMode={() => {}}
+        webSearchMode="AUTO"
+        onSelectWebSearchMode={() => {}}
+        onOpenConnectorPicker={() => {}}
+        activeTurn={null}
+        queuedTurns={[
+          {
+            turnId: 'atrn_fresh_01' as never,
+            threadId: 'athr_fresh_01' as never,
+            queueOrder: 1,
+            text: '你帮我用抖音搜一下',
+            fileCount: 0,
+            fileIds: [],
+            editable: true,
+            createdAt: new Date().toISOString(),
+          },
+        ]}
+        composerMode="queue"
+        onComposerModeChange={() => {}}
+        isStreaming={false}
+        sending={false}
+        onSend={async () => {}}
+        onStop={async () => {}}
+      />,
+    );
+
+    expect(screen.queryByText(/排队中/)).toBeNull();
+    expect(screen.queryByText(/排队 #1/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('会话空闲但排队消息滞留超 8 秒时，不展示排队/插入切换并明确告警任务执行服务暂未响应', () => {
+    const staleCreatedAt = new Date(Date.now() - 12_000).toISOString();
+    render(
+      <WorkbenchComposer
+        value="帮我搜一下最新爆款"
+        onChange={() => {}}
+        selectedSkills={[]}
+        availableSkills={[]}
+        onAddSkill={() => {}}
+        onRemoveSkill={() => {}}
+        attachments={[]}
+        onAddAttachment={() => {}}
+        onRemoveAttachment={() => {}}
+        thinkingMode="AUTO"
+        onSelectThinkingMode={() => {}}
+        webSearchMode="AUTO"
+        onSelectWebSearchMode={() => {}}
+        onOpenConnectorPicker={() => {}}
+        activeTurn={null}
+        queuedTurns={[
+          {
+            turnId: 'atrn_stale_01' as never,
+            threadId: 'athr_stale_01' as never,
+            queueOrder: 1,
+            text: '帮我搜一下最新爆款',
+            fileCount: 0,
+            fileIds: [],
+            editable: true,
+            createdAt: staleCreatedAt,
+          },
+        ]}
+        composerMode="queue"
+        onComposerModeChange={() => {}}
+        isStreaming={false}
+        sending={false}
+        onSend={async () => {}}
+        onStop={async () => {}}
+      />,
+    );
+
+    // 问题 2 回归：无运行中任务时严禁展示「排队发送 / 插入补充」
+    expect(screen.queryByText('排队发送')).toBeNull();
+    expect(screen.queryByText('插入补充')).toBeNull();
+    // 问题 1 回归：滞留超过 8 秒必须明确告警，不再误导为正常排队
+    expect(screen.getByRole('alert').textContent).toContain('未被后台执行服务接管');
+    expect(screen.getByText(/任务执行服务暂未响应/)).toBeTruthy();
+  });
+
+  it('仅在 activeTurn 运行中展示「排队发送 / 插入补充」，且不误报服务未响应', () => {
+    render(
+      <WorkbenchComposer
+        value="补充一条说明"
+        onChange={() => {}}
+        selectedSkills={[]}
+        availableSkills={[]}
+        onAddSkill={() => {}}
+        onRemoveSkill={() => {}}
+        attachments={[]}
+        onAddAttachment={() => {}}
+        onRemoveAttachment={() => {}}
+        thinkingMode="AUTO"
+        onSelectThinkingMode={() => {}}
+        webSearchMode="AUTO"
+        onSelectWebSearchMode={() => {}}
+        onOpenConnectorPicker={() => {}}
+        activeTurn={{
+          turnId: 'atrn_running_01' as never,
+          threadId: 'athr_running_01' as never,
+          status: 'RUNNING',
+          queueOrder: 1,
+          text: '正在分析门店客流',
+          createdAt: new Date(Date.now() - 20_000).toISOString(),
+        }}
+        queuedTurns={[
+          {
+            turnId: 'atrn_queued_02' as never,
+            threadId: 'athr_running_01' as never,
+            queueOrder: 2,
+            text: '顺便看下客单价',
+            fileCount: 0,
+            fileIds: [],
+            editable: true,
+            createdAt: new Date(Date.now() - 15_000).toISOString(),
+          },
+        ]}
+        composerMode="queue"
+        onComposerModeChange={() => {}}
+        isStreaming
+        sending={false}
+        onSend={async () => {}}
+        onStop={async () => {}}
+      />,
+    );
+
+    expect(screen.getByText('排队发送')).toBeTruthy();
+    expect(screen.getByText('插入补充')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

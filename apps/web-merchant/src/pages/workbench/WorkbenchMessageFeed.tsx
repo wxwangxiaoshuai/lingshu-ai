@@ -15,6 +15,7 @@ import {
   Text,
   WorkbenchAssistantTurn,
   WorkbenchMessageStream,
+  WorkbenchTracePill,
   WorkbenchUserBubble,
   type InlineCitationEntry,
   type InlineCitationIndex,
@@ -62,6 +63,13 @@ export interface WorkbenchMessageFeedProps {
   readonly onOffscreenTaskChange?: (task: OffscreenTaskSummary | null) => void;
   /** FR-17：暴露滚动容器引用供居中审阅 Modal 打开前记录并关闭后恢复 scrollTop */
   readonly scrollContainerRef?: React.MutableRefObject<HTMLDivElement | null>;
+}
+
+/** 清洗历史重试/跳过计划步骤消息中的内部技术标识（如 p_xxx、stepId=s2），新消息已从源头去除 */
+function formatReadableUserBubbleContent(raw: string): string {
+  return raw
+    .replace(/任务计划（p_[a-zA-Z0-9_-]+）中的/g, '')
+    .replace(/（stepId=[a-zA-Z0-9_-]+）/g, '');
 }
 
 /** 截断句内引用泡泡短标（≤ 10 字，保持阅读节奏） */
@@ -167,20 +175,12 @@ function useProcessDisclosureState(params: {
   const summary = summarizeProcessHeader(params);
 
   const headerSlot = visible ? (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <StatusBadge tone={summary.tone}>{summary.label}</StatusBadge>
-      {hasSteps ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((prev) => !prev)}
-        >
-          {expanded ? '收起处理过程' : '查看处理过程'}
-        </Button>
-      ) : null}
-    </div>
+    <WorkbenchTracePill
+      label={summary.label}
+      expandable={hasSteps}
+      expanded={expanded}
+      onToggle={hasSteps ? () => setExpanded((prev) => !prev) : undefined}
+    />
   ) : null;
 
   const detailPanel =
@@ -541,7 +541,7 @@ export function WorkbenchMessageFeed({
           return (
             <WorkbenchUserBubble
               key={item.key}
-              content={msg.content}
+              content={formatReadableUserBubbleContent(msg.content)}
               senderMark={senderMark}
               attachments={mappedAttachments}
               onPreviewAttachment={onPreviewAttachment}

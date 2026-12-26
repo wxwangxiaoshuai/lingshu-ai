@@ -325,7 +325,7 @@ export function WecomGroupBroadcastConfirmCard(
               placeholder="请输入合规的客户群群发正文…"
             />
           ) : (
-            <div className="rounded-control border border-hairline bg-canvas p-2.5">
+            <div className="rounded-md border border-hairline bg-canvas p-2.5">
               <Text as="p" size="label" tone="default" className="whitespace-pre-wrap break-words">
                 {savedText}
               </Text>
@@ -358,7 +358,7 @@ export function WecomGroupBroadcastConfirmCard(
                 ) : (
                   <div
                     key={asset.assetId}
-                    className="flex items-center gap-1.5 rounded-control border border-hairline bg-canvas px-2 py-1"
+                    className="flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-2 py-1"
                   >
                     <Text size="label" tone="muted" truncate className="max-w-[140px]">
                       {asset.title}
@@ -405,7 +405,7 @@ export function WecomGroupBroadcastConfirmCard(
             alt={previewAsset.title}
             width={640}
             height={480}
-            className="max-h-[60vh] w-full rounded-control object-contain"
+            className="max-h-[60vh] w-full rounded-md object-contain"
           />
         )}
       </Modal>

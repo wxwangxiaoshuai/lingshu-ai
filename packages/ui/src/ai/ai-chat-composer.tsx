@@ -324,7 +324,7 @@ export function AiChatComposer({
                 <div
                   role="group"
                   aria-label="发送方式选择"
-                  className="inline-flex items-center gap-1 text-label"
+                  className="mr-1 inline-flex items-center gap-1"
                 >
                   <button
                     type="button"
@@ -332,25 +332,25 @@ export function AiChatComposer({
                     aria-pressed={sendModeToggle.mode === 'queue'}
                     onClick={() => sendModeToggle.onChange('queue')}
                     className={cn(
-                      'rounded-sm px-1.5 py-0.5 transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
+                      'inline-flex h-7 items-center rounded-md px-2.5 text-label transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
                       sendModeToggle.mode === 'queue'
-                        ? 'font-semibold text-brand'
-                        : 'text-content-muted hover:text-content',
+                        ? 'bg-surface-selected font-semibold text-brand-action'
+                        : 'font-medium text-brand hover:bg-surface-selected hover:text-brand-action',
                     )}
                   >
                     排队发送
                   </button>
-                  <span aria-hidden="true" className="text-hairline">|</span>
+                  <span aria-hidden="true" className="h-3 w-px bg-control-outline" />
                   <button
                     type="button"
                     disabled={sendModeToggle.disabled}
                     aria-pressed={sendModeToggle.mode === 'steer'}
                     onClick={() => sendModeToggle.onChange('steer')}
                     className={cn(
-                      'rounded-sm px-1.5 py-0.5 transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
+                      'inline-flex h-7 items-center rounded-md px-2.5 text-label transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
                       sendModeToggle.mode === 'steer'
-                        ? 'font-semibold text-brand'
-                        : 'text-content-muted hover:text-content',
+                        ? 'bg-surface-selected font-semibold text-brand-action'
+                        : 'font-medium text-brand hover:bg-surface-selected hover:text-brand-action',
                     )}
                   >
                     {sendModeToggle.pausedHint ? '插入补充（继续后生效）' : '插入补充'}

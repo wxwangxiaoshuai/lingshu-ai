@@ -81,13 +81,13 @@ export function ContentInspectCard({
                   href={safeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-w-0 items-center gap-1 rounded-xs text-body font-semibold text-content-primary underline-offset-2 hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                  className="inline-flex min-w-0 items-center gap-1 rounded-xs text-body font-semibold text-content underline-offset-2 hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
                 >
                   <span className="truncate">{title}</span>
                   <ExternalLink className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
                 </a>
               ) : (
-                <div className="truncate text-body font-semibold text-content-primary">{title}</div>
+                <div className="truncate text-body font-semibold text-content">{title}</div>
               )}
               <div className="text-label text-content-muted">
                 {platformLabel} · {authorName}
@@ -102,34 +102,34 @@ export function ContentInspectCard({
 
         {status === 'UNAVAILABLE' ? (
           <InlineCallout tone="warn">
-            <span className="text-label text-content-secondary">
+            <span className="text-label text-content-muted">
               {unavailableReason ?? '该作品已删除、设为私密或暂无法读取完整详情'}
             </span>
           </InlineCallout>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border-default px-3 py-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-hairline px-3 py-2 sm:grid-cols-4">
               <div>
                 <div className="text-caption text-content-muted">播放</div>
-                <div className="font-mono text-body font-semibold text-content-primary tabular-nums">
+                <div className="font-mono text-body font-semibold text-content tabular-nums">
                   {fmtNum(metrics.plays)}
                 </div>
               </div>
               <div>
                 <div className="text-caption text-content-muted">点赞</div>
-                <div className="font-mono text-body font-semibold text-content-primary tabular-nums">
+                <div className="font-mono text-body font-semibold text-content tabular-nums">
                   {fmtNum(metrics.likes)}
                 </div>
               </div>
               <div>
                 <div className="text-caption text-content-muted">收藏</div>
-                <div className="font-mono text-body font-semibold text-content-primary tabular-nums">
+                <div className="font-mono text-body font-semibold text-content tabular-nums">
                   {fmtNum(metrics.collects)}
                 </div>
               </div>
               <div>
                 <div className="text-caption text-content-muted">评论</div>
-                <div className="font-mono text-body font-semibold text-content-primary tabular-nums">
+                <div className="font-mono text-body font-semibold text-content tabular-nums">
                   {fmtNum(metrics.comments)}
                 </div>
               </div>
@@ -137,21 +137,21 @@ export function ContentInspectCard({
 
             {hookSummary ? (
               <div className="space-y-1">
-                <div className="text-label font-medium text-content-primary">开头钩子</div>
-                <p className="text-body text-content-secondary">{hookSummary}</p>
+                <div className="text-label font-medium text-content">开头钩子</div>
+                <p className="text-body text-content-muted">{hookSummary}</p>
               </div>
             ) : null}
 
             {structureSummary ? (
               <div className="space-y-1">
-                <div className="text-label font-medium text-content-primary">内容结构拆解</div>
-                <p className="text-body text-content-secondary">{structureSummary}</p>
+                <div className="text-label font-medium text-content">内容结构拆解</div>
+                <p className="text-body text-content-muted">{structureSummary}</p>
               </div>
             ) : null}
 
             {commentPainPoints.length > 0 ? (
               <div className="space-y-1.5">
-                <div className="text-label font-medium text-content-primary">评论区高频痛点</div>
+                <div className="text-label font-medium text-content">评论区高频痛点</div>
                 <div className="flex flex-wrap gap-1.5">
                   {commentPainPoints.map((pt) => (
                     <StatusBadge key={pt} tone="blue">
@@ -192,7 +192,7 @@ export function ContentInspectCard({
                   />
                 </div>
                 {bodyExpanded ? (
-                  <div className="max-h-48 overflow-y-auto rounded-lg border border-border-default p-2.5 text-label text-content-secondary whitespace-pre-wrap">
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-hairline p-2.5 text-label text-content-muted whitespace-pre-wrap">
                     {bodyText}
                   </div>
                 ) : null}

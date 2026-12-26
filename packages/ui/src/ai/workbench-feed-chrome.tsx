@@ -1,4 +1,4 @@
-import { Copy, RotateCcw } from 'lucide-react';
+import { ChevronRight, Copy, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
@@ -147,6 +147,50 @@ export function WorkbenchUserBubble({
         ) : null}
       </div>
     </div>
+  );
+}
+
+export interface WorkbenchTracePillProps {
+  readonly label: string;
+  readonly expandable?: boolean;
+  readonly expanded?: boolean;
+  readonly onToggle?: () => void;
+}
+
+/** 轻量单行思考摘要胶囊（复刻 workbench-liquid.html .trace-pill，零思考字数） */
+export function WorkbenchTracePill({
+  label,
+  expandable = false,
+  expanded = false,
+  onToggle,
+}: WorkbenchTracePillProps) {
+  if (!expandable || !onToggle) {
+    return (
+      <span className="inline-flex items-center gap-1 text-label font-normal text-content-muted">
+        <span aria-hidden="true" className="text-content-subtle">·</span>
+        <span>{label}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span aria-hidden="true" className="text-label text-content-subtle">·</span>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggle}
+        className="workbench-trace-pill focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <span>{label}</span>
+        <ChevronRight
+          className={cn(
+            'h-3 w-3 text-content-subtle transition-transform duration-fast',
+            expanded && 'rotate-90',
+          )}
+          aria-hidden="true"
+        />
+      </button>
+    </span>
   );
 }
 

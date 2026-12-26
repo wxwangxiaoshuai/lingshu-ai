@@ -87,7 +87,7 @@ export function GeoDiagnosisCard({
               {lostKeywords.map((item) => (
                 <li
                   key={item.probeResultId}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-1.5"
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-1.5"
                 >
                   <div className="min-w-0 flex-1 flex flex-col">
                     <Text size="body" className="break-words">{item.keyword}</Text>

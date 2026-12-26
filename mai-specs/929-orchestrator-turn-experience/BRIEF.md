@@ -39,6 +39,8 @@
 
 2026-12-26 FR-16～20（T12～T17）完成技术方案与代码设计、独立架构评审修订闭环（3 P0 + 5 P1 全部闭环）、全栈编码落地与独立代码评审/双 UI 审计（6 P1 + 4 P2 全部闭环）：落地液态语义 Token 与 44 卡全量 `LiquidSurfaceFrame` 收口、会话级 `turn.timeline` 跨轮同画布归并与审批双锁防重入、`IntersectionObserver` 离屏任务入口与回位及邀请跨轮收起、`PlanBoardCard` 聚焦下一步/合并计数/按项展开失败/权限门禁/完成可展开、复用 184px 壳层 + 纯白一体输入胶囊 + 3 项 `+` 菜单 + 连接器搜索屏蔽 + 三态联网 Popover，以及后端 `kb_search`/`open-web` 同轮全局稳定编号 + 提示词 `[kb:N]`/`[web:N]` + 前端流式句内引用泡泡防闪现与合规保偏移；全量构建、单测（ui 24/24、web-merchant 47/47、agent-runtime 2/2、agent-worker 4/4）、真机 PG+Redis 集成测试（2/2，零残留）及 `pnpm check:constraints`（30/30 + 双 UI 门禁）全绿通过，结项（Phase: done）。
 
+2026-12-26 补充走查与体验收口（终态结项）：对照 `design/workbench-liquid.html` 完成像素级复刻（三态联网搜索卡片 Popover 仅 `AUTO`/`ON` 蓝底高亮、`+` 级联 3 项菜单、连接器堆叠头像与搜索浮层、纯白一体化输入胶囊与排队条、`WorkbenchTracePill` 与执行控制胶囊），逐张审计并修复全量 44 张 A2UI 业务卡的终态收敛与幽灵样式类；修复历史重试消息暴露 `planId`/`stepId` 技术细节、空闲会话发消息瞬间闪现「排队中 · 1 条」并与上方用户气泡重复、非运行态误展示「排队发送 | 插入补充」、空闲排队超 8 秒无服务异常告警，以及对话粘贴截图自动静默入素材库问题（按方案 A 改为预览弹窗显式「存入素材库」）；放行 `async_hands` 包内只读同步辅助工具注册校验；复跑工作台单测 50/50、`open-desktop.pack.test.ts` 8/8 与 `pnpm check:constraints`（30/30 + 双 UI 门禁）全绿通过。
+
 ## 上下文索引
 
 - [产品规格 PRD（有效需求来源）](spec/PRD.md)

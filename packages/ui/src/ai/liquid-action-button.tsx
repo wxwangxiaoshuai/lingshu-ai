@@ -161,6 +161,11 @@ export function useLiquidActionDispatch() {
   return ctx;
 }
 
+/** 可选读取当前画布动作分发器（供只读预览无 Provider 场景安全降级） */
+export function useOptionalLiquidActionDispatch() {
+  return useContext(LiquidActionContext);
+}
+
 export type LiquidSurfaceState = 'skeleton' | 'streaming' | 'interactive' | 'converged';
 
 export interface LiquidSurfaceFrameProps {

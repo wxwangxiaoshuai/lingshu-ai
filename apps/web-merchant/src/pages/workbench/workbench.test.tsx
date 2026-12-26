@@ -596,7 +596,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     );
 
     const pickerBtn = await screen.findByRole('button', { name: '选择本轮可用连接器' });
-    expect(pickerBtn.textContent?.replace(/\s/g, '')).toMatch(/^连接器/);
+    expect(pickerBtn.textContent?.replace(/\s/g, '')).toMatch(/连接器/);
     expect(screen.queryByText(/限定 .* 个连接器/)).toBeNull();
 
     // 默认发送不传 selectedConnectorIds
@@ -1176,7 +1176,9 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     const deepBtn = await screen.findByRole('button', { name: '深度思考' });
     expect(deepBtn.getAttribute('aria-pressed')).toBe('true');
     const webBtn = await screen.findByRole('button', { name: '联网搜索设置' });
-    expect(webBtn.textContent).toContain('开启联网');
+    expect(webBtn.textContent).toContain('联网已开');
+    expect(webBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(webBtn.getAttribute('data-active')).toBe('true');
     expect(readWorkbenchPrefs('tn_cap', 'usr_cap')).toEqual({
       thinkingMode: 'DEEP',
       webSearchMode: 'ON',

@@ -57,9 +57,16 @@ export function GeoPublishApprovalCard({
     effectiveState !== 'NEED_HUMAN' &&
     effectiveState !== 'FAILED'
   ) {
+    const isSuccess =
+      effectiveState === 'APPROVED' ||
+      effectiveState === 'APPROVED_WITH_EDITS' ||
+      effectiveState === 'PUBLISHED' ||
+      effectiveState === 'DRAFT_SAVED' ||
+      effectiveState === 'BACKLINK_SAVED';
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={isSuccess ? 'success' : 'neutral'}
         convergedSummary={
           <span>
             {channelLabel} ·「{draftTitle}」· {RESOLVED_LABELS[effectiveState] ?? '已处理'}
@@ -282,7 +289,7 @@ export function GeoPublishApprovalCard({
         ) : null}
 
         {effectiveState === 'NEED_HUMAN' ? (
-          <div className="flex flex-col gap-2 border-t border-border pt-2">
+          <div className="flex flex-col gap-2 border-t border-hairline pt-2">
             <Text size="label" tone="warning">
               微信官方要求管理员扫码验证，请使用绑定微信扫描下方短效二维码完成群发：
             </Text>
@@ -292,7 +299,7 @@ export function GeoPublishApprovalCard({
                 alt="微信管理员验证二维码"
                 width={180}
                 height={180}
-                className="h-[180px] w-[180px] border border-border"
+                className="h-[180px] w-[180px] border border-hairline"
               />
             ) : (
               <Text size="label" tone="muted">

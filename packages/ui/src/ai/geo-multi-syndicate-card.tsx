@@ -69,9 +69,12 @@ export function GeoMultiSyndicateCard({
 
   const effectiveResolved = resolvedState ?? localResolved;
   if (effectiveResolved) {
+    const isApproved =
+      effectiveResolved.status === 'APPROVED' || effectiveResolved.status === 'APPROVED_WITH_EDITS';
     return (
       <LiquidSurfaceFrame
         state="converged"
+        convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
             一稿多态多渠道分发（{variants.length} 渠道）·{' '}
@@ -215,7 +218,7 @@ export function GeoMultiSyndicateCard({
           </InlineCallout>
         ) : null}
 
-        <div className="flex flex-col divide-y divide-border-subtle rounded-lg border border-border-subtle">
+        <div className="flex flex-col divide-y divide-hairline rounded-lg border border-hairline">
           {variants.map((v) => {
             const checked = selectedIds.includes(v.contentId);
             const blocked = v.complianceState !== 'PASS';

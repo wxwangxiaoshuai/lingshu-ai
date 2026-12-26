@@ -60,7 +60,7 @@ export function WebSourcesCard({
         >
           <Globe className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
           <span>
-            联网来源 · <span className="mono tabular-nums">{count}</span> 篇
+            联网来源 · <span className="font-mono tabular-nums">{count}</span> 篇
           </span>
           {expanded ? (
             <ChevronUp className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
@@ -82,7 +82,7 @@ export function WebSourcesCard({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="mono text-label text-content-subtle tabular-nums">
+                      <span className="font-mono text-label text-content-subtle tabular-nums">
                         [{idx + 1}]
                       </span>
                       {safe ? (
@@ -104,7 +104,7 @@ export function WebSourcesCard({
                       {item.publishedAt ? (
                         <>
                           {item.siteName ? <span aria-hidden="true">·</span> : null}
-                          <span className="mono tabular-nums">{item.publishedAt}</span>
+                          <span className="font-mono tabular-nums">{item.publishedAt}</span>
                         </>
                       ) : null}
                     </div>

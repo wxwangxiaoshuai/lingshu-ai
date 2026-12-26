@@ -350,7 +350,7 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
 
       {!isApiKey && canActInPlace && props.requestedScopes.length > 0 ? (
         <div className="space-y-1.5 rounded-md bg-surface-subtle px-3 py-2.5">
-          <div className="text-micro font-medium text-content-muted">本次将申请以下访问权限：</div>
+          <div className="text-label font-medium text-content-muted">本次将申请以下访问权限：</div>
           <ul className="list-disc space-y-1 pl-4 text-label text-content">
             {visibleScopes.map((scope) => (
               <li key={scope}>{describeOAuthScope(scope)}</li>

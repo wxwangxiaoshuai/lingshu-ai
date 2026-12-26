@@ -89,19 +89,20 @@ export function DesktopExecutionCard({
             ? 'AI 搜店真机实测'
             : '网页探测';
 
-  // 925 D-03：完成态原地单行折叠，防与紧随其后的公域情报/深挖/GEO 实测卡双大卡刷屏
+  // 925 D-03：完成态原地单行折叠，统一包裹在 LiquidSurfaceFrame 液态收敛壳层
   if (collapsedWhenCompleted && lifecycle === 'COMPLETED') {
     return (
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-surface-card px-3 py-2 text-label"
-        data-testid="desktop-execution-collapsed"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-hue-green-fg" aria-hidden="true" />
-          <span className="truncate font-medium text-content-primary">{taskTitle}</span>
-          <span className="truncate text-content-muted">· {slotLabel}</span>
-        </div>
-        <StatusBadge tone="green">已完成</StatusBadge>
+      <div data-testid="desktop-execution-collapsed">
+        <LiquidSurfaceFrame
+          state="converged"
+          convergedTone="success"
+          convergedSummary={
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-content">{taskTitle}</span>
+              <span className="text-content-muted">· {slotLabel}</span>
+            </span>
+          }
+        />
       </div>
     );
   }
@@ -186,17 +187,37 @@ export function DesktopExecutionCard({
     </div>
   );
 
+  const isSuccessFinal =
+    lifecycle === 'COMPLETED' ||
+    resolvedState?.status === 'APPROVED' ||
+    resolvedState?.status === 'APPROVED_WITH_EDITS';
+  const finalSummaryText = errorMessage
+    ? `${taskTitle} · ${badge.label}：${errorMessage}`
+    : `${taskTitle} · ${actionLabel} · ${badge.label}`;
+
   return (
     <LiquidSurfaceFrame
       state={isFinal ? 'converged' : 'interactive'}
-      footerActions={!isFinal || evidenceFileId ? footerActions : undefined}
+      convergedTone={isSuccessFinal ? 'success' : 'neutral'}
+      convergedSummary={finalSummaryText}
+      convergedAction={
+        isFinal && evidenceFileId ? (
+          <LiquidActionButton
+            label="查看全页存证"
+            variant="ghost"
+            size="sm"
+            action={{ kind: 'INSPECT_NAV', target: { modalKind: 'image', refId: evidenceFileId } }}
+          />
+        ) : undefined
+      }
+      footerActions={!isFinal ? footerActions : undefined}
     >
       <div className="flex flex-col gap-2">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <Monitor className="h-4 w-4 shrink-0 text-content-secondary" aria-hidden="true" />
+            <Monitor className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
             <div className="min-w-0">
-              <div className="truncate text-body font-medium text-content-primary">{taskTitle}</div>
+              <div className="truncate text-body font-medium text-content">{taskTitle}</div>
               <div className="truncate text-label text-content-muted">
                 {actionLabel} · {deviceName} · {slotLabel}
                 {storeName ? ` · ${storeName}` : ''}
@@ -213,8 +234,8 @@ export function DesktopExecutionCard({
           </div>
         ) : null}
 
-        {stepLabel ? <div className="text-label text-content-secondary">{stepLabel}</div> : null}
-        {summary ? <div className="text-body text-content-secondary">{summary}</div> : null}
+        {stepLabel ? <div className="text-label text-content-muted">{stepLabel}</div> : null}
+        {summary ? <div className="text-body text-content-muted">{summary}</div> : null}
         {errorMessage ? <div className="text-label text-hue-red-fg">{errorMessage}</div> : null}
         {!canDecide && lifecycle === 'AWAITING_CONFIRM' && cannotDecideReason ? (
           <div className="text-label text-content-muted">{cannotDecideReason}</div>
@@ -228,10 +249,10 @@ export function DesktopExecutionCard({
             height={360}
             loading="lazy"
             onError={() => setImgFailed(true)}
-            className="max-h-48 w-full rounded-lg border border-border-default object-cover object-top"
+            className="max-h-48 w-full rounded-lg border border-hairline object-cover object-top"
           />
         ) : imgFailed ? (
-          <div className="rounded-lg border border-border-default px-3 py-2 text-label text-content-muted">
+          <div className="rounded-lg border border-hairline px-3 py-2 text-label text-content-muted">
             存证截图预览链接已失效，可点击下方「查看全页存证」重新获取
           </div>
         ) : null}

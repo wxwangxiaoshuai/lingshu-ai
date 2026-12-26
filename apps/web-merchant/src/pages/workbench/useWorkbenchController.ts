@@ -1,5 +1,4 @@
 import {useAssetConsent} from './useAssetConsent';
-import {archiveAttachments} from './archive-attachments';
 import { merchantFetch } from '../../api-client';
 import {
   AGENT_KERNEL_INVARIANTS,
@@ -958,8 +957,10 @@ export function useWorkbenchController(opts: {
           subscribeSession(created.id, 0);
         }
 
-        // 仅当无活跃 Turn 时乐观追加用户气泡；存在活跃 Turn 时由排队条承接（避免排队消息提前落入对话流）
-        const hasInFlightTurn = Boolean(activeSession?.activeTurn);
+        // 仅当无活跃 Turn 且无待处理排队消息时乐观追加用户气泡；否则由排队条承接（避免排队消息与上方气泡重复）
+        const hasInFlightTurn = Boolean(
+          activeSession?.activeTurn || (activeSession?.queuedTurns?.length ?? 0) > 0,
+        );
         if (!hasInFlightTurn && !override?.suppressOptimisticBubble) {
           optimisticSeq = Date.now();
           const optimisticMsg: ProjectedSessionMessage = {
@@ -999,7 +1000,6 @@ export function useWorkbenchController(opts: {
           setDraft(keptPrefsDraft);
         }
 
-        const archiveSignal=archiveScope.current.signal;
         const receipt = await merchantAgentApi.sendMessage(targetSessionId, {
           content,
           ...(fileIds.length > 0 ? { fileIds } : {}),
@@ -1013,13 +1013,8 @@ export function useWorkbenchController(opts: {
         });
 
         if (!stillHere()) return true;
-        if(!archiveSignal.aborted&&pendingAttachments.length&&fileIds.length){
-          void archiveAttachments(pendingAttachments,fileIds,currentStoreId,archiveSignal).then(({saved,total})=>{
-            if(archiveSignal.aborted||!total)return;
-            if(saved===total)toast.success('已存入素材库，未扣积分');
-            else toast.info('已存入 '+saved+' / '+total+' 份素材，请检查剩余容量及文件限制');
-          });
-        }
+        // 方案 A：对话流发送的截图/本地附件仅作本轮上下文，不自动静默写入企业素材库；
+        // 用户可在附件预览弹窗中按需显式点击「存入素材库」。
         if (receipt.coalesced) {
           toast.info(`消息已合并到当前待处理任务（共 ${receipt.segmentCount} 条片段）`);
         }

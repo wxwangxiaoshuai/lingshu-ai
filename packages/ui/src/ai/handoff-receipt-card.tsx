@@ -72,7 +72,7 @@ export function HandoffReceiptCard({
           </div>
         </div>
 
-        <p className="text-label text-content-secondary">{goalSummary}</p>
+        <p className="text-label text-content-muted">{goalSummary}</p>
 
         {degradedToManual || status === 'REJECTED' ? (
           <InlineCallout tone="warn">

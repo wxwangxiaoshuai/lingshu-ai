@@ -131,25 +131,23 @@ export function WorkbenchTurnControlBar({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {onInspectOffscreenTask ? (
-            <Button
+            <button
               type="button"
-              variant={isApproval ? 'primary' : 'secondary'}
-              size="sm"
               onClick={() => onInspectOffscreenTask(offscreenTask)}
+              className="workbench-exec-pill focus-visible:outline-2 focus-visible:outline-focus"
             >
-              {isApproval ? '立即审阅' : '查看完整计划'}
-            </Button>
+              <span>{isApproval ? '立即审阅' : '查看完整计划'}</span>
+            </button>
           ) : null}
           {onLocateOffscreenTask ? (
-            <Button
+            <button
               type="button"
-              variant="ghost"
-              size="sm"
               onClick={() => onLocateOffscreenTask(offscreenTask)}
+              className="workbench-exec-pill focus-visible:outline-2 focus-visible:outline-focus"
             >
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <ArrowUpRight className="h-3 w-3 text-content-muted" aria-hidden="true" />
               <span>定位</span>
-            </Button>
+            </button>
           ) : null}
         </div>
       </div>
@@ -172,10 +170,10 @@ export function WorkbenchTurnControlBar({
 
   if (connectionStatus === 'disconnected') {
     statusLabel = '连接已中断，可点击只读核对最新进度';
-    toneClass = 'border-danger/30 bg-danger-soft/40 text-content';
+    toneClass = 'border-danger/30 bg-danger-subtle/40 text-content';
   } else if (connectionStatus === 'reconnecting') {
     statusLabel = '正在同步最新进展…';
-    toneClass = 'border-warning/30 bg-warning-soft/40 text-content';
+    toneClass = 'border-warning/30 bg-warning-subtle/40 text-content';
   } else if (activeTurn) {
     switch (activeTurn.status) {
       case 'RUNNING':
@@ -198,7 +196,7 @@ export function WorkbenchTurnControlBar({
               : '等待您确认操作后继续';
           showJumpToApproval = Boolean(onJumpToPendingApproval);
           cancelLabel = '取消本轮';
-          toneClass = 'border-warning/30 bg-warning-soft/35 text-content';
+          toneClass = 'border-warning/30 bg-warning-subtle/35 text-content';
         }
         break;
       case 'PAUSED':
@@ -213,7 +211,7 @@ export function WorkbenchTurnControlBar({
         statusLabel = '正在停止本轮任务…';
         showCancel = true;
         cancelDisabled = true;
-        toneClass = 'border-warning/30 bg-warning-soft/40 text-content';
+        toneClass = 'border-warning/30 bg-warning-subtle/40 text-content';
         break;
       default:
         break;
@@ -253,7 +251,7 @@ export function WorkbenchTurnControlBar({
         activeTurn.pendingSteersCount > 0 &&
         activeTurn.status !== 'PAUSED' &&
         !showConnectionBanner ? (
-          <span className="rounded-sm bg-brand-soft px-1.5 py-0.5 font-mono text-label text-brand tabular-nums">
+          <span className="rounded-sm bg-brand-subtle px-1.5 py-0.5 font-mono text-label text-brand tabular-nums">
             已补充 {activeTurn.pendingSteersCount} 条
           </span>
         ) : null}
@@ -261,63 +259,60 @@ export function WorkbenchTurnControlBar({
 
       <div className="flex shrink-0 items-center gap-1.5">
         {connectionStatus === 'disconnected' && onReconnect ? (
-          <Button type="button" variant="secondary" size="sm" onClick={onReconnect}>
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={onReconnect}
+            className="workbench-exec-pill focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <RefreshCw className="h-3 w-3 text-content-muted" aria-hidden="true" />
             <span>查看进度</span>
-          </Button>
+          </button>
         ) : null}
 
         {!showConnectionBanner && !readonlyMode ? (
           <>
             {showJumpToApproval && onJumpToPendingApproval ? (
-              <Button
+              <button
                 type="button"
-                variant="secondary"
-                size="sm"
                 onClick={onJumpToPendingApproval}
+                className="workbench-exec-pill focus-visible:outline-2 focus-visible:outline-focus"
               >
-                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowUpRight className="h-3 w-3 text-content-muted" aria-hidden="true" />
                 <span>查看待确认</span>
-              </Button>
+              </button>
             ) : null}
             {showPause && onPause ? (
-              <Button
+              <button
                 type="button"
-                variant="secondary"
-                size="sm"
-                loading={busyAction === 'pause'}
                 disabled={busyAction !== null}
                 onClick={onPause}
+                className="workbench-exec-pill focus-visible:outline-2 focus-visible:outline-focus"
               >
-                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                <Pause className="h-3 w-3 text-content-muted" aria-hidden="true" />
                 <span>暂停</span>
-              </Button>
+              </button>
             ) : null}
             {showResume && onResume ? (
-              <Button
+              <button
                 type="button"
-                variant="primary"
-                size="sm"
-                loading={busyAction === 'resume'}
                 disabled={busyAction !== null}
                 onClick={onResume}
+                className="workbench-exec-pill focus-visible:outline-2 focus-visible:outline-focus"
               >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <Play className="h-3 w-3 text-brand" aria-hidden="true" />
                 <span>继续执行</span>
-              </Button>
+              </button>
             ) : null}
             {showCancel && onCancel ? (
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                loading={busyAction === 'cancel'}
                 disabled={cancelDisabled || busyAction !== null}
                 onClick={onCancel}
+                className="workbench-exec-pill hover:border-danger/30 hover:text-danger focus-visible:outline-2 focus-visible:outline-focus"
               >
-                <Square className="h-3 w-3" aria-hidden="true" />
+                <span className="inline-block h-2 w-2 rounded-xs bg-danger" aria-hidden="true" />
                 <span>{cancelLabel}</span>
-              </Button>
+              </button>
             ) : null}
           </>
         ) : null}

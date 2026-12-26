@@ -49,7 +49,7 @@ import {
   SubagentResultModal,
   findTaskSummary,
 } from './workbench/CollabInspectModals';
-import { ConnectorQuickPicker } from './workbench/ConnectorQuickPicker';
+import { ConnectorQuickPicker, useWorkbenchConnectorPanelProps } from './workbench/ConnectorQuickPicker';
 import { MediaPreviewModal, type MediaPreviewTarget } from './workbench/MediaPreviewModal';
 import { ProactiveBroadcastView } from './workbench/ProactiveBroadcastView';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
@@ -407,8 +407,14 @@ export function WorkbenchPage() {
           setPrefInitialTab(targetTab);
           setPrefOpen(true);
         } else if (req.modalKind === 'image') {
+          const parsedFileId = FileIdSchema.safeParse(req.refId);
           void previewUploadedFile(req.refId)
-            .then((url) => setPreviewImageUrl(url))
+            .then((url) =>
+              setPreviewAttachment({
+                ...(parsedFileId.success ? { fileId: parsedFileId.data } : {}),
+                url,
+              }),
+            )
             .catch(() => toast.error('无法加载附件预览'));
         } else if (req.modalKind === 'subagent_result') {
           setInspectSubagentId(req.refId);
@@ -525,6 +531,16 @@ export function WorkbenchPage() {
     [previewScope, canApprove, disabledReason, navigate, resolveMediaUrl, ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces, ctrl.startNewSession, ctrl.updateDraft, ctrl.sendMessage, ctrl.directApiHandlers, ctrl.handleHitlDecide],
   );
 
+  const connectorPanelProps = useWorkbenchConnectorPanelProps({
+    connectors: ctrl.availableConnectors,
+    canManageTeam: Boolean(user && hasPermission(user.role, 'connector.manage')),
+    mode: ctrl.draft.connectorMode,
+    selectedIds: ctrl.draft.selectedConnectorIds,
+    onChangeSelection: (connectorMode, selectedConnectorIds) =>
+      ctrl.updateDraft((prev) => ({ ...prev, connectorMode, selectedConnectorIds })),
+    onRefreshConnectors: () => void ctrl.refreshConnectors(),
+  });
+
   const asyncInboxItems = ctrl.activeSession?.asyncInboxItems ?? [];
   const composerElement = (
     <div className="space-y-2">
@@ -601,6 +617,7 @@ export function WorkbenchPage() {
       onInspectOffscreenTask={handleInspectOffscreenTask}
       onLocateOffscreenTask={(task) => handleLocateSurface(task.surfaceId)}
       onOpenConnectorPicker={() => setConnectorPickerOpen(true)}
+      connectorPanelProps={connectorPanelProps}
       connectionStatus={ctrl.connectionStatus}
       turnBusyAction={ctrl.turnBusyAction}
       queueBusyTurnId={ctrl.queueBusyTurnId}
@@ -799,7 +816,7 @@ export function WorkbenchPage() {
               adapter={a2uiAdapter}
               onPreviewAttachment={(fileId) =>
                 void previewUploadedFile(fileId)
-                  .then((url) => setPreviewImageUrl(url))
+                  .then((url) => setPreviewAttachment({ fileId, url }))
                   .catch(() => toast.error('无法加载附件预览'))
               }
               onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
@@ -1125,24 +1142,67 @@ export function WorkbenchPage() {
       </Modal>
 
       <Modal
-        open={Boolean(previewImageUrl)}
+        open={Boolean(previewAttachment)}
         onOpenChange={(open) => {
-          if (!open) setPreviewImageUrl(null);
+          if (!open) setPreviewAttachment(null);
         }}
         title="附件预览"
         size="lg"
+        footer={
+          previewAttachment ? (
+            <div className="flex items-center justify-end gap-2">
+              {previewAttachment.fileId ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={savingPreviewToAsset}
+                  disabled={savingPreviewToAsset || savedPreviewAssetIds.has(previewAttachment.fileId)}
+                  onClick={() => {
+                    const targetFileId = previewAttachment.fileId;
+                    if (!targetFileId || savingPreviewToAsset || savedPreviewAssetIds.has(targetFileId)) return;
+                    setSavingPreviewToAsset(true);
+                    void merchantFetch('/api/v1/merchant/assets/import', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        source: 'CHAT_UPLOAD',
+                        fileId: targetFileId,
+                        ...(currentStoreId ? { storeId: currentStoreId } : {}),
+                        idempotencyKey: `chat_asset_${targetFileId}`,
+                      }),
+                    })
+                      .then(() => {
+                        setSavedPreviewAssetIds((prev) => new Set(prev).add(targetFileId));
+                        toast.success('已存入素材库');
+                      })
+                      .catch((err) => {
+                        toast.error(err instanceof Error ? err.message : '存入素材库失败，请稍后重试');
+                      })
+                      .finally(() => {
+                        setSavingPreviewToAsset(false);
+                      });
+                  }}
+                >
+                  {savedPreviewAssetIds.has(previewAttachment.fileId) ? '已存入素材库' : '存入素材库'}
+                </Button>
+              ) : null}
+              <Button type="button" variant="primary" onClick={() => setPreviewAttachment(null)}>
+                关闭
+              </Button>
+            </div>
+          ) : undefined
+        }
       >
-        {previewImageUrl ? (
+        {previewAttachment ? (
           <div className="flex flex-col items-center gap-3">
             <img
-              src={previewImageUrl}
+              src={previewAttachment.url}
               alt="对话附件预览"
               width={800}
               height={600}
               className="max-h-[70vh] w-auto max-w-full object-contain"
             />
             <Text size="label" tone="muted">
-              如需下载原文件，可右键图片另存为。
+              对话附件默认仅保存在当前会话，如需长期复用可点击下方「存入素材库」；右键图片可另存为。
             </Text>
           </div>
         ) : null}

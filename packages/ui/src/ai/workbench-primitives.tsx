@@ -226,8 +226,10 @@ export function WorkbenchMessageStream({
 export {
   WorkbenchUserBubble,
   WorkbenchAssistantTurn,
+  WorkbenchTracePill,
   type WorkbenchUserBubbleProps,
   type WorkbenchAssistantTurnProps,
+  type WorkbenchTracePillProps,
 } from './workbench-feed-chrome.js';
 
 export interface IntentComposerShellProps {

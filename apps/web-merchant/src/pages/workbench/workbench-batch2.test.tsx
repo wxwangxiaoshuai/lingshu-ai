@@ -389,8 +389,8 @@ describe('929 Batch 2（FR-06 ~ FR-10）核心契约与行为验证', () => {
 
     // 同轮仅渲染 1 个管家身份
     expect(screen.getAllByText('AI 经营总管家')).toHaveLength(1);
-    // 展开处理过程仅展示步骤轨，不暴露原始推理
-    fireEvent.click(screen.getByRole('button', { name: '查看处理过程' }));
+    // 展开单行思考摘要胶囊仅展示步骤轨，不暴露原始推理
+    fireEvent.click(screen.getByRole('button', { name: /正在处理|检索企业知识库/ }));
     expect(screen.queryByText(/内部原始思考/)).toBeNull();
     expect(screen.getAllByText('检索企业知识库').length).toBeGreaterThanOrEqual(1);
     // 待审批锚点支持编程聚焦
