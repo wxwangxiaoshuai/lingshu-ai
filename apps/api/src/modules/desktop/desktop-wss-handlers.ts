@@ -31,6 +31,13 @@ import {
   type TenantId,
 } from '@lingshu/shared';
 import type { RedisHandle } from '@lingshu/redis';
+import {
+  buildWssGeoRealtimeProbeCardMessage,
+  buildWssPublicContentIntelCardMessage,
+} from './desktop-intel-cards.js';
+
+const INTEL_COLLAPSIBLE_ACTION_CODES = new Set(['content.search', 'content.inspect', 'geo.probe.batch']);
+const SLOT_RISK_COOLDOWN_TTL_SEC = 900;
 
 type DesktopRedisClient = RedisHandle['client'];
 
@@ -63,6 +70,10 @@ export interface ViralDesktopSettledEnqueuePayload {
   readonly desktopExecutionId: string;
   readonly publishItemId?: string;
   readonly actionCode?: string;
+  readonly storeId?: StoreId;
+  readonly platform?: string;
+  readonly monitorId?: string;
+  readonly windowType?: string;
   readonly outcome: 'PUBLISHED' | 'PRE_SUBMIT_ABORTED' | 'PLATFORM_REJECTED' | 'TIMEOUT_OR_DISCONNECTED';
   readonly publishedUrl?: string | null;
   readonly platformWorkId?: string | null;
@@ -267,6 +278,7 @@ export async function handleHandsResult(
     const rawIds = extractEvidenceFileIds(payload.evidenceRefs);
     let verifiedEvidenceRefs: Record<string, unknown> | null = payload.evidenceRefs ?? null;
     let firstVerifiedFileId: FileId | undefined;
+    let verifiedFileIdSet = new Set<string>();
     if (rawIds.length > 0) {
       const confirmedFiles = await fileRepository.findConfirmedByIds(tx, tenantId, rawIds);
       const expectedPrefix = `dexec:${exec.id}:`;
@@ -280,6 +292,7 @@ export async function handleHandsResult(
           )
           .map((f) => f.id),
       );
+      verifiedFileIdSet = validIds;
       const keptIds = rawIds.filter((id) => validIds.has(id));
       firstVerifiedFileId = keptIds[0];
       verifiedEvidenceRefs = {
@@ -317,6 +330,12 @@ export async function handleHandsResult(
       return null;
     }
 
+    const envelope = tryParseJsonObject(payload.output);
+    const parsedOut =
+      envelope?.data && typeof envelope.data === 'object'
+        ? (envelope.data as Record<string, unknown>)
+        : envelope;
+
     const terminalStatus = payload.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED';
     const updated = await desktopRepository.markExecutionTerminalResult(
       tx,
@@ -328,6 +347,7 @@ export async function handleHandsResult(
         resultJson: {
           ok: terminalStatus === 'COMPLETED',
           output: payload.output ?? '',
+          ...(parsedOut ? { data: parsedOut } : {}),
         },
         evidenceRefsJson: verifiedEvidenceRefs,
         errorCode: payload.errorCode ?? null,
@@ -342,29 +362,69 @@ export async function handleHandsResult(
       await desktopRepository.updateSlotHealth(tx, tenantId, deviceId, exec.slotId as DesktopSlotId, 'READY', now);
     }
 
+    const signalOutput =
+      terminalStatus === 'COMPLETED' && exec.actionCode === 'content.inspect'
+        ? `${payload.output ?? ''}\n\n[系统指令] 请基于上述真实采集结果提炼钩子、结构与评论痛点后，必须立即调用 desktop_present_inspect_card(executionId="${payload.executionId}", ...) 呈现单条爆款深挖卡，严禁在正文中手写长表。`
+        : (payload.output ?? '');
+
     const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
       signalKey: SignalKeys.exec(payload.executionId as AgentLedgerEntryId),
       idempotencyKey: `desktop_result:${exec.id}:${payload.status}`,
       targetStatus: terminalStatus,
       resultJson: {
         ok: terminalStatus === 'COMPLETED',
-        output: payload.output ?? '',
+        output: signalOutput,
         errorCode: payload.errorCode,
         evidenceRefs: verifiedEvidenceRefs ?? undefined,
       },
       now,
     });
 
-    const committed = await appendDesktopCardUpdate(tx, tenantId, exec.turnId, payload.executionId, terminalStatus, {
+    const shouldCollapse = INTEL_COLLAPSIBLE_ACTION_CODES.has(exec.actionCode);
+    let committed = await appendDesktopCardUpdate(tx, tenantId, exec.turnId, payload.executionId, terminalStatus, {
       lifecycle: terminalStatus,
       executionId: payload.executionId,
       summary: payload.output?.slice(0, 300),
       evidenceFileId: firstVerifiedFileId,
       errorMessage: terminalStatus === 'FAILED' ? payload.output : undefined,
+      ...(shouldCollapse ? { collapsedWhenCompleted: true } : {}),
     });
 
-    const envelope=tryParseJsonObject(payload.output);
-    const parsedOut=envelope?.data&&typeof envelope.data==='object'?envelope.data as Record<string,unknown>:envelope;
+    // 925 D-03：content.search 与 geo.probe.batch 终态在服务端确定性写入 a2ui/surface 业务卡
+    if (terminalStatus === 'COMPLETED' && parsedOut && exec.turnId) {
+      let businessCardMsg = null;
+      if (exec.actionCode === 'content.search') {
+        businessCardMsg = buildWssPublicContentIntelCardMessage(exec.argsJson ?? null, parsedOut);
+      } else if (exec.actionCode === 'geo.probe.batch') {
+        businessCardMsg = await buildWssGeoRealtimeProbeCardMessage(
+          tx,
+          tenantId,
+          exec.argsJson ?? null,
+          parsedOut,
+          verifiedFileIdSet,
+        );
+      }
+      if (businessCardMsg) {
+        const turn = await agentTurnRepository.findById(tx, tenantId, exec.turnId as AgentTurnId);
+        if (turn) {
+          const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+            sessionId: turn.sessionId as SessionId,
+            threadId: turn.threadId as never,
+            turnId: turn.id as AgentTurnId,
+            runId: null,
+            events: [{ eventType: 'a2ui/surface', payloadJson: { message: businessCardMsg } }],
+          });
+          if (seqs.length > 0) {
+            committed = { sessionId: turn.sessionId as SessionId, lastSeq: seqs[seqs.length - 1]! };
+          }
+        }
+      }
+    }
+
+    const riskCooldownSlotId =
+      exec.slotId && (parsedOut?.['riskCircuitOpen'] === true || payload.errorCode === 'RISK_CIRCUIT_OPEN')
+        ? exec.slotId
+        : null;
     const geoSettledPayload: GeoDesktopSettledEnqueuePayload | null = isGeoDesktopActionCode(exec.actionCode)
       ? {
           tenantId,
@@ -409,7 +469,7 @@ export async function handleHandsResult(
         }
       : null;
 
-    // R2-P1-3：931 追爆动作终态出口入队 viral.desktop-exec-settled
+    // R2-P1-3 & 925 D-05：931 追爆动作终态出口轻量入队 viral.desktop-exec-settled
     const viralSettledPayload: ViralDesktopSettledEnqueuePayload | null = isViralDesktopActionCode(exec.actionCode)
       ? {
           tenantId,
@@ -419,6 +479,21 @@ export async function handleHandsResult(
               ? (exec.argsJson['publishItemId'] as string)
               : undefined,
           actionCode: exec.actionCode,
+          storeId:
+            (exec.storeId as StoreId | null) ??
+            (typeof exec.argsJson?.['storeId'] === 'string' ? (exec.argsJson['storeId'] as StoreId) : undefined),
+          platform:
+            typeof exec.argsJson?.['platform'] === 'string'
+              ? (exec.argsJson['platform'] as string)
+              : undefined,
+          monitorId:
+            typeof exec.argsJson?.['monitorId'] === 'string'
+              ? (exec.argsJson['monitorId'] as string)
+              : undefined,
+          windowType:
+            typeof exec.argsJson?.['windowType'] === 'string'
+              ? (exec.argsJson['windowType'] as string)
+              : undefined,
           outcome:
             parsedOut?.['status'] === 'PRE_SUBMIT_ABORTED'
               ? 'PRE_SUBMIT_ABORTED'
@@ -441,10 +516,26 @@ export async function handleHandsResult(
       shouldPullNext: true,
       geoSettledPayload,
       viralSettledPayload,
+      riskCooldownSlotId,
+      platform: typeof exec.argsJson?.['platform'] === 'string' ? exec.argsJson['platform'] : undefined,
     };
   });
 
   if (!txResult) return;
+
+  if (txResult.riskCooldownSlotId) {
+    const untilIso = new Date(Date.now() + SLOT_RISK_COOLDOWN_TTL_SEC * 1000).toISOString();
+    await deps.redis
+      .set(
+        RedisKeys.desktopSlotCooldown(tenantId, txResult.riskCooldownSlotId),
+        JSON.stringify({ reason: 'RISK_CIRCUIT_OPEN', platform: txResult.platform, untilIso }),
+        'EX',
+        SLOT_RISK_COOLDOWN_TTL_SEC,
+      )
+      .catch((err) => {
+        deps.logger.warn({ err, tenantId, slotId: txResult.riskCooldownSlotId }, '写入桌面槽位风控冷却键失败');
+      });
+  }
 
   if (txResult.geoSettledPayload && deps.enqueueGeoDesktopSettled) {
     await deps.enqueueGeoDesktopSettled(txResult.geoSettledPayload).catch((err) => {

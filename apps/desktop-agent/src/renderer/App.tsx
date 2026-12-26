@@ -197,6 +197,9 @@ export function DesktopTrayApp() {
               </StatusBadge>
             </div>
             <Text size="label" tone="muted">{exec.humanHint ?? exec.stepLabel}</Text>
+            {exec.status !== 'NEED_HUMAN' ? (
+              <Text size="label" tone="muted">只读低频安全护航中</Text>
+            ) : null}
             {exec.status === 'NEED_HUMAN' ? (
               <div className="flex items-center gap-2 pt-1">
                 <Button

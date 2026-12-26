@@ -66,6 +66,59 @@ export const viralRepository = {
     return scope.selectFrom(viralMonitors, ...conds).orderBy(asc(viralMonitors.createdAt));
   },
 
+  /** 925 R2-P1-1：按 ID 查询单条监控配置（供对标巡检终态读取 sensitivity） */
+  async findMonitorById(tx: TenantTx, tenantId: TenantId, monitorId: ViralMonitorId) {
+    const scope = createTenantScope(tx, tenantId);
+    const [row] = await scope
+      .selectFrom(viralMonitors, eq(viralMonitors.id, monitorId), isNull(viralMonitors.deletedAt))
+      .limit(1);
+    return row ?? null;
+  },
+
+  /** 925 R2-P1-1：查询同门店同平台近 7 天对标巡检历史样本，还原 EngagementSample 供 931 peers 评分 */
+  async listRecentBenchmarkSamples(
+    tx: TenantTx,
+    tenantId: TenantId,
+    storeId: StoreId,
+    platform: ViralPlatform,
+    now: Date = new Date(),
+  ): Promise<
+    Array<{
+      readonly workId: string;
+      readonly authorId: string | null;
+      readonly publishedAtMs: number;
+      readonly likes: number | null;
+      readonly collects: number | null;
+      readonly comments: number | null;
+    }>
+  > {
+    const cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await scope
+      .selectFrom(
+        viralRadarItems,
+        eq(viralRadarItems.storeId, storeId),
+        eq(viralRadarItems.platform, platform),
+        eq(viralRadarItems.sourceType, 'RADAR_BENCHMARK'),
+        gt(viralRadarItems.createdAt, cutoff),
+      )
+      .orderBy(desc(viralRadarItems.createdAt))
+      .limit(200);
+    return rows.map((r) => {
+      const m = (r.metricsJson ?? {}) as Record<string, unknown>;
+      const toNum = (v: unknown): number | null =>
+        typeof v === 'number' && Number.isFinite(v) ? v : null;
+      return {
+        workId: r.sourceExternalId ?? r.canonicalDedupKey,
+        authorId: typeof m['authorId'] === 'string' && m['authorId'].trim() ? m['authorId'].trim() : null,
+        publishedAtMs: r.publishedAt ? r.publishedAt.getTime() : r.createdAt.getTime(),
+        likes: toNum(m['likes']),
+        collects: toNum(m['collects']),
+        comments: toNum(m['comments']),
+      };
+    });
+  },
+
   async countActiveMonitorsByType(
     tx: TenantTx,
     tenantId: TenantId,

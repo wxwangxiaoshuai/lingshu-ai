@@ -94,6 +94,8 @@ async function detectPlatformLoggedIn(ctx: BrowserContext, platform: string): Pr
   }
 }
 
+const MAX_INTERCEPTED_JSON_BYTES = 2 * 1024 * 1024;
+
 function adaptPlaywrightPage(page: Page): DesktopBrowserPageLike {
   return {
     goto: (url, opts) => page.goto(url, opts),
@@ -109,6 +111,35 @@ function adaptPlaywrightPage(page: Page): DesktopBrowserPageLike {
     setInputFiles: (selector, files) => page.setInputFiles(selector, files),
     locatorCount: (selector) => page.locator(selector).count(),
     content: () => page.content(),
+    waitForTimeout: (ms) => page.waitForTimeout(ms),
+    scrollBy: (deltaY) => page.evaluate((dy) => window.scrollBy(0, dy), deltaY),
+    onResponse: (handler) => {
+      const listener = (res: import('playwright-core').Response) => {
+        const headers = res.headers();
+        const contentType = headers['content-type'] ?? '';
+        if (!/json/i.test(contentType)) return;
+        const contentLength = Number(headers['content-length'] ?? '0');
+        if (Number.isFinite(contentLength) && contentLength > MAX_INTERCEPTED_JSON_BYTES) return;
+        void Promise.resolve(
+          handler({
+            url: res.url(),
+            status: res.status(),
+            contentType,
+            async json() {
+              const buf = await res.body();
+              if (buf.byteLength > MAX_INTERCEPTED_JSON_BYTES) {
+                throw new Error('JSON_RESPONSE_TOO_LARGE');
+              }
+              return JSON.parse(buf.toString('utf8'));
+            },
+          }),
+        ).catch(() => {});
+      };
+      page.on('response', listener);
+      return () => {
+        page.off('response', listener);
+      };
+    },
   };
 }
 

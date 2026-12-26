@@ -316,6 +316,28 @@ export const desktopRepository = {
     return row ?? null;
   },
 
+  /** 925 批量查询租户内当前活跃占用的浏览器槽位 ID 集合（DISPATCHING / RUNNING / NEED_HUMAN） */
+  async listActiveExecutionSlotIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+  ): Promise<Set<string>> {
+    const scope = createTenantScope(tx, tenantId);
+    const rows = await tx
+      .select({ slotId: desktopExecutions.slotId })
+      .from(desktopExecutions)
+      .where(
+        scope.where(
+          desktopExecutions,
+          inArray(desktopExecutions.status, ['DISPATCHING', 'RUNNING', 'NEED_HUMAN']),
+        ),
+      );
+    const result = new Set<string>();
+    for (const row of rows) {
+      if (row.slotId) result.add(row.slotId);
+    }
+    return result;
+  },
+
   /** 离线待领队列入队：先锁设备行，原子校验 20 条上限并按 idempotencyKey 幂等落库 */
   async enqueueOfflineExecution(
     tx: TenantTx,

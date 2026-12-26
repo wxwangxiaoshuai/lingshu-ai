@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>桌面执行端智能调度底座与公域内容情报回采闭环 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-overview">原则与架构</a>
+        <a href="#sec-data">数据结构与频控</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块与接口</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-risks">风险与兼容</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">桌面执行端智能调度底座与公域内容情报回采闭环</h1>
+          <p class="hero-lead">以零新增数据库表为前提，压实实时在线感知与隐形自动选槽、桌面端网络 JSON 抗脆只读采集、open_web 去 mock 降级、多引擎聚合 AI 搜店实测与追爆终态结算闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 420 210" width="100%" height="auto" role="img" aria-label="智能选槽、抗脆采集与工作台卡片闭环架构简图">
+              <defs>
+                <marker id="arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <rect x="12" y="18" width="118" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="71" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">工作台对话流</text>
+              <text x="71" y="60" text-anchor="middle" font-size="10" fill="var(--doc-muted)">3张新业务卡 · 折叠执行态</text>
+
+              <rect x="156" y="18" width="118" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="215" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">隐形自动选槽</text>
+              <text x="215" y="60" text-anchor="middle" font-size="10" fill="var(--doc-muted)">门店隔离 · Redis在线/冷却</text>
+
+              <rect x="300" y="18" width="108" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="354" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">桌面执行端</text>
+              <text x="354" y="60" text-anchor="middle" font-size="10" fill="var(--doc-muted)">JSON拦截 · 风控熔断</text>
+
+              <rect x="156" y="124" width="118" height="56" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4" stroke-dasharray="4 3" />
+              <text x="215" y="148" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-text)">离线平滑降级</text>
+              <text x="215" y="166" text-anchor="middle" font-size="10" fill="var(--doc-muted)">真实 open_web · 零 mock</text>
+
+              <rect x="300" y="124" width="108" height="56" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="354" y="148" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--doc-text)">追爆 / GEO 结算</text>
+              <text x="354" y="166" text-anchor="middle" font-size="10" fill="var(--doc-muted)">雷达去重 · ROI 回采</text>
+
+              <line x1="130" y1="47" x2="152" y2="47" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-brand)" />
+              <line x1="274" y1="47" x2="296" y2="47" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-brand)" />
+              <line x1="215" y1="76" x2="215" y2="120" stroke="var(--doc-brand)" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#arr-brand)" />
+              <line x1="354" y1="76" x2="354" y2="120" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arr-brand)" />
+            </svg>
+          </div>
+          <figcaption>核心闭环：对话流经隐形选槽直连本机抗脆采集，离线无损降级真实公开检索，终态回流卡片与追爆/ROI 库</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-overview">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零 DDL 演进</strong>：完全复用既有 <code>desktop_*</code> 与 <code>viral_*</code> 表结构；实时在线态、槽位风控冷却与即兴搜店套餐频控全部落在既有 Redis 命名空间（<code>ls:{tenantId}:desktop:*</code>）。</li>
+            <li><strong>选槽与采集单一事实来源</strong>：新增 <code>DesktopSlotSelector</code> 供总管家与追爆调度共用，并修复租户共享设备（<code>effectiveStoreId === null</code>）门店隔离口径；桌面端通用 JSON 拦截、拟人节流与风控熔断下沉至 <code>intel-capture-kit.ts</code>。</li>
+            <li><strong>数据诚信与只读防风控</strong>：彻底移除运行态 <code>open_web</code> 缺省 mock；桌面采集严格只读低频，登录/滑块转 <code>NEED_HUMAN</code>，强风控立即熔断停手并写入 15 分钟冷却窗；缺失指标保留 <code>null</code>（前端显示 <code>—</code>）。</li>
+            <li><strong>A2UI 五类动作防漂移</strong>：3 张新增业务卡全部注册在 <code>lingshu.business</code> 轨道，包裹 <code>LiquidSurfaceFrame</code>，交互 100% 收口在既有 <code>LOCAL_UI</code> / <code>INSPECT_NAV</code> / <code>AGENT_CONTINUE</code>，零新增动作类、零 <code>Drawer</code>、零原生表单控件。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨端模块边界与核心依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 跨端模块边界与依赖关系
+  subgraph MerchantUI["apps/web-merchant &amp; packages/ui"]
+    WB["工作台对话流&lt;br/&gt;DesktopExecutionCard(单行折叠)&lt;br/&gt;3张新业务卡(lingshu.business)"]
+    VC["/viral 追爆中心&lt;br/&gt;顶栏轻入口(方案A) &amp; ROI 缺数「—」"]
+  end
+  subgraph AgentWorker["apps/agent-worker"]
+    SO["sys_overview&lt;br/&gt;desktop_list_slots(实时聚合)"]
+    OD["open_desktop 能力包&lt;br/&gt;search / inspect / geo_probe"]
+    OW["open_web 能力包&lt;br/&gt;移除 dev 缺省 mock"]
+  end
+  subgraph CoreDomains["packages/core-domains &amp; shared"]
+    SS["DesktopSlotSelector (SSOT)&lt;br/&gt;门店隔离+Redis在线+健康+空闲+冷却"]
+    VA["viral/adapters.ts&lt;br/&gt;对齐入参 + 复用选槽"]
+  end
+  subgraph ApiAndJobs["apps/api &amp; apps/job-worker"]
+    WSS["desktop-wss-handlers.ts&lt;br/&gt;折叠执行卡 + 发射业务卡 + 终态入队"]
+    JW["VIRAL_DESKTOP_EXEC_SETTLED&lt;br/&gt;benchmark_sweep / metrics_collect 分流"]
+  end
+  subgraph DesktopAgent["apps/desktop-agent"]
+    SM["slot-manager.ts&lt;br/&gt;adaptPlaywrightPage 透出 onResponse"]
+    KIT["intel-capture-kit.ts&lt;br/&gt;JSON拦截 + 拟人节流 + 风控熔断"]
+    DRV["Drivers&lt;br/&gt;content.search / inspect / geo.probe.batch&lt;br/&gt;viral.benchmark_sweep / metrics_collect"]
+  end
+  WB &lt;--&gt;|SSE + A2UI| AgentWorker
+  VC --&gt;|location.state prefillPrompt| WB
+  OD --&gt; SS
+  SO --&gt; SS
+  OD --&gt;|离线降级| OW
+  VA --&gt; SS
+  OD --&gt;|ASYNC_HANDS| WSS
+  WSS &lt;--&gt;|WSS信令| SM
+  SM --&gt; DRV
+  DRV --&gt; KIT
+  WSS --&gt;|终态结算| JW
+  WSS --&gt;|card/state_updated + a2ui/surface(SSE: a2ui.surface)| WB</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与 Redis 频控契约</h2>
+          <p>本次变更<strong>无数据库 DDL 改动</strong>，复用 <code>desktop_devices</code>、<code>desktop_slots</code>、<code>desktop_executions</code> 与 <code>viral_*</code> 既有表。新增 3 个多租户隔离 Redis Key（统一收口于 <code>packages/shared/src/tenant.ts</code> 中的 <code>RedisKeys</code>）：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>方法名</th>
+                  <th>Redis Key 模板</th>
+                  <th>值格式</th>
+                  <th>TTL</th>
+                  <th>业务用途</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>desktopSlotCooldown</code></td>
+                  <td><code>ls:{tenantId}:desktop:slot_cooldown:{slotId}</code></td>
+                  <td>JSON <code>{ reason, platform, untilIso }</code></td>
+                  <td>900s (15m)</td>
+                  <td>强风控熔断冷却窗，选槽引擎自动跳过冷却中槽位</td>
+                </tr>
+                <tr>
+                  <td><code>desktopGeoProbeDailyQuota</code></td>
+                  <td><code>ls:{tenantId}:desktop:geo_probe_quota:{YYYY-MM-DD}</code></td>
+                  <td>整数计数</td>
+                  <td>48h</td>
+                  <td>即兴 AI 搜店日频控（LITE 10 / PRO 30 / ENTERPRISE 100；按 <code>Asia/Shanghai</code> 自然日切分，<code>planCode</code> 缺省兜底 <code>TRIAL</code>）</td>
+                </tr>
+                <tr>
+                  <td><code>desktopGeoProbeTrialQuota</code></td>
+                  <td><code>ls:{tenantId}:desktop:geo_probe_trial_quota</code></td>
+                  <td>整数计数</td>
+                  <td>90d</td>
+                  <td>TRIAL 体验期总计 3 次即兴 AI 搜店软上限</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>配置收敛：<code>WEB_SEARCH_PROVIDER</code> 在所有运行环境（含 <code>development</code>）缺省改为 <code>disabled</code>；仅显式设置 <code>bocha</code> 且提供有效 <code>BOCHA_API_KEY</code> 时启用真实博查检索，缺 Key 启动期 Fail-Fast。</p>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败降级路径</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>对话流站内搜爆款主链路（在线桌面真采与离线平滑降级）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 对话流站内搜爆款主链路与降级时序图
+  autonumber
+  actor User as 商家
+  participant WB as 工作台前端
+  participant AW as agent-worker
+  participant SS as DesktopSlotSelector
+  participant OW as open_web (真实博查)
+  participant API as api (WSS Gateway)
+  participant DA as desktop-agent
+  User-&gt;&gt;WB: 搜最近抖音同城洗牙爆款
+  WB-&gt;&gt;AW: SSE /turns
+  AW-&gt;&gt;SS: selectSlot(content_search, preferredPlatform)
+  alt 命中在线健康空闲槽位
+    SS--&gt;&gt;AW: matched(slot, device, otherOnlinePlatforms)
+    AW-&gt;&gt;API: sendDispatch(content.search)
+    API-&gt;&gt;DA: hands.dispatch
+    AW--&gt;&gt;WB: DesktopExecutionCard(RUNNING, 安全轻提示)
+    DA-&gt;&gt;API: hands.progress (中文进度 / NEED_HUMAN)
+    API--&gt;&gt;WB: SSE card/state_updated
+    DA-&gt;&gt;API: hands.result (Top 8~10 真实作品)
+    API--&gt;&gt;WB: card/state_updated(COMPLETED, 单行折叠) + public_content_intel_card
+    API-&gt;&gt;AW: signalTurn 唤醒输出精炼口语总结
+  else 无可用在线槽位
+    SS--&gt;&gt;AW: unmatched(gapReason)
+    alt 已配置真实 open_web
+      AW-&gt;&gt;OW: 逾额预检最前置 + 博查检索(tool.web_search.bocha)
+      OW--&gt;&gt;AW: 公开网页参考结果
+      AW--&gt;&gt;WB: 降级态 public_content_intel_card + 绑定引导
+    else 未配置 open_web
+      AW--&gt;&gt;WB: 诚实兜底态 public_content_intel_card + 绑定引导
+    end
+  end</pre>
+            </details>
+          </figure>
+          <ul>
+            <li><strong>单条深挖闭环</strong>：桌面端 <code>content.inspect</code> 返回正文、互动真值与高赞评论样本；终态折叠执行卡后唤醒 Agent（<code>usageGuide</code> 与唤醒 <code>output</code> 强约束必须调用发卡工具），提炼钩子/结构/痛点后调用确定性同步工具 <code>desktop_present_inspect_card</code>，合并 PG 真值经 <code>ToolA2uiResultMarker</code>（<code>__a2uiSurfaces</code>）受信任通道发射 <code>content_inspect_card</code>，杜绝 LLM 改写互动数字。</li>
+            <li><strong>多引擎即兴 AI 搜店</strong>：先做套餐频控原子预占（<code>planCode</code> 缺省兜底 <code>TRIAL</code>，日频控按北京时间自然日切分，离线/派发失败立即 <code>DECR</code> 回补）→ 优先选 <code>generic</code> 槽位并兜底同店任意健康槽位 → 离线/超限走 <code>ToolA2uiResultMarker</code> 直接返卡；在线下发单次聚合任务 <code>geo.probe.batch</code>（1~3 引擎顺序执行，单引擎独立 45s 超时且切换前重置 <code>about:blank</code>）→ 终态折叠执行卡并由 <code>core-domains/geo/domain/geo-realtime-match.ts</code> 纯函数判定提及与竞品，服务端确定性写入 <code>a2ui/surface</code> 发射单张 <code>geo_realtime_probe_card</code>。</li>
+            <li><strong>931 对标巡检与效果回采</strong>：后台定时任务复用 <code>DesktopSlotSelector</code> 离线选槽模式（<code>allowOffline: true</code> + <code>allowOfflineQueue: true</code>）沿用 24h 有界待领队列（单设备上限 20 条）；<code>desktop-wss-handlers.ts</code> 落盘 <code>resultJson: { ok, output, data }</code> 并透传轻量元信息至 <code>VIRAL_DESKTOP_EXEC_SETTLED</code>；<code>job-worker</code> 统一解包 <code>resultJson</code>，使用真实 <code>evaluateBenchmarkHighPotential</code>、<code>RADAR_BENCHMARK</code> 与单次批量 <code>claimRadarBroadcast</code> 写雷达，或调用 <code>ingestMetricsSnapshot</code> 写 ROI（下架/私密写 <code>UNAVAILABLE</code> 永久停采）。</li>
+          </ul>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块抽象与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块</th>
+                  <th>核心职责与接口签名</th>
+                  <th>关键取舍与约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>DesktopSlotSelector</code></td>
+                  <td><code>listEnrichedSlots(ctx, filter)</code> / <code>selectSlot(ctx, { purpose, preferredPlatform?, explicitSlotId?, allowOffline? })</code></td>
+                  <td>单事务 + 单次批量 Redis <code>MGET</code>（空数组早退保护）零 N+1；冻结门店早退；租户共享设备（<code>storeId === null</code>）允许同租户授权门店调度；<code>allowOffline: true</code> 供 931 后台任务回退选离线槽位入 24h 队列。</td>
+                </tr>
+                <tr>
+                  <td><code>open_desktop</code> &amp; <code>open_web</code></td>
+                  <td>包级权限降为 <code>['workspace.chat']</code>；新增 <code>desktop_content_search</code>、<code>desktop_content_inspect</code>、<code>desktop_present_inspect_card</code>、<code>desktop_geo_probe</code></td>
+                  <td>工具级独立校验权限：无 <code>desktop.operate</code> 时跳过选槽走降级并隐藏绑定按钮；同步发卡统一走 <code>ToolA2uiResultMarker</code>；彻底移除 dev 缺省 mock。</td>
+                </tr>
+                <tr>
+                  <td><code>intel-capture-kit</code> &amp; 5 Drivers</td>
+                  <td><code>createJsonCaptureBuffer(page, matchers)</code>、<code>guardLoginOrRisk</code>；新增 3 驱动 + 重构 2 驱动</td>
+                  <td><code>adaptPlaywrightPage</code> 透出 <code>onResponse</code>（限制 ≤2MB、≤30 包、<code>finally</code> 解绑）；<code>geo.probe.batch</code> 单引擎 45s 独立超时（<code>NEED_HUMAN</code> 暂停计时）+ <code>about:blank</code> 重置；视频号聚焦创作者后台回采；<code>viral.benchmark_sweep</code> 补返 <code>authorId</code>。</td>
+                </tr>
+                <tr>
+                  <td>A2UI 3 张新业务卡 &amp; <code>/viral</code> 方案 A</td>
+                  <td><code>public_content_intel_card</code>、<code>content_inspect_card</code>、<code>geo_realtime_probe_card</code>；<code>DesktopExecutionCard</code> 折叠态；<code>A2UIBusinessCardRenderContext.canGenerate</code></td>
+                  <td>100% 收口在既有 5 类 <code>LiquidActionKind</code>；安全外链沿用 <code>isSafeExternalHttpUrl</code> + <code>&lt;a&gt;</code> 禁 <code>window.open</code>；登记管理端画廊 <code>registry.ts</code>；<code>/viral</code> 仅新增顶栏轻入口跳 <code>/workbench</code> 预填引导语。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心拟议代码</h2>
+          <pre><code class="language-diff">! packages/shared/src/desktop.ts                                 # 新增采集平台常量与 3 个新动作码
+! packages/shared/src/tenant.ts                                  # RedisKeys 新增槽位冷却与即兴搜店频控 Key
+! packages/shared/src/agent-durable.ts                           # DesktopExecutionCardPatch 补折叠与安全提示字段
+! packages/shared/src/a2ui-catalog.ts                            # 新增 3 张业务卡 Schema 与执行卡折叠字段
+! packages/db/src/repositories/desktop.repo.ts                   # 新增 listActiveExecutionSlotIds(tx, tenantId)
++ packages/core-domains/src/agent-ops/desktop-slot-selector.ts   # 统一实时在线感知与隐形自动选槽引擎（含离线模式）
+! packages/core-domains/src/agent-ops/desktop-hands-store.adapter.ts # 对齐共享设备隔离 + findExecutionByLedgerId 补 argsJson
++ packages/core-domains/src/geo/domain/geo-realtime-match.ts     # 即兴 GEO 回答门店提及与竞品匹配纯函数
+! packages/core-domains/src/viral/adapters.ts                    # dispatchBenchmarkSweep 复用选槽(allowOffline) + allowOfflineQueue
+! apps/agent-worker/src/infra/web-search/index.ts                # 移除 dev 缺省 mock，缺省 disabled
+! apps/agent-worker/src/system-packs/open-desktop.pack.ts        # 包级权限降为 workspace.chat + 扩展采集工具与 ToolA2uiResultMarker 降级
+! apps/agent-worker/src/system-packs/sys-overview.pack.ts        # desktop_list_slots 聚合实时在线与忙碌态
+! apps/desktop-agent/src/main/slot-manager.ts                    # adaptPlaywrightPage 透出 onResponse
++ apps/desktop-agent/src/drivers/intel-capture-kit.ts            # JSON拦截、拟人节流、登录/风控识别底座
++ apps/desktop-agent/src/drivers/content-search.driver.ts        # 抖音/小红书/知乎站内搜爆款驱动
++ apps/desktop-agent/src/drivers/content-inspect.driver.ts       # 单条作品深挖与高赞评论采集驱动
++ apps/desktop-agent/src/drivers/geo-probe-batch.driver.ts       # 豆包/DeepSeek/元宝聚合探针（45s单引擎超时+about:blank重置）
+! apps/desktop-agent/src/drivers/viral-benchmark-sweep.driver.ts # 入参对齐 + 补 authorId + 真实近 7 天对标巡检
+! apps/desktop-agent/src/drivers/viral-metrics-collect.driver.ts # 四大平台真实回采 + UNAVAILABLE 停采
+! apps/api/src/modules/desktop/desktop-wss-handlers.ts           # resultJson.data 落盘 + a2ui/surface 发射 + 风控冷却
+! apps/job-worker/src/worker-app.ts                              # VIRAL_DESKTOP_EXEC_SETTLED 解包分流 + 批量 claimRadarBroadcast
+! packages/ui/src/ai/a2ui-renderer.tsx                           # A2UIBusinessCardRenderContext 透传 canGenerate
++ packages/ui/src/ai/public-content-intel-card.tsx               # 公域爆款情报卡（lingshu.business）
++ packages/ui/src/ai/content-inspect-card.tsx                    # 单条爆款深挖卡（lingshu.business）
++ packages/ui/src/ai/geo-realtime-probe-card.tsx                 # AI 搜店实测卡（lingshu.business）
+! packages/ui/src/ai/desktop-execution-card.tsx                  # 完成态单行折叠收敛 + 安全轻提示
+! apps/web-admin/src/gallery/registry.ts                         # 登记 3 张新增业务卡画廊与状态矩阵
+! apps/web-merchant/src/pages/viral/ViralCenterPage.tsx          # 方案 A 顶栏轻入口跳转预填
+! apps/web-merchant/src/pages/viral/ViralRoiPanel.tsx            # 缺失指标展示「—」与下架状态提示</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button role="tab" aria-selected="true" data-tab="selector">隐形自动选槽（拟议代码）</button>
+              <button role="tab" aria-selected="false" data-tab="capture">抗脆采集底座（拟议代码）</button>
+              <button role="tab" aria-selected="false" data-tab="settled">931 终态分流（拟议代码）</button>
+            </div>
+            <div role="tabpanel" data-panel="selector">
+              <pre><code class="language-typescript">// 拟议代码：packages/core-domains/src/agent-ops/desktop-slot-selector.ts
+export function canAccessStoreScopedSlot(ctx: TenantContext, effectiveStoreId: StoreId | null): boolean {
+  if (ctx.role === 'tenant_owner' || ctx.role === 'platform_admin') return true;
+  if (!ctx.storeId) return false;
+  return effectiveStoreId === null || effectiveStoreId === ctx.storeId;
+}
+
+// 批量 Redis MGET 聚合在线态 + 冷却态，零 N+1（空数组早退防报错）
+const allKeys = [
+  ...activeDevices.map((d) =&gt; RedisKeys.desktopOnline(ctx.tenantId, d.id)),
+  ...visibleSlots.map((s) =&gt; RedisKeys.desktopSlotCooldown(ctx.tenantId, s.id)),
+];
+const mgetRes = allKeys.length &gt; 0 ? await deps.redis.mget(...allKeys) : [];
+
+// 在线优先，allowOffline=true 时回退离线 ACTIVE 槽位供 931 后台任务入 24h 队列
+const isUsableOnline = (s: EnrichedDesktopSlotView) =&gt;
+  s.online &amp;&amp; !s.paused &amp;&amp; s.health === 'READY' &amp;&amp; !s.busy &amp;&amp; !s.cooldownUntilIso;
+const isUsableOffline = (s: EnrichedDesktopSlotView) =&gt;
+  !s.online &amp;&amp; !s.paused &amp;&amp; s.health === 'READY' &amp;&amp; !s.cooldownUntilIso;</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="capture" hidden>
+              <pre><code class="language-typescript">// 拟议代码：apps/desktop-agent/src/drivers/intel-capture-kit.ts
+export function createJsonCaptureBuffer(page: DesktopBrowserPageLike, urlMatchers: readonly RegExp[]) {
+  const packets: Array&lt;{ readonly url: string; readonly data: unknown }&gt; = [];
+  if (!page.onResponse) return { getPackets: () =&gt; packets, dispose: () =&gt; {} };
+  const unsubscribe = page.onResponse(async (res) =&gt; {
+    if (packets.length &gt;= 30 || res.status &lt; 200 || res.status &gt;= 300) return;
+    if (!/json/i.test(res.contentType) || !urlMatchers.some((re) =&gt; re.test(res.url))) return;
+    try { packets.push({ url: res.url, data: await res.json() }); } catch { /* 忽略非 JSON */ }
+  });
+  return { getPackets: () =&gt; packets, dispose: unsubscribe };
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="settled" hidden>
+              <pre><code class="language-typescript">// 拟议代码：apps/job-worker/src/worker-app.ts -&gt; VIRAL_DESKTOP_EXEC_SETTLED
+if (payload.actionCode === 'viral.benchmark_sweep') {
+  const exec = await desktopHandsStore.findExecutionByLedgerId(payload.tenantId, payload.desktopExecutionId);
+  const data = extractDesktopResultData&lt;ViralBenchmarkSweepOutput&gt;(exec?.resultJson);
+  if (!exec || !data || data.degraded || !Array.isArray(data.items)) return { skipped: true };
+  // 事务内调用 evaluateBenchmarkHighPotential + sourceType: 'RADAR_BENCHMARK' 入库
+  // 循环结束后单次批量调用 viralRepository.claimRadarBroadcast(tx, payload.tenantId, highPotentialIds)
+}
+if (payload.actionCode === 'viral.metrics_collect' &amp;&amp; payload.publishItemId) {
+  const exec = await desktopHandsStore.findExecutionByLedgerId(payload.tenantId, payload.desktopExecutionId);
+  const data = extractDesktopResultData&lt;ViralMetricsCollectOutput&gt;(exec?.resultJson);
+  if (!data) return { skipped: true };
+  await viralRoiService.ingestMetricsSnapshot(payload.tenantId, {
+    publishItemId: payload.publishItemId as ViralPublishItemId,
+    windowType: payload.windowType ?? 'MANUAL',
+    revision: 1,
+    collectedAt: new Date(),
+    status: data.visibility === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'COLLECTED',
+    impressions: data.impressions ?? null, plays: data.plays ?? null,
+    likes: data.likes ?? null, collects: data.collects ?? null,
+    comments: data.comments ?? null, shares: data.shares ?? null,
+  });
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-risks">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>风险缓解与兼容性</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>维度</th>
+                  <th>风险 / 兼容场景</th>
+                  <th>处理与缓解措施</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>抗脆采集</td>
+                  <td>平台 API 结构调整导致 JSON 拦截未命中</td>
+                  <td>宽松 URL 模式 + 多候选路径解析，未命中自动降级 DOM 提取，仍为空则诚实提示，绝不编造假数。</td>
+                </tr>
+                <tr>
+                  <td>账号安全</td>
+                  <td>高频浏览触发验证码或强风控</td>
+                  <td>只读低频 + 拟人停顿；登录/滑块切 <code>NEED_HUMAN</code>；强风控立即熔断停手并写入 15 分钟 Redis 冷却窗。</td>
+                </tr>
+                <tr>
+                  <td>旧桌面端兼容</td>
+                  <td>未升级的 <code>desktop-agent</code> 连接新版 <code>api</code></td>
+                  <td>无协议破坏性变更；旧端收到新动作码返回 <code>UNSUPPORTED_ACTION</code>，界面提示升级桌面端；<code>viral.*</code> 驱动双向兼容新旧入参字段。</td>
+                </tr>
+                <tr>
+                  <td>刷新回放一致性</td>
+                  <td>历史会话重放出现执行卡与情报卡双大卡刷屏</td>
+                  <td><code>card/state_updated</code> 落库 <code>collapsedWhenCompleted: true</code>，实时 SSE 与快照回放共享同一单行折叠态。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在不新增任何数据库表的前提下，通过统一的 <code>DesktopSlotSelector</code>、桌面端 <code>onResponse</code> JSON 抗脆采集底座、单任务聚合 <code>geo.probe.batch</code> 驱动以及 <code>VIRAL_DESKTOP_EXEC_SETTLED</code> 按动作码分流结算，完整打通了“总管家对话流即兴探索 → 931 追爆 → 934 GEO → 946 定时雷达”全链路；同时彻底消除 <code>open_web</code> 开发缺省 mock 假数据风险，并以严格收口在五类动作契约内的 3 张受信任业务卡和 <code>/viral</code> 方案 A 轻入口守住产品体验与 UI 门禁。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

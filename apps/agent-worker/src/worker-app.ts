@@ -16,6 +16,7 @@ import {
   createAgentMemoryService,
   createAgentSkillService,
   createPgDesktopHandsGatewayStore,
+  createDesktopSlotSelector,
   createRedisDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
   createProactiveBriefAggregator,
@@ -464,6 +465,10 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     db: dbHandle.db,
     redis: redisHandle.client,
   });
+  const desktopSlotSelector = createDesktopSlotSelector({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+  });
   const proactiveBriefAggregator = createProactiveBriefAggregator({
     db: dbHandle.db,
     creditQueryPort: proactiveCreditQueryAdapter,
@@ -581,6 +586,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     db: dbHandle.db,
     redis: redisHandle.client,
     handsGateway: desktopHandsGateway,
+    slotSelector: desktopSlotSelector,
   });
 
   // Feature 934：装配 sys_geo 完整依赖（980 合规、积分最前置预检、935 桌面端派发、公开缓存与 944 归因）
@@ -1081,6 +1087,28 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     });
   }
 
+  const allowLocalhostDev = process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
+  const capabilityFetch = createSsrfSafeFetch({ allowLocalhostDev });
+  const capabilityKeyRing = resolveCredentialKeyRing();
+  const credentialVault = createCredentialVaultService({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+    keyRing: capabilityKeyRing,
+    fetchImpl: capabilityFetch,
+    logger,
+  });
+  const resilienceExecutor = createResilienceExecutor(redisHandle.client);
+  const runtimeBridge = createRuntimeBridgeService({
+    db: dbHandle.db,
+    credentialVault,
+    resilienceExecutor,
+    fetchImpl: capabilityFetch,
+    pricingService: opts.pricingService,
+    meteringService: opts.meteringService,
+    creditQueryPort: opts.creditQueryPort,
+    logger,
+  });
+
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     assetVersion:async tenantId=>{
       const {version}=await defaultCompliance.snapshotCache.getSnapshot({tenantId,channel:'GENERAL'});
@@ -1114,6 +1142,8 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     fileQueryPort,
     desktopDispatcher,
     desktopStatusPort,
+    desktopSlotSelector,
+    toolBillingGate: runtimeBridge.toolBillingGate,
     geoPackDeps: {
       publicBaseUrl:geoPublicBaseUrl,
       probeService: geoProbeService,
@@ -1325,28 +1355,6 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
           },
         }
       : {}),
-  });
-
-  const allowLocalhostDev = process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
-  const capabilityFetch = createSsrfSafeFetch({ allowLocalhostDev });
-  const capabilityKeyRing = resolveCredentialKeyRing();
-  const credentialVault = createCredentialVaultService({
-    db: dbHandle.db,
-    redis: redisHandle.client,
-    keyRing: capabilityKeyRing,
-    fetchImpl: capabilityFetch,
-    logger,
-  });
-  const resilienceExecutor = createResilienceExecutor(redisHandle.client);
-  const runtimeBridge = createRuntimeBridgeService({
-    db: dbHandle.db,
-    credentialVault,
-    resilienceExecutor,
-    fetchImpl: capabilityFetch,
-    pricingService: opts.pricingService,
-    meteringService: opts.meteringService,
-    creditQueryPort: opts.creditQueryPort,
-    logger,
   });
 
   const fileParseCachePort = {

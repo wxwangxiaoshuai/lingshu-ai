@@ -39,6 +39,8 @@ export interface LiquidActionHostAdapter {
     input: Extract<LiquidActionSpec, { kind: 'HITL_DECISION' }>,
   ) => Promise<{ readonly preferenceCreatedId?: string | null }>;
   readonly canDecide?: boolean;
+  /** 925 R2-P2-1：宿主按 content.generate 权限注入，控制情报卡写动作按钮可用态 */
+  readonly canGenerate?: boolean;
   readonly readonlyMode?: boolean;
   /** 只读媒资签名预览 URL 解析器（由宿主实现并带短 TTL 缓存，确保 packages/ui/src/ai/** 零 fetch，满足 U8） */
   readonly resolveMediaUrl?: (fileId: FileId) => Promise<string>;

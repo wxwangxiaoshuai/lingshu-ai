@@ -1,5 +1,6 @@
 import { CollaborationSpecimen } from './CollaborationSpecimen';
 import { OrchestratorSystemCardsSpecimen } from './OrchestratorSystemCardsSpecimen';
+import { DesktopIntelCardsSpecimen } from './DesktopIntelCardsSpecimen';
 import type { SkillPreparation, A2UIV1Message, SurfaceId } from '@lingshu/shared';
 import {
   A2UISurfaceRenderer,
@@ -434,6 +435,7 @@ export function AiTeamSection() {
           sample={'### 核对范围\n**授权期限**需补充。'} />
       </Specimen>
       <OrchestratorSystemCardsSpecimen />
+      <DesktopIntelCardsSpecimen />
       <Specimen label="开放式执行卡片（WebSourcesCard 折叠/展开 · MediaGenerationCard 五态）" className="grid gap-4">
         <LiquidActionProvider
           surfaceId="sfc_gallery_open_exec"

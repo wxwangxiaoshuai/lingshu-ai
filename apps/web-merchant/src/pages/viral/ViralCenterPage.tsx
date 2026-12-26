@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { hasAllPermissions } from '@lingshu/shared';
-import { SlidersHorizontal, Sparkles } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { hasAllPermissions, hasPermission } from '@lingshu/shared';
+import { Compass, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { Heading, InlineCallout, PageContainer, Text, ViralButton, ViralQuotaPill, ViralSelect, ViralTabs, toast } from '@lingshu/ui';
 import { useMerchantReadOnly, useMerchantSession } from '../../session/merchant-session';
 import { viralApi, type ViralRadarItemView, type ViralTaskSummaryView } from '../../api/viral';
@@ -27,10 +27,12 @@ export function ViralCenterPage() {
 function ViralCenterWorkspace() {
   const { user, tenant, stores, currentStoreId } = useMerchantSession();
   const isReadOnly = useMerchantReadOnly();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as ViralTabKey | null) ?? 'radar';
   const [activeTab, setActiveTab] = useState<ViralTabKey>(['radar', 'tasks', 'genes', 'roi'].includes(initialTab) ? initialTab : 'radar');
   const canPublish = Boolean(user && hasAllPermissions(user.role, ['content.publish', 'desktop.operate']));
+  const canChat = Boolean(user && hasPermission(user.role, 'workspace.chat'));
   const multiStore = stores.length > 1 && user?.role === 'tenant_owner';
   const [scopeStoreId, setScopeStoreId] = useState<string>(multiStore ? '' : (currentStoreId ?? ''));
   const scopedStoreId = scopeStoreId || undefined;
@@ -120,6 +122,22 @@ function ViralCenterWorkspace() {
               <ViralButton variant="secondary" disabled={isReadOnly} onClick={() => setMonitorOpen(true)}>
                 <SlidersHorizontal aria-hidden="true" />
                 监控配置
+              </ViralButton>
+            ) : null}
+            {canChat ? (
+              <ViralButton
+                variant="secondary"
+                disabled={isReadOnly}
+                onClick={() =>
+                  navigate('/workbench', {
+                    state: {
+                      prefillPrompt: '帮我搜一下近期抖音/小红书上我们行业的高赞爆款，看看哪些值得追爆',
+                    },
+                  })
+                }
+              >
+                <Compass aria-hidden="true" />
+                让总管家搜全网爆款
               </ViralButton>
             ) : null}
             <ViralButton size="cta" variant="primary" disabled={isReadOnly} onClick={() => { setFeedGeneId(undefined); setFeedSeed(undefined); setFeedOpen(true); }}>

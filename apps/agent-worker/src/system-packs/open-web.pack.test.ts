@@ -6,12 +6,12 @@ import {
 } from '@lingshu/shared';
 import {
   createBochaWebSearchAdapter,
-  createMockWebSearchAdapter,
   extractCleanMarkdown,
   isSupportedTextContentType,
   resolveWebSearchProvider,
   wrapUntrustedWebContent,
 } from '../infra/web-search/index.js';
+import { createMockWebSearchAdapter } from '../infra/web-search/mock-web-search.adapter.js';
 import { createOpenWebPack } from './open-web.pack.js';
 
 const mockCtx: TenantContext = {
@@ -22,8 +22,9 @@ const mockCtx: TenantContext = {
 };
 
 describe('open_web 联网搜索与网页读取能力包', () => {
-  it('resolveWebSearchProvider 在 bocha 缺 Key 时 Fail-Fast 报错，dev 默认 mock，prod 默认 disabled', () => {
-    expect(resolveWebSearchProvider({ nodeEnv: 'development' })?.providerName).toBe('mock');
+  it('resolveWebSearchProvider 在全环境缺省为 disabled，bocha 缺 Key 时 Fail-Fast 报错', () => {
+    expect(resolveWebSearchProvider({ nodeEnv: 'development' })).toBeNull();
+    expect(resolveWebSearchProvider({ nodeEnv: 'test' })).toBeNull();
     expect(resolveWebSearchProvider({ nodeEnv: 'production' })).toBeNull();
     expect(() =>
       resolveWebSearchProvider({ nodeEnv: 'production', provider: 'bocha', bochaApiKey: '' }),

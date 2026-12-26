@@ -4,6 +4,7 @@ import {
   HITL_APPROVAL_STATUS_LABELS,
   OFFICIAL_AI_AGENT_CATALOG,
   type BusinessProfileUpdateCardProps,
+  type ContentInspectCardProps,
   type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
   type DesktopExecutionCardProps,
@@ -11,6 +12,8 @@ import {
   type GeoDiagnosisCardProps,
   type GeoMultiSyndicateCardProps,
   type GeoPublishApprovalCardProps,
+  type GeoRealtimeProbeCardProps,
+  type PublicContentIntelCardProps,
   type HandoffReceiptCardProps,
   type HitlApprovalResolvedState,
   type HitlEditableField,
@@ -64,6 +67,9 @@ import {
 } from './wecom-group-cards.js';
 import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { DesktopExecutionCard } from './desktop-execution-card.js';
+import { PublicContentIntelCard } from './public-content-intel-card.js';
+import { ContentInspectCard } from './content-inspect-card.js';
+import { GeoRealtimeProbeCard } from './geo-realtime-probe-card.js';
 import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
 import { GeoAnchorSyncCard } from './geo-anchor-sync-card.js';
 import { GeoMultiSyndicateCard } from './geo-multi-syndicate-card.js';
@@ -826,6 +832,33 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       const p = component.props as unknown as WecomGroupBroadcastConfirmCardProps;
       const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);
       return <WecomGroupBroadcastConfirmCard {...p} canDecide={effectiveCanDecide} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 39. public_content_intel_card：公域爆款情报卡（925）
+  registerA2UIBusinessCard('public_content_intel_card', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component, canGenerate, readonlyMode }) => {
+      const p = component.props as unknown as PublicContentIntelCardProps;
+      return <PublicContentIntelCard {...p} canGenerate={canGenerate ?? true} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 40. content_inspect_card：单条爆款深挖卡（925）
+  registerA2UIBusinessCard('content_inspect_card', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component, canGenerate, readonlyMode }) => {
+      const p = component.props as unknown as ContentInspectCardProps;
+      return <ContentInspectCard {...p} canGenerate={canGenerate ?? true} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 41. geo_realtime_probe_card：AI 搜店真机实测卡（925）
+  registerA2UIBusinessCard('geo_realtime_probe_card', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'AGENT_CONTINUE'],
+    render: ({ component, canGenerate, readonlyMode }) => {
+      const p = component.props as unknown as GeoRealtimeProbeCardProps;
+      return <GeoRealtimeProbeCard {...p} canGenerate={canGenerate ?? true} readonlyMode={readonlyMode} />;
     },
   });
 }

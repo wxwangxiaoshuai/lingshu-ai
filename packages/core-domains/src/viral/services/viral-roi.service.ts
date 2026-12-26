@@ -202,8 +202,8 @@ export function createViralRoiService(deps: ViralCoreDeps) {
         const items = draftPairs.map(({ work, draft }) => {
           const m = (work.latestMetricsJson ?? {}) as Partial<ViralWorkMetrics>;
           const isVideo = draft?.contentFormat === 'LIGHT_VIDEO';
-          const exposure = isVideo ? (m.plays ?? m.impressions ?? 0) : (m.impressions ?? m.plays ?? 0);
-          totalExposure += exposure;
+          const exposure = isVideo ? (m.plays ?? m.impressions ?? null) : (m.impressions ?? m.plays ?? null);
+          totalExposure += exposure ?? 0;
           const attr = draft ? leadMap.get(draft.attributionSourceObjectId) : undefined;
           if (canViewLeads && attr) {
             totalLeads += attr.leadCount;

@@ -215,6 +215,10 @@ export const AGENT_TOOL_STEP_LABELS: Readonly<Record<string, string>> = {
   desktop_list_slots: '检查桌面执行端在线状态',
   desktop_web_probe: '通过桌面端探查目标页面',
   desktop_zhihu_article: '准备通过桌面端发布知乎文章',
+  desktop_content_search: '站内搜爆款',
+  desktop_content_inspect: '深挖爆款作品',
+  desktop_present_inspect_card: '整理爆款深挖报告',
+  desktop_geo_probe: 'AI 搜店真机实测',
 };
 
 /** 将底层工具名映射为商家可读中文步骤名，杜绝裸露英文 toolName */

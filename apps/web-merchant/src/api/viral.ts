@@ -90,7 +90,7 @@ export interface ViralRoiOverviewResponse {
     readonly accountDisplayName: string;
     readonly title: string;
     readonly contentFormat?: ViralContentFormat;
-    readonly exposure: number;
+    readonly exposure: number | null;
     readonly likes?: number | null;
     readonly collects?: number | null;
     readonly comments?: number | null;

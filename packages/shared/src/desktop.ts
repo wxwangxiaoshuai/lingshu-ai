@@ -31,3 +31,21 @@ export const DESKTOP_PLATFORM_LABELS: Readonly<Record<DesktopPlatform, string>> 
   wechat_channels: '视频号',
   generic: '通用浏览',
 };
+
+/** 925 公域站内搜爆款与单条深挖支持的平台（按默认优先级排序：抖音 > 小红书 > 知乎） */
+export const CONTENT_INTEL_PLATFORMS = ['douyin', 'xiaohongshu', 'zhihu'] as const;
+export const ContentIntelPlatformSchema = z.enum(CONTENT_INTEL_PLATFORMS);
+export type ContentIntelPlatform = z.infer<typeof ContentIntelPlatformSchema>;
+
+/** 925 追爆作品真实效果回采支持的平台（视频号仅限创作者后台自家作品回采） */
+export const VIRAL_METRICS_PLATFORMS = ['douyin', 'xiaohongshu', 'zhihu', 'wechat_channels'] as const;
+export type ViralMetricsPlatform = (typeof VIRAL_METRICS_PLATFORMS)[number];
+
+/** 925 桌面端新增内容情报与多引擎 GEO 实时探针动作码 */
+export const DESKTOP_INTEL_ACTION_CODES = [
+  'content.search',
+  'content.inspect',
+  'geo.probe.batch',
+] as const;
+export const DesktopIntelActionCodeSchema = z.enum(DESKTOP_INTEL_ACTION_CODES);
+export type DesktopIntelActionCode = z.infer<typeof DesktopIntelActionCodeSchema>;

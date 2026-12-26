@@ -38,7 +38,7 @@ const envSchema = z.object({
   ALIYUN_SMS_NOTIFY_TEMPLATE_CODE_JOIN_APPROVED: z.string().optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().trim().url().optional(),
   OTEL_SERVICE_NAME: z.string().trim().min(1).optional(),
-  WEB_SEARCH_PROVIDER: z.enum(['bocha', 'mock', 'disabled']).optional(),
+  WEB_SEARCH_PROVIDER: z.enum(['bocha', 'disabled']).optional(),
   BOCHA_API_KEY: z.string().optional(),
   BOCHA_API_BASE_URL: z.string().default('https://api.bochaai.com/v1/web-search'),
   WEB_SEARCH_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(8_000).default(8_000),

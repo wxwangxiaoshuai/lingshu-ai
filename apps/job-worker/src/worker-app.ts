@@ -9,6 +9,10 @@ import {
   runDesktopRunningTimeoutSweeper,
 } from './handlers/desktop-sweeper.handler.js';
 import {
+  createViralDesktopSettledHandler,
+  type ViralDesktopSettledJobPayload,
+} from './viral-desktop-settled.handler.js';
+import {
   createPgDesktopHandsGatewayStore,
   createRedisDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
@@ -1364,34 +1368,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [
       ASYNC_WORKLOAD_JOB_NAMES.VIRAL_DESKTOP_EXEC_SETTLED,
       async (ctx) => {
-        const p = ctx.envelope.payload as {
-          tenantId?: string;
-          desktopExecutionId?: string;
-          publishItemId?: string;
-          outcome?: 'PUBLISHED' | 'PRE_SUBMIT_ABORTED' | 'PLATFORM_REJECTED' | 'TIMEOUT_OR_DISCONNECTED';
-          publishedUrl?: string | null;
-          platformWorkId?: string | null;
-          evidenceFileIds?: string[];
-        };
-        if (!p.tenantId || !p.outcome) return { skipped: true };
-        const tenantId = p.tenantId as import('@lingshu/shared').TenantId;
-        let targetPublishItemId = p.publishItemId as import('@lingshu/shared').ViralPublishItemId | undefined;
-        if (!targetPublishItemId && p.desktopExecutionId) {
-          const found = await withTenantTransaction(dbPool.db, tenantId, (tx) =>
-            viralRepository.findPublishItemByDesktopExecutionId(tx, tenantId, p.desktopExecutionId!),
-          );
-          targetPublishItemId = found?.id as import('@lingshu/shared').ViralPublishItemId | undefined;
-        }
-        if (!targetPublishItemId) return { skipped: true };
-        // R2-P0-2：严格走 viralPublishService.settlePublishOutcome，保障状态机守卫、932/944 闭环与父任务同步
-        await viralPublishService.settlePublishOutcome(tenantId, {
-          publishItemId: targetPublishItemId,
-          outcome: p.outcome,
-          publishedUrl: p.publishedUrl,
-          platformWorkId: p.platformWorkId,
-          evidenceFileIds: p.evidenceFileIds,
+        const handler = createViralDesktopSettledHandler({
+          db: dbPool.db,
+          viralPublishService,
+          viralRoiService,
         });
-        return { ok: true };
+        return handler(ctx.envelope.payload as ViralDesktopSettledJobPayload);
       },
     ],
     [

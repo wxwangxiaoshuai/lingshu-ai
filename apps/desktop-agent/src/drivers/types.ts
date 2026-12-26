@@ -5,6 +5,14 @@ export type ScreenshotCompressor = (
   maxBytes: number,
 ) => Promise<{ readonly buffer: Buffer; readonly mimeType: 'image/png' | 'image/jpeg' }>;
 
+/** 925 网络 JSON 响应拦截最小化抽象（兼容 Playwright Response，单响应 ≤ 2MB） */
+export interface DesktopNetworkResponseLike {
+  readonly url: string;
+  readonly status: number;
+  readonly contentType: string;
+  json(): Promise<unknown>;
+}
+
 /** 最小化页面交互接口（与 playwright-core Page 结构兼容，便于无头单测注入替身） */
 export interface DesktopBrowserPageLike {
   goto(url: string, opts?: { waitUntil?: 'domcontentloaded' | 'load' | 'networkidle'; timeout?: number }): Promise<unknown>;
@@ -20,6 +28,9 @@ export interface DesktopBrowserPageLike {
   setInputFiles?(selector: string, files: string | string[]): Promise<void>;
   locatorCount?(selector: string): Promise<number>;
   content?(): Promise<string>;
+  onResponse?(handler: (res: DesktopNetworkResponseLike) => void | Promise<void>): () => void;
+  waitForTimeout?(ms: number): Promise<void>;
+  scrollBy?(deltaY: number): Promise<void>;
 }
 
 export interface DesktopDriverContext {

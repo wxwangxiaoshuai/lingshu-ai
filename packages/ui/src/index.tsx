@@ -574,6 +574,18 @@ export {
   ViralPublishCard,
 } from './ai/a2ui-viral-cards.js';
 export {
+  PublicContentIntelCard,
+  type PublicContentIntelCardRenderProps,
+} from './ai/public-content-intel-card.js';
+export {
+  ContentInspectCard,
+  type ContentInspectCardRenderProps,
+} from './ai/content-inspect-card.js';
+export {
+  GeoRealtimeProbeCard,
+  type GeoRealtimeProbeCardRenderProps,
+} from './ai/geo-realtime-probe-card.js';
+export {
   WecomDailyBriefCard,
   WecomCodeConfirmCard,
   WecomOpsConfirmCard,

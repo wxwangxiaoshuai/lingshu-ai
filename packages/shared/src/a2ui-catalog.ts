@@ -109,6 +109,9 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'asset_picker_card',
   'asset_understand_card',
   'desktop_execution',
+  'public_content_intel_card',
+  'content_inspect_card',
+  'geo_realtime_probe_card',
   'geo_diagnosis_card',
   'geo_anchor_sync_card',
   'geo_publish_approval_card',
@@ -528,6 +531,9 @@ export const DesktopExecutionCardPropsSchema = z
       'wechat_channels.video',
       'viral.benchmark_sweep',
       'viral.metrics_collect',
+      'content.search',
+      'content.inspect',
+      'geo.probe.batch',
     ]),
     publishMode: z.enum(['DRAFT', 'PUBLISH']).optional(),
     taskTitle: z.string().min(1).max(160),
@@ -547,9 +553,104 @@ export const DesktopExecutionCardPropsSchema = z
     cannotDecideReason: z.string().max(160).optional(),
     resolvedState: HitlApprovalResolvedStateSchema.optional(),
     errorMessage: z.string().max(300).optional(),
+    collapsedWhenCompleted: z.boolean().optional(),
+    safetyHint: z.string().max(120).optional(),
   })
   .strict();
 export type DesktopExecutionCardProps = z.infer<typeof DesktopExecutionCardPropsSchema>;
+
+const SafeHttpUrlSchema = z.string().refine(isSafeExternalHttpUrl, '仅允许安全的 http/https 链接');
+
+/** 925 公域爆款情报卡单条作品 Schema（UI-01） */
+export const PublicContentIntelItemSchema = z
+  .object({
+    workId: z.string().min(1).max(128),
+    title: z.string().min(1).max(200),
+    url: SafeHttpUrlSchema,
+    authorName: z.string().min(1).max(80),
+    authorProfileUrl: SafeHttpUrlSchema.optional(),
+    publishedAtLabel: z.string().max(40).optional(),
+    likes: z.number().int().nonnegative().nullable(),
+    collects: z.number().int().nonnegative().nullable(),
+    comments: z.number().int().nonnegative().nullable(),
+    plays: z.number().int().nonnegative().nullable().optional(),
+    tagLabel: z.string().max(24).optional(),
+  })
+  .strict();
+export type PublicContentIntelItem = z.infer<typeof PublicContentIntelItemSchema>;
+
+/** 925 公域爆款情报卡 Props Schema（UI-01） */
+export const PublicContentIntelCardPropsSchema = z
+  .object({
+    mode: z.enum(['DESKTOP_VERIFIED', 'DEGRADED_OPEN_WEB', 'UNAVAILABLE']),
+    keyword: z.string().min(1).max(120),
+    platform: z.enum(['douyin', 'xiaohongshu', 'zhihu']).optional(),
+    platformLabel: z.string().max(32).optional(),
+    accountLabel: z.string().max(80).optional(),
+    items: z.array(PublicContentIntelItemSchema).max(12),
+    otherOnlinePlatforms: z.array(z.enum(['douyin', 'xiaohongshu', 'zhihu'])).max(3).optional(),
+    degradedNotice: z.string().max(300).optional(),
+    showBindDesktopCta: z.boolean().optional(),
+  })
+  .strict();
+export type PublicContentIntelCardProps = z.infer<typeof PublicContentIntelCardPropsSchema>;
+
+/** 925 单条爆款深挖卡 Props Schema（UI-02） */
+export const ContentInspectCardPropsSchema = z
+  .object({
+    status: z.enum(['READY', 'UNAVAILABLE']),
+    platform: z.enum(['douyin', 'xiaohongshu', 'zhihu']),
+    platformLabel: z.string().max(32),
+    title: z.string().min(1).max(200),
+    url: SafeHttpUrlSchema,
+    authorName: z.string().min(1).max(80),
+    authorProfileUrl: SafeHttpUrlSchema.optional(),
+    publishedAtLabel: z.string().max(40).optional(),
+    metrics: z
+      .object({
+        plays: z.number().int().nonnegative().nullable(),
+        likes: z.number().int().nonnegative().nullable(),
+        collects: z.number().int().nonnegative().nullable(),
+        comments: z.number().int().nonnegative().nullable(),
+      })
+      .strict(),
+    hookSummary: z.string().max(400).optional(),
+    structureSummary: z.string().max(800).optional(),
+    commentPainPoints: z.array(z.string().max(80)).max(8).optional(),
+    bodyText: z.string().max(4000).optional(),
+    unavailableReason: z.string().max(200).optional(),
+  })
+  .strict();
+export type ContentInspectCardProps = z.infer<typeof ContentInspectCardPropsSchema>;
+
+/** 925 AI 搜店实测卡单引擎结果 Schema（UI-03） */
+export const GeoRealtimeEngineResultSchema = z
+  .object({
+    engine: z.enum(['DOUBAO', 'DEEPSEEK', 'YUANBAO']),
+    engineLabel: z.string().max(32),
+    status: z.enum(['MENTIONED', 'NOT_MENTIONED', 'FAILED']),
+    rankPosition: z.number().int().positive().nullable().optional(),
+    answerSummary: z.string().max(2000),
+    competitorNames: z.array(z.string().max(80)).max(12),
+    citedDomains: z.array(z.string().max(120)).max(12),
+    evidenceFileId: FileIdSchema.optional(),
+    errorMessage: z.string().max(200).optional(),
+  })
+  .strict();
+export type GeoRealtimeEngineResult = z.infer<typeof GeoRealtimeEngineResultSchema>;
+
+/** 925 AI 搜店实测卡 Props Schema（UI-03） */
+export const GeoRealtimeProbeCardPropsSchema = z
+  .object({
+    mode: z.enum(['VERIFIED', 'DESKTOP_OFFLINE', 'QUOTA_EXCEEDED', 'UNAVAILABLE']),
+    keyword: z.string().min(1).max(120),
+    results: z.array(GeoRealtimeEngineResultSchema).max(3),
+    noticeMessage: z.string().max(300).optional(),
+    showBindDesktopCta: z.boolean().optional(),
+    showCloudQuickCheckCta: z.boolean().optional(),
+  })
+  .strict();
+export type GeoRealtimeProbeCardProps = z.infer<typeof GeoRealtimeProbeCardPropsSchema>;
 
 /** 企业知识引用卡 5 态枚举（FR-10 / AC-10：未检索 / 零命中 / 命中未采用 / 确实引用 / 检索故障） */
 export const KB_CITATION_STATUSES = [
@@ -671,6 +772,9 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   asset_picker_card: AssetPickerCardSchema,
   asset_understand_card: AssetUnderstandCardSchema,
   desktop_execution: DesktopExecutionCardPropsSchema,
+  public_content_intel_card: PublicContentIntelCardPropsSchema,
+  content_inspect_card: ContentInspectCardPropsSchema,
+  geo_realtime_probe_card: GeoRealtimeProbeCardPropsSchema,
   geo_diagnosis_card: GeoDiagnosisCardPropsSchema,
   geo_anchor_sync_card: GeoAnchorSyncCardPropsSchema,
   geo_publish_approval_card: GeoPublishApprovalCardPropsSchema,

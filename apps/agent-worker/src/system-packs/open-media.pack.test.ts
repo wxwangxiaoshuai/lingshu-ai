@@ -8,7 +8,7 @@ import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import { IdFactory, type TenantContext } from '@lingshu/shared';
-import { createMockWebSearchAdapter } from '../infra/web-search/index.js';
+import { createMockWebSearchAdapter } from '../infra/web-search/mock-web-search.adapter.js';
 import { createOpenMediaCardBuilders, createOpenMediaPack } from './open-media.pack.js';
 import { createOpenWebPack } from './open-web.pack.js';
 

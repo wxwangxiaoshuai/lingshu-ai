@@ -246,6 +246,18 @@ export const RedisKeys = {
   desktopRefreshVerifyThrottle(tenantId: TenantId, executionId: string): string {
     return RedisKeys.tenant(tenantId, 'desktop', `verify_refresh:${executionId}`);
   },
+  /** 925 桌面端平台强风控熔断冷却键（ls:{tenantId}:desktop:slot_cooldown:{slotId}，TTL 900s） */
+  desktopSlotCooldown(tenantId: TenantId, slotId: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop', `slot_cooldown:${slotId}`);
+  },
+  /** 925 即兴 AI 搜店实测按北京时间自然日频控键（ls:{tenantId}:desktop:geo_probe_quota:{YYYY-MM-DD}） */
+  desktopGeoProbeDailyQuota(tenantId: TenantId, ymd: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop', `geo_probe_quota:${ymd}`);
+  },
+  /** 925 体验期即兴 AI 搜店实测总次数频控键（ls:{tenantId}:desktop:geo_probe_trial_quota） */
+  desktopGeoProbeTrialQuota(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'desktop', 'geo_probe_trial_quota');
+  },
   /** GEO 公开托管名片页 SSR HTML 缓存（ls:sys:geo:ssr:v1:{tenantSlug}:{storeSlug|root}） */
   geoSsrPage(tenantSlug: string, storeSlug?: string | null): string {
     return RedisKeys.system('geo', `ssr:v1:${tenantSlug.toLowerCase()}:${(storeSlug ?? 'root').toLowerCase()}`);

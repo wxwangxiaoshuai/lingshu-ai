@@ -441,6 +441,10 @@ export interface DesktopExecutionCardPatch {
   /** NEED_HUMAN 阶段实时签发的短效（120s）二维码图片预签名 URL（严禁持久化） */
   readonly humanVerifyQrUrl?: string;
   readonly humanVerifyExpiresAt?: string;
+  /** 925 终态完成后是否原地折叠为单行摘要条，避免与紧随其后的情报业务卡双大卡刷屏 */
+  readonly collapsedWhenCompleted?: boolean;
+  /** 925 执行中/人工接管阶段的低频护航安全轻提示 */
+  readonly safetyHint?: string;
 }
 
 /** card/state_updated 卡片类型联合 */

@@ -16,6 +16,9 @@ import { douyinVideoDriver } from './douyin-video.driver.js';
 import { wechatChannelsVideoDriver } from './wechat-channels-video.driver.js';
 import { viralBenchmarkSweepDriver } from './viral-benchmark-sweep.driver.js';
 import { viralMetricsCollectDriver } from './viral-metrics-collect.driver.js';
+import { contentSearchDriver } from './content-search.driver.js';
+import { contentInspectDriver } from './content-inspect.driver.js';
+import { geoProbeBatchDriver } from './geo-probe-batch.driver.js';
 
 /** 标准化 DesktopActionDriver 注册表（供 GEO / 矩阵发布零侵入扩展） */
 export class DesktopDriverRegistry {
@@ -53,5 +56,8 @@ export function createDefaultDriverRegistry(): DesktopDriverRegistry {
     .register(douyinVideoDriver)
     .register(wechatChannelsVideoDriver)
     .register(viralBenchmarkSweepDriver)
-    .register(viralMetricsCollectDriver);
+    .register(viralMetricsCollectDriver)
+    .register(contentSearchDriver)
+    .register(contentInspectDriver)
+    .register(geoProbeBatchDriver);
 }

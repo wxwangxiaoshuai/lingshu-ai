@@ -3,6 +3,7 @@ export * from './domain/geo-slug.js';
 export * from './domain/geo-template-registry.js';
 export * from './domain/geo-industry-playbook.js';
 export * from './domain/geo-citation-matcher.js';
+export * from './domain/geo-realtime-match.js';
 export * from './domain/geo-infocard-layout.js';
 export * from './domain/geo-downgrade.js';
 export * from './domain/geo-poi-audit.js';

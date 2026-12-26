@@ -4,25 +4,31 @@ import {
   type AsyncHandsDispatchMarker,
   type HitlCustomCardBuilder,
   type SystemCapabilityPack,
+  type ToolBillingGatePort,
   type ToolSpec,
 } from '@lingshu/agent-runtime';
 import type { ComplianceGuardService } from '@lingshu/compliance';
+import type { DesktopSlotSelector } from '@lingshu/core-domains/agent-ops';
+import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   AppError,
   assertPermission,
   hasPermission,
-  IdFactory,
   isSafeExternalHttpUrl,
-  type A2UIV1Message,
-  type DesktopExecutionCardProps,
+  type DesktopSlotId,
   type TenantContext,
 } from '@lingshu/shared';
+import type { WebSearchProviderPort } from '../infra/web-search/index.js';
+import { buildDesktopExecutionCard } from './open-desktop.cards.js';
+import { createOpenDesktopIntelTools } from './open-desktop-intel.tools.js';
+
+export { buildDesktopExecutionCard } from './open-desktop.cards.js';
 
 const OFFLINE_WAIT_TIMEOUT_MS = 24 * 60 * 60 * 1000 + 15 * 60 * 1000;
 const ONLINE_WAIT_TIMEOUT_MS = 15 * 60 * 1000 + 2 * 60 * 1000;
 
 export const WebProbeInputSchema = z.object({
-  slotId: z.string().trim().min(1, '请选择目标浏览器槽位'),
+  slotId: z.string().trim().min(1).optional(),
   url: z.string().trim().min(1).max(2048).refine(isSafeExternalHttpUrl, '仅允许 http/https 目标网址'),
   taskTitle: z.string().trim().max(160).optional(),
 });
@@ -56,6 +62,32 @@ export interface DesktopPackDispatcherPort {
       readonly args: Record<string, unknown>;
     },
   ): Promise<DesktopDispatchResult>;
+  dispatchIntelAction(
+    ctx: TenantContext,
+    input: {
+      readonly executionId: string;
+      readonly turnId: string;
+      readonly slotId: string;
+      readonly actionCode: 'content.search' | 'content.inspect' | 'geo.probe.batch';
+      readonly taskTitle: string;
+      readonly args: Record<string, unknown>;
+    },
+  ): Promise<DesktopDispatchResult>;
+  selectSlot: DesktopSlotSelector['selectSlot'];
+  checkAndReserveGeoProbeQuota(
+    ctx: TenantContext,
+  ): Promise<
+    | { readonly allowed: true; readonly key: string }
+    | { readonly allowed: false; readonly limit: number; readonly isTrial: boolean }
+  >;
+  refundGeoProbeQuota(key: string): Promise<void>;
+  findExecutionResultData(
+    ctx: TenantContext,
+    executionId: string,
+  ): Promise<{
+    readonly argsJson: Record<string, unknown> | null;
+    readonly resultJson: Record<string, unknown> | null;
+  } | null>;
   assertSlotAccessible(ctx: TenantContext, slotId: string): Promise<void>;
   getSlotDisplayMeta(
     ctx: TenantContext,
@@ -63,26 +95,12 @@ export interface DesktopPackDispatcherPort {
   ): Promise<{ readonly deviceName: string; readonly accountLabel: string; readonly storeName?: string } | null>;
 }
 
-export function buildDesktopExecutionCard(props: DesktopExecutionCardProps): A2UIV1Message {
-  const surfaceId = IdFactory.surface();
-  return {
-    version: '1.0',
-    updateComponents: {
-      surfaceId,
-      components: [
-        {
-          id: 'desktop_exec_root',
-          component: 'desktop_execution',
-          props: props as unknown as Record<string, unknown>,
-        },
-      ],
-    },
-  };
-}
-
 export interface CreateOpenDesktopPackDeps {
   readonly dispatcher: DesktopPackDispatcherPort;
   readonly complianceGuard: ComplianceGuardService;
+  readonly webSearchProvider?: WebSearchProviderPort | null;
+  readonly creditQueryPort?: CreditQueryPort;
+  readonly toolBillingGate?: ToolBillingGatePort;
 }
 
 /** 构造 AI 总管家 open_desktop 纯净 async_hands 能力包 */
@@ -105,10 +123,21 @@ export function createOpenDesktopPack(deps: CreateOpenDesktopPackDeps): SystemCa
         throw AppError.internal('缺少异步执行上下文，无法提交桌面端探测任务');
       }
       const allowOfflineQueue = Boolean(execCtx.isHeadless);
+      let resolvedSlotId = args.slotId;
+      if (!resolvedSlotId) {
+        const picked = await deps.dispatcher.selectSlot(ctx, {
+          purpose: 'general',
+          allowOffline: allowOfflineQueue,
+        });
+        if (!picked.matched) {
+          throw AppError.desktopOffline(picked.messageZh);
+        }
+        resolvedSlotId = picked.slotId;
+      }
       const res = await deps.dispatcher.dispatchOrQueueProbe(ctx, {
         executionId: execCtx.executionId,
         turnId: execCtx.turnId,
-        slotId: args.slotId,
+        slotId: resolvedSlotId as DesktopSlotId,
         url: args.url,
         allowOfflineQueue,
       });
@@ -228,16 +257,24 @@ export function createOpenDesktopPack(deps: CreateOpenDesktopPackDeps): SystemCa
     },
   };
 
+  const intelTools = createOpenDesktopIntelTools({
+    dispatcher: deps.dispatcher,
+    webSearchProvider: deps.webSearchProvider,
+    creditQueryPort: deps.creditQueryPort,
+    toolBillingGate: deps.toolBillingGate,
+  });
+
   return {
     packCode: 'open_desktop',
     displayName: '本地桌面执行端',
-    description: '通过商家本地电脑指纹浏览器执行网页探测存证与知乎图文草稿/发布',
+    description: '通过商家本地电脑指纹浏览器执行站内搜爆款、单条爆款深挖、AI 搜店真机实测、网页探测存证与知乎图文草稿/发布',
     executionMode: 'async_hands',
     preload: false,
-    requiredPermissions: ['workspace.chat', 'desktop.operate'],
+    requiredPermissions: ['workspace.chat'],
     minPlanCode: 'TRIAL',
-    usageGuide: '当需要本机网页探测或知乎发布时先调用 desktop_list_slots 核对可用槽位，再按需加载本包调用对应工具。',
-    tools: [desktopWebProbeTool, desktopZhihuArticleTool],
+    usageGuide:
+      '1) 站内搜爆款调用 desktop_content_search（无需先问 slotId，系统自动隐形选槽并在离线时平滑降级）；2) 单条深挖调用 desktop_content_inspect，收到 content.inspect 终态内容提炼完钩子/结构/痛点后，必须立即调用 desktop_present_inspect_card 呈现结构化卡片，严禁在正文中手写长表；3) 即兴 AI 搜店实测调用 desktop_geo_probe。',
+    tools: [desktopWebProbeTool, desktopZhihuArticleTool, ...intelTools],
   };
 }
 

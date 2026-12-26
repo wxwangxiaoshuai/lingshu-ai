@@ -49,6 +49,7 @@ export interface PgDesktopHandsGatewayStore {
     readonly deviceId: DesktopDeviceId;
     readonly storeId: StoreId | null;
     readonly status: string;
+    readonly argsJson: Record<string, unknown> | null;
     readonly resultJson: Record<string, unknown> | null;
     readonly evidenceRefsJson: Record<string, unknown> | null;
     readonly errorCode: string | null;
@@ -105,7 +106,7 @@ export function createPgDesktopHandsGatewayStore(db: LingShuDb): PgDesktopHandsG
           }
         }
 
-        if (!isTenantWideRole(ctx.role) && (!ctx.storeId || !effectiveStoreId || ctx.storeId !== effectiveStoreId)) {
+        if (!isTenantWideRole(ctx.role) && (!ctx.storeId || (effectiveStoreId !== null && ctx.storeId !== effectiveStoreId))) {
           return { ok: false, errorCode: 'AUTH_FORBIDDEN', errorMessage: '无权调度非授权门店的桌面设备或槽位' };
         }
 
@@ -180,6 +181,7 @@ export function createPgDesktopHandsGatewayStore(db: LingShuDb): PgDesktopHandsG
         deviceId: row.deviceId as DesktopDeviceId,
         storeId: (row.storeId as StoreId | null) ?? null,
         status: row.status,
+        argsJson: row.argsJson ?? null,
         resultJson: row.resultJson ?? null,
         evidenceRefsJson: row.evidenceRefsJson ?? null,
         errorCode: row.errorCode ?? null,

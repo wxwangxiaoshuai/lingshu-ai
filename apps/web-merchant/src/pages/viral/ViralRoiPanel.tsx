@@ -45,7 +45,7 @@ function roiColumns(canViewLeads: boolean, canPublish: boolean, onRefresh: (id: 
       numeric: true,
       cell: (row) => (
         <Text mono>
-          {row.exposure.toLocaleString('zh-CN')} · {engagementOf(row).toLocaleString('zh-CN')} 互动
+          {row.exposure != null ? row.exposure.toLocaleString('zh-CN') : '—'} · {engagementOf(row).toLocaleString('zh-CN')} 互动
         </Text>
       ),
     },
@@ -66,25 +66,41 @@ function roiColumns(canViewLeads: boolean, canPublish: boolean, onRefresh: (id: 
       key: 'metrics',
       header: '回采状态',
       cell: (row) => (
-        <StatusBadge tone={row.metricsStatus === 'COLLECTED' ? 'green' : row.metricsStatus === 'UNAVAILABLE' ? 'gray' : 'blue'}>
-          {metricsStatusLabel(row.metricsStatus)}
-        </StatusBadge>
+        <div className="flex flex-col gap-0.5">
+          <StatusBadge tone={row.metricsStatus === 'COLLECTED' ? 'green' : row.metricsStatus === 'UNAVAILABLE' ? 'gray' : 'blue'}>
+            {metricsStatusLabel(row.metricsStatus)}
+          </StatusBadge>
+          {row.metricsStatus === 'UNAVAILABLE' ? (
+            <Text size="label" tone="muted">作品已删除或设为私密，已停止后续自动回采</Text>
+          ) : null}
+        </div>
       ),
     },
     {
       key: 'refresh',
       header: '操作',
       sticky: 'right',
-      cell: (row) =>
-        canPublish && row.metricsStatus !== 'UNAVAILABLE' ? (
+      cell: (row) => {
+        if (row.metricsStatus === 'UNAVAILABLE') {
+          return (
+            <ViralButton size="card" variant="secondary" disabled>
+              已停采
+            </ViralButton>
+          );
+        }
+        if (!canPublish) {
+          return (
+            <ViralButton size="card" variant="secondary" disabled>
+              无刷新权限
+            </ViralButton>
+          );
+        }
+        return (
           <ViralButton size="card" variant="secondary" onClick={() => onRefresh(row.publishItemId)}>
             刷新数据
           </ViralButton>
-        ) : (
-          <ViralButton size="card" variant="secondary" disabled>
-            已停采
-          </ViralButton>
-        ),
+        );
+      },
     },
   ];
 }
@@ -99,7 +115,7 @@ function ViralRoiTrendModal(props: { readonly open: boolean; readonly work: RoiW
             {work.accountDisplayName} · {metricsStatusLabel(work.metricsStatus)}
           </Text>
           <Text mono>
-            累计曝光 / 播放 {work.exposure.toLocaleString('zh-CN')} · 互动 {engagementOf(work).toLocaleString('zh-CN')}
+            累计曝光 / 播放 {work.exposure != null ? work.exposure.toLocaleString('zh-CN') : '—'} · 互动 {engagementOf(work).toLocaleString('zh-CN')}
           </Text>
           <Text size="label">24 小时 · 72 小时 · 7 天节点由桌面端回采，缺数作品不参与综合互动率。</Text>
           <Text size="label">

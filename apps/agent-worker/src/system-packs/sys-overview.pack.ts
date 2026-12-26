@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { DesktopStatusQueryPort } from '@lingshu/core-domains/agent-ops';
+import type { DesktopSlotSelector, DesktopStatusQueryPort } from '@lingshu/core-domains/agent-ops';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   desktopRepository,
@@ -32,6 +32,7 @@ export interface SysOverviewPackDeps {
   readonly creditQueryPort?: CreditQueryPort;
   readonly skillCatalog?: DbSkillCatalogAdapter;
   readonly desktopStatusPort?: DesktopStatusQueryPort;
+  readonly slotSelector?: DesktopSlotSelector;
 }
 
 async function queryKbOverview(db: LingShuDb, ctx: TenantContext) {
@@ -187,6 +188,16 @@ export function createSysOverviewPack(deps: SysOverviewPackDeps): SystemCapabili
     hitlLevel: 'L1_AUTO',
     executionMode: 'SYNC',
     async execute(ctx, args) {
+      if (deps.slotSelector) {
+        const res = await deps.slotSelector.listEnrichedSlots(ctx, {
+          platform: args.platform as import('@lingshu/shared').DesktopPlatform | undefined,
+          purpose: args.purpose,
+        });
+        if (res.storeFrozen) {
+          return { slots: [], notice: '当前门店已停用，无法查看桌面执行端槽位' };
+        }
+        return { slots: res.slots };
+      }
       const scopedStoreId =
         ctx.role === 'tenant_owner' || ctx.role === 'platform_admin' ? undefined : ctx.storeId;
       if (ctx.role !== 'tenant_owner' && ctx.role !== 'platform_admin' && !scopedStoreId) {

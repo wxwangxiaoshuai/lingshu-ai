@@ -47,6 +47,8 @@ export function DesktopExecutionCard({
   cannotDecideReason,
   resolvedState,
   errorMessage,
+  collapsedWhenCompleted = false,
+  safetyHint,
   readonlyMode = false,
 }: DesktopExecutionCardRenderProps) {
   const { adapter } = useLiquidActionDispatch();
@@ -79,7 +81,30 @@ export function DesktopExecutionCard({
       ? publishMode === 'PUBLISH'
         ? '知乎发布'
         : '知乎草稿'
-      : '网页探测';
+      : actionCode === 'content.search'
+        ? '站内搜爆款'
+        : actionCode === 'content.inspect'
+          ? '单条作品深挖'
+          : actionCode === 'geo.probe.batch'
+            ? 'AI 搜店真机实测'
+            : '网页探测';
+
+  // 925 D-03：完成态原地单行折叠，防与紧随其后的公域情报/深挖/GEO 实测卡双大卡刷屏
+  if (collapsedWhenCompleted && lifecycle === 'COMPLETED') {
+    return (
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-surface-card px-3 py-2 text-label"
+        data-testid="desktop-execution-collapsed"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-hue-green-fg" aria-hidden="true" />
+          <span className="truncate font-medium text-content-primary">{taskTitle}</span>
+          <span className="truncate text-content-muted">· {slotLabel}</span>
+        </div>
+        <StatusBadge tone="green">已完成</StatusBadge>
+      </div>
+    );
+  }
   const safeExternalUrl = externalUrl && isSafeExternalHttpUrl(externalUrl) ? externalUrl : null;
   const isFinal =
     lifecycle === 'COMPLETED' || lifecycle === 'FAILED' || lifecycle === 'CANCELLED' || Boolean(resolvedState);
@@ -221,6 +246,10 @@ export function DesktopExecutionCard({
             <span>打开目标页面</span>
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
           </a>
+        ) : null}
+
+        {safetyHint && (lifecycle === 'RUNNING' || lifecycle === 'NEED_HUMAN') ? (
+          <div className="pt-1 text-caption text-content-muted">{safetyHint}</div>
         ) : null}
       </div>
     </LiquidSurfaceFrame>

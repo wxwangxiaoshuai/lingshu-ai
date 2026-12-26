@@ -308,6 +308,7 @@ export function WorkbenchPage() {
   const a2uiAdapter = useMemo<LiquidActionHostAdapter>(
     () => ({
       canDecide: canApprove,
+      canGenerate: Boolean(user && hasPermission(user.role, 'content.generate')),
       readonlyMode: Boolean(disabledReason),
       onSafeNavigate: (path) => navigate(path),
       onDraftChat: (payload) => {

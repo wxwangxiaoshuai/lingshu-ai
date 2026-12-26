@@ -22,6 +22,7 @@ export interface A2UIBusinessCardRenderContext {
   readonly dataModel: Record<string, unknown>;
   readonly dispatch: (action: LiquidActionSpec) => Promise<unknown>;
   readonly canDecide?: boolean;
+  readonly canGenerate?: boolean;
   readonly readonlyMode?: boolean;
 }
 
@@ -200,6 +201,7 @@ function BusinessCardHost({
           return dispatch(action, { componentId: component.id });
         },
         canDecide: adapter.canDecide,
+        canGenerate: adapter.canGenerate,
         readonlyMode: adapter.readonlyMode,
       })}
     </>

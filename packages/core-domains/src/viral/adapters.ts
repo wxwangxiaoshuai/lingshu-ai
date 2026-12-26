@@ -17,6 +17,10 @@ import {
   type ViralRadarItemId,
 } from '@lingshu/shared';
 import { desktopRepository, viralRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
+import {
+  createDesktopSlotSelector,
+  type DesktopSlotSelector,
+} from '../agent-ops/desktop-slot-selector.js';
 import { evaluateKeywordHighPotential } from './domain/radar-scoring.js';
 import type { ViralHandsPort } from './ports.js';
 
@@ -53,10 +57,25 @@ const PUBLISH_ACTION_BY_PLATFORM: Record<ViralPlatform, string> = {
  */
 export function createViralDesktopDispatchAdapter(deps: {
   readonly db: LingShuDb;
-  readonly redis: { get(key: string): Promise<string | null> };
+  readonly redis: {
+    get(key: string): Promise<string | null>;
+    mget?(...keys: string[]): Promise<Array<string | null>>;
+  };
   readonly handsGateway: ViralDesktopHandsGatewayLike;
+  readonly slotSelector?: DesktopSlotSelector;
   readonly logger?: Logger;
 }) {
+  const slotSelector =
+    deps.slotSelector ??
+    createDesktopSlotSelector({
+      db: deps.db,
+      redis: {
+        mget: (...keys: string[]) =>
+          deps.redis.mget
+            ? deps.redis.mget(...keys)
+            : Promise.all(keys.map((k) => deps.redis.get(k))),
+      },
+    });
   async function resolveSlotDevice(
     tenantId: TenantId,
     slotId: DesktopSlotId,
@@ -81,37 +100,6 @@ export function createViralDesktopDispatchAdapter(deps: {
       online,
       ownerUserId: info.dev.boundByUserId as UserId,
     };
-  }
-
-  async function findOnlineDeviceForPlatform(
-    tenantId: TenantId,
-    platform?: DesktopPlatform,
-  ): Promise<{ readonly deviceId: DesktopDeviceId; readonly slotId?: DesktopSlotId; readonly ownerUserId: UserId } | null> {
-    const { devices, slots } = await withTenantTransaction(deps.db, tenantId, async (tx) => {
-      const [d, s] = await Promise.all([
-        desktopRepository.listDevices(tx, tenantId, { includeRevoked: false }),
-        platform ? desktopRepository.listSlots(tx, tenantId, { platform }) : Promise.resolve([]),
-      ]);
-      return { devices: d, slots: s };
-    });
-    for (const slot of slots) {
-      const dev = devices.find((d) => d.id === slot.deviceId && d.status === 'ACTIVE' && !d.paused);
-      if (!dev) continue;
-      if (await deps.redis.get(RedisKeys.desktopOnline(tenantId, dev.id))) {
-        return {
-          deviceId: dev.id as DesktopDeviceId,
-          slotId: slot.id as DesktopSlotId,
-          ownerUserId: dev.boundByUserId as UserId,
-        };
-      }
-    }
-    for (const dev of devices) {
-      if (dev.status !== 'ACTIVE' || dev.paused) continue;
-      if (await deps.redis.get(RedisKeys.desktopOnline(tenantId, dev.id))) {
-        return { deviceId: dev.id as DesktopDeviceId, ownerUserId: dev.boundByUserId as UserId };
-      }
-    }
-    return null;
   }
 
   const dispatchPublishExecution: NonNullable<ViralHandsPort['dispatchPublishExecution']> = async (
@@ -210,30 +198,36 @@ export function createViralDesktopDispatchAdapter(deps: {
       readonly monitorId: string;
     },
   ): Promise<{ readonly dispatched: boolean; readonly executionId: string | null }> {
-    const target = await findOnlineDeviceForPlatform(tenantId, input.platform as DesktopPlatform);
-    if (!target) return { dispatched: false, executionId: null };
-    const executionId = IdFactory.agentLedgerEntry();
     const ctx: TenantContext = {
       traceId: IdFactory.trace(),
       tenantId,
       storeId: input.storeId,
-      userId: target.ownerUserId,
+      userId: 'usr_system_viral' as UserId,
       role: 'store_manager',
     };
+    // 925 D-02：统一复用 DesktopSlotSelector，传入 allowOffline=true 支撑离线入 24h 队列
+    const selected = await slotSelector.selectSlot(ctx, {
+      purpose: 'viral_sweep',
+      preferredPlatform: input.platform as DesktopPlatform,
+      allowOffline: true,
+    });
+    if (!selected.matched) return { dispatched: false, executionId: null };
+    const executionId = IdFactory.agentLedgerEntry();
     const ack = await deps.handsGateway.sendDispatch(ctx, {
       executionId,
       turnId: '',
       idempotencyKey: `viral_sweep:${input.monitorId}:${Math.floor(Date.now() / 3_600_000)}`,
       toolName: 'viral.benchmark_sweep',
       args: {
-        deviceId: target.deviceId,
-        slotId: target.slotId,
+        deviceId: selected.deviceId,
+        slotId: selected.slotId,
         storeId: input.storeId,
         actionCode: 'viral.benchmark_sweep',
         monitorId: input.monitorId,
         platform: input.platform,
         targetValue: input.targetValue,
         taskTitle: `对标账号巡检 · ${input.targetValue.slice(0, 20)}`,
+        allowOfflineQueue: true,
       },
       timeoutMs: VIRAL_DESKTOP_TIMEOUTS_MS.RUNNING_UPLOAD,
     });

@@ -6,6 +6,7 @@ import type {
   AgentMemoryService,
   AgentOpsConnectorQueryPort,
   AgentSkillService,
+  DesktopSlotSelector,
   DesktopStatusQueryPort,
   ProactiveRoutineExecutor,
   ProactiveRoutineService,
@@ -27,6 +28,7 @@ import {
   type HandsDispatchPort,
   type HitlCustomCardBuilder,
   type SystemCapabilityPackRegistry,
+  type ToolBillingGatePort,
 } from '@lingshu/agent-runtime';
 import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { PricingService } from '@lingshu/core-domains/catalog-pricing';
@@ -86,6 +88,8 @@ export interface AssembleSystemPacksDeps {
   readonly fileQueryPort?: FileQueryPort;
   readonly desktopDispatcher?: DesktopPackDispatcherPort;
   readonly desktopStatusPort?: DesktopStatusQueryPort;
+  readonly desktopSlotSelector?: DesktopSlotSelector;
+  readonly toolBillingGate?: ToolBillingGatePort;
   readonly assetVersion?:Parameters<typeof createAssetDistribution>[0]['version'];
   readonly geoPackDeps?: SysGeoPackDeps;
   readonly viralPackDeps?: SysViralPackDeps;
@@ -103,6 +107,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       creditQueryPort: deps.creditQueryPort,
       skillCatalog: deps.skillCatalog,
       desktopStatusPort: deps.desktopStatusPort,
+      slotSelector: deps.desktopSlotSelector,
     }),
     createSysNavPack(),
     ...(deps.assetVersion?[createSysAssetsPack(createAssetDistribution({db:deps.db,version:deps.assetVersion,
@@ -174,6 +179,9 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
           createOpenDesktopPack({
             dispatcher: deps.desktopDispatcher,
             complianceGuard: deps.complianceGuard,
+            webSearchProvider: deps.webSearchProvider,
+            creditQueryPort: deps.creditQueryPort,
+            toolBillingGate: deps.toolBillingGate,
           }),
         ]
       : []),
