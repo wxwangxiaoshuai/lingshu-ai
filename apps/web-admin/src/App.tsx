@@ -12,6 +12,7 @@ import { AdminKybDetailPage } from './pages/kyb/AdminKybDetailPage';
 import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
 import { AdminKbPage } from './pages/kb/AdminKbPage';
 import { AdminJobsPage } from './pages/jobs/AdminJobsPage';
+import { DesktopNodesPage } from './pages/desktop-nodes/DesktopNodesPage';
 import { AdminCompliancePage } from './pages/compliance/AdminCompliancePage';
 import { AdminGeoGovernancePage } from './pages/geo/AdminGeoGovernancePage';
 import { AdminAgentObservabilityPage } from './pages/agent-observability/AdminAgentObservabilityPage';
@@ -155,6 +156,15 @@ export function App() {
             element={
               <AdminRouteGuard requiredPermissions={['admin.agent.read']}>
                 <AdminConnectorsPage />
+              </AdminRouteGuard>
+            }
+          />
+
+          <Route
+            path="/desktop-nodes"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.overview.read']}>
+                <DesktopNodesPage />
               </AdminRouteGuard>
             }
           />

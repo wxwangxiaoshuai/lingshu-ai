@@ -259,6 +259,8 @@ import {
   createRedisDesktopStatusPort,
 } from '@lingshu/core-domains/agent-ops';
 import { createDesktopService } from './modules/desktop/desktop.service.js';
+import { createAdminDesktopService } from './modules/desktop/admin-desktop.service.js';
+import { registerAdminDesktopRoutes } from './modules/desktop/admin-desktop.routes.js';
 import { registerDesktopWssGateway } from './modules/desktop/desktop-wss.gateway.js';
 import { registerMerchantDesktopRoutes } from './modules/desktop/merchant-desktop.routes.js';
 import { registerPublicDesktopRoutes } from './modules/desktop/public-desktop.routes.js';
@@ -1219,6 +1221,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // Feature 935：初始化桌面端服务、跨实例 RPC 网关与 WSS 网关（挂载在根 app 避免 /api/v1/merchant 前缀污染）
   const desktopInstanceId = process.env.HOSTNAME ?? `api-${process.pid}`;
   let desktopService: ReturnType<typeof createDesktopService> | undefined;
+  let adminDesktopService: ReturnType<typeof createAdminDesktopService> | undefined;
   let geoModule: GeoModule | undefined;
   let sharedViralModule: ViralModule | undefined;
   let geoLeadIngestPort: import('@lingshu/core-domains/lead').LeadIngestPort | undefined;
@@ -1317,6 +1320,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       redis: redisHandle.client,
       logger,
       instanceId: desktopInstanceId,
+      enqueueGeoDesktopSettled,
+    });
+    adminDesktopService = createAdminDesktopService({
+      db: dbHandle.db,
+      redis: redisHandle.client,
+      logger,
       enqueueGeoDesktopSettled,
     });
     desktopRpcSub = redisHandle.client.duplicate();
@@ -2388,7 +2397,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     async (adminApp) => {
       registerAdminAuthRoutes(adminApp, { adminAuthService, guards, env });
       registerAdminTenantRoutes(adminApp, { tenantService, guards });
-      registerAdminOverviewRoutes(adminApp, { tenantQueryPort, guards });
+      registerAdminOverviewRoutes(adminApp, { tenantQueryPort, guards, adminDesktopService, logger });
+      if (adminDesktopService) {
+        registerAdminDesktopRoutes(adminApp, { service: adminDesktopService, guards });
+      }
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
       registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, guards });
       if (dbHandle) registerRecoveryRoutes(adminApp, dbHandle.db, guards);

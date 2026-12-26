@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
 import type { StoreId, StoreStatus, TenantId } from '@lingshu/shared';
-import type { AnyDbTx, TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { stores, users } from '../schema/tenant.js';
 
 export type StoreRow = typeof stores.$inferSelect;
@@ -165,6 +165,19 @@ export const storeRepository = {
       .where(and(eq(stores.tenantId, tenantId), eq(stores.id, storeId), isNull(stores.deletedAt)))
       .returning();
     return rows[0] ?? null;
+  },
+
+  /** 平台级批量查询门店可读名称 */
+  async findNamesByIdsPlatform(tx: PlatformTx, ids: readonly StoreId[]): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    const uniqueIds = [...new Set(ids)].filter(Boolean);
+    if (uniqueIds.length === 0) return result;
+    const rows = await tx
+      .select({ id: stores.id, name: stores.name })
+      .from(stores)
+      .where(inArray(stores.id, uniqueIds));
+    for (const row of rows) result.set(row.id, row.name);
+    return result;
   },
 
   async softDelete(tx: TenantTx, tenantId: TenantId, storeId: StoreId): Promise<StoreRow | null> {

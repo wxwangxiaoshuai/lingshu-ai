@@ -257,6 +257,18 @@ export const tenantRepository = {
     return result;
   },
 
+  /** 平台级按商家名称模糊检索租户 ID，供跨租户运维列表使用 */
+  async findIdsByNameLikePlatform(tx: PlatformTx, keyword: string): Promise<TenantId[]> {
+    const trimmed = keyword.trim();
+    if (!trimmed) return [];
+    const rows = await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(and(ilike(tenants.name, `%${trimmed}%`), isNull(tenants.deletedAt)))
+      .limit(200);
+    return rows.map((row) => row.id as TenantId);
+  },
+
   async create(tx: TenantTx, input: CreateTenantInput): Promise<TenantRow> {
     const rows = await tx
       .insert(tenants)

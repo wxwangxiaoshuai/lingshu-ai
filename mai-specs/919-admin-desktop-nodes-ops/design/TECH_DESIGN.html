@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>管理端桌面端与节点运维台 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构与原则</a>
+        <a href="#decisions">关键决策</a>
+        <a href="#schema">数据结构</a>
+        <a href="#dataflow">数据流</a>
+        <a href="#modules">模块与接口</a>
+        <a href="#code">变更与核心代码</a>
+        <a href="#risks">风险与兼容</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">管理端桌面端与节点运维台</h1>
+          <p class="hero-lead">复用 935 设备、槽位、执行与 Redis 心跳，为平台运营补齐跨租户健康观测、设备检索和紧急解绑强踢，并接通系统概览在线数与离线待办。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 420 210" width="100%" height="auto" role="img" aria-label="管理端运维台与桌面执行底座关系">
+              <rect x="12" y="18" width="120" height="70" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="24" y="42" fill="var(--doc-brand)" font-size="12" font-weight="700">管理端页面</text>
+              <text x="24" y="62" fill="var(--doc-text)" font-size="10.5">大盘 / 列表 / 详情</text>
+              <text x="24" y="78" fill="var(--doc-text)" font-size="10.5">紧急解绑确认</text>
+              <rect x="150" y="18" width="120" height="70" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="162" y="42" fill="var(--doc-brand)" font-size="12" font-weight="700">Admin API</text>
+              <text x="162" y="62" fill="var(--doc-text)" font-size="10.5">PlatformTx 查询</text>
+              <text x="162" y="78" fill="var(--doc-text)" font-size="10.5">审计 + 强踢</text>
+              <rect x="288" y="18" width="120" height="70" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.4" stroke-width="1.4"/>
+              <text x="300" y="42" fill="var(--doc-text)" font-size="12" font-weight="700">935 底座</text>
+              <text x="300" y="62" fill="var(--doc-text)" font-size="10.5">三表 + Redis 心跳</text>
+              <text x="300" y="78" fill="var(--doc-text)" font-size="10.5">WSS KICK</text>
+              <rect x="80" y="118" width="260" height="72" rx="10" fill="none" stroke="var(--doc-brand)" stroke-dasharray="4 3"/>
+              <text x="96" y="144" fill="var(--doc-brand)" font-size="12" font-weight="700">本期不做</text>
+              <text x="96" y="164" fill="var(--doc-text)" font-size="10.5">版本灰度 · 代商家配对 · 截图回看</text>
+              <line x1="132" y1="53" x2="150" y2="53" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <line x1="270" y1="53" x2="288" y2="53" stroke="var(--doc-brand)" stroke-width="1.6"/>
+            </svg>
+          </div>
+          <figcaption>管理端只读观测叠加紧急切断，执行与心跳仍由既有桌面底座承担。</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>整体架构与原则</h2>
+          <p>零新表；管理端路由与商家端隔离；跨租户走 PlatformTx；详情脱敏；解绑写审计并复用强踢。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>页面、接口、仓储与既有 WSS 的依赖方向。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+    AdminUI["web-admin /desktop-nodes"] --> AdminAPI["/api/v1/admin/desktop/*"]
+    Overview["/api/v1/admin/overview"] --> Fleet["AdminDesktopService"]
+    AdminAPI --> Fleet
+    Fleet --> Repo["desktopRepository *Platform"]
+    Fleet --> Redis["Redis 心跳 MGET"]
+    Fleet --> Names["tenant/store 名称批量查询"]
+    Fleet --> Unbind["强踢 + 审计"]
+    Unbind --> WSS["既有 KICK / device.revoked"]</pre></details>
+          </figure>
+        </section>
+        <section id="decisions">
+          <h2>关键决策</h2>
+          <div class="table-wrap"><table>
+            <thead><tr><th>决策</th><th>推荐</th></tr></thead>
+            <tbody>
+              <tr><td>D1 零新表</td><td>复用 935 三表，不为灰度预建发布表</td></tr>
+              <tr><td>D2 在线口径</td><td>Redis 心跳键存在即在线，与商家端一致</td></tr>
+              <tr><td>D3 解绑复用</td><td>同一清理函数改为 AnyDbTx + 显式 tenantId</td></tr>
+              <tr><td>D4 权限</td><td>查看 overview.read，解绑 tenants.manage</td></tr>
+              <tr><td>D5 名称回填</td><td>先查设备，再批量查租户/门店名</td></tr>
+            </tbody>
+          </table></div>
+        </section>
+        <section id="schema">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>本期只读使用的既有实体，无新增表。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    desktop_devices ||--o{ desktop_slots : device_id
+    desktop_devices ||--o{ desktop_executions : device_id
+    desktop_devices {
+      text id PK
+      text tenant_id
+      text device_name
+      text app_version
+      text status
+      boolean paused
+    }
+    desktop_slots {
+      text id PK
+      text health
+      text account_label
+    }
+    desktop_executions {
+      text id PK
+      text task_title
+      text status
+      text error_message
+    }</pre></details>
+          </figure>
+        </section>
+        <section id="dataflow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>数据流</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>紧急解绑从确认到强踢的顺序。</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    participant Ops as 平台运营
+    participant API as admin desktop API
+    participant PG as PostgreSQL
+    participant Redis as Redis
+    participant WSS as WSS 网关
+    Ops->>API: POST force-unbind + reason
+    API->>PG: PlatformTx 清理设备/任务并写审计
+    API->>Redis: SET revoked + GETDEL online
+    API->>Redis: PUBLISH KICK
+    Redis->>WSS: 关闭套接字 4001
+    API-->>Ops: 已紧急解绑</pre></details>
+          </figure>
+        </section>
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块与接口</h2>
+          <div class="table-wrap"><table>
+            <thead><tr><th>方法</th><th>路径</th><th>权限</th></tr></thead>
+            <tbody>
+              <tr><td>GET</td><td>/desktop/fleet-summary</td><td>admin.overview.read</td></tr>
+              <tr><td>GET</td><td>/desktop/devices</td><td>admin.overview.read</td></tr>
+              <tr><td>GET</td><td>/desktop/devices/:deviceId</td><td>admin.overview.read</td></tr>
+              <tr><td>POST</td><td>/desktop/devices/:deviceId/force-unbind</td><td>admin.tenants.manage</td></tr>
+            </tbody>
+          </table></div>
+        </section>
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更与核心代码</h2>
+          <pre class="language-diff"><code>+ packages/shared/src/admin-desktop.ts 管理端 DTO 与标签
+! packages/db/src/repositories/desktop.repo.ts 平台查询与解绑清理
++ apps/api/src/modules/desktop/admin-desktop.service.ts 运维编排
++ apps/web-admin/src/pages/desktop-nodes/ 运维台页面
+! apps/api/src/modules/platform-overview/admin-overview.routes.ts 接通在线/离线数</code></pre>
+          <p>拟议代码见同目录 CODE_DESIGN.md：在线筛选先 MGET 再分页；详情只投影标题、状态与失败原因。</p>
+        </section>
+        <section id="risks">
+          <h2>风险与兼容</h2>
+          <p>在线筛选在服务层分页，按 2000 台在役上限可接受。解绑后需同样入队 GEO 结算。商家协议不变。</p>
+        </section>
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本期只补平台看得见、切得断的最小运维闭环：复用 935 数据与强踢，新增隔离的管理端读写，不引入发布灰度体系。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

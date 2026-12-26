@@ -21,6 +21,7 @@ export interface OverviewData {
   /** null = 尚未接入，UI 显示 — */
   grossMarginPct: number | null;
   onlineDesktopNodes: number | null;
+  offlineDesktopNodes: number | null;
   complianceBlocksToday: number | null;
 }
 
@@ -100,12 +101,24 @@ function OverviewSummaryPanel({ data }: { readonly data: OverviewData }) {
         <Text size="label" tone="muted">— 表示尚未接入</Text>
       </div>
       <div className="admin-overview-todo">
-        {PENDING_CATEGORIES.map((name) => (
-          <div key={name} className="admin-overview-todo-item" title="数据接入中">
-            <span>{name}</span>
-            <span className="admin-overview-todo-value">—</span>
-          </div>
-        ))}
+        {PENDING_CATEGORIES.map((name) => {
+          const offlineReady = name === '桌面端离线' && data.offlineDesktopNodes != null;
+          const value = offlineReady ? String(data.offlineDesktopNodes) : '—';
+          if (offlineReady) {
+            return (
+              <Link key={name} to="/desktop-nodes?status=offline" className="admin-overview-todo-item">
+                <span>{name}</span>
+                <span className="admin-overview-todo-value">{value}</span>
+              </Link>
+            );
+          }
+          return (
+            <div key={name} className="admin-overview-todo-item" title="数据接入中">
+              <span>{name}</span>
+              <span className="admin-overview-todo-value">{value}</span>
+            </div>
+          );
+        })}
       </div>
       <div className="admin-overview-metrics">
         {metrics.map((m) => (
@@ -114,9 +127,17 @@ function OverviewSummaryPanel({ data }: { readonly data: OverviewData }) {
               <m.Icon strokeWidth={1.75} aria-hidden="true" />
               <span>{m.label}</span>
             </div>
-            <strong className={m.accent ? 'admin-overview-metric-value is-accent' : 'admin-overview-metric-value'}>
-              {m.value}
-            </strong>
+            {m.label === '在线桌面执行端' && data.onlineDesktopNodes != null ? (
+              <Link to="/desktop-nodes">
+                <strong className={m.accent ? 'admin-overview-metric-value is-accent' : 'admin-overview-metric-value'}>
+                  {m.value}
+                </strong>
+              </Link>
+            ) : (
+              <strong className={m.accent ? 'admin-overview-metric-value is-accent' : 'admin-overview-metric-value'}>
+                {m.value}
+              </strong>
+            )}
           </div>
         ))}
       </div>

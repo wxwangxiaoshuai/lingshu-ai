@@ -6,7 +6,7 @@ import type {
   StoreId,
   TenantId,
 } from '@lingshu/shared';
-import type { PlatformTx, TenantTx } from '../client.js';
+import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { withSavepoint } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import {
@@ -751,7 +751,7 @@ export const desktopRepository = {
 
   /** 解绑设备事务内原子状态收口 */
   async revokeDeviceAndCleanup(
-    tx: TenantTx,
+    tx: AnyDbTx,
     tenantId: TenantId,
     deviceId: DesktopDeviceId,
     operatorUserId: string,

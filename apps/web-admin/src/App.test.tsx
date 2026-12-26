@@ -36,14 +36,15 @@ function mockJsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () => {
-  it('AC-02: / 自动跳至 /overview，左侧展示 4 领域轻分组共 18 个入口并渲染 4 格指标卡', async () => {
+  it('AC-02: / 自动跳至 /overview，左侧展示 4 领域轻分组共 19 个入口并渲染 4 格指标卡', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       mockJsonResponse({
         ok: true,
         data: {
           activeTenants: 42,
           grossMarginPct: null,
-          onlineDesktopNodes: null,
+          onlineDesktopNodes: 3,
+          offlineDesktopNodes: 2,
           complianceBlocksToday: null,
         },
       }),
@@ -52,7 +53,7 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     renderAdminApp('/');
 
     const nav = screen.getByRole('navigation', { name: '管理端主导航' });
-    expect(nav.querySelectorAll('a')).toHaveLength(18);
+    expect(nav.querySelectorAll('a')).toHaveLength(19);
     expect(nav.textContent).not.toContain('门店与用户');
     expect(screen.getByText('租户与客户')).toBeTruthy();
     expect(screen.getByText('AI 能力与运行')).toBeTruthy();
@@ -64,7 +65,9 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     });
     // C-15 / Page 09：未接入 KPI 与待办一律显示「—」，严禁假数据
     const emDashes = screen.getAllByText('—');
-    expect(emDashes.length).toBeGreaterThanOrEqual(7);
+    expect(emDashes.length).toBeGreaterThanOrEqual(5);
+    expect(screen.getByText('3')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /桌面端离线/ }).getAttribute('href')).toBe('/desktop-nodes?status=offline');
     expect(screen.queryByText('68.5%')).toBeNull();
     expect(screen.queryByText(/暂无待处理/)).toBeNull();
     expect(screen.getAllByText(/尚未接入/).length).toBeGreaterThan(0);
@@ -169,6 +172,35 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
   });
 
   it('AC-02 & AC-03 & P2-01: 未上线路由 ComingSoon、未知路由 404、未登录自动跳转登录页、加载骨架与错误归类', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/desktop/fleet-summary')) {
+        return mockJsonResponse({
+          ok: true,
+          data: {
+            activeCount: 0,
+            onlineCount: 0,
+            offlineCount: 0,
+            pausedCount: 0,
+            queuedTaskCount: 0,
+            runningTaskCount: 0,
+            loginExpiredSlotCount: 0,
+            needHumanSlotCount: 0,
+            appVersions: [],
+          },
+        });
+      }
+      return mockJsonResponse({
+        ok: true,
+        data: { items: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0, hasMore: false } },
+      });
+    });
+    renderAdminApp('/desktop-nodes');
+    expect(await screen.findByRole('heading', { name: '桌面端与节点' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '桌面端与节点即将上线' })).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+
     renderAdminApp('/audit-logs');
     expect(screen.getByRole('heading', { level: 2, name: '审计日志即将上线' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '返回 系统概览' })).toBeTruthy();

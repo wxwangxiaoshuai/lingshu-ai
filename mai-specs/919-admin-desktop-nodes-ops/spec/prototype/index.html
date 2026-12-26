@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>桌面端与节点 · 高保真原型（静态演示）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --signal: #0085ff;
+      --brand: #0073eb;
+      --brand-action: #0065ce;
+      --brand-subtle: #eaf4ff;
+    }
+    body { padding-bottom: 72px; }
+    .admin { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+    .side { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px 12px; }
+    .brand { font-weight: 600; padding: 4px 10px 16px; }
+    .nav { display: block; padding: 8px 10px; border-radius: 6px; color: var(--content); text-decoration: none; }
+    .nav[aria-current="page"] { background: var(--brand-subtle); color: var(--brand-action); font-weight: 600; }
+    .group { margin: 14px 10px 6px; font-size: 12px; color: var(--muted); }
+    .main { padding: 20px 24px 32px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px; text-align: left; cursor: pointer; }
+    .kpi strong { display: block; font-size: 22px; margin-top: 4px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .filters .input, .filters select { width: auto; min-width: 140px; height: 32px; }
+    .filters .search { min-width: 240px; flex: 1; }
+    .sub { font-size: 12px; color: var(--subtle); margin-top: 2px; }
+    .ops { text-align: right; white-space: nowrap; }
+    .empty { text-align: center; padding: 48px 16px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .42); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 40; }
+    .modal { width: min(760px, 100%); max-height: 86vh; overflow: auto; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-3); }
+    .modal header, .modal footer { padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .modal header { border-bottom: 1px solid var(--hairline); }
+    .modal footer { border-top: 1px solid var(--hairline); justify-content: flex-end; }
+    .modal .body { padding: 16px 20px; display: grid; gap: 16px; }
+    .kv { display: grid; grid-template-columns: 96px 1fr; gap: 6px 12px; }
+    .btn.danger-outline { border-color: var(--danger-solid); color: var(--danger); background: #fff; }
+    @media (max-width: 960px) {
+      .admin { grid-template-columns: 1fr; }
+      .side { display: none; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="admin">
+    <aside class="side">
+      <div class="brand">灵枢 AI 管理控制台</div>
+      <a class="nav" href="#">系统概览</a>
+      <div class="group">AI 能力与运行</div>
+      <a class="nav" href="#">模型网关</a>
+      <a class="nav" href="#">知识库</a>
+      <a class="nav" href="#">数字员工</a>
+      <a class="nav" href="#">插件与连接器</a>
+      <a class="nav" href="#" aria-current="page">桌面端与节点</a>
+      <a class="nav" href="#">任务与队列</a>
+    </aside>
+    <main class="main">
+      <div class="head">
+        <h1 class="h1">桌面端与节点</h1>
+        <button class="btn" type="button">刷新</button>
+      </div>
+
+      <section id="view-default">
+        <div class="kpis">
+          <button class="kpi" type="button"><span class="label">在役电脑</span><strong class="mono">18</strong></button>
+          <button class="kpi" type="button"><span class="label">在线</span><strong class="mono">11</strong></button>
+          <button class="kpi" type="button"><span class="label">离线</span><strong class="mono">7</strong></button>
+          <button class="kpi" type="button"><span class="label">已暂停</span><strong class="mono">1</strong></button>
+          <button class="kpi" type="button"><span class="label">待领任务</span><strong class="mono">4</strong></button>
+          <button class="kpi" type="button"><span class="label">执行中任务</span><strong class="mono">3</strong></button>
+          <button class="kpi" type="button"><span class="label">待登录账号</span><strong class="mono">5</strong></button>
+          <button class="kpi" type="button"><span class="label">需本机验证</span><strong class="mono">2</strong></button>
+        </div>
+        <div class="filters">
+          <input class="input search" placeholder="搜索商家、电脑或设备编号" />
+          <select class="input"><option>全部状态</option><option>在线</option><option>离线</option></select>
+          <select class="input"><option>全部暂停状态</option><option>已暂停</option><option>未暂停</option></select>
+          <select class="input"><option>全部系统</option><option>macOS</option><option>Windows</option></select>
+          <select class="input"><option>全部版本</option><option>0.1.0</option></select>
+        </div>
+        <div class="canvas-card" style="overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>电脑 / 商家</th>
+                <th>门店</th>
+                <th>系统与版本</th>
+                <th>状态</th>
+                <th>账号健康</th>
+                <th>最近心跳</th>
+                <th class="ops">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row">
+                <td>前台接待电脑<div class="sub mono">ddev_8f21 · 青禾口腔</div></td>
+                <td>滨江店</td>
+                <td>macOS · 0.1.0</td>
+                <td><span class="pill ok">在线</span></td>
+                <td>3 个账号 · 1 个待登录</td>
+                <td class="mono">12-26 22:41:08</td>
+                <td class="ops"><button class="btn ghost" type="button" data-open="detail">查看详情</button></td>
+              </tr>
+              <tr class="row">
+                <td>仓储值班机<div class="sub mono">ddev_19ac · 北岛烘焙研究所（湖滨旗舰店超长名称）</div></td>
+                <td>未指定门店</td>
+                <td>Windows · 0.1.0</td>
+                <td><span class="pill mute">离线</span></td>
+                <td>2 个账号 · 全部就绪</td>
+                <td class="mono">12-26 18:02:44</td>
+                <td class="ops"><button class="btn ghost" type="button" data-open="detail">查看详情</button></td>
+              </tr>
+              <tr class="row">
+                <td>店长笔记本<div class="sub mono">ddev_77b0 · 青禾口腔</div></td>
+                <td>城西店</td>
+                <td>macOS · 0.1.0</td>
+                <td><span class="pill ok">在线</span> <span class="pill warn">已暂停</span></td>
+                <td>1 个账号 · 需本机验证</td>
+                <td class="mono">12-26 22:40:51</td>
+                <td class="ops"><button class="btn ghost" type="button" data-open="detail">查看详情</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="view-empty" hidden>
+        <div class="empty">
+          <h2 class="h2">还没有在役电脑</h2>
+          <p class="muted">商家完成配对后，电脑会出现在这里。</p>
+        </div>
+      </section>
+
+      <section id="view-filter-empty" hidden>
+        <div class="empty">
+          <h2 class="h2">没有符合条件的电脑</h2>
+          <p><button class="btn" type="button">清除筛选</button></p>
+        </div>
+      </section>
+
+      <section id="view-error" hidden>
+        <div class="banner warn">桌面执行端状态加载失败，请重试。 <button class="btn" type="button">重试</button></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="detail" hidden>
+    <div class="modal" role="dialog" aria-labelledby="detail-title">
+      <header>
+        <h2 class="h2" id="detail-title">前台接待电脑</h2>
+        <button class="btn" type="button" data-close="detail">关闭</button>
+      </header>
+      <div class="body">
+        <div class="kv">
+          <span class="muted">商家</span><span>青禾口腔</span>
+          <span class="muted">门店</span><span>滨江店</span>
+          <span class="muted">系统</span><span>macOS 15.2 · 0.1.0</span>
+          <span class="muted">状态</span><span>在线</span>
+          <span class="muted">最近心跳</span><span class="mono">2026-12-26 22:41:08</span>
+        </div>
+        <div>
+          <h3 class="h2">平台账号</h3>
+          <table>
+            <thead><tr><th>账号</th><th>用途</th><th>健康</th></tr></thead>
+            <tbody>
+              <tr><td>青禾口腔官方<div class="sub">小红书</div></td><td>内容发布</td><td><span class="pill ok">就绪</span></td></tr>
+              <tr><td>滨江店探店号<div class="sub">抖音</div></td><td>内容发布</td><td><span class="pill warn">待登录</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h3 class="h2">最近任务</h3>
+          <table>
+            <thead><tr><th>任务</th><th>状态</th><th>时间</th></tr></thead>
+            <tbody>
+              <tr><td>发布小红书笔记「周末洁牙档期」</td><td><span class="pill bad">失败</span><div class="sub">账号登录已过期，请在电脑上重新登录</div></td><td class="mono">22:18</td></tr>
+              <tr><td>回采抖音作品 24 小时数据</td><td><span class="pill ok">已完成</span></td><td class="mono">21:06</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <footer>
+        <button class="btn danger-outline" type="button" data-open="confirm" id="unbind-btn">紧急解绑</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="confirm" hidden>
+    <div class="modal" role="dialog" aria-labelledby="confirm-title" style="width:min(520px,100%)">
+      <header>
+        <h2 class="h2" id="confirm-title">紧急解绑这台电脑？</h2>
+      </header>
+      <div class="body">
+        <p>解绑后「前台接待电脑」将立即断开，青禾口腔 需重新配对才能继续执行任务。待领任务会取消，执行中的任务会转为待人工核实。</p>
+        <label class="field">解绑原因
+          <textarea class="input" id="reason" placeholder="例如：电脑遗失，商家申请紧急切断"></textarea>
+        </label>
+        <div class="err-text" id="reason-err" hidden>请填写 4 到 200 字的解绑原因。</div>
+      </div>
+      <footer>
+        <button class="btn" type="button" data-close="confirm">取消</button>
+        <button class="btn danger" type="button" id="confirm-unbind">紧急解绑</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" data-state="default" aria-pressed="true">默认</button>
+    <button type="button" data-state="empty">全网空态</button>
+    <button type="button" data-state="filter-empty">筛选空态</button>
+    <button type="button" data-state="error">加载失败</button>
+    <button type="button" data-state="detail">详情弹窗</button>
+    <button type="button" data-state="confirm">解绑确认</button>
+    <button type="button" data-state="readonly">只读无解绑</button>
+  </div>
+
+  <script>
+    const views = ['default', 'empty', 'filter-empty', 'error'];
+    function showState(state) {
+      views.forEach((name) => {
+        document.getElementById('view-' + name).hidden = name !== (['empty','filter-empty','error'].includes(state) ? state : 'default');
+      });
+      document.getElementById('detail').hidden = !(state === 'detail' || state === 'confirm' || state === 'readonly');
+      document.getElementById('confirm').hidden = state !== 'confirm';
+      document.getElementById('unbind-btn').hidden = state === 'readonly';
+      document.querySelectorAll('.proto-bar [data-state]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', btn.dataset.state === state ? 'true' : 'false');
+      });
+    }
+    document.querySelectorAll('.proto-bar [data-state]').forEach((btn) => {
+      btn.addEventListener('click', () => showState(btn.dataset.state));
+    });
+    document.querySelectorAll('[data-open]').forEach((btn) => {
+      btn.addEventListener('click', () => showState(btn.dataset.open));
+    });
+    document.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => showState(btn.dataset.close === 'confirm' ? 'detail' : 'default'));
+    });
+    document.getElementById('confirm-unbind').addEventListener('click', () => {
+      const value = document.getElementById('reason').value.trim();
+      document.getElementById('reason-err').hidden = value.length >= 4 && value.length <= 200;
+    });
+  </script>
+</body>
+</html>

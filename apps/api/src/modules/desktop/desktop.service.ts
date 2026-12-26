@@ -4,10 +4,6 @@ import {
   type PlanCode,
 } from '@lingshu/billing';
 import {
-  downgradeHandsEntryToReconcileInTx,
-} from '@lingshu/agent-runtime';
-import {
-  agentSignalRepository,
   desktopRepository,
   storeRepository,
   tenantRepository,
@@ -22,11 +18,7 @@ import {
   AppError,
   assertPermission,
   IdFactory,
-  isGeoDesktopActionCode,
   RedisKeys,
-  SignalKeys,
-  type AgentLedgerEntryId,
-  type AgentTurnId,
   type DesktopDeviceId,
   type DesktopExecutionId,
   type DesktopSlotId,
@@ -36,6 +28,11 @@ import {
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
+import {
+  kickRevokedDesktopDevice,
+  publishDesktopUnbindFollowups,
+  settleDesktopUnbindInTx,
+} from './desktop-unbind.js';
 import type { RedisHandle } from '@lingshu/redis';
 
 type DesktopRedisClient = RedisHandle['client'];
@@ -44,7 +41,6 @@ const PAIR_CODE_TTL_SEC = 300;
 const PAIR_TICKET_TTL_SEC = 60;
 const PAIR_FAIL_WINDOW_SEC = 900;
 const PAIR_MAX_FAILS = 5;
-const REVOKED_BLACKLIST_TTL_SEC = 120;
 
 export interface DesktopPairSession {
   readonly tenantId: TenantId;
@@ -151,15 +147,6 @@ if obj.status ~= 'CONFIRMED' then
   return 'WAITING_CONFIRM'
 end
 redis.call('DEL', KEYS[1])
-return raw
-`;
-
-/** 事务提交后原子读取最新在线路由并删键，防解绑期间设备切实例漏发 KICK */
-const GETDEL_ONLINE_LUA = `
-local raw = redis.call('GET', KEYS[1])
-if raw then
-  redis.call('DEL', KEYS[1])
-end
 return raw
 `;
 
@@ -756,7 +743,6 @@ export function createDesktopService(deps: DesktopServiceDeps) {
     async unbindDevice(ctx: TenantContext, deviceId: DesktopDeviceId) {
       assertPermission(ctx, 'desktop.bind');
       const now = new Date();
-      const onlineKey = RedisKeys.desktopOnline(ctx.tenantId, deviceId);
 
       const { cancelledCount, reconcileCount, wakes, committed, geoSettledItems } = await withTenantTransaction(
         deps.db,
@@ -772,68 +758,11 @@ export function createDesktopService(deps: DesktopServiceDeps) {
             ctx.userId,
             now,
           );
-          const wakeList: string[] = [];
-          const committedList: Array<{ sessionId: string; lastSeq: number }> = [];
-          const geoList: Array<{
-            readonly tenantId: TenantId;
-            readonly desktopExecutionId?: string;
-            readonly probeResultId?: string;
-            readonly terminalClass: 'CANCELLED' | 'RECONCILE_REQUIRED';
-          }> = [];
-
-          for (const item of cleanup.cancelledOffline) {
-            if (isGeoDesktopActionCode(item.actionCode)) {
-              geoList.push({
-                tenantId: ctx.tenantId,
-                desktopExecutionId: item.ledgerEntryId ?? item.id,
-                probeResultId:
-                  typeof item.argsJson?.['probeResultId'] === 'string'
-                    ? (item.argsJson['probeResultId'] as string)
-                    : undefined,
-                terminalClass: 'CANCELLED',
-              });
-            }
-            if (item.ledgerEntryId) {
-              const sig = await agentSignalRepository.signalTurn(tx, ctx.tenantId, {
-                signalKey: SignalKeys.exec(item.ledgerEntryId as AgentLedgerEntryId),
-                idempotencyKey: `device_unbound:${item.id}`,
-                targetStatus: 'FAILED',
-                resultJson: { ok: false, errorCode: 'DEVICE_UNBOUND', output: '设备已解绑，待领任务自动取消' },
-                now,
-              });
-              if (sig.shouldPublishWake && sig.turnId) wakeList.push(sig.turnId);
-            }
-          }
-          for (const item of cleanup.inFlightReconcile) {
-            if (isGeoDesktopActionCode(item.actionCode)) {
-              geoList.push({
-                tenantId: ctx.tenantId,
-                desktopExecutionId: item.ledgerEntryId ?? item.id,
-                probeResultId:
-                  typeof item.argsJson?.['probeResultId'] === 'string'
-                    ? (item.argsJson['probeResultId'] as string)
-                    : undefined,
-                terminalClass: 'RECONCILE_REQUIRED',
-              });
-            }
-            if (item.turnId && item.ledgerEntryId) {
-              const downgraded = await downgradeHandsEntryToReconcileInTx(
-                tx,
-                ctx.tenantId,
-                item.turnId as AgentTurnId,
-                item.ledgerEntryId as AgentLedgerEntryId,
-                now,
-                { reason: 'DEVICE_UNBOUND_IN_FLIGHT', summary: '任务执行期间设备被解绑，请人工核实平台状态' },
-              );
-              if (downgraded) committedList.push(downgraded);
-            }
-          }
+          const settled = await settleDesktopUnbindInTx(tx, ctx.tenantId, cleanup, now);
           return {
             cancelledCount: cleanup.cancelledOffline.length,
             reconcileCount: cleanup.inFlightReconcile.length,
-            wakes: wakeList,
-            committed: committedList,
-            geoSettledItems: geoList,
+            ...settled,
           };
         },
       );
@@ -843,43 +772,20 @@ export function createDesktopService(deps: DesktopServiceDeps) {
       }
 
       // 事务提交后先写 120s 撤销黑名单，再原子 GET+DEL 读取最新在线路由（防事务期间重连至新实例漏踢）
-      await deps.redis.set(RedisKeys.desktopRevoked(ctx.tenantId, deviceId), '1', 'EX', REVOKED_BLACKLIST_TTL_SEC);
-      const latestRouteRaw = (await deps.redis.eval(GETDEL_ONLINE_LUA, 1, onlineKey)) as string | null;
-      const latestRoute = safeParseJson<{ instanceId?: string }>(latestRouteRaw);
-      if (latestRoute?.instanceId) {
-        await deps.redis
-          .publish(
-            RedisKeys.desktopInstanceChannel(latestRoute.instanceId),
-            JSON.stringify({ kind: 'KICK', tenantId: ctx.tenantId, deviceId }),
-          )
-          .catch((err) => {
-            deps.logger.warn({ err, tenantId: ctx.tenantId, deviceId }, '发布桌面端 KICK 强踢信号失败');
-          });
-      }
-
-      if (committed.length > 0) {
-        const res = await Promise.allSettled(
-          committed.map((s) =>
-            deps.redis.publish(
-              RedisKeys.agentSessionCommittedChannel(ctx.tenantId, s.sessionId as never),
-              String(s.lastSeq),
-            ),
-          ),
-        );
-        const failed = res.filter((r) => r.status === 'rejected').length;
-        if (failed > 0) {
-          deps.logger.warn({ tenantId: ctx.tenantId, deviceId, failed }, '解绑后发布会话提交通知部分失败');
-        }
-      }
-      if (wakes.length > 0) {
-        const res = await Promise.allSettled(
-          wakes.map((t) => deps.redis.publish(RedisKeys.agentTurnWakeChannel(), t)),
-        );
-        const failed = res.filter((r) => r.status === 'rejected').length;
-        if (failed > 0) {
-          deps.logger.warn({ tenantId: ctx.tenantId, deviceId, failed }, '解绑后发布 Turn 唤醒通知部分失败');
-        }
-      }
+      await kickRevokedDesktopDevice({
+        redis: deps.redis,
+        logger: deps.logger,
+        tenantId: ctx.tenantId,
+        deviceId,
+      });
+      await publishDesktopUnbindFollowups({
+        redis: deps.redis,
+        logger: deps.logger,
+        tenantId: ctx.tenantId,
+        deviceId,
+        wakes,
+        committed,
+      });
 
       deps.logger.info(
         { traceId: ctx.traceId, tenantId: ctx.tenantId, userId: ctx.userId, deviceId, cancelledCount, reconcileCount },

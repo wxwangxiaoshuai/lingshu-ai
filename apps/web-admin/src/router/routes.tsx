@@ -143,6 +143,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         description: '监控在线 Electron 桌面执行端心跳、版本灰度与任务派发健康度。',
         icon: <MonitorSmartphone className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.overview.read'],
+        implemented: true,
       },
       {
         id: 'jobs',
