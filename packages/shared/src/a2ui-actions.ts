@@ -52,6 +52,12 @@ export const A2UI_DIRECT_API_KEYS = [
   'viral.refresh_metrics',
   'team.copy_invite_link',
   'wecom.feedback.ignore',
+  'comment_mining.ingest_lead',
+  'comment_mining.mark_replied',
+  'comment_mining.ignore_item',
+  'comment_mining.recheck_reply',
+  'comment_mining.prefill_reply',
+  'comment_mining.update_reply_mode',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -97,10 +103,12 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'geo_citation_evidence',
   'viral_storyboard_editor',
   'kb_citation_snippet',
+  'plan_board_detail',
   'wecom_wakeup_detail',
   'wecom_moments_detail',
   'wecom_feedback_apply_confirm',
   'wecom_group_code_poster',
+  'comment_prefill_risk_confirm',
 ] as const;
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;

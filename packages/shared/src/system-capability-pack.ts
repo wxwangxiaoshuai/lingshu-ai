@@ -50,6 +50,12 @@ export const PlanBoardStepSchema = z
     status: PlanStepStatusSchema,
     summary: z.string().max(300).optional(),
     errorMessage: z.string().max(300).optional(),
+    /** FR-18：单步开始时间（ISO 字符串，旧快照缺失自动回退） */
+    startedAtIso: z.string().max(64).optional(),
+    /** FR-18：单步完成/终态时间（ISO 字符串） */
+    completedAtIso: z.string().max(64).optional(),
+    /** FR-18：单步已交付产物摘要（部分失败时保留已交付内容） */
+    deliveredSummary: z.string().max(240).optional(),
   })
   .strict();
 export type PlanBoardStep = z.infer<typeof PlanBoardStepSchema>;

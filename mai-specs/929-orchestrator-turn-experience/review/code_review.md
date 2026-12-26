@@ -552,3 +552,22 @@ apps/web-merchant/src/pages/workbench/ApprovalInspectModal.tsx:77 - async fetch 
    - **AC-03 / AC-04**：双窗口/断流追平、健康等待 0 次快照轮询、自动放行崩溃恢复补回执、老板复制与已撤销/失权 403 拦截、共享视图 GET/历史/SSE/日志无 token。
    - **AC-11**：确认本地库与种子已将 `mod.qianwen.text_img_security_check` 纳入 `safety.moderation.fixed_chain_json`；真机入库纯文字（2001 字）、纯图片、带图问答与 `updateChunk` 2001 字，直接查 `model_invocation_logs.model_key` 与 `idempotency_key`（`t0`/`t1`），禁止 mock `moderation.check`。
    - **AC-14**：`store_operator` 越权与零余额调用高风险工具断言 `hitl_approvals` 新增行数为 0。
+
+---
+
+## 7. 929 增量（FR-16～20 / AC-16～20）独立代码评审与双 UI 审计复核（2026-12-26）
+
+- **结论**：**通过**（0 未闭环 P0 / 0 未闭环 P1；双 UI 门禁 + `web-design-guidelines` 离线逐行审计清零）。
+- **首轮代码评审发现与闭环**：
+  - **P1-1（已闭环）**：`useWorkbenchController.ts` 新增 `inFlightApprovalsRef` / `resolvedApprovalsRef` 双锁防重入（切换会话清空，409 锁入终态并追平）；`WorkbenchPage.tsx` 的 `a2uiAdapter.readonlyMode` 叠加 `ctrl.connectionStatus !== 'connected'`，断线态禁用卡片写操作。
+  - **P1-2（已闭环）**：`WorkbenchTurnControlBar` 区分 `offscreenTask.kind`，确保 `pending_approval` 优先于在屏控制条，`active_plan` 不遮蔽在屏 `WAITING(HITL)` 待确认控制条。
+  - **P1-3（已闭环）**：`plan-board-card.tsx` 与 `ai-markdown.tsx` 的 3 处未定义 `bg-canvas-subtle` 统一修正为既有语义类 `bg-surface-subtle`。
+  - **P1-4（已闭环）**：`public-content-intel-card.tsx` 卡片级操作按钮迁入 `LiquidSurfaceFrame.footerActions`。
+  - **P1-5（已闭环）**：`a2ui-business-cards.tsx` 为 `wecom_feedback_digest` 补齐 `readonlyMode` 透传。
+  - **P1-6（已闭环）**：`WorkbenchMessageFeed.tsx` 接线 `sourcesSummarySlot`（`共 N 处来源` 轻量汇总胶囊）。
+  - **P2 顺手优化（已闭环）**：`PlanBoardCard` 单步重试/跳过 `readableIntent` 去除内部 ID（改由 `formValues` 透传）；`ai-markdown.tsx` 摘录区补 `aria-live="polite"`；`system-op-confirm-card.tsx` 跨轮收起按钮补 `aria-expanded={false}`；`ConnectorQuickPicker` 与 `WorkbenchSidebarPanel` 搜索框补 `autoComplete="off"` 与 `spellCheck={false}`。
+- **验证证据**：
+  - 构建与类型：`@lingshu/shared`、`@lingshu/ui`、`@lingshu/agent-runtime` build 全部通过；`@lingshu/web-merchant`、`@lingshu/agent-worker` typecheck 零错误。
+  - 单元测试：`@lingshu/ui`（`ai-markdown-citations`、`orchestrator-system-cards`、`kb-citations-card`、`workbench-session-controls`、`desktop-intel-cards`、`wecom-cards` 6 文件 24/24 全绿）；`@lingshu/web-merchant`（`workbench-liquid-polish`、`workbench`、`workbench-batch2`、`workbench-capabilities` 4 文件 47/47 全绿）；`@lingshu/agent-runtime`（`plan-board-tools` 2/2 全绿）；`@lingshu/agent-worker`（`open-web.pack` 4/4 全绿）。
+  - 真机 PG+Redis 集成测试：`apps/api/src/modules/agent/session-turn-credits-kb-citations.pg-redis.integration.test.ts` 2/2 全绿（零残留）。
+  - 静态约束门禁：`pnpm check:constraints` 全绿（SQL: 65, TS: 1925, UI: 784；30/30 门禁单测通过；UI 规范校验 U1–U5 / U7 / U8 全部通过）。

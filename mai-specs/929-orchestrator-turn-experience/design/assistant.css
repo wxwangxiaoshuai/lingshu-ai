@@ -1,0 +1,31 @@
+.dialogue{font-size:16px;line-height:1.86;color:#172334;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dialogue p{margin:16px 0}.dialogue b,.dialogue strong{font-weight:600}
+.dialogue .turnTools{padding:10px 0;gap:8px;flex-wrap:wrap}
+.dialogue .turnTools button{min-height:34px;border-radius:9px}
+.dialogue .inlineEdit{display:inline-flex;vertical-align:baseline;align-items:center;gap:3px;margin:0 4px;color:#095fc0;min-height:0;border-radius:0;padding:0 1px;font:inherit;font-weight:500;border-bottom:1px dashed #7ca7d8}
+.inlineEdit svg{height:14px;width:14px}
+.dialogue .data{border-block:1px solid var(--line);margin:16px 0;padding:5px 0}
+.dialogue .row{display:flex;align-items:center;gap:12px;padding:10px 0;flex-wrap:wrap;font-size:14px;line-height:1.65}
+.dialogue .row+.row{border-top:1px solid #edf1f6}
+.dialogue .row .grow{min-width:110px}.dialogue .row span{color:var(--secondary)}
+.dialogue details{font-size:14px;margin:12px 0}.dialogue summary{cursor:pointer;color:var(--secondary);font-size:14px}
+.dialogue details[open]>summary{margin-bottom:9px;color:var(--action)}
+.dialogue .writing{margin:16px 0 12px;border-left:2px solid #ccdae9;padding:2px 0 2px 19px;white-space:pre-line}
+.dialogue .writing h3{font-size:17px;margin-bottom:6px}
+.dialogue .source{display:inline-flex;vertical-align:middle;min-height:21px;font-size:12px;margin:0 4px;background:var(--wash);color:var(--secondary);padding:1px 7px;border-radius:12px}
+.dialogue .options{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.dialogue .options button{border:1px solid var(--line);border-radius:18px;padding:5px 13px}
+.dialogue textarea{width:100%;font-size:16px;line-height:1.8;padding:13px;border:1px solid var(--signal);border-radius:10px;resize:vertical}
+.dialogue .receipt{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--secondary);padding-block:12px;border-block:1px solid var(--line)}
+.dialogue .receipt svg{color:var(--green)}.dialogue .receipt button svg{color:inherit}
+.dialogue .numbers{display:flex;gap:16px;flex-wrap:wrap;padding:13px 0;border-block:1px solid var(--line)}
+.dialogue .numbers div{flex:1;min-width:90px}.dialogue .numbers b{display:block;font-size:22px}
+.dialogue .before{color:#895043;text-decoration:line-through}.dialogue .afterText{color:var(--green)}
+.dialogue .row small{display:block}.dialogue .noteLine{color:var(--secondary);font-size:13px}
+.dialogue .inlineEdit:focus-visible,.dialogue summary:focus-visible{outline:2px solid var(--signal)}
+#rail .session .attention{font-size:11px;color:var(--amber);flex:none}
+#rail .session{font-size:13px}.contextLine{display:flex;align-items:center;font-size:13px;gap:8px;padding:4px 6px 8px;color:var(--secondary)}
+.contextLine button{font-size:12px;margin-left:auto}
+.dialogue .emerge{animation:ink .25s ease-out both}
+@media(prefers-reduced-motion:reduce){.dialogue .emerge{animation:none}}
+@media(max-width:600px){.dialogue{font-size:15px}.dialogue .row{gap:6px}.dialogue .row button{padding-inline:6px}}

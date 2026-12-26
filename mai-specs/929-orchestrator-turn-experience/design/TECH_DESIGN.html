@@ -310,7 +310,20 @@ if (inputOnly &amp;&amp; builtIn?.direction === 'output') return false;</code></
 
         <section id="summary">
           <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
-          <p>本方案把一轮任务的执行门店钉在会话创建门店，补齐邀请期限与稳定意图键幂等、审批续跑回执和读者出口脱敏，并让内容安全审核按文字、图片、图文分流。实现上复用现有门店字段、邀请服务、审批恢复和审核原语，不新建表、不改计费与权限包。方案已按第五轮复评残留项修订，仍待独立复评，不能视为已批准或已实现。</p>
+          <p>本方案把一轮任务的执行门店钉在会话创建门店，补齐邀请期限与稳定意图键幂等、审批续跑回执和读者出口脱敏，并让内容安全审核按文字、图片、图文分流。实现上复用现有门店字段、邀请服务、审批恢复和审核原语，不新建表、不改计费与权限包。FR-01～15 已全部实施验收。</p>
+        </section>
+
+        <section id="workbench-polish-design">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>增量方案 · FR-16～20 工作台液态精修与文内引用</h2>
+          <p>依据定稿原型 <code>workbench-liquid.html</code> 与 PRD AC-16～20，通过 6 项增量决策（D12～D17）落地液态工作台统一规范，复用现有 184px 主导航壳层，不扩展 <code>lingshu.basic</code> 图表/滑块原语，已通过独立架构评审（0 P0 / 0 P1）。</p>
+          <ul>
+            <li><strong>D12 液态 Token 与 44 卡全量收口</strong>：语义 Token 下沉 <code>tokens.css</code>（<code>--radius-composer:22px</code>、<code>--text-prose:15px</code>、<code>--shadow-liquid-card</code>、发丝渐隐线、引用泡泡），44/44 业务卡统一 <code>LiquidSurfaceFrame</code> 与唯一 <code>footerActions</code> 槽位。</li>
+            <li><strong>D13 跨轮同画布原位归并（FR-16）</strong>：在 <code>turn.timeline</code> 渲染层执行会话级 <code>surfaceId</code> 首次位置归并（保留多帧协议序列），提升 <code>system_op_confirm</code> 跨轮替换归并，审批提交双锁防重入。</li>
+            <li><strong>D14 离屏任务入口与回位（FR-17）</strong>：<code>IntersectionObserver</code> 驱动输入胶囊顶部一体状态槽（显现 120ms 防抖、消失 0ms），居中 Modal 审阅/看完整计划关闭精准恢复 <code>scrollTop</code>，邀请回执下一轮自动收起。</li>
+            <li><strong>D15 计划卡聚焦下一步与权限门禁（FR-18）</strong>：向后兼容扩展步骤时间序与交付摘要，<code>state={allDone &amp;&amp; collapsed ? 'converged' : 'interactive'}</code> 零改动壳层保留展开查看，失败按项展开且单步重试/跳过受权限门禁控制。</li>
+            <li><strong>D16 纯白一体输入胶囊与 3 项 + 菜单（FR-19）</strong>：复用 184px 主导航；顶部状态槽/排队/录音与蓝色文字互斥切换（<code>排队发送｜插入补充</code>）全部封装进 <code>packages/ui</code>；<code>+</code> 菜单收敛为上传附件/技能/连接器；连接器支持搜索、过期警示与本轮屏蔽全部；联网搜索升级为三态卡片式 Popover。</li>
+            <li><strong>D17 轻量 AI 身份头与句内引用泡泡闭环（FR-20）</strong>：26px 机甲头像呼吸环 + 左侧 1.5px 细线脱敏思考展开态；后端 <code>kb_search</code> 与 <code>open-web</code> 同轮 <code>turnState</code> 全局递增编号（保留 <code>isSafeExternalHttpUrl</code> 校验并补 <code>web_sources</code> 零命中/故障态）；前端 <code>AiMarkdown</code> 叶子节点递归解析 <code>[kb:N]</code>/<code>[web:N]</code> 与流式防闪现，<code>ComplianceHighlightedText</code> 先切片后渲染保零偏移。</li>
+          </ul>
         </section>
       </div>
     </main>

@@ -410,3 +410,15 @@
   - **带图 500 条 × 10000 字 × 10 图的 4 小时极限入库耗时（TC-09/T5）**：真机环境不宜每次跑满 30,000 次线上审核调用，通过「4 小时双租约常量一致性单测 + 限流 429 等待重试与心跳续期集成测试 + 真机小批量多图多窗入库」组合验证。
   - **24 小时停止冻结到期自动结算（TC-15）**：不等待真实 24 小时，仅核对当前冻结记录保留且不提前误释放/误记实扣，沿用既有计费补偿单测。
   - **真实短信、生产 COS、桌面执行端真机联动**：按 PRD §7 明确排除在 929 范围外，仅验证商家端原位离线/未连接提示（TC-20）。
+
+---
+
+## 929 增量验收用例与自动化证据（AC-16～AC-20）
+
+| 用例 ID | 关联 AC | 验收路径与预期结果 | 自动化验证入口与结果 |
+|---|---|---|---|
+| **TC-21** | AC-16 | 同一 `surfaceId`（如 `plan_board`）跨轮更新、加载早期消息前插后始终归回首次出现槽位、保留最新帧且不重复渲染；已处理审批与断线态禁止重复提交 | `apps/web-merchant/src/pages/workbench/workbench-liquid-polish.test.tsx`（通过） |
+| **TC-22** | AC-17 | 待确认审批或执行中计划离屏后在顶部一体状态槽按优先级显现（待确认 > 在屏待审批 > 离屏计划），点击居中 Modal 审阅/看完整计划并关闭后恢复原 `scrollTop`；邀请回执下一轮自动收起 | `apps/web-merchant/src/pages/workbench/workbench-liquid-polish.test.tsx` + `WorkbenchMessageFeed` 离屏监听（通过） |
+| **TC-23** | AC-18 | `PlanBoardCard` 合并相同进度计数、聚焦下一步、失败按项展开详情；无权/只读态隐藏单步重试/跳过并显示原因；全部完成折叠态保留「展开步骤」与「完整计划」查看已交付摘要 | `packages/ui/src/ai/orchestrator-system-cards.test.tsx`（通过） |
+| **TC-24** | AC-19 | 复用 184px 主导航壳层；`+` 菜单收敛为上传附件（按网关能力直列类型）/ 技能 / 连接器 3 项（不含素材库）；连接器支持搜索/过期警示/本轮屏蔽全部/恢复自动；联网搜索支持三态卡片浮层；执行中蓝色文字 `排队发送｜插入补充` 互斥切换 | `apps/web-merchant/src/pages/workbench/workbench-liquid-polish.test.tsx` + `workbench.test.tsx`（通过） |
+| **TC-25** | AC-20 | 流式输出中行尾未闭合 `[kb:`/`[web:` 不闪现裸标记；正文与加粗嵌套渲染 18px 引用泡泡并可原位展开摘录与居中 Modal；幻觉编号静默剥离；代码块不误解析；无权项不透原文；合规高亮保 UTF-16 零偏移；44 卡统一 `LiquidSurfaceFrame` 与唯一底部操作栏；`pnpm check:constraints` 与 `web-design-guidelines` P0/P1 清零 | `packages/ui/src/ai/ai-markdown-citations.test.tsx` + `apps/api/src/modules/agent/session-turn-credits-kb-citations.pg-redis.integration.test.ts` + `pnpm check:constraints`（全部通过） |

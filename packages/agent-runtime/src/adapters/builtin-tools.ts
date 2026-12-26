@@ -205,13 +205,36 @@ export function createScopedKbSearchTool(
             : {}),
         });
         const keyPrefix = surfaceKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(-12) || 'kbc';
-        const citationItems: KbCitationItem[] = res.hits.slice(0, 10).map((h, idx) => ({
-          citationKey: `cite_${keyPrefix}_${idx}`,
-          documentTitle: h.documentTitle.trim().slice(0, 200) || '企业资料',
-          ...(typeof h.pageNo === 'number' && h.pageNo > 0 ? { pageNo: h.pageNo } : {}),
-          ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath.slice(0, 6).map((s) => s.slice(0, 120)) } : {}),
-          ...(h.content.trim() ? { snippet: h.content.trim().slice(0, 1000) } : {}),
-        }));
+        // FR-20：参照 open-web turnState 模式，按本轮去重累积全局递增 refIndex（1..10），避免同轮多次检索句内 [kb:N] 错位
+        const TURN_KB_REF_MAP_KEY = '__kbTurnRefIndexMap';
+        let refMap = execCtx?.turnState?.get(TURN_KB_REF_MAP_KEY) as Map<string, number> | undefined;
+        if (!refMap) {
+          refMap = new Map<string, number>();
+          execCtx?.turnState?.set(TURN_KB_REF_MAP_KEY, refMap);
+        }
+        const resolveRefIndex = (dedupKey: string): number | undefined => {
+          const existing = refMap.get(dedupKey);
+          if (existing !== undefined) return existing;
+          if (refMap.size >= 10) return undefined;
+          const next = refMap.size + 1;
+          refMap.set(dedupKey, next);
+          return next;
+        };
+        const hitRefIndices: (number | undefined)[] = res.hits.slice(0, 10).map((h) => {
+          const dedupKey = `${h.documentId}:${h.parentChunkId}`;
+          return resolveRefIndex(dedupKey);
+        });
+        const citationItems: KbCitationItem[] = res.hits.slice(0, 10).map((h, idx) => {
+          const refIndex = hitRefIndices[idx];
+          return {
+            citationKey: `cite_${keyPrefix}_${idx}`,
+            ...(refIndex !== undefined ? { refIndex } : {}),
+            documentTitle: h.documentTitle.trim().slice(0, 200) || '企业资料',
+            ...(typeof h.pageNo === 'number' && h.pageNo > 0 ? { pageNo: h.pageNo } : {}),
+            ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath.slice(0, 6).map((s) => s.slice(0, 120)) } : {}),
+            ...(h.content.trim() ? { snippet: h.content.trim().slice(0, 1000) } : {}),
+          };
+        });
         const surface = buildKbCitationsSurface(
           surfaceKey,
           citationItems.length > 0
@@ -233,18 +256,22 @@ export function createScopedKbSearchTool(
           data: {
             ok: true,
             hitCount: res.hits.length,
-            hits: res.hits.map((h, idx) => ({
-              ...(idx < 10 ? { citationKey: `cite_${keyPrefix}_${idx}` } : {}),
-              documentId: h.documentId,
-              chunkId: h.parentChunkId,
-              matchedChildChunkId: h.matchedChildChunkId,
-              documentTitle: h.documentTitle,
-              score: h.score,
-              content: h.content,
-              ...(h.pageNo !== undefined ? { pageNo: h.pageNo } : {}),
-              ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath } : {}),
-              ...(h.attachments.length > 0 ? { attachments: h.attachments } : {}),
-            })),
+            hits: res.hits.map((h, idx) => {
+              const refIndex = idx < 10 ? hitRefIndices[idx] : undefined;
+              return {
+                ...(idx < 10 ? { citationKey: `cite_${keyPrefix}_${idx}` } : {}),
+                ...(refIndex !== undefined ? { refIndex, citationMarker: `[kb:${refIndex}]` } : {}),
+                documentId: h.documentId,
+                chunkId: h.parentChunkId,
+                matchedChildChunkId: h.matchedChildChunkId,
+                documentTitle: h.documentTitle,
+                score: h.score,
+                content: h.content,
+                ...(h.pageNo !== undefined ? { pageNo: h.pageNo } : {}),
+                ...(h.sectionPath.length > 0 ? { sectionPath: h.sectionPath } : {}),
+                ...(h.attachments.length > 0 ? { attachments: h.attachments } : {}),
+              };
+            }),
           },
         };
       } catch {

@@ -60,8 +60,34 @@ export function GeoRealtimeProbeCard({
           ? '当前门店已停用'
           : '需要在线桌面执行端';
 
+  const footerActions =
+    mode === 'VERIFIED' && current && canWriteAction ? (
+      <>
+        <LiquidActionButton
+          label="设每周自动实测"
+          variant="secondary"
+          size="sm"
+          action={{
+            kind: 'AGENT_CONTINUE',
+            actionName: 'geo.schedule_weekly_probe',
+            readableIntent: `请为「${keyword}」创建每周自动 AI 搜店实测托管任务`,
+          }}
+        />
+        <LiquidActionButton
+          label="纳入 GEO 监控并写反超稿"
+          variant="primary"
+          size="sm"
+          action={{
+            kind: 'AGENT_CONTINUE',
+            actionName: 'geo.adopt_and_draft',
+            readableIntent: `请将「${keyword}」纳入 GEO 重点词监控，并针对本次实测结果起草一篇反超内容稿`,
+          }}
+        />
+      </>
+    ) : undefined;
+
   return (
-    <LiquidSurfaceFrame state="interactive">
+    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -196,31 +222,6 @@ export function GeoRealtimeProbeCard({
                 </div>
               ) : null}
             </div>
-
-            {canWriteAction ? (
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <LiquidActionButton
-                  label="纳入 GEO 监控并写反超稿"
-                  variant="primary"
-                  size="sm"
-                  action={{
-                    kind: 'AGENT_CONTINUE',
-                    actionName: 'geo.adopt_and_draft',
-                    readableIntent: `请将「${keyword}」纳入 GEO 重点词监控，并针对本次实测结果起草一篇反超内容稿`,
-                  }}
-                />
-                <LiquidActionButton
-                  label="设每周自动实测"
-                  variant="secondary"
-                  size="sm"
-                  action={{
-                    kind: 'AGENT_CONTINUE',
-                    actionName: 'geo.schedule_weekly_probe',
-                    readableIntent: `请为「${keyword}」创建每周自动 AI 搜店实测托管任务`,
-                  }}
-                />
-              </div>
-            ) : null}
           </>
         ) : null}
       </div>

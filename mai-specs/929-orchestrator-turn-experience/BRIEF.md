@@ -9,6 +9,10 @@
 | 目标日期 | 待填 |
 | 涉及子系统 | web-merchant,ui,shared,agent-runtime,agent-worker,api |
 
+## 追加设计范围
+
+原 FR-01～15 交付记录保留。本次继续在 929 内跟进 [FR-16～20](spec/PRD.md#workbench-polish)，当前为设计阶段。**[定稿 · 液态总管家工作台主稿](design/workbench-liquid.html)**（唯一视觉与交互定稿基线）· 历史提案参考：[总管家整体交互主稿](design/assistant.html) · [流式经营复盘](design/flow.html) · [已选定的工作台方向](design/workbench-director.html) · [输入区交互](design/composer-preview.html) · [全部业务卡片预览](design/a2ui-gallery.html)
+
 ## 一句话描述
 
 统一单轮回答、进度与知识引用，修复邀请审批后结果回显、偏好丢失与操作状态错位。
@@ -31,9 +35,14 @@
 
 2026-12-24 全量三批（Batch 1 T1～T6、Batch 2 T7～T9、Batch 3 T10～T11 / FR-01～FR-15）已全部实施完成并通过 L4 三方独立代码复评（0 未闭环 P0 / 0 未闭环 P1）、`pnpm check:constraints`（30/30 + 双 UI 门禁与 `web-design-guidelines` 离线审计清零）及真机 PG+Redis 集成测试（零残留），按用户指示结项（Phase: done）；真机浏览器/LLM 业务验收（AC-12/AC-13 TC-19/TC-20）保留在测试计划与评审报告作为人工复核边界。
 
+2026-12-26 FR-16～20 PRD 与定稿原型（`design/workbench-liquid.html`）完成首轮评审、修订补齐与二次复评：确认本轮通过改提示词与流式 Markdown 解析支持超轻句内引用泡泡（含无标记降级底部胶囊与零命中/故障态）；本轮不扩展 `lingshu.basic` 图表/滑块原语（仅作未来视觉参考）；保持 FR-19 复用现有 184px 壳层导航；`+` 菜单收敛为已有契约直通的 3 项（上传附件/技能/连接器）并将素材库直选引用拆出登记为 [920](../920-workbench-composer-asset-picker/BRIEF.md)；联网搜索采用三态卡片式 Popover；补齐离屏待确认/待审批/执行/断线/排队/录音一体状态槽、思考摘要去原始推理化与全量 44 种业务卡（16 种审批收敛卡）SSOT 口径及 AC-16～20。
+
+2026-12-26 FR-16～20（T12～T17）完成技术方案与代码设计、独立架构评审修订闭环（3 P0 + 5 P1 全部闭环）、全栈编码落地与独立代码评审/双 UI 审计（6 P1 + 4 P2 全部闭环）：落地液态语义 Token 与 44 卡全量 `LiquidSurfaceFrame` 收口、会话级 `turn.timeline` 跨轮同画布归并与审批双锁防重入、`IntersectionObserver` 离屏任务入口与回位及邀请跨轮收起、`PlanBoardCard` 聚焦下一步/合并计数/按项展开失败/权限门禁/完成可展开、复用 184px 壳层 + 纯白一体输入胶囊 + 3 项 `+` 菜单 + 连接器搜索屏蔽 + 三态联网 Popover，以及后端 `kb_search`/`open-web` 同轮全局稳定编号 + 提示词 `[kb:N]`/`[web:N]` + 前端流式句内引用泡泡防闪现与合规保偏移；全量构建、单测（ui 24/24、web-merchant 47/47、agent-runtime 2/2、agent-worker 4/4）、真机 PG+Redis 集成测试（2/2，零残留）及 `pnpm check:constraints`（30/30 + 双 UI 门禁）全绿通过，结项（Phase: done）。
+
 ## 上下文索引
 
 - [产品规格 PRD（有效需求来源）](spec/PRD.md)
+- [定稿 · 液态总管家工作台高保真原型](design/workbench-liquid.html)
 - [技术方案](design/TECH_DESIGN.md)
 - [技术方案审阅版](design/TECH_DESIGN.html)
 - [供评审的代码设计](design/CODE_DESIGN.md)
@@ -43,3 +52,7 @@
 - [真实环境走查与复测方法](context/WALKTHROUGH.md)
 - [素材索引](context/_INDEX.md)
 - [原始需求与决策](context/REQUIREMENTS.md)
+
+## 原三批交付归档
+
+全量三批（FR-01～FR-15 / T1～T11）交付闭环：落地 `0060_team_invites_idempotency_key.sql` 迁移（零物理外键/中文注释/部分唯一索引）；实现多店会话执行门店钉死与冻结店 `STORE_FROZEN` fencing 早退、14 个门店级 HITL 工具审批归属与跨店禁渐进授权、邀请期限换算小时与稳定意图幂等、审批/OAuth 恢复补卡与 30s 半开断流看门狗、全通道邀请凭证读者投影脱敏与白名单 `DIRECT_API`（`team.copy_invite_link`）实时鉴权复制、计划卡 `sfc_plan_*` 合法化、知识库入库与切片改正文按纯文字/纯图片/图文联合模态分流审核（2000 字窗口 + 4h 双租约对齐 + 同步 429 快速失败）、全系统 17 个能力包 3200 字静态自省不截断与权限/余额前置门禁、4 个业务包 A2UI v1.0 协议修复、12 张审批卡 SSE+回放终态统一收敛与无昵称手机号脱敏、工作台单轮 `turnId` 唯一身份与可收起进展/一轮一处权威费用汇总/5 态控制条与发送模式重构/偏好与草稿多维隔离/`kb_citations` 知识引用卡与读者权限重投影，以及总管家角色同义词/直出审批卡/加入申请路由与 GEO 单层发布审批及多店门店校验；已通过三批次 L4 三方独立代码复评（0 未闭环 P0/P1）、`pnpm check:constraints`（30/30 + 双 UI 门禁与 `web-design-guidelines` 离线逐行审计清零）及真机 PG+Redis 集成测试（零残留），AC-12/AC-13 真机 LLM 与 390px 浏览器走查保留为人工验收边界，详见[代码评审](review/code_review.md)。

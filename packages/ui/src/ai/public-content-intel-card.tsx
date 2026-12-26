@@ -47,8 +47,39 @@ export function PublicContentIntelCard({
         ? { label: '公开网页参考', tone: 'orange' as const }
         : { label: '暂未获取到结果', tone: 'gray' as const };
 
+  const footerActions =
+    !readonlyMode && (otherOnlinePlatforms.length > 0 || canWriteAction) ? (
+      <>
+        {otherOnlinePlatforms.map((p) => (
+          <LiquidActionButton
+            key={p}
+            label={`再看看${DESKTOP_PLATFORM_LABELS[p]}`}
+            variant="secondary"
+            size="sm"
+            action={{
+              kind: 'AGENT_CONTINUE',
+              actionName: `intel.switch_platform_${p}`,
+              readableIntent: `请再帮我在${DESKTOP_PLATFORM_LABELS[p]}站内搜索「${keyword}」的近期爆款`,
+            }}
+          />
+        ))}
+        {canWriteAction ? (
+          <LiquidActionButton
+            label="每天自动盯这类爆款"
+            variant="ghost"
+            size="sm"
+            action={{
+              kind: 'AGENT_CONTINUE',
+              actionName: 'intel.setup_routine',
+              readableIntent: `请帮我为关键词「${keyword}」设置每天自动巡检爆款的定时托管任务`,
+            }}
+          />
+        ) : null}
+      </>
+    ) : undefined;
+
   return (
-    <LiquidSurfaceFrame state="interactive">
+    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -192,36 +223,6 @@ export function PublicContentIntelCard({
               ) : null}
             </div>
           </InlineCallout>
-        ) : null}
-
-        {!readonlyMode && (otherOnlinePlatforms.length > 0 || canWriteAction) ? (
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            {otherOnlinePlatforms.map((p) => (
-              <LiquidActionButton
-                key={p}
-                label={`再看看${DESKTOP_PLATFORM_LABELS[p]}`}
-                variant="secondary"
-                size="sm"
-                action={{
-                  kind: 'AGENT_CONTINUE',
-                  actionName: `intel.switch_platform_${p}`,
-                  readableIntent: `请再帮我在${DESKTOP_PLATFORM_LABELS[p]}站内搜索「${keyword}」的近期爆款`,
-                }}
-              />
-            ))}
-            {canWriteAction ? (
-              <LiquidActionButton
-                label="每天自动盯这类爆款"
-                variant="ghost"
-                size="sm"
-                action={{
-                  kind: 'AGENT_CONTINUE',
-                  actionName: 'intel.setup_routine',
-                  readableIntent: `请帮我为关键词「${keyword}」设置每天自动巡检爆款的定时托管任务`,
-                }}
-              />
-            ) : null}
-          </div>
         ) : null}
       </div>
     </LiquidSurfaceFrame>

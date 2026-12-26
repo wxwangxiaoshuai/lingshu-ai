@@ -42,19 +42,78 @@ describe('AI 总管家新增 4 张 A2UI 业务卡', () => {
 
     expect(screen.getByText('诊断并修复退款政策切片')).toBeTruthy();
     expect(screen.getByText('1/2')).toBeTruthy();
+    expect(screen.queryByText('上游服务繁忙')).toBeNull();
+
+    // FR-18：失败步骤按项展开详情后再触发重试
+    fireEvent.click(screen.getByRole('button', { name: '查看失败详情与处理' }));
     expect(screen.getByText('上游服务繁忙')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '重试此步' }));
     await waitFor(() => {
       expect(onAgentContinue).toHaveBeenCalledWith(
-        expect.objectContaining({ actionName: 'plan.retry_step' }),
-        expect.stringContaining('p_1'),
+        expect.objectContaining({
+          actionName: 'plan.retry_step',
+          formValues: { planId: 'p_1', stepId: 's2' },
+        }),
+        expect.stringContaining('提交切片微调'),
       );
     });
 
     const toggleBtn = screen.getByRole('button', { name: '折叠任务规划步骤' });
     fireEvent.click(toggleBtn);
     expect(screen.queryByText('检索命中切片')).toBeNull();
+  });
+
+  it('FR-18：PlanBoardCard 无权/只读态禁止重试与跳过，且全部完成折叠后仍可展开查看已交付摘要', () => {
+    const { rerender } = renderWithHost(
+      <PlanBoardCard
+        planId="p_ro"
+        goal="多步发布计划"
+        canOperate={false}
+        readonlyReason="当前角色仅可查看计划进度"
+        steps={[
+          {
+            stepId: 's1',
+            title: '生成图文草稿',
+            ownerLabel: 'AI 总管家',
+            status: 'completed',
+            deliveredSummary: '已生成 3 篇图文草稿',
+          },
+          {
+            stepId: 's2',
+            title: '同步发布',
+            ownerLabel: 'AI 总管家',
+            status: 'failed',
+            errorMessage: '渠道授权过期',
+          },
+        ]}
+      />,
+      {},
+    );
+
+    expect(screen.getByText(/已交付：已生成 3 篇图文草稿/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '查看失败详情与处理' }));
+    expect(screen.queryByRole('button', { name: '重试此步' })).toBeNull();
+    expect(screen.getByText('当前角色仅可查看计划进度')).toBeTruthy();
+
+    rerender(
+      <LiquidActionProvider adapter={{}} surfaceId="srf_test" catalogId="lingshu.business">
+        <PlanBoardCard
+          planId="p_done"
+          goal="全部完成计划"
+          collapsedByDefault
+          steps={[
+            { stepId: 's1', title: '步骤一', ownerLabel: 'AI 总管家', status: 'completed', deliveredSummary: '产物 A' },
+            { stepId: 's2', title: '步骤二', ownerLabel: 'AI 总管家', status: 'completed', deliveredSummary: '产物 B' },
+          ]}
+        />
+      </LiquidActionProvider>,
+    );
+
+    // 折叠收敛态保留「展开步骤」入口，点击后不丢已交付详情
+    fireEvent.click(screen.getByRole('button', { name: '展开步骤' }));
+    expect(screen.getByText(/已交付：产物 A/)).toBeTruthy();
+    expect(screen.getByText(/已交付：产物 B/)).toBeTruthy();
   });
 
   it('KbIngestSummaryCard 渲染已入库与解析中双态并派发 INSPECT_NAV', async () => {

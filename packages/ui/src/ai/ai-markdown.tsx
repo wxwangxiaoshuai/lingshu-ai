@@ -1,6 +1,110 @@
-import { Check, Copy } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { isSafeExternalHttpUrl } from '@lingshu/shared';
+import { Check, Copy, ExternalLink, X } from 'lucide-react';
+import { Fragment, useState, type ReactNode } from 'react';
+import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
+
+/** FR-20：句内引用泡泡条目（与 [kb:N] / [web:N] 严格对齐） */
+export interface InlineCitationEntry {
+  readonly kind: 'kb' | 'web';
+  readonly index: number;
+  readonly key: string;
+  readonly shortLabel: string;
+  readonly title: string;
+  readonly meta?: string;
+  readonly snippet?: string;
+  readonly url?: string;
+  /** 无权/已删除/已过期原因，存在时严禁展示 snippet 原文 */
+  readonly unavailableReason?: string;
+}
+
+/** FR-20：单轮句内引用索引字典 */
+export interface InlineCitationIndex {
+  readonly kb: ReadonlyMap<number, InlineCitationEntry>;
+  readonly web: ReadonlyMap<number, InlineCitationEntry>;
+}
+
+const COMPLETE_CITE_RE = /\[(kb|web):(\d{1,2})\]/g;
+const TRAILING_PARTIAL_CITE_RE = /\[(?:k(?:b(?::(?:\d{0,2})?)?)?|w(?:e(?:b(?::(?:\d{0,2})?)?)?)?)?$/;
+
+/** 流式模式下隐藏行尾尚未闭合的 `[kb:` / `[web:` 尾巴，防止裸标记闪烁 */
+export function stripStreamingTrailingCitation(text: string, streaming: boolean): string {
+  if (!streaming) return text;
+  return text.replace(TRAILING_PARTIAL_CITE_RE, '');
+}
+
+/** 剥离所有引用标记或仅保留有效编号（供纯文本复制、合规高亮段使用） */
+export function sanitizeOrphanCitationMarkers(text: string, index?: InlineCitationIndex): string {
+  return text.replace(COMPLETE_CITE_RE, (raw, kind: 'kb' | 'web', numStr: string) => {
+    if (!index) return '';
+    const map = kind === 'kb' ? index.kb : index.web;
+    return map.has(Number(numStr)) ? raw : '';
+  });
+}
+
+/** 纯文本剥离全部 [kb:N]/[web:N] 标记（供“复制回答”导出干净正文） */
+export function stripAllInlineCitationMarkers(text: string): string {
+  return text.replace(COMPLETE_CITE_RE, '');
+}
+
+/** 将叶子纯文本中的 [kb:N]/[web:N] 渲染为 18px 超轻引用泡泡；幻觉编号静默剥离 */
+export function renderTextWithCitations(
+  text: string,
+  citationIndex: InlineCitationIndex | undefined,
+  onSelectCitation?: (entry: InlineCitationEntry) => void,
+  activeKey?: string | null,
+  keyPrefix = 'c',
+): ReactNode {
+  if (!text.includes('[')) return text;
+  COMPLETE_CITE_RE.lastIndex = 0;
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let seq = 0;
+  let matchedAny = false;
+
+  while ((match = COMPLETE_CITE_RE.exec(text)) !== null) {
+    matchedAny = true;
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const kind = match[1] as 'kb' | 'web';
+    const num = Number(match[2]);
+    const entry = citationIndex ? (kind === 'kb' ? citationIndex.kb.get(num) : citationIndex.web.get(num)) : undefined;
+    if (entry) {
+      const isSelected = activeKey === `${entry.kind}:${entry.index}`;
+      parts.push(
+        <button
+          key={`${keyPrefix}_${seq++}`}
+          type="button"
+          aria-expanded={isSelected}
+          aria-label={`查看来源：${entry.title}`}
+          onClick={() => onSelectCitation?.(entry)}
+          className={cn(
+            'workbench-cite-pill cursor-pointer focus-visible:outline-2 focus-visible:outline-focus',
+            isSelected && 'bg-surface-selected text-brand',
+          )}
+        >
+          <span
+            className={cn(
+              'h-1.5 w-1.5 shrink-0 rounded-full',
+              entry.kind === 'kb' ? 'bg-brand' : 'bg-success',
+            )}
+            aria-hidden="true"
+          />
+          <span className="max-w-28 truncate">{entry.shortLabel}</span>
+        </button>,
+      );
+    }
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (!matchedAny) return text;
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
 
 type MarkdownBlock =
   | { readonly type: 'code'; readonly lang: string; readonly content: string }
@@ -137,8 +241,14 @@ function parseMarkdownBlocks(text: string): MarkdownBlock[] {
   return blocks;
 }
 
-/** 行内渲染：支持 **加粗**、*斜体*、~~删除线~~、`行内代码` 与安全 https? 链接 */
-function renderInline(text: string, allowLinks: boolean): ReactNode[] {
+/** 行内渲染：支持 **加粗**、*斜体*、~~删除线~~、`行内代码`、安全 https? 链接与 [kb:N]/[web:N] 句内引用泡泡 */
+function renderInline(
+  text: string,
+  allowLinks: boolean,
+  citationIndex?: InlineCitationIndex,
+  onSelectCitation?: (entry: InlineCitationEntry) => void,
+  activeKey?: string | null,
+): ReactNode[] {
   const parts: ReactNode[] = [];
   const regex = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*[^*\s][^*]*\*)/g;
   let lastIndex = 0;
@@ -147,19 +257,41 @@ function renderInline(text: string, allowLinks: boolean): ReactNode[] {
 
   while ((match = regex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      parts.push(text.slice(lastIndex, match.index));
+      parts.push(
+        <Fragment key={keyIdx++}>
+          {renderTextWithCitations(
+            text.slice(lastIndex, match.index),
+            citationIndex,
+            onSelectCitation,
+            activeKey,
+            `t${keyIdx}`,
+          )}
+        </Fragment>,
+      );
     }
     const token = match[0];
     if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
         <strong key={keyIdx++} className="text-workbench-strong font-semibold">
-          {token.slice(2, -2)}
+          {renderTextWithCitations(
+            token.slice(2, -2),
+            citationIndex,
+            onSelectCitation,
+            activeKey,
+            `b${keyIdx}`,
+          )}
         </strong>,
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       parts.push(
         <del key={keyIdx++} className="text-content-muted line-through">
-          {token.slice(2, -2)}
+          {renderTextWithCitations(
+            token.slice(2, -2),
+            citationIndex,
+            onSelectCitation,
+            activeKey,
+            `d${keyIdx}`,
+          )}
         </del>,
       );
     } else if (token.startsWith('`') && token.endsWith('`')) {
@@ -187,12 +319,22 @@ function renderInline(text: string, allowLinks: boolean): ReactNode[] {
           </a>,
         );
       } else {
-        parts.push(token);
+        parts.push(
+          <Fragment key={keyIdx++}>
+            {renderTextWithCitations(token, citationIndex, onSelectCitation, activeKey, `l${keyIdx}`)}
+          </Fragment>,
+        );
       }
     } else if (token.startsWith('*') && token.endsWith('*')) {
       parts.push(
         <em key={keyIdx++} className="italic">
-          {token.slice(1, -1)}
+          {renderTextWithCitations(
+            token.slice(1, -1),
+            citationIndex,
+            onSelectCitation,
+            activeKey,
+            `e${keyIdx}`,
+          )}
         </em>,
       );
     }
@@ -200,7 +342,17 @@ function renderInline(text: string, allowLinks: boolean): ReactNode[] {
   }
 
   if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
+    parts.push(
+      <Fragment key={keyIdx++}>
+        {renderTextWithCitations(
+          text.slice(lastIndex),
+          citationIndex,
+          onSelectCitation,
+          activeKey,
+          `tail${keyIdx}`,
+        )}
+      </Fragment>,
+    );
   }
   return parts;
 }
@@ -249,14 +401,35 @@ export interface AiMarkdownProps {
   readonly allowLinks?: boolean;
   readonly streaming?: boolean;
   readonly className?: string;
+  /** FR-20：当前轮句内引用索引（知识库 + 联网） */
+  readonly citationIndex?: InlineCitationIndex;
+  /** FR-20：点击「查看完整切片」时打开居中 Modal */
+  readonly onInspectKbCitation?: (citationKey: string) => void;
 }
 
-/** 灵枢 AI 流式 GFM Markdown 安全渲染器（表格、引用、分割线、围栏代码复制、有序/无序列表与行内样式） */
-export function AiMarkdown({ content, allowLinks = true, streaming = false, className }: AiMarkdownProps) {
-  const blocks = parseMarkdownBlocks(content);
+/** 灵枢 AI 流式 GFM Markdown 安全渲染器（表格、引用、分割线、围栏代码复制、有序/无序列表、行内样式与句内引用泡泡） */
+export function AiMarkdown({
+  content,
+  allowLinks = true,
+  streaming = false,
+  className,
+  citationIndex,
+  onInspectKbCitation,
+}: AiMarkdownProps) {
+  const [activeCite, setActiveCite] = useState<InlineCitationEntry | null>(null);
+  const safeContent = stripStreamingTrailingCitation(content, streaming);
+  const blocks = parseMarkdownBlocks(safeContent);
+  const activeKey = activeCite ? `${activeCite.kind}:${activeCite.index}` : null;
+
+  const handleSelectCitation = (entry: InlineCitationEntry) => {
+    setActiveCite((prev) => (prev && prev.kind === entry.kind && prev.index === entry.index ? null : entry));
+  };
+
+  const renderInlineWithCitations = (text: string) =>
+    renderInline(text, allowLinks, citationIndex, handleSelectCitation, activeKey);
 
   return (
-    <div className={cn('workbench-md space-y-3 text-body leading-relaxed text-content break-words', className)}>
+    <div className={cn('workbench-md space-y-3 text-prose leading-relaxed text-content break-words', className)}>
       {blocks.map((block, idx) => {
         switch (block.type) {
           case 'code':
@@ -272,7 +445,7 @@ export function AiMarkdown({ content, allowLinks = true, streaming = false, clas
                   block.level <= 2 ? 'text-section' : 'text-body',
                 )}
               >
-                {renderInline(block.content, allowLinks)}
+                {renderInlineWithCitations(block.content)}
               </p>
             );
           case 'blockquote':
@@ -282,7 +455,7 @@ export function AiMarkdown({ content, allowLinks = true, streaming = false, clas
                 className="workbench-md-quote space-y-1 px-3.5 py-2.5 text-label"
               >
                 {block.lines.map((l, j) => (
-                  <p key={j} className="whitespace-pre-wrap">{renderInline(l, allowLinks)}</p>
+                  <p key={j} className="whitespace-pre-wrap">{renderInlineWithCitations(l)}</p>
                 ))}
               </blockquote>
             );
@@ -290,7 +463,7 @@ export function AiMarkdown({ content, allowLinks = true, streaming = false, clas
             return (
               <ul key={idx} className="workbench-md-list list-disc space-y-1 pl-6">
                 {block.items.map((item, j) => (
-                  <li key={j}>{renderInline(item, allowLinks)}</li>
+                  <li key={j}>{renderInlineWithCitations(item)}</li>
                 ))}
               </ul>
             );
@@ -298,7 +471,7 @@ export function AiMarkdown({ content, allowLinks = true, streaming = false, clas
             return (
               <ol key={idx} className="workbench-md-list list-decimal space-y-1 pl-6">
                 {block.items.map((item, j) => (
-                  <li key={j}>{renderInline(item, allowLinks)}</li>
+                  <li key={j}>{renderInlineWithCitations(item)}</li>
                 ))}
               </ol>
             );
@@ -317,7 +490,7 @@ export function AiMarkdown({ content, allowLinks = true, streaming = false, clas
                             isNumericColumn(block.rows, j) && 'text-right',
                           )}
                         >
-                          {renderInline(h, allowLinks)}
+                          {renderInlineWithCitations(h)}
                         </th>
                       ))}
                     </tr>
@@ -334,7 +507,7 @@ export function AiMarkdown({ content, allowLinks = true, streaming = false, clas
                               isNumericColumn(block.rows, cIdx) && 'text-right',
                             )}
                           >
-                            {renderInline(row[cIdx] ?? '', allowLinks)}
+                            {renderInlineWithCitations(row[cIdx] ?? '')}
                           </td>
                         ))}
                       </tr>
@@ -346,11 +519,73 @@ export function AiMarkdown({ content, allowLinks = true, streaming = false, clas
           case 'paragraph':
             return (
               <p key={idx} className="whitespace-pre-wrap">
-                {renderInline(block.content, allowLinks)}
+                {renderInlineWithCitations(block.content)}
               </p>
             );
         }
       })}
+      {activeCite ? (
+        <div
+          role="region"
+          aria-live="polite"
+          aria-label={`引用摘录：${activeCite.title}`}
+          className="rounded-lg border border-hairline bg-surface-subtle px-3.5 py-2.5 text-label"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={cn(
+                    'h-2 w-2 shrink-0 rounded-full',
+                    activeCite.kind === 'kb' ? 'bg-brand' : 'bg-success',
+                  )}
+                  aria-hidden="true"
+                />
+                <span className="truncate font-semibold text-content">{activeCite.title}</span>
+              </div>
+              {activeCite.meta ? <p className="text-label text-content-muted">{activeCite.meta}</p> : null}
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="收起引用摘录"
+              onClick={() => setActiveCite(null)}
+              className="h-6 px-1.5"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+          {activeCite.unavailableReason ? (
+            <p className="mt-1.5 text-label text-content-muted">{activeCite.unavailableReason}</p>
+          ) : activeCite.snippet ? (
+            <p className="mt-1.5 line-clamp-3 leading-relaxed text-content-muted">{activeCite.snippet}</p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {activeCite.kind === 'kb' && !activeCite.unavailableReason && onInspectKbCitation ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => onInspectKbCitation(activeCite.key)}
+              >
+                查看完整切片
+              </Button>
+            ) : null}
+            {activeCite.kind === 'web' && activeCite.url && isSafeExternalHttpUrl(activeCite.url) ? (
+              <a
+                href={activeCite.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-label font-medium text-brand underline-offset-2 hover:underline"
+              >
+                <span>打开原文来源</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {streaming ? <span aria-hidden="true" className="workbench-stream-caret" /> : null}
     </div>
   );

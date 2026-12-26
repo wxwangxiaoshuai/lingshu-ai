@@ -43,8 +43,34 @@ export function ContentInspectCard({
   const safeAuthorUrl = authorProfileUrl && isSafeExternalHttpUrl(authorProfileUrl) ? authorProfileUrl : null;
   const canWriteAction = canGenerate && !readonlyMode;
 
+  const footerActions =
+    status !== 'UNAVAILABLE' && canWriteAction ? (
+      <>
+        <LiquidActionButton
+          label="加入对标监控"
+          variant="secondary"
+          size="sm"
+          action={{
+            kind: 'AGENT_CONTINUE',
+            actionName: 'intel.monitor_inspected_author',
+            readableIntent: `请将作者「${authorName}」${safeAuthorUrl ? `（${safeAuthorUrl}）` : ''}加入追爆对标账号监控`,
+          }}
+        />
+        <LiquidActionButton
+          label="一键追爆生成自家稿件"
+          variant="primary"
+          size="sm"
+          action={{
+            kind: 'AGENT_CONTINUE',
+            actionName: 'intel.chase_inspected_work',
+            readableIntent: `请基于刚深挖的爆款「${title}」（${url}）生成适合我们门店的原创追爆稿件`,
+          }}
+        />
+      </>
+    ) : undefined;
+
   return (
-    <LiquidSurfaceFrame state="interactive">
+    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -170,31 +196,6 @@ export function ContentInspectCard({
                     {bodyText}
                   </div>
                 ) : null}
-              </div>
-            ) : null}
-
-            {canWriteAction ? (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <LiquidActionButton
-                  label="一键追爆生成自家稿件"
-                  variant="primary"
-                  size="sm"
-                  action={{
-                    kind: 'AGENT_CONTINUE',
-                    actionName: 'intel.chase_inspected_work',
-                    readableIntent: `请基于刚深挖的爆款「${title}」（${url}）生成适合我们门店的原创追爆稿件`,
-                  }}
-                />
-                <LiquidActionButton
-                  label="加入对标监控"
-                  variant="secondary"
-                  size="sm"
-                  action={{
-                    kind: 'AGENT_CONTINUE',
-                    actionName: 'intel.monitor_inspected_author',
-                    readableIntent: `请将作者「${authorName}」${safeAuthorUrl ? `（${safeAuthorUrl}）` : ''}加入追爆对标账号监控`,
-                  }}
-                />
               </div>
             ) : null}
           </>

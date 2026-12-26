@@ -447,6 +447,9 @@ function collectKbCitationSourcesFromToolContent(
 function checkAssistantCitedItem(assistantText: string, item: KbCitationItem): boolean {
   const text = assistantText.trim();
   if (!text) return true;
+  if (typeof item.refIndex === 'number' && text.includes(`[kb:${item.refIndex}]`)) {
+    return true;
+  }
   const title = item.documentTitle.trim();
   if (title.length >= 2 && text.includes(title)) return true;
   const stem = title.replace(/\.(pdf|docx?|xlsx?|pptx?|md|txt|csv)$/i, '').trim();

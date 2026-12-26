@@ -12,28 +12,28 @@ export function DeepLinkNavCard({
   routePath,
 }: DeepLinkNavCardProps) {
   return (
-    <LiquidSurfaceFrame state="interactive">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5 min-w-0 flex-1">
-          <Compass className="h-4 w-4 text-brand mt-0.5 shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-body font-semibold text-content">{pageTitle}</p>
-              {contextBadge ? <StatusBadge tone="blue">{contextBadge}</StatusBadge> : null}
-            </div>
-            <p className="mt-0.5 text-label text-content-muted break-words">{reason}</p>
+    <LiquidSurfaceFrame
+      state="interactive"
+      footerActions={
+        <LiquidActionButton
+          label={ctaLabel}
+          variant="secondary"
+          size="sm"
+          action={{
+            kind: 'INSPECT_NAV',
+            target: { routePath },
+          }}
+        />
+      }
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        <Compass className="h-4 w-4 text-brand mt-0.5 shrink-0" aria-hidden="true" />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-body font-semibold text-content">{pageTitle}</p>
+            {contextBadge ? <StatusBadge tone="blue">{contextBadge}</StatusBadge> : null}
           </div>
-        </div>
-        <div className="shrink-0">
-          <LiquidActionButton
-            label={ctaLabel}
-            variant="secondary"
-            size="sm"
-            action={{
-              kind: 'INSPECT_NAV',
-              target: { routePath },
-            }}
-          />
+          <p className="mt-0.5 text-label text-content-muted break-words">{reason}</p>
         </div>
       </div>
     </LiquidSurfaceFrame>

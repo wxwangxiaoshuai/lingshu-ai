@@ -42,6 +42,8 @@ export interface LiquidActionHostAdapter {
   /** 925 R2-P2-1：宿主按 content.generate 权限注入，控制情报卡写动作按钮可用态 */
   readonly canGenerate?: boolean;
   readonly readonlyMode?: boolean;
+  /** FR-17：非最新轮次自动收起邀请回执复制区 */
+  readonly collapsedInviteReceipt?: boolean;
   /** 只读媒资签名预览 URL 解析器（由宿主实现并带短 TTL 缓存，确保 packages/ui/src/ai/** 零 fetch，满足 U8） */
   readonly resolveMediaUrl?: (fileId: FileId) => Promise<string>;
 }
@@ -238,7 +240,7 @@ export function LiquidSurfaceFrame({
           ? 'ops-hitl text-body'
           : compact
             ? 'workbench-surface rounded-md px-3 py-2 text-label transition-opacity duration-200'
-            : 'workbench-surface px-4 pb-3 pt-4 text-body transition-opacity duration-200',
+            : 'workbench-surface px-5 py-5 text-body transition-opacity duration-200',
         !plain && state === 'streaming' && 'border-brand/35',
         className,
       )}

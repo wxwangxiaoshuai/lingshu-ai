@@ -169,10 +169,10 @@ export interface WorkbenchHeaderProps {
   readonly actions?: ReactNode;
 }
 
-/** 工作台顶部轻盈工具栏 */
+/** 工作台顶部半透明无底线悬浮工具栏 */
 export function WorkbenchHeader({ leading, agentCode = 'orchestrator', title, meta, actions }: WorkbenchHeaderProps) {
   return (
-    <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-3 px-4">
+    <header className="workbench-topbar-float relative z-10 flex h-14 shrink-0 items-center justify-between gap-3 px-4">
       <div className="flex min-w-0 items-center gap-2.5">
         {leading}
         <AgentMechaAvatar roleCode={agentCode} size="sm" />
@@ -192,7 +192,7 @@ export interface WorkbenchMessageStreamProps {
   readonly children: ReactNode;
 }
 
-/** 单轴居中沉浸式文档流（max-w-[760px]）与悬浮「回到最新」胶囊 */
+/** 单轴居中沉浸式文档流（max-w-[744px]）与悬浮「回到最新」胶囊 */
 export function WorkbenchMessageStream({
   containerRef,
   onScroll,
@@ -203,7 +203,7 @@ export function WorkbenchMessageStream({
   return (
     <div className="relative flex-1 overflow-hidden">
       <div ref={containerRef} onScroll={onScroll} className="h-full overflow-y-auto px-4 py-6">
-        <div className="mx-auto w-full max-w-[760px] space-y-6">{children}</div>
+        <div className="mx-auto w-full max-w-[744px] space-y-6">{children}</div>
       </div>
       {showScrollToBottom && onScrollToBottom ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">

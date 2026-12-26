@@ -124,6 +124,11 @@ export function WorkbenchPage() {
   const [inspectApprovalId, setInspectApprovalId] = useState<string | null>(
     () => searchParams.get('approvalId'),
   );
+  const [inspectPlanBoard, setInspectPlanBoard] = useState<import('@lingshu/shared').PlanBoardCardProps | null>(null);
+  const [offscreenTask, setOffscreenTask] = useState<import('@lingshu/ui').OffscreenTaskSummary | null>(null);
+  const [connectorPickerOpen, setConnectorPickerOpen] = useState(false);
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
+  const savedScrollTopRef = useRef<number | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [inspectKbCitation, setInspectKbCitation] = useState<KbCitationItem | null>(null);
   const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
@@ -164,6 +169,7 @@ export function WorkbenchPage() {
     initialSkillCode: urlSkillCode,
     initialSessionId: urlSessionId,
     onActiveSessionChange: (sessionId) => {
+      setOffscreenTask(null);
       if (sessionId === urlSessionId) return;
       const next = new URLSearchParams(searchParams);
       if (sessionId) next.set('sessionId', sessionId);
@@ -172,6 +178,70 @@ export function WorkbenchPage() {
     },
     onRefreshPendingBadge: refreshPendingApprovalCount,
   });
+
+  const restoreSavedScrollTop = useCallback(() => {
+    const saved = savedScrollTopRef.current;
+    if (saved === null) return;
+    savedScrollTopRef.current = null;
+    requestAnimationFrame(() => {
+      if (feedScrollRef.current) {
+        feedScrollRef.current.scrollTop = saved;
+      }
+    });
+  }, []);
+
+  const findPlanBoardById = useCallback(
+    (planId: string): import('@lingshu/shared').PlanBoardCardProps | null => {
+      const allSurfaces = [
+        ...(ctrl.activeSession?.messages.flatMap((m) => m.a2uiSurfaces ?? []) ?? []),
+        ...(ctrl.streaming?.a2uiSurfaces ?? []),
+      ];
+      let matched: import('@lingshu/shared').PlanBoardCardProps | null = null;
+      for (const s of allSurfaces) {
+        if (!('updateComponents' in s)) continue;
+        for (const c of s.updateComponents.components) {
+          if (c.component !== 'plan_board') continue;
+          if (c.props['planId'] === planId) {
+            matched = c.props as unknown as import('@lingshu/shared').PlanBoardCardProps;
+          }
+        }
+      }
+      return matched;
+    },
+    [ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces],
+  );
+
+  const handleLocateSurface = useCallback((surfaceId: string) => {
+    const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(surfaceId) : surfaceId;
+    const el = document.querySelector<HTMLElement>(`[data-surface-id="${escaped}"]`);
+    if (!el) return;
+    el.scrollIntoView({
+      behavior: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'center',
+    });
+    el.focus?.({ preventScroll: true });
+  }, []);
+
+  const handleInspectOffscreenTask = useCallback(
+    (task: import('@lingshu/ui').OffscreenTaskSummary) => {
+      if (feedScrollRef.current) {
+        savedScrollTopRef.current = feedScrollRef.current.scrollTop;
+      }
+      if (task.kind === 'pending_approval' && task.approvalId) {
+        setInspectApprovalId(task.approvalId);
+        return;
+      }
+      if (task.kind === 'active_plan' && task.planId) {
+        const plan = findPlanBoardById(task.planId);
+        if (plan) {
+          setInspectPlanBoard(plan);
+          return;
+        }
+      }
+      handleLocateSurface(task.surfaceId);
+    },
+    [findPlanBoardById, handleLocateSurface],
+  );
 
   const handleJumpToPendingApproval = useCallback(() => {
     const el = document.querySelector<HTMLElement>('[data-pending-approval="true"]');
@@ -309,7 +379,7 @@ export function WorkbenchPage() {
     () => ({
       canDecide: canApprove,
       canGenerate: Boolean(user && hasPermission(user.role, 'content.generate')),
-      readonlyMode: Boolean(disabledReason),
+      readonlyMode: Boolean(disabledReason) || ctrl.connectionStatus !== 'connected',
       onSafeNavigate: (path) => navigate(path),
       onDraftChat: (payload) => {
         setBroadcastViewOpen(false);
@@ -380,6 +450,16 @@ export function WorkbenchPage() {
             mediaKind: matchedKind,
             promptSummary: matchedPrompt,
           });
+        } else if (req.modalKind === 'plan_board_detail') {
+          if (feedScrollRef.current) {
+            savedScrollTopRef.current = feedScrollRef.current.scrollTop;
+          }
+          const plan = findPlanBoardById(req.refId);
+          if (!plan) {
+            toast.info('暂未找到对应的任务计划详情');
+            return;
+          }
+          setInspectPlanBoard(plan);
         } else if (req.modalKind === 'kb_citation_snippet') {
           const allSurfaces = [
             ...(ctrl.activeSession?.messages.flatMap((m) => m.a2uiSurfaces ?? []) ?? []),
@@ -501,6 +581,9 @@ export function WorkbenchPage() {
         ctrl.updateDraft((prev) => ({ ...prev, thinkingMode: prev.thinkingMode === 'DEEP' ? 'AUTO' : 'DEEP' }))
       }
       webSearchMode={effectiveWebSearchMode}
+      onSelectWebSearchMode={(nextMode) =>
+        ctrl.updateDraft((prev) => ({ ...prev, webSearchMode: nextMode }))
+      }
       onCycleWebSearchMode={() =>
         ctrl.updateDraft((prev) => {
           const next: WebSearchMode =
@@ -514,6 +597,10 @@ export function WorkbenchPage() {
       agentName={agentLabel}
       currentProgressLabel={currentProgressLabel}
       pendingApprovalCount={sessionPendingApprovalCount}
+      offscreenTask={offscreenTask}
+      onInspectOffscreenTask={handleInspectOffscreenTask}
+      onLocateOffscreenTask={(task) => handleLocateSurface(task.surfaceId)}
+      onOpenConnectorPicker={() => setConnectorPickerOpen(true)}
       connectionStatus={ctrl.connectionStatus}
       turnBusyAction={ctrl.turnBusyAction}
       queueBusyTurnId={ctrl.queueBusyTurnId}
@@ -538,6 +625,8 @@ export function WorkbenchPage() {
             ctrl.updateDraft((prev) => ({ ...prev, connectorMode, selectedConnectorIds }))
           }
           onRefreshConnectors={() => void ctrl.refreshConnectors()}
+          open={connectorPickerOpen}
+          onOpenChange={setConnectorPickerOpen}
         />
       }
       connectorScopeCapsule={
@@ -715,6 +804,8 @@ export function WorkbenchPage() {
               }
               onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
               onRetryLast={disabledReason ? undefined : ctrl.retryLast}
+              onOffscreenTaskChange={setOffscreenTask}
+              scrollContainerRef={feedScrollRef}
             />
           ) : null
         }
@@ -794,10 +885,107 @@ export function WorkbenchPage() {
 
       <ApprovalInspectModal
         approvalId={inspectApprovalId}
-        onClose={() => setInspectApprovalId(null)}
-        onDecide={ctrl.handleHitlDecide}
+        onClose={() => {
+          setInspectApprovalId(null);
+          restoreSavedScrollTop();
+        }}
+        onDecide={async (input) => {
+          const res = await ctrl.handleHitlDecide(input);
+          ctrl.reconnectSession();
+          return res;
+        }}
         onNavigate={(path) => navigate(path)}
       />
+
+      <Modal
+        open={Boolean(inspectPlanBoard)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setInspectPlanBoard(null);
+            restoreSavedScrollTop();
+          }
+        }}
+        title={inspectPlanBoard?.goal || '完整任务计划'}
+        size="lg"
+      >
+        {inspectPlanBoard ? (
+          <div className="space-y-3">
+            <Text size="label" tone="muted">
+              按执行时间顺序展示全部 {inspectPlanBoard.steps.length} 个步骤与已交付摘要
+            </Text>
+            <ol className="max-h-[55vh] space-y-2.5 overflow-y-auto overscroll-contain">
+              {inspectPlanBoard.steps.map((step, idx) => (
+                <li key={step.stepId} className="space-y-1 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Text as="span" size="body" weight="semibold">
+                      {idx + 1}. {step.title}
+                    </Text>
+                    <div className="flex items-center gap-1.5">
+                      <Text as="span" size="label" tone="muted">
+                        {step.ownerLabel}
+                      </Text>
+                      <StatusBadge
+                        tone={
+                          step.status === 'completed'
+                            ? 'green'
+                            : step.status === 'failed'
+                              ? 'red'
+                              : step.status === 'waiting_approval'
+                                ? 'orange'
+                                : step.status === 'in_progress'
+                                  ? 'blue'
+                                  : 'gray'
+                        }
+                      >
+                        {step.status === 'completed'
+                          ? '已完成'
+                          : step.status === 'failed'
+                            ? '失败'
+                            : step.status === 'waiting_approval'
+                              ? '待确认'
+                              : step.status === 'in_progress'
+                                ? '执行中'
+                                : step.status === 'skipped'
+                                  ? '已跳过'
+                                  : '待执行'}
+                      </StatusBadge>
+                    </div>
+                  </div>
+                  {step.summary ? (
+                    <Text as="p" size="label" tone="muted">
+                      {step.summary}
+                    </Text>
+                  ) : null}
+                  {step.deliveredSummary ? (
+                    <Text as="p" size="label">
+                      已交付：{step.deliveredSummary}
+                    </Text>
+                  ) : null}
+                  {step.errorMessage ? (
+                    <Text as="p" size="label" tone="danger">
+                      {step.errorMessage}
+                    </Text>
+                  ) : null}
+                  {idx < inspectPlanBoard.steps.length - 1 ? <Divider /> : null}
+                </li>
+              ))}
+            </ol>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setInspectPlanBoard(null);
+                  restoreSavedScrollTop();
+                }}
+              >
+                关闭
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       <SubagentResultModal
         open={Boolean(inspectSubagentId)}

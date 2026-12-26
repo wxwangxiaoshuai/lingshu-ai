@@ -1,7 +1,9 @@
 import type {
   A2UIV1Message,
   ComplianceAnnotationItem,
+  KbCitationItem,
   ProjectedSessionMessage,
+  WebSourceItem,
 } from '@lingshu/shared';
 import {
   A2UISurfaceRenderer,
@@ -9,11 +11,15 @@ import {
   ComplianceHighlightedText,
   StatusBadge,
   StepRail,
+  stripAllInlineCitationMarkers,
   Text,
   WorkbenchAssistantTurn,
   WorkbenchMessageStream,
   WorkbenchUserBubble,
+  type InlineCitationEntry,
+  type InlineCitationIndex,
   type LiquidActionHostAdapter,
+  type OffscreenTaskSummary,
   type StepRailDetailItem,
   type StepRailItem,
 } from '@lingshu/ui';
@@ -52,6 +58,72 @@ export interface WorkbenchMessageFeedProps {
   readonly onPreviewAttachment: (fileId: string) => void;
   readonly onRefillPrompt: (content: string) => void;
   readonly onRetryLast?: (turnId?: string) => void;
+  /** FR-17：离屏待确认审批 / 执行中计划摘要上报（仅原卡离开视口时触发） */
+  readonly onOffscreenTaskChange?: (task: OffscreenTaskSummary | null) => void;
+  /** FR-17：暴露滚动容器引用供居中审阅 Modal 打开前记录并关闭后恢复 scrollTop */
+  readonly scrollContainerRef?: React.MutableRefObject<HTMLDivElement | null>;
+}
+
+/** 截断句内引用泡泡短标（≤ 10 字，保持阅读节奏） */
+function formatShortCitationLabel(raw: string): string {
+  const cleaned = raw.replace(/\.(pdf|docx?|xlsx?|pptx?|md|txt|csv)$/i, '').trim();
+  if (!cleaned) return '资料';
+  return cleaned.length > 10 ? `${cleaned.slice(0, 10)}…` : cleaned;
+}
+
+/** 从当轮 A2UI 业务卡聚合 [kb:N] / [web:N] 句内引用索引 */
+function buildTurnCitationIndex(surfaces: readonly A2UIV1Message[]): {
+  readonly index: InlineCitationIndex;
+  readonly totalSources: number;
+} {
+  const kb = new Map<number, InlineCitationEntry>();
+  const web = new Map<number, InlineCitationEntry>();
+
+  for (const frame of surfaces) {
+    if (!('updateComponents' in frame)) continue;
+    for (const comp of frame.updateComponents.components) {
+      if (comp.component === 'kb_citations') {
+        const items = Array.isArray(comp.props['items']) ? (comp.props['items'] as readonly KbCitationItem[]) : [];
+        items.forEach((item, idx) => {
+          const refNo = typeof item.refIndex === 'number' ? item.refIndex : idx + 1;
+          const metaParts: string[] = [];
+          if (item.pageNo) metaParts.push(`第 ${item.pageNo} 页`);
+          if (item.sectionPath?.length) metaParts.push(item.sectionPath.join(' / '));
+          kb.set(refNo, {
+            kind: 'kb',
+            index: refNo,
+            key: item.citationKey,
+            shortLabel: formatShortCitationLabel(item.documentTitle),
+            title: item.documentTitle,
+            meta: metaParts.length > 0 ? metaParts.join(' · ') : undefined,
+            snippet: item.excerptUnavailableReason ? undefined : item.snippet,
+            unavailableReason: item.excerptUnavailableReason,
+          });
+        });
+      } else if (comp.component === 'web_sources') {
+        const items = Array.isArray(comp.props['items']) ? (comp.props['items'] as readonly WebSourceItem[]) : [];
+        items.forEach((item, idx) => {
+          const refNo = idx + 1;
+          const metaParts = [item.siteName, item.publishedAt].filter(Boolean) as string[];
+          web.set(refNo, {
+            kind: 'web',
+            index: refNo,
+            key: item.sourceKey ?? `web_${refNo}`,
+            shortLabel: formatShortCitationLabel(item.siteName || item.title),
+            title: item.title,
+            meta: metaParts.length > 0 ? metaParts.join(' · ') : undefined,
+            snippet: item.snippet,
+            url: item.url,
+          });
+        });
+      }
+    }
+  }
+
+  return {
+    index: { kb, web },
+    totalSources: kb.size + web.size,
+  };
 }
 
 function summarizeProcessHeader(params: {
@@ -83,47 +155,42 @@ function summarizeProcessHeader(params: {
   return { label: kb?.label ?? '处理完成', tone: 'green' };
 }
 
-/** 单行业务进展胶囊 + 可展开可收起的业务步骤轨（COPY-01 / COPY-02 / FR-06：严禁暴露原始推理文本） */
-function TurnProcessDisclosure({
-  steps,
-  isStreaming,
-  turnStatus,
-}: {
+/** 轻量思考摘要胶囊与左侧细竖线展开态（严禁暴露原始推理文本或思考字数） */
+function useProcessDisclosureState(params: {
   readonly steps: readonly StepRailItem[];
   readonly isStreaming: boolean;
   readonly turnStatus?: GroupedAssistantTurn['turnStatus'];
 }) {
   const [expanded, setExpanded] = useState(false);
-  const hasSteps = steps.length > 0;
-  if (!hasSteps && !isStreaming && turnStatus !== 'CANCELLED') return null;
+  const hasSteps = params.steps.length > 0;
+  const visible = hasSteps || params.isStreaming || params.turnStatus === 'CANCELLED';
+  const summary = summarizeProcessHeader(params);
 
-  const summary = summarizeProcessHeader({ isStreaming, turnStatus, steps });
-
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <StatusBadge tone={summary.tone}>{summary.label}</StatusBadge>
-        </div>
-        {hasSteps ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((prev) => !prev)}
-          >
-            {expanded ? '收起处理过程' : '查看处理过程'}
-          </Button>
-        ) : null}
-      </div>
-      {expanded && hasSteps ? (
-        <div className="space-y-2">
-          <StepRail label="处理过程" steps={steps} />
-        </div>
+  const headerSlot = visible ? (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <StatusBadge tone={summary.tone}>{summary.label}</StatusBadge>
+      {hasSteps ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? '收起处理过程' : '查看处理过程'}
+        </Button>
       ) : null}
     </div>
-  );
+  ) : null;
+
+  const detailPanel =
+    expanded && hasSteps ? (
+      <div className="workbench-trace-rail pl-3">
+        <StepRail label="处理过程" steps={params.steps} />
+      </div>
+    ) : null;
+
+  return { headerSlot, detailPanel };
 }
 
 const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
@@ -132,6 +199,7 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
   agentCode,
   agentLabel,
   adapter,
+  isBeforeLatestUserTurn,
   onRetryLast,
 }: {
   readonly turn: GroupedAssistantTurn;
@@ -139,6 +207,7 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
   readonly agentCode: string;
   readonly agentLabel: string;
   readonly adapter: LiquidActionHostAdapter;
+  readonly isBeforeLatestUserTurn: boolean;
   readonly onRetryLast?: (turnId?: string) => void;
 }) {
   const combinedSteps: readonly StepRailItem[] = useMemo(() => {
@@ -148,13 +217,45 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
     return [...turn.toolSteps, ...extras];
   }, [turn.toolSteps, mergedStreaming?.steps]);
 
-  const effectiveCopyText = mergedStreaming?.content?.trim() || turn.copyText;
+  const effectiveCopyText = stripAllInlineCitationMarkers(mergedStreaming?.content?.trim() || turn.copyText);
   const failure = mergedStreaming?.errorMessage || (turn.turnStatus === 'FAILED' ? '本轮执行失败' : null);
   const isStreamingActive = Boolean(mergedStreaming && !mergedStreaming.errorMessage);
   const labelWithReconnect =
     mergedStreaming && mergedStreaming.reconnectingAttempt > 0
       ? `${agentLabel} · 正在同步最新进展…`
       : agentLabel;
+
+  const turnAdapter = useMemo<LiquidActionHostAdapter>(
+    () => (isBeforeLatestUserTurn ? { ...adapter, collapsedInviteReceipt: true } : adapter),
+    [adapter, isBeforeLatestUserTurn],
+  );
+
+  const allTurnSurfaces = useMemo(() => {
+    const timelineFrames = turn.timeline.flatMap((b) => (b.kind === 'card' ? b.frames : []));
+    return [...timelineFrames, ...(mergedStreaming?.a2uiSurfaces ?? [])];
+  }, [turn.timeline, mergedStreaming?.a2uiSurfaces]);
+
+  const { index: citationIndex, totalSources } = useMemo(
+    () => buildTurnCitationIndex(allTurnSurfaces),
+    [allTurnSurfaces],
+  );
+
+  const sourcesSummarySlot =
+    totalSources > 0 ? (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <StatusBadge tone="gray">共 {totalSources} 处来源</StatusBadge>
+      </div>
+    ) : null;
+
+  const handleInspectKbCitation = (citationKey: string) => {
+    adapter.onInspectModal?.({ modalKind: 'kb_citation_snippet', refId: citationKey });
+  };
+
+  const { headerSlot, detailPanel } = useProcessDisclosureState({
+    steps: combinedSteps,
+    isStreaming: isStreamingActive,
+    turnStatus: turn.turnStatus,
+  });
 
   return (
     <div
@@ -163,28 +264,40 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
       <WorkbenchAssistantTurn
         agentCode={agentCode}
         agentLabel={labelWithReconnect}
+        isStreaming={isStreamingActive}
+        traceHeaderSlot={headerSlot}
+        sourcesSummarySlot={sourcesSummarySlot}
         copyText={effectiveCopyText || undefined}
         creditSummaryText={isStreamingActive ? null : turn.creditSummaryText}
         failedMessage={failure}
         onRetry={failure && onRetryLast ? () => onRetryLast(turn.turnStatus === 'FAILED' ? turn.turnId ?? undefined : undefined) : undefined}
         retryLabel="重试发送"
       >
-        <TurnProcessDisclosure
-          steps={combinedSteps}
-          isStreaming={isStreamingActive}
-          turnStatus={turn.turnStatus}
-        />
+        {detailPanel}
 
         {turn.timeline.map((block) => block.kind === 'card' ? (
-          <div key={block.key} data-pending-approval={block.pending ? 'true' : undefined}
-            tabIndex={block.pending ? -1 : undefined} className="min-w-0 scroll-my-6">
-            <A2UISurfaceRenderer frames={block.frames} adapter={adapter} />
+          <div
+            key={block.key}
+            data-surface-id={block.key}
+            data-pending-approval={block.pending ? 'true' : undefined}
+            data-approval-id={block.approvalId}
+            data-approval-title={block.summaryTitle}
+            data-active-plan={block.activePlan ? 'true' : undefined}
+            data-plan-id={block.activePlan?.planId}
+            data-plan-title={block.activePlan?.goal}
+            data-plan-subtitle={block.activePlan?.subtitle}
+            tabIndex={block.pending ? -1 : undefined}
+            className="min-w-0 scroll-my-6"
+          >
+            <A2UISurfaceRenderer frames={block.frames} adapter={turnAdapter} />
           </div>
         ) : (
           <ComplianceHighlightedText
             key={block.key}
             content={block.message.content}
             annotations={block.message.annotations}
+            citationIndex={citationIndex}
+            onInspectKbCitation={handleInspectKbCitation}
           />
         ))}
 
@@ -192,18 +305,21 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
           <ComplianceHighlightedText
             content={mergedStreaming.content}
             annotations={mergedStreaming.annotations}
+            streaming={isStreamingActive}
+            citationIndex={citationIndex}
+            onInspectKbCitation={handleInspectKbCitation}
           />
         ) : null}
 
         {mergedStreaming?.a2uiSurfaces.length ? (
-          <A2UISurfaceRenderer frames={mergedStreaming.a2uiSurfaces} adapter={adapter} />
+          <A2UISurfaceRenderer frames={mergedStreaming.a2uiSurfaces} adapter={turnAdapter} />
         ) : null}
       </WorkbenchAssistantTurn>
     </div>
   );
 });
 
-/** 单轴居中沉浸式对话流：按 turnId 聚合单轮 + 智能粘底滚动 + 实时流式合并 */
+/** 单轴居中沉浸式对话流：按 turnId 聚合单轮 + 智能粘底滚动 + 实时流式合并 + FR-17 离屏检测 */
 export function WorkbenchMessageFeed({
   agentCode = 'orchestrator',
   agentLabel,
@@ -217,16 +333,110 @@ export function WorkbenchMessageFeed({
   onPreviewAttachment,
   onRefillPrompt,
   onRetryLast,
+  onOffscreenTaskChange,
+  scrollContainerRef,
 }: WorkbenchMessageFeedProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevScrollHeightRef = useRef<number | null>(null);
   const [sticky, setSticky] = useState(true);
+
+  useEffect(() => {
+    if (scrollContainerRef) {
+      scrollContainerRef.current = scrollRef.current;
+    }
+  });
 
   const streamingTurn = streaming && !streaming.errorMessage ? streaming.turnId : null;
   const groupedItems = useMemo(
     () => groupMessagesIntoTurns(messages, streamingTurn),
     [messages, streamingTurn],
   );
+
+  // FR-17：找出最后一条用户消息索引，位于其之前的邀请回执自动收起
+  const lastUserItemIndex = useMemo(() => {
+    for (let i = groupedItems.length - 1; i >= 0; i -= 1) {
+      if (groupedItems[i]?.kind === 'user') return i;
+    }
+    return -1;
+  }, [groupedItems]);
+
+  // FR-17：IntersectionObserver 监听待确认审批卡与执行中计划卡，显现 120ms 防抖且跳过 loadingEarlier，消失 0ms 即时清除
+  useEffect(() => {
+    if (!onOffscreenTaskChange) return;
+    const root = scrollRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') {
+      onOffscreenTaskChange(null);
+      return;
+    }
+    const targets = Array.from(
+      root.querySelectorAll<HTMLElement>('[data-pending-approval="true"], [data-active-plan="true"]'),
+    );
+    if (targets.length === 0) {
+      onOffscreenTaskChange(null);
+      return;
+    }
+
+    const visibilityMap = new Map<HTMLElement, boolean>();
+    let showTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+
+    const computeNext = (): OffscreenTaskSummary | null => {
+      const pendingTargets = targets.filter((el) => el.dataset.pendingApproval === 'true');
+      const offscreenPending = pendingTargets.find((el) => visibilityMap.get(el) === false);
+      if (offscreenPending) {
+        return {
+          kind: 'pending_approval',
+          surfaceId: offscreenPending.dataset.surfaceId ?? '',
+          title: offscreenPending.dataset.approvalTitle || '待确认操作',
+          remainingCount: pendingTargets.length,
+          approvalId: offscreenPending.dataset.approvalId,
+        };
+      }
+      const offscreenPlan = targets.find(
+        (el) => el.dataset.activePlan === 'true' && visibilityMap.get(el) === false,
+      );
+      if (offscreenPlan) {
+        return {
+          kind: 'active_plan',
+          surfaceId: offscreenPlan.dataset.surfaceId ?? '',
+          title: offscreenPlan.dataset.planTitle || '多步任务计划',
+          subtitle: offscreenPlan.dataset.planSubtitle,
+          planId: offscreenPlan.dataset.planId,
+        };
+      }
+      return null;
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          visibilityMap.set(entry.target as HTMLElement, entry.isIntersecting);
+        }
+        if (showTimer !== null) {
+          globalThis.clearTimeout(showTimer);
+          showTimer = null;
+        }
+        const next = computeNext();
+        if (!next) {
+          // 消失 0ms 即时清除
+          onOffscreenTaskChange(null);
+          return;
+        }
+        if (loadingEarlier) return;
+        showTimer = globalThis.setTimeout(() => {
+          showTimer = null;
+          onOffscreenTaskChange(computeNext());
+        }, 120);
+      },
+      { root, threshold: 0.05 },
+    );
+
+    targets.forEach((el) => observer.observe(el));
+
+    return () => {
+      if (showTimer !== null) globalThis.clearTimeout(showTimer);
+      observer.disconnect();
+    };
+  }, [groupedItems, loadingEarlier, onOffscreenTaskChange]);
 
   // 若实时流所属 turnId 已有已落库助手消息（如审批后恢复续跑），合并入原轮避免双头像
   const streamingMergedIntoTurnId = useMemo(() => {
@@ -236,6 +446,11 @@ export function WorkbenchMessageFeed({
     );
     return matched ? streaming.turnId : null;
   }, [groupedItems, streaming?.turnId]);
+
+  const standaloneStreamingCitations = useMemo(
+    () => buildTurnCitationIndex(streaming?.a2uiSurfaces ?? []),
+    [streaming?.a2uiSurfaces],
+  );
 
   function triggerLoadEarlier() {
     if (!hasEarlier || loadingEarlier || !onLoadEarlier) return;
@@ -282,6 +497,11 @@ export function WorkbenchMessageFeed({
     }
   }, [messages, streaming?.content, streaming?.a2uiSurfaces.length, sticky]);
 
+  const standaloneStreamingDisclosure = useProcessDisclosureState({
+    steps: streaming?.steps ?? [],
+    isStreaming: Boolean(streaming && !streaming.errorMessage),
+  });
+
   return (
     <WorkbenchMessageStream
       containerRef={scrollRef}
@@ -304,7 +524,7 @@ export function WorkbenchMessageFeed({
         </div>
       ) : null}
 
-      {groupedItems.map((item) => {
+      {groupedItems.map((item, idx) => {
         if (item.kind === 'user') {
           const msg = item.msg;
           const mappedAttachments = msg.attachments?.length
@@ -317,7 +537,7 @@ export function WorkbenchMessageFeed({
                 durationSeconds: att.durationSeconds,
                 expired: att.expired,
               }))
-            : (msg.fileIds ?? []).map((id, idx) => ({ id, name: `附件 ${idx + 1}` }));
+            : (msg.fileIds ?? []).map((id, attIdx) => ({ id, name: `附件 ${attIdx + 1}` }));
           return (
             <WorkbenchUserBubble
               key={item.key}
@@ -342,6 +562,7 @@ export function WorkbenchMessageFeed({
             agentCode={agentCode}
             agentLabel={agentLabel}
             adapter={adapter}
+            isBeforeLatestUserTurn={lastUserItemIndex >= 0 && idx < lastUserItemIndex}
             onRetryLast={item === groupedItems.at(-1) ? onRetryLast : undefined}
           />
         );
@@ -355,16 +576,23 @@ export function WorkbenchMessageFeed({
               ? `${agentLabel} · 正在同步最新进展…`
               : agentLabel
           }
+          isStreaming={!streaming.errorMessage}
+          traceHeaderSlot={standaloneStreamingDisclosure.headerSlot}
           failedMessage={streaming.errorMessage}
           onRetry={streaming.errorMessage && onRetryLast ? () => onRetryLast() : undefined}
           retryLabel="重试发送"
         >
-          <TurnProcessDisclosure
-            steps={streaming.steps}
-            isStreaming={!streaming.errorMessage}
-          />
+          {standaloneStreamingDisclosure.detailPanel}
           {streaming.content ? (
-            <ComplianceHighlightedText content={streaming.content} annotations={streaming.annotations} />
+            <ComplianceHighlightedText
+              content={streaming.content}
+              annotations={streaming.annotations}
+              streaming={!streaming.errorMessage}
+              citationIndex={standaloneStreamingCitations.index}
+              onInspectKbCitation={(key) =>
+                adapter.onInspectModal?.({ modalKind: 'kb_citation_snippet', refId: key })
+              }
+            />
           ) : !streaming.errorMessage && streaming.steps.length === 0 && !streaming.thinking ? (
             <Text size="label" tone="muted">
               正在处理…

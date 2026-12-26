@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>灵枢 AI · 飞扬美发</title>
+<link rel="icon" href="../../../apps/web-merchant/public/favicon.svg">
+<link rel="stylesheet" href="../../../docs/design/fonts/harmonyos-sans-sc.css">
+<link rel="stylesheet" href="../../../docs/design/theme.css">
+<style>
+:root{
+
+ --ink:#172438;--secondary:#475b74;--muted:#5d6b7e;--line:#e1e9f3;--edge:#cbd8e9;
+ --green:#007961;--amber:#985400;--red:#bf3039;--wash:#f5f9fe;
+ --float:0 8px 28px #1439661a;
+
+--paper:white;--tint:color-mix(in srgb,var(--selected) 55%,white);--halo:color-mix(in srgb,var(--signal) 13%,transparent);--sun:color-mix(in srgb,orange 12%,white);--soft:color-mix(in srgb,var(--wash) 86%,white);--side:clamp(234px,18vw,270px)}
+*{box-sizing:border-box}body{margin:0;background:white;color:var(--ink);font:400 14px/1.6 "HarmonyOS Sans SC",sans-serif;font-variant-numeric:tabular-nums;display:flex;height:100dvh;overflow:hidden}h1,h2,h3,p{margin:0}h1,h2,h3,b,strong{font-weight:600}h1{font-size:16px}h2{font-size:19px;line-height:1.45;text-wrap:balance}h3{font-size:15px}svg{height:17px;width:17px;flex:none;display:block}img{display:block;object-fit:contain;flex:none}button,input,textarea{font:inherit;color:inherit;border:0;background:transparent;padding:0;min-width:0}button,.flex,label,.portrait{display:flex;align-items:center;gap:8px}button{min-height:32px;justify-content:center;cursor:pointer;color:var(--secondary);padding:4px 9px;border-radius:7px;white-space:nowrap;font-size:13px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}button:hover{background:var(--wash);color:var(--ink)}button:active{transform:translateY(1px)}button:focus-visible,a:focus-visible{outline:2px solid var(--signal);outline-offset:2px}input:focus,textarea:focus{outline:0}button:disabled{opacity:.6;cursor:default}button[aria-pressed=true],.active{color:var(--action);background:var(--selected)}.primary,.primary:hover{background:var(--brand);color:white;padding-inline:15px;font-weight:500}.primary:hover{background:var(--action)}.border{border:1px solid var(--line);background:white}.icon{width:33px;padding:0;flex:none}.push{margin-left:auto}.grow{min-width:0;flex:1}.muted,small,time{color:var(--muted);font-size:12px}.blue{color:var(--action)}.green{color:var(--green)}.amber{color:var(--amber)}.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sep{height:17px;border-left:1px solid var(--line);margin:0 5px}a.skip:not(:focus){position:absolute;left:-200vw}[hidden]{display:none!important}
+nav,aside,main{display:flex;flex-direction:column;min-height:0}nav{width:62px;align-items:center;gap:9px;padding:15px 0 19px;background:linear-gradient(175deg,var(--selected),var(--wash) 40%,var(--wash) 86%,color-mix(in srgb,var(--accent) 9%,white));border-right:1px solid var(--line)}nav button{width:39px;height:39px;border-radius:11px}nav svg{height:21px;width:21px}nav .active{box-shadow:0 3px 10px var(--halo);background:white;color:var(--brand)}nav img{margin-bottom:16px}.portrait{width:32px;height:32px;justify-content:center;border-radius:50%;background:var(--tint);color:var(--action);font-weight:500;border:1px solid var(--line);flex:none}.divider{height:1px;width:26px;background:var(--line);margin:4px auto}aside{width:var(--side);flex:none;background:var(--soft);border-right:1px solid var(--line);padding:0 14px}aside header{height:66px;padding-left:5px;flex:none}aside header b{font-size:16px}aside .primary{height:38px;width:100%;font-size:14px;gap:6px}.search{height:35px;margin:12px 0 4px;border:1px solid var(--line);border-radius:7px;padding:0 9px;background:white;color:var(--muted);font-size:13px;flex:none}.search:focus-within,.box:focus-within{border-color:var(--signal);box-shadow:0 0 0 3px var(--halo)}kbd{font:inherit;color:var(--muted);font-size:11px;background:var(--wash);border:1px solid var(--line);border-radius:4px;padding:0 4px}#sessions{flex:1;overflow:auto;scrollbar-width:thin;padding-bottom:12px}aside h3{margin:22px 9px 7px;color:var(--muted);font-size:12px;font-weight:500}.session{width:100%;justify-content:flex-start;text-align:left;min-height:39px;margin:2px 0;font-size:13px;color:var(--ink);gap:10px;padding:8px 10px}.session svg{width:16px;color:var(--muted)}.session:hover{background:white}.session[aria-current=true]{background:var(--selected);color:var(--pressed);font-weight:500}.session[aria-current=true] svg{color:var(--action)}.session time{font-size:11px}.dot{height:6px;width:6px;display:inline-block;border-radius:50%;background:var(--brand);flex:none}.profile{border-top:1px solid var(--line);padding:16px 5px;flex:none;line-height:1.5}.profile b{font-size:13px}.profile span{display:block}
+main{min-width:0;flex:1}.top{height:60px;padding:0 clamp(15px,2vw,32px);gap:11px;border-bottom:1px solid var(--line);flex:none}.top h1{flex-shrink:1;min-width:48px}.top .muted{gap:4px;flex:none}.muted svg,time svg{width:14px;height:14px}.top .store{font-size:13px;color:var(--secondary);margin-left:5px}.scroll{overflow:auto;flex:1;scrollbar-width:thin;scrollbar-color:var(--edge) transparent;scroll-padding:24px;overscroll-behavior:contain}.flow,footer{width:min(760px,calc(100% - 64px));margin:0 auto}.flow{padding:clamp(25px,4.3vh,54px) 0 22px}.user{justify-content:flex-end;gap:12px;align-items:flex-start}.user p{max-width:84%;background:var(--tint);padding:11px 17px;border-radius:14px 14px 3px 14px;font-size:15px;overflow-wrap:anywhere}.actor{margin:clamp(21px,3.4vh,40px) 0 12px;gap:10px}.actor img{margin-left:-4px}.actor h3{font-size:15px}.actor time{margin-left:2px}.quiet{gap:5px;min-height:28px;padding:3px 6px;color:var(--muted);font-size:12px}.quiet svg{width:15px;height:15px}.prose{font-size:15px;line-height:1.85;overflow-wrap:anywhere;text-wrap:pretty}.logs{font-size:13px;color:var(--secondary);border-left:1px solid var(--edge);padding-left:14px;margin:4px 0 15px;line-height:2}
+.card{border:1px solid var(--edge);border-radius:12px;margin:19px 0 12px;padding:0 20px}.cardhead{min-height:59px;gap:11px;border-bottom:1px solid var(--line)}.target{width:31px;height:31px;display:grid;place-items:center;border-radius:9px;background:var(--tint);color:var(--action);flex:none}.target svg{width:19px;height:19px}.scale{display:flex;gap:3px;align-items:center}.scale i{width:17px;height:5px;background:var(--line);border-radius:2px}.scale .ok{background:var(--green)}.scale .wait{background:var(--signal)}.scale .error{background:color-mix(in srgb,var(--amber) 55%,white)}.scale .skip{background:var(--muted)}.cardhead .quiet{color:var(--action)}.preview{display:flex;align-items:center;gap:20px;padding:19px 0}.cover{width:155px;height:109px;flex:none;padding:0;overflow:hidden;border-radius:8px}.cover svg{width:100%;height:100%}.cover:hover svg{transform:scale(1.035)}.cover svg{transition:transform .2s}.meta{gap:7px;color:var(--secondary);font-size:12px}.meta svg{width:14px;height:14px}.meta .sep{height:11px;margin:0 3px}.preview h2{margin:8px 0 6px;font-size:18px}.preview p{font-size:13px;color:var(--secondary)}.action{border-top:1px solid var(--line);min-height:58px;gap:9px;flex-wrap:wrap;padding:10px 0}.action button{min-height:34px}.action svg{width:16px;height:16px}.action .issue{margin-left:-6px;padding:4px 6px}.issue:hover{background:var(--sun)}.notice{font-size:12px;display:flex;gap:4px;align-items:center;color:var(--action);font-weight:500}.tools{gap:1px;color:var(--muted);margin-top:10px}.tools button{color:var(--muted)}.tools .muted{margin-right:4px}.tools svg{width:16px}.note{font-size:13px;line-height:1.7;color:var(--secondary)}.step{padding:13px 0;display:flex;gap:11px;align-items:flex-start}.step>svg{margin-top:3px}.step+.step{border-top:1px solid var(--line)}.step small{display:block;margin-top:4px}.step button{padding-inline:8px}.step b{font-size:14px}
+footer{flex:none;padding:10px 0 max(20px,env(safe-area-inset-bottom));position:relative}.box{background:white;border:1px solid var(--edge);box-shadow:0 6px 24px color-mix(in srgb,var(--ink) 6%,transparent);border-radius:16px;padding:14px 13px 12px}.box textarea{display:block;width:100%;height:50px;max-height:120px;resize:none;padding:0 5px;font-size:15px}.bar{gap:2px;flex-wrap:wrap}.bar button{gap:6px}.bar .go{height:36px;width:36px;background:linear-gradient(140deg,var(--signal),var(--action));border-radius:11px;box-shadow:0 3px 8px var(--halo);color:white;margin-left:8px}.go svg{width:20px;height:20px}.bar .icon:not(.go){width:30px}.bar .sep{margin-right:2px}.mode{background:var(--wash);border-radius:8px;padding:3px;gap:0}.mode button{min-height:27px;font-size:12px}.mode [aria-pressed=true]{background:white;color:var(--action);box-shadow:0 1px 3px var(--edge)}.run{gap:5px;margin:0 4px 7px;font-size:13px;color:var(--secondary)}.run .quiet{color:var(--secondary)}.run .quiet:hover{color:var(--action)}.run .stop:hover{color:var(--red)}.pulse{display:flex;gap:2px;align-items:center;margin:0 6px}.pulse i{width:3px;background:var(--signal);border-radius:3px;height:8px}.pulse i:nth-child(2){height:16px}.pulse i:nth-child(3){height:11px;background:var(--accent)}.dock{background:var(--tint);border-radius:11px;padding:5px 10px;margin-bottom:7px}.dock button{font-size:13px}.dock .grow{justify-content:flex-start}.dock .primary{min-height:29px;font-size:12px}.dock .scale i{width:11px}.dock .clip{min-width:0}
+dialog{width:min(560px,94vw);max-height:86dvh;border:1px solid var(--line);border-radius:16px;color:var(--ink);padding:0;box-shadow:var(--float);overscroll-behavior:contain}dialog::backdrop{background:color-mix(in srgb,var(--ink) 28%,transparent);backdrop-filter:blur(3px)}dialog header{position:sticky;top:0;background:white;padding:14px 20px;border-bottom:1px solid var(--line);z-index:1}dialog h2{font-size:17px}dialog article{padding:16px 23px 22px}dialog article p{margin:12px 0}dialog .preview{padding-top:0}dialog .cover{width:110px;height:80px}dialog .session{white-space:normal}dialog label{justify-content:space-between;margin:12px 0}dialog input{accent-color:var(--brand);width:18px;height:18px}dl{display:grid;grid-template-columns:90px 1fr;gap:10px}dt{color:var(--muted)}dd{margin:0}.toast{position:fixed;top:69px;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:8px 15px;border-radius:9px;box-shadow:var(--float);font-size:13px;max-width:90vw;z-index:4}.toast:empty{display:none}.empty{text-align:center;margin-top:12vh}.empty img{margin:auto}.empty h2{font-size:23px;margin:12px 0 24px}.empty button{margin:8px auto}.thought{margin:12px 0 15px}.narrow{display:none}
+@media(min-width:1120px) and (max-height:820px){.flow{padding:22px 0 12px}.actor{margin:19px 0 9px}.preview{padding:15px 0}.cardhead{min-height:52px}.card{margin:14px 0 6px}.box textarea{height:42px}.tools{margin-top:5px}footer{padding-bottom:15px}}
+@media(max-width:1150px){.top .store,.top .sep:last-of-type,.mode+span,.wide{display:none}.bar button{padding-inline:6px}.flow,footer{width:min(760px,calc(100% - 38px))}}
+@media(max-width:980px){nav{display:none}.top{gap:5px}.preview{gap:14px}.cover{width:124px;height:99px}.bar button{font-size:12px}.scale{display:none}}
+@media(max-width:760px){aside{width:100%}aside:not([hidden])+main{display:none}.top{height:52px;padding:0 10px}.top .muted,.top .sep,.top .store,.top button span,.wide,.user .portrait,.actor time,.bar button span{display:none}.top h1{font-size:14px}.narrow{display:flex}.flow,footer{width:calc(100% - 28px)}.flow{padding-top:16px}.user p{font-size:14px}.actor{margin:15px 0 8px;gap:5px}.actor h3{font-size:14px}.actor img{width:32px;height:32px}.prose{font-size:14px}.card{padding:0 12px;margin-top:12px}.cardhead{gap:6px;min-height:48px}.cardhead h3{font-size:14px}.cardhead .target{display:none}.preview{gap:10px;padding:13px 0}.preview h2{font-size:15px;margin:5px 0}.preview p,.meta .green,.meta .sep{display:none}.cover{width:85px;height:79px}.action{gap:4px}.action button{font-size:12px;padding:4px 7px}.action .issue{font-size:12px}.action button svg{width:14px}.bar{gap:0}.bar button{min-width:29px}.mode{order:9;width:100%;margin-top:7px}.mode button{flex:1}.bar .go{margin-left:auto}.bar .sep{display:none}.box{padding:10px 9px}.box textarea{font-size:16px;height:42px}.step{flex-wrap:wrap;gap:6px}.step .grow{min-width:70%}.step button:first-of-type{margin-left:22px}.dock .muted{display:none}footer{padding-bottom:max(11px,env(safe-area-inset-bottom))}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style><link rel="stylesheet" href="composer.css"><link rel="stylesheet" href="report.css"><link rel="stylesheet" href="flow.css"><link rel="stylesheet" href="assistant.css"></head>
+<body>
+<a class="skip" href="#thread">跳到对话</a>
+<svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="i-messages-square" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"></path><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"></path></symbol>
+<symbol id="i-users-round" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0"></path><circle cx="10" cy="8" r="5"></circle><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"></path></symbol>
+<symbol id="i-blocks" viewBox="0 0 24 24"><rect width="7" height="7" x="14" y="3" rx="1"></rect><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"></path></symbol>
+<symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></symbol>
+<symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><path d="m9 14 2 2 4-4"></path></symbol>
+<symbol id="i-chart-no-axes-combined" viewBox="0 0 24 24"><path d="M12 16v5"></path><path d="M16 14v7"></path><path d="M20 10v11"></path><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"></path><path d="M4 18v3"></path><path d="M8 14v7"></path></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></symbol>
+<symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M20 7h-9"></path><path d="M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></symbol>
+<symbol id="i-panel-left-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M9 3v18"></path><path d="m16 15-3-3 3-3"></path></symbol>
+<symbol id="i-square-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"></path></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></symbol>
+<symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"></line><line x1="10" x2="3" y1="4" y2="4"></line><line x1="21" x2="12" y1="12" y2="12"></line><line x1="8" x2="3" y1="12" y2="12"></line><line x1="21" x2="16" y1="20" y2="20"></line><line x1="12" x2="3" y1="20" y2="20"></line><line x1="14" x2="14" y1="2" y2="6"></line><line x1="8" x2="8" y1="10" y2="14"></line><line x1="16" x2="16" y1="18" y2="22"></line></symbol>
+<symbol id="i-panel-left-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M9 3v18"></path><path d="m14 9 3 3-3 3"></path></symbol>
+<symbol id="i-lock-keyhole" viewBox="0 0 24 24"><circle cx="12" cy="16" r="1"></circle><rect x="3" y="10" width="18" height="12" rx="2"></rect><path d="M7 10V7a5 5 0 0 1 10 0v3"></path></symbol>
+<symbol id="i-store" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"></path><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"></path><path d="M2 7h20"></path><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"></path></symbol>
+<symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M13.234 20.252 21 12.3"></path><path d="m16 6-8.414 8.586a2 2 0 0 0 0 2.828 2 2 0 0 0 2.828 0l8.414-8.586a4 4 0 0 0 0-5.656 4 4 0 0 0-5.656 0l-8.415 8.585a6 6 0 1 0 8.486 8.486"></path></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"></path><path d="M9 8V2"></path><path d="M15 8V2"></path><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path></symbol>
+<symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"></path><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"></path><path d="M3.477 10.896a4 4 0 0 1 .585-.396"></path><path d="M19.938 10.5a4 4 0 0 1 .585.396"></path><path d="M6 18a4 4 0 0 1-1.967-.516"></path><path d="M19.967 17.484A4 4 0 0 1 18 18"></path></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></symbol>
+<symbol id="i-skip-forward" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" x2="19" y1="5" y2="19"></line></symbol>
+<symbol id="i-loader" viewBox="0 0 24 24"><path d="M12 2v4"></path><path d="m16.2 7.8 2.9-2.9"></path><path d="M18 12h4"></path><path d="m16.2 16.2 2.9 2.9"></path><path d="M12 18v4"></path><path d="m4.9 19.1 2.9-2.9"></path><path d="M2 12h4"></path><path d="m4.9 4.9 2.9 2.9"></path></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></symbol>
+<symbol id="i-user-round-plus" viewBox="0 0 24 24"><path d="M2 21a8 8 0 0 1 13.292-6"></path><circle cx="10" cy="8" r="5"></circle><path d="M19 16v6"></path><path d="M22 19h-6"></path></symbol>
+<symbol id="i-message-circle" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path></symbol>
+<symbol id="i-calendar-days" viewBox="0 0 24 24"><path d="M8 2v4"></path><path d="M16 2v4"></path><rect width="18" height="18" x="3" y="4" rx="2"></rect><path d="M3 10h18"></path><path d="M8 14h.01"></path><path d="M12 14h.01"></path><path d="M16 14h.01"></path><path d="M8 18h.01"></path><path d="M12 18h.01"></path><path d="M16 18h.01"></path></symbol>
+<symbol id="i-pen-line" viewBox="0 0 24 24"><path d="M12 20h9"></path><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"></path></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"></path><circle cx="12" cy="10" r="3"></circle></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"></path></symbol>
+<symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"></circle><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path><circle cx="18" cy="5" r="3"></circle></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></symbol>
+<symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></symbol>
+<symbol id="i-expand" viewBox="0 0 24 24"><path d="m15 15 6 6"></path><path d="m15 9 6-6"></path><path d="M21 16v5h-5"></path><path d="M21 8V3h-5"></path><path d="M3 16v5h5"></path><path d="m3 21 6-6"></path><path d="M3 8V3h5"></path><path d="M9 9 3 3"></path></symbol>
+<symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"></path></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"></path></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"></rect><rect x="6" y="4" width="4" height="16" rx="1"></rect></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"></polygon></symbol>
+<symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"></rect></symbol>
+<symbol id="i-dock" viewBox="0 0 24 24"><path d="M2 8h20"></path><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="M6 16h12"></path></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path></symbol>
+<symbol id="i-heading" viewBox="0 0 24 24"><path d="M6 12h12"></path><path d="M6 20V4"></path><path d="M18 20V4"></path></symbol>
+<symbol id="i-logs" viewBox="0 0 24 24"><path d="M13 12h8"></path><path d="M13 18h8"></path><path d="M13 6h8"></path><path d="M3 12h1"></path><path d="M3 18h1"></path><path d="M3 6h1"></path><path d="M8 12h1"></path><path d="M8 18h1"></path><path d="M8 6h1"></path></symbol>
+<symbol id="hair" viewBox="0 0 320 222" preserveAspectRatio="xMidYMid slice">
+<rect width="320" height="222" fill="#e8f2f1"/>
+<circle cx="241" cy="95" r="79" fill="#ffcf87"/>
+<path d="M0 0H168Q116 75 70 108T0 137" fill="#d8eae9"/>
+<path d="M95 222Q166 194 182 135L188 73Q248 5 265 95L275 116Q278 121 265 122L263 132L259 135L262 140Q258 157 252 158L225 157Q215 197 308 222" fill="#fff9e7"/>
+<path d="M246 100Q251 104 259 100M254 132L263 132" stroke="#183753" stroke-width="2" fill="none"/>
+<path d="M267 88C252 62 232 49 212 101C196 144 244 164 185 201Q168 215 173 222H0V182C96 182 99 118 141 62S252 18 267 88" fill="#0e385c"/>
+<path d="M257 62C201 -2 150 55 133 119S52 180 0 211V222H141C233 183 135 146 204 83Q220 46 257 62" fill="#11629a"/>
+<path d="M0 211C136 222 164 189 170 132Q185 62 240 54C155 61 197 194 124 222H0" fill="#1586b2"/>
+<g fill="none" stroke="#b5e4df" stroke-width="1.1" opacity=".84"><path d="M244 51C136 22 211 164 12 227"/><path d="M241 52C141 28 206 170 22 227"/><path d="M238 53C146 34 201 176 32 227"/><path d="M235 54C151 40 196 182 42 227"/><path d="M232 55C156 46 191 188 52 227"/><path d="M229 56C161 52 186 194 62 227"/><path d="M226 57C166 58 181 200 72 227"/><path d="M223 58C171 64 176 206 82 227"/><path d="M220 59C176 70 171 212 92 227"/><path d="M217 60C181 76 166 218 102 227"/></g>
+<g fill="none" stroke="#f4c87c" stroke-width="1.1"><path d="M245 40C144 -6 127 137 74 156S15 160 0 164M217 82C177 136 264 179 170 199M206 94C192 147 238 170 167 209"/></g>
+<circle cx="224" cy="126" r="8" fill="none" stroke="#db9640" stroke-width="3"/>
+<path d="M284 158Q287 177 301 177Q287 181 284 196Q283 181 268 177Q283 177 284 158M117 24Q118 36 129 38Q118 39 117 51Q115 39 105 38Q115 36 117 24" fill="#fffcf2"/>
+<text x="19" y="43" fill="#0e385c" font-size="14" letter-spacing="3">飞扬美发</text><text x="17" y="80" fill="#0e385c" font-size="28" font-weight="700">轻盈卷</text><text x="19" y="103" font-family="Georgia,serif" font-style="italic" font-size="16" fill="#0e385c">Soft waves</text>
+</symbol></defs></svg>
+<nav aria-label="灵枢工作台">
+<img src="../../../apps/web-merchant/public/favicon.svg" alt="灵枢 AI" width="32" height="32">
+<button data-do="home" class="active" aria-label="AI 总管家" data-i="messages-square"></button>
+<button data-do="team" aria-label="数字员工" data-i="users-round"></button>
+<button data-do="skills" aria-label="技能" data-i="blocks"></button>
+<button data-do="kb" aria-label="企业知识库" data-i="book-open"></button>
+<div class="divider"></div>
+<button data-do="approvals" aria-label="审批" data-i="clipboard-check"></button>
+<button data-do="report" aria-label="经营分析" data-i="chart-no-axes-combined"></button>
+<div style="flex:1"></div>
+<button data-do="notify" aria-label="通知" data-i="bell"></button>
+<button data-do="prefs" aria-label="管家设置" data-i="settings-2"></button>
+<button data-do="profile" class="portrait" aria-label="用户资料">汪</button>
+</nav>
+<aside id="rail">
+<header class="flex"><b>会话</b><button class="push icon" aria-label="收起会话" data-do="rail" data-i="panel-left-close"></button></header>
+<button class="primary" data-do="new" data-i="square-pen">新对话</button>
+<label class="search" data-i="search"><input type="search" id="query" name="query" aria-label="搜索会话" autocomplete="off" placeholder="搜索会话…" class="grow"><kbd>⌘ K</kbd></label>
+<div id="sessions"></div>
+<div class="profile flex"><img width="40" height="40" alt="" src="../../953-agent-harness-config-and-preset-closure/spec/prototype/avatars/orchestrator.webp"><div class="grow"><b>AI 经营总管家</b><span class="muted">飞扬美发 · 总店</span></div><button data-do="prefs" class="icon" data-i="sliders-horizontal" aria-label="管家设置"></button></div>
+</aside>
+<main>
+<header class="top flex">
+<button class="icon" data-do="rail" aria-label="展开会话" id="expand" data-i="panel-left-open" hidden></button>
+<button class="icon" data-do="new" id="start" aria-label="新对话" data-i="square-pen" hidden></button>
+<h1 id="title" class="clip"></h1>
+<span class="muted flex" data-i="lock-keyhole">仅自己可见</span>
+<button data-do="prefs" class="push" data-i="sliders-horizontal" aria-label="管家设置"><span>管家设置</span></button>
+<button class="icon" data-do="find" aria-label="搜索会话" data-i="search"></button>
+<div class="sep wide"></div><span class="store flex" data-i="store">飞扬美发（总店）</span>
+</header>
+<div class="scroll" id="thread" tabindex="-1"><article class="flow" id="flow"></article></div>
+<footer>
+<div id="dock" class="dock flex" hidden></div>
+<div id="run" class="run flex" hidden></div>
+<div id="waitingList"></div>
+<div class="box">
+<section id="picker" hidden aria-label="输入选项"></section>
+<div id="chips" class="flex"></div>
+<div id="alertline" aria-live="polite"></div>
+<div id="filelist" class="muted" hidden></div>
+<textarea id="draft" name="draft" autocomplete="off" aria-label="给总管家发消息" placeholder="继续提问，或输入 / 使用技能…"></textarea>
+<div class="bar flex">
+<input type="file" multiple hidden id="file" aria-label="选择文件">
+<button data-do="attach" class="icon" aria-label="添加附件" data-i="paperclip"></button>
+<button data-pick="voice" class="icon" aria-label="录制语音" title="录制语音"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></svg></button>
+<button data-do="skills" data-i="blocks" aria-label="技能"><span>技能</span></button>
+<button data-do="connect" data-i="plug" aria-label="连接器"><span>连接器</span></button>
+<div class="sep"></div>
+<button data-do="think" aria-pressed="true" data-i="brain" aria-label="深度思考"><span>深度思考</span></button>
+<button data-do="web" aria-pressed="false" data-i="globe" aria-label="联网搜索"><span>联网搜索</span></button>
+<div class="push mode flex" role="group" aria-label="发送方式" hidden id="mode">
+<button data-do="queue" aria-pressed="true">下一条执行</button><button data-do="steer" aria-pressed="false">补充当前任务</button>
+</div>
+<div id="spacer" class="push"></div>
+<button data-do="send" class="icon go" data-i="arrow-up" aria-label="发送"></button>
+</div></div>
+</footer>
+</main>
+<dialog aria-labelledby="heading" id="modal"><header class="flex"><h2 id="heading"></h2><button class="icon push" aria-label="关闭" data-do="close" data-i="x"></button></header><article id="content"></article></dialog>
+<div id="toast" class="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id);
+const icon=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#i-'+name+'"/></svg>';
+const btn=(act,text,cls='',i='')=>'<button class="'+cls+'" data-do="'+act+'">'+(i?icon(i):'')+text+'</button>';
+const esc=text=>String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+document.querySelectorAll('[data-i]').forEach(el=>{el.insertAdjacentHTML('afterbegin',icon(el.dataset.i));if(el.ariaLabel)el.title=el.ariaLabel});
+const labels=['AI 搜索获客推广','邀请门店运营加入','春节老客回访话术','周末到店活动策划','本月经营情况复盘','小红书选题和标题','双流店客户来源分析','烫染服务价格表','会员生日权益方案'];
+const prompts=['门店地址已补充，帮我继续推进推广计划。','生成一个邀请链接，邀请同事加入门店，运营角色。','帮我写一段春节前回访老顾客的微信话术。','设计一个周末到店活动。','帮我看一下这个月的经营情况。','想几个关于烫染的小红书选题。','顾客是怎么找到双流店的？','整理一份烫染服务价格表。','给生日月会员准备什么礼物？'];
+const answers=['门店地址已补全，知乎推广稿也写好了。','已选好门店运营角色。确认后，同事可以通过链接提交加入申请。','好久不见！上次的卷度还好打理吗？春节前店里加开了晚间预约，想修一下发尾或换个造型，我可以先帮你留个时间。','建议把周六下午留给老客带新客，安排一次双人发质诊断。先确认可预约的发型师和空档，再发出邀请。','可以按到店人数、复购率和客单价拆开看。请先上传本月和上月的门店汇总表，记得去掉姓名和电话。','细软发也能有蓬松感吗？\n染后第一个月，发色为什么变化最快？\n第一次烫发，如何和发型师说清楚想要的卷度？','建议先核对预约记录中的来源，再和首次到店时的问卷对照。上传去掉姓名、电话的汇总表后可以继续分析。','请把最新的服务清单发给我，我会按发长、服务时长和价格分组整理。','可以从一次头皮护理开始。提前一周邀请会员预约，生日当天再送一张手写卡片。'];
+const steps=['补全门店地址','AI 搜店首诊','生成门店名片','探测购买意图词','审阅知乎推广稿'];
+const detail=['成都市双流区华阳街道佳兆业君汇上品','首诊服务暂时不可用','名片草稿生成超时','暂未收到探测结果','核对内容和发布渠道'];
+const states=['ok','error','error','error','wait'];
+const stateText={ok:'已完成',error:'未完成',wait:'待确认',skip:'已跳过',run:'重试中'};
+const symbols={ok:'circle-check',error:'circle-alert',wait:'clock',skip:'skip-forward',run:'loader'};
+let scene=0,invite='wait',running='active',steer=false,expanded=false,observer,timeout;
+const chats={},drafts={};
+function list(){
+ if(window.assistantList)return assistantList()
+ let html='',group='';
+ labels.forEach((name,index)=>{
+  if(!name.includes($('query').value.trim()))return;
+  const day=index<3?'今天':index<6?'昨天':'过去 7 天';
+  if(group!==day){html+='<h3>'+day+'</h3>';group=day}
+  html+='<button class="session" aria-current="'+(index===scene)+'" data-do="open'+index+'">'+icon(['layers','user-round-plus','message-circle','calendar-days','chart-no-axes-combined','pen-line','map-pin','file-text','gift','chart-no-axes-combined'][index])+'<span class="grow clip">'+name+'</span>'+(index===1&&invite==='wait'?'<i class="dot" aria-label="待确认"></i>':index<3?'<time>'+['16:48','15:20','11:32'][index]+'</time>':'')+'</button>';
+ });$('sessions').innerHTML=html||'<p class="muted" style="margin:18px">未找到相关会话</p>';
+}
+const speech=t=>'<div class="user flex"><p>'+esc(t)+'</p><span class="portrait">汪</span></div>';
+const actor='<div class="actor flex"><img src="../../953-agent-harness-config-and-preset-closure/spec/prototype/avatars/orchestrator.webp" width="38" height="38" alt=""><h3>AI 经营总管家</h3><time>16:48</time><button class="quiet push" data-do="trace" aria-expanded="false">'+icon('route')+'处理过程'+icon('chevron-down')+'</button></div>';
+const count=()=>states.filter(s=>['ok','skip'].includes(s)).length;
+const scale=()=>'<span class="scale" aria-hidden="true">'+states.map(s=>'<i class="'+s+'"></i>').join('')+'</span>';
+const summary=()=>'<span class="muted">'+count()+' / 5</span>'+scale();
+const articleTitle='在成都华阳，细软发怎么烫出自然的蓬松感？';
+const art='<div class="preview"><button aria-label="预览稿件" class="cover" data-do="read"><svg viewBox="0 0 320 222" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#hair" width="320" height="222"/></svg></button><div class="grow"><div class="flex meta"><b class="blue">知乎</b><span class="sep"></span>推广文章<span class="sep"></span><span class="flex green">'+icon('shield-check')+'合规检查通过</span></div><h2>'+articleTitle+'</h2><p>从发质判断、卷度选择到日常打理，解答顾客烫发前最关心的三个问题。</p></div></div>';
+function rows(failOnly=false){return steps.map((name,i)=>{
+ const s=states[i];if(failOnly&&s!=='error')return '';
+ return '<div class="step">'+icon(symbols[s])+'<div class="grow"><b>'+name+'</b><small>'+(s==='error'||i===0||s==='wait'?detail[i]:stateText[s])+'</small></div>'+(s==='error'?btn('retry'+i,'重试此步','blue border','rotate-ccw')+btn('skip'+i,'跳过继续'):s==='wait'?btn('read','审阅稿件','blue'):'' )+'</div>'
+}).join('')}
+function plan(){
+ const n=states.filter(s=>s==='error').length;
+ return '<section class="card" id="origin"><div class="flex cardhead"><span class="target">'+icon('layers')+'</span><h3 class="clip grow">AI 搜索获客推广</h3>'+summary()+'<span class="sep"></span>'+btn('plan','完整计划','quiet','expand')+'</div>'+art+'<div class="action flex">'+(n?btn('issues',n+' 项未完成 '+icon(expanded?'chevron-up':'chevron-down'),'issue amber','circle-alert'):'<span class="green">其他步骤已处理</span>')+'<span class="push"></span>'+(states[4]==='wait'?btn('edit','修改要求')+btn('read','审阅稿件','primary','file-text'):btn('read','已确认 · 查看稿件','green','circle-check'))+'</div>'+(expanded?rows(true):'')+'</section>'
+}
+function invitation(){
+ if(invite==='ok')return '<div class="inline-result flex" id="origin">'+icon('circle-check')+'<strong>门店运营邀请已生成</strong><span class="muted">有效期 7 天</span>'+btn('copyInvite','复制邀请链接','push primary','copy')+'</div><p class="prose">把链接单独发给同事即可。对方提交申请后，你可以在这里继续审核。</p>'
+ if(invite==='cancel')return '<div class="inline-result flex" id="origin">已取消，未生成链接。'+btn('reset','重新准备邀请','push blue')+'</div>'
+ return '<section class="card" id="origin"><div class="cardhead flex"><span class="target">'+icon('user-round-plus')+'</span><h3>团队邀请</h3><span class="push muted">'+({wait:'等你确认',ok:'邀请链接已生成',cancel:'已取消'})[invite]+'</span></div><dl><dt>加入门店</dt><dd>飞扬美发（总店）</dd><dt>预设角色</dt><dd>门店运营</dd><dt>链接有效期</dt><dd>7 天</dd></dl><p class="note" style="margin-bottom:15px">仅发给目标同事。申请通过审核后，对方才能加入门店。</p><div class="action flex"><span class="push"></span>'+(invite==='wait'?btn('cancel','取消')+btn('approve','生成邀请链接','primary','link'):invite==='ok'?btn('copyInvite','复制邀请链接','primary','copy'):btn('reset','重新准备邀请','border'))+'</div></section>'
+}
+function controls(){
+ const live=scene===2&&running!=='stop';
+ $('run').hidden=$('mode').hidden=!live;$('spacer').hidden=live;
+ $('run').innerHTML='<span class="pulse"><i></i><i></i><i></i></span><span class="clip grow">'+(running==='active'?'正在整理回访话术…':'已暂停')+'</span>'+btn('pause',running==='active'?'暂停':'继续','quiet',running==='active'?'pause':'play')+'<span class="sep"></span>'+btn('stop','停止','quiet stop','square');
+ document.querySelector('[data-do="queue"]').setAttribute('aria-pressed',String(!steer));
+ document.querySelector('[data-do="steer"]').setAttribute('aria-pressed',String(steer));
+ $('draft').placeholder=live?(steer?'补充本次任务的要求…':'排入下一条消息…'):'继续提问，或输入 / 使用技能…';
+}
+function pin(){
+ observer?.disconnect();$('dock').hidden=true;
+ const node=$('origin');if(!node||!window.IntersectionObserver||scene===0&&count()===5||scene===1&&invite==='cancel')return;
+ $('dock').innerHTML=scene===0?btn('plan','<span class="clip">推广计划</span>'+summary(),'grow','layers')+btn(states[4]==='wait'?'read':'plan',states[4]==='wait'?'审阅稿件':'处理未完成项','blue'):btn('origin','团队邀请 · 门店运营','grow','user-round-plus')+(invite==='ok'?btn('copyInvite','复制链接','blue'):btn('confirm','核对邀请','blue'));
+ observer=new IntersectionObserver(([entry])=>{if(node.isConnected)$('dock').hidden=entry.isIntersecting},{root:$('thread')});observer.observe(node);
+}
+function render(){
+ if(window.assistantRender&&scene!==4&&scene!==2&&scene!==9)return assistantRender()
+ window.finishFlow?.();
+ list();controls();$('title').textContent=labels[scene]||'新对话';
+ const intro=scene===4&&window.monthView?monthView():scene===9?reportView():scene<0&&chats[scene]?'':scene<0?'<div class="empty"><img src="../../953-agent-harness-config-and-preset-closure/spec/prototype/avatars/orchestrator.webp" alt="" width="80" height="80"><h2>今天想推进哪件事？</h2>'+btn('open0','继续推广计划','border','layers')+btn('open1','邀请门店运营','border','user-round-plus')+'</div>':
+ speech(prompts[scene])+actor.replace('16:48',['16:48','15:20','11:32'][scene]||'10:25')+'<div class="logs" hidden id="logs">'+(scene===0?'已核对门店地址 · 已检查推广文案 · 更新任务进度 8 次':scene===1?'已核对门店及角色':'已读取门店资料')+'</div><p class="prose">'+(scene===1&&invite!=='wait'?'':answers[scene]).replaceAll('\n','<br>')+'</p>'+(scene===0?plan()+'<p class="prose">'+(states[4]==='wait'?'请先核对稿件和发布渠道。确认后，我会提交发布审批。':'稿件已确认，等待发布审批。')+'</p>':scene===1?invitation():'')+'<div class="tools flex">'+btn('copy','复制回答','quiet','copy')+'<span class="push muted">本轮消耗 '+[43,19,8,13,7,9,6,7,5][scene]+' 积分</span></div>';
+ $('flow').innerHTML=intro+(chats[scene]||'');document.querySelector('[data-do="issues"]')?.setAttribute('aria-expanded',String(expanded));pin()
+}
+function rail(on){$('rail').hidden=!on;$('expand').hidden=$('start').hidden=on}
+function jump(index){
+ window.releaseTurn?.();window.resetPicker?.();
+ drafts[scene]=$('draft').value;scene=index;$('draft').value=drafts[scene]||'';expanded=false;steer=false;
+ $('file').value='';$('filelist').hidden=true;if(innerWidth<=760)rail(false);render();$('thread').scrollTop=0;window.syncComposer?.();
+}
+function show(title,html){
+ $('heading').textContent=title;$('content').innerHTML=html;
+ if(!$('modal').open)$('modal').showModal();
+ $('content').querySelector('.cover')?.setAttribute('disabled','');$('modal').scrollTop=0
+}
+function hide(){if($('modal').open)$('modal').close()}
+function toast(msg){clearTimeout(timeout);$('toast').textContent=msg;timeout=setTimeout(()=>$('toast').textContent='',2500)}
+function copy(text){navigator.clipboard?.writeText(text).then(()=>toast('已复制')).catch(()=>show('请手动复制',esc(text)))??show('请手动复制',esc(text))}
+const read=()=>show('审阅推广稿',art+'<p>头发细软，上午做的造型下午就塌了？在选卷度之前，先看发根的支撑力，再看发尾的弹性。</p><h3>先判断，后选卷</h3><p>到飞扬美发华阳店，可以先做发束测试。发尾偏干时，先评估能否承受烫发，再决定是否做大弯。想要自然弧度，可以带一张喜欢的照片和发型师沟通。</p><h3>在家也能打理</h3><p>吹头发时从发根开始，逆着分缝轻轻吹松，再顺着卷度整理发尾。</p><dl><dt>发布渠道</dt><dd>知乎 · 飞扬美发</dd><dt>发布方式</dt><dd>审批通过后才可公开发布</dd></dl>'+(states[4]==='wait'?'<div class="action flex"><span class="push"></span>'+btn('edit','提出修改')+btn('submit','确认并提交审批','primary')+'</div>':'<p class="green">已提交审批</p>'));
+const panel=()=>show('AI 搜索获客推广',rows());
+function apply(i,value){
+ const inPanel=$('modal').open;states[i]=value;render();if(inPanel)panel()
+}
+function send(){return composeSend()}
+const actions={
+ home:()=>jump(0),new:()=>{chats[-1]='';jump(-1);$('draft').value='';$('draft').focus()},rail:()=>rail($('rail').hidden),
+ find:()=>{rail(true);$('query').focus()},attach:()=>$('file').click(),close:hide,plan:panel,read,
+ issues:()=>{expanded=!expanded;render();const trigger=document.querySelector('[data-do="issues"]');trigger.focus({preventScroll:true});if(expanded)$('origin').scrollIntoView?.({block:'nearest'})},
+ trace:()=>{$('logs').hidden=!$('logs').hidden;document.querySelector('[data-do="trace"]').setAttribute('aria-expanded',String(!$('logs').hidden))},
+ edit:()=>{hide();$('draft').value||='请把推广稿改成';$('draft').focus()},
+ submit:()=>{hide();states[4]='ok';render();toast('已提交发布审批 · 尚未发布')},
+ approve:()=>{hide();invite='ok';render();toast('邀请链接已生成')},cancel:()=>{hide();invite='cancel';render()},reset:()=>{invite='wait';render()},
+ confirm:()=>show('邀请门店运营',invitation().replace('id="origin"','')),
+ origin:()=>$('origin').scrollIntoView?.({block:'center'}),copyInvite:()=>copy('https://example.invalid/invite/demo'),copy:()=>copy(answers[scene]),
+ pause:()=>{running=running==='active'?'paused':'active';controls()},stop:()=>show('停止当前任务？','<p>已生成的内容会保留。</p><div class="flex">'+btn('close','返回','push')+btn('end','停止任务','border stop')+'</div>'),
+ end:()=>{hide();running='stop';controls();toast('任务已停止')},queue:()=>{steer=false;controls()},steer:()=>{steer=true;controls()},send,
+ prefs:()=>show('管家设置',['think','web'].map((k,i)=>'<label>'+['深度思考','联网搜索'][i]+'<input name="'+k+'" type="checkbox" '+(document.querySelector('[data-do="'+k+'"]').getAttribute('aria-pressed')==='true'?'checked':'')+'></label>').join('')+btn('close','完成','primary push')),
+ approvals:()=>show('审批',btn('open1','团队邀请 · '+({wait:'待确认',ok:'已完成',cancel:'已取消'})[invite],'session','user-round-plus')+btn('open0','知乎推广稿 · '+(states[4]==='ok'?'已提交':'待审阅'),'session','file-text')),
+ notify:()=>actions.approvals(),report:()=>jump(4),team:()=>show('数字员工',btn('open0','AI 搜索获客专员','session','search')+btn('open2','私域运营专员','session','message-circle')),
+ skills:()=>show('选择技能',btn('use0','门店诊断','session','store')+btn('use1','推广文章创作','session','pen-line')+btn('use2','回访话术','session','message-circle')),
+ kb:()=>show('企业知识库','<p>门店档案 · 飞扬美发（总店）</p><p>'+detail[0]+'</p><p>营业时间　09:00 – 21:00</p>'),
+ connect:()=>show('连接器','<p>知乎 · 飞扬美发</p><p class="green">已连接</p>'),profile:()=>show('当前账号','<p>汪店主 · 老板</p><p>飞扬美发（总店）</p>')
+};
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const a=b.dataset.do;if(!a)return;
+ if(a==='think'||a==='web'){actions[a]();return}
+ if(a.startsWith('open')){hide();jump(Number(a.slice(4)));return}
+ if(a.startsWith('use')){hide();$('draft').value='/'+b.textContent+' ';$('draft').focus();return}
+ if(a.startsWith('retry')){const i=Number(a.slice(5));apply(i,'run');setTimeout(()=>{states[i]='ok';if(scene===0){render();if($('modal').open&&$('heading').textContent===labels[0])panel()}},1100);return}
+ if(a.startsWith('skip')){apply(Number(a.slice(4)),'skip');return}
+ actions[a]?.()
+});
+$('content').onchange=e=>document.querySelector('[data-do="'+e.target.name+'"]').setAttribute('aria-pressed',String(e.target.checked));
+$('file').onchange=()=>{$('filelist').hidden=false;$('filelist').textContent=$('file').files[0]?.name||''};
+$('query').oninput=list;
+document.onkeydown=e=>{
+ if($('modal').open||e.isComposing)return;
+ if(e.defaultPrevented)return;
+ if(e.key==='Enter'&&e.target===$('draft')&&!e.shiftKey){e.preventDefault();send()}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();actions.find()}
+ if(e.key==='Escape'&&e.target===$('query'))rail(false)
+};
+$('draft').oninput=()=>{if($('draft').value==='/')actions.skills()};
+rail(innerWidth>=980);render();
+if(location.hash==='#review')read();
+if(location.hash==='#invite')jump(1);
+if(location.hash==='#running')jump(2);
+</script><script src="composer.js"></script><script src="diagnosis.js"></script><script src="report.js"></script><script src="flow.js"></script><script src="a2ui-core.js"></script><script src="a2ui-growth.js"></script><script src="assistant.js"></script></body></html>

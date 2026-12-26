@@ -775,3 +775,124 @@ nextMessages.push({
 ## 省略边界
 
 未展开：Feed / 引用卡的完整 React 结构、localStorage 读写样板、总管家提示词全文。这些按 §10 / §11 的键、字段和工具选择落地，不改变第一批不变量。验证状态：全部待实施后用真机 PG/Redis 与浏览器验收。
+
+---
+
+<a id="fr16-20-code-design"></a>
+## 12. 929 增量代码设计（FR-16～20，设计示意 · 待实现）
+
+返回主文：[TECH_DESIGN.md §6](./TECH_DESIGN.md)
+
+### 12.1 契约扩展（`packages/shared`，严格向后兼容历史快照，只增可选/不缩窄）
+
+```ts
+// 设计示意 · packages/shared/src/system-capability-pack.ts（保留 errorMessage max(300)）
+export const PlanBoardStepSchema = z.object({
+  stepId: z.string().min(1).max(64),
+  title: z.string().min(1).max(120),
+  ownerLabel: z.string().min(1).max(64),
+  status: PlanStepStatusSchema,
+  summary: z.string().max(300).optional(),
+  errorMessage: z.string().max(300).optional(),
+  // FR-18 新增可选字段：时间序与已交付摘要
+  startedAtIso: z.string().max(64).optional(),
+  completedAtIso: z.string().max(64).optional(),
+  deliveredSummary: z.string().max(240).optional(),
+}).strict();
+
+// 设计示意 · packages/shared/src/a2ui-catalog.ts（保留 collapsedByDefault）
+export const PlanBoardCardPropsSchema = z.object({
+  planId: z.string().min(1).max(64),
+  goal: z.string().min(1).max(200),
+  steps: z.array(PlanBoardStepSchema).min(1).max(12),
+  updatedAtIso: z.string().max(64).optional(),
+  collapsedByDefault: z.boolean().optional(),
+  // FR-18 权限门禁（默认 undefined 时由渲染层结合 readonlyMode 判定）
+  canOperate: z.boolean().optional(),
+  readonlyReason: z.string().max(160).optional(),
+}).strict();
+
+// 设计示意 · packages/shared/src/a2ui-catalog.ts（KbCitationItemSchema 增可选 refIndex）
+// refIndex: z.number().int().min(1).max(20).optional()
+
+// 设计示意 · packages/shared/src/a2ui-actions.ts（LIQUID_INSPECT_MODAL_KINDS 增补）
+// 'plan_board_detail'
+
+// 设计示意 · packages/shared/src/open-execution.ts（保留 isSafeExternalHttpUrl 2048 校验与 defaultExpanded）
+export const WebSourceItemSchema = z.object({
+  sourceKey: z.string().min(1).max(32).optional(), // 如 "web_1"，与正文 [web:1] 对齐
+  title: z.string().min(1).max(200),
+  url: z.string().min(1).max(2048).refine(isSafeExternalHttpUrl, '仅允许 http/https 外链'),
+  siteName: z.string().max(80),
+  snippet: z.string().max(400),
+  publishedAt: z.string().max(40).optional(),
+}).strict();
+
+export const WebSourcesCardPropsSchema = z.object({
+  querySummary: z.string().max(160).optional(),
+  defaultExpanded: z.boolean().default(false),
+  status: z.enum(['CITED', 'ZERO_HIT', 'SEARCH_ERROR']).optional(),
+  statusMessage: z.string().max(200).optional(),
+  items: z.array(WebSourceItemSchema).max(20),
+}).strict();
+```
+
+### 12.2 后端引用编号对齐与零命中/故障态发卡（`packages/agent-runtime` & `apps/agent-worker`）
+
+```ts
+// 设计示意 · packages/agent-runtime/src/adapters/builtin-tools.ts（kb_search 同轮 turnState 累积全局 refIndex）
+// 参照 open-web.pack.ts 的 turnState 模式，在 execCtx.turnState 维护 __kbTurnCitations 列表（按 citationKey/chunkId 去重，上限 10 条），
+// 为本轮每条唯一命中分配稳定递增 refIndex (1..10)，同时返回给模型 [kb:refIndex] 与写入 kb_citations.items[i].refIndex；
+// agent-session-snapshot.service.ts 的 checkAssistantCitedItem 优先匹配正文 `\[kb:${item.refIndex}\]`。
+
+// 设计示意 · apps/agent-worker/src/system-packs/open-web.pack.ts
+// 按 merged 顺序分配稳定 sourceKey (`web_${idx + 1}`) 与 `[web:${idx + 1}]`，
+// 零命中或搜索抛错时同样发射受信任 web_sources 业务卡（固定 surfaceId 原位更新，保留 defaultExpanded: false）
+```
+
+### 12.3 跨轮同画布原位归并（FR-16，作用在 `turn.timeline` 实际渲染层）
+
+```ts
+// 设计示意 · apps/web-merchant/src/pages/workbench/workbench-turn-grouping.ts & workbench-timeline.ts
+// 1. 跨轮归并必须在 turn.timeline（CardSlot.frames[]）层执行，而非未渲染的 turn.a2uiSurfaces：
+//    按 seq 升序遍历 assistant_turn.timeline，记录每个 surfaceId 首次出现的 (turnIdx, slotIdx)；
+//    后续轮出现同 surfaceId 时，将其 frames 追加到首次出现槽位的 slot.frames 末尾
+//    （保留 createSurface + updateComponents + updateDataModel 完整协议序列交由 reduceA2UISurfaces 归并），
+//    移除后续重复槽位并重算 hasPendingApprovalCard / pending；
+//    同时在会话级执行 system_op_confirm 的 CONFIRM -> RECEIPT 跨轮替换归并。
+// 2. applyA2uiSurfaceEvent 通用去重仅当新旧两帧均为 updateComponents 时原位替换，
+//    若新帧为 updateDataModel 或旧帧为 createSurface 则保留原帧并追加，绝不破坏多帧协议。
+```
+
+### 12.4 离屏任务入口检测与审阅回位（FR-17，`WorkbenchMessageFeed.tsx`）
+
+```ts
+// 设计示意 · IntersectionObserver 驱动离屏待确认 / 执行中计划摘要
+// - 显现加 120ms 防抖且跳过 loadingEarlier 期间；入屏、终态或切换会话 0ms 即时清除。
+// - 优先级：pending_approval > active_plan。
+// - 「立即审阅」复用居中 ApprovalInspectModal（裁决后 refreshSessionDetail），摘要条保留「定位」直达原卡查看专用 Diff；
+// - 「查看完整计划」走 INSPECT_NAV('plan_board_detail') 居中 PlanBoardInspectModal；
+// - 打开前记录 scrollContainer.scrollTop，onClose 时 requestAnimationFrame 恢复原阅读位置。
+```
+
+### 12.5 流式句内引用泡泡解析、递归内联与合规切片保偏移（FR-20）
+
+```ts
+// 设计示意 · packages/ui/src/ai/ai-markdown.tsx & compliance-highlighted-text.tsx
+// 1. AiMarkdown：将 [kb:N]/[web:N] 解析下沉到叶子文本渲染，支持 **bold [kb:1]** / *em* / ~~del~~ 递归解析，
+//    严格跳过围栏代码块与行内 `code`。
+// 2. streaming=true 时用 TRAILING_PARTIAL_CITE_RE 剥离行尾未闭合 `[kb:` / `[web:` 尾巴，绝不闪现裸标记。
+// 3. ComplianceHighlightedText：严禁在 normalizeSlices 前改写 content 长度；先按原始 UTF-16 start/end 切片，
+//    再对切片后的普通段与高亮段分别解析泡泡或清洗孤立标记，保证合规高亮零偏移错位。
+```
+
+### 12.6 `PlanBoardCard` 完成态可展开（零改动 `LiquidSurfaceFrame`）
+
+```ts
+// 设计示意 · packages/ui/src/ai/plan-board-card.tsx
+// state={allDone && collapsed ? 'converged' : 'interactive'}
+// 折叠收敛态通过 convergedAction 提供「展开步骤」按钮切回 collapsed=false，
+// 零改动 LiquidSurfaceFrame，不波及 16 张审批收敛卡；单步重试/跳过严格受 canOperate !== false && !readonlyMode 守卫。
+```
+
+**复核审查重点**：P0-1～P0-3（历史 `.strict()` 兼容、`isSafeExternalHttpUrl` 安全校验、`turn.timeline` 层归并与多帧保序）与 P1-1～P1-5（`kb_search` `turnState` 累加、`ComplianceHighlightedText` 保偏移、`'plan_board_detail'` 契约登记、离屏快审+定位兜底、输入区互斥按钮下沉 `packages/ui` 过 U4 门禁）及 P2-1～P2-3 已全部闭合。

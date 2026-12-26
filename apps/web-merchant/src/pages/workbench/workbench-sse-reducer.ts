@@ -222,6 +222,47 @@ export function applyA2uiSurfaceEvent(
     }
   }
 
+  // FR-16：通用同 surfaceId 原位更新（仅新旧均为 updateComponents 时替换；createSurface/updateDataModel 保留并追加以保全多帧协议）
+  const genericSid =
+    'updateComponents' in card
+      ? card.updateComponents.surfaceId
+      : 'updateDataModel' in card
+        ? card.updateDataModel.surfaceId
+        : null;
+  if (genericSid) {
+    for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
+      const surfaces = nextMessages[i]!.a2uiSurfaces;
+      if (!surfaces) continue;
+      let lastMatchIdx = -1;
+      for (let j = surfaces.length - 1; j >= 0; j -= 1) {
+        const s = surfaces[j]!;
+        const sid =
+          'updateComponents' in s
+            ? s.updateComponents.surfaceId
+            : 'createSurface' in s
+              ? s.createSurface.surfaceId
+              : 'updateDataModel' in s
+                ? s.updateDataModel.surfaceId
+                : null;
+        if (sid === genericSid) {
+          lastMatchIdx = j;
+          break;
+        }
+      }
+      if (lastMatchIdx >= 0) {
+        const nextSurfaces = [...surfaces];
+        const prevFrame = nextSurfaces[lastMatchIdx]!;
+        if ('updateComponents' in card && 'updateComponents' in prevFrame) {
+          nextSurfaces[lastMatchIdx] = card;
+        } else {
+          nextSurfaces.push(card);
+        }
+        nextMessages[i] = { ...nextMessages[i]!, a2uiSurfaces: nextSurfaces };
+        return { ...prev, messages: nextMessages };
+      }
+    }
+  }
+
   for (let i = nextMessages.length - 1; i >= 0; i -= 1) {
     const candidate = nextMessages[i]!;
     if (candidate.role !== 'assistant') continue;

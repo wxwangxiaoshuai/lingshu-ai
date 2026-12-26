@@ -111,7 +111,15 @@ export {
 } from './chart.js';
 export { ScrollArea, type ScrollAreaProps } from './scroll-area.js';
 export { AudioRecorderBar, type AudioRecorderBarProps } from './ai/audio-recorder-bar.js';
-export { AiMarkdown, type AiMarkdownProps } from './ai/ai-markdown.js';
+export {
+  AiMarkdown,
+  stripStreamingTrailingCitation,
+  stripAllInlineCitationMarkers,
+  sanitizeOrphanCitationMarkers,
+  type AiMarkdownProps,
+  type InlineCitationEntry,
+  type InlineCitationIndex,
+} from './ai/ai-markdown.js';
 export {
   AiConversation,
   AiReasoningBlock,
@@ -175,6 +183,7 @@ export {
   WorkbenchTurnControlBar,
   type WorkbenchConnectionStatus,
   type WorkbenchTurnControlBarProps,
+  type OffscreenTaskSummary,
 } from './ai/workbench-turn-control-bar.js';
 export {
   WorkbenchQueueStrip,

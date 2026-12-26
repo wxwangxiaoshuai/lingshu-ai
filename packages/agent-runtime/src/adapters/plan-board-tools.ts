@@ -168,6 +168,7 @@ const PLAN_STEP_UPDATE_PARAMS_SCHEMA = z.object({
   status: PlanStepStatusSchema,
   summary: z.string().trim().max(300).optional(),
   errorMessage: z.string().trim().max(300).optional(),
+  deliveredSummary: z.string().trim().max(240).optional(),
 });
 
 /** 构造总管家专属多步规划白板工具集（plan_write / plan_step_update） */
@@ -192,6 +193,7 @@ export function createPlanBoardTools(deps: {
         title: s.title,
         ownerLabel: s.ownerLabel,
         status: idx === 0 ? 'in_progress' : 'pending',
+        ...(idx === 0 ? { startedAtIso: nowIso } : {}),
       }));
       const saved = await deps.store.upsertPlanBoard(ctx, deps.threadId, () => ({
         planId,
@@ -232,6 +234,16 @@ export function createPlanBoardTools(deps: {
         }
         const nextSteps: PlanBoardStep[] = current.steps.map((s) => {
           if (s.stepId !== args.stepId) return s;
+          const startedAtIso =
+            s.startedAtIso ?? (args.status !== 'pending' ? nowIso : undefined);
+          const completedAtIso =
+            args.status === 'completed' || args.status === 'skipped' || args.status === 'failed'
+              ? nowIso
+              : s.completedAtIso;
+          const deliveredSummary =
+            args.deliveredSummary !== undefined
+              ? args.deliveredSummary
+              : s.deliveredSummary;
           return {
             stepId: s.stepId,
             title: s.title,
@@ -243,6 +255,9 @@ export function createPlanBoardTools(deps: {
               : args.status === 'failed' && s.errorMessage
                 ? { errorMessage: s.errorMessage }
                 : {}),
+            ...(startedAtIso ? { startedAtIso } : {}),
+            ...(completedAtIso ? { completedAtIso } : {}),
+            ...(deliveredSummary ? { deliveredSummary } : {}),
           };
         });
         const allDone = nextSteps.every((s) => s.status === 'completed' || s.status === 'skipped');

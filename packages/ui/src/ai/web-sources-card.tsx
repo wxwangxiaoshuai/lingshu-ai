@@ -1,5 +1,5 @@
 import { isSafeExternalHttpUrl, type WebSourcesCardProps } from '@lingshu/shared';
-import { ChevronDown, ChevronUp, ExternalLink, Globe } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, ExternalLink, Globe } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../button.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
@@ -9,17 +9,43 @@ export type WebSourcesCardComponentProps = Omit<WebSourcesCardProps, 'defaultExp
 };
 
 /**
- * 945 联网搜索参考来源卡片（web_sources · lingshu.business）
- * - 默认折叠为紧凑白底胶囊「参考来源 · N 篇」，点击展开紧凑列表（无套娃卡片）；
+ * 945 / 929 联网搜索参考来源卡片（web_sources · lingshu.business）
+ * - 默认折叠为紧凑白底胶囊「联网来源 · N 篇」，点击展开紧凑列表（无套娃卡片）；
+ * - 支持 ZERO_HIT（零命中）与 SEARCH_ERROR（检索故障）轻量非打断提示条；
  * - 严格经 isSafeExternalHttpUrl 校验外链协议，使用声明式 <a>（零 window.open / 零 fetch，满足 U8）。
  */
 export function WebSourcesCard({
   querySummary,
   items,
   defaultExpanded = false,
+  status,
+  statusMessage,
 }: WebSourcesCardComponentProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const count = items.length;
+  const effectiveStatus = status ?? (count > 0 ? 'CITED' : 'ZERO_HIT');
+
+  if (effectiveStatus === 'SEARCH_ERROR' && count === 0) {
+    return (
+      <LiquidSurfaceFrame state="interactive" compact>
+        <div className="flex items-center gap-2 text-label text-warning">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{statusMessage ?? '联网搜索暂时不可用，请稍后重试'}</span>
+        </div>
+      </LiquidSurfaceFrame>
+    );
+  }
+
+  if (effectiveStatus === 'ZERO_HIT' && count === 0) {
+    return (
+      <LiquidSurfaceFrame state="interactive" compact>
+        <div className="flex items-center gap-2 text-label text-content-muted">
+          <Globe className="h-3.5 w-3.5 shrink-0 text-content-subtle" aria-hidden="true" />
+          <span>{statusMessage ?? '未检索到可用的公开网页资料'}</span>
+        </div>
+      </LiquidSurfaceFrame>
+    );
+  }
 
   return (
     <LiquidSurfaceFrame state="interactive" compact={!expanded}>
@@ -32,9 +58,9 @@ export function WebSourcesCard({
           onClick={() => setExpanded((prev) => !prev)}
           className="h-auto px-1.5 py-0.5 text-label font-medium text-content"
         >
-          <Globe className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
+          <Globe className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
           <span>
-            参考来源 · <span className="mono tabular-nums">{count}</span> 篇
+            联网来源 · <span className="mono tabular-nums">{count}</span> 篇
           </span>
           {expanded ? (
             <ChevronUp className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
@@ -52,7 +78,7 @@ export function WebSourcesCard({
           {items.map((item, idx) => {
             const safe = isSafeExternalHttpUrl(item.url);
             return (
-              <li key={`${item.url}-${idx}`} className="py-2.5 first:pt-2 last:pb-0.5">
+              <li key={`${item.sourceKey ?? item.url}-${idx}`} className="py-2.5 first:pt-2 last:pb-0.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-1.5">
@@ -74,10 +100,10 @@ export function WebSourcesCard({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-label text-content-muted">
-                      <span>{item.siteName}</span>
+                      {item.siteName ? <span>{item.siteName}</span> : null}
                       {item.publishedAt ? (
                         <>
-                          <span aria-hidden="true">·</span>
+                          {item.siteName ? <span aria-hidden="true">·</span> : null}
                           <span className="mono tabular-nums">{item.publishedAt}</span>
                         </>
                       ) : null}

@@ -11,7 +11,7 @@ import {
   TooltipProvider,
 } from '@lingshu/ui';
 import { Bell, Search, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
 
@@ -50,6 +50,19 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
   const [renameText, setRenameText] = useState('');
   const [deletingSession, setDeletingSession] = useState<AgentSessionDto | null>(null);
   const [busy, setBusy] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // FR-19：支持 ⌘K / Ctrl+K 快捷键聚焦历史对话搜索框
+  useEffect(() => {
+    const onGlobalKeyDown = (e: globalThis.KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
 
   const visibilityOptions = getSessionVisibilityOptions({
     role: props.role,
@@ -126,11 +139,14 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
       ) : null}
 
       <TextInput
+        ref={searchInputRef}
         aria-label="搜索历史会话"
+        autoComplete="off"
+        spellCheck={false}
         prefixIcon={<Search className="size-4" />}
         controlSize="md"
         className="workbench-rail-find"
-        placeholder="搜索对话…"
+        placeholder="搜索对话… (⌘K)"
         value={props.keyword}
         onChange={(e) => props.onKeywordChange(e.target.value)}
       />

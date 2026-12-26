@@ -45,6 +45,7 @@ import {
   WecomGroupBroadcastConfirmCardPropsSchema,
   WecomGroupCodeConfirmCardPropsSchema,
 } from './wecom-sidebar.js';
+import { CommentLeadRadarCardPropsSchema } from './comment-mining.js';
 import { ComplianceChannelSchema } from './compliance.js';
 import { TenantIndustrySchema } from './enums.js';
 import {
@@ -127,10 +128,11 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'wecom_feedback_digest',
   'wecom_group_code_confirm',
   'wecom_group_broadcast_confirm',
+  'comment_lead_radar',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
-/** 全部 12 张需随 hitl_approvals 同步终态与 canDecide 的业务审批卡（SSE reducer 与快照回放唯一真源） */
+/** 全部 16 张需随 hitl_approvals 同步终态与 canDecide 的业务审批卡（SSE reducer 与快照回放唯一真源） */
 export const HITL_CONVERGEABLE_CARD_COMPONENTS: ReadonlySet<string> = new Set<A2UIBusinessComponentName>([
   'hitl_approval',
   'temp_hire_confirm',
@@ -321,6 +323,10 @@ export const PlanBoardCardPropsSchema = z
     goal: z.string().min(1).max(200),
     steps: z.array(PlanBoardStepSchema).min(1).max(12),
     collapsedByDefault: z.boolean().optional(),
+    /** FR-18：当前用户是否有权执行单步重试/跳过 */
+    canOperate: z.boolean().optional(),
+    /** FR-18：无权或只读态说明 */
+    readonlyReason: z.string().max(160).optional(),
   })
   .strict();
 export type PlanBoardCardProps = z.infer<typeof PlanBoardCardPropsSchema>;
@@ -667,6 +673,8 @@ export type KbCitationStatus = z.infer<typeof KbCitationStatusSchema>;
 export const KbCitationItemSchema = z
   .object({
     citationKey: z.string().min(1).max(64),
+    /** FR-20：本轮全局递增引用序号（1..20），与正文 [kb:N] 句内泡泡严格对齐 */
+    refIndex: z.number().int().min(1).max(20).optional(),
     documentTitle: z.string().min(1).max(200),
     pageNo: z.number().int().positive().optional(),
     sectionPath: z.array(z.string().max(120)).max(6).optional(),
@@ -790,6 +798,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   wecom_feedback_digest: WecomFeedbackDigestCardPropsSchema,
   wecom_group_code_confirm: WecomGroupCodeConfirmCardPropsSchema,
   wecom_group_broadcast_confirm: WecomGroupBroadcastConfirmCardPropsSchema,
+  comment_lead_radar: CommentLeadRadarCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

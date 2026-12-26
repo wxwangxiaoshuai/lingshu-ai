@@ -80,7 +80,7 @@ export function WorkbenchUserBubble({
 
   return (
     <div className="group relative flex flex-col items-end gap-1.5 pr-11">
-      <div className="workbench-user-bubble relative w-fit max-w-[min(100%,63ch)] px-4 py-2.5 text-body leading-relaxed">
+      <div className="workbench-user-bubble relative w-fit max-w-[min(100%,63ch)] px-4 py-2.5 text-prose leading-relaxed">
         <span className="workbench-sender" role="img" aria-label="我的头像">
           {senderMark.slice(0, 1)}
         </span>
@@ -162,12 +162,18 @@ export interface WorkbenchAssistantTurnProps {
   readonly onRetry?: () => void;
   readonly retryLabel?: string;
   readonly statusHint?: string | null;
+  /** FR-20：流式生成中为机甲人头像附加柔和呼吸环 */
+  readonly isStreaming?: boolean;
+  /** FR-20：与头像、名称同行渲染的单行思考摘要胶囊 */
+  readonly traceHeaderSlot?: ReactNode;
+  /** FR-20：回答底部的轻量汇总来源胶囊（如 N 处来源） */
+  readonly sourcesSummarySlot?: ReactNode;
 }
 
-/** AI 回复：33px 机甲头像 + 无外框阅读列，失败时原位续写条 */
+/** AI 回复：26px 轻量机甲头像（执行中柔和呼吸环）+ 单行思考摘要 + 无外框阅读列 */
 export function WorkbenchAssistantTurn({
   agentCode = 'orchestrator',
-  agentLabel = 'AI 经营总管家',
+  agentLabel = 'AI 总管家',
   children,
   usagePoints,
   creditSummaryText,
@@ -176,6 +182,9 @@ export function WorkbenchAssistantTurn({
   onRetry,
   retryLabel = '继续生成',
   statusHint,
+  isStreaming = false,
+  traceHeaderSlot,
+  sourcesSummarySlot,
 }: WorkbenchAssistantTurnProps) {
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -206,13 +215,22 @@ export function WorkbenchAssistantTurn({
   }
 
   return (
-    <article className="space-y-2">
-      <div className="flex items-center gap-1.5 text-body font-semibold text-content">
-        <AgentMechaAvatar roleCode={agentCode} size="chat" />
+    <article className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-2 text-body font-semibold text-content">
+        <span
+          className={cn(
+            'inline-flex shrink-0 items-center justify-center rounded-full',
+            isStreaming && 'ring-2 ring-brand/25 motion-safe:animate-pulse',
+          )}
+        >
+          <AgentMechaAvatar roleCode={agentCode} size="chat" />
+        </span>
         <span>{agentLabel}</span>
+        {traceHeaderSlot ? <div className="min-w-0">{traceHeaderSlot}</div> : null}
       </div>
       {statusHint ? <p className="workbench-md-quote px-3.5 py-2.5 text-label">{statusHint}</p> : null}
-      <div className="space-y-3 text-body leading-relaxed">{children}</div>
+      <div className="space-y-3 text-prose leading-relaxed">{children}</div>
+      {sourcesSummarySlot ? <div className="pt-0.5">{sourcesSummarySlot}</div> : null}
       {failedMessage ? (
         <div className="workbench-resume flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 text-label" role="status">
           <span>{failedMessage}</span>

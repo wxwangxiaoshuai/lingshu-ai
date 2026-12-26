@@ -4,13 +4,19 @@ import { Fragment } from 'react';
 import { Popover } from '../overlays.js';
 import { TextMark } from '../text-mark.js';
 import { cn } from '../utils/cn.js';
-import { AiMarkdown } from './ai-markdown.js';
+import {
+  AiMarkdown,
+  stripAllInlineCitationMarkers,
+  type InlineCitationIndex,
+} from './ai-markdown.js';
 
 export interface ComplianceHighlightedTextProps {
   readonly content: string;
   readonly annotations?: readonly ComplianceAnnotationItem[];
   readonly streaming?: boolean;
   readonly className?: string;
+  readonly citationIndex?: InlineCitationIndex;
+  readonly onInspectKbCitation?: (citationKey: string) => void;
 }
 
 interface HighlightSlice {
@@ -41,20 +47,42 @@ function normalizeSlices(textLen: number, annotations: readonly ComplianceAnnota
   return merged;
 }
 
-/** 合规尾帧高亮文本：无标注时直走 AiMarkdown；存在违规区间时按 UTF-16 切片并用 TextMark + Popover 展示中文法规依据 */
+/**
+ * 合规尾帧高亮文本：
+ * - 无标注时直走 AiMarkdown（支持句内引用泡泡）；
+ * - 存在违规区间时严格先按原始 UTF-16 start/end 切片（严禁切片前改长度避免偏移错位），再对各段独立清洗孤立引用标记。
+ */
 export function ComplianceHighlightedText({
   content,
   annotations,
   streaming = false,
   className,
+  citationIndex,
+  onInspectKbCitation,
 }: ComplianceHighlightedTextProps) {
   if (!annotations || annotations.length === 0) {
-    return <AiMarkdown content={content} streaming={streaming} className={className} />;
+    return (
+      <AiMarkdown
+        content={content}
+        streaming={streaming}
+        className={className}
+        citationIndex={citationIndex}
+        onInspectKbCitation={onInspectKbCitation}
+      />
+    );
   }
 
   const slices = normalizeSlices(content.length, annotations);
   if (slices.length === 0) {
-    return <AiMarkdown content={content} streaming={streaming} className={className} />;
+    return (
+      <AiMarkdown
+        content={content}
+        streaming={streaming}
+        className={className}
+        citationIndex={citationIndex}
+        onInspectKbCitation={onInspectKbCitation}
+      />
+    );
   }
 
   const blockCount = slices.filter((s) => s.item.severity === 'BLOCK').length;
@@ -64,9 +92,9 @@ export function ComplianceHighlightedText({
   let pos = 0;
   slices.forEach((slice, idx) => {
     if (slice.start > pos) {
-      nodes.push(<Fragment key={`t_${idx}`}>{content.slice(pos, slice.start)}</Fragment>);
+      nodes.push(<Fragment key={`t_${idx}`}>{stripAllInlineCitationMarkers(content.slice(pos, slice.start))}</Fragment>);
     }
-    const fragmentText = content.slice(slice.start, slice.end);
+    const fragmentText = stripAllInlineCitationMarkers(content.slice(slice.start, slice.end));
     const tone = slice.item.severity === 'BLOCK' ? 'danger' : 'warning';
     nodes.push(
       <Popover
@@ -103,12 +131,12 @@ export function ComplianceHighlightedText({
   });
 
   if (pos < content.length) {
-    nodes.push(<Fragment key="t_tail">{content.slice(pos)}</Fragment>);
+    nodes.push(<Fragment key="t_tail">{stripAllInlineCitationMarkers(content.slice(pos))}</Fragment>);
   }
 
   return (
     <div className={cn('space-y-2.5', className)}>
-      <div className="whitespace-pre-wrap break-words text-body leading-relaxed text-content">{nodes}</div>
+      <div className="whitespace-pre-wrap break-words text-prose leading-relaxed text-content">{nodes}</div>
       <div
         role="status"
         className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-surface-subtle/70 px-3 py-1.5 text-label text-content-muted"

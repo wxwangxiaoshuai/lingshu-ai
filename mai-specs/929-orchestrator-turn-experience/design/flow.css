@@ -1,0 +1,35 @@
+#monthly{font-size:16px;line-height:1.85;color:#192636;font-variant-numeric:tabular-nums;padding-bottom:18px}
+#monthly p{margin:16px 0}#monthly strong{font-weight:600}
+#monthly figure{margin:19px 0 21px;padding:16px 19px;background:white;border:1px solid #dee4eb;border-radius:16px;overflow:hidden}
+#monthly figcaption{color:#566574;font-size:13px;display:flex;align-items:center;justify-content:space-between}
+#monthly h3{font-weight:600;font-size:16px}
+#monthly .values{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:10px 0 16px;border-bottom:1px solid var(--line)}
+#monthly .values button{display:grid;justify-items:start;justify-content:start;padding:3px 0;gap:2px;color:#546374;font-size:14px;white-space:normal;text-align:left}
+#monthly .values button:hover{background:transparent;color:var(--action)}
+#monthly .values b,#monthly output{color:#13202f;font-size:26px;letter-spacing:-.02em;font-weight:600;line-height:1.5}
+#monthly .values em{font-size:13px;font-style:normal;color:#08784e}
+#monthly .values [aria-pressed=true] span:after{content:"";display:inline-block;margin:0 0 2px 7px;width:6px;height:6px;border-radius:50%;background:#438aff}
+#monthly .trendHead{margin:14px 0 6px;flex-wrap:wrap}#monthly .trendHead button{min-height:26px;font-size:12px}
+#monthly .curve{position:relative;margin:14px 9px 30px 54px;height:clamp(155px,23vh,232px)}
+#monthly .curve svg{width:100%;height:100%;overflow:visible;position:absolute;inset:0}
+.curve .tick{position:absolute;right:calc(100% + 10px);transform:translateY(-50%);font-size:12px;color:var(--muted);white-space:nowrap}
+#monthly .point{position:absolute;width:30px;height:30px;min-height:0;transform:translate(-50%,-50%);padding:0;background:none}
+.point:before{content:"";width:7px;height:7px;background:#478cf4;border:2px solid white;border-radius:50%}
+.point:is(:focus,:hover):before{box-shadow:0 0 0 4px #4285ed22}
+.curve .period{position:absolute;bottom:-28px;transform:translateX(-50%);font-size:12px;color:var(--muted)}
+.curve .readout{position:absolute;pointer-events:none;z-index:2;top:4px;padding:7px 12px;line-height:1.7;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 3px 15px #15284010;font-size:13px}
+.curve .guide{position:absolute;height:100%;border-left:1px solid #c6d2e2;pointer-events:none}
+#monthly .forecast label{display:block;color:var(--secondary);font-size:14px;margin-top:13px}
+.forecast label b{font-size:16px;color:var(--ink)}
+#monthly input[type=range]{display:block;width:100%;appearance:none;height:23px;border-radius:30px;background:linear-gradient(to right,#e2efff var(--fill),#f2f4f7 var(--fill));margin:10px 0 17px;cursor:ew-resize}
+#monthly input[type=range]::-webkit-slider-thumb{appearance:none;width:21px;height:21px;background:white;border:1px solid #d3dce6;box-shadow:0 1px 4px #18345424;border-radius:50%}
+#monthly input:focus-visible{outline:2px solid var(--signal);outline-offset:4px}
+#monthly .total{border-top:1px solid var(--line);padding-top:13px;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+#monthly output{color:#08784e;display:block}
+#monthly .after{flex-wrap:wrap}#monthly .after button{border:1px solid var(--line);border-radius:22px;padding:6px 13px}
+#monthly .after button:hover{border-color:#a4c6ed}
+#monthly .arrive{animation:ink .36s ease-out both}
+@keyframes ink{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#monthly .arrive{animation:none}}
+@media(max-width:560px){#monthly{font-size:15px}#monthly figure{padding:12px}#monthly .values b{font-size:19px}#monthly .values button{font-size:13px}#monthly .curve{margin-left:42px}#monthly .values{gap:5px}#monthly .trendHead{gap:2px}#monthly .trendHead button{padding:4px 6px}}
+.inline-result{border-block:1px solid var(--line);padding:12px 0;flex-wrap:wrap;margin:14px 0}.inline-result>svg{color:var(--green)}

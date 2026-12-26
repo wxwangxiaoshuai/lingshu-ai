@@ -333,8 +333,8 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onStop).not.toHaveBeenCalled();
 
-    // 929 D11：显式二选一按钮，切换至「补充当前任务」模式，主按钮文案为「发送补充」
-    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
+    // 929 FR-19：右下角蓝色文字互斥切换，切换至「插入补充」模式，主按钮文案为「发送补充」
+    fireEvent.click(screen.getByRole('button', { name: '插入补充' }));
     expect(onComposerModeChange).toHaveBeenCalledWith('steer');
 
     rerender(
@@ -596,7 +596,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     );
 
     const pickerBtn = await screen.findByRole('button', { name: '选择本轮可用连接器' });
-    expect(pickerBtn.textContent?.replace(/\s/g, '')).toBe('连接器');
+    expect(pickerBtn.textContent?.replace(/\s/g, '')).toMatch(/^连接器/);
     expect(screen.queryByText(/限定 .* 个连接器/)).toBeNull();
 
     // 默认发送不传 selectedConnectorIds
@@ -1175,8 +1175,8 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     await waitFor(() => expect(getCapSpy).toHaveBeenCalledTimes(2));
     const deepBtn = await screen.findByRole('button', { name: '深度思考' });
     expect(deepBtn.getAttribute('aria-pressed')).toBe('true');
-    const webBtn = await screen.findByRole('button', { name: '已开启联网' });
-    expect(webBtn.getAttribute('aria-pressed')).toBe('true');
+    const webBtn = await screen.findByRole('button', { name: '联网搜索设置' });
+    expect(webBtn.textContent).toContain('开启联网');
     expect(readWorkbenchPrefs('tn_cap', 'usr_cap')).toEqual({
       thinkingMode: 'DEEP',
       webSearchMode: 'ON',

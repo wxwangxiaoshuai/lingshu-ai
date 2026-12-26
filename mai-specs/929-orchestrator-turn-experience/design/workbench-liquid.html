@@ -1,0 +1,2340 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>灵枢 AI · 液态总管家工作台</title>
+<link rel="icon" href="../../../apps/web-merchant/public/favicon.svg">
+<link rel="stylesheet" href="../../../docs/design/fonts/harmonyos-sans-sc.css">
+<link rel="stylesheet" href="../../../docs/design/theme.css">
+<style>
+:root{
+  /* 与 packages/ui/src/tokens.css（V4 明亮科技蓝）语义层对齐 */
+  --brand:#0073EB;
+  --signal:#0085FF;
+  --action:#0065CE;
+  --pressed:#0054AF;
+  --selected:#E5F4FF;
+  --accent:#00D6B9;
+
+  --bg:#FFFFFF;
+  --rail-bg:#F8FAFC;
+  --sidebar-bg:#F8FAFC;
+  --surface:#FFFFFF;
+  --surface-subtle:#F4F6F9;
+  --tray-bg:#F6F9FC;
+  --user-bubble:#EFF6FF;
+
+  --ink:#172438;
+  --secondary:#475B74;
+  --muted:#5D6B7E;
+  --subtle:#94A3B8;
+
+  --line:#E1E9F3;
+  --edge:#CBD8E9;
+  --edge-strong:rgba(15,23,42,0.18);
+
+  --green:#0E8A5F;
+  --green-bg:#ECFDF5;
+  --amber:#B45309;
+  --amber-bg:#FFFBEB;
+  --red:#D92D20;
+  --red-bg:#FEF2F2;
+
+  --halo:rgba(0,133,255,0.13);
+  --shadow-xs:0 1px 2px rgba(15,23,42,0.04);
+  --shadow-item:0 1px 3px rgba(15,23,42,0.06),0 0 0 1px rgba(15,23,42,0.04);
+  --shadow-card:0 1px 2px rgba(15,23,42,0.025),0 10px 28px -14px rgba(15,23,42,0.07);
+  --shadow-float:0 14px 40px -8px rgba(15,23,42,0.13),0 2px 8px rgba(15,23,42,0.05);
+  --shadow-composer:0 8px 30px -8px rgba(15,23,42,0.09),0 1px 3px rgba(15,23,42,0.04);
+
+  --rail-w:184px;
+  --side-w:254px;
+  --col-w:744px;
+  --ease:cubic-bezier(0.22,1,0.36,1);
+}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;padding:0}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font:400 14.5px/1.65 "HarmonyOS Sans SC",-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+  display:flex;
+  height:100dvh;
+  overflow:hidden;
+}
+h1,h2,h3,h4,p{margin:0}
+button,input,textarea{font:inherit;color:inherit;border:0;background:transparent;padding:0;min-width:0}
+button{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  cursor:pointer;white-space:nowrap;user-select:none;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  transition:background .16s var(--ease),color .16s var(--ease),border-color .16s var(--ease),box-shadow .16s var(--ease),transform .12s var(--ease),opacity .16s var(--ease);
+}
+button:active:not(:disabled){transform:scale(0.98)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+input:focus,textarea:focus{outline:none}
+svg{width:17px;height:17px;flex:none;display:block}
+[hidden]{display:none!important}
+.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grow{flex:1;min-width:0}
+.push{margin-left:auto}
+.mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+
+/* ===== 1. Left Merchant AppShell Navigation (184px · FR-19 Reused Shell) ===== */
+.nav-rail{
+  width:var(--rail-w);
+  flex:none;
+  display:flex;flex-direction:column;align-items:stretch;
+  padding:14px 10px 16px;
+  gap:4px;
+  background:var(--rail-bg);
+  border-right:1px solid var(--line);
+  z-index:20;
+}
+.brand-mark{height:38px;padding:0 8px;border-radius:10px;display:flex;align-items:center;gap:9px;margin-bottom:10px;font-size:15px;font-weight:600;color:var(--ink)}
+.brand-mark img{width:26px;height:26px;display:block}
+.rail-btn{width:100%;height:36px;padding:0 10px;border-radius:8px;color:var(--secondary);justify-content:flex-start;gap:9px;font-size:13.5px;font-weight:500;position:relative}
+.rail-btn svg{width:17px;height:17px;color:var(--muted)}
+.rail-btn:hover{background:rgba(15,23,42,0.045);color:var(--ink)}
+.rail-btn.active{background:var(--surface);color:var(--brand);box-shadow:var(--shadow-item)}
+.rail-btn.active svg{color:var(--brand)}
+.rail-btn .badge-dot{margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--signal)}
+.rail-sep{height:1px;background:var(--line);margin:6px 8px}
+.rail-avatar-row{width:100%;height:38px;padding:0 8px;border-radius:9px;justify-content:flex-start;gap:9px;color:var(--ink);font-size:13px;font-weight:500}
+.rail-avatar-row:hover{background:rgba(15,23,42,0.045)}
+.rail-avatar{width:26px;height:26px;border-radius:50%;background:#EAF1F8;color:var(--ink);font-size:11.5px;font-weight:600;border:1px solid var(--edge);display:grid;place-items:center;flex:none}
+
+/* ===== 2. Collapsible Session Sidebar (Retaining Familiar Structure + Liquid Polish) ===== */
+.sidebar{
+  width:var(--side-w);
+  flex:none;
+  display:flex;flex-direction:column;min-height:0;
+  background:#FFFFFF;
+  border-right:1px solid var(--line);
+  transition:width .24s var(--ease),opacity .2s var(--ease),transform .24s var(--ease);
+  position:relative;
+  z-index:15;
+}
+.sidebar.collapsed{width:0;border-right-color:transparent;opacity:0;pointer-events:none;overflow:hidden}
+.sidebar-inner{width:var(--side-w);height:100%;display:flex;flex-direction:column;min-height:0;padding:16px 14px 14px}
+.icon-btn{width:32px;height:32px;border-radius:9px;color:var(--muted);flex:none}
+.icon-btn:hover{background:rgba(15,23,42,0.045);color:var(--ink)}
+
+.side-top-row{display:flex;align-items:center;gap:8px;position:relative;margin-bottom:10px}
+.new-chat-btn{
+  flex:1;height:40px;border-radius:10px;
+  background:var(--brand);
+  color:#FFFFFF;
+  font-size:14px;font-weight:500;justify-content:center;padding:0 14px;gap:7px;
+  box-shadow:0 2px 8px -2px rgba(0,115,235,0.28);
+}
+.new-chat-btn svg{width:16px;height:16px;color:#FFFFFF}
+.new-chat-btn:hover{background:var(--action);box-shadow:0 4px 12px -2px rgba(0,115,235,0.34)}
+.side-collapse-fab{
+  position:absolute;right:-26px;top:50%;transform:translateY(-50%);
+  width:24px;height:24px;border-radius:50%;
+  background:#FFFFFF;border:1px solid var(--edge);
+  color:var(--muted);box-shadow:var(--shadow-xs);
+  z-index:25;
+}
+.side-collapse-fab svg{width:13px;height:13px}
+.side-collapse-fab:hover{color:var(--ink);border-color:var(--edge-strong);box-shadow:0 2px 8px rgba(15,23,42,0.08)}
+
+.broadcast-btn{
+  width:100%;height:36px;border-radius:9px;padding:0 10px;gap:8px;
+  justify-content:flex-start;color:var(--secondary);font-size:13.5px;font-weight:500;
+  margin-bottom:8px;
+}
+.broadcast-btn svg{width:16px;height:16px;color:var(--muted)}
+.broadcast-btn:hover{background:var(--surface-subtle);color:var(--ink)}
+.broadcast-badge{
+  margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:999px;
+  background:var(--selected);color:var(--brand);font-size:11px;font-weight:600;
+  display:inline-flex;align-items:center;justify-content:center;
+}
+
+.side-search{
+  margin:0 0 10px;height:36px;border-radius:10px;
+  background:#FFFFFF;border:1px solid var(--edge);
+  display:flex;align-items:center;gap:7px;padding:0 11px;color:var(--muted);
+  transition:border-color .16s,box-shadow .16s;
+}
+.side-search:focus-within{border-color:var(--signal);box-shadow:0 0 0 3px var(--halo)}
+.side-search svg{width:15px;height:15px;color:var(--subtle)}
+.side-search input{width:100%;font-size:13px;color:var(--ink)}
+.side-search input::placeholder{color:var(--subtle)}
+
+.side-tabs{
+  display:flex;align-items:center;justify-content:space-between;gap:4px;
+  padding:2px 0 8px;border-bottom:1px solid var(--line);margin-bottom:6px;
+}
+.side-tab{
+  height:28px;padding:0 11px;border-radius:8px;
+  font-size:13px;font-weight:500;color:var(--muted);
+}
+.side-tab:hover{color:var(--ink);background:var(--surface-subtle)}
+.side-tab[aria-selected="true"]{background:var(--selected);color:var(--brand)}
+
+.session-list{flex:1;overflow-y:auto;padding:4px 0 12px;scrollbar-width:thin;scrollbar-color:rgba(15,23,42,0.12) transparent}
+.session-item{
+  width:100%;border-radius:10px;padding:9px 10px;gap:6px;
+  display:flex;align-items:flex-start;justify-content:space-between;text-align:left;
+  color:var(--ink);margin:2px 0;
+}
+.session-item:hover{background:var(--surface-subtle)}
+.session-item[aria-current="true"]{background:#F0F7FF}
+.session-item-body{min-width:0;flex:1}
+.session-item-title{display:block;font-size:13.5px;font-weight:500;color:var(--ink);line-height:1.4}
+.session-item[aria-current="true"] .session-item-title{color:var(--action);font-weight:600}
+.session-item-time{display:block;font-size:12px;color:var(--subtle);margin-top:3px;line-height:1.2}
+.session-item .s-dot{width:6px;height:6px;border-radius:50%;flex:none;margin-top:6px}
+.s-dot.pending{background:var(--amber)}
+.s-dot.live{background:var(--signal);box-shadow:0 0 0 3px rgba(0,133,255,0.18);animation:pulseDot 1.8s infinite}
+@keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.4}}
+
+.side-foot{border-top:1px solid var(--line);padding:12px 4px 2px;display:flex;align-items:center;gap:9px}
+.store-badge{width:28px;height:28px;border-radius:8px;background:var(--selected);color:var(--brand);display:grid;place-items:center;font-size:12px;font-weight:600;flex:none}
+.side-foot-info{min-width:0;flex:1;line-height:1.35}
+.side-foot-info strong{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+.side-foot-info span{display:block;font-size:11.5px;color:var(--muted)}
+
+/* ===== 3. Main Pure-White Liquid Workspace ===== */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;background:var(--bg)}
+
+.topbar{
+  position:absolute;top:0;left:0;right:0;height:56px;
+  display:flex;align-items:center;gap:8px;padding:0 20px;
+  background:linear-gradient(to bottom,rgba(255,255,255,0.95) 68%,rgba(255,255,255,0));
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  z-index:10;pointer-events:none;
+}
+.topbar > *{pointer-events:auto}
+.top-title{font-size:14px;font-weight:600;color:var(--ink);letter-spacing:-0.01em;max-width:340px}
+.top-meta-pill{height:25px;padding:0 9px;border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:5px;background:var(--surface-subtle)}
+.top-meta-pill svg{width:12.5px;height:12.5px}
+.top-store-btn{height:32px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:500;color:var(--secondary);background:rgba(255,255,255,0.9);border:1px solid var(--edge);box-shadow:var(--shadow-xs)}
+.top-store-btn:hover{border-color:var(--edge-strong);color:var(--ink)}
+.top-store-btn svg{width:14px;height:14px;color:var(--muted)}
+
+.thread-scroll{
+  flex:1;overflow-y:auto;
+  padding:74px 24px 220px;
+  scrollbar-width:thin;scrollbar-color:rgba(15,23,42,0.12) transparent;
+  overscroll-behavior:contain;scroll-behavior:smooth;
+}
+.thread-col{width:100%;max-width:var(--col-w);margin:0 auto}
+
+/* ===== 4. Editorial Turn Layout ===== */
+.turn-user{display:flex;justify-content:flex-end;margin:0 0 28px}
+.user-bubble{
+  max-width:82%;background:var(--user-bubble);color:var(--ink);
+  padding:10px 18px;border-radius:20px 20px 6px 20px;
+  font-size:15px;line-height:1.65;overflow-wrap:anywhere;
+}
+.turn-ai{margin-bottom:38px}
+
+.ai-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.ai-avatar{
+  width:26px;height:26px;border-radius:50%;
+  background:#F2F8FF;border:1px solid rgba(0,115,235,0.14);
+  box-shadow:0 2px 6px rgba(0,115,235,0.08);
+  padding:1.5px;display:grid;place-items:center;flex:none;position:relative;
+}
+.ai-avatar img{width:100%;height:100%;object-fit:contain;display:block;border-radius:50%}
+.ai-avatar.streaming::after{
+  content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:1.5px solid rgba(0,133,255,0.42);
+  animation:avatarPulse 1.8s ease-out infinite;
+}
+@keyframes avatarPulse{0%{transform:scale(0.94);opacity:0.9}100%{transform:scale(1.26);opacity:0}}
+.ai-name{font-size:13.5px;font-weight:600;color:var(--ink);letter-spacing:-0.01em}
+.ai-sep{color:rgba(15,23,42,0.18);font-size:12px}
+.trace-pill{height:24px;padding:0 8px 0 6px;border-radius:999px;font-size:12.5px;color:var(--muted);gap:4px}
+.trace-pill:hover{background:var(--surface-subtle);color:var(--ink)}
+.trace-pill svg{width:13px;height:13px;transition:transform .2s var(--ease)}
+.trace-pill[aria-expanded="true"] svg{transform:rotate(90deg)}
+
+/* Refined Deep Thinking + Execution Trace Timeline (No heavy box, pure editorial rhythm) */
+.trace-panel{
+  margin:4px 0 18px 12px;
+  padding:2px 0 4px 18px;
+  border-left:1.5px solid #E5ECF4;
+  display:flex;flex-direction:column;gap:10px;
+  animation:surfaceIn .2s var(--ease) both;
+}
+.think-note{
+  font-size:13px;line-height:1.75;color:#5B6E84;
+  margin:0;
+}
+.think-action{
+  display:inline-flex;align-items:center;gap:7px;
+  align-self:flex-start;
+  padding:4px 10px;border-radius:8px;
+  background:#F6F8FB;border:1px solid rgba(15,23,42,0.05);
+  font-size:12px;color:var(--secondary);line-height:1.4;
+}
+.think-action svg{width:13px;height:13px;color:var(--muted);flex:none}
+.think-action.done svg{color:var(--green)}
+.think-action.warn svg{color:var(--amber)}
+.think-action.live svg{color:var(--signal)}
+.think-action em{font-style:normal;color:var(--subtle);margin-left:2px}
+.think-done-mark{
+  font-size:11.5px;color:var(--subtle);
+  display:flex;align-items:center;gap:6px;
+}
+.think-done-mark i{width:5px;height:5px;border-radius:50%;background:var(--green)}
+
+.prose{font-size:15px;line-height:1.82;color:var(--ink);overflow-wrap:anywhere}
+.prose p{margin:0 0 14px}
+.prose p:last-child{margin-bottom:0}
+.prose strong{font-weight:600;color:#0F172A}
+.prose h3{font-size:16px;font-weight:600;margin:22px 0 8px;letter-spacing:-0.01em}
+
+/* Ultra-light Inline Citation Bubble (Featherweight, zero reading disruption) */
+.cite-pill{
+  display:inline-flex;align-items:center;gap:4px;
+  height:18px;padding:0 6px;margin:0 2px;
+  border-radius:999px;
+  background:rgba(15,23,42,0.045);
+  color:#52657A;
+  font-size:11px;font-weight:500;line-height:1;
+  vertical-align:1.5px;
+  letter-spacing:-0.01em;
+}
+.cite-pill::before{
+  content:"";width:4.5px;height:4.5px;border-radius:50%;
+  background:var(--signal);flex:none;opacity:.85;
+}
+.cite-pill.web::before{background:var(--green)}
+.cite-pill:hover{background:#E8F3FF;color:var(--action)}
+.cite-pill[aria-expanded="true"]{background:var(--selected);color:var(--action);box-shadow:inset 0 0 0 1px rgba(0,133,255,0.28)}
+
+/* Inline Liquid Citation Card */
+.cite-card{
+  margin:8px 0 14px;padding:12px 15px;border-radius:12px;
+  background:#FAFCFF;border:1px solid var(--edge);
+  box-shadow:0 4px 16px -8px rgba(15,23,42,0.07);
+  animation:surfaceIn .18s var(--ease) both;
+}
+.cite-card-head{display:flex;align-items:center;gap:7px;margin-bottom:6px;font-size:12px}
+.cite-kind{padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:500}
+.cite-kind.kb{background:var(--selected);color:var(--action)}
+.cite-kind.web{background:var(--green-bg);color:var(--green)}
+.cite-card-title{font-weight:600;color:var(--ink);font-size:12.5px}
+.cite-card-text{font-size:13px;line-height:1.7;color:var(--secondary);margin:0}
+.cite-card-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;padding-top:7px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+
+.sources-chip{
+  height:26px;padding:0 9px;border-radius:999px;
+  background:rgba(15,23,42,0.04);color:var(--muted);
+  font-size:12px;font-weight:500;gap:5px;
+}
+.sources-chip:hover{background:var(--selected);color:var(--action)}
+.sources-chip svg{width:13px;height:13px}
+
+/* ===== 5. Unified Liquid Surface Cards (All A2UI Types) ===== */
+.liquid-card{
+  margin:18px 0 20px;
+  background:var(--surface);
+  border:1px solid var(--edge);
+  border-radius:16px;
+  padding:22px 24px;
+  box-shadow:var(--shadow-card);
+  animation:surfaceIn .32s var(--ease) both;
+}
+@keyframes surfaceIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.lc-kicker{font-size:12.5px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.lc-title{font-size:15px;font-weight:600;color:var(--ink);letter-spacing:-0.01em}
+.lc-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;padding:2px 9px;border-radius:999px}
+.lc-badge.ok{background:var(--green-bg);color:var(--green)}
+.lc-badge.warn{background:var(--amber-bg);color:var(--amber)}
+.lc-badge.danger{background:var(--red-bg);color:var(--red)}
+.lc-badge.info{background:var(--selected);color:var(--action)}
+.lc-badge svg{width:13px;height:13px}
+
+/* KPI Grid + Smooth Curve Chart */
+.kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.kpi-cell{
+  display:flex;flex-direction:column;align-items:flex-start;text-align:left;
+  padding:11px 13px;border-radius:12px;border:1px solid transparent;background:transparent;
+}
+.kpi-cell:hover{background:var(--surface-subtle)}
+.kpi-cell[aria-pressed="true"]{background:#F4F9FF;border-color:rgba(0,133,255,0.2)}
+.kpi-label{font-size:12.5px;color:var(--muted);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.kpi-cell[aria-pressed="true"] .kpi-label::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--signal)}
+.kpi-val{font-size:25px;font-weight:600;color:var(--ink);letter-spacing:-0.025em;line-height:1.2}
+.kpi-delta{font-size:12.5px;font-weight:500;color:var(--green);margin-top:6px}
+
+.chart-head{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px}
+.chart-wrap{position:relative;height:190px;margin:12px 8px 26px 46px}
+.chart-wrap svg{width:100%;height:100%;overflow:visible}
+.chart-tick{position:absolute;right:calc(100% + 10px);transform:translateY(-50%);font-size:11.5px;color:var(--subtle)}
+.chart-xlabel{position:absolute;bottom:-24px;transform:translateX(-50%);font-size:11.5px;color:var(--muted)}
+.chart-guide{position:absolute;top:0;bottom:0;width:1px;border-left:1px dashed rgba(0,115,235,0.28);pointer-events:none}
+.chart-pt{position:absolute;width:28px;height:28px;border-radius:50%;transform:translate(-50%,-50%)}
+.chart-pt::before{
+  content:"";width:8px;height:8px;border-radius:50%;background:var(--brand);border:2px solid #FFFFFF;
+  box-shadow:0 1px 3px rgba(0,115,235,0.28);transition:transform .16s var(--ease),box-shadow .16s var(--ease);
+}
+.chart-pt:hover::before,.chart-pt:focus-visible::before,.chart-pt.active::before{transform:scale(1.38);box-shadow:0 0 0 5px rgba(0,133,255,0.16)}
+.chart-tip{
+  position:absolute;top:0;pointer-events:none;z-index:3;
+  background:rgba(255,255,255,0.96);backdrop-filter:blur(10px);
+  border:1px solid var(--edge);border-radius:10px;padding:7px 11px;
+  box-shadow:var(--shadow-float);font-size:12px;line-height:1.45;white-space:nowrap;
+  transition:left .16s var(--ease);
+}
+.chart-tip strong{display:block;font-size:14px;color:var(--ink)}
+
+.clean-table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13.5px}
+.clean-table th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:8px 4px;border-bottom:1px solid var(--edge)}
+.clean-table td{padding:11px 4px;border-bottom:1px solid var(--line);color:var(--ink)}
+.clean-table tr:last-child td{border-bottom:0}
+.clean-table td:last-child,.clean-table th:last-child{text-align:right}
+
+/* Sliders */
+.slider-row{margin:18px 0}
+.slider-meta{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.slider-meta span{font-size:13.5px;color:var(--secondary)}
+.slider-meta strong{font-size:15px;font-weight:600;color:var(--ink)}
+.liquid-range{
+  width:100%;height:6px;border-radius:999px;appearance:none;-webkit-appearance:none;
+  background:linear-gradient(to right,var(--brand) 0%,var(--brand) var(--pct,50%),#E8EEF5 var(--pct,50%),#E8EEF5 100%);
+  cursor:pointer;
+}
+.liquid-range::-webkit-slider-thumb{
+  appearance:none;-webkit-appearance:none;width:20px;height:20px;border-radius:50%;
+  background:#FFFFFF;border:1.5px solid rgba(0,115,235,0.35);box-shadow:0 2px 6px rgba(15,23,42,0.14);
+  transition:transform .14s var(--ease),box-shadow .14s var(--ease),border-color .14s;
+}
+.liquid-range::-webkit-slider-thumb:hover{transform:scale(1.1);border-color:var(--brand);box-shadow:0 0 0 5px rgba(0,133,255,0.14),0 2px 6px rgba(15,23,42,0.16)}
+.forecast-out{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.forecast-out small{display:block;font-size:12.5px;color:var(--muted);margin-bottom:4px}
+.forecast-out output{display:block;font-size:28px;font-weight:600;color:var(--green);letter-spacing:-0.025em;line-height:1.15}
+
+/* Compliance Rewrite Diff Card */
+.diff-block{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.diff-col{padding:14px 16px;border-radius:12px;font-size:14px;line-height:1.75}
+.diff-col.old{background:#FDF6F5;border:1px solid rgba(217,45,32,0.14);color:#7F1D1D}
+.diff-col.new{background:#F3FBF7;border:1px solid rgba(14,138,95,0.16);color:#065F46}
+.diff-col label{display:block;font-size:11.5px;font-weight:600;margin-bottom:6px;opacity:.75}
+.mark-bad{background:rgba(217,45,32,0.14);color:var(--red);padding:1px 4px;border-radius:4px;text-decoration:line-through}
+.mark-good{background:rgba(14,138,95,0.14);color:var(--green);padding:1px 4px;border-radius:4px;font-weight:500}
+
+/* Vertical Stepper Rail inside Liquid Card */
+.v-rail{display:flex;flex-direction:column;gap:0;margin:6px 0}
+.v-node{display:flex;gap:12px;position:relative;padding-bottom:16px}
+.v-node:last-child{padding-bottom:0}
+.v-node:not(:last-child)::before{content:"";position:absolute;left:8px;top:20px;bottom:2px;width:1px;background:var(--line)}
+.v-dot{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;flex:none;margin-top:2px;font-size:10px;font-weight:600}
+.v-dot.done{background:var(--green-bg);color:var(--green)}
+.v-dot.active{background:var(--selected);color:var(--brand);box-shadow:0 0 0 3px rgba(0,133,255,0.14)}
+.v-dot.wait{background:var(--surface-subtle);color:var(--muted)}
+.v-node strong{display:block;font-size:14px;font-weight:500;color:var(--ink)}
+.v-node small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+
+/* Key-Value List, Inline Editor, Receipt */
+.kv-list{margin:6px 0 4px}
+.kv-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}
+.kv-row:last-child{border-bottom:0}
+.kv-row .k{color:var(--muted)}
+.kv-row .v{font-weight:500;color:var(--ink);display:flex;align-items:center;gap:6px}
+
+.inline-pill-select{height:28px;padding:0 10px;border-radius:999px;background:var(--surface-subtle);border:1px solid var(--edge);color:var(--ink);font-size:13px;font-weight:500}
+.inline-pill-select:hover,.inline-pill-select[aria-expanded="true"]{border-color:var(--signal);background:var(--selected);color:var(--action)}
+.pill-options{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0 4px}
+.pill-opt{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--edge);background:var(--surface);font-size:13px;color:var(--secondary)}
+.pill-opt:hover{border-color:var(--edge-strong);color:var(--ink)}
+.pill-opt.selected{border-color:var(--signal);background:var(--selected);color:var(--action);font-weight:500}
+
+.manuscript-box{margin:14px 0;padding:16px 18px;background:#FAFCFF;border:1px solid var(--line);border-radius:12px;font-size:14.5px;line-height:1.8;color:var(--ink)}
+.manuscript-box h4{font-size:15px;font-weight:600;margin-bottom:8px}
+.manuscript-box p{margin:0 0 8px;color:var(--secondary)}
+.manuscript-box p:last-child{margin-bottom:0}
+.manuscript-edit{width:100%;min-height:126px;padding:14px 16px;border:1px solid var(--signal);border-radius:12px;background:#FFFFFF;box-shadow:0 0 0 3px var(--halo);font-size:14.5px;line-height:1.8;resize:vertical}
+
+.step-list{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
+.step-item{display:flex;align-items:center;gap:10px;padding:10px 0;font-size:13.5px;border-bottom:1px solid var(--line)}
+.step-item:last-child{border-bottom:0}
+.step-item small{display:block;font-size:12px;color:var(--muted)}
+
+.lc-footer{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lc-note{font-size:12.5px;color:var(--muted)}
+
+/* Buttons */
+.btn{height:34px;padding:0 14px;border-radius:9px;font-size:13.5px;font-weight:500}
+.btn-primary{background:var(--brand);color:#FFFFFF}
+.btn-primary:hover{background:var(--action)}
+.btn-primary:disabled{background:#CBE2FB;color:#628EC4;cursor:default}
+.btn-secondary{background:var(--surface);border:1px solid var(--edge);color:var(--ink)}
+.btn-secondary:hover{background:var(--surface-subtle);border-color:var(--edge-strong)}
+.btn-ghost{color:var(--secondary);padding:0 10px}
+.btn-ghost:hover{background:var(--surface-subtle);color:var(--ink)}
+.btn-soft{background:var(--selected);color:var(--action)}
+.btn-soft:hover{background:#D9ECFF}
+.btn-sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:8px}
+
+.receipt-bar{
+  margin:14px 0 16px;padding:12px 16px;border-radius:12px;
+  background:#F6FBF8;border:1px solid #D1EFE2;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  font-size:13.5px;color:var(--ink);animation:surfaceIn .24s var(--ease) both;
+}
+.receipt-bar svg.ok-ico{color:var(--green);width:17px;height:17px}
+
+.quote-inline{
+  margin:12px 0 16px;padding:14px 16px;border-radius:12px;
+  background:var(--surface-subtle);border-left:2.5px solid var(--signal);
+  font-size:13.5px;line-height:1.75;color:var(--secondary);animation:surfaceIn .2s var(--ease) both;
+}
+.quote-inline strong{display:block;font-size:12.5px;color:var(--ink);margin-bottom:4px}
+
+.reply-foot{display:flex;align-items:center;gap:4px;margin-top:14px;color:var(--subtle);font-size:12px}
+.reply-foot button{height:28px;padding:0 8px;border-radius:7px;color:var(--muted);font-size:12px}
+.reply-foot button:hover{background:var(--surface-subtle);color:var(--ink)}
+.reply-foot button svg{width:14px;height:14px}
+
+.suggest-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.suggest-chip{height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--edge);background:var(--surface);font-size:13px;color:var(--secondary)}
+.suggest-chip:hover{border-color:var(--signal);color:var(--action);background:#F5FAFF}
+
+/* Empty Stage */
+.empty-stage{min-height:calc(100dvh - 320px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 0}
+.empty-avatar{width:62px;height:62px;margin-bottom:14px;display:grid;place-items:center}
+.empty-avatar img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,115,235,0.16))}
+.empty-stage h2{font-size:24px;font-weight:600;letter-spacing:-0.02em;margin-bottom:22px;color:var(--ink)}
+.empty-prompts{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:4px}
+.empty-prompt-btn{height:36px;padding:0 16px;border-radius:999px;background:var(--surface);border:1px solid var(--edge);color:var(--secondary);font-size:13.5px;gap:8px;box-shadow:var(--shadow-xs)}
+.empty-prompt-btn:hover{border-color:var(--signal);color:var(--action);background:#F7FBFF}
+.empty-prompt-btn svg{width:14px;height:14px;opacity:.65}
+
+/* ===== 6. Unified Liquid Composer Shell + Cascading Menus ===== */
+.composer-dock{
+  position:absolute;left:0;right:0;bottom:0;
+  padding:28px 24px max(16px,env(safe-area-inset-bottom));
+  background:linear-gradient(to top,#FFFFFF 68%,rgba(255,255,255,0.92) 85%,rgba(255,255,255,0));
+  pointer-events:none;z-index:12;
+}
+.composer-inner{width:100%;max-width:var(--col-w);margin:0 auto;position:relative;pointer-events:auto}
+
+.scroll-down-btn{
+  position:absolute;left:50%;top:-44px;transform:translateX(-50%);
+  width:34px;height:34px;border-radius:50%;
+  background:rgba(255,255,255,0.94);backdrop-filter:blur(10px);
+  border:1px solid var(--edge);color:var(--secondary);box-shadow:var(--shadow-float);
+}
+.scroll-down-btn:hover{color:var(--ink);border-color:var(--edge-strong)}
+
+.composer-shell{
+  border-radius:22px;background:#FFFFFF;
+  border:1px solid var(--edge);box-shadow:var(--shadow-composer);
+  transition:border-color .18s var(--ease),box-shadow .18s var(--ease);position:relative;
+}
+.composer-shell:focus-within{border-color:var(--signal);box-shadow:0 0 0 3px var(--halo),var(--shadow-composer)}
+
+/* Integrated Pure-White Execution Bar (Airy, zero gray header block, sculpted tactile pills) */
+.exec-tray{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 14px 9px 18px;
+  font-size:13px;color:var(--secondary);
+  background:#FFFFFF;
+  border-radius:21px 21px 0 0;
+  position:relative;
+}
+.exec-tray::after{
+  content:"";position:absolute;left:16px;right:16px;bottom:0;height:1px;
+  background:linear-gradient(90deg,rgba(15,23,42,0.03),rgba(15,23,42,0.07) 18%,rgba(15,23,42,0.07) 82%,rgba(15,23,42,0.03));
+}
+.exec-beacon{
+  width:7px;height:7px;border-radius:50%;
+  background:var(--signal);flex:none;position:relative;
+}
+.exec-beacon::after{
+  content:"";position:absolute;inset:-4px;border-radius:50%;
+  background:rgba(0,133,255,0.22);
+  animation:beaconPulse 1.9s var(--ease) infinite;
+}
+.exec-tray.paused .exec-beacon{background:var(--amber)}
+.exec-tray.paused .exec-beacon::after{animation:none;opacity:0}
+@keyframes beaconPulse{0%{transform:scale(0.6);opacity:0.9}100%{transform:scale(1.9);opacity:0}}
+
+.exec-status-text{font-weight:500;color:var(--ink);font-size:13px;letter-spacing:-0.01em}
+.exec-dot-sep{width:3px;height:3px;border-radius:50%;background:rgba(15,23,42,0.18);flex:none}
+.exec-sub-text{font-size:12.5px;color:var(--muted)}
+
+.exec-controls{display:inline-flex;align-items:center;gap:6px;flex:none}
+.exec-pill{
+  height:27px;padding:0 11px;border-radius:999px;
+  background:#FFFFFF;
+  border:1px solid rgba(15,23,42,0.10);
+  box-shadow:0 1px 2px rgba(15,23,42,0.04),inset 0 1px 0 rgba(255,255,255,0.9);
+  font-size:12px;font-weight:500;color:var(--ink);gap:5px;
+}
+.exec-pill svg{width:12px;height:12px;color:var(--secondary)}
+.exec-pill:hover{
+  background:#F8FAFC;
+  border-color:rgba(15,23,42,0.18);
+  box-shadow:0 2px 6px rgba(15,23,42,0.06);
+}
+.exec-pill.stop-pill{color:var(--secondary)}
+.exec-pill.stop-pill .stop-sq{
+  width:8px;height:8px;border-radius:2px;
+  background:var(--red);display:inline-block;flex:none;
+}
+.exec-pill.stop-pill:hover{
+  color:var(--red);
+  background:#FFF7F7;
+  border-color:rgba(217,45,32,0.24);
+}
+
+.composer-surface{background:#FFFFFF;border-radius:21px;padding:13px 12px 10px 16px}
+.composer-shell.has-tray .composer-surface{border-top-left-radius:0;border-top-right-radius:0;padding-top:11px}
+
+.composer-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.composer-chips:empty{display:none}
+.c-chip{height:26px;padding:0 8px 0 10px;border-radius:999px;background:var(--selected);color:var(--action);font-size:12px;font-weight:500;gap:5px}
+.c-chip svg{width:13px;height:13px}
+
+.composer-input{display:block;width:100%;min-height:44px;max-height:144px;resize:none;font-size:15px;line-height:1.58;color:var(--ink);padding:1px 4px 8px 0}
+.composer-input::placeholder{color:var(--subtle)}
+
+.composer-bar{display:flex;align-items:center;gap:5px;padding-top:2px;flex-wrap:wrap}
+.plus-btn{width:32px;height:32px;border-radius:50%;background:var(--surface-subtle);color:var(--secondary)}
+.plus-btn svg{width:16px;height:16px;transition:transform .2s var(--ease)}
+.plus-btn:hover{background:#E8EEF5;color:var(--ink)}
+.plus-btn[aria-expanded="true"]{background:var(--ink);color:#FFFFFF}
+.plus-btn[aria-expanded="true"] svg{transform:rotate(45deg)}
+
+/* Active MCP Connector Pill (Compact Icon Cluster + Label) */
+.conn-trigger{
+  height:30px;padding:0 10px 0 6px;border-radius:999px;
+  background:var(--surface-subtle);color:var(--secondary);
+  font-size:12.5px;font-weight:500;gap:6px;border:1px solid transparent;
+}
+.conn-trigger:hover{background:#EAEFF6;color:var(--ink)}
+.conn-trigger[aria-expanded="true"]{background:var(--selected);color:var(--action);border-color:rgba(0,133,255,0.22)}
+.conn-avatars{display:inline-flex;align-items:center}
+.conn-mini{
+  width:19px;height:19px;border-radius:50%;
+  display:grid;place-items:center;font-size:10px;font-weight:700;
+  border:1.5px solid #FFFFFF;margin-left:-5px;
+}
+.conn-mini:first-child{margin-left:0}
+
+.bar-pill{height:30px;padding:0 10px;border-radius:999px;font-size:12.5px;font-weight:500;color:var(--secondary);gap:5px}
+.bar-pill svg{width:14.5px;height:14.5px;color:var(--muted)}
+.bar-pill:hover{background:var(--surface-subtle);color:var(--ink)}
+.bar-pill[aria-pressed="true"]{background:var(--selected);color:var(--action)}
+.bar-pill[aria-pressed="true"] svg{color:var(--brand)}
+
+/* Blue Text Action Buttons for Queue / Steer (Requested #3) */
+.send-mode-actions{
+  display:inline-flex;align-items:center;gap:4px;
+  margin-right:4px;
+}
+.blue-text-btn{
+  height:28px;padding:0 10px;border-radius:8px;
+  font-size:12.5px;font-weight:500;
+  color:var(--brand);
+  background:transparent;
+}
+.blue-text-btn:hover{background:var(--selected);color:var(--action)}
+.blue-text-btn[aria-pressed="true"]{
+  background:var(--selected);
+  color:var(--action);
+  font-weight:600;
+}
+.blue-text-sep{width:1px;height:12px;background:var(--edge-strong)}
+
+.send-btn{width:34px;height:34px;border-radius:50%;background:var(--brand);color:#FFFFFF;box-shadow:0 2px 8px rgba(0,115,235,0.24)}
+.send-btn:hover:not(:disabled){background:var(--action)}
+.send-btn:disabled{background:#E3EFFC;color:#7BA3D1;box-shadow:none;cursor:default}
+.send-btn svg{width:17px;height:17px}
+
+/* ===== Cascading Popover Menu System ===== */
+.cascade-wrap{
+  position:absolute;bottom:calc(100% + 10px);left:0;
+  display:flex;align-items:flex-end;gap:8px;
+  z-index:35;
+}
+.popover{
+  background:rgba(255,255,255,0.98);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid var(--edge);
+  border-radius:16px;
+  box-shadow:var(--shadow-float);
+  animation:surfaceIn .15s var(--ease) both;
+}
+
+.plus-menu{width:206px;padding:6px}
+.pop-item{
+  width:100%;justify-content:flex-start;text-align:left;
+  padding:8px 10px;border-radius:10px;gap:10px;
+  color:var(--ink);font-size:13.5px;font-weight:500;
+}
+.pop-item svg.lead{width:16px;height:16px;color:var(--secondary)}
+.pop-item svg.trail{width:14px;height:14px;color:var(--subtle);margin-left:auto}
+.pop-item:hover,.pop-item.active{background:var(--surface-subtle);color:var(--ink)}
+.pop-item.active svg.lead{color:var(--brand)}
+.pop-sep{height:1px;background:var(--line);margin:5px 8px}
+
+/* Right-side Secondary Panel (Attach / Media / KB / Skills / MCP Connectors / Agents) */
+.sub-panel{
+  width:316px;
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.sub-panel.standalone{
+  position:absolute;bottom:calc(100% + 10px);left:38px;z-index:35;
+}
+.panel-search-wrap{padding:10px 10px 6px}
+.panel-search{
+  height:34px;border-radius:9px;background:var(--surface-subtle);
+  display:flex;align-items:center;gap:7px;padding:0 10px;
+  color:var(--muted);border:1px solid transparent;
+}
+.panel-search:focus-within{background:#FFFFFF;border-color:var(--signal);box-shadow:0 0 0 3px var(--halo)}
+.panel-search svg{width:14px;height:14px}
+.panel-search input{width:100%;font-size:13px;color:var(--ink)}
+.panel-search input::placeholder{color:var(--subtle)}
+
+.panel-list{max-height:300px;overflow-y:auto;padding:4px 6px 6px;scrollbar-width:thin}
+.panel-section-title{font-size:11.5px;font-weight:500;color:var(--subtle);padding:6px 10px 4px}
+
+.panel-row{
+  width:100%;justify-content:flex-start;text-align:left;
+  display:flex;align-items:center;gap:10px;
+  padding:8px 9px;border-radius:10px;transition:background .14s;
+}
+.panel-row:hover{background:var(--surface-subtle)}
+.panel-row-body{min-width:0;flex:1}
+.panel-row-title{display:block;font-size:13.5px;font-weight:500;color:var(--ink)}
+.panel-row-desc{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+
+.badge-circle{
+  width:26px;height:26px;border-radius:50%;
+  display:grid;place-items:center;flex:none;
+  font-size:12px;font-weight:700;
+}
+.badge-sq{
+  width:28px;height:28px;border-radius:8px;
+  display:grid;place-items:center;flex:none;
+  font-size:12px;font-weight:700;
+}
+.policy-box{
+  margin:4px 6px 6px;padding:10px 12px;border-radius:10px;
+  background:var(--surface-subtle);font-size:12px;color:var(--secondary);line-height:1.55;
+}
+.policy-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.policy-tag{padding:1px 7px;border-radius:6px;background:#FFFFFF;border:1px solid var(--line);font-size:11px;color:var(--ink);font-weight:500}
+
+.conn-warn{font-size:11.5px;color:var(--red);margin-left:auto;margin-right:4px;flex:none}
+.conn-link-btn{margin-left:auto;height:26px;padding:0 8px;border-radius:7px;font-size:12px;color:var(--muted);gap:4px;flex:none}
+.conn-link-btn svg{width:13px;height:13px}
+.conn-link-btn:hover{background:rgba(15,23,42,0.06);color:var(--brand)}
+
+.toggle-sw{
+  width:34px;height:20px;border-radius:999px;background:#CBD5E1;padding:2px;flex:none;
+  position:relative;justify-content:flex-start;transition:background .18s var(--ease);
+}
+.toggle-sw::after{
+  content:"";width:16px;height:16px;border-radius:50%;background:#FFFFFF;
+  box-shadow:0 1px 3px rgba(15,23,42,0.2);transition:transform .18s var(--ease);
+}
+.toggle-sw[aria-checked="true"]{background:var(--brand)}
+.toggle-sw[aria-checked="true"]::after{transform:translateX(14px)}
+
+/* Three-State Web Search Card Popover (Aligned with Reference UI) */
+.web-pop{
+  position:absolute;bottom:calc(100% + 10px);left:156px;
+  width:296px;padding:12px 12px 14px;z-index:36;
+}
+.web-pop-head{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 10px}
+.web-pop-head strong{font-size:14px;font-weight:600;color:var(--ink)}
+.web-opt{
+  width:100%;display:flex;align-items:center;gap:11px;text-align:left;
+  padding:10px 11px;border-radius:12px;margin-top:4px;
+  transition:background .15s var(--ease);
+}
+.web-opt:hover{background:var(--surface-subtle)}
+.web-opt[aria-checked="true"]{background:var(--selected)}
+.web-opt-ico{
+  width:32px;height:32px;border-radius:10px;flex:none;
+  display:grid;place-items:center;
+}
+.web-opt-ico svg{width:17px;height:17px}
+.web-opt-ico.auto{background:rgba(0,115,235,0.10);color:var(--brand)}
+.web-opt-ico.on{background:#E6F7F0;color:var(--green)}
+.web-opt-ico.off{background:#FFF3E6;color:#C2610C}
+.web-opt-body{min-width:0;flex:1}
+.web-opt-title{display:block;font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.35}
+.web-opt[aria-checked="true"] .web-opt-title{color:var(--action)}
+.web-opt-desc{display:block;font-size:12px;color:var(--muted);margin-top:2px;line-height:1.35}
+.web-opt-check{color:var(--brand);flex:none;opacity:0;transition:opacity .15s}
+.web-opt[aria-checked="true"] .web-opt-check{opacity:1}
+
+/* Off-screen Pending Task Banner (FR-17) & Disconnected Read-Only Sync */
+.exec-tray.pending .exec-beacon{background:var(--amber)}
+.exec-tray.pending .exec-beacon::after{background:rgba(180,83,9,0.22)}
+.exec-tray.offline .exec-beacon{background:var(--red)}
+.exec-tray.offline .exec-beacon::after{animation:none;opacity:0}
+
+/* Integrated Queue Strip & Audio Recorder Bar (Inside Unified Pure-White Shell) */
+.queue-strip{
+  padding:8px 14px 8px 18px;background:#FFFFFF;position:relative;
+  display:flex;flex-direction:column;gap:6px;
+}
+.queue-strip::after{
+  content:"";position:absolute;left:16px;right:16px;bottom:0;height:1px;
+  background:linear-gradient(90deg,rgba(15,23,42,0.03),rgba(15,23,42,0.07) 18%,rgba(15,23,42,0.07) 82%,rgba(15,23,42,0.03));
+}
+.queue-item{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--secondary)}
+.queue-tag{padding:1px 6px;border-radius:999px;background:var(--selected);color:var(--action);font-size:11px;font-weight:500;flex:none}
+.record-bar{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 14px 9px 18px;background:#FFFFFF;position:relative;font-size:13px;color:var(--ink);
+}
+.record-bar::after{
+  content:"";position:absolute;left:16px;right:16px;bottom:0;height:1px;
+  background:linear-gradient(90deg,rgba(15,23,42,0.03),rgba(15,23,42,0.07) 18%,rgba(15,23,42,0.07) 82%,rgba(15,23,42,0.03));
+}
+.record-dot{width:8px;height:8px;border-radius:50%;background:var(--red);animation:pulseDot 1.2s infinite;flex:none}
+
+/* Inline Slash Skill Picker */
+.slash-pop{
+  position:absolute;bottom:calc(100% + 10px);left:0;
+  width:320px;padding:6px;z-index:36;
+}
+.panel-row.kbd-active{background:var(--selected)}
+
+.panel-foot{border-top:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:2px}
+.panel-foot button{width:100%;height:34px;border-radius:9px;justify-content:flex-start;padding:0 10px;font-size:13px;font-weight:500;color:var(--secondary);gap:8px}
+.panel-foot button:hover{background:var(--surface-subtle);color:var(--ink)}
+.panel-foot button svg{width:14px;height:14px}
+
+.composer-hint{text-align:center;font-size:11.5px;color:var(--subtle);margin-top:8px}
+
+/* Modal */
+dialog{width:min(520px,92vw);max-height:84dvh;border:1px solid var(--edge);border-radius:18px;padding:0;color:var(--ink);background:#FFFFFF;box-shadow:0 24px 60px -12px rgba(15,23,42,0.18)}
+dialog::backdrop{background:rgba(15,23,42,0.26);backdrop-filter:blur(4px)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+.modal-head h3{font-size:16px;font-weight:600}
+.modal-body{padding:18px 22px 22px;font-size:14px;line-height:1.7;color:var(--secondary)}
+.modal-row{display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line);color:var(--ink)}
+.modal-row:last-child{border-bottom:0}
+
+.toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:var(--ink);color:#FFFFFF;padding:8px 16px;border-radius:999px;font-size:13px;box-shadow:var(--shadow-float);z-index:50;pointer-events:none}
+.toast:empty{display:none}
+.stream-cursor{display:inline-block;width:6px;height:15px;margin-left:3px;background:var(--signal);border-radius:2px;vertical-align:-2px;animation:blink .9s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+
+@media(max-width:960px){
+  .sidebar{position:fixed;left:var(--rail-w);top:0;bottom:0;box-shadow:var(--shadow-float)}
+  .sidebar.collapsed{transform:translateX(-100%);width:var(--side-w)}
+}
+@media(max-width:680px){
+  .nav-rail{display:none}
+  .sidebar{left:0;width:82vw;max-width:300px}
+  .sidebar-inner{width:100%}
+  .thread-scroll{padding:64px 16px 220px}
+  .composer-dock{padding:20px 12px max(12px,env(safe-area-inset-bottom))}
+  .kpi-grid,.diff-block{grid-template-columns:1fr;gap:8px}
+  .liquid-card{padding:18px 16px}
+  .top-store-btn span,.bar-pill .pill-txt{display:none}
+  .cascade-wrap{flex-direction:column-reverse;align-items:flex-start}
+  .sub-panel,.sub-panel.standalone{left:0;width:min(316px,calc(100vw - 24px))}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></symbol>
+  <symbol id="i-blocks" viewBox="0 0 24 24"><rect width="7" height="7" x="14" y="3" rx="1"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-check-box" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M12 16v5"/><path d="M16 14v7"/><path d="M20 10v11"/><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"/><path d="M4 18v3"/><path d="M8 14v7"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-sheet" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect width="6" height="13" x="9" y="2" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/><path d="M8 22h8"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M13.234 20.252 21 12.3"/><path d="m16 6-8.414 8.586a2 2 0 0 0 0 2.828 2 2 0 0 0 2.828 0l8.414-8.586a4 4 0 0 0 0-5.656 4 4 0 0 0-5.656 0l-8.415 8.585a6 6 0 1 0 8.486 8.486"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect width="14" height="14" x="5" y="5" rx="2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+</defs>
+</svg>
+
+<!-- 1. Left Merchant AppShell Navigation (184px · FR-19 Reused Shell) -->
+<nav class="nav-rail" aria-label="主导航">
+  <div class="brand-mark"><img src="../../../apps/web-merchant/public/favicon.svg" alt="灵枢 AI"><span>灵枢 AI</span></div>
+  <button class="rail-btn active" data-nav="home"><span>AI 总管家</span></button>
+  <button class="rail-btn" data-nav="team"><span>数字员工</span></button>
+  <button class="rail-btn" data-nav="skills"><span>技能与连接器</span></button>
+  <button class="rail-btn" data-nav="kb"><span>企业知识库</span></button>
+  <div class="rail-sep"></div>
+  <button class="rail-btn" data-nav="approvals"><span>审批中心</span><i class="badge-dot" aria-label="有待处理审批"></i></button>
+  <button class="rail-btn" data-nav="report"><span>经营分析</span></button>
+  <div class="grow"></div>
+  <button class="rail-btn" data-nav="notify"><span>消息通知</span></button>
+  <button class="rail-btn" data-nav="prefs"><span>管家设置</span></button>
+  <button class="rail-avatar-row" data-nav="profile"><span class="rail-avatar">汪</span><span class="clip">汪总 · 飞扬美发</span></button>
+</nav>
+
+<!-- 2. Collapsible Session Sidebar (Retaining Existing Layout Structure) -->
+<aside class="sidebar" id="sidebar" aria-label="会话列表">
+  <div class="sidebar-inner">
+    <div class="side-top-row">
+      <button class="new-chat-btn" id="btnNewChat"></button>
+      <button class="side-collapse-fab" id="btnCloseSide" aria-label="收起会话栏" title="收起会话栏"></button>
+    </div>
+    <button class="broadcast-btn" id="btnBroadcast">
+      <span id="icoBroadcast"></span>
+      <span>管家播报</span>
+      <span class="broadcast-badge mono">2</span>
+    </button>
+    <label class="side-search">
+      <span id="icoSearch"></span>
+      <input type="search" id="searchInput" placeholder="搜索对话…" autocomplete="off" aria-label="搜索对话">
+    </label>
+    <div class="side-tabs" role="tablist" aria-label="会话筛选">
+      <button class="side-tab" role="tab" data-tab="all" aria-selected="true">全部</button>
+      <button class="side-tab" role="tab" data-tab="active" aria-selected="false">进行中</button>
+      <button class="side-tab" role="tab" data-tab="archived" aria-selected="false">已归档</button>
+    </div>
+    <div class="session-list" id="sessionList"></div>
+    <div class="side-foot">
+      <div class="store-badge">飞</div>
+      <div class="side-foot-info">
+        <strong class="clip">飞扬美发 · 总店</strong>
+        <span>专业版 · 剩余 2,480 积分</span>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- 3. Main Liquid Workspace -->
+<main class="main">
+  <header class="topbar">
+    <button class="icon-btn" id="btnOpenSide" aria-label="展开会话栏" title="展开会话栏" hidden></button>
+    <button class="icon-btn" id="btnTopNew" aria-label="新对话" title="新对话" hidden></button>
+    <h1 class="top-title clip" id="topTitle">本月经营情况复盘</h1>
+    <span class="top-meta-pill" id="topPrivacy" title="本会话仅你本人可见"></span>
+    <div class="push" style="display:flex;align-items:center;gap:8px">
+      <button class="top-store-btn" id="btnStore" title="当前执行门店"></button>
+      <button class="icon-btn" id="btnPrefs" aria-label="管家设置" title="管家设置"></button>
+    </div>
+  </header>
+
+  <div class="thread-scroll" id="threadScroll" tabindex="-1">
+    <div class="thread-col" id="threadCol"></div>
+  </div>
+
+  <!-- Unified Liquid Composer Dock -->
+  <div class="composer-dock">
+    <div class="composer-inner">
+      <button class="scroll-down-btn" id="btnScrollDown" aria-label="回到底部" title="回到底部" hidden></button>
+
+      <!-- Hidden Native File Input (Policy-driven accept types) -->
+      <input type="file" id="nativeFileInput" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.xlsx,.xls,.csv,.docx" hidden>
+
+      <!-- Cascading "+" Menu (3 Core Contract Items: Attach / Skills / Connectors) -->
+      <div class="cascade-wrap" id="cascadeWrap" hidden>
+        <div class="popover plus-menu" id="plusMenu">
+          <button class="pop-item" data-sub="attach"><span data-sym="paperclip" class="lead-wrap"></span><span>上传附件</span><span data-sym="chev-r" class="trail-wrap"></span></button>
+          <div class="pop-sep"></div>
+          <button class="pop-item" data-sub="skills"><span data-sym="blocks" class="lead-wrap"></span><span>技能</span><span data-sym="chev-r" class="trail-wrap"></span></button>
+          <button class="pop-item" data-sub="connectors"><span data-sym="link" class="lead-wrap"></span><span>连接器</span><span data-sym="chev-r" class="trail-wrap"></span></button>
+        </div>
+        <div class="popover sub-panel" id="cascadeSubPanel" hidden></div>
+      </div>
+
+      <!-- Standalone MCP Connector Panel (Triggered from dedicated toolbar pill) -->
+      <div class="popover sub-panel standalone" id="standaloneConnPanel" hidden></div>
+
+      <!-- Three-State Web Search Card Popover -->
+      <div class="popover web-pop" id="webPop" role="dialog" aria-label="联网搜索设置" hidden></div>
+
+      <!-- Inline Slash Skill Picker -->
+      <div class="popover slash-pop" id="slashPop" role="listbox" aria-label="选择技能" hidden></div>
+
+      <!-- Unified Shell: Execution/Pending/Offline Tray + Queue Strip + Recorder + Composer Surface -->
+      <div class="composer-shell" id="composerShell">
+        <div class="exec-tray" id="execTray" hidden>
+          <span class="exec-beacon" aria-hidden="true"></span>
+          <span class="exec-status-text clip" id="execStatusText">正在生成回访话术</span>
+          <span class="exec-dot-sep" aria-hidden="true"></span>
+          <span class="exec-sub-text clip grow" id="execSubText">按三类老客分组起草中</span>
+          <div class="exec-controls">
+            <button class="exec-pill" id="btnPause"></button>
+            <button class="exec-pill stop-pill" id="btnStop"></button>
+          </div>
+        </div>
+        <div class="queue-strip" id="queueStrip" hidden></div>
+        <div class="record-bar" id="recordBar" hidden>
+          <i class="record-dot" aria-hidden="true"></i>
+          <span class="grow">正在录音… <strong class="mono" id="recordTimer">00:00</strong></span>
+          <button class="exec-pill" id="btnRecordCancel">取消</button>
+          <button class="btn btn-primary btn-sm" id="btnRecordSave">保存语音</button>
+        </div>
+
+        <div class="composer-surface">
+          <div class="composer-chips" id="composerChips"></div>
+          <textarea class="composer-input" id="draft" rows="1" placeholder="给 AI 总管家发消息，或输入 / 调用技能…" aria-label="给 AI 总管家发消息"></textarea>
+          <div class="composer-bar">
+            <button class="plus-btn" id="btnPlus" aria-label="上传附件、选择技能或连接器" aria-expanded="false" title="添加附件、技能或连接器"></button>
+            <button class="conn-trigger" id="btnConn" aria-expanded="false" title="配置本轮 MCP 连接器"></button>
+            <button class="bar-pill" id="btnThink" aria-pressed="true" title="开启深度思考"></button>
+            <button class="bar-pill" id="btnWeb" aria-expanded="false" aria-haspopup="dialog" title="切换联网搜索模式"></button>
+            <div class="grow"></div>
+            <!-- Blue Text Buttons for Running Mode (Requested #3) -->
+            <div class="send-mode-actions" id="sendModeActions" role="group" aria-label="执行中发送方式" hidden>
+              <button class="blue-text-btn" id="modeQueue" aria-pressed="true">排队发送</button>
+              <span class="blue-text-sep" aria-hidden="true"></span>
+              <button class="blue-text-btn" id="modeSteer" aria-pressed="false">插入补充</button>
+            </div>
+            <button class="icon-btn" id="btnVoice" aria-label="语音输入" title="语音输入"></button>
+            <button class="send-btn" id="btnSend" aria-label="发送" title="发送" disabled></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-hint">内容由 AI 生成，重要经营与发布操作需你确认</div>
+    </div>
+  </div>
+</main>
+
+<!-- Centered Modal (Zero Drawer Policy) -->
+<dialog id="modal" aria-labelledby="modalTitle">
+  <div class="modal-head">
+    <h3 id="modalTitle">详情</h3>
+    <button class="icon-btn" id="btnCloseModal" aria-label="关闭"></button>
+  </div>
+  <div class="modal-body" id="modalBody"></div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const AVATAR_URL = '../../953-agent-harness-config-and-preset-closure/spec/prototype/avatars/orchestrator.webp';
+const ico = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+
+// Hydrate static icons
+const navMap = {home:'chat',team:'users',skills:'blocks',kb:'book',approvals:'check-box',report:'chart',notify:'bell',prefs:'sliders'};
+document.querySelectorAll('[data-nav]').forEach(b => {
+  const k = navMap[b.dataset.nav];
+  if (k) b.insertAdjacentHTML('afterbegin', ico(k));
+});
+$('btnCloseSide').innerHTML = ico('chev-l');
+$('btnOpenSide').innerHTML = ico('sidebar');
+$('btnTopNew').innerHTML = ico('pen');
+$('btnNewChat').innerHTML = ico('sparkles') + '<span>新对话</span>';
+$('icoBroadcast').innerHTML = ico('bell');
+$('icoSearch').innerHTML = ico('search');
+$('topPrivacy').innerHTML = ico('lock') + '<span>仅自己可见</span>';
+$('btnStore').innerHTML = ico('store') + '<span>飞扬美发（总店）</span>';
+$('btnPrefs').innerHTML = ico('sliders');
+$('btnScrollDown').innerHTML = ico('down');
+$('btnPlus').innerHTML = ico('plus');
+$('btnThink').innerHTML = ico('brain') + '<span class="pill-txt">深度思考</span>';
+$('btnWeb').innerHTML = ico('globe') + '<span class="pill-txt">联网搜索</span>';
+$('btnVoice').innerHTML = ico('mic');
+$('btnSend').innerHTML = ico('up');
+$('btnCloseModal').innerHTML = ico('x');
+document.querySelectorAll('.lead-wrap').forEach(el => { el.innerHTML = ico(el.dataset.sym, 'lead'); });
+document.querySelectorAll('.trail-wrap').forEach(el => { el.innerHTML = ico(el.dataset.sym, 'trail'); });
+
+// ===== Datasets =====
+const SESSIONS = [
+  { id: 'report', time: '12 分钟前', status: 'active', title: '本月经营情况复盘', dot: '' },
+  { id: 'promo', time: '1 小时前', status: 'active', title: 'AI 搜索获客推广启动', dot: 'pending' },
+  { id: 'invite', time: '3 小时前', status: 'active', title: '邀请门店运营加入', dot: 'pending' },
+  { id: 'running', time: '刚刚', status: 'active', title: '春节老客回访话术', dot: 'live' },
+  { id: 'kb', time: '1 天前', status: 'archived', title: '周末烫发预约与节假日安排', dot: '' },
+  { id: 'a2ui_suite', time: '2 天前', status: 'archived', title: '全量 A2UI 液态卡预览', dot: '' },
+];
+
+// Model-supported file categories (No internal policy jargon; clicking directly filters OS file picker)
+const UPLOAD_TYPES = [
+  { id: 'image', icon: 'image', bg: '#EBF5FF', fg: '#0073EB', title: '上传图片', desc: 'JPG、PNG、WEBP', accept: '.jpg,.jpeg,.png,.webp' },
+  { id: 'doc', icon: 'file-text', bg: '#ECFDF5', fg: '#0E8A5F', title: '上传文档', desc: 'PDF、Word、TXT、Markdown', accept: '.pdf,.doc,.docx,.txt,.md' },
+  { id: 'sheet', icon: 'sheet', bg: '#FFF7ED', fg: '#C2410C', title: '上传表格', desc: 'Excel（XLSX）、CSV', accept: '.xlsx,.xls,.csv' },
+  { id: 'audio', icon: 'audio', bg: '#F0F9FF', fg: '#0369A1', title: '上传音频', desc: 'MP3、WAV、M4A', accept: '.mp3,.wav,.m4a' },
+];
+
+// Platform MCP Connectors (under Skills & Connectors domain)
+const MCP_CONNECTORS = [
+  { id: 'mcp_wecom', name: '企业微信 MCP', tag: '企', bg: '#E7F4FF', fg: '#0073EB', connected: true, enabled: true, expired: false },
+  { id: 'mcp_zhihu', name: '知乎内容发布 MCP', tag: '知', bg: '#EBF5FF', fg: '#0066FF', connected: true, enabled: true, expired: false },
+  { id: 'mcp_xhs', name: '小红书种草 MCP', tag: '红', bg: '#FEF2F2', fg: '#DC2626', connected: true, enabled: true, expired: true },
+  { id: 'mcp_pos', name: '门店收银 POS MCP', tag: '收', bg: '#ECFDF5', fg: '#0E8A5F', connected: true, enabled: false, expired: false },
+  { id: 'mcp_dianping', name: '大众点评口碑 MCP', tag: '评', bg: '#FFF7ED', fg: '#EA580C', connected: true, enabled: false, expired: false },
+  { id: 'mcp_amap', name: '高德门店 POI MCP', tag: '高', bg: '#F0F9FF', fg: '#0284C7', connected: false, enabled: false, expired: false },
+  { id: 'mcp_douyin', name: '抖音本地生活 MCP', tag: '抖', bg: '#F1F5F9', fg: '#172438', connected: false, enabled: false, expired: false },
+];
+
+const SKILLS_LIST = [
+  { id: 'sk_report', abbr: '经', bg: '#EBF5FF', fg: '#0073EB', name: '门店经营月度复盘', desc: '聚合流水与客单结构，生成趋势图与利润试算' },
+  { id: 'sk_geo', abbr: '搜', bg: '#ECFDF5', fg: '#0E8A5F', name: 'AI 搜索获客推广', desc: '自动诊断门店曝光并起草合规种草文章' },
+  { id: 'sk_wakeup', abbr: '私', bg: '#FFF7ED', fg: '#C2410C', name: '老客企微唤醒话术', desc: '按消费间隔分组起草自然不打扰的回访文案' },
+  { id: 'sk_compliance', abbr: '合', bg: '#F0F9FF', fg: '#0369A1', name: '广告法违禁词校对', desc: '发布前逐句核验极限词并给出安全替换建议' },
+  { id: 'sk_price', abbr: '价', bg: '#F1F5F9', fg: '#334155', name: '烫染价目表梳理', desc: '按发长与护理档位输出清晰门店服务清单' },
+];
+
+const METRICS = {
+  rev: { label: '营业收入', val: '128.6万', delta: '↑ 18.5%', unit: '万元', months: ['7月','8月','9月','10月','11月','12月'], data: [76, 92, 85, 106, 115, 128.6], max: 140 },
+  profit: { label: '净利润', val: '32.8万', delta: '↑ 12.3%', unit: '万元', months: ['7月','8月','9月','10月','11月','12月'], data: [18.4, 22.1, 20.5, 26.8, 29.2, 32.8], max: 40 },
+  cust: { label: '新增客户', val: '386', delta: '↑ 8.2%', unit: '人', months: ['7月','8月','9月','10月','11月','12月'], data: [260, 295, 280, 330, 357, 386], max: 420 }
+};
+
+const state = {
+  active: 'report',
+  sidebarOpen: window.innerWidth > 960,
+  sessionTab: 'all', // all | active | archived
+  search: '',
+  activeSub: '', // attach | media | kb | skills | connectors | agents
+  subQuery: '',
+  standaloneConnOpen: false,
+  metricKey: 'rev',
+  showTable: true,
+  hoverIdx: 5,
+  simRev: 130,
+  simMargin: 25,
+  promoSteps: [
+    { name: '补全门店地址', desc: '成都市双流区华阳街道佳兆业君汇上品', st: 'ok' },
+    { name: 'AI 搜店首诊', desc: '首诊服务暂时不可用', st: 'error' },
+    { name: '探测购买意图词', desc: '暂未收到探测结果', st: 'error' },
+  ],
+  promoExpanded: false,
+  promoEditing: false,
+  promoSubmitted: false,
+  promoText: '发根早上吹蓬松，下午又塌了？在选卷度之前，先看发根的支撑力，再看发尾的弹性。\n\n来飞扬美发华阳店后，我们会先做发束测试，再一起挑选适合的卷度。平时打理时间有限，也可以逆向吹干发根提升蓬松感。',
+  inviteRole: '门店运营',
+  inviteDays: 7,
+  invitePicker: '',
+  inviteStatus: 'wait',
+  runningStatus: 'active',
+  sendMode: 'queue', // queue | steer
+  activeCite: '',
+  complianceFixed: false,
+  extraTurns: {},
+  chips: [],
+  think: true,
+  webMode: 'AUTO', // AUTO | ON | OFF
+  webPopOpen: false,
+  connBlockedAll: false,
+  pendingOffscreen: false,
+  offline: false,
+  queuedItems: [],
+  recording: false,
+  recordSec: 0,
+  slashOpen: false,
+  slashQuery: '',
+  slashIdx: 0,
+  traceOpen: { kb: true }
+};
+
+let toastTimer;
+function showToast(msg) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = msg;
+  toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 2400);
+}
+function openModal(title, html) {
+  $('modalTitle').textContent = title;
+  $('modalBody').innerHTML = html;
+  if (!$('modal').open) $('modal').showModal();
+}
+function closeModal() { if ($('modal').open) $('modal').close(); }
+
+function syncSidebar() {
+  const open = state.sidebarOpen;
+  $('sidebar').classList.toggle('collapsed', !open);
+  $('btnOpenSide').hidden = open;
+  $('btnTopNew').hidden = open;
+}
+
+function addChip(label) {
+  if (!state.chips.includes(label)) state.chips.push(label);
+  renderChips();
+  syncSendBtn();
+}
+
+function renderConnButton() {
+  if (state.connBlockedAll) {
+    $('btnConn').innerHTML = ico('link') + '<span class="pill-txt">本轮已屏蔽</span>';
+    return;
+  }
+  const active = MCP_CONNECTORS.filter(c => c.connected && c.enabled);
+  const avatars = active.slice(0, 3).map(c =>
+    `<span class="conn-mini" style="background:${c.bg};color:${c.fg}">${c.tag}</span>`
+  ).join('');
+  $('btnConn').innerHTML = (avatars ? `<span class="conn-avatars">${avatars}</span>` : ico('link')) +
+    `<span class="pill-txt">${active.length ? `连接器 ${active.length}` : '连接器'}</span>`;
+}
+
+const WEB_MODES = [
+  { key: 'AUTO', cls: 'auto', icon: 'brain', title: '自动判断', desc: '需要最新信息时联网', pill: '联网搜索' },
+  { key: 'ON', cls: 'on', icon: 'globe', title: '开启联网', desc: '回答时搜索公开资料', pill: '联网已开' },
+  { key: 'OFF', cls: 'off', icon: 'lock', title: '关闭联网', desc: '仅使用已有信息及已授权资料', pill: '联网已关' },
+];
+
+function renderWebButton() {
+  const cur = WEB_MODES.find(x => x.key === state.webMode) || WEB_MODES[0];
+  $('btnWeb').innerHTML = ico(cur.icon) + `<span class="pill-txt">${cur.pill}</span>`;
+  $('btnWeb').setAttribute('aria-pressed', String(state.webMode === 'ON'));
+}
+
+function renderWebPop() {
+  const pop = $('webPop');
+  if (!state.webPopOpen) { pop.hidden = true; return; }
+  pop.innerHTML = `
+    <div class="web-pop-head">
+      <strong>联网搜索</strong>
+      <button class="icon-btn" style="width:26px;height:26px" data-act="closeWebPop" aria-label="关闭">${ico('x')}</button>
+    </div>
+    <div role="radiogroup" aria-label="联网搜索模式">
+      ${WEB_MODES.map(m => `
+        <button class="web-opt" role="radio" aria-checked="${state.webMode === m.key}" data-set-web="${m.key}">
+          <span class="web-opt-ico ${m.cls}">${ico(m.icon)}</span>
+          <span class="web-opt-body">
+            <span class="web-opt-title">${m.title}</span>
+            <span class="web-opt-desc">${m.desc}</span>
+          </span>
+          <span class="web-opt-check">${ico('check')}</span>
+        </button>
+      `).join('')}
+    </div>
+  `;
+  pop.hidden = false;
+}
+
+// Render reusable MCP Connector panel HTML
+function buildConnPanelHtml(query = '') {
+  const q = query.trim();
+  const list = MCP_CONNECTORS.filter(c => !q || c.name.includes(q));
+  return `
+    <div class="panel-search-wrap">
+      <label class="panel-search">
+        ${ico('search')}
+        <input type="search" data-sub-search="connectors" value="${esc(query)}" placeholder="搜索 MCP 连接器" autocomplete="off" aria-label="搜索 MCP 连接器">
+      </label>
+    </div>
+    <div class="panel-list">
+      ${list.map(c => `
+        <div class="panel-row" style="${state.connBlockedAll ? 'opacity:.5' : ''}">
+          <span class="badge-sq" style="background:${c.bg};color:${c.fg}">${c.tag}</span>
+          <span class="panel-row-title clip">${esc(c.name)}</span>
+          ${c.expired ? '<span class="conn-warn">授权已过期</span>' : ''}
+          ${c.connected ? `
+            <button class="toggle-sw" role="switch" aria-checked="${!state.connBlockedAll && c.enabled}" aria-label="切换 ${c.name}" data-toggle-conn="${c.id}" style="${c.expired ? '' : 'margin-left:auto'}"></button>
+          ` : `
+            <button class="conn-link-btn" data-connect-conn="${c.id}">${ico('link')}<span>连接</span></button>
+          `}
+        </div>
+      `).join('') || `<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--subtle)">未找到匹配的 MCP 连接器</div>`}
+    </div>
+    <div class="panel-foot">
+      <button data-act="toggleBlockAllConn">${ico(state.connBlockedAll ? 'refresh' : 'lock')}<span>${state.connBlockedAll ? '恢复自动按需发现' : '本轮屏蔽全部连接器'}</span></button>
+      <button data-act="manageConn">${ico('up-right')}<span>管理 MCP 连接器</span></button>
+    </div>
+  `;
+}
+
+function buildSubPanelHtml(sub, query = '') {
+  const q = query.trim();
+  if (sub === 'connectors') return buildConnPanelHtml(query);
+
+  if (sub === 'attach') {
+    return `
+      <div class="panel-section-title">选择要上传的文件类型</div>
+      <div class="panel-list">
+        ${UPLOAD_TYPES.map(t => `
+          <button class="panel-row" data-upload-accept="${t.accept}" data-upload-label="${t.title}">
+            <span class="badge-sq" style="background:${t.bg};color:${t.fg}">${ico(t.icon)}</span>
+            <div class="panel-row-body">
+              <span class="panel-row-title">${t.title}</span>
+              <span class="panel-row-desc">${t.desc}</span>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  if (sub === 'skills') {
+    const list = SKILLS_LIST.filter(s => !q || s.name.includes(q) || s.desc.includes(q));
+    return `
+      <div class="panel-search-wrap">
+        <label class="panel-search">${ico('search')}<input type="search" data-sub-search="skills" value="${esc(query)}" placeholder="搜索技能" autocomplete="off"></label>
+      </div>
+      <div class="panel-list">
+        ${list.map(s => `
+          <button class="panel-row" data-pick-chip="技能 · ${esc(s.name)}">
+            <span class="badge-circle" style="background:${s.bg};color:${s.fg}">${s.abbr}</span>
+            <div class="panel-row-body">
+              <span class="panel-row-title clip">${esc(s.name)}</span>
+              <span class="panel-row-desc clip">${esc(s.desc)}</span>
+            </div>
+          </button>
+        `).join('') || `<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--subtle)">未找到匹配技能</div>`}
+      </div>
+      <div class="panel-foot">
+        <button data-act="toast" data-msg="进入企业技能库管理">${ico('blocks')}<span>管理技能</span></button>
+      </div>
+    `;
+  }
+  return '';
+}
+
+function renderCascadeSub() {
+  document.querySelectorAll('#plusMenu [data-sub]').forEach(el => {
+    el.classList.toggle('active', el.dataset.sub === state.activeSub);
+  });
+  const panel = $('cascadeSubPanel');
+  if (!state.activeSub) { panel.hidden = true; return; }
+  panel.innerHTML = buildSubPanelHtml(state.activeSub, state.subQuery);
+  panel.hidden = false;
+}
+
+function renderStandaloneConn() {
+  const panel = $('standaloneConnPanel');
+  if (!state.standaloneConnOpen) { panel.hidden = true; return; }
+  panel.innerHTML = buildConnPanelHtml(state.subQuery);
+  panel.hidden = false;
+}
+
+function closePopovers() {
+  $('cascadeWrap').hidden = true;
+  $('cascadeSubPanel').hidden = true;
+  $('standaloneConnPanel').hidden = true;
+  $('webPop').hidden = true;
+  state.activeSub = '';
+  state.subQuery = '';
+  state.standaloneConnOpen = false;
+  state.webPopOpen = false;
+  $('btnPlus').setAttribute('aria-expanded', 'false');
+  $('btnConn').setAttribute('aria-expanded', 'false');
+  $('btnWeb').setAttribute('aria-expanded', 'false');
+}
+
+function renderSessions() {
+  const q = state.search.trim();
+  document.querySelectorAll('.side-tab').forEach(b => {
+    b.setAttribute('aria-selected', String(b.dataset.tab === state.sessionTab));
+  });
+  let html = '';
+  SESSIONS.forEach(s => {
+    if (q && !s.title.includes(q)) return;
+    if (state.sessionTab === 'active' && s.status !== 'active') return;
+    if (state.sessionTab === 'archived' && s.status !== 'archived') return;
+    let dot = s.dot;
+    if (s.id === 'promo' && state.promoSubmitted) dot = '';
+    if (s.id === 'invite' && state.inviteStatus !== 'wait') dot = '';
+    if (s.id === 'running' && state.runningStatus === 'stop') dot = '';
+    html += `<button class="session-item" data-sid="${s.id}" aria-current="${s.id === state.active}">
+      <div class="session-item-body">
+        <span class="session-item-title clip">${esc(s.title)}</span>
+        <span class="session-item-time">${esc(s.time)}</span>
+      </div>
+      ${dot ? `<i class="s-dot ${dot}" aria-label="${dot === 'live' ? '执行中' : '待确认'}"></i>` : ''}
+    </button>`;
+  });
+  $('sessionList').innerHTML = html || `<div style="padding:20px 12px;text-align:center;font-size:13px;color:var(--subtle)">暂无匹配的对话</div>`;
+}
+
+function aiHeaderHtml(sid, summaryText, stepsHtml, isStreaming = false) {
+  const open = !!state.traceOpen[sid];
+  return `
+    <div class="ai-head">
+      <span class="ai-avatar ${isStreaming ? 'streaming' : ''}"><img src="${AVATAR_URL}" alt="AI 总管家"></span>
+      <span class="ai-name">AI 总管家</span>
+      <span class="ai-sep">·</span>
+      <button class="trace-pill" data-trace="${sid}" aria-expanded="${open}">
+        <span>${summaryText}</span>${ico('chev-r')}
+      </button>
+    </div>
+    <div class="trace-panel" ${open ? '' : 'hidden'}>${stepsHtml}</div>
+  `;
+}
+
+function smoothPath(pts) {
+  if (pts.length < 2) return '';
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const cp1x = p1.x + (p2.x - p0.x) / 6, cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6, cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+  return d;
+}
+
+function buildChartSvg(m) {
+  const pts = m.data.map((v, i) => ({ x: (i / (m.data.length - 1)) * 100, y: 100 - (v / m.max) * 100, v, label: m.months[i] }));
+  const curve = smoothPath(pts);
+  const area = `${curve} L 100 100 L 0 100 Z`;
+  const ticks = [m.max, Math.round(m.max * 0.5), 0];
+  const activePt = pts[state.hoverIdx] || pts[pts.length - 1];
+  const tipLeft = Math.min(Math.max(activePt.x, 14), 82);
+  return `
+    <div class="chart-wrap">
+      ${ticks.map((t, i) => `<span class="chart-tick mono" style="top:${i * 50}%">${t}</span>`).join('')}
+      <div class="chart-guide" style="left:${activePt.x}%"></div>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0085FF" stop-opacity="0.14"/><stop offset="100%" stop-color="#0085FF" stop-opacity="0"/></linearGradient></defs>
+        <line x1="0" y1="0" x2="100" y2="0" stroke="#EEF2F6" stroke-width="0.7" vector-effect="non-scaling-stroke"/>
+        <line x1="0" y1="50" x2="100" y2="50" stroke="#EEF2F6" stroke-width="0.7" vector-effect="non-scaling-stroke"/>
+        <line x1="0" y1="100" x2="100" y2="100" stroke="#DCE5F0" stroke-width="1" vector-effect="non-scaling-stroke"/>
+        <path d="${area}" fill="url(#areaGrad)"/>
+        <path d="${curve}" fill="none" stroke="#0073EB" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="chart-tip mono" style="left:${tipLeft}%;transform:translateX(-50%)">
+        <span style="color:var(--muted)">${activePt.label} · ${m.label}</span>
+        <strong>${activePt.v} ${m.unit}</strong>
+      </div>
+      ${pts.map((p, i) => `
+        <button class="chart-pt ${i === state.hoverIdx ? 'active' : ''}" data-pt="${i}" style="left:${p.x}%;top:${p.y}%" aria-label="${p.label} ${p.v}${m.unit}"></button>
+        <span class="chart-xlabel" style="left:${p.x}%">${p.label}</span>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderReportScenario() {
+  const m = METRICS[state.metricKey];
+  const revPct = ((state.simRev - 80) / 120) * 100;
+  const marginPct = ((state.simMargin - 10) / 30) * 100;
+  const estProfit = ((state.simRev * state.simMargin) / 100).toFixed(1);
+  return `
+    <div class="turn-user"><div class="user-bubble">帮我分析一下飞扬美发这个月的经营情况，并测算下个月调整烫染占比后的利润。</div></div>
+    <article class="turn-ai">
+      ${aiHeaderHtml('report', '已处理 6s · 核对总店经营汇总', `
+        <p class="think-note">已完成飞扬美发（总店）7–12 月经营汇总核对，按营收、净利润与新增客户三个维度整理趋势，并挂载本地参数试算视图（仅作未来动态液态卡视觉参考）。</p>
+        <div class="think-action done">${ico('chart')}<span>读取总店 7–12 月经营汇总</span><em>已完成</em></div>
+        <div class="think-action done">${ico('layers')}<span>生成指标趋势与参数试算视图</span><em>就绪</em></div>
+      `)}
+      <div class="prose"><p>整体来看，飞扬美发（总店）12 月保持稳健增长：<strong>营收环比提升 11.8%、同比提升 18.5%</strong>，高客单的烫染护理占比带动毛利持续改善。</p></div>
+      <section class="liquid-card" aria-label="经营分析卡片">
+        <div class="lc-kicker"><span>经营分析 · 飞扬美发（总店）</span><span class="lc-badge info">视觉参考 · 模拟数据</span></div>
+        <div class="kpi-grid">
+          ${Object.entries(METRICS).map(([k, item]) => `
+            <button class="kpi-cell" data-metric="${k}" aria-pressed="${state.metricKey === k}">
+              <span class="kpi-label">${item.label}</span>
+              <span class="kpi-val mono">${item.val}</span>
+              <span class="kpi-delta mono">${item.delta}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="chart-head">
+          <span class="lc-title">${m.label}趋势</span>
+          <button class="btn btn-ghost btn-sm" data-act="toggleTable">${state.showTable ? '收起明细表' : '展开明细表'}</button>
+        </div>
+        ${buildChartSvg(m)}
+        ${state.showTable ? `<table class="clean-table mono"><thead><tr><th>月份</th><th>${m.label}</th></tr></thead><tbody>${m.months.map((mo, i) => `<tr><td><strong>${mo}</strong></td><td>${m.data[i]} ${m.unit}</td></tr>`).join('')}</tbody></table>` : ''}
+      </section>
+      <div class="prose"><p>如果你计划下个月主推冬季轻盈烫染套餐，可以直接拖动下方参数，在本地实时测算目标月净利润：</p></div>
+      <section class="liquid-card" aria-label="经营利润试算">
+        <div class="lc-kicker"><span class="lc-title">经营利润预测</span><span style="font-size:12px;color:var(--subtle)">本地实时试算</span></div>
+        <div class="slider-row">
+          <div class="slider-meta"><span>预计月收入</span><strong class="mono" id="simRevVal">${state.simRev} 万元</strong></div>
+          <input class="liquid-range" id="rangeRev" type="range" min="80" max="200" step="2" value="${state.simRev}" style="--pct:${revPct}%" aria-label="预计月收入">
+        </div>
+        <div class="slider-row">
+          <div class="slider-meta"><span>净利润率</span><strong class="mono" id="simMarginVal">${state.simMargin}%</strong></div>
+          <input class="liquid-range" id="rangeMargin" type="range" min="10" max="40" step="1" value="${state.simMargin}" style="--pct:${marginPct}%" aria-label="净利润率">
+        </div>
+        <div class="forecast-out">
+          <div><small>预计月净利润</small><output class="mono" id="simOut">${estProfit} 万元</output></div>
+          <button class="btn btn-soft" data-act="applyForecast">按此目标生成下月推广计划</button>
+        </div>
+      </section>
+      <div class="prose"><p>建议下一步重点复盘<strong>老客复购间隔</strong>与<strong>大众点评/知乎到店核销率</strong>，把新增客流稳定沉淀为季卡会员。</p></div>
+      <div class="reply-foot">
+        <button data-act="copyReply">${ico('copy')}<span>复制</span></button>
+        <button data-act="toast" data-msg="已重新核对当前指标">${ico('refresh')}<span>重新核对</span></button>
+        <span class="push mono">本轮消耗 18 积分</span>
+      </div>
+    </article>
+  `;
+}
+
+function renderPromoScenario() {
+  const errCount = state.promoSteps.filter(s => s.st === 'error').length;
+  return `
+    <div class="turn-user"><div class="user-bubble">门店地址已补充，帮我继续推进推广计划。</div></div>
+    <article class="turn-ai">
+      ${aiHeaderHtml('promo', '已处理 9s · 核对地址与合规词库', `
+        <p class="think-note">已补全总店地址并完成知乎推广稿广告法合规校验；两项前置探测服务超时，已单独保留供按需重试，不阻塞当前稿件送审。</p>
+        <div class="think-action done">${ico('store')}<span>补全飞扬美发（总店）地址信息</span><em>已完成</em></div>
+        <div class="think-action warn">${ico('alert')}<span>AI 搜店首诊与意图词探测</span><em>2 项超时 · 可单独重试</em></div>
+        <div class="think-action done">${ico('shield')}<span>知乎推广稿合规闸门校验</span><em>全部通过</em></div>
+      `)}
+      <div class="prose"><p>总店地址已补全，知乎推广稿也已准备妥当并<strong>通过合规检查</strong>。${errCount ? `另有 ${errCount} 项前置探测未完成，但不影响你先审阅并提交这篇稿件。` : '所有前置步骤均已处理完毕。'}</p></div>
+      ${state.promoSubmitted ? `
+        <div class="receipt-bar">
+          ${ico('check', 'ok-ico')}
+          <strong class="grow">知乎推广稿已提交发布审批</strong>
+          <span style="color:var(--muted);font-size:12.5px">审批通过后才会公开发布</span>
+          <button class="btn btn-secondary btn-sm" data-act="viewPromoModal">查看送审稿件</button>
+        </div>
+      ` : `
+        <section class="liquid-card" aria-label="推广稿件审阅">
+          <div class="lc-kicker"><span class="lc-title">知乎推广稿 · 飞扬美发（总店）</span><span class="lc-badge ok">${ico('shield')}合规检查通过</span></div>
+          ${state.promoEditing ? `<textarea class="manuscript-edit" id="promoEditBox" aria-label="编辑推广稿">${esc(state.promoText)}</textarea>` : `<div class="manuscript-box"><h4>在成都华阳，细软发怎么烫出自然的蓬松感？</h4>${state.promoText.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>`}
+          ${errCount > 0 ? `
+            <div style="margin-top:8px">
+              <button class="btn btn-ghost btn-sm" data-act="togglePromoErr" style="color:var(--amber);padding-left:0">${ico('alert')}<span>${errCount} 项前置步骤未完成（可单独重试或跳过）</span>${ico('chev-d')}</button>
+              ${state.promoExpanded ? `<div class="step-list">${state.promoSteps.filter(s => s.st !== 'ok').map(s => `<div class="step-item"><div class="grow"><strong>${s.name}</strong><small>${s.st === 'run' ? '正在重试…' : s.st === 'skip' ? '已跳过' : s.desc}</small></div>${s.st === 'error' ? `<button class="btn btn-secondary btn-sm" data-retry="${s.name}">重试</button><button class="btn btn-ghost btn-sm" data-skip="${s.name}">跳过</button>` : ''}</div>`).join('')}</div>` : ''}
+            </div>
+          ` : ''}
+          <div class="lc-footer">
+            <span class="lc-note grow">L2 需确认 · 提交后进入发布审批，不会立即外发</span>
+            <button class="btn btn-secondary" data-act="togglePromoEdit">${state.promoEditing ? '取消微调' : '行内微调'}</button>
+            <button class="btn btn-primary" data-act="submitPromo">${state.promoEditing ? '保存并提交审批' : '确认并提交审批'}</button>
+          </div>
+        </section>
+      `}
+      <div class="reply-foot"><button data-act="copyReply">${ico('copy')}<span>复制</span></button><span class="push mono">本轮消耗 24 积分</span></div>
+    </article>
+  `;
+}
+
+function renderInviteScenario() {
+  return `
+    <div class="turn-user"><div class="user-bubble">生成一个邀请链接，邀请同事加入总店，负责门店运营。</div></div>
+    <article class="turn-ai">
+      ${aiHeaderHtml('invite', '思考了 3s · 已匹配门店与角色权限', `
+        <div class="think-action done">${ico('shield')}<span>确认当前操作人具备「团队管理」权限</span><em>已通过</em></div>
+        <div class="think-action done">${ico('store')}<span>预填门店：飞扬美发（总店）、角色：门店运营、有效期：7 天</span><em>已就绪</em></div>
+      `)}
+      <div class="prose"><p>已为你准备好邀请配置，核对下方门店、角色和有效期后即可生成专属邀请链接：</p></div>
+      ${state.inviteStatus === 'ok' ? `
+        <div class="receipt-bar">
+          ${ico('check', 'ok-ico')}
+          <div class="grow"><strong>${state.inviteRole}邀请链接已生成</strong><span class="mono" style="color:var(--muted);margin-left:8px;font-size:12.5px">到期时间 2027-01-02 13:15 · 仅授权人可复制</span></div>
+          <button class="btn btn-primary btn-sm" data-act="copyInvite">${ico('copy')}<span>复制邀请链接</span></button>
+        </div>
+        <div class="prose"><p>把链接单独发给目标同事即可。对方提交加入申请后，仍需你审核通过才会正式生效。</p></div>
+      ` : state.inviteStatus === 'cancel' ? `
+        <div class="receipt-bar" style="background:var(--surface-subtle);border-color:var(--edge)">
+          <span class="grow">已取消本次邀请，未生成链接。</span>
+          <button class="btn btn-secondary btn-sm" data-act="resetInvite">重新准备邀请</button>
+        </div>
+      ` : `
+        <section class="liquid-card" aria-label="团队邀请确认">
+          <div class="lc-kicker"><span class="lc-title">团队邀请确认</span><span class="lc-badge warn">待你确认</span></div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="k">加入门店</span><span class="v">飞扬美发（总店）</span></div>
+            <div class="kv-row"><span class="k">预设角色</span><span class="v"><button class="inline-pill-select" data-pick-inv="role" aria-expanded="${state.invitePicker === 'role'}">${state.inviteRole}${ico('chev-d')}</button></span></div>
+            ${state.invitePicker === 'role' ? `<div class="pill-options">${['门店运营','店长'].map(r => `<button class="pill-opt ${state.inviteRole === r ? 'selected' : ''}" data-set-role="${r}">${r}</button>`).join('')}</div>` : ''}
+            <div class="kv-row"><span class="k">链接有效期</span><span class="v"><button class="inline-pill-select" data-pick-inv="days" aria-expanded="${state.invitePicker === 'days'}">${state.inviteDays} 天${ico('chev-d')}</button></span></div>
+            ${state.invitePicker === 'days' ? `<div class="pill-options">${[1,3,7,14,30].map(d => `<button class="pill-opt ${state.inviteDays === d ? 'selected' : ''}" data-set-days="${d}">${d} 天</button>`).join('')}</div>` : ''}
+          </div>
+          <div class="lc-footer">
+            <span class="lc-note grow">持有链接的同事提交申请后，需负责人二次审核通过</span>
+            <button class="btn btn-ghost" data-act="cancelInvite">取消</button>
+            <button class="btn btn-primary" data-act="confirmInvite">生成邀请链接</button>
+          </div>
+        </section>
+      `}
+      <div class="reply-foot"><button data-act="copyReply">${ico('copy')}<span>复制</span></button><span class="push mono">本轮消耗 12 积分</span></div>
+    </article>
+  `;
+}
+
+function renderRunningScenario() {
+  const isLive = state.runningStatus === 'active';
+  const isPaused = state.runningStatus === 'paused';
+  return `
+    <div class="turn-user"><div class="user-bubble">帮我写三段春节前回访老顾客的微信话术，语气自然真诚，不要硬推销。</div></div>
+    <article class="turn-ai">
+      ${aiHeaderHtml('running', isLive ? '正在生成话术 · 已读取历史偏好' : isPaused ? '已暂停生成' : '已停止生成', `
+        <div class="think-action done">${ico('book')}<span>加载个人表达偏好：自然简短、不使用促销表情</span><em>已加载</em></div>
+        <div class="think-action ${isLive ? 'live' : 'done'}">${ico('sparkles')}<span>按熟客、半年未到店、烫染会员三个分组起草话术</span><em>${isLive ? '生成中' : '已停顿'}</em></div>
+      `, isLive)}
+      <div class="prose">
+        <p>好的，我结合你平时的表达习惯，按三类老客分别起草了简短自然的问候话术：</p>
+        <h3>1. 近期做过造型的熟客</h3>
+        <p>「好久不见！上次的卷度这段时间还好打理吗？春节前店里加开了晚间预约，如果想修一下发尾或补个护理，我可以先帮你留个空档。」</p>
+        <h3>2. 半年未到店的老顾客</h3>
+        <p>「快过年啦，提前祝你新年顺意～最近换季头发容易干，店里新到了护发养护，这周有空的话随时过来坐坐，我帮你提前约好熟悉的发型师。」${isLive ? '<span class="stream-cursor"></span>' : ''}</p>
+      </div>
+    </article>
+  `;
+}
+
+function renderKbScenario() {
+  const quotes = {
+    q1: { kind: 'kb', kindLabel: '企业知识库', title: '《飞扬美发预约须知》· 第 2 节', text: '周末及法定节假日烫染项目建议至少提前 1 天预约，预约时请备注近期 6 个月内的漂染或拉直记录，便于发型师预留操作时长。', foot: '更新于 2026-12-10 · 仅本店可见' },
+    q2: { kind: 'kb', kindLabel: '企业知识库', title: '《沙龙护理手册》· 第 4 节', text: '首次到店顾客需预留约 15 分钟进行发质与头皮状态评估，确认发尾受损度后再决定药水与卷度方案。', foot: '更新于 2026-11-28 · 仅本店可见' },
+    w1: { kind: 'web', kindLabel: '联网搜索', title: '国务院办公厅 · 2027 年元旦放假安排通知', text: '2027 年 1 月 1 日（周五）至 1 月 3 日（周日）放假调休，共 3 天，假期前后商圈客流通常较平日上升 30% 以上。', foot: 'gov.cn · 公开权威来源' }
+  };
+  const renderCiteCard = key => {
+    const q = quotes[key];
+    if (!q) return '';
+    return `
+      <div class="cite-card">
+        <div class="cite-card-head">
+          <span class="cite-kind ${q.kind}">${q.kindLabel}</span>
+          <span class="cite-card-title clip grow">${q.title}</span>
+          <button class="icon-btn" style="width:24px;height:24px" data-cite="${key}" aria-label="收起引用">${ico('x')}</button>
+        </div>
+        <p class="cite-card-text">${q.text}</p>
+        <div class="cite-card-foot">
+          <span>${q.foot}</span>
+          <button class="btn btn-ghost btn-sm" style="color:var(--brand)" data-act="openCiteModal" data-cite-key="${key}">${q.kind === 'kb' ? '查看完整切片' : '查看来源详情'}</button>
+        </div>
+      </div>
+    `;
+  };
+  return `
+    <div class="turn-user"><div class="user-bubble">元旦假期和周末能直接到店烫发吗？首次来的顾客要注意什么？</div></div>
+    <article class="turn-ai">
+      ${aiHeaderHtml('kb', '已处理 4s · 检索知识库与公开通知', `
+        <p class="think-note">已核对 2027 年元旦公开放假安排，并检索飞扬美发（总店）预约须知与护理手册，在正文对应结论旁附上可点击核对的轻引用。</p>
+        <div class="think-action done">${ico('globe')}<span>联网查询 · 2027 年元旦放假安排</span><em>1 篇权威来源</em></div>
+        <div class="think-action done">${ico('book')}<span>检索知识库 · 飞扬美发预约须知、沙龙护理手册</span><em>命中 2 处切片</em></div>
+        <div class="think-done-mark"><i></i><span>思考完成，开始组织答复</span></div>
+      `)}
+      <div class="prose">
+        <p>元旦假期（1 月 1 日–3 日）<button class="cite-pill web" data-cite="w1" aria-expanded="${state.activeCite === 'w1'}">放假通知</button> 与平时周末均不建议直接空降，最好<strong>提前一天预约</strong><button class="cite-pill" data-cite="q1" aria-expanded="${state.activeCite === 'q1'}">预约须知</button>，方便门店按发长和项目预留足够的工位时间。</p>
+        ${(state.activeCite === 'w1' || state.activeCite === 'q1') ? renderCiteCard(state.activeCite) : ''}
+        <p>如果是<strong>首次到店</strong>的顾客，建议额外预留 <strong>15 分钟</strong>做发质与头皮评估<button class="cite-pill" data-cite="q2" aria-expanded="${state.activeCite === 'q2'}">护理手册</button>，这样发型师能更稳妥地选定卷度与药水。</p>
+        ${state.activeCite === 'q2' ? renderCiteCard('q2') : ''}
+      </div>
+      <div class="suggest-row">
+        <button class="suggest-chip" data-quick="帮我把上面这段整理成发给顾客的微信简短回复">整理成发给顾客的简短回复</button>
+        <button class="suggest-chip" data-quick="查看本周末还有哪些空档可预约">查看本周末可预约空档</button>
+      </div>
+      <div class="reply-foot">
+        <button data-act="copyReply">${ico('copy')}<span>复制</span></button>
+        <button class="sources-chip" data-act="openAllSources">${ico('book')}<span>3 处来源</span></button>
+        <span class="push mono">本轮消耗 6 积分</span>
+      </div>
+    </article>
+  `;
+}
+
+// Unified Liquid A2UI Showcase (Compliance Diff + Multi-Agent Step Rail + Credit Guard + Briefing)
+function renderA2uiSuiteScenario() {
+  return `
+    <div class="turn-user"><div class="user-bubble">展示一下其他业务 A2UI 卡片在液态设计语言下的统一表现。</div></div>
+    <article class="turn-ai">
+      ${aiHeaderHtml('a2ui_suite', '已按统一液态材质渲染核心业务卡', `
+        <div class="think-action done">${ico('layers')}<span>所有业务卡统一 LiquidSurfaceFrame 液态容器、单操作栏与原地收敛规范</span><em>全量 44 种</em></div>
+      `)}
+      <div class="prose"><p>所有 A2UI 业务卡片（无论合规改写、跨数字员工协同还是额度拦截）均遵循同一套<strong>液态容器材质</strong>，无重色块顶栏、无套娃边框：</p></div>
+
+      <!-- 1. Compliance Rewrite Card -->
+      ${state.complianceFixed ? `
+        <div class="receipt-bar">
+          ${ico('check', 'ok-ico')}
+          <strong class="grow">合规改写已采纳，二次违禁词检查全部通过</strong>
+          <button class="btn btn-secondary btn-sm" data-act="resetCompliance">恢复对比</button>
+        </div>
+      ` : `
+        <section class="liquid-card" aria-label="合规改写单卡">
+          <div class="lc-kicker">
+            <span class="lc-title">内容合规改写 · 标题与正文</span>
+            <span class="lc-badge warn">1 处触发广告法拦截</span>
+          </div>
+          <div class="diff-block">
+            <div class="diff-col old">
+              <label>原文（含绝对化用语）</label>
+              采用植物蛋白药水，<span class="mark-bad">保证烫后完全不伤发</span>，打造自然空气感。
+            </div>
+            <div class="diff-col new">
+              <label>AI 合规改写建议</label>
+              采用温和护理配方，<span class="mark-good">先评估发质再选定烫染方案</span>，打造自然空气感。
+            </div>
+          </div>
+          <div class="lc-footer">
+            <span class="lc-note grow">其他 2 个字段（标签、首评）已通过检查并折叠</span>
+            <button class="btn btn-ghost" data-act="toast" data-msg="已保留原草稿，暂不发布">保留草稿</button>
+            <button class="btn btn-primary" data-act="applyCompliance">采用改写并重检</button>
+          </div>
+        </section>
+      `}
+
+      <!-- 2. Multi-Agent Delegation Vertical Rail -->
+      <section class="liquid-card" aria-label="跨数字员工协作轨">
+        <div class="lc-kicker">
+          <span class="lc-title">春季获客协作链路</span>
+          <span class="lc-badge info">3 位专员协作中</span>
+        </div>
+        <div class="v-rail">
+          <div class="v-node">
+            <span class="v-dot done">✓</span>
+            <div><strong>AI 总管家 · 任务拆解与门店上下文注入</strong><small>已完成 · 绑定飞扬美发（总店）</small></div>
+          </div>
+          <div class="v-node">
+            <span class="v-dot active">2</span>
+            <div><strong>搜索获客专员 · 正在起草知乎与小红书双端稿件</strong><small>进行中 · 已调用「知乎内容发布 MCP」核对历史表现</small></div>
+          </div>
+          <div class="v-node">
+            <span class="v-dot wait">3</span>
+            <div><strong>合规闸门 · 待稿件就绪后自动校验</strong><small>队列中 · 通过后提交你确认</small></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Credit Insufficient Guard (Pre-check) -->
+      <section class="liquid-card" aria-label="积分余额前置拦截">
+        <div class="lc-kicker">
+          <span class="lc-title">本次视频生成尚未开始 · 积分余额不足</span>
+          <span class="lc-badge danger">前置拦截 · 未扣费</span>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><span class="k">本次任务预计消耗</span><span class="v mono">30 积分</span></div>
+          <div class="kv-row"><span class="k">当前可用余额</span><span class="v mono" style="color:var(--red)">18 积分（还差 12 积分）</span></div>
+        </div>
+        <div class="lc-footer">
+          <span class="lc-note grow">补足积分后，回到本条对话即可一键继续</span>
+          <button class="btn btn-primary" data-act="toast" data-msg="跳转积分充值中心">补充积分</button>
+        </div>
+      </section>
+
+      <!-- 4. Shared Session Masked Invite Receipt (COPY-06) & KB Zero-Hit Notice (COPY-11) -->
+      <div class="receipt-bar" style="background:var(--surface-subtle);border-color:var(--edge)">
+        ${ico('lock')}
+        <div class="grow"><strong>门店运营邀请链接已生成</strong><span style="color:var(--muted);margin-left:8px;font-size:12.5px">邀请链接仅对有权限的操作人可见（共享视图脱敏 · COPY-06）</span></div>
+      </div>
+      <div class="reply-foot">
+        <span class="sources-chip" style="cursor:default">${ico('book')}<span>未找到可引用的企业资料（零命中态 · COPY-11）</span></span>
+      </div>
+    </article>
+  `;
+}
+
+function renderEmptyStage() {
+  return `
+    <div class="empty-stage">
+      <div class="empty-avatar"><img src="${AVATAR_URL}" alt="AI 总管家"></div>
+      <h2>灵枢总管家，今天想先推进哪件事？</h2>
+      <div class="empty-prompts">
+        <button class="empty-prompt-btn" data-jump="report"><span>复盘飞扬美发本月经营情况，并试算下月利润</span>${ico('up-right')}</button>
+        <button class="empty-prompt-btn" data-jump="promo"><span>继续推进 AI 搜索获客推广，审阅知乎稿件</span>${ico('up-right')}</button>
+        <button class="empty-prompt-btn" data-jump="invite"><span>生成门店运营专属邀请链接（7 天有效）</span>${ico('up-right')}</button>
+        <button class="empty-prompt-btn" data-jump="a2ui_suite"><span>预览全量液态 A2UI 业务卡片规范</span>${ico('up-right')}</button>
+      </div>
+    </div>
+  `;
+}
+
+function syncExecTray() {
+  const isRunning = state.active === 'running' && state.runningStatus !== 'stop';
+  const hasPending = (state.active === 'promo' && !state.promoSubmitted) || (state.active === 'invite' && state.inviteStatus === 'wait');
+  const showPendingBar = hasPending && state.pendingOffscreen;
+  const show = state.offline || showPendingBar || isRunning;
+  $('execTray').hidden = !show;
+  $('sendModeActions').hidden = !isRunning || state.offline;
+  renderQueueStrip();
+  $('recordBar').hidden = !state.recording;
+  $('composerShell').classList.toggle('has-tray', show || state.queuedItems.length > 0 || state.recording);
+  if (!show) {
+    $('draft').placeholder = '给 AI 总管家发消息，或输入 / 调用技能…';
+    return;
+  }
+  if (state.offline) {
+    $('execTray').className = 'exec-tray offline';
+    $('execStatusText').textContent = '连接已断开 · 正在同步最新进展';
+    $('execSubText').textContent = '草稿已保留，不会重复触发写操作';
+    $('btnPause').innerHTML = ico('refresh') + '<span>查看进度</span>';
+    $('btnStop').hidden = true;
+    return;
+  }
+  $('btnStop').hidden = false;
+  if (showPendingBar) {
+    $('execTray').className = 'exec-tray pending';
+    $('execStatusText').textContent = '等待你确认操作后继续';
+    $('execSubText').textContent = state.active === 'promo' ? '知乎推广稿待审阅确认' : '门店运营邀请链接待确认';
+    $('btnPause').innerHTML = ico('up-right') + '<span>查看待确认</span>';
+    $('btnStop').innerHTML = '<span>取消本轮</span>';
+    $('draft').placeholder = '也可先输入下一条消息，或点击上方回到待确认卡片…';
+    return;
+  }
+  const paused = state.runningStatus === 'paused';
+  $('execTray').className = paused ? 'exec-tray paused' : 'exec-tray';
+  $('execStatusText').textContent = paused ? '已暂停生成' : '正在生成回访话术';
+  $('execSubText').textContent = paused ? '点击继续恢复，或直接补充要求' : '按三类老客分组起草中';
+  $('btnPause').innerHTML = ico(paused ? 'play' : 'pause') + `<span>${paused ? '继续' : '暂停'}</span>`;
+  $('btnStop').innerHTML = '<i class="stop-sq" aria-hidden="true"></i><span>停止</span>';
+  $('modeQueue').setAttribute('aria-pressed', String(state.sendMode === 'queue'));
+  $('modeSteer').setAttribute('aria-pressed', String(state.sendMode === 'steer'));
+  $('draft').placeholder = state.sendMode === 'steer'
+    ? (paused ? '输入补充要求，继续后按新要求执行…' : '插入补充要求给当前任务…')
+    : '输入下一条待排队执行的消息…';
+}
+
+function renderQueueStrip() {
+  const strip = $('queueStrip');
+  if (!state.queuedItems.length) { strip.hidden = true; strip.innerHTML = ''; return; }
+  strip.hidden = false;
+  strip.innerHTML = state.queuedItems.map((q, i) => `
+    <div class="queue-item">
+      <span class="queue-tag">排队 #${i + 1}</span>
+      <span class="clip grow">${esc(q)}</span>
+      <button class="btn btn-ghost btn-sm" data-edit-queue="${i}">编辑</button>
+      <button class="btn btn-ghost btn-sm" data-rm-queue="${i}">撤回</button>
+    </div>
+  `).join('');
+}
+
+function renderSlashPop() {
+  const pop = $('slashPop');
+  if (!state.slashOpen) { pop.hidden = true; return; }
+  const q = state.slashQuery.trim();
+  const list = SKILLS_LIST.filter(s => !q || s.name.includes(q) || s.desc.includes(q));
+  if (state.slashIdx >= list.length) state.slashIdx = 0;
+  pop.innerHTML = list.length ? list.map((s, i) => `
+    <button class="panel-row ${i === state.slashIdx ? 'kbd-active' : ''}" role="option" aria-selected="${i === state.slashIdx}" data-pick-slash="${esc(s.name)}">
+      <span class="badge-circle" style="background:${s.bg};color:${s.fg}">${s.abbr}</span>
+      <div class="panel-row-body">
+        <span class="panel-row-title clip">${esc(s.name)}</span>
+        <span class="panel-row-desc clip">${esc(s.desc)}</span>
+      </div>
+    </button>
+  `).join('') : `<div style="padding:12px;text-align:center;font-size:12.5px;color:var(--subtle)">未找到匹配技能</div>`;
+  pop.hidden = false;
+}
+
+function pickSlashSkill(name) {
+  addChip(`技能 · ${name}`);
+  $('draft').value = $('draft').value.replace(/(?:^|\s)\/[^\s]*$/, '').trimStart();
+  state.slashOpen = false;
+  state.slashQuery = '';
+  renderSlashPop();
+  $('draft').focus();
+}
+
+function renderExtraTurns() {
+  const list = state.extraTurns[state.active] || [];
+  return list.map(t => `
+    <div class="turn-user"><div class="user-bubble">${esc(t.user)}</div></div>
+    <article class="turn-ai">
+      <div class="ai-head">
+        <span class="ai-avatar ${t.streaming ? 'streaming' : ''}"><img src="${AVATAR_URL}" alt="AI 总管家"></span>
+        <span class="ai-name">AI 总管家</span>
+        <span class="ai-sep">·</span>
+        <span style="font-size:12.5px;color:var(--muted)">${t.streaming ? '正在生成回应…' : '思考了 2s'}</span>
+      </div>
+      <div class="prose">${t.html}${t.streaming ? '<span class="stream-cursor"></span>' : ''}</div>
+    </article>
+  `).join('');
+}
+
+function renderMain() {
+  const s = SESSIONS.find(x => x.id === state.active);
+  $('topTitle').textContent = s ? s.title : '新对话';
+  let html = '';
+  if (state.active === 'new') html = renderEmptyStage();
+  else if (state.active === 'report') html = renderReportScenario();
+  else if (state.active === 'promo') html = renderPromoScenario();
+  else if (state.active === 'invite') html = renderInviteScenario();
+  else if (state.active === 'running') html = renderRunningScenario();
+  else if (state.active === 'kb') html = renderKbScenario();
+  else if (state.active === 'a2ui_suite') html = renderA2uiSuiteScenario();
+  $('threadCol').innerHTML = html + renderExtraTurns();
+  renderSessions();
+  syncExecTray();
+  bindDynamicInputs();
+}
+
+function bindDynamicInputs() {
+  const rRev = $('rangeRev'), rMar = $('rangeMargin');
+  if (rRev && rMar) {
+    const updateSim = () => {
+      state.simRev = Number(rRev.value);
+      state.simMargin = Number(rMar.value);
+      rRev.style.setProperty('--pct', ((state.simRev - 80) / 120) * 100 + '%');
+      rMar.style.setProperty('--pct', ((state.simMargin - 10) / 30) * 100 + '%');
+      $('simRevVal').textContent = state.simRev + ' 万元';
+      $('simMarginVal').textContent = state.simMargin + '%';
+      $('simOut').textContent = ((state.simRev * state.simMargin) / 100).toFixed(1) + ' 万元';
+    };
+    rRev.addEventListener('input', updateSim);
+    rMar.addEventListener('input', updateSim);
+  }
+}
+
+function renderChips() {
+  $('composerChips').innerHTML = state.chips.map((c, i) =>
+    `<button class="c-chip" data-rm-chip="${i}">${esc(c)}${ico('x')}</button>`
+  ).join('');
+}
+function syncSendBtn() { $('btnSend').disabled = !($('draft').value.trim().length > 0 || state.chips.length > 0); }
+
+function sendMessage(textOverride) {
+  const text = (textOverride ?? $('draft').value).trim();
+  if (!text) return;
+  $('draft').value = '';
+  $('draft').style.height = 'auto';
+  state.chips = [];
+  renderChips();
+  syncSendBtn();
+
+  if (state.active === 'running' && state.runningStatus !== 'stop') {
+    if (state.sendMode === 'steer') {
+      showToast('已插入补充要求到当前任务');
+    } else {
+      state.queuedItems.push(text);
+      syncExecTray();
+      showToast('已加入排队发送列表');
+    }
+    return;
+  }
+
+  if (state.active === 'new') state.active = 'report';
+  if (!state.extraTurns[state.active]) state.extraTurns[state.active] = [];
+  const turn = { user: text, html: '', streaming: true };
+  state.extraTurns[state.active].push(turn);
+  renderMain();
+  scrollToBottom();
+
+  const replyFull = text.includes('推广计划')
+    ? `<p>已按 <strong>月收入 ${state.simRev} 万 · 净利润率 ${state.simMargin}%</strong> 的目标拆解下月重点动作：</p><section class="liquid-card"><div class="lc-kicker"><span class="lc-title">下月增长执行建议</span><span class="lc-badge info">草案</span></div><div class="kv-list"><div class="kv-row"><span class="k">主推高毛利项目</span><span class="v">轻盈烫染 + 护理组合（客单 ¥680）</span></div><div class="kv-row"><span class="k">目标新增到店</span><span class="v mono">420 人（+8.8%）</span></div><div class="kv-row"><span class="k">老客唤醒节奏</span><span class="v">每周二、四定向回访 35 位</span></div></div></section>`
+    : `<p>收到，我已结合<strong>飞扬美发（总店）</strong>当前上下文为你整理好下一步建议。你可以继续补充具体限制条件，或直接让我起草可执行方案。</p>`;
+
+  setTimeout(() => { turn.html = replyFull; turn.streaming = false; renderMain(); scrollToBottom(); }, 600);
+}
+
+function scrollToBottom() {
+  const el = $('threadScroll');
+  el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+}
+
+// Hover / Click for Cascading "+" Menu
+$('plusMenu').addEventListener('mouseover', e => {
+  const item = e.target.closest('[data-sub]');
+  if (item && item.dataset.sub !== state.activeSub) {
+    state.activeSub = item.dataset.sub;
+    state.subQuery = '';
+    renderCascadeSub();
+  }
+});
+
+// Live search inside subpanels
+document.addEventListener('input', e => {
+  const subKey = e.target.dataset?.subSearch;
+  if (!subKey) return;
+  state.subQuery = e.target.value;
+  if (state.standaloneConnOpen) {
+    renderStandaloneConn();
+    const inp = $('standaloneConnPanel').querySelector('input');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  } else {
+    renderCascadeSub();
+    const inp = $('cascadeSubPanel').querySelector('input');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  }
+});
+
+$('nativeFileInput').addEventListener('change', e => {
+  const files = Array.from(e.target.files || []);
+  files.forEach(f => addChip(`附件 · ${f.name}`));
+  e.target.value = '';
+  closePopovers();
+});
+
+// Global Click Delegation
+document.addEventListener('click', e => {
+  if (!e.target.closest('#cascadeWrap') && !e.target.closest('#btnPlus') &&
+      !e.target.closest('#standaloneConnPanel') && !e.target.closest('#btnConn') &&
+      !e.target.closest('#webPop') && !e.target.closest('#btnWeb')) {
+    closePopovers();
+  }
+
+  const setWeb = e.target.closest('[data-set-web]')?.dataset.setWeb;
+  if (setWeb) {
+    state.webMode = setWeb;
+    renderWebButton();
+    closePopovers();
+    const cur = WEB_MODES.find(x => x.key === setWeb);
+    showToast(`联网搜索已切换为：${cur ? cur.title : setWeb}`);
+    return;
+  }
+
+  const tabBtn = e.target.closest('.side-tab');
+  if (tabBtn) {
+    state.sessionTab = tabBtn.dataset.tab;
+    renderSessions();
+    return;
+  }
+
+  const uploadBtn = e.target.closest('[data-upload-accept]');
+  if (uploadBtn) {
+    const inp = $('nativeFileInput');
+    inp.accept = uploadBtn.dataset.uploadAccept;
+    inp.click();
+    return;
+  }
+
+  const subBtn = e.target.closest('#plusMenu [data-sub]');
+  if (subBtn) {
+    state.activeSub = subBtn.dataset.sub;
+    state.subQuery = '';
+    renderCascadeSub();
+    return;
+  }
+
+  const switchSub = e.target.closest('[data-switch-sub]')?.dataset.switchSub;
+  if (switchSub) {
+    state.activeSub = switchSub;
+    state.subQuery = '';
+    renderCascadeSub();
+    return;
+  }
+
+  const pickSlash = e.target.closest('[data-pick-slash]')?.dataset.pickSlash;
+  if (pickSlash) { pickSlashSkill(pickSlash); return; }
+
+  const editQ = e.target.closest('[data-edit-queue]')?.dataset.editQueue;
+  if (editQ !== undefined) {
+    if ($('draft').value.trim()) { showToast('当前草稿非空，已保留草稿未覆盖'); return; }
+    const [removed] = state.queuedItems.splice(Number(editQ), 1);
+    $('draft').value = removed || '';
+    syncExecTray(); syncSendBtn(); $('draft').focus();
+    return;
+  }
+  const rmQ = e.target.closest('[data-rm-queue]')?.dataset.rmQueue;
+  if (rmQ !== undefined) {
+    state.queuedItems.splice(Number(rmQ), 1);
+    syncExecTray(); showToast('已撤回排队消息');
+    return;
+  }
+
+  const pickChip = e.target.closest('[data-pick-chip]')?.dataset.pickChip;
+  if (pickChip) {
+    addChip(pickChip);
+    closePopovers();
+    $('draft').focus();
+    return;
+  }
+
+  const toggleConn = e.target.closest('[data-toggle-conn]')?.dataset.toggleConn;
+  if (toggleConn) {
+    const c = MCP_CONNECTORS.find(x => x.id === toggleConn);
+    if (c) {
+      c.enabled = !c.enabled;
+      renderConnButton();
+      if (state.standaloneConnOpen) renderStandaloneConn();
+      else if (state.activeSub === 'connectors') renderCascadeSub();
+      showToast(c.enabled ? `已启用 ${c.name}` : `已关闭 ${c.name}`);
+    }
+    return;
+  }
+
+  const connectConn = e.target.closest('[data-connect-conn]')?.dataset.connectConn;
+  if (connectConn) {
+    const c = MCP_CONNECTORS.find(x => x.id === connectConn);
+    if (c) {
+      c.connected = true; c.enabled = true;
+      renderConnButton();
+      if (state.standaloneConnOpen) renderStandaloneConn();
+      else if (state.activeSub === 'connectors') renderCascadeSub();
+      showToast(`${c.name} 连接成功`);
+    }
+    return;
+  }
+
+  const sid = e.target.closest('[data-sid]')?.dataset.sid;
+  if (sid) {
+    state.active = sid;
+    if (window.innerWidth <= 960) { state.sidebarOpen = false; syncSidebar(); }
+    renderMain(); $('threadScroll').scrollTop = 0; return;
+  }
+  const jump = e.target.closest('[data-jump]')?.dataset.jump;
+  if (jump) { state.active = jump; renderMain(); return; }
+  const trace = e.target.closest('[data-trace]')?.dataset.trace;
+  if (trace) { state.traceOpen[trace] = !state.traceOpen[trace]; renderMain(); return; }
+  const metric = e.target.closest('[data-metric]')?.dataset.metric;
+  if (metric) { state.metricKey = metric; renderMain(); return; }
+  const pt = e.target.closest('[data-pt]')?.dataset.pt;
+  if (pt !== undefined) { state.hoverIdx = Number(pt); renderMain(); return; }
+  const cite = e.target.closest('[data-cite]')?.dataset.cite;
+  if (cite) { state.activeCite = state.activeCite === cite ? '' : cite; renderMain(); return; }
+  const quick = e.target.closest('[data-quick]')?.dataset.quick;
+  if (quick) { sendMessage(quick); return; }
+  const pickInv = e.target.closest('[data-pick-inv]')?.dataset.pickInv;
+  if (pickInv) { state.invitePicker = state.invitePicker === pickInv ? '' : pickInv; renderMain(); return; }
+  const setRole = e.target.closest('[data-set-role]')?.dataset.setRole;
+  if (setRole) { state.inviteRole = setRole; state.invitePicker = ''; renderMain(); return; }
+  const setDays = e.target.closest('[data-set-days]')?.dataset.setDays;
+  if (setDays) { state.inviteDays = Number(setDays); state.invitePicker = ''; renderMain(); return; }
+
+  const retry = e.target.closest('[data-retry]')?.dataset.retry;
+  if (retry) {
+    const item = state.promoSteps.find(x => x.name === retry);
+    if (item) { item.st = 'run'; renderMain(); setTimeout(() => { item.st = 'ok'; renderMain(); showToast(`${retry} 已重试完成`); }, 700); }
+    return;
+  }
+  const skip = e.target.closest('[data-skip]')?.dataset.skip;
+  if (skip) { const item = state.promoSteps.find(x => x.name === skip); if (item) { item.st = 'skip'; renderMain(); } return; }
+
+  const rmChip = e.target.closest('[data-rm-chip]')?.dataset.rmChip;
+  if (rmChip !== undefined) { state.chips.splice(Number(rmChip), 1); renderChips(); syncSendBtn(); return; }
+
+  const nav = e.target.closest('[data-nav]')?.dataset.nav;
+  if (nav) {
+    if (nav === 'home' || nav === 'report') { state.active = 'report'; renderMain(); }
+    else if (nav === 'kb') { state.active = 'kb'; renderMain(); }
+    else if (nav === 'prefs') { openPrefs(); }
+    else if (nav === 'approvals' || nav === 'notify') {
+      openModal('待处理审批', `
+        <div class="modal-row"><span>AI 搜索获客推广 · 知乎稿件</span><button class="btn btn-soft btn-sm" onclick="closeModal();state.active='promo';renderMain()">去审阅</button></div>
+        <div class="modal-row"><span>团队邀请 · 门店运营</span><button class="btn btn-soft btn-sm" onclick="closeModal();state.active='invite';renderMain()">去确认</button></div>
+      `);
+    } else showToast('当前原型聚焦 AI 总管家工作台');
+    return;
+  }
+
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (!act) return;
+  if (act === 'closeWebPop') { closePopovers(); }
+  else if (act === 'toggleBlockAllConn') {
+    state.connBlockedAll = !state.connBlockedAll;
+    renderConnButton();
+    if (state.standaloneConnOpen) renderStandaloneConn();
+    else if (state.activeSub === 'connectors') renderCascadeSub();
+    showToast(state.connBlockedAll ? '本轮已屏蔽全部 MCP 连接器' : '已恢复连接器自动按需发现');
+  }
+  else if (act === 'openAllSources') {
+    openModal('本轮参考来源（3 处）', `
+      <div class="modal-row"><div><strong style="display:block">《飞扬美发预约须知》· 第 2 节</strong><small style="color:var(--muted)">企业知识库 · 周末及节假日提前预约规则</small></div><span class="lc-badge info">知识库</span></div>
+      <div class="modal-row"><div><strong style="display:block">《沙龙护理手册》· 第 4 节</strong><small style="color:var(--muted)">企业知识库 · 首次到店 15 分钟发质评估</small></div><span class="lc-badge info">知识库</span></div>
+      <div class="modal-row"><div><strong style="display:block">2027 年元旦放假安排通知</strong><small style="color:var(--muted)">gov.cn · 公开权威来源</small></div><span class="lc-badge ok">联网</span></div>
+    `);
+  }
+  else if (act === 'openCiteModal') {
+    openModal('来源原文详情', `<p style="color:var(--ink)">此处展示完整知识库文档切片或联网来源摘要（支持在居中弹窗内核对上下文，不打断对话流）。</p>`);
+  }
+  else if (act === 'manageConn') {
+    closePopovers();
+    openModal('管理 MCP 连接器', MCP_CONNECTORS.map(c => `
+      <div class="modal-row">
+        <span>${esc(c.name)}</span>
+        <span class="lc-badge ${c.expired ? 'warn' : c.connected ? 'ok' : 'info'}">${c.expired ? '授权已过期' : c.connected ? '已连接' : '未连接'}</span>
+      </div>
+    `).join(''));
+  }
+  else if (act === 'toggleTable') { state.showTable = !state.showTable; renderMain(); }
+  else if (act === 'applyForecast') { sendMessage(`按月收入 ${state.simRev} 万元、净利润率 ${state.simMargin}% 的目标，帮我生成下月推广计划。`); }
+  else if (act === 'togglePromoErr') { state.promoExpanded = !state.promoExpanded; renderMain(); }
+  else if (act === 'togglePromoEdit') { state.promoEditing = !state.promoEditing; renderMain(); }
+  else if (act === 'submitPromo') {
+    if (state.promoEditing && $('promoEditBox')) state.promoText = $('promoEditBox').value;
+    state.promoEditing = false; state.promoSubmitted = true; renderMain();
+    showToast('已提交发布审批，审核通过后才会公开发布');
+  }
+  else if (act === 'viewPromoModal') { openModal('送审稿件 · 知乎', `<p style="white-space:pre-line;color:var(--ink)">${esc(state.promoText)}</p>`); }
+  else if (act === 'confirmInvite') { state.inviteStatus = 'ok'; state.invitePicker = ''; renderMain(); showToast('邀请链接已生成'); }
+  else if (act === 'cancelInvite') { state.inviteStatus = 'cancel'; renderMain(); }
+  else if (act === 'resetInvite') { state.inviteStatus = 'wait'; renderMain(); }
+  else if (act === 'copyInvite') { showToast('已复制演示邀请链接'); }
+  else if (act === 'copyReply') { showToast('已复制回答内容'); }
+  else if (act === 'applyCompliance') { state.complianceFixed = true; renderMain(); showToast('已采纳合规改写并通过二次校验'); }
+  else if (act === 'resetCompliance') { state.complianceFixed = false; renderMain(); }
+  else if (act === 'toast') { showToast(e.target.closest('[data-act]').dataset.msg || '已更新'); }
+});
+
+function openPrefs() {
+  openModal('管家偏好设置', `
+    <div class="modal-row"><div><strong style="display:block">深度思考</strong><small style="color:var(--muted)">跨会话记住偏好</small></div><button class="btn ${state.think ? 'btn-soft' : 'btn-secondary'} btn-sm" onclick="state.think=!state.think;$('btnThink').setAttribute('aria-pressed',String(state.think));openPrefs()">${state.think ? '已开启' : '已关闭'}</button></div>
+    <div class="modal-row"><div><strong style="display:block">联网搜索</strong><small style="color:var(--muted)">自动判断 / 开启联网 / 关闭联网</small></div><button class="btn ${state.webMode === 'ON' ? 'btn-soft' : 'btn-secondary'} btn-sm" onclick="state.webMode=state.webMode==='AUTO'?'ON':state.webMode==='ON'?'OFF':'AUTO';renderWebButton();openPrefs()">${state.webMode === 'AUTO' ? '自动判断' : state.webMode === 'ON' ? '开启联网' : '关闭联网'}</button></div>
+    <div class="modal-row"><div><strong style="display:block">当前执行门店</strong><small style="color:var(--muted)">多店会话按门店隔离执行</small></div><span>飞扬美发（总店）</span></div>
+    <div class="modal-row"><div><strong style="display:block">断线只读追平演练</strong><small style="color:var(--muted)">验证断线时保留草稿与只读「查看进度」</small></div><button class="btn ${state.offline ? 'btn-soft' : 'btn-secondary'} btn-sm" onclick="state.offline=!state.offline;syncExecTray();openPrefs()">${state.offline ? '恢复在线' : '模拟断线'}</button></div>
+  `);
+}
+
+// Static control listeners
+$('btnCloseSide').onclick = () => { state.sidebarOpen = false; syncSidebar(); };
+$('btnOpenSide').onclick = () => { state.sidebarOpen = true; syncSidebar(); };
+$('btnNewChat').onclick = $('btnTopNew').onclick = () => { state.active = 'new'; renderMain(); $('draft').focus(); };
+$('btnBroadcast').onclick = () => openModal('管家播报', `
+  <div class="modal-row"><div><strong style="display:block">今日经营简报已生成</strong><small style="color:var(--muted)">今日预约 18 位，下午 14:00 与 16:30 有空档</small></div><button class="btn btn-soft btn-sm" onclick="closeModal();state.active='report';renderMain()">查看</button></div>
+  <div class="modal-row"><div><strong style="display:block">知乎推广稿待审阅</strong><small style="color:var(--muted)">已通过合规词校验，等你确认提交审批</small></div><button class="btn btn-soft btn-sm" onclick="closeModal();state.active='promo';renderMain()">去审阅</button></div>
+`);
+$('btnPrefs').onclick = openPrefs;
+$('btnStore').onclick = () => openModal('当前门店上下文', `<div class="modal-row"><span>门店名称</span><strong>飞扬美发（总店）</strong></div><div class="modal-row"><span>门店地址</span><span>成都市双流区华阳街道佳兆业君汇上品</span></div><div class="modal-row"><span>营业时间</span><span class="mono">09:00 – 21:00</span></div>`);
+$('btnCloseModal').onclick = closeModal;
+$('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
+
+$('searchInput').addEventListener('input', e => { state.search = e.target.value; renderSessions(); });
+
+$('btnPlus').onclick = e => {
+  e.stopPropagation();
+  const willOpen = $('cascadeWrap').hidden;
+  closePopovers();
+  if (willOpen) {
+    $('cascadeWrap').hidden = false;
+    $('btnPlus').setAttribute('aria-expanded', 'true');
+    state.activeSub = 'attach';
+    renderCascadeSub();
+  }
+};
+
+$('btnConn').onclick = e => {
+  e.stopPropagation();
+  const willOpen = !state.standaloneConnOpen;
+  closePopovers();
+  if (willOpen) {
+    state.standaloneConnOpen = true;
+    $('btnConn').setAttribute('aria-expanded', 'true');
+    renderStandaloneConn();
+    $('standaloneConnPanel').querySelector('input')?.focus();
+  }
+};
+
+$('btnThink').onclick = () => { state.think = !state.think; $('btnThink').setAttribute('aria-pressed', String(state.think)); };
+$('btnWeb').onclick = e => {
+  e.stopPropagation();
+  const willOpen = !state.webPopOpen;
+  closePopovers();
+  if (willOpen) {
+    state.webPopOpen = true;
+    $('btnWeb').setAttribute('aria-expanded', 'true');
+    renderWebPop();
+  }
+};
+let recInterval;
+$('btnVoice').onclick = () => {
+  if (state.recording) return;
+  state.recording = true; state.recordSec = 0;
+  $('recordTimer').textContent = '00:00';
+  syncExecTray();
+  clearInterval(recInterval);
+  recInterval = setInterval(() => {
+    state.recordSec += 1;
+    const m = String(Math.floor(state.recordSec / 60)).padStart(2, '0');
+    const s = String(state.recordSec % 60).padStart(2, '0');
+    $('recordTimer').textContent = `${m}:${s}`;
+  }, 1000);
+};
+$('btnRecordCancel').onclick = () => {
+  clearInterval(recInterval); state.recording = false; syncExecTray();
+  showToast('已取消录音');
+};
+$('btnRecordSave').onclick = () => {
+  clearInterval(recInterval); state.recording = false;
+  addChip(`语音 · ${$('recordTimer').textContent}`);
+  syncExecTray();
+  showToast('语音已添加到输入区');
+};
+$('btnSend').onclick = () => sendMessage();
+
+$('modeQueue').onclick = () => { state.sendMode = 'queue'; syncExecTray(); };
+$('modeSteer').onclick = () => { state.sendMode = 'steer'; syncExecTray(); };
+$('btnPause').onclick = () => {
+  if (state.offline) {
+    state.offline = false; syncExecTray();
+    showToast('已只读同步服务端最新进度');
+    return;
+  }
+  if (state.pendingOffscreen && state.active !== 'running') {
+    const card = $('threadCol').querySelector('.liquid-card');
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  state.runningStatus = state.runningStatus === 'active' ? 'paused' : 'active';
+  renderMain();
+};
+$('btnStop').onclick = () => {
+  if (state.pendingOffscreen && state.active !== 'running') {
+    if (state.active === 'invite') { state.inviteStatus = 'cancel'; renderMain(); }
+    else showToast('已取消本轮待确认任务');
+    return;
+  }
+  state.runningStatus = 'stop'; renderMain(); showToast('已停止生成，保留已完成内容');
+};
+
+$('draft').addEventListener('input', function () {
+  this.style.height = 'auto';
+  this.style.height = Math.min(this.scrollHeight, 144) + 'px';
+  const m = this.value.match(/(?:^|\s)\/([^\s]*)$/);
+  if (m) {
+    state.slashOpen = true;
+    state.slashQuery = m[1];
+    renderSlashPop();
+  } else if (state.slashOpen) {
+    state.slashOpen = false;
+    renderSlashPop();
+  }
+  syncSendBtn();
+});
+$('draft').addEventListener('keydown', e => {
+  if (state.slashOpen) {
+    const q = state.slashQuery.trim();
+    const list = SKILLS_LIST.filter(s => !q || s.name.includes(q) || s.desc.includes(q));
+    if (e.key === 'ArrowDown' && list.length) { e.preventDefault(); state.slashIdx = (state.slashIdx + 1) % list.length; renderSlashPop(); return; }
+    if (e.key === 'ArrowUp' && list.length) { e.preventDefault(); state.slashIdx = (state.slashIdx - 1 + list.length) % list.length; renderSlashPop(); return; }
+    if (e.key === 'Enter' && !e.isComposing && list[state.slashIdx]) { e.preventDefault(); pickSlashSkill(list[state.slashIdx].name); return; }
+    if (e.key === 'Escape') { e.preventDefault(); state.slashOpen = false; renderSlashPop(); return; }
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); }
+});
+$('threadScroll').addEventListener('scroll', function () {
+  $('btnScrollDown').hidden = (this.scrollHeight - this.scrollTop - this.clientHeight) < 120;
+  const card = $('threadCol').querySelector('.liquid-card');
+  if (card) {
+    const rect = card.getBoundingClientRect();
+    const scRect = this.getBoundingClientRect();
+    const offscreen = rect.bottom < scRect.top + 40 || rect.top > scRect.bottom - 140;
+    if (offscreen !== state.pendingOffscreen) { state.pendingOffscreen = offscreen; syncExecTray(); }
+  }
+});
+$('btnScrollDown').onclick = scrollToBottom;
+
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (!state.sidebarOpen) { state.sidebarOpen = true; syncSidebar(); }
+    $('searchInput').focus();
+  }
+  if (e.key === 'Escape') closePopovers();
+});
+
+// Init
+syncSidebar();
+renderConnButton();
+renderWebButton();
+renderMain();
+syncSendBtn();
+</script>
+</body>
+</html>

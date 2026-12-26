@@ -45,6 +45,8 @@ export function isSafeExternalHttpUrl(raw: string): boolean {
 /** 联网搜索单条来源元数据 */
 export const WebSourceItemSchema = z
   .object({
+    /** FR-20：本轮稳定来源键（如 web_1），与正文 [web:1] 句内引用对齐 */
+    sourceKey: z.string().min(1).max(32).optional(),
     title: z.string().min(1).max(200),
     url: z.string().min(1).max(2048).refine(isSafeExternalHttpUrl, '仅允许 http/https 外链'),
     siteName: z.string().min(1).max(80),
@@ -54,12 +56,14 @@ export const WebSourceItemSchema = z
   .strict();
 export type WebSourceItem = z.infer<typeof WebSourceItemSchema>;
 
-/** web_sources 业务卡 Props Schema */
+/** web_sources 业务卡 Props Schema（向后兼容历史快照，支持零命中与故障态） */
 export const WebSourcesCardPropsSchema = z
   .object({
     querySummary: z.string().max(120).optional(),
-    items: z.array(WebSourceItemSchema).min(1).max(20),
+    items: z.array(WebSourceItemSchema).max(20),
     defaultExpanded: z.boolean().default(false),
+    status: z.enum(['CITED', 'ZERO_HIT', 'SEARCH_ERROR']).optional(),
+    statusMessage: z.string().max(200).optional(),
   })
   .strict();
 export type WebSourcesCardProps = z.infer<typeof WebSourcesCardPropsSchema>;

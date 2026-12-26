@@ -5,6 +5,17 @@ import { cn } from '../utils/cn.js';
 
 export type WorkbenchConnectionStatus = 'connected' | 'reconnecting' | 'disconnected';
 
+/** FR-17：离屏待确认审批 / 执行中计划摘要 */
+export interface OffscreenTaskSummary {
+  readonly kind: 'pending_approval' | 'active_plan';
+  readonly surfaceId: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly remainingCount?: number;
+  readonly approvalId?: string;
+  readonly planId?: string;
+}
+
 export interface WorkbenchTurnControlBarProps {
   readonly activeTurn: ActiveTurnViewDto | null;
   readonly agentName?: string;
@@ -13,6 +24,12 @@ export interface WorkbenchTurnControlBarProps {
   readonly connectionStatus?: WorkbenchConnectionStatus;
   readonly busyAction?: 'pause' | 'resume' | 'cancel' | null;
   readonly readonlyMode?: boolean;
+  /** FR-19：融入纯白一体输入胶囊顶部状态槽时去掉外置边框与灰底 */
+  readonly embedded?: boolean;
+  /** FR-17：离屏任务入口（原卡离开视口时显现，待确认优先于执行中计划） */
+  readonly offscreenTask?: OffscreenTaskSummary | null;
+  readonly onInspectOffscreenTask?: (task: OffscreenTaskSummary) => void;
+  readonly onLocateOffscreenTask?: (task: OffscreenTaskSummary) => void;
   readonly onPause?: () => void;
   readonly onResume?: () => void;
   readonly onCancel?: () => void;
@@ -49,6 +66,10 @@ export function WorkbenchTurnControlBar({
   connectionStatus = 'connected',
   busyAction = null,
   readonlyMode = false,
+  embedded = false,
+  offscreenTask = null,
+  onInspectOffscreenTask,
+  onLocateOffscreenTask,
   onPause,
   onResume,
   onCancel,
@@ -63,6 +84,77 @@ export function WorkbenchTurnControlBar({
     activeTurn.status === 'CANCELLED' ||
     activeTurn.status === 'FAILED' ||
     activeTurn.status === 'QUEUED';
+
+  // FR-17：优先级：断线追平 > 离屏待确认审批 > 在屏待审批控制条 > 离屏执行中计划 > 执行/暂停控制条
+  const isInScreenHitlWaiting =
+    activeTurn?.status === 'WAITING' &&
+    activeTurn.waitKind !== 'ASYNC_TOOL_HANDS' &&
+    activeTurn.waitKind !== 'SUBAGENT' &&
+    activeTurn.waitKind !== 'TIMER';
+  const shouldShowOffscreenTask =
+    !showConnectionBanner &&
+    Boolean(offscreenTask) &&
+    (offscreenTask?.kind === 'pending_approval' || !isInScreenHitlWaiting);
+
+  if (shouldShowOffscreenTask && offscreenTask) {
+    const isApproval = offscreenTask.kind === 'pending_approval';
+    const countPart =
+      isApproval && offscreenTask.remainingCount && offscreenTask.remainingCount > 1
+        ? `（共 ${offscreenTask.remainingCount} 项待确认）`
+        : '';
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-2 text-label transition-colors duration-200 motion-reduce:transition-none',
+          embedded
+            ? 'bg-transparent px-0 py-0.5 text-content'
+            : 'rounded-lg border border-warning/30 bg-surface px-3 py-2 text-content',
+          className,
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={cn(
+              'h-2 w-2 shrink-0 rounded-full',
+              isApproval ? 'bg-warning' : 'bg-brand motion-safe:animate-pulse',
+            )}
+            aria-hidden="true"
+          />
+          <span className="truncate font-medium text-content">
+            {isApproval ? `待确认：${offscreenTask.title}${countPart}` : `执行中计划：${offscreenTask.title}`}
+          </span>
+          {offscreenTask.subtitle ? (
+            <span className="hidden truncate text-content-muted sm:inline">· {offscreenTask.subtitle}</span>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onInspectOffscreenTask ? (
+            <Button
+              type="button"
+              variant={isApproval ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => onInspectOffscreenTask(offscreenTask)}
+            >
+              {isApproval ? '立即审阅' : '查看完整计划'}
+            </Button>
+          ) : null}
+          {onLocateOffscreenTask ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onLocateOffscreenTask(offscreenTask)}
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>定位</span>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   if (!showConnectionBanner && isTerminal) {
     return null;
@@ -149,8 +241,8 @@ export function WorkbenchTurnControlBar({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-label transition-colors duration-200 motion-reduce:transition-none',
-        toneClass,
+        'flex flex-wrap items-center justify-between gap-2 text-label transition-colors duration-200 motion-reduce:transition-none',
+        embedded ? 'bg-transparent px-0 py-0.5 text-content' : cn('rounded-lg border px-3 py-2', toneClass),
         className,
       )}
     >

@@ -13,8 +13,10 @@ import {
   AiChatComposer,
   AudioRecorderBar,
   Button,
+  Divider,
   InlineCallout,
   LocalFilePicker,
+  Popover,
   StatusBadge,
   Text,
   Tooltip,
@@ -24,9 +26,10 @@ import {
   WorkbenchTurnControlBar,
   type AiChatComposerCapsule,
   type AiChatComposerHandle,
+  type OffscreenTaskSummary,
   type WorkbenchConnectionStatus,
 } from '@lingshu/ui';
-import { Blocks, Brain, Globe, Lock, Mic } from 'lucide-react';
+import { Blocks, Brain, Check, Globe, Lock, Mic, Paperclip, Plug, Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentSkillItemDto } from '../../api/agent-api';
 import { fileApi } from '../../api/file-api';
@@ -70,12 +73,17 @@ export interface WorkbenchComposerProps {
   readonly onToggleThinkingMode: () => void;
   readonly webSearchMode?: WebSearchMode;
   readonly onCycleWebSearchMode?: () => void;
+  readonly onSelectWebSearchMode?: (mode: WebSearchMode) => void;
   readonly isStreaming: boolean;
   readonly activeTurn?: ActiveTurnViewDto | null;
   readonly queuedTurns?: readonly QueuedTurnViewDto[];
   readonly agentName?: string;
   readonly currentProgressLabel?: string | null;
   readonly pendingApprovalCount?: number;
+  readonly offscreenTask?: OffscreenTaskSummary | null;
+  readonly onInspectOffscreenTask?: (task: OffscreenTaskSummary) => void;
+  readonly onLocateOffscreenTask?: (task: OffscreenTaskSummary) => void;
+  readonly onOpenConnectorPicker?: () => void;
   readonly connectionStatus?: WorkbenchConnectionStatus;
   readonly turnBusyAction?: 'pause' | 'resume' | 'cancel' | null;
   readonly queueBusyTurnId?: AgentTurnId | null;
@@ -374,32 +382,110 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   const thinkingControl = capabilities?.thinkingControl ?? 'TOGGLEABLE';
   const steerHasDraftFiles = isSteerMode && props.attachments.length > 0;
   const sendBlocked = uploading || hasIncompatibleAttachments || steerHasDraftFiles;
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [webPopoverOpen, setWebPopoverOpen] = useState(false);
+
+  const webSearchOptions: readonly {
+    readonly mode: WebSearchMode;
+    readonly title: string;
+    readonly desc: string;
+  }[] = [
+    { mode: 'AUTO', title: '自动判断', desc: '需要最新信息时联网' },
+    { mode: 'ON', title: '开启联网', desc: '回答时搜索公开资料' },
+    { mode: 'OFF', title: '关闭联网', desc: '仅使用已有信息及已授权资料' },
+  ];
+
+  const handleSelectWebMode = (nextMode: WebSearchMode) => {
+    if (props.onSelectWebSearchMode) {
+      props.onSelectWebSearchMode(nextMode);
+    } else if (props.onCycleWebSearchMode && nextMode !== (props.webSearchMode ?? 'AUTO')) {
+      props.onCycleWebSearchMode();
+    }
+    setWebPopoverOpen(false);
+  };
+
+  const hasControlBarContent =
+    props.connectionStatus === 'reconnecting' ||
+    props.connectionStatus === 'disconnected' ||
+    Boolean(props.offscreenTask) ||
+    Boolean(
+      props.activeTurn &&
+        props.activeTurn.status !== 'COMPLETED' &&
+        props.activeTurn.status !== 'CANCELLED' &&
+        props.activeTurn.status !== 'FAILED' &&
+        props.activeTurn.status !== 'QUEUED',
+    );
+  const hasQueuedItems = (props.queuedTurns?.length ?? 0) > 0;
+
+  const topTrayNode =
+    hasControlBarContent || hasQueuedItems ? (
+      <div className="space-y-2">
+        <WorkbenchTurnControlBar
+          embedded
+          activeTurn={props.activeTurn ?? null}
+          agentName={props.agentName}
+          currentProgressLabel={props.currentProgressLabel}
+          pendingApprovalCount={props.pendingApprovalCount}
+          offscreenTask={props.offscreenTask}
+          onInspectOffscreenTask={props.onInspectOffscreenTask}
+          onLocateOffscreenTask={props.onLocateOffscreenTask}
+          connectionStatus={props.connectionStatus}
+          busyAction={props.turnBusyAction}
+          readonlyMode={Boolean(props.disabledReason)}
+          onPause={props.onPauseTurn}
+          onResume={props.onResumeTurn}
+          onCancel={props.onCancelTurn}
+          onJumpToPendingApproval={props.onJumpToPendingApproval}
+          onReconnect={props.onReconnect}
+        />
+        <WorkbenchQueueStrip
+          items={props.queuedTurns ?? []}
+          busyTurnId={props.queueBusyTurnId}
+          readonlyMode={Boolean(props.disabledReason)}
+          onEdit={props.onEditQueuedTurn}
+          onWithdraw={props.onWithdrawQueuedTurn}
+        />
+      </div>
+    ) : undefined;
+
+  // FR-19：按当前模型网关实际支持的能力直列具体上传类型（图片/文档/表格/音频）
+  const uploadTypeEntries = useMemo(() => {
+    const entries: { readonly key: string; readonly label: string; readonly accept: readonly string[] }[] = [];
+    const mods = capabilities?.modalities;
+    const isModAvailable = (status?: 'OFF' | 'DEGRADED' | 'NATIVE' | 'BRIDGE') =>
+      status === 'NATIVE' || status === 'BRIDGE';
+    if (!mods || isModAvailable(mods.image?.status)) {
+      entries.push({
+        key: 'image',
+        label: '图片（JPG / PNG / WebP）',
+        accept: ['image/jpeg', 'image/png', 'image/webp'],
+      });
+    }
+    if (!mods || isModAvailable(mods.document?.status)) {
+      entries.push({
+        key: 'doc',
+        label: '文档（PDF / Word / TXT）',
+        accept: ['.pdf', '.doc', '.docx', '.txt', '.md'],
+      });
+      entries.push({
+        key: 'sheet',
+        label: '表格（Excel / CSV）',
+        accept: ['.xlsx', '.xls', '.csv'],
+      });
+    }
+    if (isModAvailable(mods?.audio?.status)) {
+      entries.push({
+        key: 'audio',
+        label: '音频（MP3 / WAV / M4A）',
+        accept: ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm'],
+      });
+    }
+    return entries;
+  }, [capabilities?.modalities]);
 
   return (
     <TooltipProvider>
     <div className="space-y-2">
-      <WorkbenchTurnControlBar
-        activeTurn={props.activeTurn ?? null}
-        agentName={props.agentName}
-        currentProgressLabel={props.currentProgressLabel}
-        pendingApprovalCount={props.pendingApprovalCount}
-        connectionStatus={props.connectionStatus}
-        busyAction={props.turnBusyAction}
-        readonlyMode={Boolean(props.disabledReason)}
-        onPause={props.onPauseTurn}
-        onResume={props.onResumeTurn}
-        onCancel={props.onCancelTurn}
-        onJumpToPendingApproval={props.onJumpToPendingApproval}
-        onReconnect={props.onReconnect}
-      />
-
-      <WorkbenchQueueStrip
-        items={props.queuedTurns ?? []}
-        busyTurnId={props.queueBusyTurnId}
-        readonlyMode={Boolean(props.disabledReason)}
-        onEdit={props.onEditQueuedTurn}
-        onWithdraw={props.onWithdrawQueuedTurn}
-      />
 
       {hasIncompatibleAttachments ? (
         <InlineCallout tone="warn">
@@ -426,7 +512,10 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       ) : null}
 
       {props.disabledReason ? (
-        <InlineCallout tone="info">{props.disabledReason}</InlineCallout>
+        <div className="space-y-2">
+          {topTrayNode}
+          <InlineCallout tone="info">{props.disabledReason}</InlineCallout>
+        </div>
       ) : (
         <AiChatComposer
           composerRef={composerRef}
@@ -510,39 +599,116 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
               )
             ) : null
           }
+          topTray={topTrayNode}
+          sendModeToggle={
+            canSwitchSteer
+              ? {
+                  mode: isSteerMode ? 'steer' : 'queue',
+                  onChange: (next) => props.onComposerModeChange?.(next),
+                  pausedHint: props.activeTurn?.status === 'PAUSED',
+                  disabled: props.sending,
+                }
+              : undefined
+          }
           leadingTools={
             <>
-              {anyAttachmentEnabled || capabilitiesPendingOrError ? (
-                <Tooltip
-                  content={
-                    capabilitiesPendingOrError
-                      ? props.capabilitiesStatus === 'error'
-                        ? '能力契约加载失败，可点击右侧重试（纯文本对话不受影响）'
-                        : '正在同步数字员工附件能力…'
-                      : isSteerMode
-                        ? '补充当前任务模式暂不支持附件'
-                        : attachmentSummary
-                  }
-                >
-                  <span>
-                    <LocalFilePicker
-                      variant="toolbar"
-                      iconOnly
-                      accept={acceptMimes}
-                      maxSizeBytes={maxPickerSizeBytes}
-                      disabled={
-                        capabilitiesPendingOrError ||
-                        uploading ||
-                        isSteerMode ||
-                        props.attachments.length >= maxAttachments
-                      }
-                      label={uploading ? '上传中…' : '附件'}
-                      onSelect={(file) => void uploadFiles([file])}
-                      onReject={(reason) => toast.warning(reason)}
-                    />
-                  </span>
-                </Tooltip>
-              ) : null}
+              <Popover
+                open={plusMenuOpen}
+                onOpenChange={setPlusMenuOpen}
+                side="top"
+                align="start"
+                contentClassName="w-64"
+                trigger={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="更多输入能力"
+                    aria-expanded={plusMenuOpen}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                }
+              >
+                <div className="space-y-2 p-1">
+                  {anyAttachmentEnabled || capabilitiesPendingOrError ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 px-2 py-1">
+                        <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Text as="span" size="label" weight="semibold">
+                          上传附件
+                        </Text>
+                      </div>
+                      {capabilitiesPendingOrError ? (
+                        <Text as="p" size="label" tone="muted" className="px-2 py-1">
+                          {props.capabilitiesStatus === 'error' ? '能力同步失败，请稍后重试' : '正在同步支持的文件类型…'}
+                        </Text>
+                      ) : isSteerMode ? (
+                        <Text as="p" size="label" tone="muted" className="px-2 py-1">
+                          插入补充模式仅支持纯文本，可切回排队发送后上传
+                        </Text>
+                      ) : (
+                        <div className="space-y-0.5">
+                          {uploadTypeEntries.map((entry) => (
+                            <div key={entry.key} className="px-1">
+                              <LocalFilePicker
+                                variant="toolbar"
+                                accept={entry.accept}
+                                maxSizeBytes={maxPickerSizeBytes}
+                                disabled={uploading || props.attachments.length >= maxAttachments}
+                                label={entry.label}
+                                onSelect={(file) => {
+                                  setPlusMenuOpen(false);
+                                  void uploadFiles([file]);
+                                }}
+                                onReject={(reason) => toast.warning(reason)}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+
+                  <Divider />
+
+                  <div className="space-y-0.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        const current = props.value;
+                        const needsSpace = current.length > 0 && !/\s$/.test(current);
+                        if (!/(?:^|\s)\/[^\s/]*$/.test(current)) {
+                          props.onChange(`${current}${needsSpace ? ' ' : ''}/`);
+                        }
+                        composerRef.current?.focus();
+                      }}
+                    >
+                      <Blocks className="h-4 w-4" aria-hidden="true" />
+                      <span>技能</span>
+                    </Button>
+                    {props.onOpenConnectorPicker ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="w-full justify-start"
+                        onClick={() => {
+                          setPlusMenuOpen(false);
+                          props.onOpenConnectorPicker?.();
+                        }}
+                      >
+                        <Plug className="h-4 w-4" aria-hidden="true" />
+                        <span>连接器</span>
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              </Popover>
 
               {!capabilities && props.capabilitiesStatus === 'error' && props.onRefreshCapabilities ? (
                 <Button
@@ -585,23 +751,6 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                 </Tooltip>
               ) : null}
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  const current = props.value;
-                  const needsSpace = current.length > 0 && !/\s$/.test(current);
-                  if (!/(?:^|\s)\/[^\s/]*$/.test(current)) {
-                    props.onChange(`${current}${needsSpace ? ' ' : ''}/`);
-                  }
-                  composerRef.current?.focus();
-                }}
-              >
-                <Blocks className="h-4 w-4" aria-hidden="true" />
-                技能
-              </Button>
-
               {props.connectorLeadingSlot}
 
               {thinkingControl === 'LOCKED_ON' ? (
@@ -634,32 +783,72 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
 
               {props.capabilities?.webSearch ? (
                 props.capabilities.webSearch.enabled ? (
-                  <Tooltip
-                    content={
-                      (props.webSearchMode ?? 'AUTO') === 'ON'
-                        ? '本轮优先联网搜索最新公开信息（点击切换为关闭）'
-                        : (props.webSearchMode ?? 'AUTO') === 'OFF'
-                          ? '本轮已关闭联网搜索（点击恢复自动按需联网）'
-                          : '默认按需自动联网搜索（点击切换为强制开启）'
-                    }
-                  >
-                    <span>
+                  <Popover
+                    open={webPopoverOpen}
+                    onOpenChange={setWebPopoverOpen}
+                    side="top"
+                    align="start"
+                    contentClassName="w-72"
+                    trigger={
                       <Button
                         type="button"
                         variant={(props.webSearchMode ?? 'AUTO') === 'ON' ? 'secondary' : 'ghost'}
                         size="sm"
-                        onClick={props.onCycleWebSearchMode}
-                        aria-pressed={(props.webSearchMode ?? 'AUTO') === 'ON'}
+                        aria-expanded={webPopoverOpen}
+                        aria-label="联网搜索设置"
                       >
                         <Globe className="h-4 w-4" aria-hidden="true" />
                         {(props.webSearchMode ?? 'AUTO') === 'ON'
-                          ? '已开启联网'
+                          ? '开启联网'
                           : (props.webSearchMode ?? 'AUTO') === 'OFF'
-                            ? '已关闭联网'
+                            ? '关闭联网'
                             : '联网搜索'}
                       </Button>
-                    </span>
-                  </Tooltip>
+                    }
+                  >
+                    <div className="space-y-2 p-1">
+                      <div className="flex items-center justify-between px-1.5 py-0.5">
+                        <Text as="span" size="label" weight="semibold">
+                          联网搜索
+                        </Text>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="关闭联网搜索菜单"
+                          onClick={() => setWebPopoverOpen(false)}
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                      <div className="space-y-1">
+                        {webSearchOptions.map((opt) => {
+                          const selected = (props.webSearchMode ?? 'AUTO') === opt.mode;
+                          return (
+                            <Button
+                              key={opt.mode}
+                              type="button"
+                              variant={selected ? 'secondary' : 'ghost'}
+                              size="sm"
+                              aria-pressed={selected}
+                              className="h-auto w-full justify-between px-2.5 py-2 text-left"
+                              onClick={() => handleSelectWebMode(opt.mode)}
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <Text as="p" size="label" weight="semibold" tone={selected ? 'brand' : 'default'}>
+                                  {opt.title}
+                                </Text>
+                                <Text as="p" size="label" tone="muted">
+                                  {opt.desc}
+                                </Text>
+                              </div>
+                              {selected ? <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> : null}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </Popover>
                 ) : (
                   <Tooltip
                     content={props.capabilities.webSearch.unavailableReason || '当前暂不可用联网搜索'}
@@ -672,41 +861,6 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                     </span>
                   </Tooltip>
                 )
-              ) : null}
-
-              {canSwitchSteer ? (
-                <div className="inline-flex flex-wrap items-center gap-1" role="group" aria-label="发送方式选择">
-                  <Button
-                    type="button"
-                    variant={!isSteerMode ? 'secondary' : 'ghost'}
-                    size="sm"
-                    aria-pressed={!isSteerMode}
-                    onClick={() => props.onComposerModeChange?.('queue')}
-                  >
-                    下一条执行
-                  </Button>
-                  <Tooltip
-                    content={
-                      props.activeTurn?.status === 'PAUSED'
-                        ? '补充内容会在点击「继续执行」后生效'
-                        : props.activeTurn?.status === 'WAITING'
-                          ? '补充内容将调整当前待确认方案'
-                          : '立即补充要求到当前执行中的任务'
-                    }
-                  >
-                    <span>
-                      <Button
-                        type="button"
-                        variant={isSteerMode ? 'secondary' : 'ghost'}
-                        size="sm"
-                        aria-pressed={isSteerMode}
-                        onClick={() => props.onComposerModeChange?.('steer')}
-                      >
-                        {props.activeTurn?.status === 'PAUSED' ? '补充当前任务（继续后生效）' : '补充当前任务'}
-                      </Button>
-                    </span>
-                  </Tooltip>
-                </div>
               ) : null}
             </>
           }

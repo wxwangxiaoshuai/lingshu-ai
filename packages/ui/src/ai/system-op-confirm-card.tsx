@@ -6,12 +6,15 @@ import {
 import { AlertTriangle, ArrowRight, ShieldAlert, Link2, ClipboardCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { InlineCallout } from '../banner.js';
+import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
 import { resolveShareableUrl } from '../utils/resolve-url.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 
 export interface SystemOpConfirmCardComponentProps extends SystemOpConfirmCardProps {
   readonly readonlyMode?: boolean;
+  /** FR-17：邀请回执在后续新轮次出现后默认收起，仍可按权限手动展开 */
+  readonly collapsedByNextTurn?: boolean;
 }
 
 /**
@@ -41,10 +44,12 @@ export function SystemOpConfirmCard({
   fallbackRoutePath,
   fallbackRouteLabel = '前往团队管理页',
   readonlyMode = false,
+  collapsedByNextTurn = false,
 }: SystemOpConfirmCardComponentProps) {
   const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [receiptExpanded, setReceiptExpanded] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
 
   useEffect(() => {
@@ -56,11 +61,33 @@ export function SystemOpConfirmCard({
   }, []);
 
   if (mode === 'RECEIPT') {
+    // FR-17：邀请生成后本轮仍可复制，下一轮自动收起为紧凑行（保留受权展开入口）
+    if (collapsedByNextTurn && !receiptExpanded && (inviteId || copyableLink)) {
+      const compactTitle = targetDisplayName ? `${operationTitle} · ${targetDisplayName}` : operationTitle;
+      return (
+        <LiquidSurfaceFrame
+          state="converged"
+          convergedTone="success"
+          convergedSummary={compactTitle}
+          convergedAction={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={false}
+              onClick={() => setReceiptExpanded(true)}
+            >
+              展开回执
+            </Button>
+          }
+        />
+      );
+    }
     // 相对路径（如 /invite/xxx）在浏览器环境自动拼接当前站点 origin，确保复制给员工可直接点击打开
     const fullLink = resolveShareableUrl(copyableLink);
     return (
-      <LiquidSurfaceFrame state="interactive" plain className="max-w-xl min-w-0">
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-surface px-4 py-3">
+      <LiquidSurfaceFrame state="interactive" className="min-w-0">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex min-w-0 flex-1 basis-56 items-start gap-3">
             <span className="rounded-lg bg-surface-subtle p-2 text-brand" aria-hidden="true">
               {inviteId || fullLink ? <Link2 size={18} /> : <ClipboardCheck size={18} />}
@@ -149,7 +176,7 @@ export function SystemOpConfirmCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      className="max-w-xl bg-none bg-surface [overflow-wrap:anywhere]"
+      className="[overflow-wrap:anywhere]"
       title={displayTitle}
       headerExtra={
         <StatusBadge tone={isL3 ? 'red' : 'blue'}>{isL3 ? '重要操作，请核对' : '待确认'}</StatusBadge>

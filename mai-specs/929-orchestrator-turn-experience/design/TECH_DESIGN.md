@@ -413,3 +413,97 @@ AC-02 判定窗口：`|expires_at - created_at - N*24h| ≤ 5 分钟`，回执�
 真机用例每次使用唯一 `tenantId`；注入 `TEST_DATABASE_URL=postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai`、`TEST_RLS_DATABASE_URL=postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai`、`TEST_REDIS_URL=redis://localhost:6379/0`；沿用 `requireTestEnv` + `assertTestPing`，跨租户用例使用 `requireTestEnv({ rls: true })`，环境探测失败即停，禁止 `skipIf` 静默跳过。`afterAll` 按本租户删除：`team_invites`、`team_join_requests`、`agent_sessions`、`agent_threads`、`agent_turns`、`agent_runs`、`agent_events`、`agent_thread_states`、`agent_ledger_entries`、`hitl_approvals`、`model_invocation_logs`、`model_async_jobs`、`knowledge_bases`、`kb_tenant_mounts`、`kb_documents`、`kb_parent_chunks`、`kb_child_chunks`、`kb_chunk_vectors`、`kb_chunk_assets`、`kb_document_replay_inputs`、`kb_reindex_jobs`、`kb_search_logs`、`storage_file_parse_caches`、`storage_files`、`credit_accounts`、`credit_buckets`、`credit_holds`、`credit_ledger`、`credit_ledger_allocations`、`audit_logs`、`agent_skills`、`tenant_agent_memories`、`proactive_routines`、`proactive_routine_runs`、`proactive_broadcast_items`、`agent_handoffs`、`leads`、`tenant_agent_bindings`、`geo_*`、`wecom_*`、`users`、`stores`、`tenants`（其中 `viral_*` 与 `capability_*` / 通用能力夹具直接复用已有 [`packages/db/src/testing/viral-fixture-cleanup.ts`](../../../packages/db/src/testing/viral-fixture-cleanup.ts) 与 [`packages/db/src/testing/capability-fixture-cleanup.ts`](../../../packages/db/src/testing/capability-fixture-cleanup.ts)），以及 `ls:{tenantId}:*`。真机登录还会写入 `ls:sys:session:*` 与 `ls:sys:user_sessions:*`，必须按本次测试用户删除，不得只清租户前缀。清理后按这些表断言本租户行数为 0，无关哨兵仍在。禁止整库清理。缺模用例结束后必须恢复共享审核链并失效配置缓存。
 
 尚无独立测试计划。L4 的审批断流、共享失权、审核混批和停止待核算需要把正常/失败/恢复用例落到隔离夹具。建议由编排者决定是否调用 `my-create-test-plan`。本阶段不派发。禁止用 in-memory 邀请测试或 mock 审核充当 AC-02 / AC-11。
+
+---
+
+## 6. 929 增量技术方案 · FR-16～20 工作台液态精修与文内引用
+
+> 增量基线：2026-12-26 定稿 PRD [FR-16～20 / AC-16～20](../spec/PRD.md#workbench-polish) 与唯一视觉高保真主稿 [workbench-liquid.html](./workbench-liquid.html)。本节增量维护，不修改或回退上方 FR-01～15 的已交付记录与不变量。
+
+### 6.1 关键设计决策（D12～D17）
+
+| 编号 | 决策 | 取舍与理由 | 关联需求 |
+|---|---|---|---|
+| **D12** | **液态语义 Token 下沉 `tokens.css` + 44 种业务卡全量统一 `LiquidSurfaceFrame`** | 在 `packages/ui/src/tokens.css` 沉淀 `--radius-composer(22px)`、`--text-prose(15px)`、`--shadow-liquid-card`、`--shadow-composer`、`--color-signal(#0085FF)`、`--color-halo`、发丝渐隐线 `.workbench-hairline-fade` 与句内引用胶囊 `.workbench-cite-pill`；`.workbench-surface` 去浅蓝渐变与 560px 窄限，统一为纯白 `16px` 圆角 + `1px` 冷灰描边 + 极轻漫反射投影 + `20–24px` 内边距；唯一未包裹卡 `PersonalMemoryNoticeBar` 接入 `LiquidSurfaceFrame`，5 张将操作按钮散落正文的业务卡统一收口到 `footerActions` 槽位。**本轮不扩展 `lingshu.basic` 图表/滑块原语**。 | FR-20 / AC-20 |
+| **D13** | **会话级 `turn.timeline` 原位锚点归并 + 协议多帧保序 + 审批双锁防重入** | 在 `workbench-turn-grouping.ts` / `workbench-timeline.ts` 的**实际渲染层 `turn.timeline`（`CardSlot.frames`）**执行会话级 `surfaceId` 首次位置归并：后续轮同 `surfaceId` 帧 `push` 回首次出现槽位的 `slot.frames`（保留 `createSurface + updateComponents + updateDataModel` 完整协议帧序列交由 `reduceA2UISurfaces` 归并），剔除后续重复槽位并重算 `pending` / `hasPendingApprovalCard`，同时将 `resolveCards` 提升至会话级处理跨轮 `system_op_confirm` 审批卡与回执卡替换。`applyA2uiSurfaceEvent` 通用同 `surfaceId` 去重仅当新旧均为 `updateComponents` 时原位替换，否则保留并追加。前端 Dispatcher 维护提交中与终态双锁，已处理审批及断线/只读态禁止重复提交。 | FR-16 / AC-16 |
+| **D14** | **视口可见性驱动的离屏任务入口 + 审阅回位 + 邀请回执跨轮收起** | 在 `WorkbenchMessageFeed` 通过 `IntersectionObserver` 监听待确认审批卡（`data-pending-approval`）与执行中计划卡（`data-active-plan`），仅当原卡离开视口时向输入胶囊顶部一体状态槽上报摘要（显现加 `120ms` 防抖且跳过 `loadingEarlier` 期间，入屏/终态/切会话 `0ms` 即时清除；优先级：断线追平 > 离屏待确认审批 > 离屏执行中计划 > 待审批控制条 > 执行/暂停控制条）。点击「立即审阅」复用 `ApprovalInspectModal` 作为通用快审兜底（裁决后 `refreshSessionDetail()`）并保留「定位」按钮直达原卡查看专用 Diff；点击「查看完整计划」打开居中 `PlanBoardInspectModal`（`INSPECT_NAV: plan_board_detail`）；打开前记录 `scrollTop`、关闭后无跳动回位；邀请回执卡在本轮可复制，存在下一轮用户消息后自动收起为紧凑已生成态（仍受权限保护）。 | FR-17 / AC-17 |
+| **D15** | **计划卡聚焦下一步、合并计数、按项展开失败与权限门禁** | 遵循“只增可选、只放宽不缩窄”兼容历史快照：`PlanBoardStepSchema` 保留 `errorMessage.max(300)` 并新增可选 `startedAtIso`/`completedAtIso`/`deliveredSummary`；`PlanBoardCardPropsSchema` 保留 `collapsedByDefault` 并新增可选 `canOperate`/`readonlyReason`；`LIQUID_INSPECT_MODAL_KINDS` 增补 `'plan_board_detail'` 且 `a2ui-business-cards.tsx` 为 `plan_board` 补齐 `allowedActionKinds: ['LOCAL_UI', 'AGENT_CONTINUE', 'INSPECT_NAV']` 并透传 `readonlyMode`。`PlanBoardCard` 通过 `state={allDone && collapsed ? 'converged' : 'interactive'}`（零改动 `LiquidSurfaceFrame`，不波及 16 张审批卡）解决完成态吞掉 `children` 的缺陷；默认展示合并状态计数 + 下一步聚焦项，失败按项独立折叠/展开，单步「重试此步/跳过继续」严格受 `canOperate !== false && !readonlyMode` 控制；提供「查看完整计划」居中 Modal 按时间序展示全部步骤与已交付产物。 | FR-18 / AC-18 |
+| **D16** | **零改动 184px 主导航 + 纯白一体化输入胶囊 + 3 项 `+` 菜单 + 三态联网浮层** | 完全复用现有 `MerchantAppShell`（184px）；`WorkbenchSidebarPanel` 补 `⌘K` 搜索聚焦；主画布顶栏升级为半透明无底线悬浮渐变头 + 居中 `744px` 阅读流。`AiChatComposer` 去除彩虹渐变边框，将顶部一体状态槽、排队列表（`WorkbenchQueueStrip`）、录音条（`AudioRecorderBar`）及右下角蓝色文字互斥按钮（`排队发送` ｜ `插入补充`）**全部封装进 `packages/ui/src/ai/`**（严格遵守 U4，`apps/web-merchant` 零视觉类名）；左侧收敛为 3 项 `+` 级联菜单（上传附件按网关能力直列类型 / 技能 / 连接器，不含素材库）；`ConnectorQuickPicker` 增加顶部搜索、`授权已过期` 警示与「本轮屏蔽全部 / 恢复自动」；联网搜索由单键循环升级为三态卡片式 Popover（自动判断 / 开启联网 / 关闭联网）。 | FR-19 / AC-19 |
+| **D17** | **轻量 AI 身份头 + 去原始推理展开态 + 句内引用泡泡全链路** | 每轮头部升级为 `26px` 机甲人头像（执行中呼吸环）+ `AI 总管家` + 单行思考摘要（零字数），展开态采用左侧 `1.5px` 细冷灰竖线呈现脱敏中文业务摘要与动作微胶囊，严禁透传 `reasoning_content` / 裸 JSON / 英文工具名。后端：`DEFAULT_PLATFORM_BASELINE_PROMPT` 注入 `[kb:N]` / `[web:N]` 句内引用协议；**`kb_search`（`builtin-tools.ts`）与 `open-web.pack.ts` 均基于 `execCtx.turnState` 维护本轮去重合并列表并分配全局递增稳定 `refIndex`/`sourceKey`**（避免同轮多次检索编号错位）；`KbCitationItemSchema` 增可选 `refIndex`，`WebSourceItemSchema` 保持 `url` 的 `max(2048).refine(isSafeExternalHttpUrl)` 安全校验并增可选 `sourceKey`，`WebSourcesCardPropsSchema` 保留 `defaultExpanded` 且放宽 `items` 允许空数组并增可选 `status`/`statusMessage`；`agent-session-snapshot.service.ts` 优先按 `refIndex` 识别 `[kb:N]`。前端：`AiMarkdown` 将 `[kb:N]`/`[web:N]` 解析下沉为叶子文本渲染（支持 `**`/`*`/`~~` 嵌套，严格跳过代码块与行内代码，流式未闭合尾巴防闪现，幻觉编号静默剥离，无权/过期降级不透原文）；`ComplianceHighlightedText` 严格先按原始 UTF-16 `start/end` 切片再对各段独立处理泡泡/清洗，零偏移错位；回答底部保留 1 枚 `N 处来源` 汇总胶囊作无标记平滑降级，零命中与故障态清晰区分。 | FR-20 / AC-20 |
+
+### 6.2 核心链路与防漂移架构
+
+#### 6.2.1 句内引用泡泡流式解析与降级链路
+
+```mermaid
+flowchart LR
+    A["kb_search / web_search<br/>分配稳定 refIndex (1..N)"] --> B["模型按提示词输出<br/>正文 + [kb:N] / [web:N]"]
+    B --> C["AiMarkdown 流式解析器"]
+    C --> D{"末尾未闭合标记?<br/>streaming=true"}
+    D -->|是| E["缓冲隐藏未闭合尾巴<br/>绝不闪现裸标记"]
+    D -->|否| F{"编号在当前轮<br/>citationIndex 中存在?"}
+    F -->|否 幻觉编号| G["静默剥离标记<br/>仅留纯文本"]
+    F -->|是| H["渲染 18px 超轻泡泡<br/>蓝点 KB / 绿点 Web"]
+    H -->|点击| I["原位滑出精简摘录卡<br/>无权/过期仅显示原因"]
+    I -->|查看完整切片| J["INSPECT_NAV 居中 Modal"]
+    B -->|无句内标记但有来源| K["底部 N 处来源汇总胶囊<br/>平滑降级核对"]
+```
+
+#### 6.2.2 顶部纯白一体状态槽优先级仲裁（输入胶囊内部）
+
+按严格优先级渲染（同一时刻最多展示 1 条主状态槽，下方可选紧跟排队列表或录音条，全部位于 `22px` 纯白外壳内，以两端渐隐发丝线分隔）：
+1. **断线只读追平态**（`connectionState === 'disconnected' | 'reconnecting'`）：展示「连接已断开，正在同步进展…」+ 只读 `查看进度`（不重发写操作）。
+2. **离屏待确认审批摘要（FR-17）**（存在离屏 `pendingApproval`）：展示琥珀圆点 + 待确认标题与剩余数量 + `立即审阅`（居中 Modal，关闭回位）+ `定位`（滚动到原卡）。
+3. **待审批控制条（在屏待审批）**（`activeTurn.status === 'WAITING'` 且有待确认卡在视口内）：隐藏「暂停」，展示 `查看待确认` + 弱化 `取消本轮`。
+4. **离屏执行中计划摘要（FR-17）**（原执行中 `plan_board` 离开视口）：展示当前步骤进度与下一步摘要 + `查看完整计划`（居中 Modal，关闭回位）。
+5. **执行中 / 已暂停 / 异步等待控制条**（`RUNNING` / `PAUSED` / `WAITING(ASYNC|TIMER)`）：`7px` 呼吸点 + 业务进展 + `暂停/继续` + `停止` 红方块。
+
+#### 6.2.3 44 种业务卡全量核查与收口清单
+
+- **已覆盖 `LiquidSurfaceFrame` 且符合 `footerActions` 槽位**：34 张（随 `.workbench-surface` Token 升级自动获得 `16px` 圆角、`1px` 冷灰描边、`20–24px` 内边距与 `--shadow-liquid-card` 漫反射投影）。
+- **本次定点改造（7 张）**：
+  1. `personal_memory_notice`（`personal-memory-notice-bar.tsx`）：接入 `LiquidSurfaceFrame`（compact 轻提示形态），补齐 44/44 全覆盖。
+  2. `deep_link_nav`（`deep-link-nav-card.tsx`）：操作按钮迁入 `footerActions`。
+  3. `public_content_intel_card`（`public-content-intel-card.tsx`）：卡片级主操作迁入 `footerActions`。
+  4. `content_inspect_card`（`content-inspect-card.tsx`）：卡片级操作迁入 `footerActions`。
+  5. `geo_realtime_probe_card`（`geo-realtime-probe-card.tsx`）：卡片级操作迁入 `footerActions`。
+  6. `wecom_feedback_digest`（`wecom-nurture-cards.tsx`）：卡片级操作迁入 `footerActions`。
+  7. `system_op_confirm`（`system-op-confirm-card.tsx`）：移除 `max-w-xl` 覆写，并支持 `collapsedByNextTurn` 跨轮收起邀请回执复制区。
+- **专项升级（3 张）**：`plan_board`（FR-18 聚焦下一步 + 权限门禁 + 保留已交付内容 + `allDone` 可展开）、`kb_citations` & `web_sources`（FR-20 底部汇总胶囊联动 + `web_sources` 零命中/故障态）。
+- **16 种审批收敛卡**：同步修正 `HITL_CONVERGEABLE_CARD_COMPONENTS` 注释（16 张），确认 `workbench-sse-reducer.ts`、`agent-session-snapshot.service.ts`、`wecom-hitl-sync.adapter.ts` 全量一致，终态统一收敛为单行回执（单图标语义色，零双打勾）。
+
+### 6.3 供评审的代码设计（FR-16～20）
+
+关键类型、纯函数、跨轮归并、离屏监听与流式引用解析骨架见同目录 [CODE_DESIGN.md](./CODE_DESIGN.md#fr16-20-code-design)（§12）。示意代码尚未实现、未跑测试。
+
+### 6.4 不变量与失败恢复（FR-16～20 增量）
+
+| 不变量 | 保证机制 | 失败/异常后状态 | 恢复动作 | 验证 |
+|---|---|---|---|---|
+| 同一 `surfaceId` 全会话单位置 | `groupMessagesIntoTurns` 会话级 `surfaceAnchorMap` 跨轮归并 + `applyA2uiSurfaceEvent` 全卡去重 | 加载早期消息/重连后仅保留首次位置与最新 props | 刷新快照与实时流输出同构时间线 | AC-16 单测 |
+| 已处理审批与断线禁重复提交 | 前端 Dispatcher 提交中/终态双锁 + `canDecide` 门禁 + 断线禁用写按钮 | 409/断线不重放写操作，切只读追平 | `查看进度` 拉取最新快照核对 | AC-16 / AC-19 |
+| 离屏入口不残留、关闭精准回位 | `IntersectionObserver` + 会话切换/终态自动清空 + `savedScrollTopRef` 恢复 | 无离屏卡或切换会话立即消失 | 原卡入屏自动隐藏摘要条 | AC-17 单测 |
+| 计划卡完成不丢详情、无权禁操作 | `PlanBoardCard` 不再被 `converged` 吞掉 `children`；单步重试/跳过受 `canOperate && !readonlyMode` 约束 | 部分失败保留已完成步骤与已交付摘要 | 有权限者单步重试/跳过；无权仅只读查看 | AC-18 单测 |
+| 流式引用零裸标记闪现、越权不透原文 | `AiMarkdown` 流式末尾未闭合标记缓冲；幻觉编号剥离；`excerptUnavailableReason` 隐藏摘录 | 模型未输出标记时降级底部 `N 处来源` 胶囊 | 零命中/故障态以轻量提示条区分 | AC-20 单测 |
+| 零紫色、零原生控件、工作台零抽屉 | 全部新视觉值收口 `tokens.css`；`apps/*` 只用 `@lingshu/ui` 原语；审阅/完整计划均用居中 `Modal` | `pnpm check:constraints` 静态拦截 | 修复后过 U1–U5、U7/U8 与 `web-design-guidelines` | AC-20 门禁 |
+
+### 6.5 增量任务分解（T12～T17）
+
+| 任务 | 关联决策 / 需求 | 变更文件（新增/修改） | 前置依赖 | 交付物与验收条件 |
+|---|---|---|---|---|
+| **T12** 契约扩展与后端引用/计划支持 | D15 D17 / FR-18、FR-20 | 修改 `packages/shared/src/system-capability-pack.ts`（`PlanBoardStepSchema` 可选时间戳/交付摘要）、`packages/shared/src/a2ui-catalog.ts`（`PlanBoardCardPropsSchema` 权限字段、`HITL_CONVERGEABLE_CARD_COMPONENTS` 注释同步）、`packages/shared/src/open-execution.ts`（`WebSourcesCardPropsSchema` 允许空数组 + `status`/`statusMessage`/`sourceKey`）、`packages/agent-runtime/src/ports/extension-ports.ts`（提示词 `[kb:N]`/`[web:N]` 约定）、`packages/agent-runtime/src/adapters/builtin-tools.ts`（`kb_search` 稳定 `refIndex`）、`packages/agent-runtime/src/adapters/plan-board-tools.ts`（记录步骤时间戳并保护已完成步骤）、`apps/agent-worker/src/system-packs/open-web.pack.ts`（同轮 `merged` 全局编号 + 零命中/故障态发卡）、`apps/api/src/modules/agent/agent-session-snapshot.service.ts`（优先识别 `[kb:N]` 判定采用态） | 无 | 单测验证 `web_sources` 多次搜索编号不漂移、零命中/故障态发卡合法、`kb_search` 编号与快照 `[kb:N]` 识别通过 |
+| **T13** 液态语义 Token 与 44 种业务卡全量统一 | D12 D15 / FR-18、FR-20 | 修改 `packages/ui/src/tokens.css`（新增液态圆角/投影/正文字阶/发丝线/引用泡泡语义 Token，升级 `.workbench-surface` 与 `.workbench-composer`）、`packages/ui/src/ai/liquid-action-button.tsx`（`LiquidSurfaceFrame` 内边距与 `converged` 可展开支持）、`packages/ui/src/ai/personal-memory-notice-bar.tsx`、`packages/ui/src/ai/deep-link-nav-card.tsx`、`packages/ui/src/ai/public-content-intel-card.tsx`、`packages/ui/src/ai/content-inspect-card.tsx`、`packages/ui/src/ai/geo-realtime-probe-card.tsx`、`packages/ui/src/ai/wecom-nurture-cards.tsx`、`packages/ui/src/ai/system-op-confirm-card.tsx`（去 `max-w-xl` + `collapsedByNextTurn`）、`packages/ui/src/ai/plan-board-card.tsx`（聚焦下一步、合并计数、按项展开失败、权限门禁与完整计划触发）、`packages/ui/src/ai/web-sources-card.tsx`（零命中/故障态展示）、`packages/ui/src/ai/a2ui-business-cards.tsx`（向 `plan_board` 透传 `readonlyMode`） | T12 | 44/44 业务卡统一 `LiquidSurfaceFrame`；`PlanBoardCard` 完成态可展开且无权禁操作；画廊与组件单测通过 |
+| **T14** 流式句内引用泡泡、降级与轻量 AI 身份头 | D17 / FR-20 | 修改 `packages/ui/src/ai/ai-markdown.tsx`（新增 `parseInlineCitations`、`streaming` 未闭合防闪现、18px 超轻泡泡、原位摘录卡展开与居中 Modal 回调）、`packages/ui/src/ai/compliance-highlighted-text.tsx`（透传引用索引并在合规高亮时防裸标记泄露）、`packages/ui/src/ai/workbench-feed-chrome.tsx`（26px 机甲头像呼吸环 + 单行思考摘要 + 1.5px 左侧细竖线脱敏展开态 + 底部 `N 处来源` 汇总胶囊） | T12、T13 | 流式半截 `[kb:` 不闪现、幻觉编号静默剥离、无权项不透原文、无标记平滑降级、零原始 `reasoning_content` 泄露 |
+| **T15** 跨轮同画布归并、离屏任务入口与回位 | D13 D14 / FR-16、FR-17 | 修改 `apps/web-merchant/src/pages/workbench/workbench-sse-reducer.ts`（全卡会话级 `surfaceId` 去重）、`apps/web-merchant/src/pages/workbench/workbench-turn-grouping.ts` & `workbench-timeline.ts`（会话级 `surfaceAnchorMap` 跨轮归并保序 + `isLatestTurn` 判定）、`apps/web-merchant/src/pages/workbench/WorkbenchMessageFeed.tsx`（接入 `IntersectionObserver` 离屏检测、聚合当轮 `citationIndex`、应用轻量身份头与跨轮邀请收起）、`apps/web-merchant/src/pages/workbench/ApprovalInspectModal.tsx`（复用并补齐 `PlanBoardInspectModal` 完整计划时间序居中弹窗）、`apps/web-merchant/src/pages/workbench/useWorkbenchController.ts`（审阅前记录 `scrollTop`、关闭恢复位置、Dispatcher 提交双锁防重入） | T13、T14 | AC-16 跨轮/前插/刷新顺序稳定、已处理审批不可重提；AC-17 离屏显现、关闭回位、邀请下一轮收起 |
+| **T16** 纯白一体输入胶囊、3 项 `+` 菜单、连接器屏蔽与三态联网浮层 | D16 / FR-19 | 修改 `packages/ui/src/ai/ai-chat-composer.tsx`（纯白 `22px` 一体壳 + 顶部状态槽/排队/录音槽位与发丝分隔）、`packages/ui/src/ai/workbench-turn-control-bar.tsx`（融入顶部纯白槽并支持离屏摘要态优先级）、`packages/ui/src/ai/workbench-primitives.tsx`（半透明无底线悬浮顶栏 + `744px` 阅读流）、`apps/web-merchant/src/pages/workbench/WorkbenchComposer.tsx`（3 项 `+` 级联菜单按能力直列文件类型、蓝色文字 `排队发送｜插入补充` 互斥切换、三态「联网搜索」卡片式 Popover）、`apps/web-merchant/src/pages/workbench/ConnectorQuickPicker.tsx`（顶部搜索、`授权已过期` 警示、「本轮屏蔽全部 / 恢复自动」、图标簇触发胶囊）、`apps/web-merchant/src/pages/workbench/WorkbenchSidebarPanel.tsx`（`⌘K` 搜索聚焦，保持 184px 主导航不变） | T13、T15 | AC-19 全态输入区、3 项 `+` 菜单、连接器屏蔽/恢复自动、三态联网浮层、窄屏 390px 与键盘路径通过 |
+| **T17** 测试补齐、约束门禁与 `web-design-guidelines` 离线审计 | NFR-03 NFR-04 / AC-16～20 | 新增/更新 `packages/ui/src/ai/` 与 `apps/web-merchant/src/pages/workbench/` 及 `apps/agent-worker/` / `apps/api/` 对应单测与集成测试；更新 `mai-specs/929-orchestrator-turn-experience/test/TEST_PLAN.md` | T12～T16 | `pnpm check:constraints`（U1–U5、U7/U8 全绿）、真机 PG+Redis 集成测试（零残留）、`web-design-guidelines` 离线逐行审计 P0/P1 清零 |
+
+### 6.6 增量测试缺口（AC-16～AC-20）
+
+| AC | 必须核对的证据 | 现有测试为何不够 |
+|---|---|---|
+| AC-16 | 跨轮同 `surfaceId` 更新、加载早期消息前插（`hasEarlier`）与刷新后的卡片槽位顺序一致；已处理审批（含 16 种收敛卡）在提交中/终态无法再次调用裁决 | 现有 `workbench-batch2.test.tsx` 仅测单轮内 `kb_citations` / `web_sources` 去重，未测跨轮归并与前插保序 |
+| AC-17 | 模拟 `IntersectionObserver` 离屏/入屏切换，断言仅离屏显示摘要、待确认优先于执行中计划、关闭居中 Modal 恢复 `scrollTop`、切换会话立即清除、邀请回执在下一轮自动收起 | 现有控制条单测无视口可见性驱动、无回位断言、无跨轮邀请收起断言 |
+| AC-18 | `PlanBoardCard` 渲染相同进度合并计数、失败步骤独立折叠/展开、`readonlyMode=true` 或 `canOperate=false` 时单步重试/跳过不可触发、`allDone=true` 仍可展开查看全部步骤与已交付摘要 | 现有计划卡测试仅断言 `srf_`/`sfc_` 协议校验，未测失败按项展开与权限门禁 |
+| AC-19 | `+` 菜单精确呈现 3 项（无素材库）、按模型能力过滤附件 `accept`；连接器搜索 + `授权已过期` + 「本轮屏蔽全部 / 恢复自动」；三态联网 Popover 切换与禁用态；执行中蓝色文字 `排队发送｜插入补充` 互斥且插入补充保留附件并提示；输入法组词不触发发送；184px 壳层零改动 | 现有 `WorkbenchComposer` 测试为旧平铺工具栏与单键循环联网 |
+| AC-20 | `AiMarkdown` 流式分片输入 `[kb:1]` 过程无裸标记闪现、幻觉 `[kb:99]` 静默剥离、无权项点击不透原文、无标记降级底部 `N 处来源`；`open-web.pack.ts` 同轮两次搜索编号递增不冲突且零命中/报错发卡合法；全量 44 张卡在 `a2ui-business-cards.tsx` 均包裹 `LiquidSurfaceFrame`；`pnpm check:constraints` 与 `web-design-guidelines` P0/P1 清零 | 现有无句内引用流式解析单测，无 44 卡全量壳层与 `web_sources` 异常态测试 |

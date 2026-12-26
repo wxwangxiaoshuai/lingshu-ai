@@ -24,7 +24,7 @@ describe('WebSourcesCard & MediaGenerationCard', () => {
       </LiquidActionProvider>,
     );
 
-    const toggleBtn = screen.getByRole('button', { name: /参考来源/ });
+    const toggleBtn = screen.getByRole('button', { name: /联网来源/ });
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText('合法新闻标题')).toBeNull();
 

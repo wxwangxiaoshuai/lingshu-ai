@@ -49,6 +49,17 @@ export interface AiChatComposerProps {
   readonly sendDisabled?: boolean;
   /** 允许纯附件无文本直发（BR-12） */
   readonly allowEmptyTextSend?: boolean;
+  /** 纯白一体顶部状态槽（融入输入胶囊内部上方，含发丝渐隐分隔线） */
+  readonly topTray?: ReactNode;
+  /** 发送键旁右侧动作（如深度思考、联网搜索浮层等） */
+  readonly trailingActions?: ReactNode;
+  /** 执行中/暂停/待审批时的蓝色文字互斥切换（排队发送｜插入补充），封装在 @lingshu/ui 遵守 U4 */
+  readonly sendModeToggle?: {
+    readonly mode: 'queue' | 'steer';
+    readonly onChange: (mode: 'queue' | 'steer') => void;
+    readonly pausedHint?: boolean;
+    readonly disabled?: boolean;
+  };
   /** 原位录音控制条（存在时替代输入区与底部工具栏并锁定 Enter） */
   readonly recorderBar?: ReactNode;
   readonly sendLabel?: string;
@@ -88,6 +99,9 @@ export function AiChatComposer({
   disabled = false,
   sendDisabled = false,
   allowEmptyTextSend = false,
+  topTray,
+  trailingActions,
+  sendModeToggle,
   recorderBar,
   sendLabel = '发送',
   stopLabel = '停止生成',
@@ -203,8 +217,13 @@ export function AiChatComposer({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={cn('workbench-composer relative p-3.5', dragging && 'ai-glow-focus', className)}
+      className={cn('workbench-composer relative overflow-visible', dragging && 'ai-glow-focus', className)}
     >
+      {topTray ? (
+        <div className="workbench-hairline-fade px-3.5 py-2">{topTray}</div>
+      ) : null}
+
+      <div className="p-3.5">
       {slashMenu ? (
         <div className="ai-glass absolute inset-x-0 bottom-full z-20 mb-2 rounded-xl p-1.5 shadow-overlay">
           {slashMenu}
@@ -298,8 +317,48 @@ export function AiChatComposer({
               {leadingTools}
             </div>
 
-            <div className="ml-auto flex shrink-0 items-center gap-2.5">
-              {shortcutHint && !isStreaming ? (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {trailingActions}
+
+              {sendModeToggle ? (
+                <div
+                  role="group"
+                  aria-label="发送方式选择"
+                  className="inline-flex items-center gap-1 text-label"
+                >
+                  <button
+                    type="button"
+                    disabled={sendModeToggle.disabled}
+                    aria-pressed={sendModeToggle.mode === 'queue'}
+                    onClick={() => sendModeToggle.onChange('queue')}
+                    className={cn(
+                      'rounded-sm px-1.5 py-0.5 transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
+                      sendModeToggle.mode === 'queue'
+                        ? 'font-semibold text-brand'
+                        : 'text-content-muted hover:text-content',
+                    )}
+                  >
+                    排队发送
+                  </button>
+                  <span aria-hidden="true" className="text-hairline">|</span>
+                  <button
+                    type="button"
+                    disabled={sendModeToggle.disabled}
+                    aria-pressed={sendModeToggle.mode === 'steer'}
+                    onClick={() => sendModeToggle.onChange('steer')}
+                    className={cn(
+                      'rounded-sm px-1.5 py-0.5 transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
+                      sendModeToggle.mode === 'steer'
+                        ? 'font-semibold text-brand'
+                        : 'text-content-muted hover:text-content',
+                    )}
+                  >
+                    {sendModeToggle.pausedHint ? '插入补充（继续后生效）' : '插入补充'}
+                  </button>
+                </div>
+              ) : null}
+
+              {shortcutHint && !isStreaming && !sendModeToggle ? (
                 <span className="hidden select-none text-label text-content-subtle/75 sm:inline">{shortcutHint}</span>
               ) : null}
 
@@ -338,6 +397,7 @@ export function AiChatComposer({
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }

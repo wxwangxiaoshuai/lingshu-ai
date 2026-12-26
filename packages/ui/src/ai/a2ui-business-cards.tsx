@@ -511,12 +511,12 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     },
   });
 
-  // 12. plan_board：AI 总管家多步任务规划白板卡（UI-01）
+  // 12. plan_board：AI 总管家多步任务规划白板卡（FR-18 升级：聚焦下一步 + 权限门禁 + 完整计划弹窗）
   registerA2UIBusinessCard('plan_board', {
-    allowedActionKinds: ['LOCAL_UI', 'AGENT_CONTINUE'],
-    render: ({ component }) => {
+    allowedActionKinds: ['LOCAL_UI', 'AGENT_CONTINUE', 'INSPECT_NAV'],
+    render: ({ component, readonlyMode }) => {
       const p = component.props as unknown as PlanBoardCardProps;
-      return <PlanBoardCard {...p} />;
+      return <PlanBoardCard {...p} readonlyMode={readonlyMode} />;
     },
   });
 
@@ -558,7 +558,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
   // 16. system_op_confirm：系统写操作分级确认与执行回执卡（947 UI-01）
   registerA2UIBusinessCard('system_op_confirm', {
     allowedActionKinds: ['HITL_DECISION', 'LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API'],
-    render: ({ component, canDecide, readonlyMode }) => {
+    render: ({ component, canDecide, readonlyMode, collapsedInviteReceipt }) => {
       const p = component.props as unknown as SystemOpConfirmCardProps;
       const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
       return (
@@ -567,6 +567,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           canDecide={effectiveCanDecide}
           cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
           readonlyMode={readonlyMode}
+          collapsedByNextTurn={collapsedInviteReceipt}
         />
       );
     },
@@ -809,9 +810,9 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
   // 36. wecom_feedback_digest：企微私域盲区与流失抗拒点复盘卡（928）
   registerA2UIBusinessCard('wecom_feedback_digest', {
     allowedActionKinds: ['INSPECT_NAV', 'DIRECT_API'],
-    render: ({ component }) => {
+    render: ({ component, readonlyMode }) => {
       const p = component.props as unknown as WecomFeedbackDigestCardProps;
-      return <WecomFeedbackDigestCard {...p} />;
+      return <WecomFeedbackDigestCard {...p} readonlyMode={readonlyMode} />;
     },
   });
 

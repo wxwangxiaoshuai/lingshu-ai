@@ -157,3 +157,20 @@
 
 - 推荐先补测试计划：> `/my-create-test-plan 929`
 - 或直接进入第一批实施（同步落实 R3-01～R3-04）：> 请按 `mai-specs/929-orchestrator-turn-experience/design/TECH_DESIGN.md`、`CODE_DESIGN.md` 及 `review/design_review.md` 第三轮通过条件（R3-01～R3-04）开始实施 929 第一批（T1～T6）。
+
+---
+
+## 9. 929 增量（FR-16～20）独立架构评审与修订复核（2026-12-26）
+
+- **审查对象**：`TECH_DESIGN.md §6`、`CODE_DESIGN.md §12`，对照 `PRD.md#workbench-polish`（FR-16～20 / AC-16～20）、`workbench-liquid.html`、`lingshu-ui-ux`、`a2ui-patterns` 与真实源码。
+- **首轮发现与即时修订闭环**：
+  - **P0-1（已闭环）**：`PlanBoardCardPropsSchema` 保留 `collapsedByDefault`，`WebSourcesCardPropsSchema` 保留 `defaultExpanded`，`PlanBoardStepSchema.errorMessage` 保持 `max(300)`，严守向后兼容历史 WAL 快照。
+  - **P0-2（已闭环）**：`WebSourceItemSchema.url` 保持 `max(2048).refine(isSafeExternalHttpUrl, '仅允许 http/https 外链')`，维持 BR-08 XSS 防线。
+  - **P0-3（已闭环）**：跨轮归并改为作用在实际渲染层 `turn.timeline`（`CardSlot.frames[]`），保留多帧协议序列交由 `reduceA2UISurfaces` 归并，并提升 `resolveCards` 至会话级处理跨轮 `system_op_confirm` 替换；`applyA2uiSurfaceEvent` 仅新旧均为 `updateComponents` 时原位替换。
+  - **P1-1（已闭环）**：`kb_search`（`builtin-tools.ts`）同样基于 `execCtx.turnState` 累积去重并分配全局递增 `refIndex`（`1..10`），`KbCitationItemSchema` 增可选 `refIndex`，避免同轮多次检索编号错位。
+  - **P1-2（已闭环）**：`ComplianceHighlightedText` 先按原始 UTF-16 `start/end` 切片再对各段独立渲染/清洗（零偏移错位）；`AiMarkdown` 叶子文本递归解析泡泡，严格跳过代码块与行内代码。
+  - **P1-3（已闭环）**：`LIQUID_INSPECT_MODAL_KINDS` 增补 `'plan_board_detail'`，`plan_board` 补齐 `allowedActionKinds` 含 `'INSPECT_NAV'` 并透传 `readonlyMode`。
+  - **P1-4（已闭环）**：离屏「立即审阅」以 `ApprovalInspectModal` 作为通用快审兜底（裁决后 `refreshSessionDetail()`）+ 摘要条保留「定位」直达原卡查看专用 Diff。
+  - **P1-5（已闭环）**：输入区蓝色文字互斥切换（`排队发送｜插入补充`）与顶部纯白一体状态槽全部下沉 `packages/ui/src/ai/`，满足 U4 零视觉类名门禁。
+  - **P2-1～P2-3（已采纳）**：`PlanBoardCard` 用 `state={allDone && collapsed ? 'converged' : 'interactive'}` 零改动 `LiquidSurfaceFrame`；`PersonalMemoryNoticeBar` 保持 `compact` 单行态；离屏 `IntersectionObserver` 显现加 `120ms` 防抖且跳过 `loadingEarlier`，消失 `0ms` 即时清除。
+- **复核结论**：**通过**（0 未闭环 P0 / 0 未闭环 P1），具备按 T12～T17 进入编码实施的完整条件。

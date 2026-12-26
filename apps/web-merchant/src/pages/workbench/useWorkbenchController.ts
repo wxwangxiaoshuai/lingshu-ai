@@ -1204,8 +1204,24 @@ export function useWorkbenchController(opts: {
     [activeSession?.id, refreshSessionDetail],
   );
 
+  const inFlightApprovalsRef = useRef<Set<string>>(new Set());
+  const resolvedApprovalsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    inFlightApprovalsRef.current.clear();
+    resolvedApprovalsRef.current.clear();
+  }, [activeSession?.id]);
+
   const handleHitlDecide = useCallback(
     async (input: Extract<LiquidActionSpec, { kind: 'HITL_DECISION' }>) => {
+      // FR-16：前端提交中 / 已终态双锁防重入，杜绝双击或模态框与原卡并发重复提交
+      if (
+        inFlightApprovalsRef.current.has(input.approvalId) ||
+        resolvedApprovalsRef.current.has(input.approvalId)
+      ) {
+        return { preferenceCreatedId: null };
+      }
+      inFlightApprovalsRef.current.add(input.approvalId);
       try {
         const res = await merchantAgentApi.decideApproval(input.approvalId, {
           decision: input.decision,
@@ -1216,6 +1232,7 @@ export function useWorkbenchController(opts: {
           autoApproveFuture: input.autoApproveFuture,
           idempotencyKey: input.idempotencyKey,
         });
+        resolvedApprovalsRef.current.add(input.approvalId);
         // 立即消费 decide 回执中的 turnStatus，消除批准后页面仍停在 WAITING 的错位感
         const decidedTurnStatus = res.turnStatus;
         if (res.turnId && decidedTurnStatus) {
@@ -1249,13 +1266,18 @@ export function useWorkbenchController(opts: {
           preferenceCreatedId: res.preferenceCreatedId ?? null,
         };
       } catch (err) {
-        // 409 冲突（如另一窗口已处理）：只读刷新快照追平，不引导用户重复批准
+        // 409 冲突（如另一窗口已处理）：锁入终态集合并只读刷新快照追平，不引导用户重复批准
         const status = (err as { httpStatus?: number; status?: number } | null)?.httpStatus ??
           (err as { status?: number } | null)?.status;
-        if (status === 409 && activeSessionIdRef.current) {
-          void refreshSessionDetail(activeSessionIdRef.current);
+        if (status === 409) {
+          resolvedApprovalsRef.current.add(input.approvalId);
+          if (activeSessionIdRef.current) {
+            void refreshSessionDetail(activeSessionIdRef.current);
+          }
         }
         throw err;
+      } finally {
+        inFlightApprovalsRef.current.delete(input.approvalId);
       }
     },
     [refreshSessionDetail],

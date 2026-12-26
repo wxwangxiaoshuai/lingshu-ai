@@ -6,7 +6,10 @@ import {
   type ComplianceAnnotationItem,
   type ProjectedSessionMessage,
 } from '@lingshu/shared';
-import { buildTurnTimeline } from './workbench-timeline.js';
+import {
+  buildTurnTimeline,
+  deduplicateSessionTimelineInPlace,
+} from './workbench-timeline.js';
 import type { StepRailItem } from '@lingshu/ui';
 
 export interface GroupedUserItem {
@@ -298,5 +301,5 @@ export function groupMessagesIntoTurns(
       });
     }
   }
-  return withCancelledFallback;
+  return deduplicateSessionTimelineInPlace(withCancelledFallback);
 }
