@@ -89,6 +89,7 @@ export interface AssembleSystemPacksDeps {
   readonly desktopDispatcher?: DesktopPackDispatcherPort;
   readonly desktopStatusPort?: DesktopStatusQueryPort;
   readonly desktopSlotSelector?: DesktopSlotSelector;
+  readonly commentMiningService?: import('@lingshu/core-domains/comment-mining').CommentMiningService;
   readonly toolBillingGate?: ToolBillingGatePort;
   readonly assetVersion?:Parameters<typeof createAssetDistribution>[0]['version'];
   readonly geoPackDeps?: SysGeoPackDeps;
@@ -182,6 +183,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
             webSearchProvider: deps.webSearchProvider,
             creditQueryPort: deps.creditQueryPort,
             toolBillingGate: deps.toolBillingGate,
+            commentMiningService: deps.commentMiningService,
           }),
         ]
       : []),

@@ -382,4 +382,49 @@ describe('open_desktop 925 能力包与频控降级', () => {
       expect(String(props['noticeMessage'])).toContain('门店已停用');
     }
   });
+
+  it('装配 commentMiningService 后注册 desktop_comments_scan 并透传真实 turnId 与 executionId（P0-1）', async () => {
+    const dispatcher = makeMockDispatcher();
+    const precheckAndDispatchScan = vi.fn().mockResolvedValue({
+      status: 'DISPATCHED',
+      batchId: 'cmtb_1',
+      desktopExecutionId: 'dexec_turn_1',
+      platform: 'douyin',
+      slotId: 'dslot_1',
+      online: true,
+    });
+    const pack = createOpenDesktopPack({
+      dispatcher,
+      complianceGuard: dummyCompliance,
+      commentMiningService: {
+        precheckAndDispatchScan,
+      } as unknown as import('@lingshu/core-domains/comment-mining').CommentMiningService,
+    });
+
+    const scanTool = pack.tools.find((t) => t.name === 'desktop_comments_scan');
+    expect(scanTool).toBeDefined();
+
+    const turnId = IdFactory.agentTurn();
+    const executionId = IdFactory.agentLedgerEntry();
+    const res = await scanTool!.execute(
+      makeCtx(),
+      { mode: 'OWN_WORKS', platform: 'douyin' },
+      new AbortController().signal,
+      { executionId, turnId, isHeadless: false },
+    );
+    expect(precheckAndDispatchScan).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        mode: 'OWN_WORKS',
+        platform: 'douyin',
+        triggerSource: 'MANUAL',
+        turnId,
+        executionId,
+      }),
+    );
+    expect(res).toMatchObject({
+      __asyncDispatched: true,
+      externalJobId: 'dexec_turn_1',
+    });
+  });
 });

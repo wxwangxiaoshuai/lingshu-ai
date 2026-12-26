@@ -48,6 +48,8 @@ export interface IngestLeadInput {
   readonly assigneeUserId?: UserId | null;
   /** CSV_IMPORT 强制 false；外部获客默认 true；手动录入由入参显式决定 */
   readonly autoHandoff?: boolean;
+  /** 可选：新建线索初始状态（默认 NEW；同行评论复制/回复顺手入池时传 CONTACTING） */
+  readonly initialStatus?: 'NEW' | 'CONTACTING';
   readonly triggerSource?: LeadHandoffTriggerSource;
   /** 可选：事件原发生时间（供迟到回流事件按原触达时间入库重算末次归因） */
   readonly touchedAt?: Date;
@@ -173,10 +175,29 @@ export interface IngestLeadsBatchResult {
   readonly leadIdByExternalUserId: ReadonlyMap<string, LeadId>;
 }
 
+export interface AppendTouchpointToLeadInput {
+  readonly leadId: LeadId;
+  readonly idempotencyKey: string;
+  readonly sourceChannel: 'SOCIAL_COMMENT';
+  readonly attributionMode: 'SOFT';
+  readonly sourceObjectType?: string | null;
+  readonly sourceObjectId?: string | null;
+  readonly sourceObjectName?: string | null;
+  readonly intentTag?: string | null;
+  readonly touchedAt?: Date;
+  readonly metadata?: Record<string, unknown>;
+}
+
 export interface LeadIngestPort {
   ingestLead(ctx: TenantContext, input: IngestLeadInput): Promise<IngestLeadResult>;
   /** 批量入池（928 存量外部联系人同步专用：单页 <=100 一次性 IN 查重+批量写，autoHandoff=false，P1-4J） */
   ingestLeadsBatch?(ctx: TenantContext, items: readonly IngestLeadsBatchItem[]): Promise<IngestLeadsBatchResult>;
+  /** 924 软归因合并专用：事务内向既有线索幂等追加 SOCIAL_COMMENT 软归因触点（严禁跨域直写 lead_touchpoints） */
+  appendTouchpointToLead?(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: AppendTouchpointToLeadInput,
+  ): Promise<{ readonly isIdempotentReplay: boolean; readonly touchpointId: string }>;
   importLeadsCsv(ctx: TenantContext, input: ImportLeadsCsvInput): Promise<ImportLeadsCsvResult>;
   registerSourceChannel(spec: LeadSourceChannelSpec): void;
 }

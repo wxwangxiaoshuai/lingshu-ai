@@ -10,13 +10,19 @@ export interface ViralRoiPanelProps {
   readonly roi: ViralRoiOverviewResponse | null;
   readonly canPublish: boolean;
   readonly onRefresh: (publishItemId: string) => void;
+  readonly onScanComments?: (row: RoiWorkRow) => void;
 }
 
 function engagementOf(row: RoiWorkRow): number {
   return (row.likes ?? 0) + (row.collects ?? 0) + (row.comments ?? 0);
 }
 
-function roiColumns(canViewLeads: boolean, canPublish: boolean, onRefresh: (id: string) => void): readonly DataTableColumn<RoiWorkRow>[] {
+function roiColumns(
+  canViewLeads: boolean,
+  canPublish: boolean,
+  onRefresh: (id: string) => void,
+  onScanComments?: (row: RoiWorkRow) => void,
+): readonly DataTableColumn<RoiWorkRow>[] {
   return [
     {
       key: 'title',
@@ -96,9 +102,16 @@ function roiColumns(canViewLeads: boolean, canPublish: boolean, onRefresh: (id: 
           );
         }
         return (
-          <ViralButton size="card" variant="secondary" onClick={() => onRefresh(row.publishItemId)}>
-            刷新数据
-          </ViralButton>
+          <div className="flex items-center gap-1.5">
+            {onScanComments ? (
+              <ViralButton size="card" variant="ghost" onClick={() => onScanComments(row)}>
+                扫评论找客户
+              </ViralButton>
+            ) : null}
+            <ViralButton size="card" variant="secondary" onClick={() => onRefresh(row.publishItemId)}>
+              刷新数据
+            </ViralButton>
+          </div>
         );
       },
     },
@@ -136,7 +149,7 @@ export function ViralRoiPanel(props: ViralRoiPanelProps) {
   const [trendOpen, setTrendOpen] = useState(false);
   const trendWork = roi?.works[0];
   const totalEngage = (roi?.works ?? []).reduce((sum, w) => sum + engagementOf(w), 0);
-  const columns = roiColumns(Boolean(roi?.canViewLeads), props.canPublish, props.onRefresh);
+  const columns = roiColumns(Boolean(roi?.canViewLeads), props.canPublish, props.onRefresh, props.onScanComments);
 
   return (
     <div className="flex flex-col gap-4">

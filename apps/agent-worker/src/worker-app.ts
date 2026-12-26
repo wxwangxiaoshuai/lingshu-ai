@@ -28,6 +28,12 @@ import {
 } from '@lingshu/core-domains/agent-ops';
 import { createAssetDistribution } from '@lingshu/core-domains/assets';
 import {
+  createCommentMiningBusinessContextAdapter,
+  createCommentMiningComplianceAdapter,
+  createCommentMiningDesktopDispatcherAdapter,
+  createCommentMiningService,
+} from '@lingshu/core-domains/comment-mining';
+import {
   createComplianceMerchantService,
   registerComplianceFileScenePolicies,
 } from '@lingshu/core-domains/compliance';
@@ -1109,6 +1115,39 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     logger,
   });
 
+  const commentMiningService = createCommentMiningService({
+    db: dbHandle.db,
+    lock: redisLock,
+    slotSelector: desktopSlotSelector,
+    entitlementPort: {
+      async getActivePlanCode(tenantId) {
+        const sub = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+          subscriptionRepository.findByTenant(tx, tenantId),
+        );
+        return sub?.planCode ?? 'TRIAL';
+      },
+    },
+    creditPort: {
+      async getAvailablePoints(tenantId) {
+        if (!opts.creditQueryPort) return { availablePoints: 0 };
+        const summary = await opts.creditQueryPort.getAccountSummaryByTenantId(tenantId);
+        return { availablePoints: summary.availablePoints };
+      },
+    },
+    desktopDispatcher: createCommentMiningDesktopDispatcherAdapter({
+      db: dbHandle.db,
+      redis: redisHandle.client,
+      slotSelector: desktopSlotSelector,
+      handsGateway: desktopHandsGateway,
+    }),
+    leadIngestPort,
+    compliancePort: createCommentMiningComplianceAdapter(complianceGuard),
+    businessContextPort: createCommentMiningBusinessContextAdapter({
+      db: dbHandle.db,
+      publicBaseUrl: geoPublicBaseUrl,
+    }),
+  });
+
   const { registry: systemPackRegistry, customCardBuilders } = assembleWorkerSystemPacks({
     assetVersion:async tenantId=>{
       const {version}=await defaultCompliance.snapshotCache.getSnapshot({tenantId,channel:'GENERAL'});
@@ -1143,6 +1182,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     desktopDispatcher,
     desktopStatusPort,
     desktopSlotSelector,
+    commentMiningService,
     toolBillingGate: runtimeBridge.toolBillingGate,
     geoPackDeps: {
       publicBaseUrl:geoPublicBaseUrl,

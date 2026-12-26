@@ -112,3 +112,6 @@ export * from './repositories/wecom-nurture-sync.repository.js';
 export * from './repositories/wecom-nurture-write.repository.js';
 export * from './repositories/wecom-sidebar.repository.js';
 export * from './repositories/wecom-group.repository.js';
+export * from './schema/comment-mining.js';
+export * from './repositories/comment-mining.repo.js';
+export * from './testing/comment-mining-fixture-cleanup.js';

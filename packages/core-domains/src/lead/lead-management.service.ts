@@ -140,6 +140,7 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
             status: query.status,
             intentLevel: query.intentLevel,
             sourceChannel: query.sourceChannel,
+            viewFilter: query.viewFilter,
             handoffState: query.handoffState,
             assigneeUserId: query.assigneeUserId,
             keyword: query.keyword,

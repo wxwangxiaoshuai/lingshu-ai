@@ -207,6 +207,7 @@ export const covers: readonly string[] = [
   'DesktopExecutionCard',
   'PublicContentIntelCard',
   'ContentInspectCard',
+  'CommentLeadRadarCard',
   'GeoRealtimeProbeCard',
   'GeoDiagnosisCard',
   'GeoAnchorSyncCard',

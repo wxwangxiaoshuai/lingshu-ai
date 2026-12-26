@@ -148,6 +148,18 @@ export function PublicContentIntelCard({
                             }}
                           />
                         ) : null}
+                        {safeUrl && canWriteAction ? (
+                          <LiquidActionButton
+                            label="挖评论线索"
+                            variant="ghost"
+                            size="sm"
+                            action={{
+                              kind: 'AGENT_CONTINUE',
+                              actionName: 'comment_mining.scan_target_work',
+                              readableIntent: `请帮我只读扫描这条爆款作品的评论区，挖出高意向准客户：${item.url}`,
+                            }}
+                          />
+                        ) : null}
                         {canWriteAction ? (
                           <LiquidActionButton
                             label="一键追爆"

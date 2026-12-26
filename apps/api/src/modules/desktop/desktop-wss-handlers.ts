@@ -80,6 +80,18 @@ export interface ViralDesktopSettledEnqueuePayload {
   readonly evidenceFileIds?: readonly string[];
 }
 
+export interface CommentScanSettledEnqueuePayload {
+  readonly tenantId: TenantId;
+  readonly desktopExecutionId: string;
+  readonly succeeded: boolean;
+  readonly riskCircuitOpen?: boolean;
+  readonly workId?: string | null;
+  readonly workTitle?: string | null;
+  readonly workAuthorName?: string | null;
+  readonly comments?: ReadonlyArray<Record<string, unknown>>;
+  readonly failureReasonZh?: string;
+}
+
 export interface WssHandlersDeps {
   readonly db: LingShuDb;
   readonly redis: DesktopRedisClient;
@@ -94,6 +106,8 @@ export interface WssHandlersDeps {
   readonly enqueueGeoDesktopSettled?: (payload: GeoDesktopSettledEnqueuePayload) => Promise<void>;
   /** Feature 931：追爆发布/回采到达终态时幂等入队 viral.desktop-exec-settled（R2-P1-3） */
   readonly enqueueViralDesktopSettled?: (payload: ViralDesktopSettledEnqueuePayload) => Promise<void>;
+  /** Feature 924：公域评论区只读巡检到达终态时入队 comment-scan-settled（延迟 Turn 唤醒消除竞态 F-01） */
+  readonly enqueueCommentScanSettled?: (payload: CommentScanSettledEnqueuePayload) => Promise<void>;
   /** Feature 934：NEED_HUMAN 阶段实时签发 120s 二维码预签名 URL */
   readonly signVerifyMediaUrl?: (cosKey: string, ttlSec: number) => Promise<string | null>;
 }
@@ -367,18 +381,24 @@ export async function handleHandsResult(
         ? `${payload.output ?? ''}\n\n[系统指令] 请基于上述真实采集结果提炼钩子、结构与评论痛点后，必须立即调用 desktop_present_inspect_card(executionId="${payload.executionId}", ...) 呈现单条爆款深挖卡，严禁在正文中手写长表。`
         : (payload.output ?? '');
 
-    const sig = await agentSignalRepository.signalTurn(tx, tenantId, {
-      signalKey: SignalKeys.exec(payload.executionId as AgentLedgerEntryId),
-      idempotencyKey: `desktop_result:${exec.id}:${payload.status}`,
-      targetStatus: terminalStatus,
-      resultJson: {
-        ok: terminalStatus === 'COMPLETED',
-        output: signalOutput,
-        errorCode: payload.errorCode,
-        evidenceRefs: verifiedEvidenceRefs ?? undefined,
-      },
-      now,
-    });
+    // Feature 924（F-01 / F-05）：comments.scan 延迟 Turn 唤醒（由 job-worker 结算发卡后唤醒）；comments.prefill_reply 走 Redis pubsub 15s 直连回执
+    const isCommentScanAction = exec.actionCode === 'comments.scan';
+    const isCommentPrefillAction = exec.actionCode === 'comments.prefill_reply';
+    const sig =
+      isCommentScanAction || isCommentPrefillAction
+        ? { shouldPublishWake: false as const, turnId: null as AgentTurnId | null }
+        : await agentSignalRepository.signalTurn(tx, tenantId, {
+            signalKey: SignalKeys.exec(payload.executionId as AgentLedgerEntryId),
+            idempotencyKey: `desktop_result:${exec.id}:${payload.status}`,
+            targetStatus: terminalStatus,
+            resultJson: {
+              ok: terminalStatus === 'COMPLETED',
+              output: signalOutput,
+              errorCode: payload.errorCode,
+              evidenceRefs: verifiedEvidenceRefs ?? undefined,
+            },
+            now,
+          });
 
     const shouldCollapse = INTEL_COLLAPSIBLE_ACTION_CODES.has(exec.actionCode);
     let committed = await appendDesktopCardUpdate(tx, tenantId, exec.turnId, payload.executionId, terminalStatus, {
@@ -510,12 +530,45 @@ export async function handleHandsResult(
         }
       : null;
 
+    // Feature 924：comments.scan 终态入队异步结算，comments.prefill_reply 走 15s pubsub 通知
+    const commentScanSettledPayload: CommentScanSettledEnqueuePayload | null = isCommentScanAction
+      ? {
+          tenantId,
+          desktopExecutionId: payload.executionId,
+          succeeded: terminalStatus === 'COMPLETED',
+          riskCircuitOpen: parsedOut?.['riskCircuitOpen'] === true,
+          workId: typeof parsedOut?.['workId'] === 'string' ? (parsedOut['workId'] as string) : null,
+          workTitle: typeof parsedOut?.['workTitle'] === 'string' ? (parsedOut['workTitle'] as string) : null,
+          workAuthorName:
+            typeof parsedOut?.['workAuthorName'] === 'string' ? (parsedOut['workAuthorName'] as string) : null,
+          comments: Array.isArray(parsedOut?.['comments'])
+            ? (parsedOut['comments'] as ReadonlyArray<Record<string, unknown>>)
+            : [],
+          failureReasonZh: terminalStatus === 'FAILED' ? payload.output?.slice(0, 240) : undefined,
+        }
+      : null;
+
+    const commentPrefillDonePayload: { readonly prefilled: boolean; readonly fallbackReasonZh?: string } | null =
+      isCommentPrefillAction
+        ? {
+            prefilled: terminalStatus === 'COMPLETED' && parsedOut?.['prefilled'] === true,
+            fallbackReasonZh:
+              typeof parsedOut?.['fallbackReasonZh'] === 'string'
+                ? (parsedOut['fallbackReasonZh'] as string)
+                : terminalStatus === 'FAILED'
+                  ? payload.output?.slice(0, 200) || '桌面端预填失败，已自动复制话术'
+                  : undefined,
+          }
+        : null;
+
     return {
       wakeTurnId: sig.shouldPublishWake ? sig.turnId : null,
       committed,
       shouldPullNext: true,
       geoSettledPayload,
       viralSettledPayload,
+      commentScanSettledPayload,
+      commentPrefillDonePayload,
       riskCooldownSlotId,
       platform: typeof exec.argsJson?.['platform'] === 'string' ? exec.argsJson['platform'] : undefined,
     };
@@ -553,6 +606,29 @@ export async function handleHandsResult(
         '935 终态出口入队 viral.desktop-exec-settled 失败',
       );
     });
+  }
+
+  if (txResult.commentScanSettledPayload && deps.enqueueCommentScanSettled) {
+    await deps.enqueueCommentScanSettled(txResult.commentScanSettledPayload).catch((err) => {
+      deps.logger.warn(
+        { err, tenantId, executionId: payload.executionId },
+        '924 终态出口入队 comment-scan-settled 失败',
+      );
+    });
+  }
+
+  if (txResult.commentPrefillDonePayload) {
+    await deps.redis
+      .publish(
+        RedisKeys.desktopExecDoneChannel(tenantId, payload.executionId),
+        JSON.stringify(txResult.commentPrefillDonePayload),
+      )
+      .catch((err) => {
+        deps.logger.warn(
+          { err, tenantId, executionId: payload.executionId },
+          '924 发布 comments.prefill_reply 终态回执失败',
+        );
+      });
   }
 
   if (txResult.committed) {

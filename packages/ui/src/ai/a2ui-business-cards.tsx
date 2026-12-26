@@ -4,6 +4,7 @@ import {
   HITL_APPROVAL_STATUS_LABELS,
   OFFICIAL_AI_AGENT_CATALOG,
   type BusinessProfileUpdateCardProps,
+  type CommentLeadRadarCardProps,
   type ContentInspectCardProps,
   type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
@@ -69,6 +70,7 @@ import { DelegationTaskGraphCard } from './delegation-task-graph-card.js';
 import { DesktopExecutionCard } from './desktop-execution-card.js';
 import { PublicContentIntelCard } from './public-content-intel-card.js';
 import { ContentInspectCard } from './content-inspect-card.js';
+import { CommentLeadRadarCard } from './comment-lead-radar-card.js';
 import { GeoRealtimeProbeCard } from './geo-realtime-probe-card.js';
 import { GeoDiagnosisCard } from './geo-diagnosis-card.js';
 import { GeoAnchorSyncCard } from './geo-anchor-sync-card.js';
@@ -860,6 +862,15 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component, canGenerate, readonlyMode }) => {
       const p = component.props as unknown as GeoRealtimeProbeCardProps;
       return <GeoRealtimeProbeCard {...p} canGenerate={canGenerate ?? true} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 42. comment_lead_radar：公域评论区高意向线索雷达卡（924）
+  registerA2UIBusinessCard('comment_lead_radar', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'AGENT_CONTINUE', 'DIRECT_API'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as CommentLeadRadarCardProps;
+      return <CommentLeadRadarCard {...p} readonlyMode={readonlyMode} />;
     },
   });
 }

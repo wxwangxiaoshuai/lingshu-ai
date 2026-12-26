@@ -93,6 +93,17 @@ export interface ProactiveExecutorDeps {
       readonly cardPayload: import('@lingshu/shared').ProactiveBriefProps;
     }>;
   }>;
+  /** Feature 924：公域评论区每日自动巡检执行分支（异步多槽位派发，返回 ASYNC_DISPATCHED） */
+  readonly commentPatrolRoutineTrigger?: (input: {
+    readonly ctx: TenantContext;
+    readonly routine: ProactiveRoutineRow;
+    readonly runId: ProactiveRoutineRunId;
+    readonly windowKey: string;
+  }) => Promise<{
+    readonly dispatchedCount: number;
+    readonly skippedReasonZh?: string;
+    readonly summaryText: string;
+  }>;
 }
 
 export interface ExecuteRoutineOptions {
@@ -537,6 +548,73 @@ export function createProactiveRoutineExecutor(deps: ProactiveExecutorDeps) {
             }
           });
           return { mode: 'SYNC', status: 'SUCCEEDED', summaryText: res.summaryText, runId: run.id, broadcastId: firstBroadcastId };
+        } catch (err) {
+          await checkLease();
+          const safeMsg = sanitizeErrorMessage(err);
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              safeMsg,
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: `执行失败：${safeMsg}`, runId: run.id };
+        }
+      }
+
+      if (preflight.routine.routineType === 'PUBLIC_COMMENT_PATROL') {
+        if (!deps.commentPatrolRoutineTrigger) {
+          await checkLease();
+          await withTenantTransaction(deps.db, tenantId, (tx) =>
+            recordFailureAndAutoPauseInTx(
+              tx,
+              tenantId,
+              preflight.routine,
+              run.id,
+              preflight.recipients,
+              options.triggerMode,
+              '公域评论每日巡检执行器未配置',
+              null,
+              now,
+            ),
+          );
+          return { mode: 'SYNC', status: 'FAILED', summaryText: '公域评论每日巡检执行器未配置', runId: run.id };
+        }
+        try {
+          const dispatchRes = await deps.commentPatrolRoutineTrigger({
+            ctx: preflight.ownerCtx,
+            routine: preflight.routine,
+            runId: run.id,
+            windowKey: options.windowKey,
+          });
+          await checkLease();
+          if (dispatchRes.dispatchedCount > 0) {
+            return {
+              mode: 'ASYNC_DISPATCHED',
+              status: 'RUNNING',
+              runId: run.id,
+              summaryText: dispatchRes.summaryText,
+            };
+          }
+          await withTenantTransaction(deps.db, tenantId, async (tx) => {
+            await proactiveRoutineRepository.finishRun(tx, tenantId, run.id, {
+              status: 'SKIPPED_NORMAL',
+              consumedPoints: 0,
+              summaryText: truncateText(dispatchRes.skippedReasonZh ?? dispatchRes.summaryText, 400),
+            });
+          });
+          return {
+            mode: 'SYNC',
+            status: 'SKIPPED_NORMAL',
+            summaryText: dispatchRes.skippedReasonZh ?? dispatchRes.summaryText,
+            runId: run.id,
+          };
         } catch (err) {
           await checkLease();
           const safeMsg = sanitizeErrorMessage(err);

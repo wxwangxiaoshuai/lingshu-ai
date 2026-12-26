@@ -75,6 +75,10 @@
     "./wecom": {
       "types": "./dist/wecom/index.d.ts",
       "import": "./dist/wecom/index.js"
+    },
+    "./comment-mining": {
+      "types": "./dist/comment-mining/index.d.ts",
+      "import": "./dist/comment-mining/index.js"
     }
   },
   "scripts": {

@@ -1542,6 +1542,104 @@ export function useWorkbenchController(opts: {
             body: JSON.stringify({}),
           });
         },
+        'comment_mining.ingest_lead': async (payload: Record<string, unknown>) => {
+          const res = await merchantFetch<{ ingestedCount: number; skippedLockedCount: number }>(
+            '/api/v1/merchant/comment-mining/items/ingest',
+            {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            },
+          );
+          toast.success(
+            res.ingestedCount > 0
+              ? `已将 ${res.ingestedCount} 条公域评论线索加入线索池`
+              : '所选评论已在线索池中',
+          );
+          return res;
+        },
+        'comment_mining.mark_replied': async (payload: Record<string, unknown>) => {
+          const itemId = typeof payload.itemId === 'string' ? payload.itemId : '';
+          if (!itemId) throw new Error('缺少评论标识');
+          const res = await merchantFetch(
+            `/api/v1/merchant/comment-mining/items/${encodeURIComponent(itemId)}/status`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ actionStatus: 'REPLIED' }),
+            },
+          );
+          toast.success('已标记为已回复');
+          return res;
+        },
+        'comment_mining.ignore_item': async (payload: Record<string, unknown>) => {
+          const itemId = typeof payload.itemId === 'string' ? payload.itemId : '';
+          if (!itemId) throw new Error('缺少评论标识');
+          const res = await merchantFetch(
+            `/api/v1/merchant/comment-mining/items/${encodeURIComponent(itemId)}/status`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ actionStatus: 'IGNORED' }),
+            },
+          );
+          toast.info('已忽略该条评论');
+          return res;
+        },
+        'comment_mining.recheck_reply': async (payload: Record<string, unknown>) => {
+          const itemId = typeof payload.itemId === 'string' ? payload.itemId : '';
+          const replyText = typeof payload.replyText === 'string' ? payload.replyText : '';
+          if (!itemId || !replyText) throw new Error('缺少话术内容');
+          const res = await merchantFetch<{ passed: boolean; finalText: string; blockedReasons: string[] }>(
+            `/api/v1/merchant/comment-mining/items/${encodeURIComponent(itemId)}/recheck-reply`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ replyText }),
+            },
+          );
+          if (res.passed) {
+            toast.success('已通过防吞评与合规复检并保存');
+          } else {
+            toast.warning(`已自动替换敏感引流词：${res.blockedReasons.join('、')}`);
+          }
+          return res;
+        },
+        'comment_mining.prefill_reply': async (payload: Record<string, unknown>) => {
+          const itemId = typeof payload.itemId === 'string' ? payload.itemId : '';
+          if (!itemId) throw new Error('缺少评论标识');
+          const res = await merchantFetch<{
+            prefilled: boolean;
+            fallbackToLightCopy: boolean;
+            replyText: string;
+            targetUrl: string;
+            reasonZh?: string;
+          }>(`/api/v1/merchant/comment-mining/items/${encodeURIComponent(itemId)}/prefill-reply`, {
+            method: 'POST',
+            body: JSON.stringify({
+              replyText: typeof payload.replyText === 'string' ? payload.replyText : undefined,
+            }),
+          });
+          if (res.prefilled) {
+            toast.success('已在桌面端为您定位并填入草稿，请核对后手动点击发送');
+          } else {
+            try {
+              await navigator.clipboard?.writeText(res.replyText);
+            } catch {
+              // 剪贴板不可用时静默降级
+            }
+            toast.info(res.reasonZh ?? '已自动复制安全话术，请点「去评论区」手动粘贴回复');
+          }
+          return res;
+        },
+        'comment_mining.update_reply_mode': async (payload: Record<string, unknown>) => {
+          const res = await merchantFetch('/api/v1/merchant/comment-mining/preferences/reply-mode', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          });
+          toast.success(
+            payload.replyMode === 'DESKTOP_PREFILL'
+              ? '已切换为桌面端辅助定位预填'
+              : '已切换为轻路径一键复制模式',
+          );
+          return res;
+        },
         'assets.save_from_media':async(payload:Record<string,unknown>,meta?:LiquidDirectApiMeta)=>
           merchantFetch('/api/v1/merchant/assets/import',{method:'POST',body:JSON.stringify({
             source:'OPEN_MEDIA',fileId:payload.fileId,storeId:currentStoreId??undefined,

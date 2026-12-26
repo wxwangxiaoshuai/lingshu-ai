@@ -391,6 +391,14 @@ export const RedisKeys = {
   wecomContactIngestLock(tenantId: TenantId, extId: string): string {
     return RedisKeys.tenant(tenantId, 'wecom', `contact-ingest-lock:${extId}`);
   },
+  /** 桌面端短超时同步等待终态通知频道（如 924 comments.prefill_reply 15s 等待） */
+  desktopExecDoneChannel(tenantId: TenantId, executionId: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop', `exec_done:${executionId}`);
+  },
+  /** 924 公域评论巡检套餐配额并发预检分布式短锁键 */
+  commentMiningQuotaLock(tenantId: TenantId): string {
+    return RedisKeys.tenant(tenantId, 'comment_mining', 'quota_lock');
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

@@ -12,6 +12,7 @@ import {
   type LeadIntentLevel,
   type StoreId,
   type TenantContext,
+  type TenantId,
 } from '@lingshu/shared';
 import {
   leadConfigRepository,
@@ -35,6 +36,7 @@ import {
 import { assertLeadStoreAccess, decideMergeBehavior } from './domain/lead-lifecycle.domain.js';
 import type { LeadDomainEventBus } from './lead-event-bus.js';
 import type {
+  AppendTouchpointToLeadInput,
   HandoffBusPort,
   ImportLeadsCsvInput,
   ImportLeadsCsvResult,
@@ -248,7 +250,7 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
             externalPlatform: extPlatform,
             externalAccountId: extAccountId,
             contactNote,
-            status: 'NEW',
+            status: input.initialStatus ?? 'NEW',
             intentLevel,
             assigneeUserId: input.assigneeUserId ?? null,
             firstTouchChannel: resolved.sourceChannel,
@@ -648,9 +650,45 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
     }
   }
 
+  async function appendTouchpointToLead(
+    tx: TenantTx,
+    tenantId: TenantId,
+    input: AppendTouchpointToLeadInput,
+  ): Promise<{ readonly isIdempotentReplay: boolean; readonly touchpointId: string }> {
+    const existingTp = await leadRepository.findTouchpointByIdempotencyKey(tx, tenantId, input.idempotencyKey);
+    if (existingTp) {
+      return { isIdempotentReplay: true, touchpointId: existingTp.id };
+    }
+    const lead = await leadRepository.findByIdForUpdate(tx, tenantId, input.leadId);
+    if (!lead) {
+      throw AppError.notFound('目标线索不存在或已删除');
+    }
+    const now = new Date();
+    const touchedAt = input.touchedAt ?? now;
+    const tp = await leadRepository.createTouchpoint(tx, tenantId, {
+      leadId: input.leadId,
+      storeId: lead.storeId as StoreId,
+      idempotencyKey: input.idempotencyKey,
+      sourceChannel: input.sourceChannel,
+      attributionMode: input.attributionMode,
+      sourceObjectType: input.sourceObjectType ?? 'SOCIAL_WORK',
+      sourceObjectId: input.sourceObjectId ?? null,
+      sourceObjectName: input.sourceObjectName ?? null,
+      intentTag: input.intentTag ?? null,
+      metadataJson: input.metadata ?? {},
+      touchedAt,
+    });
+    await leadRepository.updateById(tx, tenantId, input.leadId, {
+      touchpointCount: lead.touchpointCount + 1,
+      updatedAt: now,
+    });
+    return { isIdempotentReplay: false, touchpointId: tp.id };
+  }
+
   return {
     ingestLead,
     ingestLeadsBatch,
+    appendTouchpointToLead,
     importLeadsCsv,
     registerSourceChannel(spec) {
       registerLeadSourceChannelLabel(spec.code, spec.label);

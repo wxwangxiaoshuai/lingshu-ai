@@ -19,6 +19,8 @@ import { viralMetricsCollectDriver } from './viral-metrics-collect.driver.js';
 import { contentSearchDriver } from './content-search.driver.js';
 import { contentInspectDriver } from './content-inspect.driver.js';
 import { geoProbeBatchDriver } from './geo-probe-batch.driver.js';
+import { commentsScanDriver } from './comments-scan.driver.js';
+import { commentsPrefillReplyDriver } from './comments-prefill-reply.driver.js';
 
 /** 标准化 DesktopActionDriver 注册表（供 GEO / 矩阵发布零侵入扩展） */
 export class DesktopDriverRegistry {
@@ -59,5 +61,7 @@ export function createDefaultDriverRegistry(): DesktopDriverRegistry {
     .register(viralMetricsCollectDriver)
     .register(contentSearchDriver)
     .register(contentInspectDriver)
-    .register(geoProbeBatchDriver);
+    .register(geoProbeBatchDriver)
+    .register(commentsScanDriver)
+    .register(commentsPrefillReplyDriver);
 }

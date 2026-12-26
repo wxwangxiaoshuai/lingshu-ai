@@ -72,6 +72,7 @@ export const merchantLeadApi = {
         status: query.status,
         intentLevel: query.intentLevel,
         sourceChannel: query.sourceChannel,
+        viewFilter: query.viewFilter,
         handoffState: query.handoffState,
         assigneeUserId: query.assigneeUserId,
         storeId: query.storeId,

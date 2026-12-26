@@ -278,6 +278,7 @@ export const ListLeadsQuerySchema = z.object({
   status: LeadStatusSchema.optional(),
   intentLevel: LeadIntentLevelSchema.optional(),
   sourceChannel: LeadSourceChannelCodeSchema.optional(),
+  viewFilter: z.enum(['ALL', 'WITH_CONTACT', 'SOCIAL_COMMENT']).optional(),
   handoffState: LeadHandoffStateSchema.optional(),
   assigneeUserId: UserIdSchema.optional(),
   storeId: StoreIdSchema.optional(),

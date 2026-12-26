@@ -56,6 +56,18 @@ export function ContentInspectCard({
             readableIntent: `请将作者「${authorName}」${safeAuthorUrl ? `（${safeAuthorUrl}）` : ''}加入追爆对标账号监控`,
           }}
         />
+        {safeUrl ? (
+          <LiquidActionButton
+            label="挖评论线索"
+            variant="secondary"
+            size="sm"
+            action={{
+              kind: 'AGENT_CONTINUE',
+              actionName: 'comment_mining.scan_inspected_work',
+              readableIntent: `请帮我只读扫描这条作品「${title}」的评论区，挖出问价和咨询的高意向客户：${url}`,
+            }}
+          />
+        ) : null}
         <LiquidActionButton
           label="一键追爆生成自家稿件"
           variant="primary"

@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>公域评论区高意向线索挖掘与私域承接闭环 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">架构与原则</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块与接口</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-risk">风险与兼容</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">公域评论区高意向线索挖掘与私域承接闭环</h1>
+          <p class="hero-lead">基于 925 桌面端抗脆采集底座与 944/946/980 既有域，构建「双轨只读巡检 → 批量 AI 意向分级与防吞评双重合规 → 944 分层入池 → 人工安全回复 → 企微归因成交」零封号风险闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 190" role="img" aria-label="公域评论挖掘四层协作架构示意图">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0,1 L9,5 L0,9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="12" y="24" width="114" height="140" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="69" y="52" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">桌面端只读底座</text>
+              <text x="69" y="80" text-anchor="middle" font-size="11" fill="var(--doc-text)">comments.scan</text>
+              <text x="69" y="102" text-anchor="middle" font-size="11" fill="var(--doc-text)">comments.prefill</text>
+              <text x="69" y="128" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.72">风控部分保底</text>
+              <text x="69" y="146" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.72">零自动发送按钮</text>
+
+              <line x1="126" y1="94" x2="158" y2="94" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+
+              <rect x="160" y="24" width="142" height="140" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="231" y="52" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">comment-mining 内核</text>
+              <text x="231" y="80" text-anchor="middle" font-size="11" fill="var(--doc-text)">最前置配额与余额预检</text>
+              <text x="231" y="102" text-anchor="middle" font-size="11" fill="var(--doc-text)">指纹去重 · 批量 AI 分级</text>
+              <text x="231" y="124" text-anchor="middle" font-size="11" fill="var(--doc-text)">同城置顶 · 防吞评+980</text>
+              <text x="231" y="146" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.72">3 张轻表 · 零物理外键</text>
+
+              <line x1="302" y1="68" x2="338" y2="54" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+              <line x1="302" y1="120" x2="338" y2="134" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr)"/>
+
+              <rect x="340" y="16" width="208" height="68" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.4"/>
+              <text x="444" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">工作台 A2UI 雷达卡</text>
+              <text x="444" y="64" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.8">轻路径复制 / 可选预填 / 演练卡</text>
+
+              <rect x="340" y="104" width="208" height="68" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.4"/>
+              <text x="444" y="130" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">944 线索池 · 946 · 927</text>
+              <text x="444" y="152" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.8">分层入池 · 每日播报 · 7天软归因</text>
+            </svg>
+          </div>
+          <figcaption>核心边界：只读采集与安全预填隔离在端侧，业务状态与配额防穿透收口在 comment-mining 域，严格经公开 Port 联动 925 / 944 / 946 / 980 / 927。</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>不封号红线内建</strong>：全链路只读采集，严禁公域自动回复/私信群发；可选辅助定位 Driver 物理不包含发送按钮点击逻辑，失败静默回退复制轻路径。</li>
+            <li><strong>逾额与配额预检最前置</strong>：严格按「门店冻结 → 域名/平台边界 → 套餐频次 → 积分余额只读预检（≥ 50 点）」执行，零白跑、零惊喜扣费；采集本身 0 额外工具费（<code>meterKey = null</code>）。</li>
+            <li><strong>高内聚单向依赖</strong>：新增 <code>packages/core-domains/src/comment-mining/</code> 统一承接 API、Agent Worker 与 Job Worker 编排；跨模块仅经既有公开 Port（<code>DesktopSlotSelector</code>、<code>LeadIngestPort</code>、<code>ProactiveExecutorDeps</code>、<code>ComplianceService</code>）协作。</li>
+            <li><strong>工作台 A2UI 零漂移</strong>：<code>CommentLeadRadarCard</code> 严格收口于 <code>LOCAL_UI / INSPECT_NAV / AGENT_CONTINUE / DIRECT_API</code>，风险确认使用居中 <code>Modal</code>（零抽屉），零原生表单控件、零紫色。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>系统模块边界与单向依赖关系</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TB
+    accTitle: 公域评论挖掘系统模块边界
+    subgraph Client["前端与工作台"]
+        WB["CommentLeadRadarCard"]
+        ENTRY["925 情报卡 / 931 已发作品轻入口"]
+        CRM["944 公域评论视角 / 927 软归因条"]
+        MODAL["辅助定位风险确认 Modal"]
+    end
+    subgraph Api["apps/api"]
+        ROUTES["merchant-comment-mining.routes.ts"]
+        WSS["desktop-wss-handlers.ts"]
+    end
+    subgraph Workers["执行与调度进程"]
+        AW["agent-worker: desktop_comments_scan"]
+        JW["job-worker: 946 PUBLIC_COMMENT_PATROL"]
+    end
+    subgraph Core["packages/core-domains/src/comment-mining"]
+        DOM["纯领域层 domain/"]
+        SVC["编排服务 services/"]
+    end
+    subgraph Desktop["apps/desktop-agent"]
+        DRV1["comments-scan.driver.ts"]
+        DRV2["comments-prefill-reply.driver.ts"]
+    end
+    WB -->|DIRECT_API / INSPECT_NAV| ROUTES
+    ENTRY -->|AGENT_CONTINUE| AW
+    CRM --> ROUTES
+    MODAL --> ROUTES
+    ROUTES --> SVC
+    AW --> SVC
+    JW --> SVC
+    SVC --> DOM
+    SVC -.->|WSS 下发| DRV1
+    SVC -.->|WSS 下发| DRV2
+    DRV1 -.->|只读样本| WSS
+    WSS -.->|异步结算| JW</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（零物理外键 · FORCE RLS）</h2>
+          <p>新增迁移 <code>0064_public_comment_lead_mining.sql</code> 创建 3 张轻表，存量 <code>leads</code> / <code>lead_touchpoints</code> / <code>proactive_routines</code> / <code>desktop_executions</code> 零 DDL 改动直接复用。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增 3 张核心表与 944 线索主表逻辑关联（严禁物理外键 DDL）</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>erDiagram
+    accTitle: 公域评论挖掘核心数据表关系
+    comment_scan_batches {
+        text id PK "批次ID cmtb_*"
+        text tenant_id "租户ID"
+        text store_id "门店ID(逻辑FK)"
+        text mode "OWN_WORKS|TARGET_WORK"
+        text platform "douyin|xiaohongshu|wechat_channels|zhihu"
+        text desktop_execution_id "桌面执行ID(逻辑FK)"
+        text routine_id "946例行任务ID(逻辑FK)"
+        text status "RUNNING|COMPLETED|PARTIAL_RISK|FAILED"
+        text quota_plan_code "TRIAL|LITE|PRO|ENTERPRISE"
+        int total_scanned "扫描评论总数"
+        int high_intent_count "A级高意向数"
+        int locked_count "TRIAL锁定条数"
+        bool risk_circuit_open "是否风控提前结束"
+    }
+    comment_lead_items {
+        text id PK "评论项ID cmti_*"
+        text tenant_id UK "租户ID"
+        text batch_id "批次ID(逻辑FK)"
+        text dedup_fingerprint UK "幂等去重指纹(租户内唯一)"
+        text author_nickname "评论者昵称"
+        text author_nickname_norm "规范化昵称(7天软归因)"
+        text ip_location "公开IP属地"
+        bool is_local_match "是否同城匹配"
+        text intent_level "A|B|C"
+        bool compliance_passed "防吞评与980双检通过"
+        text action_status "PENDING|REPLIED|IGNORED"
+        text lead_id "944线索ID(逻辑FK)"
+        text merged_wecom_lead_id "软归因合并企微线索ID(逻辑FK)"
+        bool is_locked_by_plan "套餐脱敏锁定标志"
+    }
+    comment_mining_preferences {
+        text id PK "偏好ID cmtp_*"
+        text tenant_id UK "租户ID(唯一)"
+        text reply_mode "LIGHT_COPY|DESKTOP_PREFILL"
+        timestamptz prefill_risk_acked_at "风险确认时间"
+        text prefill_risk_acked_by_user_id "确认人ID"
+    }
+    comment_scan_batches ||--o{ comment_lead_items : "1:N 逻辑关联 batch_id"</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>手动双轨只读巡检、风控部分保底与分层入池主时序</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+    accTitle: 手动双轨只读巡检与分层入池时序
+    actor U as 商家（工作台）
+    participant AW as Agent Worker
+    participant SVC as CommentMiningService
+    participant DB as PG + Redis
+    participant DESK as 桌面执行端
+    participant MR as model-runtime + 980
+
+    U->>AW: 发起评论巡检（自家 / 指定作品链接）
+    AW->>SVC: precheckAndDispatchScan
+    SVC->>SVC: 1. 域名白名单 + 视频号边界校验
+    SVC->>DB: 2. 门店冻结 -> 短锁配额预检 -> 余额只读预检(>=50)
+    alt 预检不通过或未绑端
+        SVC-->>AW: 返回演练卡(DEMO_DRILL)或拦截原因
+        AW-->>U: 原位引导（零采集、零扣费）
+    else 预检通过
+        SVC->>DESK: 选槽下发 comments.scan
+        AW-->>U: 渲染 DesktopExecutionCard 步骤轨
+        DESK-->>SVC: 回传 comments[]（正常或风控部分样本）
+        SVC->>DB: 过滤历史 dedup_fingerprint
+        SVC->>MR: 批量 AI 意向分级(30条/批) + A/B 级双话术 + 防吞评+980
+        SVC->>DB: 短事务落盘 comment_lead_items + 更新 batch
+        opt 自家作品且有 A 级
+            SVC->>DB: 自动幂等写入 944（含企业版按店/属地分派）
+        end
+        AW-->>U: 折叠步骤轨并淡入 CommentLeadRadarCard
+    end</pre></details>
+          </figure>
+          <p><strong>946 定时巡检与降噪规则</strong>：复用 946 最前置余额预检（连续 3 次余额不足自动暂停）与 925 24h 离线待领队列；仅新增 ≥ 1 条 <code>A</code> 级高意向时合并推送 1 条播报，0 新增静默归档，连续 3 次 0 新增在摘要附 931 内容钩子建议。</p>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块契约与关键接口</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>入口 / 契约</th><th>权限与范围</th><th>核心语义与幂等/回退约束</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>GET /api/v1/merchant/comment-mining/preferences</code></td><td><code>workspace.chat</code></td><td>返回租户回复模式、剩余套餐配额及冷启动阶段（未绑端/有作品/无作品）。</td></tr>
+                <tr><td><code>PUT /api/v1/merchant/comment-mining/preferences/reply-mode</code></td><td><code>desktop.operate</code>（切预填限老板/店长）</td><td>切换 <code>LIGHT_COPY / DESKTOP_PREFILL</code>，开启预填必传 <code>riskAcknowledged=true</code> 留痕。</td></tr>
+                <tr><td><code>POST /api/v1/merchant/comment-mining/items/ingest</code></td><td><code>lead.write</code></td><td>单条或整批幂等入 944（键 <code>comment:{fingerprint}</code>）；拒绝 <code>isLockedByPlan=true</code> 锁定项。</td></tr>
+                <tr><td><code>POST /api/v1/merchant/comment-mining/items/:id/recheck-reply</code></td><td><code>workspace.chat</code></td><td>行内改稿同步过防吞评规则 + 980 合规复检，未通过返回命中词与安全替换建议。</td></tr>
+                <tr><td><code>POST /api/v1/merchant/comment-mining/items/:id/prefill-reply</code></td><td><code>desktop.operate</code></td><td>仅在合规通过且开启预填时派发 <code>comments.prefill_reply</code>；失败返回 <code>fallbackToLightCopy=true</code> 静默回退复制。</td></tr>
+                <tr><td><code>GET .../soft-attribution/candidates</code> &amp; <code>POST .../merge-attribution</code></td><td><code>lead.read</code> / <code>lead.write</code></td><td>7 天内 <code>REPLIED</code> 评论昵称 Bigram Dice ≥ 0.75 匹配；人工确认后幂等追加 <code>SOCIAL_COMMENT</code> 软归因触点。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/shared/src/comment-mining.ts                        # 评论枚举、ID 与 CommentLeadRadarCardPropsSchema
+! packages/shared/src/{ids,desktop,a2ui-catalog,a2ui-actions,proactive-routine,lead}.ts
++ packages/db/migrations/0064_public_comment_lead_mining.sql   # 3 张新表、索引、中文 COMMENT 与 FORCE RLS
++ packages/db/src/schema/comment-mining.ts                     # Drizzle 3 表 Schema（零物理外键）
++ packages/db/src/repositories/comment-mining.repo.ts          # createTenantScope 强租户仓储
++ packages/core-domains/src/comment-mining/domain/*.ts         # 配额/域名白名单/去重/同城/防吞评/昵称匹配纯函数
++ packages/core-domains/src/comment-mining/services/*.ts       # 预检派发、批量 AI 分析、分层入池与软归因合并
++ apps/desktop-agent/src/drivers/comments-scan.driver.ts       # 4 平台只读采集 + 风控部分成功保底
++ apps/desktop-agent/src/drivers/comments-prefill-reply.driver.ts # 定位预填草稿（物理零发送按钮）
++ apps/api/src/modules/comment-mining/merchant-comment-mining.routes.ts
++ apps/agent-worker/src/system-packs/open-desktop-comments.tools.ts
++ apps/job-worker/src/handlers/comment-scan-settled.handler.ts
++ packages/ui/src/ai/comment-lead-radar-card.tsx               # A2UI 业务卡（5 类动作契约 + 画廊登记）
++ apps/web-merchant/src/pages/workbench/CommentPrefillRiskModal.tsx
+! apps/web-merchant/src/pages/{workbench/useWorkbenchController,crm/LeadCenterPage}.tsx</code></pre>
+
+          <div data-tabs>
+            <div role="tablist">
+              <button type="button" role="tab" aria-selected="true">拟议代码 · 配额与域名校验</button>
+              <button type="button" role="tab">拟议代码 · 防吞评前置拦截</button>
+              <button type="button" role="tab">拟议代码 · 桌面端零发送边界</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-ts">// [拟议代码] packages/core-domains/src/comment-mining/domain/url-whitelist.ts
+const PLATFORM_ALLOWED_SUFFIXES = {
+  douyin: ['douyin.com', 'iesdouyin.com'],
+  xiaohongshu: ['xiaohongshu.com', 'xhslink.com'],
+  zhihu: ['zhihu.com'],
+  wechat_channels: ['channels.weixin.qq.com'],
+} as const;
+
+export function validateCommentScanTarget(input: {
+  mode: 'OWN_WORKS' | 'TARGET_WORK';
+  platform?: CommentPlatform;
+  workUrl?: string;
+}) {
+  if (input.mode === 'OWN_WORKS' &amp;&amp; !input.workUrl) {
+    return { ok: true as const, platform: input.platform ?? 'douyin', normalizedUrl: null };
+  }
+  const parsed = new URL(input.workUrl!.trim());
+  const host = parsed.hostname.toLowerCase();
+  const detected = (Object.keys(PLATFORM_ALLOWED_SUFFIXES) as CommentPlatform[]).find((p) =&gt;
+    PLATFORM_ALLOWED_SUFFIXES[p].some((s) =&gt; host === s || host.endsWith(`.${s}`)),
+  );
+  if (!detected) return { ok: false as const, code: 'UNSUPPORTED_URL' };
+  if (detected === 'wechat_channels' &amp;&amp; input.mode === 'TARGET_WORK') {
+    return { ok: false as const, code: 'WECHAT_CHANNELS_TARGET_UNSUPPORTED' };
+  }
+  return { ok: true as const, platform: detected, normalizedUrl: parsed.toString() };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] packages/core-domains/src/comment-mining/domain/anti-swallow.ts
+export const ANTI_SWALLOW_RULES = [
+  { pattern: /(?:加\s*)?(?:微\s*信|v\s*信|vx|wx|威\s*信|加\s*v|加\s*我\s*微)/gi, label: '站外微信号引流词', replacement: '看主页置顶说明' },
+  { pattern: /(?:留\s*个?\s*)?(?:手\s*机\s*号|电\s*话\s*号?|联\s*系\s*电\s*话)/gi, label: '公开索要手机号', replacement: '私信留个称呼' },
+  { pattern: /1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}/g, label: '疑似手机号原文', replacement: '主页联系方式' },
+  { pattern: /二\s*维\s*码|扫\s*码\s*加/gi, label: '二维码引流词', replacement: '主页指引' },
+] as const;
+
+export function checkAndSanitizeAntiSwallow(text: string) {
+  const hits: string[] = [];
+  let sanitized = text;
+  for (const rule of ANTI_SWALLOW_RULES) {
+    if (rule.pattern.test(sanitized)) {
+      hits.push(rule.label);
+      sanitized = sanitized.replace(rule.pattern, rule.replacement);
+    }
+    rule.pattern.lastIndex = 0;
+  }
+  return { passed: hits.length === 0, hits, sanitizedText: sanitized };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-ts">// [拟议代码] apps/desktop-agent/src/drivers/comments-prefill-reply.driver.ts
+export const commentsPrefillReplyDriver = {
+  actionCode: 'comments.prefill_reply',
+  scope: 'BROWSER_SLOT' as const,
+  async execute(ctx, args) {
+    try {
+      await ctx.page.goto(args.targetCommentUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+      const located = await locateAndOpenReplyBox(ctx.page, args.platform, args.authorNickname, args.commentSnippet);
+      if (!located.ok) return { summary: '已回退轻路径', data: { prefilled: false, fallbackReasonZh: located.reasonZh }, evidenceFileIds: [] };
+      // 严守 BR-01 红线：仅填入草稿框，物理不存在任何发送按钮点击调用
+      await ctx.page.fill(located.inputSelector, args.replyText);
+      return { summary: '已填入草稿，请核对后手动发送', data: { prefilled: true }, evidenceFileIds: [] };
+    } catch {
+      return { summary: '定位异常已自动回退轻路径', data: { prefilled: false, fallbackReasonZh: '已自动复制话术供手动粘贴' }, evidenceFileIds: [] };
+    }
+  },
+};</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-risk">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>风险评估与兼容性</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>风险 / 兼容场景</th><th>影响</th><th>缓解与兼容策略</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>平台评论区接口或 DOM 改版</td><td>采集为空</td><td>沿用 925 网络 JSON 拦截优先 + DOM 兜底；0 条结果如实提示，不误报“无高意向”。</td></tr>
+                <tr><td>高频扫描触发人机验证/限流</td><td>槽位短暂受限</td><td>拟人停顿 + 单槽位串行锁 + 风控立即熔断冷却 15 分钟，保留已抓样本正常分析（<code>COPY-05</code>）。</td></tr>
+                <tr><td>927 软归因昵称碰撞误合并</td><td>错误归因</td><td>仅匹配 7 天内 <code>REPLIED</code> 且未合并记录，界面仅展轻提示条，强制人工确认合并。</td></tr>
+                <tr><td>旧版 <code>desktop-agent</code> 连接新版服务</td><td>返回不支持动作码</td><td>优雅降级提示更新桌面端；944 列表 <code>viewFilter</code> 与 946 新增枚举完全向下兼容；迁移 0064 纯增量建表零锁表风险。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小必要复杂度（新增 1 个独立领域 <code>comment-mining</code>、3 张轻表、2 个桌面端安全 Driver 与 1 张 A2UI 业务卡）无缝复用 925 调度、944 线索池、946 主动托管与 980 合规底座。在严守“零自动外发不封号红线”与“逾额预检最前置”的基础上，完整打通公域评论挖掘、双轨分层入池、三秒安全回复与企微私域成交归因闭环。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -249,6 +249,10 @@ export {
   type AgentDossierTabKey,
 } from './ai/agent-dossier-modal.js';
 export {
+  CommentLeadRadarCard,
+  type CommentLeadRadarCardRenderProps,
+} from './ai/comment-lead-radar-card.js';
+export {
   LibraryBoard,
   LibraryEntry,
   type LibraryActionItem,

@@ -1,5 +1,6 @@
 import { desktopRepository, storeRepository, withTenantTransaction, type LingShuDb } from '@lingshu/db';
 import {
+  COMMENT_PLATFORMS,
   CONTENT_INTEL_PLATFORMS,
   DESKTOP_PLATFORM_LABELS,
   RedisKeys,
@@ -206,6 +207,17 @@ export function createDesktopSlotSelector(deps: {
       }
       platformPool = scopePool.filter((s) =>
         (CONTENT_INTEL_PLATFORMS as readonly string[]).includes(s.platform),
+      );
+    } else if (input.purpose === 'comment_scan') {
+      for (const p of COMMENT_PLATFORMS) {
+        const hit = pickBest(scopePool.filter((s) => s.platform === p));
+        if (hit) {
+          chosen = hit;
+          break;
+        }
+      }
+      platformPool = scopePool.filter((s) =>
+        (COMMENT_PLATFORMS as readonly string[]).includes(s.platform),
       );
     } else {
       chosen = pickBest(scopePool);

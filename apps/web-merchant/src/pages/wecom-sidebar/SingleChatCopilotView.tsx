@@ -20,6 +20,7 @@ import {
   TextInput,
   toast,
 } from '@lingshu/ui';
+import { CommentSoftAttributionBanner } from '../crm/CommentSoftAttributionBanner';
 import { sendWecomChatMessage } from './wecom-jssdk';
 import { wecomSidebarApi } from './wecom-sidebar.api';
 
@@ -312,6 +313,15 @@ export function SingleChatCopilotView({
           />
         </div>
       </SidebarBriefBanner>
+
+      {!mockMode && brief.contact.leadId && brief.contact.displayName ? (
+        <CommentSoftAttributionBanner
+          leadId={brief.contact.leadId}
+          customerName={brief.contact.displayName}
+          canFollow
+          onMerged={onRefreshBrief}
+        />
+      ) : null}
 
       {activeUndoable && (
         <InlineCallout tone="info">

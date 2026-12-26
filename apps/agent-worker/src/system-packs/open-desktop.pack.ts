@@ -9,6 +9,7 @@ import {
 } from '@lingshu/agent-runtime';
 import type { ComplianceGuardService } from '@lingshu/compliance';
 import type { DesktopSlotSelector } from '@lingshu/core-domains/agent-ops';
+import type { CommentMiningService } from '@lingshu/core-domains/comment-mining';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   AppError,
@@ -101,6 +102,7 @@ export interface CreateOpenDesktopPackDeps {
   readonly webSearchProvider?: WebSearchProviderPort | null;
   readonly creditQueryPort?: CreditQueryPort;
   readonly toolBillingGate?: ToolBillingGatePort;
+  readonly commentMiningService?: CommentMiningService;
 }
 
 /** 构造 AI 总管家 open_desktop 纯净 async_hands 能力包 */
@@ -262,6 +264,7 @@ export function createOpenDesktopPack(deps: CreateOpenDesktopPackDeps): SystemCa
     webSearchProvider: deps.webSearchProvider,
     creditQueryPort: deps.creditQueryPort,
     toolBillingGate: deps.toolBillingGate,
+    commentMiningService: deps.commentMiningService,
   });
 
   return {

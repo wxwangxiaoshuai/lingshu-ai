@@ -102,6 +102,7 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'wecom.group_chat_sync': '企微客户群详情与成员归因异步同步',
   'wecom.followup_reminder_push': '企微客户预约跟进到期应用卡片提醒推送',
   'wecom.plg_boss_notify': '企微侧边栏体验配额达标老板战报推送',
+  'comment.scan-settled': '公域评论巡检结算',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

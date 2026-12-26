@@ -76,6 +76,7 @@ export function LeadCenterPage() {
   const canHandoff = hasPermission(role, 'lead.handoff');
 
   const [range, setRange] = useState<'7d' | '30d' | 'all'>('30d');
+  const [viewFilter, setViewFilter] = useState<'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT'>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [intentFilter, setIntentFilter] = useState<string>('ALL');
   const [channelFilter, setChannelFilter] = useState<string>('ALL');
@@ -108,6 +109,10 @@ export function LeadCenterPage() {
     const paramStatus = searchParams.get('status');
     if (paramStatus && LEAD_STATUSES.includes(paramStatus as LeadStatus)) {
       setStatusFilter(paramStatus);
+    }
+    const paramView = searchParams.get('viewFilter');
+    if (paramView === 'ALL' || paramView === 'WITH_CONTACT' || paramView === 'SOCIAL_COMMENT') {
+      setViewFilter(paramView);
     }
   }, [searchParams]);
 
@@ -151,6 +156,7 @@ export function LeadCenterPage() {
           status: statusFilter !== 'ALL' ? (statusFilter as LeadStatus) : undefined,
           intentLevel: intentFilter !== 'ALL' ? (intentFilter as LeadIntentLevel) : undefined,
           sourceChannel: channelFilter !== 'ALL' ? channelFilter : undefined,
+          viewFilter: viewFilter !== 'ALL' ? viewFilter : undefined,
           handoffState: handoffFilter !== 'ALL' ? (handoffFilter as LeadHandoffState) : undefined,
           storeId: scopedStoreId,
           assigneeUserId: assigneeFilter !== 'ALL' ? (assigneeFilter as UserId) : undefined,
@@ -172,13 +178,14 @@ export function LeadCenterPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, intentFilter, channelFilter, handoffFilter, scopedStoreId, assigneeFilter, debouncedKeyword, page, range]);
+  }, [statusFilter, intentFilter, channelFilter, viewFilter, handoffFilter, scopedStoreId, assigneeFilter, debouncedKeyword, page, range]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   function handleResetFilters() {
+    setViewFilter('ALL');
     setStatusFilter('ALL');
     setIntentFilter('ALL');
     setChannelFilter('ALL');
@@ -223,6 +230,7 @@ export function LeadCenterPage() {
   );
   const assigneeSelectOptions = memberOptions.length > 0 ? memberOptions : fallbackAssignees;
   const hasActiveFilter =
+    viewFilter !== 'ALL' ||
     statusFilter !== 'ALL' ||
     intentFilter !== 'ALL' ||
     channelFilter !== 'ALL' ||
@@ -400,6 +408,19 @@ export function LeadCenterPage() {
 
         {/* 多维筛选条 */}
         <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            aria-label="线索视角切换"
+            value={viewFilter}
+            onValueChange={(v) => {
+              setViewFilter(v as 'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT');
+              setPage(1);
+            }}
+            options={[
+              { value: 'ALL', label: '全部线索' },
+              { value: 'WITH_CONTACT', label: '已留资/已加微' },
+              { value: 'SOCIAL_COMMENT', label: '公域评论' },
+            ]}
+          />
           <div className="w-40">
             <SelectInput
               aria-label="按状态筛选"

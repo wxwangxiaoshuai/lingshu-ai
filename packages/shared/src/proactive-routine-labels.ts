@@ -25,6 +25,7 @@ export const ROUTINE_TYPE_LABELS: Readonly<Record<RoutineType, string>> = {
   WECOM_MOMENTS_SCHEDULE: '企微朋友圈周排期',
   WECOM_FEEDBACK_CLUSTER: '企微盲区复盘聚类',
   WECOM_GROUP_HEALTH_PATROL: '社群健康与满员巡检',
+  PUBLIC_COMMENT_PATROL: '公域评论每日巡检',
 };
 
 export const ROUTINE_SCOPE_LABELS: Readonly<Record<RoutineScope, string>> = {

@@ -49,3 +49,11 @@ export const DESKTOP_INTEL_ACTION_CODES = [
 ] as const;
 export const DesktopIntelActionCodeSchema = z.enum(DESKTOP_INTEL_ACTION_CODES);
 export type DesktopIntelActionCode = z.infer<typeof DesktopIntelActionCodeSchema>;
+
+/** 924 桌面端公域评论区只读巡检与安全辅助预填动作码（物理零自动发送） */
+export const DESKTOP_COMMENT_ACTION_CODES = [
+  'comments.scan',
+  'comments.prefill_reply',
+] as const;
+export const DesktopCommentActionCodeSchema = z.enum(DESKTOP_COMMENT_ACTION_CODES);
+export type DesktopCommentActionCode = z.infer<typeof DesktopCommentActionCodeSchema>;

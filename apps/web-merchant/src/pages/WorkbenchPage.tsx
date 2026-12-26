@@ -41,6 +41,7 @@ import { useMerchantSession } from '../session/merchant-session';
 import { AiPreferenceModal, type MemoryManagerTab } from './workbench/AiPreferenceModal';
 import { ApprovalInspectModal } from './workbench/ApprovalInspectModal';
 import { ScrmFeedbackApplyModal } from './scrm/ScrmFeedbackApplyModal';
+import { CommentPrefillRiskModal } from './workbench/CommentPrefillRiskModal';
 import { ScrmMomentsModal } from './scrm/ScrmMomentsModal';
 import { ScrmWakeupDetailModal } from './scrm/ScrmWakeupDetailModal';
 import {
@@ -129,13 +130,19 @@ export function WorkbenchPage() {
   const [connectorPickerOpen, setConnectorPickerOpen] = useState(false);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
   const savedScrollTopRef = useRef<number | null>(null);
-  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<{
+    readonly fileId?: FileId;
+    readonly url: string;
+  } | null>(null);
+  const [savingPreviewToAsset, setSavingPreviewToAsset] = useState(false);
+  const [savedPreviewAssetIds, setSavedPreviewAssetIds] = useState<ReadonlySet<string>>(() => new Set());
   const [inspectKbCitation, setInspectKbCitation] = useState<KbCitationItem | null>(null);
   const [inspectSubagentId, setInspectSubagentId] = useState<string | null>(null);
   const [inspectHandoffId, setInspectHandoffId] = useState<string | null>(null);
   const [wecomWakeupModalId, setWecomWakeupModalId] = useState<string | null>(null);
   const [wecomMomentsModalId, setWecomMomentsModalId] = useState<string | null>(null);
   const [wecomFeedbackModalId, setWecomFeedbackModalId] = useState<string | null>(null);
+  const [commentPrefillRiskOpen, setCommentPrefillRiskOpen] = useState(false);
   const previewScope=[tenant?.id,user?.id,user?.role,currentStoreId].join('/');
   const [assetPreview,setAssetPreview]=useState<{id:AssetId;scope:string}>();
   const previewTrigger=useRef<HTMLElement|null>(null);
@@ -519,6 +526,8 @@ export function WorkbenchPage() {
           setWecomFeedbackModalId(req.refId);
         } else if (req.modalKind === 'wecom_group_code_poster') {
           navigate('/scrm?tab=codes');
+        } else if (req.modalKind === 'comment_prefill_risk_confirm') {
+          setCommentPrefillRiskOpen(true);
         }
       },
       resolveMediaUrl,
@@ -1231,6 +1240,10 @@ export function WorkbenchPage() {
         canApplyKb={Boolean(user && hasPermission(user.role, 'kb.manage'))}
         stores={stores.map((s) => ({ id: s.id, name: s.name }))}
         onClose={() => setWecomFeedbackModalId(null)}
+      />
+      <CommentPrefillRiskModal
+        open={commentPrefillRiskOpen}
+        onClose={() => setCommentPrefillRiskOpen(false)}
       />
     </GeoVariantUpdates.Provider>
   );

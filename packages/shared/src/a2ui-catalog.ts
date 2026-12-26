@@ -540,6 +540,8 @@ export const DesktopExecutionCardPropsSchema = z
       'content.search',
       'content.inspect',
       'geo.probe.batch',
+      'comments.scan',
+      'comments.prefill_reply',
     ]),
     publishMode: z.enum(['DRAFT', 'PUBLISH']).optional(),
     taskTitle: z.string().min(1).max(160),

@@ -198,7 +198,21 @@ function ViralCenterWorkspace() {
           <ViralGenesPanel genes={data.genes} storeNames={storeNames} onReuse={(gene) => { setFeedGeneId(gene.id); setFeedSeed(`复用基因：${gene.name}`); setFeedOpen(true); }} />
         ) : null}
         {!data.loading && activeTab === 'roi' ? (
-          <ViralRoiPanel roi={data.roi} canPublish={canPublish} onRefresh={(id) => void viralApi.refreshWorkMetrics(id).then(() => toast.success('已发起互动数据刷新')).catch((err) => toast.error(err instanceof Error ? err.message : '刷新冷却中'))} />
+          <ViralRoiPanel
+            roi={data.roi}
+            canPublish={canPublish}
+            onRefresh={(id) => void viralApi.refreshWorkMetrics(id).then(() => toast.success('已发起互动数据刷新')).catch((err) => toast.error(err instanceof Error ? err.message : '刷新冷却中'))}
+            onScanComments={
+              canChat && !isReadOnly
+                ? (row) =>
+                    navigate('/workbench', {
+                      state: {
+                        prefillPrompt: `帮我只读巡检已发布作品《${row.title}》的评论区，找出问价/问地址/想预约的高意向客户并生成防吞评回复话术`,
+                      },
+                    })
+                : undefined
+            }
+          />
         ) : null}
       </div>
       <ViralFeedModal

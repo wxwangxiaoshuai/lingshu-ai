@@ -11,6 +11,7 @@ export type SlotSelectionPurpose =
   | 'content_inspect'
   | 'geo_probe'
   | 'viral_sweep'
+  | 'comment_scan'
   | 'general';
 
 export type SlotGapReason =

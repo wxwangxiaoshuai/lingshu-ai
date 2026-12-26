@@ -32,6 +32,7 @@ import {
   type TagTone,
 } from '@lingshu/ui';
 import { Copy, Eye, RefreshCw, Sparkles } from 'lucide-react';
+import { CommentSoftAttributionBanner } from './CommentSoftAttributionBanner';
 import { merchantLeadApi } from './lead-api';
 
 interface LeadDetailModalProps {
@@ -265,6 +266,15 @@ export function LeadDetailModal({
 
           {activeTab === 'info' ? (
             <div className="space-y-4">
+              <CommentSoftAttributionBanner
+                leadId={detail.id}
+                customerName={detail.customerName}
+                canFollow={canFollow}
+                onMerged={() => {
+                  void loadDetail(detail.id);
+                  onUpdated();
+                }}
+              />
               <Surface tone="plain" border="hairline" radius="md" padding="md" className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>

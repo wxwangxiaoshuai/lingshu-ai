@@ -168,6 +168,7 @@ export const ASYNC_WORKLOAD_JOB_NAMES = {
   WECOM_GROUP_CHAT_SYNC: 'wecom.group_chat_sync',
   WECOM_FOLLOWUP_REMINDER_PUSH: 'wecom.followup_reminder_push',
   WECOM_PLG_BOSS_NOTIFY: 'wecom.plg_boss_notify',
+  COMMENT_SCAN_SETTLED: 'comment.scan-settled',
 } as const;
 
 export type AsyncWorkloadJobName =
@@ -198,6 +199,7 @@ export const ASYNC_WORKLOAD_JOB_NAME_VALUES: readonly [AsyncWorkloadJobName, ...
   ASYNC_WORKLOAD_JOB_NAMES.WECOM_GROUP_CHAT_SYNC,
   ASYNC_WORKLOAD_JOB_NAMES.WECOM_FOLLOWUP_REMINDER_PUSH,
   ASYNC_WORKLOAD_JOB_NAMES.WECOM_PLG_BOSS_NOTIFY,
+  ASYNC_WORKLOAD_JOB_NAMES.COMMENT_SCAN_SETTLED,
 ];
 
 export type MaintenanceJobName =

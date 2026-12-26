@@ -40,6 +40,7 @@ export interface LeadListFilter {
   readonly status?: LeadStatus;
   readonly intentLevel?: LeadIntentLevel;
   readonly sourceChannel?: string;
+  readonly viewFilter?: 'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT';
   readonly handoffState?: LeadHandoffState;
   readonly assigneeUserId?: UserId;
   readonly keyword?: string;
@@ -229,6 +230,11 @@ export const leadRepository = {
           eq(leads.lastTouchChannel, filter.sourceChannel),
         )!,
       );
+    }
+    if (filter.viewFilter === 'SOCIAL_COMMENT') {
+      conds.push(eq(leads.firstTouchChannel, 'SOCIAL_COMMENT'));
+    } else if (filter.viewFilter === 'WITH_CONTACT') {
+      conds.push(or(isNotNull(leads.phoneHash), isNotNull(leads.wecomExternalUserId))!);
     }
     if (filter.handoffState) conds.push(eq(leads.handoffState, filter.handoffState));
     if (filter.assigneeUserId) conds.push(eq(leads.assigneeUserId, filter.assigneeUserId));

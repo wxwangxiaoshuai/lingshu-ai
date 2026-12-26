@@ -148,6 +148,9 @@ export type WecomGroupWelcomeTemplateId = Brand<string, 'WecomGroupWelcomeTempla
 export type WecomGroupBroadcastId = Brand<string, 'WecomGroupBroadcastId'>;
 export type WecomGroupBroadcastDispatchId = Brand<string, 'WecomGroupBroadcastDispatchId'>;
 export type WecomGroupBroadcastTargetId = Brand<string, 'WecomGroupBroadcastTargetId'>;
+export type CommentScanBatchId = Brand<string, 'CommentScanBatchId'>;
+export type CommentLeadItemId = Brand<string, 'CommentLeadItemId'>;
+export type CommentMiningPrefId = Brand<string, 'CommentMiningPrefId'>;
 export type WecomGroupOwnerDailyStatId = Brand<string, 'WecomGroupOwnerDailyStatId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
@@ -316,6 +319,9 @@ export const WecomGroupBroadcastIdSchema = brandedIdSchema<WecomGroupBroadcastId
 export const WecomGroupBroadcastDispatchIdSchema = brandedIdSchema<WecomGroupBroadcastDispatchId>('wgbd', '企微客户群群发派发单 ID');
 export const WecomGroupBroadcastTargetIdSchema = brandedIdSchema<WecomGroupBroadcastTargetId>('wgbt', '企微客户群群发目标群回执 ID');
 export const WecomGroupOwnerDailyStatIdSchema = brandedIdSchema<WecomGroupOwnerDailyStatId>('wgds', '企微客户群群主日统计 ID');
+export const CommentScanBatchIdSchema = brandedIdSchema<CommentScanBatchId>('cmtb', '公域评论巡检批次 ID');
+export const CommentLeadItemIdSchema = brandedIdSchema<CommentLeadItemId>('cmti', '公域评论线索明细 ID');
+export const CommentMiningPrefIdSchema = brandedIdSchema<CommentMiningPrefId>('cmtp', '公域评论挖掘偏好 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -481,4 +487,7 @@ export const IdFactory = {
   wecomGroupBroadcastDispatch: () => createPrefixedId<WecomGroupBroadcastDispatchId>('wgbd'),
   wecomGroupBroadcastTarget: () => createPrefixedId<WecomGroupBroadcastTargetId>('wgbt'),
   wecomGroupOwnerDailyStat: () => createPrefixedId<WecomGroupOwnerDailyStatId>('wgds'),
+  commentScanBatch: () => createPrefixedId<CommentScanBatchId>('cmtb'),
+  commentLeadItem: () => createPrefixedId<CommentLeadItemId>('cmti'),
+  commentMiningPref: () => createPrefixedId<CommentMiningPrefId>('cmtp'),
 } as const;

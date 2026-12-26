@@ -13,6 +13,23 @@ import {
   type ViralDesktopSettledJobPayload,
 } from './viral-desktop-settled.handler.js';
 import {
+  createCommentRadarSurfaceEmitter,
+  createCommentScanSettledHandler,
+  finalizeCommentPatrolRun,
+  sweepTimedOutCommentScanBatches,
+  type CommentScanSettledJobPayload,
+} from './handlers/comment-scan-settled.handler.js';
+import {
+  createCommentMiningBusinessContextAdapter,
+  createCommentMiningComplianceAdapter,
+  createCommentMiningDesktopDispatcherAdapter,
+  createCommentMiningLlmAdapter,
+  createCommentMiningService,
+  getMaxPatrolAccounts,
+} from '@lingshu/core-domains/comment-mining';
+import { createDesktopSlotSelector } from '@lingshu/core-domains/agent-ops';
+import { commentMiningRepository } from '@lingshu/db';
+import {
   createPgDesktopHandsGatewayStore,
   createRedisDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
@@ -853,6 +870,9 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         readonly windowKey: string;
       }) => Promise<{ readonly skippedCredit?: boolean; readonly summaryText: string; readonly bullets?: readonly string[] }>)
     | null = null;
+  let commentPatrolRoutineTriggerFn:
+    | NonNullable<Parameters<typeof createProactiveRoutineExecutor>[0]['commentPatrolRoutineTrigger']>
+    | null = null;
   const proactiveRoutineExecutor = createProactiveRoutineExecutor({
     db: dbPool.db,
     lock,
@@ -902,6 +922,12 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
       };
     },
     viralBenchmarkSweepTrigger: async ({ ctx }) => runViralBenchmarkSweep({ ctx }),
+    commentPatrolRoutineTrigger: async (input) => {
+      if (!commentPatrolRoutineTriggerFn) {
+        throw new Error('公域评论每日巡检执行器尚未就绪');
+      }
+      return commentPatrolRoutineTriggerFn(input);
+    },
   });
   const proactiveSweepHandler = createProactiveRoutineSweepHandler({
     db: dbPool.db,
@@ -1300,39 +1326,48 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     ],
     [
       MAINTENANCE_JOB_NAMES.DESKTOP_RUNNING_TIMEOUT_SWEEP,
-      async () =>
-        runDesktopRunningTimeoutSweeper({
-          db: dbPool.db,
-          redis: redisGeneral.client,
-          lock,
-          logger,
-          enqueueGeoDesktopSettled: (p) =>
-            geoJobEnqueue.enqueueDesktopExecSettled({
-              tenantId: p.tenantId,
-              desktopExecutionId: p.desktopExecutionId,
-              probeResultId: p.probeResultId as import('@lingshu/shared').GeoProbeResultId | undefined,
-              terminalClass: p.terminalClass,
-            }),
-          enqueueViralDesktopSettled: async (p) => {
-            await queueRegistry.enqueue(
-              JOB_QUEUES.ASYNC_WORKLOAD,
-              ASYNC_WORKLOAD_JOB_NAMES.VIRAL_DESKTOP_EXEC_SETTLED,
-              {
+      async () => {
+        const [desktopSweep, commentScanTimedOut] = await Promise.all([
+          runDesktopRunningTimeoutSweeper({
+            db: dbPool.db,
+            redis: redisGeneral.client,
+            lock,
+            logger,
+            enqueueGeoDesktopSettled: (p) =>
+              geoJobEnqueue.enqueueDesktopExecSettled({
                 tenantId: p.tenantId,
-                traceId: `viral_timeout_${p.desktopExecutionId}` as import('@lingshu/shared').TraceId,
-                idempotencyKey: `viral_timeout_settled:${p.tenantId}:${p.desktopExecutionId}`,
-                deliveryId: `dlv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-                triggerSource: 'schedule',
-                payload: {
+                desktopExecutionId: p.desktopExecutionId,
+                probeResultId: p.probeResultId as import('@lingshu/shared').GeoProbeResultId | undefined,
+                terminalClass: p.terminalClass,
+              }),
+            enqueueViralDesktopSettled: async (p) => {
+              await queueRegistry.enqueue(
+                JOB_QUEUES.ASYNC_WORKLOAD,
+                ASYNC_WORKLOAD_JOB_NAMES.VIRAL_DESKTOP_EXEC_SETTLED,
+                {
                   tenantId: p.tenantId,
-                  desktopExecutionId: p.desktopExecutionId,
-                  publishItemId: p.publishItemId,
-                  outcome: 'TIMEOUT_OR_DISCONNECTED',
+                  traceId: `viral_timeout_${p.desktopExecutionId}` as import('@lingshu/shared').TraceId,
+                  idempotencyKey: `viral_timeout_settled:${p.tenantId}:${p.desktopExecutionId}`,
+                  deliveryId: `dlv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                  triggerSource: 'schedule',
+                  payload: {
+                    tenantId: p.tenantId,
+                    desktopExecutionId: p.desktopExecutionId,
+                    publishItemId: p.publishItemId,
+                    outcome: 'TIMEOUT_OR_DISCONNECTED',
+                  },
                 },
-              },
-            );
-          },
-        }),
+              );
+            },
+          }),
+          sweepTimedOutCommentScanBatches({
+            db: dbPool.db,
+            routineService: proactiveRoutineService,
+            logger,
+          }),
+        ]);
+        return { ...desktopSweep, commentScanTimedOut };
+      },
     ],
     [MAINTENANCE_JOB_NAMES.GEO_LIFECYCLE_SWEEP, geoMaintenanceHandlers.lifecycleSweep],
     [MAINTENANCE_JOB_NAMES.GEO_SOURCE_GRAPH_REBUILD, geoMaintenanceHandlers.sourceGraphRebuild],
@@ -1392,7 +1427,20 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         );
       },
     ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.COMMENT_SCAN_SETTLED,
+      async (ctx) => {
+        if (!commentScanSettledHandlerFn) {
+          return { skipped: true };
+        }
+        await commentScanSettledHandlerFn(
+          ctx.envelope.payload as unknown as CommentScanSettledJobPayload,
+        );
+        return { ok: true };
+      },
+    ],
   ]);
+  let commentScanSettledHandlerFn: ((payload: CommentScanSettledJobPayload) => Promise<void>) | null = null;
   const wecomWorkerLock = createRedisLock(redisGeneral.client, logger);
   const wecomLeadEventBus = (await import('@lingshu/core-domains/lead')).createLeadDomainEventBus();
   const wecomLeadIngestPort = (await import('@lingshu/core-domains/lead')).createLeadIngestService({
@@ -1622,6 +1670,110 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
   });
 
   wecomNurtureRoutineTriggerFn = wecomHandlers.nurtureRoutineTrigger;
+
+  // Feature 924：装配公域评论区高意向挖掘结算器与 946 PUBLIC_COMMENT_PATROL 异步派发器
+  const commentSlotSelector = createDesktopSlotSelector({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+  });
+  const commentMiningService = createCommentMiningService({
+    db: dbPool.db,
+    lock,
+    slotSelector: commentSlotSelector,
+    entitlementPort: {
+      async getActivePlanCode(tenantId) {
+        const sub = await withTenantTransaction(dbPool.db, tenantId, (tx) =>
+          subscriptionRepository.findByTenant(tx, tenantId),
+        );
+        return sub?.planCode ?? 'TRIAL';
+      },
+    },
+    creditPort: {
+      async getAvailablePoints(tenantId) {
+        const summary = await creditQueryPort.getAccountSummaryByTenantId(tenantId);
+        return { availablePoints: summary.availablePoints };
+      },
+    },
+    desktopDispatcher: createCommentMiningDesktopDispatcherAdapter({
+      db: dbPool.db,
+      redis: redisGeneral.client,
+      slotSelector: commentSlotSelector,
+      handsGateway: desktopHandsGateway,
+    }),
+    leadIngestPort: wecomLeadIngestPort,
+    llmPort: createCommentMiningLlmAdapter(modelRuntime.client.chat),
+    compliancePort: createCommentMiningComplianceAdapter(fieldGuard),
+    businessContextPort: createCommentMiningBusinessContextAdapter({
+      db: dbPool.db,
+    }),
+    surfaceEmitter: createCommentRadarSurfaceEmitter({
+      db: dbPool.db,
+      redis: redisGeneral.client,
+      logger,
+    }),
+    patrolFinalizer: {
+      async onBatchSettledForRoutineRun({ tenantId, routineId, routineRunId }) {
+        await finalizeCommentPatrolRun(
+          { db: dbPool.db, routineService: proactiveRoutineService, logger },
+          {
+            tenantId,
+            routineId: routineId as import('@lingshu/shared').ProactiveRoutineId,
+            routineRunId: routineRunId as import('@lingshu/shared').ProactiveRoutineRunId,
+          },
+        );
+      },
+    },
+  });
+  commentScanSettledHandlerFn = createCommentScanSettledHandler({
+    db: dbPool.db,
+    redis: redisGeneral.client,
+    logger,
+    commentMiningService,
+    routineService: proactiveRoutineService,
+  });
+  commentPatrolRoutineTriggerFn = async ({ ctx, routine, runId }) => {
+    const sub = await withTenantTransaction(dbPool.db, ctx.tenantId, (tx) =>
+      subscriptionRepository.findByTenant(tx, ctx.tenantId),
+    );
+    const planCode = sub?.planCode ?? 'TRIAL';
+    const maxAccounts = getMaxPatrolAccounts(planCode);
+    if (maxAccounts <= 0) {
+      return {
+        dispatchedCount: 0,
+        skippedReasonZh: '当前套餐不支持每日自动评论巡检，升级专业版或企业版后可启用',
+        summaryText: '套餐不支持每日自动评论巡检',
+      };
+    }
+    const prefs = await withTenantTransaction(dbPool.db, ctx.tenantId, (tx) =>
+      commentMiningRepository.getPreferences(tx, ctx.tenantId),
+    );
+    const snapshot = await commentSlotSelector.listEnrichedSlots(ctx);
+    const configuredIds = prefs?.patrolSlotIdsJson ?? [];
+    const targetSlots =
+      configuredIds.length > 0
+        ? snapshot.slots.filter((s) => configuredIds.includes(s.slotId)).slice(0, maxAccounts)
+        : snapshot.slots.slice(0, maxAccounts);
+
+    let dispatchedCount = 0;
+    for (const slot of targetSlots) {
+      const res = await commentMiningService.precheckAndDispatchScan(ctx, {
+        mode: 'OWN_WORKS',
+        platform: (slot.platform as import('@lingshu/shared').CommentPlatform) ?? 'douyin',
+        slotId: slot.slotId,
+        triggerSource: 'ROUTINE',
+        routineId: routine.id,
+        routineRunId: runId,
+      });
+      if (res.status === 'DISPATCHED') {
+        dispatchedCount += 1;
+      }
+    }
+    return {
+      dispatchedCount,
+      skippedReasonZh: dispatchedCount === 0 ? '暂无可用巡检账号槽位，本轮已跳过' : undefined,
+      summaryText: `已向 ${dispatchedCount} 个账号槽位异步派发自家作品评论区巡检`,
+    };
+  };
 
   for (const [name, handler] of wecomHandlers.maintenanceHandlers) {
     maintenanceHandlers.set(name, (ctx) => handler(ctx.envelope));

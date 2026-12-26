@@ -266,6 +266,17 @@ import type { ProactiveRoutineRevocationPort } from '@lingshu/core-domains/org';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutineRoutes } from './modules/agent/merchant-agent-routine.routes.js';
 import { registerMerchantLeadRoutes } from './modules/lead/merchant-lead.routes.js';
+import { registerMerchantCommentMiningRoutes } from './modules/comment-mining/merchant-comment-mining.routes.js';
+import { createPrefillWaitBroker } from './modules/comment-mining/prefill-wait.js';
+import {
+  createCommentMiningBusinessContextAdapter,
+  createCommentMiningComplianceAdapter,
+  createCommentMiningDesktopDispatcherAdapter,
+  createCommentMiningService,
+} from '@lingshu/core-domains/comment-mining';
+import { createDesktopSlotSelector } from '@lingshu/core-domains/agent-ops';
+import { AppError as SharedAppError, IdFactory as SharedIdFactory, type AgentLedgerEntryId, type AgentTurnId } from '@lingshu/shared';
+import { subscriptionRepository as commentSubRepo } from '@lingshu/db';
 import {
   createLeadAttributionQueryService,
   createLeadDomainEventBus,
@@ -1268,6 +1279,32 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           );
         }
       : undefined;
+    const enqueueCommentScanSettled = ownedQueueRegistry
+      ? async (payload: {
+          readonly tenantId: import('@lingshu/shared').TenantId;
+          readonly desktopExecutionId: string;
+          readonly succeeded: boolean;
+          readonly riskCircuitOpen?: boolean;
+          readonly workId?: string | null;
+          readonly workTitle?: string | null;
+          readonly workAuthorName?: string | null;
+          readonly comments?: ReadonlyArray<Record<string, unknown>>;
+          readonly failureReasonZh?: string;
+        }) => {
+          await ownedQueueRegistry!.enqueue(
+            JOB_QUEUES.ASYNC_WORKLOAD,
+            ASYNC_WORKLOAD_JOB_NAMES.COMMENT_SCAN_SETTLED,
+            {
+              tenantId: payload.tenantId,
+              traceId: `comment_settled_${payload.desktopExecutionId}` as import('@lingshu/shared').TraceId,
+              idempotencyKey: `comment_settled_${payload.tenantId}_${payload.desktopExecutionId}`,
+              deliveryId: buildFreshDeliveryId(),
+              triggerSource: 'event',
+              payload: payload as unknown as Record<string, unknown>,
+            },
+          );
+        }
+      : undefined;
     const signVerifyMediaUrl = async (cosKey: string, ttlSec: number): Promise<string | null> => {
       const signed = await storageRegistry.getDefault().presignDownload({
         objectKey: cosKey,
@@ -1300,6 +1337,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       logger,
       enqueueGeoDesktopSettled,
       enqueueViralDesktopSettled,
+      enqueueCommentScanSettled,
       signVerifyMediaUrl,
     });
     const viralDesktopDispatch = desktopHandsGateway
@@ -1744,6 +1782,78 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           leadHandoffBus,
           leadAttributionQueryPort,
           leadManagementService,
+        });
+
+        // Feature 924：公域评论区高意向线索挖掘与私域承接闭环路由（/api/v1/merchant/comment-mining/*）
+        const commentSlotSelector = createDesktopSlotSelector({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+        });
+        const commentCompliancePort = complianceCenter
+          ? createCommentMiningComplianceAdapter(complianceCenter.guardService)
+          : undefined;
+        const commentBusinessContextPort = createCommentMiningBusinessContextAdapter({
+          db: dbHandle.db,
+          publicBaseUrl: process.env.GEO_PUBLIC_BASE_URL ?? 'https://p.lingshu.ai',
+        });
+        const commentMiningService = createCommentMiningService({
+          db: dbHandle.db,
+          lock,
+          slotSelector: commentSlotSelector,
+          entitlementPort: {
+            async getActivePlanCode(tenantId) {
+              const sub = await withTenantTransaction(dbHandle.db, tenantId, (tx) =>
+                commentSubRepo.findByTenant(tx, tenantId),
+              );
+              return sub?.planCode ?? 'TRIAL';
+            },
+          },
+          creditPort: {
+            async getAvailablePoints(tenantId) {
+              const summary = await creditQueryPort.getAccountSummaryByTenantId(tenantId);
+              return { availablePoints: summary.availablePoints };
+            },
+          },
+          desktopDispatcher: createCommentMiningDesktopDispatcherAdapter({
+            db: dbHandle.db,
+            redis: redisHandle.client,
+            slotSelector: commentSlotSelector,
+            handsGateway: desktopHandsGateway,
+          }),
+          leadIngestPort,
+          compliancePort: commentCompliancePort,
+          businessContextPort: commentBusinessContextPort,
+        });
+        const prefillWaitBroker =
+          desktopRpcSub && desktopHandsGateway
+            ? createPrefillWaitBroker({
+                pubSubSubscriber: desktopRpcSub,
+                dispatchPrefillAction: async (ctx, input) => {
+                  const slotsSnap = await commentSlotSelector.listEnrichedSlots(ctx);
+                  const slot = slotsSnap.slots.find((s) => s.slotId === input.slotId);
+                  if (!slot) throw SharedAppError.desktopOffline('目标桌面槽位当前不可用');
+                  await desktopHandsGateway!.sendDispatch(ctx, {
+                    executionId: input.executionId as unknown as AgentLedgerEntryId,
+                    turnId: SharedIdFactory.agentTurn() as AgentTurnId,
+                    toolName: 'comments.prefill_reply',
+                    timeoutMs: 15_000,
+                    idempotencyKey: `comment_prefill:${input.executionId}`,
+                    args: {
+                      ...input.args,
+                      deviceId: slot.deviceId,
+                      slotId: input.slotId,
+                      actionCode: 'comments.prefill_reply',
+                    },
+                  });
+                },
+              })
+            : undefined;
+        registerMerchantCommentMiningRoutes(merchantApp, {
+          db: dbHandle.db,
+          commentMiningService,
+          slotSelector: commentSlotSelector,
+          compliancePort: commentCompliancePort,
+          prefillWaitBroker,
         });
 
         // Feature 934：无官网 GEO 三明治获客系统三域路由与独立 SSR 实例（完整注入 980 合规、积分预检、935 派发与异步队列）
