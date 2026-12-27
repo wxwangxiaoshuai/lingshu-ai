@@ -263,6 +263,8 @@ import { createAdminDesktopService } from './modules/desktop/admin-desktop.servi
 import { registerAdminDesktopRoutes } from './modules/desktop/admin-desktop.routes.js';
 import { createAdminAuditService } from './modules/audit/admin-audit.service.js';
 import { registerAdminAuditRoutes } from './modules/audit/admin-audit.routes.js';
+import { createAdminMembersService } from './modules/auth/admin-members.service.js';
+import { registerAdminMembersRoutes } from './modules/auth/admin-members.routes.js';
 import { registerDesktopWssGateway } from './modules/desktop/desktop-wss.gateway.js';
 import { registerMerchantDesktopRoutes } from './modules/desktop/merchant-desktop.routes.js';
 import { registerPublicDesktopRoutes } from './modules/desktop/public-desktop.routes.js';
@@ -2460,6 +2462,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       if (dbHandle) {
         registerAdminAuditRoutes(adminApp, {
           service: createAdminAuditService({ db: dbHandle.db, logger }),
+          guards,
+        });
+        registerAdminMembersRoutes(adminApp, {
+          service: createAdminMembersService({ db: dbHandle.db, sessionStore, logger }),
           guards,
         });
       }

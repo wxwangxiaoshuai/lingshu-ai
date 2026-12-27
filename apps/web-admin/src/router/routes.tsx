@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import {
   Activity,
-  Bell,
   BookOpen,
   Bot,
   Building2,
@@ -9,14 +8,12 @@ import {
   CreditCard,
   FileCheck2,
   History,
-  KeyRound,
   LayoutDashboard,
   ListChecks,
   MonitorSmartphone,
   Plug,
   ReceiptText,
   ScrollText,
-  Settings,
   ShieldAlert,
   Users,
 } from 'lucide-react';
@@ -38,7 +35,7 @@ export interface AdminNavGroupMeta {
   readonly items: readonly AdminNavRouteMeta[];
 }
 
-/** 管理端 1 顶部独立入口 + 4 领域轻分组（共 17 个分组入口，严格对齐 PRD §8B） */
+/** 管理端 1 顶部独立入口 + 4 领域轻分组 */
 export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
   {
     id: 'overview',
@@ -203,36 +200,13 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
     title: '系统配置',
     items: [
       {
-        id: 'system-settings',
-        label: '平台配置',
-        path: '/system/settings',
-        description: '管理平台级功能开关、全局限流参数与服务公告配置。',
-        icon: <Settings className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.tenants.manage'],
-      },
-      {
-        id: 'system-roles',
-        label: '权限与角色',
-        path: '/system/roles',
-        description: '查看平台与商家端原子权限包定义与角色授权矩阵。',
-        icon: <KeyRound className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.tenants.manage'],
-      },
-      {
         id: 'system-members',
-        label: '组织与成员',
+        label: '成员管理',
         path: '/system/members',
-        description: '维护平台运营管理员账号、安全策略与登录审计。',
+        description: '维护可登录管理端的平台管理员账号。',
         icon: <Users className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.tenants.manage'],
-      },
-      {
-        id: 'system-notifications',
-        label: '通知与消息',
-        path: '/system/notifications',
-        description: '配置平台告警通道、站内通知模板与运维值守接收人。',
-        icon: <Bell className="h-4 w-4" strokeWidth={1.75} />,
-        requiredPermissions: ['admin.overview.read'],
+        implemented: true,
       },
     ],
   },

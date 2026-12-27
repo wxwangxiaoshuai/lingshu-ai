@@ -16,6 +16,7 @@ export * from './tenant-scope.js';
 export * from './repositories/tenant.repository.js';
 export * from './repositories/store.repository.js';
 export * from './repositories/user.repository.js';
+export * from './repositories/platform-admin.repository.js';
 export * from './repositories/auth.repository.js';
 export * from './repositories/audit.repository.js';
 export * from './repositories/team-invite.repository.js';

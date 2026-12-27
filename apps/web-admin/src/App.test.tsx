@@ -36,7 +36,7 @@ function mockJsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () => {
-  it('AC-02: / 自动跳至 /overview，左侧展示 4 领域轻分组共 19 个入口并渲染 4 格指标卡', async () => {
+  it('AC-02: / 自动跳至 /overview，左侧展示 4 领域轻分组共 16 个入口并渲染 4 格指标卡', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       mockJsonResponse({
         ok: true,
@@ -53,7 +53,12 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     renderAdminApp('/');
 
     const nav = screen.getByRole('navigation', { name: '管理端主导航' });
-    expect(nav.querySelectorAll('a')).toHaveLength(19);
+    expect(nav.querySelectorAll('a')).toHaveLength(16);
+    expect(nav.textContent).toContain('成员管理');
+    expect(nav.textContent).not.toContain('组织与成员');
+    expect(nav.textContent).not.toContain('平台配置');
+    expect(nav.textContent).not.toContain('权限与角色');
+    expect(nav.textContent).not.toContain('通知与消息');
     expect(nav.textContent).not.toContain('门店与用户');
     expect(screen.getByText('租户与客户')).toBeTruthy();
     expect(screen.getByText('AI 能力与运行')).toBeTruthy();
@@ -205,6 +210,19 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     expect(await screen.findByRole('heading', { name: '审计日志' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: '审计日志即将上线' })).toBeNull();
     cleanup();
+    vi.restoreAllMocks();
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      mockJsonResponse({
+        ok: true,
+        data: { items: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0, hasMore: false } },
+      }),
+    );
+    renderAdminApp('/system/members');
+    expect(await screen.findByRole('heading', { name: '成员管理' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '成员管理即将上线' })).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
 
     renderAdminApp('/non-existent-admin-route');
     expect(screen.getByRole('heading', { name: '找不到这个页面' })).toBeTruthy();
