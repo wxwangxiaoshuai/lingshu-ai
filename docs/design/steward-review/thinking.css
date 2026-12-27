@@ -1,0 +1,38 @@
+.process{align-self:stretch;font-size:14px;margin:1px 0 -3px}
+.process .byline{margin:0;gap:8px;background:transparent}
+.process .byline button:before,.rail-detail p:before{display:none}
+.byline .flow-title{font-size:14px;gap:5px;color:var(--muted);padding:3px 2px;min-height:30px;max-width:100%;min-width:0;flex:0 1 auto}
+.byline .flow-title:enabled:hover{color:var(--ink);background:none}
+.byline .flow-title svg{transition:transform .2s}
+ .process .byline .flow-title[aria-expanded=true] svg:last-child{transform:rotate(90deg)}
+.byline .flow-title span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.process[data-status=working] .flow-title span{background:linear-gradient(100deg,var(--ink) 30%,var(--ref-wb-cobalt-1) 50%,var(--ink) 70%) 100% 50%/260% 100%;color:transparent;background-clip:text;animation:traverse 2.6s ease-in-out infinite}
+.pulse-mark{position:relative;display:grid;place-items:center;width:25px;height:25px;flex:none}
+.pulse-mark .orbit{margin:0;width:32px;height:32px;position:absolute}
+.pulse-mark .orbit:before{opacity:.22;filter:blur(4px)}
+.pulse-mark .orbit svg{animation:revolve 5.7s linear infinite}
+@keyframes revolve{to{transform:rotate(360deg)}}
+.process .rail-detail{max-height:26dvh;overflow:auto}
+.process:not([data-status=working]) .pulse-mark,.process[data-status=working] .byline>svg{display:none}
+.process[data-status=waiting] .flow-title{color:var(--amber)}
+.process .rail-detail{margin:11px 0 0 4px;position:relative;border:0;padding:0;font-size:13px;line-height:22px}
+.rail-detail p{position:relative;display:flex;align-items:center;gap:13px;margin:0;padding:0 0 14px;color:var(--muted)}
+.rail-detail p:last-child{padding-bottom:0}
+.rail-detail p:not(:last-child):after{content:"";position:absolute;left:8px;top:21px;width:1px;height:16px;background:var(--line)}
+.node{width:17px;height:17px;border-radius:50%;background:var(--wash);color:var(--secondary);display:grid;place-items:center;flex:none}
+.rail-detail p[data-phase=todo] .node,.rail-detail p[data-phase=live] .node{background:transparent}
+.rail-detail p[data-phase=todo] .node svg,.rail-detail p[data-phase=live] .node svg{display:none}
+.rail-detail p[data-phase=todo] .node:before,.rail-detail p[data-phase=live] .node:before{content:"";border-radius:50%;width:6px;height:6px;background:var(--edge)}
+.rail-detail p[data-phase=live]{color:var(--ink)}
+.rail-detail p[data-phase=live] .node:before{background:var(--brand);box-shadow:0 0 0 4px var(--selected)}
+.process[data-status=working] p[data-phase=live] .node:before{animation:heartbeat 1.65s ease-in-out infinite}
+.rail-detail[hidden]{display:none}
+.rail-detail:not([hidden]){animation:unfold .22s ease-out}
+@keyframes unfold{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
+@keyframes heartbeat{50%{box-shadow:0 0 0 2px var(--selected)}}
+@keyframes traverse{0%,12%{background-position:100% center}88%,100%{background-position:0 center}}
+@media(max-width:540px){
+ .byline .flow-title{font-size:13px}
+ .process .byline{gap:6px}
+}
+@media(forced-colors:active){.process[data-status=working] .flow-title span{color:CanvasText}}

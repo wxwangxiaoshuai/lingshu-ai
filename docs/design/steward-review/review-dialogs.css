@@ -1,0 +1,72 @@
+
+/* 弹窗的标题和操作常驻，仅正文滚动。 */
+dialog[open]{display:flex;flex-direction:column;overflow:hidden;max-height:min(90dvh,920px);border-radius:18px;
+  border:1px solid var(--line);box-shadow:0 20px 80px -22px color-mix(in srgb,var(--ink) 32%,transparent)}
+dialog::backdrop{background:color-mix(in srgb,var(--ink) 20%,transparent);backdrop-filter:blur(5px)}
+dialog>header,dialog>footer{flex:none;align-items:center;padding:17px 24px;gap:8px}
+dialog>header{padding-bottom:15px;border-bottom:1px solid var(--line)}
+dialog>header h2{font-size:17px}
+dialog>header .ico{border-radius:50%;color:var(--muted);margin-right:-7px}
+dialog>.modal-body{padding:21px 24px;min-height:0;overflow:auto;overscroll-behavior:contain;line-height:1.72;font-size:14px}
+dialog>footer{border-top:1px solid var(--line);flex-wrap:wrap;padding-block:14px}
+dialog>footer button{min-height:35px;padding-inline:15px}
+dialog>footer button.link{padding-inline:0}
+dialog>footer:has(.push) small{flex:1 1 150px}
+dialog>.modal-body:has(.review-grid){padding-block:14px}
+dialog .cx-facts{row-gap:15px}
+.rd-summary>div,.rd-object,.rd-description,.rd-note,.rd-docs>div,.rd-path,.rd-request summary{display:flex;align-items:center;gap:11px}
+.rd-summary svg,.rd-docs svg,.rd-note svg,.rd-request summary{color:var(--action)}
+.rd-summary h3,.rd-object h3{font-size:17px}
+.rd-summary p,.rd-summary small,.rd-path{font-size:13px;color:var(--muted)}
+.rd-summary p{margin:4px 0 0 31px}
+.rv-stages{list-style:none;padding:0;margin:23px 0 0}
+.rv-stages li{position:relative;display:flex;align-items:flex-start;gap:13px;padding-bottom:20px}
+.rv-stages li:last-child{padding-bottom:0}
+.rv-stages li>span{display:grid;place-items:center;background:var(--fog);color:var(--muted);border:1px solid var(--line);border-radius:50%;font-size:12px;width:24px;height:24px;flex:none}
+.rv-stages li:not(:last-child):before{content:'';position:absolute;top:28px;bottom:4px;left:11px;border-left:1px solid var(--edge)}
+.rv-stages li:nth-child(1)>span{color:var(--green);border-color:transparent;background:var(--ref-wb-done)}
+.rv-stages li:nth-child(1) small{color:var(--green)}
+.rv-stages li:nth-child(2)>span{background:var(--brand);color:white;border-color:transparent}
+.rv-stages li:nth-child(2) :is(b,small){color:var(--action)}
+.rv-stages li p{font-size:13px;color:var(--muted);margin-top:2px}
+.rv-stages li small{flex:none;margin:2px 0 0 auto}
+.rv-stages+.rv-story{margin-top:21px}
+.rv-stages+.rv-story .gx-photo{width:61px}
+.rd-object .square{width:40px;height:40px;border-radius:12px;color:var(--action)}
+.rd-description{line-height:1.85;white-space:pre-line;margin-top:17px;text-wrap:pretty}
+.rd-description .gx-photo{width:100px;flex:none}
+.rd-facts,.rd-docs{margin-top:20px;border-top:1px solid var(--line);padding-top:19px}
+.rd-docs{display:grid;gap:17px;margin-bottom:20px}
+.rd-docs small{display:block;font-size:13px}
+.rd-note{align-items:flex-start;padding:13px 15px;background:var(--fog);border-radius:10px;color:var(--secondary);font-size:13px}
+.rd-note svg{margin-top:3px}
+.rd-path{gap:6px;flex-wrap:wrap}
+.rd-request{margin-top:18px}
+.rd-request details{border-top:1px solid var(--line);margin-top:20px;padding-top:10px}
+.rd-request summary{cursor:pointer;list-style:none;justify-content:space-between;min-height:34px}
+.rd-request details[open] summary svg{transform:rotate(180deg)}
+.rd-request dl{margin-top:15px}
+.rd-article h3{font-size:21px;margin:7px 0 16px;text-wrap:pretty}
+.rd-article .gx-photo{width:100%;aspect-ratio:2.75;background-size:300% auto;background-position:100% 88%}
+.rd-article p{margin-top:14px;line-height:1.92}
+.rd-assets,.rd-shots{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:15px}
+.rd-assets figcaption{text-align:center;font-size:13px;margin-top:5px;color:var(--secondary)}
+.rd-shots{grid-template-columns:repeat(4,1fr);gap:9px}
+.rd-edit{font-weight:500}
+#exText{margin:13px 0 6px;padding:13px 16px;font-size:14px;line-height:1.9;border-radius:12px}
+@media(max-width:600px){
+ dialog>header,dialog>footer,dialog>.modal-body{padding:14px 16px}
+ dialog>footer button{padding-inline:11px}
+ dialog>footer{gap:5px}
+ dialog>.modal-body{font-size:13px}
+ .rv-stages li{gap:9px;padding-bottom:16px}
+ .rv-stages li p{font-size:12px}
+ .rd-summary h3,.rd-object h3{font-size:15px}
+ .rd-assets{grid-template-columns:repeat(2,1fr)}
+ .rd-description:has(.gx-photo){flex-direction:column;align-items:start}
+ .rd-path{font-size:12px}
+}
+.reconcile-note summary{cursor:pointer;color:var(--action);font-size:13px}
+.reconcile-note label{display:grid;gap:5px;margin-top:10px;color:var(--secondary);font-size:13px}
+.reconcile-note :is(input,textarea){font:inherit;border:1px solid var(--edge);padding:8px 10px;max-width:100%;min-width:0;border-radius:8px}
+.exhibit footer .reconcile-danger{color:var(--red);padding-left:0}

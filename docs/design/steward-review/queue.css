@@ -1,0 +1,82 @@
+/* 待发送区与输入框共享轮廓，队列出现时不挪动输入框。 */
+#queued:empty{display:none}
+#queued:not(:empty){
+  container-type:inline-size;
+  position:relative;
+  margin:0 1px -22px;
+  padding:10px 16px 32px;
+  border-radius:21px 21px 0 0;
+  background:color-mix(in srgb,var(--ref-wb-wash-blue) 72%,var(--paper));
+  color:var(--ref-wb-bubble-ink);
+  animation:pending-enter .2s ease-out
+}
+@keyframes pending-enter{
+  from{transform:translateY(8px);opacity:0}
+  to{transform:translateY(0);opacity:1}
+}
+.queue-header,.queue-line,.queue-actions,.queue-text small{display:flex;align-items:center;gap:7px}
+.queue-header{gap:7px;min-height:24px;color:var(--ref-wb-sender-ink);font-size:12px;padding-inline:2px}
+.queue-header>svg{color:var(--brand)}
+.queue-header b{font-weight:500}
+.queue-header .push{flex:1}
+#queued button{font-size:12px;min-height:28px;gap:5px;padding:3px 8px;border-radius:7px}
+#queued button:not(.primary,[aria-disabled=true]):enabled:hover{background:var(--paper);color:var(--action)}
+#queued .withdraw,#queued .sub{color:var(--ref-wb-quote-ink)}
+#queued button:disabled{opacity:.52}
+#queued .withdraw:enabled:hover{color:var(--red)}
+#queued .to-current{margin-left:4px;color:var(--action);font-weight:500;background:color-mix(in srgb,var(--paper) 75%,transparent)}
+#queued .to-current[aria-disabled=true]{color:var(--muted);font-weight:400;cursor:help}
+.queue-list{
+  list-style:none;margin:1px -2px 0;padding:0 2px;
+  overflow:auto;max-height:clamp(82px,20dvh,210px);overscroll-behavior:contain
+}
+.queue-line{padding-block:3px;min-height:35px;font-size:14px;gap:8px}
+.queue-index{font-size:12px;color:var(--ref-wb-lead);width:18px;text-align:center;flex:none}
+.queue-line:only-child .queue-index{visibility:hidden}
+.queue-text{flex:1}
+.queue-text>span{display:block}
+.queue-text small{display:block;margin-top:2px}
+.queue-text small svg{display:inline-block;vertical-align:-2px;margin-right:5px}
+.queue-actions{gap:1px;flex:none}
+.queue-actions button:focus-visible,.queue-header button:focus-visible{outline-offset:-2px}
+.edit-line{color:var(--ref-wb-sender-ink)}
+.editing-label,#editingNotice:not(:empty){display:flex;align-items:center;gap:7px;font-size:13px;color:var(--action);font-weight:500}
+.editing-label{flex:none;font-size:12px;padding-inline:8px}
+#editingNotice:empty{display:none}
+#editingNotice:not(:empty){margin:-6px 0 10px;padding:0 1px 7px 3px;border-bottom:1px solid var(--ref-wb-wash-blue)}
+#editingNotice button{font-size:13px;color:var(--ref-wb-quote-ink);min-height:28px;padding:2px 7px}
+#editingNotice button:hover{color:var(--action);background:var(--ref-wb-wash-blue)}
+@container (max-width:525px){
+  .queue-line:not(.edit-line){flex-wrap:wrap;gap:0 6px;padding-block:4px}
+  .queue-actions{width:100%;justify-content:flex-end}
+  .queue-text{font-size:13px}
+  .edit-line{min-height:36px;gap:5px}
+  .editing-label{padding-inline:4px;gap:4px}
+  .queue-list{max-height:clamp(80px,24dvh,200px)}
+}
+@media(max-width:580px){
+  #queued:not(:empty){padding:7px 11px 27px}
+  #queued button{min-height:31px;padding-inline:6px}
+}
+
+/* 补充始终留在对应回复里，右侧文案区分已采用与暂存。 */
+.steer-note{
+  display:flex;align-items:baseline;gap:8px;max-width:100%;width:fit-content;
+  margin:8px 0 6px auto;padding:8px 12px;border-radius:12px;
+  background:var(--ref-wb-bubble-a);color:var(--ref-wb-bubble-ink);font-size:13px;line-height:1.65
+}
+.steer-note svg{align-self:center;color:var(--action)}
+.steer-note span{overflow-wrap:anywhere;white-space:pre-wrap}
+.steer-note small{flex:none;color:var(--secondary);font-size:12px}
+.split-days{display:flex;gap:10px;margin:14px 0;flex-wrap:wrap}
+.split-days div{flex:1 1 255px;display:flex;align-items:center;gap:9px;font-size:13px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--ref-wb-wash-blue) 55%,var(--paper));color:var(--ref-wb-bubble-ink)}
+.split-days svg{color:var(--action)}
+.split-days span{color:var(--secondary)}
+.split-days strong{font-weight:500;margin-left:auto}
+@media(max-width:365px){
+  .split-days div{gap:6px;padding-inline:8px;font-size:12px}
+  #queued .to-current{margin-left:0}
+}
+@media(prefers-reduced-motion:reduce){
+  #queued:not(:empty){animation:none}
+}

@@ -1,0 +1,123 @@
+/* 工作台采用清亮的蓝白层次。主动作与普通悬停、选中在亮度上拉开。 */
+:root{
+  --ink:#0c274c;--secondary:#344f72;--muted:#526a89;--line:#dfebf9;--edge:#c5dafa;
+  --fog:#f6faff;--wash:#edf6ff;--green:#007f70;--amber:#9a5200;
+  --blue-depth:0 1px 3px #005dc319,0 5px 14px -6px #1274e339;
+}
+#mast{border-color:var(--line)}
+#mast .global{background:#f5f9ff;border:1px solid var(--line)}
+#mast .preferences svg,#mast .briefing svg{color:var(--action)}
+#mast .avatar{color:var(--action);background:#def4ff}
+#sheet{background:var(--paper)}
+#apps,.slim #apps{background:#f2f9ff}
+#apps .appnav>svg{color:#346aa7}
+#apps .appnav[aria-current]{background:#dcefff;color:var(--action)}
+#apps .appnav[aria-current] svg{color:var(--brand)}
+#apps .appnav:hover{background:white}
+#history{background:#f9fcff}
+#history .create,#bar .quick-new{
+  background:var(--brand);color:white;box-shadow:0 3px 10px -3px #0073eb55;
+  font-weight:500;border:0;justify-content:center;gap:7px
+}
+#history .create{height:38px;min-height:38px;border-radius:9px}
+#history .create svg{color:white}
+#bar .quick-new{font-size:13px;padding:4px 11px;border-radius:9px;margin-right:9px;gap:5px}
+#history .create:hover,#bar .quick-new:hover{background:var(--action);color:white}
+#bar .catalog-key{background:var(--wash);color:var(--action);font-weight:500;min-height:31px;font-size:12px;margin-right:4px}
+#bar .catalog-key:hover{background:var(--selected);color:var(--action)}
+#bar button[aria-pressed=true]{color:var(--action)}
+#history .search{background:var(--paper);border-color:var(--line);margin:14px 0}
+#history .search:focus-within{border-color:var(--ref-wb-shell-2);box-shadow:var(--ring)}
+#sessions .topic[aria-current]{background:#e4f2ff}
+#sessions .subject{color:var(--ink)}
+#sessions .topic[aria-current] .subject{color:var(--action)}
+.bubble{background:var(--ref-wb-bubble-b);color:var(--ref-wb-bubble-ink)}
+.dock,.home .dock{border-color:var(--edge);box-shadow:0 2px 4px #0755b40a,0 10px 30px -10px #1273d721}
+.dock:focus-within,.home .dock:focus-within{border-color:var(--ref-wb-line-soft);box-shadow:0 0 0 3px #0085ff0d,0 10px 30px -8px #1374e220}
+#prompt::placeholder{color:#637fa4}
+#submit:disabled{color:white;background:#b7d9ff}
+#submit:enabled{box-shadow:var(--blue-depth)}
+.tools button:enabled:hover,.tools .attach{background:var(--wash);color:var(--action)}
+.tools .attach{background:#edf6ff;color:var(--action)}
+.tools .pill[aria-pressed=true],.tools .pill[data-active=true]{color:var(--action);background:#e6f3ff}
+#pop .entry[aria-pressed=true]{background:var(--wash)}
+.file,.tag{border-color:var(--line)}
+#bottom .dock{container-type:inline-size}
+#bottom .tools{flex-wrap:nowrap;gap:3px}
+#bottom .tools .pill{padding-inline:8px}
+.thought-controls{display:flex;align-items:center;gap:2px;flex:none}
+.thought-controls:not(:empty){padding-right:8px;margin-right:4px;position:relative}
+.thought-controls:not(:empty):after{content:"";height:14px;position:absolute;right:0;width:1px;background:var(--line)}
+.thought-controls button{font-size:13px;padding:5px 9px;gap:5px;border-radius:9px;color:var(--secondary)}
+.thought-controls button svg{fill:currentColor;stroke-width:1.9}
+.thought-controls .hold-run svg{stroke-width:3.2;fill:none}
+.thought-controls .cancel-run svg,.thought-controls .locate-run svg{fill:none}
+.thought-controls .resume,.thought-controls .hold-run{background:var(--wash);color:var(--action)}
+.thought-controls .locate-run{color:var(--amber);background:#fff6e6}
+.thought-controls .stop-run svg{color:var(--red);width:11px}
+.thought-controls .stop-run:hover:enabled,.thought-controls .cancel-run:hover:enabled{background:#fff3f4;color:var(--red)}
+#submit.save-queued{width:auto;padding-inline:12px;border-radius:10px;font-size:13px}
+#bottom>small{color:var(--muted)}
+#bottom{max-height:calc(100% - 48px);overflow:visible;display:flex;flex-direction:column}
+#bottom .dock,#bottom>small{flex:none}
+#bottom #queued:not(:empty){flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+#queued .queue-list{min-height:0}
+#bottom .tools .voice-key{flex:none}
+#bottom:has(.queue-line) .files,#bottom:has(.queue-line) .tags{max-height:min(10dvh,90px)}
+#bottom:has(.queue-line) #prompt{max-height:min(16dvh,108px)}
+@container (max-width:714px){
+  #bottom .tools button.pill{padding-inline:6px}
+  .thought-controls button{padding-inline:7px}
+  #submit.save-queued span{display:none}
+}
+@container (max-width:655px){
+  .thought-controls button span{display:none}
+  .thought-controls button{width:30px;padding:0}
+  #bottom .tools{gap:2px}
+}
+@container (max-width:590px){
+  #bottom .tools .pill:not([data-do=web]) span,#bottom .tools .sep{display:none}
+  #bottom .tools .pill{padding-inline:5px}
+}
+@container (max-width:425px){
+  #bottom .tools .pill svg+span+svg{display:none}
+  .thought-controls:not(:empty){padding-right:4px;margin-right:0}
+  #submit.save-queued{padding:0;width:33px}
+}
+@container (max-width:345px){
+ .thought-controls:not(:empty){position:absolute;right:1px;top:1px;padding:0;gap:1px}
+ .thought-controls:not(:empty):after{display:none}
+ #bottom .tools{position:static}
+ #bottom .dock:has(.thought-controls:not(:empty)) #prompt{padding-right:68px;min-height:40px}
+ #bottom .dock:has(.thought-controls:not(:empty)) :is(.files,.tags,#editingNotice){margin-right:64px}
+}
+@media(max-width:1110px){
+ #bar .catalog-key{padding-inline:6px}
+ #bar .catalog-key svg{display:none}
+ #bar .quick-new{margin-right:3px}
+}
+@media(max-width:960px){
+ #bar .thinking-link,#bar .decision-link{display:none}
+ #bar .quick-new{padding:4px 7px}
+}
+@media(max-width:760px){
+ #bar .catalog-key{font-size:11px;min-height:28px}
+ #bar .quick-new{gap:3px;min-height:28px;font-size:12px}
+ #bar:has(.quick-new) .label{margin-left:1px}
+ #bar .replay{margin-right:0}
+ #bar .quick-new+.sep{display:none}
+ #mast .global{border:none}
+}
+@media(max-width:440px){
+ #bar:has(.quick-new) .replay{display:none}
+ #bar:has(.quick-new) .catalog-key svg{display:block}
+ #bar:has(.quick-new) .catalog-key span{display:none}
+ #bar .view{padding-inline:3px}
+}
+@media(max-height:530px){
+ #bottom>small{display:none}
+ #bottom .dock .files,#bottom .dock .tags{max-height:45px}
+ #bottom .dock #prompt{max-height:52px;margin-bottom:6px}
+ #bottom .dock{padding-block:9px}
+ #bottom{padding-bottom:6px}
+}

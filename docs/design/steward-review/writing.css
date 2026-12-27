@@ -1,0 +1,32 @@
+.home{display:flex;flex-direction:column;flex:1;overflow:auto;overflow-x:hidden;background:radial-gradient(ellipse 45% 45% at 26% 41%,color-mix(in srgb,var(--ref-wb-stage-left) 69%,white),transparent),radial-gradient(ellipse 42% 46% at 74% 40%,color-mix(in srgb,var(--ref-wb-stage-right) 51%,white),transparent)}
+.welcome{margin:auto;flex:none;width:min(760px,calc(100% - 64px));text-align:center;padding:10px 0 clamp(72px,15vh,180px)}
+.welcome h2{font-size:30px;color:var(--ref-wb-greeting);line-height:1.36;letter-spacing:.3px}
+.dock{position:relative;background:white;padding:16px 15px 13px;border-radius:16px;border:1px solid var(--edge);box-shadow:var(--dock-shadow);text-align:left}
+
+.dock:focus-within,.home .dock:focus-within{border-color:var(--signal);box-shadow:var(--ring),var(--dock-shadow)}
+#prompt,#prompt:focus{border:0;box-shadow:none;display:block;font-size:15px;line-height:25px;padding:0 3px;margin-bottom:16px;min-height:29px;max-height:min(24dvh,176px);border-radius:0;field-sizing:content}
+.home #prompt{min-height:50px;font-size:16px}
+#prompt::placeholder{color:color-mix(in srgb,var(--muted) 92%,white)}
+.tools{gap:5px}
+.tools button{color:var(--secondary);height:32px;gap:6px}
+.tools .attach{border:1px solid var(--line);background:var(--fog);margin-right:4px}
+.tools [data-active=true],.tools [aria-pressed=true],.tools [aria-expanded=true]{color:var(--action);background:var(--ref-wb-wash-blue)}
+#submit{width:36px;height:36px;border-radius:10px;background:var(--brand);color:white;margin-left:4px}
+#submit:enabled:hover{background:var(--action)}
+#submit:disabled{background:color-mix(in srgb,var(--brand) 28%,white);color:white}
+.tags,.files{display:flex;flex-wrap:wrap;gap:8px;max-height:18vh;overflow:auto;margin-bottom:12px}
+.tags:empty,.files:empty,#trouble:empty{display:none}
+.tag{background:var(--wash);border:1px solid var(--line);font-size:12px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;color:var(--secondary);padding:0 1px 0 7px}
+.tag.skill{background:var(--ref-wb-wash-blue);border-color:var(--selected);color:var(--action)}
+.tag button{color:inherit;min-height:24px;height:24px;width:24px}
+.file{display:flex;align-items:center;gap:9px;padding:8px;border:1px solid var(--line);border-radius:9px;width:228px;position:relative;overflow:hidden;max-width:100%}
+.file i{height:2px;position:absolute;bottom:0;left:0;background:var(--signal)}
+.file.error{border-color:color-mix(in srgb,var(--red) 32%,white)}
+.file small{display:block}.file .group{flex:none}
+#trouble,.alert{padding:9px 12px;border-radius:7px;background:color-mix(in srgb,var(--ref-wb-sun) 12%,white);color:var(--amber);margin:0 0 10px;font-size:13px}
+.dock.drag:after{content:"松开以添加附件";position:absolute;inset:0;display:grid;place-items:center;background:var(--wash);color:var(--action);border:2px dashed var(--signal);border-radius:16px;font-size:15px}
+.toggle{width:29px;height:17px;border-radius:10px;background:var(--edge);display:flex;align-items:center;padding:2px}
+.toggle:after{content:"";background:white;border-radius:50%;width:13px;height:13px}
+.toggle.on{background:var(--brand)}.toggle.on:after{margin-left:auto}
+.menu-note{padding:6px 9px;color:var(--muted);font-size:12px}
+.voices{height:48px;gap:3px}.voices i{background:var(--signal);width:3px;border-radius:4px}

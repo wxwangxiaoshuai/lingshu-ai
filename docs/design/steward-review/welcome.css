@@ -1,0 +1,100 @@
+/* 波面只在空白会话出现。临近输入坞的区域保持高亮白底。 */
+#stage>.home{
+  container-type:inline-size;
+  background:
+    linear-gradient(var(--paper),transparent 22%),
+    radial-gradient(ellipse 39% 40% at 48% 24%,var(--ref-wb-stage-core),transparent),
+    radial-gradient(ellipse 62% 54% at 16% 35%,var(--ref-wb-stage-left),transparent),
+    radial-gradient(ellipse 60% 58% at 91% 32%,var(--ref-wb-stage-right),transparent),
+    var(--paper);
+}
+.home .welcome{
+  width:min(760px,calc(100% - 64px));position:relative;
+  padding:16px 0 clamp(62px,14vh,150px)
+}
+.sky{position:relative;isolation:isolate;display:grid;place-items:center;height:clamp(128px,17vh,178px)}
+.tide{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:min(1380px,106cqw);height:clamp(122px,16vw,178px);pointer-events:none;
+  mask-image:linear-gradient(90deg,transparent 3%,black 22% 25%,transparent 46% 54%,black 75% 78%,transparent 97%);
+  z-index:-1;transition:opacity .2s
+}
+.sky .orbit{display:block;margin:0;width:auto;height:95%;aspect-ratio:1;position:absolute}
+.pulse-mark .wing{display:none}
+.sky .orbit:before{
+  inset:-8%;
+  background:radial-gradient(ellipse at 35% 65%,var(--ref-wb-glow-sky),transparent 60%),radial-gradient(ellipse at 70% 30%,var(--ref-wb-glow-mint),transparent 65%);
+  opacity:.85
+}
+.sky .orbit svg{animation:none}
+.sky .orbit:after{
+  content:"";position:absolute;bottom:1%;width:52%;height:8px;left:24%;border-radius:50%;
+  background:linear-gradient(90deg,var(--ref-wb-cobalt-1),var(--ref-wb-ribbon-1),var(--ref-wb-orbit-mint));opacity:.33;filter:blur(6px)
+}
+.home .welcome h2{font-weight:600;font-size:clamp(28px,3cqw,32px);color:var(--ref-wb-greeting);margin:6px 0 4px;letter-spacing:.01em}
+.highlight,.services{display:flex;align-items:center;justify-content:center;transition:opacity .2s,transform .2s}
+.highlight{min-height:38px;margin-bottom:25px;gap:2px}
+.highlight-link,.switch-tip{color:var(--ref-wb-lead)}
+.highlight-link{font-size:15px;gap:12px;font-weight:400;padding:5px 3px;animation:highlight-on .18s ease-out}
+.highlight-link b{color:var(--ref-wb-greeting);font-weight:500;font-variant-numeric:tabular-nums}
+.highlight-link span:last-child{color:var(--action);font-size:14px;display:inline-flex;align-items:center;gap:4px}
+.highlight-link span:last-child svg{transition:transform .12s}
+.highlight-link:enabled:hover{background:none}
+.highlight-link:enabled:hover span:last-child svg{transform:translateX(2px)}
+.switch-tip{border-radius:50%}
+.switch-tip svg{transition:transform .2s}
+.switch-tip:enabled:hover{background:var(--selected);color:var(--action)}
+.switch-tip:enabled:hover svg{transform:rotate(45deg)}
+.services{width:100%;gap:clamp(14px,2.1cqw,30px);margin:24px auto 0;min-height:52px}
+.services .service{
+  font-size:14px;line-height:1.5;gap:9px;font-weight:500;color:var(--ref-wb-quote-ink);
+  min-height:44px;padding:5px 7px;position:relative;isolation:isolate
+}
+.service svg{transition:transform .2s;filter:drop-shadow(0 4px 5px var(--ref-wb-composer-shadow))}
+.services .service:enabled:hover,.services .service:focus-visible{background:none;color:var(--action)}
+.services .service:is(:hover,:focus-visible) svg{transform:translateY(-2px) scale(1.08)}
+.home.writing .tide{opacity:.48}
+.home.writing :is(.highlight,.services){opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-4px);transition:opacity .12s,visibility 0s .12s,transform .12s}
+@keyframes highlight-on{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@container (max-width:740px){
+  .home .welcome{width:min(650px,calc(100% - 40px))}
+  .services{gap:9px}
+  .services .service{padding-inline:6px;gap:6px}
+  .tide{width:117cqw;opacity:.8}
+}
+@container (max-width:610px){
+  .home .welcome{width:calc(100% - 30px);padding-bottom:clamp(24px,9dvh,86px)}
+  .sky{height:115px}
+  .tide{width:145cqw}
+  .home .welcome h2{font-size:26px;margin-top:14px}
+  .highlight{margin-bottom:20px}
+  .highlight-link{font-size:14px;gap:8px}
+  .highlight-link span:last-child{font-size:13px}
+  .highlight-link svg{width:14px}
+  .switch-tip{width:30px}
+  .services{gap:0;margin-top:18px;min-height:70px;justify-content:space-around}
+  .services .service{font-size:13px;padding:5px 4px 6px;flex-direction:column;gap:5px;flex:1}
+}
+@container (max-width:350px){
+  .highlight-link{font-size:13px;gap:7px}
+  .services .service{font-size:12px}
+  .service svg{width:28px;height:28px}
+}
+@media(max-height:750px){
+  .sky{height:113px}
+  .home .welcome{padding-bottom:50px}
+  .home .welcome h2{font-size:27px;margin-top:8px}
+  .highlight{margin-bottom:19px}
+  .services{margin-top:18px}
+}
+@media(max-height:590px){
+  .home .welcome{padding-block:8px 16px}
+  .sky{height:76px}
+  .home .welcome h2{font-size:23px;margin-top:4px}
+  .highlight{margin-bottom:12px}
+  .services{margin-top:9px}
+}
+@media(max-height:470px){
+  .sky{display:none}
+  .home.writing :is(.highlight,.services){display:none}
+}

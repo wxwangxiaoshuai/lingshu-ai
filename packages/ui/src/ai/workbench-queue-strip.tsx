@@ -1,5 +1,5 @@
 import type { AgentTurnId, QueuedTurnViewDto } from '@lingshu/shared';
-import { AlertTriangle, ChevronDown, ChevronUp, ListOrdered, Paperclip } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, CornerUpRight, ListOrdered, Paperclip } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 import { Button } from '../button.js';
 import { TextInput } from '../form-field.js';
@@ -13,8 +13,11 @@ export interface WorkbenchQueueStripProps {
   readonly embedded?: boolean;
   /** 当会话空闲但排队消息长时间未被后台执行服务认领时展示明确异常提示，避免误导用户以为在正常排队 */
   readonly stalledNotice?: string | null;
+  /** 当前会话存在活跃轮次时，允许将纯文字排队消息一键补充到当前任务（双发裁决） */
+  readonly hasActiveRun?: boolean;
   readonly onEdit?: (turnId: AgentTurnId, nextText: string) => Promise<void> | void;
   readonly onWithdraw?: (turnId: AgentTurnId) => Promise<void> | void;
+  readonly onSteer?: (turnId: AgentTurnId, text: string) => Promise<void> | void;
   readonly className?: string;
 }
 
@@ -32,13 +35,19 @@ export function WorkbenchQueueStrip({
   readonlyMode = false,
   embedded = false,
   stalledNotice = null,
+  hasActiveRun = false,
   onEdit,
   onWithdraw,
+  onSteer,
   className,
 }: WorkbenchQueueStripProps) {
   const [expanded, setExpanded] = useState(false);
   const [editingTurnId, setEditingTurnId] = useState<AgentTurnId | null>(null);
   const [draftText, setDraftText] = useState('');
+  const [activeOp, setActiveOp] = useState<{
+    readonly turnId: AgentTurnId;
+    readonly kind: 'edit' | 'withdraw' | 'steer';
+  } | null>(null);
 
   if (items.length === 0) return null;
 
@@ -58,11 +67,33 @@ export function WorkbenchQueueStrip({
   async function commitEdit(turnId: AgentTurnId) {
     const trimmed = draftText.trim();
     if (!trimmed || !onEdit) return;
+    setActiveOp({ turnId, kind: 'edit' });
     try {
       await onEdit(turnId, trimmed);
     } finally {
+      setActiveOp(null);
       setEditingTurnId(null);
       setDraftText('');
+    }
+  }
+
+  async function handleWithdraw(turnId: AgentTurnId) {
+    if (!onWithdraw) return;
+    setActiveOp({ turnId, kind: 'withdraw' });
+    try {
+      await onWithdraw(turnId);
+    } finally {
+      setActiveOp(null);
+    }
+  }
+
+  async function handleSteer(turnId: AgentTurnId, text: string) {
+    if (!onSteer) return;
+    setActiveOp({ turnId, kind: 'steer' });
+    try {
+      await onSteer(turnId, text);
+    } finally {
+      setActiveOp(null);
     }
   }
 
@@ -145,7 +176,10 @@ export function WorkbenchQueueStrip({
       <ul className="mt-1.5 space-y-1">
         {visibleItems.map((item, idx) => {
           const isEditing = editingTurnId === item.turnId;
-          const isBusy = busyTurnId === item.turnId;
+          const isBusy = busyTurnId === item.turnId || activeOp?.turnId === item.turnId;
+          const isWithdrawing = isBusy && activeOp?.kind === 'withdraw';
+          const isSteering = isBusy && activeOp?.kind === 'steer';
+          const isSavingEdit = isBusy && activeOp?.kind === 'edit';
           return (
             <li
               key={item.turnId}
@@ -177,7 +211,7 @@ export function WorkbenchQueueStrip({
                     type="button"
                     variant="primary"
                     size="sm"
-                    loading={isBusy}
+                    loading={isSavingEdit}
                     disabled={!draftText.trim() || isBusy}
                     onClick={() => void commitEdit(item.turnId)}
                   >
@@ -222,11 +256,29 @@ export function WorkbenchQueueStrip({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          loading={isBusy}
+                          loading={isWithdrawing}
                           disabled={isBusy}
-                          onClick={() => void onWithdraw(item.turnId)}
+                          onClick={() => void handleWithdraw(item.turnId)}
                         >
                           撤回
+                        </Button>
+                      ) : null}
+                      {hasActiveRun && onSteer ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          loading={isSteering}
+                          disabled={isBusy || item.fileCount > 0 || !item.text.trim()}
+                          title={
+                            item.fileCount > 0
+                              ? '仅文字可补充，含附件的消息将保留在队列中'
+                              : '补充到当前正在执行的任务'
+                          }
+                          onClick={() => void handleSteer(item.turnId, item.text)}
+                        >
+                          <CornerUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          补充到当前任务
                         </Button>
                       ) : null}
                     </div>

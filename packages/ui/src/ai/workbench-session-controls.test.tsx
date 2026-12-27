@@ -321,4 +321,36 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
       expect(onWithdraw).toHaveBeenCalledWith(t1);
     });
   });
+
+  it('WorkbenchQueueStrip 在有活跃任务时支持纯文字一键补充到当前任务，含附件项禁用', async () => {
+    const tWithFile = IdFactory.agentTurn();
+    const tTextOnly = IdFactory.agentTurn();
+    const threadId = IdFactory.agentThread();
+    const items: QueuedTurnViewDto[] = [
+      { turnId: tWithFile, threadId, queueOrder: 1, text: '带附件的排队消息', fileCount: 1, fileIds: [IdFactory.file()], editable: true, createdAt: '2026-12-13T10:00:00.000Z' },
+      { turnId: tTextOnly, threadId, queueOrder: 2, text: '把周六周日分开列出来', fileCount: 0, fileIds: [], editable: true, createdAt: '2026-12-13T10:01:00.000Z' },
+    ];
+    const onSteer = vi.fn().mockResolvedValue(undefined);
+    const onWithdraw = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <WorkbenchQueueStrip
+        items={items}
+        hasActiveRun
+        onWithdraw={onWithdraw}
+        onSteer={onSteer}
+      />,
+    );
+
+    const steerButtons = screen.getAllByRole('button', { name: '补充到当前任务' });
+    expect(steerButtons).toHaveLength(2);
+    expect(steerButtons[0]).toBeDisabled();
+    expect(steerButtons[0]).toHaveAttribute('title', '仅文字可补充，含附件的消息将保留在队列中');
+    expect(steerButtons[1]).toBeEnabled();
+
+    fireEvent.click(steerButtons[1]!);
+    await waitFor(() => {
+      expect(onSteer).toHaveBeenCalledWith(tTextOnly, '把周六周日分开列出来');
+    });
+  });
 });

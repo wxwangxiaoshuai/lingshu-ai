@@ -1,0 +1,152 @@
+/* 指标用同一张图对比，标题行就是选择器。 */
+.answer .surface{border-color:color-mix(in srgb,var(--ink) 11%,white);padding:20px 22px;margin:16px 0 18px;border-radius:12px;font-variant-numeric:tabular-nums}
+.answer .surface:last-child{margin-bottom:0}
+.answer .insight{padding:12px 22px 16px}
+.insight .chart-head{gap:10px}
+.insight .metrics{display:flex;align-items:center;gap:22px;margin:0}
+.insight .measure{padding:7px 0;display:block;border:0;border-radius:0;font-size:14px;line-height:1.5;color:var(--muted);font-weight:500}
+.insight .measure[aria-pressed=true]{color:var(--ink);font-weight:600;background:none}
+.insight .measure[aria-pressed=true]:before{display:block;width:100%;height:2px;inset:auto 0 0;background:var(--brand)}
+.insight .measure:hover:enabled{color:var(--action);background:none}
+.insight .date{gap:5px;font-size:12px;padding-inline:4px;color:var(--muted)}
+.chart-result{margin:15px 0 18px;gap:12px;min-height:41px}
+.chart-total{display:flex;align-items:baseline;gap:5px;font-size:14px;color:var(--secondary)}
+.chart-total b,.calc .forecast b{font-size:32px;font-weight:600;letter-spacing:-.8px;line-height:1.2;color:var(--ink)}
+.chart-result .green{font-size:13px;gap:4px;font-weight:500}
+.chart-result .diff{font-size:12px;color:var(--muted)}
+.chart-result .keys{margin:0 0 0 auto;gap:15px}
+.chart-result .keys span{gap:6px}
+.insight,.details-plot{container-type:inline-size}
+.insight .plot,.details-plot .plot{height:clamp(110px,19cqw,152px);margin:0 17px 0 48px;overflow:visible;isolation:isolate;cursor:crosshair}
+.series,.details-plot{padding:3px 0 32px}
+.plot>svg{position:absolute;inset:0;height:100%;overflow:visible}
+.plot>svg path{vector-effect:non-scaling-stroke}
+.plot>*{pointer-events:none}
+.grid-tick,.axis-label{position:absolute;font-size:12px;line-height:1;color:var(--muted)}
+.grid-tick{inset-inline:0;height:1px;border-bottom:1px dashed var(--line)}
+.grid-tick:first-child{border-bottom-style:solid}
+.grid-tick span{position:absolute;white-space:nowrap;right:calc(100% + 13px);transform:translateY(-50%)}
+.axis-label{top:calc(100% + 13px);transform:translateX(-50%);white-space:nowrap}
+.markers{position:absolute;inset:0}
+.datum,.day-rule{display:block;position:absolute}
+.datum{width:8px;height:8px;border-radius:50%;background:white;border:2px solid var(--brand);transform:translate(-50%,50%);opacity:0}
+.datum:last-child,.datum.live-day{background:var(--brand);box-shadow:0 0 0 5px var(--ref-wb-send-glow);opacity:1}
+.plot[data-day] .datum:not(.live-day){opacity:0}
+.day-rule{top:0;bottom:0;border-left:1px solid var(--edge)}
+.plot .hover-point{z-index:1;display:grid;gap:3px;top:0;min-width:145px;padding:10px 13px;line-height:1.6;box-shadow:var(--float)}
+.hover-point>span{display:flex;justify-content:space-between;color:var(--muted);gap:10px}
+.hover-point strong{font-weight:500;color:var(--ink)}
+.hover-point>span:first-of-type strong{color:var(--action)}
+.loading .chart-result{opacity:0}
+.flowing .chart-result,.series,.chart-result{animation:appear .2s ease-out both}
+.insight.skeleton:after{inset:22px;background:
+ linear-gradient(var(--wash),var(--wash)) 0 0/32% 14px no-repeat,
+ linear-gradient(var(--wash),var(--wash)) 100% 0/20% 14px no-repeat,
+ linear-gradient(var(--wash),var(--wash)) 0 42px/19% 27px no-repeat,
+ linear-gradient(var(--wash),white) 0 93px/100% 70% no-repeat}
+.flowing .markers{animation:fade .2s .65s ease-out both}
+
+/* 预约名额与实收一起变化，60 根刻度各代表一个名额。 */
+.answer .surface h3{font-size:16px}
+.answer .foot{margin:18px 0 -4px;padding:14px 0 0}
+.foot button{height:34px}
+.calc .forecast{border:0;background:none;padding:0;margin:16px 0 14px;color:var(--muted);font-size:13px;align-items:end}
+.calc .forecast b{display:inline-block;margin-top:4px}
+.calc .forecast small{text-align:right;line-height:1.85}
+.capacity-line{height:26px;display:grid;grid-template-columns:repeat(60,1fr);gap:clamp(1px,.19vw,3px)}
+.capacity-line i{background:var(--line);border-radius:2px}
+.capacity-line i.taken,.calc .capacity span:first-child:before{background:var(--ref-wb-line-soft)}
+.capacity-line i.added,.calc .capacity span:nth-child(2):before{background:var(--brand)}
+.answer .calc .capacity{display:flex;flex-wrap:wrap;gap:5px 20px;font-size:12px;padding:10px 0 18px;color:var(--muted);margin-bottom:15px}
+.calc .capacity span{display:flex;align-items:center;gap:4px}
+.calc .capacity span:before{content:"";background:var(--line);width:7px;height:7px;border-radius:2px;margin-right:2px}
+.calc .capacity b{font-weight:400;color:inherit}
+.seats{margin:6px 0 2px;cursor:pointer}
+.calc .count{font-weight:600;font-size:18px}
+.calc .seats::-webkit-slider-runnable-track{height:4px}
+.calc .seats::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px}
+.approval>.row:first-child>svg{color:var(--action)}
+.approval .kv{font-size:13px;margin:17px 0}
+.approval dt{display:flex;align-items:center;gap:8px}
+.approval .kv div{gap:24px}
+.approval .quote{border:none;border-radius:8px;margin:14px 0 12px;padding:13px 16px;font-size:14px;line-height:1.85;background:var(--fog);color:var(--ink)}
+.approval .checkline{row-gap:5px}
+.approval .stack{margin-bottom:10px}
+.approval .alert{flex-wrap:wrap}
+.answer .receipt{padding-block:10px}
+.review>.row:first-child>svg{color:var(--amber)}
+.review .quote{padding:0;background:none;border:none;font-size:16px;color:var(--ink)}
+.review mark{border-radius:3px;padding:1px 2px}
+.review .sub{font-size:13px}
+.answer .review details{margin:20px 0 0}
+.receipt .link{white-space:nowrap}
+
+/* 正文与引文共用一条阅读轴，数字按小数位对齐。 */
+.answer>h2{font-size:19px;letter-spacing:.01em;margin:23px 0 7px}
+.answer>h3{margin:22px 0 7px}
+.answer blockquote{font-size:14px;background:none;color:var(--secondary);padding:0 14px;border-radius:0;border-left:3px solid var(--edge)}
+.answer .sources{font-variant-numeric:tabular-nums}
+.sources th,.sources td{padding:8px 6px}
+.sources tr>:first-child{padding-left:0}
+.sources tr>:last-child{padding-right:0}
+.sources td:last-child{font-weight:500}
+.sources tr>td:first-child{font-weight:500}
+.rate-line{display:inline-block;vertical-align:middle;width:clamp(54px,10vw,125px);height:5px;margin:0 14px 2px 0;background:var(--wash);border-radius:3px}
+.rate-line>i{display:block;background:var(--ref-wb-line-soft);height:100%;border-radius:inherit}
+.sources tr:first-child .rate-line i{background:var(--brand)}
+.answer .formula{margin-top:10px;border:1px solid var(--line);background:var(--fog)}
+.answer pre code{background:none;padding:0}
+.answer details:not(.review details)>summary{font-size:13px}
+.answer .below{gap:8px}
+.answer .next{min-height:33px;font-size:13px;color:var(--secondary);border-color:var(--line)}
+.answer .next svg:first-child{color:var(--action)}
+.answer .next svg:last-child:not(:first-child){display:none}
+.answer .next:hover:enabled{background:var(--fog);border-color:var(--edge)}
+@container (max-width:530px){
+  .insight .metrics{gap:12px}
+  .insight .measure{font-size:13px}
+  .chart-result .diff{display:none}
+  .chart-result{gap:7px}
+  .chart-result .keys{gap:9px}
+  .plot .hover-point{min-width:113px;padding:7px;font-size:11px}
+  .hover-point>span{gap:5px}
+}
+@container (max-width:415px){
+  .insight .chart-head{gap:3px;flex-wrap:wrap}
+  .insight .metrics{width:100%;gap:20px}
+  .insight .chart-head .date{margin-left:-4px;margin-right:auto;padding:4px;font-size:12px;min-height:25px}
+  .chart-result{margin:4px 0 14px;min-height:34px}
+  .chart-result .keys{font-size:11px;gap:6px}
+  .chart-result .keys span{gap:4px}
+  .chart-result .keys i{width:10px}
+  .chart-result .green{font-size:11px}
+  .chart-total{font-size:12px;gap:3px}
+  .chart-total b{font-size:23px}
+  .insight .plot,.details-plot .plot{margin:0 12px 0 40px}
+  .grid-tick,.axis-label{font-size:11px}
+  .grid-tick span{right:calc(100% + 7px)}
+}
+@container (max-width:320px){
+  .chart-result .green svg{display:none}
+  .chart-result .keys i{width:8px}
+  .chart-result .keys{gap:6px}
+  .chart-total b{font-size:20px}
+  .plot .hover-point{min-width:107px;padding:6px;top:1px;white-space:nowrap}
+  .hover-point>span{gap:4px}
+}
+@media(max-width:760px){
+  .answer .surface{padding:15px 13px}
+  .answer .insight{padding:8px 13px 11px}
+  .answer .surface h3{font-size:15px}
+  .answer .calc .capacity{gap:5px 10px;font-size:11px}
+  .answer .calc .forecast b{font-size:26px}
+  .calc .forecast small{font-size:11px}
+  .answer .foot{margin-inline:0;padding-inline:0}
+  .answer .foot button{padding-inline:8px;font-size:12px}
+  .answer .below{gap:5px}
+  .answer .next{font-size:12px;padding-inline:8px}
+  .answer .rate-line{display:none}
+  .sources th,.sources td{font-size:12px;padding-inline:4px}
+  .answer .approval .kv div{gap:14px}
+}
+@media(prefers-reduced-motion:reduce){.flowing .chart-result,.series,.chart-result,.flowing .markers{animation:none}}

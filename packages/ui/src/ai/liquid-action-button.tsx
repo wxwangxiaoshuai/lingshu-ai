@@ -206,11 +206,16 @@ export function LiquidSurfaceFrame({
       <div
         role="status"
         aria-label="正在生成交互卡片"
-        className={cn('workbench-surface min-h-24 space-y-3 p-4 motion-safe:animate-pulse', className)}
+        className={cn('workbench-surface min-h-28 space-y-3.5 p-5 motion-safe:animate-pulse', className)}
       >
-        <div className="h-4 w-36 rounded-sm bg-surface-subtle" />
-        <div className="h-3 w-full rounded-sm bg-surface-subtle" />
-        <div className="h-3 w-3/5 rounded-sm bg-surface-subtle" />
+        <div className="flex items-center justify-between border-b border-hairline pb-3">
+          <div className="h-4 w-40 rounded-sm bg-surface-subtle" />
+          <div className="h-5 w-16 rounded-full bg-surface-subtle" />
+        </div>
+        <div className="space-y-2">
+          <div className="h-3 w-full rounded-sm bg-surface-subtle" />
+          <div className="h-3 w-4/5 rounded-sm bg-surface-subtle" />
+        </div>
       </div>
     );
   }
@@ -221,7 +226,9 @@ export function LiquidSurfaceFrame({
         className={cn(
           plain
             ? 'ops-hitl text-label text-content-muted'
-            : 'workbench-surface workbench-surface-done flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-label text-content-muted transition-opacity duration-200',
+            : convergedTone === 'neutral'
+              ? 'workbench-surface flex flex-wrap items-center justify-between gap-3 rounded-lg border-hairline bg-surface-subtle/60 px-4 py-3 text-label text-content-muted shadow-none transition-opacity duration-200'
+              : 'workbench-surface workbench-surface-done flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-label text-content-muted transition-opacity duration-200',
           className,
         )}
       >
@@ -251,7 +258,7 @@ export function LiquidSurfaceFrame({
       )}
     >
       {!plain && (title || headerExtra) ? (
-        <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
           {title ? <h4 className="text-body font-semibold text-content">{title}</h4> : <span />}
           {headerExtra ? <div className="flex items-center gap-2">{headerExtra}</div> : null}
         </header>
@@ -263,7 +270,7 @@ export function LiquidSurfaceFrame({
             'flex flex-wrap items-center justify-end border-t border-hairline',
             plain
               ? 'mt-3.5 gap-2 pt-3 [&_button]:min-h-control-md'
-              : 'mt-3 gap-1.5 pt-2.5 [&_button]:min-h-control-sm',
+              : 'mt-4 gap-2 pt-3 [&_button]:min-h-control-sm',
           )}
         >
           {footerActions}

@@ -21,6 +21,8 @@ import { merchantAgentApi } from '../../api/agent-api';
 export interface ProactiveBroadcastViewProps {
   readonly summary: ProactiveBroadcastSummaryDto | null;
   readonly adapter: LiquidActionHostAdapter;
+  /** 嵌入居中 Modal 时隐藏重复的「管家播报」大标题，只保留运行摘要与托管入口 */
+  readonly embedded?: boolean;
   readonly onOpenSidebar?: () => void;
   readonly onOpenManageRoutines: () => void;
   readonly onAskOrchestratorSetup: () => void;
@@ -31,6 +33,7 @@ export interface ProactiveBroadcastViewProps {
 export function ProactiveBroadcastView({
   summary,
   adapter,
+  embedded = false,
   onOpenSidebar,
   onOpenManageRoutines,
   onAskOrchestratorSetup,
@@ -91,11 +94,13 @@ export function ProactiveBroadcastView({
               <PanelLeft className="h-4 w-4" aria-hidden="true" />
             </Button>
           ) : null}
-          <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {!embedded ? <Bell className="h-4 w-4 shrink-0" aria-hidden="true" /> : null}
           <div className="min-w-0">
-            <Heading level={2} size="section">
-              管家播报
-            </Heading>
+            {!embedded ? (
+              <Heading level={2} size="section">
+                管家播报
+              </Heading>
+            ) : null}
             <Text size="label" tone="muted">
               运行中 <Text size="label" mono>{activeCount}</Text> 项 · 触达时段{' '}
               <Text size="label" mono>

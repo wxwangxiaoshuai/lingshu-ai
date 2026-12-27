@@ -100,6 +100,7 @@ export interface WorkbenchComposerProps {
   readonly onReconnect?: () => void;
   readonly onEditQueuedTurn?: (turnId: AgentTurnId, nextText: string) => Promise<void> | void;
   readonly onWithdrawQueuedTurn?: (turnId: AgentTurnId) => Promise<void> | void;
+  readonly onSteerQueuedTurn?: (turnId: AgentTurnId, text: string) => Promise<void> | void;
   readonly disabledReason?: string | null;
   readonly sending: boolean;
   /** 预留 968 连接器快选扩展槽位（零改动挂接） */
@@ -462,6 +463,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             items={props.queuedTurns ?? []}
             busyTurnId={props.queueBusyTurnId}
             readonlyMode={Boolean(props.disabledReason)}
+            hasActiveRun={Boolean(props.activeTurn && props.activeTurn.status !== 'CANCELLING')}
             stalledNotice={
               queueStalled
                 ? '当前没有正在执行的任务，但消息长时间未被后台执行服务接管，可能任务服务暂不可用。你可以稍候，或先撤回该消息。'
@@ -469,6 +471,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             }
             onEdit={props.onEditQueuedTurn}
             onWithdraw={props.onWithdrawQueuedTurn}
+            onSteer={props.onSteerQueuedTurn}
           />
         ) : null}
       </div>

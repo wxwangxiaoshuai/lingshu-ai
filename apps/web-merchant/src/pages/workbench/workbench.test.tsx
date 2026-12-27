@@ -1184,4 +1184,84 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       webSearchMode: 'ON',
     });
   });
+
+  it('双发裁决 steerQueuedTurn：先 steerTurn 后 withdrawQueuedTurn，steerTurn 失败时不误删排队消息', async () => {
+    const activeTurnId = 'atrn_active_1' as AgentTurnId;
+    const queuedTurnId = 'atrn_queued_1' as AgentTurnId;
+    const sessionId = 'ses_steer_1' as SessionId;
+
+    vi.spyOn(merchantAgentApi, 'listSessions').mockResolvedValue({ items: [], nextCursor: null, hasMore: false });
+    vi.spyOn(merchantAgentApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantCapabilityApi, 'listConnectors').mockResolvedValue({ items: [] });
+    vi.spyOn(merchantAgentApi, 'getSessionDetail').mockResolvedValue({
+      id: sessionId,
+      title: '测试会话',
+      agentCode: 'orchestrator',
+      status: 'ACTIVE',
+      visibilityScope: 'PRIVATE',
+      messages: [],
+      hasEarlier: false,
+      activeTurn: {
+        turnId: activeTurnId,
+        threadId: 'athr_1' as AgentThreadId,
+        status: 'RUNNING',
+        waitKind: null,
+        deadlineAt: null,
+        pendingSteersCount: 0,
+      },
+      queuedTurns: [
+        {
+          turnId: queuedTurnId,
+          threadId: 'athr_1' as AgentThreadId,
+          queueOrder: 1,
+          text: '把周六周日分开列出来',
+          fileCount: 0,
+          fileIds: [],
+          editable: true,
+          createdAt: '2026-12-27T10:00:00.000Z',
+        },
+      ],
+    } as never);
+
+    const callOrder: string[] = [];
+    const steerSpy = vi
+      .spyOn(merchantAgentApi, 'steerTurn')
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockImplementationOnce(async () => {
+        callOrder.push('steer');
+        return { accepted: true } as never;
+      });
+    const withdrawSpy = vi
+      .spyOn(merchantAgentApi, 'withdrawQueuedTurn')
+      .mockImplementation(async () => {
+        callOrder.push('withdraw');
+        return { ok: true } as never;
+      });
+
+    const { result } = renderHook(() =>
+      useWorkbenchController({
+        tenantId: 'tn_steer',
+        userId: 'usr_steer',
+        currentStoreId: 'st_01' as StoreId,
+        initialSessionId: sessionId,
+        onRefreshPendingBadge: vi.fn(),
+      }),
+    );
+
+    await waitFor(() => expect(result.current.activeSession?.activeTurn?.turnId).toBe(activeTurnId));
+
+    // 1. steerTurn 失败 → 绝不误删原排队消息
+    await act(async () => {
+      await result.current.steerQueuedTurn(queuedTurnId, '把周六周日分开列出来');
+    });
+    expect(steerSpy).toHaveBeenCalledTimes(1);
+    expect(withdrawSpy).not.toHaveBeenCalled();
+
+    // 2. steerTurn 成功 → 顺序为先 steer 后 withdraw
+    await act(async () => {
+      await result.current.steerQueuedTurn(queuedTurnId, '把周六周日分开列出来');
+    });
+    expect(callOrder).toEqual(['steer', 'withdraw']);
+    expect(withdrawSpy).toHaveBeenCalledWith(queuedTurnId);
+  });
 });

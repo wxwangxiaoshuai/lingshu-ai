@@ -29,7 +29,7 @@ import {
   type LiquidActionHostAdapter,
   type PulseStripItem,
 } from '@lingshu/ui';
-import { ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { Bell, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { merchantAgentApi } from '../api/agent-api';
@@ -395,7 +395,9 @@ export function WorkbenchPage() {
         ctrl.startNewSession();
         ctrl.updateDraft((prev) => ({
           ...prev,
-          text: `围绕「${payload.briefTitle}」进一步分析：\n${payload.briefSummary}\n\n请帮我拆解原因并给出下一步可执行建议。`,
+          text:
+            payload.draftPrompt ??
+            `围绕「${payload.briefTitle}」进一步分析：\n${payload.briefSummary}\n\n请帮我拆解原因并给出下一步可执行建议。`,
           suggested: undefined,
         }));
         setFocusEndToken((n) => n + 1);
@@ -643,6 +645,7 @@ export function WorkbenchPage() {
       onReconnect={ctrl.reconnectSession}
       onEditQueuedTurn={ctrl.editQueuedTurn}
       onWithdrawQueuedTurn={ctrl.withdrawQueuedTurn}
+      onSteerQueuedTurn={ctrl.steerQueuedTurn}
       disabledReason={disabledReason}
       sending={ctrl.sending}
       connectorLeadingSlot={
@@ -730,9 +733,24 @@ export function WorkbenchPage() {
             <StatusBadge tone="orange">{broadcastSummary!.pausedAttentionCount}</StatusBadge>
           ) : null}
         </Button>
+        <Button
+          type="button"
+          variant={broadcastViewOpen ? 'secondary' : 'ghost'}
+          size="sm"
+          aria-pressed={broadcastViewOpen}
+          onClick={() => setBroadcastViewOpen(true)}
+        >
+          <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="max-sm:sr-only">管家播报</span>
+          {(broadcastSummary?.unreadCount ?? 0) > 0 ? (
+            <StatusBadge tone="blue">
+              {broadcastSummary!.unreadCount > 99 ? '99+' : broadcastSummary!.unreadCount}
+            </StatusBadge>
+          ) : null}
+        </Button>
       </div>
     ),
-    [headerTitle, ctrl.activeSession, broadcastSummary],
+    [headerTitle, ctrl.activeSession, broadcastSummary, broadcastViewOpen],
   );
   useMerchantTopbarSlot(topbarNode);
 
@@ -763,9 +781,6 @@ export function WorkbenchPage() {
               setBroadcastViewOpen(false);
               ctrl.startNewSession();
             }}
-            broadcastSelected={broadcastViewOpen}
-            broadcastUnreadCount={broadcastSummary?.unreadCount ?? 0}
-            onSelectBroadcast={() => setBroadcastViewOpen(true)}
             onCollapse={() => setSidebarOpen(false)}
             onSelectSession={(id) => {
               setPendingCrossStoreOpen(null);
@@ -782,7 +797,7 @@ export function WorkbenchPage() {
             onDelete={ctrl.deleteSession}
           />
         }
-        hasMessages={broadcastViewOpen || Boolean(ctrl.activeSession)}
+        hasMessages={Boolean(ctrl.activeSession)}
         emptyCanvas={
           <WorkbenchEmptyCanvas
             userName={user?.name}
@@ -794,29 +809,7 @@ export function WorkbenchPage() {
           />
         }
         messageStream={
-          broadcastViewOpen ? (
-            <ProactiveBroadcastView
-              summary={broadcastSummary}
-              adapter={a2uiAdapter}
-              onOpenSidebar={() => setSidebarOpen(true)}
-              onOpenManageRoutines={() => {
-                setHighlightMemoryId(null);
-                setPrefInitialTab('routines');
-                setPrefOpen(true);
-              }}
-              onAskOrchestratorSetup={() => {
-                setBroadcastViewOpen(false);
-                ctrl.startNewSession();
-                ctrl.updateDraft((prev) => ({
-                  ...prev,
-                  text: '帮我配置一个每周一早上 9 点的经营周报主动托管任务',
-                  suggested: undefined,
-                }));
-                setFocusEndToken((n) => n + 1);
-              }}
-              onSummaryRefresh={refreshBroadcastSummary}
-            />
-          ) : ctrl.activeSession ? (
+          ctrl.activeSession ? (
             <WorkbenchMessageFeed
               agentCode={activeAgentCode}
               agentLabel={agentLabel}
@@ -839,7 +832,7 @@ export function WorkbenchPage() {
             />
           ) : null
         }
-        composer={broadcastViewOpen ? null : composerElement}
+        composer={composerElement}
         composerNotice={
           <div className="space-y-2">
             {ctrl.crossStoreNotice ? (
@@ -883,6 +876,38 @@ export function WorkbenchPage() {
           </div>
         }
       />
+
+      <Modal
+        open={broadcastViewOpen}
+        onOpenChange={setBroadcastViewOpen}
+        title="管家播报"
+        size="lg"
+      >
+        <div className="flex h-[68vh] min-h-0 flex-col">
+          <ProactiveBroadcastView
+            embedded
+            summary={broadcastSummary}
+            adapter={a2uiAdapter}
+            onOpenManageRoutines={() => {
+              setBroadcastViewOpen(false);
+              setHighlightMemoryId(null);
+              setPrefInitialTab('routines');
+              setPrefOpen(true);
+            }}
+            onAskOrchestratorSetup={() => {
+              setBroadcastViewOpen(false);
+              ctrl.startNewSession();
+              ctrl.updateDraft((prev) => ({
+                ...prev,
+                text: '帮我配置一个每周一早上 9 点的经营周报主动托管任务',
+                suggested: undefined,
+              }));
+              setFocusEndToken((n) => n + 1);
+            }}
+            onSummaryRefresh={refreshBroadcastSummary}
+          />
+        </div>
+      </Modal>
 
       <AiPreferenceModal
         open={prefOpen}

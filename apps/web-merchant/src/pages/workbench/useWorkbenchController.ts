@@ -1199,6 +1199,47 @@ export function useWorkbenchController(opts: {
     [activeSession?.id, refreshSessionDetail],
   );
 
+  // 双发裁决：先将纯文字补充到当前活跃轮次，成功后再撤回原排队消息（避免撤回成功但补充失败导致丢消息）
+  const steerQueuedTurn = useCallback(
+    async (turnId: AgentTurnId, text: string) => {
+      const targetTurn = activeSession?.activeTurn;
+      const trimmed = text.trim();
+      if (!targetTurn || targetTurn.status === 'CANCELLING' || !trimmed) return;
+      setQueueBusyTurnId(turnId);
+      try {
+        await merchantAgentApi.steerTurn(targetTurn.turnId, {
+          steerId: makeClientKey('steer'),
+          text: trimmed,
+        });
+      } catch (err) {
+        if (isConflictError(err)) {
+          toast.info('当前任务已结束，该消息将保留在队列中依次执行');
+          if (activeSession?.id) void refreshSessionDetail(activeSession.id);
+        } else {
+          toast.error(err instanceof Error ? err.message : '补充到当前任务失败，原排队消息已保留');
+        }
+        setQueueBusyTurnId(null);
+        return;
+      }
+
+      try {
+        await merchantAgentApi.withdrawQueuedTurn(turnId);
+        toast.success('已补充到当前任务');
+      } catch (err) {
+        if (isConflictError(err)) {
+          toast.success('已补充到当前任务');
+          if (activeSession?.id) void refreshSessionDetail(activeSession.id);
+        } else {
+          toast.info('已补充到当前任务，同步清理队列时遇到网络波动，正在刷新进度');
+          if (activeSession?.id) void refreshSessionDetail(activeSession.id);
+        }
+      } finally {
+        setQueueBusyTurnId(null);
+      }
+    },
+    [activeSession?.activeTurn, activeSession?.id, refreshSessionDetail],
+  );
+
   const inFlightApprovalsRef = useRef<Set<string>>(new Set());
   const resolvedApprovalsRef = useRef<Set<string>>(new Set());
 
@@ -1467,6 +1508,23 @@ export function useWorkbenchController(opts: {
           } else {
             toast.success(`已重新派发给「${res.toAgentName ?? res.toAgentCode}」`);
           }
+          return res;
+        },
+        'desktop.trigger_folder_sync': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
+          const folderId = typeof payload.folderId === 'string' ? payload.folderId : undefined;
+          const deviceId = typeof payload.deviceId === 'string' ? payload.deviceId : undefined;
+          const res = await merchantFetch<{ executionId: string; batchId: string; status: string }>(
+            '/api/v1/merchant/desktop/asset-folders/sync',
+            {
+              method: 'POST',
+              headers: meta?.idempotencyKey ? { 'idempotency-key': meta.idempotencyKey } : undefined,
+              body: JSON.stringify({
+                ...(folderId ? { folderId } : {}),
+                ...(deviceId ? { deviceId } : {}),
+              }),
+            },
+          );
+          toast.success('已通知桌面端开始增量同步素材');
           return res;
         },
         'desktop.cancel_execution': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
@@ -1976,6 +2034,7 @@ export function useWorkbenchController(opts: {
     cancelActiveTurn,
     editQueuedTurn,
     withdrawQueuedTurn,
+    steerQueuedTurn,
     retryLast: (failedTurnId?: string) => {
       const scope = archiveScope.current;
       const sessionKey = activeSession?.id ?? '__new__';

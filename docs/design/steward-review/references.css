@@ -1,0 +1,31 @@
+
+.ref-answer.ex-body{padding:0;line-height:1.96;max-width:44em;text-wrap:pretty}
+.ref-answer p+p{margin-top:15px}
+.ref-answer>small{display:flex;align-items:center;gap:6px;margin-top:18px}
+button.ref-pill{display:inline-flex;align-items:center;vertical-align:.04em;margin-inline:4px;
+  min-height:21px;padding:1px 8px;gap:4px;border-radius:20px;background:var(--wash);
+  font-size:12px;font-weight:400;line-height:18px;color:var(--secondary);white-space:nowrap}
+.ref-pill svg,.ref-from{color:var(--action)}
+.ref-pill.web svg,.ref-from.web{color:var(--green)}
+.ref-pill:enabled:is(:hover,[aria-expanded=true]){color:var(--action);background:var(--selected)}
+.ref-pill.web:enabled:is(:hover,[aria-expanded=true]){color:var(--green);background:var(--ref-wb-done)}
+.ref-preview{position:fixed;z-index:1005;overflow:auto;overscroll-behavior:contain;
+  width:min(342px,calc(100vw - 24px));padding:12px 17px 8px;
+  border:1px solid var(--line);background:var(--paper);border-radius:15px;
+  box-shadow:0 12px 36px -10px color-mix(in srgb,var(--ink) 20%,transparent),var(--blue-depth)}
+@media(prefers-reduced-motion:no-preference){
+ .ref-preview{animation:refShow .14s ease-out}
+ @keyframes refShow{from{opacity:0;transform:translateY(3px)}}
+}
+.ref-from{gap:6px;font-size:12px;font-weight:500}
+.ref-from button{margin-right:-6px;color:var(--muted)}
+.ref-preview h3{font-size:15px;margin:7px 0 4px;text-wrap:pretty}
+.ref-preview p{font-size:13px;line-height:1.85;color:var(--secondary);margin:11px 0 13px}
+:is(.ref-preview,.ref-paper) mark{border-radius:3px;background:var(--ref-wb-wash-sky);color:var(--ink);padding:1px 2px}
+.ref-bottom{padding-top:6px;border-top:1px solid var(--line);justify-content:space-between;min-height:39px}
+.ref-bottom a,.ref-bottom .link{display:inline-flex;align-items:center;gap:2px;font-size:12px;color:var(--action);text-decoration:none;padding-inline:0}
+.ref-bottom a:hover{text-decoration:underline}
+.ref-paper h3{font-size:17px;margin:12px 0 8px}
+.ref-paper p{font-size:14px;line-height:1.9;margin-top:7px}
+@media(pointer:coarse){button.ref-pill{min-height:26px}.ref-from button{width:32px;height:32px}}
+
