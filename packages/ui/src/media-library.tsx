@@ -93,7 +93,7 @@ export function LibraryPreview({asset,url,onClose,children,footer}:MediaProps & 
           <Text size="label">贡献线索　<Text mono weight="semibold">{asset.leads}</Text></Text>
         </div>
         <Text className="text-center" tone="muted" size="label">
-          {{WEB_UPLOAD:'网页上传',CHAT_UPLOAD:'聊天附件',OPEN_MEDIA:'AI 生成',WORKFLOW_OUTPUT:'工作流产物'}[asset.source]}　·　{asset.scope==='BRAND_SHARED'?'全品牌通用':'门店专属'}</Text>
+          {{WEB_UPLOAD:'网页上传',CHAT_UPLOAD:'聊天附件',OPEN_MEDIA:'AI 生成',WORKFLOW_OUTPUT:'工作流产物',DESKTOP_SYNC:'桌面同步'}[asset.source]}　·　{asset.scope==='BRAND_SHARED'?'全品牌通用':'门店专属'}</Text>
       </div>
       <div className="grid min-w-0 gap-3">
         {children}

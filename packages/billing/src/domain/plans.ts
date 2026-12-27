@@ -1,6 +1,7 @@
 import type {
   BillingCycle,
   CatalogPurchaseChannel,
+  DesktopAssetSyncPlanEntitlements,
   GeoPlanEntitlements,
   MapRadarPlanEntitlements,
   PlanCode,
@@ -10,6 +11,7 @@ import type {
 
 export type {
   BillingCycle,
+  DesktopAssetSyncPlanEntitlements,
   GeoPlanEntitlements,
   MapRadarPlanEntitlements,
   PlanCode,
@@ -53,6 +55,8 @@ export interface PlanSpec {
   readonly wecom: WecomPlanEntitlements;
   /** 地图拓客与 POI 雷达四档权益规格（SSOT） */
   readonly mapRadar: MapRadarPlanEntitlements;
+  /** 桌面端本机授权目录素材同步四档权益规格（SSOT · 922） */
+  readonly desktopAssetSync: DesktopAssetSyncPlanEntitlements;
 }
 
 const FULL_SQUAD_AGENTS = [
@@ -138,6 +142,11 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxUnlockedCompetitorCount: 1,
       allowDistrictPatrolRoutine: false,
     },
+    desktopAssetSync: {
+      maxFoldersPerDevice: 1,
+      allowAutoWatch: false,
+      broadcastMode: 'NONE',
+    },
   },
   LITE: {
     code: 'LITE',
@@ -207,6 +216,11 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxCompetitorCount: 3,
       maxUnlockedCompetitorCount: 3,
       allowDistrictPatrolRoutine: false,
+    },
+    desktopAssetSync: {
+      maxFoldersPerDevice: 2,
+      allowAutoWatch: true,
+      broadcastMode: 'BASIC',
     },
   },
   PRO: {
@@ -278,6 +292,11 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxUnlockedCompetitorCount: 5,
       allowDistrictPatrolRoutine: true,
     },
+    desktopAssetSync: {
+      maxFoldersPerDevice: 5,
+      allowAutoWatch: true,
+      broadcastMode: 'OPPORTUNITY',
+    },
   },
   ENTERPRISE: {
     code: 'ENTERPRISE',
@@ -348,6 +367,11 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxUnlockedCompetitorCount: 5,
       allowDistrictPatrolRoutine: true,
     },
+    desktopAssetSync: {
+      maxFoldersPerDevice: 10,
+      allowAutoWatch: true,
+      broadcastMode: 'OPPORTUNITY',
+    },
   },
 };
 
@@ -369,6 +393,11 @@ export function getWecomPlanEntitlements(planCode: PlanCode): WecomPlanEntitleme
 /** 读取指定套餐的地图拓客与 POI 雷达权益规格（SSOT） */
 export function getMapRadarPlanEntitlements(planCode: PlanCode): MapRadarPlanEntitlements {
   return PLAN_CATALOG[planCode].mapRadar;
+}
+
+/** 读取指定套餐的桌面素材同步权益规格（SSOT · 922） */
+export function getDesktopAssetSyncPlanEntitlements(planCode: PlanCode): DesktopAssetSyncPlanEntitlements {
+  return PLAN_CATALOG[planCode].desktopAssetSync;
 }
 
 /** 按周期计算实付价格（月付 100%、季付 9 折、年付 8 折） */

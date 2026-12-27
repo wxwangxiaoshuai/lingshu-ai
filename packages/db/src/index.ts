@@ -82,6 +82,7 @@ export * from './repositories/lead-config.repository.js';
 export * from './schema/desktop.js';
 export * from './repositories/desktop.repo.js';
 export * from './repositories/desktop-admin.repo.js';
+export * from './repositories/desktop-asset-sync.repo.js';
 export * from './schema/geo.js';
 export * from './repositories/geo-probe.repository.js';
 export * from './repositories/geo.repository.js';

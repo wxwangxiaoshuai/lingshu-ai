@@ -1,3 +1,13 @@
+import type {
+  AssetScope,
+  DesktopAssetFolderStatus,
+  DesktopAssetSyncSkipReason,
+  DesktopAssetSyncStats,
+  DesktopFolderSyncTrigger,
+  DesktopSyncBatchStatus,
+  DesktopSyncBroadcastStatus,
+  DesktopSyncUnderstandMode,
+} from '@lingshu/shared';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -128,3 +138,74 @@ export const desktopExecutions = pgTable(
 export type DesktopDeviceRow = typeof desktopDevices.$inferSelect;
 export type DesktopSlotRow = typeof desktopSlots.$inferSelect;
 export type DesktopExecutionRow = typeof desktopExecutions.$inferSelect;
+
+/** 922 桌面端本机授权素材目录脱敏元数据表（严禁存本机绝对路径，零物理外键） */
+export const desktopAssetFolders = pgTable(
+  'desktop_asset_folders',
+  {
+    id: text('id').primaryKey(), // dfld_ 前缀
+    tenantId: text('tenant_id').notNull(),
+    deviceId: text('device_id').notNull(), // 逻辑外键 -> desktop_devices.id
+    scope: text('scope').$type<AssetScope>().notNull().default('STORE_ONLY'),
+    storeId: text('store_id'), // 逻辑外键 -> stores.id（STORE_ONLY 必填）
+    displayName: text('display_name').notNull(),
+    locationHint: text('location_hint').notNull(), // 脱敏位置提示，如「电脑桌面 → 灵枢素材箱」
+    isDefaultDropBox: boolean('is_default_drop_box').notNull().default(false),
+    autoWatchEnabled: boolean('auto_watch_enabled').notNull().default(false),
+    status: text('status').$type<DesktopAssetFolderStatus>().notNull().default('ACTIVE'),
+    lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+    lastSyncStatus: text('last_sync_status').$type<DesktopSyncBatchStatus | null>(),
+    lastSyncSummaryJson: jsonb('last_sync_summary_json').$type<DesktopAssetSyncStats | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('idx_desktop_asset_folders_tenant_device')
+      .on(t.tenantId, t.deviceId)
+      .where(sql`${t.deletedAt} IS NULL`),
+    index('idx_desktop_asset_folders_tenant_store')
+      .on(t.tenantId, t.storeId)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+/** 922 桌面素材同步批次与播报追踪表（零物理外键） */
+export const desktopAssetSyncBatches = pgTable(
+  'desktop_asset_sync_batches',
+  {
+    id: text('id').primaryKey(), // dsync_ 前缀
+    tenantId: text('tenant_id').notNull(),
+    deviceId: text('device_id').notNull(), // 逻辑外键 -> desktop_devices.id
+    folderId: text('folder_id'), // 逻辑外键 -> desktop_asset_folders.id（空表示整机全部授权目录）
+    storeId: text('store_id'),
+    executionId: text('execution_id'), // 逻辑外键 -> desktop_executions.id
+    triggerSource: text('trigger_source').$type<DesktopFolderSyncTrigger>().notNull(),
+    understandMode: text('understand_mode').$type<DesktopSyncUnderstandMode>().notNull(),
+    status: text('status').$type<DesktopSyncBatchStatus>().notNull().default('SYNCING'),
+    uploadedAssetIds: text('uploaded_asset_ids').array().notNull(),
+    statsJson: jsonb('stats_json').$type<DesktopAssetSyncStats>().notNull(),
+    skipReasonsJson: jsonb('skip_reasons_json').$type<DesktopAssetSyncSkipReason[]>().notNull(),
+    broadcastStatus: text('broadcast_status')
+      .$type<DesktopSyncBroadcastStatus>()
+      .notNull()
+      .default('PENDING'),
+    broadcastItemId: text('broadcast_item_id'), // 逻辑外键 -> proactive_broadcast_items.id
+    idempotencyKey: text('idempotency_key').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('uq_desktop_asset_sync_batches_tenant_idem').on(t.tenantId, t.idempotencyKey),
+    index('idx_desktop_asset_sync_batches_tenant_device_recent').on(
+      t.tenantId,
+      t.deviceId,
+      t.createdAt,
+    ),
+  ],
+);
+
+export type DesktopAssetFolderRow = typeof desktopAssetFolders.$inferSelect;
+export type DesktopAssetSyncBatchRow = typeof desktopAssetSyncBatches.$inferSelect;

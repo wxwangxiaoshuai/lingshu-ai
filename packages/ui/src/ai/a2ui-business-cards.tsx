@@ -1,4 +1,5 @@
-import {AssetPickerCard,AssetUnderstandCard} from './asset-picker-card.js';
+import { AssetPickerCard, AssetUnderstandCard } from './asset-picker-card.js';
+import { DesktopAssetSyncCard } from './desktop-asset-sync-card.js';
 import {AssetPickerCardSchema,AssetUnderstandCardSchema} from '@lingshu/shared';
 import {
   HITL_APPROVAL_STATUS_LABELS,
@@ -10,6 +11,7 @@ import {
   type MapPoiCompetitorRadarCardProps,
   type DeepLinkNavCardProps,
   type DelegationTaskGraphCardProps,
+  type DesktopAssetSyncCardProps,
   type DesktopExecutionCardProps,
   type GeoAnchorSyncCardProps,
   type GeoDiagnosisCardProps,
@@ -893,6 +895,15 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component, readonlyMode }) => {
       const p = component.props as unknown as MapPoiCompetitorRadarCardProps;
       return <MapPoiCompetitorRadarCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 45. desktop_asset_sync_card：桌面端本机授权目录同步进度与变现引导卡（922）
+  registerA2UIBusinessCard('desktop_asset_sync_card', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'AGENT_CONTINUE', 'DIRECT_API'],
+    render: ({ component, readonlyMode }) => {
+      const p = component.props as unknown as DesktopAssetSyncCardProps;
+      return <DesktopAssetSyncCard {...p} readonlyMode={readonlyMode} />;
     },
   });
 }

@@ -4,6 +4,7 @@ import type { AsyncInboxItem } from './agent-collab.js';
 import type { MediaGenerationCardPatch } from './open-execution.js';
 import type { LeadHandoffCardPatch } from './lead.js';
 import type { MapLeadRadarCardPatch, MapPoiRadarCardPatch } from './map-radar.js';
+import type { DesktopAssetSyncCardPatch } from './desktop.js';
 import {
   AgentLedgerEntryIdSchema,
   AgentTurnIdSchema,
@@ -471,7 +472,8 @@ export type CardStateEventKind =
   | 'wecom_code_confirm'
   | 'wecom_ops_confirm'
   | 'map_lead_radar'
-  | 'map_poi_competitor_radar';
+  | 'map_poi_competitor_radar'
+  | 'desktop_asset_sync';
 
 /** card/state_updated 事实事件与 SSE card.state 帧载荷 */
 export interface CardStateEventPayload {
@@ -489,6 +491,8 @@ export interface CardStateEventPayload {
   readonly mapLeadRadarPatch?: MapLeadRadarCardPatch;
   /** 仅 map_poi_competitor_radar 卡片使用的类型化状态增量补丁（桌面端异步增强回执刷新） */
   readonly mapPoiRadarPatch?: MapPoiRadarCardPatch;
+  /** 仅 desktop_asset_sync 卡片使用的类型化状态增量补丁（922 桌面素材同步进度与终态刷新） */
+  readonly desktopAssetSyncPatch?: DesktopAssetSyncCardPatch;
 }
 
 /** Turn 状态中文展示字典（前端严禁裸露英文枚举 · BR-06） */

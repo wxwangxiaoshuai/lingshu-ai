@@ -1,6 +1,6 @@
 import {createAssetEncoder} from '@lingshu/model-runtime';
 import {createAssetService,createAssetDistribution} from '@lingshu/core-domains/assets';
-import {createSysAssetsPack} from './sys-assets.pack.js';
+import {createSysAssetsPack, type DesktopAssetSyncDispatchPort} from './sys-assets.pack.js';
 import type {
   AgentDossierOpsService,
   AgentMemoryService,
@@ -93,6 +93,7 @@ export interface AssembleSystemPacksDeps {
   readonly commentMiningService?: import('@lingshu/core-domains/comment-mining').CommentMiningService;
   readonly toolBillingGate?: ToolBillingGatePort;
   readonly assetVersion?:Parameters<typeof createAssetDistribution>[0]['version'];
+  readonly desktopAssetSyncDispatcher?: DesktopAssetSyncDispatchPort;
   readonly geoPackDeps?: SysGeoPackDeps;
   readonly viralPackDeps?: SysViralPackDeps;
   readonly wecomPackDeps?: Omit<SysWecomPackDeps, 'db'>;
@@ -114,7 +115,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
     }),
     createSysNavPack(),
     ...(deps.assetVersion?[createSysAssetsPack(createAssetDistribution({db:deps.db,version:deps.assetVersion,
-      encode:deps.modelRuntime?createAssetEncoder(deps.modelRuntime):undefined}),createAssetService(deps.db))]:[]),
+      encode:deps.modelRuntime?createAssetEncoder(deps.modelRuntime):undefined}),createAssetService(deps.db),deps.desktopAssetSyncDispatcher)]:[]),
     createSysApprovalPack({ db: deps.db }),
     createSysKbPack({
       db: deps.db,

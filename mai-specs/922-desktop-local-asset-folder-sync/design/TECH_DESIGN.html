@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>桌面端本机授权目录素材同步与智能扩客直通技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-modules">模块与契约</a>
+        <a href="#sec-code">变更清单与代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">桌面端本机授权目录素材同步与智能扩客直通</h1>
+          <p class="hero-lead">以零路径泄露的本地白名单与单向只读为红线，升级 Electron 桌面端为 780×560 双段 Tab 助手，复用 932 素材库硬配额与 WSS 信令底座，打通门店本机实拍到 GEO、追爆与私域朋友圈的自动化变现闭环。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" height="auto" role="img" aria-label="桌面端本地白名单到云端素材库与扩客播报的端云架构示意">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0,1 L9,5 L0,9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <rect x="16" y="24" width="176" height="192" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="104" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">Electron 桌面助手</text>
+              <rect x="30" y="64" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="104" y="86" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">本地白名单（绝不上云）</text>
+              <rect x="30" y="112" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="104" y="134" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">PathGuard + 写稳防抖</text>
+              <rect x="30" y="160" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="104" y="182" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">Worker SHA-256 + 2并发</text>
+
+              <rect x="232" y="24" width="176" height="192" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="320" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">控制面与 932 底座</text>
+              <rect x="246" y="64" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="320" y="86" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">分片预检（≤10 票据）</text>
+              <rect x="246" y="112" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="320" y="134" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">932 硬配额 + 指纹去重</text>
+              <rect x="246" y="160" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="320" y="182" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">WSS DEVICE_LOCAL</text>
+
+              <rect x="448" y="24" width="176" height="192" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="536" y="48" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">智能扩客变现闭环</text>
+              <rect x="462" y="64" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="536" y="86" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">总管家 A2UI 成果卡</text>
+              <rect x="462" y="112" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="536" y="134" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">3m 聚合 + 机会诊断</text>
+              <rect x="462" y="160" width="148" height="36" rx="7" fill="none" stroke="var(--doc-border, currentColor)" stroke-opacity="0.45"/>
+              <text x="536" y="182" text-anchor="middle" font-size="11.5" fill="var(--doc-text)">946 播报 → L2 确认</text>
+
+              <line x1="192" y1="82" x2="230" y2="82" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="232" y1="178" x2="194" y2="178" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+              <line x1="408" y1="120" x2="446" y2="120" stroke="var(--doc-brand)" stroke-width="1.6" marker-end="url(#arr)"/>
+            </svg>
+          </div>
+          <figcaption>端云零路径泄露同步与智能扩客机会变现总体关系</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零路径泄露与单向只读</strong>：本机绝对路径映射仅存 Electron <code>userData</code>，云端数据库与 WSS 指令只流转脱敏 <code>folderId</code>（<code>dfld_</code>）与可读位置提示，严禁云端下发任意路径或修改/删除用户既有文件。</li>
+            <li><strong>复用优先、克制依赖</strong>：100% 复用 932 素材库（硬配额咨询锁、COS 终验、<code>STORED_ONLY</code> 降级）、既有 <code>hands.dispatch</code>（激活预留的 <code>DEVICE_LOCAL</code> 作用域与可空 <code>slotId</code>）及 946 管家播报收件箱；本机目录监听采用 Node 24 原生 <code>fs.watch({ recursive: true })</code>，零新增重型第三方依赖。</li>
+            <li><strong>分片预检防 429 与防积分刺客</strong>：首次绑定先本机 0 成本扫描预览（默认近 30 天 + 超过 20 个仅最新 20 个自动 AI 理解）；同步期每次预检最多签发 10 个 COS 票据配合 2 并发直传，永不撞穿 932 租户活跃 <code>PENDING ≤ 50</code> 限流。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>端云模块职责划分与依赖边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 桌面端本地目录同步与智能扩客架构图
+    subgraph Electron["apps/desktop-agent（780x560 双段 Tab 助手）"]
+      UI["Renderer UI&lt;br/&gt;素材投递 ｜ 平台账号 ｜ 全窗拖拽"]
+      Main["Main Process&lt;br/&gt;WhitelistStore + FolderWatcher + SyncEngine"]
+      Worker["Worker Thread&lt;br/&gt;只读扫描 + PathGuard + SHA-256缓存"]
+      WssCli["WSS Client（DEVICE_LOCAL）"]
+      UI &lt;--&gt; Main
+      Main &lt;--&gt; Worker
+      Main &lt;--&gt; WssCli
+    end
+
+    subgraph Cloud["apps/api + packages/core-domains"]
+      PubApi["/api/v1/public/desktop/*&lt;br/&gt;Device 鉴权：目录 / precheck / confirm / complete"]
+      MerApi["/api/v1/merchant/desktop/*&lt;br/&gt;商家鉴权：/assets 胶囊 / 远程同步"]
+      WssGw["DesktopWssGateway"]
+      Asset932["932 AssetIngest + 硬配额 + AI理解"]
+      PubApi --&gt; Asset932
+      MerApi --&gt; WssGw
+    end
+
+    subgraph Workers["agent-worker &amp; job-worker"]
+      SysAssets["sys_assets_sync_desktop&lt;br/&gt;输出 desktop_asset_sync_card"]
+      AggWorker["desktop-asset-opportunity.handler&lt;br/&gt;3m聚合 · 机会诊断 · 946播报"]
+    end
+
+    subgraph Store["PG 16 + Redis + COS"]
+      PG[("PG 16&lt;br/&gt;desktop_asset_folders&lt;br/&gt;desktop_asset_sync_batches&lt;br/&gt;media_assets(+指纹索引)")]
+      Redis[("Redis&lt;br/&gt;3m聚合桶 · 日限2条频控")]
+      COS[("腾讯云 COS 直传")]
+    end
+
+    Main --&gt;|HTTPS Device Auth| PubApi
+    Main --&gt;|PUT 预签名| COS
+    WssCli &lt;--&gt;|WSS| WssGw
+    SysAssets --&gt; WssGw
+    PubApi --&gt;|批次完成入队| AggWorker
+    AggWorker --&gt; PG
+    AggWorker --&gt; Redis
+    Asset932 --&gt; PG
+    Asset932 --&gt; COS</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>采用最小增量建模：在 <code>packages/db/src/schema/desktop.ts</code> 新增 2 张逻辑外键表（严禁物理外键 DDL，全字段带中文 <code>COMMENT</code>），并在既有 <code>media_assets</code> 上扩展 <code>DESKTOP_SYNC</code> 来源枚举与活跃指纹部分索引。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增元数据表、批次表与既有设备/素材/播报表逻辑关联（零物理外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 桌面端授权目录与同步批次数据模型
+    desktop_devices {
+      text id PK "设备ID ddev_"
+      text tenant_id "租户ID"
+      text store_id "归属门店ID"
+      text status "ACTIVE/REVOKED"
+      boolean paused "是否暂停接单"
+    }
+    desktop_asset_folders {
+      text id PK "目录ID dfld_"
+      text tenant_id "租户ID"
+      text device_id FK "逻辑外键->desktop_devices"
+      text scope "BRAND_SHARED/STORE_ONLY"
+      text store_id FK "逻辑外键->stores"
+      text display_name "可读目录名"
+      text location_hint "脱敏位置提示(禁绝对路径)"
+      boolean is_default_drop_box "是否默认投递箱"
+      boolean auto_watch_enabled "期望自动监听开关"
+      text status "ACTIVE/DIRECTORY_MISSING/REMOVED"
+      timestamptz last_sync_at "最近同步时间"
+      jsonb last_sync_summary_json "最近同步摘要"
+    }
+    desktop_asset_sync_batches {
+      text id PK "批次ID dsync_"
+      text tenant_id "租户ID"
+      text device_id FK "逻辑外键->desktop_devices"
+      text folder_id FK "逻辑外键->desktop_asset_folders"
+      text store_id FK "归属门店ID"
+      text execution_id FK "逻辑外键->desktop_executions"
+      text trigger_source "MANUAL/AUTO_WATCH/WEB_REMOTE/AGENT_CHAT/DRAG_DROP"
+      text understand_mode "LATEST_20/ALL/STORED_ONLY"
+      text status "SYNCING/COMPLETED/PARTIAL_BLOCKED/FAILED/CANCELLED"
+      text_array uploaded_asset_ids "新入库素材ID集合"
+      jsonb stats_json "入库/去重/拦截统计"
+      text broadcast_status "PENDING/EMITTED/SKIPPED_*"
+      text broadcast_item_id FK "逻辑外键->proactive_broadcast_items"
+      text idempotency_key UK "批次幂等键"
+    }
+    media_assets {
+      text id PK "素材ID"
+      text tenant_id "租户ID"
+      text source "新增 DESKTOP_SYNC"
+      text fingerprint "SHA-256(新增活跃部分索引)"
+      text status "ACTIVE/ARCHIVED_REF/TRASHED/PURGED"
+      text light "PASS/WARNING/BLOCKED/UNCHECKED"
+    }
+    desktop_devices ||--o{ desktop_asset_folders : "1:N 授权目录"
+    desktop_devices ||--o{ desktop_asset_sync_batches : "1:N 同步批次"
+    desktop_asset_folders ||--o{ desktop_asset_sync_batches : "0..1:N 关联目录"
+    desktop_asset_sync_batches }o--o{ media_assets : "产出新素材"</pre>
+            </details>
+          </figure>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>套餐档位</th><th>每设备最大授权目录数</th><th>后台自动监听</th><th>946 管家播报模式</th><th>降级行为</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>TRIAL</code></td><td>1</td><td>关闭（升级引导）</td><td><code>NONE</code>（保留对话 A2UI 卡）</td><td>降级至此自动停监听、保留存量目录与素材</td></tr>
+                <tr><td><code>LITE</code></td><td>2</td><td>开启</td><td><code>BASIC</code>（精简入库汇总）</td><td>超限已有目录只读保留、仅阻断继续新增</td></tr>
+                <tr><td><code>PRO</code></td><td>5</td><td>开启</td><td><code>OPPORTUNITY</code>（智能扩客诊断）</td><td>同上，零数据破坏</td></tr>
+                <tr><td><code>ENTERPRISE</code></td><td>10</td><td>开启</td><td><code>OPPORTUNITY</code>（多店归集+诊断）</td><td>同上，零数据破坏</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>总管家对话触发同步 → 桌面端分片直传 → 原地刷新 A2UI 成果卡</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 总管家对话触发本机目录同步时序图
+    participant User as 商家工作台
+    participant Agent as agent-worker(sys_assets)
+    participant API as api(DesktopWssGateway)
+    participant Desk as Electron 桌面端
+    participant COS as 腾讯云 COS
+
+    User-&gt;&gt;Agent: 把电脑新拍的图同步进来写小红书
+    Agent-&gt;&gt;API: 查角色可见门店的在线设备与已授权目录
+    alt 无绑定 / 离线 / 无授权目录
+      Agent--&gt;&gt;User: 输出 desktop_asset_sync_card (OFFLINE_GUIDANCE)
+    else 在线且存在已授权目录
+      Agent-&gt;&gt;API: 创建 desktop_executions(DEVICE_LOCAL, folder.sync)
+      Agent--&gt;&gt;User: 输出 desktop_asset_sync_card (SYNCING)
+      API-&gt;&gt;Desk: WSS hands.dispatch { folderId, understandMode }
+      Desk-&gt;&gt;Desk: PathGuard 越界校验 + 写稳防抖 + SHA-256
+      Desk-&gt;&gt;API: POST precheck（单次最多签发 10 票据 + 查重 + 硬配额）
+      Desk-&gt;&gt;COS: 2 并发 PUT 直传原文件
+      Desk-&gt;&gt;API: POST confirm（932 headObject 终验 + 可选理解/降级 STORED_ONLY）
+      Desk-&gt;&gt;API: WSS hands.result { batchId, uploadedAssetIds, stats }
+      API--&gt;&gt;User: SSE card/state_updated（原地更新为 COMPLETED / PARTIAL_BLOCKED）
+      API-&gt;&gt;Agent: signalTurn 唤醒续跑
+    end</pre>
+            </details>
+          </figure>
+          <p><strong>后台静默聚合与频控失败保护</strong>：自动监听入库批次写入 Redis 聚合桶并投递 3 分钟延迟 Job（代次校验自动合并连续拖拽）；收口后最多等待 5 分钟让 932 理解与 980 体检收敛，超时按已就绪部分出摘要；商业机会诊断仅消费合规 <code>PASS</code> 素材且单门店每日最多推送 2 条（夜间顺延次晨 08:30 合并），点击按钮通过 <code>draft_chat</code> 带入总管家走 L2 审批，绝不自动偷跑发布。</p>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>决策项</th><th>采用方案</th><th>取舍与边界</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>激活 <code>DEVICE_LOCAL</code> 协议</td><td>复用 <code>desktop_executions</code> + <code>hands.dispatch</code>（<code>actionCode='folder.sync'</code>, <code>slotId=null</code>）</td><td>天然继承 ack/取消/Turn 唤醒；载荷 <code>.strict()</code> 禁传任意路径键，防越权扫盘。</td></tr>
+                <tr><td>适配 932 活跃 <code>PENDING≤50</code></td><td><code>precheck</code> 批量查重（≤100）+ 单次仅签发 ≤10 个上传票据，其余返回 <code>DEFER_NEXT_CHUNK</code></td><td>消除大目录首次同步撞 429 风险，不占满租户网页端上传额度。</td></tr>
+                <tr><td>设备侧鉴权与 RBAC 隔离</td><td><code>Device</code> 签名 + 实时复核 <code>boundByUserId</code> 活跃态与门店归属</td><td>成员停用、调店或设备解绑后立刻失权并中止本机队列，无需额外用户 JWT 刷新体系。</td></tr>
+                <tr><td>商业机会诊断引擎</td><td>零 LLM 纯函数确定性规则引擎（比对 932 锚点空槽 / GEO / 追爆 / 企微状态）</td><td>0 额外算力成本、延迟 &lt;50ms、100% 可单测；深度策划交给商家点击后进入总管家完成。</td></tr>
+                <tr><td>A2UI 五类动作防漂移</td><td><code>desktop_asset_sync_card</code> 包裹于 <code>LiquidSurfaceFrame</code>，仅用 <code>AGENT_CONTINUE</code> / <code>INSPECT_NAV</code> / 白名单 <code>DIRECT_API</code></td><td>完全遵守 <code>a2ui-patterns.md</code> 与静态门禁 U7/U8，零 <code>Drawer</code>、零裸设备 ID。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/ids.ts                                         # 新增 dfld_ / dsync_ Branded ID
+! packages/shared/src/desktop.ts                                     # 新增 DEVICE_LOCAL 动作码与套餐权益类型
+! packages/shared/src/assets.ts                                      # AssetSourceSchema 新增 DESKTOP_SYNC
+! packages/shared/src/a2ui-actions.ts                                # 白名单 DIRECT_API 新增 desktop.trigger_folder_sync
+! packages/shared/src/a2ui-catalog.ts                                # 注册 desktop_asset_sync_card 五态 Schema
+! packages/billing/src/domain/plans.ts                               # PLAN_CATALOG 补齐四档 desktopAssetSync 权益
+! packages/db/src/schema/desktop.ts                                  # 新增 desktop_asset_folders 与 desktop_asset_sync_batches
++ packages/db/src/repositories/desktop-asset-sync.repo.ts            # 多租户显式 tenantId 仓储与活跃指纹批量查重
+! packages/core-domains/src/assets/ingest.service.ts                 # confirm 适配 DESKTOP_SYNC 来源与一级子目录标签
++ packages/core-domains/src/assets/domain/opportunity-diagnosis.ts   # 零 LLM 商业机会确定性诊断纯函数
++ apps/api/src/modules/desktop/desktop-asset-sync.service.ts         # 预检分片、硬配额防穿仓、降级收敛与远程同步派发
+! apps/api/src/modules/desktop/public-desktop.routes.ts              # 设备侧目录 CRUD / preview-dedup / precheck / confirm / complete
+! apps/api/src/modules/desktop/merchant-desktop.routes.ts            # 网页端 /assets 状态胶囊与远程同步接口
+! apps/api/src/modules/desktop/desktop-wss-handlers.ts               # folder.sync 终态原地更新 A2UI 卡片与唤醒 Turn
++ apps/job-worker/src/handlers/desktop-asset-opportunity.handler.ts  # 3m 静默聚合、5m 等待体检、日限2条与 946 播报
+! apps/agent-worker/src/system-packs/sys-assets.pack.ts              # 新增 sys_assets_sync_desktop 总管家工具
++ apps/desktop-agent/src/sync/{path-guard,whitelist-store,scan-hash.worker,folder-watcher,sync-engine}.ts
+! apps/desktop-agent/src/main/index.ts                               # 窗口升级 780x560 + DEVICE_LOCAL 分流 + 拖拽 IPC
+! apps/desktop-agent/src/renderer/App.tsx                            # 双段 Tab + 全局按需接管条 + 全窗拖拽蒙层
++ packages/ui/src/ai/desktop-asset-sync-card.tsx                     # A2UI 同步成果卡（LiquidSurfaceFrame 五类动作）
++ packages/ui/src/ai/desktop-sync-status-capsule.tsx                 # /assets 顶栏桌面素材箱状态胶囊
+! apps/web-merchant/src/pages/AssetsPage.tsx                         # 接入胶囊与居中详情 Modal（零 Drawer）</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button role="tab" aria-selected="true">PathGuard 安全守卫</button>
+              <button role="tab" aria-selected="false">分片预检事务</button>
+              <button role="tab" aria-selected="false">机会诊断纯函数</button>
+            </div>
+            <div role="tabpanel">
+              <p><strong>拟议代码</strong>（<code>apps/desktop-agent/src/sync/path-guard.ts</code>）：拦截系统根目录、父子重叠目录与符号链接逃逸。</p>
+              <pre><code class="language-typescript">export async function assertWithinAuthorizedRoot(
+  authorizedRealRoot: string,
+  targetPath: string,
+): Promise&lt;string | null&gt; {
+  const realTarget = await fs.realpath(targetPath).catch(() =&gt; null);
+  if (!realTarget) return null;
+  const rel = path.relative(authorizedRealRoot, realTarget);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return null; // 符号链接指向授权目录外，静默跳过绝不读取
+  }
+  return realTarget;
+}
+
+export async function isFileWriteStable(filePath: string, intervalMs = 1_500): Promise&lt;boolean&gt; {
+  const first = await fs.stat(filePath).catch(() =&gt; null);
+  if (!first || !first.isFile() || first.size &lt;= 0) return false;
+  await new Promise((r) =&gt; setTimeout(r, intervalMs));
+  const second = await fs.stat(filePath).catch(() =&gt; null);
+  if (!second || !second.isFile()) return false;
+  return first.size === second.size &amp;&amp; first.mtimeMs === second.mtimeMs;
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong>（<code>apps/api/src/modules/desktop/desktop-asset-sync.service.ts</code>）：事务内复核权限、批量查重、硬配额防穿仓与 ≤10 票据分片签发。</p>
+              <pre><code class="language-typescript">const activePending = await fileRepository.countActivePendingByTenant(tx, device.tenantId, now);
+const effectiveTicketCap = Math.min(Math.min(Math.max(1, input.maxTickets), 10), Math.max(0, 50 - activePending));
+let runningUsedBytes = await assetUsedBytes(tx, device.tenantId);
+
+for (const item of input.items) {
+  const existingAssetId = existingMap.get(item.sha256);
+  if (existingAssetId) {
+    decisions.push({ clientItemId: item.clientItemId, action: 'DEDUP_SKIPPED', existingAssetId });
+    continue;
+  }
+  if (runningUsedBytes + BigInt(item.sizeBytes) &gt; quotaBytes) {
+    decisions.push({ clientItemId: item.clientItemId, action: 'QUOTA_BLOCKED', reasonZh: '素材空间已满，请清理回收站或升级套餐' });
+    continue;
+  }
+  if (issuedTickets &gt;= effectiveTicketCap) {
+    decisions.push({ clientItemId: item.clientItemId, action: 'DEFER_NEXT_CHUNK' });
+    continue;
+  }
+  const ticket = await deps.assetIngest.presignInTx(tx, actorCtx, { /* 复用 932 预签名 */ });
+  runningUsedBytes += BigInt(item.sizeBytes);
+  issuedTickets += 1;
+  decisions.push({ clientItemId: item.clientItemId, action: 'UPLOAD', ticket });
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong>（<code>packages/core-domains/src/assets/domain/opportunity-diagnosis.ts</code>）：仅消费合规 <code>PASS</code> 素材，零 LLM 成本输出 Top 2 扩客机会。</p>
+              <pre><code class="language-typescript">export function diagnoseAssetGrowthOpportunities(
+  assets: readonly SyncedAssetSignal[],
+  gap: StoreGrowthGapContext,
+): readonly DiagnosedOpportunity[] {
+  const passAssets = assets.filter((a) =&gt; a.light === 'PASS');
+  if (passAssets.length === 0) return [];
+  const opportunities: DiagnosedOpportunity[] = [];
+  if (gap.geoEnabled &amp;&amp; gap.missingAnchorSlots.length &gt; 0 &amp;&amp; hasGeoVisualMatch(passAssets)) {
+    opportunities.push(buildGeoAnchorOpportunity(passAssets));
+  }
+  if (gap.viralEnabled &amp;&amp; hasViralHookMatch(passAssets)) {
+    opportunities.push(buildViralOpportunity(passAssets));
+  }
+  if (opportunities.length &lt; 2 &amp;&amp; gap.wecomBound) {
+    opportunities.push(buildWecomMomentsOpportunity(passAssets));
+  }
+  return opportunities.slice(0, 2);
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小增量激活了桌面端 <code>DEVICE_LOCAL</code> 作用域：安全上严守“绝对路径仅留本地 + <code>realpath</code> 防逃逸 + 单向只读”底线；工程上复用 932 硬配额与入库流水线、既有 <code>hands.dispatch</code> WSS 信令及 946 管家播报底座，通过分片 ≤10 票据规避 932 活跃 <code>PENDING</code> 限流，并以零 LLM 确定性规则引擎完成实拍变现机会诊断，最终全部收口于五类 A2UI 契约与 L2 人工确认闭环。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

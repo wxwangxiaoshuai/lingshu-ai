@@ -195,13 +195,15 @@ export function createTurnPoller(deps: TurnPollerDeps) {
 
     const opts = (turn.executionOptionsJson ?? {}) as Record<string, unknown>;
     const policyInput = opts['policy'] as HarnessRunPolicyInput | undefined;
-    const policy = resolveHarnessRunPolicy({
+    // 仅保留本轮显式传入的策略覆写，避免把未指定字段用全局默认值提前填满并覆盖 Preset 自身的 harnessPolicy
+    const policyOverride: HarnessRunPolicyInput = {
       ...policyInput,
       ...(typeof opts.maxRunCredits === 'number' ? { maxRunCredits: opts.maxRunCredits } : {}),
       ...(typeof opts['thinkingMode'] === 'string'
         ? { thinkingMode: opts['thinkingMode'] as 'AUTO' | 'DEEP' }
         : {}),
-    });
+    };
+    const policy = resolveHarnessRunPolicy(policyOverride);
 
     const rawTraceparent = typeof opts.traceparent === 'string' ? opts.traceparent : undefined;
     const parentTrace = parseOrCreateTraceparent(rawTraceparent);
@@ -518,7 +520,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         a2uiAction: opts['a2uiAction'] as A2UIUserAction | undefined,
         unattendedReadOnlyMode: opts['unattendedReadOnlyMode'] === true,
         webSearchMode: WebSearchModeSchema.safeParse(opts['webSearchMode']).data,
-        policy,
+        policy: policyOverride,
         publishToStream: true,
         skipLockCheck: true,
         leaseGuard: guard,

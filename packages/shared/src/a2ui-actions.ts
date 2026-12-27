@@ -44,6 +44,7 @@ export const A2UI_DIRECT_API_KEYS = [
   'lead.retry_handoff',
   'desktop.cancel_execution',
   'desktop.refresh_verify_media',
+  'desktop.trigger_folder_sync',
   'geo.submit_backlink',
   'geo.save_variant_edit',
   'geo.regenerate_infocards',
@@ -122,6 +123,8 @@ export const DraftChatPayloadSchema = z
     briefTitle: z.string().trim().min(1).max(160),
     briefSummary: z.string().trim().min(1).max(1000),
     routineId: z.string().min(1).max(64).optional(),
+    /** 922 机会播报可选预填提示词，未传时兼容既有 briefSummary 模板回退 */
+    draftPrompt: z.string().trim().min(1).max(1000).optional(),
   })
   .strict();
 export type DraftChatPayload = z.infer<typeof DraftChatPayloadSchema>;

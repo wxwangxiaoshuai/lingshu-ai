@@ -3,6 +3,7 @@ import {
   agentLedgerRepository,
   agentSignalRepository,
   agentTurnRepository,
+  desktopAssetSyncRepo,
   desktopRepository,
   fileRepository,
   storeRepository,
@@ -11,6 +12,7 @@ import {
   type TenantTx,
 } from '@lingshu/db';
 import {
+  DesktopAssetSyncBatchIdSchema,
   isGeoDesktopActionCode,
   isViralDesktopActionCode,
   RedisKeys,
@@ -18,6 +20,7 @@ import {
   VIRAL_DESKTOP_TIMEOUTS_MS,
   type AgentLedgerEntryId,
   type AgentTurnId,
+  type DesktopAssetSyncCardPatch,
   type DesktopDeviceId,
   type DesktopExecutionCardPatch,
   type DesktopExecutionId,
@@ -30,6 +33,7 @@ import {
   type StoreId,
   type TenantId,
 } from '@lingshu/shared';
+import { buildDesktopSyncCardPatchFromBatch } from './desktop-asset-sync.helpers.js';
 import type { RedisHandle } from '@lingshu/redis';
 import {
   buildWssGeoRealtimeProbeCardMessage,
@@ -177,6 +181,39 @@ async function appendDesktopCardUpdate(
           refId,
           status,
           desktopPatch: patch,
+        },
+        ignorable: true,
+      },
+    ],
+  });
+  const lastSeq = seqs[seqs.length - 1];
+  return lastSeq !== undefined ? { sessionId: turn.sessionId as SessionId, lastSeq } : null;
+}
+
+async function appendDesktopAssetSyncCardUpdate(
+  tx: TenantTx,
+  tenantId: TenantId,
+  turnId: string | null,
+  refId: string,
+  status: string,
+  patch: DesktopAssetSyncCardPatch,
+): Promise<{ readonly sessionId: SessionId; readonly lastSeq: number } | null> {
+  if (!turnId) return null;
+  const turn = await agentTurnRepository.findById(tx, tenantId, turnId as AgentTurnId);
+  if (!turn) return null;
+  const seqs = await agentEventRepository.appendEventsAtomic(tx, tenantId, {
+    sessionId: turn.sessionId as SessionId,
+    threadId: turn.threadId as never,
+    turnId: turn.id as AgentTurnId,
+    runId: null,
+    events: [
+      {
+        eventType: 'card/state_updated',
+        payloadJson: {
+          cardKind: 'desktop_asset_sync',
+          refId,
+          status,
+          desktopAssetSyncPatch: patch,
         },
         ignorable: true,
       },
@@ -415,14 +452,44 @@ export async function handleHandsResult(
           });
 
     const shouldCollapse = INTEL_COLLAPSIBLE_ACTION_CODES.has(exec.actionCode);
-    let committed = await appendDesktopCardUpdate(tx, tenantId, exec.turnId, payload.executionId, terminalStatus, {
-      lifecycle: terminalStatus,
-      executionId: payload.executionId,
-      summary: payload.output?.slice(0, 300),
-      evidenceFileId: firstVerifiedFileId,
-      errorMessage: terminalStatus === 'FAILED' ? payload.output : undefined,
-      ...(shouldCollapse ? { collapsedWhenCompleted: true } : {}),
-    });
+    let committed: { readonly sessionId: SessionId; readonly lastSeq: number } | null = null;
+    if (exec.actionCode === 'folder.sync') {
+      // 922 R2：优先按 hands.result 附带的 batchId 主键查询（校验归属 exec.id），兜底按 executionId 查
+      const parsedBatchId = DesktopAssetSyncBatchIdSchema.safeParse(parsedOut?.['batchId']);
+      let batch = parsedBatchId.success
+        ? await desktopAssetSyncRepo.findBatchById(tx, tenantId, parsedBatchId.data)
+        : null;
+      if (batch && batch.executionId && batch.executionId !== exec.id) {
+        batch = null;
+      }
+      if (!batch) {
+        batch = await desktopAssetSyncRepo.findBatchByExecutionId(tx, tenantId, exec.id as DesktopExecutionId);
+      }
+      const syncPatch = await buildDesktopSyncCardPatchFromBatch(
+        tx,
+        tenantId,
+        batch,
+        terminalStatus,
+        terminalStatus === 'FAILED' ? payload.output : undefined,
+      );
+      committed = await appendDesktopAssetSyncCardUpdate(
+        tx,
+        tenantId,
+        exec.turnId,
+        payload.executionId,
+        terminalStatus,
+        syncPatch,
+      );
+    } else {
+      committed = await appendDesktopCardUpdate(tx, tenantId, exec.turnId, payload.executionId, terminalStatus, {
+        lifecycle: terminalStatus,
+        executionId: payload.executionId,
+        summary: payload.output?.slice(0, 300),
+        evidenceFileId: firstVerifiedFileId,
+        errorMessage: terminalStatus === 'FAILED' ? payload.output : undefined,
+        ...(shouldCollapse ? { collapsedWhenCompleted: true } : {}),
+      });
+    }
 
     // 925 D-03：content.search 与 geo.probe.batch 终态在服务端确定性写入 a2ui/surface 业务卡
     if (terminalStatus === 'COMPLETED' && parsedOut && exec.turnId) {

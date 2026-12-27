@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   AppError, AssetIdSchema, AssetTargetSchema, CosPaths, FileIdSchema, IdFactory,
-  type AssetImport, type AssetPresign, type AssetConfirm, type TenantContext, type FileId,
+  type AssetImport, type AssetPresign, type AssetConfirm, type AssetTarget, type TenantContext, type TenantId, type FileId,
 } from '@lingshu/shared';
 import {
   adoptCandidate, assetClock, assetEvent, beginCandidate, cancelUpload,
@@ -84,7 +84,46 @@ interface Finalized {
   cover:{id:FileId;key:string;size:number;etag:string}|null;
 }
 
-async function commit(tx:TenantTx,ctx:TenantContext,input:AssetConfirm,result:Finalized) {
+export interface AssetConfirmOptions {
+  readonly source?: 'WEB_UPLOAD' | 'DESKTOP_SYNC';
+  readonly initialTags?: readonly string[];
+}
+
+export interface BatchReserveItem {
+  readonly clientItemId: string;
+  readonly presignIdempotencyKey: string;
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+}
+
+export interface ReservedBatchFile {
+  readonly clientItemId: string;
+  readonly presignIdempotencyKey: string;
+  readonly file: StorageFileRow;
+  readonly created: boolean;
+}
+
+export interface SignedBatchDecision {
+  readonly clientItemId: string;
+  readonly ok: boolean;
+  readonly ticket?: {
+    readonly fileId: FileId;
+    readonly presignIdempotencyKey: string;
+    readonly uploadUrl: string;
+    readonly headers: Record<string, string>;
+    readonly expiresAt: string;
+  };
+  readonly reasonZh?: string;
+}
+
+async function commit(
+  tx: TenantTx,
+  ctx: TenantContext,
+  input: AssetConfirm,
+  result: Finalized,
+  options?: AssetConfirmOptions,
+) {
   const {file,target,quota,existing}=await loadUpload(tx,ctx,input);
   if(existing) return existing;
   const {probe,cover,size,mime}=result;
@@ -102,16 +141,24 @@ async function commit(tx:TenantTx,ctx:TenantContext,input:AssetConfirm,result:Fi
   }
   const id=IdFactory.asset();
   const {cover:_,...metadata}=probe;
-  await insertAsset(tx,tenantId,{id,fileId:input.fileId,source:'WEB_UPLOAD',uploadedBy:userId,...target,
+  const source = options?.source ?? 'WEB_UPLOAD';
+  const initialTags = [...new Set((options?.initialTags ?? []).map((t) => t.trim()).filter((t) => t.length > 0 && t.length <= 30))];
+  await insertAsset(tx,tenantId,{id,fileId:input.fileId,source,originKey:source==='DESKTOP_SYNC'?`desktop_sync:${input.idempotencyKey}`:null,uploadedBy:userId,...target,
     ...metadata,status:'ACTIVE',sizeBytes:size,mimeType:mime,coverFileId:cover?.id??null,title:file.originalFileName,
-    description:'',tags:[],semanticTags:[],shotRole:'GENERAL',analysis:'STORED_ONLY',mediaComplete:false,
+    description:'',tags:initialTags,semanticTags:[],shotRole:'GENERAL',analysis:'STORED_ONLY',mediaComplete:false,
     visualLight:'UNCHECKED',textLight:'UNCHECKED',light:'UNCHECKED',usageCount:0,leads:0,impressions:0,revision:1});
   await writeAssetEvent(tx,tenantId,{operation:'confirm',idempotencyKey:input.idempotencyKey,
     actorId:userId,digest:probe.fingerprint,result:id});
   return id;
 }
 
-async function confirm(db:LingShuDb,registry:StorageProviderRegistry,ctx:TenantContext,input:AssetConfirm) {
+async function confirm(
+  db: LingShuDb,
+  registry: StorageProviderRegistry,
+  ctx: TenantContext,
+  input: AssetConfirm,
+  options?: AssetConfirmOptions,
+) {
   const transact=<T>(fn:(tx:TenantTx)=>Promise<T>)=>withTenantTransaction(db,ctx.tenantId,fn);
   const {file,existing,quota}=await transact(tx=>loadUpload(tx,ctx,input));
   if(existing) return existing;
@@ -136,7 +183,7 @@ async function confirm(db:LingShuDb,registry:StorageProviderRegistry,ctx:TenantC
     const image=probe.cover && await put(coverKey,'image/jpeg',probe.cover);
     if(output.contentLength!==data.length) throw conflict();
     const id=await transact(tx=>commit(tx,ctx,input,{candidateId:candidate.id,size:data.length,mime,
-      etag:output.etag,probe,cover:image?{id:coverId,key:coverKey,size:image.contentLength,etag:image.etag}:null}));
+      etag:output.etag,probe,cover:image?{id:coverId,key:coverKey,size:image.contentLength,etag:image.etag}:null},options));
     // 已提交的素材不因临时对象清理失败而对外报错，清扫任务在签名到期后再次核验。
     await provider.deleteObject(file.objectKey).catch(()=>undefined);
     return id;
@@ -166,6 +213,100 @@ export function createAssetIngest(db:LingShuDb,registry:StorageProviderRegistry)
         throw error;
       }
     },
-    confirm:(ctx:TenantContext,input:AssetConfirm)=>confirm(db,registry,ctx,input),
+    confirm:(ctx:TenantContext,input:AssetConfirm,options?:AssetConfirmOptions)=>confirm(db,registry,ctx,input,options),
+    /** 922 短事务批量预占（调用方已持有 lockAssetWriter 与硬配额核验，事务内零网络 I/O） */
+    async reserveBatchInTx(
+      tx: TenantTx,
+      ctx: TenantContext,
+      target: AssetTarget,
+      items: readonly BatchReserveItem[],
+    ): Promise<ReservedBatchFile[]> {
+      if (items.length === 0) return [];
+      const provider = registry.getDefault();
+      const now = await assetClock(tx);
+      const out: ReservedBatchFile[] = [];
+      for (const item of items) {
+        const digest = createHash('sha256')
+          .update(JSON.stringify({ fileName: item.fileName, mimeType: item.mimeType, sizeBytes: item.sizeBytes, target }))
+          .digest('hex');
+        const prior = await assetEvent(tx, ctx.tenantId, 'presign', item.presignIdempotencyKey);
+        if (prior) {
+          if (prior.actorId !== ctx.userId || prior.digest !== digest) throw conflict();
+          const row = await lockUpload(tx, ctx.tenantId, FileIdSchema.parse(prior.result));
+          if (!row || row.status !== 'PENDING' || row.expiresAt <= now) throw conflict();
+          out.push({ clientItemId: item.clientItemId, presignIdempotencyKey: item.presignIdempotencyKey, file: row, created: false });
+          continue;
+        }
+        const id = IdFactory.file();
+        await writeAssetEvent(tx, ctx.tenantId, {
+          operation: 'presign',
+          idempotencyKey: item.presignIdempotencyKey,
+          actorId: ctx.userId,
+          digest,
+          result: id,
+          lineage: target,
+        });
+        const file = await fileRepository.createPending(tx, {
+          id,
+          tenantId: ctx.tenantId,
+          bizDomain: 'assets',
+          bizScene: 'upload',
+          providerCode: provider.getProviderCode(),
+          bucketName: provider.getBucketName(),
+          objectKey: objectKey(ctx, 'temp', id),
+          originalFileName: item.fileName,
+          declaredMimeType: item.mimeType,
+          declaredSizeBytes: item.sizeBytes,
+          accessLevel: 'PRIVATE',
+          idempotencyKey: 'assets:' + item.presignIdempotencyKey,
+          uploadedBy: ctx.userId,
+          expiresAt: new Date(+now + 900000),
+        });
+        out.push({ clientItemId: item.clientItemId, presignIdempotencyKey: item.presignIdempotencyKey, file, created: true });
+      }
+      return out;
+    },
+    /** 922 事务外并发签发 COS 直传 URL；单条失败仅对新建预占独立事务 cancelUpload 回收 */
+    async signReservedBatch(
+      tenantId: TenantId,
+      reserved: readonly ReservedBatchFile[],
+    ): Promise<SignedBatchDecision[]> {
+      if (reserved.length === 0) return [];
+      const provider = registry.getDefault();
+      return Promise.all(
+        reserved.map(async (entry): Promise<SignedBatchDecision> => {
+          const fileId = FileIdSchema.parse(entry.file.id);
+          try {
+            const signed = await provider.presignUpload({
+              objectKey: entry.file.objectKey,
+              contentType: entry.file.declaredMimeType,
+              contentLength: entry.file.declaredSizeBytes,
+              exclusive: true,
+              expiresInSeconds: Math.max(1, Math.floor((+entry.file.expiresAt - Date.now()) / 1000)),
+            });
+            return {
+              clientItemId: entry.clientItemId,
+              ok: true,
+              ticket: {
+                fileId,
+                presignIdempotencyKey: entry.presignIdempotencyKey,
+                uploadUrl: signed.uploadUrl,
+                headers: signed.headers,
+                expiresAt: entry.file.expiresAt.toISOString(),
+              },
+            };
+          } catch {
+            if (entry.created) {
+              await withTenantTransaction(db, tenantId, (tx) => cancelUpload(tx, tenantId, fileId)).catch(() => undefined);
+            }
+            return {
+              clientItemId: entry.clientItemId,
+              ok: false,
+              reasonZh: '生成直传凭证失败，稍后将自动重试',
+            };
+          }
+        }),
+      );
+    },
   };
 }

@@ -263,6 +263,10 @@ export const ProactiveBriefPropsSchema = z
     primaryNavPath: z.string().refine(isAllowedMerchantPath, '必须是商家端白名单站内路由').optional(),
     primaryNavLabel: z.string().max(32).optional(),
     allowDraftChat: z.boolean().optional(),
+    /** 922 机会播报自定义主 CTA 文案（默认「围绕简报深聊」） */
+    draftChatLabel: z.string().trim().min(1).max(32).optional(),
+    /** 922 机会播报带入总管家新会话的预填提示词 */
+    draftPrompt: z.string().trim().min(1).max(1000).optional(),
     allowPauseRoutine: z.boolean().optional(),
     allowResumeRoutine: z.boolean().optional(),
   })

@@ -474,6 +474,22 @@ export function applyCardStateEvent(
             },
           };
         }
+        // 922：合并 desktop_asset_sync_card 桌面素材同步终态补丁
+        if (
+          payload.cardKind === 'desktop_asset_sync' &&
+          comp.component === 'desktop_asset_sync_card' &&
+          payload.desktopAssetSyncPatch &&
+          (comp.props.executionId === payload.refId || comp.props.batchId === payload.refId)
+        ) {
+          surfaceChanged = true;
+          return {
+            ...comp,
+            props: {
+              ...comp.props,
+              ...payload.desktopAssetSyncPatch,
+            },
+          };
+        }
         // R2-P1-2：合并 map_poi_competitor_radar 桌面端异步增强补丁
         if (
           payload.cardKind === 'map_poi_competitor_radar' &&

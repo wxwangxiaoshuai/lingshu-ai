@@ -419,6 +419,14 @@ export const RedisKeys = {
   mapImportLock(tenantId: TenantId, batchId: string): string {
     return RedisKeys.tenant(tenantId, 'map', `import_lock:${batchId}`);
   },
+  /** 922 桌面素材同步 3 分钟静默聚合窗口缓冲区键 */
+  desktopAssetSyncAgg(tenantId: TenantId, storeKey: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop-sync', `agg:${storeKey}`);
+  },
+  /** 922 桌面素材同步同门店每日主动扩客播报频控计数键（上限 2） */
+  desktopAssetSyncBriefDaily(tenantId: TenantId, storeKey: string, yyyyMMdd: string): string {
+    return RedisKeys.tenant(tenantId, 'desktop-sync', `brief-daily:${storeKey}:${yyyyMMdd}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

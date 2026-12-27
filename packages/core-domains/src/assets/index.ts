@@ -123,7 +123,15 @@ export { createAssetManagement } from './manage.js';
 export { createAssetMaintenance, createAssetAttemptDispatchSweep } from './maintenance.js';
 export { createAssetDistribution } from './distribution.js';
 export {createWorkflowAssetArchive} from './import.service.js';
-export {createAssetQuote,unavailable as assetModelUnavailable} from './quote.js';
+export {createAssetQuote,prepareAssetQuote,unavailable as assetModelUnavailable,type AssetQuoteDependencies} from './quote.js';
+export {checkAssetFile} from './domain/policy.js';
+export {lockAssetWriter} from './write-context.js';
 export {deliverAssetAttempt} from './delivery.js';
 export {createAssetSubmission} from './submit.js';
 export {createAssetWorker} from './worker.js';
+export {
+  diagnoseAssetGrowthOpportunities,
+  type DiagnosedOpportunity,
+  type StoreGrowthGapContext,
+  type SyncedAssetSignal,
+} from './domain/opportunity-diagnosis.js';

@@ -3,6 +3,7 @@ import {AssetBatchBar} from './AssetBatchBar';
 import { AssetActions } from './AssetActions';
 import { AssetAnchors } from './AssetAnchors';
 import { AssetUpload } from './AssetUpload';
+import { DesktopSyncCapsuleModal, type MerchantDesktopSyncOverview } from './DesktopSyncCapsuleModal';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -23,7 +24,7 @@ const filters = {
   shotRole:{'':'全部镜头角色',HOOK:'钩子吸睛',PAIN_POINT:'痛点场景',DEMO:'产品展示',PROOF:'信任背书',CTA:'行动号召',GENERAL:'通用画面'},
   aspectRatio:{'':'全部画幅','1:1':'1:1','3:4':'3:4','4:3':'4:3','9:16':'9:16','16:9':'16:9'},
   compliance:{'':'全部合规状态',PASS:'合规通过',WARNING:'建议优化',BLOCKED:'违规拦截',UNCHECKED:'未体检'},
-  source:{'':'全部来源',WEB_UPLOAD:'网页上传',CHAT_UPLOAD:'对话入库',OPEN_MEDIA:'AI 生成',WORKFLOW_OUTPUT:'业务成片'},
+  source:{'':'全部来源',WEB_UPLOAD:'网页上传',DESKTOP_SYNC:'桌面同步',CHAT_UPLOAD:'对话入库',OPEN_MEDIA:'AI 生成',WORKFLOW_OUTPUT:'业务成片'},
   sort:{latest:'按最新上传',usage:'按使用最多',leads:'按线索贡献最高'},
 };
 
@@ -110,8 +111,11 @@ function Library() {
     const anchorSlot=BrandAnchorSlotSchema.safeParse(params.get('anchorSlot')).data;
     const initial:Record<string,string>={};
     if(anchorSlot)initial.anchorSlot=anchorSlot;
+    const sourceParam=params.get('source');
+    if(sourceParam && Object.hasOwn(filters.source, sourceParam)) initial.source=sourceParam;
     return initial;
   });
+  const [desktopOverview, setDesktopOverview] = useState<MerchantDesktopSyncOverview | null>(null);
   // 锚点和画廊共用归属，跨标签重新挂载不能将门店编辑误写为品牌默认。
   const anchorStore=stores.length===1?stores[0]!.id:user?.role==='tenant_owner'?criteria.storeId??'':currentStoreId??'';
   const [asset,setAsset] = useState<AssetView>();
@@ -130,6 +134,8 @@ function Library() {
     const controller = new AbortController();
     void merchantFetch<AssetQuota>(base+'/quota',{signal:controller.signal})
       .then(setQuota).catch(()=>{if (!controller.signal.aborted) setMessage('无法获取素材容量');});
+    void merchantFetch<MerchantDesktopSyncOverview>('/api/v1/merchant/desktop/asset-folders',{signal:controller.signal})
+      .then(setDesktopOverview).catch(()=>{/* 未配置桌面端时保持空态 */});
     return ()=>controller.abort();
   },[version]);
   useEffect(()=>{
@@ -158,6 +164,11 @@ function Library() {
       </div>
       <div className="flex items-center gap-4">
         {quota && <LibraryCapacity quota={quota}/>}
+        <DesktopSyncCapsuleModal
+          overview={desktopOverview}
+          onGoDesktopSettings={() => navigate('/settings/desktop')}
+          onSyncTriggered={() => setVersion((v) => v + 1)}
+        />
         {!empty && <Button variant="primary" disabled={!canUpload}
           onClick={()=>setUpload({})}>＋ 上传素材</Button>}
       </div>

@@ -104,6 +104,7 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'wecom.plg_boss_notify': '企微侧边栏体验配额达标老板战报推送',
   'comment.scan-settled': '公域评论巡检结算',
   'map.poi-reviews-settled': '地图门店评价采集回执结算',
+  'desktop.asset-sync-opportunity': '桌面素材同步静默聚合与扩客机会播报',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

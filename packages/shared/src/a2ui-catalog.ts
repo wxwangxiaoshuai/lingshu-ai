@@ -50,6 +50,7 @@ import {
   MapLeadRadarCardPropsSchema,
   MapPoiCompetitorRadarCardPropsSchema,
 } from './map-radar.js';
+import { DesktopAssetSyncCardPropsSchema } from './desktop.js';
 import { ComplianceChannelSchema } from './compliance.js';
 import { TenantIndustrySchema } from './enums.js';
 import {
@@ -135,6 +136,7 @@ export const A2UI_BUSINESS_COMPONENTS = [
   'comment_lead_radar',
   'map_lead_radar',
   'map_poi_competitor_radar',
+  'desktop_asset_sync_card',
 ] as const;
 export type A2UIBusinessComponentName = (typeof A2UI_BUSINESS_COMPONENTS)[number];
 
@@ -809,6 +811,7 @@ export const A2UI_BUSINESS_COMPONENT_SCHEMAS: Readonly<Record<A2UIBusinessCompon
   comment_lead_radar: CommentLeadRadarCardPropsSchema,
   map_lead_radar: MapLeadRadarCardPropsSchema,
   map_poi_competitor_radar: MapPoiCompetitorRadarCardPropsSchema,
+  desktop_asset_sync_card: DesktopAssetSyncCardPropsSchema,
 };
 
 /** 导出供 LLM Prompt 注入的精简 lingshu.basic 目录清单 */

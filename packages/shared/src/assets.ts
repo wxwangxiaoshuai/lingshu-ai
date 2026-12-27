@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { AssetIdSchema, FileIdSchema, StoreIdSchema,TenantIdSchema } from './ids.js';
 
 export const AssetMediaTypeSchema = z.enum(['IMAGE', 'VIDEO', 'AUDIO']);
-export const AssetSourceSchema = z.enum(['WEB_UPLOAD', 'CHAT_UPLOAD', 'OPEN_MEDIA', 'WORKFLOW_OUTPUT']);
+export const AssetSourceSchema = z.enum([
+  'WEB_UPLOAD',
+  'CHAT_UPLOAD',
+  'OPEN_MEDIA',
+  'WORKFLOW_OUTPUT',
+  'DESKTOP_SYNC',
+]);
 export const AssetScopeSchema = z.enum(['BRAND_SHARED', 'STORE_ONLY']);
 export const AssetShotRoleSchema = z.enum(['HOOK', 'PAIN_POINT', 'DEMO', 'PROOF', 'CTA', 'GENERAL']);
 export const AssetUnderstandStatusSchema = z.enum(['STORED_ONLY', 'QUEUED', 'PROCESSING', 'READY', 'FAILED']);

@@ -11,6 +11,8 @@ import {
   type StoreId,
 } from '@lingshu/shared';
 import type { DesktopService } from './desktop.service.js';
+import type { DesktopAssetSyncService } from './desktop-asset-sync.service.js';
+import { registerPublicDesktopAssetSyncRoutes } from './public-desktop-asset-sync.routes.js';
 
 const GEO_ALLOWED_DEVICE_DOWNLOAD_SCENES = new Set([
   'geo:infocards',
@@ -76,6 +78,7 @@ const EvidenceConfirmBodySchema = z.object({
 export interface PublicDesktopRoutesDeps {
   readonly signCode?:(objectKey:string,bytes:number)=>Promise<{uploadUrl:string;headers:Record<string,string>}>;
   readonly desktopService: DesktopService;
+  readonly desktopAssetSyncService?: DesktopAssetSyncService;
   readonly fileService?: FileService;
   readonly fileQueryPort?: FileQueryPort;
 }
@@ -100,8 +103,19 @@ export async function registerPublicDesktopRoutes(
 
   app.get('/api/v1/public/desktop/bootstrap', async (req) => {
     const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);
-    return ApiResult.ok(await deps.desktopService.getBootstrap(device), IdFactory.trace());
+    const base = await deps.desktopService.getBootstrap(device);
+    const syncSection = deps.desktopAssetSyncService
+      ? await deps.desktopAssetSyncService.getBootstrapSyncSection(device)
+      : {};
+    return ApiResult.ok({ ...base, ...syncSection }, IdFactory.trace());
   });
+
+  if (deps.desktopAssetSyncService) {
+    await registerPublicDesktopAssetSyncRoutes(app, {
+      desktopService: deps.desktopService,
+      desktopAssetSyncService: deps.desktopAssetSyncService,
+    });
+  }
 
   app.post('/api/v1/public/desktop/slots', async (req) => {
     const device = await deps.desktopService.authenticateDeviceHeader(req.headers.authorization);

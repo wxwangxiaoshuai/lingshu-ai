@@ -21,6 +21,10 @@ import {
 } from './handlers/comment-scan-settled.handler.js';
 import { createMapPoiReviewsSettledHandler } from './handlers/map-poi-reviews-settled.handler.js';
 import {
+  createDesktopAssetOpportunityHandler,
+  type DesktopAssetSyncOpportunityPayload,
+} from './handlers/desktop-asset-opportunity.handler.js';
+import {
   createMapPoiRadarService,
   createMapProviderFromEnv,
   createModelMapAiGeneratorAdapter,
@@ -45,7 +49,12 @@ import {
   createProactiveRoutineExecutor,
   createProactiveRoutineService,
 } from '@lingshu/core-domains/agent-ops';
-import { calculateUsageMetering, createRedisCreditGateAdapter, getViralPlanEntitlements } from '@lingshu/billing';
+import {
+  calculateUsageMetering,
+  createRedisCreditGateAdapter,
+  getViralPlanEntitlements,
+  resolveTenantQuota,
+} from '@lingshu/billing';
 import {
   createMeteringService,
   createPgCatalogPricingStore,
@@ -98,6 +107,7 @@ import {
   registerSubscriptionFulfillmentHandlers,
 } from '@lingshu/core-domains/subscription';
 import {
+  anchorRows,
   createDbPool,
   desktopRepository,
   modelInvocationLogRepository,
@@ -1466,6 +1476,38 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           payload: ctx.envelope.payload,
         });
         return { ok: true };
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.DESKTOP_ASSET_SYNC_OPPORTUNITY,
+      async (ctx) => {
+        const handler = createDesktopAssetOpportunityHandler({
+          db: dbPool.db,
+          redis: redisGeneral.client,
+          logger,
+          queue: queueRegistry,
+          resolveGapContext: async (tenantId, storeId) =>
+            withTenantTransaction(dbPool.db, tenantId, async (tx) => {
+              const [tenant, brandAnchors, storeAnchors, wecomConn] = await Promise.all([
+                tenantRepository.findById(tx, tenantId),
+                anchorRows(tx, tenantId, 'BRAND_SHARED'),
+                storeId ? anchorRows(tx, tenantId, storeId) : Promise.resolve([]),
+                wecomConnectionRepository.findActiveByTenant(tx, tenantId),
+              ]);
+              const quota = resolveTenantQuota(tenant?.entitlementsSnapshot ?? {});
+              const filledSlots = new Set([...brandAnchors, ...storeAnchors].map((r) => r.slot));
+              const missingAnchorSlots = (['STORE_ENV', 'HERO_PRODUCT', 'CREDENTIAL_PROOF'] as const).filter(
+                (slot) => !filledSlots.has(slot),
+              );
+              return {
+                missingAnchorSlots,
+                geoEnabled: quota.planCode !== 'TRIAL',
+                viralEnabled: true,
+                wecomBound: Boolean(wecomConn),
+              };
+            }),
+        });
+        return handler(ctx.envelope.payload as unknown as DesktopAssetSyncOpportunityPayload);
       },
     ],
   ]);

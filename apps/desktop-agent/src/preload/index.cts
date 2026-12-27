@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopStateSnapshot } from './types.js';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { DesktopStateSnapshot, FolderStageOnePreview } from './types.js';
 
 contextBridge.exposeInMainWorld('lingshuDesktop', {
   getState: (): Promise<DesktopStateSnapshot> => ipcRenderer.invoke('desktop:get-state'),
@@ -17,4 +17,30 @@ contextBridge.exposeInMainWorld('lingshuDesktop', {
     ipcRenderer.on('desktop:state', wrapped);
     return () => ipcRenderer.removeListener('desktop:state', wrapped);
   },
+
+  // 922 Electron 35 拖拽路径桥接（严禁使用已移除的 File.path）
+  getDroppedFilePaths: (files: readonly File[]): string[] =>
+    files.map((f) => webUtils.getPathForFile(f)).filter((p): p is string => p.length > 0),
+  dropFiles: (filePaths: readonly string[]) => ipcRenderer.invoke('desktop:drop-files', { filePaths }),
+  createDefaultDropBox: (input?: { storeId?: string | null; scope?: 'BRAND_SHARED' | 'STORE_ONLY' }) =>
+    ipcRenderer.invoke('desktop:create-default-dropbox', input ?? {}),
+  pickAndPreviewFolder: (): Promise<{ cancelled: boolean; preview?: FolderStageOnePreview; error?: string }> =>
+    ipcRenderer.invoke('desktop:pick-preview-folder'),
+  bindFolderAndSync: (input: {
+    realPath: string;
+    displayName: string;
+    locationHint: string;
+    scope: 'BRAND_SHARED' | 'STORE_ONLY';
+    storeId: string | null;
+    autoWatchEnabled: boolean;
+    onlyRecent30d: boolean;
+    understandMode: 'LATEST_20' | 'ALL' | 'STORED_ONLY';
+  }) => ipcRenderer.invoke('desktop:bind-folder', input),
+  updateFolder: (input: { folderId: string; autoWatchEnabled?: boolean; isDefaultDropBox?: boolean }) =>
+    ipcRenderer.invoke('desktop:update-folder', input),
+  removeFolder: (folderId: string) => ipcRenderer.invoke('desktop:remove-folder', folderId),
+  syncFolderNow: (folderId: string) => ipcRenderer.invoke('desktop:sync-folder-now', folderId),
+  cancelSync: () => ipcRenderer.invoke('desktop:cancel-sync'),
+  openFolderInExplorer: (folderId: string) => ipcRenderer.invoke('desktop:open-folder', folderId),
+  rebuildMissingFolder: (folderId: string) => ipcRenderer.invoke('desktop:rebuild-folder', folderId),
 });

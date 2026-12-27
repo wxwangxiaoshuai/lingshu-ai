@@ -645,3 +645,11 @@ export {
   MapPoiCompetitorRadarCard,
   type MapPoiCompetitorRadarCardRenderProps,
 } from './ai/map-poi-competitor-radar-card.js';
+export {
+  DesktopAssetSyncCard,
+  type DesktopAssetSyncCardRenderProps,
+} from './ai/desktop-asset-sync-card.js';
+export {
+  DesktopSyncStatusCapsule,
+  type DesktopSyncStatusCapsuleProps,
+} from './ai/desktop-sync-status-capsule.js';

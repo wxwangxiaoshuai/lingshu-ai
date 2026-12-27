@@ -2,8 +2,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
+import { DesktopFolderSyncDispatchArgsSchema } from '@lingshu/shared';
 import { createDefaultDriverRegistry } from '../drivers/registry.js';
 import { createLadderScreenshotCompressor } from '../drivers/screenshot-compressor.js';
+import type { DesktopAssetFolderSnapshot, DesktopSyncQueueSnapshot } from '../preload/types.js';
+import { NativeFolderWatcherManager } from '../sync/folder-watcher.js';
+import { DesktopSyncEngine } from '../sync/sync-engine.js';
+import { LocalFolderWhitelistStore } from '../sync/whitelist-store.js';
+import { registerAssetSyncIpcHandlers } from './asset-sync-ipc.js';
 import { createDeviceCredentialStore, type StoredDeviceCredentials } from './credential-store.js';
 import { createDesktopSlotManager } from './slot-manager.js';
 import { cleanupDesktopTempDirsOnBoot, TerminalReceiptQueue } from './terminal-receipt-queue.js';
@@ -11,7 +17,7 @@ import { createDesktopWssClient, type DesktopWssClient } from './wss-client.js';
 
 const API_BASE_URL = process.env.DESKTOP_CLOUD_API_BASE_URL ?? 'http://127.0.0.1:3000';
 const WSS_URL = process.env.DESKTOP_CLOUD_WSS_URL ?? 'ws://127.0.0.1:3000/ws/v1/desktop';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 
 interface LocalSlotMeta {
   slotId: string;
@@ -31,27 +37,58 @@ let connected = false;
 let paused = false;
 let slots: LocalSlotMeta[] = [];
 let stores: Array<{ id: string; name: string }> = [];
+let deviceStoreId: string | null = null;
+let planCode: string | undefined;
+let syncEntitlements: { maxFoldersPerDevice: number; allowAutoWatch: boolean; broadcastMode: 'NONE' | 'BASIC' | 'OPPORTUNITY' } | undefined;
+let assetQuota: { usedBytes: number; quotaBytes: number } | undefined;
+let folders: DesktopAssetFolderSnapshot[] = [];
+let syncQueue: DesktopSyncQueueSnapshot | undefined;
 let wssClient: DesktopWssClient | null = null;
+let folderWatcher: NativeFolderWatcherManager | null = null;
+let whitelistStoreRef: LocalFolderWhitelistStore | null = null;
 
 function getAuthHeader(): string | null {
   if (!credentials) return null;
   return `Device ${credentials.deviceId}:${credentials.deviceSecret}`;
 }
 
-function broadcastState(slotManager: ReturnType<typeof createDesktopSlotManager>) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('desktop:state', {
+function buildStatePayload(slotManager: ReturnType<typeof createDesktopSlotManager>) {
+  return {
     paired: Boolean(credentials),
     defaultDeviceName: os.hostname(),
     deviceId: credentials?.deviceId ?? null,
+    deviceStoreId,
     tenantName: credentials?.tenantName ?? null,
     storeName: credentials?.storeName ?? null,
     connected,
     paused,
+    planCode,
+    syncEntitlements,
+    assetQuota,
+    folders,
+    syncQueue,
     stores,
     slots,
     activeExecutions: slotManager.listActiveExecutions(),
+  };
+}
+
+function broadcastState(slotManager: ReturnType<typeof createDesktopSlotManager>) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('desktop:state', buildStatePayload(slotManager));
+}
+
+function refreshWatchers() {
+  if (!folderWatcher || !whitelistStoreRef) return;
+  if (paused || !credentials) {
+    folderWatcher.closeAll();
+    return;
+  }
+  const merged = whitelistStoreRef.list().map((local) => {
+    const remote = folders.find((f) => f.folderId === local.folderId);
+    return { ...local, autoWatchEffective: Boolean(remote?.autoWatchEffective) };
   });
+  folderWatcher.syncWatchedFolders(merged);
 }
 
 async function fetchBootstrap(slotManager: ReturnType<typeof createDesktopSlotManager>) {
@@ -62,10 +99,24 @@ async function fetchBootstrap(slotManager: ReturnType<typeof createDesktopSlotMa
   });
   if (!res.ok) return;
   const json = (await res.json()) as {
-    data?: { stores?: Array<{ id: string; name: string }>; slots?: LocalSlotMeta[] };
+    data?: {
+      stores?: Array<{ id: string; name: string }>;
+      slots?: LocalSlotMeta[];
+      planCode?: string;
+      deviceStoreId?: string | null;
+      entitlements?: { desktopAssetSync?: typeof syncEntitlements };
+      assetQuota?: typeof assetQuota;
+      folders?: DesktopAssetFolderSnapshot[];
+    };
   };
   stores = json.data?.stores ?? [];
   slots = json.data?.slots ?? [];
+  deviceStoreId = json.data?.deviceStoreId ?? null;
+  planCode = json.data?.planCode;
+  syncEntitlements = json.data?.entitlements?.desktopAssetSync;
+  assetQuota = json.data?.assetQuota;
+  folders = json.data?.folders ?? [];
+  refreshWatchers();
   if (connected && slots.length > 0) {
     wssClient?.sendSlotReport();
   }
@@ -74,11 +125,13 @@ async function fetchBootstrap(slotManager: ReturnType<typeof createDesktopSlotMa
 
 function createTrayWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 400,
-    height: 580,
-    resizable: false,
+    width: 780,
+    height: 560,
+    minWidth: 680,
+    minHeight: 500,
+    resizable: true,
     show: false,
-    title: '灵枢桌面执行端',
+    title: '灵枢桌面助手',
     webPreferences: {
       preload: path.join(currentDir, '../preload/index.cjs'),
       contextIsolation: true,
@@ -98,9 +151,13 @@ async function bootstrapElectronApp() {
   await cleanupDesktopTempDirsOnBoot(os.tmpdir(), userDataDir);
   const receiptQueue = new TerminalReceiptQueue(userDataDir);
   const credStore = createDeviceCredentialStore({ userDataDir, safeStorage });
+  const whitelistStore = new LocalFolderWhitelistStore(userDataDir);
+  await whitelistStore.load();
+  whitelistStoreRef = whitelistStore;
   const registry = createDefaultDriverRegistry();
   const compressScreenshot = createLadderScreenshotCompressor((buf) => nativeImage.createFromBuffer(buf));
 
+  let syncEngine: DesktopSyncEngine;
   const slotManager = createDesktopSlotManager({
     profilesRootDir: path.join(userDataDir, 'profiles'),
     apiBaseUrl: API_BASE_URL,
@@ -136,6 +193,48 @@ async function bootstrapElectronApp() {
     },
   });
 
+  syncEngine = new DesktopSyncEngine({
+    apiBaseUrl: API_BASE_URL,
+    getAuthHeader,
+    whitelistStore,
+    onQueueChanged: (snap) => {
+      syncQueue = snap;
+      broadcastState(slotManager);
+    },
+    onRemoteResult: (payload) => {
+      const executionId = String(payload['executionId'] ?? '');
+      const status = payload['status'] === 'COMPLETED' ? 'COMPLETED' : 'FAILED';
+      void receiptQueue
+        .enqueue({ executionId, status, payload, createdAtIso: new Date().toISOString() })
+        .finally(() => wssClient?.sendHandsResult(payload));
+    },
+    onSyncFinished: () => {
+      void fetchBootstrap(slotManager);
+    },
+  });
+
+  folderWatcher = new NativeFolderWatcherManager({
+    onDebounceTrigger: (folderId) => {
+      if (!paused && connected) {
+        void syncEngine.runFolderSync({
+          folderId,
+          triggerSource: 'AUTO_WATCH',
+          understandMode: 'LATEST_20',
+          onlyRecent30d: false,
+        });
+      }
+    },
+    onDirectoryMissing: (folderId) => {
+      const authHeader = getAuthHeader();
+      if (!authHeader) return;
+      void fetch(`${API_BASE_URL}/api/v1/public/desktop/asset-folders/${folderId}`, {
+        method: 'PATCH',
+        headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'DIRECTORY_MISSING' }),
+      }).then(() => fetchBootstrap(slotManager));
+    },
+  });
+
   wssClient = createDesktopWssClient({
     wssUrl: WSS_URL,
     appVersion: APP_VERSION,
@@ -147,6 +246,23 @@ async function bootstrapElectronApp() {
         return { accepted: false, errorCode: 'DESKTOP_PAUSED', errorMessage: '桌面端已暂停接单' };
       }
       const args = (payload['args'] as Record<string, unknown>) ?? {};
+      if (args['actionScope'] === 'DEVICE_LOCAL' && args['actionCode'] === 'folder.sync') {
+        const parsed = DesktopFolderSyncDispatchArgsSchema.safeParse({
+          actionScope: args['actionScope'],
+          actionCode: args['actionCode'],
+          batchId: args['batchId'],
+          folderId: args['folderId'] ?? null,
+          understandMode: args['understandMode'] ?? 'LATEST_20',
+          triggerSource: args['triggerSource'] ?? 'WEB_REMOTE',
+        });
+        if (!parsed.success) {
+          return { accepted: false, errorCode: 'INVALID_DEVICE_LOCAL_ARGS', errorMessage: '同步指令参数不合法' };
+        }
+        return syncEngine.acceptRemoteDispatch({
+          executionId: String(payload['executionId'] ?? ''),
+          ...parsed.data,
+        });
+      }
       return slotManager.acceptDispatch({
         executionId: String(payload['executionId'] ?? ''),
         idempotencyKey: String(payload['idempotencyKey'] ?? ''),
@@ -177,6 +293,10 @@ async function bootstrapElectronApp() {
       credentials = null;
       connected = false;
       slots = [];
+      folders = [];
+      folderWatcher?.closeAll();
+      syncEngine.cancelCurrent();
+      void whitelistStore.clearAll();
       void credStore.clear();
       broadcastState(slotManager);
     },
@@ -220,18 +340,16 @@ async function bootstrapElectronApp() {
     else mainWindow?.show();
   });
 
-  ipcMain.handle('desktop:get-state', () => ({
-    paired: Boolean(credentials),
-    defaultDeviceName: os.hostname(),
-    deviceId: credentials?.deviceId ?? null,
-    tenantName: credentials?.tenantName ?? null,
-    storeName: credentials?.storeName ?? null,
-    connected,
-    paused,
-    stores,
-    slots,
-    activeExecutions: slotManager.listActiveExecutions(),
-  }));
+  ipcMain.handle('desktop:get-state', () => buildStatePayload(slotManager));
+
+  registerAssetSyncIpcHandlers({
+    apiBaseUrl: API_BASE_URL,
+    getAuthHeader,
+    getDeviceStoreId: () => deviceStoreId ?? (stores.length === 1 ? stores[0]!.id : null),
+    whitelistStore,
+    syncEngine,
+    refreshBootstrap: () => fetchBootstrap(slotManager),
+  });
 
   ipcMain.handle('desktop:pair-claim', async (_ev, input: { code: string; deviceName?: string }) => {
     const platform = process.platform === 'darwin' ? 'macos' : 'windows';
@@ -277,6 +395,7 @@ async function bootstrapElectronApp() {
 
   ipcMain.handle('desktop:set-paused', (_ev, nextPaused: boolean) => {
     paused = Boolean(nextPaused);
+    refreshWatchers();
     wssClient?.sendPauseChanged(paused);
     broadcastState(slotManager);
     return { paused };

@@ -37,6 +37,7 @@ describe('a2ui-actions & agent-labels', () => {
       'lead.retry_handoff',
       'desktop.cancel_execution',
       'desktop.refresh_verify_media',
+      'desktop.trigger_folder_sync',
       'geo.submit_backlink',
       'geo.save_variant_edit',
       'geo.regenerate_infocards',

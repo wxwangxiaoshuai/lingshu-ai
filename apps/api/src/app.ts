@@ -1,5 +1,5 @@
 import {createAssetModelBounds,createAssetEncoder} from '@lingshu/model-runtime';
-import { AppError as GeoRequestError, BUILTIN_CHAT_PROFILE_KEYS } from '@lingshu/shared';
+import { AppError as GeoRequestError, BUILTIN_CHAT_PROFILE_KEYS, IdFactory } from '@lingshu/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -268,6 +268,7 @@ import { registerAdminMembersRoutes } from './modules/auth/admin-members.routes.
 import { registerDesktopWssGateway } from './modules/desktop/desktop-wss.gateway.js';
 import { registerMerchantDesktopRoutes } from './modules/desktop/merchant-desktop.routes.js';
 import { registerPublicDesktopRoutes } from './modules/desktop/public-desktop.routes.js';
+import { createDesktopAssetSyncService, type DesktopAssetSyncService } from './modules/desktop/desktop-asset-sync.service.js';
 import type { ProactiveRoutineRevocationPort } from '@lingshu/core-domains/org';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutineRoutes } from './modules/agent/merchant-agent-routine.routes.js';
@@ -1232,6 +1233,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // Feature 935：初始化桌面端服务、跨实例 RPC 网关与 WSS 网关（挂载在根 app 避免 /api/v1/merchant 前缀污染）
   const desktopInstanceId = process.env.HOSTNAME ?? `api-${process.pid}`;
   let desktopService: ReturnType<typeof createDesktopService> | undefined;
+  let desktopAssetSyncServiceRef: DesktopAssetSyncService | undefined;
   let adminDesktopService: ReturnType<typeof createAdminDesktopService> | undefined;
   let geoModule: GeoModule | undefined;
   let sharedViralModule: ViralModule | undefined;
@@ -1443,9 +1445,54 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         viral: sharedViralModule,
       });
     }
+    let desktopAssetSyncService: DesktopAssetSyncService | undefined;
+    if (dbHandle && redisHandle) {
+      const assetQuoteDeps = {
+        db: dbHandle.db,
+        credit: creditQueryPort,
+        pricing: catalogPricingCenter?.pricingService,
+        models: modelRuntimeCenter ? createAssetModelBounds(modelRuntimeCenter.runtime) : undefined,
+      };
+      const assetIngestForDesktop = createAssetIngest(dbHandle.db, storageRegistry);
+      const assetSubmitForDesktop = createAssetSubmission({
+        ...assetQuoteDeps,
+        logger,
+        queue: ownedQueueRegistry,
+      });
+      desktopAssetSyncService = createDesktopAssetSyncService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        logger,
+        assetIngest: assetIngestForDesktop,
+        assetQuoteDeps,
+        assetSubmitUnderstand: assetSubmitForDesktop,
+        handsGateway: desktopHandsGateway,
+        enqueueOpportunityAgg: ownedQueueRegistry
+          ? async (payload) => {
+              await ownedQueueRegistry.enqueue(
+                JOB_QUEUES.ASYNC_WORKLOAD,
+                ASYNC_WORKLOAD_JOB_NAMES.DESKTOP_ASSET_SYNC_OPPORTUNITY,
+                {
+                  traceId: IdFactory.trace(),
+                  tenantId: payload.tenantId,
+                  idempotencyKey: `desktop_sync_agg:${payload.tenantId}:${payload.storeKey}:${payload.generation}`,
+                  deliveryId: `desktop_sync_agg:${payload.tenantId}:${payload.storeKey}:${payload.generation}`,
+                  triggerSource: 'event',
+                  payload,
+                },
+                {
+                  delayMs: payload.delayMs,
+                },
+              );
+            }
+          : undefined,
+      });
+    }
+    desktopAssetSyncServiceRef = desktopAssetSyncService;
     await registerPublicDesktopRoutes(app, {
       signCode:(objectKey,contentLength)=>storageRegistry.getDefault().presignUpload({objectKey,contentLength,contentType:'image/png',expiresInSeconds:120}),
       desktopService,
+      desktopAssetSyncService,
       fileService: fileCenter?.fileService,
       fileQueryPort: fileCenter?.fileQueryPort,
     });
@@ -2104,6 +2151,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           await registerMerchantDesktopRoutes(merchantApp, {
             guards,
             desktopService,
+            desktopAssetSyncService: desktopAssetSyncServiceRef,
             cancelExecution: (ctx, executionId, reason) =>
               gw.sendCancel(ctx, { executionId: executionId as never, reason }),
           });

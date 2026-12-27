@@ -40,6 +40,8 @@ export function ProactiveBriefCard({
   primaryNavPath,
   primaryNavLabel,
   allowDraftChat,
+  draftChatLabel,
+  draftPrompt,
   allowPauseRoutine,
   allowResumeRoutine,
   readonlyMode = false,
@@ -120,7 +122,7 @@ export function ProactiveBriefCard({
 
             {allowDraftChat && broadcastId ? (
               <LiquidActionButton
-                label="围绕简报深聊"
+                label={draftChatLabel ?? '围绕简报深聊'}
                 variant="primary"
                 action={{
                   kind: 'LOCAL_UI',
@@ -130,6 +132,7 @@ export function ProactiveBriefCard({
                     briefTitle: title,
                     briefSummary: briefSummaryForChat.slice(0, 900),
                     ...(routineId ? { routineId } : {}),
+                    ...(draftPrompt ? { draftPrompt } : {}),
                   },
                 }}
               />
