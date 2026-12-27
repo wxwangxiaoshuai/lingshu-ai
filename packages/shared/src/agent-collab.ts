@@ -112,6 +112,7 @@ export interface AdminTaskGraphStepDto {
   readonly stepSeq: number;
   readonly entryKind: AgentLedgerEntryKind;
   readonly toolName: string | null;
+  readonly toolCallId?: string | null;
   readonly status: AgentLedgerEntryStatus;
   readonly errorCode: string | null;
   readonly evidenceCount: number;

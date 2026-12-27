@@ -185,6 +185,7 @@ const AdminSessionsQuerySchema = z.object({
   tenantId: TenantIdSchema.optional(),
   storeId: StoreIdSchema.optional(),
   agentCode: z.string().trim().min(1).max(64).optional(),
+  toolName: z.string().trim().min(1).max(128).optional(),
   status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
   hasDelegation: z
     .enum(['true', 'false'])
@@ -195,6 +196,10 @@ const AdminSessionsQuerySchema = z.object({
     .transform((v) => v === 'true')
     .optional(),
   hasError: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  hasActiveRun: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
@@ -417,10 +422,12 @@ export function registerAdminAgentRoutes(
       tenantId: q.tenantId,
       storeId: q.storeId,
       agentCode: q.agentCode,
+      toolName: q.toolName,
       status: q.status,
       hasDelegation: q.hasDelegation,
       hasHandoff: q.hasHandoff,
       hasError: q.hasError,
+      hasActiveRun: q.hasActiveRun,
       traceId: q.traceId,
       sessionId: q.sessionId,
       from: new Date(q.from),

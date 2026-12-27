@@ -18,10 +18,12 @@ export interface AdminAgentSessionListFilter {
   readonly tenantId?: TenantId;
   readonly storeId?: StoreId;
   readonly agentCode?: string;
+  readonly toolName?: string;
   readonly status?: string;
   readonly hasDelegation?: boolean;
   readonly hasHandoff?: boolean;
   readonly hasError?: boolean;
+  readonly hasActiveRun?: boolean;
   readonly traceId?: string;
   readonly sessionId?: SessionId;
   readonly from: Date;
@@ -84,9 +86,23 @@ export const agentSessionAdminRepository = {
         sql`EXISTS (SELECT 1 FROM agent_handoffs h WHERE h.tenant_id = ${agentSessions.tenantId} AND (h.source_session_id = ${agentSessions.id} OR h.target_session_id = ${agentSessions.id}))`,
       );
     }
-    if (filter.hasError) {
+    const tool = filter.toolName?.trim();
+    if (tool) {
+      // 按工具名筛选（与异常工具榜口径对齐：限定 TOOL_CALL，叠加 hasError 时精准匹配 FAILED/NEEDS_RECONCILE）
       conds.push(
-        sql`EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id = ${agentSessions.tenantId} AND r.session_id = ${agentSessions.id} AND r.status = 'FAILED')`,
+        filter.hasError
+          ? sql`EXISTS (SELECT 1 FROM agent_ledger_entries l WHERE l.tenant_id = ${agentSessions.tenantId} AND l.session_id = ${agentSessions.id} AND l.entry_kind = 'TOOL_CALL' AND l.tool_name = ${tool} AND l.status IN ('FAILED', 'NEEDS_RECONCILE'))`
+          : sql`EXISTS (SELECT 1 FROM agent_ledger_entries l WHERE l.tenant_id = ${agentSessions.tenantId} AND l.session_id = ${agentSessions.id} AND l.entry_kind = 'TOOL_CALL' AND l.tool_name = ${tool})`,
+      );
+    } else if (filter.hasError) {
+      // 与大盘异常统计口径对齐：含 FAILED / ABORTED / 非正常结束 / 工具调用报错
+      conds.push(
+        sql`EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id = ${agentSessions.tenantId} AND r.session_id = ${agentSessions.id} AND (r.status IN ('FAILED', 'ABORTED') OR (r.turn_end_reason IS NOT NULL AND r.turn_end_reason <> 'COMPLETED') OR r.tool_error_count > 0))`,
+      );
+    }
+    if (filter.hasActiveRun) {
+      conds.push(
+        sql`EXISTS (SELECT 1 FROM agent_turns t WHERE t.tenant_id = ${agentSessions.tenantId} AND t.session_id = ${agentSessions.id} AND t.status IN ('QUEUED', 'RUNNING', 'WAITING', 'PAUSED', 'CANCELLING'))`,
       );
     }
 
@@ -140,7 +156,7 @@ export const agentSessionAdminRepository = {
         tx
           .select({
             sessionId: agentRuns.sessionId,
-            hasError: sql<boolean>`BOOL_OR(${agentRuns.status} = 'FAILED')`,
+            hasError: sql<boolean>`BOOL_OR(${agentRuns.status} IN ('FAILED', 'ABORTED') OR (${agentRuns.turnEndReason} IS NOT NULL AND ${agentRuns.turnEndReason} <> 'COMPLETED') OR ${agentRuns.toolErrorCount} > 0)`,
             lastTraceId: sql<string | null>`(ARRAY_AGG(${agentRuns.traceId} ORDER BY ${agentRuns.createdAt} DESC))[1]`,
           })
           .from(agentRuns)

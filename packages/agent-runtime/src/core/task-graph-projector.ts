@@ -226,6 +226,7 @@ export function projectAdminTaskGraph(
         stepSeq: e.stepSeq,
         entryKind: e.entryKind,
         toolName: e.toolName,
+        toolCallId: e.toolCallId ?? null,
         status: e.status,
         errorCode: typeof resObj.errorCode === 'string' ? resObj.errorCode : null,
         evidenceCount: pinned.length,
