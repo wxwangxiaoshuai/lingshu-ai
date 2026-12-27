@@ -794,6 +794,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           targetType: 'subscription',
           targetId: updated.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           beforeSnapshot: { status: sub.status, planCode: sub.planCode, pendingPlanCode: sub.pendingPlanCode },
           afterSnapshot: { status: updated.status, pendingPlanCode: updated.pendingPlanCode },
         });
@@ -843,6 +844,7 @@ export function createSubscriptionOrderService(deps: SubscriptionOrderServiceDep
           targetType: 'subscription',
           targetId: updated.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           beforeSnapshot: { status: sub.status, pendingPlanCode: sub.pendingPlanCode },
           afterSnapshot: { status: updated.status, pendingPlanCode: null },
         });

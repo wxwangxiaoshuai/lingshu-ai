@@ -46,7 +46,7 @@ export function registerAdminPricingRoutes(
   app.post('/pricing/meters', { preHandler: guard }, async (req) => {
     const body = CreatePricingMeterInputSchema.parse(req.body);
     const created = await deps.pricingService.createMeterAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       body,
     );
     return ApiResult.ok(created, req.traceId);
@@ -61,7 +61,7 @@ export function registerAdminPricingRoutes(
     const { meterKey } = MeterKeyParamSchema.parse(req.params);
     const body = UpdatePricingMeterInputSchema.parse(req.body);
     const updated = await deps.pricingService.updateMeterAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       meterKey,
       body,
     );
@@ -72,7 +72,7 @@ export function registerAdminPricingRoutes(
     const { meterKey } = MeterKeyParamSchema.parse(req.params);
     const body = UpdatePricingMeterStatusInputSchema.parse(req.body);
     const updated = await deps.pricingService.updateMeterStatusAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       meterKey,
       body,
     );

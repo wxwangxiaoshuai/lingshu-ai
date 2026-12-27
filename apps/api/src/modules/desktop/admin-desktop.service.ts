@@ -190,6 +190,7 @@ export function createAdminDesktopService(deps: AdminDesktopServiceDeps) {
       readonly reason: string;
       readonly actorUserId: UserId;
       readonly traceId: TraceId;
+      readonly clientIp?: string | null;
     }): Promise<AdminDesktopForceUnbindResultDto> {
       const device = await withPlatformAdminTransaction(deps.db, (tx) =>
         desktopAdminRepository.findDeviceByIdPlatform(tx, input.deviceId),
@@ -227,6 +228,7 @@ export function createAdminDesktopService(deps: AdminDesktopServiceDeps) {
           targetType: 'desktop_device',
           targetId: input.deviceId,
           traceId: input.traceId,
+          clientIp: input.clientIp ?? null,
           afterSnapshot: {
             tenantName,
             deviceName: current.deviceName,

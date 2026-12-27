@@ -84,6 +84,7 @@ export function createKybAdminService(deps: {
             fileId: verification.licenseFileId as FileId,
             actorUserId: ctx.userId,
             traceId: ctx.traceId,
+            clientIp: ctx.clientIp ?? null,
             ttlSeconds: 300,
           });
           licensePreviewUrl = signed.url;
@@ -99,6 +100,7 @@ export function createKybAdminService(deps: {
             fileId: fileId as FileId,
             actorUserId: ctx.userId,
             traceId: ctx.traceId,
+            clientIp: ctx.clientIp ?? null,
             ttlSeconds: 300,
           });
           supplementPreviewUrls.push(signed.url);
@@ -176,6 +178,7 @@ export function createKybAdminService(deps: {
                 action: approved ? 'kyb.admin_approve' : 'kyb.admin_reject',
                 targetId: row.id as KybId,
                 traceId: ctx.traceId,
+                clientIp: ctx.clientIp ?? null,
                 beforeSnapshot: { status: current.status },
                 afterSnapshot: { status: row.status, reviewNote: input.reviewNote?.trim() ?? null },
               });
@@ -252,6 +255,7 @@ export function createKybAdminService(deps: {
               action: 'kyb.admin_revoke',
               targetId: row.id as KybId,
               traceId: ctx.traceId,
+              clientIp: ctx.clientIp ?? null,
               beforeSnapshot: { status: current.status, remainingFreeAttempts: current.remainingFreeAttempts },
               afterSnapshot: {
                 status: 'REVOKED',

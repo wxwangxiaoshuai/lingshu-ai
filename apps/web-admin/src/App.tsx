@@ -13,6 +13,7 @@ import { LlmGatewayPage } from './pages/llm-gateway/LlmGatewayPage';
 import { AdminKbPage } from './pages/kb/AdminKbPage';
 import { AdminJobsPage } from './pages/jobs/AdminJobsPage';
 import { DesktopNodesPage } from './pages/desktop-nodes/DesktopNodesPage';
+import { AuditLogsPage } from './pages/audit/AuditLogsPage';
 import { AdminCompliancePage } from './pages/compliance/AdminCompliancePage';
 import { AdminGeoGovernancePage } from './pages/geo/AdminGeoGovernancePage';
 import { AdminAgentObservabilityPage } from './pages/agent-observability/AdminAgentObservabilityPage';
@@ -197,6 +198,15 @@ export function App() {
               </AdminRouteGuard>
             }
           />
+          <Route
+            path="/audit-logs"
+            element={
+              <AdminRouteGuard requiredPermissions={['admin.audit.read']}>
+                <AuditLogsPage />
+              </AdminRouteGuard>
+            }
+          />
+
           <Route
             path="/geo-governance"
             element={

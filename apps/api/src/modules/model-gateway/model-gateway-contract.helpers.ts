@@ -275,6 +275,7 @@ export async function executeModelRemovalInTx(
         targetType: 'model_routing_profile',
         targetId: profileRow.id,
         traceId: ctx.traceId,
+        clientIp: ctx.clientIp ?? null,
         afterSnapshot: {
           profileKey: profileRow.profileKey,
           removedModelKeys: input.removedModelKeys,
@@ -305,6 +306,7 @@ export async function executeModelRemovalInTx(
     targetType: input.targetAudit.targetType,
     targetId: input.targetAudit.targetId,
     traceId: ctx.traceId,
+    clientIp: ctx.clientIp ?? null,
     afterSnapshot: {
       removedModelKeys: input.removedModelKeys,
       removedFromProfileKeys,

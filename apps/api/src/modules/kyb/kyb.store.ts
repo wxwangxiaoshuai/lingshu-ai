@@ -56,6 +56,7 @@ export interface KybAuditInput {
   readonly action: string;
   readonly targetId: KybId;
   readonly traceId: TraceId;
+  readonly clientIp?: string | null;
   readonly beforeSnapshot?: Record<string, unknown>;
   readonly afterSnapshot?: Record<string, unknown>;
 }
@@ -108,6 +109,7 @@ export function createPgKybStore(db: LingShuDb): KybStore {
         targetType: 'kyb',
         targetId: input.targetId,
         traceId: input.traceId,
+        clientIp: input.clientIp ?? null,
         beforeSnapshot: input.beforeSnapshot,
         afterSnapshot: input.afterSnapshot,
       });

@@ -74,6 +74,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
             targetType: 'compliance_dictionary',
             targetId: row.id,
             traceId: ctx.traceId,
+            clientIp: ctx.clientIp ?? null,
             afterSnapshot: { code: row.code, layer: row.layer, name: row.name },
           });
           return row;
@@ -115,6 +116,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           targetType: 'compliance_dictionary',
           targetId: row.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: patch,
         });
         return row;
@@ -189,6 +191,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           targetType: 'compliance_word_entry',
           targetId: out.row.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: { normalizedWord, severity: input.severity, action: out.action },
         });
         return out.row;
@@ -256,6 +259,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           targetType: 'compliance_dictionary',
           targetId: dictId,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: { created, updated, skipped },
         });
         return { created, updated, skipped };
@@ -299,6 +303,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           targetType: 'compliance_word_entry',
           targetId: row.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: patch,
         });
         return row;
@@ -324,6 +329,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           targetType: 'compliance_word_entry',
           targetId: entryId,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
         });
       });
       await deps.snapshotCache.bumpPlatformVersion();
@@ -367,6 +373,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
         fileId: entry.qualificationFileId as FileId,
         actorUserId: ctx.userId,
         traceId: ctx.traceId,
+        clientIp: ctx.clientIp ?? null,
         ttlSeconds: 300,
       });
       return {
@@ -396,6 +403,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           targetType: 'compliance_word_entry',
           targetId: revoked.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: { reason, normalizedWord: revoked.normalizedWord },
         });
         return revoked;
@@ -437,6 +445,7 @@ export function createComplianceAdminService(deps: ComplianceAdminServiceDeps) {
           targetType: 'compliance_rewrite_candidate',
           targetId: row.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: {
             normalizedWord: row.normalizedWord,
             candidateReplacement: row.candidateReplacement,

@@ -22,6 +22,7 @@ import type { ListCatalogSkusFilter, ListPricingMetersFilter } from '@lingshu/db
 export interface CatalogAdminContext {
   readonly traceId: TraceId;
   readonly actorId: UserId;
+  readonly clientIp?: string;
 }
 
 /** CHG-04：算力消耗前实时核验租户冻结与订阅激活状态的只读端口（守住域边界，禁止直查 tenants 表） */

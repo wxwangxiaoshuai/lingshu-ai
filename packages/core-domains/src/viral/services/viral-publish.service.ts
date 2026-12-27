@@ -16,7 +16,7 @@ import {
   type ViralPublishItemId,
   type ViralTaskId,
 } from '@lingshu/shared';
-import { viralRepository, wecomChannelEntryRepository, withTenantTransaction, type TenantTx } from '@lingshu/db';
+import { appendAuditFromContext, viralRepository, wecomChannelEntryRepository, withTenantTransaction, type TenantTx } from '@lingshu/db';
 import { canTransitionPublishItem, deriveParentTaskStatus } from '../domain/publish-state-machine.js';
 import { computeTargetSnapshotHash } from '../domain/snapshot-hash.js';
 import type { ViralCoreDeps } from '../ports.js';
@@ -492,6 +492,13 @@ export function createViralPublishService(deps: ViralCoreDeps) {
         if (!transitioned) {
           throw AppError.conflict('审批单已被处理或已失效，请刷新查看', 'VIRAL_APPROVAL_SUPERSEDED');
         }
+        await appendAuditFromContext(tx, ctx, {
+          tenantId: ctx.tenantId,
+          action: 'viral.publish.decided',
+          targetType: 'viral_approval',
+          targetId: approval.id,
+          afterSnapshot: { decision: input.decision, reason: input.note ?? null },
+        });
         if (input.decision === 'REJECTED') {
           await viralRepository.updateTask(tx, ctx.tenantId, approval.taskId as ViralTaskId, { status: 'READY' });
           return { status: 'REJECTED' as const, dispatchItem: null };

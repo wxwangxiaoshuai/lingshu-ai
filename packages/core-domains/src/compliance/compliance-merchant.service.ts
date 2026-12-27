@@ -198,6 +198,7 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
             targetType: 'compliance_word_entry',
             targetId: row.id,
             traceId: ctx.traceId,
+            clientIp: ctx.clientIp ?? null,
             afterSnapshot: { layer: input.layer, normalizedWord, hasFile: Boolean(input.qualificationFileId) },
           });
           return row;
@@ -344,6 +345,7 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
             targetType: 'compliance_word_entry',
             targetId: dict.id,
             traceId: ctx.traceId,
+            clientIp: ctx.clientIp ?? null,
             afterSnapshot: {
               layer: 'TENANT_BLACKLIST',
               createdCount: createdWords.length,
@@ -462,6 +464,7 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
           targetType: 'compliance_word_entry',
           targetId: row.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: { isActive: row.isActive, expiresAt: row.expiresAt?.toISOString() ?? null },
         });
         return row;
@@ -488,6 +491,7 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
           targetType: 'compliance_word_entry',
           targetId: entryId,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
         });
       });
       await deps.snapshotCache.bumpTenantVersion(ctx.tenantId);
@@ -527,6 +531,7 @@ export function createComplianceMerchantService(deps: ComplianceMerchantServiceD
           targetType: 'compliance_tenant_policy',
           targetId: row.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: input,
         });
         return row;

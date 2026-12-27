@@ -17,6 +17,8 @@ import {
   type JobQueueName,
   type MaintenanceJobName,
 } from '@lingshu/shared';
+import { auditRepository, withPlatformAdminTransaction, type LingShuDb } from '@lingshu/db';
+import { PLATFORM_TENANT_ID, type Logger, type TraceId, type UserId } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 
 function parseQueueNameOr404(raw: unknown): JobQueueName {
@@ -69,6 +71,8 @@ export function registerAdminJobRoutes(
   deps: {
     readonly jobControl: JobControlPort;
     readonly guards: AuthGuards;
+    readonly db?: LingShuDb;
+    readonly logger?: Logger;
   },
 ): void {
   const readGuard = [deps.guards.requireAdminAuth({ permission: 'admin.jobs.read' })];
@@ -82,12 +86,14 @@ export function registerAdminJobRoutes(
   app.post('/jobs/queues/:queueName/pause', { preHandler: manageGuard }, async (req) => {
     const queueName = parseQueueNameOr404((req.params as { queueName?: string }).queueName);
     await deps.jobControl.pauseQueue(queueName);
+    await appendJobAudit(deps, req, 'admin.jobs.queue.paused', queueName, { queueName });
     return ApiResult.ok({ queueName, paused: true }, req.traceId);
   });
 
   app.post('/jobs/queues/:queueName/resume', { preHandler: manageGuard }, async (req) => {
     const queueName = parseQueueNameOr404((req.params as { queueName?: string }).queueName);
     await deps.jobControl.resumeQueue(queueName);
+    await appendJobAudit(deps, req, 'admin.jobs.queue.resumed', queueName, { queueName });
     return ApiResult.ok({ queueName, paused: false }, req.traceId);
   });
 
@@ -165,6 +171,7 @@ export function registerAdminJobRoutes(
       traceId: req.traceId,
       triggeredBy: req.tenantContext!.userId,
     });
+    await appendJobAudit(deps, req, 'admin.jobs.dlq.replayed', jobId, { queueName: dlqQueueName, succeeded: 1, failed: 0 });
     return ApiResult.ok(
       {
         dlqJobId: jobId,
@@ -208,6 +215,11 @@ export function registerAdminJobRoutes(
       }
     }
 
+    await appendJobAudit(deps, req, 'admin.jobs.dlq.replayed', dlqQueueName, {
+      queueName: dlqQueueName,
+      succeeded,
+      failed,
+    });
     return ApiResult.ok(
       {
         total: body.jobIds.length,
@@ -226,4 +238,32 @@ export function registerAdminJobRoutes(
     await deps.jobControl.deleteDlqJob(dlqQueueName, jobId);
     return ApiResult.ok({ dlqQueueName, jobId, deleted: true }, req.traceId);
   });
+}
+
+async function appendJobAudit(
+  deps: { readonly db?: LingShuDb; readonly logger?: Logger },
+  req: { readonly traceId: string; readonly ip: string; readonly tenantContext?: { readonly userId: string } },
+  action: string,
+  targetId: string,
+  afterSnapshot: Record<string, unknown>,
+): Promise<void> {
+  const actorUserId = req.tenantContext?.userId;
+  if (!deps.db || !actorUserId) return;
+  try {
+    await withPlatformAdminTransaction(deps.db, (tx) =>
+      auditRepository.append(tx, {
+        tenantId: PLATFORM_TENANT_ID,
+        actorUserId: actorUserId as UserId,
+        action,
+        targetType: 'queue',
+        targetId,
+        traceId: req.traceId as TraceId,
+        clientIp: req.ip,
+        afterSnapshot,
+      }),
+    );
+  } catch (err) {
+    deps.logger?.error({ err, traceId: req.traceId, action, targetId }, '队列操作已生效，但审计写入失败');
+    throw err;
+  }
 }

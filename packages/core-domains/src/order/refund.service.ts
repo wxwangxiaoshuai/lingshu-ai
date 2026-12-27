@@ -433,6 +433,7 @@ export function createRefundService(deps: RefundServiceDeps) {
             targetType: 'refund_order',
             targetId: created.id,
             traceId: adminCtx.traceId,
+            clientIp: adminCtx.clientIp ?? null,
             afterSnapshot: {
               orderId: order.id,
               paymentTransactionId: targetTx.id,

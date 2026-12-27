@@ -96,6 +96,7 @@ export function registerMerchantAuthRoutes(
       mobile: body.mobile,
       password: body.password,
       traceId: req.traceId,
+      clientIp: req.ip,
     });
     reply.header(MERCHANT_CONTEXT_HEADER, merchantContext(session.sid));
     setSessionCookie(reply, session.sid, 'merchant', cookieSecure);
@@ -108,6 +109,7 @@ export function registerMerchantAuthRoutes(
       mobile: body.mobile,
       code: body.code,
       traceId: req.traceId,
+      clientIp: req.ip,
     });
     reply.header(MERCHANT_CONTEXT_HEADER, merchantContext(session.sid));
     setSessionCookie(reply, session.sid, 'merchant', cookieSecure);

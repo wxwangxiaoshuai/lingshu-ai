@@ -18,6 +18,8 @@ import {
   type SmsProviderPort,
   type SmsVerificationServicePort,
 } from '../infra/sms/sms.port.js';
+import type { LingShuDb } from '@lingshu/db';
+import { recordOrgAudit, type OrgAuditOptions } from './org-audit.js';
 import { isPgUniqueViolation, toMaskedMemberDto } from './domain/team.rules.js';
 import type {
   TeamDataStorePort,
@@ -107,6 +109,7 @@ export function createInviteService(deps: {
   smsService?: SmsVerificationServicePort;
   smsProvider: SmsProviderPort;
   logger: Logger;
+  db?: LingShuDb;
 }) {
   return {
     async listInvites(ctx: TenantContext): Promise<{ items: TeamInviteDto[] }> {
@@ -117,6 +120,7 @@ export function createInviteService(deps: {
     async createInvite(
       ctx: TenantContext,
       input: { role: MerchantSubRole; storeId: StoreId; expiresInHours?: number; idempotencyKey?: string },
+      opts?: OrgAuditOptions,
     ): Promise<{ invite: TeamInviteDto; invitePath: string }> {
       const readByKey = async (key: string) => {
         if (!deps.teamStore.findInviteByIdempotencyKey) return null;
@@ -130,6 +134,7 @@ export function createInviteService(deps: {
         const replay = await readByKey(input.idempotencyKey);
         if (replay) return replay;
       }
+      // 幂等重放已在上方返回，下面只在首次创建成功后记审计。
 
       const hours = input.expiresInHours ?? 168;
       const token = randomBytes(32).toString('base64url');
@@ -155,6 +160,12 @@ export function createInviteService(deps: {
       }
 
       const dto = toInviteDto(created);
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'team.invite.created',
+        targetType: 'team_invite',
+        targetId: dto.id,
+        afterSnapshot: { role: input.role, storeId: input.storeId },
+      });
       deps.logger.info(
         { traceId: ctx.traceId, tenantId: ctx.tenantId, inviteId: dto.id, role: input.role },
         '主理人生成团队邀请链接成功',
@@ -162,8 +173,13 @@ export function createInviteService(deps: {
       return { invite: dto, invitePath: dto.invitePath };
     },
 
-    async revokeInvite(ctx: TenantContext, inviteId: TeamInviteId): Promise<{ invite: TeamInviteDto }> {
+    async revokeInvite(ctx: TenantContext, inviteId: TeamInviteId, opts?: OrgAuditOptions): Promise<{ invite: TeamInviteDto }> {
       const revoked = await deps.teamStore.revokeInvite(ctx.tenantId, inviteId);
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'team.invite.revoked',
+        targetType: 'team_invite',
+        targetId: inviteId,
+      });
       return { invite: toInviteDto(revoked) };
     },
 
@@ -182,6 +198,7 @@ export function createInviteService(deps: {
       ctx: TenantContext,
       requestId: TeamJoinRequestId,
       override?: { role?: MerchantSubRole; storeId?: StoreId },
+      opts?: OrgAuditOptions,
     ): Promise<{ member: TeamMemberDto; smsSent: boolean }> {
       const approved = await deps.teamStore.approveJoinRequestAtomic(ctx.tenantId, {
         requestId,
@@ -213,6 +230,12 @@ export function createInviteService(deps: {
         { traceId: ctx.traceId, tenantId: ctx.tenantId, requestId, userId: approved.member.id, smsSent },
         '主理人审批通过入职申请',
       );
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'team.join.approved',
+        targetType: 'team_join_request',
+        targetId: requestId,
+        afterSnapshot: { userId: approved.member.id },
+      });
       return { member: toMaskedMemberDto(approved.member), smsSent };
     },
 
@@ -220,11 +243,18 @@ export function createInviteService(deps: {
       ctx: TenantContext,
       requestId: TeamJoinRequestId,
       rejectReason?: string,
+      opts?: OrgAuditOptions,
     ): Promise<{ request: TeamJoinRequestDto }> {
       const rejected = await deps.teamStore.rejectJoinRequest(ctx.tenantId, {
         requestId,
         reviewerUserId: ctx.userId,
         rejectReason,
+      });
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'team.join.rejected',
+        targetType: 'team_join_request',
+        targetId: requestId,
+        afterSnapshot: rejectReason ? { reason: rejectReason } : undefined,
       });
       return { request: toJoinRequestDto(rejected) };
     },

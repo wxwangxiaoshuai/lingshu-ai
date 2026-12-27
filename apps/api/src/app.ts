@@ -261,6 +261,8 @@ import {
 import { createDesktopService } from './modules/desktop/desktop.service.js';
 import { createAdminDesktopService } from './modules/desktop/admin-desktop.service.js';
 import { registerAdminDesktopRoutes } from './modules/desktop/admin-desktop.routes.js';
+import { createAdminAuditService } from './modules/audit/admin-audit.service.js';
+import { registerAdminAuditRoutes } from './modules/audit/admin-audit.routes.js';
 import { registerDesktopWssGateway } from './modules/desktop/desktop-wss.gateway.js';
 import { registerMerchantDesktopRoutes } from './modules/desktop/merchant-desktop.routes.js';
 import { registerPublicDesktopRoutes } from './modules/desktop/public-desktop.routes.js';
@@ -664,6 +666,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     storeStore: storeDataStore,
     sessionStore,
     logger,
+    db: dbHandle?.db,
     onStoreUpdated: async (tenantId, storeId, changedFields) => {
       if (!ownedQueueRegistry) return;
       const idempotencyKey = `geo_freshness_store_${tenantId}_${storeId}_${Math.floor(Date.now() / 10_000)}`;
@@ -681,8 +684,8 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       );
     },
   });
-  const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, logger });
-  const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, logger });
+  const teamService = createTeamService({ teamStore: teamDataStore, sessionStore, smsProvider, logger, db: dbHandle?.db });
+  const inviteService = createInviteService({ teamStore: teamDataStore, smsService, smsProvider, logger, db: dbHandle?.db });
   const orderService = createOrderService({
     orderStore,
     channelRegistry,
@@ -766,11 +769,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       store: opts.catalogPricingStore,
       cache: opts.catalogPricingCache,
       logger,
+      db: dbHandle?.db,
     });
     const pricingService = createPricingService({
       store: opts.catalogPricingStore,
       cache: opts.catalogPricingCache,
       logger,
+      db: dbHandle?.db,
     });
     const tenantAccessGuard: TenantAccessGuardPort = dbHandle
       ? createPgTenantAccessGuard(dbHandle.db)
@@ -795,11 +800,13 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       store: catalogPricingStore,
       cache: catalogPricingCache,
       logger,
+      db: dbHandle.db,
     });
     const pricingService = createPricingService({
       store: catalogPricingStore,
       cache: catalogPricingCache,
       logger,
+      db: dbHandle.db,
     });
     const meteringService = createMeteringService({
       pricingService,
@@ -2450,6 +2457,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       if (adminDesktopService) {
         registerAdminDesktopRoutes(adminApp, { service: adminDesktopService, guards });
       }
+      if (dbHandle) {
+        registerAdminAuditRoutes(adminApp, {
+          service: createAdminAuditService({ db: dbHandle.db, logger }),
+          guards,
+        });
+      }
       registerAdminOrderRoutes(adminApp, { orderService, refundService, guards });
       registerAdminCreditRoutes(adminApp, { creditService, creditQueryPort, guards });
       if (dbHandle) registerRecoveryRoutes(adminApp, dbHandle.db, guards);
@@ -2468,7 +2481,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         });
       }
       if (jobControl) {
-        registerAdminJobRoutes(adminApp, { jobControl, guards });
+        registerAdminJobRoutes(adminApp, { jobControl, guards, db: dbHandle?.db, logger });
       }
       if (catalogPricingCenter) {
         registerAdminCatalogRoutes(adminApp, {

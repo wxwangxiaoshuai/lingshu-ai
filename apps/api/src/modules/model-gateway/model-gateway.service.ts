@@ -278,6 +278,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
         targetType,
         targetId,
         traceId: ctx.traceId,
+        clientIp: ctx.clientIp ?? null,
         afterSnapshot: metadata,
       });
     });
@@ -588,6 +589,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           targetType: 'model_provider',
           targetId: id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: { status: updatedRow.status },
         });
         return { updated: updatedRow, removedFromProfileKeys: [] as string[] };
@@ -1344,6 +1346,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           targetType: 'model_asset',
           targetId: id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: {
             status: updatedRow?.status,
             thinkingMode: updatedRow?.thinkingMode,
@@ -1724,6 +1727,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           targetType: 'model_routing_profile',
           targetId: saved.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: {
             profileKey: saved.profileKey,
             routingMode: saved.routingMode,
@@ -1835,6 +1839,7 @@ export function createModelGatewayService(deps: ModelGatewayServiceDeps) {
           targetType: 'model_asset',
           targetId: id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: {
             modelKey: existing.modelKey,
             driftStatus: existing.driftStatus,

@@ -75,6 +75,7 @@ export function registerAdminGeoRoutes(app: FastifyInstance, deps: AdminGeoRoute
           targetType: 'geo_anchor_page',
           targetId: row.id,
           traceId: req.traceId ?? IdFactory.trace(),
+          clientIp: req.ip,
           afterSnapshot: {
             offline: body.offline,
             reason: body.reason ?? null,

@@ -155,6 +155,7 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
           targetType: 'subscription',
           targetId: updated.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: {
             sourceRefId,
             skuCode: input.skuCode,
@@ -217,6 +218,7 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
           targetType: 'subscription',
           targetId: updated.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           beforeSnapshot: {
             status: sub.status,
             currentPeriodEnd: sub.currentPeriodEnd.toISOString(),

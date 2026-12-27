@@ -79,6 +79,7 @@ export type { TeamMemberDto } from '@lingshu/shared';
 export interface PasswordNoticeContext {
   actorUserId: UserId;
   traceId: TraceId;
+  clientIp?: string | null;
 }
 export interface DeliveryReceipt {
   recordDelivery?: (sent: boolean) => Promise<void>;

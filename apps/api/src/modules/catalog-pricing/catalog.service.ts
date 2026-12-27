@@ -25,12 +25,15 @@ import {
   type CatalogAdminContext,
   type CatalogPricingCachePort,
   type CatalogPricingStorePort,
+  appendCatalogAudit,
 } from '@lingshu/core-domains/catalog-pricing';
+import type { LingShuDb } from '@lingshu/db';
 
 export interface CatalogServiceDeps {
   readonly store: CatalogPricingStorePort;
   readonly cache: CatalogPricingCachePort;
   readonly logger: Logger;
+  readonly db?: LingShuDb;
 }
 
 export type CatalogService = ReturnType<typeof createCatalogService>;
@@ -223,8 +226,10 @@ export function createCatalogService(deps: CatalogServiceDeps) {
       input: UpdateCatalogSkuInput,
     ): Promise<CatalogSkuEntity> {
       let fromVersion = 0;
+      let beforePrice: number | undefined;
       const updated = await deps.store.updateSkuWithSnapshot(skuCode, (current) => {
         fromVersion = current.version;
+        beforePrice = current.basePriceMicros;
         return {
           next: {
             purchaseChannel: input.purchaseChannel ?? current.purchaseChannel,
@@ -257,6 +262,13 @@ export function createCatalogService(deps: CatalogServiceDeps) {
         },
         '管理端更新商品 SKU 成功',
       );
+      await appendCatalogAudit(deps.db, ctx, {
+        action: 'catalog.sku.updated',
+        targetType: 'catalog_sku',
+        targetId: skuCode,
+        beforeSnapshot: { skuCode, basePriceMicros: beforePrice },
+        afterSnapshot: { skuCode, basePriceMicros: updated.basePriceMicros },
+      });
       return updated;
     },
 
@@ -266,8 +278,10 @@ export function createCatalogService(deps: CatalogServiceDeps) {
       input: UpdateCatalogStatusInput,
     ): Promise<CatalogSkuEntity> {
       let fromVersion = 0;
+      let beforeStatus: string | undefined;
       const updated = await deps.store.updateSkuWithSnapshot(skuCode, (current) => {
         fromVersion = current.version;
+        beforeStatus = current.status;
         return {
           next: {
             purchaseChannel: current.purchaseChannel,
@@ -301,6 +315,13 @@ export function createCatalogService(deps: CatalogServiceDeps) {
         },
         '管理端切换商品 SKU 状态成功',
       );
+      await appendCatalogAudit(deps.db, ctx, {
+        action: 'catalog.sku.status_changed',
+        targetType: 'catalog_sku',
+        targetId: skuCode,
+        beforeSnapshot: { skuCode, status: beforeStatus },
+        afterSnapshot: { skuCode, status: updated.status },
+      });
       return updated;
     },
 

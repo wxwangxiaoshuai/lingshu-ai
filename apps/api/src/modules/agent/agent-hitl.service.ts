@@ -17,6 +17,7 @@ import {
   viralRepository,
   wecomGroupRepository,
   wecomNurtureRepository,
+  appendAuditFromContext,
   withTenantTransaction,
   type HitlApprovalRow,
   type LingShuDb,
@@ -886,6 +887,17 @@ export function createAgentHitlService(deps: AgentHitlServiceDeps) {
               }
               throw AppError.of({ code: 'HITL_APPROVAL_ALREADY_DECIDED', httpStatus: 409, message: '审批状态并发变更，请刷新' });
             }
+            await appendAuditFromContext(tx, ctx, {
+              tenantId: ctx.tenantId,
+              action: 'hitl.approval.decided',
+              targetType: 'hitl_approval',
+              targetId: approvalId,
+              afterSnapshot: {
+                decision: input.decision,
+                actionType: approval.actionType,
+                reason: input.reason ?? null,
+              },
+            });
             await lease.checkpoint('remote');
             // P0-5A：工作台驳回时同事务将关联 928 草稿置 CANCELLED
             if (input.decision === 'REJECTED') {

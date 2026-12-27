@@ -194,6 +194,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroupMeta[] = [
         description: '检索全平台管理端操作审计流水与高敏变更溯源记录。',
         icon: <ScrollText className="h-4 w-4" strokeWidth={1.75} />,
         requiredPermissions: ['admin.audit.read'],
+        implemented: true,
       },
     ],
   },

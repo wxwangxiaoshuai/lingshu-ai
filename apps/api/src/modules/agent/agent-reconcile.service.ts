@@ -225,6 +225,7 @@ export function createAgentReconcileService(deps: AgentReconcileServiceDeps) {
             targetType: 'agent_ledger_entry',
             targetId: entryId,
             traceId: ctx.traceId,
+            clientIp: ctx.clientIp ?? null,
             afterSnapshot: {
               turnId,
               decision: input.decision,

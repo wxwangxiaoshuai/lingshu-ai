@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, isNull } from 'drizzle-orm';
 import type { StoreId, StoreStatus, TenantId } from '@lingshu/shared';
 import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { stores, users } from '../schema/tenant.js';
@@ -165,6 +165,18 @@ export const storeRepository = {
       .where(and(eq(stores.tenantId, tenantId), eq(stores.id, storeId), isNull(stores.deletedAt)))
       .returning();
     return rows[0] ?? null;
+  },
+
+  /** 平台级按门店名模糊检索门店 ID，最多返回 50 条 */
+  async findIdsByNameLikePlatform(tx: PlatformTx, keyword: string): Promise<StoreId[]> {
+    const trimmed = keyword.trim();
+    if (!trimmed) return [];
+    const rows = await tx
+      .select({ id: stores.id })
+      .from(stores)
+      .where(and(ilike(stores.name, `%${trimmed}%`), isNull(stores.deletedAt)))
+      .limit(50);
+    return rows.map((row) => row.id as StoreId);
   },
 
   /** 平台级批量查询门店可读名称 */

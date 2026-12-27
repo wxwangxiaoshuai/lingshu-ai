@@ -55,6 +55,7 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
               targetType: 'credit_account',
               targetId: input.tenantId,
               traceId: adminCtx.traceId,
+              clientIp: adminCtx.clientIp ?? null,
               afterSnapshot: {
                 deltaPoints: input.deltaPoints,
                 reason: input.reason,
@@ -174,6 +175,7 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
           targetType: 'credit_account',
           targetId: input.tenantId,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           beforeSnapshot: { totalRemainingPoints: locked.totalRemainingPoints },
           afterSnapshot: {
             totalRemainingPoints: nextBalance,
@@ -218,6 +220,7 @@ export function createCreditAdminService(deps: CreditServiceDeps, helpers: Credi
           targetType: 'credit_account',
           targetId: input.tenantId,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           beforeSnapshot: { status: before.status, frozenReason: before.frozenReason },
           afterSnapshot: { status: updated.status, frozenReason: updated.frozenReason, reason: input.reason },
         });

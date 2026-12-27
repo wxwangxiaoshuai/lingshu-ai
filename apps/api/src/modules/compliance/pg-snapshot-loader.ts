@@ -89,6 +89,7 @@ export function createPgComplianceAuditSink(
             targetType: event.targetType,
             targetId: event.targetId,
             traceId: event.ctx.traceId,
+            clientIp: event.ctx.clientIp ?? null,
             afterSnapshot: event.metadata,
           });
         });

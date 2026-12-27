@@ -1,5 +1,7 @@
+import type { LingShuDb } from '@lingshu/db';
 import type { Logger, StoreId, TenantContext } from '@lingshu/shared';
 import type { SessionStorePort } from '../infra/session/session.store.js';
+import { recordOrgAudit, type OrgAuditOptions } from './org-audit.js';
 import type {
   StoreDataStorePort,
   StoreManageEntity,
@@ -24,6 +26,7 @@ export function createStoreService(deps: {
   storeStore: StoreDataStorePort;
   sessionStore: SessionStorePort;
   logger: Logger;
+  db?: LingShuDb;
   /** Feature 934：门店资料更新后异步触发 GEO 托管名片页活页保鲜检查 */
   onStoreUpdated?: (
     tenantId: import('@lingshu/shared').TenantId,
@@ -46,8 +49,15 @@ export function createStoreService(deps: {
     async createStore(
       ctx: TenantContext,
       input: { name: string; city?: string; address?: string },
+      opts?: OrgAuditOptions,
     ): Promise<{ store: StoreManageItemDto }> {
       const created = await deps.storeStore.createStoreAtomic(ctx.tenantId, input);
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'store.created',
+        targetType: 'store',
+        targetId: created.id,
+        afterSnapshot: { name: created.name, city: created.city },
+      });
 
       deps.logger.info(
         { traceId: ctx.traceId, tenantId: ctx.tenantId, storeId: created.id },
@@ -60,8 +70,15 @@ export function createStoreService(deps: {
       ctx: TenantContext,
       storeId: StoreId,
       input: { name: string; city?: string; address?: string },
+      opts?: OrgAuditOptions,
     ): Promise<{ store: StoreManageItemDto }> {
       const updated = await deps.storeStore.updateStore(ctx.tenantId, storeId, input);
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'store.updated',
+        targetType: 'store',
+        targetId: updated.id,
+        afterSnapshot: { name: updated.name, city: updated.city, address: updated.address },
+      });
       if (deps.onStoreUpdated) {
         await deps
           .onStoreUpdated(ctx.tenantId, storeId, {
@@ -81,8 +98,15 @@ export function createStoreService(deps: {
     async freezeStore(
       ctx: TenantContext,
       storeId: StoreId,
+      opts?: OrgAuditOptions,
     ): Promise<{ store: StoreManageItemDto; revokedSessions: number }> {
       const result = await deps.storeStore.freezeStoreAtomic(ctx.tenantId, storeId);
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'store.frozen',
+        targetType: 'store',
+        targetId: storeId,
+        afterSnapshot: { name: result.store.name, status: result.store.status },
+      });
 
       const revokedSessions =
         result.affectedUserIds.length > 0
@@ -105,16 +129,27 @@ export function createStoreService(deps: {
       return { store: toDto(result.store, isPrimary), revokedSessions };
     },
 
-    async restoreStore(ctx: TenantContext, storeId: StoreId): Promise<{ store: StoreManageItemDto }> {
+    async restoreStore(ctx: TenantContext, storeId: StoreId, opts?: OrgAuditOptions): Promise<{ store: StoreManageItemDto }> {
       const restored = await deps.storeStore.restoreStoreAtomic(ctx.tenantId, storeId);
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'store.restored',
+        targetType: 'store',
+        targetId: storeId,
+        afterSnapshot: { name: restored.name, status: restored.status },
+      });
 
       const list = await deps.storeStore.listStores(ctx.tenantId);
       const isPrimary = list.items[0]?.id === restored.id;
       return { store: toDto(restored, isPrimary) };
     },
 
-    async deleteStore(ctx: TenantContext, storeId: StoreId): Promise<{ deleted: true; storeId: StoreId }> {
+    async deleteStore(ctx: TenantContext, storeId: StoreId, opts?: OrgAuditOptions): Promise<{ deleted: true; storeId: StoreId }> {
       await deps.storeStore.softDeleteStoreAtomic(ctx.tenantId, storeId);
+      await recordOrgAudit(deps.db, ctx, opts, {
+        action: 'store.deleted',
+        targetType: 'store',
+        targetId: storeId,
+      });
 
       deps.logger.info(
         { traceId: ctx.traceId, tenantId: ctx.tenantId, storeId },

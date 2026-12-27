@@ -32,6 +32,7 @@ export function registerAdminAuthRoutes(
       mobile: body.mobile,
       password: body.password,
       traceId: req.traceId,
+      clientIp: req.ip,
     });
     setSessionCookie(reply, session.sid, 'admin', cookieSecure);
     return ApiResult.ok(payload, req.traceId);

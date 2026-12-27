@@ -64,6 +64,7 @@ export function createTenantService(deps: {
         tenantId: targetTenantId,
         actorUserId: actor.userId,
         traceId: actor.traceId,
+        clientIp: actor.clientIp ?? null,
         reason,
       });
 
@@ -113,6 +114,7 @@ export function createTenantService(deps: {
         tenantId: targetTenantId,
         actorUserId: actor.userId,
         traceId: actor.traceId,
+        clientIp: actor.clientIp ?? null,
         reason,
       });
 

@@ -15,6 +15,8 @@ import {
   type UpdatePricingMeterInput,
   type UpdatePricingMeterStatusInput,
 } from '@lingshu/shared';
+import type { LingShuDb } from '@lingshu/db';
+import { appendCatalogAudit } from './catalog-audit.js';
 import {
   toPricingMeterRuleSnapshot,
   type CatalogAdminContext,
@@ -26,6 +28,7 @@ export interface PricingServiceDeps {
   readonly store: CatalogPricingStorePort;
   readonly cache: CatalogPricingCachePort;
   readonly logger: Logger;
+  readonly db?: LingShuDb;
 }
 
 export type PricingService = ReturnType<typeof createPricingService>;
@@ -132,7 +135,9 @@ export function createPricingService(deps: PricingServiceDeps) {
       input: UpdatePricingMeterInput,
     ): Promise<PricingMeterEntity> {
       let fromVersion = 0;
+      let beforeCharge: unknown;
       const updated = await deps.store.updateMeterWithSnapshot(meterKey, (current) => {
+        beforeCharge = current.chargeConfig;
         if (input.costConfig && input.costConfig.mode !== current.mode) {
           throw AppError.validation({
             costConfig: [`costConfig.mode 必须与计量规则既有形态 ${current.mode} 保持一致`],
@@ -171,6 +176,13 @@ export function createPricingService(deps: PricingServiceDeps) {
         },
         '管理端更新计量计价规则成功',
       );
+      await appendCatalogAudit(deps.db, ctx, {
+        action: 'pricing.meter.updated',
+        targetType: 'pricing_meter',
+        targetId: meterKey,
+        beforeSnapshot: { meterKey, chargeConfig: beforeCharge },
+        afterSnapshot: { meterKey, chargeConfig: updated.chargeConfig },
+      });
       return updated;
     },
 
@@ -180,8 +192,10 @@ export function createPricingService(deps: PricingServiceDeps) {
       input: UpdatePricingMeterStatusInput,
     ): Promise<PricingMeterEntity> {
       let fromVersion = 0;
+      let beforeStatus: string | undefined;
       const updated = await deps.store.updateMeterWithSnapshot(meterKey, (current) => {
         fromVersion = current.version;
+        beforeStatus = current.status;
         return {
           next: {
             displayName: current.displayName,
@@ -210,6 +224,13 @@ export function createPricingService(deps: PricingServiceDeps) {
         },
         '管理端切换计量计价规则状态成功',
       );
+      await appendCatalogAudit(deps.db, ctx, {
+        action: 'pricing.meter.status_changed',
+        targetType: 'pricing_meter',
+        targetId: meterKey,
+        beforeSnapshot: { meterKey, status: beforeStatus },
+        afterSnapshot: { meterKey, status: updated.status },
+      });
       return updated;
     },
 

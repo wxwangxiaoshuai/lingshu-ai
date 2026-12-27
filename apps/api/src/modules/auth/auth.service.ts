@@ -35,6 +35,7 @@ export function createAuthService(deps: {
     tenant: AuthIdentityTenant,
     mode: 'password' | 'sms',
     traceId: TraceId,
+    clientIp?: string,
   ): Promise<{ session: SessionRecord; payload: MerchantSessionPayload }> {
     const stores = await deps.dataStore.listActiveStores(tenant.id);
     const sessionStoreId =
@@ -51,6 +52,16 @@ export function createAuthService(deps: {
       storeId: sessionStoreId,
     });
 
+    await deps.dataStore.appendAuditLogPlatform({
+      tenantId: tenant.id,
+      actorUserId: user.id,
+      action: 'auth.merchant.login_succeeded',
+      targetType: 'user',
+      targetId: user.id,
+      traceId,
+      clientIp: clientIp ?? null,
+      afterSnapshot: { mode, result: 'succeeded' },
+    });
     deps.logger.info(
       { traceId, tenantId: tenant.id, userId: user.id, mode },
       mode === 'password' ? '商家密码登录成功' : '商家短信验证码登录成功',
@@ -151,19 +162,21 @@ export function createAuthService(deps: {
       mobile: string;
       password: string;
       traceId: TraceId;
+      clientIp?: string;
     }): Promise<{ session: SessionRecord; payload: MerchantSessionPayload }> {
       const found = await deps.dataStore.findUserByMobile(input.mobile);
       if (!found || !(await verifyPassword(input.password, found.user.passwordHash))) {
         throw AppError.invalidCredentials('手机号或密码错误，请核对后重试');
       }
       const tenant = assertMerchantActive(found.user, found.tenant, found.boundStore);
-      return issueMerchantSession(found.user, tenant, 'password', input.traceId);
+      return issueMerchantSession(found.user, tenant, 'password', input.traceId, input.clientIp);
     },
 
     async loginMerchantBySms(input: {
       mobile: string;
       code: string;
       traceId: TraceId;
+      clientIp?: string;
     }): Promise<{ session: SessionRecord; payload: MerchantSessionPayload }> {
       await deps.smsService.verifyAndConsumeCode({
         mobile: input.mobile,
@@ -173,7 +186,7 @@ export function createAuthService(deps: {
       const found = await deps.dataStore.findUserByMobile(input.mobile);
       if (!found) throw AppError.notFound('该手机号尚未注册，请先注册企业账号');
       const tenant = assertMerchantActive(found.user, found.tenant, found.boundStore);
-      return issueMerchantSession(found.user, tenant, 'sms', input.traceId);
+      return issueMerchantSession(found.user, tenant, 'sms', input.traceId, input.clientIp);
     },
 
     async resetMerchantPassword(input: {

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray } from 'drizzle-orm';
 import type { MerchantSubRole, StoreId, TenantId, UserId, UserStatus } from '@lingshu/shared';
 import type { AnyDbTx, PlatformTx, TenantTx } from '../client.js';
 import { stores, tenants, users } from '../schema/tenant.js';
@@ -50,6 +50,31 @@ export const userRepository = {
   async findByIdPlatform(tx: PlatformTx, id: UserId): Promise<UserRow | null> {
     const rows = await tx.select().from(users).where(eq(users.id, id)).limit(1);
     return rows[0] ?? null;
+  },
+
+  /** 平台级批量查询用户显示名，供审计列表回填 */
+  async findNamesByIdsPlatform(tx: PlatformTx, ids: readonly UserId[]): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    const uniqueIds = [...new Set(ids)].filter(Boolean);
+    if (uniqueIds.length === 0) return result;
+    const rows = await tx
+      .select({ id: users.id, displayName: users.displayName })
+      .from(users)
+      .where(inArray(users.id, uniqueIds));
+    for (const row of rows) result.set(row.id, row.displayName);
+    return result;
+  },
+
+  /** 平台级按显示名模糊检索用户 ID，最多返回 50 条 */
+  async findIdsByNameLikePlatform(tx: PlatformTx, keyword: string): Promise<UserId[]> {
+    const trimmed = keyword.trim();
+    if (!trimmed) return [];
+    const rows = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(ilike(users.displayName, `%${trimmed}%`))
+      .limit(50);
+    return rows.map((row) => row.id as UserId);
   },
 
   /** 合并查询用户、所属租户与绑定门店，显式绑定 tenantId 防止越权读取 */

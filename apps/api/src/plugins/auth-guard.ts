@@ -261,6 +261,7 @@ export function createAuthGuards(deps: {
           storeId: resolvedStoreId,
           userId: session.userId,
           role: identity.user.role,
+          clientIp: req.ip,
           entitlements: {
             planCode: quota.planCode,
             cloudConcurrencyLimit: quota.cloudConcurrencyLimit,
@@ -318,6 +319,7 @@ export function createAuthGuards(deps: {
           tenantId: session.tenantId,
           userId: session.userId,
           role: user.role,
+          clientIp: req.ip,
         };
       };
     },

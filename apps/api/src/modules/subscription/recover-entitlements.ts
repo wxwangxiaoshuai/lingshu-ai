@@ -35,7 +35,7 @@ export function createEntitlementRecovery(
       const hook = await recover({ tx, order, refund, traceId: ctx.traceId });
       const updated = await store.findRefundRecordByIdempotencyKey(tx, tenantId, idempotencyKey);
       if (updated?.rollbackStatus !== 'ROLLED_BACK') throw AppError.conflict('缺少权益回收凭据');
-      await store.appendAudit(tx, { tenantId, actorUserId: ctx.userId, traceId: ctx.traceId,
+      await store.appendAudit(tx, { tenantId, actorUserId: ctx.userId, traceId: ctx.traceId, clientIp: ctx.clientIp ?? null,
         action: 'subscription.refund.recovered', targetType: 'order', targetId: orderId, afterSnapshot: { refundId, recordId } });
       return hook;
     });

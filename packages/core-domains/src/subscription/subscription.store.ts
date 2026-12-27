@@ -336,6 +336,7 @@ export function createPgSubscriptionStore(db: LingShuDb) {
         readonly targetType: string;
         readonly targetId: string;
         readonly traceId: TraceId;
+        readonly clientIp?: string | null;
         readonly beforeSnapshot?: Record<string, unknown>;
         readonly afterSnapshot?: Record<string, unknown>;
       },
@@ -347,6 +348,7 @@ export function createPgSubscriptionStore(db: LingShuDb) {
         targetType: input.targetType,
         targetId: input.targetId,
         traceId: input.traceId,
+        clientIp: input.clientIp ?? null,
         beforeSnapshot: input.beforeSnapshot,
         afterSnapshot: input.afterSnapshot,
       });

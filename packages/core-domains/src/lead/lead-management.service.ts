@@ -342,6 +342,7 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
           targetType: 'lead',
           targetId: leadId,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: { storeId: lead.storeId, phoneMasked: lead.phoneMasked, actorRole: ctx.role },
         });
         return { phone };
@@ -546,6 +547,7 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
           targetType: 'lead',
           targetId: leadId,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: { reason: input.reason, actorRole: ctx.role },
         });
       });

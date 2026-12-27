@@ -68,3 +68,5 @@ export * from './invite-redaction.js';
 export * from './comment-mining.js';
 export * from './map-radar.js';
 export * from './map-route-planner.js';
+export * from './audit-log-labels.js';
+export * from './audit-log.js';

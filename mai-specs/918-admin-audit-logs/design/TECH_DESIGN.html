@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>管理端审计日志 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#principles">原则</a>
+        <a href="#architecture">架构</a>
+        <a href="#data">数据</a>
+        <a href="#flow">流程</a>
+        <a href="#modules">模块</a>
+        <a href="#code">代码</a>
+        <a href="#summary">小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">管理端审计日志</h1>
+          <p class="hero-lead">运营在管理端检索全量审计记录，打开居中弹窗核对中文摘要；本期同时补齐已确认的缺失写入，并给能取到的新记录带上客户端 IP。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 220" role="img" aria-labelledby="hero-svg-title">
+              <title id="hero-svg-title">审计页读取全表，业务成功后追加同一张表</title>
+              <rect x="16" y="28" width="150" height="64" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="91" y="56" text-anchor="middle" fill="var(--doc-text)" font-size="14">审计日志页</text>
+              <text x="91" y="76" text-anchor="middle" fill="var(--doc-text)" font-size="12">只读检索</text>
+              <rect x="244" y="28" width="150" height="64" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="319" y="56" text-anchor="middle" fill="var(--doc-text)" font-size="14">平台查询</text>
+              <text x="319" y="76" text-anchor="middle" fill="var(--doc-text)" font-size="12">脱敏与名称</text>
+              <rect x="472" y="28" width="150" height="64" rx="12" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="547" y="64" text-anchor="middle" fill="var(--doc-text)" font-size="14">audit_logs</text>
+              <rect x="244" y="132" width="150" height="64" rx="12" fill="none" stroke="var(--doc-text)" stroke-width="1.5"/>
+              <text x="319" y="160" text-anchor="middle" fill="var(--doc-text)" font-size="14">业务成功</text>
+              <text x="319" y="180" text-anchor="middle" fill="var(--doc-text)" font-size="12">追加一条</text>
+              <path d="M166 60 H244" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <path d="M394 60 H472" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <path d="M394 164 H547 V92" stroke="var(--doc-text)" stroke-width="1.5" fill="none"/>
+            </svg>
+          </div>
+          <figcaption>查询走平台事务；写入仍复用现有追加接口，只补客户端 IP 列。</figcaption>
+        </figure>
+      </section>
+      <div class="sections-flow">
+        <section id="principles">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则</h2>
+          <ul>
+            <li>只读页面，不导出、不改删、查阅不留痕。</li>
+            <li>库内记录全部可见，含平台、商家、平台租户和内部通知流水。</li>
+            <li>名称批量回填，禁止逐行查库。</li>
+            <li>快照在写入和读出两侧脱敏；详情主内容是中文摘要和字段对比。</li>
+            <li>页面复用共享组件库，详情用居中弹窗。</li>
+          </ul>
+        </section>
+
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>整体架构</h2>
+          <p>新增管理端查询模块。纯函数放在共享包，仓储继续放在数据库包。商家端不增加查询接口。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>查询与写入落在同一张审计表</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    UI["管理端审计页"] --&gt; API["管理端列表与详情"]
+    API --&gt; SVC["查询服务"]
+    SVC --&gt; REPO["平台列表查询"]
+    SVC --&gt; NAMES["名称批量回填"]
+    SVC --&gt; REDACT["脱敏与字段对比"]
+    WRITE["登录审批计价解绑团队队列"] --&gt; APPEND["追加审计"]
+    APPEND --&gt; TABLE["审计表与客户端 IP"]
+    REPO --&gt; TABLE
+    accTitle: 审计查询与写入边界</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构</h2>
+          <p>不拆表。新增可空客户端 IP，并为默认近 7 天全平台翻页补时间索引。历史 IP 不回填。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>审计表本次使用的字段。表间关系由应用层维护，不建物理外键。</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    audit_logs {
+      text id PK "审计主键"
+      text tenant_id "所属租户，逻辑关联"
+      text actor_user_id "操作人，逻辑关联"
+      text action "动作码"
+      text target_type "对象类型"
+      text target_id "对象主键"
+      text trace_id "追踪号"
+      jsonb before_snapshot "变更前快照"
+      jsonb after_snapshot "变更后快照"
+      text client_ip "客户端 IP，可空"
+      timestamptz created_at "写入时间"
+    }
+    accTitle: 审计表字段</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>数据流程</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>列表查询先解析关键词，再批量回填名称并脱敏</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    participant UI as 审计页
+    participant API as 管理端接口
+    participant DB as 平台事务
+    UI->>API: 默认近 7 天或筛选条件
+    API->>DB: 按时间、动作、关键词或条件查询
+    DB-->>API: 本页记录与总数
+    API->>DB: 批量读取租户、用户、门店名称
+    API-->>UI: 可读名称、中文动作、脱敏后的列表
+    UI->>API: 打开详情
+    API-->>UI: 摘要、字段对比、折叠的原始记录
+    accTitle: 审计列表与详情查询</pre>
+            </details>
+          </figure>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>队列操作在数据库事务之外，成功后再单独补写审计</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TD
+    A[暂停恢复或重放队列] --&gt; B{队列操作成功}
+    B --&gt;|否| C[返回原错误，不写审计]
+    B --&gt;|是| D[单独事务追加审计]
+    D --&gt; E{审计写入成功}
+    E --&gt;|是| F[返回成功]
+    E --&gt;|否| G[返回失败并记录追踪号]
+    accTitle: 队列审计失败路径</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块职责</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>模块</th><th>职责</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>共享纯函数</td><td>动作中文名、脱敏、字段对比、默认时间窗</td></tr>
+                <tr><td>审计仓储</td><td>平台分页、按主键读取、追加时写入 IP</td></tr>
+                <tr><td>管理端查询服务</td><td>权限后的列表与详情，查阅不写审计</td></tr>
+                <tr><td>既有业务服务</td><td>成功后追加一条；设置页团队门店由服务写入，总管家保留原动作码</td></tr>
+                <tr><td>管理端页面</td><td>筛选表、分页、居中详情弹窗</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>列表接口与详情接口都要求审计读取权限。关键词中的名称先解析成 ID，再与追踪号、对象 ID 做或条件。登录失败和退出登录不写。</p>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码</h2>
+          <pre><code class="language-diff">+ packages/shared/src/audit-log.ts 动作标签、脱敏、对比
++ packages/db/migrations/0066_audit_log_client_ip.sql 增加 IP 与时间索引
+! packages/db/src/repositories/audit.repository.ts 平台查询与 IP
++ apps/api/src/modules/audit/ 管理端只读接口
+! apps/api/src/plugins/auth-guard.ts 写入客户端 IP
+! 登录、审批、计价、解绑、组织、队列相关服务 补写审计
+! apps/agent-worker/src/system-packs/sys-store-team.pack.ts 调用服务时跳过服务审计，保留原动作码
++ apps/web-admin/src/pages/audit/AuditLogsPage.tsx 替换占位页</code></pre>
+          <p>以下为拟议代码，尚未实现，未运行。</p>
+          <pre><code class="language-ts">// 拟议。平台查询只接受平台事务。关键词条件收成或，避免名称落空后扫全表。
+async listPlatform(tx: PlatformTx, query: AuditPlatformQuery) {
+  const filters = [gte(auditLogs.createdAt, query.from), lte(auditLogs.createdAt, query.to)];
+  if (query.action) filters.push(eq(auditLogs.action, query.action));
+  if (query.keyword) filters.push(keywordWhere(query.keyword));
+  return page(tx, and(...filters), query.limit, query.offset);
+}</code></pre>
+          <pre><code class="language-ts">// 拟议。设置页重置密码只记版本。总管家传入 skipAudit，继续写原动作码。
+if (!opts?.skipAudit) {
+  await writeAuditAfterSuccess(ctx, {
+    tenantId: ctx.tenantId,
+    action: 'team.member.password_reset',
+    targetType: 'user',
+    targetId: userId,
+    afterSnapshot: { version: res.version },
+  });
+}</code></pre>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本期在现有审计表上增加可空 IP 和时间索引，管理端用平台事务做只读检索。缺失写入补在业务成功点。设置页团队门店由服务写一条；总管家继续写原来的动作码。审批幂等重放不再追加。队列变更无法与审计同事务，失败时返回错误并留下追踪号。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

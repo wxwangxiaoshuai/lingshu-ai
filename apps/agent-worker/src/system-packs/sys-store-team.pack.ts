@@ -146,7 +146,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
       hitlLevel: 'L2_INLINE_CONFIRM',
       actionType: 'sys_store_team.create_store',
       async execute(ctx, args) {
-        const res = await requireStore().createStore(ctx, args);
+        const res = await requireStore().createStore(ctx, args, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.create_store',
           targetType: 'store',
@@ -176,7 +176,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
           name: args.name,
           city: args.city,
           address: args.address,
-        });
+        }, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.update_store',
           targetType: 'store',
@@ -202,7 +202,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         if (target.status !== 'FROZEN') throw AppError.conflict('该门店当前未冻结，无需恢复');
       },
       async execute(ctx, args) {
-        const res = await requireStore().restoreStore(ctx, args.storeId as StoreId);
+        const res = await requireStore().restoreStore(ctx, args.storeId as StoreId, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.restore_store',
           targetType: 'store',
@@ -236,7 +236,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
           role: args.role,
           expiresInHours: days * 24,
           idempotencyKey,
-        });
+        }, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.create_invite',
           targetType: 'team_invite',
@@ -289,7 +289,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
           mobile: args.mobile,
           role: args.role,
           storeId: args.storeId as StoreId,
-        });
+        }, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.create_member_direct',
           targetType: 'user',
@@ -341,8 +341,8 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         const reqId = args.requestId as TeamJoinRequestId;
         const result =
           args.decision === 'APPROVE'
-            ? await requireInvite().approveJoinRequest(ctx, reqId)
-            : await requireInvite().rejectJoinRequest(ctx, reqId, args.rejectReason);
+            ? await requireInvite().approveJoinRequest(ctx, reqId, undefined, { skipAudit: true })
+            : await requireInvite().rejectJoinRequest(ctx, reqId, args.rejectReason, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.review_join_request',
           targetType: 'team_join_request',
@@ -374,7 +374,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         const res = await requireTeam().updateMember(ctx, args.userId as UserId, {
           displayName: args.displayName,
           storeId: args.storeId as StoreId | undefined,
-        });
+        }, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.update_member',
           targetType: 'user',
@@ -405,7 +405,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         }
       },
       async execute(ctx, args) {
-        const res = await requireTeam().enableMember(ctx, args.userId as UserId);
+        const res = await requireTeam().enableMember(ctx, args.userId as UserId, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.enable_member',
           targetType: 'user',
@@ -436,7 +436,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         if (target.status === 'FROZEN') throw AppError.conflict('该门店已处于冻结状态');
       },
       async execute(ctx, args) {
-        const res = await requireStore().freezeStore(ctx, args.storeId as StoreId);
+        const res = await requireStore().freezeStore(ctx, args.storeId as StoreId, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.freeze_store',
           targetType: 'store',
@@ -461,7 +461,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         if (target.status === 'DISABLED') throw AppError.conflict('该成员已处于停用状态');
       },
       async execute(ctx, args) {
-        const res = await requireTeam().disableMember(ctx, args.userId as UserId);
+        const res = await requireTeam().disableMember(ctx, args.userId as UserId, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.disable_member',
           targetType: 'user',
@@ -486,7 +486,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         if (target.role === args.role) throw AppError.conflict('目标成员已是该角色，无需重复变更');
       },
       async execute(ctx, args) {
-        const res = await requireTeam().updateMember(ctx, args.userId as UserId, { role: args.role });
+        const res = await requireTeam().updateMember(ctx, args.userId as UserId, { role: args.role }, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.change_role',
           targetType: 'user',
@@ -509,7 +509,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
         await assertNotTenantOwnerTarget(ctx, args.userId);
       },
       async execute(ctx, args, _signal, execCtx) {
-        const res = await requireTeam().resetMemberPassword(ctx, args.userId as UserId);
+        const res = await requireTeam().resetMemberPassword(ctx, args.userId as UserId, { skipAudit: true });
         await appendOrchestratorAudit(deps.db, ctx, {
           action: 'sys_store_team.reset_password',
           targetType: 'user',

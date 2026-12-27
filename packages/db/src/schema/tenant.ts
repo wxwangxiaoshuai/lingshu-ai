@@ -248,11 +248,15 @@ export const auditLogs = pgTable(
     beforeSnapshot: jsonb('before_snapshot').$type<Record<string, unknown>>(),
     /** 变更后快照 */
     afterSnapshot: jsonb('after_snapshot').$type<Record<string, unknown>>(),
+    /** 客户端 IP；无请求上下文或历史记录为空 */
+    clientIp: text('client_ip'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('idx_audit_tenant_created').on(t.tenantId, t.createdAt),
     index('idx_audit_trace_id').on(t.traceId),
+    index('idx_audit_created_id').on(t.createdAt, t.id),
+    index('idx_audit_action_created').on(t.action, t.createdAt),
   ],
 );
 

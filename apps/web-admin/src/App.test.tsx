@@ -202,8 +202,8 @@ describe('@lingshu/web-admin 管理端 4 领域框架与 M1 无损迁移', () =>
     vi.restoreAllMocks();
 
     renderAdminApp('/audit-logs');
-    expect(screen.getByRole('heading', { level: 2, name: '审计日志即将上线' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '返回 系统概览' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '审计日志' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '审计日志即将上线' })).toBeNull();
     cleanup();
 
     renderAdminApp('/non-existent-admin-route');

@@ -359,6 +359,7 @@ export function createOrderService(deps: OrderServiceDeps) {
                   targetType: 'order',
                   targetId: oldOrder.id,
                   traceId: ctx.traceId,
+                  clientIp: ctx.clientIp ?? null,
                   afterSnapshot: { closeReason: 'EXCLUSIVE_SUPERSEDED' },
                 });
               });
@@ -399,6 +400,7 @@ export function createOrderService(deps: OrderServiceDeps) {
           targetType: 'order',
           targetId: created.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           afterSnapshot: {
             bizDomain: created.bizDomain,
             bizType: created.bizType,
@@ -678,6 +680,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             targetType: 'order',
             targetId: orderId,
             traceId: ctx.traceId,
+            clientIp: ctx.clientIp ?? null,
             afterSnapshot: { closeReason: reason },
           });
           return updated;
@@ -795,6 +798,7 @@ export function createOrderService(deps: OrderServiceDeps) {
               targetType: 'order',
               targetId: order.id,
               traceId: adminCtx.traceId,
+              clientIp: adminCtx.clientIp ?? null,
               afterSnapshot: { reason: reason ?? null, fulfillmentStatus: 'SUCCEEDED' },
             });
             return succeeded;
@@ -813,6 +817,7 @@ export function createOrderService(deps: OrderServiceDeps) {
               targetType: 'order',
               targetId: order.id,
               traceId: adminCtx.traceId,
+              clientIp: adminCtx.clientIp ?? null,
               afterSnapshot: { reason: reason ?? null, fulfillmentStatus: nextStatus, error: errMsg },
             });
             return nextOrder;
@@ -872,6 +877,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             targetType: 'order',
             targetId: orderId,
             traceId: adminCtx.traceId,
+            clientIp: adminCtx.clientIp ?? null,
             beforeSnapshot: { fulfillmentStatus: locked.fulfillmentStatus },
             afterSnapshot: { fulfillmentStatus: 'MANUAL_RESOLVED', resolutionNote },
           });
@@ -992,6 +998,7 @@ export function createOrderService(deps: OrderServiceDeps) {
             targetType: 'order',
             targetId: orderId,
             traceId: adminCtx.traceId,
+            clientIp: adminCtx.clientIp ?? null,
             beforeSnapshot: {
               originalAmountMicros: locked.originalAmountMicros,
               payableAmountMicros: locked.payableAmountMicros,

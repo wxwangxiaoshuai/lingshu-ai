@@ -56,7 +56,7 @@ export function registerAdminKbRoutes(
   app.post('/kb/platform', { preHandler: [kbManage] }, async (req, reply) => {
     const body = CreatePlatformKbBodySchema.parse(req.body);
     const data = await deps.managementService.createPlatformKbAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       body,
     );
     return reply.status(201).send(ApiResult.ok(data, req.traceId));
@@ -72,7 +72,7 @@ export function registerAdminKbRoutes(
     const { kbId } = KbIdParamsSchema.parse(req.params);
     const body = UpdateKbBodySchema.parse(req.body);
     const data = await deps.managementService.updatePlatformKbAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       kbId,
       body,
     );
@@ -82,7 +82,7 @@ export function registerAdminKbRoutes(
   app.delete('/kb/platform/:kbId', { preHandler: [kbManage] }, async (req) => {
     const { kbId } = KbIdParamsSchema.parse(req.params);
     const data = await deps.managementService.deletePlatformKbAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       kbId,
     );
     return ApiResult.ok(data, req.traceId);
@@ -195,7 +195,7 @@ export function registerAdminKbRoutes(
       .object({ tenantId: TenantIdSchema, docId: KbDocumentIdSchema })
       .parse(req.params);
     const data = await deps.managementService.retryTenantDocumentAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       tenantId,
       docId,
     );
@@ -208,6 +208,7 @@ export function registerAdminKbRoutes(
     const data = await deps.reindexService.triggerReindexAdmin({
       traceId: req.traceId,
       actorId: req.tenantContext!.userId,
+      clientIp: req.ip,
       kbId,
       targetModelKey: body.targetModelKey,
       targetDimensions: body.targetDimensions,

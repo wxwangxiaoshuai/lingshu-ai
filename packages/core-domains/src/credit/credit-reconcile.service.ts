@@ -48,6 +48,7 @@ export function createCreditReconcileService(deps: CreditServiceDeps, helpers: C
             targetType: 'credit_account',
             targetId: tenantId,
             traceId,
+            clientIp: actorCtx.clientIp ?? null,
             beforeSnapshot: { redisBefore: redisSnapBefore?.available ?? null },
             afterSnapshot: {
               pgSignedNetAvailable,

@@ -614,6 +614,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
                 action: passed ? 'kyb.auto_approve' : 'kyb.auto_reject',
                 targetId: row.id as KybId,
                 traceId: ctx.traceId,
+                clientIp: ctx.clientIp ?? null,
                 beforeSnapshot: { status: precheck.existing?.status ?? 'UNSUBMITTED', remainingFreeAttempts: prevAttempts },
                 afterSnapshot: { status: row.status, remainingFreeAttempts: row.remainingFreeAttempts, rejectReason },
               });
@@ -737,6 +738,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
                 action: 'kyb.manual_review_submit',
                 targetId: row.id as KybId,
                 traceId: ctx.traceId,
+                clientIp: ctx.clientIp ?? null,
                 beforeSnapshot: { status: precheck.existing.status },
                 afterSnapshot: { status: row.status, supplementCount: supplementIds.length },
               });
@@ -803,6 +805,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
               action: 'kyb.merchant_withdraw',
               targetId: row.id as KybId,
               traceId: ctx.traceId,
+              clientIp: ctx.clientIp ?? null,
               beforeSnapshot: { status: existing.status },
               afterSnapshot: { status: 'WITHDRAWN', reason: input.reason ?? null },
             });
@@ -913,6 +916,7 @@ export function createKybService(deps: KybServiceDeps): KybService {
               action: 'kyb.merchant_revoke',
               targetId: row.id as KybId,
               traceId: ctx.traceId,
+              clientIp: ctx.clientIp ?? null,
               beforeSnapshot: { status: 'APPROVED', remainingFreeAttempts: precheck.existing.remainingFreeAttempts },
               afterSnapshot: { status: 'REVOKED', remainingFreeAttempts: row.remainingFreeAttempts, reason: input.reason.trim() },
             });

@@ -41,12 +41,14 @@ export interface TenantStorePort {
     tenantId: TenantId;
     actorUserId: UserId;
     traceId: TraceId;
+    clientIp?: string | null;
     reason: string;
   }): Promise<TenantFreezeResult>;
   unfreezeTenantWithAudit(input: {
     tenantId: TenantId;
     actorUserId: UserId;
     traceId: TraceId;
+    clientIp?: string | null;
     reason: string;
   }): Promise<TenantFreezeResult['tenant']>;
   countActiveTenants(): Promise<number>;
@@ -187,6 +189,7 @@ export function createPgTenantStore(db: LingShuDb): TenantStorePort {
           targetType: 'tenant',
           targetId: input.tenantId,
           traceId: input.traceId,
+          clientIp: input.clientIp ?? null,
           beforeSnapshot,
           afterSnapshot: {
             status: updated.status,
@@ -237,6 +240,7 @@ export function createPgTenantStore(db: LingShuDb): TenantStorePort {
           targetType: 'tenant',
           targetId: input.tenantId,
           traceId: input.traceId,
+          clientIp: input.clientIp ?? null,
           beforeSnapshot,
           afterSnapshot: {
             status: updated.status,

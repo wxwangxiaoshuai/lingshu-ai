@@ -35,6 +35,8 @@ export interface TenantContext {
   readonly userId: UserId;
   readonly role: UserRole;
   readonly entitlements?: TenantEntitlements;
+  /** 当前请求客户端 IP；任务与无请求上下文时为空 */
+  readonly clientIp?: string;
 }
 
 /** Redis Key 命名空间强制构造器：杜绝跨租户缓存串数 */

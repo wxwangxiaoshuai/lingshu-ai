@@ -40,6 +40,7 @@ export interface FileStore {
       actorUserId: UserId;
       fileId: FileId;
       traceId: TraceId;
+      clientIp?: string | null;
       bizDomain: string;
       bizScene: string;
     },
@@ -71,6 +72,7 @@ export function createPgFileStore(db: LingShuDb): FileStore {
         targetType: 'storage_file',
         targetId: input.fileId,
         traceId: input.traceId,
+        clientIp: input.clientIp ?? null,
         afterSnapshot: { bizDomain: input.bizDomain, bizScene: input.bizScene },
       });
     },

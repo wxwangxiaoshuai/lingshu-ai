@@ -90,6 +90,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
     async triggerReindexAdmin(input: {
       readonly traceId: TraceId;
       readonly actorId: UserId;
+      readonly clientIp?: string | null;
       readonly kbId: KbId;
       readonly targetModelKey: string;
       readonly targetDimensions: number;
@@ -137,6 +138,7 @@ export function createKbReindexService(deps: KbReindexServiceDeps) {
           targetType: 'knowledge_base',
           targetId: input.kbId,
           traceId: input.traceId,
+          clientIp: input.clientIp ?? null,
           afterSnapshot: {
             reindexJobId: job.id,
             fromIndexVersion: kb.activeIndexVersion,

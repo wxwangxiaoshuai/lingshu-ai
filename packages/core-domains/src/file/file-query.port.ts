@@ -61,6 +61,7 @@ export interface FileQueryPort {
     fileId: FileId;
     actorUserId: UserId;
     traceId: TraceId;
+    clientIp?: string | null;
     ttlSeconds?: number;
   }): Promise<PlatformSignedReadUrl>;
   markFileDeleted(tenantId: TenantId, fileId: FileId): Promise<void>;
@@ -165,7 +166,7 @@ export function createFileQueryPort(deps: {
       };
     },
 
-    async getSignedReadUrlPlatform({ fileId, actorUserId, traceId, ttlSeconds = DEFAULT_READ_TTL_SECONDS }) {
+    async getSignedReadUrlPlatform({ fileId, actorUserId, traceId, clientIp, ttlSeconds = DEFAULT_READ_TTL_SECONDS }) {
       const row = await deps.fileStore.runInPlatformTx(async (tx) => {
         const found = await deps.fileStore.findByIdPlatform(tx, fileId);
         if (!found) return null;
@@ -174,6 +175,7 @@ export function createFileQueryPort(deps: {
           actorUserId,
           fileId: found.id as FileId,
           traceId,
+          clientIp: clientIp ?? null,
           bizDomain: found.bizDomain,
           bizScene: found.bizScene,
         });

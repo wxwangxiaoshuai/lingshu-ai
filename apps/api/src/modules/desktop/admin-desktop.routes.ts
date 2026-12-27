@@ -52,6 +52,7 @@ export function registerAdminDesktopRoutes(
         reason: parsed.data.reason,
         actorUserId,
         traceId: req.traceId,
+        clientIp: req.ip,
       }),
       req.traceId,
     );

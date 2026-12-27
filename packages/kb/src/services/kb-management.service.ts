@@ -1213,7 +1213,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       );
     },
 
-    async createPlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId }, body: CreatePlatformKbBody) {
+    async createPlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId; clientIp?: string | null }, body: CreatePlatformKbBody) {
       return withPlatformAdminTransaction(deps.db, async (tx) => {
         const kb = await kbRepository.create(tx, PLATFORM_TENANT_ID, {
           id: IdFactory.kb(),
@@ -1236,6 +1236,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           targetType: 'knowledge_base',
           targetId: kb.id,
           traceId: actor.traceId,
+          clientIp: actor.clientIp ?? null,
           afterSnapshot: { name: kb.name, status: kb.status },
         });
         return kb;
@@ -1253,7 +1254,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
-    async updatePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId }, kbId: KbId, body: UpdateKbBody) {
+    async updatePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId; clientIp?: string | null }, kbId: KbId, body: UpdateKbBody) {
       return withPlatformAdminTransaction(deps.db, async (tx) => {
         if (body.status === 'ARCHIVED') {
           await agentPresetRepository.removePlatformKbFromVersionsPlatform(tx, kbId);
@@ -1276,6 +1277,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           targetType: 'knowledge_base',
           targetId: kbId,
           traceId: actor.traceId,
+          clientIp: actor.clientIp ?? null,
           afterSnapshot: { status: updated.status, name: updated.name, industry: updated.industry },
         });
         return updated;
@@ -1283,7 +1285,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
     },
 
     /** 管理端删除平台官方行业库（仅允许删除草稿或已归档状态，防止误删线上在用库） */
-    async deletePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId }, kbId: KbId): Promise<{ deleted: true }> {
+    async deletePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId; clientIp?: string | null }, kbId: KbId): Promise<{ deleted: true }> {
       await withPlatformAdminTransaction(deps.db, async (tx) => {
         const existing = await kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId);
         if (!existing || existing.scope !== 'PLATFORM_SHARED') {
@@ -1303,6 +1305,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           targetType: 'knowledge_base',
           targetId: kbId,
           traceId: actor.traceId,
+          clientIp: actor.clientIp ?? null,
           beforeSnapshot: { name: existing.name, status: existing.status },
         });
       });
@@ -1365,7 +1368,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
-    async retryTenantDocumentAdmin(actor: { traceId: TraceId; actorId: UserId }, tenantId: TenantId, docId: KbDocumentId) {
+    async retryTenantDocumentAdmin(actor: { traceId: TraceId; actorId: UserId; clientIp?: string | null }, tenantId: TenantId, docId: KbDocumentId) {
       const doc = await withPlatformAdminTransaction(deps.db, async (tx) => {
         const existing = await kbDocumentRepository.findDocumentById(tx, tenantId, docId);
         if (!existing) throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
@@ -1379,12 +1382,14 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           targetType: 'kb_document',
           targetId: docId,
           traceId: actor.traceId,
+          clientIp: actor.clientIp ?? null,
         });
         return existing;
       });
 
       const targetCtx: TenantContext = {
         traceId: actor.traceId,
+        ...(actor.clientIp ? { clientIp: actor.clientIp } : {}),
         tenantId,
         userId: actor.actorId,
         role: 'platform_admin',

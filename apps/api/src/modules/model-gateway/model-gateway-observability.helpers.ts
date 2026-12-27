@@ -135,6 +135,7 @@ export function createModelGatewayObservabilityOps(deps: {
         targetType,
         targetId,
         traceId: ctx.traceId,
+        clientIp: ctx.clientIp ?? null,
         afterSnapshot: metadata,
       });
     });
@@ -467,6 +468,7 @@ export function createModelGatewayObservabilityOps(deps: {
           targetType: 'model_routing_profile',
           targetId: profile.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           beforeSnapshot: {
             fixedChainJson: profile.fixedChainJson,
             fastChainJson: profile.fastChainJson,
@@ -541,6 +543,7 @@ export function createModelGatewayObservabilityOps(deps: {
           targetType: 'model_routing_profile',
           targetId: profile.id,
           traceId: ctx.traceId,
+          clientIp: ctx.clientIp ?? null,
           beforeSnapshot: { canaryConfigJson: canary },
           afterSnapshot: { tier: input.tier ?? 'all', canaryConfigJson: finalCanary },
         });
@@ -716,7 +719,7 @@ export function createModelGatewayObservabilityOps(deps: {
           snapshot.outputFiles.map(async (f) => {
             if (!deps.fileQueryPort) return { ...f, previewUrl: null as string | null };
             try {
-              const signed = await deps.fileQueryPort.getSignedReadUrlPlatform({fileId:f.fileId as FileId,actorUserId:ctx.userId,traceId:ctx.traceId,ttlSeconds:300});
+              const signed = await deps.fileQueryPort.getSignedReadUrlPlatform({fileId:f.fileId as FileId,actorUserId:ctx.userId,traceId:ctx.traceId,clientIp:ctx.clientIp ?? null,ttlSeconds:300});
               return { ...f, previewUrl: signed.url };
             } catch {
               return { ...f, previewUrl: null as string | null };

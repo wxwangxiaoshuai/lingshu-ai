@@ -45,7 +45,7 @@ export function registerAdminCatalogRoutes(
   app.post('/catalog/skus', { preHandler: guard }, async (req) => {
     const body = CreateCatalogSkuInputSchema.parse(req.body);
     const created = await deps.catalogService.createSkuAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       body,
     );
     return ApiResult.ok(created, req.traceId);
@@ -60,7 +60,7 @@ export function registerAdminCatalogRoutes(
     const { skuCode } = SkuCodeParamSchema.parse(req.params);
     const body = UpdateCatalogSkuInputSchema.parse(req.body);
     const updated = await deps.catalogService.updateSkuAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       skuCode,
       body,
     );
@@ -71,7 +71,7 @@ export function registerAdminCatalogRoutes(
     const { skuCode } = SkuCodeParamSchema.parse(req.params);
     const body = UpdateCatalogStatusInputSchema.parse(req.body);
     const updated = await deps.catalogService.updateSkuStatusAdmin(
-      { traceId: req.traceId, actorId: req.tenantContext!.userId },
+      { traceId: req.traceId, actorId: req.tenantContext!.userId, clientIp: req.ip },
       skuCode,
       body,
     );

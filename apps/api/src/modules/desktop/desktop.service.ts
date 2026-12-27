@@ -4,6 +4,7 @@ import {
   type PlanCode,
 } from '@lingshu/billing';
 import {
+  appendAuditFromContext,
   desktopRepository,
   storeRepository,
   tenantRepository,
@@ -759,6 +760,13 @@ export function createDesktopService(deps: DesktopServiceDeps) {
             now,
           );
           const settled = await settleDesktopUnbindInTx(tx, ctx.tenantId, cleanup, now);
+          await appendAuditFromContext(tx, ctx, {
+            tenantId: ctx.tenantId,
+            action: 'desktop.device.unbind',
+            targetType: 'desktop_device',
+            targetId: deviceId,
+            afterSnapshot: { deviceName: device.deviceName },
+          });
           return {
             cancelledCount: cleanup.cancelledOffline.length,
             reconcileCount: cleanup.inFlightReconcile.length,

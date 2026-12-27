@@ -540,6 +540,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           targetType: 'agent_skill',
           targetId: created.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: {
             skillCode: created.skillCode,
             scope: created.scope,
@@ -604,6 +605,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           targetType: 'agent_skill',
           targetId: row.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: input,
         });
         return row;

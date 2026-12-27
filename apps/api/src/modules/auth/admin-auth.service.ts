@@ -15,6 +15,7 @@ export function createAdminAuthService(deps: {
       mobile: string;
       password: string;
       traceId: TraceId;
+      clientIp?: string;
     }): Promise<{ session: SessionRecord; payload: AdminSessionPayload }> {
       const found = await deps.dataStore.findUserByMobile(input.mobile);
       if (!found || !(await verifyPassword(input.password, found.user.passwordHash))) {
@@ -34,6 +35,16 @@ export function createAdminAuthService(deps: {
         role: 'platform_admin',
       });
 
+      await deps.dataStore.appendAuditLogPlatform({
+        tenantId: found.user.tenantId,
+        actorUserId: found.user.id,
+        action: 'auth.admin.login_succeeded',
+        targetType: 'user',
+        targetId: found.user.id,
+        traceId: input.traceId,
+        clientIp: input.clientIp ?? null,
+        afterSnapshot: { mode: 'password', result: 'succeeded' },
+      });
       deps.logger.info({ traceId: input.traceId, adminUserId: found.user.id }, '平台管理员登录成功');
       return { session, payload: buildAdminPayload(found.user) };
     },
@@ -64,6 +75,7 @@ export function createAdminAuthService(deps: {
         targetType: 'user',
         targetId: targetUser.id,
         traceId: actor.traceId,
+        clientIp: actor.clientIp ?? null,
         afterSnapshot: { revokedSessions, scope, reason: reason ?? '管理员手动强制下线' },
       });
 
@@ -92,6 +104,7 @@ export function createAdminAuthService(deps: {
         targetType: 'tenant',
         targetId: targetTenantId,
         traceId: actor.traceId,
+        clientIp: actor.clientIp ?? null,
         afterSnapshot: {
           revokedUsers: userIds.length,
           revokedSessions,
@@ -102,6 +115,7 @@ export function createAdminAuthService(deps: {
       deps.logger.info(
         {
           traceId: actor.traceId,
+          clientIp: actor.clientIp ?? null,
           actorUserId: actor.userId,
           targetTenantId,
           revokedUsers: userIds.length,

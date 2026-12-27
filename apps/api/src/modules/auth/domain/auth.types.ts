@@ -66,6 +66,7 @@ export interface AuditEntryRecord {
   readonly targetType: string;
   readonly targetId: string;
   readonly traceId: TraceId;
+  readonly clientIp?: string | null;
   readonly beforeSnapshot?: Record<string, unknown>;
   readonly afterSnapshot?: Record<string, unknown>;
 }

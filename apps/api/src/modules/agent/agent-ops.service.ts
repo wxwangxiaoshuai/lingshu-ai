@@ -120,6 +120,7 @@ export function createAgentOpsService(deps: {
           targetType: 'agent_session',
           targetId: sessionId,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: { sourceTenantId: tenantId, turnId: turnId ?? null },
         });
         return {
@@ -212,6 +213,7 @@ export function createAgentOpsService(deps: {
           targetType: 'agent_session',
           targetId: input.sessionId,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: {
             sourceTenantId: input.tenantId,
             fromStepSeq: input.fromStepSeq ?? null,
@@ -236,6 +238,7 @@ export function createAgentOpsService(deps: {
           targetType: 'agent_session',
           targetId: sessionId,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: { sourceTenantId: tenantId, lineCount: exported.lineCount },
         }),
       );
@@ -298,6 +301,7 @@ export function createAgentOpsService(deps: {
           targetType: 'agent_run',
           targetId: input.runId,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: { tenantId: input.tenantId, reason: input.reason },
         }),
       );
@@ -390,6 +394,7 @@ export function createAgentOpsService(deps: {
           targetType: input.targetType === 'TENANT' ? 'tenant' : 'agent_preset',
           targetId: input.targetId,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: { enabled: input.enabled, reason: input.reason, ttlSeconds: input.ttlSeconds ?? null },
         }),
       );

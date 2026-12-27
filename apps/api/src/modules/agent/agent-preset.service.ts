@@ -339,6 +339,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset',
           targetId: preset.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: {
             agentCode: preset.agentCode,
             name: preset.name,
@@ -406,6 +407,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset',
           targetId: row.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: finalPatch,
         });
         return row;
@@ -435,6 +437,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset',
           targetId: existing.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           beforeSnapshot: { agentCode },
         });
       });
@@ -615,6 +618,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset_version',
           targetId: updated.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: { agentCode, version, configRevision: updated.configRevision },
         });
         return { row: updated, changed: true };
@@ -682,6 +686,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset_version',
           targetId: row.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           beforeSnapshot: { agentCode, version },
         });
       });
@@ -753,6 +758,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset_version',
           targetId: published.versionRow.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: { agentCode, publishedVersion: version },
         });
         return published;
@@ -875,6 +881,7 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
           targetType: 'agent_preset',
           targetId: row.id,
           traceId: adminCtx.traceId,
+          clientIp: adminCtx.clientIp ?? null,
           afterSnapshot: { ...input, clonedDraftVersion: clonedDraftVersion?.version ?? null },
         });
         return { preset: row, ...(clonedDraftVersion ? { clonedDraftVersion } : {}) };
