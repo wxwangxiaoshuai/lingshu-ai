@@ -4,6 +4,11 @@ import {
   type AdminTaskGraphStepDto,
 } from '@lingshu/shared';
 import type { AdminReplayEventDto } from '../../api/agent-observability-api';
+import {
+  extractA2uiApprovalSummary,
+  formatToolLabel,
+  summarizeReadablePayload,
+} from './payload-formatter';
 
 export interface AgentDisplayMeta {
   readonly displayName: string;
@@ -89,9 +94,10 @@ export interface ConversationEntry {
   readonly seq: number;
   readonly time: number;
   readonly turnId: string | null;
-  readonly kind: 'user' | 'assistant' | 'tool_call' | 'tool_result' | 'notice' | 'error' | 'card';
+  readonly kind: 'user' | 'assistant' | 'tool' | 'notice' | 'error' | 'card';
   readonly title: string;
   readonly body: string;
+  readonly status?: 'ok' | 'error' | 'pending';
   readonly toolName?: string;
   readonly toolCallId?: string;
   readonly attachmentCount?: number;
@@ -117,16 +123,11 @@ function readStr(obj: Record<string, unknown>, ...keys: string[]): string {
   return '';
 }
 
-function summarizePayload(val: unknown, maxLen = 220): string {
-  if (val === null || val === undefined) return '';
-  const text = typeof val === 'string' ? val.trim() : JSON.stringify(val);
-  if (!text) return '';
-  return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
-}
-
-/** 按后端真实 LingshuSessionEvent 载荷将脱敏事件流投影为人类可读对话流 */
+/** 按后端真实 LingshuSessionEvent 载荷将脱敏事件流投影为人类可读对话流（合并同 toolCallId 并去裸 JSON） */
 export function projectConversationItems(events: readonly AdminReplayEventDto[]): readonly ConversationEntry[] {
   const result: ConversationEntry[] = [];
+  const toolIndexByCallId = new Map<string, number>();
+
   for (const ev of events) {
     if (IGNORED_EVENT_TYPES.has(ev.type)) continue;
     const d = ev.data ?? {};
@@ -139,7 +140,7 @@ export function projectConversationItems(events: readonly AdminReplayEventDto[])
         time: ev.time,
         turnId,
         kind: 'user',
-        title: ev.type === 'user/steer' ? '用户中途插话' : '用户提问',
+        title: ev.type === 'user/steer' ? '用户中途插话' : '用户',
         body: readStr(d, 'text', 'content', 'message') || (fileIds > 0 ? '（发送了附件）' : '（空内容）'),
         attachmentCount: fileIds,
       });
@@ -155,7 +156,7 @@ export function projectConversationItems(events: readonly AdminReplayEventDto[])
         time: ev.time,
         turnId,
         kind: 'assistant',
-        title: '数字员工回复',
+        title: '数字员工',
         body: text || '（无正文输出）',
       });
       continue;
@@ -164,13 +165,16 @@ export function projectConversationItems(events: readonly AdminReplayEventDto[])
     if (ev.type === 'tool/call') {
       const toolName = readStr(d, 'toolName', 'name') || '未命名工具';
       const toolCallId = readStr(d, 'toolCallId', 'id') || undefined;
+      const idx = result.length;
+      if (toolCallId) toolIndexByCallId.set(toolCallId, idx);
       result.push({
         seq: ev.seq,
         time: ev.time,
         turnId,
-        kind: 'tool_call',
-        title: `调用工具 · ${toolName}`,
-        body: summarizePayload(d.args ?? d.input, 180) || '无入参摘要',
+        kind: 'tool',
+        status: 'pending',
+        title: formatToolLabel(toolName),
+        body: summarizeReadablePayload(d.args ?? d.input) || `调用 ${toolName}`,
         toolName,
         toolCallId,
       });
@@ -181,18 +185,33 @@ export function projectConversationItems(events: readonly AdminReplayEventDto[])
       const toolName = readStr(d, 'toolName', 'name') || '工具返回';
       const toolCallId = readStr(d, 'toolCallId', 'id') || undefined;
       const spilled = d.spilledTruncated === true;
-      result.push({
-        seq: ev.seq,
-        time: ev.time,
-        turnId,
-        kind: 'tool_result',
-        title: `工具返回 · ${toolName}`,
-        body: spilled
-          ? '载荷过大已省略，请点击右上角「导出脱敏 JSONL」查看完整数据'
-          : summarizePayload(d.output ?? d.result ?? d.summary, 220) || '执行完成（无返回正文）',
-        toolName,
-        toolCallId,
-      });
+      const rawOut = d.output ?? d.result ?? d.summary;
+      const isErr = d.ok === false || (typeof rawOut === 'object' && rawOut !== null && (rawOut as Record<string, unknown>).ok === false);
+      const summary = spilled
+        ? '载荷过大已省略，可导出 JSONL 查看完整数据'
+        : summarizeReadablePayload(rawOut) || '执行完成';
+
+      const prevIdx = toolCallId ? toolIndexByCallId.get(toolCallId) : undefined;
+      if (prevIdx !== undefined && result[prevIdx]) {
+        result[prevIdx] = {
+          ...result[prevIdx]!,
+          time: ev.time,
+          status: isErr ? 'error' : 'ok',
+          body: summary,
+        };
+      } else {
+        result.push({
+          seq: ev.seq,
+          time: ev.time,
+          turnId,
+          kind: 'tool',
+          status: isErr ? 'error' : 'ok',
+          title: formatToolLabel(toolName),
+          body: summary,
+          toolName,
+          toolCallId,
+        });
+      }
       continue;
     }
 
@@ -202,6 +221,7 @@ export function projectConversationItems(events: readonly AdminReplayEventDto[])
         time: ev.time,
         turnId,
         kind: 'error',
+        status: 'error',
         title: '执行异常',
         body: readStr(d, 'message', 'error', 'errorCode') || '本轮执行发生异常',
       });
@@ -209,31 +229,46 @@ export function projectConversationItems(events: readonly AdminReplayEventDto[])
     }
 
     if (ev.type === 'a2ui/surface') {
-      const cardType = readStr(d, 'cardType', 'surfaceType', 'type');
+      const cardSummary = extractA2uiApprovalSummary(d) || readStr(d, 'title', 'cardType', 'surfaceType');
       result.push({
         seq: ev.seq,
         time: ev.time,
         turnId,
         kind: 'card',
-        title: '生成交互卡片',
-        body: cardType ? `卡片类型：${cardType}` : '已向工作台输出结构化卡片',
+        title: '输出交互卡片',
+        body: cardSummary || '已向工作台输出结构化卡片',
       });
       continue;
     }
 
+    const a2uiText = extractA2uiApprovalSummary(d);
     const noticeText =
-      readStr(d, 'summaryText', 'summary', 'message', 'reason', 'text') || summarizePayload(d, 160);
+      readStr(d, 'summaryText', 'summary', 'message', 'reason', 'text') ||
+      a2uiText ||
+      summarizeReadablePayload(d);
     if (noticeText) {
-      const noticeTitle = ev.type.includes('hitl')
-        ? '人工审批节点'
-        : ev.type.includes('compliance')
-          ? '合规检查标注'
-          : ev.type.includes('auth')
-            ? '授权状态变更'
-            : ev.type.includes('handoff')
-              ? '跨员工交接'
-              : '运行系统事件';
-      result.push({ seq: ev.seq, time: ev.time, turnId, kind: 'notice', title: noticeTitle, body: noticeText });
+      const noticeTitle = ev.type.includes('hitl-suspended')
+        ? '等待人工确认'
+        : ev.type.includes('hitl-resumed')
+          ? '人工确认完成'
+          : ev.type.includes('hitl')
+            ? '人工审批'
+            : ev.type.includes('compliance')
+              ? '合规检查'
+              : ev.type.includes('auth')
+                ? '授权状态变更'
+                : ev.type.includes('handoff')
+                  ? '跨员工交接'
+                  : '系统事件';
+      result.push({
+        seq: ev.seq,
+        time: ev.time,
+        turnId,
+        kind: 'notice',
+        status: ev.type.includes('resumed') ? 'ok' : undefined,
+        title: noticeTitle,
+        body: noticeText,
+      });
     }
   }
   return result;

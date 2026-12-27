@@ -5,11 +5,10 @@ import {
   ChartTrend,
   Heading,
   MetricCapsule,
+  OpsStatsStrip,
   SegmentedControl,
   SelectInput,
   Skeleton,
-  Surface,
-  Text,
   toast,
 } from '@lingshu/ui';
 import { RefreshCw } from 'lucide-react';
@@ -149,58 +148,23 @@ export function ObservabilityDashboardTab({
       )}
 
       {s ? (
-        <Surface tone="plain" border="hairline" padding="sm">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="space-y-0.5">
-              <div>
-                <Text size="label" tone="muted">
-                  提示词缓存命中率
-                </Text>
-              </div>
-              <div>
-                <Text size="body" weight="semibold" className="tabular-nums">
-                  {cacheHitRate}
-                </Text>
-              </div>
-            </div>
-            <div className="space-y-0.5">
-              <div>
-                <Text size="label" tone="muted">
-                  异常中止拆解
-                </Text>
-              </div>
-              <div>
-                <Text size="label" className="tabular-nums">
-                  用户取消 {s.userAbortedRuns} · 强杀 {s.adminKilledRuns} · 断连 {s.clientDisconnectedRuns}
-                </Text>
-              </div>
-            </div>
-            <div className="space-y-0.5">
-              <div>
-                <Text size="label" tone="muted">
-                  人工审批采纳率
-                </Text>
-              </div>
-              <div>
-                <Text size="body" weight="semibold" className="tabular-nums">
-                  {hitlAcceptRate}
-                </Text>
-              </div>
-            </div>
-            <div className="space-y-0.5">
-              <div>
-                <Text size="label" tone="muted">
-                  审批分布（共 {s.totalApprovals} 次）
-                </Text>
-              </div>
-              <div>
-                <Text size="label" className="tabular-nums">
-                  直通 {s.approvedCount} · 改写 {s.approvedWithEditsCount} · 拒绝 {s.rejectedCount} · 超时 {s.expiredCount}
-                </Text>
-              </div>
-            </div>
-          </div>
-        </Surface>
+        <OpsStatsStrip
+          ariaLabel="体验与质量护航指标"
+          items={[
+            { key: 'cache', label: '提示词缓存命中率', value: cacheHitRate },
+            {
+              key: 'abort',
+              label: '异常中止（取消 / 强杀 / 断连）',
+              value: `${s.userAbortedRuns} / ${s.adminKilledRuns} / ${s.clientDisconnectedRuns}`,
+            },
+            { key: 'hitlRate', label: '人工审批采纳率', value: hitlAcceptRate },
+            {
+              key: 'hitlDist',
+              label: `审批分布（共 ${s.totalApprovals} 次）`,
+              value: `直通 ${s.approvedCount} · 改写 ${s.approvedWithEditsCount} · 拒绝 ${s.rejectedCount}`,
+            },
+          ]}
+        />
       ) : null}
 
       <Card>

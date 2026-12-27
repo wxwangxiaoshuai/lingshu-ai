@@ -1,5 +1,18 @@
 import type { AdminTaskGraphNodeDto, AdminTaskGraphStepDto } from '@lingshu/shared';
-import { Divider, EmptyState, InlineCallout, StatusBadge, Surface, Text } from '@lingshu/ui';
+import {
+  Accordion,
+  Button,
+  Divider,
+  EmptyState,
+  InlineCallout,
+  OpsKvRow,
+  OpsStatsStrip,
+  StatusBadge,
+  Surface,
+  Text,
+  toast,
+} from '@lingshu/ui';
+import { Copy } from 'lucide-react';
 import type { AdminReplayApprovalDto } from '../../api/agent-observability-api';
 import {
   formatApprovalStatus,
@@ -8,6 +21,7 @@ import {
   formatRoleLabel,
   formatStepStatus,
 } from './observability-helpers';
+import { extractStructuredKvRows, formatToolLabel } from './payload-formatter';
 import { stepLabels } from './TaskTimeline';
 
 export interface StepInspectorPanelProps {
@@ -16,13 +30,45 @@ export interface StepInspectorPanelProps {
   readonly approvals: readonly AdminReplayApprovalDto[];
 }
 
-/** 右侧「步骤体检」面板：完整呈现状态、错误码、脱敏入参/出参、固定证据与关联人工审批 */
+function PayloadSection({
+  title,
+  raw,
+}: {
+  readonly title: string;
+  readonly raw: string | undefined;
+}) {
+  if (!raw || !raw.trim()) return null;
+  const rows = extractStructuredKvRows(raw);
+
+  return (
+    <div className="space-y-2">
+      <Text size="label" weight="semibold" tone="muted">
+        {title}
+      </Text>
+      {rows.length > 0 ? (
+        <Surface tone="plain" border="hairline" radius="md" padding="sm">
+          <div className="space-y-1.5">
+            {rows.map((r) => (
+              <OpsKvRow key={r.key} label={r.label} value={r.value} mono={r.mono} />
+            ))}
+          </div>
+        </Surface>
+      ) : (
+        <Surface tone="subtle" radius="md" padding="sm">
+          <Text size="body">{raw}</Text>
+        </Surface>
+      )}
+    </div>
+  );
+}
+
+/** 精装修「步骤体检」面板：OpsStatsStrip 顶部摘要 + 结构化键值行 + 按需折叠原始 JSON */
 export function StepInspectorPanel({ node, step, approvals }: StepInspectorPanelProps) {
   if (!step) {
     return (
       <EmptyState
         title="请选择左侧对话步骤或时间线节点"
-        description="点击对话流中的工具调用胶囊，或切换至「执行时间线」选择任意步骤查看入参、出参、报错与固定证据。"
+        description="点击对话流中的任意工具条，或切换至「执行时间线」选择步骤查看结构化入参、结果与证据。"
       />
     );
   }
@@ -35,160 +81,159 @@ export function StepInspectorPanel({ node, step, approvals }: StepInspectorPanel
   const stepStatusMeta = formatStepStatus(step.status);
   const inputPretty = formatPrettyJsonOrText(step.inputSummary);
   const resultPretty = formatPrettyJsonOrText(step.resultSummary);
+  const rawCombined = [
+    inputPretty ? `// 入参\n${inputPretty}` : '',
+    resultPretty ? `// 返回\n${resultPretty}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const handleCopyRaw = async () => {
+    try {
+      await navigator.clipboard.writeText(rawCombined);
+      toast.success('已复制原始脱敏载荷');
+    } catch {
+      toast.error('复制失败，请手动选中复制');
+    }
+  };
 
   return (
     <div className="space-y-4 [overflow-wrap:anywhere]">
       {isFailed ? (
         <InlineCallout tone="error">
-          步骤执行异常{step.errorCode ? `（错误码：${step.errorCode}）` : ''}，请核对下方脱敏入参与返回摘要。
+          步骤执行异常{step.errorCode ? `（错误码：${step.errorCode}）` : ''}，请核对下方执行详情。
         </InlineCallout>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="space-y-0.5">
-          <div>
-            <Text size="label" tone="muted">
-              步骤序号
-            </Text>
-          </div>
-          <div>
-            <Text size="body" weight="medium" className="tabular-nums">
-              #{step.stepSeq}
-            </Text>
-          </div>
-        </div>
-        <div className="space-y-0.5">
-          <div>
-            <Text size="label" tone="muted">
-              类型 / 工具
-            </Text>
-          </div>
-          <div>
-            <Text size="body" mono={Boolean(step.toolName)}>
-              {step.toolName ?? stepLabels[step.entryKind]}
-            </Text>
-          </div>
-        </div>
-        <div className="space-y-0.5">
-          <div>
-            <Text size="label" tone="muted">
-              执行耗时
-            </Text>
-          </div>
-          <div>
-            <Text size="body" className="tabular-nums">
-              {formatDurationMs(step.durationMs)}
-            </Text>
-          </div>
-        </div>
-        <div className="space-y-0.5">
-          <div>
-            <Text size="label" tone="muted">
-              状态
-            </Text>
-          </div>
-          <div>
-            <StatusBadge tone={stepStatusMeta.tone}>{stepStatusMeta.label}</StatusBadge>
-          </div>
-        </div>
-      </div>
+      <OpsStatsStrip
+        ariaLabel="步骤关键信息"
+        items={[
+          { key: 'seq', label: '步骤序号', value: `#${step.stepSeq}` },
+          {
+            key: 'kind',
+            label: '执行动作',
+            value: step.toolName ? formatToolLabel(step.toolName) : stepLabels[step.entryKind],
+          },
+          { key: 'dur', label: '执行耗时', value: formatDurationMs(step.durationMs) },
+          {
+            key: 'status',
+            label: '执行状态',
+            value: <StatusBadge tone={stepStatusMeta.tone}>{stepStatusMeta.label}</StatusBadge>,
+          },
+        ]}
+      />
 
-      <Divider />
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <Surface tone="plain" border="hairline" padding="sm">
-          <div className="space-y-1.5">
-            <Text size="label" tone="muted">
-              脱敏入参摘要
-            </Text>
-            <pre tabIndex={0} className="max-h-48 overflow-auto whitespace-pre-wrap">
-              <Text size="label" mono>
-                {inputPretty || '无入参记录'}
-              </Text>
-            </pre>
-          </div>
+      {step.inputSummary || step.resultSummary ? (
+        <div className="space-y-3">
+          <PayloadSection title="执行入参" raw={step.inputSummary} />
+          <PayloadSection title="执行结果" raw={step.resultSummary} />
+        </div>
+      ) : (
+        <Surface tone="subtle" radius="md" padding="sm">
+          <Text size="label" tone="muted">
+            当前步骤未记录入参或返回载荷。
+          </Text>
         </Surface>
-        <Surface tone="plain" border="hairline" padding="sm">
-          <div className="space-y-1.5">
-            <Text size="label" tone="muted">
-              脱敏返回摘要
-            </Text>
-            <pre tabIndex={0} className="max-h-48 overflow-auto whitespace-pre-wrap">
-              <Text size="label" mono>
-                {resultPretty || '无返回记录'}
-              </Text>
-            </pre>
-          </div>
-        </Surface>
-      </div>
+      )}
 
-      <Divider />
-
-      <div className="space-y-2">
-        <Text size="label" tone="muted">
-          固定证据快照（{step.pinnedEvidences.length}）
-        </Text>
-        {step.pinnedEvidences.length > 0 ? (
-          step.pinnedEvidences.map((ev, i) => (
-            <Surface key={`${ev.sourceId}-${i}`} tone="plain" border="hairline" padding="sm">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Text size="body" weight="medium">
-                    {ev.sourceTitle}
-                  </Text>
-                  <Text size="label" tone="muted" mono>
-                    {ev.versionOrHash}
-                  </Text>
-                </div>
-                <div>
-                  <Text size="label" tone="subtle">
-                    {ev.snippetDigest}
-                  </Text>
-                </div>
-              </div>
-            </Surface>
-          ))
-        ) : (
-          <div>
-            <Text size="label" tone="muted">
-              当前步骤未记录固定查询证据。
+      {step.pinnedEvidences.length > 0 ? (
+        <>
+          <Divider />
+          <div className="space-y-2">
+            <Text size="label" weight="semibold" tone="muted">
+              固定证据快照（{step.pinnedEvidences.length}）
             </Text>
+            {step.pinnedEvidences.map((ev, i) => (
+              <Surface key={`${ev.sourceId}-${i}`} tone="plain" border="hairline" radius="md" padding="sm">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Text size="body" weight="medium">
+                      {ev.sourceTitle}
+                    </Text>
+                    <Text size="label" tone="muted" mono>
+                      {ev.versionOrHash}
+                    </Text>
+                  </div>
+                  <div>
+                    <Text size="label" tone="subtle">
+                      {ev.snippetDigest}
+                    </Text>
+                  </div>
+                </div>
+              </Surface>
+            ))}
           </div>
-        )}
-      </div>
+        </>
+      ) : null}
 
       {turnApprovals.length > 0 ? (
         <>
           <Divider />
           <div className="space-y-2">
-            <Text size="label" tone="muted">
-              关联人工审批记录（{turnApprovals.length}）
+            <Text size="label" weight="semibold" tone="muted">
+              关联人工审批（{turnApprovals.length}）
             </Text>
             {turnApprovals.map((ap) => {
               const st = formatApprovalStatus(ap.status);
               return (
-                <Surface key={ap.id} tone="plain" border="hairline" padding="sm">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Text size="body" weight="medium" mono>
-                        {ap.toolName}
-                      </Text>
-                      <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                <Surface key={ap.id} tone="plain" border="hairline" radius="md" padding="sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div>
+                        <Text size="body" weight="medium">
+                          {formatToolLabel(ap.toolName)}
+                        </Text>
+                      </div>
+                      <div>
+                        <Text size="label" tone="muted">
+                          审批角色：{formatRoleLabel(ap.decidedByRole)}
+                          {ap.editDistanceBps !== null
+                            ? ` · 人工改写 ${(ap.editDistanceBps / 100).toFixed(1)}%`
+                            : ''}
+                        </Text>
+                      </div>
                     </div>
-                    <div>
-                      <Text size="label" tone="muted">
-                        审批角色：{formatRoleLabel(ap.decidedByRole)}
-                        {ap.editDistanceBps !== null
-                          ? ` · 人工改写幅度 ${(ap.editDistanceBps / 100).toFixed(1)}%`
-                          : ''}
-                      </Text>
-                    </div>
+                    <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
                   </div>
                 </Surface>
               );
             })}
           </div>
         </>
+      ) : null}
+
+      {rawCombined ? (
+        <Accordion
+          type="single"
+          collapsible
+          items={[
+            {
+              value: 'raw-json',
+              title: (
+                <Text size="label" weight="medium" tone="muted">
+                  查看原始脱敏载荷（JSON）
+                </Text>
+              ),
+              content: (
+                <div className="space-y-2">
+                  <div className="flex justify-end">
+                    <Button variant="ghost" size="sm" onClick={() => void handleCopyRaw()}>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      复制 JSON
+                    </Button>
+                  </div>
+                  <Surface tone="subtle" radius="md" padding="sm">
+                    <pre tabIndex={0} className="max-h-60 overflow-auto whitespace-pre-wrap">
+                      <Text size="label" mono>
+                        {rawCombined}
+                      </Text>
+                    </pre>
+                  </Surface>
+                </div>
+              ),
+            },
+          ]}
+        />
       ) : null}
     </div>
   );

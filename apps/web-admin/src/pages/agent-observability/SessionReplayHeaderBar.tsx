@@ -1,4 +1,4 @@
-import { Button, Heading, StatusBadge, Surface, Text, toast } from '@lingshu/ui';
+import { Button, Heading, OpsStatsStrip, StatusBadge, Surface, Text, toast } from '@lingshu/ui';
 import { ArrowLeft, Copy, Download, ExternalLink, Square } from 'lucide-react';
 import { Link } from 'react-router';
 import { adminAgentObservabilityApi } from '../../api/agent-observability-api';
@@ -23,7 +23,7 @@ export interface SessionReplayHeaderBarProps {
   readonly onRequestKill: () => void;
 }
 
-/** 会话排障台顶部紧凑摘要与操作栏 */
+/** 会话排障台顶部精装修摘要与操作栏 */
 export function SessionReplayHeaderBar({
   sessionId,
   tenantId,
@@ -52,66 +52,73 @@ export function SessionReplayHeaderBar({
   };
 
   return (
-    <Surface tone="plain" border="hairline" padding="sm">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={onBack}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            返回列表
-          </Button>
-          <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Heading level={3}>
-                {tenantName}
-                {storeName ? ` · ${storeName}` : ''} · {agentDisplayName}
-              </Heading>
-              {failedCount > 0 ? (
-                <StatusBadge tone="red">异常 {failedCount} 轮</StatusBadge>
-              ) : (
-                <StatusBadge tone="green">正常</StatusBadge>
-              )}
-            </div>
-            <div>
-              <Text size="label" tone="muted" className="tabular-nums">
-                {title} · 共 {runCount} 轮 · 耗时 {formatDurationMs(totalMs)} · 积分 {totalCredits}
-                （损耗 {wastedCredits}）
-              </Text>
-            </div>
+    <Surface tone="plain" border="hairline" radius="lg" padding="md">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <Button variant="ghost" size="sm" onClick={onBack}>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              返回
+            </Button>
+            <Heading level={3} size="section">
+              {tenantName}
+              {storeName ? ` · ${storeName}` : ''}
+            </Heading>
+            <StatusBadge tone="wathet">{agentDisplayName}</StatusBadge>
+            {failedCount > 0 ? (
+              <StatusBadge tone="red">异常 {failedCount} 轮</StatusBadge>
+            ) : (
+              <StatusBadge tone="green">运行正常</StatusBadge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {primaryTraceId ? (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => void handleCopyTrace()}>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  复制 Trace
+                </Button>
+                <Button variant="secondary" size="sm" asChild>
+                  <Link to={`/llm-gateway?tab=invocations&traceId=${encodeURIComponent(primaryTraceId)}`}>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    模型日志对账
+                  </Link>
+                </Button>
+              </>
+            ) : null}
+
+            {canManage ? (
+              <Button variant="secondary" size="sm" asChild>
+                <a href={adminAgentObservabilityApi.getExportUrl(sessionId, tenantId)} download>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  导出 JSONL
+                </a>
+              </Button>
+            ) : null}
+
+            {canManage && hasActiveRun ? (
+              <Button variant="danger" size="sm" onClick={onRequestKill}>
+                <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                强杀运行
+              </Button>
+            ) : null}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {primaryTraceId ? (
-            <>
-              <Button variant="secondary" size="sm" onClick={() => void handleCopyTrace()}>
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                复制 Trace
-              </Button>
-              <Button variant="secondary" size="sm" asChild>
-                <Link to={`/llm-gateway?tab=invocations&traceId=${encodeURIComponent(primaryTraceId)}`}>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  模型日志对账
-                </Link>
-              </Button>
-            </>
-          ) : null}
-
-          {canManage ? (
-            <Button variant="secondary" size="sm" asChild>
-              <a href={adminAgentObservabilityApi.getExportUrl(sessionId, tenantId)} download>
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                导出脱敏 JSONL
-              </a>
-            </Button>
-          ) : null}
-
-          {canManage && hasActiveRun ? (
-            <Button variant="danger" size="sm" onClick={onRequestKill}>
-              <Square className="h-3.5 w-3.5" aria-hidden="true" />
-              强杀运行
-            </Button>
-          ) : null}
-        </div>
+        <OpsStatsStrip
+          ariaLabel="会话运行概览"
+          items={[
+            { key: 'title', label: '会话主题', value: <Text size="body" weight="medium">{title}</Text> },
+            { key: 'runs', label: '执行轮次', value: `${runCount} 轮` },
+            { key: 'dur', label: '累计耗时', value: formatDurationMs(totalMs) },
+            {
+              key: 'credits',
+              label: '消耗 / 无效损耗',
+              value: `${totalCredits.toLocaleString('zh-CN')} / ${wastedCredits.toLocaleString('zh-CN')} 点`,
+            },
+          ]}
+        />
       </div>
     </Surface>
   );

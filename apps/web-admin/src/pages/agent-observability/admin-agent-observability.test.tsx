@@ -9,6 +9,7 @@ import {
   projectConversationItems,
   resolveAgentDisplay,
 } from './observability-helpers';
+import { extractA2uiApprovalSummary, extractStructuredKvRows } from './payload-formatter';
 
 let mockPermissions: string[] = ['admin.agent.read'];
 
@@ -71,10 +72,29 @@ describe('observability-helpers', () => {
       { type: 'assistant/message', seq: 7, time: 1700000006000, turnId: 'turn_1', data: { text: '已完成门店评分体检。' } },
     ]);
 
-    expect(items.map((i) => i.kind)).toEqual(['user', 'tool_call', 'tool_result', 'notice', 'assistant']);
+    expect(items.map((i) => i.kind)).toEqual(['user', 'tool', 'notice', 'assistant']);
     expect(items[0]?.attachmentCount).toBe(1);
-    expect(items[2]?.body).toContain('载荷过大已省略');
-    expect(items[3]?.body).toContain('店长已微调并批准发布');
+    expect(items[1]?.body).toContain('载荷过大已省略');
+    expect(items[2]?.body).toContain('店长已微调并批准发布');
+
+    // 验证 A2UI 审批协议壳自动提取人类可读标题，不把裸 JSON 糊脸
+    const a2uiSummary = extractA2uiApprovalSummary({
+      a2uiCard: {
+        version: '1.0',
+        updateComponents: {
+          components: [{ props: { title: '创建门店邀请链接', summary: '邀请门店运营加入总店' } }],
+        },
+      },
+    });
+    expect(a2uiSummary).toBe('创建门店邀请链接：邀请门店运营加入总店');
+
+    // 验证结构化键值提取（中文标签 + 自动翻译）
+    const kvRows = extractStructuredKvRows('{"ok":true,"storeName":"总店","roleLabel":"门店运营"}');
+    expect(kvRows.map((r) => `${r.label}:${r.value}`)).toEqual([
+      '执行结果:成功',
+      '所属门店:总店',
+      '角色:门店运营',
+    ]);
   });
 
   it('matches repeated tool calls in same turn precisely via toolCallId', () => {

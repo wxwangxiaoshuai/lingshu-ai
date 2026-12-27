@@ -186,7 +186,7 @@ export function SessionReplayDetailView({
         </InlineCallout>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-5">
           <Card>
             <div className="space-y-3">
@@ -204,7 +204,8 @@ export function SessionReplayDetailView({
                 />
               </div>
 
-              {leftView === 'conversation' ? (
+              <div className="lg:max-h-[calc(100vh-280px)] lg:overflow-y-auto lg:pr-1">
+                {leftView === 'conversation' ? (
                 <SessionConversationView
                   events={replay.events ?? []}
                   activeToolCallId={selectedStep?.toolCallId}
@@ -241,6 +242,7 @@ export function SessionReplayDetailView({
               ) : (
                 <EmptyState title="暂无执行记录" description="会话开始执行后，步骤会显示在这里。" />
               )}
+              </div>
             </div>
           </Card>
 

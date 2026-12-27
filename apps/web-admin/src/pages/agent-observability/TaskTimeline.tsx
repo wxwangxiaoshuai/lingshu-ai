@@ -5,6 +5,7 @@ import {
 } from '@lingshu/shared';
 import { Button, Progress, StatusBadge, Surface, Text } from '@lingshu/ui';
 import { formatDurationMs, formatStepStatus, resolveAgentDisplay } from './observability-helpers';
+import { formatToolLabel } from './payload-formatter';
 
 export const stepLabels: Record<AdminTaskGraphStepDto['entryKind'], string> = {
   LLM_STEP: '模型推理',
@@ -73,7 +74,7 @@ export function TaskTimeline({ node, selected, onSelect, busy }: TimelineProps) 
             const isSelected = selected?.entryId === step.entryId;
             const pct = step.durationMs ? Math.min(100, Math.max(4, Math.round((step.durationMs / maxStepMs) * 100))) : 0;
             const labelText = step.toolName
-              ? `#${step.stepSeq} · ${step.toolName}`
+              ? `#${step.stepSeq} · ${formatToolLabel(step.toolName)}`
               : `#${step.stepSeq} · ${stepLabels[step.entryKind]}`;
             return (
               <div key={step.entryId} className="space-y-1">
