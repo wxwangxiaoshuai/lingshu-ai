@@ -14,6 +14,8 @@ export interface ViralRadarCardProps {
   readonly insightText: string;
   readonly formatLabel: string;
   readonly isHighPotential?: boolean;
+  readonly isIgnored?: boolean;
+  readonly chaseLoading?: boolean;
   readonly onInspect: () => void;
   readonly onIgnore: () => void;
   readonly onStartChase: () => void;
@@ -29,7 +31,7 @@ export function ViralRadarCard(props: ViralRadarCardProps) {
         type="button"
         aria-label={`查看拆解 · ${props.title}`}
         onClick={props.onInspect}
-        className="relative -mx-4 -mt-4 mb-1 flex h-[180px] items-start justify-between overflow-hidden bg-surface-subtle px-3.5 py-3.5 text-left"
+        className="relative -mx-4 -mt-4 mb-1 flex h-[180px] items-start justify-between overflow-hidden bg-surface-subtle px-3.5 py-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/50"
       >
         {props.coverUrl ? (
           <img
@@ -67,11 +69,17 @@ export function ViralRadarCard(props: ViralRadarCardProps) {
       <div className={cn('mt-auto flex flex-wrap items-center justify-between gap-2 pt-3.5 text-caption text-content-muted')}>
         <span>{props.formatLabel}</span>
         <div className="flex items-center gap-1.5">
-          <ViralButton size="card" variant="ghost" onClick={props.onIgnore}>
-            忽略
+          <ViralButton size="card" variant="ghost" disabled={props.chaseLoading} onClick={props.onIgnore}>
+            {props.isIgnored ? '恢复推荐' : '忽略'}
           </ViralButton>
-          <ViralButton size="card" variant="primary" disabled={props.chaseDisabled} onClick={props.onStartChase}>
-            一键追爆
+          <ViralButton
+            size="card"
+            variant="primary"
+            loading={props.chaseLoading}
+            disabled={props.chaseDisabled}
+            onClick={props.onStartChase}
+          >
+            {props.chaseLoading ? '正在生成…' : '一键追爆'}
           </ViralButton>
         </div>
       </div>

@@ -53,6 +53,7 @@ export function ViralSelect({ className, compact = true, ...rest }: ViralSelectP
 export interface ViralTabItem<T extends string> {
   readonly value: T;
   readonly label: ReactNode;
+  readonly badge?: number;
 }
 
 export interface ViralTabsProps<T extends string> {
@@ -79,7 +80,14 @@ export function ViralTabs<T extends string>(props: ViralTabsProps<T>) {
                 active ? 'font-semibold text-brand-hover' : 'font-normal text-content-muted hover:text-content',
               )}
             >
-              {item.label}
+              <span className="inline-flex items-center gap-1.5">
+                {item.label}
+                {item.badge != null && item.badge > 0 ? (
+                  <span className="num inline-flex min-w-5 items-center justify-center rounded-full bg-surface-selected px-1.5 py-0.5 font-mono text-caption font-semibold text-brand-action">
+                    {item.badge}
+                  </span>
+                ) : null}
+              </span>
               {/* 选中与键盘焦点都只显示底部指示条，不画外围方框 */}
               <span
                 className={cn(

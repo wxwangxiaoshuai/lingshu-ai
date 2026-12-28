@@ -1,3 +1,4 @@
+import { StoryboardPreview } from './storyboard-preview.js';
 import {
   HITL_APPROVAL_STATUS_LABELS,
   VIRAL_CONTENT_FORMAT_LABELS,
@@ -8,10 +9,12 @@ import {
   type ViralPublishCardProps,
 } from '@lingshu/shared';
 import { StatusBadge, Tag } from '../tag.js';
+import { A2uiListItem, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 /** A2UI 业务卡 1：爆款拆解卡（严守五类契约，支持 4 态与回放收敛） */
-export function ViralDeconstructCard({ props }: { readonly props: ViralDeconstructCardProps }) {
+function ViralDeconstructCardInner({ props }: { readonly props: ViralDeconstructCardProps }) {
   if (props.resolvedState === 'GENERATED') {
     return (
       <LiquidSurfaceFrame
@@ -23,6 +26,7 @@ export function ViralDeconstructCard({ props }: { readonly props: ViralDeconstru
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={props.title}
       footerActions={
         <>
           <LiquidActionButton
@@ -31,7 +35,7 @@ export function ViralDeconstructCard({ props }: { readonly props: ViralDeconstru
             action={{ kind: 'INSPECT_NAV', target: { routePath: props.viralCenterPath } }}
           />
           <LiquidActionButton
-            label="按此基因生成本品牌内容"
+            label="按此模板生成本店内容"
             variant="primary"
             action={{
               kind: 'AGENT_CONTINUE',
@@ -44,27 +48,27 @@ export function ViralDeconstructCard({ props }: { readonly props: ViralDeconstru
       }
     >
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Tag tone="blue">{props.sourceLabel}</Tag>
-          <Tag tone="gray">{props.hookType}</Tag>
-          <Tag tone="gray">{VIRAL_CONTENT_FORMAT_LABELS[props.recommendedFormat]}</Tag>
-        </div>
-        <h4 className="text-pretty text-section font-semibold text-brand-action">爆款基因拆解完成</h4>
-        <p className="text-caption text-content-muted">
-          来源：{props.sourceLabel}「{props.title}」 · {props.hookType} · {VIRAL_CONTENT_FORMAT_LABELS[props.recommendedFormat]}
-        </p>
-        <div className="divide-y divide-hairline border-y border-hairline text-caption leading-relaxed text-content">
+        <A2uiMeta
+          items={[
+            `来源：${props.sourceLabel}`,
+            `钩子类型：${props.hookType}`,
+            `推荐形式：${VIRAL_CONTENT_FORMAT_LABELS[props.recommendedFormat]}`,
+          ]}
+        />
+        <ul className="flex flex-col gap-2">
           {props.highlights.map((h, i) => (
-            <p key={i} className="py-1.5">{h}</p>
+            <A2uiListItem key={i}>
+              <p className="text-body leading-relaxed text-content">{h}</p>
+            </A2uiListItem>
           ))}
-        </div>
+        </ul>
       </div>
     </LiquidSurfaceFrame>
   );
 }
 
 /** A2UI 业务卡 2：追爆草稿与审批卡（R2-P1-1：HITL_DECISION 仅传 APPROVED/REJECTED + 必填 idempotencyKey） */
-export function ViralDraftCard({
+function ViralDraftCardInner({
   props,
   readonlyMode = false,
 }: {
@@ -95,9 +99,10 @@ export function ViralDraftCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={props.title}
       footerActions={
         <>
-          {!readonlyMode ? (
+          {!readonlyMode && (!props.approvalId || canApprove) ? (
             <LiquidActionButton
               label="微调分镜与预览"
               variant="secondary"
@@ -168,22 +173,9 @@ export function ViralDraftCard({
             <StatusBadge tone="red">跨平台差异不足</StatusBadge>
           ) : null}
         </div>
-        <h4 className="text-pretty text-section font-semibold text-brand-action">追爆成稿与轻量短视频已就绪</h4>
-        <p className="text-caption text-content-muted">{props.title}</p>
-        <p className="line-clamp-2 text-caption text-content-muted">{props.summaryPreview}</p>
+        <A2uiMeta items={[props.title, props.summaryPreview]} />
         {props.storyboardThumbs.length > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {props.storyboardThumbs.slice(0, 4).map((thumb, idx) => (
-              <img
-                key={`${thumb}-${idx}`}
-                src={thumb}
-                alt=""
-                width={76}
-                height={56}
-                className="h-14 w-[76px] rounded-md object-cover"
-              />
-            ))}
-          </div>
+          <StoryboardPreview key={props.draftId} thumbs={props.storyboardThumbs} />
         ) : null}
         {props.cannotDecideReason && !canApprove ? (
           <p className="text-caption text-content-muted">{props.cannotDecideReason}</p>
@@ -194,21 +186,12 @@ export function ViralDraftCard({
 }
 
 /** A2UI 业务卡 3：追爆矩阵发布状态卡（支持单行 DIRECT_API 重试/核实与 ROI 深链） */
-export function ViralPublishCard({ props }: { readonly props: ViralPublishCardProps }) {
+function ViralPublishCardInner({ props }: { readonly props: ViralPublishCardProps }) {
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      footerActions={
-        <LiquidActionButton
-          label="查看效果与 ROI"
-          variant="secondary"
-          action={{ kind: 'INSPECT_NAV', target: { routePath: props.roiRoutePath } }}
-        />
-      }
-    >
-      <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-section font-semibold text-content">多平台矩阵发布进度</span>
+      title="多平台矩阵发布进度"
+      headerExtra={
           <StatusBadge
             tone={
               props.taskStatus === 'PUBLISHED'
@@ -222,11 +205,20 @@ export function ViralPublishCard({ props }: { readonly props: ViralPublishCardPr
           >
             {VIRAL_TASK_STATUS_LABELS[props.taskStatus]}
           </StatusBadge>
-        </div>
+      }
+      footerActions={
+        <LiquidActionButton
+          label="查看带客效果"
+          variant="secondary"
+          action={{ kind: 'INSPECT_NAV', target: { routePath: props.roiRoutePath } }}
+        />
+      }
+    >
+      <div className="flex flex-col gap-2.5">
         <p className="text-caption text-content-muted">{props.summaryText}</p>
-        <div className="divide-y divide-hairline rounded-md border border-hairline">
+        <div className="flex flex-col gap-2">
           {props.items.map((item) => (
-            <div key={item.publishItemId} className="flex items-center justify-between gap-2 px-3 py-2 text-caption">
+            <div key={item.publishItemId} className="a2ui-syn-row">
               <div className="min-w-0">
                 <span className="block truncate font-medium text-content">
                   {item.platformLabel} · {item.accountDisplayName}
@@ -274,5 +266,32 @@ export function ViralPublishCard({ props }: { readonly props: ViralPublishCardPr
         </div>
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function ViralDeconstructCard(props: Parameters<typeof ViralDeconstructCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="viral_deconstruct_card">
+      <ViralDeconstructCardInner {...props} />
+    </A2uiCardNameProvider>
+  );
+}
+
+
+export function ViralDraftCard(props: Parameters<typeof ViralDraftCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="viral_draft_card">
+      <ViralDraftCardInner {...props} />
+    </A2uiCardNameProvider>
+  );
+}
+
+
+export function ViralPublishCard(props: Parameters<typeof ViralPublishCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="viral_publish_card">
+      <ViralPublishCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

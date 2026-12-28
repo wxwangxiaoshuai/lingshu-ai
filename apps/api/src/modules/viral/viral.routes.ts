@@ -189,7 +189,22 @@ export function registerMerchantViralRoutes(app: FastifyInstance, deps: Merchant
         viralRepository.listDraftsByTask(tx, ctx.tenantId, taskId),
         viralRepository.listPublishItemsByTask(tx, ctx.tenantId, taskId),
       ]);
-      return { task, drafts, publishItems };
+      const rawRenderJobs = await viralRepository.listLatestRenderJobsByDraftIds(
+        tx,
+        ctx.tenantId,
+        drafts.map((d) => d.id as never),
+      );
+      const renderJobs = rawRenderJobs.map((job) => ({
+        id: job.id,
+        draftId: job.draftId,
+        draftVersion: job.draftVersion,
+        status: job.status,
+        errorMessage: job.errorMessage ?? null,
+        createdAt: job.createdAt.toISOString(),
+        startedAt: job.startedAt?.toISOString() ?? null,
+        finishedAt: job.finishedAt?.toISOString() ?? null,
+      }));
+      return { task, drafts, publishItems, renderJobs };
     });
     return ApiResult.ok(data, req.traceId);
   });

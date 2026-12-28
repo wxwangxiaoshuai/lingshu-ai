@@ -581,6 +581,26 @@ export const viralRepository = {
     return rows[0] ?? null;
   },
 
+  /** 按草稿 ID 批量查询每个草稿最新一条渲染任务（显式租户隔离 + 去重） */
+  async listLatestRenderJobsByDraftIds(
+    tx: TenantTx,
+    tenantId: TenantId,
+    draftIds: readonly ViralDraftId[],
+  ) {
+    const uniqueIds = [...new Set(draftIds)];
+    if (uniqueIds.length === 0) return [];
+    const rows = await createTenantScope(tx, tenantId)
+      .selectFrom(viralRenderJobs, inArray(viralRenderJobs.draftId, uniqueIds))
+      .orderBy(desc(viralRenderJobs.createdAt));
+    const latestByDraft = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (!latestByDraft.has(row.draftId)) {
+        latestByDraft.set(row.draftId, row);
+      }
+    }
+    return [...latestByDraft.values()];
+  },
+
   async updateRenderJob(
     tx: TenantTx,
     tenantId: TenantId,

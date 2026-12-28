@@ -62,7 +62,7 @@ export function ViralGeneCard(props: ViralGeneCardProps) {
         <div className="flex items-center gap-2">
           {props.extraActions}
           <ViralButton size="card" variant="primary" onClick={props.onReuse}>
-            复用此基因创作
+            用此模板创作
           </ViralButton>
         </div>
       </div>

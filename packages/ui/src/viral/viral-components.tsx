@@ -7,6 +7,7 @@ export {
 } from './viral-feed-composer.js';
 export {
   ViralPhoneStage,
+  type ViralPhoneRenderStatus,
   type ViralPhoneStageProps,
   type ViralPhoneSubtitleStyle,
 } from './viral-phone-stage.js';

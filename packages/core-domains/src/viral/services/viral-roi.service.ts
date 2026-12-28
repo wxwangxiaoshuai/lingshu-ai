@@ -213,6 +213,7 @@ export function createViralRoiService(deps: ViralCoreDeps) {
           }
           return {
             publishItemId: work.id,
+            taskId: work.taskId,
             storeId: work.storeId,
             platform: work.platform,
             accountDisplayName: work.accountDisplayName,

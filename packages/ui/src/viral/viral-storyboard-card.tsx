@@ -46,6 +46,8 @@ export function ViralStoryboardCard(props: ViralStoryboardCardProps) {
         </div>
         <Textarea
           aria-label={`分镜 ${props.index} 口播词`}
+          name={`viralStoryboardSpoken_${props.index}`}
+          autoComplete="off"
           rows={3}
           value={props.spokenText}
           onChange={(e) => props.onChangeSpokenText(e.target.value)}

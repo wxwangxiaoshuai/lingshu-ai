@@ -38,8 +38,33 @@ export function ViralFeedComposer(props: ViralFeedComposerProps) {
     if (props.onFilesSelected) fileRef.current?.click();
     else props.onPickImages?.();
   };
+
+  /** 统一拦截粘贴事件中的截图文件，无需手动保存再选文件 */
+  const handlePaste: React.ClipboardEventHandler<HTMLDivElement> = (event) => {
+    if (!props.onFilesSelected) return;
+    const files: File[] = [];
+    for (const item of Array.from(event.clipboardData?.items ?? [])) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
+    if (files.length > 0) {
+      event.preventDefault();
+      props.onFilesSelected(files);
+    }
+  };
+
+  /** 支持将本机图片直接拖入上传区 */
+  const handleDrop: React.DragEventHandler<HTMLButtonElement> = (event) => {
+    event.preventDefault();
+    if (!props.onFilesSelected) return;
+    const files = Array.from(event.dataTransfer?.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (files.length > 0) props.onFilesSelected(files);
+  };
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4" onPaste={handlePaste}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <SegmentedControl
           aria-label="参考内容类型"
@@ -85,7 +110,7 @@ export function ViralFeedComposer(props: ViralFeedComposerProps) {
                     type="button"
                     aria-label={`预览第 ${idx + 1} 张图片`}
                     onClick={() => props.onPreviewImage?.(img.id)}
-                    className="block h-[75px] w-full overflow-hidden rounded-md"
+                    className="block h-[75px] w-full overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
                   >
                     <img src={img.previewUrl} alt="" width={120} height={75} className="h-full w-full object-cover" />
                   </button>
@@ -93,7 +118,7 @@ export function ViralFeedComposer(props: ViralFeedComposerProps) {
                     type="button"
                     aria-label={`移除第 ${idx + 1} 张图片`}
                     onClick={() => props.onRemoveImage?.(img.id)}
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-viral-cover-chip text-caption text-surface"
+                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-viral-cover-chip text-caption text-surface outline-none focus-visible:ring-2 focus-visible:ring-surface"
                   >
                     ×
                   </button>
@@ -104,8 +129,10 @@ export function ViralFeedComposer(props: ViralFeedComposerProps) {
                   type="button"
                   aria-label="添加参考图片"
                   onClick={pick}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={handleDrop}
                   className={cn(
-                    'flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-brand/40 bg-workspace text-caption text-content-muted',
+                    'flex flex-col items-center justify-center gap-1 rounded-md border border-dashed border-brand/40 bg-workspace text-caption text-content-muted outline-none transition-colors duration-fast hover:border-brand focus-visible:ring-2 focus-visible:ring-brand/40',
                     images.length === 0 ? 'col-span-3 row-span-2' : '',
                   )}
                 >

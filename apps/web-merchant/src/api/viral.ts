@@ -6,135 +6,21 @@ import type {
   ReconcileViralPublishBody,
   RenderViralDraftBody,
   UpdateViralDraftBody,
-  ViralComplianceStatus,
-  ViralContentFormat,
-  ViralMonitorDto,
-  ViralPlatform,
-  ViralPublishItemStatus,
-  ViralSourceType,
-  ViralTaskStatus,
 } from '@lingshu/shared';
 import { merchantFetch } from '../api-client';
+import type {
+  ViralCandidateAssetView,
+  ViralDraftView,
+  ViralGeneView,
+  ViralMetricsSnapshotView,
+  ViralMonitorsResponse,
+  ViralRadarItemView,
+  ViralRoiOverviewResponse,
+  ViralTaskDetailResponse,
+  ViralTaskSummaryView,
+} from './viral-types';
 
-export interface ViralMonitorsResponse {
-  readonly quota: {
-    readonly planCode: string;
-    readonly usedKeywords: number;
-    readonly maxKeywords: number;
-    readonly usedBenchmarkAccounts: number;
-    readonly maxBenchmarkAccounts: number;
-    readonly sweepCadence: string;
-  };
-  readonly items: readonly ViralMonitorDto[];
-}
-
-export interface ViralRadarItemView {
-  readonly id: string;
-  readonly storeId: string;
-  readonly sourceType: ViralSourceType | string;
-  readonly platform: string;
-  readonly title: string;
-  readonly authorName: string | null;
-  readonly sourceUrl?: string | null;
-  readonly coverFileId?: string | null;
-  readonly durationSec: number | null;
-  readonly imageCount: number | null;
-  readonly metricsJson?: Record<string, unknown>;
-  readonly highPotentialReason: string | null;
-  readonly isHighPotential: boolean;
-  readonly recommendedFormat: ViralContentFormat;
-  readonly status: 'NEW' | 'IGNORED' | 'CONVERTED';
-}
-
-export interface ViralTaskSummaryView {
-  readonly id: string;
-  readonly storeId: string;
-  readonly sourceType: ViralSourceType | string;
-  readonly title: string;
-  readonly status: ViralTaskStatus | string;
-  readonly updatedAt: string;
-  readonly contentFormat?: ViralContentFormat | null;
-  readonly platforms?: readonly ViralPlatform[];
-  readonly complianceStatus?: ViralComplianceStatus | null;
-  readonly needHumanItemId?: string | null;
-  readonly reconcileItemId?: string | null;
-}
-
-export interface ViralGeneView {
-  readonly id: string;
-  readonly scope: 'BRAND_SHARED' | 'STORE_ONLY';
-  readonly name: string;
-  readonly hookType: string;
-  readonly recommendedFormat: ViralContentFormat;
-  readonly reuseCount: number;
-  readonly totalLeadsAttributed: number;
-  readonly totalDealsWon: number;
-  readonly lastReusedAt?: string | null;
-  readonly storeId?: string | null;
-}
-
-export interface ViralRoiOverviewResponse {
-  readonly canViewLeads: boolean;
-  readonly summary: {
-    readonly publishedCount: number;
-    readonly totalExposure: number;
-    readonly aggregateEngagementRate: number | null;
-    readonly totalLeads?: number;
-    readonly totalIntentA?: number;
-    readonly totalWonDeals?: number;
-    readonly totalWonAmountCents?: number;
-  };
-  readonly works: ReadonlyArray<{
-    readonly publishItemId: string;
-    readonly platform: string;
-    readonly accountDisplayName: string;
-    readonly title: string;
-    readonly contentFormat?: ViralContentFormat;
-    readonly exposure: number | null;
-    readonly likes?: number | null;
-    readonly collects?: number | null;
-    readonly comments?: number | null;
-    readonly metricsStatus: string;
-    readonly leadCount?: number;
-    readonly intentACount?: number;
-    readonly wonDealCount?: number;
-    readonly wonAmountCents?: number | null;
-  }>;
-}
-
-export interface ViralDraftView {
-  readonly id: string;
-  readonly version: number;
-  readonly contentSnapshotHash: string;
-  readonly platform: string;
-  readonly contentFormat: ViralContentFormat;
-  readonly title: string;
-  readonly bodyText: string;
-  readonly scriptText?: string;
-  readonly hashtagsJson?: readonly string[];
-  readonly videoPackJson?: Record<string, unknown>;
-  readonly complianceStatus: ViralComplianceStatus;
-  readonly diffCheckStatus: 'PASS' | 'BLOCKED';
-  readonly storyboardJson: ReadonlyArray<{
-    readonly segmentId?: string;
-    readonly timeRangeLabel?: string;
-    readonly assetId?: string | null;
-    readonly assetName?: string;
-    readonly spokenText?: string;
-  }>;
-}
-
-export interface ViralTaskDetailResponse {
-  readonly task: ViralTaskSummaryView;
-  readonly drafts: readonly ViralDraftView[];
-  readonly publishItems: ReadonlyArray<{
-    readonly id: string;
-    readonly platform: string;
-    readonly accountSlotId: string;
-    readonly accountDisplayName: string;
-    readonly status: ViralPublishItemStatus | string;
-  }>;
-}
+export type * from './viral-types';
 
 export const viralApi = {
   getMonitors(storeId?: string, signal?: AbortSignal) {
@@ -178,6 +64,12 @@ export const viralApi = {
       body: JSON.stringify(body),
     });
   },
+  retryDeconstruct(taskId: string) {
+    return merchantFetch(`/api/v1/merchant/viral/tasks/${encodeURIComponent(taskId)}/deconstruct/retry`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
   generateDrafts(taskId: string, body: GenerateViralDraftsBody) {
     return merchantFetch(`/api/v1/merchant/viral/tasks/${encodeURIComponent(taskId)}/generate`, {
       method: 'POST',
@@ -198,15 +90,21 @@ export const viralApi = {
     );
   },
   updateDraft(draftId: string, body: UpdateViralDraftBody) {
-    return merchantFetch(`/api/v1/merchant/viral/drafts/${encodeURIComponent(draftId)}`, {
+    return merchantFetch<ViralDraftView>(`/api/v1/merchant/viral/drafts/${encodeURIComponent(draftId)}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     });
   },
   renderDraft(draftId: string, body: RenderViralDraftBody) {
-    return merchantFetch(`/api/v1/merchant/viral/drafts/${encodeURIComponent(draftId)}/render`, {
+    return merchantFetch<{ readonly renderJobId?: string }>(
+      `/api/v1/merchant/viral/drafts/${encodeURIComponent(draftId)}/render`,
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+  },
+  cancelRenderJob(jobId: string) {
+    return merchantFetch(`/api/v1/merchant/viral/render-jobs/${encodeURIComponent(jobId)}/cancel`, {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: JSON.stringify({}),
     });
   },
   publishTask(taskId: string, body: PublishViralTaskBody) {
@@ -233,6 +131,12 @@ export const viralApi = {
       body: JSON.stringify(body),
     });
   },
+  cancelPublishItem(itemId: string) {
+    return merchantFetch(`/api/v1/merchant/viral/publish-items/${encodeURIComponent(itemId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  },
   listGenes(storeId?: string, signal?: AbortSignal) {
     const qs = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
     return merchantFetch<{ readonly items: readonly ViralGeneView[] }>(
@@ -240,9 +144,21 @@ export const viralApi = {
       { signal },
     );
   },
+  promoteTaskToGene(taskId: string, body: { readonly name: string; readonly scope: 'BRAND_SHARED' | 'STORE_ONLY' }) {
+    return merchantFetch(`/api/v1/merchant/viral/genes/from-task/${encodeURIComponent(taskId)}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
   getRoiOverview(storeId?: string, signal?: AbortSignal) {
     const qs = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
     return merchantFetch<ViralRoiOverviewResponse>(`/api/v1/merchant/viral/roi/summary${qs}`, { signal });
+  },
+  getWorkTrend(itemId: string, signal?: AbortSignal) {
+    return merchantFetch<{ readonly items: readonly ViralMetricsSnapshotView[] }>(
+      `/api/v1/merchant/viral/roi/works/${encodeURIComponent(itemId)}/trend`,
+      { signal },
+    );
   },
   refreshWorkMetrics(itemId: string) {
     return merchantFetch(`/api/v1/merchant/viral/roi/works/${encodeURIComponent(itemId)}/refresh`, {
@@ -250,19 +166,29 @@ export const viralApi = {
       body: JSON.stringify({}),
     });
   },
-  listCandidateAssets(storeId?: string, signal?: AbortSignal) {
-    const q = new URLSearchParams({ page: '1', pageSize: '20' });
-    if (storeId) q.set('storeId', storeId);
-    return merchantFetch<{ readonly items: ReadonlyArray<{ readonly id: string; readonly title: string; readonly kind?: string }> }>(
+  /** 严格对齐 /api/v1/merchant/assets .strict() 查询契约 */
+  listCandidateAssets(
+    params?: { readonly storeId?: string; readonly mediaType?: 'IMAGE' | 'VIDEO'; readonly q?: string; readonly limit?: number },
+    signal?: AbortSignal,
+  ) {
+    const q = new URLSearchParams({ status: 'ACTIVE', limit: String(params?.limit ?? 24) });
+    if (params?.storeId) q.set('storeId', params.storeId);
+    if (params?.mediaType) q.set('mediaType', params.mediaType);
+    if (params?.q?.trim()) q.set('q', params.q.trim());
+    return merchantFetch<{ readonly items: readonly ViralCandidateAssetView[] }>(
       `/api/v1/merchant/assets?${q.toString()}`,
       { signal },
     );
   },
   listDesktopSlots(platform?: string, signal?: AbortSignal) {
     const qs = platform ? `?platform=${encodeURIComponent(platform)}` : '';
-    return merchantFetch<{ readonly items: ReadonlyArray<{ readonly id: string; readonly platform: string; readonly accountLabel?: string; readonly health?: string }> }>(
-      `/api/v1/merchant/desktop/slots${qs}`,
-      { signal },
-    );
+    return merchantFetch<{
+      readonly items: ReadonlyArray<{
+        readonly id: string;
+        readonly platform: string;
+        readonly accountLabel?: string;
+        readonly health?: string;
+      }>;
+    }>(`/api/v1/merchant/desktop/slots${qs}`, { signal });
   },
 };

@@ -14,6 +14,7 @@ const COMPLIANCE_RANK: Record<ViralComplianceStatus, number> = {
 };
 
 export interface ViralTaskListDraftSlice {
+  readonly id?: string;
   readonly taskId: string;
   readonly platform: ViralPlatform;
   readonly contentFormat: ViralContentFormat;
@@ -23,7 +24,21 @@ export interface ViralTaskListDraftSlice {
 export interface ViralTaskListPublishSlice {
   readonly id: string;
   readonly taskId: string;
+  readonly platform?: ViralPlatform;
+  readonly accountDisplayName?: string;
   readonly status: ViralPublishItemStatus;
+  readonly failureConfirmedUnsubmitted?: boolean;
+  readonly scheduledAt?: Date | string | null;
+  readonly hiddenFromList?: boolean;
+}
+
+export interface ViralTaskListPublishItemSummary {
+  readonly id: string;
+  readonly platform: ViralPlatform;
+  readonly accountDisplayName: string;
+  readonly status: ViralPublishItemStatus;
+  readonly failureConfirmedUnsubmitted: boolean;
+  readonly scheduledAt: string | null;
 }
 
 export interface ViralTaskListSource {
@@ -44,9 +59,11 @@ export interface ViralTaskListItemView {
   readonly updatedAt: string;
   readonly contentFormat: ViralContentFormat | null;
   readonly platforms: readonly ViralPlatform[];
+  readonly draftIds: readonly string[];
   readonly complianceStatus: ViralComplianceStatus | null;
   readonly needHumanItemId: string | null;
   readonly reconcileItemId: string | null;
+  readonly publishItems: readonly ViralTaskListPublishItemSummary[];
 }
 
 function worstCompliance(drafts: readonly ViralTaskListDraftSlice[]): ViralComplianceStatus | null {
@@ -77,8 +94,9 @@ export function toViralTaskListItems(
 
   return tasks.map((task) => {
     const taskDrafts = draftsByTask.get(task.id) ?? [];
-    const taskItems = itemsByTask.get(task.id) ?? [];
+    const taskItems = (itemsByTask.get(task.id) ?? []).filter((item) => item.hiddenFromList !== true);
     const platforms = [...new Set(taskDrafts.map((d) => d.platform))];
+    const draftIds = taskDrafts.map((d) => d.id).filter((id): id is string => Boolean(id));
     return {
       id: task.id,
       storeId: task.storeId,
@@ -88,9 +106,23 @@ export function toViralTaskListItems(
       updatedAt: typeof task.updatedAt === 'string' ? task.updatedAt : task.updatedAt.toISOString(),
       contentFormat: taskDrafts[0]?.contentFormat ?? null,
       platforms,
+      draftIds,
       complianceStatus: worstCompliance(taskDrafts),
       needHumanItemId: taskItems.find((i) => i.status === 'NEED_HUMAN')?.id ?? null,
       reconcileItemId: taskItems.find((i) => i.status === 'NEEDS_RECONCILE')?.id ?? null,
+      publishItems: taskItems.map((i) => ({
+        id: i.id,
+        platform: (i.platform ?? 'douyin') as ViralPlatform,
+        accountDisplayName: i.accountDisplayName ?? '未命名账号',
+        status: i.status,
+        failureConfirmedUnsubmitted: Boolean(i.failureConfirmedUnsubmitted),
+        scheduledAt:
+          i.scheduledAt == null
+            ? null
+            : typeof i.scheduledAt === 'string'
+              ? i.scheduledAt
+              : i.scheduledAt.toISOString(),
+      })),
     };
   });
 }

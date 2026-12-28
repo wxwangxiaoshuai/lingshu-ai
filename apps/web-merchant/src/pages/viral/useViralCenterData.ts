@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { previewUploadedFile } from '../../api/file-api';
 import {
   viralApi,
@@ -11,14 +11,14 @@ import {
 } from '../../api/viral';
 import { toast } from '@lingshu/ui';
 
-const DEFAULT_GENERATE = {
-  platforms: ['douyin', 'xiaohongshu', 'wechat_channels'] as Array<'douyin' | 'xiaohongshu' | 'wechat_channels'>,
-  formats: ['LIGHT_VIDEO', 'IMAGE_NOTE', 'SPOKEN_SCRIPT'] as Array<'LIGHT_VIDEO' | 'IMAGE_NOTE' | 'SPOKEN_SCRIPT'>,
+export const DEFAULT_GENERATE = {
+  platforms: ['douyin', 'xiaohongshu'] as Array<'douyin' | 'xiaohongshu' | 'wechat_channels'>,
+  formats: ['LIGHT_VIDEO', 'IMAGE_NOTE'] as Array<'LIGHT_VIDEO' | 'IMAGE_NOTE' | 'SPOKEN_SCRIPT'>,
   attributionHookType: 'SECRET_CODE' as const,
 };
 
-/** 追爆中心列表加载、封面签发与任务草稿打开 */
-export function useViralCenterData(scopedStoreId: string | undefined, includeIgnored: boolean) {
+/** 追爆中心数据加载、封面签发与任务草稿直达打开 */
+export function useViralCenterData(scopedStoreId: string | undefined) {
   const [loading, setLoading] = useState(true);
   const [monitors, setMonitors] = useState<ViralMonitorsResponse | null>(null);
   const [radarItems, setRadarItems] = useState<readonly ViralRadarItemView[]>([]);
@@ -28,7 +28,9 @@ export function useViralCenterData(scopedStoreId: string | undefined, includeIgn
   const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
   const [editorTask, setEditorTask] = useState<ViralTaskSummaryView | null>(null);
   const [editorDetail, setEditorDetail] = useState<ViralTaskDetailResponse | null>(null);
+  const [editorInitialDraftId, setEditorInitialDraftId] = useState<string | null>(null);
   const [editorLoading, setEditorLoading] = useState(false);
+  const openSeqRef = useRef(0);
 
   const loadAll = useCallback(
     async (signal?: AbortSignal) => {
@@ -53,32 +55,38 @@ export function useViralCenterData(scopedStoreId: string | undefined, includeIgn
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [scopedStoreId, includeIgnored],
+    [scopedStoreId],
   );
 
   useEffect(() => {
+    let cancelled = false;
     const ids = [...new Set(radarItems.map((i) => i.coverFileId).filter((id): id is string => Boolean(id)))];
     if (ids.length === 0) return;
     void Promise.all(ids.map(async (id) => [id, await previewUploadedFile(id).catch(() => '')] as const)).then((pairs) => {
-      setCoverUrls(Object.fromEntries(pairs.filter(([, url]) => url)));
+      if (!cancelled) setCoverUrls(Object.fromEntries(pairs.filter(([, url]) => url)));
     });
+    return () => { cancelled = true; };
   }, [radarItems]);
 
-  const openEditorForTask = useCallback(async (row: ViralTaskSummaryView) => {
+  const openEditorForTask = useCallback(async (row: ViralTaskSummaryView, targetDraftId?: string | null) => {
+    const seq = ++openSeqRef.current;
     setEditorTask(row);
+    setEditorInitialDraftId(targetDraftId ?? null);
     setEditorDetail(null);
     setEditorLoading(true);
     try {
       let detail = await viralApi.getTaskDetail(row.id);
-      if (detail.drafts.length === 0) {
+      if (seq !== openSeqRef.current) return;
+      if (detail.drafts.length === 0 && row.status !== 'DECONSTRUCT_FAILED') {
         await viralApi.generateDrafts(row.id, { ...DEFAULT_GENERATE, idempotencyKey: `ui_gen_${row.id}` });
+        if (seq !== openSeqRef.current) return;
         detail = await viralApi.getTaskDetail(row.id);
       }
-      setEditorDetail(detail);
+      if (seq === openSeqRef.current) setEditorDetail(detail);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '加载任务草稿失败');
+      if (seq === openSeqRef.current) toast.error(err instanceof Error ? err.message : '加载任务草稿失败');
     } finally {
-      setEditorLoading(false);
+      if (seq === openSeqRef.current) setEditorLoading(false);
     }
   }, []);
 
@@ -93,12 +101,12 @@ export function useViralCenterData(scopedStoreId: string | undefined, includeIgn
     coverUrls,
     editorTask,
     editorDetail,
+    editorInitialDraftId,
     editorLoading,
     setEditorTask,
     setEditorDetail,
+    setEditorInitialDraftId,
     loadAll,
     openEditorForTask,
   };
 }
-
-export { DEFAULT_GENERATE };

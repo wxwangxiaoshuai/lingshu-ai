@@ -93,7 +93,7 @@ describe('Feature 931 @lingshu/ui viral & A2UI components (interactive + state m
     fireEvent.click(screen.getByRole('button', { name: '查看拆解 · 同城口腔真实探店避坑' }));
     fireEvent.click(screen.getByRole('button', { name: '忽略' }));
     fireEvent.click(screen.getByRole('button', { name: '一键追爆' }));
-    fireEvent.click(screen.getByRole('button', { name: '复用此基因创作' }));
+    fireEvent.click(screen.getByRole('button', { name: '用此模板创作' }));
     fireEvent.change(screen.getByLabelText('分镜 1 口播词'), { target: { value: '更新后的口播词' } });
 
     expect(onInspect).toHaveBeenCalledTimes(1);
@@ -215,6 +215,9 @@ describe('Feature 931 @lingshu/ui viral & A2UI components (interactive + state m
 
     fireEvent.click(screen.getByRole('button', { name: '在追爆中心查看' }));
     expect(onSafeNavigate).toHaveBeenCalledWith('/viral');
+
+    expect(screen.getByRole('button', { name: '按此模板生成本店内容' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查看带客效果' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '微调分镜与预览' }));
     expect(onInspectModal).toHaveBeenCalledWith({

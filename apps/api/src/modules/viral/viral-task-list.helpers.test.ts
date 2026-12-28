@@ -16,12 +16,14 @@ describe('toViralTaskListItems', () => {
       ],
       [
         {
+          id: 'vdrf_1',
           taskId: 'vtsk_1',
           platform: 'douyin',
           contentFormat: 'LIGHT_VIDEO',
           complianceStatus: 'PASS',
         },
         {
+          id: 'vdrf_2',
           taskId: 'vtsk_1',
           platform: 'xiaohongshu',
           contentFormat: 'IMAGE_NOTE',
@@ -29,8 +31,28 @@ describe('toViralTaskListItems', () => {
         },
       ],
       [
-        { id: 'vpub_human', taskId: 'vtsk_1', status: 'NEED_HUMAN' },
-        { id: 'vpub_ok', taskId: 'vtsk_1', status: 'PUBLISHED' },
+        {
+          id: 'vpub_human',
+          taskId: 'vtsk_1',
+          platform: 'douyin',
+          accountDisplayName: '抖音主号',
+          status: 'NEED_HUMAN',
+        },
+        {
+          id: 'vpub_ok',
+          taskId: 'vtsk_1',
+          platform: 'xiaohongshu',
+          accountDisplayName: '小红书主号',
+          status: 'PUBLISHED',
+        },
+        {
+          id: 'vpub_hidden',
+          taskId: 'vtsk_1',
+          platform: 'wechat_channels',
+          accountDisplayName: '已归档号',
+          status: 'FAILED',
+          hiddenFromList: true,
+        },
       ],
     );
 
@@ -39,9 +61,14 @@ describe('toViralTaskListItems', () => {
         id: 'vtsk_1',
         contentFormat: 'LIGHT_VIDEO',
         platforms: ['douyin', 'xiaohongshu'],
+        draftIds: ['vdrf_1', 'vdrf_2'],
         complianceStatus: 'WARNING',
         needHumanItemId: 'vpub_human',
         reconcileItemId: null,
+        publishItems: [
+          expect.objectContaining({ id: 'vpub_human', platform: 'douyin', status: 'NEED_HUMAN' }),
+          expect.objectContaining({ id: 'vpub_ok', platform: 'xiaohongshu', status: 'PUBLISHED' }),
+        ],
       }),
     ]);
   });
