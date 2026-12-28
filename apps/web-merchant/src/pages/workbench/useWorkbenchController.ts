@@ -1535,8 +1535,12 @@ export function useWorkbenchController(opts: {
           return res;
         },
         'billing.check_credits': async () => {
-          const summary = await merchantCreditApi.getSummary();
-          return { availablePoints: Math.max(0, summary.availablePoints) };
+          const summary = await merchantCreditApi.getSummary({ skipAuthRedirect: true });
+          const net =
+            typeof summary.signedNetAvailablePoints === 'number'
+              ? summary.signedNetAvailablePoints
+              : summary.availablePoints;
+          return { availablePoints: Math.max(0, net) };
         },
         'map.batch_import_leads': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
           const batchId = typeof payload.batchId === 'string' ? payload.batchId : '';

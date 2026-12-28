@@ -48,9 +48,9 @@ import {
   type WecomOpsConfirmCardProps,
   type WecomWakeupConfirmCardProps,
 } from '@lingshu/shared';
-import { ArrowRight, Sparkles, HandCoins } from 'lucide-react';
+import { ArrowRight, CheckCircle2, HandCoins, Sparkles } from 'lucide-react';
 import { CollaborationBrief } from './collaboration-brief.js';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
@@ -203,7 +203,7 @@ function TempHireConfirmCard({
   );
 }
 
-/** 积分不足前置拦截卡（支持充值后一键校验余额并继续刚才的任务） */
+/** 积分不足前置拦截卡：进入会话及返回页面时自动核对最新积分，足够时提示并仅展示「继续刚才的任务」，否则仅展示「前往充值」 */
 function CreditInsufficientCard({
   rawRequired,
   initialAvailable,
@@ -214,84 +214,141 @@ function CreditInsufficientCard({
   readonly readonlyMode?: boolean;
 }) {
   const [available, setAvailable] = useState(Math.max(0, initialAvailable));
-  const [checking, setChecking] = useState(false);
-  const [checkMsg, setCheckMsg] = useState<string | null>(null);
-  const { dispatch } = useLiquidActionDispatch();
+  const [resuming, setResuming] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { adapter, dispatch } = useLiquidActionDispatch();
 
   const hasKnownRequired = Number.isFinite(rawRequired) && rawRequired > 0;
+  const minNeed = hasKnownRequired ? rawRequired : 1;
+  const hasEnough = available >= minNeed;
   const gap = hasKnownRequired ? Math.max(0, rawRequired - available) : 0;
   const ratio = hasKnownRequired ? Math.min(100, Math.round((available / rawRequired) * 100)) : 0;
+  const canAutoCheck =
+    !readonlyMode && typeof adapter.directApiHandlers?.['billing.check_credits'] === 'function';
 
-  async function handleRecheckAndContinue() {
-    if (checking || readonlyMode) return;
-    setChecking(true);
-    setCheckMsg(null);
-    try {
-      const res = (await dispatch({
-        kind: 'DIRECT_API',
-        handlerKey: 'billing.check_credits',
-        payload: { requiredPoints: hasKnownRequired ? rawRequired : 1 },
-      })) as { readonly availablePoints?: number } | undefined;
-      const latest = typeof res?.availablePoints === 'number' ? Math.max(0, res.availablePoints) : available;
-      setAvailable(latest);
-      const minNeed = hasKnownRequired ? rawRequired : 1;
-      if (latest >= minNeed) {
-        await dispatch({
-          kind: 'AGENT_CONTINUE',
-          actionName: 'billing.resume_after_recharge',
-          readableIntent: '我已完成积分充值，请继续帮我处理刚才的任务',
-        });
-      } else {
-        const remainGap = Math.max(1, minNeed - latest);
-        setCheckMsg(`当前最新余额为 ${latest} 积分，还差 ${remainGap} 积分，请完成充值后再试。`);
+  // 进入聊天或充值后返回标签页时自动检查最新积分余额
+  useEffect(() => {
+    if (!canAutoCheck) return;
+    let active = true;
+    const syncBalance = async () => {
+      try {
+        const res = (await dispatch({
+          kind: 'DIRECT_API',
+          handlerKey: 'billing.check_credits',
+          payload: { requiredPoints: minNeed },
+        })) as { readonly availablePoints?: number } | undefined;
+        if (active && typeof res?.availablePoints === 'number' && Number.isFinite(res.availablePoints)) {
+          setAvailable(Math.max(0, res.availablePoints));
+          setErrorMsg(null);
+        }
+      } catch {
+        // 静默兜底：网络波动或无账本查询权限时沿用当前余额展示，不打断界面
       }
+    };
+    void syncBalance();
+    const onResumeView = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void syncBalance();
+    };
+    window.addEventListener('focus', onResumeView);
+    document.addEventListener('visibilitychange', onResumeView);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onResumeView);
+      document.removeEventListener('visibilitychange', onResumeView);
+    };
+  }, [canAutoCheck, dispatch, minNeed]);
+
+  async function handleContinue() {
+    if (resuming || readonlyMode) return;
+    setResuming(true);
+    setErrorMsg(null);
+    try {
+      if (canAutoCheck) {
+        const res = (await dispatch({
+          kind: 'DIRECT_API',
+          handlerKey: 'billing.check_credits',
+          payload: { requiredPoints: minNeed },
+        })) as { readonly availablePoints?: number } | undefined;
+        if (typeof res?.availablePoints === 'number' && Number.isFinite(res.availablePoints)) {
+          const latest = Math.max(0, res.availablePoints);
+          setAvailable(latest);
+          if (latest < minNeed) {
+            return;
+          }
+        }
+      }
+      await dispatch({
+        kind: 'AGENT_CONTINUE',
+        actionName: 'session.continue_previous_task',
+        readableIntent: '积分已充足，请继续帮我处理刚才的任务',
+      });
     } catch (err) {
-      setCheckMsg(err instanceof Error ? err.message : '查询最新余额失败，请稍后重试');
+      setErrorMsg(err instanceof Error ? err.message : '继续执行失败，请稍后重试');
     } finally {
-      setChecking(false);
+      setResuming(false);
     }
   }
 
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title="可用积分不足"
-      headerExtra={<StatusBadge tone="orange">暂未扣费</StatusBadge>}
+      title={hasEnough ? '积分已充足' : '可用积分不足'}
+      headerExtra={
+        hasEnough ? (
+          <StatusBadge tone="green">可以继续</StatusBadge>
+        ) : (
+          <StatusBadge tone="orange">暂未扣费</StatusBadge>
+        )
+      }
       footerActions={
-        <>
-          {!readonlyMode ? (
+        hasEnough ? (
+          !readonlyMode ? (
             <Button
               type="button"
-              variant="secondary"
+              variant="primary"
               size="sm"
-              loading={checking}
-              disabled={checking}
-              onClick={() => void handleRecheckAndContinue()}
+              loading={resuming}
+              disabled={resuming}
+              onClick={() => void handleContinue()}
             >
-              已充值，继续刚才的任务
+              继续刚才的任务
             </Button>
-          ) : null}
+          ) : undefined
+        ) : (
           <LiquidActionButton
             label="前往充值"
             variant="primary"
+            size="sm"
             action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
           />
-        </>
+        )
       }
     >
-      {hasKnownRequired ? (
+      {!hasEnough && hasKnownRequired ? (
         <A2uiMeter
           ratio={ratio}
           label={`当前可用 ${available} 积分 / 本次需要 ${rawRequired} 积分（还差 ${gap} 积分）`}
         />
       ) : null}
-      <p className="flex items-start gap-2 text-label text-content-muted">
-        <HandCoins size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-        {hasKnownRequired
-          ? '本次任务尚未扣费；充值完成后回到这里点「已充值，继续刚才的任务」即可接着办。'
-          : `当前可用 ${available} 积分，余额不足以发起本次任务。充值完成后回到这里即可一键继续。`}
-      </p>
-      {checkMsg ? <InlineCallout tone="warn">{checkMsg}</InlineCallout> : null}
+      {hasEnough ? (
+        <p className="flex items-start gap-2 text-label text-content">
+          <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
+          <span>
+            当前可用 {available} 积分，已满足本次任务所需，可以继续执行刚才的任务。
+          </span>
+        </p>
+      ) : (
+        <p className="flex items-start gap-2 text-label text-content-muted">
+          <HandCoins size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            {hasKnownRequired
+              ? '本次任务尚未扣费，充值完成后回到这里会自动检测并可继续执行。'
+              : `当前可用 ${available} 积分，余额不足以发起本次任务。充值完成后回到这里会自动检测并可继续执行。`}
+          </span>
+        </p>
+      )}
+      {errorMsg ? <InlineCallout tone="warn">{errorMsg}</InlineCallout> : null}
     </LiquidSurfaceFrame>
   );
 }

@@ -93,8 +93,8 @@ export interface ListMerchantLedgerParams {
 }
 
 export const merchantCreditApi = {
-  getSummary(): Promise<MerchantCreditSummaryDto> {
-    return merchantFetch<MerchantCreditSummaryDto>('/api/v1/merchant/credits/summary');
+  getSummary(options?: { readonly skipAuthRedirect?: boolean }): Promise<MerchantCreditSummaryDto> {
+    return merchantFetch<MerchantCreditSummaryDto>('/api/v1/merchant/credits/summary', options);
   },
 
   getUsageTrend(days: 7 | 30): Promise<MerchantCreditTrendDto> {

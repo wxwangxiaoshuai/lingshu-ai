@@ -409,4 +409,56 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
     expect(screen.getByText(/广告法第九条/)).toBeTruthy();
     expect(screen.getByText(/建议替换为「口碑优选」/)).toBeTruthy();
   });
+
+  it('credit_insufficient 进入会话自动检测积分：不足时仅展示前往充值，充足时提示可继续并仅展示继续按钮', async () => {
+    const frames: A2UIV1Message[] = [
+      {
+        version: '1.0',
+        updateComponents: {
+          surfaceId: sfc('sfc_credit_check'),
+          components: [
+            {
+              id: 'cr1',
+              component: 'credit_insufficient',
+              props: { requiredPoints: 50, availablePoints: 0 },
+            },
+          ],
+        },
+      },
+    ];
+
+    const checkInsufficient = vi.fn().mockResolvedValue({ availablePoints: 10 });
+    const { unmount } = render(
+      <A2UISurfaceRenderer
+        frames={frames}
+        adapter={{ directApiHandlers: { 'billing.check_credits': checkInsufficient } }}
+      />,
+    );
+    await waitFor(() => {
+      expect(checkInsufficient).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByText('可用积分不足')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '前往充值' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /继续/ })).toBeNull();
+    unmount();
+
+    const checkSufficient = vi.fn().mockResolvedValue({ availablePoints: 120 });
+    const onAgentContinue = vi.fn().mockResolvedValue(undefined);
+    render(
+      <A2UISurfaceRenderer
+        frames={frames}
+        adapter={{
+          directApiHandlers: { 'billing.check_credits': checkSufficient },
+          onAgentContinue,
+        }}
+      />,
+    );
+    expect(await screen.findByText('积分已充足')).toBeTruthy();
+    expect(screen.getByText('可以继续')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '前往充值' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '继续刚才的任务' }));
+    await waitFor(() => {
+      expect(onAgentContinue).toHaveBeenCalledTimes(1);
+    });
+  });
 });
