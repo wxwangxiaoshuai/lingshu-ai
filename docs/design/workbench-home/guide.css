@@ -1,0 +1,72 @@
+/* 三个入口允许分别使用。整行无底板，独立于下方输入框。 */
+[data-view=shop] #guide{
+  flex-wrap:nowrap;gap:22px;min-height:36px;margin:8px 0 16px;padding:0 2px;
+  background:none;border-radius:0;color:var(--secondary)
+}
+[data-view=shop] .progress{display:grid;grid-template-columns:34px auto;gap:9px;align-items:center}
+[data-view=shop] .progress b{font-weight:500;color:var(--blue-ink);font-size:14px;grid-column:2;grid-row:1}
+[data-view=shop] .progress span,.gauge{grid-column:1;grid-row:1;justify-self:center}
+[data-view=shop] .progress span{color:var(--secondary);font-size:11px;font-weight:500;line-height:1}
+.gauge{stroke-width:2.4;stroke-linecap:round}
+.gauge .pending{stroke:var(--guide-dim)}
+.gauge .filled{stroke:var(--brand)}
+[data-view=shop] #guide .divider{display:block;height:16px;background:var(--edge)}
+[data-view=shop] #guide .steps{flex:1;gap:10px;justify-content:space-between;order:0}
+[data-view=shop] #guide .steps button{
+  gap:7px;min-height:34px;padding:4px 16px;min-width:0;flex-direction:row;
+  color:var(--secondary);font-size:14px;border-radius:20px;border:1px solid var(--paper);
+  background:var(--guide-glass)
+}
+[data-view=shop] #guide .steps .next{
+  background:var(--paper);color:var(--action);font-weight:500;
+  border-color:var(--ref-wb-composer-b);box-shadow:var(--guide-glow)
+}
+[data-view=shop] #guide .steps .done .icon{color:var(--green)}
+[data-view=shop] #guide .steps button:is(:hover,:focus-visible){background:var(--paper);color:var(--action);border-color:var(--signal)}
+[data-view=shop] .steps .icon{transition:transform .2s}
+[data-view=shop] .steps button:is(:hover,:focus-visible) .icon{transform:translateY(-1px)}
+.wire{position:relative;height:4px;background:var(--guide-track) center / 6px 4px;min-width:12px;max-width:42px;flex:1;opacity:.8}
+.wire:has(+ .next)::after,.next + .wire::before{
+  content:"";position:absolute;top:0;width:4px;height:4px;border-radius:50%;background:var(--signal)
+}
+.wire:has(+ .next)::after{right:-3px}
+.next + .wire::before{left:-3px}
+[data-view=shop] #dismiss{width:28px;color:var(--muted)}
+[data-view=shop] #restore{text-align:left;margin-top:4px}
+[data-view=shop] #restore button{padding-inline:0;color:var(--action)}
+@media(min-width:711px){
+  [data-view=shop] .canvas:has(#guide:not([hidden])){padding-top:clamp(22px,calc(17dvh - 112px),84px);padding-bottom:0}
+  [data-view=shop] .canvas:has(#guide:not([hidden])) .hello{min-height:clamp(124px,19dvh,174px)}
+}
+@media(max-width:820px){
+  [data-view=shop] #guide{gap:14px}
+  [data-view=shop] #guide .steps button{padding-inline:12px;font-size:13px}
+  [data-view=shop] .wire{max-width:30px}
+}
+@media(max-width:710px){
+  [data-view=shop] #guide{gap:8px;margin:5px 0 12px;padding:0}
+  [data-view=shop] #guide .steps{gap:6px}
+  [data-view=shop] #guide .steps button{padding-inline:9px;gap:5px;font-size:12px}
+  [data-view=shop] .progress{gap:6px}
+  [data-view=shop] .progress b{font-size:13px}
+  [data-view=shop] #restore{margin:0}
+}
+@media(max-width:600px){
+  [data-view=shop] #guide .progress,[data-view=shop] #guide .divider{display:none}
+  [data-view=shop] #dismiss{width:24px}
+  [data-view=shop] #guide .steps button{flex:1;min-height:32px;padding-inline:4px}
+  [data-view=shop] .steps .icon{width:15px;height:15px}
+}
+@media(max-width:440px){
+  [data-view=shop] .wire{display:none}
+  [data-view=shop] #guide .steps button:last-child{flex-grow:1.13}
+  [data-view=shop] #guide{gap:4px}
+}
+@media(max-width:360px){
+  [data-view=shop] #guide .steps{gap:4px}
+  [data-view=shop] #guide .steps button{gap:3px;padding-inline:1px}
+}
+@media(max-width:346px){
+  [data-view=shop] #guide .steps button:not(.done) .icon{display:none}
+  [data-view=shop] #guide .steps .done .icon{width:12px;height:12px}
+}

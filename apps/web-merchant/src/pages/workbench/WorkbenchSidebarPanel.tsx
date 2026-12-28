@@ -99,7 +99,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
           variant="ghost"
           size="sm"
           onClick={props.onCollapse}
-          className="justify-start sm:hidden"
+          className="justify-start md:hidden"
         >
           返回对话
         </Button>
@@ -117,7 +117,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
             aria-label="收起会话列表"
             title="收起会话列表"
             onClick={props.onCollapse}
-            className="max-sm:hidden"
+            className="max-md:hidden"
           >
             <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
           </Button>
@@ -134,7 +134,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
             props.onSelectBroadcast?.();
             if (
               typeof window.matchMedia === 'function' &&
-              window.matchMedia('(max-width: 639px)').matches
+              window.matchMedia('(max-width: 767px)').matches
             ) {
               props.onCollapse?.();
             }

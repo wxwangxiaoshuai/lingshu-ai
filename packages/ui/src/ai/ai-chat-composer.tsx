@@ -51,6 +51,8 @@ export interface AiChatComposerProps {
   readonly allowEmptyTextSend?: boolean;
   /** 纯白一体顶部状态槽（融入输入胶囊内部上方，含发丝渐隐分隔线） */
   readonly topTray?: ReactNode;
+  /** 首页的积分提示或草稿撤回操作，保留在同一个输入区内。 */
+  readonly bottomTray?: ReactNode;
   /** 发送键旁右侧动作（如深度思考、联网搜索浮层等） */
   readonly trailingActions?: ReactNode;
   /** 当前任务控制（暂停/停止、待确认/取消本轮），插在语音与发送之间 */
@@ -95,6 +97,7 @@ export function AiChatComposer({
   sendDisabled = false,
   allowEmptyTextSend = false,
   topTray,
+  bottomTray,
   trailingActions,
   taskControls,
   recorderBar,
@@ -218,7 +221,7 @@ export function AiChatComposer({
         <div className="workbench-hairline-fade px-3.5 py-2">{topTray}</div>
       ) : null}
 
-      <div className="p-3.5">
+      <div className="workbench-composer-body p-3.5">
       {slashMenu ? (
         <div className="ai-glass absolute inset-x-0 bottom-full z-20 mb-2 rounded-xl p-1.5 shadow-overlay">
           {slashMenu}
@@ -309,17 +312,17 @@ export function AiChatComposer({
             className="workbench-composer-input block w-full resize-none border-0 bg-transparent text-content focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
           />
 
-          <div className="flex items-center gap-2">
+          <div className="workbench-composer-row flex items-center gap-2">
             <div className="workbench-composer-tools flex min-w-0 flex-wrap items-center">
               {leadingTools}
             </div>
 
-            <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="workbench-composer-actions ml-auto flex shrink-0 items-center gap-2">
               {taskControls ? <div className="workbench-task-controls">{taskControls}</div> : null}
               {trailingActions}
 
               {shortcutHint && !isStreaming ? (
-                <span className="hidden select-none text-label text-content-subtle/75 sm:inline">{shortcutHint}</span>
+                <span className="workbench-shortcut hidden select-none text-label text-content-subtle/75 sm:inline">{shortcutHint}</span>
               ) : null}
 
               {isStreaming && onStop ? (
@@ -358,6 +361,7 @@ export function AiChatComposer({
         </>
       )}
       </div>
+      {bottomTray}
     </div>
   );
 }

@@ -261,127 +261,7 @@
   }
 }
 
-/* Feature 909：V4 企业级精细视觉美化（无嵌套单行起步条、底线目标 Tab、微信式选图、纯白紧凑空态） */
 @layer utilities {
-  /* 单行极轻起步条：零框套框、放输入框下方，保持「问候→输入框」绝对主轴 */
-  .workbench-onboarding-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    margin-top: 14px;
-    padding: 9px 14px;
-    border-radius: 10px;
-    border: 1px solid var(--color-hairline);
-    background: color-mix(in srgb, var(--color-surface) 82%, transparent);
-    font-size: 12.5px;
-  }
-  .workbench-onboarding-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 600;
-    color: var(--color-content);
-    padding-right: 10px;
-    border-right: 1px solid var(--color-hairline);
-  }
-  .workbench-onboarding-track {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 6px;
-    flex: 1;
-    min-width: 0;
-  }
-  .workbench-onboarding-node {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 8px;
-    border-radius: 6px;
-    color: var(--color-content-muted);
-    font-size: 12.5px;
-    font-weight: 500;
-    transition: background-color 140ms ease, color 140ms ease;
-    cursor: pointer;
-  }
-  .workbench-onboarding-node:hover {
-    background: var(--color-surface-selected);
-    color: var(--color-brand-action);
-  }
-  .workbench-onboarding-node[data-done="true"] {
-    color: var(--color-content-subtle);
-  }
-  .workbench-onboarding-dot {
-    display: grid;
-    place-items: center;
-    width: 17px;
-    height: 17px;
-    border-radius: 999px;
-    flex: none;
-    font-size: 11px;
-    font-weight: 600;
-    background: var(--color-brand-subtle);
-    color: var(--color-brand-action);
-  }
-  .workbench-onboarding-node[data-done="true"] .workbench-onboarding-dot {
-    background: var(--color-success-subtle);
-    color: var(--color-success);
-  }
-
-  /* 企业级左对齐极细底线 Tab 栏 */
-  .workbench-goal-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-top: 20px;
-    border-bottom: 1px solid var(--color-hairline);
-  }
-  .workbench-goal-tabs {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-  }
-  .workbench-goal-pill {
-    position: relative;
-    padding: 0 2px 9px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--color-content-muted);
-    background: transparent;
-    cursor: pointer;
-    transition: color 140ms ease;
-  }
-  .workbench-goal-pill:hover {
-    color: var(--color-content);
-  }
-  .workbench-goal-pill[aria-selected="true"] {
-    color: var(--color-content);
-    font-weight: 600;
-  }
-  .workbench-goal-pill[aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -1px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--color-brand);
-  }
-
-  .workbench-intent-req {
-    flex: none;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--color-surface-subtle);
-    color: var(--color-content-subtle);
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1.5;
-  }
-
   /* 微信式直觉选图：整卡可点 + 左上角圆形勾选徽标 + 柔和聚焦 */
   .a2ui-asset-item {
     cursor: pointer;
@@ -477,8 +357,7 @@
 
   /* 输入框回填微光提示动画 */
   @media (prefers-reduced-motion: no-preference) {
-    [data-prefill-flash="true"] .workbench-composer-shell,
-    [data-prefill-flash="true"] {
+    [data-prefill-flash="true"] .workbench-composer {
       animation: workbench-prefill-glow 650ms ease;
     }
   }

@@ -17,7 +17,6 @@ import {
   type CardStateEventPayload,
   type ComplianceAnnotationItem,
   type ConnectorAuthRequestId,
-  type ConnectorDto,
   type ConnectorId,
   type FileId,
   type LiquidActionSpec,
@@ -62,33 +61,8 @@ import {
   applyTurnStateEvent,
   type A2uiSurfaceFramePayload,
 } from './workbench-sse-reducer';
-import {
-  readWorkbenchDraftText,
-  readWorkbenchPrefs,
-  writeWorkbenchDraftText,
-  writeWorkbenchPrefs,
-} from './workbench-storage';
-
-interface ComposerDraft {
-  readonly suggested?: { code: string; text: string } | undefined;
-  readonly text: string;
-  readonly skills: readonly AgentSkillItemDto[];
-  readonly attachments: readonly UploadedAttachmentItem[];
-  readonly thinkingMode: AgentThinkingMode;
-  readonly webSearchMode: WebSearchMode;
-  readonly connectorMode: 'AUTO' | 'CUSTOM';
-  readonly selectedConnectorIds: readonly ConnectorId[];
-}
-
-const EMPTY_DRAFT: ComposerDraft = {
-  text: '',
-  skills: [],
-  attachments: [],
-  thinkingMode: 'AUTO',
-  webSearchMode: 'AUTO',
-  connectorMode: 'AUTO',
-  selectedConnectorIds: [],
-};
+import { EMPTY_DRAFT, useWorkbenchDraft, type ComposerDraft } from './useWorkbenchDraft';
+import { useWorkbenchCatalog } from './useWorkbenchCatalog';
 
 function makeClientKey(prefix: string): string {
   const rand = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -142,9 +116,8 @@ export function useWorkbenchController(opts: {
   const [sending, setSending] = useState(false);
   const [turnBusyAction, setTurnBusyAction] = useState<'pause' | 'resume' | 'cancel' | null>(null);
   const [queueBusyTurnId, setQueueBusyTurnId] = useState<AgentTurnId | null>(null);
-  const [availableSkills, setAvailableSkills] = useState<AgentSkillItemDto[]>([]);
-  const [skillsLoadError, setSkillsLoadError] = useState(false);
-  const [availableConnectors, setAvailableConnectors] = useState<ConnectorDto[]>([]);
+  const { availableSkills, skillsLoadError, availableConnectors, refreshConnectors } =
+    useWorkbenchCatalog(`${tenantId ?? ''}:${userId ?? ''}:${currentStoreId ?? 'global'}`);
   const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(() => new Set());
   const [oauthFallback, setOAuthFallback] = useState<{
     sessionId: SessionId;
@@ -156,21 +129,9 @@ export function useWorkbenchController(opts: {
   const pendingPrefillSkillCodesRef = useRef<readonly string[]>([]);
 
   const [crossStoreNotice, setCrossStoreNotice] = useState<CrossStoreSessionNotice | null>(null);
-  const draftsRef = useRef<Map<string, ComposerDraft>>(new Map());
-  const [draft, setDraft] = useState<ComposerDraft>(() => {
-    const prefs = readWorkbenchPrefs(tenantId, userId);
-    const savedText = readWorkbenchDraftText({
-      tenantId,
-      userId,
-      storeId: currentStoreId,
-      sessionId: '__new__',
-    });
-    return {
-      ...EMPTY_DRAFT,
-      text: savedText,
-      thinkingMode: prefs.thinkingMode,
-      webSearchMode: prefs.webSearchMode,
-    };
+  const { draft, setDraft, updateDraft, readScopedDraft, makeScopedMemoryKey, rememberDraft } = useWorkbenchDraft({
+    tenantId, userId, storeId: currentStoreId, sessionKey: activeSession?.id ?? '__new__',
+    skills: availableSkills, connectors: availableConnectors,
   });
   const sseAbortRef = useRef<AbortController | null>(null);
   const subscribedSessionRef = useRef<SessionId | null>(null);
@@ -179,65 +140,11 @@ export function useWorkbenchController(opts: {
   const selectRequestIdRef = useRef<number>(0);
   const lastSubmittedRef = useRef(new Map<string, WorkbenchSubmitSnapshot>());
 
-  const activeSessionKey = activeSession?.id ?? '__new__';
-  const makeScopedMemoryKey = useCallback(
-    (sessionKey: string) => `${tenantId ?? ''}:${userId ?? ''}:${currentStoreId ?? 'global'}:${sessionKey}`,
-    [tenantId, userId, currentStoreId],
-  );
-  const readScopedDraft = useCallback(
-    (sessionKey: string): ComposerDraft => {
-      const prefs = readWorkbenchPrefs(tenantId, userId);
-      const memKey = makeScopedMemoryKey(sessionKey);
-      const mem = draftsRef.current.get(memKey);
-      if (mem) {
-        return { ...mem, thinkingMode: prefs.thinkingMode, webSearchMode: prefs.webSearchMode };
-      }
-      const savedText = readWorkbenchDraftText({
-        tenantId,
-        userId,
-        storeId: currentStoreId,
-        sessionId: sessionKey,
-      });
-      return {
-        ...EMPTY_DRAFT,
-        text: savedText,
-        thinkingMode: prefs.thinkingMode,
-        webSearchMode: prefs.webSearchMode,
-      };
-    },
-    [tenantId, userId, currentStoreId, makeScopedMemoryKey],
-  );
-
   // 换账号、换企业或切门店时重新加载对应主体的偏好与隔离草稿（AC-09）
   useEffect(() => {
     setDraft(readScopedDraft(activeSessionIdRef.current ?? '__new__'));
     setCrossStoreNotice(null);
   }, [tenantId, userId, currentStoreId, readScopedDraft]);
-
-  const updateDraft = useCallback(
-    (updater: (prev: ComposerDraft) => ComposerDraft, options?: { readonly persistPrefs?: boolean }) => {
-      const shouldPersistPrefs = options?.persistPrefs !== false;
-      setDraft((prev) => {
-        const next = updater(prev);
-        const memKey = makeScopedMemoryKey(activeSessionKey);
-        draftsRef.current.set(memKey, next);
-        if (shouldPersistPrefs && (next.thinkingMode !== prev.thinkingMode || next.webSearchMode !== prev.webSearchMode)) {
-          writeWorkbenchPrefs(tenantId, userId, {
-            thinkingMode: next.thinkingMode,
-            webSearchMode: next.webSearchMode,
-          });
-        }
-        if (next.text !== prev.text) {
-          writeWorkbenchDraftText(
-            { tenantId, userId, storeId: currentStoreId, sessionId: activeSessionKey },
-            next.text,
-          );
-        }
-        return next;
-      });
-    },
-    [activeSessionKey, makeScopedMemoryKey, tenantId, userId, currentStoreId],
-  );
 
   const loadSessions = useCallback(
     async (cursor?: string) => {
@@ -249,6 +156,7 @@ export function useWorkbenchController(opts: {
           status: statusFilter === 'ALL' ? undefined : statusFilter,
           keyword: keyword.trim() || undefined,
         });
+        if (!Array.isArray(res?.items)) throw new Error('会话列表暂时不可用，请稍后再试');
         setSessions((prev) => (cursor ? [...prev, ...res.items] : res.items));
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
@@ -268,30 +176,12 @@ export function useWorkbenchController(opts: {
     return () => clearTimeout(timer);
   }, [loadSessions, currentStoreId]);
 
-  const refreshConnectors = useCallback(async () => {
-    try {
-      const res = await merchantCapabilityApi.listConnectors();
-      setAvailableConnectors(Array.isArray(res?.items) ? res.items : []);
-    } catch {
-      // 忽略静默加载失败
+  useEffect(() => {
+    if (!initialSkillCode) {
+      initialSkillAppliedRef.current = null;
+      return;
     }
-  }, []);
-
-  useEffect(() => {
-    void merchantAgentApi
-      .listSkills({ includeOfficial: true, enabledOnly: true })
-      .then((res) => {
-        setAvailableSkills(res.items);
-        setSkillsLoadError(false);
-      })
-      .catch(() => {
-        setSkillsLoadError(true);
-      });
-    void refreshConnectors();
-  }, [refreshConnectors]);
-
-  useEffect(() => {
-    if (!initialSkillCode || initialSkillAppliedRef.current === initialSkillCode) return;
+    if (initialSkillAppliedRef.current === initialSkillCode) return;
     const found = availableSkills.find((s) => s.skillCode === initialSkillCode);
     if (!found) return;
     initialSkillAppliedRef.current = initialSkillCode;
@@ -311,18 +201,17 @@ export function useWorkbenchController(opts: {
       .map((code) => availableSkills.find((s) => s.skillCode === code))
       .filter((s): s is AgentSkillItemDto => Boolean(s));
     if (matched.length === 0) return;
-    const scopedNewKey = makeScopedMemoryKey('__new__');
-    const base = draftsRef.current.get(scopedNewKey) ?? readScopedDraft('__new__');
+    const base = readScopedDraft('__new__');
     const mergedSkills = matched.reduce(
       (acc, item) => (acc.some((s) => s.skillCode === item.skillCode) ? acc : [...acc, item]),
       [...base.skills],
     );
     const next: ComposerDraft = { ...base, skills: mergedSkills };
-    draftsRef.current.set(scopedNewKey, next);
+    rememberDraft('__new__', next);
     if (activeSessionIdRef.current === null) {
       setDraft(next);
     }
-  }, [availableSkills, makeScopedMemoryKey, readScopedDraft]);
+  }, [availableSkills, rememberDraft, readScopedDraft, setDraft]);
 
   const detailGeneration = useRef(0);
   const clearPendingPreview = useRef<(() => void) | null>(null);
@@ -687,11 +576,10 @@ export function useWorkbenchController(opts: {
         ...base, text: mayPrefill ? prompt : base.text, skills: nextSkills,
         suggested: mayPrefill && skillCodes?.length === 1 && skillCodes[0] ? { code: skillCodes[0], text: prompt } : undefined,
       };
-      draftsRef.current.set(makeScopedMemoryKey('__new__'), next);
-      writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, next.text);
+      rememberDraft('__new__', next);
       setDraft(next);
     },
-    [startNewSession, availableSkills, readScopedDraft, makeScopedMemoryKey, tenantId, userId, currentStoreId],
+    [startNewSession, availableSkills, readScopedDraft, rememberDraft, setDraft],
   );
 
   const selectSession = useCallback(
@@ -947,10 +835,8 @@ export function useWorkbenchController(opts: {
             thinkingMode: snapshotDraft.thinkingMode,
             webSearchMode: snapshotDraft.webSearchMode,
           };
-          draftsRef.current.set(makeScopedMemoryKey(targetSessionId), keptPrefsDraft);
-          if (!activeSession) draftsRef.current.set(makeScopedMemoryKey('__new__'), keptPrefsDraft);
-          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: targetSessionId }, '');
-          if (!activeSession) writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, '');
+          rememberDraft(targetSessionId, keptPrefsDraft);
+          if (!activeSession) rememberDraft('__new__', keptPrefsDraft);
           setDraft(keptPrefsDraft);
         }
 
@@ -992,16 +878,14 @@ export function useWorkbenchController(opts: {
 
         if (!targetSessionId) {
           if (!override?.a2uiAction && !override?.fileIds) {
-            draftsRef.current.set(makeScopedMemoryKey('__new__'), snapshotDraft);
-            writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: '__new__' }, snapshotDraft.text);
+            rememberDraft('__new__', snapshotDraft);
             setDraft(snapshotDraft);
           }
           toast.error(errMsg);
         } else if (isCreditInsufficient) {
           // FR-07：402 余额不足时恢复原文、附件与技能草稿，不丢失用户输入
           if (!override?.a2uiAction && !override?.fileIds) {
-            draftsRef.current.set(makeScopedMemoryKey(targetSessionId), snapshotDraft);
-            writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: targetSessionId }, snapshotDraft.text);
+            rememberDraft(targetSessionId, snapshotDraft);
             setDraft(snapshotDraft);
           }
           const requiredPoints = Number(apiErr.meta?.requiredPoints ?? apiErr.meta?.required ?? 0);
@@ -1059,11 +943,7 @@ export function useWorkbenchController(opts: {
             errorMessage: displayError,
           });
           if (optimisticSeq !== null && !override?.reuseClientRequestId && !override?.a2uiAction && !override?.fileIds) {
-            draftsRef.current.set(makeScopedMemoryKey(targetSessionId), snapshotDraft);
-            writeWorkbenchDraftText(
-              { tenantId, userId, storeId: currentStoreId, sessionId: targetSessionId },
-              snapshotDraft.text,
-            );
+            rememberDraft(targetSessionId, snapshotDraft);
             if (activeSessionIdRef.current === targetSessionId) setDraft(snapshotDraft);
           }
         }
@@ -1072,7 +952,7 @@ export function useWorkbenchController(opts: {
         setSending(false);
       }
     },
-    [tenantId, userId, currentStoreId, activeSession, draft, makeScopedMemoryKey, subscribeSession, loadSessions],
+    [tenantId, userId, currentStoreId, activeSession, draft, makeScopedMemoryKey, rememberDraft, setDraft, subscribeSession, loadSessions],
   );
 
   const pauseActiveTurn = useCallback(async () => {
@@ -2013,8 +1893,7 @@ export function useWorkbenchController(opts: {
             thinkingMode: prev.thinkingMode,
             webSearchMode: prev.webSearchMode,
           };
-          draftsRef.current.set(makeScopedMemoryKey(sessionKey), cleared);
-          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: sessionKey }, '');
+          rememberDraft(sessionKey, cleared);
           return cleared;
         });
       };

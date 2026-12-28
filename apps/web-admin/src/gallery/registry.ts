@@ -253,6 +253,8 @@ export const exempt: Readonly<Record<string, string>> = {
   'AiRobotAvatar': '畅营家机器人视觉徽标，用于工作台页头与首屏主视觉；由 workbench.test.tsx 覆盖',
   'AiChatComposer': '通用 AI 聊天输入组件，由工作台与多模态交互测试覆盖',
   'WorkbenchHero': '工作台空态首屏主视觉，依赖输入舞台子节点；由 workbench.test.tsx 覆盖',
+  'WorkbenchHomeNotice': '工作台输入框内的余额和示例反馈，依赖草稿与账号状态，由工作台首页测试覆盖',
+  'WorkbenchRestoreDraft': '工作台示例替换后的撤回操作，依赖输入框中的原稿，由工作台首页测试覆盖',
   'WorkbenchSkillsPill': '输入坞技能胶囊，由工作台 composer 测试覆盖',
   'WorkbenchTaskControls': '输入坞当前任务控制，由工作台会话控制测试覆盖',
   'WorkbenchBroadcastInbox': '管家播报弹窗列表，由工作台播报视图覆盖',

@@ -30,12 +30,12 @@ export function WorkbenchLayout({
       {railOpen ? (
         <aside
           aria-label="历史会话列表"
-          className="relative flex w-workbench-rail shrink-0 flex-col border-r border-hairline bg-workbench-rail max-sm:w-full"
+          className="relative flex w-workbench-rail shrink-0 flex-col border-r border-hairline bg-workbench-rail max-md:w-full"
         >
           {sidebar}
         </aside>
       ) : null}
-      <div className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', railOpen && 'max-sm:hidden')}>
+      <div className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', railOpen && 'max-md:hidden')}>
         {sidebar && !railOpen && onToggleSidebar ? (
           <button
             type="button"

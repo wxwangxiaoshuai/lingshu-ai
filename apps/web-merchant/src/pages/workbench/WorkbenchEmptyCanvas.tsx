@@ -1,16 +1,14 @@
 import {
   IntentStarterGrid,
-  PulseStrip,
   WorkbenchHero,
-  type PulseStripItem,
-  type WorkbenchOnboardingStepItem,
+  type WorkbenchHeroProps,
 } from '@lingshu/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import {
   getDefaultWorkbenchGoal,
   getGoalIntentStarters,
-  getWorkbenchGreeting,
+  getGreetingByHour,
   getWorkbenchRoleHint,
   WORKBENCH_GOAL_TABS,
   type WorkbenchGoalId,
@@ -23,45 +21,40 @@ export interface WorkbenchEmptyCanvasProps {
   readonly industry?: string | null;
   readonly composerSlot: ReactNode;
   /** 仅放 info / warning 等软脉搏；危险告警应走页头，避免切在画布中轴 */
-  readonly pulseItems: readonly PulseStripItem[];
-  /** Feature 909：新客 3 步极简起步条 */
-  readonly onboarding?: {
-    readonly steps: readonly WorkbenchOnboardingStepItem[];
-    readonly onDismiss: () => void;
-  } | null;
-  readonly onPickStarter: (prompt: string) => void;
+  readonly onboarding: WorkbenchHeroProps['onboarding'];
+  readonly onRestoreGuide?: (() => void) | undefined;
+  readonly desktopReady: boolean;
+  readonly onPickStarter: (prompt: string, id: string) => void;
 }
 
-/** 工作台空态首屏：丝绸徽标 → 问候 → 3 步起步条/脉搏 → 输入坞 → 4 大经营目标行业自适应场景卡 */
+/** 门店欢迎区、轻量任务引导、真实输入框和角色对应的经营场景。 */
 export function WorkbenchEmptyCanvas({
   userName,
   role,
   agentLabel,
   industry,
   composerSlot,
-  pulseItems,
   onboarding,
+  desktopReady,
+  onRestoreGuide,
   onPickStarter,
 }: WorkbenchEmptyCanvasProps) {
-  const greeting = getWorkbenchGreeting(userName);
+  const greeting = getGreetingByHour(new Date().getHours(), userName?.trim());
   const [activeGoal, setActiveGoal] = useState<WorkbenchGoalId>(() => getDefaultWorkbenchGoal(role));
 
   useEffect(() => {
     setActiveGoal(getDefaultWorkbenchGoal(role));
   }, [role]);
 
-  const starters = getGoalIntentStarters(activeGoal, industry);
-  const subtitle =
-    agentLabel === 'AI 经营总管家' ? '今天想先推进哪件事？' : `${agentLabel}在，今天想先推进哪件事？`;
-
+  const starters = getGoalIntentStarters(activeGoal, industry, desktopReady);
   return (
     <WorkbenchHero
       greeting={greeting}
-      description={subtitle}
+      description={agentLabel === 'AI 经营总管家' ? undefined : `${agentLabel}在，今天想先推进哪件事？`}
+      onRestoreGuide={onRestoreGuide}
       roleHint={getWorkbenchRoleHint(role)}
-      onboarding={onboarding}
+      onboarding={onboarding ?? null}
     >
-      {pulseItems.length > 0 ? <PulseStrip items={pulseItems} /> : null}
       {composerSlot}
       <IntentStarterGrid
         goals={WORKBENCH_GOAL_TABS}

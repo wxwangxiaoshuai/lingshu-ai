@@ -33,9 +33,8 @@ import {
   toast,
   type LiquidActionHostAdapter,
   type PulseStripItem,
-  type WorkbenchOnboardingStepItem,
 } from '@lingshu/ui';
-import { Bell, Check, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { Bell, Check, ChevronDown, ChevronRight, History, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { merchantAgentApi } from '../api/agent-api';
@@ -74,6 +73,7 @@ import { getSessionVisibilityOptions } from './workbench/workbench-rules';
 import { groupMessagesIntoTurns, isSurfacePendingApproval } from './workbench/workbench-turn-grouping';
 import { WorkbenchSidebarPanel } from './workbench/WorkbenchSidebarPanel';
 import { useAgentCapabilities } from '../hooks/use-agent-capabilities';
+import { useWorkbenchGuide } from './workbench/useWorkbenchGuide';
 import { useWorkbenchController } from './workbench/useWorkbenchController';
 
 /** 商家端 /workbench 多会话画布式 AI 工作台（工作台仅居中 Modal，重型配置/检视统一居中 Modal） */
@@ -106,35 +106,6 @@ export function WorkbenchPage() {
     readonly initialDraftId: string;
     readonly loading: boolean;
   } | null>(null);
-  const onboardingDismissKey = `ls_wb_onboarding_dismissed_${tenant?.id ?? 'default'}_${user?.id ?? 'anon'}`;
-  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
-    try {
-      return typeof window !== 'undefined' && window.localStorage.getItem(onboardingDismissKey) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [hasBusinessProfile, setHasBusinessProfile] = useState<boolean | null>(null);
-  const [businessIndustry, setBusinessIndustry] = useState<string | null>(null);
-
-  useEffect(() => {
-    const qs = currentStoreId ? `?storeId=${encodeURIComponent(currentStoreId)}` : '';
-    void merchantFetch<{
-      readonly effectiveProfile?: Partial<Record<string, string>>;
-    }>(`/api/v1/merchant/agent/business-profile${qs}`, {
-      skipAuthRedirect: true,
-    })
-      .then((prof) => {
-        const vals = Object.values(prof?.effectiveProfile ?? {});
-        setHasBusinessProfile(vals.some((v) => typeof v === 'string' && v.trim().length > 0));
-        setBusinessIndustry(prof?.effectiveProfile?.['industry'] ?? null);
-      })
-      .catch(() => {
-        setHasBusinessProfile(null);
-        setBusinessIndustry(null);
-      });
-  }, [currentStoreId]);
-
   // FR-01：工作台固定绑定总管家，忽略并清理旧链接残留的 agentCode 参数
   useEffect(() => {
     if (!hasLegacyAgentCode) return;
@@ -147,11 +118,11 @@ export function WorkbenchPage() {
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window === 'undefined' || typeof window.matchMedia !== 'function'
       ? true
-      : !window.matchMedia('(max-width: 639px)').matches,
+      : !window.matchMedia('(max-width: 767px)').matches,
   );
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(max-width: 639px)');
+    const mq = window.matchMedia('(max-width: 767px)');
     const closeOnNarrow = () => {
       if (mq.matches) setSidebarOpen(false);
     };
@@ -239,6 +210,19 @@ export function WorkbenchPage() {
       setSearchParams(next, { replace: true });
     },
     onRefreshPendingBadge: refreshPendingApprovalCount,
+  });
+
+  // 技能库深链只消费一次，移除技能后刷新不能被旧链接再次选中。
+  useEffect(() => {
+    if (!urlSkillCode || !ctrl.draft.skills.some(skill => skill.skillCode === urlSkillCode)) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('skillCode');
+    setSearchParams(next, { replace: true });
+  }, [urlSkillCode, ctrl.draft.skills, searchParams, setSearchParams]);
+
+  const guide = useWorkbenchGuide(ctrl, () => {
+    setFocusEndToken(n => n + 1);
+    setPrefillFlashToken(n => n + 1);
   });
 
   const restoreSavedScrollTop = useCallback(() => {
@@ -707,7 +691,14 @@ export function WorkbenchPage() {
       <WorkbenchComposer
       conversationMode={Boolean(ctrl.activeSession)}
       value={ctrl.draft.text}
-      onChange={(text) => ctrl.updateDraft((prev) => ({ ...prev, text, suggested: undefined }))}
+      homeCredit={!ctrl.activeSession && Boolean(billingNotice)}
+      homePulses={canvasPulseItems}
+      onRecharge={hasPermission(role, 'billing.manage') ? () => void navigate('/settings/billing') : undefined}
+      onRestoreDraft={ctrl.activeSession ? undefined : guide.restore}
+      onChange={(text) => ctrl.updateDraft((prev) => ({
+        ...prev, text, suggested: undefined,
+        starter: prev.starter && text.trim() ? { id: prev.starter.id } : undefined,
+      }))}
       capabilities={agentCapabilities}
       capabilitiesStatus={capabilitiesStatus}
       onRefreshCapabilities={() => void refreshCapabilities()}
@@ -825,14 +816,15 @@ export function WorkbenchPage() {
       }
       focusEndToken={focusEndToken}
       onSend={async () => {
-        await ctrl.sendMessage({
+        const sent = await ctrl.sendMessage({
           thinkingMode: effectiveThinkingMode,
           webSearchMode: effectiveWebSearchMode,
         });
+        if (sent) guide.onSent();
       }}
       onStop={ctrl.stopGeneration}
     />
-      {billingNotice ? (
+      {billingNotice && ctrl.activeSession ? (
         <TopBanner
           tone="warn"
           appearance="credit"
@@ -900,6 +892,13 @@ export function WorkbenchPage() {
           )
         ) : null}
         <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
+        {!ctrl.activeSession && (
+          <Button type="button" variant="ghost" size="sm" aria-expanded={sidebarOpen}
+            onClick={() => setSidebarOpen(open => !open)}>
+            <History className="size-4" aria-hidden="true" />
+            <span className="max-sm:sr-only">历史会话</span>
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -935,56 +934,16 @@ export function WorkbenchPage() {
         </Button>
       </div>
     ),
-    [agentLabel, ctrl.activeSession, ctrl.changeVisibility, visibilityOptions, broadcastSummary, broadcastViewOpen],
+    [agentLabel, ctrl.activeSession, ctrl.changeVisibility, visibilityOptions, broadcastSummary, broadcastViewOpen, sidebarOpen],
   );
   useMerchantTopbarSlot(topbarNode);
 
-  const onboardingSteps = useMemo<readonly WorkbenchOnboardingStepItem[]>(() => {
-    const hasSessions = (ctrl.sessions?.length ?? 0) > 0;
-    const hasConnectedTool = ctrl.availableConnectors.some((c) => c.installedEnabled);
-    return [
-      {
-        id: 'step_profile',
-        title: '1 分钟认识你的店',
-        subtitle: hasBusinessProfile ? '已完善经营画像' : '聊 3 句让文案更懂你',
-        done: Boolean(hasBusinessProfile),
-        onClick: () => {
-          ctrl.updateDraft((prev) => ({
-            ...prev,
-            text: '帮我梳理一下门店的经营画像（行业品类、主打产品、客单价和目标客群），你一步步问我吧',
-            suggested: undefined,
-          }));
-          setFocusEndToken((n) => n + 1);
-          setPrefillFlashToken((n) => n + 1);
-        },
-      },
-      {
-        id: 'step_try',
-        title: '0 配置试一次真本事',
-        subtitle: hasSessions ? '已体验过总管家' : '测测 AI 搜店或文案合规',
-        done: hasSessions,
-        onClick: () => {
-          ctrl.updateDraft((prev) => ({
-            ...prev,
-            text: '帮我检查这段宣传语能不能发：「全城最好口碑、绝对 100% 满意保证」',
-            suggested: undefined,
-          }));
-          setFocusEndToken((n) => n + 1);
-          setPrefillFlashToken((n) => n + 1);
-        },
-      },
-      {
-        id: 'step_tools',
-        title: '按需连上干活工具',
-        subtitle: hasConnectedTool ? '已接通外部工具' : '连电脑助手挖评论自动发',
-        done: hasConnectedTool,
-        onClick: () => navigate('/settings/desktop'),
-      },
-    ];
-  }, [ctrl.sessions?.length, ctrl.availableConnectors, ctrl.updateDraft, hasBusinessProfile, navigate]);
-
-  const showOnboardingStrip =
-    !onboardingDismissed && (hasBusinessProfile === false || (ctrl.sessions?.length ?? 0) === 0);
+  const startBlankSession = () => {
+    setPendingCrossStoreOpen(null);
+    setBroadcastViewOpen(false);
+    ctrl.startNewSession();
+    if (window.matchMedia?.('(max-width: 767px)').matches) setSidebarOpen(false);
+  };
 
   return (
     <GeoVariantUpdates.Provider value={variantEdits}>
@@ -992,7 +951,7 @@ export function WorkbenchPage() {
         hideHeader
         identity={{ agentCode: activeAgentCode, name: agentLabel }}
         headerTitle={headerTitle}
-        canvasBar={
+        canvasBar={ctrl.activeSession && (
           <WorkbenchCanvasChrome
             session={ctrl.activeSession}
             railOpen={sidebarOpen}
@@ -1000,17 +959,13 @@ export function WorkbenchPage() {
             isSingleStore={isSingleStore}
             activePlanPill={activePlanPill}
             onToggleRail={() => setSidebarOpen((v) => !v)}
-            onCreateNew={() => {
-              setPendingCrossStoreOpen(null);
-              setBroadcastViewOpen(false);
-              ctrl.startNewSession();
-            }}
+            onCreateNew={startBlankSession}
             onRename={ctrl.renameSession}
             onChangeVisibility={ctrl.changeVisibility}
             onArchiveToggle={ctrl.toggleArchiveSession}
             onDelete={ctrl.deleteSession}
           />
-        }
+        )}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         sidebar={
@@ -1027,17 +982,13 @@ export function WorkbenchPage() {
             pageAgentLabel={agentLabel}
             onKeywordChange={ctrl.setKeyword}
             onStatusFilterChange={ctrl.setStatusFilter}
-            onCreateNew={() => {
-              setPendingCrossStoreOpen(null);
-              setBroadcastViewOpen(false);
-              ctrl.startNewSession();
-            }}
+            onCreateNew={startBlankSession}
             onCollapse={() => setSidebarOpen(false)}
             onSelectSession={(id) => {
               setPendingCrossStoreOpen(null);
               setBroadcastViewOpen(false);
               void ctrl.selectSession(id);
-              if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches) {
+              if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches) {
                 setSidebarOpen(false);
               }
             }}
@@ -1054,29 +1005,12 @@ export function WorkbenchPage() {
             userName={user?.name}
             role={role}
             agentLabel={agentLabel}
-            industry={businessIndustry}
+            industry={guide.industry}
+            desktopReady={guide.desktopReady}
             composerSlot={composerElement}
-            pulseItems={canvasPulseItems}
-            onboarding={
-              showOnboardingStrip
-                ? {
-                    steps: onboardingSteps,
-                    onDismiss: () => {
-                      setOnboardingDismissed(true);
-                      try {
-                        window.localStorage.setItem(onboardingDismissKey, '1');
-                      } catch {
-                        // 本地存储不可用时静默忽略
-                      }
-                    },
-                  }
-                : null
-            }
-            onPickStarter={(prompt) => {
-              ctrl.updateDraft((prev) => ({ ...prev, text: prompt }));
-              setFocusEndToken((n) => n + 1);
-              setPrefillFlashToken((n) => n + 1);
-            }}
+            onboarding={guide.onboarding}
+            onRestoreGuide={guide.onRestoreGuide}
+            onPickStarter={guide.pick}
           />
         }
         messageStream={

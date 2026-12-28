@@ -14,11 +14,14 @@ import {
   AudioRecorderBar,
   Button,
   InlineCallout,
+  PulseStrip,
   StatusBadge,
   Text,
   Tooltip,
   TooltipProvider,
   toast,
+  WorkbenchHomeNotice,
+  WorkbenchRestoreDraft,
   WorkbenchPlusCascadeMenu,
   WorkbenchSkillsPill,
   WorkbenchQueueStrip,
@@ -29,6 +32,7 @@ import {
   type AiChatComposerCapsule,
   type AiChatComposerHandle,
   type OffscreenTaskSummary,
+  type PulseStripItem,
   type WorkbenchConnectionStatus,
   type WorkbenchConnectorPanelProps,
 } from '@lingshu/ui';
@@ -55,6 +59,10 @@ export interface UploadedAttachmentItem {
 }
 
 export interface WorkbenchComposerProps {
+  readonly homeCredit?: boolean;
+  readonly homePulses?: readonly PulseStripItem[];
+  readonly onRecharge?: (() => void) | undefined;
+  readonly onRestoreDraft?: (() => void) | undefined;
   readonly value: string;
   readonly onChange: (val: string) => void;
   readonly capabilities?: AgentCapabilitiesDto | null;
@@ -144,6 +152,26 @@ function formatShortDuration(sec?: number): string | undefined {
 
 /** 商家工作台业务输入装配器：按有效能力契约动态渲染多模态上传、一键录音、三态深度思考与防呆拦截 */
 export function WorkbenchComposer(props: WorkbenchComposerProps) {
+  const [offline, setOffline] = useState(() => !navigator.onLine);
+  useEffect(() => {
+    if (props.conversationMode) return;
+    const syncNetwork = () => setOffline(!navigator.onLine);
+    syncNetwork();
+    window.addEventListener('online', syncNetwork);
+    window.addEventListener('offline', syncNetwork);
+    return () => {
+      window.removeEventListener('online', syncNetwork);
+      window.removeEventListener('offline', syncNetwork);
+    };
+  }, [props.conversationMode]);
+  const homeOffline = !props.conversationMode && offline;
+  const homeWarning = homeOffline || props.homeCredit;
+  const pulses = !props.conversationMode && props.homePulses?.length ? <PulseStrip items={props.homePulses} /> : null;
+  const reconnect = () => {
+    if (!navigator.onLine) return toast.warning('请检查网络连接，恢复后可继续发送');
+    setOffline(false);
+    props.onRefreshCapabilities?.();
+  };
   const [uploading, setUploading] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const [prefillFlash, setPrefillFlash] = useState(false);
@@ -459,7 +487,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   ];
 
   const thinkingControl = capabilities?.thinkingControl ?? 'TOGGLEABLE';
-  const sendBlocked = uploading || hasIncompatibleAttachments;
+  const sendBlocked = uploading || hasIncompatibleAttachments || homeOffline;
 
   useEffect(() => {
     if (!editingQueuedTurnId) return;
@@ -581,6 +609,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
 
       {props.disabledReason ? (
         <div className="space-y-2">
+          {pulses}
           {topTrayNode}
           <InlineCallout tone="info">{props.disabledReason}</InlineCallout>
         </div>
@@ -597,7 +626,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                   ? `使用「${props.selectedSkills[0]?.title}」，请补充你的具体要求…`
                   : props.conversationMode
                     ? '继续追问，或输入 / 选择技能…'
-                    : '想先聊点什么？输入 / 选择技能'
+                    : '比如「怎么连接电脑助手？」或「帮我做张周末活动海报」…'
           }
           value={props.value}
           onChange={props.onChange}
@@ -605,6 +634,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           onStop={props.onStop}
           isStreaming={props.activeTurn ? false : props.isStreaming}
           sendLabel={editingQueuedTurnId ? '保存修改' : liveTurn ? '发送并排队' : '发送消息'}
+          shortcutHint={!props.conversationMode && !homeWarning && props.value.trim() ? '回车发送' : ''}
           sending={props.sending}
           sendDisabled={
             sendBlocked ||
@@ -672,6 +702,15 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             ) : null
           }
           topTray={topTrayNode}
+          bottomTray={!props.conversationMode ? (
+            <>
+              <WorkbenchHomeNotice credit={Boolean(props.homeCredit)}
+                hasDraft={Boolean(props.value.trim() || props.attachments.length)}
+                onReconnect={homeOffline ? reconnect : undefined}
+                onRecharge={props.onRecharge} onRestore={props.onRestoreDraft} />
+              {pulses}
+            </>
+          ) : null}
           taskControls={
             liveTurn && !props.disabledReason && !connectionBroken ? (
               <WorkbenchTaskControls
@@ -730,6 +769,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
 
               {props.capabilities?.webSearch ? (
                 <WorkbenchWebSearchPopover
+                  home={!props.conversationMode}
                   mode={props.webSearchMode ?? 'AUTO'}
                   enabled={props.capabilities.webSearch.enabled}
                   unavailableReason={props.capabilities.webSearch.unavailableReason}
@@ -739,7 +779,9 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             </>
           }
           trailingActions={
-            recorder.supported ? (
+            <>
+            {homeWarning && props.onRestoreDraft && <WorkbenchRestoreDraft onRestore={props.onRestoreDraft} />}
+            {recorder.supported ? (
               <Tooltip
                 content={
                   editingQueuedTurnId
@@ -756,6 +798,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                     size="icon"
                     aria-label="语音输入"
                     disabled={
+                      homeOffline ||
                       uploading ||
                       Boolean(editingQueuedTurnId) ||
                       audioStatus === 'OFF' ||
@@ -768,7 +811,8 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                   </Button>
                 </span>
               </Tooltip>
-            ) : undefined
+            ) : undefined}
+            </>
           }
         />
       )}

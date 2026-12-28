@@ -2,6 +2,7 @@ import type { WebSearchMode } from '@lingshu/shared';
 import {
   Brain,
   Check,
+  ChevronDown,
   FileUp,
   Globe,
   Images,
@@ -25,6 +26,7 @@ import { cn } from '../utils/cn.js';
 
 export interface WorkbenchWebSearchPopoverProps {
   readonly mode: WebSearchMode;
+  readonly home?: boolean;
   readonly enabled: boolean;
   readonly unavailableReason?: string | null;
   readonly onSelectMode: (mode: WebSearchMode) => void;
@@ -50,6 +52,7 @@ function WebModeIcon({ kind, className }: { readonly kind: 'auto' | 'on' | 'off'
 
 /** 底部工具栏「联网搜索」胶囊 + 三态卡片式 Popover（支持柔和语义色圆角图标块与浅蓝选中态） */
 export function WorkbenchWebSearchPopover({
+  home,
   mode,
   enabled,
   unavailableReason,
@@ -103,8 +106,9 @@ export function WorkbenchWebSearchPopover({
         onClick={() => setOpen((v) => !v)}
         className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
       >
-        <WebModeIcon kind={current.iconKind} className="h-3.5 w-3.5 shrink-0" />
-        <span>{current.pillLabel}</span>
+        {home ? <Globe size={17} aria-hidden="true" /> : <WebModeIcon kind={current.iconKind} className="h-3.5 w-3.5 shrink-0" />}
+        <span>{home && mode === 'OFF' ? '联网已关' : current.pillLabel}</span>
+        {home && <ChevronDown size={13} aria-hidden="true" />}
       </button>
 
       {open ? (
@@ -202,6 +206,7 @@ export function WorkbenchThinkingPill({ control, active, onToggle }: WorkbenchTh
           <button
             type="button"
             disabled
+            aria-label="深度思考"
             aria-pressed={true}
             data-active="true"
             className="workbench-bar-pill"
@@ -217,6 +222,7 @@ export function WorkbenchThinkingPill({ control, active, onToggle }: WorkbenchTh
     <button
       type="button"
       aria-pressed={active}
+      aria-label="深度思考"
       onClick={onToggle}
       className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
     >

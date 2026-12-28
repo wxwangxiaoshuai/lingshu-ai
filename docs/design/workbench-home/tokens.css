@@ -1,0 +1,28 @@
+/* 评审页专用的派生值，原色取自 V4 工作台。 */
+:root{
+  --mist:color-mix(in srgb,var(--ref-wb-wash-blue) 50%,var(--paper));
+  --blue-ink:var(--ref-wb-greeting);
+  --quiet:color-mix(in srgb,var(--muted) 80%,var(--ref-wb-cobalt-1));
+  --faint:color-mix(in srgb,var(--edge) 86%,var(--paper));
+  --disabled:color-mix(in srgb,var(--ref-wb-line-sky) 76%,var(--edge));
+  --page:radial-gradient(ellipse 61% 370px at 66% 20%,var(--ref-wb-stage-right),transparent 78%),
+    radial-gradient(ellipse 76% 430px at 29% 23%,var(--ref-wb-stage-left),transparent 79%),var(--paper);
+  --halo:radial-gradient(ellipse closest-side,var(--ref-wb-stage-glow),transparent);
+  --tide-mask:linear-gradient(90deg,transparent,black 22%,transparent 47% 53%,black 78%,transparent);
+  --sky-mask:linear-gradient(90deg,transparent,black 47%,transparent 100%);
+  --edge-light:linear-gradient(112deg,var(--ref-wb-composer-a),var(--ref-wb-cobalt-1) 27%,var(--ref-wb-composer-a) 65%,var(--ref-wb-composer-c));
+  --float-paper:linear-gradient(var(--paper),var(--paper));
+  --focus:0 0 0 3px var(--ref-wb-composer-focus);
+  --lift:0 10px 28px -12px var(--ref-wb-composer-shadow-focus);
+  --glint:drop-shadow(0 4px 5px var(--ref-wb-composer-shadow));
+  --warning:color-mix(in srgb,var(--ref-wb-sun) 7%,var(--paper));
+  --ready:color-mix(in srgb,var(--ref-wb-line-mint) 60%,var(--paper));
+  --veil:color-mix(in srgb,var(--blue-ink) 24%,transparent);
+  --tint:color-mix(in srgb,var(--ref-wb-wash-blue) 52%,transparent);
+}
+:root{
+  --guide-dim:color-mix(in srgb,var(--ref-wb-line-sky) 75%,var(--paper));
+  --guide-track:radial-gradient(circle,var(--ref-wb-shell-2) 1px,transparent 1.2px);
+  --guide-glass:color-mix(in srgb,var(--paper) 68%,transparent);
+  --guide-glow:0 3px 10px var(--ref-wb-composer-shadow), 0 0 0 2px var(--guide-glass);
+}

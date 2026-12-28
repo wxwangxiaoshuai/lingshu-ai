@@ -192,7 +192,7 @@ export const geoApi = {
     try {
       const res = await merchantFetch<{
         data?: { devices?: ReadonlyArray<{ online: boolean; storeId: string | null }> };
-      }>('/api/v1/merchant/desktop/overview');
+      }>('/api/v1/merchant/desktop/overview', { skipAuthRedirect: true });
       const devices = res.data?.devices ?? [];
       const onlineCount = devices.filter(
         (d) => d.online && (!storeId || !d.storeId || d.storeId === storeId),

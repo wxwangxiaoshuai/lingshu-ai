@@ -16,9 +16,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkbenchMessageFeed } from './WorkbenchMessageFeed';
 import { applyA2uiSurfaceEvent, applyTurnStateEvent } from './workbench-sse-reducer';
 import {
-  readWorkbenchDraftText,
+  readWorkbenchTools,
   readWorkbenchPrefs,
-  writeWorkbenchDraftText,
+  writeWorkbenchTools,
   writeWorkbenchPrefs,
 } from './workbench-storage';
 import {
@@ -189,18 +189,23 @@ describe('929 Batch 2（FR-06 ~ FR-10）核心契约与行为验证', () => {
     expect(updatedProps['status']).toBe('CITED');
   });
 
-  it('AC-09：偏好按 tenantId:userId 隔离持久化，草稿按 tenantId:userId:storeId:sessionId 严格隔离', () => {
+  it('AC-09：偏好按 tenantId:userId 隔离持久化，工具选择按 tenantId:userId:storeId:sessionId 严格隔离', () => {
     writeWorkbenchPrefs('tn_a', 'usr_1', { thinkingMode: 'DEEP', webSearchMode: 'ON' });
     writeWorkbenchPrefs('tn_b', 'usr_1', { thinkingMode: 'AUTO', webSearchMode: 'OFF' });
     expect(readWorkbenchPrefs('tn_a', 'usr_1')).toEqual({ thinkingMode: 'DEEP', webSearchMode: 'ON' });
     expect(readWorkbenchPrefs('tn_b', 'usr_1')).toEqual({ thinkingMode: 'AUTO', webSearchMode: 'OFF' });
     expect(readWorkbenchPrefs('tn_a', 'usr_2')).toEqual({ thinkingMode: 'AUTO', webSearchMode: 'AUTO' });
 
-    writeWorkbenchDraftText({ tenantId: 'tn_a', userId: 'usr_1', storeId: 'st_1', sessionId: '__new__' }, '一店草稿');
-    writeWorkbenchDraftText({ tenantId: 'tn_a', userId: 'usr_1', storeId: 'st_2', sessionId: '__new__' }, '二店草稿');
-    expect(readWorkbenchDraftText({ tenantId: 'tn_a', userId: 'usr_1', storeId: 'st_1', sessionId: '__new__' })).toBe('一店草稿');
-    expect(readWorkbenchDraftText({ tenantId: 'tn_a', userId: 'usr_1', storeId: 'st_2', sessionId: '__new__' })).toBe('二店草稿');
-    expect(readWorkbenchDraftText({ tenantId: 'tn_a', userId: 'usr_1', storeId: 'st_1', sessionId: 'sess_99' })).toBe('');
+    const scope = { tenantId: 'tn_a', userId: 'usr_1', storeId: 'st_1', sessionId: '__new__' };
+    const tools = { skillCodes: ['campaign'], connectorIds: [] };
+    writeWorkbenchTools(scope, tools);
+    expect(readWorkbenchTools(scope)).toEqual(tools);
+    const empty = { skillCodes: [], connectorIds: null };
+    for (const other of [{ storeId: 'st_2' }, { sessionId: 'sess_99' }, { tenantId: 'tn_b' }, { userId: 'usr_2' }]) {
+      expect(readWorkbenchTools({ ...scope, ...other })).toEqual(empty);
+    }
+    writeWorkbenchTools(scope, empty);
+    expect(readWorkbenchTools(scope)).toEqual(empty);
   });
 
   it('B2-P1-04：同轮多次 kb_search 累积合并去重，后续 ZERO_HIT 绝不覆盖前次有效命中', () => {

@@ -23,6 +23,7 @@ import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
 import { buildMerchantNav } from './merchant-nav';
 import { MerchantTopbarSlotProvider } from './merchant-topbar-context';
+import { WorkbenchTextContext } from '../session/workbench-text';
 import { StoreSwitcher } from './StoreSwitcher';
 import { resolveMerchantTopBanner } from './subscription-banner';
 import { UserMenu } from './UserMenu';
@@ -125,6 +126,7 @@ export function MerchantAppShell() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [topbarSlot, setTopbarSlot] = useState<ReactNode | null>(null);
   const topbarSlotCtx = useMemo(() => ({ setSlot: setTopbarSlot }), []);
+  const workbenchText = useMemo(() => new Map<string, string>(), [tenant?.id, user?.id]);
 
   const resolvedBanner = useMemo(() => {
     if (status !== 'authenticated') return null;
@@ -306,7 +308,9 @@ export function MerchantAppShell() {
           </Link>
         )}
       >
-        <Outlet />
+        <WorkbenchTextContext.Provider value={workbenchText}>
+          <Outlet />
+        </WorkbenchTextContext.Provider>
       </AppShell>
       <KybGateModal />
       <EnterpriseAdvisorModal open={advisorOpen} onOpenChange={setAdvisorOpen} />

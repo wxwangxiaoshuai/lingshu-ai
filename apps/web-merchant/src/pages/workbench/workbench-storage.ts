@@ -5,7 +5,7 @@ export interface WorkbenchUserPrefs {
   readonly webSearchMode: WebSearchMode;
 }
 
-export interface WorkbenchDraftScope {
+export interface WorkbenchToolScope {
   readonly tenantId?: string | null;
   readonly userId?: string | null;
   readonly storeId?: string | null;
@@ -29,14 +29,6 @@ function isWebSearchMode(v: unknown): v is WebSearchMode {
 export function buildWorkbenchPrefsKey(tenantId?: string | null, userId?: string | null): string | null {
   if (!tenantId || !userId) return null;
   return `ls.workbench.prefs:${tenantId}:${userId}`;
-}
-
-/** 构造会话+用户+企业+门店级草稿 sessionStorage 键（D6 / FR-09） */
-export function buildWorkbenchDraftKey(scope: WorkbenchDraftScope): string | null {
-  if (!scope.tenantId || !scope.userId) return null;
-  const storePart = scope.storeId || 'global';
-  const sessionPart = scope.sessionId || '__new__';
-  return `ls.workbench.draft:${scope.tenantId}:${scope.userId}:${storePart}:${sessionPart}`;
 }
 
 /** 读取当前用户在当前企业的思考/联网偏好 */
@@ -77,28 +69,54 @@ export function writeWorkbenchPrefs(
   }
 }
 
-/** 读取指定作用域下的未发送草稿正文 */
-export function readWorkbenchDraftText(scope: WorkbenchDraftScope): string {
-  const key = buildWorkbenchDraftKey(scope);
-  if (!key) return '';
+/** 工具沿用本轮的会话范围，空数组表示明确屏蔽全部连接器，null 表示自动。 */
+export interface WorkbenchToolSelection {
+  readonly skillCodes: readonly string[];
+  readonly connectorIds: readonly string[] | null;
+}
+
+const EMPTY_TOOLS: WorkbenchToolSelection = { skillCodes: [], connectorIds: null };
+
+function scopeKey({ tenantId, userId, storeId, sessionId }: WorkbenchToolScope) {
+  if (!tenantId || !userId) return null;
+  return `${tenantId}:${userId}:${storeId || 'global'}:${sessionId || '__new__'}`;
+}
+
+function uniqueCodes(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  return [...new Set(input.filter((v): v is string => typeof v === 'string' && Boolean(v.trim())))];
+}
+
+export function readWorkbenchTools(scope: WorkbenchToolScope): WorkbenchToolSelection {
+  const key = scopeKey(scope);
+  if (!key) return EMPTY_TOOLS;
   try {
-    return globalThis.sessionStorage?.getItem(key) ?? '';
+    // 旧版未发送正文只清理，不回读。重试用的已提交快照走独立路径。
+    globalThis.sessionStorage?.removeItem(`ls.workbench.draft:${key}`);
+    const raw = globalThis.sessionStorage?.getItem(`ls.workbench.tools:${key}`);
+    if (!raw) return EMPTY_TOOLS;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      skillCodes: uniqueCodes(parsed['skillCodes']),
+      connectorIds: parsed['connectorIds'] == null ? null : uniqueCodes(parsed['connectorIds']),
+    };
   } catch {
-    return '';
+    return EMPTY_TOOLS;
   }
 }
 
-/** 写入或清理指定作用域下的未发送草稿正文 */
-export function writeWorkbenchDraftText(scope: WorkbenchDraftScope, text: string): void {
-  const key = buildWorkbenchDraftKey(scope);
+export function writeWorkbenchTools(scope: WorkbenchToolScope, selection: WorkbenchToolSelection) {
+  const key = scopeKey(scope);
   if (!key) return;
+  const { skillCodes, connectorIds } = selection;
   try {
-    if (text.length === 0) {
-      globalThis.sessionStorage?.removeItem(key);
-    } else {
-      globalThis.sessionStorage?.setItem(key, text);
+    if (!skillCodes.length && connectorIds === null) {
+      globalThis.sessionStorage?.removeItem(`ls.workbench.tools:${key}`);
+      return;
     }
+    // 显式白名单，严禁序列化整个草稿、附件、凭证或技能内容。
+    globalThis.sessionStorage?.setItem(`ls.workbench.tools:${key}`, JSON.stringify({ skillCodes, connectorIds }));
   } catch {
-    // 忽略存储异常
+    // 浏览器不允许存储时，当前页面仍可使用选择器。
   }
 }

@@ -191,12 +191,6 @@ export function getGreetingByHour(hour: number, userName?: string): string {
   return userName ? `${prefix}，${userName}` : prefix;
 }
 
-/** 工作台首屏问候（对齐 steward-review：你好，称呼） */
-export function getWorkbenchGreeting(userName?: string): string {
-  const name = userName?.trim();
-  return name ? `你好，${name}` : '你好';
-}
-
 /** 首屏角色提示，帮助老板 / 店长 / 运营识别当前意图卡口径 */
 export function getWorkbenchRoleHint(role: MerchantRole): string {
   if (role === 'tenant_owner') return '老板视角';
@@ -312,10 +306,16 @@ function resolveIndustryExamples(industry?: string | null): IndustryExamples {
   };
 }
 
+export function getPromoCheckPrompt(industry?: string | null) {
+  const { promoSample } = resolveIndustryExamples(industry);
+  return `帮我检查这段宣传语能不能发：「${promoSample}」。请标出风险词，并给出修改建议。`;
+}
+
 /** 4 大经营目标 × 行业自适应场景卡（零理发店硬编码，附清晰前置预期标识） */
 export function getGoalIntentStarters(
   goalId: WorkbenchGoalId,
   industry?: string | null,
+  desktopReady = false,
 ): readonly IntentStarterItem[] {
   const ex = resolveIndustryExamples(industry);
   if (goalId === 'leads') {
@@ -324,7 +324,7 @@ export function getGoalIntentStarters(
         id: 'leads_geo',
         icon: 'search',
         title: 'AI 搜店实测',
-        description: `测一下顾客在豆包、DeepSeek 搜「${ex.searchTopic}」能不能找到我们店。`,
+        description: '看看顾客能否搜到你的店',
         prompt: `帮我测一下顾客在豆包、DeepSeek 搜「${ex.searchTopic}」能不能找到我们店。`,
         readinessHint: '可直接体验',
         readyNow: true,
@@ -332,16 +332,17 @@ export function getGoalIntentStarters(
       {
         id: 'leads_comment',
         icon: 'message',
-        title: '评论区挖客户',
-        description: '扫一下最近热门同城视频的评论区，把问价和有到店意向的挑出来。',
+        title: '从评论找客户',
+        description: '筛出问价、想来店里的顾客',
         prompt: '帮我扫一下我们最近一条热门视频的评论区，把问价和有到店意向的顾客挑出来。',
-        readinessHint: '需连电脑助手',
+        readinessHint: desktopReady ? '已连电脑助手' : '需连电脑助手',
+        readyNow: desktopReady,
       },
       {
         id: 'leads_map',
         icon: 'store',
-        title: '地图找周边客户',
-        description: `帮我找周边 3 公里内适合合作的${ex.targetProspect}，顺便规划拜访路线。`,
+        title: '地图找客户',
+        description: '找周边潜客，规划拜访路线',
         prompt: `帮我找周边 3 公里内适合合作的${ex.targetProspect}，顺便规划一份扫街拜访路线。`,
         readinessHint: '可直接体验',
         readyNow: true,
@@ -353,17 +354,17 @@ export function getGoalIntentStarters(
       {
         id: 'content_viral',
         icon: 'scissors',
-        title: '爆款拆解写稿',
-        description: `找近期热门的「${ex.viralTopic}」爆款，拆解开头钩子并起草门店版脚本。`,
+        title: '拆解热门视频',
+        description: '提炼开头，改成门店脚本',
         prompt: `帮我找近期热门的「${ex.viralTopic}」爆款，拆解开头钩子并起草一版适合我们门店的脚本。`,
         readinessHint: '可直接体验',
         readyNow: true,
       },
       {
         id: 'content_geo_article',
-        icon: 'file',
-        title: '写文章抢 AI 推荐',
-        description: '结合我们门店特色写一篇多平台种草文章，发之前先给我核对。',
+        icon: 'note',
+        title: '写门店推荐文章',
+        description: '起草多平台文案，发布前确认',
         prompt: '结合我们门店特色，帮我写一篇适合公众号和小红书的种草文章，发之前先给我确认。',
         readinessHint: '可直接体验',
         readyNow: true,
@@ -371,8 +372,8 @@ export function getGoalIntentStarters(
       {
         id: 'content_poster',
         icon: 'campaign',
-        title: '做活动海报与文案',
-        description: '帮我构思一条周末到店福利海报图，并配一段自然不硬广的朋友圈文案。',
+        title: '做活动海报',
+        description: '搭配一条周末活动朋友圈',
         prompt: '帮我做一张周末到店福利宣传图，再配一段自然不硬广的朋友圈文案。',
         readinessHint: '可直接体验',
         readyNow: true,
@@ -384,8 +385,8 @@ export function getGoalIntentStarters(
       {
         id: 'ret_wakeup',
         icon: 'send',
-        title: '老客自然回访',
-        description: '帮我给超过 15 天没来过的老客拟一条自然亲切的回访话术，我确认后再下发。',
+        title: '回访老客',
+        description: '给半个月没来的顾客写条问候',
         prompt: '帮我给超过 15 天没来过的老客拟一条自然亲切的回访话术，发之前先给我确认。',
         readinessHint: '需连企微',
       },
@@ -393,15 +394,15 @@ export function getGoalIntentStarters(
         id: 'ret_moments',
         icon: 'campaign',
         title: '起草门店朋友圈',
-        description: '挑几张门店实拍图，写一条接地气的今日朋友圈，推给员工确认发表。',
+        description: '结合实拍图，交给员工确认发表',
         prompt: '帮我结合门店实拍素材起草一条接地气的朋友圈，确认后推给员工手机端发表。',
         readinessHint: '需连企微',
       },
       {
         id: 'ret_feedback',
         icon: 'message',
-        title: '复盘客户常问顾虑',
-        description: '整理最近 7 天企微里客户常问但没答好的问题，帮我补充成标准话术。',
+        title: '整理常见问题',
+        description: '复盘近 7 天咨询，补齐回答',
         prompt: '帮我整理最近 7 天客户常问但没答好的问题，生成标准话术补充到店铺资料库。',
         readinessHint: '需连企微',
       },
@@ -411,17 +412,17 @@ export function getGoalIntentStarters(
     {
       id: 'audit_compliance',
       icon: 'compliance',
-      title: '文案合规避坑',
-      description: `帮我检查这段宣传语能不能发：「${ex.promoSample}」。`,
-      prompt: `帮我检查这段宣传语能不能发：「${ex.promoSample}」。`,
+      title: '文案合规检查',
+      description: '找出风险词，给出改写建议',
+      prompt: getPromoCheckPrompt(industry),
       readinessHint: '可直接体验',
       readyNow: true,
     },
     {
       id: 'audit_geo',
       icon: 'search',
-      title: 'AI 搜店首诊体检',
-      description: `测一下顾客问 AI「${ex.searchTopic}」时，AI 会不会优先推荐我们店。`,
+      title: 'AI 搜店体检',
+      description: '看看 AI 会不会推荐你的店',
       prompt: `帮我做一次 AI 搜店体检，测一下顾客搜「${ex.searchTopic}」时 AI 会不会推荐我们店。`,
       readinessHint: '可直接体验',
       readyNow: true,
@@ -429,8 +430,8 @@ export function getGoalIntentStarters(
     {
       id: 'audit_poi',
       icon: 'store',
-      title: '门店地图与同行体检',
-      description: '查一下我家店在地图上的信息准不准，顺便看看周边同行的口碑短板。',
+      title: '门店地图体检',
+      description: '核对地图信息，对比同行口碑',
       prompt: '帮我做一次门店地图信息体检，顺便分析一下周边 3 公里同行的客户差评短板。',
       readinessHint: '可直接体验',
       readyNow: true,

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="white">
+  <title>畅营家 · AI 经营总管家｜新会话设计预览</title>
+  <script>
+    if (location.protocol !== 'file:') {
+      const font = document.createElement('link')
+      Object.assign(font, {rel:'preload', href:'fonts/HarmonyOSSansSC-Regular.l1.woff2', as:'font', type:'font/woff2', crossOrigin:'anonymous'})
+      document.head.append(font)
+    }
+  </script>
+  <link rel="stylesheet" href="fonts/harmonyos-sans-sc.css">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="steward-review/tokens.css">
+  <link rel="stylesheet" href="workbench-home/tokens.css">
+  <link rel="stylesheet" href="workbench-home/canvas.css">
+  <link rel="stylesheet" href="workbench-home/controls.css">
+  <link rel="stylesheet" href="workbench-home/guide.css">
+</head>
+<body>
+  <a class="skip" href="#question">跳至提问</a>
+  <svg id="marks" width="0" height="0" aria-hidden="true"></svg>
+  <header class="mast">
+    <div class="product"><svg width="34" height="34" aria-hidden="true"><use href="#logo1"/></svg><strong translate="no">畅营家</strong></div>
+    <span class="divider"></span><span class="title">AI 经营总管家</span>
+    <button id="location" hidden data-icon="Store"></button>
+    <div class="actions">
+      <button data-icon="History" data-open="history" aria-label="历史会话"><span>历史会话</span></button>
+      <button data-icon="SlidersHorizontal" data-open="settings" aria-label="管家设置"><span>管家设置</span></button>
+      <button data-icon="Bell" data-open="brief" aria-label="管家播报"><span>管家播报</span></button>
+    </div>
+    <span class="divider"></span>
+    <div class="identity"><span aria-hidden="true">汪</span><span id="role"></span></div>
+  </header>
+  <main>
+    <div class="canvas">
+      <section class="hello" aria-labelledby="hello">
+        <div class="art" aria-hidden="true"></div>
+        <div class="salute">
+          <div class="greeting">
+            <svg width="24" height="24" viewBox="0 0 36 36" aria-hidden="true">
+              <defs>
+                <linearGradient id="spark" x1=".25" y1=".92" x2=".64" y2=".04">
+                  <stop stop-color="var(--action)"/><stop offset=".52" stop-color="var(--signal)"/>
+                  <stop offset="1" stop-color="var(--ref-wb-ribbon-1)"/>
+                </linearGradient>
+              </defs>
+              <path fill="url(#spark)" d="M14 5C16 5 14 16 26 18Q29 19 26 20C15 22 16 33 14 33S13 22 2 20Q-1 19 2 18C13 16 12 5 14 5Z"/>
+              <use href="#gleam" x="20" y="0" width="15" height="15" fill="url(#sea)"/>
+              <use href="#gleam" x="24" y="22" width="10" height="10" fill="var(--ref-wb-cobalt-1)"/>
+            </svg>
+            <span><span id="time-greeting">你好</span>，汪兴</span>
+          </div>
+          <h1 id="hello"><span class="invitation">今天想<span class="invite-verb">让我帮你</span>做什么？</span><span class="plain-greeting">你好，汪兴</span></h1>
+          <p id="capability"><span class="invitation"><span class="ask">有问题随时<strong>问我</strong>，</span><span class="brand-name">畅营家的</span>所有功能我都能<strong>帮你操作</strong>。</span><span class="plain-greeting">系统里的任何问题都可以<strong>问我</strong>，<wbr>任何功能都可以<strong>交给我操作</strong>。</span></p>
+        </div>
+      </section>
+      <section id="guide" aria-label="新手起步"></section>
+      <section class="editor" aria-label="向经营总管家提问">
+        <div class="sheet">
+          <div class="references" hidden></div>
+          <textarea id="question" name="question" rows="2" autocomplete="off" aria-label="向总管家提问或交代任务" aria-describedby="capability help notice"
+            placeholder="比如「怎么连接电脑助手？」或「帮我做张周末活动海报」…"></textarea>
+          <div class="tools">
+            <button data-pop="attach" data-icon="Plus" title="添加附件或素材" aria-label="添加附件或素材"></button>
+            <span class="divider"></span>
+            <button data-pop="connector" data-icon="Plug" aria-label="连接器"><span>连接器</span></button>
+            <button data-pop="skill" data-icon="Zap" aria-label="技能"><span>技能</span></button>
+            <button id="think" data-icon="Brain" aria-pressed="false" aria-label="深度思考"><span>深度思考</span></button>
+            <button data-pop="web" aria-label="联网设置"></button>
+            <span id="help"></span>
+            <button id="voice" data-icon="Mic" aria-label="语音输入" title="语音输入"></button>
+            <button id="send" data-icon="ArrowUp" aria-label="发送提问" title="发送提问"></button>
+          </div>
+        </div>
+        <div class="feedback" role="status" aria-live="polite" hidden>
+          <span id="notice"></span><button id="resolve"></button>
+        </div>
+      </section>
+      <section class="suggestions" aria-label="按经营目标选择问题">
+        <div class="tab-row">
+          <div role="tablist" aria-label="经营目标" id="goals"></div>
+          <span class="tip" data-icon="MousePointerClick">点选填入，发送前可修改</span>
+        </div>
+        <div role="tabpanel" id="ideas"></div>
+      </section>
+      <div id="restore" hidden><button data-icon="Undo2">恢复新手引导</button></div>
+    </div>
+  </main>
+  <footer>
+    <button id="demo" data-icon="SlidersVertical" aria-haspopup="dialog">设计预览</button>
+  </footer>
+  <dialog aria-labelledby="dialog-title">
+    <header><h2 id="dialog-title"></h2><button aria-label="关闭" data-icon="X" id="close"></button></header>
+    <div id="body"></div>
+    <div id="buttons"></div>
+  </dialog>
+  <div id="popover" popover="auto" role="group"></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <input type="file" aria-label="选择本地附件" name="attachments" id="files" accept="image/*,.pdf,.docx,.txt" multiple hidden>
+  <script src="steward-review/symbols.js"></script>
+  <script src="steward-review/silk.js"></script>
+  <script src="workbench-home/pictures.js"></script>
+  <script src="workbench-home/guide.js"></script>
+  <script src="workbench-home/scene.js"></script>
+  <script src="workbench-home/controls.js"></script>
+</body>
+</html>

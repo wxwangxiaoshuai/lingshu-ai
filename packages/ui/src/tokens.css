@@ -10,6 +10,7 @@
 @import "./auth/auth-street.css";
 @import "./ai/digital-team.css"; /* 数字员工页舞台与目录卡 */
 @import "./ai/business-surfaces.css";
+@import "./ai/workbench-home.css";
 @import "./ai/ops-stage.css"; /* 审批队列与直播外呼能力卡 */
 @import "./org-directory.css"; /* 企业设置目录、认证步骤与证照舞台 */
 @import "./billing-stage.css"; /* 订阅账本英雄区、净可用积分与选购窗 */
@@ -1070,63 +1071,34 @@
   &&:enabled:hover { background-color: var(--color-brand-hover); color: var(--ref-white); }
 }
 
-/* 欢迎区只在待输入时铺开左右冷暖光，协作内容仍用白底。 */
+/* 工作台的有效宽度取决于会话栏和外层导航，窄屏断点以画布为准。 */
 @utility workbench-home-stage {
-  --ref-gray-600: var(--ref-wb-quote-ink);
+  --home-action: var(--color-brand-hover);
+  --home-signal: var(--ref-wb-ribbon-0);
+  --home-ink: var(--ref-gray-600);
+  --home-muted: var(--ref-gray-550);
+  --home-line: var(--ref-gray-200);
+  --home-mask: linear-gradient(90deg, transparent, black 47%, transparent);
+  --home-glint: drop-shadow(0 4px 5px var(--ref-wb-composer-shadow));
+  --home-glass: color-mix(in srgb, var(--color-surface) 68%, transparent);
+  --home-track: radial-gradient(circle, var(--ref-wb-shell-2) 1px, transparent 1.2px);
+  --home-glow: 0 3px 10px var(--ref-wb-composer-shadow), 0 0 0 2px var(--home-glass);
+  --home-edge: linear-gradient(112deg, var(--ref-wb-composer-a), var(--ref-wb-cobalt-1) 27%,
+    var(--ref-wb-composer-a) 65%, var(--ref-wb-composer-c));
+  --home-paper: linear-gradient(var(--color-surface),var(--color-surface));
+  --home-shadow: 0 8px 30px -8px var(--ref-wb-composer-shadow-focus), 0 2px 6px var(--ref-wb-send-shade);
+  --home-focus: 0 0 0 3px var(--ref-wb-composer-focus);
+  --home-lift: 0 10px 28px -12px var(--ref-wb-composer-shadow-focus);
   position: relative;
   isolation: isolate;
   container-type: inline-size;
+  font-family: "HarmonyOS Sans SC", var(--font-sans);
+  font-size: 13px;
+  line-height: 1.6;
   background:
-    linear-gradient(var(--color-surface), transparent 22%),
-    radial-gradient(ellipse 39% 40% at 48% 24%, var(--ref-wb-stage-core), transparent),
-    radial-gradient(ellipse 62% 54% at 16% 35%, var(--ref-wb-stage-left), transparent),
-    radial-gradient(ellipse 60% 58% at 91% 32%, var(--ref-wb-stage-right), transparent),
+    radial-gradient(ellipse 61% 370px at 66% 20%, var(--ref-wb-stage-right), transparent 78%),
+    radial-gradient(ellipse 76% 430px at 29% 23%, var(--ref-wb-stage-left), transparent 79%),
     var(--color-surface);
-}
-
-@utility workbench-home-column {
-  min-width: 0;
-}
-
-@utility workbench-welcome {
-  width: min(760px, calc(100% - 64px));
-  padding: 16px 0 clamp(62px, 14vh, 150px);
-}
-
-@utility workbench-sky {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  place-items: center;
-  height: clamp(128px, 17vh, 178px);
-  & .workbench-silk-mark {
-    position: absolute;
-    width: auto;
-    height: 95%;
-  }
-  & .workbench-silk-mark::before {
-    content: "";
-    position: absolute;
-    inset: -8%;
-    background:
-      radial-gradient(ellipse at 35% 65%, var(--ref-wb-glow-sky), transparent 60%),
-      radial-gradient(ellipse at 70% 30%, var(--ref-wb-glow-mint), transparent 65%);
-    opacity: 0.85;
-    pointer-events: none;
-  }
-  & .workbench-silk-mark::after {
-    content: "";
-    position: absolute;
-    bottom: 1%;
-    left: 24%;
-    width: 52%;
-    height: 8px;
-    border-radius: 50%;
-    background: linear-gradient(90deg, var(--ref-wb-cobalt-1), var(--ref-wb-ribbon-1), var(--ref-wb-orbit-mint));
-    opacity: 0.33;
-    filter: blur(6px);
-    pointer-events: none;
-  }
 }
 
 @utility workbench-silk-wave {
@@ -1169,18 +1141,6 @@
   position: absolute;
   width: 36%;
   height: 36%;
-}
-
-@utility workbench-welcome-sub {
-  margin: 4px 0 14px;
-  color: var(--color-content-muted);
-  font-size: 14px;
-}
-
-@utility workbench-role-hint {
-  margin-left: 4px;
-  color: var(--color-content-subtle);
-  font-size: 12px;
 }
 
 @utility workbench-hero-art {
@@ -1284,75 +1244,6 @@
   font-size: 14px;
   line-height: 1.5;
   color: var(--ref-wb-lead);
-}
-
-@utility workbench-intent-grid {
-  @container (max-width: 620px) { grid-template-columns: minmax(0, 1fr); }
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  width: 100%;
-  margin-top: 14px;
-}
-
-@utility workbench-intent-card {
-  min-width: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  width: 100%;
-  padding: 14px 15px;
-  border: 1px solid var(--ref-wb-surface-line);
-  border-radius: 12px;
-  background: var(--color-surface);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
-  &:hover,
-  &:focus-visible {
-    border-color: color-mix(in srgb, var(--color-brand) 42%, transparent);
-    background: var(--color-surface);
-    box-shadow: 0 2px 10px -2px color-mix(in srgb, var(--color-brand) 10%, transparent);
-  }
-}
-
-@utility workbench-intent-tile {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--ref-wb-wash-blue);
-  color: var(--color-brand-action);
-  margin-top: 1px;
-}
-
-@utility workbench-intent-mint {
-  & .workbench-intent-tile {
-    background: var(--ref-wb-done);
-    color: var(--color-success);
-  }
-}
-
-@utility workbench-intent-title {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--color-content);
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-@utility workbench-intent-desc {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  color: var(--color-content-muted);
-  font-size: 12.5px;
-  font-weight: 400;
-  line-height: 1.55;
 }
 
 @utility workbench-starter-grid {
