@@ -4,6 +4,7 @@ import {
   type GeoPublishApprovalCardProps,
 } from '@lingshu/shared';
 import { InlineCallout } from '../banner.js';
+import { Button } from '../button.js';
 import { FormField, TextInput } from '../form-field.js';
 import { Textarea } from '../textarea.js';
 import { StatusBadge } from '../tag.js';
@@ -52,6 +53,7 @@ function GeoPublishApprovalCardInner({
   const setLocalResolved = (value: string) => setLocalResult({ source: resolvedState, id: resultId, value });
   const [draftTitle, setDraftTitle] = useState(title);
   const [draftSummary, setDraftSummary] = useState(bodyMarkdown??summaryPreview);
+  const [inlineEditOpen, setInlineEditOpen] = useState(false);
   // 展示编辑框不改变审批语义，只有内容发生变化时才提交修改稿。
   const editing = draftTitle !== title || draftSummary !== (bodyMarkdown ?? summaryPreview);
   const [refreshSeq, setRefreshSeq] = useState(0);
@@ -101,12 +103,23 @@ function GeoPublishApprovalCardInner({
         <>
           <LiquidActionButton
             label="打开看全文和配图"
-            variant="ghost"
+            variant="link"
+            className="mr-auto"
             action={{
               kind: 'INSPECT_NAV',
               target: { modalKind: 'geo_variant_editor', refId: contentId },
             }}
           />
+          {showDecision ? (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              onClick={() => setInlineEditOpen((prev) => !prev)}
+            >
+              {inlineEditOpen ? '收起微调' : '微调内容'}
+            </Button>
+          ) : null}
           {isManualPack ? (
             <LiquidActionButton
               label={copiedNotice ? '已复制全文' : '复制全文'}
@@ -245,7 +258,7 @@ function GeoPublishApprovalCardInner({
           </InlineCallout>
         ) : null}
 
-        {showDecision ? (
+        {showDecision && inlineEditOpen ? (
           <form className="flex flex-col gap-2" onSubmit={(e) => e.preventDefault()}>
             <FormField label="文章标题" id={`geo-title-${approvalId}`}>
               {(field) => (

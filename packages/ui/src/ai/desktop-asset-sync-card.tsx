@@ -20,7 +20,7 @@ const STATE_BADGE: Readonly<
   SYNCING: { label: '同步中', tone: 'blue' },
   COMPLETED: { label: '同步完成', tone: 'green' },
   PARTIAL_BLOCKED: { label: '部分拦截', tone: 'orange' },
-  OFFLINE_GUIDANCE: { label: '待连接桌面端', tone: 'orange' },
+  OFFLINE_GUIDANCE: { label: '待连接电脑助手', tone: 'orange' },
   FAILED: { label: '同步失败', tone: 'red' },
 };
 
@@ -47,11 +47,12 @@ function DesktopAssetSyncCardInner({
   surfaceState,
 }: DesktopAssetSyncCardRenderProps) {
   if (surfaceState === 'skeleton' || surfaceState === 'streaming') {
-    return <LiquidSurfaceFrame state={surfaceState} title="桌面素材同步" />;
+    return <LiquidSurfaceFrame state={surfaceState} title="电脑助手素材同步" />;
   }
 
   const badge = STATE_BADGE[state];
-  const titleText = folderName ? `桌面素材同步 · ${folderName}` : '桌面素材同步';
+  const titleText = folderName ? `电脑助手素材同步 · ${folderName}` : '电脑助手素材同步';
+  const hasRetryAction = state === 'FAILED' || (state === 'OFFLINE_GUIDANCE' && Boolean(folderId));
 
   const footerActions = readonlyMode ? undefined : (
     <>
@@ -81,17 +82,17 @@ function DesktopAssetSyncCardInner({
       )}
       {state === 'OFFLINE_GUIDANCE' || state === 'FAILED' ? (
         <LiquidActionButton
-          label="前往桌面端设置"
-          variant="primary"
+          label="检查电脑助手连接"
+          variant={hasRetryAction ? 'secondary' : 'primary'}
           action={{
             kind: 'INSPECT_NAV',
             target: { routePath: guidanceActionPath ?? '/settings/desktop' },
           }}
         />
       ) : null}
-      {state === 'FAILED' || (state === 'OFFLINE_GUIDANCE' && folderId) ? (
+      {hasRetryAction ? (
         <LiquidActionButton
-          label="重试文件夹同步"
+          label="重试同步"
           variant="primary"
           action={{
             kind: 'DIRECT_API',
@@ -114,7 +115,7 @@ function DesktopAssetSyncCardInner({
       <div className="space-y-3">
         <A2uiDevice>
           <FolderSync className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{deviceName ? `来源设备：${deviceName}` : '畅营家桌面助手'}</span>
+          <span>{deviceName ? `电脑助手：${deviceName}` : '畅营家电脑助手'}</span>
           {folderName ? <span>目录：{folderName}</span> : null}
         </A2uiDevice>
 
@@ -123,10 +124,10 @@ function DesktopAssetSyncCardInner({
         {stats ? (
           <A2uiStats
             items={[
-              { label: '已上传', value: `${stats.uploaded} 张` },
-              { label: '去重跳过', value: `${stats.dedupSkipped} 张` },
-              { label: '空间拦截', value: `${stats.quotaBlocked} 张` },
-              { label: '合规拦截', value: `${stats.complianceBlocked} 张` },
+              { label: '已同步可用', value: `${stats.uploaded} 张` },
+              ...(stats.dedupSkipped > 0 ? [{ label: '重复已跳过', value: `${stats.dedupSkipped} 张` }] : []),
+              ...(stats.quotaBlocked > 0 ? [{ label: '空间不足拦截', value: `${stats.quotaBlocked} 张` }] : []),
+              ...(stats.complianceBlocked > 0 ? [{ label: '合规拦截', value: `${stats.complianceBlocked} 张` }] : []),
             ]}
           />
         ) : null}

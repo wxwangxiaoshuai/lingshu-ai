@@ -117,7 +117,7 @@ function PlanBoardCardInner({
           <div className="flex items-center gap-1.5">
             <Button
               type="button"
-              variant="ghost"
+              variant="link"
               size="sm"
               onClick={() => setCollapsed(false)}
               aria-expanded={false}
@@ -126,7 +126,7 @@ function PlanBoardCardInner({
             </Button>
             <LiquidActionButton
               label="完整计划"
-              variant="ghost"
+              variant="secondary"
               size="sm"
               action={{
                 kind: 'INSPECT_NAV',
@@ -151,17 +151,6 @@ function PlanBoardCardInner({
             {collapsed ? '展开步骤' : '收起步骤'}
             <ChevronDown className={collapsed ? '' : 'rotate-180'} size={14} aria-hidden="true" />
           </Button>
-          {allowStepAction ? (
-            <LiquidActionButton
-              label="结束计划"
-              variant="danger-outline"
-              size="sm"
-              action={{
-                kind: 'INSPECT_NAV',
-                target: { modalKind: 'plan_board_cancel', refId: planId },
-              }}
-            />
-          ) : null}
           <LiquidActionButton
             label="查看完整计划"
             variant="secondary"

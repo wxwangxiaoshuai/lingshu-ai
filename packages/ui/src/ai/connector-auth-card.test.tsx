@@ -88,7 +88,7 @@ describe('ConnectorAuthCard (T2)', () => {
       { directApiHandlers: { 'connector.complete_key': completeKey } },
     );
 
-    const input = screen.getByPlaceholderText('请输入接口密钥（API Key）');
+    const input = screen.getByPlaceholderText('请粘贴系统连接密钥，若不清楚可点下方转给同事配置');
     expect(input.getAttribute('autocomplete')).toBe('off');
     fireEvent.change(input, { target: { value: 'sk-live-secret-999' } });
     fireEvent.click(screen.getByRole('button', { name: '保存并继续' }));
@@ -116,7 +116,7 @@ describe('ConnectorAuthCard (T2)', () => {
     expect(
       screen.getByText('团队共享连接器「协作文档」尚未配置接口密钥，请联系老板或店长完成配置。'),
     ).toBeTruthy();
-    expect(screen.queryByPlaceholderText('请输入接口密钥（API Key）')).toBeNull();
+    expect(screen.queryByPlaceholderText('请粘贴系统连接密钥，若不清楚可点下方转给同事配置')).toBeNull();
     expect(screen.getByRole('button', { name: '复制提醒' })).toBeTruthy();
   });
 

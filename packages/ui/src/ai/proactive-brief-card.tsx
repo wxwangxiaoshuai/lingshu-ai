@@ -21,7 +21,7 @@ const KIND_BADGE: Readonly<
   BRIEF: { label: '经营简报', tone: 'blue' },
   THRESHOLD_ALERT: { label: '阈值预警', tone: 'orange' },
   MORNING_DIGEST: { label: '晨间提醒', tone: 'orange' },
-  CREDIT_SKIP: { label: '能量点跳过', tone: 'orange' },
+  CREDIT_SKIP: { label: '积分不足已跳过', tone: 'orange' },
   AUTO_PAUSED: { label: '已自动暂停', tone: 'red' },
   PERMISSION_PAUSED: { label: '权限变更暂停', tone: 'orange' },
 };
@@ -107,7 +107,7 @@ function ProactiveBriefCardInner({
                   setErrorMsg(null);
                   setActionDoneText(`已恢复「${routineName ?? title}」自动值守`);
                 }}
-                onError={(err) => setErrorMsg(err instanceof Error ? err.message : '恢复失败，请先核对能量点或权限')}
+                onError={(err) => setErrorMsg(err instanceof Error ? err.message : '恢复失败，请先核对积分余额或权限')}
               />
             ) : null}
 

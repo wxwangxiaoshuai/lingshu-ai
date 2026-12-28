@@ -111,7 +111,7 @@ export function A2UIBasicTreeRenderer({ rootId, components, dataModel }: BasicTr
       case 'Card': {
         const title = resolveBindableString(props.title, dataModel);
         return (
-          <div className="space-y-2.5 rounded-xl border border-hairline bg-surface p-4 shadow-xs">
+          <div className="space-y-2.5 border-t border-hairline pt-3 first:border-t-0 first:pt-0">
             {title ? <div className="text-body font-semibold text-content">{title}</div> : null}
             {childNodes}
           </div>
@@ -186,12 +186,12 @@ export function A2UIBasicTreeRenderer({ rootId, components, dataModel }: BasicTr
               : [];
         const rows = Array.isArray(rawRows) ? (rawRows as Record<string, unknown>[]) : [];
         return (
-          <div className="overflow-x-auto rounded-md border border-hairline">
+          <div className="overflow-x-auto rounded-md border border-hairline bg-surface">
             <table className="w-full border-collapse text-left text-label">
-              <thead className="bg-surface-subtle">
+              <thead className="bg-surface">
                 <tr>
                   {cols.map((c) => (
-                    <th key={c.key} className="border-b border-hairline px-3 py-2 font-semibold text-content whitespace-nowrap">
+                    <th key={c.key} className="border-b border-outline px-3 py-2.5 font-semibold text-content whitespace-nowrap">
                       {c.label}
                     </th>
                   ))}

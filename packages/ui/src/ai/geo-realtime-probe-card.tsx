@@ -54,14 +54,14 @@ function GeoRealtimeProbeCardInner({
 
   const subtitle =
     mode === 'VERIFIED'
-      ? '店内电脑真实提问结果'
+      ? '电脑助手真实提问结果'
       : mode === 'QUOTA_EXCEEDED'
         ? '本月免费实查次数已用完'
         : mode === 'UNAVAILABLE'
           ? '当前门店暂不可用'
-          : '需要在线的店内电脑助手';
+          : '需要在线的电脑助手';
 
-  const footerActions =
+  const footerActions = !readonlyMode ? (
     mode === 'VERIFIED' && current && canWriteAction ? (
       <>
         <LiquidActionButton
@@ -85,7 +85,38 @@ function GeoRealtimeProbeCardInner({
           }}
         />
       </>
-    ) : undefined;
+    ) : mode !== 'VERIFIED' ? (
+      <>
+        {showCloudQuickCheckCta ? (
+          <LiquidActionButton
+            label="改用云端快速抽查"
+            variant="secondary"
+            size="sm"
+            action={{
+              kind: 'AGENT_CONTINUE',
+              actionName: 'geo.cloud_quick_check',
+              readableIntent: `请改用云端快速抽查「${keyword}」的 AI 推荐情况`,
+            }}
+          />
+        ) : null}
+        {mode === 'QUOTA_EXCEEDED' ? (
+          <LiquidActionButton
+            label="前往升级套餐"
+            variant="primary"
+            size="sm"
+            action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
+          />
+        ) : showBindDesktopCta ? (
+          <LiquidActionButton
+            label="去连接电脑助手"
+            variant="primary"
+            size="sm"
+            action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
+          />
+        ) : null}
+      </>
+    ) : undefined
+  ) : undefined;
 
   return (
     <LiquidSurfaceFrame state="interactive" title={`AI 搜店实查 · 「${keyword}」`} footerActions={footerActions}>
@@ -105,40 +136,15 @@ function GeoRealtimeProbeCardInner({
 
         {mode !== 'VERIFIED' ? (
           <InlineCallout tone="warn">
-            <div className="flex flex-col gap-2">
-              <span className="text-label text-content-muted">
-                {noticeMessage ?? (mode === 'QUOTA_EXCEEDED' ? '本月免费实查次数已用完。'
-                  : mode === 'UNAVAILABLE' ? '实查暂不可用，请稍后重试。' : '店内电脑助手当前离线，暂无法免费实查。')}
-              </span>
-              {!readonlyMode ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {mode === 'QUOTA_EXCEEDED' && (
-                    <LiquidActionButton label="前往升级套餐" variant="primary" size="sm"
-                      action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }} />
-                  )}
-                  {showBindDesktopCta ? (
-                    <LiquidActionButton
-                      label="去绑定电脑助手"
-                      variant="primary"
-                      size="sm"
-                      action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
-                    />
-                  ) : null}
-                  {showCloudQuickCheckCta ? (
-                    <LiquidActionButton
-                      label="改用云端快速抽查"
-                      variant="secondary"
-                      size="sm"
-                      action={{
-                        kind: 'AGENT_CONTINUE',
-                        actionName: 'geo.cloud_quick_check',
-                        readableIntent: `请改用云端快速抽查「${keyword}」的 AI 推荐情况`,
-                      }}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+            <span className="text-label text-content-muted">
+              {(noticeMessage ??
+                (mode === 'QUOTA_EXCEEDED'
+                  ? '本月免费实查次数已用完，升级套餐即可解锁更多次数。'
+                  : mode === 'UNAVAILABLE'
+                    ? '实查暂不可用，请稍后重试。'
+                    : '电脑助手当前离线，连接后即可免费实查，也可以先用云端快速抽查。')
+              ).replace(/店内电脑助手|桌面执行端|桌面端/g, '电脑助手')}
+            </span>
           </InlineCallout>
         ) : current ? (
           <>

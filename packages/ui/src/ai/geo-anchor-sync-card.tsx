@@ -52,11 +52,13 @@ function GeoAnchorSyncCardInner({
     <LiquidSurfaceFrame
       state="interactive"
       title="官方门店名片同步确认"
+      headerExtra={<StatusBadge tone="blue">待确认 · 本次免费</StatusBadge>}
       footerActions={
         <>
           <LiquidActionButton
             label="先看看名片"
-            variant="ghost"
+            variant="link"
+            className="mr-auto"
             action={{
               kind: 'INSPECT_NAV',
               target: { modalKind: 'geo_anchor_preview', refId: anchorPageId },
@@ -94,7 +96,7 @@ function GeoAnchorSyncCardInner({
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <A2uiMeta items={[storeName, `公开链接：${publicUrl}`]} />
+          <A2uiMeta items={[storeName, '公开官方门店名片']} />
           <StatusBadge tone={compliancePassed ? 'green' : 'red'}>
             {compliancePassed ? '内容安全已通过' : '需修改后再公开'}
           </StatusBadge>

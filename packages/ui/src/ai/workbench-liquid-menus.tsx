@@ -4,6 +4,7 @@ import {
   Check,
   FileUp,
   Globe,
+  Images,
   Link2,
   Lock,
   Plug,
@@ -467,14 +468,17 @@ export interface WorkbenchPlusCascadeMenuProps {
   readonly uploadHint: string;
   readonly uploadDisabledReason?: string | null;
   readonly onSelectUploadFiles: (files: readonly File[]) => void;
+  /** Feature 909：从企业素材库挑选已存实拍图与海报 */
+  readonly onOpenAssetLibrary?: () => void;
 }
 
-/** 左侧 `+` 圆形按钮：菜单仅含上传本地文件；技能与连接器留在输入框底栏 */
+/** 左侧 `+` 圆形按钮：提供「上传本地文件」与「从素材库挑选」两项高频入口 */
 export function WorkbenchPlusCascadeMenu({
   accept,
   uploadHint,
   uploadDisabledReason,
   onSelectUploadFiles,
+  onOpenAssetLibrary,
 }: WorkbenchPlusCascadeMenuProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -562,6 +566,24 @@ export function WorkbenchPlusCascadeMenu({
               <span className="mt-0.5 block text-label leading-snug text-content-muted">{uploadHint}</span>
             </span>
           </button>
+          {onOpenAssetLibrary ? (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onOpenAssetLibrary();
+              }}
+              className="workbench-attach-entry focus-visible:outline-2 focus-visible:outline-focus"
+            >
+              <span className="workbench-attach-tile" aria-hidden="true">
+                <Images className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-body font-medium leading-snug">从素材库挑选</span>
+                <span className="mt-0.5 block text-label leading-snug text-content-muted">选用门店实拍图与海报</span>
+              </span>
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

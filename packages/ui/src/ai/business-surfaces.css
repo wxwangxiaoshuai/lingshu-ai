@@ -62,7 +62,7 @@
     & .a2ui-letter { padding: 0; background: none; }
     & .a2ui-cite-list { gap: 10px; }
     & .a2ui-exhibit-heading::after {
-      content: "MCP 连接器"; display: block; color: var(--color-content-muted);
+      content: "外部系统连接"; display: block; color: var(--color-content-muted);
       font-size: 12px; font-weight: 400; margin-top: 2px;
     }
     & .a2ui-exhibit-footer { padding-block: 7px 19px; border: none; }
@@ -259,4 +259,183 @@
       & > .a2ui-exhibit-body { padding-inline: 13px; }
     }
   }
+}
+
+/* Feature 909：V4 精细视觉美化（首屏 3 步起步条、4 目标轻胶囊、回填微光、微信式选图、单层空态） */
+@layer utilities {
+  .workbench-onboarding-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    border: 1px solid var(--ref-wb-surface-line);
+    background: var(--color-surface);
+  }
+  .workbench-onboarding-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 639px) {
+    .workbench-onboarding-steps {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .workbench-onboarding-step {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--color-hairline);
+    background: var(--color-surface);
+    text-align: left;
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+  .workbench-onboarding-step:hover:not(:disabled) {
+    border-color: var(--color-brand);
+    background: var(--color-surface-selected);
+  }
+  .workbench-onboarding-step[data-done="true"] {
+    border-color: var(--color-hairline);
+    background: var(--color-surface-subtle);
+  }
+  .workbench-onboarding-badge {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    flex: none;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--color-brand-subtle);
+    color: var(--color-brand-action);
+  }
+  .workbench-onboarding-step[data-done="true"] .workbench-onboarding-badge {
+    background: var(--color-success-subtle);
+    color: var(--color-success);
+  }
+
+  .workbench-goal-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 14px;
+    margin-bottom: 10px;
+  }
+  .workbench-goal-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 13px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-content-muted);
+    background: transparent;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+  .workbench-goal-pill:hover {
+    color: var(--color-content);
+    background: var(--color-surface-subtle);
+  }
+  .workbench-goal-pill[aria-selected="true"] {
+    color: var(--color-brand-action);
+    background: var(--color-surface-selected);
+    border-color: color-mix(in srgb, var(--color-brand) 24%, transparent);
+    font-weight: 600;
+  }
+
+  .workbench-intent-badge {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--color-content-subtle);
+  }
+  .workbench-intent-badge[data-ready="true"] {
+    color: var(--color-brand-action);
+  }
+
+  /* 微信式直觉选图：整卡可点 + 右上角圆形勾选徽标 + 柔和聚焦 */
+  .a2ui-asset-item {
+    cursor: pointer;
+    transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  }
+  .a2ui-asset-item:hover {
+    border-color: color-mix(in srgb, var(--color-brand) 45%, transparent);
+  }
+  .a2ui-asset-item-on {
+    border-color: var(--color-brand);
+    background: color-mix(in srgb, var(--color-surface-selected) 55%, var(--color-surface));
+  }
+  .a2ui-asset-check {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1.5px solid var(--ref-white);
+    background: color-mix(in srgb, var(--color-content) 38%, transparent);
+    color: var(--ref-white);
+    transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  }
+  .a2ui-asset-item-on .a2ui-asset-check {
+    background: var(--color-brand);
+    border-color: var(--color-brand);
+    transform: scale(1.04);
+  }
+
+  /* 审批安心说明行 */
+  .a2ui-reassurance {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: var(--color-surface-subtle);
+    color: var(--color-content-muted);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .a2ui-reassurance svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--color-brand-action);
+  }
+
+  /* 单层清爽空态/降级态容器，告别三层框套框 */
+  .a2ui-empty-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 15px;
+    border-radius: 12px;
+    background: var(--color-warning-subtle);
+    color: var(--color-content);
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  /* 输入框回填微光提示动画 */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-prefill-flash="true"] .workbench-composer-shell,
+    [data-prefill-flash="true"] {
+      animation: workbench-prefill-glow 650ms ease;
+    }
+  }
+}
+@keyframes workbench-prefill-glow {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand) 0%, transparent); }
+  35% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-brand) 22%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand) 0%, transparent); }
 }

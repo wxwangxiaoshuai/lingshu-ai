@@ -26,6 +26,7 @@ export interface A2UIBusinessCardRenderContext {
   readonly canGenerate?: boolean;
   readonly readonlyMode?: boolean;
   readonly collapsedInviteReceipt?: boolean;
+  readonly collapseProcessCards?: boolean;
 }
 
 /** 开放式业务卡注册表：编译期受 A2UIBusinessComponentName 与 allowedActionKinds 双重约束 */
@@ -209,6 +210,7 @@ function BusinessCardHost({
         canGenerate: adapter.canGenerate,
         readonlyMode: adapter.readonlyMode,
         collapsedInviteReceipt: adapter.collapsedInviteReceipt,
+        collapseProcessCards: adapter.collapseProcessCards,
       })}
     </>
   );

@@ -4,6 +4,9 @@ import type {
   WecomMomentsConfirmCardProps,
   WecomWakeupConfirmCardProps,
 } from '@lingshu/shared';
+import { ShieldCheck } from 'lucide-react';
+import { Button } from '../button.js';
+import { Modal } from '../dialog.js';
 import { Text } from '../primitives.js';
 import { StatusBadge } from '../tag.js';
 import { A2uiFacts, A2uiLetter, A2uiListItem, A2uiStats } from './a2ui-card-chrome.js';
@@ -16,6 +19,10 @@ function WecomWakeupConfirmCardInner(
 ) {
   const [localResolved, setLocalResolved] = useState<'APPROVED' | 'REJECTED' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [previewMomentAsset, setPreviewMomentAsset] = useState<{
+    readonly title: string;
+    readonly thumbUrl: string;
+  } | null>(null);
 
   const status = props.resolvedState?.status ?? localResolved ?? undefined;
   const isResolved = Boolean(status && status !== 'PENDING');
@@ -63,7 +70,7 @@ function WecomWakeupConfirmCardInner(
             <>
               <LiquidActionButton
                 label="取消"
-                variant="ghost"
+                variant="secondary"
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId: props.approvalId,
@@ -123,9 +130,9 @@ function WecomWakeupConfirmCardInner(
                         <img
                           src={asset.thumbUrl}
                           alt={asset.title}
-                          width={24}
-                          height={24}
-                          className="h-6 w-6 rounded-xs object-cover"
+                          width={40}
+                          height={40}
+                          className="h-10 w-10 rounded-sm object-cover"
                           loading="lazy"
                         />
                       ) : null}
@@ -139,6 +146,10 @@ function WecomWakeupConfirmCardInner(
             </A2uiListItem>
           ))}
         </ul>
+        <div className="a2ui-reassurance">
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          <span>批准后将推送给对应员工在企微手机端确认发送，不会未经确认直接打扰客户。</span>
+        </div>
         {!canOperate && (
           <Text as="p" size="label" tone="muted">
             {props.cannotDecideReason ?? '当前角色仅可查看，需由老板或店长批准下发。'}
@@ -158,6 +169,10 @@ function WecomMomentsConfirmCardInner(
 ) {
   const [localResolved, setLocalResolved] = useState<'APPROVED' | 'REJECTED' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [previewMomentAsset, setPreviewMomentAsset] = useState<{
+    readonly title: string;
+    readonly thumbUrl: string;
+  } | null>(null);
 
   const status = props.resolvedState?.status ?? localResolved ?? undefined;
   const isResolved = Boolean(status && status !== 'PENDING');
@@ -199,7 +214,7 @@ function WecomMomentsConfirmCardInner(
             <>
               <LiquidActionButton
                 label="取消"
-                variant="ghost"
+                variant="secondary"
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId: props.approvalId,
@@ -242,29 +257,75 @@ function WecomMomentsConfirmCardInner(
         />
         <A2uiLetter>{props.contentPreview}</A2uiLetter>
         {props.assets && props.assets.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {props.assets.map((asset) => (
-              <div
-                key={asset.assetId}
-                className="flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-1.5 py-1"
-              >
-                {asset.thumbUrl ? (
+          <div className="mt-1 flex flex-wrap gap-2">
+            {props.assets.map((asset) =>
+              asset.thumbUrl ? (
+                <Button
+                  key={asset.assetId}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`放大查看配图 ${asset.title}`}
+                  onClick={() => setPreviewMomentAsset({ title: asset.title, thumbUrl: asset.thumbUrl! })}
+                  className="h-auto p-1.5"
+                >
                   <img
                     src={asset.thumbUrl}
                     alt={asset.title}
-                    width={28}
-                    height={28}
-                    className="h-7 w-7 rounded-xs object-cover"
+                    width={48}
+                    height={48}
+                    className="h-12 w-12 rounded-sm object-cover"
                     loading="lazy"
                   />
-                ) : null}
-                <Text size="label" tone="muted" truncate className="max-w-[140px]">
-                  {asset.title}
-                </Text>
-              </div>
-            ))}
+                  <Text size="label" tone="muted" truncate className="max-w-[120px]">
+                    {asset.title}
+                  </Text>
+                </Button>
+              ) : (
+                <div
+                  key={asset.assetId}
+                  className="flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-2 py-1"
+                >
+                  <Text size="label" tone="muted" truncate className="max-w-[140px]">
+                    {asset.title}
+                  </Text>
+                </div>
+              ),
+            )}
           </div>
         )}
+        <div className="a2ui-reassurance">
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          <span>批准后将下发至员工企微待发表，由员工在手机端一键确认发圈。</span>
+        </div>
+        <Modal
+          open={Boolean(previewMomentAsset)}
+          onOpenChange={(open) => {
+            if (!open) setPreviewMomentAsset(null);
+          }}
+          title={previewMomentAsset?.title ?? '朋友圈配图预览'}
+          footer={
+            <div className="flex justify-end">
+              <Button type="button" variant="primary" size="sm" onClick={() => setPreviewMomentAsset(null)}>
+                关闭
+              </Button>
+            </div>
+          }
+        >
+          {previewMomentAsset ? (
+            <img
+              src={previewMomentAsset.thumbUrl}
+              alt={previewMomentAsset.title}
+              width={640}
+              height={480}
+              className="max-h-[60vh] w-full rounded-md object-contain"
+            />
+          ) : null}
+        </Modal>
+        <div className="a2ui-reassurance">
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          <span>批准后将推送给对应员工在企微手机端确认发送，不会未经确认直接打扰客户。</span>
+        </div>
         {!canOperate && (
           <Text as="p" size="label" tone="muted">
             {props.cannotDecideReason ?? '当前角色仅可查看，需由老板或店长批准下发。'}
@@ -294,8 +355,8 @@ function WecomFeedbackDigestCardInner(
     const ignoredCount = props.items.length - appliedCount;
     const summaryText =
       props.items.length === 1
-        ? `${props.items[0]!.title} · ${appliedCount > 0 ? '已反哺' : '已忽略'}`
-        : `近 ${props.windowDays} 天私域复盘已处理完毕 · 已反哺 ${appliedCount} 项、已忽略 ${ignoredCount} 项`;
+        ? `${props.items[0]!.title} · ${appliedCount > 0 ? '已补充到话术库' : '已忽略'}`
+        : `近 ${props.windowDays} 天客户常问复盘已处理完毕 · 已补充 ${appliedCount} 项、已忽略 ${ignoredCount} 项`;
     return (
       <LiquidSurfaceFrame
         state="converged"
@@ -308,13 +369,13 @@ function WecomFeedbackDigestCardInner(
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title={`近 ${props.windowDays} 天私域高频盲区与流失抗拒点`}
-      headerExtra={<StatusBadge tone="blue">{props.items.length} 项洞察</StatusBadge>}
+      title={`近 ${props.windowDays} 天客户常问与顾虑复盘`}
+      headerExtra={<StatusBadge tone="blue">{props.items.length} 条发现</StatusBadge>}
     >
       <div className="flex flex-col gap-2">
         {props.items.length === 0 ? (
           <Text as="p" size="label" tone="muted">
-            近 {props.windowDays} 天暂无新的私域未答盲区或流失抗拒点。
+            近 {props.windowDays} 天暂无新的未答上问题或客户顾虑。
           </Text>
         ) : (
           <div className="a2ui-intel-list">
@@ -339,15 +400,15 @@ function WecomFeedbackDigestCardInner(
                         }
                       >
                         {item.kind === 'KF_BLIND_SPOT'
-                          ? '未答盲区'
+                          ? '未答上问题'
                           : item.kind === 'SIDEBAR_QA_CANDIDATE'
-                            ? '侧边栏推荐'
-                            : '流失抗拒'}
+                            ? '常用好话术'
+                            : '客户顾虑'}
                       </StatusBadge>
                       <Text size="label" weight="semibold" tone="default" truncate className="min-w-0">
                         {item.title}
                       </Text>
-                      <Text size="label" tone="muted" mono className="shrink-0">命中 {item.hitCount} 次</Text>
+                      <Text size="label" tone="muted" mono className="shrink-0">问过 {item.hitCount} 次</Text>
                     </div>
                     {item.sampleQuote ? (
                       <Text as="p" size="label" tone="muted" truncate>
@@ -357,7 +418,7 @@ function WecomFeedbackDigestCardInner(
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {isApplied ? (
-                      <StatusBadge tone="green">已反哺</StatusBadge>
+                      <StatusBadge tone="green">已补充</StatusBadge>
                     ) : isIgnored ? (
                       <StatusBadge tone="gray">已忽略</StatusBadge>
                     ) : (
@@ -365,7 +426,7 @@ function WecomFeedbackDigestCardInner(
                         {props.canApplyFeedback && !props.readonlyMode && (
                           <LiquidActionButton
                             label="忽略"
-                            variant="ghost"
+                            variant="secondary"
                             action={{
                               kind: 'DIRECT_API',
                               handlerKey: 'wecom.feedback.ignore',
@@ -380,7 +441,7 @@ function WecomFeedbackDigestCardInner(
                           />
                         )}
                         <LiquidActionButton
-                          label="一键反哺"
+                          label="补充到话术库"
                           variant="primary"
                           disabled={!canApplyThis}
                           action={{

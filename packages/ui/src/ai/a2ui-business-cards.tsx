@@ -52,6 +52,7 @@ import { ArrowRight, Sparkles, HandCoins } from 'lucide-react';
 import { CollaborationBrief } from './collaboration-brief.js';
 import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
+import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
 import { resolveBindableString, resolveJsonPointer } from './a2ui-basic-primitives.js';
 import { registerA2UIBusinessCard } from './a2ui-renderer.js';
@@ -88,7 +89,7 @@ import { KbChunkEditConfirmCard } from './kb-chunk-edit-confirm-card.js';
 import { KbCitationsCard } from './kb-citations-card.js';
 import { KbIngestSummaryCard } from './kb-ingest-summary-card.js';
 import { A2uiLetter, A2uiMeter, A2uiTrack } from './a2ui-card-chrome.js';
-import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { LiquidActionButton, LiquidSurfaceFrame, useLiquidActionDispatch } from './liquid-action-button.js';
 import { ManualReconcileCard } from './manual-reconcile-card.js';
 import { MediaGenerationCard } from './media-generation-card.js';
 import { PersonalMemoryNoticeBar } from './personal-memory-notice-bar.js';
@@ -158,7 +159,7 @@ function TempHireConfirmCard({
             <>
               <LiquidActionButton
                 label="取消"
-                variant="ghost"
+                variant="secondary"
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId,
@@ -202,6 +203,99 @@ function TempHireConfirmCard({
   );
 }
 
+/** 积分不足前置拦截卡（支持充值后一键校验余额并继续刚才的任务） */
+function CreditInsufficientCard({
+  rawRequired,
+  initialAvailable,
+  readonlyMode = false,
+}: {
+  readonly rawRequired: number;
+  readonly initialAvailable: number;
+  readonly readonlyMode?: boolean;
+}) {
+  const [available, setAvailable] = useState(Math.max(0, initialAvailable));
+  const [checking, setChecking] = useState(false);
+  const [checkMsg, setCheckMsg] = useState<string | null>(null);
+  const { dispatch } = useLiquidActionDispatch();
+
+  const hasKnownRequired = Number.isFinite(rawRequired) && rawRequired > 0;
+  const gap = hasKnownRequired ? Math.max(0, rawRequired - available) : 0;
+  const ratio = hasKnownRequired ? Math.min(100, Math.round((available / rawRequired) * 100)) : 0;
+
+  async function handleRecheckAndContinue() {
+    if (checking || readonlyMode) return;
+    setChecking(true);
+    setCheckMsg(null);
+    try {
+      const res = (await dispatch({
+        kind: 'DIRECT_API',
+        handlerKey: 'billing.check_credits',
+        payload: { requiredPoints: hasKnownRequired ? rawRequired : 1 },
+      })) as { readonly availablePoints?: number } | undefined;
+      const latest = typeof res?.availablePoints === 'number' ? Math.max(0, res.availablePoints) : available;
+      setAvailable(latest);
+      const minNeed = hasKnownRequired ? rawRequired : 1;
+      if (latest >= minNeed) {
+        await dispatch({
+          kind: 'AGENT_CONTINUE',
+          actionName: 'billing.resume_after_recharge',
+          readableIntent: '我已完成积分充值，请继续帮我处理刚才的任务',
+        });
+      } else {
+        const remainGap = Math.max(1, minNeed - latest);
+        setCheckMsg(`当前最新余额为 ${latest} 积分，还差 ${remainGap} 积分，请完成充值后再试。`);
+      }
+    } catch (err) {
+      setCheckMsg(err instanceof Error ? err.message : '查询最新余额失败，请稍后重试');
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <LiquidSurfaceFrame
+      state="interactive"
+      title="可用积分不足"
+      headerExtra={<StatusBadge tone="orange">暂未扣费</StatusBadge>}
+      footerActions={
+        <>
+          {!readonlyMode ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={checking}
+              disabled={checking}
+              onClick={() => void handleRecheckAndContinue()}
+            >
+              已充值，继续刚才的任务
+            </Button>
+          ) : null}
+          <LiquidActionButton
+            label="前往充值"
+            variant="primary"
+            action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
+          />
+        </>
+      }
+    >
+      {hasKnownRequired ? (
+        <A2uiMeter
+          ratio={ratio}
+          label={`当前可用 ${available} 积分 / 本次需要 ${rawRequired} 积分（还差 ${gap} 积分）`}
+        />
+      ) : null}
+      <p className="flex items-start gap-2 text-label text-content-muted">
+        <HandCoins size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+        {hasKnownRequired
+          ? '本次任务尚未扣费；充值完成后回到这里点「已充值，继续刚才的任务」即可接着办。'
+          : `当前可用 ${available} 积分，余额不足以发起本次任务。充值完成后回到这里即可一键继续。`}
+      </p>
+      {checkMsg ? <InlineCallout tone="warn">{checkMsg}</InlineCallout> : null}
+    </LiquidSurfaceFrame>
+  );
+}
+
 let initialized = false;
 
 /** 注册 967 内置 7 张服务端强事务业务卡（幂等初始化，预留 968 connector_auth 外部注册点） */
@@ -209,15 +303,24 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
   if (initialized) return;
   initialized = true;
 
-  // 1. step_rail：竖向步骤轨
+  // 1. step_rail：竖向步骤轨（本轮已出最终结果卡时自动收起为单行摘要）
   registerA2UIBusinessCard('step_rail', {
     allowedActionKinds: ['LOCAL_UI'],
-    render: ({ component }) => {
+    render: ({ component, collapseProcessCards }) => {
       const steps = Array.isArray(component.props.steps)
         ? (component.props.steps as Array<{ key: string; label: string; status: 'pending' | 'running' | 'done' | 'error' }>)
         : [];
       const hasError = steps.some((s) => s.status === 'error');
       const allDone = steps.length > 0 && steps.every((s) => s.status === 'done');
+      if (collapseProcessCards && !hasError) {
+        return (
+          <LiquidSurfaceFrame
+            state="converged"
+            convergedTone="success"
+            convergedSummary={<span>执行进度 · 已完成 {steps.filter((s) => s.status === 'done').length}/{steps.length} 步</span>}
+          />
+        );
+      }
       return (
         <LiquidSurfaceFrame
           state="interactive"
@@ -309,43 +412,16 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     },
   });
 
-  // 4. credit_insufficient：算力积分不足卡（COPY-10：requiredPoints 缺失或为 0 时绝不显示「还差 0」）
+  // 4. credit_insufficient：算力积分不足卡（支持充值后一键验余额续跑）
   registerA2UIBusinessCard('credit_insufficient', {
-    allowedActionKinds: ['INSPECT_NAV'],
-    render: ({ component }) => {
-      const rawRequired = Number(component.props.requiredPoints ?? 0);
-      const hasKnownRequired = Number.isFinite(rawRequired) && rawRequired > 0;
-      const available = Math.max(0, Number(component.props.availablePoints ?? 0));
-      const gap = hasKnownRequired ? Math.max(0, rawRequired - available) : 0;
-      const ratio = hasKnownRequired ? Math.min(100, Math.round((available / rawRequired) * 100)) : 0;
-      return (
-        <LiquidSurfaceFrame
-          state="interactive"
-          title="可用积分不足"
-          headerExtra={<StatusBadge tone="orange">前置拦截</StatusBadge>}
-          footerActions={
-            <LiquidActionButton
-              label="前往充值"
-              variant="primary"
-              action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
-            />
-          }
-        >
-          {hasKnownRequired ? (
-            <A2uiMeter
-              ratio={ratio}
-              label={`当前可用 ${available} 积分 / 本次需要 ${rawRequired} 积分（还差 ${gap} 积分）`}
-            />
-          ) : null}
-          <p className="flex items-start gap-2 text-label text-content-muted">
-            <HandCoins size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            {hasKnownRequired
-              ? '补足积分后可回到当前会话继续，本次生成尚未扣费。'
-              : `当前可用 ${available} 积分，余额不足以发起本次任务，请充值后继续。`}
-          </p>
-        </LiquidSurfaceFrame>
-      );
-    },
+    allowedActionKinds: ['INSPECT_NAV', 'DIRECT_API', 'AGENT_CONTINUE'],
+    render: ({ component, readonlyMode }) => (
+      <CreditInsufficientCard
+        rawRequired={Number(component.props.requiredPoints ?? 0)}
+        initialAvailable={Math.max(0, Number(component.props.availablePoints ?? 0))}
+        readonlyMode={readonlyMode}
+      />
+    ),
   });
 
   // 5. compliance_rewrite：多字段合规改写单卡
@@ -371,8 +447,8 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
 
   // 6. content_preview：多渠道内容预览卡
   registerA2UIBusinessCard('content_preview', {
-    allowedActionKinds: ['LOCAL_UI'],
-    render: ({ component, dataModel }) => {
+    allowedActionKinds: ['LOCAL_UI', 'AGENT_CONTINUE'],
+    render: ({ component, dataModel, readonlyMode }) => {
       const p = component.props;
       const channel = String(p.channel ?? '通用渠道');
       const title = resolveBindableString(p.title, dataModel);
@@ -395,11 +471,24 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
             </>
           }
           footerActions={
-            <LiquidActionButton
-              label="复制全文"
-              variant="secondary"
-              action={{ kind: 'LOCAL_UI', op: 'copy', payload: copyPayload }}
-            />
+            <>
+              {!readonlyMode ? (
+                <LiquidActionButton
+                  label="换个语气重写"
+                  variant="link"
+                  action={{
+                    kind: 'AGENT_CONTINUE',
+                    actionName: 'content.rewrite_tone',
+                    readableIntent: `请把上面这段${channel}文案换一个更自然亲切的语气重写一版`,
+                  }}
+                />
+              ) : null}
+              <LiquidActionButton
+                label="复制全文"
+                variant="primary"
+                action={{ kind: 'LOCAL_UI', op: 'copy', payload: copyPayload }}
+              />
+            </>
           }
         >
           <A2uiLetter>{body}</A2uiLetter>
@@ -492,9 +581,9 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
   // 10. delegation_task_graph：L5 多员工协同任务卡
   registerA2UIBusinessCard('delegation_task_graph', {
     allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API', 'AGENT_CONTINUE'],
-    render: ({ component, readonlyMode }) => {
+    render: ({ component, readonlyMode, collapseProcessCards }) => {
       const p = component.props as unknown as DelegationTaskGraphCardProps;
-      return <DelegationTaskGraphCard {...p} readonlyMode={readonlyMode} />;
+      return <DelegationTaskGraphCard {...p} readonlyMode={readonlyMode} defaultCollapsed={collapseProcessCards} />;
     },
   });
 
@@ -510,9 +599,15 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
   // 12. plan_board：AI 总管家多步任务规划白板卡（FR-18 升级：聚焦下一步 + 权限门禁 + 完整计划弹窗）
   registerA2UIBusinessCard('plan_board', {
     allowedActionKinds: ['LOCAL_UI', 'AGENT_CONTINUE', 'INSPECT_NAV'],
-    render: ({ component, readonlyMode }) => {
+    render: ({ component, readonlyMode, collapseProcessCards }) => {
       const p = component.props as unknown as PlanBoardCardProps;
-      return <PlanBoardCard {...p} readonlyMode={readonlyMode} />;
+      return (
+        <PlanBoardCard
+          {...p}
+          collapsedByDefault={collapseProcessCards ? true : p.collapsedByDefault}
+          readonlyMode={readonlyMode}
+        />
+      );
     },
   });
 
@@ -870,7 +965,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
 
   // 43. map_lead_radar：B2B 地图找客与扫街路线卡（923）
   registerA2UIBusinessCard('map_lead_radar', {
-    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API'],
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API', 'AGENT_CONTINUE'],
     render: ({ component, readonlyMode }) => {
       const p = component.props as unknown as MapLeadRadarCardProps;
       return <MapLeadRadarCard {...p} readonlyMode={readonlyMode} />;

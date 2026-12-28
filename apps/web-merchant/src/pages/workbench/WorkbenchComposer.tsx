@@ -87,6 +87,10 @@ export interface WorkbenchComposerProps {
   readonly onInspectOffscreenTask?: (task: OffscreenTaskSummary) => void;
   readonly onLocateOffscreenTask?: (task: OffscreenTaskSummary) => void;
   readonly onOpenConnectorPicker?: () => void;
+  /** Feature 909：`+` 菜单「从素材库挑选」回调 */
+  readonly onOpenAssetLibrary?: () => void;
+  /** Feature 909：点击首屏场景卡回填时递增，触发输入胶囊柔和蓝光提示 */
+  readonly prefillFlashToken?: number;
   /** FR-19：供 `+` 级联菜单「连接器」项与独立连接器按钮共用同一面板 */
   readonly connectorPanelProps?: WorkbenchConnectorPanelProps | null;
   readonly connectionStatus?: WorkbenchConnectionStatus;
@@ -142,7 +146,15 @@ function formatShortDuration(sec?: number): string | undefined {
 export function WorkbenchComposer(props: WorkbenchComposerProps) {
   const [uploading, setUploading] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [prefillFlash, setPrefillFlash] = useState(false);
   const composerRef = useRef<AiChatComposerHandle | null>(null);
+
+  useEffect(() => {
+    if (!props.prefillFlashToken) return;
+    setPrefillFlash(true);
+    const timer = window.setTimeout(() => setPrefillFlash(false), 680);
+    return () => window.clearTimeout(timer);
+  }, [props.prefillFlashToken]);
 
   const capabilities = props.capabilities?.modalities ? props.capabilities : null;
   const capabilitiesPendingOrError = !capabilities && (props.capabilitiesStatus === 'loading' || props.capabilitiesStatus === 'error');
@@ -488,10 +500,13 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   const showQueueStrip =
     queuedCount > 0 && (hasActiveRunningTurn || queuedCount > 1 || queueStalled);
 
+  // Feature 909：输入框上方状态槽按优先级收口，有断线或离屏高优条时不同时堆叠排队条防叠罗汉
+  const showTurnStatusRow = showTurnTray || Boolean(effectiveOffscreenTask) || connectionBroken;
+  const showQueueRow = showQueueStrip;
   const topTrayNode =
-    hasControlBarContent || showQueueStrip || Boolean(editingQueuedTurnId) ? (
+    showTurnStatusRow || showQueueRow ? (
       <div className="space-y-2">
-        {showTurnTray || effectiveOffscreenTask || connectionBroken ? (
+        {showTurnStatusRow ? (
           <WorkbenchTurnControlBar
             embedded
             activeTurn={showTurnTray || effectiveOffscreenTask?.kind === 'active_plan' ? (props.activeTurn ?? null) : null}
@@ -511,7 +526,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             onReconnect={props.onReconnect}
           />
         ) : null}
-        {showQueueStrip ? (
+        {showQueueRow ? (
           <WorkbenchQueueStrip
             embedded
             items={props.queuedTurns ?? []}
@@ -549,7 +564,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
 
   return (
     <TooltipProvider>
-    <div className="space-y-2">
+    <div className="space-y-2" data-prefill-flash={prefillFlash ? 'true' : undefined}>
 
       {hasIncompatibleAttachments ? (
         <InlineCallout tone="warn">
@@ -676,6 +691,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                 uploadHint={uploadHint}
                 uploadDisabledReason={uploadDisabledReason}
                 onSelectUploadFiles={(files) => void uploadFiles(files)}
+                onOpenAssetLibrary={props.onOpenAssetLibrary}
               />
 
               {!capabilities && props.capabilitiesStatus === 'error' && props.onRefreshCapabilities ? (

@@ -58,8 +58,8 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
       />,
     );
 
-    expect(screen.getByText('需人工核实')).toBeInTheDocument();
-    expect(screen.getByText('25')).toBeInTheDocument();
+    expect(screen.getByText('需核实结果')).toBeInTheDocument();
+    expect(screen.getByText('暂扣 25 积分')).toBeInTheDocument();
 
     // 点击放弃任务弹出 AlertDialog 二次确认，取消前不调用接口
     fireEvent.click(screen.getByRole('button', { name: '放弃任务' }));

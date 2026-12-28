@@ -66,15 +66,14 @@ function HandoffReceiptCardInner({
           <StatusBadge tone={STATUS_TONE[status]}>{HANDOFF_STATUS_LABELS[status]}</StatusBadge>
         </div>
         <div className="transfer-details">
-          <p><FolderOpen size={16} aria-hidden="true" />交接目标<b>{goalSummary}</b></p>
-          <p><Repeat2 size={16} aria-hidden="true" />流转次数<b>{hopCount} / {maxHops}</b></p>
+          <p><FolderOpen size={16} aria-hidden="true" />交办事项<b>{goalSummary}</b></p>
         </div>
 
         {degradedToManual || status === 'REJECTED' ? (
           <InlineCallout tone="warn">
             <div className="space-y-0.5">
-              <p className="font-medium">已自动拦截并转为人工跟进</p>
-              <p>{failureReasonZh ?? '交接链路触发防环保护或超出流转上限，请人工核查后跟进处理。'}</p>
+              <p className="font-medium">已为您转为人工跟进</p>
+              <p>{failureReasonZh ?? '此事需要门店人工核查后跟进，详情已为您整理好。'}</p>
             </div>
           </InlineCallout>
         ) : failureReasonZh ? (

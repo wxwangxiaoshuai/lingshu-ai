@@ -51,7 +51,12 @@ const MODAL_TABS: readonly { readonly value: MemoryManagerTab; readonly label: s
   { value: 'routines', label: '主动托管' },
 ];
 
-const TOKEN_NUMBER_FORMATTER = new Intl.NumberFormat('zh-CN');
+const TAB_VALUE_HINTS: Readonly<Record<MemoryManagerTab, string>> = {
+  profile: '填得越准，管家写文案、答客户、做推广时越像你亲手写的。',
+  team: '全店通用的话术口吻和红线规则，所有数字员工都会遵守。',
+  personal: '只对你自己生效的交流习惯（比如回复简短一点、先给结论）。',
+  routines: '设好时间后，管家会自动帮你盯经营、查搜店、发周报到「管家播报」。',
+};
 
 function buildProfileDraft(
   profile: BusinessProfileViewDto | null,
@@ -314,9 +319,11 @@ export function AiPreferenceModal({
             <Text size="label" tone="muted">
               {activeTab === 'routines'
                 ? '保存后立即生效，结果将按时送达「管家播报」'
-                : canEditProfileScope || activeTab !== 'profile'
-                  ? '修改仅在点击保存后生效'
-                  : '当前角色在此视图仅支持查看'}
+                : activeTab === 'profile'
+                  ? canEditProfileScope
+                    ? '修改后点击右侧「保存设置」生效'
+                    : '当前角色在此视图仅支持查看'
+                  : '开关与编辑会自动生效，无需额外点保存'}
             </Text>
             <div className="flex items-center gap-2">
               <Button
@@ -325,7 +332,7 @@ export function AiPreferenceModal({
                 size="sm"
                 onClick={() => guardDirty(() => onOpenChange(false))}
               >
-                取消
+                {activeTab === 'profile' && profileDirty ? '取消' : '关闭'}
               </Button>
               {activeTab === 'profile' && canEditProfileScope ? (
                 <Button
@@ -363,12 +370,15 @@ export function AiPreferenceModal({
               }}
               items={MODAL_TABS}
             />
+            <Text as="p" size="label" tone="muted">
+              {TAB_VALUE_HINTS[activeTab]}
+            </Text>
             {activeTab !== 'routines' ? (
               <div className="space-y-1">
                 <SegmentedMeter
-                  aria-label="记忆容量占用"
+                  aria-label="管家记忆容量"
                   budget={tokenStats.budget}
-                  totalLabel={`${TOKEN_NUMBER_FORMATTER.format(tokenStats.total)} / ${TOKEN_NUMBER_FORMATTER.format(tokenStats.budget)} Tokens`}
+                  totalLabel={`管家记忆容量：已用 ${tokenPercent}%`}
                   segments={[
                     { key: 'profile', label: '经营画像', value: tokenStats.profile, tone: 'brand' },
                     { key: 'team', label: '团队规范', value: tokenStats.team, tone: 'accent' },
@@ -377,7 +387,7 @@ export function AiPreferenceModal({
                 />
                 {tokenPercent >= 85 ? (
                   <InlineCallout tone="warn">
-                    已启用记忆接近单轮注入上限（{tokenStats.budget} Tokens），建议精简低频条目以防末尾记忆被裁剪。
+                    管家记住的内容快满了（已用 {tokenPercent}%），建议删掉或关闭不常用的旧规则，避免影响新偏好生效。
                   </InlineCallout>
                 ) : null}
               </div>

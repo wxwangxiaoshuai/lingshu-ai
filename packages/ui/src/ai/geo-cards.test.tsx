@@ -44,7 +44,7 @@ describe('GEO A2UI 业务卡片组件与键盘交互测试 (AC-07)', () => {
     expect(screen.getByText('25%')).toBeTruthy();
     expect(screen.getByText('成都种植牙哪家靠谱')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '先看看名片' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看官方名片' }));
     await waitFor(() => {
       expect(host.onInspectModal).toHaveBeenCalledWith({
         modalKind: 'geo_anchor_preview',
@@ -60,7 +60,7 @@ describe('GEO A2UI 业务卡片组件与键盘交互测试 (AC-07)', () => {
       });
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '打开 AI 搜店主页看全部' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI 搜店主页' }));
     await waitFor(() => {
       expect(host.onSafeNavigate).toHaveBeenCalledWith('/geo');
     });
@@ -197,7 +197,8 @@ describe('GEO A2UI 业务卡片组件与键盘交互测试 (AC-07)', () => {
       </LiquidActionProvider>,
     );
     await waitFor(() => {
-      expect((screen.getByLabelText('文章标题') as HTMLInputElement).value).toBe('修订后的新版种植指南');
+      fireEvent.click(screen.getByRole('button', { name: '微调内容' }));
+    expect((screen.getByLabelText('文章标题') as HTMLInputElement).value).toBe('修订后的新版种植指南');
       expect((screen.getByLabelText('文章正文') as HTMLTextAreaElement).value).toBe('修订后的安全正文');
     });
     expect((screen.getByRole('button', { name: '确认正式群发' }) as HTMLButtonElement).disabled).toBe(false);
@@ -317,12 +318,12 @@ describe('GEO A2UI 业务卡片组件与键盘交互测试 (AC-07)', () => {
     );
 
     expect(screen.getByText('按细分同行最新数据推荐')).toBeTruthy();
-    expect(screen.getByText('本次消耗 15 能量点')).toBeTruthy();
+    expect(screen.getByText('预计消耗 15 积分')).toBeTruthy();
     expect(screen.getByText(/部分文章未通过内容安全检查或防限流保护/)).toBeTruthy();
     expect(screen.getByText(/小红书\(模型超时\)/)).toBeTruthy();
     expect(screen.queryByText(/XIAOHONGSHU/)).toBeNull();
 
-    expect(screen.getByRole('button', { name: '小红书' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('checkbox', { name: '小红书' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: '电脑离线时自动排队' }));
     const approveBtn = screen.getByRole('button', { name: '一键全部发布 (1)' });
     fireEvent.click(approveBtn);

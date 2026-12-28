@@ -42,10 +42,21 @@ function GeoDiagnosisCardInner({
       footerActions={
         <>
           <LiquidActionButton
-            label="打开 AI 搜店主页看全部"
-            variant="ghost"
+            label="打开 AI 搜店主页"
+            variant="link"
+            className="mr-auto"
             action={{ kind: 'INSPECT_NAV', target: { routePath: '/geo' } }}
           />
+          {previewAnchorUrl || previewAnchorPageId ? (
+            <LiquidActionButton
+              label="查看官方名片"
+              variant="secondary"
+              action={{
+                kind: 'INSPECT_NAV',
+                target: { modalKind: 'geo_anchor_preview', refId: previewAnchorPageId ?? diagnosisId },
+              }}
+            />
+          ) : null}
           {hasNoValidResults && !readonlyMode ? (
             <LiquidActionButton
               label="重新查一次"
@@ -56,25 +67,7 @@ function GeoDiagnosisCardInner({
                 readableIntent: '上次 AI 搜店查询没有有效结果，请按原条件重新查一次。',
               }}
             />
-          ) : null}
-          {previewAnchorUrl || previewAnchorPageId ? (
-            <LiquidActionButton
-              label="先看看名片"
-              variant="secondary"
-              action={{
-                kind: 'INSPECT_NAV',
-                target: { modalKind: 'geo_anchor_preview', refId: previewAnchorPageId ?? diagnosisId },
-              }}
-            />
-          ) : null}
-          {upgradeHint ? (
-            <LiquidActionButton
-              label="升级开启全网推荐"
-              variant="secondary"
-              action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
-            />
-          ) : null}
-          {!readonlyMode && !hasNoValidResults && lostKeywords.length > 0 ? (
+          ) : !readonlyMode && lostKeywords.length > 0 ? (
             <LiquidActionButton
               label="帮我写文章抢推荐"
               variant="primary"
@@ -84,15 +77,29 @@ function GeoDiagnosisCardInner({
                 readableIntent: `请针对还没推荐我的问题「${lostKeywords[0]!.keyword}」写一篇能提升 AI 推荐率的文章`,
               }}
             />
+          ) : upgradeHint ? (
+            <LiquidActionButton
+              label="升级开启全网推荐"
+              variant="primary"
+              action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
+            />
           ) : null}
         </>
       }
     >
       <div className="flex flex-col gap-3">
         {upgradeHint ? (
-          <Text size="label" tone="warning">
-            {upgradeHint}
-          </Text>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Text size="label" tone="warning">
+              {upgradeHint}
+            </Text>
+            <LiquidActionButton
+              label="升级开启全网推荐"
+              variant="link"
+              size="sm"
+              action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
+            />
+          </div>
         ) : null}
 
         <A2uiMeta

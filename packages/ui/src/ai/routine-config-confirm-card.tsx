@@ -91,7 +91,7 @@ function RoutineConfigConfirmCardInner({
     <LiquidSurfaceFrame
       state="interactive"
       title={`${titlePrefix} · ${routineName}`}
-      headerExtra={<StatusBadge tone="blue">L2 需确认</StatusBadge>}
+      headerExtra={<StatusBadge tone="blue">待确认</StatusBadge>}
       footerActions={
         showButtons ? (
           <>
@@ -130,6 +130,11 @@ function RoutineConfigConfirmCardInner({
       }
     >
       <div className="space-y-3">
+        {mode !== 'DELETE' ? (
+          <p className="text-body font-medium text-content">
+            开启后，管家将按「{ruleSummaryZh}」自动执行，并把结果准时送到顶栏「管家播报」。
+          </p>
+        ) : null}
         <A2uiFacts
           rows={[
             ['托管类型', ROUTINE_TYPE_LABELS[routineType]],
@@ -137,7 +142,7 @@ function RoutineConfigConfirmCardInner({
             ...(nextRunAtLabel && mode !== 'DELETE' ? ([['下次执行', nextRunAtLabel]] as const) : []),
             ...(scopeLabel ? ([['适用范围', scopeLabel]] as const) : []),
             ...(recipientLabel && mode !== 'DELETE' ? ([['接收方式', recipientLabel]] as const) : []),
-            ['算力与安全', costAndSafetyHint],
+            ['积分与安全', costAndSafetyHint.replace(/能量点/g, '积分')],
           ]}
         />
 

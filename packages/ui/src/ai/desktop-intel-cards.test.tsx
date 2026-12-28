@@ -57,7 +57,7 @@ describe('925 A2UI 业务卡、执行卡折叠与 R2-P2-1 canGenerate 权限透�
     const { rerender } = render(<A2UISurfaceRenderer frames={[frame]} adapter={makeAdapter({ canGenerate: true })} />);
     expect(screen.getByText('同城洗牙爆款 1')).toBeTruthy();
     expect(screen.queryByText('同城洗牙爆款 6')).toBeNull();
-    expect(screen.getAllByText('一键追爆').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('照着拍同款').length).toBeGreaterThan(0);
     // 安全外链为 <a> 且含 rel="noopener noreferrer"
     const link = screen.getByRole('link', { name: /同城洗牙爆款 1/ });
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
@@ -67,7 +67,7 @@ describe('925 A2UI 业务卡、执行卡折叠与 R2-P2-1 canGenerate 权限透�
 
     // R2-P2-1：无 content.generate 权限时隐藏写动作按钮
     rerender(<A2UISurfaceRenderer frames={[frame]} adapter={makeAdapter({ canGenerate: false })} />);
-    expect(screen.queryByText('一键追爆')).toBeNull();
+    expect(screen.queryByText('照着拍同款')).toBeNull();
     expect(screen.queryByText('每天自动盯这类爆款')).toBeNull();
   });
 

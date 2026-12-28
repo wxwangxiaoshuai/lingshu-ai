@@ -31,7 +31,7 @@ describe('Feature 946 A2UI 主动托管卡片与 draft_chat 轨道守卫（T7）
     );
 
     expect(screen.getByText(/启用主动托管 · 每周经营周报/)).toBeTruthy();
-    expect(screen.getByText('L2 需确认')).toBeTruthy();
+    expect(screen.getByText('待确认')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '确认并启用' }));
     await waitFor(() => {

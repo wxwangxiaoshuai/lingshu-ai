@@ -70,7 +70,7 @@ function describeOAuthScope(scope: string): string {
   const label = rest.length === 0 ? resources.get(resource) : undefined;
   if (label && action === 'read') return `读取${label}`;
   if (label && action === 'write') return `修改${label}`;
-  return `访问外部服务权限（${scope}，详见授权页）`;
+  return '允许畅营家按需同步该系统数据（详见授权页说明）';
 }
 
 /** 对话流原位连接器授权卡（7 态封闭组件，严格遵守五类动作与 U7/U8 零网络副作用门禁） */
@@ -307,6 +307,11 @@ function ConnectorAuthCardInner(props: ConnectorAuthCardProps) {
           <>
             {cancelActionBtn}
             <LiquidActionButton
+              label="复制指引转给同事"
+              variant="link"
+              action={{ kind: 'LOCAL_UI', op: 'copy', payload: reminderCopy }}
+            />
+            <LiquidActionButton
               label="保存并继续"
               variant="primary"
               disabled={!secretValue.trim()}
@@ -325,7 +330,7 @@ function ConnectorAuthCardInner(props: ConnectorAuthCardProps) {
                 setSecretValue('');
                 setLocalPhase('AUTHORIZED');
               }}
-              onError={(err) => handleActionError(err, '保存接口密钥失败')}
+              onError={(err) => handleActionError(err, '保存系统连接密钥失败')}
             />
           </>
         ) : (
@@ -412,13 +417,13 @@ function ConnectorAuthCardInner(props: ConnectorAuthCardProps) {
             htmlFor={`connector-key-${props.authRequestId}`}
             className="block text-label font-medium text-content"
           >
-            接口密钥（提交后仅加密存储，不在本地留存明文）
+            系统连接密钥（通常在对方后台设置里获取，提交后加密存储）
           </label>
           <PasswordInput
             id={`connector-key-${props.authRequestId}`}
             value={secretValue}
             onChange={(e) => setSecretValue(e.target.value)}
-            placeholder="请输入接口密钥（API Key）"
+            placeholder="请粘贴系统连接密钥，若不清楚可点下方转给同事配置"
             autoComplete="off"
           />
         </div>

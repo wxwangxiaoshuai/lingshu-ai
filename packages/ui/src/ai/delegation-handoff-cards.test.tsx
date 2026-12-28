@@ -54,7 +54,7 @@ describe('L5 Delegation / Handoff / AsyncInbox UI components', () => {
       </LiquidActionProvider>,
     );
 
-    expect(screen.getByText(/多员工协同任务 · 1\/2/)).toBeDefined();
+    expect(screen.getByText(/多位专员协同处理 · 1\/2/)).toBeDefined();
     expect(screen.getByText('↳ 已协同 内容合规官 完成复核')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: '查看结果' }));
     expect(onInspect).toHaveBeenCalledWith({ modalKind: 'subagent_result', refId: 'dlg_1' });
@@ -93,7 +93,7 @@ describe('L5 Delegation / Handoff / AsyncInbox UI components', () => {
         />
       </LiquidActionProvider>,
     );
-    expect(screen.getByText('已自动拦截并转为人工跟进')).toBeDefined();
+    expect(screen.getByText('已为您转为人工跟进')).toBeDefined();
     expect(screen.queryByRole('button', { name: '前往目标会话' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '查看交接单' }));
     expect(onInspect).toHaveBeenCalledWith({ modalKind: 'handoff_detail', refId: 'hnd_1' });

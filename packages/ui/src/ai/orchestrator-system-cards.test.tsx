@@ -132,7 +132,7 @@ describe('AI 总管家新增 4 张 A2UI 业务卡', () => {
     );
 
     expect(screen.getByText('静安店 FAQ')).toBeTruthy();
-    expect(screen.getByText('已入库')).toBeTruthy();
+    expect(screen.getByText('已存入知识库')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '前往知识库查看' }));
     await waitFor(() => {
       expect(onSafeNavigate).toHaveBeenCalledWith('/knowledge?kbId=kb_1&subView=QA');
@@ -162,10 +162,10 @@ describe('AI 总管家新增 4 张 A2UI 业务卡', () => {
     expect(editToggleBtn.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(editToggleBtn);
     expect(screen.getByRole('button', { name: /收起微调/ }).getAttribute('aria-expanded')).toBe('true');
-    const textarea = screen.getByLabelText('微调切片正文');
+    const textarea = screen.getByLabelText('微调资料内容');
     fireEvent.change(textarea, { target: { value: '30 天无理由退款' } });
 
-    fireEvent.click(screen.getByRole('button', { name: '保存微调并更新切片' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存微调并更新资料' }));
     await waitFor(() => {
       expect(onHitlDecide).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -192,7 +192,7 @@ describe('AI 总管家新增 4 张 A2UI 业务卡', () => {
         />
       </LiquidActionProvider>,
     );
-    expect(screen.getByText(/已更新切片并重新生效 · 品牌规则库 \/ 2026 退款政策\.md/)).toBeTruthy();
+    expect(screen.getByText(/已更新店铺资料并立即生效 · 品牌规则库 \/ 2026 退款政策\.md/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '暂不修改' })).toBeNull();
   });
 

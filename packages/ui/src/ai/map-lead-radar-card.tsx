@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MapLeadRadarCardProps } from '@lingshu/shared';
-import { Check, CheckCircle2, Copy, Lock, MapPin, Phone, PhoneOff } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, ChevronUp, Copy, Lock, MapPin, Phone, PhoneOff } from 'lucide-react';
 import { Button } from '../button.js';
 import { Checkbox } from '../checkbox.js';
 import { InlineCallout } from '../banner.js';
@@ -45,6 +45,10 @@ function MapLeadRadarCardInner({
   readonlyMode = false,
 }: MapLeadRadarCardRenderProps) {
   const [scriptModes, setScriptModes] = useState<Record<string, ScriptMode>>({});
+  const [expandedScripts, setExpandedScripts] = useState<Record<string, boolean>>(() => {
+    const firstUnlocked = items.find((it) => !it.locked);
+    return firstUnlocked ? { [firstUnlocked.poiFingerprint]: true } : {};
+  });
   const [filterMode, setFilterMode] = useState<LeadFilterMode>('all');
   const [deselectedSet, setDeselectedSet] = useState<Set<string>>(() => new Set());
   const [copiedFp, setCopiedFp] = useState<string | null>(null);
@@ -301,65 +305,105 @@ function MapLeadRadarCardInner({
                 </div>
 
                 {!item.locked ? (
-                  <div className="flex flex-col gap-1.5 rounded-md bg-surface-subtle p-2.5 border border-border-subtle">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="sm"
-                          variant={mode === 'call' ? 'primary' : 'ghost'}
-                          aria-pressed={mode === 'call'}
-                          onClick={() =>
-                            setScriptModes((prev) => ({ ...prev, [item.poiFingerprint]: 'call' }))
-                          }
-                        >
-                          电联破冰
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={mode === 'visit' ? 'primary' : 'ghost'}
-                          aria-pressed={mode === 'visit'}
-                          onClick={() =>
-                            setScriptModes((prev) => ({ ...prev, [item.poiFingerprint]: 'visit' }))
-                          }
-                        >
-                          到店破冰
-                        </Button>
+                  expandedScripts[item.poiFingerprint] ? (
+                    <div className="flex flex-col gap-1.5 rounded-md bg-surface-subtle p-2.5 border border-border-subtle">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant={mode === 'call' ? 'primary' : 'ghost'}
+                            aria-pressed={mode === 'call'}
+                            onClick={() =>
+                              setScriptModes((prev) => ({ ...prev, [item.poiFingerprint]: 'call' }))
+                            }
+                          >
+                            电联破冰
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={mode === 'visit' ? 'primary' : 'ghost'}
+                            aria-pressed={mode === 'visit'}
+                            onClick={() =>
+                              setScriptModes((prev) => ({ ...prev, [item.poiFingerprint]: 'visit' }))
+                            }
+                          >
+                            到店破冰
+                          </Button>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {!isTrialPlan ? (
+                            <LiquidActionButton
+                              label="摸底网上口碑"
+                              variant="link"
+                              disabled={readonlyMode}
+                              action={{
+                                kind: 'AGENT_CONTINUE',
+                                actionName: 'map.inspect_store',
+                                readableIntent: `请帮我摸底商户「${item.name}」的网上口碑并升级破冰话术`,
+                                formValues: { batchId, poiFingerprint: item.poiFingerprint, storeName: item.name },
+                              }}
+                            />
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handleCopyScript(item.poiFingerprint, scriptText)}
+                            aria-label={`复制${item.name}破冰话术`}
+                          >
+                            {copiedFp === item.poiFingerprint ? (
+                              <>
+                                <Check className="size-3.5 mr-1" aria-hidden="true" />
+                                已复制
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="size-3.5 mr-1" aria-hidden="true" />
+                                复制话术
+                              </>
+                            )}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="link"
+                            onClick={() =>
+                              setExpandedScripts((prev) => ({ ...prev, [item.poiFingerprint]: false }))
+                            }
+                          >
+                            <ChevronUp className="size-3.5" aria-hidden="true" />
+                            收起
+                          </Button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1">
-                        {!isTrialPlan ? (
-                          <LiquidActionButton
-                            label="摸底公域号"
-                            variant="ghost"
-                            disabled={readonlyMode}
-                            action={{
-                              kind: 'AGENT_CONTINUE',
-                              actionName: 'map.inspect_store',
-                              readableIntent: `请对批次 ${batchId} 中的商户「${item.name}」（指纹 ${item.poiFingerprint}）做单店公域口碑摸底并升级破冰话术`,
-                            }}
-                          />
-                        ) : null}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleCopyScript(item.poiFingerprint, scriptText)}
-                          aria-label={`复制${item.name}破冰话术`}
-                        >
-                          {copiedFp === item.poiFingerprint ? (
-                            <>
-                              <Check className="size-3.5 mr-1" aria-hidden="true" />
-                              已复制
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="size-3.5 mr-1" aria-hidden="true" />
-                              复制话术
-                            </>
-                          )}
-                        </Button>
-                      </div>
+                      <p className="text-caption text-content leading-relaxed">{scriptText}</p>
                     </div>
-                    <p className="text-caption text-content leading-relaxed">{scriptText}</p>
-                  </div>
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="link"
+                        onClick={() =>
+                          setExpandedScripts((prev) => ({ ...prev, [item.poiFingerprint]: true }))
+                        }
+                      >
+                        <ChevronDown className="size-3.5" aria-hidden="true" />
+                        查看破冰话术
+                      </Button>
+                      {!isTrialPlan ? (
+                        <LiquidActionButton
+                          label="摸底网上口碑"
+                          variant="link"
+                          disabled={readonlyMode}
+                          action={{
+                            kind: 'AGENT_CONTINUE',
+                            actionName: 'map.inspect_store',
+                            readableIntent: `请帮我摸底商户「${item.name}」的网上口碑并升级破冰话术`,
+                            formValues: { batchId, poiFingerprint: item.poiFingerprint, storeName: item.name },
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  )
                 ) : null}
               </div>
             );

@@ -89,7 +89,7 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
     render(<A2UISurfaceRenderer frames={frames} adapter={{ onHitlDecide, onInspectModal, canDecide: true }} />);
     fireEvent.click(screen.getByRole('button', { name: '行内微调' }));
     fireEvent.change(screen.getByLabelText('笔记标题'), { target: { value: '改后新标题' } });
-    fireEvent.click(screen.getByLabelText('记住本次修改偏好（自动沉淀至 AI 偏好记忆）'));
+    fireEvent.click(screen.getByLabelText('以后也按这个风格来（自动记住我的修改习惯）'));
     fireEvent.click(screen.getByRole('button', { name: '保存微调并执行' }));
 
     await waitFor(() => {
@@ -311,11 +311,11 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
       },
     ];
     render(<A2UISurfaceRenderer frames={frames} adapter={{ onAgentContinue }} />);
-    expect(screen.getByText('合规通过')).toBeTruthy();
+    expect(screen.getByText('合规可用')).toBeTruthy();
     expect(screen.getByText('建议优化')).toBeTruthy();
     const submitBtn = screen.getByRole('button', { name: '使用选中素材继续生成（0）' });
     expect((submitBtn as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '选择门店门头主图' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择门店门头主图' }));
     const activeSubmit = await screen.findByRole('button', { name: '使用选中素材继续生成（1）' });
     expect((activeSubmit as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(activeSubmit);
@@ -325,7 +325,7 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
           actionName: 'assets_continue',
           formValues: { selectedIds: ['ast_1'] },
         }),
-        '请用我选中的素材继续创作',
+        '请用我选中的门店素材继续创作',
       );
     });
   });
@@ -357,9 +357,9 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
       },
     ];
     render(<A2UISurfaceRenderer frames={frames} adapter={{ directApiHandlers: { 'assets.trigger_understand': onDirectApi } }} />);
-    fireEvent.click(screen.getByRole('button', { name: '补全 AI 理解' }));
+    fireEvent.click(screen.getByRole('button', { name: '让 AI 识别素材内容' }));
     expect(await screen.findByText('余额不足')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '补全 AI 理解' }));
+    fireEvent.click(screen.getByRole('button', { name: '让 AI 识别素材内容' }));
     expect(await screen.findByText(/已排队/)).toBeTruthy();
   });
 

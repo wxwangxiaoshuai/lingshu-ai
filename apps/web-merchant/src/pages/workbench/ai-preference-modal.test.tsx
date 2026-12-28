@@ -85,8 +85,8 @@ it('单店租户打开管家设置时回显对话写入的门店经营画像', a
   const profileLabels = screen.getAllByText(/行业与品类|客单价区间|主打产品与核心卖点/).map((node) => node.textContent);
   expect(profileLabels.slice(0, 3)).toEqual(['行业与品类', '客单价区间', '主打产品与核心卖点']);
   expect(screen.queryByText('尚未填写经营画像。填写后，总管家与所有专项数字员工都将自动按此口径工作。')).toBeNull();
-  expect(screen.getByRole('meter', { name: '记忆容量占用' })).toBeTruthy();
-  expect(screen.getByText('81 / 1,500 Tokens')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
+  expect(screen.getByRole('meter', { name: '管家记忆容量' })).toBeTruthy();
+  expect(screen.getByText('管家记忆容量：已用 5%')).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: '关闭' }).length).toBeGreaterThanOrEqual(1);
   expect(screen.getByRole('button', { name: '保存设置' })).toBeTruthy();
 });

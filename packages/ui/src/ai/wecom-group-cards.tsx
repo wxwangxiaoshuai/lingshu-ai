@@ -5,6 +5,7 @@ import {
   type WecomGroupBroadcastConfirmCardProps,
   type WecomGroupCodeConfirmCardProps,
 } from '@lingshu/shared';
+import { ShieldCheck } from 'lucide-react';
 import { Button } from '../button.js';
 import { Modal } from '../dialog.js';
 import { Textarea } from '../textarea.js';
@@ -17,7 +18,7 @@ import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 const GROUP_SOURCE_CHANNEL_LABELS: Readonly<Record<string, string>> = {
   DOUYIN: '抖音',
   XHS: '小红书',
-  GEO_PAGE: 'GEO 名片页',
+  GEO_PAGE: '官方门店名片',
   OFFLINE: '线下门店物料',
   WECOM_PRIVATE: '私域自然流量',
 };
@@ -53,7 +54,7 @@ function WecomGroupCodeConfirmCardInner(
           ok && props.createdQrUrl ? (
             <LiquidActionButton
               label="查看活码海报"
-              variant="ghost"
+              variant="link"
               action={{
                 kind: 'INSPECT_NAV',
                 target: {
@@ -75,7 +76,7 @@ function WecomGroupCodeConfirmCardInner(
       <>
         <LiquidActionButton
           label="取消"
-          variant="ghost"
+          variant="secondary"
           action={{
             kind: 'HITL_DECISION',
             approvalId: props.approvalId,
@@ -110,7 +111,7 @@ function WecomGroupCodeConfirmCardInner(
     <LiquidSurfaceFrame
       state="interactive"
       title={`创建企微客户群活码「${props.name}」`}
-      headerExtra={<StatusBadge tone="blue">{props.groupNames.length} 个群</StatusBadge>}
+      headerExtra={<StatusBadge tone="blue">{props.groupNames.length} 个群 · 本次免费</StatusBadge>}
       footerActions={footerActions}
     >
       <div className="flex flex-col gap-2.5">
@@ -180,7 +181,7 @@ function WecomGroupBroadcastConfirmCardInner(
           ok && props.deepLinkPath ? (
             <LiquidActionButton
               label="查看发送回执"
-              variant="ghost"
+              variant="link"
               action={{
                 kind: 'INSPECT_NAV',
                 target: { routePath: props.deepLinkPath },
@@ -204,7 +205,7 @@ function WecomGroupBroadcastConfirmCardInner(
       editing ? (
         <>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
             onClick={() => {
               setDraftText(savedText);
@@ -229,8 +230,9 @@ function WecomGroupBroadcastConfirmCardInner(
       ) : (
         <>
           <Button
-            variant="ghost"
+            variant="link"
             size="sm"
+            className="mr-auto"
             onClick={() => {
               setDraftText(savedText);
               setEditing(true);
@@ -240,7 +242,7 @@ function WecomGroupBroadcastConfirmCardInner(
           </Button>
           <LiquidActionButton
             label="取消群发"
-            variant="ghost"
+            variant="secondary"
             action={{
               kind: 'HITL_DECISION',
               approvalId: props.approvalId,
@@ -366,6 +368,11 @@ function WecomGroupBroadcastConfirmCardInner(
               )}
             </div>
           )}
+
+          <div className="a2ui-reassurance">
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+            <span>批准后将推送给对应群主在企微手机端一键确认发出，不会未经确认直接群发。</span>
+          </div>
 
           {errorMsg && (
             <div role="alert" aria-live="polite">

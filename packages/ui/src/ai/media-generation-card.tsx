@@ -161,38 +161,14 @@ function MediaGenerationCardInner(props: MediaGenerationCardComponentProps) {
       case 'COMPLETED':
         return (
           <>
-            {primaryAsset && (saved?.fileId===primaryAsset.fileId?
-              <LiquidActionButton variant="secondary" label="✓ 已沉淀至素材库 · 查看"
-                action={{kind:'INSPECT_NAV',target:{routePath:'/assets?assetId='+saved.assetId}}}/>:
-              <LiquidActionButton variant="secondary" label="沉淀入素材库" disabled={props.readonlyMode}
-                action={{kind:'DIRECT_API',handlerKey:'assets.save_from_media',payload:{fileId:primaryAsset.fileId}}}
-                onSuccess={res=>{
-                  if(res&&typeof res==='object'&&'assetId' in res){
-                    setSaved({fileId:primaryAsset.fileId,assetId:AssetIdSchema.parse(res.assetId)});
-                    setActionError(null);
-                  }
-                }}
-                onError={err=>setActionError(err instanceof Error?err.message:'沉淀失败，请重试')}/>)}
-            {primaryAsset ? (
-              <LiquidActionButton
-                variant="secondary"
-                label="下载原件"
-                action={{
-                  kind: 'DIRECT_API',
-                  handlerKey: 'media.download_url',
-                  payload: { fileId: primaryAsset.fileId },
-                }}
-                onError={(err) => setActionError(err instanceof Error ? err.message : '获取下载链接失败')}
-              />
-            ) : null}
             <LiquidActionButton
-              variant="ghost"
+              variant="secondary"
               label={
                 props.mediaKind === 'speech'
                   ? '重新合成'
                   : props.mediaKind === 'video'
-                    ? '再生成一条'
-                    : '再生成一张'
+                    ? '再生成一版'
+                    : '再生成一版'
               }
               action={{
                 kind: 'AGENT_CONTINUE',
@@ -363,9 +339,42 @@ function MediaGenerationCardInner(props: MediaGenerationCardComponentProps) {
             <span className="min-w-0 flex-1 truncate">{props.promptSummary}</span>
             <div className="flex shrink-0 items-center gap-2 mono tabular-nums">
               {specParts.length > 0 ? <span>{specParts.join(' · ')}</span> : null}
-              {props.chargedPoints !== undefined ? <span>实扣 {props.chargedPoints} 点</span> : null}
+              {props.chargedPoints !== undefined ? (
+                <span>{props.chargedPoints > 0 ? `实扣 ${props.chargedPoints} 积分` : '本次免费'}</span>
+              ) : null}
             </div>
           </div>
+          {showInteractive && primaryAsset ? (
+            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+              {saved?.fileId === primaryAsset.fileId ? (
+                <LiquidActionButton
+                  variant="link"
+                  label="✓ 已存入素材库 · 去查看"
+                  action={{ kind: 'INSPECT_NAV', target: { routePath: '/assets?assetId=' + saved.assetId } }}
+                />
+              ) : (
+                <LiquidActionButton
+                  variant="link"
+                  label="存入素材库"
+                  disabled={props.readonlyMode}
+                  action={{ kind: 'DIRECT_API', handlerKey: 'assets.save_from_media', payload: { fileId: primaryAsset.fileId } }}
+                  onSuccess={(res) => {
+                    if (res && typeof res === 'object' && 'assetId' in res) {
+                      setSaved({ fileId: primaryAsset.fileId, assetId: AssetIdSchema.parse(res.assetId) });
+                      setActionError(null);
+                    }
+                  }}
+                  onError={(err) => setActionError(err instanceof Error ? err.message : '存入失败，请重试')}
+                />
+              )}
+              <LiquidActionButton
+                variant="link"
+                label="下载原件"
+                action={{ kind: 'DIRECT_API', handlerKey: 'media.download_url', payload: { fileId: primaryAsset.fileId } }}
+                onError={(err) => setActionError(err instanceof Error ? err.message : '获取下载链接失败')}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
 

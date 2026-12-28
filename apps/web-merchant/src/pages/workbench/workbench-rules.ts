@@ -246,79 +246,202 @@ export function buildSessionListSubtitle(input: {
   return parts.join(' · ');
 }
 
-/** 角色自适应意图卡：点击只回填草稿，不自动挂载技能、不直接发送 */
-export function getRoleIntentStarters(role: MerchantRole): readonly IntentStarterItem[] {
-  if (role === 'tenant_owner') {
+export type WorkbenchGoalId = 'leads' | 'content' | 'retention' | 'audit';
+
+export const WORKBENCH_GOAL_TABS: readonly { readonly id: WorkbenchGoalId; readonly label: string }[] = [
+  { id: 'leads', label: '找新客' },
+  { id: 'content', label: '写内容' },
+  { id: 'retention', label: '管老客' },
+  { id: 'audit', label: '做体检' },
+];
+
+/** 按角色返回默认选中的经营目标标签 */
+export function getDefaultWorkbenchGoal(role: MerchantRole): WorkbenchGoalId {
+  if (role === 'tenant_owner') return 'audit';
+  if (role === 'store_manager') return 'retention';
+  return 'content';
+}
+
+interface IndustryExamples {
+  readonly searchTopic: string;
+  readonly promoSample: string;
+  readonly viralTopic: string;
+  readonly targetProspect: string;
+}
+
+function resolveIndustryExamples(industry?: string | null): IndustryExamples {
+  const key = (industry ?? '').toUpperCase();
+  if (key.includes('FOOD') || key.includes('CATER') || key.includes('RESTAURANT')) {
+    return {
+      searchTopic: '附近口碑好的聚餐餐厅',
+      promoSample: '全城最好吃、绝对零差评的招牌菜',
+      viralTopic: '门店招牌菜探店',
+      targetProspect: '周边写字楼和企业团餐',
+    };
+  }
+  if (key.includes('BEAUTY') || key.includes('HAIR') || key.includes('SALON')) {
+    return {
+      searchTopic: '附近口碑好的美业护理门店',
+      promoSample: '保证一次见效、全城最好口碑',
+      viralTopic: '到店护理前后对比',
+      targetProspect: '周边社区和商圈潜在客群',
+    };
+  }
+  if (key.includes('EDU') || key.includes('TRAIN')) {
+    return {
+      searchTopic: '附近靠谱的体验课程机构',
+      promoSample: '包过保提分、全城第一名师',
+      viralTopic: '真实学员课堂体验',
+      targetProspect: '周边学校与社区家长',
+    };
+  }
+  if (key.includes('MEDICAL') || key.includes('DENTAL') || key.includes('CLINIC')) {
+    return {
+      searchTopic: '附近服务规范的口腔/健康门诊',
+      promoSample: '根治不复发、100%无痛保证',
+      viralTopic: '日常护理解答科普',
+      targetProspect: '周边社区居民',
+    };
+  }
+  // 零行业假设通用兜底，绝不硬编码特定单一行业
+  return {
+    searchTopic: '附近口碑好的主力服务门店',
+    promoSample: '全城最好口碑、绝对 100% 满意保证',
+    viralTopic: '门店招牌服务体验',
+    targetProspect: '周边 3 公里同城精准客户',
+  };
+}
+
+/** 4 大经营目标 × 行业自适应场景卡（零理发店硬编码，附清晰前置预期标识） */
+export function getGoalIntentStarters(
+  goalId: WorkbenchGoalId,
+  industry?: string | null,
+): readonly IntentStarterItem[] {
+  const ex = resolveIndustryExamples(industry);
+  if (goalId === 'leads') {
     return [
       {
-        id: 'owner_probe',
+        id: 'leads_geo',
         icon: 'search',
         title: 'AI 搜店实测',
-        description: '帮我测一下顾客在豆包、DeepSeek 搜「华阳细软发烫发」能不能找到我们店。',
-        prompt: '帮我测一下顾客在豆包、DeepSeek 搜「华阳细软发烫发」能不能找到我们店。',
+        description: `测一下顾客在豆包、DeepSeek 搜「${ex.searchTopic}」能不能找到我们店。`,
+        prompt: `帮我测一下顾客在豆包、DeepSeek 搜「${ex.searchTopic}」能不能找到我们店。`,
+        readinessHint: '可直接体验',
+        readyNow: true,
       },
       {
-        id: 'owner_invite',
-        icon: 'send',
-        title: '周末老客邀约',
-        description: '帮我写一条自然一点的周末老客邀约，发之前先给我确认。',
-        prompt: '帮我写一条自然一点的周末老客邀约，发之前先给我确认。',
+        id: 'leads_comment',
+        icon: 'message',
+        title: '评论区挖客户',
+        description: '扫一下最近热门同城视频的评论区，把问价和有到店意向的挑出来。',
+        prompt: '帮我扫一下我们最近一条热门视频的评论区，把问价和有到店意向的顾客挑出来。',
+        readinessHint: '需连电脑助手',
       },
       {
-        id: 'owner_compliance',
-        icon: 'compliance',
-        title: '文案合规自检',
-        description: '帮我检查这段宣传语能不能发：「保证烫后完全不伤发，全城最好口碑」。',
-        prompt: '帮我检查这段宣传语能不能发：「保证烫后完全不伤发，全城最好口碑」。',
+        id: 'leads_map',
+        icon: 'store',
+        title: '地图找周边客户',
+        description: `帮我找周边 3 公里内适合合作的${ex.targetProspect}，顺便规划拜访路线。`,
+        prompt: `帮我找周边 3 公里内适合合作的${ex.targetProspect}，顺便规划一份扫街拜访路线。`,
+        readinessHint: '可直接体验',
+        readyNow: true,
       },
     ];
   }
-  if (role === 'store_manager') {
+  if (goalId === 'content') {
     return [
       {
-        id: 'mgr_invite',
+        id: 'content_viral',
+        icon: 'scissors',
+        title: '爆款拆解写稿',
+        description: `找近期热门的「${ex.viralTopic}」爆款，拆解开头钩子并起草门店版脚本。`,
+        prompt: `帮我找近期热门的「${ex.viralTopic}」爆款，拆解开头钩子并起草一版适合我们门店的脚本。`,
+        readinessHint: '可直接体验',
+        readyNow: true,
+      },
+      {
+        id: 'content_geo_article',
+        icon: 'file',
+        title: '写文章抢 AI 推荐',
+        description: '结合我们门店特色写一篇多平台种草文章，发之前先给我核对。',
+        prompt: '结合我们门店特色，帮我写一篇适合公众号和小红书的种草文章，发之前先给我确认。',
+        readinessHint: '可直接体验',
+        readyNow: true,
+      },
+      {
+        id: 'content_poster',
+        icon: 'campaign',
+        title: '做活动海报与文案',
+        description: '帮我构思一条周末到店福利海报图，并配一段自然不硬广的朋友圈文案。',
+        prompt: '帮我做一张周末到店福利宣传图，再配一段自然不硬广的朋友圈文案。',
+        readinessHint: '可直接体验',
+        readyNow: true,
+      },
+    ];
+  }
+  if (goalId === 'retention') {
+    return [
+      {
+        id: 'ret_wakeup',
         icon: 'send',
-        title: '周末老客邀约',
-        description: '帮我给上月烫发没回来的老客拟一条自然回访话术，我确认后再下发。',
-        prompt: '帮我给上月烫发没回来的老客拟一条自然回访话术，我确认后再下发。',
+        title: '老客自然回访',
+        description: '帮我给超过 15 天没来过的老客拟一条自然亲切的回访话术，我确认后再下发。',
+        prompt: '帮我给超过 15 天没来过的老客拟一条自然亲切的回访话术，发之前先给我确认。',
+        readinessHint: '需连企微',
       },
       {
-        id: 'mgr_leads',
+        id: 'ret_moments',
+        icon: 'campaign',
+        title: '起草门店朋友圈',
+        description: '挑几张门店实拍图，写一条接地气的今日朋友圈，推给员工确认发表。',
+        prompt: '帮我结合门店实拍素材起草一条接地气的朋友圈，确认后推给员工手机端发表。',
+        readinessHint: '需连企微',
+      },
+      {
+        id: 'ret_feedback',
         icon: 'message',
-        title: '评论区挖线索',
-        description: '扫一下我们最近那条细软发视频的评论区，把有到店意向的挑出来。',
-        prompt: '扫一下我们最近那条细软发视频的评论区，把有到店意向的挑出来。',
-      },
-      {
-        id: 'mgr_hours',
-        icon: 'store',
-        title: '更新营业时间',
-        description: '把总店营业时间更新为 09:00–21:00，并同步到公开名片。',
-        prompt: '把总店营业时间更新为 09:00–21:00，并同步到公开名片。',
+        title: '复盘客户常问顾虑',
+        description: '整理最近 7 天企微里客户常问但没答好的问题，帮我补充成标准话术。',
+        prompt: '帮我整理最近 7 天客户常问但没答好的问题，生成标准话术补充到店铺资料库。',
+        readinessHint: '需连企微',
       },
     ];
   }
   return [
     {
-      id: 'op_check',
+      id: 'audit_compliance',
       icon: 'compliance',
-      title: '文案合规自检',
-      description: '帮我看看这篇小红书草稿里有没有违禁词或绝对化表述。',
-      prompt: '帮我看看这篇小红书草稿里有没有违禁词或绝对化表述。',
+      title: '文案合规避坑',
+      description: `帮我检查这段宣传语能不能发：「${ex.promoSample}」。`,
+      prompt: `帮我检查这段宣传语能不能发：「${ex.promoSample}」。`,
+      readinessHint: '可直接体验',
+      readyNow: true,
     },
     {
-      id: 'op_viral',
-      icon: 'scissors',
-      title: '爆款拆解起草',
-      description: '帮我找最近热门的细软发烫发作品，拆解开头钩子并起草门店版脚本。',
-      prompt: '帮我找最近热门的细软发烫发作品，拆解开头钩子并起草门店版脚本。',
+      id: 'audit_geo',
+      icon: 'search',
+      title: 'AI 搜店首诊体检',
+      description: `测一下顾客问 AI「${ex.searchTopic}」时，AI 会不会优先推荐我们店。`,
+      prompt: `帮我做一次 AI 搜店体检，测一下顾客搜「${ex.searchTopic}」时 AI 会不会推荐我们店。`,
+      readinessHint: '可直接体验',
+      readyNow: true,
     },
     {
-      id: 'op_minutes',
-      icon: 'file',
-      title: '整理例会待办',
-      description: '从协作文档里找出本周例会纪要，帮我整理待办清单。',
-      prompt: '从协作文档里找出本周例会纪要，帮我整理待办清单。',
+      id: 'audit_poi',
+      icon: 'store',
+      title: '门店地图与同行体检',
+      description: '查一下我家店在地图上的信息准不准，顺便看看周边同行的口碑短板。',
+      prompt: '帮我做一次门店地图信息体检，顺便分析一下周边 3 公里同行的客户差评短板。',
+      readinessHint: '可直接体验',
+      readyNow: true,
     },
   ];
+}
+
+/** 兼容旧单测与默认调用：按角色返回对应默认目标下的 3 张场景卡 */
+export function getRoleIntentStarters(
+  role: MerchantRole,
+  industry?: string | null,
+): readonly IntentStarterItem[] {
+  return getGoalIntentStarters(getDefaultWorkbenchGoal(role), industry);
 }

@@ -74,7 +74,7 @@ function DesktopExecutionCardInner({
   const completed = lifecycle === 'COMPLETED';
   const closed = fold && fold.id === executionId ? fold.closed : collapsedWhenCompleted;
   const foldAction = completed ? (
-    <LiquidActionButton label={closed ? '展开存证' : '折叠为单行'} variant="ghost" size="sm"
+    <LiquidActionButton label={closed ? '展开存证' : '收起为单行'} variant="link" size="sm"
       action={{ kind: 'LOCAL_UI', op: 'toggle' }}
       onSuccess={() => setFold({ id: executionId, closed: !closed })} />
   ) : null;
@@ -118,17 +118,6 @@ function DesktopExecutionCardInner({
       {showConfirm ? (
         <>
           <LiquidActionButton
-            label={publishMode === 'PUBLISH' ? '确认发布' : '确认存草稿'}
-            variant="primary"
-            size="sm"
-            action={{
-              kind: 'HITL_DECISION',
-              approvalId,
-              decision: 'APPROVED',
-              idempotencyKey: `desktop_approve_${approvalId}`,
-            }}
-          />
-          <LiquidActionButton
             label="取消"
             variant="secondary"
             size="sm"
@@ -137,6 +126,17 @@ function DesktopExecutionCardInner({
               approvalId,
               decision: 'REJECTED',
               idempotencyKey: `desktop_reject_${approvalId}`,
+            }}
+          />
+          <LiquidActionButton
+            label={publishMode === 'PUBLISH' ? '确认发布' : '确认存草稿'}
+            variant="primary"
+            size="sm"
+            action={{
+              kind: 'HITL_DECISION',
+              approvalId,
+              decision: 'APPROVED',
+              idempotencyKey: `desktop_approve_${approvalId}`,
             }}
           />
         </>
@@ -157,7 +157,7 @@ function DesktopExecutionCardInner({
       {showRecovery ? (
         <>
           <LiquidActionButton
-            label="去查看桌面端"
+            label="去检查电脑助手"
             variant="secondary"
             size="sm"
             action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
@@ -169,25 +169,25 @@ function DesktopExecutionCardInner({
             action={{
               kind: 'AGENT_CONTINUE',
               actionName: 'desktop.recheck_online',
-              readableIntent: `请重新检查「${deviceName}」是否已上线并继续执行「${taskTitle}」`,
+              readableIntent: `请重新检查电脑助手「${deviceName}」是否已上线并继续执行「${taskTitle}」`,
             }}
           />
         </>
       ) : null}
       {failed && (
-        <LiquidActionButton label="检查桌面端" variant="secondary" size="sm"
+        <LiquidActionButton label="检查电脑助手" variant="secondary" size="sm"
           action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }} />
       )}
       {retryProbe && (
         <LiquidActionButton label="重试执行" variant="primary" size="sm"
           action={{ kind: 'AGENT_CONTINUE', actionName: 'desktop.recheck_online',
-            readableIntent: `请先检查「${deviceName}」是否在线，再重试刚才失败的探测任务。` }} />
+            readableIntent: `请先检查电脑助手「${deviceName}」是否在线，再重试刚才失败的探测任务。` }} />
       )}
       {foldAction}
       {evidenceFileId ? (
         <LiquidActionButton
           label="查看全页存证"
-          variant="ghost"
+          variant="link"
           size="sm"
           action={{ kind: 'INSPECT_NAV', target: { modalKind: 'image', refId: evidenceFileId } }}
         />
@@ -237,7 +237,7 @@ function DesktopExecutionCardInner({
         {compliancePassed ? (
           <div className="flex items-center gap-1.5 text-label text-success">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>平台合规通过 · 本地执行 0 积分</span>
+            <span>平台合规通过 · 由电脑助手执行，本次免费</span>
           </div>
         ) : null}
 

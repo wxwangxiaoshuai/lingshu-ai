@@ -32,6 +32,7 @@ import {
 import { toast, type LiquidDirectApiMeta, type WorkbenchConnectionStatus } from '@lingshu/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { merchantCreditApi } from '../../api/credit-api';
 import { viralApi } from '../../api/viral';
 import { merchantLeadApi } from '../crm/lead-api';
 import { merchantCapabilityApi } from '../../api/capability-api';
@@ -1648,10 +1649,14 @@ export function useWorkbenchController(opts: {
           });
           toast.success(
             payload.replyMode === 'DESKTOP_PREFILL'
-              ? '已切换为桌面端辅助定位预填'
+              ? '已切换为电脑助手辅助定位预填'
               : '已切换为轻路径一键复制模式',
           );
           return res;
+        },
+        'billing.check_credits': async () => {
+          const summary = await merchantCreditApi.getSummary();
+          return { availablePoints: Math.max(0, summary.availablePoints) };
         },
         'map.batch_import_leads': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
           const batchId = typeof payload.batchId === 'string' ? payload.batchId : '';
@@ -1676,8 +1681,8 @@ export function useWorkbenchController(opts: {
           });
           toast.success(
             res.skippedDuplicateCount > 0
-              ? `已入 944 线索池 ${res.importedCount} 家（自动跳过重复 ${res.skippedDuplicateCount} 家）`
-              : `已一键入 944 线索池 ${res.importedCount} 家`,
+              ? `已入线索池 ${res.importedCount} 家（自动跳过重复 ${res.skippedDuplicateCount} 家）`
+              : `已一键入线索池 ${res.importedCount} 家`,
           );
           return res;
         },

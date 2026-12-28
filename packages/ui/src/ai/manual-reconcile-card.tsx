@@ -138,8 +138,8 @@ function ManualReconcileCardInner(props: ManualReconcileCardProps) {
         title={props.toolDisplayName}
         headerExtra={
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone="orange">需人工核实</StatusBadge>
-            {heldPoints > 0 ? <StatusBadge tone="gray">冻结 {heldPoints} 积分</StatusBadge> : null}
+            <StatusBadge tone="orange">需核实结果</StatusBadge>
+            {heldPoints > 0 ? <StatusBadge tone="gray">暂扣 {heldPoints} 积分</StatusBadge> : null}
             <StatusBadge tone="gray">截止 {formatShortDeadline(props.deadlineAt)}</StatusBadge>
           </div>
         }
@@ -150,7 +150,7 @@ function ManualReconcileCardInner(props: ManualReconcileCardProps) {
             <>
               <Button
                 type="button"
-                variant="danger"
+                variant="danger-outline"
                 size="sm"
                 disabled={submitting !== null}
                 onClick={() => setAbortDialogOpen(true)}
@@ -165,7 +165,7 @@ function ManualReconcileCardInner(props: ManualReconcileCardProps) {
                 disabled={submitting !== null}
                 onClick={() => void submitDecision('RETRY')}
               >
-                未生效，重试
+                未发出，重试
               </Button>
               <Button
                 type="button"
@@ -175,7 +175,7 @@ function ManualReconcileCardInner(props: ManualReconcileCardProps) {
                 disabled={submitting !== null}
                 onClick={() => void submitDecision('CONFIRMED_DONE')}
               >
-                确认已生效
+                确认已发出
               </Button>
             </>
           )
@@ -188,11 +188,10 @@ function ManualReconcileCardInner(props: ManualReconcileCardProps) {
           </span>
         </A2uiLetter>
 
-        {heldPoints > 0 ? (
-          <p className="text-label text-content-muted">
-            冻结 <strong className="font-mono font-semibold text-content tabular-nums">{heldPoints}</strong> 点
-          </p>
-        ) : null}
+        <p className="text-label text-content-muted">
+          外部平台刚才没返回结果，请先去对应平台后台看一眼是否已发出，再选下方按钮。
+          {heldPoints > 0 ? `（当前暂扣 ${heldPoints} 积分，核实后多退少补）` : ''}
+        </p>
 
         {!lockedByPermission ? (
           <div className="space-y-2">
@@ -247,7 +246,7 @@ function ManualReconcileCardInner(props: ManualReconcileCardProps) {
         open={abortDialogOpen}
         onOpenChange={setAbortDialogOpen}
         title="确认放弃本次任务？"
-        description={`放弃后将终止当前执行步骤，并退还已冻结的 ${heldPoints} 点积分（若无冻结则不涉及退还）。该操作不可撤销。`}
+        description={`放弃后将终止当前执行步骤，并退还暂扣的 ${heldPoints} 积分（若无暂扣则不涉及退还）。该操作不可撤销。`}
         cancelLabel="取消"
         confirmLabel="确认放弃任务"
         tone="danger"

@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import { StoryboardPreview } from './storyboard-preview.js';
 import {
   HITL_APPROVAL_STATUS_LABELS,
   VIRAL_CONTENT_FORMAT_LABELS,
   VIRAL_PUBLISH_ITEM_STATUS_LABELS,
   VIRAL_TASK_STATUS_LABELS,
+  type HitlApprovalResolvedState,
   type ViralDeconstructCardProps,
   type ViralDraftCardProps,
   type ViralPublishCardProps,
 } from '@lingshu/shared';
+import { InlineCallout } from '../banner.js';
 import { StatusBadge, Tag } from '../tag.js';
 import { A2uiListItem, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
@@ -31,7 +34,8 @@ function ViralDeconstructCardInner({ props }: { readonly props: ViralDeconstruct
         <>
           <LiquidActionButton
             label="在追爆中心查看"
-            variant="ghost"
+            variant="link"
+            className="mr-auto"
             action={{ kind: 'INSPECT_NAV', target: { routePath: props.viralCenterPath } }}
           />
           <LiquidActionButton
@@ -75,9 +79,12 @@ function ViralDraftCardInner({
   readonly props: ViralDraftCardProps;
   readonly readonlyMode?: boolean;
 }) {
-  if (props.resolvedState) {
+  const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
+  const effectiveResolved = props.resolvedState ?? localResolved;
+
+  if (effectiveResolved) {
     const isApproved =
-      props.resolvedState.status === 'APPROVED' || props.resolvedState.status === 'APPROVED_WITH_EDITS';
+      effectiveResolved.status === 'APPROVED' || effectiveResolved.status === 'APPROVED_WITH_EDITS';
     return (
       <LiquidSurfaceFrame
         state="converged"
@@ -85,7 +92,7 @@ function ViralDraftCardInner({
         convergedSummary={
           <span>
             {props.platformLabel} ·「{props.title}」·{' '}
-            {HITL_APPROVAL_STATUS_LABELS[props.resolvedState.status] ?? '已处理'}
+            {HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已处理'}
           </span>
         }
       />
@@ -93,6 +100,7 @@ function ViralDraftCardInner({
   }
 
   const canApprove = Boolean(props.approvalId && props.canDecide && !readonlyMode);
+  const blockedByCompliance = props.complianceStatus === 'BLOCKED' || props.diffCheckStatus === 'BLOCKED';
   const approveIdemKey = props.approvalId ? `vapp_dec_${props.approvalId}_ok` : '';
   const rejectIdemKey = props.approvalId ? `vapp_dec_${props.approvalId}_no` : '';
 
@@ -106,6 +114,7 @@ function ViralDraftCardInner({
             <LiquidActionButton
               label="微调分镜与预览"
               variant="secondary"
+              className="mr-auto"
               action={{
                 kind: 'INSPECT_NAV',
                 target: { modalKind: 'viral_storyboard_editor', refId: props.draftId },
@@ -116,29 +125,33 @@ function ViralDraftCardInner({
             <>
               <LiquidActionButton
                 label="退回修改"
-                variant="ghost"
+                variant="secondary"
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId: props.approvalId,
                   decision: 'REJECTED',
                   idempotencyKey: rejectIdemKey,
                 }}
+                onSuccess={() => setLocalResolved({ status: 'REJECTED', decidedAt: new Date().toISOString() })}
               />
               <LiquidActionButton
                 label="审批并派发矩阵发布"
                 variant="primary"
+                disabled={blockedByCompliance}
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId: props.approvalId,
                   decision: 'APPROVED',
                   idempotencyKey: approveIdemKey,
                 }}
+                onSuccess={() => setLocalResolved({ status: 'APPROVED', decidedAt: new Date().toISOString() })}
               />
             </>
           ) : !props.approvalId && !readonlyMode ? (
             <LiquidActionButton
               label="确认发布或送审"
               variant="primary"
+              disabled={blockedByCompliance}
               action={{
                 kind: 'AGENT_CONTINUE',
                 actionName: 'viral.request_publish',
@@ -173,6 +186,11 @@ function ViralDraftCardInner({
             <StatusBadge tone="red">跨平台差异不足</StatusBadge>
           ) : null}
         </div>
+        {blockedByCompliance ? (
+          <InlineCallout tone="error">
+            当前草稿触发合规或跨平台查重拦截，请先点击「微调分镜与预览」调整通过后再发布。
+          </InlineCallout>
+        ) : null}
         <A2uiMeta items={[props.title, props.summaryPreview]} />
         {props.storyboardThumbs.length > 0 ? (
           <StoryboardPreview key={props.draftId} thumbs={props.storyboardThumbs} />
@@ -216,6 +234,11 @@ function ViralPublishCardInner({ props }: { readonly props: ViralPublishCardProp
     >
       <div className="flex flex-col gap-2.5">
         <p className="text-caption text-content-muted">{props.summaryText}</p>
+        {props.items.some((it) => it.canRetry || it.canReconcile) ? (
+          <p className="text-caption text-content-muted">
+            仅重试或核实异常账号，不会重复发送已发布成功的平台。
+          </p>
+        ) : null}
         <div className="flex flex-col gap-2">
           {props.items.map((item) => (
             <div key={item.publishItemId} className="a2ui-syn-row">

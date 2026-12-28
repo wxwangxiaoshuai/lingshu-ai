@@ -101,7 +101,7 @@ describe('CommentLeadRadarCard', () => {
       </LiquidActionProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '开启桌面端辅助定位预填' }));
+    fireEvent.click(screen.getByRole('button', { name: '开启电脑助手预填' }));
     expect(onInspectModal).toHaveBeenCalledWith(
       expect.objectContaining({ modalKind: 'comment_prefill_risk_confirm' }),
     );

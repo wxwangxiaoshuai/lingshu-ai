@@ -112,8 +112,11 @@ const DEFAULT_HITL_COPY: HitlActionCopy = {
 };
 
 function budgetLabel(level: HitlLevel, points?: number | null): string {
-  const rank = level === 'L1_AUTO' ? 'L1 自动执行' : level === 'L3_STRONG_APPROVAL' ? 'L3 强审批' : 'L2 人工确认';
-  return typeof points === 'number' ? `${rank} · 预计 ${points} 点` : rank;
+  const rank = level === 'L1_AUTO' ? '自动执行' : level === 'L3_STRONG_APPROVAL' ? '重要操作 · 请核对' : '待确认';
+  if (typeof points === 'number') {
+    return points > 0 ? `${rank} · 预计消耗 ${points} 积分` : `${rank} · 本次免费`;
+  }
+  return rank;
 }
 
 function makeDecisionKey(approvalId: string, decision: string): string {
@@ -164,7 +167,7 @@ function HitlApprovalCardInner({
   const isActionDisabled = readonlyMode || !canDecide || desktopOffline || submitting;
   const isL2 = level === 'L2_INLINE_CONFIRM';
   const actionSize = plain ? 'md' : 'sm';
-  const cancelVariant = plain ? 'secondary' : 'ghost';
+  const cancelVariant = 'secondary';
 
   async function submitDecision(decision: 'APPROVED' | 'APPROVED_WITH_EDITS' | 'REJECTED') {
     setSubmitting(true);
@@ -273,9 +276,13 @@ function HitlApprovalCardInner({
         <>
           <StatusBadge tone={level === 'L3_STRONG_APPROVAL' ? 'red' : 'blue'}>
             {level === 'L3_STRONG_APPROVAL'
-              ? HITL_LEVEL_LABELS[level]
+              ? typeof estimatedCreditPoints === 'number' && estimatedCreditPoints > 0
+                ? `重要操作 · 预计 ${estimatedCreditPoints} 积分`
+                : '重要操作 · 请核对'
               : typeof estimatedCreditPoints === 'number'
-                ? `待确认 · 预计 ${estimatedCreditPoints} 积分`
+                ? estimatedCreditPoints > 0
+                  ? `待确认 · 预计 ${estimatedCreditPoints} 积分`
+                  : '待确认 · 本次免费'
                 : '待确认'}
           </StatusBadge>
         </>
@@ -289,7 +296,7 @@ function HitlApprovalCardInner({
                 {copy.edit}
               </Button>
             ) : null}
-            <Button type="button" variant={plain ? 'secondary' : 'ghost'} size={actionSize} disabled={submitting} onClick={() => setMode('rejecting')}>
+            <Button type="button" variant="secondary" size={actionSize} disabled={submitting} onClick={() => setMode('rejecting')}>
               {copy.reject}
             </Button>
             <Button
@@ -326,7 +333,7 @@ function HitlApprovalCardInner({
             </Button>
             <Button
               type="button"
-              variant={plain ? 'primary' : 'danger'}
+              variant={plain ? 'primary' : 'danger-outline'}
               size={actionSize}
               disabled={readonlyMode || !canDecide || submitting}
               onClick={() => void submitDecision('REJECTED')}
@@ -337,14 +344,6 @@ function HitlApprovalCardInner({
         )
       }
     >
-      {!plain && hitlMatchSource ? (
-        <A2uiMeta
-          items={[
-            `规则来源：${HITL_MATCH_SOURCE_LABELS[hitlMatchSource]}`,
-            hitlMatchedKey ?? '',
-          ]}
-        />
-      ) : null}
       {plain ? (
         <p className="ops-copy">{summary}</p>
       ) : (
@@ -366,7 +365,7 @@ function HitlApprovalCardInner({
       {desktopOffline ? (
         plain ? (
           <div className="ops-notice ops-notice-urgent">
-            门店电脑离线，恢复连接后才能派发。
+            电脑助手当前离线，恢复连接后才能派发。
             <Button
               type="button"
               variant="link"
@@ -379,11 +378,11 @@ function HitlApprovalCardInner({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-subtle/50 px-3 py-2 text-label text-content">
             <span className="inline-flex items-center gap-1.5">
               <WifiOff className="h-4 w-4 text-warning" aria-hidden="true" />
-              <span>桌面执行端当前离线，暂无法派发执行</span>
+              <span>电脑助手当前离线，恢复连接后才能派发执行</span>
             </span>
             <Button
               type="button"
-              variant="ghost"
+              variant="link"
               size="sm"
               onClick={() => void dispatch({ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } })}
             >
@@ -457,7 +456,7 @@ function HitlApprovalCardInner({
             <Checkbox
               checked={rememberPreference}
               onCheckedChange={(v) => setRememberPreference(v === true)}
-              label={plain ? '记住本次修改偏好' : '记住本次修改偏好（自动沉淀至 AI 偏好记忆）'}
+              label={plain ? '记住本次修改偏好' : '以后也按这个风格来（自动记住我的修改习惯）'}
             />
             {rememberPreference ? (
               <TextInput
@@ -496,7 +495,7 @@ function HitlApprovalCardInner({
 
       {progressiveTrust?.eligibleForUpgradeToAuto && isL2 ? (
         <p className="text-label text-content-muted">
-          已连续 {progressiveTrust.consecutiveApprovedCount} 次原样通过，可在审批中心「自动授权规则」中一键升级为 L1 自动执行。
+          已连续 {progressiveTrust.consecutiveApprovedCount} 次原样通过，可在审批中心开启「同类操作自动执行」。
         </p>
       ) : null}
 

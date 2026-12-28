@@ -63,7 +63,7 @@ function KbChunkEditConfirmCardInner({
         convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
-            {isApproved ? '已更新切片并重新生效' : statusLabel} · {kbName} / {docTitle}
+            {isApproved ? '已更新店铺资料并立即生效' : statusLabel} · {kbName} / {docTitle}
           </span>
         }
       />
@@ -78,15 +78,22 @@ function KbChunkEditConfirmCardInner({
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title="知识切片修订确认"
-      headerExtra={<StatusBadge tone="blue">L2 需确认</StatusBadge>}
+      title="店铺资料修订确认"
+      headerExtra={
+        <StatusBadge tone="blue">
+          {typeof estimatedCredits === 'number' && estimatedCredits > 0
+            ? `待确认 · 预计 ${estimatedCredits} 积分`
+            : '待确认 · 本次免费'}
+        </StatusBadge>
+      }
       footerActions={
         showButtons ? (
           <>
             <Button
               type="button"
-              variant="ghost"
+              variant="link"
               size="sm"
+              className="mr-auto"
               aria-expanded={editing}
               onClick={() => setEditing((prev) => !prev)}
             >
@@ -100,7 +107,7 @@ function KbChunkEditConfirmCardInner({
                 kind: 'HITL_DECISION',
                 approvalId,
                 decision: 'REJECTED',
-                reason: '用户取消本次切片修改',
+                reason: '用户取消本次资料修改',
                 idempotencyKey: makeChunkDecisionKey(approvalId, 'REJECTED'),
               }}
               onSuccess={() => {
@@ -110,7 +117,7 @@ function KbChunkEditConfirmCardInner({
               onError={(err) => setErrorMsg(err instanceof Error ? err.message : '提交驳回失败，请稍后重试')}
             />
             <LiquidActionButton
-              label={hasUserEdit ? '保存微调并更新切片' : '确认更新切片'}
+              label={hasUserEdit ? '保存微调并更新资料' : '确认更新资料'}
               variant="primary"
               disabled={!trimmedDraft}
               action={{
@@ -146,12 +153,12 @@ function KbChunkEditConfirmCardInner({
         beforeLabel="修订前"
         afterLabel="修订后"
       />
-      <p className="text-label text-content-muted">修改后将自动重算向量并立即生效。</p>
+      <p className="text-label text-content-muted">确认后立即生效，AI 将按新内容回答客户。</p>
 
       {editing ? (
         <div className="mt-3 space-y-1.5">
           <label htmlFor={textareaId} className="block text-label font-medium text-content">
-            微调切片正文
+            微调资料内容
           </label>
           <Textarea
             id={textareaId}
@@ -160,7 +167,7 @@ function KbChunkEditConfirmCardInner({
             value={draftContent}
             onChange={(e) => setDraftContent(e.target.value)}
             rows={5}
-            placeholder="请输入修改后的切片正文…"
+            placeholder="请输入修改后的资料内容…"
           />
         </div>
       ) : null}

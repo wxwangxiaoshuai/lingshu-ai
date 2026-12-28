@@ -53,7 +53,7 @@ describe('工作台卡片的失败和恢复', () => {
           slotLabel="总部" deviceName="门店主机" />
       </LiquidActionProvider>,
     );
-    expect(screen.getByText('检查桌面端')).toBeTruthy();
+    expect(screen.getByText('检查电脑助手')).toBeTruthy();
     expect(screen.queryByText('重试执行')).toBeNull();
   });
 });

@@ -73,13 +73,14 @@ describe('Feature 923 A2UI Map Radar Cards', () => {
     fireEvent.click(screen.getByLabelText('选择悦美口腔入池'));
     expect(screen.getByRole('button', { name: /一键入线索池（1 家）/ })).toBeTruthy();
 
-    // P1-4：单店「摸底公域号」触发 AGENT_CONTINUE
-    fireEvent.click(screen.getAllByRole('button', { name: '摸底公域号' })[0]!);
+    // P1-4：单店「摸底网上口碑」触发 AGENT_CONTINUE（气泡仅传干净人话，ID 走 formValues）
+    fireEvent.click(screen.getAllByRole('button', { name: '摸底网上口碑' })[0]!);
     expect(onAgentContinue).toHaveBeenCalledWith(
       expect.objectContaining({
         actionName: 'map.inspect_store',
+        formValues: expect.objectContaining({ poiFingerprint: 'fp_1' }),
       }),
-      expect.stringContaining('fp_1'),
+      expect.not.stringContaining('fp_1'),
     );
 
     // 点击「查看扫街路线」派发 INSPECT_NAV map_route_planner
@@ -170,7 +171,7 @@ describe('Feature 923 A2UI Map Radar Cards', () => {
     );
 
     expect(screen.getByText(/3km 同类较少，已自动扩圈至 5km/)).toBeTruthy();
-    expect(screen.getByText(/连接畅营家桌面端可解锁大众点评/)).toBeTruthy();
+    expect(screen.getByText(/连接畅营家电脑助手可解锁大众点评/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /修复指引/ }));
     expect(screen.getByText(/打开美团开店宝认领门店/)).toBeTruthy();

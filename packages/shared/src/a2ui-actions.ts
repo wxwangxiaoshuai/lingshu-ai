@@ -60,6 +60,7 @@ export const A2UI_DIRECT_API_KEYS = [
   'comment_mining.prefill_reply',
   'comment_mining.update_reply_mode',
   'map.batch_import_leads',
+  'billing.check_credits',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;

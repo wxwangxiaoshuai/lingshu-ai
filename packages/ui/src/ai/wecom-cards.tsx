@@ -19,7 +19,7 @@ export {
 const SOURCE_CHANNEL_LABELS: Readonly<Record<string, string>> = {
   DOUYIN: '抖音',
   XHS: '小红书',
-  GEO_PAGE: 'GEO 名片页',
+  GEO_PAGE: '官方门店名片',
   OFFLINE: '线下门店物料',
   WECOM_PRIVATE: '私域自然流量',
 };
@@ -99,7 +99,7 @@ function WecomCodeConfirmCardInner(
     <LiquidSurfaceFrame
       state={isResolved ? 'converged' : 'interactive'}
       title={props.name}
-      headerExtra={<StatusBadge tone={isResolved ? 'green' : 'blue'}>{isResolved ? '已生效' : '待确认创建'}</StatusBadge>}
+      headerExtra={<StatusBadge tone={isResolved ? 'green' : 'blue'}>{isResolved ? '已生效' : '待确认 · 本次免费'}</StatusBadge>}
       convergedTone="success"
       convergedSummary={
         isResolved ? <span>已创建企微入口「{props.name}」（{props.storeName}）</span> : undefined
@@ -118,7 +118,7 @@ function WecomCodeConfirmCardInner(
           <>
             <LiquidActionButton
               label="取消"
-              variant="ghost"
+              variant="secondary"
               action={{
                 kind: 'HITL_DECISION',
                 approvalId: props.approvalId,
@@ -208,13 +208,13 @@ function WecomOpsConfirmCardInner(
     <LiquidSurfaceFrame
       state="interactive"
       title={`${opTitle} · ${props.targetLabel}`}
-      headerExtra={<StatusBadge tone="orange">待确认</StatusBadge>}
+      headerExtra={<StatusBadge tone="orange">待确认 · 本次免费</StatusBadge>}
       footerActions={
         canOperate ? (
           <>
             <LiquidActionButton
               label="取消"
-              variant="ghost"
+              variant="secondary"
               action={{
                 kind: 'HITL_DECISION',
                 approvalId: props.approvalId,

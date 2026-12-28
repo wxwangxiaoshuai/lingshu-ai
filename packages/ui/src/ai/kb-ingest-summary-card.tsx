@@ -20,8 +20,8 @@ function KbIngestSummaryCardInner({
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title="知识库入库回执"
-      headerExtra={<StatusBadge tone={isIngested ? 'green' : 'blue'}>{isIngested ? '已入库' : '解析入库中'}</StatusBadge>}
+      title="店铺资料入库回执"
+      headerExtra={<StatusBadge tone={isIngested ? 'green' : 'blue'}>{isIngested ? '已存入知识库' : '正在学习资料'}</StatusBadge>}
       footerActions={
         <>
           <LiquidActionButton

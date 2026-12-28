@@ -48,6 +48,7 @@ function MapPoiCompetitorRadarCardInner({
   readonlyMode = false,
 }: MapPoiCompetitorRadarCardRenderProps) {
   const [expandedPlatform, setExpandedPlatform] = useState<string | null>(null);
+  const [showAllCompetitors, setShowAllCompetitors] = useState(false);
   const [copiedPlatform, setCopiedPlatform] = useState<string | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string>('');
   const copyTimerRef = useRef<number | null>(null);
@@ -82,14 +83,14 @@ function MapPoiCompetitorRadarCardInner({
     <div className="flex flex-wrap items-center justify-between gap-2 w-full">
       <div className="flex flex-wrap items-center gap-2">
         <LiquidActionButton
-          label="写进我家 GEO 名片"
+          label="同步到官方门店名片"
           variant="secondary"
           action={{ kind: 'INSPECT_NAV', target: { routePath: '/geo' } }}
         />
         {canEnablePatrol ? (
           <LiquidActionButton
             label="开启每月自动巡检"
-            variant="ghost"
+            variant="link"
             disabled={readonlyMode}
             action={{
               kind: 'AGENT_CONTINUE',
@@ -114,10 +115,12 @@ function MapPoiCompetitorRadarCardInner({
     </div>
   );
 
+  const visibleCompetitors = showAllCompetitors ? competitors : competitors.slice(0, 3);
+
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title={`${storeName} · 门店 POI 与商圈竞品体检`}
+      title={`${storeName} · 门店地图信息体检与周边同行分析`}
       footerActions={footerActions}
     >
       <div className="flex flex-col gap-4">
@@ -134,9 +137,9 @@ function MapPoiCompetitorRadarCardInner({
               健康分 <span className="font-mono tabular-nums font-semibold ml-0.5">{healthScore}</span>
             </StatusBadge>
             {enhancementStatus === 'PENDING' ? (
-              <StatusBadge tone="blue">桌面端深度口碑核验中…</StatusBadge>
+              <StatusBadge tone="blue">电脑助手深度口碑核验中…</StatusBadge>
             ) : desktopEnhanced ? (
-              <StatusBadge tone="green">桌面端已核验</StatusBadge>
+              <StatusBadge tone="green">电脑助手已核验</StatusBadge>
             ) : null}
           </div>
         </div>
@@ -249,7 +252,7 @@ function MapPoiCompetitorRadarCardInner({
           />
 
           <div className="flex flex-col gap-2">
-            {competitors.map((comp, idx) => (
+            {visibleCompetitors.map((comp, idx) => (
               <div
                 key={`${comp.name}_${idx}`}
                 className="a2ui-intel-row"
@@ -299,16 +302,28 @@ function MapPoiCompetitorRadarCardInner({
               </div>
             ))}
           </div>
+          {competitors.length > 3 ? (
+            <div>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                onClick={() => setShowAllCompetitors((prev) => !prev)}
+              >
+                {showAllCompetitors ? '收起至前 3 家同行' : `展开其余 ${competitors.length - 3} 家周边同行`}
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         {!desktopEnhanced && enhancementStatus !== 'PENDING' ? (
           <InlineCallout tone="info">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                连接畅营家桌面端可解锁大众点评/抖音门店真实评价核验（当前基于官方地图 API 与公网公开口碑生成首版）。
+                连接畅营家电脑助手可解锁大众点评/抖音门店真实评价核验（当前基于公开地图信息生成首版）。
               </span>
               <LiquidActionButton
-                label="前往桌面端设置"
+                label="前往电脑助手设置"
                 variant="secondary"
                 action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
               />

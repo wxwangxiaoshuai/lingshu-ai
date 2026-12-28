@@ -132,6 +132,41 @@ function ComplianceRewriteCardInner({
     }
   }
 
+  async function recheckAllPending() {
+    const targets = fields.filter((f) => f.decision !== 'PASS' && f.text.trim());
+    if (targets.length === 0) return;
+    setBusyKey('check:ALL');
+    setErrorMsg(null);
+    try {
+      await Promise.all(
+        targets.map(async (target) => {
+          const res = (await dispatch({
+            kind: 'DIRECT_API',
+            handlerKey: 'compliance.check',
+            payload: {
+              key: target.key,
+              text: target.text,
+              ...(channel ? { channel } : {}),
+              ...(industry ? { industry } : {}),
+            },
+          })) as { readonly decision?: 'PASS' | 'WARN' | 'BLOCK'; readonly annotations?: readonly ComplianceAnnotationItem[] } | undefined;
+          if (!res?.decision) throw new Error('复检结果缺失');
+          setFields((prev) =>
+            prev.map((f) =>
+              f.key === target.key && f.text === target.text
+                ? { ...f, decision: res.decision!, annotations: res.annotations ?? [] }
+                : f,
+            ),
+          );
+        }),
+      );
+    } catch {
+      setErrorMsg('复检失败，已保留您的修改，请重试。');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   if (!pending && !allPassed) {
     return <LiquidSurfaceFrame state="converged" convergedTone="neutral"
       convergedSummary="缺少待核对的文案，暂时无法继续执行。" />;
@@ -179,9 +214,9 @@ function ComplianceRewriteCardInner({
           <>
           {pending && (
             <Button type="button" variant="secondary" size="sm"
-              disabled={busyKey !== null || !pending.text.trim()}
-              onClick={() => void recheckField(pending.key, pending.text)}>
-              重新复检
+              disabled={busyKey !== null || !fields.some((f) => f.decision !== 'PASS' && f.text.trim())}
+              onClick={() => void recheckAllPending()}>
+              {busyKey === 'check:ALL' ? '复检中…' : '重新复检'}
             </Button>
           )}
           <Button
@@ -202,7 +237,7 @@ function ComplianceRewriteCardInner({
 
       {!allPassed ? (
         <InlineCallout tone={curBlockCount > 0 ? 'error' : 'warn'}>
-          {fields.length ? curBlockCount : blockCount} 处拦截 · {fields.length ? curWarnCount : warnCount} 处建议优化。合规字段已默认折叠，失焦自动触发二次复检。
+          {fields.length ? curBlockCount : blockCount} 处拦截 · {fields.length ? curWarnCount : warnCount} 处建议优化。已通过的字段已自动折叠，修改完点击框外或下方「重新复检」即可自动核验。
         </InlineCallout>
       ) : (
         <InlineCallout tone="success">全部字段已通过合规复检，可复制全文或继续执行。</InlineCallout>

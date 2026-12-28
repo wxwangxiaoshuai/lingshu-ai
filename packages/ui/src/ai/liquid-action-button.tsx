@@ -44,6 +44,8 @@ export interface LiquidActionHostAdapter {
   readonly readonlyMode?: boolean;
   /** FR-17：非最新轮次自动收起邀请回执复制区 */
   readonly collapsedInviteReceipt?: boolean;
+  /** Feature 909：同轮已产出最终结果或审批卡时，过程类卡片自动折叠为单行摘要 */
+  readonly collapseProcessCards?: boolean;
   /** 仅来自同轮用户输入，不能把其他会话的素材当作临时协作参考。 */
   readonly collaborationBrief?: { readonly text: string; readonly imageId?: FileId };
   /** 只读媒资签名预览 URL 解析器（由宿主实现并带短 TTL 缓存，确保 packages/ui/src/ai/** 零 fetch，满足 U8） */

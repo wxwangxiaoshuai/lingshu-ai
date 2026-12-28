@@ -191,6 +191,25 @@ function useProcessDisclosureState(params: {
   return { headerSlot, detailPanel };
 }
 
+const PROCESS_ONLY_COMPONENTS = new Set([
+  'step_rail',
+  'plan_board',
+  'delegation_task_graph',
+  'kb_citations',
+  'web_sources',
+  'personal_memory_notice',
+]);
+
+function hasFinalResultCardInSurfaces(surfaces: readonly A2UIV1Message[]): boolean {
+  for (const frame of surfaces) {
+    if (!('updateComponents' in frame)) continue;
+    for (const comp of frame.updateComponents.components) {
+      if (!PROCESS_ONLY_COMPONENTS.has(comp.component)) return true;
+    }
+  }
+  return false;
+}
+
 const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
   turn,
   mergedStreaming,
@@ -225,15 +244,24 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
       ? `${agentLabel} · 正在同步最新进展…`
       : agentLabel;
 
-  const turnAdapter = useMemo<LiquidActionHostAdapter>(
-    () => (isBeforeLatestUserTurn ? { ...adapter, collapsedInviteReceipt: true } : adapter),
-    [adapter, isBeforeLatestUserTurn],
-  );
-
   const allTurnSurfaces = useMemo(() => {
     const timelineFrames = turn.timeline.flatMap((b) => (b.kind === 'card' ? b.frames : []));
     return [...timelineFrames, ...(mergedStreaming?.a2uiSurfaces ?? [])];
   }, [turn.timeline, mergedStreaming?.a2uiSurfaces]);
+
+  const hasFinalOutcomeCard = useMemo(
+    () => hasFinalResultCardInSurfaces(allTurnSurfaces),
+    [allTurnSurfaces],
+  );
+
+  const turnAdapter = useMemo<LiquidActionHostAdapter>(
+    () => ({
+      ...adapter,
+      ...(isBeforeLatestUserTurn ? { collapsedInviteReceipt: true } : {}),
+      ...(hasFinalOutcomeCard ? { collapseProcessCards: true } : {}),
+    }),
+    [adapter, isBeforeLatestUserTurn, hasFinalOutcomeCard],
+  );
 
   const { index: citationIndex, totalSources } = useMemo(
     () => buildTurnCitationIndex(allTurnSurfaces),

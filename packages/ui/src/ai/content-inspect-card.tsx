@@ -49,35 +49,39 @@ function ContentInspectCardInner({
     status !== 'UNAVAILABLE' && canWriteAction ? (
       <>
         <LiquidActionButton
-          label="加入对标监控"
-          variant="secondary"
+          label="盯这个博主"
+          variant="link"
           size="sm"
+          className="mr-auto"
           action={{
             kind: 'AGENT_CONTINUE',
             actionName: 'intel.monitor_inspected_author',
-            readableIntent: `请将作者「${authorName}」${safeAuthorUrl ? `（${safeAuthorUrl}）` : ''}加入追爆对标账号监控`,
+            readableIntent: `请将作者「${authorName}」加入同行对标监控`,
+            formValues: { authorName, ...(safeAuthorUrl ? { authorProfileUrl: safeAuthorUrl } : {}) },
           }}
         />
         {safeUrl ? (
           <LiquidActionButton
-            label="挖评论线索"
+            label="挖评论客户"
             variant="secondary"
             size="sm"
             action={{
               kind: 'AGENT_CONTINUE',
               actionName: 'comment_mining.scan_inspected_work',
-              readableIntent: `请帮我只读扫描这条作品「${title}」的评论区，挖出问价和咨询的高意向客户：${url}`,
+              readableIntent: `请帮我扫一下「${title}」的评论区，挑出问价和有到店意向的顾客`,
+              formValues: { workUrl: safeUrl, title },
             }}
           />
         ) : null}
         <LiquidActionButton
-          label="一键追爆生成自家稿件"
+          label="照着拍同款"
           variant="primary"
           size="sm"
           action={{
             kind: 'AGENT_CONTINUE',
             actionName: 'intel.chase_inspected_work',
-            readableIntent: `请基于刚深挖的爆款「${title}」（${url}）生成适合我们门店的原创追爆稿件`,
+            readableIntent: `请基于刚深挖的爆款「${title}」，帮我生成适合我们门店的原创同款稿件`,
+            formValues: { ...(safeUrl ? { workUrl: safeUrl } : {}), title },
           }}
         />
       </>

@@ -42,6 +42,7 @@ export function ProactiveBroadcastView({
   onSummaryRefresh,
 }: ProactiveBroadcastViewProps) {
   const [items, setItems] = useState<ProactiveBroadcastItemDto[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -51,6 +52,7 @@ export function ProactiveBroadcastView({
     try {
       const page = await merchantAgentApi.listBroadcasts({ limit: 20 });
       setItems(page.items);
+      setSelectedId((prev) => prev ?? page.items[0]?.id ?? null);
       setNextCursor(page.nextCursor);
       await merchantAgentApi.markBroadcastsRead();
       onSummaryRefresh();
@@ -133,32 +135,75 @@ export function ProactiveBroadcastView({
   if (embedded) {
     const pending = items.filter((item) => item.broadcastKind !== 'BRIEF').map(toInboxItem);
     const updates = items.filter((item) => item.broadcastKind === 'BRIEF').map(toInboxItem);
+    const selectedItem = items.find((entry) => entry.id === selectedId) ?? items[0] ?? null;
+
+    if (!loading && items.length === 0) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col justify-center py-6">
+          {emptyState}
+        </div>
+      );
+    }
+
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <ScrollArea ariaLabel="管家播报列表" className="min-h-0 flex-1">
-          <div className="px-1 py-2">
-            <WorkbenchBroadcastInbox
-              pending={pending}
-              updates={updates}
-              loading={loading}
-              empty={emptyState}
-              onOpen={openInboxItem}
-            />
-            {nextCursor ? (
-              <div className="pt-2 text-center">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={loadingMore}
-                  onClick={() => void handleLoadMore()}
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <Text size="label" tone="muted">
+            运行中 <Text size="label" mono>{activeCount}</Text> 项自动值守 · 推送时段{' '}
+            <Text size="label" mono>
+              {windowStart}–{windowEnd}
+            </Text>
+          </Text>
+          {pausedAttentionCount > 0 ? (
+            <StatusBadge tone="orange">{pausedAttentionCount} 项需关注</StatusBadge>
+          ) : null}
+        </div>
+
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[268px_minmax(0,1fr)]">
+          <ScrollArea ariaLabel="管家播报列表" className="min-h-0 max-h-[54vh] md:pr-2">
+            <div className="py-1">
+              <WorkbenchBroadcastInbox
+                pending={pending}
+                updates={updates}
+                loading={loading}
+                empty={emptyState}
+                onOpen={(id) => setSelectedId(id)}
+              />
+              {nextCursor ? (
+                <div className="pt-2 text-center">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMore()}
+                  >
+                    {loadingMore ? '加载中…' : '加载更早播报'}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </ScrollArea>
+
+          <ScrollArea ariaLabel="播报详情" className="min-h-0 max-h-[54vh]">
+            {selectedItem ? (
+              <div className="py-1">
+                <LiquidActionProvider
+                  key={selectedItem.id}
+                  surfaceId={`sfc_broadcast_${selectedItem.id}`}
+                  catalogId="lingshu.business"
+                  adapter={adapter}
                 >
-                  {loadingMore ? '加载中…' : '加载更早播报'}
-                </Button>
+                  <ProactiveBriefCard {...selectedItem.cardPayload} broadcastId={selectedItem.id} />
+                </LiquidActionProvider>
+              </div>
+            ) : loading ? (
+              <div className="py-10 text-center">
+                <Text size="label" tone="muted">正在加载管家播报…</Text>
               </div>
             ) : null}
-          </div>
-        </ScrollArea>
+          </ScrollArea>
+        </div>
       </div>
     );
   }

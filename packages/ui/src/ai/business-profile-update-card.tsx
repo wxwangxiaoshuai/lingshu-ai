@@ -90,6 +90,7 @@ function BusinessProfileUpdateCardInner({
   }
 
   const showButtons = canDecide && !readonlyMode;
+  const isCompactSingleStore = !canSwitchScope && items.length <= 1;
   const scopeOptions = [
     { value: 'TENANT', label: '品牌通用（全部门店生效）' },
     ...availableStores.map((s) => ({ value: `STORE:${s.id}`, label: `仅门店：${s.name}` })),
@@ -115,7 +116,7 @@ function BusinessProfileUpdateCardInner({
           {!canSwitchScope && selectedScope === 'STORE' && storeName ? (
             <StatusBadge tone="gray">门店专属 · {storeName}</StatusBadge>
           ) : null}
-          <StatusBadge tone="blue">L2 需确认</StatusBadge>
+          <StatusBadge tone="blue">待确认 · 本次免费</StatusBadge>
         </>
       }
       footerActions={
@@ -186,7 +187,7 @@ function BusinessProfileUpdateCardInner({
           return (
             <div key={item.key} className="a2ui-list-item">
               <div className="flex items-start justify-between gap-2">
-                {showButtons ? (
+                {showButtons && !isCompactSingleStore ? (
                   <Checkbox
                     checked={isChecked}
                     onCheckedChange={(v) => toggleKey(item.key, Boolean(v))}
@@ -198,12 +199,12 @@ function BusinessProfileUpdateCardInner({
                 {showButtons && isChecked ? (
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="link"
                     size="sm"
                     onClick={() => setEditingKey(isEditing ? null : item.key)}
                   >
                     <Pencil className="h-3 w-3" aria-hidden="true" />
-                    {isEditing ? '完成微调' : '微调字段'}
+                    {isEditing ? '完成微调' : '微调'}
                   </Button>
                 ) : null}
               </div>

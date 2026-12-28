@@ -20,6 +20,10 @@ import {
   AsyncInboxCapsule,
   Button,
   Divider,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Heading,
   InlineCallout,
   Modal,
@@ -29,15 +33,20 @@ import {
   toast,
   type LiquidActionHostAdapter,
   type PulseStripItem,
+  type WorkbenchOnboardingStepItem,
 } from '@lingshu/ui';
-import { Bell, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { Bell, Check, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { merchantAgentApi } from '../api/agent-api';
 import {GeoPreview} from './growth/GeoAnchor';
 import { geoApi, type GeoAnchorPageItemDto, type GeoProbeEvidenceDto } from '../api/geo-api';
+import { viralApi, type ViralTaskDetailResponse, type ViralTaskSummaryView } from '../api/viral';
 import { previewUploadedFile } from '../api/file-api';
 import { merchantFetch } from '../api-client';
+import { scrmApi, type ScrmChannelEntryDto } from './scrm/scrm.api';
+import { ScrmQrPosterModal } from './scrm/ScrmQrPosterModal';
+import { ViralStoryboardModal } from './viral/ViralStoryboardModal';
 import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
 import { AiPreferenceModal, type MemoryManagerTab } from './workbench/AiPreferenceModal';
@@ -59,7 +68,9 @@ import { ProactiveBroadcastView } from './workbench/ProactiveBroadcastView';
 import { WorkbenchCanvasChrome } from './workbench/WorkbenchCanvasChrome';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
+import { WorkbenchAssetPickerModal } from './workbench/WorkbenchAssetPickerModal';
 import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
+import { getSessionVisibilityOptions } from './workbench/workbench-rules';
 import { groupMessagesIntoTurns, isSurfacePendingApproval } from './workbench/workbench-turn-grouping';
 import { WorkbenchSidebarPanel } from './workbench/WorkbenchSidebarPanel';
 import { useAgentCapabilities } from '../hooks/use-agent-capabilities';
@@ -86,6 +97,43 @@ export function WorkbenchPage() {
   const urlSkillCode = searchParams.get('skillCode');
   const urlSessionId = searchParams.get('sessionId') as SessionId | null;
   const [focusEndToken, setFocusEndToken] = useState(0);
+  const [prefillFlashToken, setPrefillFlashToken] = useState(0);
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false);
+  const [qrPosterEntry, setQrPosterEntry] = useState<ScrmChannelEntryDto | null>(null);
+  const [viralStoryboardState, setViralStoryboardState] = useState<{
+    readonly task: ViralTaskSummaryView;
+    readonly detail: ViralTaskDetailResponse | null;
+    readonly initialDraftId: string;
+    readonly loading: boolean;
+  } | null>(null);
+  const onboardingDismissKey = `ls_wb_onboarding_dismissed_${tenant?.id ?? 'default'}_${user?.id ?? 'anon'}`;
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(onboardingDismissKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [hasBusinessProfile, setHasBusinessProfile] = useState<boolean | null>(null);
+  const [businessIndustry, setBusinessIndustry] = useState<string | null>(null);
+
+  useEffect(() => {
+    const qs = currentStoreId ? `?storeId=${encodeURIComponent(currentStoreId)}` : '';
+    void merchantFetch<{
+      readonly effectiveProfile?: Partial<Record<string, string>>;
+    }>(`/api/v1/merchant/agent/business-profile${qs}`, {
+      skipAuthRedirect: true,
+    })
+      .then((prof) => {
+        const vals = Object.values(prof?.effectiveProfile ?? {});
+        setHasBusinessProfile(vals.some((v) => typeof v === 'string' && v.trim().length > 0));
+        setBusinessIndustry(prof?.effectiveProfile?.['industry'] ?? null);
+      })
+      .catch(() => {
+        setHasBusinessProfile(null);
+        setBusinessIndustry(null);
+      });
+  }, [currentStoreId]);
 
   // FR-01：工作台固定绑定总管家，忽略并清理旧链接残留的 agentCode 参数
   useEffect(() => {
@@ -577,7 +625,34 @@ export function WorkbenchPage() {
             })
             .catch(() => toast.error('无法加载名片页预览'));
         } else if (req.modalKind === 'viral_storyboard_editor') {
-          navigate(`/viral?tab=tasks&draftId=${encodeURIComponent(req.refId)}`);
+          void viralApi
+            .listTasks(currentStoreId ?? undefined)
+            .then(async (res) => {
+              const matched = res.items.find((t) =>
+                (t.draftIds ?? []).includes(req.refId),
+              ) ?? res.items[0];
+              if (!matched) {
+                toast.info('暂未找到对应的追爆草稿，可前往追爆中心查看');
+                return;
+              }
+              setViralStoryboardState({
+                task: matched,
+                detail: null,
+                initialDraftId: req.refId,
+                loading: true,
+              });
+              const detail = await viralApi.getTaskDetail(matched.id);
+              setViralStoryboardState({
+                task: matched,
+                detail,
+                initialDraftId: req.refId,
+                loading: false,
+              });
+            })
+            .catch(() => {
+              setViralStoryboardState(null);
+              toast.error('无法加载追爆分镜预览，请稍后重试');
+            });
         } else if (req.modalKind === 'wecom_wakeup_detail') {
           setWecomWakeupModalId(req.refId);
         } else if (req.modalKind === 'wecom_moments_detail') {
@@ -585,7 +660,20 @@ export function WorkbenchPage() {
         } else if (req.modalKind === 'wecom_feedback_apply_confirm') {
           setWecomFeedbackModalId(req.refId);
         } else if (req.modalKind === 'wecom_group_code_poster') {
-          navigate('/scrm?tab=codes');
+          void scrmApi
+            .listChannelEntries(currentStoreId ?? undefined)
+            .then((res) => {
+              const found =
+                res.items.find((it) => it.id === req.refId) ??
+                res.items.find((it) => it.entryType === 'GROUP_JOIN_WAY') ??
+                null;
+              if (!found) {
+                toast.info('暂未找到对应的活码海报，可前往私域中心查看');
+                return;
+              }
+              setQrPosterEntry(found);
+            })
+            .catch(() => toast.error('无法加载活码海报，请稍后重试'));
         } else if (req.modalKind === 'comment_prefill_risk_confirm') {
           setCommentPrefillRiskOpen(true);
         } else if (req.modalKind === 'map_route_planner') {
@@ -689,6 +777,8 @@ export function WorkbenchPage() {
       onInspectOffscreenTask={handleInspectOffscreenTask}
       onLocateOffscreenTask={(task) => handleLocateSurface(task.surfaceId)}
       onOpenConnectorPicker={() => setConnectorPickerOpen(true)}
+      onOpenAssetLibrary={() => setAssetPickerOpen(true)}
+      prefillFlashToken={prefillFlashToken}
       connectorPanelProps={connectorPanelProps}
       connectionStatus={ctrl.connectionStatus}
       turnBusyAction={ctrl.turnBusyAction}
@@ -759,7 +849,12 @@ export function WorkbenchPage() {
 
   const headerTitle = ctrl.activeSession?.title ?? agentLabel;
 
-  /** 顶栏固定总管家名称与可见范围；会话标题与选项落到画布标题栏，对齐最新总管家设计稿 */
+  const visibilityOptions = useMemo(
+    () => getSessionVisibilityOptions({ role, isSingleStore }),
+    [role, isSingleStore],
+  );
+
+  /** 顶栏固定总管家名称与可点击可见范围切换；会话标题与选项落到画布标题栏 */
   const topbarNode = useMemo(
     () => (
       <div className="flex min-w-0 items-center gap-1.5">
@@ -767,7 +862,42 @@ export function WorkbenchPage() {
           {agentLabel}
         </Heading>
         {ctrl.activeSession ? (
-          <span className="max-[840px]:hidden"><StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge></span>
+          ctrl.activeSession.canWrite !== false ? (
+            <span className="max-[840px]:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="ghost" size="sm" aria-label="切换对话可见范围">
+                    <span>{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</span>
+                    <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  {visibilityOptions.map((opt) => {
+                    const active = opt.value === ctrl.activeSession?.visibilityScope;
+                    return (
+                      <DropdownMenuItem
+                        key={opt.value}
+                        onSelect={() => {
+                          if (ctrl.activeSession && !active) {
+                            void ctrl.changeVisibility(ctrl.activeSession.id, opt.value);
+                          }
+                        }}
+                      >
+                        <span className="flex w-full items-center justify-between gap-2">
+                          <span>{opt.label}</span>
+                          {active ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                        </span>
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </span>
+          ) : (
+            <span className="max-[840px]:hidden">
+              <StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge>
+            </span>
+          )
         ) : null}
         <span className="max-sm:hidden"><Divider orientation="vertical" /></span>
         <Button
@@ -805,9 +935,56 @@ export function WorkbenchPage() {
         </Button>
       </div>
     ),
-    [agentLabel, ctrl.activeSession, broadcastSummary, broadcastViewOpen],
+    [agentLabel, ctrl.activeSession, ctrl.changeVisibility, visibilityOptions, broadcastSummary, broadcastViewOpen],
   );
   useMerchantTopbarSlot(topbarNode);
+
+  const onboardingSteps = useMemo<readonly WorkbenchOnboardingStepItem[]>(() => {
+    const hasSessions = (ctrl.sessions?.length ?? 0) > 0;
+    const hasConnectedTool = ctrl.availableConnectors.some((c) => c.installedEnabled);
+    return [
+      {
+        id: 'step_profile',
+        title: '1 分钟认识你的店',
+        subtitle: hasBusinessProfile ? '已完善经营画像' : '聊 3 句让文案更懂你',
+        done: Boolean(hasBusinessProfile),
+        onClick: () => {
+          ctrl.updateDraft((prev) => ({
+            ...prev,
+            text: '帮我梳理一下门店的经营画像（行业品类、主打产品、客单价和目标客群），你一步步问我吧',
+            suggested: undefined,
+          }));
+          setFocusEndToken((n) => n + 1);
+          setPrefillFlashToken((n) => n + 1);
+        },
+      },
+      {
+        id: 'step_try',
+        title: '0 配置试一次真本事',
+        subtitle: hasSessions ? '已体验过总管家' : '测测 AI 搜店或文案合规',
+        done: hasSessions,
+        onClick: () => {
+          ctrl.updateDraft((prev) => ({
+            ...prev,
+            text: '帮我检查这段宣传语能不能发：「全城最好口碑、绝对 100% 满意保证」',
+            suggested: undefined,
+          }));
+          setFocusEndToken((n) => n + 1);
+          setPrefillFlashToken((n) => n + 1);
+        },
+      },
+      {
+        id: 'step_tools',
+        title: '按需连上干活工具',
+        subtitle: hasConnectedTool ? '已接通外部工具' : '连电脑助手挖评论自动发',
+        done: hasConnectedTool,
+        onClick: () => navigate('/settings/desktop'),
+      },
+    ];
+  }, [ctrl.sessions?.length, ctrl.availableConnectors, ctrl.updateDraft, hasBusinessProfile, navigate]);
+
+  const showOnboardingStrip =
+    !onboardingDismissed && (hasBusinessProfile === false || (ctrl.sessions?.length ?? 0) === 0);
 
   return (
     <GeoVariantUpdates.Provider value={variantEdits}>
@@ -877,9 +1054,29 @@ export function WorkbenchPage() {
             userName={user?.name}
             role={role}
             agentLabel={agentLabel}
+            industry={businessIndustry}
             composerSlot={composerElement}
             pulseItems={canvasPulseItems}
-            onPickStarter={(prompt) => ctrl.updateDraft((prev) => ({ ...prev, text: prompt }))}
+            onboarding={
+              showOnboardingStrip
+                ? {
+                    steps: onboardingSteps,
+                    onDismiss: () => {
+                      setOnboardingDismissed(true);
+                      try {
+                        window.localStorage.setItem(onboardingDismissKey, '1');
+                      } catch {
+                        // 本地存储不可用时静默忽略
+                      }
+                    },
+                  }
+                : null
+            }
+            onPickStarter={(prompt) => {
+              ctrl.updateDraft((prev) => ({ ...prev, text: prompt }));
+              setFocusEndToken((n) => n + 1);
+              setPrefillFlashToken((n) => n + 1);
+            }}
           />
         }
         messageStream={
@@ -955,7 +1152,7 @@ export function WorkbenchPage() {
         open={broadcastViewOpen}
         onOpenChange={setBroadcastViewOpen}
         title="管家播报"
-        size="md"
+        size="lg"
         footer={
           <div className="flex w-full items-center justify-between gap-2">
             <Button
@@ -1513,6 +1710,47 @@ export function WorkbenchPage() {
         batchId={mapRouteBatchId}
         sourceSessionId={ctrl.activeSession?.id ?? null}
         onClose={() => setMapRouteBatchId(null)}
+      />
+      <WorkbenchAssetPickerModal
+        open={assetPickerOpen}
+        onClose={() => setAssetPickerOpen(false)}
+        onConfirm={(picked) => {
+          if (picked.length === 0) return;
+          const refText = `请结合门店素材库中的 ${picked.map((p) => `「${p.title}」`).join('、')} `;
+          ctrl.updateDraft((prev) => ({
+            ...prev,
+            text: prev.text.trim() ? `${prev.text.trim()}\n${refText}` : `${refText}帮我起草一条门店推广内容`,
+            suggested: undefined,
+          }));
+          setFocusEndToken((n) => n + 1);
+          setPrefillFlashToken((n) => n + 1);
+        }}
+      />
+      <ScrmQrPosterModal
+        entry={qrPosterEntry}
+        storeName={stores.find((s) => s.id === qrPosterEntry?.storeId)?.name ?? stores[0]?.name ?? '门店'}
+        servicerName="专属顾问"
+        onClose={() => setQrPosterEntry(null)}
+      />
+      <ViralStoryboardModal
+        task={viralStoryboardState?.task ?? null}
+        detail={viralStoryboardState?.detail ?? null}
+        initialDraftId={viralStoryboardState?.initialDraftId ?? null}
+        loading={Boolean(viralStoryboardState?.loading)}
+        readOnly={Boolean(disabledReason)}
+        canPublish={canApprove}
+        storeId={currentStoreId ?? undefined}
+        onClose={() => setViralStoryboardState(null)}
+        onReload={async () => {
+          if (!viralStoryboardState?.task.id) return null;
+          const refreshed = await viralApi.getTaskDetail(viralStoryboardState.task.id);
+          setViralStoryboardState((prev) => (prev ? { ...prev, detail: refreshed, loading: false } : null));
+          return refreshed;
+        }}
+        onNavigate={(path) => {
+          setViralStoryboardState(null);
+          navigate(path);
+        }}
       />
     </GeoVariantUpdates.Provider>
   );

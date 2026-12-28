@@ -9,6 +9,7 @@ import {
 import { CheckCircle2, Image, ShieldAlert } from 'lucide-react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
+import { Checkbox } from '../checkbox.js';
 import { SelectInput } from '../select.js';
 import { StatusBadge } from '../tag.js';
 import { Text } from '../primitives.js';
@@ -121,7 +122,9 @@ function GeoMultiSyndicateCardInner({
       headerExtra={
         <div className="flex flex-wrap items-center gap-1.5">
           <StatusBadge tone="blue">{WEIGHT_TIER_LABELS[effectiveWeightTier]}</StatusBadge>
-          <StatusBadge tone="gray">本次消耗 {totalChargedPoints} 能量点</StatusBadge>
+          <StatusBadge tone="gray">
+            {totalChargedPoints > 0 ? `预计消耗 ${totalChargedPoints} 积分` : '本次免费'}
+          </StatusBadge>
         </div>
       }
       footerActions={
@@ -143,7 +146,7 @@ function GeoMultiSyndicateCardInner({
             <div className="flex flex-wrap items-center gap-2">
               <LiquidActionButton
                 label="暂不发布"
-                variant="ghost"
+                variant="secondary"
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId,
@@ -223,7 +226,7 @@ function GeoMultiSyndicateCardInner({
           </InlineCallout>
         ) : null}
 
-        <A2uiMeta items={[`预计消耗：${totalChargedPoints} 能量点`]} />
+        <A2uiMeta items={[totalChargedPoints > 0 ? `预计消耗：${totalChargedPoints} 积分` : '本次免费']} />
         <div className="flex flex-col gap-2">
           {variants.map((v) => {
             const checked = selectedIds.includes(v.contentId);
@@ -232,15 +235,12 @@ function GeoMultiSyndicateCardInner({
               <div key={v.contentId} className="a2ui-syn-row flex-col items-stretch">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <Button
-                      size="sm"
-                      variant={checked && !blocked ? 'primary' : 'secondary'}
-                      aria-pressed={checked && !blocked}
+                    <Checkbox
+                      checked={checked && !blocked}
                       disabled={blocked || !showDecisionButtons}
-                      onClick={() => toggleSelect(v.contentId)}
-                    >
-                      {v.channelLabel}
-                    </Button>
+                      onCheckedChange={() => toggleSelect(v.contentId)}
+                      label={<span className="text-body font-medium text-content">{v.channelLabel}</span>}
+                    />
                     <StatusBadge tone={blocked ? 'red' : 'green'}>
                       {blocked ? (
                         <span className="inline-flex items-center gap-1">
@@ -265,12 +265,12 @@ function GeoMultiSyndicateCardInner({
                         今日 {v.todayPublishedCount}/{v.dailySoftLimit}
                       </StatusBadge>
                     ) : null}
-                    {!v.slotOnline ? <StatusBadge tone="gray">电脑离线待发</StatusBadge> : null}
+                    {!v.slotOnline ? <StatusBadge tone="gray">电脑助手离线待发</StatusBadge> : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <LiquidActionButton
                       label="查看并修改"
-                      variant="ghost"
+                      variant="link"
                       size="sm"
                       action={{
                         kind: 'INSPECT_NAV',

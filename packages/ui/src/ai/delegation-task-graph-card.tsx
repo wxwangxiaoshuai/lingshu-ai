@@ -17,6 +17,8 @@ const STEP_STATUS_META: Readonly<Record<DelegationTaskGraphCardStep['status'], {
 
 export interface DelegationTaskGraphCardComponentProps extends DelegationTaskGraphCardProps {
   readonly readonlyMode?: boolean;
+  /** Feature 909：本轮已有最终结果卡或全部完成时默认折叠为单行 */
+  readonly defaultCollapsed?: boolean;
 }
 
 /** L5 多数字员工协同任务卡（严守五类动作契约与 U7/U8 门禁，depth=2 孙任务压平为单行轻附属摘要） */
@@ -27,14 +29,40 @@ function DelegationTaskGraphCardInner({
   completedCount,
   steps,
   readonlyMode = false,
+  defaultCollapsed = false,
 }: DelegationTaskGraphCardComponentProps) {
   const detailsId = useId();
-  const [expanded, setExpanded] = useState(true);
+  const allCompleted = totalCount > 0 && completedCount >= totalCount && steps.every((s) => s.status === 'COMPLETED');
+  const [expanded, setExpanded] = useState(!defaultCollapsed && !allCompleted);
 
   const headerTitle =
     mode === 'ASYNC_DELEGATE'
-      ? `后台协同任务 · ${completedCount}/${totalCount}`
-      : `多员工协同任务 · ${completedCount}/${totalCount}`;
+      ? `后台专员处理中 · ${completedCount}/${totalCount}`
+      : `多位专员协同处理 · ${completedCount}/${totalCount}`;
+
+  if (!expanded && (allCompleted || defaultCollapsed)) {
+    return (
+      <LiquidSurfaceFrame
+        state="converged"
+        convergedTone="success"
+        convergedSummary={
+          <span className="inline-flex items-center gap-2 tabular-nums">
+            <Users className="h-4 w-4 text-brand" aria-hidden="true" />
+            <span>{headerTitle}</span>
+          </span>
+        }
+        convergedAction={
+          <LiquidActionButton
+            aria-expanded={false}
+            label="展开明细"
+            variant="link"
+            action={{ kind: 'LOCAL_UI', op: 'toggle', payload: { turnId } }}
+            onSuccess={() => setExpanded(true)}
+          />
+        }
+      />
+    );
+  }
 
   return (
     <LiquidSurfaceFrame
@@ -51,7 +79,7 @@ function DelegationTaskGraphCardInner({
           aria-expanded={expanded}
           aria-controls={expanded ? detailsId : undefined}
           label={expanded ? '收起明细' : '展开明细'}
-          variant="ghost"
+          variant="link"
           action={{ kind: 'LOCAL_UI', op: 'toggle', payload: { turnId } }}
           onSuccess={() => setExpanded((prev) => !prev)}
         />
@@ -59,7 +87,7 @@ function DelegationTaskGraphCardInner({
     >
       <div className="space-y-3">
         <A2uiMetaBar
-          left={mode === 'ASYNC_DELEGATE' ? '异步委派（完成后通知）' : '同步并行协同'}
+          left={mode === 'ASYNC_DELEGATE' ? '后台处理中 · 关掉页面也会继续' : '多位专员同时处理中'}
           right={`已完成 ${completedCount} / ${totalCount}`}
         />
 

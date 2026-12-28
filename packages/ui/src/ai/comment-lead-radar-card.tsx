@@ -10,11 +10,13 @@ import {
   ExternalLink,
   Lock,
   MapPin,
+  MoreHorizontal,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../dropdown-menu.js';
 import { Textarea } from '../textarea.js';
 import { StatusBadge } from '../tag.js';
 import {
@@ -153,7 +155,7 @@ function CommentLeadRadarCardInner({
     <>
       {cardMode === 'DEMO_DRILL' ? (
         <LiquidActionButton
-          label="绑定桌面执行端，开始巡检真实评论"
+          label="连接电脑助手，开始巡检真实评论"
           variant="primary"
           size="sm"
           action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
@@ -164,6 +166,45 @@ function CommentLeadRadarCardInner({
         <LiquidActionButton
           label="升级套餐解锁更高额度"
           variant="primary"
+          size="sm"
+          action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
+        />
+      ) : null}
+
+      {cardMode === 'REAL_RESULT' ? (
+        <LiquidActionButton
+          label="去线索池查看"
+          variant="link"
+          size="sm"
+          className="mr-auto"
+          action={{ kind: 'INSPECT_NAV', target: { routePath: '/crm?viewFilter=SOCIAL_COMMENT' } }}
+        />
+      ) : null}
+
+      {cardMode === 'REAL_RESULT' && canTogglePrefill ? (
+        <LiquidActionButton
+          label={replyMode === 'DESKTOP_PREFILL' ? '切回轻路径复制' : '开启电脑助手预填'}
+          variant="link"
+          size="sm"
+          action={
+            replyMode === 'DESKTOP_PREFILL'
+              ? {
+                  kind: 'DIRECT_API',
+                  handlerKey: 'comment_mining.update_reply_mode',
+                  payload: { replyMode: 'LIGHT_COPY' },
+                }
+              : {
+                  kind: 'INSPECT_NAV',
+                  target: { modalKind: 'comment_prefill_risk_confirm', refId: batchId ?? 'prefill_risk' },
+                }
+          }
+        />
+      ) : null}
+
+      {cardMode === 'REAL_RESULT' && lockedCount > 0 ? (
+        <LiquidActionButton
+          label={`升级解锁全部 ${lockedCount} 条`}
+          variant="secondary"
           size="sm"
           action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
         />
@@ -182,35 +223,6 @@ function CommentLeadRadarCardInner({
         />
       ) : null}
 
-      {cardMode === 'REAL_RESULT' && lockedCount > 0 ? (
-        <LiquidActionButton
-          label={`升级套餐解锁全部 ${lockedCount} 条高意向`}
-          variant="secondary"
-          size="sm"
-          action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
-        />
-      ) : null}
-
-      {cardMode === 'REAL_RESULT' && canTogglePrefill ? (
-        <LiquidActionButton
-          label={replyMode === 'DESKTOP_PREFILL' ? '切换为轻路径复制' : '开启桌面端辅助定位预填'}
-          variant="ghost"
-          size="sm"
-          action={
-            replyMode === 'DESKTOP_PREFILL'
-              ? {
-                  kind: 'DIRECT_API',
-                  handlerKey: 'comment_mining.update_reply_mode',
-                  payload: { replyMode: 'LIGHT_COPY' },
-                }
-              : {
-                  kind: 'INSPECT_NAV',
-                  target: { modalKind: 'comment_prefill_risk_confirm', refId: batchId ?? 'prefill_risk' },
-                }
-          }
-        />
-      ) : null}
-
       {cardMode === 'ZERO_INTENT' ? (
         <LiquidActionButton
           label="优化下期引导话术"
@@ -226,15 +238,6 @@ function CommentLeadRadarCardInner({
               atmosphereSummary: atmosphereSummary ?? '',
             },
           }}
-        />
-      ) : null}
-
-      {cardMode === 'REAL_RESULT' ? (
-        <LiquidActionButton
-          label="去线索池查看公域评论"
-          variant="ghost"
-          size="sm"
-          action={{ kind: 'INSPECT_NAV', target: { routePath: '/crm?viewFilter=SOCIAL_COMMENT' } }}
         />
       ) : null}
     </>
@@ -525,7 +528,7 @@ function CommentLeadRadarCardInner({
                     </div>
                   ) : null}
 
-                  {/* 单条交互操作栏 */}
+                  {/* 单条交互操作栏：外露仅保留「复制话术」+「去评论区/电脑助手预填」，其余次级操作收进 ··· 更多 */}
                   {!readonlyMode ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -548,7 +551,18 @@ function CommentLeadRadarCardInner({
                           )}
                         </Button>
 
-                        {safeItemUrl ? (
+                        {replyMode === 'DESKTOP_PREFILL' && cardMode === 'REAL_RESULT' ? (
+                          <LiquidActionButton
+                            label="电脑助手预填"
+                            variant="secondary"
+                            size="sm"
+                            action={{
+                              kind: 'DIRECT_API',
+                              handlerKey: 'comment_mining.prefill_reply',
+                              payload: { itemId: item.itemId, replyText: scriptText },
+                            }}
+                          />
+                        ) : safeItemUrl ? (
                           <a
                             href={safeItemUrl}
                             target="_blank"
@@ -560,74 +574,72 @@ function CommentLeadRadarCardInner({
                             <ExternalLink className="h-3 w-3" aria-hidden="true" />
                           </a>
                         ) : null}
-
-                        {replyMode === 'DESKTOP_PREFILL' && cardMode === 'REAL_RESULT' ? (
-                          <LiquidActionButton
-                            label="桌面端定位预填"
-                            variant="secondary"
-                            size="sm"
-                            action={{
-                              kind: 'DIRECT_API',
-                              handlerKey: 'comment_mining.prefill_reply',
-                              payload: { itemId: item.itemId, replyText: scriptText },
-                            }}
-                          />
-                        ) : null}
-
-                        {cardMode === 'REAL_RESULT' && !isEditing ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setDraftTexts((prev) => ({ ...prev, [item.itemId]: scriptText }));
-                              setEditingItemId(item.itemId);
-                            }}
-                          >
-                            微调话术
-                          </Button>
-                        ) : null}
                       </div>
 
                       {cardMode === 'REAL_RESULT' ? (
-                        <div className="flex items-center gap-1">
-                          {!item.leadId ? (
-                            <LiquidActionButton
-                              label="入线索池"
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
                               variant="ghost"
-                              size="sm"
-                              action={{
-                                kind: 'DIRECT_API',
-                                handlerKey: 'comment_mining.ingest_lead',
-                                payload: { itemIds: [item.itemId], initialStatus: 'NEW' },
-                              }}
-                            />
-                          ) : null}
-                          {item.actionStatus !== 'REPLIED' ? (
-                            <LiquidActionButton
-                              label="标为已回复"
-                              variant="ghost"
-                              size="sm"
-                              action={{
-                                kind: 'DIRECT_API',
-                                handlerKey: 'comment_mining.mark_replied',
-                                payload: { itemId: item.itemId },
-                              }}
-                            />
-                          ) : null}
-                          {item.actionStatus === 'PENDING' ? (
-                            <LiquidActionButton
-                              label="忽略"
-                              variant="ghost"
-                              size="sm"
-                              action={{
-                                kind: 'DIRECT_API',
-                                handlerKey: 'comment_mining.ignore_item',
-                                payload: { itemId: item.itemId },
-                              }}
-                            />
-                          ) : null}
-                        </div>
+                              size="icon"
+                              aria-label={`更多操作：${item.authorNickname}`}
+                            >
+                              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {!isEditing ? (
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setDraftTexts((prev) => ({ ...prev, [item.itemId]: scriptText }));
+                                  setEditingItemId(item.itemId);
+                                }}
+                              >
+                                微调话术
+                              </DropdownMenuItem>
+                            ) : null}
+                            {!item.leadId ? (
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  void liquidCtx?.dispatch({
+                                    kind: 'DIRECT_API',
+                                    handlerKey: 'comment_mining.ingest_lead',
+                                    payload: { itemIds: [item.itemId], initialStatus: 'NEW' },
+                                  });
+                                }}
+                              >
+                                加入线索池
+                              </DropdownMenuItem>
+                            ) : null}
+                            {item.actionStatus !== 'REPLIED' ? (
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  void liquidCtx?.dispatch({
+                                    kind: 'DIRECT_API',
+                                    handlerKey: 'comment_mining.mark_replied',
+                                    payload: { itemId: item.itemId },
+                                  });
+                                }}
+                              >
+                                标为已回复
+                              </DropdownMenuItem>
+                            ) : null}
+                            {item.actionStatus === 'PENDING' ? (
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  void liquidCtx?.dispatch({
+                                    kind: 'DIRECT_API',
+                                    handlerKey: 'comment_mining.ignore_item',
+                                    payload: { itemId: item.itemId },
+                                  });
+                                }}
+                              >
+                                忽略此条
+                              </DropdownMenuItem>
+                            ) : null}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       ) : null}
                     </div>
                   ) : null}
