@@ -1,9 +1,9 @@
 ---
 name: lingshu-ui-ux
-description: 灵枢 AI（LingShu AI）企业级视觉与 AI-Native 交互体验设计规范（V4 通用组件与场景组合）。在编写产品需求规格（my-create-prd）、技术设计（my-create-design）、方案评审（my-review-design）、开发商家端/管理端/桌面端 UI（web-merchant / web-admin / desktop-agent / packages/ui）或评审 UI 代码（my-review-code）时必须触发。三层 Token、零紫色、画布式 AI 工作台、去 ERP 菜单化与分级 HITL。
+description: 畅营家（cyjhub.com）企业级视觉与 AI-Native 交互体验设计规范（V4 通用组件与场景组合）。在编写产品需求规格（my-create-prd）、技术设计（my-create-design）、方案评审（my-review-design）、开发商家端/管理端/桌面端 UI（web-merchant / web-admin / desktop-agent / packages/ui）或评审 UI 代码（my-review-code）时必须触发。三层 Token、零紫色、画布式 AI 工作台、去 ERP 菜单化与分级 HITL。
 ---
 
-# 灵枢 AI 视觉与用户体验 Skill（lingshu-ui-ux · v4）
+# 畅营家视觉与用户体验 Skill（lingshu-ui-ux · v4）
 
 > 唯一视觉代码真源：`packages/ui/src/tokens.css`；**公用权威设计稿真源**：`docs/design/lingshu-design-v4.html`（离线自托管字体位于 `docs/design/fonts/`）；活的对照面：管理端画廊 `/ui-preview`（开发环境或 `VITE_UI_GALLERY=on`）。**后续所有 UI 研发与 AI Coding 必须严格对照 `docs/design/lingshu-design-v4.html` 与本规范实现，保持设计稿与代码双向一致**。仅在涉及 **PRD 交互、前端/桌面端页面、组件库或 UI 评审** 时加载，写纯后端代码时不读取以节约 Token。
 
@@ -17,7 +17,7 @@ description: 灵枢 AI（LingShu AI）企业级视觉与 AI-Native 交互体验�
 ### 跨端共同约束
 
 1. **三层 Token，业务只用语义层**：`--ref-*` 原始值 → `@theme` 语义变量与工具类 → `@utility` 组件级样式。色值、渐变、阴影字面量只出现在 `tokens.css`。
-2. **彻底零紫色**：禁用 `purple|pink|violet|indigo|rose|fuchsia-*`；已正式定稿 **V4 灵动版 + 明亮科技蓝**（`--signal: #0085FF` / `--brand: #0073EB` / `--action: #0065CE` / `--accent: #00D6B9`）；AI 渐变只用于 AI 入口。
+2. **彻底零紫色 & 全站 AI 按钮统一纯明亮科技蓝（禁蓝青渐变）**：禁用 `purple|pink|violet|indigo|rose|fuchsia-*`；已正式定稿 **V4 灵动版 + 明亮科技蓝**（`--signal: #0085FF` / `--brand: #0073EB` / `--action: #0065CE` / `--accent: #00D6B9`）；**全站所有 AI 触发/入口按钮一律统一采用纯明亮科技蓝主按钮风格（`bg-brand`，`variant="ai"` 与 `variant="primary"` 同为纯蓝，搭配 `Sparkles` 等图标区分语义），严禁使用蓝青色渐变按钮**。
 3. **克制轻盈的层次**：冷调微光底板、白色画布。控件圆角 6–7px、菜单 8px、成果 10–12px、画布和弹窗 16px。普通内容无阴影。**全站表单严禁双层聚焦外圈**（输入框/下拉/多行文本聚焦一律 `outline: none`，仅高亮自身单层边框 + 无断层 3px 柔和微光）；**按钮去厚重且禁用态保留各自低饱和通透色相**（严禁压成死灰块）。
 4. **工作台输入优先**。会话栏默认收起，任务完成后折叠步骤，保留摘要和轻边框成果。审批分行核对对象与影响。
 5. **业务层只写布局**：`apps/*` 不写颜色 / 字阶 / 圆角 / 阴影类，视觉属性经 `Text / Heading / Surface / Divider / Icon` 原语表达（门禁 U4）。
@@ -69,7 +69,7 @@ description: 灵枢 AI（LingShu AI）企业级视觉与 AI-Native 交互体验�
 - [ ] 无紫粉系色值；除 `tokens.css` 外无十六进制 / 任意值类（`pnpm check:constraints` 的 U1–U3 全绿）
 - [ ] `apps/*` 零颜色 / 字阶 / 圆角 / 阴影类（U4），零原生 `<button>` / `<input>` / `<select>` / `<option>` / `<textarea>`
 - [ ] 新增 `@lingshu/ui` 导出已登记画廊 `registry.ts`（U5），并带状态矩阵与键盘测试
-- [ ] 表单输入控件严格单层聚焦环（无 `outline` 双层套圈），按钮禁用态保留各自低饱和通透色相且手感轻盈无厚重阴影
+- [ ] 表单输入控件严格单层聚焦环（无 `outline` 双层套圈），按钮禁用态保留各自低饱和通透色相且手感轻盈无厚重阴影；**全站 AI 按钮统一为纯明亮科技蓝主按钮风格，无任何蓝青色渐变按钮**
 - [ ] 代码标识符、文件名、注释零外部产品 / 竞品品牌名
 - [ ] 页面/浮层主操作显式 `variant="primary"`（商业支付配 `size="lg"`），无大面积灰白次按钮替代主 CTA；宽表「操作」列已设 `sticky: 'right'` 永久可见；运营版本/审计视图无裸 `JSON.stringify`
 - [ ] **全局非必要不使用抽屉（`Drawer`）**：表单、复杂配置与详情优先使用居中大弹窗（`Modal`）或行内展开；若确有必要使用抽屉，须先与用户讨论确认后再设计与实现

@@ -1,11 +1,12 @@
-# 灵枢 AI（LingShu AI）工程宪章（AGENTS.md）
+# 畅营家（cyjhub.com）工程宪章（AGENTS.md）
 
 > 面向 AI Coding 的精简常驻宪章（严格控制体积以节约 Token）。细则按域拆分在 `.agents/rules/` 与 `.agents/skills/`，**仅在处理对应任务时按需读取**。
 > SDD 开发流采用上游 [`shanggqm/my-ai-infra`](https://github.com/shanggqm/my-ai-infra)（规格与交付记录存放于 `mai-specs/`）；工具资产保持上游原样，项目定制仅放在 `.agents/rules/`。
 
 ## 1. 项目概览与技术栈
 
-- **定位**：基于灵枢自研多租户 Agent Runtime 的中国中小企业 AI-Native 获客与经营闭环 SaaS。
+- **品牌与工程代号约定**：对外商业品牌统一为 **畅营家**（主域名 **`cyjhub.com`**，托管页默认域 `p.cyjhub.com`），所有 UI 文案、页面标题、通知、Prompt 角色自称、对外文档与托管页一律使用「畅营家」；底层工程代号（仓库目录、npm scope `@lingshu/*`、数据库名 `lingshu_ai`、Redis 前缀 `ls:`、内部类型名）保持不变，禁止混用旧品牌名作为对外展示文案。
+- **定位**：基于自研多租户 Agent Runtime 的中国中小企业 AI-Native 获客与经营闭环 SaaS。
 - **技术栈**：100% TypeScript（Node 24 ESM + pnpm + Turborepo）、Fastify/Hono、Drizzle ORM + PostgreSQL 16/pgvector、Redis/BullMQ、腾讯云 COS、React 19 + Vite + Tailwind、Electron。
 - **架构范式**：**战略 DDD（按业务域垂直切分）+ 战术轻量六边形（模块化单体 + 纯函数领域逻辑 + Ports/Adapters + 显式工厂注入）**。禁用重型反射 DI 容器与四层无意义对象拷贝。
 
@@ -31,7 +32,7 @@ packages/
 
 ## 3. 全局不可违背铁律（Hard Constraints）
 
-1. **先查复用，禁止造轮子、禁裸用原生 UI 控件、工作台五类动作防漂移与代码去外部品牌化**：新增工具、Schema、业务能力前先检索上方 `packages/*` 公共资产；跨模块共享一律下沉到 `packages/*`，禁止 `apps/*` 间直接互引。**所有前端/桌面端 UI 交互与表单组件必须基于 `Radix UI + shadcn/ui` 范式封装在 `packages/ui`（`@lingshu/ui`）中统一复用；`apps/*` 只写布局类，颜色 / 字阶 / 圆角 / 阴影经 `Text / Heading / Surface` 等语义原语表达（门禁 U4），业务代码（`apps/web-*`、`apps/desktop-agent`）严禁直接使用原生 `<button>`、`<input>`、`<select>`、`<option>`、`<textarea>`**；若缺少某控件或变体，必须先沉淀到 `packages/ui` 再引用。**工作台对话流卡片与交互操作必须严格遵循 [`.agents/skills/lingshu-ui-ux/references/a2ui-patterns.md`](.agents/skills/lingshu-ui-ux/references/a2ui-patterns.md) 的五类预置动作契约（`LOCAL_UI` / `INSPECT_NAV` / `AGENT_CONTINUE` / `DIRECT_API` / `HITL_DECISION`）与四层防漂移规范（含门禁 U7/U8）；如后续遇到超出这五类的交互场景，必须先与用户讨论确认后再实现，严禁自行发挥或绕过契约私自扩展。**全系统（商家端、管理端、桌面端）非必要不使用抽屉（`Drawer`），复杂配置与详情优先使用居中大弹窗（`Modal`）或行内展开；如确有场景必须使用抽屉，必须先与用户讨论确认后再设计与实现。**** **严禁在代码标识符（组件、函数、类型、变量、文件名、CSS Token）和源码注释中体现任何外部产品/竞品品牌名称（如 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等）**——我们只借鉴设计理念，代码命名必须保持中立或灵枢自身语义（如 `Button`、`Card`）。
+1. **先查复用，禁止造轮子、禁裸用原生 UI 控件、AI 按钮统一纯明亮科技蓝（禁蓝青渐变）、工作台五类动作防漂移与代码去外部品牌化**：新增工具、Schema、业务能力前先检索上方 `packages/*` 公共资产；跨模块共享一律下沉到 `packages/*`，禁止 `apps/*` 间直接互引。**所有前端/桌面端 UI 交互与表单组件必须基于 `Radix UI + shadcn/ui` 范式封装在 `packages/ui`（`@lingshu/ui`）中统一复用；`apps/*` 只写布局类，颜色 / 字阶 / 圆角 / 阴影经 `Text / Heading / Surface` 等语义原语表达（门禁 U4），业务代码（`apps/web-*`、`apps/desktop-agent`）严禁直接使用原生 `<button>`、`<input>`、`<select>`、`<option>`、`<textarea>`**；若缺少某控件或变体，必须先沉淀到 `packages/ui` 再引用。**全系统所有 AI 触发/入口按钮（无论使用 `variant="primary"` 还是 `variant="ai"`）一律统一采用纯明亮科技蓝主按钮风格（`bg-brand`，建议搭配 `Sparkles` 图标），严禁使用蓝青色渐变按钮。** **工作台对话流卡片与交互操作必须严格遵循 [`.agents/skills/lingshu-ui-ux/references/a2ui-patterns.md`](.agents/skills/lingshu-ui-ux/references/a2ui-patterns.md) 的五类预置动作契约（`LOCAL_UI` / `INSPECT_NAV` / `AGENT_CONTINUE` / `DIRECT_API` / `HITL_DECISION`）与四层防漂移规范（含门禁 U7/U8）；如后续遇到超出这五类的交互场景，必须先与用户讨论确认后再实现，严禁自行发挥或绕过契约私自扩展。**全系统（商家端、管理端、桌面端）非必要不使用抽屉（`Drawer`），复杂配置与详情优先使用居中大弹窗（`Modal`）或行内展开；如确有场景必须使用抽屉，必须先与用户讨论确认后再设计与实现。**** **严禁在代码标识符（组件、函数、类型、变量、文件名、CSS Token）和源码注释中体现任何外部产品/竞品品牌名称（如 `Feishu*`、`Lark*`、`ChatGPT*`、`Notion*` 等）**——我们只借鉴设计理念，代码命名必须保持中立或灵枢自身语义（如 `Button`、`Card`）。
 2. **高内聚、低耦合、可替换与目录归属严格**：外部 SDK（LLM/COS/KYB/支付/企微）必须经 `Port/Adapter` 接口隔离；跨业务域只调公开 Service 或发事件，禁止跨域直查表。`apps/api/src/infra/` 下必须按能力建子目录（如 `sms/`、`session/`、`payment/`、`storage/`、`kyb/`），严禁在 `src/` 或 `src/infra/` 根目录散落无归属业务/基础设施/测试文件，严禁以需求编号命名测试（如 `feature-996.test.ts`）。
 3. **服务严格无状态、全环境真实中间件、改动后强制真机验证与测试数据零残留**：`api` / `agent-worker` / `job-worker` 进程内存中严禁保存业务会话、鉴权、限流或本地持久化状态，统一外置 PG / Redis / COS。**所有环境（开发、测试、预发、生产）一律使用真实中间件（PostgreSQL / Redis 等），严禁新增任何 `in-memory` 假库、内存版 Store / Lock / Session / Queue 替代实现**（零 I/O 纯函数 `domain/` 单元测试除外；外部付费三方供应商如支付/短信/COS/核验仍保留可插拔 `mock`/`prod` 适配器）。**每次涉及数据库、仓储、缓存、队列、鉴权或后端接口的代码改动后，必须直接传入本地真机连接串（`TEST_DATABASE_URL=postgres://lingshu_app:lingshu_app_dev@localhost:5432/lingshu_ai`、`TEST_RLS_DATABASE_URL`、`TEST_REDIS_URL=redis://localhost:6379/0`）运行受影响模块的真实 PG + Redis 集成测试，严禁因默认环境变量未注入而静默跳过并把“未跑真机测试”留给用户；若探测真机 PG/Redis 未启动或连接失败，必须先明确向用户询问/提示启动，不得直接跳步结项。除用户明确指定造测试数据外，AI Coding 与所有真机集成测试/验证脚本在本地共享 PG / Redis 中产生的临时数据（测试租户、渠道、模型、策略、计费项、异步任务、日志、文件、积分及 Redis 缓存 Key 等），必须在 `afterAll`/`finally` 或执行结束后彻底清理干净并主动失效相关缓存，严禁遗留脏数据污染开发环境。**
 4. **逻辑外键，禁止物理外键 DDL**：表间关联由应用层维护，建表与迁移 SQL **严禁出现 `FOREIGN KEY` / `REFERENCES`**；逻辑外键列必须建索引。

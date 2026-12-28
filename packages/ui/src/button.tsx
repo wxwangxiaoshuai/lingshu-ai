@@ -5,7 +5,7 @@ import { cn } from './utils/cn.js';
 
 /**
  * 按钮变体（V4 轻盈定稿）。所有 hover / active 都以 `enabled:` 限定，杜绝禁用态悬停变色。
- * 禁用态保留各变体低饱和通透色相（雾蓝 / 透白细边 / 雾粉细边 / 雾蓝青渐变），不再压成统一死灰块。
+ * 禁用态保留各变体低饱和通透色相（雾蓝 / 透白细边 / 雾粉细边），不再压成统一死灰块。
  */
 export const buttonVariants = cva(
   'inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,filter] duration-fast focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:shadow-none [&_svg]:size-3.5 [&_svg]:shrink-0',
@@ -34,8 +34,8 @@ export const buttonVariants = cva(
         /** 正向次操作：白底、成功色描边与文字 */
         'success-outline':
           'border-success/60 bg-surface font-normal text-success enabled:hover:border-success enabled:hover:bg-success-subtle/70 enabled:active:bg-success-subtle disabled:border-neutral-disabled-border disabled:bg-neutral-disabled-bg disabled:text-content-disabled',
-        /** BR-03：仅 AI 入口使用；底色用可承载白字的 ai-solid 渐变，禁用保留雾蓝青渐变 */
-        ai: 'bg-ai-solid text-on-action shadow-brand enabled:hover:brightness-105 disabled:bg-ai-disabled disabled:text-ai-disabled-fg',
+        /** AI 入口按钮：全站统一纯明亮科技蓝主按钮风格（与 primary 一致，彻底禁用蓝青渐变） */
+        ai: 'bg-brand text-on-action shadow-brand enabled:hover:brightness-105 enabled:active:bg-brand-action disabled:bg-brand-disabled-bg disabled:text-brand-disabled-fg',
         link: 'rounded-sm px-2 py-0 text-brand enabled:hover:bg-surface-selected/80 enabled:active:bg-surface-selected-hover disabled:text-content-disabled',
         /** 会话轨道「新对话」：白底蓝字，左对齐 */
         rail: 'workbench-rail-new',

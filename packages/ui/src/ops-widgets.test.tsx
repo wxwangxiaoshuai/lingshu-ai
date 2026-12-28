@@ -12,11 +12,12 @@ import { VersionDiffTable } from './version-diff-table.js';
 afterEach(cleanup);
 
 describe('Button V4 轻盈变体与通透禁用态', () => {
-  it('ai 变体禁用态保留雾蓝青渐变与柔和字色，不再回退死灰底', () => {
+  it('ai 变体与 primary 统一为纯明亮科技蓝（禁用蓝青渐变）且禁用态保留雾蓝通透色相', () => {
     const cls = buttonVariants({ variant: 'ai' });
-    expect(cls).toContain('bg-ai-solid');
-    expect(cls).toContain('disabled:bg-ai-disabled');
-    expect(cls).toContain('disabled:text-ai-disabled-fg');
+    expect(cls).toContain('bg-brand');
+    expect(cls).not.toContain('bg-ai-solid');
+    expect(cls).toContain('disabled:bg-brand-disabled-bg');
+    expect(cls).toContain('disabled:text-brand-disabled-fg');
     expect(cls).not.toContain('disabled:bg-none');
 
     const primaryCls = buttonVariants({ variant: 'primary' });
@@ -51,7 +52,8 @@ describe('ComingSoonState 商家端与管理端变体', () => {
     );
     expect(merchantRoot.querySelector('.feedback-art-stage')).toBeTruthy();
     expect(merchantRoot.querySelector('.bg-tech-grid')).toBeNull();
-    expect(screen.getByRole('button', { name: '返回 AI 经营总管家' }).className).toContain('bg-ai-solid');
+    expect(screen.getByRole('button', { name: '返回 AI 经营总管家' }).className).toContain('bg-brand');
+    expect(screen.getByRole('button', { name: '返回 AI 经营总管家' }).className).not.toContain('bg-ai-solid');
     cleanup();
 
     const { container: adminRoot } = render(
