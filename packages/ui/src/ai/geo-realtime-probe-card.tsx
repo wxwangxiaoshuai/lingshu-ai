@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { GeoRealtimeProbeCardProps } from '@lingshu/shared';
-import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
 import { A2uiMeta } from './a2ui-card-chrome.js';
@@ -135,17 +134,20 @@ function GeoRealtimeProbeCardInner({
         </div>
 
         {mode !== 'VERIFIED' ? (
-          <InlineCallout tone="warn">
-            <span className="text-label text-content-muted">
-              {(noticeMessage ??
-                (mode === 'QUOTA_EXCEEDED'
-                  ? '本月免费实查次数已用完，升级套餐即可解锁更多次数。'
-                  : mode === 'UNAVAILABLE'
-                    ? '实查暂不可用，请稍后重试。'
-                    : '电脑助手当前离线，连接后即可免费实查，也可以先用云端快速抽查。')
-              ).replace(/店内电脑助手|桌面执行端|桌面端/g, '电脑助手')}
-            </span>
-          </InlineCallout>
+          <div className="a2ui-empty-notice">
+            <div className="a2ui-empty-notice-copy">
+              <span className="a2ui-empty-notice-dot" aria-hidden="true" />
+              <span>
+                {(noticeMessage ??
+                  (mode === 'QUOTA_EXCEEDED'
+                    ? '本月免费实查次数已用完，升级套餐即可解锁更多次数。'
+                    : mode === 'UNAVAILABLE'
+                      ? '实查暂不可用，请稍后重试。'
+                      : '电脑助手当前离线，连接后即可免费实查，也可以先用云端快速抽查。')
+                ).replace(/店内电脑助手|桌面执行端|桌面端/g, '电脑助手')}
+              </span>
+            </div>
+          </div>
         ) : current ? (
           <>
             {results.length > 1 ? (

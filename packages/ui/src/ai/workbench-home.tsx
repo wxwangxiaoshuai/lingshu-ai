@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronRight,
   FileText,
   MessageSquarePlus,
   Scissors,
@@ -10,7 +11,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { WorkbenchSilkMark, WorkbenchSilkWave } from './workbench-silk-mark.js';
 
 export interface WorkbenchOnboardingStepItem {
@@ -25,7 +26,7 @@ export interface WorkbenchHeroProps {
   readonly greeting: string;
   readonly description: string;
   readonly roleHint?: string;
-  /** Feature 909：新客 3 步极简起步条（未完成且未收起时展示，绝不弹遮罩） */
+  /** Feature 909：新客单行极轻起步条（不嵌套卡片、不打断「问候 → 输入框」主轴） */
   readonly onboarding?: {
     readonly steps: readonly WorkbenchOnboardingStepItem[];
     readonly onDismiss: () => void;
@@ -34,7 +35,7 @@ export interface WorkbenchHeroProps {
 }
 
 /**
- * 工作台空态首屏：丝绸徽标 + 两侧波面，输入优先，起步条与 4 目标场景卡清晰分层。
+ * 工作台空态首屏：丝绸徽标 + 问候 + 输入优先；单行极轻起步条与底线 Tab 场景卡位于输入区下方。
  */
 export function WorkbenchHero({
   greeting,
@@ -43,8 +44,6 @@ export function WorkbenchHero({
   onboarding,
   children,
 }: WorkbenchHeroProps) {
-  const completedCount = onboarding ? onboarding.steps.filter((s) => s.done).length : 0;
-
   return (
     <div className="workbench-home-stage h-full min-h-0 flex-1 overflow-y-auto">
       <div className="flex min-h-full flex-col items-center">
@@ -58,54 +57,49 @@ export function WorkbenchHero({
             {description}
             {roleHint ? <span className="workbench-role-hint"> · {roleHint}</span> : null}
           </p>
+          {children}
           {onboarding && onboarding.steps.length > 0 ? (
             <section
               aria-label="新店 3 步快速上手"
-              className="workbench-onboarding-strip mb-3"
+              className="workbench-onboarding-bar"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-label font-medium text-content">
-                  <span>3 分钟快速上手</span>
-                  <span className="font-mono text-caption tabular-nums text-content-muted">
-                    已完成 {completedCount}/{onboarding.steps.length}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={onboarding.onDismiss}
-                  aria-label="收起新手起步条"
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-content-muted transition-colors hover:bg-surface-subtle hover:text-content focus-visible:outline-2 focus-visible:outline-focus"
-                >
-                  <span>收起</span>
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="workbench-onboarding-steps">
+              <span className="workbench-onboarding-label">
+                <span>新手起步</span>
+                <span className="font-mono text-caption font-normal tabular-nums text-content-muted">
+                  {onboarding.steps.filter((s) => s.done).length}/{onboarding.steps.length}
+                </span>
+              </span>
+              <div className="workbench-onboarding-track">
                 {onboarding.steps.map((step, idx) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    data-done={step.done ? 'true' : undefined}
-                    onClick={step.onClick}
-                    className="workbench-onboarding-step focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <span className="workbench-onboarding-badge" aria-hidden="true">
-                      {step.done ? <Check className="h-3.5 w-3.5" strokeWidth={2.5} /> : idx + 1}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-label font-semibold text-content">
-                        {step.title}
+                  <Fragment key={step.id}>
+                    {idx > 0 ? (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-content-subtle" aria-hidden="true" />
+                    ) : null}
+                    <button
+                      type="button"
+                      data-done={step.done ? 'true' : undefined}
+                      title={step.subtitle}
+                      onClick={step.onClick}
+                      className="workbench-onboarding-node focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <span className="workbench-onboarding-dot" aria-hidden="true">
+                        {step.done ? <Check className="h-3 w-3" strokeWidth={2.5} /> : idx + 1}
                       </span>
-                      <span className="block truncate text-caption text-content-muted">
-                        {step.subtitle}
-                      </span>
-                    </span>
-                  </button>
+                      <span>{step.title}</span>
+                    </button>
+                  </Fragment>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={onboarding.onDismiss}
+                aria-label="收起新手起步条"
+                className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-content-subtle transition-colors hover:bg-surface-subtle hover:text-content focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </section>
           ) : null}
-          {children}
         </div>
       </div>
     </div>
@@ -131,12 +125,11 @@ export type IntentStarterIcon =
 export interface IntentStarterItem {
   readonly id: string;
   readonly title: string;
-  /** 句中被浅色笔触托起的后半句；缺省时整句作为强调 */
   readonly emphasis?: string;
   readonly description: string;
   readonly prompt: string;
   readonly icon?: IntentStarterIcon;
-  /** 前置预期轻标签（如「可直接体验」「需连电脑助手」「需连企微」） */
+  /** 仅当依赖外部前置条件（如电脑助手/企微）时展示极淡中性灰标识 */
   readonly readinessHint?: string;
   readonly readyNow?: boolean;
 }
@@ -163,7 +156,7 @@ const ICON_BY_KIND: Record<IntentStarterIcon, LucideIcon> = {
   file: FileText,
 };
 
-/** 场景化意图卡：支持上方 4 目标轻胶囊切换 + 前置预期标识，点击回填草稿 */
+/** 场景化意图卡：左对齐底线 Tab 栏 + 2 行完整展示的纯白克制场景卡 */
 export function IntentStarterGrid({
   items,
   onPick,
@@ -180,26 +173,31 @@ export function IntentStarterGrid({
   return (
     <div>
       {goals && goals.length > 0 && onSelectGoal ? (
-        <div
-          className="workbench-goal-tabs"
-          role="tablist"
-          aria-label="按经营目标浏览快捷场景"
-        >
-          {goals.map((goal) => {
-            const selected = goal.id === activeGoalId;
-            return (
-              <button
-                key={goal.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => onSelectGoal(goal.id)}
-                className="workbench-goal-pill focus-visible:outline-2 focus-visible:outline-focus"
-              >
-                {goal.label}
-              </button>
-            );
-          })}
+        <div className="workbench-goal-bar">
+          <div
+            className="workbench-goal-tabs"
+            role="tablist"
+            aria-label="按经营目标浏览快捷场景"
+          >
+            {goals.map((goal) => {
+              const selected = goal.id === activeGoalId;
+              return (
+                <button
+                  key={goal.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => onSelectGoal(goal.id)}
+                  className="workbench-goal-pill focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  {goal.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="hidden pb-2 text-caption text-content-subtle sm:inline">
+            点选填入即可提问
+          </span>
         </div>
       ) : null}
 
@@ -210,6 +208,7 @@ export function IntentStarterGrid({
       >
         {items.map((item) => {
           const Icon = ICON_BY_KIND[item.icon ?? 'campaign'];
+          const showPrereq = Boolean(item.readinessHint && !item.readyNow);
           return (
             <button
               key={item.id}
@@ -219,19 +218,16 @@ export function IntentStarterGrid({
               className="workbench-intent-card focus-visible:outline-2 focus-visible:outline-focus"
             >
               <span className="workbench-intent-tile" aria-hidden="true">
-                <Icon size={17} strokeWidth={1.8} />
+                <Icon size={16} strokeWidth={1.8} />
               </span>
               <span className="min-w-0 flex-1 text-left">
-                <strong className="workbench-intent-title">{item.title}</strong>
+                <span className="flex items-center justify-between gap-2">
+                  <strong className="workbench-intent-title truncate">{item.title}</strong>
+                  {showPrereq ? (
+                    <span className="workbench-intent-req">{item.readinessHint}</span>
+                  ) : null}
+                </span>
                 <small className="workbench-intent-desc">{item.description || item.prompt}</small>
-                {item.readinessHint ? (
-                  <span
-                    className="workbench-intent-badge"
-                    data-ready={item.readyNow ? 'true' : undefined}
-                  >
-                    {item.readinessHint}
-                  </span>
-                ) : null}
               </span>
             </button>
           );

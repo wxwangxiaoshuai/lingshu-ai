@@ -4,7 +4,7 @@ import {
   isSafeExternalHttpUrl,
   type PublicContentIntelCardProps,
 } from '@lingshu/shared';
-import { AlertTriangle, Bell, ChevronDown, ChevronUp, ExternalLink, MoreHorizontal } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bell, ChevronDown, ChevronUp, ExternalLink, MoreHorizontal } from 'lucide-react';
 import { Button } from '../button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../dropdown-menu.js';
 import { StatusBadge } from '../tag.js';
@@ -54,17 +54,8 @@ function PublicContentIntelCardInner({
     ?.replace(/门店电脑桌面端|桌面执行端|桌面端/g, '电脑助手')
     .replace(/桌面助手/g, '电脑助手');
 
-  const footerActions = !readonlyMode ? (
-    isEmptyUnavailable ? (
-      showBindDesktopCta ? (
-        <LiquidActionButton
-          label="去连接电脑助手"
-          variant="primary"
-          size="sm"
-          action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
-        />
-      ) : undefined
-    ) : otherOnlinePlatforms.length > 0 || canWriteAction || showBindDesktopCta ? (
+  const footerActions = !readonlyMode && !isEmptyUnavailable ? (
+    otherOnlinePlatforms.length > 0 || canWriteAction || showBindDesktopCta ? (
       <>
         {canWriteAction ? (
           <LiquidActionButton
@@ -115,16 +106,33 @@ function PublicContentIntelCardInner({
     <LiquidSurfaceFrame
       state="interactive"
       title={`「${keyword}」热门爆款情报`}
-      headerExtra={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
+      headerExtra={
+        isEmptyUnavailable ? (
+          <span className="a2ui-status-dot-label">{badge.label}</span>
+        ) : (
+          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+        )
+      }
       footerActions={footerActions}
     >
       <div className="flex flex-col gap-3">
         {isEmptyUnavailable ? (
           <div className="a2ui-empty-notice">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <span>
-              {cleanNotice || '暂未找到匹配的热门爆款作品。连接电脑助手后，可直接抓取抖音、小红书、知乎站内真实爆款。'}
-            </span>
+            <div className="a2ui-empty-notice-copy">
+              <span className="a2ui-empty-notice-dot" aria-hidden="true" />
+              <span>
+                {cleanNotice || '暂未找到匹配的热门爆款作品。连接电脑助手后，可直接抓取抖音、小红书、知乎站内真实爆款。'}
+              </span>
+            </div>
+            {!readonlyMode && showBindDesktopCta ? (
+              <LiquidActionButton
+                label="去连接电脑助手"
+                endAdornment={<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                variant="primary"
+                size="sm"
+                action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
+              />
+            ) : null}
           </div>
         ) : (
           <>
@@ -282,8 +290,10 @@ function PublicContentIntelCardInner({
 
             {cleanNotice ? (
               <div className="a2ui-empty-notice">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-                <span>{cleanNotice}</span>
+                <div className="a2ui-empty-notice-copy">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                  <span>{cleanNotice}</span>
+                </div>
               </div>
             ) : null}
           </>
