@@ -44,6 +44,23 @@ export const AssetBatchSchema = z.object({
   idempotencyKey: key, items: z.array(versioned).min(1).max(20),
 }).strict().refine(({ items }) => new Set(items.map(i => i.assetId)).size === items.length);
 export type AssetBatch=z.infer<typeof AssetBatchSchema>;
+export const AssetBatchEditSchema = z.object({
+  idempotencyKey: key,
+  items: z.array(versioned).min(1).max(20),
+  addTags: z.array(key).max(10).optional(),
+  shotRole: AssetShotRoleSchema.optional(),
+  target: AssetTargetSchema.optional(),
+}).strict()
+  .refine(({ items }) => new Set(items.map((i) => i.assetId)).size === items.length)
+  .refine((v) => Boolean(v.addTags?.length || v.shotRole || v.target), {
+    message: '至少选择一项需要修改的属性',
+  });
+export type AssetBatchEdit = z.infer<typeof AssetBatchEditSchema>;
+export const AssetEmptyTrashSchema = z.object({
+  idempotencyKey: key,
+  storeId: StoreIdSchema.optional(),
+}).strict();
+export type AssetEmptyTrash = z.infer<typeof AssetEmptyTrashSchema>;
 export const AssetAnchorsSchema = z.object({
   idempotencyKey: key, target: AssetTargetSchema, revision,
   items: z.array(versioned).max(5),
@@ -62,7 +79,8 @@ export const AssetPatchSchema = z.object({
 export const AssetListSchema = z.object({
   q: z.string().trim().optional(), mediaType: AssetMediaTypeSchema.optional(),
   shotRole: AssetShotRoleSchema.optional(), aspectRatio: key.optional(),
-  compliance: AssetComplianceStatusSchema.optional(), source: AssetSourceSchema.optional(),
+  compliance: AssetComplianceStatusSchema.optional(), analysis: AssetUnderstandStatusSchema.optional(),
+  source: AssetSourceSchema.optional(),
   anchorSlot: BrandAnchorSlotSchema.optional(), storeId: StoreIdSchema.optional(), scope:AssetScopeSchema.optional(),
   status: AssetStatusSchema.exclude(['PURGED']).default('ACTIVE'),
   sort: z.enum(['latest', 'usage', 'leads']).default('latest'),

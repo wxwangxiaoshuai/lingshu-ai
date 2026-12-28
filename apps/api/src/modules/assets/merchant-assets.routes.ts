@@ -2,7 +2,7 @@ import type { StorageProviderRegistry } from '@lingshu/core-domains/infra/storag
 import { sendAssetPreview } from './preview.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AssetUnderstandRequestSchema,AssetQuoteRequestSchema, AssetImportSchema, AssetBatchSchema, AssetActionSchema, AssetCommandSchema, AssetAnchorsSchema, AssetPatchSchema, BrandAnchorSlotSchema, StoreIdSchema, AppError, ApiResult, AssetPresignSchema, AssetConfirmSchema, AssetIdSchema, AssetListSchema } from '@lingshu/shared';
+import { AssetUnderstandRequestSchema,AssetQuoteRequestSchema, AssetImportSchema, AssetBatchSchema, AssetBatchEditSchema, AssetEmptyTrashSchema, AssetActionSchema, AssetCommandSchema, AssetAnchorsSchema, AssetPatchSchema, BrandAnchorSlotSchema, StoreIdSchema, AppError, ApiResult, AssetPresignSchema, AssetConfirmSchema, AssetIdSchema, AssetListSchema } from '@lingshu/shared';
 import { assetModelUnavailable, type createAssetSubmission,type createAssetQuote } from '@lingshu/core-domains/assets';
 import type { createAssetManagement, createAssetService, createAssetIngest } from '@lingshu/core-domains/assets';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
@@ -21,6 +21,14 @@ export function registerMerchantAssetRoutes(
     app.post('/assets/batch/'+action,write,async req=>ApiResult.ok(
       await manage.batch(req.tenantContext!,AssetBatchSchema.parse(req.body),action==='references'),req.traceId));
   }
+  app.post('/assets/batch/restore',write,async req=>ApiResult.ok(
+    await manage.batchRestore(req.tenantContext!,AssetBatchSchema.parse(req.body)),req.traceId));
+  app.post('/assets/batch/purge',write,async req=>ApiResult.ok(
+    await manage.batchPurge(req.tenantContext!,AssetBatchSchema.parse(req.body)),req.traceId));
+  app.post('/assets/batch/edit',write,async req=>ApiResult.ok(
+    await manage.batchEdit(req.tenantContext!,AssetBatchEditSchema.parse(req.body)),req.traceId));
+  app.post('/assets/trash/empty',write,async req=>ApiResult.ok(
+    await manage.emptyTrash(req.tenantContext!,AssetEmptyTrashSchema.parse(req.body)),req.traceId));
   app.post('/assets/import',write,async req=>ApiResult.ok(
     await ingest.import(req.tenantContext!,AssetImportSchema.parse(req.body)),req.traceId));
   app.post('/assets/presign',write,async req=>{

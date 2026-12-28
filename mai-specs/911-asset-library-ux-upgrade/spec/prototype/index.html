@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>畅营家 · 素材库 UX 升级交互原型</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --brand: #0073EB;
+      --brand-hover: #0065CE;
+      --signal: #0085FF;
+      --accent: #00B8A9;
+      --bg-page: #F6F8FA;
+      --bg-card: #FFFFFF;
+      --border-hair: #E5E7EB;
+      --border-strong: #D1D5DB;
+      --text-main: #111827;
+      --text-muted: #6B7280;
+    }
+    body {
+      background: var(--bg-page);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    .btn-primary {
+      background: var(--brand);
+      color: #fff;
+      transition: background 150ms, opacity 150ms;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--brand-hover); }
+    .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+    .card-hover {
+      transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+    }
+    .card-hover:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.07);
+      border-color: #CBD5E1;
+    }
+    .modal-backdrop {
+      background: rgba(15, 23, 42, 0.34);
+      backdrop-filter: blur(4px);
+    }
+    .input-focus:focus {
+      outline: none;
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.14);
+    }
+    .chip-active {
+      background: #EFF6FF;
+      color: var(--brand);
+      border-color: #93C5FD;
+      font-weight: 600;
+    }
+    .legacy-anchors-bg {
+      background: linear-gradient(118deg, #ffffff 25%, #eff6ff 76%, #e6fffa);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="m-0 p-0 antialiased text-[14px]">
+
+  <!-- 顶部原型模式切换条（仅用于本次方案对比体感） -->
+  <div class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5">
+    <div class="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="inline-flex h-6 items-center rounded-md bg-blue-50 px-2 text-xs font-semibold text-[#0073EB]">UX 交互原型</span>
+        <span class="text-sm font-semibold text-slate-800">首屏布局方案对比（可直接点击体验下方所有弹窗与交互）</span>
+      </div>
+      <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium" id="modeSwitcher">
+        <button data-mode="legacy" class="mode-btn rounded-md px-3 py-1.5 text-slate-600 transition">现状（优化前）</button>
+        <button data-mode="planA" class="mode-btn rounded-md bg-white px-3 py-1.5 text-[#0073EB] shadow-sm transition">推荐方案 A：紧凑锚点条</button>
+        <button data-mode="planB" class="mode-btn rounded-md px-3 py-1.5 text-slate-600 transition">备选方案 B：锚点独立 Tab</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 方案对比一句话说明条 -->
+  <div id="modeBanner" class="border-b border-blue-100 bg-blue-50/60 px-4 py-2 text-xs text-slate-700">
+    <div class="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2">
+      <span id="modeDesc"></span>
+      <span class="text-slate-500">提示：点击任意素材卡体验左右翻页详情、点击「管理」体验缩略图锚点选图、勾选卡片体验智能批量条、点击「＋ 上传素材」体验新版上传队列。</span>
+    </div>
+  </div>
+
+  <!-- 主内容画布 -->
+  <main class="mx-auto max-w-[1360px] px-4 py-5 pb-24">
+
+    <!-- 1. 顶部栏 -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-4">
+      <div class="flex flex-wrap items-center gap-3">
+        <h1 class="text-[22px] font-bold tracking-tight text-slate-900">素材库</h1>
+        <!-- 状态分段切换 -->
+        <div id="statusTabs" class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-medium"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <!-- 容量条（新版支持点击弹出明细 Popover） -->
+        <div class="relative">
+          <button id="capacityBtn" class="flex flex-col items-start gap-1 rounded-lg px-2.5 py-1 text-left hover:bg-slate-200/60 transition" title="点击查看空间明细">
+            <div class="flex items-center gap-1.5 text-xs text-slate-600">
+              <span>已用 <strong class="font-mono text-slate-900">8.6</strong> / 10.0 GB</span>
+              <span class="rounded bg-amber-100 px-1 text-[11px] font-medium text-amber-700">86%</span>
+            </div>
+            <div class="h-1.5 w-36 overflow-hidden rounded-full bg-slate-200">
+              <div class="h-full rounded-full bg-amber-500" style="width:86%"></div>
+            </div>
+          </button>
+          <!-- 容量明细浮层 -->
+          <div id="capacityPopover" class="hidden absolute right-0 top-full mt-2 z-30 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-lg">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+              <span class="text-xs font-semibold text-slate-900">存储空间明细</span>
+              <span class="font-mono text-xs text-amber-600 font-semibold">8.6 / 10.0 GB</span>
+            </div>
+            <div class="mt-2.5 space-y-2 text-xs">
+              <div class="flex justify-between"><span class="text-slate-600">全部素材（可用）</span><span class="font-mono font-medium">5.8 GB</span></div>
+              <div class="flex justify-between"><span class="text-slate-600">归档保护（线上引用中）</span><span class="font-mono font-medium">1.1 GB</span></div>
+              <div class="flex justify-between"><span class="text-slate-600">回收站（可立即释放）</span><span class="font-mono font-semibold text-amber-600">1.7 GB</span></div>
+            </div>
+            <div class="mt-3 flex gap-2 pt-2 border-t border-slate-100">
+              <button onclick="switchTab('TRASHED'); toggleCapacity(false);" class="flex-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">清理回收站</button>
+              <button onclick="showToast('已跳转至套餐升级页')" class="flex-1 rounded-md btn-primary px-2.5 py-1.5 text-xs font-medium">升级容量</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 桌面素材箱状态胶囊 -->
+        <button onclick="openDesktopModal()" class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition">
+          <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+          <span>桌面素材箱 · 1 台在线</span>
+        </button>
+
+        <!-- 主操作按钮 -->
+        <button onclick="openUploadModal()" class="btn-primary inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold shadow-sm">
+          <span>＋</span><span>上传素材</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 动态通知条（仅高优异常合并呈现，不堆砌） -->
+    <div id="alertStrip" class="mb-3 hidden rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="font-semibold">2 条素材 AI 理解失败（未扣积分）</span>
+        <span class="text-amber-700">可一键筛选出来重新提交理解。</span>
+      </div>
+      <button onclick="quickFilterFailed()" class="rounded-md bg-white px-2.5 py-1 text-xs font-medium text-amber-800 border border-amber-200 hover:bg-amber-100">只看失败项</button>
+    </div>
+
+    <!-- 2. 品牌视觉锚点区（根据方案动态渲染：现状大图 / 方案A紧凑条 / 方案B隐藏在此） -->
+    <section id="anchorsSection" class="mb-4"></section>
+
+    <!-- 方案B专属：品牌锚点独立 Tab 视图 -->
+    <section id="anchorsTabView" class="hidden"></section>
+
+    <!-- 3. 搜索与筛选区（画廊视图时显示） -->
+    <section id="galleryContainer">
+      <div id="filterBar" class="mb-3"></div>
+      <div id="activeChipsBar" class="mb-3 hidden flex-wrap items-center gap-2"></div>
+
+      <!-- 回收站专属顶栏工具条（仅在新版方案 + 回收站 Tab 显示） -->
+      <div id="trashToolbar" class="mb-3 hidden items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+        <div class="text-slate-600">回收站素材保留 <strong class="text-slate-900">7 天</strong> 后自动清除，期间仍占用存储空间（当前占用 <strong class="font-mono text-amber-600">1.7 GB</strong>）。</div>
+        <div class="flex items-center gap-2">
+          <button onclick="toggleSelectAll()" class="rounded-md border border-slate-200 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50">全选本页</button>
+          <button onclick="confirmEmptyTrash()" class="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 font-medium text-red-600 hover:bg-red-100">一键清空回收站</button>
+        </div>
+      </div>
+
+      <!-- 4. 画廊卡片网格 -->
+      <div id="galleryGrid" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"></div>
+
+      <!-- 底部加载进度 -->
+      <div id="galleryFooter" class="mt-6 flex items-center justify-center gap-3 text-xs text-slate-500"></div>
+    </section>
+  </main>
+
+  <!-- 5. 底部悬浮批量操作栏 -->
+  <div id="batchBar" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-xl"></div>
+
+  <!-- 弹窗 1：新版管理品牌锚点（带缩略图网格 + 搜索 + 脏状态保护） -->
+  <div id="anchorModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="flex max-h-[86vh] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <div>
+          <h2 id="anchorModalTitle" class="text-base font-bold text-slate-900">管理锚点</h2>
+          <p class="text-xs text-slate-500 mt-0.5">最多绑定 5 条，首条为 AI 优先使用的主视觉</p>
+        </div>
+        <button onclick="closeAnchorModal()" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-5 space-y-5">
+        <!-- 已绑定区（带缩略图） -->
+        <div>
+          <div class="mb-2 flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-800" id="anchorBoundCount">已绑定 0 / 5</span>
+            <span class="text-xs text-slate-400">可点击「设为主视觉」调整优先级</span>
+          </div>
+          <div id="anchorBoundList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+        <!-- 候选素材网格（带缩略图 + 实时搜索） -->
+        <div class="border-t border-slate-100 pt-4">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-800">从素材库挑选（点击勾选）</span>
+            <div class="flex items-center gap-2">
+              <input id="anchorSearchInput" oninput="renderAnchorModalBody()" type="text" placeholder="搜索素材名称或标签…" class="input-focus h-8 w-52 rounded-lg border border-slate-200 px-2.5 text-xs" />
+              <button onclick="showToast('将保留当前草稿并打开上传弹窗')" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">＋ 上传新素材</button>
+            </div>
+          </div>
+          <div id="anchorCandidateGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+        <span id="anchorDirtyHint" class="text-xs text-slate-500">未做修改</span>
+        <div class="flex items-center gap-2">
+          <button onclick="closeAnchorModal()" class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">取消</button>
+          <button id="anchorSaveBtn" onclick="saveAnchorModal()" class="btn-primary rounded-lg px-4 py-2 text-xs font-semibold">保存锚点</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 2：新版素材详情（左右翻页 + 镜头角色 + 胶囊标签 + 合规一键替换 + 脏状态保存） -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="flex max-h-[88vh] w-full max-w-[920px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <!-- 顶部带上一张/下一张导航 -->
+      <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+        <div class="flex items-center gap-3">
+          <h2 class="text-base font-bold text-slate-900">素材详情</h2>
+          <span id="detailIndexBadge" class="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">1 / 8</span>
+          <div class="inline-flex items-center gap-1">
+            <button id="prevAssetBtn" onclick="stepDetail(-1)" class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40" title="上一张 (←)">← 上一张</button>
+            <button id="nextAssetBtn" onclick="stepDetail(1)" class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40" title="下一张 (→)">下一张 →</button>
+          </div>
+        </div>
+        <button onclick="closeDetailModal()" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <!-- 主体双栏 -->
+      <div id="detailBody" class="grid flex-1 gap-5 overflow-y-auto p-5 md:grid-cols-[1.08fr_1fr]"></div>
+      <!-- 底部清爽操作栏 -->
+      <div id="detailFooter" class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5"></div>
+    </div>
+  </div>
+
+  <!-- 弹窗 3：新版上传素材（缩略图队列 + 局部跳过异常文件 + 追加保留 AI 开关） -->
+  <div id="uploadModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="flex max-h-[88vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <div class="flex items-center gap-2.5">
+          <span class="grid h-8 w-8 place-items-center rounded-lg bg-blue-50 text-[#0073EB] font-bold">↑</span>
+          <div>
+            <h2 class="text-base font-bold text-slate-900">上传创意素材</h2>
+            <p class="text-xs text-slate-500">支持页面任意位置直接拖拽上传，每批最多 20 个文件</p>
+          </div>
+        </div>
+        <button onclick="closeUploadModal()" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">✕</button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- 拖拽区 + 模拟追加文件按钮 -->
+        <div class="rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-4 text-center">
+          <p class="text-sm font-semibold text-slate-800">拖放图片 / 视频 / 音频到这里</p>
+          <p class="mt-1 text-xs text-slate-500">图片 ≤ 20MB · 视频 ≤ 200MB (5分钟) · 音频 ≤ 50MB</p>
+          <div class="mt-3 flex flex-wrap justify-center gap-2">
+            <button onclick="simulateAppendValid()" class="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0073EB] hover:bg-blue-50">＋ 模拟追加 1 张合法实拍图</button>
+            <button onclick="simulateAppendMixed()" class="rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-50">＋ 模拟混入 1 个超限文件</button>
+          </div>
+        </div>
+
+        <!-- 局部拦截明细提示（不再一刀切拒掉合法文件） -->
+        <div id="uploadRejectedBox" class="hidden rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+          <div class="flex items-center justify-between font-semibold">
+            <span>已自动跳过 1 个不符合要求的文件（其余合法文件已保留）</span>
+            <button onclick="document.getElementById('uploadRejectedBox').classList.add('hidden')" class="text-red-500 hover:underline">知道了</button>
+          </div>
+          <p class="mt-1 text-red-600">• 门店全景_4K原片.mov（312 MB，超出视频 200 MB 上限）</p>
+        </div>
+
+        <!-- 带缩略图的宽敞队列 -->
+        <div>
+          <div class="mb-1.5 flex items-center justify-between text-xs">
+            <span class="font-semibold text-slate-800" id="uploadQueueTitle">待上传队列（3）</span>
+            <span class="text-slate-400">待上传状态清晰，不误打绿勾</span>
+          </div>
+          <div id="uploadQueueList" class="max-h-52 space-y-2 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- 归属与锚点 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="block text-xs font-medium text-slate-700">归属门店
+            <select class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs">
+              <option>全品牌通用</option>
+              <option>静安寺旗舰店</option>
+              <option>徐家汇体验店</option>
+            </select>
+          </label>
+          <label class="block text-xs font-medium text-slate-700">品牌视觉锚点（可选）
+            <select class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs">
+              <option>暂不绑定（普通创意素材）</option>
+              <option>品牌 Logo</option>
+              <option>门店门头与环境</option>
+              <option>主推产品与服务</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- AI 理解开关（追加文件不重置用户开关） -->
+        <div class="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-semibold text-[#0073EB]">✦ AI 理解与合规体检</div>
+              <div class="mt-0.5 text-xs text-slate-500">自动识别画面、生成标签与镜头角色并排查违规词；失败不扣分。</div>
+            </div>
+            <button id="uploadAiSwitch" onclick="toggleUploadAi()" class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-[#0073EB] transition">
+              <span id="uploadAiKnob" class="inline-block h-4 w-4 translate-x-4 rounded-full bg-white shadow transition"></span>
+            </button>
+          </div>
+          <div id="uploadQuoteHint" class="mt-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-xs text-slate-600">
+            本次预计最多消耗 <strong class="font-mono text-slate-900">12</strong> 积分（追加文件时自动更新报价，不会悄悄关闭开关）。
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+        <span id="uploadPointsFooter" class="text-xs text-slate-500">最多 12 积分</span>
+        <div class="flex items-center gap-2">
+          <button onclick="closeUploadModal()" class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">取消</button>
+          <button id="uploadSubmitBtn" onclick="submitUploadDemo()" class="btn-primary rounded-lg px-4 py-2 text-xs font-semibold">上传并理解（3）</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 4：批量改标签/镜头角色/门店 -->
+  <div id="batchEditModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="w-full max-w-[460px] rounded-2xl bg-white shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <h2 class="text-base font-bold text-slate-900">批量整理素材（已选 <span id="batchEditCount">0</span> 项）</h2>
+        <button onclick="document.getElementById('batchEditModal').classList.add('hidden')" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">✕</button>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <label class="block font-medium text-slate-700">追加自定义标签
+          <input id="batchTagInput" type="text" placeholder="输入标签名，如：双十二主推" class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 px-3" />
+        </label>
+        <label class="block font-medium text-slate-700">统一设置镜头角色
+          <select id="batchShotRole" class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5">
+            <option value="">保持不变</option>
+            <option value="HOOK">钩子吸睛</option>
+            <option value="PAIN_POINT">痛点场景</option>
+            <option value="DEMO">产品展示</option>
+            <option value="PROOF">信任背书</option>
+            <option value="CTA">行动号召</option>
+          </select>
+        </label>
+        <label class="block font-medium text-slate-700">统一调整归属门店
+          <select id="batchStore" class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5">
+            <option value="">保持不变</option>
+            <option value="全品牌通用">全品牌通用</option>
+            <option value="静安寺旗舰店">静安寺旗舰店</option>
+            <option value="徐家汇体验店">徐家汇体验店</option>
+          </select>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
+        <button onclick="document.getElementById('batchEditModal').classList.add('hidden')" class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700">取消</button>
+        <button onclick="applyBatchEdit()" class="btn-primary rounded-lg px-4 py-2 text-xs font-semibold">应用到选中素材</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 轻提示 -->
+  <div id="toastBox" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[60] hidden rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-lg"></div>
+
+<script>
+  // ====== 模拟数据 ======
+  const SHOT_ROLES = {
+    HOOK: '钩子吸睛', PAIN_POINT: '痛点场景', DEMO: '产品展示',
+    PROOF: '信任背书', CTA: '行动号召', GENERAL: '通用画面'
+  };
+  const LIGHT_META = {
+    PASS: { label: '合规通过', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    WARNING: { label: '建议优化', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+    BLOCKED: { label: '违规拦截', cls: 'bg-red-50 text-red-700 border-red-200' },
+    UNCHECKED: { label: '未体检', cls: 'bg-slate-100 text-slate-600 border-slate-200' }
+  };
+
+  let anchors = [
+    { slot: 'BRAND_LOGO', label: '品牌 Logo', items: ['a1'] },
+    { slot: 'STORE_ENV', label: '门店门头与环境', items: ['a2', 'a6'] },
+    { slot: 'HERO_PRODUCT', label: '主推产品与服务', items: ['a3'] },
+    { slot: 'FOUNDER_IP', label: '创始人 IP 形象', items: [] },
+    { slot: 'CUSTOMER_CASE', label: '客户案例与效果对比', items: ['a4'] },
+    { slot: 'CREDENTIAL_PROOF', label: '资质与口碑背书', items: [] },
+    { slot: 'VISUAL_STYLE_REF', label: '品牌视觉参考', items: [] },
+  ];
+
+  let assets = [
+    {
+      id: 'a1', title: '畅营家主标识_深蓝白底版', mediaType: 'IMAGE', aspectRatio: '1:1', duration: '', sizeMB: 1.2,
+      status: 'ACTIVE', analysis: 'READY', light: 'PASS', shotRole: 'GENERAL', store: '全品牌通用', source: '网页上传',
+      tags: ['官方Logo', '主视觉'], aiTags: ['极简标识', '科技蓝'], usage: 18, leads: 42,
+      desc: '用于片尾落版与海报左上角水印。', aiSummary: '高清晰度品牌矢量标识，白底干净，适合多比例裁切。',
+      bg: 'linear-gradient(135deg,#dbeafe,#eff6ff)', emoji: '🔷'
+    },
+    {
+      id: 'a2', title: '静安寺旗舰店_阳光落地窗门头实拍', mediaType: 'VIDEO', aspectRatio: '9:16', duration: '00:18', sizeMB: 24.5,
+      status: 'ACTIVE', analysis: 'READY', light: 'PASS', shotRole: 'HOOK', store: '静安寺旗舰店', source: '桌面同步',
+      tags: ['门头', '实拍'], aiTags: ['自然采光', '暖木空间', '开场钩子'], usage: 9, leads: 17,
+      desc: '上午 10 点自然光拍摄，适合作为同城探店视频前 3 秒开场。', aiSummary: '竖屏门店外景推镜，招牌清晰无路人遮挡，画面明亮高级。',
+      bg: 'linear-gradient(135deg,#e0f2fe,#ccfbf1)', emoji: '🏪'
+    },
+    {
+      id: 'a3', title: '秋季新品拿铁_拉花特写_全网第一口感', mediaType: 'VIDEO', aspectRatio: '9:16', duration: '00:12', sizeMB: 18.4,
+      status: 'ACTIVE', analysis: 'READY', light: 'BLOCKED', shotRole: 'DEMO', store: '全品牌通用', source: '网页上传',
+      tags: ['新品', '特写'], aiTags: ['饮品拉花', '慢动作'], usage: 0, leads: 0,
+      desc: '主推新品特写镜头，全网第一口感，极致顺滑。',
+      aiSummary: '微距拍摄浓缩咖啡与奶泡融合过程，质感极佳；但标题与描述含绝对化用语。',
+      hit: { field: '标题/描述', matched: '全网第一', legal: '广告法第九条绝对化用语', replace: '门店人气口碑' },
+      bg: 'linear-gradient(135deg,#fef3c7,#ffedd5)', emoji: '☕'
+    },
+    {
+      id: 'a4', title: '老客户复购采访_口碑真实反馈', mediaType: 'VIDEO', aspectRatio: '3:4', duration: '00:34', sizeMB: 41.0,
+      status: 'ACTIVE', analysis: 'READY', light: 'WARNING', shotRole: 'PROOF', store: '徐家汇体验店', source: '对话入库',
+      tags: ['客户见证'], aiTags: ['真人出镜', '字幕清晰'], usage: 5, leads: 11,
+      desc: '顾客现场分享第 3 次到店体验。', aiSummary: '真人近景口播，情绪自然真实；右下角有轻微拍摄设备日期水印。',
+      hit: { field: '画面检查', matched: '右下角日期水印', legal: '平台限流风险', replace: '建议裁切或重新导出无水印版' },
+      bg: 'linear-gradient(135deg,#dcfce7,#e0f2fe)', emoji: '🎬'
+    },
+    {
+      id: 'a5', title: '周末探店口播配音_女声温暖版.mp3', mediaType: 'AUDIO', aspectRatio: '音频', duration: '01:05', sizeMB: 3.1,
+      status: 'ACTIVE', analysis: 'FAILED', light: 'UNCHECKED', shotRole: 'CTA', store: '全品牌通用', source: '网页上传',
+      tags: ['口播配音'], aiTags: [], usage: 0, leads: 0,
+      desc: '引导用户点击左下角团购链接。', aiSummary: '',
+      bg: 'linear-gradient(135deg,#1e3a8a,#0369a1)', emoji: '🎙️'
+    },
+    {
+      id: 'a6', title: '门店吧台夜间氛围灯空镜', mediaType: 'IMAGE', aspectRatio: '16:9', duration: '', sizeMB: 4.8,
+      status: 'ACTIVE', analysis: 'STORED_ONLY', light: 'UNCHECKED', shotRole: 'GENERAL', store: '静安寺旗舰店', source: '桌面同步',
+      tags: ['氛围', '空镜'], aiTags: [], usage: 2, leads: 3,
+      desc: '未开启 AI 理解直接入库的原图。', aiSummary: '',
+      bg: 'linear-gradient(135deg,#cbd5e1,#e2e8f0)', emoji: '✨'
+    },
+    {
+      id: 'a7', title: '手冲咖啡滤杯注水_AI理解中演示', mediaType: 'VIDEO', aspectRatio: '9:16', duration: '00:15', sizeMB: 19.2,
+      status: 'ACTIVE', analysis: 'PROCESSING', light: 'UNCHECKED', shotRole: 'DEMO', store: '全品牌通用', source: '网页上传',
+      tags: ['手冲'], aiTags: [], usage: 0, leads: 0,
+      desc: '正在自动轮询理解进度，无需手动刷新页面。', aiSummary: '',
+      bg: 'linear-gradient(135deg,#bae6fd,#e0f2fe)', emoji: '⏳'
+    },
+    {
+      id: 'a8', title: '国庆大促海报原图_2026', mediaType: 'IMAGE', aspectRatio: '3:4', duration: '', sizeMB: 6.4,
+      status: 'ACTIVE', analysis: 'STORED_ONLY', light: 'UNCHECKED', shotRole: 'CTA', store: '徐家汇体验店', source: 'AI 生成',
+      tags: ['促销海报'], aiTags: [], usage: 1, leads: 4,
+      desc: '可勾选此图和已理解的图一起，体验新版批量 AI 理解自动过滤。', aiSummary: '',
+      bg: 'linear-gradient(135deg,#fee2e2,#ffedd5)', emoji: '🏷️'
+    },
+    // 归档保护
+    {
+      id: 'r1', title: '夏季限定冰美式_抖音已发布引用中', mediaType: 'VIDEO', aspectRatio: '9:16', duration: '00:22', sizeMB: 31.2,
+      status: 'ARCHIVED_REF', analysis: 'READY', light: 'PASS', shotRole: 'DEMO', store: '全品牌通用', source: '网页上传',
+      tags: ['夏季限定'], aiTags: ['冰饮特写'], usage: 14, leads: 28, desc: '线上内容引用中，受归档保护。', aiSummary: '',
+      bg: 'linear-gradient(135deg,#e0f2fe,#f1f5f9)', emoji: '🧊'
+    },
+    // 回收站
+    {
+      id: 't1', title: '拍虚了的门头废片_IMG_8821', mediaType: 'IMAGE', aspectRatio: '4:3', duration: '', sizeMB: 8.5,
+      status: 'TRASHED', analysis: 'STORED_ONLY', light: 'UNCHECKED', shotRole: 'GENERAL', store: '静安寺旗舰店', source: '桌面同步',
+      tags: [], aiTags: [], usage: 0, leads: 0, trashDays: 5, desc: '', aiSummary: '',
+      bg: 'linear-gradient(135deg,#e5e7eb,#f3f4f6)', emoji: '🗑️'
+    },
+    {
+      id: 't2', title: '旧版价格表_已过期', mediaType: 'IMAGE', aspectRatio: '3:4', duration: '', sizeMB: 5.2,
+      status: 'TRASHED', analysis: 'READY', light: 'PASS', shotRole: 'GENERAL', store: '全品牌通用', source: '网页上传',
+      tags: ['价格表'], aiTags: [], usage: 3, leads: 0, trashDays: 2, desc: '', aiSummary: '',
+      bg: 'linear-gradient(135deg,#f1f5f9,#e2e8f0)', emoji: '📄'
+    },
+    {
+      id: 't3', title: '测试录音杂音版.wav', mediaType: 'AUDIO', aspectRatio: '音频', duration: '00:42', sizeMB: 12.1,
+      status: 'TRASHED', analysis: 'FAILED', light: 'UNCHECKED', shotRole: 'GENERAL', store: '全品牌通用', source: '网页上传',
+      tags: [], aiTags: [], usage: 0, leads: 0, trashDays: 6, desc: '', aiSummary: '',
+      bg: 'linear-gradient(135deg,#334155,#475569)', emoji: '🔇'
+    }
+  ];
+
+  // ====== 状态 ======
+  let mode = 'planA'; // 'legacy' | 'planA' | 'planB'
+  let activeTab = 'ACTIVE'; // 'ACTIVE' | 'ANCHORS' | 'ARCHIVED_REF' | 'TRASHED'
+  let anchorsExpanded = false; // 方案A默认紧凑横条，点击展开并记忆
+  let moreFilterOpen = false;
+  let filters = { q: '', quick: '', mediaType: '', shotRole: '', compliance: '', analysis: '', source: '', store: '', anchorSlot: '', sort: 'latest' };
+  let selectedIds = new Set();
+
+  // 弹窗状态
+  let editingAnchorSlot = null;
+  let anchorDraftIds = [];
+  let detailAssetId = null;
+  let detailDraft = null;
+  let uploadQueue = [
+    { id: 'u1', name: '新品拿铁_门店实拍01.jpg', size: '3.4 MB', emoji: '☕', bg: '#fef3c7' },
+    { id: 'u2', name: '吧台制作过程_横屏.mp4', size: '28.6 MB', emoji: '🎬', bg: '#e0f2fe' },
+    { id: 'u3', name: '周末促销口播.mp3', size: '2.1 MB', emoji: '🎙️', bg: '#dbeafe' },
+  ];
+  let uploadAiEnabled = true;
+
+  // ====== 工具函数 ======
+  function showToast(msg) {
+    const el = document.getElementById('toastBox');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  function getFilteredAssets() {
+    const tabStatus = activeTab === 'ANCHORS' ? 'ACTIVE' : activeTab;
+    return assets.filter(a => {
+      if (a.status !== tabStatus) return false;
+      if (filters.q && !(a.title.includes(filters.q) || a.tags.some(t => t.includes(filters.q)) || a.aiTags.some(t => t.includes(filters.q)))) return false;
+      if (filters.mediaType && a.mediaType !== filters.mediaType) return false;
+      if (filters.shotRole && a.shotRole !== filters.shotRole) return false;
+      if (filters.compliance && a.light !== filters.compliance) return false;
+      if (filters.analysis && a.analysis !== filters.analysis) return false;
+      if (filters.source && a.source !== filters.source) return false;
+      if (filters.store && a.store !== filters.store) return false;
+      if (filters.anchorSlot) {
+        const slot = anchors.find(s => s.slot === filters.anchorSlot);
+        if (!slot || !slot.items.includes(a.id)) return false;
+      }
+      return true;
+    });
+  }
+
+  function getAssetAnchorLabels(assetId) {
+    return anchors.filter(s => s.items.includes(assetId)).map(s => s.label);
+  }
+
+  // ====== 渲染主入口 ======
+  function renderAll() {
+    renderModeBanner();
+    renderStatusTabs();
+    renderAlertStrip();
+    renderAnchors();
+    renderFilterBar();
+    renderActiveChips();
+    renderGallery();
+    renderBatchBar();
+  }
+
+  function renderModeBanner() {
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      const on = btn.dataset.mode === mode;
+      btn.className = 'mode-btn rounded-md px-3 py-1.5 transition ' + (on ? 'bg-white text-[#0073EB] shadow-sm font-semibold' : 'text-slate-600 hover:text-slate-900');
+    });
+    const desc = {
+      legacy: '【现状痛点】常驻大块蓝青渐变 7 格锚点 + 7 个一字排开下拉框，首屏画廊被严重挤压；回收站无批量清理；锚点弹窗纯文字盲选。',
+      planA: '【推荐方案 A】品牌锚点默认收拢为一行 48px 轻盈胶囊条（可随时一键展开并记忆状态）+ 筛选栏收口为「AI 搜索 + 快捷胶囊 + 更多筛选」，首屏立刻露出两排清晰素材！',
+      planB: '【备选方案 B】将「品牌锚点 (4/7)」提到顶栏与「全部素材」平级做独立 Tab；画廊首屏 100% 纯粹无干扰，切到品牌锚点 Tab 时给足大空间精细配置。'
+    };
+    document.getElementById('modeDesc').textContent = desc[mode];
+  }
+
+  function renderStatusTabs() {
+    const counts = {
+      ACTIVE: assets.filter(a => a.status === 'ACTIVE').length,
+      ARCHIVED_REF: assets.filter(a => a.status === 'ARCHIVED_REF').length,
+      TRASHED: assets.filter(a => a.status === 'TRASHED').length,
+    };
+    const configuredAnchors = anchors.filter(s => s.items.length > 0).length;
+    const tabs = mode === 'planB'
+      ? [
+          { value: 'ACTIVE', label: `全部素材 ${counts.ACTIVE}` },
+          { value: 'ANCHORS', label: `品牌锚点 ${configuredAnchors}/7` },
+          { value: 'ARCHIVED_REF', label: `归档保护 ${counts.ARCHIVED_REF}` },
+          { value: 'TRASHED', label: `回收站 ${counts.TRASHED}` },
+        ]
+      : [
+          { value: 'ACTIVE', label: `全部素材 ${counts.ACTIVE}` },
+          { value: 'ARCHIVED_REF', label: `归档保护 ${counts.ARCHIVED_REF}` },
+          { value: 'TRASHED', label: `回收站 ${counts.TRASHED}` },
+        ];
+    if (mode !== 'planB' && activeTab === 'ANCHORS') activeTab = 'ACTIVE';
+    document.getElementById('statusTabs').innerHTML = tabs.map(t => `
+      <button onclick="switchTab('${t.value}')" class="rounded-md px-3 py-1.5 transition ${activeTab === t.value ? 'bg-[#0073EB] text-white font-semibold' : 'text-slate-600 hover:bg-slate-100'}">${t.label}</button>
+    `).join('');
+  }
+
+  function renderAlertStrip() {
+    const failedCount = assets.filter(a => a.status === 'ACTIVE' && a.analysis === 'FAILED').length;
+    const el = document.getElementById('alertStrip');
+    if (activeTab === 'ACTIVE' && failedCount > 0 && mode !== 'legacy') {
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  }
+
+  function renderAnchors() {
+    const sec = document.getElementById('anchorsSection');
+    const tabView = document.getElementById('anchorsTabView');
+    const galleryContainer = document.getElementById('galleryContainer');
+
+    if (mode === 'planB' && activeTab === 'ANCHORS') {
+      sec.innerHTML = '';
+      galleryContainer.classList.add('hidden');
+      tabView.classList.remove('hidden');
+      tabView.innerHTML = `
+        <div class="rounded-2xl border border-slate-200 bg-white p-5">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">品牌视觉锚点（${anchors.filter(s=>s.items.length).length} / 7）</h2>
+              <p class="text-xs text-slate-500 mt-0.5">AI 创作视频、海报与图文时将优先调用以下核心视觉资产，保证品牌调性一致。</p>
+            </div>
+            <select class="input-focus h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs">
+              <option>全品牌默认锚点</option>
+              <option>静安寺旗舰店（本店覆写）</option>
+              <option>徐家汇体验店（本店覆写）</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            ${anchors.map(s => renderAnchorBigCard(s, true)).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    tabView.classList.add('hidden');
+    galleryContainer.classList.remove('hidden');
+
+    if (activeTab !== 'ACTIVE' || mode === 'planB') {
+      sec.innerHTML = '';
+      return;
+    }
+
+    const configured = anchors.filter(s => s.items.length > 0).length;
+
+    // 现状：常驻大蓝青渐变 7 格
+    if (mode === 'legacy') {
+      sec.innerHTML = `
+        <div class="legacy-anchors-bg rounded-2xl border border-slate-300 p-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-sm font-bold text-slate-900">品牌视觉锚点</span>
+            <span class="text-xs text-slate-500">已配置 ${configured} / 7 · AI 创作优先使用</span>
+            <span class="ml-auto text-xs text-slate-500 hidden lg:inline">点击已配锚点筛选画廊 · 点击空槽快速补齐</span>
+          </div>
+          <div class="mt-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            ${anchors.map(s => renderAnchorBigCard(s, false)).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // 方案A：默认一行 48px 轻盈胶囊条，可一键展开为完整大图并记忆
+    if (!anchorsExpanded) {
+      sec.innerHTML = `
+        <div class="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5 pr-2 border-r border-slate-200">
+            <span class="text-xs font-semibold text-slate-800">品牌锚点</span>
+            <span class="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#0073EB]">${configured}/7</span>
+          </div>
+          <div class="flex flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            ${anchors.map(s => {
+              const main = assets.find(a => a.id === s.items[0]);
+              const isSel = filters.anchorSlot === s.slot;
+              return `
+                <div class="group inline-flex shrink-0 items-center rounded-lg border text-xs transition ${isSel ? 'border-[#0073EB] bg-blue-50 text-[#0073EB]' : main ? 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300' : 'border-dashed border-slate-300 bg-white text-slate-500 hover:border-[#0073EB] hover:text-[#0073EB]'}">
+                  <button onclick="${main ? `toggleAnchorFilter('${s.slot}')` : `openAnchorModal('${s.slot}')`}" class="inline-flex items-center gap-1.5 px-2 py-1">
+                    ${main
+                      ? `<span class="grid h-4 w-4 place-items-center rounded text-[10px]" style="background:${main.bg}">${main.emoji}</span>`
+                      : `<span class="h-1.5 w-1.5 rounded-full bg-slate-300"></span>`}
+                    <span class="font-medium">${s.label}</span>
+                    ${s.items.length > 1 ? `<span class="font-mono text-[10px] opacity-70">${s.items.length}</span>` : ''}
+                  </button>
+                  ${main ? `<button onclick="openAnchorModal('${s.slot}')" class="border-l border-slate-200/80 px-1.5 py-1 text-[11px] text-slate-400 hover:text-[#0073EB]" title="管理该锚点">⚙</button>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <button onclick="anchorsExpanded=true; renderAnchors();" class="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800">展开大图 ▾</button>
+        </div>
+      `;
+    } else {
+      sec.innerHTML = `
+        <div class="rounded-2xl border border-slate-200 bg-white p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-bold text-slate-900">品牌视觉锚点</span>
+              <span class="text-xs text-slate-500">已配置 ${configured} / 7 · 点击卡片筛选，点击右上角管理</span>
+            </div>
+            <button onclick="anchorsExpanded=false; renderAnchors();" class="rounded-md px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100">收起为紧凑条 ▴</button>
+          </div>
+          <div class="mt-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            ${anchors.map(s => renderAnchorBigCard(s, false)).join('')}
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function renderAnchorBigCard(s, isTabMode) {
+    const main = assets.find(a => a.id === s.items[0]);
+    const isSel = filters.anchorSlot === s.slot;
+    return `
+      <div class="group relative rounded-xl border p-2 transition ${isSel ? 'border-[#0073EB] bg-blue-50/40' : main ? 'border-slate-200 bg-white hover:border-slate-300' : 'border-dashed border-slate-300 bg-slate-50/50 hover:border-[#0073EB]'}">
+        <button onclick="${isTabMode || !main ? `openAnchorModal('${s.slot}')` : `toggleAnchorFilter('${s.slot}')`}" class="w-full text-left">
+          <div class="grid h-16 place-items-center rounded-lg text-2xl" style="background:${main ? main.bg : '#f1f5f9'}">
+            ${main ? main.emoji : '<span class="text-xs font-medium text-[#0073EB]">＋ 待补充</span>'}
+          </div>
+          <div class="mt-2 truncate text-xs font-semibold text-slate-800">${s.label}</div>
+          <div class="truncate text-[11px] text-slate-500">${main ? main.title : '点击上传或从库选'}</div>
+        </button>
+        ${main ? `<button onclick="openAnchorModal('${s.slot}')" class="absolute right-2.5 top-2.5 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-sm border border-slate-200 hover:text-[#0073EB]">管理</button>` : ''}
+      </div>
+    `;
+  }
+
+  function renderFilterBar() {
+    const el = document.getElementById('filterBar');
+    if (mode === 'legacy') {
+      // 现状：搜索框内嵌重置 + 7 个横排下拉框
+      el.innerHTML = `
+        <div class="space-y-2.5">
+          <div class="relative flex items-center rounded-xl border border-blue-300 bg-white px-3.5 h-12 shadow-sm">
+            <span class="text-xs font-semibold text-[#0073EB] mr-2 shrink-0">✦ AI 搜索</span>
+            <input value="${filters.q}" oninput="filters.q=this.value; renderGallery();" type="text" placeholder="描述你想找的画面、声音或用途…" class="flex-1 bg-transparent text-sm outline-none" />
+            <button onclick="resetFilters()" class="text-xs text-slate-500 hover:text-slate-800 px-2">重置</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${['全部类型','全部镜头角色','全部画幅','全部合规状态','全部来源','全部门店与全品牌'].map(l => `
+              <select class="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"><option>${l}</option></select>
+            `).join('')}
+            <select class="ml-auto h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"><option>按最新上传</option><option>按使用最多</option></select>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // 新版（方案A & 方案B）：聚焦搜索栏 + 常用快捷胶囊 + 更多筛选浮层 + 排序
+    const moreCount = [filters.shotRole, filters.source, filters.store].filter(Boolean).length;
+    el.innerHTML = `
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- AI 搜索框（仅在有文字时显示清除 ×） -->
+        <div class="relative flex min-w-[260px] flex-1 items-center rounded-xl border border-slate-200 bg-white px-3 h-10 focus-within:border-[#0073EB] focus-within:ring-2 focus-within:ring-blue-100">
+          <span class="mr-2 text-xs font-semibold text-[#0073EB] shrink-0">✦ AI 搜索</span>
+          <input value="${filters.q}" oninput="filters.q=this.value; renderAll();" type="text" placeholder="搜画面内容、标题或标签，如「阳光门头」「拉花」…" class="w-full bg-transparent text-xs outline-none" />
+          ${filters.q ? `<button onclick="filters.q=''; renderAll();" class="ml-1 text-slate-400 hover:text-slate-700">✕</button>` : ''}
+        </div>
+
+        <!-- 高频快捷筛选胶囊 -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${[
+            { k: '', label: '全部' },
+            { k: 'IMAGE', label: '图片' },
+            { k: 'VIDEO', label: '视频' },
+            { k: 'AUDIO', label: '音频' },
+            { k: 'NEED_AI', label: '待 AI 理解' },
+            { k: 'RISK', label: '有合规风险' },
+          ].map(c => {
+            const on = filters.quick === c.k;
+            return `<button onclick="applyQuickFilter('${c.k}')" class="rounded-lg border px-2.5 py-1.5 text-xs transition ${on ? 'chip-active' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}">${c.label}</button>`;
+          }).join('')}
+
+          <!-- 更多筛选 Popover -->
+          <div class="relative">
+            <button onclick="moreFilterOpen=!moreFilterOpen; renderFilterBar();" class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${moreCount ? 'chip-active' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}">
+              <span>更多筛选</span>
+              ${moreCount ? `<span class="rounded-full bg-[#0073EB] px-1.5 text-[10px] text-white">${moreCount}</span>` : '<span>▾</span>'}
+            </button>
+            ${moreFilterOpen ? `
+              <div class="absolute right-0 top-full mt-2 z-30 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl space-y-3 text-xs">
+                <label class="block font-medium text-slate-700">镜头角色
+                  <select onchange="filters.shotRole=this.value; renderAll();" class="input-focus mt-1 h-8 w-full rounded-lg border border-slate-200 bg-white px-2">
+                    <option value="">全部镜头角色</option>
+                    ${Object.entries(SHOT_ROLES).map(([v,l]) => `<option value="${v}" ${filters.shotRole===v?'selected':''}>${l}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="block font-medium text-slate-700">素材来源
+                  <select onchange="filters.source=this.value; renderAll();" class="input-focus mt-1 h-8 w-full rounded-lg border border-slate-200 bg-white px-2">
+                    <option value="">全部来源</option>
+                    ${['网页上传','桌面同步','对话入库','AI 生成'].map(s => `<option value="${s}" ${filters.source===s?'selected':''}>${s}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="block font-medium text-slate-700">归属门店
+                  <select onchange="filters.store=this.value; renderAll();" class="input-focus mt-1 h-8 w-full rounded-lg border border-slate-200 bg-white px-2">
+                    <option value="">全部门店与全品牌</option>
+                    ${['全品牌通用','静安寺旗舰店','徐家汇体验店'].map(s => `<option value="${s}" ${filters.store===s?'selected':''}>${s}</option>`).join('')}
+                  </select>
+                </label>
+                <div class="flex justify-between pt-2 border-t border-slate-100">
+                  <button onclick="filters.shotRole='';filters.source='';filters.store='';moreFilterOpen=false;renderAll();" class="text-slate-500 hover:text-slate-800">重置高级筛选</button>
+                  <button onclick="moreFilterOpen=false;renderFilterBar();" class="font-semibold text-[#0073EB]">完成</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <!-- 排序 -->
+        <select onchange="filters.sort=this.value; renderGallery();" class="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700">
+          <option value="latest">最新上传</option>
+          <option value="usage">使用最多</option>
+          <option value="leads">线索最多</option>
+        </select>
+      </div>
+    `;
+  }
+
+  function renderActiveChips() {
+    const bar = document.getElementById('activeChipsBar');
+    if (mode === 'legacy') { bar.classList.add('hidden'); return; }
+    const chips = [];
+    if (filters.anchorSlot) {
+      const s = anchors.find(x => x.slot === filters.anchorSlot);
+      chips.push({ label: `锚点：${s?.label}`, clear: () => { filters.anchorSlot = ''; } });
+    }
+    if (filters.shotRole) chips.push({ label: `镜头角色：${SHOT_ROLES[filters.shotRole]}`, clear: () => { filters.shotRole = ''; } });
+    if (filters.source) chips.push({ label: `来源：${filters.source}`, clear: () => { filters.source = ''; } });
+    if (filters.store) chips.push({ label: `门店：${filters.store}`, clear: () => { filters.store = ''; } });
+    if (filters.analysis === 'FAILED') chips.push({ label: `理解状态：失败待重试`, clear: () => { filters.analysis = ''; filters.quick = ''; } });
+
+    if (!chips.length) {
+      bar.classList.add('hidden');
+      bar.classList.remove('flex');
+      return;
+    }
+    bar.classList.remove('hidden');
+    bar.classList.add('flex');
+    bar.innerHTML = `
+      <span class="text-xs text-slate-400">已选条件：</span>
+      ${chips.map((c, i) => `
+        <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-[#0073EB]">
+          ${c.label}
+          <button onclick="window._chipClear[${i}](); renderAll();" class="hover:text-blue-900">×</button>
+        </span>
+      `).join('')}
+      <button onclick="resetFilters()" class="text-xs text-slate-500 hover:text-slate-800 ml-1">清空全部</button>
+    `;
+    window._chipClear = chips.map(c => c.clear);
+  }
+
+  function renderGallery() {
+    const list = getFilteredAssets();
+    const trashBar = document.getElementById('trashToolbar');
+    if (activeTab === 'TRASHED' && mode !== 'legacy') {
+      trashBar.classList.remove('hidden');
+      trashBar.classList.add('flex');
+    } else {
+      trashBar.classList.add('hidden');
+      trashBar.classList.remove('flex');
+    }
+
+    const grid = document.getElementById('galleryGrid');
+    if (!list.length) {
+      grid.innerHTML = `<div class="col-span-full rounded-2xl border border-dashed border-slate-200 bg-white py-16 text-center text-sm text-slate-500">暂无符合条件的素材</div>`;
+      document.getElementById('galleryFooter').innerHTML = '';
+      return;
+    }
+
+    grid.innerHTML = list.map(a => {
+      const checked = selectedIds.has(a.id);
+      const light = LIGHT_META[a.light];
+      const badgeText = a.analysis === 'PROCESSING' ? 'AI 理解中…' : a.analysis === 'FAILED' ? '理解失败' : light.label;
+      const badgeCls = a.analysis === 'PROCESSING' ? 'bg-blue-50 text-[#0073EB] border-blue-200' : a.analysis === 'FAILED' ? 'bg-red-50 text-red-700 border-red-200' : light.cls;
+      const boundAnchors = getAssetAnchorLabels(a.id);
+      const allTags = [...a.tags.map(t => ({ t, ai: false })), ...a.aiTags.map(t => ({ t, ai: true }))];
+
+      return `
+        <div class="group relative flex flex-col overflow-hidden rounded-2xl border bg-white card-hover ${checked ? 'border-[#0073EB] ring-2 ring-blue-100' : 'border-slate-200'}">
+          <!-- 勾选复选框（全部素材与新版回收站均支持批量勾选） -->
+          ${(a.status === 'ACTIVE' || mode !== 'legacy') ? `
+            <label onclick="event.stopPropagation()" class="absolute left-2.5 top-2.5 z-10 flex h-5 w-5 cursor-pointer items-center justify-center rounded-md border bg-white/95 shadow-sm transition ${checked ? 'border-[#0073EB] bg-[#0073EB] text-white opacity-100' : 'border-slate-300 opacity-0 group-hover:opacity-100'}">
+              <input type="checkbox" class="sr-only" ${checked ? 'checked' : ''} onchange="toggleSelect('${a.id}')" />
+              <span class="text-[11px] font-bold">${checked ? '✓' : ''}</span>
+            </label>
+          ` : ''}
+
+          <!-- 封面区 -->
+          <div onclick="openDetailModal('${a.id}')" class="relative grid aspect-[1.48] cursor-pointer place-items-center overflow-hidden" style="background:${a.bg}">
+            <span class="text-4xl select-none">${a.emoji}</span>
+            <!-- 左下规格 -->
+            <span class="absolute bottom-2 left-2 rounded-md bg-slate-900/70 px-1.5 py-0.5 font-mono text-[11px] text-white">
+              ${a.aspectRatio}${a.duration ? ' · ' + a.duration : ''}
+            </span>
+            <!-- 右上状态徽标 -->
+            <span class="absolute right-2 top-2 rounded-full border px-2 py-0.5 text-[11px] font-medium ${badgeCls}">
+              ${a.analysis === 'PROCESSING' ? '⟳ ' : ''}${badgeText}
+            </span>
+            <!-- 新版悬停快捷操作 -->
+            ${mode !== 'legacy' && a.status === 'ACTIVE' ? `
+              <div onclick="event.stopPropagation()" class="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                ${(a.analysis === 'STORED_ONLY' || a.analysis === 'FAILED') ? `<button onclick="showToast('已提交「${a.title}」的 AI 理解')" class="rounded-md bg-[#0073EB] px-2 py-1 text-[11px] font-medium text-white shadow hover:bg-[#0065CE]">✦ 理解</button>` : ''}
+                <button onclick="showToast('开始下载原件：${a.title}')" class="rounded-md bg-white/95 px-2 py-1 text-[11px] font-medium text-slate-700 shadow hover:text-[#0073EB]">下载</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- 信息区 -->
+          <div onclick="openDetailModal('${a.id}')" class="flex flex-1 cursor-pointer flex-col gap-2 p-3">
+            <div class="truncate text-[13px] font-semibold text-slate-900">${a.title}</div>
+
+            <!-- 标签区（新版区分手动标签、AI标签与+N溢出） -->
+            <div class="flex flex-wrap items-center gap-1 min-h-[22px]">
+              ${mode !== 'legacy' && boundAnchors.length ? `<span class="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-[#0073EB]">⚓ ${boundAnchors[0]}</span>` : ''}
+              ${allTags.slice(0, 2).map(x => `<span class="rounded px-1.5 py-0.5 text-[11px] ${x.ai ? 'bg-teal-50 text-teal-700' : 'bg-slate-100 text-slate-600'}">${x.ai ? '✦ ' : ''}${x.t}</span>`).join('')}
+              ${allTags.length > 2 ? `<span class="text-[11px] text-slate-400">+${allTags.length - 2}</span>` : ''}
+            </div>
+
+            <!-- 底部元信息 -->
+            <div class="mt-auto flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+              ${a.status === 'TRASHED'
+                ? `<span>占用 ${a.sizeMB} MB · 剩余 ${a.trashDays} 天</span>`
+                : mode !== 'legacy'
+                  ? `<span>${a.store} · ${SHOT_ROLES[a.shotRole]}</span><span class="font-mono">${a.usage > 0 ? '已用 '+a.usage+' 次' : '新入库'}</span>`
+                  : `<span>已用 ${a.usage} 次 · 带来 ${a.leads} 条线索</span>`
+              }
+            </div>
+          </div>
+
+          <!-- 归档/回收站快捷底栏 -->
+          ${a.status !== 'ACTIVE' ? `
+            <div class="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-3 py-2">
+              <button onclick="restoreAsset('${a.id}')" class="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">恢复</button>
+              ${a.status === 'TRASHED' ? `<button onclick="purgeAsset('${a.id}')" class="rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50">彻底清除</button>` : ''}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    document.getElementById('galleryFooter').innerHTML = mode === 'legacy'
+      ? `<button class="rounded-lg border border-slate-200 bg-white px-4 py-1.5 text-xs text-slate-600">加载更多</button>`
+      : `<span>当前已展示 <strong class="font-mono text-slate-700">${list.length}</strong> / <strong class="font-mono text-slate-700">${list.length}</strong> 条素材 · 理解中素材每 5 秒自动静默刷新</span>`;
+  }
+
+  function renderBatchBar() {
+    const bar = document.getElementById('batchBar');
+    if (selectedIds.size === 0) {
+      bar.classList.add('hidden');
+      return;
+    }
+    const picked = assets.filter(a => selectedIds.has(a.id));
+    const eligibleAi = picked.filter(a => a.status === 'ACTIVE' && (a.analysis === 'STORED_ONLY' || a.analysis === 'FAILED'));
+    bar.classList.remove('hidden');
+
+    if (activeTab === 'TRASHED') {
+      bar.innerHTML = `
+        <span class="text-xs font-semibold text-slate-800">已选 ${picked.length} 项</span>
+        <button onclick="batchRestoreTrash()" class="btn-primary rounded-lg px-3 py-1.5 text-xs font-semibold">批量恢复</button>
+        <button onclick="batchPurgeTrash()" class="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100">批量彻底清除</button>
+        <button onclick="selectedIds.clear(); renderAll();" class="px-2 py-1 text-xs text-slate-500 hover:text-slate-800">取消选择</button>
+      `;
+      return;
+    }
+
+    // 现状 vs 新版混合勾选对比
+    const aiBtnHtml = mode === 'legacy'
+      ? (eligibleAi.length === picked.length
+          ? `<button onclick="showToast('已提交批量 AI 理解')" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium">批量 AI 理解</button>`
+          : `<span class="text-[11px] text-amber-600">（现状缺陷：混入了已理解素材，批量 AI 理解按钮被隐藏）</span>`)
+      : (eligibleAi.length > 0
+          ? `<button onclick="showToast('已自动过滤，仅对其中 ${eligibleAi.length} 项待理解素材提交 AI 理解')" class="btn-primary rounded-lg px-3 py-1.5 text-xs font-semibold">✦ 批量 AI 理解（${eligibleAi.length} 项待处理）</button>`
+          : `<button disabled class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-400 cursor-not-allowed">选中项均已完成理解</button>`);
+
+    bar.innerHTML = `
+      <span class="text-xs font-semibold text-slate-800">已选 <span class="font-mono text-[#0073EB]">${picked.length}</span> / 20</span>
+      <button onclick="toggleSelectAll()" class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50">全选本页</button>
+      ${aiBtnHtml}
+      ${mode !== 'legacy' ? `<button onclick="openBatchEditModal()" class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">批量打标 / 改归属</button>` : ''}
+      <button onclick="batchTrashActive()" class="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50">移入回收站</button>
+      <button onclick="selectedIds.clear(); renderAll();" class="px-2 py-1 text-xs text-slate-500 hover:text-slate-800">取消</button>
+    `;
+  }
+
+  // ====== 交互事件 ======
+  document.getElementById('modeSwitcher').addEventListener('click', e => {
+    const btn = e.target.closest('.mode-btn');
+    if (!btn) return;
+    mode = btn.dataset.mode;
+    selectedIds.clear();
+    renderAll();
+  });
+
+  document.getElementById('capacityBtn').addEventListener('click', e => {
+    e.stopPropagation();
+    toggleCapacity();
+  });
+  function toggleCapacity(force) {
+    const pop = document.getElementById('capacityPopover');
+    if (typeof force === 'boolean') pop.classList.toggle('hidden', !force);
+    else pop.classList.toggle('hidden');
+  }
+  document.addEventListener('click', () => toggleCapacity(false));
+
+  function switchTab(tab) {
+    activeTab = tab;
+    selectedIds.clear();
+    // 新版：切 Tab 时自动清掉跨 Tab 不适用的隐形筛选（如锚点、理解失败）
+    if (mode !== 'legacy') {
+      filters.anchorSlot = '';
+      filters.analysis = '';
+      filters.quick = '';
+    }
+    renderAll();
+  }
+
+  function toggleAnchorFilter(slot) {
+    filters.anchorSlot = filters.anchorSlot === slot ? '' : slot;
+    renderAll();
+  }
+
+  function applyQuickFilter(k) {
+    filters.quick = k;
+    filters.mediaType = ['IMAGE','VIDEO','AUDIO'].includes(k) ? k : '';
+    filters.analysis = k === 'NEED_AI' ? 'STORED_ONLY' : '';
+    filters.compliance = k === 'RISK' ? 'BLOCKED' : '';
+    renderAll();
+  }
+
+  function quickFilterFailed() {
+    filters.quick = '';
+    filters.analysis = 'FAILED';
+    renderAll();
+  }
+
+  function resetFilters() {
+    filters = { q: '', quick: '', mediaType: '', shotRole: '', compliance: '', analysis: '', source: '', store: '', anchorSlot: '', sort: 'latest' };
+    renderAll();
+  }
+
+  function toggleSelect(id) {
+    if (selectedIds.has(id)) selectedIds.delete(id);
+    else selectedIds.add(id);
+    renderGallery();
+    renderBatchBar();
+  }
+
+  function toggleSelectAll() {
+    const list = getFilteredAssets();
+    if (list.every(a => selectedIds.has(a.id))) list.forEach(a => selectedIds.delete(a.id));
+    else list.slice(0, 20).forEach(a => selectedIds.add(a.id));
+    renderGallery();
+    renderBatchBar();
+  }
+
+  function restoreAsset(id) {
+    const a = assets.find(x => x.id === id);
+    if (a) a.status = 'ACTIVE';
+    selectedIds.delete(id);
+    showToast('已恢复至全部素材');
+    renderAll();
+  }
+  function purgeAsset(id) {
+    assets = assets.filter(x => x.id !== id);
+    selectedIds.delete(id);
+    showToast('已彻底清除并释放存储空间');
+    renderAll();
+  }
+  function batchRestoreTrash() {
+    assets.forEach(a => { if (selectedIds.has(a.id)) a.status = 'ACTIVE'; });
+    showToast(`已批量恢复 ${selectedIds.size} 项素材`);
+    selectedIds.clear();
+    renderAll();
+  }
+  function batchPurgeTrash() {
+    const n = selectedIds.size;
+    assets = assets.filter(a => !selectedIds.has(a.id));
+    selectedIds.clear();
+    showToast(`已彻底清除 ${n} 项并释放空间`);
+    renderAll();
+  }
+  function confirmEmptyTrash() {
+    const n = assets.filter(a => a.status === 'TRASHED').length;
+    assets = assets.filter(a => a.status !== 'TRASHED');
+    selectedIds.clear();
+    showToast(`已一键清空回收站（释放 ${n} 项素材空间）`);
+    renderAll();
+  }
+  function batchTrashActive() {
+    const n = selectedIds.size;
+    assets.forEach(a => { if (selectedIds.has(a.id)) a.status = 'TRASHED'; });
+    selectedIds.clear();
+    showToast(`已将 ${n} 项素材移入回收站`);
+    renderAll();
+  }
+
+  // ====== 弹窗 1：锚点管理 ======
+  function openAnchorModal(slotKey) {
+    editingAnchorSlot = anchors.find(s => s.slot === slotKey);
+    anchorDraftIds = [...editingAnchorSlot.items];
+    document.getElementById('anchorModalTitle').textContent = `管理锚点：${editingAnchorSlot.label}`;
+    document.getElementById('anchorSearchInput').value = '';
+    document.getElementById('anchorModal').classList.remove('hidden');
+    renderAnchorModalBody();
+  }
+  function closeAnchorModal() {
+    document.getElementById('anchorModal').classList.add('hidden');
+  }
+  function renderAnchorModalBody() {
+    const q = document.getElementById('anchorSearchInput').value.trim();
+    document.getElementById('anchorBoundCount').textContent = `已绑定 ${anchorDraftIds.length} / 5`;
+    const dirty = JSON.stringify(anchorDraftIds) !== JSON.stringify(editingAnchorSlot.items);
+    document.getElementById('anchorDirtyHint').textContent = dirty ? '有未保存的改动' : '未做修改';
+    document.getElementById('anchorSaveBtn').disabled = !dirty;
+
+    const boundEl = document.getElementById('anchorBoundList');
+    boundEl.innerHTML = anchorDraftIds.length ? anchorDraftIds.map((id, idx) => {
+      const a = assets.find(x => x.id === id);
+      if (!a) return '';
+      return `
+        <div class="flex items-center gap-2.5 rounded-xl border ${idx === 0 ? 'border-[#0073EB] bg-blue-50/40' : 'border-slate-200 bg-white'} p-2">
+          <div class="grid h-11 w-14 shrink-0 place-items-center rounded-lg text-xl" style="background:${a.bg}">${a.emoji}</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              ${idx === 0 ? '<span class="rounded bg-[#0073EB] px-1.5 py-0.5 text-[10px] font-semibold text-white">主视觉</span>' : ''}
+              <span class="truncate text-xs font-semibold text-slate-800">${a.title}</span>
+            </div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${a.store} · ${a.aspectRatio}</div>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+            ${idx > 0 ? `<button onclick="setAnchorPrimary('${id}')" class="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 hover:text-[#0073EB]">设为主视觉</button>` : ''}
+            <button onclick="toggleAnchorCandidate('${id}')" class="rounded px-1.5 py-1 text-xs text-slate-400 hover:bg-red-50 hover:text-red-600">移出</button>
+          </div>
+        </div>
+      `;
+    }).join('') : `<div class="col-span-full rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">暂未绑定素材，请从下方缩略图网格点击勾选</div>`;
+
+    const candidates = assets.filter(a => a.status === 'ACTIVE' && a.light !== 'BLOCKED' && (!q || a.title.includes(q) || a.tags.some(t => t.includes(q))));
+    document.getElementById('anchorCandidateGrid').innerHTML = candidates.map(a => {
+      const on = anchorDraftIds.includes(a.id);
+      return `
+        <button onclick="toggleAnchorCandidate('${a.id}')" class="relative flex flex-col overflow-hidden rounded-xl border text-left transition ${on ? 'border-[#0073EB] ring-2 ring-blue-100' : 'border-slate-200 hover:border-slate-300'}">
+          <span class="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${on ? 'bg-[#0073EB] text-white' : 'bg-white/90 border border-slate-300 text-transparent'}">✓</span>
+          <div class="grid h-20 w-full place-items-center text-2xl" style="background:${a.bg}">${a.emoji}</div>
+          <div class="p-2">
+            <div class="truncate text-xs font-medium text-slate-800">${a.title}</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${a.aspectRatio} · ${a.store}</div>
+          </div>
+        </button>
+      `;
+    }).join('');
+  }
+  function toggleAnchorCandidate(id) {
+    if (anchorDraftIds.includes(id)) anchorDraftIds = anchorDraftIds.filter(x => x !== id);
+    else if (anchorDraftIds.length >= 5) return showToast('单个锚点最多绑定 5 条素材');
+    else anchorDraftIds.push(id);
+    renderAnchorModalBody();
+  }
+  function setAnchorPrimary(id) {
+    anchorDraftIds = [id, ...anchorDraftIds.filter(x => x !== id)];
+    renderAnchorModalBody();
+  }
+  function saveAnchorModal() {
+    editingAnchorSlot.items = [...anchorDraftIds];
+    closeAnchorModal();
+    showToast(`已保存锚点「${editingAnchorSlot.label}」`);
+    renderAll();
+  }
+
+  // ====== 弹窗 2：素材详情（左右翻页 + 镜头角色 + 胶囊标签 + 合规一键替换） ======
+  function openDetailModal(id) {
+    detailAssetId = id;
+    const a = assets.find(x => x.id === id);
+    detailDraft = { title: a.title, desc: a.desc, store: a.store, shotRole: a.shotRole, tags: [...a.tags] };
+    document.getElementById('detailModal').classList.remove('hidden');
+    renderDetailModal();
+  }
+  function closeDetailModal() {
+    document.getElementById('detailModal').classList.add('hidden');
+    detailAssetId = null;
+  }
+  function stepDetail(delta) {
+    const list = getFilteredAssets();
+    const idx = list.findIndex(x => x.id === detailAssetId);
+    const next = list[idx + delta];
+    if (next) openDetailModal(next.id);
+  }
+  document.addEventListener('keydown', e => {
+    if (!detailAssetId) return;
+    if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+    if (e.key === 'ArrowLeft') stepDetail(-1);
+    if (e.key === 'ArrowRight') stepDetail(1);
+    if (e.key === 'Escape') closeDetailModal();
+  });
+
+  function isDetailDirty() {
+    const a = assets.find(x => x.id === detailAssetId);
+    return detailDraft.title !== a.title || detailDraft.desc !== a.desc || detailDraft.store !== a.store || detailDraft.shotRole !== a.shotRole || JSON.stringify(detailDraft.tags) !== JSON.stringify(a.tags);
+  }
+
+  function renderDetailModal() {
+    const list = getFilteredAssets();
+    const idx = list.findIndex(x => x.id === detailAssetId);
+    const a = assets.find(x => x.id === detailAssetId);
+    document.getElementById('detailIndexBadge').textContent = `${idx + 1} / ${list.length}`;
+    document.getElementById('prevAssetBtn').disabled = idx <= 0;
+    document.getElementById('nextAssetBtn').disabled = idx >= list.length - 1;
+
+    const boundAnchors = getAssetAnchorLabels(a.id);
+    const light = LIGHT_META[a.light];
+    const dirty = isDetailDirty();
+
+    document.getElementById('detailBody').innerHTML = `
+      <!-- 左侧预览与数据 -->
+      <div class="space-y-3">
+        <div class="relative grid aspect-[1.25] place-items-center rounded-2xl text-6xl" style="background:${a.bg}">
+          <span>${a.emoji}</span>
+          <span class="absolute bottom-3 left-3 rounded-lg bg-slate-900/75 px-2.5 py-1 font-mono text-xs text-white">${a.aspectRatio} · ${a.sizeMB} MB</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-center">
+          <div><div class="text-[11px] text-slate-500">使用次数</div><div class="font-mono text-base font-bold text-slate-900">${a.usage}</div></div>
+          <div><div class="text-[11px] text-slate-500">贡献线索</div><div class="font-mono text-base font-bold text-slate-900">${a.leads}</div></div>
+          <div><div class="text-[11px] text-slate-500">来源</div><div class="text-xs font-semibold text-slate-800 mt-1">${a.source}</div></div>
+        </div>
+        <!-- 品牌锚点关联状态 -->
+        <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+          <div>
+            <span class="text-slate-500">已绑定品牌锚点：</span>
+            <strong class="text-slate-800">${boundAnchors.length ? boundAnchors.join('、') : '未绑定'}</strong>
+          </div>
+          <button onclick="closeDetailModal(); openAnchorModal('HERO_PRODUCT');" class="font-medium text-[#0073EB] hover:underline">去配置</button>
+        </div>
+        ${a.aiSummary ? `
+          <div class="rounded-xl border border-blue-100 bg-blue-50/50 p-3 text-xs">
+            <div class="font-semibold text-[#0073EB] mb-1">✦ AI 理解摘要</div>
+            <p class="text-slate-700 leading-relaxed">${a.aiSummary}</p>
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- 右侧清晰表单与合规修复 -->
+      <div class="space-y-3.5 text-xs">
+        <!-- 合规状态与一键替换 -->
+        <div class="rounded-xl border p-3 ${light.cls}">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold">合规状态：${light.label}</span>
+          </div>
+          ${a.hit ? `
+            <div class="mt-2 space-y-1.5 text-[11px]">
+              <div>命中位置：<span class="font-medium">${a.hit.field}</span> · 命中词：<mark class="rounded bg-white/80 px-1 font-semibold">${a.hit.matched}</mark>（${a.hit.legal}）</div>
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <span>建议替换为：「<strong>${a.hit.replace}</strong>」</span>
+                ${a.light === 'BLOCKED' ? `<button onclick="applyComplianceFix()" class="shrink-0 rounded-md bg-white px-2.5 py-1 font-semibold text-red-700 border border-red-200 hover:bg-red-50">一键采纳替换</button>` : ''}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <label class="block font-medium text-slate-700">素材标题
+          <input value="${detailDraft.title}" oninput="detailDraft.title=this.value; updateDetailFooter();" class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 px-3 text-xs text-slate-900" />
+        </label>
+
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block font-medium text-slate-700">归属门店
+            <select onchange="detailDraft.store=this.value; updateDetailFooter();" class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs">
+              ${['全品牌通用','静安寺旗舰店','徐家汇体验店'].map(s => `<option value="${s}" ${detailDraft.store===s?'selected':''}>${s}</option>`).join('')}
+            </select>
+          </label>
+          <label class="block font-medium text-slate-700">镜头角色 <span class="text-[#0073EB] font-normal">（新增补齐）</span>
+            <select onchange="detailDraft.shotRole=this.value; updateDetailFooter();" class="input-focus mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs">
+              ${Object.entries(SHOT_ROLES).map(([v,l]) => `<option value="${v}" ${detailDraft.shotRole===v?'selected':''}>${l}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <label class="block font-medium text-slate-700">素材描述
+          <textarea rows="2" oninput="detailDraft.desc=this.value; updateDetailFooter();" class="input-focus mt-1 w-full rounded-lg border border-slate-200 p-2.5 text-xs text-slate-900">${detailDraft.desc}</textarea>
+        </label>
+
+        <!-- 胶囊式自定义标签 + AI 标签分层 -->
+        <div class="space-y-1.5">
+          <div class="font-medium text-slate-700">自定义标签（输入后按回车添加）</div>
+          <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2">
+            ${detailDraft.tags.map((t, i) => `
+              <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                ${t}<button onclick="detailDraft.tags.splice(${i},1); renderDetailModal();" class="text-slate-400 hover:text-red-500">×</button>
+              </span>
+            `).join('')}
+            <input onkeydown="if(event.key==='Enter'&&this.value.trim()){event.preventDefault(); if(!detailDraft.tags.includes(this.value.trim())) detailDraft.tags.push(this.value.trim()); this.value=''; renderDetailModal();}" placeholder="输入标签按回车…" class="min-w-[100px] flex-1 bg-transparent text-xs outline-none" />
+          </div>
+          ${a.aiTags.length ? `
+            <div class="flex flex-wrap items-center gap-1 pt-1">
+              <span class="text-[11px] text-slate-400">AI 自动标签：</span>
+              ${a.aiTags.map(t => `<span class="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] text-teal-700">✦ ${t}</span>`).join('')}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+    updateDetailFooter();
+  }
+
+  function applyComplianceFix() {
+    const a = assets.find(x => x.id === detailAssetId);
+    if (!a?.hit) return;
+    detailDraft.title = detailDraft.title.replaceAll(a.hit.matched, a.hit.replace);
+    detailDraft.desc = detailDraft.desc.replaceAll(a.hit.matched, a.hit.replace);
+    showToast('已将建议词替换到标题与描述，点击右下角「保存并免费复检」即可生效');
+    renderDetailModal();
+  }
+
+  function updateDetailFooter() {
+    const a = assets.find(x => x.id === detailAssetId);
+    const dirty = isDetailDirty();
+    document.getElementById('detailFooter').innerHTML = `
+      <div class="flex items-center gap-2">
+        <button onclick="showToast('已移入回收站'); closeDetailModal();" class="rounded-lg px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50">移入回收站</button>
+        <button onclick="showToast('开始下载原件')" class="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/60">下载原件</button>
+      </div>
+      <div class="flex items-center gap-2">
+        ${(a.analysis === 'STORED_ONLY' || a.analysis === 'FAILED') ? `<button onclick="showToast('已提交 AI 理解')" class="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">✦ 补全 AI 理解</button>` : ''}
+        <button ${dirty ? '' : 'disabled'} onclick="saveDetail()" class="btn-primary rounded-lg px-4 py-2 text-xs font-semibold">
+          ${dirty ? '保存并免费复检' : '内容未修改'}
+        </button>
+      </div>
+    `;
+  }
+
+  function saveDetail() {
+    const a = assets.find(x => x.id === detailAssetId);
+    a.title = detailDraft.title;
+    a.desc = detailDraft.desc;
+    a.store = detailDraft.store;
+    a.shotRole = detailDraft.shotRole;
+    a.tags = [...detailDraft.tags];
+    if (a.light === 'BLOCKED' && !a.title.includes('全网第一') && !a.desc.includes('全网第一')) {
+      a.light = 'PASS';
+      a.hit = null;
+    }
+    showToast('已保存并完成免费合规复检');
+    renderDetailModal();
+    renderAll();
+  }
+
+  // ====== 弹窗 3：上传素材 ======
+  function openUploadModal() {
+    document.getElementById('uploadModal').classList.remove('hidden');
+    renderUploadModal();
+  }
+  function closeUploadModal() {
+    document.getElementById('uploadModal').classList.add('hidden');
+  }
+  function renderUploadModal() {
+    const pts = uploadQueue.length * 4;
+    document.getElementById('uploadQueueTitle').textContent = `待上传队列（${uploadQueue.length}）`;
+    document.getElementById('uploadQueueList').innerHTML = uploadQueue.map(u => `
+      <div class="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-2">
+        <div class="grid h-10 w-12 shrink-0 place-items-center rounded-lg text-lg" style="background:${u.bg}">${u.emoji}</div>
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-xs font-medium text-slate-800">${u.name}</div>
+          <div class="text-[11px] text-slate-500 font-mono">${u.size} · 待上传</div>
+        </div>
+        <button onclick="uploadQueue=uploadQueue.filter(x=>x.id!=='${u.id}'); renderUploadModal();" class="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700">✕</button>
+      </div>
+    `).join('');
+    document.getElementById('uploadAiSwitch').className = `relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition ${uploadAiEnabled ? 'bg-[#0073EB]' : 'bg-slate-300'}`;
+    document.getElementById('uploadAiKnob').className = `inline-block h-4 w-4 rounded-full bg-white shadow transition ${uploadAiEnabled ? 'translate-x-4' : 'translate-x-0.5'}`;
+    document.getElementById('uploadQuoteHint').innerHTML = uploadAiEnabled
+      ? `本次预计最多消耗 <strong class="font-mono text-slate-900">${pts}</strong> 积分（追加文件时自动更新报价，不会悄悄关闭开关）。`
+      : `已关闭 AI 理解，本次仅保存原文件（0 积分），入库后可随时补做。`;
+    document.getElementById('uploadPointsFooter').textContent = uploadAiEnabled ? `最多 ${pts} 积分` : '0 积分';
+    document.getElementById('uploadSubmitBtn').textContent = `${uploadAiEnabled ? '上传并理解' : '仅存储并上传'}（${uploadQueue.length}）`;
+  }
+  function toggleUploadAi() {
+    uploadAiEnabled = !uploadAiEnabled;
+    renderUploadModal();
+  }
+  function simulateAppendValid() {
+    uploadQueue.push({ id: 'u' + Date.now(), name: `门店实拍追加_${uploadQueue.length + 1}.jpg`, size: '2.8 MB', emoji: '📸', bg: '#dcfce7' });
+    showToast('已追加 1 个文件，AI 理解开关保持你的原设定并自动更新报价');
+    renderUploadModal();
+  }
+  function simulateAppendMixed() {
+    uploadQueue.push({ id: 'u' + Date.now(), name: `合法图片_${uploadQueue.length + 1}.png`, size: '4.1 MB', emoji: '🖼️', bg: '#e0f2fe' });
+    document.getElementById('uploadRejectedBox').classList.remove('hidden');
+    renderUploadModal();
+  }
+  function submitUploadDemo() {
+    closeUploadModal();
+    showToast(`已提交 ${uploadQueue.length} 个文件上传，AI 理解状态将自动轮询更新`);
+  }
+
+  // ====== 弹窗 4：批量整理 ======
+  function openBatchEditModal() {
+    document.getElementById('batchEditCount').textContent = selectedIds.size;
+    document.getElementById('batchTagInput').value = '';
+    document.getElementById('batchEditModal').classList.remove('hidden');
+  }
+  function applyBatchEdit() {
+    const tag = document.getElementById('batchTagInput').value.trim();
+    const role = document.getElementById('batchShotRole').value;
+    const store = document.getElementById('batchStore').value;
+    assets.forEach(a => {
+      if (!selectedIds.has(a.id)) return;
+      if (tag && !a.tags.includes(tag)) a.tags.push(tag);
+      if (role) a.shotRole = role;
+      if (store) a.store = store;
+    });
+    document.getElementById('batchEditModal').classList.add('hidden');
+    showToast(`已批量更新 ${selectedIds.size} 项素材`);
+    selectedIds.clear();
+    renderAll();
+  }
+
+  function openDesktopModal() {
+    showToast('桌面素材箱弹窗：新版将在触发同步后展示实时状态，并提供「只看桌面同步素材」一键筛选跳转');
+  }
+
+  // 初始化渲染
+  renderAll();
+</script>
+</body>
+</html>

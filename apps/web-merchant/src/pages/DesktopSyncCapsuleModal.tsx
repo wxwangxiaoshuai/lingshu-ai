@@ -49,6 +49,7 @@ export interface DesktopSyncCapsuleModalProps {
   readonly overview: MerchantDesktopSyncOverview | null;
   readonly onGoDesktopSettings: () => void;
   readonly onSyncTriggered: () => void;
+  readonly onViewSyncedAssets?: () => void;
 }
 
 const BATCH_STATUS_META: Readonly<Record<string, { readonly label: string; readonly tone: 'green' | 'blue' | 'orange' | 'red' | 'gray' }>> = {
@@ -64,6 +65,7 @@ export function DesktopSyncCapsuleModal({
   overview,
   onGoDesktopSettings,
   onSyncTriggered,
+  onViewSyncedAssets,
 }: DesktopSyncCapsuleModalProps) {
   const [open, setOpen] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -105,10 +107,17 @@ export function DesktopSyncCapsuleModal({
         title="桌面素材箱与本机同步"
         description="门店电脑本地授权目录单向只读入库，严禁云端随意扫盘。"
         footer={
-          <div className="flex items-center justify-between gap-3">
-            <Button variant="secondary" onClick={() => { setOpen(false); onGoDesktopSettings(); }}>
-              管理桌面端绑定
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={() => { setOpen(false); onGoDesktopSettings(); }}>
+                管理桌面端绑定
+              </Button>
+              {onViewSyncedAssets && (
+                <Button variant="ghost" onClick={() => { setOpen(false); onViewSyncedAssets(); }}>
+                  查看桌面同步素材
+                </Button>
+              )}
+            </div>
             <Button variant="primary" onClick={() => setOpen(false)}>
               完成
             </Button>

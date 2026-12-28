@@ -21,7 +21,8 @@ export function assetFilters(tx: TenantTx, tenantId: TenantId, range: AssetRange
   return tenantWhere(a, tenantId, visible(range), eq(a.status, q.status), q.scope && eq(a.scope,q.scope),
     q.mediaType && eq(a.mediaType,q.mediaType), q.shotRole && eq(a.shotRole,q.shotRole),
     q.aspectRatio ? eq(a.aspectRatio,q.aspectRatio) : undefined,
-    q.compliance && eq(a.light,q.compliance), q.source && eq(a.source,q.source),
+    q.compliance && eq(a.light,q.compliance), q.analysis && eq(a.analysis,q.analysis),
+    q.source && eq(a.source,q.source),
     match ? exists(match) : undefined,
     q.q ? sql`strpos(lower(concat_ws(' ',${a.title},${a.description},${a.aiSummary},${a.ocrText},${a.transcript},
       array_to_string(${a.tags},' '),array_to_string(${a.semanticTags},' '))),lower(${q.q})) > 0` : undefined);

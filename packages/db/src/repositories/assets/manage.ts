@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { AppError, type AssetId, type BrandAnchorSlot, type TenantId } from '@lingshu/shared';
+import { AppError, AssetIdSchema, type AssetId, type BrandAnchorSlot, type TenantId } from '@lingshu/shared';
 import { tenantWhere } from '../../tenant-scope.js';
 import type { TenantTx } from '../../client.js';
 import { mediaAssets as a, assetAnchors as slots, assetRefs, filePins } from '../../schema/assets.js';
@@ -93,4 +93,54 @@ export async function trashAssets(tx:TenantTx,tenantId:TenantId,ids:AssetId[],pr
   if(trash.length)await tx.update(a).set({status:'TRASHED',revision,updatedAt:new Date(),
     trashUntil:sql`now()+interval '168 hours'`}).where(tenantWhere(a,tenantId,inArray(a.id,trash),eq(a.status,'ACTIVE')));
   return {archive,trash};
+}
+
+/** 批量恢复回收站或归档保护中的素材至全部素材。 */
+export async function restoreAssets(tx: TenantTx, tenantId: TenantId, ids: readonly AssetId[]) {
+  if (!ids.length) return [];
+  const revision = sql`${a.revision}+1`;
+  await tx.update(a).set({ status: 'ACTIVE', trashUntil: null, revision, updatedAt: new Date() })
+    .where(tenantWhere(a, tenantId, inArray(a.id, [...ids]), inArray(a.status, ['TRASHED', 'ARCHIVED_REF'])));
+  return [...ids];
+}
+
+/** 批量彻底清除非活跃且无有效引用的素材，并释放底层存储引用与理解衍生数据。 */
+export async function purgeAssets(tx: TenantTx, tenantId: TenantId, rows: readonly AssetRow[]) {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => AssetIdSchema.parse(r.id));
+  await detachAsset(tx, tenantId, ids);
+  for (const row of rows) {
+    await releaseAssetFiles(tx, tenantId, row);
+  }
+  const revision = sql`${a.revision}+1`;
+  await tx.update(a).set({
+    status: 'PURGED',
+    trashUntil: null,
+    embedding: null,
+    transcript: null,
+    aiSummary: null,
+    ocrText: null,
+    semanticTags: [],
+    revision,
+    updatedAt: new Date(),
+  }).where(tenantWhere(a, tenantId, inArray(a.id, ids), inArray(a.status, ['TRASHED', 'ARCHIVED_REF'])));
+  return ids;
+}
+
+/** 按门店范围锁定回收站待清空素材（含 +1 探针行以返回剩余条数）。 */
+export async function lockTrashedAssets(
+  tx: TenantTx,
+  tenantId: TenantId,
+  storeId: string | undefined,
+  limit: number,
+) {
+  return tx.select().from(a).where(
+    tenantWhere(
+      a,
+      tenantId,
+      eq(a.status, 'TRASHED'),
+      storeId ? eq(a.storeId, storeId) : undefined,
+      isNull(a.currentAttempt),
+    ),
+  ).orderBy(asc(a.id)).limit(limit + 1).for('update');
 }

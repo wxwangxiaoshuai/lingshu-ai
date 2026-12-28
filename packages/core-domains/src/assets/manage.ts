@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
   AppError, AssetAnchorViewSchema, BrandAnchorSlotSchema, assertPermission, type TenantContext,
-  type AssetBatch, type AssetAction, type AssetCommand, type AssetId, type AssetAnchors, type BrandAnchorSlot,
+  type AssetBatch, type AssetBatchEdit, type AssetEmptyTrash, type AssetAction, type AssetCommand, type AssetId, type AssetAnchors, type BrandAnchorSlot,
   type StoreId, type AssetPatch,
 } from '@lingshu/shared';
+import { batchEdit, batchPurge, batchRestore, emptyTrash } from './batch-manage.js';
 import {
   batchAssetRefs, trashAssets, activeAssetRefs, anchorRows, assetClock, assetEvent, assetView, detachAsset, lockAssets,
   releaseAssetFiles, replaceAnchor, storeRepository, updateAsset, withTenantTransaction, writeAssetEvent,
@@ -185,6 +186,10 @@ export function createAssetManagement(
   return {
     batch:(ctx:TenantContext,input:AssetBatch,preview:boolean)=>
       withTenantTransaction(db,ctx.tenantId,tx=>batch(tx,ctx,input,preview)),
+    batchRestore:(ctx:TenantContext,input:AssetBatch)=>batchRestore(db,ctx,input),
+    batchPurge:(ctx:TenantContext,input:AssetBatch)=>batchPurge(db,ctx,input),
+    emptyTrash:(ctx:TenantContext,input:AssetEmptyTrash)=>emptyTrash(db,ctx,input),
+    batchEdit:(ctx:TenantContext,input:AssetBatchEdit)=>batchEdit(db,ctx,input,guard,onGeoAnchorsBlocked),
     edit:(ctx:TenantContext,id:AssetId,input:AssetPatch)=>edit(db,ctx,id,input,guard,onGeoAnchorsBlocked),
     change:(ctx:TenantContext,id:AssetId,action:AssetAction,input:AssetCommand)=>
       withTenantTransaction(db,ctx.tenantId,tx=>lifecycle(tx,ctx,id,action,input)),
