@@ -1,0 +1,2068 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>畅营家 · AI 搜店获客 UX 精修高保真原型（大白话文案版）</title>
+<style>
+  :root {
+    --brand: #0073EB;
+    --signal: #0085FF;
+    --action: #0065CE;
+    --pressed: #0054AF;
+    --selected: #E5F4FF;
+    --selected-border: #BBDDFD;
+    --accent: #00D6B9;
+    --ink: #172438;
+    --secondary: #475B74;
+    --muted: #5D6B7E;
+    --line: #E1E9F3;
+    --edge: #CBD8E9;
+    --bg: #F5F9FE;
+    --subtle: #F2F6FB;
+    --white: #FFFFFF;
+
+    --green: #34C724;
+    --green-bg: #D9F5D6;
+    --green-fg: #237919;
+    --orange: #FF8800;
+    --orange-bg: #FEEAD2;
+    --orange-fg: #9E5501;
+    --red: #F54A45;
+    --red-bg: #FDE2E2;
+    --red-fg: #BC322B;
+    --blue-bg: #E8F0FF;
+    --blue-fg: #0A4FD6;
+    --teal-bg: #D5F6F2;
+    --teal-fg: #067768;
+    --gray-bg: #F2F6FB;
+    --gray-fg: #5D6B7E;
+
+    --gradient-ai: linear-gradient(120deg, #0073EB 0%, #007BB8 55%, #007E76 100%);
+    --gradient-ai-soft: linear-gradient(120deg, #EBF5FF 0%, #E7FAF7 100%);
+    --shadow-card: 0 1px 2px rgba(23, 36, 56, 0.03);
+    --shadow-float: 0 10px 28px rgba(23, 36, 56, 0.12);
+    --shadow-modal: 0 24px 60px rgba(16, 26, 54, 0.18), 0 4px 16px rgba(16, 26, 54, 0.06);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: "HarmonyOS Sans SC", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+  .icon { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .icon-sm { width: 13px; height: 13px; }
+
+  /* 顶部原型演示栏 */
+  .proto-bar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: #101A36; color: #FFFFFF;
+    padding: 8px 20px; font-size: 12px;
+  }
+  .proto-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .proto-tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(0, 133, 255, 0.25); color: #CBE6FF; border: 1px solid rgba(0, 133, 255, 0.4);
+    padding: 2px 8px; border-radius: 999px; font-weight: 500;
+  }
+  .proto-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .proto-switch { display: inline-flex; background: rgba(255,255,255,0.09); padding: 2px; border-radius: 7px; gap: 2px; }
+  .proto-switch button {
+    border: none; background: transparent; color: #B4C2D2;
+    padding: 4px 10px; border-radius: 5px; font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .proto-switch button.active { background: var(--brand); color: #FFFFFF; }
+  .proto-switch button:hover:not(.active) { color: #FFFFFF; }
+
+  /* 商家端主壳层 */
+  .app-shell { display: flex; min-height: calc(100vh - 42px); }
+  .sidebar {
+    width: 184px; flex-shrink: 0;
+    background: var(--white); border-right: 1px solid var(--line);
+    padding: 16px 10px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .brand-logo {
+    display: flex; align-items: center; gap: 9px; padding: 6px 10px 16px;
+    font-weight: 600; font-size: 15px; color: var(--ink);
+  }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px;
+    background: var(--gradient-ai); display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 7px;
+    color: var(--secondary); font-size: 13px; cursor: pointer; border: none; background: transparent; text-align: left; width: 100%;
+    transition: background 0.12s, color 0.12s;
+  }
+  .nav-item:hover { background: var(--subtle); color: var(--ink); }
+  .nav-item.active { background: var(--selected); color: var(--brand); font-weight: 600; }
+  .nav-divider { height: 1px; background: var(--line); margin: 8px 6px; }
+
+  .main-stage { flex: 1; min-width: 0; padding: 24px 28px 56px; max-width: 1280px; margin: 0 auto; width: 100%; }
+
+  /* 按钮体系 */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 32px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500;
+    cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--ink);
+    transition: background 0.14s, border-color 0.14s, color 0.14s; white-space: nowrap;
+  }
+  .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+    outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px rgba(0, 133, 255, 0.16);
+  }
+  .btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
+  .btn-lg { height: 38px; padding: 0 18px; font-size: 14px; }
+  .btn-primary { background: var(--brand); color: #FFFFFF; }
+  .btn-primary:hover { background: var(--action); }
+  .btn-primary:active { background: var(--pressed); }
+  .btn-ai { background: var(--gradient-ai); color: #FFFFFF; }
+  .btn-ai:hover { filter: brightness(1.06); }
+  .btn-secondary { background: var(--white); border-color: var(--edge); color: var(--ink); }
+  .btn-secondary:hover { background: var(--subtle); border-color: #B4C2D2; }
+  .btn-ghost { color: var(--secondary); }
+  .btn-ghost:hover { background: var(--subtle); color: var(--ink); }
+  .btn-text { color: var(--action); padding: 0 6px; height: 28px; font-size: 12px; }
+  .btn-text:hover { background: var(--selected); }
+  .btn-danger { background: #CF3640; color: #FFFFFF; }
+  .btn-danger:hover { background: #B92832; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* 控件 */
+  .select, .input, .textarea {
+    height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--edge);
+    background: var(--white); color: var(--ink); font-size: 13px; font-family: inherit;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .input-search { padding-left: 30px; width: 230px; }
+  .search-wrap { position: relative; display: inline-flex; align-items: center; }
+  .search-wrap .icon { position: absolute; left: 9px; color: var(--muted); pointer-events: none; }
+  .textarea { height: auto; padding: 9px 11px; resize: vertical; line-height: 1.65; }
+
+  /* 徽章 */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap;
+  }
+  .badge-green { background: var(--green-bg); color: var(--green-fg); }
+  .badge-orange { background: var(--orange-bg); color: var(--orange-fg); }
+  .badge-red { background: var(--red-bg); color: var(--red-fg); }
+  .badge-blue { background: var(--blue-bg); color: var(--blue-fg); }
+  .badge-teal { background: var(--teal-bg); color: var(--teal-fg); }
+  .badge-gray { background: var(--gray-bg); color: var(--gray-fg); }
+
+  /* 画布与排版 */
+  .surface {
+    background: var(--white); border: 1px solid var(--line); border-radius: 12px;
+    padding: 20px; box-shadow: var(--shadow-card);
+  }
+  .page-header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .page-title { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+  .page-desc { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+  .page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* 体验版升级轻横幅 */
+  .trial-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: #FFF9F0; border: 1px solid #FBE0BE; border-radius: 10px;
+    padding: 10px 16px; margin-bottom: 14px; font-size: 13px;
+  }
+
+  /* 新手迎新画布（0 数据态） */
+  .onboarding-hero {
+    background: var(--white); border: 1px solid var(--line); border-radius: 14px;
+    padding: 32px 28px; display: flex; flex-direction: column; gap: 24px;
+  }
+  .onboard-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 820px) { .onboard-steps { grid-template-columns: 1fr; } }
+  .onboard-step {
+    border: 1px solid var(--line); border-radius: 10px; padding: 16px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .step-num {
+    width: 24px; height: 24px; border-radius: 6px; background: var(--selected); color: var(--brand);
+    font-weight: 700; font-size: 12px; display: grid; place-items: center; margin-bottom: 4px;
+  }
+
+  /* KPI 4 格 */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  @media (max-width: 1024px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi-card {
+    background: var(--white); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); }
+  .kpi-value { font-size: 22px; font-weight: 600; margin: 2px 0; color: var(--ink); }
+  .kpi-sub { font-size: 12px; color: var(--muted); }
+  .ring {
+    width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0;
+    background: conic-gradient(var(--brand) 0% 58%, var(--line) 58% 100%);
+    display: grid; place-items: center;
+  }
+  .ring-inner {
+    width: 36px; height: 36px; border-radius: 50%; background: var(--white);
+    display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--brand);
+  }
+
+  /* 动态下一步行动指引条 */
+  .radar-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--gradient-ai-soft); border: 1px solid var(--selected-border); border-radius: 10px;
+    padding: 11px 16px; margin-bottom: 18px;
+  }
+  .radar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .radar-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--signal);
+    box-shadow: 0 0 0 4px rgba(0, 133, 255, 0.16); flex-shrink: 0;
+  }
+  .radar-text { font-size: 13px; color: var(--ink); }
+  .radar-text strong { color: var(--action); font-weight: 600; }
+
+  /* Tabs */
+  .tabs {
+    display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line);
+    margin-bottom: 16px; overflow-x: auto;
+  }
+  .tab-btn {
+    position: relative; border: none; background: transparent; padding: 10px 14px;
+    font-size: 13px; font-weight: 500; color: var(--secondary); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--ink); }
+  .tab-btn.active { color: var(--brand); font-weight: 600; }
+  .tab-btn.active::after {
+    content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px;
+    background: var(--signal); border-radius: 2px;
+  }
+  .tab-count {
+    font-size: 11px; padding: 0 6px; border-radius: 999px;
+    background: var(--subtle); color: var(--muted); font-weight: 500;
+  }
+  .tab-btn.active .tab-count { background: var(--selected); color: var(--action); }
+
+  /* 工具栏 & 筛选胶囊 */
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .filter-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pill-btn {
+    height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--white); color: var(--secondary); font-size: 12px; cursor: pointer;
+    transition: all 0.12s;
+  }
+  .pill-btn:hover { border-color: var(--edge); color: var(--ink); }
+  .pill-btn.active { background: var(--selected); border-color: var(--selected-border); color: var(--action); font-weight: 600; }
+
+  /* 批量勾选浮动条 */
+  .batch-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--selected); border: 1px solid var(--selected-border); border-radius: 8px;
+    padding: 8px 14px; margin-bottom: 12px; font-size: 12px;
+  }
+
+  /* 轻量表格（白底表头） */
+  .table-wrap { width: 100%; overflow-x: auto; }
+  table.light-table { width: 100%; border-collapse: collapse; }
+  table.light-table th {
+    text-align: left; font-size: 12px; font-weight: 500; color: var(--muted);
+    background: var(--white); border-bottom: 1px solid var(--line); padding: 10px 12px; white-space: nowrap;
+  }
+  table.light-table td {
+    padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle;
+  }
+  table.light-table tr:last-child td { border-bottom: none; }
+  table.light-table tr:hover td { background: #FAFBFD; }
+  .col-right { text-align: right; }
+
+  /* 引擎状态胶囊（带微圆点） */
+  .engine-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 500;
+    border: 1px solid transparent; cursor: pointer; transition: filter 0.12s;
+  }
+  .engine-chip:hover { filter: brightness(0.95); }
+  .engine-chip .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .engine-chip.win { background: var(--green-bg); color: var(--green-fg); }
+  .engine-chip.win .dot { background: var(--green); }
+  .engine-chip.miss { background: var(--orange-bg); color: var(--orange-fg); }
+  .engine-chip.miss .dot { background: var(--orange); }
+  .engine-chip.pending { background: var(--gray-bg); color: var(--gray-fg); }
+  .engine-chip.pending .dot { background: var(--signal); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  /* 更多菜单 */
+  .more-wrap { position: relative; display: inline-block; }
+  .more-menu {
+    position: absolute; right: 0; top: 32px; z-index: 30; min-width: 152px;
+    background: var(--white); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: var(--shadow-float); padding: 4px; display: none;
+  }
+  .more-menu.open { display: flex; flex-direction: column; }
+  .more-menu button {
+    border: none; background: transparent; text-align: left; padding: 7px 10px;
+    border-radius: 5px; font-size: 12px; color: var(--ink); cursor: pointer;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .more-menu button:hover { background: var(--subtle); }
+  .more-menu button.danger { color: var(--red-fg); }
+
+  /* Tab 2 官方名片双栏 */
+  .anchor-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 960px) { .anchor-grid { grid-template-columns: 1fr; } }
+  .preview-frame {
+    background: var(--subtle); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+  }
+  .preview-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
+  .seg-ctrl {
+    display: inline-flex; background: var(--white); border: 1px solid var(--line); border-radius: 7px; padding: 2px;
+  }
+  .seg-ctrl button {
+    border: none; background: transparent; padding: 4px 10px; border-radius: 5px;
+    font-size: 12px; color: var(--secondary); cursor: pointer;
+  }
+  .seg-ctrl button.active { background: var(--selected); color: var(--action); font-weight: 600; }
+
+  .card-mockup {
+    background: var(--white); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+    margin: 0 auto; transition: max-width 0.2s;
+  }
+  .card-mockup.mobile { max-width: 360px; }
+  .card-mockup.desktop { max-width: 100%; }
+  .mock-cover {
+    height: 152px; background: linear-gradient(125deg, #0C3166 0%, #0073EB 58%, #00B8A9 100%);
+    color: #fff; padding: 18px; display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .mock-body { padding: 16px; display: flex; flex-direction: column; gap: 11px; }
+  .mock-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
+  .mock-cta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 4px; }
+
+  /* 进度条与清单 */
+  .progress-track { height: 6px; border-radius: 999px; background: var(--subtle); overflow: hidden; margin: 8px 0 12px; }
+  .progress-fill { height: 100%; background: var(--brand); border-radius: 999px; transition: width 0.25s; }
+  .checklist { display: flex; flex-direction: column; gap: 9px; }
+  .check-item { display: flex; align-items: center; justify-content: space-between; font-size: 13px; padding: 4px 0; }
+  .divider { height: 1px; background: var(--line); margin: 14px 0; }
+  .sync-callout {
+    background: var(--selected); border: 1px solid var(--selected-border); border-radius: 8px;
+    padding: 10px 12px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 12px;
+  }
+
+  /* Tab 3 紧凑汇总条 */
+  .compact-metrics {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 12px 16px; background: var(--white); border: 1px solid var(--line); border-radius: 10px;
+    margin-bottom: 14px;
+  }
+  .compact-stats { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  .compact-stat span { font-size: 12px; color: var(--muted); margin-right: 6px; }
+  .compact-stat strong { font-size: 15px; color: var(--ink); }
+
+  /* Tab 4 地图与同行 */
+  .poi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  @media (max-width: 820px) { .poi-grid { grid-template-columns: 1fr; } }
+  .poi-card {
+    border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--white);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .platform-badge {
+    width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+  }
+  .diff-box {
+    background: #FFF9F2; border: 1px solid #FBE0BE; border-radius: 8px; padding: 10px 12px;
+    font-size: 12px; color: var(--ink); display: flex; flex-direction: column; gap: 4px;
+  }
+  .comp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 960px) { .comp-grid { grid-template-columns: 1fr; } }
+  .comp-card {
+    border: 1px solid var(--line); border-radius: 10px; padding: 15px; background: var(--white);
+    display: flex; flex-direction: column; gap: 10px; justify-content: space-between;
+  }
+  .angle-box {
+    background: var(--subtle); border-radius: 7px; padding: 8px 10px; font-size: 12px;
+    color: var(--ink); display: flex; flex-direction: column; gap: 4px;
+  }
+
+  /* 居中大弹窗 */
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 60; background: rgba(16, 26, 54, 0.44);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-mask.open { display: flex; }
+  .modal {
+    background: var(--white); border-radius: 16px; box-shadow: var(--shadow-modal);
+    width: 100%; max-width: 840px; max-height: 86vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal.sm { max-width: 520px; }
+  .modal-header {
+    padding: 16px 20px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  }
+  .modal-title { font-size: 16px; font-weight: 600; margin: 0; }
+  .modal-sub { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+  .modal-body { padding: 18px 20px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+  .modal-footer {
+    padding: 12px 20px; border-top: 1px solid var(--line); background: #FAFBFD;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+
+  /* 渠道选择卡片 */
+  .channel-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  @media (max-width: 640px) { .channel-grid { grid-template-columns: repeat(2, 1fr); } }
+  .channel-card {
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 4px; background: var(--white); text-align: left;
+    transition: all 0.12s;
+  }
+  .channel-card:hover { border-color: var(--edge); }
+  .channel-card.selected { border-color: var(--signal); background: var(--selected); }
+  .channel-card-top { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; }
+  .channel-card-sub { font-size: 11px; color: var(--muted); }
+
+  /* 流式生成进度轨 */
+  .stream-rail {
+    border: 1px solid var(--line); border-radius: 10px; padding: 18px; background: #FAFBFD;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .stream-step { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  .stream-step.done { color: var(--green-fg); }
+  .stream-step.active { color: var(--brand); font-weight: 600; }
+
+  /* 审稿切页 & 配图缩略图 */
+  .variant-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .vtab {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--white); font-size: 12px; cursor: pointer;
+  }
+  .vtab.active { border-color: var(--signal); background: var(--selected); color: var(--action); font-weight: 600; }
+
+  .media-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; }
+  .media-thumb {
+    width: 96px; height: 116px; border-radius: 8px; border: 1px solid var(--line); flex-shrink: 0;
+    padding: 8px; display: flex; flex-direction: column; justify-content: space-between;
+    font-size: 11px; color: #FFFFFF; position: relative; cursor: pointer;
+  }
+  .media-thumb.photo-1 { background: linear-gradient(145deg, #1E3A5F, #3B7AC7); }
+  .media-thumb.photo-2 { background: linear-gradient(145deg, #155E75, #0EA5E9); }
+  .media-thumb.card-34 { background: linear-gradient(160deg, #0054AF, #00A896); }
+  .media-add {
+    width: 96px; height: 116px; border-radius: 8px; border: 1px dashed var(--edge); flex-shrink: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    color: var(--muted); font-size: 11px; cursor: pointer; background: var(--white);
+  }
+  .media-add:hover { border-color: var(--signal); color: var(--action); background: var(--selected); }
+
+  /* 对话工作台 5 张对话卡片 */
+  .chat-thread { display: flex; flex-direction: column; gap: 22px; max-width: 820px; margin: 0 auto; }
+  .chat-user {
+    align-self: flex-end; background: var(--brand); color: #FFFFFF;
+    padding: 9px 14px; border-radius: 14px 14px 4px 14px; font-size: 13px; max-width: 78%;
+  }
+  .chat-ai-wrap { display: flex; flex-direction: column; gap: 8px; }
+  .chat-ai-text { font-size: 13px; color: var(--ink); }
+  .a2ui-card {
+    background: var(--white); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+    box-shadow: var(--shadow-card);
+  }
+  .a2ui-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .a2ui-title { font-size: 14px; font-weight: 600; }
+  .a2ui-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .a2ui-foot {
+    padding: 10px 16px; border-top: 1px solid var(--line); background: #FAFBFD;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .a2ui-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px;
+  }
+  .a2ui-converged {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: var(--white); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 14px; font-size: 13px; color: var(--secondary);
+  }
+
+  /* Toast */
+  .toast-box {
+    position: fixed; right: 24px; bottom: 24px; z-index: 80;
+    background: #172438; color: #FFFFFF; padding: 10px 16px; border-radius: 8px;
+    font-size: 13px; box-shadow: 0 12px 32px rgba(0,0,0,0.22); display: none;
+  }
+  .toast-box.show { display: block; animation: fadeIn 0.18s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .flex-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .flex-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+
+<!-- 原型控制顶条 -->
+<div class="proto-bar">
+  <div class="proto-left">
+    <span class="proto-tag">畅营家 · 静态演示，未接真实接口</span>
+    <div class="proto-group" id="state-switcher-wrap">
+      <span style="color:#9FBCD9">模拟场景：</span>
+      <div class="proto-switch">
+        <button id="st-normal" class="active" onclick="setScenario('normal')">正常使用中</button>
+        <button id="st-empty" onclick="setScenario('empty')">第一次进入</button>
+        <button id="st-trial" onclick="setScenario('trial')">体验版提示</button>
+      </div>
+    </div>
+  </div>
+  <div class="proto-switch" role="tablist" aria-label="原型视图切换">
+    <button id="view-merchant-btn" class="active" onclick="switchSurface('merchant')">AI 搜店获客主页</button>
+    <button id="view-workbench-btn" onclick="switchSurface('workbench')">总管家对话卡片（5 张）</button>
+  </div>
+</div>
+
+<!-- ==================== 视图一：商家端 AI 搜店获客 ==================== -->
+<div id="surface-merchant" class="app-shell">
+  <aside class="sidebar">
+    <div class="brand-logo"><span class="brand-mark">畅</span> 畅营家</div>
+    <button class="nav-item" onclick="switchSurface('workbench')">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg>
+      AI 总管家
+    </button>
+    <button class="nav-item active">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      AI 搜店获客
+    </button>
+    <button class="nav-item" onclick="showToast('进入追爆中心')">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9z"/></svg>
+      追爆中心
+    </button>
+    <button class="nav-item" onclick="showToast('进入私域中心')">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg>
+      私域中心
+    </button>
+    <button class="nav-item" onclick="showToast('进入线索中心')">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      线索中心
+    </button>
+    <div class="nav-divider"></div>
+    <button class="nav-item" onclick="showToast('进入门店素材库')">
+      <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>
+      门店素材库
+    </button>
+    <button class="nav-item" onclick="showToast('进入电脑助手设置')">
+      <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      电脑助手
+    </button>
+  </aside>
+
+  <main class="main-stage">
+    <!-- 页头 -->
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">
+          AI 搜店获客
+          <span class="badge badge-teal hidden" id="trial-title-badge">体验版 · 暂未对外公开</span>
+        </h1>
+        <p class="page-desc">让顾客在豆包、DeepSeek、腾讯元宝搜本地好店时，主动推荐你的门店。</p>
+      </div>
+      <div class="page-actions">
+        <select class="select" aria-label="统计时间" onchange="changePeriod(this.value)">
+          <option value="7">近 7 天</option>
+          <option value="30" selected>近 30 天</option>
+          <option value="90">近 90 天</option>
+        </select>
+        <select class="select" aria-label="切换门店" onchange="showToast('已切换门店：' + this.options[this.selectedIndex].text)">
+          <option>静安寺旗舰店</option>
+          <option>徐家汇体验店</option>
+        </select>
+        <button class="btn btn-secondary" onclick="switchSurface('workbench')">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg>
+          让总管家帮我办
+        </button>
+        <button class="btn btn-ai" onclick="openDiagnoseAction()">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          查一下 AI 怎么推荐我
+        </button>
+      </div>
+    </div>
+
+    <!-- 体验版轻提示条 -->
+    <div class="trial-banner hidden" id="trial-banner">
+      <div class="flex-row">
+        <span class="badge badge-orange">名片尚未对外公开</span>
+        <span>你的官方门店名片已经做好，升级基础版就能一键公开，让豆包、DeepSeek、元宝都能搜到你，还能自动发文章抢推荐。</span>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="showToast('前往套餐页升级')">升级开启全网推荐 →</button>
+    </div>
+
+    <!-- 第一次进入（0 数据迎新画布） -->
+    <section id="empty-onboarding" class="onboarding-hero hidden">
+      <div class="flex-between">
+        <div>
+          <span class="badge badge-blue" style="margin-bottom:8px">3 分钟上手 · 跟着走就行</span>
+          <h2 style="margin:0;font-size:18px;font-weight:600">先查查：顾客在豆包、DeepSeek、元宝找店时，AI 推荐了你还是同行？</h2>
+          <p class="muted" style="margin:6px 0 0;font-size:13px">点右侧按钮，系统会自动帮你查一遍，顺手把门店官方名片也生成好。</p>
+        </div>
+        <button class="btn btn-ai btn-lg" onclick="runOnboardingDiagnose()">立即免费查一次 →</button>
+      </div>
+      <div class="onboard-steps">
+        <div class="onboard-step">
+          <div class="step-num">1</div>
+          <strong>查清 AI 怎么说你</strong>
+          <span class="muted">系统自动挑出顾客最常问的 4–6 个问题，去三大 AI 里实查有没有提到你、提了哪家同行。</span>
+        </div>
+        <div class="onboard-step">
+          <div class="step-num">2</div>
+          <strong>做好官方门店名片</strong>
+          <span class="muted">不用自己建网站，一键生成让 AI 看得懂的官方介绍页，直接挂上企微二维码和电话。</span>
+        </div>
+        <div class="onboard-step">
+          <div class="step-num">3</div>
+          <strong>没提我的问题，发文章抢推荐</strong>
+          <span class="muted">系统按同行经验自动挑好平台、写好文章和配图，发布后让 AI 持续记住并推荐你的店。</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 正常使用主视图 -->
+    <div id="normal-workspace">
+      <!-- 4 格 KPI -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div>
+            <div class="kpi-label">AI 推荐到你的比例</div>
+            <div class="kpi-value tabular" id="kpi-mention">58%</div>
+            <div class="kpi-sub">近 <span class="period-val">30</span> 天查了 12 次，7 次提到了本店</div>
+          </div>
+          <div class="ring"><div class="ring-inner tabular" id="kpi-ring">58%</div></div>
+        </div>
+        <div class="kpi-card">
+          <div>
+            <div class="kpi-label">AI 来读过你名片</div>
+            <div class="kpi-value tabular">426 次</div>
+            <div class="kpi-sub" id="kpi-anchor-sub">1 / 3 家门店已对外公开</div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div>
+            <div class="kpi-label">近 <span class="period-val">30</span> 天带来咨询</div>
+            <div class="kpi-value tabular">19 人</div>
+            <div class="kpi-sub"><button class="btn btn-text" style="padding:0;height:auto" onclick="showToast('前往线索中心查看这 19 位顾客')">去线索中心看顾客 →</button></div>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div>
+            <div class="kpi-label">近 <span class="period-val">30</span> 天带来成交</div>
+            <div class="kpi-value tabular">¥28,600</div>
+            <div class="kpi-sub"><button class="btn btn-text" style="padding:0;height:auto" onclick="openModal('modal-roi')">看哪个问题带来的成交 →</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 动态下一步行动指引条 -->
+      <div class="radar-banner" id="radar-banner">
+        <div class="radar-left">
+          <span class="radar-dot"></span>
+          <span class="radar-text" id="radar-text">
+            <strong>建议先做这 2 件事：</strong>有 <strong>2 个</strong> 顾客常问的问题 AI 还没推荐你，另外 <strong>大众点评</strong> 上的营业时间写错了。
+          </span>
+        </div>
+        <div class="flex-row">
+          <button class="btn btn-secondary btn-sm" id="radar-poi-btn" onclick="switchTab('poi')">去改大众点评</button>
+          <button class="btn btn-primary btn-sm" onclick="openComposeModal('上海静安区靠谱的隐形矫正推荐')">写文章抢推荐 →</button>
+        </div>
+      </div>
+
+      <!-- 4 个大白话纯净 Tab -->
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" id="tab-keywords" onclick="switchTab('keywords')">
+          顾客怎么搜我 <span class="tab-count tabular">4</span>
+        </button>
+        <button class="tab-btn" id="tab-anchors" onclick="switchTab('anchors')">
+          官方门店名片 <span class="badge badge-green" id="tab-anchor-badge" style="font-size:11px;padding:1px 6px">已公开</span>
+        </button>
+        <button class="tab-btn" id="tab-syndicate" onclick="switchTab('syndicate')">
+          发文章抢曝光 <span class="tab-count tabular">5</span>
+        </button>
+        <button class="tab-btn" id="tab-poi" onclick="switchTab('poi')">
+          地图信息与周边同行 <span class="badge badge-orange" id="tab-poi-badge" style="font-size:11px;padding:1px 6px">1 处要改</span>
+        </button>
+      </div>
+
+      <!-- ==================== TAB 1: 顾客怎么搜我 ==================== -->
+      <section id="panel-keywords" class="surface">
+        <div class="toolbar">
+          <div class="filter-pills">
+            <button class="pill-btn active" onclick="filterKeywords('all', this)">全部 (4)</button>
+            <button class="pill-btn" onclick="filterKeywords('miss', this)">还没推荐我 (2)</button>
+            <button class="pill-btn" onclick="filterKeywords('win', this)">已推荐我 (2)</button>
+            <button class="pill-btn" onclick="filterKeywords('archived', this)">已停用 (1)</button>
+          </div>
+          <div class="flex-row">
+            <div class="search-wrap">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input class="input input-search" placeholder="搜问题或同行店名…" oninput="searchKeywords(this.value)" />
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="openModal('modal-add-keyword')">+ 加一个顾客问题</button>
+          </div>
+        </div>
+
+        <!-- 批量勾选行动条 -->
+        <div class="batch-bar hidden" id="kw-batch-bar">
+          <span style="color:var(--action);font-weight:600" id="kw-batch-count">已选 2 个问题</span>
+          <div class="flex-row">
+            <button class="btn btn-secondary btn-sm" onclick="openProbeModal('已选的顾客问题（一起重查）')">一起重新查一次</button>
+            <button class="btn btn-primary btn-sm" onclick="openComposeModal('上海静安区靠谱的隐形矫正推荐')">一起写文章抢推荐</button>
+            <button class="btn btn-ghost btn-sm" onclick="clearKwSelection()">取消勾选</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="light-table" id="kw-table">
+            <thead>
+              <tr>
+                <th style="width:36px"><input type="checkbox" id="kw-check-all" aria-label="全选" onchange="toggleAllKw(this)" /></th>
+                <th>顾客常问的问题（没推荐我的排在前面）</th>
+                <th>三大 AI 怎么回答（点标签看 AI 原话）</th>
+                <th class="tabular">咨询 / 成交</th>
+                <th class="col-right">下一步</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-state="miss" data-text="上海静安区靠谱的隐形矫正推荐 瑞尔齿科 马泷齿科">
+                <td><input type="checkbox" class="kw-check" onchange="updateBatchBar()" /></td>
+                <td>
+                  <div style="font-weight:600">上海静安区靠谱的隐形矫正推荐</div>
+                  <div class="muted">同城找店 · 关注同行：瑞尔齿科、马泷齿科</div>
+                </td>
+                <td>
+                  <div class="flex-row">
+                    <button class="engine-chip miss" onclick="openProof('上海静安区靠谱的隐形矫正推荐','豆包','没提我','豆包优先推荐了瑞尔齿科和拜博口腔，主要参考了知乎高赞问答和大众点评门店信息。')"><span class="dot"></span>豆包 · 没提我</button>
+                    <button class="engine-chip miss" onclick="openProof('上海静安区靠谱的隐形矫正推荐','DeepSeek','没提我','DeepSeek 列举了 4 家连锁口腔品牌，暂时还没看到你家门店的案例介绍。')"><span class="dot"></span>DeepSeek · 没提我</button>
+                    <button class="engine-chip win" onclick="openProof('上海静安区靠谱的隐形矫正推荐','腾讯元宝','排第 3','元宝在本地口碑榜里第 3 位推荐了你家，直接参考了你的官方门店名片。')"><span class="dot"></span>元宝 · 排第 3</button>
+                  </div>
+                </td>
+                <td class="tabular">3 人 / 1 单</td>
+                <td class="col-right">
+                  <div class="flex-row" style="justify-content:flex-end">
+                    <button class="btn btn-primary btn-sm" onclick="openComposeModal('上海静安区靠谱的隐形矫正推荐')">写文章抢推荐</button>
+                    <div class="more-wrap">
+                      <button class="btn btn-ghost btn-sm" aria-label="更多操作" onclick="toggleMore(this)">⋯</button>
+                      <div class="more-menu">
+                        <button onclick="openProbeModal('上海静安区靠谱的隐形矫正推荐')">重新查一次</button>
+                        <button onclick="showToast('打开修改问题与同行弹窗')">改问题或同行</button>
+                        <button class="danger" onclick="openEliminateModal('上海静安区靠谱的隐形矫正推荐')">不查这个问题了</button>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+
+              <tr data-state="miss" data-text="隐适美价格一般多少钱不踩坑 拜博口腔">
+                <td><input type="checkbox" class="kw-check" onchange="updateBatchBar()" /></td>
+                <td>
+                  <div style="font-weight:600">隐适美价格一般多少钱不踩坑</div>
+                  <div class="muted">问价格避坑 · 关注同行：拜博口腔</div>
+                </td>
+                <td>
+                  <div class="flex-row">
+                    <button class="engine-chip miss" onclick="openProof('隐适美价格一般多少钱不踩坑','豆包','没提我','豆包参考了知乎避坑贴和小红书报价单，你家目前还没有发过透明价目科普文章。')"><span class="dot"></span>豆包 · 没提我</button>
+                    <button class="engine-chip pending" onclick="showToast('正在用店内电脑帮你在 DeepSeek 实查，约 20 秒出结果')"><span class="dot"></span>DeepSeek · 查询中</button>
+                    <button class="engine-chip miss" onclick="openProof('隐适美价格一般多少钱不踩坑','腾讯元宝','没提我','元宝参考了公众号科普文章，建议发一篇透明价格避坑指南。')"><span class="dot"></span>元宝 · 没提我</button>
+                  </div>
+                </td>
+                <td class="tabular">1 人 / 0 单</td>
+                <td class="col-right">
+                  <div class="flex-row" style="justify-content:flex-end">
+                    <button class="btn btn-primary btn-sm" onclick="openComposeModal('隐适美价格一般多少钱不踩坑')">写文章抢推荐</button>
+                    <div class="more-wrap">
+                      <button class="btn btn-ghost btn-sm" aria-label="更多操作" onclick="toggleMore(this)">⋯</button>
+                      <div class="more-menu">
+                        <button onclick="openProbeModal('隐适美价格一般多少钱不踩坑')">重新查一次</button>
+                        <button onclick="showToast('打开修改问题与同行弹窗')">改问题或同行</button>
+                        <button class="danger" onclick="openEliminateModal('隐适美价格一般多少钱不踩坑')">不查这个问题了</button>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+
+              <tr data-state="win" data-text="静安寺附近儿童涂氟哪家环境好 极橙齿科">
+                <td><input type="checkbox" class="kw-check" onchange="updateBatchBar()" /></td>
+                <td>
+                  <div style="font-weight:600">静安寺附近儿童涂氟哪家环境好</div>
+                  <div class="muted">特色服务 · 关注同行：极橙齿科</div>
+                </td>
+                <td>
+                  <div class="flex-row">
+                    <button class="engine-chip win" onclick="openProof('静安寺附近儿童涂氟哪家环境好','豆包','排第 1','豆包第一个就推荐了你家，参考了你的官方门店名片和知乎家长实拍体验贴。')"><span class="dot"></span>豆包 · 排第 1</button>
+                    <button class="engine-chip win" onclick="openProof('静安寺附近儿童涂氟哪家环境好','DeepSeek','排第 2','DeepSeek 第 2 位推荐了你家，还提到了儿童独立诊室和周末营业时间。')"><span class="dot"></span>DeepSeek · 排第 2</button>
+                    <button class="engine-chip win" onclick="openProof('静安寺附近儿童涂氟哪家环境好','腾讯元宝','排第 1','腾讯元宝排第 1 推荐你家，并摘录了你家公众号的科普内容。')"><span class="dot"></span>元宝 · 排第 1</button>
+                  </div>
+                </td>
+                <td class="tabular">11 人 / 4 单</td>
+                <td class="col-right">
+                  <div class="flex-row" style="justify-content:flex-end">
+                    <button class="btn btn-secondary btn-sm" onclick="openProbeModal('静安寺附近儿童涂氟哪家环境好')">重查一下</button>
+                    <div class="more-wrap">
+                      <button class="btn btn-ghost btn-sm" aria-label="更多操作" onclick="toggleMore(this)">⋯</button>
+                      <div class="more-menu">
+                        <button onclick="openComposeModal('静安寺附近儿童涂氟哪家环境好')">再写一篇稳排名</button>
+                        <button onclick="showToast('打开修改问题与同行弹窗')">改问题或同行</button>
+                        <button class="danger" onclick="openEliminateModal('静安寺附近儿童涂氟哪家环境好')">不查这个问题了</button>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+
+              <tr data-state="win" data-text="上海周末能看牙的私立口腔诊所">
+                <td><input type="checkbox" class="kw-check" onchange="updateBatchBar()" /></td>
+                <td>
+                  <div style="font-weight:600">上海周末能看牙的私立口腔诊所</div>
+                  <div class="muted">营业时间场景</div>
+                </td>
+                <td>
+                  <div class="flex-row">
+                    <button class="engine-chip win" onclick="openProof('上海周末能看牙的私立口腔诊所','豆包','排第 2','豆包第 2 位推荐了你家，准确读到了营业时间 09:00-20:00。')"><span class="dot"></span>豆包 · 排第 2</button>
+                    <button class="engine-chip win" onclick="openProof('上海周末能看牙的私立口腔诊所','DeepSeek','提到了我','DeepSeek 在静安片区推荐清单里提到了你家门店。')"><span class="dot"></span>DeepSeek · 提到了我</button>
+                    <button class="engine-chip miss" onclick="openProof('上海周末能看牙的私立口腔诊所','腾讯元宝','没提我','元宝暂时没提你家，发一篇周末看牙攻略就能补上。')"><span class="dot"></span>元宝 · 没提我</button>
+                  </div>
+                </td>
+                <td class="tabular">4 人 / 2 单</td>
+                <td class="col-right">
+                  <div class="flex-row" style="justify-content:flex-end">
+                    <button class="btn btn-secondary btn-sm" onclick="openProbeModal('上海周末能看牙的私立口腔诊所')">重查一下</button>
+                    <div class="more-wrap">
+                      <button class="btn btn-ghost btn-sm" aria-label="更多操作" onclick="toggleMore(this)">⋯</button>
+                      <div class="more-menu">
+                        <button onclick="openComposeModal('上海周末能看牙的私立口腔诊所')">写文章抢推荐</button>
+                        <button onclick="showToast('打开修改问题与同行弹窗')">改问题或同行</button>
+                        <button class="danger" onclick="openEliminateModal('上海周末能看牙的私立口腔诊所')">不查这个问题了</button>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="flex-between" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+          <span class="muted tabular">已添加问题：4 / 20 个 · 本月免费实查已用：6 / 30 次</span>
+          <span class="muted">店内电脑助手：前台 MacBook Pro（在线，查排名免费）</span>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: 官方门店名片 ==================== -->
+      <section id="panel-anchors" class="hidden">
+        <div class="anchor-grid">
+          <div class="preview-frame">
+            <div class="preview-bar">
+              <div class="flex-row">
+                <span style="font-weight:600">顾客点开看到的样子</span>
+                <span class="muted">名片网址：p.cyjhub.com/yuexin-dental/jingan</span>
+              </div>
+              <div class="seg-ctrl">
+                <button class="active" onclick="setPreviewMode('mobile', this)">手机上</button>
+                <button onclick="setPreviewMode('desktop', this)">电脑上</button>
+              </div>
+            </div>
+            <div class="card-mockup mobile" id="anchor-mockup">
+              <div class="mock-cover">
+                <span class="badge" style="background:rgba(255,255,255,0.2);color:#fff;width:fit-content;margin-bottom:6px">官方认证门店名片</span>
+                <div style="font-size:17px;font-weight:600">悦心口腔 · 静安寺旗舰店</div>
+                <div style="font-size:12px;opacity:0.9">隐形矫正 · 儿童齿科 · 数字化种植</div>
+              </div>
+              <div class="mock-body">
+                <div class="mock-row"><span class="muted">所在城市</span><span>上海市 · 静安区</span></div>
+                <div class="mock-row"><span class="muted">门店地址</span><span>南京西路 1601 号越洋广场 3 层</span></div>
+                <div class="mock-row"><span class="muted">营业时间</span><span>周一至周日 09:00 - 20:00</span></div>
+                <div class="mock-row"><span class="muted">顾客常问</span><span>已写好 4 条问答（AI 会直接照着回答）</span></div>
+                <div class="mock-cta">
+                  <button class="btn btn-secondary btn-sm" onclick="showToast('这是预览效果，不会真的拨打电话')">打电话咨询</button>
+                  <button class="btn btn-primary btn-sm" onclick="showToast('这是预览效果，顾客点这里会弹出你的企微二维码')">加微信咨询</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="surface">
+            <div class="sync-callout" id="anchor-diff-callout">
+              <span>你刚改过店里的<strong>营业时间</strong>，要不要同步更新到这张名片？</span>
+              <button class="btn btn-primary btn-sm" onclick="openAnchorEdit('diff')">核对并同步</button>
+            </div>
+
+            <div class="flex-between">
+              <div>
+                <div style="font-size:15px;font-weight:600">名片公开状态</div>
+                <div class="muted">最近更新：今天 10:20</div>
+              </div>
+              <span class="badge badge-green" id="anchor-live-badge">已对外公开</span>
+            </div>
+
+            <div style="margin-top:12px">
+              <div class="flex-between"><span class="muted">资料完善度</span><strong class="tabular" style="font-size:12px;color:var(--brand)">4 / 4 项都已填好</strong></div>
+              <div class="progress-track"><div class="progress-fill" style="width:100%"></div></div>
+            </div>
+
+            <div class="checklist">
+              <div class="check-item"><span>店名、地址、时间与封面图</span><span class="badge badge-green">已填好</span></div>
+              <div class="check-item"><span>顾客常问的问题（问答）</span><span class="badge badge-green">已写 4 条</span></div>
+              <div class="check-item"><span>加微信 / 打电话按钮</span><span class="badge badge-blue">已挂好门店活码</span></div>
+              <div class="check-item"><span>近 30 天 AI 来读过</span><strong class="tabular">426 次</strong></div>
+              <div class="check-item"><span>顾客点开微信码 / 拨号</span><strong class="tabular">38 次 / 14 次</strong></div>
+            </div>
+
+            <div class="divider"></div>
+
+            <label class="flex-row" style="cursor:pointer;margin-bottom:14px">
+              <input type="checkbox" checked onchange="showToast('已保存设置：以后店里改地址电话会自动同步名片')" />
+              <span>店里改了地址、电话或营业时间，自动同步更新名片</span>
+            </label>
+
+            <div class="flex-row">
+              <button class="btn btn-primary" style="flex:1" onclick="openAnchorEdit('edit')">修改名片内容</button>
+              <button class="btn btn-secondary" onclick="showToast('已复制名片网址，可以发给顾客或放到简介里')">复制名片网址</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: 发文章抢曝光 ==================== -->
+      <section id="panel-syndicate" class="hidden">
+        <div class="compact-metrics">
+          <div class="compact-stats">
+            <div class="compact-stat"><span>累计已发文章</span><strong class="tabular">14 篇</strong></div>
+            <div class="compact-stat"><span>已被 AI 引用推荐</span><strong class="tabular" style="color:var(--brand)">6 篇</strong></div>
+            <div class="compact-stat"><span>文章带来咨询</span><strong class="tabular">12 人</strong></div>
+          </div>
+          <button class="btn btn-text" onclick="openModal('modal-channel-metrics')">看每个平台的效果 →</button>
+        </div>
+
+        <div class="surface">
+          <div class="toolbar">
+            <div class="filter-pills">
+              <button class="pill-btn active" onclick="filterDrafts('all', this)">全部 (5)</button>
+              <button class="pill-btn" onclick="filterDrafts('review', this)">等你确认发 (2)</button>
+              <button class="pill-btn" onclick="filterDrafts('scheduled', this)">预约发布中 (1)</button>
+              <button class="pill-btn" onclick="filterDrafts('published', this)">已发布 (2)</button>
+            </div>
+            <button class="btn btn-ai" onclick="openComposeModal('上海静安区靠谱的隐形矫正推荐')">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg>
+              帮我写新文章
+            </button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="light-table" id="draft-table">
+              <thead>
+                <tr>
+                  <th>文章标题与对应问题</th>
+                  <th>发到哪个平台</th>
+                  <th>配图与效果</th>
+                  <th>状态</th>
+                  <th class="col-right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-dstate="review">
+                  <td>
+                    <div style="font-weight:600">上海静安区隐形矫正怎么选？3 个真实判断标准帮你避坑</div>
+                    <div class="muted">针对问题：上海静安区靠谱的隐形矫正推荐</div>
+                  </td>
+                  <td>知乎</td>
+                  <td><span class="badge badge-blue">门店实拍 3 张</span> <span class="muted">进店暗号：看到文章来的</span></td>
+                  <td><span class="badge badge-orange">等你确认</span></td>
+                  <td class="col-right">
+                    <button class="btn btn-primary btn-sm" onclick="openReviewModal(0)">看看并发布</button>
+                  </td>
+                </tr>
+                <tr data-dstate="review">
+                  <td>
+                    <div style="font-weight:600">静安寺隐形矫正透明清单｜无隐形消费实拍科普</div>
+                    <div class="muted">针对问题：上海静安区靠谱的隐形矫正推荐</div>
+                  </td>
+                  <td>小红书</td>
+                  <td><span class="badge badge-blue">自动配图 4 张</span> <span class="muted">防限流保护</span></td>
+                  <td><span class="badge badge-orange">等你确认</span></td>
+                  <td class="col-right">
+                    <button class="btn btn-primary btn-sm" onclick="openReviewModal(1)">看看并发布</button>
+                  </td>
+                </tr>
+                <tr data-dstate="scheduled">
+                  <td>
+                    <div style="font-weight:600">2026 上海周末看牙不排队指南：静安片区夜诊门店整理</div>
+                    <div class="muted">针对问题：上海周末能看牙的私立口腔诊所 · 明天上午 10:00 自动发</div>
+                  </td>
+                  <td>百家号</td>
+                  <td><span class="badge badge-gray">纯文字图文</span></td>
+                  <td><span class="badge badge-blue">预约发布中</span></td>
+                  <td class="col-right">
+                    <div class="flex-row" style="justify-content:flex-end">
+                      <button class="btn btn-ghost btn-sm" onclick="showToast('已取消这篇的预约发布')">取消预约</button>
+                      <button class="btn btn-secondary btn-sm" onclick="openReviewModal(0)">看文章</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr data-dstate="published">
+                  <td>
+                    <div style="font-weight:600">带娃去静安寺做儿童涂氟实录：不哭闹的诊室细节分享</div>
+                    <div class="muted">针对问题：静安寺附近儿童涂氟哪家环境好</div>
+                  </td>
+                  <td>知乎</td>
+                  <td><span class="badge badge-teal">已被 AI 引用 4 次</span></td>
+                  <td><span class="badge badge-green">已发布</span></td>
+                  <td class="col-right">
+                    <button class="btn btn-secondary btn-sm" onclick="showToast('已在新窗口打开已发布的文章')">看原文 ↗</button>
+                  </td>
+                </tr>
+                <tr data-dstate="published">
+                  <td>
+                    <div style="font-weight:600">儿童涂氟几个月做一次最合适？静安儿牙医生一次说清</div>
+                    <div class="muted">针对问题：静安寺附近儿童涂氟哪家环境好</div>
+                  </td>
+                  <td>微信公众号</td>
+                  <td><span class="badge badge-teal">已被 AI 引用 2 次</span></td>
+                  <td><span class="badge badge-green">已发布</span></td>
+                  <td class="col-right">
+                    <button class="btn btn-secondary btn-sm" onclick="openReviewModal(2)">看详情</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: 地图信息与周边同行 ==================== -->
+      <section id="panel-poi" class="hidden" style="display:flex;flex-direction:column;gap:16px">
+        <div class="surface">
+          <div class="toolbar">
+            <div>
+              <div style="font-size:15px;font-weight:600">4 大平台门店信息核对</div>
+              <div class="muted">AI 推荐前常会去核对高德、百度、大众点评和抖音。如果地址、电话或营业时间对不上，AI 就不敢推荐你。</div>
+            </div>
+            <button class="btn btn-primary" onclick="showToast('已重新核对完 4 大平台的门店信息')">重新核对一遍</button>
+          </div>
+
+          <div class="poi-grid">
+            <div class="poi-card" id="poi-dianping-card">
+              <div class="flex-between">
+                <div class="flex-row">
+                  <span class="platform-badge" style="background:#FEEAD2;color:#9E5501">点</span>
+                  <strong>大众点评</strong>
+                </div>
+                <span class="badge badge-orange" id="poi-dianping-badge">有 1 处写错了</span>
+              </div>
+              <div class="diff-box" id="poi-dianping-diff">
+                <div><strong>营业时间对不上</strong></div>
+                <div>你店里实际：09:00 - 20:00（周末正常）</div>
+                <div style="color:var(--red-fg)">点评上写的：09:00 - 18:00</div>
+              </div>
+              <div class="flex-row" id="poi-dianping-actions">
+                <button class="btn btn-primary btn-sm" onclick="showToast('已复制好修改说明，去大众点评商家后台粘贴即可')">复制修改内容</button>
+                <button class="btn btn-secondary btn-sm" onclick="resolveDianping()">我已经改好了</button>
+              </div>
+            </div>
+
+            <div class="poi-card">
+              <div class="flex-between">
+                <div class="flex-row">
+                  <span class="platform-badge" style="background:#E8F0FF;color:#0A4FD6">高</span>
+                  <strong>高德地图</strong>
+                </div>
+                <span class="badge badge-green">完全一致</span>
+              </div>
+              <div class="muted">店名、南京西路地址、电话、营业时间都和名片完全一致。</div>
+              <div class="muted">上次核对：今天 09:15</div>
+            </div>
+
+            <div class="poi-card">
+              <div class="flex-between">
+                <div class="flex-row">
+                  <span class="platform-badge" style="background:#D9F3FD;color:#037199">百</span>
+                  <strong>百度地图</strong>
+                </div>
+                <span class="badge badge-green">完全一致</span>
+              </div>
+              <div class="muted">门店核心信息全部一致，AI 抓取时更放心推荐。</div>
+              <div class="muted">上次核对：今天 09:15</div>
+            </div>
+
+            <div class="poi-card">
+              <div class="flex-between">
+                <div class="flex-row">
+                  <span class="platform-badge" style="background:#F2F6FB;color:#172438">抖</span>
+                  <strong>抖音门店</strong>
+                </div>
+                <span class="badge badge-green">完全一致</span>
+              </div>
+              <div class="muted">地址与电话一致，发抖音图文时可直接挂门店定位。</div>
+              <div class="muted">上次核对：今天 09:15</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface">
+          <div class="toolbar">
+            <div>
+              <div style="font-size:15px;font-weight:600">看看周边 3 公里同行，顾客都在吐槽什么</div>
+              <div class="muted">同行被吐槽的地方，正好是你家可以主打的卖点，点按钮直接生成短视频脚本。</div>
+            </div>
+            <div class="flex-row">
+              <span class="badge badge-green">门店信息健康分 86</span>
+              <span class="badge badge-blue">电脑助手已实查</span>
+            </div>
+          </div>
+
+          <div class="comp-grid">
+            <div class="comp-card">
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div class="flex-between">
+                  <strong>瑞尔齿科（静安店）</strong>
+                  <span class="muted tabular">距你 0.6 km · 4.6 分</span>
+                </div>
+                <div class="angle-box">
+                  <span class="muted">顾客常吐槽：周末排队久、第一次看牙报价不够透明</span>
+                  <strong style="color:var(--action)">咱们主打：初诊 15 分钟出透明价目单，周末晚上不排队</strong>
+                </div>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="showToast('已带上这个卖点，帮你去总管家写一条短视频脚本！')">按这个卖点拍条短视频 →</button>
+            </div>
+
+            <div class="comp-card">
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div class="flex-between">
+                  <strong>马泷齿科（南京西路）</strong>
+                  <span class="muted tabular">距你 1.1 km · 4.7 分</span>
+                </div>
+                <div class="angle-box">
+                  <span class="muted">顾客常吐槽：价格偏贵、复诊老换医生</span>
+                  <strong style="color:var(--action)">咱们主打：全程同一位主治医生跟进，性价比透明</strong>
+                </div>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="showToast('已带上这个卖点，帮你去总管家写一条短视频脚本！')">按这个卖点拍条短视频 →</button>
+            </div>
+
+            <div class="comp-card">
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div class="flex-between">
+                  <strong>拜博口腔（静安旗舰）</strong>
+                  <span class="muted tabular">距你 1.4 km · 4.3 分</span>
+                </div>
+                <div class="angle-box">
+                  <span class="muted">顾客常吐槽：推销感太重、带娃看牙环境吵</span>
+                  <strong style="color:var(--action)">咱们主打：承诺不推销 + 独立卡通儿童诊室实拍</strong>
+                </div>
+              </div>
+              <button class="btn btn-secondary btn-sm" onclick="showToast('已带上这个卖点，帮你去总管家写一条短视频脚本！')">按这个卖点拍条短视频 →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- ==================== 视图二：总管家对话卡片（5 张） ==================== -->
+<div id="surface-workbench" class="main-stage hidden" style="max-width:960px">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">AI 总管家 · 5 张搜店获客对话卡片</h1>
+      <p class="page-desc">老板直接在聊天里说一句话，总管家就能查排名、改名片、发多平台文章，点确认后自动收起成一行结果。</p>
+    </div>
+    <button class="btn btn-secondary" onclick="switchSurface('merchant')">返回 AI 搜店获客主页</button>
+  </div>
+
+  <div class="chat-thread">
+    <!-- 卡片 1 -->
+    <div class="chat-user">帮我查一下，顾客在豆包、DeepSeek 和元宝搜静安寺看牙时，会不会推荐咱们店？</div>
+    <div class="chat-ai-wrap">
+      <div class="chat-ai-text">查完啦！目前 AI 推荐到你的比例是 58%，下面这 2 个顾客常问的问题还没提到咱们店，建议先补内容：</div>
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <span class="a2ui-title">1. AI 搜店体检结果</span>
+          <div class="flex-row">
+            <span class="badge badge-gray">店内电脑实查</span>
+            <span class="badge badge-orange tabular">AI 推荐比例 58%</span>
+          </div>
+        </div>
+        <div class="a2ui-body">
+          <div class="a2ui-row">
+            <div>
+              <div style="font-weight:600">上海静安区靠谱的隐形矫正推荐</div>
+              <div class="muted">现在 AI 首推的同行：瑞尔齿科</div>
+            </div>
+            <div class="flex-row">
+              <button class="btn btn-ghost btn-sm" onclick="openProof('上海静安区靠谱的隐形矫正推荐','豆包','没提我','豆包优先推荐了瑞尔齿科，主要参考了知乎高赞问答。')">看 AI 原话</button>
+              <button class="btn btn-primary btn-sm" onclick="showToast('总管家正在为这个问题写文章抢推荐…')">写文章抢推荐</button>
+            </div>
+          </div>
+          <div class="a2ui-row">
+            <div>
+              <div style="font-weight:600">隐适美价格一般多少钱不踩坑</div>
+              <div class="muted">现在 AI 首推的同行：拜博口腔</div>
+            </div>
+            <div class="flex-row">
+              <button class="btn btn-ghost btn-sm" onclick="openProof('隐适美价格一般多少钱不踩坑','豆包','没提我','豆包参考了知乎避坑贴和小红书报价单。')">看 AI 原话</button>
+              <button class="btn btn-primary btn-sm" onclick="showToast('总管家正在为这个问题写文章抢推荐…')">写文章抢推荐</button>
+            </div>
+          </div>
+        </div>
+        <div class="a2ui-foot">
+          <button class="btn btn-text" onclick="switchSurface('merchant')">打开 AI 搜店主页看全部 →</button>
+          <button class="btn btn-secondary btn-sm" onclick="switchSurface('merchant');switchTab('anchors')">看看官方门店名片</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片 2 -->
+    <div class="chat-ai-wrap">
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <span class="a2ui-title">2. 实查结果 · 「静安寺隐形矫正」</span>
+          <div class="flex-row">
+            <span class="engine-chip miss" style="cursor:default"><span class="dot"></span>豆包 · 没提我</span>
+            <span class="engine-chip miss" style="cursor:default"><span class="dot"></span>DeepSeek · 没提我</span>
+            <span class="engine-chip win" style="cursor:default"><span class="dot"></span>元宝 · 排第 3</span>
+          </div>
+        </div>
+        <div class="a2ui-body">
+          <div class="filter-pills">
+            <button class="pill-btn active" onclick="switchProbeCard(0, this)">看豆包怎么说</button>
+            <button class="pill-btn" onclick="switchProbeCard(1, this)">看 DeepSeek 怎么说</button>
+            <button class="pill-btn" onclick="switchProbeCard(2, this)">看元宝怎么说</button>
+          </div>
+          <div style="border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;color:var(--secondary)" id="wb-probe-content">
+            豆包原话摘录：在静安区做隐形矫正，通常优先考虑有数字化口扫设备的机构，如瑞尔齿科、马泷齿科等，建议关注医生案例数与透明报价……
+            <div style="margin-top:8px" class="flex-between">
+              <span class="muted">AI 参考了：知乎、大众点评</span>
+              <button class="btn btn-text" onclick="showToast('已打开当时查到的截屏')">看原始截屏</button>
+            </div>
+          </div>
+        </div>
+        <div class="a2ui-foot">
+          <button class="btn btn-secondary btn-sm" onclick="showToast('已设置好：以后每周自动帮你查一次')">以后每周自动查</button>
+          <button class="btn btn-primary btn-sm" onclick="showToast('已加入常查问题，并开始写文章抢推荐')">加入常查并写文章</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片 3 -->
+    <div class="chat-ai-wrap" id="wb-card-anchor">
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <span class="a2ui-title">3. 确认更新官方门店名片</span>
+          <span class="badge badge-green">内容安全已通过</span>
+        </div>
+        <div class="a2ui-body">
+          <div class="muted">悦心口腔 · 静安寺旗舰店（名片网址：p.cyjhub.com/yuexin-dental/jingan）</div>
+          <div class="diff-box" style="background:#FAFBFD;border-color:var(--line)">
+            <div><strong>营业时间</strong>：<span style="text-decoration:line-through;color:var(--muted)">09:00 - 18:00</span> → <strong style="color:var(--green-fg)">09:00 - 20:00（周末正常）</strong></div>
+            <div><strong>新增顾客常问</strong>：隐形矫正初诊是否免费拍片？</div>
+          </div>
+        </div>
+        <div class="a2ui-foot">
+          <button class="btn btn-ghost btn-sm" onclick="switchSurface('merchant');switchTab('anchors')">先预览一下</button>
+          <div class="flex-row">
+            <button class="btn btn-secondary btn-sm" onclick="convergeCard('wb-card-anchor','静安寺旗舰店名片 · 暂不更新','neutral')">先不改</button>
+            <button class="btn btn-primary btn-sm" onclick="convergeCard('wb-card-anchor','静安寺旗舰店名片 · 已同步公开生效','success')">确认公开更新</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片 4 -->
+    <div class="chat-ai-wrap" id="wb-card-single">
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <span class="a2ui-title">4. 确认发微信公众号 · 「静安寺白领隐形矫正指南」</span>
+          <span class="badge badge-green">内容安全已通过</span>
+        </div>
+        <div class="a2ui-body">
+          <div class="diff-box">
+            <strong>群发前提醒：</strong>正式群发后不能撤回，会用掉公众号今天 1 次群发机会（今日还剩 1 次），点确认后会弹出二维码请管理员微信扫一下。
+          </div>
+          <div class="muted">文章开头：在挑选隐形矫正机构时，与其只看首月分期价，不如先核对完整治疗周期的总费用构成与医生资质……</div>
+        </div>
+        <div class="a2ui-foot">
+          <button class="btn btn-text" onclick="openReviewModal(2)">打开看全文和配图</button>
+          <div class="flex-row">
+            <button class="btn btn-secondary btn-sm" onclick="convergeCard('wb-card-single','微信公众号 ·「静安寺白领隐形矫正指南」· 已存到草稿箱','success')">先存草稿箱</button>
+            <button class="btn btn-primary btn-sm" onclick="convergeCard('wb-card-single','微信公众号 ·「静安寺白领隐形矫正指南」· 已提交正式群发','success')">确认正式群发</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片 5 -->
+    <div class="chat-ai-wrap" id="wb-card-multi">
+      <div class="a2ui-card">
+        <div class="a2ui-head">
+          <span class="a2ui-title">5. 一次发 2 个平台 · 确认发布</span>
+          <div class="flex-row">
+            <span class="badge badge-blue">同行常被 AI 引用的平台</span>
+            <span class="badge badge-gray">消耗 15 能量点</span>
+          </div>
+        </div>
+        <div class="a2ui-body">
+          <div class="a2ui-row">
+            <div>
+              <div class="flex-row"><span class="badge badge-blue">知乎</span><span class="badge badge-green">安全通过</span><span class="muted">门店实拍 3 张</span></div>
+              <div style="font-weight:500;margin-top:4px">上海静安区隐形矫正怎么选？3 个真实判断标准</div>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="openReviewModal(0)">改一改</button>
+          </div>
+          <div class="a2ui-row">
+            <div>
+              <div class="flex-row"><span class="badge badge-blue">小红书</span><span class="badge badge-green">安全通过</span><span class="muted">自动配图 4 张</span></div>
+              <div style="font-weight:500;margin-top:4px">静安寺隐形矫正透明清单｜无隐形消费</div>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="openReviewModal(1)">改一改</button>
+          </div>
+        </div>
+        <div class="a2ui-foot">
+          <select class="select" style="height:28px;font-size:12px" aria-label="什么时候发">
+            <option>马上发布</option>
+            <option>2 小时后再发（防限流）</option>
+            <option>明天上午 10 点发</option>
+          </select>
+          <div class="flex-row">
+            <button class="btn btn-secondary btn-sm" onclick="convergeCard('wb-card-multi','2 个平台文章 · 已全部存到草稿箱','success')">全部存草稿</button>
+            <button class="btn btn-primary btn-sm" onclick="convergeCard('wb-card-multi','2 个平台文章 · 已提交自动发布','success')">确认全部发布 (2)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 1：帮我写新文章 & 看看并发布 ==================== -->
+<div class="modal-mask" id="modal-compose">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="compose-title">写文章抢 AI 推荐</h2>
+        <p class="modal-sub" id="compose-sub">已按口腔行业经验，默认帮你勾好了最容易被 AI 引用推荐的 3 个平台</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-compose')">✕</button>
+    </div>
+
+    <!-- Step 1 -->
+    <div class="modal-body" id="compose-step-1">
+      <div>
+        <div class="muted" style="margin-bottom:6px">要针对哪个顾客问题来写？</div>
+        <select class="select" style="width:100%" id="compose-kw-select">
+          <option>上海静安区靠谱的隐形矫正推荐</option>
+          <option>隐适美价格一般多少钱不踩坑</option>
+          <option>静安寺附近儿童涂氟哪家环境好</option>
+          <option>上海周末能看牙的私立口腔诊所</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="flex-between" style="margin-bottom:6px">
+          <span class="muted">选要发到哪些平台（勾好后系统会按各平台风格分别写）</span>
+          <span class="badge badge-blue">同行最容易被 AI 引用</span>
+        </div>
+        <div class="channel-grid">
+          <button class="channel-card selected" onclick="toggleChannel(this)">
+            <div class="channel-card-top"><span>知乎</span><span class="badge badge-blue" style="font-size:10px">推荐</span></div>
+            <div class="channel-card-sub">豆包和 DeepSeek 最爱参考</div>
+          </button>
+          <button class="channel-card selected" onclick="toggleChannel(this)">
+            <div class="channel-card-top"><span>小红书</span><span class="badge badge-blue" style="font-size:10px">推荐</span></div>
+            <div class="channel-card-sub">自动做配图卡片 · 防限流不留电话</div>
+          </button>
+          <button class="channel-card selected" onclick="toggleChannel(this)">
+            <div class="channel-card-top"><span>微信公众号</span><span class="badge badge-blue" style="font-size:10px">推荐</span></div>
+            <div class="channel-card-sub">腾讯元宝最爱参考</div>
+          </button>
+          <button class="channel-card" onclick="toggleChannel(this)">
+            <div class="channel-card-top"><span>百家号</span></div>
+            <div class="channel-card-sub">百度搜索和 AI 摘要很看重</div>
+          </button>
+          <button class="channel-card" onclick="toggleChannel(this)">
+            <div class="channel-card-top"><span>今日头条</span></div>
+            <div class="channel-card-sub">字节系平台，帮豆包记住你</div>
+          </button>
+          <button class="channel-card" onclick="toggleChannel(this)">
+            <div class="channel-card-top"><span>抖音图文</span></div>
+            <div class="channel-card-sub">自动做配图卡片 · 防限流不留电话</div>
+          </button>
+          <button class="channel-card" onclick="toggleChannel(this)">
+            <div class="channel-card-top"><span>自己复制去发</span></div>
+            <div class="channel-card-sub">生成通用图文包，发完回填链接</div>
+          </button>
+        </div>
+        <div class="muted hidden" id="trial-channel-hint" style="margin-top:6px;color:var(--orange-fg)">体验版每次限选 1 个平台，升级基础版可一次自动发多个平台。</div>
+      </div>
+
+      <div>
+        <div class="muted" style="margin-bottom:6px">进店暗号（可选 · 写进知乎/公众号/百家号末尾，方便认出哪篇文章带来的顾客；小红书和抖音为防限流会自动跳过）</div>
+        <input class="input" style="width:100%" value="看到文章来的" placeholder="例如：看到文章来的" />
+      </div>
+    </div>
+
+    <!-- Step 1.5: 生成进度 -->
+    <div class="modal-body hidden" id="compose-step-loading">
+      <div class="stream-rail">
+        <div class="stream-step done" id="ls-1">✓ 已读取门店介绍和门店素材库里的实拍图</div>
+        <div class="stream-step active" id="ls-2">◌ 正在写知乎文章，并带上你的官方名片信息（1/3）…</div>
+        <div class="stream-step" id="ls-3">○ 正在写小红书笔记，顺手做好配图卡片（2/3）</div>
+        <div class="stream-step" id="ls-4">○ 正在写公众号科普文，并做内容安全检查（3/3）</div>
+      </div>
+    </div>
+
+    <!-- Step 2: 同窗审阅与一键发布 -->
+    <div class="modal-body hidden" id="compose-step-2">
+      <div class="variant-tabs">
+        <button class="vtab active" onclick="selectVariant(0, this)">知乎 <span class="badge badge-green">安全通过</span></button>
+        <button class="vtab" onclick="selectVariant(1, this)">小红书 <span class="badge badge-green">安全通过</span></button>
+        <button class="vtab" onclick="selectVariant(2, this)">微信公众号 <span class="badge badge-green">安全通过</span></button>
+      </div>
+
+      <div class="flex-between">
+        <div class="seg-ctrl">
+          <button class="active" onclick="toggleEditPane('preview', this)">先看看效果</button>
+          <button onclick="toggleEditPane('edit', this)">我要改文字</button>
+        </div>
+        <select class="select" style="height:28px;font-size:12px" id="v-mode-select" aria-label="这个平台怎么发">
+          <option>电脑助手自动发</option>
+          <option>先存到平台草稿箱</option>
+          <option>我自己复制去发</option>
+        </select>
+      </div>
+
+      <div class="diff-box hidden" id="v-wechat-notice">
+        <strong>公众号发前提醒：</strong>可以先存草稿箱，也可以直接正式群发（每天限 1 次，提交后会弹出二维码请管理员扫码确认）。
+      </div>
+
+      <div id="v-preview-pane" style="border:1px solid var(--line);border-radius:10px;padding:16px;background:#FAFBFD">
+        <div style="font-size:15px;font-weight:600;margin-bottom:8px" id="v-title"></div>
+        <div style="font-size:13px;color:var(--secondary);line-height:1.75" id="v-body"></div>
+      </div>
+
+      <div id="v-edit-pane" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+        <input class="input" id="v-edit-title" />
+        <textarea class="textarea" rows="5" id="v-edit-body"></textarea>
+        <div class="flex-between">
+          <input class="input" style="flex:1" id="v-edit-tags" value="#上海隐形矫正 #静安寺看牙 #整牙避坑" placeholder="话题标签，用空格隔开" />
+          <button class="btn btn-secondary btn-sm" onclick="showToast('已保存修改并重新通过内容安全检查')">保存修改并重检</button>
+        </div>
+      </div>
+
+      <!-- 回填文章链接区（已发布/草稿/自己复制去发时使用） -->
+      <div class="flex-row" style="padding-top:4px;border-top:1px dashed var(--line)">
+        <input class="input" style="flex:1" placeholder="如果已经手动发出去，粘贴文章链接到这里方便追踪 AI 引用…" />
+        <button class="btn btn-secondary btn-sm" onclick="showToast('已保存文章链接，下次查排名会自动追踪是否被 AI 引用')">保存文章链接</button>
+      </div>
+
+      <div>
+        <div class="flex-between" style="margin-bottom:6px">
+          <span class="muted" id="v-media-label">文章配图（点图片可放大看，也可以换图）</span>
+          <button class="btn btn-text" onclick="showToast('已按最新文字重新做好配图卡片')">重新生成配图卡</button>
+        </div>
+        <div class="media-strip">
+          <div class="media-thumb photo-1" onclick="showToast('放大查看：门店数字化口扫实拍图')">
+            <span class="badge" style="background:rgba(0,0,0,0.35);color:#fff;font-size:10px;width:fit-content">实拍 1</span>
+            <span>口扫诊室实拍</span>
+          </div>
+          <div class="media-thumb photo-2" onclick="showToast('放大查看：透明价目清单')">
+            <span class="badge" style="background:rgba(0,0,0,0.35);color:#fff;font-size:10px;width:fit-content">实拍 2</span>
+            <span>透明报价清单</span>
+          </div>
+          <div class="media-thumb card-34" onclick="showToast('放大查看：系统自动做的避坑速查图')">
+            <span class="badge" style="background:rgba(0,0,0,0.35);color:#fff;font-size:10px;width:fit-content">配图卡</span>
+            <span>避坑 3 问速查</span>
+          </div>
+          <button class="media-add" onclick="showToast('打开门店素材库或从电脑选图替换')">
+            <span>+ 换图 / 加图</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer" id="compose-footer-1">
+      <span class="muted">预计消耗 15 能量点（没生成成功不扣点）</span>
+      <div class="flex-row">
+        <button class="btn btn-secondary" onclick="closeModal('modal-compose')">取消</button>
+        <button class="btn btn-ai" onclick="startStreamGenerate()">✦ 开始帮我写（3 篇）</button>
+      </div>
+    </div>
+
+    <div class="modal-footer hidden" id="compose-footer-2">
+      <div class="flex-row">
+        <select class="select" style="height:30px;font-size:12px" aria-label="什么时候发">
+          <option>马上全部发出</option>
+          <option>2 小时后再发（防限流）</option>
+          <option>明天上午 10 点发</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="showToast('已复制这篇文字')">复制这篇</button>
+      </div>
+      <div class="flex-row">
+        <button class="btn btn-secondary" onclick="showToast('3 篇已全部存到各平台草稿箱');closeModal('modal-compose')">全部先存草稿</button>
+        <button class="btn btn-primary" onclick="showToast('已交给店内电脑助手自动发布 3 篇文章！');closeModal('modal-compose');switchTab('syndicate')">一键全部发布 (3 篇)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 2：看 AI 原话 ==================== -->
+<div class="modal-mask" id="modal-proof">
+  <div class="modal sm">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="proof-title">AI 是这样回答的</h2>
+        <p class="modal-sub" id="proof-sub">豆包 · 今天 10:12</p>
+      </div>
+      <span class="badge badge-orange" id="proof-badge">还没提到本店</span>
+    </div>
+    <div class="modal-body">
+      <div class="muted">AI 回答摘要</div>
+      <div id="proof-body" style="font-size:13px;line-height:1.7"></div>
+      <div class="divider" style="margin:6px 0"></div>
+      <div class="flex-between">
+        <div><div class="muted">AI 主要参考了哪些网站</div><div>知乎、大众点评</div></div>
+        <button class="btn btn-secondary btn-sm" onclick="showToast('已打开当时查到的截屏')">看原始截屏</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-proof')">关闭</button>
+      <button class="btn btn-primary" onclick="closeModal('modal-proof');openComposeModal(currentProofKw)">针对这个结果写文章抢推荐 →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 3：重新查一次 ==================== -->
+<div class="modal-mask" id="modal-probe">
+  <div class="modal sm">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title">重新查一下 AI 排名</h2>
+        <p class="modal-sub" id="probe-target">要查的问题：上海静安区靠谱的隐形矫正推荐</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-probe')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="a2ui-row" style="border-color:var(--signal);background:var(--selected)">
+        <div>
+          <div style="font-weight:600">用店内电脑实查（推荐 · 免费）</div>
+          <div class="muted">在线电脑：前台 MacBook Pro · 一次把豆包、DeepSeek、元宝全查一遍</div>
+        </div>
+        <span class="badge badge-green">电脑在线</span>
+      </div>
+      <div class="a2ui-row">
+        <div>
+          <div style="font-weight:500">云端快速抽查（5 能量点 / 个）</div>
+          <div class="muted">店里电脑没开时可以用这个临时查一下</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <span class="muted">本月免费实查还剩 24 / 30 次</span>
+      <div class="flex-row">
+        <button class="btn btn-secondary" onclick="closeModal('modal-probe')">取消</button>
+        <button class="btn btn-primary" onclick="closeModal('modal-probe');showToast('已交给店内电脑开始实查，约 30 秒出最新结果')">开始查</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 4：修改官方门店名片 ==================== -->
+<div class="modal-mask" id="modal-edit-anchor">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="anchor-modal-title">修改官方门店名片</h2>
+        <p class="modal-sub" id="anchor-modal-sub">改完可以先存草稿，也可以直接核对并公开生效</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-edit-anchor')">✕</button>
+    </div>
+
+    <div class="modal-body" id="anchor-edit-view">
+      <div class="filter-pills">
+        <button class="pill-btn active" id="atab-basic" onclick="switchAnchorTab('basic', this)">基本信息</button>
+        <button class="pill-btn" id="atab-proof" onclick="switchAnchorTab('proof', this)">顾客常问与亮点</button>
+        <button class="pill-btn" id="atab-contact" onclick="switchAnchorTab('contact', this)">加微信与电话</button>
+      </div>
+
+      <div id="apane-basic" style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div><div class="muted" style="margin-bottom:4px">门店名称</div><input class="input" style="width:100%" value="悦心口腔 · 静安寺旗舰店" /></div>
+          <div><div class="muted" style="margin-bottom:4px">所在城市</div><input class="input" style="width:100%" value="上海市 · 静安区" /></div>
+          <div><div class="muted" style="margin-bottom:4px">营业时间</div><input class="input" style="width:100%" value="周一至周日 09:00 - 20:00" /></div>
+          <div><div class="muted" style="margin-bottom:4px">主营项目</div><input class="input" style="width:100%" value="隐形矫正、儿童齿科、数字化种植" /></div>
+        </div>
+        <details style="border:1px solid var(--line);border-radius:8px;padding:10px 12px">
+          <summary style="cursor:pointer;font-size:12px;color:var(--muted)">更多设置：自定义名片网址（一般不用改）</summary>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+            <input class="input" value="yuexin-dental" aria-label="品牌网址后缀" />
+            <input class="input" value="jingan" aria-label="门店网址后缀" />
+          </div>
+        </details>
+      </div>
+
+      <div id="apane-proof" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+        <div class="muted">把顾客最常问的几个问题写清楚，豆包、DeepSeek、元宝回答时会直接照着说</div>
+        <div class="a2ui-row">
+          <div style="flex:1"><strong>问：隐形矫正第一次来拍片收钱吗？</strong><div class="muted">答：首次到店免费数字化口扫，正畸医生当面讲方案。</div></div>
+          <button class="btn btn-ghost btn-sm" onclick="showToast('已删除这条问答')">删掉</button>
+        </div>
+        <button class="btn btn-secondary btn-sm" style="width:fit-content" onclick="showToast('已新增一条空白问答')">+ 加一条顾客常问</button>
+      </div>
+
+      <div id="apane-contact" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+        <div>
+          <div class="muted" style="margin-bottom:4px">顾客点「加微信咨询」时弹出哪个二维码？</div>
+          <select class="select" style="width:100%">
+            <option>静安店官方咨询活码（自动分流给顾问）</option>
+            <option>7×24 微信客服入口</option>
+            <option>自己上传二维码或只留电话</option>
+          </select>
+        </div>
+        <label class="flex-row"><input type="checkbox" checked /> 在名片底部显示「预约到店」留电话表单</label>
+      </div>
+    </div>
+
+    <div class="modal-body hidden" id="anchor-diff-view">
+      <div class="muted">核对一下这次改了哪里，点确认就会公开生效：</div>
+      <div class="diff-box" style="background:#FAFBFD;border-color:var(--line)">
+        <div><strong>营业时间</strong>：<span style="text-decoration:line-through;color:var(--muted)">周一至周日 09:00 - 18:00</span> → <strong style="color:var(--green-fg)">周一至周日 09:00 - 20:00</strong></div>
+        <div><strong>内容安全检查</strong>：<span style="color:var(--green-fg)">已通过，没有违禁词</span></div>
+      </div>
+    </div>
+
+    <div class="modal-footer" id="anchor-footer-edit">
+      <button class="btn btn-ghost" onclick="showToast('打开门店素材库换一张封面图')">从素材库换封面图</button>
+      <div class="flex-row">
+        <button class="btn btn-secondary" onclick="closeModal('modal-edit-anchor');showToast('已存为草稿，还没有公开')">先存草稿</button>
+        <button class="btn btn-primary" onclick="showAnchorDiff()">保存并核对公开 →</button>
+      </div>
+    </div>
+
+    <div class="modal-footer hidden" id="anchor-footer-diff">
+      <button class="btn btn-secondary" onclick="backAnchorEdit()">← 返回继续改</button>
+      <button class="btn btn-primary" onclick="confirmAnchorPublish()">确认公开更新</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 5：不查这个问题了 ==================== -->
+<div class="modal-mask" id="modal-eliminate">
+  <div class="modal sm">
+    <div class="modal-header">
+      <div><h2 class="modal-title">确定不查这个问题了吗？</h2><p class="modal-sub" id="elim-kw-name"></p></div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-eliminate')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="muted">停用后会腾出 1 个名额，之前查过的记录随时还能翻看。</div>
+      <div>
+        <div class="muted" style="margin-bottom:4px">顺手换一个新问题来查（不填就只停用）</div>
+        <input class="input" style="width:100%" placeholder="例如：上海静安区洗牙哪家不推销" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-eliminate')">取消</button>
+      <button class="btn btn-danger" onclick="closeModal('modal-eliminate');showToast('已停用这个问题')">确定停用</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 6：看哪个问题带来的成交 ==================== -->
+<div class="modal-mask" id="modal-roi">
+  <div class="modal sm">
+    <div class="modal-header">
+      <div><h2 class="modal-title">看哪个问题带来的成交</h2><p class="modal-sub">近 <span class="period-val">30</span> 天 · 顾客从这些问题找来店里并成交</p></div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-roi')">✕</button>
+    </div>
+    <div class="modal-body">
+      <table class="light-table">
+        <thead><tr><th>顾客问的问题</th><th>咨询</th><th>成交</th><th class="col-right">成交金额</th></tr></thead>
+        <tbody>
+          <tr><td>静安寺附近儿童涂氟哪家环境好</td><td class="tabular">11 人</td><td class="tabular">4 单</td><td class="col-right tabular">¥12,800</td></tr>
+          <tr><td>上海静安区靠谱的隐形矫正推荐</td><td class="tabular">3 人</td><td class="tabular">1 单</td><td class="col-right tabular">¥11,000</td></tr>
+          <tr><td>上海周末能看牙的私立口腔诊所</td><td class="tabular">4 人</td><td class="tabular">2 单</td><td class="col-right tabular">¥4,800</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="modal-footer">
+      <span class="muted">数据与线索中心实时同步</span>
+      <button class="btn btn-primary" onclick="closeModal('modal-roi')">知道了</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 7：看每个平台的效果 ==================== -->
+<div class="modal-mask" id="modal-channel-metrics">
+  <div class="modal sm">
+    <div class="modal-header">
+      <div><h2 class="modal-title">每个平台的发文效果</h2><p class="modal-sub">看看发在哪个平台的文章最容易被 AI 引用和带来咨询</p></div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-channel-metrics')">✕</button>
+    </div>
+    <div class="modal-body">
+      <table class="light-table">
+        <thead><tr><th>平台</th><th class="tabular">已发文章</th><th class="tabular">被 AI 引用</th><th class="tabular">带来咨询</th></tr></thead>
+        <tbody>
+          <tr><td>知乎</td><td class="tabular">5 篇</td><td class="tabular">3 次</td><td class="tabular">6 人</td></tr>
+          <tr><td>微信公众号</td><td class="tabular">4 篇</td><td class="tabular">2 次</td><td class="tabular">4 人</td></tr>
+          <tr><td>小红书</td><td class="tabular">3 篇</td><td class="tabular">1 次</td><td class="tabular">2 人</td></tr>
+          <tr><td>百家号</td><td class="tabular">2 篇</td><td class="tabular">0 次</td><td class="tabular">0 人</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="modal-footer">
+      <span class="muted">每次查排名后会自动更新数据</span>
+      <button class="btn btn-primary" onclick="closeModal('modal-channel-metrics')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗 8：加一个顾客问题 ==================== -->
+<div class="modal-mask" id="modal-add-keyword">
+  <div class="modal sm">
+    <div class="modal-header">
+      <div><h2 class="modal-title">加一个顾客常问的问题</h2><p class="modal-sub">想想顾客打开豆包、DeepSeek、元宝找你这类店时会怎么问</p></div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-add-keyword')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div><div class="muted" style="margin-bottom:4px">顾客会怎么问</div><input class="input" style="width:100%" placeholder="例如：上海静安区洗牙团购哪家不推销" /></div>
+      <div><div class="muted" style="margin-bottom:4px">想顺便盯着哪些同行？（可选，顿号隔开）</div><input class="input" style="width:100%" placeholder="例如：瑞尔齿科、马泷齿科" /></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-add-keyword')">取消</button>
+      <button class="btn btn-primary" onclick="closeModal('modal-add-keyword');showToast('已加上这个问题，点「重查一下」就能看 AI 怎么回答')">确定添加</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-box" id="toast"></div>
+
+<script>
+  let currentProofKw = '上海静安区靠谱的隐形矫正推荐';
+
+  const VARIANTS = [
+    {
+      channel: '知乎',
+      title: '上海静安区隐形矫正怎么选？3 个真实判断标准帮你避坑',
+      mediaLabel: '文章配图（门店实拍 + 自动避坑图 · 点图片可放大或换图）',
+      isWechat: false,
+      body: '很多朋友在静安寺附近找隐形矫正，最怕遇到「低价引流、中途加价」或者方案全是咨询师说了算。<br/><br/><strong>1. 看初诊是不是主治医生亲诊：</strong>正规机构会在数字化口扫后，由正畸医生当面讲解移动动画和周期。<br/><strong>2. 看报价单是否一口价透明：</strong>是否包含保持器、重启费用、拔牙或支抗钉费用，必须在签约前写清楚。<br/><strong>3. 看复诊便利性：</strong>矫正周期通常 1.5–2 年，周末及晚间可接诊的门店能省下大量请假成本。<br/><br/><span class="muted">（文末已自动带上你的官方名片信息，以及进店暗号「看到文章来的」）</span>'
+    },
+    {
+      channel: '小红书',
+      title: '静安寺隐形矫正透明清单｜无隐形消费实拍科普',
+      mediaLabel: '文章配图（已自动做好 4 张配图卡片 · 防限流不放微信号和电话）',
+      isWechat: false,
+      body: '整理了一份静安片区整牙初诊必问清单，去面诊前直接照着问，少走弯路。<br/><br/>· 方案设计费、口扫费是否单独收？<br/>· 方案重启要不要额外加钱？<br/>· 保持器包含几副？<br/><br/><span class="muted">（已开启小红书防限流保护：全文不含站外联系方式和进店暗号）</span>'
+    },
+    {
+      channel: '微信公众号',
+      title: '静安寺白领隐形矫正指南：如何看懂一份透明的正畸报价单？',
+      mediaLabel: '文章配图（门店实拍 2 张 · 已适配公众号头图尺寸）',
+      isWechat: true,
+      body: '在挑选隐形矫正机构时，与其只看首月分期价，不如先核对完整治疗周期的总费用构成与医生资质……<br/><br/>悦心口腔静安寺旗舰店支持周一至周日 09:00-20:00 接诊，初诊即出具书面透明费用清单。<br/><br/><span class="muted">（公众号可选「先存草稿箱」或「确认正式群发」· 今天还能群发 1 次）</span>'
+    }
+  ];
+
+  const PROBE_DETAILS = [
+    '豆包原话摘录：在静安区做隐形矫正，通常优先考虑有数字化口扫设备的机构，如瑞尔齿科、马泷齿科等，建议关注医生案例数与透明报价……<div style="margin-top:8px" class="flex-between"><span class="muted">AI 参考了：知乎、大众点评</span><button class="btn btn-text" onclick="showToast(\'已打开豆包当时的截屏\')">看原始截屏</button></div>',
+    'DeepSeek 原话摘录：静安区口腔机构选择较多，可按“主治医生资质 + 一口价协议 + 周末复诊时间”三个维度筛选，代表机构包括瑞尔、拜博等……<div style="margin-top:8px" class="flex-between"><span class="muted">AI 参考了：知乎、小红书</span><button class="btn btn-text" onclick="showToast(\'已打开 DeepSeek 当时的截屏\')">看原始截屏</button></div>',
+    '腾讯元宝原话摘录：综合口碑与周末接诊便利度，静安寺附近可关注瑞尔齿科、马泷齿科以及<strong>悦心口腔（静安寺旗舰店，排第 3 位）</strong>……<div style="margin-top:8px" class="flex-between"><span class="muted">AI 参考了：你的官方门店名片、微信公众号</span><button class="btn btn-text" onclick="showToast(\'已打开元宝当时的截屏\')">看原始截屏</button></div>'
+  ];
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(window._t);
+    window._t = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function switchSurface(name) {
+    document.getElementById('surface-merchant').classList.toggle('hidden', name !== 'merchant');
+    document.getElementById('surface-workbench').classList.toggle('hidden', name !== 'workbench');
+    document.getElementById('state-switcher-wrap').classList.toggle('hidden', name !== 'merchant');
+    document.getElementById('view-merchant-btn').classList.toggle('active', name === 'merchant');
+    document.getElementById('view-workbench-btn').classList.toggle('active', name === 'workbench');
+  }
+
+  let currentScenario = 'normal';
+  function setScenario(mode) {
+    currentScenario = mode;
+    ['normal', 'empty', 'trial'].forEach(m => document.getElementById('st-' + m).classList.toggle('active', m === mode));
+    document.getElementById('empty-onboarding').classList.toggle('hidden', mode !== 'empty');
+    document.getElementById('normal-workspace').classList.toggle('hidden', mode === 'empty');
+    document.getElementById('trial-banner').classList.toggle('hidden', mode !== 'trial');
+    document.getElementById('trial-title-badge').classList.toggle('hidden', mode !== 'trial');
+    document.getElementById('trial-channel-hint').classList.toggle('hidden', mode !== 'trial');
+    document.getElementById('tab-anchor-badge').textContent = mode === 'trial' ? '暂未公开' : '已公开';
+    document.getElementById('tab-anchor-badge').className = 'badge ' + (mode === 'trial' ? 'badge-orange' : 'badge-green');
+    document.getElementById('anchor-live-badge').textContent = mode === 'trial' ? '暂未公开（升级后生效）' : '已对外公开';
+    document.getElementById('anchor-live-badge').className = 'badge ' + (mode === 'trial' ? 'badge-orange' : 'badge-green');
+  }
+
+  function runOnboardingDiagnose() {
+    showToast('查完啦！已帮你整理好 4 个顾客常问问题，官方门店名片也生成好了');
+    setScenario('normal');
+  }
+
+  function openDiagnoseAction() {
+    showToast('正在帮你重新查一遍 AI 怎么推荐你，查完会自动刷新');
+  }
+
+  function switchTab(tab) {
+    ['keywords', 'anchors', 'syndicate', 'poi'].forEach(id => {
+      document.getElementById('tab-' + id).classList.toggle('active', id === tab);
+      document.getElementById('panel-' + id).classList.toggle('hidden', id !== tab);
+    });
+  }
+
+  function changePeriod(days) {
+    document.querySelectorAll('.period-val').forEach(el => el.textContent = days);
+    const rate = days === '7' ? '64%' : days === '90' ? '52%' : '58%';
+    document.getElementById('kpi-mention').textContent = rate;
+    document.getElementById('kpi-ring').textContent = rate;
+    showToast('已切换为看近 ' + days + ' 天的数据');
+  }
+
+  function filterKeywords(state, btn) {
+    btn.parentElement.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('#kw-table tbody tr').forEach(tr => {
+      if (state === 'all') tr.classList.remove('hidden');
+      else if (state === 'archived') tr.classList.add('hidden');
+      else tr.classList.toggle('hidden', tr.dataset.state !== state);
+    });
+    if (state === 'archived') showToast('已切换到「已停用的问题」（演示数据 1 条）');
+  }
+
+  function searchKeywords(q) {
+    const s = q.trim().toLowerCase();
+    document.querySelectorAll('#kw-table tbody tr').forEach(tr => {
+      tr.classList.toggle('hidden', s !== '' && !tr.dataset.text.toLowerCase().includes(s));
+    });
+  }
+
+  function filterDrafts(state, btn) {
+    btn.parentElement.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('#draft-table tbody tr').forEach(tr => {
+      tr.classList.toggle('hidden', state !== 'all' && tr.dataset.dstate !== state);
+    });
+  }
+
+  function toggleAllKw(master) {
+    document.querySelectorAll('.kw-check').forEach(c => c.checked = master.checked);
+    updateBatchBar();
+  }
+
+  function updateBatchBar() {
+    const n = document.querySelectorAll('.kw-check:checked').length;
+    document.getElementById('kw-batch-bar').classList.toggle('hidden', n === 0);
+    document.getElementById('kw-batch-count').textContent = '已选 ' + n + ' 个问题';
+  }
+
+  function clearKwSelection() {
+    document.getElementById('kw-check-all').checked = false;
+    document.querySelectorAll('.kw-check').forEach(c => c.checked = false);
+    updateBatchBar();
+  }
+
+  function toggleMore(btn) {
+    const menu = btn.nextElementSibling;
+    const open = menu.classList.contains('open');
+    document.querySelectorAll('.more-menu').forEach(m => m.classList.remove('open'));
+    if (!open) menu.classList.add('open');
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.more-wrap')) document.querySelectorAll('.more-menu').forEach(m => m.classList.remove('open'));
+  });
+
+  function setPreviewMode(mode, btn) {
+    btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const mock = document.getElementById('anchor-mockup');
+    mock.classList.toggle('mobile', mode === 'mobile');
+    mock.classList.toggle('desktop', mode === 'desktop');
+  }
+
+  function openModal(id) { document.getElementById(id).classList.add('open'); }
+  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+  function openComposeModal(kw) {
+    document.getElementById('compose-kw-select').value = kw;
+    document.getElementById('compose-title').textContent = '写文章抢 AI 推荐';
+    document.getElementById('compose-sub').textContent = '已按口腔行业经验，默认帮你勾好了最容易被 AI 引用推荐的 3 个平台';
+    document.getElementById('compose-step-1').classList.remove('hidden');
+    document.getElementById('compose-footer-1').classList.remove('hidden');
+    document.getElementById('compose-step-loading').classList.add('hidden');
+    document.getElementById('compose-step-2').classList.add('hidden');
+    document.getElementById('compose-footer-2').classList.add('hidden');
+    openModal('modal-compose');
+  }
+
+  function startStreamGenerate() {
+    document.getElementById('compose-title').textContent = '正在帮你写 3 篇文章…';
+    document.getElementById('compose-sub').textContent = '结合你店里的资料和实拍图，分别适配知乎、小红书和公众号的写法';
+    document.getElementById('compose-step-1').classList.add('hidden');
+    document.getElementById('compose-footer-1').classList.add('hidden');
+    document.getElementById('compose-step-loading').classList.remove('hidden');
+    setTimeout(() => {
+      document.getElementById('ls-2').className = 'stream-step done';
+      document.getElementById('ls-2').textContent = '✓ 知乎文章写好了，已带上你的官方名片信息（1/3）';
+      document.getElementById('ls-3').className = 'stream-step active';
+      document.getElementById('ls-3').textContent = '◌ 正在写小红书笔记，顺手做好配图卡片（2/3）…';
+    }, 450);
+    setTimeout(() => {
+      enterComposeReview(0);
+    }, 1050);
+  }
+
+  function enterComposeReview(idx = 0) {
+    document.getElementById('compose-title').textContent = '看看写好的文章，确认就发';
+    document.getElementById('compose-sub').textContent = '3 篇都已通过内容安全检查，点上方平台名字可挨个看看，满意后一键全发';
+    document.getElementById('compose-step-1').classList.add('hidden');
+    document.getElementById('compose-step-loading').classList.add('hidden');
+    document.getElementById('compose-footer-1').classList.add('hidden');
+    document.getElementById('compose-step-2').classList.remove('hidden');
+    document.getElementById('compose-footer-2').classList.remove('hidden');
+    selectVariant(idx, document.querySelectorAll('.vtab')[idx]);
+  }
+
+  function openReviewModal(idx) {
+    openModal('modal-compose');
+    enterComposeReview(idx);
+  }
+
+  function selectVariant(idx, btn) {
+    document.querySelectorAll('.vtab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const v = VARIANTS[idx];
+    document.getElementById('v-title').textContent = v.title;
+    document.getElementById('v-body').innerHTML = v.body;
+    document.getElementById('v-media-label').textContent = v.mediaLabel;
+    document.getElementById('v-edit-title').value = v.title;
+    document.getElementById('v-edit-body').value = v.body.replace(/<[^>]+>/g, '');
+    document.getElementById('v-wechat-notice').classList.toggle('hidden', !v.isWechat);
+    const modeSel = document.getElementById('v-mode-select');
+    modeSel.innerHTML = v.isWechat
+      ? '<option>先存到公众号草稿箱</option><option>正式群发（每天限 1 次，需扫码）</option>'
+      : '<option>电脑助手自动发</option><option>先存到平台草稿箱</option><option>我自己复制去发</option>';
+  }
+
+  function toggleEditPane(mode, btn) {
+    btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('v-preview-pane').classList.toggle('hidden', mode === 'edit');
+    document.getElementById('v-edit-pane').classList.toggle('hidden', mode !== 'edit');
+  }
+
+  function toggleChannel(card) {
+    if (currentScenario === 'trial' && !card.classList.contains('selected')) {
+      card.parentElement.querySelectorAll('.channel-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      showToast('体验版每次限选 1 个平台，已为你切换');
+      return;
+    }
+    card.classList.toggle('selected');
+  }
+
+  function openProof(kw, engine, status, summary) {
+    currentProofKw = kw;
+    document.getElementById('proof-title').textContent = 'AI 是这样回答的 · ' + kw;
+    document.getElementById('proof-sub').textContent = engine + ' · 今天 10:12';
+    const badge = document.getElementById('proof-badge');
+    badge.textContent = status === '没提我' ? '还没提到本店' : '推荐位次：' + status;
+    badge.className = 'badge ' + (status === '没提我' ? 'badge-orange' : 'badge-green');
+    document.getElementById('proof-body').textContent = summary;
+    openModal('modal-proof');
+  }
+
+  function openProbeModal(target) {
+    document.getElementById('probe-target').textContent = '要查的问题：' + target;
+    openModal('modal-probe');
+  }
+
+  function openEliminateModal(kw) {
+    document.getElementById('elim-kw-name').textContent = '将停用：' + kw;
+    openModal('modal-eliminate');
+  }
+
+  function openAnchorEdit(mode) {
+    openModal('modal-edit-anchor');
+    if (mode === 'diff') showAnchorDiff();
+    else backAnchorEdit();
+  }
+
+  function switchAnchorTab(tab, btn) {
+    btn.parentElement.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    ['basic', 'proof', 'contact'].forEach(p => document.getElementById('apane-' + p).classList.toggle('hidden', p !== tab));
+  }
+
+  function showAnchorDiff() {
+    document.getElementById('anchor-modal-title').textContent = '核对名片改动并公开';
+    document.getElementById('anchor-modal-sub').textContent = '确认没问题就立刻对外生效';
+    document.getElementById('anchor-edit-view').classList.add('hidden');
+    document.getElementById('anchor-footer-edit').classList.add('hidden');
+    document.getElementById('anchor-diff-view').classList.remove('hidden');
+    document.getElementById('anchor-footer-diff').classList.remove('hidden');
+  }
+
+  function backAnchorEdit() {
+    document.getElementById('anchor-modal-title').textContent = '修改官方门店名片';
+    document.getElementById('anchor-modal-sub').textContent = '改完可以先存草稿，也可以直接核对并公开生效';
+    document.getElementById('anchor-edit-view').classList.remove('hidden');
+    document.getElementById('anchor-footer-edit').classList.remove('hidden');
+    document.getElementById('anchor-diff-view').classList.add('hidden');
+    document.getElementById('anchor-footer-diff').classList.add('hidden');
+  }
+
+  function confirmAnchorPublish() {
+    closeModal('modal-edit-anchor');
+    document.getElementById('anchor-diff-callout').classList.add('hidden');
+    showToast('官方门店名片已更新并对外公开！');
+  }
+
+  function resolveDianping() {
+    document.getElementById('poi-dianping-badge').textContent = '完全一致';
+    document.getElementById('poi-dianping-badge').className = 'badge badge-green';
+    document.getElementById('poi-dianping-diff').classList.add('hidden');
+    document.getElementById('poi-dianping-actions').innerHTML = '<span class="muted">已标记改好 · 下次核对自动复查</span>';
+    document.getElementById('tab-poi-badge').textContent = '全部一致';
+    document.getElementById('tab-poi-badge').className = 'badge badge-green';
+    document.getElementById('radar-poi-btn').classList.add('hidden');
+    document.getElementById('radar-text').innerHTML = '<strong>太棒了！</strong>4 大平台门店信息都已一致，现在只剩 <strong>2 个</strong> 顾客常问的问题还没推荐你。';
+    showToast('已标记改好，顶部建议条也同步更新了！');
+  }
+
+  function switchProbeCard(idx, btn) {
+    btn.parentElement.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('wb-probe-content').innerHTML = PROBE_DETAILS[idx];
+  }
+
+  function convergeCard(id, summary, tone) {
+    const wrap = document.getElementById(id);
+    const badgeClass = tone === 'success' ? 'badge-green' : 'badge-gray';
+    const badgeText = tone === 'success' ? '已完成' : '暂不处理';
+    wrap.innerHTML = `<div class="a2ui-converged"><span>${summary}</span><span class="badge ${badgeClass}">${badgeText}</span></div>`;
+    showToast(summary);
+  }
+</script>
+</body>
+</html>

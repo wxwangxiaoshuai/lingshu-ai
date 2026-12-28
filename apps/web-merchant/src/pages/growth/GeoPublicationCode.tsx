@@ -34,7 +34,7 @@ export function GeoPublicationCode({ id, finish }: { id: string; finish: () => v
             alt="公众号管理员本次群发确认码"
             src={code.downloadUrl}
           />
-          <Text>扫码后请在桌面端继续。有效至 {new Date(code.expiresAtIso).toLocaleTimeString()}</Text>
+          <Text>扫码后请在桌面端继续。有效至 {new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium' }).format(new Date(code.expiresAtIso))}</Text>
         </>
       ) : (
         <Text>暂无有效群发确认码。请检查桌面端任务，登录验证需在本机完成。</Text>

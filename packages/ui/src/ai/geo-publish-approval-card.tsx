@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import {
-  GEO_SYNDICATE_CHANNEL_LABELS,
+  GEO_SYNDICATE_CHANNEL_LABELS, isSafeExternalHttpUrl,
   type GeoPublishApprovalCardProps,
 } from '@lingshu/shared';
+import { InlineCallout } from '../banner.js';
 import { FormField, TextInput } from '../form-field.js';
 import { Textarea } from '../textarea.js';
 import { StatusBadge } from '../tag.js';
-import { Heading, Text } from '../primitives.js';
+import { Text } from '../primitives.js';
+import { A2uiLetter, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
+import { GeoVariantUpdates } from './geo-multi-syndicate-card.js';
 
 export interface GeoPublishApprovalCardComponentProps extends GeoPublishApprovalCardProps {
   readonly readonlyMode?: boolean;
@@ -19,13 +23,15 @@ const RESOLVED_LABELS: Readonly<Record<string, string>> = {
   REJECTED: '已取消本次发布',
   SUCCEEDED: '已发布完成',
   FAILED: '发布失败，可重新发起',
+  CANCELLED: '已取消本次发布',
+  EXPIRED: '审批已过期',
 };
 
 /**
  * 对话流 A2UI 业务卡：高权重平台分发（知乎/百家号/公众号一键群发/人工发布包）审批与扫码恢复卡
  * 严格收口 4 类动作：LOCAL_UI / HITL_DECISION / DIRECT_API / AGENT_CONTINUE，零直调 fetch
  */
-export function GeoPublishApprovalCard({
+function GeoPublishApprovalCardInner({
   contentId,
   channel,
   title,
@@ -40,14 +46,19 @@ export function GeoPublishApprovalCard({
   resolvedState = 'PENDING',
   readonlyMode = false,
 }: GeoPublishApprovalCardComponentProps) {
-  const [localResolved, setLocalResolved] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [localResult, setLocalResult] = useState<{ source: string; id: string; value: string } | null>(null);
+  // 仅在等待同一发布任务的服务端回写期间展示本地操作结果。
+  const resultId = JSON.stringify([contentId, approvalId, executionId]);
+  const setLocalResolved = (value: string) => setLocalResult({ source: resolvedState, id: resultId, value });
   const [draftTitle, setDraftTitle] = useState(title);
   const [draftSummary, setDraftSummary] = useState(bodyMarkdown??summaryPreview);
+  // 展示编辑框不改变审批语义，只有内容发生变化时才提交修改稿。
+  const editing = draftTitle !== title || draftSummary !== (bodyMarkdown ?? summaryPreview);
   const [refreshSeq, setRefreshSeq] = useState(0);
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [backlinkUrl, setBacklinkUrl] = useState('');
-  const effectiveState = localResolved ?? resolvedState;
+  const effectiveState = localResult?.source === resolvedState && localResult.id === resultId
+    ? localResult.value : resolvedState;
   const channelLabel = GEO_SYNDICATE_CHANNEL_LABELS[channel] ?? '分发渠道';
   const isWechat = channel === 'WECHAT_MP';
   const isManualPack = channel === 'MANUAL_PACK';
@@ -60,7 +71,7 @@ export function GeoPublishApprovalCard({
     const isSuccess =
       effectiveState === 'APPROVED' ||
       effectiveState === 'APPROVED_WITH_EDITS' ||
-      effectiveState === 'PUBLISHED' ||
+      effectiveState === 'SUCCEEDED' ||
       effectiveState === 'DRAFT_SAVED' ||
       effectiveState === 'BACKLINK_SAVED';
     return (
@@ -76,21 +87,26 @@ export function GeoPublishApprovalCard({
     );
   }
 
-  const showDecision = effectiveState === 'PENDING' && canDecide && !readonlyMode;
+  // 接管、重试和回填同样会改变外部执行状态，只读或无权限时只显示任务信息。
+  const operable = canDecide && !readonlyMode;
+  const showDecision = effectiveState === 'PENDING' && operable;
 
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={draftTitle}
+      headerExtra={effectiveState === 'FAILED' ? <StatusBadge tone="red">发布失败</StatusBadge>
+        : effectiveState === 'NEED_HUMAN' ? <StatusBadge tone="orange">需扫码验证</StatusBadge> : undefined}
       footerActions={
         <>
-          {showDecision ? (
-            <LiquidActionButton
-              label={editing ? '收起微调' : '行内微调'}
-              variant="ghost"
-              action={{ kind: 'LOCAL_UI', op: 'toggle' }}
-              onSuccess={() => setEditing((v) => !v)}
-            />
-          ) : null}
+          <LiquidActionButton
+            label="打开看全文和配图"
+            variant="ghost"
+            action={{
+              kind: 'INSPECT_NAV',
+              target: { modalKind: 'geo_variant_editor', refId: contentId },
+            }}
+          />
           {isManualPack ? (
             <LiquidActionButton
               label={copiedNotice ? '已复制全文' : '复制全文'}
@@ -98,12 +114,12 @@ export function GeoPublishApprovalCard({
               action={{
                 kind: 'LOCAL_UI',
                 op: 'copy',
-                payload: `${draftTitle}\n\n${draftSummary}${softAttributionCode ? `\n\n咨询暗号：${softAttributionCode}` : ''}`,
+                payload: `${draftTitle}\n\n${draftSummary}${softAttributionCode ? `\n\n进店暗号：${softAttributionCode}` : ''}`,
               }}
               onSuccess={() => setCopiedNotice(true)}
             />
           ) : null}
-          {isManualPack && backlinkUrl.trim().startsWith('http') ? (
+          {showDecision && isManualPack && isSafeExternalHttpUrl(backlinkUrl.trim()) ? (
             <LiquidActionButton
               label="提交已发布链接"
               variant="primary"
@@ -116,7 +132,7 @@ export function GeoPublishApprovalCard({
               onSuccess={() => setLocalResolved('SUCCEEDED')}
             />
           ) : null}
-          {effectiveState === 'NEED_HUMAN' && executionId ? (
+          {operable && effectiveState === 'NEED_HUMAN' && executionId ? (
             <>
               <LiquidActionButton
                 label="取消发布"
@@ -141,7 +157,7 @@ export function GeoPublishApprovalCard({
               />
             </>
           ) : null}
-          {effectiveState === 'FAILED' ? (
+          {operable && effectiveState === 'FAILED' ? (
             <LiquidActionButton
               label="重新发起"
               variant="primary"
@@ -169,7 +185,7 @@ export function GeoPublishApprovalCard({
                 <LiquidActionButton
                   label="仅存草稿"
                   variant="secondary"
-                  disabled={!compliancePassed}
+                  disabled={!compliancePassed || !draftTitle.trim() || !draftSummary.trim()}
                   action={{
                     kind: 'HITL_DECISION',
                     approvalId,
@@ -187,7 +203,7 @@ export function GeoPublishApprovalCard({
               <LiquidActionButton
                 label={isWechat ? '确认正式群发' : '确认发布'}
                 variant="primary"
-                disabled={!compliancePassed}
+                disabled={!compliancePassed || !draftTitle.trim() || !draftSummary.trim()}
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId,
@@ -204,18 +220,19 @@ export function GeoPublishApprovalCard({
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <Heading level={3} size="section" className="break-words">
-              {channelLabel}发布确认 · {draftTitle}
-            </Heading>
-          </div>
+          <A2uiMeta
+            items={[
+              `${channelLabel}发文章确认`,
+              softAttributionCode ? `进店暗号：${softAttributionCode}` : '',
+            ]}
+          />
           <StatusBadge tone={compliancePassed ? 'green' : 'red'}>
-            {compliancePassed ? '合规已通过' : '合规拦截'}
+            {compliancePassed ? '内容安全已通过' : '需修改后再发'}
           </StatusBadge>
         </div>
 
         {isWechat ? (
-          <Text size="label" tone="warning">
+          <InlineCallout tone="warn">
             正式群发不可撤回，将消耗公众号群发次数（
             {remainingMassSendQuota === null || remainingMassSendQuota === undefined ? (
               '今日剩余次数以微信后台实扣为准'
@@ -225,12 +242,12 @@ export function GeoPublishApprovalCard({
               </>
             )}
             ）。
-          </Text>
+          </InlineCallout>
         ) : null}
 
-        {editing ? (
+        {showDecision ? (
           <form className="flex flex-col gap-2" onSubmit={(e) => e.preventDefault()}>
-            <FormField label="稿件标题" id={`geo-title-${approvalId}`}>
+            <FormField label="文章标题" id={`geo-title-${approvalId}`}>
               {(field) => (
                 <TextInput
                   {...field}
@@ -241,7 +258,7 @@ export function GeoPublishApprovalCard({
                 />
               )}
             </FormField>
-            <FormField label={bodyMarkdown?'稿件正文':'稿件摘要'} id={`geo-summary-${approvalId}`}>
+            <FormField label={bodyMarkdown ? '文章正文' : '文章摘要'} id={`geo-summary-${approvalId}`}>
               {(field) => (
                 <Textarea
                   {...field}
@@ -255,12 +272,10 @@ export function GeoPublishApprovalCard({
             </FormField>
           </form>
         ) : (
-          <Text size="body" tone="muted" className="break-words">
-            {draftSummary}
-          </Text>
+          <A2uiLetter>{draftSummary}</A2uiLetter>
         )}
 
-        {isManualPack ? (
+        {isManualPack && showDecision ? (
           <form className="flex flex-col gap-2" onSubmit={(e) => e.preventDefault()}>
             <FormField
               label="回填外部发布链接"
@@ -284,7 +299,7 @@ export function GeoPublishApprovalCard({
 
         {softAttributionCode ? (
           <Text size="label" tone="muted">
-            已绑定咨询暗号：{softAttributionCode}
+            已绑定进店暗号：{softAttributionCode}
           </Text>
         ) : null}
 
@@ -293,7 +308,7 @@ export function GeoPublishApprovalCard({
             <Text size="label" tone="warning">
               微信官方要求管理员扫码验证，请使用绑定微信扫描下方短效二维码完成群发：
             </Text>
-            {verifyQrImageUrl ? (
+            {operable && verifyQrImageUrl ? (
               <img
                 src={verifyQrImageUrl}
                 alt="微信管理员验证二维码"
@@ -303,7 +318,7 @@ export function GeoPublishApprovalCard({
               />
             ) : (
               <Text size="label" tone="muted">
-                正在获取短效验证二维码，如超时可点击下方「刷新二维码」。
+                {operable ? '正在获取短效验证二维码，如超时可点击下方「刷新二维码」。' : '当前为只读状态，请由有权限的成员完成验证。'}
               </Text>
             )}
           </div>
@@ -316,5 +331,34 @@ export function GeoPublishApprovalCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function GeoPublishApprovalCard(props: Parameters<typeof GeoPublishApprovalCardInner>[0]) {
+  // 消费 GeoVariantUpdates Context：统一审稿窗保存后同步刷新标题、正文、安全态与 expectedUpdatedAt，并重置行内草稿（F-03 / N-01）
+  const edits = useContext(GeoVariantUpdates);
+  const edit = edits[props.contentId];
+  const hasNewerEdit = Boolean(
+    edit?.updatedAt && (!props.expectedUpdatedAt || edit.updatedAt >= props.expectedUpdatedAt),
+  );
+  const mergedProps: GeoPublishApprovalCardComponentProps = hasNewerEdit
+    ? {
+        ...props,
+        title: edit!.title,
+        summaryPreview: edit!.summary,
+        bodyMarkdown: edit!.bodyMarkdown ?? edit!.summary,
+        compliancePassed: edit!.complianceState === 'PASS',
+        expectedUpdatedAt: edit!.updatedAt,
+      }
+    : props;
+
+  return (
+    <A2uiCardNameProvider name="geo_publish_approval_card">
+      <GeoPublishApprovalCardInner
+        key={JSON.stringify([mergedProps.contentId, mergedProps.approvalId, mergedProps.expectedUpdatedAt])}
+        {...mergedProps}
+      />
+    </A2uiCardNameProvider>
   );
 }

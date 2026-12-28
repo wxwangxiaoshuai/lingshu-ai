@@ -1,21 +1,23 @@
 import { useState } from 'react';
 import type { GeoAnchorSyncCardProps } from '@lingshu/shared';
 import { StatusBadge } from '../tag.js';
-import { Heading, Text } from '../primitives.js';
+import { Text } from '../primitives.js';
+import { A2uiChange, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface GeoAnchorSyncCardComponentProps extends GeoAnchorSyncCardProps {
   readonly readonlyMode?: boolean;
 }
 
 const RESOLVED_LABELS: Readonly<Record<string, string>> = {
-  APPROVED: '已确认上线并刷新全网收录',
+  APPROVED: '已确认公开并同步最新门店资料',
   REJECTED: '已暂缓本次同步',
   EXPIRED: '确认单已超时关闭',
 };
 
 /** 对话流 A2UI 业务卡：托管名片页活页同步与 L2 上线确认卡（INSPECT_NAV + HITL_DECISION） */
-export function GeoAnchorSyncCard({
+function GeoAnchorSyncCardInner({
   anchorPageId,
   storeName,
   publicUrl,
@@ -37,7 +39,7 @@ export function GeoAnchorSyncCard({
         convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
-            「{storeName}」品牌名片页 · {RESOLVED_LABELS[effectiveState] ?? '已处理'}
+            「{storeName}」官方门店名片 · {RESOLVED_LABELS[effectiveState] ?? '已处理'}
           </span>
         }
       />
@@ -49,10 +51,11 @@ export function GeoAnchorSyncCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title="官方门店名片同步确认"
       footerActions={
         <>
           <LiquidActionButton
-            label="预览名片页"
+            label="先看看名片"
             variant="ghost"
             action={{
               kind: 'INSPECT_NAV',
@@ -73,7 +76,7 @@ export function GeoAnchorSyncCard({
                 onSuccess={() => setLocalResolved('REJECTED')}
               />
               <LiquidActionButton
-                label="确认上线同步"
+                label="确认公开同步"
                 variant="primary"
                 disabled={!compliancePassed}
                 action={{
@@ -91,32 +94,22 @@ export function GeoAnchorSyncCard({
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Heading level={3} size="section">
-            品牌名片页同步确认 · {storeName}
-          </Heading>
+          <A2uiMeta items={[storeName, `公开链接：${publicUrl}`]} />
           <StatusBadge tone={compliancePassed ? 'green' : 'red'}>
-            {compliancePassed ? '合规已通过' : '合规待修订'}
+            {compliancePassed ? '内容安全已通过' : '需修改后再公开'}
           </StatusBadge>
         </div>
 
-        <Text size="label" tone="muted" className="break-all">
-          公开访问地址：{publicUrl}
-        </Text>
-
         {diffFields.length > 0 ? (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2.5">
             {diffFields.map((row) => (
-              <div
+              <A2uiChange
                 key={row.fieldLabel}
-                className="flex flex-col gap-0.5 border-t border-hairline pt-1.5"
-              >
-                <Text size="label" tone="muted">
-                  {row.fieldLabel}
-                </Text>
-                <Text size="body">
-                  {row.before ? `${row.before} → ${row.after}` : row.after}
-                </Text>
-              </div>
+                before={row.before || '—'}
+                after={row.after}
+                beforeLabel={`${row.fieldLabel}（原）`}
+                afterLabel={`${row.fieldLabel}（新）`}
+              />
             ))}
           </div>
         ) : null}
@@ -128,5 +121,14 @@ export function GeoAnchorSyncCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function GeoAnchorSyncCard(props: Parameters<typeof GeoAnchorSyncCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="geo_anchor_sync_card">
+      <GeoAnchorSyncCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

@@ -1,7 +1,9 @@
 import { createContext, useContext, useState } from 'react';
 import {
+  GEO_SYNDICATE_CHANNEL_LABELS,
   HITL_APPROVAL_STATUS_LABELS,
   type GeoMultiSyndicateCardProps,
+  type GeoSyndicateChannel,
   type GeoSyndicatePublishMode,
 } from '@lingshu/shared';
 import { CheckCircle2, Image, ShieldAlert } from 'lucide-react';
@@ -10,28 +12,31 @@ import { Button } from '../button.js';
 import { SelectInput } from '../select.js';
 import { StatusBadge } from '../tag.js';
 import { Text } from '../primitives.js';
+import { A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export const GeoVariantUpdates = createContext<Readonly<Record<string, Pick<
-  import('@lingshu/shared').GeoSyndicateItemDto, 'title' | 'summary' | 'complianceState' | 'updatedAt'
+  import('@lingshu/shared').GeoSyndicateItemDto,
+  'title' | 'summary' | 'bodyMarkdown' | 'complianceState' | 'updatedAt'
 >>>>({});
 
 const WEIGHT_TIER_LABELS: Readonly<Record<GeoMultiSyndicateCardProps['effectiveWeightTier'], string>> = {
-  SUB_REALTIME: '细分赛道实时信源推荐',
-  INDUSTRY_REALTIME: '主行业实时信源推荐',
-  PRIOR_FALLBACK: '行业先验权重推荐',
+  SUB_REALTIME: '按细分同行最新数据推荐',
+  INDUSTRY_REALTIME: '按同行业最新数据推荐',
+  PRIOR_FALLBACK: '按同行经验推荐',
 };
 
 const MEDIA_SOURCE_LABELS: Readonly<Record<string, string>> = {
-  NONE: '纯图文',
+  NONE: '纯文字',
   STORE_PHOTO: '门店实拍图',
   UPLOADED: '商家上传图',
-  INFOCARD_AUTO: '3:4 干货信息卡',
+  INFOCARD_AUTO: '精美配图卡',
   AI_GENERATED: 'AI 配图',
 };
 
 /** 933 一稿多态多渠道审批卡（lingshu.business，确认派发/全部存草稿/错峰排队均统一走 HITL_DECISION） */
-export function GeoMultiSyndicateCard({
+function GeoMultiSyndicateCardInner({
   approvalId,
   batchGroupId,
   storeName,
@@ -77,7 +82,7 @@ export function GeoMultiSyndicateCard({
         convergedTone={isApproved ? 'success' : 'neutral'}
         convergedSummary={
           <span>
-            一稿多态多渠道分发（{variants.length} 渠道）·{' '}
+            多平台发文章（{variants.length} 个平台）·{' '}
             {HITL_APPROVAL_STATUS_LABELS[effectiveResolved.status] ?? '已处理'}
           </span>
         }
@@ -112,7 +117,7 @@ export function GeoMultiSyndicateCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title={`一稿多态分发审批${storeName ? ` · ${storeName}` : ''}`}
+      title={`多平台发文章确认${storeName ? ` · ${storeName}` : ''}`}
       headerExtra={
         <div className="flex flex-wrap items-center gap-1.5">
           <StatusBadge tone="blue">{WEIGHT_TIER_LABELS[effectiveWeightTier]}</StatusBadge>
@@ -124,20 +129,20 @@ export function GeoMultiSyndicateCard({
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <div className="flex items-center gap-2">
               <SelectInput
-                aria-label="错峰排期延迟"
+                aria-label="选择发布时间"
                 value={scheduleOffsetHours}
                 onValueChange={setScheduleOffsetHours}
                 options={[
-                  { value: '0', label: '立即执行' },
-                  { value: '2', label: '错峰 2 小时后' },
-                  { value: '6', label: '错峰 6 小时后' },
-                  { value: '24', label: '错峰明日此时' },
+                  { value: '0', label: '马上全部发出' },
+                  { value: '2', label: '2 小时后再发（防限流）' },
+                  { value: '6', label: '6 小时后再发' },
+                  { value: '24', label: '明天此时发' },
                 ]}
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <LiquidActionButton
-                label="拒绝"
+                label="暂不发布"
                 variant="ghost"
                 action={{
                   kind: 'HITL_DECISION',
@@ -148,7 +153,7 @@ export function GeoMultiSyndicateCard({
                 onSuccess={() => setLocalResolved({ status: 'REJECTED', decidedAt: new Date().toISOString() })}
               />
               <LiquidActionButton
-                label="全部存草稿"
+                label="全部先存草稿"
                 variant="secondary"
                 disabled={activeVariants.length === 0}
                 action={{
@@ -162,7 +167,7 @@ export function GeoMultiSyndicateCard({
               />
               {Number(scheduleOffsetHours) > 0 ? (
                 <LiquidActionButton
-                  label="确认错峰排队"
+                  label="确认预约发布"
                   variant="primary"
                   disabled={activeVariants.length === 0}
                   action={{
@@ -178,7 +183,7 @@ export function GeoMultiSyndicateCard({
                 />
               ) : (
                 <LiquidActionButton
-                  label={canPublishFormal ? `确认派发 (${activeVariants.length})` : `确认存草稿 (${activeVariants.length})`}
+                  label={canPublishFormal ? `一键全部发布 (${activeVariants.length})` : `全部先存草稿 (${activeVariants.length})`}
                   variant="primary"
                   disabled={activeVariants.length === 0}
                   action={{
@@ -208,24 +213,25 @@ export function GeoMultiSyndicateCard({
 
         {hasOverLimit ? (
           <InlineCallout tone="warn">
-            部分渠道槽位已接近今日安全发布上限，建议改选「错峰排队」或「全部存草稿」以保护账号权重。
+            部分平台今日发文已接近安全上限，建议选择「2 小时后再发（防限流）」或「全部先存草稿」保护账号。
           </InlineCallout>
         ) : null}
 
         {hasBlocked ? (
           <InlineCallout tone="error">
-            部分渠道变体触发行业合规或反导流拦截，已自动取消勾选，点击「精修」处理后方可派发。
+            部分文章未通过内容安全检查或防限流保护，已自动取消勾选，点击「查看并修改」调整通过后即可发布。
           </InlineCallout>
         ) : null}
 
-        <div className="flex flex-col divide-y divide-hairline rounded-lg border border-hairline">
+        <A2uiMeta items={[`预计消耗：${totalChargedPoints} 能量点`]} />
+        <div className="flex flex-col gap-2">
           {variants.map((v) => {
             const checked = selectedIds.includes(v.contentId);
             const blocked = v.complianceState !== 'PASS';
             return (
-              <div key={v.contentId} className="flex flex-col gap-2 p-3">
+              <div key={v.contentId} className="a2ui-syn-row flex-col items-stretch">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <Button
                       size="sm"
                       variant={checked && !blocked ? 'primary' : 'secondary'}
@@ -238,11 +244,11 @@ export function GeoMultiSyndicateCard({
                     <StatusBadge tone={blocked ? 'red' : 'green'}>
                       {blocked ? (
                         <span className="inline-flex items-center gap-1">
-                          <ShieldAlert className="h-3 w-3" aria-hidden="true" /> 合规拦截
+                          <ShieldAlert className="h-3 w-3" aria-hidden="true" /> 需修改
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1">
-                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> 合规通过
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> 内容安全已通过
                         </span>
                       )}
                     </StatusBadge>
@@ -259,11 +265,11 @@ export function GeoMultiSyndicateCard({
                         今日 {v.todayPublishedCount}/{v.dailySoftLimit}
                       </StatusBadge>
                     ) : null}
-                    {!v.slotOnline ? <StatusBadge tone="gray">离线待领</StatusBadge> : null}
+                    {!v.slotOnline ? <StatusBadge tone="gray">电脑离线待发</StatusBadge> : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <LiquidActionButton
-                      label="精修"
+                      label="查看并修改"
                       variant="ghost"
                       size="sm"
                       action={{
@@ -276,23 +282,23 @@ export function GeoMultiSyndicateCard({
                 {showDecisionButtons && !blocked && checked && v.channel !== 'MANUAL_PACK' ? (
                   <div className="flex flex-wrap gap-2">
                     <SelectInput
-                      aria-label={`${v.channelLabel}派发方式`}
+                      aria-label={`${v.channelLabel}发布方式`}
                       value={modeByContent[v.contentId]}
                       onValueChange={(value) => setModeByContent(prev => ({
                         ...prev, [v.contentId]: value as GeoSyndicatePublishMode,
                       }))}
                       options={[
-                        { value: v.channel === 'WECHAT_MP' ? 'WECHAT_DRAFT_ONLY' : 'AUTO_DRAFT', label: '存草稿' },
+                        { value: v.channel === 'WECHAT_MP' ? 'WECHAT_DRAFT_ONLY' : 'AUTO_DRAFT', label: '先存草稿' },
                         ...(canPublishFormal ? [
-                          { value: v.channel === 'WECHAT_MP' ? 'WECHAT_MASS_SEND' : 'AUTO_PUBLISH', label: '正式发布' },
-                          { value: 'MANUAL_COPY_PACK', label: '仅复制' },
+                          { value: v.channel === 'WECHAT_MP' ? 'WECHAT_MASS_SEND' : 'AUTO_PUBLISH', label: '直接发布' },
+                          { value: 'MANUAL_COPY_PACK', label: '自己复制去发' },
                         ] : []),
                       ]}
                     />
                     {modeByContent[v.contentId] !== 'MANUAL_COPY_PACK' && (
                       <Button variant="secondary" size="sm" aria-pressed={queue[v.contentId] ?? false}
                         onClick={() => setQueue(prev => ({ ...prev, [v.contentId]: !prev[v.contentId] }))}>
-                        离线时排队
+                        电脑离线时自动排队
                       </Button>
                     )}
                   </div>
@@ -318,10 +324,21 @@ export function GeoMultiSyndicateCard({
         {failedChannels.length > 0 ? (
           <InlineCallout tone="warn">
             有 {failedChannels.length} 个渠道生成异常（未扣费），可稍后单独补跑：
-            {failedChannels.map((f) => `${f.channel}(${f.reason})`).join('、')}
+            {failedChannels
+              .map((f) => `${GEO_SYNDICATE_CHANNEL_LABELS[f.channel as GeoSyndicateChannel] ?? f.channel}(${f.reason})`)
+              .join('、')}
           </InlineCallout>
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function GeoMultiSyndicateCard(props: Parameters<typeof GeoMultiSyndicateCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="geo_multi_syndicate">
+      <GeoMultiSyndicateCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

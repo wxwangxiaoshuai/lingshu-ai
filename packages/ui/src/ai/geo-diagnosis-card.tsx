@@ -3,17 +3,20 @@ import {
   type GeoDiagnosisCardProps,
 } from '@lingshu/shared';
 import { StatusBadge } from '../tag.js';
-import { Heading, Text } from '../primitives.js';
+import { Text } from '../primitives.js';
+import { A2uiListItem, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface GeoDiagnosisCardComponentProps extends GeoDiagnosisCardProps {
   readonly readonlyMode?: boolean;
 }
 
-/** 对话流 A2UI 业务卡：AI 搜店首诊与失分词体检卡（仅允许 INSPECT_NAV / AGENT_CONTINUE） */
-export function GeoDiagnosisCard({
+/** 对话流 A2UI 业务卡：AI 搜店体检报告（仅允许 INSPECT_NAV / AGENT_CONTINUE） */
+function GeoDiagnosisCardInner({
   diagnosisId,
-  mentionRatePct,validCount,
+  mentionRatePct,
+  validCount,
   probeMode,
   lostKeywords,
   previewAnchorPageId,
@@ -21,16 +24,42 @@ export function GeoDiagnosisCard({
   upgradeHint,
   readonlyMode = false,
 }: GeoDiagnosisCardComponentProps) {
-  const modeLabel = GEO_PROBE_MODE_LABELS[probeMode] ?? '搜店诊断';
+  const modeLabel = GEO_PROBE_MODE_LABELS[probeMode] ?? 'AI 搜店查询';
+  const hasNoValidResults = validCount === 0;
 
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title="AI 搜店体检报告"
+      headerExtra={
+        <>
+          <StatusBadge tone="gray">{modeLabel}</StatusBadge>
+          <StatusBadge tone={hasNoValidResults ? 'orange' : mentionRatePct >= 50 ? 'green' : 'orange'}>
+            AI 推荐比例 <span className="tabular-nums">{hasNoValidResults ? '暂缺有效结果' : `${mentionRatePct}%`}</span>
+          </StatusBadge>
+        </>
+      }
       footerActions={
         <>
+          <LiquidActionButton
+            label="打开 AI 搜店主页看全部"
+            variant="ghost"
+            action={{ kind: 'INSPECT_NAV', target: { routePath: '/geo' } }}
+          />
+          {hasNoValidResults && !readonlyMode ? (
+            <LiquidActionButton
+              label="重新查一次"
+              variant="primary"
+              action={{
+                kind: 'AGENT_CONTINUE',
+                actionName: 'geo.retry_diagnosis',
+                readableIntent: '上次 AI 搜店查询没有有效结果，请按原条件重新查一次。',
+              }}
+            />
+          ) : null}
           {previewAnchorUrl || previewAnchorPageId ? (
             <LiquidActionButton
-              label="预览托管名片页"
+              label="先看看名片"
               variant="secondary"
               action={{
                 kind: 'INSPECT_NAV',
@@ -40,19 +69,19 @@ export function GeoDiagnosisCard({
           ) : null}
           {upgradeHint ? (
             <LiquidActionButton
-              label="升级开启全网收录"
+              label="升级开启全网推荐"
               variant="secondary"
               action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
             />
           ) : null}
-          {!readonlyMode && lostKeywords.length > 0 ? (
+          {!readonlyMode && !hasNoValidResults && lostKeywords.length > 0 ? (
             <LiquidActionButton
-              label="为失分词生成纠偏稿"
+              label="帮我写文章抢推荐"
               variant="primary"
               action={{
                 kind: 'AGENT_CONTINUE',
                 actionName: 'geo.generate_fix_draft',
-                readableIntent: `请针对失分词「${lostKeywords[0]!.keyword}」起草一篇合规纠偏稿`,
+                readableIntent: `请针对还没推荐我的问题「${lostKeywords[0]!.keyword}」写一篇能提升 AI 推荐率的文章`,
               }}
             />
           ) : null}
@@ -60,61 +89,86 @@ export function GeoDiagnosisCard({
       }
     >
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Heading level={3} size="section">
-            AI 搜店诊断体检报告
-          </Heading>
-          <div className="flex items-center gap-2">
-            <StatusBadge tone="gray">{modeLabel}</StatusBadge>
-            <StatusBadge tone={mentionRatePct >= 50 ? 'green' : 'orange'}>
-              品牌提及率 <span className="tabular-nums">{validCount===0?'暂缺有效结果':mentionRatePct+'%'}</span>
-            </StatusBadge>
-          </div>
-        </div>
-
         {upgradeHint ? (
           <Text size="label" tone="warning">
             {upgradeHint}
           </Text>
         ) : null}
 
-        {lostKeywords.length > 0 ? (
+        <A2uiMeta
+          items={[
+            validCount === 0 ? '暂缺有效结果' : `AI 推荐比例：${mentionRatePct}%`,
+            `查询方式：${modeLabel}`,
+          ]}
+        />
+
+        {!hasNoValidResults && lostKeywords.length > 0 ? (
           <div className="flex flex-col gap-2">
             <Text size="label" tone="muted">
-              以下核心买单意图词暂未提及本品牌，建议优先补齐名片页与高权重问答：
+              以下顾客常问问题 AI 还没推荐本店，建议先补齐官方名片并针对性发文章：
             </Text>
-            <ul className="flex flex-col gap-1.5">
+            <ul className="flex flex-col gap-2">
               {lostKeywords.map((item) => (
-                <li
-                  key={item.probeResultId}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-1.5"
-                >
-                  <div className="min-w-0 flex-1 flex flex-col">
-                    <Text size="body" className="break-words">{item.keyword}</Text>
-                    {item.topCompetitor ? (
-                      <Text size="label" tone="muted" className="truncate">
-                        当前头部推荐：{item.topCompetitor}
-                      </Text>
-                    ) : null}
+                <A2uiListItem key={item.probeResultId}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1 flex flex-col">
+                      <Text size="body" className="break-words">{item.keyword}</Text>
+                      {item.topCompetitor ? (
+                        <Text size="label" tone="muted" className="truncate">
+                          AI 当前优先推荐：{item.topCompetitor}
+                        </Text>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <LiquidActionButton
+                        label="看 AI 原话"
+                        variant="ghost"
+                        size="sm"
+                        action={{
+                          kind: 'INSPECT_NAV',
+                          target: { modalKind: 'geo_probe_evidence', refId: item.probeResultId },
+                        }}
+                      />
+                      {!readonlyMode ? (
+                        <LiquidActionButton
+                          label="写文章抢推荐"
+                          variant="secondary"
+                          size="sm"
+                          action={{
+                            kind: 'AGENT_CONTINUE',
+                            actionName: 'geo.generate_fix_draft',
+                            readableIntent: `请针对「${item.keyword}」帮我写一篇抢 AI 推荐的文章`,
+                          }}
+                        />
+                      ) : null}
+                    </div>
                   </div>
-                  <LiquidActionButton
-                    label="查看存证"
-                    variant="ghost"
-                    action={{
-                      kind: 'INSPECT_NAV',
-                      target: { modalKind: 'geo_probe_evidence', refId: item.probeResultId },
-                    }}
-                  />
-                </li>
+                </A2uiListItem>
               ))}
             </ul>
           </div>
+        ) : hasNoValidResults ? (
+          <Text size="body" tone="muted">
+            这次暂未拿到有效的 AI 回答结果，无法判断推荐情况，可以稍后重新查一次。
+          </Text>
+        ) : mentionRatePct === 0 ? (
+          <Text size="body" tone="muted">
+            本轮查询暂未看到 AI 推荐本店，建议先公开官方门店名片并针对常问问题发文章后再查。
+          </Text>
         ) : (
           <Text size="body" tone="success">
-            本轮探测的核心买单意图词均已成功提及本品牌。
+            本轮查询的顾客常问问题均已成功推荐本店。
           </Text>
         )}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+export function GeoDiagnosisCard(props: Parameters<typeof GeoDiagnosisCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="geo_diagnosis_card">
+      <GeoDiagnosisCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

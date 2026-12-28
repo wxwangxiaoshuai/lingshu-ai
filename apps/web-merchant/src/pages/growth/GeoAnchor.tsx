@@ -1,144 +1,336 @@
-import { useState } from 'react';
-import { Button, Checkbox, Divider, Heading, StatusBadge, Surface, Text, linkClassName, toast } from '@lingshu/ui';
+import { useCallback, useEffect, useState } from 'react';
+import { Copy, ExternalLink, RefreshCw } from 'lucide-react';
+import {
+  Button,
+  Checkbox,
+  Divider,
+  Heading,
+  InlineCallout,
+  Progress,
+  SegmentedControl,
+  StatusBadge,
+  Surface,
+  Text,
+  linkClassName,
+  toast,
+} from '@lingshu/ui';
 import { GEO_INDEX_STATE_LABELS, type GeoAnchorPageItemDto as Page, type GeoIndexState } from '@lingshu/shared';
 import { geoApi } from '../../api/geo-api';
 import { GeoAnchorModal } from './GeoAnchorModal';
 import { GeoPreview } from './GeoAnchorPreview';
-import { complianceLabel, displayFact, formatCount, publishBlockReason } from './geo-page-helpers';
+import {
+  complianceLabel,
+  computeAnchorCompleteness,
+  displayFact,
+  formatCount,
+  publishBlockReason,
+} from './geo-page-helpers';
 import { anchorPayload, initialAnchorDraft as initial } from './geo-anchor-model';
 
 export { GeoPreview };
 
-function Fact({ label, value }: { label: string; value: unknown }) {
+function MetricMini({ label, value }: { readonly label: string; readonly value: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="flex flex-col gap-1">
       <Text size="label" tone="muted">{label}</Text>
-      <Text>{displayFact(value)}</Text>
-    </div>
+      <Text size="section" weight="semibold" mono>{value}</Text>
+    </Surface>
   );
 }
 
 type Props = { page: Page; publish: boolean; edit: boolean; reload: () => Promise<void> };
 
 export function GeoAnchor({ page: p, publish, edit, reload }: Props) {
-  const [mode, set] = useState('');
-  const [tab, select] = useState('basic');
-  const [d, update] = useState(initial(p));
-  const [template, choose] = useState(p.templateCode);
-  const [busy, wait] = useState(false);
+  const [mode, setMode] = useState<'' | 'edit' | 'publish'>('');
+  const [tab, setTab] = useState('basic');
+  const [draft, setDraft] = useState(initial(p));
+  const [template, setTemplate] = useState(p.templateCode);
+  const [busy, setBusy] = useState(false);
+  const [inlineError, setInlineError] = useState('');
+  const [pendingPublishPage, setPendingPublishPage] = useState<Page | null>(null);
+  const [deviceView, setDeviceView] = useState<'mobile' | 'desktop'>('mobile');
+  const [previewHtml, setPreviewHtml] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+
   const route = initial(p)._route as Partial<Page> | undefined;
-  const [slug, path] = useState(route?.tenantSlug ?? p.tenantSlug);
-  const [branch, subpath] = useState((route ? route.storeSlug : p.storeSlug) ?? '');
+  const [slug, setSlug] = useState(route?.tenantSlug ?? p.tenantSlug);
+  const [branch, setBranch] = useState((route ? route.storeSlug : p.storeSlug) ?? '');
+
   const view = initial(p);
   const live = p.indexState === 'INDEXABLE' && !p.adminForceOffline;
   const blockReason = publishBlockReason(p);
+  const completeness = computeAnchorCompleteness(view);
+  const pendingDiffCount = Object.keys(p.pendingDiffJson?.diff ?? {}).length;
+
+  const loadPreview = useCallback(async (target: Page) => {
+    setPreviewLoading(true);
+    try {
+      const res = await geoApi.preview(anchorPayload(target, initial(target), target.templateCode));
+      setPreviewHtml(res.data ?? '');
+    } catch {
+      setPreviewHtml('');
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPreview(p);
+  }, [p.id, p.snapshotVersion, loadPreview]);
 
   function openEdit() {
-    update(initial(p));
-    choose(route?.templateCode ?? p.templateCode);
-    path(route?.tenantSlug ?? p.tenantSlug);
-    subpath((route ? route.storeSlug : p.storeSlug) ?? '');
-    select('basic');
-    set('edit');
+    const nextDraft = initial(p);
+    const nextRoute = nextDraft._route as Partial<Page> | undefined;
+    setDraft(nextDraft);
+    setTemplate(nextRoute?.templateCode ?? p.templateCode);
+    setSlug(nextRoute?.tenantSlug ?? p.tenantSlug);
+    setBranch((nextRoute ? nextRoute.storeSlug : p.storeSlug) ?? '');
+    setTab('basic');
+    setInlineError('');
+    setPendingPublishPage(null);
+    setMode('edit');
   }
 
-  async function submit(action: string) {
-    wait(true);
+  function openPublishOnly() {
+    setPendingPublishPage(p);
+    setInlineError('');
+    setMode('publish');
+  }
+
+  async function handleSaveDraft(goConfirmPublish: boolean) {
+    setBusy(true);
+    setInlineError('');
     try {
-      if (action === 'edit') {
-        for (const k of ['coverUrl', 'wecomQrUrl']) {
-          if (d[k] && !/^https:\/\/|^data:image\//i.test(String(d[k]))) throw Error('请使用 HTTPS 图片地址');
+      for (const k of ['coverUrl', 'wecomQrUrl']) {
+        if (draft[k] && !/^https:\/\/|^data:image\//i.test(String(draft[k]))) {
+          throw new Error('请使用 HTTPS 图片地址');
         }
-        await geoApi.upsertAnchorPage(anchorPayload({ ...p, tenantSlug: slug, storeSlug: branch || null }, d, template));
-        toast.success('草稿已保存，请核对后发布');
-      } else if (action === 'sync') {
-        await geoApi.settings(p.id, !p.autoRefreshOnCompliancePass);
-        toast.success('同步设置已更新');
-      } else {
-        const r = await geoApi.publishAnchorPage(p.id, p.snapshotVersion);
-        toast.info(r.data.indexState === 'INDEXABLE' ? '名片已上线' : GEO_INDEX_STATE_LABELS[r.data.indexState as GeoIndexState]);
       }
-      set('');
+      const res = await geoApi.upsertAnchorPage(
+        anchorPayload({ ...p, tenantSlug: slug, storeSlug: branch || null }, draft, template),
+      );
+      const saved = (res.data && 'id' in res.data ? res.data : p) as Page;
+      setPendingPublishPage(saved);
+      await reload();
+      if (!goConfirmPublish) {
+        toast.success('名片草稿已保存');
+        setMode('');
+        return;
+      }
+      const reason = publishBlockReason(saved);
+      if (reason) {
+        setInlineError(`草稿已保存，但暂不能公开：${reason}`);
+        return;
+      }
+      setMode('publish');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '保存失败，请重试');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmPublish() {
+    const target = pendingPublishPage ?? p;
+    setBusy(true);
+    try {
+      const r = await geoApi.publishAnchorPage(target.id, target.snapshotVersion);
+      toast.success(
+        r.data.indexState === 'INDEXABLE'
+          ? '官方门店名片已公开上线'
+          : GEO_INDEX_STATE_LABELS[r.data.indexState as GeoIndexState] ?? '名片状态已更新',
+      );
+      setMode('');
+      setPendingPublishPage(null);
       await reload();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '操作失败');
+      toast.error(e instanceof Error ? e.message : '公开失败，请重试');
     } finally {
-      wait(false);
+      setBusy(false);
+    }
+  }
+
+  async function toggleAutoSync() {
+    setBusy(true);
+    try {
+      await geoApi.settings(p.id, !p.autoRefreshOnCompliancePass);
+      toast.success('自动同步设置已更新');
+      await reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '更新设置失败');
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <Surface tone="plain" border="hairline" radius="lg" padding="lg">
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <Surface tone="plain" border="hairline" radius="lg" padding="lg" className="flex flex-col gap-4 lg:col-span-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col gap-0.5">
+            <Heading level={2} size="section">顾客点开看到的样子</Heading>
+            <Text size="label" tone="muted">实时预览公开名片效果，修改并保存后会自动刷新。</Text>
+          </div>
+          <div className="flex items-center gap-2">
+            <SegmentedControl
+              aria-label="切换名片预览设备"
+              value={deviceView}
+              onValueChange={(v) => setDeviceView(v as 'mobile' | 'desktop')}
+              options={[
+                { value: 'mobile', label: '手机上' },
+                { value: 'desktop', label: '电脑上' },
+              ]}
+            />
+            <Button
+              variant="text"
+              size="icon"
+              aria-label="刷新名片预览"
+              disabled={previewLoading}
+              onClick={() => void loadPreview(p)}
+            >
+              <RefreshCw aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+        <Surface tone="subtle" border="hairline" radius="lg" padding="md" className="flex justify-center">
+          <div className={deviceView === 'mobile' ? 'w-full max-w-sm' : 'w-full'}>
+            <Surface tone="plain" border="hairline" radius="lg" elevation="card" className="overflow-hidden">
+              {previewHtml ? (
+                <iframe
+                  sandbox=""
+                  title="官方门店名片实时预览"
+                  className="h-96 w-full"
+                  srcDoc={previewHtml}
+                />
+              ) : (
+                <div className="flex h-96 items-center justify-center px-4 text-center">
+                  <Text tone="muted">{previewLoading ? '正在加载名片实时预览…' : '暂无可预览内容，请先完善名片资料。'}</Text>
+                </div>
+              )}
+            </Surface>
+          </div>
+        </Surface>
+      </Surface>
+
+      <Surface tone="plain" border="hairline" radius="lg" padding="lg" className="flex flex-col gap-4 lg:col-span-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">
-            <Heading level={2} size="section">{displayFact(view.storeName || p.tenantSlug)} · V{p.snapshotVersion}</Heading>
-            <Text size="label" tone="muted">{displayFact(view.city)} · {displayFact(view.mainBusiness)}</Text>
+            <Heading level={3} size="section">{displayFact(view.storeName || p.tenantSlug)}</Heading>
+            <Text size="label" tone="muted">
+              {displayFact(view.city)} · {displayFact(view.mainBusiness)}
+            </Text>
           </div>
           <StatusBadge tone={live ? 'green' : 'orange'}>
-            {p.adminForceOffline ? '平台已下线' : GEO_INDEX_STATE_LABELS[p.indexState as GeoIndexState]}
+            {p.adminForceOffline ? '平台已暂停公开' : live ? '已公开上线' : '尚未公开'}
           </StatusBadge>
         </div>
-        {typeof view.coverUrl === 'string' && view.coverUrl ? (
-          <img width={640} height={208} referrerPolicy="no-referrer" alt="名片封面" src={view.coverUrl} className="h-52 w-full object-cover" />
+
+        {edit && pendingDiffCount > 0 ? (
+          <InlineCallout tone="info">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Text size="body">经营资料有 {pendingDiffCount} 项更新，建议核对后同步到名片。</Text>
+              <Button variant="text" size="sm" onClick={openEdit}>核对并同步</Button>
+            </div>
+          </InlineCallout>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Fact label="服务城市" value={view.city} />
-          <Fact label="详细地址" value={view.address} />
-          <Fact label="营业时间" value={view.businessHours} />
-          <Fact label="主营业务" value={view.mainBusiness} />
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <Text size="label" tone="muted">名片资料完善度</Text>
+            <Text size="label" weight="semibold" mono>
+              {completeness.filled} / {completeness.total}（{completeness.percent}%）
+            </Text>
+          </div>
+          <Progress
+            aria-label="名片资料完善度"
+            value={completeness.percent}
+            tone={completeness.percent === 100 ? 'success' : 'brand'}
+          />
+          {completeness.missing.length > 0 ? (
+            <Text size="label" tone="muted">待补全：{completeness.missing.join('、')}</Text>
+          ) : (
+            <Text size="label" tone="success">核心资料齐全，{complianceLabel(p.complianceState)}</Text>
+          )}
         </div>
-        <Divider />
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Fact label="资料完整度" value={p.factsComplete ? '四项资料齐全' : '待补全名称、业务、地区及联系方式'} />
-          <Fact label="合规状态" value={complianceLabel(p.complianceState)} />
-          <Fact label="近 30 天抓取" value={`${p.crawlerHits30d} 次`} />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Fact label="打开企微码" value={`${formatCount(p.qrOpens)} 次`} />
-          <Fact label="拨号点击" value={`${formatCount(p.phoneClicks)} 次`} />
-        </div>
-        <Text size="label" tone="muted">点击仅表示咨询意向，不计作已添加好友或已接通。</Text>
+
         {live && p.publicUrl ? (
-          <a className={linkClassName()} href={p.publicUrl} target="_blank" rel="noreferrer">
-            {p.publicUrl} <span aria-hidden="true">↗</span>
-          </a>
+          <Surface tone="subtle" radius="md" border="hairline" padding="sm" className="flex flex-wrap items-center justify-between gap-2">
+            <a className={`${linkClassName()} min-w-0 flex-1 truncate`} href={p.publicUrl} target="_blank" rel="noreferrer">
+              {p.publicUrl} <ExternalLink className="inline h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+            <Button
+              variant="text"
+              size="sm"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(p.publicUrl!)
+                  .then(() => toast.success('已复制名片链接'))
+                  .catch(() => toast.error('复制失败，请手动复制'))
+              }
+            >
+              <Copy aria-hidden="true" />
+              复制链接
+            </Button>
+          </Surface>
         ) : null}
-        {edit && p.pendingDiffJson?.diff ? <Button variant="text" onClick={openEdit}>查看经营资料变更</Button> : null}
+
+        <Divider />
+
+        <div className="grid grid-cols-3 gap-2">
+          <MetricMini label="30天 AI 读取" value={`${p.crawlerHits30d} 次`} />
+          <MetricMini label="打开企微码" value={`${formatCount(p.qrOpens)} 次`} />
+          <MetricMini label="拨号点击" value={`${formatCount(p.phoneClicks)} 次`} />
+        </div>
+        <Text size="label" tone="subtle">扫码与拨号点击表示顾客咨询意向，不计作已添加好友或已接通。</Text>
+
         <Checkbox
           disabled={!publish || busy}
-          label="合规通过后自动同步经营资料"
+          label="内容安全检查通过后，自动同步门店经营资料"
           checked={p.autoRefreshOnCompliancePass}
-          onCheckedChange={() => void submit('sync')}
+          onCheckedChange={() => void toggleAutoSync()}
         />
-        {publish && blockReason ? <Text size="label" tone="warning">{blockReason}</Text> : null}
-        <div className="flex flex-wrap items-center gap-2">
-          <GeoPreview page={p} />
-          {edit ? <Button variant="text" onClick={openEdit}>编辑资料</Button> : null}
+
+        {publish && blockReason ? <InlineCallout tone="warn">{blockReason}</InlineCallout> : null}
+
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
+          {edit ? (
+            <Button variant={publish ? 'secondary' : 'primary'} onClick={openEdit}>
+              修改名片内容
+            </Button>
+          ) : null}
           {publish ? (
-            <Button variant="primary" disabled={busy || Boolean(blockReason)} onClick={() => set('publish')}>
-              {live ? '核对并更新' : '确认上线'}
+            <Button variant="primary" disabled={busy || Boolean(blockReason)} onClick={openPublishOnly}>
+              {live ? '核对并公开更新' : '核对并公开上线'}
             </Button>
           ) : null}
         </div>
-      </div>
+      </Surface>
+
       <GeoAnchorModal
-        page={p}
+        page={pendingPublishPage ?? p}
         mode={mode}
         busy={busy}
-        draft={d}
+        canPublish={publish}
+        inlineError={inlineError}
+        draft={draft}
         template={template}
         tab={tab}
         slug={slug}
         branch={branch}
-        onClose={() => set('')}
-        onSubmit={() => void submit(mode)}
-        onDraft={update}
-        onTemplate={choose}
-        onTab={select}
-        onSlug={path}
-        onBranch={subpath}
+        onClose={() => {
+          setMode('');
+          setInlineError('');
+          setPendingPublishPage(null);
+        }}
+        onSaveDraft={() => void handleSaveDraft(false)}
+        onSaveAndPublish={() => void handleSaveDraft(true)}
+        onConfirmPublish={() => void handleConfirmPublish()}
+        onDraft={setDraft}
+        onTemplate={setTemplate}
+        onTab={setTab}
+        onSlug={setSlug}
+        onBranch={setBranch}
       />
-    </Surface>
+    </div>
   );
 }

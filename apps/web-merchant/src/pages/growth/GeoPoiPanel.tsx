@@ -1,4 +1,5 @@
-import { Button, Divider, Heading, StatusBadge, Surface, Text, toast } from '@lingshu/ui';
+import { CheckCircle2, Copy, MapPin, RefreshCw, Video } from 'lucide-react';
+import { Button, Heading, Icon, StatusBadge, Surface, Text, toast } from '@lingshu/ui';
 import {
   GEO_POI_PLATFORM_LABELS as platforms,
   type GeoPoiAuditItemDto,
@@ -8,10 +9,10 @@ import {
 import { displayPoiCopy } from './geo-page-helpers';
 
 function statusView(audit: GeoPoiAuditItemDto | undefined) {
-  if (!audit) return { tone: 'gray' as const, label: '未体检' };
+  if (!audit) return { tone: 'gray' as const, label: '未核对' };
   if (audit.auditStatus === 'CONSISTENT') return { tone: 'green' as const, label: '已一致' };
-  if (audit.auditStatus === 'MISMATCH') return { tone: 'orange' as const, label: '信息不一致' };
-  return { tone: 'orange' as const, label: '未找到该店' };
+  if (audit.auditStatus === 'MISMATCH') return { tone: 'orange' as const, label: '信息写错了' };
+  return { tone: 'orange' as const, label: '还没收录' };
 }
 
 export function GeoPoiPanel({
@@ -24,124 +25,193 @@ export function GeoPoiPanel({
   onResolve,
   onCreateViralVideo,
 }: {
-  audits: GeoPoiAuditItemDto[];
-  latestSnapshot?: MapPoiRadarSnapshotDto | null;
-  storeId?: string;
-  edit: boolean;
-  busy: boolean;
-  onRun: () => void;
-  onResolve: (auditId: string) => void;
-  onCreateViralVideo?: (compName: string, counterAngle: string) => void;
+  readonly audits: GeoPoiAuditItemDto[];
+  readonly latestSnapshot?: MapPoiRadarSnapshotDto | null;
+  readonly storeId?: string;
+  readonly edit: boolean;
+  readonly busy: boolean;
+  readonly onRun: () => void;
+  readonly onResolve: (auditId: string) => void;
+  readonly onCreateViralVideo?: (compName: string, weakness: string, counterAngle: string) => void;
 }) {
+  const radiusKm = latestSnapshot ? (latestSnapshot.actualRadiusMeters / 1000).toFixed(0) : '3';
+
   return (
-    <Surface tone="plain" border="hairline" radius="lg" padding="lg">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <Heading level={2} size="section">地图信息核查</Heading>
-          <Text size="label" tone="muted">
-            系统会检索高德、百度地图、大众点评和抖音门店的公开信息，对照本店名称、地址、电话和营业时间。发现不一致时给出可复制的修改文案，不会自动改这些平台。
-          </Text>
-        </div>
-        {edit ? (
-          <Button variant="text" disabled={busy || !storeId} onClick={onRun}>开始体检</Button>
-        ) : null}
-        {Object.entries(platforms).map(([key, label], index) => {
-          const audit = (audits ?? []).find((item) => item.platform === (key as GeoPoiPlatform));
-          const status = statusView(audit);
-          const copy = displayPoiCopy(audit?.fixCopyPack);
-          const diffs = audit?.diffItemsJson ?? [];
-          return (
-            <div className="flex flex-col gap-2" key={key}>
-              {index > 0 ? <Divider /> : null}
-              <div className="flex items-center justify-between gap-3">
-                <Text>{label}</Text>
-                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-              </div>
-              {audit ? (
-                <>
-                  {diffs.map((item) => (
-                    <Text key={item.field} size="label" tone="muted">
-                      {item.field}：本店「{item.expected}」，平台「{item.observed}」
-                    </Text>
-                  ))}
-                  {copy ? <Text size="label" tone="muted">{copy}</Text> : null}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="text"
-                      size="sm"
-                      onClick={() =>
-                        void navigator.clipboard
-                          .writeText(copy)
-                          .then(() => toast.success('已复制修改文案'))
-                          .catch(() => toast.error('请手动复制'))
-                      }
-                    >
-                      复制修改文案
-                    </Button>
-                    {edit && audit.auditStatus !== 'CONSISTENT' ? (
-                      <Button variant="text" size="sm" disabled={busy} onClick={() => onResolve(audit.id)}>
-                        我已按文案改好
-                      </Button>
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
+    <div className="flex flex-col gap-5">
+      <Surface tone="plain" border="hairline" radius="lg" padding="lg">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <Heading level={2} size="section">4 大平台门店信息核对</Heading>
+              <Text size="label" tone="muted">
+                对照高德地图、百度地图、大众点评与抖音门店的地址、电话和营业时间，改齐后能减少 AI 搜店抓错信息。
+              </Text>
             </div>
-          );
-        })}
-        {latestSnapshot && latestSnapshot.competitors.length > 0 ? (
-          <>
-            <Divider />
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Heading level={3} size="section">
-                  周边 {(latestSnapshot.actualRadiusMeters / 1000).toFixed(0)} 公里商圈竞品雷达摘要
-                </Heading>
-                <div className="flex items-center gap-2">
-                  <StatusBadge tone={latestSnapshot.healthScore >= 80 ? 'green' : 'orange'}>
-                    POI 健康分 {latestSnapshot.healthScore}
-                  </StatusBadge>
-                  {latestSnapshot.desktopEnhanced ? (
-                    <StatusBadge tone="green">桌面端已核验</StatusBadge>
-                  ) : null}
-                </div>
-              </div>
-              {latestSnapshot.competitors.slice(0, 3).map((comp, idx) => (
-                <div key={`${comp.name}_${idx}`} className="flex flex-col gap-1">
+            {edit ? (
+              <Button variant="secondary" disabled={busy || !storeId} onClick={onRun}>
+                <RefreshCw aria-hidden="true" />
+                {busy ? '核对中…' : '重新核对一次'}
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {Object.entries(platforms).map(([key, label]) => {
+              const audit = (audits ?? []).find((item) => item.platform === (key as GeoPoiPlatform));
+              const status = statusView(audit);
+              const copy = displayPoiCopy(audit?.fixCopyPack);
+              const diffs = audit?.diffItemsJson ?? [];
+              const consistent = audit?.auditStatus === 'CONSISTENT';
+
+              return (
+                <Surface
+                  key={key}
+                  tone={consistent ? 'plain' : audit ? 'warning' : 'subtle'}
+                  border="hairline"
+                  radius="lg"
+                  padding="md"
+                  className="flex flex-col gap-3"
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <Text size="body">{comp.name}</Text>
-                    <Text size="label" tone="muted">
-                      {(comp.distanceMeters / 1000).toFixed(1)}km
-                      {comp.rating !== null ? ` · ${comp.rating.toFixed(1)}分` : ''}
-                    </Text>
+                    <div className="inline-flex items-center gap-2">
+                      <Icon tone={consistent ? 'success' : audit ? 'warning' : 'muted'}>
+                        <MapPin aria-hidden="true" />
+                      </Icon>
+                      <Text weight="semibold">{label}</Text>
+                    </div>
+                    <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
                   </div>
-                  {!comp.locked && comp.painPoints[0] ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Text size="label" tone="muted">
-                        痛点：{comp.painPoints[0].weakness} → 反杀：{comp.painPoints[0].counterAngle}
-                      </Text>
-                      <Button
-                        variant="text"
-                        size="sm"
-                        onClick={() => {
-                          const angle = comp.painPoints[0]!.counterAngle;
-                          if (onCreateViralVideo) {
-                            onCreateViralVideo(comp.name, angle);
-                          } else if (typeof window !== 'undefined') {
-                            window.location.assign('/workbench');
+
+                  {!audit ? (
+                    <Text size="body" tone="muted">尚未核对该平台，点击右上角「重新核对一次」自动对比门店信息。</Text>
+                  ) : consistent ? (
+                    <div className="flex items-center gap-1.5">
+                      <Icon tone="success">
+                        <CheckCircle2 aria-hidden="true" />
+                      </Icon>
+                      <Text size="body" tone="success">平台上的名称、地址、电话与本店一致，无需修改。</Text>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {diffs.length > 0 ? (
+                        <div className="flex flex-col gap-1.5">
+                          {diffs.map((item) => (
+                            <Surface key={item.field} tone="plain" radius="md" border="hairline" padding="sm" className="flex flex-col gap-1">
+                              <Text size="label" weight="semibold">{item.field}</Text>
+                              <Text size="label" tone="success">本店标准：{item.expected}</Text>
+                              <Text size="label" tone="danger">平台上写的是：{item.observed || '未填写'}</Text>
+                            </Surface>
+                          ))}
+                        </div>
+                      ) : copy ? (
+                        <Text size="label" tone="muted">{copy}</Text>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {audit ? (
+                    <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                      {copy ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            void navigator.clipboard
+                              .writeText(copy)
+                              .then(() => toast.success('已复制修改内容'))
+                              .catch(() => toast.error('复制失败，请手动复制'))
                           }
-                        }}
-                      >
-                        按痛点拍条追爆视频
-                      </Button>
+                        >
+                          <Copy aria-hidden="true" />
+                          复制修改内容
+                        </Button>
+                      ) : null}
+                      {edit && !consistent ? (
+                        <Button variant="primary" size="sm" disabled={busy} onClick={() => onResolve(audit.id)}>
+                          我已经改好了
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
-                </div>
-              ))}
+                </Surface>
+              );
+            })}
+          </div>
+        </div>
+      </Surface>
+
+      {latestSnapshot && latestSnapshot.competitors.length > 0 ? (
+        <Surface tone="plain" border="hairline" radius="lg" padding="lg">
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <Heading level={3} size="section">
+                  看看周边 {radiusKm} 公里同行，顾客都在吐槽什么
+                </Heading>
+                <Text size="label" tone="muted">
+                  直接借周边同行的顾客槽点拍一条门店短视频，最容易打动附近想换店的顾客。
+                </Text>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusBadge tone={latestSnapshot.healthScore >= 80 ? 'green' : 'orange'}>
+                  地图信息健康分 {latestSnapshot.healthScore}
+                </StatusBadge>
+                {latestSnapshot.desktopEnhanced ? (
+                  <StatusBadge tone="green">电脑助手已核验</StatusBadge>
+                ) : null}
+              </div>
             </div>
-          </>
-        ) : null}
-      </div>
-    </Surface>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {latestSnapshot.competitors.slice(0, 3).map((comp, idx) => {
+                const pain = !comp.locked ? comp.painPoints[0] : undefined;
+                return (
+                  <Surface
+                    key={`${comp.name}_${idx}`}
+                    tone="subtle"
+                    border="hairline"
+                    radius="lg"
+                    padding="md"
+                    className="flex flex-col gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <Text weight="semibold">{comp.name}</Text>
+                      <Text size="label" tone="muted" mono>
+                        {(comp.distanceMeters / 1000).toFixed(1)}km
+                        {comp.rating !== null ? ` · ${comp.rating.toFixed(1)}分` : ''}
+                      </Text>
+                    </div>
+                    {pain ? (
+                      <>
+                        <div className="flex flex-col gap-1">
+                          <Text size="label" tone="danger" weight="medium">顾客常吐槽</Text>
+                          <Text size="body">{pain.weakness}</Text>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <Text size="label" tone="brand" weight="medium">咱们主打</Text>
+                          <Text size="body">{pain.counterAngle}</Text>
+                        </div>
+                        <div className="mt-auto pt-1">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onCreateViralVideo?.(comp.name, pain.weakness, pain.counterAngle)}
+                          >
+                            <Video aria-hidden="true" />
+                            按这个卖点拍条短视频 →
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <Text size="label" tone="muted">升级套餐可查看该同行的顾客吐槽详情与主打建议。</Text>
+                    )}
+                  </Surface>
+                );
+              })}
+            </div>
+          </div>
+        </Surface>
+      ) : null}
+    </div>
   );
 }

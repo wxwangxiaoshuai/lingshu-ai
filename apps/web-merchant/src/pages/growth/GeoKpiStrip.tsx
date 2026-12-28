@@ -3,7 +3,7 @@ import type { GeoOverviewDto } from '@lingshu/shared';
 
 const money = (n: number) => (n / 100).toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' });
 
-/** 前两张卡只展示结果；后两张卡把入口放进卡片内，避免按钮掉到卡片外面 */
+/** 4 格核心效果指标条（对齐 COPY-03 大白话文案与等宽数字规范） */
 export function GeoKpiStrip({
   report: r,
   days,
@@ -26,33 +26,33 @@ export function GeoKpiStrip({
         highlight={tab === 'keywords'}
         visual={
           <ProgressRing
-            aria-label={mentionReady ? `品牌 AI 提及率 ${r.mentionRatePct}%` : '尚无有效提及率'}
+            aria-label={mentionReady ? `AI 推荐到你的比例 ${r.mentionRatePct}%` : '尚无有效推荐比例'}
             value={mentionReady ? r.mentionRatePct : undefined}
           />
         }
-        label="品牌 AI 提及率"
-        value={mentionReady ? r.mentionRatePct + '%' : '—'}
-        subText={'近 ' + days + ' 天 · 仅统计有效结果'}
+        label="AI 推荐到你的比例"
+        value={mentionReady ? `${r.mentionRatePct}%` : '—'}
+        subText={`近 ${days} 天 · 按有效实查结果统计`}
       />
       <MetricCapsule
         highlight={tab === 'anchors'}
-        label="近 30 天 AI 抓取"
-        value={String(r.crawlerHits30d)}
-        subText={`已收录 ${r.indexedAnchorCount} / ${r.maxIndexedStores} 家门店`}
+        label="AI 来读过你名片"
+        value={`${r.crawlerHits30d} 次`}
+        subText={`已公开 ${r.indexedAnchorCount} / ${r.maxIndexedStores} 家门店`}
       />
       <MetricCapsule
-        label={'近 ' + days + ' 天带来的咨询'}
+        label={`近 ${days} 天带来咨询`}
         value={String(r.geoLeadsCount)}
         subText="顾客从名片或文章找过来的咨询"
-        action={<Button variant="text" onClick={onLeads}>查看线索中心</Button>}
+        action={<Button variant="text" onClick={onLeads}>查看咨询客户</Button>}
       />
       <MetricCapsule
-        label={'近 ' + days + ' 天带来的成交'}
+        label={`近 ${days} 天带来成交`}
         value={r.geoWonDealAmountCents === null ? '—' : money(r.geoWonDealAmountCents)}
-        subText={r.allowFullRoiFunnel ? '可按搜索词查看成交' : '升级全能增长小队解锁'}
+        subText={r.allowFullRoiFunnel ? '可按顾客问题查看成交' : '升级全能增长小队解锁'}
         action={
           <Button variant="text" onClick={onRoi}>
-            {r.allowFullRoiFunnel ? '查看搜索词成交' : '查看套餐说明'}
+            {r.allowFullRoiFunnel ? '看各问题成交' : '查看套餐说明'}
           </Button>
         }
       />

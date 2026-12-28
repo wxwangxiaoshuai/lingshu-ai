@@ -1,10 +1,11 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { GeoRealtimeProbeCardProps } from '@lingshu/shared';
-import { Compass } from 'lucide-react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface GeoRealtimeProbeCardRenderProps extends GeoRealtimeProbeCardProps {
   readonly canGenerate?: boolean;
@@ -12,16 +13,16 @@ export interface GeoRealtimeProbeCardRenderProps extends GeoRealtimeProbeCardPro
 }
 
 const STATUS_BADGE = {
-  MENTIONED: { label: '已提及本店', tone: 'green' as const },
-  NOT_MENTIONED: { label: '暂未提及', tone: 'orange' as const },
-  FAILED: { label: '本次未完成', tone: 'gray' as const },
+  MENTIONED: { label: '提到了我', tone: 'green' as const },
+  NOT_MENTIONED: { label: '没提我', tone: 'orange' as const },
+  FAILED: { label: '没查到', tone: 'gray' as const },
 };
 
 /**
  * 925 AI 搜店真机实测卡（UI-03 · lingshu.business 受信任轨道）
  * 支持豆包 / DeepSeek / 腾讯元宝多引擎 Tab 切换与存证截屏弹窗查看。
  */
-export function GeoRealtimeProbeCard({
+function GeoRealtimeProbeCardInner({
   mode,
   keyword,
   results,
@@ -53,52 +54,44 @@ export function GeoRealtimeProbeCard({
 
   const subtitle =
     mode === 'VERIFIED'
-      ? '本机真实提问结果'
+      ? '店内电脑真实提问结果'
       : mode === 'QUOTA_EXCEEDED'
-        ? '已达套餐实测上限'
+        ? '本月免费实查次数已用完'
         : mode === 'UNAVAILABLE'
-          ? '当前门店已停用'
-          : '需要在线桌面执行端';
+          ? '当前门店暂不可用'
+          : '需要在线的店内电脑助手';
 
   const footerActions =
     mode === 'VERIFIED' && current && canWriteAction ? (
       <>
         <LiquidActionButton
-          label="设每周自动实测"
+          label="每周自动复查"
           variant="secondary"
           size="sm"
           action={{
             kind: 'AGENT_CONTINUE',
             actionName: 'geo.schedule_weekly_probe',
-            readableIntent: `请为「${keyword}」创建每周自动 AI 搜店实测托管任务`,
+            readableIntent: `请为「${keyword}」开启每周自动 AI 搜店复查任务`,
           }}
         />
         <LiquidActionButton
-          label="纳入 GEO 监控并写反超稿"
+          label="加入重点监测并写文章"
           variant="primary"
           size="sm"
           action={{
             kind: 'AGENT_CONTINUE',
             actionName: 'geo.adopt_and_draft',
-            readableIntent: `请将「${keyword}」纳入 GEO 重点词监控，并针对本次实测结果起草一篇反超内容稿`,
+            readableIntent: `请把「${keyword}」加入重点监测问题，并针对本次查询结果写一篇抢推荐的文章`,
           }}
         />
       </>
     ) : undefined;
 
   return (
-    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
+    <LiquidSurfaceFrame state="interactive" title={`AI 搜店实查 · 「${keyword}」`} footerActions={footerActions}>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Compass className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="truncate text-body font-semibold text-content">
-                AI 搜店实测 · 「{keyword}」
-              </div>
-              <div className="text-label text-content-muted">{subtitle}</div>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <A2uiMeta items={[subtitle]} />
           {mode === 'VERIFIED' ? (
             <div className="flex flex-wrap gap-1.5">
               {results.map((r) => (
@@ -114,13 +107,18 @@ export function GeoRealtimeProbeCard({
           <InlineCallout tone="warn">
             <div className="flex flex-col gap-2">
               <span className="text-label text-content-muted">
-                {noticeMessage ?? '当前暂无在线桌面端，无法执行真机实测。'}
+                {noticeMessage ?? (mode === 'QUOTA_EXCEEDED' ? '本月免费实查次数已用完。'
+                  : mode === 'UNAVAILABLE' ? '实查暂不可用，请稍后重试。' : '店内电脑助手当前离线，暂无法免费实查。')}
               </span>
               {!readonlyMode ? (
                 <div className="flex flex-wrap items-center gap-2">
+                  {mode === 'QUOTA_EXCEEDED' && (
+                    <LiquidActionButton label="前往升级套餐" variant="primary" size="sm"
+                      action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }} />
+                  )}
                   {showBindDesktopCta ? (
                     <LiquidActionButton
-                      label="去绑定桌面端"
+                      label="去绑定电脑助手"
                       variant="primary"
                       size="sm"
                       action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }}
@@ -128,13 +126,13 @@ export function GeoRealtimeProbeCard({
                   ) : null}
                   {showCloudQuickCheckCta ? (
                     <LiquidActionButton
-                      label="改用云端快检"
+                      label="改用云端快速抽查"
                       variant="secondary"
                       size="sm"
                       action={{
                         kind: 'AGENT_CONTINUE',
                         actionName: 'geo.cloud_quick_check',
-                        readableIntent: `请改用云端 GEO 诊断快检「${keyword}」的品牌曝光情况`,
+                        readableIntent: `请改用云端快速抽查「${keyword}」的 AI 推荐情况`,
                       }}
                     />
                   ) : null}
@@ -186,12 +184,12 @@ export function GeoRealtimeProbeCard({
               ) : (
                 <>
                   <div className="text-body text-content-muted whitespace-pre-wrap">
-                    {current.answerSummary || '引擎未返回可见文本摘要，可查看存证截屏核对。'}
+                    {current.answerSummary || '暂未提取到文字摘要，可点击下方查看原始截图。'}
                   </div>
 
                   {current.competitorNames.length > 0 ? (
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="text-caption text-content-muted">同屏提及竞品：</span>
+                      <span className="text-caption text-content-muted">顺带提到的同行：</span>
                       {current.competitorNames.map((name) => (
                         <StatusBadge key={name} tone="gray">
                           {name}
@@ -202,7 +200,7 @@ export function GeoRealtimeProbeCard({
 
                   {current.citedDomains.length > 0 ? (
                     <div className="text-caption text-content-muted">
-                      引用信源：{current.citedDomains.join(' · ')}
+                      AI 引用的网站：{current.citedDomains.join(' · ')}
                     </div>
                   ) : null}
                 </>
@@ -211,7 +209,7 @@ export function GeoRealtimeProbeCard({
               {current.evidenceFileId ? (
                 <div className="pt-1">
                   <LiquidActionButton
-                    label="查看存证截屏"
+                    label="查看原始截图"
                     variant="ghost"
                     size="sm"
                     action={{
@@ -226,5 +224,14 @@ export function GeoRealtimeProbeCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function GeoRealtimeProbeCard(props: Parameters<typeof GeoRealtimeProbeCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="geo_realtime_probe_card">
+      <GeoRealtimeProbeCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

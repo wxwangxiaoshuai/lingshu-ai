@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AI 搜店获客商家端与工作台卡片 UX 全面重构 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">状态与接口契约</a>
+        <a href="#sec-flow">多平台创作数据流</a>
+        <a href="#sec-modules">模块职责与边界</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-risk">风险与兼容性</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">AI 搜店获客商家端与工作台卡片 UX 全面重构</h1>
+          <p class="hero-lead">在零后端路由改动、零数据库迁移的前提下，将商家端 /geo 重构为「四步闭环轻工作台」，打通多平台同窗创作审稿与批量派发，并统一对话工作台 5 张搜店卡片的大白话文案、状态语义与精修能力。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="560" height="220" role="img" aria-label="四步闭环轻工作台与工作台卡片统一架构示意图">
+              <rect x="14" y="16" width="532" height="52" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="280" y="38" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">商家端 /geo 主壳层（全局周期 · 高危 TopBanner · 0 数据迎新画布 · 动态行动指引）</text>
+              <text x="280" y="56" text-anchor="middle" fill="var(--doc-text)" opacity="0.72" font-size="11">单店折叠切店 · 零原生表单控件 · 零 Drawer · 100% 大白话</text>
+
+              <rect x="14" y="88" width="122" height="54" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.2"/>
+              <text x="75" y="111" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">1. 顾客怎么搜我</text>
+              <text x="75" y="129" text-anchor="middle" fill="var(--doc-text)" opacity="0.7" font-size="10.5">语义胶囊 · 批量重查</text>
+
+              <rect x="150" y="88" width="122" height="54" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.2"/>
+              <text x="211" y="111" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">2. 官方门店名片</text>
+              <text x="211" y="129" text-anchor="middle" fill="var(--doc-text)" opacity="0.7" font-size="10.5">实时预览 · 一步公开</text>
+
+              <rect x="286" y="88" width="122" height="54" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="347" y="111" text-anchor="middle" fill="var(--doc-brand)" font-size="12" font-weight="600">3. 发文章抢曝光</text>
+              <text x="347" y="129" text-anchor="middle" fill="var(--doc-text)" opacity="0.75" font-size="10.5">同窗创作审稿 · 批派</text>
+
+              <rect x="422" y="88" width="124" height="54" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.2"/>
+              <text x="484" y="111" text-anchor="middle" fill="var(--doc-text)" font-size="12" font-weight="600">4. 地图与周边同行</text>
+              <text x="484" y="129" text-anchor="middle" fill="var(--doc-text)" opacity="0.7" font-size="10.5">4 平台核对 · 带参拍视频</text>
+
+              <line x1="136" y1="115" x2="150" y2="115" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="272" y1="115" x2="286" y2="115" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <line x1="408" y1="115" x2="422" y2="115" stroke="var(--doc-brand)" stroke-width="1.5"/>
+
+              <rect x="14" y="162" width="258" height="44" rx="8" fill="none" stroke="var(--doc-brand)" stroke-dasharray="4 3" stroke-width="1.3"/>
+              <text x="143" y="182" text-anchor="middle" fill="var(--doc-text)" font-size="11.5" font-weight="600">共享审稿内核：GeoVariantReviewPane</text>
+              <text x="143" y="197" text-anchor="middle" fill="var(--doc-text)" opacity="0.7" font-size="10.5">配图/重绘 · 标签 · 合规重检 · 扫码 · 回填</text>
+
+              <rect x="286" y="162" width="260" height="44" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.2"/>
+              <text x="416" y="182" text-anchor="middle" fill="var(--doc-text)" font-size="11.5" font-weight="600">对话工作台 5 张 GEO A2UI 卡片</text>
+              <text x="416" y="197" text-anchor="middle" fill="var(--doc-text)" opacity="0.7" font-size="10.5">严守五类动作契约 · INSPECT_NAV 直连审稿窗</text>
+
+              <line x1="347" y1="142" x2="347" y2="162" stroke="var(--doc-brand)" stroke-width="1.4"/>
+              <line x1="272" y1="184" x2="286" y2="184" stroke="var(--doc-brand)" stroke-width="1.4"/>
+            </svg>
+          </div>
+          <figcaption>四步闭环主页、共享审稿内核与工作台 5 张 A2UI 卡片的协同边界</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零后端改路由、零库表迁移</strong>：全量复用既有控制面 API，全面对齐前端 <code>geo-api.ts</code> 与后端真实契约（批量探测、批量派发入参 <code>BatchDispatchGeoSyndicateBody</code> 与四数组返回体、渠道指标窗口、推荐平台改读 <code>/tenant/profile</code>、在线电脑按当前门店过滤）。</li>
+            <li><strong>创作与审稿双端合一</strong>：抽离共享面板 <code>GeoVariantReviewPane</code>，同时服务于主页统一多平台创作审稿弹窗 <code>GeoContentStudioModal</code> 与工作台 <code>GeoVariantEditor</code>，消除双端能力漂移。</li>
+            <li><strong>权限与风险严格分层</strong>：套餐降级 7 天宽限期（仅 <code>tenant_owner</code> 可选店）与平台强制下线独立占据 <code>TopBanner</code> 高危位；起草权限（<code>content.generate</code>）与发布权限（<code>content.publish</code>）在名片弹窗与多平台派发页脚严格隔离；体验版（<code>TRIAL</code>）单次限选 1 个平台。</li>
+            <li><strong>双 UI 门禁与五类 A2UI 动作护栏</strong>：全量复用 <code>@lingshu/ui</code> 现有原语，零原生表单控件、零 <code>Drawer</code>、零硬编码色值与紫粉；工作台 5 张卡片严守五类动作契约，仅在注册表为 <code>geo_publish_approval_card</code> 增补既有白名单 <code>INSPECT_NAV</code>。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>商家端 /geo 模块边界、工作台复用与既有控制面接口依赖图</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: AI 搜店获客前端架构与依赖关系
+    subgraph WebMerchant["apps/web-merchant"]
+        Page["GrowthGeoPage (/geo)&lt;br/&gt;全局周期 · 高危 TopBanner · TRIAL 提示"]
+        Onboard["GeoOnboardingCanvas&lt;br/&gt;0 数据迎新画布"]
+        KPI["GeoKpiStrip + GeoActionGuideBar&lt;br/&gt;4 格 KPI + 动态优先级建议条"]
+        T1["Tab1: GeoSearch + GeoProbeModal + GeoProofModal"]
+        T2["Tab2: GeoAnchor + GeoAnchorModal"]
+        T3["Tab3: GeoContent + GeoContentStudioModal"]
+        T4["Tab4: GeoPoiPanel"]
+        Pane["共享内核: GeoVariantReviewPane"]
+        WB["WorkbenchPage (/workbench)&lt;br/&gt;GeoVariantEditor 薄包装"]
+        Api["api/geo-api.ts + geo-generate-stream.ts"]
+    end
+    subgraph UI["packages/ui/src/ai"]
+        Cards["5 张 GEO A2UI 卡片 + a2ui-business-cards.tsx"]
+    end
+    subgraph Backend["apps/api（既有接口零改动）"]
+        GeoApi["/api/v1/merchant/geo/*"]
+        TenantApi["/api/v1/merchant/tenant/profile&lt;br/&gt;playbook.recommendedChannels"]
+        RadarApi["/api/v1/merchant/map/stores/:storeId/radar/latest"]
+        DesktopApi["/api/v1/merchant/desktop/overview &amp; executions/*"]
+    end
+    Page --&gt; Onboard
+    Page --&gt; KPI
+    Page --&gt; T1
+    Page --&gt; T2
+    Page --&gt; T3
+    Page --&gt; T4
+    T3 --&gt; Pane
+    WB --&gt; Pane
+    Cards -.-&gt;|INSPECT_NAV| WB
+    T1 --&gt; Api
+    T2 --&gt; Api
+    T3 --&gt; Api
+    T4 --&gt; Api
+    Api --&gt; GeoApi
+    Api --&gt; TenantApi
+    Api --&gt; RadarApi
+    Api --&gt; DesktopApi</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data" aria-labelledby="h-data">
+          <h2 id="h-data"><span data-icon="database" aria-hidden="true"></span>前端状态模型与接口契约对齐</h2>
+          <p>本次不涉及数据库表结构变更。前端新增 3 个纯视图状态模型，并修正 <code>apps/web-merchant/src/api/geo-api.ts</code> 中与后端 SSOT 漂移的接口封装：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>对象 / 接口</th>
+                  <th>归属文件</th>
+                  <th>核心字段与契约约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GeoActionGuideItem</code></td>
+                  <td><code>geo-page-helpers.ts</code></td>
+                  <td><code>tone</code>（<code>info</code>/<code>success</code>）、<code>message</code>、<code>primaryLabel</code>、<code>targetTab</code> 及可选次入口；按「名片未公开/缺资料 &gt; 地图差异 &gt; 未推荐问题」严格排序。</td>
+                </tr>
+                <tr>
+                  <td><code>GeoStudioVariantState</code></td>
+                  <td><code>useGeoContentStudio.ts</code></td>
+                  <td>按 <code>keywordId:channel</code> 独占槽位，保存 <code>status</code>（<code>pending/streaming/ready/failed</code>）、<code>streamTitle</code>、<code>streamBody</code>、<code>item</code>、<code>checked</code>、<code>publishMode</code>；失败或安全未通过强制 <code>checked = false</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>geoApi.probe</code></td>
+                  <td><code>api/geo-api.ts</code></td>
+                  <td>扩展接收 <code>string | readonly string[]</code>，统一转为 <code>keywordIds[]</code> 提交既有 <code>POST /probes/run</code>（支持批量重查）。</td>
+                </tr>
+                <tr>
+                  <td><code>geoApi.batchDispatch</code></td>
+                  <td><code>api/geo-api.ts</code></td>
+                  <td>入参直接复用 <code>BatchDispatchGeoSyndicateBody</code>（<code>scheduleAt/targetSlotId</code> + <code>idempotencyKey</code>）；返回类型修正为四数组 <code>{ dispatched, scheduled, queuedOffline, failed }</code>。预约时不对 <code>MANUAL_PACK/MANUAL_COPY_PACK</code> 传 <code>scheduleAt</code>；<code>TRIAL</code> 不走该接口。</td>
+                </tr>
+                <tr>
+                  <td><code>geoApi.getTenantPlaybook</code></td>
+                  <td><code>api/geo-api.ts</code></td>
+                  <td>新增只读封装调用既有 <code>GET /api/v1/merchant/tenant/profile</code>，读取 <code>playbook.recommendedChannels</code> 用于默认高亮与勾选；同步修正 <code>getIndustryPlaybooks()</code> 返回类型为全行业目录数组。</td>
+                </tr>
+                <tr>
+                  <td><code>geoApi.getChannelMetrics</code></td>
+                  <td><code>api/geo-api.ts</code></td>
+                  <td>透传 <code>storeId</code> 与 <code>windowDays</code>（<code>7|30|90</code>），与页头全局统计周期联动。</td>
+                </tr>
+                <tr>
+                  <td><code>geoApi.getDesktopOnlineStatus</code></td>
+                  <td><code>api/geo-api.ts</code></td>
+                  <td>非阻塞读取既有 <code>GET /api/v1/merchant/desktop/overview</code>，按 <code>devices.filter(d =&gt; d.online &amp;&amp; (!storeId || !d.storeId || d.storeId === storeId)).length</code> 计算当前门店在线台数，避免多店跨店误判；失败时静默降级为离线。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>多平台同窗创作、审稿与批量派发流程</h2>
+          <p>彻底解决旧版批量生成时后一篇覆盖前一篇的问题：SSE 逐平台推送并写入独立槽位，审稿阶段支持同窗切换平台、编辑文字与标签、替换配图或重绘 3:4 配图卡、合规修订重检、公众号扫码恢复与链接回填，最终一次性批量派发。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>多平台流式生成、同窗切页审稿、合规重检与错峰批量派发时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 多平台创作审稿与批量派发时序
+    actor User as 门店老板/运营
+    participant Modal as GeoContentStudioModal
+    participant Hook as useGeoContentStudio
+    participant API as geoApi / SSE
+
+    User-&gt;&gt;Modal: 打开创作弹窗（单问题或批量带参）
+    Modal-&gt;&gt;API: GET /api/v1/merchant/tenant/profile
+    API--&gt;&gt;Modal: 返回 playbook.recommendedChannels（自动高亮默认勾选）
+    User-&gt;&gt;Modal: 确认平台（TRIAL 限 1 个；M×N ≤ 20）并点击开始帮我写
+    Modal-&gt;&gt;Hook: startBatchGenerate(keywordIds, channels, code)
+    Hook-&gt;&gt;API: POST /geo/syndicate/batch-generate/stream
+    loop 逐平台 SSE 事件
+        API--&gt;&gt;Hook: channel_started / delta / item / failed
+        Hook-&gt;&gt;Hook: 写入 variantsByKey[kw:ch]（互不覆盖）
+    end
+    API--&gt;&gt;Hook: done（批次完成）
+    Hook-&gt;&gt;Modal: 进入同窗多平台审稿视图（多问题按「平台·问题简写」区分）
+    User-&gt;&gt;Modal: 切平台标签 / 改正文标签配图 / 保存重检
+    Modal-&gt;&gt;API: PATCH /geo/syndicate/:id（expectedUpdatedAt 乐观锁）
+    API--&gt;&gt;Modal: 返回最新合规状态，通过后恢复发布勾选
+    alt 付费版
+        User-&gt;&gt;Modal: 选择立即 / 2 小时后 / 明早 10 点 → 一键全部发布
+        Note over Hook: 预约时不对 MANUAL_PACK/MANUAL_COPY_PACK 传 scheduleAt
+        Modal-&gt;&gt;API: POST /geo/syndicate/batch-dispatch（scheduleAt + idempotencyKey）
+        API--&gt;&gt;Modal: dispatched[] / scheduled[] / queuedOffline[] / failed[]
+    else 体验版（TRIAL）
+        User-&gt;&gt;Modal: 不走 batchDispatch，仅保留保存/复制/核准图文包(geoApi.publish)与升级提示
+    end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules" aria-labelledby="h-modules">
+          <h2 id="h-modules"><span data-icon="module" aria-hidden="true"></span>模块职责与关键交互边界</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>模块 / 组件</th>
+                  <th>核心职责与交互约束</th>
+                  <th>权限与异常处理</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>主壳层与迎新/指引</strong><br><code>GrowthGeoPage</code> / <code>GeoOnboardingCanvas</code> / <code>GeoActionGuideBar</code></td>
+                  <td>页头全局周期（7/30/90 天）、多店选择器（单店折叠）、「让总管家帮我办」（携带 <code>location.state.prefillPrompt</code> 跳 <code>/workbench</code>）；0 数据隐藏全 0 KPI 显示迎新画布；4 个大白话纯净 Tab，兼容 <code>?tab=poi</code> 深链。</td>
+                  <td>高危降级与平台强制下线独立占据 <code>TopBanner</code>；切店按 <code>key={currentStoreId}</code> 重置全页状态。</td>
+                </tr>
+                <tr>
+                  <td><strong>顾客怎么搜我</strong><br><code>GeoSearch</code> / <code>GeoProbeModal</code> / <code>GeoProofModal</code></td>
+                  <td>默认未推荐置顶、筛选胶囊 + 关键词搜索、勾选批量重查/写文章、三引擎红绿灰语义胶囊、AI 原话弹窗直达写文章、行尾收口为 1 主动作 + <code>⋯</code> 菜单；淘汰需二次确认窗（支持可选替补词）。</td>
+                  <td>电脑助手在线且具 <code>desktop.operate</code> 时默认免费实查，离线提示去绑定或切换云端抽查（5 能量点/个）。</td>
+                </tr>
+                <tr>
+                  <td><strong>官方门店名片</strong><br><code>GeoAnchor</code> / <code>GeoAnchorModal</code></td>
+                  <td>左 60% 实时 <code>iframe</code> 预览（内置手机 375px / 电脑 100% 切换）+ 右 40% 公开状态、7 项资料完善度进度与待同步变更条；编辑窗折叠 URL 至「更多设置」，支持同窗「保存草稿 → 差异核对 → 确认公开」。</td>
+                  <td><code>GrowthGeoPage</code> 改为 <code>key={p.id}</code> 避免保存递增 <code>snapshotVersion</code> 时卸载弹窗；严格隔离 <code>generate</code> 与 <code>publish</code> 按钮。</td>
+                </tr>
+                <tr>
+                  <td><strong>发文章抢曝光</strong><br><code>GeoContent</code> / <code>GeoContentStudioModal</code> / <code>GeoVariantReviewPane</code></td>
+                  <td>顶部收敛为 1 行汇总条 + 平台效果明细弹窗；创作窗接入 <code>/tenant/profile</code> 推荐平台、TRIAL 单选限制、<code>M×N ≤ 20</code>（且 ≤ 10 词）前置防呆、防限流自动隐藏暗号；审稿窗多问题区分标签、素材库经 <code>preview → useFileUpload</code> 转 <code>FileId</code>、配图卡重绘、扫码恢复、回填链接与错峰批量派发。</td>
+                  <td>乐观锁 <code>expectedUpdatedAt</code> 防覆盖；合规未通过禁止勾选派发；<code>TRIAL</code> 不走 <code>batchDispatch</code>；预约剥离 <code>MANUAL_PACK</code> 的 <code>scheduleAt</code>；仅 <code>generate</code> 权限隐藏正式发布按钮。</td>
+                </tr>
+                <tr>
+                  <td><strong>地图信息与周边同行</strong><br><code>GeoPoiPanel</code></td>
+                  <td>独立第 4 Tab：上方 4 平台 2×2 红绿差异卡片（一键复制 + 「我已经改好了」实时联动 Tab 角标与顶部建议条）；下方 3 列同行痛点卡片，点击拍短视频带 <code>prefillPrompt</code> 跳 <code>/workbench</code>。</td>
+                  <td>无门店 ID 或雷达快照为空时优雅降级隐藏下半区，不阻断 4 平台核对。</td>
+                </tr>
+                <tr>
+                  <td><strong>工作台 5 张 GEO 卡片</strong><br><code>packages/ui/src/ai/geo-*.tsx</code></td>
+                  <td>全量对齐大白话文案与红绿语义；首诊卡行内双操作 + 主页入口（<code>routePath: '/geo'</code>）；单渠道发布卡增补 <code>INSPECT_NAV</code> 直连 <code>geo_variant_editor</code> 并消费 <code>GeoVariantUpdates</code> Context（含 <code>bodyMarkdown</code>）实时同步保存结果；审批提交后平滑收敛单行态。</td>
+                  <td>严守五类动作契约与 <code>readonlyMode</code>，零 <code>fetch</code>、零 <code>Drawer</code>，消除保存返回后 409 冲突。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! apps/web-merchant/src/api/geo-api.ts                         # 对齐批量探测、batchDispatch 字段名、渠道指标窗口与桌面在线查询
+! apps/web-merchant/src/pages/growth/geo-page-helpers.ts       # 新增迎新态判定、行动指引优先级纯函数与大白话文案映射
+! apps/web-merchant/src/pages/growth/GrowthGeoPage.tsx         # 重构为全局周期 + 高危分层 + 迎新画布 + 4 纯净 Tab（含 ?tab=poi）
++ apps/web-merchant/src/pages/growth/GeoOnboardingCanvas.tsx   # 新增 0 数据 3 步上手迎新画布
++ apps/web-merchant/src/pages/growth/GeoActionGuideBar.tsx     # 新增顶部动态优先级行动指引条
+! apps/web-merchant/src/pages/growth/GeoKpiStrip.tsx           # 升级 4 格大白话 KPI 文案与周期联动
+! apps/web-merchant/src/pages/growth/GeoSearch.tsx             # 筛选搜索、批量条、三引擎语义胶囊与 ⋯ 防误触淘汰
++ apps/web-merchant/src/pages/growth/GeoProbeModal.tsx         # 拆分单/批量探测弹窗（展示电脑助手在线态与扣点说明）
+! apps/web-merchant/src/pages/growth/GeoProofModal.tsx         # 「AI 是这样回答的」弹窗底部新增带问题写文章按钮
+! apps/web-merchant/src/pages/growth/GeoAnchor.tsx             # 左 60% 手机/电脑实时预览 + 右 40% 完善度与同步提示
+! apps/web-merchant/src/pages/growth/GeoAnchorModal.tsx        # 折叠 URL 路径 + 同窗两步保存并公开 + 权限隔离
+! apps/web-merchant/src/pages/growth/GeoContent.tsx            # 1 行紧凑汇总条 + 明细弹窗 + 首屏直出稿件列表
++ apps/web-merchant/src/pages/growth/useGeoContentStudio.ts    # 多平台无覆盖流式状态机与错峰批量派发 Hook
++ apps/web-merchant/src/pages/growth/GeoContentStudioModal.tsx # 统一选平台 → 流式轨 → 同窗多平台审稿与批量派发弹窗
++ apps/web-merchant/src/pages/growth/GeoVariantReviewPane.tsx  # 共享审稿精修内核（文字/标签/配图/重绘/合规/扫码/回填）
+- apps/web-merchant/src/pages/growth/GeoContentReviewModal.tsx # 由统一创作审稿弹窗替代删除
+- apps/web-merchant/src/pages/growth/useGeoContentReview.ts    # 由多平台状态机 Hook 替代删除
+! apps/web-merchant/src/pages/workbench/GeoVariantEditor.tsx   # 改为薄包装直接复用 GeoVariantReviewPane
+! apps/web-merchant/src/pages/growth/GeoPoiPanel.tsx           # 独立第 4 Tab：4 平台 2×2 核对卡 + 同行痛点带参跳 /workbench
+! packages/ui/src/ai/a2ui-business-cards.tsx                   # geo_publish_approval_card 增补 INSPECT_NAV 白名单
+! packages/ui/src/ai/geo-*.tsx                                 # 5 张工作台 GEO 卡片统一大白话、语义胶囊与直连入口</code></pre>
+
+          <div data-tabs>
+            <div data-tab="行动指引优先级（拟议代码）">
+              <pre><code class="language-typescript">// apps/web-merchant/src/pages/growth/geo-page-helpers.ts（拟议代码）
+export function computeActionGuide(input: {
+  readonly anchor?: GeoAnchorPageItemDto;
+  readonly mismatchPoiCount: number;
+  readonly unmentionedKeywordCount: number;
+}): GeoActionGuideItem {
+  const anchorNotReady =
+    !input.anchor ||
+    !input.anchor.factsComplete ||
+    (input.anchor.indexState !== 'INDEXABLE' &amp;&amp; !input.anchor.adminForceOffline);
+
+  if (anchorNotReady) {
+    return {
+      tone: 'info',
+      message: !input.anchor?.factsComplete
+        ? '你的官方门店名片还缺必填资料，补齐并公开后 AI 才能读到门店信息。'
+        : '官方门店名片尚未公开上线，公开后顾客在 AI 搜店时才能看到你的名片。',
+      primaryLabel: '去完善并公开名片',
+      targetTab: 'anchors',
+      ...(input.mismatchPoiCount &gt; 0
+        ? { secondaryLabel: `还有 ${input.mismatchPoiCount} 个地图信息待核对`, secondaryTab: 'poi' as const }
+        : {}),
+    };
+  }
+  if (input.mismatchPoiCount &gt; 0) {
+    return {
+      tone: 'info',
+      message: `有 ${input.mismatchPoiCount} 个地图平台的门店信息与本店不一致，改齐后能减少 AI 抓错地址电话。`,
+      primaryLabel: '去核对地图信息',
+      targetTab: 'poi',
+    };
+  }
+  if (input.unmentionedKeywordCount &gt; 0) {
+    return {
+      tone: 'info',
+      message: `当前有 ${input.unmentionedKeywordCount} 个顾客常问问题 AI 还没推荐你，写几篇文章发到高引用平台抢推荐。`,
+      primaryLabel: '去看未推荐问题',
+      targetTab: 'keywords',
+    };
+  }
+  return {
+    tone: 'success',
+    message: '门店名片、地图信息与重点问题状态良好，建议保持定期发文与每周复查。',
+    primaryLabel: '去写新文章保持曝光',
+    targetTab: 'syndicate',
+  };
+}</code></pre>
+            </div>
+            <div data-tab="多平台无覆盖流式槽位（拟议代码）">
+              <pre><code class="language-typescript">// apps/web-merchant/src/pages/growth/useGeoContentStudio.ts（拟议代码）
+export function applyStreamEventToSlots(
+  prev: Record&lt;string, GeoStudioVariantState&gt;,
+  event: SyndicateGenerateStreamEvent,
+): Record&lt;string, GeoStudioVariantState&gt; {
+  if (event.type === 'delta') {
+    const key = `${event.keywordId}:${event.channel}`;
+    const cur = prev[key];
+    return cur
+      ? {
+          ...prev,
+          [key]: {
+            ...cur,
+            status: 'streaming',
+            streamTitle: event.title ?? cur.streamTitle,
+            streamBody: event.bodyMarkdown ?? cur.streamBody,
+          },
+        }
+      : prev;
+  }
+  if (event.type === 'item') {
+    const key = `${event.item.keywordId}:${event.item.channel}`;
+    const passed = event.item.complianceState === 'PASS';
+    return {
+      ...prev,
+      [key]: {
+        key,
+        keywordId: event.item.keywordId,
+        channel: event.item.channel as GeoSyndicateChannel,
+        status: 'ready',
+        streamTitle: event.item.title,
+        streamBody: event.item.bodyMarkdown,
+        item: event.item,
+        checked: passed,
+        publishMode:
+          event.item.channel === 'WECHAT_MP'
+            ? 'WECHAT_DRAFT_ONLY'
+            : (event.item.publishMode as GeoSyndicatePublishMode),
+      },
+    };
+  }
+  if (event.type === 'failed') {
+    const key = `${event.keywordId}:${event.channel}`;
+    const cur = prev[key];
+    return cur
+      ? { ...prev, [key]: { ...cur, status: 'failed', checked: false, failReason: readableSyndicateFailReason(event.reason) } }
+      : prev;
+  }
+  return prev;
+}</code></pre>
+            </div>
+            <div data-tab="名片同窗一步公开（拟议代码）">
+              <pre><code class="language-typescript">// apps/web-merchant/src/pages/growth/GeoAnchor.tsx（拟议代码）
+// 注意：父组件 GrowthGeoPage 须使用 key={p.id}（不再拼接 snapshotVersion），防止保存草稿时卸载弹窗
+async function handleSaveDraft(goConfirmPublish: boolean) {
+  setBusy(true);
+  try {
+    validateAnchorImageUrls(draft);
+    const { data: saved } = await geoApi.upsertAnchorPage(
+      anchorPayload({ ...page, tenantSlug: slug, storeSlug: branch || null }, draft, template),
+    );
+    setPendingPublishPage(saved);
+    await reload();
+    if (!goConfirmPublish) {
+      toast.success('草稿已保存');
+      closeModal();
+      return;
+    }
+    const reason = publishBlockReason(saved);
+    if (reason) {
+      setInlineError(`草稿已保存，但暂不能公开：${reason}`);
+      return;
+    }
+    setInlineError('');
+    setModalStep('confirm-publish');
+  } finally {
+    setBusy(false);
+  }
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-risk" aria-labelledby="h-risk">
+          <h2 id="h-risk"><span data-icon="metrics" aria-hidden="true"></span>关键风险与兼容性保障</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关注点</th>
+                  <th>风险与兼容口径</th>
+                  <th>防线措施</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>名片保存后弹窗意外卸载</td>
+                  <td>旧代码使用 <code>key={p.id + p.snapshotVersion}</code>，一步公开先存草稿会递增版本号。</td>
+                  <td>改为 <code>key={p.id}</code>，弹窗内独立持有 <code>pendingPublishPage</code> 最新快照与版本号。</td>
+                </tr>
+                <tr>
+                  <td>批量派发契约错配与套餐/类型边界</td>
+                  <td>旧 <code>geo-api.ts</code> 入参（<code>scheduledAtIso/slotId</code>）与返回（<code>dispatched/rejected</code>）均与后端不符；<code>TRIAL</code> 调 <code>batchDispatch</code> 报 403，<code>MANUAL_PACK</code> 定时报 400。</td>
+                  <td>复用 <code>BatchDispatchGeoSyndicateBody</code> 并修正四数组返回体；<code>TRIAL</code> 不走 <code>batchDispatch</code>；预约提交自动剥离 <code>MANUAL_PACK</code> 的 <code>scheduleAt</code>。</td>
+                </tr>
+                <tr>
+                  <td>推荐平台接口错配与单渠道卡保存 409</td>
+                  <td><code>/geo/industry-playbooks</code> 返回全行业目录数组；<code>GeoPublishApprovalCard</code> 未消费 <code>GeoVariantUpdates</code>。</td>
+                  <td>新增 <code>getTenantPlaybook()</code> 复用 <code>/tenant/profile</code>；单渠道卡消费 <code>GeoVariantUpdates</code>（含 <code>bodyMarkdown</code>）同步最新 <code>expectedUpdatedAt</code>。</td>
+                </tr>
+                <tr>
+                  <td>历史深链与工作台旧消息</td>
+                  <td>历史 <code>/geo?tab=poi</code> 与旧版 5 张工作台卡片 JSON 载荷需无损兼容。</td>
+                  <td><code>?tab=poi</code> 直达第 4 Tab；5 张卡片不改必填 Props Schema，零 breaking change。</td>
+                </tr>
+                <tr>
+                  <td>组件体积与 UI 门禁</td>
+                  <td>创作审稿窗与列表页状态较重，易超 300 行红线或误用原生控件。</td>
+                  <td>按职责拆分为独立文件，交付前执行 <code>pnpm check:constraints</code> 与离线可访问性逐行审计。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小可行前端重构闭环 915 全部 UX 目标：不新增后端路由与库表，修复 3 处前端 API 客户端契约缺口，把 <code>/geo</code> 重构为迎新画布 + 4 个纯净大白话 Tab + 统一多平台创作审稿弹窗，并通过共享审稿内核与 <code>INSPECT_NAV</code> 白名单让对话工作台 5 张搜店卡片与主页体验保持 100% 一致。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

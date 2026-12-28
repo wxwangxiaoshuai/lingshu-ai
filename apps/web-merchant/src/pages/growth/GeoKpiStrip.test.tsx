@@ -24,12 +24,14 @@ const report = {
 } as GeoOverviewDto;
 
 describe('GeoKpiStrip', () => {
-  it('咨询和成交入口放在对应卡片内，并展示提及率环形图', () => {
+  it('咨询和成交入口放在对应卡片内，并展示大白话指标与提及率环形图', () => {
     const onLeads = vi.fn();
     const onRoi = vi.fn();
     render(<GeoKpiStrip report={report} days="30" tab="keywords" onLeads={onLeads} onRoi={onRoi} />);
-    expect(screen.getByRole('img', { name: '尚无有效提及率' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '查看线索中心' })).toBeTruthy();
+    expect(screen.getByText('AI 推荐到你的比例')).toBeTruthy();
+    expect(screen.getByText('AI 来读过你名片')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '尚无有效推荐比例' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查看咨询客户' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '查看套餐说明' })).toBeTruthy();
   });
 });

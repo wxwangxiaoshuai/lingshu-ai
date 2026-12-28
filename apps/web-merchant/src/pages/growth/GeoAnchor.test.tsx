@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { GeoAnchorPageItemDto } from '@lingshu/shared';
 import { GeoAnchor } from './GeoAnchor';
 
@@ -8,11 +8,14 @@ vi.mock('../../api-client', () => ({
   merchantFetch: (...args: unknown[]) => merchantFetchMock(...args),
 }));
 
+const upsertMock = vi.fn();
+const publishMock = vi.fn();
+
 vi.mock('../../api/geo-api', () => ({
   geoApi: {
-    preview: vi.fn(async () => ({ data: '<html></html>' })),
-    upsertAnchorPage: vi.fn(async () => ({ data: {} })),
-    publishAnchorPage: vi.fn(async () => ({ data: { indexState: 'INDEXABLE' } })),
+    preview: vi.fn(async () => ({ data: '<html><body>名片预览</body></html>' })),
+    upsertAnchorPage: (...args: unknown[]) => upsertMock(...args),
+    publishAnchorPage: (...args: unknown[]) => publishMock(...args),
     settings: vi.fn(async () => ({ data: {} })),
   },
 }));
@@ -41,9 +44,30 @@ const samplePage: GeoAnchorPageItemDto = {
   pendingDiffJson: null,
 };
 
-describe('GeoAnchor 932 素材库双向闭环前端回归（P0-1 / P1-2）', () => {
+describe('GeoAnchor 双栏预览、一步公开与素材库闭环回归', () => {
   beforeEach(() => {
+    cleanup();
     merchantFetchMock.mockReset();
+    upsertMock.mockReset().mockResolvedValue({ data: { ...samplePage, snapshotVersion: 2 } });
+    publishMock.mockReset().mockResolvedValue({ data: { ...samplePage, snapshotVersion: 2, indexState: 'INDEXABLE' } });
+  });
+
+  it('同窗完成「保存并核对公开 → 确认公开更新」，携带最新 snapshotVersion 发布', async () => {
+    render(<GeoAnchor page={samplePage} edit publish reload={async () => undefined} />);
+    expect(screen.getByText('顾客点开看到的样子')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '修改名片内容' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存并核对公开 →' }));
+
+    await waitFor(() => {
+      expect(upsertMock).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByRole('button', { name: '确认公开更新' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认公开更新' }));
+    await waitFor(() => {
+      expect(publishMock).toHaveBeenCalledWith('gap_01', 2);
+    });
   });
 
   it('P1-2：选图弹窗按 storeId 过滤他店素材、UNCHECKED 不误标绿、BLOCKED 卡片禁用', async () => {
@@ -57,7 +81,7 @@ describe('GeoAnchor 932 素材库双向闭环前端回归（P0-1 / P1-2）', () 
     });
 
     render(<GeoAnchor page={samplePage} edit publish reload={async () => undefined} />);
-    fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
+    fireEvent.click(screen.getByRole('button', { name: '修改名片内容' }));
     fireEvent.click(screen.getByRole('button', { name: '从素材库选择' }));
 
     await waitFor(() => {
@@ -102,7 +126,7 @@ describe('GeoAnchor 932 素材库双向闭环前端回归（P0-1 / P1-2）', () 
 
     try {
       render(<GeoAnchor page={samplePage} edit publish reload={async () => undefined} />);
-      fireEvent.click(screen.getByRole('button', { name: '编辑资料' }));
+      fireEvent.click(screen.getByRole('button', { name: '修改名片内容' }));
       const fileInput = document.body.querySelector('input[type="file"]') as HTMLInputElement;
       const file = new File([new Uint8Array([1, 2, 3])], 'cover.png', { type: 'image/png' });
       fireEvent.change(fileInput, { target: { files: [file] } });

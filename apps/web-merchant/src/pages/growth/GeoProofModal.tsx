@@ -23,9 +23,9 @@ const evidenceTime = new Intl.DateTimeFormat('zh-CN', {
 });
 
 function statusOf(proof: GeoProbeEvidenceDto): { tone: 'green' | 'orange' | 'gray'; label: string } {
-  if (proof.status !== 'SUCCEEDED') return { tone: 'orange', label: '尚未取得有效结果' };
-  if (proof.brandMentioned) return { tone: 'green', label: '已提及本品牌' };
-  return { tone: 'gray', label: '未提及本品牌' };
+  if (proof.status !== 'SUCCEEDED') return { tone: 'gray', label: '暂未拿到有效回答' };
+  if (proof.brandMentioned) return { tone: 'green', label: '已推荐本店' };
+  return { tone: 'orange', label: '还没推荐本店' };
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
@@ -54,7 +54,7 @@ function ProofMedia({
           onClick={() =>
             void previewUploadedFile(proof.screenshotCosKey!.slice(5))
               .then(onShot)
-              .catch(() => toast.error('无法读取存证图片'))
+              .catch(() => toast.error('无法读取原始截图'))
           }
         >
           查看原始截图
@@ -73,7 +73,7 @@ function ProofLinks({ links }: { links: ReadonlyArray<{ title?: string; url: str
   if (!links.length) return null;
   return (
     <div className="flex flex-col gap-2">
-      <Text size="label" tone="muted">引用页面</Text>
+      <Text size="label" tone="muted">AI 引用的网页</Text>
       {links.map((item, index) => (
         <a className={linkClassName()} href={item.url} key={`${item.url}-${index}`} rel="noreferrer" target="_blank">
           {item.title || item.domain} ↗
@@ -103,9 +103,11 @@ function ProofBody({
     <div className="flex flex-col gap-4">
       {succeeded ? (
         <div className="flex flex-col gap-2">
-          {proof.brandRank ? <Text size="label" tone="muted">推荐位次第 {proof.brandRank} 位</Text> : null}
-          <Text size="label" tone="muted">AI 回答</Text>
-          <Text as="p" className="whitespace-pre-wrap break-words">{summary}</Text>
+          {proof.brandRank ? <Text size="label" tone="success" weight="medium">推荐排在第 {proof.brandRank} 位</Text> : null}
+          <Text size="label" tone="muted">AI 原话摘要</Text>
+          <Surface tone="subtle" radius="md" border="hairline" padding="sm">
+            <Text as="p" className="whitespace-pre-wrap break-words">{summary}</Text>
+          </Surface>
         </div>
       ) : (
         <InlineCallout tone="warn">{summary}</InlineCallout>
@@ -115,8 +117,8 @@ function ProofBody({
         <>
           <Divider />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Fact label="引用来源" value={sources || '暂无'} />
-            <Fact label="提及竞品" value={rivals || '暂无'} />
+            <Fact label="AI 引用的网站" value={sources || '暂无'} />
+            <Fact label="顺带提到的同行" value={rivals || '暂无'} />
           </div>
         </>
       ) : null}
@@ -127,9 +129,13 @@ function ProofBody({
 
 export function GeoProofModal({
   proof,
+  keywordId,
+  onCompose,
   onClose,
 }: {
   proof?: GeoProbeEvidenceDto;
+  keywordId?: string;
+  onCompose?: (keywordId: string) => void;
   onClose: () => void;
 }) {
   const [shot, setShot] = useState('');
@@ -140,9 +146,24 @@ export function GeoProofModal({
   return (
     <Modal
       open={!!proof}
-      title="搜店存证"
+      title="AI 是这样回答的"
       description={proof ? `${engine} · ${when}` : undefined}
       headerActions={status ? <StatusBadge tone={status.tone}>{status.label}</StatusBadge> : undefined}
+      footer={
+        proof && keywordId && onCompose ? (
+          <Button
+            variant="primary"
+            onClick={() => {
+              const targetId = keywordId;
+              setShot('');
+              onClose();
+              onCompose(targetId);
+            }}
+          >
+            针对这个结果写文章抢推荐 →
+          </Button>
+        ) : undefined
+      }
       onOpenChange={(open) => {
         if (!open) {
           setShot('');
