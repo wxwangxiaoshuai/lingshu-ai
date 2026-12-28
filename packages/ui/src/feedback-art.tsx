@@ -3,11 +3,17 @@ import type { ReactNode } from 'react';
 export type FeedbackArtTone = 'default' | 'ok' | 'err';
 
 export interface FeedbackArtProps {
-  /** 居中图标（建议 20–24px stroke 图标） */
+  /** 居中图标（建议 18–20px 细描边图标） */
   readonly icon?: ReactNode;
   readonly tone?: FeedbackArtTone;
   readonly className?: string;
 }
+
+const TONE_STAGE_CLS: Record<FeedbackArtTone, string> = {
+  default: 'feedback-art-stage',
+  ok: 'feedback-art-stage feedback-art-stage-ok',
+  err: 'feedback-art-stage feedback-art-stage-err',
+};
 
 const TONE_ICON_CLS: Record<FeedbackArtTone, string> = {
   default: 'feedback-art-icon',
@@ -16,15 +22,13 @@ const TONE_ICON_CLS: Record<FeedbackArtTone, string> = {
 };
 
 /**
- * 通用状态插画：双斜方块 + 径向光晕 + 白底图标块。
- * 1:1 对齐 feedback.css `.fbArt`，供 Empty / ComingSoon / Error 等状态页复用。
+ * 轻盈极简状态图标底座：44px 微透底色 + 1px 细描边，无斜块/重投影，
+ * 供全站 EmptyState / ComingSoonState / ErrorPage 统一复用。
  */
 export function FeedbackArt(props: FeedbackArtProps) {
   const tone = props.tone ?? 'default';
   return (
-    <div className={['feedback-art-stage', props.className].filter(Boolean).join(' ')} aria-hidden="true">
-      <span className="feedback-art-tile-a" />
-      <span className="feedback-art-tile-b" />
+    <div className={[TONE_STAGE_CLS[tone], props.className].filter(Boolean).join(' ')} aria-hidden="true">
       <span className={TONE_ICON_CLS[tone]}>{props.icon}</span>
     </div>
   );

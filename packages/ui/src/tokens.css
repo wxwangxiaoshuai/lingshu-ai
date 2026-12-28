@@ -2577,48 +2577,32 @@
   background-image: linear-gradient(90deg, var(--color-brand), var(--color-accent));
 }
 
-/* 通用状态插画舞台：双斜方块 + 径向光晕（对齐 feedback.css .fbArt） */
+/* 轻盈极简状态图标底座：44px 微透底色 + 1px 极细冷调描边（全站 Empty / ComingSoon / Error 统一复用） */
 @utility feedback-art-stage {
   position: relative;
-  display: grid;
+  display: inline-grid;
   place-items: center;
-  width: 150px;
-  height: 90px;
-  background-image:
-    radial-gradient(ellipse at 60% 60%, var(--ref-fb-glow-mint), transparent 62%),
-    radial-gradient(ellipse at 35% 50%, var(--ref-fb-glow-sky), transparent 68%);
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, var(--color-hairline));
+  background-color: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface));
 }
 
-@utility feedback-art-tile-a {
-  position: absolute;
-  width: 57px;
-  height: 57px;
-  border-radius: 16px;
-  background-image: linear-gradient(130deg, var(--ref-fb-tile-a1), var(--ref-fb-tile-a2));
-  transform: rotate(19deg) translate(10px, -3px);
+@utility feedback-art-stage-ok {
+  border-color: color-mix(in srgb, var(--ref-hue-turquoise-fg) 22%, var(--color-hairline));
+  background-color: color-mix(in srgb, var(--ref-hue-turquoise-fg) 7%, var(--color-surface));
 }
 
-@utility feedback-art-tile-b {
-  position: absolute;
-  width: 57px;
-  height: 57px;
-  border-radius: 16px;
-  background-image: linear-gradient(125deg, var(--ref-fb-tile-b1), var(--ref-fb-tile-b2));
-  transform: rotate(-18deg) translate(-9px, -3px);
+@utility feedback-art-stage-err {
+  border-color: color-mix(in srgb, var(--ref-danger-solid) 22%, var(--color-hairline));
+  background-color: color-mix(in srgb, var(--ref-danger-solid) 6%, var(--color-surface));
 }
 
 @utility feedback-art-icon {
-  position: relative;
-  z-index: 1;
-  display: grid;
+  display: inline-grid;
   place-items: center;
-  width: 60px;
-  height: 60px;
-  border-radius: 17px;
-  border: 2px solid var(--ref-white);
-  background-image: linear-gradient(135deg, var(--ref-fb-icon-bg-a), var(--ref-fb-icon-bg-b));
-  box-shadow: 0 6px 15px color-mix(in srgb, var(--ref-shell-canvas-shadow) 8%, transparent);
-  color: var(--color-brand-action);
+  color: var(--color-brand);
 }
 
 @utility feedback-art-icon-ok {
