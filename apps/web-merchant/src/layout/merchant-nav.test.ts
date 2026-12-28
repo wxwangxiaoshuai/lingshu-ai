@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildMerchantNav } from './merchant-nav';
 
-const ACTIVE_PATHS = ['/workbench', '/agents', '/reach', '/approvals', '/assets', '/geo', '/viral', '/knowledge', '/crm', '/settings'];
+const ACTIVE_PATHS = ['/workbench', '/agents', '/reach', '/approvals', '/assets', '/geo', '/viral', '/knowledge', '/crm', '/scrm', '/settings'];
 const COMING_SOON_PATHS = ['/dashboard'];
 
 function activePaths(result: ReturnType<typeof buildMerchantNav>): string[] {
@@ -10,7 +10,7 @@ function activePaths(result: ReturnType<typeof buildMerchantNav>): string[] {
 }
 
 describe('buildMerchantNav：角色 × 权益矩阵与即将上线收敛（BR-06 / FR-02）', () => {
-  it('老板：7 条已上线路由位于主侧栏，3 条未上线路由收敛至 comingSoonItems，设置固定底部', () => {
+  it('老板：11 条已上线路由位于主侧栏，未上线路由收敛至 comingSoonItems，设置固定底部', () => {
     const r = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: ['reach'] }, pendingApprovalCount: 0 });
     expect(activePaths(r).sort()).toEqual([...ACTIVE_PATHS].sort());
     expect(r.comingSoonItems.map((i) => i.path).sort()).toEqual([...COMING_SOON_PATHS].sort());

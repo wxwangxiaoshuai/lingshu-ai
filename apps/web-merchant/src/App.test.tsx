@@ -37,15 +37,15 @@ function renderMerchantApp(initialPath: string, override: MerchantSessionOverrid
 }
 
 describe('@lingshu/web-merchant 商家端页面框架', () => {
-  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏直接展示 9 条已上线路由，账本摘要位于头像弹层', () => {
+  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏直接展示 11 条已上线路由，账本摘要位于头像弹层', () => {
     renderMerchantApp('/');
 
     expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: '商家端主导航' });
-    // 960 FR-02：主侧栏展示 9 条已上线路由，2 条未上线路由收敛至「即将上线」弹出菜单
+    // 960 FR-02：主侧栏展示 11 条已上线路由，未上线路由收敛至「即将上线」弹出菜单
     const reachable = Array.from(nav.querySelectorAll('li > a')).map((a) => a.getAttribute('href'));
     expect(reachable.sort()).toEqual(
-      ['/workbench', '/agents', '/reach', '/approvals', '/geo', '/viral', '/assets', '/knowledge', '/crm', '/settings'].sort(),
+      ['/workbench', '/agents', '/reach', '/approvals', '/geo', '/viral', '/assets', '/knowledge', '/crm', '/scrm', '/settings'].sort(),
     );
     fireEvent.click(screen.getByRole('button', { name: /即将上线/ }));
     expect(screen.getByRole('link', { name: '经营驾驶舱' })).toBeTruthy();

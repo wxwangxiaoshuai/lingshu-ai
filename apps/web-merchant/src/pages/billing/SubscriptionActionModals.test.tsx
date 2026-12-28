@@ -147,7 +147,7 @@ describe('订阅报价与顾问入口', () => {
     const upgrade = vi.spyOn(api, 'previewUpgrade');
     render(<Harness />);
     fireEvent.click(await screen.findByText('联系顾问'));
-    expect(await screen.findByText('灵枢企业定制顾问团队')).toBeTruthy();
+    expect(await screen.findByText('畅营家企业定制顾问团队')).toBeTruthy();
     expect(purchase).not.toHaveBeenCalled();
     expect(renew).not.toHaveBeenCalled();
     expect(upgrade).not.toHaveBeenCalled();
