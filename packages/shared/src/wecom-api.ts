@@ -15,16 +15,24 @@ import {
  * 商家端「私域中心」(/api/v1/scrm/*) REST API 入参校验 Schema（SSOT）
  */
 
+/** 允许同 corpId 更新时留空沿用已存加密凭据；非空时保持严格长度校验 */
+function optionalCredentialField(schema: z.ZodString) {
+  return z
+    .union([z.literal(''), schema])
+    .optional()
+    .transform((v) => (v === '' ? undefined : v));
+}
+
 export const WecomConnectionCredentialsInputSchema = z
   .object({
     connectMode: WecomConnectModeSchema.default('SELF_BUILT'),
     corpId: z.string().trim().min(4).max(64),
     corpName: z.string().trim().min(1).max(120),
     agentId: z.coerce.number().int().positive(),
-    corpSecret: z.string().trim().min(8).max(256),
-    kfSecret: z.string().trim().min(8).max(256).optional(),
-    callbackToken: z.string().trim().min(4).max(128),
-    encodingAesKey: z.string().trim().length(43, 'EncodingAESKey 必须为 43 位字符'),
+    corpSecret: optionalCredentialField(z.string().trim().min(8).max(256)),
+    kfSecret: optionalCredentialField(z.string().trim().min(8).max(256)),
+    callbackToken: optionalCredentialField(z.string().trim().min(4).max(128)),
+    encodingAesKey: optionalCredentialField(z.string().trim().length(43, 'EncodingAESKey 必须为 43 位字符')),
   })
   .strict();
 export type WecomConnectionCredentialsInput = z.infer<typeof WecomConnectionCredentialsInputSchema>;

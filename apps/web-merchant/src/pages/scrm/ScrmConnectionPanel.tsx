@@ -23,7 +23,7 @@ function probeItems(connection: ScrmConnectionSummaryDto | null): WecomProbeResu
   return [];
 }
 
-/** 接入与规则顶部连接卡：事实条、分项检测、更换配置、解除绑定 */
+/** 企微连接主卡：状态摘要、支持在线重测的分项检测弹窗、更换配置、解除绑定 */
 export function ScrmConnectionPanel({
   connection,
   canManageTenantConfig,
@@ -36,14 +36,31 @@ export function ScrmConnectionPanel({
   onRefresh,
 }: ScrmConnectionPanelProps) {
   const [probeOpen, setProbeOpen] = useState(false);
+  const [reprobing, setReprobing] = useState(false);
+  const [liveProbe, setLiveProbe] = useState<WecomProbeResult | null>(null);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const items = probeItems(connection);
+  const items = liveProbe?.items ?? probeItems(connection);
   const connected = connection?.status === 'ACTIVE';
 
   useEffect(() => {
     if (probeNonce > 0) setProbeOpen(true);
   }, [probeNonce]);
+
+  const handleReprobe = async () => {
+    if (!connection) return;
+    setReprobing(true);
+    try {
+      const res = await scrmApi.reprobeConnection();
+      setLiveProbe(res);
+      toast.success(res.ok ? '权限检测全部通过，连接正常' : '检测到部分权限缺失，请按提示在企微后台补齐');
+      onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '重新检测失败');
+    } finally {
+      setReprobing(false);
+    }
+  };
 
   const handleDisconnect = async () => {
     setDisconnecting(true);
@@ -96,13 +113,25 @@ export function ScrmConnectionPanel({
             </div>
           ))}
         </div>
-        <Surface tone="plain" border="hairline" radius="md" padding="sm">
-          <Text size="label" tone="muted">代开发扫码授权：服务商资质接入中</Text>
-        </Surface>
       </div>
 
-      <Modal open={probeOpen} onOpenChange={setProbeOpen} title="企微连接检测" size="md">
-        <div className="flex flex-col gap-2">
+      <Modal
+        open={probeOpen}
+        onOpenChange={setProbeOpen}
+        title="企微连接分项检测"
+        size="md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setProbeOpen(false)}>关闭</Button>
+            {connection && canManageTenantConfig && (
+              <Button variant="primary" loading={reprobing} onClick={() => void handleReprobe()}>
+                重新检测
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-2.5">
           {(items.length > 0
             ? items
             : [
@@ -120,7 +149,7 @@ export function ScrmConnectionPanel({
             </div>
           ))}
           {connection?.status === 'ERROR' ? (
-            <Text size="label" tone="muted">请为自建应用开启微信客服权限后重新检测。</Text>
+            <Text size="label" tone="muted">请在企微后台补齐缺失权限后，点击下方「重新检测」即可恢复。</Text>
           ) : null}
         </div>
       </Modal>
@@ -131,7 +160,7 @@ export function ScrmConnectionPanel({
           if (!open && !disconnecting) setDisconnectOpen(false);
         }}
         title="解除企业微信绑定？"
-        description="AI 接待和渠道同步将暂停，历史线索保留。"
+        description="AI 接待和渠道同步将暂停，历史线索与聊天记录保留。"
         confirmLabel="确认解绑"
         tone="danger"
         loading={disconnecting}

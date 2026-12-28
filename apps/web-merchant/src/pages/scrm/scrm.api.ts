@@ -121,6 +121,10 @@ export interface ScrmConnectionSummaryDto {
   readonly tagPolicy: WecomTagPolicy;
   readonly welcomeTemplateText: string;
   readonly customHandoffKeywords: string[];
+  readonly sidebarDomain?: string | null;
+  readonly sidebarDomainVerifiedAt?: string | null;
+  readonly sidebarAllowAllActiveMembers?: boolean;
+  readonly autoGroupHealthEnabled?: boolean;
   readonly lastSyncedAt: string | null;
   readonly probeResult?: WecomProbeResult | Record<string, unknown>;
   readonly kfAccounts: ReadonlyArray<{
@@ -206,6 +210,11 @@ export const scrmApi = {
     merchantFetch<WecomProbeResult>('/api/v1/merchant/scrm/connection/probe', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  reprobeConnection: () =>
+    merchantFetch<WecomProbeResult>('/api/v1/merchant/scrm/connection/reprobe', {
+      method: 'POST',
+      body: '{}',
     }),
   saveConnection: (body: SaveWecomConnectionBody) =>
     merchantFetch<unknown>('/api/v1/merchant/scrm/connection', {

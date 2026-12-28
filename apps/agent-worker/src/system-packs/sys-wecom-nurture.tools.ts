@@ -16,6 +16,9 @@ import {
   WECOM_MOMENTS_RHYTHM_LABELS,
   WecomMomentsTaskIdSchema,
   WecomWakeupCampaignIdSchema,
+  type AssetId,
+  type StoreId,
+  type TenantContext,
   type WecomMomentsTaskId,
   type WecomWakeupCampaignId,
 } from '@lingshu/shared';
@@ -136,6 +139,7 @@ export function createSysWecomNurtureTools(deps: SysWecomNurtureToolDeps): ToolS
                       hitCount: i.hitCount,
                       suggestedTarget: i.suggestedTarget,
                       status: i.status,
+                      sampleQuote: i.maskedSampleQuotesJson?.[0] ?? null,
                     })),
                   },
                 },
@@ -345,7 +349,31 @@ export function createSysWecomNurtureTools(deps: SysWecomNurtureToolDeps): ToolS
 export function registerSysWecomNurtureCardBuilders(
   builders: Map<string, HitlCustomCardBuilder>,
   db: LingShuDb,
+  assetSearchPort?: import('@lingshu/core-domains/wecom').WecomAssetSearchPort,
 ): void {
+  async function resolveCardAssets(
+    ctx: TenantContext,
+    storeId: StoreId | null | undefined,
+    assetIds: readonly string[],
+  ) {
+    const unique = [...new Set(assetIds.filter(Boolean))] as AssetId[];
+    if (unique.length === 0 || !assetSearchPort?.resolveAssetsForWecomDispatch) {
+      return new Map<string, { assetId: string; title: string; thumbUrl: string | null }>();
+    }
+    const rows = await assetSearchPort
+      .resolveAssetsForWecomDispatch(ctx, ctx.tenantId, (storeId ?? null) as StoreId | null, unique)
+      .catch(() => []);
+    return new Map(
+      rows.map((r) => [
+        r.assetId,
+        {
+          assetId: r.assetId,
+          title: r.storageKey.split('/').pop() ?? '门店实拍图',
+          thumbUrl: `/api/v1/merchant/assets/${r.assetId}/file`,
+        },
+      ]),
+    );
+  }
   builders.set('sys_wecom_prepare_wakeup', async (ctx, input) => {
     const campaignId = WecomWakeupCampaignIdSchema.parse(input.args.campaignId);
     const monthKey = formatYearMonthInShanghai(new Date());
@@ -362,6 +390,9 @@ export function registerSysWecomNurtureCardBuilders(
     const skippedCount = camp
       ? Object.values(camp.skippedSummaryJson).reduce((acc, n) => acc + n, 0)
       : 0;
+    const allWakeupAssetIds = (camp?.groupsJson ?? []).flatMap((g) => g.assetIds ?? []);
+    const wakeupAssetMap = await resolveCardAssets(ctx, camp?.storeId as StoreId | null | undefined, allWakeupAssetIds);
+
     return {
       title: `审批沉默唤醒 · ${camp?.title ?? '企微群发方案'}`,
       summary: `可触达 ${camp?.eligibleCount ?? 0} 人，共 ${camp?.groupsJson.length ?? 0} 个话术分组`,
@@ -381,12 +412,18 @@ export function registerSysWecomNurtureCardBuilders(
                 campaignTitle: camp?.title ?? '企微沉默唤醒方案',
                 eligibleCount: camp?.eligibleCount ?? 0,
                 skippedCount,
-                groupSummaries: (camp?.groupsJson ?? []).slice(0, 5).map((g) => ({
-                  label: g.label,
-                  customerCount: g.customerCount,
-                  previewText: g.text.slice(0, 140),
-                  assetCount: g.assetIds.length,
-                })),
+                groupSummaries: (camp?.groupsJson ?? []).slice(0, 5).map((g) => {
+                  const groupAssets = (g.assetIds ?? [])
+                    .map((aid) => wakeupAssetMap.get(aid))
+                    .filter((a): a is { assetId: string; title: string; thumbUrl: string | null } => Boolean(a));
+                  return {
+                    label: g.label,
+                    customerCount: g.customerCount,
+                    previewText: g.text.slice(0, 140),
+                    assetCount: g.assetIds.length,
+                    ...(groupAssets.length > 0 ? { assets: groupAssets } : {}),
+                  };
+                }),
                 quotaRemainingAfter: data.quotaRemainingAfter,
                 canDecide: hasPermission(ctx.role, 'content.publish'),
                 complianceSummary: '已通过合规检查',
@@ -411,6 +448,10 @@ export function registerSysWecomNurtureCardBuilders(
           : ['门店顾问'];
       return { task: t, targetStaffNames: names };
     });
+    const momentsAssetMap = await resolveCardAssets(ctx, task?.storeId as StoreId | null | undefined, task?.assetIdsJson ?? []);
+    const momentsAssets = (task?.assetIdsJson ?? [])
+      .map((aid) => momentsAssetMap.get(aid))
+      .filter((a): a is { assetId: string; title: string; thumbUrl: string | null } => Boolean(a));
     const fallbackDate = formatDateInShanghai(new Date());
     return {
       title: `审批合规朋友圈 · ${task?.scheduledDate ?? fallbackDate}`,
@@ -433,6 +474,7 @@ export function registerSysWecomNurtureCardBuilders(
                 rhythmLabel: task ? WECOM_MOMENTS_RHYTHM_LABELS[task.rhythm] : '门店日常',
                 contentPreview: (task?.contentText ?? '').slice(0, 200),
                 assetCount: task?.assetIdsJson.length ?? 0,
+                ...(momentsAssets.length > 0 ? { assets: momentsAssets } : {}),
                 targetStaffNames,
                 canDecide: hasPermission(ctx.role, 'content.publish'),
                 complianceSummary: task?.complianceSummary ?? '已通过合规检查',

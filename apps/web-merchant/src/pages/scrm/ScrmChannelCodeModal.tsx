@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StoreId, WecomKfAccountId } from '@lingshu/shared';
 import {
+  Accordion,
   Checkbox,
   FormField,
   Modal,
@@ -245,7 +246,7 @@ export function ScrmChannelCodeModal({
                 <Surface tone="plain" border="hairline" radius="md" padding="sm">
                   <div className="flex max-h-36 flex-col gap-1.5 overflow-y-auto overscroll-contain">
                     {groupOptions.length === 0 ? (
-                      <Text size="label" tone="muted">暂未同步到客户群，请先在「客户群与侧边栏」同步客户群</Text>
+                      <Text size="label" tone="muted">暂未同步到客户群，请先在「客户群」同步客户群</Text>
                     ) : (
                       groupOptions.map((g) => (
                         <Checkbox
@@ -307,44 +308,63 @@ export function ScrmChannelCodeModal({
             )}
           </FormField>
         ) : null}
-        <FormField id="scrm-entry-offer" label="承诺福利（选填）">
-          {(field) => (
-            <TextInput
-              {...field}
-              name="promisedOffer"
-              maxLength={120}
-              autoComplete="off"
-              placeholder="例如：首单立减 50 元…"
-              value={promisedOffer}
-              onChange={(e) => setPromisedOffer(e.target.value)}
-            />
-          )}
-        </FormField>
-        <FormField id="scrm-entry-intent" label="来源意图（选填）">
-          {(field) => (
-            <TextInput
-              {...field}
-              name="intentTag"
-              autoComplete="off"
-              placeholder="例如：周末体验预约…"
-              value={intentTag}
-              onChange={(e) => setIntentTag(e.target.value)}
-            />
-          )}
-        </FormField>
-        <FormField id="scrm-entry-secret" label="专属暗号（选填）">
-          {(field) => (
-            <TextInput
-              {...field}
-              name="secretCode"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="例如：探店88…"
-              value={secretCode}
-              onChange={(e) => setSecretCode(e.target.value)}
-            />
-          )}
-        </FormField>
+        {editing ? (
+          <Text size="label" tone="muted">
+            入口类型与绑定接待账号在创建后固定，如需更换请新建入口。
+          </Text>
+        ) : null}
+        <Accordion
+          type="single"
+          items={[
+            {
+              value: 'attribution',
+              title: '营销归因与福利设置（选填）',
+              meta: [promisedOffer, intentTag, secretCode].filter((v) => v.trim()).length > 0 ? '已填写' : '可选',
+              content: (
+                <div className="flex flex-col gap-3">
+                  <FormField id="scrm-entry-offer" label="承诺福利">
+                    {(field) => (
+                      <TextInput
+                        {...field}
+                        name="promisedOffer"
+                        maxLength={120}
+                        autoComplete="off"
+                        placeholder="例如：首单立减 50 元…"
+                        value={promisedOffer}
+                        onChange={(e) => setPromisedOffer(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  <FormField id="scrm-entry-intent" label="来源意图">
+                    {(field) => (
+                      <TextInput
+                        {...field}
+                        name="intentTag"
+                        autoComplete="off"
+                        placeholder="例如：周末体验预约…"
+                        value={intentTag}
+                        onChange={(e) => setIntentTag(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                  <FormField id="scrm-entry-secret" label="专属暗号">
+                    {(field) => (
+                      <TextInput
+                        {...field}
+                        name="secretCode"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="例如：探店88…"
+                        value={secretCode}
+                        onChange={(e) => setSecretCode(e.target.value)}
+                      />
+                    )}
+                  </FormField>
+                </div>
+              ),
+            },
+          ]}
+        />
         <Text size="label" tone="muted">
           好友活码用于添加顾问，微信客服入口支持免加好友咨询，客户群活码支持扫码自动拉群与满员续命。
         </Text>

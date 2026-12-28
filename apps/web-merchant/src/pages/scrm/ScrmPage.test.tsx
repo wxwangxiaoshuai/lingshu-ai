@@ -165,8 +165,10 @@ describe('ScrmPage component tests (Gap #6)', () => {
 
     expect((await screen.findByRole('link', { name: '立即充值' })).getAttribute('href')).toBe('/settings/billing');
     expect(await screen.findByText('今日入池线索')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '解除绑定' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'AI 接待规则' }));
     expect(await screen.findByRole('button', { name: '编辑福利' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '解除绑定' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '试一句客户消息' }));
     const testInput = await screen.findByLabelText('客户消息');

@@ -7,7 +7,9 @@ import type {
 import { Text } from '../primitives.js';
 import { StatusBadge } from '../tag.js';
 import { resolveShareableUrl } from '../utils/resolve-url.js';
+import { A2uiFacts, A2uiStats } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 export {
   WecomWakeupConfirmCard,
   WecomMomentsConfirmCard,
@@ -27,10 +29,16 @@ function formatSourceChannel(code: string): string {
 }
 
 /** 1. 私域中心每日战报卡（wecom_daily_brief） */
-export function WecomDailyBriefCard(props: WecomDailyBriefCardProps) {
+function WecomDailyBriefCardInner(props: WecomDailyBriefCardProps) {
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={`${props.dateLabel} · 企微私域运行概况`}
+      headerExtra={
+        <StatusBadge tone={props.pendingHumanCount > 0 ? 'orange' : 'green'}>
+          {props.pendingHumanCount > 0 ? `待接管 ${props.pendingHumanCount}` : '运行正常'}
+        </StatusBadge>
+      }
       footerActions={
         <LiquidActionButton
           label="打开私域中心"
@@ -39,39 +47,13 @@ export function WecomDailyBriefCard(props: WecomDailyBriefCardProps) {
         />
       }
     >
-      <div className="flex items-center justify-between gap-2 pb-2">
-        <Text size="body" weight="semibold" tone="default">
-          {props.dateLabel} · 企微私域运行概况
-        </Text>
-        <StatusBadge tone={props.pendingHumanCount > 0 ? 'orange' : 'green'}>
-          {props.pendingHumanCount > 0 ? `待接管 ${props.pendingHumanCount}` : '运行正常'}
-        </StatusBadge>
-      </div>
-      <div className="grid grid-cols-3 gap-3 py-1">
-        <div className="flex flex-col gap-0.5">
-          <Text size="label" tone="muted">AI 接待中</Text>
-          <Text size="section" weight="semibold" tone="default" mono>
-            {props.aiHostedCount}
-          </Text>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <Text size="label" tone="muted">待人工接管</Text>
-          <Text
-            size="section"
-            weight="semibold"
-            tone={props.pendingHumanCount > 0 ? 'warning' : 'default'}
-            mono
-          >
-            {props.pendingHumanCount}
-          </Text>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <Text size="label" tone="muted">今日私域线索</Text>
-          <Text size="section" weight="semibold" tone="default" mono>
-            {props.todayLeadsCount}
-          </Text>
-        </div>
-      </div>
+      <A2uiStats
+        items={[
+          { label: 'AI 接待中', value: props.aiHostedCount },
+          { label: '待人工接管', value: props.pendingHumanCount },
+          { label: '今日私域线索', value: props.todayLeadsCount },
+        ]}
+      />
       {props.topHandoffReason && (
         <Text as="p" size="label" tone="muted" className="mt-1">
           主要转人工原因：{props.topHandoffReason}
@@ -82,7 +64,7 @@ export function WecomDailyBriefCard(props: WecomDailyBriefCardProps) {
 }
 
 /** 2. 创建企微活码/客服入口 L2 确认卡（wecom_code_confirm，严守 HITL_DECISION 防刷新复活） */
-export function WecomCodeConfirmCard(
+function WecomCodeConfirmCardInner(
   props: WecomCodeConfirmCardProps & { readonly readonlyMode?: boolean },
 ) {
   const [localResolved, setLocalResolved] = useState<'APPROVED' | 'REJECTED' | null>(null);
@@ -116,6 +98,8 @@ export function WecomCodeConfirmCard(
   return (
     <LiquidSurfaceFrame
       state={isResolved ? 'converged' : 'interactive'}
+      title={props.name}
+      headerExtra={<StatusBadge tone={isResolved ? 'green' : 'blue'}>{isResolved ? '已生效' : '待确认创建'}</StatusBadge>}
       convergedTone="success"
       convergedSummary={
         isResolved ? <span>已创建企微入口「{props.name}」（{props.storeName}）</span> : undefined
@@ -167,21 +151,15 @@ export function WecomCodeConfirmCard(
       }
     >
       <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <Text size="body" weight="semibold" tone="default">{props.name}</Text>
-          <StatusBadge tone={isResolved ? 'green' : 'blue'}>
-            {isResolved ? '已生效' : '待确认创建'}
-          </StatusBadge>
-        </div>
-        <Text as="p" size="label" tone="subtle">
-          类型：{props.entryType === 'CONTACT_WAY' ? '企微好友活码' : '微信客服获客链接'} · 门店：{props.storeName}
-        </Text>
-        <Text as="p" size="label" tone="subtle">
-          来源渠道：{formatSourceChannel(props.sourceChannel)} · 接待员工：{props.targetServicerName}
-        </Text>
-        {props.promisedOffer && (
-          <Text as="p" size="label" tone="muted">预约福利：{props.promisedOffer}</Text>
-        )}
+        <A2uiFacts
+          rows={[
+            ['入口类型', props.entryType === 'CONTACT_WAY' ? '企微好友活码' : '微信客服入口'],
+            ['所属门店', props.storeName],
+            ['来源渠道', formatSourceChannel(props.sourceChannel)],
+            ['接待员工', props.targetServicerName],
+            ...(props.promisedOffer ? ([['预约福利', props.promisedOffer]] as const) : []),
+          ]}
+        />
         {!isResolved && !canOperate && (
           <Text as="p" size="label" tone="muted">
             当前角色仅可查看，需由具备管理权限的成员确认执行。
@@ -198,7 +176,7 @@ export function WecomCodeConfirmCard(
 }
 
 /** 3. 企微规则/交回 AI 托管 L2 确认卡（wecom_ops_confirm，严守 HITL_DECISION 防刷新复活） */
-export function WecomOpsConfirmCard(
+function WecomOpsConfirmCardInner(
   props: WecomOpsConfirmCardProps & { readonly readonlyMode?: boolean },
 ) {
   const [localResolved, setLocalResolved] = useState<'APPROVED' | 'REJECTED' | null>(null);
@@ -229,6 +207,8 @@ export function WecomOpsConfirmCard(
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={`${opTitle} · ${props.targetLabel}`}
+      headerExtra={<StatusBadge tone="orange">待确认</StatusBadge>}
       footerActions={
         canOperate ? (
           <>
@@ -267,16 +247,12 @@ export function WecomOpsConfirmCard(
       }
     >
       <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <Text size="body" weight="semibold" tone="default">
-            {opTitle} · {props.targetLabel}
-          </Text>
-          <StatusBadge tone="orange">待确认</StatusBadge>
-        </div>
-        {props.keyword && (
-          <Text as="p" size="label" tone="default">关键词：「{props.keyword}」</Text>
-        )}
-        <Text as="p" size="label" tone="muted">{props.reasonSummary}</Text>
+        <A2uiFacts
+          rows={[
+            ...(props.keyword ? ([['触发关键词', props.keyword]] as const) : []),
+            ['操作说明', props.reasonSummary],
+          ]}
+        />
         {!canOperate && (
           <Text as="p" size="label" tone="muted">
             当前角色仅可查看，需由具备管理权限的成员确认执行。
@@ -289,5 +265,32 @@ export function WecomOpsConfirmCard(
         )}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function WecomDailyBriefCard(props: Parameters<typeof WecomDailyBriefCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_daily_brief">
+      <WecomDailyBriefCardInner {...props} />
+    </A2uiCardNameProvider>
+  );
+}
+
+
+export function WecomCodeConfirmCard(props: Parameters<typeof WecomCodeConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_code_confirm">
+      <WecomCodeConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
+  );
+}
+
+
+export function WecomOpsConfirmCard(props: Parameters<typeof WecomOpsConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_ops_confirm">
+      <WecomOpsConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

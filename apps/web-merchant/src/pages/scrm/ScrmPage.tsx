@@ -1,43 +1,42 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { hasPermission } from '@lingshu/shared';
-import {
-  Button,
-  EmptyState,
-  InlineCallout,
-  PageContainer,
-  SelectInput,
-  Tabs,
-  Text,
-  buttonVariants,
-  toast,
-} from '@lingshu/ui';
+import { Button, PageContainer, SelectInput, Tabs, toast } from '@lingshu/ui';
 import { useMerchantSession } from '../../session/merchant-session';
+import { ScrmActionGuideBar } from './ScrmActionGuideBar';
 import { ScrmChannelCodesTab } from './ScrmChannelCodesTab';
 import { ScrmConnectModal } from './ScrmConnectModal';
 import { ScrmGroupsTab } from './ScrmGroupsTab';
 import { ScrmHostingTab } from './ScrmHostingTab';
 import { ScrmKpiStrip } from './ScrmKpiStrip';
 import { ScrmNurtureTab, type ScrmNurtureView } from './ScrmNurtureTab';
-import { ScrmSettingsTab } from './ScrmSettingsTab';
+import { ScrmOnboardingCanvas } from './ScrmOnboardingCanvas';
+import { ScrmSettingsTab, type ScrmSettingsSection } from './ScrmSettingsTab';
 import { ScrmSidebarPreviewModal } from './ScrmSidebarPreviewModal';
 import { ScrmTrialSandbox } from './ScrmTrialSandbox';
+import type { SessionFilter } from './scrm-labels';
 import { scrmApi, type ScrmConnectionSummaryDto, type ScrmOverviewDto } from './scrm.api';
 
 type ScrmTab = 'hosting' | 'codes' | 'groups' | 'nurture' | 'settings';
 
-/** 商家端独立一级「私域中心」（/scrm）三 Tab 轻工作台 */
+/** 商家端独立一级「私域中心」（/scrm）：指挥台 + 5 纯净业务场景 */
 export function ScrmPage() {
   const { currentStoreId, stores, user } = useMerchantSession();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = (searchParams.get('tab') || 'hosting') as ScrmTab;
-  const nurtureView = ((searchParams.get('view') || 'wakeup') as ScrmNurtureView);
+  const nurtureView = (searchParams.get('view') || 'wakeup') as ScrmNurtureView;
   const sessionIdParam = searchParams.get('sessionId');
   const [overview, setOverview] = useState<ScrmOverviewDto | null>(null);
   const [connection, setConnection] = useState<ScrmConnectionSummaryDto | null>(null);
   const [selectedStoreId, setSelectedStoreId] = useState('ALL');
+  const [hostingFilter, setHostingFilter] = useState<SessionFilter | null>(null);
+  const [settingsSection, setSettingsSection] = useState<ScrmSettingsSection | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [refreshHostingNonce, setRefreshHostingNonce] = useState(0);
   const [createNonce, setCreateNonce] = useState(0);
+  const [broadcastNonce, setBroadcastNonce] = useState(0);
+  const [nurtureSyncNonce, setNurtureSyncNonce] = useState(0);
   const [probeNonce, setProbeNonce] = useState(0);
   const [connectOpen, setConnectOpen] = useState(false);
   const [sidebarPreviewOpen, setSidebarPreviewOpen] = useState(false);
@@ -48,6 +47,7 @@ export function ScrmPage() {
   const canManageCodes = Boolean(
     user && (hasPermission(user.role, 'connector.manage') || hasPermission(user.role, 'lead.handoff')),
   );
+  const canSyncContacts = Boolean(user && hasPermission(user.role, 'connector.manage'));
   const activeStoreFilter = isMultiStoreOwner
     ? selectedStoreId === 'ALL'
       ? undefined
@@ -81,7 +81,7 @@ export function ScrmPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const handleSync = async () => {
+  const handleSyncResources = async () => {
     if (!connection || syncing) return;
     setSyncing(true);
     try {
@@ -97,20 +97,40 @@ export function ScrmPage() {
 
   const defaultStoreId = activeStoreFilter ?? currentStoreId ?? stores[0]?.id ?? '';
   const pendingHumanCount = overview?.pendingHumanCount ?? 0;
+  const quotaFull = Boolean(overview && overview.enabledChannelCodeCount >= overview.maxChannelCodes);
   const paidDisconnected = Boolean(
     overview && !overview.isTrialSandbox && overview.connectionStatus !== 'ACTIVE' && overview.connectionStatus !== 'ERROR',
   );
 
+  // 顶栏主操作按钮随当前 Tab 动态变化，收敛分散的同步入口
   const headerAction =
-    activeTab === 'codes' && canManageCodes ? (
-      <Button variant="primary" onClick={() => setCreateNonce((n) => n + 1)}>新建活码 / 入口</Button>
-    ) : activeTab === 'settings' && canManageTenantConfig ? (
-      <Button variant="secondary" loading={syncing} onClick={() => void handleSync()}>同步成员与标签</Button>
-    ) : (
-      <Button variant="secondary" loading={syncing} disabled={!connection} onClick={() => void handleSync()}>
-        同步企微状态
+    activeTab === 'hosting' ? (
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setRefreshHostingNonce((n) => n + 1);
+          void loadAll();
+        }}
+      >
+        刷新会话
       </Button>
-    );
+    ) : activeTab === 'codes' && canManageCodes ? (
+      <Button variant="primary" disabled={quotaFull} onClick={() => setCreateNonce((n) => n + 1)}>
+        新建活码 / 入口
+      </Button>
+    ) : activeTab === 'groups' && canManageCodes ? (
+      <Button variant="primary" onClick={() => setBroadcastNonce((n) => n + 1)}>
+        发起合规群发
+      </Button>
+    ) : activeTab === 'nurture' && canSyncContacts ? (
+      <Button variant="secondary" onClick={() => setNurtureSyncNonce((n) => n + 1)}>
+        同步存量客户（0 积分）
+      </Button>
+    ) : activeTab === 'settings' && canManageTenantConfig ? (
+      <Button variant="secondary" loading={syncing} disabled={!connection} onClick={() => void handleSyncResources()}>
+        同步成员与标签
+      </Button>
+    ) : null;
 
   return (
     <PageContainer
@@ -119,7 +139,7 @@ export function ScrmPage() {
       actions={
         overview?.isTrialSandbox ? undefined : (
           <div className="flex flex-wrap items-center gap-2">
-            {isMultiStoreOwner ? (
+            {isMultiStoreOwner && !paidDisconnected ? (
               <SelectInput
                 aria-label="按门店筛选"
                 value={selectedStoreId}
@@ -135,49 +155,51 @@ export function ScrmPage() {
       {overview?.isTrialSandbox ? (
         <ScrmTrialSandbox />
       ) : paidDisconnected ? (
-        <EmptyState
-          title="连接企业微信，开始接待客户"
-          description="同步客服与成员后，可创建渠道入口并开启 AI 托管。"
-          action={
-            <Button variant="primary" onClick={() => setConnectOpen(true)}>
-              前往接入企业微信
-            </Button>
-          }
+        <ScrmOnboardingCanvas
+          canManage={canManageTenantConfig}
+          onStartConnect={() => setConnectOpen(true)}
+          onOpenSidebarPreview={() => setSidebarPreviewOpen(true)}
         />
       ) : (
         <div className="flex flex-col gap-4">
-          {overview?.connectionStatus === 'ERROR' ? (
-            <InlineCallout tone="warn">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Text size="body">微信客服权限已失效，请在企微后台重新授权后检测。</Text>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    handleTabChange('settings');
-                    setProbeNonce((n) => n + 1);
-                  }}
-                >
-                  重新检测连接
-                </Button>
-              </div>
-            </InlineCallout>
-          ) : null}
-          {overview && overview.overdraftUsedPoints > 0 ? (
-            <InlineCallout tone="warn">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Text size="body">
-                  算力余额不足，已启用私域应急透支（已用{' '}
-                  <Text mono>{overview.overdraftUsedPoints}</Text>/
-                  {overview.emergencyOverdraftLimitPoints || 50} 点），建议及时充值避免聊单转人工。
-                </Text>
-                <Link to="/settings/billing" className={buttonVariants({ variant: 'primary', size: 'sm' })}>
-                  立即充值
-                </Link>
-              </div>
-            </InlineCallout>
-          ) : null}
-          <ScrmKpiStrip overview={overview} />
+          <ScrmKpiStrip
+            overview={overview}
+            onClickAiHosted={() => {
+              setHostingFilter('AI_HOSTED');
+              handleTabChange('hosting');
+            }}
+            onClickPendingHuman={() => {
+              setHostingFilter('PENDING_HUMAN');
+              handleTabChange('hosting');
+            }}
+            onClickTodayLeads={() => void navigate('/crm')}
+            onClickConnection={() => {
+              setSettingsSection('connection');
+              handleTabChange('settings');
+              setProbeNonce((n) => n + 1);
+            }}
+          />
+          <ScrmActionGuideBar
+            overview={overview}
+            connection={connection}
+            onFixConnection={() => {
+              setSettingsSection('connection');
+              handleTabChange('settings');
+              setProbeNonce((n) => n + 1);
+            }}
+            onGoPendingHuman={() => {
+              setHostingFilter('PENDING_HUMAN');
+              handleTabChange('hosting');
+            }}
+            onGoSidebarConfig={() => {
+              setSettingsSection('sidebar');
+              handleTabChange('settings');
+            }}
+            onCreateFirstCode={() => {
+              handleTabChange('codes');
+              setCreateNonce((n) => n + 1);
+            }}
+          />
           <Tabs
             ariaLabel="私域中心功能切换"
             value={activeTab}
@@ -185,10 +207,12 @@ export function ScrmPage() {
             items={[
               {
                 value: 'hosting',
-                label: pendingHumanCount > 0 ? `实时托管 ${pendingHumanCount}` : '实时托管',
+                label: pendingHumanCount > 0 ? `实时接待 ${pendingHumanCount}` : '实时接待',
                 content: (
                   <ScrmHostingTab
                     initialSessionId={sessionIdParam}
+                    initialFilter={hostingFilter}
+                    refreshNonce={refreshHostingNonce}
                     storeId={activeStoreFilter}
                     connection={connection}
                   />
@@ -196,7 +220,7 @@ export function ScrmPage() {
               },
               {
                 value: 'codes',
-                label: '活码与入口',
+                label: '获客活码',
                 content: (
                   <ScrmChannelCodesTab
                     connection={connection}
@@ -209,12 +233,12 @@ export function ScrmPage() {
               },
               {
                 value: 'groups',
-                label: '客户群与侧边栏',
+                label: '客户群',
                 content: (
                   <ScrmGroupsTab
                     storeId={activeStoreFilter}
                     canManage={canManageCodes}
-                    onOpenSidebarPreview={() => setSidebarPreviewOpen(true)}
+                    broadcastNonce={broadcastNonce}
                   />
                 ),
               },
@@ -226,13 +250,14 @@ export function ScrmPage() {
                     storeId={activeStoreFilter}
                     activeView={nurtureView}
                     canManageTenantConfig={canManageTenantConfig}
+                    syncNonce={nurtureSyncNonce}
                     onViewChange={handleNurtureViewChange}
                   />
                 ),
               },
               {
                 value: 'settings',
-                label: '接入与规则',
+                label: '企微配置',
                 content: (
                   <ScrmSettingsTab
                     connection={connection}
@@ -240,6 +265,7 @@ export function ScrmPage() {
                     canManageTenantConfig={canManageTenantConfig}
                     isTenantOwner={user?.role === 'tenant_owner'}
                     defaultStoreId={defaultStoreId}
+                    initialSection={settingsSection}
                     probeNonce={probeNonce}
                     onRefresh={() => void loadAll()}
                     onGoCodes={() => handleTabChange('codes')}

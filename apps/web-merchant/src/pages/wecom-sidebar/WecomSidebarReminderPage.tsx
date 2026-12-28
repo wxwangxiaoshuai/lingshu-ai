@@ -5,6 +5,19 @@ import { Button, EmptyState, SidebarBriefBanner, SidebarShellFrame, Text, toast 
 import { openWecomUserProfile } from './wecom-jssdk';
 import { wecomSidebarApi, type SidebarReminderDetailDto } from './wecom-sidebar.api';
 
+function formatLocalDateTime(iso: string | null | undefined): string {
+  if (!iso) return '即将到期';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '即将到期';
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
+}
+
 /** 企微应用消息预约跟进提醒落地页（/wecom-sidebar/reminder?leadId=...） */
 export function WecomSidebarReminderPage() {
   const [searchParams] = useSearchParams();
@@ -39,7 +52,7 @@ export function WecomSidebarReminderPage() {
 
   const handleOpenChat = async () => {
     if (!detail?.externalUserId) {
-      toast.error('该客户尚未关联企微外部联系人 ID');
+      toast.error('该客户尚未关联企微外部联系人');
       return;
     }
     const res = await openWecomUserProfile(detail.externalUserId);
@@ -48,7 +61,7 @@ export function WecomSidebarReminderPage() {
     }
   };
 
-  const handleQuickFollowUp = async (mode: 'DONE' | 'DELAY_1D') => {
+  const handleQuickFollowUp = async (delayDays: number | null) => {
     if (!detail?.externalUserId) {
       toast.error('该客户尚未关联企微外部联系人，请在商家端操作');
       return;
@@ -56,17 +69,17 @@ export function WecomSidebarReminderPage() {
     setActionBusy(true);
     try {
       const nextFollowUpAt =
-        mode === 'DELAY_1D'
-          ? new Date(Date.now() + 24 * 3600_000).toISOString()
+        delayDays !== null
+          ? new Date(Date.now() + delayDays * 24 * 3600_000).toISOString()
           : null;
       await wecomSidebarApi.recordProgress({
         externalUserId: detail.externalUserId,
         action: 'SET_FOLLOW_UP',
         nextFollowUpAt,
-        note: mode === 'DONE' ? '已完成本次预约跟进' : '客户预约跟进延后 1 天',
-        idempotencyKey: `sb_rem_${mode.toLowerCase()}_${detail.leadId}_${Date.now()}`,
+        note: delayDays === null ? '已完成本次预约跟进' : `客户预约跟进延后 ${delayDays} 天`,
+        idempotencyKey: `sb_rem_${delayDays ?? 'done'}_${detail.leadId}_${Date.now()}`,
       });
-      toast.success(mode === 'DONE' ? '已标记完成本次跟进' : '已将预约跟进延后 1 天');
+      toast.success(delayDays === null ? '已标记完成本次跟进' : `已将预约跟进延后 ${delayDays} 天`);
       loadDetail();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '更新跟进状态失败');
@@ -81,18 +94,10 @@ export function WecomSidebarReminderPage() {
       : (detail?.status ?? '跟进中');
 
   return (
-    <SidebarShellFrame
-      header={
-        <Text size="body" weight="semibold">
-          预约跟进提醒
-        </Text>
-      }
-    >
+    <SidebarShellFrame header={<Text size="body" weight="semibold">预约跟进提醒</Text>}>
       {loading ? (
         <div role="status" aria-live="polite" className="py-6">
-          <Text size="label" tone="muted">
-            正在加载客户资料…
-          </Text>
+          <Text size="label" tone="muted">正在加载客户资料…</Text>
         </div>
       ) : error || !detail ? (
         <EmptyState title="无法查看提醒详情" description={error ?? '未找到对应线索'} />
@@ -100,16 +105,12 @@ export function WecomSidebarReminderPage() {
         <div className="flex flex-col gap-3">
           <SidebarBriefBanner
             title={detail.customerName}
-            subtitle={`预约时间 ${detail.nextFollowUpAt?.slice(0, 16).replace('T', ' ') ?? '即将到期'}`}
+            subtitle={`预约时间 ${formatLocalDateTime(detail.nextFollowUpAt)}`}
             badgeLabel={statusLabel}
             badgeTone="orange"
           >
             <div className="flex flex-col gap-2">
-              {detail.promisedOffer && (
-                <Text size="label" tone="default">
-                  已承诺福利：{detail.promisedOffer}
-                </Text>
-              )}
+              {detail.promisedOffer && <Text size="label" tone="default">已承诺福利：{detail.promisedOffer}</Text>}
               <Text as="p" size="label" tone="muted">
                 {detail.note || '请在企微客户端内直接与该客户联系，跟进后可一键更新状态。'}
               </Text>
@@ -122,21 +123,17 @@ export function WecomSidebarReminderPage() {
                 去私聊客户
               </Button>
             )}
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={actionBusy}
-              onClick={() => void handleQuickFollowUp('DONE')}
-            >
+            <Button variant="secondary" size="sm" loading={actionBusy} onClick={() => void handleQuickFollowUp(null)}>
               已完成跟进
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={actionBusy}
-              onClick={() => void handleQuickFollowUp('DELAY_1D')}
-            >
+            <Button variant="ghost" size="sm" loading={actionBusy} onClick={() => void handleQuickFollowUp(1)}>
               延后 1 天
+            </Button>
+            <Button variant="ghost" size="sm" loading={actionBusy} onClick={() => void handleQuickFollowUp(3)}>
+              延后 3 天
+            </Button>
+            <Button variant="ghost" size="sm" loading={actionBusy} onClick={() => void handleQuickFollowUp(7)}>
+              延后 1 周
             </Button>
           </div>
         </div>

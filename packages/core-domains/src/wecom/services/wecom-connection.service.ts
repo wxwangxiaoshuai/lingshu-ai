@@ -144,6 +144,43 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
     return { kfCount: kfAccounts.length, memberCount: members.length, tagCount };
   }
 
+  /** 解析生效凭据：同 corpId 更新时允许留空沿用当前连接已存密钥；首次接入或跨主体切绑强制要求全部必填 */
+  function mergeCredsWithExisting(
+    input: SaveWecomConnectionBody,
+    existing: WecomConnectionRow | null,
+  ): { readonly creds: WecomDecryptedCredentials; readonly usedFallback: boolean } {
+    const canReuse = Boolean(existing && existing.corpId === input.corpId && existing.encryptedCredentials);
+    const prev = canReuse && existing ? decryptCreds(existing) : null;
+    const corpSecret = input.corpSecret?.trim() || prev?.corpSecret || '';
+    const callbackToken = input.callbackToken?.trim() || prev?.callbackToken || '';
+    const encodingAesKey = input.encodingAesKey?.trim() || prev?.encodingAesKey || '';
+    const kfSecret = input.kfSecret?.trim() || prev?.kfSecret;
+    const usedFallback = Boolean(
+      (!input.corpSecret?.trim() && prev?.corpSecret) ||
+        (!input.callbackToken?.trim() && prev?.callbackToken) ||
+        (!input.encodingAesKey?.trim() && prev?.encodingAesKey) ||
+        (!input.kfSecret?.trim() && prev?.kfSecret),
+    );
+    if (!corpSecret || !callbackToken || !encodingAesKey) {
+      throw AppError.validation({
+        ...(corpSecret ? {} : { corpSecret: ['首次接入或更换企业主体时请填写应用密钥'] }),
+        ...(callbackToken ? {} : { callbackToken: ['首次接入或更换企业主体时请填写回调令牌'] }),
+        ...(encodingAesKey ? {} : { encodingAesKey: ['首次接入或更换企业主体时请填写 43 位回调密钥'] }),
+      });
+    }
+    return {
+      creds: {
+        corpId: input.corpId,
+        agentId: input.agentId,
+        corpSecret,
+        kfSecret,
+        callbackToken,
+        encodingAesKey,
+      },
+      usedFallback,
+    };
+  }
+
   return {
     decryptCreds,
 
@@ -158,26 +195,43 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
 
     async probeConnection(ctx: TenantContext, input: SaveWecomConnectionBody): Promise<WecomProbeResult> {
       await assertCanManageTenantConfig(ctx);
-      return deps.gateway.probePermissions({
-        corpId: input.corpId,
-        agentId: input.agentId,
-        corpSecret: input.corpSecret,
-        kfSecret: input.kfSecret,
-        callbackToken: input.callbackToken,
-        encodingAesKey: input.encodingAesKey,
+      const existing = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        wecomConnectionRepository.findBoundByTenant(tx, ctx.tenantId),
+      );
+      const { creds } = mergeCredsWithExisting(input, existing);
+      return deps.gateway.probePermissions(creds);
+    },
+
+    /** 在线重新探测当前已绑定连接的分项权限，并同步更新状态与检测结果（无需重填密钥） */
+    async reprobeCurrentConnection(ctx: TenantContext): Promise<WecomProbeResult> {
+      await assertCanManageTenantConfig(ctx);
+      const bound = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        wecomConnectionRepository.findBoundByTenant(tx, ctx.tenantId),
+      );
+      if (!bound || !bound.encryptedCredentials) {
+        throw AppError.of({ code: 'WECOM_CONNECTION_NOT_FOUND', httpStatus: 404, message: '当前尚未绑定企业微信连接' });
+      }
+      const creds = decryptCreds(bound);
+      const probeResult = await deps.gateway.probePermissions(creds);
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const locked = await wecomConnectionRepository.lockBoundByTenant(tx, ctx.tenantId);
+        if (!locked || locked.id !== bound.id) return;
+        await wecomConnectionRepository.updateConnectionFields(tx, ctx.tenantId, locked.id, {
+          status: probeResult.ok ? 'ACTIVE' : 'ERROR',
+          probeResultJson: probeResult as unknown as Record<string, unknown>,
+          bumpVersion: true,
+        });
       });
+      return probeResult;
     },
 
     async saveConnection(ctx: TenantContext, input: SaveWecomConnectionBody) {
       await assertCanManageTenantConfig(ctx);
-      const probeResult = await deps.gateway.probePermissions({
-        corpId: input.corpId,
-        agentId: input.agentId,
-        corpSecret: input.corpSecret,
-        kfSecret: input.kfSecret,
-        callbackToken: input.callbackToken,
-        encodingAesKey: input.encodingAesKey,
-      });
+      const snapshotBound = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        wecomConnectionRepository.findBoundByTenant(tx, ctx.tenantId),
+      );
+      const { creds, usedFallback } = mergeCredsWithExisting(input, snapshotBound);
+      const probeResult = await deps.gateway.probePermissions(creds);
       if (!probeResult.ok) {
         const mutexFailed = probeResult.items.some((i) => i.key === 'kf_mutex' && i.status === 'FAIL');
         throw AppError.of({
@@ -192,17 +246,21 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
 
       const { encryptedPayload, keyVersion } = encryptCredentialPayload(
         {
-          corpSecret: input.corpSecret,
-          kfSecret: input.kfSecret,
-          callbackToken: input.callbackToken,
-          encodingAesKey: input.encodingAesKey,
+          corpSecret: creds.corpSecret,
+          kfSecret: creds.kfSecret,
+          callbackToken: creds.callbackToken,
+          encodingAesKey: creds.encodingAesKey,
         },
         deps.keyRing,
       );
 
       let oldConnId: WecomConnectionId | null = null;
       const saved = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const existing = await wecomConnectionRepository.lockActiveByTenant(tx, ctx.tenantId);
+        const existing = await wecomConnectionRepository.lockBoundByTenant(tx, ctx.tenantId);
+        // 持锁二次复核：若并发期间连接变化或主体切换且本次存在任意留空凭据（含 kfSecret），拒绝沿用旧主体密钥
+        if (usedFallback && (!existing || existing.id !== snapshotBound?.id || existing.corpId !== input.corpId)) {
+          throw AppError.validation({ corpSecret: ['企业主体已变更，请重新填写完整应用与回调密钥'] });
+        }
         if (existing) {
           oldConnId = existing.id;
           if (existing.corpId === input.corpId) {
@@ -278,7 +336,7 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
     async disconnectConnection(ctx: TenantContext): Promise<void> {
       await assertCanManageTenantConfig(ctx);
       const disconnectedId = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const active = await wecomConnectionRepository.lockActiveByTenant(tx, ctx.tenantId);
+        const active = await wecomConnectionRepository.lockBoundByTenant(tx, ctx.tenantId);
         if (!active) {
           throw AppError.of({ code: 'WECOM_CONNECTION_NOT_FOUND', httpStatus: 404, message: '当前未绑定企微连接' });
         }
@@ -309,7 +367,7 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
     async syncResources(ctx: TenantContext) {
       await assertCanManageTenantConfig(ctx);
       const active = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId),
+        wecomConnectionRepository.findBoundByTenant(tx, ctx.tenantId),
       );
       if (!active) {
         throw AppError.of({ code: 'WECOM_CONNECTION_NOT_FOUND', httpStatus: 404, message: '请先绑定企业微信连接' });
@@ -319,7 +377,7 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
 
     async getConnectionSummary(ctx: TenantContext) {
       return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const active = await wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId);
+        const active = await wecomConnectionRepository.findBoundByTenant(tx, ctx.tenantId);
         if (!active) return null;
         const [kfAccounts, members] = await Promise.all([
           wecomConnectionRepository.listKfAccounts(tx, ctx.tenantId, active.id),
@@ -394,7 +452,7 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
         if (patch.boundUserId) {
           const targetUser = await userRepository.findById(tx, ctx.tenantId, patch.boundUserId);
           if (!targetUser || targetUser.status !== 'ACTIVE' || targetUser.role === 'platform_admin') {
-            throw AppError.validation({ boundUserId: ['目标灵枢账号不存在、已停用或不可绑定'] });
+            throw AppError.validation({ boundUserId: ['目标畅营家账号不存在、已停用或不可绑定'] });
           }
           targetUserRole = targetUser.role;
           targetUserStoreId = (targetUser.storeId as StoreId | null) ?? null;
@@ -418,7 +476,7 @@ export function createWecomConnectionService(deps: WecomConnectionServiceDeps) {
           }
           if (patch.boundUserId) {
             if (targetUserRole === 'tenant_owner' || targetUserStoreId !== ctx.storeId) {
-              throw AppError.forbidden('店长仅可绑定本门店的普通灵枢账号，禁止绑定企业主或他店账号');
+              throw AppError.forbidden('店长仅可绑定本门店的普通畅营家账号，禁止绑定企业主或他店账号');
             }
           }
         }

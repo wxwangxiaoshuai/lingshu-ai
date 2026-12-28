@@ -10,14 +10,28 @@ import { Modal } from '../dialog.js';
 import { Textarea } from '../textarea.js';
 import { Text } from '../primitives.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiFacts, A2uiStats } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
+
+const GROUP_SOURCE_CHANNEL_LABELS: Readonly<Record<string, string>> = {
+  DOUYIN: '抖音',
+  XHS: '小红书',
+  GEO_PAGE: 'GEO 名片页',
+  OFFLINE: '线下门店物料',
+  WECOM_PRIVATE: '私域自然流量',
+};
+
+function formatGroupSourceChannel(code: string): string {
+  return GROUP_SOURCE_CHANNEL_LABELS[code] ?? code;
+}
 
 function formatErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : typeof err === 'string' ? err : '操作失败，请重试';
 }
 
 /** 1. 客户群活码 L2 审批确认卡（wecom_group_code_confirm，HITL_DECISION 收敛 + INSPECT_NAV 海报） */
-export function WecomGroupCodeConfirmCard(
+function WecomGroupCodeConfirmCardInner(
   props: WecomGroupCodeConfirmCardProps & { readonly readonlyMode?: boolean },
 ) {
   const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
@@ -93,28 +107,21 @@ export function WecomGroupCodeConfirmCard(
     ) : undefined;
 
   return (
-    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
+    <LiquidSurfaceFrame
+      state="interactive"
+      title={`创建企微客户群活码「${props.name}」`}
+      headerExtra={<StatusBadge tone="blue">{props.groupNames.length} 个群</StatusBadge>}
+      footerActions={footerActions}
+    >
       <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <Text size="body" weight="semibold" tone="default" truncate>
-              创建企微客户群活码「{props.name}」
-            </Text>
-          </div>
-          <StatusBadge tone="blue">{props.groupNames.length} 个群</StatusBadge>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <Text size="label" tone="muted">
-            归属门店：{props.storeName}
-          </Text>
-          <Text size="label" tone="muted">
-            来源渠道：{props.sourceChannel}
-          </Text>
-          <Text size="label" tone="muted">
-            满员自动建新群：{props.autoCreateRoom ? `开启（${props.roomBaseName || '自动命名'}）` : '关闭'}
-          </Text>
-        </div>
+        <A2uiFacts
+          rows={[
+            ['归属门店', props.storeName],
+            ['投放渠道', formatGroupSourceChannel(props.sourceChannel)],
+            ['满员自动建新群', props.autoCreateRoom ? `开启（${props.roomBaseName || '自动命名'}）` : '关闭'],
+          ]}
+        />
 
         <div className="flex flex-wrap gap-1.5">
           {props.groupNames.map((gName, idx) => (
@@ -143,7 +150,7 @@ export function WecomGroupCodeConfirmCard(
 }
 
 /** 2. 客户群精准合规群发 L2 审批确认卡（wecom_group_broadcast_confirm，支持行内仅改 contentText） */
-export function WecomGroupBroadcastConfirmCard(
+function WecomGroupBroadcastConfirmCardInner(
   props: WecomGroupBroadcastConfirmCardProps & { readonly readonlyMode?: boolean },
 ) {
   const [localResolved, setLocalResolved] = useState<HitlApprovalResolvedState | null>(null);
@@ -272,37 +279,28 @@ export function WecomGroupBroadcastConfirmCard(
 
   return (
     <>
-      <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
+      <LiquidSurfaceFrame
+        state="interactive"
+        title={props.title}
+        headerExtra={
+          <>
+            <StatusBadge tone="blue">
+              {props.targetGroupCount} 群 / {props.ownerCount} 群主
+            </StatusBadge>
+            <StatusBadge tone="green">{props.complianceSummary ?? '合规通过'}</StatusBadge>
+          </>
+        }
+        footerActions={footerActions}
+      >
         <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <Text size="body" weight="semibold" tone="default" truncate>
-                {props.title}
-              </Text>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <StatusBadge tone="blue">
-                {props.targetGroupCount} 群 / {props.ownerCount} 群主
-              </StatusBadge>
-              <StatusBadge tone="green">{props.complianceSummary ?? '合规通过'}</StatusBadge>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {props.storeName && (
-              <Text size="label" tone="muted">
-                适用门店：{props.storeName}
-              </Text>
-            )}
-            <Text size="label" tone="muted" mono>
-              本次后本月剩余配额：{props.quotaRemainingAfter} 次
-            </Text>
-            {props.skippedDailyLimitCount > 0 && (
-              <Text size="label" tone="muted">
-                已自动避开今日已触达 {props.skippedDailyLimitCount} 个群
-              </Text>
-            )}
-          </div>
+          <A2uiStats
+            items={[
+              { label: '目标群聊', value: `${props.targetGroupCount} 个（${props.ownerCount} 位群主）` },
+              { label: '自动跳过', value: props.skippedDailyLimitCount > 0 ? `已自动避开今日已触达 ${props.skippedDailyLimitCount} 个群` : '无' },
+              { label: '发送后月配额', value: `剩余 ${props.quotaRemainingAfter} 次` },
+            ]}
+          />
 
           <div className="flex flex-wrap gap-1.5">
             {props.targetGroupNames.slice(0, 6).map((gName, idx) => (
@@ -410,5 +408,23 @@ export function WecomGroupBroadcastConfirmCard(
         )}
       </Modal>
     </>
+  );
+}
+
+
+export function WecomGroupCodeConfirmCard(props: Parameters<typeof WecomGroupCodeConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_group_code_confirm">
+      <WecomGroupCodeConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
+  );
+}
+
+
+export function WecomGroupBroadcastConfirmCard(props: Parameters<typeof WecomGroupBroadcastConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_group_broadcast_confirm">
+      <WecomGroupBroadcastConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

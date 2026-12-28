@@ -408,7 +408,7 @@ export function createSysWecomCardBuilders(deps: {
     };
   });
 
-  registerSysWecomNurtureCardBuilders(builders, deps.db);
+  registerSysWecomNurtureCardBuilders(builders, deps.db, deps.assetSearchPort);
   registerSysWecomGroupCardBuilders(builders, deps.db, deps.assetSearchPort);
   return builders;
 }

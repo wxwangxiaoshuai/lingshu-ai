@@ -60,7 +60,8 @@ describe('Feature 930 WeCom A2UI cards (Gap #6)', () => {
       </LiquidActionProvider>,
     );
 
-    expect(screen.getByText(/来源渠道：抖音/)).toBeTruthy();
+    expect(screen.getByText('来源渠道')).toBeTruthy();
+    expect(screen.getByText('抖音')).toBeTruthy();
     expect(screen.getByText(/当前角色仅可查看/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '确认创建' })).toBeNull();
 

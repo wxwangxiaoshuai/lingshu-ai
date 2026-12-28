@@ -75,6 +75,19 @@ export const wecomConnectionRepository = {
     return row ?? null;
   },
 
+  /** 查询租户已绑定的企微连接（含 ACTIVE 与 ERROR 权限异常态），供管理页展示、在线重测与更换配置使用 */
+  async findBoundByTenant(tx: TenantTx, tenantId: TenantId): Promise<WecomConnectionRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const [row] = await scope
+      .selectFrom(
+        wecomConnections,
+        inArray(wecomConnections.status, ['ACTIVE', 'ERROR']),
+        isNull(wecomConnections.deletedAt),
+      )
+      .limit(1);
+    return row ?? null;
+  },
+
   async lockActiveByTenant(tx: TenantTx, tenantId: TenantId): Promise<WecomConnectionRow | null> {
     const [row] = await tx
       .select()
@@ -84,6 +97,24 @@ export const wecomConnectionRepository = {
           wecomConnections,
           tenantId,
           eq(wecomConnections.status, 'ACTIVE'),
+          isNull(wecomConnections.deletedAt),
+        ),
+      )
+      .for('update')
+      .limit(1);
+    return row ?? null;
+  },
+
+  /** 持行锁查询租户已绑定的企微连接（含 ACTIVE 与 ERROR），供保存更新、重测与解绑使用 */
+  async lockBoundByTenant(tx: TenantTx, tenantId: TenantId): Promise<WecomConnectionRow | null> {
+    const [row] = await tx
+      .select()
+      .from(wecomConnections)
+      .where(
+        tenantWhere(
+          wecomConnections,
+          tenantId,
+          inArray(wecomConnections.status, ['ACTIVE', 'ERROR']),
           isNull(wecomConnections.deletedAt),
         ),
       )

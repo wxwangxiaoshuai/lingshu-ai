@@ -48,7 +48,6 @@ export function ScrmHostingContext({ detail, storeName, onCopySuggested }: ScrmH
             items={[
               { key: 'window', label: '48 小时窗口', value: hours === null ? '未开启' : `剩余 ${hours} 小时` },
               { key: 'sent', label: '本轮已发', value: `${session.windowSentCount} / 5 条`, mono: true },
-              { key: 'compliance', label: '合规检查', value: '已通过' },
             ]}
           />
         </>

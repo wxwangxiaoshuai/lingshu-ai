@@ -6,6 +6,7 @@ import type {
   UpdateScrmMomentsBody,
   UpdateScrmNurtureAutomationBody,
   UpdateScrmWakeupBody,
+  WecomAssetPreviewDto,
   WecomCampaignStatus,
   WecomFeedbackKind,
   WecomFeedbackStatus,
@@ -78,6 +79,7 @@ export interface ScrmWakeupDetailDto {
     readonly receiptStatus: string;
     readonly rejectReasonText: string | null;
   }>;
+  readonly assetPreviews?: Readonly<Record<string, WecomAssetPreviewDto>>;
 }
 
 export interface ScrmMomentsTaskDto {
@@ -202,7 +204,10 @@ export const scrmNurtureApi = {
     if (params?.storeId) qs.set('storeId', params.storeId);
     if (params?.status) qs.set('status', params.status);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return merchantFetch<{ readonly items: ScrmMomentsTaskDto[] }>(`/api/v1/merchant/scrm/moments/tasks${suffix}`);
+    return merchantFetch<{
+      readonly items: ScrmMomentsTaskDto[];
+      readonly assetPreviews?: Readonly<Record<string, WecomAssetPreviewDto>>;
+    }>(`/api/v1/merchant/scrm/moments/tasks${suffix}`);
   },
   draftMoments(body: DraftScrmMomentsBody) {
     return merchantFetch<{ readonly items: ScrmMomentsTaskDto[] }>('/api/v1/merchant/scrm/moments/tasks/draft', {

@@ -109,6 +109,15 @@ export const WecomWakeupGroupSummarySchema = z
   .strict();
 export type WecomWakeupGroupSummary = z.infer<typeof WecomWakeupGroupSummarySchema>;
 
+export const WecomAssetPreviewSchema = z
+  .object({
+    assetId: z.string().min(1),
+    title: z.string().min(1).max(120),
+    thumbUrl: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+export type WecomAssetPreviewDto = z.infer<typeof WecomAssetPreviewSchema>;
+
 /** 928 新增 3 张 A2UI 业务卡 .strict() Props Schema（由 a2ui-catalog.ts 引用注册） */
 
 export const WecomWakeupConfirmCardPropsSchema = z
@@ -127,6 +136,7 @@ export const WecomWakeupConfirmCardPropsSchema = z
             customerCount: z.number().int().nonnegative(),
             previewText: z.string().min(1).max(500),
             assetCount: z.number().int().min(0).max(9),
+            assets: z.array(WecomAssetPreviewSchema).max(9).optional(),
           })
           .strict(),
       )
@@ -150,6 +160,7 @@ export const WecomMomentsConfirmCardPropsSchema = z
     rhythmLabel: z.string().min(1).max(40),
     contentPreview: z.string().min(1).max(600),
     assetCount: z.number().int().min(0).max(9),
+    assets: z.array(WecomAssetPreviewSchema).max(9).optional(),
     targetStaffNames: z.array(z.string().min(1).max(60)).max(50),
     canDecide: z.boolean(),
     cannotDecideReason: z.string().max(200).optional(),
@@ -174,6 +185,7 @@ export const WecomFeedbackDigestCardPropsSchema = z
             hitCount: z.number().int().positive(),
             suggestedTarget: WecomFeedbackTargetSchema,
             status: WecomFeedbackStatusSchema,
+            sampleQuote: z.string().max(200).nullable().optional(),
           })
           .strict(),
       )

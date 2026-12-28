@@ -8,19 +8,17 @@ import {
 } from '@lingshu/shared';
 import {
   Button,
-  FormField,
   InlineCallout,
-  Modal,
   SidebarBriefBanner,
   SidebarCapsuleRow,
   StatusBadge,
   Surface,
   Text,
   Textarea,
-  TextInput,
   toast,
 } from '@lingshu/ui';
 import { CommentSoftAttributionBanner } from '../crm/CommentSoftAttributionBanner';
+import { SidebarAssetPickerPanel, SidebarProgressPanel } from './SidebarSinglePanels';
 import { sendWecomChatMessage } from './wecom-jssdk';
 import { wecomSidebarApi } from './wecom-sidebar.api';
 
@@ -31,7 +29,7 @@ export interface SingleChatCopilotViewProps {
   readonly onRefreshBrief: () => void;
 }
 
-/** 企微侧边栏单聊副驾视图：紧凑客户档案 + 未入池轻提示 + 情景胶囊 + 双模 AI 帮回/改写 + 934 名片 + 一键推进与跨切窗 5 分钟撤回 */
+/** 企微侧边栏单聊副驾：档案与历史轨迹 + 发门店实拍图 + 双模 AI 帮回/改写（换一批） + 灵活商机推进 */
 export function SingleChatCopilotView({
   externalUserId,
   brief,
@@ -45,13 +43,13 @@ export function SingleChatCopilotView({
   const [aiResult, setAiResult] = useState<SidebarAiAssistResultDto | null>(null);
   const [filledIdx, setFilledIdx] = useState<number | null>(null);
   const [archiving, setArchiving] = useState(false);
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [lastProgress, setLastProgress] = useState<{
     readonly activityId: string;
     readonly label: string;
     readonly undoDeadlineIso: string;
   } | null>(null);
-  const [wonModalOpen, setWonModalOpen] = useState(false);
-  const [dealYuan, setDealYuan] = useState('');
   const [progressLoading, setProgressLoading] = useState(false);
   const [mediaBusy, setMediaBusy] = useState(false);
 
@@ -66,7 +64,6 @@ export function SingleChatCopilotView({
     brief.aiQuotaState.remaining > 0 &&
     brief.aiQuotaState.remaining <= 5;
 
-  // P0-8：合并本地与服务端返回的可撤回动作，切换客户再切回不丢失 5 分钟撤回条
   const serverUndoable =
     brief.lastUndoableAction && new Date(brief.lastUndoableAction.expiresAt).getTime() > Date.now()
       ? {
@@ -76,6 +73,7 @@ export function SingleChatCopilotView({
         }
       : null;
   const activeUndoable = lastProgress ?? serverUndoable;
+  const recentActivities = brief.historyDetail?.recentActivities ?? [];
 
   const stageLabel =
     brief.stage && brief.stage in LEAD_STATUS_LABELS
@@ -200,7 +198,7 @@ export function SingleChatCopilotView({
 
   const handleProgress = async (
     action: 'SET_FOLLOW_UP' | 'MARK_WON' | 'APPEND_DEAL_AMOUNT' | 'MARK_LOST',
-    extra?: { readonly dealAmountCents?: number },
+    extra?: { readonly dealAmountCents?: number; readonly nextFollowUpAt?: string; readonly note?: string },
   ) => {
     setProgressLoading(true);
     try {
@@ -223,10 +221,9 @@ export function SingleChatCopilotView({
         externalUserId,
         ...(brief.contact.storeId ? { storeId: brief.contact.storeId } : {}),
         action,
-        ...(action === 'SET_FOLLOW_UP'
-          ? { nextFollowUpAt: new Date(Date.now() + 24 * 3600_000).toISOString() }
-          : {}),
+        ...(extra?.nextFollowUpAt ? { nextFollowUpAt: extra.nextFollowUpAt } : {}),
         ...(extra?.dealAmountCents !== undefined ? { dealAmountCents: extra.dealAmountCents } : {}),
+        ...(extra?.note ? { note: extra.note } : {}),
         idempotencyKey: `sb_prog_${action}_${Date.now()}`,
       });
       setLastProgress(
@@ -293,17 +290,11 @@ export function SingleChatCopilotView({
         badgeTone={isWon ? 'green' : brief.archived ? 'blue' : 'gray'}
       >
         <div className="flex flex-col gap-2">
-          {brief.promisedOffer && (
-            <Text size="label" tone="default">
-              已承诺权益：{brief.promisedOffer}
-            </Text>
-          )}
+          {brief.promisedOffer && <Text size="label" tone="default">已承诺权益：{brief.promisedOffer}</Text>}
           {brief.briefLines.length > 0 && (
             <div className="flex flex-col gap-1">
               {brief.briefLines.slice(0, 3).map((line, i) => (
-                <Text key={i} as="p" size="label" tone="muted">
-                  · {line}
-                </Text>
+                <Text key={i} as="p" size="label" tone="muted">· {line}</Text>
               ))}
             </div>
           )}
@@ -311,25 +302,34 @@ export function SingleChatCopilotView({
             items={brief.corpTags.map((t) => ({ id: t.tagId, label: t.name, tone: 'gray' }))}
             emptyText="暂无企微客户标签"
           />
+          {recentActivities.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <Button variant="link" size="sm" aria-expanded={historyOpen} className="self-start" onClick={() => setHistoryOpen((v) => !v)}>
+                {historyOpen ? '收起跟进记录' : `查看最近 ${recentActivities.length} 条跟进记录`}
+              </Button>
+              {historyOpen && (
+                <div className="flex flex-col gap-1">
+                  {recentActivities.slice(0, 5).map((act, idx) => (
+                    <Text key={idx} size="label" tone="muted">
+                      · {act.summary}
+                    </Text>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </SidebarBriefBanner>
 
       {!mockMode && brief.contact.leadId && brief.contact.displayName ? (
-        <CommentSoftAttributionBanner
-          leadId={brief.contact.leadId}
-          customerName={brief.contact.displayName}
-          canFollow
-          onMerged={onRefreshBrief}
-        />
+        <CommentSoftAttributionBanner leadId={brief.contact.leadId} customerName={brief.contact.displayName} canFollow onMerged={onRefreshBrief} />
       ) : null}
 
       {activeUndoable && (
         <InlineCallout tone="info">
           <div className="flex items-center justify-between gap-2">
             <Text size="label">{activeUndoable.label}（5 分钟内可撤回）</Text>
-            <Button variant="ghost" size="sm" onClick={() => void handleUndo()}>
-              撤回
-            </Button>
+            <Button variant="ghost" size="sm" onClick={() => void handleUndo()}>撤回</Button>
           </div>
         </InlineCallout>
       )}
@@ -343,33 +343,19 @@ export function SingleChatCopilotView({
         </InlineCallout>
       ) : quotaLow ? (
         <InlineCallout tone="info">
-          <Text size="label">
-            本月侧边栏 AI 助攻免费额度仅剩 <Text mono>{brief.aiQuotaState.remaining}</Text> 次。
-          </Text>
+          <Text size="label">本月侧边栏 AI 助攻免费额度仅剩 <Text mono>{brief.aiQuotaState.remaining}</Text> 次。</Text>
         </InlineCallout>
       ) : null}
 
       <Surface tone="plain" border="hairline" radius="lg" padding="md">
         <div className="flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
-            <Text size="body" weight="semibold">
-              AI 聊单副驾
-            </Text>
+            <Text size="body" weight="semibold">AI 聊单副驾</Text>
             <div className="flex items-center gap-1" role="group" aria-label="切换 AI 辅助模式">
-              <Button
-                variant={aiMode === 'REPLY' ? 'primary' : 'ghost'}
-                size="sm"
-                aria-pressed={aiMode === 'REPLY'}
-                onClick={() => setAiMode('REPLY')}
-              >
+              <Button variant={aiMode === 'REPLY' ? 'primary' : 'ghost'} size="sm" aria-pressed={aiMode === 'REPLY'} onClick={() => setAiMode('REPLY')}>
                 AI 帮回
               </Button>
-              <Button
-                variant={aiMode === 'POLISH' ? 'primary' : 'ghost'}
-                size="sm"
-                aria-pressed={aiMode === 'POLISH'}
-                onClick={() => setAiMode('POLISH')}
-              >
+              <Button variant={aiMode === 'POLISH' ? 'primary' : 'ghost'} size="sm" aria-pressed={aiMode === 'POLISH'} onClick={() => setAiMode('POLISH')}>
                 帮我改写
               </Button>
             </div>
@@ -378,13 +364,7 @@ export function SingleChatCopilotView({
           {aiMode === 'REPLY' && brief.presetCapsules.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {brief.presetCapsules.map((cap) => (
-                <Button
-                  key={cap.key}
-                  variant="secondary"
-                  size="sm"
-                  disabled={aiLoading || quotaExhausted}
-                  onClick={() => void handleAiAssist(cap.key)}
-                >
+                <Button key={cap.key} variant="secondary" size="sm" disabled={aiLoading || quotaExhausted} onClick={() => void handleAiAssist(cap.key)}>
                   {cap.label}
                 </Button>
               ))}
@@ -403,133 +383,55 @@ export function SingleChatCopilotView({
                 : '输入您的回复草稿，AI 帮您润色并做合规复核…'
             }
           />
-          <div className="flex items-center justify-between gap-2">
-            <Button variant="secondary" size="sm" loading={mediaBusy} onClick={() => void handleSendBrandCard()}>
-              发品牌名片
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              loading={aiLoading}
-              disabled={quotaExhausted}
-              onClick={() => void handleAiAssist()}
-            >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Button variant="secondary" size="sm" aria-expanded={assetPickerOpen} onClick={() => setAssetPickerOpen((v) => !v)}>
+                发实拍图
+              </Button>
+              <Button variant="secondary" size="sm" loading={mediaBusy} onClick={() => void handleSendBrandCard()}>
+                发名片
+              </Button>
+            </div>
+            <Button variant="primary" size="sm" loading={aiLoading} disabled={quotaExhausted} onClick={() => void handleAiAssist()}>
               {aiMode === 'REPLY' ? '生成合规回复' : '一键合规润色'}
             </Button>
           </div>
+          {assetPickerOpen && (
+            <SidebarAssetPickerPanel
+              externalUserId={externalUserId}
+              storeId={brief.contact.storeId}
+              mockMode={mockMode}
+              onClose={() => setAssetPickerOpen(false)}
+            />
+          )}
         </div>
       </Surface>
 
       {aiResult && (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2" aria-live="polite">
+          <div className="flex items-center justify-between gap-2">
+            <Text size="label" tone="muted">推荐合规回复</Text>
+            <Button variant="link" size="sm" loading={aiLoading} onClick={() => void handleAiAssist(activeCapsuleKey)}>
+              换一批
+            </Button>
+          </div>
           {aiResult.candidates.map((cand, idx) => (
             <Surface key={`${cand.styleLabel}-${idx}`} tone="plain" border="hairline" radius="lg" padding="md">
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <StatusBadge tone="blue">{cand.styleLabel}</StatusBadge>
-                  <Button
-                    variant={filledIdx === idx ? 'secondary' : 'primary'}
-                    size="sm"
-                    onClick={() => void handleSendCandidate(idx, cand.text)}
-                  >
+                  <Button variant={filledIdx === idx ? 'secondary' : 'primary'} size="sm" onClick={() => void handleSendCandidate(idx, cand.text)}>
                     {filledIdx === idx ? '已填入发送框' : '填入发送框'}
                   </Button>
                 </div>
-                <Text as="p" size="label" className="whitespace-pre-wrap break-words">
-                  {cand.text}
-                </Text>
+                <Text as="p" size="label" className="whitespace-pre-wrap break-words">{cand.text}</Text>
               </div>
             </Surface>
           ))}
         </div>
       )}
 
-      <Surface tone="plain" border="hairline" radius="lg" padding="md">
-        <div className="flex flex-col gap-2">
-          <Text size="label" weight="semibold">
-            一键推进商机
-          </Text>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={progressLoading}
-              onClick={() => void handleProgress('SET_FOLLOW_UP')}
-            >
-              预约跟进
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              loading={progressLoading}
-              onClick={() => setWonModalOpen(true)}
-            >
-              {isWon ? '加成交' : '标记成交'}
-            </Button>
-            {!isWon && (
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={progressLoading}
-                onClick={() => void handleProgress('MARK_LOST')}
-              >
-                暂不考虑
-              </Button>
-            )}
-          </div>
-        </div>
-      </Surface>
-
-      <Modal
-        open={wonModalOpen}
-        onOpenChange={setWonModalOpen}
-        title={isWon ? '追加成交金额' : '登记成交金额'}
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setWonModalOpen(false)}>
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                const amount = Number(dealYuan);
-                const cents = Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) : undefined;
-                if (isWon && !cents) {
-                  toast.error('请输入大于 0 的追加成交金额');
-                  return;
-                }
-                setWonModalOpen(false);
-                setDealYuan('');
-                void handleProgress(isWon ? 'APPEND_DEAL_AMOUNT' : 'MARK_WON', {
-                  dealAmountCents: cents,
-                });
-              }}
-            >
-              {isWon ? '确认追加' : '确认成交'}
-            </Button>
-          </div>
-        }
-      >
-        <div className="flex flex-col gap-2">
-          <FormField
-            label={isWon ? '本次追加成交金额（元）' : '本次成交金额（元，选填）'}
-            description="将自动折算整数分回写线索转化报表，支持 5 分钟内撤回。"
-          >
-            {(field) => (
-              <TextInput
-                {...field}
-                name="dealAmountYuan"
-                type="number"
-                inputMode="decimal"
-                autoComplete="off"
-                value={dealYuan}
-                onChange={(e) => setDealYuan(e.target.value)}
-                placeholder="例如：1980…"
-              />
-            )}
-          </FormField>
-        </div>
-      </Modal>
+      <SidebarProgressPanel isWon={isWon} loading={progressLoading} onSubmit={(a, extra) => void handleProgress(a, extra)} />
     </div>
   );
 }

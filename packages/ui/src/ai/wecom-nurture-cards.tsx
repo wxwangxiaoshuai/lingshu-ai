@@ -6,10 +6,12 @@ import type {
 } from '@lingshu/shared';
 import { Text } from '../primitives.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiFacts, A2uiLetter, A2uiListItem, A2uiStats } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 /** 1. 沉默唤醒 L2 审批确认卡（wecom_wakeup_confirm：HITL_DECISION + INSPECT_NAV，严禁复活按钮） */
-export function WecomWakeupConfirmCard(
+function WecomWakeupConfirmCardInner(
   props: WecomWakeupConfirmCardProps & { readonly readonlyMode?: boolean },
 ) {
   const [localResolved, setLocalResolved] = useState<'APPROVED' | 'REJECTED' | null>(null);
@@ -37,15 +39,23 @@ export function WecomWakeupConfirmCard(
     );
   }
 
+  // 空人群不能提交审批，历史回执仍以上方服务端结果为准。
+  if (props.eligibleCount === 0) {
+    return <LiquidSurfaceFrame state="converged" convergedTone="neutral"
+      convergedSummary={`${props.campaignTitle} · 暂无可唤醒客户，已跳过 ${props.skippedCount} 人`} />;
+  }
+
   const canOperate = props.canDecide && !props.readonlyMode;
 
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={props.campaignTitle}
+      headerExtra={<StatusBadge tone="green">{props.complianceSummary ?? '合规通过'}</StatusBadge>}
       footerActions={
         <>
           <LiquidActionButton
-            label="查看明细"
+            label={canOperate ? '查看与微调' : '查看详情'}
             variant="secondary"
             action={{ kind: 'INSPECT_NAV', target: { modalKind: 'wecom_wakeup_detail', refId: props.campaignId } }}
           />
@@ -87,26 +97,48 @@ export function WecomWakeupConfirmCard(
       }
     >
       <div className="flex flex-col gap-2">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <Text size="body" weight="semibold" tone="default" truncate className="min-w-0">{props.campaignTitle}</Text>
-          <StatusBadge tone="green">{props.complianceSummary ?? '合规通过'}</StatusBadge>
-        </div>
-        <Text as="p" size="label" tone="subtle">
-          可触达 <Text size="label" weight="semibold" tone="default" mono>{props.eligibleCount}</Text> 人 · 已自动跳过{' '}
-          <Text size="label" weight="semibold" tone="default" mono>{props.skippedCount}</Text> 人 · 扣减后剩余月配额{' '}
-          <Text size="label" weight="semibold" tone="default" mono>{props.quotaRemainingAfter}</Text> 次
-        </Text>
-        <div className="flex flex-col gap-1.5 pt-1">
+        <A2uiStats
+          items={[
+            { label: '可回访', value: `${props.eligibleCount} 人` },
+            { label: '自动跳过', value: `${props.skippedCount} 人` },
+            { label: '发送后月配额', value: `剩余 ${props.quotaRemainingAfter} 次` },
+          ]}
+        />
+        <ul className="flex flex-col gap-2">
           {props.groupSummaries.map((g, idx) => (
-            <div key={`${g.label}-${idx}`} className="flex flex-col gap-0.5 py-1">
+            <A2uiListItem key={`${g.label}-${idx}`}>
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <Text size="label" weight="semibold" tone="default" truncate className="min-w-0">{g.label}</Text>
                 <Text size="label" tone="muted" mono className="shrink-0">{g.customerCount} 人 · {g.assetCount} 图</Text>
               </div>
-              <Text as="p" size="label" tone="subtle" className="break-words line-clamp-2">{g.previewText}</Text>
-            </div>
+              <A2uiLetter className="mt-1.5">{g.previewText}</A2uiLetter>
+              {g.assets && g.assets.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {g.assets.map((asset) => (
+                    <div
+                      key={asset.assetId}
+                      className="flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-1.5 py-1"
+                    >
+                      {asset.thumbUrl ? (
+                        <img
+                          src={asset.thumbUrl}
+                          alt={asset.title}
+                          width={24}
+                          height={24}
+                          className="h-6 w-6 rounded-xs object-cover"
+                          loading="lazy"
+                        />
+                      ) : null}
+                      <Text size="label" tone="muted" truncate className="max-w-[120px]">
+                        {asset.title}
+                      </Text>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </A2uiListItem>
           ))}
-        </div>
+        </ul>
         {!canOperate && (
           <Text as="p" size="label" tone="muted">
             {props.cannotDecideReason ?? '当前角色仅可查看，需由老板或店长批准下发。'}
@@ -121,7 +153,7 @@ export function WecomWakeupConfirmCard(
 }
 
 /** 2. 合规朋友圈 L2 审批确认卡（wecom_moments_confirm：HITL_DECISION + INSPECT_NAV） */
-export function WecomMomentsConfirmCard(
+function WecomMomentsConfirmCardInner(
   props: WecomMomentsConfirmCardProps & { readonly readonlyMode?: boolean },
 ) {
   const [localResolved, setLocalResolved] = useState<'APPROVED' | 'REJECTED' | null>(null);
@@ -154,10 +186,12 @@ export function WecomMomentsConfirmCard(
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={props.taskTitle}
+      headerExtra={<StatusBadge tone="green">{props.complianceSummary ?? '合规通过'}</StatusBadge>}
       footerActions={
         <>
           <LiquidActionButton
-            label="查看与微调"
+            label={canOperate ? '查看与微调' : '查看详情'}
             variant="secondary"
             action={{ kind: 'INSPECT_NAV', target: { modalKind: 'wecom_moments_detail', refId: props.taskId } }}
           />
@@ -199,16 +233,38 @@ export function WecomMomentsConfirmCard(
       }
     >
       <div className="flex flex-col gap-1.5">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <Text size="body" weight="semibold" tone="default" truncate className="min-w-0">{props.taskTitle}</Text>
-          <StatusBadge tone="green">{props.complianceSummary ?? '合规通过'}</StatusBadge>
-        </div>
-        <Text as="p" size="label" tone="subtle" className="break-words">
-          排期 <Text size="label" weight="semibold" tone="default" mono>{props.scheduledDate}</Text> · {props.rhythmLabel} ·{' '}
-          {props.assetCount} 张实拍图 · 执行人：{props.targetStaffNames.slice(0, 3).join('、')}
-          {props.targetStaffNames.length > 3 ? ` 等 ${props.targetStaffNames.length} 人` : ''}
-        </Text>
-        <Text as="p" size="label" tone="default" className="break-words line-clamp-2">{props.contentPreview}</Text>
+        <A2uiFacts
+          rows={[
+            ['排期', `${props.scheduledDate} · ${props.rhythmLabel}`],
+            ['执行员工', `${props.targetStaffNames.slice(0, 3).join('、')}${props.targetStaffNames.length > 3 ? ` 等 ${props.targetStaffNames.length} 人` : ''}`],
+            ['配图', `${props.assetCount} 张实拍图`],
+          ]}
+        />
+        <A2uiLetter>{props.contentPreview}</A2uiLetter>
+        {props.assets && props.assets.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {props.assets.map((asset) => (
+              <div
+                key={asset.assetId}
+                className="flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-1.5 py-1"
+              >
+                {asset.thumbUrl ? (
+                  <img
+                    src={asset.thumbUrl}
+                    alt={asset.title}
+                    width={28}
+                    height={28}
+                    className="h-7 w-7 rounded-xs object-cover"
+                    loading="lazy"
+                  />
+                ) : null}
+                <Text size="label" tone="muted" truncate className="max-w-[140px]">
+                  {asset.title}
+                </Text>
+              </div>
+            ))}
+          </div>
+        )}
         {!canOperate && (
           <Text as="p" size="label" tone="muted">
             {props.cannotDecideReason ?? '当前角色仅可查看，需由老板或店长批准下发。'}
@@ -223,27 +279,45 @@ export function WecomMomentsConfirmCard(
 }
 
 /** 3. 私域盲区与流失抗拒点复盘卡（wecom_feedback_digest：INSPECT_NAV 居中确认弹窗 + DIRECT_API 忽略） */
-export function WecomFeedbackDigestCard(
+function WecomFeedbackDigestCardInner(
   props: WecomFeedbackDigestCardProps & { readonly readonlyMode?: boolean },
 ) {
   const [ignoredIds, setIgnoredIds] = useState<ReadonlySet<string>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // 全部洞察处理完毕（单条或多条）自动收敛为简洁回执，并保留统计摘要
+  const allResolved =
+    props.items.length > 0 &&
+    props.items.every((item) => item.status !== 'PENDING' || ignoredIds.has(item.insightId));
+  if (allResolved) {
+    const appliedCount = props.items.filter((i) => i.status === 'FEEDBACK_APPLIED').length;
+    const ignoredCount = props.items.length - appliedCount;
+    const summaryText =
+      props.items.length === 1
+        ? `${props.items[0]!.title} · ${appliedCount > 0 ? '已反哺' : '已忽略'}`
+        : `近 ${props.windowDays} 天私域复盘已处理完毕 · 已反哺 ${appliedCount} 项、已忽略 ${ignoredCount} 项`;
+    return (
+      <LiquidSurfaceFrame
+        state="converged"
+        convergedTone={appliedCount > 0 ? 'success' : 'neutral'}
+        convergedSummary={<span>{summaryText}</span>}
+      />
+    );
+  }
+
   return (
-    <LiquidSurfaceFrame state="interactive">
+    <LiquidSurfaceFrame
+      state="interactive"
+      title={`近 ${props.windowDays} 天私域高频盲区与流失抗拒点`}
+      headerExtra={<StatusBadge tone="blue">{props.items.length} 项洞察</StatusBadge>}
+    >
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <Text size="body" weight="semibold" tone="default">
-            近 {props.windowDays} 天私域高频盲区与流失抗拒点
-          </Text>
-          <StatusBadge tone="blue">{props.items.length} 项洞察</StatusBadge>
-        </div>
         {props.items.length === 0 ? (
           <Text as="p" size="label" tone="muted">
             近 {props.windowDays} 天暂无新的私域未答盲区或流失抗拒点。
           </Text>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="a2ui-intel-list">
             {props.items.map((item) => {
               const isIgnored = item.status === 'IGNORED' || ignoredIds.has(item.insightId);
               const isApplied = item.status === 'FEEDBACK_APPLIED';
@@ -252,9 +326,9 @@ export function WecomFeedbackDigestCard(
                 props.canApplyFeedback &&
                 (item.suggestedTarget !== 'KB_QA' || props.canApplyKb);
               return (
-                <div key={item.insightId} className="flex items-center justify-between gap-3 py-1">
+                <div key={item.insightId} className="a2ui-intel-row flex-row items-center justify-between">
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <StatusBadge
                         tone={
                           item.kind === 'KF_BLIND_SPOT'
@@ -270,11 +344,16 @@ export function WecomFeedbackDigestCard(
                             ? '侧边栏推荐'
                             : '流失抗拒'}
                       </StatusBadge>
-                      <Text size="label" weight="semibold" tone="default" truncate className="min-w-0 break-words">
+                      <Text size="label" weight="semibold" tone="default" truncate className="min-w-0">
                         {item.title}
                       </Text>
                       <Text size="label" tone="muted" mono className="shrink-0">命中 {item.hitCount} 次</Text>
                     </div>
+                    {item.sampleQuote ? (
+                      <Text as="p" size="label" tone="muted" truncate>
+                        客户原声：{item.sampleQuote}
+                      </Text>
+                    ) : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {isApplied ? (
@@ -322,5 +401,32 @@ export function WecomFeedbackDigestCard(
         )}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function WecomWakeupConfirmCard(props: Parameters<typeof WecomWakeupConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_wakeup_confirm">
+      <WecomWakeupConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
+  );
+}
+
+
+export function WecomMomentsConfirmCard(props: Parameters<typeof WecomMomentsConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_moments_confirm">
+      <WecomMomentsConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
+  );
+}
+
+
+export function WecomFeedbackDigestCard(props: Parameters<typeof WecomFeedbackDigestCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="wecom_feedback_digest">
+      <WecomFeedbackDigestCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

@@ -78,10 +78,10 @@ export function ScrmWelcomePanel({
         </div>
         <Text size="label" tone="muted">客户通过活码添加顾问后，自动发送一次。</Text>
         {canManage ? (
-          <div className="flex flex-wrap items-center gap-1">
-            <Text size="label" tone="muted">插入变量</Text>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Text size="label" tone="muted">点击插入变量</Text>
             {WELCOME_INSERT_TOKENS.map((token) => (
-              <Button key={token.key} variant="link" size="sm" onClick={() => insertToken(token.key)}>
+              <Button key={token.key} variant="secondary" size="sm" onClick={() => insertToken(token.key)}>
                 ＋ {token.label}
               </Button>
             ))}

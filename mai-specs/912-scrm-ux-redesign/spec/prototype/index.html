@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>私域中心 UX 重构高保真原型（Feature 912）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    body { margin: 0; background: #f4f6f9; color: #161823; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; padding-bottom: 64px; }
+    .shell { max-width: 1200px; margin: 24px auto; padding: 0 20px; }
+    .canvas { background: #fff; border: 1px solid #e6eaf0; border-radius: 16px; padding: 24px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .title { font-size: 20px; font-weight: 600; margin: 0; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 7px; font-size: 13px; font-weight: 500; border: 1px solid #d9e0ea; background: #fff; color: #161823; cursor: pointer; }
+    .btn-primary { background: #0073eb; border-color: #0073eb; color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+    .kpi { border: 1px solid #e6eaf0; border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: border-color .15s; background: #fff; text-align: left; }
+    .kpi:hover { border-color: #0073eb; }
+    .kpi-label { font-size: 12px; color: #647084; }
+    .kpi-val { font-size: 22px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi-warn { color: #d97706; }
+    .guide-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; margin-bottom: 16px; font-size: 13px; }
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid #e6eaf0; margin-bottom: 16px; }
+    .tab { padding: 9px 14px; font-size: 14px; color: #647084; border: none; background: transparent; cursor: pointer; border-bottom: 2px solid transparent; }
+    .tab.active { color: #0073eb; border-bottom-color: #0073eb; font-weight: 600; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 500; background: #eff6ff; color: #0073eb; }
+    .badge-warn { background: #fef3c7; color: #b45309; }
+    .badge-ok { background: #dcfce7; color: #15803d; }
+    .three-col { display: grid; grid-template-columns: 260px 1fr 250px; border: 1px solid #e6eaf0; border-radius: 12px; height: 480px; overflow: hidden; }
+    .col { padding: 12px; overflow-y: auto; border-right: 1px solid #e6eaf0; }
+    .col:last-child { border-right: none; }
+    .msg { padding: 9px 12px; border-radius: 10px; font-size: 13px; max-width: 82%; margin-bottom: 10px; line-height: 1.5; }
+    .msg-in { background: #fff; border: 1px solid #e6eaf0; }
+    .msg-out { background: #eff6ff; border: 1px solid #bfdbfe; margin-left: auto; }
+    .step-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 20px 0; }
+    .step-card { border: 1px solid #e6eaf0; border-radius: 12px; padding: 16px; }
+    .sidebar-frame { width: 340px; margin: 0 auto; border: 1px solid #d9e0ea; border-radius: 16px; padding: 14px; background: #f8fafc; }
+    .card { background: #fff; border: 1px solid #e6eaf0; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+    .thumb-row { display: flex; gap: 8px; margin: 8px 0; }
+    .thumb { width: 56px; height: 56px; border-radius: 8px; background: #e2e8f0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #475569; }
+    .proto-bar { position: fixed; left: 0; right: 0; bottom: 0; background: #161823; color: #fff; padding: 10px 20px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; z-index: 99; }
+    .proto-bar button { background: #2c3142; color: #e2e8f0; border: 1px solid #3f465e; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+    .proto-bar button.active { background: #0073eb; border-color: #0073eb; color: #fff; }
+    .hidden { display: none; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #edf1f7; }
+    th { color: #647084; font-weight: 500; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div id="view-onboard" class="canvas hidden">
+      <div class="topbar">
+        <h1 class="title">私域中心</h1>
+        <button class="btn" onclick="switchView('sidebar')">预览 340px 侧边栏</button>
+      </div>
+      <div style="text-align:center; padding: 16px 0 8px;">
+        <h2 style="margin:0 0 6px; font-size:18px;">3 步接通企业微信，开启 7×24 AI 私域接待与复购闭环</h2>
+        <p style="margin:0; color:#647084; font-size:13px;">提前准备企业 ID、自建应用编号与密钥，约 5 分钟完成配置。</p>
+      </div>
+      <div class="step-grid">
+        <div class="step-card"><span class="badge">第 1 步</span><h4>接入企微并复制回调 URL</h4><p style="font-size:12px;color:#647084;">向导自动生成回调地址与校验参数，支持按部门一键分配员工门店。</p></div>
+        <div class="step-card"><span class="badge">第 2 步</span><h4>生成活码并开启 AI 托管</h4><p style="font-size:12px;color:#647084;">好友活码、微信客服、客户群活码统一管理，扫码自动归因入线索池。</p></div>
+        <div class="step-card"><span class="badge">第 3 步</span><h4>侧边栏助攻与养熟复购</h4><p style="font-size:12px;color:#647084;">企微聊天右侧 3 秒看客户简报发实拍图，自动唤醒沉默客与发合规朋友圈。</p></div>
+      </div>
+      <div style="text-align:center;"><button class="btn btn-primary">开始接入企业微信</button></div>
+    </div>
+
+    <div id="view-main" class="canvas">
+      <div class="topbar">
+        <h1 class="title">私域中心</h1>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn btn-sm">全部门店 ▾</button>
+          <button id="header-cta" class="btn btn-primary btn-sm">刷新会话</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <button class="kpi" onclick="switchTab('hosting')"><div class="kpi-label">AI 接待中</div><div class="kpi-val">12</div></button>
+        <button class="kpi" onclick="switchTab('hosting')"><div class="kpi-label">待人工接管</div><div class="kpi-val kpi-warn">2</div></button>
+        <button class="kpi"><div class="kpi-label">今日入池线索</div><div class="kpi-val">18</div></button>
+        <button class="kpi" onclick="switchTab('settings')"><div class="kpi-label">企微连接</div><div class="kpi-val" style="font-size:16px;color:#15803d;">已连接</div></button>
+      </div>
+
+      <div class="guide-bar">
+        <span><strong>当前优先事项：</strong>有 2 位客户请求人工接管，AI 已静音等待顾问回复。</span>
+        <button class="btn btn-primary btn-sm" onclick="switchTab('hosting')">立即查看待人工</button>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="hosting" onclick="switchTab('hosting')">实时接待 <span class="badge badge-warn">2</span></button>
+        <button class="tab" data-tab="codes" onclick="switchTab('codes')">获客活码</button>
+        <button class="tab" data-tab="groups" onclick="switchTab('groups')">客户群</button>
+        <button class="tab" data-tab="nurture" onclick="switchTab('nurture')">养熟与复盘</button>
+        <button class="tab" data-tab="settings" onclick="switchTab('settings')">企微配置</button>
+      </div>
+
+      <div id="tab-hosting">
+        <div class="three-col">
+          <div class="col">
+            <input style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d9e0ea;border-radius:6px;margin-bottom:8px;" placeholder="搜索客户或渠道…" />
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:10px;">
+              <span class="badge">全部 14</span><span class="badge badge-warn">待人工 2</span><span class="badge">AI 托管 12</span>
+            </div>
+            <div class="card" style="border-color:#0073eb;background:#f8fbff;">
+              <div style="display:flex;justify-content:space-between;"><strong>林女士</strong><span style="font-size:11px;color:#647084;">14:22</span></div>
+              <div style="font-size:12px;color:#647084;margin:4px 0;">最低价多少？找你们店长</div>
+              <span class="badge badge-warn">待人工</span> <span style="font-size:11px;color:#647084;">· 抖音</span>
+            </div>
+          </div>
+          <div class="col" style="background:#f8fafc;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <div><strong>林女士</strong> <span class="badge badge-warn">待人工</span></div>
+              <button class="btn btn-sm">交回 AI 托管</button>
+            </div>
+            <div class="msg msg-in">100 平全屋保洁多少钱？最低价多少，找你们店长。</div>
+            <div class="msg msg-out">您好，100㎡ 以内 398 元，已为您通知店长尽快联系您。</div>
+            <div class="guide-bar" style="background:#fffbeb;border-color:#fde68a;margin-top:12px;">
+              <span>AI 已静音 118 分钟，请前往手机或电脑「企业微信 → 微信客服」回复客户；回复后自动顺延 2 小时。</span>
+            </div>
+          </div>
+          <div class="col">
+            <div style="font-weight:600;margin-bottom:8px;">线索档案</div>
+            <div style="font-size:12px;line-height:1.9;color:#475569;">
+              来源渠道：抖音<br/>入口名称：春季保洁咨询<br/>承诺福利：首单立减 50 元<br/>48h 窗口：剩余 46 小时 · 2/5 条
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-codes" class="hidden">
+        <div style="display:flex;justify-content:space-between;margin-bottom:12px;">
+          <div style="display:flex;gap:8px;">
+            <input style="padding:6px 10px;border:1px solid #d9e0ea;border-radius:6px;" placeholder="搜索活码名称或暗号…" />
+            <button class="btn btn-sm">全部类型（好友/客服/客户群）▾</button>
+          </div>
+          <span style="font-size:13px;color:#647084;">入口配额 3 / 10</span>
+        </div>
+        <table>
+          <thead><tr><th>入口名称</th><th>类型</th><th>福利 / 暗号</th><th>挂载场景</th><th>入池</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr><td><strong>春季保洁咨询</strong></td><td>企微好友活码</td><td>首单立减 50 · 探店88</td><td>抖音</td><td>42</td><td><span class="badge badge-ok">启用中</span></td><td>查看海报 · 编辑 · 停用</td></tr>
+            <tr><td><strong>朝阳福利拉群码</strong></td><td>客户群活码</td><td>进群领券</td><td>小红书</td><td>29</td><td><span class="badge badge-ok">启用中</span></td><td>查看海报 · 编辑 · 停用</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="tab-groups" class="hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-primary btn-sm">客户群列表 (6)</button>
+            <button class="btn btn-sm">入群欢迎语 (2)</button>
+            <button class="btn btn-sm">群发记录 (4)</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;font-size:12px;">
+            <span>每日健康自动巡检：已开启</span>
+            <button class="btn btn-primary btn-sm">AI 起草群发</button>
+          </div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;">
+            <div><strong>朝阳旗舰店 VIP 福利群</strong> <span class="badge badge-warn">接近满员</span> <span style="font-size:12px;color:#647084;">192 / 200 人</span></div>
+            <span style="font-size:12px;color:#647084;">群主：张店长</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-nurture" class="hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-primary btn-sm">沉默唤醒 (2)</button>
+            <button class="btn btn-sm">合规朋友圈 (3)</button>
+            <button class="btn btn-sm">盲区与反哺 (5)</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm">同步存量客户（0 积分）</button>
+            <button class="btn btn-primary btn-sm">AI 生成唤醒方案</button>
+          </div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div><strong>本周 7 天沉默客户唤醒方案</strong> <span class="badge">待审批</span></div>
+            <button class="btn btn-primary btn-sm">审阅图文并下发</button>
+          </div>
+          <div class="thumb-row"><div class="thumb">实拍图1</div><div class="thumb">实拍图2</div></div>
+          <div style="font-size:12px;color:#647084;">修改文案后直接点「批准并下发」将自动保存最新修改，零丢稿。</div>
+        </div>
+      </div>
+
+      <div id="tab-settings" class="hidden">
+        <div style="display:flex;gap:6px;margin-bottom:14px;">
+          <button class="btn btn-sm">连接与成员</button>
+          <button class="btn btn-sm">AI 接待规则</button>
+          <button class="btn btn-primary btn-sm">聊天侧边栏</button>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div><strong>企微聊天侧边栏配置向导</strong> <span class="badge badge-ok">域名已验证</span></div>
+            <button class="btn btn-sm" onclick="switchView('sidebar')">340px 实时预览</button>
+          </div>
+          <div style="font-size:13px;line-height:2;">
+            ① 填写专属访问域名：<code>scrm.yourbrand.com</code><br/>
+            ② 上传企微归属校验文件并验证：已通过<br/>
+            ③ 复制工具栏链接配置到企微后台：<button class="btn btn-sm">一键复制工具栏链接</button>
+          </div>
+          <div style="margin-top:10px;font-size:12px;color:#647084;">近 30 天 AI 助攻 48 次 · 本月剩余额度 152 次 · 侧边栏推进商机 9 单</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="view-sidebar" class="hidden">
+      <div class="sidebar-frame">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <strong>畅营家 AI 销冠副驾</strong>
+          <span class="badge">340px 单聊</span>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;"><strong>林女士</strong><span class="badge">跟进中</span></div>
+          <div style="font-size:12px;color:#647084;margin-top:4px;">朝阳旗舰店 · 抖音团购引流 · 到店免费检测</div>
+          <div style="font-size:12px;color:#0073eb;margin-top:6px;">▾ 查看最近 3 条跟进记录</div>
+        </div>
+        <div class="card">
+          <div style="font-weight:600;font-size:13px;margin-bottom:8px;">AI 聊单副驾</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+            <span class="badge">嫌贵/比价</span><span class="badge">约到店时间</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm">发门店实拍图</button>
+            <button class="btn btn-sm">发品牌名片</button>
+            <button class="btn btn-primary btn-sm">生成合规回复</button>
+          </div>
+        </div>
+        <div class="card">
+          <div style="font-weight:600;font-size:13px;margin-bottom:6px;">一键推进商机</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm">预约跟进（选时间）</button>
+            <button class="btn btn-primary btn-sm">标记成交</button>
+            <button class="btn btn-sm">暂不考虑</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口</span>
+    <button onclick="switchView('onboard')">未接入迎新画布</button>
+    <button class="active" onclick="switchView('main')">已接入主工作台</button>
+    <button onclick="switchView('sidebar')">340px 企微侧边栏</button>
+  </div>
+
+  <script>
+    const ctaMap = { hosting: '刷新会话', codes: '新建活码 / 入口', groups: '发起合规群发', nurture: '同步存量客户', settings: '同步企微成员与标签' };
+    function switchView(v) {
+      ['onboard', 'main', 'sidebar'].forEach(k => document.getElementById('view-' + k).classList.toggle('hidden', k !== v));
+    }
+    function switchTab(t) {
+      switchView('main');
+      ['hosting', 'codes', 'groups', 'nurture', 'settings'].forEach(k => {
+        document.getElementById('tab-' + k).classList.toggle('hidden', k !== t);
+      });
+      document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === t));
+      document.getElementById('header-cta').textContent = ctaMap[t] || '刷新';
+    }
+  </script>
+</body>
+</html>

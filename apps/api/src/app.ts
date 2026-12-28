@@ -1607,30 +1607,6 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         const webSearchEnabled =
           webSearchProviderMode === 'mock' ||
           (webSearchProviderMode === 'bocha' && Boolean(process.env.BOCHA_API_KEY?.trim()));
-        const merchantAgentService = createMerchantAgentService({
-          db: dbHandle.db,
-          redis: redisHandle.client,
-          fileQueryPort: fileCenter.fileQueryPort,
-          creditQueryPort,
-          workerClient: agentWorkerClient,
-          modelRuntime: modelRuntimeCenter?.client,
-          webSearchEnabled,
-          presetResolver: agentPresetResolver,
-          resolvePresetVersion: agentPresetService.resolveVersionForNewSession,
-          getPlanAgentPolicy: agentPresetService.getPlanAgentPolicy,
-          logger,
-        });
-        sharedAgentService = merchantAgentService;
-        agentSseHub = createAgentSseStreamHub({
-          redisUrl: env.REDIS_URL ?? 'redis://localhost:6379/0',
-          maxConnections: env.AGENT_API_MAX_SSE_CONNECTIONS,
-          logger,
-        });
-        registerMerchantAgentRoutes(merchantApp, {
-          guards,
-          agentService: merchantAgentService,
-          sseHub: agentSseHub,
-        });
         const handsDispatcher =
           opts.handsDispatcher ??
           (modelRuntimeCenter
@@ -1647,6 +1623,31 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           presetResolver: agentPresetResolver,
           modelRuntime: modelRuntimeCenter?.client,
           logger,
+        });
+        const merchantAgentService = createMerchantAgentService({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          fileQueryPort: fileCenter.fileQueryPort,
+          creditQueryPort,
+          workerClient: agentWorkerClient,
+          modelRuntime: modelRuntimeCenter?.client,
+          webSearchEnabled,
+          presetResolver: agentPresetResolver,
+          resolvePresetVersion: agentPresetService.resolveVersionForNewSession,
+          getPlanAgentPolicy: agentPresetService.getPlanAgentPolicy,
+          cancelTurn: agentTurnControlService.cancelTurn,
+          logger,
+        });
+        sharedAgentService = merchantAgentService;
+        agentSseHub = createAgentSseStreamHub({
+          redisUrl: env.REDIS_URL ?? 'redis://localhost:6379/0',
+          maxConnections: env.AGENT_API_MAX_SSE_CONNECTIONS,
+          logger,
+        });
+        registerMerchantAgentRoutes(merchantApp, {
+          guards,
+          agentService: merchantAgentService,
+          sseHub: agentSseHub,
         });
         const agentReconcileService = createAgentReconcileService({
           db: dbHandle.db,
@@ -1886,7 +1887,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           : undefined;
         const commentBusinessContextPort = createCommentMiningBusinessContextAdapter({
           db: dbHandle.db,
-          publicBaseUrl: process.env.GEO_PUBLIC_BASE_URL ?? 'https://p.lingshu.ai',
+          publicBaseUrl: process.env.GEO_PUBLIC_BASE_URL ?? 'https://p.cyjhub.com',
         });
         const commentMiningService = createCommentMiningService({
           db: dbHandle.db,
@@ -2398,6 +2399,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
               momentsService: wecomMod.momentsService,
               feedbackService: wecomMod.feedbackService,
               getTenantPlanCode,
+              signShortStorageUrl: fileCenter
+                ? async ({ providerCode, storageKey, expiresInSeconds }) => {
+                    const storage = providerCode
+                      ? fileCenter.storageRegistry.get(providerCode)
+                      : fileCenter.storageRegistry.getDefault();
+                    const { downloadUrl } = await storage.presignDownload({
+                      objectKey: storageKey,
+                      expiresInSeconds,
+                    });
+                    return downloadUrl;
+                  }
+                : undefined,
               syncNurtureRoutines: async (ctx, input) => {
                 const specs: Array<{
                   readonly enabled: boolean | undefined;

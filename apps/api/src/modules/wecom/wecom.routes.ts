@@ -59,7 +59,7 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
     const storeIds = ctx.role !== 'tenant_owner' && ctx.storeId ? [ctx.storeId] : undefined;
 
     const data = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-      const conn = await wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId);
+      const conn = await wecomConnectionRepository.findBoundByTenant(tx, ctx.tenantId);
       const counts = await wecomSessionRepository.countByHostState(tx, ctx.tenantId, storeIds);
       const enabledCodes = conn
         ? await wecomChannelEntryRepository.countEnabled(tx, ctx.tenantId, conn.id)
@@ -160,6 +160,12 @@ export function registerWecomScrmRoutes(app: FastifyInstance, deps: WecomScrmRou
     const ctx = req.tenantContext!;
     const body = ProbeWecomConnectionBodySchema.parse(req.body);
     const res = await deps.connectionService.probeConnection(ctx, body);
+    return ApiResult.ok(res, ctx.traceId);
+  });
+
+  app.post('/scrm/connection/reprobe', { preHandler: [guards.requireMerchantAuth({ isWriteAction: true })] }, async (req) => {
+    const ctx = req.tenantContext!;
+    const res = await deps.connectionService.reprobeCurrentConnection(ctx);
     return ApiResult.ok(res, ctx.traceId);
   });
 

@@ -1,5 +1,7 @@
+import { useState } from 'react';
+import { Copy } from 'lucide-react';
 import { WECOM_STANDARD_COPY } from '@lingshu/shared';
-import { Button, EmptyState, Heading, InlineCallout, StatusBadge, Surface, Tag, Text, toast } from '@lingshu/ui';
+import { AlertDialog, Button, EmptyState, Heading, InlineCallout, StatusBadge, Surface, Tag, Text, toast } from '@lingshu/ui';
 import { HOST_STATE_LABEL, formatClock } from './scrm-labels';
 import type { ScrmSessionDetailDto } from './scrm.api';
 
@@ -50,7 +52,7 @@ function WelcomeReceipt({ detail, advisorName }: { readonly detail: ScrmSessionD
   );
 }
 
-/** 中栏：对话流、欢迎语回执、静音与窗口上限提示 */
+/** 中栏：独立滚动对话流、欢迎语回执、清晰去企微回复引导与交回 AI 二次确认 */
 export function ScrmHostingThread({
   detail,
   acting,
@@ -59,10 +61,12 @@ export function ScrmHostingThread({
   onTakeover,
   onHandback,
 }: ScrmHostingThreadProps) {
+  const [confirmHandbackOpen, setConfirmHandbackOpen] = useState(false);
+
   if (!detail) {
     return (
-      <div className="flex min-h-64 items-center justify-center p-6">
-        <EmptyState title="没有匹配的会话" description="调整左侧筛选或搜索条件后重试。" />
+      <div className="flex h-full items-center justify-center p-6">
+        <EmptyState title="请选择左侧会话" description="选中客户后即可查看完整对话、转人工状态与线索档案。" />
       </div>
     );
   }
@@ -74,6 +78,8 @@ export function ScrmHostingThread({
     ? Math.max(0, Math.ceil((Date.parse(session.mutedUntil) - Date.now()) / 60_000))
     : 0;
   const canToggle = canFollow && session.sessionKind === 'KF_CHAT' && session.hostState !== 'CLOSED';
+  const isAiHosted = session.hostState === 'AI_HOSTED';
+  const isHumanHandling = session.hostState === 'PENDING_HUMAN' || session.hostState === 'HUMAN_ACTIVE' || remainingMuteMin > 0;
   const tagStatus = tagSyncLabel(detail);
 
   const copyId = async () => {
@@ -83,31 +89,31 @@ export function ScrmHostingThread({
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <Surface tone="plain" border="bottom-hairline" padding="md">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <Heading level={2} size="section">
-                {detail.identity?.nickname ?? session.customerNickname}
-              </Heading>
-              <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-            </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <Heading level={2} size="section" className="truncate">
+              {detail.identity?.nickname ?? session.customerNickname}
+            </Heading>
+            <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
             {displayId ? (
-              <Button variant="link" size="sm" onClick={() => void copyId()}>
-                <Text size="label" mono>{displayId}</Text>
+              <Button variant="ghost" size="sm" aria-label="复制客户外部标识" onClick={() => void copyId()}>
+                <Copy className="size-3.5" />
+                复制标识
               </Button>
             ) : null}
           </div>
           {canToggle ? (
-            <Button
-              variant="primary"
-              size="sm"
-              loading={acting}
-              onClick={session.hostState === 'AI_HOSTED' ? onTakeover : onHandback}
-            >
-              {session.hostState === 'AI_HOSTED' ? '暂停 AI 人工接管' : '交回 AI 托管'}
-            </Button>
+            isAiHosted ? (
+              <Button variant="primary" size="sm" loading={acting} onClick={onTakeover}>
+                暂停 AI 人工接管
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" loading={acting} onClick={() => setConfirmHandbackOpen(true)}>
+                交回 AI 托管
+              </Button>
+            )
           ) : null}
         </div>
       </Surface>
@@ -150,20 +156,45 @@ export function ScrmHostingThread({
           </div>
         ) : null}
 
-        {remainingMuteMin > 0 ? (
+        {isHumanHandling && session.sessionKind === 'KF_CHAT' ? (
           <InlineCallout tone="warn">
-            <Text size="body" weight="medium">
-              人工接管静音中 · 剩余 <Text mono>{Math.max(1, remainingMuteMin)}</Text> 分钟
-            </Text>
-            <Text size="label">
-              {session.muteReason ? `${session.muteReason}，` : ''}已通知{advisorName}。在微信客服回复可顺延 2 小时。
-            </Text>
+            <div className="flex flex-col gap-1">
+              <Text size="body" weight="medium">
+                {remainingMuteMin > 0 ? (
+                  <>
+                    AI 已静音等待人工处理 · 剩余 <Text mono>{Math.max(1, remainingMuteMin)}</Text> 分钟
+                  </>
+                ) : (
+                  '当前为人工接待状态'
+                )}
+              </Text>
+              <Text size="label">
+                {session.muteReason ? `触发原因：${session.muteReason}。` : ''}
+                请前往手机或电脑「企业微信 → 微信客服」直接回复客户（已通知 {advisorName}）；顾问回复后静音将自动顺延 2 小时。
+              </Text>
+            </div>
           </InlineCallout>
         ) : null}
+
         {session.windowSentCount >= 5 ? (
           <InlineCallout tone="info">{WECOM_STANDARD_COPY.COPY_04_WINDOW_LIMIT}</InlineCallout>
         ) : null}
       </div>
+
+      <AlertDialog
+        open={confirmHandbackOpen}
+        onOpenChange={(open) => {
+          if (!open && !acting) setConfirmHandbackOpen(false);
+        }}
+        title="确认交回 AI 自动托管？"
+        description="交回后，客户下一次发来消息时将由 AI 客服自动恢复回复。"
+        confirmLabel="确认交回 AI"
+        loading={acting}
+        onConfirm={() => {
+          setConfirmHandbackOpen(false);
+          onHandback();
+        }}
+      />
     </div>
   );
 }

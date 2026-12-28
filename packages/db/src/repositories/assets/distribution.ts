@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {and,desc,eq,inArray,isNull,sql} from 'drizzle-orm';
-import {AssetIdSchema,type AssetListQuery,type AssetReference,type AssetUse,type StorageProviderCode,type TenantId} from '@lingshu/shared';
+import {and,desc,eq,inArray,isNull,ne,or,sql} from 'drizzle-orm';
+import {AssetIdSchema,type AssetListQuery,type AssetReference,type AssetUse,type StorageProviderCode,type StoreId,type TenantId} from '@lingshu/shared';
 import type {TenantTx} from '../../client.js';
 import {tenantWhere} from '../../tenant-scope.js';
 import {assetRefs as refs,assetUsage as usage,assetWorkContributions as workContrib,mediaAssets as a} from '../../schema/assets.js';
@@ -251,6 +251,56 @@ export async function findAssetsWithStorageForDispatch(
     storageKey: r.storageKey,
     mimeType: r.actualMimeType ?? r.mimeType,
     fileSize: r.actualSizeBytes ?? r.fileSize,
+  }));
+}
+
+export interface WecomAssetPreviewRow {
+  readonly assetId: string;
+  readonly title: string;
+  readonly providerCode: StorageProviderCode;
+  readonly storageKey: string;
+}
+
+/** 批量查询 932 实拍素材的标题与已确认未删除 COS 存储键（显式 tenantId，供私域唤醒/朋友圈缩略图预览使用） */
+export async function findAssetPreviewsByIds(
+  tx: TenantTx,
+  tenantId: TenantId,
+  assetIds: readonly string[],
+  storeScope?: StoreId | null,
+): Promise<WecomAssetPreviewRow[]> {
+  const uniqueIds = [...new Set(assetIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return [];
+  const rows = await tx
+    .select({
+      assetId: a.id,
+      title: a.title,
+      providerCode: storageFiles.providerCode,
+      storageKey: storageFiles.objectKey,
+    })
+    .from(a)
+    .innerJoin(
+      storageFiles,
+      and(
+        eq(storageFiles.id, a.fileId),
+        eq(storageFiles.tenantId, tenantId),
+        eq(storageFiles.status, 'CONFIRMED'),
+        isNull(storageFiles.deletedAt),
+      ),
+    )
+    .where(
+      tenantWhere(
+        a,
+        tenantId,
+        inArray(a.id, uniqueIds),
+        ne(a.status, 'PURGED'),
+        ...(storeScope ? [or(isNull(a.storeId), eq(a.storeId, storeScope))] : []),
+      ),
+    );
+  return rows.map((r) => ({
+    assetId: r.assetId,
+    title: r.title || '门店实拍图',
+    providerCode: r.providerCode,
+    storageKey: r.storageKey,
   }));
 }
 

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
+  findAssetPreviewsByIds,
   storeRepository,
   wecomConnectionRepository,
   wecomNurtureRepository,
@@ -26,7 +27,9 @@ import {
   WecomNurtureApproveBodySchema,
   WecomWakeupCampaignIdSchema,
   type PlanCode,
+  type StorageProviderCode,
   type TenantContext,
+  type WecomAssetPreviewDto,
 } from '@lingshu/shared';
 import type {
   createWecomContactSyncService,
@@ -45,6 +48,11 @@ export interface WecomNurtureRoutesDeps {
   readonly momentsService: ReturnType<typeof createWecomMomentsService>;
   readonly feedbackService: ReturnType<typeof createWecomFeedbackService>;
   readonly getTenantPlanCode: (ctx: TenantContext) => Promise<PlanCode>;
+  readonly signShortStorageUrl?: (input: {
+    readonly providerCode?: StorageProviderCode;
+    readonly storageKey: string;
+    readonly expiresInSeconds: number;
+  }) => Promise<string>;
   readonly syncNurtureRoutines?: (
     ctx: TenantContext,
     input: {
@@ -59,6 +67,37 @@ export interface WecomNurtureRoutesDeps {
 /** 商家端「私域养熟与复盘」REST API（挂在 /api/v1/merchant 下，前缀 /scrm/*） */
 export function registerWecomNurtureRoutes(app: FastifyInstance, deps: WecomNurtureRoutesDeps): void {
   const { guards } = deps;
+
+  /** 批量解析实拍素材缩略图签名 URL（单次查库 + 显式 tenantId 过滤，零 N+1） */
+  async function resolveAssetPreviewsMap(
+    ctx: TenantContext,
+    assetIds: readonly string[],
+  ): Promise<Record<string, WecomAssetPreviewDto>> {
+    const uniqueIds = [...new Set(assetIds.filter(Boolean))];
+    if (uniqueIds.length === 0) return {};
+    const storeScope = ctx.role !== 'tenant_owner' ? ctx.storeId ?? null : null;
+    const rows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+      findAssetPreviewsByIds(tx, ctx.tenantId, uniqueIds, storeScope),
+    );
+    const entries = await Promise.all(
+      rows.map(async (r) => {
+        let thumbUrl: string | null = null;
+        if (deps.signShortStorageUrl) {
+          try {
+            thumbUrl = await deps.signShortStorageUrl({
+              providerCode: r.providerCode,
+              storageKey: r.storageKey,
+              expiresInSeconds: 900,
+            });
+          } catch {
+            thumbUrl = null;
+          }
+        }
+        return [r.assetId, { assetId: r.assetId, title: r.title, thumbUrl }] as const;
+      }),
+    );
+    return Object.fromEntries(entries);
+  }
 
   app.post(
     '/scrm/contacts/sync',
@@ -104,7 +143,7 @@ export function registerWecomNurtureRoutes(app: FastifyInstance, deps: WecomNurt
         deps.wakeupService.scanSilentOpportunities(ctx, { storeId: ctx.role === 'tenant_owner' ? undefined : ctx.storeId }),
         withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const [conn, wakeupUsed, momentsUsed, activeStores] = await Promise.all([
-            wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId),
+            wecomConnectionRepository.findBoundByTenant(tx, ctx.tenantId),
             wecomNurtureRepository.countMonthlyWakeupQuotaUsed(tx, ctx.tenantId, monthKey),
             wecomNurtureRepository.countMonthlyMomentsQuotaUsed(tx, ctx.tenantId, monthKey),
             storeRepository.listActiveByTenant(tx, ctx.tenantId),
@@ -173,7 +212,9 @@ export function registerWecomNurtureRoutes(app: FastifyInstance, deps: WecomNurt
       const ctx = req.tenantContext!;
       const id = WecomWakeupCampaignIdSchema.parse((req.params as { id: string }).id);
       const detail = await deps.wakeupService.getCampaignDetail(ctx, id);
-      return ApiResult.ok(detail, ctx.traceId);
+      const assetIds = detail.campaign.groupsJson.flatMap((g) => g.assetIds ?? []);
+      const assetPreviews = await resolveAssetPreviewsMap(ctx, assetIds);
+      return ApiResult.ok({ ...detail, assetPreviews }, ctx.traceId);
     },
   );
 
@@ -227,7 +268,9 @@ export function registerWecomNurtureRoutes(app: FastifyInstance, deps: WecomNurt
         storeId: effectiveStoreId,
         status: q.status ? WecomCampaignStatusSchema.parse(q.status) : undefined,
       });
-      return ApiResult.ok({ items }, ctx.traceId);
+      const assetIds = items.flatMap((m) => m.assetIdsJson ?? []);
+      const assetPreviews = await resolveAssetPreviewsMap(ctx, assetIds);
+      return ApiResult.ok({ items, assetPreviews }, ctx.traceId);
     },
   );
 
