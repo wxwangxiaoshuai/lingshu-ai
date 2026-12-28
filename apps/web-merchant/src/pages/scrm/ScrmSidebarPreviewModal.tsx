@@ -14,7 +14,7 @@ export function ScrmSidebarPreviewModal({ open, onClose }: ScrmSidebarPreviewMod
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title="企微聊天侧边栏 340px 实时预览"
+      title="企微聊天侧边栏实时预览"
       footer={
         <div className="flex items-center justify-between gap-2">
           <Text size="label" tone="muted">
@@ -27,7 +27,7 @@ export function ScrmSidebarPreviewModal({ open, onClose }: ScrmSidebarPreviewMod
       }
     >
       <div className="py-2">
-        <SidebarPreviewDeviceFrame title="企微聊天工具栏预览（340px）" badgeLabel="单聊 / 客户群">
+        <SidebarPreviewDeviceFrame title="企微聊天工具栏预览" badgeLabel="单聊 / 客户群">
           <WecomSidebarPage forceMockMode />
         </SidebarPreviewDeviceFrame>
       </div>

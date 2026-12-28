@@ -1,7 +1,22 @@
 import { useState } from 'react';
-import { Monitor, CreditCard, ArrowRight, Plus, RefreshCw } from 'lucide-react';
-import { AlertDialog, Button, DesktopDeviceList, DesktopMetrics, DesktopPlatformMark, EmptyState, Heading,
-  InlineCallout, SegmentedControl, SelectInput, StatusBadge, Surface, Text } from '@lingshu/ui';
+import { ArrowRight, Monitor, Plus, RefreshCw } from 'lucide-react';
+import {
+  AlertDialog,
+  Button,
+  DesktopDeviceList,
+  DesktopFleetHero,
+  DesktopMetrics,
+  DesktopPlatformMark,
+  Divider,
+  EmptyState,
+  Heading,
+  InlineCallout,
+  SegmentedControl,
+  SelectInput,
+  StatusBadge,
+  Surface,
+  Text,
+} from '@lingshu/ui';
 import { DesktopBindModal, DesktopInspectModal } from './SettingsDesktopDialogs';
 import { HEALTH_META, PLATFORM_LABELS, PURPOSE_LABELS, PURPOSE_OPTIONS, type ViewMode, type FilterTab } from './desktop-overview';
 import { useDesktopSettings } from './useDesktopSettings';
@@ -60,18 +75,52 @@ export function DesktopSettingsView(props: ReturnType<typeof useDesktopSettings>
       ) : null}
 
       {subscriptionInactive && (
-        <Surface tone="subtle" radius="lg" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-          <span className="desk-mark" aria-hidden><CreditCard size={19} /></span>
-          <div className="flex min-w-40 flex-1 flex-wrap items-baseline gap-x-3" role="status">
-            <Text weight="semibold">暂无有效订阅</Text>
-            <Text size="label" tone="muted">
-              {canManage ? '开通或续订套餐后即可绑定电脑。' : '请联系企业老板开通或续订套餐。'}
-            </Text>
+        <div className="flex flex-col gap-8">
+          <DesktopFleetHero
+            kicker="暂无有效订阅"
+            title="把门店电脑变成 7×24 全平台 AI 执行节点"
+            hint={
+              canManage
+                ? '开通或续订套餐即可绑定门店电脑（支持 macOS / Windows）。抖音、小红书、公众号凭据 100% 保存在本机独立浏览器，绝不上传云端。'
+                : '请联系企业老板开通或续订套餐，开通后即可绑定门店电脑并启用自动执行。'
+            }
+            actions={
+              canManage ? (
+                <Button variant="primary" size="md" onClick={() => navigate('/settings/billing')}>
+                  查看订阅套餐
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Button>
+              ) : undefined
+            }
+          />
+
+          <div className="flex flex-col gap-5">
+            <Divider />
+            <div className="grid grid-cols-1 gap-8 pt-1 md:grid-cols-3">
+              <div className="flex flex-col gap-1.5">
+                <Text size="label" tone="brand" mono weight="medium">01 · 零云端凭据</Text>
+                <Text size="body" weight="semibold">独立指纹隔离环境</Text>
+                <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                  社媒账号仅在门店电脑本地浏览器登录，密码与登录态绝不上传云端，远离异地风控。
+                </Text>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Text size="label" tone="brand" mono weight="medium">02 · 全自动执行</Text>
+                <Text size="body" weight="semibold">跨平台错峰发布与巡检</Text>
+                <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                  自动执行追爆内容错峰发布、AI 搜店实查与高意向评论回采，全天候无需人工盯守。
+                </Text>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Text size="label" tone="brand" mono weight="medium">03 · 零手动传图</Text>
+                <Text size="body" weight="semibold">本机素材目录自动归档</Text>
+                <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                  门店实拍照片与视频放进授权文件夹，自动同步至云端素材库供数字员工随时创作。
+                </Text>
+              </div>
+            </div>
           </div>
-          {canManage && <Button variant="link" size="sm" className="ml-auto" onClick={() => navigate('/settings/billing')}>
-            查看订阅套餐 <ArrowRight size={14} aria-hidden />
-          </Button>}
-        </Surface>
+        </div>
       )}
       {overview && !subscriptionInactive && !nodes.length && (
         <Surface tone="plan" radius="lg" padding="lg">

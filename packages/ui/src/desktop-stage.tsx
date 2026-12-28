@@ -4,26 +4,34 @@ import { Button } from './button.js';
 import { cn } from './utils/cn.js';
 
 export interface DesktopFleetHeroProps {
-  readonly boundCount: number;
-  readonly maxQuota: number;
-  readonly onlineCount: number;
-  readonly idleSlots: number;
+  readonly boundCount?: number;
+  readonly maxQuota?: number;
+  readonly onlineCount?: number;
+  readonly idleSlots?: number;
   readonly usedSlots?: number;
   readonly maxSlots?: number;
   readonly empty?: boolean;
+  readonly kicker?: string;
+  readonly title?: string;
+  readonly hint?: string;
+  readonly icon?: ReactNode;
   readonly actions?: ReactNode;
   readonly className?: string;
 }
 
 /** 桌面执行端舰队英雄区：文案 + 网络节点装饰，对齐 desktop.html `.fleet` */
 export function DesktopFleetHero({
-  boundCount,
-  maxQuota,
-  onlineCount,
-  idleSlots,
+  boundCount = 0,
+  maxQuota = 0,
+  onlineCount = 0,
+  idleSlots = 0,
   usedSlots,
   maxSlots,
   empty = false,
+  kicker,
+  title,
+  hint,
+  icon,
   actions,
   className,
 }: DesktopFleetHeroProps) {
@@ -35,35 +43,35 @@ export function DesktopFleetHero({
   return (
     <section className={cn('desktop-fleet', className)} aria-label="桌面执行端概览">
       <div className="desktop-fleet-copy">
-        <small className="desktop-fleet-kicker">
-          桌面执行端　/　已绑定 {boundCount} 台，共 {maxQuota} 台{slotQuotaText}
+        <small className="desktop-fleet-kicker" role={kicker ? 'status' : undefined}>
+          {kicker ?? `桌面执行端　/　已绑定 ${boundCount} 台，共 {maxQuota} 台${slotQuotaText}`.replace('{maxQuota}', String(maxQuota))}
         </small>
         <h2>
-          {empty
+          {title ?? (empty
             ? '连接一台电脑，让数字员工执行本地任务'
-            : `${onlineCount} 台在线　·　${offlineCount} 台离线`}
+            : `${onlineCount} 台在线　·　${offlineCount} 台离线`)}
         </h2>
         <p className="desktop-fleet-hint">
-          {empty
+          {hint ?? (empty
             ? '选择工作时间能保持开机、联网的电脑。'
-            : `在线设备共有 ${idleSlots} 个空闲浏览器槽位。每个槽位可运行一个独立浏览器环境。`}
+            : `在线设备共有 ${idleSlots} 个空闲浏览器槽位。每个槽位可运行一个独立浏览器环境。`)}
         </p>
         {actions ? <div className="desktop-fleet-actions">{actions}</div> : null}
       </div>
-      <DesktopNetworkMark />
+      <DesktopNetworkMark icon={icon} />
     </section>
   );
 }
 
 /** 右侧网络节点装饰：旋转方标 + 轨道环 + 状态点 */
-export function DesktopNetworkMark({ className }: { readonly className?: string }) {
+export function DesktopNetworkMark({ className, icon }: { readonly className?: string; readonly icon?: ReactNode }) {
   return (
     <div className={cn('desktop-network', className)} aria-hidden="true">
       <i />
       <i />
       <i />
       <strong className="desktop-network-mark">
-        <Monitor strokeWidth={1.65} />
+        {icon ?? <Monitor strokeWidth={1.65} />}
       </strong>
       <em />
       <em />

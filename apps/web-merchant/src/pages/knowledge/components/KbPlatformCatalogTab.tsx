@@ -129,7 +129,7 @@ export function KbPlatformCatalogTab(props: KbPlatformCatalogTabProps) {
         <EmptyState
           icon={<Globe className="size-5" aria-hidden="true" />}
           title="暂无已发布的官方行业库"
-          description="平台正在整理各行业官方合规话术与知识模板，发布后将自动展示在这里。"
+          description="平台正在整理各行业官方合规话术与模板，发布后自动展示。"
         />
       ) : (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">

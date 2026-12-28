@@ -245,6 +245,7 @@ export function WorkbenchAssetPickerModal({
               type="button"
               variant="primary"
               size="sm"
+              disabled={selectedList.length === 0 && initialSelected.length === 0}
               onClick={() => {
                 onConfirm(selectedList);
                 onClose();

@@ -25,7 +25,7 @@ export interface PricingCatalogModalProps {
 const CYCLE_OPTIONS = [
   { value: 'MONTHLY', label: '按月付费' },
   { value: 'QUARTERLY', label: '按季 · 9 折' },
-  { value: 'YEARLY', label: '年付 · 8折赠1月积分' },
+  { value: 'YEARLY', label: '年付 · 8 折赠 1 月积分' },
 ];
 
 function createIdempotencyKey(prefix: string): string {
@@ -244,10 +244,10 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                   <Sparkles className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 </Icon>
                 <Text weight="semibold">{trialSku.displayName}</Text>
-                <Tag tone="turquoise">立得 {(trialSku.payload.grantPoints ?? 5000).toLocaleString()} 能量点</Tag>
+                <Tag tone="turquoise">立得 {(trialSku.payload.grantPoints ?? 5000).toLocaleString()} 积分</Tag>
               </div>
               <Text size="label" tone="muted">
-                {trialSku.payload.validDays ?? 30} 天有效 · 先面试 1 名 AI 员工，跑通首条线索再决定转正
+                新客 ¥9.9 体验完整 AI 获客流程 · {trialSku.payload.validDays ?? 30} 天有效，先面试 1 名 AI 员工跑通首条线索再决定转正
               </Text>
             </div>
             <div className="flex items-center gap-3">

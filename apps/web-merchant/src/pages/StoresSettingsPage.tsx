@@ -307,6 +307,7 @@ export function StoresSettingsPage() {
               type="submit"
               form="store-manage-form"
               variant="primary"
+              disabled={!name.trim()}
               loading={saveMutation.isPending}
             >
               {editingStore ? '保存门店' : '创建门店'}

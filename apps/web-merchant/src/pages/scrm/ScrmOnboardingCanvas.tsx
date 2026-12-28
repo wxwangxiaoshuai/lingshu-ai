@@ -43,7 +43,7 @@ export function ScrmOnboardingCanvas({
             3 步接通企业微信，开启 7×24 AI 接待与复购闭环
           </Heading>
           <Text size="body" tone="muted">
-            接入后即可使用实时托管、活码归因、客户群运营、沉默唤醒、合规朋友圈与 340px 企微聊天侧边栏。
+            接入后即可使用实时托管、活码归因、客户群运营、沉默唤醒、合规朋友圈与企微聊天侧边栏。
           </Text>
         </div>
 
@@ -85,7 +85,7 @@ export function ScrmOnboardingCanvas({
             </Text>
           )}
           <Button variant="secondary" size="lg" onClick={onOpenSidebarPreview}>
-            预览 340px 聊天侧边栏
+            预览聊天侧边栏
           </Button>
         </div>
       </div>

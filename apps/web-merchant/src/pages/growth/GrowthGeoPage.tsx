@@ -151,7 +151,7 @@ function Workspace() {
       const result = await geoApi.coldStartDiagnose({ storeId: id, ...(r?.profileReady ? {} : fields) });
       toast.info(
         !result.data.validCount
-          ? '门店名片与顾客问题已准备好，云端暂未拿到有效回答，本次不扣能量点，请稍后重试。'
+          ? '门店名片与顾客问题已准备好，云端暂未拿到有效回答，本次不扣积分，请稍后重试。'
           : result.data.upgradeHint || '顾客问题清单与官方门店名片已准备好，快看看 AI 是怎么回答的',
       );
       set('');
@@ -201,20 +201,22 @@ function Workspace() {
 
   return (
     <PageContainer
-      title="AI 搜店获客"
+      title="AI 搜索获客"
       description="让顾客在豆包、DeepSeek、腾讯元宝搜本地好店时，主动推荐你的门店。"
       actions={
         <>
-          <SelectInput
-            aria-label="统计周期"
-            value={days}
-            onValueChange={(v) => period(v as '7' | '30' | '90')}
-            options={[
-              { value: '7', label: '近 7 天' },
-              { value: '30', label: '近 30 天' },
-              { value: '90', label: '近 90 天' },
-            ]}
-          />
+          {!firstTime ? (
+            <SelectInput
+              aria-label="统计周期"
+              value={days}
+              onValueChange={(v) => period(v as '7' | '30' | '90')}
+              options={[
+                { value: '7', label: '近 7 天' },
+                { value: '30', label: '近 30 天' },
+                { value: '90', label: '近 90 天' },
+              ]}
+            />
+          ) : null}
           {stores.length > 1 ? (
             <SelectInput
               aria-label="切换门店"

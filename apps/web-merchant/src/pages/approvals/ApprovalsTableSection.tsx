@@ -4,8 +4,8 @@ import {
   type HitlLevel,
   type StoreId,
 } from '@lingshu/shared';
-import { ApprovalQueue, Button, Pagination, SelectInput, TextInput, type ApprovalQueueRowData, type ApprovalQueueTone, type FeedbackArtTone } from '@lingshu/ui';
-import { RefreshCw, Search } from 'lucide-react';
+import { ApprovalQueue, Button, Divider, Icon, Pagination, SelectInput, Text, TextInput, type ApprovalQueueRowData, type ApprovalQueueTone, type FeedbackArtTone } from '@lingshu/ui';
+import { RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { StoreSummary } from '../../session/merchant-session';
 
@@ -178,6 +178,45 @@ export function ApprovalsTableSection(props: ApprovalsTableSectionProps) {
       />
       {props.total > props.pageSize ? (
         <QueuePager page={props.page} pageSize={props.pageSize} total={props.total} onPageChange={props.onPageChange} />
+      ) : null}
+
+      {!props.loading && !props.error && props.items.length === 0 && !props.keyword && !props.selectedStatus && !props.selectedStoreId ? (
+        <div className="mt-6 flex flex-col gap-5">
+          <Divider />
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-2">
+              <Icon tone="brand">
+                <ShieldCheck className="size-4" strokeWidth={1.75} aria-hidden="true" />
+              </Icon>
+              <Text size="body" weight="semibold">分级风控护栏</Text>
+              <Text size="label" tone="muted">· 关键决定始终由你拍板</Text>
+            </div>
+            <Text size="label" tone="subtle">风控护栏运行中</Text>
+          </div>
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <div className="flex flex-col gap-1.5">
+              <Text size="label" tone="brand" mono weight="medium">01 · 自动执行</Text>
+              <Text size="body" weight="semibold">日常查数与草稿</Text>
+              <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                数据体检、竞品雷达、合规初检与文案草稿自动完成，不打扰你。
+              </Text>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Text size="label" tone="warning" mono weight="medium">02 · 必须审批</Text>
+              <Text size="body" weight="semibold">对外发布与群发</Text>
+              <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                公域发稿、企微客户群发、名片公开上线等对外动作，必须在此一键放行。
+              </Text>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Text size="label" tone="warning" mono weight="medium">03 · 人工接管</Text>
+              <Text size="body" weight="semibold">底价与敏感外呼</Text>
+              <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                涉及底价承诺、批量外呼或高额消耗时自动拦截并通知老板确认。
+              </Text>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

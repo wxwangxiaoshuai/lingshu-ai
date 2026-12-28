@@ -38,13 +38,13 @@
 
 .settings-title {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 5px 14px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   margin: 20px 0 16px;
   font-size: var(--text-heading);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.4;
   letter-spacing: -0.2px;
   color: var(--color-content);
 }
@@ -94,10 +94,11 @@
 
 .org-count b {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--text-heading);
+  font-size: var(--text-body);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--color-brand);
-  padding: 0 4px;
+  padding: 0 3px;
 }
 
 .org-notice,
@@ -145,12 +146,17 @@
 }
 
 .org-line.is-head {
-  background: var(--color-surface-subtle);
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  background: transparent;
+  border-bottom: 1px solid var(--color-hairline);
+  border-radius: 0;
+  padding: 10px 10px;
   font-size: var(--text-label);
+  font-weight: 500;
   color: var(--color-content-muted);
+}
+
+.org-line.is-head > :last-child {
+  justify-self: end;
 }
 
 .org-line:not(.is-head):hover {

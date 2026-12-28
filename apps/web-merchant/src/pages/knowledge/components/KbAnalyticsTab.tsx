@@ -144,7 +144,7 @@ export function KbAnalyticsTab(props: KbAnalyticsTabProps) {
           {!data || data.topZeroHitQueries.length === 0 ? (
             <EmptyState
               title="暂无知识盲区"
-              description={hasSearches ? '本周期内客户的提问都已从知识库找到参考依据。' : '数字员工开始使用知识库接待后，没答上来的问题会自动汇总在这里。'}
+              description={hasSearches ? '本周期内客户的提问均已在知识库找到参考依据。' : '数字员工接待后，未命中知识库的问题将自动汇总于此。'}
             />
           ) : (
             <KnowledgeLightList>
@@ -168,7 +168,7 @@ export function KbAnalyticsTab(props: KbAnalyticsTabProps) {
         <section aria-label="最常被引用的资料" className="space-y-3">
           <Heading level={3} size="section">最常被引用的资料</Heading>
           {!data || data.topHitDocuments.length === 0 ? (
-            <EmptyState title="暂无引用记录" description="数字员工开始查阅知识库后，最常帮上忙的资料会显示在这里。" />
+            <EmptyState title="暂无引用记录" description="数字员工查阅知识库后，高频命中的资料将展示于此。" />
           ) : (
             <KnowledgeLightList>
               {data.topHitDocuments.map((doc) => (

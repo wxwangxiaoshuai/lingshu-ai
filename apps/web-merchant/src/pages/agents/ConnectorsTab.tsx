@@ -165,7 +165,7 @@ export function ConnectorsTab({
         searchLabel="搜索连接器"
         sectionTitle="连接器"
         emptyTitle={filter === 'personal' && !keyword.trim() ? '还没有个人私有连接器' : '没有匹配的连接器'}
-        emptyDescription="你可以点击「接入自定义系统」，通过 cURL、OpenAPI 或 MCP 快速接入自有工具。"
+        emptyDescription="点击「接入自定义系统」，即可快速接入企业自有业务系统与数据接口。"
         emptyAction={
           <Button type="button" variant="primary" onClick={() => setWizardOpen(true)}>
             接入自定义系统

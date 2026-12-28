@@ -449,7 +449,7 @@ export function MerchantBillingPage() {
                   购买加油包
                 </Button>
               ) : (
-                <Tooltip content="开通正式方案后即可随时按需补充能量点加油包。">
+                <Tooltip content="开通正式方案后即可随时按需补充积分加油包。">
                   <span className="inline-flex">
                     <Button type="button" size="sm" variant="secondary" disabled>
                       购买加油包
@@ -468,7 +468,7 @@ export function MerchantBillingPage() {
         heldPoints={summary.heldPoints}
         overdraftPoints={summary.overdraftPoints}
         telecomAmount={`¥${telecomYuan}`}
-        telecomHint="外呼专用 · 明细接入中"
+        telecomHint="用于 AI 外呼专线通话扣费"
       />
 
       {/* 积分构成 / 变动流水 */}
@@ -627,14 +627,16 @@ export function MerchantBillingPage() {
                   />
                 </div>
               ) : null}
-              <DateRange
-                ariaLabel="按变动日期范围筛选"
-                value={ledgerRange}
-                onChange={(next) => {
-                  setLedgerRange(next);
-                  setLedgerPage(1);
-                }}
-              />
+              <div className="w-64">
+                <DateRange
+                  ariaLabel="按变动日期范围筛选"
+                  value={ledgerRange}
+                  onChange={(next) => {
+                    setLedgerRange(next);
+                    setLedgerPage(1);
+                  }}
+                />
+              </div>
             </div>
 
             {!ledgersLoading && !ledgersError && ledgers.length === 0 ? (

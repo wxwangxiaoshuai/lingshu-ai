@@ -105,15 +105,15 @@
   --ref-danger-surface: #fff9f9;
   --ref-danger-border: #f5cfd2;
 
-  /* 按钮通透禁用态（保留各变体低饱和色相，告别死灰块） */
-  --ref-brand-disabled-bg: #eaf3fe;
-  --ref-brand-disabled-fg: #8fbdf4;
-  --ref-neutral-disabled-bg: #fbfdff;
-  --ref-neutral-disabled-border: #eaf0f6;
-  --ref-danger-disabled-bg: #fffbfb;
-  --ref-danger-disabled-border: #f9e3e5;
-  --ref-danger-disabled-fg: #e2a6ab;
-  --ref-ai-disabled-fg: #7cb5cb;
+  /* 按钮通透禁用态（保留各变体低饱和色相，告别死灰块，同时保证清晰可读） */
+  --ref-brand-disabled-bg: #e8f2fe;
+  --ref-brand-disabled-fg: #6aa2e8;
+  --ref-neutral-disabled-bg: #fafcfe;
+  --ref-neutral-disabled-border: #dce5ef;
+  --ref-danger-disabled-bg: #fff9f9;
+  --ref-danger-disabled-border: #f5d6d9;
+  --ref-danger-disabled-fg: #d48289;
+  --ref-ai-disabled-fg: #6aa2e8;
 
   /* AI 渐变三档：装饰（不承载文字）/ 按钮底（承载白字，每色标对比度 ≥ 4.5）/ 大字渐变文字 */
   --gradient-ai: linear-gradient(120deg, #0085ff 0%, #00aee8 55%, #00d2ba 100%);
@@ -2687,21 +2687,73 @@
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, var(--color-hairline));
-  background-color: color-mix(in srgb, var(--color-brand) 5%, var(--color-surface));
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 16%, var(--color-hairline));
+  background: linear-gradient(
+    180deg,
+    var(--color-surface) 0%,
+    color-mix(in srgb, var(--color-brand) 6%, var(--color-surface)) 100%
+  );
+  box-shadow:
+    0 8px 20px -6px color-mix(in srgb, var(--color-brand) 18%, transparent),
+    inset 0 1px 0 var(--color-surface);
+  isolation: isolate;
+}
+
+.feedback-art-stage::before {
+  content: '';
+  position: absolute;
+  inset: -14px;
+  z-index: -1;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-brand) 11%, transparent) 0%,
+    transparent 68%
+  );
+  pointer-events: none;
 }
 
 @utility feedback-art-stage-ok {
   border-color: color-mix(in srgb, var(--ref-hue-turquoise-fg) 22%, var(--color-hairline));
-  background-color: color-mix(in srgb, var(--ref-hue-turquoise-fg) 7%, var(--color-surface));
+  background: linear-gradient(
+    180deg,
+    var(--color-surface) 0%,
+    color-mix(in srgb, var(--ref-hue-turquoise-fg) 7%, var(--color-surface)) 100%
+  );
+  box-shadow:
+    0 8px 20px -6px color-mix(in srgb, var(--ref-hue-turquoise-fg) 18%, transparent),
+    inset 0 1px 0 var(--color-surface);
+}
+
+.feedback-art-stage-ok::before {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--ref-hue-turquoise-fg) 12%, transparent) 0%,
+    transparent 68%
+  );
 }
 
 @utility feedback-art-stage-err {
   border-color: color-mix(in srgb, var(--ref-danger-solid) 22%, var(--color-hairline));
-  background-color: color-mix(in srgb, var(--ref-danger-solid) 6%, var(--color-surface));
+  background: linear-gradient(
+    180deg,
+    var(--color-surface) 0%,
+    color-mix(in srgb, var(--ref-danger-solid) 6%, var(--color-surface)) 100%
+  );
+  box-shadow:
+    0 8px 20px -6px color-mix(in srgb, var(--ref-danger-solid) 16%, transparent),
+    inset 0 1px 0 var(--color-surface);
+}
+
+.feedback-art-stage-err::before {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--ref-danger-solid) 11%, transparent) 0%,
+    transparent 68%
+  );
 }
 
 @utility feedback-art-icon {

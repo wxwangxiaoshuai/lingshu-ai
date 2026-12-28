@@ -1,4 +1,4 @@
-import { Upload } from 'lucide-react';
+import { Image as ImageIcon, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -11,10 +11,10 @@ import {
 } from '@lingshu/shared';
 import {
   Button,
+  EmptyState,
   Heading,
   InlineCallout,
   LibraryCapacity,
-  LibraryTitle,
   SegmentedControl,
   Text,
   toast,
@@ -346,14 +346,17 @@ function Library() {
       )}
 
       {empty ? (
-        <div className="flex flex-col items-center gap-2.5 px-6 py-16 text-center">
-          <LibraryTitle upload={false} iconOnly />
-          <Heading size="section">暂无创意素材</Heading>
-          <Text tone="muted" className="max-w-[420px]">
-            上传门店实拍、产品视频或口播音频，也可直接把文件拖入页面，供 AI 创作复用。
-          </Text>
-          <Button variant="primary" aria-disabled={!canUpload} onClick={() => handleUploadClick()}>＋ 上传素材</Button>
-        </div>
+        <EmptyState
+          icon={<ImageIcon className="size-5" strokeWidth={1.65} aria-hidden="true" />}
+          title="暂无创意素材"
+          description="上传门店实拍、产品视频或口播音频，也可直接把文件拖入页面，供 AI 创作复用。"
+          action={
+            <Button variant="primary" size="sm" aria-disabled={!canUpload} onClick={() => handleUploadClick()}>
+              <Upload className="size-3.5" aria-hidden="true" />
+              上传素材
+            </Button>
+          }
+        />
       ) : (
         <AssetGallery
           status={status}

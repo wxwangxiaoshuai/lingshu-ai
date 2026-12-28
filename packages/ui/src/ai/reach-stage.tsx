@@ -84,8 +84,8 @@ export function ReachCapabilityBoard({ certified, verificationLabel, notice, ite
         <span>直播与外呼分别核对套餐和服务配置。</span>
       </div>
       <div className="ops-reach-grid">
-        {items.map((item, index) => (
-          <ReachCard key={item.id} item={item} certified={certified} primary={index === 0} />
+        {items.map((item) => (
+          <ReachCard key={item.id} item={item} certified={certified} primary />
         ))}
       </div>
       {notice ? (

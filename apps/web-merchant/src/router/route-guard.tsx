@@ -20,7 +20,7 @@ export function MerchantRouteGuard(props: {
         <ErrorPage
           variant="network"
           title="暂时无法连接服务"
-          description="接口还没就绪。恢复后会自动继续，已有登录不会被清掉。"
+          description="接口暂未就绪，服务恢复后将自动继续，当前登录状态不会丢失。"
           primaryLabel="重试"
           onPrimaryAction={() => void session.refreshSession()}
           onSecondaryAction={() => void navigate('/login', { replace: true })}

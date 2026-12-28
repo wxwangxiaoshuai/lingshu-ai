@@ -82,8 +82,22 @@ export function LeadCenterPage() {
       }
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="grid flex-1 grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="flex items-center justify-end">
+          <SegmentedControl
+            aria-label="统计周期与列表时间范围"
+            value={ctrl.range}
+            onValueChange={(v) => {
+              ctrl.setRange(v as '7d' | '30d' | 'all');
+              ctrl.setPage(1);
+            }}
+            options={[
+              { value: '7d', label: '近 7 天' },
+              { value: '30d', label: '近 30 天' },
+              { value: 'all', label: '全部' },
+            ]}
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <MetricCapsule
               label="本期新增线索"
               value={String(totals?.totalCount ?? 0)}
@@ -113,20 +127,6 @@ export function LeadCenterPage() {
               subText={ctrl.activeKpi === 'WON' ? '已筛选已成交（点击取消）' : '点击查看已成交线索'}
               onClick={() => ctrl.selectKpi('WON')}
             />
-          </div>
-          <SegmentedControl
-            aria-label="统计周期与列表时间范围"
-            value={ctrl.range}
-            onValueChange={(v) => {
-              ctrl.setRange(v as '7d' | '30d' | 'all');
-              ctrl.setPage(1);
-            }}
-            options={[
-              { value: '7d', label: '近 7 天' },
-              { value: '30d', label: '近 30 天' },
-              { value: 'all', label: '全部' },
-            ]}
-          />
         </div>
 
         <LeadFilterBar
@@ -185,13 +185,13 @@ export function LeadCenterPage() {
             description={
               ctrl.hasActiveFilter
                 ? '可尝试调整筛选条件或重置查看全部线索。'
-                : '接入获客渠道、手动录入或导入 Excel 表格后，线索将在此集中沉淀。'
+                : '接入获客渠道或导入表格后，潜客线索将在此集中管理。'
             }
             action={
               ctrl.hasActiveFilter ? (
                 <Button variant="secondary" onClick={ctrl.handleResetFilters}>重置筛选</Button>
               ) : canFollow ? (
-                <Button variant="primary" onClick={() => setCreateOpen(true)}>录入或导入线索</Button>
+                <Button variant="primary" onClick={() => setCreateOpen(true)}>录入 / 导入线索</Button>
               ) : undefined
             }
           />

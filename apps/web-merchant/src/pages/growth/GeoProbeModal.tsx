@@ -106,7 +106,7 @@ export function GeoProbeModal({
           </InlineCallout>
         ) : (
           <InlineCallout tone="success">
-            当前门店有 {desktopOnlineCount} 台店内电脑助手在线，推荐用免费实查（三引擎共 1 次，0 能量点）。
+            当前门店有 {desktopOnlineCount} 台店内电脑助手在线，推荐用免费实查（三引擎共 1 次，0 积分）。
           </InlineCallout>
         )}
 
@@ -121,12 +121,12 @@ export function GeoProbeModal({
             options={[
               {
                 value: 'DESKTOP_REAL',
-                label: '用店内电脑实查（推荐 · 免费，三引擎共 1 次，0 能量点）',
+                label: '用店内电脑实查（推荐 · 免费，三引擎共 1 次，0 积分）',
                 disabled: !canDesktop,
               },
               {
                 value: 'CLOUD_LIGHT',
-                label: `云端快速抽查（5 能量点 / 个，本次预计 ${keywords.length * 5} 能量点）`,
+                label: `云端快速抽查（5 积分 / 个，本次预计 ${keywords.length * 5} 积分）`,
               },
             ]}
           />

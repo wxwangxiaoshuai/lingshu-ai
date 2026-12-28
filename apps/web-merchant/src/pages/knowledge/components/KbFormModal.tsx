@@ -204,7 +204,7 @@ export function KbFormModal(props: KbFormModalProps) {
         footer={
           <div className="flex items-center justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => props.onOpenChange(false)}>取消</Button>
-            <Button type="button" variant="primary" disabled={iconBusy} loading={submitting} onClick={() => void handleSubmit()}>
+            <Button type="button" variant="primary" disabled={iconBusy || !name.trim()} loading={submitting} onClick={() => void handleSubmit()}>
               {isEdit ? '保存更改' : '创建知识库'}
             </Button>
           </div>

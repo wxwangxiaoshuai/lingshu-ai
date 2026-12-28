@@ -254,7 +254,6 @@ export function MerchantAppShell() {
     <MerchantTopbarSlotProvider value={topbarSlotCtx}>
       <AppShell
         sidebarVariant="merchant"
-        sidebarIdentity={location.pathname==='/assets'}
         storageKey="ls.merchant.sidebar.collapsed"
         navAriaLabel="商家端主导航"
         brand={brand}

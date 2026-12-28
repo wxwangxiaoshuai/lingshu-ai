@@ -1,12 +1,15 @@
 import { KybMaterials } from './KybLicensePreview';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { CircleAlert, Clock3, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CircleAlert, Clock3, ShieldAlert, ShieldCheck } from 'lucide-react';
 import {
   AlertDialog,
   Button,
+  DesktopFleetHero,
+  Divider,
   InlineCallout,
   RecordLines,
+  Text,
   VerifyEnds,
   VerifyHero,
   VerifyTip,
@@ -91,20 +94,58 @@ export function KybGuideCard(props: {
   };
 
   return (
-    <div>
-      <VerifyHero
-        tone={isFrozen || isReadonly ? 'warn' : 'brand'}
-        icon={<ShieldAlert strokeWidth={1.75} aria-hidden="true" />}
+    <div className="flex flex-col gap-8">
+      <DesktopFleetHero
+        kicker={isFrozen ? '认证受限' : isReadonly ? '套餐已到期' : '企业实名认证'}
         title={isFrozen ? '暂无法变更企业认证' : isReadonly ? '续费后可继续办理企业认证' : '开通套餐后可办理企业认证'}
-        description={copy}
+        hint={copy}
+        icon={isFrozen || isReadonly ? <ShieldAlert strokeWidth={1.65} /> : <ShieldCheck strokeWidth={1.65} />}
+        actions={
+          cta || props.onDismiss ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {cta ? (
+                <Button type="button" variant="primary" size="md" onClick={goBilling}>
+                  {cta}
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Button>
+              ) : null}
+              {props.onDismiss ? (
+                <Button type="button" variant="secondary" size="md" onClick={props.onDismiss}>
+                  暂不开通
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
       />
-      {(cta || props.onDismiss) ? (
-        <VerifyEnds>
-          {props.onDismiss ? (
-            <Button type="button" variant="secondary" onClick={props.onDismiss}>暂不开通</Button>
-          ) : null}
-          {cta ? <Button type="button" variant="primary" onClick={goBilling}>{cta}</Button> : null}
-        </VerifyEnds>
+
+      {props.copyId === 'COPY-01' ? (
+        <div className="flex flex-col gap-5">
+          <Divider />
+          <div className="grid grid-cols-1 gap-8 pt-1 md:grid-cols-3">
+            <div className="flex flex-col gap-1.5">
+              <Text size="label" tone="brand" mono weight="medium">01 · AI 语音外呼</Text>
+              <Text size="body" weight="semibold">解锁合规外呼专线</Text>
+              <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                完成主体实名后可开通合规外呼线路，批量回访潜在客户并自动沉淀意向标签。
+              </Text>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Text size="label" tone="brand" mono weight="medium">02 · AI 直播助播</Text>
+              <Text size="body" weight="semibold">解锁直播间智能场控</Text>
+              <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                支持直播间话术编排、实时答疑与促单提醒，安全合规稳定运行。
+              </Text>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Text size="label" tone="brand" mono weight="medium">03 · 极速在线核验</Text>
+              <Text size="body" weight="semibold">3 分钟提交，自动识别</Text>
+              <Text as="p" size="label" tone="muted" className="leading-relaxed">
+                仅需营业执照照片与法人实名信息，系统自动识别信息并快速完成核验。
+              </Text>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

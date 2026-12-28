@@ -134,7 +134,7 @@ describe('ScrmPage component tests (Gap #6)', () => {
     expect(await screen.findByText(/当前为体验沙箱模式/)).toBeTruthy();
     expect(screen.getByRole('link', { name: '升级解锁真实企微' }).getAttribute('href')).toBe('/settings/billing');
 
-    fireEvent.click(screen.getByRole('button', { name: '3　转人工提醒' }));
+    fireEvent.click(screen.getByRole('button', { name: '3 · 转人工提醒' }));
     expect(screen.getByText(/命中底价与人工请求/)).toBeTruthy();
     expect(screen.queryByText(/\bL0\b/)).toBeNull();
   });

@@ -178,7 +178,9 @@ export function SkillsLibraryTab({
             icon={<AssetIcon value={skill.icon} fallback="document" />}
             title={skill.title}
             origin={resolveScopeLabel(skill.scope)}
-            description={skill.summary}
+            description={skill.summary
+              .replace(/SSR \+ Schema\.org\/JSON-LD \+ llms\.txt 活页锚点/g, '结构化官方品牌名片页')
+              .replace(/944 线索/g, '线索')}
             memo={memo}
             memoTone={reqRefs.length === 0 ? 'neutral' : missing ? 'bad' : 'good'}
             actions={[

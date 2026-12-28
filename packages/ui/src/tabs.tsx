@@ -36,7 +36,7 @@ export function UnderlineTabs<T extends string>(props: TabsProps<T>) {
               key={item.value}
               value={item.value}
               className={cn(
-                'relative -mb-px pb-2.5 text-body font-medium transition-colors duration-fast focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                'relative -mb-px pb-2.5 text-body font-medium outline-none transition-colors duration-fast focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                 active ? 'text-brand' : 'text-content-muted hover:text-content',
               )}
             >

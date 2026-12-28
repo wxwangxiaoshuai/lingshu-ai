@@ -86,20 +86,20 @@ export function EmptyState(props: {
   return (
     <div
       role="status"
-      className="flex min-h-[216px] flex-col items-center justify-center px-4 py-8 text-center"
+      className="flex min-h-[248px] flex-col items-center justify-center px-6 py-12 text-center"
     >
       <FeedbackArt
         tone={props.tone}
-        icon={props.icon ?? <Inbox className="h-[18px] w-[18px]" strokeWidth={1.65} />}
+        icon={props.icon ?? <Inbox className="size-5" strokeWidth={1.65} />}
       />
-      <h2 className="mt-3.5 text-body font-semibold text-content">{props.title}</h2>
+      <h2 className="mt-4 text-body font-semibold tracking-tight text-content">{props.title}</h2>
       {props.description ? (
-        <p className="mt-1.5 max-w-[340px] text-label leading-relaxed text-content-muted">{props.description}</p>
+        <p className="mt-1.5 max-w-[360px] text-label leading-relaxed text-content-muted">{props.description}</p>
       ) : null}
       {props.action ? (
-        <div className="mt-4">{props.action}</div>
+        <div className="mt-5">{props.action}</div>
       ) : props.actionLabel && props.onAction ? (
-        <div className="mt-4">
+        <div className="mt-5">
           <Button type="button" variant="primary" size="sm" onClick={props.onAction}>
             {props.actionLabel}
           </Button>

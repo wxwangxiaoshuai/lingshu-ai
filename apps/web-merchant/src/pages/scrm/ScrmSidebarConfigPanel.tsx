@@ -162,7 +162,7 @@ export function ScrmSidebarConfigPanel({ isTenantOwner, overview, onOpenPreview 
               </StatusBadge>
             </div>
             <Button variant="secondary" size="sm" onClick={onOpenPreview}>
-              340px 实时预览
+              实时预览侧边栏
             </Button>
           </div>
 

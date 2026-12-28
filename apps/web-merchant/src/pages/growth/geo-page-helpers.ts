@@ -184,7 +184,7 @@ export function readableSyndicateFailReason(reason: string | undefined): string 
     return '内容生成服务暂时不可用，请稍后重试';
   }
   if (/TIMEOUT|超时/i.test(text)) return '生成超时，请稍后重试';
-  if (/积分不足|INSUFFICIENT|CREDIT_/i.test(text)) return '能量点不足，请充值后再生成';
+  if (/积分不足|INSUFFICIENT|CREDIT_/i.test(text)) return '积分不足，请充值后再生成';
   if (/STRUCTURED_OUTPUT|结构化输出|不合规/i.test(text)) return '稿件格式没有整理成功，请再生成一次';
   if (/未通过合规|COMPLIANCE_/i.test(text)) return '稿件未通过内容安全检查，请调整后重试';
   if (/^[A-Z0-9_]+$/.test(text)) return '生成失败，请稍后重试';

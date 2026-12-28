@@ -164,7 +164,7 @@ export function MapRoutePlannerModal({
           }),
         },
       );
-      toast.success(`已入 944 线索池 ${res.importedCount} 家`);
+      toast.success(`已录入线索池 ${res.importedCount} 家`);
       setBatch((prev) => (prev ? { ...prev, importedPoiKeys: res.importedPoiKeys } : prev));
       onBatchImported?.(res.importedPoiKeys);
     } catch (err) {

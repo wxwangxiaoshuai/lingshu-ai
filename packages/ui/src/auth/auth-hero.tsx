@@ -16,10 +16,10 @@ const HERO_TAGS: ReadonlyArray<{
   delay: number;
   hub?: boolean;
 }> = [
-  { id: 'content', name: '内容', note: '选题、脚本、成片', icon: <PenLine className="size-4" strokeWidth={1.75} />, hue: 'blue', left: 432, top: 80, delay: 1.3 },
-  { id: 'growth', name: '获客', note: '全平台线索增长', icon: <TrendingUp className="size-4" strokeWidth={1.75} />, hue: 'turquoise', left: 428, top: 316, delay: 1.5 },
-  { id: 'ops', name: '经营', note: '数据复盘与建议', icon: <BarChart3 className="size-4" strokeWidth={1.75} />, hue: 'blue', left: -46, top: 178, delay: 1.7 },
-  { id: 'you', name: '你', note: '关键决定，由你拍板', icon: <Check className="size-4" strokeWidth={2} />, hue: 'orange', left: 30, top: 350, delay: 2.0, hub: true },
+  { id: 'content', name: '内容', note: '选题、脚本、成片', icon: <PenLine className="size-4" strokeWidth={1.75} />, hue: 'blue', left: 388, top: 76, delay: 1.3 },
+  { id: 'growth', name: '获客', note: '全平台线索增长', icon: <TrendingUp className="size-4" strokeWidth={1.75} />, hue: 'turquoise', left: 384, top: 312, delay: 1.5 },
+  { id: 'ops', name: '经营', note: '数据复盘与建议', icon: <BarChart3 className="size-4" strokeWidth={1.75} />, hue: 'blue', left: 4, top: 178, delay: 1.7 },
+  { id: 'you', name: '你', note: '关键决定，由你拍板', icon: <Check className="size-4" strokeWidth={2} />, hue: 'orange', left: 30, top: 344, delay: 2.0, hub: true },
 ];
 
 const GRID_SIZE = { width: 560, height: 410 } as const;
@@ -49,10 +49,10 @@ function HeroLines() {
         <circle cx={CENTER.x} cy={CENTER.y} r="200" strokeWidth="1" strokeOpacity="0.5" strokeDasharray="1 11" strokeLinecap="round" />
       </g>
       <g fill="none" strokeWidth="1.2" strokeLinecap="round" className="animate-hero-fade" style={{ animationDelay: '1s' }}>
-        <path d="M320 118 C360 104 395 98 428 96" style={{ stroke: blue, strokeOpacity: 0.55 }} />
-        <path d="M305 300 C340 318 385 328 424 332" style={{ stroke: teal, strokeOpacity: 0.6 }} />
-        <path d="M155 196 C135 196 118 196 100 196" style={{ stroke: navy, strokeOpacity: 0.5 }} />
-        <path d="M260 205 C230 260 190 318 150 356" strokeDasharray="2 4" style={{ stroke: 'var(--ref-gray-900)', strokeOpacity: 0.28 }} />
+        <path d="M320 118 C348 104 368 98 386 96" style={{ stroke: blue, strokeOpacity: 0.55 }} />
+        <path d="M305 300 C332 316 358 326 382 330" style={{ stroke: teal, strokeOpacity: 0.6 }} />
+        <path d="M155 196 C146 196 138 196 130 196" style={{ stroke: navy, strokeOpacity: 0.5 }} />
+        <path d="M260 205 C230 260 190 318 150 350" strokeDasharray="2 4" style={{ stroke: 'var(--ref-gray-900)', strokeOpacity: 0.28 }} />
       </g>
       <g fill="var(--ref-white)" strokeWidth="2" className="animate-hero-fade" style={{ animationDelay: '1.2s' }}>
         <circle cx="320" cy="118" r="3.5" style={{ stroke: blue }} />
