@@ -1,14 +1,16 @@
-import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type {
   FileId,
   KbAssetMediaType,
   KbChildChunkId,
   KbChunkAssetId,
+  KbChunkEnabledFilter,
   KbChunkType,
   KbChunkVectorId,
   KbDocumentId,
   KbDocumentContentKind,
   KbDocumentStatus,
+  KbDocumentStatusGroup,
   KbId,
   KbMetadata,
   KbParentChunkId,
@@ -35,6 +37,12 @@ import { tenantWhere } from '../tenant-scope.js';
 function escapeLikePattern(raw: string): string {
   return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
+
+const DOCUMENT_STATUS_GROUP_MAP: Readonly<Record<KbDocumentStatusGroup, readonly KbDocumentStatus[]>> = {
+  PROCESSING: ['QUEUED', 'PARSING', 'MODERATION', 'EMBEDDING'],
+  READY: ['READY'],
+  ATTENTION: ['FAILED', 'REJECTED_UNSAFE'],
+};
 
 /** 知识文档、父/子切片、多模态资产与多版本向量仓储 */
 export const kbDocumentRepository = {
@@ -130,6 +138,7 @@ export const kbDocumentRepository = {
     kbId: KbId,
     filter: {
       status?: KbDocumentStatus;
+      statusGroup?: KbDocumentStatusGroup;
       sourceType?: KbSourceType;
       contentKind?: KbDocumentContentKind;
       keyword?: string;
@@ -138,7 +147,11 @@ export const kbDocumentRepository = {
     },
   ): Promise<{ items: KbDocumentRow[]; total: number }> {
     const conds = [eq(kbDocuments.kbId, kbId), isNull(kbDocuments.deletedAt)];
-    if (filter.status) conds.push(eq(kbDocuments.status, filter.status));
+    if (filter.status) {
+      conds.push(eq(kbDocuments.status, filter.status));
+    } else if (filter.statusGroup) {
+      conds.push(inArray(kbDocuments.status, [...DOCUMENT_STATUS_GROUP_MAP[filter.statusGroup]]));
+    }
     if (filter.sourceType) conds.push(eq(kbDocuments.sourceType, filter.sourceType));
     // 问答批次不是资料文档：资料页排除，标准问答页只看尚未拆开的导入记录
     if (filter.contentKind === 'material') conds.push(ne(kbDocuments.sourceType, 'QA_SET'));
@@ -486,14 +499,21 @@ export const kbDocumentRepository = {
     docVersion: number,
     page: number,
     pageSize: number,
+    filter?: { readonly keyword?: string; readonly enabled?: KbChunkEnabledFilter },
   ): Promise<{ items: KbParentChunkRow[]; total: number }> {
-    const whereClause = tenantWhere(
-      kbParentChunks,
-      tenantId,
+    const conds = [
       eq(kbParentChunks.documentId, docId),
       eq(kbParentChunks.docVersion, docVersion),
       isNull(kbParentChunks.deletedAt),
-    );
+    ];
+    if (filter?.enabled === 'enabled') conds.push(eq(kbParentChunks.isEnabled, true));
+    if (filter?.enabled === 'disabled') conds.push(eq(kbParentChunks.isEnabled, false));
+    const trimmed = filter?.keyword?.trim();
+    if (trimmed) {
+      const pattern = `%${escapeLikePattern(trimmed)}%`;
+      conds.push(ilike(kbParentChunks.content, pattern));
+    }
+    const whereClause = tenantWhere(kbParentChunks, tenantId, ...conds);
     const [cnt] = await tx.select({ total: sql<number>`count(*)::int` }).from(kbParentChunks).where(whereClause);
     const items = await tx
       .select()
@@ -511,14 +531,24 @@ export const kbDocumentRepository = {
     kbId: KbId,
     page: number,
     pageSize: number,
+    keyword?: string,
   ): Promise<{ items: KbParentChunkRow[]; total: number }> {
-    const whereClause = tenantWhere(
-      kbParentChunks,
-      tenantId,
+    const conds = [
       eq(kbParentChunks.kbId, kbId),
       eq(kbParentChunks.chunkType, 'QA'),
       isNull(kbParentChunks.deletedAt),
-    );
+    ];
+    const trimmed = keyword?.trim();
+    if (trimmed) {
+      const pattern = `%${escapeLikePattern(trimmed)}%`;
+      const matchCond = or(
+        ilike(kbParentChunks.qaQuestion, pattern),
+        ilike(kbParentChunks.qaAnswer, pattern),
+        sql`array_to_string(${kbParentChunks.qaSimilarQuestions}, ' ') ILIKE ${pattern} ESCAPE '\\'`,
+      );
+      if (matchCond) conds.push(matchCond);
+    }
+    const whereClause = tenantWhere(kbParentChunks, tenantId, ...conds);
     const [cnt] = await tx.select({ total: sql<number>`count(*)::int` }).from(kbParentChunks).where(whereClause);
     const items = await tx
       .select()
@@ -528,6 +558,68 @@ export const kbDocumentRepository = {
       .limit(pageSize)
       .offset((page - 1) * pageSize);
     return { items, total: cnt?.total ?? 0 };
+  },
+
+  /** 删除单条标准问答切片：同事务软删父/子切片与内嵌资产，并失活对应向量索引 */
+  async softDeleteQaParentChunk(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    kbId: KbId,
+    chunkId: KbParentChunkId,
+  ): Promise<boolean> {
+    const now = new Date();
+    const deletedParents = await tx
+      .update(kbParentChunks)
+      .set({ deletedAt: now, isEnabled: false, updatedAt: now })
+      .where(
+        tenantWhere(
+          kbParentChunks,
+          tenantId,
+          eq(kbParentChunks.id, chunkId),
+          eq(kbParentChunks.kbId, kbId),
+          eq(kbParentChunks.chunkType, 'QA'),
+          isNull(kbParentChunks.deletedAt),
+        ),
+      )
+      .returning({ id: kbParentChunks.id });
+    if (deletedParents.length === 0) return false;
+
+    const childRows = await tx
+      .update(kbChildChunks)
+      .set({ deletedAt: now, isEnabled: false, updatedAt: now })
+      .where(
+        tenantWhere(
+          kbChildChunks,
+          tenantId,
+          eq(kbChildChunks.parentChunkId, chunkId),
+          isNull(kbChildChunks.deletedAt),
+        ),
+      )
+      .returning({ id: kbChildChunks.id });
+    if (childRows.length > 0) {
+      await tx
+        .update(kbChunkVectors)
+        .set({ isActive: false })
+        .where(
+          tenantWhere(
+            kbChunkVectors,
+            tenantId,
+            inArray(kbChunkVectors.childChunkId, childRows.map((c) => c.id)),
+          ),
+        );
+    }
+    await tx
+      .update(kbChunkAssets)
+      .set({ deletedAt: now })
+      .where(
+        tenantWhere(
+          kbChunkAssets,
+          tenantId,
+          eq(kbChunkAssets.parentChunkId, chunkId),
+          isNull(kbChunkAssets.deletedAt),
+        ),
+      );
+    return true;
   },
 
   async findParentChunkById(tx: AnyDbTx, tenantId: TenantId, chunkId: KbParentChunkId): Promise<KbParentChunkRow | null> {

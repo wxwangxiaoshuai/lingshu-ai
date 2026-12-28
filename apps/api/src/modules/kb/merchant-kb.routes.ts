@@ -4,12 +4,14 @@ import {
   ApiResult,
   CreateKbBodySchema,
   CreateKbDocumentBodySchema,
+  CreateKbDocumentsBatchBodySchema,
   CreateKbQaBatchBodySchema,
   KbChunkAssetIdSchema,
   KbDocumentIdSchema,
   KbIdSchema,
   KbPaginationQuerySchema,
   KbParentChunkIdSchema,
+  KbSandboxAskBodySchema,
   KbSearchBodySchema,
   OverrideKbDocumentBodySchema,
   PagedResult,
@@ -82,6 +84,12 @@ export function registerMerchantKbRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
+  app.post('/kb/sandbox/ask', { preHandler: [manageWrite] }, async (req) => {
+    const body = KbSandboxAskBodySchema.parse(req.body);
+    const data = await deps.searchService.askSandbox(req.tenantContext!, body);
+    return ApiResult.ok(data, req.traceId);
+  });
+
   app.get('/kb/analytics/overview', { preHandler: [manageRead] }, async (req) => {
     const { days } = z.object({ days: z.coerce.number().int().min(1).max(30).default(7) }).parse(req.query);
     const data = await deps.managementService.getMerchantAnalyticsOverview(req.tenantContext!, days);
@@ -128,6 +136,13 @@ export function registerMerchantKbRoutes(
     return reply.status(201).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.post('/kb/:kbId/documents/batch', { preHandler: [manageWrite] }, async (req, reply) => {
+    const { kbId } = z.object({ kbId: KbIdSchema }).parse(req.params);
+    const body = CreateKbDocumentsBatchBodySchema.parse(req.body);
+    const data = await deps.managementService.submitDocumentsBatch(req.tenantContext!, kbId, body);
+    return reply.status(201).send(ApiResult.ok(data, req.traceId));
+  });
+
   app.post('/kb/:kbId/documents/:docId/override', { preHandler: [manageWrite] }, async (req) => {
     const { kbId, docId } = z.object({ kbId: KbIdSchema, docId: KbDocumentIdSchema }).parse(req.params);
     const body = OverrideKbDocumentBodySchema.parse(req.body);
@@ -164,7 +179,13 @@ export function registerMerchantKbRoutes(
   app.get('/kb/:kbId/qa', { preHandler: [authRead] }, async (req) => {
     const { kbId } = z.object({ kbId: KbIdSchema }).parse(req.params);
     const q = KbPaginationQuerySchema.parse(req.query);
-    const { items, total } = await deps.managementService.listQa(req.tenantContext!, kbId, q.page, q.pageSize);
+    const { items, total } = await deps.managementService.listQa(
+      req.tenantContext!,
+      kbId,
+      q.page,
+      q.pageSize,
+      q.keyword,
+    );
     return ApiResult.ok(PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), req.traceId);
   });
 
@@ -191,6 +212,7 @@ export function registerMerchantKbRoutes(
       docId,
       q.page,
       q.pageSize,
+      { keyword: q.keyword, enabled: q.enabled },
     );
     return ApiResult.ok(PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), req.traceId);
   });
@@ -200,5 +222,11 @@ export function registerMerchantKbRoutes(
     const body = UpdateKbChunkBodySchema.parse(req.body);
     const data = await deps.managementService.updateChunk(req.tenantContext!, kbId, chunkId, body);
     return ApiResult.ok(data, req.traceId);
+  });
+
+  app.delete('/kb/:kbId/chunks/:chunkId', { preHandler: [manageWrite] }, async (req) => {
+    const { kbId, chunkId } = z.object({ kbId: KbIdSchema, chunkId: KbParentChunkIdSchema }).parse(req.params);
+    await deps.managementService.deleteQaChunk(req.tenantContext!, kbId, chunkId);
+    return ApiResult.ok({ deleted: true, chunkId }, req.traceId);
   });
 }

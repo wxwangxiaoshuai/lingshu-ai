@@ -1,7 +1,14 @@
 import { useState } from 'react';
+import { Bot, MoreHorizontal } from 'lucide-react';
+import { KB_BIZ_SCOPE_CATEGORY_LABELS } from '@lingshu/shared';
 import { KB_SCOPE_LABELS, KB_STATUS_LABELS } from '@lingshu/shared/kb-labels';
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Heading,
   KnowledgeIcon,
   KnowledgeShelfCard,
@@ -38,7 +45,7 @@ interface MerchantKbLibraryProps {
   readonly onUnmount: (kb: MerchantKbDto) => void;
 }
 
-/** 商家端知识库书架：1:1 复刻 3D 书本封面 + 径向光晕 + 卡片/列表双视图切换 */
+/** 商家端知识库书架：整卡可点 + 更多菜单收纳管理动作 + 中文分类 + 关联数字员工透出 */
 export function MerchantKbLibrary(props: MerchantKbLibraryProps) {
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<KnowledgeViewMode>(readStoredView);
@@ -53,102 +60,137 @@ export function MerchantKbLibrary(props: MerchantKbLibraryProps) {
   };
 
   const trimmed = query.trim().toLowerCase();
-  const matches = props.kbs.filter((kb) =>
-    [kb.name, kb.id, kb.bizScope, kb.storeId && props.storeNameMap[kb.storeId]].some((v) =>
+  const matches = props.kbs.filter((kb) => {
+    const bizLabel = kb.bizScope ? KB_BIZ_SCOPE_CATEGORY_LABELS[kb.bizScope] : '';
+    return [kb.name, kb.id, bizLabel, kb.storeId && props.storeNameMap[kb.storeId]].some((v) =>
       v?.toLowerCase().includes(trimmed),
-    ),
-  );
+    );
+  });
   const ownKbs = matches.filter((kb) => !props.mountedIds.has(kb.id));
   const mountedKbs = matches.filter((kb) => props.mountedIds.has(kb.id));
   const showStoreTag = props.roleCtx.storeCount > 1;
 
   const resolveScopeCaption = (kb: MerchantKbDto, mounted: boolean) => {
-    if (mounted) return '平台行业库';
+    if (mounted) return '官方行业库';
     if (!showStoreTag) return KB_SCOPE_LABELS[kb.scope];
     return kb.storeId ? `门店专属 · ${props.storeNameMap[kb.storeId] ?? '门店'}` : KB_SCOPE_LABELS[kb.scope];
   };
 
-  const renderActions = (kb: MerchantKbDto, mounted: boolean) => {
+  const renderMoreMenu = (kb: MerchantKbDto, mounted: boolean) => {
     const writable = canWriteKb(props.roleCtx, kb);
+    const canUnmount = mounted && canMountPlatformCatalog(props.roleCtx.role);
+    if (!writable && !canUnmount) return null;
     return (
-      <div className="flex flex-wrap items-center gap-1">
-        <Button type="button" variant="secondary" size="sm" onClick={() => props.onOpen(kb)}>
-          {writable && !kb.docCount ? '添加资料' : '查看资料'}
-        </Button>
-        {writable ? (
-          <>
-            <Button type="button" variant="text" size="sm" onClick={() => props.onEdit(kb)}>
-              编辑
+      <div className="kb-shelf-actions">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="text" size="sm" aria-label={`管理 ${kb.name}`}>
+              <MoreHorizontal className="size-4" aria-hidden="true" />
             </Button>
-            <Button type="button" variant="text" size="sm" onClick={() => props.onDelete(kb)}>
-              删除
-            </Button>
-          </>
-        ) : null}
-        {mounted && canMountPlatformCatalog(props.roleCtx.role) ? (
-          <Button type="button" variant="text" size="sm" onClick={() => props.onUnmount(kb)}>
-            取消挂载
-          </Button>
-        ) : null}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {writable ? (
+              <>
+                <DropdownMenuItem onSelect={() => props.onEdit(kb)}>编辑信息</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem tone="danger" onSelect={() => props.onDelete(kb)}>删除知识库</DropdownMenuItem>
+              </>
+            ) : null}
+            {canUnmount ? (
+              <DropdownMenuItem tone="danger" onSelect={() => props.onUnmount(kb)}>取消挂载</DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     );
   };
 
-  const renderCard = (kb: MerchantKbDto, mounted: boolean) => (
-    <KnowledgeShelfCard key={kb.id} iconValue={kb.icon} className="justify-between">
-      <div className="space-y-2.5">
-        <div className="flex items-start gap-3">
-          <KnowledgeIcon value={kb.icon} />
-          <div className="min-w-0 flex-1 space-y-1">
-            <Button type="button" variant="text" size="sm" className="max-w-full" onClick={() => props.onOpen(kb)}>
-              <span className="truncate" title={kb.name}>{kb.name}</span>
-            </Button>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Text size="label" tone="muted">{resolveScopeCaption(kb, mounted)}</Text>
-              {kb.bizScope ? <Tag tone="wathet">{kb.bizScope}</Tag> : null}
+  const renderAgentBadge = (kb: MerchantKbDto) => {
+    const agents = kb.boundAgentNames ?? [];
+    if (agents.length === 0) return null;
+    const label = agents.length === 1 ? agents[0] : `${agents[0]} 等 ${agents.length} 位`;
+    return (
+      <Text size="label" tone="muted" className="inline-flex items-center gap-1 truncate">
+        <Bot className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </Text>
+    );
+  };
+
+  const renderCard = (kb: MerchantKbDto, mounted: boolean) => {
+    const bizLabel = kb.bizScope ? (KB_BIZ_SCOPE_CATEGORY_LABELS[kb.bizScope] ?? kb.bizScope) : null;
+    return (
+      <KnowledgeShelfCard key={kb.id} iconValue={kb.icon} interactive className="justify-between">
+        <div className="space-y-2.5">
+          <div className="flex items-start gap-3">
+            <KnowledgeIcon value={kb.icon} />
+            <div className="min-w-0 flex-1 space-y-1">
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                className="kb-shelf-trigger max-w-full justify-start px-0 text-left"
+                onClick={() => props.onOpen(kb)}
+              >
+                <span className="truncate" title={kb.name}>{kb.name}</span>
+              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Text size="label" tone="muted">{resolveScopeCaption(kb, mounted)}</Text>
+                {bizLabel ? <Tag tone="wathet">{bizLabel}</Tag> : null}
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <StatusBadge tone={kb.status === 'ARCHIVED' ? 'gray' : 'green'}>
+                {mounted ? '已挂载' : KB_STATUS_LABELS[kb.status]}
+              </StatusBadge>
+              {renderMoreMenu(kb, mounted)}
             </div>
           </div>
-          <StatusBadge tone={kb.status === 'ARCHIVED' ? 'gray' : 'green'}>
-            {mounted ? '已挂载' : KB_STATUS_LABELS[kb.status]}
-          </StatusBadge>
+
+          {kb.description ? (
+            <Text as="p" size="label" tone="muted" className="line-clamp-2 break-words">
+              {kb.description}
+            </Text>
+          ) : null}
         </div>
 
-        {kb.description ? (
-          <Text as="p" size="label" tone="muted" className="line-clamp-2 break-words">
-            {kb.description}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <Text size="label" tone="muted" mono>
+            {kb.docCount} 份资料 · {kb.chunkCount} 条内容
           </Text>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <Text size="label" tone="muted" mono>
-          {kb.docCount} 份文档 · {kb.chunkCount} 条切片
-        </Text>
-        {renderActions(kb, mounted)}
-      </div>
-    </KnowledgeShelfCard>
-  );
-
-  const renderRow = (kb: MerchantKbDto, mounted: boolean) => (
-    <KnowledgeShelfRow key={kb.id} className="flex-wrap sm:flex-nowrap">
-      <KnowledgeIcon value={kb.icon} size="sm" />
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="text" size="sm" className="max-w-full" onClick={() => props.onOpen(kb)}>
-            <span className="truncate" title={kb.name}>{kb.name}</span>
-          </Button>
-          {kb.bizScope ? <Tag tone="wathet">{kb.bizScope}</Tag> : null}
+          {renderAgentBadge(kb)}
         </div>
-        <Text as="p" size="label" tone="muted" mono>
-          {resolveScopeCaption(kb, mounted)} · {kb.docCount} 份文档 · {kb.chunkCount} 条切片
-        </Text>
-      </div>
-      <StatusBadge tone={kb.status === 'ARCHIVED' ? 'gray' : 'green'}>
-        {mounted ? '已挂载' : KB_STATUS_LABELS[kb.status]}
-      </StatusBadge>
-      {renderActions(kb, mounted)}
-    </KnowledgeShelfRow>
-  );
+      </KnowledgeShelfCard>
+    );
+  };
+
+  const renderRow = (kb: MerchantKbDto, mounted: boolean) => {
+    const bizLabel = kb.bizScope ? (KB_BIZ_SCOPE_CATEGORY_LABELS[kb.bizScope] ?? kb.bizScope) : null;
+    return (
+      <KnowledgeShelfRow key={kb.id} className="flex-wrap sm:flex-nowrap">
+        <KnowledgeIcon value={kb.icon} size="sm" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="text" size="sm" className="max-w-full px-0" onClick={() => props.onOpen(kb)}>
+              <span className="truncate" title={kb.name}>{kb.name}</span>
+            </Button>
+            {bizLabel ? <Tag tone="wathet">{bizLabel}</Tag> : null}
+            {renderAgentBadge(kb)}
+          </div>
+          <Text as="p" size="label" tone="muted" mono>
+            {resolveScopeCaption(kb, mounted)} · {kb.docCount} 份资料 · {kb.chunkCount} 条内容
+          </Text>
+        </div>
+        <StatusBadge tone={kb.status === 'ARCHIVED' ? 'gray' : 'green'}>
+          {mounted ? '已挂载' : KB_STATUS_LABELS[kb.status]}
+        </StatusBadge>
+        <Button type="button" variant="secondary" size="sm" onClick={() => props.onOpen(kb)}>
+          {canWriteKb(props.roleCtx, kb) && !kb.docCount ? '添加资料' : '查看资料'}
+        </Button>
+        {renderMoreMenu(kb, mounted)}
+      </KnowledgeShelfRow>
+    );
+  };
 
   const renderSection = (title: string, items: readonly MerchantKbDto[], mounted: boolean) => {
     if (items.length === 0) return null;
@@ -163,9 +205,7 @@ export function MerchantKbLibrary(props: MerchantKbLibraryProps) {
             {items.map((kb) => renderCard(kb, mounted))}
           </div>
         ) : (
-          <KnowledgeShelfList>
-            {items.map((kb) => renderRow(kb, mounted))}
-          </KnowledgeShelfList>
+          <KnowledgeShelfList>{items.map((kb) => renderRow(kb, mounted))}</KnowledgeShelfList>
         )}
       </section>
     );
@@ -178,7 +218,7 @@ export function MerchantKbLibrary(props: MerchantKbLibraryProps) {
           <TextInput
             type="search"
             aria-label="搜索知识库"
-            placeholder={showStoreTag ? '搜索名称、标签、门店或 ID' : '搜索名称、标签或 ID'}
+            placeholder={showStoreTag ? '搜索知识库名称、分类或门店' : '搜索知识库名称或分类'}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -194,7 +234,7 @@ export function MerchantKbLibrary(props: MerchantKbLibraryProps) {
       ) : null}
 
       {renderSection('自有知识库', ownKbs, false)}
-      {renderSection('已挂载行业库', mountedKbs, true)}
+      {renderSection('已挂载官方行业库', mountedKbs, true)}
     </div>
   );
 }

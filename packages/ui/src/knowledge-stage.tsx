@@ -7,15 +7,20 @@ import { resolveKnowledgeHue } from './asset-icon.js';
 
 export type KnowledgeViewMode = 'grid' | 'list';
 
-/** 知识库书架卡片（带左上角书本主色径向光晕与悬停轻抬） */
+/** 知识库书架卡片（带左上角书本主色径向光晕与悬停轻抬；interactive=true 配合 kb-shelf-trigger 铺满整卡热区） */
 export function KnowledgeShelfCard(props: {
   readonly iconValue?: string | null;
+  readonly interactive?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
 }) {
   const hue = resolveKnowledgeHue(props.iconValue);
   return (
-    <article className={cn('kb-shelf-card', props.className)} data-hue={hue}>
+    <article
+      className={cn('kb-shelf-card', props.className)}
+      data-hue={hue}
+      data-interactive={props.interactive ? 'true' : undefined}
+    >
       {props.children}
     </article>
   );

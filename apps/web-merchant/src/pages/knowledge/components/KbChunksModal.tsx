@@ -1,13 +1,27 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {useNavigate} from 'react-router';
-import {ArrowUpRight, Files, Image as ImageIcon, PenLine} from 'lucide-react';
-import type { KbChunkAssetId, KbId, KbParentChunkId } from '@lingshu/shared';
-import {KB_CHUNK_TYPE_LABELS} from '@lingshu/shared/kb-labels';
-import {Button, Modal, EmptyState, InlineCallout, KnowledgeChunkItem, KnowledgeChunkSummary, Pagination, Switch, Tag, Text, Textarea, toast, } from '@lingshu/ui';
-import {merchantKbApi, type KbDocumentDto, type KbParentChunkDto} from '../../../api/kb-api';
-import {isBillingBlockError} from '../kb-permissions';
-import {useKbAssetPreview} from '../use-kb-asset-preview';
-import {KbSourcePreviewPane} from './KbSourcePreviewPane';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { ArrowUpRight, Files, Image as ImageIcon, PenLine } from 'lucide-react';
+import type { KbChunkAssetId, KbChunkEnabledFilter, KbId, KbParentChunkId } from '@lingshu/shared';
+import { KB_CHUNK_TYPE_LABELS } from '@lingshu/shared/kb-labels';
+import {
+  Button,
+  EmptyState,
+  InlineCallout,
+  KnowledgeChunkItem,
+  KnowledgeChunkSummary,
+  Modal,
+  Pagination,
+  SegmentedControl,
+  Switch,
+  Tag,
+  Text,
+  Textarea,
+  TextInput,
+  toast,
+} from '@lingshu/ui';
+import { merchantKbApi, type KbDocumentDto, type KbParentChunkDto } from '../../../api/kb-api';
+import { isBillingBlockError } from '../kb-permissions';
+import { useKbAssetPreview } from '../use-kb-asset-preview';
 
 interface KbChunksModalProps {
   readonly open: boolean;
@@ -15,19 +29,20 @@ interface KbChunksModalProps {
   readonly kbId: KbId;
   readonly doc: KbDocumentDto | null;
   readonly canWrite: boolean;
-  readonly initialMode?: 'chunks' | 'source';
+  readonly allowRawDownload?: boolean;
 }
 
 const PAGE_SIZE = 10;
 
-/** 640px 文档分片与原件对照弹窗（对齐 957 knowledge.html#chunks & #source） */
+/** AI 学习内容查看与纠错弹窗：支持关键词搜索、启用状态筛选、原位微调与打开原件 */
 export function KbChunksModal(props: KbChunksModalProps) {
   const navigate = useNavigate();
   const { urls, ensureAssetUrl } = useKbAssetPreview();
-  const [viewMode, setViewMode] = useState<'chunks' | 'source'>('chunks');
-  const [sourceFocusChunkId, setSourceFocusChunkId] = useState<KbParentChunkId | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [keywordInput, setKeywordInput] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [enabledFilter, setEnabledFilter] = useState<KbChunkEnabledFilter>('all');
   const [items, setItems] = useState<readonly KbParentChunkDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState<KbParentChunkId | null>(null);
@@ -37,44 +52,60 @@ export function KbChunksModal(props: KbChunksModalProps) {
   const [lightbox, setLightbox] = useState<{ readonly url: string; readonly caption: string } | null>(null);
   const requestSeqRef = useRef(0);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(keywordInput.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [keywordInput]);
+
   const loadChunks = useCallback(
     async (targetPage: number) => {
       if (!props.doc) return;
       const seq = ++requestSeqRef.current;
       setLoading(true);
       try {
-        const res = await merchantKbApi.listDocChunks(props.kbId, props.doc.id, targetPage, PAGE_SIZE);
+        const res = await merchantKbApi.listDocChunks(props.kbId, props.doc.id, targetPage, PAGE_SIZE, {
+          keyword: keyword || undefined,
+          enabled: enabledFilter,
+        });
         if (seq !== requestSeqRef.current) return;
         setItems(res.items);
         setTotal(res.pagination.total);
-        for (const chunk of res.items) {
-          for (const asset of chunk.assets ?? []) void ensureAssetUrl(asset.id);
+        if (props.allowRawDownload !== false) {
+          for (const chunk of res.items) {
+            for (const asset of chunk.assets ?? []) void ensureAssetUrl(asset.id);
+          }
         }
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
-        toast.error(err instanceof Error ? err.message : '加载切片失败');
+        toast.error(err instanceof Error ? err.message : '加载学习内容失败');
       } finally {
         if (seq === requestSeqRef.current) setLoading(false);
       }
     },
-    [props.kbId, props.doc, ensureAssetUrl],
+    [props.kbId, props.doc, props.allowRawDownload, keyword, enabledFilter, ensureAssetUrl],
   );
 
   useEffect(() => {
     if (!props.open || !props.doc) return;
     setPage(1);
+    setKeywordInput('');
+    setKeyword('');
+    setEnabledFilter('all');
     setEditingId(null);
     setBillingBlocked(null);
-    setSourceFocusChunkId(null);
-    setViewMode(props.initialMode ?? 'chunks');
+  }, [props.open, props.doc]);
+
+  useEffect(() => {
+    if (!props.open || !props.doc) return;
+    setPage(1);
     void loadChunks(1);
-  }, [props.open, props.doc, props.initialMode, loadChunks]);
+  }, [props.open, props.doc, keyword, enabledFilter, loadChunks]);
 
   const handleToggle = async (chunk: KbParentChunkDto, nextEnabled: boolean) => {
     try {
       const updated = await merchantKbApi.updateChunk(props.kbId, chunk.id, { isEnabled: nextEnabled });
       setItems((prev) => prev.map((c) => (c.id === chunk.id ? { ...c, isEnabled: updated.isEnabled } : c)));
-      toast.success(nextEnabled ? '已启用该片段参与检索' : '已停用该片段');
+      toast.success(nextEnabled ? '已启用该段内容' : '已停用该段内容，AI 将不再引用');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '切换状态失败');
     }
@@ -82,19 +113,16 @@ export function KbChunksModal(props: KbChunksModalProps) {
 
   const handleSaveEdit = async (chunkId: KbParentChunkId) => {
     const trimmed = draftContent.trim();
-    if (!trimmed) {
-      toast.error('切片正文不能为空');
-      return;
-    }
+    if (!trimmed) { toast.error('内容不能为空'); return; }
     setSaving(true);
     setBillingBlocked(null);
     try {
       const updated = await merchantKbApi.updateChunk(props.kbId, chunkId, { content: trimmed });
       setItems((prev) => prev.map((c) => (c.id === chunkId ? { ...c, content: updated.content } : c)));
       setEditingId(null);
-      toast.success('片段内容已更新并重新计算索引');
+      toast.success('内容已修改并更新 AI 记忆');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '保存微调失败';
+      const msg = err instanceof Error ? err.message : '保存失败';
       if (isBillingBlockError(err)) setBillingBlocked(msg);
       else toast.error(msg);
     } finally {
@@ -102,38 +130,25 @@ export function KbChunksModal(props: KbChunksModalProps) {
     }
   };
 
-  const openLightbox = async (assetId: KbChunkAssetId, caption: string) => {
-    const url = await ensureAssetUrl(assetId);
-    if (!url) {
-      toast.error('图片预览链接获取失败，请稍后重试');
-      return;
-    }
-    setLightbox({ url, caption });
-  };
-
   const openOriginalDownload = async (pageNo?: number | null) => {
     if (!props.doc) return;
     try {
       const { downloadUrl } = await merchantKbApi.getDocumentDownloadUrl(props.kbId, props.doc.id);
       const isPdf = props.doc.originalFileName?.toLowerCase().endsWith('.pdf');
-      const targetUrl = isPdf && pageNo ? `${downloadUrl}#page=${pageNo}` : downloadUrl;
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      window.open(isPdf && pageNo ? `${downloadUrl}#page=${pageNo}` : downloadUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '获取原件链接失败');
     }
   };
 
-  const focusChunk = useMemo(
-    () => items.find((c) => c.id === sourceFocusChunkId) ?? items[0] ?? null,
-    [items, sourceFocusChunkId],
-  );
-  const sourcePageNo = focusChunk?.pageNo ?? null;
-  const sourcePageChunks = useMemo(
-    () => (sourcePageNo ? items.filter((c) => c.pageNo === sourcePageNo) : items),
-    [items, sourcePageNo],
-  );
-  const enabledCount = items.filter((c) => c.isEnabled).length;
-  const canDownloadRaw = props.doc?.sourceType === 'FILE' || props.doc?.sourceType === 'IMAGE';
+  const openLightbox = async (assetId: KbChunkAssetId, caption: string) => {
+    const url = await ensureAssetUrl(assetId);
+    if (!url) { toast.error('图片预览链接获取失败'); return; }
+    setLightbox({ url, caption });
+  };
+
+  const canDownloadRaw =
+    props.allowRawDownload !== false && (props.doc?.sourceType === 'FILE' || props.doc?.sourceType === 'IMAGE');
 
   return (
     <>
@@ -141,89 +156,75 @@ export function KbChunksModal(props: KbChunksModalProps) {
         open={props.open}
         onOpenChange={props.onOpenChange}
         size="lg"
-        title={viewMode === 'source' ? '预览原件' : props.doc ? `文档拆分 · ${props.doc.title}` : '文档拆分'}
+        title={props.doc ? `AI 学习内容 · ${props.doc.title}` : 'AI 学习内容'}
         description={
-          viewMode === 'source'
-            ? `${props.doc?.title ?? ''}${sourcePageNo ? ` · 第 ${sourcePageNo} 页` : ''}`
-            : props.canWrite
-              ? '可停用无关段落或原位微调正文，保存后会重新计算检索索引。'
-              : '当前为只读视图，可查看段落与附图。'
+          props.canWrite
+            ? '查看 AI 从这份资料里提取的段落；如发现识别不准或过期内容，可直接修改或关闭开关。'
+            : '当前为只读视图，可搜索并查看 AI 提取的知识段落。'
         }
       >
         <div className="space-y-4">
           {props.doc && (props.doc.status === 'FAILED' || props.doc.status === 'REJECTED_UNSAFE') ? (
-            <InlineCallout tone="warn">
-              {props.doc.errorMessage?.trim() || '解析没有完成，这里还没有可查看的片段。'}
-            </InlineCallout>
+            <InlineCallout tone="warn">{props.doc.errorMessage?.trim() || '学习未能完成，暂无可用内容。'}</InlineCallout>
           ) : null}
 
           {billingBlocked ? (
             <InlineCallout tone="warn">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>{billingBlocked}</span>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    props.onOpenChange(false);
-                    void navigate('/settings/billing');
-                  }}
-                >
+                <Button type="button" variant="primary" size="sm" onClick={() => { props.onOpenChange(false); void navigate('/settings/billing'); }}>
                   前往订阅与账本
                 </Button>
               </div>
             </InlineCallout>
           ) : null}
 
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="w-full sm:w-64">
+              <TextInput
+                type="search"
+                aria-label="搜索学习内容"
+                placeholder="搜索段落关键词…"
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+              />
+            </div>
+            <SegmentedControl
+              aria-label="按启用状态筛选"
+              value={enabledFilter}
+              onValueChange={(v) => setEnabledFilter(v as KbChunkEnabledFilter)}
+              options={[
+                { value: 'all', label: '全部' },
+                { value: 'enabled', label: '启用中' },
+                { value: 'disabled', label: '已停用' },
+              ]}
+            />
+          </div>
+
+          <KnowledgeChunkSummary>
+            <Files className="size-4 shrink-0" aria-hidden="true" />
+            <Text size="body" weight="semibold" mono>共 {total} 段内容</Text>
+            {canDownloadRaw ? (
+              <div className="ml-auto">
+                <Button type="button" variant="text" size="sm" onClick={() => void openOriginalDownload()}>
+                  打开原件文件
+                  <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            ) : null}
+          </KnowledgeChunkSummary>
+
           {loading ? (
-            <Text size="body" tone="muted">正在加载切片内容…</Text>
+            <Text size="body" tone="muted">正在加载内容…</Text>
           ) : items.length === 0 ? (
             <EmptyState
-              title="还没有拆分结果"
-              description={
-                props.doc?.status === 'FAILED' || props.doc?.status === 'REJECTED_UNSAFE'
-                  ? '这次导入没有留下可检索的片段，请检查原件或重试解析。'
-                  : '文档生效后，段落和问答会逐条出现在这里。'
-              }
-            />
-          ) : viewMode === 'source' ? (
-            <KbSourcePreviewPane
-              doc={props.doc}
-              focusChunk={focusChunk}
-              pageChunks={sourcePageChunks}
-              urls={urls}
-              canDownloadRaw={canDownloadRaw}
-              onBack={() => setViewMode('chunks')}
-              onOpenDownload={(pageNo) => void openOriginalDownload(pageNo)}
-              onOpenLightbox={(assetId, caption) => void openLightbox(assetId, caption)}
+              title={keyword || enabledFilter !== 'all' ? '没有匹配的段落' : '还没有提取出学习内容'}
+              description={keyword || enabledFilter !== 'all' ? '可尝试清空搜索词或切换筛选状态。' : '资料学习生效后，提取出的段落将显示在这里。'}
+              actionLabel={keyword || enabledFilter !== 'all' ? '清除筛选' : undefined}
+              onAction={keyword || enabledFilter !== 'all' ? () => { setKeywordInput(''); setKeyword(''); setEnabledFilter('all'); } : undefined}
             />
           ) : (
             <div className="space-y-3">
-              <KnowledgeChunkSummary>
-                <Files className="size-4 shrink-0" aria-hidden="true" />
-                <Text size="body" weight="semibold" mono>{total} 个片段</Text>
-                <Text size="label" tone="muted">· 当前页 {enabledCount} 个参与检索</Text>
-                <div className="ml-auto">
-                  <Button
-                    type="button"
-                    variant="text"
-                    size="sm"
-                    onClick={() => {
-                      setSourceFocusChunkId(items[0]?.id ?? null);
-                      setViewMode('source');
-                    }}
-                  >
-                    预览原件
-                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
-              </KnowledgeChunkSummary>
-
-              {!props.canWrite ? (
-                <Text as="p" size="label" tone="muted">只读视图，可查看片段与附图。</Text>
-              ) : null}
-
               <div>
                 {items.map((chunk, idx) => {
                   const isEditing = editingId === chunk.id;
@@ -234,90 +235,46 @@ export function KbChunksModal(props: KbChunksModalProps) {
                         <div className="flex flex-wrap items-center gap-2">
                           <Text size="label" weight="semibold" mono>#{seqNo}</Text>
                           <Tag tone="blue">{KB_CHUNK_TYPE_LABELS[chunk.chunkType]}</Tag>
-                          {chunk.pageNo ? (
-                            <Button
-                              type="button"
-                              variant="text"
-                              size="sm"
-                              onClick={() => {
-                                setSourceFocusChunkId(chunk.id);
-                                setViewMode('source');
-                              }}
-                            >
-                              第 {chunk.pageNo} 页
-                            </Button>
-                          ) : null}
-                          {chunk.sectionPath.length > 0 ? (
-                            <Text size="label" tone="muted" truncate>{chunk.sectionPath.join(' / ')}</Text>
-                          ) : null}
+                          {chunk.pageNo ? <Text size="label" tone="muted">第 {chunk.pageNo} 页</Text> : null}
+                          {chunk.sectionPath.length > 0 ? <Text size="label" tone="muted" truncate>{chunk.sectionPath.join(' / ')}</Text> : null}
                         </div>
 
                         {props.canWrite ? (
                           <div className="flex items-center gap-2">
-                            <Switch
-                              checked={chunk.isEnabled}
-                              onCheckedChange={(checked) => void handleToggle(chunk, checked)}
-                              aria-label={`片段 ${seqNo} 参与检索`}
-                            />
-                            <Text size="label" tone="muted">{chunk.isEnabled ? '参与检索' : '已停用'}</Text>
+                            <Switch checked={chunk.isEnabled} onCheckedChange={(checked) => void handleToggle(chunk, checked)} aria-label={`第 ${seqNo} 段参与回答`} />
+                            <Text size="label" tone="muted">{chunk.isEnabled ? '启用中' : '已停用'}</Text>
                             {chunk.chunkType !== 'QA' && !isEditing ? (
-                              <Button
-                                type="button"
-                                variant="text"
-                                size="sm"
-                                onClick={() => {
-                                  setEditingId(chunk.id);
-                                  setDraftContent(chunk.content);
-                                }}
-                              >
+                              <Button type="button" variant="text" size="sm" onClick={() => { setEditingId(chunk.id); setDraftContent(chunk.content); }}>
                                 <PenLine className="size-3.5" aria-hidden="true" />
-                                微调
+                                修改
                               </Button>
                             ) : null}
                           </div>
                         ) : (
-                          <Text size="label" tone="muted">{chunk.isEnabled ? '只读' : '已停用'}</Text>
+                          <Text size="label" tone="muted">{chunk.isEnabled ? '启用中' : '已停用'}</Text>
                         )}
                       </div>
 
                       {isEditing ? (
                         <div className="space-y-2">
-                          <Textarea
-                            value={draftContent}
-                            rows={5}
-                            aria-label="编辑切片正文"
-                            onChange={(e) => setDraftContent(e.target.value)}
-                          />
-                          <div className="flex items-center justify-between gap-2">
-                            <Text size="label" tone="muted">保存后会重新计算检索索引</Text>
-                            <div className="flex items-center gap-2">
-                              <Button type="button" variant="secondary" size="sm" onClick={() => setEditingId(null)}>
-                                取消
-                              </Button>
-                              <Button type="button" variant="primary" size="sm" loading={saving} onClick={() => void handleSaveEdit(chunk.id)}>
-                                保存微调
-                              </Button>
-                            </div>
+                          <Textarea value={draftContent} rows={5} aria-label="修改内容正文" onChange={(e) => setDraftContent(e.target.value)} />
+                          <div className="flex items-center justify-end gap-2">
+                            <Button type="button" variant="secondary" size="sm" onClick={() => setEditingId(null)}>取消</Button>
+                            <Button type="button" variant="primary" size="sm" loading={saving} onClick={() => void handleSaveEdit(chunk.id)}>保存修改</Button>
                           </div>
                         </div>
                       ) : (
-                        <Text as="p" size="body" tone={chunk.isEnabled ? 'default' : 'muted'} className="whitespace-pre-wrap">
-                          {chunk.content}
-                        </Text>
+                        <Text as="p" size="body" tone={chunk.isEnabled ? 'default' : 'muted'} className="whitespace-pre-wrap">{chunk.content}</Text>
                       )}
 
-                      {(chunk.assets?.length ?? 0) > 0 ? (
+                      {props.allowRawDownload !== false && (chunk.assets?.length ?? 0) > 0 ? (
                         <div className="flex flex-wrap gap-2 pt-1">
                           {chunk.assets!.map((asset) => {
                             const thumbUrl = urls[asset.id];
                             const label = asset.caption || (asset.pageNo ? `第 ${asset.pageNo} 页附图` : '内嵌附图');
                             return (
                               <Button key={asset.id} type="button" variant="secondary" size="sm" onClick={() => void openLightbox(asset.id, label)}>
-                                {thumbUrl ? (
-                                  <img src={thumbUrl} alt={label} width={24} height={24} className="size-5 object-cover" />
-                                ) : (
-                                  <ImageIcon className="size-3.5" aria-hidden="true" />
-                                )}
+                                {thumbUrl ? <img src={thumbUrl} alt={label} width={24} height={24} className="size-5 object-cover" /> : <ImageIcon className="size-3.5" aria-hidden="true" />}
                                 <span>{label}</span>
                               </Button>
                             );
@@ -330,29 +287,14 @@ export function KbChunksModal(props: KbChunksModalProps) {
               </div>
 
               {total > PAGE_SIZE ? (
-                <Pagination
-                  page={page}
-                  pageSize={PAGE_SIZE}
-                  total={total}
-                  onPageChange={(next) => {
-                    setPage(next);
-                    void loadChunks(next);
-                  }}
-                />
+                <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPageChange={(next) => { setPage(next); void loadChunks(next); }} />
               ) : null}
             </div>
           )}
         </div>
       </Modal>
 
-      <Modal
-        open={Boolean(lightbox)}
-        onOpenChange={(open) => {
-          if (!open) setLightbox(null);
-        }}
-        size="lg"
-        title={lightbox?.caption ?? '附图预览'}
-      >
+      <Modal open={Boolean(lightbox)} onOpenChange={(open) => { if (!open) setLightbox(null); }} size="lg" title={lightbox?.caption ?? '附图预览'}>
         {lightbox ? (
           <div className="flex justify-center">
             <img src={lightbox.url} alt={lightbox.caption} width={960} height={640} className="max-h-[70vh] w-auto object-contain" />

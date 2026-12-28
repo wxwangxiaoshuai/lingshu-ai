@@ -135,6 +135,7 @@ export interface KnowledgeBaseDto {
   readonly storageBytes: number;
   readonly embeddingModelKey: string;
   readonly embeddingDimensions: number;
+  readonly boundAgentNames?: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -193,6 +194,30 @@ export const CreateKbDocumentBodySchema = z.object({
   expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 export type CreateKbDocumentBody = z.infer<typeof CreateKbDocumentBodySchema>;
+
+/** 批量提交文档/图片入库请求体（单次上限 10 份，后端收口） */
+export const CreateKbDocumentsBatchBodySchema = z.object({
+  items: z.array(CreateKbDocumentBodySchema).min(1, '请至少上传 1 份资料').max(10, '单次最多上传 10 份资料'),
+});
+export type CreateKbDocumentsBatchBody = z.infer<typeof CreateKbDocumentsBatchBodySchema>;
+
+export interface BatchSubmitKbDocumentItemResultDto<TDoc = unknown> {
+  readonly index: number;
+  readonly title: string;
+  readonly status: 'CREATED' | 'DUPLICATE' | 'FAILED';
+  readonly document?: TDoc;
+  readonly existingDocumentId?: KbDocumentId;
+  readonly existingDocumentTitle?: string;
+  readonly errorCode?: string;
+  readonly errorMessage?: string;
+}
+
+export interface BatchSubmitKbDocumentsResultDto<TDoc = unknown> {
+  readonly results: readonly BatchSubmitKbDocumentItemResultDto<TDoc>[];
+  readonly createdCount: number;
+  readonly duplicateCount: number;
+  readonly failedCount: number;
+}
 
 /** 覆盖更新文档版本请求体 */
 export const OverrideKbDocumentBodySchema = z.object({
@@ -266,6 +291,18 @@ export const KbSearchBodySchema = z.object({
 });
 export type KbSearchBody = z.infer<typeof KbSearchBodySchema>;
 
+/** 商家端真实 AI 试问请求体（收敛参数，服务端强制 callerSource='sandbox'） */
+export const KbSandboxAskBodySchema = z.object({
+  query: z.string().trim().min(1, '请输入要测试的客户提问').max(2000),
+  storeId: StoreIdSchema.optional(),
+  kbIds: z.array(KbIdSchema).max(20).optional(),
+  includePlatformShared: z.boolean().default(true),
+  topK: z.number().int().min(1).max(10).default(5),
+  scoreThreshold: z.number().min(0).max(1).default(KB_CONSTANTS.DEFAULT_SCORE_THRESHOLD),
+  enableRerank: z.boolean().default(true),
+});
+export type KbSandboxAskBody = z.infer<typeof KbSandboxAskBodySchema>;
+
 /** 触发 Re-index 请求体 */
 export const TriggerKbReindexBodySchema = z.object({
   targetModelKey: z.string().trim().min(1).max(128),
@@ -288,12 +325,22 @@ export const AdminListTenantKbDocsQuerySchema = z.object({
 export const KbDocumentContentKindSchema = z.enum(['material', 'qa_batch']);
 export type KbDocumentContentKind = z.infer<typeof KbDocumentContentKindSchema>;
 
+/** 面向商家的聚合业务状态筛选（学习中 / 已生效 / 需处理） */
+export const KbDocumentStatusGroupSchema = z.enum(['PROCESSING', 'READY', 'ATTENTION']);
+export type KbDocumentStatusGroup = z.infer<typeof KbDocumentStatusGroupSchema>;
+
+/** 切片启用状态筛选 */
+export const KbChunkEnabledFilterSchema = z.enum(['all', 'enabled', 'disabled']);
+export type KbChunkEnabledFilter = z.infer<typeof KbChunkEnabledFilterSchema>;
+
 export const KbPaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   status: KbDocumentStatusSchema.optional(),
+  statusGroup: KbDocumentStatusGroupSchema.optional(),
   keyword: z.string().trim().max(100).optional(),
   contentKind: KbDocumentContentKindSchema.optional(),
+  enabled: KbChunkEnabledFilterSchema.optional(),
 });
 
 /** BullMQ 异步任务载荷：文档入库 */
@@ -362,4 +409,30 @@ export interface KbSearchOutputDto {
   readonly hits: readonly KbSearchHitDto[];
   readonly highConfidenceQaMatch: boolean;
   readonly latencyMs: number;
+}
+
+/** 商家端真实 AI 试问引用条目（严禁暴露原始算法分数与耗时毫秒） */
+export interface KbSandboxCitationDto {
+  readonly index: number;
+  readonly citationKey: string;
+  readonly kbId: KbId;
+  readonly kbName: string;
+  readonly scope: KbScope;
+  readonly documentId: KbDocumentId;
+  readonly documentTitle: string;
+  readonly parentChunkId: KbParentChunkId;
+  readonly chunkType: KbChunkType;
+  readonly sectionPath: readonly string[];
+  readonly pageNo?: number;
+  readonly content: string;
+  readonly matchLevel: 'HIGH' | 'MEDIUM' | 'LOW';
+  readonly matchReasons: readonly string[];
+  readonly attachments: readonly KbSearchHitAttachmentDto[];
+}
+
+/** 商家端真实 AI 试问响应 DTO */
+export interface KbSandboxAskOutputDto {
+  readonly status: 'ANSWERED' | 'ZERO_HIT';
+  readonly answer: string | null;
+  readonly citations: readonly KbSandboxCitationDto[];
 }

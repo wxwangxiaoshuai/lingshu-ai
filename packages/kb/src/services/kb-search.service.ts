@@ -9,12 +9,16 @@ import {
   type KbDocumentId,
   type KbId,
   type KbParentChunkId,
+  type KbSandboxAskBody,
+  type KbSandboxAskOutputDto,
+  type KbSandboxCitationDto,
   type KbSearchHitDto,
   type KbSearchOutputDto,
   type Logger,
   type StoreId,
   type TenantContext,
 } from '@lingshu/shared';
+import { KB_CHUNK_TYPE_LABELS } from '@lingshu/shared/kb-labels';
 import {
   kbDocumentRepository,
   kbRepository,
@@ -36,10 +40,13 @@ export interface KbSearchServiceDeps {
   readonly modelRuntime: ModelRuntimeClient;
   readonly tokenizer: TokenizerPort;
   readonly logger: Logger;
+  /** 最前置只读积分/冻结预检回调（防止余额不足或冻结时白扣 embedding/rerank 积分） */
+  readonly checkCreditBalance?: (ctx: TenantContext, minCredits: number) => Promise<void>;
 }
 
 export type KbSearchService = KbSearchPort & {
   searchSandbox(ctx: TenantContext, input: Omit<KbSearchInput, 'callerSource' | 'includeDebugScores'>): Promise<KbSearchOutputDto>;
+  askSandbox(ctx: TenantContext, input: KbSandboxAskBody): Promise<KbSandboxAskOutputDto>;
 };
 
 /** 解析知识库绑定向量模型目标：具体模型键直连，占位默认键走系统路由 Profile */
@@ -191,7 +198,10 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
     });
   }
 
-  async function search(ctx: TenantContext, input: KbSearchInput): Promise<KbSearchOutputDto> {
+  async function executeSearch(
+    ctx: TenantContext,
+    input: KbSearchInput,
+  ): Promise<{ output: KbSearchOutputDto; kbNameMap: Map<string, string> }> {
     const startMs = Date.now();
     const topK = Math.min(KB_CONSTANTS.MAX_TOP_K, Math.max(1, input.topK ?? KB_CONSTANTS.DEFAULT_TOP_K));
     const scoreThreshold = input.scoreThreshold ?? KB_CONSTANTS.DEFAULT_SCORE_THRESHOLD;
@@ -263,7 +273,7 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
     if (allKbs.length === 0) {
       const latencyMs = Date.now() - startMs;
       writeSearchLogSafely({ ctx, input, kbIds: [], hits: [], latencyMs });
-      return { hits: [], highConfidenceQaMatch: false, latencyMs };
+      return { output: { hits: [], highConfidenceQaMatch: false, latencyMs }, kbNameMap: new Map() };
     }
 
     // 3) Query 向量化（正常独立计费，受 CHG-04 全局冻结/余额门禁管控）+ 应用层中文分词
@@ -292,7 +302,7 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
     if (candidates.length === 0) {
       const latencyMs = Date.now() - startMs;
       writeSearchLogSafely({ ctx, input, kbIds: allKbs.map((k) => k.id as KbId), hits: [], latencyMs });
-      return { hits: [], highConfidenceQaMatch: false, latencyMs };
+      return { output: { hits: [], highConfidenceQaMatch: false, latencyMs }, kbNameMap: new Map() };
     }
 
     // 6) Rerank 精排（余额不足或冻结直接抛出标准错误码，不静默降级）
@@ -405,7 +415,133 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
       latencyMs,
     });
 
-    return { hits, highConfidenceQaMatch, latencyMs };
+    const kbNameMap = new Map<string, string>(allKbs.map((k) => [k.id, k.name]));
+    return { output: { hits, highConfidenceQaMatch, latencyMs }, kbNameMap };
+  }
+
+  async function search(ctx: TenantContext, input: KbSearchInput): Promise<KbSearchOutputDto> {
+    return (await executeSearch(ctx, input)).output;
+  }
+
+  function toMatchLevel(score: number): KbSandboxCitationDto['matchLevel'] {
+    if (score >= 0.8) return 'HIGH';
+    if (score >= 0.5) return 'MEDIUM';
+    return 'LOW';
+  }
+
+  function toMatchReasons(hit: KbSearchHitDto): string[] {
+    const reasons: string[] = [
+      hit.chunkType === 'QA' ? '标准问答优先' : `${KB_CHUNK_TYPE_LABELS[hit.chunkType]}内容`,
+    ];
+    if (hit.debug?.storeBoosted) reasons.push('本门店专属优先');
+    if (typeof hit.debug?.ftsScore === 'number' && hit.debug.ftsScore > 0) reasons.push('关键词命中');
+    if (typeof hit.debug?.vectorScore === 'number' && hit.debug.vectorScore > 0) reasons.push('语义匹配');
+    return reasons;
+  }
+
+  /** 商家端真实 AI 试问：最前置余额预检 → 混合检索 → 0 命中短路省 LLM → 真实客服回复 + [kb:N] 句内引用 */
+  async function askSandbox(ctx: TenantContext, input: KbSandboxAskBody): Promise<KbSandboxAskOutputDto> {
+    const chatTarget = { mode: 'profile' as const, profileKey: SYSTEM_ROUTING_PROFILE_KEYS.CHAT_FAST };
+
+    // 1) 最前置只读积分与冻结态预检（先估算生成最小积分，避免余额不足时白扣 embedding/rerank）
+    if (deps.checkCreditBalance && ctx.tenantId !== PLATFORM_TENANT_ID) {
+      let minCredits = 1;
+      if (deps.modelRuntime.chat.estimateHold) {
+        try {
+          const est = await deps.modelRuntime.chat.estimateHold(ctx, {
+            target: chatTarget,
+            idempotencyKey: `kb_sandbox_ask_est:${ctx.traceId}`,
+            messages: [{ role: 'user', content: input.query }],
+            maxOutputTokens: 800,
+          });
+          if (Number.isFinite(est) && est > 0) minCredits = est;
+        } catch {
+          // 查价降级仍执行基础 >=1 余额与冻结校验
+        }
+      }
+      await deps.checkCreditBalance(ctx, minCredits);
+    }
+
+    // 2) 执行混合检索（服务端强制 callerSource='sandbox'）
+    const { output, kbNameMap } = await executeSearch(ctx, {
+      query: input.query,
+      kbIds: input.kbIds,
+      storeId: input.storeId,
+      includePlatformShared: input.includePlatformShared,
+      topK: input.topK,
+      scoreThreshold: input.scoreThreshold,
+      enableRerank: input.enableRerank,
+      callerSource: 'sandbox',
+      includeDebugScores: true,
+    });
+
+    // 3) 0 命中短路：直接返回 ZERO_HIT，不调 LLM 不扣生成积分
+    if (output.hits.length === 0) {
+      return { status: 'ZERO_HIT', answer: null, citations: [] };
+    }
+
+    const citations: KbSandboxCitationDto[] = output.hits.map((hit, idx) => ({
+      index: idx + 1,
+      citationKey: `kb_${idx + 1}_${hit.parentChunkId}`,
+      kbId: hit.kbId,
+      kbName: kbNameMap.get(hit.kbId) ?? '知识库',
+      scope: hit.scope,
+      documentId: hit.documentId,
+      documentTitle: hit.documentTitle,
+      parentChunkId: hit.parentChunkId,
+      chunkType: hit.chunkType,
+      sectionPath: hit.sectionPath,
+      ...(hit.pageNo !== undefined ? { pageNo: hit.pageNo } : {}),
+      content: hit.content,
+      matchLevel: toMatchLevel(hit.score),
+      matchReasons: toMatchReasons(hit),
+      attachments: hit.attachments,
+    }));
+
+    // 4) 使用 XML 标签隔离参考资料与用户提问，防止资料内文本指令注入
+    const escXmlAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const refBlocks = citations
+      .map((c) => {
+        const loc = [c.pageNo ? `第${c.pageNo}页` : null, c.sectionPath.join(' / ') || null]
+          .filter(Boolean)
+          .join(' · ');
+        return `<reference id="kb:${c.index}" title="${escXmlAttr(c.documentTitle)}"${loc ? ` location="${escXmlAttr(loc)}"` : ''}>\n${c.content}\n</reference>`;
+      })
+      .join('\n\n');
+
+    const chatRes = await deps.modelRuntime.chat.invoke(ctx, {
+      target: chatTarget,
+      idempotencyKey: `kb_sandbox_ask:${ctx.traceId}`,
+      temperature: 0.2,
+      maxOutputTokens: 800,
+      messages: [
+        {
+          role: 'system',
+          content:
+            '你是商家的智能客服助手，正在模拟真实客户接待回答问题。请严格依据 <references> 中的企业资料，用自然、专业、简洁的中文直接回复客户：\n' +
+            '1. 严禁编造参考资料中没有的价格、承诺或规则；若资料仅覆盖部分问题，如实说明。\n' +
+            '2. 每当你引用某条参考资料中的事实时，必须在该句末尾直接标注对应编号，例如 [kb:1] 或 [kb:2]。\n' +
+            '3. 不要输出“根据参考资料”或列出参考资料清单，直接像真实客服一样自然回复即可。',
+        },
+        {
+          role: 'user',
+          content: `<references>\n${refBlocks}\n</references>\n\n<customer_question>\n${input.query}\n</customer_question>`,
+        },
+      ],
+    });
+
+    let answer = chatRes.text.trim();
+    const hasValidCite = [...answer.matchAll(/\[kb:(\d{1,2})\]/g)].some((m) => {
+      const n = Number(m[1]);
+      return n >= 1 && n <= citations.length;
+    });
+    if (!answer) {
+      answer = `${citations[0]!.content} [kb:1]`;
+    } else if (!hasValidCite) {
+      answer = `${answer} [kb:1]`;
+    }
+
+    return { status: 'ANSWERED', answer, citations };
   }
 
   return {
@@ -413,5 +549,6 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
     searchSandbox(ctx, input) {
       return search(ctx, { ...input, callerSource: 'sandbox', includeDebugScores: true });
     },
+    askSandbox,
   };
 }

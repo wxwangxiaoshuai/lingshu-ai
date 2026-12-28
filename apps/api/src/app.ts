@@ -1,5 +1,5 @@
 import {createAssetModelBounds,createAssetEncoder} from '@lingshu/model-runtime';
-import { AppError as GeoRequestError, BUILTIN_CHAT_PROFILE_KEYS, IdFactory } from '@lingshu/shared';
+import { AppError, AppError as GeoRequestError, BUILTIN_CHAT_PROFILE_KEYS, IdFactory } from '@lingshu/shared';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -1167,6 +1167,25 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         modelRuntime: modelRuntimeCenter.client,
         tokenizer: kbTokenizer,
         logger,
+        checkCreditBalance: async (ctx, minCredits) => {
+          const summary = await creditQueryPort.getSpendableSummary(ctx);
+          if (summary.status === 'FROZEN') {
+            throw AppError.of({
+              code: 'CREDIT_ACCOUNT_FROZEN',
+              httpStatus: 403,
+              message: '积分账户已冻结，暂无法执行提问测试',
+              action: 'TOPUP_CREDITS',
+            });
+          }
+          if (summary.spendableNetAvailablePoints < minCredits) {
+            throw AppError.of({
+              code: 'BILLING_INSUFFICIENT_CREDITS',
+              httpStatus: 402,
+              message: '当前算力积分不足，请先充值后再进行提问测试',
+              action: 'TOPUP_CREDITS',
+            });
+          }
+        },
       }),
       assetService: createKbAssetService({
         db: dbHandle.db,

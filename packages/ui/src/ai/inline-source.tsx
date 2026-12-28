@@ -37,7 +37,7 @@ function SourceDetail({ entry, inspect }: { entry: InlineCitationEntry; inspect?
       <p>{entry.unavailableReason || entry.snippet}</p>
       {!entry.unavailableReason && !web && inspect && (
         <Popover.Close asChild>
-          <Button variant="text" size="sm" onClick={() => inspect(entry.key)}>查看完整切片</Button>
+          <Button variant="text" size="sm" onClick={() => inspect(entry.key)}>查看完整内容</Button>
         </Popover.Close>
       )}
       {!entry.unavailableReason && web && entry.url && isSafeExternalHttpUrl(entry.url) && (

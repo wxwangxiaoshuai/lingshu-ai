@@ -1,16 +1,22 @@
 import { bindRequest } from '../session/browser-context';
 import type {
   AgentReferenceCheckDto,
+  BatchSubmitKbDocumentsResultDto,
   CreateKbBody,
   CreateKbDocumentBody,
+  CreateKbDocumentsBatchBody,
   CreateKbQaBatchBody,
   KbChunkAssetId,
+  KbChunkEnabledFilter,
   KbChunkType,
   KbDocumentId,
   KbDocumentStatus,
+  KbDocumentStatusGroup,
   KbId,
   KbParentChunkAssetDto,
   KbParentChunkId,
+  KbSandboxAskBody,
+  KbSandboxAskOutputDto,
   KnowledgeBaseDto,
   KbSearchBody,
   KbSearchOutputDto,
@@ -139,12 +145,14 @@ export const merchantKbApi = {
       page: number;
       pageSize: number;
       status?: KbDocumentStatus;
+      statusGroup?: KbDocumentStatusGroup;
       keyword?: string;
       contentKind?: 'material' | 'qa_batch';
     },
   ): Promise<PagedResult<KbDocumentDto>> {
     const params = new URLSearchParams({ page: String(q.page), pageSize: String(q.pageSize) });
     if (q.status) params.set('status', q.status);
+    if (q.statusGroup) params.set('statusGroup', q.statusGroup);
     if (q.keyword?.trim()) params.set('keyword', q.keyword.trim());
     if (q.contentKind) params.set('contentKind', q.contentKind);
     return merchantFetch(`${BASE}/${encodeURIComponent(kbId)}/documents?${params.toString()}`);
@@ -152,6 +160,16 @@ export const merchantKbApi = {
 
   submitDocument(kbId: KbId, body: CreateKbDocumentBody): Promise<KbDocumentDto> {
     return merchantFetch(`${BASE}/${encodeURIComponent(kbId)}/documents`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  submitDocumentsBatch(
+    kbId: KbId,
+    body: CreateKbDocumentsBatchBody,
+  ): Promise<BatchSubmitKbDocumentsResultDto<KbDocumentDto>> {
+    return merchantFetch(`${BASE}/${encodeURIComponent(kbId)}/documents/batch`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
@@ -207,15 +225,24 @@ export const merchantKbApi = {
     docId: KbDocumentId,
     page: number,
     pageSize: number,
+    filter?: { readonly keyword?: string; readonly enabled?: KbChunkEnabledFilter },
   ): Promise<PagedResult<KbParentChunkDto>> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (filter?.keyword?.trim()) params.set('keyword', filter.keyword.trim());
+    if (filter?.enabled && filter.enabled !== 'all') params.set('enabled', filter.enabled);
     return merchantFetch(
       `${BASE}/${encodeURIComponent(kbId)}/documents/${encodeURIComponent(docId)}/chunks?${params.toString()}`,
     );
   },
 
-  listQa(kbId: KbId, page: number, pageSize: number): Promise<PagedResult<KbParentChunkDto>> {
+  listQa(
+    kbId: KbId,
+    page: number,
+    pageSize: number,
+    keyword?: string,
+  ): Promise<PagedResult<KbParentChunkDto>> {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (keyword?.trim()) params.set('keyword', keyword.trim());
     return merchantFetch(`${BASE}/${encodeURIComponent(kbId)}/qa?${params.toString()}`);
   },
 
@@ -237,6 +264,12 @@ export const merchantKbApi = {
     );
   },
 
+  deleteQaChunk(kbId: KbId, chunkId: KbParentChunkId): Promise<{ deleted: true; chunkId: KbParentChunkId }> {
+    return merchantFetch(`${BASE}/${encodeURIComponent(kbId)}/chunks/${encodeURIComponent(chunkId)}`, {
+      method: 'DELETE',
+    });
+  },
+
   getAssetDownloadUrl(
     assetId: KbChunkAssetId,
   ): Promise<{ downloadUrl: string; expiresAt: string }> {
@@ -245,6 +278,13 @@ export const merchantKbApi = {
 
   searchSandbox(body: KbSearchBody): Promise<KbSearchOutputDto> {
     return merchantFetch(`${BASE}/sandbox/search`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  askSandbox(body: KbSandboxAskBody): Promise<KbSandboxAskOutputDto> {
+    return merchantFetch(`${BASE}/sandbox/ask`, {
       method: 'POST',
       body: JSON.stringify(body),
     });

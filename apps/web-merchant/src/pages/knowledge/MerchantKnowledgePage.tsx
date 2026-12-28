@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, ChartNoAxesCombined, Layers, Library, Plus, ScanSearch } from 'lucide-react';
+import { ArrowLeft, BookOpen, Bot, ChartNoAxesCombined, Layers, Library, Plus, Sparkles } from 'lucide-react';
 import type { KbId } from '@lingshu/shared';
+import { KB_BIZ_SCOPE_CATEGORY_LABELS } from '@lingshu/shared';
 import { KB_SCOPE_LABELS, KB_STATUS_LABELS } from '@lingshu/shared/kb-labels';
 import {
   AlertDialog,
@@ -21,7 +22,7 @@ import { merchantKbApi, type MerchantKbDto } from '../../api/kb-api';
 import { useMerchantSession } from '../../session/merchant-session';
 import { KbAnalyticsTab } from './components/KbAnalyticsTab';
 import { KbDocumentsPanel } from './components/KbDocumentsPanel';
-import { KbFormModal } from './components/KbFormModal';
+import { KbFormModal, KB_QUICK_TEMPLATES, type KbQuickTemplate } from './components/KbFormModal';
 import { KbPlatformCatalogTab } from './components/KbPlatformCatalogTab';
 import { KbQaPanel } from './components/KbQaPanel';
 import { KbSandboxTab } from './components/KbSandboxTab';
@@ -34,7 +35,20 @@ type DetailSubView = 'DOCS' | 'QA';
 const ALLOWED_KB_TABS = new Set<TopTab>(['kbs', 'platform', 'sandbox', 'analytics']);
 const ALLOWED_KB_SUBVIEWS = new Set<DetailSubView>(['DOCS', 'QA']);
 
-/** 商家端 /knowledge 知识库工作台（1:1 对齐 957 knowledge.html 4 Tab 与书架/单库详情） */
+function syncKnowledgeUrl(tab: TopTab, kbId: KbId | null, subView: DetailSubView) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('tab', tab);
+  if (tab === 'kbs' && kbId) {
+    url.searchParams.set('kbId', kbId);
+    url.searchParams.set('subView', subView);
+  } else {
+    url.searchParams.delete('kbId');
+    url.searchParams.delete('subView');
+  }
+  window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+}
+
+/** 商家端 /knowledge 知识库工作台（4 Tab 去术语化 + URL 状态同步 + 关联员工透出） */
 export function MerchantKnowledgePage() {
   const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const initialTabParam = searchParams.get('tab') as TopTab | null;
@@ -57,20 +71,11 @@ export function MerchantKnowledgePage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingKb, setEditingKb] = useState<MerchantKbDto | null>(null);
+  const [initialTemplate, setInitialTemplate] = useState<KbQuickTemplate | null>(null);
   const [deletingKb, setDeletingKb] = useState<MerchantKbDto | null>(null);
   const [unmountingKb, setUnmountingKb] = useState<MerchantKbDto | null>(null);
   const [kbRefNames, setKbRefNames] = useState<readonly string[]>([]);
   const [busyAction, setBusyAction] = useState(false);
-
-  const loadKbRefs = async (kbId: MerchantKbDto['id']) => {
-    setKbRefNames([]);
-    try {
-      const refs = await merchantKbApi.getKbReferences(kbId);
-      setKbRefNames(refs.affectedAgents.map((a) => a.agentName));
-    } catch {
-      setKbRefNames([]);
-    }
-  };
   const [sandboxPresetQuery, setSandboxPresetQuery] = useState<string | undefined>(undefined);
 
   const roleCtx: KbRoleContext = useMemo(
@@ -89,7 +94,7 @@ export function MerchantKnowledgePage() {
       setMountedPlatformKbs(res.mountedPlatformKbs);
       const merged = [...res.ownKbs, ...res.mountedPlatformKbs];
       setSelectedKbId((curr) => {
-        const candidate = preferredId ?? curr;
+        const candidate = preferredId !== undefined ? preferredId : curr;
         return candidate && merged.some((k) => k.id === candidate) ? candidate : null;
       });
     } catch (err) {
@@ -103,24 +108,29 @@ export function MerchantKnowledgePage() {
     void loadKbs(initialKbIdParam);
   }, [loadKbs, initialKbIdParam]);
 
+  useEffect(() => {
+    if (!loading && !loadError) syncKnowledgeUrl(activeTab, selectedKbId, subView);
+  }, [activeTab, selectedKbId, subView, loading, loadError]);
+
   const selectedKb = useMemo(() => allKbs.find((k) => k.id === selectedKbId) ?? null, [allKbs, selectedKbId]);
   const selectedCanWrite = selectedKb ? canWriteKb(roleCtx, selectedKb) : false;
   const readOnlyReason = selectedKb ? getReadOnlyReason(roleCtx, selectedKb) : null;
   const canCreate = roleCtx.role === 'tenant_owner' || roleCtx.role === 'store_manager';
 
-  const openCreateModal = () => {
+  const loadKbRefs = async (kbId: MerchantKbDto['id']) => {
+    setKbRefNames([]);
+    try {
+      const refs = await merchantKbApi.getKbReferences(kbId);
+      setKbRefNames(refs.affectedAgents.map((a) => a.agentName));
+    } catch {
+      setKbRefNames([]);
+    }
+  };
+
+  const openCreateModal = (tpl: KbQuickTemplate | null = null) => {
     setEditingKb(null);
+    setInitialTemplate(tpl);
     setFormOpen(true);
-  };
-
-  const requestDeleteKb = (kb: MerchantKbDto) => {
-    setDeletingKb(kb);
-    void loadKbRefs(kb.id);
-  };
-
-  const requestUnmountKb = (kb: MerchantKbDto) => {
-    setUnmountingKb(kb);
-    void loadKbRefs(kb.id);
   };
 
   const handleDeleteKb = async () => {
@@ -130,7 +140,7 @@ export function MerchantKnowledgePage() {
       await merchantKbApi.deleteKb(deletingKb.id);
       toast.success(`已删除知识库《${deletingKb.name}》`);
       setDeletingKb(null);
-      await loadKbs();
+      await loadKbs(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除知识库失败');
     } finally {
@@ -145,7 +155,7 @@ export function MerchantKnowledgePage() {
       await merchantKbApi.unmountPlatformKb(unmountingKb.id);
       toast.success(`已取消挂载《${unmountingKb.name}》`);
       setUnmountingKb(null);
-      await loadKbs();
+      await loadKbs(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '取消挂载失败');
     } finally {
@@ -154,6 +164,7 @@ export function MerchantKnowledgePage() {
   };
 
   const showTopCreateAction = activeTab === 'kbs' && !selectedKb && canCreate && allKbs.length > 0;
+  const boundAgents = selectedKb?.boundAgentNames ?? [];
 
   return (
     <PageContainer
@@ -161,7 +172,7 @@ export function MerchantKnowledgePage() {
       title="知识库"
       actions={
         showTopCreateAction ? (
-          <Button type="button" variant="primary" size="sm" onClick={openCreateModal}>
+          <Button type="button" variant="primary" size="sm" onClick={() => openCreateModal()}>
             <Plus className="size-3.5" aria-hidden="true" />
             新建知识库
           </Button>
@@ -177,10 +188,10 @@ export function MerchantKnowledgePage() {
             setActiveTab(tab);
           }}
           items={[
-            { value: 'kbs', label: <span className="inline-flex items-center gap-1.5"><Library className="size-4" aria-hidden="true" />知识库</span> },
-            { value: 'platform', label: <span className="inline-flex items-center gap-1.5"><Layers className="size-4" aria-hidden="true" />平台行业库</span> },
-            { value: 'sandbox', label: <span className="inline-flex items-center gap-1.5"><ScanSearch className="size-4" aria-hidden="true" />召回测试</span> },
-            { value: 'analytics', label: <span className="inline-flex items-center gap-1.5"><ChartNoAxesCombined className="size-4" aria-hidden="true" />效果洞察</span> },
+            { value: 'kbs', label: <span className="inline-flex items-center gap-1.5"><Library className="size-4" aria-hidden="true" />我的知识库</span> },
+            { value: 'platform', label: <span className="inline-flex items-center gap-1.5"><Layers className="size-4" aria-hidden="true" />官方行业库</span> },
+            { value: 'sandbox', label: <span className="inline-flex items-center gap-1.5"><Sparkles className="size-4" aria-hidden="true" />提问测试</span> },
+            { value: 'analytics', label: <span className="inline-flex items-center gap-1.5"><ChartNoAxesCombined className="size-4" aria-hidden="true" />使用效果</span> },
           ]}
         />
 
@@ -195,18 +206,30 @@ export function MerchantKnowledgePage() {
           loading ? (
             <PageSkeleton variant="table" />
           ) : loadError && !allKbs.length ? null : allKbs.length === 0 ? (
-            <EmptyState
-              icon={<BookOpen className="size-5" aria-hidden="true" />}
-              title="还没有知识库"
-              description="创建企业或门店知识库，上传产品手册、价目表与标准问答，或前往「平台行业库」一键挂载官方资料。"
-              actionLabel={canCreate ? '新建首个知识库' : undefined}
-              onAction={canCreate ? openCreateModal : undefined}
-            />
+            <div className="space-y-4">
+              <EmptyState
+                icon={<BookOpen className="size-5" aria-hidden="true" />}
+                title="把门店资料放进来，AI 马上就能照着回答客户"
+                description="你可以上传价目表、服务手册或海报，也可以直接选用下方的常见场景模板一键建库，或去「官方行业库」挑选现成资料。"
+                actionLabel={canCreate ? '新建首个知识库' : undefined}
+                onAction={canCreate ? () => openCreateModal() : undefined}
+              />
+              {canCreate ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {KB_QUICK_TEMPLATES.map((tpl) => (
+                    <Button key={tpl.key} type="button" variant="secondary" size="sm" onClick={() => openCreateModal(tpl)}>
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      {tpl.name}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ) : selectedKb ? (
             <div className="min-w-0 space-y-4">
               <Button type="button" variant="text" size="sm" onClick={() => setSelectedKbId(null)}>
                 <ArrowLeft className="size-3.5" aria-hidden="true" />
-                返回知识库列表
+                返回我的知识库
               </Button>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -214,10 +237,9 @@ export function MerchantKnowledgePage() {
                   <KnowledgeIcon value={selectedKb.icon} />
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Text as="h2" size="section" weight="semibold" className="break-words">
-                        {selectedKb.name}
-                      </Text>
+                      <Text as="h2" size="section" weight="semibold" className="break-words">{selectedKb.name}</Text>
                       <Tag tone="blue">{KB_SCOPE_LABELS[selectedKb.scope]}</Tag>
+                      {selectedKb.bizScope ? <Tag tone="wathet">{KB_BIZ_SCOPE_CATEGORY_LABELS[selectedKb.bizScope] ?? selectedKb.bizScope}</Tag> : null}
                       {roleCtx.storeCount > 1 && selectedKb.storeId && storeNameMap[selectedKb.storeId] ? (
                         <Tag tone="gray">{storeNameMap[selectedKb.storeId]}</Tag>
                       ) : null}
@@ -225,47 +247,47 @@ export function MerchantKnowledgePage() {
                         {KB_STATUS_LABELS[selectedKb.status]}
                       </StatusBadge>
                     </div>
-                    <Text as="p" size="label" tone="muted" mono>
-                      {selectedKb.docCount} 份文档 · {selectedKb.chunkCount} 条切片
-                      {selectedKb.description ? ` · ${selectedKb.description}` : ''}
-                    </Text>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Text size="label" tone="muted" mono>
+                        {selectedKb.docCount} 份资料 · {selectedKb.chunkCount} 条内容
+                      </Text>
+                      <Text size="label" tone="muted" className="inline-flex items-center gap-1">
+                        <Bot className="size-3.5" aria-hidden="true" />
+                        {boundAgents.length > 0
+                          ? `已关联：${boundAgents.slice(0, 3).join('、')}${boundAgents.length > 3 ? ` 等 ${boundAgents.length} 位数字员工` : ''}`
+                          : '供全部数字员工按需检索'}
+                      </Text>
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {selectedKb.status !== 'ARCHIVED' ? (
+                  {selectedKb.status !== 'ARCHIVED' && roleCtx.role !== 'store_operator' ? (
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant="primary"
                       size="sm"
                       onClick={() => {
                         setTestKb(selectedKb);
                         setActiveTab('sandbox');
                       }}
                     >
-                      召回测试
+                      <Sparkles className="size-3.5" aria-hidden="true" />
+                      试问 AI
                     </Button>
                   ) : null}
                   {selectedCanWrite ? (
                     <>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          setEditingKb(selectedKb);
-                          setFormOpen(true);
-                        }}
-                      >
+                      <Button type="button" variant="secondary" size="sm" onClick={() => { setEditingKb(selectedKb); setInitialTemplate(null); setFormOpen(true); }}>
                         编辑信息
                       </Button>
-                      <Button type="button" variant="danger-outline" size="sm" onClick={() => requestDeleteKb(selectedKb)}>
-                        删除知识库
+                      <Button type="button" variant="danger-outline" size="sm" onClick={() => { setDeletingKb(selectedKb); void loadKbRefs(selectedKb.id); }}>
+                        删除
                       </Button>
                     </>
                   ) : null}
                   {mountedIds.has(selectedKb.id) && canMountPlatformCatalog(roleCtx.role) ? (
-                    <Button type="button" variant="danger-outline" size="sm" onClick={() => requestUnmountKb(selectedKb)}>
+                    <Button type="button" variant="danger-outline" size="sm" onClick={() => { setUnmountingKb(selectedKb); void loadKbRefs(selectedKb.id); }}>
                       取消挂载
                     </Button>
                   ) : null}
@@ -284,11 +306,11 @@ export function MerchantKnowledgePage() {
 
               {readOnlyReason === 'PLATFORM' ? (
                 <InlineCallout tone="info">
-                  平台官方行业库为只读资产，可查阅资料并参与数字员工检索，如需调整可取消挂载或补充自有资料。
+                  官方行业库由平台统一维护，当前为只读视图；如需补充本店专属内容，可在「我的知识库」中新建自有知识库。
                 </InlineCallout>
               ) : readOnlyReason === 'BRAND_FOR_MANAGER' ? (
                 <InlineCallout tone="info">
-                  品牌通用知识库由企业老板统一维护，当前为只读视图。如需补充本店专属资料，请切换或新建门店专属知识库。
+                  品牌通用知识库由企业老板统一维护，当前为只读视图；如需补充本店专属资料，请切换或新建门店专属知识库。
                 </InlineCallout>
               ) : null}
 
@@ -304,16 +326,10 @@ export function MerchantKnowledgePage() {
               mountedIds={mountedIds}
               storeNameMap={storeNameMap}
               roleCtx={roleCtx}
-              onOpen={(kb) => {
-                setSelectedKbId(kb.id);
-                setSubView('DOCS');
-              }}
-              onEdit={(kb) => {
-                setEditingKb(kb);
-                setFormOpen(true);
-              }}
-              onDelete={requestDeleteKb}
-              onUnmount={requestUnmountKb}
+              onOpen={(kb) => { setSelectedKbId(kb.id); setSubView('DOCS'); }}
+              onEdit={(kb) => { setEditingKb(kb); setInitialTemplate(null); setFormOpen(true); }}
+              onDelete={(kb) => { setDeletingKb(kb); void loadKbRefs(kb.id); }}
+              onUnmount={(kb) => { setUnmountingKb(kb); void loadKbRefs(kb.id); }}
             />
           )
         ) : activeTab === 'platform' ? (
@@ -326,11 +342,7 @@ export function MerchantKnowledgePage() {
             initialKb={testKb}
             initialQuery={sandboxPresetQuery}
             onClearInitialQuery={() => setSandboxPresetQuery(undefined)}
-            onJumpToQaEdit={(kbId) => {
-              setSelectedKbId(kbId);
-              setSubView('QA');
-              setActiveTab('kbs');
-            }}
+            onJumpToQaEdit={(kbId) => { setSelectedKbId(kbId); setSubView('QA'); setActiveTab('kbs'); }}
           />
         ) : (
           <KbAnalyticsTab
@@ -341,6 +353,11 @@ export function MerchantKnowledgePage() {
               setSandboxPresetQuery(q);
               setActiveTab('sandbox');
             }}
+            onOpenKb={(kbId) => {
+              setSelectedKbId(kbId);
+              setSubView('DOCS');
+              setActiveTab('kbs');
+            }}
           />
         )}
       </div>
@@ -349,49 +366,37 @@ export function MerchantKnowledgePage() {
         open={formOpen}
         onOpenChange={setFormOpen}
         editingKb={editingKb}
+        initialTemplate={initialTemplate}
         roleCtx={roleCtx}
         stores={stores}
-        onSaved={(saved) => {
-          if (!editingKb) setSubView('DOCS');
-          void loadKbs(saved.id);
-        }}
+        onSaved={(saved) => { if (!editingKb) setSubView('DOCS'); void loadKbs(saved.id); }}
       />
 
       <AlertDialog
         open={Boolean(deletingKb)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeletingKb(null);
-            setKbRefNames([]);
-          }
-        }}
+        onOpenChange={(open) => { if (!open) { setDeletingKb(null); setKbRefNames([]); } }}
         tone="danger"
         title="确认删除知识库"
         description={
           kbRefNames.length > 0
-            ? `知识库《${deletingKb?.name ?? ''}》当前被 ${kbRefNames.join('、')} 精准绑定。删除后将自动解除绑定并回退默认知识库策略，全部文档与切片索引将一并移除且不可恢复。`
-            : `删除《${deletingKb?.name ?? ''}》后，库内全部文档与切片索引将一并移除且不可恢复。`
+            ? `知识库《${deletingKb?.name ?? ''}》当前已关联数字员工：${kbRefNames.join('、')}。删除后将自动解除关联，库内全部资料与问答将一并移除且不可恢复。`
+            : `删除《${deletingKb?.name ?? ''}》后，库内全部资料与问答将一并移除且不可恢复。`
         }
-        confirmLabel={kbRefNames.length > 0 ? '解除绑定并删除' : '确认删除'}
+        confirmLabel={kbRefNames.length > 0 ? '解除关联并删除' : '确认删除'}
         loading={busyAction}
         onConfirm={() => void handleDeleteKb()}
       />
 
       <AlertDialog
         open={Boolean(unmountingKb)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setUnmountingKb(null);
-            setKbRefNames([]);
-          }
-        }}
-        title="确认取消挂载平台行业库"
+        onOpenChange={(open) => { if (!open) { setUnmountingKb(null); setKbRefNames([]); } }}
+        title="确认取消挂载官方行业库"
         description={
           kbRefNames.length > 0
-            ? `官方行业库《${unmountingKb?.name ?? ''}》当前被 ${kbRefNames.join('、')} 精准绑定。取消挂载后将自动解除绑定并回退默认策略，后续可随时重新挂载。`
-            : `取消挂载《${unmountingKb?.name ?? ''}》后，数字员工将不再检索该官方行业库；后续可随时重新挂载。`
+            ? `官方行业库《${unmountingKb?.name ?? ''}》当前已关联数字员工：${kbRefNames.join('、')}。取消挂载后将自动解除关联，后续可随时重新挂载。`
+            : `取消挂载《${unmountingKb?.name ?? ''}》后，数字员工将不再引用该行业库资料；后续可随时重新挂载。`
         }
-        confirmLabel={kbRefNames.length > 0 ? '解除绑定并取消挂载' : '取消挂载'}
+        confirmLabel={kbRefNames.length > 0 ? '解除关联并取消挂载' : '取消挂载'}
         loading={busyAction}
         onConfirm={() => void handleUnmountPlatform()}
       />

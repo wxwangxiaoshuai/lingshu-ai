@@ -83,16 +83,16 @@ describe('FR-20：句内引用泡泡流式解析、防闪现、嵌套样式与�
     expect(screen.queryByText(/\[kb:99\]/)).toBeNull();
     expect(screen.getByText('代码块中的 [kb:1] 保持原样')).toBeTruthy();
 
-    // 点击知识库泡泡 → 展开原位摘录卡 → 点击查看完整切片触发 Modal 回调
+    // 点击知识库泡泡 → 展开原位摘录卡 → 点击查看完整内容触发 Modal 回调
     fireEvent.click(screen.getByRole('button', { name: '查看来源：2026 春节门店营业与放假通知.pdf' }));
     expect(screen.getByText(/除夕营业至 16:00/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '查看完整切片' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看完整内容' }));
     expect(onInspectKbCitation).toHaveBeenCalledWith('cite_kb_1');
 
-    // 点击无权知识库泡泡 → 仅显示不可用原因，不提供查看完整切片
+    // 点击无权知识库泡泡 → 仅显示不可用原因，不提供查看完整内容
     fireEvent.click(screen.getByRole('button', { name: '查看来源：内部薪酬制度.docx' }));
     expect(screen.getByText('当前角色无权查看该资料原文')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '查看完整切片' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '查看完整内容' })).toBeNull();
 
     // 点击联网泡泡 → 展示安全外链
     fireEvent.click(screen.getByRole('button', { name: '查看来源：2026 本地生活春节消费趋势报告' }));

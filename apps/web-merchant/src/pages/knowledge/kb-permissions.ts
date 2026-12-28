@@ -141,3 +141,50 @@ export const KB_IMAGE_ACCEPT_MIMES: readonly string[] = [
   'image/jpeg',
   'image/webp',
 ];
+
+export const KB_UNIFIED_ACCEPT_MIMES: readonly string[] = [
+  ...KB_DOC_ACCEPT_MIMES,
+  ...KB_IMAGE_ACCEPT_MIMES,
+];
+
+/** 按文件 MIME 或扩展名自动区分图片与文档，避免用户手动切 Tab */
+export function inferUploadSourceType(file: Pick<File, 'name' | 'type'>): 'FILE' | 'IMAGE' {
+  const mime = file.type.trim().toLowerCase();
+  if (mime.startsWith('image/')) return 'IMAGE';
+  if (/\.(png|jpe?g|webp)$/i.test(file.name)) return 'IMAGE';
+  return 'FILE';
+}
+
+/** 计算资料/问答的生效周期提示（未生效 / 有效期至 / 已过期） */
+export function resolveValidityBadge(
+  effectiveFrom: string | null | undefined,
+  expiresAt: string | null | undefined,
+  nowMs = Date.now(),
+): { readonly label: string; readonly tone: TagTone } | null {
+  if (!effectiveFrom && !expiresAt) return null;
+  if (expiresAt) {
+    const exp = Date.parse(expiresAt);
+    if (!Number.isNaN(exp) && exp < nowMs) {
+      return { label: `已过期（${expiresAt.slice(0, 10)}）`, tone: 'red' };
+    }
+  }
+  if (effectiveFrom) {
+    const start = Date.parse(effectiveFrom);
+    if (!Number.isNaN(start) && start > nowMs) {
+      return { label: `将于 ${effectiveFrom.slice(0, 10)} 生效`, tone: 'orange' };
+    }
+  }
+  if (expiresAt) {
+    return { label: `有效期至 ${expiresAt.slice(0, 10)}`, tone: 'gray' };
+  }
+  return null;
+}
+
+/** 面向中小企业的聚合状态文案 */
+export function getFriendlyDocStatusLabel(status: KbDocumentStatus): string {
+  if (status === 'READY') return '已生效';
+  if (status === 'FAILED') return '学习失败';
+  if (status === 'REJECTED_UNSAFE') return '审核未通过';
+  if (status === 'QUEUED') return '排队学习中';
+  return 'AI 学习中';
+}

@@ -118,6 +118,26 @@
   box-shadow: var(--shadow-card);
 }
 
+.kb-shelf-card[data-interactive="true"] {
+  cursor: pointer;
+}
+
+.kb-shelf-card .kb-shelf-trigger {
+  position: static;
+}
+
+.kb-shelf-card .kb-shelf-trigger::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.kb-shelf-card .kb-shelf-actions {
+  position: relative;
+  z-index: 1;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .kb-book {
     transition: transform 200ms ease;

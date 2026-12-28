@@ -14,16 +14,21 @@ import {
   TenantIndustrySchema,
   type AdminKbReferenceCheckDto,
   type AgentReferenceCheckDto,
+  type BatchSubmitKbDocumentItemResultDto,
+  type BatchSubmitKbDocumentsResultDto,
   type CreateKbBody,
   type CreateKbDocumentBody,
+  type CreateKbDocumentsBatchBody,
   type CreateKbQaBatchBody,
   type CreatePlatformKbBody,
   type FileId,
   type JobQueuePort,
   type KbChunkAssetId,
+  type KbChunkEnabledFilter,
   type KbCleanupDeletedJobPayload,
   type KbDocumentId,
   type KbDocumentStatus,
+  type KbDocumentStatusGroup,
   type KbId,
   type KbIngestJobPayload,
   type KbParentChunkAssetDto,
@@ -246,26 +251,93 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
     });
   }
 
+  /** 批量加载租户下各知识库绑定的数字员工名称映射（分离 TenantTx 与 PlatformTx，避免品牌类型冲突与单连接并发） */
+  async function loadBoundAgentNamesMap(
+    ctx: TenantContext,
+    bindings: readonly { readonly agentCode: string; readonly boundKbIds: readonly string[] }[],
+  ): Promise<Map<string, string[]>> {
+    const map = new Map<string, string[]>();
+    if (bindings.every((b) => b.boundKbIds.length === 0)) return map;
+    const presets = await withPlatformAdminTransaction(deps.db, (tx) =>
+      agentPresetRepository.listPresetsPlatform(tx, {}),
+    );
+    const presetNameMap = new Map(presets.map((p) => [p.agentCode, p.name]));
+    for (const binding of bindings) {
+      const displayName = presetNameMap.get(binding.agentCode) ?? binding.agentCode;
+      for (const kbId of binding.boundKbIds) {
+        const list = map.get(kbId) ?? [];
+        if (!list.includes(displayName)) list.push(displayName);
+        map.set(kbId, list);
+      }
+    }
+    return map;
+  }
+
+  /** 统一可读知识库解析：allowUnmountedPlatform 仅限只读列表/问答/切片预览，严格校验 PUBLISHED 与行业可见性 */
+  async function resolveReadableKb(
+    ctx: TenantContext,
+    kbId: KbId,
+    opts?: { readonly allowUnmountedPlatform?: boolean },
+  ): Promise<KnowledgeBaseRow> {
+    const { own, mountedIds, tenantIndustry } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      const foundOwn = await kbRepository.findById(tx, ctx.tenantId, kbId);
+      if (foundOwn) return { own: foundOwn, mountedIds: [] as KbId[], tenantIndustry: null as string | null };
+      const mounted = await kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId);
+      const tenant = opts?.allowUnmountedPlatform ? await tenantRepository.findById(tx, ctx.tenantId) : null;
+      return { own: null, mountedIds: mounted, tenantIndustry: tenant?.industry ?? null };
+    });
+    if (own) {
+      if (!canReadOwnKb(ctx, own)) {
+        throw AppError.forbidden('门店角色无权访问其他门店专属知识库');
+      }
+      return own;
+    }
+
+    const isMounted = mountedIds.includes(kbId);
+    if (!isMounted && !opts?.allowUnmountedPlatform) {
+      throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在或无权访问' });
+    }
+    const platformKb = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+      kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId),
+    );
+    if (!platformKb || platformKb.scope !== 'PLATFORM_SHARED' || platformKb.status !== 'PUBLISHED') {
+      throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在或无权访问' });
+    }
+    if (!isMounted && platformKb.industry !== null) {
+      if (!tenantIndustry || tenantIndustry === 'general' || platformKb.industry !== tenantIndustry) {
+        throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在或无权访问' });
+      }
+    }
+    return platformKb;
+  }
+
   return {
     async listMerchantKbs(ctx: TenantContext): Promise<{
-      readonly ownKbs: KnowledgeBaseRow[];
-      readonly mountedPlatformKbs: KnowledgeBaseRow[];
+      readonly ownKbs: Array<KnowledgeBaseRow & { readonly boundAgentNames: readonly string[] }>;
+      readonly mountedPlatformKbs: Array<KnowledgeBaseRow & { readonly boundAgentNames: readonly string[] }>;
     }> {
-      const { ownKbs, mountedIds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => ({
-        ownKbs: (await kbRepository.listByTenant(tx, ctx.tenantId)).filter((kb) => canReadOwnKb(ctx, kb)),
-        mountedIds: await kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
-      }));
-      const mountedPlatformKbs =
+      const { ownKbs, mountedIds, bindings } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const listedOwn = (await kbRepository.listByTenant(tx, ctx.tenantId)).filter((kb) => canReadOwnKb(ctx, kb));
+        const listedMounted = await kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId);
+        const listedBindings = await tenantAgentBindingRepository.listByTenant(tx, ctx.tenantId);
+        return { ownKbs: listedOwn, mountedIds: listedMounted, bindings: listedBindings };
+      });
+      const [mountedPlatformKbs, boundMap] = await Promise.all([
         mountedIds.length > 0
-          ? await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+          ? withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
               kbRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
                 scope: 'PLATFORM_SHARED',
                 status: 'PUBLISHED',
                 kbIds: mountedIds,
               }),
             )
-          : [];
-      return { ownKbs, mountedPlatformKbs };
+          : Promise.resolve([] as KnowledgeBaseRow[]),
+        loadBoundAgentNamesMap(ctx, bindings),
+      ]);
+      return {
+        ownKbs: ownKbs.map((kb) => ({ ...kb, boundAgentNames: boundMap.get(kb.id) ?? [] })),
+        mountedPlatformKbs: mountedPlatformKbs.map((kb) => ({ ...kb, boundAgentNames: boundMap.get(kb.id) ?? [] })),
+      };
     },
 
     async createMerchantKb(ctx: TenantContext, body: CreateKbBody): Promise<KnowledgeBaseRow> {
@@ -309,27 +381,16 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
-    async getKbDetail(ctx: TenantContext, kbId: KbId): Promise<KnowledgeBaseRow> {
-      const own = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        kbRepository.findById(tx, ctx.tenantId, kbId),
+    async getKbDetail(
+      ctx: TenantContext,
+      kbId: KbId,
+    ): Promise<KnowledgeBaseRow & { readonly boundAgentNames: readonly string[] }> {
+      const kb = await resolveReadableKb(ctx, kbId);
+      const bindings = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        tenantAgentBindingRepository.listByTenant(tx, ctx.tenantId),
       );
-      if (own) {
-        if (!canReadOwnKb(ctx, own)) {
-          throw AppError.forbidden('门店角色无权访问其他门店专属知识库');
-        }
-        return own;
-      }
-
-      const mountedIds = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-        kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
-      );
-      if (mountedIds.includes(kbId)) {
-        const platformKb = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
-          kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId),
-        );
-        if (platformKb && platformKb.status === 'PUBLISHED') return platformKb;
-      }
-      throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在或无权访问' });
+      const boundMap = await loadBoundAgentNamesMap(ctx, bindings);
+      return { ...kb, boundAgentNames: boundMap.get(kb.id) ?? [] };
     },
 
     async updateMerchantKb(ctx: TenantContext, kbId: KbId, body: UpdateKbBody): Promise<KnowledgeBaseRow> {
@@ -694,18 +755,73 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       return doc;
     },
 
+    /** 服务端原生批量提交文档（上限 10 份）：前置统一鉴权，逐项处理并捕获单条错误返回结构化回执，绝不中途上抛丢失成功项 */
+    async submitDocumentsBatch(
+      ctx: TenantContext,
+      kbId: KbId,
+      body: CreateKbDocumentsBatchBody,
+    ): Promise<BatchSubmitKbDocumentsResultDto<KbDocumentRow>> {
+      const kb = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        kbRepository.findById(tx, ctx.tenantId, kbId),
+      );
+      if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+      assertCanWriteKb(ctx, kb);
+
+      const results: BatchSubmitKbDocumentItemResultDto<KbDocumentRow>[] = [];
+      let createdCount = 0;
+      let duplicateCount = 0;
+      let failedCount = 0;
+
+      for (let i = 0; i < body.items.length; i += 1) {
+        const item = body.items[i]!;
+        try {
+          const doc = await this.submitDocument(ctx, kbId, item);
+          createdCount += 1;
+          results.push({ index: i, title: item.title, status: 'CREATED', document: doc });
+        } catch (err) {
+          if (err instanceof AppError && err.code === 'KB_DUPLICATE_DOCUMENT') {
+            duplicateCount += 1;
+            const meta = (err.meta ?? {}) as Record<string, unknown>;
+            results.push({
+              index: i,
+              title: item.title,
+              status: 'DUPLICATE',
+              existingDocumentId:
+                typeof meta.existingDocumentId === 'string' ? (meta.existingDocumentId as KbDocumentId) : undefined,
+              existingDocumentTitle:
+                typeof meta.existingDocumentTitle === 'string' ? meta.existingDocumentTitle : item.title,
+              errorCode: err.code,
+              errorMessage: err.message,
+            });
+          } else {
+            failedCount += 1;
+            results.push({
+              index: i,
+              title: item.title,
+              status: 'FAILED',
+              errorCode: err instanceof AppError ? err.code : 'UNKNOWN_ERROR',
+              errorMessage: err instanceof Error ? err.message : '提交失败，请稍后重试',
+            });
+          }
+        }
+      }
+
+      return { results, createdCount, duplicateCount, failedCount };
+    },
+
     async listDocuments(
       ctx: TenantContext,
       kbId: KbId,
       query: {
         status?: KbDocumentStatus;
+        statusGroup?: KbDocumentStatusGroup;
         keyword?: string;
         page: number;
         pageSize: number;
         contentKind?: 'material' | 'qa_batch';
       },
     ) {
-      const kb = await this.getKbDetail(ctx, kbId);
+      const kb = await resolveReadableKb(ctx, kbId, { allowUnmountedPlatform: true });
       const targetTenantId = kb.tenantId as TenantId;
       return withTenantTransaction(deps.db, targetTenantId, (tx) =>
         kbDocumentRepository.listDocuments(tx, targetTenantId, kbId, query),
@@ -801,15 +917,37 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       });
     },
 
-    async listQa(ctx: TenantContext, kbId: KbId, page: number, pageSize: number) {
-      const kb = await this.getKbDetail(ctx, kbId);
+    async listQa(ctx: TenantContext, kbId: KbId, page: number, pageSize: number, keyword?: string) {
+      const kb = await resolveReadableKb(ctx, kbId, { allowUnmountedPlatform: true });
       const targetTenantId = kb.tenantId as TenantId;
       return withTenantTransaction(deps.db, targetTenantId, (tx) =>
-        kbDocumentRepository.listQaParentChunks(tx, targetTenantId, kbId, page, pageSize),
+        kbDocumentRepository.listQaParentChunks(tx, targetTenantId, kbId, page, pageSize, keyword),
       );
     },
 
+    /** 删除单条标准问答切片：限 QA 切片且校验写权限，同事务软删父/子/资产并递减 chunkCount */
+    async deleteQaChunk(ctx: TenantContext, kbId: KbId, chunkId: KbParentChunkId): Promise<void> {
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
+        if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
+        assertCanWriteKb(ctx, kb);
+        const existing = await kbDocumentRepository.findParentChunkById(tx, ctx.tenantId, chunkId);
+        if (!existing || existing.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_CHUNK_NOT_FOUND', httpStatus: 404, message: '标准问答不存在' });
+        }
+        if (existing.chunkType !== 'QA') {
+          throw AppError.validation({ chunkId: ['仅标准问答支持单独删除，文档段落请使用停用开关'] });
+        }
+        const deleted = await kbDocumentRepository.softDeleteQaParentChunk(tx, ctx.tenantId, kbId, chunkId);
+        if (deleted) {
+          await kbRepository.adjustStats(tx, ctx.tenantId, kbId, { chunkCount: -1 });
+        }
+      });
+    },
+
     async exportQa(ctx: TenantContext, kbId: KbId, format: 'json' | 'csv'): Promise<{ contentType: string; body: string }> {
+      // 批量导出须自有或已挂载，禁止绕过挂载拖取未挂载官方行业库全量问答
+      await resolveReadableKb(ctx, kbId);
       const { items } = await this.listQa(ctx, kbId, 1, 5000);
       if (format === 'json') {
         return {
@@ -844,8 +982,15 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       return { contentType: 'text/csv; charset=utf-8', body: lines.join('\n') };
     },
 
-    async listDocChunks(ctx: TenantContext, kbId: KbId, docId: KbDocumentId, page: number, pageSize: number) {
-      const kb = await this.getKbDetail(ctx, kbId);
+    async listDocChunks(
+      ctx: TenantContext,
+      kbId: KbId,
+      docId: KbDocumentId,
+      page: number,
+      pageSize: number,
+      filter?: { readonly keyword?: string; readonly enabled?: KbChunkEnabledFilter },
+    ) {
+      const kb = await resolveReadableKb(ctx, kbId, { allowUnmountedPlatform: true });
       const targetTenantId = kb.tenantId as TenantId;
       return withTenantTransaction(deps.db, targetTenantId, async (tx) => {
         const doc = await kbDocumentRepository.findDocumentById(tx, targetTenantId, docId);
@@ -860,6 +1005,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           ver,
           page,
           pageSize,
+          filter,
         );
         const assets = await kbDocumentRepository.listAssetsByParentIds(
           tx,
