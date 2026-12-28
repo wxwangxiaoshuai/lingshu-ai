@@ -201,7 +201,7 @@ export function AiTeamSection() {
             mentionRatePct={33}
             probeMode="CLOUD_LIGHT"
             previewAnchorPageId="ganch_demo_01"
-            previewAnchorUrl="https://p.lingshu.ai/chunxi-dental"
+            previewAnchorUrl="https://p.cyjhub.com/chunxi-dental"
             upgradeHint="名片页已就绪但处于未收录保护状态，升级轻量获客组即可一键开启全网收录"
             lostKeywords={[
               { keyword: '成都春熙路种植牙哪家靠谱', topCompetitor: '某连锁口腔', probeResultId: 'gpres_demo_01' },
@@ -210,7 +210,7 @@ export function AiTeamSection() {
           <GeoAnchorSyncCard
             anchorPageId="ganch_demo_01"
             storeName="春熙路旗舰口腔诊所"
-            publicUrl="https://p.lingshu.ai/chunxi-dental"
+            publicUrl="https://p.cyjhub.com/chunxi-dental"
             compliancePassed
             approvalId="apv_demo_geo_01"
             canDecide
@@ -505,7 +505,7 @@ export function AiTeamSection() {
               mediaKind="speech"
               status="COMPLETED"
               executionId="led_gallery_tts"
-              promptSummary="欢迎光临灵枢咖啡馆，周末限定手冲买一送一活动火热进行中！"
+              promptSummary="欢迎光临畅营家示范咖啡馆，周末限定手冲买一送一活动火热进行中！"
               chargedPoints={4}
               compliancePassed
               outputAssets={[{ fileId: 'file_gallery_tts_01' as import('@lingshu/shared').FileId, mimeType: 'audio/mpeg', durationSeconds: 8 }]}

@@ -3,7 +3,7 @@ import type {
   ManualReconcileCardProps as SharedManualReconcileCardProps,
   ReconcileDecision,
 } from '@lingshu/shared';
-import { ChevronDown, ChevronUp, Coins, ShieldAlert } from 'lucide-react';
+import { ChevronDown, ChevronUp, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { AlertDialog } from '../alert-dialog.js';
 import { InlineCallout } from '../banner.js';
@@ -11,7 +11,9 @@ import { Button } from '../button.js';
 import { TextInput } from '../form-field.js';
 import { StatusBadge } from '../tag.js';
 import { Textarea } from '../textarea.js';
+import { A2uiLetter } from './a2ui-card-chrome.js';
 import { LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface ManualReconcileCardProps extends SharedManualReconcileCardProps {
   /** 由 BusinessCardHost 注入的 ctx.dispatch，确保经过 spec.allowedActionKinds 护栏（严禁卡内直调 fetch） */
@@ -49,7 +51,7 @@ function formatShortTime(iso: string): string {
  * - 零侧栏打断，仅「放弃任务」触发居中 AlertDialog 二次确认；
  * - 另两项单步提交并原地收敛；canDecide=false 或只读态时锁定操作并按原因展示提示。
  */
-export function ManualReconcileCard(props: ManualReconcileCardProps) {
+function ManualReconcileCardInner(props: ManualReconcileCardProps) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [externalRef, setExternalRef] = useState('');
   const [note, setNote] = useState('');
@@ -137,9 +139,8 @@ export function ManualReconcileCard(props: ManualReconcileCardProps) {
         headerExtra={
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge tone="orange">需人工核实</StatusBadge>
-            <span className="font-mono text-label text-content-subtle tabular-nums">
-              截止 {formatShortDeadline(props.deadlineAt)}
-            </span>
+            {heldPoints > 0 ? <StatusBadge tone="gray">冻结 {heldPoints} 积分</StatusBadge> : null}
+            <StatusBadge tone="gray">截止 {formatShortDeadline(props.deadlineAt)}</StatusBadge>
           </div>
         }
         footerActions={
@@ -180,18 +181,17 @@ export function ManualReconcileCard(props: ManualReconcileCardProps) {
           )
         }
       >
-        <div className="flex items-start gap-2.5 text-body text-content-muted">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <p className="leading-relaxed">{props.summary}</p>
-        </div>
+        <A2uiLetter>
+          <span className="inline-flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            <span>{props.summary}</span>
+          </span>
+        </A2uiLetter>
 
         {heldPoints > 0 ? (
-          <div className="inline-flex items-center gap-1.5 rounded-md bg-surface-subtle px-2.5 py-1 text-label text-content-muted">
-            <Coins className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
-            <span>
-              冻结 <strong className="font-mono font-semibold text-content tabular-nums">{heldPoints}</strong> 点
-            </span>
-          </div>
+          <p className="text-label text-content-muted">
+            冻结 <strong className="font-mono font-semibold text-content tabular-nums">{heldPoints}</strong> 点
+          </p>
         ) : null}
 
         {!lockedByPermission ? (
@@ -255,5 +255,14 @@ export function ManualReconcileCard(props: ManualReconcileCardProps) {
         onConfirm={() => void submitDecision('ABORT')}
       />
     </>
+  );
+}
+
+
+export function ManualReconcileCard(props: Parameters<typeof ManualReconcileCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="manual_reconcile">
+      <ManualReconcileCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

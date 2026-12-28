@@ -3,14 +3,15 @@ import {
   type HitlApprovalResolvedState,
   type KbChunkEditConfirmCardProps,
 } from '@lingshu/shared';
-import { Edit3, FileEdit } from 'lucide-react';
+import { Edit3 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
-import { TextLineDiff } from '../text-line-diff.js';
 import { Textarea } from '../textarea.js';
+import { A2uiChange, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 function makeChunkDecisionKey(approvalId: string, decision: string): string {
   const rand =
@@ -29,7 +30,7 @@ export interface KbChunkEditConfirmCardComponentProps extends KbChunkEditConfirm
   readonly readonlyMode?: boolean;
 }
 
-export function KbChunkEditConfirmCard({
+function KbChunkEditConfirmCardInner({
   approvalId,
   kbId,
   kbName,
@@ -77,6 +78,8 @@ export function KbChunkEditConfirmCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title="知识切片修订确认"
+      headerExtra={<StatusBadge tone="blue">L2 需确认</StatusBadge>}
       footerActions={
         showButtons ? (
           <>
@@ -129,33 +132,21 @@ export function KbChunkEditConfirmCard({
         ) : null
       }
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-2 min-w-0">
-          <FileEdit className="h-4 w-4 text-brand mt-0.5 shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
-            <p className="text-body font-semibold text-content break-words">
-              {kbName} / {docTitle}
-            </p>
-            <p className="text-label text-content-muted">
-              {chunkLocation ? `${chunkLocation} · ` : ''}修改后将自动重算向量并生效
-              {typeof estimatedCredits === 'number' ? (
-                <span className="ml-1.5 tabular-nums">· 预计 {estimatedCredits} 积分</span>
-              ) : null}
-            </p>
-          </div>
-        </div>
-        <StatusBadge tone="orange">L2 需确认</StatusBadge>
-      </div>
+      <A2uiMeta
+        items={[
+          `${kbName} / ${docTitle}`,
+          chunkLocation ?? '',
+          typeof estimatedCredits === 'number' ? `预计 ${estimatedCredits} 积分` : '',
+        ]}
+      />
 
-      <div className="mt-3">
-        <TextLineDiff
-          beforeText={beforeContent}
-          afterText={trimmedDraft || afterContent}
-          beforeLabel="原切片内容"
-          afterLabel="修改后内容"
-          emptyText="切片正文暂无差异"
-        />
-      </div>
+      <A2uiChange
+        before={beforeContent}
+        after={trimmedDraft || afterContent}
+        beforeLabel="修订前"
+        afterLabel="修订后"
+      />
+      <p className="text-label text-content-muted">修改后将自动重算向量并立即生效。</p>
 
       {editing ? (
         <div className="mt-3 space-y-1.5">
@@ -188,5 +179,14 @@ export function KbChunkEditConfirmCard({
         </div>
       ) : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function KbChunkEditConfirmCard(props: Parameters<typeof KbChunkEditConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="kb_chunk_edit_confirm">
+      <KbChunkEditConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

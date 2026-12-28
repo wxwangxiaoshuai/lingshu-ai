@@ -170,7 +170,7 @@ describe('Feature 923 A2UI Map Radar Cards', () => {
     );
 
     expect(screen.getByText(/3km 同类较少，已自动扩圈至 5km/)).toBeTruthy();
-    expect(screen.getByText(/连接灵枢桌面端可解锁大众点评/)).toBeTruthy();
+    expect(screen.getByText(/连接畅营家桌面端可解锁大众点评/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /修复指引/ }));
     expect(screen.getByText(/打开美团开店宝认领门店/)).toBeTruthy();

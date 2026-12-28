@@ -74,6 +74,11 @@ export interface MerchantAgentServiceDeps {
   readonly presetResolver?: PresetResolverPort;
   readonly resolvePresetVersion?: (tenantId: TenantContext['tenantId'], agentCode: string) => Promise<number>;
   readonly getPlanAgentPolicy?: (planCode: PlanCode) => Promise<PlanAgentAccessPolicy>;
+  readonly cancelTurn?: (
+    ctx: TenantContext,
+    turnId: AgentTurnId,
+    reason?: string,
+  ) => Promise<unknown>;
   readonly logger: Logger;
 }
 
@@ -104,6 +109,34 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
     updateSession: sessionOps.updateSession,
     archiveSession: sessionOps.archiveSession,
     unarchiveSession: sessionOps.unarchiveSession,
+    async cancelSessionPlan(
+      ctx: TenantContext,
+      sessionId: SessionId,
+      input?: { readonly planId?: string; readonly reason?: string },
+    ) {
+      const current = await sessionOps.peekSessionPlan(ctx, sessionId, input?.planId);
+      const allDone =
+        current.steps.length > 0 &&
+        current.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
+      const planStillActive = current.status !== 'CANCELLED' && current.status !== 'COMPLETED' && !allDone;
+      if (planStillActive) {
+        const activeTurn = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          agentTurnRepository.findActiveBySession(tx, ctx.tenantId, sessionId),
+        );
+        if (activeTurn) {
+          if (!deps.cancelTurn) {
+            throw AppError.of({
+              code: 'AGENT_SESSION_BUSY',
+              httpStatus: 409,
+              message: '当前会话有运行中的任务，请先中止后再结束计划',
+            });
+          }
+          // 仅在计划仍活跃时停掉在途回合，避免误取消计划完成后的新对话
+          await deps.cancelTurn(ctx, activeTurn.id as AgentTurnId, input?.reason?.trim() || '结束任务计划');
+        }
+      }
+      return sessionOps.cancelSessionPlan(ctx, sessionId, input);
+    },
     deleteSession: sessionOps.deleteSession,
 
     /** 956：商家端脱敏有效能力契约下发（支持按 agentCode 或 sessionId 查询，零内部路由字段泄露） */

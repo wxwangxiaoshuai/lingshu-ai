@@ -105,18 +105,25 @@ export class LocalFolderWhitelistStore {
     return sha256;
   }
 
-  /** 一键创建桌面「灵枢素材箱」 */
+  /** 一键创建桌面「畅营家素材箱」；若仅存在旧版「灵枢素材箱」则继续沿用，避免升级后拆成两个投递箱 */
   async ensureDesktopDropBoxDir(desktopDir: string): Promise<{
     readonly realPath: string;
     readonly displayName: string;
     readonly locationHint: string;
   }> {
-    const targetDir = path.join(desktopDir, '灵枢素材箱');
+    const currentName = '畅营家素材箱';
+    const legacyName = '灵枢素材箱';
+    const currentDir = path.join(desktopDir, currentName);
+    const legacyDir = path.join(desktopDir, legacyName);
+    const currentExists = await fsp.stat(currentDir).then((st) => st.isDirectory()).catch(() => false);
+    const legacyExists = await fsp.stat(legacyDir).then((st) => st.isDirectory()).catch(() => false);
+    const displayName = currentExists || !legacyExists ? currentName : legacyName;
+    const targetDir = displayName === currentName ? currentDir : legacyDir;
     await fsp.mkdir(targetDir, { recursive: true });
     const realPath = await fsp.realpath(targetDir);
     return {
       realPath,
-      displayName: '灵枢素材箱',
+      displayName,
       locationHint: buildSafeLocationHint(realPath, desktopDir),
     };
   }

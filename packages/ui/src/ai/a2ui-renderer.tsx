@@ -9,6 +9,7 @@ import {
 } from '@lingshu/shared';
 import type { ReactNode } from 'react';
 import { A2UIBasicTreeRenderer } from './a2ui-basic-primitives.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 import {
   LiquidActionProvider,
   LiquidSurfaceFrame,
@@ -40,7 +41,10 @@ export function registerA2UIBusinessCard(
   name: A2UIBusinessComponentName,
   spec: A2UIBusinessCardSpec,
 ): void {
-  businessCardRegistry.set(name, spec);
+  businessCardRegistry.set(name, {
+    ...spec,
+    render: (ctx) => <A2uiCardNameProvider name={name}>{spec.render(ctx)}</A2uiCardNameProvider>,
+  });
 }
 
 export function getRegisteredA2UIBusinessCard(name: string): A2UIBusinessCardSpec | undefined {
@@ -211,6 +215,9 @@ function BusinessCardHost({
 }
 
 export interface A2UISurfaceRendererProps {
+  /** 同轮正文中已有对应标记时，来源由句内气泡承载。无标记时保留独立入口。 */
+  readonly citationText?: string;
+
   readonly frames: readonly A2UIV1Message[];
   readonly adapter: LiquidActionHostAdapter;
   readonly allowBusinessFromServer?: boolean;
@@ -222,6 +229,7 @@ export function A2UISurfaceRenderer({
   frames,
   adapter,
   allowBusinessFromServer = true,
+  citationText,
   className,
 }: A2UISurfaceRendererProps) {
   const surfaces = reduceA2UISurfaces(frames, allowBusinessFromServer);
@@ -260,6 +268,16 @@ export function A2UISurfaceRenderer({
         }
 
         const isBusiness = Boolean(registeredBusiness) && allowBusinessFromServer && surface.catalogId === 'lingshu.business';
+        if (isBusiness && citationText && rootNode.props['status'] === 'CITED') {
+          const prefix = rootNode.component === 'kb_citations' ? 'kb' : rootNode.component === 'web_sources' ? 'web' : null;
+          const items = rootNode.props['items'];
+          // 仅完整映射到正文时折叠来源列表，避免部分引用使其余来源不可达。
+          if (prefix && Array.isArray(items) && items.length > 0 && items.every((item: unknown, index: number) => {
+            const num = prefix === 'kb' && item && typeof item === 'object' && 'refIndex' in item
+              ? item.refIndex : index + 1;
+            return typeof num === 'number' && citationText.includes(`[${prefix}:${num}]`);
+          })) return null;
+        }
         const effectiveCatalog: A2UICatalogId = surface.catalogId;
 
         return (

@@ -9,7 +9,7 @@ import {
   type HitlOverrideMatchSource,
   type HitlProgressiveTrustSignal,
 } from '@lingshu/shared';
-import { AlertTriangle, CheckCircle2, Edit3, ShieldCheck, WifiOff } from 'lucide-react';
+import { AlertTriangle, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
@@ -18,7 +18,9 @@ import { TextInput } from '../form-field.js';
 import { StatusBadge } from '../tag.js';
 import { Textarea } from '../textarea.js';
 import { cn } from '../utils/cn.js';
+import { A2uiLetter, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidSurfaceFrame, useLiquidActionDispatch } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 /** 结构化字段级 Diff：工作台用分块对照，审批详情用删除线 / 新值两行 */
 export function HitlDiffView({
@@ -120,7 +122,7 @@ function makeDecisionKey(approvalId: string, decision: string): string {
 }
 
 /** 分级 HITL 原位确认卡（支持预览 / 原位变形微调 / 原位变形驳回 / 原地收敛四态互斥） */
-export function HitlApprovalCard({
+function HitlApprovalCardInner({
   approvalId,
   level,
   title,
@@ -269,14 +271,13 @@ export function HitlApprovalCard({
       plain={plain}
       headerExtra={
         <>
-          <StatusBadge tone={level === 'L3_STRONG_APPROVAL' ? 'orange' : 'blue'}>
-            {HITL_LEVEL_LABELS[level]}
+          <StatusBadge tone={level === 'L3_STRONG_APPROVAL' ? 'red' : 'blue'}>
+            {level === 'L3_STRONG_APPROVAL'
+              ? HITL_LEVEL_LABELS[level]
+              : typeof estimatedCreditPoints === 'number'
+                ? `待确认 · 预计 ${estimatedCreditPoints} 积分`
+                : '待确认'}
           </StatusBadge>
-          {typeof estimatedCreditPoints === 'number' ? (
-            <span className="font-mono text-label tabular-nums text-content-muted">
-              预计 {estimatedCreditPoints} 积分
-            </span>
-          ) : null}
         </>
       }
       footerActions={
@@ -284,8 +285,7 @@ export function HitlApprovalCard({
           <>
             {plain ? <span className="ops-budget">{budgetLabel(level, estimatedCreditPoints)}</span> : null}
             {editableFields.length > 0 ? (
-              <Button type="button" variant={plain ? 'link' : 'secondary'} size={actionSize} disabled={submitting} onClick={() => setMode('editing')}>
-                {plain ? null : <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />}
+              <Button type="button" variant="link" className={plain ? undefined : 'mr-auto'} size={actionSize} disabled={submitting} onClick={() => setMode('editing')}>
                 {copy.edit}
               </Button>
             ) : null}
@@ -299,7 +299,6 @@ export function HitlApprovalCard({
               disabled={isActionDisabled}
               onClick={() => void submitDecision('APPROVED')}
             >
-              {plain ? null : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
               {submitting ? '提交中…' : copy.approve}
             </Button>
           </>
@@ -338,8 +337,20 @@ export function HitlApprovalCard({
         )
       }
     >
-      <p className={plain ? 'ops-copy' : 'text-body leading-relaxed text-content-muted'}>{summary}</p>
-      {hitlMatchSource ? (
+      {!plain && hitlMatchSource ? (
+        <A2uiMeta
+          items={[
+            `规则来源：${HITL_MATCH_SOURCE_LABELS[hitlMatchSource]}`,
+            hitlMatchedKey ?? '',
+          ]}
+        />
+      ) : null}
+      {plain ? (
+        <p className="ops-copy">{summary}</p>
+      ) : (
+        <A2uiLetter>{summary}</A2uiLetter>
+      )}
+      {plain && hitlMatchSource ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-label text-content-muted">
           <StatusBadge tone={hitlMatchSource === 'TOOL_DEFAULT' ? 'gray' : 'blue'}>
             规则来源：{HITL_MATCH_SOURCE_LABELS[hitlMatchSource]}
@@ -352,23 +363,16 @@ export function HitlApprovalCard({
         </div>
       ) : null}
 
-      {!plain && editableFields.length > 0 ? (
-        <div className="flex items-center gap-1.5 text-label text-success">
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>广告法与平台合规闸门已前置校验</span>
-        </div>
-      ) : null}
-
       {desktopOffline ? (
         plain ? (
           <div className="ops-notice ops-notice-urgent">
-            桌面执行端当前离线，恢复连接后再派发。
+            门店电脑离线，恢复连接后才能派发。
             <Button
               type="button"
               variant="link"
               onClick={() => void dispatch({ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } })}
             >
-              查看重连指引
+              重连指引
             </Button>
           </div>
         ) : (
@@ -410,7 +414,7 @@ export function HitlApprovalCard({
             ))}
           </div>
         ) : (
-          <div className="space-y-2 rounded-md bg-surface-subtle/60 p-3">
+          <div className="a2ui-letter space-y-2">
             {editableFields.map((field) => (
               <div key={field.key} className="space-y-0.5">
                 <div className="text-label font-medium text-content-muted">{field.label}</div>
@@ -529,5 +533,14 @@ export function HitlApprovalCard({
         </div>
       ) : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function HitlApprovalCard(props: Parameters<typeof HitlApprovalCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="hitl_approval">
+      <HitlApprovalCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

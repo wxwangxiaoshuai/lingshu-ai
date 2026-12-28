@@ -59,7 +59,7 @@ export function UserMenu() {
               className="h-auto w-full justify-start gap-2.5 px-2.5 py-2"
             >
               <HelpCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>关于灵枢</span>
+              <span>关于畅营家</span>
             </Button>
             <Button
               type="button"

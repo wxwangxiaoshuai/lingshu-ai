@@ -47,7 +47,7 @@ export function renderPublicNotice(status: 404 | 410) {
   const hint = status === 404 ? '链接可能有误或已失效，请检查地址，或在名录中查找商家。' : '这张名片已停止展示，你可以在名录中浏览其他商家。';
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>${title} · 灵枢商家名录</title>${directoryStyles}</head>
+<title>${title} · 畅营家商家名录</title>${directoryStyles}</head>
 <body><main class="notice">${shop}<div class="tag">${status}</div><h1>${title}</h1><p>${hint}</p>
 <a class="action" href="/directory">浏览商家名录</a></main></body></html>`;
 }

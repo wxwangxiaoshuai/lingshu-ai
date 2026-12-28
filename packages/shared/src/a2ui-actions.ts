@@ -106,6 +106,7 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'viral_storyboard_editor',
   'kb_citation_snippet',
   'plan_board_detail',
+  'plan_board_cancel',
   'wecom_wakeup_detail',
   'wecom_moments_detail',
   'wecom_feedback_apply_confirm',

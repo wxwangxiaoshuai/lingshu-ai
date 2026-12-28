@@ -414,7 +414,7 @@ export function createGeoDesktopDispatchAdapter(deps: {
     async dispatchProbeExecution(tenantId, input) {
       const target = await findDeviceAndSlot(tenantId);
       if (!target || !target.online) {
-        throw AppError.desktopOffline('当前无在线桌面端设备，请先打开灵枢桌面端客户端');
+        throw AppError.desktopOffline('当前无在线桌面端设备，请先打开畅营家桌面端客户端');
       }
       const executionId = IdFactory.agentLedgerEntry();
       const actionCode = PROBE_ENGINE_ACTION_MAP[input.engine];

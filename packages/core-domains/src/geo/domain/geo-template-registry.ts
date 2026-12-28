@@ -254,12 +254,12 @@ export function renderPublicDirectoryHtml(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="robots" content="index,follow" />
-  <title>商家名录 · 灵枢</title>
+  <title>商家名录 · 畅营家</title>
   ${directoryStyles}
 </head>
 <body>
   <a href="#main-content" class="skip-link">跳到正文</a>
-  <main id="main-content"><header><div class="tag">灵枢 · 商家名录</div><h1>发现身边的好店</h1></header><form action="/directory">
+  <main id="main-content"><header><div class="tag">畅营家 · 商家名录</div><h1>发现身边的好店</h1></header><form action="/directory">
     <label><span>城市</span><input placeholder="输入城市名称" name="city" value="${city}" maxlength="32" autocomplete="address-level2"></label>
     <select name="industry" aria-label="行业"><option value="">全部行业</option>
     ${TENANT_INDUSTRIES.map((k) => `<option value="${escapeHtml(k)}" ${filter.industryCode === k ? 'selected' : ''}>${escapeHtml(TENANT_INDUSTRY_LABELS[k])}</option>`).join('')}</select>

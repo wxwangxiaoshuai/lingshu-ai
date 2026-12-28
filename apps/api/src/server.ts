@@ -38,7 +38,7 @@ async function start(): Promise<void> {
     await geoPublicSsrApp.listen({ host: env.API_HOST, port: env.GEO_PUBLIC_PORT });
     logger.info({ host: env.API_HOST, port: env.GEO_PUBLIC_PORT }, 'GEO 公开托管 SSR 服务启动成功');
   }
-  logger.info({ host: env.API_HOST, port: env.API_PORT }, '灵枢 AI API 服务启动成功');
+  logger.info({ host: env.API_HOST, port: env.API_PORT }, '畅营家 API 服务启动成功');
 }
 
 start().catch((err) => {

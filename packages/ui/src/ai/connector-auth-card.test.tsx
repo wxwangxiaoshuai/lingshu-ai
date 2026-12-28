@@ -36,6 +36,8 @@ describe('ConnectorAuthCard (T2)', () => {
   });
   it('resolveEffectiveAuthStatus prioritizes terminal states and 24h expiry', () => {
     const now = Date.parse('2026-12-11T12:00:00.000Z');
+    expect(resolveEffectiveAuthStatus('DENIED', FUTURE, 'AUTHORIZED', now)).toBe('DENIED');
+    expect(resolveEffectiveAuthStatus('EXPIRED', FUTURE, 'AUTHORIZED', now)).toBe('EXPIRED');
     expect(resolveEffectiveAuthStatus('AUTHORIZED', PAST, 'IDLE', now)).toBe('AUTHORIZED');
     expect(resolveEffectiveAuthStatus('DENIED', FUTURE, 'AUTHORIZING', now)).toBe('DENIED');
     expect(resolveEffectiveAuthStatus('EXPIRED', FUTURE, 'IDLE', now)).toBe('EXPIRED');

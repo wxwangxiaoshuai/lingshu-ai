@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MapLeadRadarCardProps } from '@lingshu/shared';
-import { Check, CheckCircle2, Copy, Lock, MapPin, Phone, PhoneOff, Route } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Lock, MapPin, Phone, PhoneOff } from 'lucide-react';
 import { Button } from '../button.js';
 import { Checkbox } from '../checkbox.js';
 import { InlineCallout } from '../banner.js';
@@ -10,13 +10,15 @@ import {
   LiquidSurfaceFrame,
   useOptionalLiquidActionDispatch,
 } from './liquid-action-button.js';
+import { A2uiMeta, A2uiStats } from './a2ui-card-chrome.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface MapLeadRadarCardRenderProps extends MapLeadRadarCardProps {
   readonly readonlyMode?: boolean;
 }
 
 type ScriptMode = 'call' | 'visit';
-type LeadFilterMode = 'all' | 'has_phone' | 'no_phone';
+type LeadFilterMode = 'all' | 'has_phone' | 'no_phone' | 'near';
 
 function formatDistanceLabel(meters: number): string {
   if (meters >= 1000) return `${(meters / 1000).toFixed(1)}km`;
@@ -27,7 +29,7 @@ function formatDistanceLabel(meters: number): string {
  * Feature 923 B2B《地图找客与扫街路线卡》（lingshu.business 受信任轨道）
  * 严格遵循 A2UI 五类动作（LOCAL_UI / INSPECT_NAV / AGENT_CONTINUE / DIRECT_API），零 fetch、零外链、零紫色、零抽屉
  */
-export function MapLeadRadarCard({
+function MapLeadRadarCardInner({
   batchId,
   city,
   districtLabel,
@@ -73,11 +75,13 @@ export function MapLeadRadarCard({
 
   const phoneCount = useMemo(() => items.filter((it) => !it.noPublicPhone).length, [items]);
   const noPhoneCount = useMemo(() => items.filter((it) => it.noPublicPhone).length, [items]);
+  const nearby = useMemo(() => items.filter((it) => it.distanceMeters <= 1000), [items]);
   const visibleItems = useMemo(() => {
+    if (filterMode === 'near') return nearby;
     if (filterMode === 'has_phone') return items.filter((it) => !it.noPublicPhone);
     if (filterMode === 'no_phone') return items.filter((it) => it.noPublicPhone);
     return items;
-  }, [items, filterMode]);
+  }, [items, filterMode, nearby]);
 
   const toggleSelect = (poiFingerprint: string, checked: boolean) => {
     setDeselectedSet((prev) => {
@@ -105,16 +109,21 @@ export function MapLeadRadarCard({
     }, 1800);
   };
 
+  if (items.length === 0 && !isTrialPlan) {
+    return <LiquidSurfaceFrame state="converged" convergedTone="neutral"
+      convergedSummary={`${districtLabel} · 当前范围内暂无符合条件的${industryKeyword}商户`} />;
+  }
+
   const footerActions = (
     <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-      <LiquidActionButton
+      {!isTrialPlan && !allImported && <LiquidActionButton
         label={`查看扫街路线（${totalCount} 家）`}
         variant="secondary"
         action={{
           kind: 'INSPECT_NAV',
           target: { modalKind: 'map_route_planner', refId: batchId },
         }}
-      />
+      />}
       {isTrialPlan ? (
         <LiquidActionButton
           label="查看升级方案"
@@ -123,7 +132,7 @@ export function MapLeadRadarCard({
         />
       ) : allImported ? (
         <div className="flex items-center gap-2">
-          <StatusBadge tone="green">已入池 {importedSet.size} 家</StatusBadge>
+
           <LiquidActionButton
             label="前往线索池跟进"
             variant="secondary"
@@ -152,25 +161,32 @@ export function MapLeadRadarCard({
     </div>
   );
 
+  if (isTrialPlan && lockedCount > 0 && unlockedItems.length === 0) {
+    return (
+      <LiquidSurfaceFrame state="interactive" title={industryKeyword} footerActions={footerActions}>
+        <InlineCallout tone="warn">当前有 {lockedCount} 家商户待解锁，升级套餐后可查看商户详情。</InlineCallout>
+      </LiquidSurfaceFrame>
+    );
+  }
+
   return (
     <LiquidSurfaceFrame
       state={allImported ? 'converged' : 'interactive'}
+      title={`${city} · ${districtLabel} · ${industryKeyword}`}
       convergedSummary={`已入池 ${importedSet.size} 家 · ${batchTag}`}
+      convergedAction={allImported ? footerActions : undefined}
       footerActions={footerActions}
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2 text-body font-semibold text-content">
-              <Route className="size-4 text-brand shrink-0" aria-hidden="true" />
-              <span>
-                {city} · {districtLabel} · {industryKeyword}
-              </span>
-            </div>
-            <p className="text-caption text-content-muted">
-              批次：{batchTag} · 半径 {formatDistanceLabel(radiusMeters)} · 有效候选{' '}
-              <span className="font-mono tabular-nums text-content font-medium">{totalCount}</span> 家
-            </p>
+            <A2uiMeta
+              items={[
+                `批次：${batchTag}`,
+                `半径 ${formatDistanceLabel(radiusMeters)}`,
+                `有效候选 ${totalCount} 家`,
+              ]}
+            />
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge tone="gray">排强连锁 {stats.chainFiltered}</StatusBadge>
@@ -180,6 +196,14 @@ export function MapLeadRadarCard({
             ) : null}
           </div>
         </div>
+
+        <A2uiStats
+          items={[
+            { label: '有效候选', value: totalCount },
+            { label: '有公开电话', value: phoneCount },
+            { label: '顺路登门', value: noPhoneCount },
+          ]}
+        />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="商户筛选">
@@ -207,13 +231,17 @@ export function MapLeadRadarCard({
             >
               顺路登门（{noPhoneCount}）
             </Button>
+            <Button size="sm" variant={filterMode === 'near' ? 'primary' : 'ghost'}
+              aria-pressed={filterMode === 'near'} onClick={() => setFilterMode('near')}>
+              1 公里内（{nearby.length}）
+            </Button>
           </div>
           <span className="sr-only" aria-live="polite">
             {copyFeedback}
           </span>
         </div>
 
-        <div className="flex flex-col divide-y divide-border-subtle border border-border-subtle rounded-lg bg-surface">
+        <div className="a2ui-intel-list">
           {visibleItems.map((item) => {
             const mode = scriptModes[item.poiFingerprint] ?? (item.noPublicPhone ? 'visit' : 'call');
             const scriptText = mode === 'call' ? item.callScriptPreview : item.visitScriptPreview;
@@ -222,7 +250,7 @@ export function MapLeadRadarCard({
             const isSelected = isSelectable && !deselectedSet.has(item.poiFingerprint);
 
             return (
-              <div key={item.poiFingerprint} className="p-3 flex flex-col gap-2">
+              <div key={item.poiFingerprint} className="a2ui-intel-row">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     {isSelectable ? (
@@ -340,10 +368,19 @@ export function MapLeadRadarCard({
 
         {isTrialPlan && lockedCount > 0 ? (
           <InlineCallout tone="info">
-            体验版已解锁前 3 家商户，另有 {lockedCount} 家待解锁。升级轻量获客组及以上套餐，即可解锁全部商户地址、公开电话与一键批量入线索池。
+            体验版已解锁 {unlockedItems.length} 家商户，另有 {lockedCount} 家待解锁。升级轻量获客组及以上套餐，即可解锁全部商户地址、公开电话与一键批量入线索池。
           </InlineCallout>
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function MapLeadRadarCard(props: Parameters<typeof MapLeadRadarCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="map_lead_radar">
+      <MapLeadRadarCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

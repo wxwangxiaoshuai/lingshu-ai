@@ -10,7 +10,6 @@ import {
   ExternalLink,
   Lock,
   MapPin,
-  MessageSquareText,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
@@ -23,13 +22,15 @@ import {
   LiquidSurfaceFrame,
   useOptionalLiquidActionDispatch,
 } from './liquid-action-button.js';
+import { A2uiLetter, A2uiMeta, A2uiStats } from './a2ui-card-chrome.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface CommentLeadRadarCardRenderProps extends CommentLeadRadarCardProps {
   readonly readonlyMode?: boolean;
 }
 
 type ScriptToneTab = 'friendly' | 'professional' | 'private';
-type GroupFilterTab = 'ALL' | 'LOCAL' | 'HIGH' | 'MEDIUM';
+type GroupFilterTab = 'ALL' | 'LOCAL' | 'HIGH' | 'MEDIUM' | 'IGNORED';
 
 function getActiveScript(item: CommentLeadRadarItem, tab: ScriptToneTab): string {
   if (tab === 'friendly') return item.editedReplyText ?? item.publicReplyFriendly ?? '';
@@ -42,7 +43,7 @@ function getActiveScript(item: CommentLeadRadarItem, tab: ScriptToneTab): string
  * - 严格遵守四类动作收口（LOCAL_UI / INSPECT_NAV / AGENT_CONTINUE / DIRECT_API），零 fetch、零 window.open、零紫色、零抽屉
  * - 顶栏明确「安全只读 · 不自动发送」提示；外链使用 isSafeExternalHttpUrl 校验的 <a> 并具备可见焦点环
  */
-export function CommentLeadRadarCard({
+function CommentLeadRadarCardInner({
   cardMode,
   batchId,
   scanMode,
@@ -63,7 +64,7 @@ export function CommentLeadRadarCard({
   items,
   readonlyMode = false,
 }: CommentLeadRadarCardRenderProps) {
-  const [groupTab, setGroupTab] = useState<GroupFilterTab>(
+  const [requestedTab, setGroupTab] = useState<GroupFilterTab>(
     showLocalFilter && localHighCount > 0 ? 'LOCAL' : 'ALL',
   );
   const [scriptTabs, setScriptTabs] = useState<Record<string, ScriptToneTab>>({});
@@ -81,17 +82,22 @@ export function CommentLeadRadarCard({
     };
   }, []);
 
-  const visibleGroupTabs: readonly GroupFilterTab[] = showLocalFilter
+  const ignoredCount = items.filter((item) => item.actionStatus === 'IGNORED').length;
+  const visibleGroupTabs: GroupFilterTab[] = showLocalFilter
     ? ['LOCAL', 'ALL', 'HIGH', 'MEDIUM']
     : ['ALL', 'HIGH', 'MEDIUM'];
 
+  if (ignoredCount) visibleGroupTabs.push('IGNORED');
+  const groupTab = visibleGroupTabs.includes(requestedTab) ? requestedTab : 'ALL';
   const handleTabListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     const curIdx = visibleGroupTabs.indexOf(groupTab);
     const delta = e.key === 'ArrowRight' ? 1 : -1;
     const nextTab = visibleGroupTabs[(curIdx + delta + visibleGroupTabs.length) % visibleGroupTabs.length];
-    if (nextTab) setGroupTab(nextTab);
+    if (!nextTab) return;
+    setGroupTab(nextTab);
+    e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[visibleGroupTabs.indexOf(nextTab)]?.focus();
   };
 
   const safeWorkUrl = workUrl && isSafeExternalHttpUrl(workUrl) ? workUrl : null;
@@ -101,6 +107,7 @@ export function CommentLeadRadarCard({
     .map((i) => i.itemId);
 
   const filteredItems = items.filter((item) => {
+    if (groupTab === 'IGNORED') return item.actionStatus === 'IGNORED';
     if (groupTab === 'LOCAL') return item.intentLevel === 'A' && item.isLocalMatch;
     if (groupTab === 'HIGH') return item.intentLevel === 'A';
     if (groupTab === 'MEDIUM') return item.intentLevel === 'B';
@@ -222,7 +229,7 @@ export function CommentLeadRadarCard({
         />
       ) : null}
 
-      {cardMode === 'REAL_RESULT' || cardMode === 'ZERO_INTENT' ? (
+      {cardMode === 'REAL_RESULT' ? (
         <LiquidActionButton
           label="去线索池查看公域评论"
           variant="ghost"
@@ -234,43 +241,36 @@ export function CommentLeadRadarCard({
   ) : undefined;
 
   return (
-    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
+    <LiquidSurfaceFrame state="interactive" title="评论区到店意向雷达" footerActions={footerActions}>
       <span className="sr-only" aria-live="polite">
         {copiedItemId ? '回复话术已复制到剪贴板' : ''}
       </span>
       <div className="flex flex-col gap-3">
         {/* 顶栏：可读作品标题 + 安全只读标识 */}
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <MessageSquareText className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                {safeWorkUrl ? (
-                  <a
-                    href={safeWorkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`打开原作品：${workTitle}`}
-                    className="inline-flex min-w-0 items-center gap-1 rounded-xs text-body font-semibold text-content-primary underline-offset-2 hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-                  >
-                    <span className="truncate">{workTitle}</span>
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
-                  </a>
-                ) : (
-                  <span className="truncate text-body font-semibold text-content-primary">{workTitle}</span>
-                )}
-              </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-label text-content-muted">
-                <span>{platformLabel}</span>
-                <span>·</span>
-                <span>{scanMode === 'OWN_WORKS' ? '自家作品自动盯梢' : '同行/同城爆款深挖'}</span>
-                <span>·</span>
-                <span className="font-mono tabular-nums">
-                  已扫 {totalScanned} 条 · 高意向 {highIntentCount} 条
-                  {showLocalFilter ? ` · 同城 ${localHighCount} 条` : ''}
-                </span>
-              </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              {safeWorkUrl ? (
+                <a
+                  href={safeWorkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`打开原作品：${workTitle}`}
+                  className="inline-flex min-w-0 items-center gap-1 rounded-xs text-body font-semibold text-content-primary underline-offset-2 hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+                >
+                  <span className="truncate">{workTitle}</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
+                </a>
+              ) : (
+                <span className="truncate text-body font-semibold text-content-primary">{workTitle}</span>
+              )}
             </div>
+            <A2uiMeta
+              items={[
+                platformLabel,
+                scanMode === 'OWN_WORKS' ? '自家作品自动盯梢' : '同行/同城爆款深挖',
+              ]}
+            />
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -284,6 +284,14 @@ export function CommentLeadRadarCard({
             )}
           </div>
         </div>
+
+        <A2uiStats
+          items={[
+            { label: '已扫评论', value: totalScanned },
+            { label: '高意向', value: highIntentCount },
+            ...(showLocalFilter ? [{ label: '同城', value: localHighCount }] : []),
+          ]}
+        />
 
         {/* 风控熔断部分成功保底提示（COPY-05） */}
         {riskCircuitOpen ? (
@@ -305,7 +313,7 @@ export function CommentLeadRadarCard({
 
         {/* 0 意向空态 + 氛围摘要 + 931 转化钩子建议 */}
         {cardMode === 'ZERO_INTENT' ? (
-          <div className="rounded-lg border border-border-default px-3.5 py-3 text-label text-content-secondary">
+          <A2uiLetter>
             <p className="font-medium text-content-primary">本轮未发现新增高意向询盘评论</p>
             {atmosphereSummary ? <p className="mt-1 text-content-muted">{atmosphereSummary}</p> : null}
             {hookSuggestion ? (
@@ -314,11 +322,11 @@ export function CommentLeadRadarCard({
                 <span>转化钩子建议：{hookSuggestion}</span>
               </p>
             ) : null}
-          </div>
+          </A2uiLetter>
         ) : null}
 
         {/* 分组筛选轻胶囊（无原生 button，使用 @lingshu/ui Button） */}
-        {items.length > 0 ? (
+        {cardMode !== 'QUOTA_BLOCKED' && items.length > 0 ? (
           <div
             className="flex flex-wrap items-center gap-1.5"
             role="tablist"
@@ -367,15 +375,21 @@ export function CommentLeadRadarCard({
             >
               一般咨询（{items.filter((i) => i.intentLevel === 'B').length}）
             </Button>
+            {ignoredCount > 0 && (
+              <Button role="tab" size="sm" aria-selected={groupTab === 'IGNORED'}
+                variant={groupTab === 'IGNORED' ? 'secondary' : 'ghost'} onClick={() => setGroupTab('IGNORED')}>
+                已忽略（{ignoredCount}）
+              </Button>
+            )}
           </div>
         ) : null}
 
         {/* 评论线索列表 */}
-        {filteredItems.length > 0 ? (
+        {cardMode !== 'QUOTA_BLOCKED' && filteredItems.length > 0 ? (
           <ul
             role="tabpanel"
             aria-label="评论线索列表"
-            className="divide-y divide-border-subtle rounded-lg border border-border-default"
+            className="a2ui-intel-list"
           >
             {filteredItems.map((item) => {
               const activeTab = scriptTabs[item.itemId] ?? 'friendly';
@@ -385,7 +399,7 @@ export function CommentLeadRadarCard({
 
               if (item.isLockedByPlan) {
                 return (
-                  <li key={item.itemId} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                  <li key={item.itemId} className="a2ui-intel-row flex-row items-center justify-between">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 text-body font-medium text-content-secondary">
                         <Lock className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
@@ -409,7 +423,7 @@ export function CommentLeadRadarCard({
               }
 
               return (
-                <li key={item.itemId} className="flex flex-col gap-2 px-3 py-3">
+                <li key={item.itemId} className="a2ui-intel-row">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <span className="text-body font-semibold text-content-primary">{item.authorNickname}</span>
@@ -624,5 +638,14 @@ export function CommentLeadRadarCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function CommentLeadRadarCard(props: Parameters<typeof CommentLeadRadarCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="comment_lead_radar">
+      <CommentLeadRadarCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

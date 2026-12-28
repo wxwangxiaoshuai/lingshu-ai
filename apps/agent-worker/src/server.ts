@@ -167,7 +167,7 @@ async function main(): Promise<void> {
       maxInFlight: env.AGENT_WORKER_MAX_INFLIGHT,
       cosMode: env.TENCENT_COS_MODE,
     },
-    '灵枢 AI agent-worker 无状态执行宿主已就绪',
+    '畅营家 agent-worker 无状态执行宿主已就绪',
   );
 
   let exiting = false;

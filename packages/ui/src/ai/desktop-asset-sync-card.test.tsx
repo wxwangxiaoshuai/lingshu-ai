@@ -33,10 +33,10 @@ describe('DesktopAssetSyncCard (922)', () => {
     expect(screen.getByText('桌面素材同步 · 灵枢素材箱')).toBeTruthy();
     expect(screen.getByText('门店招牌菜.jpg')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '用这批新图写追爆' }));
+    fireEvent.click(screen.getByRole('button', { name: '用合规新素材起草内容' }));
     expect(onAgentContinue).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: '前往素材库查看' }));
+    fireEvent.click(screen.getByRole('button', { name: '在素材库查看' }));
     expect(onSafeNavigate).toHaveBeenCalledWith('/assets?source=DESKTOP_SYNC');
   });
 
@@ -57,7 +57,7 @@ describe('DesktopAssetSyncCard (922)', () => {
         />
       </LiquidActionProvider>,
     );
-    expect(screen.getByRole('button', { name: '查看桌面端绑定与授权' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '前往桌面端设置' })).toBeTruthy();
 
     rerender(
       <LiquidActionProvider
@@ -74,7 +74,7 @@ describe('DesktopAssetSyncCard (922)', () => {
         />
       </LiquidActionProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: '重新触发同步' }));
+    fireEvent.click(screen.getByRole('button', { name: '重试文件夹同步' }));
     expect(triggerSync).toHaveBeenCalledTimes(1);
   });
 });

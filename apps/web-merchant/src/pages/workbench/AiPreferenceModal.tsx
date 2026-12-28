@@ -315,7 +315,7 @@ export function AiPreferenceModal({
               {activeTab === 'routines'
                 ? '保存后立即生效，结果将按时送达「管家播报」'
                 : canEditProfileScope || activeTab !== 'profile'
-                  ? '保存后立即同步给总管家与全部数字员工'
+                  ? '修改仅在点击保存后生效'
                   : '当前角色在此视图仅支持查看'}
             </Text>
             <div className="flex items-center gap-2">
@@ -335,7 +335,7 @@ export function AiPreferenceModal({
                   disabled={saving || !profileDirty}
                   onClick={() => void handleSaveProfile()}
                 >
-                  {saving ? '保存中…' : '保存经营画像'}
+                  {saving ? '保存中…' : '保存设置'}
                 </Button>
               ) : null}
               {activeTab !== 'profile' && activeTab !== 'routines' && canCreateInCurrentTab && !creating ? (
@@ -349,6 +349,20 @@ export function AiPreferenceModal({
       >
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="shrink-0 space-y-2.5">
+            <Tabs
+              ariaLabel="切换管家设置分区"
+              value={activeTab}
+              onChange={(v) => {
+                const next = v as MemoryManagerTab;
+                guardDirty(() => {
+                  setActiveTab(next);
+                  setCreating(false);
+                  setEditingId(null);
+                  setEditingContent('');
+                });
+              }}
+              items={MODAL_TABS}
+            />
             {activeTab !== 'routines' ? (
               <div className="space-y-1">
                 <SegmentedMeter
@@ -368,21 +382,6 @@ export function AiPreferenceModal({
                 ) : null}
               </div>
             ) : null}
-
-            <Tabs
-              ariaLabel="切换管家设置分区"
-              value={activeTab}
-              onChange={(v) => {
-                const next = v as MemoryManagerTab;
-                guardDirty(() => {
-                  setActiveTab(next);
-                  setCreating(false);
-                  setEditingId(null);
-                  setEditingContent('');
-                });
-              }}
-              items={MODAL_TABS}
-            />
           </div>
 
           <ScrollArea ariaLabel="管家设置内容" className="min-h-0 flex-1">

@@ -139,7 +139,6 @@ export function useWorkbenchController(opts: {
   const [connectionStatus, setConnectionStatus] = useState<WorkbenchConnectionStatus>('connected');
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [sending, setSending] = useState(false);
-  const [composerMode, setComposerMode] = useState<'queue' | 'steer'>('queue');
   const [turnBusyAction, setTurnBusyAction] = useState<'pause' | 'resume' | 'cancel' | null>(null);
   const [queueBusyTurnId, setQueueBusyTurnId] = useState<AgentTurnId | null>(null);
   const [availableSkills, setAvailableSkills] = useState<AgentSkillItemDto[]>([]);
@@ -323,14 +322,6 @@ export function useWorkbenchController(opts: {
       setDraft(next);
     }
   }, [availableSkills, makeScopedMemoryKey, readScopedDraft]);
-
-  // 活跃 Turn 消失或进入 CANCELLING 时自动复位为默认排队模式
-  useEffect(() => {
-    const status = activeSession?.activeTurn?.status;
-    if (!status || status === 'CANCELLING' || status === 'COMPLETED' || status === 'CANCELLED' || status === 'FAILED') {
-      setComposerMode('queue');
-    }
-  }, [activeSession?.activeTurn?.status]);
 
   const detailGeneration = useRef(0);
   const clearPendingPreview = useRef<(() => void) | null>(null);
@@ -668,7 +659,6 @@ export function useWorkbenchController(opts: {
     setCrossStoreNotice(null);
     setStreaming(null);
     setConnectionStatus('connected');
-    setComposerMode('queue');
     setDraft(readScopedDraft('__new__'));
   }, [stopSse, readScopedDraft]);
 
@@ -728,7 +718,6 @@ export function useWorkbenchController(opts: {
         stopSse();
         setStreaming(null);
         setConnectionStatus('connected');
-        setComposerMode('queue');
         activeSessionIdRef.current = sessionId;
         setUnreadSessionIds((prev) => {
           if (!prev.has(sessionId)) return prev;
@@ -856,42 +845,6 @@ export function useWorkbenchController(opts: {
         : pendingAttachments.map((a) => a.fileId);
       // 放行纯附件直发（BR-12）：仅当文本与附件均为空时拦截
       if (!content && pendingFileIds.length === 0) return false;
-
-      // 运行中「插入纠偏」模式：向当前活跃 Turn 发送 Steer，成功后自动复位为 queue 模式
-      if (
-        !override?.a2uiAction &&
-        composerMode === 'steer' &&
-        activeSession?.activeTurn &&
-        activeSession.activeTurn.status !== 'CANCELLING'
-      ) {
-        setSending(true);
-        try {
-          await merchantAgentApi.steerTurn(activeSession.activeTurn.turnId, {
-            steerId: makeClientKey('steer'),
-            text: content,
-          });
-          setComposerMode('queue');
-          const clearedSteerDraft: ComposerDraft = {
-            ...EMPTY_DRAFT,
-            thinkingMode: snapshotDraft.thinkingMode,
-            webSearchMode: snapshotDraft.webSearchMode,
-          };
-          draftsRef.current.set(makeScopedMemoryKey(activeSession.id), clearedSteerDraft);
-          writeWorkbenchDraftText({ tenantId, userId, storeId: currentStoreId, sessionId: activeSession.id }, '');
-          setDraft(clearedSteerDraft);
-          toast.success(
-            activeSession.activeTurn.status === 'PAUSED'
-              ? '已记录补充要求，点击继续执行后生效'
-              : '已向当前任务补充要求',
-          );
-          return true;
-        } catch (err) {
-          toast.error(err instanceof Error ? err.message : '插入纠偏失败，请重试');
-          return false;
-        } finally {
-          setSending(false);
-        }
-      }
 
       let targetSessionId = activeSession?.id ?? null;
       const originScope = archiveScope.current;
@@ -1118,7 +1071,7 @@ export function useWorkbenchController(opts: {
         setSending(false);
       }
     },
-    [tenantId, userId, currentStoreId, activeSession, composerMode, draft, makeScopedMemoryKey, subscribeSession, loadSessions],
+    [tenantId, userId, currentStoreId, activeSession, draft, makeScopedMemoryKey, subscribeSession, loadSessions],
   );
 
   const pauseActiveTurn = useCallback(async () => {
@@ -1166,13 +1119,15 @@ export function useWorkbenchController(opts: {
       setQueueBusyTurnId(turnId);
       try {
         await merchantAgentApi.editQueuedTurn(turnId, { text: nextText });
+        return true;
       } catch (err) {
         if (isConflictError(err)) {
-          toast.info('该消息已开始处理，如需调整请使用插入纠偏或停止');
+          toast.info('该消息已开始处理，如需调整请补充到当前任务或停止');
           if (activeSession?.id) void refreshSessionDetail(activeSession.id);
         } else {
           toast.error(err instanceof Error ? err.message : '修改排队消息失败');
         }
+        return false;
       } finally {
         setQueueBusyTurnId(null);
       }
@@ -1187,7 +1142,7 @@ export function useWorkbenchController(opts: {
         await merchantAgentApi.withdrawQueuedTurn(turnId);
       } catch (err) {
         if (isConflictError(err)) {
-          toast.info('该消息已开始处理，如需调整请使用插入纠偏或停止');
+          toast.info('该消息已开始处理，如需调整请补充到当前任务或停止');
           if (activeSession?.id) void refreshSessionDetail(activeSession.id);
         } else {
           toast.error(err instanceof Error ? err.message : '撤回排队消息失败');
@@ -1337,7 +1292,7 @@ export function useWorkbenchController(opts: {
               ? (payload.industry as import('@lingshu/shared').TenantIndustry)
               : undefined;
           const rewritten: Record<string, string> = {};
-          const fieldDecisions: Record<string, 'PASS' | 'NEED_CONFIRM' | 'REJECTED'> = {};
+          const fieldDecisions: Record<string, import('@lingshu/shared').ComplianceDecision> = {};
           const fieldAnnotations: Record<string, ComplianceAnnotationItem[]> = {};
           for (const f of fields) {
             const r = await merchantComplianceApi.rewrite({
@@ -1347,8 +1302,8 @@ export function useWorkbenchController(opts: {
               text: f.text,
             });
             rewritten[f.key] = r.rewrittenText ?? f.text;
-            fieldDecisions[f.key] =
-              r.decision === 'BLOCK' ? 'REJECTED' : r.decision === 'WARN' ? 'NEED_CONFIRM' : 'PASS';
+            // 保留合规枚举，审批状态无法用于判断文案是否通过复检。
+            fieldDecisions[f.key] = r.decision;
             fieldAnnotations[f.key] = (r.remainingFields ?? []).flatMap((rf) =>
               rf.hits.map((h) => ({
                 start: h.start,
@@ -2009,8 +1964,6 @@ export function useWorkbenchController(opts: {
     connectionStatus,
     loadingEarlier,
     sending,
-    composerMode,
-    setComposerMode,
     turnBusyAction,
     queueBusyTurnId,
     draft,
@@ -2061,16 +2014,34 @@ export function useWorkbenchController(opts: {
         });
       };
       if (plan.kind === 'retryTurn' && activeSession?.id) {
+        const retrySessionId = activeSession.id;
+        setStreaming((prev) =>
+          prev
+            ? { ...prev, turnId: plan.turnId, errorMessage: null }
+            : {
+                turnId: plan.turnId,
+                thinking: '',
+                content: '',
+                steps: [],
+                a2uiSurfaces: [],
+                annotations: [],
+                reconnectingAttempt: 0,
+                errorMessage: null,
+              },
+        );
         void merchantAgentApi
           .retryTurn(plan.turnId as AgentTurnId)
           .then(() => {
-            if (scope.signal.aborted || activeSessionIdRef.current !== activeSession.id) return;
+            if (scope.signal.aborted || activeSessionIdRef.current !== retrySessionId) return;
             if (snap?.content) clearMatchingDraft(snap.content);
-            setStreaming((prev) => (prev ? { ...prev, errorMessage: null } : prev));
-            subscribeSession(activeSession.id, lastCommittedSeqRef.current);
+            subscribeSession(retrySessionId, lastCommittedSeqRef.current);
           })
           .catch((err) => {
-            toast.error(err instanceof Error ? err.message : '重试发送失败，请稍后再试');
+            const msg = err instanceof Error ? err.message : '重试发送失败，请稍后再试';
+            setStreaming((prev) =>
+              prev && prev.turnId === plan.turnId ? { ...prev, errorMessage: msg } : prev,
+            );
+            toast.error(msg);
           });
         return;
       }

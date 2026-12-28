@@ -1,7 +1,6 @@
-import { isSafeExternalHttpUrl } from '@lingshu/shared';
-import { Check, Copy, ExternalLink, X } from 'lucide-react';
+import { InlineSource, SourceScope } from './inline-source.js';
+import { Check, Copy } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
 
 /** FR-20：句内引用泡泡条目（与 [kb:N] / [web:N] 严格对齐） */
@@ -24,8 +23,69 @@ export interface InlineCitationIndex {
   readonly web: ReadonlyMap<number, InlineCitationEntry>;
 }
 
+/** 内部高亮区间渲染回调（供 ComplianceHighlightedText 在保留完整 Markdown 排版的同时叠加违规高亮） */
+export type MarkdownHighlightRenderer = (
+  sliceIndex: number,
+  highlightedText: string,
+  key: string,
+) => ReactNode;
+
 const COMPLETE_CITE_RE = /\[(kb|web):(\d{1,2})\]/g;
 const TRAILING_PARTIAL_CITE_RE = /\[(?:k(?:b(?::(?:\d{0,2})?)?)?|w(?:e(?:b(?::(?:\d{0,2})?)?)?)?)?$/;
+const HIGHLIGHT_OPEN = '\uE000';
+const HIGHLIGHT_SEP = '\uE001';
+const HIGHLIGHT_CLOSE = '\uE002';
+const HIGHLIGHT_PAIR_RE = /\uE000(\d+)\uE001([^\uE000\uE001\uE002]*)\uE002/g;
+const HIGHLIGHT_STRAY_RE = /\uE000\d+\uE001|\uE000|\uE001|\uE002/g;
+const HIGHLIGHT_SPLIT_DELIMITER_RE = /\r?\n|\*\*|~~|`+/g;
+
+/** 剥离内部高亮哨兵字符（用于代码块复制与兜底清洗，防止 PUA 字符泄露到 DOM） */
+export function stripMarkdownHighlightMarkers(text: string): string {
+  if (!text.includes(HIGHLIGHT_OPEN) && !text.includes(HIGHLIGHT_CLOSE)) return text;
+  return text.replace(HIGHLIGHT_STRAY_RE, '');
+}
+
+/**
+ * 在原始 UTF-16 坐标上注入非侵入式高亮哨兵，再交由 Markdown 解析器渲染：
+ * - 自动在换行与行内语法定界符（** / ~~ / `）处拆分区间，避免撕裂 Markdown 语法；
+ * - 严格基于原始偏移注入，保证与后端 DFA/合规标注 UTF-16 偏移 100% 对齐。
+ */
+export function injectMarkdownHighlightMarkers(
+  content: string,
+  slices: readonly { readonly start: number; readonly end: number }[],
+): string {
+  if (slices.length === 0) return content;
+  const parts: string[] = [];
+  let cursor = 0;
+
+  slices.forEach((slice, idx) => {
+    if (slice.start > cursor) {
+      parts.push(content.slice(cursor, slice.start));
+    }
+    const rawSegment = content.slice(slice.start, slice.end);
+    HIGHLIGHT_SPLIT_DELIMITER_RE.lastIndex = 0;
+    let segCursor = 0;
+    let delim: RegExpExecArray | null;
+    while ((delim = HIGHLIGHT_SPLIT_DELIMITER_RE.exec(rawSegment)) !== null) {
+      if (delim.index > segCursor) {
+        parts.push(
+          `${HIGHLIGHT_OPEN}${idx}${HIGHLIGHT_SEP}${rawSegment.slice(segCursor, delim.index)}${HIGHLIGHT_CLOSE}`,
+        );
+      }
+      parts.push(delim[0]);
+      segCursor = delim.index + delim[0].length;
+    }
+    if (segCursor < rawSegment.length) {
+      parts.push(`${HIGHLIGHT_OPEN}${idx}${HIGHLIGHT_SEP}${rawSegment.slice(segCursor)}${HIGHLIGHT_CLOSE}`);
+    }
+    cursor = slice.end;
+  });
+
+  if (cursor < content.length) {
+    parts.push(content.slice(cursor));
+  }
+  return parts.join('');
+}
 
 /** 流式模式下隐藏行尾尚未闭合的 `[kb:` / `[web:` 尾巴，防止裸标记闪烁 */
 export function stripStreamingTrailingCitation(text: string, streaming: boolean): string {
@@ -74,26 +134,7 @@ export function renderTextWithCitations(
     if (entry) {
       const isSelected = activeKey === `${entry.kind}:${entry.index}`;
       parts.push(
-        <button
-          key={`${keyPrefix}_${seq++}`}
-          type="button"
-          aria-expanded={isSelected}
-          aria-label={`查看来源：${entry.title}`}
-          onClick={() => onSelectCitation?.(entry)}
-          className={cn(
-            'workbench-cite-pill cursor-pointer focus-visible:outline-2 focus-visible:outline-focus',
-            isSelected && 'bg-surface-selected text-brand',
-          )}
-        >
-          <span
-            className={cn(
-              'h-1.5 w-1.5 shrink-0 rounded-full',
-              entry.kind === 'kb' ? 'bg-brand' : 'bg-success',
-            )}
-            aria-hidden="true"
-          />
-          <span className="max-w-28 truncate">{entry.shortLabel}</span>
-        </button>,
+        <InlineSource key={`${keyPrefix}_${seq++}`} entry={entry} selected={isSelected} onSelect={onSelectCitation} />,
       );
     }
     lastIndex = match.index + match[0].length;
@@ -241,13 +282,67 @@ function parseMarkdownBlocks(text: string): MarkdownBlock[] {
   return blocks;
 }
 
-/** 行内渲染：支持 **加粗**、*斜体*、~~删除线~~、`行内代码`、安全 https? 链接与 [kb:N]/[web:N] 句内引用泡泡 */
+/** 叶子文本统一渲染：支持合规高亮哨兵与 [kb:N]/[web:N] 句内引用泡泡叠加 */
+function renderLeafSegment(
+  text: string,
+  citationIndex: InlineCitationIndex | undefined,
+  onSelectCitation: ((entry: InlineCitationEntry) => void) | undefined,
+  activeKey: string | null | undefined,
+  keyPrefix: string,
+  renderHighlight?: MarkdownHighlightRenderer,
+): ReactNode {
+  if (!renderHighlight || !text.includes(HIGHLIGHT_OPEN)) {
+    const clean = stripMarkdownHighlightMarkers(text);
+    return renderTextWithCitations(clean, citationIndex, onSelectCitation, activeKey, keyPrefix);
+  }
+
+  HIGHLIGHT_PAIR_RE.lastIndex = 0;
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let seq = 0;
+
+  while ((match = HIGHLIGHT_PAIR_RE.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      const before = stripMarkdownHighlightMarkers(text.slice(lastIndex, match.index));
+      if (before) {
+        parts.push(
+          <Fragment key={`${keyPrefix}_p${seq++}`}>
+            {renderTextWithCitations(before, citationIndex, onSelectCitation, activeKey, `${keyPrefix}_c${seq}`)}
+          </Fragment>,
+        );
+      }
+    }
+    const sliceIdx = Number(match[1]);
+    const inner = stripAllInlineCitationMarkers(match[2] ?? '');
+    if (inner) {
+      parts.push(renderHighlight(sliceIdx, inner, `${keyPrefix}_h${seq++}`));
+    }
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    const after = stripMarkdownHighlightMarkers(text.slice(lastIndex));
+    if (after) {
+      parts.push(
+        <Fragment key={`${keyPrefix}_t${seq++}`}>
+          {renderTextWithCitations(after, citationIndex, onSelectCitation, activeKey, `${keyPrefix}_tc${seq}`)}
+        </Fragment>,
+      );
+    }
+  }
+
+  return parts;
+}
+
+/** 行内渲染：支持 **加粗**、*斜体*、~~删除线~~、`行内代码`、安全 https? 链接、合规高亮与 [kb:N]/[web:N] 句内引用泡泡 */
 function renderInline(
   text: string,
   allowLinks: boolean,
   citationIndex?: InlineCitationIndex,
   onSelectCitation?: (entry: InlineCitationEntry) => void,
   activeKey?: string | null,
+  renderHighlight?: MarkdownHighlightRenderer,
 ): ReactNode[] {
   const parts: ReactNode[] = [];
   const regex = /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*[^*\s][^*]*\*)/g;
@@ -259,12 +354,13 @@ function renderInline(
     if (match.index > lastIndex) {
       parts.push(
         <Fragment key={keyIdx++}>
-          {renderTextWithCitations(
+          {renderLeafSegment(
             text.slice(lastIndex, match.index),
             citationIndex,
             onSelectCitation,
             activeKey,
             `t${keyIdx}`,
+            renderHighlight,
           )}
         </Fragment>,
       );
@@ -273,24 +369,26 @@ function renderInline(
     if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
         <strong key={keyIdx++} className="text-workbench-strong font-semibold">
-          {renderTextWithCitations(
+          {renderLeafSegment(
             token.slice(2, -2),
             citationIndex,
             onSelectCitation,
             activeKey,
             `b${keyIdx}`,
+            renderHighlight,
           )}
         </strong>,
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       parts.push(
         <del key={keyIdx++} className="text-content-muted line-through">
-          {renderTextWithCitations(
+          {renderLeafSegment(
             token.slice(2, -2),
             citationIndex,
             onSelectCitation,
             activeKey,
             `d${keyIdx}`,
+            renderHighlight,
           )}
         </del>,
       );
@@ -300,7 +398,7 @@ function renderInline(
           key={keyIdx++}
           className="text-workbench-code rounded-sm px-1.5 py-0.5 font-mono text-label"
         >
-          {token.slice(1, -1)}
+          {stripMarkdownHighlightMarkers(token.slice(1, -1))}
         </code>,
       );
     } else if (token.startsWith('[')) {
@@ -309,31 +407,32 @@ function renderInline(
         parts.push(
           <a
             key={keyIdx++}
-            href={m[2]}
+            href={stripMarkdownHighlightMarkers(m[2]!)}
             target="_blank"
             rel="noopener noreferrer"
             className="text-workbench-link underline underline-offset-4 hover:text-brand-hover"
           >
-            {m[1]}
+            {renderLeafSegment(m[1]!, citationIndex, onSelectCitation, activeKey, `a${keyIdx}`, renderHighlight)}
             <span aria-hidden="true"> ↗</span>
           </a>,
         );
       } else {
         parts.push(
           <Fragment key={keyIdx++}>
-            {renderTextWithCitations(token, citationIndex, onSelectCitation, activeKey, `l${keyIdx}`)}
+            {renderLeafSegment(token, citationIndex, onSelectCitation, activeKey, `l${keyIdx}`, renderHighlight)}
           </Fragment>,
         );
       }
     } else if (token.startsWith('*') && token.endsWith('*')) {
       parts.push(
         <em key={keyIdx++} className="italic">
-          {renderTextWithCitations(
+          {renderLeafSegment(
             token.slice(1, -1),
             citationIndex,
             onSelectCitation,
             activeKey,
             `e${keyIdx}`,
+            renderHighlight,
           )}
         </em>,
       );
@@ -344,12 +443,13 @@ function renderInline(
   if (lastIndex < text.length) {
     parts.push(
       <Fragment key={keyIdx++}>
-        {renderTextWithCitations(
+        {renderLeafSegment(
           text.slice(lastIndex),
           citationIndex,
           onSelectCitation,
           activeKey,
           `tail${keyIdx}`,
+          renderHighlight,
         )}
       </Fragment>,
     );
@@ -359,10 +459,11 @@ function renderInline(
 
 function CodeBlockCard({ lang, content }: { readonly lang: string; readonly content: string }) {
   const [copied, setCopied] = useState(false);
+  const cleanContent = stripMarkdownHighlightMarkers(content);
 
   async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(content);
+      await navigator.clipboard.writeText(cleanContent);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -385,7 +486,7 @@ function CodeBlockCard({ lang, content }: { readonly lang: string; readonly cont
         </button>
       </div>
       <pre tabIndex={0} className="overflow-x-auto bg-surface-subtle/40 p-3 font-mono text-label leading-relaxed text-content">
-        <code>{content}</code>
+        <code>{cleanContent}</code>
       </pre>
     </div>
   );
@@ -405,6 +506,8 @@ export interface AiMarkdownProps {
   readonly citationIndex?: InlineCitationIndex;
   /** FR-20：点击「查看完整切片」时打开居中 Modal */
   readonly onInspectKbCitation?: (citationKey: string) => void;
+  /** 内部高亮区间渲染回调（配合 injectMarkdownHighlightMarkers 使用） */
+  readonly renderHighlight?: MarkdownHighlightRenderer;
 }
 
 /** 灵枢 AI 流式 GFM Markdown 安全渲染器（表格、引用、分割线、围栏代码复制、有序/无序列表、行内样式与句内引用泡泡） */
@@ -415,20 +518,15 @@ export function AiMarkdown({
   className,
   citationIndex,
   onInspectKbCitation,
+  renderHighlight,
 }: AiMarkdownProps) {
-  const [activeCite, setActiveCite] = useState<InlineCitationEntry | null>(null);
   const safeContent = stripStreamingTrailingCitation(content, streaming);
   const blocks = parseMarkdownBlocks(safeContent);
-  const activeKey = activeCite ? `${activeCite.kind}:${activeCite.index}` : null;
-
-  const handleSelectCitation = (entry: InlineCitationEntry) => {
-    setActiveCite((prev) => (prev && prev.kind === entry.kind && prev.index === entry.index ? null : entry));
-  };
-
   const renderInlineWithCitations = (text: string) =>
-    renderInline(text, allowLinks, citationIndex, handleSelectCitation, activeKey);
+    renderInline(text, allowLinks, citationIndex, undefined, null, renderHighlight);
 
   return (
+    <SourceScope inspect={onInspectKbCitation}>
     <div className={cn('workbench-md space-y-3 text-prose leading-relaxed text-content break-words', className)}>
       {blocks.map((block, idx) => {
         switch (block.type) {
@@ -524,69 +622,8 @@ export function AiMarkdown({
             );
         }
       })}
-      {activeCite ? (
-        <div
-          role="region"
-          aria-live="polite"
-          aria-label={`引用摘录：${activeCite.title}`}
-          className="rounded-lg border border-hairline bg-surface-subtle px-3.5 py-2.5 text-label"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className={cn(
-                    'h-2 w-2 shrink-0 rounded-full',
-                    activeCite.kind === 'kb' ? 'bg-brand' : 'bg-success',
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="truncate font-semibold text-content">{activeCite.title}</span>
-              </div>
-              {activeCite.meta ? <p className="text-label text-content-muted">{activeCite.meta}</p> : null}
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label="收起引用摘录"
-              onClick={() => setActiveCite(null)}
-              className="h-6 px-1.5"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-          {activeCite.unavailableReason ? (
-            <p className="mt-1.5 text-label text-content-muted">{activeCite.unavailableReason}</p>
-          ) : activeCite.snippet ? (
-            <p className="mt-1.5 line-clamp-3 leading-relaxed text-content-muted">{activeCite.snippet}</p>
-          ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {activeCite.kind === 'kb' && !activeCite.unavailableReason && onInspectKbCitation ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => onInspectKbCitation(activeCite.key)}
-              >
-                查看完整切片
-              </Button>
-            ) : null}
-            {activeCite.kind === 'web' && activeCite.url && isSafeExternalHttpUrl(activeCite.url) ? (
-              <a
-                href={activeCite.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-label font-medium text-brand underline-offset-2 hover:underline"
-              >
-                <span>打开原文来源</span>
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
       {streaming ? <span aria-hidden="true" className="workbench-stream-caret" /> : null}
     </div>
+    </SourceScope>
   );
 }

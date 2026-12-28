@@ -78,8 +78,8 @@ function HeroLines() {
 export function AuthHero({ variant = 'merchant' }: AuthHeroProps) {
   const description =
     variant === 'admin'
-      ? '灵枢 AI 管理控制台：平台治理中枢'
-      : '灵枢 AI 三位数字员工：内容、获客、经营，关键决定由你拍板';
+      ? '畅营家管理控制台：平台治理中枢'
+      : '畅营家三位数字员工：内容、获客、经营，关键决定由你拍板';
 
   return (
     <div role="img" aria-label={description} className="relative mt-6 shrink-0" style={GRID_SIZE}>

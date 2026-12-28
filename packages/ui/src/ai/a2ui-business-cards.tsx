@@ -48,11 +48,10 @@ import {
   type WecomOpsConfirmCardProps,
   type WecomWakeupConfirmCardProps,
 } from '@lingshu/shared';
-import { ArrowRight, Coins, Sparkles } from 'lucide-react';
-import { AgentMechaAvatar } from './agent-mecha-avatar.js';
+import { ArrowRight, Sparkles, HandCoins } from 'lucide-react';
+import { CollaborationBrief } from './collaboration-brief.js';
 import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
-import { StepRail } from '../surfaces.js';
 import { StatusBadge } from '../tag.js';
 import { resolveBindableString, resolveJsonPointer } from './a2ui-basic-primitives.js';
 import { registerA2UIBusinessCard } from './a2ui-renderer.js';
@@ -88,6 +87,7 @@ import { HitlApprovalCard } from './hitl-approval-card.js';
 import { KbChunkEditConfirmCard } from './kb-chunk-edit-confirm-card.js';
 import { KbCitationsCard } from './kb-citations-card.js';
 import { KbIngestSummaryCard } from './kb-ingest-summary-card.js';
+import { A2uiLetter, A2uiMeter, A2uiTrack } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
 import { ManualReconcileCard } from './manual-reconcile-card.js';
 import { MediaGenerationCard } from './media-generation-card.js';
@@ -150,18 +150,15 @@ function TempHireConfirmCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      className="temporary-agent"
       footerActions={
         <>
-          <LiquidActionButton
-            label="查看套餐"
-            variant="ghost"
-            action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/billing' } }}
-          />
+          <span className="collaboration-cost">预计消耗 <b>{points}</b> 积分</span>
           {showDecisionButtons ? (
             <>
               <LiquidActionButton
-                label="拒绝"
-                variant="secondary"
+                label="取消"
+                variant="ghost"
                 action={{
                   kind: 'HITL_DECISION',
                   approvalId,
@@ -175,7 +172,7 @@ function TempHireConfirmCard({
                 onError={(err) => setErrorMsg(err instanceof Error ? err.message : '提交失败，请稍后重试')}
               />
               <LiquidActionButton
-                label={`确认雇佣（${points} 积分）`}
+                label="确认调用"
                 variant="primary"
                 action={{
                   kind: 'HITL_DECISION',
@@ -194,17 +191,7 @@ function TempHireConfirmCard({
         </>
       }
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <AgentMechaAvatar roleCode={agentCode} size="md" decorative={false} />
-        <div className="min-w-0">
-          <p className="text-body font-semibold text-content">{agentName}</p>
-          <p className="text-label text-content-muted">临时雇佣 · 仅本次会话有效</p>
-        </div>
-        <p className="ml-auto text-label text-content-muted">
-          <span className="text-section font-semibold tabular-nums text-brand">{points}</span> 积分 / 次
-        </p>
-      </div>
-      <p className="text-label text-content-muted">当前套餐未包含「{agentName}」。要请它协助完成本次任务吗？</p>
+      <CollaborationBrief agentName={agentName} agentCode={agentCode} />
       {!canDecide ? (
         <InlineCallout tone="warn">
           {cannotDecideReason || '已提交门店负责人确认，通过后将自动继续执行'}
@@ -229,20 +216,38 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       const steps = Array.isArray(component.props.steps)
         ? (component.props.steps as Array<{ key: string; label: string; status: 'pending' | 'running' | 'done' | 'error' }>)
         : [];
+      const hasError = steps.some((s) => s.status === 'error');
+      const allDone = steps.length > 0 && steps.every((s) => s.status === 'done');
       return (
-        <LiquidSurfaceFrame state="interactive">
-          <StepRail
+        <LiquidSurfaceFrame
+          state="interactive"
+          title="任务进度"
+          headerExtra={
+            <StatusBadge tone={allDone ? 'green' : hasError ? 'red' : 'blue'}>
+              {allDone ? '全部完成' : hasError ? '步骤阻断' : '核对中'}
+            </StatusBadge>
+          }
+        >
+          <A2uiTrack
             label="执行步骤"
             steps={steps.map((s) => ({
               id: s.key,
-              label: s.label,
+              title: s.label,
+              detail:
+                s.status === 'done'
+                  ? '已完成'
+                  : s.status === 'running'
+                    ? '进行中'
+                    : s.status === 'error'
+                      ? '步骤已阻断'
+                      : '未开始',
               status:
                 s.status === 'done'
-                  ? 'complete'
+                  ? 'done'
                   : s.status === 'running'
                     ? 'current'
                     : s.status === 'error'
-                      ? 'blocked'
+                      ? 'error'
                       : 'pending',
             }))}
           />
@@ -273,6 +278,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
           canDecide={typeof p.canDecide === 'boolean' ? p.canDecide : canDecide}
           cannotDecideReason={typeof p.cannotDecideReason === 'string' ? p.cannotDecideReason : undefined}
           readonlyMode={readonlyMode}
+          actionCopy={{ cancelEdit: "取消微调", save: "保存微调并执行" }}
         />
       );
     },
@@ -315,6 +321,8 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
       return (
         <LiquidSurfaceFrame
           state="interactive"
+          title="可用积分不足"
+          headerExtra={<StatusBadge tone="orange">前置拦截</StatusBadge>}
           footerActions={
             <LiquidActionButton
               label="前往充值"
@@ -323,38 +331,18 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
             />
           }
         >
-          <div className="flex items-center gap-2 text-body font-semibold text-content">
-            <Coins className="h-5 w-5 shrink-0 text-brand" aria-hidden="true" />
-            {hasKnownRequired && gap > 0 ? (
-              <span>
-                可用积分不足，还差 <span className="text-section tabular-nums text-brand">{gap}</span> 积分
-              </span>
-            ) : (
-              <span>可用积分不足</span>
-            )}
-          </div>
           {hasKnownRequired ? (
-            <div
-              className="workbench-credit-track"
-              role="progressbar"
-              aria-label="积分满足比例"
-              aria-valuenow={ratio}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div className="workbench-credit-fill" style={{ width: `${ratio}%` }} />
-            </div>
+            <A2uiMeter
+              ratio={ratio}
+              label={`当前可用 ${available} 积分 / 本次需要 ${rawRequired} 积分（还差 ${gap} 积分）`}
+            />
           ) : null}
-          <div className="flex justify-between text-label text-content-muted">
-            <span>
-              当前可用 <b className="font-mono text-body font-semibold tabular-nums text-content">{available}</b> 积分
-            </span>
-            {hasKnownRequired ? (
-              <span>
-                预计消耗 <b className="font-mono text-body font-semibold tabular-nums text-content">{rawRequired}</b> 积分
-              </span>
-            ) : null}
-          </div>
+          <p className="flex items-start gap-2 text-label text-content-muted">
+            <HandCoins size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            {hasKnownRequired
+              ? '补足积分后可回到当前会话继续，本次生成尚未扣费。'
+              : `当前可用 ${available} 积分，余额不足以发起本次任务，请充值后继续。`}
+          </p>
         </LiquidSurfaceFrame>
       );
     },
@@ -414,7 +402,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
             />
           }
         >
-          <p className="whitespace-pre-wrap break-words text-body leading-relaxed text-content">{body}</p>
+          <A2uiLetter>{body}</A2uiLetter>
         </LiquidSurfaceFrame>
       );
     },
@@ -669,7 +657,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
 
   // 23. desktop_execution：桌面端执行与知乎发布确认单卡（935）
   registerA2UIBusinessCard('desktop_execution', {
-    allowedActionKinds: ['HITL_DECISION', 'DIRECT_API', 'INSPECT_NAV', 'AGENT_CONTINUE'],
+    allowedActionKinds: ['LOCAL_UI', 'HITL_DECISION', 'DIRECT_API', 'INSPECT_NAV', 'AGENT_CONTINUE'],
     render: ({ component, canDecide, readonlyMode }) => {
       const p = component.props as unknown as DesktopExecutionCardProps;
       const effectiveCanDecide = typeof p.canDecide === 'boolean' ? p.canDecide : canDecide;
@@ -720,7 +708,7 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
 
   // 26. geo_publish_approval_card：GEO 寄生分发与公众号一键群发审批卡（934）
   registerA2UIBusinessCard('geo_publish_approval_card', {
-    allowedActionKinds: ['LOCAL_UI', 'HITL_DECISION', 'DIRECT_API', 'AGENT_CONTINUE'],
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'HITL_DECISION', 'DIRECT_API', 'AGENT_CONTINUE'],
     render: ({ component, canDecide, readonlyMode }) => {
       const p = component.props as unknown as GeoPublishApprovalCardProps;
       const effectiveCanDecide = Boolean(typeof p.canDecide === 'boolean' ? p.canDecide : canDecide);

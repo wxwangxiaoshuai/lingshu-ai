@@ -128,7 +128,7 @@ export interface BatchDispatchItemInput {
 
 export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
   const rewriter = deps.contentRewriter ?? createModelGeoContentRewriter({ mockMode: true });
-  const publicBaseUrl = deps.publicBaseUrl ?? 'https://p.lingshu.ai';
+  const publicBaseUrl = deps.publicBaseUrl ?? 'https://p.cyjhub.com';
 
   async function validateMediaFilesWhitelist(tenantId: TenantId, mediaFileIds?: readonly FileId[]) {
     if (!mediaFileIds || mediaFileIds.length === 0) return;
@@ -384,7 +384,7 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
           channel,
           industry,
           subIndustry,
-          brandName: profile?.brandName ?? profile?.storeName ?? '灵枢商家',
+          brandName: profile?.brandName ?? profile?.storeName ?? '畅营家商家',
           city: profile?.city,
           mainBusiness: profile?.mainBusiness,
           formula: playbook.channelFormulas[channel] ?? '',
@@ -450,7 +450,7 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
         // 页脚含品牌兜底，必须检查真正交给渲染器的完整文案。
         const slides = variant.infoCardSlides.map((slide, index, all) => ({
           ...slide,
-          footerLabel: slide.footerLabel || `${profile?.brandName ?? profile?.storeName ?? '灵枢商家'} · 第 ${index + 1}/${all.length} 页`,
+          footerLabel: slide.footerLabel || `${profile?.brandName ?? profile?.storeName ?? '畅营家商家'} · 第 ${index + 1}/${all.length} 页`,
         }));
         const compliance = await deps.complianceCheck.checkFields(
           ctx,
@@ -474,7 +474,7 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
           variant.infoCardSlides.length > 0
         ) {
           mediaFileIds = await deps.infoCardService.renderAndStoreCardSet(ctx, {
-            brandName: profile?.brandName ?? profile?.storeName ?? '灵枢商家',
+            brandName: profile?.brandName ?? profile?.storeName ?? '畅营家商家',
             slides,
           });
           mediaSource = 'INFOCARD_AUTO';
@@ -652,7 +652,7 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
           ? current.infoCardSlidesJson
           : [{ heading: current.title.slice(0, 36), bullets: [current.summary || '门店真实服务要点'], footerLabel: '' }];
       const mediaFileIds = await deps.infoCardService.renderAndStoreCardSet(ctx, {
-        brandName: profile?.brandName ?? profile?.storeName ?? '灵枢商家',
+        brandName: profile?.brandName ?? profile?.storeName ?? '畅营家商家',
         slides,
       });
 

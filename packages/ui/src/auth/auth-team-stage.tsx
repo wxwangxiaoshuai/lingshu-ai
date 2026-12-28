@@ -75,7 +75,7 @@ function PartnerMiniMecha({ kind, color }: { readonly kind: 'acquisition' | 'wec
  */
 export function AuthTeamStage() {
   return (
-    <aside aria-label="灵枢 AI 数字团队" className="auth-team-aside">
+    <aside aria-label="畅营家数字团队" className="auth-team-aside">
       <header className="auth-team-brand" translate="no">
         <BrandLogo size="md" />
       </header>

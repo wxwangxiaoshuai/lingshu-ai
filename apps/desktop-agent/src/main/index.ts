@@ -131,7 +131,7 @@ function createTrayWindow(): BrowserWindow {
     minHeight: 500,
     resizable: true,
     show: false,
-    title: '灵枢桌面助手',
+    title: '畅营家桌面助手',
     webPreferences: {
       preload: path.join(currentDir, '../preload/index.cjs'),
       contextIsolation: true,
@@ -327,8 +327,8 @@ async function bootstrapElectronApp() {
     mainWindow?.show();
   });
   tray = new Tray(nativeImage.createEmpty());
-  tray.setTitle('灵枢');
-  tray.setToolTip('灵枢桌面执行端');
+  tray.setTitle('畅营家');
+  tray.setToolTip('畅营家桌面执行端');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开桌面执行端', click: () => mainWindow?.show() },
@@ -383,7 +383,7 @@ async function bootstrapElectronApp() {
       credentials = {
         deviceId: json.data.deviceId,
         deviceSecret: json.data.deviceSecret,
-        tenantName: json.data.tenantName ?? '灵枢商家',
+        tenantName: json.data.tenantName ?? '畅营家商家',
         storeName: json.data.storeName ?? null,
       };
       await credStore.save(credentials);

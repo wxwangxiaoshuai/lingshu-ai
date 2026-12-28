@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, ExternalLink, Globe } from 'luci
 import { useState } from 'react';
 import { Button } from '../button.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export type WebSourcesCardComponentProps = Omit<WebSourcesCardProps, 'defaultExpanded'> & {
   readonly defaultExpanded?: boolean;
@@ -14,7 +15,7 @@ export type WebSourcesCardComponentProps = Omit<WebSourcesCardProps, 'defaultExp
  * - 支持 ZERO_HIT（零命中）与 SEARCH_ERROR（检索故障）轻量非打断提示条；
  * - 严格经 isSafeExternalHttpUrl 校验外链协议，使用声明式 <a>（零 window.open / 零 fetch，满足 U8）。
  */
-export function WebSourcesCard({
+function WebSourcesCardInner({
   querySummary,
   items,
   defaultExpanded = false,
@@ -48,7 +49,11 @@ export function WebSourcesCard({
   }
 
   return (
-    <LiquidSurfaceFrame state="interactive" compact={!expanded}>
+    <LiquidSurfaceFrame
+      state="interactive"
+      compact={count === 0}
+      title={count > 0 ? '联网来源引用' : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
           type="button"
@@ -74,11 +79,11 @@ export function WebSourcesCard({
       </div>
 
       {expanded ? (
-        <ol className="divide-y divide-hairline border-t border-hairline pt-1">
+        <ol className="a2ui-cite-list">
           {items.map((item, idx) => {
             const safe = isSafeExternalHttpUrl(item.url);
             return (
-              <li key={`${item.sourceKey ?? item.url}-${idx}`} className="py-2.5 first:pt-2 last:pb-0.5">
+              <li key={`${item.sourceKey ?? item.url}-${idx}`} className="a2ui-list-item">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-1.5">
@@ -129,5 +134,14 @@ export function WebSourcesCard({
         </ol>
       ) : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function WebSourcesCard(props: Parameters<typeof WebSourcesCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="web_sources">
+      <WebSourcesCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

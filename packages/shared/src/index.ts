@@ -25,6 +25,7 @@ export * from './hitl-override.js';
 export * from './model-runtime.js';
 export * from './model-policy-contract.js';
 export * from './multimodal-capabilities.js';
+export * from './chat-attachment-picker.js';
 export * from './kb.js';
 export * from './kb-labels.js';
 export * from './agent.js';

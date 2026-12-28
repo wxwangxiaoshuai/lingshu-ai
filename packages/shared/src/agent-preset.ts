@@ -55,7 +55,7 @@ export const HarnessRunPolicyInputSchema = z
       .min(2, '上下文保留条数不能小于 2')
       .max(30, '上下文保留条数不能超过 30')
       .optional(),
-    outputComplianceMode: z.enum(['POST_AUDIT_ANNOTATE', 'BUFFER_BEFORE_SEND']).optional(),
+    outputComplianceMode: z.enum(['OFF', 'POST_AUDIT_ANNOTATE', 'BUFFER_BEFORE_SEND']).optional(),
     thinkingMode: z.enum(['AUTO', 'DEEP']).optional(),
     sessionQueuePolicy: z.enum(['QUEUE_COALESCE', 'DEBOUNCE_COALESCE', 'REJECT']).optional(),
     debounceMs: z

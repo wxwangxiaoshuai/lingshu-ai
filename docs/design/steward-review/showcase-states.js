@@ -11,7 +11,7 @@ const stFrame=(c,badgeHtml,bodyHtml,footerHtml='')=>`<section class="exhibit" da
   <div class="ex-body">${bodyHtml}</div>
   ${footerHtml?`<footer>${footerHtml}</footer>`:''}
 </section>`
-const stNoPerm=(reason='仅老板或店长可操作此项，当前运营账号仅可查看。')=>stCallout('warn','当前账号无操作权限',reason)
+const stNoPerm=(reason='当前账号仅可查看。')=>stCallout('warn','当前账号无操作权限',reason)
 const stAct=(label,cls='secondary',msg='')=>btn('stNotify:'+encodeURIComponent(msg||label),label,cls)
 
 function renderBusinessCard(c,st){
@@ -158,13 +158,13 @@ function renderBusinessCard(c,st){
 
     // 11 handoff_receipt（9态 + handoffType + hopCount/maxHops + degradedToManual）
     case 'handoff_receipt':{
-      const map={accepted:['green','已接收 · ACCEPTED'],pending_gate:['amber','待闸门放行 · PENDING_GATE'],degraded:['amber','已降级人工 · DEGRADED'],failed:['danger','交接失败 · FAILED'],completed:['green','已完成 · COMPLETED']}
+      const map={accepted:['blue','已接收'],created:['neutral','已创建'],pending_gate:['amber','等待放行'],dispatched:['blue','已派发'],degraded:['amber','转人工'],rejected:['amber','已拒绝'],failed:['danger','交接失败'],completed:['green','已完成'],expired:['neutral','已过期'],cancelled:['neutral','已取消']}
       const [tone,lbl]=map[st]||map.accepted
       const body=cxStack(
-        gxMeta('类型：任务委派（DELEGATION）','第 1 / 5 跳（防环保护）'),
-        `<div class="gx-device">${icon('Bot',16)}经营总管家${icon('ArrowRight',14)}搜索获客专员</div>`,
-        `<p>交接目标：整理飞扬美发总店的公开名片更新草稿，补齐华阳街道地址与 09:00–21:00 营业时间。</p>`,
-        st==='degraded'?stCallout('warn','已降级为人工跟进','超过最大自动流转策略或目标专员不可用，请由人工在交接单中继续。'):'',
+        '<p>整理飞扬美发总店的公开名片更新草稿，补齐华阳街道地址与营业时间。</p>',
+        cxFacts([['发起方','经营总管家'],['接收方','搜索获客专员']]),
+        gxMeta('协同委派','流转次数 1 / 5'),
+        ['degraded','rejected'].includes(st)?stCallout('warn','已降级为人工跟进','超过最大自动流转策略或目标专员不可用，请由人工在交接单中继续。'):'',
         st==='failed'?stCallout('error','交接执行失败','目标会话上下文初始化超时，请稍后重试。'):''
       )
       return stFrame(c,stBadge(tone,lbl),body,stAct('查看交接单','secondary push','INSPECT_NAV → handoff_detail'))
@@ -230,7 +230,7 @@ function renderBusinessCard(c,st){
 
     // 16 deep_link_nav（标准帧 + contextBadge + reason + 底部 CTA）
     case 'deep_link_nav':{
-      const body=cxStack(gxMeta('门店设置 · 团队管理','白名单站内路由：/settings/team'),`<p>在「团队管理 → 加入申请」中核对新同事的申请信息，确认角色后即可审批通过。</p>`)
+      const body=cxStack(`<p>在「团队管理 → 加入申请」中核对新同事的申请信息，确认角色后即可审批通过。</p>`)
       return stFrame(c,stBadge('blue','2 条待审批'),body,stAct('前往加入申请','secondary push','INSPECT_NAV → /settings/team'))
     }
 
@@ -278,11 +278,11 @@ function renderBusinessCard(c,st){
       if(st==='converged')return stConverged('定时托管已启用 · 每日预约晨报','下次执行：明日 08:30（东八区）· 发送至管家播报')
       const isDel=st==='delete',isUpd=st==='update'
       const body=cxStack(
-        cxFacts([['托管名称','每日预约晨报'],['执行规则',isUpd?'每周一至周五 08:00':'每个营业日 08:30'],['下次执行','明日 08:30（东八区）'],['适用范围','飞扬美发 · 总店'],['接收人','仅自己可见'],['算力与安全','预计 2 积分/次 · 仅只读汇总，不对外发送']]),
+        cxFacts([['托管名称','每日预约晨报'],['执行规则',isUpd?'每周一至周五 08:00':'每个营业日 08:30'],...(isDel?[]:[['下次执行',isUpd?'下个工作日 08:00':'明日 08:30']]),['适用范围','飞扬美发 · 总店'],...(isDel?[]:[['接收方式','仅自己可见']]),['算力与安全','预计 2 积分/次 · 仅只读汇总，不对外发送']]),
         st==='create'?stCallout('warn','静默时段与重复提醒','若原定时间落在 21:00–08:00 静默时段，将自动顺延至次日 08:00。当前已有 1 条相近晨报任务。'):'',
         st==='no_perm'?stNoPerm():''
       )
-      const foot=st==='no_perm'?'':stAct('取消','secondary','HITL_DECISION → REJECTED')+btn('exState:4',isDel?'确认删除托管':isUpd?'确认修改托管':'确认启用托管',(isDel?'danger-btn':'primary')+' push')
+      const foot=st==='no_perm'?'':stAct('取消','secondary','HITL_DECISION → REJECTED')+btn(isDel?'stNotify:已确认删除':isUpd?'stNotify:已确认修改':'exState:4',isDel?'确认删除':isUpd?'确认并更新':'确认并启用',(isDel?'danger-btn':'primary')+' push')
       return stFrame(c,stBadge(isDel?'danger':'blue',isDel?'删除确认 · DELETE':isUpd?'修改确认 · UPDATE':'新建确认 · CREATE'),body,foot)
     }
 

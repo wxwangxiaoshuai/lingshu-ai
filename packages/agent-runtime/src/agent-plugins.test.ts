@@ -286,4 +286,39 @@ describe('T5 packages/agent-runtime core unit tests (AC-06 ~ AC-10 / F-03 / F-07
     ]);
     expect(emittedAnnotations).toHaveLength(1);
   });
+
+  it('OFF 模式实时透传流式文本且跳过尾帧广告法扫描（内部顾问对话不误报）', async () => {
+    const emittedTexts: string[] = [];
+    const emittedAnnotations: unknown[] = [];
+    const mockGuard: ComplianceGuardService = {
+      checkFields: vi.fn(),
+      rewriteFields: vi.fn(),
+    };
+
+    const pipe = createDualChannelOutputPipeline({
+      ctx: testCtx,
+      mode: 'OFF',
+      complianceGuard: mockGuard,
+      emitter: {
+        async emitThinking() {},
+        async emitText(d) {
+          emittedTexts.push(d);
+        },
+        async emitA2ui() {},
+        async emitComplianceAnnotate(ann) {
+          emittedAnnotations.push(...ann);
+        },
+      },
+      logger: silentLogger,
+    });
+
+    await pipe.pushModelText('第一周先做三件事');
+    expect(emittedTexts).toEqual(['第一周先做三件事']);
+
+    const finalized = await pipe.finalize();
+    expect(finalized.finalPlainText).toBe('第一周先做三件事');
+    expect(finalized.annotations).toEqual([]);
+    expect(emittedAnnotations).toHaveLength(0);
+    expect(mockGuard.checkFields).not.toHaveBeenCalled();
+  });
 });

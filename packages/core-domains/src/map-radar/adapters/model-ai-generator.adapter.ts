@@ -58,7 +58,7 @@ export function createModelMapAiGeneratorAdapter(deps: {
           {
             role: 'system',
             content:
-              '你是灵枢 AI 的 B2B 本地商户地推与电销顾问。请针对每个目标商户输出自然、克制、不夸张、符合广告法的电联破冰话术（callScript，≤80字）与顺路到店破冰话术（visitScript，≤80字）。严格输出 JSON 对象：{"items":[{"poiFingerprint":"...","callScript":"...","visitScript":"..."}]}。',
+              '你是畅营家的 B2B 本地商户地推与电销顾问。请针对每个目标商户输出自然、克制、不夸张、符合广告法的电联破冰话术（callScript，≤80字）与顺路到店破冰话术（visitScript，≤80字）。严格输出 JSON 对象：{"items":[{"poiFingerprint":"...","callScript":"...","visitScript":"..."}]}。',
           },
           {
             role: 'user',
@@ -95,7 +95,7 @@ export function createModelMapAiGeneratorAdapter(deps: {
           {
             role: 'system',
             content:
-              '你是灵枢 AI 的实体门店商圈竞争分析顾问。请基于给定竞品的公开评分与评价摘录，为每家竞品提炼 1~2 条真实可验证的痛点短板（weakness，≤60字）与我方合规差异化切入角度（counterAngle，≤80字），严禁诋毁或使用绝对化违禁词。严格输出 JSON：{"items":[{"name":"...","painPoints":[{"weakness":"...","counterAngle":"..."}]}]}。',
+              '你是畅营家的实体门店商圈竞争分析顾问。请基于给定竞品的公开评分与评价摘录，为每家竞品提炼 1~2 条真实可验证的痛点短板（weakness，≤60字）与我方合规差异化切入角度（counterAngle，≤80字），严禁诋毁或使用绝对化违禁词。严格输出 JSON：{"items":[{"name":"...","painPoints":[{"weakness":"...","counterAngle":"..."}]}]}。',
           },
           {
             role: 'user',

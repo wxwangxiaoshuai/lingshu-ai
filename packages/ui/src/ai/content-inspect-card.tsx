@@ -3,11 +3,13 @@ import {
   isSafeExternalHttpUrl,
   type ContentInspectCardProps,
 } from '@lingshu/shared';
-import { ChevronDown, ChevronUp, ExternalLink, FileSearch } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiMeta, A2uiStats } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface ContentInspectCardRenderProps extends ContentInspectCardProps {
   readonly canGenerate?: boolean;
@@ -21,7 +23,7 @@ function fmtNum(val: number | null): string {
 /**
  * 925 单条爆款深挖卡（UI-02 · lingshu.business 受信任轨道）
  */
-export function ContentInspectCard({
+function ContentInspectCardInner({
   status,
   platformLabel,
   title,
@@ -82,31 +84,10 @@ export function ContentInspectCard({
     ) : undefined;
 
   return (
-    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
+    <LiquidSurfaceFrame state="interactive" title={title} footerActions={footerActions}>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <FileSearch className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-            <div className="min-w-0">
-              {safeUrl ? (
-                <a
-                  href={safeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-w-0 items-center gap-1 rounded-xs text-body font-semibold text-content underline-offset-2 hover:text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-                >
-                  <span className="truncate">{title}</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
-                </a>
-              ) : (
-                <div className="truncate text-body font-semibold text-content">{title}</div>
-              )}
-              <div className="text-label text-content-muted">
-                {platformLabel} · {authorName}
-                {publishedAtLabel ? ` · ${publishedAtLabel}` : ''}
-              </div>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <A2uiMeta items={[platformLabel, authorName, publishedAtLabel ?? '']} />
           <StatusBadge tone={status === 'READY' ? 'green' : 'gray'}>
             {status === 'READY' ? '深挖完成' : '作品不可用'}
           </StatusBadge>
@@ -120,32 +101,14 @@ export function ContentInspectCard({
           </InlineCallout>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-2 rounded-lg border border-hairline px-3 py-2 sm:grid-cols-4">
-              <div>
-                <div className="text-caption text-content-muted">播放</div>
-                <div className="font-mono text-body font-semibold text-content tabular-nums">
-                  {fmtNum(metrics.plays)}
-                </div>
-              </div>
-              <div>
-                <div className="text-caption text-content-muted">点赞</div>
-                <div className="font-mono text-body font-semibold text-content tabular-nums">
-                  {fmtNum(metrics.likes)}
-                </div>
-              </div>
-              <div>
-                <div className="text-caption text-content-muted">收藏</div>
-                <div className="font-mono text-body font-semibold text-content tabular-nums">
-                  {fmtNum(metrics.collects)}
-                </div>
-              </div>
-              <div>
-                <div className="text-caption text-content-muted">评论</div>
-                <div className="font-mono text-body font-semibold text-content tabular-nums">
-                  {fmtNum(metrics.comments)}
-                </div>
-              </div>
-            </div>
+            <A2uiStats
+              items={[
+                { label: '播放', value: fmtNum(metrics.plays) },
+                { label: '点赞', value: fmtNum(metrics.likes) },
+                { label: '收藏', value: fmtNum(metrics.collects) },
+                { label: '评论', value: fmtNum(metrics.comments) },
+              ]}
+            />
 
             {hookSummary ? (
               <div className="space-y-1">
@@ -214,5 +177,14 @@ export function ContentInspectCard({
         )}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function ContentInspectCard(props: Parameters<typeof ContentInspectCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="content_inspect_card">
+      <ContentInspectCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

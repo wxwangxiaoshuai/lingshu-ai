@@ -1,11 +1,11 @@
 import {
   CHAT_ATTACHMENT_MODALITY_DEFAULTS,
+  resolveChatAttachmentPicker,
   type ActiveTurnViewDto,
   type AgentCapabilitiesDto,
   type AgentThinkingMode,
   type AgentTurnId,
   type FileId,
-  type ModalityKey,
   type QueuedTurnViewDto,
   type WebSearchMode,
 } from '@lingshu/shared';
@@ -20,8 +20,10 @@ import {
   TooltipProvider,
   toast,
   WorkbenchPlusCascadeMenu,
+  WorkbenchSkillsPill,
   WorkbenchQueueStrip,
   WorkbenchThinkingPill,
+  WorkbenchTaskControls,
   WorkbenchTurnControlBar,
   WorkbenchWebSearchPopover,
   type AiChatComposerCapsule,
@@ -29,7 +31,6 @@ import {
   type OffscreenTaskSummary,
   type WorkbenchConnectionStatus,
   type WorkbenchConnectorPanelProps,
-  type WorkbenchUploadTypeEntry,
 } from '@lingshu/ui';
 import { Mic } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -91,18 +92,18 @@ export interface WorkbenchComposerProps {
   readonly connectionStatus?: WorkbenchConnectionStatus;
   readonly turnBusyAction?: 'pause' | 'resume' | 'cancel' | null;
   readonly queueBusyTurnId?: AgentTurnId | null;
-  readonly composerMode?: 'queue' | 'steer';
-  readonly onComposerModeChange?: (mode: 'queue' | 'steer') => void;
   readonly onPauseTurn?: () => void;
   readonly onResumeTurn?: () => void;
   readonly onCancelTurn?: () => void;
   readonly onJumpToPendingApproval?: () => void;
   readonly onReconnect?: () => void;
-  readonly onEditQueuedTurn?: (turnId: AgentTurnId, nextText: string) => Promise<void> | void;
+  readonly onEditQueuedTurn?: (turnId: AgentTurnId, nextText: string) => Promise<boolean | void> | boolean | void;
   readonly onWithdrawQueuedTurn?: (turnId: AgentTurnId) => Promise<void> | void;
   readonly onSteerQueuedTurn?: (turnId: AgentTurnId, text: string) => Promise<void> | void;
   readonly disabledReason?: string | null;
   readonly sending: boolean;
+  /** 已进入会话时使用「继续追问」占位，空白首页使用「想先聊点什么」 */
+  readonly conversationMode?: boolean;
   /** 预留 968 连接器快选扩展槽位（零改动挂接） */
   readonly connectorLeadingSlot?: ReactNode;
   /** 仅当用户显式固定或屏蔽连接器时展示的紧凑范围胶囊 */
@@ -112,6 +113,23 @@ export interface WorkbenchComposerProps {
   readonly onSend: () => Promise<void>;
   readonly onStop: () => Promise<void>;
 }
+
+const FALLBACK_PICKER_CAPABILITIES = {
+  modalities: {
+    image: {
+      status: 'NATIVE' as const,
+      allowedMimeTypes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.image.allowedMimeTypes,
+      maxSizeBytes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.image.maxSizeBytes,
+    },
+    audio: { status: 'OFF' as const, allowedMimeTypes: [] as readonly string[], maxSizeBytes: 0 },
+    video: { status: 'OFF' as const, allowedMimeTypes: [] as readonly string[], maxSizeBytes: 0 },
+    document: {
+      status: 'BRIDGE' as const,
+      allowedMimeTypes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.allowedMimeTypes,
+      maxSizeBytes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.maxSizeBytes,
+    },
+  },
+};
 
 function formatShortDuration(sec?: number): string | undefined {
   if (sec === undefined || sec <= 0) return undefined;
@@ -130,9 +148,12 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   const capabilitiesPendingOrError = !capabilities && (props.capabilitiesStatus === 'loading' || props.capabilitiesStatus === 'error');
   const maxAttachments = capabilities?.maxAttachmentsPerMessage ?? MAX_CHAT_ATTACHMENTS;
 
+  const pickerSpec = useMemo(
+    () => resolveChatAttachmentPicker(capabilities ?? (capabilitiesPendingOrError ? null : FALLBACK_PICKER_CAPABILITIES)),
+    [capabilities, capabilitiesPendingOrError],
+  );
+
   const {
-    acceptMimes,
-    maxPickerSizeBytes,
     anyAttachmentEnabled,
     audioStatus,
     audioDegradedReason,
@@ -141,38 +162,22 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   } = useMemo(() => {
     if (!capabilities) {
       return {
-        acceptMimes: [
-          ...CHAT_ATTACHMENT_MODALITY_DEFAULTS.image.allowedMimeTypes,
-          ...CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.allowedMimeTypes,
-        ],
-        maxPickerSizeBytes: CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.maxSizeBytes,
-        anyAttachmentEnabled: !capabilitiesPendingOrError,
+        anyAttachmentEnabled: pickerSpec.enabled,
         audioStatus: 'OFF' as const,
         audioDegradedReason: undefined as string | undefined,
         audioMaxDuration: CHAT_ATTACHMENT_MODALITY_DEFAULTS.audio.maxDurationSeconds,
         audioAllowedMimes: [] as readonly string[],
       };
     }
-    const mimes: string[] = [];
-    let maxBytes = 0;
-    for (const mod of ['image', 'audio', 'video', 'document'] as const satisfies readonly ModalityKey[]) {
-      const rule = capabilities.modalities[mod];
-      if (rule && (rule.status === 'NATIVE' || rule.status === 'BRIDGE')) {
-        mimes.push(...rule.allowedMimeTypes);
-        if (rule.maxSizeBytes > maxBytes) maxBytes = rule.maxSizeBytes;
-      }
-    }
     const audioRule = capabilities.modalities.audio;
     return {
-      acceptMimes: mimes,
-      maxPickerSizeBytes: maxBytes || CHAT_ATTACHMENT_MODALITY_DEFAULTS.document.maxSizeBytes,
-      anyAttachmentEnabled: mimes.length > 0,
+      anyAttachmentEnabled: pickerSpec.enabled,
       audioStatus: audioRule?.status ?? ('OFF' as const),
       audioDegradedReason: audioRule?.degradedReason,
       audioMaxDuration: audioRule?.maxDurationSeconds ?? CHAT_ATTACHMENT_MODALITY_DEFAULTS.audio.maxDurationSeconds,
       audioAllowedMimes: audioRule?.allowedMimeTypes ?? [],
     };
-  }, [capabilities, capabilitiesPendingOrError]);
+  }, [capabilities, pickerSpec.enabled]);
 
   const incompatibleMap = useMemo(
     () => evaluateDraftAttachmentCompatibility(props.attachments, capabilities),
@@ -185,8 +190,8 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     (props.activeTurn?.status === 'RUNNING' ||
       props.activeTurn?.status === 'WAITING' ||
       props.activeTurn?.status === 'PAUSED');
-  const canSwitchSteer = hasActiveRunningTurn && Boolean(props.onComposerModeChange);
-  const isSteerMode = canSwitchSteer && props.composerMode === 'steer';
+  const [editingQueuedTurnId, setEditingQueuedTurnId] = useState<AgentTurnId | null>(null);
+  const savedDraftTextRef = useRef('');
 
   // 若会话当前空闲但队首消息超过 8 秒仍未被后台执行服务认领，明确告警，避免误导用户以为在正常排队
   const firstQueuedTurn = props.queuedTurns?.[0];
@@ -278,8 +283,8 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
 
   async function uploadFiles(files: readonly File[]) {
     if (props.disabledReason) return;
-    if (isSteerMode) {
-      toast.info('补充当前任务仅支持纯文本，如需附带文件请切回「下一条执行」');
+    if (editingQueuedTurnId) {
+      toast.info('正在编辑排队消息，保存或取消后再添加附件');
       return;
     }
     setUploading(true);
@@ -335,7 +340,41 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     composerRef.current?.focus();
   }
 
+  function startQueueEdit(turnId: AgentTurnId) {
+    const item = props.queuedTurns?.find((entry) => entry.turnId === turnId);
+    if (!item || editingQueuedTurnId) return;
+    savedDraftTextRef.current = props.value;
+    setEditingQueuedTurnId(turnId);
+    props.onChange(item.text);
+    composerRef.current?.focusEnd();
+  }
+
+  function cancelQueueEdit() {
+    if (!editingQueuedTurnId) return;
+    props.onChange(savedDraftTextRef.current);
+    setEditingQueuedTurnId(null);
+    composerRef.current?.focus();
+  }
+
+  async function handleComposerSend() {
+    if (!editingQueuedTurnId) {
+      await props.onSend();
+      return;
+    }
+    const nextText = props.value.trim();
+    if (!nextText || !props.onEditQueuedTurn) return;
+    const saved = await props.onEditQueuedTurn(editingQueuedTurnId, nextText);
+    if (saved === false) return;
+    props.onChange(savedDraftTextRef.current);
+    setEditingQueuedTurnId(null);
+  }
+
   function handleSlashKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Escape' && editingQueuedTurnId) {
+      e.preventDefault();
+      cancelQueueEdit();
+      return;
+    }
     if (matchedSkills.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -408,8 +447,15 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
   ];
 
   const thinkingControl = capabilities?.thinkingControl ?? 'TOGGLEABLE';
-  const steerHasDraftFiles = isSteerMode && props.attachments.length > 0;
-  const sendBlocked = uploading || hasIncompatibleAttachments || steerHasDraftFiles;
+  const sendBlocked = uploading || hasIncompatibleAttachments;
+
+  useEffect(() => {
+    if (!editingQueuedTurnId) return;
+    const stillQueued = (props.queuedTurns ?? []).some((item) => item.turnId === editingQueuedTurnId);
+    if (stillQueued) return;
+    props.onChange(savedDraftTextRef.current);
+    setEditingQueuedTurnId(null);
+  }, [editingQueuedTurnId, props.queuedTurns, props.onChange]);
 
   const handleSelectWebMode = (nextMode: WebSearchMode) => {
     if (props.onSelectWebSearchMode) {
@@ -419,17 +465,23 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     }
   };
 
+  const liveTurn =
+    Boolean(props.activeTurn) &&
+    props.activeTurn?.status !== 'COMPLETED' &&
+    props.activeTurn?.status !== 'CANCELLED' &&
+    props.activeTurn?.status !== 'FAILED' &&
+    props.activeTurn?.status !== 'QUEUED';
+  const connectionBroken =
+    props.connectionStatus === 'reconnecting' || props.connectionStatus === 'disconnected';
+  // 连通时把暂停/停止收进输入坞工具行；断线、离屏待审批、运行中离屏计划与只读仍走顶部状态条
+  const showTurnTray = Boolean(props.disabledReason) || connectionBroken;
+  const isTurnRunning = props.activeTurn?.status === 'RUNNING';
+  const effectiveOffscreenTask =
+    props.offscreenTask?.kind === 'active_plan' && !isTurnRunning
+      ? null
+      : (props.offscreenTask ?? null);
   const hasControlBarContent =
-    props.connectionStatus === 'reconnecting' ||
-    props.connectionStatus === 'disconnected' ||
-    Boolean(props.offscreenTask) ||
-    Boolean(
-      props.activeTurn &&
-        props.activeTurn.status !== 'COMPLETED' &&
-        props.activeTurn.status !== 'CANCELLED' &&
-        props.activeTurn.status !== 'FAILED' &&
-        props.activeTurn.status !== 'QUEUED',
-    );
+    connectionBroken || Boolean(effectiveOffscreenTask) || (showTurnTray && liveTurn);
   const queuedCount = props.queuedTurns?.length ?? 0;
   // 空闲会话下刚发出的首条消息在后台认领窗口内（< 8s）已在上方对话流展示，不闪现「排队中 · 1 条」；
   // 仅在有运行中任务、积压多条排队消息、或超过 8s 未被后台接管（stalled）时才展示排队条。
@@ -437,26 +489,28 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     queuedCount > 0 && (hasActiveRunningTurn || queuedCount > 1 || queueStalled);
 
   const topTrayNode =
-    hasControlBarContent || showQueueStrip ? (
+    hasControlBarContent || showQueueStrip || Boolean(editingQueuedTurnId) ? (
       <div className="space-y-2">
-        <WorkbenchTurnControlBar
-          embedded
-          activeTurn={props.activeTurn ?? null}
-          agentName={props.agentName}
-          currentProgressLabel={props.currentProgressLabel}
-          pendingApprovalCount={props.pendingApprovalCount}
-          offscreenTask={props.offscreenTask}
-          onInspectOffscreenTask={props.onInspectOffscreenTask}
-          onLocateOffscreenTask={props.onLocateOffscreenTask}
-          connectionStatus={props.connectionStatus}
-          busyAction={props.turnBusyAction}
-          readonlyMode={Boolean(props.disabledReason)}
-          onPause={props.onPauseTurn}
-          onResume={props.onResumeTurn}
-          onCancel={props.onCancelTurn}
-          onJumpToPendingApproval={props.onJumpToPendingApproval}
-          onReconnect={props.onReconnect}
-        />
+        {showTurnTray || effectiveOffscreenTask || connectionBroken ? (
+          <WorkbenchTurnControlBar
+            embedded
+            activeTurn={showTurnTray || effectiveOffscreenTask?.kind === 'active_plan' ? (props.activeTurn ?? null) : null}
+            agentName={props.agentName}
+            currentProgressLabel={props.currentProgressLabel}
+            pendingApprovalCount={props.pendingApprovalCount}
+            offscreenTask={effectiveOffscreenTask}
+            onInspectOffscreenTask={props.onInspectOffscreenTask}
+            onLocateOffscreenTask={props.onLocateOffscreenTask}
+            connectionStatus={props.connectionStatus}
+            busyAction={props.turnBusyAction}
+            readonlyMode={Boolean(props.disabledReason)}
+            onPause={props.onPauseTurn}
+            onResume={props.onResumeTurn}
+            onCancel={props.onCancelTurn}
+            onJumpToPendingApproval={props.onJumpToPendingApproval}
+            onReconnect={props.onReconnect}
+          />
+        ) : null}
         {showQueueStrip ? (
           <WorkbenchQueueStrip
             embedded
@@ -469,7 +523,9 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                 ? '当前没有正在执行的任务，但消息长时间未被后台执行服务接管，可能任务服务暂不可用。你可以稍候，或先撤回该消息。'
                 : null
             }
-            onEdit={props.onEditQueuedTurn}
+            editingTurnId={editingQueuedTurnId}
+            onEdit={props.onEditQueuedTurn ? startQueueEdit : undefined}
+            onCancelEdit={cancelQueueEdit}
             onWithdraw={props.onWithdrawQueuedTurn}
             onSteer={props.onSteerQueuedTurn}
           />
@@ -477,44 +533,19 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       </div>
     ) : undefined;
 
-  // FR-19：按当前模型网关实际支持的能力直列具体上传类型（图片/文档/表格/音频），像素级对齐原型二级面板
-  const uploadTypeEntries = useMemo<readonly WorkbenchUploadTypeEntry[]>(() => {
-    const entries: WorkbenchUploadTypeEntry[] = [];
-    const mods = capabilities?.modalities;
-    const isModAvailable = (status?: 'OFF' | 'DEGRADED' | 'NATIVE' | 'BRIDGE') =>
-      status === 'NATIVE' || status === 'BRIDGE';
-    if (!mods || isModAvailable(mods.image?.status)) {
-      entries.push({
-        key: 'image',
-        title: '图片',
-        desc: 'PNG、JPG、WebP，支持直接识别内容',
-        accept: ['image/jpeg', 'image/png', 'image/webp'],
-      });
-    }
-    if (!mods || isModAvailable(mods.document?.status)) {
-      entries.push({
-        key: 'doc',
-        title: '文档',
-        desc: 'PDF、Word、TXT、Markdown',
-        accept: ['.pdf', '.doc', '.docx', '.txt', '.md'],
-      });
-      entries.push({
-        key: 'sheet',
-        title: '表格',
-        desc: 'Excel、CSV 经营明细或对账单',
-        accept: ['.xlsx', '.xls', '.csv'],
-      });
-    }
-    if (isModAvailable(mods?.audio?.status)) {
-      entries.push({
-        key: 'audio',
-        title: '音频',
-        desc: 'MP3、WAV、M4A 录音文件',
-        accept: ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm'],
-      });
-    }
-    return entries;
-  }, [capabilities?.modalities]);
+  const uploadHint =
+    pickerSpec.modalityLabels.length > 0 ? pickerSpec.modalityLabels.join('、') : '当前仅支持文字';
+  const uploadDisabledReason = capabilitiesPendingOrError
+    ? props.capabilitiesStatus === 'error'
+      ? '能力同步失败，请稍后重试'
+      : '正在同步支持的文件类型…'
+    : editingQueuedTurnId
+      ? '正在编辑排队消息，保存或取消后再添加附件'
+      : props.attachments.length >= maxAttachments
+        ? `最多添加 ${maxAttachments} 个附件`
+        : !pickerSpec.enabled
+          ? '当前仅支持文字'
+          : null;
 
   return (
     <TooltipProvider>
@@ -533,17 +564,6 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
         </InlineCallout>
       ) : null}
 
-      {steerHasDraftFiles ? (
-        <InlineCallout tone="info">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>补充当前任务仅支持纯文本，如需附带当前附件请切回「下一条执行」。</span>
-            <Button type="button" variant="secondary" size="sm" onClick={() => props.onComposerModeChange?.('queue')}>
-              切回下一条执行
-            </Button>
-          </div>
-        </InlineCallout>
-      ) : null}
-
       {props.disabledReason ? (
         <div className="space-y-2">
           {topTrayNode}
@@ -552,27 +572,31 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       ) : (
         <AiChatComposer
           composerRef={composerRef}
-          ariaLabel="输入经营目标"
+          ariaLabel={editingQueuedTurnId ? '编辑排队消息' : '消息'}
           placeholder={
-            isSteerMode
-              ? props.activeTurn?.status === 'PAUSED'
-                ? '补充要求给当前任务（点击继续执行后生效）…'
-                : props.activeTurn?.status === 'WAITING'
-                  ? '补充要求以调整当前方案…'
-                  : '补充要求给当前执行中的任务…'
-              : props.selectedSkills.length === 1
-                ? `使用「${props.selectedSkills[0]?.title}」，请补充你的具体要求…`
-                : '描述你想推进的经营目标，输入 / 唤起专业技能…'
+            editingQueuedTurnId
+              ? '编辑排队消息…'
+              : liveTurn
+                ? '继续输入，发送后排队…'
+                : props.selectedSkills.length === 1
+                  ? `使用「${props.selectedSkills[0]?.title}」，请补充你的具体要求…`
+                  : props.conversationMode
+                    ? '继续追问，或输入 / 选择技能…'
+                    : '想先聊点什么？输入 / 选择技能'
           }
           value={props.value}
           onChange={props.onChange}
-          onSend={props.onSend}
+          onSend={handleComposerSend}
           onStop={props.onStop}
           isStreaming={props.activeTurn ? false : props.isStreaming}
-          sendLabel={isSteerMode ? '发送补充' : '发送'}
+          sendLabel={editingQueuedTurnId ? '保存修改' : liveTurn ? '发送并排队' : '发送消息'}
           sending={props.sending}
-          sendDisabled={sendBlocked || props.activeTurn?.status === 'CANCELLING'}
-          allowEmptyTextSend={!isSteerMode && props.attachments.length > 0}
+          sendDisabled={
+            sendBlocked ||
+            props.activeTurn?.status === 'CANCELLING' ||
+            (!props.value.trim() && (Boolean(editingQueuedTurnId) || props.attachments.length === 0))
+          }
+          allowEmptyTextSend={!editingQueuedTurnId && props.attachments.length > 0}
           recorderBar={
             recorder.recording ? (
               <AudioRecorderBar
@@ -595,8 +619,8 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           }
           capsules={capsules}
           onKeyDown={handleSlashKeyDown}
-          onPasteFiles={anyAttachmentEnabled && !isSteerMode ? (files) => void uploadFiles(files) : undefined}
-          onDropFiles={anyAttachmentEnabled && !isSteerMode ? (files) => void uploadFiles(files) : undefined}
+          onPasteFiles={anyAttachmentEnabled && !editingQueuedTurnId ? (files) => void uploadFiles(files) : undefined}
+          onDropFiles={anyAttachmentEnabled && !editingQueuedTurnId ? (files) => void uploadFiles(files) : undefined}
           activeDescendantId={
             slashQuery !== null && matchedSkills.length > 0 ? `slash-skill-opt-${slashIndex}` : undefined
           }
@@ -633,47 +657,25 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             ) : null
           }
           topTray={topTrayNode}
-          sendModeToggle={
-            canSwitchSteer
-              ? {
-                  mode: isSteerMode ? 'steer' : 'queue',
-                  onChange: (next) => props.onComposerModeChange?.(next),
-                  pausedHint: props.activeTurn?.status === 'PAUSED',
-                  disabled: props.sending,
-                }
-              : undefined
+          taskControls={
+            liveTurn && !props.disabledReason && !connectionBroken ? (
+              <WorkbenchTaskControls
+                activeTurn={props.activeTurn ?? null}
+                busyAction={props.turnBusyAction}
+                onPause={props.onPauseTurn}
+                onResume={props.onResumeTurn}
+                onCancel={props.onCancelTurn}
+                onJumpToPendingApproval={props.onJumpToPendingApproval}
+              />
+            ) : null
           }
           leadingTools={
             <>
               <WorkbenchPlusCascadeMenu
-                uploadEntries={uploadTypeEntries}
-                uploadLoadingText={
-                  capabilitiesPendingOrError
-                    ? props.capabilitiesStatus === 'error'
-                      ? '能力同步失败，请稍后重试'
-                      : '正在同步支持的文件类型…'
-                    : null
-                }
-                uploadDisabledReason={
-                  isSteerMode
-                    ? '插入补充模式仅支持纯文本，可切回排队发送后上传'
-                    : props.attachments.length >= maxAttachments
-                      ? `最多添加 ${maxAttachments} 个附件`
-                      : null
-                }
-                onSelectUploadFile={(file) => void uploadFiles([file])}
-                skills={props.availableSkills.map((s) => ({
-                  skillCode: s.skillCode,
-                  title: s.title,
-                  description: s.summary,
-                }))}
-                skillsLoadError={props.skillsLoadError}
-                onSelectSkill={(code) => {
-                  const found = props.availableSkills.find((s) => s.skillCode === code);
-                  if (found) props.onAddSkill(found);
-                  composerRef.current?.focus();
-                }}
-                connectorPanelProps={props.connectorPanelProps ?? null}
+                accept={pickerSpec.accept}
+                uploadHint={uploadHint}
+                uploadDisabledReason={uploadDisabledReason}
+                onSelectUploadFiles={(files) => void uploadFiles(files)}
               />
 
               {!capabilities && props.capabilitiesStatus === 'error' && props.onRefreshCapabilities ? (
@@ -688,6 +690,21 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
               ) : null}
 
               {props.connectorLeadingSlot}
+
+              <WorkbenchSkillsPill
+                skills={props.availableSkills.map((s) => ({
+                  skillCode: s.skillCode,
+                  title: s.title,
+                  description: s.summary,
+                }))}
+                selectedCodes={props.selectedSkills.map((s) => s.skillCode)}
+                skillsLoadError={props.skillsLoadError}
+                onSelectSkill={(code) => {
+                  const found = props.availableSkills.find((s) => s.skillCode === code);
+                  if (found) props.onAddSkill(found);
+                  composerRef.current?.focus();
+                }}
+              />
 
               <WorkbenchThinkingPill
                 control={thinkingControl === 'LOCKED_ON' ? 'LOCKED_ON' : thinkingControl === 'TOGGLEABLE' ? 'TOGGLEABLE' : 'HIDDEN'}
@@ -706,12 +723,12 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
             </>
           }
           trailingActions={
-            recorder.supported && audioStatus !== 'OFF' ? (
+            recorder.supported ? (
               <Tooltip
                 content={
-                  isSteerMode
-                    ? '补充当前任务模式暂不支持录音'
-                    : audioStatus === 'DEGRADED'
+                  editingQueuedTurnId
+                    ? '正在编辑排队消息，保存或取消后再录音'
+                    : audioStatus === 'OFF' || audioStatus === 'DEGRADED'
                       ? (audioDegradedReason || '语音识别服务暂时不可用，请稍后重试')
                       : `按住或点击录制语音（最长 ${Math.ceil(audioMaxDuration / 60)} 分钟）`
                 }
@@ -724,7 +741,8 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                     aria-label="语音输入"
                     disabled={
                       uploading ||
-                      isSteerMode ||
+                      Boolean(editingQueuedTurnId) ||
+                      audioStatus === 'OFF' ||
                       audioStatus === 'DEGRADED' ||
                       props.attachments.length >= maxAttachments
                     }

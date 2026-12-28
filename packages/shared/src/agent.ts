@@ -41,8 +41,8 @@ export const AGENT_THINKING_MODES = ['AUTO', 'DEEP'] as const;
 export const AgentThinkingModeSchema = z.enum(AGENT_THINKING_MODES);
 export type AgentThinkingMode = z.infer<typeof AgentThinkingModeSchema>;
 
-/** 双通道输出合规策略 */
-export const AGENT_OUTPUT_COMPLIANCE_MODES = ['POST_AUDIT_ANNOTATE', 'BUFFER_BEFORE_SEND'] as const;
+/** 双通道输出合规策略（OFF：关闭对话流广告法自检，适用于内部经营顾问；外发工具仍强校验） */
+export const AGENT_OUTPUT_COMPLIANCE_MODES = ['OFF', 'POST_AUDIT_ANNOTATE', 'BUFFER_BEFORE_SEND'] as const;
 export const AgentOutputComplianceModeSchema = z.enum(AGENT_OUTPUT_COMPLIANCE_MODES);
 export type AgentOutputComplianceMode = z.infer<typeof AgentOutputComplianceModeSchema>;
 

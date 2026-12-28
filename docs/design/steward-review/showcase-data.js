@@ -36,7 +36,7 @@ const exBusiness=[
    question:'给细软发顾客写一篇春日发型笔记。',title:'春日细软发自然蓬松指南',subtitle:'纯文本成稿预览，支持一键复制全文。',
    detail:'细软发如何保持自然蓬松？\n洗发后先逆向吹干发根，再用圆梳轻带发尾。造型前先做发质评估，根据发根支撑力选择卷度。'},
 
-  {id:'connector_auth',group:'审批与权限',name:'MCP 连接器授权',glyph:'Plug',fresh:false,
+  {id:'connector_auth',group:'审批与权限',name:'MCP 连接器授权',glyph:'FileText',fresh:false,
    kinds:['DIRECT_API','INSPECT_NAV','LOCAL_UI','AGENT_CONTINUE'],
    states:[['pending','授权请求(9 场景)'],['waiting','等待回调'],['readonly','只读回放'],['skeleton','骨架屏']],
    question:'从协作文档里找出本周例会纪要，整理待办。',title:'连接协作文档',subtitle:''},
@@ -53,7 +53,7 @@ const exBusiness=[
 
   {id:'handoff_receipt',group:'任务与协作',name:'交接回执',glyph:'ArrowRightToLine',fresh:false,
    kinds:['INSPECT_NAV','LOCAL_UI'],
-   states:[['accepted','已接收(ACCEPTED)'],['pending_gate','待闸门放行'],['degraded','防环降级人工'],['failed','交接失败'],['completed','已完成'],['skeleton','骨架屏']],
+   states:[['accepted','已接收'],['created','已创建'],['pending_gate','等待放行'],['dispatched','已派发'],['degraded','转人工'],['rejected','已拒绝'],['failed','交接失败'],['completed','已完成'],['expired','已过期'],['cancelled','已取消'],['skeleton','骨架屏']],
    question:'名片优化已经交给谁了？',title:'跨会话交接回执',subtitle:'经营总管家 → 搜索获客专员 · 第 1 / 5 跳。'},
 
   {id:'plan_board',group:'任务与协作',name:'执行计划',glyph:'ListOrdered',fresh:false,
@@ -98,7 +98,7 @@ const exBusiness=[
   {id:'routine_config_confirm',group:'经营与内容',name:'定时托管',glyph:'CalendarClock',fresh:false,
    kinds:['HITL_DECISION'],
    states:[['create','新建托管(含静默顺延)'],['update','修改托管(UPDATE)'],['delete','删除托管(DELETE 红钮)'],['no_perm','无权审批'],['converged','已启用收敛'],['skeleton','骨架屏']],
-   question:'每个营业日早上八点半，把当天的预约整理给我。',title:'主动托管配置确认',subtitle:'标准键值确认卡，覆盖新建 / 修改 / 删除与静默时段顺延提醒。'},
+   question:'每个营业日早上八点半，把当天的预约整理给我。',title:'主动托管配置确认',subtitle:'请核对晨报的执行时间和接收范围。'},
 
   {id:'proactive_brief',group:'经营与内容',name:'主动简报',glyph:'SunMedium',fresh:false,
    kinds:['LOCAL_UI','INSPECT_NAV','DIRECT_API'],
@@ -131,7 +131,7 @@ const exBusiness=[
    question:'把文章存进门店电脑的草稿箱，先不发布。',title:'将「细软发怎么烫」存入知乎草稿箱',subtitle:'完整 7 态生命周期 + 离线阻断重检与全页存证截屏。'},
 
   {id:'desktop_asset_sync_card',group:'素材与桌面',name:'本地素材同步',glyph:'FolderOpen',fresh:true,
-   kinds:['DIRECT_API','INSPECT_NAV','AGENT_CONTINUE'],
+   kinds:['LOCAL_UI','DIRECT_API','INSPECT_NAV','AGENT_CONTINUE'],
    states:[['syncing','同步中(SYNCING)'],['completed','同步完成(COMPLETED)'],['partial','部分拦截(PARTIAL_BLOCKED)'],['offline','离线指引(OFFLINE_GUIDANCE)'],['failed','同步失败(FAILED)'],['skeleton','骨架屏']],
    question:'把前台电脑「春季实拍」文件夹的新照片同步到素材库。',title:'本地素材文件夹同步',subtitle:'Feature 922 新增第 48 张卡，完整覆盖 5 态与合规预览资产。'},
 
@@ -230,7 +230,7 @@ const exBusiness=[
    question:'视频评论里有想来门店的顾客吗？',title:'评论区到店意向雷达',subtitle:'意向分组 Tab + 单条话术编辑、防吞评复检、桌面预填（风险确认弹窗）与入池。'},
 
   {id:'map_lead_radar',group:'线索与商圈',name:'地图找客',glyph:'Compass',fresh:true,
-   kinds:['LOCAL_UI','INSPECT_NAV','DIRECT_API','AGENT_CONTINUE'],
+   kinds:['LOCAL_UI','INSPECT_NAV','DIRECT_API'],
    states:[['default','筛选Tab+单店动作+扫街路线'],['imported','已入池(前往线索池跟进)'],['quota','额度受限(升级方案)'],['empty','空态'],['skeleton','骨架屏']],
    question:'帮我排一条附近异业合作的拜访路线。',title:'华阳 · 周边合作商户雷达',subtitle:'商户筛选 Tab + 单店「摸底公域号 / 复制破冰话术」+ 批量入池与扫街路线弹窗。'},
 

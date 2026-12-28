@@ -46,7 +46,7 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
       actionName: 'generate_plan',
       formValues: { topic: '周年庆满减' },
     });
-    expect((screen.getByRole('button', { name: '已触发' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((await screen.findByRole('button', { name: '已触发' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('主版本不兼容或未知组件安全降级为纯文本摘要，绝不抛错白屏', () => {
@@ -90,7 +90,7 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
     fireEvent.click(screen.getByRole('button', { name: '行内微调' }));
     fireEvent.change(screen.getByLabelText('笔记标题'), { target: { value: '改后新标题' } });
     fireEvent.click(screen.getByLabelText('记住本次修改偏好（自动沉淀至 AI 偏好记忆）'));
-    fireEvent.click(screen.getByRole('button', { name: '保存并批准执行' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存微调并执行' }));
 
     await waitFor(() => {
       expect(onHitlDecide).toHaveBeenCalledTimes(1);
@@ -249,12 +249,12 @@ describe('A2UISurfaceRenderer & 5 类预置动作', () => {
     const { unmount } = render(
       <A2UISurfaceRenderer frames={tempHireFrames} adapter={{ onHitlDecide, canDecide: true }} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '确认雇佣（50 积分）' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认调用' }));
     await waitFor(() => {
       expect(onHitlDecide).toHaveBeenCalledTimes(1);
     });
     expect(await screen.findByText(/已批准/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '确认雇佣（50 积分）' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '确认调用' })).toBeNull();
     unmount();
 
     // 无权角色查看 hitl_approval：隐藏操作按钮并默认展示 CPY-05

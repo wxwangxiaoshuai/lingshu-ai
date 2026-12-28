@@ -68,7 +68,7 @@ interface PlaygroundTurn {
 }
 
 const CHAT_QUICK_PROMPTS = [
-  '请用一句简洁合规的中文介绍灵枢 AI 智能增长工作台。',
+  '请用一句简洁合规的中文介绍畅营家 AI 智能增长工作台。',
   '把「全场最低价，三天见效包治百病」改写为合规的门店推广文案，并列出修改点。',
 ];
 
@@ -97,7 +97,7 @@ export function ModelPlaygroundModal(props: ModelPlaygroundModalProps) {
   const abortRef = useRef<AbortController | null>(null);
 
   // Embedding 状态
-  const [textA, setTextA] = useState('灵枢 AI 帮助连锁门店自动撰写合规种草文案并沉淀品牌知识库。');
+  const [textA, setTextA] = useState('畅营家帮助连锁门店自动撰写合规种草文案并沉淀品牌知识库。');
   const [textB, setTextB] = useState('门店使用 AI 工具生成符合广告法的推广内容与商品卖点资料。');
   const [embDims, setEmbDims] = useState('');
   const [embResult, setEmbResult] = useState<{

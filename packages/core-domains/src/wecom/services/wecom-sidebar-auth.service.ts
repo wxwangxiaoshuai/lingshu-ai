@@ -500,7 +500,7 @@ export function createWecomSidebarAuthService(deps: WecomSidebarAuthServiceDeps)
             return {
               ok: false,
               evict: 'MEMBER',
-              error: AppError.of({ code: 'WECOM_SIDEBAR_ACCESS_DENIED', httpStatus: 403, message: '绑定的灵枢账号不可用，请联系管理员处理' }),
+              error: AppError.of({ code: 'WECOM_SIDEBAR_ACCESS_DENIED', httpStatus: 403, message: '绑定的畅营家账号不可用，请联系管理员处理' }),
             };
           }
           boundRole = user.role as WecomSidebarPrincipal['boundRole'];

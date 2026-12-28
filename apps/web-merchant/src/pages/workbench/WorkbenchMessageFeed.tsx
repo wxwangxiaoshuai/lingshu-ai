@@ -141,8 +141,7 @@ function summarizeProcessHeader(params: {
 }): { readonly label: string; readonly tone: 'blue' | 'green' | 'orange' | 'red' | 'gray' } {
   const { isStreaming, turnStatus, steps } = params;
   if (isStreaming) {
-    const active = [...steps].reverse().find((s) => s.status === 'current');
-    return { label: active?.label || '正在处理', tone: 'blue' };
+    return { label: '正在思考与规划', tone: 'blue' };
   }
   if (turnStatus === 'FAILED') {
     return { label: '执行未完成', tone: 'red' };
@@ -151,7 +150,7 @@ function summarizeProcessHeader(params: {
     return { label: '已停止', tone: 'orange' };
   }
   if (turnStatus === 'WAITING') {
-    return { label: '等待确认后继续', tone: 'orange' };
+    return { label: '等待确认', tone: 'orange' };
   }
   if (turnStatus === 'PAUSED') {
     return { label: '已暂停', tone: 'gray' };
@@ -159,8 +158,7 @@ function summarizeProcessHeader(params: {
   if (steps.some((step) => step.status === 'blocked')) {
     return { label: steps.some((step) => step.status === 'complete') ? '部分完成，展开查看未完成事项' : '操作未完成', tone: 'orange' };
   }
-  const kb = steps.find(step => /^(知识库未找到|检索到相关|已引用知识库|知识库检索失败)/.test(step.label));
-  return { label: kb?.label ?? '处理完成', tone: 'green' };
+  return { label: `已完成 ${Math.max(steps.length, 1)} 步`, tone: 'green' };
 }
 
 /** 轻量思考摘要胶囊与左侧细竖线展开态（严禁暴露原始推理文本或思考字数） */
@@ -218,8 +216,10 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
   }, [turn.toolSteps, mergedStreaming?.steps]);
 
   const effectiveCopyText = stripAllInlineCitationMarkers(mergedStreaming?.content?.trim() || turn.copyText);
-  const failure = mergedStreaming?.errorMessage || (turn.turnStatus === 'FAILED' ? '本轮执行失败' : null);
   const isStreamingActive = Boolean(mergedStreaming && !mergedStreaming.errorMessage);
+  const failure = isStreamingActive
+    ? null
+    : mergedStreaming?.errorMessage || (turn.turnStatus === 'FAILED' ? '本轮执行失败' : null);
   const labelWithReconnect =
     mergedStreaming && mergedStreaming.reconnectingAttempt > 0
       ? `${agentLabel} · 正在同步最新进展…`
@@ -239,6 +239,9 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
     () => buildTurnCitationIndex(allTurnSurfaces),
     [allTurnSurfaces],
   );
+
+  const citationText = turn.timeline.map((block) => block.kind === 'card' ? '' : block.message.content)
+    .concat(mergedStreaming?.content ?? '').join('\n');
 
   const sourcesSummarySlot =
     totalSources > 0 ? (
@@ -286,10 +289,11 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
             data-plan-id={block.activePlan?.planId}
             data-plan-title={block.activePlan?.goal}
             data-plan-subtitle={block.activePlan?.subtitle}
+            data-plan-state={block.activePlan?.planState}
             tabIndex={block.pending ? -1 : undefined}
             className="min-w-0 scroll-my-6"
           >
-            <A2UISurfaceRenderer frames={block.frames} adapter={turnAdapter} />
+            <A2UISurfaceRenderer frames={block.frames} citationText={citationText} adapter={turnAdapter} />
           </div>
         ) : (
           <ComplianceHighlightedText
@@ -312,7 +316,7 @@ const AggregatedAssistantTurnItem = memo(function AggregatedAssistantTurnItem({
         ) : null}
 
         {mergedStreaming?.a2uiSurfaces.length ? (
-          <A2UISurfaceRenderer frames={mergedStreaming.a2uiSurfaces} adapter={turnAdapter} />
+          <A2UISurfaceRenderer frames={mergedStreaming.a2uiSurfaces} citationText={citationText} adapter={turnAdapter} />
         ) : null}
       </WorkbenchAssistantTurn>
     </div>
@@ -353,6 +357,22 @@ export function WorkbenchMessageFeed({
   );
 
   // FR-17：找出最后一条用户消息索引，位于其之前的邀请回执自动收起
+  // 通过 turnId 精确关联，历史分页缺少对应输入时保留卡片自身的角色提示。
+  const byTurn = useMemo(() => {
+    const result = new Map<string, LiquidActionHostAdapter>();
+    for (const msg of messages) {
+      if (msg.role !== 'user' || !msg.turnId) continue;
+      const image = msg.attachments?.find(file => file.modality === 'image' && !file.expired);
+      result.set(msg.turnId, {
+        ...adapter,
+        collaborationBrief: {
+          text: formatReadableUserBubbleContent(msg.content).trim(),
+          ...(image ? { imageId: image.fileId } : {}),
+        },
+      });
+    }
+    return result;
+  }, [messages, adapter]);
   const lastUserItemIndex = useMemo(() => {
     for (let i = groupedItems.length - 1; i >= 0; i -= 1) {
       if (groupedItems[i]?.kind === 'user') return i;
@@ -395,12 +415,18 @@ export function WorkbenchMessageFeed({
         (el) => el.dataset.activePlan === 'true' && visibilityMap.get(el) === false,
       );
       if (offscreenPlan) {
+        const rawPlanState = offscreenPlan.dataset.planState;
+        const planState =
+          rawPlanState === 'waiting_approval' || rawPlanState === 'failed' || rawPlanState === 'idle'
+            ? rawPlanState
+            : undefined;
         return {
           kind: 'active_plan',
           surfaceId: offscreenPlan.dataset.surfaceId ?? '',
           title: offscreenPlan.dataset.planTitle || '多步任务计划',
           subtitle: offscreenPlan.dataset.planSubtitle,
           planId: offscreenPlan.dataset.planId,
+          planState,
         };
       }
       return null;
@@ -495,7 +521,23 @@ export function WorkbenchMessageFeed({
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, streaming?.content, streaming?.a2uiSurfaces.length, sticky]);
+  }, [messages, streaming?.content, streaming?.a2uiSurfaces.length, streaming?.errorMessage, sticky]);
+
+  // 粘底态下监听滚动视口与内容高度变化（如底部输入区弹出「执行中计划」条或失败恢复卡渲染），避免最末消息被遮挡截断
+  useEffect(() => {
+    if (!sticky || typeof ResizeObserver === 'undefined') return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const pinToBottom = () => {
+      el.scrollTop = el.scrollHeight;
+    };
+    const observer = new ResizeObserver(pinToBottom);
+    observer.observe(el);
+    if (el.firstElementChild) {
+      observer.observe(el.firstElementChild);
+    }
+    return () => observer.disconnect();
+  }, [sticky]);
 
   const standaloneStreamingDisclosure = useProcessDisclosureState({
     steps: streaming?.steps ?? [],
@@ -561,7 +603,7 @@ export function WorkbenchMessageFeed({
             mergedStreaming={mergedStreaming}
             agentCode={agentCode}
             agentLabel={agentLabel}
-            adapter={adapter}
+            adapter={byTurn.get(item.turnId ?? '') ?? adapter}
             isBeforeLatestUserTurn={lastUserItemIndex >= 0 && idx < lastUserItemIndex}
             onRetryLast={item === groupedItems.at(-1) ? onRetryLast : undefined}
           />
@@ -599,7 +641,7 @@ export function WorkbenchMessageFeed({
             </Text>
           ) : null}
           {streaming.a2uiSurfaces.length > 0 ? (
-            <A2UISurfaceRenderer frames={streaming.a2uiSurfaces} adapter={adapter} />
+            <A2UISurfaceRenderer frames={streaming.a2uiSurfaces} citationText={streaming.content ?? ''} adapter={byTurn.get(streaming.turnId ?? '') ?? adapter} />
           ) : null}
         </WorkbenchAssistantTurn>
       ) : null}

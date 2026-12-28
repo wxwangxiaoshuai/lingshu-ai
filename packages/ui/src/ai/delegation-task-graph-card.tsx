@@ -2,7 +2,9 @@ import { type DelegationTaskGraphCardProps, type DelegationTaskGraphCardStep } f
 import { Users } from 'lucide-react';
 import { useId, useState } from 'react';
 import { StatusBadge, type TagTone } from '../tag.js';
+import { A2uiListItem, A2uiMetaBar } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 const STEP_STATUS_META: Readonly<Record<DelegationTaskGraphCardStep['status'], { readonly label: string; readonly tone: TagTone }>> = {
   QUEUED: { label: '排队中', tone: 'gray' },
@@ -18,7 +20,7 @@ export interface DelegationTaskGraphCardComponentProps extends DelegationTaskGra
 }
 
 /** L5 多数字员工协同任务卡（严守五类动作契约与 U7/U8 门禁，depth=2 孙任务压平为单行轻附属摘要） */
-export function DelegationTaskGraphCard({
+function DelegationTaskGraphCardInner({
   turnId,
   mode,
   totalCount,
@@ -37,6 +39,7 @@ export function DelegationTaskGraphCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title={headerTitle}
       convergedSummary={
         <span className="inline-flex items-center gap-2 tabular-nums">
           <Users className="h-4 w-4 text-brand" aria-hidden="true" />
@@ -55,26 +58,20 @@ export function DelegationTaskGraphCard({
       }
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-brand" aria-hidden="true" />
-            <span role="status" className="text-body font-semibold text-content tabular-nums">{headerTitle}</span>
-          </div>
-          <span className="shrink-0 text-label text-content-muted">
-            {mode === 'ASYNC_DELEGATE' ? '完成后通知' : '完成后汇总'}
-          </span>
-        </div>
+        <A2uiMetaBar
+          left={mode === 'ASYNC_DELEGATE' ? '异步委派（完成后通知）' : '同步并行协同'}
+          right={`已完成 ${completedCount} / ${totalCount}`}
+        />
 
         {expanded ? (
-          <ol id={detailsId} className="ml-2">
+          <ol id={detailsId} className="space-y-2">
             {steps.map((step) => {
               const meta = STEP_STATUS_META[step.status];
               return (
-                <li
+                <A2uiListItem
                   key={step.delegationId}
-                  className="relative space-y-1.5 pb-4 pl-5 last:pb-0 [overflow-wrap:anywhere] before:absolute before:left-0 before:top-2.5 before:h-full before:w-px before:bg-hairline last:before:hidden"
+                  tone={step.status === 'FAILED' ? 'error' : step.status === 'RUNNING' || step.status === 'WAITING_APPROVAL' ? 'current' : undefined}
                 >
-                  <span aria-hidden="true" className="absolute left-0 top-1.5 h-2 w-2 -translate-x-1/2 rounded-full bg-brand ring-2 ring-surface" />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <span className="text-body font-medium text-content">{step.agentName}</span>
@@ -116,7 +113,7 @@ export function DelegationTaskGraphCard({
                   <div className="flex flex-wrap items-center gap-1.5 pt-1 empty:hidden">
                     {!readonlyMode && step.canRetry ? (
                       <LiquidActionButton
-                        label="重试"
+                        label="重试此步"
                         variant="primary"
                         action={{
                           kind: 'DIRECT_API',
@@ -140,12 +137,21 @@ export function DelegationTaskGraphCard({
                       />
                     ) : null}
                   </div>
-                </li>
+                </A2uiListItem>
               );
             })}
           </ol>
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function DelegationTaskGraphCard(props: Parameters<typeof DelegationTaskGraphCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="delegation_task_graph">
+      <DelegationTaskGraphCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

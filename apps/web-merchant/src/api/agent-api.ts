@@ -170,6 +170,16 @@ export const merchantAgentApi = {
     });
   },
 
+  cancelSessionPlan(
+    sessionId: SessionId,
+    body?: { readonly planId?: string; readonly reason?: string },
+  ): Promise<{ readonly plan: import('@lingshu/shared').PlanBoardState; readonly alreadyTerminal: boolean }> {
+    return merchantFetch(`/api/v1/merchant/agent/sessions/${encodeURIComponent(sessionId)}/plan/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    });
+  },
+
   deleteSession(sessionId: SessionId): Promise<{ readonly deleted: true }> {
     return merchantFetch(`/api/v1/merchant/agent/sessions/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',

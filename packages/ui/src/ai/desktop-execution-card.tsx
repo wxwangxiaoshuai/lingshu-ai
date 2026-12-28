@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { DesktopEvidencePreview } from './desktop-evidence-preview.js';
+import { useState } from 'react';
 import {
   isSafeExternalHttpUrl,
   type DesktopExecutionCardProps,
 } from '@lingshu/shared';
 import { ExternalLink, Monitor, ShieldCheck } from 'lucide-react';
 import { StatusBadge } from '../tag.js';
-import { useLiquidActionDispatch, LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiDevice, A2uiLetter } from './a2ui-card-chrome.js';
+import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 const LIFECYCLE_BADGE: Record<
   DesktopExecutionCardProps['lifecycle'],
@@ -27,7 +30,7 @@ export interface DesktopExecutionCardRenderProps extends DesktopExecutionCardPro
 /**
  * 桌面端执行与知乎发布确认单卡（935 · 严格收口在 5 类 LiquidActionKind，零直调 fetch）
  */
-export function DesktopExecutionCard({
+function DesktopExecutionCardInner({
   executionId,
   approvalId,
   lifecycle,
@@ -51,30 +54,8 @@ export function DesktopExecutionCard({
   safetyHint,
   readonlyMode = false,
 }: DesktopExecutionCardRenderProps) {
-  const { adapter } = useLiquidActionDispatch();
-  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
-  const [imgFailed, setImgFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setImgFailed(false);
-    if (!evidenceFileId || !adapter?.resolveMediaUrl) {
-      setResolvedUrl(null);
-      return;
-    }
-    void adapter
-      .resolveMediaUrl(evidenceFileId)
-      .then((url: string | null) => {
-        if (!cancelled) setResolvedUrl(url);
-      })
-      .catch(() => {
-        if (!cancelled) setResolvedUrl(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [adapter, evidenceFileId]);
-
+  // 同一画布可能切换执行任务，折叠偏好只属于当前执行。
+  const [fold, setFold] = useState<{ id: typeof executionId; closed: boolean } | null>(null);
   const badge = LIFECYCLE_BADGE[lifecycle];
   const actionLabel =
     actionCode === 'zhihu.article'
@@ -90,12 +71,20 @@ export function DesktopExecutionCard({
             : '网页探测';
 
   // 925 D-03：完成态原地单行折叠，统一包裹在 LiquidSurfaceFrame 液态收敛壳层
-  if (collapsedWhenCompleted && lifecycle === 'COMPLETED') {
+  const completed = lifecycle === 'COMPLETED';
+  const closed = fold && fold.id === executionId ? fold.closed : collapsedWhenCompleted;
+  const foldAction = completed ? (
+    <LiquidActionButton label={closed ? '展开存证' : '折叠为单行'} variant="ghost" size="sm"
+      action={{ kind: 'LOCAL_UI', op: 'toggle' }}
+      onSuccess={() => setFold({ id: executionId, closed: !closed })} />
+  ) : null;
+  if (closed && completed) {
     return (
       <div data-testid="desktop-execution-collapsed">
         <LiquidSurfaceFrame
           state="converged"
           convergedTone="success"
+          convergedAction={foldAction}
           convergedSummary={
             <span className="flex flex-wrap items-center gap-1.5">
               <span className="font-medium text-content">{taskTitle}</span>
@@ -109,12 +98,21 @@ export function DesktopExecutionCard({
   const safeExternalUrl = externalUrl && isSafeExternalHttpUrl(externalUrl) ? externalUrl : null;
   const isFinal =
     lifecycle === 'COMPLETED' || lifecycle === 'FAILED' || lifecycle === 'CANCELLED' || Boolean(resolvedState);
-  const showConfirm = lifecycle === 'AWAITING_CONFIRM' && !resolvedState && approvalId && canDecide && !readonlyMode;
+  // 仅有审批结果的历史帧保持回执。执行成功和失败要保留存证、目标链接和错误详情。
+  const receiptOnly = isFinal && lifecycle !== 'COMPLETED' && lifecycle !== 'FAILED';
+  const showConfirm = lifecycle === 'AWAITING_CONFIRM' && !offlineBlocked && compliancePassed !== false &&
+    !resolvedState && approvalId && canDecide && !readonlyMode;
   const showCancel =
     (lifecycle === 'RUNNING' || lifecycle === 'QUEUED_OFFLINE' || lifecycle === 'NEED_HUMAN') &&
     executionId &&
     !readonlyMode;
 
+  // 失败后只允许只读探测、检索类任务通过对话重试，避免发布或回填重复执行。
+  const failed = lifecycle === 'FAILED' && !readonlyMode;
+  const retryProbe = failed && canDecide && compliancePassed !== false && !offlineBlocked &&
+    (actionCode === 'web.probe' || actionCode.startsWith('geo.probe.') ||
+      actionCode === 'content.search' || actionCode === 'content.inspect');
+  const showRecovery = offlineBlocked && !readonlyMode && !isFinal;
   const footerActions = (
     <div className="flex flex-wrap items-center gap-2">
       {showConfirm ? (
@@ -156,7 +154,7 @@ export function DesktopExecutionCard({
           }}
         />
       ) : null}
-      {offlineBlocked && !readonlyMode ? (
+      {showRecovery ? (
         <>
           <LiquidActionButton
             label="去查看桌面端"
@@ -176,6 +174,16 @@ export function DesktopExecutionCard({
           />
         </>
       ) : null}
+      {failed && (
+        <LiquidActionButton label="检查桌面端" variant="secondary" size="sm"
+          action={{ kind: 'INSPECT_NAV', target: { routePath: '/settings/desktop' } }} />
+      )}
+      {retryProbe && (
+        <LiquidActionButton label="重试执行" variant="primary" size="sm"
+          action={{ kind: 'AGENT_CONTINUE', actionName: 'desktop.recheck_online',
+            readableIntent: `请先检查「${deviceName}」是否在线，再重试刚才失败的探测任务。` }} />
+      )}
+      {foldAction}
       {evidenceFileId ? (
         <LiquidActionButton
           label="查看全页存证"
@@ -197,7 +205,9 @@ export function DesktopExecutionCard({
 
   return (
     <LiquidSurfaceFrame
-      state={isFinal ? 'converged' : 'interactive'}
+      state={receiptOnly ? 'converged' : 'interactive'}
+      title={taskTitle}
+      headerExtra={!receiptOnly ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : undefined}
       convergedTone={isSuccessFinal ? 'success' : 'neutral'}
       convergedSummary={finalSummaryText}
       convergedAction={
@@ -210,53 +220,40 @@ export function DesktopExecutionCard({
           />
         ) : undefined
       }
-      footerActions={!isFinal ? footerActions : undefined}
+      footerActions={showConfirm || showCancel || showRecovery || failed || completed || evidenceFileId ? footerActions : undefined}
     >
       <div className="flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Monitor className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="truncate text-body font-medium text-content">{taskTitle}</div>
-              <div className="truncate text-label text-content-muted">
-                {actionLabel} · {deviceName} · {slotLabel}
-                {storeName ? ` · ${storeName}` : ''}
-              </div>
-            </div>
-          </div>
-          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-        </div>
+        <A2uiDevice>
+          <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{deviceName}</span>
+          <span className="text-content-subtle">→</span>
+          <span>
+            {actionLabel}
+            {storeName ? ` · ${storeName}` : ''}
+            {slotLabel ? ` · ${slotLabel}` : ''}
+          </span>
+        </A2uiDevice>
 
         {compliancePassed ? (
-          <div className="flex items-center gap-1.5 text-label text-hue-green-fg">
+          <div className="flex items-center gap-1.5 text-label text-success">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>已通过平台合规检查 · 本地执行 0 积分</span>
+            <span>平台合规通过 · 本地执行 0 积分</span>
           </div>
         ) : null}
 
-        {stepLabel ? <div className="text-label text-content-muted">{stepLabel}</div> : null}
-        {summary ? <div className="text-body text-content-muted">{summary}</div> : null}
+        {stepLabel && !isFinal ? <div className="a2ui-gen-pulse">{stepLabel}</div> : null}
+        {compliancePassed === false && lifecycle === 'AWAITING_CONFIRM' ? (
+          <p className="text-label text-danger">合规检查未通过，请调整内容后重试。</p>
+        ) : null}
+        {summary ? <A2uiLetter>{summary}</A2uiLetter> : null}
         {errorMessage ? <div className="text-label text-hue-red-fg">{errorMessage}</div> : null}
         {!canDecide && lifecycle === 'AWAITING_CONFIRM' && cannotDecideReason ? (
           <div className="text-label text-content-muted">{cannotDecideReason}</div>
         ) : null}
 
-        {resolvedUrl && !imgFailed ? (
-          <img
-            src={resolvedUrl}
-            alt={`${taskTitle} 全页存证截图`}
-            width={640}
-            height={360}
-            loading="lazy"
-            onError={() => setImgFailed(true)}
-            className="max-h-48 w-full rounded-lg border border-hairline object-cover object-top"
-          />
-        ) : imgFailed ? (
-          <div className="rounded-lg border border-hairline px-3 py-2 text-label text-content-muted">
-            存证截图预览链接已失效，可点击下方「查看全页存证」重新获取
-          </div>
-        ) : null}
-
+        {evidenceFileId && (
+          <DesktopEvidencePreview key={evidenceFileId} evidenceFileId={evidenceFileId} taskTitle={taskTitle} />
+        )}
         {safeExternalUrl ? (
           <a
             href={safeExternalUrl}
@@ -274,5 +271,14 @@ export function DesktopExecutionCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function DesktopExecutionCard(props: Parameters<typeof DesktopExecutionCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="desktop_execution">
+      <DesktopExecutionCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

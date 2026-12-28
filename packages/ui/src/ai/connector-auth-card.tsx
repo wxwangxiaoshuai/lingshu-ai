@@ -1,10 +1,12 @@
-import { KeyRound, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowUpRight, BookOpen, FolderSearch, KeyRound, ShieldCheck, UserRound, UsersRound } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { PasswordInput } from '../form-field.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiLetter, A2uiListItem } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface ConnectorAuthCardProps {
   readonly authRequestId: string;
@@ -38,9 +40,11 @@ export function resolveEffectiveAuthStatus(
   localPhase: LocalCardPhase,
   nowMs = Date.now(),
 ): 'PENDING' | 'AUTHORIZING' | 'AUTHORIZED' | 'DENIED' | 'EXPIRED' {
-  if (propsStatus === 'AUTHORIZED' || localPhase === 'AUTHORIZED') return 'AUTHORIZED';
-  if (propsStatus === 'DENIED' || localPhase === 'DENIED') return 'DENIED';
-  if (propsStatus === 'EXPIRED' || localPhase === 'EXPIRED') return 'EXPIRED';
+  // 服务端终态优先，避免迟到的本地轮询结果覆盖拒绝或过期。
+  if (propsStatus !== 'PENDING') return propsStatus;
+  if (localPhase === 'AUTHORIZED') return 'AUTHORIZED';
+  if (localPhase === 'DENIED') return 'DENIED';
+  if (localPhase === 'EXPIRED') return 'EXPIRED';
   const expMs = Date.parse(expiresAt);
   if (Number.isFinite(expMs) && expMs <= nowMs) return 'EXPIRED';
   return localPhase === 'AUTHORIZING' ? 'AUTHORIZING' : 'PENDING';
@@ -70,13 +74,32 @@ function describeOAuthScope(scope: string): string {
 }
 
 /** 对话流原位连接器授权卡（7 态封闭组件，严格遵守五类动作与 U7/U8 零网络副作用门禁） */
-export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
+function ConnectorAuthCardInner(props: ConnectorAuthCardProps) {
   const [localPhase, setLocalPhase] = useState<LocalCardPhase>('IDLE');
   const [localCreditInsufficient, setLocalCreditInsufficient] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [secretValue, setSecretValue] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [scopesExpanded, setScopesExpanded] = useState(false);
+
+  // 停留在页面期间也要收起已过期授权入口。定时器分段以兼容远期过期时间。
+  useEffect(() => {
+    if (props.status !== 'PENDING' || (localPhase !== 'IDLE' && localPhase !== 'AUTHORIZING')) return;
+    const expiry = Date.parse(props.expiresAt);
+    if (!Number.isFinite(expiry)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function checkExpiry() {
+      const remaining = expiry - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
+        return;
+      }
+      setSecretValue('');
+      setLocalPhase('EXPIRED');
+    }
+    checkExpiry();
+    return () => clearTimeout(timer);
+  }, [props.status, props.expiresAt, localPhase]);
 
   const handleActionError = (err: unknown, fallback: string) => {
     if (isInsufficientCreditsError(err)) {
@@ -164,8 +187,11 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
     return (
       <LiquidSurfaceFrame
         state="streaming"
-        title={props.connectorName}
-        headerExtra={<StatusBadge tone="blue">等待授权</StatusBadge>}
+        title={`等待${props.connectorName}授权`}
+        headerExtra={<span className="connector-identity">
+          {props.authScope === 'TENANT_SHARED' ? <UsersRound size={14} aria-hidden="true" /> : <UserRound size={14} aria-hidden="true" />}
+          {resolveAuthBadgeLabel(props.authMode, props.authScope)}
+        </span>}
         footerActions={
           !props.readonlyMode ? (
             <>
@@ -234,8 +260,8 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
   const visibleScopes = scopesExpanded ? props.requestedScopes : props.requestedScopes.slice(0, 3);
   const hiddenScopeCount = Math.max(0, props.requestedScopes.length - 3);
   const reminderCopy = isApiKey
-    ? `你好，团队共享连接器「${props.connectorName}」尚未配置接口密钥，请前往灵枢 AI「数字员工 → 连接器」完成配置，以便团队继续使用相关能力。`
-    : `你好，团队共享连接器「${props.connectorName}」尚未完成授权，请前往灵枢 AI「数字员工 → 连接器」完成授权，以便团队继续使用相关能力。`;
+    ? `你好，团队共享连接器「${props.connectorName}」尚未配置接口密钥，请前往畅营家「数字员工 → 连接器」完成配置，以便团队继续使用相关能力。`
+    : `你好，团队共享连接器「${props.connectorName}」尚未完成授权，请前往畅营家「数字员工 → 连接器」完成授权，以便团队继续使用相关能力。`;
 
   const cancelActionBtn = (
     <LiquidActionButton
@@ -257,11 +283,13 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
   return (
     <LiquidSurfaceFrame
       state="interactive"
-      title={props.connectorName}
+      title={isPlatformShared ? props.connectorName : isApiKey ? `配置${props.connectorName}密钥` : `连接${props.connectorName}`}
       headerExtra={
-        <StatusBadge tone={isApiKey ? 'orange' : 'blue'}>
-          {resolveAuthBadgeLabel(props.authMode, props.authScope)}
-        </StatusBadge>
+        <span className="connector-identity">
+          {(!props.authScope || props.authScope === 'USER_PERSONAL') && <UserRound size={14} aria-hidden="true" />}
+          {props.authScope === 'TENANT_SHARED' && <UsersRound size={14} aria-hidden="true" />}
+          <span>{resolveAuthBadgeLabel(props.authMode, props.authScope)}</span>
+        </span>
       }
       footerActions={
         props.readonlyMode ? null : isPlatformShared ? (
@@ -305,6 +333,7 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
             {cancelActionBtn}
             <LiquidActionButton
               label="一键授权"
+              endAdornment={<ArrowUpRight size={15} strokeWidth={1.8} aria-hidden="true" />}
               variant="primary"
               action={{
                 kind: 'DIRECT_API',
@@ -338,22 +367,29 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
             : `团队共享连接器「${props.connectorName}」需要由老板或店长统一完成授权，请联系管理员前往「数字员工 → 连接器」授权。`}
         </p>
       ) : (
-        <div className="flex items-start gap-2 text-body text-content-muted">
-          {isApiKey ? (
-            <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          ) : (
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-          )}
-          <p>{props.summary}</p>
-        </div>
+        <A2uiLetter>
+          <span className="inline-flex items-start gap-2">
+            {isApiKey ? (
+              <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+            )}
+            <span>{props.summary}</span>
+          </span>
+        </A2uiLetter>
       )}
 
       {!isApiKey && canActInPlace && props.requestedScopes.length > 0 ? (
-        <div className="space-y-1.5 rounded-md bg-surface-subtle px-3 py-2.5">
-          <div className="text-label font-medium text-content-muted">本次将申请以下访问权限：</div>
-          <ul className="list-disc space-y-1 pl-4 text-label text-content">
-            {visibleScopes.map((scope) => (
-              <li key={scope}>{describeOAuthScope(scope)}</li>
+        <div className="space-y-1.5">
+          <div className="sr-only">申请的访问权限</div>
+          <ul className="a2ui-cite-list" aria-label="申请的访问权限">
+            {visibleScopes.map((scope, index) => (
+              <A2uiListItem key={`${index}-${scope}`}>
+                {/(搜索|search)/i.test(scope) ? <FolderSearch size={17} aria-hidden="true" />
+                  : /(读取|read)/i.test(scope) ? <BookOpen size={17} aria-hidden="true" />
+                  : <ShieldCheck size={17} aria-hidden="true" />}
+                <span>{describeOAuthScope(scope)}</span>
+              </A2uiListItem>
             ))}
           </ul>
           {hiddenScopeCount > 0 ? (
@@ -370,7 +406,7 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
         </div>
       ) : null}
 
-      {isApiKey && props.canConfigureInPlace && !props.readonlyMode ? (
+      {isApiKey && canActInPlace && !props.readonlyMode ? (
         <div className="space-y-1.5">
           <label
             htmlFor={`connector-key-${props.authRequestId}`}
@@ -390,5 +426,14 @@ export function ConnectorAuthCard(props: ConnectorAuthCardProps) {
 
       {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function ConnectorAuthCard(props: Parameters<typeof ConnectorAuthCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="connector_auth">
+      <ConnectorAuthCardInner key={props.authRequestId} {...props} />
+    </A2uiCardNameProvider>
   );
 }

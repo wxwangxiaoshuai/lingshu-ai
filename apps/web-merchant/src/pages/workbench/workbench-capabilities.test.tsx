@@ -109,7 +109,7 @@ describe('Feature 956 工作台多模态能力联动与防呆', () => {
     expect(screen.queryByRole('button', { name: '深度思考' })).toBeNull();
     expect(screen.queryByRole('button', { name: '语音输入' })).toBeNull();
 
-    // 2. 模拟安全上下文 + MediaRecorder 可用环境：BRIDGE 显示可点、DEGRADED 置灰、OFF 隐藏
+    // 2. 模拟安全上下文 + MediaRecorder 可用环境：BRIDGE 显示可点、DEGRADED / OFF 置灰保留入口
     const origSecure = Object.getOwnPropertyDescriptor(window, 'isSecureContext');
     const origMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
     const origMediaRecorder = (globalThis as Record<string, unknown>)['MediaRecorder'];
@@ -167,7 +167,8 @@ describe('Feature 956 工作台多模态能力联动与防呆', () => {
       );
       const lockedBtn = screen.getByRole('button', { name: '深度思考' }) as HTMLButtonElement;
       expect(lockedBtn.disabled).toBe(true);
-      expect(screen.queryByRole('button', { name: '语音输入' })).toBeNull();
+      const offMicBtn = screen.getByRole('button', { name: '语音输入' }) as HTMLButtonElement;
+      expect(offMicBtn.disabled).toBe(true);
     } finally {
       if (origSecure) Object.defineProperty(window, 'isSecureContext', origSecure);
       if (origMediaDevices) Object.defineProperty(navigator, 'mediaDevices', origMediaDevices);
@@ -209,7 +210,7 @@ describe('Feature 956 工作台多模态能力联动与防呆', () => {
     fireEvent.click(retryBtn);
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
-    const sendBtn = screen.getByRole('button', { name: '发送' }) as HTMLButtonElement;
+    const sendBtn = screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement;
     expect(sendBtn.disabled).toBe(false);
     fireEvent.click(sendBtn);
     expect(onSend).toHaveBeenCalledTimes(1);
@@ -256,7 +257,7 @@ describe('Feature 956 工作台多模态能力联动与防呆', () => {
       </TooltipProvider>,
     );
 
-    const sendBtn = screen.getByRole('button', { name: '发送' }) as HTMLButtonElement;
+    const sendBtn = screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement;
     expect(sendBtn.disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '一键移除不兼容附件' }));
     expect(onRemoveAttachments).toHaveBeenCalledWith(new Set([fAudio]));
@@ -284,7 +285,7 @@ describe('Feature 956 工作台多模态能力联动与防呆', () => {
         />
       </TooltipProvider>,
     );
-    const sendBtn2 = screen.getByRole('button', { name: '发送' }) as HTMLButtonElement;
+    const sendBtn2 = screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement;
     expect(sendBtn2.disabled).toBe(false);
     fireEvent.click(sendBtn2);
     expect(onSend).toHaveBeenCalledTimes(1);

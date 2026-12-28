@@ -1,5 +1,5 @@
 import {AssetIdSchema} from '@lingshu/shared';
-import type { FileId, MediaGenerationCardProps, OpenMediaKind } from '@lingshu/shared';
+import type { MediaGenerationCardProps, OpenMediaKind } from '@lingshu/shared';
 import {
   AlertCircle,
   CheckCircle2,
@@ -9,15 +9,18 @@ import {
   Maximize2,
   Volume2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useResolvedMediaUrl } from './use-resolved-media-url.js';
+import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiLetter, A2uiMeta } from './a2ui-card-chrome.js';
 import {
   LiquidActionButton,
   LiquidSurfaceFrame,
   useLiquidActionDispatch,
 } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export type MediaGenerationCardComponentProps = MediaGenerationCardProps & {
   readonly readonlyMode?: boolean;
@@ -54,48 +57,11 @@ function aspectRatioClass(ratio?: MediaGenerationCardProps['aspectRatio']): stri
   }
 }
 
-/** 通过宿主注入的只读 resolveMediaUrl 获取受控 COS 签名预览链接（组件内零 fetch，满足 U8） */
-function useResolvedMediaUrl(
-  fileId: FileId | undefined,
-  resolver?: (id: FileId) => Promise<string>,
-): { readonly url: string | null; readonly loading: boolean } {
-  const [url, setUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!fileId || !resolver) {
-      setUrl(null);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    resolver(fileId)
-      .then((signed) => {
-        if (!cancelled) {
-          setUrl(signed || null);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setUrl(null);
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [fileId, resolver]);
-
-  return { url, loading };
-}
-
 /**
  * 945 AIGC 异步媒资生成单卡五态组件（media_generation · lingshu.business）
  * 严格遵循单卡单态单底部操作栏、零紫色、零裸 fetch（预览 URL 经宿主 resolveMediaUrl 注入）。
  */
-export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
+function MediaGenerationCardInner(props: MediaGenerationCardComponentProps) {
   const { adapter, dispatch } = useLiquidActionDispatch();
   const [saved,setSaved]=useState<{fileId:string;assetId:string}>();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -273,18 +239,14 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
     >
       {props.status === 'AWAITING_CONFIRM' ? (
         <div className="space-y-2.5">
-          <p className="text-body leading-relaxed text-content">{props.promptSummary}</p>
-          <div className="flex flex-wrap items-center gap-3 text-label text-content-muted">
-            {specParts.length > 0 ? (
-              <span className="mono tabular-nums">{specParts.join(' · ')}</span>
-            ) : null}
-            {props.estimatedPoints !== undefined ? (
-              <span>
-                预计消耗 <strong className="mono font-semibold text-brand tabular-nums">{props.estimatedPoints}</strong> 点
-              </span>
-            ) : null}
-            {props.etaText ? <span>{props.etaText}</span> : null}
-          </div>
+          <A2uiMeta
+            items={[
+              ...specParts,
+              props.estimatedPoints !== undefined ? `预计 ${props.estimatedPoints} 积分` : '',
+              props.etaText ?? '',
+            ]}
+          />
+          <A2uiLetter>{props.promptSummary}</A2uiLetter>
           {props.canDecide === false ? (
             <InlineCallout tone="warn">
               {props.cannotDecideReason || '等待门店负责人确认后开始生成'}
@@ -300,8 +262,8 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
             aria-label={`正在生成${MEDIA_LABEL[props.mediaKind]}`}
             className={
               props.mediaKind === 'speech'
-                ? 'flex h-16 items-center justify-center gap-2 rounded-lg border border-brand/20 bg-surface-selected/60 px-4 motion-safe:animate-pulse'
-                : `flex w-full items-center justify-center rounded-lg border border-brand/20 bg-surface-selected/60 motion-safe:animate-pulse ${aspectRatioClass(props.aspectRatio)}`
+                ? 'a2ui-gen-pulse h-16 justify-center motion-safe:animate-pulse'
+                : `a2ui-gen-pulse w-full justify-center motion-safe:animate-pulse ${aspectRatioClass(props.aspectRatio)}`
             }
           >
             <div className="flex items-center gap-2 text-label text-brand">
@@ -419,5 +381,14 @@ export function MediaGenerationCard(props: MediaGenerationCardComponentProps) {
 
       {actionError ? <InlineCallout tone="error">{actionError}</InlineCallout> : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function MediaGenerationCard(props: Parameters<typeof MediaGenerationCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="media_generation">
+      <MediaGenerationCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

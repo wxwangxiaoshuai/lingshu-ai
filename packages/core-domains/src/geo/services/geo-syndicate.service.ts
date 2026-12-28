@@ -68,7 +68,7 @@ const SYNDICATE_DRAFT_POINTS = 10;
 
 export function createGeoSyndicateService(deps: GeoSyndicateServiceDeps) {
   const methods933 = createGeoSyndicate933Methods(deps);
-  const publicBaseUrl = deps.publicBaseUrl ?? 'https://p.lingshu.ai';
+  const publicBaseUrl = deps.publicBaseUrl ?? 'https://p.cyjhub.com';
 
   return {
     ...methods933,

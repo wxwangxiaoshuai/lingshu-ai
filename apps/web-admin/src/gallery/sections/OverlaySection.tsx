@@ -67,7 +67,7 @@ export function OverlaySection() {
         </Modal>
         <AlertDialog title="删除该成员？" description="删除后不可恢复。" tone="danger" confirmLabel="删除" onConfirm={() => toast.success('已删除')} trigger={<Button variant="danger-outline">AlertDialog</Button>} />
         <Button onClick={() => setPaletteOpen(true)}>CommandPalette</Button>
-        <AboutDialog version="0.1.0" trigger={<Button variant="text">关于灵枢</Button>} />
+        <AboutDialog version="0.1.0" trigger={<Button variant="text">关于畅营家</Button>} />
         <Button onClick={() => toast.success('已保存示例')}>Toast</Button>
         <Tooltip content="示例提示"><Button variant="text">Tooltip</Button></Tooltip>
         <Popover trigger={<Button variant="text">Popover</Button>}><p>示例气泡</p></Popover>

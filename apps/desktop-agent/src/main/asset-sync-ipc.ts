@@ -22,6 +22,10 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
     async (_ev, input: { storeId?: string | null; scope?: 'BRAND_SHARED' | 'STORE_ONLY' }) => {
       const authHeader = deps.getAuthHeader();
       if (!authHeader) throw new Error('尚未绑定企业账号');
+      const existingDefault = deps.whitelistStore.list().find((entry) => entry.isDefaultDropBox);
+      if (existingDefault) {
+        return { ok: true, folderId: existingDefault.folderId };
+      }
       const created = await deps.whitelistStore.ensureDesktopDropBoxDir(app.getPath('desktop'));
       const res = await fetch(`${deps.apiBaseUrl}/api/v1/public/desktop/asset-folders`, {
         method: 'POST',
@@ -35,7 +39,7 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
         }),
       });
       const json = (await res.json()) as { data?: { folder: { folderId: string } }; error?: { message: string } };
-      if (!res.ok || !json.data) throw new Error(json.error?.message ?? '创建灵枢素材箱失败');
+      if (!res.ok || !json.data) throw new Error(json.error?.message ?? '创建畅营家素材箱失败');
       await deps.whitelistStore.upsert({
         folderId: json.data.folder.folderId,
         realPath: created.realPath,

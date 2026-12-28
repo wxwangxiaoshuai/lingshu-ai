@@ -1,21 +1,23 @@
 import type { AgentTurnId, QueuedTurnViewDto } from '@lingshu/shared';
-import { AlertTriangle, ChevronDown, ChevronUp, CornerUpRight, ListOrdered, Paperclip } from 'lucide-react';
-import { useState, type KeyboardEvent } from 'react';
+import { AlertTriangle, ChevronDown, ChevronUp, CornerUpRight, ListOrdered, Paperclip, Pencil } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '../button.js';
-import { TextInput } from '../form-field.js';
 import { cn } from '../utils/cn.js';
 
 export interface WorkbenchQueueStripProps {
   readonly items: readonly QueuedTurnViewDto[];
   readonly busyTurnId?: AgentTurnId | null;
   readonly readonlyMode?: boolean;
-  /** FR-19：融入纯白一体输入胶囊时去掉灰底与外框，对齐 workbench-liquid.html .queue-strip */
+  /** 融入输入胶囊时去掉外框，队列贴在输入框上方 */
   readonly embedded?: boolean;
-  /** 当会话空闲但排队消息长时间未被后台执行服务认领时展示明确异常提示，避免误导用户以为在正常排队 */
+  /** 会话空闲但排队消息长时间未被后台认领时的异常提示 */
   readonly stalledNotice?: string | null;
-  /** 当前会话存在活跃轮次时，允许将纯文字排队消息一键补充到当前任务（双发裁决） */
+  /** 当前会话存在活跃轮次时，允许把纯文字排队消息补充到当前任务 */
   readonly hasActiveRun?: boolean;
-  readonly onEdit?: (turnId: AgentTurnId, nextText: string) => Promise<void> | void;
+  /** 正在主输入框中编辑的排队消息 */
+  readonly editingTurnId?: AgentTurnId | null;
+  readonly onEdit?: (turnId: AgentTurnId) => void;
+  readonly onCancelEdit?: () => void;
   readonly onWithdraw?: (turnId: AgentTurnId) => Promise<void> | void;
   readonly onSteer?: (turnId: AgentTurnId, text: string) => Promise<void> | void;
   readonly className?: string;
@@ -24,10 +26,8 @@ export interface WorkbenchQueueStripProps {
 const DEFAULT_VISIBLE_COUNT = 2;
 
 /**
- * 工作台排队队列条（严格对齐 PRD COPY-10）：
- * - 空队列返回 null；
- * - 默认最多展示 2 条，超过时支持折叠/展开；
- * - 支持原地行内编辑（Enter 保存 / Esc 取消）与撤回，不弹抽屉或弹窗。
+ * 工作台排队队列：展示在输入框上方。
+ * 编辑回填主输入框，不在队列行内再开输入框；支持撤回与补充到当前任务。
  */
 export function WorkbenchQueueStrip({
   items,
@@ -36,46 +36,24 @@ export function WorkbenchQueueStrip({
   embedded = false,
   stalledNotice = null,
   hasActiveRun = false,
+  editingTurnId = null,
   onEdit,
+  onCancelEdit,
   onWithdraw,
   onSteer,
   className,
 }: WorkbenchQueueStripProps) {
   const [expanded, setExpanded] = useState(false);
-  const [editingTurnId, setEditingTurnId] = useState<AgentTurnId | null>(null);
-  const [draftText, setDraftText] = useState('');
   const [activeOp, setActiveOp] = useState<{
     readonly turnId: AgentTurnId;
-    readonly kind: 'edit' | 'withdraw' | 'steer';
+    readonly kind: 'withdraw' | 'steer';
   } | null>(null);
 
   if (items.length === 0) return null;
 
-  const hasOverflow = items.length > DEFAULT_VISIBLE_COUNT;
-  const visibleItems = expanded ? items : items.slice(0, DEFAULT_VISIBLE_COUNT);
-
-  function startEdit(item: QueuedTurnViewDto) {
-    setEditingTurnId(item.turnId);
-    setDraftText(item.text);
-  }
-
-  function cancelEdit() {
-    setEditingTurnId(null);
-    setDraftText('');
-  }
-
-  async function commitEdit(turnId: AgentTurnId) {
-    const trimmed = draftText.trim();
-    if (!trimmed || !onEdit) return;
-    setActiveOp({ turnId, kind: 'edit' });
-    try {
-      await onEdit(turnId, trimmed);
-    } finally {
-      setActiveOp(null);
-      setEditingTurnId(null);
-      setDraftText('');
-    }
-  }
+  const hasOverflow = items.length > DEFAULT_VISIBLE_COUNT && !editingTurnId;
+  const visibleItems = expanded || editingTurnId ? items : items.slice(0, DEFAULT_VISIBLE_COUNT);
+  const editingIndex = editingTurnId ? items.findIndex((item) => item.turnId === editingTurnId) : -1;
 
   async function handleWithdraw(turnId: AgentTurnId) {
     if (!onWithdraw) return;
@@ -97,48 +75,18 @@ export function WorkbenchQueueStrip({
     }
   }
 
-  function handleKeyDown(e: KeyboardEvent<HTMLInputElement>, turnId: AgentTurnId) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      void commitEdit(turnId);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      cancelEdit();
-    }
-  }
-
   return (
-    <div
-      className={cn(
-        embedded
-          ? 'bg-transparent px-0 py-0.5 text-label'
-          : 'rounded-lg border border-hairline bg-surface-subtle/50 px-3 py-2 text-label',
-        className,
-      )}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div
-          className={cn(
-            'flex items-center gap-1.5 text-label font-medium',
-            stalledNotice ? 'text-warning' : 'text-content-muted',
-          )}
-        >
+    <div className={cn('workbench-queue-strip', embedded && 'workbench-queue-strip-embedded', className)}>
+      <div className="workbench-queue-header">
+        <div className={cn('workbench-queue-label', stalledNotice && 'workbench-queue-label-warn')}>
           {stalledNotice ? (
-            <AlertTriangle className="h-3.5 w-3.5 text-hue-orange" aria-hidden="true" />
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
           ) : (
-            <ListOrdered className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+            <ListOrdered className="h-3.5 w-3.5" aria-hidden="true" />
           )}
           <span>
             {stalledNotice ? '任务执行服务暂未响应 · ' : '排队中 · '}
-            <span
-              className={cn(
-                'font-mono tabular-nums',
-                stalledNotice ? 'text-warning' : 'text-content',
-              )}
-            >
-              {items.length}
-            </span>{' '}
-            条
+            <span className="font-mono tabular-nums">{items.length}</span> 条
           </span>
         </div>
         {hasOverflow ? (
@@ -165,130 +113,102 @@ export function WorkbenchQueueStrip({
       </div>
 
       {stalledNotice ? (
-        <div
-          role="alert"
-          className="mt-1.5 rounded-md border border-hue-orange/30 bg-warning-subtle px-2.5 py-1.5 text-label text-warning"
-        >
+        <div role="alert" className="workbench-queue-stalled">
           {stalledNotice}
         </div>
       ) : null}
 
-      <ul className="mt-1.5 space-y-1">
+      <ol className="workbench-queue-list" aria-label="待发送消息">
         {visibleItems.map((item, idx) => {
           const isEditing = editingTurnId === item.turnId;
           const isBusy = busyTurnId === item.turnId || activeOp?.turnId === item.turnId;
           const isWithdrawing = isBusy && activeOp?.kind === 'withdraw';
           const isSteering = isBusy && activeOp?.kind === 'steer';
-          const isSavingEdit = isBusy && activeOp?.kind === 'edit';
+          const steerBlocked = item.fileCount > 0 || !item.text.trim();
           return (
             <li
               key={item.turnId}
-              className={cn(
-                'flex items-center justify-between gap-2',
-                embedded
-                  ? 'py-1'
-                  : 'rounded-md border border-hairline bg-surface px-2.5 py-1.5',
-              )}
+              className={cn('workbench-queue-line', isEditing && 'workbench-queue-line-editing')}
+              aria-current={isEditing ? 'true' : undefined}
             >
-              {embedded && !isEditing ? (
-                <span className="shrink-0 rounded-full bg-surface-selected px-2 py-0.5 text-label font-medium text-brand-action tabular-nums">
-                  排队 #{idx + 1}
-                </span>
-              ) : null}
+              <span className="workbench-queue-index" aria-hidden="true">
+                {idx + 1}
+              </span>
+              <div className="workbench-queue-text">
+                <span className="truncate">{item.text || '（附件消息）'}</span>
+                {item.fileCount > 0 ? (
+                  <span className="workbench-queue-files">
+                    <Paperclip className="h-3 w-3" aria-hidden="true" />
+                    {item.fileCount}
+                  </span>
+                ) : null}
+              </div>
               {isEditing ? (
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <TextInput
-                    name="queuedTurnText"
-                    autoComplete="off"
-                    aria-label="编辑排队消息"
-                    value={draftText}
-                    onChange={(e) => setDraftText(e.target.value)}
-                    onKeyDown={(e) => handleKeyDown(e, item.turnId)}
-                    disabled={isBusy}
-                    autoFocus
-                  />
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    loading={isSavingEdit}
-                    disabled={!draftText.trim() || isBusy}
-                    onClick={() => void commitEdit(item.turnId)}
-                  >
-                    保存
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={cancelEdit}
-                  >
-                    取消
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="truncate text-body text-content">{item.text || '（附件消息）'}</span>
-                    {item.fileCount > 0 ? (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-label text-content-subtle tabular-nums">
-                        <Paperclip className="h-3 w-3" aria-hidden="true" />
-                        {item.fileCount}
-                      </span>
-                    ) : null}
-                  </div>
-                  {!readonlyMode ? (
-                    <div className="flex shrink-0 items-center gap-1">
-                      {item.editable && onEdit ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={isBusy}
-                          onClick={() => startEdit(item)}
-                        >
-                          编辑
-                        </Button>
-                      ) : null}
-                      {onWithdraw ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          loading={isWithdrawing}
-                          disabled={isBusy}
-                          onClick={() => void handleWithdraw(item.turnId)}
-                        >
-                          撤回
-                        </Button>
-                      ) : null}
-                      {hasActiveRun && onSteer ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          loading={isSteering}
-                          disabled={isBusy || item.fileCount > 0 || !item.text.trim()}
-                          title={
-                            item.fileCount > 0
-                              ? '仅文字可补充，含附件的消息将保留在队列中'
-                              : '补充到当前正在执行的任务'
-                          }
-                          onClick={() => void handleSteer(item.turnId, item.text)}
-                        >
-                          <CornerUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          补充到当前任务
-                        </Button>
-                      ) : null}
-                    </div>
+                <span className="workbench-queue-editing-label">
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  正在编辑
+                </span>
+              ) : !readonlyMode ? (
+                <div className="workbench-queue-actions">
+                  {item.editable && onEdit ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isBusy || Boolean(editingTurnId)}
+                      onClick={() => onEdit(item.turnId)}
+                    >
+                      编辑
+                    </Button>
                   ) : null}
-                </>
-              )}
+                  {onWithdraw ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      loading={isWithdrawing}
+                      disabled={isBusy}
+                      onClick={() => void handleWithdraw(item.turnId)}
+                    >
+                      撤回
+                    </Button>
+                  ) : null}
+                  {hasActiveRun && onSteer ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="workbench-queue-to-current"
+                      loading={isSteering}
+                      disabled={isBusy || Boolean(editingTurnId) || steerBlocked}
+                      title={
+                        item.fileCount > 0
+                          ? '仅文字可补充，含附件的消息将保留在队列中'
+                          : '补充到当前正在执行的任务'
+                      }
+                      onClick={() => void handleSteer(item.turnId, item.text)}
+                    >
+                      <CornerUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      补充到当前任务
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
             </li>
           );
         })}
-      </ul>
+      </ol>
+      {editingIndex >= 0 ? (
+        <div className="workbench-queue-edit-notice" role="status">
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>编辑第 {editingIndex + 1} 条排队消息</span>
+          {onCancelEdit ? (
+            <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={onCancelEdit}>
+              取消
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

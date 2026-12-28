@@ -18,7 +18,7 @@ const WING = 'M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z';
 const BODY = 'M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z';
 
 /** 小尺寸保留翼缝，避免光晕吞掉燕尾。 */
-export function BrandMark({ size = 'sm', variant = 'color', title = '灵枢 AI', ...rest }: BrandMarkProps) {
+export function BrandMark({ size = 'sm', variant = 'color', title = '畅营家', ...rest }: BrandMarkProps) {
   const uid = useId().replace(/:/g, '');
   const px = typeof size === 'number' ? size : SIZE_PX[size];
   const a11y = title ? { role: 'img', 'aria-label': title } : { 'aria-hidden': true };
@@ -63,35 +63,30 @@ export interface BrandLogoProps {
   compactOnMobile?: boolean;
 }
 
-/** 用轮廓固定中文字形和 AI 的基线，避免系统字体替换导致组合标变形。 */
-function Wordmark({ variant, height }: { variant: BrandMarkVariant; height: number }) {
+/** 畅营家横版字标：按深浅底自动切换品牌 Token 配色，保持清晰可读。 */
+function Wordmark({ variant, size }: { variant: BrandMarkVariant; size: BrandSizePreset }) {
   const dark = variant === 'dark';
   const mono = variant === 'mono';
+  const fontSize = { sm: 17, md: 20, lg: 26 }[size];
+  const color = mono ? 'currentColor' : dark ? 'var(--brand-light)' : 'var(--ref-blue-900)';
   return (
-    <svg aria-hidden="true" focusable="false" viewBox="0 0 388 104" height={height} width={height * 3.73}
-      fill={mono ? 'currentColor' : dark ? 'var(--brand-light)' : 'var(--ref-blue-900)'}>
-      <path d="M17 4H99Q105 4 105 10V40Q105 46 99 46H12V39H97V29H17V21H97V12H17Z
-        M12 58L19 54L32 68L25 73Z M85 68L97 54L104 58L91 73Z
-        M54 50H63Q64 86 119 96L116 103Q74 97 59 70Q45 96 3 103L0 96Q51 87 54 50Z" />
-      <path d="M151 1H159V19H173V27H159V36L175 57L169 63L159 49V101H151V49L136 74L130 70Q144 47 150 27H134V19H151Z
-        M253 4L256 7V12H186V91H259V99H184Q178 99 178 93V10Q178 4 184 4Z
-        M193 25L201 21L215 42L229 21L237 25L220 50L240 77L232 81L215 58L198 81L191 77L210 50Z" />
-      <path fillRule="evenodd" fill={mono ? 'currentColor' : dark ? 'var(--brand-azure)' : 'var(--brand-blue)'}
-        style={dark ? { filter: 'var(--brand-glow)' } : undefined}
-        d="M284 88L316 19H327L359 88H348L340 70H303L295 88ZM307 61H336L321.5 30Z M375 19H386V88H375Z" />
-    </svg>
+    <span
+      className="inline-flex items-baseline font-semibold leading-none tracking-[0.04em]"
+      style={{ fontSize, color }}
+      data-brand-tone={mono ? 'mono' : dark ? 'dark' : 'color'}
+    >
+      畅营家
+    </span>
   );
 }
 
 export function BrandLogo({ size = 'sm', variant = 'color', showSubtitle = false, badge, compactOnMobile }: BrandLogoProps) {
-  const height = { sm: 18, md: 21, lg: 28 }[size];
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5" translate="no">
       <BrandMark size={size} variant={variant} title="" />
       <span className={compactOnMobile ? 'max-sm:hidden' : undefined}>
-        <span className="sr-only">灵枢 AI</span>
-        <Wordmark variant={variant} height={height} />
-        {showSubtitle && <span className="block text-label font-medium tracking-wider">LINGSHU AI</span>}
+        <Wordmark variant={variant} size={size} />
+        {showSubtitle && <span className="block text-label font-medium tracking-wider">CYJHUB.COM</span>}
       </span>
       {badge && <span className="ml-0.5 shrink-0">{badge}</span>}
     </span>

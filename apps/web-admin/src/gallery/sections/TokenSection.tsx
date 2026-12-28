@@ -37,13 +37,13 @@ export function TokenSection() {
         {HEADING_SCALE.map((size) => (
           <div key={size} className="flex items-baseline gap-4">
             <Text size="label" tone="subtle" mono className="w-24 shrink-0">{size}</Text>
-            <Heading level={3} size={size}>灵枢 AI 经营总管家 1,234.56</Heading>
+            <Heading level={3} size={size}>畅营家 AI 经营总管家 1,234.56</Heading>
           </div>
         ))}
         {TEXT_SCALE.map((size) => (
           <div key={size} className="flex items-baseline gap-4">
             <Text size="label" tone="subtle" mono className="w-24 shrink-0">{size}</Text>
-            <Text size={size}>灵枢 AI 经营总管家 1,234.56</Text>
+            <Text size={size}>畅营家 AI 经营总管家 1,234.56</Text>
           </div>
         ))}
       </Surface>

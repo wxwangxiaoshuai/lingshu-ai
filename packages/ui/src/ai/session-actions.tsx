@@ -7,6 +7,8 @@ export interface SessionActionsProps {
   title: string;
   archived?: boolean;
   running?: boolean;
+  /** 画布标题栏用「会话选项」；会话列表默认「管理会话 {title}」 */
+  triggerLabel?: string;
   visibility: AgentSessionVisibility;
   options: readonly { value: AgentSessionVisibility; label: string }[];
   onVisibility: (value: AgentSessionVisibility) => void;
@@ -42,7 +44,7 @@ export function SessionActions(props: SessionActionsProps) {
   const ArchiveIcon = props.archived ? RotateCcw : Archive;
   return (
     <Menu.Root>
-      <Menu.Trigger type="button" aria-label={`管理会话 ${props.title}`}
+      <Menu.Trigger type="button" aria-label={props.triggerLabel ?? `管理会话 ${props.title}`}
         className="inline-flex size-7 items-center justify-center rounded-md text-content-muted outline-none transition-colors hover:bg-brand/10 hover:text-brand-action focus-visible:ring-2 focus-visible:ring-focus data-[state=open]:bg-brand/10 data-[state=open]:text-brand-action pointer-coarse:size-11">
         <Ellipsis className="size-4" strokeWidth={2.5} aria-hidden="true" />
       </Menu.Trigger>

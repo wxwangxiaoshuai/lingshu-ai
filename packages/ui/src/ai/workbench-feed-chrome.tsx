@@ -1,8 +1,8 @@
-import { ChevronRight, Copy, RotateCcw } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlertCircle, ChevronRight, Copy, RotateCcw } from 'lucide-react';
+import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
-import { AgentMechaAvatar } from './agent-mecha-avatar.js';
+import { WorkbenchSilkMark } from './workbench-silk-mark.js';
 
 const LONG_BUBBLE_CHARS = 160;
 
@@ -79,11 +79,11 @@ export function WorkbenchUserBubble({
   }
 
   return (
-    <div className="group relative flex flex-col items-end gap-1.5 pr-11">
-      <div className="workbench-user-bubble relative w-fit max-w-[min(100%,63ch)] px-4 py-2.5 text-prose leading-relaxed">
-        <span className="workbench-sender" role="img" aria-label="我的头像">
-          {senderMark.slice(0, 1)}
-        </span>
+    <div className="group relative flex flex-col items-end gap-1.5">
+      <div
+        className="workbench-user-bubble relative w-fit"
+        aria-label={`${senderMark}发送的消息`}
+      >
         {content.trim().length > 0 ? (
           <p className={cn('whitespace-pre-wrap break-words', long && !expanded && 'line-clamp-4')}>{content}</p>
         ) : null}
@@ -167,14 +167,12 @@ export function WorkbenchTracePill({
   if (!expandable || !onToggle) {
     return (
       <span className="inline-flex items-center gap-1 text-label font-normal text-content-muted">
-        <span aria-hidden="true" className="text-content-subtle">·</span>
         <span>{label}</span>
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1">
-      <span aria-hidden="true" className="text-label text-content-subtle">·</span>
       <button
         type="button"
         aria-expanded={expanded}
@@ -258,28 +256,43 @@ export function WorkbenchAssistantTurn({
     }
   }
 
+  const hasBody = Children.toArray(children).length > 0;
+
   return (
-    <article className="space-y-2.5">
-      <div className="flex flex-wrap items-center gap-2 text-body font-semibold text-content">
+    <article className="space-y-2.5" data-agent={agentCode}>
+      <div className="workbench-byline">
         <span
           className={cn(
-            'inline-flex shrink-0 items-center justify-center rounded-full',
-            isStreaming && 'ring-2 ring-brand/25 motion-safe:animate-pulse',
+            'inline-flex shrink-0 items-center justify-center',
+            isStreaming && 'motion-safe:animate-pulse',
           )}
         >
-          <AgentMechaAvatar roleCode={agentCode} size="chat" />
+          <WorkbenchSilkMark size="chat" />
         </span>
-        <span>{agentLabel}</span>
-        {traceHeaderSlot ? <div className="min-w-0">{traceHeaderSlot}</div> : null}
+        {traceHeaderSlot ? <div className="min-w-0">{traceHeaderSlot}</div> : <span className="workbench-byline-name">{agentLabel}</span>}
       </div>
       {statusHint ? <p className="workbench-md-quote px-3.5 py-2.5 text-label">{statusHint}</p> : null}
-      <div className="space-y-3 text-prose leading-relaxed">{children}</div>
+      {hasBody ? <div className="space-y-3 text-prose leading-relaxed">{children}</div> : null}
       {sourcesSummarySlot ? <div className="pt-0.5">{sourcesSummarySlot}</div> : null}
       {failedMessage ? (
-        <div className="workbench-resume flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 text-label" role="status">
-          <span>{failedMessage}</span>
+        <div
+          className="workbench-resume flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-label"
+          role="alert"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-medium leading-snug">{failedMessage}</p>
+              {onRetry ? (
+                <p className="text-caption leading-snug text-content-muted">
+                  可点击右侧重试本轮，或直接输入新指令继续对话
+                </p>
+              ) : null}
+            </div>
+          </div>
           {onRetry ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+            <Button type="button" variant="secondary" size="sm" onClick={onRetry} className="shrink-0">
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               {retryLabel}
             </Button>
           ) : null}
@@ -295,7 +308,7 @@ export function WorkbenchAssistantTurn({
                 className="inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-brand hover:bg-brand-subtle focus-visible:outline-2 focus-visible:outline-focus"
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span aria-live="polite">{copied ? '已复制' : '复制回答'}</span>
+                <span aria-live="polite">{copied ? '已复制' : '复制回复'}</span>
               </button>
             ) : null}
           </div>

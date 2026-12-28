@@ -253,7 +253,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
       </AuthLayout>,
     );
     expect(document.querySelector('.auth-notice')?.textContent).toBe('滨江店 · 运营人员 · 需主理人审核');
-    expect(screen.getByText('灵枢 AI')).toBeTruthy();
+    expect(screen.getByText('畅营家')).toBeTruthy();
     cleanup();
 
     render(
@@ -291,7 +291,7 @@ describe('@lingshu/ui 共享壳层与统一状态组件', () => {
     );
 
     expect(screen.getByText('示例权益说明')).toBeTruthy();
-    expect(screen.getByText('灵枢 AI')).toBeTruthy();
+    expect(screen.getByText('畅营家')).toBeTruthy();
 
     const pwdInput = screen.getByPlaceholderText('请输入密码') as HTMLInputElement;
     expect(pwdInput.type).toBe('password');

@@ -282,7 +282,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
         onStop={async () => {}}
       />,
     );
-    const input = screen.getByLabelText('输入经营目标');
+    const input = screen.getByLabelText('消息');
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
     expect(onSend).not.toHaveBeenCalled();
@@ -291,10 +291,9 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 
-  it('P1-2：RUNNING 且流式吐字中仍保留发送/纠偏按钮，切换插入纠偏后可点击「发送纠偏」触发 onSend', () => {
+  it('P1-2：RUNNING 且流式吐字中仍保留发送按钮，点击后默认排队，工具行不再出现排队/插入切换', () => {
     const onSend = vi.fn().mockResolvedValue(undefined);
     const onStop = vi.fn().mockResolvedValue(undefined);
-    const onComposerModeChange = vi.fn();
     const runningTurn: ActiveTurnViewDto = {
       turnId: 'atrn_run1' as AgentTurnId,
       threadId: 'athr_run1' as AgentThreadId,
@@ -304,7 +303,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       pendingSteersCount: 0,
     };
 
-    const { rerender } = render(
+    render(
       <WorkbenchComposer
         value="顺便加上周末满减规则"
         onChange={() => {}}
@@ -319,8 +318,6 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
         onToggleThinkingMode={() => {}}
         isStreaming
         activeTurn={runningTurn}
-        composerMode="queue"
-        onComposerModeChange={onComposerModeChange}
         sending={false}
         onSend={onSend}
         onStop={onStop}
@@ -329,18 +326,29 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
 
     // 运行中流式吐字时，主按钮不退化为「停止生成」，保持可发送排队消息
     expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(screen.queryByRole('button', { name: '排队发送' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '插入补充' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '发送并排队' }));
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onStop).not.toHaveBeenCalled();
+  });
 
-    // 929 FR-19：右下角蓝色文字互斥切换，切换至「插入补充」模式，主按钮文案为「发送补充」
-    fireEvent.click(screen.getByRole('button', { name: '插入补充' }));
-    expect(onComposerModeChange).toHaveBeenCalledWith('steer');
+  it('排队消息点编辑后回填主输入框，保存修改走编辑接口且不另开输入框', async () => {
+    const onChange = vi.fn();
+    const onEditQueuedTurn = vi.fn().mockResolvedValue(undefined);
+    const runningTurn: ActiveTurnViewDto = {
+      turnId: 'atrn_run1' as AgentTurnId,
+      threadId: 'athr_run1' as AgentThreadId,
+      status: 'RUNNING',
+      waitKind: null,
+      deadlineAt: null,
+      pendingSteersCount: 0,
+    };
 
-    rerender(
+    const { rerender } = render(
       <WorkbenchComposer
-        value="改成买二送一"
-        onChange={() => {}}
+        value="正在写的草稿"
+        onChange={onChange}
         selectedSkills={[]}
         onAddSkill={() => {}}
         onRemoveSkill={() => {}}
@@ -352,17 +360,69 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
         onToggleThinkingMode={() => {}}
         isStreaming
         activeTurn={runningTurn}
-        composerMode="steer"
-        onComposerModeChange={onComposerModeChange}
+        queuedTurns={[
+          {
+            turnId: 'atrn_queued_1' as AgentTurnId,
+            threadId: 'athr_run1' as AgentThreadId,
+            queueOrder: 1,
+            text: '把周六周日分开列出来',
+            fileCount: 0,
+            fileIds: [],
+            editable: true,
+            createdAt: '2026-12-27T10:00:00.000Z',
+          },
+        ]}
+        onEditQueuedTurn={onEditQueuedTurn}
         sending={false}
-        onSend={onSend}
-        onStop={onStop}
+        onSend={async () => {}}
+        onStop={async () => {}}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '发送补充' }));
-    expect(onSend).toHaveBeenCalledTimes(2);
-    expect(onStop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    expect(onChange).toHaveBeenCalledWith('把周六周日分开列出来');
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+
+    rerender(
+      <WorkbenchComposer
+        value="把周六周日分开列出来"
+        onChange={onChange}
+        selectedSkills={[]}
+        onAddSkill={() => {}}
+        onRemoveSkill={() => {}}
+        availableSkills={[]}
+        attachments={[]}
+        onAddAttachment={() => {}}
+        onRemoveAttachment={() => {}}
+        thinkingMode="AUTO"
+        onToggleThinkingMode={() => {}}
+        isStreaming
+        activeTurn={runningTurn}
+        queuedTurns={[
+          {
+            turnId: 'atrn_queued_1' as AgentTurnId,
+            threadId: 'athr_run1' as AgentThreadId,
+            queueOrder: 1,
+            text: '把周六周日分开列出来',
+            fileCount: 0,
+            fileIds: [],
+            editable: true,
+            createdAt: '2026-12-27T10:00:00.000Z',
+          },
+        ]}
+        onEditQueuedTurn={onEditQueuedTurn}
+        sending={false}
+        onSend={async () => {}}
+        onStop={async () => {}}
+      />,
+    );
+
+    expect(screen.getByLabelText('编辑排队消息')).toBeTruthy();
+    expect(screen.getByText('正在编辑')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => {
+      expect(onEditQueuedTurn).toHaveBeenCalledWith('atrn_queued_1', '把周六周日分开列出来');
+    });
   });
 
   it('P2-1：disabledReason 只读态下仍渲染控制条（含断线重连提示）与排队条，并隐藏输入区', () => {
@@ -404,15 +464,15 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       />,
     );
 
-    expect(screen.getByText('连接已中断，可点击只读核对最新进度')).toBeTruthy();
+    expect(screen.getByText('连接已中断，已保留草稿，不会重复提交写操作。')).toBeTruthy();
     expect(screen.getByText('待执行的营销复盘')).toBeTruthy();
     expect(screen.getByText('当前会话已归档，仅支持查看')).toBeTruthy();
-    expect(screen.queryByLabelText('输入经营目标')).toBeNull();
+    expect(screen.queryByLabelText('消息')).toBeNull();
     // 只读态下排队条不渲染编辑/撤回按钮
     expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
     expect(screen.queryByRole('button', { name: '撤回' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '查看进度' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看进度并重连' }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 
@@ -475,17 +535,17 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     );
 
     // 余额为 0 时顶缘横幅提示，不挤占居中首屏
-    expect(screen.getByRole('alert').textContent).toContain('算力积分不足');
+    expect(screen.getByRole('alert').textContent).toContain('积分不足');
     expect(screen.getByRole('button', { name: '去充值，前往订阅与账本' })).toBeTruthy();
 
     // 发送触发 402 → 原位渲染 credit_insufficient 卡片
-    fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '生成海报方案' } });
-    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    fireEvent.change(screen.getByLabelText('消息'), { target: { value: '生成海报方案' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(await screen.findByRole('button', { name: '前往充值' })).toBeTruthy();
 
     // 再次发送触发 429 → 展示升级指引，失败条用原型文案「继续生成」重试
-    fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '再次尝试' } });
-    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    fireEvent.change(screen.getByLabelText('消息'), { target: { value: '再次尝试' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(await screen.findByText(/升级套餐解锁更高并发/)).toBeTruthy();
 
     const retryBtn = screen.getByRole('button', { name: '重试发送' });
@@ -595,13 +655,13 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       </MemoryRouter>,
     );
 
-    const pickerBtn = await screen.findByRole('button', { name: '选择本轮可用连接器' });
+    const pickerBtn = await screen.findByRole('button', { name: '连接器' });
     expect(pickerBtn.textContent?.replace(/\s/g, '')).toMatch(/连接器/);
     expect(screen.queryByText(/限定 .* 个连接器/)).toBeNull();
 
     // 默认发送不传 selectedConnectorIds
-    fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '查一下今日数据' } });
-    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    fireEvent.change(screen.getByLabelText('消息'), { target: { value: '查一下今日数据' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
     expect(sendSpy.mock.calls[0]?.[1]).not.toHaveProperty('selectedConnectorIds');
 
@@ -616,13 +676,13 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       queuedTurns: [],
       messages: [],
     });
-    fireEvent.click(screen.getByRole('button', { name: '选择本轮可用连接器' }));
+    fireEvent.click(screen.getByRole('button', { name: '连接器' }));
     const erpSwitch = await screen.findByRole('switch', { name: '本轮启用门店进销存' });
     fireEvent.click(erpSwitch);
 
     expect(await screen.findByText('限定 1 个连接器')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('输入经营目标'), { target: { value: '仅查客户系统' } });
-    fireEvent.click(await screen.findByRole('button', { name: '发送' }));
+    fireEvent.change(screen.getByLabelText('消息'), { target: { value: '仅查客户系统' } });
+    fireEvent.click(await screen.findByRole('button', { name: '发送消息' }));
     await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(2));
     expect(sendSpy.mock.calls[1]?.[1]).toMatchObject({ selectedConnectorIds: ['conn_a'] });
   });
@@ -681,7 +741,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       </MemoryRouter>,
     );
 
-    const input = (await screen.findByLabelText('输入经营目标')) as HTMLTextAreaElement;
+    const input = (await screen.findByLabelText('消息')) as HTMLTextAreaElement;
     await waitFor(() => {
       expect(input.value).toBe('帮我安排获客官，准备一条本周的门店获客内容：');
     });
@@ -815,7 +875,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       });
       // 关键断言：绝不触发全局 /forbidden 跳转，仍停留在工作台输入态
       expect(forbiddenSpy).not.toHaveBeenCalled();
-      expect(screen.getByLabelText('输入经营目标')).toBeTruthy();
+      expect(screen.getByLabelText('消息')).toBeTruthy();
     } finally {
       registerMerchantForbiddenHandler(null);
     }
@@ -897,11 +957,11 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
 
     expect(await screen.findByRole('complementary', { name: '历史会话列表' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '展开历史会话栏' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: '新对话' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: '新会话' })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: '收起会话列表' }));
     expect(screen.queryByRole('complementary', { name: '历史会话列表' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '新对话' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '新会话' })).toBeNull();
     expect(screen.getByRole('button', { name: '展开会话列表' }).getAttribute('aria-expanded')).toBe('false');
 
     fireEvent.click(screen.getByRole('button', { name: '展开会话列表' }));
@@ -945,7 +1005,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
       </MemoryRouter>,
     );
 
-    const input = (await screen.findByLabelText('输入经营目标')) as HTMLTextAreaElement;
+    const input = (await screen.findByLabelText('消息')) as HTMLTextAreaElement;
     expect(input.value).toBe('请按小红书种草笔记招式，为本店写一篇周末焕肤活动笔记');
 
     resolveSkills({
@@ -1176,7 +1236,7 @@ describe('WorkbenchPage & WorkbenchComposer 回归验证（P0-1 / P1-1 / P1-2）
     const deepBtn = await screen.findByRole('button', { name: '深度思考' });
     expect(deepBtn.getAttribute('aria-pressed')).toBe('true');
     const webBtn = await screen.findByRole('button', { name: '联网搜索设置' });
-    expect(webBtn.textContent).toContain('联网已开');
+    expect(webBtn.textContent).toContain('开启联网');
     expect(webBtn.getAttribute('aria-pressed')).toBe('true');
     expect(webBtn.getAttribute('data-active')).toBe('true');
     expect(readWorkbenchPrefs('tn_cap', 'usr_cap')).toEqual({

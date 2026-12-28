@@ -57,7 +57,8 @@ export interface AdvancedGovernanceAccordionProps {
 }
 
 const COMPLIANCE_MODE_OPTIONS = [
-  { value: 'POST_AUDIT_ANNOTATE', label: '流式后置标注（推荐，低延迟）' },
+  { value: 'OFF', label: '关闭对话流广告法自检（内部经营顾问推荐，外发工具仍强校验）' },
+  { value: 'POST_AUDIT_ANNOTATE', label: '流式后置标注（内容/外发助手推荐，低延迟）' },
   { value: 'BUFFER_BEFORE_SEND', label: '先审后发（严格缓冲复检）' },
 ];
 

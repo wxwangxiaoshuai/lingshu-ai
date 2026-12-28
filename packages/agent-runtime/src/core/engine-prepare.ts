@@ -458,6 +458,36 @@ export async function prepareRunContext(deps: {
       ...prunedView.preloadedTools,
       ...(prunedView.onDemandPacks.size > 0 ? [createSystemPackLoadTool(prunedView)] : []),
     ];
+    // 跨轮延续已解锁的按需系统能力包：若历史消息中曾通过 system_pack_load / skill_load 挂载过某能力包，
+    // 且当前操作人/套餐在 prunedView 中仍有权使用，则自动重新挂载，避免后续轮次模型复用历史工具名时因未在 req.tools 中而失败
+    const previouslyMountedPackCodes = new Set<string>();
+    for (const msg of compacted.messages) {
+      if (msg.role !== 'tool') continue;
+      if (msg.toolName !== 'system_pack_load' && msg.toolName !== 'skill_load') continue;
+      const raw = typeof msg.content === 'string' ? msg.content : '';
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as {
+          readonly mountedPacks?: unknown;
+          readonly packCodes?: unknown;
+          readonly requiredSystemPacks?: unknown;
+        };
+        for (const list of [parsed.mountedPacks, parsed.packCodes, parsed.requiredSystemPacks]) {
+          if (!Array.isArray(list)) continue;
+          for (const code of list) {
+            if (typeof code === 'string') previouslyMountedPackCodes.add(code);
+          }
+        }
+      } catch {
+        // 忽略非 JSON 工具输出
+      }
+    }
+    for (const packCode of previouslyMountedPackCodes) {
+      const pack = prunedView.onDemandPacks.get(packCode as never);
+      if (pack) {
+        toolsToMount.push(...pack.tools);
+      }
+    }
     if (toolsToMount.length > 0) {
       mountDynamicToolsIntoRun(pluginCtx, toolsToMount);
     }

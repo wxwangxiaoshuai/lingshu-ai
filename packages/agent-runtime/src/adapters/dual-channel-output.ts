@@ -22,6 +22,7 @@ export interface StreamEmitter {
 /**
  * 统一封装 A2UI 交错解析与双通道输出合规策略（H-06 增强）：
  * - 同步收集纯文本 plainText 与结构化 a2uiSurfaces[]（按步快照 + 全轮聚合）；
+ * - OFF：关闭对话流广告法尾帧扫描（适用于总管家等内部经营顾问角色，外发工具仍由工具侧强闸门拦截）；
  * - POST_AUDIT_ANNOTATE：零阻塞实时推流，结束后对 accumulatedPlainText 跑 DFA，
  *   UTF-16 start/end 偏移与 COS assistant/message.text 100% 一致；
  * - BUFFER_BEFORE_SEND：整条缓冲，命中 BLOCK 自动改写并二次复检，未通过降级安全兜底文案。
@@ -44,7 +45,7 @@ export function createDualChannelOutputPipeline(deps: {
       if (c.kind === 'text.delta') {
         accumulatedPlainText += c.delta;
         stepPlainText += c.delta;
-        if (deps.mode === 'POST_AUDIT_ANNOTATE') {
+        if (deps.mode !== 'BUFFER_BEFORE_SEND') {
           await deps.emitter.emitText(c.delta);
         }
       } else if (c.kind === 'a2ui.surface') {
@@ -55,7 +56,7 @@ export function createDualChannelOutputPipeline(deps: {
         const fallback = `\n${c.fallbackText}\n`;
         accumulatedPlainText += fallback;
         stepPlainText += fallback;
-        if (deps.mode === 'POST_AUDIT_ANNOTATE') {
+        if (deps.mode !== 'BUFFER_BEFORE_SEND') {
           await deps.emitter.emitText(fallback);
         }
       }
@@ -93,6 +94,15 @@ export function createDualChannelOutputPipeline(deps: {
       if (!accumulatedPlainText) {
         return {
           finalPlainText: '',
+          a2uiSurfaces: accumulatedA2uiSurfaces,
+          annotations: [],
+          complianceFallbackApplied: false,
+        };
+      }
+
+      if (deps.mode === 'OFF') {
+        return {
+          finalPlainText: accumulatedPlainText,
           a2uiSurfaces: accumulatedA2uiSurfaces,
           annotations: [],
           complianceFallbackApplied: false,

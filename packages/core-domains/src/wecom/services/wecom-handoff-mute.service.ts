@@ -198,7 +198,7 @@ export function createWecomHandoffMuteService(deps: WecomHandoffMuteServiceDeps)
           await deps.gateway
             .sendAppMessage(ctx.tenantId, ctxData.connCtx.connection.id, ctxData.connCtx.creds, {
               toWecomUserId: ctxData.targetServicer,
-              content: `【灵枢私域待接管】客户「${ctxData.identity.nickname}」触发转人工：${input.reason}。请在企业微信「微信客服」中直接回复接管。`,
+              content: `【畅营家私域待接管】客户「${ctxData.identity.nickname}」触发转人工：${input.reason}。请在企业微信「微信客服」中直接回复接管。`,
             })
             .catch((err) => deps.logger.warn({ err, sessionId: input.sessionId }, '转人工应用消息推送失败'));
         }

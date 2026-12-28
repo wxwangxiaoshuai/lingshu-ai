@@ -65,7 +65,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
     // 首页：经营目标输入框（首页后续由独立 feature 重做）
-    expect(screen.getByLabelText('输入经营目标')).toBeTruthy();
+    expect(screen.getByLabelText('消息')).toBeTruthy();
   });
 
   it('AC-01 & P1-01: 顶栏门店切换器可切换并持久化 currentStoreId', () => {

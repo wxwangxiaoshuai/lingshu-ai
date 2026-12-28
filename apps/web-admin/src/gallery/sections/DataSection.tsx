@@ -114,8 +114,8 @@ export function DataSection() {
         <TextLineDiff
           beforeLabel="v1（线上正式版）"
           afterLabel="v2（草稿）"
-          beforeText={'你是灵枢数字员工。\n回答需遵守广告法。'}
-          afterText={'你是灵枢数字员工。\n回答需遵守广告法与平台规则。\n不确定时先检索知识库。'}
+          beforeText={'你是畅营家数字员工。\n回答需遵守广告法。'}
+          afterText={'你是畅营家数字员工。\n回答需遵守广告法与平台规则。\n不确定时先检索知识库。'}
         />
       </Specimen>
       <Specimen label="管理端运营表实体与状态点（OpsEntityCell / OpsStateDot）" className="grid gap-3">

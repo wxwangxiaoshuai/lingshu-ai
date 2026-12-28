@@ -387,10 +387,10 @@ describe('929 Batch 2（FR-06 ~ FR-10）核心契约与行为验证', () => {
       />,
     );
 
-    // 同轮仅渲染 1 个管家身份
-    expect(screen.getAllByText('AI 经营总管家')).toHaveLength(1);
+    // 同轮仅渲染 1 个思考进度入口
+    expect(screen.getByRole('button', { name: /正在思考与规划/ })).toBeTruthy();
     // 展开单行思考摘要胶囊仅展示步骤轨，不暴露原始推理
-    fireEvent.click(screen.getByRole('button', { name: /正在处理|检索企业知识库/ }));
+    fireEvent.click(screen.getByRole('button', { name: /正在思考与规划/ }));
     expect(screen.queryByText(/内部原始思考/)).toBeNull();
     expect(screen.getAllByText('检索企业知识库').length).toBeGreaterThanOrEqual(1);
     // 待审批锚点支持编程聚焦
@@ -405,6 +405,7 @@ describe('929 Batch 2（FR-06 ~ FR-10）核心契约与行为验证', () => {
 });
 
 describe('工作台按事件顺序显示正文与审批', () => {
+  afterEach(cleanup);
   const turnId = 'atrn_inline' as AgentTurnId;
   function message(seq: number, content: string, ...a2uiSurfaces: A2UIV1Message[]): ProjectedSessionMessage {
     return { seq, content, role: 'assistant', turnId, a2uiSurfaces, createdAt: new Date().toISOString() };
@@ -448,6 +449,33 @@ describe('工作台按事件顺序显示正文与审批', () => {
     expect(screen.queryByText('待确认')).toBeNull();
     expect(screen.getByText('开始办理').compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(copy.compareDocumentPosition(screen.getByText('打开后申请加入')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('邀请专属布局沿用业务字段，回执保留门店全名与到期时间且不再允许生成', () => {
+    const feed = (props: Record<string, unknown>) => (
+      <WorkbenchMessageFeed agentLabel="AI 经营总管家"
+        messages={[message(1, '', card('team', props))]} streaming={null}
+        adapter={{ onInspectModal: vi.fn() }} onPreviewAttachment={vi.fn()} onRefillPrompt={vi.fn()} />
+    );
+    const props = {
+      mode: 'CONFIRM', operationTitle: '生成团队邀请链接', approvalId: 'hitl_team',
+      confirmLabel: '确认生成链接', targetDisplayName: '东区 · 三店 · 店长',
+      diffRows: [{ label: '目标门店', after: '东区 · 三店' },
+        { label: '预设角色', after: '店长' }, { label: '有效期', after: '12 天' }],
+    };
+    const { container, rerender } = render(feed(props));
+    expect(container.querySelector('svg.rv-mail[aria-hidden="true"]')).toBeTruthy();
+    expect(screen.getByText('链接 12 天内有效')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '生成邀请链接' })).toBeTruthy();
+    rerender(feed({ ...props, canDecide: false }));
+    expect(screen.queryByRole('button', { name: '生成邀请链接' })).toBeNull();
+    rerender(feed({ mode: 'RECEIPT', operationTitle: '团队邀请链接', inviteId: 'inv_demo',
+      targetDisplayName: props.targetDisplayName, receiptSummary: '有效期至明天' }));
+    expect(screen.getByText('东区 · 三店')).toBeTruthy();
+    expect(screen.getByText('店长')).toBeTruthy();
+    expect(screen.getByText('有效期至明天')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '复制邀请链接' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '生成邀请链接' })).toBeNull();
   });
 
   it('旧回执只替换匹配门店和角色的已批卡', () => {

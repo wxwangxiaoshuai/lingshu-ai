@@ -125,6 +125,7 @@ export const AGENT_TOOL_STEP_LABELS: Readonly<Record<string, string>> = {
   connector_load: '加载外部连接器能力',
   plan_write: '制定任务执行计划',
   plan_step_update: '更新任务执行进度',
+  plan_close: '结束当前任务计划',
   store_overview: '读取门店经营概况',
   sys_overview_snapshot: '汇总企业经营概览',
   sys_nav_open: '准备站内导航入口',

@@ -133,6 +133,7 @@ export {
   type AiPromptComposerProps,
 } from './ai/ai-chat.js';
 import './ai/a2ui-business-cards.js';
+export { A2uiCardNameProvider, A2uiCardGlyph } from './ai/a2ui-card-glyphs.js';
 export {
   LiquidActionProvider,
   useLiquidActionDispatch,
@@ -186,6 +187,15 @@ export {
   type OffscreenTaskSummary,
 } from './ai/workbench-turn-control-bar.js';
 export {
+  WorkbenchTaskControls,
+  type WorkbenchTaskControlsProps,
+} from './ai/workbench-task-controls.js';
+export {
+  WorkbenchBroadcastInbox,
+  type WorkbenchBroadcastInboxItem,
+  type WorkbenchBroadcastInboxProps,
+} from './ai/workbench-broadcast-inbox.js';
+export {
   WorkbenchWebSearchPopover,
   WorkbenchThinkingPill,
   WorkbenchConnectorPanel,
@@ -196,10 +206,13 @@ export {
   type WorkbenchConnectorOption,
   type WorkbenchConnectorPanelProps,
   type WorkbenchConnectorPopoverProps,
-  type WorkbenchUploadTypeEntry,
   type WorkbenchSkillMenuOption,
   type WorkbenchPlusCascadeMenuProps,
 } from './ai/workbench-liquid-menus.js';
+export {
+  WorkbenchSkillsPill,
+  type WorkbenchSkillsPillProps,
+} from './ai/workbench-skills-pill.js';
 export {
   WorkbenchQueueStrip,
   type WorkbenchQueueStripProps,
@@ -217,6 +230,11 @@ export {
   type AgentIdentityMeta,
   type AgentConversationCanvasProps,
 } from './ai/agent-conversation-canvas.js';
+export {
+  WorkbenchCanvasBar,
+  type WorkbenchCanvasBarProps,
+  type WorkbenchCanvasPlanPill,
+} from './ai/workbench-canvas-bar.js';
 export {
   AgentMechaAvatar,
   computeMechaEyelidProgress,
@@ -585,6 +603,7 @@ export {
   type ViralRadarCardProps,
   type ViralFeedComposerProps,
   type ViralFeedImage,
+  type ViralPhoneRenderStatus,
   type ViralPhoneStageProps,
   type ViralPhoneSubtitleStyle,
   type ViralStoryboardCardProps,

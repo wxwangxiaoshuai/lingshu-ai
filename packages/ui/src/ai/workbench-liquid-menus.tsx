@@ -1,24 +1,19 @@
 import type { WebSearchMode } from '@lingshu/shared';
 import {
-  Blocks,
   Brain,
   Check,
-  ChevronRight,
-  FileSpreadsheet,
-  FileText,
+  FileUp,
   Globe,
-  Image as ImageIcon,
   Link2,
   Lock,
-  Mic,
-  Paperclip,
+  Plug,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Switch } from '../switch.js';
 import { Tooltip } from '../overlays.js';
 import { cn } from '../utils/cn.js';
@@ -41,9 +36,9 @@ const WEB_SEARCH_MODES: readonly {
   readonly pillLabel: string;
   readonly iconKind: 'auto' | 'on' | 'off';
 }[] = [
-  { key: 'AUTO', title: '自动判断', desc: '需要最新信息时联网', pillLabel: '联网搜索', iconKind: 'auto' },
-  { key: 'ON', title: '开启联网', desc: '回答时搜索公开资料', pillLabel: '联网已开', iconKind: 'on' },
-  { key: 'OFF', title: '关闭联网', desc: '仅使用已有信息及已授权资料', pillLabel: '联网已关', iconKind: 'off' },
+  { key: 'AUTO', title: '自动判断', desc: '需要最新信息时搜索', pillLabel: '自动判断', iconKind: 'auto' },
+  { key: 'ON', title: '开启联网', desc: '本轮可检索公开资料', pillLabel: '开启联网', iconKind: 'on' },
+  { key: 'OFF', title: '关闭联网', desc: '仅使用当前可用资料', pillLabel: '关闭联网', iconKind: 'off' },
 ];
 
 function WebModeIcon({ kind, className }: { readonly kind: 'auto' | 'on' | 'off'; readonly className?: string }) {
@@ -283,7 +278,11 @@ export function WorkbenchConnectorPanel({
 
   return (
     <div className="flex flex-col overflow-hidden">
-      <div className="px-2.5 pb-1.5 pt-2.5">
+      <div className="px-3 pb-1 pt-2.5">
+        <p className="text-body font-semibold text-content">本轮连接器</p>
+        <p className="mt-0.5 text-label text-content-muted">开启后，管家可按需使用。关闭不会解除授权。</p>
+      </div>
+      <div className="px-2.5 pb-1.5 pt-1.5">
         <label className="flex h-8.5 items-center gap-2 rounded-md border border-transparent bg-surface-subtle px-2.5 text-content-muted transition-colors focus-within:border-brand focus-within:bg-surface">
           <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <input
@@ -291,8 +290,8 @@ export function WorkbenchConnectorPanel({
             value={query}
             autoComplete="off"
             spellCheck={false}
-            aria-label="搜索 MCP 连接器"
-            placeholder="搜索 MCP 连接器"
+            aria-label="搜索连接器"
+            placeholder="搜索连接器…"
             onChange={(e) => setQuery(e.target.value)}
             className="w-full bg-transparent text-auth-note text-content placeholder:text-content-subtle focus:outline-none"
           />
@@ -332,7 +331,7 @@ export function WorkbenchConnectorPanel({
                     className="inline-flex h-6.5 shrink-0 items-center gap-1 rounded-md px-2 text-label font-medium text-content-muted transition-colors hover:bg-surface-hover hover:text-brand focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     <Link2 className="h-3 w-3" aria-hidden="true" />
-                    <span>{c.expired ? '重新授权' : '连接'}</span>
+                    <span>{c.expired ? '重新连接' : '连接'}</span>
                   </button>
                 ) : null}
               </div>
@@ -340,7 +339,7 @@ export function WorkbenchConnectorPanel({
           })
         ) : (
           <p className="py-4 text-center text-label text-content-subtle">
-            {items.length > 0 ? '未找到匹配的 MCP 连接器' : '暂未连接外部系统'}
+            {items.length > 0 ? '没有匹配的连接器' : '暂未连接外部系统'}
           </p>
         )}
       </div>
@@ -353,7 +352,7 @@ export function WorkbenchConnectorPanel({
             className="flex h-8.5 w-full items-center gap-2 rounded-md px-2.5 text-auth-note font-medium text-content-muted transition-colors hover:bg-surface-subtle hover:text-content focus-visible:outline-2 focus-visible:outline-focus"
           >
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>本轮屏蔽全部连接器</span>
+            <span>本轮全关</span>
           </button>
         ) : null}
         {isCustomMode ? (
@@ -363,7 +362,7 @@ export function WorkbenchConnectorPanel({
             className="flex h-8.5 w-full items-center gap-2 rounded-md px-2.5 text-auth-note font-medium text-brand-action transition-colors hover:bg-surface-selected focus-visible:outline-2 focus-visible:outline-focus"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>恢复自动按需发现</span>
+            <span>恢复自动选择</span>
           </button>
         ) : null}
         {canManage && onManageAll ? (
@@ -373,7 +372,7 @@ export function WorkbenchConnectorPanel({
             className="flex h-8.5 w-full items-center gap-2 rounded-md px-2.5 text-auth-note font-medium text-content-muted transition-colors hover:bg-surface-subtle hover:text-content focus-visible:outline-2 focus-visible:outline-focus"
           >
             <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>管理 MCP 连接器</span>
+            <span>管理连接器</span>
           </button>
         ) : null}
       </div>
@@ -417,50 +416,19 @@ export function WorkbenchConnectorPopover({
     };
   }, [open]);
 
-  const activeItems = panelProps.blockedAll
-    ? []
-    : panelProps.items.filter((c) => c.connected && c.enabled);
-
   return (
     <div ref={wrapRef} className="relative">
       <button
         type="button"
-        aria-label="选择本轮可用连接器"
+        aria-label="连接器"
         aria-expanded={open}
         aria-pressed={panelProps.isCustomMode}
-        data-active={panelProps.isCustomMode ? 'true' : undefined}
+        data-active={panelProps.isCustomMode || panelProps.blockedAll ? 'true' : undefined}
         onClick={() => setOpen(!open)}
-        className="workbench-conn-trigger focus-visible:outline-2 focus-visible:outline-focus"
+        className="workbench-bar-pill focus-visible:outline-2 focus-visible:outline-focus"
       >
-        {panelProps.blockedAll ? (
-          <>
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>本轮已屏蔽</span>
-          </>
-        ) : activeItems.length > 0 ? (
-          <>
-            <span className="inline-flex items-center" aria-hidden="true">
-              {activeItems.slice(0, 3).map((c, idx) => (
-                <span
-                  key={c.id}
-                  className={cn(
-                    'grid h-[19px] w-[19px] place-items-center rounded-full border border-surface text-label font-bold',
-                    idx > 0 && '-ml-1.5',
-                    CONNECTOR_BADGE_TONES[idx % CONNECTOR_BADGE_TONES.length],
-                  )}
-                >
-                  {c.name.trim().slice(0, 1) || 'M'}
-                </span>
-              ))}
-            </span>
-            <span>连接器 {activeItems.length}</span>
-          </>
-        ) : (
-          <>
-            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>连接器</span>
-          </>
-        )}
+        <Plug className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>{panelProps.blockedAll ? '本轮已屏蔽' : '连接器'}</span>
       </button>
 
       {open ? (
@@ -483,15 +451,8 @@ export function WorkbenchConnectorPopover({
 }
 
 /* ============================================================================
- * 4. `+` 按钮与双级级联菜单（像素级复刻 workbench-liquid.html .cascade-wrap）
+ * 4. `+` 按钮：仅「上传本地文件」，可选扩展名由能力快照注入
  * ============================================================================ */
-
-export interface WorkbenchUploadTypeEntry {
-  readonly key: 'image' | 'doc' | 'sheet' | 'audio';
-  readonly title: string;
-  readonly desc: string;
-  readonly accept: readonly string[];
-}
 
 export interface WorkbenchSkillMenuOption {
   readonly skillCode: string;
@@ -500,68 +461,28 @@ export interface WorkbenchSkillMenuOption {
 }
 
 export interface WorkbenchPlusCascadeMenuProps {
-  readonly uploadEntries: readonly WorkbenchUploadTypeEntry[];
+  /** 系统文件选择器 accept，由能力快照映射出的扩展名列表 */
+  readonly accept: string;
+  /** 当前可上传类型说明，如「图片、文档」 */
+  readonly uploadHint: string;
   readonly uploadDisabledReason?: string | null;
-  readonly uploadLoadingText?: string | null;
-  readonly onSelectUploadFile: (file: File) => void;
-  readonly skills: readonly WorkbenchSkillMenuOption[];
-  readonly skillsLoadError?: boolean;
-  readonly onSelectSkill: (skillCode: string) => void;
-  readonly connectorPanelProps?: WorkbenchConnectorPanelProps | null;
+  readonly onSelectUploadFiles: (files: readonly File[]) => void;
 }
 
-function UploadTypeBadge({ kind }: { readonly kind: WorkbenchUploadTypeEntry['key'] }) {
-  if (kind === 'image') {
-    return (
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-brand-subtle text-brand-action" aria-hidden="true">
-        <ImageIcon className="h-4 w-4" />
-      </span>
-    );
-  }
-  if (kind === 'doc') {
-    return (
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-warning-subtle text-warning" aria-hidden="true">
-        <FileText className="h-4 w-4" />
-      </span>
-    );
-  }
-  if (kind === 'sheet') {
-    return (
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-success-subtle text-success" aria-hidden="true">
-        <FileSpreadsheet className="h-4 w-4" />
-      </span>
-    );
-  }
-  return (
-    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-hue-turquoise-bg text-hue-turquoise-fg" aria-hidden="true">
-      <Mic className="h-4 w-4" />
-    </span>
-  );
-}
-
-/** 左侧 `+` 圆形按钮与 3 项双级级联菜单（上传附件 / 技能 / 连接器；不含素材库） */
+/** 左侧 `+` 圆形按钮：菜单仅含上传本地文件；技能与连接器留在输入框底栏 */
 export function WorkbenchPlusCascadeMenu({
-  uploadEntries,
+  accept,
+  uploadHint,
   uploadDisabledReason,
-  uploadLoadingText,
-  onSelectUploadFile,
-  skills,
-  skillsLoadError = false,
-  onSelectSkill,
-  connectorPanelProps,
+  onSelectUploadFiles,
 }: WorkbenchPlusCascadeMenuProps) {
   const [open, setOpen] = useState(false);
-  const [activeSub, setActiveSub] = useState<'attach' | 'skills' | 'connectors' | null>(null);
-  const [skillQuery, setSkillQuery] = useState('');
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pickerDisabled = Boolean(uploadDisabledReason) || !accept;
 
   useEffect(() => {
-    if (!open) {
-      setActiveSub(null);
-      setSkillQuery('');
-      return;
-    }
+    if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -576,219 +497,71 @@ export function WorkbenchPlusCascadeMenu({
     };
   }, [open]);
 
-  const triggerNativeFile = (accept: readonly string[]) => {
+  const triggerNativeFile = () => {
     const inp = fileInputRef.current;
-    if (!inp) return;
-    inp.accept = accept.join(',');
+    if (!inp || pickerDisabled) return;
+    inp.accept = accept;
     inp.value = '';
     inp.click();
   };
-
-  const q = skillQuery.trim().toLowerCase();
-  const filteredSkills = skills.filter(
-    (s) => !q || s.title.toLowerCase().includes(q) || (s.description ?? '').toLowerCase().includes(q),
-  );
-
-  let subPanelContent: ReactNode = null;
-  if (activeSub === 'attach') {
-    subPanelContent = (
-      <div className="p-1.5">
-        <div className="px-2.5 pb-1 pt-1.5 text-label font-medium text-content-subtle">
-          选择要上传的文件类型
-        </div>
-        {uploadLoadingText ? (
-          <p className="px-2.5 py-3 text-label text-content-muted">{uploadLoadingText}</p>
-        ) : uploadDisabledReason ? (
-          <p className="px-2.5 py-3 text-label text-content-muted">{uploadDisabledReason}</p>
-        ) : uploadEntries.length === 0 ? (
-          <p className="px-2.5 py-3 text-label text-content-muted">当前模型暂不支持附件上传</p>
-        ) : (
-          <div className="space-y-0.5">
-            {uploadEntries.map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                onClick={() => triggerNativeFile(entry.accept)}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus"
-              >
-                <UploadTypeBadge kind={entry.key} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-body font-medium text-content">{entry.title}</span>
-                  <span className="mt-0.5 block text-label text-content-muted">{entry.desc}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  } else if (activeSub === 'skills') {
-    subPanelContent = (
-      <div className="flex flex-col overflow-hidden">
-        <div className="px-2.5 pb-1.5 pt-2.5">
-          <label className="flex h-8.5 items-center gap-2 rounded-md border border-transparent bg-surface-subtle px-2.5 text-content-muted transition-colors focus-within:border-brand focus-within:bg-surface">
-            <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <input
-              type="search"
-              value={skillQuery}
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="搜索技能"
-              placeholder="搜索技能"
-              onChange={(e) => setSkillQuery(e.target.value)}
-              className="w-full bg-transparent text-auth-note text-content placeholder:text-content-subtle focus:outline-none"
-            />
-          </label>
-        </div>
-        <div className="max-h-64 space-y-0.5 overflow-y-auto px-1.5 pb-1.5">
-          {filteredSkills.length > 0 ? (
-            filteredSkills.map((s, idx) => (
-              <button
-                key={s.skillCode}
-                type="button"
-                onClick={() => {
-                  onSelectSkill(s.skillCode);
-                  setOpen(false);
-                }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-focus"
-              >
-                <span
-                  className={cn(
-                    'grid h-6.5 w-6.5 shrink-0 place-items-center rounded-full text-label font-bold',
-                    CONNECTOR_BADGE_TONES[idx % CONNECTOR_BADGE_TONES.length],
-                  )}
-                >
-                  {s.title.trim().slice(0, 1) || '技'}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium text-content">{s.title}</span>
-                  {s.description ? (
-                    <span className="mt-0.5 block truncate text-label text-content-muted">{s.description}</span>
-                  ) : null}
-                </span>
-              </button>
-            ))
-          ) : (
-            <p className="py-4 text-center text-label text-content-subtle">
-              {skillsLoadError ? '技能列表加载失败，请稍后重试' : '未找到匹配技能'}
-            </p>
-          )}
-        </div>
-      </div>
-    );
-  } else if (activeSub === 'connectors' && connectorPanelProps) {
-    subPanelContent = (
-      <WorkbenchConnectorPanel
-        {...connectorPanelProps}
-        onManageAll={
-          connectorPanelProps.onManageAll
-            ? () => {
-                setOpen(false);
-                connectorPanelProps.onManageAll?.();
-              }
-            : undefined
-        }
-      />
-    );
-  }
 
   return (
     <div ref={wrapRef} className="relative">
       <input
         ref={fileInputRef}
         type="file"
+        name="files"
+        multiple
         hidden
+        accept={accept}
+        aria-label="添加附件"
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) {
-            onSelectUploadFile(file);
+          const files = Array.from(e.target.files ?? []);
+          if (files.length > 0) {
+            onSelectUploadFiles(files);
             setOpen(false);
           }
           e.target.value = '';
         }}
       />
 
-      <button
-        type="button"
-        aria-label="更多输入能力"
-        aria-expanded={open}
-        title="添加附件、技能或连接器"
-        onClick={() => {
-          setOpen((prev) => {
-            const next = !prev;
-            if (next) setActiveSub('attach');
-            return next;
-          });
-        }}
-        className="workbench-plus-btn focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <Plus className="h-4 w-4" aria-hidden="true" />
-      </button>
+      <Tooltip content={uploadDisabledReason || '添加附件'}>
+        <span>
+          <button
+            type="button"
+            aria-label="添加附件"
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            disabled={pickerDisabled}
+            title={uploadDisabledReason || '添加附件'}
+            onClick={() => setOpen((prev) => !prev)}
+            className="workbench-plus-btn focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </span>
+      </Tooltip>
 
       {open ? (
-        <div className="absolute workbench-popover-up left-0 z-40 flex items-end gap-2">
-          <div className="workbench-float-panel w-[206px] p-1.5">
-            <button
-              type="button"
-              onMouseEnter={() => setActiveSub('attach')}
-              onClick={() => setActiveSub('attach')}
-              className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-body font-medium transition-colors focus-visible:outline-2 focus-visible:outline-focus',
-                activeSub === 'attach' ? 'bg-surface-subtle text-content' : 'text-content hover:bg-surface-subtle',
-              )}
-            >
-              <Paperclip
-                className={cn('h-4 w-4 shrink-0', activeSub === 'attach' ? 'text-brand' : 'text-content-muted')}
-                aria-hidden="true"
-              />
-              <span className="flex-1">上传附件</span>
-              <ChevronRight className="h-3.5 w-3.5 text-content-subtle" aria-hidden="true" />
-            </button>
-
-            <div className="mx-2 my-1 h-px bg-hairline" />
-
-            <button
-              type="button"
-              onMouseEnter={() => setActiveSub('skills')}
-              onClick={() => setActiveSub('skills')}
-              className={cn(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-body font-medium transition-colors focus-visible:outline-2 focus-visible:outline-focus',
-                activeSub === 'skills' ? 'bg-surface-subtle text-content' : 'text-content hover:bg-surface-subtle',
-              )}
-            >
-              <Blocks
-                className={cn('h-4 w-4 shrink-0', activeSub === 'skills' ? 'text-brand' : 'text-content-muted')}
-                aria-hidden="true"
-              />
-              <span className="flex-1">技能</span>
-              <ChevronRight className="h-3.5 w-3.5 text-content-subtle" aria-hidden="true" />
-            </button>
-
-            {connectorPanelProps ? (
-              <button
-                type="button"
-                onMouseEnter={() => setActiveSub('connectors')}
-                onClick={() => setActiveSub('connectors')}
-                className={cn(
-                  'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-body font-medium transition-colors focus-visible:outline-2 focus-visible:outline-focus',
-                  activeSub === 'connectors' ? 'bg-surface-subtle text-content' : 'text-content hover:bg-surface-subtle',
-                )}
-              >
-                <Link2
-                  className={cn('h-4 w-4 shrink-0', activeSub === 'connectors' ? 'text-brand' : 'text-content-muted')}
-                  aria-hidden="true"
-                />
-                <span className="flex-1">连接器</span>
-                <ChevronRight className="h-3.5 w-3.5 text-content-subtle" aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-
-          {subPanelContent ? (
-            <div className="workbench-float-panel w-[316px] max-w-[calc(100vw-240px)]">
-              {subPanelContent}
-            </div>
-          ) : null}
+        <div
+          role="dialog"
+          aria-label="添加附件"
+          className="workbench-float-panel workbench-attach-menu absolute workbench-popover-up left-0 z-40"
+        >
+          <button
+            type="button"
+            disabled={pickerDisabled}
+            onClick={triggerNativeFile}
+            className="workbench-attach-entry focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <span className="workbench-attach-tile" aria-hidden="true">
+              <FileUp className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-body font-medium leading-snug">上传本地文件</span>
+              <span className="mt-0.5 block text-label leading-snug text-content-muted">{uploadHint}</span>
+            </span>
+          </button>
         </div>
       ) : null}
     </div>

@@ -1,10 +1,10 @@
-# 灵枢 AI · LingShu AI
+# 畅营家 · cyjhub.com
 
 > **连接全域流量，驱动数字员工自主经营**
 
 ![灵枢 AI Logo](assets/lingshu-logo.jpg)
 
-**灵枢 AI（LingShu AI）** 是面向中国中小企业的 **AI-Native 获客与经营闭环 SaaS 平台**。云端 Agent 由灵枢自研的 [`@lingshu/agent-runtime`](packages/agent-runtime) 执行，独立部署于 `apps/agent-worker`。
+**畅营家（`cyjhub.com`）** 是面向中国中小企业的 **AI-Native 获客与经营闭环 SaaS 平台**（底层工程代号沿用 `lingshu` / `@lingshu/*`）。云端 Agent 由自研的 [`@lingshu/agent-runtime`](packages/agent-runtime) 执行，独立部署于 `apps/agent-worker`。
 
 通过「**云端共享多租户 Agent 大脑 + 轻量桌面执行端（可选硬件盒子）**」混合架构，以统一的 **AI 经营总管家** 驱动角色化数字员工团队（获客运营官、GEO 专员、私域销售、AI 外呼专员、AI 数字人直播场控、AI 法务），帮助中小企业低门槛完成**全域获客 → 内容生产 → 实时触达 → 私域转化 → 数据飞轮自进化**。
 

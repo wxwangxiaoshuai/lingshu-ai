@@ -38,6 +38,8 @@ export interface AgentConversationCanvasProps {
   readonly readonlyNotice?: string | null;
   /** 隐藏内部 WorkbenchHeader（当宿主已将标题栏与控制按钮融合到外部壳层顶栏时使用） */
   readonly hideHeader?: boolean;
+  /** 壳层顶栏已承接总管家标题时，对话态改由画布标题栏展示会话名与选项 */
+  readonly canvasBar?: ReactNode;
   readonly className?: string;
 }
 
@@ -57,7 +59,7 @@ export function AgentConversationCanvas(props: AgentConversationCanvasProps) {
       onToggleSidebar={props.onToggleSidebar}
       className={props.className}
     >
-      {props.hideHeader ? null : (
+      {props.hideHeader ? props.canvasBar : (
         <WorkbenchHeader
           leading={props.headerLeading}
           agentCode={props.identity.agentCode}
@@ -81,6 +83,7 @@ export function AgentConversationCanvas(props: AgentConversationCanvasProps) {
             ) : null}
             {props.composerNotice}
             {props.composer}
+            <small className="workbench-ai-disclaimer">内容由 AI 生成，请核实重要信息</small>
           </div>
         </>
       ) : (

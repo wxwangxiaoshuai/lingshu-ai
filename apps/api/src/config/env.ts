@@ -239,7 +239,7 @@ export const EnvSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['GEO_PUBLIC_BASE_URL'],
-        message: '生产环境必须显式配置非 localhost 的 GEO_PUBLIC_BASE_URL（如 https://p.lingshu.ai）',
+        message: '生产环境必须显式配置非 localhost 的 GEO_PUBLIC_BASE_URL（如 https://p.cyjhub.com）',
       });
     }
     // R3-P2-4：生产环境强校验 WECOM_PUBLIC_MEDIA_BASE_URL 为非 localhost/127.0.0.1 的合法 https:// URL

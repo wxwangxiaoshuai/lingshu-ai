@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export type KbCitationsCardComponentProps = Omit<KbCitationsCardProps, 'defaultExpanded'> & {
   readonly defaultExpanded?: boolean;
@@ -16,7 +17,7 @@ export type KbCitationsCardComponentProps = Omit<KbCitationsCardProps, 'defaultE
  * - 点击有权限片段走 INSPECT_NAV 唤起居中 Modal，无权/删除/过期不展示原文并说明原因；
  * - 严禁展示 documentId / chunkId 等内部编号。
  */
-export function KbCitationsCard({
+function KbCitationsCardInner({
   status,
   querySummary,
   statusMessage,
@@ -43,22 +44,14 @@ export function KbCitationsCard({
     }
   })();
 
-  const statusTone = (() => {
-    switch (status) {
-      case 'CITED':
-        return 'blue' as const;
-      case 'SEARCH_ERROR':
-        return 'orange' as const;
-      case 'ZERO_HIT':
-      case 'HIT_UNUSED':
-      case 'NOT_SEARCHED':
-      default:
-        return 'gray' as const;
-    }
-  })();
-
   return (
-    <LiquidSurfaceFrame state="interactive" compact={!expanded}>
+    <LiquidSurfaceFrame
+      state="interactive"
+      compact={!canExpand}
+      className={!canExpand && status === 'SEARCH_ERROR' ? 'source-warning' : undefined}
+      title={canExpand ? '企业知识引用' : undefined}
+      headerExtra={canExpand ? <StatusBadge tone="blue">{`已引用 · ${count} 处`}</StatusBadge> : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         {canExpand ? (
           <Button
@@ -84,18 +77,7 @@ export function KbCitationsCard({
             ) : (
               <BookOpen className="h-3.5 w-3.5 shrink-0 text-content-subtle" aria-hidden="true" />
             )}
-            <span className="truncate font-medium text-content">{headerLabel}</span>
-            <StatusBadge tone={statusTone}>
-              {status === 'ZERO_HIT'
-                ? '零命中'
-                : status === 'SEARCH_ERROR'
-                  ? '检索故障'
-                  : status === 'NOT_SEARCHED'
-                    ? '未检索'
-                    : status === 'HIT_UNUSED'
-                      ? '未采用'
-                      : '无引用'}
-            </StatusBadge>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{headerLabel}</span>
           </div>
         )}
         {querySummary && expanded ? (
@@ -104,7 +86,7 @@ export function KbCitationsCard({
       </div>
 
       {expanded && canExpand ? (
-        <ol className="divide-y divide-hairline border-t border-hairline pt-1">
+        <ol className="a2ui-cite-list">
           {items.map((item, idx) => {
             const locationParts = [
               typeof item.pageNo === 'number' ? `第 ${item.pageNo} 页` : null,
@@ -113,7 +95,7 @@ export function KbCitationsCard({
             const hasReadableSnippet = Boolean(item.snippet?.trim()) && !item.excerptUnavailableReason;
 
             return (
-              <li key={`${item.citationKey}-${idx}`} className="py-2.5 first:pt-2 last:pb-0.5">
+              <li key={`${item.citationKey}-${idx}`} className="a2ui-list-item">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex min-w-0 items-center gap-1.5">
@@ -165,5 +147,14 @@ export function KbCitationsCard({
         </ol>
       ) : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function KbCitationsCard(props: Parameters<typeof KbCitationsCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="kb_citations">
+      <KbCitationsCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

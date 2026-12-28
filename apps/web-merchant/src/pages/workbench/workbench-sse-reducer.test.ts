@@ -170,7 +170,7 @@ describe('workbench-sse-reducer: applyCardStateEvent for media_generation', () =
     expect(Array.isArray(props['outputAssets'])).toBe(true);
   });
 
-  it('全部 12 张审批卡经 applyCardStateEvent（含 hitl_approval 超时兜底）收敛后均通过严格 A2UI 校验，且不误覆 RECEIPT 回执卡', () => {
+  it('全部审批卡经 applyCardStateEvent（含 hitl_approval 超时兜底）收敛后均通过严格 A2UI 校验，且不误覆 RECEIPT 回执卡', () => {
     const cards: Array<{ readonly component: string; readonly approvalId: string; readonly surface: A2UIV1Message }> = [
       {
         component: 'hitl_approval',
@@ -304,6 +304,36 @@ describe('workbench-sse-reducer: applyCardStateEvent for media_generation', () =
           },
         },
       },
+      ...[
+        { component: 'wecom_wakeup_confirm', data: {
+          campaignId: IdFactory.wecomWakeupCampaign(), campaignTitle: '周末回访', eligibleCount: 1,
+          skippedCount: 0, groupSummaries: [], quotaRemainingAfter: 5,
+        } },
+        { component: 'wecom_moments_confirm', data: {
+          taskId: IdFactory.wecomMomentsTask(), taskTitle: '周末预告', scheduledDate: '2026-12-26',
+          rhythmLabel: '晚间', contentPreview: '周末预约开放', assetCount: 0, targetStaffNames: ['小林'],
+        } },
+        { component: 'wecom_group_code_confirm', data: {
+          name: '预约群', storeId: IdFactory.store(), storeName: '总店', sourceChannel: '门店',
+          groupChatIds: ['group1'], groupNames: ['预约群'], autoCreateRoom: false,
+        } },
+        { component: 'wecom_group_broadcast_confirm', data: {
+          broadcastId: IdFactory.wecomGroupBroadcast(), title: '预约', contentText: '预约开放',
+          targetGroupCount: 1, targetGroupNames: ['预约群'], ownerCount: 1,
+          quotaRemainingAfter: 5, skippedDailyLimitCount: 0, assets: [],
+        } },
+      ].map(({ component, data }, index) => {
+        const id = `c${13 + index}`;
+        const approvalId = `hitl_${id}`;
+        const surface: A2UIV1Message = {
+          version: A2UI_PROTOCOL_VERSION,
+          updateComponents: {
+            surfaceId: SurfaceIdSchema.parse(`sfc_${id}`),
+            components: [{ id, component, props: { ...data, approvalId, canDecide: true } }],
+          },
+        };
+        return { component, approvalId, surface };
+      }),
     ];
     const receiptSurface: A2UIV1Message = {
       version: A2UI_PROTOCOL_VERSION,
@@ -325,7 +355,7 @@ describe('workbench-sse-reducer: applyCardStateEvent for media_generation', () =
       },
     };
 
-    expect(new Set(cards.map((c) => c.component)).size).toBe(HITL_CONVERGEABLE_CARD_COMPONENTS.size);
+    expect(new Set(cards.map((c) => c.component))).toEqual(HITL_CONVERGEABLE_CARD_COMPONENTS);
 
     let state = {
       ...createSessionWithMediaCard(),

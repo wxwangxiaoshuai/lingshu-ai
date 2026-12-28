@@ -53,7 +53,7 @@ export function EnterpriseAdvisorModal(props: EnterpriseAdvisorModalProps) {
       }
     >
       <div className="space-y-4">
-        <BillingHero title="灵枢企业定制顾问团队" subtitle="专属配额 · 多店部署 · 对公签约" crewRoles={['legal']} />
+        <BillingHero title="畅营家企业定制顾问团队" subtitle="专属配额 · 多店部署 · 对公签约" crewRoles={['legal']} />
         <Surface tone="plain" border="outline" radius="md" padding="sm" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">

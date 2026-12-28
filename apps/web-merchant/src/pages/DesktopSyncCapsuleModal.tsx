@@ -119,7 +119,7 @@ export function DesktopSyncCapsuleModal({
           {devices.length === 0 ? (
             <InlineCallout tone="info">
               <Text size="label">
-                尚未绑定门店桌面助手。前往「企业设置 → 桌面执行端」完成配对后，即可在电脑桌面一键创建「灵枢素材箱」自动投递门店实拍。
+                尚未绑定门店桌面助手。前往「企业设置 → 桌面执行端」完成配对后，即可在电脑桌面一键创建「畅营家素材箱」自动投递门店实拍。
               </Text>
             </InlineCallout>
           ) : (
@@ -153,7 +153,7 @@ export function DesktopSyncCapsuleModal({
 
                   {dev.folders.length === 0 ? (
                     <Text size="label" tone="muted">
-                      该电脑尚未授权素材文件夹，请在桌面端「素材投递」中一键创建灵枢素材箱。
+                      该电脑尚未授权素材文件夹，请在桌面端「素材投递」中一键创建畅营家素材箱。
                     </Text>
                   ) : (
                     <div className="flex flex-col gap-2">

@@ -1,5 +1,5 @@
 import { SessionActions, type SessionActionsProps } from './session-actions.js';
-import { ArrowDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ArrowDown, ChevronRight, X } from 'lucide-react';
 import { type DragEvent, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import { Tooltip } from '../overlays.js';
@@ -33,18 +33,6 @@ export function WorkbenchLayout({
           className="relative flex w-workbench-rail shrink-0 flex-col border-r border-hairline bg-workbench-rail max-sm:w-full"
         >
           {sidebar}
-          {onToggleSidebar ? (
-            <button
-              type="button"
-              aria-label="收起会话列表"
-              title="收起会话列表"
-              aria-expanded={true}
-              onClick={onToggleSidebar}
-              className="absolute -right-3 top-4 z-20 hidden size-6 items-center justify-center rounded-full border border-hairline bg-surface text-content-muted shadow-xs transition-[color,background-color,border-color,box-shadow] duration-fast hover:border-control-outline hover:text-brand focus-visible:outline-2 focus-visible:outline-focus sm:inline-flex"
-            >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
-            </button>
-          ) : null}
         </aside>
       ) : null}
       <div className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', railOpen && 'max-sm:hidden')}>
@@ -202,8 +190,8 @@ export function WorkbenchMessageStream({
 }: WorkbenchMessageStreamProps) {
   return (
     <div className="relative flex-1 overflow-hidden">
-      <div ref={containerRef} onScroll={onScroll} className="h-full overflow-y-auto px-4 py-6">
-        <div className="mx-auto w-full max-w-[744px] space-y-6">{children}</div>
+      <div ref={containerRef} onScroll={onScroll} className="h-full overflow-y-auto px-4 pt-6 pb-8">
+        <div className="mx-auto w-full max-w-[760px] space-y-6">{children}</div>
       </div>
       {showScrollToBottom && onScrollToBottom ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
@@ -215,7 +203,7 @@ export function WorkbenchMessageStream({
             className="pointer-events-auto rounded-full shadow-card"
           >
             <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-            回到最新
+            最新回复
           </Button>
         </div>
       ) : null}
@@ -322,10 +310,9 @@ export interface PulseStripItem {
   readonly onClick: () => void;
 }
 
-/** 首屏「此刻需关注」液态脉搏带（有事浮现，无事零噪音；危险态宜置于页头而非画布中轴） */
+/** 首屏软脉搏带：仅待审批或后台任务进行中时浮现，无事零噪音 */
 export function PulseStrip({
   items,
-  density = 'comfortable',
 }: {
   readonly items: readonly PulseStripItem[];
   /** compact：页头细条；comfortable：画布内轻提示 */
@@ -333,37 +320,25 @@ export function PulseStrip({
 }) {
   if (items.length === 0) return null;
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center',
-        density === 'compact' ? 'gap-1.5' : 'gap-2',
-      )}
-      role="region"
-      aria-label="此刻需关注"
-    >
+    <div className="workbench-pulse-strip" role="region" aria-label="待办脉搏">
       {items.map((item) => (
-        <Button
+        <button
           key={item.id}
           type="button"
-          variant="ghost"
-          size="sm"
           title={item.label}
           onClick={item.onClick}
-          className={cn(
-            'h-auto max-w-full gap-2 rounded-full border px-3',
-            density === 'compact' ? 'py-1 text-label' : 'py-1.5',
-            item.tone === 'danger'
-              ? 'border-danger/25 bg-danger-soft/40 text-danger enabled:hover:bg-danger-soft'
-              : item.tone === 'warning'
-                ? 'border-warning/30 bg-warning-soft/40 text-content enabled:hover:bg-warning-soft'
-                : 'border-brand/20 bg-brand-soft/40 text-brand enabled:hover:bg-brand-soft',
-          )}
+          className="workbench-pulse-pill focus-visible:outline-2 focus-visible:outline-focus"
         >
-          <span className="min-w-0 truncate font-normal">{item.label}</span>
-          <span className="shrink-0 font-semibold text-inherit underline-offset-2 hover:underline">
-            {item.actionLabel}
-          </span>
-        </Button>
+          <i
+            className={cn(
+              'workbench-sdot',
+              item.tone === 'warning' || item.tone === 'danger' ? 'workbench-sdot-pending' : 'workbench-sdot-running',
+            )}
+            aria-hidden="true"
+          />
+          <span className="min-w-0 truncate">{item.label}</span>
+          <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+        </button>
       ))}
     </div>
   );

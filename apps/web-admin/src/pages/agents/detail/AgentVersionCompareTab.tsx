@@ -265,8 +265,18 @@ export function AgentVersionCompareTab({
       {
         key: 'outputComplianceMode',
         label: '输出合规模式',
-        before: lp.outputComplianceMode === 'BUFFER_BEFORE_SEND' ? '先审后发' : '流式后置标注',
-        after: rp.outputComplianceMode === 'BUFFER_BEFORE_SEND' ? '先审后发' : '流式后置标注',
+        before:
+          lp.outputComplianceMode === 'OFF'
+            ? '关闭对话流自检'
+            : lp.outputComplianceMode === 'BUFFER_BEFORE_SEND'
+              ? '先审后发'
+              : '流式后置标注',
+        after:
+          rp.outputComplianceMode === 'OFF'
+            ? '关闭对话流自检'
+            : rp.outputComplianceMode === 'BUFFER_BEFORE_SEND'
+              ? '先审后发'
+              : '流式后置标注',
         changed: lp.outputComplianceMode !== rp.outputComplianceMode,
       },
       {

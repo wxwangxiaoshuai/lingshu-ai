@@ -88,5 +88,5 @@ it('单店租户打开管家设置时回显对话写入的门店经营画像', a
   expect(screen.getByRole('meter', { name: '记忆容量占用' })).toBeTruthy();
   expect(screen.getByText('81 / 1,500 Tokens')).toBeTruthy();
   expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '保存经营画像' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '保存设置' })).toBeTruthy();
 });

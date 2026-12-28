@@ -114,7 +114,7 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
     expect(onLocate).toHaveBeenCalledWith(task);
   });
 
-  it('FR-19：+ 菜单收敛为上传附件/技能/连接器 3 项（不含素材库），联网搜索支持三态卡片浮层选择', () => {
+  it('FR-19：+ 菜单仅保留上传本地文件，扩展名跟随能力快照，联网搜索支持三态卡片浮层选择', () => {
     const onSelectWebSearchMode = vi.fn();
     const onOpenConnectorPicker = vi.fn();
     render(
@@ -150,13 +150,19 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
       />,
     );
 
-    // 打开 + 双级级联菜单：精确包含上传附件/技能/连接器，不含素材库
-    fireEvent.click(screen.getByRole('button', { name: '更多输入能力' }));
-    expect(screen.getByRole('button', { name: '上传附件' })).toBeTruthy();
+    // + 菜单只保留上传本地文件；技能与连接器已在输入框底栏，不含素材库
+    fireEvent.click(screen.getByRole('button', { name: '添加附件' }));
+    expect(screen.getByRole('button', { name: /上传本地文件/ })).toBeTruthy();
+    expect(screen.getByText('图片、文档')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '上传附件' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '添加技能' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '本轮连接器' })).toBeNull();
     expect(screen.getByRole('button', { name: '技能' })).toBeTruthy();
     expect(screen.queryByText(/素材库/)).toBeNull();
-    // 默认右侧展开上传附件二级面板（含图片/文档/表格）
-    expect(screen.getByText('选择要上传的文件类型')).toBeTruthy();
+    const picker = document.querySelector('input[type="file"][name="files"]') as HTMLInputElement;
+    expect(picker.accept).toBe('.png,.pdf');
+    expect(picker.accept).not.toContain('.mp3');
+    expect(picker.accept).not.toContain('.mp4');
 
     // 打开三态联网搜索卡片 Popover 并切换到「开启联网」
     fireEvent.click(screen.getByRole('button', { name: '联网搜索设置' }));
@@ -180,7 +186,7 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
         onAddAttachment={() => {}}
         onRemoveAttachment={() => {}}
         thinkingMode="AUTO"
-        onSelectThinkingMode={() => {}}
+        onToggleThinkingMode={() => {}}
         webSearchMode="AUTO"
         onSelectWebSearchMode={() => {}}
         onOpenConnectorPicker={() => {}}
@@ -197,8 +203,6 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
             createdAt: new Date().toISOString(),
           },
         ]}
-        composerMode="queue"
-        onComposerModeChange={() => {}}
         isStreaming={false}
         sending={false}
         onSend={async () => {}}
@@ -225,7 +229,7 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
         onAddAttachment={() => {}}
         onRemoveAttachment={() => {}}
         thinkingMode="AUTO"
-        onSelectThinkingMode={() => {}}
+        onToggleThinkingMode={() => {}}
         webSearchMode="AUTO"
         onSelectWebSearchMode={() => {}}
         onOpenConnectorPicker={() => {}}
@@ -242,8 +246,6 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
             createdAt: staleCreatedAt,
           },
         ]}
-        composerMode="queue"
-        onComposerModeChange={() => {}}
         isStreaming={false}
         sending={false}
         onSend={async () => {}}
@@ -251,7 +253,7 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
       />,
     );
 
-    // 问题 2 回归：无运行中任务时严禁展示「排队发送 / 插入补充」
+    // 无运行中任务时不展示发送方式切换
     expect(screen.queryByText('排队发送')).toBeNull();
     expect(screen.queryByText('插入补充')).toBeNull();
     // 问题 1 回归：滞留超过 8 秒必须明确告警，不再误导为正常排队
@@ -259,7 +261,7 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
     expect(screen.getByText(/任务执行服务暂未响应/)).toBeTruthy();
   });
 
-  it('仅在 activeTurn 运行中展示「排队发送 / 插入补充」，且不误报服务未响应', () => {
+  it('activeTurn 运行中默认排队发送，工具行不出现排队/插入切换，且不误报服务未响应', () => {
     render(
       <WorkbenchComposer
         value="补充一条说明"
@@ -272,7 +274,7 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
         onAddAttachment={() => {}}
         onRemoveAttachment={() => {}}
         thinkingMode="AUTO"
-        onSelectThinkingMode={() => {}}
+        onToggleThinkingMode={() => {}}
         webSearchMode="AUTO"
         onSelectWebSearchMode={() => {}}
         onOpenConnectorPicker={() => {}}
@@ -280,9 +282,9 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
           turnId: 'atrn_running_01' as never,
           threadId: 'athr_running_01' as never,
           status: 'RUNNING',
-          queueOrder: 1,
-          text: '正在分析门店客流',
-          createdAt: new Date(Date.now() - 20_000).toISOString(),
+          waitKind: null,
+          deadlineAt: null,
+          pendingSteersCount: 0,
         }}
         queuedTurns={[
           {
@@ -296,17 +298,20 @@ describe('929 FR-16 / FR-17 / FR-19 液态工作台增量验收单测', () => {
             createdAt: new Date(Date.now() - 15_000).toISOString(),
           },
         ]}
-        composerMode="queue"
-        onComposerModeChange={() => {}}
         isStreaming
         sending={false}
         onSend={async () => {}}
         onStop={async () => {}}
+        onEditQueuedTurn={async () => true}
+        onWithdrawQueuedTurn={async () => {}}
+        onSteerQueuedTurn={async () => {}}
       />,
     );
 
-    expect(screen.getByText('排队发送')).toBeTruthy();
-    expect(screen.getByText('插入补充')).toBeTruthy();
+    expect(screen.queryByText('排队发送')).toBeNull();
+    expect(screen.queryByText('插入补充')).toBeNull();
+    expect(screen.getByRole('button', { name: '发送并排队' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '补充到当前任务' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

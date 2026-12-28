@@ -45,13 +45,13 @@ export function DesktopAssetDropPane({
         <div className="space-y-1.5">
           <Heading level={2} size="section">建立门店实拍投递口</Heading>
           <Text as="p" size="label" tone="muted">
-            一键在电脑桌面创建「灵枢素材箱」，或直接把照片、短视频拖入本窗口。仅单向只读同步，绝不修改或删除本机文件。
+            一键在电脑桌面创建「畅营家素材箱」，或直接把照片、短视频拖入本窗口。仅单向只读同步，绝不修改或删除本机文件。
           </Text>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="primary" disabled={busy || !state.connected} onClick={onCreateDefaultDropBox}>
-            一键创建桌面「灵枢素材箱」
+            一键创建桌面「畅营家素材箱」
           </Button>
           <Button variant="secondary" disabled={busy || !state.connected} onClick={onPickFolder}>
             自选本机文件夹
@@ -61,7 +61,7 @@ export function DesktopAssetDropPane({
         <Surface tone="subtle" padding="sm" radius="md" className="space-y-1">
           <Text size="label" weight="medium">两步开始自动入库</Text>
           <Text as="p" size="label" tone="muted">
-            1. 微信/相册拍好的门店图直接拖进此窗口或桌面「灵枢素材箱」；
+            1. 微信/相册拍好的门店图直接拖进此窗口或桌面「畅营家素材箱」；
           </Text>
           <Text as="p" size="label" tone="muted">
             2. 自动去重并同步到创意素材库，AI 总管家即可直接用来写小红书、补齐 GEO 名片。

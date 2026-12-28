@@ -125,7 +125,7 @@ export function DesktopIntelCardsSpecimen() {
                 engine: 'DOUBAO',
                 engineLabel: '豆包',
                 status: 'MENTIONED',
-                answerSummary: '杭州地区洗牙可重点关注灵枢口腔（静安店），透明收费且支持周末预约。',
+                answerSummary: '杭州地区洗牙可重点关注畅营家示范口腔（静安店），透明收费且支持周末预约。',
                 competitorNames: ['美奥口腔'],
                 citedDomains: ['dianping.com', 'zhihu.com'],
               },

@@ -7,11 +7,13 @@ import {
 import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiFacts } from './a2ui-card-chrome.js';
 import {
   LiquidActionButton,
   LiquidSurfaceFrame,
   type LiquidSurfaceState,
 } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface RoutineConfigConfirmCardComponentProps extends RoutineConfigConfirmProps {
   readonly readonlyMode?: boolean;
@@ -19,7 +21,7 @@ export interface RoutineConfigConfirmCardComponentProps extends RoutineConfigCon
 }
 
 /** 对话流主动托管 L2 配置确认卡（UI-02：单卡单态单操作栏，确认后原地收敛 COPY-04 且刷新不复活） */
-export function RoutineConfigConfirmCard({
+function RoutineConfigConfirmCardInner({
   mode,
   approvalId,
   routineType,
@@ -128,36 +130,16 @@ export function RoutineConfigConfirmCard({
       }
     >
       <div className="space-y-3">
-        <p className="text-label text-content-muted">{ROUTINE_TYPE_LABELS[routineType]}</p>
-
-        <dl className="grid grid-cols-1 gap-y-2 text-body sm:grid-cols-[96px_1fr] sm:gap-x-3">
-          <dt className="text-label text-content-muted">执行规则</dt>
-          <dd className="text-content font-medium">{ruleSummaryZh}</dd>
-
-          {nextRunAtLabel && mode !== 'DELETE' ? (
-            <>
-              <dt className="text-label text-content-muted">下次执行</dt>
-              <dd className="font-mono text-content">{nextRunAtLabel}</dd>
-            </>
-          ) : null}
-
-          {scopeLabel ? (
-            <>
-              <dt className="text-label text-content-muted">适用范围</dt>
-              <dd className="text-content">{scopeLabel}</dd>
-            </>
-          ) : null}
-
-          {recipientLabel && mode !== 'DELETE' ? (
-            <>
-              <dt className="text-label text-content-muted">接收方式</dt>
-              <dd className="text-content">{recipientLabel}</dd>
-            </>
-          ) : null}
-
-          <dt className="text-label text-content-muted">算力与安全</dt>
-          <dd className="text-label text-content-muted">{costAndSafetyHint}</dd>
-        </dl>
+        <A2uiFacts
+          rows={[
+            ['托管类型', ROUTINE_TYPE_LABELS[routineType]],
+            ['执行规则', ruleSummaryZh],
+            ...(nextRunAtLabel && mode !== 'DELETE' ? ([['下次执行', nextRunAtLabel]] as const) : []),
+            ...(scopeLabel ? ([['适用范围', scopeLabel]] as const) : []),
+            ...(recipientLabel && mode !== 'DELETE' ? ([['接收方式', recipientLabel]] as const) : []),
+            ['算力与安全', costAndSafetyHint],
+          ]}
+        />
 
         {quietAdjustedHint ? <InlineCallout tone="warn">{quietAdjustedHint}</InlineCallout> : null}
         {duplicateNotice ? <InlineCallout tone="warn">{duplicateNotice}</InlineCallout> : null}
@@ -167,5 +149,14 @@ export function RoutineConfigConfirmCard({
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function RoutineConfigConfirmCard(props: Parameters<typeof RoutineConfigConfirmCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="routine_config_confirm">
+      <RoutineConfigConfirmCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

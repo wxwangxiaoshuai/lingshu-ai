@@ -634,7 +634,7 @@ export function createGeoAnchorService(deps: GeoAnchorServiceDeps) {
         if (!page || !store || store.deletedAt || store.status !== 'ACTIVE') return null;
         const published = page.indexState === 'INDEXABLE' && Boolean(page.publishedSnapshotJson);
         const snap = (page.publishedSnapshotJson ?? page.draftSnapshotJson ?? {}) as Record<string, unknown>;
-        const base = (publicBaseUrl || 'https://lingshu.ai').replace(/\/+$/, '');
+        const base = (publicBaseUrl || 'https://cyjhub.com').replace(/\/+$/, '');
         const slugPath = page.storeSlug
           ? `/p/${encodeURIComponent(page.tenantSlug)}/${encodeURIComponent(page.storeSlug)}`
           : `/p/${encodeURIComponent(page.tenantSlug)}`;

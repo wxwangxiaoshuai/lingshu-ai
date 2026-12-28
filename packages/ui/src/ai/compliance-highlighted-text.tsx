@@ -1,12 +1,11 @@
 import type { ComplianceAnnotationItem } from '@lingshu/shared';
 import { AlertTriangle, ShieldAlert } from 'lucide-react';
-import { Fragment } from 'react';
 import { Popover } from '../overlays.js';
 import { TextMark } from '../text-mark.js';
 import { cn } from '../utils/cn.js';
 import {
   AiMarkdown,
-  stripAllInlineCitationMarkers,
+  injectMarkdownHighlightMarkers,
   type InlineCitationIndex,
 } from './ai-markdown.js';
 
@@ -49,8 +48,8 @@ function normalizeSlices(textLen: number, annotations: readonly ComplianceAnnota
 
 /**
  * 合规尾帧高亮文本：
- * - 无标注时直走 AiMarkdown（支持句内引用泡泡）；
- * - 存在违规区间时严格先按原始 UTF-16 start/end 切片（严禁切片前改长度避免偏移错位），再对各段独立清洗孤立引用标记。
+ * - 始终通过 AiMarkdown 渲染完整 Markdown 排版（加粗、列表、表格、句内引用泡泡等）；
+ * - 存在合规标注时，先按原始 UTF-16 start/end 注入非侵入式高亮哨兵，再叠加违规 Popover，保证零偏移错位且不退化为纯文本。
  */
 export function ComplianceHighlightedText({
   content,
@@ -87,56 +86,52 @@ export function ComplianceHighlightedText({
 
   const blockCount = slices.filter((s) => s.item.severity === 'BLOCK').length;
   const warnCount = slices.length - blockCount;
-
-  const nodes: React.ReactNode[] = [];
-  let pos = 0;
-  slices.forEach((slice, idx) => {
-    if (slice.start > pos) {
-      nodes.push(<Fragment key={`t_${idx}`}>{stripAllInlineCitationMarkers(content.slice(pos, slice.start))}</Fragment>);
-    }
-    const fragmentText = stripAllInlineCitationMarkers(content.slice(slice.start, slice.end));
-    const tone = slice.item.severity === 'BLOCK' ? 'danger' : 'warning';
-    nodes.push(
-      <Popover
-        key={`m_${idx}`}
-        trigger={
-          <button
-            type="button"
-            className="inline cursor-pointer rounded-xs p-0 text-left focus-visible:outline-2 focus-visible:outline-brand"
-            aria-label={`查看合规提示：${fragmentText}`}
-          >
-            <TextMark tone={tone}>{fragmentText}</TextMark>
-          </button>
-        }
-      >
-        <div className="max-w-72 space-y-1.5 text-label">
-          <div className="flex items-center gap-1.5 font-semibold text-content">
-            {slice.item.severity === 'BLOCK' ? (
-              <ShieldAlert className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
-            ) : (
-              <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
-            )}
-            <span>{slice.item.severity === 'BLOCK' ? '命中合规拦截项' : '建议优化措辞'}</span>
-          </div>
-          {slice.item.reason ? <p className="text-content-muted">{slice.item.reason}</p> : null}
-          {slice.item.suggestedReplacement ? (
-            <p className="rounded-sm bg-surface-subtle px-2 py-1 text-label text-content">
-              建议替换为：<span className="font-medium text-brand">{slice.item.suggestedReplacement}</span>
-            </p>
-          ) : null}
-        </div>
-      </Popover>,
-    );
-    pos = slice.end;
-  });
-
-  if (pos < content.length) {
-    nodes.push(<Fragment key="t_tail">{stripAllInlineCitationMarkers(content.slice(pos))}</Fragment>);
-  }
+  const markedContent = injectMarkdownHighlightMarkers(content, slices);
 
   return (
     <div className={cn('space-y-2.5', className)}>
-      <div className="whitespace-pre-wrap break-words text-prose leading-relaxed text-content">{nodes}</div>
+      <AiMarkdown
+        content={markedContent}
+        streaming={streaming}
+        citationIndex={citationIndex}
+        onInspectKbCitation={onInspectKbCitation}
+        renderHighlight={(sliceIdx, fragmentText, key) => {
+          const slice = slices[sliceIdx];
+          if (!slice) return fragmentText;
+          const tone = slice.item.severity === 'BLOCK' ? 'danger' : 'warning';
+          return (
+            <Popover
+              key={key}
+              trigger={
+                <button
+                  type="button"
+                  className="inline cursor-pointer rounded-xs p-0 text-left focus-visible:outline-2 focus-visible:outline-brand"
+                  aria-label={`查看合规提示：${fragmentText}`}
+                >
+                  <TextMark tone={tone}>{fragmentText}</TextMark>
+                </button>
+              }
+            >
+              <div className="max-w-72 space-y-1.5 text-label">
+                <div className="flex items-center gap-1.5 font-semibold text-content">
+                  {slice.item.severity === 'BLOCK' ? (
+                    <ShieldAlert className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
+                  )}
+                  <span>{slice.item.severity === 'BLOCK' ? '命中合规拦截项' : '建议优化措辞'}</span>
+                </div>
+                {slice.item.reason ? <p className="text-content-muted">{slice.item.reason}</p> : null}
+                {slice.item.suggestedReplacement ? (
+                  <p className="rounded-sm bg-surface-subtle px-2 py-1 text-label text-content">
+                    建议替换为：<span className="font-medium text-brand">{slice.item.suggestedReplacement}</span>
+                  </p>
+                ) : null}
+              </div>
+            </Popover>
+          );
+        }}
+      />
       <div
         role="status"
         className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-surface-subtle/70 px-3 py-1.5 text-label text-content-muted"

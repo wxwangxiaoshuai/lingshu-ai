@@ -31,7 +31,7 @@ export function TtsPlayground({ target, config, modelsByKey }: TtsPlaygroundProp
   const allowCustomVoiceId = config?.allowCustomVoiceId ?? true;
   const formats = config?.supportedFormats?.length ? config.supportedFormats : ['mp3', 'wav'];
 
-  const [text, setText] = useState('欢迎使用灵枢 AI 语音合成引擎，让每一次客户触达都清晰自然。');
+  const [text, setText] = useState('欢迎使用畅营家语音合成引擎，让每一次客户触达都清晰自然。');
   const [selectedVoice, setSelectedVoice] = useState(config?.defaultVoice || catalog[0]?.id || '');
   const [customVoiceId, setCustomVoiceId] = useState('');
   const [speed, setSpeed] = useState('1.0');

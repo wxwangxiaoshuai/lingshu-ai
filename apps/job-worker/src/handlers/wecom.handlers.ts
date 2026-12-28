@@ -549,8 +549,8 @@ export function createWecomWorkerHandlers(deps: CreateWecomWorkerHandlersDeps) {
         if (owners.length > 0 && connCtx && ownerWecomUserIds.length > 0 && gateway.sendAppMessage) {
           const msg =
             p.milestone >= 100
-              ? `【灵枢助攻提醒】本月企微侧边栏 AI 助攻免费额度已用完（${p.used}/${p.limit}），请前往灵枢工作台升级套餐以免影响一线导购使用。`
-              : `【灵枢助攻提醒】本月企微侧边栏 AI 助攻已使用 ${p.used}/${p.limit}（达 80%），建议提前在灵枢工作台升级标准版解锁不限量。`;
+              ? `【畅营家助攻提醒】本月企微侧边栏 AI 助攻免费额度已用完（${p.used}/${p.limit}），请前往畅营家工作台升级套餐以免影响一线导购使用。`
+              : `【畅营家助攻提醒】本月企微侧边栏 AI 助攻已使用 ${p.used}/${p.limit}（达 80%），建议提前在畅营家工作台升级标准版解锁不限量。`;
           for (const wecomUid of ownerWecomUserIds) {
             await gateway
               .sendAppMessage(ctx.tenantId, connCtx.connection.id, connCtx.creds, {

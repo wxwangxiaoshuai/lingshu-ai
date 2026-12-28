@@ -9,11 +9,12 @@ export type CardSlot = {
   pending: boolean;
   /** FR-17：待确认审批 ID 与可读标题（用于离屏摘要条直接审阅） */
   approvalId?: string;
-  /** FR-17：执行中的多步计划元数据（用于离屏计划摘要条） */
+  /** FR-17：进行中的多步计划元数据（用于离屏计划摘要条） */
   activePlan?: {
     readonly planId: string;
     readonly goal: string;
     readonly subtitle: string;
+    readonly planState: 'waiting_approval' | 'failed' | 'idle';
   };
   /** FR-17：摘要标题 */
   summaryTitle?: string;
@@ -37,19 +38,28 @@ function legacyKey(props: Record<string, unknown>) {
 }
 
 function summarizeActivePlan(props: Record<string, unknown>): CardSlot['activePlan'] {
+  const status = typeof props['status'] === 'string' ? props['status'] : undefined;
+  if (status === 'CANCELLED' || status === 'COMPLETED') return undefined;
   const planId = typeof props['planId'] === 'string' ? props['planId'] : '';
   const goal = typeof props['goal'] === 'string' ? props['goal'] : '';
   const steps = Array.isArray(props['steps']) ? (props['steps'] as PlanBoardStep[]) : [];
   if (!planId || !goal || steps.length === 0) return undefined;
   const doneCount = steps.filter((s) => s.status === 'completed' || s.status === 'skipped').length;
   if (doneCount >= steps.length) return undefined;
+  const hasWaiting = steps.some((s) => s.status === 'waiting_approval');
+  const hasFailed = steps.some((s) => s.status === 'failed');
+  const planState: 'waiting_approval' | 'failed' | 'idle' = hasWaiting
+    ? 'waiting_approval'
+    : hasFailed
+      ? 'failed'
+      : 'idle';
   const focus =
     steps.find((s) => s.status === 'waiting_approval') ??
     steps.find((s) => s.status === 'failed') ??
     steps.find((s) => s.status === 'in_progress') ??
     steps.find((s) => s.status === 'pending');
   const subtitle = focus ? `${doneCount}/${steps.length} · ${focus.title}` : `${doneCount}/${steps.length}`;
-  return { planId, goal, subtitle };
+  return { planId, goal, subtitle, planState };
 }
 
 /** 归并同一集合内的审批与回执槽位，并计算 pending / approvalId / activePlan 元数据 */

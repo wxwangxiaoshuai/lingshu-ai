@@ -1,5 +1,5 @@
 import {AssetPreview} from './workbench/AssetPreview';
-import {AssetIdSchema,FileIdSchema,OpenMediaKindSchema,type AssetId} from '@lingshu/shared';
+import {AssetIdSchema,FileIdSchema,OpenMediaKindSchema,SurfaceIdSchema,type AssetId} from '@lingshu/shared';
 import { GeoVariantEditor } from './workbench/GeoVariantEditor';
 import {
   AGENT_KERNEL_INVARIANTS,
@@ -15,6 +15,7 @@ import {
 import { hasAnyPermission, hasPermission } from '@lingshu/shared/permissions';
 import {
   AgentConversationCanvas,
+  AlertDialog,
   GeoVariantUpdates,
   AsyncInboxCapsule,
   Button,
@@ -36,6 +37,7 @@ import { merchantAgentApi } from '../api/agent-api';
 import {GeoPreview} from './growth/GeoAnchor';
 import { geoApi, type GeoAnchorPageItemDto, type GeoProbeEvidenceDto } from '../api/geo-api';
 import { previewUploadedFile } from '../api/file-api';
+import { merchantFetch } from '../api-client';
 import { useMerchantTopbarSlot } from '../layout/merchant-topbar-context';
 import { useMerchantSession } from '../session/merchant-session';
 import { AiPreferenceModal, type MemoryManagerTab } from './workbench/AiPreferenceModal';
@@ -54,6 +56,7 @@ import {
 import { ConnectorQuickPicker, useWorkbenchConnectorPanelProps } from './workbench/ConnectorQuickPicker';
 import { MediaPreviewModal, type MediaPreviewTarget } from './workbench/MediaPreviewModal';
 import { ProactiveBroadcastView } from './workbench/ProactiveBroadcastView';
+import { WorkbenchCanvasChrome } from './workbench/WorkbenchCanvasChrome';
 import { WorkbenchComposer } from './workbench/WorkbenchComposer';
 import { WorkbenchEmptyCanvas } from './workbench/WorkbenchEmptyCanvas';
 import { WorkbenchMessageFeed } from './workbench/WorkbenchMessageFeed';
@@ -127,6 +130,8 @@ export function WorkbenchPage() {
     () => searchParams.get('approvalId'),
   );
   const [inspectPlanBoard, setInspectPlanBoard] = useState<import('@lingshu/shared').PlanBoardCardProps | null>(null);
+  const [cancelPlanTarget, setCancelPlanTarget] = useState<{ readonly planId: string; readonly goal: string } | null>(null);
+  const [cancellingPlan, setCancellingPlan] = useState(false);
   const [offscreenTask, setOffscreenTask] = useState<import('@lingshu/ui').OffscreenTaskSummary | null>(null);
   const [connectorPickerOpen, setConnectorPickerOpen] = useState(false);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
@@ -198,6 +203,49 @@ export function WorkbenchPage() {
       }
     });
   }, []);
+
+  const activeSessionPlan = useMemo<import('@lingshu/shared').PlanBoardCardProps | null>(() => {
+    const allSurfaces = [
+      ...(ctrl.activeSession?.messages.flatMap((m) => m.a2uiSurfaces ?? []) ?? []),
+      ...(ctrl.streaming?.a2uiSurfaces ?? []),
+    ];
+    let latest: import('@lingshu/shared').PlanBoardCardProps | null = null;
+    for (const s of allSurfaces) {
+      if (!('updateComponents' in s)) continue;
+      for (const c of s.updateComponents.components) {
+        if (c.component !== 'plan_board') continue;
+        latest = c.props as unknown as import('@lingshu/shared').PlanBoardCardProps;
+      }
+    }
+    if (!latest) return null;
+    if (latest.status === 'CANCELLED' || latest.status === 'COMPLETED') return null;
+    const allDone =
+      latest.steps.length > 0 &&
+      latest.steps.every((st) => st.status === 'completed' || st.status === 'skipped');
+    return allDone ? null : latest;
+  }, [ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces]);
+
+  const activePlanPill = useMemo(() => {
+    if (!activeSessionPlan) return null;
+    const doneCount = activeSessionPlan.steps.filter(
+      (s) => s.status === 'completed' || s.status === 'skipped',
+    ).length;
+    const hasWaiting = activeSessionPlan.steps.some((s) => s.status === 'waiting_approval');
+    const hasFailed = activeSessionPlan.steps.some((s) => s.status === 'failed');
+    const isRunning = ctrl.activeSession?.activeTurn?.status === 'RUNNING';
+    return {
+      label: `计划 ${doneCount}/${activeSessionPlan.steps.length}`,
+      tooltip: activeSessionPlan.goal,
+      tone: (isRunning ? 'blue' : hasWaiting ? 'orange' : hasFailed ? 'red' : 'blue') as 'blue' | 'orange' | 'red',
+      pulsing: isRunning,
+      onClick: () => {
+        if (feedScrollRef.current) {
+          savedScrollTopRef.current = feedScrollRef.current.scrollTop;
+        }
+        setInspectPlanBoard(activeSessionPlan);
+      },
+    };
+  }, [activeSessionPlan, ctrl.activeSession?.activeTurn?.status]);
 
   const findPlanBoardById = useCallback(
     (planId: string): import('@lingshu/shared').PlanBoardCardProps | null => {
@@ -350,7 +398,7 @@ export function WorkbenchPage() {
     if (frames?.some(frame => 'updateComponents' in frame &&
         frame.updateComponents.components.some(c => c.component === 'credit_insufficient'))) return null;
     if (typeof tenant?.creditBalance === 'number' && tenant.creditBalance <= 0) {
-      return '算力积分不足，充值后可继续对话';
+      return '积分不足，充值后可继续对话';
     }
     return null;
   }, [tenant, ctrl.activeSession?.messages, ctrl.streaming?.a2uiSurfaces]);
@@ -361,22 +409,23 @@ export function WorkbenchPage() {
       canvas.push({
         id: 'pending_approvals',
         tone: 'warning',
-        label: `有 ${pendingApprovalCount} 条业务操作待您拍板`,
+        label: `${pendingApprovalCount} 项待审批操作`,
         actionLabel: '前往审批',
         onClick: () => navigate('/approvals'),
       });
     }
-    const runningSession = ctrl.sessions?.find(
+    const runningSessions = (ctrl.sessions ?? []).filter(
       (s) =>
         s.agentCode === AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE &&
         s.hasActiveRun &&
         s.id !== ctrl.activeSession?.id,
     );
+    const runningSession = runningSessions[0];
     if (runningSession) {
       canvas.push({
         id: 'active_run',
         tone: 'info',
-        label: `「${runningSession.title}」正在执行中`,
+        label: `${runningSessions.length} 个后台任务进行中`,
         actionLabel: '查看进度',
         onClick: () => void ctrl.selectSession(runningSession.id),
       });
@@ -477,6 +526,13 @@ export function WorkbenchPage() {
             return;
           }
           setInspectPlanBoard(plan);
+        } else if (req.modalKind === 'plan_board_cancel') {
+          const plan = findPlanBoardById(req.refId);
+          if (!plan) {
+            toast.info('暂未找到对应的任务计划');
+            return;
+          }
+          setCancelPlanTarget({ planId: plan.planId, goal: plan.goal });
         } else if (req.modalKind === 'kb_citation_snippet') {
           const allSurfaces = [
             ...(ctrl.activeSession?.messages.flatMap((m) => m.a2uiSurfaces ?? []) ?? []),
@@ -561,6 +617,7 @@ export function WorkbenchPage() {
     <div className="space-y-2">
       <AsyncInboxCapsule count={asyncInboxItems.length} onPreview={() => setAsyncInboxOpen(true)} />
       <WorkbenchComposer
+      conversationMode={Boolean(ctrl.activeSession)}
       value={ctrl.draft.text}
       onChange={(text) => ctrl.updateDraft((prev) => ({ ...prev, text, suggested: undefined }))}
       capabilities={agentCapabilities}
@@ -636,8 +693,6 @@ export function WorkbenchPage() {
       connectionStatus={ctrl.connectionStatus}
       turnBusyAction={ctrl.turnBusyAction}
       queueBusyTurnId={ctrl.queueBusyTurnId}
-      composerMode={ctrl.composerMode}
-      onComposerModeChange={ctrl.setComposerMode}
       onPauseTurn={() => void ctrl.pauseActiveTurn()}
       onResumeTurn={() => void ctrl.resumeActiveTurn()}
       onCancelTurn={() => void ctrl.cancelActiveTurn()}
@@ -704,12 +759,12 @@ export function WorkbenchPage() {
 
   const headerTitle = ctrl.activeSession?.title ?? agentLabel;
 
-  /** 总管家页将标题、可见范围与管家设置融合至壳层顶栏 .where 区域；会话折叠与新对话收口在左侧会话栏内 */
+  /** 顶栏固定总管家名称与可见范围；会话标题与选项落到画布标题栏，对齐最新总管家设计稿 */
   const topbarNode = useMemo(
     () => (
       <div className="flex min-w-0 items-center gap-1.5">
         <Heading level={1} size="section" className="max-w-52 truncate max-sm:sr-only">
-          {headerTitle}
+          {agentLabel}
         </Heading>
         {ctrl.activeSession ? (
           <span className="max-[840px]:hidden"><StatusBadge tone="gray">{AGENT_VISIBILITY_LABELS[ctrl.activeSession.visibilityScope]}</StatusBadge></span>
@@ -750,7 +805,7 @@ export function WorkbenchPage() {
         </Button>
       </div>
     ),
-    [headerTitle, ctrl.activeSession, broadcastSummary, broadcastViewOpen],
+    [agentLabel, ctrl.activeSession, broadcastSummary, broadcastViewOpen],
   );
   useMerchantTopbarSlot(topbarNode);
 
@@ -760,6 +815,25 @@ export function WorkbenchPage() {
         hideHeader
         identity={{ agentCode: activeAgentCode, name: agentLabel }}
         headerTitle={headerTitle}
+        canvasBar={
+          <WorkbenchCanvasChrome
+            session={ctrl.activeSession}
+            railOpen={sidebarOpen}
+            role={role}
+            isSingleStore={isSingleStore}
+            activePlanPill={activePlanPill}
+            onToggleRail={() => setSidebarOpen((v) => !v)}
+            onCreateNew={() => {
+              setPendingCrossStoreOpen(null);
+              setBroadcastViewOpen(false);
+              ctrl.startNewSession();
+            }}
+            onRename={ctrl.renameSession}
+            onChangeVisibility={ctrl.changeVisibility}
+            onArchiveToggle={ctrl.toggleArchiveSession}
+            onDelete={ctrl.deleteSession}
+          />
+        }
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         sidebar={
@@ -822,7 +896,7 @@ export function WorkbenchPage() {
               adapter={a2uiAdapter}
               onPreviewAttachment={(fileId) =>
                 void previewUploadedFile(fileId)
-                  .then((url) => setPreviewAttachment({ fileId, url }))
+                  .then((url) => setPreviewAttachment({ fileId: FileIdSchema.parse(fileId), url }))
                   .catch(() => toast.error('无法加载附件预览'))
               }
               onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
@@ -881,9 +955,29 @@ export function WorkbenchPage() {
         open={broadcastViewOpen}
         onOpenChange={setBroadcastViewOpen}
         title="管家播报"
-        size="lg"
+        size="md"
+        footer={
+          <div className="flex w-full items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setBroadcastViewOpen(false);
+                setHighlightMemoryId(null);
+                setPrefInitialTab('routines');
+                setPrefOpen(true);
+              }}
+            >
+              管理托管
+            </Button>
+            <Button type="button" variant="primary" size="sm" onClick={() => setBroadcastViewOpen(false)}>
+              关闭
+            </Button>
+          </div>
+        }
       >
-        <div className="flex h-[68vh] min-h-0 flex-col">
+        <div className="flex max-h-[60vh] min-h-0 flex-col">
           <ProactiveBroadcastView
             embedded
             summary={broadcastSummary}
@@ -963,84 +1057,224 @@ export function WorkbenchPage() {
         title={inspectPlanBoard?.goal || '完整任务计划'}
         size="lg"
       >
-        {inspectPlanBoard ? (
-          <div className="space-y-3">
-            <Text size="label" tone="muted">
-              按执行时间顺序展示全部 {inspectPlanBoard.steps.length} 个步骤与已交付摘要
-            </Text>
-            <ol className="max-h-[55vh] space-y-2.5 overflow-y-auto overscroll-contain">
-              {inspectPlanBoard.steps.map((step, idx) => (
-                <li key={step.stepId} className="space-y-1 py-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Text as="span" size="body" weight="semibold">
-                      {idx + 1}. {step.title}
-                    </Text>
-                    <div className="flex items-center gap-1.5">
-                      <Text as="span" size="label" tone="muted">
-                        {step.ownerLabel}
+        {inspectPlanBoard ? (() => {
+          const isPlanCancelled = inspectPlanBoard.status === 'CANCELLED';
+          const isPlanCompleted =
+            inspectPlanBoard.status === 'COMPLETED' ||
+            (inspectPlanBoard.steps.length > 0 &&
+              inspectPlanBoard.steps.every((s) => s.status === 'completed' || s.status === 'skipped'));
+          const canOperatePlan = !isPlanCancelled && !isPlanCompleted && !disabledReason;
+          const runStepIntent = (
+            actionName: 'plan.retry_step' | 'plan.skip_step' | 'plan.continue_step',
+            step: import('@lingshu/shared').PlanBoardStep,
+            readableIntent: string,
+          ) => {
+            const planId = inspectPlanBoard.planId;
+            setInspectPlanBoard(null);
+            restoreSavedScrollTop();
+            void ctrl.sendMessage({
+              content: readableIntent,
+              a2uiAction: {
+                surfaceId: SurfaceIdSchema.parse(`sfc_plan_${planId}`),
+                componentId: 'plan_board_root',
+                actionName,
+                idempotencyKey: `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+                formValues: { planId, stepId: step.stepId },
+              },
+            });
+          };
+          return (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Text size="label" tone="muted">
+                  按执行时间顺序展示全部 {inspectPlanBoard.steps.length} 个步骤与已交付摘要
+                </Text>
+                <StatusBadge tone={isPlanCancelled ? 'gray' : isPlanCompleted ? 'green' : 'blue'}>
+                  {isPlanCancelled ? '已结束' : isPlanCompleted ? '已完成' : '进行中'}
+                </StatusBadge>
+              </div>
+              {isPlanCancelled && inspectPlanBoard.cancelReason ? (
+                <InlineCallout tone="info">{inspectPlanBoard.cancelReason}</InlineCallout>
+              ) : null}
+              <ol className="max-h-[55vh] space-y-2.5 overflow-y-auto overscroll-contain">
+                {inspectPlanBoard.steps.map((step, idx) => (
+                  <li key={step.stepId} className="space-y-1.5 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Text as="span" size="body" weight="semibold">
+                        {idx + 1}. {step.title}
                       </Text>
-                      <StatusBadge
-                        tone={
-                          step.status === 'completed'
-                            ? 'green'
+                      <div className="flex items-center gap-1.5">
+                        <Text as="span" size="label" tone="muted">
+                          {step.ownerLabel}
+                        </Text>
+                        <StatusBadge
+                          tone={
+                            step.status === 'completed'
+                              ? 'green'
+                              : step.status === 'failed'
+                                ? 'red'
+                                : step.status === 'waiting_approval'
+                                  ? 'orange'
+                                  : step.status === 'in_progress'
+                                    ? 'blue'
+                                    : 'gray'
+                          }
+                        >
+                          {step.status === 'completed'
+                            ? '已完成'
                             : step.status === 'failed'
-                              ? 'red'
+                              ? '失败'
                               : step.status === 'waiting_approval'
-                                ? 'orange'
+                                ? '待确认'
                                 : step.status === 'in_progress'
-                                  ? 'blue'
-                                  : 'gray'
-                        }
-                      >
-                        {step.status === 'completed'
-                          ? '已完成'
-                          : step.status === 'failed'
-                            ? '失败'
-                            : step.status === 'waiting_approval'
-                              ? '待确认'
-                              : step.status === 'in_progress'
-                                ? '执行中'
-                                : step.status === 'skipped'
-                                  ? '已跳过'
-                                  : '待执行'}
-                      </StatusBadge>
+                                  ? '执行中'
+                                  : step.status === 'skipped'
+                                    ? '已跳过'
+                                    : '待执行'}
+                        </StatusBadge>
+                      </div>
                     </div>
-                  </div>
-                  {step.summary ? (
-                    <Text as="p" size="label" tone="muted">
-                      {step.summary}
-                    </Text>
+                    {step.summary ? (
+                      <Text as="p" size="label" tone="muted">
+                        {step.summary}
+                      </Text>
+                    ) : null}
+                    {step.deliveredSummary ? (
+                      <Text as="p" size="label">
+                        已交付：{step.deliveredSummary}
+                      </Text>
+                    ) : null}
+                    {step.errorMessage ? (
+                      <Text as="p" size="label" tone="danger">
+                        {step.errorMessage}
+                      </Text>
+                    ) : null}
+                    {canOperatePlan && step.status === 'failed' ? (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <Button
+                          type="button"
+                          variant="text"
+                          size="sm"
+                          onClick={() =>
+                            runStepIntent(
+                              'plan.retry_step',
+                              step,
+                              `请重试失败步骤「${step.title}」，保留已完成步骤结果`,
+                            )
+                          }
+                        >
+                          重试此步
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="text"
+                          size="sm"
+                          onClick={() =>
+                            runStepIntent(
+                              'plan.skip_step',
+                              step,
+                              `请跳过失败步骤「${step.title}」并继续后续步骤`,
+                            )
+                          }
+                        >
+                          跳过继续
+                        </Button>
+                      </div>
+                    ) : null}
+                    {canOperatePlan && (step.status === 'waiting_approval' || step.status === 'pending') ? (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <Button
+                          type="button"
+                          variant="text"
+                          size="sm"
+                          onClick={() =>
+                            runStepIntent(
+                              'plan.continue_step',
+                              step,
+                              `请继续推进步骤「${step.title}」`,
+                            )
+                          }
+                        >
+                          继续推进
+                        </Button>
+                      </div>
+                    ) : null}
+                    {idx < inspectPlanBoard.steps.length - 1 ? <Divider /> : null}
+                  </li>
+                ))}
+              </ol>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div>
+                  {canOperatePlan ? (
+                    <Button
+                      type="button"
+                      variant="danger-outline"
+                      size="sm"
+                      onClick={() =>
+                        setCancelPlanTarget({
+                          planId: inspectPlanBoard.planId,
+                          goal: inspectPlanBoard.goal,
+                        })
+                      }
+                    >
+                      结束计划
+                    </Button>
                   ) : null}
-                  {step.deliveredSummary ? (
-                    <Text as="p" size="label">
-                      已交付：{step.deliveredSummary}
-                    </Text>
-                  ) : null}
-                  {step.errorMessage ? (
-                    <Text as="p" size="label" tone="danger">
-                      {step.errorMessage}
-                    </Text>
-                  ) : null}
-                  {idx < inspectPlanBoard.steps.length - 1 ? <Divider /> : null}
-                </li>
-              ))}
-            </ol>
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setInspectPlanBoard(null);
-                  restoreSavedScrollTop();
-                }}
-              >
-                关闭
-              </Button>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setInspectPlanBoard(null);
+                    restoreSavedScrollTop();
+                  }}
+                >
+                  关闭
+                </Button>
+              </div>
             </div>
-          </div>
-        ) : null}
+          );
+        })() : null}
       </Modal>
+
+      <AlertDialog
+        open={Boolean(cancelPlanTarget)}
+        onOpenChange={(open) => {
+          if (!open && !cancellingPlan) setCancelPlanTarget(null);
+        }}
+        title="结束当前任务计划？"
+        description={
+          cancelPlanTarget
+            ? `结束「${cancelPlanTarget.goal}」后，已完成步骤的成果会保留，剩余未完成步骤将不再继续推进。`
+            : '结束后已完成步骤的成果会保留，剩余未完成步骤将不再继续推进。'
+        }
+        confirmLabel="确认结束"
+        cancelLabel="暂不结束"
+        tone="danger"
+        loading={cancellingPlan}
+        onConfirm={() => {
+          const sessionId = ctrl.activeSession?.id;
+          const target = cancelPlanTarget;
+          if (!sessionId || !target || cancellingPlan) return;
+          setCancellingPlan(true);
+          void merchantAgentApi
+            .cancelSessionPlan(sessionId, { planId: target.planId })
+            .then(async () => {
+              setCancelPlanTarget(null);
+              setInspectPlanBoard(null);
+              setOffscreenTask(null);
+              await ctrl.selectSession(sessionId);
+              toast.success('已结束当前任务计划');
+            })
+            .catch((err) => {
+              toast.error(err instanceof Error ? err.message : '结束计划失败，请稍后重试');
+            })
+            .finally(() => {
+              setCancellingPlan(false);
+            });
+        }}
+      />
 
       <SubagentResultModal
         open={Boolean(inspectSubagentId)}

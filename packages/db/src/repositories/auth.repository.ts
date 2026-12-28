@@ -196,7 +196,7 @@ export const authRepository = {
         .insert(tenants)
         .values({
           id: 'tn_platform',
-          name: '灵枢 AI 平台管理中心',
+          name: '畅营家平台管理中心',
           industry: 'b2b_service',
           status: 'ACTIVE',
         })

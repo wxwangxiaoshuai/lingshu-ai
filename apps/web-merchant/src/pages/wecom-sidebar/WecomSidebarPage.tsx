@@ -153,7 +153,7 @@ export function WecomSidebarPage({ forceMockMode = false }: WecomSidebarPageProp
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Text size="body" weight="semibold">
-              灵枢侧边栏助手
+              畅营家侧边栏助手
             </Text>
             {mockMode && <StatusBadge tone="blue">演练模式</StatusBadge>}
           </div>

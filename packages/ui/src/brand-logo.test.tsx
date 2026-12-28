@@ -12,7 +12,7 @@ describe('BrandMark', () => {
         <BrandMark size={16} title="迷你标志" />
       </>,
     );
-    expect(screen.getByRole('img', { name: '灵枢 AI' }).getAttribute('width')).toBe('48');
+    expect(screen.getByRole('img', { name: '畅营家' }).getAttribute('width')).toBe('48');
     expect(screen.getByRole('img', { name: '迷你标志' }).getAttribute('width')).toBe('16');
   });
 
@@ -42,18 +42,18 @@ describe('BrandMark', () => {
 });
 
 describe('BrandLogo', () => {
-  it('默认仅显示一行矢量字标，深浅底分别使用亮蓝与品牌蓝', () => {
+  it('默认仅显示一行字标，深浅底分别使用对应品牌语义色', () => {
     const { container, rerender } = render(<BrandLogo />);
-    expect(screen.queryByText('LINGSHU AI')).toBeNull();
-    expect(container.querySelector('path[fill="var(--brand-blue)"]')).toBeTruthy();
+    expect(screen.queryByText('CYJHUB.COM')).toBeNull();
+    expect(container.querySelector('[data-brand-tone="color"]')).toBeTruthy();
     rerender(<BrandLogo variant="dark" />);
-    expect(container.querySelector('path[fill="var(--brand-azure)"]')).toBeTruthy();
+    expect(container.querySelector('[data-brand-tone="dark"]')).toBeTruthy();
   });
 
   it('字标可见，标志作为装饰隐藏', () => {
     const { container } = render(<BrandLogo showSubtitle />);
-    expect(screen.getByText('灵枢 AI')).toBeTruthy();
-    expect(screen.getByText('LINGSHU AI')).toBeTruthy();
+    expect(screen.getByText('畅营家')).toBeTruthy();
+    expect(screen.getByText('CYJHUB.COM')).toBeTruthy();
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   });
 });

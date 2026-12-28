@@ -61,14 +61,21 @@ export const PlanBoardStepSchema = z
   .strict();
 export type PlanBoardStep = z.infer<typeof PlanBoardStepSchema>;
 
+export const PLAN_BOARD_STATUSES = ['ACTIVE', 'COMPLETED', 'CANCELLED'] as const;
+export const PlanBoardStatusSchema = z.enum(PLAN_BOARD_STATUSES);
+export type PlanBoardStatus = z.infer<typeof PlanBoardStatusSchema>;
+
 /** 持久化在 agent_thread_states[namespace='plan_board'] 的任务规划白板状态 */
 export const PlanBoardStateSchema = z
   .object({
     planId: z.string().min(1).max(64),
     goal: z.string().min(1).max(200),
+    status: PlanBoardStatusSchema.optional(),
     steps: z.array(PlanBoardStepSchema).min(1).max(12),
     updatedAtIso: z.string().datetime(),
     collapsedByDefault: z.boolean().optional(),
+    cancelledAtIso: z.string().max(64).optional(),
+    cancelReason: z.string().max(200).optional(),
   })
   .strict();
 export type PlanBoardState = z.infer<typeof PlanBoardStateSchema>;

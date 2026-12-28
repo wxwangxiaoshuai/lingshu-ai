@@ -1,5 +1,5 @@
 // 图鉴中的授权请求与输入框快捷连接相互隔离，均不请求真实服务。
-const mcCases={personal:'个人账号',team:'团队 · 老板或店长',member:'团队 · 运营',extra:'追加权限',key:'接口密钥',blocked:'弹窗被拦截',expired:'请求过期',credit:'积分不足'}
+const mcCases={personal:'个人账号',team:'团队 · 老板或店长',member:'团队 · 运营',extra:'追加权限',key:'接口密钥',blocked:'弹窗被拦截',expired:'请求过期',credit:'积分不足',platform:'平台托管'}
 let mcCase='personal',mcStep='start'
 function mcReset(){
   mcCase='personal'
@@ -41,6 +41,7 @@ function mcWaiting(chat=false){
     btn('mcPoll','已完成，刷新状态','sub')+(blocked?'':btn('mc:reopen','重新打开授权页'+icon('ArrowUpRight',14),'primary'))]
 }
 function mcContent(){
+  if(mcCase==='platform')return ['<h3>协作文档 · 平台托管</h3><p>请联系平台运维完成配置后再试。</p>',btn('mc:denied','暂不授权','sub')].map((s,i)=>mcStep==='denied'?(i?'':'<p>已取消授权请求</p>'):s)
   if(exMode===1){
     if(mcCase==='credit')return ['<h3>未启动任务</h3><p>补足积分后可重试。</p>','']
     if(mcCase==='member')return ['<h3>等待团队授权</h3><p>提醒可复制后自行转发。</p>','']
@@ -58,11 +59,12 @@ function mcContent(){
 }
 function mcCard(){
   const [content,actions]=mcContent()
-  const footer=exMode>1?exFooter(exItem):actions?`<footer>${actions}</footer>`:''
+  const footer=exMode>1?'<footer><small>当前会话只读</small></footer>':actions?`<footer>${actions}</footer>`:''
   return `<section class="exhibit mc-card" data-id="connector_auth" aria-label="协作文档授权">
     <div class="ex-body"${exMode>1?' inert':''}>${content}</div>${footer}</section>`
 }
 function mcLead(){
+  if(mcCase==='platform')return ''
   if(mcStep==='done'||mcStep==='denied'||exMode===1||['credit','expired'].includes(mcCase))return ''
   return '<p>我需要访问协作文档，才能从本周例会纪要里整理待办。</p>'
 }

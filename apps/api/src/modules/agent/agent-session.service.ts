@@ -2,8 +2,10 @@ import { hasPermission, redactInviteSecretsInText } from '@lingshu/shared';
 import { checkAgentAccess, type PlanAgentAccessPolicy } from '@lingshu/billing';
 import type { FileQueryPort } from '@lingshu/core-domains/file';
 import {
+  agentEventRepository,
   agentSessionRepository,
   agentThreadRepository,
+  agentThreadStateRepository,
   agentTurnRepository,
   canReadAgentSession,
   canWriteAgentSession,
@@ -16,6 +18,8 @@ import {
 } from '@lingshu/db';
 import {
   buildImmediateSessionTitle,
+  buildPlanBoardSurfaceMessages,
+  PLAN_BOARD_STATE_NAMESPACE,
   type PresetResolverPort,
 } from '@lingshu/agent-runtime';
 import type { RedisHandle } from '@lingshu/redis';
@@ -23,12 +27,15 @@ import {
   AGENT_KERNEL_INVARIANTS,
   AppError,
   IdFactory,
+  PlanBoardStateSchema,
   RedisKeys,
   type AgentSessionDetailDto,
   type AgentSessionDto,
   type AgentSessionStatus,
   type AgentSessionVisibility,
+  type AgentThreadId,
   type CommittedSseFrame,
+  type PlanBoardState,
   type PlanCode,
   type SessionHistoryPageDto,
   type SessionId,
@@ -415,6 +422,106 @@ export function createMerchantAgentSessionOperations(deps: {
         throw AppError.of({ code: 'AGENT_SESSION_NOT_FOUND', httpStatus: 404, message: '会话不存在' });
       }
       return toSessionDto(updated);
+    },
+
+    async peekSessionPlan(
+      ctx: TenantContext,
+      sessionId: SessionId,
+      planId?: string,
+    ): Promise<PlanBoardState> {
+      await requireWritableSession(ctx, sessionId);
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const thread = await agentThreadRepository.findPrimaryBySession(tx, ctx.tenantId, sessionId);
+        if (!thread) {
+          throw AppError.notFound('未找到该会话的任务计划');
+        }
+        const existing = await agentThreadStateRepository.getByNamespace(
+          tx,
+          ctx.tenantId,
+          thread.id as AgentThreadId,
+          PLAN_BOARD_STATE_NAMESPACE,
+        );
+        const parsed = existing ? PlanBoardStateSchema.safeParse(existing.stateJson) : null;
+        if (!existing || !parsed?.success) {
+          throw AppError.notFound('当前会话暂无进行中的任务计划');
+        }
+        if (planId && parsed.data.planId !== planId) {
+          throw AppError.notFound('未找到对应的任务计划');
+        }
+        return parsed.data;
+      });
+    },
+
+    async cancelSessionPlan(
+      ctx: TenantContext,
+      sessionId: SessionId,
+      input?: { readonly planId?: string; readonly reason?: string },
+    ): Promise<{ readonly plan: PlanBoardState; readonly alreadyTerminal: boolean }> {
+      await requireWritableSession(ctx, sessionId);
+      const result = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const thread = await agentThreadRepository.findPrimaryBySession(tx, ctx.tenantId, sessionId);
+        if (!thread) {
+          throw AppError.notFound('未找到该会话的任务计划');
+        }
+        const threadId = thread.id as AgentThreadId;
+        const existing = await agentThreadStateRepository.getByNamespace(
+          tx,
+          ctx.tenantId,
+          threadId,
+          PLAN_BOARD_STATE_NAMESPACE,
+        );
+        const parsed = existing ? PlanBoardStateSchema.safeParse(existing.stateJson) : null;
+        if (!existing || !parsed?.success) {
+          throw AppError.notFound('当前会话暂无进行中的任务计划');
+        }
+        const current = parsed.data;
+        if (input?.planId && current.planId !== input.planId) {
+          throw AppError.notFound('未找到对应的任务计划');
+        }
+        const allDone =
+          current.steps.length > 0 &&
+          current.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
+        if (current.status === 'CANCELLED' || current.status === 'COMPLETED' || allDone) {
+          return { plan: current, alreadyTerminal: true as const, lastSeq: null as number | null };
+        }
+        const nowIso = new Date().toISOString();
+        const next: PlanBoardState = {
+          ...current,
+          status: 'CANCELLED',
+          updatedAtIso: nowIso,
+          cancelledAtIso: nowIso,
+          collapsedByDefault: true,
+          cancelReason: input?.reason?.trim() || '已手动结束任务计划',
+        };
+        await agentThreadStateRepository.upsertCas(tx, ctx.tenantId, {
+          threadId,
+          namespace: PLAN_BOARD_STATE_NAMESPACE,
+          expectedRevision: existing.revision,
+          stateJson: next as unknown as Record<string, unknown>,
+        });
+        const [surfaceFrame] = buildPlanBoardSurfaceMessages(next, false);
+        const seqs = surfaceFrame
+          ? await agentEventRepository.appendEventsAtomic(tx, ctx.tenantId, {
+              sessionId,
+              threadId,
+              turnId: null,
+              runId: null,
+              events: [{ eventType: 'a2ui/surface', payloadJson: { message: surfaceFrame } }],
+            })
+          : [];
+        return {
+          plan: next,
+          alreadyTerminal: false as const,
+          lastSeq: seqs.length > 0 ? seqs[seqs.length - 1]! : null,
+        };
+      });
+
+      if (result.lastSeq !== null) {
+        await deps.redis
+          .publish(RedisKeys.agentSessionCommittedChannel(ctx.tenantId, sessionId), String(result.lastSeq))
+          .catch(() => {});
+      }
+      return { plan: result.plan, alreadyTerminal: result.alreadyTerminal };
     },
 
     async deleteSession(ctx: TenantContext, sessionId: SessionId): Promise<{ readonly deleted: true }> {

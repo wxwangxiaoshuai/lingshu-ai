@@ -63,7 +63,7 @@ export function createDesktopAssetSyncDispatcherAdapter(
       if (snapshot.visibleFolders.length === 0) {
         return {
           dispatched: false,
-          reasonZh: '已绑定的电脑暂未授权素材文件夹，请先在桌面端点击「一键创建灵枢素材箱」或添加本机目录。',
+          reasonZh: '已绑定的电脑暂未授权素材文件夹，请先在桌面端点击「一键创建畅营家素材箱」或添加本机目录。',
         };
       }
 
@@ -88,7 +88,7 @@ export function createDesktopAssetSyncDispatcherAdapter(
       if (!onlineRaw) {
         return {
           dispatched: false,
-          reasonZh: `电脑「${device.deviceName}」当前离线，请开机并保持灵枢桌面助手在线后重试。`,
+          reasonZh: `电脑「${device.deviceName}」当前离线，请开机并保持畅营家桌面助手在线后重试。`,
         };
       }
 

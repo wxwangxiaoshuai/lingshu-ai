@@ -98,7 +98,7 @@ export function publicBody(x: PublicView) {
   <div class="split"><div><p>${facts}</p>${parts.map(([id,label,content])=>`<section id="${id}"><small>${label}</small><div>${content}</div></section>`).join('')}</div>
   <aside><h2>${title}</h2><p>${html(x.businessHours)}</p>${value(x,'benefit')}
   ${value(x,'giftCode')?'<p>咨询时请说「'+value(x,'giftCode')+'」</p>':''}${all}</aside></div></main>
-  <footer><small>${value(x,'registration')}　${GEO_DISCLOSURE}　由灵枢提供托管</small></footer>${dialogs}
+  <footer><small>${value(x,'registration')}　${GEO_DISCLOSURE}　由畅营家提供托管</small></footer>${dialogs}
   ${x.preview?'':publicActions(x)}</body>`;
 }
 

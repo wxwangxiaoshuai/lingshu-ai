@@ -11,7 +11,7 @@ import {
   type LiquidInspectModalKind,
   type SurfaceId,
 } from '@lingshu/shared';
-import { Check, CheckCircle2, Loader2, MinusCircle } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '../button.js';
 import { cn } from '../utils/cn.js';
@@ -44,6 +44,8 @@ export interface LiquidActionHostAdapter {
   readonly readonlyMode?: boolean;
   /** FR-17：非最新轮次自动收起邀请回执复制区 */
   readonly collapsedInviteReceipt?: boolean;
+  /** 仅来自同轮用户输入，不能把其他会话的素材当作临时协作参考。 */
+  readonly collaborationBrief?: { readonly text: string; readonly imageId?: FileId };
   /** 只读媒资签名预览 URL 解析器（由宿主实现并带短 TTL 缓存，确保 packages/ui/src/ai/** 零 fetch，满足 U8） */
   readonly resolveMediaUrl?: (fileId: FileId) => Promise<string>;
 }
@@ -166,125 +168,18 @@ export function useOptionalLiquidActionDispatch() {
   return useContext(LiquidActionContext);
 }
 
-export type LiquidSurfaceState = 'skeleton' | 'streaming' | 'interactive' | 'converged';
-
-export interface LiquidSurfaceFrameProps {
-  readonly state: LiquidSurfaceState;
-  readonly title?: string;
-  readonly headerExtra?: ReactNode;
-  readonly children?: ReactNode;
-  /** 唯一底部操作栏槽位（结构上杜绝双排操作栏与卡片套卡片） */
-  readonly footerActions?: ReactNode;
-  /** 收敛态单行摘要与轻操作 */
-  readonly convergedSummary?: ReactNode;
-  readonly convergedAction?: ReactNode;
-  /** 收敛态图标语义：'success'（默认绿对勾）或 'neutral'（取消等中性灰图标） */
-  readonly convergedTone?: 'success' | 'neutral';
-  readonly className?: string;
-  /** 嵌入详情抽屉时去掉卡片外框与重复标题，只保留正文和单行操作 */
-  readonly plain?: boolean;
-  /** 紧凑胶囊模式（供 WebSourcesCard 折叠态使用，白底 1px outline + 8px 圆角） */
-  readonly compact?: boolean;
-}
-
-/** 统一液态画布容器：托管 4 态（skeleton / streaming / interactive / converged）与唯一底部操作栏 */
-export function LiquidSurfaceFrame({
-  state,
-  title,
-  headerExtra,
-  children,
-  footerActions,
-  convergedSummary,
-  convergedAction,
-  convergedTone = 'success',
-  className,
-  plain = false,
-  compact = false,
-}: LiquidSurfaceFrameProps) {
-  if (state === 'skeleton') {
-    return (
-      <div
-        role="status"
-        aria-label="正在生成交互卡片"
-        className={cn('workbench-surface min-h-28 space-y-3.5 p-5 motion-safe:animate-pulse', className)}
-      >
-        <div className="flex items-center justify-between border-b border-hairline pb-3">
-          <div className="h-4 w-40 rounded-sm bg-surface-subtle" />
-          <div className="h-5 w-16 rounded-full bg-surface-subtle" />
-        </div>
-        <div className="space-y-2">
-          <div className="h-3 w-full rounded-sm bg-surface-subtle" />
-          <div className="h-3 w-4/5 rounded-sm bg-surface-subtle" />
-        </div>
-      </div>
-    );
-  }
-
-  if (state === 'converged') {
-    return (
-      <div
-        className={cn(
-          plain
-            ? 'ops-hitl text-label text-content-muted'
-            : convergedTone === 'neutral'
-              ? 'workbench-surface flex flex-wrap items-center justify-between gap-3 rounded-lg border-hairline bg-surface-subtle/60 px-4 py-3 text-label text-content-muted shadow-none transition-opacity duration-200'
-              : 'workbench-surface workbench-surface-done flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-label text-content-muted transition-opacity duration-200',
-          className,
-        )}
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {convergedTone === 'neutral' ? (
-            <MinusCircle className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
-          ) : (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-          )}
-          <div className="min-w-0">{convergedSummary ?? title ?? '已完成'}</div>
-        </div>
-        {convergedAction ? <div className="flex shrink-0 items-center gap-2">{convergedAction}</div> : null}
-      </div>
-    );
-  }
-
-  return (
-    <section
-      className={cn(
-        plain
-          ? 'ops-hitl text-body'
-          : compact
-            ? 'workbench-surface rounded-md px-3 py-2 text-label transition-opacity duration-200'
-            : 'workbench-surface px-5 py-5 text-body transition-opacity duration-200',
-        !plain && state === 'streaming' && 'border-brand/35',
-        className,
-      )}
-    >
-      {!plain && (title || headerExtra) ? (
-        <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
-          {title ? <h4 className="text-body font-semibold text-content">{title}</h4> : <span />}
-          {headerExtra ? <div className="flex items-center gap-2">{headerExtra}</div> : null}
-        </header>
-      ) : null}
-      <div className="space-y-3">{children}</div>
-      {footerActions ? (
-        <footer
-          className={cn(
-            'flex flex-wrap items-center justify-end border-t border-hairline',
-            plain
-              ? 'mt-3.5 gap-2 pt-3 [&_button]:min-h-control-md'
-              : 'mt-4 gap-2 pt-3 [&_button]:min-h-control-sm',
-          )}
-        >
-          {footerActions}
-        </footer>
-      ) : null}
-    </section>
-  );
-}
+export {
+  LiquidSurfaceFrame,
+  type LiquidSurfaceFrameProps,
+  type LiquidSurfaceState,
+} from './liquid-surface-frame.js';
 
 export interface LiquidActionButtonProps extends Omit<ButtonProps, 'onClick' | 'children'> {
   readonly action: LiquidActionSpec;
   readonly componentId?: string;
-  readonly label: string;
+  readonly label: ReactNode;
   readonly triggeredLabel?: string;
+  readonly endAdornment?: ReactNode;
   readonly onSuccess?: (result: unknown) => void;
   readonly onError?: (err: unknown) => void;
 }
@@ -295,6 +190,7 @@ export function LiquidActionButton({
   componentId,
   label,
   triggeredLabel = '已触发',
+  endAdornment,
   disabled,
   onSuccess,
   onError,
@@ -345,6 +241,7 @@ export function LiquidActionButton({
       {busy ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" /> : null}
       {copied ? <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> : null}
       <span>{displayLabel}</span>
+      {!busy && !triggered && !copied ? endAdornment : null}
     </Button>
   );
 }

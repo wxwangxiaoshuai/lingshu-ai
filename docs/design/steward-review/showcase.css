@@ -166,3 +166,12 @@
 .badge.danger{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
 .badge.green{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
 .badge.neutral{background:var(--fog);color:var(--secondary);border:1px solid var(--line)}
+@container (max-width:505px){
+ .ex-title,.ex-body .row,.ex-body .gx-tail,.ex-body .gx-device,.ex-body .gx-meta{flex-wrap:wrap}
+ .ex-title .badge,.ex-body .badge,.exhibit button,.ex-receipt button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .ex-body :is(.gx-stack,.cx-stack,.gx-tail,.gx-device,.row,.st-intel-row,.st-syn-row)>*{min-width:0;max-width:100%}
+ .ex-body :is(input,textarea,select){min-width:0;max-width:100%}
+}
+.ex-conversation .ex-receipt{flex-wrap:wrap}
+.ex-receipt .row{flex-wrap:wrap;max-width:100%}
+.ex-conversation .gx-meta > span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }

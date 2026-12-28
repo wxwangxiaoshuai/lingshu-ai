@@ -7,7 +7,6 @@ import {
   Compass,
   Copy,
   Lock,
-  Radar,
   Sparkles,
 } from 'lucide-react';
 import { Button } from '../button.js';
@@ -18,6 +17,8 @@ import {
   LiquidSurfaceFrame,
   useOptionalLiquidActionDispatch,
 } from './liquid-action-button.js';
+import { A2uiMeta, A2uiStats } from './a2ui-card-chrome.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface MapPoiCompetitorRadarCardRenderProps extends MapPoiCompetitorRadarCardProps {
   readonly readonlyMode?: boolean;
@@ -33,7 +34,7 @@ const AUDIT_STATUS_MAP = {
  * Feature 923 C 端《门店 POI 体检与 3km/5km 竞品雷达卡》（lingshu.business 受信任轨道）
  * 严格遵循 A2UI 五类动作（LOCAL_UI / INSPECT_NAV / AGENT_CONTINUE），零 fetch、零外链、零紫色、零抽屉
  */
-export function MapPoiCompetitorRadarCard({
+function MapPoiCompetitorRadarCardInner({
   storeName,
   storeAddress,
   healthScore,
@@ -114,7 +115,11 @@ export function MapPoiCompetitorRadarCard({
   );
 
   return (
-    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
+    <LiquidSurfaceFrame
+      state="interactive"
+      title={`${storeName} · 门店 POI 与商圈竞品体检`}
+      footerActions={footerActions}
+    >
       <div className="flex flex-col gap-4">
         <span className="sr-only" aria-live="polite">
           {copyFeedback}
@@ -122,11 +127,7 @@ export function MapPoiCompetitorRadarCard({
         {/* 上半区：自家门店 4 平台 POI 一致性健康分 */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2 text-body font-semibold text-content">
-              <Radar className="size-4 text-brand shrink-0" aria-hidden="true" />
-              <span>{storeName} · 门店 POI 与商圈竞品体检</span>
-            </div>
-            <p className="text-caption text-content-muted">{storeAddress}</p>
+            <A2uiMeta items={[storeAddress]} />
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge tone={healthScore >= 80 ? 'green' : healthScore >= 50 ? 'orange' : 'red'}>
@@ -149,7 +150,7 @@ export function MapPoiCompetitorRadarCard({
             return (
               <div
                 key={poi.platform}
-                className="rounded-lg border border-border-subtle bg-surface p-2.5 flex flex-col gap-2"
+                className="a2ui-syn-row flex-col items-stretch"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -233,11 +234,25 @@ export function MapPoiCompetitorRadarCard({
             ) : null}
           </div>
 
+          <A2uiStats
+            items={[
+              { label: `周边 ${(actualRadiusMeters / 1000).toFixed(0)} 公里竞品`, value: `${competitors.length} 家` },
+              {
+                label: '高频痛点',
+                value: firstPain?.weakness ?? '暂无',
+              },
+              {
+                label: '建议切入',
+                value: firstPain?.counterAngle ?? '持续观察',
+              },
+            ]}
+          />
+
           <div className="flex flex-col gap-2">
             {competitors.map((comp, idx) => (
               <div
                 key={`${comp.name}_${idx}`}
-                className="rounded-lg border border-border-subtle bg-surface p-3 flex flex-col gap-2"
+                className="a2ui-intel-row"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -290,7 +305,7 @@ export function MapPoiCompetitorRadarCard({
           <InlineCallout tone="info">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                连接灵枢桌面端可解锁大众点评/抖音门店真实评价核验（当前基于官方地图 API 与公网公开口碑生成首版）。
+                连接畅营家桌面端可解锁大众点评/抖音门店真实评价核验（当前基于官方地图 API 与公网公开口碑生成首版）。
               </span>
               <LiquidActionButton
                 label="前往桌面端设置"
@@ -302,5 +317,14 @@ export function MapPoiCompetitorRadarCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function MapPoiCompetitorRadarCard(props: Parameters<typeof MapPoiCompetitorRadarCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="map_poi_competitor_radar">
+      <MapPoiCompetitorRadarCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

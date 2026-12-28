@@ -62,6 +62,23 @@ describe('AgentConversationCanvas', () => {
     expect(screen.queryByLabelText('历史会话列表')).toBeNull();
   });
 
+  it('壳层承接标题时由 canvasBar 展示会话名与会话选项', () => {
+    render(
+      <AgentConversationCanvas
+        hideHeader
+        identity={{ agentCode: 'orchestrator', name: 'AI 经营总管家' }}
+        canvasBar={<div>周末空档 · 老客邀约</div>}
+        hasMessages
+        emptyCanvas={<div>空态</div>}
+        messageStream={<div data-testid="stream">历史消息</div>}
+        composer={<div data-testid="bottom-composer">底部输入</div>}
+      />,
+    );
+
+    expect(screen.getByText('周末空档 · 老客邀约')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'AI 经营总管家' })).toBeNull();
+  });
+
   it('支持 headerTitle 覆盖、可选 sidebar 展示与只读归档提示', () => {
     render(
       <AgentConversationCanvas

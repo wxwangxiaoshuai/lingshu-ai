@@ -1,0 +1,262 @@
+/* 卡片使用所在对话列的宽度，避免侧栏展开时仍按整个视口排版。 */
+@layer utilities {
+  .workbench-surface[data-business-card] {
+    --color-content: var(--ref-wb-ink);
+    --color-content-muted: var(--ref-wb-secondary);
+    --color-content-subtle: var(--ref-wb-muted);
+    color: var(--color-content);
+    & .text-content { color: var(--color-content); }
+    & .text-content-muted { color: var(--color-content-muted); }
+    & .text-content-subtle { color: var(--color-content-subtle); }
+    font-size: 14px;
+    line-height: 1.74;
+    & :is(.a2ui-exhibit-title,.a2ui-exhibit-footer,.a2ui-meta,.a2ui-meta-bar) {
+      flex-wrap: wrap;
+    }
+    & .a2ui-exhibit-heading { min-width: min(8em, 100%); }
+    & .a2ui-exhibit-title > div { flex-shrink: 1; flex-wrap: wrap; max-width: 100%; }
+    & .a2ui-exhibit-footer button { white-space: normal; max-width: 100%; }
+    & :is(.a2ui-exhibit-body,.a2ui-change,.a2ui-meta,.a2ui-list-item,.a2ui-device) > * { min-width: 0; }
+    & .a2ui-facts dd { margin: 0; }
+    & .a2ui-exhibit-footer:empty { display: none; }
+    & .a2ui-exhibit-footer > button + button { margin-inline-start: 0; }
+  }
+
+  .workbench-surface:is([data-business-card="wecom_code_confirm"],[data-business-card="lead_handoff"],
+    [data-business-card="credit_insufficient"],[data-business-card="kb_chunk_edit_confirm"],
+    [data-business-card="business_profile_update"],[data-business-card="personal_memory_notice"]) {
+    width: min(100%, 550px);
+    align-self: flex-start;
+    border-radius: 16px;
+    box-shadow: none;
+  }
+
+  .workbench-surface[data-business-card="routine_config_confirm"] {
+    width: min(100%, 532px);
+    border-radius: 16px;
+    box-shadow: none;
+    & .a2ui-exhibit-title { margin-inline: 24px; padding: 21px 0 0; border: 0; gap: 9px; }
+    & .a2ui-exhibit-glyph { width: 20px; height: 22px; background: transparent; }
+    & .a2ui-exhibit-glyph svg { width: 20px; height: 20px; }
+    & .a2ui-exhibit-heading { font-size: 16px; }
+    & .a2ui-facts { padding-top: 19px; border-top: 1px solid var(--ref-wb-surface-line); row-gap: 14px; }
+    & .a2ui-exhibit-body { padding: 16px 24px 19px; }
+    & .a2ui-exhibit-footer { padding: 1px 24px 20px; border: none; }
+  }
+
+  .workbench-surface[data-business-card="connector_auth"] {
+    width: min(100%, 514px);
+    background: linear-gradient(115deg,var(--ref-wb-shell-1),var(--color-surface) 62%) 0 0/100% 80px no-repeat,var(--color-surface);
+    & .a2ui-exhibit-title { padding: 21px 0 18px; gap: 13px; }
+    & .a2ui-exhibit-glyph {
+      width: 42px; height: 42px; border-radius: 13px;
+      background: linear-gradient(145deg,var(--ref-wb-cobalt-1),var(--color-brand) 58%,var(--ref-wb-cobalt-2));
+      color: var(--ref-white);
+    }
+    & .a2ui-exhibit-glyph svg { width: 23px; height: 23px; }
+    & .a2ui-exhibit-body { padding-block: 14px; }
+    & .a2ui-list-item { padding: 0; border: 0; display: flex; align-items: baseline; gap: 10px; }
+    & .a2ui-list-item svg { flex: none; color: var(--color-brand-action); align-self: center; }
+    & .a2ui-exhibit-footer button:first-child:not(:only-child) { border-color: transparent; box-shadow: none; }
+    & .a2ui-exhibit-footer button:last-child { min-width: 116px; }
+    & .a2ui-letter { padding: 0; background: none; }
+    & .a2ui-cite-list { gap: 10px; }
+    & .a2ui-exhibit-heading::after {
+      content: "MCP 连接器"; display: block; color: var(--color-content-muted);
+      font-size: 12px; font-weight: 400; margin-top: 2px;
+    }
+    & .a2ui-exhibit-footer { padding-block: 7px 19px; border: none; }
+  }
+
+  @container (max-width: 505px) {
+    .workbench-surface[data-business-card] {
+      & .a2ui-exhibit-title { margin-inline: 13px; padding-block: 13px; gap: 7px; }
+      & .a2ui-exhibit-heading { font-size: 15px; }
+      & .a2ui-exhibit-body { padding: 15px 13px; }
+      & .a2ui-exhibit-footer { padding: 12px; gap: 7px; }
+      & .a2ui-exhibit-footer button { padding: 5px 9px; font-size: 12px; }
+      & .a2ui-facts { gap: 12px 18px; }
+      & .a2ui-shot-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      & .a2ui-asset-grid { grid-template-columns: minmax(0,1fr); }
+      & .a2ui-change { flex-direction: column; }
+      & .a2ui-change > svg { margin: 0; align-self: center; transform: rotate(90deg); }
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .workbench-surface[data-business-card]:not([data-phase="skeleton"]) > .a2ui-exhibit-body,
+    .a2ui-receipt[data-business-card] { animation: reveal-business-content 320ms cubic-bezier(.2,.6,.25,1); }
+  }
+}
+@keyframes reveal-business-content {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@layer utilities {
+  .workbench-surface.team-invite[data-business-card] {
+    width: min(100%, 536px);
+    border-radius: 16px;
+    box-shadow: none;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    container-type: inline-size;
+    & > .a2ui-exhibit-body { padding: 22px 22px 0; }
+    & h3 { font-size: 20px; line-height: 1.42; margin: 10px 0 3px; font-weight: 600; letter-spacing: .005em; }
+    & small { display: flex; font-size: 13px; }
+    & p, & .invite-rules { font-size: 13px; color: var(--color-content-muted); }
+    & .rv-mail { flex: none; }
+    & .invite-rules { display: flex; gap: 19px; flex-wrap: wrap; margin-top: 18px; }
+    & .invite-rules span { display: flex; align-items: center; gap: 7px; }
+    & .invite-rules svg { color: var(--color-content-subtle); }
+    & > footer { padding: 18px 22px 19px; border: none; gap: 7px; justify-content: flex-end; }
+    & > footer button { min-height: 35px; padding-inline: 15px; font-size: 14px; }
+    & > footer > button:first-child:not(:only-child) { border: none; box-shadow: none; margin: 0; }
+    @container (max-width: 410px) {
+      & .rv-mail { width: 74px; }
+      & .invite-rules { gap: 8px 14px; }
+      & h3 { font-size: 17px; }
+    }
+  }
+}
+
+@layer utilities {
+  .workbench-surface:is(.destination-card,.transfer-card,[data-business-card="temp_hire_confirm"]) {
+    width: min(100%,536px);
+    border-radius: 16px;
+    box-shadow: none;
+    & .agent-seal {
+      display: grid; place-items: center; position: relative; flex: none;
+      width: 45px; height: 45px; border-radius: 50%;
+      background: var(--color-brand-subtle); color: var(--color-brand-action);
+    }
+    & .agent-seal i {
+      display: grid; place-items: center; position: absolute; right: -1px; bottom: -1px;
+      border-radius: 50%; border: 2px solid var(--color-surface); width: 17px; height: 17px;
+      color: var(--color-surface); background: var(--color-success);
+    }
+  }
+  .workbench-surface.destination-card[data-business-card] {
+    & .a2ui-exhibit-body { padding: 0; }
+    & .destination-link {
+      width: 100%; height: auto; display: block; padding: 17px 22px;
+      white-space: normal; text-align: left; border-radius: 15px; color: var(--color-content);
+    }
+  }
+  .workbench-surface.transfer-card[data-business-card] {
+    & > .a2ui-exhibit-body { padding: 22px 22px 0; }
+    & .transfer-details {
+      display: grid; gap: 12px; margin-top: 18px; padding: 17px 0 15px;
+      border-block: 1px solid var(--ref-wb-surface-line);
+    }
+    & .transfer-details p {
+      display: grid; align-items: center; grid-template-columns: 16px 4em minmax(0,1fr);
+      gap: 9px; color: var(--color-content-muted); font-size: 13px;
+    }
+    & .transfer-details b { font-weight: 500; color: var(--color-content); }
+    & > footer { border: none; }
+  }
+}
+
+@layer utilities {
+  .a2ui-capsule:is([data-business-card="kb_citations"],[data-business-card="web_sources"]) {
+    width: fit-content; max-width: 100%; padding: 7px 11px; border-radius: 12px;
+    &.source-warning { background: var(--color-warning-subtle); color: var(--color-warning); }
+    &.source-warning .text-content-muted { color: inherit; }
+  }
+  .workbench-surface.temporary-agent[data-business-card] {
+    width: min(100%, 536px);
+    line-height: 1.6;
+    border-radius: 16px;
+    box-shadow: none;
+    & > .a2ui-exhibit-body { padding: 22px 22px 19px; }
+    & > footer { margin-inline: 22px; padding: 18px 0 19px; gap: 7px; border-top: 1px solid var(--color-hairline); }
+    & > footer button { min-height: 35px; padding-inline: 15px; font-size: 14px; }
+    & .collaboration-cost { margin-right: auto; font-size: 13px; color: var(--color-content-muted); }
+    & .collaboration-cost b { color: var(--color-content); font-size: 19px; margin-left: 3px; }
+    & .collaboration-job { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+    & .collaboration-job > div:first-child > small {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px;
+      color: var(--color-brand-action); font-weight: 500;
+    }
+    & small span { font-weight: 400; color: var(--color-content-subtle); margin-left: 5px;
+      padding-left: 11px; border-left: 1px solid var(--color-hairline); line-height: 1.1; }
+    & h3 { font-size: 20px; line-height: 1.42; margin: 10px 0 3px; font-weight: 600; }
+    & p { font-size: 13px; color: var(--color-content-muted); }
+    & .collaboration-art {
+      position: relative; isolation: isolate; width: 86px; height: 86px; margin-right: 8px;
+      display: grid; place-items: center; flex: none;
+    }
+    & .collaboration-art::before, & .collaboration-art::after {
+      content: ''; position: absolute; inset: 0; background: var(--ref-wb-wash-mint);
+      transform: rotate(9deg); border-radius: 11px; z-index: -2;
+    }
+    & .collaboration-art::after { transform: rotate(5deg); background: var(--ref-wb-line-paper); z-index: -1; }
+    & .collaboration-art img { width: 86px; height: 86px; object-fit: cover; border: 2px solid var(--color-surface); border-radius: 11px; }
+    & .collaboration-art small { position: absolute; left: 8px; bottom: 8px; font-size: 11px; color: var(--color-surface);
+      padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb,var(--color-content) 70%,transparent); }
+  }
+  .workbench-surface.destination-card .destination-link .agent-seal svg { width: 22px; height: 22px; }
+  .workbench-surface.destination-card .destination-link .ml-auto { width: 20px; height: 20px; }
+}
+
+@layer utilities {
+  .workbench-surface.a2ui-loading {
+    & .a2ui-exhibit-title > span, & .a2ui-exhibit-body > div {
+      display: inline-block;
+      background: linear-gradient(90deg,var(--ref-wb-skeleton) 25%,var(--ref-wb-sheen) 50%,var(--ref-wb-skeleton) 75%);
+      background-size: 200% 100%;
+      border-radius: 6px;
+    }
+    & .a2ui-exhibit-title > span:first-child { width: 32px; height: 32px; border-radius: 9px; }
+    & .a2ui-exhibit-title > span:nth-child(2) { width: 42%; height: 18px; }
+    & .a2ui-exhibit-title > span:last-child { width: 68px; height: 22px; border-radius: 99px; margin-left: auto; }
+    & .a2ui-exhibit-body { line-height: 1.74; font-size: 14px; }
+    & .a2ui-exhibit-body > div:first-child { width: 88%; height: 14px; }
+    & .a2ui-exhibit-body > div:nth-child(2) { width: 72%; height: 14px; margin-top: 10px; }
+    & .a2ui-exhibit-body > div:last-child { width: 100%; height: 68px; margin-top: 14px; border-radius: 10px; }
+    @media (prefers-reduced-motion: no-preference) {
+      & .a2ui-exhibit-title > span, & .a2ui-exhibit-body > div {
+        animation: surface-shimmer 1.6s linear infinite;
+      }
+    }
+  }
+  .a2ui-receipt[data-business-card] {
+    gap: 11px; overflow-wrap: anywhere;
+    & > div:first-child { gap: 11px; }
+    & > div:last-child { max-width: 100%; flex-wrap: wrap; }
+    & button { max-width: 100%; white-space: normal; }
+  }
+}
+@keyframes surface-shimmer { to { background-position: -200% 0; } }
+@layer utilities {
+  .workbench-surface[data-business-card="connector_auth"] {
+    & .connector-identity { display: inline-flex; align-items: center; gap: 5px; color: var(--ref-wb-muted); font-size: 13px; }
+    & .a2ui-exhibit-footer button:first-child:not(:only-child) { background: transparent; }
+    & .a2ui-list-item { font-weight: 500; }
+  }
+  .workbench-surface[data-business-card="credit_insufficient"] .a2ui-meter-track { background: var(--color-brand-subtle); }
+  .workbench-surface[data-business-card] .a2ui-exhibit-footer { gap: 11px; }
+  .workbench-surface[data-business-card] .a2ui-exhibit-footer button { border-radius: 9px; line-height: 1.6; }
+  .workbench-surface.team-invite[data-business-card] .a2ui-exhibit-footer { gap: 7px; }
+}
+@layer utilities {
+  .workbench-surface.workbench-plan[data-business-card] {
+    width: min(100%,536px);
+    border-radius: 16px;
+    box-shadow: none;
+    & .plan-segments { display: flex; gap: 5px; margin: 17px 0 10px; }
+    & .plan-segments span { height: 5px; flex: 1; background: var(--ref-wb-wash-blue); border-radius: 8px; }
+    & .plan-segments [data-status=completed] { background: var(--color-brand); }
+    & .plan-segments [data-status=in_progress] { background: var(--ref-wb-line-sky); }
+    & .plan-segments [data-status=failed] { background: var(--color-danger); }
+    & .plan-segments [data-status=waiting_approval] { background: var(--color-warning); }
+    & > .a2ui-exhibit-body { padding: 22px 22px 0; }
+    & > footer { border-top: 0; padding: 18px 22px 19px; }
+    & > footer button:first-child { padding-inline: 0; }
+    @container (max-width: 410px) {
+      & > footer { padding-inline: 13px; gap: 7px; }
+      & > .a2ui-exhibit-body { padding-inline: 13px; }
+    }
+  }
+}

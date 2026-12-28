@@ -501,7 +501,7 @@ export function createDesktopService(deps: DesktopServiceDeps) {
       const deviceId = IdFactory.desktopDevice();
       const finalName = input.deviceName?.trim() || session.claimedMeta.deviceName;
 
-      let tenantName = '灵枢商家';
+      let tenantName = '畅营家商家';
       let storeName: string | null = null;
       try {
         const txRes = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
@@ -536,7 +536,7 @@ export function createDesktopService(deps: DesktopServiceDeps) {
             lastSeenAt: new Date(),
           });
           const store = targetStoreId ? await storeRepository.findById(tx, ctx.tenantId, targetStoreId) : null;
-          return { tenantName: tenant.name ?? '灵枢商家', storeName: store?.name ?? null };
+          return { tenantName: tenant.name ?? '畅营家商家', storeName: store?.name ?? null };
         });
         tenantName = txRes.tenantName;
         storeName = txRes.storeName;
@@ -580,7 +580,7 @@ export function createDesktopService(deps: DesktopServiceDeps) {
         status: 'CONFIRMED' as const,
         deviceId: parsed.deviceId as string,
         deviceSecret: parsed.deviceSecret as string,
-        tenantName: (parsed.tenantName as string) ?? '灵枢商家',
+        tenantName: (parsed.tenantName as string) ?? '畅营家商家',
         storeName: (parsed.storeName as string | null) ?? null,
       };
     },

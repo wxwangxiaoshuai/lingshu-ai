@@ -145,6 +145,19 @@ export function registerMerchantAgentRoutes(
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });
 
+  app.post('/agent/sessions/:sessionId/plan/cancel', { preHandler: [writeAuth] }, async (req, reply) => {
+    const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
+    const body = parseOrThrow(
+      z.object({
+        planId: z.string().trim().min(1).max(64).optional(),
+        reason: z.string().trim().max(200).optional(),
+      }),
+      req.body ?? {},
+    );
+    const data = await deps.agentService.cancelSessionPlan(req.tenantContext!, sessionId, body);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
   app.delete('/agent/sessions/:sessionId', { preHandler: [writeAuth] }, async (req, reply) => {
     const { sessionId } = parseOrThrow(z.object({ sessionId: SessionIdSchema }), req.params);
     const data = await deps.agentService.deleteSession(req.tenantContext!, sessionId);

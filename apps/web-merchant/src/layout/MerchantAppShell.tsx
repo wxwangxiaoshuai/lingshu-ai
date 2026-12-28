@@ -199,7 +199,7 @@ export function MerchantAppShell() {
   const canvasMode = currentPrimary?.canvasMode ?? 'standard';
 
   const brand = (
-    <Link to="/workbench" aria-label="灵枢 AI 首页" className="flex items-center gap-2">
+    <Link to="/workbench" aria-label="畅营家首页" className="flex items-center gap-2">
       <BrandLogo compactOnMobile />
     </Link>
   );
@@ -256,7 +256,7 @@ export function MerchantAppShell() {
         storageKey="ls.merchant.sidebar.collapsed"
         navAriaLabel="商家端主导航"
         brand={brand}
-        searchPlaceholder="搜索员工、技能、功能"
+        searchPlaceholder="搜索任务、员工、功能…"
         onSearchTrigger={() => setCommandOpen(true)}
         topbarLeading={topbarLeading}
         topbarTrailing={topbarTrailing}

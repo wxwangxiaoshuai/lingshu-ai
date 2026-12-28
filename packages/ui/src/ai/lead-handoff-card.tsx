@@ -2,10 +2,12 @@ import {
   LEAD_HANDOFF_STATE_LABELS,
   type LeadHandoffCardProps,
 } from '@lingshu/shared';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { InlineCallout } from '../banner.js';
 import { StatusBadge, type TagTone } from '../tag.js';
+import { A2uiDevice, A2uiFacts } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface LeadHandoffCardViewProps extends Omit<LeadHandoffCardProps, 'fromAgentCode' | 'toAgentCode'> {
   readonly fromAgentCode?: string;
@@ -26,7 +28,7 @@ const STATUS_TONE: Readonly<Record<'DISPATCHED' | 'ACCEPTED' | 'COMPLETED' | 'DE
  * - 白底 + 1px outline，唯一底部操作栏，零 Drawer、零底层 fetch（U7/U8）；
  * - 覆盖 DISPATCHED / ACCEPTED / COMPLETED / DEGRADED 四态并向下兼容旧版极简 props。
  */
-export function LeadHandoffCard({
+function LeadHandoffCardInner({
   cardRefId,
   handoffId = null,
   leadId,
@@ -99,26 +101,26 @@ export function LeadHandoffCard({
           {customerName ? ` · ${customerName}` : ''} · {statusLabel}
         </span>
       }
+      convergedAction={!readonlyMode ? (
+        <LiquidActionButton label="前往线索中心" variant="ghost"
+          action={{ kind: 'INSPECT_NAV', target: { routePath: crmRoute } }} />
+      ) : null}
       footerActions={footerActions}
     >
       <div className="space-y-2.5 [overflow-wrap:anywhere]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-body font-semibold text-content">
-            <Sparkles className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-            <span>{fromLabel}</span>
-            <ArrowRight className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />
-            <span>{toLabel}</span>
-          </div>
-          {customerName ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-label font-medium text-content">{customerName}</span>
-              {sourceChannelName ? <StatusBadge tone="gray">{sourceChannelName}</StatusBadge> : null}
-              {intentTag ? <StatusBadge tone="blue">{intentTag}</StatusBadge> : null}
-            </div>
-          ) : null}
-        </div>
-
-        {summary ? <p className="text-body text-content-muted leading-relaxed">{summary}</p> : null}
+        <A2uiDevice>
+          <span className="font-medium text-content">{fromLabel}</span>
+          <ArrowRight className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />
+          <span className="font-medium text-content">{toLabel}</span>
+        </A2uiDevice>
+        <A2uiFacts
+          rows={[
+            ...(customerName ? ([['顾客', customerName]] as const) : []),
+            ...(sourceChannelName ? ([['来源渠道', sourceChannelName]] as const) : []),
+            ...(intentTag ? ([['意向', intentTag]] as const) : []),
+            ...(summary ? ([['意向摘要', summary]] as const) : []),
+          ]}
+        />
 
         {isDegraded ? (
           <InlineCallout tone="warn">
@@ -127,5 +129,14 @@ export function LeadHandoffCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function LeadHandoffCard(props: Parameters<typeof LeadHandoffCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="lead_handoff">
+      <LeadHandoffCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

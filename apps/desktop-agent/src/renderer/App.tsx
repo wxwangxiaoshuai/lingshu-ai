@@ -269,7 +269,7 @@ export function DesktopTrayApp() {
     >
       <div className="flex items-center justify-between gap-3 px-5 py-3">
         <DesktopIdentity
-          tenant={state.tenantName ?? '灵枢助手'}
+          tenant={state.tenantName ?? '畅营家助手'}
           store={state.storeName ?? '全店通用'}
           online={state.connected}
         />
@@ -373,7 +373,7 @@ export function DesktopTrayApp() {
       {dragging ? (
         <Surface tone="plan" className="pointer-events-none absolute inset-3 flex items-center justify-center">
           <div className="space-y-1 text-center">
-            <Heading level={2} size="section">松开鼠标，立即投递到灵枢素材箱</Heading>
+            <Heading level={2} size="section">松开鼠标，立即投递到畅营家素材箱</Heading>
             <Text size="label" tone="muted">支持 JPG / PNG / WebP / HEIC / MP4 / MOV，自动去重入库</Text>
           </div>
         </Surface>

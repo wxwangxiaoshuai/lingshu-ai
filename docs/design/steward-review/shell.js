@@ -105,7 +105,7 @@ function drawMast(){
   const activeTopic=topics.find(t=>t.id===state.active)
   const scopeTag=activeTopic?`<span class="badge neutral scope-pill">${esc(activeTopic.scope||'仅自己可见')}</span>`:''
   const pausedTag=state.pausedRoutines?`<span class="nav-count amber" aria-label="${state.pausedRoutines} 项托管需关注">${state.pausedRoutines}</span>`:''
-  // 真实顶栏：单店折叠下拉只读展示门店名，多店才可下拉切换；右侧保留消息通知、帮助与账号账本菜单（管家播报固定在左侧会话栏顶部）
+  // 真实顶栏：单店折叠下拉只读展示门店名，多店才可下拉切换；右侧保留消息通知、帮助与账号账本菜单（管家播报与管家设置并列）
   const storeEl=state.multi
     ? btn('storeMenu',icon('Store',16)+`<span class="ellipsis">飞扬美发 · ${esc(state.store)}</span>`+icon('ChevronDown',14),'shop','aria-haspopup="true"')
     : `<span class="shop readonly-shop" title="单店模式默认隐藏门店切换">${icon('Store',16)}<span class="ellipsis">飞扬美发</span></span>`

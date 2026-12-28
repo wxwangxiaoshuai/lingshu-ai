@@ -171,7 +171,7 @@ export function createSysAssetsPack(
     name: 'sys_assets_sync_desktop',
     displayName: '同步电脑本地素材目录',
     description:
-      '通知商家已绑定的在线灵枢桌面端，对其已授权白名单本地素材目录执行增量去重同步入 932 素材库（严禁传递本地路径）。',
+      '通知商家已绑定的在线畅营家桌面端，对其已授权白名单本地素材目录执行增量去重同步入 932 素材库（严禁传递本地路径）。',
     parameters: syncDesktopParams,
     requiredPermission: 'workspace.chat',
     executionMode: 'ASYNC_HANDS',

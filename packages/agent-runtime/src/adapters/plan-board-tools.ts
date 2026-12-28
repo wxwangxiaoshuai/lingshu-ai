@@ -97,6 +97,8 @@ export function buildPlanBoardSurfaceMessages(
   const allDone =
     state.steps.length > 0 &&
     state.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
+  const effectiveStatus = state.status ?? (allDone ? 'COMPLETED' : 'ACTIVE');
+  const shouldCollapse = effectiveStatus === 'CANCELLED' || effectiveStatus === 'COMPLETED' || allDone;
   const surfaceId = SurfaceIdSchema.parse(`sfc_plan_${state.planId}`);
   const updateMsg: A2UIV1Message = {
     version: '1.0',
@@ -110,8 +112,10 @@ export function buildPlanBoardSurfaceMessages(
           props: {
             planId: state.planId,
             goal: state.goal,
+            status: effectiveStatus,
             steps: state.steps,
-            collapsedByDefault: allDone,
+            collapsedByDefault: shouldCollapse,
+            ...(state.cancelReason ? { cancelReason: state.cancelReason } : {}),
           },
         },
       ],
@@ -134,6 +138,7 @@ export function buildPlanBoardSurfaceMessages(
 
 /** 格式化未完成规划白板的轻量动态尾注（注入 Layer 5，保护 Prompt Cache） */
 export function formatActivePlanBoardTailHint(state: PlanBoardState): string | null {
+  if (state.status === 'CANCELLED' || state.status === 'COMPLETED') return null;
   const allDone =
     state.steps.length > 0 &&
     state.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
@@ -145,7 +150,7 @@ export function formatActivePlanBoardTailHint(state: PlanBoardState): string | n
   const currentPart = currentStep
     ? `；当前步骤：${currentStep.stepId}「${currentStep.title}」(${currentStep.status})`
     : '';
-  return `[当前活跃任务计划(planId=${state.planId})] 目标：${state.goal}（进度 ${doneCount}/${state.steps.length}${currentPart}）。步骤失败必须来自本轮真实工具错误，禁止未调用业务工具就标记 failed。`;
+  return `[当前活跃任务计划(planId=${state.planId})] 目标：${state.goal}（进度 ${doneCount}/${state.steps.length}${currentPart}）。步骤失败必须来自本轮真实工具错误，禁止未调用业务工具就标记 failed；若用户明确放弃或切换至无关任务，可调用 plan_close 结束旧计划。`;
 }
 
 const PLAN_WRITE_PARAMS_SCHEMA = z.object({
@@ -171,7 +176,12 @@ const PLAN_STEP_UPDATE_PARAMS_SCHEMA = z.object({
   deliveredSummary: z.string().trim().max(240).optional(),
 });
 
-/** 构造总管家专属多步规划白板工具集（plan_write / plan_step_update） */
+const PLAN_CLOSE_PARAMS_SCHEMA = z.object({
+  planId: z.string().trim().min(1).max(64),
+  reason: z.string().trim().max(200).optional(),
+});
+
+/** 构造总管家专属多步规划白板工具集（plan_write / plan_step_update / plan_close） */
 export function createPlanBoardTools(deps: {
   readonly store: PlanBoardStorePort;
   readonly threadId: AgentThreadId;
@@ -198,6 +208,7 @@ export function createPlanBoardTools(deps: {
       const saved = await deps.store.upsertPlanBoard(ctx, deps.threadId, () => ({
         planId,
         goal: args.goal,
+        status: 'ACTIVE',
         steps,
         updatedAtIso: nowIso,
         collapsedByDefault: false,
@@ -227,6 +238,9 @@ export function createPlanBoardTools(deps: {
       const saved = await deps.store.upsertPlanBoard(ctx, deps.threadId, (current) => {
         if (!current || current.planId !== args.planId) {
           throw AppError.notFound(`未找到对应的任务计划：${args.planId}`);
+        }
+        if (current.status === 'CANCELLED') {
+          throw AppError.conflict('当前任务计划已结束，无法继续更新步骤');
         }
         const matched = current.steps.some((s) => s.stepId === args.stepId);
         if (!matched) {
@@ -263,6 +277,7 @@ export function createPlanBoardTools(deps: {
         const allDone = nextSteps.every((s) => s.status === 'completed' || s.status === 'skipped');
         return {
           ...current,
+          status: allDone ? 'COMPLETED' : 'ACTIVE',
           steps: nextSteps,
           updatedAtIso: nowIso,
           collapsedByDefault: allDone,
@@ -282,5 +297,48 @@ export function createPlanBoardTools(deps: {
     },
   };
 
-  return [planWriteTool, planStepUpdateTool];
+  const planCloseTool: ToolSpec<typeof PLAN_CLOSE_PARAMS_SCHEMA> = {
+    name: 'plan_close',
+    displayName: '结束当前任务计划',
+    description:
+      '当用户明确放弃当前多步计划或切换到无关新任务时，结束当前活跃计划并保留已完成步骤成果，原位折叠计划卡片。',
+    parameters: PLAN_CLOSE_PARAMS_SCHEMA,
+    requiredPermission: 'workspace.chat',
+    timeoutMs: 8_000,
+    retryable: true,
+    async execute(ctx, args): Promise<ToolA2uiResultMarker> {
+      const nowIso = new Date().toISOString();
+      const saved = await deps.store.upsertPlanBoard(ctx, deps.threadId, (current) => {
+        if (!current || current.planId !== args.planId) {
+          throw AppError.notFound(`未找到对应的任务计划：${args.planId}`);
+        }
+        const allDone =
+          current.steps.length > 0 &&
+          current.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
+        // 已结束或已完成的计划保持终态，避免把 COMPLETED 覆盖成 CANCELLED
+        if (current.status === 'CANCELLED' || current.status === 'COMPLETED' || allDone) {
+          return current;
+        }
+        return {
+          ...current,
+          status: 'CANCELLED',
+          updatedAtIso: nowIso,
+          cancelledAtIso: nowIso,
+          collapsedByDefault: true,
+          ...(args.reason ? { cancelReason: args.reason } : {}),
+        };
+      });
+
+      return {
+        __a2uiSurfaces: buildPlanBoardSurfaceMessages(saved, false),
+        data: {
+          ok: true,
+          planId: saved.planId,
+          status: saved.status ?? 'CANCELLED',
+        },
+      };
+    },
+  };
+
+  return [planWriteTool, planStepUpdateTool, planCloseTool];
 }

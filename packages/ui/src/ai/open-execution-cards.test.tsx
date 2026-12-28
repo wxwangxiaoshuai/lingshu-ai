@@ -88,6 +88,7 @@ describe('WebSourcesCard & MediaGenerationCard', () => {
     fireEvent.click(previewBtn);
     expect(onInspectModal).toHaveBeenCalledWith({
       modalKind: 'media_preview',
+      source: 'generated',
       refId: 'file_01hqabc',
     });
 

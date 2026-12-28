@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { A2UISurfaceRenderer } from './a2ui-renderer.js';
 import './a2ui-business-cards.js';
 import { WorkbenchQueueStrip } from './workbench-queue-strip.js';
+import { WorkbenchTaskControls } from './workbench-task-controls.js';
 import { WorkbenchTurnControlBar } from './workbench-turn-control-bar.js';
 
 afterEach(() => {
@@ -284,11 +285,43 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
         onReconnect={onReconnect}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '查看进度' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看进度并重连' }));
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 
-  it('WorkbenchQueueStrip 支持折叠展开、Enter 保存行内编辑、Esc 取消与撤回', async () => {
+  it('WorkbenchTaskControls 在输入坞内展示暂停停止与待确认取消本轮', () => {
+    const running: ActiveTurnViewDto = {
+      turnId: IdFactory.agentTurn(),
+      threadId: IdFactory.agentThread(),
+      status: 'RUNNING',
+      waitKind: null,
+      deadlineAt: null,
+      pendingSteersCount: 0,
+    };
+    const onPause = vi.fn();
+    const onCancel = vi.fn();
+    const onJump = vi.fn();
+    const { rerender } = render(
+      <WorkbenchTaskControls activeTurn={running} onPause={onPause} onCancel={onCancel} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }));
+    fireEvent.click(screen.getByRole('button', { name: '停止' }));
+    expect(onPause).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <WorkbenchTaskControls
+        activeTurn={{ ...running, status: 'WAITING', waitKind: 'HITL_APPROVAL' }}
+        onCancel={onCancel}
+        onJumpToPendingApproval={onJump}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '待确认' }));
+    expect(onJump).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '取消本轮' })).toBeInTheDocument();
+  });
+
+  it('WorkbenchQueueStrip 支持折叠展开、点编辑回填主输入框、撤回，且不另开输入框', async () => {
     const t1 = IdFactory.agentTurn();
     const t2 = IdFactory.agentTurn();
     const t3 = IdFactory.agentTurn();
@@ -298,28 +331,30 @@ describe('961 工作台三组件状态矩阵与防漂移护栏', () => {
       { turnId: t2, threadId, queueOrder: 2, text: '第二条排队消息', fileCount: 0, fileIds: [], editable: true, createdAt: '2026-12-13T10:01:00.000Z' },
       { turnId: t3, threadId, queueOrder: 3, text: '第三条排队消息', fileCount: 0, fileIds: [], editable: true, createdAt: '2026-12-13T10:02:00.000Z' },
     ];
-    const onEdit = vi.fn().mockResolvedValue(undefined);
+    const onEdit = vi.fn();
     const onWithdraw = vi.fn().mockResolvedValue(undefined);
 
-    render(<WorkbenchQueueStrip items={items} onEdit={onEdit} onWithdraw={onWithdraw} />);
+    const { rerender } = render(<WorkbenchQueueStrip items={items} onEdit={onEdit} onWithdraw={onWithdraw} />);
     expect(screen.getByText('第一条排队消息')).toBeInTheDocument();
     expect(screen.queryByText('第三条排队消息')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
     expect(screen.getByText('第三条排队消息')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!);
-    const input = screen.getByLabelText('编辑排队消息');
-    fireEvent.change(input, { target: { value: '修改后的排队内容' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => {
-      expect(onEdit).toHaveBeenCalledWith(t1, '修改后的排队内容');
-    });
-
     fireEvent.click(screen.getAllByRole('button', { name: '撤回' })[0]!);
     await waitFor(() => {
       expect(onWithdraw).toHaveBeenCalledWith(t1);
     });
+
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!);
+    expect(onEdit).toHaveBeenCalledWith(t1);
+    expect(screen.queryByLabelText('编辑排队消息')).not.toBeInTheDocument();
+
+    rerender(
+      <WorkbenchQueueStrip items={items} editingTurnId={t1} onEdit={onEdit} onCancelEdit={() => {}} onWithdraw={onWithdraw} />,
+    );
+    expect(screen.getByText('正在编辑')).toBeInTheDocument();
+    expect(screen.getByText('编辑第 1 条排队消息')).toBeInTheDocument();
   });
 
   it('WorkbenchQueueStrip 在有活跃任务时支持纯文字一键补充到当前任务，含附件项禁用', async () => {

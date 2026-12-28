@@ -36,7 +36,7 @@ export function createDeviceCredentialStore(deps: {
         return {
           deviceId: parsed.deviceId,
           deviceSecret: parsed.deviceSecret,
-          tenantName: parsed.tenantName ?? '灵枢商家',
+          tenantName: parsed.tenantName ?? '畅营家商家',
           storeName: parsed.storeName ?? null,
         };
       } catch {

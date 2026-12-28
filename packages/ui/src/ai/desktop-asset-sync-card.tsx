@@ -1,11 +1,13 @@
 import type { DesktopAssetSyncCardProps } from '@lingshu/shared';
 import { FolderSync, Image as ImageIcon, Film, Volume2 } from 'lucide-react';
 import { StatusBadge } from '../tag.js';
+import { A2uiDevice, A2uiStats } from './a2ui-card-chrome.js';
 import {
   LiquidActionButton,
   LiquidSurfaceFrame,
   type LiquidSurfaceState,
 } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface DesktopAssetSyncCardRenderProps extends DesktopAssetSyncCardProps {
   readonly readonlyMode?: boolean;
@@ -30,7 +32,7 @@ const LIGHT_BADGE: Readonly<Record<'UNCHECKED' | 'PASS' | 'WARNING' | 'BLOCKED',
 };
 
 /** 922 桌面素材同步工作台 A2UI 业务卡（严格收口五类动作与单卡单态单操作栏） */
-export function DesktopAssetSyncCard({
+function DesktopAssetSyncCardInner({
   batchId,
   state,
   deviceName,
@@ -53,19 +55,19 @@ export function DesktopAssetSyncCard({
 
   const footerActions = readonlyMode ? undefined : (
     <>
-      {(state === 'COMPLETED' || state === 'PARTIAL_BLOCKED') && (
+      {(state === 'SYNCING' || state === 'COMPLETED' || state === 'PARTIAL_BLOCKED') && (
         <>
           <LiquidActionButton
-            label="前往素材库查看"
+            label="在素材库查看"
             variant={passAssetIds.length > 0 ? 'secondary' : 'primary'}
             action={{
               kind: 'INSPECT_NAV',
               target: { routePath: '/assets?source=DESKTOP_SYNC' },
             }}
           />
-          {passAssetIds.length > 0 ? (
+          {state !== 'SYNCING' && passAssetIds.length > 0 ? (
             <LiquidActionButton
-              label="用这批新图写追爆"
+              label="用合规新素材起草内容"
               variant="primary"
               action={{
                 kind: 'AGENT_CONTINUE',
@@ -77,9 +79,9 @@ export function DesktopAssetSyncCard({
           ) : null}
         </>
       )}
-      {state === 'OFFLINE_GUIDANCE' ? (
+      {state === 'OFFLINE_GUIDANCE' || state === 'FAILED' ? (
         <LiquidActionButton
-          label="查看桌面端绑定与授权"
+          label="前往桌面端设置"
           variant="primary"
           action={{
             kind: 'INSPECT_NAV',
@@ -87,9 +89,9 @@ export function DesktopAssetSyncCard({
           }}
         />
       ) : null}
-      {state === 'FAILED' ? (
+      {state === 'FAILED' || (state === 'OFFLINE_GUIDANCE' && folderId) ? (
         <LiquidActionButton
-          label="重新触发同步"
+          label="重试文件夹同步"
           variant="primary"
           action={{
             kind: 'DIRECT_API',
@@ -107,36 +109,26 @@ export function DesktopAssetSyncCard({
       state="interactive"
       title={titleText}
       headerExtra={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
-      footerActions={state === 'SYNCING' ? undefined : footerActions}
+      footerActions={footerActions}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 text-label text-content-muted">
-          <FolderSync className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-          <span>{deviceName ? `来源设备：${deviceName}` : '灵枢桌面助手'}</span>
-          {folderName ? <span>· 目录：{folderName}</span> : null}
-        </div>
+        <A2uiDevice>
+          <FolderSync className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{deviceName ? `来源设备：${deviceName}` : '畅营家桌面助手'}</span>
+          {folderName ? <span>目录：{folderName}</span> : null}
+        </A2uiDevice>
 
-        <p className="text-body text-content leading-relaxed">{summaryZh}</p>
+        <p className="text-body leading-relaxed text-content">{summaryZh}</p>
 
         {stats ? (
-          <div className="grid grid-cols-2 gap-3 border-y border-hairline py-2.5 sm:grid-cols-4">
-            <div>
-              <p className="text-label text-content-muted">新入库</p>
-              <p className="mt-0.5 font-mono tabular-nums text-section font-semibold text-content">{stats.uploaded}</p>
-            </div>
-            <div>
-              <p className="text-label text-content-muted">已去重跳过</p>
-              <p className="mt-0.5 font-mono tabular-nums text-section font-semibold text-content">{stats.dedupSkipped}</p>
-            </div>
-            <div>
-              <p className="text-label text-content-muted">空间拦截</p>
-              <p className="mt-0.5 font-mono tabular-nums text-section font-semibold text-content">{stats.quotaBlocked}</p>
-            </div>
-            <div>
-              <p className="text-label text-content-muted">合规拦截</p>
-              <p className="mt-0.5 font-mono tabular-nums text-section font-semibold text-content">{stats.complianceBlocked}</p>
-            </div>
-          </div>
+          <A2uiStats
+            items={[
+              { label: '已上传', value: `${stats.uploaded} 张` },
+              { label: '去重跳过', value: `${stats.dedupSkipped} 张` },
+              { label: '空间拦截', value: `${stats.quotaBlocked} 张` },
+              { label: '合规拦截', value: `${stats.complianceBlocked} 张` },
+            ]}
+          />
         ) : null}
 
         {previewAssets.length > 0 ? (
@@ -166,5 +158,14 @@ export function DesktopAssetSyncCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function DesktopAssetSyncCard(props: Parameters<typeof DesktopAssetSyncCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="desktop_asset_sync_card">
+      <DesktopAssetSyncCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

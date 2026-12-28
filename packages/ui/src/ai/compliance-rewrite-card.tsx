@@ -11,6 +11,7 @@ import { StatusBadge } from '../tag.js';
 import { Textarea } from '../textarea.js';
 import { ComplianceHighlightedText } from './compliance-highlighted-text.js';
 import { LiquidActionButton, LiquidSurfaceFrame, useLiquidActionDispatch } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface ComplianceFieldDraft {
   readonly key: string;
@@ -32,7 +33,7 @@ export interface ComplianceRewriteCardProps {
 }
 
 /** 多字段合规改写单卡（lingshu.business）：单卡收敛、PASS 字段默认折叠、DIRECT_API 改写/复检、全通过后衔接 LOCAL_UI 复制与 AGENT_CONTINUE */
-export function ComplianceRewriteCard({
+function ComplianceRewriteCardInner({
   decision,
   blockCount,
   warnCount,
@@ -42,7 +43,7 @@ export function ComplianceRewriteCard({
   industry,
   className,
 }: ComplianceRewriteCardProps) {
-  const { dispatch } = useLiquidActionDispatch();
+  const { dispatch, adapter } = useLiquidActionDispatch();
   const [fields, setFields] = useState<ComplianceFieldDraft[]>(() =>
     initialFields && initialFields.length > 0
       ? [...initialFields]
@@ -54,7 +55,9 @@ export function ComplianceRewriteCard({
 
   const curBlockCount = fields.filter((f) => f.decision === 'BLOCK').length;
   const curWarnCount = fields.filter((f) => f.decision === 'WARN').length;
-  const allPassed = fields.length > 0 ? curBlockCount === 0 && curWarnCount === 0 : decision === 'PASS';
+  const allPassed = fields.length > 0 && fields.every(f => f.decision === 'PASS' && f.text.trim());
+  const pending = fields.find(f => f.decision !== 'PASS');
+  const readonly = Boolean(adapter.readonlyMode);
   const combinedText = fields.map((f) => `${f.label}：${f.text}`).join('\n\n');
 
   async function rewriteField(targetKey: string | 'ALL') {
@@ -78,13 +81,16 @@ export function ComplianceRewriteCard({
           }
         | undefined;
 
-      if (res?.rewritten) {
+      if (!res?.rewritten || targetFields.some(f => !res.fieldDecisions?.[f.key] || !res.rewritten?.[f.key]?.trim())) {
+        throw new Error('未收到完整的改写和复检结果，请重试。');
+      }
+      if (res.rewritten) {
         setFields((prev) =>
           prev.map((f) => {
             const nextText = res.rewritten?.[f.key];
-            if (nextText === undefined) return f;
+            if (nextText === undefined || !targetFields.some(t => t.key === f.key && t.text === f.text)) return f;
             // 933：严格按后端真实复检结果更新字段态，严禁硬编码 PASS 造成反导流假绿标
-            const nextDecision = res.fieldDecisions?.[f.key] ?? 'PASS';
+            const nextDecision = res.fieldDecisions?.[f.key] ?? f.decision;
             const nextAnnotations = res.fieldAnnotations?.[f.key] ?? [];
             return { ...f, text: nextText, decision: nextDecision, annotations: nextAnnotations };
           }),
@@ -111,18 +117,24 @@ export function ComplianceRewriteCard({
           ...(industry ? { industry } : {}),
         },
       })) as { readonly decision?: 'PASS' | 'WARN' | 'BLOCK'; readonly annotations?: readonly ComplianceAnnotationItem[] } | undefined;
-      if (res?.decision) {
+      if (!res?.decision) throw new Error('复检结果缺失');
+      if (res.decision) {
         setFields((prev) =>
           prev.map((f) =>
-            f.key === key ? { ...f, decision: res.decision!, annotations: res.annotations ?? [] } : f,
+            f.key === key && f.text === text ? { ...f, decision: res.decision!, annotations: res.annotations ?? [] } : f,
           ),
         );
       }
     } catch {
-      // 失焦复检失败不打断输入
+      setErrorMsg('复检失败，已保留修改，请重新复检。');
     } finally {
       setBusyKey(null);
     }
+  }
+
+  if (!pending && !allPassed) {
+    return <LiquidSurfaceFrame state="converged" convergedTone="neutral"
+      convergedSummary="缺少待核对的文案，暂时无法继续执行。" />;
   }
 
   return (
@@ -135,17 +147,17 @@ export function ComplianceRewriteCard({
           <StatusBadge tone="green">全部字段合规通过</StatusBadge>
         ) : (
           <div className="flex items-center gap-1.5">
-            {curBlockCount > 0 || blockCount > 0 ? (
-              <StatusBadge tone="red">{curBlockCount || blockCount} 项拦截</StatusBadge>
+            {(fields.length ? curBlockCount : blockCount) > 0 ? (
+              <StatusBadge tone="red">{fields.length ? curBlockCount : blockCount} 项拦截</StatusBadge>
             ) : null}
-            {curWarnCount > 0 || warnCount > 0 ? (
-              <StatusBadge tone="orange">{curWarnCount || warnCount} 项建议优化</StatusBadge>
+            {(fields.length ? curWarnCount : warnCount) > 0 ? (
+              <StatusBadge tone="orange">{fields.length ? curWarnCount : warnCount} 项建议优化</StatusBadge>
             ) : null}
           </div>
         )
       }
       footerActions={
-        allPassed ? (
+        readonly ? null : allPassed ? (
           <>
             <LiquidActionButton
               label="复制改写后全文"
@@ -164,28 +176,45 @@ export function ComplianceRewriteCard({
             />
           </>
         ) : (
+          <>
+          {pending && (
+            <Button type="button" variant="secondary" size="sm"
+              disabled={busyKey !== null || !pending.text.trim()}
+              onClick={() => void recheckField(pending.key, pending.text)}>
+              重新复检
+            </Button>
+          )}
           <Button
             type="button"
             variant="primary"
             size="sm"
-            disabled={busyKey !== null}
+            disabled={readonly || busyKey !== null}
             onClick={() => void rewriteField('ALL')}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             {busyKey === 'ALL' ? 'AI 改写中…' : 'AI 一键改写全篇'}
           </Button>
+          </>
         )
       }
     >
       {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
 
-      <div className="divide-y divide-hairline">
+      {!allPassed ? (
+        <InlineCallout tone={curBlockCount > 0 ? 'error' : 'warn'}>
+          {fields.length ? curBlockCount : blockCount} 处拦截 · {fields.length ? curWarnCount : warnCount} 处建议优化。合规字段已默认折叠，失焦自动触发二次复检。
+        </InlineCallout>
+      ) : (
+        <InlineCallout tone="success">全部字段已通过合规复检，可复制全文或继续执行。</InlineCallout>
+      )}
+
+      <div className="flex flex-col gap-2">
         {fields.map((field) => {
           if (field.decision === 'PASS') {
             const isOpen = Boolean(expandedPass[field.key]);
             return (
               <div key={field.key} className="py-2.5 first:pt-0 last:pb-0">
-                <div className="rounded-md bg-surface-subtle/60 px-3 py-2">
+                  <div className="a2ui-list-item">
                   <button
                     type="button"
                     aria-expanded={isOpen}
@@ -210,7 +239,14 @@ export function ComplianceRewriteCard({
           }
 
           return (
-            <div key={field.key} className="space-y-2.5 py-3 first:pt-0 last:pb-0">
+            <div
+              key={field.key}
+              className={
+                field.decision === 'BLOCK'
+                  ? 'a2ui-list-item space-y-2.5 border-danger/30 bg-danger-subtle/30'
+                  : 'a2ui-list-item space-y-2.5 border-warning/30 bg-warning-subtle/30'
+              }
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-label font-semibold text-content">{field.label}</span>
@@ -222,7 +258,7 @@ export function ComplianceRewriteCard({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={busyKey !== null}
+                  disabled={readonly || busyKey !== null}
                   onClick={() => void rewriteField(field.key)}
                 >
                   {busyKey === field.key ? '改写中…' : 'AI 改写此项'}
@@ -233,17 +269,28 @@ export function ComplianceRewriteCard({
               ) : null}
               <Textarea
                 aria-label={`编辑${field.label}`}
+                readOnly={readonly}
                 rows={3}
                 value={field.text}
-                onChange={(e) =>
-                  setFields((prev) => prev.map((f) => (f.key === field.key ? { ...f, text: e.target.value } : f)))
-                }
-                onBlur={(e) => void recheckField(field.key, e.target.value)}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  setFields(prev => prev.map(f => f.key === field.key ? { ...f, text, annotations: [] } : f));
+                }}
+                onBlur={(e) => { if (!readonly && e.target.value.trim()) void recheckField(field.key, e.target.value); }}
               />
             </div>
           );
         })}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function ComplianceRewriteCard(props: Parameters<typeof ComplianceRewriteCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="compliance_rewrite">
+      <ComplianceRewriteCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

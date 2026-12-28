@@ -1,7 +1,9 @@
+import { InlineCallout } from '../banner.js';
 import type { PersonalMemoryNoticeBarProps } from '@lingshu/shared';
 import { BookmarkCheck } from 'lucide-react';
 import { useState } from 'react';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface PersonalMemoryNoticeBarComponentProps extends PersonalMemoryNoticeBarProps {
   readonly readonlyMode?: boolean;
@@ -13,7 +15,7 @@ export interface PersonalMemoryNoticeBarComponentProps extends PersonalMemoryNot
  * - 含 DIRECT_API(memory.undo_personal)「撤销」与 INSPECT_NAV(memory_manager)「管理」；
  * - 撤销后原地收敛为「已撤销该条个人偏好」，不可重复点击。
  */
-export function PersonalMemoryNoticeBar({
+function PersonalMemoryNoticeBarInner({
   memoryId,
   summary,
   resolvedState,
@@ -71,11 +73,18 @@ export function PersonalMemoryNoticeBar({
           </div>
         ) : null}
         {errorMsg ? (
-          <span role="alert" aria-live="polite" className="w-full text-label text-danger">
-            {errorMsg}
-          </span>
+          <div className="w-full"><InlineCallout tone="error">{errorMsg}</InlineCallout></div>
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function PersonalMemoryNoticeBar(props: Parameters<typeof PersonalMemoryNoticeBarInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="personal_memory_notice">
+      <PersonalMemoryNoticeBarInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

@@ -20,7 +20,7 @@ async function main(): Promise<void> {
       port: health.port,
       schedulersEnabled: env.JOB_SCHEDULERS_ENABLED,
     },
-    '灵枢 AI job-worker 独立进程已就绪',
+    '畅营家 job-worker 独立进程已就绪',
   );
 
   let exiting = false;

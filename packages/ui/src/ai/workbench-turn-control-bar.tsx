@@ -5,7 +5,7 @@ import { cn } from '../utils/cn.js';
 
 export type WorkbenchConnectionStatus = 'connected' | 'reconnecting' | 'disconnected';
 
-/** FR-17：离屏待确认审批 / 执行中计划摘要 */
+/** FR-17：离屏待确认审批 / 任务计划摘要 */
 export interface OffscreenTaskSummary {
   readonly kind: 'pending_approval' | 'active_plan';
   readonly surfaceId: string;
@@ -14,6 +14,8 @@ export interface OffscreenTaskSummary {
   readonly remainingCount?: number;
   readonly approvalId?: string;
   readonly planId?: string;
+  /** 计划未完结时的真实静态状态，用于在无轮次运行时区分待确认/受阻/待继续 */
+  readonly planState?: 'waiting_approval' | 'failed' | 'idle';
 }
 
 export interface WorkbenchTurnControlBarProps {
@@ -91,10 +93,11 @@ export function WorkbenchTurnControlBar({
     activeTurn.waitKind !== 'ASYNC_TOOL_HANDS' &&
     activeTurn.waitKind !== 'SUBAGENT' &&
     activeTurn.waitKind !== 'TIMER';
+  const isTurnRunning = activeTurn?.status === 'RUNNING';
   const shouldShowOffscreenTask =
     !showConnectionBanner &&
     Boolean(offscreenTask) &&
-    (offscreenTask?.kind === 'pending_approval' || !isInScreenHitlWaiting);
+    (offscreenTask?.kind === 'pending_approval' || (isTurnRunning && !isInScreenHitlWaiting));
 
   if (shouldShowOffscreenTask && offscreenTask) {
     const isApproval = offscreenTask.kind === 'pending_approval';
@@ -169,7 +172,7 @@ export function WorkbenchTurnControlBar({
   let toneClass = 'border-hairline bg-surface-subtle/70 text-content';
 
   if (connectionStatus === 'disconnected') {
-    statusLabel = '连接已中断，可点击只读核对最新进度';
+    statusLabel = '连接已中断，已保留草稿，不会重复提交写操作。';
     toneClass = 'border-danger/30 bg-danger-subtle/40 text-content';
   } else if (connectionStatus === 'reconnecting') {
     statusLabel = '正在同步最新进展…';
@@ -265,7 +268,7 @@ export function WorkbenchTurnControlBar({
             className="workbench-exec-pill focus-visible:outline-2 focus-visible:outline-focus"
           >
             <RefreshCw className="h-3 w-3 text-content-muted" aria-hidden="true" />
-            <span>查看进度</span>
+            <span>查看进度并重连</span>
           </button>
         ) : null}
 

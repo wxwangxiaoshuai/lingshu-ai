@@ -102,7 +102,7 @@ function exRender(mode=0){
     <div class="ex-reply row">${bird(25)}<b>灵枢</b>${btn('exReplay',icon('Play',13)+'流式回放','link push')}</div>
     ${c.id==='connector_auth'?mcLead():c.subtitle?`<p>${esc(c.subtitle)}</p>`:''}
     ${exPanel(c)}
-   </div><div class="ex-note">100% 对照 packages/shared/src/a2ui-catalog.ts 与 packages/ui/src/ai/ 真实实现 · 离线预览不触发真实扣费或派发</div>`
+   </div><div class="ex-note">离线设计预览 · 示例内容 · 不会触发真实扣费或派发</div>`
   $('.ex-scroll').scrollTop=0
   exMessage=''
 }

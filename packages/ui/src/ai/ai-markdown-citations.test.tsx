@@ -122,8 +122,63 @@ describe('FR-20：句内引用泡泡流式解析、防闪现、嵌套样式与�
       />,
     );
 
-    // 精确高亮「全网第一」且无裸 [kb:99] / [kb:1] 泄露
+    // 精确高亮「全网第一」且无裸 [kb:99] / [kb:1] 泄露，同时保留有效句内引用泡泡
     expect(screen.getByRole('button', { name: '查看合规提示：全网第一' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查看来源：2026 春节门店营业与放假通知.pdf' })).toBeTruthy();
     expect(screen.queryByText(/\[kb:/)).toBeNull();
   });
+
+  it('ComplianceHighlightedText 存在合规标注时仍完整渲染 Markdown（加粗/有序列表/高亮位于加粗内部）', () => {
+    const raw = [
+      '**先补一个卡点**：知识库目前为空。',
+      '',
+      '**第一周先做三件事，成本最低**',
+      '',
+      '1. **AI 搜店首诊**：模拟真实提问。',
+      '2. **出 2 篇内容**：发小红书和抖音。',
+    ].join('\n');
+    const start = raw.indexOf('第一');
+    const end = start + '第一'.length;
+
+    const { container } = render(
+      <ComplianceHighlightedText
+        content={raw}
+        annotations={[
+          {
+            start,
+            end,
+            severity: 'BLOCK',
+            matchedText: '第一',
+            reason: '广告法极限词',
+            suggestedReplacement: '领先',
+          },
+        ]}
+      />,
+    );
+
+    // 1. 不得泄露裸 ** 语法
+    expect(container.textContent).not.toContain('**');
+    // 2. 加粗与有序列表均正确渲染为 HTML 语义节点
+    const strongTexts = Array.from(container.querySelectorAll('strong')).map((el) => el.textContent);
+    expect(strongTexts).toContain('先补一个卡点');
+    expect(strongTexts).toContain('AI 搜店首诊');
+    expect(strongTexts.some((t) => t?.includes('第一周先做三件事'))).toBe(true);
+    expect(container.querySelectorAll('ol > li')).toHaveLength(2);
+    // 3. 高亮词仍精确可交互
+    expect(screen.getByRole('button', { name: '查看合规提示：第一' })).toBeTruthy();
+  });
+});
+
+it('引用浮层随当前权限更新，键盘关闭后不残留摘录', async () => {
+  const { rerender } = render(<AiMarkdown content="营业时间[kb:1]" citationIndex={mockCitationIndex} />);
+  const trigger = screen.getByRole('button', { name: /查看来源/ });
+  fireEvent.click(trigger);
+  expect(screen.getByText(/除夕营业/)).toBeTruthy();
+  const kb = new Map(mockCitationIndex.kb);
+  kb.set(1, { ...kb.get(1)!, unavailableReason: '已撤回访问权限' });
+  rerender(<AiMarkdown content="营业时间[kb:1]" citationIndex={{ ...mockCitationIndex, kb }} />);
+  expect(screen.queryByText(/除夕营业/)).toBeNull();
+  expect(screen.getByText('已撤回访问权限')).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

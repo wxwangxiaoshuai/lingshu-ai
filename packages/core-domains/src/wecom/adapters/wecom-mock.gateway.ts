@@ -145,7 +145,7 @@ export function createWecomMockGateway(): WecomMockGatewayHandle {
     },
 
     async listKfAccounts() {
-      return [{ openKfId: 'wk_mock_default', name: '灵枢门店客服', avatar: 'https://work.weixin.qq.com/mock-kf.png' }];
+      return [{ openKfId: 'wk_mock_default', name: '畅营家门店客服', avatar: 'https://work.weixin.qq.com/mock-kf.png' }];
     },
 
     async listMembers() {

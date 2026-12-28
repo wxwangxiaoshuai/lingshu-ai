@@ -1,10 +1,12 @@
 import type { KbIngestSummaryCardProps } from '@lingshu/shared';
-import { BookOpen, CheckCircle2, FileText, Loader2 } from 'lucide-react';
+import { BookOpen, FileText } from 'lucide-react';
 import { StatusBadge } from '../tag.js';
+import { A2uiListItem, A2uiMeta } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 /** 知识库入库结果摘要卡片（UI-02：L1 自动写回执，支持 INGESTED / PROCESSING 双态） */
-export function KbIngestSummaryCard({
+function KbIngestSummaryCardInner({
   status,
   kbName,
   sourceKind,
@@ -18,6 +20,8 @@ export function KbIngestSummaryCard({
   return (
     <LiquidSurfaceFrame
       state="interactive"
+      title="知识库入库回执"
+      headerExtra={<StatusBadge tone={isIngested ? 'green' : 'blue'}>{isIngested ? '已入库' : '解析入库中'}</StatusBadge>}
       footerActions={
         <>
           <LiquidActionButton
@@ -42,44 +46,38 @@ export function KbIngestSummaryCard({
         </>
       }
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {isIngested ? (
-            <CheckCircle2 className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
-          ) : (
-            <Loader2 className="h-4 w-4 text-brand animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
-          )}
-          <div className="min-w-0">
-            <p className="text-body font-semibold text-content truncate">{kbName}</p>
-            <p className="text-label text-content-muted">
-              {kindLabel} · 共 <span className="tabular-nums font-medium">{itemCount}</span> 项
-            </p>
-          </div>
-        </div>
-        <StatusBadge tone={isIngested ? 'green' : 'blue'}>
-          {isIngested ? '已入库' : '解析入库中'}
-        </StatusBadge>
-      </div>
+      <A2uiMeta items={[kbName, `来源：${kindLabel}`, `共 ${itemCount} 条`]} />
 
       {previewItems.length > 0 ? (
-        <ul className="mt-3 space-y-2 border-t border-hairline pt-2.5">
+        <ul className="space-y-2">
           {previewItems.map((item, idx) => (
-            <li key={`${item.title}_${idx}`} className="flex items-start gap-2">
-              {sourceKind === 'QA' ? (
-                <BookOpen className="h-3.5 w-3.5 text-content-muted mt-0.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <FileText className="h-3.5 w-3.5 text-content-muted mt-0.5 shrink-0" aria-hidden="true" />
-              )}
-              <div className="min-w-0">
-                <p className="text-label font-medium text-content break-words">{item.title}</p>
-                {item.subtitle ? (
-                  <p className="text-label text-content-muted break-words line-clamp-2">{item.subtitle}</p>
-                ) : null}
+            <A2uiListItem key={`${item.title}_${idx}`}>
+              <div className="flex items-start gap-2">
+                {sourceKind === 'QA' ? (
+                  <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
+                ) : (
+                  <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
+                )}
+                <div className="min-w-0">
+                  <p className="break-words text-label font-medium text-content">{item.title}</p>
+                  {item.subtitle ? (
+                    <p className="line-clamp-2 break-words text-label text-content-muted">{item.subtitle}</p>
+                  ) : null}
+                </div>
               </div>
-            </li>
+            </A2uiListItem>
           ))}
         </ul>
       ) : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function KbIngestSummaryCard(props: Parameters<typeof KbIngestSummaryCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="kb_ingest_summary">
+      <KbIngestSummaryCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {AssetViewSchema,IdFactory} from '@lingshu/shared';
-import {AssetPickerCard,AssetUnderstandCard,LibraryCapacity,LibraryCard,LibraryPreview,LibraryDrop,LibraryAnchor,LibraryTitle} from '@lingshu/ui';
+import {AssetPickerCard,AssetUnderstandCard,LibraryCapacity,LibraryCard,LibraryPreview,LibraryDrop,LibraryAnchor,LibraryTitle,LiquidActionProvider} from '@lingshu/ui';
 import {Specimen} from '../Section';
 
 const sample=AssetViewSchema.parse({
@@ -27,11 +27,13 @@ export function LibrarySpecimen() {
       <LibraryDrop disabled trial={false} choose={()=>undefined}/>
     </div>
     <div className="sm:col-span-3 grid gap-4 md:grid-cols-2">
-      <AssetPickerCard readonlyMode items={[
-        {assetId:sample.id,title:'门店招牌实拍',mediaType:'IMAGE',light:'PASS',aspectRatio:'4:3',leads:12},
-        {assetId:IdFactory.asset(),title:'口播探店视频',mediaType:'VIDEO',light:'WARNING',aspectRatio:'9:16',durationMs:35000,leads:4},
-      ]}/>
-      <AssetUnderstandCard readonlyMode id={sample.id} revision={1} title={sample.title} analysis="STORED_ONLY" light="UNCHECKED"/>
+      <LiquidActionProvider surfaceId="sfc_gallery_library" catalogId="lingshu.business" adapter={{}}>
+        <AssetPickerCard readonlyMode items={[
+          {assetId:sample.id,title:'门店招牌实拍',mediaType:'IMAGE',light:'PASS',aspectRatio:'4:3',leads:12},
+          {assetId:IdFactory.asset(),title:'口播探店视频',mediaType:'VIDEO',light:'WARNING',aspectRatio:'9:16',durationMs:35000,leads:4},
+        ]}/>
+        <AssetUnderstandCard readonlyMode id={sample.id} revision={1} title={sample.title} analysis="STORED_ONLY" light="UNCHECKED"/>
+      </LiquidActionProvider>
     </div>
     {show && <LibraryPreview asset={sample} url={url} onClose={()=>setShow(false)}/>}
   </Specimen>;

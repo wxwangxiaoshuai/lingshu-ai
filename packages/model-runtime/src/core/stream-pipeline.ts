@@ -274,12 +274,14 @@ export async function* executeStreamWithGovernance<T = string>(
         const ids = new Set<string>();
         for (const call of toolCalls) {
           const def = definitions.get(call.toolName);
-          if (!def || !call.toolCallId || ids.has(call.toolCallId)) throw new Error('工具调用无效或重复');
+          if (!def || !call.toolCallId || ids.has(call.toolCallId)) {
+            throw new Error(`工具调用无效或重复（${call.toolName || 'unknown'}）`);
+          }
           ids.add(call.toolCallId);
           const valid = def.rawJsonSchema
             ? validateArgsByRawJsonSchema(def.rawJsonSchema, call.args).ok
             : def.parameters.safeParse(call.args).success;
-          if (!valid) throw new Error('工具参数未通过校验');
+          if (!valid) throw new Error(`工具参数未通过校验（${call.toolName}）`);
         }
 
         // 流尾结构化校验 + L1/L2 轻量修复（流式不做 L3 二次上游调用）
@@ -431,6 +433,15 @@ export async function* executeStreamWithGovernance<T = string>(
         const classified = classifyProviderError(err, req.signal);
         lastErrorCode = classified.code;
         if (classified.code === 'MODEL_ABORTED') finalStatus = 'ABORTED';
+        const detailRecord =
+          classified.appError.detail && typeof classified.appError.detail === 'object'
+            ? (classified.appError.detail as Record<string, unknown>)
+            : null;
+        const rawUpstream = detailRecord?.['upstreamMessage'];
+        const upstreamDetail =
+          typeof rawUpstream === 'string' && rawUpstream.trim().length > 0
+            ? rawUpstream.trim()
+            : null;
         attempts.push({
           attempt: idx + 1,
           modelKey: candidate.modelKey,
@@ -438,7 +449,10 @@ export async function* executeStreamWithGovernance<T = string>(
           status: 'FAILED',
           latencyMs: Date.now() - attemptStartMs,
           errorCode: classified.code,
-          reason: classified.appError.message,
+          reason:
+            upstreamDetail && upstreamDetail !== classified.appError.message
+              ? `${classified.appError.message}：${upstreamDetail}`
+              : classified.appError.message,
         });
         if (classified.countsAsCircuitFailure) {
           await deps.circuitBreaker.recordFailure(candidate.modelKey, plan.circuitPolicy);

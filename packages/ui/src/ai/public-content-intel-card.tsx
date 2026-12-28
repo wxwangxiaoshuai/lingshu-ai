@@ -4,11 +4,13 @@ import {
   isSafeExternalHttpUrl,
   type PublicContentIntelCardProps,
 } from '@lingshu/shared';
-import { ChevronDown, ChevronUp, ExternalLink, Flame } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiListItem } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface PublicContentIntelCardRenderProps extends PublicContentIntelCardProps {
   readonly canGenerate?: boolean;
@@ -24,7 +26,7 @@ function formatMetric(value: number | null | undefined): string {
  * 925 公域爆款情报卡（UI-01 · lingshu.business 受信任轨道）
  * 全部交互收口于 LOCAL_UI / INSPECT_NAV / AGENT_CONTINUE，零 fetch、零 window.open、零紫色。
  */
-export function PublicContentIntelCard({
+function PublicContentIntelCardInner({
   mode,
   keyword,
   platformLabel,
@@ -79,32 +81,26 @@ export function PublicContentIntelCard({
     ) : undefined;
 
   return (
-    <LiquidSurfaceFrame state="interactive" footerActions={footerActions}>
+    <LiquidSurfaceFrame
+      state="interactive"
+      title={`「${keyword}」公域爆款情报`}
+      headerExtra={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
+      footerActions={footerActions}
+    >
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Flame className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="truncate text-body font-semibold text-content">
-                「{keyword}」爆款情报
-              </div>
-              <div className="truncate text-label text-content-muted">
-                {accountLabel ? `采集账号：${accountLabel}` : '公域高赞内容线索'}
-                {items.length > 0 ? ` · 共 ${items.length} 条` : ''}
-              </div>
-            </div>
-          </div>
-          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-        </div>
+        <p className="text-label text-content-muted">
+          {accountLabel ? `采集账号：${accountLabel}` : '公域高赞内容线索'}
+          {items.length > 0 ? ` · 共 ${items.length} 条` : ''}
+        </p>
 
         {visibleItems.length > 0 ? (
-          <ul className="divide-y divide-hairline rounded-lg border border-hairline">
+          <ul className="a2ui-intel-list">
             {visibleItems.map((item, idx) => {
               const safeUrl = isSafeExternalHttpUrl(item.url) ? item.url : null;
               return (
-                <li key={item.workId} className="flex flex-col gap-1.5 px-3 py-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
+                <A2uiListItem key={item.workId}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 basis-48">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-caption text-content-muted tabular-nums">
                           {idx + 1}.
@@ -187,7 +183,7 @@ export function PublicContentIntelCard({
                       </div>
                     ) : null}
                   </div>
-                </li>
+                </A2uiListItem>
               );
             })}
           </ul>
@@ -238,5 +234,14 @@ export function PublicContentIntelCard({
         ) : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function PublicContentIntelCard(props: Parameters<typeof PublicContentIntelCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="public_content_intel_card">
+      <PublicContentIntelCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

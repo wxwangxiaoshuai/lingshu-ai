@@ -58,7 +58,7 @@ describe('L5 Delegation / Handoff / AsyncInbox UI components', () => {
     expect(screen.getByText('↳ 已协同 内容合规官 完成复核')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: '查看结果' }));
     expect(onInspect).toHaveBeenCalledWith({ modalKind: 'subagent_result', refId: 'dlg_1' });
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    fireEvent.click(screen.getByRole('button', { name: '重试此步' }));
     expect(onRetry).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '收起明细', expanded: true }));
     const toggle = await screen.findByRole('button', { name: '展开明细', expanded: false });

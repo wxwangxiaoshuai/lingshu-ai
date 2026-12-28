@@ -122,7 +122,7 @@ export function AsrPlayground({ target, config, modelsByKey }: AsrPlaygroundProp
             {(c) => (
               <TextInput
                 {...c}
-                placeholder="如 灵枢, 企微, 算力积分…"
+                placeholder="如 畅营家, 企微, 算力积分…"
                 value={hotwordsText}
                 onChange={(e) => setHotwordsText(e.target.value)}
               />

@@ -10,7 +10,7 @@ import {
   TextInput,
   TooltipProvider,
 } from '@lingshu/ui';
-import { Bell, Search, Sparkles } from 'lucide-react';
+import { Bell, PanelLeftClose, Search, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { MerchantRole } from '../../session/merchant-session';
 import { buildSessionListSubtitle, getSessionVisibilityOptions } from './workbench-rules';
@@ -104,10 +104,25 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
           返回对话
         </Button>
       ) : null}
-      <Button type="button" variant="primary" size="md" onClick={props.onCreateNew} className="w-full justify-center">
-        <Sparkles aria-hidden="true" />
-        新对话
-      </Button>
+      <div className="flex shrink-0 items-center gap-2">
+        <Button type="button" variant="rail" size="md" onClick={props.onCreateNew}>
+          <Sparkles aria-hidden="true" />
+          新会话
+        </Button>
+        {props.onCollapse ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="收起会话列表"
+            title="收起会话列表"
+            onClick={props.onCollapse}
+            className="max-sm:hidden"
+          >
+            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
 
       {props.onSelectBroadcast ? (
         <Button
@@ -146,7 +161,8 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
         prefixIcon={<Search className="size-4" />}
         controlSize="md"
         className="workbench-rail-find"
-        placeholder="搜索对话… (⌘K)"
+        placeholder="搜索会话"
+        suffix={<kbd className="workbench-kbd">⌘ K</kbd>}
         value={props.keyword}
         onChange={(e) => props.onKeywordChange(e.target.value)}
       />
@@ -169,7 +185,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
           {props.sessions.length === 0 && !props.loading ? (
             <div className="px-2 pt-10 text-center">
               <Text as="p" size="label" tone="subtle">
-                新对话会显示在这里
+                新会话会显示在这里
               </Text>
             </div>
           ) : null}
@@ -223,7 +239,7 @@ export function WorkbenchSidebarPanel(props: WorkbenchSidebarPanelProps) {
               onClick={props.onLoadMore}
               className="w-full justify-center"
             >
-              {props.loading ? '加载中…' : '加载更多'}
+              {props.loading ? '加载中…' : '加载更多历史会话'}
             </Button>
           </div>
         ) : null}

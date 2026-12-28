@@ -14,18 +14,18 @@ export interface AboutDialogProps {
 }
 
 /**
- * 「关于灵枢」弹层：版本与第三方字体声明。
+ * 「关于畅营家」弹层：版本与第三方字体声明。
  * HarmonyOS Sans 许可要求在产品内显著声明，因此入口放在头像菜单，双端共用。
  */
 export function AboutDialog(props: AboutDialogProps) {
   const base = props.fontsBasePath ?? '/fonts';
   return (
-    <Modal trigger={props.trigger} open={props.open} onOpenChange={props.onOpenChange} title="关于灵枢 AI">
+    <Modal trigger={props.trigger} open={props.open} onOpenChange={props.onOpenChange} title="关于畅营家">
       <div className="space-y-5">
         <div className="flex items-center gap-3">
           <BrandMark size={40} title="" />
           <div>
-            <Text as="div" weight="semibold">灵枢 AI</Text>
+            <Text as="div" weight="semibold">畅营家</Text>
             <Text as="div" size="label" tone="muted" mono>版本 {props.version}</Text>
           </div>
         </div>

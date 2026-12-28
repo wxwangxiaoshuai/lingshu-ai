@@ -12,7 +12,9 @@ import {
   ScrollArea,
   StatusBadge,
   Text,
+  WorkbenchBroadcastInbox,
   type LiquidActionHostAdapter,
+  type WorkbenchBroadcastInboxItem,
 } from '@lingshu/ui';
 import { Bell, PanelLeft, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -77,6 +79,89 @@ export function ProactiveBroadcastView({
   const pausedAttentionCount = summary?.pausedAttentionCount ?? 0;
   const windowStart = summary?.reachWindow.startHm ?? '08:30';
   const windowEnd = summary?.reachWindow.endHm ?? '20:00';
+
+  const toInboxItem = (item: ProactiveBroadcastItemDto): WorkbenchBroadcastInboxItem => {
+    const payload = item.cardPayload;
+    const pending = item.broadcastKind !== 'BRIEF';
+    return {
+      id: item.id,
+      title: payload.title,
+      timeLabel: payload.timestampLabel,
+      summary: payload.summaryText ?? payload.bullets?.[0] ?? payload.metaHint ?? payload.title,
+      actionLabel: payload.primaryNavLabel ?? payload.draftChatLabel ?? (pending ? '去处理' : '看分析'),
+      tone: pending ? 'warning' : 'brand',
+      kind: item.broadcastKind === 'BRIEF' ? 'brief' : pending && item.broadcastKind !== 'MORNING_DIGEST' ? 'compliance' : 'approval',
+    };
+  };
+
+  const openInboxItem = (id: string) => {
+    const item = items.find((entry) => entry.id === id);
+    if (!item) return;
+    const payload = item.cardPayload;
+    if (payload.primaryNavPath) {
+      adapter.onSafeNavigate?.(payload.primaryNavPath);
+      return;
+    }
+    if (payload.allowDraftChat) {
+      adapter.onDraftChat?.({
+        broadcastId: item.id,
+        briefTitle: payload.title,
+        briefSummary: (payload.summaryText ?? payload.bullets?.slice(0, 3).join('；') ?? payload.title).slice(0, 900),
+        ...(payload.routineId ? { routineId: payload.routineId } : {}),
+        ...(payload.draftPrompt ? { draftPrompt: payload.draftPrompt } : {}),
+      });
+    }
+  };
+
+  const emptyState = (
+    <EmptyState
+      title="还没有管家播报"
+      description="开启周期经营简报或积分阈值巡检后，总管家会按时段向这里投递待办与经营动态。"
+      action={
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button type="button" variant="primary" size="sm" onClick={onOpenManageRoutines}>
+            新建托管任务
+          </Button>
+          <Button type="button" variant="secondary" size="sm" onClick={onAskOrchestratorSetup}>
+            让总管家帮我建一个
+          </Button>
+        </div>
+      }
+    />
+  );
+
+  if (embedded) {
+    const pending = items.filter((item) => item.broadcastKind !== 'BRIEF').map(toInboxItem);
+    const updates = items.filter((item) => item.broadcastKind === 'BRIEF').map(toInboxItem);
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ScrollArea ariaLabel="管家播报列表" className="min-h-0 flex-1">
+          <div className="px-1 py-2">
+            <WorkbenchBroadcastInbox
+              pending={pending}
+              updates={updates}
+              loading={loading}
+              empty={emptyState}
+              onOpen={openInboxItem}
+            />
+            {nextCursor ? (
+              <div className="pt-2 text-center">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={loadingMore}
+                  onClick={() => void handleLoadMore()}
+                >
+                  {loadingMore ? '加载中…' : '加载更早播报'}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </ScrollArea>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">

@@ -81,6 +81,39 @@ describe('plan_write / plan_step_update 与 A2UI v1.0 固定 surfaceId 更新', 
     expect(formatActivePlanBoardTailHint(stored!)).toBeNull();
   });
 
+  it('plan_close 不得把已完成计划覆盖为 CANCELLED', async () => {
+    let stored: PlanBoardState | null = {
+      planId: 'p_done',
+      goal: '已完成计划',
+      status: 'COMPLETED',
+      steps: [{ stepId: 's1', title: '步骤 1', ownerLabel: 'AI 总管家', status: 'completed' }],
+      updatedAtIso: new Date().toISOString(),
+      collapsedByDefault: true,
+    };
+    const store: PlanBoardStorePort = {
+      async getPlanBoard() {
+        return stored;
+      },
+      async upsertPlanBoard(_ctx, _threadId, mutate) {
+        stored = mutate(stored);
+        return stored!;
+      },
+    };
+    const tools = createPlanBoardTools({ store, threadId: IdFactory.agentThread() });
+    const planClose = tools.find((tool) => tool.name === 'plan_close');
+    expect(planClose).toBeTruthy();
+    const closeRes = await planClose!.execute(
+      ctx,
+      { planId: 'p_done', reason: '误关' },
+      new AbortController().signal,
+    );
+    expect(stored?.status).toBe('COMPLETED');
+    expect(stored?.cancelReason).toBeUndefined();
+    expect(isToolA2uiResultMarker(closeRes)).toBe(true);
+    if (!isToolA2uiResultMarker(closeRes)) throw new Error('expected marker');
+    expect(closeRes.data).toMatchObject({ ok: true, planId: 'p_done', status: 'COMPLETED' });
+  });
+
   it('buildPlanBoardSurfaceMessages 严格输出标准 A2UI v1.0 帧且通过共享校验器', () => {
     const msgs = buildPlanBoardSurfaceMessages(
       {

@@ -191,10 +191,17 @@ export function getGreetingByHour(hour: number, userName?: string): string {
   return userName ? `${prefix}，${userName}` : prefix;
 }
 
-/** 工作台首屏问候（对齐 workbench.html：你好，称呼） */
+/** 工作台首屏问候（对齐 steward-review：你好，称呼） */
 export function getWorkbenchGreeting(userName?: string): string {
   const name = userName?.trim();
   return name ? `你好，${name}` : '你好';
+}
+
+/** 首屏角色提示，帮助老板 / 店长 / 运营识别当前意图卡口径 */
+export function getWorkbenchRoleHint(role: MerchantRole): string {
+  if (role === 'tenant_owner') return '老板视角';
+  if (role === 'store_manager') return '店长视角';
+  return '运营视角';
 }
 
 /** 会话列表相对时间：让标题相近的多条会话可互相区分 */
@@ -239,88 +246,79 @@ export function buildSessionListSubtitle(input: {
   return parts.join(' · ');
 }
 
-/** 角色自适应可编辑结构化意图启动器（每项均绑定与文案语义对应的图标） */
+/** 角色自适应意图卡：点击只回填草稿，不自动挂载技能、不直接发送 */
 export function getRoleIntentStarters(role: MerchantRole): readonly IntentStarterItem[] {
   if (role === 'tenant_owner') {
     return [
       {
-        id: 'owner_campaign',
-        icon: 'campaign',
-        title: '周末怎么吸引',
-        emphasis: '顾客到店？',
-        description: '策划到店引流活动，并给出图文笔记与合规建议',
-        prompt: '帮我策划本周末的到店引流活动，输出一套小红书图文笔记文案和合规自检建议。',
+        id: 'owner_probe',
+        icon: 'search',
+        title: 'AI 搜店实测',
+        description: '帮我测一下顾客在豆包、DeepSeek 搜「华阳细软发烫发」能不能找到我们店。',
+        prompt: '帮我测一下顾客在豆包、DeepSeek 搜「华阳细软发烫发」能不能找到我们店。',
       },
       {
-        id: 'owner_brief',
-        icon: 'analytics',
-        title: '这周的客户',
-        emphasis: '都从哪来？',
-        description: '复盘各渠道获客与内容转化',
-        prompt: '请帮我复盘本周各渠道的获客与内容转化表现，给出下周最值得优先推进的 3 项动作。',
+        id: 'owner_invite',
+        icon: 'send',
+        title: '周末老客邀约',
+        description: '帮我写一条自然一点的周末老客邀约，发之前先给我确认。',
+        prompt: '帮我写一条自然一点的周末老客邀约，发之前先给我确认。',
       },
       {
         id: 'owner_compliance',
         icon: 'compliance',
-        title: '这段文案',
-        emphasis: '有违规风险吗？',
-        description: '检查广告法与平台违规并给出改写',
-        prompt: '请帮我检查下面这段推广文案是否存在广告法或平台违规风险，并给出合规改写建议。',
+        title: '文案合规自检',
+        description: '帮我检查这段宣传语能不能发：「保证烫后完全不伤发，全城最好口碑」。',
+        prompt: '帮我检查这段宣传语能不能发：「保证烫后完全不伤发，全城最好口碑」。',
       },
     ];
   }
   if (role === 'store_manager') {
     return [
       {
-        id: 'mgr_xhs',
-        icon: 'note',
-        title: '帮本店写一篇',
-        emphasis: '小红书种草？',
-        description: '突出门店特色体验、真实口碑与合规表达',
-        prompt: '请为本店写一篇小红书种草图文笔记，包含吸引点击的标题、正文结构和标签建议。',
+        id: 'mgr_invite',
+        icon: 'send',
+        title: '周末老客邀约',
+        description: '帮我给上月烫发没回来的老客拟一条自然回访话术，我确认后再下发。',
+        prompt: '帮我给上月烫发没回来的老客拟一条自然回访话术，我确认后再下发。',
       },
       {
         id: 'mgr_leads',
-        icon: 'leads',
-        title: '高意向客户',
-        emphasis: '怎么跟进？',
-        description: '针对比价、观望与预约改期客户生成自然回复模板',
-        prompt: '帮我准备 3 套门店高意向客户的私信跟进话术，覆盖询问价格、犹豫观望和预约到店场景。',
+        icon: 'message',
+        title: '评论区挖线索',
+        description: '扫一下我们最近那条细软发视频的评论区，把有到店意向的挑出来。',
+        prompt: '扫一下我们最近那条细软发视频的评论区，把有到店意向的挑出来。',
       },
       {
-        id: 'mgr_script',
-        icon: 'video',
-        title: '30 秒探店',
-        emphasis: '脚本怎么拍？',
-        description: '包含黄金 3 秒开场、镜头分镜与合规口播词',
-        prompt: '帮我写一份 30 秒的门店探店短视频脚本，包含开场钩子、分镜画面和口播文案。',
+        id: 'mgr_hours',
+        icon: 'store',
+        title: '更新营业时间',
+        description: '把总店营业时间更新为 09:00–21:00，并同步到公开名片。',
+        prompt: '把总店营业时间更新为 09:00–21:00，并同步到公开名片。',
       },
     ];
   }
   return [
     {
-      id: 'op_reply',
-      icon: 'reply',
-      title: '这条回复',
-      emphasis: '怎样更自然？',
-      description: '兼顾亲切语气、引导到店与平台合规要求',
-      prompt: '请帮我润色以下客户咨询回复，要求语气亲切自然且不触发平台违规：\n',
-    },
-    {
-      id: 'op_copy',
-      icon: 'note',
-      title: '今天的朋友圈',
-      emphasis: '写哪三条？',
-      description: '配图建议 + 3 条不同风格的短文案',
-      prompt: '请帮我写 3 条适合今天发布的门店朋友圈种草短文案，并给出配图建议。',
-    },
-    {
       id: 'op_check',
       icon: 'compliance',
-      title: '发出去之前',
-      emphasis: '先做合规自检？',
-      description: '快速排查违禁词并替换安全表述',
-      prompt: '请帮我检查以下待发布文案的合规风险，并直接标出需要修改的地方：\n',
+      title: '文案合规自检',
+      description: '帮我看看这篇小红书草稿里有没有违禁词或绝对化表述。',
+      prompt: '帮我看看这篇小红书草稿里有没有违禁词或绝对化表述。',
+    },
+    {
+      id: 'op_viral',
+      icon: 'scissors',
+      title: '爆款拆解起草',
+      description: '帮我找最近热门的细软发烫发作品，拆解开头钩子并起草门店版脚本。',
+      prompt: '帮我找最近热门的细软发烫发作品，拆解开头钩子并起草门店版脚本。',
+    },
+    {
+      id: 'op_minutes',
+      icon: 'file',
+      title: '整理例会待办',
+      description: '从协作文档里找出本周例会纪要，帮我整理待办清单。',
+      prompt: '从协作文档里找出本周例会纪要，帮我整理待办清单。',
     },
   ];
 }

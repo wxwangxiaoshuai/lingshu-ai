@@ -106,7 +106,7 @@ export function AdminAppShell() {
   }, [navGroups]);
 
   const brand = (
-    <Link to="/overview" aria-label="灵枢 AI 管理控制台首页" className="flex items-center">
+    <Link to="/overview" aria-label="畅营家管理控制台首页" className="flex items-center">
       <BrandLogo size="sm" badge={<StatusBadge tone="blue">管理控制台</StatusBadge>} />
     </Link>
   );

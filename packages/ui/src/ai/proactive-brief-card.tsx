@@ -2,11 +2,13 @@ import type { ProactiveBriefProps } from '@lingshu/shared';
 import { useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { StatusBadge } from '../tag.js';
+import { A2uiListItem, A2uiStats } from './a2ui-card-chrome.js';
 import {
   LiquidActionButton,
   LiquidSurfaceFrame,
   type LiquidSurfaceState,
 } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface ProactiveBriefCardComponentProps extends ProactiveBriefProps {
   readonly readonlyMode?: boolean;
@@ -25,7 +27,7 @@ const KIND_BADGE: Readonly<
 };
 
 /** 主动播报简报与预警卡（UI-03：纯白轻描边 + 唯一底部操作栏，严格归口 A2UI 五类动作） */
-export function ProactiveBriefCard({
+function ProactiveBriefCardInner({
   broadcastId,
   broadcastKind,
   routineId,
@@ -147,35 +149,34 @@ export function ProactiveBriefCard({
           {metaHint ? <span>· {metaHint}</span> : null}
         </div>
 
-        {summaryText ? <p className="text-body text-content leading-relaxed">{summaryText}</p> : null}
+        {summaryText && (broadcastKind === 'THRESHOLD_ALERT' || broadcastKind === 'CREDIT_SKIP'
+          ? <InlineCallout tone="warn">{summaryText}</InlineCallout>
+          : <p className="text-body text-content leading-relaxed">{summaryText}</p>)}
 
         {metrics && metrics.length > 0 ? (
-          <div className="grid grid-cols-1 gap-3 border-y border-hairline py-3 sm:grid-cols-3">
-            {metrics.map((m) => (
-              <div key={m.label} className="min-w-0">
-                <p className="text-label text-content-muted">{m.label}</p>
-                <p className="mt-0.5 font-mono tabular-nums text-section font-semibold text-content">{m.value}</p>
-                {m.delta ? <p className="mt-0.5 text-label text-content-subtle">{m.delta}</p> : null}
-              </div>
-            ))}
-          </div>
+          <A2uiStats
+            items={metrics.map((m) => ({
+              label: m.label,
+              value: m.value,
+              hint: m.delta,
+            }))}
+          />
         ) : null}
 
         {bullets && bullets.length > 0 ? (
-          <ul className="space-y-1.5 text-body text-content">
+          <ul className="flex flex-col gap-2">
             {bullets.map((line, idx) => (
-              <li key={idx} className="flex items-start gap-2">
-                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true" />
+              <A2uiListItem key={idx}>
                 <span className="min-w-0 leading-relaxed">{line}</span>
-              </li>
+              </A2uiListItem>
             ))}
           </ul>
         ) : null}
 
         {alertRows && alertRows.length > 0 ? (
-          <ul className="divide-y divide-hairline border-t border-hairline">
+          <ul className="flex flex-col gap-2">
             {alertRows.map((row, idx) => (
-              <li key={idx} className="py-2.5">
+              <A2uiListItem key={idx}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-body font-medium text-content">{row.title}</span>
                   {row.firstTriggeredAtLabel ? (
@@ -185,7 +186,7 @@ export function ProactiveBriefCard({
                   ) : null}
                 </div>
                 <p className="mt-1 text-label text-content-muted">{row.detail}</p>
-              </li>
+              </A2uiListItem>
             ))}
           </ul>
         ) : null}
@@ -194,5 +195,14 @@ export function ProactiveBriefCard({
         {errorMsg ? <InlineCallout tone="error">{errorMsg}</InlineCallout> : null}
       </div>
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function ProactiveBriefCard(props: Parameters<typeof ProactiveBriefCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="proactive_brief">
+      <ProactiveBriefCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

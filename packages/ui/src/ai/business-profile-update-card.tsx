@@ -4,7 +4,7 @@ import {
   type BusinessProfileUpdateCardProps,
   type HitlApprovalResolvedState,
 } from '@lingshu/shared';
-import { ArrowRight, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { InlineCallout } from '../banner.js';
 import { Button } from '../button.js';
@@ -12,7 +12,9 @@ import { Checkbox } from '../checkbox.js';
 import { SelectInput } from '../select.js';
 import { StatusBadge } from '../tag.js';
 import { Textarea } from '../textarea.js';
+import { A2uiChange } from './a2ui-card-chrome.js';
 import { LiquidActionButton, LiquidSurfaceFrame } from './liquid-action-button.js';
+import { A2uiCardNameProvider } from './a2ui-card-glyphs.js';
 
 export interface BusinessProfileUpdateCardComponentProps extends BusinessProfileUpdateCardProps {
   readonly readonlyMode?: boolean;
@@ -23,7 +25,7 @@ export interface BusinessProfileUpdateCardComponentProps extends BusinessProfile
  * - 支持多店老板在头部切换「品牌通用 / 指定门店」作用域；
  * - 逐项 Checkbox 勾选 + 行内微调，通过 HITL_DECISION(APPROVED_WITH_EDITS) 提交，零私自 fetch（U8）。
  */
-export function BusinessProfileUpdateCard({
+function BusinessProfileUpdateCardInner({
   approvalId,
   scope: initialScope,
   storeId: initialStoreId,
@@ -182,7 +184,7 @@ export function BusinessProfileUpdateCard({
           const isEditing = editingKey === item.key;
           const currentVal = draftValues[item.key] ?? item.afterValue;
           return (
-            <div key={item.key} className="rounded-md border border-outline/70 p-3">
+            <div key={item.key} className="a2ui-list-item">
               <div className="flex items-start justify-between gap-2">
                 {showButtons ? (
                   <Checkbox
@@ -201,7 +203,7 @@ export function BusinessProfileUpdateCard({
                     onClick={() => setEditingKey(isEditing ? null : item.key)}
                   >
                     <Pencil className="h-3 w-3" aria-hidden="true" />
-                    {isEditing ? '完成' : '微调'}
+                    {isEditing ? '完成微调' : '微调字段'}
                   </Button>
                 ) : null}
               </div>
@@ -219,14 +221,13 @@ export function BusinessProfileUpdateCard({
                   />
                 </div>
               ) : (
-                <div className="mt-1.5 flex flex-wrap items-baseline gap-1.5 text-label">
-                  <span className="text-content-muted line-through">
-                    {item.beforeValue ? item.beforeValue : '未设置'}
-                  </span>
-                  <ArrowRight className="h-3 w-3 shrink-0 text-content-muted" aria-hidden="true" />
-                  <span className={isChecked ? 'font-medium text-content' : 'text-content-muted'}>
-                    {currentVal}
-                  </span>
+                <div className="mt-2">
+                  <A2uiChange
+                    before={item.beforeValue || '未设置'}
+                    after={currentVal}
+                    beforeLabel="原值"
+                    afterLabel="更新为"
+                  />
                 </div>
               )}
             </div>
@@ -246,5 +247,14 @@ export function BusinessProfileUpdateCard({
         </InlineCallout>
       ) : null}
     </LiquidSurfaceFrame>
+  );
+}
+
+
+export function BusinessProfileUpdateCard(props: Parameters<typeof BusinessProfileUpdateCardInner>[0]) {
+  return (
+    <A2uiCardNameProvider name="business_profile_update">
+      <BusinessProfileUpdateCardInner {...props} />
+    </A2uiCardNameProvider>
   );
 }

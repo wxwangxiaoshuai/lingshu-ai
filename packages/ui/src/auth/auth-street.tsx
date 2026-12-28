@@ -16,7 +16,7 @@ const CAPABILITIES = [
 
 export function AuthStreet({ image }: { readonly image: string }) {
   return (
-    <section className="auth-scene-street" aria-label="灵枢 AI 商家经营能力">
+    <section className="auth-scene-street" aria-label="畅营家商家经营能力">
       <div className="auth-scene-art-frame" aria-hidden="true">
         <img className="auth-scene-art" src={image} alt="" width={1254} height={1254} fetchPriority="high" />
         <div className="auth-scene-shop-sign" translate="no">
@@ -24,7 +24,7 @@ export function AuthStreet({ image }: { readonly image: string }) {
         </div>
       </div>
       <header className="auth-scene-intro">
-        <p className="auth-scene-eyebrow">灵枢系统 · AI 经营工作台</p>
+        <p className="auth-scene-eyebrow">畅营家 · AI 经营工作台</p>
         <h2>让经营，有一位<wbr /><em>全天候总管家</em></h2>
         <p>AI 驱动的经营增长平台 · 从内容推广到客户跟进的全流程伙伴</p>
       </header>

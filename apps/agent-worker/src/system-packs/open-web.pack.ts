@@ -211,7 +211,7 @@ export function createOpenWebPack(deps: CreateOpenWebPackDeps): SystemCapability
               method: 'GET',
               headers: {
                 Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1',
-                'User-Agent': 'LingShuBot/1.0 (+https://lingshu.ai)',
+                'User-Agent': 'CYJHubBot/1.0 (+https://cyjhub.com)',
               },
               signal,
             });

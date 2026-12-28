@@ -23,7 +23,7 @@ export default function GalleryPage() {
       <Surface tone="subtle" className="min-h-screen">
         <div className="mx-auto max-w-[1080px] space-y-8 px-6 py-8">
           <header className="space-y-2">
-            <Heading level={1} size="display-sm">灵枢 UI 画廊</Heading>
+            <Heading level={1} size="display-sm">畅营家 UI 画廊</Heading>
             <Text as="p" tone="muted">组件、Token 与样张的唯一对照面；新增 @lingshu/ui 导出必须先在此登记（门禁 U5）。</Text>
             <nav aria-label="画廊分区" className="flex flex-wrap gap-3 pt-1">
               {NAV.map(([id, label]) => <a key={id} href={`#${id}`} className={linkClassName({ size: 'label' })}>{label}</a>)}

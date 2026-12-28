@@ -9,7 +9,7 @@ import {
 import { HitlOverrideMatchSourceSchema } from './hitl-override.js';
 import { isAllowedMerchantPath } from './a2ui-actions.js';
 import { BusinessProfileKeySchema } from './agent.js';
-import { PlanBoardStepSchema } from './system-capability-pack.js';
+import { PlanBoardStatusSchema, PlanBoardStepSchema } from './system-capability-pack.js';
 import {
   ProactiveBriefPropsSchema,
   RoutineConfigConfirmPropsSchema,
@@ -329,9 +329,11 @@ export const PlanBoardCardPropsSchema = z
   .object({
     planId: z.string().min(1).max(64),
     goal: z.string().min(1).max(200),
+    status: PlanBoardStatusSchema.optional(),
     steps: z.array(PlanBoardStepSchema).min(1).max(12),
     collapsedByDefault: z.boolean().optional(),
-    /** FR-18：当前用户是否有权执行单步重试/跳过 */
+    cancelReason: z.string().max(200).optional(),
+    /** FR-18：当前用户是否有权执行单步重试/跳过或结束计划 */
     canOperate: z.boolean().optional(),
     /** FR-18：无权或只读态说明 */
     readonlyReason: z.string().max(160).optional(),

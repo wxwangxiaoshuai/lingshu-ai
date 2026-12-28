@@ -53,13 +53,8 @@ export interface AiChatComposerProps {
   readonly topTray?: ReactNode;
   /** 发送键旁右侧动作（如深度思考、联网搜索浮层等） */
   readonly trailingActions?: ReactNode;
-  /** 执行中/暂停/待审批时的蓝色文字互斥切换（排队发送｜插入补充），封装在 @lingshu/ui 遵守 U4 */
-  readonly sendModeToggle?: {
-    readonly mode: 'queue' | 'steer';
-    readonly onChange: (mode: 'queue' | 'steer') => void;
-    readonly pausedHint?: boolean;
-    readonly disabled?: boolean;
-  };
+  /** 当前任务控制（暂停/停止、待确认/取消本轮），插在语音与发送之间 */
+  readonly taskControls?: ReactNode;
   /** 原位录音控制条（存在时替代输入区与底部工具栏并锁定 Enter） */
   readonly recorderBar?: ReactNode;
   readonly sendLabel?: string;
@@ -101,7 +96,7 @@ export function AiChatComposer({
   allowEmptyTextSend = false,
   topTray,
   trailingActions,
-  sendModeToggle,
+  taskControls,
   recorderBar,
   sendLabel = '发送',
   stopLabel = '停止生成',
@@ -301,6 +296,8 @@ export function AiChatComposer({
           <textarea
             ref={textareaRef}
             rows={2}
+            name="message"
+            autoComplete="off"
             aria-label={ariaLabel}
             aria-activedescendant={activeDescendantId}
             disabled={disabled}
@@ -318,47 +315,10 @@ export function AiChatComposer({
             </div>
 
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              {taskControls ? <div className="workbench-task-controls">{taskControls}</div> : null}
               {trailingActions}
 
-              {sendModeToggle ? (
-                <div
-                  role="group"
-                  aria-label="发送方式选择"
-                  className="mr-1 inline-flex items-center gap-1"
-                >
-                  <button
-                    type="button"
-                    disabled={sendModeToggle.disabled}
-                    aria-pressed={sendModeToggle.mode === 'queue'}
-                    onClick={() => sendModeToggle.onChange('queue')}
-                    className={cn(
-                      'inline-flex h-7 items-center rounded-md px-2.5 text-label transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
-                      sendModeToggle.mode === 'queue'
-                        ? 'bg-surface-selected font-semibold text-brand-action'
-                        : 'font-medium text-brand hover:bg-surface-selected hover:text-brand-action',
-                    )}
-                  >
-                    排队发送
-                  </button>
-                  <span aria-hidden="true" className="h-3 w-px bg-control-outline" />
-                  <button
-                    type="button"
-                    disabled={sendModeToggle.disabled}
-                    aria-pressed={sendModeToggle.mode === 'steer'}
-                    onClick={() => sendModeToggle.onChange('steer')}
-                    className={cn(
-                      'inline-flex h-7 items-center rounded-md px-2.5 text-label transition-colors duration-fast focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50',
-                      sendModeToggle.mode === 'steer'
-                        ? 'bg-surface-selected font-semibold text-brand-action'
-                        : 'font-medium text-brand hover:bg-surface-selected hover:text-brand-action',
-                    )}
-                  >
-                    {sendModeToggle.pausedHint ? '插入补充（继续后生效）' : '插入补充'}
-                  </button>
-                </div>
-              ) : null}
-
-              {shortcutHint && !isStreaming && !sendModeToggle ? (
+              {shortcutHint && !isStreaming ? (
                 <span className="hidden select-none text-label text-content-subtle/75 sm:inline">{shortcutHint}</span>
               ) : null}
 
@@ -380,7 +340,7 @@ export function AiChatComposer({
                   variant="primary"
                   size="icon"
                   aria-label={sending ? '发送中' : sendLabel}
-                  disabled={blocked}
+                  disabled={blocked || !hasDraft}
                   onClick={() => {
                     if (!hasDraft) {
                       textareaRef.current?.focus();
