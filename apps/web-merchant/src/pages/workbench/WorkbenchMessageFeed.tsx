@@ -1,5 +1,6 @@
 import type {
   A2UIV1Message,
+  AssetId,
   ComplianceAnnotationItem,
   KbCitationItem,
   ProjectedSessionMessage,
@@ -25,6 +26,7 @@ import {
   type StepRailItem,
 } from '@lingshu/ui';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { buildAssetPreviewThumbUrl } from './WorkbenchAssetPickerModal';
 import {
   groupMessagesIntoTurns,
   type GroupedAssistantTurn,
@@ -57,6 +59,7 @@ export interface WorkbenchMessageFeedProps {
   readonly streaming: StreamingAssistantState | null;
   readonly adapter: LiquidActionHostAdapter;
   readonly onPreviewAttachment: (fileId: string) => void;
+  readonly onPreviewAsset?: (assetId: AssetId) => void;
   readonly onRefillPrompt: (content: string) => void;
   readonly onRetryLast?: (turnId?: string) => void;
   /** FR-17：离屏待确认审批 / 执行中计划摘要上报（仅原卡离开视口时触发） */
@@ -363,6 +366,7 @@ export function WorkbenchMessageFeed({
   streaming,
   adapter,
   onPreviewAttachment,
+  onPreviewAsset,
   onRefillPrompt,
   onRetryLast,
   onOffscreenTaskChange,
@@ -608,13 +612,29 @@ export function WorkbenchMessageFeed({
                 expired: att.expired,
               }))
             : (msg.fileIds ?? []).map((id, attIdx) => ({ id, name: `附件 ${attIdx + 1}` }));
+          const mappedSelectedAssets = msg.selectedAssets?.length
+            ? msg.selectedAssets.map((asset) => ({
+                assetId: asset.assetId,
+                title: asset.title,
+                mediaType: asset.mediaType,
+                light: asset.light,
+                thumbUrl: asset.unavailableReason
+                  ? undefined
+                  : buildAssetPreviewThumbUrl(asset.assetId, asset.mediaType),
+                unavailableReason: asset.unavailableReason,
+              }))
+            : undefined;
           return (
             <WorkbenchUserBubble
               key={item.key}
               content={formatReadableUserBubbleContent(msg.content)}
               senderMark={senderMark}
               attachments={mappedAttachments}
+              selectedAssets={mappedSelectedAssets}
               onPreviewAttachment={onPreviewAttachment}
+              onPreviewAsset={
+                onPreviewAsset ? (assetId) => onPreviewAsset(assetId as AssetId) : undefined
+              }
               onRefill={onRefillPrompt}
             />
           );

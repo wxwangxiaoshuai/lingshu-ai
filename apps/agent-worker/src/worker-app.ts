@@ -217,6 +217,7 @@ import {
 } from '@lingshu/core-domains/map-radar';
 import { createDesktopPackDispatcherAdapter } from './adapters/desktop-pack-dispatcher.adapter.js';
 import { createDesktopAssetSyncDispatcherAdapter } from './adapters/desktop-asset-sync-dispatcher.adapter.js';
+import { createSelectedAssetResolverAdapter } from './adapters/selected-asset-resolver.adapter.js';
 import { assembleWorkerSystemPacks } from './system-packs/index.js';
 import {
   createHandoffSettlementHook,
@@ -1583,6 +1584,12 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     logger,
   });
 
+  const selectedAssetResolver = createSelectedAssetResolverAdapter({
+    db: dbHandle.db,
+    fileQueryPort,
+    logger,
+  });
+
   const executor = createAgentRunExecutor({
     db: dbHandle.db,
     redis: redisHandle.client,
@@ -1590,6 +1597,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     modelRuntime: opts.modelRuntime,
     complianceGuard,
     fileQueryPort,
+    selectedAssetResolver,
     sessionStore,
     durableStore,
     coordinator,

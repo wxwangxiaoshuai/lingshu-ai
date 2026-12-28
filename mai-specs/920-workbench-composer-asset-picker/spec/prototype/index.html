@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>畅营家 · 工作台输入区直选企业素材库（920 高保真交互原型）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --signal: #0085ff;
+      --brand: #0073eb;
+      --action: #0065ce;
+      --brand-subtle: #edf5ff;
+      --brand-border: #bfdfff;
+    }
+    body {
+      background: #f5f7fa;
+      padding-bottom: 64px;
+    }
+    .app-shell {
+      display: grid;
+      grid-template-columns: 184px 1fr;
+      min-height: calc(100vh - 48px);
+      transition: max-width .2s ease;
+      margin: 0 auto;
+    }
+    body.narrow .app-shell {
+      grid-template-columns: 1fr;
+      max-width: 390px;
+      border-left: 1px solid var(--outline);
+      border-right: 1px solid var(--outline);
+      background: #fff;
+    }
+    body.narrow .sidebar { display: none; }
+    .sidebar {
+      background: #fff;
+      border-right: 1px solid var(--hairline);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .brand-row {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 8px 14px; font-weight: 600; font-size: 15px;
+    }
+    .brand-dot {
+      width: 22px; height: 22px; border-radius: 6px; background: var(--brand);
+      color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    }
+    .nav-item {
+      padding: 8px 10px; border-radius: 8px; color: var(--muted);
+      font-size: 13px; display: flex; align-items: center; gap: 8px;
+    }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand); font-weight: 500; }
+
+    .workspace {
+      display: flex; flex-direction: column; padding: 16px 24px 20px;
+      max-width: 960px; width: 100%; margin: 0 auto;
+    }
+    body.narrow .workspace { padding: 12px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 12px; border-bottom: 1px solid var(--hairline); margin-bottom: 16px;
+    }
+    .store-pill {
+      font-size: 12px; padding: 3px 10px; border-radius: 999px;
+      background: #fff; border: 1px solid var(--outline); color: var(--content);
+    }
+
+    .feed { flex: 1; display: flex; flex-direction: column; gap: 18px; padding-bottom: 20px; }
+    .msg-user-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .msg-user-assets { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 82%; }
+    .msg-bubble {
+      background: var(--brand-subtle); color: var(--content);
+      border: 1px solid var(--brand-border); border-radius: 14px 14px 4px 14px;
+      padding: 10px 14px; max-width: 78%; font-size: 14px;
+    }
+    .msg-assistant {
+      background: #fff; border: 1px solid var(--hairline); border-radius: 12px;
+      padding: 14px 16px; max-width: 86%;
+    }
+    .msg-assistant-head {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+      font-size: 12px; color: var(--muted);
+    }
+    .ai-badge {
+      width: 20px; height: 20px; border-radius: 6px; background: var(--brand);
+      color: #fff; display: grid; place-items: center; font-size: 11px; font-weight: 600;
+    }
+
+    /* 胶囊样式（输入坞 & 历史气泡共用） */
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      height: 32px; padding: 3px 8px 3px 4px;
+      border-radius: 8px; border: 1px solid var(--outline);
+      background: #fff; font-size: 12px; color: var(--content); max-width: 220px;
+    }
+    .chip.asset { border-color: var(--brand-border); background: #f8fbff; }
+    .chip.warn { border-color: #f3c48c; background: #fff9f0; }
+    .chip.invalid { border-color: #f2b8b5; background: #fff5f5; }
+    .chip.dead { background: var(--surface-subtle); color: var(--muted); border-style: dashed; cursor: default; }
+    .chip-thumb {
+      width: 24px; height: 24px; border-radius: 5px; flex-shrink: 0;
+      display: grid; place-items: center; font-size: 11px; color: #fff; font-weight: 600;
+    }
+    .chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip-tag {
+      font-size: 10px; padding: 0 5px; border-radius: 4px; flex-shrink: 0;
+      background: var(--brand-subtle); color: var(--brand);
+    }
+    .chip.warn .chip-tag { background: var(--warning-bg); color: var(--warning); }
+    .chip-x {
+      border: 0; background: transparent; color: var(--muted); cursor: pointer;
+      width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; padding: 0;
+    }
+    .chip-x:hover { background: var(--surface-hover); color: var(--content); }
+
+    /* 运行中 & 排队条 */
+    .queue-box {
+      background: #fff; border: 1px solid var(--outline); border-radius: 12px;
+      padding: 10px 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .queue-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px;
+    }
+    .callout {
+      padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 8px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .callout.err { background: var(--danger-bg); color: var(--danger); border: 1px solid #f2b8b5; }
+    .callout.info { background: var(--brand-subtle); color: var(--action); border: 1px solid var(--brand-border); }
+
+    /* 输入胶囊 */
+    .composer {
+      background: #fff; border: 1px solid var(--outline); border-radius: 20px;
+      padding: 10px 12px; box-shadow: 0 2px 10px rgba(10, 42, 110, .05);
+      position: relative;
+    }
+    .composer:focus-within {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(0, 115, 235, .12);
+    }
+    .composer-chips {
+      display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 8px;
+      border-bottom: 1px solid var(--hairline); margin-bottom: 8px;
+    }
+    .composer-input {
+      width: 100%; border: 0; outline: none; resize: none; font: inherit;
+      min-height: 44px; background: transparent; color: var(--content);
+    }
+    .composer-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px;
+    }
+    .composer-left { display: flex; align-items: center; gap: 6px; position: relative; }
+    .icon-btn {
+      width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--outline);
+      background: #fff; cursor: pointer; display: grid; place-items: center; font-size: 16px; color: var(--content);
+    }
+    .icon-btn:hover { background: var(--surface-hover); }
+    .send-btn {
+      height: 32px; padding: 0 14px; border-radius: 8px; border: 0;
+      background: var(--brand); color: #fff; font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .send-btn:hover { background: var(--action); }
+    .send-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+    /* + 菜单 */
+    .plus-menu {
+      position: absolute; bottom: 38px; left: 0; width: 224px;
+      background: #fff; border: 1px solid var(--outline); border-radius: 10px;
+      box-shadow: var(--shadow-3); padding: 6px; z-index: 20;
+    }
+    .plus-item {
+      width: 100%; border: 0; background: transparent; text-align: left;
+      padding: 8px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px;
+      display: flex; align-items: center; justify-content: space-between; color: var(--content);
+    }
+    .plus-item:hover:not(:disabled) { background: var(--surface-hover); }
+    .plus-item:disabled { color: var(--disabled); cursor: not-allowed; }
+    .plus-sub { font-size: 11px; color: var(--muted); }
+
+    /* 居中大弹窗 Modal size="lg" */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(31, 35, 41, .38);
+      display: grid; place-items: center; padding: 16px; z-index: 50;
+    }
+    .modal {
+      width: min(820px, 100%); max-height: calc(100vh - 96px);
+      background: #fff; border-radius: 16px; box-shadow: var(--shadow-3);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head {
+      padding: 16px 20px; border-bottom: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-filters {
+      padding: 12px 20px; border-bottom: 1px solid var(--hairline);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    }
+    .search-box { flex: 1; min-width: 180px; position: relative; }
+    .search-box input {
+      width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--control-outline);
+      border-radius: 7px; font: inherit; font-size: 13px; outline: none;
+    }
+    .search-box input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, .12); }
+    .seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+    .seg-btn {
+      height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--outline);
+      background: #fff; font-size: 12px; color: var(--muted); cursor: pointer;
+    }
+    .seg-btn[aria-pressed="true"] {
+      background: var(--brand-subtle); border-color: var(--brand-border); color: var(--brand); font-weight: 500;
+    }
+    .modal-body { padding: 16px 20px; overflow: auto; flex: 1; }
+    .asset-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+    }
+    body.narrow .asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .asset-card {
+      border: 1.5px solid var(--outline); border-radius: 10px; padding: 8px;
+      cursor: pointer; background: #fff; transition: border-color .15s, opacity .15s;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .asset-card:hover { border-color: var(--brand-border); }
+    .asset-card[aria-checked="true"] { border-color: var(--brand); background: #f8fbff; }
+    .asset-card.dimmed { opacity: .48; cursor: not-allowed; }
+    .asset-cover {
+      aspect-ratio: 16 / 10; border-radius: 7px; position: relative; overflow: hidden;
+      display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 500;
+    }
+    .check-dot {
+      position: absolute; top: 7px; right: 7px; width: 22px; height: 22px; border-radius: 999px;
+      border: 1.5px solid rgba(255, 255, 255, .92); background: rgba(31, 35, 41, .28);
+      display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700;
+    }
+    .asset-card[aria-checked="true"] .check-dot {
+      background: var(--brand); border-color: var(--brand);
+    }
+    .warn-badge {
+      position: absolute; top: 7px; left: 7px; font-size: 11px; padding: 1px 7px;
+      border-radius: 999px; background: var(--warning-bg); color: var(--warning); font-weight: 500;
+    }
+    .asset-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .asset-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .modal-foot {
+      padding: 12px 20px; border-top: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .empty-box {
+      padding: 44px 16px; text-align: center; display: flex; flex-direction: column;
+      align-items: center; gap: 10px;
+    }
+    .toast {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      background: #1f2329; color: #fff; padding: 8px 14px; border-radius: 8px;
+      font-size: 13px; z-index: 120; box-shadow: var(--shadow-3);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-row"><span class="brand-dot">畅</span> 畅营家</div>
+      <div class="nav-item active">经营总管家</div>
+      <div class="nav-item">素材库</div>
+      <div class="nav-item">追爆中心</div>
+      <div class="nav-item">AI 搜店获客</div>
+      <div class="nav-item">私域中心</div>
+      <div class="nav-item">线索中心</div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <h1 class="h2">春季新品种草与朋友圈推广</h1>
+          <span class="store-pill">静安旗舰店</span>
+        </div>
+        <span class="label">企业素材直选闭环原型</span>
+      </header>
+
+      <section class="feed" id="feed">
+        <!-- 历史消息：展示正常素材、已移除素材、已下线素材三种回放态 -->
+        <div class="msg-user-wrap">
+          <div class="msg-user-assets">
+            <span class="chip asset" title="点击预览：春季樱花拿铁特写实拍">
+              <span class="chip-thumb" style="background:#3a7bd5;">图</span>
+              <span class="chip-title">春季樱花拿铁特写实拍</span>
+              <span class="chip-tag">素材库</span>
+            </span>
+            <span class="chip dead" title="原素材已在素材库删除">
+              <span class="chip-thumb" style="background:#9aa1ac;">删</span>
+              <span class="chip-title">已移除素材</span>
+            </span>
+            <span class="chip dead" title="原素材因合规问题已下线">
+              <span class="chip-thumb" style="background:#9aa1ac;">限</span>
+              <span class="chip-title">已下线素材</span>
+            </span>
+          </div>
+          <div class="msg-bubble">用这几张门店实拍图，帮我写一条适合周五下午发的小红书种草文案和企微朋友圈配文。</div>
+        </div>
+
+        <div class="msg-assistant">
+          <div class="msg-assistant-head">
+            <span class="ai-badge">管</span>
+            <strong>经营总管家</strong>
+            <span>已直接读取 1 项有效素材的画面与标签信息</span>
+          </div>
+          <div>
+            已结合「春季樱花拿铁特写实拍」为你起草了小红书种草正文与企微朋友圈配文，并直接绑定该素材用于后续发布；另外两项历史素材已不在素材库可用列表中，本次未引用。
+          </div>
+        </div>
+      </section>
+
+      <!-- 提交校验失败态提示 -->
+      <div id="submitErrorCallout" class="callout err" hidden>
+        <span>部分所选素材因合规问题已下线（「限时全网最低价海报」），请移除后重试。</span>
+        <button class="btn" id="btnRemoveInvalid" type="button">移除失效素材</button>
+      </div>
+
+      <!-- 运行中与 steer 冲突态 -->
+      <div id="steerQueueBox" class="queue-box" hidden>
+        <div class="queue-row">
+          <span><strong>经营总管家正在生成图文方案…</strong></span>
+          <span class="pill info">排队中 · 1 条</span>
+        </div>
+        <div class="queue-row" style="padding:8px 10px;background:#f8fafd;border-radius:8px;">
+          <div>
+            <div>「再顺手配一套周末到店核销海报」 <span class="pill mute">附带 2 项素材</span></div>
+            <div class="label" style="margin-top:2px;">含素材的消息不支持插入补充，将按顺序执行</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn" type="button" disabled title="含素材的消息不支持插入补充，将按顺序执行">插入补充</button>
+            <button class="btn" type="button">撤回</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 输入坞 -->
+      <div class="composer">
+        <div class="composer-chips" id="composerChips"></div>
+        <textarea id="composerInput" class="composer-input" placeholder="继续追问，或直接发送已选素材…"></textarea>
+        <div class="composer-bar">
+          <div class="composer-left">
+            <button id="btnPlus" class="icon-btn" type="button" aria-label="更多输入选项">+</button>
+            <span class="label" id="composerHint">单次最多选用 6 项企业素材，可与本地附件混用</span>
+            <div id="plusMenu" class="plus-menu" hidden>
+              <button class="plus-item" type="button">
+                <span>上传本地文件</span><span class="plus-sub">图片/文档</span>
+              </button>
+              <button class="plus-item" id="btnOpenPicker" type="button">
+                <span>从素材库挑选</span><span class="plus-sub mono" id="plusAssetQuota">已选 2/6</span>
+              </button>
+              <button class="plus-item" type="button">
+                <span>选择技能</span><span class="plus-sub">/</span>
+              </button>
+              <button class="plus-item" type="button">
+                <span>连接器范围</span><span class="plus-sub">自动</span>
+              </button>
+            </div>
+          </div>
+          <button id="btnSend" class="send-btn" type="button">发送</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 居中大弹窗：从素材库挑选 -->
+  <div id="pickerModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="pickerTitle" class="h2">从素材库挑选</h2>
+          <div class="label">自动过滤已下线素材，勾选后将直接注入本轮对话上下文</div>
+        </div>
+        <button id="btnClosePicker" class="icon-btn" type="button" aria-label="关闭">×</button>
+      </div>
+
+      <div class="modal-filters">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="搜索素材名称或标签" />
+        </div>
+        <div class="seg" role="group" aria-label="媒体类型">
+          <button class="seg-btn" data-type="ALL" aria-pressed="true" type="button">全部</button>
+          <button class="seg-btn" data-type="IMAGE" aria-pressed="false" type="button">图片</button>
+          <button class="seg-btn" data-type="VIDEO" aria-pressed="false" type="button">视频</button>
+          <button class="seg-btn" data-type="AUDIO" aria-pressed="false" type="button">音频</button>
+        </div>
+        <div class="seg" role="group" aria-label="门店范围">
+          <button class="seg-btn" data-scope="AVAILABLE" aria-pressed="true" type="button">全部可用</button>
+          <button class="seg-btn" data-scope="BRAND_SHARED" aria-pressed="false" type="button">品牌共用</button>
+          <button class="seg-btn" data-scope="STORE_ONLY" aria-pressed="false" type="button">当前门店</button>
+        </div>
+      </div>
+
+      <div class="modal-body" id="modalBody"></div>
+
+      <div class="modal-foot">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="label mono" id="modalCount">已选 0/6</span>
+          <button id="btnClearSel" class="btn ghost" type="button" hidden>清空已选</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="btnCancelPicker" class="btn" type="button">取消</button>
+          <button id="btnConfirmPicker" class="btn primary" type="button">确认选用</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- 评审态切换栏 -->
+  <div class="proto-bar" role="toolbar" aria-label="原型状态切换">
+    <strong>920 原型态：</strong>
+    <button data-state="default" aria-pressed="true" type="button">1. 对话与已选胶囊</button>
+    <button data-state="picker" aria-pressed="false" type="button">2. 挑选弹窗（可交互）</button>
+    <button data-state="empty_lib" aria-pressed="false" type="button">3. 空素材库</button>
+    <button data-state="empty_search" aria-pressed="false" type="button">4. 搜索无结果</button>
+    <button data-state="steer" aria-pressed="false" type="button">5. 执行中与 steer 防呆</button>
+    <button data-state="submit_err" aria-pressed="false" type="button">6. 提交失效拦截</button>
+    <span class="sep">|</span>
+    <button id="btnToggleNarrow" aria-pressed="false" type="button">窄屏 390px</button>
+    <span class="sep">|</span>
+    <span>静态演示，未接真实接口</span>
+  </div>
+
+  <script>
+    const MOCK_ASSETS = [
+      { id: 'ast_1', title: '春季樱花拿铁特写实拍', mediaType: 'IMAGE', scope: 'STORE_ONLY', light: 'PASS', color: '#2b6cb0', tags: ['新品', '饮品'] },
+      { id: 'ast_2', title: '静安店外摆下午茶氛围图', mediaType: 'IMAGE', scope: 'STORE_ONLY', light: 'PASS', color: '#2f855a', tags: ['门头', '环境'] },
+      { id: 'ast_3', title: '限时全网最低价海报', mediaType: 'IMAGE', scope: 'BRAND_SHARED', light: 'WARNING', color: '#b7791f', tags: ['活动', '海报'] },
+      { id: 'ast_4', title: '手冲咖啡拉花 15 秒实拍', mediaType: 'VIDEO', scope: 'BRAND_SHARED', light: 'PASS', color: '#2c5282', tags: ['短视频', '过程'] },
+      { id: 'ast_5', title: '品牌视觉主 KV 横版', mediaType: 'IMAGE', scope: 'BRAND_SHARED', light: 'PASS', color: '#3182ce', tags: ['品牌', '主视觉'] },
+      { id: 'ast_6', title: '主理人口播探店音频', mediaType: 'AUDIO', scope: 'BRAND_SHARED', light: 'PASS', color: '#4a5568', tags: ['口播', '音频'] },
+      { id: 'ast_7', title: '顾客好评打卡实拍合集', mediaType: 'IMAGE', scope: 'STORE_ONLY', light: 'PASS', color: '#2b6cb0', tags: ['口碑', '案例'] },
+    ];
+
+    let draftAssetIds = ['ast_1', 'ast_3'];
+    let modalSelectedIds = [...draftAssetIds];
+    let filterType = 'ALL';
+    let filterScope = 'AVAILABLE';
+    let searchQ = '';
+    let currentState = 'default';
+    let invalidHighlightId = null;
+
+    const $ = (id) => document.getElementById(id);
+    function showToast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.hidden = false;
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { t.hidden = true; }, 2200);
+    }
+
+    function mediaLabel(t) { return t === 'VIDEO' ? '视频' : t === 'AUDIO' ? '音频' : '图片'; }
+
+    function renderComposerChips() {
+      const box = $('composerChips');
+      const items = draftAssetIds.map((id) => MOCK_ASSETS.find((a) => a.id === id)).filter(Boolean);
+      const localHtml = `
+        <span class="chip" title="本地上传附件：春季活动排期.pdf">
+          <span class="chip-thumb" style="background:#646a73;">文</span>
+          <span class="chip-title">春季活动排期.pdf</span>
+          <button class="chip-x" type="button" aria-label="移除附件">×</button>
+        </span>`;
+      const assetHtml = items.map((a) => {
+        const isInvalid = invalidHighlightId === a.id;
+        const cls = isInvalid ? 'chip invalid' : a.light === 'WARNING' ? 'chip warn' : 'chip asset';
+        const tag = isInvalid ? '已下线' : a.light === 'WARNING' ? '需留意' : '素材库';
+        return `
+          <span class="${cls}" title="${a.title}">
+            <span class="chip-thumb" style="background:${a.color};">${mediaLabel(a.mediaType).slice(0, 1)}</span>
+            <span class="chip-title">${a.title}</span>
+            <span class="chip-tag">${tag}</span>
+            <button class="chip-x" type="button" data-remove="${a.id}" aria-label="移除 ${a.title}">×</button>
+          </span>`;
+      }).join('');
+      box.innerHTML = assetHtml + localHtml;
+      box.hidden = items.length === 0 && false;
+      $('plusAssetQuota').textContent = `已选 ${items.length}/6`;
+      box.querySelectorAll('[data-remove]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rid = btn.getAttribute('data-remove');
+          draftAssetIds = draftAssetIds.filter((x) => x !== rid);
+          if (invalidHighlightId === rid) {
+            invalidHighlightId = null;
+            $('submitErrorCallout').hidden = true;
+          }
+          renderComposerChips();
+        });
+      });
+    }
+
+    function renderModalBody() {
+      const body = $('modalBody');
+      if (currentState === 'empty_lib') {
+        body.innerHTML = `
+          <div class="empty-box">
+            <div class="h2">素材库里还没有可用素材</div>
+            <div class="label">上传门店实拍图或短视频到素材库后，对话时可随时直接选用。</div>
+            <button class="btn primary" type="button" onclick="showToast('演示：跳转至 /assets 素材库')">前往素材库</button>
+          </div>`;
+        updateModalFooter();
+        return;
+      }
+      const list = currentState === 'empty_search' ? [] : MOCK_ASSETS.filter((a) => {
+        if (filterType !== 'ALL' && a.mediaType !== filterType) return false;
+        if (filterScope !== 'AVAILABLE' && a.scope !== filterScope) return false;
+        if (searchQ && !a.title.includes(searchQ) && !a.tags.some((t) => t.includes(searchQ))) return false;
+        return true;
+      });
+      if (list.length === 0) {
+        body.innerHTML = `
+          <div class="empty-box">
+            <div class="h2">没有找到匹配的素材</div>
+            <div class="label">换个关键词或清空筛选条件试试</div>
+            <button class="btn" id="btnResetFilters" type="button">清空筛选</button>
+          </div>`;
+        $('btnResetFilters').addEventListener('click', () => {
+          filterType = 'ALL'; filterScope = 'AVAILABLE'; searchQ = ''; $('searchInput').value = '';
+          if (currentState === 'empty_search') setState('picker');
+          else renderModalBody();
+        });
+        updateModalFooter();
+        return;
+      }
+      const atLimit = modalSelectedIds.length >= 6;
+      body.innerHTML = `<div class="asset-grid">${list.map((a) => {
+        const checked = modalSelectedIds.includes(a.id);
+        const dimmed = atLimit && !checked;
+        return `
+          <div class="asset-card ${dimmed ? 'dimmed' : ''}" role="checkbox" tabindex="0"
+               aria-checked="${checked}" data-id="${a.id}" aria-label="选择素材 ${a.title}">
+            <div class="asset-cover" style="background:${a.color};">
+              ${a.light === 'WARNING' ? '<span class="warn-badge">需留意</span>' : ''}
+              <span class="check-dot">${checked ? '✓' : ''}</span>
+              <span>${mediaLabel(a.mediaType)}封面预览</span>
+            </div>
+            <div class="asset-meta">
+              <span class="asset-name" title="${a.title}">${a.title}</span>
+              <span class="pill mute">${mediaLabel(a.mediaType)}</span>
+            </div>
+          </div>`;
+      }).join('')}</div>`;
+      body.querySelectorAll('.asset-card').forEach((card) => {
+        const toggle = () => {
+          const id = card.getAttribute('data-id');
+          if (modalSelectedIds.includes(id)) {
+            modalSelectedIds = modalSelectedIds.filter((x) => x !== id);
+          } else {
+            if (modalSelectedIds.length >= 6) {
+              showToast('单次对话最多选用 6 项素材');
+              return;
+            }
+            modalSelectedIds = [...modalSelectedIds, id];
+          }
+          renderModalBody();
+        };
+        card.addEventListener('click', toggle);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+        });
+      });
+      updateModalFooter();
+    }
+
+    function updateModalFooter() {
+      const n = modalSelectedIds.length;
+      $('modalCount').textContent = `已选 ${n}/6`;
+      $('btnClearSel').hidden = n === 0;
+      $('btnConfirmPicker').disabled = n === 0;
+      $('btnConfirmPicker').textContent = n > 0 ? `确认选用（${n}）` : '确认选用';
+    }
+
+    function openPicker() {
+      modalSelectedIds = [...draftAssetIds];
+      $('plusMenu').hidden = true;
+      $('pickerModal').hidden = false;
+      renderModalBody();
+    }
+
+    function setState(state) {
+      currentState = state;
+      document.querySelectorAll('.proto-bar [data-state]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.getAttribute('data-state') === state));
+      });
+      $('pickerModal').hidden = true;
+      $('plusMenu').hidden = true;
+      $('steerQueueBox').hidden = true;
+      $('submitErrorCallout').hidden = true;
+      invalidHighlightId = null;
+      $('btnOpenPicker').disabled = false;
+      $('btnSend').textContent = '发送';
+
+      if (state === 'picker' || state === 'empty_lib' || state === 'empty_search') {
+        openPicker();
+      } else if (state === 'steer') {
+        $('steerQueueBox').hidden = false;
+        $('btnSend').textContent = '加入排队';
+      } else if (state === 'submit_err') {
+        if (!draftAssetIds.includes('ast_3')) draftAssetIds = ['ast_1', 'ast_3'];
+        invalidHighlightId = 'ast_3';
+        $('submitErrorCallout').hidden = false;
+      }
+      renderComposerChips();
+    }
+
+    $('btnPlus').addEventListener('click', () => { $('plusMenu').hidden = !$('plusMenu').hidden; });
+    $('btnOpenPicker').addEventListener('click', () => setState('picker'));
+    $('btnClosePicker').addEventListener('click', () => setState('default'));
+    $('btnCancelPicker').addEventListener('click', () => setState('default'));
+    $('btnClearSel').addEventListener('click', () => { modalSelectedIds = []; renderModalBody(); });
+    $('btnConfirmPicker').addEventListener('click', () => {
+      draftAssetIds = [...modalSelectedIds];
+      setState('default');
+      showToast(`已添加 ${draftAssetIds.length} 项素材到输入区`);
+    });
+    $('btnRemoveInvalid').addEventListener('click', () => {
+      draftAssetIds = draftAssetIds.filter((id) => id !== invalidHighlightId);
+      invalidHighlightId = null;
+      $('submitErrorCallout').hidden = true;
+      renderComposerChips();
+      showToast('已移除失效素材，可重新发送');
+    });
+    $('btnSend').addEventListener('click', () => {
+      const txt = $('composerInput').value.trim();
+      if (!txt && draftAssetIds.length === 0) return showToast('请输入消息内容或选择至少 1 项素材');
+      showToast(`演示：已发送（selectedAssetIds: ${draftAssetIds.length} 项）`);
+    });
+    $('searchInput').addEventListener('input', (e) => { searchQ = e.target.value.trim(); renderModalBody(); });
+    document.querySelectorAll('[data-type]').forEach((b) => {
+      b.addEventListener('click', () => {
+        filterType = b.getAttribute('data-type');
+        document.querySelectorAll('[data-type]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderModalBody();
+      });
+    });
+    document.querySelectorAll('[data-scope]').forEach((b) => {
+      b.addEventListener('click', () => {
+        filterScope = b.getAttribute('data-scope');
+        document.querySelectorAll('[data-scope]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderModalBody();
+      });
+    });
+    document.querySelectorAll('.proto-bar [data-state]').forEach((b) => {
+      b.addEventListener('click', () => setState(b.getAttribute('data-state')));
+    });
+    $('btnToggleNarrow').addEventListener('click', (e) => {
+      const on = document.body.classList.toggle('narrow');
+      e.target.setAttribute('aria-pressed', String(on));
+    });
+
+    renderComposerChips();
+  </script>
+</body>
+</html>

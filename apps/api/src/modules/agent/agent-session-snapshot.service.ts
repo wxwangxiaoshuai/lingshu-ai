@@ -8,6 +8,7 @@ import {
   agentThreadStateRepository,
   agentTurnRepository,
   capabilityAuthRequestRepository,
+  findAssetsByIds,
   hitlApprovalRepository,
   kbDocumentRepository,
   kbRepository,
@@ -44,6 +45,7 @@ import {
   type AgentLedgerEntryId,
   type AgentThreadId,
   type AgentTurnId,
+  type AssetId,
   type AsyncInboxItem,
   type CommittedSseFrame,
   type FileId,
@@ -54,6 +56,7 @@ import {
   type KbDocumentId,
   type KbParentChunkId,
   type ProjectedMessageAttachment,
+  type ProjectedMessageSelectedAsset,
   type ProjectedSessionMessage,
   type QueuedTurnViewDto,
   type SessionHistoryPageDto,
@@ -102,6 +105,10 @@ export function toQueuedTurnViewDto(turn: AgentTurnRow, editable: boolean): Queu
     for (const fid of seg.fileIds ?? []) fileSet.add(fid);
   }
   const fileIds = [...fileSet];
+  const rawAssetIds = (turn.executionOptionsJson as Record<string, unknown> | null)?.selectedAssetIds;
+  const selectedAssetIds = Array.isArray(rawAssetIds)
+    ? ([...new Set(rawAssetIds.filter((id): id is AssetId => typeof id === 'string'))] as AssetId[])
+    : [];
   return {
     turnId: turn.id as AgentTurnId,
     threadId: turn.threadId as AgentThreadId,
@@ -109,6 +116,9 @@ export function toQueuedTurnViewDto(turn: AgentTurnRow, editable: boolean): Queu
     text: redactInviteSecretsInText(texts.join('\n')),
     fileCount: fileIds.length,
     fileIds,
+    ...(selectedAssetIds.length > 0
+      ? { selectedAssetCount: selectedAssetIds.length, selectedAssetIds }
+      : {}),
     editable,
     createdAt: turn.createdAt.toISOString(),
   };
@@ -797,9 +807,14 @@ export function createAgentSessionSnapshotService(deps: {
       lingshuEvents.filter((evt) => evt.type !== 'attachment/materialized'),
     );
 
-    // 批量回填历史用户消息附件的人类可读元信息（单次 IN 查询，防 N+1）
+    // 批量回填历史用户消息附件与直选企业素材的人类可读元信息（各自单次 IN 查询，零 N+1）
     const allFileIds = [
       ...new Set(rawMessages.flatMap((m) => (m.role === 'user' && m.fileIds?.length ? m.fileIds : []))),
+    ];
+    const allSelectedAssetIds = [
+      ...new Set(
+        rawMessages.flatMap((m) => (m.role === 'user' && m.selectedAssetIds?.length ? m.selectedAssetIds : [])),
+      ),
     ];
     const fileInfoById = new Map<FileId, ProjectedMessageAttachment>();
     if (allFileIds.length > 0 && deps.fileQueryPort) {
@@ -820,22 +835,74 @@ export function createAgentSessionSnapshotService(deps: {
         });
       }
     }
+    const assetInfoById = new Map<AssetId, ProjectedMessageSelectedAsset>();
+    if (allSelectedAssetIds.length > 0) {
+      const sessionStoreId = session.storeId ?? null;
+      const assetRows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        findAssetsByIds(tx, ctx.tenantId, allSelectedAssetIds),
+      ).catch(() => []);
+      for (const row of assetRows) {
+        const assetId = row.id as AssetId;
+        const outOfStore = Boolean(sessionStoreId && row.scope === 'STORE_ONLY' && row.storeId !== sessionStoreId);
+        if (outOfStore || row.status !== 'ACTIVE') {
+          assetInfoById.set(assetId, {
+            assetId,
+            title: '已移除素材',
+            mediaType: row.mediaType,
+            light: 'UNCHECKED',
+            unavailableReason: 'DELETED',
+          });
+        } else if (row.light === 'BLOCKED') {
+          assetInfoById.set(assetId, {
+            assetId,
+            title: '已下线素材',
+            mediaType: row.mediaType,
+            light: 'BLOCKED',
+            unavailableReason: 'BLOCKED',
+          });
+        } else {
+          assetInfoById.set(assetId, {
+            assetId,
+            title: row.title,
+            mediaType: row.mediaType,
+            light: row.light,
+          });
+        }
+      }
+    }
     const enrichedRawMessages: ProjectedSessionMessage[] =
-      allFileIds.length > 0
+      allFileIds.length > 0 || allSelectedAssetIds.length > 0
         ? rawMessages.map((m) => {
-            if (m.role !== 'user' || !m.fileIds?.length) return m;
-            const attachments: ProjectedMessageAttachment[] = m.fileIds.map(
-              (fid) =>
-                fileInfoById.get(fid) ?? {
-                  fileId: fid,
-                  fileName: '已失效附件',
-                  mimeType: 'application/octet-stream',
-                  modality: null,
-                  sizeBytes: 0,
-                  expired: true,
-                },
-            );
-            return { ...m, attachments };
+            if (m.role !== 'user') return m;
+            let next = m;
+            if (m.fileIds?.length) {
+              const attachments: ProjectedMessageAttachment[] = m.fileIds.map(
+                (fid) =>
+                  fileInfoById.get(fid) ?? {
+                    fileId: fid,
+                    fileName: '已失效附件',
+                    mimeType: 'application/octet-stream',
+                    modality: null,
+                    sizeBytes: 0,
+                    expired: true,
+                  },
+              );
+              next = { ...next, attachments };
+            }
+            if (m.selectedAssetIds?.length) {
+              const selectedAssets: ProjectedMessageSelectedAsset[] = m.selectedAssetIds.map(
+                (aid) =>
+                  assetInfoById.get(aid) ?? {
+                    assetId: aid,
+                    title: '已移除素材',
+                    mediaType: 'IMAGE',
+                    light: 'UNCHECKED',
+                    unavailableReason: 'DELETED',
+                  },
+              );
+              next = { ...next, selectedAssets };
+            }
+            return next;
           })
         : rawMessages;
 

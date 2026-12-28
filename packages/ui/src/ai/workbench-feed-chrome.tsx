@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronRight, Copy, RotateCcw } from 'lucide-react';
+import { AlertCircle, ChevronRight, Copy, Film, Image as ImageIcon, Music, RotateCcw } from 'lucide-react';
 import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
@@ -16,11 +16,22 @@ export interface WorkbenchUserBubbleAttachment {
   readonly expired?: boolean;
 }
 
+export interface WorkbenchUserBubbleAsset {
+  readonly assetId: string;
+  readonly title: string;
+  readonly mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO';
+  readonly light?: 'UNCHECKED' | 'PASS' | 'WARNING' | 'BLOCKED';
+  readonly thumbUrl?: string;
+  readonly unavailableReason?: 'DELETED' | 'BLOCKED';
+}
+
 export interface WorkbenchUserBubbleProps {
   readonly content: string;
   readonly senderMark?: string;
   readonly attachments?: readonly WorkbenchUserBubbleAttachment[];
+  readonly selectedAssets?: readonly WorkbenchUserBubbleAsset[];
   readonly onPreviewAttachment?: (id: string) => void;
+  readonly onPreviewAsset?: (assetId: string) => void;
   readonly onRefill?: (content: string) => void;
 }
 
@@ -51,7 +62,9 @@ export function WorkbenchUserBubble({
   content,
   senderMark = '我',
   attachments,
+  selectedAssets,
   onPreviewAttachment,
+  onPreviewAsset,
   onRefill,
 }: WorkbenchUserBubbleProps) {
   const [copied, setCopied] = useState(false);
@@ -86,6 +99,59 @@ export function WorkbenchUserBubble({
       >
         {content.trim().length > 0 ? (
           <p className={cn('whitespace-pre-wrap break-words', long && !expanded && 'line-clamp-4')}>{content}</p>
+        ) : null}
+        {selectedAssets && selectedAssets.length > 0 ? (
+          <div className={cn('flex flex-wrap justify-end gap-1.5', (content.trim().length > 0 || (attachments?.length ?? 0) > 0) && 'mt-2')}>
+            {selectedAssets.map((asset) => {
+              const dead = Boolean(asset.unavailableReason);
+              const isWarn = !dead && asset.light === 'WARNING';
+              const displayTitle =
+                asset.unavailableReason === 'BLOCKED'
+                  ? '已下线素材'
+                  : asset.unavailableReason === 'DELETED'
+                    ? '已移除素材'
+                    : asset.title;
+              const FallbackIcon =
+                asset.mediaType === 'VIDEO' ? Film : asset.mediaType === 'AUDIO' ? Music : ImageIcon;
+              return (
+                <button
+                  key={asset.assetId}
+                  type="button"
+                  disabled={dead || !onPreviewAsset}
+                  aria-label={dead ? displayTitle : `预览素材 ${displayTitle}`}
+                  onClick={() => {
+                    if (!dead) onPreviewAsset?.(asset.assetId);
+                  }}
+                  className={cn(
+                    'workbench-asset-chip focus-visible:outline-2 focus-visible:outline-focus',
+                    isWarn && 'workbench-asset-chip-warn',
+                    dead && 'workbench-asset-chip-dead',
+                  )}
+                >
+                  <span className="workbench-asset-chip-thumb">
+                    {!dead && asset.thumbUrl && asset.mediaType !== 'AUDIO' ? (
+                      <img
+                        src={asset.thumbUrl}
+                        alt={displayTitle}
+                        width={24}
+                        height={24}
+                        loading="lazy"
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <FallbackIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span className="max-w-36 truncate font-medium">{displayTitle}</span>
+                  {!dead ? (
+                    <span className={cn('workbench-asset-chip-tag', isWarn && 'workbench-asset-chip-tag-warn')}>
+                      {isWarn ? '需留意' : asset.mediaType === 'VIDEO' ? '视频' : asset.mediaType === 'AUDIO' ? '音频' : '素材库'}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
         ) : null}
         {attachments && attachments.length > 0 ? (
           <div className={cn('flex flex-wrap justify-end gap-2', content.trim().length > 0 && 'mt-2')}>

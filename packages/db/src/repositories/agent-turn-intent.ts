@@ -17,6 +17,11 @@ function skillCodesOf(opts: Record<string, unknown> | undefined): readonly strin
   return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === 'string') : [];
 }
 
+function assetIdsOf(opts: Record<string, unknown> | undefined): readonly string[] {
+  const raw = opts?.selectedAssetIds;
+  return Array.isArray(raw) ? [...new Set(raw.filter((item): item is string => typeof item === 'string'))] : [];
+}
+
 function connectorIdsOf(opts: Record<string, unknown> | undefined): readonly string[] | undefined {
   if (!opts || !('selectedConnectorIds' in opts)) return undefined;
   const raw = opts.selectedConnectorIds;
@@ -64,7 +69,10 @@ export function assertSamePlaceholderIntent(
   const isPrimary = turn.clientRequestId === input.clientRequestId;
   const stored = (turn.executionOptionsJson ?? {}) as Record<string, unknown>;
   const incoming = input.executionOptions ?? {};
-  const sameAction = !isPrimary || stableJson(stored.a2uiAction) === stableJson(incoming.a2uiAction);
+  const sameAction =
+    !isPrimary ||
+    (stableJson(stored.a2uiAction) === stableJson(incoming.a2uiAction) &&
+      JSON.stringify(assetIdsOf(stored)) === JSON.stringify(assetIdsOf(incoming)));
   if (!hit || !sameSegment || !sameAction) {
     throw AppError.conflict('同一请求身份对应了不同的发送内容', 'AGENT_TURN_REQUEST_CONFLICT');
   }
@@ -90,6 +98,7 @@ export function assertSameTurnIntent(
     !isPrimary ||
     (stableJson(stored.a2uiAction) === stableJson(incoming.a2uiAction) &&
       JSON.stringify(skillCodesOf(stored)) === JSON.stringify(skillCodesOf(incoming)) &&
+      JSON.stringify(assetIdsOf(stored)) === JSON.stringify(assetIdsOf(incoming)) &&
       sameConnectors(stored, incoming) &&
       (stored.thinkingMode ?? 'AUTO') === (incoming.thinkingMode ?? 'AUTO') &&
       (stored.webSearchMode ?? 'AUTO') === (incoming.webSearchMode ?? 'AUTO'));

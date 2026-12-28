@@ -25,6 +25,7 @@ import type {
   AgentThinkingMode,
   AgentTurnId,
   AgentTurnStatus,
+  AssetId,
   FileId,
   HandoffViewDto,
   HitlApprovalStatus,
@@ -191,6 +192,7 @@ export const merchantAgentApi = {
     body: {
       readonly content: string;
       readonly fileIds?: readonly FileId[];
+      readonly selectedAssetIds?: readonly AssetId[];
       readonly attachmentMetas?: readonly {
         readonly fileId: FileId;
         readonly declaredDurationSeconds?: number;

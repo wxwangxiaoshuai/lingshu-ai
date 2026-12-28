@@ -515,6 +515,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
         presetVersion: meta.presetVersion ?? undefined,
         userText,
         fileIds,
+        selectedAssetIds: opts['selectedAssetIds'] as readonly import('@lingshu/shared').AssetId[] | undefined,
         selectedConnectorIds: opts['selectedConnectorIds'] as readonly string[] | undefined,
         selectedSkillCodes: opts['selectedSkillCodes'] as readonly string[] | undefined,
         a2uiAction: opts['a2uiAction'] as A2UIUserAction | undefined,

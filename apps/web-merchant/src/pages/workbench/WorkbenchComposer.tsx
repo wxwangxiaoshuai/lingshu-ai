@@ -1,10 +1,12 @@
 import {
   CHAT_ATTACHMENT_MODALITY_DEFAULTS,
+  WORKBENCH_MAX_SELECTED_ASSETS,
   resolveChatAttachmentPicker,
   type ActiveTurnViewDto,
   type AgentCapabilitiesDto,
   type AgentThinkingMode,
   type AgentTurnId,
+  type AssetId,
   type FileId,
   type QueuedTurnViewDto,
   type WebSearchMode,
@@ -43,6 +45,10 @@ import { fileApi } from '../../api/file-api';
 import { evaluateDraftAttachmentCompatibility } from '../../hooks/use-agent-capabilities';
 import { useAudioRecorder, type RecordedAudioPayload } from '../../hooks/use-audio-recorder';
 import {
+  buildAssetPreviewThumbUrl,
+  type SelectedWorkbenchAsset,
+} from './WorkbenchAssetPickerModal';
+import {
   MAX_CHAT_ATTACHMENTS,
   buildAttachmentCapabilitiesSummary,
   probeBrowserMediaDuration,
@@ -79,6 +85,11 @@ export interface WorkbenchComposerProps {
   readonly onAddAttachment: (att: UploadedAttachmentItem) => void;
   readonly onRemoveAttachment: (fileId: FileId) => void;
   readonly onRemoveAttachments?: (fileIds: ReadonlySet<FileId>) => void;
+  /** Feature 920：输入坞直选的企业素材库胶囊 */
+  readonly selectedAssets?: readonly SelectedWorkbenchAsset[];
+  readonly invalidAssetIds?: readonly AssetId[];
+  readonly onRemoveSelectedAsset?: (assetId: AssetId) => void;
+  readonly onPreviewSelectedAsset?: (assetId: AssetId) => void;
   readonly onSendVoiceDirect?: (att: UploadedAttachmentItem) => Promise<void>;
   readonly thinkingMode: AgentThinkingMode;
   readonly onToggleThinkingMode: () => void;
@@ -442,6 +453,9 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
     }
   }
 
+  const selectedAssets = props.selectedAssets ?? [];
+  const invalidAssetSet = useMemo(() => new Set(props.invalidAssetIds ?? []), [props.invalidAssetIds]);
+
   const capsules: AiChatComposerCapsule[] = [
     ...(props.connectorScopeCapsule
       ? [
@@ -468,6 +482,28 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
       kind: 'skill' as const,
       onRemove: () => props.onRemoveSkill(s.skillCode),
     })),
+    ...selectedAssets.map((asset) => {
+      const isInvalid = invalidAssetSet.has(asset.assetId);
+      const isWarn = !isInvalid && asset.light === 'WARNING';
+      return {
+        id: `asset_${asset.assetId}`,
+        label: asset.title,
+        kind: 'asset' as const,
+        tone: isInvalid ? ('danger' as const) : isWarn ? ('warning' as const) : ('default' as const),
+        subtitle: isInvalid ? '已失效' : isWarn ? '需留意' : '素材库',
+        hint: isInvalid
+          ? '该素材已删除、下线或不属于当前门店，请移除后重试'
+          : isWarn
+            ? `${asset.title}（含合规需留意项）`
+            : asset.title,
+        thumbUrl: buildAssetPreviewThumbUrl(asset.assetId, asset.mediaType),
+        mediaType: asset.mediaType,
+        onPreview: props.onPreviewSelectedAsset
+          ? () => props.onPreviewSelectedAsset?.(asset.assetId)
+          : undefined,
+        onRemove: () => props.onRemoveSelectedAsset?.(asset.assetId),
+      };
+    }),
     ...props.attachments.map((a) => {
       const badReason = incompatibleMap.get(a.fileId);
       return {
@@ -639,9 +675,10 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           sendDisabled={
             sendBlocked ||
             props.activeTurn?.status === 'CANCELLING' ||
-            (!props.value.trim() && (Boolean(editingQueuedTurnId) || props.attachments.length === 0))
+            (!props.value.trim() &&
+              (Boolean(editingQueuedTurnId) || (props.attachments.length === 0 && selectedAssets.length === 0)))
           }
-          allowEmptyTextSend={!editingQueuedTurnId && props.attachments.length > 0}
+          allowEmptyTextSend={!editingQueuedTurnId && (props.attachments.length > 0 || selectedAssets.length > 0)}
           recorderBar={
             recorder.recording ? (
               <AudioRecorderBar
@@ -705,7 +742,7 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
           bottomTray={!props.conversationMode ? (
             <>
               <WorkbenchHomeNotice credit={Boolean(props.homeCredit)}
-                hasDraft={Boolean(props.value.trim() || props.attachments.length)}
+                hasDraft={Boolean(props.value.trim() || props.attachments.length || selectedAssets.length)}
                 onReconnect={homeOffline ? reconnect : undefined}
                 onRecharge={props.onRecharge} onRestore={props.onRestoreDraft} />
               {pulses}
@@ -731,6 +768,14 @@ export function WorkbenchComposer(props: WorkbenchComposerProps) {
                 uploadDisabledReason={uploadDisabledReason}
                 onSelectUploadFiles={(files) => void uploadFiles(files)}
                 onOpenAssetLibrary={props.onOpenAssetLibrary}
+                assetLibraryHint={
+                  selectedAssets.length > 0
+                    ? `已选 ${selectedAssets.length}/${WORKBENCH_MAX_SELECTED_ASSETS} 项，点击继续挑选`
+                    : '选用门店实拍图与海报'
+                }
+                assetLibraryDisabledReason={
+                  editingQueuedTurnId ? '正在编辑排队消息，保存或取消后再挑选素材' : null
+                }
               />
 
               {!capabilities && props.capabilitiesStatus === 'error' && props.onRefreshCapabilities ? (

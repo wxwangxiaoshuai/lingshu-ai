@@ -11,6 +11,7 @@ import type {
   AgentTurnEndReason,
   AgentTurnId,
   AppError,
+  AssetId,
   CardStateEventPayload,
   ComplianceAnnotationItem,
   FileId,
@@ -371,6 +372,22 @@ export interface RunMetricsRecorderPort {
   ): Promise<void>;
 }
 
+export interface ResolvedSelectedAssetsResult {
+  /** 结构化企业素材清单上下文文本（含 assetId、标题、标签、摘要与 WARNING 合规提醒） */
+  readonly contextBlock: string | null;
+  /** 支持视觉能力时，按勾选顺序直通注入的图片列表（最多前 4 张） */
+  readonly visionImages: readonly { readonly imageUrl: string; readonly mimeType: string }[];
+}
+
+export interface SelectedAssetResolverPort {
+  resolve(params: {
+    readonly ctx: TenantContext;
+    readonly assetIds: readonly AssetId[];
+    readonly supportsVision: boolean;
+    readonly maxVisionImages: number;
+  }): Promise<ResolvedSelectedAssetsResult>;
+}
+
 export interface ExecuteAgentRunInput {
   readonly collaboration?: {
     readonly delegation: import('../ports/delegation-handoff.port.js').DelegationDispatchPort;
@@ -402,6 +419,7 @@ export interface ExecuteAgentRunInput {
   readonly webSearchMode?: WebSearchMode;
   readonly userText: string;
   readonly fileIds?: readonly FileId[];
+  readonly selectedAssetIds?: readonly AssetId[];
   readonly policy?: HarnessRunPolicyInput;
   readonly streamTtlSeconds?: number;
   readonly streamMaxLen?: number;

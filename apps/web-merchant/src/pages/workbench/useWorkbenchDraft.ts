@@ -1,8 +1,9 @@
-import type { ConnectorDto, ConnectorId } from '@lingshu/shared';
+import type { AssetId, ConnectorDto, ConnectorId } from '@lingshu/shared';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { AgentSkillItemDto } from '../../api/agent-api';
 import { WorkbenchTextContext } from '../../session/workbench-text';
 import { isConnectorReady } from '../agents/connector-permissions';
+import type { SelectedWorkbenchAsset } from './WorkbenchAssetPickerModal';
 import type { UploadedAttachmentItem } from './WorkbenchComposer';
 import {
   readWorkbenchPrefs, readWorkbenchTools, writeWorkbenchPrefs, writeWorkbenchTools,
@@ -14,6 +15,8 @@ export interface ComposerDraft extends WorkbenchUserPrefs {
   readonly text: string;
   readonly skills: readonly AgentSkillItemDto[];
   readonly attachments: readonly UploadedAttachmentItem[];
+  readonly selectedAssets: readonly SelectedWorkbenchAsset[];
+  readonly invalidAssetIds?: readonly AssetId[];
   readonly connectorMode: 'AUTO' | 'CUSTOM';
   readonly selectedConnectorIds: readonly ConnectorId[];
   readonly pendingSkills?: readonly string[] | undefined;
@@ -27,7 +30,7 @@ export interface ComposerDraft extends WorkbenchUserPrefs {
 }
 
 export const EMPTY_DRAFT: ComposerDraft = {
-  text: '', skills: [], attachments: [], thinkingMode: 'AUTO', webSearchMode: 'AUTO',
+  text: '', skills: [], attachments: [], selectedAssets: [], thinkingMode: 'AUTO', webSearchMode: 'AUTO',
   connectorMode: 'AUTO', selectedConnectorIds: [],
 };
 

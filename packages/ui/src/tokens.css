@@ -2423,6 +2423,215 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 14%, transparent);
 }
 
+/* 920：工作台素材库直选画廊弹窗与精致缩略图胶囊（严格语义 Token，零硬编码 Hex） */
+@utility workbench-asset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  max-width: 224px;
+  padding: 3px 6px 3px 4px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 24%, var(--color-outline));
+  background: color-mix(in srgb, var(--color-brand-subtle) 52%, var(--color-surface));
+  color: var(--color-content);
+  font-size: var(--text-label);
+  line-height: 1;
+  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  &:hover {
+    border-color: color-mix(in srgb, var(--color-brand) 55%, var(--color-outline));
+    background: var(--color-surface);
+  }
+}
+
+@utility workbench-asset-chip-warn {
+  border-color: color-mix(in srgb, var(--color-warning) 42%, var(--color-outline));
+  background: color-mix(in srgb, var(--color-warning-subtle) 75%, var(--color-surface));
+}
+
+@utility workbench-asset-chip-danger {
+  border-color: color-mix(in srgb, var(--color-danger) 55%, var(--color-outline));
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+}
+
+@utility workbench-asset-chip-dead {
+  border-style: dashed;
+  border-color: var(--color-outline);
+  background: var(--color-surface-subtle);
+  color: var(--color-content-muted);
+  cursor: default;
+  &:hover {
+    border-color: var(--color-outline);
+    background: var(--color-surface-subtle);
+  }
+}
+
+@utility workbench-asset-chip-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-action);
+}
+
+@utility workbench-asset-chip-tag {
+  font-size: 11px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  background: var(--color-brand-subtle);
+  color: var(--color-brand-action);
+  font-weight: 500;
+}
+
+@utility workbench-asset-chip-tag-warn {
+  background: var(--color-warning-subtle);
+  color: var(--color-warning);
+}
+
+@utility workbench-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  @media (max-width: 639px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@utility workbench-picker-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-outline);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease, background-color var(--duration-fast) ease, opacity var(--duration-fast) ease;
+  &:hover {
+    border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-outline));
+    box-shadow: var(--shadow-1);
+  }
+  &:focus-visible {
+    outline: none;
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 18%, transparent);
+  }
+}
+
+@utility workbench-picker-card-selected {
+  border-color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand-subtle) 58%, var(--color-surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 14%, transparent);
+  &:hover {
+    border-color: var(--color-brand-action);
+  }
+}
+
+@utility workbench-picker-card-dimmed {
+  opacity: 0.46;
+  cursor: not-allowed;
+  &:hover {
+    border-color: var(--color-outline);
+    box-shadow: none;
+  }
+}
+
+@utility workbench-picker-cover {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--color-surface-subtle);
+}
+
+@utility workbench-picker-cover-audio {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-brand-subtle) 92%, var(--color-surface)),
+    var(--color-surface-subtle)
+  );
+  color: var(--color-brand-action);
+}
+
+@utility workbench-picker-check {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--color-surface) 92%, transparent);
+  background: color-mix(in srgb, var(--color-content) 26%, transparent);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  color: var(--color-surface);
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, transform var(--duration-fast) ease;
+}
+
+@utility workbench-picker-check-on {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  transform: scale(1.02);
+}
+
+@utility workbench-picker-badge-warn {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-warning-subtle) 94%, var(--color-surface));
+  color: var(--color-warning);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  box-shadow: var(--shadow-1);
+}
+
+@utility workbench-picker-badge-dur {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-content) 66%, transparent);
+  color: var(--color-surface);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  backdrop-filter: blur(4px);
+}
+
+@utility workbench-picker-skeleton {
+  border-radius: 10px;
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 @utility workbench-md-list {
   & ::marker {
     font-weight: 600;

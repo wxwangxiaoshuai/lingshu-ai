@@ -1,4 +1,4 @@
-import { ArrowUp, Paperclip, Pause, Play, Plug, Sparkles, Square, UploadCloud, X } from 'lucide-react';
+import { ArrowUp, Film, Image as ImageIcon, Music, Paperclip, Pause, Play, Plug, Sparkles, Square, UploadCloud, X } from 'lucide-react';
 import {
   useEffect,
   useImperativeHandle,
@@ -17,13 +17,19 @@ import { cn } from '../utils/cn.js';
 export interface AiChatComposerCapsule {
   readonly id: string;
   readonly label: string;
-  readonly kind: 'skill' | 'file' | 'connector';
-  /** 语义色调：danger 用于降级/策略变更后的不兼容附件标红防呆 */
-  readonly tone?: 'default' | 'danger';
-  /** 次级标注（如音频时长 00:24 或文件大小） */
+  readonly kind: 'skill' | 'file' | 'connector' | 'asset';
+  /** 语义色调：warning 用于需留意合规提示，danger 用于降级/失效素材标红防呆 */
+  readonly tone?: 'default' | 'warning' | 'danger';
+  /** 次级标注（如音频时长 00:24、文件大小或「素材库」角标） */
   readonly subtitle?: string;
-  /** 提示文案（如不兼容原因） */
+  /** 提示文案（如不兼容或失效原因） */
   readonly hint?: string;
+  /** 企业素材缩略图地址（kind='asset' 且图片/视频时展示） */
+  readonly thumbUrl?: string;
+  /** 企业素材媒体类型（kind='asset' 图标回退） */
+  readonly mediaType?: 'IMAGE' | 'VIDEO' | 'AUDIO';
+  /** 点击胶囊主体打开预览（kind='asset'） */
+  readonly onPreview?: () => void;
   /** 本地录音试听地址（存在时展示播放/暂停微控件） */
   readonly audioPreviewUrl?: string;
   readonly skillIcon?: string | null | undefined;
@@ -240,6 +246,64 @@ export function AiChatComposer({
           {capsules.map((cap) => {
             if (cap.kind === 'skill' && cap.choices) {
               return <SkillCapsule key={cap.id} label={cap.label} icon={cap.skillIcon} choices={cap.choices} remove={cap.onRemove} />;
+            }
+            if (cap.kind === 'asset') {
+              const isDanger = cap.tone === 'danger';
+              const isWarn = cap.tone === 'warning';
+              const FallbackIcon =
+                cap.mediaType === 'VIDEO' ? Film : cap.mediaType === 'AUDIO' ? Music : ImageIcon;
+              return (
+                <span
+                  key={cap.id}
+                  title={cap.hint ?? cap.label}
+                  className={cn(
+                    'workbench-asset-chip',
+                    isWarn && 'workbench-asset-chip-warn',
+                    isDanger && 'workbench-asset-chip-danger',
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={cap.onPreview}
+                    disabled={!cap.onPreview}
+                    aria-label={cap.onPreview ? `预览素材 ${cap.label}` : cap.label}
+                    className="flex min-w-0 items-center gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default"
+                  >
+                    <span className="workbench-asset-chip-thumb">
+                      {cap.thumbUrl && cap.mediaType !== 'AUDIO' ? (
+                        <img
+                          src={cap.thumbUrl}
+                          alt={cap.label}
+                          width={24}
+                          height={24}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <FallbackIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="max-w-32 truncate font-medium">{cap.label}</span>
+                  </button>
+                  <span
+                    className={cn(
+                      'workbench-asset-chip-tag',
+                      isWarn && 'workbench-asset-chip-tag-warn',
+                    )}
+                  >
+                    {cap.subtitle ?? (isWarn ? '需留意' : '素材库')}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`移除素材 ${cap.label}`}
+                    onClick={cap.onRemove}
+                    className="size-4 rounded-sm p-0 text-current opacity-65 enabled:hover:bg-current/10 enabled:hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </Button>
+                </span>
+              );
             }
             const meta = CAPSULE_META[cap.kind];
             const CapIcon = meta.icon;

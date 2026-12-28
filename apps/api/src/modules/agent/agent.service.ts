@@ -8,6 +8,7 @@ import {
   agentTurnRepository,
   assertSamePlaceholderIntent,
   assertSameTurnIntent,
+  findAssetsByIds,
   isPlaceholderTurn,
   withTenantTransaction,
   type LingShuDb,
@@ -27,6 +28,7 @@ import {
   OPEN_MEDIA_MIN_PLAN,
   OPEN_WEB_MIN_PLAN,
   PLAN_CODE_RANKS,
+  WORKBENCH_MAX_SELECTED_ASSETS,
   evaluateA2UIActionGuard,
   hasPermission,
   resolveEffectiveEnableThinking,
@@ -39,6 +41,7 @@ import {
   type AgentThinkingMode,
   type AgentThreadId,
   type AgentTurnId,
+  type AssetId,
   type EffectiveCapabilities,
   type FileId,
   type Logger,
@@ -225,6 +228,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         readonly content: string;
         readonly threadId?: AgentThreadId;
         readonly fileIds?: readonly FileId[];
+        readonly selectedAssetIds?: readonly AssetId[];
         readonly attachmentMetas?: readonly {
           readonly fileId: FileId;
           readonly declaredDurationSeconds?: number;
@@ -242,6 +246,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
       if (!clientRequestId) {
         throw AppError.validation({ clientRequestId: ['clientRequestId 不能为空'] });
       }
+      const uniqueAssetIds = [...new Set(input.selectedAssetIds ?? [])];
 
       const session = await sessionOps.requireWritableSession(ctx, sessionId);
       const acceptedReplay = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
@@ -265,7 +270,10 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
             clientRequestId,
             content: input.content,
             fileIds: input.fileIds ?? [],
-            executionOptions: input.a2uiAction ? { a2uiAction: input.a2uiAction } : {},
+            executionOptions: {
+              ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
+              ...(uniqueAssetIds.length > 0 ? { selectedAssetIds: uniqueAssetIds } : {}),
+            },
           });
           return null;
         }
@@ -304,6 +312,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
             webSearchMode: normalizedWebSearchMode,
             ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
             ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
+            ...(uniqueAssetIds.length > 0 ? { selectedAssetIds: uniqueAssetIds } : {}),
             ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
           },
         });
@@ -391,10 +400,65 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         });
       }
 
-      // ③ 批量校验附件租户归属 + CONFIRMED + 有效能力契约（单次 IN 查询，无 N+1）与思考模式归一化
+      // ③ 批量校验附件与企业素材租户归属 + 状态/合规态（单次 IN 查询，无 N+1）与思考模式归一化
       const fileIds = input.fileIds ?? [];
-      if (input.content.trim().length === 0 && fileIds.length === 0) {
-        throw AppError.validation({ content: ['消息内容和附件不能同时为空'] });
+      if (input.content.trim().length === 0 && fileIds.length === 0 && uniqueAssetIds.length === 0) {
+        throw AppError.validation({ content: ['消息内容、附件和素材不能同时为空'] });
+      }
+      if (uniqueAssetIds.length > WORKBENCH_MAX_SELECTED_ASSETS) {
+        const limitMsg = `单次对话最多选用 ${WORKBENCH_MAX_SELECTED_ASSETS} 项素材`;
+        throw AppError.validation({ selectedAssetIds: [limitMsg] }, limitMsg);
+      }
+
+      let firstAssetTitle: string | undefined;
+      if (uniqueAssetIds.length > 0) {
+        const assetRows = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+          findAssetsByIds(tx, ctx.tenantId, uniqueAssetIds),
+        );
+        const byId = new Map(assetRows.map((row) => [row.id as AssetId, row]));
+        const notAccessible: AssetId[] = [];
+        const unavailable: AssetId[] = [];
+        const blocked: AssetId[] = [];
+        for (const aid of uniqueAssetIds) {
+          const row = byId.get(aid);
+          if (!row || (executionStoreId && row.scope === 'STORE_ONLY' && row.storeId !== executionStoreId)) {
+            notAccessible.push(aid);
+            continue;
+          }
+          if (row.status !== 'ACTIVE') {
+            unavailable.push(aid);
+            continue;
+          }
+          if (row.light === 'BLOCKED') {
+            blocked.push(aid);
+            continue;
+          }
+          if (!firstAssetTitle) firstAssetTitle = row.title;
+        }
+        if (notAccessible.length > 0) {
+          throw AppError.of({
+            code: 'ASSET_NOT_ACCESSIBLE',
+            httpStatus: 400,
+            message: '部分所选素材不存在或不属于当前门店，请移除后重试',
+            meta: { invalidAssetIds: notAccessible },
+          });
+        }
+        if (unavailable.length > 0) {
+          throw AppError.of({
+            code: 'ASSET_UNAVAILABLE',
+            httpStatus: 400,
+            message: '部分所选素材已删除，请移除后重试',
+            meta: { invalidAssetIds: unavailable },
+          });
+        }
+        if (blocked.length > 0) {
+          throw AppError.of({
+            code: 'ASSET_COMPLIANCE_BLOCKED',
+            httpStatus: 400,
+            message: '部分所选素材因合规问题已下线，请移除后重试',
+            meta: { invalidAssetIds: blocked },
+          });
+        }
       }
 
       let capabilities: EffectiveCapabilities | null = null;
@@ -490,7 +554,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
 
       const immediateTitle =
         session.title === '新对话' && session.titleSource === 'TRUNCATED'
-          ? buildImmediateSessionTitle(input.content.trim() || firstAttachmentName || '附件对话')
+          ? buildImmediateSessionTitle(input.content.trim() || firstAttachmentName || firstAssetTitle || '附件对话')
           : null;
 
       // 单 PG 租户事务内：锁定 Thread -> 校验幂等 -> 按 intakePolicy 排队或防抖合并 -> 追加 turn/state_changed
@@ -567,6 +631,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
             webSearchMode: normalizedWebSearchMode,
             ...(input.selectedConnectorIds !== undefined ? { selectedConnectorIds: input.selectedConnectorIds } : {}),
             ...(input.selectedSkillCodes?.length ? { selectedSkillCodes: input.selectedSkillCodes } : {}),
+            ...(uniqueAssetIds.length > 0 ? { selectedAssetIds: uniqueAssetIds } : {}),
             ...(input.a2uiAction ? { a2uiAction: input.a2uiAction } : {}),
             ...(ctx.entitlements ? { entitlements: ctx.entitlements } : {}),
             ...(ctx.traceparent ? { traceparent: ctx.traceparent } : {}),

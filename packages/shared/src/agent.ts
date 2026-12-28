@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { A2UIV1Message } from './a2ui.js';
-import type { AgentThreadId, AgentTurnId, FileId, SessionId } from './ids.js';
+import type { AssetComplianceStatus, AssetMediaType } from './assets.js';
+import type { AgentThreadId, AgentTurnId, AssetId, FileId, SessionId } from './ids.js';
 import type { ModalityKey } from './model-runtime.js';
 import type { ComplianceAnnotationItem } from './realtime.js';
 import type { ActiveTurnViewDto, AgentTurnStatus, QueuedTurnViewDto } from './agent-durable.js';
@@ -184,6 +185,20 @@ export interface ProjectedMessageAttachment {
   readonly expired?: boolean;
 }
 
+/** 工作台单轮直选企业素材库上限（与本地附件 fileIds 独立计数） */
+export const WORKBENCH_MAX_SELECTED_ASSETS = 6;
+/** 工作台单轮企业素材直通视觉输入的最大图片数（按勾选顺序截断） */
+export const WORKBENCH_MAX_VISION_ASSETS = 4;
+
+/** 历史消息直选企业素材投影（供工作台气泡展示缩略图、标题与失效降级） */
+export interface ProjectedMessageSelectedAsset {
+  readonly assetId: AssetId;
+  readonly title: string;
+  readonly mediaType: AssetMediaType;
+  readonly light: AssetComplianceStatus;
+  readonly unavailableReason?: 'DELETED' | 'BLOCKED';
+}
+
 /** 面向前端详情页投影的结构化展示消息（SSOT） */
 export interface ProjectedSessionMessage {
   readonly seq: number;
@@ -200,6 +215,8 @@ export interface ProjectedSessionMessage {
   readonly thinking?: string;
   readonly fileIds?: readonly FileId[];
   readonly attachments?: readonly ProjectedMessageAttachment[];
+  readonly selectedAssetIds?: readonly AssetId[];
+  readonly selectedAssets?: readonly ProjectedMessageSelectedAsset[];
   readonly selectedSkillCodes?: readonly string[];
   readonly usagePoints?: number;
   readonly toolCalls?: readonly ProjectedSessionToolCall[];

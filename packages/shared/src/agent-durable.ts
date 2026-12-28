@@ -12,6 +12,7 @@ import {
   type AgentLedgerEntryId,
   type AgentThreadId,
   type AgentTurnId,
+  type AssetId,
   type FileId,
   type SessionId,
   type UserId,
@@ -388,6 +389,8 @@ export interface QueuedTurnViewDto {
   readonly text: string;
   readonly fileCount: number;
   readonly fileIds: readonly FileId[];
+  readonly selectedAssetCount?: number;
+  readonly selectedAssetIds?: readonly AssetId[];
   /** 仅 SEPARATE_QUEUE 策略支持原地编辑/撤回 */
   readonly editable: boolean;
   readonly createdAt: string;

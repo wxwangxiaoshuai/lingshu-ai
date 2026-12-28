@@ -474,8 +474,10 @@ export interface WorkbenchPlusCascadeMenuProps {
   readonly uploadHint: string;
   readonly uploadDisabledReason?: string | null;
   readonly onSelectUploadFiles: (files: readonly File[]) => void;
-  /** Feature 909：从企业素材库挑选已存实拍图与海报 */
+  /** Feature 920：从企业素材库挑选已存实拍图与海报 */
   readonly onOpenAssetLibrary?: () => void;
+  readonly assetLibraryHint?: string;
+  readonly assetLibraryDisabledReason?: string | null;
 }
 
 /** 左侧 `+` 圆形按钮：提供「上传本地文件」与「从素材库挑选」两项高频入口 */
@@ -485,11 +487,15 @@ export function WorkbenchPlusCascadeMenu({
   uploadDisabledReason,
   onSelectUploadFiles,
   onOpenAssetLibrary,
+  assetLibraryHint = '选用门店实拍图与海报',
+  assetLibraryDisabledReason = null,
 }: WorkbenchPlusCascadeMenuProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const pickerDisabled = Boolean(uploadDisabledReason) || !accept;
+  const uploadDisabled = Boolean(uploadDisabledReason) || !accept;
+  const assetDisabled = !onOpenAssetLibrary || Boolean(assetLibraryDisabledReason);
+  const triggerDisabled = uploadDisabled && assetDisabled;
 
   useEffect(() => {
     if (!open) return;
@@ -509,7 +515,7 @@ export function WorkbenchPlusCascadeMenu({
 
   const triggerNativeFile = () => {
     const inp = fileInputRef.current;
-    if (!inp || pickerDisabled) return;
+    if (!inp || uploadDisabled) return;
     inp.accept = accept;
     inp.value = '';
     inp.click();
@@ -535,15 +541,15 @@ export function WorkbenchPlusCascadeMenu({
         }}
       />
 
-      <Tooltip content={uploadDisabledReason || '添加附件'}>
+      <Tooltip content={triggerDisabled ? (uploadDisabledReason || assetLibraryDisabledReason || '添加附件') : '添加附件'}>
         <span>
           <button
             type="button"
             aria-label="添加附件"
             aria-expanded={open}
             aria-haspopup="dialog"
-            disabled={pickerDisabled}
-            title={uploadDisabledReason || '添加附件'}
+            disabled={triggerDisabled}
+            title={triggerDisabled ? (uploadDisabledReason || assetLibraryDisabledReason || '添加附件') : '添加附件'}
             onClick={() => setOpen((prev) => !prev)}
             className="workbench-plus-btn focus-visible:outline-2 focus-visible:outline-focus"
           >
@@ -560,7 +566,7 @@ export function WorkbenchPlusCascadeMenu({
         >
           <button
             type="button"
-            disabled={pickerDisabled}
+            disabled={uploadDisabled}
             onClick={triggerNativeFile}
             className="workbench-attach-entry focus-visible:outline-2 focus-visible:outline-focus"
           >
@@ -569,12 +575,16 @@ export function WorkbenchPlusCascadeMenu({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-body font-medium leading-snug">上传本地文件</span>
-              <span className="mt-0.5 block text-label leading-snug text-content-muted">{uploadHint}</span>
+              <span className="mt-0.5 block text-label leading-snug text-content-muted">
+                {uploadDisabledReason || uploadHint}
+              </span>
             </span>
           </button>
           {onOpenAssetLibrary ? (
             <button
               type="button"
+              disabled={Boolean(assetLibraryDisabledReason)}
+              title={assetLibraryDisabledReason || undefined}
               onClick={() => {
                 setOpen(false);
                 onOpenAssetLibrary();
@@ -586,7 +596,9 @@ export function WorkbenchPlusCascadeMenu({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-body font-medium leading-snug">从素材库挑选</span>
-                <span className="mt-0.5 block text-label leading-snug text-content-muted">选用门店实拍图与海报</span>
+                <span className="mt-0.5 block text-label leading-snug text-content-muted">
+                  {assetLibraryDisabledReason || assetLibraryHint}
+                </span>
               </span>
             </button>
           ) : null}

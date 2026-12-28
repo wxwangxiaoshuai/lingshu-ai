@@ -26,6 +26,7 @@ import type {
   AttachmentResolverPort,
   ExecuteAgentRunInput,
   RunMetricsRecorderPort,
+  SelectedAssetResolverPort,
   StreamSinkPort,
   ToolSpec,
 } from '../core/types.js';
@@ -130,6 +131,7 @@ export interface AgentRunExecutorDeps {
   readonly memorySlot?: MemorySlotPort;
   readonly tenantProfile?: TenantProfilePort;
   readonly tempHireGate?: TempHireGatePort;
+  readonly selectedAssetResolver?: SelectedAssetResolverPort;
   readonly plugins?: readonly AgentHarnessPlugin[];
   readonly maxHistoryTokens?: number;
   readonly keepRecentMessages?: number;
@@ -253,6 +255,7 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
         logger: deps.logger,
       }),
     attachmentResolver,
+    selectedAssetResolver: deps.selectedAssetResolver,
     capabilityIntrospector: (profileKey) => deps.modelRuntime.resolveEffectiveCapabilities(profileKey),
     inputMaterializer,
     fileQueryPort: deps.fileQueryPort,

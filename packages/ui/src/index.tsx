@@ -450,6 +450,7 @@ export {
   type SessionListItemProps,
   type WorkbenchHeaderProps,
   type WorkbenchMessageStreamProps,
+  type WorkbenchUserBubbleAsset,
   type WorkbenchUserBubbleProps,
   type WorkbenchAssistantTurnProps,
   type WorkbenchTracePillProps,

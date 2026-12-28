@@ -103,3 +103,39 @@ export async function loadAssetPage(tx:TenantTx,tenantId:TenantId,range:AssetRan
   const byId=new Map(rows.map(row=>[row.id,assetView(row,null)]));
   return ids.flatMap(id=>byId.get(id)??[]);
 }
+
+/** 单次批量按 ID 读取当前租户下的素材记录（供工作台发送校验、Worker 上下文注入与历史回放复用，零 N+1） */
+export async function findAssetsByIds(
+  tx: TenantTx,
+  tenantId: TenantId,
+  ids: readonly AssetId[],
+) {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return [];
+  return tx
+    .select({
+      id: a.id,
+      title: a.title,
+      description: a.description,
+      tags: a.tags,
+      semanticTags: a.semanticTags,
+      mediaType: a.mediaType,
+      mimeType: a.mimeType,
+      status: a.status,
+      analysis: a.analysis,
+      light: a.light,
+      scope: a.scope,
+      storeId: a.storeId,
+      shotRole: a.shotRole,
+      aspectRatio: a.aspectRatio,
+      durationMs: a.durationMs,
+      sizeBytes: a.sizeBytes,
+      fileId: a.fileId,
+      coverFileId: a.coverFileId,
+      aiSummary: a.aiSummary,
+      ocrText: a.ocrText,
+      transcript: a.transcript,
+    })
+    .from(a)
+    .where(tenantWhere(a, tenantId, inArray(a.id, uniqueIds)));
+}

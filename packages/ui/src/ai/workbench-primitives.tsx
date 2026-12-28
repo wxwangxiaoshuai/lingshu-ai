@@ -215,6 +215,7 @@ export {
   WorkbenchUserBubble,
   WorkbenchAssistantTurn,
   WorkbenchTracePill,
+  type WorkbenchUserBubbleAsset,
   type WorkbenchUserBubbleProps,
   type WorkbenchAssistantTurnProps,
   type WorkbenchTracePillProps,

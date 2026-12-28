@@ -4,6 +4,7 @@ import {
   extractInviteTokensFromSurface,
   redactInviteSecretsInText,
   type A2UIV1Message,
+  type AssetId,
   type ComplianceAnnotationItem,
   type FileId,
   type ProjectedSessionMessage,
@@ -488,6 +489,9 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
   for (const evt of events) {
     if (evt.type === 'user/message') {
       const fileIds = Array.isArray(evt.data['fileIds']) ? (evt.data['fileIds'] as FileId[]) : undefined;
+      const selectedAssetIds = Array.isArray(evt.data['selectedAssetIds'])
+        ? (evt.data['selectedAssetIds'] as AssetId[])
+        : undefined;
       const selectedSkillCodes = Array.isArray(evt.data['selectedSkillCodes'])
         ? (evt.data['selectedSkillCodes'] as string[])
         : undefined;
@@ -497,6 +501,7 @@ export function projectDisplayMessages(events: readonly LingshuSessionEvent[]): 
         ...(evt.turnId ? { turnId: evt.turnId } : {}),
         content: String(evt.data['text'] ?? ''),
         ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
+        ...(selectedAssetIds && selectedAssetIds.length > 0 ? { selectedAssetIds } : {}),
         ...(selectedSkillCodes && selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
         createdAt: new Date(evt.time).toISOString(),
       });

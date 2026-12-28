@@ -1,5 +1,5 @@
 import type { AgentTurnId, QueuedTurnViewDto } from '@lingshu/shared';
-import { AlertTriangle, ChevronDown, ChevronUp, CornerUpRight, ListOrdered, Paperclip, Pencil } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, CornerUpRight, Images, ListOrdered, Paperclip, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../button.js';
 import { cn } from '../utils/cn.js';
@@ -124,7 +124,8 @@ export function WorkbenchQueueStrip({
           const isBusy = busyTurnId === item.turnId || activeOp?.turnId === item.turnId;
           const isWithdrawing = isBusy && activeOp?.kind === 'withdraw';
           const isSteering = isBusy && activeOp?.kind === 'steer';
-          const steerBlocked = item.fileCount > 0 || !item.text.trim();
+          const assetCount = item.selectedAssetCount ?? 0;
+          const steerBlocked = item.fileCount > 0 || assetCount > 0 || !item.text.trim();
           return (
             <li
               key={item.turnId}
@@ -135,11 +136,17 @@ export function WorkbenchQueueStrip({
                 {idx + 1}
               </span>
               <div className="workbench-queue-text">
-                <span className="truncate">{item.text || '（附件消息）'}</span>
+                <span className="truncate">{item.text || (assetCount > 0 ? '（企业素材消息）' : '（附件消息）')}</span>
                 {item.fileCount > 0 ? (
                   <span className="workbench-queue-files">
                     <Paperclip className="h-3 w-3" aria-hidden="true" />
                     {item.fileCount}
+                  </span>
+                ) : null}
+                {assetCount > 0 ? (
+                  <span className="workbench-queue-files" title={`已选 ${assetCount} 项企业素材`}>
+                    <Images className="h-3 w-3" aria-hidden="true" />
+                    {assetCount}
                   </span>
                 ) : null}
               </div>
@@ -182,9 +189,11 @@ export function WorkbenchQueueStrip({
                       loading={isSteering}
                       disabled={isBusy || Boolean(editingTurnId) || steerBlocked}
                       title={
-                        item.fileCount > 0
-                          ? '仅文字可补充，含附件的消息将保留在队列中'
-                          : '补充到当前正在执行的任务'
+                        assetCount > 0
+                          ? '含素材的消息不支持插入补充，将按顺序执行'
+                          : item.fileCount > 0
+                            ? '仅文字可补充，含附件的消息将保留在队列中'
+                            : '补充到当前正在执行的任务'
                       }
                       onClick={() => void handleSteer(item.turnId, item.text)}
                     >

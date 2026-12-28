@@ -14,6 +14,7 @@ import {
   type AgentSessionVisibility,
   type AgentThinkingMode,
   type AgentTurnId,
+  type AssetId,
   type CardStateEventPayload,
   type ComplianceAnnotationItem,
   type ConnectorAuthRequestId,
@@ -732,8 +733,10 @@ export function useWorkbenchController(opts: {
       const pendingFileIds = override?.fileIds
         ? [...override.fileIds]
         : pendingAttachments.map((a) => a.fileId);
-      // 放行纯附件直发（BR-12）：仅当文本与附件均为空时拦截
-      if (!content && pendingFileIds.length === 0) return false;
+      const pendingSelectedAssets = override?.a2uiAction ? [] : snapshotDraft.selectedAssets;
+      const pendingSelectedAssetIds = pendingSelectedAssets.map((a) => a.assetId);
+      // 放行纯附件或纯企业素材直发（BR-03 / BR-12）：仅当文本、附件与素材均为空时拦截
+      if (!content && pendingFileIds.length === 0 && pendingSelectedAssetIds.length === 0) return false;
 
       let targetSessionId = activeSession?.id ?? null;
       const originScope = archiveScope.current;
@@ -822,6 +825,17 @@ export function useWorkbenchController(opts: {
                   })),
                 }
               : {}),
+            ...(pendingSelectedAssetIds.length > 0
+              ? {
+                  selectedAssetIds: pendingSelectedAssetIds,
+                  selectedAssets: pendingSelectedAssets.map((a) => ({
+                    assetId: a.assetId,
+                    title: a.title,
+                    mediaType: a.mediaType,
+                    light: a.light,
+                  })),
+                }
+              : {}),
             ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
             createdAt: new Date().toISOString(),
           };
@@ -843,6 +857,7 @@ export function useWorkbenchController(opts: {
         const receipt = await merchantAgentApi.sendMessage(targetSessionId, {
           content,
           ...(fileIds.length > 0 ? { fileIds } : {}),
+          ...(pendingSelectedAssetIds.length > 0 ? { selectedAssetIds: pendingSelectedAssetIds } : {}),
           ...(attachmentMetas.length > 0 ? { attachmentMetas } : {}),
           ...(skillCodes.length > 0 ? { selectedSkillCodes: skillCodes } : {}),
           ...(connectorMode === 'CUSTOM' ? { selectedConnectorIds: [...connectorIds] } : {}),
@@ -876,11 +891,34 @@ export function useWorkbenchController(opts: {
           apiErr?.code === 'CREDIT_INSUFFICIENT';
         const isConcurrencyLimited = apiErr?.httpStatus === 429 || apiErr?.code === 'AGENT_CONCURRENCY_LIMITED';
 
+        const isAssetValidationFailed =
+          apiErr?.code === 'ASSET_NOT_ACCESSIBLE' ||
+          apiErr?.code === 'ASSET_UNAVAILABLE' ||
+          apiErr?.code === 'ASSET_COMPLIANCE_BLOCKED';
+
         if (!targetSessionId) {
           if (!override?.a2uiAction && !override?.fileIds) {
-            rememberDraft('__new__', snapshotDraft);
-            setDraft(snapshotDraft);
+            const invalidAssetIds = Array.isArray(apiErr?.meta?.invalidAssetIds)
+              ? (apiErr.meta.invalidAssetIds as AssetId[])
+              : undefined;
+            const restored: ComposerDraft = invalidAssetIds ? { ...snapshotDraft, invalidAssetIds } : snapshotDraft;
+            rememberDraft('__new__', restored);
+            setDraft(restored);
           }
+          toast.error(errMsg);
+        } else if (isAssetValidationFailed) {
+          // 920：所选素材刚被删除/违规下线/跨店越权时，回撤乐观气泡、保留草稿并标红失效胶囊供一键移除
+          if (optimisticSeq !== null) {
+            setActiveSession((prev) =>
+              prev ? { ...prev, messages: prev.messages.filter((m) => m.seq !== optimisticSeq) } : prev,
+            );
+          }
+          const invalidAssetIds = Array.isArray(apiErr?.meta?.invalidAssetIds)
+            ? (apiErr.meta.invalidAssetIds as AssetId[])
+            : undefined;
+          const restored: ComposerDraft = invalidAssetIds ? { ...snapshotDraft, invalidAssetIds } : snapshotDraft;
+          rememberDraft(targetSessionId, restored);
+          setDraft(restored);
           toast.error(errMsg);
         } else if (isCreditInsufficient) {
           // FR-07：402 余额不足时恢复原文、附件与技能草稿，不丢失用户输入

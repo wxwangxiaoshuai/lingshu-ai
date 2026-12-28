@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>工作台输入区直选企业素材库（920）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#arch">整体架构</a>
+        <a href="#data">数据结构</a>
+        <a href="#flow">核心链路</a>
+        <a href="#code">核心代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">工作台输入区直选企业素材库（920）</h1>
+          <p class="hero-lead">打通商家端工作台「+ 菜单 → 居中素材挑选弹窗 → 输入坞独立素材胶囊 → sendMessage.selectedAssetIds → 多租户/门店/合规校验 → Agent 元数据与视觉直通注入 → 历史消息回放」全链路闭环，零新建物理表、零额外工具费。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 460 150" role="img" aria-label="工作台直选企业素材库闭环架构" width="100%" height="150">
+              <rect x="8" y="34" width="118" height="76" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="67" y="64" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">工作台输入坞</text>
+              <text x="67" y="84" text-anchor="middle" fill="var(--doc-muted)" font-size="11">弹窗多选 ≤ 6 项</text>
+              <line x1="126" y1="72" x2="164" y2="72" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <rect x="166" y="34" width="126" height="76" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="229" y="64" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">API 控制面</text>
+              <text x="229" y="84" text-anchor="middle" fill="var(--doc-muted)" font-size="11">单次 IN 强校验</text>
+              <line x1="292" y1="72" x2="330" y2="72" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <rect x="332" y="34" width="120" height="76" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="392" y="64" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">Agent Worker</text>
+              <text x="392" y="84" text-anchor="middle" fill="var(--doc-muted)" font-size="11">全量元数据 + 4图视觉</text>
+            </svg>
+          </div>
+          <figcaption>端到端单次批量查询，零物理表变更与零 N+1</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="arch" class="doc-section">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零物理表与零迁移</strong>：复存 <code>agent_turns.execution_options_json.selectedAssetIds</code> 与 <code>user/message</code> 事件载荷。</li>
+            <li><strong>四重多租户防线</strong>：所有查库强制显式传入 <code>tenantId</code> + <code>tenantWhere</code>，并按会话 <code>storeId</code> 拦截跨店 <code>STORE_ONLY</code> 素材。</li>
+            <li><strong>积分预检最前置</strong>：余额不足 / 冻结拦截保持在素材查库之前。</li>
+            <li><strong>V4 企业级非 demo 视觉</strong>：居中 <code>Modal size="lg" viewport="stable"</code> + 3 列画廊卡片 + 等比骨架屏 + 输入坞/气泡独立缩略图胶囊，零原生表单控件。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨端模块职责与数据流边界</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  accTitle: 工作台直选企业素材库整体架构
+  Picker["WorkbenchAssetPickerModal\nGET /merchant/assets"] --> Composer["WorkbenchComposer\n独立素材胶囊 &amp; steer防呆"]
+  Composer --> Route["POST /agent/sessions/:id/messages\nselectedAssetIds <= 6"]
+  Route --> Service["agent.service\n积分预检 -> 批量素材校验"]
+  Service --> Poller["turn-poller -> engine-prepare"]
+  Poller --> Resolver["SelectedAssetResolverPort\n全量元数据 + 前4张图片视觉"]
+  Service --> Snapshot["agent-session-snapshot\n批量投影 &amp; 失效脱敏"]
+  Snapshot --> Bubble["WorkbenchUserBubble"]</pre></details>
+          </figure>
+        </section>
+
+        <section id="data" class="doc-section">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与契约扩展</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>位置</th><th>新增字段 / 常量</th><th>类型</th><th>用途与约束</th></tr></thead>
+              <tbody>
+                <tr><td><code>packages/shared/src/agent.ts</code></td><td><code>WORKBENCH_MAX_SELECTED_ASSETS</code></td><td><code>6</code></td><td>单轮独立上限（与 <code>fileIds</code> 独立计数）</td></tr>
+                <tr><td><code>packages/shared/src/agent.ts</code></td><td><code>WORKBENCH_MAX_VISION_ASSETS</code></td><td><code>4</code></td><td>图片视觉直通上限（按勾选顺序截断）</td></tr>
+                <tr><td><code>ProjectedSessionMessage</code></td><td><code>selectedAssetIds</code> / <code>selectedAssets</code></td><td><code>AssetId[]</code> / <code>ProjectedMessageSelectedAsset[]</code></td><td>历史回放投影，已删/下线带 <code>unavailableReason</code></td></tr>
+                <tr><td><code>QueuedTurnViewDto</code></td><td><code>selectedAssetCount</code> / <code>selectedAssetIds</code></td><td><code>number</code> / <code>AssetId[]</code></td><td>排队条防呆：含素材时禁用「补充到当前任务」</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="flow" class="doc-section">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心校验与执行链路</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>sendMessage 强校验与 Worker 视觉直通降级流程</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart TD
+  accTitle: 校验与执行分支流程
+  A["收到 selectedAssetIds"] --> B["最前置积分只读预检 &amp; 幂等核对"]
+  B --> C["单次 IN 查库 findAssetsByIds"]
+  C --> D{"租户/门店/ACTIVE/非BLOCKED?"}
+  D -->|否| E["返回 400 + meta.invalidAssetIds\n前端保留草稿并标红"]
+  D -->|是| F["落库 executionOptionsJson 并入队"]
+  F --> G["Worker 实时复核 + 注入结构化清单"]
+  G --> H{"含 IMAGE 且支持视觉?"}
+  H -->|是| I["顺序取前 4 张直通视觉输入"]
+  H -->|否| J["平滑降级为元数据上下文"]</pre></details>
+          </figure>
+        </section>
+
+        <section id="code" class="doc-section">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/agent.ts                                 # 常量与 ProjectedMessageSelectedAsset
+! packages/shared/src/agent-durable.ts                         # QueuedTurnViewDto 新增 selectedAssetCount/Ids
+! packages/db/src/repositories/assets/library.ts               # 新增 findAssetsByIds 批量查询
+! packages/db/src/repositories/agent-turn-intent.ts            # 幂等意图校验纳入 selectedAssetIds
+! apps/api/src/modules/agent/merchant-agent.routes.ts          # SendMessageBodySchema 放宽非空与新增 selectedAssetIds
+! apps/api/src/modules/agent/agent.service.ts                  # 批量校验、标题兜底与入队持久化
+! apps/api/src/modules/agent/agent-session-snapshot.service.ts # 单次批量投影与失效脱敏
+! packages/agent-runtime/src/core/engine-prepare.ts            # user/message 写入与上下文/视觉注入
++ apps/agent-worker/src/adapters/selected-asset-resolver.adapter.ts # Worker 素材解析适配器
+! packages/ui/src/tokens.css &amp; packages/ui/src/ai/*.tsx        # 精致画廊卡、素材胶囊、队列防呆与气泡渲染
+! apps/web-merchant/src/pages/workbench/*.tsx                  # 弹窗重构与工作台全链路串联</code></pre>
+        </section>
+
+        <section id="summary" class="doc-section">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案零新建表、零 DB 迁移，复用现有 <code>executionOptionsJson</code> 与单次 <code>IN</code> 批量查询打通 932 素材库引用闭环；同时全面升级工作台选图弹窗与输入坞/气泡素材胶囊，严格遵循 V4 明亮科技蓝企业级视觉规范与双 UI 门禁。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

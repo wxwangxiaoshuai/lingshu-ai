@@ -4,10 +4,12 @@ import {
   IdFactory,
   SignalKeys,
   WAIT_DEFAULT_DEADLINE_MS,
+  WORKBENCH_MAX_VISION_ASSETS,
   resolveEffectiveEnableThinking,
   type A2UIV1Message,
   type AgentAbortTiming,
   type AgentTurnEndReason,
+  type AssetId,
   type EffectiveCapabilities,
   type FileId,
   type Logger,
@@ -75,7 +77,9 @@ import type {
   ExecuteAgentRunInput,
   LingshuSessionEvent,
   LlmStreamPort,
+  ResolvedSelectedAssetsResult,
   RunMetricsRecorderPort,
+  SelectedAssetResolverPort,
   StreamSinkPort,
 } from './types.js';
 
@@ -285,6 +289,7 @@ export async function prepareRunContext(deps: {
   readonly memorySlot: MemorySlotPort;
   readonly tenantProfile: TenantProfilePort;
   readonly attachmentResolver: AttachmentResolverPort;
+  readonly selectedAssetResolver?: SelectedAssetResolverPort;
   readonly capabilityIntrospector?: (profileKey: string) => Promise<EffectiveCapabilities>;
   readonly inputMaterializer?: InputMaterializerPort;
   readonly fileQueryPort?: FileQueryPort;
@@ -387,11 +392,13 @@ export async function prepareRunContext(deps: {
   }
 
   const effectiveFileIds = input.fileIds ?? [];
+  const effectiveSelectedAssetIds = (input.selectedAssetIds?.filter(Boolean) ?? []) as readonly AssetId[];
   const selectedSkillCodes = input.selectedSkillCodes?.filter(Boolean) ?? [];
   const userMessagePayload: Record<string, unknown> = {
     text: input.userText,
     ...(deps.durableCtx ? { turnId: deps.durableCtx.turnId } : {}),
     ...(effectiveFileIds.length > 0 ? { fileIds: effectiveFileIds } : {}),
+    ...(effectiveSelectedAssetIds.length > 0 ? { selectedAssetIds: effectiveSelectedAssetIds } : {}),
     ...(selectedSkillCodes.length > 0 ? { selectedSkillCodes } : {}),
   };
   if (!alreadyHasUserMessage) {
@@ -717,6 +724,43 @@ export async function prepareRunContext(deps: {
     );
   }
 
+  let resolvedAssets: ResolvedSelectedAssetsResult | null = null;
+  if (effectiveSelectedAssetIds.length > 0 && deps.selectedAssetResolver) {
+    const imgStatus = effectiveCapabilities?.modalities.image.status;
+    const supportsVision = imgStatus === 'NATIVE';
+    resolvedAssets = await deps.selectedAssetResolver
+      .resolve({
+        ctx: input.ctx,
+        assetIds: effectiveSelectedAssetIds,
+        supportsVision,
+        maxVisionImages: WORKBENCH_MAX_VISION_ASSETS,
+      })
+      .catch((err: unknown) => {
+        deps.logger.warn(
+          { err, traceId: input.ctx.traceId, tenantId: input.ctx.tenantId },
+          '解析本轮直选企业素材失败，降级继续执行',
+        );
+        return null;
+      });
+  }
+
+  const mergedInlineBlocks = [
+    ...(materialized?.inlineBlocks ?? []),
+    ...(resolvedAssets?.contextBlock
+      ? [{ fileName: '企业素材库直选清单', text: resolvedAssets.contextBlock }]
+      : []),
+  ];
+  const assetVisionParts = (resolvedAssets?.visionImages ?? []).map((img) => ({
+    type: 'image' as const,
+    imageUrl: img.imageUrl,
+    mimeType: img.mimeType,
+  }));
+  const mergedNativeParts = materialized
+    ? [...materialized.nativeParts, ...assetVisionParts]
+    : assetVisionParts.length > 0
+      ? assetVisionParts
+      : undefined;
+
   const assembled = assembleFiveLayerMessages({
     platformBaselinePrompt: DEFAULT_PLATFORM_BASELINE_PROMPT,
     presetPrompt: preset.prompt,
@@ -734,10 +778,10 @@ export async function prepareRunContext(deps: {
         ? `门店ID=${input.ctx.storeId}`
         : undefined,
     documentAttachments: materialized ? materialized.pointerAttachments : fallbackAttachments.documentAttachments,
-    inlineAttachmentBlocks: materialized?.inlineBlocks,
+    inlineAttachmentBlocks: mergedInlineBlocks.length > 0 ? mergedInlineBlocks : undefined,
     userText: effectiveUserText,
     userImages: materialized ? [] : fallbackAttachments.userImages,
-    nativeParts: materialized?.nativeParts,
+    nativeParts: mergedNativeParts,
   });
 
   pluginCtx.stablePrefixHash = assembled.stablePrefixHash;

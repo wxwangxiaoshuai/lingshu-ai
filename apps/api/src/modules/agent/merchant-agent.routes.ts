@@ -9,10 +9,12 @@ import {
   AgentThreadIdSchema,
   ApiResult,
   AppError,
+  AssetIdSchema,
   ConnectorIdSchema,
   FileIdSchema,
   SessionIdSchema,
   ThreadIntakePolicySchema,
+  WORKBENCH_MAX_SELECTED_ASSETS,
   WebSearchModeSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
@@ -59,6 +61,10 @@ const SendMessageBodySchema = z
     content: z.string().trim().max(20_000).default(''),
     threadId: AgentThreadIdSchema.optional(),
     fileIds: z.array(FileIdSchema).max(10).optional(),
+    selectedAssetIds: z
+      .array(AssetIdSchema)
+      .max(WORKBENCH_MAX_SELECTED_ASSETS, `单次对话最多选用 ${WORKBENCH_MAX_SELECTED_ASSETS} 项素材`)
+      .optional(),
     attachmentMetas: z.array(AttachmentMetaSchema).max(10).optional(),
     selectedConnectorIds: z.array(ConnectorIdSchema).max(20).optional(),
     selectedSkillCodes: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
@@ -68,7 +74,13 @@ const SendMessageBodySchema = z
     clientRequestId: z.string().trim().min(4, 'clientRequestId 无效').max(128).optional(),
     idempotencyKey: z.string().trim().min(4, 'idempotencyKey 无效').max(128).optional(),
   })
-  .refine((v) => v.content.trim().length > 0 || (v.fileIds?.length ?? 0) > 0, '消息内容和附件不能同时为空')
+  .refine(
+    (v) =>
+      v.content.trim().length > 0 ||
+      (v.fileIds?.length ?? 0) > 0 ||
+      (v.selectedAssetIds?.length ?? 0) > 0,
+    '消息内容、附件和素材不能同时为空',
+  )
   .refine((v) => Boolean(v.clientRequestId || v.idempotencyKey), '必须提供 clientRequestId 或 idempotencyKey');
 
 function parseOrThrow<TOut, TDef extends z.ZodTypeDef, TIn>(

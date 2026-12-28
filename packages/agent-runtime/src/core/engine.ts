@@ -53,6 +53,7 @@ import type {
   OutputPipelineFactory,
   RunCoordinationPort,
   RunMetricsRecorderPort,
+  SelectedAssetResolverPort,
   StreamSinkPort,
 } from './types.js';
 
@@ -64,6 +65,7 @@ export interface AgentRuntimeEngineDeps {
   readonly toolPlane: CoreToolPlane;
   readonly outputPipelineFactory: OutputPipelineFactory;
   readonly attachmentResolver: AttachmentResolverPort;
+  readonly selectedAssetResolver?: SelectedAssetResolverPort;
   readonly capabilityIntrospector?: (profileKey: string) => Promise<EffectiveCapabilities>;
   readonly inputMaterializer?: InputMaterializerPort;
   readonly fileQueryPort?: FileQueryPort;
@@ -310,6 +312,7 @@ export function createAgentRuntimeEngine(deps: AgentRuntimeEngineDeps) {
         memorySlot,
         tenantProfile,
         attachmentResolver: deps.attachmentResolver,
+        selectedAssetResolver: deps.selectedAssetResolver,
         capabilityIntrospector: deps.capabilityIntrospector,
         inputMaterializer: deps.inputMaterializer,
         fileQueryPort: deps.fileQueryPort,

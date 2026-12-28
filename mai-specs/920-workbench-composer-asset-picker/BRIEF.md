@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| Phase | draft |
+| Phase | done |
 | Profile | standard |
 | 优先级 | P2 |
 | 负责人 | wangxing |
@@ -25,5 +25,10 @@
 
 ## 上下文索引
 
+- 有效需求来源：[产品规格 PRD](spec/PRD.md)
+- 静态高保真原型：[交互原型](spec/prototype/index.html)
+- 技术方案：[TECH_DESIGN.md](design/TECH_DESIGN.md)（[图解审阅版 HTML](design/TECH_DESIGN.html)）
+- 方案评审：[design_review.md](review/design_review.md)
+- 代码评审与验收：[code_review.md](review/code_review.md)
 - [素材索引](context/_INDEX.md)
 - 关联来源：[929 工作台对话体验 PRD](../929-orchestrator-turn-experience/spec/PRD.md#workbench-polish)

@@ -735,6 +735,16 @@ export function WorkbenchPage() {
       onRemoveAttachments={(fileIds) =>
         ctrl.updateDraft((prev) => ({ ...prev, attachments: prev.attachments.filter((a) => !fileIds.has(a.fileId)) }))
       }
+      selectedAssets={ctrl.draft.selectedAssets}
+      invalidAssetIds={ctrl.draft.invalidAssetIds}
+      onRemoveSelectedAsset={(assetId) =>
+        ctrl.updateDraft((prev) => ({
+          ...prev,
+          selectedAssets: prev.selectedAssets.filter((a) => a.assetId !== assetId),
+          invalidAssetIds: prev.invalidAssetIds?.filter((id) => id !== assetId),
+        }))
+      }
+      onPreviewSelectedAsset={(assetId) => setAssetPreview({ id: assetId, scope: previewScope })}
       onSendVoiceDirect={async (att) => {
         await ctrl.sendMessage({
           content: '',
@@ -1030,6 +1040,7 @@ export function WorkbenchPage() {
                   .then((url) => setPreviewAttachment({ fileId: FileIdSchema.parse(fileId), url }))
                   .catch(() => toast.error('无法加载附件预览'))
               }
+              onPreviewAsset={(assetId) => setAssetPreview({ id: assetId, scope: previewScope })}
               onRefillPrompt={(content) => ctrl.updateDraft((prev) => ({ ...prev, text: content }))}
               onRetryLast={disabledReason ? undefined : ctrl.retryLast}
               onOffscreenTaskChange={setOffscreenTask}
@@ -1647,17 +1658,21 @@ export function WorkbenchPage() {
       />
       <WorkbenchAssetPickerModal
         open={assetPickerOpen}
+        initialSelected={ctrl.draft.selectedAssets}
+        currentStoreId={currentStoreId}
+        isSingleStore={isSingleStore}
         onClose={() => setAssetPickerOpen(false)}
+        onGoToAssets={() => navigate('/assets')}
         onConfirm={(picked) => {
-          if (picked.length === 0) return;
-          const refText = `请结合门店素材库中的 ${picked.map((p) => `「${p.title}」`).join('、')} `;
           ctrl.updateDraft((prev) => ({
             ...prev,
-            text: prev.text.trim() ? `${prev.text.trim()}\n${refText}` : `${refText}帮我起草一条门店推广内容`,
-            suggested: undefined,
+            selectedAssets: picked,
+            invalidAssetIds: undefined,
           }));
-          setFocusEndToken((n) => n + 1);
-          setPrefillFlashToken((n) => n + 1);
+          if (picked.length > 0) {
+            setFocusEndToken((n) => n + 1);
+            setPrefillFlashToken((n) => n + 1);
+          }
         }}
       />
       <ScrmQrPosterModal
