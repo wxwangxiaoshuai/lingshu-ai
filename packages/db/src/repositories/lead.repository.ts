@@ -38,11 +38,15 @@ export type { LeadActivityRow, LeadInsert, LeadRow, LeadTouchpointRow };
 export interface LeadListFilter {
   readonly storeIds?: readonly StoreId[];
   readonly status?: LeadStatus;
+  readonly statuses?: readonly LeadStatus[];
   readonly intentLevel?: LeadIntentLevel;
   readonly sourceChannel?: string;
   readonly viewFilter?: 'ALL' | 'WITH_CONTACT' | 'SOCIAL_COMMENT' | 'MAP_PROSPECT';
   readonly handoffState?: LeadHandoffState;
   readonly assigneeUserId?: UserId;
+  readonly dateFrom?: Date | null;
+  readonly overdueOnly?: boolean;
+  readonly needsAttentionOnly?: boolean;
   readonly keyword?: string;
   readonly phoneHashExact?: string | null;
   readonly page: number;
@@ -95,6 +99,8 @@ export interface LeadAttributionGroupAggregateRow {
   readonly pricedWonCount: number;
   readonly totalDealAmountCents: number;
   readonly degradedCount: number;
+  readonly overdueCount: number;
+  readonly needsAttentionCount: number;
 }
 
 export interface LeadAttributionReasonCountRow {
@@ -260,6 +266,31 @@ export const leadRepository = {
       conds.push(inArray(leads.storeId, [...filter.storeIds]));
     }
     if (filter.status) conds.push(eq(leads.status, filter.status));
+    if (filter.statuses && filter.statuses.length > 0) {
+      conds.push(inArray(leads.status, [...filter.statuses]));
+    }
+    if (filter.dateFrom) {
+      conds.push(gte(leads.firstTouchAt, filter.dateFrom));
+    }
+    if (filter.overdueOnly) {
+      const now = new Date();
+      conds.push(inArray(leads.status, ['NEW', 'CONTACTING', 'QUALIFIED']));
+      conds.push(isNotNull(leads.nextFollowUpAt));
+      conds.push(lte(leads.nextFollowUpAt, now));
+    }
+    if (filter.needsAttentionOnly) {
+      const now = new Date();
+      conds.push(
+        or(
+          eq(leads.handoffState, 'DEGRADED'),
+          and(
+            inArray(leads.status, ['NEW', 'CONTACTING', 'QUALIFIED']),
+            isNotNull(leads.nextFollowUpAt),
+            lte(leads.nextFollowUpAt, now),
+          ),
+        )!,
+      );
+    }
     if (filter.intentLevel) conds.push(eq(leads.intentLevel, filter.intentLevel));
     if (filter.sourceChannel) {
       conds.push(
@@ -508,6 +539,8 @@ export const leadRepository = {
           pricedWonCount: sql<number>`COUNT(*) FILTER (WHERE ${leads.status} = 'WON' AND ${leads.dealAmountCents} IS NOT NULL AND ${leads.dealAmountCents} > 0)::int`,
           totalDealAmountCents: sql<string>`COALESCE(SUM(${leads.dealAmountCents}) FILTER (WHERE ${leads.status} = 'WON' AND ${leads.dealAmountCents} IS NOT NULL AND ${leads.dealAmountCents} > 0), 0)::bigint`,
           degradedCount: sql<number>`COUNT(*) FILTER (WHERE ${leads.handoffState} = 'DEGRADED')::int`,
+          overdueCount: sql<number>`COUNT(*) FILTER (WHERE ${leads.status} IN ('NEW', 'CONTACTING', 'QUALIFIED') AND ${leads.nextFollowUpAt} IS NOT NULL AND ${leads.nextFollowUpAt} <= NOW())::int`,
+          needsAttentionCount: sql<number>`COUNT(*) FILTER (WHERE ${leads.handoffState} = 'DEGRADED' OR (${leads.status} IN ('NEW', 'CONTACTING', 'QUALIFIED') AND ${leads.nextFollowUpAt} IS NOT NULL AND ${leads.nextFollowUpAt} <= NOW()))::int`,
         })
         .from(leads)
         .where(and(...baseConds))
@@ -543,6 +576,8 @@ export const leadRepository = {
         pricedWonCount: Number(r.pricedWonCount),
         totalDealAmountCents: Number(r.totalDealAmountCents ?? 0),
         degradedCount: Number(r.degradedCount),
+        overdueCount: Number(r.overdueCount),
+        needsAttentionCount: Number(r.needsAttentionCount),
       })),
       lostReasons: lostRows.flatMap((r) => (r.reason ? [{ reason: r.reason, count: Number(r.count) }] : [])),
       invalidReasons: invalidRows.flatMap((r) => (r.reason ? [{ reason: r.reason, count: Number(r.count) }] : [])),

@@ -1,14 +1,20 @@
 import type {
+  BatchHandoffLeadsBody,
+  BatchLeadActionResponseDto,
+  BatchUpdateLeadsBody,
   CorrectLeadAttributionBody,
   CreateAttributionRuleBody,
   CreateLeadBody,
   DispatchLeadHandoffBody,
+  ImportLeadsConfirmBody,
   ImportLeadsCsvBody,
+  ImportLeadsPreviewBody,
   LeadAttributionRuleDto,
   LeadAttributionRuleId,
   LeadAttributionSummaryDto,
   LeadDetailDto,
   LeadId,
+  LeadImportPreviewResponseDto,
   LeadListItemDto,
   LeadRoutingConfigDto,
   ListLeadsQuery,
@@ -16,8 +22,15 @@ import type {
   UpdateAttributionRuleBody,
   UpdateLeadProgressBody,
   UpsertLeadRoutingConfigBody,
+  UserId,
 } from '@lingshu/shared';
 import { merchantFetch } from '../../api-client';
+import { readStore } from '../../session/browser-context';
+
+export interface LeadAssigneeOptionDto {
+  readonly id: UserId;
+  readonly displayName: string;
+}
 
 export interface LeadListResponseDto {
   readonly items: readonly LeadListItemDto[];
@@ -26,6 +39,7 @@ export interface LeadListResponseDto {
   readonly pageSize: number;
   readonly storeCount: number;
   readonly sourceChannels: ReadonlyArray<{ readonly code: string; readonly label: string }>;
+  readonly assignees?: readonly LeadAssigneeOptionDto[];
 }
 
 export interface IngestLeadResponseDto {
@@ -54,7 +68,7 @@ export interface DispatchLeadHandoffResponseDto {
   readonly degradedReasonZh: string | null;
 }
 
-function buildQuery(params: Record<string, string | number | undefined | null>): string {
+function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && String(v).trim() !== '') {
@@ -70,12 +84,17 @@ export const merchantLeadApi = {
     return merchantFetch<LeadListResponseDto>(
       `/api/v1/merchant/leads${buildQuery({
         status: query.status,
+        statuses: query.statuses?.length ? query.statuses.join(',') : undefined,
         intentLevel: query.intentLevel,
         sourceChannel: query.sourceChannel,
         viewFilter: query.viewFilter,
         handoffState: query.handoffState,
         assigneeUserId: query.assigneeUserId,
+        assigneeScope: query.assigneeScope,
         storeId: query.storeId,
+        range: query.range,
+        overdueOnly: query.overdueOnly ? 'true' : undefined,
+        needsAttentionOnly: query.needsAttentionOnly ? 'true' : undefined,
         keyword: query.keyword,
         page: query.page ?? 1,
         pageSize: query.pageSize ?? 20,
@@ -114,6 +133,50 @@ export const merchantLeadApi = {
 
   importCsv(body: ImportLeadsCsvBody) {
     return merchantFetch<ImportLeadsCsvResponseDto>('/api/v1/merchant/leads/import-csv', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  /** 带凭据下载中文标准 Excel 导入模板（.xlsx） */
+  async downloadImportTemplate(): Promise<Blob> {
+    const headers = new Headers();
+    const storeId = readStore();
+    if (storeId) headers.set('X-Store-Id', storeId);
+    const res = await fetch('/api/v1/merchant/leads/import-template', {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+    });
+    if (!res.ok) {
+      throw new Error('下载模板失败，请稍后重试');
+    }
+    return res.blob();
+  },
+
+  previewImportFile(body: ImportLeadsPreviewBody) {
+    return merchantFetch<LeadImportPreviewResponseDto>('/api/v1/merchant/leads/import-preview', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  confirmImportRows(body: ImportLeadsConfirmBody) {
+    return merchantFetch<ImportLeadsCsvResponseDto>('/api/v1/merchant/leads/import-confirm', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  batchUpdateLeads(body: BatchUpdateLeadsBody) {
+    return merchantFetch<BatchLeadActionResponseDto>('/api/v1/merchant/leads/batch-update', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  batchHandoffLeads(body: BatchHandoffLeadsBody) {
+    return merchantFetch<BatchLeadActionResponseDto>('/api/v1/merchant/leads/batch-handoff', {
       method: 'POST',
       body: JSON.stringify(body),
     });

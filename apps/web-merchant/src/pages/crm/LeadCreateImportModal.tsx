@@ -9,17 +9,16 @@ import {
 import {
   Button,
   FormField,
-  InlineCallout,
   Modal,
   SelectInput,
   Switch,
   Text,
-  Textarea,
   TextInput,
   UnderlineTabs,
   toast,
 } from '@lingshu/ui';
-import { merchantLeadApi, type ImportLeadsCsvResponseDto } from './lead-api';
+import { LeadExcelImportTab } from './LeadExcelImportTab';
+import { merchantLeadApi } from './lead-api';
 
 interface LeadCreateImportModalProps {
   readonly open: boolean;
@@ -34,10 +33,9 @@ export function LeadCreateImportModal({
   onClose,
   onCreated,
 }: LeadCreateImportModalProps) {
-  const [tab, setTab] = useState<'single' | 'csv'>('single');
+  const [tab, setTab] = useState<'single' | 'excel'>('single');
   const [submitting, setSubmitting] = useState(false);
 
-  // 单条录入状态
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [contactNote, setContactNote] = useState('');
@@ -46,12 +44,14 @@ export function LeadCreateImportModal({
   const [intentTag, setIntentTag] = useState('');
   const [promisedOffer, setPromisedOffer] = useState('');
   const [autoHandoff, setAutoHandoff] = useState(true);
-
-  // CSV 批量导入状态
-  const [csvContent, setCsvContent] = useState('');
-  const [csvResult, setCsvResult] = useState<ImportLeadsCsvResponseDto | null>(null);
+  const [contactError, setContactError] = useState<string | undefined>(undefined);
 
   async function handleSingleSubmit() {
+    if (!phone.trim() && !contactNote.trim()) {
+      setContactError('手机号与补充联系方式至少填写一项');
+      return;
+    }
+    setContactError(undefined);
     setSubmitting(true);
     try {
       const res = await merchantLeadApi.createLead({
@@ -65,7 +65,7 @@ export function LeadCreateImportModal({
         promisedOffer: promisedOffer.trim() || undefined,
         autoHandoff,
       });
-      toast.success(res.isMerged ? '已自动合拢至既有同身份线索' : '线索已录入');
+      toast.success(res.isMerged ? '已自动合并至同身份老客线索' : '线索已录入');
       setCustomerName('');
       setPhone('');
       setContactNote('');
@@ -80,44 +80,24 @@ export function LeadCreateImportModal({
     }
   }
 
-  async function handleCsvSubmit() {
-    if (!csvContent.trim()) {
-      toast.error('请粘贴 CSV 文本内容');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const res = await merchantLeadApi.importCsv({
-        storeId: defaultStoreId,
-        csvContent,
-      });
-      setCsvResult(res);
-      toast.success(`导入完成：新建 ${res.createdCount} 条，合拢 ${res.mergedCount} 条`);
-      onCreated();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'CSV 批量导入失败');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   return (
     <Modal
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title="录入线索"
-      size="md"
+      title="录入 / 导入线索"
+      size="lg"
+      viewport="stable"
     >
       <div className="space-y-4">
         <UnderlineTabs
           ariaLabel="录入线索方式"
           value={tab}
-          onChange={(v) => setTab(v as 'single' | 'csv')}
+          onChange={(v) => setTab(v as 'single' | 'excel')}
           items={[
             { value: 'single', label: '单条录入' },
-            { value: 'csv', label: 'CSV 批量导入（上限 500 行）' },
+            { value: 'excel', label: 'Excel / CSV 批量导入' },
           ]}
         />
 
@@ -136,7 +116,7 @@ export function LeadCreateImportModal({
                   />
                 )}
               </FormField>
-              <FormField label="手机号（选填，至少留 1 项联系方式）">
+              <FormField label="手机号（选填，至少留 1 项联系方式）" error={contactError}>
                 {(ctrl) => (
                   <TextInput
                     {...ctrl}
@@ -145,7 +125,10 @@ export function LeadCreateImportModal({
                     inputMode="tel"
                     autoComplete="off"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (contactError) setContactError(undefined);
+                    }}
                     placeholder="11 位手机号…"
                   />
                 )}
@@ -179,7 +162,7 @@ export function LeadCreateImportModal({
                 )}
               </FormField>
             </div>
-            <FormField label="核心意图标签（选填）">
+            <FormField label="核心意向词（选填）">
               {(ctrl) => (
                 <TextInput
                   {...ctrl}
@@ -210,16 +193,19 @@ export function LeadCreateImportModal({
                   name="contactNote"
                   autoComplete="off"
                   value={contactNote}
-                  onChange={(e) => setContactNote(e.target.value)}
+                  onChange={(e) => {
+                    setContactNote(e.target.value);
+                    if (contactError) setContactError(undefined);
+                  }}
                   placeholder="如 微信号 / 小红书主页昵称…"
                 />
               )}
             </FormField>
             <div className="flex items-center justify-between pt-1">
-              <Text size="label">保存后自动触发跨 Agent 线索交接</Text>
+              <Text size="label">保存后自动派发给数字员工准备首响破冰</Text>
               <Switch
                 checked={autoHandoff}
-                aria-label="保存后自动触发跨 Agent 线索交接"
+                aria-label="保存后自动派发给数字员工准备首响破冰"
                 onCheckedChange={setAutoHandoff}
               />
             </div>
@@ -231,44 +217,11 @@ export function LeadCreateImportModal({
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
-            <InlineCallout tone="info">
-              <Text size="label">
-                列顺序：姓名,手机号,意图标签,意向等级(A/B/C),来源渠道编码,补充备注。批量导入默认不自动触发数字员工交接以防并发风暴。
-              </Text>
-            </InlineCallout>
-            <FormField label="粘贴 CSV 内容（最多 500 行）">
-              {(ctrl) => (
-                <Textarea
-                  {...ctrl}
-                  rows={7}
-                  value={csvContent}
-                  onChange={(e) => setCsvContent(e.target.value)}
-                  placeholder={'姓名,手机号,意图标签,意向等级,来源渠道,备注\n王女士,13800138000,隐形矫正,A,GEO_PAGE,周末到店'}
-                />
-              )}
-            </FormField>
-            {csvResult && csvResult.failedRows.length > 0 ? (
-              <InlineCallout tone="warn">
-                <div className="space-y-1">
-                  <Text size="label" weight="medium" as="div">
-                    以下 {csvResult.failedRows.length} 行导入失败：
-                  </Text>
-                  {csvResult.failedRows.slice(0, 5).map((r) => (
-                    <Text key={r.rowNumber} size="label" as="div">
-                      第 {r.rowNumber} 行：{r.reason}
-                    </Text>
-                  ))}
-                </div>
-              </InlineCallout>
-            ) : null}
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="secondary" onClick={onClose}>关闭</Button>
-              <Button variant="primary" loading={submitting} onClick={() => void handleCsvSubmit()}>
-                开始导入
-              </Button>
-            </div>
-          </div>
+          <LeadExcelImportTab
+            defaultStoreId={defaultStoreId}
+            onImported={onCreated}
+            onClose={onClose}
+          />
         )}
       </div>
     </Modal>

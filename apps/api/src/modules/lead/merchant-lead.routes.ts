@@ -1,28 +1,36 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type {
-  HandoffBusPort,
-  LeadAttributionQueryPort,
-  LeadIngestPort,
-  LeadManagementService,
+import {
+  generateLeadImportTemplateXlsx,
+  parseLeadImportFile,
+  type HandoffBusPort,
+  type LeadAttributionQueryPort,
+  type LeadIngestPort,
+  type LeadManagementService,
 } from '@lingshu/core-domains/lead';
 import {
   ApiResult,
   AppError,
+  BatchHandoffLeadsBodySchema,
+  BatchUpdateLeadsBodySchema,
   CorrectLeadAttributionBodySchema,
   CreateAttributionRuleBodySchema,
   CreateLeadBodySchema,
   DispatchLeadHandoffBodySchema,
+  ImportLeadsConfirmBodySchema,
   ImportLeadsCsvBodySchema,
+  ImportLeadsPreviewBodySchema,
   LeadAttributionRuleIdSchema,
   LeadIdSchema,
   LeadSummaryQuerySchema,
   ListLeadsQuerySchema,
   listRegisteredLeadSourceChannels,
+  resolveLeadRangeDateFrom,
   StoreIdSchema,
   UpdateAttributionRuleBodySchema,
   UpdateLeadProgressBodySchema,
   UpsertLeadRoutingConfigBodySchema,
+  type BatchLeadActionFailedItemDto,
   type StoreId,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
@@ -81,23 +89,102 @@ export function registerMerchantLeadRoutes(
     }, req.traceId);
   });
 
-  /** 2. 顶部漏斗指标胶囊 + 渠道复盘 ROI 聚合（直连 LeadAttributionQueryPort） */
+  /** 2. 顶部漏斗指标胶囊 + 渠道复盘 ROI 聚合（直连 LeadAttributionQueryPort，与 /leads 共享时间范围计算） */
   app.get('/leads/summary', { preHandler: viewAuth }, async (req) => {
     const query = parseOrThrow(LeadSummaryQuerySchema, req.query ?? {});
-    const now = Date.now();
-    const dateFromIso =
-      query.range === '7d'
-        ? new Date(now - 7 * 86_400_000).toISOString()
-        : query.range === '30d'
-          ? new Date(now - 30 * 86_400_000).toISOString()
-          : null;
+    const dateFrom = resolveLeadRangeDateFrom(query.range);
     const data = await deps.leadAttributionQueryPort.queryAttributionSummary(req.tenantContext!, {
       storeId: query.storeId,
-      dateFromIso,
+      dateFromIso: dateFrom?.toISOString() ?? null,
       attributionModel: query.attributionModel,
       groupBy: query.groupBy,
     });
     return ApiResult.ok(data, req.traceId);
+  });
+
+  /** 2.1 下载中文标准 Excel 导入模板（.xlsx） */
+  app.get('/leads/import-template', { preHandler: followAuth }, async (_req, reply) => {
+    const buf = await generateLeadImportTemplateXlsx();
+    const encodedName = encodeURIComponent('畅营家线索导入模板.xlsx');
+    return reply
+      .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', `attachment; filename="lead-import-template.xlsx"; filename*=UTF-8''${encodedName}`)
+      .send(buf);
+  });
+
+  /** 2.2 解析并预检上传的 .xlsx / .csv 文件（只读无副作用，路由 bodyLimit 放宽至 8MB 以兼容 5MB Base64） */
+  app.post(
+    '/leads/import-preview',
+    { preHandler: followAuth, bodyLimit: 8 * 1024 * 1024 },
+    async (req) => {
+      const body = parseOrThrow(ImportLeadsPreviewBodySchema, req.body ?? {});
+      const buffer = Buffer.from(body.fileBase64, 'base64');
+      const preview = await parseLeadImportFile(body.fileName, buffer);
+      return ApiResult.ok(preview, req.traceId);
+    },
+  );
+
+  /** 2.3 确认导入预览校验通过的结构化有效行（固定 autoHandoff=false） */
+  app.post('/leads/import-confirm', { preHandler: followAuth }, async (req) => {
+    const body = parseOrThrow(ImportLeadsConfirmBodySchema, req.body ?? {});
+    if (!deps.leadIngestPort.importLeadsStructured) {
+      throw AppError.internal('结构化批量导入服务未装配');
+    }
+    const res = await deps.leadIngestPort.importLeadsStructured(req.tenantContext!, {
+      storeId: body.storeId,
+      rows: body.rows,
+      idempotencyPrefix: body.idempotencyPrefix ?? `xlsx:${req.traceId}`,
+    });
+    return ApiResult.ok(res, req.traceId);
+  });
+
+  /** 2.4 批量指派跟进人 / 批量变更状态或意向（单次最多 50 条） */
+  app.post('/leads/batch-update', { preHandler: followAuth }, async (req) => {
+    const body = parseOrThrow(BatchUpdateLeadsBodySchema, req.body ?? {});
+    const res = await deps.leadManagementService.batchUpdateLeads(req.tenantContext!, body);
+    return ApiResult.ok(res, req.traceId);
+  });
+
+  /** 2.5 批量发起/重新派发数字员工承接（单次最多 50 条，按稳定前缀派生幂等键防弱网重复扣费） */
+  app.post('/leads/batch-handoff', { preHandler: handoffAuth }, async (req) => {
+    const body = parseOrThrow(BatchHandoffLeadsBodySchema, req.body ?? {});
+    const uniqueIds = Array.from(new Set(body.leadIds));
+    const prefix = body.idempotencyPrefix ?? `batch:${req.traceId}`;
+    let succeededCount = 0;
+    const failedItems: BatchLeadActionFailedItemDto[] = [];
+
+    for (const leadId of uniqueIds) {
+      try {
+        const res = await deps.leadHandoffBus.dispatchLeadHandoff(req.tenantContext!, {
+          leadId,
+          targetAgentCode: body.targetAgentCode,
+          triggerSource: 'MANUAL_UI',
+          idempotencyKey: `batch_hnd:${prefix}:${leadId}`,
+        });
+        if (res.handoffState === 'DEGRADED') {
+          failedItems.push({
+            leadId,
+            reason: res.degradedReasonZh ?? '暂未能派发，请检查积分余额或数字员工配置',
+          });
+        } else {
+          succeededCount += 1;
+        }
+      } catch (err) {
+        failedItems.push({
+          leadId,
+          reason: err instanceof Error ? err.message : '派发失败',
+        });
+      }
+    }
+
+    return ApiResult.ok(
+      {
+        totalCount: uniqueIds.length,
+        succeededCount,
+        failedItems,
+      },
+      req.traceId,
+    );
   });
 
   /** 3. 归因规则 CRUD（置于 :leadId 之前防路径参数冲突） */

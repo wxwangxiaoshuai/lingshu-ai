@@ -5,6 +5,7 @@ import type {
   LeadHandoffDegradedCode,
   LeadHandoffState,
   LeadId,
+  LeadImportConfirmRow,
   LeadIntentLevel,
   LeadInvalidReason,
   LeadLostReason,
@@ -70,6 +71,12 @@ export interface IngestLeadResult {
 export interface ImportLeadsCsvInput {
   readonly storeId?: StoreId | null;
   readonly csvContent: string;
+  readonly idempotencyPrefix: string;
+}
+
+export interface ImportLeadsStructuredInput {
+  readonly storeId?: StoreId | null;
+  readonly rows: readonly LeadImportConfirmRow[];
   readonly idempotencyPrefix: string;
 }
 
@@ -215,6 +222,10 @@ export interface LeadIngestPort {
     input: AppendTouchpointToLeadInput,
   ): Promise<{ readonly isIdempotentReplay: boolean; readonly touchpointId: string }>;
   importLeadsCsv(ctx: TenantContext, input: ImportLeadsCsvInput): Promise<ImportLeadsCsvResult>;
+  importLeadsStructured?(
+    ctx: TenantContext,
+    input: ImportLeadsStructuredInput,
+  ): Promise<ImportLeadsCsvResult>;
   registerSourceChannel(spec: LeadSourceChannelSpec): void;
 }
 

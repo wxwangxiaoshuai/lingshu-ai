@@ -2,6 +2,7 @@ export * from './domain/lead-identity.domain.js';
 export * from './domain/lead-attribution.domain.js';
 export * from './domain/lead-lifecycle.domain.js';
 export * from './domain/lead-handoff-packet.domain.js';
+export * from './domain/lead-excel.domain.js';
 export * from './ports.js';
 export * from './lead-nurture-query.port.js';
 export * from './lead-sidebar.port.js';

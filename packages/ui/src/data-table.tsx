@@ -30,6 +30,8 @@ export interface DataTableProps<Row> {
   readonly getRowKey: (row: Row) => string;
   /** 行级语义强调（待复审=warning / 异常=danger），颜色收口在本组件内满足 U4 */
   readonly getRowTone?: (row: Row) => 'warning' | 'danger' | undefined;
+  /** 整行点击回调（自动忽略来自 button / a / input / checkbox 等交互子元素的冒泡点击） */
+  readonly onRowClick?: (row: Row) => void;
   readonly sort?: SortState;
   readonly onSortChange?: (next: SortState) => void;
   readonly loading?: boolean;
@@ -72,6 +74,7 @@ export function DataTable<Row>({
   rows,
   getRowKey,
   getRowTone,
+  onRowClick,
   sort,
   onSortChange,
   loading,
@@ -152,7 +155,48 @@ export function DataTable<Row>({
             : rows.length === 0
               ? <StatusRow span={columns.length}>{emptyText}</StatusRow>
               : rows.map((row) => (
-                  <tr key={getRowKey(row)} className={cn('group/row bg-surface', rowToneCls(getRowTone?.(row)))}>
+                  <tr
+                    key={getRowKey(row)}
+                    tabIndex={onRowClick ? 0 : undefined}
+                    onClick={
+                      onRowClick
+                        ? (e) => {
+                            const target = e.target as HTMLElement | null;
+                            if (
+                              target?.closest(
+                                'button, a, input, select, textarea, [role="checkbox"], [data-stop-row-click]',
+                              )
+                            ) {
+                              return;
+                            }
+                            onRowClick(row);
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      onRowClick
+                        ? (e) => {
+                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                            const target = e.target as HTMLElement | null;
+                            if (
+                              target?.closest(
+                                'button, a, input, select, textarea, [role="checkbox"], [data-stop-row-click]',
+                              )
+                            ) {
+                              return;
+                            }
+                            e.preventDefault();
+                            onRowClick(row);
+                          }
+                        : undefined
+                    }
+                    className={cn(
+                      'group/row bg-surface',
+                      onRowClick &&
+                        'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand',
+                      rowToneCls(getRowTone?.(row)),
+                    )}
+                  >
                     {columns.map((c) => (
                       <td key={c.key} className={cn(alignCls(c), c.numeric && 'num', stickyCellCls(c))}>
                         {c.cell(row)}

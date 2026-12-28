@@ -40,6 +40,7 @@ import type {
   HandoffBusPort,
   ImportLeadsCsvInput,
   ImportLeadsCsvResult,
+  ImportLeadsStructuredInput,
   IngestLeadInput,
   IngestLeadResult,
   IngestLeadsBatchItem,
@@ -685,11 +686,57 @@ export function createLeadIngestService(deps: LeadIngestServiceDeps): LeadIngest
     return { isIdempotentReplay: false, touchpointId: tp.id };
   }
 
+  /** 913 结构化批量导入（承接 Excel/CSV 预览确认后的有效行，固定 autoHandoff=false 防并发风暴） */
+  async function importLeadsStructured(
+    ctx: TenantContext,
+    input: ImportLeadsStructuredInput,
+  ): Promise<ImportLeadsCsvResult> {
+    if (input.rows.length > 500) {
+      throw AppError.validation({ rows: ['单次最多导入 500 条线索'] });
+    }
+    let createdCount = 0;
+    let mergedCount = 0;
+    const failedRows: Array<{ readonly rowNumber: number; readonly reason: string }> = [];
+
+    for (let i = 0; i < input.rows.length; i += 1) {
+      const row = input.rows[i]!;
+      try {
+        const res = await ingestLead(ctx, {
+          idempotencyKey: `${input.idempotencyPrefix}:r${row.rowNumber}:${i}`,
+          storeId: input.storeId,
+          customerName: row.customerName,
+          phone: row.phone,
+          contactNote: row.contactNote,
+          intentTag: row.intentTag,
+          intentLevel: row.intentLevel ?? 'B',
+          sourceChannel: row.sourceChannel ?? 'CSV_IMPORT',
+          autoHandoff: false,
+          triggerSource: 'MANUAL_UI',
+        });
+        if (res.isMerged) mergedCount += 1;
+        else if (!res.isIdempotentReplay) createdCount += 1;
+      } catch (err) {
+        failedRows.push({
+          rowNumber: row.rowNumber,
+          reason: err instanceof Error ? err.message : '导入失败',
+        });
+      }
+    }
+
+    return {
+      totalRows: input.rows.length,
+      createdCount,
+      mergedCount,
+      failedRows,
+    };
+  }
+
   return {
     ingestLead,
     ingestLeadsBatch,
     appendTouchpointToLead,
     importLeadsCsv,
+    importLeadsStructured,
     registerSourceChannel(spec) {
       registerLeadSourceChannelLabel(spec.code, spec.label);
     },

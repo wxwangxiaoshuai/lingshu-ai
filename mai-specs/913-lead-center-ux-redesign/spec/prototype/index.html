@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>线索中心体验升级 · 静态高保真原型（Feature 913）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --brand: #0073EB;
+      --brand-hover: #0065CE;
+      --brand-soft: #EBF4FF;
+      --signal: #0085FF;
+      --accent: #00D6B9;
+      --canvas: #F5F7FA;
+      --surface: #FFFFFF;
+      --surface-subtle: #F8FAFC;
+      --border: #E5EAF0;
+      --text: #111827;
+      --muted: #64748B;
+      --warn-bg: #FFF7ED;
+      --warn-fg: #C2410C;
+      --danger-bg: #FEF2F2;
+      --danger-fg: #DC2626;
+      --ok-bg: #ECFDF5;
+      --ok-fg: #047857;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; background: var(--canvas); color: var(--text); padding-bottom: 64px; }
+    .shell { max-width: 1280px; margin: 20px auto; background: var(--surface); border-radius: 16px; border: 1px solid var(--border); padding: 20px 24px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
+    .header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+    .header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn { height: 32px; padding: 0 12px; border-radius: 7px; font-size: 13px; font-weight: 500; border: 1px solid var(--border); background: #fff; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { background: var(--surface-subtle); }
+    .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .btn-primary:hover { background: var(--brand-hover); }
+    .btn-text { border: none; background: transparent; color: var(--brand); padding: 0 6px; height: 28px; }
+    .btn-text:hover { background: var(--brand-soft); }
+    .btn-sm { height: 28px; font-size: 12px; padding: 0 10px; }
+    .kpi-row { display: flex; gap: 12px; align-items: stretch; margin-bottom: 16px; flex-wrap: wrap; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; flex: 1; min-width: 640px; }
+    .kpi { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fff; cursor: pointer; transition: border-color .15s; text-align: left; }
+    .kpi:hover { border-color: #93C5FD; }
+    .kpi.active { border-color: var(--brand); background: var(--brand-soft); }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .kpi-warn .kpi-val { color: var(--warn-fg); }
+    .seg { display: inline-flex; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; height: 32px; align-items: center; }
+    .seg button { border: none; background: transparent; padding: 0 10px; height: 26px; border-radius: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+    .seg button.active { background: #fff; color: var(--brand); font-weight: 500; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+    .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .search { flex: 1; min-width: 220px; height: 32px; border: 1px solid var(--border); border-radius: 7px; padding: 0 10px; font-size: 13px; }
+    .search:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0,115,235,.12); }
+    .more-panel { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; display: none; grid-template-columns: repeat(5, 1fr); gap: 10px; background: var(--surface-subtle); }
+    .more-panel.open { display: grid; }
+    .batch-bar { display: none; align-items: center; justify-content: space-between; padding: 8px 12px; border: 1px solid #BFDBFE; background: var(--brand-soft); border-radius: 8px; margin-bottom: 10px; font-size: 13px; }
+    .batch-bar.open { display: flex; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border); background: #fff; }
+    td { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: #F8FAFC; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 8px; border-radius: 999px; font-weight: 500; }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .badge-blue { background: var(--brand-soft); color: var(--brand); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .dot-blue { background: var(--brand); }
+    .dot-ok { background: #10B981; }
+    .dot-gray { background: #94A3B8; }
+    .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+    .muted { color: var(--muted); font-size: 12px; }
+    .modal-mask { position: fixed; inset: 0; background: rgba(15,23,42,.38); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 40; }
+    .modal-mask.open { display: flex; }
+    .modal { background: #fff; border-radius: 16px; border: 1px solid var(--border); width: 1040px; max-width: 100%; max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
+    .modal.md { width: 760px; }
+    .modal-hd { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .modal-bd { flex: 1; overflow: auto; }
+    .split { display: grid; grid-template-columns: 1.45fr 1fr; min-height: 540px; }
+    .split-l { padding: 18px 20px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 14px; }
+    .split-r { padding: 18px 20px; background: var(--surface-subtle); display: flex; flex-direction: column; gap: 12px; }
+    .card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fff; }
+    .card-ai { border-color: #BFDBFE; background: #F8FBFF; }
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+    .pill.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 500; }
+    .dropzone { border: 1.5px dashed #93C5FD; border-radius: 12px; padding: 24px; text-align: center; background: #F8FBFF; }
+    .err-row { background: var(--danger-bg); }
+    .proto-bar { position: fixed; left: 0; right: 0; bottom: 0; background: #0F172A; color: #E2E8F0; padding: 10px 20px; display: flex; align-items: center; gap: 8px; font-size: 12px; z-index: 60; flex-wrap: wrap; }
+    .proto-bar button { background: #1E293B; color: #E2E8F0; border: 1px solid #334155; border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+    .proto-bar button.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="header">
+      <div>
+        <h1>线索中心</h1>
+        <p>统一沉淀各渠道潜客、数字员工承接进度与跟进成交复盘。</p>
+      </div>
+      <div class="actions">
+        <button class="btn" onclick="showView('review')">渠道复盘</button>
+        <button class="btn" onclick="showView('settings')">归因与承接设置</button>
+        <button class="btn btn-primary" onclick="showView('import')">录入 / 导入线索</button>
+      </div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi-grid">
+        <button class="kpi active" onclick="toggleKpi(this)">
+          <div class="kpi-label">本期新增线索</div>
+          <div class="kpi-val">128</div>
+          <div class="kpi-sub">点击查看本期全部</div>
+        </button>
+        <button class="kpi" onclick="toggleKpi(this)">
+          <div class="kpi-label">高意向（含成交）</div>
+          <div class="kpi-val">34</div>
+          <div class="kpi-sub">点击筛选高意向</div>
+        </button>
+        <button class="kpi kpi-warn" onclick="toggleKpi(this)">
+          <div class="kpi-label">需处理（逾期/异常）</div>
+          <div class="kpi-val">5</div>
+          <div class="kpi-sub">点击一键筛查</div>
+        </button>
+        <button class="kpi" onclick="toggleKpi(this)">
+          <div class="kpi-label">已成交</div>
+          <div class="kpi-val">12 单 · ¥48,600</div>
+          <div class="kpi-sub">点击查看已成交</div>
+        </button>
+      </div>
+      <div class="seg" role="group" aria-label="统计周期">
+        <button>近 7 天</button>
+        <button class="active">近 30 天</button>
+        <button>全部</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="快捷视角">
+        <button class="active">全部</button>
+        <button>待跟进</button>
+        <button>已逾期</button>
+        <button>高意向</button>
+        <button>我的线索</button>
+      </div>
+      <input class="search" placeholder="搜索客户称呼、手机号或意向词…" />
+      <button class="btn" onclick="document.getElementById('morePanel').classList.toggle('open')">更多筛选 (1)</button>
+      <button class="btn btn-text">重置</button>
+    </div>
+
+    <div id="morePanel" class="more-panel">
+      <div class="muted">来源类型：全部线索</div>
+      <div class="muted">状态：全部状态</div>
+      <div class="muted">来源渠道：AI搜店名片</div>
+      <div class="muted">数字员工承接：全部</div>
+      <div class="muted">跟进人：全部跟进人</div>
+    </div>
+
+    <div id="batchBar" class="batch-bar">
+      <div>已选 <strong>2</strong> 条线索</div>
+      <div class="actions">
+        <button class="btn btn-sm">批量指派跟进人</button>
+        <button class="btn btn-sm">批量改状态</button>
+        <button class="btn btn-sm btn-primary">批量重新派发</button>
+        <button class="btn btn-text btn-sm" onclick="showView('list')">取消</button>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:36px"><input type="checkbox" aria-label="全选" /></th>
+          <th>客户</th>
+          <th>来源与意向</th>
+          <th>意向</th>
+          <th>状态</th>
+          <th>数字员工承接</th>
+          <th>下次跟进</th>
+          <th>最近活跃</th>
+          <th>跟进人</th>
+          <th style="text-align:right">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr onclick="showView('detail')">
+          <td onclick="event.stopPropagation()"><input type="checkbox" checked /></td>
+          <td><div><strong>王女士</strong></div><div class="mono">138****8000</div></td>
+          <td><div>AI搜店名片 · <span class="muted">2 次互动</span></div><div class="muted">隐形矫正报价</div></td>
+          <td><span class="badge badge-warn">A 级高意向</span></td>
+          <td><span class="dot dot-blue"></span>跟进中</td>
+          <td><span class="badge badge-warn">需人工接手</span><div class="muted">私域导购</div></td>
+          <td><span class="badge badge-warn">已逾期 · 12-28 10:00</span></td>
+          <td class="mono">12 分钟前</td>
+          <td>李店长</td>
+          <td style="text-align:right" onclick="event.stopPropagation()">
+            <button class="btn btn-text" onclick="showView('detail')">详情</button>
+            <button class="btn btn-text">重派</button>
+          </td>
+        </tr>
+        <tr onclick="showView('detail')">
+          <td onclick="event.stopPropagation()"><input type="checkbox" checked /></td>
+          <td><div><strong>陈先生</strong></div><div class="mono">139****2211</div></td>
+          <td><div>抖音评论区</div><div class="muted">周末洗牙团购</div></td>
+          <td><span class="muted">B 级中意向</span></td>
+          <td><span class="dot dot-ok"></span>已成交</td>
+          <td><span class="muted">已完成 · 企微顾问</span></td>
+          <td class="mono">—</td>
+          <td class="mono">2 小时前</td>
+          <td>张顾问</td>
+          <td style="text-align:right" onclick="event.stopPropagation()">
+            <button class="btn btn-text" onclick="showView('detail')">详情</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 双栏详情 Modal -->
+  <div id="modal-detail" class="modal-mask">
+    <div class="modal">
+      <div class="modal-hd">
+        <div><strong>王女士 · 线索详情</strong> <span class="badge badge-warn" style="margin-left:8px">A 级高意向</span></div>
+        <button class="btn btn-text" onclick="showView('list')">关闭</button>
+      </div>
+      <div class="modal-bd split">
+        <div class="split-l">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><div class="muted">联系方式</div><div class="mono" style="font-size:14px;color:var(--text)">13800138000</div></div>
+              <div class="actions"><button class="btn btn-sm">一键复制号码</button><button class="btn btn-sm">重新派发数字员工</button></div>
+            </div>
+          </div>
+          <div class="card card-ai">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong>数字员工《首响破冰建议》</strong>
+              <button class="btn btn-primary btn-sm">一键复制话术</button>
+            </div>
+            <div style="font-size:13px;line-height:1.6">王女士您好，看到您刚咨询了隐形矫正方案，本周到店可享免费 3D 口扫评估，您方便今天下午还是周末抽空来了解一下呢？</div>
+          </div>
+          <div class="card">
+            <div class="muted" style="margin-bottom:6px">获客来源路径</div>
+            <div style="font-size:13px">首次获客来源：<strong>AI搜店名片</strong>（春季隐形矫正页） → 最近互动：<strong>企微活码</strong>（累计 2 次）</div>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:8px">跟进与承接记录（3）</div>
+            <div class="card" style="margin-bottom:8px"><div style="display:flex;justify-content:space-between"><strong>私域导购</strong><span class="mono">今天 10:05</span></div><div class="muted" style="margin-top:4px">已生成首响破冰话术，因积分余额不足转为需人工接手。</div></div>
+          </div>
+        </div>
+        <div class="split-r">
+          <strong>跟进操作台</strong>
+          <div>
+            <div class="muted" style="margin-bottom:6px">线索状态</div>
+            <div class="pills">
+              <button class="pill">新线索</button>
+              <button class="pill active">跟进中</button>
+              <button class="pill">高意向</button>
+              <button class="pill">已成交</button>
+              <button class="pill">已流失</button>
+              <button class="pill">无效</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div><div class="muted" style="margin-bottom:4px">意向等级</div><div class="pills"><button class="pill active">A 级</button><button class="pill">B 级</button><button class="pill">C 级</button></div></div>
+            <div><div class="muted" style="margin-bottom:4px">跟进人</div><div class="card" style="padding:6px 10px;font-size:13px">李店长 ▾</div></div>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:6px">预约下次跟进</div>
+            <div class="pills" style="margin-bottom:6px">
+              <button class="pill">1 小时后</button>
+              <button class="pill">今天 18:00</button>
+              <button class="pill active">明天 10:00</button>
+              <button class="pill">3 天后</button>
+            </div>
+            <input class="search" style="width:100%" value="2026-12-29 10:00" />
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:4px">跟进备注</div>
+            <textarea style="width:100%;height:76px;border:1px solid var(--border);border-radius:7px;padding:8px;font-size:13px" placeholder="记录本次沟通要点…"></textarea>
+          </div>
+          <div style="margin-top:auto;display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border)">
+            <button class="btn" onclick="showView('list')">取消</button>
+            <button class="btn btn-primary">保存进度</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Excel 导入预览 Modal -->
+  <div id="modal-import" class="modal-mask">
+    <div class="modal md">
+      <div class="modal-hd">
+        <strong>录入线索 · Excel / CSV 批量导入</strong>
+        <button class="btn btn-text" onclick="showView('list')">关闭</button>
+      </div>
+      <div class="modal-bd" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+        <div class="dropzone">
+          <div style="font-weight:500;margin-bottom:6px">拖拽 Excel (.xlsx) 或 CSV 文件到此处，或点击选择文件</div>
+          <div class="muted" style="margin-bottom:10px">支持中文表头与中文渠道名（如“AI搜店名片”“手工录入”），单次最多 500 条</div>
+          <div class="actions" style="justify-content:center">
+            <button class="btn btn-primary">选择文件</button>
+            <button class="btn">下载中文 Excel 模板 (.xlsx)</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="font-size:13px">已解析 <strong>3</strong> 行：有效 <strong style="color:var(--ok-fg)">2</strong> 行，有误 <strong style="color:var(--danger-fg)">1</strong> 行（确认时自动跳过有误行）</div>
+          <button class="btn btn-text btn-sm">重新上传</button>
+        </div>
+        <table>
+          <thead><tr><th>行号</th><th>客户称呼</th><th>手机号</th><th>来源渠道</th><th>意向</th><th>校验状态</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">2</td><td>王女士</td><td class="mono">13800138000</td><td>AI搜店名片</td><td>A 级</td><td><span class="badge badge-ok">可导入</span></td></tr>
+            <tr class="err-row"><td class="mono">3</td><td>周先生</td><td class="mono">—</td><td>手工录入</td><td>B 级</td><td><span class="badge badge-warn">缺少手机号或联系方式</span></td></tr>
+          </tbody>
+        </table>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button class="btn" onclick="showView('list')">取消</button>
+          <button class="btn btn-primary">确认导入 2 条有效线索</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-bar">
+    <span>静态演示，未接真实接口</span>
+    <button id="pb-list" class="active" onclick="showView('list')">主列表默认态</button>
+    <button id="pb-batch" onclick="showView('batch')">批量选中态</button>
+    <button id="pb-detail" onclick="showView('detail')">详情左看右办</button>
+    <button id="pb-import" onclick="showView('import')">Excel 预览导入</button>
+  </div>
+  <script>
+    function toggleKpi(el) {
+      document.querySelectorAll('.kpi').forEach(k => k.classList.remove('active'));
+      el.classList.add('active');
+    }
+    function showView(v) {
+      document.getElementById('modal-detail').classList.toggle('open', v === 'detail');
+      document.getElementById('modal-import').classList.toggle('open', v === 'import');
+      document.getElementById('batchBar').classList.toggle('open', v === 'batch');
+      ['list','batch','detail','import'].forEach(id => {
+        const b = document.getElementById('pb-' + id);
+        if (b) b.classList.toggle('active', id === v);
+      });
+    }
+  </script>
+</body>
+</html>

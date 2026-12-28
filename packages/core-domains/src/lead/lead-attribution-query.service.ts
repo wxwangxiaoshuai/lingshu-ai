@@ -67,6 +67,8 @@ export function createLeadAttributionQueryService(deps: { readonly db: LingShuDb
       let pricedWonCount = 0;
       let totalDealAmountCents = 0;
       let degradedCount = 0;
+      let overdueCount = 0;
+      let needsAttentionCount = 0;
 
       const groups: LeadAttributionGroupRowDto[] = agg.groups
         .map((g) => {
@@ -77,6 +79,8 @@ export function createLeadAttributionQueryService(deps: { readonly db: LingShuDb
           pricedWonCount += g.pricedWonCount;
           totalDealAmountCents += g.totalDealAmountCents;
           degradedCount += g.degradedCount;
+          overdueCount += g.overdueCount;
+          needsAttentionCount += g.needsAttentionCount;
 
           return {
             groupKey: g.groupKey,
@@ -118,6 +122,8 @@ export function createLeadAttributionQueryService(deps: { readonly db: LingShuDb
           pricedWonCount,
           totalDealAmountCents,
           degradedCount,
+          overdueCount,
+          needsAttentionCount,
           validConversionRate: calcRate(wonCount, validCount),
         },
         groups,

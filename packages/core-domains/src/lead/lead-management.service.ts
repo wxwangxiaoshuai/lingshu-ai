@@ -8,6 +8,10 @@ import {
   LEAD_STATUS_LABELS,
   LeadIcebreakerAdvisorySchema,
   LeadMapProspectMetadataSchema,
+  resolveLeadRangeDateFrom,
+  type BatchLeadActionFailedItemDto,
+  type BatchLeadActionResponseDto,
+  type BatchUpdateLeadsBody,
   type CorrectLeadAttributionBody,
   type CreateAttributionRuleBody,
   type HandoffId,
@@ -199,6 +203,8 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
       const storeIds = resolveScopedStoreIds(ctx, query.storeId);
       const normalizedKwPhone = query.keyword ? normalizeLeadPhone(query.keyword) : null;
       const phoneHashExact = normalizedKwPhone ? hashLeadPhone(ctx.tenantId, normalizedKwPhone, piiKey) : null;
+      const effectiveAssigneeId = query.assigneeScope === 'ME' ? ctx.userId : query.assigneeUserId;
+      const dateFrom = resolveLeadRangeDateFrom(query.range);
 
       const presetRows = await withPlatformAdminTransaction(deps.db, (ptx) =>
         agentPresetRepository.listPresetsPlatform(ptx, { status: 'ACTIVE' }),
@@ -208,11 +214,15 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
           leadRepository.list(tx, ctx.tenantId, {
             storeIds,
             status: query.status,
+            statuses: query.statuses,
             intentLevel: query.intentLevel,
             sourceChannel: query.sourceChannel,
             viewFilter: query.viewFilter,
             handoffState: query.handoffState,
-            assigneeUserId: query.assigneeUserId,
+            assigneeUserId: effectiveAssigneeId,
+            dateFrom,
+            overdueOnly: query.overdueOnly,
+            needsAttentionOnly: query.needsAttentionOnly,
             keyword: query.keyword,
             phoneHashExact,
             page: query.page,
@@ -227,12 +237,22 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
           userMap: new Map(userRows.map((u) => [u.id, u.displayName])),
           agentMap: new Map(presetRows.map((p) => [p.agentCode, p.name])),
         };
+        const scopedSet = storeIds ? new Set<string>(storeIds) : null;
+        const assignees = userRows
+          .filter((u) => {
+            if (u.status !== 'ACTIVE') return false;
+            if (!scopedSet) return true;
+            if (u.role === 'tenant_owner') return true;
+            return Boolean(u.storeId && scopedSet.has(u.storeId));
+          })
+          .map((u) => ({ id: u.id as UserId, displayName: u.displayName || '门店成员' }));
         return {
           items: items.map((r) => toLeadListItemDto(r, maps)),
           total,
           page: query.page,
           pageSize: query.pageSize,
           storeCount: storeRows.filter((s) => s.status === 'ACTIVE').length,
+          assignees,
         };
       });
     },
@@ -349,12 +369,13 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
       });
     },
 
-    /** 6 态轻量推进、追加成交额、设置预约与跟进备注 */
-    async updateLeadProgress(
+    /** 核心写逻辑：区分人工跟进推进与批量管理操作，校验跟进人归属并避免批量操作误刷未首响 SLA */
+    async mutateLeadProgressCore(
       ctx: TenantContext,
       leadId: LeadId,
       input: UpdateLeadProgressBody,
-    ): Promise<LeadDetailDto> {
+      mode: 'manual' | 'batch',
+    ) {
       const eventPayload = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const lead = await leadRepository.findByIdForUpdate(tx, ctx.tenantId, leadId);
         if (!lead) {
@@ -370,11 +391,31 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
           invalidReason: input.invalidReason,
         });
 
+        let targetAssigneeName: string | null = null;
+        if (input.assigneeUserId) {
+          const targetUser = await userRepository.findById(tx, ctx.tenantId, input.assigneeUserId);
+          if (!targetUser || targetUser.status !== 'ACTIVE') {
+            throw AppError.validation(
+              { assigneeUserId: ['指定的跟进人不存在或已停用'] },
+              '指定的跟进人不存在或已停用',
+            );
+          }
+          if (targetUser.role !== 'tenant_owner' && (!targetUser.storeId || targetUser.storeId !== lead.storeId)) {
+            throw AppError.validation(
+              { assigneeUserId: ['指定的跟进人不属于该线索归属门店'] },
+              '指定的跟进人不属于该线索归属门店',
+            );
+          }
+          targetAssigneeName = targetUser.displayName || '门店成员';
+        }
+
         const actor = await userRepository.findById(tx, ctx.tenantId, ctx.userId);
         const actorName = actor?.displayName ?? '门店成员';
         const now = new Date();
         const nextStatus = input.targetStatus ?? lead.status;
         const statusChanged = nextStatus !== lead.status;
+        const assigneeChanged =
+          input.assigneeUserId !== undefined && input.assigneeUserId !== lead.assigneeUserId;
         const nextDealAmount =
           input.dealAmountDeltaCents != null
             ? (lead.dealAmountCents ?? 0) + input.dealAmountDeltaCents
@@ -382,11 +423,13 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
         const nextDealCount =
           input.dealAmountDeltaCents != null ? lead.dealCount + 1 : lead.dealCount;
 
-        // 首次人工跟进自动绑定操作人为 assigneeUserId（若入参未显式指定）
+        // 人工单条推进首次未指派时自动绑定操作人；批量管理操作仅在显式传 assigneeUserId 时修改
         const nextAssignee =
           input.assigneeUserId !== undefined
             ? input.assigneeUserId
-            : (lead.assigneeUserId ?? ctx.userId);
+            : mode === 'manual'
+              ? (lead.assigneeUserId ?? ctx.userId)
+              : lead.assigneeUserId;
 
         const nextFollowUpAt =
           input.nextFollowUpAt !== undefined
@@ -394,6 +437,9 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
               ? new Date(input.nextFollowUpAt)
               : null
             : lead.nextFollowUpAt;
+
+        const shouldTouchFollowTimestamp =
+          mode === 'manual' || statusChanged || input.dealAmountDeltaCents != null || Boolean(input.note?.trim());
 
         await leadRepository.updateById(tx, ctx.tenantId, leadId, {
           status: nextStatus,
@@ -414,8 +460,7 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
             nextStatus === 'LOST' || nextStatus === 'INVALID'
               ? (input.closeNote !== undefined ? input.closeNote : lead.closeNote)
               : lead.closeNote,
-          lastFollowedAt: now,
-          slaAlertedAt: null,
+          ...(shouldTouchFollowTimestamp ? { lastFollowedAt: now, slaAlertedAt: null } : {}),
           nextFollowUpAt,
           followupAlertedAt: input.nextFollowUpAt !== undefined ? null : lead.followupAlertedAt,
           updatedAt: now,
@@ -430,12 +475,26 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
             actorName,
             fromStatus: lead.status,
             toStatus: nextStatus,
-            summary: `状态从「${LEAD_STATUS_LABELS[lead.status]}」推进为「${LEAD_STATUS_LABELS[nextStatus]}」`,
+            summary: `${mode === 'batch' ? '批量将' : ''}状态从「${LEAD_STATUS_LABELS[lead.status]}」推进为「${LEAD_STATUS_LABELS[nextStatus]}」`,
             payloadJson: {
               lostReason: nextStatus === 'LOST' ? (input.lostReason ?? null) : null,
               invalidReason: nextStatus === 'INVALID' ? (input.invalidReason ?? null) : null,
               closeNote: input.closeNote ?? null,
             },
+            createdAt: now,
+          });
+        }
+
+        if (assigneeChanged) {
+          await leadRepository.createActivity(tx, ctx.tenantId, {
+            leadId,
+            activityType: 'NOTE',
+            actorType: 'USER',
+            actorId: ctx.userId,
+            actorName,
+            summary: input.assigneeUserId
+              ? `${mode === 'batch' ? '批量' : ''}指派跟进人为「${targetAssigneeName ?? '门店成员'}」`
+              : `${mode === 'batch' ? '批量' : ''}取消当前跟进人指派`,
             createdAt: now,
           });
         }
@@ -499,8 +558,56 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
       if (eventPayload && deps.eventBus) {
         await deps.eventBus.emitStatusChanged(eventPayload);
       }
+    },
 
+    /** 6 态轻量推进、追加成交额、设置预约与跟进备注 */
+    async updateLeadProgress(
+      ctx: TenantContext,
+      leadId: LeadId,
+      input: UpdateLeadProgressBody,
+    ): Promise<LeadDetailDto> {
+      await this.mutateLeadProgressCore(ctx, leadId, input, 'manual');
       return this.getLeadDetail(ctx, leadId);
+    },
+
+    /** 913 批量指派跟进人 / 批量变更状态或意向（单次最多 50 条，单条容错免回读详情） */
+    async batchUpdateLeads(
+      ctx: TenantContext,
+      body: BatchUpdateLeadsBody,
+    ): Promise<BatchLeadActionResponseDto> {
+      const uniqueIds = Array.from(new Set(body.leadIds));
+      let succeededCount = 0;
+      const failedItems: BatchLeadActionFailedItemDto[] = [];
+
+      for (const leadId of uniqueIds) {
+        try {
+          await this.mutateLeadProgressCore(
+            ctx,
+            leadId,
+            {
+              targetStatus: body.targetStatus,
+              intentLevel: body.intentLevel,
+              assigneeUserId: body.assigneeUserId,
+              lostReason: body.lostReason,
+              invalidReason: body.invalidReason,
+              closeNote: body.closeNote,
+            },
+            'batch',
+          );
+          succeededCount += 1;
+        } catch (err) {
+          failedItems.push({
+            leadId,
+            reason: err instanceof Error ? err.message : '操作失败',
+          });
+        }
+      }
+
+      return {
+        totalCount: uniqueIds.length,
+        succeededCount,
+        failedItems,
+      };
     },
 
     async correctAttribution(
@@ -653,6 +760,16 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
             message: '归因规则不存在或已删除',
           });
         }
+        if (ctx.role !== 'tenant_owner') {
+          if (!existing.storeId) {
+            throw AppError.forbidden('仅企业老板可修改全租户通用归因规则');
+          }
+          assertLeadStoreAccess(ctx, existing.storeId as StoreId);
+          if (input.storeId !== undefined) {
+            if (!input.storeId) throw AppError.forbidden('仅企业老板可配置全租户通用归因规则');
+            assertLeadStoreAccess(ctx, input.storeId);
+          }
+        }
         const nextType = input.ruleType ?? existing.ruleType;
         const nextMatch = input.matchValue ?? existing.matchValue;
         const nextEnabled = input.isEnabled ?? existing.isEnabled;
@@ -703,14 +820,21 @@ export function createLeadManagementService(deps: LeadManagementServiceDeps) {
 
     async deleteAttributionRule(ctx: TenantContext, ruleId: LeadAttributionRuleId): Promise<void> {
       await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const deleted = await leadConfigRepository.softDeleteAttributionRule(tx, ctx.tenantId, ruleId);
-        if (!deleted) {
+        const existing = await leadConfigRepository.findAttributionRuleById(tx, ctx.tenantId, ruleId);
+        if (!existing) {
           throw AppError.of({
             code: 'LEAD_ATTRIBUTION_RULE_NOT_FOUND',
             httpStatus: 404,
             message: '归因规则不存在或已删除',
           });
         }
+        if (ctx.role !== 'tenant_owner') {
+          if (!existing.storeId) {
+            throw AppError.forbidden('仅企业老板可删除全租户通用归因规则');
+          }
+          assertLeadStoreAccess(ctx, existing.storeId as StoreId);
+        }
+        await leadConfigRepository.softDeleteAttributionRule(tx, ctx.tenantId, ruleId);
       });
     },
 

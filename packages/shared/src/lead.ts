@@ -188,6 +188,54 @@ export function listRegisteredLeadSourceChannels(): ReadonlyArray<{ readonly cod
   return Array.from(merged.entries()).map(([code, label]) => ({ code, label }));
 }
 
+const CHANNEL_LABEL_ALIASES: Readonly<Record<string, string>> = {
+  ai搜店名片: 'GEO_PAGE',
+  ai品牌名片: 'GEO_PAGE',
+  品牌名片: 'GEO_PAGE',
+  手工录入: 'DIRECT_MANUAL',
+  手动新建: 'DIRECT_MANUAL',
+  excel导入: 'CSV_IMPORT',
+  csv导入: 'CSV_IMPORT',
+  评论区截流: 'SOCIAL_COMMENT',
+  公域评论: 'SOCIAL_COMMENT',
+  企业微信: 'WECOM_PRIVATE',
+};
+
+/** 支持中文展示名、常见别名或内置渠道编码双向解析，未命中回退为 DIRECT_MANUAL 并标记 matched=false */
+export function resolveLeadSourceChannelCode(raw: string | undefined | null): {
+  readonly code: string;
+  readonly matched: boolean;
+} {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return { code: 'CSV_IMPORT', matched: true };
+  const upper = trimmed.toUpperCase();
+  if (LEAD_SOURCE_CHANNEL_CODE_RE.test(upper)) {
+    const all = listRegisteredLeadSourceChannels();
+    if (all.some((item) => item.code === upper)) {
+      return { code: upper, matched: true };
+    }
+  }
+  const normalized = trimmed.replace(/\s+/g, '').toLowerCase();
+  for (const item of listRegisteredLeadSourceChannels()) {
+    if (item.label.replace(/\s+/g, '').toLowerCase() === normalized) {
+      return { code: item.code, matched: true };
+    }
+  }
+  const aliasHit = CHANNEL_LABEL_ALIASES[normalized];
+  if (aliasHit) return { code: aliasHit, matched: true };
+  return { code: 'DIRECT_MANUAL', matched: false };
+}
+
+/** 统一计算 7d / 30d / all 的起始时间（/leads 与 /leads/summary 同源，防口径漂移） */
+export function resolveLeadRangeDateFrom(
+  range: '7d' | '30d' | 'all' | undefined,
+  nowMs = Date.now(),
+): Date | null {
+  if (range === '7d') return new Date(nowMs - 7 * 86_400_000);
+  if (range === '30d') return new Date(nowMs - 30 * 86_400_000);
+  return null;
+}
+
 /** 线索无外发连接器期（Phase 1）目标员工产出的结构化《首响破冰建议》 */
 export const LeadIcebreakerAdvisorySchema = z.object({
   mode: z.literal('ICEBREAKER_ADVISORY'),
@@ -275,19 +323,95 @@ export const DispatchLeadHandoffBodySchema = z.object({
 });
 export type DispatchLeadHandoffBody = z.infer<typeof DispatchLeadHandoffBodySchema>;
 
+const BoolQuerySchema = z.preprocess((v) => {
+  if (v === 'true' || v === true) return true;
+  if (v === 'false' || v === false) return false;
+  return undefined;
+}, z.boolean().optional());
+
+const LeadStatusesQuerySchema = z.preprocess((v) => {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string' && v.trim()) {
+    return v
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return undefined;
+}, z.array(LeadStatusSchema).max(6).optional());
+
 export const ListLeadsQuerySchema = z.object({
   status: LeadStatusSchema.optional(),
+  statuses: LeadStatusesQuerySchema,
   intentLevel: LeadIntentLevelSchema.optional(),
   sourceChannel: LeadSourceChannelCodeSchema.optional(),
   viewFilter: z.enum(['ALL', 'WITH_CONTACT', 'SOCIAL_COMMENT', 'MAP_PROSPECT']).optional(),
   handoffState: LeadHandoffStateSchema.optional(),
   assigneeUserId: UserIdSchema.optional(),
+  assigneeScope: z.enum(['ALL', 'ME']).optional(),
   storeId: StoreIdSchema.optional(),
+  range: z.enum(['7d', '30d', 'all']).optional(),
+  overdueOnly: BoolQuerySchema,
+  needsAttentionOnly: BoolQuerySchema,
   keyword: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type ListLeadsQuery = z.infer<typeof ListLeadsQuerySchema>;
+
+export const BatchUpdateLeadsBodySchema = z
+  .object({
+    leadIds: z.array(LeadIdSchema).min(1).max(50),
+    targetStatus: LeadStatusSchema.optional(),
+    intentLevel: LeadIntentLevelSchema.optional(),
+    assigneeUserId: UserIdSchema.nullable().optional(),
+    lostReason: LeadLostReasonSchema.nullable().optional(),
+    invalidReason: LeadInvalidReasonSchema.nullable().optional(),
+    closeNote: z.string().trim().max(400).optional(),
+  })
+  .refine(
+    (d) =>
+      d.targetStatus !== undefined ||
+      d.intentLevel !== undefined ||
+      d.assigneeUserId !== undefined,
+    { message: '请至少选择一项要批量修改的内容' },
+  );
+export type BatchUpdateLeadsBody = z.infer<typeof BatchUpdateLeadsBodySchema>;
+
+export const BatchHandoffLeadsBodySchema = z.object({
+  leadIds: z.array(LeadIdSchema).min(1).max(50),
+  targetAgentCode: z.string().trim().min(1).max(64).optional(),
+  idempotencyPrefix: z.string().trim().min(4).max(64).optional(),
+});
+export type BatchHandoffLeadsBody = z.infer<typeof BatchHandoffLeadsBodySchema>;
+
+export const ImportLeadsPreviewBodySchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  fileBase64: z.string().min(1).max(8 * 1024 * 1024),
+});
+export type ImportLeadsPreviewBody = z.infer<typeof ImportLeadsPreviewBodySchema>;
+
+export const LeadImportConfirmRowSchema = z
+  .object({
+    rowNumber: z.number().int().min(1).max(5000),
+    customerName: z.string().trim().max(80).optional(),
+    phone: z.string().trim().max(32).optional(),
+    contactNote: z.string().trim().max(300).optional(),
+    intentTag: z.string().trim().max(120).optional(),
+    intentLevel: LeadIntentLevelSchema.optional(),
+    sourceChannel: LeadSourceChannelCodeSchema.optional(),
+  })
+  .refine((r) => Boolean(r.phone?.trim() || r.contactNote?.trim()), {
+    message: '手机号与补充联系方式至少填写一项',
+  });
+export type LeadImportConfirmRow = z.infer<typeof LeadImportConfirmRowSchema>;
+
+export const ImportLeadsConfirmBodySchema = z.object({
+  storeId: StoreIdSchema.optional(),
+  rows: z.array(LeadImportConfirmRowSchema).min(1).max(500),
+  idempotencyPrefix: z.string().trim().min(4).max(64).optional(),
+});
+export type ImportLeadsConfirmBody = z.infer<typeof ImportLeadsConfirmBodySchema>;
 
 export const LeadSummaryQuerySchema = z.object({
   storeId: StoreIdSchema.optional(),
@@ -494,7 +618,45 @@ export interface LeadAttributionSummaryTotalsDto {
   readonly pricedWonCount: number;
   readonly totalDealAmountCents: number;
   readonly degradedCount: number;
+  /** 活跃线索中预约下次跟进已逾期数量 */
+  readonly overdueCount: number;
+  /** 需处理总量：交接降级 OR 活跃线索已逾期（SQL 去重计数） */
+  readonly needsAttentionCount: number;
   readonly validConversionRate: number;
+}
+
+export interface BatchLeadActionFailedItemDto {
+  readonly leadId: LeadId;
+  readonly reason: string;
+}
+
+export interface BatchLeadActionResponseDto {
+  readonly totalCount: number;
+  readonly succeededCount: number;
+  readonly failedItems: readonly BatchLeadActionFailedItemDto[];
+}
+
+export interface LeadImportPreviewRowDto {
+  readonly rowNumber: number;
+  readonly customerName: string;
+  readonly phone: string | null;
+  readonly contactNote: string | null;
+  readonly intentTag: string | null;
+  readonly intentLevel: LeadIntentLevel;
+  readonly sourceChannel: string;
+  readonly sourceChannelLabel: string;
+  readonly valid: boolean;
+  readonly warning: string | null;
+  readonly error: string | null;
+}
+
+export interface LeadImportPreviewResponseDto {
+  readonly fileName: string;
+  readonly totalRows: number;
+  readonly validCount: number;
+  readonly invalidCount: number;
+  readonly previewRows: readonly LeadImportPreviewRowDto[];
+  readonly validRows: readonly LeadImportConfirmRow[];
 }
 
 export interface LeadAttributionGroupRowDto {
