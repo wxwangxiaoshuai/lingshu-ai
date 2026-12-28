@@ -1,236 +1,169 @@
-import { useState, type ChangeEvent } from 'react';
+import { useRef, useState } from 'react';
 import {
-  AlertDialog,
-  Button,
-  Card,
-  DesktopPlatformMark,
-  Modal,
-  SelectInput,
-  StatusBadge,
-  Text,
-  TextInput,
+  DESKTOP_HEALTH_LABELS, DESKTOP_PLATFORM_LABELS, DESKTOP_PURPOSE_LABELS, DesktopPlatformSchema,
+} from '@lingshu/shared';
+import {
+  Button, DesktopAction, DesktopIcon, DesktopPlatformMark, DesktopRemoveMenu, FormField, Heading, InlineCallout, Modal, SelectInput, Surface,
+  Tag, Text, TextInput, type TagTone,
 } from '@lingshu/ui';
 import type { DesktopStateSnapshot } from '../preload/types.js';
 import type { LingshuDesktopBridge } from './App.js';
 import { formatDesktopError } from './format-error.js';
 
-const PLATFORM_OPTIONS = [
-  { value: 'zhihu', label: '知乎' },
-  { value: 'xiaohongshu', label: '小红书' },
-  { value: 'douyin', label: '抖音' },
-  { value: 'wechat_mp', label: '微信公众号' },
-  { value: 'generic', label: '通用网页' },
-];
+const platforms = (['zhihu', 'xiaohongshu', 'douyin', 'wechat_mp', 'generic'] as const)
+  .map(value => ({ value, label: DESKTOP_PLATFORM_LABELS[value] }));
+const purposes = ['CONTENT_PUBLISH', 'GEO_PROBE', 'GENERAL']
+  .map(value => ({ value, label: DESKTOP_PURPOSE_LABELS[value]! }));
+const tones: Record<string, TagTone> = { READY: 'green', BUSY: 'blue', LOGIN_EXPIRED: 'orange', NEED_HUMAN: 'orange' };
 
-const PLATFORM_LABELS: Record<string, string> = Object.fromEntries(
-  PLATFORM_OPTIONS.map((o) => [o.value, o.label]),
-);
+type Slot = DesktopStateSnapshot['slots'][number];
+type AccountProps = { state: DesktopStateSnapshot; bridge: LingshuDesktopBridge };
 
-const PURPOSE_OPTIONS = [
-  { value: 'CONTENT_PUBLISH', label: '内容发布' },
-  { value: 'GEO_PROBE', label: 'GEO 探测' },
-  { value: 'GENERAL', label: '通用' },
-];
-
-const PURPOSE_LABELS: Record<string, string> = Object.fromEntries(
-  PURPOSE_OPTIONS.map((o) => [o.value, o.label]),
-);
-
-const HEALTH_META: Record<string, { label: string; tone: 'green' | 'orange' | 'red' | 'gray' }> = {
-  READY: { label: '就绪', tone: 'green' },
-  BUSY: { label: '执行中', tone: 'orange' },
-  LOGIN_EXPIRED: { label: '待登录', tone: 'orange' },
-  NEED_HUMAN: { label: '需验证', tone: 'red' },
-};
-
-export function DesktopAccounts({ state, bridge }: { state: DesktopStateSnapshot; bridge?: LingshuDesktopBridge }) {
-  // 本机任务状态先于云端账号快照更新，避免重复启动同一个浏览器环境。
-  const active = new Map(state.activeExecutions.map((task) => [task.slotId, task.status]));
+function AccountForm({ state, bridge, close }: AccountProps & { close: () => void }) {
+  const [platform, setPlatform] = useState('zhihu');
+  const [purpose, setPurpose] = useState('CONTENT_PUBLISH');
+  const [store, setStore] = useState('DEFAULT');
+  const [name, setName] = useState('');
+  const [invalid, setInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [modalError, setModalError] = useState<string | null>(null);
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [newPlatform, setNewPlatform] = useState('zhihu');
-  const [newPurpose, setNewPurpose] = useState('CONTENT_PUBLISH');
-  const [newStoreId, setNewStoreId] = useState('DEFAULT');
-  const [newLabel, setNewLabel] = useState('');
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
+  const [error, setError] = useState('');
+  const input = useRef<HTMLInputElement>(null);
 
-  const openAddModal = () => {
-    setModalError(null);
-    setAddModalOpen(true);
-  };
-
-  const handleCreateSlot = async () => {
-    if (!bridge || !newLabel.trim()) return;
-    setModalError(null);
+  async function save() {
+    if (saving || !state.connected) return;
+    if (!name.trim()) {
+      setInvalid(true);
+      input.current?.focus();
+      return;
+    }
+    setError('');
     setSaving(true);
     try {
-      await bridge.createSlot({
-        platform: newPlatform,
-        accountLabel: newLabel.trim(),
-        purpose: newPurpose,
-        storeId: newStoreId === 'DEFAULT' ? undefined : newStoreId,
-      });
-      setNewLabel('');
-      setNewPurpose('CONTENT_PUBLISH');
-      setNewStoreId('DEFAULT');
-      setAddModalOpen(false);
+      await bridge.createSlot({ platform, accountLabel: name.trim(), purpose, storeId: store === 'DEFAULT' ? undefined : store });
+      close();
     } catch (err) {
-      setModalError(formatDesktopError(err, '添加账号失败，请稍后重试'));
-    } finally {
+      setError(formatDesktopError(err, '添加账号失败，请稍后重试。'));
       setSaving(false);
     }
-  };
+  }
 
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <Text size="body" weight="semibold">平台账号　{state.slots.length}</Text>
-        <Button size="sm" variant="link" disabled={saving} onClick={openAddModal}>
-          + 添加账号
-        </Button>
-      </div>
+  return <Modal open title="添加平台账号" onOpenChange={open => { if (!open && !saving) close(); }}
+    footer={<>
+      <Button disabled={saving} onClick={close}>取消</Button>
+      <Button form="desktop-account" type="submit" variant="primary" disabled={!state.connected} loading={saving}>确认添加</Button>
+    </>}>
+    <form id="desktop-account" className="grid grid-cols-1 gap-4" onSubmit={e => { e.preventDefault(); void save(); }}>
+      <AccountOptions {...{ platform, purpose, store, setPlatform, setPurpose, setStore, saving, stores: state.stores }} />
+      <FormField label="账号名称" error={invalid && '请输入能区分这个账号的名称。'}>
+        {field => <TextInput {...field} ref={input} name="accountLabel" autoComplete="off" disabled={saving}
+          placeholder="例如，总店官方号…" value={name} spellCheck={false}
+          onChange={e => { setName(e.target.value); setInvalid(false); }} />}
+      </FormField>
+      {error && <InlineCallout tone="error">{error}</InlineCallout>}
+      {!state.connected && <InlineCallout tone="warn">网络已断开，恢复连接后即可添加。</InlineCallout>}
+    </form>
+  </Modal>;
+}
 
-      {state.slots.length === 0 ? (
-        <Card padding="md" className="text-center">
-          <Text size="label" tone="muted">还没有平台账号。添加后，每个账号都将使用独立浏览器。</Text>
-        </Card>
-      ) : (
-        <div className="desk-accounts">
-          {state.slots.map((slot) => {
-            const task = active.get(slot.slotId);
-            const health = task === 'NEED_HUMAN' ? task : task ? 'BUSY' : slot.health;
-            const hm = HEALTH_META[health] ?? { label: '待检测', tone: 'gray' as const };
-            return (
-              <div key={slot.slotId} className="desk-line py-4">
-                <DesktopPlatformMark platform={slot.platform} />
-                <div className="min-w-0 flex-1">
-                  <Text className="block truncate" title={slot.accountLabel} weight="medium">{slot.accountLabel}</Text>
-                  <div className="flex items-center gap-2">
-                    <Text size="label" tone="muted" className="truncate" title={PURPOSE_LABELS[slot.purpose]}>
-                      {PLATFORM_LABELS[slot.platform] ?? '其他平台'}
-                    </Text>
-                    <StatusBadge tone={hm.tone}>{hm.label}</StatusBadge>
-                  </div>
-                </div>
-                {!task && health !== 'BUSY' && (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      size="sm"
-                      variant={health === 'LOGIN_EXPIRED' ? 'primary' : 'secondary'}
-                      onClick={() => {
-                        setErrorMsg(null);
-                        void bridge?.openSlot(slot.slotId).catch(() => setErrorMsg('浏览器未能打开，请重试'));
-                      }}
-                    >
-                      {health === 'LOGIN_EXPIRED' ? '去登录' : '打开浏览器'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger-ghost"
-                      aria-label={`删除账号 ${slot.accountLabel}`}
-                      onClick={() => setPendingDelete({ id: slot.slotId, label: slot.accountLabel })}
-                    >
-                      删除
-                    </Button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {errorMsg && <Text role="alert" tone="danger">{errorMsg}</Text>}
-
-      <Modal
-        open={addModalOpen}
-        onOpenChange={(open) => {
-          if (!saving) setAddModalOpen(open);
-        }}
-        title="添加平台账号"
-        size="md"
-      >
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <Text size="label" weight="medium">平台</Text>
-            <SelectInput
-              aria-label="选择平台"
-              value={newPlatform}
-              onValueChange={setNewPlatform}
-              options={PLATFORM_OPTIONS}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Text size="label" weight="medium">用途</Text>
-            <SelectInput
-              aria-label="选择用途"
-              value={newPurpose}
-              onValueChange={setNewPurpose}
-              options={PURPOSE_OPTIONS}
-            />
-          </div>
-
-          {state.stores.length > 1 ? (
-            <div className="flex flex-col gap-1.5">
-              <Text size="label" weight="medium">归属门店</Text>
-              <SelectInput
-                aria-label="选择归属门店"
-                value={newStoreId}
-                onValueChange={setNewStoreId}
-                options={[
-                  { value: 'DEFAULT', label: '跟随设备所属门店' },
-                  ...state.stores.map((st) => ({ value: st.id, label: st.name })),
-                ]}
-              />
-            </div>
-          ) : null}
-
-          <div className="flex flex-col gap-1.5">
-            <Text size="label" weight="medium">账号名称</Text>
-            <TextInput
-              name="accountLabel"
-              aria-label="账号名称"
-              value={newLabel}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setNewLabel(e.target.value)}
-              placeholder="例如 官方号"
-              autoComplete="off"
-            />
-          </div>
-
-          {modalError ? <Text size="label" tone="danger" role="alert">{modalError}</Text> : null}
-
-          <Button
-            size="lg"
-            variant="primary"
-            className="mt-1 w-full"
-            onClick={() => void handleCreateSlot()}
-            loading={saving}
-            disabled={!newLabel.trim()}
-          >
-            确认添加
-          </Button>
-        </div>
-      </Modal>
-
-      {pendingDelete ? (
-        <AlertDialog
-          open
-          onOpenChange={(o) => !o && setPendingDelete(null)}
-          title={`确认删除账号「${pendingDelete.label}」？`}
-          description="删除后将从云端移除该账号并释放槽位配额。"
-          confirmLabel="确认删除"
-          tone="danger"
-          onConfirm={() => {
-            const id = pendingDelete.id;
-            setPendingDelete(null);
-            setErrorMsg(null);
-            void bridge?.deleteSlot(id).catch((err) => setErrorMsg(formatDesktopError(err, '删除账号失败，请稍后重试')));
-          }}
-        />
-      ) : null}
+function AccountOptions(props: {
+  platform: string; purpose: string; store: string; stores: DesktopStateSnapshot['stores']; saving: boolean;
+  setPlatform: (v: string) => void; setPurpose: (v: string) => void; setStore: (v: string) => void;
+}) {
+  return <>
+    <div className="grid grid-cols-2 gap-3">
+      <FormField label="平台">
+        {field => <SelectInput {...field} name="platform" disabled={props.saving}
+          value={props.platform} onValueChange={props.setPlatform} options={platforms} />}
+      </FormField>
+      <FormField label="用途">
+        {field => <SelectInput {...field} name="purpose" disabled={props.saving}
+          value={props.purpose} onValueChange={props.setPurpose} options={purposes} />}
+      </FormField>
     </div>
-  );
+    {props.stores.length > 1 && <FormField label="归属门店">
+      {field => <SelectInput {...field} name="store" value={props.store} onValueChange={props.setStore}
+        disabled={props.saving} options={[{ value: 'DEFAULT', label: '跟随设备所属门店' },
+          ...props.stores.map(s => ({ value: s.id, label: s.name }))]} />}
+    </FormField>}
+  </>;
+}
+
+function SlotActions({ bridge, slot, connected, health }: {
+  bridge: LingshuDesktopBridge; slot: Slot; connected: boolean; health: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const login = health === 'LOGIN_EXPIRED';
+  async function run(remove: boolean) {
+    setError('');
+    setPending(true);
+    try {
+      const result = await (remove ? bridge.deleteSlot(slot.slotId) : bridge.openSlot(slot.slotId));
+      if (!result.ok) setError(remove ? '删除失败，请重试。' : '浏览器未能打开，请重试。');
+    } catch (err) {
+      setError(formatDesktopError(err, remove ? '删除账号失败，请重试。' : '浏览器未能打开，请重试。'));
+    } finally {
+      setPending(false);
+    }
+  }
+  return <div className="flex shrink-0 flex-col items-end gap-1">
+    <div className="flex items-center gap-1">
+      <Button size="sm" variant={login ? 'primary' : 'text'} loading={pending} onClick={() => void run(false)}>
+        <DesktopIcon name="open" />{login ? '去登录' : '打开浏览器'}
+      </Button>
+      <DesktopRemoveMenu name={slot.accountLabel} action="删除账号" title="删除平台账号？"
+        description="将从云端移除这个账号，释放一个账号名额。" disabled={!connected || pending}
+        onConfirm={() => void run(true)} />
+    </div>
+    {error && <Text role="alert" tone="danger" size="label" className="max-w-44">{error}</Text>}
+  </div>;
+}
+
+function AccountRow({ slot, health, store, bridge, connected, active }: {
+  active: boolean; slot: Slot; health: string; store?: string; bridge: LingshuDesktopBridge; connected: boolean;
+}) {
+  const platform = DesktopPlatformSchema.safeParse(slot.platform);
+  const detail = [platform.success ? DESKTOP_PLATFORM_LABELS[platform.data] : '其他平台',
+    DESKTOP_PURPOSE_LABELS[slot.purpose], store].filter(Boolean).join(' · ');
+  return <li className="flex items-center gap-3 py-3">
+    <DesktopPlatformMark platform={slot.platform} />
+    <div className="min-w-0 flex-1 space-y-1">
+      <div className="flex items-center gap-2">
+        <Text size="body" weight="semibold" truncate title={slot.accountLabel}>{slot.accountLabel}</Text>
+        <Tag tone={tones[health] ?? 'gray'} dot className="shrink-0">{DESKTOP_HEALTH_LABELS[health] ?? '待检测'}</Tag>
+      </div>
+      <Text as="p" size="label" tone="subtle" truncate title={detail}>{detail}</Text>
+    </div>
+    {!active && health !== 'BUSY' &&
+      <SlotActions {...{ bridge, slot, connected, health }} />}
+  </li>;
+}
+
+export function DesktopAccounts({ state, bridge }: AccountProps) {
+  const [adding, setAdding] = useState(false);
+  // 本机任务状态先于云端账号快照更新，避免重复启动同一个浏览器环境。
+  const active = new Map(state.activeExecutions.map(task => [task.slotId, task.status]));
+  const stores = new Map(state.stores.map(store => [store.id, store.name]));
+  const compact = state.slots.length > 1 || !!active.size || !!state.syncQueue?.running || !state.connected;
+  return <div className="space-y-5">
+    <DesktopAction kind="accounts" compact={compact} title="平台账号" hint="每个账号使用独立的浏览器环境"
+      disabled={!state.connected} onAdd={() => setAdding(true)} />
+    <section className="space-y-3">
+      <div className="flex items-center gap-2">
+        <Heading size="section">本机账号</Heading>
+        <Text size="label" tone="subtle">{state.slots.length}</Text>
+      </div>
+      {state.slots.length === 0 ? <Text as="p" tone="muted" size="body">
+        还没有平台账号。添加后，打开对应浏览器登录即可。
+      </Text> : <Surface as="ul" radius="lg" border="hairline" divided className="px-4">
+        {state.slots.map(slot => {
+          const task = active.get(slot.slotId);
+          const health = task === 'NEED_HUMAN' ? task : task ? 'BUSY' : slot.health;
+          return <AccountRow key={slot.slotId} {...{ bridge, slot, health }} active={!!task} connected={state.connected}
+            store={stores.size > 1 && slot.storeId ? stores.get(slot.storeId) : undefined} />;
+        })}
+      </Surface>}
+    </section>
+    {adding && <AccountForm {...{ state, bridge }} close={() => setAdding(false)} />}
+  </div>;
 }

@@ -81,6 +81,8 @@ export const covers: readonly string[] = [
   'ComplianceNormRow',
   'ComplianceSplit',
   'ComplianceQuote',
+  'DesktopWorkspace', 'DesktopRemoveMenu', 'DesktopAction', 'DesktopIcon', 'DesktopIdentity', 'DesktopPrivacy',
+  'DesktopPlatformMark', 'DesktopRunState', 'DesktopMetrics',
   'DesktopFleetHero',
   'DesktopNetworkMark',
   'DesktopDeviceList',

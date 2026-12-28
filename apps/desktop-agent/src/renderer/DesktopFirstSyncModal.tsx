@@ -1,133 +1,90 @@
-import { useEffect, useState } from 'react';
-import { Button, Checkbox, InlineCallout, Modal, SelectInput, Text } from '@lingshu/ui';
+import { useState } from 'react';
+import { DesktopSyncUnderstandModeSchema, type DesktopSyncUnderstandMode } from '@lingshu/shared';
+import { Button, Checkbox, FormField, InlineCallout, Modal, SelectInput, Surface, Text } from '@lingshu/ui';
 import type { FolderStageOnePreview } from '../preload/types.js';
+import { formatBytes } from './DesktopSyncQueuePane.js';
 
 export interface DesktopFirstSyncModalProps {
-  readonly open: boolean;
-  readonly preview: FolderStageOnePreview | null;
+  readonly preview: FolderStageOnePreview;
   readonly stores: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly deviceStoreId?: string | null;
   readonly allowAutoWatch: boolean;
   readonly submitting: boolean;
+  readonly connected: boolean;
+  readonly error?: string;
   readonly onClose: () => void;
   readonly onConfirm: (opts: {
     readonly scope: 'BRAND_SHARED' | 'STORE_ONLY';
     readonly storeId: string | null;
     readonly autoWatchEnabled: boolean;
     readonly onlyRecent30d: boolean;
-    readonly understandMode: 'LATEST_20' | 'ALL' | 'STORED_ONLY';
+    readonly understandMode: DesktopSyncUnderstandMode;
   }) => void;
 }
 
-/** 922 首次绑定 0 成本预览与防积分刺客确认居中弹窗（严格 Modal 零 Drawer） */
-export function DesktopFirstSyncModal({
-  open,
-  preview,
-  stores,
-  deviceStoreId,
-  allowAutoWatch,
-  submitting,
-  onClose,
-  onConfirm,
-}: DesktopFirstSyncModalProps) {
-  const defaultStoreId = deviceStoreId ?? stores[0]?.id ?? '__BRAND__';
-  const [storeId, setStoreId] = useState<string>(defaultStoreId);
-  const [onlyRecent30d, setOnlyRecent30d] = useState(true);
-  const [understandMode, setUnderstandMode] = useState<'LATEST_20' | 'ALL' | 'STORED_ONLY'>('LATEST_20');
-  const [autoWatchEnabled, setAutoWatchEnabled] = useState(allowAutoWatch);
+const strategies = [
+  { value: 'LATEST_20', label: '仅分析最新 20 份，其余只保存原件（推荐）' },
+  { value: 'STORED_ONLY', label: '只保存原件，不消耗积分' },
+  { value: 'ALL', label: '分析全部素材，积分不足时只保存原件' },
+];
 
-  useEffect(() => {
-    if (!open) return;
-    setStoreId(deviceStoreId ?? stores[0]?.id ?? '__BRAND__');
-    setOnlyRecent30d(true);
-    setUnderstandMode('LATEST_20');
-    setAutoWatchEnabled(allowAutoWatch);
-  }, [open, preview?.realPath, stores, deviceStoreId, allowAutoWatch]);
+function SyncOptions(props: DesktopFirstSyncModalProps & {
+  store: string; changeStore: (value: string) => void;
+  mode: DesktopSyncUnderstandMode; changeMode: (value: DesktopSyncUnderstandMode) => void;
+}) {
+  return <>
+    {props.stores.length > 1 && <FormField label="归属门店">
+      {field => <SelectInput {...field} name="store" controlSize="md" value={props.store}
+        disabled={props.submitting} onValueChange={props.changeStore}
+        options={[{ value: '__BRAND__', label: '全品牌通用素材' },
+          ...props.stores.map(s => ({ value: s.id, label: s.name }))]} />}
+    </FormField>}
+    <FormField label="AI 分析与合规检查" description={props.mode === 'STORED_ONLY' ? undefined : 'AI 分析会消耗积分，保存原件免费。'}>
+      {field => <SelectInput {...field} name="understandMode" controlSize="md" value={props.mode}
+        disabled={props.submitting} options={strategies}
+        onValueChange={v => props.changeMode(DesktopSyncUnderstandModeSchema.parse(v))} />}
+    </FormField>
+  </>;
+}
 
-  if (!preview) return null;
-  const targetCount = onlyRecent30d ? preview.recent30dCount : preview.totalCount;
-
-  return (
-    <Modal
-      open={open}
-      onOpenChange={(next) => { if (!next) onClose(); }}
-      title={`确认同步「${preview.displayName}」`}
-      description={preview.locationHint}
-      footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="secondary" disabled={submitting} onClick={onClose}>
-            取消
-          </Button>
-          <Button
-            variant="primary"
-            loading={submitting}
-            onClick={() =>
-              onConfirm({
-                scope: storeId === '__BRAND__' ? 'BRAND_SHARED' : 'STORE_ONLY',
-                storeId: storeId === '__BRAND__' ? null : storeId,
-                autoWatchEnabled: allowAutoWatch && autoWatchEnabled,
-                onlyRecent30d,
-                understandMode,
-              })
-            }
-          >
-            确认授权并同步（{targetCount} 份）
-          </Button>
+/** 每次选择文件夹时重新挂载。后台推送的同一门店列表不能覆盖用户仍在编辑的选项。 */
+export function DesktopFirstSyncModal(props: DesktopFirstSyncModalProps) {
+  const { preview, stores, deviceStoreId, allowAutoWatch, submitting, onClose } = props;
+  const [store, changeStore] = useState(deviceStoreId ?? stores[0]?.id ?? '__BRAND__');
+  const [recent, setRecent] = useState(true);
+  const [mode, changeMode] = useState<DesktopSyncUnderstandMode>('LATEST_20');
+  const [watch, setWatch] = useState(allowAutoWatch);
+  const count = recent ? preview.recent30dCount : preview.totalCount;
+  const bytes = recent ? preview.recent30dBytes : preview.totalBytes;
+  const confirm = () => props.onConfirm({
+    scope: store === '__BRAND__' ? 'BRAND_SHARED' : 'STORE_ONLY',
+    storeId: store === '__BRAND__' ? null : store,
+    autoWatchEnabled: allowAutoWatch && watch, onlyRecent30d: recent, understandMode: mode,
+  });
+  return <Modal open title="授权并同步文件夹" onOpenChange={open => { if (!open && !submitting) onClose(); }}
+    footer={<>
+      <Text size="label" tone="muted" className="mr-auto" role="status">已选 {count} 份 · {formatBytes(bytes)}</Text>
+      <Button disabled={submitting} onClick={onClose}>取消</Button>
+      <Button variant="primary" loading={submitting} disabled={!props.connected} onClick={confirm}>确认授权并同步</Button>
+    </>}>
+    <div className="grid min-w-0 grid-cols-1 gap-3">
+      <Surface tone="subtle" radius="md" padding="sm" className="space-y-1">
+        <div className="flex items-center justify-between gap-3">
+          <Text size="body" weight="semibold" truncate title={preview.displayName}>{preview.displayName}</Text>
+          <Text size="label" tone="muted" className="shrink-0">共 {preview.totalCount} 份素材</Text>
         </div>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <InlineCallout tone="info">
-          <Text size="label">
-            0 成本本机预览：共发现 {preview.totalCount} 份媒体文件，其中近 30 天新增 {preview.recent30dCount} 份。
-            {preview.truncated ? '（目录文件超过 2000 份，已优先按最新时间截取）' : ''}
-          </Text>
-        </InlineCallout>
-
-        {stores.length > 1 ? (
-          <div className="space-y-1.5">
-            <Text size="label" weight="medium">素材归属门店</Text>
-            <SelectInput
-              aria-label="素材归属门店"
-              value={storeId}
-              onValueChange={setStoreId}
-              options={[
-                { value: '__BRAND__', label: '全品牌通用素材' },
-                ...stores.map((s) => ({ value: s.id, label: s.name })),
-              ]}
-            />
-          </div>
-        ) : null}
-
-        <div className="space-y-2">
-          <Checkbox
-            checked={onlyRecent30d}
-            onCheckedChange={(v) => setOnlyRecent30d(Boolean(v))}
-            label="仅同步近 30 天内拍摄的新素材（推荐，避免旧图占空间）"
-          />
-          {allowAutoWatch ? (
-            <Checkbox
-              checked={autoWatchEnabled}
-              onCheckedChange={(v) => setAutoWatchEnabled(Boolean(v))}
-              label="开启后台自动监听（后续放入新图自动静默入库）"
-            />
-          ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Text size="label" weight="medium">AI 多模态理解与合规体检策略（防积分刺客）</Text>
-          <SelectInput
-            aria-label="AI 理解策略"
-            value={understandMode}
-            onValueChange={(v) => setUnderstandMode(v as 'LATEST_20' | 'ALL' | 'STORED_ONLY')}
-            options={[
-              { value: 'LATEST_20', label: '仅最新 20 份自动 AI 理解，其余 0 积分存原件（推荐）' },
-              { value: 'STORED_ONLY', label: '全部 0 积分仅存原件，用到时再理解' },
-              { value: 'ALL', label: '本批全部自动 AI 理解（积分不足自动降级存原件）' },
-            ]}
-          />
-        </div>
+        <Text as="p" size="label" tone="subtle" truncate title={preview.locationHint}>{preview.locationHint}</Text>
+      </Surface>
+      {preview.truncated && <InlineCallout tone="warn">文件较多，本次仅预览已扫描的 {preview.totalCount} 份。</InlineCallout>}
+      <div className="flex flex-wrap items-center gap-4">
+        <Checkbox checked={recent} disabled={submitting} onCheckedChange={v => setRecent(v === true)}
+          label={`仅同步近 30 天（${preview.recent30dCount} 份）`} />
+        {allowAutoWatch && <Checkbox checked={watch} disabled={submitting} onCheckedChange={v => setWatch(v === true)}
+          label="新文件自动同步" />}
       </div>
-    </Modal>
-  );
+      <SyncOptions {...props} {...{store, changeStore, mode, changeMode}} />
+      {!props.connected && <InlineCallout tone="warn">网络已断开，恢复后即可继续授权。</InlineCallout>}
+      {props.error && <InlineCallout tone="error">{props.error}</InlineCallout>}
+    </div>
+  </Modal>;
 }

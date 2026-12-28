@@ -584,7 +584,10 @@ export { GeoAnchorSyncCard, type GeoAnchorSyncCardComponentProps } from './ai/ge
 export { GeoPublishApprovalCard, type GeoPublishApprovalCardComponentProps } from './ai/geo-publish-approval-card.js';
 export { GeoMultiSyndicateCard, GeoVariantUpdates } from './ai/geo-multi-syndicate-card.js';
 export { AssetPickerCard, AssetUnderstandCard } from './ai/asset-picker-card.js';
-export * from './desktop-console.js';
+export {
+  DesktopIcon, DesktopRemoveMenu, DesktopWorkspace, DesktopIdentity, DesktopPrivacy, DesktopPlatformMark, DesktopRunState, DesktopMetrics,
+} from './desktop-console.js';
+export { DesktopAction } from './desktop-art.js';
 export * from './media-library.js';
 export {
   ViralQuotaPill,

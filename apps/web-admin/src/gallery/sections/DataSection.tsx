@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import {
-  Accordion, BillingHero, BillingMoneyStrip, Breadcrumb, Button, ChartDistributionBar, ChartTrend, ComplianceGuide, CreditBucketMixRing, CreditBucketRatioBar, DataTable, DesktopDeviceList, DesktopFirstConnectWalk, DesktopFleetHero, DesktopPairCode, DirectoryBlank, DirectoryCell, DirectoryCount, DirectoryIdentity, DirectoryNotice, DirectoryRow, DirectorySheet, DirectoryToolbar, FaceStage, KeyValueList, MasterDetailLayout, OpsEntityCell, OpsKvRow, OpsStateDot, OpsStatsStrip, OrderBillHeader, OrderIdentityMark, OrderKvRow, OrderListTopline, OrderRecordList, OrderStatusDot, Pagination, QaImportPreview, ReachTimeTrack, RecordLines, ScrollArea, SettingsPageTitle, SplitCompareLayout, StatCard, StatusMark, Tabs, Tag, TextLineDiff, Topbar, Text, VerifyEnds, VerifyHero, VerifyRail, VerifyRecord, VerifyTip, VersionDiffTable,
+  Accordion, BillingHero, BillingMoneyStrip, Breadcrumb, Button, ChartDistributionBar, ChartTrend, ComplianceGuide, CreditBucketMixRing, CreditBucketRatioBar, DataTable, DirectoryBlank, DirectoryCell, DirectoryCount, DirectoryIdentity, DirectoryNotice, DirectoryRow, DirectorySheet, DirectoryToolbar, FaceStage, KeyValueList, MasterDetailLayout, OpsEntityCell, OpsKvRow, OpsStateDot, OpsStatsStrip, OrderBillHeader, OrderIdentityMark, OrderKvRow, OrderListTopline, OrderRecordList, OrderStatusDot, Pagination, QaImportPreview, ReachTimeTrack, RecordLines, ScrollArea, SettingsPageTitle, SplitCompareLayout, StatCard, StatusMark, Tabs, Tag, TextLineDiff, Topbar, Text, VerifyEnds, VerifyHero, VerifyRail, VerifyRecord, VerifyTip, VersionDiffTable,
   type DataTableColumn, type SortState,
 } from '@lingshu/ui';
 import { ShieldCheck, Store, Users, Wallet } from 'lucide-react';
 import { Section, Specimen } from '../Section';
-
+import { DesktopSpecimen } from './DesktopSpecimen';
 interface Row { readonly id: string; readonly name: string; readonly plan: string; readonly credit: number }
 const ROWS: readonly Row[] = [
   { id: '1', name: '晨曦咖啡', plan: '专业版', credit: 12800 },
@@ -234,46 +234,7 @@ export function DataSection() {
         />
         <OrderKvRow label="订单号" value="LS202612140831" />
       </Specimen>
-      <Specimen label="桌面执行端舞台（Fleet / DeviceList / PairCode / Walk）" className="space-y-4">
-        <DesktopFleetHero
-          boundCount={3}
-          maxQuota={4}
-          onlineCount={2}
-          idleSlots={5}
-          actions={<Button type="button" variant="primary" size="sm">＋ 连接电脑</Button>}
-        />
-        <DesktopDeviceList
-          devices={[
-            {
-              id: 'g1',
-              name: '前台工作站',
-              storeName: '云栖总店',
-              online: true,
-              lastSeen: '刚刚',
-              busySlots: 2,
-              totalSlots: 4,
-            },
-            {
-              id: 'g2',
-              name: '设计部电脑',
-              storeName: '云栖总店',
-              online: false,
-              lastSeen: '昨天 18:42',
-              busySlots: 0,
-              totalSlots: 3,
-            },
-          ]}
-          onInspect={() => undefined}
-        />
-        <DesktopPairCode code="482 619" />
-        <DesktopFirstConnectWalk
-          steps={[
-            { where: '在目标电脑', title: '打开桌面执行端', copy: '登录后选择「连接企业」。', art: 'app' },
-            { where: '网页 → 电脑', title: '获取并输入配对码', copy: '在电脑端输入配对码。', art: 'pin' },
-            { where: '回到本页', title: '核对电脑名称', copy: '确认是自己的电脑。', art: 'verify' },
-          ]}
-        />
-      </Specimen>
+      <DesktopSpecimen />
       <Specimen label="SplitCompareLayout & KeyValueList（对照工作区与结构化摘要）" className="space-y-4">
         <SplitCompareLayout
           left={{
