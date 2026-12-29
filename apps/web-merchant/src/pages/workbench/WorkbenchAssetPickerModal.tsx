@@ -335,6 +335,9 @@ export function WorkbenchAssetPickerModal({
               </div>
             ))}
           </div>
+        ) : loadError && items.length === 0 ? (
+          // 首屏或筛选失败会清空列表；此时只保留上方重试条，空态留给真正无素材或无匹配结果
+          null
         ) : items.length === 0 ? (
           hasActiveFilter ? (
             <EmptyState

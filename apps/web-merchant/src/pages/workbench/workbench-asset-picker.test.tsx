@@ -127,6 +127,86 @@ describe('Feature 920 工作台素材库挑选弹窗与历史气泡', () => {
     expect(onConfirm.mock.calls[0]?.[0]).toHaveLength(6);
   });
 
+  it('首屏请求失败时只展示重试，不叠加空素材提示', async () => {
+    mockMerchantFetch.mockRejectedValue(new Error('网络异常，请稍后重试'));
+
+    render(
+      <WorkbenchAssetPickerModal
+        open={true}
+        initialSelected={[]}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        onGoToAssets={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('网络异常，请稍后重试')).toBeTruthy();
+    });
+
+    expect(screen.getByRole('button', { name: '重新加载' })).toBeTruthy();
+    expect(screen.queryByText('素材库里还没有可用素材')).toBeNull();
+    expect(screen.queryByText('没有找到匹配的素材')).toBeNull();
+    expect(screen.queryByRole('button', { name: '前往素材库' })).toBeNull();
+  });
+
+  it('首屏成功且无素材时展示空素材引导，不展示重试', async () => {
+    mockMerchantFetch.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+    });
+
+    render(
+      <WorkbenchAssetPickerModal
+        open={true}
+        initialSelected={[]}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+        onGoToAssets={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('素材库里还没有可用素材')).toBeTruthy();
+    });
+
+    expect(screen.getByRole('button', { name: '前往素材库' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '重新加载' })).toBeNull();
+  });
+
+  it('首屏失败后点击重新加载可恢复素材列表', async () => {
+    mockMerchantFetch
+      .mockRejectedValueOnce(new Error('网络异常，请稍后重试'))
+      .mockResolvedValueOnce({
+        items: [makeAssetView({ id: 'ast_retry', title: '重试后加载的门头图' })],
+        nextCursor: null,
+        hasMore: false,
+      });
+
+    render(
+      <WorkbenchAssetPickerModal
+        open={true}
+        initialSelected={[]}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '重新加载' })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('重试后加载的门头图')).toBeTruthy();
+    });
+
+    expect(screen.queryByText('网络异常，请稍后重试')).toBeNull();
+    expect(screen.queryByText('素材库里还没有可用素材')).toBeNull();
+  });
+
   it('AC-06：WorkbenchUserBubble 正常渲染有效素材并支持点击预览，已移除/已下线降级为灰态禁用', () => {
     const onPreviewAsset = vi.fn();
     render(
