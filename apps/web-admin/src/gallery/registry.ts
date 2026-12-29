@@ -10,7 +10,7 @@ export const covers: readonly string[] = [
   'Button','Textarea','BrandMark','BrandLogo','Modal','FormField','TextInput','TooltipProvider','Tooltip','Popover',
   'AppToaster','TopBanner','InlineCallout','DismissibleNoticeBar','StatusBadge','Card','MetricCapsule','SelectInput',
   'DropdownMenu','DropdownMenuTrigger','DropdownMenuContent','DropdownMenuItem','DropdownMenuSeparator','Notification',
-  'PhoneInput','SmsCodeInput','PasswordInput','LightTable','A2UISurface','StepRail','PageContainer','PageSkeleton',
+  'PhoneInput','SmsCodeInput','PasswordInput','LightTable','A2UISurface','StepRail','PageContainer','AppLoadingView','PageSkeleton',
   'EmptyState','ComingSoonState','FeedbackArt',
   'ButtonGroup',
   'Tag',

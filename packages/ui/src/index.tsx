@@ -81,9 +81,11 @@ export { AuthLayout, AuthResultMark, type AuthLayoutProps } from './auth/auth-la
 export { AuthScene, type AuthSceneProps } from './auth/auth-scene.js';
 export { AuthHero, type AuthHeroProps } from './auth/auth-hero.js';
 export {
+  AppLoadingView,
   PageSkeleton,
   EmptyState,
   ComingSoonState,
+  type AppLoadingViewProps,
   type PageSkeletonVariant,
 } from './state-views.js';
 export {
@@ -462,22 +464,14 @@ export {
 export { WorkbenchHomeNotice, WorkbenchRestoreDraft } from './ai/workbench-home.js';
 export type { IntentGoalTab, WorkbenchOnboardingStepItem } from './ai/workbench-home.js';
 
-/** 灵枢 401/会话失效自动跳转过渡视图（免去用户手动点击确认，直接展示轻盈加载并跳转登录页） */
+import { AppLoadingView } from './state-views.js';
+
+/** 灵枢 401/会话失效自动跳转过渡视图（复用全站轻盈品牌加载态，直接过渡到登录页） */
 export function AuthRedirectingView(props: { message?: string }) {
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="flex min-h-screen flex-col items-center justify-center gap-3 bg-surface px-6 text-center text-content"
-    >
-      <span
-        aria-hidden="true"
-        className="h-6 w-6 rounded-full border-2 border-brand/20 border-t-brand motion-safe:animate-spin"
-      />
-      <p className="text-body font-medium text-content-muted">
-        {props.message ?? '登录状态已过期或尚未登录，正在前往登录页…'}
-      </p>
-    </div>
+    <AppLoadingView
+      message={props.message ?? '登录状态已过期或尚未登录，正在前往登录页…'}
+    />
   );
 }
 

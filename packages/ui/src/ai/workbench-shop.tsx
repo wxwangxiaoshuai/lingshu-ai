@@ -152,3 +152,60 @@ export function GreetingSpark() {
   const uid = useId();
   return <svg width="24" height="24" viewBox="0 0 36 36" aria-hidden="true">{sparkArt(uid)}</svg>;
 }
+
+/** 3D 瓷白蓝青质感小火箭：与门店插画同色系，用于新手起步条左端视觉锚点。 */
+export const OnboardingRocket = memo(function OnboardingRocket() {
+  const uid = useId().replace(/:/g, '');
+  return (
+    <svg
+      className="workbench-onboarding-rocket"
+      width="28"
+      height="28"
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`${uid}-hull`} x1=".15" y1=".1" x2=".85" y2=".95">
+          <stop offset="0" stopColor="var(--ref-white)" />
+          <stop offset=".55" stopColor="var(--ref-wb-shell-1)" />
+          <stop offset="1" stopColor="var(--ref-wb-line-sky)" />
+        </linearGradient>
+        <linearGradient id={`${uid}-blue`} x1=".2" y1=".05" x2=".8" y2="1">
+          <stop offset="0" stopColor="var(--ref-wb-ribbon-1)" />
+          <stop offset=".45" stopColor="var(--color-brand)" />
+          <stop offset="1" stopColor="var(--ref-wb-cobalt-2)" />
+        </linearGradient>
+        <linearGradient id={`${uid}-flame`} x1=".5" y1="0" x2=".5" y2="1">
+          <stop offset="0" stopColor="var(--ref-wb-ribbon-1)" />
+          <stop offset=".55" stopColor="var(--ref-wb-jade-0)" />
+          <stop offset="1" stopColor="var(--ref-wb-ribbon-2)" stopOpacity=".25" />
+        </linearGradient>
+        <symbol id={`${uid}-star`} viewBox="-10 -10 20 20">
+          <path d="M0-10Q1.4-1.4 10 0Q1.4 1.4 0 10Q-1.4 1.4-10 0Q-1.4-1.4 0-10Z" />
+        </symbol>
+      </defs>
+      <use href={`#${uid}-star`} x="3" y="4" width="7.5" height="7.5" fill="var(--ref-wb-ribbon-1)" />
+      <use href={`#${uid}-star`} x="25.5" y="23.5" width="7" height="7" fill="var(--ref-wb-jade-1)" />
+      <circle cx="8.5" cy="27.5" r="1.25" fill="var(--ref-wb-cobalt-1)" opacity=".85" />
+      <circle cx="29" cy="10.5" r="1.1" fill="var(--ref-wb-ribbon-0)" opacity=".8" />
+      <g transform="translate(18 18) rotate(42)">
+        <path d="M0 9.5C3.2 12 2.5 16.2 0 19C-2.5 16.2-3.2 12 0 9.5Z" fill={`url(#${uid}-flame)`} />
+        <path d="M0 10.6C1.4 12.4 1.1 14.8 0 16.5C-1.1 14.8-1.4 12.4 0 10.6Z" fill="var(--ref-white)" opacity=".88" />
+        <path d="M-5.2 3.2C-9.2 5.2-10.2 8.8-9 11.4L-4.4 8.4Z" fill={`url(#${uid}-blue)`} />
+        <path d="M5.2 3.2C9.2 5.2 10.2 8.8 9 11.4L4.4 8.4Z" fill={`url(#${uid}-blue)`} />
+        <path d="M-3.3 8.2H3.3L2.5 10.8H-2.5Z" fill={`url(#${uid}-blue)`} />
+        <path
+          d="M0-13C5.4-8.2 6.6-1.2 4.9 8.4H-4.9C-6.6-1.2-5.4-8.2 0-13Z"
+          fill={`url(#${uid}-hull)`}
+          stroke="var(--ref-white)"
+          strokeWidth=".7"
+        />
+        <path d="M0-13C3-10.4 4.5-7.4 5-4.7Q0-3.2-5-4.7C-4.5-7.4-3-10.4 0-13Z" fill={`url(#${uid}-blue)`} />
+        <circle cx="0" cy=".7" r="3" fill={`url(#${uid}-blue)`} stroke="var(--ref-white)" strokeWidth="1.2" />
+        <circle cx="-.9" cy="-.2" r=".85" fill="var(--ref-white)" opacity=".9" />
+        <path d="M0 4.6V10" stroke="var(--color-brand)" strokeWidth="1.5" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
+});

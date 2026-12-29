@@ -1,7 +1,7 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
-import { Text } from '@lingshu/ui';
+import { AppLoadingView } from '@lingshu/ui';
 import './index.css';
 
 const MerchantAppRoot = lazy(() =>
@@ -27,15 +27,7 @@ const isIsolatedEntry =
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <Suspense
-        fallback={
-          <div className="flex min-h-screen items-center justify-center p-6">
-            <Text size="label" tone="muted">
-              正在加载…
-            </Text>
-          </div>
-        }
-      >
+      <Suspense fallback={<AppLoadingView />}>
         {isIsolatedEntry ? <SidebarPublicRoot /> : <MerchantAppRoot />}
       </Suspense>
     </BrowserRouter>

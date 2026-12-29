@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
-import { AppErrorBoundary, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
+import { AppErrorBoundary, AppLoadingView, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
 import { AdminAppShell } from './layout/AdminAppShell';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -55,7 +55,7 @@ export function App() {
         <Route path="/login" element={<AdminLoginPage />} />
         <Route path="/connectors/oauth/callback" element={<AdminOAuthCallbackPage />} />
         {GalleryPage ? (
-          <Route path="/ui-preview" element={<Suspense fallback={null}><GalleryPage /></Suspense>} />
+          <Route path="/ui-preview" element={<Suspense fallback={<AppLoadingView />}><GalleryPage /></Suspense>} />
         ) : null}
 
         <Route element={<AdminAppShell />}>

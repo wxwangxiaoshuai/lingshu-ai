@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  A2UISurface, Button, Card, CashierBenefitStrip, CashierCheckoutLayout, CashierReceiptSummary, CashierSuccessView, ComingSoonState, DismissibleNoticeBar,
+  A2UISurface, AppLoadingView, Button, Card, CashierBenefitStrip, CashierCheckoutLayout, CashierReceiptSummary, CashierSuccessView, ComingSoonState, DismissibleNoticeBar,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState,
   FeedbackArt, FormField, InlineCallout, LightTable, MetricCapsule, Notification, PageContainer, PageSkeleton,
   PasswordInput, PhoneInput, SelectInput, SmsCodeInput, StatusBadge, StepRail, Textarea, TopBanner, Text, toast,
@@ -57,7 +57,8 @@ export function FeedbackSection() {
           secondaryAction={<Button size="sm" variant="secondary">留在订阅中心</Button>}
         />
       </Specimen>
-      <Specimen label="FeedbackArt / EmptyState / ComingSoonState / PageSkeleton" className="grid gap-3 lg:grid-cols-2">
+      <Specimen label="AppLoadingView / FeedbackArt / EmptyState / ComingSoonState / PageSkeleton" className="grid gap-3 lg:grid-cols-2">
+        <AppLoadingView fullscreen={false} message="正在准备 AI 经营工作台…" />
         <div className="flex items-center justify-center gap-6 py-4">
           <FeedbackArt icon={<Inbox className="h-5 w-5" strokeWidth={1.6} />} />
           <FeedbackArt tone="ok" icon={<Star className="h-5 w-5" strokeWidth={1.6} />} />

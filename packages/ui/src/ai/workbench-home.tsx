@@ -1,9 +1,9 @@
 import {
-  ArrowUpRight, ChevronRight, CircleCheck, HandCoins, Monitor, MousePointerClick, ShieldCheck, Store, Undo2, WifiOff, X,
+  ArrowUpRight, ChevronRight, CircleCheck, HandCoins, MousePointerClick, Undo2, WifiOff, X,
 } from 'lucide-react';
 import { Fragment, memo, useId, type KeyboardEvent, type ReactNode } from 'react';
 import { WorkbenchSilkWave } from './workbench-silk-mark.js';
-import { WorkbenchShop, GreetingSpark } from './workbench-shop.js';
+import { OnboardingRocket, WorkbenchShop } from './workbench-shop.js';
 import { WorkbenchSceneArt } from './workbench-scene-art.js';
 
 export interface WorkbenchOnboardingStepItem {
@@ -29,51 +29,42 @@ export interface WorkbenchHeroProps {
   readonly children?: ReactNode;
 }
 
-function ProgressRing({ count, total }: { readonly count: number; readonly total: number }) {
-  const segment = 120 / total;
-  return (
-    <span className="workbench-progress" role="status" aria-label={`已完成 ${count} 步，共 ${total} 步`}>
-      <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
-        {Array.from({ length: total }, (_, i) => (
-          <circle key={i} cx="17" cy="17" r="15" pathLength="120" strokeWidth="2.4" strokeLinecap="round"
-            strokeDasharray={`${segment - 5} ${125 - segment}`} data-complete={i < count}
-            transform={`rotate(${i * 360 / total - 83} 17 17)`} />
-        ))}
-      </svg>
-      <span>{count}/{total}</span>
-    </span>
-  );
-}
-
 // 引导可以任选一项，选中的示例和已完成的步骤分别呈现。
 function OnboardingGuide({ steps, activeId, onDismiss }: Onboarding) {
   const current = activeId ?? steps.find(step => !step.done)?.id;
+  const doneCount = steps.filter(s => s.done).length;
   return (
     <section aria-label="新店 3 步快速上手" className="workbench-onboarding-bar">
       <span className="workbench-onboarding-label">
-        <ProgressRing count={steps.filter(s => s.done).length} total={steps.length} />
-        新手起步
+        <OnboardingRocket />
+        <span className="workbench-onboarding-title">新手起步</span>
+        <span className="workbench-progress-num" role="status" aria-label={`已完成 ${doneCount} 步，共 ${steps.length} 步`}>
+          {doneCount}/{steps.length}
+        </span>
       </span>
       <div className="workbench-onboarding-track">
-        {steps.map((step, index) => {
-          const Icon = step.done ? CircleCheck : [Store, ShieldCheck, Monitor][index] ?? Store;
-          return (
-            <Fragment key={step.id}>
-              {index > 0 && <span className="workbench-wire" aria-hidden="true" />}
-              <button type="button" data-done={step.done} title={step.subtitle}
-                aria-current={current === step.id ? 'step' : undefined}
-                aria-label={step.done ? step.title + '，已完成' : step.title}
-                onClick={step.onClick} className="workbench-onboarding-node">
-                <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
-                {step.title}
-              </button>
-            </Fragment>
-          );
-        })}
+        {steps.map((step, index) => (
+          <Fragment key={step.id}>
+            {index > 0 && <span className="workbench-wire" aria-hidden="true" />}
+            <button type="button" data-done={step.done} title={step.subtitle}
+              aria-current={current === step.id ? 'step' : undefined}
+              aria-label={step.done ? step.title + '，已完成' : step.title}
+              onClick={step.onClick} className="workbench-onboarding-node">
+              {step.done ? (
+                <CircleCheck size={20} strokeWidth={1.85} aria-hidden="true" />
+              ) : (
+                <span className="workbench-step-index" aria-hidden="true">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+              )}
+              <span>{step.title}</span>
+            </button>
+          </Fragment>
+        ))}
       </div>
       <button type="button" onClick={onDismiss} aria-label="收起新手起步条" title="收起新手起步条"
         className="workbench-guide-close">
-        <X size={16} aria-hidden="true" />
+        <X size={15} aria-hidden="true" />
       </button>
     </section>
   );
@@ -90,14 +81,13 @@ export function WorkbenchHero({ greeting, description, roleHint, onboarding, onR
         <div className="workbench-welcome-hero">
           <WelcomeArt />
           <div className="workbench-salute">
-            <div className="workbench-greeting">
-              <GreetingSpark />
-              <span className="truncate" title={greeting}>{greeting}</span>
-              {roleHint && <span className="sr-only">{roleHint}</span>}
-            </div>
-            <h2>今天想<span>让我帮你</span>做什么？</h2>
+            <h2 title={greeting}>{greeting}</h2>
+            {roleHint && <span className="sr-only">{roleHint}</span>}
             <p>{description ?? (
-              <><span>有问题随时<strong>问我</strong>，</span><span>畅营家的</span>所有功能我都能<strong>帮你操作</strong>。</>
+              <>
+                <span className="block">系统里的任何问题都可以<strong>问我</strong>，</span>
+                <span className="block">任何功能都可以<strong>交给我操作</strong>。</span>
+              </>
             )}</p>
             {onRestoreGuide && <button className="workbench-home-link" type="button" onClick={onRestoreGuide}>
               <Undo2 size={14} aria-hidden="true" />恢复新手引导
@@ -173,7 +163,10 @@ function GoalTabs({ goals, selected, select, group }: GoalTabsProps) {
             className="workbench-goal-pill">{goal.label}</button>
         ))}
       </div>
-      <span className="workbench-goal-tip"><MousePointerClick size={16} aria-hidden="true" />点选填入，发送前可修改</span>
+      <span className="workbench-goal-tip">
+        <MousePointerClick size={15} aria-hidden="true" />
+        <span>点选填入，发送前可修改</span>
+      </span>
     </div>
   );
 }

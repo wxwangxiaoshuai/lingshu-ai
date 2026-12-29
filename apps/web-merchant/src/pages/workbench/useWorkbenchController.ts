@@ -75,6 +75,16 @@ function isConflictError(err: unknown): boolean {
   return apiErr?.httpStatus === 409 || apiErr?.code === 'RESOURCE_CONFLICT';
 }
 
+/** 与后端 buildImmediateSessionTitle 保持完全同口径，首轮发送后即时刷新左侧与顶栏标题 */
+function buildImmediateTitle(raw: string): string {
+  const cleaned = raw
+    .replace(/\s+/g, ' ')
+    .replace(/[#>*`[\]()]/g, '')
+    .trim();
+  if (!cleaned) return '新对话';
+  return cleaned.slice(0, AGENT_KERNEL_INVARIANTS.IMMEDIATE_TITLE_MAX_CHARS);
+}
+
 export interface CrossStoreSessionNotice {
   readonly sessionId: SessionId;
   readonly targetStoreId: StoreId | null;
@@ -159,6 +169,17 @@ export function useWorkbenchController(opts: {
         });
         if (!Array.isArray(res?.items)) throw new Error('会话列表暂时不可用，请稍后再试');
         setSessions((prev) => (cursor ? [...prev, ...res.items] : res.items));
+        if (!cursor) {
+          const currentId = activeSessionIdRef.current;
+          const latest = currentId ? res.items.find((s) => s.id === currentId) : undefined;
+          if (latest) {
+            setActiveSession((prev) =>
+              prev && prev.id === latest.id && (prev.title !== latest.title || prev.titleSource !== latest.titleSource)
+                ? { ...prev, title: latest.title, titleSource: latest.titleSource }
+                : prev,
+            );
+          }
+        }
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
       } catch (err) {
@@ -868,6 +889,22 @@ export function useWorkbenchController(opts: {
         });
 
         if (!stillHere()) return true;
+        // 同步刷新左侧会话列表与画布顶栏的即时标题（避免首轮发完仍显示「新对话」需刷新）
+        const fallbackTitleSource =
+          content || pendingAttachments[0]?.fileName || pendingSelectedAssets[0]?.title || '附件对话';
+        const immediateTitle = buildImmediateTitle(fallbackTitleSource);
+        setActiveSession((prev) =>
+          prev && prev.id === targetSessionId && prev.title === '新对话' && prev.titleSource === 'TRUNCATED'
+            ? { ...prev, title: immediateTitle }
+            : prev,
+        );
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === targetSessionId && s.title === '新对话' && s.titleSource === 'TRUNCATED'
+              ? { ...s, title: immediateTitle }
+              : s,
+          ),
+        );
         // 方案 A：对话流发送的截图/本地附件仅作本轮上下文，不自动静默写入企业素材库；
         // 用户可在附件预览弹窗中按需显式点击「存入素材库」。
         if (receipt.coalesced) {
@@ -962,10 +999,31 @@ export function useWorkbenchController(opts: {
             createdAt: new Date().toISOString(),
           };
           setActiveSession((prev) => {
-            if (!prev || prev.messages.some(messageHasCreditInsufficientCard)) return prev;
-            return { ...prev, messages: [...prev.messages, creditMsg] };
+            if (!prev) return prev;
+            const immediateTitle = buildImmediateTitle(
+              content || pendingAttachments[0]?.fileName || pendingSelectedAssets[0]?.title || '附件对话',
+            );
+            const nextTitle =
+              prev.title === '新对话' && prev.titleSource === 'TRUNCATED' ? immediateTitle : prev.title;
+            const nextMessages = prev.messages.some(messageHasCreditInsufficientCard)
+              ? prev.messages
+              : [...prev.messages, creditMsg];
+            return { ...prev, title: nextTitle, messages: nextMessages };
           });
+          {
+            const immediateTitle = buildImmediateTitle(
+              content || pendingAttachments[0]?.fileName || pendingSelectedAssets[0]?.title || '附件对话',
+            );
+            setSessions((prev) =>
+              prev.map((s) =>
+                s.id === targetSessionId && s.title === '新对话' && s.titleSource === 'TRUNCATED'
+                  ? { ...s, title: immediateTitle }
+                  : s,
+              ),
+            );
+          }
           setStreaming(null);
+          void loadSessions();
         } else {
           const displayError = isConcurrencyLimited
             ? `${errMsg}（可稍后重试，或前往「订阅与账本」升级套餐解锁更高并发）`

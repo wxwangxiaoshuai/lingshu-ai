@@ -1,7 +1,83 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Clock, Inbox, Sparkles, Star } from 'lucide-react';
+import { BrandMark } from './brand-logo.js';
 import { Button } from './button.js';
 import { FeedbackArt, type FeedbackArtTone } from './feedback-art.js';
+
+export interface AppLoadingViewProps {
+  /** 加载状态主文案，默认「正在加载…」 */
+  message?: string;
+  /** 可选轻提示副文案 */
+  hint?: string;
+  /** 是否铺满视口并附带中心极淡蓝青极光，默认 true；内嵌区域时传 false */
+  fullscreen?: boolean;
+  /** 尺寸档位：md 用于整页，sm 用于局部面板或弹窗 */
+  size?: 'sm' | 'md';
+}
+
+/** 全站轻盈品牌加载视图：飞燕徽标在极细蓝青光环中微浮，替代生硬白底纯文字。 */
+export function AppLoadingView(props: AppLoadingViewProps) {
+  const uid = useId().replace(/:/g, '');
+  const fullscreen = props.fullscreen ?? true;
+  const compact = props.size === 'sm';
+  const orbClass = compact ? 'h-10 w-10' : 'h-16 w-16';
+  const markSize = compact ? 18 : 30;
+  const strokeWidth = compact ? 2.2 : 2;
+  const message = props.message ?? '正在加载…';
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className={
+        fullscreen
+          ? 'app-loading-stage flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center'
+          : 'flex min-h-[168px] flex-col items-center justify-center gap-3 px-4 py-8 text-center'
+      }
+    >
+      <div className={`app-loading-orb ${orbClass}`} aria-hidden="true">
+        <span className="app-loading-aura" />
+        <svg viewBox="0 0 64 64" fill="none" className="app-loading-ring">
+          <defs>
+            <linearGradient id={`${uid}-arc`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="var(--ref-blue-600)" />
+              <stop offset="60%" stopColor="var(--brand-sky)" />
+              <stop offset="100%" stopColor="var(--ref-teal-500)" stopOpacity="0.15" />
+            </linearGradient>
+          </defs>
+          <circle
+            cx="32"
+            cy="32"
+            r="28"
+            stroke="var(--ref-blue-100)"
+            strokeWidth={strokeWidth}
+          />
+          <circle
+            cx="32"
+            cy="32"
+            r="28"
+            stroke={`url(#${uid}-arc)`}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray="64 116"
+          />
+        </svg>
+        <span className="app-loading-mark">
+          <BrandMark size={markSize} title="" />
+        </span>
+      </div>
+      <div className="space-y-1">
+        <p className={compact ? 'text-label font-medium text-content-muted' : 'text-body font-medium text-content-muted'}>
+          {message}
+        </p>
+        {props.hint ? (
+          <p className="text-label text-content-subtle">{props.hint}</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export type PageSkeletonVariant = 'dashboard' | 'table' | 'detail' | 'workbench';
 
