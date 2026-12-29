@@ -397,6 +397,14 @@ describeIfLive('971 分级 HITL、数据驱动 Preset、三层 Skill、L3 记忆
         creditQueryPort: tempHireCreditQueryPort,
         logger,
       }),
+      // 907 默认全套餐放开全部正式员工，本回归测试显式注入 LITE 临时雇佣策略以持续验证底层 temp_hire_confirm 禁改稿防线
+      getPlanAgentPolicy: async (planCode) =>
+        planCode === 'LITE'
+          ? {
+              enabledAgents: ['orchestrator', 'acquisition'],
+              tempHireableAgents: ['radar'],
+            }
+          : undefined,
     });
     const sessionStore = createPgReadOnlyArchiveStore({ db: dbHandle.db, fileQueryPort });
 

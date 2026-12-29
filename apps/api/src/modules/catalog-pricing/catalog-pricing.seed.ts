@@ -1,38 +1,150 @@
 import { DEFAULT_CATALOG_SKUS, DEFAULT_PRICING_METERS } from '@lingshu/billing';
 import type { LingShuDb } from '@lingshu/db';
 import { IdFactory, type Logger } from '@lingshu/shared';
-import { createPgCatalogPricingStore } from '@lingshu/core-domains/catalog-pricing';
+import {
+  createPgCatalogPricingStore,
+  type CatalogPricingCachePort,
+} from '@lingshu/core-domains/catalog-pricing';
 
 export interface SeedCatalogPricingResult {
   readonly insertedSkus: number;
+  readonly upgradedSkus: number;
   readonly skippedSkus: number;
   readonly insertedMeters: number;
   readonly skippedMeters: number;
 }
 
 const SEED_ACTOR_ID = 'usr_system_seed';
+const PLAN_SKU_CODES = new Set(['TRIAL_PACK_990', 'PLAN_LITE', 'PLAN_PRO', 'PLAN_ENTERPRISE']);
+const CREDIT_PACK_SKU_CODES = new Set(['CREDIT_PACK_100', 'CREDIT_PACK_500', 'CREDIT_PACK_2000']);
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableJson(item)).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
 
 /**
- * 985 幂等初始化 Seed（FR-09, AC-10）：
- * 仅当 skuCode / meterKey 尚未落库时插入 version=1 与不可变快照；
- * 已存在则跳过，严禁覆盖管理端已热修改的线上价格与配置。
+ * 985/907 幂等初始化与平滑同步 Seed：
+ * - 新 SKU / 计价项插入 version=1 与不可变快照；
+ * - 4 个套餐 SKU 同步刷新 payload.enabledAgents / features / tempHireableAgents: [] / allowTempHire: false，
+ *   100% 保留管理端人工改过的价格、折扣与展示名；纯系统种子同时刷新文案；
+ * - 3 个积分加油包纯系统种子若含旧词「能量点」，平滑刷新为「积分」；
+ * - 变更落库后若传入 cache 端口，主动失效 Redis 活跃目录缓存，确保在役老租户实时生效。
  */
 export async function seedCatalogAndPricing(
   db: LingShuDb,
   logger: Logger,
+  cache?: Pick<CatalogPricingCachePort, 'invalidateSku'>,
 ): Promise<SeedCatalogPricingResult> {
   const store = createPgCatalogPricingStore(db);
   let insertedSkus = 0;
+  let upgradedSkus = 0;
   let skippedSkus = 0;
   let insertedMeters = 0;
   let skippedMeters = 0;
+  const mutatedSkuCodes: string[] = [];
 
   for (const sku of DEFAULT_CATALOG_SKUS) {
     const existing = await store.findSkuByCode(sku.skuCode);
     if (existing) {
+      const isPureSeed = existing.updatedBy === SEED_ACTOR_ID;
+
+      if (PLAN_SKU_CODES.has(sku.skuCode)) {
+        const targetEnabledAgents = Array.isArray(sku.payload.enabledAgents)
+          ? sku.payload.enabledAgents
+          : [];
+        const targetFeatures = Array.isArray(sku.payload.features) ? sku.payload.features : [];
+        const currentEnabledAgents = Array.isArray(existing.payload.enabledAgents)
+          ? existing.payload.enabledAgents
+          : null;
+        const currentFeatures = Array.isArray(existing.payload.features)
+          ? existing.payload.features
+          : [];
+        const currentTempHireable = Array.isArray(existing.payload.tempHireableAgents)
+          ? existing.payload.tempHireableAgents
+          : null;
+
+        const needsPolicySync =
+          stableJson(currentEnabledAgents) !== stableJson(targetEnabledAgents) ||
+          stableJson(currentFeatures) !== stableJson(targetFeatures) ||
+          stableJson(currentTempHireable) !== stableJson([]) ||
+          existing.payload.allowTempHire !== false;
+        const needsCopySync = isPureSeed && existing.description !== sku.description;
+
+        if (needsPolicySync || needsCopySync) {
+          const changeNote = '907 套餐全员放开 8 位正式数字员工与去临时雇佣平滑同步';
+          const actorId = isPureSeed ? SEED_ACTOR_ID : existing.updatedBy;
+          await store.updateSkuWithSnapshot(sku.skuCode, (prev) => ({
+            next: {
+              purchaseChannel: prev.purchaseChannel,
+              displayName: prev.displayName,
+              description: isPureSeed ? sku.description : prev.description,
+              badgeText: prev.badgeText,
+              highlight: prev.highlight,
+              sortOrder: prev.sortOrder,
+              status: prev.status,
+              basePriceMicros: prev.basePriceMicros,
+              cycleDiscounts: prev.cycleDiscounts,
+              payload: {
+                ...prev.payload,
+                enabledAgents: [...targetEnabledAgents],
+                features: [...targetFeatures],
+                tempHireableAgents: [],
+                allowTempHire: false,
+              },
+              eligibilityRule: prev.eligibilityRule,
+              updatedBy: actorId,
+              changeNote,
+            },
+            changeNote,
+            actorId,
+          }));
+          upgradedSkus += 1;
+          mutatedSkuCodes.push(sku.skuCode);
+          continue;
+        }
+      } else if (
+        CREDIT_PACK_SKU_CODES.has(sku.skuCode) &&
+        isPureSeed &&
+        (existing.displayName.includes('能量点') || existing.description.includes('能量点'))
+      ) {
+        const changeNote = '907 积分加油包文案口径统一刷新';
+        await store.updateSkuWithSnapshot(sku.skuCode, (prev) => ({
+          next: {
+            purchaseChannel: prev.purchaseChannel,
+            displayName: sku.displayName,
+            description: sku.description,
+            badgeText: prev.badgeText,
+            highlight: prev.highlight,
+            sortOrder: prev.sortOrder,
+            status: prev.status,
+            basePriceMicros: prev.basePriceMicros,
+            cycleDiscounts: prev.cycleDiscounts,
+            payload: prev.payload,
+            eligibilityRule: prev.eligibilityRule,
+            updatedBy: SEED_ACTOR_ID,
+            changeNote,
+          },
+          changeNote,
+          actorId: SEED_ACTOR_ID,
+        }));
+        upgradedSkus += 1;
+        mutatedSkuCodes.push(sku.skuCode);
+        continue;
+      }
+
       skippedSkus += 1;
       continue;
     }
+
     await store.createSkuWithSnapshot({
       id: IdFactory.catalogSku(),
       skuCode: sku.skuCode,
@@ -54,6 +166,7 @@ export async function seedCatalogAndPricing(
       changeNote: sku.changeNote || '系统初始化 Seed',
     });
     insertedSkus += 1;
+    mutatedSkuCodes.push(sku.skuCode);
   }
 
   for (const meter of DEFAULT_PRICING_METERS) {
@@ -79,9 +192,22 @@ export async function seedCatalogAndPricing(
     insertedMeters += 1;
   }
 
+  if (mutatedSkuCodes.length > 0 && cache) {
+    await Promise.all(
+      mutatedSkuCodes.map((skuCode) =>
+        cache.invalidateSku(skuCode).catch((err: unknown) => {
+          logger.warn(
+            { skuCode, err: err instanceof Error ? err.message : String(err) },
+            'seedCatalogAndPricing 主动失效 Redis SKU 缓存失败，将等待 TTL 自然过期',
+          );
+        }),
+      ),
+    );
+  }
+
   logger.info(
-    { insertedSkus, skippedSkus, insertedMeters, skippedMeters },
+    { insertedSkus, upgradedSkus, skippedSkus, insertedMeters, skippedMeters },
     '商品目录与双轨计量计价规则幂等 Seed 完成',
   );
-  return { insertedSkus, skippedSkus, insertedMeters, skippedMeters };
+  return { insertedSkus, upgradedSkus, skippedSkus, insertedMeters, skippedMeters };
 }

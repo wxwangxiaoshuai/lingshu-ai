@@ -75,16 +75,20 @@ export interface TurnRecoveryDeps {
   readonly turn: AgentTurnRow;
   readonly runId: AgentRunId;
   readonly agentCode: string;
+  /** 本会话锁定的数字员工版本号，供跨 Worker 恢复时按版本锁解析岗位 systemPackBindings */
+  readonly presetVersion?: number | null;
   readonly fencingToken: number;
   readonly durableStore: DurableCommitPort;
   readonly llmRecovery: LlmRecoveryPort;
   readonly toolPlane: CoreToolPlane;
   readonly capabilityProvider?: CapabilityProviderPort;
-  /** 跨 Worker 恢复按需 SystemCapabilityPack 单工具（二次复核权限与套餐） */
+  /** 跨 Worker 恢复系统能力包单工具（二次复核岗位绑定、角色权限与套餐等级） */
   readonly resolveSystemPackTool?: (
     ctx: TenantContext,
     packCode: SystemCapabilityPackCode,
     toolName: string,
+    agentCode?: string,
+    presetVersion?: number | null,
   ) => Promise<ToolSpec | null>;
   /** 审批恢复前按裁决人 userId 重读实时角色与账号状态（防止降权/停用后仍继续执行写工具） */
   readonly loadLiveUser?: (

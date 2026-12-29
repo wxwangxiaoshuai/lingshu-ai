@@ -6,6 +6,7 @@ import {
   type AgentSkillId,
   type AgentSkillScope,
   type SkillCategory,
+  type SystemCapabilityPackCode,
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
@@ -38,6 +39,7 @@ export interface CreateAgentSkillInput {
   readonly starterPrompt?: string | null;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
+  readonly requiredSystemPacks?: readonly SystemCapabilityPackCode[];
   readonly locked?: boolean;
   readonly enabled?: boolean;
   readonly actorUserId: UserId;
@@ -56,6 +58,7 @@ export interface UpdateAgentSkillInput {
   readonly starterPrompt?: string | null;
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
+  readonly requiredSystemPacks?: readonly SystemCapabilityPackCode[];
   readonly locked?: boolean;
   readonly enabled?: boolean;
   readonly actorUserId: UserId;
@@ -137,6 +140,7 @@ export const agentSkillRepository = {
         starterPrompt: input.starterPrompt ?? null,
         requiredConnectors: [...(input.requiredConnectors ?? [])],
         requiredTools: [...(input.requiredTools ?? [])],
+        requiredSystemPacks: [...(input.requiredSystemPacks ?? [])],
         locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
         enabled: input.enabled ?? true,
         createdBy: input.actorUserId,
@@ -180,6 +184,9 @@ export const agentSkillRepository = {
     if (input.starterPrompt !== undefined) setValues.starterPrompt = input.starterPrompt;
     if (input.requiredConnectors !== undefined) setValues.requiredConnectors = [...input.requiredConnectors];
     if (input.requiredTools !== undefined) setValues.requiredTools = [...input.requiredTools];
+    if (input.requiredSystemPacks !== undefined) {
+      setValues.requiredSystemPacks = [...input.requiredSystemPacks];
+    }
     if (input.locked !== undefined) setValues.locked = input.locked;
     if (input.enabled !== undefined) setValues.enabled = input.enabled;
 

@@ -107,7 +107,6 @@ const DEFAULT_ENTITLEMENTS: readonly string[] = [
   'agents',
   'content',
   'growth',
-  'reach',
   'crm',
   'approvals',
   'knowledge',
@@ -394,10 +393,8 @@ export function MerchantSessionProvider(props: {
     void revokePending();
   }, [props.initialOverride, markRemoteSignedOut]);
 
-  const openKybPrompt = useCallback((request?: KybPromptRequest) => {
-    setKybPrompt(request ?? null);
-    setKybPromptOpen(true);
-  }, []);
+  // 907 商家端入口级隐藏企业认证：保留兼容接口但不再弹出拦截弹窗
+  const openKybPrompt = useCallback((_request?: KybPromptRequest) => {}, []);
   const closeKybPrompt = useCallback(() => setKybPromptOpen(false), []);
 
   const remoteUserRole = remoteUser?.role ?? null;

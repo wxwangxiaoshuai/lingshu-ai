@@ -82,6 +82,8 @@ export interface TurnPollerDeps {
     ctx: TenantContext,
     packCode: import('@lingshu/shared').SystemCapabilityPackCode,
     toolName: string,
+    agentCode?: string,
+    presetVersion?: number | null,
   ) => Promise<import('@lingshu/agent-runtime').ToolSpec | null>;
   readonly executor: AgentRunExecutor;
   readonly proactiveRoutineExecutor?: ProactiveRoutineExecutor;
@@ -430,6 +432,7 @@ export function createTurnPoller(deps: TurnPollerDeps) {
           turn,
           runId,
           agentCode: meta.agentCode,
+          presetVersion: meta.presetVersion,
           fencingToken,
           durableStore,
           llmRecovery: deps.llmRecovery,

@@ -30,6 +30,33 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
 export const SystemCapabilityPackCodeSchema = z.enum(SYSTEM_CAPABILITY_PACK_CODES);
 export type SystemCapabilityPackCode = z.infer<typeof SystemCapabilityPackCodeSchema>;
 
+/** 专项数字员工原生能力包访问裁剪模式 */
+export const AGENT_SYSTEM_PACK_ACCESS_MODES = ['FULL', 'READ_ONLY', 'TOOL_ALLOWLIST'] as const;
+export type AgentSystemPackAccessMode = (typeof AGENT_SYSTEM_PACK_ACCESS_MODES)[number];
+
+/** 专项数字员工原生能力包声明式绑定契约（存入 agent_preset_versions.harnessPolicy.systemPackBindings） */
+export const AgentSystemPackBindingSchema = z
+  .object({
+    packCode: SystemCapabilityPackCodeSchema,
+    /** FULL: 挂载该包经角色/套餐剪枝后的全部工具；READ_ONLY: 仅保留 isReadOnly===true 工具；TOOL_ALLOWLIST: 仅保留 allowedToolNames 内的工具 */
+    access: z.enum(AGENT_SYSTEM_PACK_ACCESS_MODES).default('FULL'),
+    /** 仅当 access === 'TOOL_ALLOWLIST' 时必填，精确指定允许挂载的工具名白名单 */
+    allowedToolNames: z.array(z.string().min(1).max(80)).max(24).optional(),
+    /** 是否随本轮启动预载；false 时进入按需池由 system_pack_load 解锁，缺省沿用 Pack 默认 preload */
+    preload: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.access === 'TOOL_ALLOWLIST' && (!val.allowedToolNames || val.allowedToolNames.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['allowedToolNames'],
+        message: 'TOOL_ALLOWLIST 模式必须声明至少一个允许的工具名',
+      });
+    }
+  });
+export type AgentSystemPackBinding = z.infer<typeof AgentSystemPackBindingSchema>;
+
 /** 规划白板步骤状态枚举（6 态） */
 export const PLAN_STEP_STATUSES = [
   'pending',
@@ -107,7 +134,6 @@ export const MERCHANT_DEEP_LINK_PAGE_KEYS = [
   'settings_compliance',
   'settings_billing',
   'settings_desktop',
-  'settings_kyb',
   'crm_leads',
   'growth_geo',
   'assets_library',
@@ -228,14 +254,6 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     label: '桌面端执行器',
     requiredPermissions: [],
     suggestedRole: '店长或老板',
-    allowedQueryKeys: [],
-  },
-  settings_kyb: {
-    pageKey: 'settings_kyb',
-    routePath: '/settings/kyb',
-    label: '企业认证',
-    requiredPermissions: ['kyb.submit'],
-    suggestedRole: '老板',
     allowedQueryKeys: [],
   },
   crm_leads: {

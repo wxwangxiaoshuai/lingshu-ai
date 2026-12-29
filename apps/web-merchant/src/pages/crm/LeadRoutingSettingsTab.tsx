@@ -1,4 +1,4 @@
-import { OFFICIAL_AI_AGENT_CATALOG } from '@lingshu/shared';
+import { ACTIVE_OFFICIAL_AI_AGENT_CATALOG } from '@lingshu/shared';
 import { Button, FormField, SelectInput, Switch, Text, TextInput } from '@lingshu/ui';
 
 export interface LeadRoutingSettingsTabProps {
@@ -30,7 +30,7 @@ export function LeadRoutingSettingsTab({
 }: LeadRoutingSettingsTabProps) {
   const agentOptions = [
     { value: '__NONE__', label: '暂不指定默认数字员工' },
-    ...Object.entries(OFFICIAL_AI_AGENT_CATALOG)
+    ...Object.entries(ACTIVE_OFFICIAL_AI_AGENT_CATALOG)
       .filter(([code]) => code !== 'orchestrator')
       .map(([code, meta]) => ({ value: code, label: meta.name })),
   ];
@@ -96,7 +96,7 @@ export function LeadRoutingSettingsTab({
       ) : null}
 
       <div className="flex justify-end">
-        <Button variant="primary" loading={saving} onClick={onSave}>
+        <Button type="button" variant="primary" loading={saving} onClick={onSave}>
           保存设置
         </Button>
       </div>

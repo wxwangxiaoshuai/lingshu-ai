@@ -19,7 +19,6 @@ export const MECHA_ICON_ROLES = [
   'legal',
   'geo',
   'radar',
-  'growth_trial',
   'voice_outbound',
   'live_host',
   'multi_store_brain',

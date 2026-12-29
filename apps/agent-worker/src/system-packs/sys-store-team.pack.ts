@@ -81,6 +81,7 @@ export function createSysStoreTeamPack(deps: SysStoreTeamPackDeps): SystemCapabi
       parameters: EMPTY_PARAMS,
       requiredPermission: 'store.manage',
       allowedRoles: ['tenant_owner'],
+      isReadOnly: true,
       timeoutMs: 8_000,
       retryable: true,
       async execute(ctx) {

@@ -158,6 +158,7 @@ export function createSysLeadPack(deps: SysLeadPackDeps): SystemCapabilityPack {
     description: '按状态、意向等级、来源渠道或关键词查询门店脱敏线索列表，返回可读客户名称与交接状态。',
     parameters: SYS_LEAD_LIST_PARAMS,
     requiredPermission: 'lead.view',
+    isReadOnly: true,
     timeoutMs: 10_000,
     retryable: true,
     async execute(ctx, args) {
@@ -196,6 +197,7 @@ export function createSysLeadPack(deps: SysLeadPackDeps): SystemCapabilityPack {
     description: '调用 LeadAttributionQueryPort 统计各渠道/对象转化漏斗、成交单数与金额，以及真实流失抗拒点和无效流量分布。',
     parameters: SYS_LEAD_ROI_PARAMS,
     requiredPermission: 'lead.view',
+    isReadOnly: true,
     timeoutMs: 10_000,
     retryable: true,
     async execute(ctx, args) {
@@ -216,6 +218,7 @@ export function createSysLeadPack(deps: SysLeadPackDeps): SystemCapabilityPack {
     description: '将对话中提及的客户称呼、联系方式、来源与意图录入线索中心（需经 L2 原位确认卡确认）。',
     parameters: SYS_LEAD_CREATE_ARGS_SCHEMA,
     requiredPermission: 'lead.follow',
+    isReadOnly: false,
     hitlLevel: 'L2_INLINE_CONFIRM',
     actionType: 'sys_lead.create',
     timeoutMs: 15_000,
@@ -243,6 +246,7 @@ export function createSysLeadPack(deps: SysLeadPackDeps): SystemCapabilityPack {
     description: '更新指定线索的状态、成交金额（整数分）、流失/无效原因或跟进备注（需经 L2 原位确认卡确认）。',
     parameters: SYS_LEAD_PROGRESS_ARGS_SCHEMA,
     requiredPermission: 'lead.follow',
+    isReadOnly: false,
     hitlLevel: 'L2_INLINE_CONFIRM',
     actionType: 'sys_lead.progress',
     timeoutMs: 15_000,
@@ -268,6 +272,7 @@ export function createSysLeadPack(deps: SysLeadPackDeps): SystemCapabilityPack {
     description: '将指定线索由 AI 总管家交接给目标数字员工承接，并在对话流原位渲染 lead_handoff 业务卡（含正常与降级一键重派）。',
     parameters: SYS_LEAD_HANDOFF_PARAMS,
     requiredPermission: 'lead.handoff',
+    isReadOnly: false,
     timeoutMs: 20_000,
     retryable: false,
     async execute(ctx, args, _signal, execCtx): Promise<ToolA2uiResultMarker | Record<string, unknown>> {

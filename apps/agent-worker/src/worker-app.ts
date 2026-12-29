@@ -1691,8 +1691,17 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     llmRecovery,
     toolPlane,
     capabilityProvider: runtimeBridge.capabilityProvider,
-    resolveSystemPackTool: async (ctx, packCode, toolName) =>
-      systemPackRegistry.resolveToolForContext(ctx, ctx.entitlements?.planCode ?? 'LITE', packCode, toolName),
+    resolveSystemPackTool: async (ctx, packCode, toolName, agentCode, presetVersion) => {
+      const planCode = ctx.entitlements?.planCode ?? 'LITE';
+      if (!agentCode || agentCode === 'orchestrator') {
+        return systemPackRegistry.resolveToolForContext(ctx, planCode, packCode, toolName);
+      }
+      const preset = await presetResolver
+        .resolve(ctx, agentCode, { pinnedVersion: presetVersion ?? undefined })
+        .catch(() => null);
+      const packBindings = preset?.harnessPolicy?.systemPackBindings ?? [];
+      return systemPackRegistry.resolveToolForContext(ctx, planCode, packCode, toolName, { packBindings });
+    },
     executor,
     proactiveRoutineExecutor,
     settlementHooks,

@@ -82,7 +82,7 @@ export const DEFAULT_SYSTEM_ROUTING_PROFILES: readonly SystemRoutingProfileSeedS
     displayName: '极速轻量对话',
     description: '面向高频短对话、企微客服自动回复与轻量后台生成，低延迟低成本',
     ownerModule: 'agent',
-    triggerDescription: '企微基础客服、语音外呼、企微自动回复/养熟/线索抽取及摘要回退',
+    triggerDescription: '企微私域管家、企微自动回复/养熟/线索抽取及摘要回退',
     requiredCapabilities: ['chat', 'tool_use'],
     modalityPolicyJson: { ...DEFAULT_MODALITY_POLICY_JSON },
     thinkingPolicy: 'off',

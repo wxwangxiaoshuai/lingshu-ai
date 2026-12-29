@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>内置数字员工精修、原生能力装配与入口收口 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">核心数据结构</a>
+        <a href="#sec-flow">关键数据流程</a>
+        <a href="#sec-modules">模块与装配边界</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">内置数字员工精修、原生能力装配与入口收口</h1>
+          <p class="hero-lead">零新建物理表，通过 JSONB 声明式能力包绑定、<code>resolveHarnessRunPolicy</code> 透传防清空与 Runtime 双桶硬剪枝恢复，为 8 位正式数字员工精准装配 18 个原生业务能力包；以四重保护 Zero-Overwrite 机制平滑升级官方种子与老库套餐 SKU（含 Redis 热缓存主动失效），实现全套餐放开 8 位正式员工、退役体验替身并收口未落地入口。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 460 220" width="100%" height="100%" role="img" aria-label="总管家单一对话 Hub 与 18 原生能力包按岗剪枝装配示意">
+              <rect x="14" y="14" width="432" height="46" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="230" y="34" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">单一总管家 Hub（orchestrator）· 对话流 + 同会话多轮对练续态</text>
+              <text x="230" y="51" text-anchor="middle" font-size="11" fill="var(--doc-muted)">全套餐 8 位正式员工 INCLUDED · 取消 TEMP_HIRE · 隐藏 KYB / 直播 / 外呼</text>
+
+              <line x1="230" y1="60" x2="230" y2="82" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <line x1="80" y1="82" x2="380" y2="82" stroke="var(--doc-brand)" stroke-width="1.4"/>
+              <line x1="80" y1="82" x2="80" y2="96" stroke="var(--doc-brand)" stroke-width="1.4"/>
+              <line x1="230" y1="82" x2="230" y2="96" stroke="var(--doc-brand)" stroke-width="1.4"/>
+              <line x1="380" y1="82" x2="380" y2="96" stroke="var(--doc-brand)" stroke-width="1.4"/>
+
+              <rect x="16" y="96" width="128" height="48" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="80" y="116" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">获客 / GEO / 雷达</text>
+              <text x="80" y="133" text-anchor="middle" font-size="10" fill="var(--doc-muted)">追爆·素材·地图·桌面白名单</text>
+
+              <rect x="166" y="96" width="128" height="48" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <text x="230" y="116" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">AI 销冠教练</text>
+              <text x="230" y="133" text-anchor="middle" font-size="10" fill="var(--doc-muted)">只读盲区 + L2 资产反哺</text>
+
+              <rect x="316" y="96" width="128" height="48" rx="8" fill="none" stroke="var(--doc-border)" stroke-width="1.4"/>
+              <text x="380" y="116" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">私域管家 / 经营大脑</text>
+              <text x="380" y="133" text-anchor="middle" font-size="10" fill="var(--doc-muted)">企微全闭环 · 单/多店只读</text>
+
+              <line x1="80" y1="144" x2="80" y2="164" stroke="var(--doc-muted)" stroke-width="1.2" stroke-dasharray="3 3"/>
+              <line x1="230" y1="144" x2="230" y2="164" stroke="var(--doc-brand)" stroke-width="1.4"/>
+              <line x1="380" y1="144" x2="380" y2="164" stroke="var(--doc-muted)" stroke-width="1.2" stroke-dasharray="3 3"/>
+
+              <rect x="14" y="164" width="432" height="42" rx="9" fill="none" stroke="var(--doc-brand)" stroke-width="1.5" stroke-dasharray="5 3"/>
+              <text x="230" y="182" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">Runtime 双端硬剪枝层（pruneForContext + 跨 Worker 双桶 resolveToolForContext）</text>
+              <text x="230" y="198" text-anchor="middle" font-size="10" fill="var(--doc-muted)">packBindings(FULL / READ_ONLY / TOOL_ALLOWLIST) ∩ 版本锁 ∩ 套餐 ∩ RBAC ∩ HITL</text>
+            </svg>
+          </div>
+          <figcaption>按岗声明式挂载 18 个原生能力包，全链路双端硬强制只读与版本锁恢复边界</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零建表、零 SQL 迁移与管理端防清空</strong>：复用 <code>agent_preset_versions.harnessPolicy</code> JSONB 承载岗位能力包绑定清单；在 <code>agent-preset.ts</code> Schema、<code>resolveHarnessRunPolicy()</code> 与管理端 <code>createVersion</code> / <code>updateDraftVersion</code> 全链路保留继承 <code>systemPackBindings</code>，避免旧表单保存或试跑沙箱静默清空能力包。</li>
+            <li><strong>双端硬剪枝 + 双桶合并恢复</strong>：<code>READ_ONLY</code> 与 <code>TOOL_ALLOWLIST</code> 边界在 Turn 初始化（<code>pruneForContext</code>）与跨 Worker 审批恢复（<code>resolveToolForContext</code> 合并检索 <code>preloadedTools ∪ onDemandPacks</code> 并透传 <code>agentCode + presetVersion</code>）双端强制过滤。</li>
+            <li><strong>单一 Hub + 抗压缩多轮对练续态</strong>：常规任务走总管家委派；连续多轮「新人实战对练」在单一工作台会话内直接加载 <code>sales_newbie_roleplay</code> 直驱，并由 <code>engine-prepare.ts</code> 扫描未压缩完整 <code>loadedEvents</code> 自动注入续态尾注，防止第 2~N 轮及压缩后人设漂移或误委派。</li>
+            <li><strong>四重保护 Zero-Overwrite + Redis 缓存失效</strong>：官方员工校验版本创建人 + 非人工停用 + 主表 <code>updatedAt</code> 偏移 + 一次性隐藏审计标记；老库 <code>catalog_skus</code> 同步刷新 <code>enabledAgents</code> / <code>features</code> / <code>tempHireableAgents: []</code> / <code>allowTempHire: false</code> 并主动失效 Redis 热缓存。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨包模块依赖与能力装配边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 907 跨包模块依赖与能力装配边界
+  subgraph Shared["packages/shared &amp; billing (SSOT)"]
+    S1["agent-preset.ts &amp; agent.ts: systemPackBindings 校验与透传保留"]
+    S2["8位正式 + 2位隐藏 + growth_trial回放兜底"]
+    S3["PLAN_CATALOG / DEFAULT_CATALOG_SKUS 全员8位(enabledAgents+features)"]
+    S4["MERCHANT_DEEP_LINK_REGISTRY 移除 settings_kyb"]
+  end
+  subgraph Seed["packages/db &amp; apps/api (Zero-Overwrite 升级 + 缓存失效)"]
+    D1["agent-presets.seed: 7精修 + 退役 + 一次性标记停用 + 人工状态保护"]
+    D2["agent-skills.seed &amp; agent-skill.repo: 26重写落库 requiredSystemPacks"]
+    D3["catalog-pricing.seed: 真实签名刷新4档SKU + Redis invalidateActiveSkus"]
+  end
+  subgraph Runtime["packages/agent-runtime &amp; apps/agent-worker"]
+    R1["SystemCapabilityPackRegistry: 双端剪枝 + 双桶合并恢复"]
+    R2["engine-prepare &amp; step-loop-tools: 统一挂载路径 + 对练续态 + 防误拒"]
+    R3["turn-poller &amp; turn-recovery-signals &amp; worker-app: 透传 agentCode + presetVersion"]
+  end
+  subgraph UI["apps/web-merchant &amp; web-admin &amp; packages/ui"]
+    U1["/agents &amp; 订阅页: 8员可用、去按次雇佣/能量点"]
+    U2["路由收口: 移出 reach/kyb 菜单、显式重定向 /workbench、清 kyb.submit"]
+    U3["清理 growth_trial 活跃引用与 KybGateModal"]
+  end
+  Shared --&gt; Seed
+  Shared --&gt; Runtime
+  Shared --&gt; UI
+  Seed --&gt; Runtime</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>核心数据结构与契约</h2>
+          <p>本期不新增数据库表或物理列，在 <code>HarnessRunPolicyInputSchema</code>（<code>packages/shared/src/agent-preset.ts</code>）、<code>resolveHarnessRunPolicy()</code>（<code>packages/shared/src/agent.ts</code>）、<code>agentSkillRepository</code> 与共享员工目录中扩展以下强类型契约：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>契约 / 字段</th>
+                  <th>类型</th>
+                  <th>归属位置</th>
+                  <th>语义与不变量</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>systemPackBindings</code></td>
+                  <td><code>AgentSystemPackBinding[] | undefined</code></td>
+                  <td><code>agent-preset.ts</code> / <code>agent.ts</code> / <code>harnessPolicy</code></td>
+                  <td><code>orchestrator</code> 留空沿用全量 18 包；专项员工未配或为空则零挂载；<code>resolveHarnessRunPolicy</code> 与管理端草稿更新必须透传保留</td>
+                </tr>
+                <tr>
+                  <td><code>binding.access</code></td>
+                  <td><code>'FULL' | 'READ_ONLY' | 'TOOL_ALLOWLIST'</code></td>
+                  <td><code>system-capability-pack.ts</code></td>
+                  <td><code>READ_ONLY</code> 仅放行 <code>isReadOnly === true</code>；<code>TOOL_ALLOWLIST</code> 必填非空白名单</td>
+                </tr>
+                <tr>
+                  <td><code>PrunedPackView.preloadedPackCodes</code></td>
+                  <td><code>ReadonlySet&lt;SystemCapabilityPackCode&gt;</code></td>
+                  <td><code>agent-runtime</code></td>
+                  <td>记录已随本轮预载生效的能力包，避免 <code>skill_load</code> 触发 <code>maybeMountSystemPacksFromMetaOutput</code> 对已预载包误报无权</td>
+                </tr>
+                <tr>
+                  <td><code>agentSkillRepository.requiredSystemPacks</code></td>
+                  <td><code>readonly SystemCapabilityPackCode[]</code></td>
+                  <td><code>agent-skill.repo.ts</code></td>
+                  <td>补齐既有物理列 <code>required_system_packs</code> 的创建与更新入参，支撑 26+3 官方技能联动解锁</td>
+                </tr>
+                <tr>
+                  <td><code>payload.enabledAgents / tempHireableAgents</code></td>
+                  <td><code>string[]</code> / <code>[]</code></td>
+                  <td><code>catalog_skus.payload</code></td>
+                  <td><code>plan-agent-policy.ts</code> 运行时读取真源，4 档套餐同步刷新为 8 位正式员工与空数组并失效 Redis 缓存</td>
+                </tr>
+                <tr>
+                  <td><code>RETIRED_AGENT_DISPLAY_FALLBACK</code></td>
+                  <td><code>Record&lt;string, Display&gt;</code></td>
+                  <td><code>subscription-views.ts</code></td>
+                  <td>历史会话与审计回放遇 <code>growth_trial</code> 宽容渲染为「历史体验员工」，零反序列化崩溃</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>关键数据流程</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>专项员工按岗装配原生能力包、RBAC 剪枝与跨 Worker 双桶版本锁恢复流程</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 专项员工按岗能力包剪枝与跨 Worker 双桶版本锁恢复
+  participant U as 商家（工作台 /workbench）
+  participant O as 总管家 orchestrator
+  participant D as PgDelegationAdapter
+  participant S as 专项员工（如 private_skill）
+  participant P as SystemPackRegistry
+  participant R as TurnPoller &amp; Recovery
+
+  U-&gt;&gt;O: 提出业务需求（萃取聊天并沉淀企微技能）
+  O-&gt;&gt;D: delegate_to_agent(private_skill, SYNC_WAIT)
+  D-&gt;&gt;D: 积分预检 → 协同白名单 → 套餐准入(全员INCLUDED)
+  D-&gt;&gt;S: 派生子 Thread + 子 Turn（锁定 presetVersion）
+  S-&gt;&gt;P: pruneForContext(ctx, planCode, { packBindings })
+  P--&gt;&gt;S: 仅返回授权包（sys_wecom/sys_lead 强制只读）
+  alt 老板/店长（具备 agent.config.manage 权限）
+    S-&gt;&gt;R: 调用 sys_agent_upsert_private_skill（L2，pack.preload=false 但 binding.preload=true）
+    R--&gt;&gt;U: 工作台原位吐出 A2UI 确认卡并挂起 WAIT_SIGNAL
+    U-&gt;&gt;R: 确认批准（任意 Worker 接管）
+    R-&gt;&gt;R: turn-poller → turn-recovery-signals 透传 (agentCode, presetVersion)
+    R-&gt;&gt;P: resolveToolForContext(..., { packBindings })
+    P-&gt;&gt;P: 合并检索 preloadedTools ∪ onDemandPacks 双桶 + 二次复核权限
+    P--&gt;&gt;R: 命中合法工具后执行落库
+    R--&gt;&gt;O: 返回交付摘要并呈现
+  else 运营专员（无写权限）
+    P--&gt;&gt;S: 写工具已被剪枝不可见
+    S--&gt;&gt;U: 输出结构化话术并提示可转发店长/老板沉淀
+  end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块与按岗装配边界（1:1 真实工具清单）</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>员工编码与名称</th>
+                  <th>能力包装配（FULL / READ_ONLY / TOOL_ALLOWLIST）</th>
+                  <th>关键业务与源码约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>orchestrator</code> · AI 经营总管家</td>
+                  <td>全量 18 包（沿用预载 + 按需 <code>system_pack_load</code>）</td>
+                  <td>委派其余 7 位正式员工；连续多轮实战对练经 <code>loadedEvents</code> 扫描续态，抗压缩防漂移</td>
+                </tr>
+                <tr>
+                  <td><code>acquisition</code> · 获客官</td>
+                  <td><code>sys_viral</code>, <code>sys_assets</code>, <code>sys_nav</code>（预载）；<code>open_media</code>, <code>open_desktop</code>(<code>desktop_content_search</code>/<code>desktop_content_inspect</code>/<code>desktop_present_inspect_card</code>/<code>desktop_web_probe</code>), <code>open_web</code>, <code>sys_compliance</code>（按需）</td>
+                  <td>社媒追爆发布统一走 <code>sys_viral</code>，不包含 <code>desktop_zhihu_article</code>；外发必过合规与 L2/L3 审批</td>
+                </tr>
+                <tr>
+                  <td><code>geo</code> · GEO 增长专员</td>
+                  <td><code>sys_geo</code>, <code>sys_map</code>(<code>map_poi_competitor_radar</code>), <code>sys_assets</code>(READ_ONLY), <code>sys_nav</code>（预载）；<code>open_desktop</code>(<code>desktop_geo_probe</code>/<code>desktop_web_probe</code>/<code>desktop_zhihu_article</code>), <code>open_web</code>, <code>sys_compliance</code>（按需）</td>
+                  <td>清理历史重复手写 <code>geo_*</code> 工具，统一收口至 <code>sys_geo</code> 单一真源</td>
+                </tr>
+                <tr>
+                  <td><code>wecom_basic</code> · 企微私域管家</td>
+                  <td><code>sys_wecom</code>, <code>sys_lead</code>, <code>sys_assets</code>(READ_ONLY), <code>sys_nav</code>（预载）；<code>sys_kb</code>, <code>sys_compliance</code>（按需）</td>
+                  <td>选图只读，群发与朋友圈强制 L2/L3 确认卡</td>
+                </tr>
+                <tr>
+                  <td><code>radar</code> · 全域拓客雷达</td>
+                  <td><code>sys_map</code>, <code>open_desktop</code>(<code>desktop_comments_scan</code>/<code>desktop_content_inspect</code>/<code>desktop_present_inspect_card</code>), <code>sys_lead</code>, <code>sys_nav</code>（预载）；<code>open_web</code>, <code>sys_compliance</code>（按需）</td>
+                  <td>对话流合规自检 OFF，外部动作走工具闸门</td>
+                </tr>
+                <tr>
+                  <td><code>private_skill</code> · AI 销冠教练</td>
+                  <td><code>sys_agent_ops</code>, <code>sys_memory</code>, <code>sys_lead</code>(READ_ONLY: <code>sys_lead_list</code>/<code>sys_lead_roi_summary</code>), <code>sys_wecom</code>(READ_ONLY: <code>sys_wecom_daily_brief</code>/<code>sys_wecom_wakeup_radar</code>/<code>sys_wecom_nurture_receipts</code>/<code>sys_wecom_feedback_summary</code>), <code>sys_nav</code>（预载）；<code>sys_kb</code>（按需）</td>
+                  <td>必须先补标 <code>sys_wecom_daily_brief</code>、<code>sys_lead_list</code>、<code>sys_lead_roi_summary</code> 的 <code>isReadOnly: true</code>；无写权限角色自动降级为纯文本话术+温和转交提示</td>
+                </tr>
+                <tr>
+                  <td><code>multi_store_brain</code> · 经营分析大脑</td>
+                  <td><code>sys_overview</code>, <code>sys_lead</code>(READ_ONLY), <code>sys_geo</code>(READ_ONLY), <code>sys_viral</code>(READ_ONLY), <code>sys_wecom</code>(READ_ONLY), <code>sys_store_team</code>(<code>sys_store_list</code>), <code>sys_nav</code>（预载）；<code>sys_routine</code>（按需）</td>
+                  <td>单店自动折叠跨店对比概念；≥2 店自动解锁跨店标杆分析；零数据时严禁编造指标</td>
+                </tr>
+                <tr>
+                  <td><code>legal</code> · AI 法务官</td>
+                  <td><code>sys_compliance</code>, <code>sys_nav</code> + 原有合规工具</td>
+                  <td>保持基础形态与 3 个既有技能，深度法务工作台留待后续专项</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心审阅代码</h2>
+          <pre><code class="language-diff">! packages/shared/src/system-capability-pack.ts          # 新增 AgentSystemPackBindingSchema，移除 settings_kyb 深链
+! packages/shared/src/agent-preset.ts                    # HarnessRunPolicyInputSchema(.strict()) 扩展 systemPackBindings
+! packages/shared/src/agent.ts                           # resolveHarnessRunPolicy() 归一化保留 systemPackBindings
+! packages/shared/src/subscription-views.ts              # 8正式+2隐藏+growth_trial回放兜底+4位更名员工文案
+! packages/billing/src/domain/plans.ts                   # 四档全放开 8 位正式员工，allowTempHire 全置 false
+! packages/billing/src/domain/catalog-seed-data.ts       # 4套餐同步 enabledAgents+features+tempHireableAgents:[] 及能量点→积分
+! apps/api/src/modules/agent/agent-preset.service.ts     # createVersion / updateDraftVersion 默认继承保护 systemPackBindings
+! apps/api/src/modules/agent/agent-preset-helpers.ts     # isPresetVersionConfigEqual 新增 systemPackBindings 深比较
+! packages/agent-runtime/src/core/system-capability-pack.ts # 双端支持 packBindings + preloadedPackCodes + 双桶合并恢复
+! packages/agent-runtime/src/core/engine-prepare.ts      # 统一能力包挂载/续载/webSearchMode 路径 + 多轮对练续态尾注
+! packages/agent-runtime/src/core/step-loop-tools.ts     # preloadedPackCodes 防误拒 + 更新 system_pack_load 拒绝文案
+! packages/agent-runtime/src/core/turn-recovery.ts       # TurnRecoveryDeps 增 presetVersion 并扩展 resolveSystemPackTool
+! packages/agent-runtime/src/core/turn-recovery-signals.ts # L101 &amp; L170 透传 agentCode + presetVersion
+! apps/agent-worker/src/turn-poller.ts                   # TurnPollerDeps 与 L432-445 透传 agentCode + presetVersion
+! apps/agent-worker/src/worker-app.ts                    # L1694 按版本锁解析 packBindings 复核工具
+! apps/agent-worker/src/system-packs/sys-{wecom,lead,assets,store-team,nav}.pack.ts # 补标 isReadOnly + 清 sys-nav 企业认证文案
+! packages/db/src/repositories/agent-skill.repo.ts       # create/update 支持 requiredSystemPacks 落库
+! packages/db/src/seeds/agent-presets.seed.ts            # 7核心6段式提示词 + 四重保护 Zero-Overwrite + 一次性标记停用
+! packages/db/src/seeds/agent-skills.seed.ts             # 26重写技能含 requiredSystemPacks + 软删旧占位 + 停用隐藏技能
+! apps/api/src/modules/catalog-pricing/catalog-pricing.seed.ts # 按 updateSkuWithSnapshot 真实签名刷新 + Redis 缓存失效
+! apps/api/scripts/seed-catalog.ts                       # 有 REDIS_URL 时注入 RedisCatalogPricingCache
+! apps/web-merchant/src/router/routes.tsx                # 移出一级导航 reach 与设置项 kyb，清 kyb.submit
+! apps/web-merchant/src/App.tsx                          # 显式 /reach &amp; /settings/kyb 重定向 /workbench，清 /settings kyb.submit
+! apps/web-merchant/src/layout/MerchantAppShell.tsx &amp; session/merchant-session.tsx # 移除 KybGateModal 与 openKybPrompt 触发
+! apps/web-merchant/src/pages/billing/*.tsx &amp; packages/ui/src/ai/mecha-*.ts(x) # 去按次雇佣/能量点、清理 growth_trial 活跃引用</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心审阅代码片段">
+              <button type="button" role="tab" aria-selected="true" data-tab="tab-policy">策略透传防清空（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-prune">Runtime 双桶剪枝与对练续态（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-seed">四重保护种子升级（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="tab-sku">老库 SKU 刷新与缓存失效（拟议代码）</button>
+            </div>
+            <div role="tabpanel" data-panel="tab-policy">
+              <pre><code class="language-ts">// 拟议代码：packages/shared/src/agent.ts
+export function resolveHarnessRunPolicy(input: HarnessRunPolicyInput = {}): ResolvedHarnessRunPolicy {
+  const normalizedBindings = normalizeSystemPackBindings(input.systemPackBindings);
+  return {
+    // ...11 项标量字段钳制保持不变
+    ...(normalizedBindings !== undefined ? { systemPackBindings: normalizedBindings } : {}),
+  };
+}
+
+// 拟议代码：apps/api/src/modules/agent/agent-preset.service.ts（updateDraftVersion）
+if (
+  input.harnessPolicy !== undefined &amp;&amp;
+  input.harnessPolicy.systemPackBindings === undefined &amp;&amp;
+  row.harnessPolicy?.systemPackBindings !== undefined
+) {
+  normalizedPatch = {
+    ...normalizedPatch,
+    harnessPolicy: resolveHarnessRunPolicy({
+      ...input.harnessPolicy,
+      systemPackBindings: row.harnessPolicy.systemPackBindings,
+    }),
+  };
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-prune" hidden>
+              <pre><code class="language-ts">// 拟议代码：packages/agent-runtime/src/core/system-capability-pack.ts
+// 合并检索双桶，彻底消除 pack.preload=false + binding.preload=true 查错桶报 TOOL_NOT_FOUND
+resolveToolForContext(ctx, tenantPlanCode, packCode, toolName, options) {
+  const pack = packs.get(packCode);
+  if (!pack) return null;
+  const pruned = prunePacksForContext([pack], ctx, tenantPlanCode, options);
+  const candidates = [
+    ...pruned.preloadedTools,
+    ...(pruned.onDemandPacks.get(packCode)?.tools ?? []),
+  ];
+  return candidates.find((t) =&gt; t.name === toolName) ?? null;
+}
+
+// 拟议代码：apps/agent-worker/src/worker-app.ts（接收 turn-poller -&gt; turn-recovery-signals 透传）
+resolveSystemPackTool: async (ctx, packCode, toolName, agentCode, presetVersion) =&gt; {
+  const planCode = ctx.entitlements?.planCode ?? 'LITE';
+  if (!agentCode || agentCode === 'orchestrator') {
+    return systemPackRegistry.resolveToolForContext(ctx, planCode, packCode, toolName);
+  }
+  const preset = await presetResolver
+    .resolve(ctx, agentCode, { pinnedVersion: presetVersion ?? undefined })
+    .catch(() =&gt; null);
+  const packBindings = preset?.harnessPolicy?.systemPackBindings ?? [];
+  return systemPackRegistry.resolveToolForContext(ctx, planCode, packCode, toolName, { packBindings });
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-seed" hidden>
+              <pre><code class="language-ts">// 拟议代码：packages/db/src/seeds/agent-presets.seed.ts
+const SEED_907_HIDE_NOTE = '907 入口级隐藏停用';
+
+function isPureSystemManagedPreset(
+  preset: Pick&lt;AgentPresetRow, 'deletedAt' | 'status' | 'updatedAt'&gt;,
+  allVersions: readonly Pick&lt;AgentPresetVersionRow, 'createdBy' | 'updatedAt'&gt;[],
+  opts?: { readonly allowDisabled?: boolean },
+): boolean {
+  if (preset.deletedAt !== null) return false;
+  if (allVersions.some((v) =&gt; v.createdBy !== SYSTEM_SEED_ACTOR_ID)) return false;
+  if (!opts?.allowDisabled &amp;&amp; preset.status === 'DISABLED') return false;
+  const latestSystemVer = allVersions[0];
+  if (latestSystemVer &amp;&amp; preset.updatedAt.getTime() &gt; latestSystemVer.updatedAt.getTime() + 1_000) {
+    return false;
+  }
+  return true;
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="tab-sku" hidden>
+              <pre><code class="language-ts">// 拟议代码：apps/api/src/modules/catalog-pricing/catalog-pricing.seed.ts
+await store.updateSkuWithSnapshot(sku.skuCode, (prev) =&gt; ({
+  next: {
+    purchaseChannel: prev.purchaseChannel,
+    displayName: prev.displayName,
+    description: isPureSeed ? sku.description : prev.description,
+    badgeText: prev.badgeText,
+    highlight: prev.highlight,
+    sortOrder: prev.sortOrder,
+    status: prev.status,
+    basePriceMicros: prev.basePriceMicros,
+    cycleDiscounts: prev.cycleDiscounts,
+    payload: {
+      ...prev.payload,
+      enabledAgents: [...targetEnabledAgents],
+      features: [...targetFeatures],
+      tempHireableAgents: [],
+      allowTempHire: false,
+    },
+    eligibilityRule: prev.eligibilityRule,
+    updatedBy: actorId,
+    changeNote,
+  },
+  changeNote,
+  actorId,
+}));
+// 落库后若 insertedSkus + upgradedSkus &gt; 0，调用 cache?.invalidateActiveSkus() 主动失效 Redis 热缓存</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以零建表、零 SQL 迁移的最小复杂度打通 8 位正式数字员工的 18 个原生业务能力包：在 <code>HarnessRunPolicy</code> 全链与管理端编辑中保护 <code>systemPackBindings</code> 不被误清空，通过 Runtime 双桶合并恢复与版本锁透传消除跨 Worker <code>TOOL_NOT_FOUND</code> 风险，通过 <code>loadedEvents</code> 扫描保障 AI 销冠教练多轮对练抗压缩防漂移，并以四重保护 Zero-Overwrite 与 Redis 热缓存主动失效完成老库官方种子与 4 档套餐 SKU 平滑升级，实现全套餐放开 8 位正式员工及未落地入口的零死链收口。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

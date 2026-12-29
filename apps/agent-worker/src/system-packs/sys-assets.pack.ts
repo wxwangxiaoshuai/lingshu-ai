@@ -175,6 +175,7 @@ export function createSysAssetsPack(
     parameters: syncDesktopParams,
     requiredPermission: 'workspace.chat',
     executionMode: 'ASYNC_HANDS',
+    isReadOnly: false,
     timeoutMs: 15_000,
     retryable: false,
     async execute(ctx, args, _signal, execCtx): Promise<ToolA2uiResultMarker | AsyncHandsDispatchMarker> {

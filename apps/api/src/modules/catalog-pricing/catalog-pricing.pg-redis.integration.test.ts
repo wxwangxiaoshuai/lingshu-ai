@@ -156,10 +156,11 @@ describe('985 商品目录、计价引擎与用量计量中心 PG + Redis 真机
       const logger = createLogger('catalog-seed-test', 'silent');
       const first = await seedCatalogAndPricing(dbHandle.db, logger);
       const second = await seedCatalogAndPricing(dbHandle.db, logger);
-      expect(first.insertedSkus + first.skippedSkus).toBe(DEFAULT_CATALOG_SKUS.length);
+      expect(first.insertedSkus + first.upgradedSkus + first.skippedSkus).toBe(DEFAULT_CATALOG_SKUS.length);
       // 使用当前 SSOT 目录校验每个计费项都进入幂等播种。
       expect(first.insertedMeters + first.skippedMeters).toBe(DEFAULT_PRICING_METERS.length);
       expect(second.insertedSkus).toBe(0);
+      expect(second.upgradedSkus).toBe(0);
       expect(second.insertedMeters).toBe(0);
 
       const { catalogService } = app.catalogPricingCenter!;

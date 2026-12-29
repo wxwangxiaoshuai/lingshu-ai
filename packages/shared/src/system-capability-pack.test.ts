@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTIVE_OFFICIAL_AI_AGENT_CODES,
+  AgentSystemPackBindingSchema,
   DeepLinkNavCardPropsSchema,
+  HarnessRunPolicyInputSchema,
   KbChunkEditConfirmCardPropsSchema,
   KbIngestSummaryCardPropsSchema,
   MERCHANT_DEEP_LINK_REGISTRY,
   PlanBoardCardPropsSchema,
   buildMerchantDeepLink,
+  getAiAgentDisplay,
   hasAllPermissions,
+  resolveHarnessRunPolicy,
 } from './index.js';
 
 describe('hasAllPermissions', () => {
@@ -36,7 +41,68 @@ describe('buildMerchantDeepLink', () => {
     expect(buildMerchantDeepLink('viral_roi')).toBe('/viral?tab=roi');
     expect(buildMerchantDeepLink('assets_anchors')).toBe('/assets?view=anchors');
     expect(buildMerchantDeepLink('assets_library',{tab:'TRASHED',token:'x'})).toBe('/assets?tab=TRASHED');
-    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(24);
+    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(23);
+    expect('settings_kyb' in MERCHANT_DEEP_LINK_REGISTRY).toBe(false);
+  });
+});
+
+describe('907 systemPackBindings 与活跃/退役数字员工目录契约', () => {
+  it('AgentSystemPackBindingSchema 与 HarnessRunPolicyInputSchema 校验合法绑定与拒绝重复/空 allowlist', () => {
+    expect(
+      AgentSystemPackBindingSchema.safeParse({
+        packCode: 'sys_wecom',
+        access: 'READ_ONLY',
+        preload: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      AgentSystemPackBindingSchema.safeParse({
+        packCode: 'open_desktop',
+        access: 'TOOL_ALLOWLIST',
+        allowedToolNames: [],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      HarnessRunPolicyInputSchema.safeParse({
+        maxSteps: 12,
+        systemPackBindings: [
+          { packCode: 'sys_lead', access: 'READ_ONLY' },
+          { packCode: 'sys_lead', access: 'FULL' },
+        ],
+      }).success,
+    ).toBe(false);
+
+    const resolved = resolveHarnessRunPolicy({
+      maxSteps: 15,
+      systemPackBindings: [
+        { packCode: 'sys_lead', access: 'READ_ONLY', preload: true },
+        {
+          packCode: 'open_desktop',
+          access: 'TOOL_ALLOWLIST',
+          allowedToolNames: ['desktop_web_probe', 'desktop_web_probe'],
+        },
+      ],
+    });
+    expect(resolved.systemPackBindings).toEqual([
+      { packCode: 'sys_lead', access: 'READ_ONLY', preload: true },
+      { packCode: 'open_desktop', access: 'TOOL_ALLOWLIST', allowedToolNames: ['desktop_web_probe'] },
+    ]);
+    // 未传时保持 undefined（不强塞空数组破坏总管家语义）
+    expect('systemPackBindings' in resolveHarnessRunPolicy({ maxSteps: 10 })).toBe(false);
+  });
+
+  it('8 位正式员工目录与退役员工 growth_trial 历史回放兜底', () => {
+    expect(ACTIVE_OFFICIAL_AI_AGENT_CODES).toHaveLength(8);
+    expect(ACTIVE_OFFICIAL_AI_AGENT_CODES).not.toContain('growth_trial');
+    expect(ACTIVE_OFFICIAL_AI_AGENT_CODES).not.toContain('live_host');
+    expect(ACTIVE_OFFICIAL_AI_AGENT_CODES).not.toContain('voice_outbound');
+    expect(getAiAgentDisplay('growth_trial').name).toBe('历史体验员工');
+    expect(getAiAgentDisplay('private_skill').name).toBe('AI 销冠教练');
+    expect(getAiAgentDisplay('wecom_basic').name).toBe('企微私域管家');
+    expect(getAiAgentDisplay('radar').name).toBe('全域拓客雷达');
+    expect(getAiAgentDisplay('multi_store_brain').name).toBe('经营分析大脑');
   });
 });
 

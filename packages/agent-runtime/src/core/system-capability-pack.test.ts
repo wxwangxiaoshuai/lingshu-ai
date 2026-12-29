@@ -173,7 +173,8 @@ describe('SystemCapabilityPack 底座与防双重扣费', () => {
         ctx: ownerCtx,
         turn: {} as never,
         runId: 'run_1' as never,
-        agentCode: 'orchestrator',
+        agentCode: 'private_skill',
+        presetVersion: 3,
         fencingToken: 1,
         durableStore: {} as never,
         llmRecovery: {} as never,
@@ -187,8 +188,137 @@ describe('SystemCapabilityPack 底座与防双重扣费', () => {
       recovered,
     );
 
-    expect(resolveSystemPackTool).toHaveBeenCalledWith(ownerCtx, 'sys_kb', 'sys_kb_update_chunk');
+    expect(resolveSystemPackTool).toHaveBeenCalledWith(ownerCtx, 'sys_kb', 'sys_kb_update_chunk', 'private_skill', 3);
     expect(recovered.has('sys_kb_update_chunk')).toBe(true);
+  });
+
+  it('907 专项员工按 packBindings 硬剪枝（FULL / READ_ONLY / TOOL_ALLOWLIST）与跨 Worker 双桶合并恢复', () => {
+    const wecomRead: ToolSpec = {
+      name: 'sys_wecom_daily_brief',
+      description: '企微只读战报',
+      parameters: z.object({}),
+      isReadOnly: true,
+      execute: async () => ({ ok: true }),
+    };
+    const wecomWrite: ToolSpec = {
+      name: 'sys_wecom_prepare_wakeup',
+      description: '企微写工具',
+      parameters: z.object({}),
+      isReadOnly: false,
+      execute: async () => ({ ok: true }),
+    };
+    const agentOpsWrite: ToolSpec = {
+      name: 'sys_agent_upsert_private_skill',
+      description: '沉淀私有技能',
+      parameters: z.object({}),
+      requiredPermission: 'agent.config.manage',
+      isReadOnly: false,
+      execute: async () => ({ ok: true }),
+    };
+    const desktopScan: ToolSpec = {
+      name: 'desktop_comments_scan',
+      description: '扫描评论区',
+      parameters: z.object({}),
+      executionMode: 'ASYNC_HANDS',
+      execute: async () => ({ ok: true }),
+    };
+    const desktopZhihu: ToolSpec = {
+      name: 'desktop_zhihu_article',
+      description: '发知乎图文',
+      parameters: z.object({}),
+      executionMode: 'ASYNC_HANDS',
+      execute: async () => ({ ok: true }),
+    };
+
+    const registry = createSystemCapabilityPackRegistry([
+      {
+        packCode: 'sys_wecom',
+        displayName: '企微私域',
+        description: '企微能力',
+        executionMode: 'sync',
+        preload: false,
+        requiredPermissions: ['lead.view'],
+        minPlanCode: 'TRIAL',
+        usageGuide: '',
+        tools: [wecomRead, wecomWrite],
+      },
+      {
+        packCode: 'sys_agent_ops',
+        displayName: '私有技能管理',
+        description: '技能资产沉淀',
+        executionMode: 'sync',
+        preload: false,
+        requiredPermissions: ['agent.config.manage'],
+        minPlanCode: 'TRIAL',
+        usageGuide: '',
+        tools: [agentOpsWrite],
+      },
+      {
+        packCode: 'open_desktop',
+        displayName: '桌面端执行',
+        description: '桌面执行',
+        executionMode: 'async_hands',
+        preload: false,
+        requiredPermissions: ['workspace.chat'],
+        minPlanCode: 'TRIAL',
+        usageGuide: '',
+        tools: [desktopScan, desktopZhihu],
+      },
+    ]);
+
+    const privateSkillBindings = [
+      { packCode: 'sys_wecom' as const, access: 'READ_ONLY' as const, preload: true },
+      { packCode: 'sys_agent_ops' as const, access: 'FULL' as const, preload: true },
+    ];
+    // 1) 老板侧：sys_wecom 只留只读工具；sys_agent_ops（pack.preload=false 被 binding.preload=true 覆写）进预载池；未绑定的 open_desktop 不可见
+    const ownerPruned = registry.pruneForContext(ownerCtx, 'TRIAL', { packBindings: privateSkillBindings });
+    expect(ownerPruned.preloadedTools.map((t) => t.name)).toEqual([
+      'sys_wecom_daily_brief',
+      'sys_agent_upsert_private_skill',
+    ]);
+    expect(ownerPruned.preloadedPackCodes.has('sys_wecom')).toBe(true);
+    expect(ownerPruned.preloadedPackCodes.has('sys_agent_ops')).toBe(true);
+    expect(ownerPruned.onDemandPacks.size).toBe(0);
+
+    // 2) 运营专员无 agent.config.manage：sys_agent_ops 写工具被剪枝不可见
+    const opPruned = registry.pruneForContext(operatorCtx, 'TRIAL', { packBindings: privateSkillBindings });
+    expect(opPruned.preloadedTools.map((t) => t.name)).toEqual(['sys_wecom_daily_brief']);
+
+    // 3) TOOL_ALLOWLIST 严格白名单（radar 仅拿 desktop_comments_scan，拿不到 desktop_zhihu_article）
+    const radarBindings = [
+      {
+        packCode: 'open_desktop' as const,
+        access: 'TOOL_ALLOWLIST' as const,
+        allowedToolNames: ['desktop_comments_scan'],
+        preload: true,
+      },
+    ];
+    const radarPruned = registry.pruneForContext(ownerCtx, 'TRIAL', { packBindings: radarBindings });
+    expect(radarPruned.preloadedTools.map((t) => t.name)).toEqual(['desktop_comments_scan']);
+
+    // 4) 跨 Worker 恢复双桶合并查找：pack.preload=false + binding.preload=true 恢复成功，READ_ONLY 写工具恢复返回 null
+    const recoveredWrite = registry.resolveToolForContext(
+      ownerCtx,
+      'TRIAL',
+      'sys_agent_ops',
+      'sys_agent_upsert_private_skill',
+      { packBindings: privateSkillBindings },
+    );
+    expect(recoveredWrite?.name).toBe('sys_agent_upsert_private_skill');
+
+    const blockedReadOnlyWrite = registry.resolveToolForContext(
+      ownerCtx,
+      'TRIAL',
+      'sys_wecom',
+      'sys_wecom_prepare_wakeup',
+      { packBindings: privateSkillBindings },
+    );
+    expect(blockedReadOnlyWrite).toBeNull();
+
+    // 5) 空 packBindings 专项员工零挂载
+    const emptyPruned = registry.pruneForContext(ownerCtx, 'PRO', { packBindings: [] });
+    expect(emptyPruned.preloadedTools).toHaveLength(0);
+    expect(emptyPruned.onDemandPacks.size).toBe(0);
   });
 
   it('SYS_KB_GOVERNANCE_SPECS 正确注册且破坏性操作标记 isHardRedline=true（F-08）', () => {

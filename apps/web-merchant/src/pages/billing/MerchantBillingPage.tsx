@@ -468,7 +468,7 @@ export function MerchantBillingPage() {
         heldPoints={summary.heldPoints}
         overdraftPoints={summary.overdraftPoints}
         telecomAmount={`¥${telecomYuan}`}
-        telecomHint="用于 AI 外呼专线通话扣费"
+        telecomHint="预留企业通讯专线余额"
       />
 
       {/* 积分构成 / 变动流水 */}

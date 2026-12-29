@@ -17,7 +17,7 @@ export interface CreditPackModalProps {
   readonly onOrderCreated: (order: OrderSummaryDto) => void;
 }
 
-/** 商家端能量点加油包选购弹窗（FR-03：阶梯包 + PRO 8.5 折/大客定制折扣 + 百点单价） */
+/** 商家端积分加油包选购弹窗（FR-03：阶梯包 + PRO 8.5 折/大客定制折扣 + 百积分单价） */
 export function CreditPackModal(props: CreditPackModalProps) {
   const [packs, setPacks] = useState<readonly PublicCatalogSkuDto[]>([]);
   const [loadingPacks, setLoadingPacks] = useState(false);
@@ -117,12 +117,12 @@ export function CreditPackModal(props: CreditPackModalProps) {
       onOpenChange={props.onOpenChange}
       size="xl"
       appearance="shop"
-      title="购买能量点加油包"
-      description="支付后立即到账，有效期 12 个月，全门店与全部 AI 员工通用"
+      title="购买积分加油包"
+      description="支付后立即到账，有效期 12 个月，全门店与全部数字员工通用"
       footer={
         <div className="billing-shop-buy w-full">
           <div>
-            <b>{quote ? `到账 ${quote.grantPoints.toLocaleString()} 点` : '请选择加油包'}</b>
+            <b>{quote ? `到账 ${quote.grantPoints.toLocaleString()} 积分` : '请选择加油包'}</b>
             <small>
               {quote
                 ? `原价 ¥${microsToYuanString(quote.listAmountMicros)}${quote.discountAmountMicros > 0 ? ` · 优惠 ¥${microsToYuanString(quote.discountAmountMicros)}` : ''}`
@@ -150,7 +150,7 @@ export function CreditPackModal(props: CreditPackModalProps) {
     >
       <div className="space-y-5">
         <BillingShopTitle
-          title="为数字员工补充能量"
+          title="为数字员工补充积分"
           description={`全门店共享 · 有效期 12 个月 · ${hasDiscount ? `当前套餐享 ${discountBps / 1000} 折` : '一次购买，按需使用'}`}
         />
 
@@ -177,8 +177,8 @@ export function CreditPackModal(props: CreditPackModalProps) {
                   key={sku.skuCode}
                   packs
                   disabled={submitting}
-                  name={`${points.toLocaleString()} 点`}
-                  description={per100PointsMicros > 0 ? `每 100 点约 ¥${microsToYuanString(per100PointsMicros)}` : sku.description}
+                  name={`${points.toLocaleString()} 积分`}
+                  description={per100PointsMicros > 0 ? `每 100 积分约 ¥${microsToYuanString(per100PointsMicros)}` : sku.description}
                   tint={index === 0 ? 'blue' : index === 1 ? 'teal' : 'gold'}
                   selected={selected}
                   leading={<BillingCoinStack count={coinCount} />}
@@ -197,6 +197,9 @@ export function CreditPackModal(props: CreditPackModalProps) {
             <div className="w-36">
               <TextInput
                 {...control}
+                name="creditPackQuantity"
+                autoComplete="off"
+                inputMode="numeric"
                 disabled={submitting}
                 type="number"
                 min={1}
@@ -217,8 +220,8 @@ export function CreditPackModal(props: CreditPackModalProps) {
         ) : quote ? (
           <Surface tone="subtle" radius="lg" padding="md" className="space-y-2">
             <div className="flex items-center justify-between">
-              <Text size="label" tone="muted">到账能量点</Text>
-              <Text size="label" weight="semibold" mono>{quote.grantPoints.toLocaleString()} 点</Text>
+              <Text size="label" tone="muted">到账积分</Text>
+              <Text size="label" weight="semibold" mono>{quote.grantPoints.toLocaleString()} 积分</Text>
             </div>
             <div className="flex items-center justify-between">
               <Text size="label" tone="muted">原价小计</Text>

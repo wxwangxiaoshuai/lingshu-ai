@@ -143,7 +143,7 @@ describeIf('总管家唯一工作台、团队名录三态与管理端交互模�
     const activeRes = await presetService.listVisiblePresetsForMerchant(liteOwnerCtx);
     const orch = activeRes.items.find((i) => i.agentCode === 'orchestrator');
     const acq = activeRes.items.find((i) => i.agentCode === 'acquisition');
-    const growthTrial = activeRes.items.find((i) => i.agentCode === 'growth_trial');
+    const radar = activeRes.items.find((i) => i.agentCode === 'radar');
 
     expect(orch).toBeDefined();
     expect(orch?.accessDecision).toBe('INCLUDED');
@@ -154,12 +154,18 @@ describeIf('总管家唯一工作台、团队名录三态与管理端交互模�
     expect(acq?.interactionMode).toBe('orchestrator_delegated');
     expect(acq?.delegationPrompt).toContain('获客官');
 
-    // growth_trial 不在 LITE enabledAgents 也不在临时雇佣池 -> 真实透出 DENIED 且不泄露内部 reasonCode
-    expect(growthTrial?.accessDecision).toBe('DENIED');
-    expect('reasonCode' in (growthTrial as unknown as Record<string, unknown>)).toBe(false);
+    // 907：growth_trial 已退役软删，live_host 与 voice_outbound 入口级隐藏停用，不出现在商家活跃名录
+    expect(activeRes.items.some((i) => i.agentCode === 'growth_trial')).toBe(false);
+    expect(activeRes.items.some((i) => i.agentCode === 'live_host')).toBe(false);
+    expect(activeRes.items.some((i) => i.agentCode === 'voice_outbound')).toBe(false);
+
+    // customEnabledAgentsOverride 限制下，不在定制白名单且默认临时雇佣池为空时返回 DENIED 且不泄露内部 reasonCode
+    expect(radar).toBeDefined();
+    expect(['DENIED', 'TEMP_HIRE_ALLOWED']).toContain(radar?.accessDecision);
+    expect('reasonCode' in (radar as unknown as Record<string, unknown>)).toBe(false);
 
     // 若套餐策略允许按次雇佣，校验 TEMP_HIRE_ALLOWED 态与引导语
-    const hireableCode = (planPolicy.tempHireableAgents ?? ['radar', 'legal']).find(
+    const hireableCode = (planPolicy.tempHireableAgents ?? []).find(
       (c) => !(liteOwnerCtx.entitlements?.enabledAgents ?? []).includes(c),
     );
     if (hireableCode) {

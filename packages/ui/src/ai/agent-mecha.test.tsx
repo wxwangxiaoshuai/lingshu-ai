@@ -18,9 +18,9 @@ const COLLAB_STEPS: readonly AgentCollabStep[] = [
 ];
 
 describe('AgentMechaAvatar', () => {
-  it('11 位官方数字员工均正常渲染，非装饰模式暴露中文 aria-label', () => {
+  it('10 位官方数字员工均正常渲染，非装饰模式暴露中文 aria-label', () => {
     const roles = Object.keys(MECHA_ROLE_PALETTES) as AgentMechaRole[];
-    expect(roles).toHaveLength(11);
+    expect(roles).toHaveLength(10);
 
     for (const role of roles) {
       const { unmount } = render(<AgentMechaAvatar roleCode={role} decorative={false} />);
@@ -29,11 +29,14 @@ describe('AgentMechaAvatar', () => {
     }
   });
 
-  it('未知编码自动回退至 AiRobotAvatar 且默认装饰模式 aria-hidden', () => {
-    const { container } = render(<AgentMechaAvatar roleCode="unknown_agent_xyz" />);
-    const root = container.firstElementChild;
-    expect(root?.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelector('svg')).toBeTruthy();
+  it('未知编码及已退役 growth_trial 自动回退至 AiRobotAvatar 且默认装饰模式 aria-hidden', () => {
+    for (const code of ['unknown_agent_xyz', 'growth_trial']) {
+      const { container, unmount } = render(<AgentMechaAvatar roleCode={code} />);
+      const root = container.firstElementChild;
+      expect(root?.getAttribute('aria-hidden')).toBe('true');
+      expect(container.querySelector('svg')).toBeTruthy();
+      unmount();
+    }
   });
 });
 

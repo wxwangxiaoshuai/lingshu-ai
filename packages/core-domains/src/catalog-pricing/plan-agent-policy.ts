@@ -61,7 +61,9 @@ export async function loadPlanAgentAccessPolicy(deps: {
     }
   }
 
-  const matched = skus.find((s) => s.skuType === 'PLAN' && s.planCode === deps.planCode);
+  const matched = skus.find(
+    (s) => (s.skuType === 'PLAN' || s.skuType === 'TRIAL_PACK') && s.planCode === deps.planCode,
+  );
   const payload = matched?.payload as Record<string, unknown> | undefined;
   const enabledAgents = Array.isArray(payload?.enabledAgents)
     ? payload.enabledAgents.filter((x): x is string => typeof x === 'string')

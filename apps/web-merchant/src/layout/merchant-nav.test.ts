@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildMerchantNav } from './merchant-nav';
 
-const ACTIVE_PATHS = ['/workbench', '/agents', '/reach', '/approvals', '/assets', '/dashboard', '/geo', '/viral', '/knowledge', '/crm', '/scrm', '/settings'];
+const ACTIVE_PATHS = ['/workbench', '/agents', '/approvals', '/assets', '/dashboard', '/geo', '/viral', '/knowledge', '/crm', '/scrm', '/settings'];
 const COMING_SOON_PATHS: string[] = [];
 
 function activePaths(result: ReturnType<typeof buildMerchantNav>): string[] {
@@ -9,20 +9,14 @@ function activePaths(result: ReturnType<typeof buildMerchantNav>): string[] {
   return all.flatMap((g) => g.items.map((i) => i.path));
 }
 
-describe('buildMerchantNav：角色 × 权益矩阵与即将上线收敛（BR-06 / FR-02）', () => {
-  it('老板：12 条已上线路由位于主侧栏，无未上线占位路由，设置固定底部', () => {
-    const r = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: ['reach'] }, pendingApprovalCount: 0 });
+describe('buildMerchantNav：角色 × 权益矩阵与即将上线收敛（BR-06 / FR-02 / 907 AC-08）', () => {
+  it('老板：11 条已上线路由位于主侧栏（不含已收口的 /reach），无未上线占位路由，设置固定底部', () => {
+    const r = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 0 });
     expect(activePaths(r).sort()).toEqual([...ACTIVE_PATHS].sort());
     expect(r.comingSoonItems.map((i) => i.path).sort()).toEqual([...COMING_SOON_PATHS].sort());
     expect(r.footerGroup?.id).toBe('settings');
     expect(r.groups.map((g) => g.id)).toEqual(['workspace', 'tools']);
-    expect(r.groups.flatMap((g) => g.items).find((i) => i.id === 'reach')?.locked).toBe(false);
-  });
-
-  it('无 reach 权益：入口保留并带锁标与提示，路径不变', () => {
-    const r = buildMerchantNav({ role: 'tenant_owner', tenant: { entitlementKeys: [] }, pendingApprovalCount: 0 });
-    const reach = r.groups.flatMap((g) => g.items).find((i) => i.id === 'reach');
-    expect(reach).toMatchObject({ path: '/reach', locked: true, lockHint: '需升级套餐开通' });
+    expect(r.groups.flatMap((g) => g.items).find((i) => i.id === 'reach')).toBeUndefined();
   });
 
   it('待审批数：徽标挂在审批中心；>99 显示 99+；为 0 时不显示', () => {

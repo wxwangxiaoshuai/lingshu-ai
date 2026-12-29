@@ -60,19 +60,19 @@ export function DowngradeDialog(props: DowngradeDialogProps) {
     >
       <div className="space-y-4">
         <InlineCallout tone="info">
-          下周期切换为「轻量获客组」后，您的门店、员工账号、桌面端与全部历史数据均不受任何影响（零冻结、零删除）。仅高阶 AI 员工转为按次临时雇佣，免费素材空间调整为 20 GB（超额部分按天从能量点灵活抵扣，清理即停）。
+          下周期切换为「轻量获客组」后，您的门店、员工账号、桌面端与全部历史数据均不受任何影响（零冻结、零删除），全员 8 位专业数字员工继续保持随时待命；仅月赠积分、免费素材空间（超额部分按天从积分灵活抵扣，清理即停）与部分业务配额按新方案调整。
         </InlineCallout>
 
         <Surface tone="subtle" radius="md" padding="md" className="space-y-2.5">
           <Text size="label" weight="semibold">下周期权益变化对照</Text>
           <Divider />
           <div className="flex items-center justify-between">
-            <Text size="label" tone="muted">高阶 AI 员工（雷达/外呼/法务/直播等）</Text>
-            <Text size="label">全员在编 → 按次临时雇佣（20 点/次）</Text>
+            <Text size="label" tone="muted">数字员工团队</Text>
+            <Text size="label">全员 8 位专业数字员工随时待命</Text>
           </div>
           <div className="flex items-center justify-between">
-            <Text size="label" tone="muted">月赠能量点（均享 50% 结转）</Text>
-            <Text size="label" mono>55,000 → 15,000 点/月</Text>
+            <Text size="label" tone="muted">月赠积分（均享 50% 结转）</Text>
+            <Text size="label" mono>55,000 → 15,000 积分/月</Text>
           </div>
           <div className="flex items-center justify-between">
             <Text size="label" tone="muted">免费素材空间</Text>

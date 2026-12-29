@@ -247,7 +247,7 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                 <Tag tone="turquoise">立得 {(trialSku.payload.grantPoints ?? 5000).toLocaleString()} 积分</Tag>
               </div>
               <Text size="label" tone="muted">
-                新客 ¥9.9 体验完整 AI 获客流程 · {trialSku.payload.validDays ?? 30} 天有效，先面试 1 名 AI 员工跑通首条线索再决定转正
+                新客 ¥9.9 体验完整 AI 获客流程 · {trialSku.payload.validDays ?? 30} 天有效，全员 8 位专业数字员工随时待命，先跑通首条线索再决定转正
               </Text>
             </div>
             <div className="flex items-center gap-3">
@@ -289,7 +289,8 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                 : sku.basePriceMicros;
               const planCode = sku.planCode ?? 'LITE';
               const perks = [
-                `每月 ${(sku.payload.monthlyGrantPoints ?? 0).toLocaleString()} 点`,
+                '全员 8 位专业数字员工随时待命',
+                `每月 ${(sku.payload.monthlyGrantPoints ?? 0).toLocaleString()} 积分`,
                 `${sku.payload.freeStorageGb ?? 0} GB 素材空间`,
                 `${sku.payload.cloudConcurrencyLimit ?? 1} 路云端并发`,
                 (sku.payload.creditPackDiscountBps ?? 10000) < 10000

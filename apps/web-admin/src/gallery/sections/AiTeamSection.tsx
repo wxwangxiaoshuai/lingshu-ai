@@ -46,15 +46,14 @@ import { Section, Specimen } from '../Section';
 const MECHA_ROLES: readonly { readonly code: AgentMechaRole; readonly name: string }[] = [
   { code: 'orchestrator', name: 'AI 经营总管家' },
   { code: 'acquisition', name: '获客官' },
-  { code: 'wecom_basic', name: '企微基础客服' },
+  { code: 'wecom_basic', name: '企微私域管家' },
   { code: 'legal', name: 'AI 法务官' },
   { code: 'geo', name: 'GEO 专员' },
-  { code: 'radar', name: '评论截流雷达' },
-  { code: 'growth_trial', name: '体验数字员工' },
+  { code: 'radar', name: '全域拓客雷达' },
   { code: 'voice_outbound', name: 'AI 外呼专员' },
   { code: 'live_host', name: '数字人直播场控' },
-  { code: 'multi_store_brain', name: '多店经营大脑' },
-  { code: 'private_skill', name: '销冠私有技能' },
+  { code: 'multi_store_brain', name: '经营分析大脑' },
+  { code: 'private_skill', name: 'AI 销冠教练' },
 ];
 
 const DEMO_COLLAB_STEPS: readonly AgentCollabStep[] = [
@@ -144,8 +143,8 @@ export function AiTeamSection() {
   const [canvasMode, setCanvasMode] = useState<'empty' | 'active' | 'readonly'>('active');
 
   return (
-    <Section id="ai-team" title="数字员工与跨 Agent 对话" hint="11 角色全 Token 机甲头像、本地协作舞台与无会话栏独立 Agent 对话视图。">
-      <Specimen label="AgentMechaAvatar（11 官方角色 + 未知编码回退）" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+    <Section id="ai-team" title="数字员工与跨 Agent 对话" hint="10 角色全 Token 机甲头像、本地协作舞台与无会话栏独立 Agent 对话视图。">
+      <Specimen label="AgentMechaAvatar（10 官方角色 + 未知编码回退）" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
         {MECHA_ROLES.map((item) => (
           <Surface key={item.code} tone="subtle" padding="sm" radius="md" className="flex flex-col items-center gap-1.5 text-center">
             <AgentMechaAvatar roleCode={item.code} size="lg" />

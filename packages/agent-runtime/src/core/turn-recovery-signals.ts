@@ -98,7 +98,13 @@ export async function ensureDynamicToolLoaded(
       ? (evidenceRefsJson['systemPackCode'] as SystemCapabilityPackCode)
       : null;
   if (packCode && deps.resolveSystemPackTool) {
-    const spec = await deps.resolveSystemPackTool(deps.ctx, packCode, toolName);
+    const spec = await deps.resolveSystemPackTool(
+      deps.ctx,
+      packCode,
+      toolName,
+      deps.agentCode,
+      deps.presetVersion,
+    );
     if (spec) {
       recoveredDynamicTools.set(spec.name, spec);
     }
@@ -167,7 +173,13 @@ export async function preloadDynamicToolsForPendingCalls(
     for (const toolName of missingNames) {
       if (recoveredDynamicTools.has(toolName)) continue;
       for (const packCode of systemPackCodes) {
-        const spec = await deps.resolveSystemPackTool(deps.ctx, packCode, toolName);
+        const spec = await deps.resolveSystemPackTool(
+          deps.ctx,
+          packCode,
+          toolName,
+          deps.agentCode,
+          deps.presetVersion,
+        );
         if (spec) {
           recoveredDynamicTools.set(spec.name, spec);
           break;

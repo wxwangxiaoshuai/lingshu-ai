@@ -110,7 +110,7 @@ export function createSysNavPack(): SystemCapabilityPack {
     preload: true,
     requiredPermissions: ['workspace.chat'],
     minPlanCode: 'TRIAL',
-    usageGuide: '仅当需要引导用户前往后台执行重运维（如删整库、充值、企业认证）或查看全量列表时调用 sys_nav_open。',
+    usageGuide: '仅当需要引导用户前往后台执行重运维（如删整库、充值、权限设置）或查看全量列表时调用 sys_nav_open。',
     tools: [openTool],
   };
 }

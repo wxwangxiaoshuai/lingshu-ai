@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentSystemPackBindingSchema } from './system-capability-pack.js';
 import type {
   AgentConnectorPolicy,
   AgentKbPolicy,
@@ -63,6 +64,14 @@ export const HarnessRunPolicyInputSchema = z
       .int('防抖合并窗口须为整数')
       .min(0, '防抖合并窗口不能小于 0')
       .max(10_000, '防抖合并窗口不能超过 10000 毫秒')
+      .optional(),
+    systemPackBindings: z
+      .array(AgentSystemPackBindingSchema)
+      .max(18, '单岗位原生能力包数量不能超过 18 个')
+      .refine(
+        (list) => new Set(list.map((b) => b.packCode)).size === list.length,
+        'systemPackBindings 中不允许出现重复的 packCode',
+      )
       .optional(),
   })
   .strict();

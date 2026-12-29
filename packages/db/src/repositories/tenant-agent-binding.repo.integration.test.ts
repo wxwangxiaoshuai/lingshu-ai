@@ -254,11 +254,13 @@ describeDb('tenantAgentBindingRepository & 0036 PG integration', () => {
       expect(sk?.requiredConnectors).toEqual([]);
     });
 
-    // 幂等 Seed 连续跑两次验证：第二次全部跳过
+    // 幂等 Seed 连续跑两次验证：第二次全部跳过且无升级/退役变更
     await seedOfficialAgentCapabilities(handle.db);
     const secondRun = await seedOfficialAgentCapabilities(handle.db);
     expect(secondRun.skills.createdCount).toBe(0);
+    expect(secondRun.skills.upgradedCount).toBe(0);
     expect(secondRun.presets.createdCount).toBe(0);
-    expect(secondRun.presets.skippedCount).toBe(11);
+    expect(secondRun.presets.upgradedCount).toBe(0);
+    expect(secondRun.presets.skippedCount).toBe(10);
   });
 });

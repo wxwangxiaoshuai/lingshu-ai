@@ -1,5 +1,11 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { AppError, IdFactory, type TenantIndustry, type TenantSubIndustry } from '@lingshu/shared';
+import {
+  ACTIVE_OFFICIAL_AI_AGENT_CODES,
+  AppError,
+  IdFactory,
+  type TenantIndustry,
+  type TenantSubIndustry,
+} from '@lingshu/shared';
 import type { LingShuDb, RawTx } from '../client.js';
 import { tenantGuardStorage } from '../tenant-guard.js';
 import { stores, tenants, users } from '../schema/tenant.js';
@@ -48,7 +54,7 @@ const DEFAULT_TRIAL_SNAPSHOT: Record<string, unknown> = {
   creditPackDiscountBps: 10_000,
   carryoverRateBps: 0,
   allowTempHire: false,
-  enabledAgents: ['orchestrator', 'growth_trial'],
+  enabledAgents: [...ACTIVE_OFFICIAL_AI_AGENT_CODES],
   canExecuteActiveAiTasks: false,
 };
 

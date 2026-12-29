@@ -5,6 +5,7 @@ import type { AgentThreadId, AgentTurnId, AssetId, FileId, SessionId } from './i
 import type { ModalityKey } from './model-runtime.js';
 import type { ComplianceAnnotationItem } from './realtime.js';
 import type { ActiveTurnViewDto, AgentTurnStatus, QueuedTurnViewDto } from './agent-durable.js';
+import type { AgentSystemPackBinding } from './system-capability-pack.js';
 
 /** Agent 会话生命周期状态 */
 export const AGENT_SESSION_STATUSES = ['ACTIVE', 'ARCHIVED'] as const;
@@ -114,6 +115,8 @@ export interface HarnessRunPolicyInput {
   readonly debounceMs?: number;
   readonly outputComplianceMode?: AgentOutputComplianceMode;
   readonly thinkingMode?: AgentThinkingMode;
+  /** 专项数字员工原生能力包装配清单（总管家留空保持全量 18 包语义） */
+  readonly systemPackBindings?: readonly AgentSystemPackBinding[];
 }
 
 export interface ResolvedHarnessRunPolicy {
@@ -128,6 +131,8 @@ export interface ResolvedHarnessRunPolicy {
   readonly debounceMs: number;
   readonly outputComplianceMode: AgentOutputComplianceMode;
   readonly thinkingMode: AgentThinkingMode;
+  /** 专项数字员工原生能力包装配清单（未配置时省略该键，不强塞空数组破坏总管家全量包语义） */
+  readonly systemPackBindings?: readonly AgentSystemPackBinding[];
 }
 
 function clampInt(val: number | undefined, spec: { readonly default: number; readonly min: number; readonly max: number }): number {
@@ -135,8 +140,23 @@ function clampInt(val: number | undefined, spec: { readonly default: number; rea
   return Math.min(spec.max, Math.max(spec.min, Math.trunc(val)));
 }
 
+function normalizeSystemPackBindings(
+  bindings: readonly AgentSystemPackBinding[] | undefined,
+): readonly AgentSystemPackBinding[] | undefined {
+  if (bindings === undefined) return undefined;
+  return bindings.map((b) => ({
+    packCode: b.packCode,
+    access: b.access ?? 'FULL',
+    ...(b.access === 'TOOL_ALLOWLIST' && b.allowedToolNames?.length
+      ? { allowedToolNames: [...new Set(b.allowedToolNames)] }
+      : {}),
+    ...(b.preload !== undefined ? { preload: b.preload } : {}),
+  }));
+}
+
 /** 统一钳制函数：任何 Preset / 通道传参均受系统硬天花板保护，杜绝配错拖垮系统 */
 export function resolveHarnessRunPolicy(input: HarnessRunPolicyInput = {}): ResolvedHarnessRunPolicy {
+  const normalizedBindings = normalizeSystemPackBindings(input.systemPackBindings);
   return {
     maxSteps: clampInt(input.maxSteps, AGENT_HARNESS_CEILINGS.maxSteps),
     maxRunCredits: clampInt(input.maxRunCredits, AGENT_HARNESS_CEILINGS.maxRunCredits),
@@ -155,6 +175,8 @@ export function resolveHarnessRunPolicy(input: HarnessRunPolicyInput = {}): Reso
     debounceMs: clampInt(input.debounceMs, AGENT_HARNESS_CEILINGS.debounceMs),
     outputComplianceMode: input.outputComplianceMode ?? 'POST_AUDIT_ANNOTATE',
     thinkingMode: input.thinkingMode ?? 'AUTO',
+    // 未传时严格省略键（保持 undefined），不强塞空数组破坏 orchestrator 全量包语义
+    ...(normalizedBindings !== undefined ? { systemPackBindings: normalizedBindings } : {}),
   };
 }
 

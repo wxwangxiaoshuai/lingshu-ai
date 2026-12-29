@@ -67,28 +67,53 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
     expect(frozenSnap.canExecuteActiveAiTasks).toBe(false);
   });
 
-  it('AC-07 / BR-10: checkAgentAccess 应精确判定 INCLUDED / TEMP_HIRE_ALLOWED / DENIED', () => {
+  it('AC-07 / BR-10: 四档套餐全量放开 8 位正式员工，并保留显式 allowTempHire 引擎能力回归', () => {
     const now = new Date('2026-12-05T00:00:00Z');
     const trialSnap = buildTenantEntitlementsSnapshot({ planCode: 'TRIAL', subscriptionStatus: 'TRIAL', now });
     const liteSnap = buildTenantEntitlementsSnapshot({ planCode: 'LITE', subscriptionStatus: 'ACTIVE', now });
     const proSnap = buildTenantEntitlementsSnapshot({ planCode: 'PRO', subscriptionStatus: 'ACTIVE', now });
+    const enterpriseSnap = buildTenantEntitlementsSnapshot({ planCode: 'ENTERPRISE', subscriptionStatus: 'ACTIVE', now });
     const frozenSnap = buildTenantEntitlementsSnapshot({ planCode: 'PRO', subscriptionStatus: 'FROZEN_READONLY', now });
 
-    expect(checkAgentAccess(liteSnap, 'acquisition')).toEqual({ decision: 'INCLUDED' });
-    expect(checkAgentAccess(liteSnap, 'voice_outbound')).toEqual({
+    // 907 新基线：四档套餐全量放开全部 8 位正式员工，关闭默认临时雇佣
+    for (const snap of [trialSnap, liteSnap, proSnap, enterpriseSnap]) {
+      expect(snap.allowTempHire).toBe(false);
+      expect(snap.enabledAgents).toHaveLength(8);
+      expect(snap.enabledAgents).not.toContain('growth_trial');
+      expect(snap.enabledAgents).not.toContain('live_host');
+      expect(snap.enabledAgents).not.toContain('voice_outbound');
+      for (const code of ['orchestrator', 'acquisition', 'geo', 'wecom_basic', 'radar', 'private_skill', 'multi_store_brain', 'legal']) {
+        expect(checkAgentAccess(snap, code)).toEqual({ decision: 'INCLUDED' });
+      }
+      expect(checkAgentAccess(snap, 'voice_outbound')).toEqual({
+        decision: 'DENIED',
+        reasonCode: 'TEMP_HIRE_NOT_ALLOWED',
+      });
+    }
+
+    // 显式注入 allowTempHire: true 与 tempHireableAgents 时，底层临时雇佣引擎仍正常工作
+    const tempHireSnap = buildTenantEntitlementsSnapshot({
+      planCode: 'LITE',
+      subscriptionStatus: 'ACTIVE',
+      planQuotaOverride: {
+        allowTempHire: true,
+        enabledAgents: ['orchestrator', 'acquisition'],
+      },
+      now,
+    });
+    const tempHirePolicy = {
+      enabledAgents: ['orchestrator', 'acquisition'],
+      tempHireableAgents: ['voice_outbound'],
+    };
+    expect(checkAgentAccess(tempHireSnap, 'voice_outbound', tempHirePolicy)).toEqual({
       decision: 'TEMP_HIRE_ALLOWED',
       meterKey: AGENT_TEMP_HIRE_METER_KEY,
     });
-    expect(checkAgentAccess(liteSnap, 'unknown_agent')).toEqual({
+    expect(checkAgentAccess(tempHireSnap, 'unknown_agent', tempHirePolicy)).toEqual({
       decision: 'DENIED',
       reasonCode: 'AGENT_NOT_HIREABLE',
     });
 
-    expect(checkAgentAccess(trialSnap, 'voice_outbound')).toEqual({
-      decision: 'DENIED',
-      reasonCode: 'TEMP_HIRE_NOT_ALLOWED',
-    });
-    expect(checkAgentAccess(proSnap, 'voice_outbound')).toEqual({ decision: 'INCLUDED' });
     expect(checkAgentAccess(frozenSnap, 'orchestrator')).toEqual({
       decision: 'DENIED',
       reasonCode: 'SUBSCRIPTION_INACTIVE',
@@ -97,16 +122,21 @@ describe('resolveTenantQuota, buildTenantEntitlementsSnapshot & checkAgentAccess
 
   it('W2-5b D7: checkAgentAccess 优先读取 985 套餐正向配置，仅在 customEnabledAgentsOverride 时以定制为准', () => {
     const now = new Date('2026-12-10T00:00:00Z');
-    const liteSnap = buildTenantEntitlementsSnapshot({ planCode: 'LITE', subscriptionStatus: 'ACTIVE', now });
+    const liteTempHireSnap = buildTenantEntitlementsSnapshot({
+      planCode: 'LITE',
+      subscriptionStatus: 'ACTIVE',
+      planQuotaOverride: { allowTempHire: true },
+      now,
+    });
     const dynamicPolicy = {
       enabledAgents: ['orchestrator', 'acquisition', 'custom_sales_bot'],
       tempHireableAgents: ['radar', 'custom_vip_bot'],
     };
 
     // 动态套餐新增的 custom_sales_bot 对老租户实时生效
-    expect(checkAgentAccess(liteSnap, 'custom_sales_bot', dynamicPolicy)).toEqual({ decision: 'INCLUDED' });
-    // 动态可临时雇佣池生效
-    expect(checkAgentAccess(liteSnap, 'custom_vip_bot', dynamicPolicy)).toEqual({
+    expect(checkAgentAccess(liteTempHireSnap, 'custom_sales_bot', dynamicPolicy)).toEqual({ decision: 'INCLUDED' });
+    // 显式开启 allowTempHire 时动态可临时雇佣池生效
+    expect(checkAgentAccess(liteTempHireSnap, 'custom_vip_bot', dynamicPolicy)).toEqual({
       decision: 'TEMP_HIRE_ALLOWED',
       meterKey: AGENT_TEMP_HIRE_METER_KEY,
     });

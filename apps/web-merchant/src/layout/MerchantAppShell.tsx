@@ -17,7 +17,6 @@ import {
   type CommandGroupData,
 } from '@lingshu/ui';
 import { registerMerchantForbiddenHandler } from '../api-client';
-import { KybGateModal } from '../components/KybGateModal';
 import { EnterpriseAdvisorModal } from '../pages/billing/EnterpriseAdvisorModal';
 import { MERCHANT_PRIMARY_ROUTES } from '../router/routes';
 import { useMerchantSession } from '../session/merchant-session';
@@ -311,7 +310,6 @@ export function MerchantAppShell() {
           <Outlet />
         </WorkbenchTextContext.Provider>
       </AppShell>
-      <KybGateModal />
       <EnterpriseAdvisorModal open={advisorOpen} onOpenChange={setAdvisorOpen} />
       <CommandPalette
         open={commandOpen}

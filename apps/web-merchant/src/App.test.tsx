@@ -37,22 +37,17 @@ function renderMerchantApp(initialPath: string, override: MerchantSessionOverrid
 }
 
 describe('@lingshu/web-merchant 商家端页面框架', () => {
-  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏直接展示 11 条已上线路由，账本摘要位于头像弹层', () => {
+  it('AC-01: tenant_owner 访问 / 自动重定向至 /workbench，侧栏直接展示 11 条已上线路由（不含已收口 /reach），账本摘要位于头像弹层', () => {
     renderMerchantApp('/');
 
     expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: '商家端主导航' });
-    // 960 FR-02：主侧栏展示 11 条已上线路由，未上线路由收敛至「即将上线」弹出菜单
+    // 907 AC-08：主侧栏展示 11 条已上线路由（移除 /reach），全部工具已上线无「即将上线」折叠菜单
     const reachable = Array.from(nav.querySelectorAll('li > a')).map((a) => a.getAttribute('href'));
     expect(reachable.sort()).toEqual(
-      ['/workbench', '/agents', '/reach', '/approvals', '/geo', '/viral', '/assets', '/knowledge', '/crm', '/scrm', '/settings'].sort(),
+      ['/workbench', '/agents', '/approvals', '/assets', '/dashboard', '/geo', '/viral', '/knowledge', '/crm', '/scrm', '/settings'].sort(),
     );
-    fireEvent.click(screen.getByRole('button', { name: /即将上线/ }));
-    expect(screen.getByRole('link', { name: '经营驾驶舱' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '追爆中心' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'AI 搜索获客' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '线索中心' })).toBeTruthy();
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: /即将上线/ })).toBeNull();
     const current = screen
       .getAllByRole('link', { name: 'AI 经营总管家' })
       .find((a) => a.getAttribute('aria-current') === 'page');
@@ -112,7 +107,9 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     renderMerchantApp('/settings');
 
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
-    expect(subNav.querySelectorAll('a')).toHaveLength(8);
+    // 907 AC-08：商家端移除企业认证（/settings/kyb）后共 7 个设置子页
+    expect(subNav.querySelectorAll('a')).toHaveLength(7);
+    expect(screen.queryByRole('link', { name: '企业认证' })).toBeNull();
     expect(screen.getByRole('link', { name: '桌面执行端' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '合规与词库' })).toBeTruthy();
     await waitFor(() => {
@@ -128,7 +125,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('heading', { name: '找不到这个页面' })).toBeTruthy();
   });
 
-  it('AC-03: store_manager 访问 /settings 自动跳 /settings/billing，子导航含企业认证，直达 /settings/stores 报 403', () => {
+  it('AC-03: store_manager 访问 /settings 自动跳 /settings/billing，子导航不含企业认证，直达 /settings/stores 报 403', () => {
     const managerOverride: MerchantSessionOverride = {
       user: {
         id: 'usr_mgr_01' as UserId,
@@ -139,9 +136,9 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
 
     renderMerchantApp('/settings', managerOverride);
     const subNav = screen.getByRole('navigation', { name: '设置子导航' });
-    expect(subNav.querySelectorAll('a')).toHaveLength(6);
+    expect(subNav.querySelectorAll('a')).toHaveLength(5);
     expect(screen.getByRole('link', { name: '桌面执行端' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '企业认证' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '企业认证' })).toBeNull();
     expect(screen.getByRole('link', { name: '合规与词库' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '订阅与账本' }).getAttribute('aria-current')).toBe('page');
     cleanup();
@@ -178,7 +175,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('heading', { name: '你暂时没有访问权限' })).toBeTruthy();
   });
 
-  it('AC-03 & P2-01 & P2-04: 未知路由 404（上一步回退首页）、未登录自动跳转登录页、套餐权益引导按角色展示', async () => {
+  it('AC-03 & P2-01 & 907 AC-08: 未知路由 404（上一步回退首页）、未登录自动跳转登录页、已收口入口单跳重定向至工作台', async () => {
     renderMerchantApp('/unknown-page');
     expect(screen.getByRole('heading', { name: '找不到这个页面' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '返回上一页' }));
@@ -192,41 +189,13 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.queryByRole('navigation', { name: '商家端主导航' })).toBeNull();
     cleanup();
 
-    // tenant_owner 访问未开通套餐功能可点击「查看套餐方案」
-    renderMerchantApp('/reach', {
-      tenant: {
-        id: 'tn_starter_01' as TenantId,
-        name: '基础版门店',
-        planCode: 'LITE',
-        planName: '基础版',
-        creditBalance: 1000,
-        telecomBalanceMicros: 0,
-        entitlementKeys: ['workbench', 'dashboard'],
-      },
-    });
-    expect(screen.getByRole('heading', { name: '直播与外呼需升级套餐后开通' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '查看套餐方案' })).toBeTruthy();
-    cleanup();
-
-    // store_operator 无 billing.view 权限时不展示撞 403 的跳转按钮
-    renderMerchantApp('/reach', {
-      user: {
-        id: 'usr_op_02' as UserId,
-        name: '陈小雨',
-        role: 'store_operator',
-      },
-      tenant: {
-        id: 'tn_starter_01' as TenantId,
-        name: '基础版门店',
-        planCode: 'LITE',
-        planName: '基础版',
-        creditBalance: 1000,
-        telecomBalanceMicros: 0,
-        entitlementKeys: ['workbench', 'dashboard'],
-      },
-    });
-    expect(screen.getByText(/请联系企业主理人升级套餐后使用/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '查看套餐方案' })).toBeNull();
+    // 907 AC-08：直访已收口的 /reach、/reach/foo 与 /settings/kyb 均自动重定向回 /workbench，且不弹出 KybGateModal
+    for (const retiredPath of ['/reach', '/reach/foo', '/settings/kyb']) {
+      renderMerchantApp(retiredPath);
+      expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      cleanup();
+    }
   });
 
   it('AC-04 & BR-03: /login 与 /register 渲染独立 AuthLayout；单店/多店判定符合规则', () => {
@@ -281,7 +250,7 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
     expect(screen.getByRole('button', { name: '重置密码' })).toBeTruthy();
   });
 
-  it('987 AC-07: 未认证主理人不再看到返积分福利条，直播/外呼原位打开认证弹窗', async () => {
+  it('907 AC-08: 未认证主理人不再看到返积分福利条，直访 /reach 与 /settings/kyb 自动回工作台且无认证弹窗拦截', () => {
     const unverifiedTenant = {
       id: 'tn_unverified_01' as TenantId,
       name: '新注册餐饮',
@@ -290,72 +259,24 @@ describe('@lingshu/web-merchant 商家端页面框架', () => {
       planName: '体验版',
       creditBalance: 0,
       telecomBalanceMicros: 0,
-      entitlementKeys: ['workbench', 'reach', 'dashboard'],
+      entitlementKeys: ['workbench', 'dashboard'],
     };
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.includes('verification-check')) {
-        return new Response(JSON.stringify({
-          ok: false,
-          error: { code: 'TENANT_UNVERIFIED', message: '请先完成企业认证', action: 'COMPLETE_KYB' },
-          traceId: 'trc_kyb',
-        }), { status: 403, headers: { 'content-type': 'application/json' } });
-      }
-      return new Response(JSON.stringify({
-        ok: true,
-        data: {
-          kybStatus: 'UNSUBMITTED',
-          eligibility: { eligible: false, reasonCode: 'PLAN_ACTIVATION_REQUIRED' },
-          capabilities: { canWithdrawReview: false, canSelfRevoke: false, nextSelfRevokeAllowedAt: null },
-          verification: null,
-        },
-        traceId: 'trc_kyb',
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    });
 
     renderMerchantApp('/workbench', { tenant: unverifiedTenant });
     expect(screen.queryByText(/认证返积分|立返 50/)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     cleanup();
 
     renderMerchantApp('/reach', { tenant: unverifiedTenant });
-    fireEvent.click(await screen.findByRole('button', { name: '查看认证要求（外呼）' }));
-    expect(await screen.findByRole('dialog', { name: '开通外呼需完成企业认证' })).toBeTruthy();
-    expect(await screen.findByRole('button', { name: '暂不开通' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
     cleanup();
 
-    renderMerchantApp('/reach', {
+    renderMerchantApp('/settings/kyb', {
       user: { id: 'usr_mgr_02' as UserId, name: '周店长', role: 'store_manager' },
       tenant: unverifiedTenant,
     });
-    fireEvent.click(await screen.findByRole('button', { name: '查看认证要求（外呼）' }));
-    expect(await screen.findByText('仅企业主理人可办理认证，请联系主理人。')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '查看原件' })).toBeNull();
-    expect(screen.getByRole('button', { name: '我知道了' })).toBeTruthy();
-  });
-
-  it('987 AC-07: 企业认证通过但无有效套餐时，两项能力均不可执行', async () => {
-    const unverifiedTenant = {
-      id: 'tn_unverified_01' as TenantId,
-      name: '新注册餐饮',
-      status: 'INACTIVE' as const,
-      planCode: 'TRIAL' as const,
-      planName: '体验版',
-      creditBalance: 0,
-      telecomBalanceMicros: 0,
-      entitlementKeys: ['workbench', 'reach', 'dashboard'],
-    };
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
-      ok: true,
-      data: { kybStatus: 'APPROVED' },
-      traceId: 'trc_ok',
-    }), { status: 200, headers: { 'content-type': 'application/json' } }));
-
-    renderMerchantApp('/reach', { tenant: unverifiedTenant });
-    expect(await screen.findByText('企业已认证')).toBeTruthy();
-    expect(screen.getByText('外呼需要有效的付费套餐')).toBeTruthy();
-    expect(screen.getByText('直播需要有效的付费套餐')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '已就绪' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'AI 经营总管家' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

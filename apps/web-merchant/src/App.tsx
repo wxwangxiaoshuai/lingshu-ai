@@ -2,7 +2,6 @@ import { AssetsPage } from './pages/AssetsPage';
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
 import { AppErrorBoundary, AppToaster, ComingSoonState, PageContainer } from '@lingshu/ui';
 import { MerchantAppShell } from './layout/MerchantAppShell';
-import { ReachEntryPage } from './pages/ReachEntryPage';
 import { InviteJoinPage } from './pages/InviteJoinPage';
 import { MerchantForgotPasswordPage } from './pages/MerchantForgotPasswordPage';
 import { MerchantLoginPage } from './pages/MerchantLoginPage';
@@ -16,7 +15,6 @@ import { WorkbenchPage } from './pages/WorkbenchPage';
 import { CashierPage } from './pages/orders/CashierPage';
 import { MerchantOrdersPage } from './pages/orders/MerchantOrdersPage';
 import { MerchantBillingPage } from './pages/billing/MerchantBillingPage';
-import { MerchantKybPage } from './pages/kyb/MerchantKybPage';
 import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
 import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
 import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
@@ -64,7 +62,6 @@ export function App() {
       route.id !== 'agents' &&
       route.id !== 'approvals' &&
       route.id !== 'settings' &&
-      route.id !== 'reach' &&
       route.id !== 'assets' &&
       route.id !== 'knowledge' &&
       route.id !== 'crm' &&
@@ -73,7 +70,6 @@ export function App() {
       route.id !== 'viral' &&
       route.id !== 'dashboard',
   );
-  const reachRoute = MERCHANT_PRIMARY_ROUTES.find((route) => route.id === 'reach');
 
   return (
     <AppErrorBoundary>
@@ -151,20 +147,11 @@ export function App() {
             }
           />
 
-          {reachRoute ? (
-            <Route
-              path={reachRoute.path}
-              element={
-                <MerchantRouteGuard
-                  requiredPermissions={reachRoute.requiredPermissions}
-                  entitlementKey={reachRoute.entitlementKey}
-                  entitlementLabel={reachRoute.label}
-                >
-                  <ReachEntryPage />
-                </MerchantRouteGuard>
-              }
-            />
-          ) : null}
+          {/* 907 入口级收口：旧书签直访 /reach 与 /settings/kyb 单跳重定向回工作台 */}
+          <Route path="/reach" element={<Navigate to="/workbench" replace />} />
+          <Route path="/reach/*" element={<Navigate to="/workbench" replace />} />
+          <Route path="/settings/kyb" element={<Navigate to="/workbench" replace />} />
+          <Route path="/settings/kyb/*" element={<Navigate to="/workbench" replace />} />
 
           <Route
             path="/approvals"
@@ -214,7 +201,6 @@ export function App() {
                 requiredPermissions={[
                   'store.manage',
                   'team.manage',
-                  'kyb.submit',
                   'compliance.manage',
                   'billing.view',
                   'desktop.bind',
@@ -237,8 +223,6 @@ export function App() {
                       <StoresSettingsPage />
                     ) : sub.id === 'team' ? (
                       <TeamSettingsPage />
-                    ) : sub.id === 'kyb' ? (
-                      <MerchantKybPage />
                     ) : sub.id === 'compliance' ? (
                       <MerchantCompliancePage />
                     ) : sub.id === 'orders' ? (

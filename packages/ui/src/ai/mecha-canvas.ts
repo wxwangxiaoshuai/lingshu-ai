@@ -1,6 +1,6 @@
 import type { AgentMechaRole } from './mecha-parts.js';
 
-/** 11 位官方数字员工在原型 team-art.js / auth.html 中的固定角色索引 */
+/** 10 位官方数字员工在原型 team-art.js / auth.html 中的固定角色索引（已移除退役的 growth_trial） */
 export const MECHA_ROLE_INDEX: Readonly<Record<AgentMechaRole, number>> = {
   orchestrator: 0,
   acquisition: 1,
@@ -8,7 +8,6 @@ export const MECHA_ROLE_INDEX: Readonly<Record<AgentMechaRole, number>> = {
   wecom_basic: 3,
   geo: 4,
   radar: 5,
-  growth_trial: 6,
   voice_outbound: 7,
   live_host: 8,
   multi_store_brain: 9,

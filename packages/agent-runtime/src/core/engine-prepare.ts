@@ -89,6 +89,58 @@ export type PushSessionEventFn = (
   extra?: { readonly ignorable?: true; readonly surfaceOp?: LingshuSessionEvent['surfaceOp'] },
 ) => void;
 
+const ROLEPLAY_SKILL_CODE = 'sales_newbie_roleplay';
+const ROLEPLAY_EXIT_PATTERN = /结束对练|退出对练|停止对练|结束演练|不练了/;
+const ROLEPLAY_MAX_CONTINUATION_TURNS = 12;
+
+/**
+ * 识别工作台单会话内「AI 销冠教练」新人实战对练的连续多轮续态（抗历史压缩防漂移）：
+ * 从未压缩的完整 loadedEvents 倒序扫描，避免 keepRecentMessages=6 触发压缩后丢失对练身份。
+ */
+export function detectSalesRoleplayState(
+  loadedEvents: readonly LingshuSessionEvent[],
+  currentUserText: string,
+  currentSelectedSkillCodes: readonly string[],
+  excludeTurnId?: string,
+): 'NONE' | 'CONTINUE' | 'WRAP_UP' {
+  // 本轮已显式预载该技能或显式切入其他技能时不再追加续态尾注
+  if (currentSelectedSkillCodes.includes(ROLEPLAY_SKILL_CODE)) return 'NONE';
+  if (currentSelectedSkillCodes.length > 0) return 'NONE';
+
+  let turnsSinceActivation = 0;
+  let activated = false;
+  for (let i = loadedEvents.length - 1; i >= 0; i -= 1) {
+    const evt = loadedEvents[i]!;
+    if (evt.type === 'user/message') {
+      // Durable 重试时跳过本轮已落库的 user/message，避免将本轮“结束对练”误判为历史退出或重复计轮
+      if (excludeTurnId && evt.data['turnId'] === excludeTurnId) {
+        continue;
+      }
+      const text = typeof evt.data['text'] === 'string' ? evt.data['text'] : '';
+      const codes = Array.isArray(evt.data['selectedSkillCodes'])
+        ? evt.data['selectedSkillCodes'].filter((x): x is string => typeof x === 'string')
+        : [];
+      if (codes.includes(ROLEPLAY_SKILL_CODE)) {
+        activated = true;
+        break;
+      }
+      if (codes.length > 0 || ROLEPLAY_EXIT_PATTERN.test(text)) {
+        return 'NONE';
+      }
+      turnsSinceActivation += 1;
+      if (turnsSinceActivation > ROLEPLAY_MAX_CONTINUATION_TURNS) return 'NONE';
+    } else if (evt.type === 'tool/result' && evt.data['toolName'] === 'skill_load') {
+      const output = typeof evt.data['output'] === 'string' ? evt.data['output'] : '';
+      if (output.includes(ROLEPLAY_SKILL_CODE)) {
+        activated = true;
+        break;
+      }
+    }
+  }
+  if (!activated) return 'NONE';
+  return ROLEPLAY_EXIT_PATTERN.test(currentUserText) ? 'WRAP_UP' : 'CONTINUE';
+}
+
 export type TempHireEntryGateOutcome =
   | { readonly kind: 'SUSPEND_HITL'; readonly suspendedApprovalId: string }
   | {
@@ -451,14 +503,18 @@ export async function prepareRunContext(deps: {
   pluginCtx.state.set('isOrchestrator', isOrchestrator);
   pluginCtx.state.set('agentConnectorPolicy', connectorPolicy);
 
-  // 总管家专属 SystemCapabilityPack 前置剪枝与预载工具挂载（FR-01：专项员工 100% 隔离；无人值守模式仅放行白名单只读工具）
+  // 统一 SystemCapabilityPack 前置剪枝与预载工具挂载：
+  // - 总管家（orchestrator）：packBindings=undefined，沿用全量 18 包预载 + 按需解锁
+  // - 专项员工：仅当 preset.harnessPolicy.systemPackBindings 非空时按岗位白名单与 access 强制剪枝挂载
   const unattendedReadOnlyMode = input.unattendedReadOnlyMode === true;
   const webSearchMode = input.webSearchMode ?? 'AUTO';
-  if (isOrchestrator && deps.systemPackRegistry) {
+  const effectiveBindings = isOrchestrator ? undefined : preset.harnessPolicy?.systemPackBindings;
+  if (deps.systemPackRegistry && (isOrchestrator || (effectiveBindings && effectiveBindings.length > 0))) {
     const tenantPlanCode = input.ctx.entitlements?.planCode ?? 'LITE';
     const prunedView = deps.systemPackRegistry.pruneForContext(input.ctx, tenantPlanCode, {
       unattendedReadOnlyMode,
       ...(webSearchMode === 'OFF' ? { excludePackCodes: ['open_web'] } : {}),
+      ...(effectiveBindings ? { packBindings: effectiveBindings } : {}),
     });
     pluginCtx.state.set(SYSTEM_PACK_PRUNED_VIEW_STATE_KEY, prunedView);
     const toolsToMount = [
@@ -466,7 +522,7 @@ export async function prepareRunContext(deps: {
       ...(prunedView.onDemandPacks.size > 0 ? [createSystemPackLoadTool(prunedView)] : []),
     ];
     // 跨轮延续已解锁的按需系统能力包：若历史消息中曾通过 system_pack_load / skill_load 挂载过某能力包，
-    // 且当前操作人/套餐在 prunedView 中仍有权使用，则自动重新挂载，避免后续轮次模型复用历史工具名时因未在 req.tools 中而失败
+    // 且当前操作人/套餐/岗位在 prunedView 中仍有权使用，则自动重新挂载，避免后续轮次复用历史工具名失败
     const previouslyMountedPackCodes = new Set<string>();
     for (const msg of compacted.messages) {
       if (msg.role !== 'tool') continue;
@@ -498,11 +554,37 @@ export async function prepareRunContext(deps: {
     if (toolsToMount.length > 0) {
       mountDynamicToolsIntoRun(pluginCtx, toolsToMount);
     }
+    // 专项员工注入精简版岗位原生能力包清单（总管家继续由 orchestrator-introspection 插件负责全局自省）
+    if (!isOrchestrator && prunedView.catalogSummaryLines.length > 0) {
+      pluginCtx.systemPromptExtras.push(
+        `【本岗位专属原生能力包】\n以下能力包已按你的岗位权限与套餐完成剪枝，需要调用按需包时请先调用 system_pack_load 解锁：\n${prunedView.catalogSummaryLines.join('\n')}`,
+      );
+    }
     // 当用户显式开启本轮联网搜索（ON）且 open_web 工具已放行时，注入轻量指令引导优先联网检索
     const hasWebSearchTool = prunedView.preloadedTools.some((t) => t.name === 'web_search');
     if (webSearchMode === 'ON' && hasWebSearchTool) {
       pluginCtx.dynamicTailHints.push(
         '【本轮联网搜索已开启】用户本轮已显式开启联网搜索，请优先调用 web_search 获取最新公开信息并基于检索结果作答。',
+      );
+    }
+  }
+
+  // AI 销冠教练连续多轮「新人实战对练」续态防漂移尾注（仅总管家单会话直驱对练生效）
+  if (isOrchestrator) {
+    const excludeTurnId = alreadyHasUserMessage && deps.durableCtx ? deps.durableCtx.turnId : undefined;
+    const roleplayState = detectSalesRoleplayState(
+      deps.loadedEvents,
+      input.userText,
+      selectedSkillCodes,
+      excludeTurnId,
+    );
+    if (roleplayState === 'CONTINUE') {
+      pluginCtx.dynamicTailHints.push(
+        '【新人实战对练进行中】当前会话处于「AI 销冠教练」多轮实战对练模式：请继续保持挑剔顾客扮演并严格按「① 顾客下一句真实回应 → ② 本轮点评与 0~10 分打分 → ③ 更好参考话术」输出；严禁把演练话术当作普通业务需求委派给其他员工。用户说“结束对练”时输出总评。',
+      );
+    } else if (roleplayState === 'WRAP_UP') {
+      pluginCtx.dynamicTailHints.push(
+        '【新人实战对练收官】用户已发出结束对练指令：请跳出顾客角色，以「AI 销冠教练」身份给出本次对练综合评分、Top 3 核心短板、对应可直接套用的改进话术，并在有优秀话术时温和询问是否一键沉淀进企业技能或知识库。',
       );
     }
   }

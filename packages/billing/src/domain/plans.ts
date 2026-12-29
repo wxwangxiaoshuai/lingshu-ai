@@ -1,12 +1,13 @@
-import type {
-  BillingCycle,
-  CatalogPurchaseChannel,
-  DesktopAssetSyncPlanEntitlements,
-  GeoPlanEntitlements,
-  MapRadarPlanEntitlements,
-  PlanCode,
-  ViralPlanEntitlements,
-  WecomPlanEntitlements,
+import {
+  ACTIVE_OFFICIAL_AI_AGENT_CODES,
+  type BillingCycle,
+  type CatalogPurchaseChannel,
+  type DesktopAssetSyncPlanEntitlements,
+  type GeoPlanEntitlements,
+  type MapRadarPlanEntitlements,
+  type PlanCode,
+  type ViralPlanEntitlements,
+  type WecomPlanEntitlements,
 } from '@lingshu/shared';
 
 export type {
@@ -59,18 +60,7 @@ export interface PlanSpec {
   readonly desktopAssetSync: DesktopAssetSyncPlanEntitlements;
 }
 
-const FULL_SQUAD_AGENTS = [
-  'orchestrator',
-  'acquisition',
-  'geo',
-  'wecom_basic',
-  'radar',
-  'voice_outbound',
-  'legal',
-  'live_host',
-  'multi_store_brain',
-  'private_skill',
-] as const;
+const FULL_SQUAD_AGENTS = [...ACTIVE_OFFICIAL_AI_AGENT_CODES] as const;
 
 export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
   TRIAL: {
@@ -87,7 +77,7 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     carryoverRateBps: 0,
     allowTempHire: false,
     monthlyGrantPoints: 5_000,
-    enabledAgents: ['orchestrator', 'growth_trial'],
+    enabledAgents: [...FULL_SQUAD_AGENTS],
     geo: {
       maxIndexedStores: 0,
       maxIntentKeywords: 5,
@@ -160,9 +150,9 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     cloudConcurrencyLimit: 3,
     creditPackDiscountBps: 10_000,
     carryoverRateBps: 5_000,
-    allowTempHire: true,
+    allowTempHire: false,
     monthlyGrantPoints: 15_000,
-    enabledAgents: ['orchestrator', 'acquisition', 'geo', 'wecom_basic'],
+    enabledAgents: [...FULL_SQUAD_AGENTS],
     geo: {
       maxIndexedStores: 1,
       maxIntentKeywords: 15,

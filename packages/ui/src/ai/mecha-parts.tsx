@@ -7,7 +7,6 @@ export type AgentMechaRole =
   | 'legal'
   | 'geo'
   | 'radar'
-  | 'growth_trial'
   | 'voice_outbound'
   | 'live_host'
   | 'multi_store_brain'
@@ -22,7 +21,7 @@ export interface MechaPalette {
   readonly squareHead?: boolean;
 }
 
-/** 11 位官方数字员工机甲视觉配置（全部经语义 CSS Token 表达，零十六进制字面量） */
+/** 10 位官方数字员工机甲视觉配置（全部经语义 CSS Token 表达，零十六进制字面量） */
 export const MECHA_ROLE_PALETTES: Readonly<Record<AgentMechaRole, MechaPalette>> = {
   orchestrator: {
     label: 'AI 经营总管家',
@@ -38,7 +37,7 @@ export const MECHA_ROLE_PALETTES: Readonly<Record<AgentMechaRole, MechaPalette>>
     eyeStyle: 'pill',
   },
   wecom_basic: {
-    label: '企微基础客服',
+    label: '企微私域管家',
     accent: 'var(--color-hue-turquoise)',
     glow: 'var(--color-accent)',
     eyeStyle: 'smile',
@@ -58,17 +57,10 @@ export const MECHA_ROLE_PALETTES: Readonly<Record<AgentMechaRole, MechaPalette>>
     eyeStyle: 'pill',
   },
   radar: {
-    label: '评论截流雷达',
+    label: '全域拓客雷达',
     accent: 'var(--color-hue-wathet-fg)',
     glow: 'var(--color-accent)',
     eyeStyle: 'pill',
-  },
-  growth_trial: {
-    label: '体验数字员工',
-    accent: 'var(--color-mecha-amber)',
-    glow: 'var(--color-mecha-amber-glow)',
-    eyeStyle: 'smile',
-    hasMouthSmile: true,
   },
   voice_outbound: {
     label: 'AI 外呼专员',
@@ -83,13 +75,13 @@ export const MECHA_ROLE_PALETTES: Readonly<Record<AgentMechaRole, MechaPalette>>
     eyeStyle: 'pill',
   },
   multi_store_brain: {
-    label: '多店经营大脑',
+    label: '经营分析大脑',
     accent: 'var(--color-brand-action)',
     glow: 'var(--color-mecha-glow)',
     eyeStyle: 'pill',
   },
   private_skill: {
-    label: '销冠私有技能',
+    label: 'AI 销冠教练',
     accent: 'var(--color-mecha-amber)',
     glow: 'var(--color-mecha-amber-glow)',
     eyeStyle: 'pill',
@@ -153,15 +145,6 @@ export function renderMechaRoleGear(role: AgentMechaRole, p: MechaPalette): Reac
           <circle cx="40" cy="31" r="7.2" fill={p.glow} fillOpacity="0.18" stroke={p.glow} strokeWidth="1.6" />
           <circle cx="40" cy="31" r="4.5" stroke={p.glow} strokeOpacity="0.6" strokeWidth="0.9" fill="none" />
           <path d="M45 36L50 41" stroke={p.accent} strokeWidth="2.4" strokeLinecap="round" />
-        </g>
-      );
-    case 'growth_trial':
-      return (
-        <g>
-          <rect x="13" y="8" width="6.5" height="12" rx="3.2" transform="rotate(-18 16 14)" fill={p.accent} />
-          <rect x="14.8" y="10" width="3" height="6.5" rx="1.5" transform="rotate(-18 16 14)" fill={p.glow} />
-          <rect x="44.5" y="8" width="6.5" height="12" rx="3.2" transform="rotate(18 48 14)" fill={p.accent} />
-          <rect x="46.2" y="10" width="3" height="6.5" rx="1.5" transform="rotate(18 48 14)" fill={p.glow} />
         </g>
       );
     case 'voice_outbound':

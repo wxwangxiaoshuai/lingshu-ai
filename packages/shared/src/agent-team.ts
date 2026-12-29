@@ -232,20 +232,19 @@ export interface AdminKbReferenceCheckDto {
   readonly affectedTenantBindingCount: number;
 }
 
-/** 10 位官方专项员工默认引导语（供 Seed 与服务端兜底复用，与 PRD COPY-06 对齐） */
+/** 官方专项员工默认引导语（供 Seed 与服务端兜底复用，与 907 PRD COPY-05 对齐） */
 export const OFFICIAL_AGENT_DELEGATION_PROMPTS: Readonly<
   Partial<Record<OfficialAiAgentCode, string>>
 > = {
-  acquisition: '帮我安排获客官，准备一条本周的门店获客内容：',
-  geo: '帮我安排 GEO 专员，检查一下门店在全域搜索里的曝光情况：',
-  wecom_basic: '帮我安排企微基础客服，调整一下私域客户的接待与跟进策略：',
-  radar: '帮我安排评论截流雷达，梳理一下近期高意向评论和回复建议：',
+  acquisition: '帮我安排获客官，拆解同城爆款或准备一条本周的门店获客内容：',
+  geo: '帮我安排 GEO 专员，检查一下门店在 AI 搜店里的曝光与推荐情况：',
+  wecom_basic: '帮我安排企微私域管家，处理一下私域接待、活码或老客唤醒：',
+  radar: '帮我安排全域拓客雷达，找一批高意向评论客户或周边地图商机：',
   voice_outbound: '帮我安排 AI 外呼专员，规划一批高意向客户的回访外呼：',
   legal: '帮我安排 AI 法务官，检查一下这份内容或合同的合规风险：',
   live_host: '帮我安排数字人直播场控，准备下一场直播的脚本和互动安排：',
-  multi_store_brain: '帮我安排多店经营大脑，对比一下各门店本周的经营与线索情况：',
-  private_skill: '帮我安排销冠私有技能，帮我把一段成交对话沉淀成可复用话术：',
-  growth_trial: '帮我安排体验数字员工，带我走通一条从线索到回访的示例：',
+  multi_store_brain: '帮我安排经营分析大脑，体检一下近期门店线索转化与经营情况：',
+  private_skill: '帮我安排 AI 销冠教练，帮我萃取话术、做聊单救急或开始新人对练：',
 };
 
 /** 构造专项员工默认引导语：优先取官方种子语，自定义员工按名称自动生成 */

@@ -4,6 +4,7 @@ import {
   SystemCapabilityPackCodeSchema,
   hasAllPermissions,
   type A2UIV1Message,
+  type AgentSystemPackBinding,
   type PermissionCode,
   type PlanCode,
   type SystemCapabilityPackCode,
@@ -38,6 +39,8 @@ export interface SystemCapabilityPack {
 
 export interface PrunedPackView {
   readonly preloadedTools: readonly ToolSpec[];
+  /** 已随本轮预载生效的能力包编码集合，供 step-loop-tools 避免对 skill_load 误报无权 */
+  readonly preloadedPackCodes: ReadonlySet<SystemCapabilityPackCode>;
   readonly onDemandPacks: ReadonlyMap<SystemCapabilityPackCode, SystemCapabilityPack>;
   readonly catalogSummaryLines: readonly string[];
 }
@@ -46,6 +49,8 @@ export interface PrunePackOptions {
   readonly unattendedReadOnlyMode?: boolean;
   /** 显式排除的能力包代码（如 webSearchMode='OFF' 时排除 open_web） */
   readonly excludePackCodes?: readonly SystemCapabilityPackCode[];
+  /** undefined：总管家全量模式；数组：专项员工白名单 + access 强制剪枝模式 */
+  readonly packBindings?: readonly AgentSystemPackBinding[];
 }
 
 export interface SystemCapabilityPackRegistry {
@@ -57,12 +62,13 @@ export interface SystemCapabilityPackRegistry {
     tenantPlanCode: PlanCode,
     options?: PrunePackOptions,
   ): PrunedPackView;
-  /** 跨 Worker 恢复按需系统能力包单工具（二次强制校验角色权限与套餐等级） */
+  /** 跨 Worker 恢复系统能力包单工具（二次强制校验岗位绑定、角色权限与套餐等级） */
   resolveToolForContext(
     ctx: TenantContext,
     tenantPlanCode: PlanCode,
     packCode: SystemCapabilityPackCode,
     toolName: string,
+    options?: Pick<PrunePackOptions, 'packBindings'>,
   ): ToolSpec | null;
 }
 
@@ -81,7 +87,20 @@ export function isToolA2uiResultMarker(value: unknown): value is ToolA2uiResultM
   );
 }
 
-/** Turn 初始化前置剪枝：按操作人 ROLE_PERMISSIONS ∩ 套餐等级剔除无权 Pack 与单工具 */
+/** 按岗位声明的 access 模式硬过滤工具（READ_ONLY 强制要求 isReadOnly===true，TOOL_ALLOWLIST 严格白名单） */
+function filterToolsByBindingAccess(
+  tools: readonly ToolSpec[],
+  binding: AgentSystemPackBinding | undefined,
+): readonly ToolSpec[] {
+  if (!binding || binding.access === 'FULL') return tools;
+  if (binding.access === 'READ_ONLY') {
+    return tools.filter((tool) => tool.isReadOnly === true);
+  }
+  const allowSet = new Set(binding.allowedToolNames ?? []);
+  return tools.filter((tool) => allowSet.has(tool.name));
+}
+
+/** Turn 初始化前置剪枝：按岗位绑定 ∩ 操作人 ROLE_PERMISSIONS ∩ 套餐等级剔除无权 Pack 与单工具 */
 export function prunePacksForContext(
   allPacks: readonly SystemCapabilityPack[],
   ctx: TenantContext,
@@ -89,13 +108,21 @@ export function prunePacksForContext(
   options?: PrunePackOptions,
 ): PrunedPackView {
   const preloadedTools: ToolSpec[] = [];
+  const preloadedPackCodes = new Set<SystemCapabilityPackCode>();
   const onDemandPacks = new Map<SystemCapabilityPackCode, SystemCapabilityPack>();
   const catalogSummaryLines: string[] = [];
 
+  const bindingMap = options?.packBindings
+    ? new Map(options.packBindings.map((b) => [b.packCode, b]))
+    : null;
   const excludedSet = options?.excludePackCodes?.length ? new Set(options.excludePackCodes) : null;
 
   for (const pack of allPacks) {
     if (excludedSet?.has(pack.packCode)) {
+      continue;
+    }
+    const binding = bindingMap ? bindingMap.get(pack.packCode) : undefined;
+    if (bindingMap && !binding) {
       continue;
     }
     if (PLAN_CODE_RANKS[tenantPlanCode] < PLAN_CODE_RANKS[pack.minPlanCode]) {
@@ -105,8 +132,9 @@ export function prunePacksForContext(
       continue;
     }
 
-    // 单工具二次剪枝：确保无权单工具不进入模型可用列表；同时打标 systemPackCode 供跨 Worker 恢复
-    const allowedTools = pack.tools
+    // 先按岗位 access 剪枝（硬隔离只读/子能力），再执行单工具角色/套餐/无人值守剪枝
+    const accessScopedTools = filterToolsByBindingAccess(pack.tools, binding);
+    const allowedTools = accessScopedTools
       .filter((tool) => {
         // async_hands 包以异步派发工具为主，允许同包内声明只读同步辅助工具（如结果回查与卡片呈现）
         const isAllowedReadOnlySyncHelper = tool.executionMode === 'SYNC' && tool.isReadOnly === true;
@@ -137,9 +165,11 @@ export function prunePacksForContext(
 
     if (allowedTools.length === 0) continue;
 
-    const prunedPack: SystemCapabilityPack = { ...pack, tools: allowedTools };
-    if (pack.preload) {
+    const effectivePreload = binding?.preload ?? pack.preload;
+    const prunedPack: SystemCapabilityPack = { ...pack, preload: effectivePreload, tools: allowedTools };
+    if (effectivePreload) {
       preloadedTools.push(...allowedTools);
+      preloadedPackCodes.add(pack.packCode);
       catalogSummaryLines.push(`- [${pack.packCode}] ${pack.displayName}（已预载）：${pack.description}`);
     } else {
       onDemandPacks.set(pack.packCode, prunedPack);
@@ -149,7 +179,7 @@ export function prunePacksForContext(
     }
   }
 
-  return { preloadedTools, onDemandPacks, catalogSummaryLines };
+  return { preloadedTools, preloadedPackCodes, onDemandPacks, catalogSummaryLines };
 }
 
 /** 创建无状态系统能力包注册表 */
@@ -187,13 +217,15 @@ export function createSystemCapabilityPackRegistry(
     pruneForContext(ctx, tenantPlanCode, options) {
       return prunePacksForContext([...packs.values()], ctx, tenantPlanCode, options);
     },
-    resolveToolForContext(ctx, tenantPlanCode, packCode, toolName) {
+    resolveToolForContext(ctx, tenantPlanCode, packCode, toolName, options) {
       const pack = packs.get(packCode);
       if (!pack) return null;
-      const pruned = prunePacksForContext([pack], ctx, tenantPlanCode);
-      const candidates = pack.preload
-        ? pruned.preloadedTools
-        : (pruned.onDemandPacks.get(packCode)?.tools ?? []);
+      const pruned = prunePacksForContext([pack], ctx, tenantPlanCode, options);
+      // 合并检索双桶：消除 pack.preload=false 但 binding.preload=true 时查错桶报 TOOL_NOT_FOUND
+      const candidates = [
+        ...pruned.preloadedTools,
+        ...(pruned.onDemandPacks.get(packCode)?.tools ?? []),
+      ];
       return candidates.find((t) => t.name === toolName) ?? null;
     },
   };

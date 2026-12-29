@@ -104,12 +104,16 @@ function maybeMountSystemPacksFromMetaOutput(
 
   for (const code of rawCodes) {
     if (typeof code !== 'string') continue;
+    // 若该能力包已随本轮预载生效，直接视为就绪，严禁写入 deniedPacks 误导模型
+    if (prunedView?.preloadedPackCodes.has(code as never)) {
+      continue;
+    }
     const pack = prunedView?.onDemandPacks.get(code as never);
     if (!pack) {
       if (!deniedPacks.some((d) => d.packCode === code)) {
         deniedPacks.push({
           packCode: code,
-          reason: '当前员工非 AI 总管家，或当前账号角色/套餐无权解锁该系统能力包',
+          reason: '当前数字员工或账号角色/套餐无权解锁该系统能力包',
         });
       }
       continue;

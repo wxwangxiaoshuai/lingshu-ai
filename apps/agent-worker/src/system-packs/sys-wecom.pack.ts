@@ -57,6 +57,7 @@ export function createSysWecomPack(deps: SysWecomPackDeps): SystemCapabilityPack
     description: '查询今日私域中心企微 AI 接待、待人工接管与线索沉淀战报',
     parameters: z.object({}).strict(),
     requiredPermission: 'lead.view',
+    isReadOnly: true,
     async execute(ctx) {
       const planCode = deps.getTenantPlanCode
         ? await deps.getTenantPlanCode(ctx)

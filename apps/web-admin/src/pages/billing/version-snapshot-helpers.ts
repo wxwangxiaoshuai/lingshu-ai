@@ -15,17 +15,17 @@ export interface SnapshotSummaryField {
 }
 
 const FEATURE_LABELS: Readonly<Record<string, string>> = {
-  orchestrator: 'AI 总管家',
-  growth_trial: '获客体验',
-  acquisition: '内容获客',
-  geo: 'GEO 排名',
-  wecom_basic: '企微私域',
-  radar: '评论雷达',
-  voice_outbound: 'AI 外呼',
-  legal: '法务风控',
-  live_host: 'AI 直播',
-  multi_store_brain: '多店经营大脑',
-  private_skill: '专属技能库',
+  orchestrator: 'AI 经营总管家',
+  growth_trial: '历史体验员工',
+  acquisition: '获客官',
+  geo: 'GEO 专员',
+  wecom_basic: '企微私域管家',
+  radar: '全域拓客雷达',
+  voice_outbound: 'AI 外呼专员',
+  legal: 'AI 法务官',
+  live_host: '数字人直播场控',
+  multi_store_brain: '经营分析大脑',
+  private_skill: 'AI 销冠教练',
 };
 
 function asRecord(val: unknown): Record<string, unknown> {
@@ -90,7 +90,7 @@ export function extractSnapshotFields(
       fields.push({ key: 'promoPrice', label: '首月特惠价', value: `¥${microsToYuanString(promoMicros)}`, mono: true });
     }
     if (monthlyPts !== null) {
-      fields.push({ key: 'grantPoints', label: '赠送能量点', value: `${monthlyPts.toLocaleString()} 点`, mono: true });
+      fields.push({ key: 'grantPoints', label: '赠送积分', value: `${monthlyPts.toLocaleString()} 积分`, mono: true });
     }
     if (carryoverBps !== null) {
       fields.push({ key: 'carryover', label: '月度结转比例', value: `${Math.round(carryoverBps / 100)}%`, mono: true });

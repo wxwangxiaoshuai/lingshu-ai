@@ -2,15 +2,8 @@ import { PlanCodeSchema, type PlanCode, type SubscriptionStatus } from '@lingshu
 import { PLAN_CATALOG } from './plans.js';
 import { canExecuteActiveAiTasks } from './state-machine.js';
 
-/** 平台允许跨档按次临时雇佣的高阶 AI 员工集合（FR-05 / BR-10） */
-export const TEMP_HIREABLE_AGENT_CODES = [
-  'radar',
-  'voice_outbound',
-  'legal',
-  'live_host',
-  'multi_store_brain',
-  'private_skill',
-] as const;
+/** 平台允许跨档按次临时雇佣的高阶 AI 员工集合（907 全套餐放开全部 8 位正式员工，默认空集，保留底层引擎能力） */
+export const TEMP_HIREABLE_AGENT_CODES = [] as const;
 
 export const AGENT_TEMP_HIRE_METER_KEY = 'agent.temp_hire' as const;
 

@@ -13,6 +13,7 @@ import {
   type AgentInteractionMode,
   type AgentKbPolicy,
   type AgentPresetVersionDto,
+  type AgentSystemPackBinding,
   type AgentWorkspaceEntry,
   type ChatRoutingProfileSummaryDto,
   type HarnessRunPolicyInput,
@@ -197,6 +198,24 @@ function areStringSetsEqual(a: readonly string[] | null | undefined, b: readonly
   return na.every((v, i) => v === nb[i]);
 }
 
+function areSystemPackBindingsEqual(
+  a: readonly AgentSystemPackBinding[] | undefined,
+  b: readonly AgentSystemPackBinding[] | undefined,
+): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  const sortKey = (x: AgentSystemPackBinding) => x.packCode;
+  const sa = [...a].sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
+  const sb = [...b].sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
+  return sa.every(
+    (item, idx) =>
+      item.packCode === sb[idx]!.packCode &&
+      (item.access ?? 'FULL') === (sb[idx]!.access ?? 'FULL') &&
+      item.preload === sb[idx]!.preload &&
+      areStringSetsEqual(item.allowedToolNames, sb[idx]!.allowedToolNames),
+  );
+}
+
 function areRecordsEqual(
   a: Readonly<Record<string, unknown>> | undefined,
   b: Readonly<Record<string, unknown>> | undefined,
@@ -255,9 +274,12 @@ export function isPresetVersionConfigEqual(
     return false;
   }
   if (patch.harnessPolicy !== undefined) {
-    const currentResolved = resolveHarnessRunPolicy(row.harnessPolicy ?? {});
-    const nextResolved = resolveHarnessRunPolicy(patch.harnessPolicy);
-    if (!areRecordsEqual(currentResolved as unknown as Record<string, unknown>, nextResolved as unknown as Record<string, unknown>)) {
+    const { systemPackBindings: curBindings, ...curScalars } = resolveHarnessRunPolicy(row.harnessPolicy ?? {});
+    const { systemPackBindings: nextBindings, ...nextScalars } = resolveHarnessRunPolicy(patch.harnessPolicy);
+    if (
+      !areRecordsEqual(curScalars as unknown as Record<string, unknown>, nextScalars as unknown as Record<string, unknown>) ||
+      !areSystemPackBindingsEqual(curBindings, nextBindings)
+    ) {
       return false;
     }
   }

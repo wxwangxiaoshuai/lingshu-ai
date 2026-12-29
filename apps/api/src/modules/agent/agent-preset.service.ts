@@ -474,7 +474,6 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
     ): Promise<AgentPresetVersionRow> {
       const targetProfileKey = input.modelProfileKey ?? 'chat.standard';
       await assertChatRoutingReady(targetProfileKey, false);
-      const clampedPolicy = resolveHarnessRunPolicy(input.harnessPolicy);
       const created = await withPlatformAdminTransaction(deps.db, async (tx) => {
         const preset = await agentPresetRepository.lockPresetByCodePlatform(tx, agentCode);
         if (!preset) {
@@ -504,6 +503,18 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
             meta: { draftVersion: existingDraft.version },
           });
         }
+        // 兼容未显式编辑 systemPackBindings 的管理端表单：默认继承来源版本或当前正式版的能力包配置
+        const sourceVerNo = input.cloneFromVersion ?? preset.publishedVersion ?? null;
+        const sourceVer =
+          input.harnessPolicy?.systemPackBindings === undefined && sourceVerNo !== null
+            ? await agentPresetRepository.findVersionPlatform(tx, agentCode, sourceVerNo)
+            : null;
+        const inheritedBindings = sourceVer?.harnessPolicy?.systemPackBindings;
+        const clampedPolicy = resolveHarnessRunPolicy(
+          inheritedBindings !== undefined && input.harnessPolicy?.systemPackBindings === undefined
+            ? { ...(input.harnessPolicy ?? {}), systemPackBindings: inheritedBindings }
+            : input.harnessPolicy,
+        );
         const nextVer = await agentPresetRepository.allocateNextVersionNumberPlatform(tx, agentCode);
         return agentPresetRepository.createVersionPlatform(tx, {
           id: IdFactory.agentPresetVersion(),
@@ -586,6 +597,20 @@ export function createAgentPresetService(deps: AgentPresetServiceDeps) {
             message: '该草稿已被其他管理员更新，请重新加载并核对差异',
             meta: { latestVersion: toAgentPresetVersionDto(row) },
           });
+        }
+        // 兼容未传 systemPackBindings 的管理端草稿编辑：继承草稿原有能力包配置防静默清空
+        if (
+          input.harnessPolicy !== undefined &&
+          input.harnessPolicy.systemPackBindings === undefined &&
+          row.harnessPolicy?.systemPackBindings !== undefined
+        ) {
+          normalizedPatch = {
+            ...normalizedPatch,
+            harnessPolicy: resolveHarnessRunPolicy({
+              ...input.harnessPolicy,
+              systemPackBindings: row.harnessPolicy.systemPackBindings,
+            }),
+          };
         }
         if (input.boundSkillCodes !== undefined || input.featuredSkillCodes !== undefined) {
           const previous = boundFeaturedCodes(row.featuredSkillCodes, row.boundSkillCodes);
