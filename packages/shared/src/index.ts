@@ -72,3 +72,4 @@ export * from './map-route-planner.js';
 export * from './audit-log-labels.js';
 export * from './audit-log.js';
 export * from './admin-members.js';
+export * from './dashboard.js';

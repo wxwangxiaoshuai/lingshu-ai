@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="zh-CN" data-look="studio" data-tone="bright">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>畅营家 · 经营驾驶舱（V4 高定视觉样板）</title>
+  <link rel="stylesheet" href="../fonts/harmonyos-sans-sc.css" />
+  <link rel="stylesheet" href="../theme.css" />
+  <style>
+    :root {
+      --bg-stage: #f5f9fe;
+      --surface: #ffffff;
+      --surface-subtle: #f2f6fb;
+      --ink: #172438;
+      --muted: #5d6b7e;
+      --hairline: #e1e9f3;
+      --outline: #dbe6f2;
+      --brand: #0073eb;
+      --signal: #0085ff;
+      --action: #0065ce;
+      --brand-subtle: #e5f4ff;
+      --accent: #00d6b9;
+      --dv1: #1a66ff;
+      --dv2: #00c1a6;
+      --dv3: #ff8800;
+      --dv4: #14c0ff;
+      --dv5: #34c724;
+      --dv6: #ffc60a;
+      --success: #237919;
+      --success-bg: #d9f5d6;
+      --danger: #bc322b;
+      --danger-solid: #f54a45;
+      --danger-bg: #fde2e2;
+      --danger-border: #f5cfd2;
+      --warn: #9e5501;
+      --warn-bg: #feead2;
+      --shadow-card: 0 0 0 1px rgb(16 32 72 / 4%), 0 2px 4px rgb(16 32 72 / 5%), 0 12px 28px -10px rgb(16 32 72 / 12%);
+      --shadow-focus: 0 0 0 3px rgb(0 115 235 / 15%);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "HarmonyOS Sans SC", "Inter Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse 68% 42% at 88% 0%, rgb(0 133 255 / 7%), transparent 60%),
+        radial-gradient(ellipse 52% 36% at 12% 100%, rgb(0 214 185 / 6%), transparent 55%),
+        var(--bg-stage);
+      min-height: 100vh;
+      padding: 20px 24px 68px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .stage {
+      max-width: 1240px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 16px;
+      padding: 22px 26px 28px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* 顶栏 */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .title-group { display: flex; align-items: baseline; gap: 10px; }
+    .title-group h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+    .updated-at { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .seg {
+      display: inline-flex;
+      background: var(--surface-subtle);
+      padding: 2px;
+      border-radius: 8px;
+      gap: 2px;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .seg button[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgb(16 32 72 / 8%);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 7px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .btn:hover { background: var(--surface-subtle); border-color: #cbd8e9; }
+    .btn.primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fff;
+    }
+    .btn.primary:hover { background: var(--signal); border-color: var(--signal); }
+    .btn.ghost { border-color: transparent; background: transparent; color: var(--brand); padding: 0 8px; }
+    .btn.ghost:hover { background: var(--brand-subtle); }
+    .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    .select-ctl {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+    }
+    .select-ctl:focus, .ask-input:focus {
+      outline: none;
+      border-color: var(--brand);
+      box-shadow: var(--shadow-focus);
+    }
+
+    /* 早报摘要条 */
+    .brief-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--hairline);
+      background: linear-gradient(92deg, rgb(229 244 255 / 45%) 0%, var(--surface) 44%);
+    }
+    .brief-main { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 260px; }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--brand);
+      margin-top: 7px;
+      flex-shrink: 0;
+      box-shadow: 0 0 0 4px rgb(0 115 235 / 14%);
+    }
+    .brief-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .badge.blue { background: var(--brand-subtle); color: var(--action); }
+    .badge.green { background: var(--success-bg); color: var(--success); }
+    .badge.red { background: var(--danger-bg); color: var(--danger); }
+    .badge.amber { background: var(--warn-bg); color: var(--warn); }
+    .brief-desc { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+    /* 问数输入坞 */
+    .ask-dock {
+      border: 1px solid var(--outline);
+      border-radius: 14px;
+      padding: 10px 12px;
+      background: var(--surface);
+      box-shadow: 0 2px 10px -4px rgb(16 32 72 / 8%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .ask-dock:focus-within {
+      border-color: var(--brand);
+      box-shadow: var(--shadow-focus);
+    }
+    .ask-row { display: flex; align-items: center; gap: 8px; }
+    .ask-input {
+      flex: 1;
+      height: 36px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 0 10px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--ink);
+      background: var(--bg-stage);
+    }
+    .ask-input:focus { box-shadow: none; border-color: transparent; background: var(--surface); }
+    .chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-subtle); }
+
+    /* 异常雷达 */
+    .radar {
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: var(--surface);
+    }
+    .radar.urgent { border-color: var(--danger-border); }
+    .radar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-top: 1px solid var(--hairline);
+    }
+    .radar-row:first-of-type { border-top: 0; padding-top: 4px; }
+    .lamp { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 6px; }
+    .lamp.red { background: var(--danger-solid); box-shadow: 0 0 0 4px rgb(245 74 69 / 15%); }
+    .lamp.amber { background: var(--dv3); box-shadow: 0 0 0 4px rgb(255 136 0 / 15%); }
+    .calm-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* 4 格 KPI + ROI 条 */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .kpi-card {
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: var(--surface);
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+    .kpi-val { font-size: 24px; font-weight: 600; line-height: 32px; margin: 4px 0 2px; }
+    .kpi-delta { font-size: 12px; }
+    .kpi-delta.up { color: var(--success); }
+    .kpi-delta.down { color: var(--danger); }
+    .roi-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+
+    /* 7:5 深度洞察双栏 */
+    .split { display: grid; grid-template-columns: 7fr 5fr; gap: 14px; }
+    .panel {
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    .voice-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .voice-cell { font-size: 12px; color: var(--muted); }
+    .voice-cell strong { display: block; font-size: 15px; color: var(--ink); margin-top: 2px; }
+    .funnel-step {
+      display: grid;
+      grid-template-columns: 108px 1fr 84px;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px;
+      border-radius: 8px;
+    }
+    .funnel-step:hover { background: var(--bg-stage); }
+    .track { height: 10px; background: var(--surface-subtle); border-radius: 999px; overflow: hidden; }
+    .fill { height: 100%; border-radius: 999px; }
+    .rank-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-top: 1px solid var(--hairline);
+      font-size: 13px;
+    }
+    .rank-row:first-of-type { border-top: 0; }
+
+    /* Pin 固定区 */
+    .pin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+    .pin-card {
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .liquid-slot {
+      border: 1px solid #b8dcff;
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: linear-gradient(180deg, rgb(229 244 255 / 26%) 0%, var(--surface) 42%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* 冷启动 */
+    .onboard-step {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+    }
+
+    /* 底部状态切换栏（仅设计评审用） */
+    .demo-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      background: #172438;
+      color: #fff;
+      padding: 6px 10px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      box-shadow: 0 10px 26px rgb(16 32 72 / 24%);
+      z-index: 50;
+    }
+    .demo-bar button {
+      border: 0;
+      background: transparent;
+      color: #cbd8e9;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      font: inherit;
+    }
+    .demo-bar button.active { background: var(--brand); color: #fff; font-weight: 600; }
+
+    @media (max-width: 960px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .split { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage" id="app"></main>
+  <nav class="demo-bar" aria-label="V4 驾驶舱 5 态切换">
+    <span style="padding:0 6px;color:#93adc8">V4 态：</span>
+    <button data-mode="normal" class="active">日常多店老板</button>
+    <button data-mode="firefight">红灯救火态</button>
+    <button data-mode="cold">冷启动 3 步</button>
+    <button data-mode="operator">运营专员脱敏</button>
+    <button data-mode="ask">问数生图 + Pin</button>
+  </nav>
+  <script>
+    const app = document.getElementById('app');
+    const modes = {
+      normal: { role: 'owner', alerts: 0, cold: false, askOpen: false },
+      firefight: { role: 'owner', alerts: 2, cold: false, askOpen: false },
+      cold: { role: 'owner', alerts: 0, cold: true, askOpen: false },
+      operator: { role: 'operator', alerts: 1, cold: false, askOpen: false },
+      ask: { role: 'owner', alerts: 0, cold: false, askOpen: true },
+    };
+    let current = 'normal';
+
+    function render() {
+      const m = modes[current];
+      const isOp = m.role === 'operator';
+      const kpis = [
+        { label: '新增线索', val: '128', delta: '+18.5% 较上周期', up: true },
+        isOp
+          ? { label: '已推进线索', val: '94', delta: '+12.0% 较上周期', up: true }
+          : { label: '已成交金额', val: '¥42,800', delta: '+24.2% 较上周期', up: true },
+        { label: '私域承接', val: '86', delta: '+9.4% 较上周期', up: true },
+        { label: 'AI 帮省人工', val: '38.4 小时', delta: '+15.1% 较上周期', up: true },
+      ];
+
+      const radarHtml = m.alerts === 0
+        ? `<div class="calm-bar"><span><span class="badge green" style="margin-right:8px">运行正常</span>当前 6 类经营监控无阻断异常，数字员工持续值守中</span><span class="mono">0 项告警</span></div>`
+        : `<section class="radar urgent">
+            <div class="panel-head" style="margin-bottom:6px">
+              <h2>异常预警雷达 <span class="badge red" style="margin-left:6px">${m.alerts} 项需处理</span></h2>
+              <span style="font-size:12px;color:var(--muted)">红灯阻断优先置顶</span>
+            </div>
+            <div class="radar-row">
+              <div style="display:flex;gap:10px"><span class="lamp red"></span><div><strong>3 条 A 级高意向线索已逾期未跟进</strong><div style="font-size:12px;color:var(--muted)">杭州滨江店 · 建议立即回访避免流失</div></div></div>
+              <button class="btn primary sm">去线索中心处理</button>
+            </div>
+            ${m.alerts > 1 ? `<div class="radar-row">
+              <div style="display:flex;gap:10px"><span class="lamp amber"></span><div><strong>桌面执行端「滨江前台主机」已离线 2 小时</strong><div style="font-size:12px;color:var(--muted)">可能影响今日抖音/小红书自动发布</div></div></div>
+              <button class="btn sm">排查连接</button>
+            </div>` : ''}
+          </section>`;
+
+      const coldHtml = `
+        <section class="panel">
+          <div class="panel-head"><h2>3 步点亮你的 AI 经营驾驶舱</h2><span class="badge blue">冷启动引导</span></div>
+          <div class="onboard-step"><div><strong>1. 连接企微或电脑助手</strong><div style="font-size:12px;color:var(--muted)">打通公域内容发布与私域自动承接链路</div></div><button class="btn primary sm">立即配置</button></div>
+          <div class="onboard-step"><div><strong>2. 生成首条追爆内容或导入线索</strong><div style="font-size:12px;color:var(--muted)">让数字员工跑通首单获客闭环</div></div><button class="btn sm">让总管家帮我做</button></div>
+          <div class="onboard-step"><div><strong>3. 开启每日 AI 经营早报</strong><div style="font-size:12px;color:var(--muted)">每天 08:30 自动汇总经营变化与待办</div></div><button class="btn sm">开启早报</button></div>
+        </section>`;
+
+      const askSlot = m.askOpen ? `
+        <section class="liquid-slot">
+          <div class="panel-head">
+            <div style="display:flex;align-items:center;gap:8px"><strong>近 7 天各渠道线索分布</strong><span class="badge blue">问数即生视图 · 消耗 1 积分</span></div>
+            <button class="btn primary sm">固定到驾驶舱（1/3）</button>
+          </div>
+          <div style="font-size:13px;color:var(--muted)">近 7 天排名首位为「小红书评论获客」（54 条，占比 42.2%），其次为「抖音追爆」（41 条，占比 32.0%）。</div>
+          <div class="funnel-step"><span>小红书评论</span><div class="track"><div class="fill" style="width:100%;background:var(--dv1)"></div></div><span class="mono" style="text-align:right">54 (42%)</span></div>
+          <div class="funnel-step"><span>抖音追爆</span><div class="track"><div class="fill" style="width:76%;background:var(--dv2)"></div></div><span class="mono" style="text-align:right">41 (32%)</span></div>
+          <div class="funnel-step"><span>AI 搜索 GEO</span><div class="track"><div class="fill" style="width:43%;background:var(--dv4)"></div></div><span class="mono" style="text-align:right">23 (18%)</span></div>
+        </section>` : '';
+
+      app.innerHTML = `
+        <header class="topbar">
+          <div class="title-group">
+            <h1>经营驾驶舱</h1>
+            <span class="updated-at mono">更新于 09:32 · ${isOp ? '运营专员视角（财务字段已脱敏）' : '企业版多店'}</span>
+          </div>
+          <div class="controls">
+            <div class="seg" role="group" aria-label="统计周期">
+              <button aria-pressed="false">今日</button>
+              <button aria-pressed="true">近 7 天</button>
+              <button aria-pressed="false">近 30 天</button>
+            </div>
+            ${isOp ? '' : '<select class="select-ctl" aria-label="门店筛选"><option>全部门店（3 家）</option><option>杭州滨江店</option><option>杭州西湖店</option></select>'}
+            <button class="btn">早报与预警设置</button>
+            <button class="btn">刷新</button>
+          </div>
+        </header>
+
+        <section class="brief-bar">
+          <div class="brief-main">
+            <span class="pulse-dot"></span>
+            <div>
+              <div class="brief-title">今日 AI 经营早报 <span class="badge blue">08:30 自动送达</span></div>
+              <div class="brief-desc">近 7 天线索环比增长 18.5%，小红书评论获客贡献率最高；滨江店 3 条 A 级线索建议今日优先回访。</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn sm">历史早报</button>
+            <button class="btn primary sm">追问总管家</button>
+          </div>
+        </section>
+
+        <section class="ask-dock">
+          <div class="ask-row">
+            <input class="ask-input" aria-label="向经营驾驶舱提问" placeholder="问经营数据，直接生成图表（如：近 7 天各渠道线索转化排行）" value="${m.askOpen ? '近 7 天各渠道线索分布' : ''}" />
+            <button class="btn primary">✦ 生成视图</button>
+          </div>
+          <div class="chips">
+            <button class="chip">近 7 天各渠道线索趋势</button>
+            <button class="chip">本周 AI 帮省人工拆解</button>
+            ${isOp ? '' : '<button class="chip">各门店转化效率对比</button>'}
+          </div>
+        </section>
+
+        ${askSlot}
+        ${m.cold ? coldHtml : `
+          ${m.alerts > 0 ? radarHtml : ''}
+          <section class="kpi-grid">
+            ${kpis.map(k => `<div class="kpi-card"><div class="kpi-label"><span>${k.label}</span></div><div class="kpi-val mono">${k.val}</div><div class="kpi-delta ${k.up ? 'up' : 'down'} mono">${k.delta}</div></div>`).join('')}
+          </section>
+          <section class="roi-strip">
+            <div><strong>AI 省人战绩：</strong>近 7 天累计省时 <strong class="mono" style="color:var(--brand)">38.4 小时</strong>（企微自动回复 412 次 · 内容创作 26 篇 · 矩阵发布 48 条）</div>
+            <div style="display:flex;align-items:center;gap:10px">
+              ${isOp ? '' : '<span class="mono" style="color:var(--muted)">同期消耗 320 积分</span>'}
+              <button class="btn ghost sm">折算公式 ?</button>
+            </div>
+          </section>
+          ${m.alerts === 0 ? radarHtml : ''}
+          <section class="split">
+            <div class="panel">
+              <div class="panel-head"><h2>公域声量与全域转化漏斗</h2><span style="font-size:12px;color:var(--muted)">同源单调统计 · 点击下钻</span></div>
+              <div class="voice-strip">
+                <div class="voice-cell">追爆播放曝光<strong class="mono">84,200</strong></div>
+                <div class="voice-cell">AI 搜索提及率<strong class="mono">62.5%</strong></div>
+                <div class="voice-cell">已发布内容<strong class="mono">48 篇</strong></div>
+              </div>
+              <div class="funnel-step"><span>新增线索入池</span><div class="track"><div class="fill" style="width:100%;background:var(--dv1)"></div></div><span class="mono" style="text-align:right">128</span></div>
+              <div class="funnel-step"><span>已触达/加微</span><div class="track"><div class="fill" style="width:73%;background:var(--dv2)"></div></div><span class="mono" style="text-align:right">94 (73%)</span></div>
+              <div class="funnel-step"><span>A 级高意向</span><div class="track"><div class="fill" style="width:36%;background:var(--dv4)"></div></div><span class="mono" style="text-align:right">46 (49%)</span></div>
+              <div class="funnel-step"><span>已成交</span><div class="track"><div class="fill" style="width:14%;background:var(--dv5)"></div></div><span class="mono" style="text-align:right">18 (39%)</span></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h2>效能排行</h2>
+                <div class="seg"><button aria-pressed="true">渠道</button><button aria-pressed="false">数字员工</button>${isOp ? '' : '<button aria-pressed="false">门店</button>'}</div>
+              </div>
+              <div class="rank-row"><span>1. 小红书评论获客</span><span class="mono">54 线索 · 9 成交</span></div>
+              <div class="rank-row"><span>2. 抖音追爆内容</span><span class="mono">41 线索 · 5 成交</span></div>
+              <div class="rank-row"><span>3. AI 搜索 GEO</span><span class="mono">23 线索 · 3 成交</span></div>
+              <div class="rank-row"><span>4. 地图扫街线索</span><span class="mono">10 线索 · 1 成交</span></div>
+            </div>
+          </section>
+          <section>
+            <div class="panel-head" style="margin-bottom:10px"><h2>我的固定视角（1 / 3）</h2><span style="font-size:12px;color:var(--muted)">每次打开实时查库刷新 · 0 积分</span></div>
+            <div class="pin-grid">
+              <div class="pin-card">
+                <div class="panel-head"><strong>各渠道线索转化排行</strong><span class="badge green">实时 · 0 积分</span></div>
+                <div style="font-size:12px;color:var(--muted)">近 7 天 · 跟随顶栏门店范围</div>
+                <div class="funnel-step" style="padding:4px 0"><span>小红书评论</span><div class="track"><div class="fill" style="width:100%;background:var(--dv1)"></div></div><span class="mono" style="text-align:right">54</span></div>
+                <div class="funnel-step" style="padding:4px 0"><span>抖音追爆</span><div class="track"><div class="fill" style="width:76%;background:var(--dv2)"></div></div><span class="mono" style="text-align:right">41</span></div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--hairline);padding-top:8px">
+                  <button class="btn sm">放大查看</button>
+                  <button class="btn ghost sm">取消固定</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        `}
+      `;
+    }
+
+    document.querySelectorAll('.demo-bar button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        current = btn.dataset.mode;
+        document.querySelectorAll('.demo-bar button').forEach(b => b.classList.toggle('active', b === btn));
+        render();
+      });
+    });
+    render();
+  </script>
+</body>
+</html>

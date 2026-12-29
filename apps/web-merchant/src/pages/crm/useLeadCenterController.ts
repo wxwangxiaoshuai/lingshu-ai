@@ -55,6 +55,9 @@ export function useLeadCenterController(storeCountFallback: number) {
       setStatusFilter(paramStatus);
       setMoreOpen(true);
     }
+    if (searchParams.get('overdueOnly') === 'true') {
+      setQuickPreset('OVERDUE');
+    }
     const paramView = searchParams.get('viewFilter');
     if (
       paramView === 'ALL' ||

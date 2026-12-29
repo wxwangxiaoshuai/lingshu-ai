@@ -25,6 +25,7 @@ import { GrowthGeoPage } from './pages/growth/GrowthGeoPage';
 import { ViralCenterPage } from './pages/viral/ViralCenterPage';
 import { ScrmPage } from './pages/scrm/ScrmPage';
 import { AgentsWorkspacePage } from './pages/agents/AgentsWorkspacePage';
+import { DashboardPage } from './pages/dashboard/DashboardPage';
 import { ConnectorOAuthCallbackPage } from './pages/agents/ConnectorOAuthCallbackPage';
 import { MerchantForbiddenPage, MerchantNotFoundPage, MerchantRouteGuard } from './router/route-guard';
 import { MERCHANT_PRIMARY_ROUTES, MERCHANT_SETTINGS_ROUTES } from './router/routes';
@@ -69,7 +70,8 @@ export function App() {
       route.id !== 'crm' &&
       route.id !== 'scrm' &&
       route.id !== 'growth' &&
-      route.id !== 'viral',
+      route.id !== 'viral' &&
+      route.id !== 'dashboard',
   );
   const reachRoute = MERCHANT_PRIMARY_ROUTES.find((route) => route.id === 'reach');
 
@@ -100,6 +102,15 @@ export function App() {
             element={
               <MerchantRouteGuard requiredPermissions={['workspace.chat']}>
                 <AgentsWorkspacePage />
+              </MerchantRouteGuard>
+            }
+          />
+
+          <Route
+            path="/dashboard"
+            element={
+              <MerchantRouteGuard requiredPermissions={['brief.view']}>
+                <DashboardPage />
               </MerchantRouteGuard>
             }
           />

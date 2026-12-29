@@ -678,3 +678,41 @@ export {
   DesktopSyncStatusCapsule,
   type DesktopSyncStatusCapsuleProps,
 } from './ai/desktop-sync-status-capsule.js';
+export {
+  CockpitAskDock,
+  type CockpitAskDockProps,
+} from './ai/cockpit-ask-dock.js';
+export {
+  CockpitFunnel,
+  type CockpitFunnelProps,
+  type CockpitFunnelStage,
+  type CockpitPublicVoiceItem,
+} from './cockpit-funnel.js';
+export {
+  CockpitRoiStrip,
+  type CockpitRoiActionHighlight,
+  type CockpitRoiStripProps,
+} from './cockpit-roi-strip.js';
+export {
+  CockpitHeroOrb,
+  CockpitStepArt,
+  type CockpitStepArtKind,
+} from './cockpit-art.js';
+export {
+  CockpitStage,
+  CockpitHero,
+  CockpitBriefStrip,
+  CockpitKpiGrid,
+  CockpitOnboardingGrid,
+  CockpitRankRow,
+  CockpitPanel,
+  type CockpitStageProps,
+  type CockpitHeroProps,
+  type CockpitBriefStripProps,
+  type CockpitKpiCardItem,
+  type CockpitKpiGridProps,
+  type CockpitOnboardingStepCardItem,
+  type CockpitOnboardingGridProps,
+  type CockpitRankRowProps,
+  type CockpitPanelProps,
+} from './cockpit-stage.js';

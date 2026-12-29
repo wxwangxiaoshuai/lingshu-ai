@@ -235,6 +235,18 @@ export const covers: readonly string[] = [
   'MapPoiCompetitorRadarCard',
   'DesktopAssetSyncCard',
   'DesktopSyncStatusCapsule',
+  'CockpitAskDock',
+  'CockpitFunnel',
+  'CockpitRoiStrip',
+  'CockpitStage',
+  'CockpitHero',
+  'CockpitHeroOrb',
+  'CockpitStepArt',
+  'CockpitBriefStrip',
+  'CockpitKpiGrid',
+  'CockpitOnboardingGrid',
+  'CockpitRankRow',
+  'CockpitPanel',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

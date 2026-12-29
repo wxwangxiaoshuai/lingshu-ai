@@ -1,0 +1,700 @@
+/* 908 液态经营驾驶舱高定舞台样式（轻盈空气感 + 科技微光 + 去框套框，严格零十六进制字面量） */
+
+.cockpit-stage {
+  container-type: inline-size;
+  container-name: cockpit;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* 1. 一体化指挥台 Hero 舞台（融合早报结论 + 玻璃问数坞 + 精密科技轨道图腾） */
+.cockpit-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 26px 24px;
+  border-radius: var(--radius-xl);
+  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, var(--color-hairline));
+  background:
+    radial-gradient(ellipse 46% 80% at 92% 18%, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent 64%),
+    radial-gradient(ellipse 52% 72% at 6% 0%, color-mix(in srgb, var(--color-brand) 10%, transparent), transparent 60%),
+    linear-gradient(118deg, color-mix(in srgb, var(--color-brand-subtle) 78%, var(--color-surface)) 0%, var(--color-surface) 54%, color-mix(in srgb, var(--color-brand-subtle) 35%, var(--color-surface)) 100%);
+  box-shadow: 0 10px 30px -18px color-mix(in srgb, var(--color-brand-strong) 20%, transparent);
+}
+
+.cockpit-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--desk-dot-field);
+  background-size: 18px 18px;
+  mask-image: linear-gradient(108deg, transparent 36%, black 100%);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.cockpit-hero-main {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+
+.cockpit-hero-brief {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.cockpit-hero-brief-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.cockpit-pulse-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-brand) 18%, transparent);
+}
+
+.cockpit-hero-visual {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding-right: 4px;
+}
+
+/* 科技轨道图腾 */
+.cockpit-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 176px;
+  height: 112px;
+}
+
+.cockpit-orb-ring {
+  position: absolute;
+  inset: 14px 4px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 34%, transparent);
+  border-radius: 50%;
+  transform: rotate(-15deg);
+  pointer-events: none;
+}
+
+.cockpit-orb-ring:nth-child(2) {
+  transform: rotate(17deg);
+  border-color: color-mix(in srgb, var(--color-accent) 44%, transparent);
+}
+
+.cockpit-orb-ring:nth-child(3) {
+  inset: 2px 44px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--color-brand) 26%, transparent);
+}
+
+.cockpit-orb-core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  transform: rotate(-6deg);
+  background: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-strong) 100%);
+  box-shadow:
+    0 12px 24px -6px color-mix(in srgb, var(--color-brand) 42%, transparent),
+    inset 0 1px 2px color-mix(in srgb, var(--color-surface) 65%, transparent);
+}
+
+.cockpit-orb.is-urgent .cockpit-orb-core {
+  background: linear-gradient(135deg, var(--color-danger-solid) 0%, var(--color-brand-strong) 100%);
+  box-shadow: 0 12px 24px -6px color-mix(in srgb, var(--color-danger-solid) 38%, transparent);
+}
+
+.cockpit-orb-node {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  border: 2.5px solid var(--color-surface);
+  background: var(--color-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+
+.cockpit-orb-node:nth-of-type(1) {
+  left: 10%;
+  top: 20%;
+}
+
+.cockpit-orb-node:nth-of-type(2) {
+  right: 8%;
+  bottom: 18%;
+  background: var(--color-brand);
+}
+
+.cockpit-orb-node:nth-of-type(3) {
+  right: 22%;
+  top: 6%;
+  width: 8px;
+  height: 8px;
+}
+
+/* 2. 玻璃拟态问数输入坞（单层聚焦品牌光晕，绝无双层 outline） */
+.cockpit-ask-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 16%, var(--color-outline));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow:
+    0 4px 18px -8px color-mix(in srgb, var(--color-brand-strong) 14%, transparent),
+    inset 0 1px 0 var(--color-surface);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.cockpit-ask-dock:focus-within {
+  border-color: var(--color-brand);
+  background: var(--color-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 15%, transparent);
+}
+
+.cockpit-ask-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cockpit-ask-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-content);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.cockpit-ask-input::placeholder {
+  color: var(--color-content-muted);
+}
+
+.cockpit-ask-input:focus {
+  outline: none;
+}
+
+.cockpit-ask-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.cockpit-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-inline: 4px;
+}
+
+.cockpit-chip {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 14%, var(--color-hairline));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 88%, var(--color-brand-subtle));
+  color: var(--color-content-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.cockpit-chip:hover:not(:disabled) {
+  border-color: var(--color-brand);
+  color: var(--color-brand-action);
+  background: var(--color-brand-subtle);
+  transform: translateY(-1px);
+}
+
+.cockpit-chip:focus-visible {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.cockpit-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 3. 一体化 4 联精密 KPI + 底部无缝融合 AI 省人战绩带（零框套框） */
+.cockpit-metrics-board {
+  border-radius: 16px;
+  border: 1px solid var(--color-hairline);
+  background: var(--color-surface);
+  overflow: hidden;
+  box-shadow: 0 2px 10px -6px color-mix(in srgb, var(--color-brand-strong) 10%, transparent);
+}
+
+.cockpit-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.cockpit-kpi-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-right: 1px solid var(--color-hairline);
+  background: transparent;
+}
+
+.cockpit-kpi-card:last-child {
+  border-right: 0;
+}
+
+.cockpit-kpi-value {
+  color: var(--color-content);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cockpit-kpi-card.is-brand .cockpit-kpi-value {
+  color: var(--color-brand-action);
+}
+
+.cockpit-kpi-delta {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cockpit-kpi-delta.is-up {
+  color: var(--color-success);
+}
+
+.cockpit-kpi-delta.is-down {
+  color: var(--color-danger);
+}
+
+.cockpit-kpi-delta.is-flat {
+  color: var(--color-content-muted);
+}
+
+.cockpit-roi-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 20px;
+  border-top: 1px solid var(--color-hairline);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-brand-subtle) 55%, var(--color-surface)) 0%,
+    color-mix(in srgb, var(--color-accent) 7%, var(--color-surface)) 100%
+  );
+}
+
+.cockpit-roi-hours {
+  color: var(--color-brand-action);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 4. 冷启动 3 列精雕起步画布（彻底告别框套框横条 + 3 排蓝按钮） */
+.cockpit-onboard-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cockpit-onboard-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-inline: 2px;
+}
+
+.cockpit-onboard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cockpit-onboard-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 20px 18px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 14px;
+  background: var(--color-surface);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.cockpit-onboard-card:hover {
+  border-color: color-mix(in srgb, var(--color-brand) 42%, var(--color-hairline));
+  box-shadow: 0 12px 26px -14px color-mix(in srgb, var(--color-brand) 28%, transparent);
+  transform: translateY(-2px);
+}
+
+.cockpit-onboard-card:focus-visible {
+  outline: none;
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.cockpit-onboard-card.is-current {
+  border-color: color-mix(in srgb, var(--color-brand) 36%, var(--color-hairline));
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--color-brand-subtle) 48%, var(--color-surface)) 0%,
+    var(--color-surface) 58%
+  );
+}
+
+.cockpit-onboard-card.is-done {
+  opacity: 0.78;
+}
+
+.cockpit-onboard-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cockpit-step-art {
+  flex: none;
+  transition: transform 180ms ease;
+}
+
+.cockpit-onboard-card:hover .cockpit-step-art {
+  transform: translateY(-2px);
+}
+
+.cockpit-onboard-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-brand-action);
+}
+
+.cockpit-onboard-card:not(.is-current) .cockpit-onboard-cta {
+  color: var(--color-content-muted);
+}
+
+.cockpit-onboard-card:hover .cockpit-onboard-cta {
+  color: var(--color-brand-action);
+}
+
+/* 5. 异常预警雷达与平静状态丝带 */
+.cockpit-calm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-success) 16%, var(--color-hairline));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-success-subtle) 45%, var(--color-surface)) 0%,
+    var(--color-surface) 50%
+  );
+}
+
+.cockpit-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 16px;
+  background: var(--color-surface);
+}
+
+.cockpit-panel.is-urgent {
+  border-color: var(--color-danger-border);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-danger-subtle) 42%, var(--color-surface)) 0%,
+    var(--color-surface) 38%
+  );
+}
+
+.cockpit-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* 6. 7:5 深度洞察双栏（声量微条 + 精密漏斗 + 占比光条排行） */
+.cockpit-split {
+  display: grid;
+  grid-template-columns: 7fr 5fr;
+  gap: 16px;
+}
+
+.cockpit-voice-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--color-surface-subtle);
+}
+
+.cockpit-voice-value {
+  color: var(--color-content);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.cockpit-funnel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cockpit-funnel-step {
+  display: grid;
+  grid-template-columns: 112px 1fr 104px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms ease;
+}
+
+.cockpit-funnel-step:hover {
+  background: var(--color-surface-subtle);
+}
+
+.cockpit-funnel-step:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.cockpit-funnel-track {
+  height: 11px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  overflow: hidden;
+}
+
+.cockpit-funnel-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+
+/* 排行行（带极淡占比光条底纹） */
+.cockpit-rank-row {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.cockpit-rank-row.is-clickable {
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms ease;
+}
+
+.cockpit-rank-row.is-clickable:hover {
+  background: var(--color-surface-subtle);
+}
+
+.cockpit-rank-row.is-clickable:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.cockpit-rank-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--color-brand-subtle) 65%, transparent);
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.cockpit-rank-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.cockpit-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.cockpit-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--color-hairline);
+}
+
+.cockpit-list-row:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.cockpit-lamp {
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.cockpit-lamp.is-critical {
+  background: var(--color-danger-solid);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-danger-solid) 16%, transparent);
+}
+
+.cockpit-lamp.is-warning {
+  background: var(--color-dataviz-3);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-dataviz-3) 16%, transparent);
+}
+
+.cockpit-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+@container cockpit (max-width: 960px) {
+  .cockpit-hero-visual {
+    display: none;
+  }
+
+  .cockpit-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cockpit-kpi-card {
+    border-bottom: 1px solid var(--color-hairline);
+  }
+
+  .cockpit-onboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cockpit-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container cockpit (max-width: 560px) {
+  .cockpit-hero {
+    padding: 16px;
+  }
+
+  .cockpit-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cockpit-kpi-card {
+    border-right: 0;
+  }
+
+  .cockpit-voice-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .cockpit-funnel-step {
+    grid-template-columns: 88px 1fr 82px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cockpit-ask-dock,
+  .cockpit-chip,
+  .cockpit-onboard-card,
+  .cockpit-step-art,
+  .cockpit-funnel-step,
+  .cockpit-funnel-fill,
+  .cockpit-rank-row.is-clickable {
+    transition: none;
+  }
+}

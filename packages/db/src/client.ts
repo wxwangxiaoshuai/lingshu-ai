@@ -25,6 +25,7 @@ import * as wecomSchema from './schema/wecom.js';
 import * as wecomNurtureSchema from './schema/wecom-nurture.js';
 import * as wecomSidebarGroupsSchema from './schema/wecom-sidebar-groups.js';
 import * as commentMiningSchema from './schema/comment-mining.js';
+import * as dashboardSchema from './schema/dashboard.js';
 import {
   buildTenantTableRegistry,
   createTenantGuardLogger,
@@ -56,6 +57,7 @@ export const schema = {
   ...wecomNurtureSchema,
   ...wecomSidebarGroupsSchema,
   ...commentMiningSchema,
+  ...dashboardSchema,
 };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 

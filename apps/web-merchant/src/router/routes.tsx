@@ -114,12 +114,10 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     group: 'tools',
     label: '经营驾驶舱',
     path: '/dashboard',
-    description: '每日简报、转化漏斗与异常预警',
+    description: '每日早报、全域转化漏斗、异常雷达与问数生图',
     icon: <BarChart3 className="h-[18px] w-[18px]" strokeWidth={1.75} />,
     requiredPermissions: ['brief.view'],
     canvasMode: 'standard',
-    comingSoon: true,
-    capabilities: ['AI 每日经营简报', '多渠道转化漏斗', '异常指标预警', '单点优化建议'],
   },
   {
     id: 'viral',

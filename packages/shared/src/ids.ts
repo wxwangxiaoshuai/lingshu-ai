@@ -157,6 +157,7 @@ export type MapQuotaLedgerId = Brand<string, 'MapQuotaLedgerId'>;
 export type MapSearchBatchId = Brand<string, 'MapSearchBatchId'>;
 export type MapPoiRadarSnapshotId = Brand<string, 'MapPoiRadarSnapshotId'>;
 export type WecomGroupOwnerDailyStatId = Brand<string, 'WecomGroupOwnerDailyStatId'>;
+export type DashboardPinId = Brand<string, 'DashboardPinId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -332,6 +333,7 @@ export const CommentMiningPrefIdSchema = brandedIdSchema<CommentMiningPrefId>('c
 export const MapQuotaLedgerIdSchema = brandedIdSchema<MapQuotaLedgerId>('mmq', '地图拓客配额账本 ID');
 export const MapSearchBatchIdSchema = brandedIdSchema<MapSearchBatchId>('msb', '地图找客批次 ID');
 export const MapPoiRadarSnapshotIdSchema = brandedIdSchema<MapPoiRadarSnapshotId>('mpr', '门店 POI 竞品雷达快照 ID');
+export const DashboardPinIdSchema = brandedIdSchema<DashboardPinId>('dpv', '驾驶舱固定视角 ID');
 
 /**
  * 生成带业务前缀的全局唯一 ID（时间有序前缀 + 随机熵）
@@ -505,4 +507,5 @@ export const IdFactory = {
   mapQuotaLedger: () => createPrefixedId<MapQuotaLedgerId>('mmq'),
   mapSearchBatch: () => createPrefixedId<MapSearchBatchId>('msb'),
   mapPoiRadarSnapshot: () => createPrefixedId<MapPoiRadarSnapshotId>('mpr'),
+  dashboardPin: () => createPrefixedId<DashboardPinId>('dpv'),
 } as const;

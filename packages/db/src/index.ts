@@ -120,3 +120,7 @@ export * from './repositories/comment-mining.repo.js';
 export * from './testing/comment-mining-fixture-cleanup.js';
 export * from './schema/map-radar.js';
 export * from './repositories/map-radar.repository.js';
+export * from './schema/dashboard.js';
+export * from './repositories/dashboard-pin.repository.js';
+export * from './repositories/dashboard-metrics.repository.js';
+export * from './repositories/dashboard-alerts.repository.js';

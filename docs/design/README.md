@@ -26,6 +26,7 @@
 | 入口 | 主要路径 |
 |---|---|
 | [AI 工作台](./lingshu-design-v4.html#merchant) | 输入优先、历史会话、协作播放、步骤折叠、成果、审批、断线、归档 |
+| [经营驾驶舱](./lingshu-design-v4.html#dashboard) | 早报摘要、问数生图、异常雷达、北极星 KPI、AI 省人 ROI、全域漏斗与个人 Pin |
 | [审批中心](./lingshu-design-v4.html#approvals) | 待审批、全部记录、自动授权、居中详情、行内展开、修改与驳回 |
 | [知识库](./lingshu-design-v4.html#knowledge) | 分组书架、文档、片段、原件、问答与检索 |
 | [技能库](./lingshu-design-v4.html#skills) | 双视图、来源筛选、编辑、连接依赖 |
@@ -37,7 +38,7 @@
 | [企业认证](./lingshu-design-v4.html#kyb) | 宽屏核对、窄屏填写、核验、异常、档案、流水、解除 |
 | [登录与注册](./lingshu-design-v4.html#merchant-login) | 商家认证、验证码、注册、邀请与校验 |
 
-旧查询参数 merchant、admin、login、merchant-login、spec 均可打开相应组合。历史需求稿仅供追溯。订阅与计费及全部组件沿用现行产品，经营驾驶舱暂缓。抽屉仍按工程宪章限制，不作为通用选择。字体见 [许可](./fonts/LICENSE.txt)。
+旧查询参数 merchant、admin、login、merchant-login、spec 均可打开相应组合。历史需求稿仅供追溯。订阅与计费及全部组件沿用现行产品，经营驾驶舱已合入 `#dashboard` 样板。抽屉仍按工程宪章限制，不作为通用选择。字体见 [许可](./fonts/LICENSE.txt)。
 
 ## 通用组件评审
 

@@ -427,6 +427,15 @@ export const RedisKeys = {
   desktopAssetSyncBriefDaily(tenantId: TenantId, storeKey: string, yyyyMMdd: string): string {
     return RedisKeys.tenant(tenantId, 'desktop-sync', `brief-daily:${storeKey}:${yyyyMMdd}`);
   },
+  /** 908 商家经营驾驶舱 60s 聚合快照租户短缓存键（ls:{tenantId}:dashboard:snap:{scopeHash}:{range}:{roleBucket}） */
+  dashboardSnapshot(
+    tenantId: TenantId,
+    scopeHash: string,
+    range: string,
+    roleBucket: string,
+  ): string {
+    return RedisKeys.tenant(tenantId, 'dashboard', `snap:${scopeHash}:${range}:${roleBucket}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

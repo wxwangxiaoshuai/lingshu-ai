@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>908 液态经营驾驶舱 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-ui">轻盈科技感 UI 门禁</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心数据流</a>
+        <a href="#sec-module">模块与接口</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">908 液态经营驾驶舱 技术方案</h1>
+          <p class="hero-lead">正式上线商家端 <code>/dashboard</code>，以“仅新增 1 张表 + 零数仓并行聚合 + 受控 6 工具白名单问数 + 0 积分 Pin 实时盯盘 + 实施前 UI 设计师视觉精修门禁”交付单屏轻盈、有科技感的三层液态经营指挥台。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" role="img" aria-label="908 三层液态经营驾驶舱架构示意">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0 1 L10 5 L0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <!-- 外层画布 -->
+              <rect x="10" y="10" width="540" height="200" rx="14" fill="none" stroke="var(--doc-border)" stroke-width="1.2"/>
+              <!-- Layer 1 -->
+              <rect x="26" y="26" width="154" height="168" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="103" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">第 1 层 · 经营态自适应</text>
+              <text x="103" y="66" text-anchor="middle" font-size="10" fill="var(--doc-muted)">0 延迟 · 0 积分</text>
+              <rect x="38" y="80" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="103" y="98" text-anchor="middle" font-size="11" fill="var(--doc-text)">冷启动 3 步点亮</text>
+              <rect x="38" y="116" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="103" y="134" text-anchor="middle" font-size="11" fill="var(--doc-text)">红灯异常救火置顶</text>
+              <rect x="38" y="152" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="103" y="170" text-anchor="middle" font-size="11" fill="var(--doc-text)">单源漏斗 + 省人 ROI</text>
+
+              <!-- Layer 2 -->
+              <rect x="203" y="26" width="154" height="168" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="280" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">第 2 层 · 问数即生视图</text>
+              <text x="280" y="66" text-anchor="middle" font-size="10" fill="var(--doc-muted)">最前置预检 · 零幻觉</text>
+              <rect x="215" y="80" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="280" y="98" text-anchor="middle" font-size="11" fill="var(--doc-text)">只读积分预检拦截</text>
+              <rect x="215" y="116" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="280" y="134" text-anchor="middle" font-size="11" fill="var(--doc-text)">6 工具白名单路由</text>
+              <rect x="215" y="152" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="280" y="170" text-anchor="middle" font-size="11" fill="var(--doc-text)">LiquidSurfaceFrame</text>
+
+              <!-- Layer 3 -->
+              <rect x="380" y="26" width="154" height="168" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="457" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-brand)">第 3 层 · 个人 Pin 盯盘</text>
+              <text x="457" y="66" text-anchor="middle" font-size="10" fill="var(--doc-muted)">上限 3 张 · 0 积分刷新</text>
+              <rect x="392" y="80" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="457" y="98" text-anchor="middle" font-size="11" fill="var(--doc-text)">持久化受控查询配方</text>
+              <rect x="392" y="116" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="457" y="134" text-anchor="middle" font-size="11" fill="var(--doc-text)">直查库实时重绘</text>
+              <rect x="392" y="152" width="130" height="28" rx="6" fill="none" stroke="var(--doc-border)"/>
+              <text x="457" y="170" text-anchor="middle" font-size="11" fill="var(--doc-text)">权限变更优雅降级</text>
+
+              <!-- 连接箭头 -->
+              <line x1="180" y1="110" x2="201" y2="110" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arr)"/>
+              <line x1="357" y1="110" x2="378" y2="110" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arr)"/>
+            </svg>
+          </div>
+          <figcaption>三层液态经营驾驶舱：规则自适应 → 受控白名单问数 → 0 积分个人 Pin 实时盯盘</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>极简零数仓</strong>：仅新增 1 张表 <code>dashboard_pinned_views</code>，所有 KPI、漏斗、异常雷达与排行通过单轮 <code>Promise.all</code> 并行聚合现有业务表，配 60s Redis 租户短缓存（积分余额与权限强制实时直读）。</li>
+            <li><strong>最大复用既有资产</strong>：复用 946 主动托管（<code>ProactiveBriefCard</code>、<code>ProactiveRoutinesTab</code>、<code>/api/v1/merchant/agent/routines</code> 与 <code>/api/v1/merchant/agent/broadcasts</code>）及 929 液态渲染与 L2 图表（<code>LiquidSurfaceFrame</code>、<code>ChartTrend</code>、<code>ChartDistributionBar</code>、<code>ChartDonut</code>）。</li>
+            <li><strong>四重安全与脱敏红线</strong>：新表强制 <code>tenant_id</code> + <code>FORCE RLS</code> + 无物理外键；运营专员（无 <code>billing.view</code>）财务字段由服务端物理剔除；问数严禁自由 SQL，强制最前置只读积分预检（0 LLM 调用拦截）。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>前后端模块分层与既有域复用边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 908 液态经营驾驶舱整体架构
+  subgraph Web["商家端 apps/web-merchant"]
+    Page["DashboardPage (/dashboard)"]
+    Modal["居中大弹窗（历史早报 / 946 轻配置 / ROI 公式）"]
+  end
+  subgraph UI["@lingshu/ui 视觉真源"]
+    NewUI["CockpitAskDock / CockpitFunnel / CockpitRoiStrip + cockpit-stage.css"]
+    BaseUI["LiquidSurfaceFrame / ProactiveBriefCard / Chart* / Modal"]
+  end
+  subgraph API["apps/api/src/modules/dashboard"]
+    Routes["merchant-dashboard.routes.ts"]
+    Snap["dashboard-snapshot.service.ts"]
+    Ask["dashboard-ask.service.ts"]
+    Tools["dashboard-metric-tools.ts (6 工具白名单)"]
+    PinRepo["dashboard-pin.repo.ts (上限3张事务锁)"]
+  end
+  subgraph Store["真实中间件与既有域"]
+    PG[("PostgreSQL 16 (RLS)")]
+    Redis[("Redis 7 (RedisKeys.dashboardSnapshot)")]
+    MR["ModelRuntimeClient (chat.fast)<br/>内置 6 层治理管线自动 Hold/Commit"]
+    P946["既有 946 ProactiveRoutineService"]
+  end
+  Page --&gt; NewUI &amp; BaseUI
+  Page --&gt; Routes
+  Modal --&gt; P946
+  Routes --&gt; Snap &amp; Ask &amp; PinRepo
+  Snap --&gt; Tools &amp; Redis &amp; PG
+  Ask --&gt; MR &amp; Tools &amp; PG
+  PinRepo --&gt; PG
+  Tools --&gt; PG</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-ui">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>轻盈科技感 UI 视觉规范与实施前设计门禁</h2>
+          <p>在前端编码前设立 <strong>Phase 0 · UI 设计师视觉精修与签核门禁</strong>：由 UI 设计师基于 V4 灵动版与明亮科技蓝真源（<code>docs/design/lingshu-design-v4.html</code>），完成 908 五态高定视觉定稿；新增颜色/微光/阴影字面量 Token 一律落入 <code>packages/ui/src/tokens.css</code>（满足 U1-hex），<code>packages/ui/src/cockpit-stage.css</code> 仅引用 <code>var(--...)</code> 语义变量编排样式与动效后再启动前端开发。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>视觉维度</th>
+                  <th>核心设计规格</th>
+                  <th>工程门禁约束</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>轻盈感（Airy）</strong></td>
+                  <td>冷调微光底板 + 通透纯白 16px 圆角主画布 + 1px <code>hairline</code> 极细分割，拒绝暗黑 BI 堆砌与卡片嵌套；0 异常收敛为 40px 单行绿条，冷启动折叠空图呈 3 步点亮画布</td>
+                  <td>业务层 <code>apps/web-merchant</code> 仅写布局类，严禁颜色/字阶/圆角/阴影字面量（U4）</td>
+                </tr>
+                <tr>
+                  <td><strong>科技感（Tech）</strong></td>
+                  <td>唯一明亮科技蓝主色（<code>#0073EB</code>）+ 冷青绿数据强调（<code>#00D6B9</code>）；全站数值 <code>font-mono tabular-nums</code>；问数输入坞单层品牌边框 + 3px 柔和微光；微动效 ≤ 200ms 仅限 <code>transform/opacity</code></td>
+                  <td>彻底零紫粉；所有 AI 按钮统一纯明亮科技蓝主按钮（严禁蓝青渐变）；表单严禁双层聚焦外圈</td>
+                </tr>
+                <tr>
+                  <td><strong>克制秩序（30s 动线）</strong></td>
+                  <td>指挥顶带（顶栏 + AI 早报条 + 问数输入坞）→ 红灯异常置顶（救火态）+ 4 格 KPI 与一行式省人 ROI 条 → <code>7:5</code> 双栏（公域声量+4 阶漏斗 / 渠道·数字员工·门店排行）→ 0~3 张 Pin 实时液态卡</td>
+                  <td>全页面零抽屉（一律居中 <code>Modal size="lg"</code>）；严禁原生表单/按钮控件；所有业务对象以可读名称为主行，禁裸 ID</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计</h2>
+          <p>仅新增 1 张持久化表 <code>dashboard_pinned_views</code>（迁移 <code>0068_merchant_cockpit_pins.sql</code>），按 <code>(tenant_id, user_id)</code> 个人隔离，单人上限 3 张，仅存受控只读查询配方不存死数据；无物理外键，强制 <code>ENABLE + FORCE ROW LEVEL SECURITY</code> 与全中文 <code>COMMENT</code>。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增表 dashboard_pinned_views 实体结构</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: dashboard_pinned_views 表结构
+  dashboard_pinned_views {
+    text id PK "主键 Branded ID（dpv_前缀）"
+    text tenant_id "所属租户 ID（逻辑外键，RLS 隔离键）"
+    text user_id "所属操作人用户 ID（逻辑外键，个人隔离）"
+    text title "卡片展示标题（1~40字）"
+    text tool_id "受控只读工具 ID 白名单枚举"
+    text chart_type "视图形态（TREND/DISTRIBUTION/DONUT/TABLE/KPI）"
+    text default_range "卡片自身默认时间窗（TODAY/7D/30D）"
+    integer spec_version "查询配方协议版本号（默认 1）"
+    jsonb query_spec_json "受控只读查询配方参数（严禁自由 SQL）"
+    integer sort_order "展示排序序号（0~2）"
+    timestamptz created_at "创建时间（UTC）"
+    timestamptz updated_at "更新时间（UTC）"
+    timestamptz deleted_at "软删除时间（UTC）"
+  }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心数据流与防越权链路</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>页内「问数即生视图」最前置只读积分预检与受控白名单执行链路</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 问数即生视图与 Pin 固定数据流
+  autonumber
+  participant U as 商家端问数输入坞
+  participant API as DashboardAskService
+  participant PG as PostgreSQL (RLS)
+  participant MR as ModelRuntimeClient (chat.fast)
+  participant Tool as ControlledMetricTools
+
+  U-&gt;&gt;API: POST /api/v1/merchant/dashboard/ask
+  API-&gt;&gt;MR: chat.estimateHold 只读估算最大预冻结点数（不冻结/不调模型）
+  API-&gt;&gt;PG: 实时直读 credit_accounts 校验状态与可用余额
+  alt 账户冻结或余额不足
+    API--&gt;&gt;U: 403 CREDIT_ACCOUNT_FROZEN / 402 BILLING_INSUFFICIENT_CREDITS（0 LLM 调用）
+  else 预检通过
+    API-&gt;&gt;MR: chat.invoke（6 工具白名单 + 内置 6 层管线统一 Hold/Commit 结算）
+    alt 超范围或越权问财务/跨店
+      API--&gt;&gt;U: OUT_OF_SCOPE / FORBIDDEN_SCOPE + billingSummary.points + 推荐示例
+    else 命中白名单
+      API-&gt;&gt;Tool: 强制注入 tenantId + authorizedStoreIds + canViewFinancial
+      Tool-&gt;&gt;PG: 执行受控聚合查询
+      PG--&gt;&gt;Tool: 真实数据（DashboardToolPayloadDto）
+      API--&gt;&gt;U: 返回确定性结论 + querySpec + payload
+      opt 点击「固定到驾驶舱」
+        U-&gt;&gt;API: POST /api/v1/merchant/dashboard/pins
+        API-&gt;&gt;PG: pg_advisory_xact_lock 校验 &lt; 3 后落库（后续 0 积分刷新）
+      end
+    end
+  end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-module">
+          <h2><span data-icon="module" aria-hidden="true"></span>模块接口与关键不变量</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>接口 / 模块</th>
+                  <th>权限与契约</th>
+                  <th>核心不变量与降级策略</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/merchant/dashboard/snapshot</code></td>
+                  <td><code>brief.view</code>（允许冻结只读）</td>
+                  <td>4 阶漏斗按 <code>first_touch_at</code> 单表同源（命中既有复合索引，状态对齐 <code>QUALIFIED</code>/<code>WON</code>）；运营角色物理剔除成交额与积分；余额实时直读不走 60s 缓存</td>
+                </tr>
+                <tr>
+                  <td><code>POST /api/v1/merchant/dashboard/ask</code></td>
+                  <td><code>brief.view</code> + <code>workspace.chat</code></td>
+                  <td>最前置只读积分预检（<code>chat.estimateHold</code> + <code>credit_accounts</code>）；<code>chat.invoke</code> 内置 6 层管线统一结算防双重扣费；仅允许 6 个受控只读工具，返回强类型 <code>DashboardToolPayloadDto</code></td>
+                </tr>
+                <tr>
+                  <td><code>POST / PATCH / DELETE /api/v1/merchant/dashboard/pins</code></td>
+                  <td><code>brief.view</code>（写操作校验）</td>
+                  <td>事务级 <code>pg_advisory_xact_lock</code> 保证单用户单租户硬上限 3 张（<code>DASHBOARD_PIN_LIMIT_REACHED</code>）；方法签名强制显式 <code>tenantId</code> 与 <code>userId</code></td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/merchant/dashboard/pins/:pinId/data</code></td>
+                  <td><code>brief.view</code></td>
+                  <td>0 积分、0 LLM 调用实时查库，返回 <code>DashboardToolPayloadDto</code>（含可选 <code>detailColumns</code>/<code>detailRows</code> 供放大弹窗渲染）；权限或套餐变更时返回 <code>DEGRADED</code> 温和降级</td>
+                </tr>
+                <tr>
+                  <td><code>/crm</code> &amp; <code>/scrm</code> 深链改造</td>
+                  <td>既有页面权限</td>
+                  <td><code>/crm?overdueOnly=true</code> 自动激活逾期视角；<code>/scrm?tab=config</code> 兼容映射 <code>settings</code>、<code>?tab=live</code> 映射 <code>hosting</code> + <code>HUMAN_TAKEOVER</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与供评审核心代码</h2>
+          <pre><code class="language-diff">+ packages/shared/src/dashboard.ts                         # SSOT 契约、DashboardToolPayloadDto、6 工具白名单与 ROI 系数
+! packages/shared/src/ids.ts / errors.ts / tenant.ts       # 登记 IdFactory.dashboardPin、DASHBOARD_PIN_LIMIT_REACHED 与 RedisKeys.dashboardSnapshot
++ packages/db/src/schema/dashboard.ts                      # dashboard_pinned_views Drizzle Schema
++ packages/db/migrations/0068_merchant_cockpit_pins.sql    # 无物理外键 DDL + 全中文 COMMENT + FORCE RLS
++ apps/api/src/modules/dashboard/*                         # snapshot / ask / metric-tools / pin repo &amp; routes
+! apps/api/src/app.ts                                      # 注册 merchant-dashboard 路由
+! packages/ui/src/tokens.css                               # 新增颜色/微光/阴影字面量 Token 真源（满足 U1-hex）
++ packages/ui/src/cockpit-stage.css                        # 仅引用 var(--...) 语义变量编排样式与动效
++ packages/ui/src/ai/cockpit-ask-dock.tsx                  # 问数输入坞（纯明亮科技蓝主按钮 + 单层焦点环）
++ packages/ui/src/cockpit-funnel.tsx                       # 公域声量前置条 + 4 阶单调漏斗
++ packages/ui/src/cockpit-roi-strip.tsx                    # 一行式 AI 省人 ROI 透明战绩条
+! apps/web-admin/src/gallery/registry.ts                   # 登记新增 @lingshu/ui 组件（门禁 U5）
++ apps/web-merchant/src/pages/dashboard/*                  # 驾驶舱主画布、雷达、双栏、Pin 区与居中大弹窗
+! apps/web-merchant/src/router/routes.tsx                  # 移除 /dashboard comingSoon 占位
+! apps/web-merchant/src/pages/crm/useLeadCenterController.ts # 增量解析 overdueOnly=true
+! apps/web-merchant/src/pages/scrm/ScrmPage.tsx            # 兼容映射 ?tab=config 与 ?tab=live</code></pre>
+
+          <div data-tabs>
+            <div data-tab="单源漏斗不变量（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/dashboard/dashboard-snapshot.service.ts（设计示意）
+const [row] = await tx
+  .select({
+    newLeads: sql&lt;number&gt;`COUNT(*)::int`,
+    contacted: sql&lt;number&gt;`COUNT(*) FILTER (
+      WHERE ${leads.wecomExternalUserId} IS NOT NULL
+         OR ${leads.lastFollowedAt} IS NOT NULL
+         OR ${leads.status} &lt;&gt; 'NEW'
+    )::int`,
+    highIntent: sql&lt;number&gt;`COUNT(*) FILTER (
+      WHERE (${leads.wecomExternalUserId} IS NOT NULL OR ${leads.lastFollowedAt} IS NOT NULL OR ${leads.status} &lt;&gt; 'NEW')
+        AND (${leads.intentLevel} = 'A' OR ${leads.status} IN ('QUALIFIED', 'WON'))
+    )::int`,
+    won: sql&lt;number&gt;`COUNT(*) FILTER (WHERE ${leads.status} = 'WON')::int`,
+  })
+  .from(leads)
+  .where(and(eq(leads.tenantId, tenantId), isNull(leads.deletedAt), inArray(leads.storeId, [...storeIds]), gte(leads.firstTouchAt, startAt), lt(leads.firstTouchAt, endAt)));</code></pre>
+            </div>
+            <div data-tab="最前置积分预检与白名单（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/dashboard/dashboard-ask.service.ts（设计示意）
+const estimatedPoints = await deps.modelRuntime.chat.estimateHold(ctx, invokeReq).catch(() =&gt; ASK_ESTIMATED_POINTS_FALLBACK);
+// 实时直读 credit_accounts：冻结抛 CREDIT_ACCOUNT_FROZEN(403)，余额不足抛 BILLING_INSUFFICIENT_CREDITS(402)
+if (availablePoints &lt; estimatedPoints) {
+  throw AppError.of({ code: 'BILLING_INSUFFICIENT_CREDITS', httpStatus: 402, message: '当前积分余额不足，暂无法生成新的分析视图', details: { action: 'TOPUP_CREDITS', requiredPoints: estimatedPoints, availablePoints } });
+}
+const llmResult = await deps.modelRuntime.chat.invoke(ctx, invokeReq); // 内置 6 层管线统一 Hold/Commit，严禁外层重复扣费
+const consumedPoints = llmResult.billingSummary?.points ?? llmResult.meta.chargedPoints;
+// 后端二次校验工具白名单与角色/套餐权限，强制注入 tenantId 与 authorizedStoreIds</code></pre>
+            </div>
+            <div data-tab="Pin 上限事务锁（拟议代码）">
+              <pre><code class="language-ts">// apps/api/src/modules/dashboard/dashboard-pin.repo.ts（设计示意）
+await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`${tenantId}:${userId}:dashboard_pin`}))`);
+const existing = await tx
+  .select({ id: dashboardPinnedViews.id })
+  .from(dashboardPinnedViews)
+  .where(and(eq(dashboardPinnedViews.tenantId, tenantId), eq(dashboardPinnedViews.userId, userId), isNull(dashboardPinnedViews.deletedAt)));
+if (existing.length &gt;= 3) {
+  throw AppError.of({ code: 'DASHBOARD_PIN_LIMIT_REACHED', httpStatus: 409, message: '最多可固定 3 张常用视角，请先取消固定其中一张再添加' });
+}
+// 主键由 IdFactory.dashboardPin() 生成（dpv_ 前缀）</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小架构增量（1 张新表、0 独立数仓、全量复用 946 早报与 929 液态图表底座）打通商家端 <code>/dashboard</code> 最后一块拼图；通过前置 <strong>UI 设计师整体视觉精修门禁</strong>确保落地呈现轻盈、有科技感的高定品质，同时以服务端物理脱敏、最前置只读积分预检、受控 6 工具白名单与事务级 Pin 上限锁守牢安全与账实底线。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

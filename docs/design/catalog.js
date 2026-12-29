@@ -1,5 +1,6 @@
 const scenes={
  merchant:['AI 工作台','scenes/workbench.html'],
+ dashboard:['经营驾驶舱','scenes/dashboard.html'],
  approvals:['审批中心','scenes/approvals.html'],
  knowledge:['知识库','scenes/knowledge.html'],
  skills:['技能库','scenes/digital-team.html#skills'],

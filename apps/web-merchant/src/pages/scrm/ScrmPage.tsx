@@ -24,7 +24,13 @@ export function ScrmPage() {
   const { currentStoreId, stores, user } = useMerchantSession();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = (searchParams.get('tab') || 'hosting') as ScrmTab;
+  const rawTab = searchParams.get('tab');
+  const activeTab: ScrmTab =
+    rawTab === 'config'
+      ? 'settings'
+      : rawTab === 'live'
+        ? 'hosting'
+        : ((rawTab || 'hosting') as ScrmTab);
   const nurtureView = (searchParams.get('view') || 'wakeup') as ScrmNurtureView;
   const sessionIdParam = searchParams.get('sessionId');
   const [overview, setOverview] = useState<ScrmOverviewDto | null>(null);
@@ -67,6 +73,14 @@ export function ScrmPage() {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  useEffect(() => {
+    if (rawTab === 'live') {
+      setHostingFilter('PENDING_HUMAN');
+    } else if (rawTab === 'config') {
+      setSettingsSection('connection');
+    }
+  }, [rawTab]);
 
   const handleTabChange = (nextTab: ScrmTab) => {
     const next = new URLSearchParams(searchParams);

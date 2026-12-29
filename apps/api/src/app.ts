@@ -272,6 +272,10 @@ import { createDesktopAssetSyncService, type DesktopAssetSyncService } from './m
 import type { ProactiveRoutineRevocationPort } from '@lingshu/core-domains/org';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
 import { registerMerchantAgentRoutineRoutes } from './modules/agent/merchant-agent-routine.routes.js';
+import { createDashboardAskService } from './modules/dashboard/dashboard-ask.service.js';
+import { createDashboardPinService } from './modules/dashboard/dashboard-pin.service.js';
+import { createDashboardSnapshotService } from './modules/dashboard/dashboard-snapshot.service.js';
+import { registerMerchantDashboardRoutes } from './modules/dashboard/merchant-dashboard.routes.js';
 import { registerMerchantLeadRoutes } from './modules/lead/merchant-lead.routes.js';
 import { registerMerchantCommentMiningRoutes } from './modules/comment-mining/merchant-comment-mining.routes.js';
 import { createMapRadarModule } from './modules/map-radar/map-radar.module.js';
@@ -1846,6 +1850,29 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           routineService: proactiveRoutineService,
           routineExecutor: proactiveRoutineExecutor,
         });
+
+        // Feature 908：商家液态经营驾驶舱 REST 路由（/api/v1/merchant/dashboard/*）
+        if (modelRuntimeCenter) {
+          const dashboardSnapshotService = createDashboardSnapshotService({
+            db: dbHandle.db,
+            redis: redisHandle.client,
+            logger,
+          });
+          const dashboardAskService = createDashboardAskService({
+            db: dbHandle.db,
+            modelRuntime: modelRuntimeCenter.client,
+            logger,
+          });
+          const dashboardPinService = createDashboardPinService({
+            db: dbHandle.db,
+          });
+          registerMerchantDashboardRoutes(merchantApp, {
+            guards,
+            snapshotService: dashboardSnapshotService,
+            askService: dashboardAskService,
+            pinService: dashboardPinService,
+          });
+        }
 
         // Feature 944：统一线索池与跨 Agent 线索交接总线 REST 路由
         const leadEventBus = createLeadDomainEventBus();
