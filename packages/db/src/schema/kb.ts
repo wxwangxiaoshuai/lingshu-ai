@@ -14,6 +14,7 @@ import type {
   KbChunkType,
   KbDocumentStatus,
   KbMetadata,
+  KbMountSource,
   KbReindexBillingOwner,
   KbReindexStatus,
   KbScope,
@@ -21,6 +22,7 @@ import type {
   KbSourceChannel,
   KbSourceType,
   KbStatus,
+  KbUnmountReason,
   TenantIndustry,
 } from '@lingshu/shared';
 
@@ -79,6 +81,8 @@ export const kbTenantMounts = pgTable('kb_tenant_mounts', {
   tenantId: text('tenant_id').notNull(),
   kbId: text('kb_id').notNull(),
   mountedBy: text('mounted_by').notNull(),
+  mountSource: text('mount_source').$type<KbMountSource>().notNull().default('USER_MANUAL'),
+  unmountReason: text('unmount_reason').$type<KbUnmountReason | null>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
 });

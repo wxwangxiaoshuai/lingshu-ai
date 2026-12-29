@@ -18,6 +18,7 @@ import {
 import { credentialVersion, hashPassword, isStrongPassword, verifyPassword } from '../../infra/security/password.js';
 import type { SessionRecord, SessionStorePort } from '../../infra/session/session.store.js';
 import { maskMobile } from '../../infra/sms/sms.port.js';
+import type { OfficialKbMountService } from '@lingshu/kb';
 import type { SmsService } from '../../infra/sms/sms.service.js';
 import type { TenantProvisioningPort } from '../tenant/tenant-query.port.js';
 import { assertMerchantActive, buildMerchantPayload } from './domain/auth.rules.js';
@@ -28,6 +29,7 @@ export function createAuthService(deps: {
   tenantProvisioning: TenantProvisioningPort;
   sessionStore: SessionStorePort;
   smsService: SmsService;
+  officialKbMountService?: OfficialKbMountService;
   logger: Logger;
 }) {
   async function issueMerchantSession(
@@ -138,6 +140,18 @@ export function createAuthService(deps: {
         subIndustry: input.subIndustry ?? null,
         entitlementsSnapshot: buildDefaultTrialEntitlementsSnapshot(),
       });
+
+      // 非阻塞自动挂载 3 个通用底盘库 + 1 个所属主行业官方知识库（BR-02：失败仅告警，绝不阻断注册）
+      if (deps.officialKbMountService) {
+        try {
+          await deps.officialKbMountService.autoMountForTenant(tenant.id, input.industry);
+        } catch (err) {
+          deps.logger.warn(
+            { traceId: input.traceId, tenantId: tenant.id, industry: input.industry, err },
+            '新租户注册后自动挂载官方知识库失败，已降级放行注册',
+          );
+        }
+      }
 
       const session = await deps.sessionStore.createSession({
         scope: 'merchant',

@@ -90,6 +90,62 @@ export type KbDuplicatePolicy = z.infer<typeof KbDuplicatePolicySchema>;
 export const KbImageParseModeSchema = z.enum(['STANDARD_VLM', 'HIGH_DENSITY_OCR']);
 export type KbImageParseMode = z.infer<typeof KbImageParseModeSchema>;
 
+/** 租户挂载平台官方库来源（系统自动挂载 vs 企业老板手动挂载） */
+export const KbMountSourceSchema = z.enum(['SYSTEM_AUTO', 'USER_MANUAL']);
+export type KbMountSource = z.infer<typeof KbMountSourceSchema>;
+
+/** 租户卸载平台官方库原因（用于区分老板手动卸载防回挂与系统切行业可恢复卸载） */
+export const KbUnmountReasonSchema = z.enum([
+  'USER_MANUAL',
+  'SYSTEM_INDUSTRY_SWITCH',
+  'PLATFORM_DELETED',
+]);
+export type KbUnmountReason = z.infer<typeof KbUnmountReasonSchema>;
+
+/** 官方知识库文档受众分级（内部经营参考 vs 对外客户标准问答） */
+export const KbAudienceSchema = z.enum(['internal_ops', 'customer_facing']);
+export type KbAudience = z.infer<typeof KbAudienceSchema>;
+
+/** 检索命中来源层级中文标签 */
+export type KbSourceTierLabel = '门店专属' | '企业自有' | '官方行业参考';
+
+/** 官方知识库系统 Seed 专用操作人 ID（用于 Zero-Overwrite 人工改写识别） */
+export const SYSTEM_KB_SEED_ACTOR_ID = 'usr_system_kb_seed' as import('./ids.js').UserId;
+
+/** 11 个平台级官方知识库稳定 ID（SSOT：3 跨行业通用底盘库 + 8 大一级行业官方知识包） */
+export const OFFICIAL_KB_IDS = {
+  COMPLIANCE_REDLINES: 'kb_official_compliance_redlines' as KbId,
+  SCRM_SALES_PLAYBOOK: 'kb_official_scrm_sales_playbook' as KbId,
+  VIRAL_GEO_GUIDE: 'kb_official_viral_geo_guide' as KbId,
+  IND_LOCAL_FOOD: 'kb_official_ind_local_food' as KbId,
+  IND_BEAUTY_HEALTH: 'kb_official_ind_beauty_health' as KbId,
+  IND_RETAIL: 'kb_official_ind_retail' as KbId,
+  IND_EDUCATION: 'kb_official_ind_education' as KbId,
+  IND_HOME_SERVICE: 'kb_official_ind_home_service' as KbId,
+  IND_CULTURE_TOURISM: 'kb_official_ind_culture_tourism' as KbId,
+  IND_B2B_SERVICE: 'kb_official_ind_b2b_service' as KbId,
+  IND_GENERAL: 'kb_official_ind_general' as KbId,
+} as const;
+
+/** 3 个跨行业通用官方底盘库 ID 列表 */
+export const OFFICIAL_COMMON_KB_IDS: readonly KbId[] = [
+  OFFICIAL_KB_IDS.COMPLIANCE_REDLINES,
+  OFFICIAL_KB_IDS.SCRM_SALES_PLAYBOOK,
+  OFFICIAL_KB_IDS.VIRAL_GEO_GUIDE,
+];
+
+/** 八大一级行业到对应官方行业知识包稳定 ID 的 O(1) 映射 */
+export const OFFICIAL_INDUSTRY_KB_ID_MAP: Readonly<Record<TenantIndustry, KbId>> = {
+  local_food: OFFICIAL_KB_IDS.IND_LOCAL_FOOD,
+  beauty_health: OFFICIAL_KB_IDS.IND_BEAUTY_HEALTH,
+  retail: OFFICIAL_KB_IDS.IND_RETAIL,
+  education: OFFICIAL_KB_IDS.IND_EDUCATION,
+  home_service: OFFICIAL_KB_IDS.IND_HOME_SERVICE,
+  culture_tourism: OFFICIAL_KB_IDS.IND_CULTURE_TOURISM,
+  b2b_service: OFFICIAL_KB_IDS.IND_B2B_SERVICE,
+  general: OFFICIAL_KB_IDS.IND_GENERAL,
+};
+
 /** 知识库底座工程护栏与检索默认常量（SSOT） */
 export const KB_CONSTANTS = {
   DEFAULT_KB_LIMIT_PER_TENANT: 50,
@@ -99,6 +155,12 @@ export const KB_CONSTANTS = {
   MAX_QA_BATCH_SIZE: 500,
   CHARS_PER_ESTIMATED_PAGE: 2000,
   DEFAULT_STORE_BOOST: 1.15,
+  /** RRF + Rerank 双阶段全正向阶梯加权系数（均 >= 1.0，防止冷启动官方库被压破阈值） */
+  TIER_BOOST_STORE: 1.3,
+  TIER_BOOST_TENANT_GLOBAL: 1.18,
+  TIER_BOOST_OFFICIAL_SUB_MATCH: 1.06,
+  TIER_BOOST_OFFICIAL_GENERAL: 1.02,
+  TIER_BOOST_OFFICIAL_OTHER_SUB: 1.0,
   DEFAULT_RRF_K: 60,
   DEFAULT_TOP_K: 5,
   MAX_TOP_K: 20,
@@ -394,6 +456,7 @@ export interface KbSearchHitDto {
   readonly matchedChildChunkId: KbChildChunkId;
   readonly kbId: KbId;
   readonly scope: KbScope;
+  readonly sourceTierLabel?: KbSourceTierLabel;
   readonly documentId: KbDocumentId;
   readonly documentTitle: string;
   readonly chunkType: KbChunkType;

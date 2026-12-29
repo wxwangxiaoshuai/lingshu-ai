@@ -10,6 +10,7 @@ import {
   KB_CONSTANTS,
   KB_FILE_SCENES,
   PLATFORM_TENANT_ID,
+  SYSTEM_KB_SEED_ACTOR_ID,
   SYSTEM_ROUTING_PROFILE_KEYS,
   TenantIndustrySchema,
   type AdminKbReferenceCheckDto,
@@ -304,7 +305,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在或无权访问' });
     }
     if (!isMounted && platformKb.industry !== null) {
-      if (!tenantIndustry || tenantIndustry === 'general' || platformKb.industry !== tenantIndustry) {
+      if (!tenantIndustry || platformKb.industry !== tenantIndustry) {
         throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在或无权访问' });
       }
     }
@@ -486,11 +487,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         if (platformKb.industry !== null) {
           const tenant = await tenantRepository.findById(tx, ctx.tenantId);
           const tenantIndustry = tenant?.industry ?? null;
-          if (
-            !tenantIndustry ||
-            tenantIndustry === 'general' ||
-            platformKb.industry !== tenantIndustry
-          ) {
+          if (!tenantIndustry || platformKb.industry !== tenantIndustry) {
             throw AppError.forbidden('当前企业行业无权挂载该行业专属官方知识库');
           }
         }
@@ -498,6 +495,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           id: IdFactory.kbMount(),
           kbId,
           mountedBy: ctx.userId,
+          mountSource: 'USER_MANUAL',
         });
       });
     },
@@ -508,7 +506,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
       }
       await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         await tenantAgentBindingRepository.removeKbIdReferences(tx, ctx.tenantId, kbId, ctx.userId);
-        await kbRepository.unmountPlatformKb(tx, ctx.tenantId, kbId);
+        await kbRepository.unmountPlatformKb(tx, ctx.tenantId, kbId, 'USER_MANUAL');
       });
     },
 
@@ -667,7 +665,9 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
         }
         const nextVersion = doc.latestVersion + 1;
-        // 覆盖期间 activeVersion 保持旧版不变，确保零停机检索
+        const isManualPlatformEdit =
+          ctx.tenantId === PLATFORM_TENANT_ID && ctx.userId !== SYSTEM_KB_SEED_ACTOR_ID;
+        // 覆盖期间 activeVersion 保持旧版不变，确保零停机检索；平台人工改写浅合并打标防 Seed 覆盖
         const next = await kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
           ...(body.title ? { title: body.title } : {}),
           ...(body.storageFileId ? { storageFileId: body.storageFileId } : {}),
@@ -682,6 +682,9 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
             ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
             : {}),
           ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt ? new Date(body.expiresAt) : null } : {}),
+          ...(isManualPlatformEdit
+            ? { metadataJson: { ...(doc.metadataJson ?? {}), manuallyEdited: true } }
+            : {}),
           latestVersion: nextVersion,
           status: 'QUEUED',
           errorCode: null,
@@ -838,9 +841,23 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         const kb = await kbRepository.findById(tx, ctx.tenantId, kbId);
         if (!kb) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '知识库不存在' });
         assertCanWriteKb(ctx, kb);
+        const existingDoc = await kbDocumentRepository.findDocumentById(tx, ctx.tenantId, docId);
+        if (!existingDoc || existingDoc.kbId !== kbId) {
+          throw AppError.of({ code: 'KB_DOCUMENT_NOT_FOUND', httpStatus: 404, message: '文档不存在' });
+        }
+        const isManualPlatformEdit =
+          ctx.tenantId === PLATFORM_TENANT_ID && ctx.userId !== SYSTEM_KB_SEED_ACTOR_ID;
+        const mergedMetadata =
+          isManualPlatformEdit || body.metadata !== undefined
+            ? {
+                ...(existingDoc.metadataJson ?? {}),
+                ...(body.metadata ?? {}),
+                ...(isManualPlatformEdit ? { manuallyEdited: true } : {}),
+              }
+            : undefined;
         const updated = await kbDocumentRepository.updateDocument(tx, ctx.tenantId, docId, {
           ...(body.title !== undefined ? { title: body.title } : {}),
-          ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
+          ...(mergedMetadata !== undefined ? { metadataJson: mergedMetadata } : {}),
           ...(body.effectiveFrom !== undefined
             ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
             : {}),
@@ -941,6 +958,18 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
         const deleted = await kbDocumentRepository.softDeleteQaParentChunk(tx, ctx.tenantId, kbId, chunkId);
         if (deleted) {
           await kbRepository.adjustStats(tx, ctx.tenantId, kbId, { chunkCount: -1 });
+          if (ctx.tenantId === PLATFORM_TENANT_ID && ctx.userId !== SYSTEM_KB_SEED_ACTOR_ID) {
+            const parentDoc = await kbDocumentRepository.findDocumentById(
+              tx,
+              ctx.tenantId,
+              existing.documentId as KbDocumentId,
+            );
+            if (parentDoc) {
+              await kbDocumentRepository.updateDocument(tx, ctx.tenantId, parentDoc.id as KbDocumentId, {
+                metadataJson: { ...(parentDoc.metadataJson ?? {}), manuallyEdited: true },
+              });
+            }
+          }
         }
       });
     },
@@ -1055,16 +1084,29 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
 
       // 仅改启停/标签/有效期：免算力立即生效
       if (!contentChanged) {
-        const updated = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          kbDocumentRepository.updateParentChunkAndChildrenFlags(tx, ctx.tenantId, chunkId, {
+        const updated = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+          const row = await kbDocumentRepository.updateParentChunkAndChildrenFlags(tx, ctx.tenantId, chunkId, {
             ...(body.isEnabled !== undefined ? { isEnabled: body.isEnabled } : {}),
             ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
             ...(body.effectiveFrom !== undefined
               ? { effectiveFrom: body.effectiveFrom ? new Date(body.effectiveFrom) : null }
               : {}),
             ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt ? new Date(body.expiresAt) : null } : {}),
-          }),
-        );
+          });
+          if (ctx.tenantId === PLATFORM_TENANT_ID && ctx.userId !== SYSTEM_KB_SEED_ACTOR_ID) {
+            const parentDoc = await kbDocumentRepository.findDocumentById(
+              tx,
+              ctx.tenantId,
+              chunk.documentId as KbDocumentId,
+            );
+            if (parentDoc) {
+              await kbDocumentRepository.updateDocument(tx, ctx.tenantId, parentDoc.id as KbDocumentId, {
+                metadataJson: { ...(parentDoc.metadataJson ?? {}), manuallyEdited: true },
+              });
+            }
+          }
+          return row;
+        });
         return updated!;
       }
 
@@ -1290,6 +1332,18 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
             expiresAt: updated!.expiresAt,
           }));
           await kbDocumentRepository.insertChildChunks(tx, ctx.tenantId, childRows);
+          if (ctx.tenantId === PLATFORM_TENANT_ID && ctx.userId !== SYSTEM_KB_SEED_ACTOR_ID) {
+            const parentDoc = await kbDocumentRepository.findDocumentById(
+              tx,
+              ctx.tenantId,
+              chunk.documentId as KbDocumentId,
+            );
+            if (parentDoc) {
+              await kbDocumentRepository.updateDocument(tx, ctx.tenantId, parentDoc.id as KbDocumentId, {
+                metadataJson: { ...(parentDoc.metadataJson ?? {}), manuallyEdited: true },
+              });
+            }
+          }
           await kbDocumentRepository.insertChunkVectors(
             tx,
             ctx.tenantId,
@@ -1402,17 +1456,28 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
 
     async updatePlatformKbAdmin(actor: { traceId: TraceId; actorId: UserId; clientIp?: string | null }, kbId: KbId, body: UpdateKbBody) {
       return withPlatformAdminTransaction(deps.db, async (tx) => {
+        const existing = await kbRepository.findById(tx, PLATFORM_TENANT_ID, kbId);
+        if (!existing) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '平台官方知识库不存在' });
         if (body.status === 'ARCHIVED') {
           await agentPresetRepository.removePlatformKbFromVersionsPlatform(tx, kbId);
           await tenantAgentBindingRepository.removeKbIdReferencesPlatform(tx, kbId);
         }
+        const isManualEdit = actor.actorId !== SYSTEM_KB_SEED_ACTOR_ID;
+        const mergedMetadata =
+          isManualEdit || body.metadata !== undefined
+            ? {
+                ...(existing.metadataJson ?? {}),
+                ...(body.metadata ?? {}),
+                ...(isManualEdit ? { manuallyEdited: true } : {}),
+              }
+            : undefined;
         const updated = await kbRepository.update(tx, PLATFORM_TENANT_ID, kbId, {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined ? { description: body.description } : {}),
           ...(body.icon !== undefined ? { icon: body.icon } : {}),
           ...(body.industry !== undefined ? { industry: body.industry } : {}),
           ...(body.bizScope !== undefined ? { bizScope: body.bizScope } : {}),
-          ...(body.metadata !== undefined ? { metadataJson: body.metadata } : {}),
+          ...(mergedMetadata !== undefined ? { metadataJson: mergedMetadata } : {}),
           ...(body.status !== undefined ? { status: body.status } : {}),
         });
         if (!updated) throw AppError.of({ code: 'KB_NOT_FOUND', httpStatus: 404, message: '平台官方知识库不存在' });

@@ -144,8 +144,10 @@ export interface PresetResolverPort {
   exists?(ctx: TenantContext, agentCode: string): Promise<boolean>;
 }
 
-/** 技能可见范围解析参数（P0-2：白名单 + 租户私有归属 + system_ops 隔离） */
+/** 技能可见范围解析参数（P0-2 / BR-06：白名单 + 行业专项换装 + 租户私有归属 + system_ops 隔离） */
 export interface SkillResolveOptions {
+  /** 当前数字员工编码（用于匹配 INDUSTRY 技能的 targetAgentCodes 自动换装） */
+  readonly agentCode?: string;
   /** null/undefined = 自动发现全部可见技能（如总管家）；string[] = 官方显式白名单 */
   readonly boundSkillCodes?: readonly string[] | null;
   /** 门店在 tenant_agent_bindings 中归属给当前员工的私有技能 code */

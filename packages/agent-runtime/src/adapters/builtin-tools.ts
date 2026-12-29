@@ -4,6 +4,7 @@ import type { FileQueryPort } from '@lingshu/core-domains/file';
 import type { KbSearchPort } from '@lingshu/kb';
 import {
   KbBizScopeCategorySchema,
+  OFFICIAL_INDUSTRY_KB_ID_MAP,
   SurfaceIdSchema,
   type A2UIV1Message,
   type AgentKbPolicy,
@@ -11,6 +12,7 @@ import {
   type KbCitationItem,
   type KbCitationsCardProps,
   type KbId,
+  type TenantIndustry,
 } from '@lingshu/shared';
 import type { ToolSpec } from '../core/types.js';
 import { createSkillLoadTool, type DbSkillCatalogAdapter } from './db-skill-catalog.js';
@@ -27,20 +29,31 @@ export type EffectiveKbSearchScope =
       readonly platformKbIds: readonly string[];
     };
 
-/** 解析单员工本轮生效的知识库检索边界：总管家恒 ALL；租户精准绑定优先；否则回退平台 kbPolicy */
+/**
+ * 解析单员工本轮生效的知识库检索边界：总管家恒 ALL；租户精准绑定优先；否则回退平台 kbPolicy。
+ * P0-1：SCOPED 模式下通过 O(1) 内存映射自动并入当前租户主行业官方知识包 ID，保持 intersectKbSearchScope 严苛交集不变。
+ */
 export function resolveEffectiveKbSearchScope(
   kbPolicy: AgentKbPolicy,
   boundKbIds: readonly string[],
   isOrchestrator: boolean,
+  tenantIndustry?: string | null,
 ): EffectiveKbSearchScope {
   if (isOrchestrator) return { mode: 'ALL' };
   if (boundKbIds.length > 0) return { mode: 'EXPLICIT_IDS', kbIds: boundKbIds };
   if (kbPolicy.mode === 'NONE') return { mode: 'NONE' };
   if (kbPolicy.mode === 'ALL') return { mode: 'ALL' };
+  const industryOfficialKbId =
+    tenantIndustry && Object.hasOwn(OFFICIAL_INDUSTRY_KB_ID_MAP, tenantIndustry)
+      ? OFFICIAL_INDUSTRY_KB_ID_MAP[tenantIndustry as TenantIndustry]
+      : undefined;
+  const mergedPlatformKbIds = industryOfficialKbId
+    ? [...new Set([...kbPolicy.recommendedPlatformKbIds, industryOfficialKbId])]
+    : kbPolicy.recommendedPlatformKbIds;
   return {
     mode: 'SCOPED',
     bizScopes: kbPolicy.recommendedBizScopes,
-    platformKbIds: kbPolicy.recommendedPlatformKbIds,
+    platformKbIds: mergedPlatformKbIds,
   };
 }
 
@@ -256,11 +269,18 @@ export function createScopedKbSearchTool(
           data: {
             ok: true,
             hitCount: res.hits.length,
+            conflictRule:
+              '若企业自有知识（门店专属/企业自有）与官方行业参考在价格、优惠或业务规则上存在冲突，一律以企业自有知识为准。',
             hits: res.hits.map((h, idx) => {
               const refIndex = idx < 10 ? hitRefIndices[idx] : undefined;
+              const sourceTierLabel =
+                h.sourceTierLabel ??
+                (h.scope === 'STORE_SCOPED' ? '门店专属' : h.scope === 'TENANT_GLOBAL' ? '企业自有' : '官方行业参考');
               return {
                 ...(idx < 10 ? { citationKey: `cite_${keyPrefix}_${idx}` } : {}),
                 ...(refIndex !== undefined ? { refIndex, citationMarker: `[kb:${refIndex}]` } : {}),
+                sourceTier: h.scope,
+                sourceTierLabel,
                 documentId: h.documentId,
                 chunkId: h.parentChunkId,
                 matchedChildChunkId: h.matchedChildChunkId,

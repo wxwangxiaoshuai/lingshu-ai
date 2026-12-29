@@ -342,6 +342,7 @@ import {
   createKbManagementService,
   createKbReindexService,
   createKbSearchService,
+  createOfficialKbMountService,
   type KbAssetService,
   type KbManagementService,
   type KbReindexService,
@@ -656,11 +657,15 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const creditQueryPort = createCreditQueryPort(creditStore);
 
   const guards = createAuthGuards({ sessionStore, dataStore: authDataStore, env });
+  const officialKbMountService = dbHandle
+    ? createOfficialKbMountService({ db: dbHandle.db, logger })
+    : undefined;
   const authService = createAuthService({
     dataStore: authDataStore,
     tenantProvisioning: tenantProvisioningPort,
     sessionStore,
     smsService,
+    officialKbMountService,
     logger,
   });
   const adminAuthService = createAdminAuthService({
@@ -2100,6 +2105,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           db: dbHandle.db,
           guards,
           publicCache: geoModule.publicCache,
+          officialKbMountService,
         });
         if (sharedViralModule) {
           const routeViralDispatch = desktopHandsGateway

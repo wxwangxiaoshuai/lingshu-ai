@@ -14,7 +14,9 @@
     "test": "turbo run test",
     "check:constraints": "node scripts/check-constraints.mjs && node --test scripts/constraints/governance.test.mjs scripts/constraints/ui-rules.test.mjs scripts/constraints/tenant-isolation-rules.test.mjs && node scripts/check-ui-spec.mjs",
     "db:migrate": "pnpm --filter @lingshu/db migrate",
-    "admin:seed": "pnpm --filter @lingshu/api admin:seed"
+    "admin:seed": "pnpm --filter @lingshu/api admin:seed",
+    "official:seed": "pnpm --filter @lingshu/api official:seed",
+    "official:backfill-mounts": "pnpm --filter @lingshu/api official:backfill-mounts"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

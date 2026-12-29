@@ -8,12 +8,15 @@ import {
   type KbChunkAssetId,
   type KbDocumentId,
   type KbId,
+  type KbMetadata,
   type KbParentChunkId,
   type KbSandboxAskBody,
   type KbSandboxAskOutputDto,
   type KbSandboxCitationDto,
+  type KbScope,
   type KbSearchHitDto,
   type KbSearchOutputDto,
+  type KbSourceTierLabel,
   type Logger,
   type StoreId,
   type TenantContext,
@@ -23,6 +26,7 @@ import {
   kbDocumentRepository,
   kbRepository,
   kbSearchRepository,
+  tenantRepository,
   withTenantTransaction,
   type KbChunkAssetRow,
   type KbParentChunkRow,
@@ -33,7 +37,18 @@ import {
 import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import type { KbSearchInput, KbSearchPort } from '../ports/kb-search.port.js';
 import type { TokenizerPort } from '../tokenizer/jieba.tokenizer.js';
-import { dedupeByParentAndApplyBudget, fuseAndWeightCandidates, type FusedCandidate } from '../search/rrf-fusion.js';
+import {
+  dedupeByParentAndApplyBudget,
+  fuseAndWeightCandidates,
+  rankRerankedCandidates,
+  type FusedCandidate,
+} from '../search/rrf-fusion.js';
+
+function resolveSourceTierLabel(scope: KbScope): KbSourceTierLabel {
+  if (scope === 'STORE_SCOPED') return '门店专属';
+  if (scope === 'TENANT_GLOBAL') return '企业自有';
+  return '官方行业参考';
+}
 
 export interface KbSearchServiceDeps {
   readonly db: LingShuDb;
@@ -216,32 +231,43 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
       !isPlatformCaller &&
       input.bizScopes !== undefined &&
       input.bizScopes.length === 0;
-    const { tenantKbs, mountedPlatformKbIds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-      const ownKbs = skipOwnForScopedPlatformOnly
-        ? []
-        : await kbRepository.listByTenant(tx, ctx.tenantId, {
-            // 平台官方库发布态是 PUBLISHED，管理端试跑按指定库读取，不套用商家 ACTIVE 过滤
-            status: isPlatformCaller ? undefined : 'ACTIVE',
-            scope: isPlatformCaller ? 'PLATFORM_SHARED' : undefined,
-            bizScopes: input.bizScopes,
-            kbIds: input.kbIds,
-          });
-      const hasExplicitKbIds = Boolean(input.kbIds && input.kbIds.length > 0);
-      const visibleOwn = ownKbs.filter((kb) => {
-        if (isPlatformCaller) return kb.status === 'PUBLISHED' || kb.status === 'ACTIVE';
-        if (kb.scope === 'TENANT_GLOBAL') return true;
-        if (isStoreScopedRole) return Boolean(currentStoreId && kb.storeId === currentStoreId);
-        // 老板显式指定 kbIds 或处于企业全局视角时，不被当前 ctx.storeId 静默过滤
-        if (ctx.role === 'tenant_owner' && hasExplicitKbIds) return true;
-        return !currentStoreId || kb.storeId === currentStoreId;
-      });
-      const mounted = includePlatformShared
-        ? await kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId)
-        : [];
-      return { tenantKbs: visibleOwn, mountedPlatformKbIds: mounted };
-    });
+    const { tenantKbs, mountedPlatformKbIds, tenantIndustry, tenantSubIndustry } = await withTenantTransaction(
+      deps.db,
+      ctx.tenantId,
+      async (tx) => {
+        const ownKbs = skipOwnForScopedPlatformOnly
+          ? []
+          : await kbRepository.listByTenant(tx, ctx.tenantId, {
+              // 平台官方库发布态是 PUBLISHED，管理端试跑按指定库读取，不套用商家 ACTIVE 过滤
+              status: isPlatformCaller ? undefined : 'ACTIVE',
+              scope: isPlatformCaller ? 'PLATFORM_SHARED' : undefined,
+              bizScopes: input.bizScopes,
+              kbIds: input.kbIds,
+            });
+        const hasExplicitKbIds = Boolean(input.kbIds && input.kbIds.length > 0);
+        const visibleOwn = ownKbs.filter((kb) => {
+          if (isPlatformCaller) return kb.status === 'PUBLISHED' || kb.status === 'ACTIVE';
+          if (kb.scope === 'TENANT_GLOBAL') return true;
+          if (isStoreScopedRole) return Boolean(currentStoreId && kb.storeId === currentStoreId);
+          // 老板显式指定 kbIds 或处于企业全局视角时，不被当前 ctx.storeId 静默过滤
+          if (ctx.role === 'tenant_owner' && hasExplicitKbIds) return true;
+          return !currentStoreId || kb.storeId === currentStoreId;
+        });
+        const mounted = includePlatformShared
+          ? await kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId)
+          : [];
+        // P1-4：仅非平台租户查询租户行业与细分赛道，避免管理端平台沙箱无效查询或非预期加权
+        const tenantRow = isPlatformCaller ? null : await tenantRepository.findById(tx, ctx.tenantId);
+        return {
+          tenantKbs: visibleOwn,
+          mountedPlatformKbIds: mounted,
+          tenantIndustry: tenantRow?.industry ?? null,
+          tenantSubIndustry: tenantRow?.subIndustry ?? null,
+        };
+      },
+    );
 
-    // 2) 若有挂载平台库，在 PLATFORM_TENANT_ID 事务内筛选 PUBLISHED 平台库（SCOPED 模式下按 bizScopes ∪ recommendedPlatformKbIds 取并集）
+    // 2) 若有挂载平台库，在 PLATFORM_TENANT_ID 事务内筛选 PUBLISHED 平台库（SCOPED 模式下按 bizScopes ∪ recommendedPlatformKbIds ∪ 同主行业官方库取并集）
     let platformKbs: KnowledgeBaseRow[] = [];
     if (mountedPlatformKbIds.length > 0) {
       const targetMountedIds = input.kbIds?.length
@@ -263,7 +289,8 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
           ? mountedPublished.filter(
               (kb) =>
                 Boolean(input.bizScopes?.includes(kb.bizScope)) ||
-                Boolean(input.recommendedPlatformKbIds?.includes(kb.id as KbId)),
+                Boolean(input.recommendedPlatformKbIds?.includes(kb.id as KbId)) ||
+                Boolean(tenantIndustry && kb.industry === tenantIndustry),
             )
           : mountedPublished;
       }
@@ -282,21 +309,26 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
       Promise.resolve(deps.tokenizer.toOrTsQuery(input.query)),
     ]);
 
-    // 4) 双事务并行混合召回（零放宽 FORCE RLS）
+    // 4) 双事务并行混合召回（零放宽 FORCE RLS；wecom_cs 受众隔离仅作用于官方库，绝不误杀企业自有文档）
     const oversampleLimit = Math.max(topK * 6, 40);
+    const platformMetadataFilter: KbMetadata | undefined =
+      input.callerSource === 'wecom_cs'
+        ? { ...(input.metadataFilter ?? {}), audience: 'customer_facing' }
+        : input.metadataFilter;
     const [tenantRecalled, platformRecalled] = await Promise.all([
       recallForTenantScope(ctx.tenantId, tenantKbs, vectorByGroup, orTsQuery, input.metadataFilter, oversampleLimit),
-      recallForTenantScope(PLATFORM_TENANT_ID, platformKbs, vectorByGroup, orTsQuery, input.metadataFilter, oversampleLimit),
+      recallForTenantScope(PLATFORM_TENANT_ID, platformKbs, vectorByGroup, orTsQuery, platformMetadataFilter, oversampleLimit),
     ]);
 
     const vectorRanked = [...tenantRecalled.vector, ...platformRecalled.vector].sort((a, b) => b.rawScore - a.rawScore);
     const ftsRanked = [...tenantRecalled.fts, ...platformRecalled.fts].sort((a, b) => b.rawScore - a.rawScore);
 
-    // 5) RRF 融合 + 门店专属库加权
+    // 5) RRF 融合 + 三层知识源与细分赛道正向加权
     let candidates: FusedCandidate[] = fuseAndWeightCandidates({
       vectorRanked,
       ftsRanked,
       currentStoreId,
+      tenantSubIndustry,
     });
 
     if (candidates.length === 0) {
@@ -305,7 +337,7 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
       return { output: { hits: [], highConfidenceQaMatch: false, latencyMs }, kbNameMap: new Map() };
     }
 
-    // 6) Rerank 精排（余额不足或冻结直接抛出标准错误码，不静默降级）
+    // 6) Rerank 精排（双阶段全正向阶梯加权，防冷启动误杀与高分 clamp 打平）
     if (enableRerank) {
       const topCandidates = candidates.slice(0, Math.max(topK * 4, 20));
       const rerankRes = await deps.modelRuntime.rerank.rerank(ctx, {
@@ -319,14 +351,13 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
       for (const item of rerankRes.results) {
         rerankScoreMap.set(item.index, item.relevanceScore);
       }
-      candidates = topCandidates
-        .map((c, idx) => {
-          const rScore = rerankScoreMap.get(idx) ?? 0;
-          const boostedScore = c.storeBoosted ? Math.min(1, rScore * KB_CONSTANTS.DEFAULT_STORE_BOOST) : rScore;
-          return { ...c, rerankScore: rScore, finalScore: boostedScore };
-        })
-        .filter((c) => c.finalScore >= scoreThreshold)
-        .sort((a, b) => b.finalScore - a.finalScore);
+      candidates = rankRerankedCandidates({
+        candidates: topCandidates,
+        rerankScoreMap,
+        currentStoreId,
+        tenantSubIndustry,
+        scoreThreshold,
+      });
     } else {
       // 未开 Rerank 时将 RRF 分归一化用于阈值过滤与展示
       const maxRrf = candidates[0]?.rrfScore || 1;
@@ -371,6 +402,7 @@ export function createKbSearchService(deps: KbSearchServiceDeps): KbSearchServic
         matchedChildChunkId: c.childChunkId,
         kbId: c.kbId,
         scope: c.scope,
+        sourceTierLabel: resolveSourceTierLabel(c.scope),
         documentId: c.documentId,
         documentTitle: c.documentTitle,
         chunkType: parent.chunkType,

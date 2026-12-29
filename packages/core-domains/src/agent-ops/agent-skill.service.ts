@@ -9,6 +9,7 @@ import {
   withTenantTransaction,
   type AgentSkillRow,
   type LingShuDb,
+  type PlatformTx,
 } from '@lingshu/db';
 import {
   AGENT_KERNEL_INVARIANTS,
@@ -47,6 +48,36 @@ function assertNotAssigningToOrchestrator(
 }
 
 /** 三层 Skill Plane 业务服务（商家端私有 TENANT Skill + 管理端 PLATFORM/INDUSTRY Skill） */
+/** 统一校验管理端技能的 targetAgentCodes（FR-11 / P2-3：仅 INDUSTRY 层允许配置合法非保护专项员工编码） */
+async function validateTargetAgentCodes(
+  tx: PlatformTx,
+  scope: 'PLATFORM' | 'INDUSTRY' | 'TENANT',
+  targetAgentCodes: readonly string[] | undefined,
+): Promise<readonly string[] | undefined> {
+  if (targetAgentCodes === undefined) return undefined;
+  const deduped = [...new Set(targetAgentCodes.map((c) => c.trim()).filter(Boolean))];
+  if (scope !== 'INDUSTRY') {
+    if (deduped.length > 0) {
+      throw AppError.validation({ targetAgentCodes: ['仅行业级（INDUSTRY）技能支持配置适用专项员工编码'] });
+    }
+    return [];
+  }
+  if (deduped.length === 0) return [];
+  const presets = await agentPresetRepository.listPresetsPlatform(tx);
+  const validSpecialistCodes = new Set(
+    presets
+      .filter((p) => !p.isProtected && p.agentCode !== AGENT_KERNEL_INVARIANTS.DEFAULT_AGENT_CODE)
+      .map((p) => p.agentCode),
+  );
+  const invalid = deduped.filter((code) => !validSpecialistCodes.has(code));
+  if (invalid.length > 0) {
+    throw AppError.validation({
+      targetAgentCodes: [`包含非法或受保护的员工编码：${invalid.join(', ')}`],
+    });
+  }
+  return deduped;
+}
+
 export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
   async function loadPresetNameAndProtectedMaps(): Promise<{
     readonly nameMap: Map<string, string>;
@@ -493,6 +524,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly preparation?: SkillPreparation | null | undefined;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
+        readonly targetAgentCodes?: readonly string[];
         readonly locked?: boolean;
         readonly enabled?: boolean;
       },
@@ -500,18 +532,20 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
       if (input.scope === 'INDUSTRY' && !input.industryCode?.trim()) {
         throw AppError.validation({ industryCode: ['行业技能必须指定 industryCode'] });
       }
-      if (input.scope === 'INDUSTRY') {
-        const isLocked = await withPlatformAdminTransaction(deps.db, (tx) =>
-          agentSkillRepository.isLockedPlatformSkillPlatform(tx, input.skillCode),
-        );
-        if (isLocked) {
-          throw AppError.of({
-            code: 'AGENT_SKILL_LOCKED',
-            httpStatus: 403,
-            message: `技能编码 ${input.skillCode} 已被平台锁定，禁止行业层覆写`,
-          });
+      // 遵循 P2-3：在 PlatformTx 内统一完成 locked 校验与 targetAgentCodes 合法性校验，避免与 TenantTx 品牌类型冲突
+      const validatedTargetAgentCodes = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        if (input.scope === 'INDUSTRY') {
+          const isLocked = await agentSkillRepository.isLockedPlatformSkillPlatform(tx, input.skillCode);
+          if (isLocked) {
+            throw AppError.of({
+              code: 'AGENT_SKILL_LOCKED',
+              httpStatus: 403,
+              message: `技能编码 ${input.skillCode} 已被平台锁定，禁止行业层覆写`,
+            });
+          }
         }
-      }
+        return validateTargetAgentCodes(tx, input.scope, input.targetAgentCodes);
+      });
       return withTenantTransaction(deps.db, PLATFORM_TENANT_ID, async (tx) => {
         const created = await agentSkillRepository.create(tx, PLATFORM_TENANT_ID, {
           id: IdFactory.agentSkill(),
@@ -529,6 +563,7 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
           preparation: input.preparation,
           requiredConnectors: input.requiredConnectors,
           requiredTools: input.requiredTools,
+          targetAgentCodes: validatedTargetAgentCodes ?? [],
           locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
           enabled: input.enabled ?? true,
           actorUserId: adminCtx.userId,
@@ -583,13 +618,22 @@ export function createAgentSkillService(deps: { readonly db: LingShuDb }) {
         readonly preparation?: SkillPreparation | null | undefined;
         readonly requiredConnectors?: readonly string[];
         readonly requiredTools?: readonly string[];
+        readonly targetAgentCodes?: readonly string[];
         readonly locked?: boolean;
         readonly enabled?: boolean;
       },
     ): Promise<AgentSkillRow> {
       const updated = await withPlatformAdminTransaction(deps.db, async (tx) => {
+        const existing = await agentSkillRepository.findById(tx, PLATFORM_TENANT_ID, skillId);
+        if (!existing) return null;
+        const validatedTargetAgentCodes = await validateTargetAgentCodes(
+          tx,
+          existing.scope,
+          input.targetAgentCodes,
+        );
         const row = await agentSkillRepository.update(tx, PLATFORM_TENANT_ID, skillId, {
           ...input,
+          ...(validatedTargetAgentCodes !== undefined ? { targetAgentCodes: validatedTargetAgentCodes } : {}),
           actorUserId: adminCtx.userId,
         });
         if (!row && input.expectedUpdatedAt) throw AppError.conflict('技能已变更，请刷新后核对再保存');

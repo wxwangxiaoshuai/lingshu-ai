@@ -9,6 +9,12 @@ import {
 } from '@lingshu/shared';
 import { withTenantTransaction, type LingShuDb } from '../client.js';
 import { agentSkillRepository, type AgentSkillRow } from '../repositories/agent-skill.repo.js';
+import {
+  OFFICIAL_INDUSTRY_SKILL_SEEDS,
+  type OfficialIndustrySkillSeedSpec,
+} from './industry-skills/index.js';
+
+export { OFFICIAL_INDUSTRY_SKILL_SEEDS, type OfficialIndustrySkillSeedSpec };
 
 export const SYSTEM_SKILL_SEED_ACTOR_ID = 'usr_system_skill_seed' as UserId;
 
@@ -662,6 +668,27 @@ function isSkillDifferentFromSeed(existing: AgentSkillRow, spec: OfficialSkillSe
   );
 }
 
+function isIndustrySkillDifferentFromSeed(
+  existing: AgentSkillRow,
+  spec: OfficialIndustrySkillSeedSpec,
+): boolean {
+  const targetTools = [...(spec.requiredTools ?? [])];
+  return (
+    existing.industryCode !== spec.industryCode ||
+    existing.category !== spec.category ||
+    existing.title !== spec.title ||
+    existing.summary !== spec.summary ||
+    existing.content !== spec.content ||
+    (existing.sampleOutputTitle ?? null) !== spec.sampleOutputTitle ||
+    (existing.sampleOutputContent ?? null) !== spec.sampleOutputContent ||
+    (existing.starterPrompt ?? null) !== spec.starterPrompt ||
+    !areStringArraysEqual(existing.requiredSystemPacks, spec.requiredSystemPacks) ||
+    !areStringArraysEqual(existing.requiredTools, targetTools) ||
+    !areStringArraysEqual(existing.targetAgentCodes, spec.targetAgentCodes) ||
+    existing.enabled !== true
+  );
+}
+
 export interface SeedOfficialAgentSkillsResult {
   readonly createdCount: number;
   readonly upgradedCount: number;
@@ -772,6 +799,67 @@ export async function seedOfficialAgentSkills(
       }
       await agentSkillRepository.softDelete(tx, PLATFORM_TENANT_ID, row.id as AgentSkillId, SYSTEM_SKILL_SEED_ACTOR_ID);
       retiredCount += 1;
+    }
+
+    // 4. 24 个八大一级行业精选技能（scope = 'INDUSTRY'）：Zero-Overwrite 创建或平滑升级
+    const existingIndustry = await agentSkillRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
+      scope: 'INDUSTRY',
+      includeDeleted: true,
+    });
+    const existingIndustryByCode = new Map(existingIndustry.map((s) => [s.skillCode, s]));
+
+    for (const spec of OFFICIAL_INDUSTRY_SKILL_SEEDS) {
+      const row = existingIndustryByCode.get(spec.skillCode);
+      if (!row) {
+        await agentSkillRepository.create(tx, PLATFORM_TENANT_ID, {
+          id: IdFactory.agentSkill(),
+          skillCode: spec.skillCode,
+          scope: 'INDUSTRY',
+          category: spec.category,
+          industryCode: spec.industryCode,
+          title: spec.title,
+          summary: spec.summary,
+          content: spec.content,
+          sampleOutputTitle: spec.sampleOutputTitle,
+          sampleOutputContent: spec.sampleOutputContent,
+          starterPrompt: spec.starterPrompt,
+          requiredConnectors: [],
+          requiredTools: [...(spec.requiredTools ?? [])],
+          requiredSystemPacks: [...spec.requiredSystemPacks],
+          targetAgentCodes: [...spec.targetAgentCodes],
+          locked: false,
+          enabled: true,
+          actorUserId: SYSTEM_SKILL_SEED_ACTOR_ID,
+        });
+        createdCount += 1;
+        continue;
+      }
+
+      if (row.deletedAt !== null || row.updatedBy !== SYSTEM_SKILL_SEED_ACTOR_ID) {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (!isIndustrySkillDifferentFromSeed(row, spec)) {
+        skippedCount += 1;
+        continue;
+      }
+
+      await agentSkillRepository.update(tx, PLATFORM_TENANT_ID, row.id as AgentSkillId, {
+        category: spec.category,
+        title: spec.title,
+        summary: spec.summary,
+        content: spec.content,
+        sampleOutputTitle: spec.sampleOutputTitle,
+        sampleOutputContent: spec.sampleOutputContent,
+        starterPrompt: spec.starterPrompt,
+        requiredTools: [...(spec.requiredTools ?? [])],
+        requiredSystemPacks: [...spec.requiredSystemPacks],
+        targetAgentCodes: [...spec.targetAgentCodes],
+        enabled: true,
+        actorUserId: SYSTEM_SKILL_SEED_ACTOR_ID,
+      });
+      upgradedCount += 1;
     }
   });
 

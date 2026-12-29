@@ -20,12 +20,14 @@ import {
   toPublicPlaybookSummary,
   type GeoPublicCachePort,
 } from '@lingshu/core-domains/geo';
+import type { OfficialKbMountService } from '@lingshu/kb';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
 
 export interface MerchantTenantRoutesDeps {
   readonly db: LingShuDb;
   readonly guards: AuthGuards;
   readonly publicCache?: GeoPublicCachePort;
+  readonly officialKbMountService?: OfficialKbMountService;
 }
 
 /**
@@ -88,7 +90,14 @@ export function registerMerchantTenantRoutes(
         );
       }
 
+      const preloadedPlatformKbs = deps.officialKbMountService
+        ? await deps.officialKbMountService.loadPublishedOfficialKbs()
+        : [];
+
       const { updatedTenant, syncedAnchors } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const before = await tenantRepository.findById(tx, ctx.tenantId);
+        if (!before) throw AppError.notFound('未找到当前企业档案');
+        const oldIndustry = before.industry as TenantIndustry;
         const t = await tenantRepository.updateIndustryProfile(tx, ctx.tenantId, {
           industry: body.industry,
           subIndustry,
@@ -98,6 +107,14 @@ export function registerMerchantTenantRoutes(
           industryCode: body.industry,
           subIndustryCode: subIndustry,
         });
+        if (deps.officialKbMountService && oldIndustry !== body.industry) {
+          await deps.officialKbMountService.syncOnIndustryChangeInTx(
+            tx,
+            ctx.tenantId,
+            { oldIndustry, newIndustry: body.industry, actorUserId: ctx.userId },
+            preloadedPlatformKbs,
+          );
+        }
         return { updatedTenant: t, syncedAnchors: anchors };
       });
 

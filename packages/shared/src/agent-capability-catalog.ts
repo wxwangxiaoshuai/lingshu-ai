@@ -183,3 +183,47 @@ export function boundFeaturedCodes(
   const codes = [...new Set(featured)].filter(code => !bound?.length || bound.includes(code));
   return codes.length ? codes : null;
 }
+
+/** 技能可见性判定目标（运行期 DbSkillCatalogAdapter 与员工档案 agent-dossier 共用） */
+export interface SkillVisibilityTarget {
+  readonly skillCode: string;
+  readonly scope: 'PLATFORM' | 'INDUSTRY' | 'TENANT';
+  readonly category: SkillCategory;
+  readonly targetAgentCodes?: readonly string[] | null;
+}
+
+/** 数字员工技能可见性判定上下文 */
+export interface AgentSkillVisibilityContext {
+  readonly isOrchestrator: boolean;
+  readonly agentCode?: string;
+  readonly boundSkillCodes?: readonly string[] | null;
+  readonly tenantAssignedSkillCodes?: readonly string[];
+}
+
+/**
+ * 运行期（DbSkillCatalogAdapter）与员工档案（agent-dossier.service）共享的技能可见性判定唯一真源（BR-06）：
+ * 1. 总管家放行全部可见技能；非总管家严禁放行 system_ops；
+ * 2. TENANT 私有技能严格依赖 tenantAssignedSkillCodes 归属，不因 boundSkillCodes 为空越权；
+ * 3. INDUSTRY 技能若 targetAgentCodes 命中当前 agentCode（或显式在 boundSkillCodes 中）则自动并入该专项员工。
+ */
+export function isSkillVisibleToAgent(
+  skill: SkillVisibilityTarget,
+  ctx: AgentSkillVisibilityContext,
+): boolean {
+  if (ctx.isOrchestrator) return true;
+  if (skill.category === 'system_ops') return false;
+
+  if (skill.scope === 'TENANT') {
+    return (ctx.tenantAssignedSkillCodes ?? []).includes(skill.skillCode);
+  }
+  if (ctx.boundSkillCodes === null || ctx.boundSkillCodes === undefined) {
+    return true;
+  }
+  if (ctx.boundSkillCodes.includes(skill.skillCode)) {
+    return true;
+  }
+  if (skill.scope === 'INDUSTRY' && ctx.agentCode) {
+    return (skill.targetAgentCodes ?? []).includes(ctx.agentCode);
+  }
+  return false;
+}

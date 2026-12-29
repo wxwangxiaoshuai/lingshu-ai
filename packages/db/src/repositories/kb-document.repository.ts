@@ -98,6 +98,20 @@ export const kbDocumentRepository = {
     return row ?? null;
   },
 
+  /** 含软删行按 ID 查询（专供官方库 Seed 识别已软删文档，避免主键 23505 冲突） */
+  async findDocumentByIdIncludingDeleted(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    docId: KbDocumentId,
+  ): Promise<KbDocumentRow | null> {
+    const [row] = await tx
+      .select()
+      .from(kbDocuments)
+      .where(tenantWhere(kbDocuments, tenantId, eq(kbDocuments.id, docId)))
+      .limit(1);
+    return row ?? null;
+  },
+
   /** 版本分配与原文写入共用事务，同一文档的并发覆盖必须依次取得新版本。 */
   async lockForOverride(tx: AnyDbTx, tenantId: TenantId, docId: KbDocumentId) {
     const [row] = await tx

@@ -6,11 +6,13 @@ import type {
   KbId,
   KbMetadata,
   KbMountId,
+  KbMountSource,
   KbReindexBillingOwner,
   KbReindexJobId,
   KbReindexStatus,
   KbScope,
   KbStatus,
+  KbUnmountReason,
   StoreId,
   TenantId,
   TenantIndustry,
@@ -112,6 +114,16 @@ export const kbRepository = {
     return row ?? null;
   },
 
+  /** 含软删行按 ID 查询（专供官方库 Seed 识别已软删对象，防止重复 INSERT 触发主键 23505） */
+  async findByIdIncludingDeleted(tx: AnyDbTx, tenantId: TenantId, kbId: KbId): Promise<KnowledgeBaseRow | null> {
+    const [row] = await tx
+      .select()
+      .from(knowledgeBases)
+      .where(tenantWhere(knowledgeBases, tenantId, eq(knowledgeBases.id, kbId)))
+      .limit(1);
+    return row ?? null;
+  },
+
   async findByIdForUpdate(tx: AnyDbTx, tenantId: TenantId, kbId: KbId): Promise<KnowledgeBaseRow | null> {
     const [row] = await tx
       .select()
@@ -188,6 +200,45 @@ export const kbRepository = {
       .where(tenantWhere(knowledgeBases, tenantId, eq(knowledgeBases.id, kbId)));
   },
 
+  /** 单条聚合 SQL 幂等重算知识库活跃文档数、活跃父切片数与存储字节数（避免增量累加漂移） */
+  async recalculateStats(tx: AnyDbTx, tenantId: TenantId, kbId: KbId): Promise<void> {
+    await tx.execute(sql`
+      UPDATE knowledge_bases kb
+      SET
+        doc_count = COALESCE((
+          SELECT COUNT(*)::int
+          FROM kb_documents d
+          WHERE d.tenant_id = ${tenantId}
+            AND d.kb_id = ${kbId}
+            AND d.deleted_at IS NULL
+            AND d.active_version > 0
+        ), 0),
+        chunk_count = COALESCE((
+          SELECT COUNT(*)::int
+          FROM kb_parent_chunks p
+          INNER JOIN kb_documents d
+            ON d.id = p.document_id
+            AND d.tenant_id = p.tenant_id
+            AND d.active_version = p.doc_version
+            AND d.deleted_at IS NULL
+          WHERE p.tenant_id = ${tenantId}
+            AND p.kb_id = ${kbId}
+            AND p.deleted_at IS NULL
+        ), 0),
+        storage_bytes = COALESCE((
+          SELECT SUM(d.file_size_bytes)::bigint
+          FROM kb_documents d
+          WHERE d.tenant_id = ${tenantId}
+            AND d.kb_id = ${kbId}
+            AND d.deleted_at IS NULL
+            AND d.active_version > 0
+        ), 0),
+        updated_at = NOW()
+      WHERE kb.tenant_id = ${tenantId}
+        AND kb.id = ${kbId}
+    `);
+  },
+
   async softDelete(tx: AnyDbTx, tenantId: TenantId, kbId: KbId): Promise<boolean> {
     const rows = await tx
       .update(knowledgeBases)
@@ -208,7 +259,7 @@ export const kbRepository = {
   async mountPlatformKb(
     tx: AnyDbTx,
     tenantId: TenantId,
-    input: { id: KbMountId; kbId: KbId; mountedBy: UserId },
+    input: { id: KbMountId; kbId: KbId; mountedBy: UserId; mountSource?: KbMountSource },
   ): Promise<KbTenantMountRow> {
     const [existing] = await tx
       .select()
@@ -218,28 +269,142 @@ export const kbRepository = {
     if (existing) return existing;
     const [row] = await tx
       .insert(kbTenantMounts)
-      .values({ id: input.id, tenantId, kbId: input.kbId, mountedBy: input.mountedBy })
+      .values({
+        id: input.id,
+        tenantId,
+        kbId: input.kbId,
+        mountedBy: input.mountedBy,
+        mountSource: input.mountSource ?? 'USER_MANUAL',
+      })
       .returning();
     return row!;
   },
 
-  async unmountPlatformKb(tx: AnyDbTx, tenantId: TenantId, kbId: KbId): Promise<boolean> {
+  /** 批量幂等挂载平台官方库（单条 INSERT ... ON CONFLICT DO NOTHING 杜绝 N+1 与并发 23505） */
+  async mountPlatformKbsBatch(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    items: readonly {
+      readonly id: KbMountId;
+      readonly kbId: KbId;
+      readonly mountedBy: UserId;
+      readonly mountSource: KbMountSource;
+    }[],
+  ): Promise<KbId[]> {
+    if (items.length === 0) return [];
+    const valuesSql = items.map(
+      (item) => sql`(${item.id}, ${tenantId}, ${item.kbId}, ${item.mountedBy}, ${item.mountSource})`,
+    );
+    const res = await tx.execute(sql`
+      INSERT INTO kb_tenant_mounts (id, tenant_id, kb_id, mounted_by, mount_source)
+      VALUES ${sql.join(valuesSql, sql`, `)}
+      ON CONFLICT (tenant_id, kb_id) WHERE deleted_at IS NULL DO NOTHING
+      RETURNING kb_id
+    `);
+    const rows = (res as unknown as { rows?: Array<{ kb_id: string }> }).rows ?? [];
+    return rows.map((r) => r.kb_id as KbId);
+  },
+
+  /** 单次查询租户对目标 kbIds 的最新一条挂载/卸载状态（DISTINCT ON 杜绝 N+1） */
+  async listLatestMountStatesByKbIds(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    kbIds: readonly KbId[],
+  ): Promise<Map<KbId, { readonly mountSource: KbMountSource; readonly unmountReason: KbUnmountReason | null; readonly deletedAt: Date | null }>> {
+    const map = new Map<
+      KbId,
+      { readonly mountSource: KbMountSource; readonly unmountReason: KbUnmountReason | null; readonly deletedAt: Date | null }
+    >();
+    if (kbIds.length === 0) return map;
+    const res = await tx.execute(sql`
+      SELECT DISTINCT ON (kb_id) kb_id, mount_source, unmount_reason, deleted_at
+      FROM kb_tenant_mounts
+      WHERE tenant_id = ${tenantId}
+        AND kb_id IN (${sql.join(kbIds.map((id) => sql`${id}`), sql`, `)})
+      ORDER BY kb_id, created_at DESC, id DESC
+    `);
+    const rows =
+      (
+        res as unknown as {
+          rows?: Array<{
+            kb_id: string;
+            mount_source: KbMountSource;
+            unmount_reason: KbUnmountReason | null;
+            deleted_at: Date | string | null;
+          }>;
+        }
+      ).rows ?? [];
+    for (const r of rows) {
+      map.set(r.kb_id as KbId, {
+        mountSource: r.mount_source,
+        unmountReason: r.unmount_reason ?? null,
+        deletedAt: r.deleted_at ? new Date(r.deleted_at) : null,
+      });
+    }
+    return map;
+  },
+
+  async unmountPlatformKb(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    kbId: KbId,
+    unmountReason: KbUnmountReason = 'USER_MANUAL',
+  ): Promise<boolean> {
     const rows = await tx
       .update(kbTenantMounts)
-      .set({ deletedAt: new Date() })
+      .set({ deletedAt: new Date(), unmountReason })
       .where(tenantWhere(kbTenantMounts, tenantId, eq(kbTenantMounts.kbId, kbId), isNull(kbTenantMounts.deletedAt)))
       .returning({ id: kbTenantMounts.id });
     return rows.length > 0;
+  },
+
+  /** 仅卸载指定官方库中由系统自动挂载（SYSTEM_AUTO）的活跃记录，并写入卸载原因（切行业专用） */
+  async unmountSystemAutoKbs(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    kbIds: readonly KbId[],
+    reason: KbUnmountReason,
+  ): Promise<KbId[]> {
+    if (kbIds.length === 0) return [];
+    const rows = await tx
+      .update(kbTenantMounts)
+      .set({ deletedAt: new Date(), unmountReason: reason })
+      .where(
+        tenantWhere(
+          kbTenantMounts,
+          tenantId,
+          inArray(kbTenantMounts.kbId, [...kbIds]),
+          eq(kbTenantMounts.mountSource, 'SYSTEM_AUTO'),
+          isNull(kbTenantMounts.deletedAt),
+        ),
+      )
+      .returning({ kbId: kbTenantMounts.kbId });
+    return rows.map((r) => r.kbId as KbId);
   },
 
   /** 管理端跨租户：删除平台官方行业库时同步清理全部租户挂载关系 */
   async softDeletePlatformMountsByKbPlatform(tx: PlatformTx, kbId: KbId): Promise<number> {
     const rows = await tx
       .update(kbTenantMounts)
-      .set({ deletedAt: new Date() })
+      .set({ deletedAt: new Date(), unmountReason: 'PLATFORM_DELETED' })
       .where(and(eq(kbTenantMounts.kbId, kbId), isNull(kbTenantMounts.deletedAt)))
       .returning({ id: kbTenantMounts.id });
     return rows.length;
+  },
+
+  /** 管理端/离线批处理：分页拉取全部非平台租户的 ID 与主行业（供存量官方库批量补齐） */
+  async listTenantsForOfficialMountBackfillPlatform(
+    tx: PlatformTx,
+    opts: { readonly platformTenantId: TenantId; readonly limit: number; readonly offset: number },
+  ): Promise<Array<{ readonly id: TenantId; readonly industry: TenantIndustry }>> {
+    const rows = await tx
+      .select({ id: tenants.id, industry: tenants.industry })
+      .from(tenants)
+      .where(sql`${tenants.id} <> ${opts.platformTenantId}`)
+      .orderBy(tenants.createdAt, tenants.id)
+      .limit(opts.limit)
+      .offset(opts.offset);
+    return rows.map((r) => ({ id: r.id as TenantId, industry: r.industry as TenantIndustry }));
   },
 
   async createReindexJob(
@@ -329,7 +494,7 @@ export const kbRepository = {
     return row ?? null;
   },
 
-  /** 商家端按租户行业正交过滤平台官方库（BR-09：全行业通用 OR 同行业 OR 历史已挂载） */
+  /** 商家端按租户行业正交过滤平台官方库（全行业通用 OR 同主行业含 general OR 历史已挂载） */
   async listPlatformKbsForTenant(
     tx: AnyDbTx,
     platformTenantId: TenantId,
@@ -339,7 +504,7 @@ export const kbRepository = {
     },
   ): Promise<KnowledgeBaseRow[]> {
     const visibilityClauses = [isNull(knowledgeBases.industry)];
-    if (input.tenantIndustry && input.tenantIndustry !== 'general') {
+    if (input.tenantIndustry) {
       visibilityClauses.push(eq(knowledgeBases.industry, input.tenantIndustry));
     }
     if (input.mountedKbIds.length > 0) {

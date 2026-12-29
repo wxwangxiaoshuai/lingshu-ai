@@ -31,6 +31,7 @@ export interface KbRawSearchCandidate {
   readonly storeId: StoreId | null;
   readonly documentId: KbDocumentId;
   readonly documentTitle: string;
+  readonly documentMetadata?: KbMetadata;
   readonly chunkType: KbChunkType;
   readonly sectionPath: readonly string[];
   readonly pageNo: number | null;
@@ -77,6 +78,7 @@ export const kbSearchRepository = {
         kb.store_id,
         c.document_id,
         d.title AS document_title,
+        d.metadata_json AS document_metadata,
         c.chunk_type,
         c.section_path,
         c.page_no,
@@ -121,6 +123,7 @@ export const kbSearchRepository = {
       storeId: r.store_id ? (String(r.store_id) as StoreId) : null,
       documentId: String(r.document_id) as KbDocumentId,
       documentTitle: String(r.document_title),
+      documentMetadata: (r.document_metadata as KbMetadata | null) ?? {},
       chunkType: r.chunk_type as KbChunkType,
       sectionPath: (r.section_path as string[]) ?? [],
       pageNo: r.page_no === null ? null : Number(r.page_no),
@@ -156,6 +159,7 @@ export const kbSearchRepository = {
         kb.store_id,
         c.document_id,
         d.title AS document_title,
+        d.metadata_json AS document_metadata,
         c.chunk_type,
         c.section_path,
         c.page_no,
@@ -195,6 +199,7 @@ export const kbSearchRepository = {
       storeId: r.store_id ? (String(r.store_id) as StoreId) : null,
       documentId: String(r.document_id) as KbDocumentId,
       documentTitle: String(r.document_title),
+      documentMetadata: (r.document_metadata as KbMetadata | null) ?? {},
       chunkType: r.chunk_type as KbChunkType,
       sectionPath: (r.section_path as string[]) ?? [],
       pageNo: r.page_no === null ? null : Number(r.page_no),

@@ -3,6 +3,7 @@ import {
   IdFactory,
   OFFICIAL_AGENT_DELEGATION_PROMPTS,
   OFFICIAL_AI_AGENT_CATALOG,
+  OFFICIAL_KB_IDS,
   type AgentConnectorPolicy,
   type AgentKbPolicy,
   type AgentOutputComplianceMode,
@@ -178,7 +179,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['brand_product', 'marketing_campaign'],
-      recommendedPlatformKbIds: [],
+      recommendedPlatformKbIds: [OFFICIAL_KB_IDS.COMPLIANCE_REDLINES, OFFICIAL_KB_IDS.VIRAL_GEO_GUIDE],
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['legal', 'wecom_basic'],
@@ -239,7 +240,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['brand_product', 'service_faq'],
-      recommendedPlatformKbIds: [],
+      recommendedPlatformKbIds: [OFFICIAL_KB_IDS.COMPLIANCE_REDLINES, OFFICIAL_KB_IDS.VIRAL_GEO_GUIDE],
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['legal', 'acquisition'],
@@ -299,7 +300,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['service_faq', 'brand_product'],
-      recommendedPlatformKbIds: [],
+      recommendedPlatformKbIds: [OFFICIAL_KB_IDS.COMPLIANCE_REDLINES, OFFICIAL_KB_IDS.SCRM_SALES_PLAYBOOK],
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['private_skill', 'acquisition'],
@@ -343,7 +344,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['brand_product', 'service_faq'],
-      recommendedPlatformKbIds: [],
+      recommendedPlatformKbIds: [OFFICIAL_KB_IDS.COMPLIANCE_REDLINES, OFFICIAL_KB_IDS.SCRM_SALES_PLAYBOOK],
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['wecom_basic', 'acquisition'],
@@ -401,7 +402,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['sales_script', 'brand_product'],
-      recommendedPlatformKbIds: [],
+      recommendedPlatformKbIds: [OFFICIAL_KB_IDS.SCRM_SALES_PLAYBOOK],
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['wecom_basic', 'orchestrator'],
@@ -444,7 +445,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['store_operations'],
-      recommendedPlatformKbIds: [],
+      recommendedPlatformKbIds: [OFFICIAL_KB_IDS.VIRAL_GEO_GUIDE],
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['acquisition', 'wecom_basic', 'geo'],
@@ -483,7 +484,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['compliance_legal'],
-      recommendedPlatformKbIds: [],
+      recommendedPlatformKbIds: [OFFICIAL_KB_IDS.COMPLIANCE_REDLINES],
     },
     delegateTargetCodes: null,
     handoffTargetCodes: ['acquisition', 'geo'],

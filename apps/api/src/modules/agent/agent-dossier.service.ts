@@ -23,6 +23,7 @@ import {
   DEFAULT_AGENT_KB_POLICY,
   formatHitlActionTypeLabel,
   hasPermission,
+  isSkillVisibleToAgent,
   KB_BIZ_SCOPE_CATEGORY_LABELS,
   PLATFORM_TENANT_ID,
   SKILL_CATEGORY_LABELS,
@@ -236,12 +237,16 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
         maxCount: 4,
       });
 
-      // Tab 2 技能列表：总管家展示全部可见技能，专项员工展示「官方白名单 ∪ 门店归属私有技能」
-      const masteredSkills = [...visibleSkillsByCode.values()].filter((s) => {
-        if (isOrchestrator) return true;
-        if (s.scope === 'TENANT') return assignedSet.has(s.skillCode);
-        return version.boundSkillCodes === null || version.boundSkillCodes.includes(s.skillCode);
-      });
+      // Tab 2 技能列表：与运行期 DbSkillCatalogAdapter 共享 isSkillVisibleToAgent 唯一真源（BR-06）
+      const assignedList = tenantData.binding?.assignedSkillCodes ?? [];
+      const masteredSkills = [...visibleSkillsByCode.values()].filter((s) =>
+        isSkillVisibleToAgent(s, {
+          isOrchestrator,
+          agentCode: target.agentCode,
+          boundSkillCodes: version.boundSkillCodes ?? null,
+          tenantAssignedSkillCodes: assignedList,
+        }),
+      );
       const dossierSkills: DossierSkillItemDto[] = masteredSkills.map((s) => ({
         id: s.id,
         skillCode: s.skillCode,
@@ -271,7 +276,10 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
           kbPolicy.mode === 'ALL' ||
           (kbPolicy.mode === 'SCOPED' &&
             (kbPolicy.recommendedBizScopes.includes(kb.bizScope) ||
-              kbPolicy.recommendedPlatformKbIds.includes(kb.id)));
+              kbPolicy.recommendedPlatformKbIds.includes(kb.id) ||
+              (kb.scope === 'PLATFORM_SHARED' &&
+                tenantData.industryCode !== null &&
+                kb.industry === tenantData.industryCode)));
         return {
           id: kb.id,
           name: kb.name,

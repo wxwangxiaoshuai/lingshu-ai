@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>平台级官方知识库与八大行业技能体系沉淀（906）技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">架构与原则</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-modules">模块设计</a>
+        <a href="#sec-code">核心代码</a>
+        <a href="#sec-risk">风险与兼容</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">平台级官方知识库与八大行业技能体系沉淀</h1>
+          <p class="hero-lead">沉淀 11 个去水官方知识库与 24 个八大行业王牌技能，打通 Zero-Overwrite 幂等向量化、注册非阻塞自动挂载与 A→B→A 切行业恢复、企微外客防串台、RRF+Rerank 双阶段三层检索优先级，以及 7 位专项数字员工按租户行业自动换装。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 250" width="100%" role="img" aria-label="畅营家 906 官方知识库与行业技能体系架构图">
+              <defs>
+                <marker id="arrow906" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <!-- 左侧资产真源层 -->
+              <rect x="14" y="20" width="150" height="86" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="89" y="45" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">11 个官方知识库</text>
+              <text x="89" y="65" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">3 跨行业通用底盘库</text>
+              <text x="89" y="82" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">8 一级行业包 (19 细分)</text>
+              <text x="89" y="98" text-anchor="middle" font-size="10" fill="var(--doc-brand)">Zero-Overwrite 向量化</text>
+
+              <rect x="14" y="138" width="150" height="86" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="89" y="163" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">24 个行业精选技能</text>
+              <text x="89" y="183" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">8 行业 × 3 王牌 SOP</text>
+              <text x="89" y="200" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">叠加在 29 通用基座上</text>
+              <text x="89" y="216" text-anchor="middle" font-size="10" fill="var(--doc-brand)">targetAgentCodes 换装</text>
+
+              <!-- 中间平台协调层 -->
+              <rect x="206" y="20" width="156" height="92" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="284" y="44" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">自动挂载与行业同步</text>
+              <text x="284" y="64" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">注册非阻塞自动挂 3+1</text>
+              <text x="284" y="81" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">手动卸载防回挂</text>
+              <text x="284" y="98" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">切行业 A→B→A 可恢复</text>
+
+              <rect x="206" y="134" width="156" height="90" rx="10" fill="none" stroke="var(--doc-border)" stroke-width="1.4" />
+              <text x="284" y="158" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">检索与可见性真源</text>
+              <text x="284" y="178" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">门店 &gt; 品牌 &gt; 官方参考</text>
+              <text x="284" y="195" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">wecom_cs 官方库防串台</text>
+              <text x="284" y="212" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">isSkillVisibleToAgent</text>
+
+              <!-- 右侧运行期消费端 -->
+              <rect x="404" y="34" width="142" height="178" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="475" y="60" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">商家运行态闭环</text>
+              <text x="475" y="88" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">总管家 + 7 位专项员工</text>
+              <text x="475" y="110" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">员工档案页 100% 同源</text>
+              <text x="475" y="132" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">微信客服 24h / 侧边栏</text>
+              <text x="475" y="154" text-anchor="middle" font-size="10.5" fill="var(--doc-muted)">general 目录可见修复</text>
+              <text x="475" y="182" text-anchor="middle" font-size="10" fill="var(--doc-brand)">零新增前端页面 · 零租户扣费</text>
+
+              <!-- 连接箭头 -->
+              <line x1="164" y1="63" x2="202" y2="63" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow906)" />
+              <line x1="164" y1="181" x2="202" y2="181" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow906)" />
+              <line x1="362" y1="66" x2="400" y2="95" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow906)" />
+              <line x1="362" y1="179" x2="400" y2="145" stroke="var(--doc-brand)" stroke-width="1.4" marker-end="url(#arrow906)" />
+            </svg>
+          </div>
+          <figcaption>官方知识库与行业技能资产真源、自动挂载同步与运行期双阶段检索/换装全景</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <!-- 1. 设计原则与整体架构 -->
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>复用底座、最小增量改表</strong>：完全复用知识库主表/切片/向量/双事务检索与 907 数字员工 Zero-Overwrite 机制；仅 1 份迁移脚本新增 3 个可空/带默认值列，不新增数据表、无物理外键。</li>
+            <li><strong>单一真源（SSOT）防漂移</strong>：11 个官方库稳定 ID 沉淀为 <code>OFFICIAL_KB_IDS</code>；专项员工技能过滤收口为 <code>@lingshu/shared</code> 纯函数 <code>isSkillVisibleToAgent</code>，运行期与员工档案页 100% 同源。</li>
+            <li><strong>多租户隔离与计费安全</strong>：官方资产归属 <code>PLATFORM_TENANT_ID</code>，Seed 向量化零扣减商家积分；检索保持 <code>ctx.tenantId</code> 与 <code>PLATFORM_TENANT_ID</code> 双事务隔离，<code>wecom_cs</code> 受众过滤严格限定于官方库事务，绝不误杀商家自有文档。</li>
+            <li><strong>高内聚收口</strong>：新租户注册非阻塞自动挂载、切换主行业同步与存量租户离线批量补齐统一收口在 <code>createOfficialKbMountService</code>。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>平台资产 Seed、自动挂载同步与运行期检索/换装模块边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 906 整体架构与模块边界
+    subgraph Seed["静态资产真源与 Zero-Overwrite 管线"]
+        KBData["official-kb-data (11 库)"]
+        KBSeed["seedOfficialKnowledgeBases()"]
+        SkillData["industry-skills (24 技能)"]
+        SkillSeed["seedOfficialAgentSkills() + Presets"]
+    end
+    subgraph Mount["官方库挂载协调 (@lingshu/kb)"]
+        MountSvc["createOfficialKbMountService()"]
+        RegHook["auth.service (注册非阻塞)"]
+        ProfileHook["merchant-tenant.routes (切行业同步)"]
+        Backfill["离线批量补齐 CLI"]
+    end
+    subgraph Runtime["运行期检索与数字员工换装"]
+        SearchSvc["kb-search.service (双阶段加权 + wecom_cs隔离)"]
+        SkillFilter["isSkillVisibleToAgent()"]
+        Worker["agent-worker (skill_load / kb_search / KbRoster)"]
+        Dossier["agent-dossier.service (档案 Tab 2)"]
+    end
+    KBData --&gt; KBSeed --&gt; DB[("PostgreSQL + pgvector")]
+    SkillData --&gt; SkillSeed --&gt; DB
+    RegHook --&gt; MountSvc --&gt; DB
+    ProfileHook --&gt; MountSvc
+    Backfill --&gt; MountSvc
+    DB --&gt; SearchSvc --&gt; Worker
+    DB --&gt; SkillFilter
+    SkillFilter --&gt; Worker
+    SkillFilter --&gt; Dossier</pre>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 2. 数据结构 -->
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构变更</h2>
+          <p>仅新增 1 份向后兼容迁移 <code>0069_official_kb_mount_source_and_skill_targets.sql</code>（无物理外键、完整中文 <code>COMMENT</code>）；官方库文档的 <code>audience</code>、<code>subIndustry</code> 与 <code>seedContentHash</code> / <code>manuallyEdited</code> 全部复用既有 <code>metadata_json</code>，零侵入改表。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>kb_tenant_mounts 与 agent_skills 增量列及逻辑关联（无物理外键）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 906 数据库增量字段实体关系图
+    knowledge_bases {
+        text id PK "稳定 ID (kb_official_*)"
+        text tenant_id "PLATFORM_TENANT_ID"
+        text scope "PLATFORM_SHARED"
+        text industry "null 或 8 大一级行业"
+        text biz_scope "通用底盘分类或 general"
+        text status "PUBLISHED"
+        jsonb metadata_json "seedManaged / seedMetaHash / manuallyEdited"
+    }
+    kb_documents {
+        text id PK "确定性文档 ID"
+        text kb_id "逻辑外键 -&gt; knowledge_bases.id"
+        text content_hash "内容 SHA-256 指纹"
+        jsonb metadata_json "audience / subIndustry / seedContentHash / manuallyEdited"
+    }
+    kb_tenant_mounts {
+        text id PK
+        text tenant_id "逻辑外键 -&gt; tenants.id"
+        text kb_id "逻辑外键 -&gt; knowledge_bases.id"
+        text mount_source "新增: SYSTEM_AUTO | USER_MANUAL (默认 USER_MANUAL)"
+        text unmount_reason "新增: USER_MANUAL | SYSTEM_INDUSTRY_SWITCH | PLATFORM_DELETED"
+        timestamptz deleted_at "软删时间"
+    }
+    agent_skills {
+        text id PK
+        text tenant_id "PLATFORM_TENANT_ID"
+        text skill_code "ind_* 行业技能编码"
+        text scope "PLATFORM | INDUSTRY | TENANT"
+        text industry_code "8 大一级行业编码"
+        jsonb target_agent_codes "新增: 适用专项数字员工编码数组 (默认 [])"
+    }
+    knowledge_bases ||--o{ kb_documents : "逻辑归属"
+    knowledge_bases ||--o{ kb_tenant_mounts : "逻辑挂载"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 3. 核心数据流 -->
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心流程与状态流转</h2>
+
+          <h3>3.1 官方库自动挂载、老板手动卸载防回挂与切行业恢复</h3>
+          <p>按 <code>(tenant_id, kb_id)</code> 查询最新一条挂载记录（索引 <code>(tenant_id, kb_id, created_at DESC, id DESC)</code>）：仅 <code>unmount_reason = 'USER_MANUAL'</code> 触发防回挂抑制；系统切行业卸载写入 <code>SYSTEM_INDUSTRY_SWITCH</code>，切回原行业时可正常恢复。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>租户官方知识库挂载与卸载状态机</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>stateDiagram-v2
+    accTitle: 官方知识库挂载与防回挂状态机
+    [*] --&gt; NeverMounted: 未挂载
+    NeverMounted --&gt; ActiveAuto: 注册/切行业自动挂 (SYSTEM_AUTO)
+    NeverMounted --&gt; ActiveManual: 老板手动挂 (USER_MANUAL)
+
+    ActiveAuto --&gt; UnmountedSwitch: 切主行业系统卸载 (SYSTEM_INDUSTRY_SWITCH)
+    ActiveAuto --&gt; UnmountedManual: 老板手动卸载 (USER_MANUAL)
+    ActiveManual --&gt; UnmountedManual: 老板手动卸载 (USER_MANUAL)
+    ActiveManual --&gt; ActiveManual: 切主行业保留不动
+
+    UnmountedSwitch --&gt; ActiveAuto: 切回原行业/补齐恢复
+    UnmountedSwitch --&gt; ActiveManual: 老板主动重新挂载
+
+    UnmountedManual --&gt; UnmountedManual: 自动挂载/补齐跳过 (防回挂)
+    UnmountedManual --&gt; ActiveManual: 老板主动重新挂载 (清除抑制)</pre>
+            </details>
+          </figure>
+
+          <h3>3.2 双事务混合检索、企微外客隔离与双阶段加权</h3>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>运行期知识库检索范围解析、wecom_cs 官方库过滤与双阶段排序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+    accTitle: 混合检索与双阶段优先级排序流程
+    Q["检索请求 (callerSource / kbScope)"] --&gt; T1["事务 1 (ctx.tenantId)<br/>读取自有库 + 挂载清单 + 行业/细分赛道"]
+    T1 --&gt; T2["事务 2 (PLATFORM_TENANT_ID)<br/>SCOPED 放行 bizScopes ∪ recommended ∪ 同主行业"]
+    T2 --&gt; P1["自有库召回<br/>透传原始 metadataFilter (绝不滤 audience)"]
+    T2 --&gt; P2["官方库召回<br/>wecom_cs 强制叠加 audience=customer_facing"]
+    P1 --&gt; RRF["阶段 1: RRF 融合 × 全正向层级系数 (≥ 1.0)"]
+    P2 --&gt; RRF
+    RRF --&gt; RR{"是否开启 Rerank?"}
+    RR --&gt;|"是"| S2["阶段 2: sortScore = relevanceScore × multiplier<br/>按 sortScore 过滤/排序, 展示 score = min(1, sortScore)"]
+    RR --&gt;|"否"| OUT["返回命中 + sourceTierLabel + 冲突裁决提示"]
+    S2 --&gt; OUT</pre>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 4. 分模块设计 -->
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>关键取舍与模块职责</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>核心议题</th>
+                  <th>推荐设计</th>
+                  <th>关键不变量与边界</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>官方库 Seed 向量化策略（PRD 待确认项）</td>
+                  <td>直连父子切片 + 同步分批 Embedding（每批 ≤ 32 子块），不依赖 <code>job-worker</code> 队列</td>
+                  <td>归属 <code>PLATFORM_TENANT_ID</code> 零扣租户积分；无外部 Key 时标记 <code>FAILED(EMBEDDING_PROVIDER_UNCONFIGURED)</code> 不阻断启动，补配后重跑自动增量补齐；测试可注入确定性向量提供方</td>
+                </tr>
+                <tr>
+                  <td>官方文档 Zero-Overwrite</td>
+                  <td><code>createdBy='usr_system_kb_seed'</code> + <code>metadata_json.seedContentHash</code> + 5 处管理端写入口浅合并打标 <code>manuallyEdited: true</code></td>
+                  <td>涵盖 <code>updatePlatformKbAdmin / updateDocumentMeta / overrideDocument / updateChunk / deleteQaChunk</code>；Seed 用 <code>find*IncludingDeleted</code> 识别软删防 <code>23505</code>，升级后用 <code>recalculateStats</code> 幂等重算统计数</td>
+                </tr>
+                <tr>
+                  <td>三层优先级与冷启动防误杀</td>
+                  <td>全正向系数：门店专属 <code>1.30</code> &gt; 品牌通用 <code>1.18</code> &gt; 官方精准赛道 <code>1.06</code> &gt; 官方通用 <code>1.02</code> &gt; 其他赛道 <code>1.00</code></td>
+                  <td>所有系数 ≥ 1.0，绝不把纯官方库有效命中压破 <code>scoreThreshold=0.25</code>；排序使用未 clamp 的 <code>sortScore</code> 避免高分打平；事务 1 仅在 <code>!isPlatformCaller</code> 时查租户行业</td>
+                </tr>
+                <tr>
+                  <td>专项员工换装与权限真子集</td>
+                  <td><code>agent_skills.target_agent_codes</code> + 共享纯函数 <code>isSkillVisibleToAgent</code></td>
+                  <td><code>resolveEffectiveSkills</code> 与 <code>buildCatalogSummary</code> 全链路透传 <code>agentCode</code>，运行期与档案页 100% 同源；管理端新建/更新复用 <code>validateTargetAgentCodes</code> 校验合法性；24 条技能 <code>requiredSystemPacks</code> 100% 落入 907 真子集</td>
+                </tr>
+                <tr>
+                  <td><code>general</code> 租户目录与 <code>SCOPED</code> 纳入</td>
+                  <td>移除 3 处 <code>tenantIndustry !== 'general'</code> 排除分支；在 <code>engine-prepare.ts</code> 装配 <code>kbScope</code> 时经 <code>OFFICIAL_INDUSTRY_KB_ID_MAP</code> 并入同主行业官方库</td>
+                  <td>保持 <code>intersectKbSearchScope</code> 严苛交集与越权拦截 100% 不变（零破坏 F-02 安全语义），同时 <code>kb-search.service.ts</code> 保留 <code>kb.industry === tenantIndustry</code> 双保险</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 5. 变更文件与核心代码 -->
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与供评审代码</h2>
+          <pre><code class="language-diff">+ packages/db/migrations/0069_official_kb_mount_source_and_skill_targets.sql   # 新增挂载来源/卸载原因与技能目标员工列
+! packages/shared/src/kb.ts                                                    # OFFICIAL_KB_IDS、层级加权常量、挂载来源枚举
+! packages/shared/src/agent-capability-catalog.ts                              # 新增 isSkillVisibleToAgent 唯一真源纯函数
+! packages/db/src/schema/kb.ts                                                 # kb_tenant_mounts 映射新列
+! packages/db/src/schema/agent.ts                                              # agent_skills 映射 targetAgentCodes
++ packages/kb/src/seeds/official-kb-types.ts                                   # 官方知识库 Seed 契约与向量提供方接口
++ packages/kb/src/seeds/official-kb.seed.ts                                    # 11 库 Zero-Overwrite 幂等切片与同步向量化引擎
++ packages/kb/src/seeds/official-kb-data/*                                     # 11 个去水官方库结构化资产（分文件 ≤ 300 行）
++ packages/kb/src/services/kb-official-mount.service.ts                        # 注册自动挂载、切行业同步与存量批量补齐服务
+! packages/kb/src/search/rrf-fusion.ts                                         # computeSourceTierMultiplier 与 rankRerankedCandidates
+! packages/kb/src/services/kb-search.service.ts                                # wecom_cs 官方库受众过滤、!isPlatformCaller 守卫、SCOPED 双保险、双阶段排序
+! packages/kb/src/services/kb-management.service.ts                            # 修复 general 可见性、5 处平台写入口浅合并 manuallyEdited
+! packages/db/src/repositories/kb.repository.ts                                # mountPlatformKbsBatch(ON CONFLICT DO NOTHING)、findByIdIncludingDeleted、recalculateStats
+! packages/db/src/repositories/kb-document.repository.ts                       # 新增 findDocumentByIdIncludingDeleted 供 Seed 识别软删行
+! packages/db/src/repositories/kb-search.repository.ts                         # SELECT 带出 d.metadata_json
++ packages/db/src/seeds/industry-skills/*                                      # 8 行业 × 3 = 24 条 INDUSTRY 技能资产
+! packages/db/src/seeds/agent-skills.seed.ts                                   # 扩展支持 24 条 INDUSTRY 技能 Zero-Overwrite 幂等升级
+! packages/db/src/seeds/agent-presets.seed.ts                                  # 8 位数字员工 recommendedPlatformKbIds 绑定升级
+! packages/core-domains/src/agent-ops/agent-skill.service.ts                   # create/updatePlatformSkill 共用 validateTargetAgentCodes 校验
+! packages/agent-runtime/src/core/engine-prepare.ts                            # 并发取 profile 注入 resolveEffectiveKbSearchScope，透传 agentCode
+! packages/agent-runtime/src/adapters/db-skill-catalog.ts                      # resolveEffectiveSkills / buildCatalogSummary 透传 agentCode 并复用 isSkillVisibleToAgent
+! packages/agent-runtime/src/adapters/builtin-tools.ts                         # resolveEffectiveKbSearchScope 并入同行业官方库（保持 intersectKbSearchScope 严苛不变）
+! apps/agent-worker/src/introspection-adapter.ts                               # KbRosterPort 继承含同行业官方库的 kbScope
+! apps/api/src/modules/agent/agent-dossier.service.ts                          # Tab 2 技能与 isRecommendedByPolicy 同源对齐
+! apps/api/src/modules/auth/auth.service.ts                                    # 新租户注册非阻塞调用 autoMountForTenant
+! apps/api/src/modules/tenant/merchant-tenant.routes.ts                        # 切换主行业同事务原子调用 syncOnIndustryChangeInTx
++ apps/api/src/scripts/official-seed.ts                                        # pnpm official:seed 统一幂等入口
++ apps/api/src/scripts/backfill-official-kb-mounts.ts                          # pnpm official:backfill-mounts 存量补齐入口</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button role="tab" aria-selected="true" data-tab="tab-skill">专项员工换装真源</button>
+              <button role="tab" aria-selected="false" data-tab="tab-rank">双阶段三层加权</button>
+              <button role="tab" aria-selected="false" data-tab="tab-mount">自动挂载与防回挂</button>
+              <button role="tab" aria-selected="false" data-tab="tab-wecom">wecom_cs 隔离与 SCOPED</button>
+            </div>
+
+            <div role="tabpanel" data-panel="tab-skill">
+              <p><strong>拟议代码</strong>（<code>packages/shared/src/agent-capability-catalog.ts</code>）：运行期 <code>DbSkillCatalogAdapter</code> 与员工档案 <code>agent-dossier.service.ts</code> 共同调用，彻底杜绝口径漂移。</p>
+              <pre><code class="language-typescript">export function isSkillVisibleToAgent(
+  skill: SkillVisibilityTarget,
+  ctx: AgentSkillVisibilityContext,
+): boolean {
+  if (ctx.isOrchestrator) return true;
+  if (skill.category === 'system_ops') return false;
+
+  if (skill.scope === 'TENANT') {
+    return (ctx.tenantAssignedSkillCodes ?? []).includes(skill.skillCode);
+  }
+  if (ctx.boundSkillCodes === null || ctx.boundSkillCodes === undefined) {
+    return true;
+  }
+  if (ctx.boundSkillCodes.includes(skill.skillCode)) {
+    return true;
+  }
+  if (skill.scope === 'INDUSTRY' &amp;&amp; ctx.agentCode) {
+    return (skill.targetAgentCodes ?? []).includes(ctx.agentCode);
+  }
+  return false;
+}</code></pre>
+            </div>
+
+            <div role="tabpanel" data-panel="tab-rank" hidden>
+              <p><strong>拟议代码</strong>（<code>packages/kb/src/search/rrf-fusion.ts</code>）：全正向阶梯加权（≥ 1.0）+ <code>sortScore</code> 与展示 <code>finalScore</code> 分离，既防冷启动阈值误杀又防高分 clamp 打平。</p>
+              <pre><code class="language-typescript">export function computeSourceTierMultiplier(
+  candidate: Pick&lt;KbRawSearchCandidate, 'scope' | 'storeId' | 'documentMetadata'&gt;,
+  ctx: { readonly currentStoreId?: StoreId; readonly tenantSubIndustry?: string | null },
+): { readonly multiplier: number; readonly storeBoosted: boolean } {
+  if (candidate.scope === 'STORE_SCOPED' &amp;&amp; ctx.currentStoreId &amp;&amp; candidate.storeId === ctx.currentStoreId) {
+    return { multiplier: KB_CONSTANTS.TIER_BOOST_STORE, storeBoosted: true }; // 1.30
+  }
+  if (candidate.scope === 'TENANT_GLOBAL') {
+    return { multiplier: KB_CONSTANTS.TIER_BOOST_TENANT_GLOBAL, storeBoosted: false }; // 1.18
+  }
+  const docSub = typeof candidate.documentMetadata?.subIndustry === 'string'
+    ? candidate.documentMetadata.subIndustry
+    : undefined;
+  if (ctx.tenantSubIndustry &amp;&amp; docSub === ctx.tenantSubIndustry) {
+    return { multiplier: KB_CONSTANTS.TIER_BOOST_OFFICIAL_SUB_MATCH, storeBoosted: false }; // 1.06
+  }
+  if (!docSub || docSub === 'all') {
+    return { multiplier: KB_CONSTANTS.TIER_BOOST_OFFICIAL_GENERAL, storeBoosted: false }; // 1.02
+  }
+  return { multiplier: KB_CONSTANTS.TIER_BOOST_OFFICIAL_OTHER_SUB, storeBoosted: false }; // 1.00
+}
+
+export function rankRerankedCandidates(params: {
+  readonly candidates: readonly FusedCandidate[];
+  readonly rerankScoreMap: ReadonlyMap&lt;number, number&gt;;
+  readonly currentStoreId?: StoreId;
+  readonly tenantSubIndustry?: string | null;
+  readonly scoreThreshold: number;
+}): FusedCandidate[] {
+  return params.candidates
+    .map((c, idx) =&gt; {
+      const rScore = params.rerankScoreMap.get(idx) ?? 0;
+      const { multiplier, storeBoosted } = computeSourceTierMultiplier(c, {
+        currentStoreId: params.currentStoreId,
+        tenantSubIndustry: params.tenantSubIndustry,
+      });
+      const sortScore = rScore * multiplier;
+      return { ...c, storeBoosted, rerankScore: rScore, sortScore, finalScore: Math.min(1, sortScore) };
+    })
+    .filter((c) =&gt; c.sortScore &gt;= params.scoreThreshold)
+    .sort((a, b) =&gt; b.sortScore - a.sortScore);
+}</code></pre>
+            </div>
+
+            <div role="tabpanel" data-panel="tab-mount" hidden>
+              <p><strong>拟议代码</strong>（<code>packages/kb/src/services/kb-official-mount.service.ts</code>）：单条批量 <code>ON CONFLICT DO NOTHING</code> 防并发 <code>23505</code>，切行业在单次 <code>TenantTx</code> 内原子完成卸旧库、清引用与挂新库。</p>
+              <pre><code class="language-typescript">async function autoMountForTenantInTx(
+  tx: TenantTx,
+  tenantId: TenantId,
+  industry: TenantIndustry,
+  preloadedPlatformKbs: readonly KnowledgeBaseRow[],
+) {
+  const targetKbs = preloadedPlatformKbs.filter((kb) =&gt; kb.industry === null || kb.industry === industry);
+  if (targetKbs.length === 0) return { mountedKbIds: [], skippedByManualUnmount: 0 };
+
+  const targetIds = targetKbs.map((k) =&gt; k.id as KbId);
+  const latestByKb = await kbRepository.listLatestMountStatesByKbIds(tx, tenantId, targetIds);
+  const toMount = [];
+  let skippedByManualUnmount = 0;
+
+  for (const kbId of targetIds) {
+    const latest = latestByKb.get(kbId);
+    if (latest &amp;&amp; latest.deletedAt === null) continue;
+    if (latest &amp;&amp; latest.unmountReason === 'USER_MANUAL') {
+      skippedByManualUnmount += 1;
+      continue; // 老板手动卸载抑制，严禁自动回挂
+    }
+    toMount.push({
+      id: IdFactory.kbMount(),
+      kbId,
+      mountedBy: SYSTEM_KB_SEED_ACTOR_ID,
+      mountSource: 'SYSTEM_AUTO' as const,
+    });
+  }
+  if (toMount.length === 0) return { mountedKbIds: [], skippedByManualUnmount };
+  const mountedKbIds = await kbRepository.mountPlatformKbsBatch(tx, tenantId, toMount);
+  return { mountedKbIds, skippedByManualUnmount };
+}</code></pre>
+            </div>
+
+            <div role="tabpanel" data-panel="tab-wecom" hidden>
+              <p><strong>拟议代码</strong>（<code>builtin-tools.ts</code> &amp; <code>kb-search.service.ts</code>）：装配 <code>kbScope</code> 时 O(1) 并入同行业官方库 ID 保持 <code>intersectKbSearchScope</code> 严苛不变；<code>!isPlatformCaller</code> 保护沙箱；<code>wecom_cs</code> 隔离仅作用于官方库事务。</p>
+              <pre><code class="language-typescript">// 1) resolveEffectiveKbSearchScope：O(1) 并入同行业官方库 ID，严苛交集逻辑不变（P0-1）
+const industryOfficialKbId =
+  tenantIndustry &amp;&amp; tenantIndustry in OFFICIAL_INDUSTRY_KB_ID_MAP
+    ? OFFICIAL_INDUSTRY_KB_ID_MAP[tenantIndustry as TenantIndustry]
+    : undefined;
+const mergedPlatformKbIds = Array.from(
+  new Set([
+    ...(policy.recommendedPlatformKbIds ?? []),
+    ...(industryOfficialKbId ? [industryOfficialKbId] : []),
+  ]),
+);
+
+// 2) kb-search.service.ts：事务 1 排除平台租户沙箱调用（P1-4）
+const tenantRow = isPlatformCaller ? null : await tenantRepository.findById(tx, ctx.tenantId);
+
+// 3) wecom_cs 受众过滤仅施加于 PLATFORM_SHARED 事务
+const platformMetadataFilter: KbMetadata | undefined =
+  input.callerSource === 'wecom_cs'
+    ? { ...(input.metadataFilter ?? {}), audience: 'customer_facing' }
+    : input.metadataFilter;
+
+const [tenantRecalled, platformRecalled] = await Promise.all([
+  recallForTenantScope(ctx.tenantId, tenantKbs, vectorByGroup, orTsQuery, input.metadataFilter, oversampleLimit),
+  recallForTenantScope(PLATFORM_TENANT_ID, platformKbs, vectorByGroup, orTsQuery, platformMetadataFilter, oversampleLimit),
+]);</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 风险与兼容性 -->
+        <section id="sec-risk">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>风险控制与上线兼容性</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>关注点</th>
+                  <th>风险或兼容影响</th>
+                  <th>保障与上线顺序</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>907 权限真子集</td>
+                  <td>行业技能 <code>requiredSystemPacks</code> 若超出目标员工 <code>systemPackBindings</code> 将触发运行期 <code>deniedPacks</code></td>
+                  <td>在 <code>specialist-pack-bindings.test.ts</code> 新增自动化全量真子集契约断言</td>
+                </tr>
+                <tr>
+                  <td>离线/无 Key 环境</td>
+                  <td>本地/CI 未配外部 Embedding Key 时执行官方库 Seed 无法生成真实向量</td>
+                  <td>显式标 <code>FAILED(EMBEDDING_PROVIDER_UNCONFIGURED)</code> 不阻塞启动与注册，补配后重跑幂等补齐；集成测试注入确定性向量器</td>
+                </tr>
+                <tr>
+                  <td>既有数据与前端兼容</td>
+                  <td>迁移新增列均带安全默认值，既有挂载视作 <code>USER_MANUAL</code> 不被切行业误卸；前端 910/950/907 页面零改动直接复用</td>
+                  <td>上线顺序：① <code>pnpm db:migrate</code>（0069）→ ② 发版 API/Worker → ③ <code>pnpm official:seed</code> → ④ <code>pnpm official:backfill-mounts</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 7. 方案小结 -->
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小增量改动（1 份向后兼容迁移、0 张新表、0 个新增前端页面）完成 906 的完整后端闭环：通过直连切片与同步分批向量化落地 11 个去水官方库，通过 <code>mount_source / unmount_reason</code> 彻底解决防回挂与切行业恢复，通过全正向双阶段加权与官方库单侧 <code>wecom_cs</code> 受众过滤守住检索优先级与外客防串台底线，并通过共享纯函数 <code>isSkillVisibleToAgent</code> 实现 24 个行业技能在运行期与员工档案页 100% 同源换装。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

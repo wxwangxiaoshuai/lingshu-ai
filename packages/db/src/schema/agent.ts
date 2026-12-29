@@ -242,6 +242,7 @@ export const agentSkills = pgTable('agent_skills', {
   requiredConnectors: jsonb('required_connectors').$type<string[]>().notNull().default([]),
   requiredTools: jsonb('required_tools').$type<string[]>().notNull().default([]),
   requiredSystemPacks: jsonb('required_system_packs').$type<string[]>().notNull().default([]),
+  targetAgentCodes: jsonb('target_agent_codes').$type<string[]>().notNull().default([]),
   locked: boolean('locked').notNull().default(false),
   enabled: boolean('enabled').notNull().default(true),
   createdBy: text('created_by').notNull(),

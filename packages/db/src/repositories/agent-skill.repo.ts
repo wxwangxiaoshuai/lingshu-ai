@@ -40,6 +40,7 @@ export interface CreateAgentSkillInput {
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
   readonly requiredSystemPacks?: readonly SystemCapabilityPackCode[];
+  readonly targetAgentCodes?: readonly string[];
   readonly locked?: boolean;
   readonly enabled?: boolean;
   readonly actorUserId: UserId;
@@ -59,6 +60,7 @@ export interface UpdateAgentSkillInput {
   readonly requiredConnectors?: readonly string[];
   readonly requiredTools?: readonly string[];
   readonly requiredSystemPacks?: readonly SystemCapabilityPackCode[];
+  readonly targetAgentCodes?: readonly string[];
   readonly locked?: boolean;
   readonly enabled?: boolean;
   readonly actorUserId: UserId;
@@ -141,6 +143,7 @@ export const agentSkillRepository = {
         requiredConnectors: [...(input.requiredConnectors ?? [])],
         requiredTools: [...(input.requiredTools ?? [])],
         requiredSystemPacks: [...(input.requiredSystemPacks ?? [])],
+        targetAgentCodes: [...(input.targetAgentCodes ?? [])],
         locked: input.scope === 'PLATFORM' ? (input.locked ?? false) : false,
         enabled: input.enabled ?? true,
         createdBy: input.actorUserId,
@@ -186,6 +189,9 @@ export const agentSkillRepository = {
     if (input.requiredTools !== undefined) setValues.requiredTools = [...input.requiredTools];
     if (input.requiredSystemPacks !== undefined) {
       setValues.requiredSystemPacks = [...input.requiredSystemPacks];
+    }
+    if (input.targetAgentCodes !== undefined) {
+      setValues.targetAgentCodes = [...input.targetAgentCodes];
     }
     if (input.locked !== undefined) setValues.locked = input.locked;
     if (input.enabled !== undefined) setValues.enabled = input.enabled;

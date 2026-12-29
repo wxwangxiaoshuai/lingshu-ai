@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSystemCapabilityPackRegistry } from '@lingshu/agent-runtime';
-import { OFFICIAL_PRESET_SEEDS } from '@lingshu/db';
-import type { TenantContext } from '@lingshu/shared';
+import { OFFICIAL_INDUSTRY_SKILL_SEEDS, OFFICIAL_PRESET_SEEDS } from '@lingshu/db';
+import { TENANT_INDUSTRIES, type TenantContext } from '@lingshu/shared';
 import { createOpenDesktopPack } from './open-desktop.pack.js';
 import { createOpenMediaPack } from './open-media.pack.js';
 import { createOpenWebPack } from './open-web.pack.js';
@@ -188,5 +188,29 @@ describe('907 真实 18 原生能力包按岗声明式装配与强只读/子能�
     expect(geoPreloaded).toContain('map_poi_competitor_radar');
     expect(geoPreloaded).toContain('sys_assets_search');
     expect(geoPreloaded).not.toContain('sys_assets_sync_desktop');
+  });
+
+  it('906 AC-05 / BR-07: 全部 24 条 INDUSTRY 行业技能覆盖 8 大一级行业各 3 条，且 requiredSystemPacks 100% 为目标专项员工 systemPackBindings 真子集（零 deniedPacks）', () => {
+    expect(OFFICIAL_INDUSTRY_SKILL_SEEDS).toHaveLength(24);
+    const byIndustry = new Map<string, number>();
+    for (const skill of OFFICIAL_INDUSTRY_SKILL_SEEDS) {
+      byIndustry.set(skill.industryCode, (byIndustry.get(skill.industryCode) ?? 0) + 1);
+      expect(skill.requiredSystemPacks.length).toBeGreaterThan(0);
+
+      for (const agentCode of skill.targetAgentCodes) {
+        const preset = seedByCode.get(agentCode as (typeof OFFICIAL_PRESET_SEEDS)[number]['agentCode']);
+        expect(preset, `技能 ${skill.skillCode} 引用了不存在的专项员工 ${agentCode}`).toBeDefined();
+        const boundPackCodes = new Set((preset!.systemPackBindings ?? []).map((b) => b.packCode));
+        for (const packCode of skill.requiredSystemPacks) {
+          expect(
+            boundPackCodes.has(packCode),
+            `技能 ${skill.skillCode} 声明的 ${packCode} 不在专项员工 ${agentCode} 的 systemPackBindings 中`,
+          ).toBe(true);
+        }
+      }
+    }
+    for (const ind of TENANT_INDUSTRIES) {
+      expect(byIndustry.get(ind), `一级行业 ${ind} 应恰好有 3 条行业精选技能`).toBe(3);
+    }
   });
 });

@@ -606,12 +606,17 @@ export async function prepareRunContext(deps: {
     }
   }
 
-  const tenantBinding = deps.tenantAgentBindingPort
-    ? await deps.tenantAgentBindingPort.findByAgentCode(input.ctx.tenantId, agentCode).catch(() => null)
-    : null;
+  // 并发提前拉取租户绑定与租户行业画像（P0-1：零额外往返，为 SCOPED 员工注入同行业官方知识包 ID）
+  const [tenantBinding, profileSnapshot] = await Promise.all([
+    deps.tenantAgentBindingPort
+      ? deps.tenantAgentBindingPort.findByAgentCode(input.ctx.tenantId, agentCode).catch(() => null)
+      : Promise.resolve(null),
+    deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
+  ]);
 
-  // P0-2：绝不用 input.selectedSkillCodes 覆盖或收窄 boundSkillCodes=null，同时注入 system_ops 隔离与租户归属私有技能
+  // P0-2 / BR-06：透传 agentCode 支持专项员工按行业自动换装 INDUSTRY 技能，同时保持 system_ops 隔离
   const skillResolveOpts: SkillResolveOptions = {
+    agentCode,
     boundSkillCodes: isOrchestrator ? null : (preset.boundSkillCodes ?? null),
     tenantAssignedSkillCodes: isOrchestrator ? undefined : (tenantBinding?.assignedSkillCodes ?? []),
     isOrchestrator,
@@ -628,8 +633,13 @@ export async function prepareRunContext(deps: {
     );
   }
 
-  // P0-3 & FR-03：分岗 kb_search 作用域注入（NONE 直接移除；其余统一覆写新版支持受控 kbIds/bizScopes 收窄的 kb_search）
-  const kbScope = resolveEffectiveKbSearchScope(kbPolicy, tenantBinding?.boundKbIds ?? [], isOrchestrator);
+  // P0-3 & P0-1：分岗 kb_search 作用域注入（SCOPED 模式自动并入当前主行业官方知识包 ID，保持交集校验严苛）
+  const kbScope = resolveEffectiveKbSearchScope(
+    kbPolicy,
+    tenantBinding?.boundKbIds ?? [],
+    isOrchestrator,
+    profileSnapshot?.industry,
+  );
   if (kbScope.mode === 'NONE') {
     pluginCtx.availableTools = pluginCtx.availableTools.filter((t) => t.name !== 'kb_search');
     pluginCtx.runToolSession.delete('kb_search');
@@ -640,12 +650,11 @@ export async function prepareRunContext(deps: {
     pluginCtx.runToolSession.set('kb_search', createScopedKbSearchTool(deps.kbSearchPort, kbScope));
   }
 
-  const [skillSummary, memorySummary, profileSnapshot, connectorCatalogSummary, kbRosterResult] = await Promise.all([
+  const [skillSummary, memorySummary, connectorCatalogSummary, kbRosterResult] = await Promise.all([
     deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, skillResolveOpts),
     scope.policy.memoryEnabled === false
       ? Promise.resolve(undefined)
       : deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
-    deps.tenantProfile.getProfile(input.ctx.tenantId, input.ctx.storeId),
     allowExternal && deps.capabilityProvider
       ? deps.capabilityProvider
           .buildCatalogSummary(input.ctx, input.selectedConnectorIds, connectorPolicy)

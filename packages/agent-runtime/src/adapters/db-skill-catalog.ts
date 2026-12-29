@@ -6,6 +6,7 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import {
+  isSkillVisibleToAgent,
   PLATFORM_TENANT_ID,
   type AgentSkillScope,
   type SkillCategory,
@@ -29,6 +30,7 @@ export interface EffectiveAgentSkill {
   readonly requiredConnectors: readonly string[];
   readonly requiredTools: readonly string[];
   readonly requiredSystemPacks?: readonly string[];
+  readonly targetAgentCodes?: readonly string[];
   readonly locked: boolean;
 }
 
@@ -44,34 +46,26 @@ function toEffectiveSkill(row: AgentSkillRow): EffectiveAgentSkill {
     requiredConnectors: Array.isArray(row.requiredConnectors) ? row.requiredConnectors : [],
     requiredTools: Array.isArray(row.requiredTools) ? row.requiredTools : [],
     requiredSystemPacks: Array.isArray(row.requiredSystemPacks) ? row.requiredSystemPacks : [],
+    targetAgentCodes: Array.isArray(row.targetAgentCodes) ? row.targetAgentCodes : [],
     locked: row.locked,
   };
 }
 
 /**
- * 员工级技能白名单与 system_ops 隔离过滤纯函数（P0-2 / BR-10）：
- * 1. 非总管家一律过滤 category='system_ops' 系统操作技能；
- * 2. boundSkillCodes 为 null/undefined 时放行全部可见技能；
- * 3. boundSkillCodes 为数组时仅放行「官方白名单 ∪ 门店归属给该员工的私有技能」。
+ * 员工级技能白名单、行业专项换装与 system_ops 隔离过滤纯函数（BR-06，复用 @lingshu/shared 唯一真源）
  */
 export function filterSkillsForAgent(
   mergedSkills: readonly EffectiveAgentSkill[],
   opts?: SkillResolveOptions,
 ): EffectiveAgentSkill[] {
-  const isOrchestrator = opts?.isOrchestrator === true;
-  const visibilityFiltered = isOrchestrator
-    ? [...mergedSkills]
-    : mergedSkills.filter((s) => s.category !== 'system_ops');
-
-  if (opts?.boundSkillCodes === null || opts?.boundSkillCodes === undefined) {
-    return visibilityFiltered;
-  }
-
-  const allowedSet = new Set<string>([
-    ...opts.boundSkillCodes,
-    ...(opts.tenantAssignedSkillCodes ?? []),
-  ]);
-  return visibilityFiltered.filter((s) => allowedSet.has(s.skillCode));
+  return mergedSkills.filter((skill) =>
+    isSkillVisibleToAgent(skill, {
+      isOrchestrator: opts?.isOrchestrator === true,
+      agentCode: opts?.agentCode,
+      boundSkillCodes: opts?.boundSkillCodes,
+      tenantAssignedSkillCodes: opts?.tenantAssignedSkillCodes,
+    }),
+  );
 }
 
 /**
@@ -82,6 +76,7 @@ export function resolveEffectiveSkills(input: {
   readonly platformSkills: readonly AgentSkillRow[];
   readonly industrySkills: readonly AgentSkillRow[];
   readonly tenantSkills: readonly AgentSkillRow[];
+  readonly agentCode?: string;
   readonly boundSkillCodes?: readonly string[] | null;
   readonly tenantAssignedSkillCodes?: readonly string[];
   readonly isOrchestrator?: boolean;
@@ -104,6 +99,7 @@ export function resolveEffectiveSkills(input: {
   }
 
   const filtered = filterSkillsForAgent([...merged.values()], {
+    agentCode: input.agentCode,
     boundSkillCodes: input.boundSkillCodes,
     tenantAssignedSkillCodes: input.tenantAssignedSkillCodes,
     isOrchestrator: input.isOrchestrator,
@@ -154,6 +150,7 @@ export function createDbSkillCatalogAdapter(deps: {
       platformSkills,
       industrySkills,
       tenantSkills: tenantAll,
+      agentCode: opts?.agentCode,
       boundSkillCodes: opts?.boundSkillCodes,
       tenantAssignedSkillCodes: opts?.tenantAssignedSkillCodes,
       isOrchestrator: opts?.isOrchestrator,
@@ -163,8 +160,11 @@ export function createDbSkillCatalogAdapter(deps: {
   return {
     resolveForTenant,
 
-    async buildCatalogSummary(ctx, _agentCode, opts) {
-      const skills = await resolveForTenant(ctx, opts);
+    async buildCatalogSummary(ctx, agentCode, opts) {
+      const skills = await resolveForTenant(ctx, {
+        ...opts,
+        agentCode: opts?.agentCode ?? agentCode,
+      });
       if (skills.length === 0) return undefined;
       const lines = ['[可用方法论技能目录（按需调用 skill_load 加载完整正文）]'];
       for (const s of skills) {
