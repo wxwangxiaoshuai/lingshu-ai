@@ -24,10 +24,12 @@ import type {
   ConnectorCapabilityCategory,
   ConnectorDto,
   ConnectorId,
+  ConnectorMetrics7dDto,
   ConnectorSandboxResultDto,
   ConnectorStatus,
   ConnectorToolSnapshot,
   ConnectorTransportType,
+  ConnectorVisibility,
   HarnessRunPolicyInput,
   HitlActionCatalogDto,
   HitlLevel,
@@ -298,6 +300,7 @@ export const adminCapabilityApi = {
   },
   listConnectors(params?: {
     readonly status?: ConnectorStatus;
+    readonly visibility?: ConnectorVisibility;
     readonly keyword?: string;
     readonly page?: number;
     readonly pageSize?: number;
@@ -370,6 +373,20 @@ export const adminCapabilityApi = {
   syncTools(id: ConnectorId): Promise<ConnectorDto> {
     return adminFetch(`/api/v1/admin/connectors/${encodeURIComponent(id)}/sync`, {
       method: 'POST',
+    });
+  },
+
+  getConnectorMetrics(id: ConnectorId, days = 7): Promise<ConnectorMetrics7dDto> {
+    return adminFetch(`/api/v1/admin/connectors/${encodeURIComponent(id)}/metrics?days=${days}`);
+  },
+
+  setConnectorCircuitBreaker(
+    id: ConnectorId,
+    open: boolean,
+  ): Promise<{ readonly connectorId: ConnectorId; readonly circuitOpen: boolean }> {
+    return adminFetch(`/api/v1/admin/connectors/${encodeURIComponent(id)}/circuit-breaker`, {
+      method: 'POST',
+      body: JSON.stringify({ open }),
     });
   },
 

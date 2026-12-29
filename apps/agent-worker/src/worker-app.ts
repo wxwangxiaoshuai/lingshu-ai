@@ -6,6 +6,7 @@ import {
 } from '@lingshu/compliance';
 import {
   createCredentialVaultService,
+  createPlatformConnectorInvoker,
   createResilienceExecutor,
   createRuntimeBridgeService,
   createSsrfSafeFetch,
@@ -27,6 +28,15 @@ import {
   type AgentOpsConnectorQueryPort,
 } from '@lingshu/core-domains/agent-ops';
 import { createAssetDistribution } from '@lingshu/core-domains/assets';
+import {
+  createContractReviewService,
+  createCounterpartyRiskService,
+  createLegalAuthorityService,
+  createLegalFileStorageAdapter,
+  createLegalLlmAdapter,
+  createLegalOfficialKbFallbackAdapter,
+  createMarketingAuditService,
+} from '@lingshu/core-domains/legal';
 import {
   createCommentMiningBusinessContextAdapter,
   createCommentMiningComplianceAdapter,
@@ -1465,6 +1475,112 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       assetSearchPort: wecomAssetSearchPort,
       getTenantPlanCode: getWecomTenantPlanCode,
     },
+    legalPackDeps: (() => {
+      const legalInvoker = createPlatformConnectorInvoker({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        credentialVault,
+        resilienceExecutor,
+        fetchImpl: capabilityFetch,
+        logger,
+      });
+      const kbFallback = opts.kbSearchPort
+        ? createLegalOfficialKbFallbackAdapter({
+            logger,
+            async search({ tenantId, query, topK }) {
+              const res = await opts.kbSearchPort!.search(
+                {
+                  tenantId,
+                  userId: 'usr_system_legal' as import('@lingshu/shared').UserId,
+                  role: 'tenant_owner',
+                  traceId: `agent_legal_kb_${Date.now()}` as import('@lingshu/shared').TraceId,
+                },
+                { query, topK, callerSource: 'agent_chat' },
+              );
+              return res.hits.map((h) => ({ title: h.documentTitle, content: h.content }));
+            },
+          })
+        : undefined;
+      const authorityService = createLegalAuthorityService({
+        invoker: legalInvoker,
+        kbFallback,
+      });
+      const counterpartyService = createCounterpartyRiskService({
+        db: dbHandle.db,
+        invoker: legalInvoker,
+        meteringService: opts.meteringService,
+      });
+      const fileStorage = createLegalFileStorageAdapter({
+        fileQueryPort,
+        fileStore,
+        storageRegistry,
+        logger,
+      });
+      const llm = opts.modelRuntime
+        ? createLegalLlmAdapter({ modelRuntime: opts.modelRuntime, logger })
+        : undefined;
+      const contractReviewService = createContractReviewService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        authorityService,
+        counterpartyService,
+        meteringService: opts.meteringService,
+        fileStorage,
+        llm,
+      });
+      const marketingAuditService = createMarketingAuditService({
+        db: dbHandle.db,
+        authorityService,
+        meteringService: opts.meteringService,
+        compliancePort: {
+          async checkText({ ctx, text, platform }) {
+            const channel =
+              platform === 'XHS' || platform === 'XIAOHONGSHU'
+                ? 'XIAOHONGSHU'
+                : platform === 'DOUYIN'
+                  ? 'DOUYIN'
+                  : platform === 'WECHAT'
+                    ? 'WECHAT_MOMENTS'
+                    : 'GENERAL';
+            const res = await complianceGuard.checkFields(ctx, { text, channel });
+            return res.fields.flatMap((fr) =>
+              fr.hits.map((h) => ({
+                word: h.word,
+                level: h.severity,
+                category: h.category ?? undefined,
+              })),
+            );
+          },
+          async batchAddBlacklistWords(ctx, words) {
+            let addedCount = 0;
+            const skippedWords: string[] = [];
+            for (const word of words) {
+              try {
+                await complianceMerchantService.createEntry(ctx, {
+                  layer: 'TENANT_BLACKLIST',
+                  word,
+                  matchMode: 'CONTAINS',
+                  safePhrases: [],
+                  severity: 'BLOCK',
+                  category: 'LEGAL_AUDIT',
+                  suggestedReplacement: '',
+                });
+                addedCount += 1;
+              } catch {
+                skippedWords.push(word);
+              }
+            }
+            return { addedCount, skippedWords };
+          },
+        },
+      });
+      return {
+        authorityService,
+        counterpartyService,
+        contractReviewService,
+        marketingAuditService,
+      };
+    })(),
   });
   const kbRosterPort = createWorkerKbRosterPort({ db: dbHandle.db });
   const planBoardStore = createDbPlanBoardStore(dbHandle.db);

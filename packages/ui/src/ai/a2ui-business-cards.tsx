@@ -1,5 +1,8 @@
 import { AssetPickerCard, AssetUnderstandCard } from './asset-picker-card.js';
 import { DesktopAssetSyncCard } from './desktop-asset-sync-card.js';
+import { LegalContractReviewCard } from './legal-contract-review-card.js';
+import { LegalCompanyRiskCard } from './legal-company-risk-card.js';
+import { LegalDisputePlaybookCard } from './legal-dispute-playbook-card.js';
 import {AssetPickerCardSchema,AssetUnderstandCardSchema} from '@lingshu/shared';
 import {
   HITL_APPROVAL_STATUS_LABELS,
@@ -7,6 +10,9 @@ import {
   type BusinessProfileUpdateCardProps,
   type CommentLeadRadarCardProps,
   type ContentInspectCardProps,
+  type LegalCompanyRiskCardProps,
+  type LegalContractReviewCardProps,
+  type LegalDisputePlaybookCardProps,
   type MapLeadRadarCardProps,
   type MapPoiCompetitorRadarCardProps,
   type DeepLinkNavCardProps,
@@ -1044,6 +1050,33 @@ export function ensureDefaultA2UIBusinessCardsRegistered(): void {
     render: ({ component, readonlyMode }) => {
       const p = component.props as unknown as DesktopAssetSyncCardProps;
       return <DesktopAssetSyncCard {...p} readonlyMode={readonlyMode} />;
+    },
+  });
+
+  // 46. legal_contract_review_card：合同深度审查摘要卡（905）
+  registerA2UIBusinessCard('legal_contract_review_card', {
+    allowedActionKinds: ['INSPECT_NAV', 'DIRECT_API', 'AGENT_CONTINUE'],
+    render: ({ component }) => {
+      const p = component.props as unknown as LegalContractReviewCardProps;
+      return <LegalContractReviewCard props={p} />;
+    },
+  });
+
+  // 47. legal_company_risk_card：合作方风控体检卡（905）
+  registerA2UIBusinessCard('legal_company_risk_card', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API', 'AGENT_CONTINUE'],
+    render: ({ component }) => {
+      const p = component.props as unknown as LegalCompanyRiskCardProps;
+      return <LegalCompanyRiskCard props={p} />;
+    },
+  });
+
+  // 48. legal_dispute_playbook_card：纠纷与用工实战研判卡（905）
+  registerA2UIBusinessCard('legal_dispute_playbook_card', {
+    allowedActionKinds: ['LOCAL_UI', 'INSPECT_NAV', 'DIRECT_API', 'AGENT_CONTINUE'],
+    render: ({ component }) => {
+      const p = component.props as unknown as LegalDisputePlaybookCardProps;
+      return <LegalDisputePlaybookCard props={p} />;
     },
   });
 }

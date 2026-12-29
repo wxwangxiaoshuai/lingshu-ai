@@ -436,6 +436,22 @@ export const RedisKeys = {
   ): string {
     return RedisKeys.tenant(tenantId, 'dashboard', `snap:${scopeHash}:${range}:${roleBucket}`);
   },
+  /** 905 平台级内置连接器 24h 脱敏响应缓存（ls:sys:legal_conn_cache:{slug}:{tool}:{argsHash}） */
+  legalConnectorCache(slug: string, toolName: string, argsHash: string): string {
+    return RedisKeys.system('legal_conn_cache', `${slug}:${toolName}:${argsHash}`);
+  },
+  /** 905 合同 3 秒快扫（0 积分）租户日频防刷计数（ls:{tenantId}:legal:quick_scan_daily:{YYYYMMDD}） */
+  legalQuickScanDaily(tenantId: TenantId, yyyyMMdd: string): string {
+    return RedisKeys.tenant(tenantId, 'legal', `quick_scan_daily:${yyyyMMdd}`);
+  },
+  /** 905 合同解析原文短期热缓存（ls:{tenantId}:legal:parsed_doc:{reviewId}，删除记录同步 DEL） */
+  legalParsedDoc(tenantId: TenantId, reviewId: string): string {
+    return RedisKeys.tenant(tenantId, 'legal', `parsed_doc:${reviewId}`);
+  },
+  /** 905 AI 法务官单轮对话外部 MCP 调用次数上限计数（≤6 次） */
+  legalAgentTurnMcpCount(tenantId: TenantId, turnId: string): string {
+    return RedisKeys.tenant(tenantId, 'legal', `agent_mcp_turn:${turnId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

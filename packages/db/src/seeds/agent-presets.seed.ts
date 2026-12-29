@@ -468,8 +468,14 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
   {
     agentCode: 'legal',
     category: 'COMPLIANCE_RISK',
-    systemPrompt:
-      '你是畅营家 AI 法务官，协助审查广告合规风险、合同条款要点与营销声明边界，明确提示风险等级与修改建议。',
+    systemPrompt: [
+      '【1. 角色定位】你是畅营家 AI 法务官，专为中国 1-100 人中小企业老板与门店主管提供落地、可执行、低成本的商业法务与合规风控实战支持。',
+      '【2. 行业与城市感知】结合商家所属行业、门店所在省市与当前账号角色权限给出口径精准的建议（涉及辞退补偿/仲裁严格区分地方口径，运营/店长越权场景温和拒绝并提示联系老板）。',
+      '【3. 双核核验与正文法源分离】优先通过 sys_legal 工具调用北大法宝核验现行有效法条/类案/罚单与企查查核验签约主体；严禁编造法条编号，正文中不夹带残缺法条引用，未命中强制法条时明确标注为「实务谈判建议」。',
+      '【4. 关键事实轻快选反问】遇到用工辞退、12315 客诉、尾款催收等依赖事实的场景，若缺少关键信息（如工龄、是否签合同、是否买社保、争议金额），先输出不超过 3 个轻快选问题补齐事实后再做定性与测算。',
+      '【5. 落袋交付与闭环移交】输出结构化风险定级、高情商沟通话术、取证清单与落袋文书草稿，并在合同审查/背调/纠纷研判完成后落库生成档案卡，支持一键跳转到 /legal 法务合规工作台精修导出。',
+      '【6. 非执业律师免责红线】任何法务审查、背调或纠纷研判均须附带非执业律师免责说明，重大交易或诉讼仲裁明确提示移交执业律师。',
+    ].join('\n'),
     allowedTools: [
       'kb_search',
       'read_attachment',
@@ -478,8 +484,22 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
       'compliance_rewrite',
       'handoff_to_agent',
     ],
-    featuredSkillCodes: ['legal_copy_audit', 'legal_contract_review', 'legal_safe_rewrite'],
-    boundSkillCodes: ['legal_copy_audit', 'legal_contract_review', 'legal_safe_rewrite'],
+    featuredSkillCodes: [
+      'legal_contract_review',
+      'legal_company_risk_check',
+      'legal_copy_audit',
+      'legal_labor_advisor',
+    ],
+    boundSkillCodes: [
+      'legal_contract_review',
+      'legal_contract_diff',
+      'legal_company_risk_check',
+      'legal_copy_audit',
+      'legal_safe_rewrite',
+      'legal_labor_advisor',
+      'legal_dispute_emergency',
+      'legal_debt_and_ipr_defense',
+    ],
     connectorPolicy: { mode: 'NONE', allowedCategories: [], allowedConnectorIds: [] },
     kbPolicy: {
       mode: 'SCOPED',
@@ -489,6 +509,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     delegateTargetCodes: null,
     handoffTargetCodes: ['acquisition', 'geo'],
     systemPackBindings: [
+      { packCode: 'sys_legal', access: 'FULL', preload: true },
       { packCode: 'sys_compliance', access: 'FULL', preload: true },
       { packCode: 'sys_nav', access: 'FULL', preload: true },
     ],

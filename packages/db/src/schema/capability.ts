@@ -12,6 +12,7 @@ import type {
   ConnectorToolOverrideItem,
   ConnectorToolSnapshot,
   ConnectorTransportType,
+  ConnectorVisibility,
 } from '@lingshu/shared';
 
 /** 1. 连接器定义主表（PLATFORM 行归属 PLATFORM_TENANT_ID，零物理外键） */
@@ -19,6 +20,8 @@ export const connectors = pgTable('connectors', {
   id: text('id').primaryKey(),
   tenantId: text('tenant_id').notNull(),
   ownerScope: text('owner_scope').$type<ConnectorOwnerScope>().notNull(),
+  /** 连接器可见范围：MARKETPLACE 对商家可见；SYSTEM_INTERNAL 仅限平台内部服务端调度 */
+  visibility: text('visibility').$type<ConnectorVisibility>().notNull().default('MARKETPLACE'),
   ownerUserId: text('owner_user_id'),
   slug: text('slug').notNull(),
   name: text('name').notNull(),
@@ -139,6 +142,10 @@ export const connectorInvocationAudits = pgTable('connector_invocation_audits', 
   responseTruncated: boolean('response_truncated').notNull().default(false),
   meterKey: text('meter_key'),
   chargedPoints: integer('charged_points').notNull().default(0),
+  /** 是否命中平台 24h 脱敏响应缓存（供管理端近 7 天命中率统计） */
+  cacheHit: boolean('cache_hit').notNull().default(false),
+  /** 预估上游采购成本（微元，整数，命中缓存为 0） */
+  estimatedCostMicros: integer('estimated_cost_micros').notNull().default(0),
   errorCode: text('error_code'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

@@ -1,0 +1,125 @@
+/*
+ * 905 法务合规工作台视觉层（严守 U1-hex：零十六进制/rgb/hsl 字面量，全部经 tokens.css 变量与 color-mix 表达）
+ */
+
+.legal-redline-clause {
+  border-left: 2px solid transparent;
+  border-radius: var(--radius-control);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.legal-redline-clause[data-severity="REDLINE"] {
+  border-left-color: var(--ref-hue-red);
+  background-color: color-mix(in srgb, var(--ref-hue-red-bg) 35%, var(--ref-white));
+}
+
+.legal-redline-clause[data-severity="NEGOTIABLE"] {
+  border-left-color: var(--ref-hue-orange);
+  background-color: color-mix(in srgb, var(--ref-hue-orange-bg) 35%, var(--ref-white));
+}
+
+.legal-redline-clause[data-severity="MISSING"] {
+  border: 1px dashed var(--ref-hue-green);
+  background-color: color-mix(in srgb, var(--ref-hue-green-bg) 42%, var(--ref-white));
+}
+
+.legal-redline-clause[data-active="true"] {
+  background-color: var(--ref-blue-50);
+  border-left-color: var(--ref-blue-600);
+}
+
+.legal-redline-del {
+  text-decoration: line-through;
+  color: var(--ref-hue-red-fg);
+  background-color: color-mix(in srgb, var(--ref-hue-red-bg) 60%, transparent);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.legal-redline-ins {
+  color: var(--ref-blue-700);
+  background-color: var(--ref-blue-50);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.legal-pitfall-strip {
+  border: 1px solid var(--ref-danger-border);
+  background-color: var(--ref-danger-surface);
+  border-radius: var(--radius-card);
+}
+
+.legal-pitfall-strip[data-severity="MEDIUM"] {
+  border-color: color-mix(in srgb, var(--ref-hue-orange) 45%, var(--ref-white));
+  background-color: color-mix(in srgb, var(--ref-hue-orange-bg) 40%, var(--ref-white));
+}
+
+.legal-element-strip {
+  border: 1px solid var(--ref-gray-200);
+  background-color: var(--ref-white);
+  border-radius: var(--radius-card);
+}
+
+.legal-finding-card {
+  border: 1px solid var(--ref-gray-200);
+  background-color: var(--ref-white);
+  border-radius: var(--radius-card);
+  transition: border-color 180ms ease, opacity 180ms ease;
+}
+
+.legal-finding-card[data-active="true"] {
+  border-color: var(--ref-blue-600);
+}
+
+.legal-finding-card[data-ignored="true"] {
+  opacity: 0.62;
+  background-color: var(--ref-gray-50);
+}
+
+/* 4 类法务句内溯源泡泡（复用 InlineSource data-source 契约） */
+.workbench-cite-pill[data-source="law"] {
+  color: var(--ref-blue-700);
+  background-color: var(--ref-blue-50);
+}
+
+.workbench-cite-pill[data-source="case"] {
+  color: var(--ref-hue-turquoise-fg);
+  background-color: var(--ref-hue-turquoise-bg);
+}
+
+.workbench-cite-pill[data-source="penalty"] {
+  color: var(--ref-hue-red-fg);
+  background-color: var(--ref-hue-red-bg);
+}
+
+.workbench-cite-pill[data-source="company"] {
+  color: var(--ref-hue-orange-fg);
+  background-color: var(--ref-hue-orange-bg);
+}
+
+.legal-effective-pill {
+  color: var(--ref-hue-green-fg);
+  background-color: var(--ref-hue-green-bg);
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.legal-dropzone {
+  border: 1px dashed var(--ref-gray-350);
+  background-color: var(--ref-gray-50);
+  border-radius: var(--radius-card);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.legal-dropzone:hover {
+  border-color: var(--ref-blue-600);
+  background-color: var(--ref-blue-50);
+}
+
+.legal-inline-highlight {
+  background-color: var(--ref-blue-50);
+  transition: background-color 1500ms ease;
+}

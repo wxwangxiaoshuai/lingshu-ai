@@ -37,6 +37,7 @@ import type { ModelRuntimeClient } from '@lingshu/model-runtime';
 import { createSysAgentOpsCardBuilders, createSysAgentOpsPack } from './sys-agent-ops.pack.js';
 import { createSysApprovalPack } from './sys-approval.pack.js';
 import { createSysComplianceCardBuilders, createSysCompliancePack } from './sys-compliance.pack.js';
+import { createSysLegalPack, type SysLegalPackDeps } from './sys-legal.pack.js';
 import { createSysKbChunkEditCardBuilder } from './sys-kb.helpers.js';
 import { createSysKbPack } from './sys-kb.pack.js';
 import { createSysMemoryCardBuilders, createSysMemoryPack } from './sys-memory.pack.js';
@@ -98,6 +99,7 @@ export interface AssembleSystemPacksDeps {
   readonly viralPackDeps?: SysViralPackDeps;
   readonly wecomPackDeps?: Omit<SysWecomPackDeps, 'db'>;
   readonly mapPackDeps?: SysMapPackDeps;
+  readonly legalPackDeps?: Omit<SysLegalPackDeps, 'db'>;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -117,6 +119,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
     ...(deps.assetVersion?[createSysAssetsPack(createAssetDistribution({db:deps.db,version:deps.assetVersion,
       encode:deps.modelRuntime?createAssetEncoder(deps.modelRuntime):undefined}),createAssetService(deps.db),deps.desktopAssetSyncDispatcher)]:[]),
     createSysApprovalPack({ db: deps.db }),
+    createSysLegalPack({ db: deps.db, ...(deps.legalPackDeps ?? {}) }),
     createSysKbPack({
       db: deps.db,
       kbSearchPort: deps.kbSearchPort,
@@ -261,6 +264,7 @@ export {
   type SysMapPackDeps,
 } from './sys-map.pack.js';
 export { createSysCompliancePack, createSysComplianceCardBuilders } from './sys-compliance.pack.js';
+export { createSysLegalPack, type SysLegalPackDeps } from './sys-legal.pack.js';
 export { createSysMemoryPack, createSysMemoryCardBuilders } from './sys-memory.pack.js';
 export { createOpenWebPack, buildWebSourcesSurfaceMessage } from './open-web.pack.js';
 export { createOpenMediaPack, createOpenMediaCardBuilders } from './open-media.pack.js';

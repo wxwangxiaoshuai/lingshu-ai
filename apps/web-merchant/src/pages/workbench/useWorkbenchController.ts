@@ -32,6 +32,7 @@ import {
 import { toast, type LiquidDirectApiMeta, type WorkbenchConnectionStatus } from '@lingshu/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { merchantLegalApi } from '../../api/legal-api';
 import { merchantCreditApi } from '../../api/credit-api';
 import { viralApi } from '../../api/viral';
 import { merchantLeadApi } from '../crm/lead-api';
@@ -1637,6 +1638,57 @@ export function useWorkbenchController(opts: {
               ? summary.signedNetAvailablePoints
               : summary.availablePoints;
           return { availablePoints: Math.max(0, net) };
+        },
+        'legal.export_docx': async (payload: Record<string, unknown>) => {
+          const reviewId = typeof payload.reviewId === 'string' ? payload.reviewId : '';
+          const format = (payload.format as 'DOCX_REDLINE' | 'DOCX_CLEAN' | 'REPORT_DOCX' | 'LAWYER_PACK') ?? 'DOCX_REDLINE';
+          if (!reviewId) throw new Error('缺少合同审查 ID');
+          const res = await merchantLegalApi.exportContract(reviewId, format);
+          const a = document.createElement('a');
+          a.href = res.downloadUrl;
+          a.download = res.fileName;
+          a.click();
+          toast.success(`已导出 ${res.fileName}`);
+          return res;
+        },
+        'legal.export_case_docx': async (payload: Record<string, unknown>) => {
+          const caseId = typeof payload.caseId === 'string' ? payload.caseId : '';
+          if (!caseId) throw new Error('缺少法务研判档案 ID');
+          const res = await merchantLegalApi.exportDisputeCase(caseId, 'DOCX_DRAFT');
+          const a = document.createElement('a');
+          a.href = res.downloadUrl;
+          a.download = res.fileName;
+          a.click();
+          toast.success(`已导出 ${res.fileName}`);
+          return res;
+        },
+        'legal.export_lawyer_pack': async (payload: Record<string, unknown>) => {
+          const caseId = typeof payload.caseId === 'string' ? payload.caseId : '';
+          if (!caseId) throw new Error('缺少法务研判档案 ID');
+          const res = await merchantLegalApi.exportDisputeCase(caseId, 'LAWYER_PACK');
+          const a = document.createElement('a');
+          a.href = res.downloadUrl;
+          a.download = res.fileName;
+          a.click();
+          toast.success(`已导出 ${res.fileName}`);
+          return res;
+        },
+        'legal.company_refresh': async (payload: Record<string, unknown>) => {
+          const checkId = typeof payload.checkId === 'string' ? payload.checkId : '';
+          if (!checkId) throw new Error('缺少合作方背调 ID');
+          const res = await merchantLegalApi.refreshCompanyCheck(checkId);
+          toast.success('已强制刷新对方最新工商与司法信息');
+          return res;
+        },
+        'legal.marketing_push_words': async (payload: Record<string, unknown>) => {
+          const auditId = typeof payload.auditId === 'string' ? payload.auditId : '';
+          const words = Array.isArray(payload.words)
+            ? payload.words.filter((w): w is string => typeof w === 'string')
+            : [];
+          if (!auditId || words.length === 0) throw new Error('缺少待反哺的企业禁用词');
+          const res = await merchantLegalApi.pushWordsToCompliance(auditId, words);
+          toast.success(`已写入 ${res.addedCount} 个企业禁用词`);
+          return res;
         },
         'map.batch_import_leads': async (payload: Record<string, unknown>, meta?: LiquidDirectApiMeta) => {
           const batchId = typeof payload.batchId === 'string' ? payload.batchId : '';

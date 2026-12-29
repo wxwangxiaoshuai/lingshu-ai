@@ -3,14 +3,19 @@ import {
   CONNECTOR_AUTH_SCOPE_LABELS,
   CONNECTOR_STATUS_LABELS,
   CONNECTOR_TRANSPORT_LABELS,
+  CONNECTOR_VISIBILITY_LABELS,
   type ConnectorDto,
+  type ConnectorMetrics7dDto,
   type ConnectorStatus,
+  type ConnectorVisibility,
 } from '@lingshu/shared';
 import {
   AlertDialog,
   Button,
   DataTable,
+  Modal,
   Pagination,
+  SegmentedControl,
   SelectInput,
   StatusBadge,
   Surface,
@@ -43,11 +48,16 @@ export function OfficialConnectorsTab({
   const [keywordInput, setKeywordInput] = useState('');
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [visibilityFilter, setVisibilityFilter] = useState<'ALL' | ConnectorVisibility>('ALL');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ConnectorDto | null>(null);
   const [sandboxTarget, setSandboxTarget] = useState<ConnectorDto | null>(null);
+  const [metricsTarget, setMetricsTarget] = useState<ConnectorDto | null>(null);
+  const [metricsData, setMetricsData] = useState<ConnectorMetrics7dDto | null>(null);
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const [circuitBusy, setCircuitBusy] = useState(false);
   const [suspendTarget, setSuspendTarget] = useState<ConnectorDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ConnectorDto | null>(null);
   const [refSummary, setRefSummary] = useState<string | null>(null);
@@ -86,6 +96,7 @@ export function OfficialConnectorsTab({
         page,
         pageSize,
         status: statusFilter === 'ALL' ? undefined : (statusFilter as ConnectorStatus),
+        visibility: visibilityFilter === 'ALL' ? undefined : visibilityFilter,
         keyword: keyword || undefined,
       });
       setConnectors(res.items);
@@ -95,7 +106,35 @@ export function OfficialConnectorsTab({
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, statusFilter, keyword]);
+  }, [page, pageSize, statusFilter, visibilityFilter, keyword]);
+
+  const openMetricsModal = async (conn: ConnectorDto) => {
+    setMetricsTarget(conn);
+    setMetricsData(null);
+    setMetricsLoading(true);
+    try {
+      const m = await adminCapabilityApi.getConnectorMetrics(conn.id, 7);
+      setMetricsData(m);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '加载 7 天观测指标失败');
+    } finally {
+      setMetricsLoading(false);
+    }
+  };
+
+  const handleToggleCircuit = async (open: boolean) => {
+    if (!metricsTarget) return;
+    setCircuitBusy(true);
+    try {
+      const res = await adminCapabilityApi.setConnectorCircuitBreaker(metricsTarget.id, open);
+      setMetricsData((prev) => (prev ? { ...prev, circuitOpen: res.circuitOpen } : prev));
+      toast.success(open ? '已开启手动熔断（业务将自动走降级链路）' : '已解除手动熔断，恢复上游调度');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '切换熔断状态失败');
+    } finally {
+      setCircuitBusy(false);
+    }
+  };
 
   useEffect(() => {
     void loadPage();
@@ -253,6 +292,14 @@ export function OfficialConnectorsTab({
                   type="button"
                   variant="text"
                   size="sm"
+                  onClick={() => void openMetricsModal(row)}
+                >
+                  7天观测
+                </Button>
+                <Button
+                  type="button"
+                  variant="text"
+                  size="sm"
                   onClick={() => setSandboxTarget(row)}
                 >
                   试跑
@@ -323,6 +370,19 @@ export function OfficialConnectorsTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2.5">
+        <SegmentedControl
+          aria-label="筛选连接器可见范围"
+          value={visibilityFilter}
+          onValueChange={(next) => {
+            setVisibilityFilter(next as 'ALL' | ConnectorVisibility);
+            setPage(1);
+          }}
+          options={[
+            { value: 'ALL', label: '全部范围' },
+            { value: 'MARKETPLACE', label: CONNECTOR_VISIBILITY_LABELS.MARKETPLACE },
+            { value: 'SYSTEM_INTERNAL', label: CONNECTOR_VISIBILITY_LABELS.SYSTEM_INTERNAL },
+          ]}
+        />
         <div className="w-full sm:w-64">
           <TextInput
             value={keywordInput}
@@ -423,6 +483,73 @@ export function OfficialConnectorsTab({
           if (!open) setSandboxTarget(null);
         }}
       />
+
+      <Modal
+        open={Boolean(metricsTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setMetricsTarget(null);
+            setMetricsData(null);
+          }
+        }}
+        title={metricsTarget ? `${metricsTarget.name} · 近 7 天调用与成本观测` : '近 7 天观测'}
+        size="lg"
+      >
+        {metricsLoading ? (
+          <div className="py-8 text-center">
+            <Text tone="muted">正在聚合近 7 天调用与上游成本指标…</Text>
+          </div>
+        ) : metricsData ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Surface className="p-3">
+                <Text size="label" tone="muted">近 7 天总调用</Text>
+                <Text size="body" weight="medium">{metricsData.totalCalls} 次</Text>
+              </Surface>
+              <Surface className="p-3">
+                <Text size="label" tone="muted">24h 缓存命中率</Text>
+                <Text size="body" weight="medium">{(metricsData.cacheHitRateBps / 100).toFixed(1)}%</Text>
+              </Surface>
+              <Surface className="p-3">
+                <Text size="label" tone="muted">平均延迟 / 失败率</Text>
+                <Text size="body" weight="medium">
+                  {metricsData.avgDurationMs} ms / {(metricsData.failureRateBps / 100).toFixed(1)}%
+                </Text>
+              </Surface>
+              <Surface className="p-3">
+                <Text size="label" tone="muted">预估上游成本</Text>
+                <Text size="body" weight="medium">
+                  ¥{(metricsData.estimatedCostMicros / 1_000_000).toFixed(2)}
+                </Text>
+              </Surface>
+            </div>
+            <Surface className="flex flex-wrap items-center justify-between gap-3 p-3.5">
+              <div className="space-y-0.5">
+                <Text size="label" weight="medium">
+                  当前熔断状态：{metricsData.circuitOpen ? '已开启手动/自动熔断' : '正常调度中'}
+                </Text>
+                <Text size="label" tone="muted">
+                  开启熔断后将立即停止向上游 MCP 发起请求，业务层自动切换至优雅降级路径（如 906 官方合规库）。
+                </Text>
+              </div>
+              {canManage && (
+                <Button
+                  variant={metricsData.circuitOpen ? 'primary' : 'danger'}
+                  size="sm"
+                  loading={circuitBusy}
+                  onClick={() => void handleToggleCircuit(!metricsData.circuitOpen)}
+                >
+                  {metricsData.circuitOpen ? '解除熔断恢复调用' : '一键手动熔断'}
+                </Button>
+              )}
+            </Surface>
+          </div>
+        ) : (
+          <div className="py-6 text-center">
+            <Text tone="muted">暂无观测数据</Text>
+          </div>
+        )}
+      </Modal>
 
       <AlertDialog
         open={Boolean(suspendTarget)}

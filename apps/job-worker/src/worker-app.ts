@@ -25,6 +25,30 @@ import {
   type DesktopAssetSyncOpportunityPayload,
 } from './handlers/desktop-asset-opportunity.handler.js';
 import {
+  createLegalAsyncHandlers,
+  type LegalAwaitingConfirmTimeoutJobPayload,
+  type LegalContractDiffJobPayload,
+  type LegalContractReviewJobPayload,
+  type LegalFilePurgeJobPayload,
+} from './handlers/legal-async.handlers.js';
+import {
+  createCredentialVaultService,
+  createPlatformConnectorInvoker,
+  createResilienceExecutor,
+  createSsrfSafeFetch,
+  resolveCredentialKeyRing,
+} from '@lingshu/capability-hub';
+import {
+  createContractDiffService,
+  createContractReviewService,
+  createCounterpartyRiskService,
+  createLegalAuthorityService,
+  createLegalFileStorageAdapter,
+  createLegalLlmAdapter,
+  createLegalOfficialKbFallbackAdapter,
+  type LegalAsyncJobPort,
+} from '@lingshu/core-domains/legal';
+import {
   createMapPoiRadarService,
   createMapProviderFromEnv,
   createModelMapAiGeneratorAdapter,
@@ -1508,6 +1532,189 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
             }),
         });
         return handler(ctx.envelope.payload as unknown as DesktopAssetSyncOpportunityPayload);
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.LEGAL_CONTRACT_REVIEW,
+      async (ctx) => {
+        const allowLocalhostDev = process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
+        const fetchImpl = createSsrfSafeFetch({ allowLocalhostDev });
+        const credentialVault = createCredentialVaultService({
+          db: dbPool.db,
+          redis: redisGeneral.client,
+          keyRing: resolveCredentialKeyRing(process.env),
+          fetchImpl,
+          logger,
+        });
+        const invoker = createPlatformConnectorInvoker({
+          db: dbPool.db,
+          redis: redisGeneral.client,
+          credentialVault,
+          resilienceExecutor: createResilienceExecutor(redisGeneral.client),
+          fetchImpl,
+          logger,
+        });
+        const legalFileStorage = createLegalFileStorageAdapter({
+          fileQueryPort,
+          fileStore,
+          storageRegistry,
+          logger,
+        });
+        const legalLlm = createLegalLlmAdapter({ modelRuntime: modelRuntime.client, logger });
+        const legalKbFallback = createLegalOfficialKbFallbackAdapter({
+          logger,
+          async search({ tenantId, query, topK }) {
+            const res = await wecomKbSearchService.search(
+              {
+                tenantId,
+                userId: 'usr_system_legal' as import('@lingshu/shared').UserId,
+                role: 'tenant_owner',
+                traceId: ctx.envelope.traceId,
+              },
+              { query, topK, callerSource: 'agent_chat' },
+            );
+            return res.hits.map((h) => ({ title: h.documentTitle, content: h.content }));
+          },
+        });
+        const legalAsyncJobs: LegalAsyncJobPort = {
+          async enqueueContractReview(input) {
+            const q = queueRegistry.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+            const job = await q.add(ASYNC_WORKLOAD_JOB_NAMES.LEGAL_CONTRACT_REVIEW, input, {
+              jobId: `legal_review_${input.reviewId}_${Date.now()}`,
+            });
+            return String(job.id ?? input.reviewId);
+          },
+          async enqueueContractDiff(input) {
+            const q = queueRegistry.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+            const job = await q.add(ASYNC_WORKLOAD_JOB_NAMES.LEGAL_CONTRACT_DIFF, input, {
+              jobId: `legal_diff_${input.diffId}`,
+            });
+            return String(job.id ?? input.diffId);
+          },
+          async enqueueFilePurge(input) {
+            const q = queueRegistry.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+            const job = await q.add(ASYNC_WORKLOAD_JOB_NAMES.LEGAL_FILE_PURGE, input, {
+              jobId: `legal_purge_${input.reviewId}`,
+            });
+            return String(job.id ?? input.reviewId);
+          },
+          async enqueueAwaitingConfirmTimeout(input) {
+            const q = queueRegistry.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+            const job = await q.add(ASYNC_WORKLOAD_JOB_NAMES.LEGAL_AWAITING_CONFIRM_TIMEOUT, input, {
+              delay: input.delayMs,
+              jobId: `legal_await_timeout_${input.reviewId}`,
+            });
+            return String(job.id ?? input.reviewId);
+          },
+        };
+        const handlers = createLegalAsyncHandlers({
+          contractReviewService: createContractReviewService({
+            db: dbPool.db,
+            redis: redisGeneral.client,
+            authorityService: createLegalAuthorityService({ invoker, kbFallback: legalKbFallback }),
+            counterpartyService: createCounterpartyRiskService({
+              db: dbPool.db,
+              invoker,
+              meteringService,
+            }),
+            meteringService,
+            fileStorage: legalFileStorage,
+            llm: legalLlm,
+            asyncJobs: legalAsyncJobs,
+          }),
+          contractDiffService: createContractDiffService({
+            db: dbPool.db,
+            meteringService,
+            fileStorage: legalFileStorage,
+            asyncJobs: legalAsyncJobs,
+          }),
+          logger,
+        });
+        await handlers.handleContractReview(ctx.envelope.payload as unknown as LegalContractReviewJobPayload);
+        return { ok: true };
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.LEGAL_CONTRACT_DIFF,
+      async (ctx) => {
+        const legalFileStorage = createLegalFileStorageAdapter({
+          fileQueryPort,
+          fileStore,
+          storageRegistry,
+          logger,
+        });
+        const diffService = createContractDiffService({
+          db: dbPool.db,
+          meteringService,
+          fileStorage: legalFileStorage,
+        });
+        await diffService.executeDiff(
+          {
+            tenantId: ctx.envelope.tenantId as import('@lingshu/shared').TenantId,
+            userId: (ctx.envelope.payload as unknown as LegalContractDiffJobPayload).userId,
+            role: (ctx.envelope.payload as unknown as LegalContractDiffJobPayload).role,
+            traceId: ctx.envelope.traceId,
+          },
+          (ctx.envelope.payload as unknown as LegalContractDiffJobPayload).diffId,
+        );
+        return { ok: true };
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.LEGAL_FILE_PURGE,
+      async (ctx) => {
+        const payload = ctx.envelope.payload as unknown as LegalFilePurgeJobPayload;
+        const legalFileStorage = createLegalFileStorageAdapter({
+          fileQueryPort,
+          fileStore,
+          storageRegistry,
+          logger,
+        });
+        await legalFileStorage.purgeFiles(payload.tenantId, payload.fileIds);
+        logger.info(
+          { reviewId: payload.reviewId, tenantId: payload.tenantId, count: payload.fileIds.length },
+          '法务原件 COS 异步物理销毁任务已完成',
+        );
+        return { ok: true };
+      },
+    ],
+    [
+      ASYNC_WORKLOAD_JOB_NAMES.LEGAL_AWAITING_CONFIRM_TIMEOUT,
+      async (ctx) => {
+        const payload = ctx.envelope.payload as unknown as LegalAwaitingConfirmTimeoutJobPayload;
+        const allowLocalhostDev = process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true';
+        const fetchImpl = createSsrfSafeFetch({ allowLocalhostDev });
+        const invoker = createPlatformConnectorInvoker({
+          db: dbPool.db,
+          redis: redisGeneral.client,
+          credentialVault: createCredentialVaultService({
+            db: dbPool.db,
+            redis: redisGeneral.client,
+            keyRing: resolveCredentialKeyRing(process.env),
+            fetchImpl,
+            logger,
+          }),
+          resilienceExecutor: createResilienceExecutor(redisGeneral.client),
+          fetchImpl,
+          logger,
+        });
+        const service = createContractReviewService({
+          db: dbPool.db,
+          redis: redisGeneral.client,
+          authorityService: createLegalAuthorityService({ invoker }),
+          counterpartyService: createCounterpartyRiskService({ db: dbPool.db, invoker, meteringService }),
+          meteringService,
+        });
+        await service.handleAwaitingConfirmTimeout(
+          {
+            tenantId: payload.tenantId,
+            userId: 'usr_system_credit' as import('@lingshu/shared').UserId,
+            role: 'tenant_owner',
+            traceId: payload.traceId,
+          },
+          payload.reviewId,
+        );
+        return { ok: true };
       },
     ],
   ]);

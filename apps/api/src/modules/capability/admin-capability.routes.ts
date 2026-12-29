@@ -12,6 +12,7 @@ import {
   ConnectorSlugSchema,
   ConnectorStatusSchema,
   ConnectorTransportTypeSchema,
+  ConnectorVisibilitySchema,
   PLATFORM_TENANT_ID,
   type TenantContext,
 } from '@lingshu/shared';
@@ -40,6 +41,7 @@ function asPlatformCtx(ctx: TenantContext): TenantContext {
 
 const CreatePlatformConnectorSchema = z.object({
   slug: ConnectorSlugSchema,
+  visibility: ConnectorVisibilitySchema.default('MARKETPLACE'),
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(300).optional(),
   icon: optionalAssetIcon(256),
@@ -54,6 +56,7 @@ const CreatePlatformConnectorSchema = z.object({
 });
 
 const UpdatePlatformConnectorSchema = z.object({
+  visibility: ConnectorVisibilitySchema.optional(),
   name: z.string().trim().min(1).max(80).optional(),
   description: z.string().trim().max(300).optional(),
   icon: optionalAssetIcon(256),
@@ -81,6 +84,7 @@ export function registerAdminCapabilityRoutes(
     const query = parseOrThrow(
       z.object({
         status: ConnectorStatusSchema.optional(),
+        visibility: ConnectorVisibilitySchema.optional(),
         keyword: z.string().trim().max(100).optional(),
         page: z.coerce.number().int().min(1).optional(),
         pageSize: z.coerce.number().int().min(1).max(100).optional(),
@@ -246,6 +250,31 @@ export function registerAdminCapabilityRoutes(
     );
     const { output: _output, ...data } = await deps.capability.connectorService.sandboxRunTool(
       asPlatformCtx(req.tenantContext!), id, body,
+    );
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.get('/connectors/:id/metrics', { preHandler: [readAuth] }, async (req, reply) => {
+    const { id } = parseOrThrow(z.object({ id: ConnectorIdSchema }), req.params);
+    const query = parseOrThrow(
+      z.object({ days: z.coerce.number().int().min(1).max(90).default(7) }),
+      req.query ?? {},
+    );
+    const data = await deps.capability.connectorService.getPlatformConnectorMetrics(
+      asPlatformCtx(req.tenantContext!),
+      id,
+      query.days,
+    );
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/connectors/:id/circuit-breaker', { preHandler: [writeAuth] }, async (req, reply) => {
+    const { id } = parseOrThrow(z.object({ id: ConnectorIdSchema }), req.params);
+    const body = parseOrThrow(z.object({ open: z.boolean() }), req.body ?? {});
+    const data = await deps.capability.connectorService.setPlatformConnectorCircuitBreaker(
+      asPlatformCtx(req.tenantContext!),
+      id,
+      body.open,
     );
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });

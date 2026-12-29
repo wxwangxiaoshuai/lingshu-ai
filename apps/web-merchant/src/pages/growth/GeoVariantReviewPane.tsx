@@ -15,10 +15,11 @@ import {
   Textarea,
   toast,
 } from '@lingshu/ui';
-import type { AssetView, GeoSyndicateItemDto, GeoSyndicatePublishMode } from '@lingshu/shared';
+import type { AssetView, GeoSyndicateItemDto, GeoSyndicatePublishMode, LegalMarketingPlatform } from '@lingshu/shared';
 import { previewUploadedFile } from '../../api/file-api';
 import { geoApi } from '../../api/geo-api';
 import { useFileUpload } from '../../hooks/use-file-upload';
+import { LegalAuditInlinePane } from '../legal/LegalAuditInlinePane';
 import { AssetLibraryPicker } from './GeoAnchorMedia';
 import { GeoPublicationCode } from './GeoPublicationCode';
 
@@ -35,6 +36,13 @@ export interface GeoVariantReviewPaneProps {
   readonly onPublishModeChange?: (mode: GeoSyndicatePublishMode) => void;
   readonly onItemUpdated: (next: GeoSyndicateItemDto) => void;
   readonly onAfterAction?: () => Promise<void>;
+}
+
+function mapGeoChannelToLegal(channel: string): LegalMarketingPlatform {
+  if (channel === 'XIAOHONGSHU') return 'XHS';
+  if (channel === 'DOUYIN_IMAGETEXT') return 'DOUYIN';
+  if (channel === 'WECHAT_MP') return 'WECHAT';
+  return 'OFFLINE';
 }
 
 /** 统一的文章审稿精修面板：被主页面多平台弹窗与工作台 GeoVariantEditor 共享 */
@@ -57,6 +65,7 @@ export function GeoVariantReviewPane({
   const [mediaDirty, setMediaDirty] = useState(false);
   const [backlink, setBacklink] = useState(item.publishedUrl ?? '');
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [legalAuditOpen, setLegalAuditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const upload = useFileUpload({ bizDomain: 'geo', bizScene: 'syndicate_media' });
@@ -69,6 +78,7 @@ export function GeoVariantReviewPane({
     setMediaDirty(false);
     setBacklink(item.publishedUrl ?? '');
     setLibraryOpen(false);
+    setLegalAuditOpen(false);
     if (item.complianceState !== 'PASS') setViewMode('edit');
   }, [item.id, item.updatedAt, item.complianceState]);
 
@@ -160,6 +170,22 @@ export function GeoVariantReviewPane({
     }
   }
 
+  if (legalAuditOpen) {
+    return (
+      <LegalAuditInlinePane
+        sourceChannel="GEO"
+        sourceRefId={item.id}
+        platform={mapGeoChannelToLegal(item.channel)}
+        initialText={body}
+        onBack={() => setLegalAuditOpen(false)}
+        onApplyText={(nextText) => {
+          setBody(nextText);
+          setViewMode('edit');
+        }}
+      />
+    );
+  }
+
   if (libraryOpen) {
     return (
       <div className="flex flex-col gap-3">
@@ -191,6 +217,11 @@ export function GeoVariantReviewPane({
           ]}
         />
         <div className="flex items-center gap-2">
+          {edit ? (
+            <Button variant="secondary" size="sm" onClick={() => setLegalAuditOpen(true)}>
+              法务深度体检
+            </Button>
+          ) : null}
           <Button
             variant="text"
             size="sm"

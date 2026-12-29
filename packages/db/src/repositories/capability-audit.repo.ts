@@ -1,4 +1,4 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import type {
   AgentRunId,
   ConnectorAuditId,
@@ -10,7 +10,7 @@ import type {
   TraceId,
   UserId,
 } from '@lingshu/shared';
-import type { AnyDbTx } from '../client.js';
+import type { AnyDbTx, PlatformTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
 import { connectorInvocationAudits } from '../schema/capability.js';
 
@@ -37,6 +37,8 @@ export interface CreateConnectorAuditInput {
   readonly responseTruncated?: boolean;
   readonly meterKey?: string | null;
   readonly chargedPoints?: number;
+  readonly cacheHit?: boolean;
+  readonly estimatedCostMicros?: number;
   readonly errorCode?: string | null;
 }
 
@@ -72,6 +74,8 @@ export const capabilityAuditRepository = {
         responseTruncated: input.responseTruncated ?? false,
         meterKey: input.meterKey ?? null,
         chargedPoints: input.chargedPoints ?? 0,
+        cacheHit: input.cacheHit ?? false,
+        estimatedCostMicros: input.estimatedCostMicros ?? 0,
         errorCode: input.errorCode ?? null,
         createdAt: new Date(),
       })
@@ -108,5 +112,52 @@ export const capabilityAuditRepository = {
     ]);
 
     return { items, total: countRows[0]?.cnt ?? 0 };
+  },
+
+  /** 平台管理端：聚合单连接器近 N 天调用量、缓存命中率、平均延迟、失败率与预估上游成本 */
+  async aggregateMetricsPlatform(
+    tx: PlatformTx,
+    connectorId: ConnectorId,
+    days = 7,
+  ): Promise<{
+    readonly totalCalls: number;
+    readonly successCalls: number;
+    readonly failedCalls: number;
+    readonly timeoutCalls: number;
+    readonly circuitOpenCalls: number;
+    readonly cacheHitCalls: number;
+    readonly avgDurationMs: number;
+    readonly estimatedCostMicros: number;
+  }> {
+    const since = new Date(Date.now() - Math.max(1, Math.min(90, days)) * 86_400_000);
+    const rows = await tx
+      .select({
+        totalCalls: sql<number>`COUNT(*)::int`,
+        successCalls: sql<number>`COUNT(*) FILTER (WHERE ${connectorInvocationAudits.status} = 'SUCCESS')::int`,
+        failedCalls: sql<number>`COUNT(*) FILTER (WHERE ${connectorInvocationAudits.status} = 'FAILED')::int`,
+        timeoutCalls: sql<number>`COUNT(*) FILTER (WHERE ${connectorInvocationAudits.status} = 'TIMEOUT')::int`,
+        circuitOpenCalls: sql<number>`COUNT(*) FILTER (WHERE ${connectorInvocationAudits.status} = 'CIRCUIT_OPEN')::int`,
+        cacheHitCalls: sql<number>`COUNT(*) FILTER (WHERE ${connectorInvocationAudits.cacheHit} = TRUE)::int`,
+        avgDurationMs: sql<number>`COALESCE(ROUND(AVG(${connectorInvocationAudits.durationMs})), 0)::int`,
+        estimatedCostMicros: sql<number>`COALESCE(SUM(${connectorInvocationAudits.estimatedCostMicros}), 0)::int`,
+      })
+      .from(connectorInvocationAudits)
+      .where(
+        and(
+          eq(connectorInvocationAudits.connectorId, connectorId),
+          gte(connectorInvocationAudits.createdAt, since),
+        ),
+      );
+    const r = rows[0];
+    return {
+      totalCalls: r?.totalCalls ?? 0,
+      successCalls: r?.successCalls ?? 0,
+      failedCalls: r?.failedCalls ?? 0,
+      timeoutCalls: r?.timeoutCalls ?? 0,
+      circuitOpenCalls: r?.circuitOpenCalls ?? 0,
+      cacheHitCalls: r?.cacheHitCalls ?? 0,
+      avgDurationMs: r?.avgDurationMs ?? 0,
+      estimatedCostMicros: r?.estimatedCostMicros ?? 0,
+    };
   },
 };

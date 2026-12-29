@@ -41,7 +41,9 @@ describe('buildMerchantDeepLink', () => {
     expect(buildMerchantDeepLink('viral_roi')).toBe('/viral?tab=roi');
     expect(buildMerchantDeepLink('assets_anchors')).toBe('/assets?view=anchors');
     expect(buildMerchantDeepLink('assets_library',{tab:'TRASHED',token:'x'})).toBe('/assets?tab=TRASHED');
-    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(23);
+    expect(buildMerchantDeepLink('settings_compliance')).toBe('/legal?tab=rules');
+    expect(buildMerchantDeepLink('legal_contracts', { reviewId: 'lcr_1' })).toBe('/legal?tab=contracts&reviewId=lcr_1');
+    expect(Object.keys(MERCHANT_DEEP_LINK_REGISTRY)).toHaveLength(26);
     expect('settings_kyb' in MERCHANT_DEEP_LINK_REGISTRY).toBe(false);
   });
 });

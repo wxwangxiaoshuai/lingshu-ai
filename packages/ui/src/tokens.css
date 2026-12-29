@@ -24,6 +24,7 @@
 @import "./knowledge-stage.css"; /* 知识库双端 3D 书本封面 / 轻列表 / 原件纸张 / 占比条 */
 @import "./viral-stage.css"; /* 追爆中心封面、竖屏预览与基因三帧 */
 @import "./cockpit-stage.css"; /* 商家经营驾驶舱：早报条、问数坞、KPI、ROI、漏斗与 Pin 网格 */
+@import "./legal-stage.css"; /* 905 法务合规工作台：Redline、法源泡泡与纸面外防坑警示层 */
 
 @source "./";
 

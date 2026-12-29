@@ -1,0 +1,2382 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>法务合规 — 畅营家高保真交互原型（905 v3 全闭环）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    /* 严格对齐 packages/ui/src/tokens.css V4 明亮科技蓝（零紫色、AI 主按钮纯蓝、零抽屉、零无框灰字 ghost 按钮） */
+    :root {
+      --brand: #0073eb;
+      --brand-hover: #0065ce;
+      --brand-action: #0073eb;
+      --brand-subtle: #e5f4ff;
+      --canvas: #f5f9fe;
+      --workspace: #f8fafd;
+      --surface: #ffffff;
+      --surface-subtle: #f2f6fb;
+      --surface-hover: #eef4fc;
+      --content: #172438;
+      --muted: #475b74;
+      --subtle: #5d6b7e;
+      --hairline: #e1e9f3;
+      --outline: #dbe6f2;
+      --control-outline: #cbd8e9;
+      --danger: #bc322b;
+      --danger-bg: #fde2e2;
+      --danger-solid: #cf3640;
+      --danger-surface: #fff9f9;
+      --danger-border: #f5cfd2;
+      --warning: #9e5501;
+      --warning-bg: #feead2;
+      --warning-border: #f7d5a8;
+      --success: #237919;
+      --success-bg: #d9f5d6;
+      --success-border: #b6e6b1;
+    }
+
+    body { padding-bottom: 72px; }
+    .app-shell { display: grid; grid-template-columns: 188px 1fr; min-height: 100vh; }
+
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--hairline);
+      padding: 16px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px 14px;
+      font-weight: 600;
+      font-size: 15px;
+      color: var(--content);
+    }
+    .brand-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--brand);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .nav-group { font-size: 11px; color: var(--subtle); padding: 10px 10px 4px; }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 7px;
+      color: var(--muted);
+      font-size: 13px;
+      cursor: default;
+    }
+    .nav-item.active { background: var(--brand-subtle); color: var(--brand); font-weight: 600; }
+
+    .main-wrap { padding: 20px 24px; max-width: 1400px; width: 100%; }
+    .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
+    .page-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .role-chip {
+      font-size: 12px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--muted);
+    }
+
+    /* 站内后台任务完成通知条 */
+    .toast-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      background: var(--brand-subtle);
+      border: 1px solid #b7dbff;
+      color: var(--content);
+      font-size: 13px;
+    }
+
+    .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--hairline); margin-bottom: 16px; }
+    .tab-btn {
+      position: relative;
+      border: 0;
+      background: transparent;
+      padding: 10px 2px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn[aria-selected="true"] { color: var(--brand); font-weight: 600; }
+    .tab-btn[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: -1px;
+      height: 2px;
+      background: var(--brand);
+      border-radius: 2px;
+    }
+
+    .stage {
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--hairline);
+      margin-bottom: 14px;
+    }
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-subtle);
+      padding: 3px;
+      border-radius: 8px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 13px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .seg-btn[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--content);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(10, 42, 110, 0.06);
+    }
+
+    /* V4 按钮体系：纯明亮科技蓝主按钮、次按钮、清爽蓝字 link、浅红线框高危按钮（严禁无框灰字 ghost） */
+    .btn { border-radius: 7px; font-size: 13px; height: 34px; transition: background 120ms ease, border-color 120ms ease; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+    .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 500; }
+    .btn.primary:hover { background: var(--brand-hover); }
+    .btn.link { border-color: transparent; background: transparent; color: var(--brand); padding: 0 6px; font-weight: 500; }
+    .btn.link:hover { background: var(--brand-subtle); }
+    .btn.danger-outline { background: var(--danger-surface); border-color: var(--danger-border); color: var(--danger); }
+    .btn.danger-outline:hover { background: var(--danger-bg); }
+    .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+    .btn.link.sm { padding: 0 6px; }
+    .input:focus, textarea.input:focus, select.input:focus {
+      outline: none;
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.14);
+    }
+
+    .alert-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .alert-strip.danger { background: var(--danger-surface); border: 1px solid var(--danger-border); color: var(--danger); }
+    .alert-strip.warn { background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning); }
+    .alert-strip.ok { background: var(--success-bg); border: 1px solid var(--success-border); color: var(--success); }
+    .alert-strip.info { background: var(--brand-subtle); border: 1px solid #b7dbff; color: var(--content); }
+
+    /* 快捷上传横条（列表页顶部） */
+    .quick-upload-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1.5px dashed var(--control-outline);
+      background: var(--workspace);
+      margin-bottom: 16px;
+    }
+
+    /* 面包屑返回行 */
+    .crumb-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    /* 核心交易要素速览（白底细线栅格 + 点击行内修正） */
+    .facts-box {
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      background: var(--surface);
+    }
+    .facts-head {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--content);
+      cursor: pointer;
+      text-align: left;
+    }
+    .facts-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--hairline);
+    }
+    .fact-cell {
+      text-align: left;
+      border: 1px solid transparent;
+      background: transparent;
+      border-radius: 7px;
+      padding: 5px 7px;
+      font: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .fact-cell:hover { background: var(--surface-subtle); border-color: var(--outline); }
+    .fact-cell strong { display: block; font-size: 13px; color: var(--content); margin-top: 2px; }
+
+    /* 纸面外防坑提示条 */
+    .offpaper-box {
+      border: 1px solid var(--warning-border);
+      background: #fffcf6;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+    .offpaper-items { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+    .offpaper-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      background: var(--surface);
+      border: 1px solid var(--warning-border);
+      color: var(--content);
+    }
+    .offpaper-tag.critical { border-color: var(--danger-border); background: var(--danger-surface); color: var(--danger); font-weight: 500; }
+
+    /* 左右对照审阅台 */
+    .review-split {
+      display: grid;
+      grid-template-columns: 1.04fr 0.96fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .doc-pane {
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      padding: 18px 20px;
+      background: var(--surface);
+      max-height: 600px;
+      overflow: auto;
+    }
+    .doc-title { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+    .doc-clause {
+      display: block;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      background: transparent;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-top: 10px;
+      border: 1px solid transparent;
+      line-height: 1.75;
+      font-size: 13.5px;
+      color: var(--content);
+      cursor: pointer;
+    }
+    .doc-clause.hl-high { background: #fff5f5; border-color: var(--danger-border); }
+    .doc-clause.hl-mid { background: #fffaf2; border-color: #f5d8ad; }
+    .doc-clause.selected { box-shadow: 0 0 0 2px var(--brand); }
+
+    /* Redline 实时删改预览样式 */
+    .redline-del {
+      background: var(--danger-bg);
+      color: var(--danger);
+      text-decoration: line-through;
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+    .redline-ins {
+      background: var(--brand-subtle);
+      color: var(--brand);
+      font-weight: 500;
+      padding: 1px 5px;
+      border-radius: 4px;
+      display: inline;
+    }
+    .missing-insert {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px dashed #68c65e;
+      background: #f3fcf2;
+      color: var(--success);
+      font-size: 13px;
+      line-height: 1.65;
+    }
+
+    .finding-pane { display: flex; flex-direction: column; gap: 10px; max-height: 600px; overflow: auto; }
+    .filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip.active { background: var(--brand-subtle); border-color: #b7dbff; color: var(--brand); font-weight: 600; }
+
+    .finding-card {
+      border: 1px solid var(--outline);
+      border-radius: 10px;
+      padding: 14px;
+      background: var(--surface);
+    }
+    .finding-card.active { border-color: var(--brand); }
+    .finding-card.ignored { opacity: 0.56; background: var(--workspace); }
+    .finding-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .finding-title { font-weight: 600; font-size: 13.5px; }
+    .rewrite-box {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--surface-subtle);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .finding-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--hairline);
+    }
+    .talk-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--brand-subtle);
+      color: var(--content);
+      font-size: 12.5px;
+    }
+    .ask-inline {
+      margin-top: 8px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--outline);
+      background: var(--workspace);
+      display: grid;
+      gap: 8px;
+    }
+    .ask-compare {
+      border: 1px solid #b7dbff;
+      background: var(--surface);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .cite-bubble {
+      display: inline-flex;
+      align-items: center;
+      height: 18px;
+      padding: 0 6px;
+      margin: 0 2px;
+      border-radius: 999px;
+      border: 1px solid #b7dbff;
+      background: var(--brand-subtle);
+      color: var(--brand);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      vertical-align: middle;
+    }
+    .cite-bubble.penalty { border-color: var(--warning-border); background: var(--warning-bg); color: var(--warning); }
+    .cite-bubble.company { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
+
+    /* 3 秒快扫确认卡与多页拍照缩略条 */
+    .photo-strip {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding: 10px 12px;
+      border: 1px solid var(--outline);
+      border-radius: 10px;
+      background: var(--workspace);
+      margin-bottom: 14px;
+    }
+    .photo-thumb {
+      min-width: 118px;
+      border: 1px solid var(--outline);
+      border-radius: 8px;
+      background: var(--surface);
+      padding: 8px;
+      font-size: 12px;
+    }
+    .photo-thumb.blurry { border-color: var(--warning-border); background: #fffaf2; }
+    .party-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 10px 0; }
+    .party-card {
+      border: 1.5px solid var(--outline);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--surface);
+    }
+    .party-card.picked { border-color: var(--brand); background: var(--brand-subtle); }
+    .party-radio-row { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+    .checklist-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .check-chip {
+      border: 1px solid #b7dbff;
+      background: var(--brand-subtle);
+      color: var(--brand);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .check-chip[aria-pressed="false"] {
+      border-color: var(--outline);
+      background: var(--surface);
+      color: var(--subtle);
+      text-decoration: line-through;
+    }
+    .privacy-note { font-size: 12px; color: var(--subtle); }
+
+    /* 竖向 4 步异步进度轨 */
+    .stepper { display: grid; gap: 14px; max-width: 620px; margin: 18px auto; }
+    .step-row { display: flex; gap: 12px; align-items: flex-start; }
+    .step-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+      border: 1px solid var(--outline);
+      color: var(--subtle);
+      background: var(--surface);
+    }
+    .step-dot.done { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+    .step-dot.active { background: var(--brand-subtle); border-color: var(--brand); color: var(--brand); }
+
+    /* 防篡改比对 */
+    .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .diff-col { border: 1px solid var(--outline); border-radius: 10px; padding: 14px; }
+    .diff-del { background: var(--danger-bg); color: var(--danger); text-decoration: line-through; padding: 1px 4px; border-radius: 4px; }
+    .diff-add { background: var(--success-bg); color: var(--success); font-weight: 600; padding: 1px 4px; border-radius: 4px; }
+    .noise-diff {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      font-size: 12.5px;
+      color: var(--subtle);
+    }
+
+    /* 营销海报缩略图区 */
+    .poster-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .poster-card {
+      border: 1px solid var(--outline);
+      border-radius: 8px;
+      padding: 7px 10px;
+      background: var(--workspace);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* 下拉菜单（底栏更多导出） */
+    .menu-wrap { position: relative; display: inline-block; }
+    .dropdown-panel {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 6px);
+      min-width: 190px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 8px;
+      box-shadow: 0 10px 26px rgba(10, 42, 110, 0.14);
+      padding: 4px;
+      z-index: 30;
+    }
+    .dropdown-item {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 13px;
+      color: var(--content);
+      cursor: pointer;
+    }
+    .dropdown-item:hover { background: var(--surface-hover); }
+
+    .upload-zone {
+      border: 1.5px dashed var(--control-outline);
+      border-radius: 12px;
+      padding: 28px 20px;
+      text-align: center;
+      background: var(--workspace);
+    }
+    .demo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+    .demo-card { border: 1px solid var(--outline); border-radius: 10px; padding: 14px; text-align: left; background: var(--surface); }
+
+    .review-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--hairline);
+    }
+    .disclaimer { font-size: 12px; color: var(--subtle); max-width: 520px; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(23, 36, 56, 0.36);
+      display: grid;
+      place-items: center;
+      z-index: 60;
+      padding: 20px;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 700px;
+      max-height: 84vh;
+      background: var(--surface);
+      border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(10, 42, 110, 0.16);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--hairline); }
+    .modal-body { padding: 18px 20px; overflow: auto; }
+    .modal-foot { padding: 12px 20px; border-top: 1px solid var(--hairline); display: flex; justify-content: flex-end; gap: 8px; }
+    .kv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+    .kv-item { border: 1px solid var(--hairline); border-radius: 8px; padding: 10px 12px; }
+    .check-list-box { border: 1px solid var(--outline); border-radius: 10px; padding: 12px 14px; background: var(--workspace); margin-top: 12px; }
+    .flash-updated { animation: flashBg 1.5s ease; }
+    @keyframes flashBg {
+      0% { background: var(--brand-subtle); }
+      100% { background: var(--surface); }
+    }
+
+    th { background: var(--surface); }
+    .table-actions { display: flex; gap: 4px; align-items: center; flex-wrap: nowrap; }
+
+    @media (max-width: 1024px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .review-split, .diff-grid, .demo-grid, .kv-grid, .party-grid, .facts-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 侧栏严格对齐 apps/web-merchant/src/router/routes.tsx 名称与顺序 -->
+    <aside class="sidebar" aria-label="商家端主导航">
+      <div class="brand-mark">
+        <span class="brand-dot">畅</span>
+        <span>畅营家</span>
+      </div>
+      <div class="nav-group">工作台</div>
+      <div class="nav-item">AI 经营总管家</div>
+      <div class="nav-item">数字员工</div>
+      <div class="nav-item">素材库</div>
+      <div class="nav-item">知识库</div>
+      <div class="nav-item">审批中心</div>
+      <div class="nav-group">经营与增长</div>
+      <div class="nav-item">经营驾驶舱</div>
+      <div class="nav-item">追爆中心</div>
+      <div class="nav-item">AI 搜索获客</div>
+      <div class="nav-item">线索中心</div>
+      <div class="nav-item">私域中心</div>
+      <div class="nav-item active" aria-current="page">法务合规</div>
+      <div class="nav-group">管理</div>
+      <div class="nav-item">设置</div>
+    </aside>
+
+    <main class="main-wrap">
+      <!-- 离页后台任务完成站内通知条 -->
+      <div class="toast-bar" id="bgDoneBanner" hidden role="status">
+        <span><strong>合同深度审查已完成</strong>：《杭州城西银泰城 B1-108 商铺租赁合同.docx》发现 2 项红线必改与 1 项收款私户预警。</span>
+        <div class="page-meta">
+          <button class="btn primary sm" type="button" onclick="openReviewedFromToast()">立即打开审阅</button>
+          <button class="btn link sm" type="button" onclick="document.getElementById('bgDoneBanner').hidden=true">稍后查看</button>
+        </div>
+      </div>
+
+      <header class="page-header">
+        <div class="page-meta">
+          <h1 class="h1">法务合规</h1>
+          <span class="role-chip" id="roleBadge">当前视角：老板（全租户 · 多门店）</span>
+        </div>
+        <div class="page-meta">
+          <span class="label mono">可用积分：<span id="pointsDisplay">1,280</span></span>
+          <button class="btn primary" id="topPrimaryBtn" type="button" onclick="switchState('quick-scan')">新建合同审查</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist" aria-label="法务合规功能切换">
+        <button class="tab-btn" id="tab-contracts" role="tab" aria-selected="true" onclick="switchState('contract-list')">合同审查与比对</button>
+        <button class="tab-btn" id="tab-marketing" role="tab" aria-selected="false" onclick="switchState('marketing-audit')">营销合规留痕</button>
+        <button class="tab-btn" id="tab-rules" role="tab" aria-selected="false" onclick="switchState('rules')">词库与红线</button>
+      </nav>
+
+      <!-- 视图 1：合同档案列表（Tab 1 默认落地页） -->
+      <section class="stage" id="view-contract-list" aria-label="合同审查档案列表">
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="合同与背调模式">
+            <button class="seg-btn" aria-pressed="true" type="button" onclick="switchState('contract-list')">合同深度审查</button>
+            <button class="seg-btn" aria-pressed="false" type="button" onclick="switchState('contract-diff')">防篡改比对</button>
+            <button class="seg-btn" aria-pressed="false" type="button" onclick="switchState('company-check')">合作方背调</button>
+          </div>
+          <div class="filter-chips" role="group" aria-label="按跟进状态筛选">
+            <button class="chip active" type="button" onclick="filterContractRows('all', this)">全部</button>
+            <button class="chip" type="button" onclick="filterContractRows('谈判中', this)">谈判中</button>
+            <button class="chip" type="button" onclick="filterContractRows('审查完成', this)">审查完成</button>
+            <button class="chip" type="button" onclick="filterContractRows('已定稿', this)">已定稿</button>
+          </div>
+        </div>
+
+        <!-- 快捷上传条 -->
+        <div class="quick-upload-bar">
+          <div>
+            <strong>拖入合同即可 3 秒快扫（0 积分），自动识别甲乙方并核验对方底细</strong>
+            <div class="privacy-note" style="margin-top:2px;">您的合同原件仅归属本企业加密存储，绝不用于模型训练，支持随时一键彻底删除。</div>
+          </div>
+          <div class="page-meta">
+            <button class="btn" type="button" onclick="openQuickScanWithMode('photo')">模拟多页拍照上传</button>
+            <button class="btn primary" type="button" onclick="openQuickScanWithMode('docx')">上传合同（Word / PDF）</button>
+          </div>
+        </div>
+
+        <h2 class="h2" style="margin-bottom:10px;">全端同源合同审查档案（对话流与本页实时同步）</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>合同名称与类型</th>
+              <th>签约对方与风控</th>
+              <th>审查评级</th>
+              <th>跟进状态</th>
+              <th>归属门店 / 来源</th>
+              <th>审查时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="contractTableBody">
+            <tr data-row-id="c1" data-status="谈判中">
+              <td>
+                <strong>杭州城西银泰城 B1-108 商铺租赁合同.docx</strong>
+                <div class="label">商铺租赁合同 · 红线必改 2 项 · 纸面外预警 3 项</div>
+              </td>
+              <td>
+                <div>杭州鼎盛商业管理有限公司</div>
+                <span class="pill bad">红灯高危</span>
+              </td>
+              <td><span class="pill bad">高危建议暂缓</span></td>
+              <td><span class="pill info" id="rowStatus-c1">谈判中</span></td>
+              <td>城西银泰店<div class="label">法务合规页</div></td>
+              <td class="mono">2026-12-29 14:15</td>
+              <td>
+                <div class="table-actions">
+                  <button class="btn link sm" type="button" onclick="switchState('contract-review')">打开审阅</button>
+                  <button class="btn link sm" type="button" onclick="startDiffFromContract('杭州城西银泰城 B1-108 商铺租赁合同（我方修订版）')">终版比对</button>
+                  <button class="btn danger-outline sm" type="button" onclick="openDeleteModal('c1', '杭州城西银泰城 B1-108 商铺租赁合同.docx')">删除销毁</button>
+                </div>
+              </td>
+            </tr>
+            <tr data-row-id="c2" data-status="审查完成">
+              <td>
+                <strong>冷链食材年度采购框架协议.pdf</strong>
+                <div class="label">供应商采购合同 · 可谈筹码 2 项</div>
+              </td>
+              <td>
+                <div>苏州鲜味冷链供应链有限公司</div>
+                <span class="pill warn">黄灯提醒</span>
+              </td>
+              <td><span class="pill warn">中风险需微调</span></td>
+              <td><span class="pill mute">审查完成</span></td>
+              <td>总部统一签约<div class="label">总管家对话流</div></td>
+              <td class="mono">2026-12-27 11:02</td>
+              <td>
+                <div class="table-actions">
+                  <button class="btn link sm" type="button" onclick="switchState('contract-review')">打开审阅</button>
+                  <button class="btn link sm" type="button" onclick="startDiffFromContract('冷链食材年度采购框架协议.pdf')">终版比对</button>
+                  <button class="btn danger-outline sm" type="button" onclick="openDeleteModal('c2', '冷链食材年度采购框架协议.pdf')">删除销毁</button>
+                </div>
+              </td>
+            </tr>
+            <tr data-row-id="c3" data-status="已定稿">
+              <td>
+                <strong>抖音本地生活探店达人合作协议.docx</strong>
+                <div class="label">达人探店协议 · 全部红线已采纳</div>
+              </td>
+              <td>
+                <div>杭州星芒文化传媒有限公司</div>
+                <span class="pill ok">绿灯正常</span>
+              </td>
+              <td><span class="pill ok">风险可控</span></td>
+              <td><span class="pill ok">已定稿</span></td>
+              <td>武林旗舰店<div class="label">法务合规页</div></td>
+              <td class="mono">2026-12-24 18:30</td>
+              <td>
+                <div class="table-actions">
+                  <button class="btn link sm" type="button" onclick="switchState('contract-review')">打开审阅</button>
+                  <button class="btn link sm" type="button" onclick="startDiffFromContract('抖音本地生活探店达人合作协议.docx')">终版比对</button>
+                  <button class="btn danger-outline sm" type="button" onclick="openDeleteModal('c3', '抖音本地生活探店达人合作协议.docx')">删除销毁</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 视图 2：3 秒快扫防选反确认卡（0 积分，含多页拍照/自然人/简称/多店/可勾选清单/余额不足态） -->
+      <section class="stage" id="view-quick-scan" hidden aria-label="3秒快扫确认立场与审查清单">
+        <div class="crumb-bar">
+          <div>
+            <button class="btn link sm" type="button" onclick="switchState('contract-list')">← 返回合同档案列表</button>
+            <strong style="font-size:15px;margin-left:8px;">已完成 3 秒快扫解析（本次 0 积分）· 请确认立场后开始深度审查</strong>
+          </div>
+          <div class="page-meta">
+            <button class="btn sm" type="button" onclick="toggleQuickScanScenario('photo')">多页拍照调序</button>
+            <button class="btn sm" type="button" onclick="toggleQuickScanScenario('natural')">切自然人房东</button>
+            <button class="btn sm" type="button" onclick="toggleQuickScanScenario('alias')">切简称提示</button>
+          </div>
+        </div>
+
+        <!-- 余额不足最前置拦截条（COPY-10） -->
+        <div class="alert-strip danger" id="creditBlockBanner" hidden>
+          <span><strong>当前可用积分不足（需 30 积分，余额 12 积分），请先充值后再发起。</strong>（最前置只读预检拦截，0 上游消耗）</span>
+          <button class="btn primary sm" type="button">立即充值</button>
+        </div>
+
+        <!-- 纸面外初检提醒 -->
+        <div class="alert-strip warn">
+          <span><strong>快扫初检提醒：</strong>检测到 1 处空白待填项（第 2 条交付日期留白）、合同提及但未附带《大业主书面转租同意书》，将在深度审查中一并重点核查。</span>
+        </div>
+
+        <!-- 多页拍照质检与调序条 -->
+        <div class="photo-strip" id="photoStrip" hidden aria-label="多页拍照页码质检与调序">
+          <div class="photo-thumb">
+            <strong>第 1 页 · 清晰</strong>
+            <div class="label">封面与主体信息</div>
+            <div style="margin-top:6px;display:flex;gap:4px;"><button class="btn sm" type="button">旋转</button></div>
+          </div>
+          <div class="photo-thumb">
+            <strong>第 2 页 · 清晰</strong>
+            <div class="label">租金与免租期</div>
+            <div style="margin-top:6px;display:flex;gap:4px;"><button class="btn sm" type="button">旋转</button></div>
+          </div>
+          <div class="photo-thumb blurry">
+            <strong style="color:var(--warning);">第 3 页 · 反光模糊</strong>
+            <div class="label">押金金额数字低置信度</div>
+            <div style="margin-top:6px;display:flex;gap:4px;"><button class="btn sm" type="button">重拍替换</button></div>
+          </div>
+          <div class="photo-thumb">
+            <strong>第 4 页 · 清晰</strong>
+            <div class="label">违约与续租条款</div>
+            <div style="margin-top:6px;display:flex;gap:4px;"><button class="btn sm" type="button">调序</button></div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
+          <div class="field">
+            <label class="label" for="contractTypeSel">自动识别的合同类型（可修正）</label>
+            <select id="contractTypeSel" class="input" onchange="onContractTypeChange()">
+              <option value="lease" selected>商铺租赁合同</option>
+              <option value="supply">供应商采购合同</option>
+              <option value="kol">达人探店 / 代运营合作协议</option>
+              <option value="franchise">品牌代理 / 加盟合同（自动叠加商标 3 维核验）</option>
+              <option value="labor">劳动 / 兼职用工协议</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="storeAssignSel">归属门店（多门店租户展示，单店默认折叠）</label>
+            <select id="storeAssignSel" class="input">
+              <option selected>城西银泰店</option>
+              <option>武林旗舰店</option>
+              <option>总部统一签约（仅老板可见）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="alert-strip info" id="franchiseIprHint" hidden>
+          <span>已识别为加盟/品牌代理合同，本次深度审查将自动叠加企查查商标 3 维核验（注册状态、核定类别匹配度、权利人与签约公司一致性）。</span>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span class="label">1. 请直接点选「我是哪一方」（支持行内修正 OCR 错字，自动核验另一方工商与司法风险）</span>
+          <button class="btn link sm" type="button" onclick="toggleThirdParty()">+ 涉及三方合同？添加第三方</button>
+        </div>
+
+        <div class="party-grid" id="partyGrid">
+          <div class="party-card" id="party-a">
+            <label class="party-radio-row" for="radio-a">
+              <input type="radio" name="myParty" id="radio-a" onchange="pickParty('a')" />
+              <div style="flex:1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <strong>甲方（出租方）：<span id="partyAName">杭州鼎盛商业管理有限公司</span></strong>
+                  <button class="btn link sm" type="button" onclick="togglePartyEdit('a')">修正名称</button>
+                </div>
+                <div class="label" id="party-a-hint">已自动锁定为签约对方，将调用企查查核验工商与失信风险</div>
+              </div>
+            </label>
+            <div id="partyAEditBox" hidden style="display:flex;gap:6px;">
+              <input class="input" id="partyAInput" value="杭州鼎盛商业管理有限公司" style="height:30px;font-size:12.5px;" />
+              <button class="btn primary sm" type="button" onclick="savePartyName('a')">保存</button>
+            </div>
+            <!-- 简称补全提示（快扫期不调付费企查查，提示手改或进入审查后候选点选） -->
+            <div id="aliasCandidates" hidden class="check-list-box" style="margin-top:0;padding:8px 10px;">
+              <div class="label" style="color:var(--warning);">合同使用了简称「鼎盛商管」，存在主体不明风险。建议点击上方「修正名称」补全工商全称（若未补全，正式开始审查并预冻结积分后系统将返回前 3 候选全称供确认，不二次扣费）。</div>
+            </div>
+          </div>
+
+          <div class="party-card picked" id="party-b">
+            <label class="party-radio-row" for="radio-b">
+              <input type="radio" name="myParty" id="radio-b" checked onchange="pickParty('b')" />
+              <div style="flex:1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <strong>乙方（承租方）：<span id="partyBName">杭州清欢餐饮管理有限公司</span>（我方）</strong>
+                  <button class="btn link sm" type="button" onclick="togglePartyEdit('b')">修正名称</button>
+                </div>
+                <div class="label" id="party-b-hint">当前已选为我方立场，将站在承租方利益重点排查押金、消防与违约陷阱</div>
+              </div>
+            </label>
+            <div id="partyBEditBox" hidden style="display:flex;gap:6px;">
+              <input class="input" id="partyBInput" value="杭州清欢餐饮管理有限公司" style="height:30px;font-size:12.5px;" />
+              <button class="btn primary sm" type="button" onclick="savePartyName('b')">保存</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="thirdPartyBox" hidden class="alert-strip info" style="margin-top:4px;">
+          <span><strong>第三方（大业主/担保方）：</strong>杭州城西商业置业有限公司（深度审查后支持一键点查关联第三方背调）</span>
+          <button class="btn link sm" type="button" onclick="toggleThirdParty()">移除</button>
+        </div>
+
+        <!-- 自然人跳过企查查提示 -->
+        <div id="naturalPersonHint" hidden class="alert-strip ok">
+          <span>已识别签约对方为自然人（张建国），自动跳过企业工商背调（0 误报 0 扣费），并在报告中为您附带《个人房东房产证、共有权人及身份证核对清单》。</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;">
+          <div>
+            <div class="label" style="margin-bottom:6px;">2. 审查严格度</div>
+            <div class="segmented" role="group" aria-label="审查严格度">
+              <button class="seg-btn" id="strict-bal" aria-pressed="true" type="button" onclick="setStrictness('bal')">平衡实用（紧盯核心底线防谈崩）</button>
+              <button class="seg-btn" id="strict-full" aria-pressed="false" type="button" onclick="setStrictness('full')">严格把关（全量排雷）</button>
+            </div>
+          </div>
+          <div>
+            <div class="label" style="margin-bottom:6px;">3. 对方主体风控开关</div>
+            <label style="font-size:13px;display:flex;align-items:center;gap:6px;padding-top:6px;">
+              <input type="checkbox" id="qccCheckToggle" checked /> <span id="qccCheckLabel">同步核验签约对方工商与司法风险</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <div class="label">本次默认重点核查清单（点击可取消不关心的条目，亦可补充最担心的问题）：</div>
+          <div class="checklist-tags">
+            <button class="check-chip" type="button" aria-pressed="true" onclick="toggleCheckChip(this)">✓ 产权与转租授权</button>
+            <button class="check-chip" type="button" aria-pressed="true" onclick="toggleCheckChip(this)">✓ 消防/证照办不出退押金</button>
+            <button class="check-chip" type="button" aria-pressed="true" onclick="toggleCheckChip(this)">✓ 收款账户与签约主体一致</button>
+            <button class="check-chip" type="button" aria-pressed="true" onclick="toggleCheckChip(this)">✓ 违约金与单方解约对等</button>
+            <button class="check-chip" type="button" aria-pressed="true" onclick="toggleCheckChip(this)">✓ 自动续租与涨租陷阱</button>
+            <button class="check-chip" type="button" aria-pressed="true" onclick="toggleCheckChip(this)">✓ 空白栏与缺失附件检测</button>
+          </div>
+          <input class="input" style="margin-top:10px;" placeholder="可选补充：例如“我最担心装修免租期不够、或者提前退租押金能不能退一半”" />
+        </div>
+
+        <div class="review-footer">
+          <div class="privacy-note">您的合同原件仅归属本企业加密存储，绝不用于模型训练，支持随时一键彻底删除。</div>
+          <button class="btn primary" id="startDeepReviewBtn" type="button" onclick="switchState('review-progress')">开始深度审查（预计 30 积分）</button>
+        </div>
+      </section>
+
+      <!-- 视图 3：异步审查 4 步进度态（结算前不剧透背调详情；终止审查按已消耗结算） -->
+      <section class="stage" id="view-review-progress" hidden aria-label="合同深度审查进行中">
+        <div class="toolbar">
+          <div>
+            <strong style="font-size:15px;">正在深度审查：杭州城西银泰城 B1-108 商铺租赁合同.docx</strong>
+            <div class="label">已预冻结 30 积分（系统异常失败 100% 退还；主动终止按已实际消耗阶段结算，仅退未使用差额）· 预计剩余约 18 秒</div>
+          </div>
+          <span class="pill info">异步可靠执行中 · 刷新不丢进度</span>
+        </div>
+
+        <div class="stepper" role="list" aria-label="审查进度步骤">
+          <div class="step-row" role="listitem">
+            <span class="step-dot done">✓</span>
+            <div>
+              <strong>1. 文本结构化与纸面外防坑扫描完成</strong>
+              <div class="label">已完成全文自然段锚点拆解、空白项与附件核查</div>
+            </div>
+          </div>
+          <div class="step-row" role="listitem">
+            <span class="step-dot done">✓</span>
+            <div>
+              <strong>2. 企查查签约主体工商与司法核验完成</strong>
+              <div class="label">已完成相对方企业主体核验并将风控结论注入条款审查引擎（完整报告将于本次审查结算后展示）</div>
+            </div>
+          </div>
+          <div class="step-row" role="listitem">
+            <span class="step-dot active">3</span>
+            <div>
+              <strong>3. 条款风险切片审查与北大法宝法规/类案核验中…</strong>
+              <div class="label">正在按承租方立场核验押金退还、违约金与续租条款的现行有效法规与杭州同类判例</div>
+            </div>
+          </div>
+          <div class="step-row" role="listitem">
+            <span class="step-dot">4</span>
+            <div>
+              <strong>4. 生成红线修订方案与微信协商话术</strong>
+              <div class="label">完成后自动落库并支持原生 Word 修订版 / 净稿版导出</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="review-footer">
+          <div class="label">您可以先去处理其他经营工作，审查完成后页面顶部会即时提醒您回来查看。</div>
+          <div class="page-meta">
+            <button class="btn danger-outline" type="button" onclick="openCancelSettlementModal()">终止审查（按已消耗结算）</button>
+            <button class="btn" type="button" onclick="leaveAndNotify()">先去忙别的（完成后通知我）</button>
+            <button class="btn primary" type="button" onclick="switchState('contract-review')">立即查看完成态（演示）</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 4：合同交互式左右对照审阅台 -->
+      <section class="stage" id="view-contract-review" hidden aria-label="合同交互式审阅台">
+        <div class="crumb-bar">
+          <div class="page-meta">
+            <button class="btn link sm" type="button" onclick="switchState('contract-list')">← 返回合同档案列表</button>
+            <span class="pill bad">综合评级：高危建议暂缓</span>
+            <span class="label">立场：承租方 · 平衡实用 · 城西银泰店</span>
+          </div>
+          <div class="page-meta">
+            <select class="input" id="contractStatusSel" aria-label="合同跟进状态" style="width:118px;height:30px;font-size:12.5px;" onchange="syncRowStatus()">
+              <option value="审查完成">审查完成</option>
+              <option value="谈判中" selected>谈判中</option>
+              <option value="已定稿">已定稿</option>
+            </select>
+            <button class="btn sm" type="button" onclick="startDiffFromContract('杭州城西银泰城 B1-108 商铺租赁合同（我方修订版）')">对方发回新版？发起防篡改比对</button>
+          </div>
+        </div>
+
+        <!-- 降级提示条 -->
+        <div class="alert-strip warn" id="degradedLawBanner" hidden>
+          <span>当前实时法规核验通道暂不可用，已切换畅营家官方合规库完成初审，关键法条请人工复核。</span>
+        </div>
+        <div class="alert-strip warn" id="degradedQccBanner" hidden>
+          <span>当前企业工商风险核验暂不可用，本次未校验对方公司底细，请稍后重试或自行核实对方资质。</span>
+          <button class="btn sm" type="button">重试核验</button>
+        </div>
+
+        <!-- 企查查签约主体风控核验条 -->
+        <div class="alert-strip danger" id="qccRiskBar">
+          <div>
+            <strong>高危签约对象：杭州鼎盛商业管理有限公司存在 3 项重大经营或司法风险，建议暂缓签署并增加担保条款</strong>
+            <span class="label" style="display:block;color:inherit;opacity:.88;margin-top:2px;">
+              工商一致性：主体名称与登记一致 · 失信被执行人 1 条 · 房屋租赁纠纷被告 2 条 · 实缴资本 0 万元（结合涉诉命中空壳高危）
+            </span>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn danger-outline sm" type="button" onclick="openModal('company')">查看完整背调</button>
+          </div>
+        </div>
+
+        <!-- 纸面外三大防坑警示条 -->
+        <div class="offpaper-box" aria-label="纸面外防坑核查结果">
+          <strong>纸面外防坑体检（3 项必看，签约前请务必补齐与核实）：</strong>
+          <div class="offpaper-items">
+            <span class="offpaper-tag critical">收款私户预警：第 7 条约定转入个人账户「张某某」，与签约公司全称不一致</span>
+            <span class="offpaper-tag">空白待填项 1 处：第 2 条交付日期「____年__月__日」未填写</span>
+            <span class="offpaper-tag">缺失必备附件 1 份：正文提及但未附带《大业主书面转租同意书》</span>
+          </div>
+        </div>
+
+        <!-- 核心交易要素速览（可折叠 + 点击行内修正，0 积分同步后续台账） -->
+        <div class="facts-box">
+          <button class="facts-head" type="button" onclick="toggleFacts()">
+            <span>核心交易要素速览（签字前 10 秒核对 · 点击任意项可免费修正并同步后续合同台账）</span>
+            <span class="label" id="factsToggleText">收起</span>
+          </button>
+          <div class="facts-grid" id="factsGrid">
+            <button class="fact-cell" type="button" onclick="openFactEdit(this, '年租金 / 保证金')">
+              <span class="label">年租金 / 保证金 ✎</span><strong class="mono">72 万 / 18 万</strong>
+            </button>
+            <button class="fact-cell" type="button" onclick="openFactEdit(this, '租赁期限')">
+              <span class="label">租赁期限 ✎</span><strong class="mono">3 年（免租 30 天）</strong>
+            </button>
+            <button class="fact-cell" type="button" onclick="openFactEdit(this, '付款周期')">
+              <span class="label">付款周期 ✎</span><strong>按季提前 15 日</strong>
+            </button>
+            <button class="fact-cell" type="button" onclick="openFactEdit(this, '逾期违约金')">
+              <span class="label">逾期违约金 ✎</span><strong style="color:var(--danger);">年租金 1%/日（畸高）</strong>
+            </button>
+            <button class="fact-cell" type="button" onclick="openFactEdit(this, '续约通知期')">
+              <span class="label">续约通知期 ✎</span><strong style="color:var(--warning);">期满前 60 天</strong>
+            </button>
+            <button class="fact-cell" type="button" onclick="openFactEdit(this, '争议管辖')">
+              <span class="label">争议管辖 ✎</span><strong>出租方所在地法院</strong>
+            </button>
+          </div>
+          <!-- 行内轻量编辑条 -->
+          <div id="factInlineEditor" hidden style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--hairline);">
+            <span class="label" id="factEditLabel" style="white-space:nowrap;">修正要素：</span>
+            <input class="input" id="factEditInput" style="height:30px;font-size:12.5px;max-width:320px;" />
+            <button class="btn primary sm" type="button" onclick="saveFactEdit()">保存（0 积分，同步台账）</button>
+            <button class="btn sm" type="button" onclick="document.getElementById('factInlineEditor').hidden=true">取消</button>
+          </div>
+        </div>
+
+        <!-- 左右对照审阅台 -->
+        <div class="review-split">
+          <article class="doc-pane" aria-label="合同原文与实时红线对照区">
+            <h2 class="doc-title">杭州城西银泰城 B1-108 商铺租赁合同.docx</h2>
+            <p class="label">原件为 Word 格式 · 导出时原位注入 Word 原生修订与批注，保留表格与签字栏</p>
+
+            <!-- 第 4 条 -->
+            <button class="doc-clause hl-high selected" id="clause-1" type="button" onclick="focusFinding(1)">
+              <strong>第四条【押金与证照办理】</strong><br />
+              <span id="clause-1-normal" hidden>承租方签约当日须一次性支付三个月租金共计人民币 180,000 元作为履约保证金。因承租方原因或消防、环保、餐饮卫生等证照未能通过审批导致无法开业的，出租方有权单方解除合同，保证金不予退还。</span>
+              <span id="clause-1-redline">
+                承租方签约当日须一次性支付三个月租金共计人民币 180,000 元作为履约保证金。
+                <span class="redline-del">因承租方原因或消防、环保、餐饮卫生等证照未能通过审批导致无法开业的，出租方有权单方解除合同，保证金不予退还。</span>
+                <span class="redline-ins" id="clause-1-ins-text">出租方承诺提供齐全的房屋产权证明及消防验收合格文件。若因房屋产权瑕疵、主体消防不达标或出租方未配合盖章导致承租方在 45 日内无法办理营业执照及餐饮许可的，承租方有权无责解除合同，出租方须在 5 个工作日内全额无息退还保证金及已付租金。</span>
+              </span>
+            </button>
+
+            <!-- 第 7 条 -->
+            <button class="doc-clause hl-high" id="clause-2" type="button" onclick="focusFinding(2)">
+              <strong>第七条【租金支付与违约责任】</strong><br />
+              <span id="clause-2-normal">租金按季提前 15 日转入出租方指定个人账户（张某某）。承租方逾期支付超过 3 日的，每逾期一日按年租金总额的 1% 支付违约金，且出租方有权直接停水停电并锁门清场，由此造成的设备与货品损失由承租方自负。</span>
+              <span id="clause-2-redline" hidden>
+                租金按季提前 15 日
+                <span class="redline-del">转入出租方指定个人账户（张某某）。承租方逾期支付超过 3 日的，每逾期一日按年租金总额的 1% 支付违约金，且出租方有权直接停水停电并锁门清场，由此造成的设备与货品损失由承租方自负。</span>
+                <span class="redline-ins" id="clause-2-ins-text">转入与出租方工商全称一致的公司对公账户。承租方逾期支付超过 7 日的，每逾期一日按未付当期租金的万分之三支付违约金；未满 15 日前出租方不得采取停水停电或锁门措施。</span>
+              </span>
+            </button>
+
+            <!-- 第 11 条（补齐 Redline 实时联动） -->
+            <button class="doc-clause hl-mid" id="clause-3" type="button" onclick="focusFinding(3)">
+              <strong>第十一条【续租通知】</strong><br />
+              <span id="clause-3-normal">租赁期满前 60 日，若承租方未书面通知不续租，视为自动按上浮 15% 的租金标准续租三年。</span>
+              <span id="clause-3-redline" hidden>
+                <span class="redline-del">租赁期满前 60 日，若承租方未书面通知不续租，视为自动按上浮 15% 的租金标准续租三年。</span>
+                <span class="redline-ins" id="clause-3-ins-text">租赁期满前 60 日，双方另行书面协商续租事宜及租金标准，不再默认自动涨租续约；同等条件下承租方享有优先承租权。</span>
+              </span>
+            </button>
+
+            <!-- 缺失条款补充预览块 -->
+            <div class="missing-insert" id="missing-insert-4">
+              <strong>[已采纳补充 · 建议插入于第四条之后 · 主体风险联动]</strong><br />
+              <span id="clause-4-ins-text">签约前出租方须出示不动产权证原件及大业主书面转租同意函；保证金调整为一个月租金。出租方法定代表人对本合同项下保证金退还及违约赔偿承担连带保证责任。</span>
+            </div>
+          </article>
+
+          <div class="finding-pane" aria-label="风险批注与协同改稿">
+            <div class="filter-bar">
+              <div class="filter-chips" role="group" aria-label="风险级别筛选">
+                <button class="chip active" type="button" onclick="filterFindings('all', this)">全部 <span class="mono">4</span></button>
+                <button class="chip" type="button" onclick="filterFindings('redline', this)">红线必改 <span class="mono">2</span></button>
+                <button class="chip" type="button" onclick="filterFindings('bargain', this)">可谈筹码 <span class="mono">1</span></button>
+                <button class="chip" type="button" onclick="filterFindings('missing', this)">缺失条款 <span class="mono">1</span></button>
+              </div>
+              <button class="btn link sm" type="button" onclick="acceptAllRedlines()">一键采纳全部红线必改</button>
+            </div>
+            <div class="label">本份剩余免费单条追问：<strong class="mono" id="askRemain">5</strong> 次（异常失败不扣次）</div>
+
+            <!-- 风险卡 1 -->
+            <div class="finding-card active" id="finding-1" data-cat="redline" data-accepted="true" data-ignored="false">
+              <div class="finding-head">
+                <span class="finding-title">1. 消防/证照办不下来没收 18 万押金</span>
+                <span class="pill bad">红线必改</span>
+              </div>
+              <p style="margin:0;font-size:13px;color:var(--muted);">
+                原建筑消防不合格导致开不了店，按现条款将白亏 18 万押金；因房屋本身问题应由出租方承担解约退押责任。
+                <button class="cite-bubble" type="button" onclick="openModal('law')">法:1</button>
+                <button class="cite-bubble" type="button" onclick="openModal('case')">案:1</button>
+              </p>
+              <div class="rewrite-box">
+                <div class="label" style="margin-bottom:4px;">建议修订措辞</div>
+                <div id="text-1">出租方承诺提供齐全的房屋产权证明及消防验收合格文件。若因房屋产权瑕疵、主体消防不达标或出租方未配合盖章导致承租方在 45 日内无法办理营业执照及餐饮许可的，承租方有权无责解除合同，出租方须在 5 个工作日内全额无息退还保证金及已付租金。</div>
+                <div id="edit-1" hidden style="margin-top:6px;">
+                  <textarea class="input" id="edit-input-1" style="height:78px;font-size:12.5px;"></textarea>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:6px;">
+                    <button class="btn sm" type="button" onclick="cancelEdit(1)">取消</button>
+                    <button class="btn primary sm" type="button" onclick="saveEdit(1)">保存并同步左栏</button>
+                  </div>
+                </div>
+              </div>
+              <div class="talk-box" id="talk-1" hidden>
+                <strong>发给对方的沟通话术：</strong>“张总，第四条咱们明确下权责：如果是我们自己装修问题我们担责，但如果是商铺本身消防或产权资料导致办不出证，押金原路退回，大家签约都踏实。”
+              </div>
+              <div class="ask-inline" id="ask-1" hidden>
+                <div class="label">针对本条追问 AI 法务官（生成后可对比确认，不直接覆盖）</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="chip" type="button" onclick="previewAskRewrite(1, '房东嫌 5 个工作日退款太紧，帮我改为 15 个工作日更温和的折中版')">房东嫌退款太紧，改折中版</button>
+                  <button class="chip" type="button" onclick="previewAskRewrite(1, '补充约定：如逾期退押金，房东须按日万分之三付息')">补充逾期退押金罚息</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <input class="input" id="ask-input-1" style="height:30px;font-size:12.5px;" placeholder="自由输入你的谈判情况，例如：对方是熟人介绍，帮我写柔和一点" />
+                  <button class="btn primary sm" type="button" onclick="previewAskRewrite(1, document.getElementById('ask-input-1').value)">生成</button>
+                </div>
+                <div class="ask-compare" id="ask-preview-1" hidden>
+                  <div class="label">新生成的折中措辞（确认后再替换当前版本）：</div>
+                  <div id="ask-preview-text-1"></div>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;">
+                    <button class="btn sm" type="button" onclick="document.getElementById('ask-preview-1').hidden=true">保留原版</button>
+                    <button class="btn primary sm" type="button" onclick="applyAskRewrite(1)">应用此版本</button>
+                  </div>
+                </div>
+              </div>
+              <div class="finding-actions">
+                <div style="display:flex;gap:6px;">
+                  <button class="btn primary sm" id="accept-btn-1" type="button" onclick="toggleAccept(1)">已采纳（点此撤销）</button>
+                  <button class="btn sm" type="button" onclick="startEdit(1)">微调措辞</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn sm" type="button" onclick="toggleBox('ask-1')">追问这条</button>
+                  <button class="btn sm" type="button" onclick="toggleBox('talk-1')">谈判话术</button>
+                  <button class="btn link sm" type="button" onclick="toggleIgnore(1)">忽略</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 风险卡 2 -->
+            <div class="finding-card" id="finding-2" data-cat="redline" data-accepted="false" data-ignored="false">
+              <div class="finding-head">
+                <span class="finding-title">2. 私户收款 + 日息 1% 畸高违约金且允许私力断水电</span>
+                <span class="pill bad">红线必改</span>
+              </div>
+              <p style="margin:0;font-size:13px;color:var(--muted);">
+                向个人账户转租金存在无法抵扣公账及卷款风险；年化 365% 违约金且私力锁门极易造成门店冷链货损。
+              </p>
+              <div class="rewrite-box">
+                <div class="label" style="margin-bottom:4px;">建议修订措辞</div>
+                <div id="text-2">转入与出租方工商全称一致的公司对公账户。承租方逾期支付超过 7 日的，每逾期一日按未付当期租金的万分之三支付违约金；未满 15 日前出租方不得采取停水停电或锁门措施。</div>
+                <div id="edit-2" hidden style="margin-top:6px;">
+                  <textarea class="input" id="edit-input-2" style="height:70px;font-size:12.5px;"></textarea>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:6px;">
+                    <button class="btn sm" type="button" onclick="cancelEdit(2)">取消</button>
+                    <button class="btn primary sm" type="button" onclick="saveEdit(2)">保存并同步左栏</button>
+                  </div>
+                </div>
+              </div>
+              <div class="talk-box" id="talk-2" hidden>
+                <strong>发给对方的沟通话术：</strong>“财务这边走公账入账需要打给签约主体同名对公账户；违约金按行业通用的万分之三来写，宽限期留 7 天走付款审批。”
+              </div>
+              <div class="ask-inline" id="ask-2" hidden>
+                <div style="display:flex;gap:6px;">
+                  <input class="input" id="ask-input-2" style="height:30px;font-size:12.5px;" placeholder="例如：如果对方确实只收个人卡，怎么补充书面收款授权降风险？" />
+                  <button class="btn primary sm" type="button" onclick="previewAskRewrite(2, document.getElementById('ask-input-2').value)">生成</button>
+                </div>
+                <div class="ask-compare" id="ask-preview-2" hidden>
+                  <div id="ask-preview-text-2"></div>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;">
+                    <button class="btn sm" type="button" onclick="document.getElementById('ask-preview-2').hidden=true">保留原版</button>
+                    <button class="btn primary sm" type="button" onclick="applyAskRewrite(2)">应用此版本</button>
+                  </div>
+                </div>
+              </div>
+              <div class="finding-actions">
+                <div style="display:flex;gap:6px;">
+                  <button class="btn sm" id="accept-btn-2" type="button" onclick="toggleAccept(2)">采纳修改</button>
+                  <button class="btn sm" type="button" onclick="startEdit(2)">微调措辞</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn sm" type="button" onclick="toggleBox('ask-2')">追问这条</button>
+                  <button class="btn sm" type="button" onclick="toggleBox('talk-2')">谈判话术</button>
+                  <button class="btn link sm" type="button" onclick="toggleIgnore(2)">忽略</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 风险卡 3（显性展示证据等级兜底标 + 完整 4 动作） -->
+            <div class="finding-card" id="finding-3" data-cat="bargain" data-accepted="false" data-ignored="false">
+              <div class="finding-head">
+                <span class="finding-title">3. 自动续租默认上浮 15%</span>
+                <div style="display:flex;gap:4px;">
+                  <span class="pill mute">实务谈判建议</span>
+                  <span class="pill warn">可谈筹码</span>
+                </div>
+              </div>
+              <p style="margin:0;font-size:13px;color:var(--muted);">
+                该条属于商业约定（未命中特定强制违法法条），若对方强势可优先保住前两条红线，本条作为让步筹码争取改为另行书面协商。
+              </p>
+              <div class="rewrite-box">
+                <div class="label" style="margin-bottom:4px;">建议修订措辞</div>
+                <div id="text-3">租赁期满前 60 日，双方另行书面协商续租事宜及租金标准，不再默认自动涨租续约；同等条件下承租方享有优先承租权。</div>
+                <div id="edit-3" hidden style="margin-top:6px;">
+                  <textarea class="input" id="edit-input-3" style="height:64px;font-size:12.5px;"></textarea>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:6px;">
+                    <button class="btn sm" type="button" onclick="cancelEdit(3)">取消</button>
+                    <button class="btn primary sm" type="button" onclick="saveEdit(3)">保存并同步左栏</button>
+                  </div>
+                </div>
+              </div>
+              <div class="talk-box" id="talk-3" hidden>
+                <strong>发给对方的沟通话术：</strong>“三年后市场行情变化大，第十一条咱们先不锁死自动涨 15%，到期前两个月双方按届时行情友好协商续约。”
+              </div>
+              <div class="ask-inline" id="ask-3" hidden>
+                <div style="display:flex;gap:6px;">
+                  <input class="input" id="ask-input-3" style="height:30px;font-size:12.5px;" placeholder="例如：如果房东坚持要写涨幅上限，帮我改为最高不超过 5%" />
+                  <button class="btn primary sm" type="button" onclick="previewAskRewrite(3, document.getElementById('ask-input-3').value)">生成</button>
+                </div>
+                <div class="ask-compare" id="ask-preview-3" hidden>
+                  <div id="ask-preview-text-3"></div>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;">
+                    <button class="btn sm" type="button" onclick="document.getElementById('ask-preview-3').hidden=true">保留原版</button>
+                    <button class="btn primary sm" type="button" onclick="applyAskRewrite(3)">应用此版本</button>
+                  </div>
+                </div>
+              </div>
+              <div class="finding-actions">
+                <div style="display:flex;gap:6px;">
+                  <button class="btn sm" id="accept-btn-3" type="button" onclick="toggleAccept(3)">采纳修改</button>
+                  <button class="btn sm" type="button" onclick="startEdit(3)">微调措辞</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn sm" type="button" onclick="toggleBox('ask-3')">追问这条</button>
+                  <button class="btn sm" type="button" onclick="toggleBox('talk-3')">谈判话术</button>
+                  <button class="btn link sm" type="button" onclick="toggleIgnore(3)">忽略</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 风险卡 4（缺失条款 + 完整 4 动作） -->
+            <div class="finding-card" id="finding-4" data-cat="missing" data-accepted="true" data-ignored="false">
+              <div class="finding-head">
+                <span class="finding-title">4. 结合对方失信风险，补充产权/转租授权与连带担保</span>
+                <span class="pill bad">缺失条款 · 主体联动</span>
+              </div>
+              <p style="margin:0;font-size:13px;color:var(--muted);">
+                企查查核验显示对方为失信被执行人且存在租赁纠纷被告记录，建议插入在第四条之后保护押金安全。
+                <button class="cite-bubble company" type="button" onclick="openModal('company')">企:1</button>
+              </p>
+              <div class="rewrite-box">
+                <div class="label" style="margin-bottom:4px;">建议补充条款（插入于第四条后）</div>
+                <div id="text-4">签约前出租方须出示不动产权证原件及大业主书面转租同意函；保证金调整为一个月租金。出租方法定代表人对本合同项下保证金退还及违约赔偿承担连带保证责任。</div>
+                <div id="edit-4" hidden style="margin-top:6px;">
+                  <textarea class="input" id="edit-input-4" style="height:68px;font-size:12.5px;"></textarea>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:6px;">
+                    <button class="btn sm" type="button" onclick="cancelEdit(4)">取消</button>
+                    <button class="btn primary sm" type="button" onclick="saveEdit(4)">保存并同步左栏</button>
+                  </div>
+                </div>
+              </div>
+              <div class="talk-box" id="talk-4" hidden>
+                <strong>发给对方的沟通话术：</strong>“财务这边对二房东转租有合规要求，麻烦签约时附上大业主书面转租同意函复印件，押金咱们先按押一付一落实。”
+              </div>
+              <div class="ask-inline" id="ask-4" hidden>
+                <div style="display:flex;gap:6px;">
+                  <input class="input" id="ask-input-4" style="height:30px;font-size:12.5px;" placeholder="例如：不想提法人连带担保怕谈崩，换成分期付押金怎么写？" />
+                  <button class="btn primary sm" type="button" onclick="previewAskRewrite(4, document.getElementById('ask-input-4').value)">生成</button>
+                </div>
+                <div class="ask-compare" id="ask-preview-4" hidden>
+                  <div id="ask-preview-text-4"></div>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;">
+                    <button class="btn sm" type="button" onclick="document.getElementById('ask-preview-4').hidden=true">保留原版</button>
+                    <button class="btn primary sm" type="button" onclick="applyAskRewrite(4)">应用此版本</button>
+                  </div>
+                </div>
+              </div>
+              <div class="finding-actions">
+                <div style="display:flex;gap:6px;">
+                  <button class="btn primary sm" id="accept-btn-4" type="button" onclick="toggleAccept(4)">已采纳补充</button>
+                  <button class="btn sm" type="button" onclick="startEdit(4)">微调措辞</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn sm" type="button" onclick="toggleBox('ask-4')">追问这条</button>
+                  <button class="btn sm" type="button" onclick="toggleBox('talk-4')">谈判话术</button>
+                  <button class="btn link sm" type="button" onclick="toggleIgnore(4)">忽略</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 精简底栏：去拥挤，更多导出收纳进下拉菜单 -->
+        <footer class="review-footer">
+          <div class="disclaimer">
+            以上内容由 AI 结合公开法规与商业数据生成，仅供经营合规初审参考，不构成执业律师正式法律意见；涉及大额签约、仲裁或诉讼请由执业律师终审。
+          </div>
+          <div class="page-meta">
+            <span class="label">已采纳 <strong class="mono" id="acceptedCount">2</strong> 处修改</span>
+            <button class="btn" type="button" onclick="openModal('wechat')">生成微信协商话术</button>
+            <div class="menu-wrap">
+              <button class="btn" type="button" aria-haspopup="menu" onclick="toggleExportMenu()">更多导出 ▾</button>
+              <div class="dropdown-panel" id="exportDropdown" hidden role="menu">
+                <button class="dropdown-item" type="button" role="menuitem" onclick="openExportModal('clean')">导出采纳净稿 Word（打印签字）</button>
+                <button class="dropdown-item" type="button" role="menuitem" onclick="openExportModal('report')">导出审查报告（.docx）</button>
+                <button class="dropdown-item" type="button" role="menuitem" onclick="openExportModal('lawyer')">导出律师交底包（.docx）</button>
+              </div>
+            </div>
+            <button class="btn primary" type="button" onclick="openExportModal('redline')">导出修订版 Word</button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- 视图 5：防篡改比对（支持预置 V1、格式过滤真实切换、完全一致态切换） -->
+      <section class="stage" id="view-contract-diff" hidden aria-label="合同防篡改比对">
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="合同与背调模式">
+            <button class="seg-btn" aria-pressed="false" type="button" onclick="switchState('contract-list')">合同深度审查</button>
+            <button class="seg-btn" aria-pressed="true" type="button" onclick="switchState('contract-diff')">防篡改比对</button>
+            <button class="seg-btn" aria-pressed="false" type="button" onclick="switchState('company-check')">合作方背调</button>
+          </div>
+          <div class="page-meta">
+            <button class="btn sm" type="button" onclick="toggleDiffConsistent()">切换演示：完全一致态</button>
+            <label style="font-size:13px;display:flex;align-items:center;gap:6px;">
+              <input type="checkbox" id="hideNoiseChk" checked onchange="toggleDiffNoise()" /> 隐藏纯格式与空格微调（已过滤 <span class="mono">14</span> 处）
+            </label>
+            <button class="btn primary sm" type="button">导出差异核对单</button>
+          </div>
+        </div>
+
+        <!-- 从已审合同自动预置 V1 提示（默认取已采纳修订净稿快照，支持一键切换原件） -->
+        <div class="alert-strip info" id="diffPresetBar" hidden>
+          <div>
+            <strong>已为您自动预置基准稿（V1 · <span id="diffV1SourceTag">已采纳修订净稿快照</span>）：</strong><span id="diffPresetName"></span>
+            <span class="label" style="display:block;">默认对比我方发出的修订净稿与对方终版，精准识别对方是否漏改或偷改其他条款</span>
+          </div>
+          <div class="page-meta">
+            <button class="btn sm" type="button" onclick="toggleDiffV1Source()">切换为原始上传原件</button>
+            <button class="btn primary sm" type="button" onclick="document.getElementById('diffPresetBar').hidden=true">模拟上传对方 V2 并比对</button>
+          </div>
+        </div>
+
+        <!-- 完全一致结论（COPY-09） -->
+        <div class="alert-strip ok" id="diffConsistentBanner" hidden>
+          <span><strong>两份合同核心条款完全一致，未发现实质修改。</strong>（已自动跳过 9 处空格、换行与页码格式差异，可安心盖章。）</span>
+        </div>
+
+        <!-- 发现高危篡改结论 -->
+        <div id="diffMismatchBlock">
+          <div class="alert-strip danger">
+            <span><strong>发现 2 处高危实质篡改</strong> · 基准初稿（V1 Word）与待签终版（V2 拍照件）在付款账期与违约金比例上存在重大变更，请核对后再盖章。</span>
+          </div>
+
+          <div class="diff-grid">
+            <div class="diff-col">
+              <div class="label" style="margin-bottom:8px;">基准初稿（V1）：2026-12-26 微信确认版.docx</div>
+              <p style="line-height:1.8;font-size:13.5px;">
+                <strong>第五条 结算与账期</strong><br />
+                甲方在验收合格并收到发票后 <span class="diff-del">15 个工作日</span> 内支付全部货款。
+              </p>
+              <p style="line-height:1.8;font-size:13.5px;margin-top:12px;">
+                <strong>第九条 违约责任</strong><br />
+                任意一方无故单方解约的，须向对方支付合同总额 <span class="diff-del">10%</span> 的违约金。
+              </p>
+              <div class="noise-diff" id="noiseLeft" hidden>[纯格式微调 · 已降噪] 页眉间距 +2px，第三条序号“（一）”改为“1.”</div>
+            </div>
+            <div class="diff-col">
+              <div class="label" style="margin-bottom:8px;">待签终版（V2）：对方打印件拍照（6 页 OCR）</div>
+              <p style="line-height:1.8;font-size:13.5px;">
+                <strong>第五条 结算与账期</strong><br />
+                甲方在验收合格并收到发票后 <span class="diff-add">60 个自然日</span> 内支付全部货款。
+                <span class="pill bad" style="margin-left:6px;">高危：回款期拉长 4 倍</span>
+              </p>
+              <p style="line-height:1.8;font-size:13.5px;margin-top:12px;">
+                <strong>第九条 违约责任</strong><br />
+                <span class="diff-add">乙方</span>无故单方解约的，须向对方支付合同总额 <span class="diff-add">30%</span> 的违约金。
+                <span class="pill bad" style="margin-left:6px;">高危：变为单方惩罚且提高 3 倍</span>
+              </p>
+              <div class="noise-diff" id="noiseRight" hidden>[纯格式微调 · 已降噪] 仅排版与编号样式变化，无实质权利义务变动</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 6：合作方背调（全端同源 + 防小微误杀 + 商标 3 维核验） -->
+      <section class="stage" id="view-company-check" hidden aria-label="合作方背调工作台">
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="合同与背调模式">
+            <button class="seg-btn" aria-pressed="false" type="button" onclick="switchState('contract-list')">合同深度审查</button>
+            <button class="seg-btn" aria-pressed="false" type="button" onclick="switchState('contract-diff')">防篡改比对</button>
+            <button class="seg-btn" aria-pressed="true" type="button" onclick="switchState('company-check')">合作方背调</button>
+          </div>
+          <span class="label">全端档案同步 · 本企业 24 小时内回看同一家公司 0 积分（强制刷新扣 10 积分）</span>
+        </div>
+
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px;">
+          <input class="input" style="flex:1;min-width:260px;" placeholder="输入供应商、房东、加盟商或赊账客户公司全称 / 统一社会信用代码" />
+          <label style="font-size:13px;display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" checked /> 叠加商标 3 维核验（注册状态 / 核定类别 / 权利人一致性）
+          </label>
+          <button class="btn primary" type="button" onclick="openModal('company')">开始风控体检（预计 10 积分）</button>
+        </div>
+
+        <h2 class="h2" style="margin-bottom:10px;">历史合作方背调档案</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>企业名称</th>
+              <th>风控评级</th>
+              <th>关键风险摘要（精准防小微误杀）</th>
+              <th>来源</th>
+              <th>核验时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>杭州鼎盛商业管理有限公司</strong></td>
+              <td><span class="pill bad">红灯高危</span></td>
+              <td>失信被执行 1 条 · 房屋租赁纠纷被告 2 条 · 实缴 0 万且涉诉</td>
+              <td>合同审查联动</td>
+              <td class="mono">2026-12-29 14:15</td>
+              <td><button class="btn link sm" type="button" onclick="openModal('company')">查看背调</button></td>
+            </tr>
+            <tr>
+              <td><strong>苏州鲜味冷链供应链有限公司</strong></td>
+              <td><span class="pill warn">黄灯提醒</span></td>
+              <td>成立 9 个月 + 实缴 0 万 + 参保 0 人（空壳组合预警）· 建议货到付款</td>
+              <td>总管家对话流</td>
+              <td class="mono">2026-12-27 11:02</td>
+              <td><button class="btn link sm" type="button" onclick="openModal('company')">查看背调</button></td>
+            </tr>
+            <tr>
+              <td><strong>义乌晨光餐饮耗材商行（小微）</strong></td>
+              <td><span class="pill ok">绿灯正常</span></td>
+              <td>正常存续 6 年 · 无司法/经营负面（认缴期未到实缴 0 万不误打黄灯）</td>
+              <td>法务合规页</td>
+              <td class="mono">2026-12-25 16:40</td>
+              <td><button class="btn link sm" type="button" onclick="openModal('company')">查看背调</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 视图 7：营销合规留痕（图文海报联合深审 + 双版切换 + 0分复检 + 活动细则 + 原子词反哺弹窗） -->
+      <section class="stage" id="view-marketing-audit" hidden aria-label="营销合规留痕">
+        <div class="toolbar">
+          <strong style="font-size:15px;">营销文案 / 海报菜单 / 活动规则深度体检（文本 + 最多 5 张图打包 5 积分）</strong>
+          <div class="page-meta">
+            <select class="input" style="width:150px;height:32px;" aria-label="发布渠道">
+              <option>抖音 / 小红书</option>
+              <option>美团 / 大众点评</option>
+              <option>微信朋友圈</option>
+              <option>线下门店海报/价目表</option>
+            </select>
+            <button class="btn sm" type="button" onclick="openModal('viral-inline')">演示：追爆中心内联体检</button>
+            <button class="btn primary" type="button">开始合规深审（预计 5 积分）</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+          <div class="field">
+            <label class="label" for="mktInput">待审文案或活动细则</label>
+            <textarea id="mktInput" class="input" style="height:104px;">周年庆全城效果最好，3天彻底根治痘印！原价 1980 元现价 199 元，本活动最终解释权归本店所有。</textarea>
+            <div class="label" style="margin-top:4px;">已附带海报 / 价目表图片（2 / 5 张 · 自动 OCR 联合审查）</div>
+            <div class="poster-row">
+              <div class="poster-card">
+                <span>🖼 周年庆主海报.png</span>
+                <span class="pill warn">OCR 检出“全城第一”</span>
+              </div>
+              <div class="poster-card">
+                <span>🖼 门店价目表.jpg</span>
+                <span class="pill bad">缺划线价基准</span>
+              </div>
+              <button class="btn sm" type="button">+ 添加海报图片</button>
+            </div>
+          </div>
+
+          <div style="border:1px solid var(--outline);border-radius:10px;padding:12px 14px;">
+            <div class="finding-head">
+              <strong style="font-size:13.5px;">本次审校结论：命中 3 处高风险（含海报 OCR）</strong>
+              <button class="btn sm" id="pushWordsBtn" type="button" onclick="openModal('push-words')">一键加入企业禁用词库</button>
+            </div>
+            <p style="font-size:13px;color:var(--muted);margin:4px 0 8px;">
+              “全城效果最好”“彻底根治”“最终解释权归本店所有”及价目表未标原价基准分别触犯广告法、价格法与消保法；参考同类市监处罚决定（罚款 2.5 万元）。
+              <button class="cite-bubble" type="button" onclick="openModal('law')">法:2</button>
+              <button class="cite-bubble penalty" type="button" onclick="openModal('penalty')">罚:1</button>
+            </p>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <div class="segmented" role="group" aria-label="改写风格切换">
+                <button class="seg-btn" id="rw-seed" aria-pressed="true" type="button" onclick="switchMktRewrite('seed')">种草转化版</button>
+                <button class="seg-btn" id="rw-safe" aria-pressed="false" type="button" onclick="switchMktRewrite('safe')">绝对稳妥版</button>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn sm" type="button" onclick="runFreeDfaCheck()">手改后 0 分复检</button>
+                <button class="btn link sm" type="button" onclick="toggleBox('promoRuleBox')">配套生成活动细则</button>
+              </div>
+            </div>
+            <div class="rewrite-box" id="mktRewriteText">
+              门店周年庆招牌护理体验，帮助温和改善肌肤状态。日常门市价 1980 元（以本店过去 7 日实际成交记录为准），活动体验价 199 元，有效期 30 天，未核销随时全额退。
+            </div>
+            <div id="dfaCheckOk" hidden class="label" style="color:var(--success);margin-top:6px;">✓ 980 词库复检通过（本次 0 积分）</div>
+            <div id="promoRuleBox" hidden class="check-list-box" style="margin-top:8px;font-size:12.5px;">
+              <strong>配套《合规活动细则与补充说明》（可直接放海报底部）：</strong><br />
+              活动时间：2026 年 12 月 30 日–2027 年 1 月 15 日；适用门店：城西银泰店；划线价指活动前 7 日内本店同项目实际成交价；未使用随时全额退，如遇疑问请联系门店客服协商解决。
+            </div>
+          </div>
+        </div>
+
+        <h2 class="h2" style="margin-bottom:10px;">历史审查留痕</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>送审内容摘要</th>
+              <th>来源</th>
+              <th>发布渠道</th>
+              <th>结论</th>
+              <th>送审人与时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>周年庆全城效果最好，3天彻底根治痘印…（+2 张海报）</td>
+              <td>法务合规页</td>
+              <td>抖音 / 小红书</td>
+              <td><span class="pill bad">高危 · 已改写</span></td>
+              <td>王店长 · <span class="mono">2026-12-29 14:20</span></td>
+              <td><button class="btn link sm" type="button" onclick="openModal('penalty')">查看留痕</button></td>
+            </tr>
+            <tr>
+              <td>冬季滋补火锅双人餐团购活动细则</td>
+              <td>追爆中心（内联回填）</td>
+              <td>美团 / 大众点评</td>
+              <td><span class="pill ok">合规通过</span></td>
+              <td>林运营 · <span class="mono">2026-12-28 19:05</span></td>
+              <td><button class="btn link sm" type="button" onclick="openModal('viral-inline')">查看留痕</button></td>
+            </tr>
+            <tr>
+              <td>杭州城西好吃的私房菜推荐门店名片</td>
+              <td>AI 搜索获客（内联回填）</td>
+              <td>AI 搜索名片</td>
+              <td><span class="pill ok">合规通过</span></td>
+              <td>林运营 · <span class="mono">2026-12-27 16:12</span></td>
+              <td><button class="btn link sm" type="button">查看留痕</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 视图 8：词库与红线（3 分段全真实切换 + 运营只读词库说明） -->
+      <section class="stage" id="view-rules" hidden aria-label="企业词库与红线">
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="词库与规范子视图">
+            <button class="seg-btn" id="rule-seg-entries" aria-pressed="true" type="button" onclick="switchRuleSub('entries')">企业词库</button>
+            <button class="seg-btn" id="rule-seg-policy" aria-pressed="false" type="button" onclick="switchRuleSub('policy')">触达与 AI 规范</button>
+            <button class="seg-btn" id="rule-seg-play" aria-pressed="false" type="button" onclick="switchRuleSub('play')">检测与改写试跑</button>
+          </div>
+          <span class="label">原「设置 → 合规与词库」已整合至此（旧链接自动跳转）· 运营角色可只读看词库与试跑</span>
+        </div>
+
+        <div id="rule-pane-entries">
+          <table>
+            <thead>
+              <tr><th>企业词条</th><th>规则类型</th><th>适用范围</th><th>来源</th><th>状态</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>彻底根治</strong></td>
+                <td><span class="pill bad">企业禁用黑名单</span></td>
+                <td>全门店外发内容</td>
+                <td>营销深审原子词反哺</td>
+                <td><span class="pill ok">已生效</span></td>
+              </tr>
+              <tr>
+                <td><strong>最终解释权归本店所有</strong></td>
+                <td><span class="pill bad">企业禁用黑名单</span></td>
+                <td>全门店外发内容</td>
+                <td>营销深审原子词反哺</td>
+                <td><span class="pill ok">已生效</span></td>
+              </tr>
+              <tr>
+                <td><strong>非遗手作</strong></td>
+                <td><span class="pill info">资质白名单</span></td>
+                <td>全门店外发内容</td>
+                <td>老板提交资质获批</td>
+                <td><span class="pill ok">已生效</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="rule-pane-policy" hidden>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="label">静默免打扰时段</div><strong>21:00 – 次日 08:30</strong></div>
+            <div class="kv-item"><div class="label">客户群每日触达上限</div><strong class="mono">每群每日 1 次</strong></div>
+            <div class="kv-item"><div class="label">高危违禁词发布拦截</div><strong>强制阻断 + 建议改写</strong></div>
+          </div>
+        </div>
+
+        <div id="rule-pane-play" hidden>
+          <div class="field" style="max-width:640px;">
+            <label class="label" for="playInput">输入测试文案（0 积分即时运行 980 企业词库检测）</label>
+            <textarea id="playInput" class="input" style="height:80px;">欢迎来店体验非遗手作茶点，三天彻底根治亚健康。</textarea>
+            <div style="margin-top:8px;display:flex;align-items:center;gap:10px;">
+              <button class="btn primary sm" type="button" onclick="document.getElementById('playRes').hidden=false">立即试跑检测（0 积分）</button>
+              <span id="playRes" hidden class="label" style="color:var(--danger);">命中黑名单「彻底根治」· 白名单放行「非遗手作」</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 9：首次空态 -->
+      <section class="stage" id="view-empty" hidden aria-label="合同审查首次空态">
+        <div class="upload-zone">
+          <h2 class="h2">上传合同，3 秒识别双方主体，1 分钟排查条款陷阱与对方公司底细</h2>
+          <p class="label" style="margin:6px 0 16px;">支持 PDF、Word（.docx）或最多 20 张连续合同拍照图片（支持拖拽调序与清晰度检测），单文件最大 20 MB</p>
+          <button class="btn primary" type="button" onclick="switchState('quick-scan')">选择合同文件（模拟上传进入 3 秒快扫）</button>
+          <div class="privacy-note" style="margin-top:10px;">您的合同原件仅归属本企业加密存储，绝不用于模型训练，支持随时一键彻底删除。</div>
+        </div>
+        <div class="demo-grid">
+          <div class="demo-card">
+            <strong>商铺租赁合同</strong>
+            <p class="label" style="margin:4px 0 0;">重点排查：消防/证照办不出退押金、私户收款陷阱、免租期、自动涨租续约与二房东失信风险。</p>
+          </div>
+          <div class="demo-card">
+            <strong>达人探店 / 代运营协议</strong>
+            <p class="label" style="margin:4px 0 0;">重点排查：视频保留时长、肖像与素材二次商用授权、交付验收标准与违约退款。</p>
+          </div>
+          <div class="demo-card">
+            <strong>供货采购 / 代理加盟合同</strong>
+            <p class="label" style="margin:4px 0 0;">重点排查：对方商标 3 维真伪（状态/类别/权利人）、货品验收期、账期与违约金对等。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 10：运营受限态 -->
+      <section class="stage" id="view-operator-denied" hidden aria-label="无权限提示">
+        <div style="text-align:center;padding:44px 16px;">
+          <h2 class="h2">合同审查与劳资敏感事务仅限老板或授权店长使用，如需协助请联系管理员。</h2>
+          <p class="label" style="margin:8px 0 18px;">您仍可正常使用「营销合规留痕」，并在「词库与红线」只读查看企业禁用词库与使用检测改写试跑。</p>
+          <div style="display:flex;justify-content:center;gap:10px;">
+            <button class="btn" type="button" onclick="switchState('rules', true)">只读查看企业词库</button>
+            <button class="btn primary" type="button" onclick="switchState('marketing-audit', true)">前往营销合规留痕</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 统一单层居中弹窗（严禁抽屉与弹窗套弹窗） -->
+  <div class="modal-backdrop" id="detailModal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box">
+      <header class="modal-head">
+        <h2 class="h2" id="modalTitle">详情</h2>
+        <button class="btn sm" type="button" onclick="closeModal()">关闭</button>
+      </header>
+      <div class="modal-body" id="modalBody"></div>
+      <footer class="modal-foot" id="modalFoot">
+        <button class="btn" type="button" onclick="closeModal()">关闭</button>
+        <button class="btn primary" id="modalActionBtn" type="button" onclick="modalPrimaryAction()">确定</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 底部静态原型状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <strong>905 v3.1 全闭环原型</strong>
+    <span class="sep">|</span>
+    <button type="button" data-st="contract-list" aria-pressed="true" onclick="switchState('contract-list')">合同档案列表</button>
+    <button type="button" data-st="quick-scan" aria-pressed="false" onclick="switchState('quick-scan')">3秒快扫</button>
+    <button type="button" data-st="review-progress" aria-pressed="false" onclick="switchState('review-progress')">异步进度</button>
+    <button type="button" data-st="contract-review" aria-pressed="false" onclick="switchState('contract-review')">审阅对照台</button>
+    <button type="button" data-st="contract-diff" aria-pressed="false" onclick="switchState('contract-diff')">防篡改比对</button>
+    <button type="button" data-st="company-check" aria-pressed="false" onclick="switchState('company-check')">合作方背调</button>
+    <button type="button" data-st="marketing-audit" aria-pressed="false" onclick="switchState('marketing-audit')">营销留痕</button>
+    <button type="button" data-st="rules" aria-pressed="false" onclick="switchState('rules')">词库红线</button>
+    <button type="button" data-st="empty" aria-pressed="false" onclick="switchState('empty')">首次空态</button>
+    <button type="button" data-st="credit-block" aria-pressed="false" onclick="switchState('credit-block')">余额不足</button>
+    <button type="button" data-st="degraded" aria-pressed="false" onclick="switchState('degraded')">上游降级</button>
+    <button type="button" data-st="operator" aria-pressed="false" onclick="switchState('operator')">运营受限</button>
+    <span class="sep">|</span>
+    <button type="button" onclick="openModal('viral-inline')">931内联体检</button>
+    <button type="button" onclick="openExportModal('redline')">导出+签前自查</button>
+    <button type="button" onclick="openModal('push-words')">反哺980词库</button>
+  </div>
+
+  <script>
+    const VIEWS = [
+      'contract-list', 'quick-scan', 'review-progress', 'contract-review',
+      'contract-diff', 'company-check', 'marketing-audit', 'rules', 'empty', 'operator-denied'
+    ];
+    let askRemaining = 5;
+    let currentModalKind = '';
+    let pendingDeleteId = null;
+    let pendingAskDraft = {};
+    let currentFactBtn = null;
+    let isOperatorMode = false;
+    let viralStep = 'edit';
+    let viralTitleText = '杭州城西全城最好周年庆护肤体验';
+    let viralBodyText = '周年庆全城效果最好，3天彻底根治痘印！原价 1980 元现价 199 元，本活动最终解释权归本店所有。';
+
+    function applyRoleChrome() {
+      document.getElementById('tab-contracts').hidden = isOperatorMode;
+      document.getElementById('topPrimaryBtn').hidden = isOperatorMode;
+      document.getElementById('pushWordsBtn').hidden = isOperatorMode;
+      document.getElementById('rule-seg-policy').hidden = isOperatorMode;
+      document.getElementById('roleBadge').textContent = isOperatorMode
+        ? '当前视角：门店运营（营销与词库只读）'
+        : '当前视角：老板（全租户 · 多门店）';
+    }
+
+    function switchState(state, keepRole = false) {
+      if (!keepRole && state !== 'operator') isOperatorMode = false;
+      VIEWS.forEach((id) => { document.getElementById('view-' + id).hidden = true; });
+      document.getElementById('degradedLawBanner').hidden = true;
+      document.getElementById('degradedQccBanner').hidden = true;
+      document.getElementById('qccRiskBar').hidden = false;
+      document.getElementById('creditBlockBanner').hidden = true;
+      document.getElementById('pointsDisplay').textContent = '1,280';
+
+      document.querySelectorAll('.tab-btn').forEach((b) => b.setAttribute('aria-selected', 'false'));
+      document.querySelectorAll('.proto-bar button[data-st]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.st === state));
+      });
+
+      if (state === 'operator') {
+        isOperatorMode = true;
+        applyRoleChrome();
+        document.getElementById('view-operator-denied').hidden = false;
+        return;
+      }
+
+      applyRoleChrome();
+
+      if (state === 'degraded') {
+        document.getElementById('view-contract-review').hidden = false;
+        document.getElementById('tab-contracts').setAttribute('aria-selected', 'true');
+        document.getElementById('degradedLawBanner').hidden = false;
+        document.getElementById('degradedQccBanner').hidden = false;
+        document.getElementById('qccRiskBar').hidden = true;
+        return;
+      }
+      if (state === 'credit-block') {
+        document.getElementById('view-quick-scan').hidden = false;
+        document.getElementById('tab-contracts').setAttribute('aria-selected', 'true');
+        document.getElementById('creditBlockBanner').hidden = false;
+        document.getElementById('pointsDisplay').textContent = '12';
+        return;
+      }
+
+      document.getElementById('view-' + state).hidden = false;
+      if (['contract-list', 'quick-scan', 'review-progress', 'contract-review', 'contract-diff', 'company-check', 'empty'].includes(state)) {
+        document.getElementById('tab-contracts').setAttribute('aria-selected', 'true');
+      } else if (state === 'marketing-audit') {
+        document.getElementById('tab-marketing').setAttribute('aria-selected', 'true');
+      } else if (state === 'rules') {
+        document.getElementById('tab-rules').setAttribute('aria-selected', 'true');
+        if (isOperatorMode) switchRuleSub('entries');
+      }
+    }
+
+    /* 合同列表筛选与串联 */
+    function filterContractRows(status, btn) {
+      btn.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#contractTableBody tr').forEach((tr) => {
+        tr.hidden = status !== 'all' && tr.dataset.status !== status;
+      });
+    }
+
+    function openQuickScanWithMode(mode) {
+      switchState('quick-scan');
+      document.getElementById('photoStrip').hidden = mode !== 'photo';
+    }
+
+    function startDiffFromContract(name) {
+      switchState('contract-diff');
+      document.getElementById('diffPresetName').textContent = name;
+      document.getElementById('diffPresetBar').hidden = false;
+    }
+
+    function syncRowStatus() {
+      const val = document.getElementById('contractStatusSel').value;
+      const badge = document.getElementById('rowStatus-c1');
+      if (badge) {
+        badge.textContent = val;
+        badge.closest('tr').dataset.status = val;
+      }
+    }
+
+    /* 3 秒快扫交互 */
+    function toggleQuickScanScenario(kind) {
+      if (kind === 'photo') {
+        const el = document.getElementById('photoStrip');
+        el.hidden = !el.hidden;
+      } else if (kind === 'natural') {
+        const hint = document.getElementById('naturalPersonHint');
+        const on = hint.hidden;
+        hint.hidden = !on;
+        document.getElementById('partyAName').textContent = on ? '张建国（自然人房东）' : '杭州鼎盛商业管理有限公司';
+        document.getElementById('qccCheckToggle').checked = !on;
+        document.getElementById('qccCheckToggle').disabled = on;
+        document.getElementById('qccCheckLabel').textContent = on
+          ? '自然人签约自动跳过工商背调（附房产证与身份证核对清单）'
+          : '同步核验签约对方工商与司法风险';
+      } else if (kind === 'alias') {
+        const el = document.getElementById('aliasCandidates');
+        el.hidden = !el.hidden;
+        if (!el.hidden) document.getElementById('partyAName').textContent = '鼎盛商管（合同简称）';
+      }
+    }
+
+    function selectAlias(fullName) {
+      document.getElementById('partyAName').textContent = fullName;
+      document.getElementById('partyAInput').value = fullName;
+      document.getElementById('aliasCandidates').hidden = true;
+    }
+
+    function onContractTypeChange() {
+      const v = document.getElementById('contractTypeSel').value;
+      document.getElementById('franchiseIprHint').hidden = v !== 'franchise';
+    }
+
+    function togglePartyEdit(which) {
+      const box = document.getElementById(which === 'a' ? 'partyAEditBox' : 'partyBEditBox');
+      box.hidden = !box.hidden;
+    }
+
+    function savePartyName(which) {
+      const input = document.getElementById(which === 'a' ? 'partyAInput' : 'partyBInput');
+      const span = document.getElementById(which === 'a' ? 'partyAName' : 'partyBName');
+      if (input.value.trim()) span.textContent = input.value.trim();
+      togglePartyEdit(which);
+    }
+
+    function toggleThirdParty() {
+      const box = document.getElementById('thirdPartyBox');
+      box.hidden = !box.hidden;
+    }
+
+    function setStrictness(mode) {
+      document.getElementById('strict-bal').setAttribute('aria-pressed', String(mode === 'bal'));
+      document.getElementById('strict-full').setAttribute('aria-pressed', String(mode === 'full'));
+    }
+
+    function toggleCheckChip(btn) {
+      const next = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(next));
+      btn.textContent = (next ? '✓ ' : '') + btn.textContent.replace(/^✓\s*/, '');
+    }
+
+    function pickParty(which) {
+      const isA = which === 'a';
+      document.getElementById('party-a').classList.toggle('picked', isA);
+      document.getElementById('party-b').classList.toggle('picked', !isA);
+      document.getElementById('party-a-hint').textContent = isA
+        ? '当前已选为我方立场，将站在出租方利益排查收租与免责保障'
+        : '已自动锁定为签约对方，将调用企查查核验工商与失信风险';
+      document.getElementById('party-b-hint').textContent = isA
+        ? '已自动锁定为签约对方，将调用企查查核验工商与失信风险'
+        : '当前已选为我方立场，将站在承租方利益重点排查押金、消防与违约陷阱';
+    }
+
+    /* 异步进度态交互 */
+    function leaveAndNotify() {
+      switchState('contract-list');
+      setTimeout(() => { document.getElementById('bgDoneBanner').hidden = false; }, 500);
+    }
+
+    function openReviewedFromToast() {
+      document.getElementById('bgDoneBanner').hidden = true;
+      switchState('contract-review');
+    }
+
+    function openCancelSettlementModal() {
+      currentModalKind = 'cancel-settlement';
+      document.getElementById('modalTitle').textContent = '确认终止本次合同深度审查？';
+      const act = document.getElementById('modalActionBtn');
+      act.hidden = false;
+      act.className = 'btn danger';
+      act.textContent = '确认终止并按已消耗结算';
+      document.getElementById('modalBody').innerHTML = `
+        <div class="alert-strip warn" style="margin-bottom:10px;">
+          <span><strong>计费说明：</strong>本次审查已进入执行阶段并完成企查查主体核验，主动终止将按已实际消耗结算 <strong>10 积分</strong>，剩余 <strong>20 积分</strong>自动退回余额；若使用体验版免费次数，进入执行后主动终止不回滚体验次数。</span>
+        </div>
+        <p class="label" style="margin:0;">已完成的主体背调结果将同步保留在「合作方背调」档案中，不会浪费。仅系统异常失败时 100% 退还全部积分。</p>`;
+      document.getElementById('detailModal').hidden = false;
+    }
+
+    function toggleDiffV1Source() {
+      const tag = document.getElementById('diffV1SourceTag');
+      tag.textContent = tag.textContent.includes('净稿') ? '原始上传原件' : '已采纳修订净稿快照';
+    }
+
+    /* 审阅台交互 */
+    function toggleFacts() {
+      const grid = document.getElementById('factsGrid');
+      const txt = document.getElementById('factsToggleText');
+      grid.hidden = !grid.hidden;
+      txt.textContent = grid.hidden ? '展开' : '收起';
+    }
+
+    function openFactEdit(btn, label) {
+      currentFactBtn = btn;
+      const strong = btn.querySelector('strong');
+      document.getElementById('factEditLabel').textContent = `修正「${label}」：`;
+      document.getElementById('factEditInput').value = strong.textContent.trim();
+      document.getElementById('factInlineEditor').hidden = false;
+      document.getElementById('factEditInput').focus();
+    }
+
+    function saveFactEdit() {
+      const val = document.getElementById('factEditInput').value.trim();
+      if (currentFactBtn && val) {
+        currentFactBtn.querySelector('strong').textContent = val;
+        currentFactBtn.classList.add('flash-updated');
+        setTimeout(() => currentFactBtn.classList.remove('flash-updated'), 1200);
+      }
+      document.getElementById('factInlineEditor').hidden = true;
+    }
+
+    function focusFinding(idx) {
+      [1, 2, 3].forEach((n) => {
+        document.getElementById('clause-' + n).classList.toggle('selected', n === idx);
+        document.getElementById('finding-' + n).classList.toggle('active', n === idx);
+      });
+    }
+
+    function filterFindings(cat, btn) {
+      btn.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('#view-contract-review .finding-card').forEach((card) => {
+        card.hidden = cat !== 'all' && card.dataset.cat !== cat;
+      });
+    }
+
+    function acceptAllRedlines() {
+      [1, 2].forEach((idx) => {
+        const card = document.getElementById('finding-' + idx);
+        if (card.dataset.accepted !== 'true') toggleAccept(idx);
+      });
+    }
+
+    function toggleBox(id) {
+      const el = document.getElementById(id);
+      el.hidden = !el.hidden;
+    }
+
+    function toggleAccept(idx) {
+      const card = document.getElementById('finding-' + idx);
+      const next = card.dataset.accepted !== 'true';
+      card.dataset.accepted = String(next);
+      card.dataset.ignored = 'false';
+      card.classList.remove('ignored');
+      const btn = document.getElementById('accept-btn-' + idx);
+      btn.classList.toggle('primary', next);
+      btn.textContent = idx === 4 ? (next ? '已采纳补充' : '采纳补充') : (next ? '已采纳（点此撤销）' : '采纳修改');
+
+      if (idx >= 1 && idx <= 3) {
+        document.getElementById('clause-' + idx + '-normal').hidden = next;
+        document.getElementById('clause-' + idx + '-redline').hidden = !next;
+      }
+      if (idx === 4) {
+        document.getElementById('missing-insert-4').hidden = !next;
+      }
+      recountAccepted();
+    }
+
+    function toggleIgnore(idx) {
+      const card = document.getElementById('finding-' + idx);
+      const ignored = card.dataset.ignored !== 'true';
+      card.dataset.ignored = String(ignored);
+      card.classList.toggle('ignored', ignored);
+      if (ignored && card.dataset.accepted === 'true') {
+        toggleAccept(idx);
+        card.dataset.ignored = 'true';
+        card.classList.add('ignored');
+      }
+    }
+
+    function startEdit(idx) {
+      document.getElementById('edit-input-' + idx).value = document.getElementById('text-' + idx).textContent.trim();
+      document.getElementById('edit-' + idx).hidden = false;
+    }
+
+    function cancelEdit(idx) {
+      document.getElementById('edit-' + idx).hidden = true;
+    }
+
+    function saveEdit(idx) {
+      const val = document.getElementById('edit-input-' + idx).value.trim();
+      if (val) {
+        document.getElementById('text-' + idx).textContent = val;
+        const ins = document.getElementById('clause-' + idx + '-ins-text');
+        if (ins) ins.textContent = val;
+      }
+      document.getElementById('edit-' + idx).hidden = true;
+    }
+
+    function previewAskRewrite(idx, prompt) {
+      if (!prompt || !prompt.trim() || askRemaining <= 0) return;
+      askRemaining -= 1;
+      document.getElementById('askRemain').textContent = String(askRemaining);
+      let draft = '';
+      if (idx === 1 && prompt.includes('15 个工作日')) {
+        draft = '出租方承诺提供齐全的房屋产权证明及消防验收合格文件。若因房屋产权瑕疵或主体消防不达标导致承租方在 45 日内无法办理营业执照及餐饮许可的，承租方有权无责解除合同，出租方须在 15 个工作日内全额无息退还保证金及已付租金。';
+      } else if (idx === 2) {
+        draft = '如出租方确需指定个人账户代收租金，出租方须在签约当日出具加盖公司公章的《书面收款委托授权书》，并明确款项转入指定账户即视为承租方已履行付款义务。逾期超过 7 日按未付当期租金万分之三计违约金。';
+      } else if (idx === 3) {
+        draft = '租赁期满前 60 日，双方另行书面协商续租事宜；如续租，新租金涨幅最高不超过原租金的 5%，且同等条件下承租方享有优先承租权。';
+      } else if (idx === 4) {
+        draft = '签约前出租方须出示不动产权证原件及大业主书面转租同意函；保证金改为签约付一个月、开业满 30 日且证照齐备后再补付剩余部分。';
+      } else {
+        draft = '出租方承诺提供齐全的房屋产权证明及消防验收合格文件。若因房屋产权或主体消防原因无法办证导致解约的，出租方须在 5 个工作日内全额退还保证金；每逾期一日按应退金额的万分之三支付资金占用息。';
+      }
+      pendingAskDraft[idx] = draft;
+      document.getElementById('ask-preview-text-' + idx).textContent = draft;
+      document.getElementById('ask-preview-' + idx).hidden = false;
+    }
+
+    function applyAskRewrite(idx) {
+      const draft = pendingAskDraft[idx];
+      if (!draft) return;
+      document.getElementById('text-' + idx).textContent = draft;
+      const ins = document.getElementById('clause-' + idx + '-ins-text');
+      if (ins) ins.textContent = draft;
+      document.getElementById('ask-preview-' + idx).hidden = true;
+      document.getElementById('ask-' + idx).hidden = true;
+    }
+
+    function recountAccepted() {
+      const count = document.querySelectorAll('#view-contract-review .finding-card[data-accepted="true"]').length;
+      document.getElementById('acceptedCount').textContent = String(count);
+    }
+
+    function toggleExportMenu() {
+      const el = document.getElementById('exportDropdown');
+      el.hidden = !el.hidden;
+    }
+
+    /* 防篡改比对交互 */
+    function toggleDiffNoise() {
+      const hide = document.getElementById('hideNoiseChk').checked;
+      document.getElementById('noiseLeft').hidden = hide;
+      document.getElementById('noiseRight').hidden = hide;
+    }
+
+    function toggleDiffConsistent() {
+      const ok = document.getElementById('diffConsistentBanner');
+      const mis = document.getElementById('diffMismatchBlock');
+      const showOk = ok.hidden;
+      ok.hidden = !showOk;
+      mis.hidden = showOk;
+    }
+
+    /* 营销合规与词库交互 */
+    function switchMktRewrite(style) {
+      document.getElementById('rw-seed').setAttribute('aria-pressed', String(style === 'seed'));
+      document.getElementById('rw-safe').setAttribute('aria-pressed', String(style === 'safe'));
+      document.getElementById('mktRewriteText').textContent = style === 'seed'
+        ? '门店周年庆招牌护理体验，帮助温和改善肌肤状态。日常门市价 1980 元（以本店过去 7 日实际成交记录为准），活动体验价 199 元，有效期 30 天，未核销随时全额退。'
+        : '周年庆进店可享单次基础皮肤清洁护理体验，活动体验价 199 元，原日常标价 1980 元（见店内价目表）。活动细则见店内公示，未使用支持全额退款。';
+    }
+
+    function runFreeDfaCheck() {
+      const el = document.getElementById('dfaCheckOk');
+      el.hidden = false;
+    }
+
+    function switchRuleSub(sub) {
+      ['entries', 'policy', 'play'].forEach((k) => {
+        document.getElementById('rule-seg-' + k).setAttribute('aria-pressed', String(k === sub));
+        document.getElementById('rule-pane-' + k).hidden = k !== sub;
+      });
+    }
+
+    /* 居中弹窗集合 */
+    function openDeleteModal(rowId, name) {
+      pendingDeleteId = rowId;
+      currentModalKind = 'delete-confirm';
+      document.getElementById('modalTitle').textContent = '确认删除并彻底销毁合同原件？';
+      const act = document.getElementById('modalActionBtn');
+      act.hidden = false;
+      act.className = 'btn danger';
+      act.textContent = '确认删除并物理销毁';
+      document.getElementById('modalBody').innerHTML = `
+        <p style="margin:0 0 10px;">您正在删除 <strong>${name}</strong>。</p>
+        <div class="alert-strip danger" style="margin-bottom:0;">
+          <span>删除后将同步物理销毁加密存储中的合同原件、多页拍照与解析缓存，不可恢复，确保商业合同零残留。</span>
+        </div>`;
+      document.getElementById('detailModal').hidden = false;
+    }
+
+    function openExportModal(defaultMode) {
+      document.getElementById('exportDropdown').hidden = true;
+      currentModalKind = 'export';
+      document.getElementById('modalTitle').textContent = '导出交付物与签字盖章前防坑自查（0 积分）';
+      const act = document.getElementById('modalActionBtn');
+      act.hidden = false;
+      act.className = 'btn primary';
+      act.textContent = '立即导出下载';
+      document.getElementById('modalBody').innerHTML = `
+        <div class="label" style="margin-bottom:8px;">选择导出版本（原件为 .docx，自动保留表格与签字盖章栏）：</div>
+        <div style="display:grid;gap:8px;" id="exportModeGroup">
+          <label class="party-card ${defaultMode === 'redline' ? 'picked' : ''}" style="padding:10px 12px;cursor:pointer;">
+            <span class="party-radio-row"><input type="radio" name="expMode" onchange="highlightExportCard(this)" ${defaultMode === 'redline' ? 'checked' : ''} /> <strong>修订留痕版 Word（推荐发给对方谈）</strong> — 原位注入 Word 原生红色删除线、蓝色新增与批注</span>
+          </label>
+          <label class="party-card ${defaultMode === 'clean' ? 'picked' : ''}" style="padding:10px 12px;cursor:pointer;">
+            <span class="party-radio-row"><input type="radio" name="expMode" onchange="highlightExportCard(this)" ${defaultMode === 'clean' ? 'checked' : ''} /> <strong>采纳净稿版 Word（定稿直接打印签字）</strong> — 已应用全部已采纳修改，无批注杂痕</span>
+          </label>
+          <label class="party-card ${defaultMode === 'report' ? 'picked' : ''}" style="padding:10px 12px;cursor:pointer;">
+            <span class="party-radio-row"><input type="radio" name="expMode" onchange="highlightExportCard(this)" ${defaultMode === 'report' ? 'checked' : ''} /> <strong>完整审查报告（.docx）</strong> — 含要素、背调、纸面外防坑与谈判话术</span>
+          </label>
+          <label class="party-card ${defaultMode === 'lawyer' ? 'picked' : ''}" style="padding:10px 12px;cursor:pointer;">
+            <span class="party-radio-row"><input type="radio" name="expMode" onchange="highlightExportCard(this)" ${defaultMode === 'lawyer' ? 'checked' : ''} /> <strong>外部律师交底包（.docx）</strong> — 按执业律师接案格式整理事实、已核验法条与证据清单</span>
+          </label>
+        </div>
+        <div class="check-list-box">
+          <strong>免费附带 · 签字盖章前 3 步防坑自查（已根据本合同与企查查动态生成）：</strong>
+          <ol style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.8;color:var(--muted);">
+            <li><strong>核公章与对公账户</strong>：确认盖章文字与「杭州鼎盛商业管理有限公司」一字不差，严禁向张某某个人账户转账。</li>
+            <li><strong>补齐留白与附件</strong>：签字前填实第 2 条交付日期，并要求附带加盖大业主公章的《书面转租同意书》复印件。</li>
+            <li><strong>加盖骑缝章留底</strong>：多页合同须加盖骑缝章，如对方打印新版本，请用本页「防篡改比对」30 秒验货再落笔。</li>
+          </ol>
+        </div>`;
+      document.getElementById('detailModal').hidden = false;
+    }
+
+    function openModal(kind) {
+      currentModalKind = kind;
+      const title = document.getElementById('modalTitle');
+      const body = document.getElementById('modalBody');
+      const act = document.getElementById('modalActionBtn');
+      act.hidden = false;
+      act.className = 'btn primary';
+
+      if (kind === 'company') {
+        title.textContent = '签约主体工商与司法风险报告（企查查核验）';
+        act.textContent = '强制刷新最新工商（10 积分）';
+        body.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong>杭州鼎盛商业管理有限公司</strong>
+            <span class="pill bad">红灯高危</span>
+          </div>
+          <p class="label" style="margin:4px 0 0;">统一社会信用代码：<span class="mono">91330106MA2K8XXXX8</span> · 数据快照：<span class="mono">2026-12-29 14:15</span>（本租户 24h 内回看 0 积分）</p>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="label">登记状态</div><strong>存续（经营异常）</strong></div>
+            <div class="kv-item"><div class="label">注册 / 实缴 / 参保</div><strong class="mono">500 万 / 0 万 / 0 人</strong></div>
+            <div class="kv-item"><div class="label">成立时长</div><strong>1 年 4 个月</strong></div>
+          </div>
+          <ul style="font-size:13px;color:var(--muted);padding-left:18px;margin:8px 0 0;line-height:1.8;">
+            <li><strong>失信被执行人（1 条）</strong>：因有履行能力而拒不履行生效法律文书确定义务被列为失信主体。</li>
+            <li><strong>房屋租赁合同纠纷被告（2 条）</strong>：近 12 个月涉及 2 起因物业转租押金退还纠纷被起诉。</li>
+            <li><strong>经营异常名录（1 条）</strong>：通过登记的住所或者经营场所无法联系。</li>
+          </ul>
+          <div class="check-list-box">
+            <strong>商标 3 维核验示例（加盟/品牌代理场景自动触发）：</strong>
+            <div class="label" style="margin-top:4px;">法律状态：<span style="color:var(--danger);">申请中未核准</span> · 核定类别：<span style="color:var(--warning);">仅第 35 类广告（缺第 43 类餐饮）</span> · 权利人：与签约公司不一致（须补充书面授权链）</div>
+          </div>`;
+      } else if (kind === 'wechat') {
+        title.textContent = '发给对方的微信协商汇总话术（基于已采纳修改自动生成）';
+        act.textContent = '一键复制发微信';
+        const items = [];
+        if (document.getElementById('finding-1').dataset.accepted === 'true') items.push('1. 第四条押金与办证：明确如果是商铺本身消防或产权资料问题导致办不出证，押金原路退还；');
+        if (document.getElementById('finding-2').dataset.accepted === 'true') items.push('2. 第七条付款与违约金：财务走公账需打给同名对公账户，违约金按业内通用万分之三、宽限期留 7 天；');
+        if (document.getElementById('finding-3').dataset.accepted === 'true') items.push('3. 第十一条续租：到期前 60 日双方另行协商续约，不做自动涨租；');
+        if (document.getElementById('finding-4').dataset.accepted === 'true') items.push('4. 签约前麻烦出示一下大业主转租同意书，保证金咱们按押一付一落实，这样财务这边走流程最快。');
+        const msg = items.length
+          ? `张总您好，合同整体条款咱们都没问题，非常期待合作！财务和法务核对后有 ${items.length} 个小细节想和您商量微调一下，我已经标在修订版 Word 里发您过目：\n\n${items.join('\n')}\n\n您看没问题的话，咱们明天就能安排盖章打款，感谢支持！`
+          : '当前尚未勾选采纳任何修改项，请先在审阅台采纳需要协商的条款。';
+        body.innerHTML = `<textarea id="wechatCopyText" class="input" style="height:190px;line-height:1.7;">${msg}</textarea>`;
+      } else if (kind === 'push-words') {
+        title.textContent = '勾选原子高危词反哺 980 企业禁用词库';
+        act.textContent = '确认加入企业禁用词库';
+        body.innerHTML = `
+          <p class="label" style="margin:0 0 10px;">AI 已从本次语义违规中提炼出原子短词（不会写入整句长文本），加入后全门店后续发布将自动拦截：</p>
+          <div style="display:grid;gap:8px;">
+            <label class="party-card picked" style="padding:10px 12px;cursor:pointer;">
+              <span class="party-radio-row"><input type="checkbox" checked /> <strong>全城效果最好</strong> <span class="pill bad">广告法绝对化用语</span></span>
+            </label>
+            <label class="party-card picked" style="padding:10px 12px;cursor:pointer;">
+              <span class="party-radio-row"><input type="checkbox" checked /> <strong>最终解释权归本店所有</strong> <span class="pill bad">霸王条款</span></span>
+            </label>
+            <label class="party-card" style="padding:10px 12px;opacity:.6;">
+              <span class="party-radio-row"><input type="checkbox" disabled /> <strong>彻底根治</strong> <span class="pill mute">已在企业词库中（自动跳过）</span></span>
+            </label>
+          </div>`;
+      } else if (kind === 'viral-inline') {
+        viralStep = 'edit';
+        renderViralInlineModal();
+      } else if (kind === 'law') {
+        title.textContent = '法源核验详情（北大法宝权威库）';
+        act.hidden = true;
+        body.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <strong>《中华人民共和国民法典》第七百二十四条</strong>
+            <span class="pill ok">现行有效 ✓</span>
+          </div>
+          <p class="label" style="margin:4px 0 12px;">颁布机关：全国人民代表大会 · 施行日期：<span class="mono">2021-01-01</span></p>
+          <div class="rewrite-box">有下列情形之一，非因承租人原因致使租赁物无法使用的，承租人可以解除合同：（一）租赁物被司法机关或者行政机关依法查封、扣押；（二）租赁物权属有争议；（三）租赁物具有违反法律、行政法规关于使用条件的强制性规定情形。</div>`;
+      } else if (kind === 'case') {
+        title.textContent = '司法类案参考（北大法宝案例库）';
+        act.hidden = true;
+        body.innerHTML = `
+          <strong>(2024) 浙 0106 民初 4812 号 · 房屋租赁合同纠纷</strong>
+          <p class="label" style="margin:4px 0 12px;">审理法院：杭州市西湖区人民法院</p>
+          <div class="rewrite-box"><strong>裁判要旨：</strong>出租人交付的商铺未通过主体消防验收致使承租人无法办理餐饮经营许可的，属于合同目的不能实现，承租人有权解除合同并要求全额返还履约保证金。</div>`;
+      } else if (kind === 'penalty') {
+        title.textContent = '真实行政执法处罚参考（北大法宝执法库）';
+        act.hidden = true;
+        body.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <strong>某市市场监督管理局行政处罚决定书</strong>
+            <span class="pill warn">罚款 25,000 元</span>
+          </div>
+          <p class="label" style="margin:4px 0 12px;">处罚依据：《中华人民共和国广告法》第九条、第二十八条 · 决定日期：<span class="mono">2025-08-14</span></p>
+          <div class="rewrite-box"><strong>违法事实摘要：</strong>当事人在抖音及门店宣传页使用“全城效果最好”“3天彻底根治”等绝对化与疾病治疗功效表述，并附“最终解释权归本店所有”排除消费者权利条款，被责令停止发布并处以罚款 2.5 万元。</div>`;
+      }
+      document.getElementById('detailModal').hidden = false;
+    }
+
+    /* 931 追爆中心原弹窗内联步进切换（零叠层弹窗演示） */
+    function renderViralInlineModal() {
+      const title = document.getElementById('modalTitle');
+      const body = document.getElementById('modalBody');
+      const act = document.getElementById('modalActionBtn');
+      act.hidden = false;
+      act.className = 'btn primary';
+
+      if (viralStep === 'edit') {
+        title.textContent = '追爆中心 · 编辑脚本草稿（演示原弹窗内联法务体检）';
+        act.textContent = '保存草稿';
+        body.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <span class="label">步骤 1：草稿编辑（零叠层弹窗，点右侧按钮直接原位切换至法务深度体检）</span>
+            <button class="btn primary sm" type="button" onclick="viralStep='audit';renderViralInlineModal()">法务深度体检（5 积分）</button>
+          </div>
+          <div class="field" style="margin-bottom:10px;">
+            <label class="label">标题</label>
+            <input class="input" id="viralTitleInput" value="${viralTitleText}" />
+          </div>
+          <div class="field">
+            <label class="label">正文 / 口播脚本</label>
+            <textarea class="input" id="viralDraftArea" style="height:105px;">${viralBodyText}</textarea>
+          </div>`;
+      } else {
+        title.textContent = '追爆中心 · 法务深度体检（原弹窗内联步进态）';
+        act.textContent = '采纳改写并回填标题与正文';
+        body.innerHTML = `
+          <div style="margin-bottom:10px;">
+            <button class="btn link sm" type="button" onclick="viralStep='edit';renderViralInlineModal()">← 返回草稿编辑</button>
+          </div>
+          <div class="alert-strip warn">
+            <span>标题含「全城最好」、正文含医疗功效暗示与霸王条款，参考同类市监罚款 2.5 万元，建议一键回填并自动留痕。</span>
+          </div>
+          <div class="rewrite-box">
+            <strong>建议标题：</strong>杭州城西周年庆招牌护肤体验<br />
+            <strong>种草合规正文：</strong>门店周年庆招牌护理体验，帮助温和改善肌肤状态。日常门市价 1980 元（以过去 7 日实付记录为准），活动体验价 199 元，有效期 30 天未核销随时全额退。
+          </div>`;
+      }
+    }
+
+    function highlightExportCard(radio) {
+      document.querySelectorAll('#exportModeGroup .party-card').forEach((c) => c.classList.remove('picked'));
+      radio.closest('.party-card').classList.add('picked');
+    }
+
+    function modalPrimaryAction() {
+      if (currentModalKind === 'wechat') {
+        const el = document.getElementById('wechatCopyText');
+        if (el && navigator.clipboard) { navigator.clipboard.writeText(el.value).catch(() => {}); }
+        document.getElementById('modalActionBtn').textContent = '已复制，可粘贴到微信';
+        setTimeout(() => closeModal(), 800);
+        return;
+      }
+      if (currentModalKind === 'cancel-settlement') {
+        document.getElementById('pointsDisplay').textContent = '1,270';
+        closeModal();
+        switchState('contract-list');
+        return;
+      }
+      if (currentModalKind === 'delete-confirm' && pendingDeleteId) {
+        const row = document.querySelector(`tr[data-row-id="${pendingDeleteId}"]`);
+        if (row) row.remove();
+        pendingDeleteId = null;
+        closeModal();
+        return;
+      }
+      if (currentModalKind === 'viral-inline' && viralStep === 'audit') {
+        viralTitleText = '杭州城西周年庆招牌护肤体验';
+        viralBodyText = '门店周年庆招牌护理体验，帮助温和改善肌肤状态。日常门市价 1980 元（以过去 7 日实付记录为准），活动体验价 199 元，有效期 30 天未核销随时全额退。';
+        viralStep = 'edit';
+        renderViralInlineModal();
+        const t = document.getElementById('viralTitleInput');
+        const area = document.getElementById('viralDraftArea');
+        if (t) t.classList.add('flash-updated');
+        if (area) area.classList.add('flash-updated');
+        return;
+      }
+      closeModal();
+    }
+
+    function closeModal() { document.getElementById('detailModal').hidden = true; }
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.menu-wrap')) document.getElementById('exportDropdown').hidden = true;
+    });
+  </script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { isSafeExternalHttpUrl } from '@lingshu/shared';
-import { BookOpen, ExternalLink, Globe, X } from 'lucide-react';
+import { BookOpen, Building2, ExternalLink, Gavel, Globe, Scale, ShieldAlert, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../button.js';
 import type { InlineCitationEntry } from './ai-markdown.js';
@@ -18,14 +18,34 @@ export function SourceScope({ children, inspect }: { children: ReactNode; inspec
   return <SourceContext.Provider value={{ active, select, inspect }}>{children}</SourceContext.Provider>;
 }
 
+function resolveSourcePresentation(kind: InlineCitationEntry['kind']) {
+  switch (kind) {
+    case 'web':
+      return { Icon: Globe, label: '联网搜索' };
+    case 'law':
+      return { Icon: Scale, label: '现行法规' };
+    case 'case':
+      return { Icon: Gavel, label: '裁判类案' };
+    case 'penalty':
+      return { Icon: ShieldAlert, label: '市监罚单' };
+    case 'company':
+      return { Icon: Building2, label: '企业风控' };
+    default:
+      return { Icon: BookOpen, label: '知识库' };
+  }
+}
+
 function SourceDetail({ entry, inspect }: { entry: InlineCitationEntry; inspect?: Inspect | undefined }) {
   const web = entry.kind === 'web';
-  const Icon = web ? Globe : BookOpen;
+  const { Icon, label } = resolveSourcePresentation(entry.kind);
   return (
     <>
       <div className="flex items-center gap-1.5 text-label">
         <Icon size={14} aria-hidden="true" />
-        {web ? '联网搜索' : '知识库'}
+        {label}
+        {entry.verifiedEffective && (
+          <span className="legal-effective-pill">现行有效 ✓</span>
+        )}
         <Popover.Close asChild>
           <Button variant="ghost" size="sm" aria-label="收起引用摘录" className="ml-auto px-1.5">
             <X size={15} aria-hidden="true" />
@@ -69,7 +89,7 @@ export function InlineSource({ entry, selected, onSelect }: {
     cancel();
     if (!pinned.current && open) timer.current = setTimeout(() => scope?.select(''), 180);
   };
-  const Icon = entry.kind === 'kb' ? BookOpen : Globe;
+  const { Icon } = resolveSourcePresentation(entry.kind);
   return (
     <Popover.Root open={open} onOpenChange={(value) => {
       cancel();

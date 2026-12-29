@@ -105,6 +105,10 @@ export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, st
   'comment.scan-settled': '公域评论巡检结算',
   'map.poi-reviews-settled': '地图门店评价采集回执结算',
   'desktop.asset-sync-opportunity': '桌面素材同步静默聚合与扩客机会播报',
+  'legal.contract-review': 'AI 法务官合同深度审查',
+  'legal.contract-diff': 'AI 法务官合同终版防篡改比对',
+  'legal.file-purge': '合同原件 COS 物理销毁',
+  'legal.awaiting-confirm-timeout': '合同相对方简称暂挂超时自动释放',
 };
 
 /** 将任务名映射为中文展示名，未知任务保留原名 */

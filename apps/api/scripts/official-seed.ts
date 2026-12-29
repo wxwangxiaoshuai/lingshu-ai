@@ -1,6 +1,7 @@
 import {
   createDbPool,
   seedOfficialAgentCapabilities,
+  seedSystemInternalConnectors,
 } from '@lingshu/db';
 import {
   OFFICIAL_KB_SEEDS,
@@ -103,6 +104,9 @@ async function main(): Promise<void> {
 
     const agentResult = await seedOfficialAgentCapabilities(dbHandle.db);
     logger.info({ agentResult }, '官方数字员工与 29 通用 + 24 行业技能 Seed 执行完成');
+
+    const connectorResult = await seedSystemInternalConnectors(dbHandle.db);
+    logger.info({ connectorResult }, '平台内置付费连接器（北大法宝 / 企查查）Seed 执行完成');
 
     if (kbResult.failedDocs.length > 0 && !allowMissingEmbedding) {
       logger.warn(

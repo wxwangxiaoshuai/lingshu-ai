@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>905 AI 法务官深度重构与中小企业法务合规工作台 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>灵枢 AI · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构</a>
+        <a href="#sec-ui">轻盈科技感 UI 架构</a>
+        <a href="#sec-db">数据结构</a>
+        <a href="#sec-flow">主链路与计费结算</a>
+        <a href="#sec-code">变更清单与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">AI 法务官深度重构与中小企业法务合规工作台（一期）</h1>
+          <p class="hero-lead">基于现有连接器与计费底座扩展 <code>SYSTEM_INTERNAL</code> 平台内置付费通道，接入北大法宝与企查查双核 MCP，交付零幻觉法源分离、分阶段实耗取消结算、OOXML 双版高保真导出及 V4 轻盈科技感 <code>/legal</code> 三 Tab 工作台。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 460 220" width="100%" height="220" role="img" aria-label="畅营家 905 法务合规工作台三层架构示意">
+              <defs>
+                <linearGradient id="legal-g" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="var(--doc-brand)" stop-opacity="0.14"/>
+                  <stop offset="100%" stop-color="var(--doc-brand)" stop-opacity="0.03"/>
+                </linearGradient>
+              </defs>
+              <rect x="12" y="16" width="128" height="188" rx="12" fill="url(#legal-g)" stroke="var(--doc-brand)" stroke-width="1.2"/>
+              <text x="76" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">V4 轻盈交互层</text>
+              <rect x="24" y="56" width="104" height="36" rx="7" fill="var(--doc-surface, #fff)" stroke="var(--doc-border, #d8e2ef)"/>
+              <text x="76" y="78" text-anchor="middle" font-size="11" fill="var(--doc-text)">/legal 三 Tab 工作台</text>
+              <rect x="24" y="102" width="104" height="36" rx="7" fill="var(--doc-surface, #fff)" stroke="var(--doc-border, #d8e2ef)"/>
+              <text x="76" y="124" text-anchor="middle" font-size="11" fill="var(--doc-text)">931/934 内联深审</text>
+              <rect x="24" y="148" width="104" height="36" rx="7" fill="var(--doc-surface, #fff)" stroke="var(--doc-border, #d8e2ef)"/>
+              <text x="76" y="170" text-anchor="middle" font-size="11" fill="var(--doc-text)">A2UI 业务卡+泡泡</text>
+
+              <rect x="166" y="16" width="132" height="188" rx="12" fill="var(--doc-surface, #fff)" stroke="var(--doc-border, #d8e2ef)" stroke-width="1.2"/>
+              <text x="232" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">法务核心域 &amp; 调度</text>
+              <rect x="178" y="56" width="108" height="36" rx="7" fill="url(#legal-g)" stroke="var(--doc-brand)" stroke-opacity="0.4"/>
+              <text x="232" y="78" text-anchor="middle" font-size="11" fill="var(--doc-text)">合同深审 · Redline</text>
+              <rect x="178" y="102" width="108" height="36" rx="7" fill="url(#legal-g)" stroke="var(--doc-brand)" stroke-opacity="0.4"/>
+              <text x="232" y="124" text-anchor="middle" font-size="11" fill="var(--doc-text)">OOXML 导出 · Diff</text>
+              <rect x="178" y="148" width="108" height="36" rx="7" fill="url(#legal-g)" stroke="var(--doc-brand)" stroke-opacity="0.4"/>
+              <text x="232" y="170" text-anchor="middle" font-size="11" fill="var(--doc-text)">PlatformInvoker</text>
+
+              <rect x="324" y="16" width="124" height="188" rx="12" fill="var(--doc-surface, #fff)" stroke="var(--doc-border, #d8e2ef)" stroke-width="1.2"/>
+              <text x="386" y="42" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">双核外部 &amp; 底座</text>
+              <rect x="336" y="56" width="100" height="36" rx="7" fill="var(--doc-surface, #fff)" stroke="var(--doc-brand)" stroke-dasharray="3 2"/>
+              <text x="386" y="78" text-anchor="middle" font-size="11" fill="var(--doc-brand)">北大法宝 MCP</text>
+              <rect x="336" y="102" width="100" height="36" rx="7" fill="var(--doc-surface, #fff)" stroke="var(--doc-brand)" stroke-dasharray="3 2"/>
+              <text x="386" y="124" text-anchor="middle" font-size="11" fill="var(--doc-brand)">企查查 MCP</text>
+              <rect x="336" y="148" width="100" height="36" rx="7" fill="var(--doc-surface, #fff)" stroke="var(--doc-border, #d8e2ef)"/>
+              <text x="386" y="170" text-anchor="middle" font-size="11" fill="var(--doc-text)">PG·Redis·COS·985</text>
+
+              <path d="M140 110 L166 110" stroke="var(--doc-brand)" stroke-width="1.6" fill="none"/>
+              <path d="M298 74 L324 74 M298 120 L324 120 M298 166 L324 166" stroke="var(--doc-brand)" stroke-width="1.4" fill="none"/>
+            </svg>
+          </div>
+          <figcaption>三层解耦：前端严守 V4 与 @lingshu/ui 门禁，中台通过 PlatformConnectorInvoker 统一承载缓存/熔断/审计，底层对接双核 MCP 与 985/980/COS。</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>MVP 复用优先</strong>：扩展既有 <code>connectors.visibility</code>（<code>MARKETPLACE | SYSTEM_INTERNAL</code>）与 <code>PlatformConnectorInvoker</code>，复用 <code>callMcpTool</code>、<code>createSsrfSafeFetch</code>、985 计费服务、980 合规闸门、906 官方合规库及 <code>async_workload</code> 队列。</li>
+            <li><strong>四重多租户隔离与无状态</strong>：6 张新表均强制 <code>tenant_id</code> + <code>FORCE RLS</code> + 零物理外键；所有状态外置 PG / Redis / COS，OOXML 内存生成零磁盘残留。</li>
+            <li><strong>零幻觉防残句</strong>：LLM 结构化分离 <code>explanation</code> 与 <code>citationKeys</code>，后端仅保留北大法宝现行有效交集；法定断言无有效法条自动标注「实务谈判建议」。</li>
+            <li><strong>依赖确认门禁</strong>：OOXML 原位修订与语义 Diff 拟新增 <code>jszip</code> 与 <code>diff</code> 两个 npm 依赖，编码前需经用户确认。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>Feature 905 模块分层与单向依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: Feature 905 整体架构图
+  subgraph UI["前端与交互层（@lingshu/ui）"]
+    WM["商家端 /legal（3 Tab）"]
+    W931["931/934 原弹窗内联深审"]
+    WWB["总管家 A2UI 业务卡+法源泡泡"]
+    WA["管理端 /connectors 7d观测"]
+  end
+  subgraph EDGE["接入层（RBAC + TenantContext）"]
+    API_M["/api/v1/merchant/legal/*"]
+    API_A["/api/v1/admin/connectors/*"]
+    AW["agent-worker: sys_legal"]
+  end
+  subgraph DOM["法务核心域（packages/core-domains/src/legal）"]
+    LS_C["ContractReview / Diff / Marketing"]
+    LS_X["DocxRedlineExporter (OOXML)"]
+    LS_A["LegalAuthorityService (北大法宝)"]
+    LS_Q["CounterpartyRiskService (企查查)"]
+  end
+  subgraph INF["平台底座与中间件"]
+    PCI["PlatformConnectorInvoker (24h缓存·熔断·审计)"]
+    JW["job-worker (async_workload)"]
+    BIL["985 Metering + TRIAL 一次性配额"]
+    STORE[("PG 16 RLS · Redis 7 · COS")]
+  end
+  WM &amp; W931 --&gt; API_M
+  WWB --&gt; AW
+  WA --&gt; API_A
+  API_M &amp; AW --&gt; LS_C &amp; LS_Q &amp; LS_A
+  API_M --&gt; LS_X
+  LS_C --&gt; JW
+  JW --&gt; LS_A &amp; LS_Q &amp; BIL &amp; STORE
+  LS_A &amp; LS_Q --&gt; PCI --&gt; STORE</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-ui">
+          <h2><span data-icon="module" aria-hidden="true"></span>专业、轻盈、有科技感的 V4 UI 架构</h2>
+          <p>严格对齐 <code>docs/design/lingshu-design-v4.html</code> 与 <code>packages/ui/src/tokens.css</code>：白底画布 + <code>1px hairline</code> 冷调细线 + 明亮科技蓝（<code>#0073EB</code> / <code>#0085FF</code>）+ 青绿微光（<code>#00D6B9</code>），彻底零紫色、全站 AI 按钮纯蓝无渐变、单层聚焦环、零抽屉（<code>Drawer</code>）、零叠层弹窗、零原生控件（门禁 U1–U8 全绿）。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>升维维度</th>
+                  <th>原型现状</th>
+                  <th>生产 V4 专业升级方案</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>画布与层次</td>
+                  <td>多层 <code>1px outline</code> 框线 + 原生 <code>&lt;table&gt;</code></td>
+                  <td>纯白画布 + <code>1px hairline</code> 水平分隔 + <code>LightTable</code>/<code>DataTable</code>（白底表头 + 固定右侧纯蓝文字操作列）</td>
+                </tr>
+                <tr>
+                  <td>科技呼吸感</td>
+                  <td>自定义静态步骤条与纯色徽章</td>
+                  <td><code>@lingshu/ui</code> <code>StepRail</code> 呼吸蓝光轨 + 左栏 Redline 200ms 弹性原位生长 + 等宽数字（<code>tabular-nums</code>）</td>
+                </tr>
+                <tr>
+                  <td>审阅卡片减负</td>
+                  <td>4 按钮 + 改写/话术/追问同时展开偏拥挤</td>
+                  <td>渐进披露：核心结论+18px 法源泡泡常驻，单句谈判话术与「追问这条（快问+自由输入+新旧对比）」卡内平滑展开</td>
+                </tr>
+                <tr>
+                  <td>931/934 融合</td>
+                  <td>演示弹窗切换</td>
+                  <td>复用 <code>ViralStoryboardModal</code> / <code>GeoVariantReviewPane</code> 同一个 <code>Modal size="xl" viewport="stable"</code> 内联步进，零叠层弹窗</td>
+                </tr>
+                <tr>
+                  <td>组件下沉复用</td>
+                  <td>页面内联 CSS</td>
+                  <td>新增 <code>packages/ui/src/legal-stage.css</code> 与 8 个 <code>@lingshu/ui</code> 组件（全量登记画廊 U5），业务层零视觉类（U4）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>8 个新增 <code>@lingshu/ui</code> 组件</strong>：<code>LegalCitationPill</code>（Radix Popover 轻预览 + Modal 深查证）、<code>ContractRedlineClause</code>、<code>LegalFindingCard</code>、<code>LegalElementStrip</code>（可折叠可修正 6 格要素条）、<code>OffPaperPitfallStrip</code>（空白/缺件/私户防坑条），以及 3 张 <code>LiquidSurfaceFrame</code> 工作台业务卡（<code>LegalContractReviewCard</code>、<code>LegalCompanyRiskCard</code>、<code>LegalDisputePlaybookCard</code>）。</p>
+        </section>
+
+        <section id="sec-db">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（迁移 0070）</h2>
+          <p>全表零物理外键（逻辑外键均建 <code>(tenant_id, ...)</code> 索引），全表与全字段附中文 <code>COMMENT</code>，全部租户表开启 <code>FORCE ROW LEVEL SECURITY</code>。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>法务合规 6 张新表与连接器扩展字段关系图</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: Feature 905 数据模型 ER 图
+  connectors {
+    text id PK "连接器ID (conn_)"
+    text owner_scope "PLATFORM/TENANT/USER"
+    varchar visibility "新增 MARKETPLACE/SYSTEM_INTERNAL"
+    text status "ACTIVE/DISABLED/SUSPENDED"
+  }
+  legal_contract_reviews {
+    text id PK "合同审查ID (lcr_)"
+    text tenant_id "租户ID (RLS)"
+    text store_id "归属门店ID (多店隔离)"
+    varchar status "QUICK_SCANNED..COMPLETED/CANCELLED"
+    varchar billing_stage "NONE/QCC_DONE/REVIEW_STARTED"
+    text company_check_id "关联背调ID (lcc_)"
+    jsonb core_elements "可修正6项交易要素 (衔903)"
+    jsonb off_paper_pitfalls "空白/缺附件/私户检出"
+    jsonb findings "风险项+采纳/微调/追问"
+    integer followup_used_count "免费追问已用数 (上限5)"
+    timestamptz deleted_at "软删同步物理销毁COS"
+  }
+  legal_contract_diffs {
+    text id PK "防篡改比对ID (lcd_)"
+    text tenant_id "租户ID (RLS)"
+    text v1_source_review_id "预置来源审查ID"
+    varchar v1_source_mode "UPLOAD/CLEAN_SNAPSHOT/ORIGINAL"
+    boolean is_substantively_same "实质一致标记"
+    jsonb diff_items "条款差异与影响解读"
+  }
+  legal_company_checks {
+    text id PK "合作方背调ID (lcc_)"
+    text tenant_id "租户ID (RLS)"
+    varchar company_name "企业全称"
+    varchar risk_level "RED/YELLOW/GREEN/UNVERIFIED"
+    boolean trademark_checked "加盟商标3维核验开关"
+    timestamptz cache_free_until "同租户24h免费回看截止"
+  }
+  legal_marketing_audits {
+    text id PK "营销留痕ID (lma_)"
+    text tenant_id "租户ID (RLS)"
+    varchar source_channel "LEGAL_PAGE/VIRAL/GEO/WORKBENCH"
+    jsonb image_file_ids "最多5张海报菜单图"
+    jsonb rewrites "稳妥版与种草版改写"
+    jsonb extracted_atomic_words "AI提炼原子雷区短词"
+  }
+  legal_dispute_cases {
+    text id PK "研判与文书档案ID (ldc_)"
+    text tenant_id "租户ID (RLS)"
+    varchar case_type "用工/12315/催收/律师函"
+    jsonb playbook_payload "研判方案与落袋文书"
+  }
+  legal_trial_quotas {
+    text id PK "体验配额ID (ltq_)"
+    text tenant_id "租户ID (RLS)"
+    varchar meter_key "4项计费键 (UK)"
+    integer used_count "生命周期已用数 (不按月重置)"
+  }
+  legal_contract_reviews }o--|| legal_company_checks : "company_check_id"
+  legal_contract_diffs }o--o| legal_contract_reviews : "v1_source_review_id"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>主链路与取消按阶段实耗结算</h2>
+          <p>严守「最前置只读预检 → 原子预冻结 → 行锁防竞态 → 事务外 I/O」：系统异常失败 100% 退还积分与体验次数；用户主动取消在排队态 0 扣分，进入执行后按 <code>billing_stage</code>（<code>QCC_DONE=10</code> / <code>REVIEW_STARTED=30</code>）实耗结算并保留已产出的背调档案。</p>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>合同 3 秒快扫、异步双核深审与阶段实耗取消结算时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 合同审查与取消实耗结算时序图
+  autonumber
+  participant U as 商家前端 (/legal)
+  participant API as apps/api
+  participant BIL as 985 MeteringService
+  participant JW as job-worker
+  participant QCC as 企查查适配
+  participant PKU as 北大法宝适配
+
+  U-&gt;&gt;API: POST /contracts/quick-scan (0积分 · 禁调付费MCP · 日频限流)
+  API--&gt;&gt;U: 返回主体/拍照质检/留白初检/默认清单
+  U-&gt;&gt;API: POST /contracts/:id/start-review (立场/门店/严格度)
+  API-&gt;&gt;BIL: 最前置只读预检 + 预冻结 30 积分 (或扣占 TRIAL 配额)
+  API-&gt;&gt;JW: 入队 legal.contract_review (QUEUED)
+  JW-&gt;&gt;JW: 行锁检 cancel_requested_at -&gt; RUNNING (进度不剧透背调详情)
+  JW-&gt;&gt;QCC: 核验相对方 (+ 按需商标3维核验)
+  JW-&gt;&gt;JW: 落库 company_check_id + billing_stage = QCC_DONE
+  alt 用户在 QCC_DONE 后请求取消
+    JW-&gt;&gt;BIL: settleCommit(10pts) 退还 20pts 差额 (保留背调档案)
+  else 继续深审
+    JW-&gt;&gt;JW: 标记 billing_stage = REVIEW_STARTED + 章节切片审查 + 纸面外3防坑
+    JW-&gt;&gt;PKU: 法规/类案核验 + 正文法源结构化分离过滤
+    JW-&gt;&gt;BIL: settleCommit(30pts) + 写入离页完成通知
+  end</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件清单与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/permissions.ts                         # 新增 3 个法务原子权限码与三角色映射
+! packages/shared/src/a2ui-actions.ts                        # 登记 /legal 路由、4 ModalKind、5 DirectApiKey
+! packages/shared/src/a2ui-catalog.ts                        # 登记 3 张法务工作台业务卡 Zod Schema
++ packages/db/src/schema/legal.ts                            # 6 张法务新表（零物理外键、全中文注释、强制 RLS）
++ packages/db/migrations/0070_legal_compliance_workbench.sql # 建表与 connectors.visibility 迁移
++ packages/capability-hub/src/services/platform-connector-invoker.service.ts # SYSTEM_INTERNAL 缓存/熔断/审计通道
++ packages/core-domains/src/legal/**                         # 双核适配、防幻觉分离、防误杀评分、OOXML 导出
++ apps/job-worker/src/handlers/legal-*.handler.ts            # 异步深审、防篡改与 COS 物理销毁处理器
++ apps/api/src/modules/legal/merchant-legal.routes.ts        # /api/v1/merchant/legal/* 完整接口
+! apps/api/src/modules/compliance/merchant-compliance.routes.ts # 放行运营只读词库与试跑
++ apps/agent-worker/src/system-packs/sys-legal.pack.ts       # AI 法务官 8 技能与同价计费能力包
++ packages/ui/src/legal-stage.css                            # V4 轻盈科技感法务视觉层
++ packages/ui/src/legal/* &amp; packages/ui/src/ai/legal-*.tsx   # 8 个复用组件（全量登记画廊 U5）
++ apps/web-merchant/src/pages/legal/**                       # /legal 三 Tab 完整工作台
+! apps/web-merchant/src/pages/viral/ViralStoryboardModal.tsx # 原弹窗内联步进法务深审（零叠层）
+! apps/web-merchant/src/pages/growth/GeoVariantReviewPane.tsx# 原弹窗内联步进法务深审（零叠层）
+! apps/web-admin/src/pages/connectors/**                     # SYSTEM_INTERNAL 筛选 + 近 7 天成本观测</code></pre>
+
+          <div data-tabs>
+            <button type="button" data-tab="cite">零幻觉法源分离（拟议纯函数）</button>
+            <button type="button" data-tab="cancel">取消阶段实耗结算（拟议骨架）</button>
+            <button type="button" data-tab="ooxml">OOXML 内存原位导出（拟议骨架）</button>
+          </div>
+          <div data-tab-panel="cite">
+            <pre><code class="language-ts">// [拟议代码] packages/core-domains/src/legal/domain/citation-sanitizer.ts
+export function sanitizeFindingCitations(
+  raw: RawModelFinding,
+  verifiedRegistry: ReadonlyMap&lt;string, VerifiedLegalCitation&gt;,
+) {
+  const cleanExplanation = raw.explanation
+    .replace(/[\[【](法|案|罚|企)[:：]\d+[\]】]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  const verifiedCitations = raw.citationKeys
+    .map((k) =&gt; verifiedRegistry.get(k))
+    .filter((c): c is VerifiedLegalCitation =&gt;
+      Boolean(c) &amp;&amp; (c!.kind !== 'law' || c!.effectiveStatus === 'EFFECTIVE'),
+    );
+
+  const hasEffectiveLaw = verifiedCitations.some((c) =&gt; c.kind === 'law');
+  const evidenceLevel =
+    raw.assertsStatutoryRule &amp;&amp; !hasEffectiveLaw ? 'PRACTICE_SUGGESTION' : 'STATUTORY_VERIFIED';
+
+  return { ...raw, explanation: cleanExplanation, verifiedCitations, evidenceLevel };
+}</code></pre>
+          </div>
+          <div data-tab-panel="cancel" hidden>
+            <pre><code class="language-ts">// [拟议代码] apps/job-worker/src/handlers/legal-contract-review.handler.ts
+const STAGE_CONSUMED_POINTS = { NONE: 0, QCC_DONE: 10, REVIEW_STARTED: 30 } as const;
+
+async function tryHandleUserCancel(ctx: WorkerCancelCtx): Promise&lt;{ cancelled: boolean }&gt; {
+  const decision = await withTenantTransaction(ctx.db, ctx.tenantId, async (tx) =&gt; {
+    const row = await legalContractReviewRepo.lockByIdForUpdate(tx, ctx.tenantId, ctx.reviewId);
+    if (!row?.cancelRequestedAt) return { cancelled: false as const };
+    const settledPoints = row.isTrialFree ? 0 : STAGE_CONSUMED_POINTS[row.billingStage];
+    await legalContractReviewRepo.markCancelled(tx, ctx.tenantId, ctx.reviewId, { chargedPoints: settledPoints });
+    return { cancelled: true as const, ...row, settledPoints };
+  });
+  if (!decision.cancelled) return { cancelled: false };
+  // 事务外执行 985 积分结算或释放（TRIAL 仅在 QUEUED 阶段回滚）
+  if (!decision.isTrialFree &amp;&amp; decision.billingHoldId) {
+    decision.settledPoints === 0
+      ? await ctx.metering.releaseHold(ctx.tenantId, decision.billingHoldId, { reason: 'USER_CANCELLED_IN_QUEUE' })
+      : await ctx.metering.settleCommit(ctx.tenantId, decision.billingHoldId, { actualPoints: decision.settledPoints });
+  } else if (decision.isTrialFree &amp;&amp; decision.billingStage === 'NONE') {
+    await legalTrialQuotaRepo.rollbackOne(ctx.db, ctx.tenantId, 'legal.contract_review');
+  }
+  return { cancelled: true };
+}</code></pre>
+          </div>
+          <div data-tab-panel="ooxml" hidden>
+            <pre><code class="language-ts">// [拟议代码] packages/core-domains/src/legal/services/docx-redline-exporter.service.ts
+export async function exportContractDocxBuffer(params: ExportDocxParams) {
+  if (params.sourceFormat !== 'DOCX' || !params.sourceBuffer) {
+    return { buffer: await buildStructuredFallbackDocx(params), degradedAnchorsCount: 0 };
+  }
+  const zip = await JSZip.loadAsync(params.sourceBuffer);
+  const docXml = await zip.file('word/document.xml')?.async('string');
+  const { patchedXml, commentsXml, unmatched } = applyOoxmlParagraphPatches(docXml!, params.acceptedFindings, params.mode);
+  zip.file('word/document.xml', appendPreSignChecklistAndUnmatchedTable(patchedXml, unmatched, params.preSignChecklist, params.disclaimer));
+  if (params.mode === 'DOCX_REDLINE' &amp;&amp; commentsXml) {
+    zip.file('word/comments.xml', commentsXml);
+    ensureCommentsContentTypeAndRel(zip);
+  }
+  return { buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), degradedAnchorsCount: unmatched.length };
+}</code></pre>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以最小必要复杂度复用畅营家既有连接器、985 计费、980 合规闸门、906 官方知识库与 <code>async_workload</code> 队列，通过 <code>PlatformConnectorInvoker</code> 统一承载北大法宝与企查查双核外部通道，补齐零幻觉法源分离、防小微误杀风控、阶段实耗取消结算与 OOXML 双版高保真导出；前端通过 <code>legal-stage.css</code> 与 8 个 <code>@lingshu/ui</code> 语义组件将静态原型升维为轻盈、专业、有科技感的 V4 生产级工作台，完整闭环 AC-01 至 AC-10。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

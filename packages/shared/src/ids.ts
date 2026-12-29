@@ -158,6 +158,12 @@ export type MapSearchBatchId = Brand<string, 'MapSearchBatchId'>;
 export type MapPoiRadarSnapshotId = Brand<string, 'MapPoiRadarSnapshotId'>;
 export type WecomGroupOwnerDailyStatId = Brand<string, 'WecomGroupOwnerDailyStatId'>;
 export type DashboardPinId = Brand<string, 'DashboardPinId'>;
+export type LegalContractReviewId = Brand<string, 'LegalContractReviewId'>;
+export type LegalContractDiffId = Brand<string, 'LegalContractDiffId'>;
+export type LegalCompanyCheckId = Brand<string, 'LegalCompanyCheckId'>;
+export type LegalMarketingAuditId = Brand<string, 'LegalMarketingAuditId'>;
+export type LegalDisputeCaseId = Brand<string, 'LegalDisputeCaseId'>;
+export type LegalTrialQuotaId = Brand<string, 'LegalTrialQuotaId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -298,6 +304,12 @@ export const ViralPublishItemIdSchema = brandedIdSchema<ViralPublishItemId>('vpu
 export const ViralAssetReservationIdSchema = brandedIdSchema<ViralAssetReservationId>('vres', '追爆素材占位 ID');
 export const ViralTrialPublishLedgerIdSchema = brandedIdSchema<ViralTrialPublishLedgerId>('vtpl', '体验版发布预占流水 ID');
 export const ViralMetricsSnapshotIdSchema = brandedIdSchema<ViralMetricsSnapshotId>('vmts', '追爆互动快照 ID');
+export const LegalContractReviewIdSchema = brandedIdSchema<LegalContractReviewId>('lcr', '合同审查 ID');
+export const LegalContractDiffIdSchema = brandedIdSchema<LegalContractDiffId>('lcd', '防篡改比对 ID');
+export const LegalCompanyCheckIdSchema = brandedIdSchema<LegalCompanyCheckId>('lcc', '合作方背调 ID');
+export const LegalMarketingAuditIdSchema = brandedIdSchema<LegalMarketingAuditId>('lma', '营销合规留痕 ID');
+export const LegalDisputeCaseIdSchema = brandedIdSchema<LegalDisputeCaseId>('ldc', '法务研判档案 ID');
+export const LegalTrialQuotaIdSchema = brandedIdSchema<LegalTrialQuotaId>('ltq', '法务体验配额 ID');
 export const ViralMetricsSyncBaselineIdSchema = brandedIdSchema<ViralMetricsSyncBaselineId>('vmsb', '追爆指标冲正基线 ID');
 export const ViralReconcileAuditIdSchema = brandedIdSchema<ViralReconcileAuditId>('vrec', '追爆核实审计 ID');
 export const ViralWorkIdSchema = brandedIdSchema<ViralWorkId>('vwrk', '追爆归因作品 ID');
@@ -508,4 +520,10 @@ export const IdFactory = {
   mapSearchBatch: () => createPrefixedId<MapSearchBatchId>('msb'),
   mapPoiRadarSnapshot: () => createPrefixedId<MapPoiRadarSnapshotId>('mpr'),
   dashboardPin: () => createPrefixedId<DashboardPinId>('dpv'),
+  legalContractReview: () => createPrefixedId<LegalContractReviewId>('lcr'),
+  legalContractDiff: () => createPrefixedId<LegalContractDiffId>('lcd'),
+  legalCompanyCheck: () => createPrefixedId<LegalCompanyCheckId>('lcc'),
+  legalMarketingAudit: () => createPrefixedId<LegalMarketingAuditId>('lma'),
+  legalDisputeCase: () => createPrefixedId<LegalDisputeCaseId>('ldc'),
+  legalTrialQuota: () => createPrefixedId<LegalTrialQuotaId>('ltq'),
 } as const;

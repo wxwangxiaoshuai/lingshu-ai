@@ -3,9 +3,11 @@ import { Check, Copy } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
 import { cn } from '../utils/cn.js';
 
-/** FR-20：句内引用泡泡条目（与 [kb:N] / [web:N] 严格对齐） */
+/** FR-20 / 905：句内引用泡泡条目（统一支持 kb / web 及 4 类法务溯源 law / case / penalty / company） */
+export type InlineCitationKind = 'kb' | 'web' | 'law' | 'case' | 'penalty' | 'company';
+
 export interface InlineCitationEntry {
-  readonly kind: 'kb' | 'web';
+  readonly kind: InlineCitationKind;
   readonly index: number;
   readonly key: string;
   readonly shortLabel: string;
@@ -13,6 +15,8 @@ export interface InlineCitationEntry {
   readonly meta?: string;
   readonly snippet?: string;
   readonly url?: string;
+  /** 905 法规现行有效核验通过标 */
+  readonly verifiedEffective?: boolean;
   /** 无权/已删除/已过期原因，存在时严禁展示 snippet 原文 */
   readonly unavailableReason?: string;
 }

@@ -11,6 +11,7 @@ import {
   type ConnectorToolOverrideItem,
   type ConnectorToolSnapshot,
   type ConnectorTransportType,
+  type ConnectorVisibility,
   type TenantId,
   type UserId,
 } from '@lingshu/shared';
@@ -24,6 +25,7 @@ export type ConnectorInstallationRow = typeof connectorInstallations.$inferSelec
 export interface CreateConnectorInput {
   readonly id: ConnectorId;
   readonly ownerScope: ConnectorOwnerScope;
+  readonly visibility?: ConnectorVisibility;
   readonly ownerUserId?: UserId | null;
   readonly slug: string;
   readonly name: string;
@@ -42,6 +44,7 @@ export interface CreateConnectorInput {
 }
 
 export interface UpdateConnectorInput {
+  readonly visibility?: ConnectorVisibility;
   readonly name?: string;
   readonly description?: string;
   readonly icon?: string | null;
@@ -81,7 +84,12 @@ export const capabilityConnectorRepository = {
       eq(connectors.ownerScope, 'PLATFORM'),
       and(eq(connectors.ownerScope, 'USER'), eq(connectors.ownerUserId, userId)),
     )!;
-    const conds = [isNull(connectors.deletedAt), visibilityCond];
+    // 905 铁律：商家/租户可见列表严格过滤 SYSTEM_INTERNAL 平台内置付费连接器
+    const conds = [
+      isNull(connectors.deletedAt),
+      eq(connectors.visibility, 'MARKETPLACE'),
+      visibilityCond,
+    ];
     if (!opts?.includeDisabled) {
       conds.push(eq(connectors.status, 'ACTIVE'));
     }
@@ -94,12 +102,17 @@ export const capabilityConnectorRepository = {
   async listByTenant(
     tx: AnyDbTx,
     tenantId: TenantId,
-    filter?: { readonly ownerScope?: ConnectorOwnerScope; readonly status?: ConnectorStatus },
+    filter?: {
+      readonly ownerScope?: ConnectorOwnerScope;
+      readonly status?: ConnectorStatus;
+      readonly visibility?: ConnectorVisibility;
+    },
   ): Promise<ConnectorRow[]> {
     const scope = createTenantScope(tx, tenantId);
     const conds = [isNull(connectors.deletedAt)];
     if (filter?.ownerScope) conds.push(eq(connectors.ownerScope, filter.ownerScope));
     if (filter?.status) conds.push(eq(connectors.status, filter.status));
+    if (filter?.visibility) conds.push(eq(connectors.visibility, filter.visibility));
     return scope.selectFrom(connectors, ...conds).orderBy(asc(connectors.id));
   },
 
@@ -107,11 +120,15 @@ export const capabilityConnectorRepository = {
     tx: AnyDbTx,
     tenantId: TenantId,
     connectorId: ConnectorId,
+    opts?: { readonly includeSystemInternal?: boolean },
   ): Promise<ConnectorRow | null> {
     const scope = createTenantScope(tx, tenantId);
-    const rows = await scope
-      .selectFrom(connectors, eq(connectors.id, connectorId), isNull(connectors.deletedAt))
-      .limit(1);
+    const conds = [eq(connectors.id, connectorId), isNull(connectors.deletedAt)];
+    // 租户侧默认拦截 SYSTEM_INTERNAL，防止通过已知 connectorId 越权探测平台内置底座
+    if (!opts?.includeSystemInternal && tenantId !== PLATFORM_TENANT_ID) {
+      conds.push(eq(connectors.visibility, 'MARKETPLACE'));
+    }
+    const rows = await scope.selectFrom(connectors, ...conds).limit(1);
     return rows[0] ?? null;
   },
 
@@ -121,20 +138,22 @@ export const capabilityConnectorRepository = {
     ownerScope: ConnectorOwnerScope,
     slug: string,
     ownerUserId?: UserId | null,
+    opts?: { readonly includeSystemInternal?: boolean },
   ): Promise<ConnectorRow | null> {
     const scope = createTenantScope(tx, tenantId);
     const ownerCond = ownerUserId
       ? eq(connectors.ownerUserId, ownerUserId)
       : isNull(connectors.ownerUserId);
-    const rows = await scope
-      .selectFrom(
-        connectors,
-        eq(connectors.ownerScope, ownerScope),
-        eq(connectors.slug, slug),
-        ownerCond,
-        isNull(connectors.deletedAt),
-      )
-      .limit(1);
+    const conds = [
+      eq(connectors.ownerScope, ownerScope),
+      eq(connectors.slug, slug),
+      ownerCond,
+      isNull(connectors.deletedAt),
+    ];
+    if (!opts?.includeSystemInternal && tenantId !== PLATFORM_TENANT_ID) {
+      conds.push(eq(connectors.visibility, 'MARKETPLACE'));
+    }
+    const rows = await scope.selectFrom(connectors, ...conds).limit(1);
     return rows[0] ?? null;
   },
 
@@ -174,6 +193,7 @@ export const capabilityConnectorRepository = {
         id: input.id,
         tenantId,
         ownerScope: input.ownerScope,
+        visibility: input.visibility ?? 'MARKETPLACE',
         ownerUserId: input.ownerScope === 'USER' ? (input.ownerUserId ?? input.actorUserId) : null,
         slug: input.slug,
         name: input.name,
@@ -209,6 +229,7 @@ export const capabilityConnectorRepository = {
       updatedBy: input.actorUserId,
       updatedAt: new Date(),
     };
+    if (input.visibility !== undefined) setValues.visibility = input.visibility;
     if (input.name !== undefined) setValues.name = input.name;
     if (input.description !== undefined) setValues.description = input.description;
     if (input.icon !== undefined) setValues.icon = input.icon;
@@ -343,7 +364,7 @@ export const capabilityConnectorRepository = {
   /** 平台管理端：列出全部平台官方连接器 */
   async listPlatformConnectorsPlatform(
     tx: PlatformTx,
-    filter?: { readonly status?: ConnectorStatus },
+    filter?: { readonly status?: ConnectorStatus; readonly visibility?: ConnectorVisibility },
   ): Promise<ConnectorRow[]> {
     const conds = [
       eq(connectors.tenantId, PLATFORM_TENANT_ID),
@@ -351,6 +372,7 @@ export const capabilityConnectorRepository = {
       isNull(connectors.deletedAt),
     ];
     if (filter?.status) conds.push(eq(connectors.status, filter.status));
+    if (filter?.visibility) conds.push(eq(connectors.visibility, filter.visibility));
     return tx
       .select()
       .from(connectors)
@@ -358,11 +380,53 @@ export const capabilityConnectorRepository = {
       .orderBy(asc(connectors.id));
   },
 
-  /** 平台管理端分页查询官方连接器（支持状态筛选与名称/标识模糊搜索） */
+  /** 平台内部服务端通道：按 slug 查询 SYSTEM_INTERNAL 平台连接器 */
+  async findSystemInternalBySlugPlatform(
+    tx: PlatformTx,
+    slug: string,
+  ): Promise<ConnectorRow | null> {
+    const rows = await tx
+      .select()
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.tenantId, PLATFORM_TENANT_ID),
+          eq(connectors.ownerScope, 'PLATFORM'),
+          eq(connectors.visibility, 'SYSTEM_INTERNAL'),
+          eq(connectors.slug, slug),
+          isNull(connectors.deletedAt),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 平台管理端：按 ID 查询官方连接器（含 SYSTEM_INTERNAL） */
+  async findByIdPlatform(
+    tx: PlatformTx,
+    connectorId: ConnectorId,
+  ): Promise<ConnectorRow | null> {
+    const rows = await tx
+      .select()
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.tenantId, PLATFORM_TENANT_ID),
+          eq(connectors.ownerScope, 'PLATFORM'),
+          eq(connectors.id, connectorId),
+          isNull(connectors.deletedAt),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
+  /** 平台管理端分页查询官方连接器（支持状态、可见范围筛选与名称/标识模糊搜索） */
   async listPlatformConnectorsPagedPlatform(
     tx: PlatformTx,
     filter: {
       readonly status?: ConnectorStatus;
+      readonly visibility?: ConnectorVisibility;
       readonly keyword?: string;
       readonly page: number;
       readonly pageSize: number;
@@ -374,6 +438,7 @@ export const capabilityConnectorRepository = {
       isNull(connectors.deletedAt),
     ];
     if (filter.status) conds.push(eq(connectors.status, filter.status));
+    if (filter.visibility) conds.push(eq(connectors.visibility, filter.visibility));
     const kw = filter.keyword?.trim();
     if (kw) {
       const pattern = `%${kw}%`;

@@ -55,13 +55,21 @@ export function registerMerchantComplianceRoutes(
     }
   }
 
-  app.get('/compliance/whitelistable-words', { preHandler: [manageRead] }, async (req) => {
+  function assertComplianceReadPerm(role: Parameters<typeof hasAnyPermission>[0]): void {
+    if (!hasAnyPermission(role, ['compliance.manage', 'legal.marketing.audit'])) {
+      throw AppError.forbidden('当前账号无权查看企业合规词库');
+    }
+  }
+
+  app.get('/compliance/whitelistable-words', { preHandler: [useAuth] }, async (req) => {
+    assertComplianceReadPerm(req.tenantContext!.role);
     const industry = resolveAuthoritativeIndustry(req.authTenant?.industry);
     const data = await deps.merchantService.listWhitelistableWords(req.tenantContext!, industry);
     return ApiResult.ok(data, req.traceId);
   });
 
-  app.get('/compliance/entries', { preHandler: [manageRead] }, async (req) => {
+  app.get('/compliance/entries', { preHandler: [useAuth] }, async (req) => {
+    assertComplianceReadPerm(req.tenantContext!.role);
     const q = ListTenantEntriesQuerySchema.parse(req.query);
     const { items, total } = await deps.merchantService.listEntries(req.tenantContext!, q);
     return ApiResult.ok(PagedResult.of(items, { page: q.page, pageSize: q.pageSize, total }), req.traceId);

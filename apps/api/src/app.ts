@@ -300,6 +300,13 @@ import {
 import { registerMerchantAgentRoutes } from './modules/agent/merchant-agent.routes.js';
 import { registerMerchantAgentTurnRoutes } from './modules/agent/merchant-agent-turn.routes.js';
 import { createCapabilityModule } from './modules/capability/capability.module.js';
+import {
+  createLegalFileStorageAdapter,
+  createLegalLlmAdapter,
+  createLegalOfficialKbFallbackAdapter,
+} from '@lingshu/core-domains/legal';
+import { createLegalApiModule } from './modules/legal/legal.module.js';
+import { registerMerchantLegalRoutes } from './modules/legal/merchant-legal.routes.js';
 import { registerMerchantCapabilityRoutes } from './modules/capability/merchant-capability.routes.js';
 import { registerAdminCapabilityRoutes } from './modules/capability/admin-capability.routes.js';
 import { registerPublicInviteRoutes } from './modules/team/public-invite.routes.js';
@@ -1715,6 +1722,91 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           workerClient: agentWorkerClient,
           logger,
         });
+        const merchantLegal = createLegalApiModule({
+          db: dbHandle.db,
+          redis: redisHandle.client,
+          credentialVault: merchantCapability.credentialVault,
+          resilienceExecutor: merchantCapability.resilienceExecutor,
+          fetchImpl: merchantCapability.fetchImpl,
+          meteringService: catalogPricingCenter?.meteringService,
+          fileStorage: fileCenter
+            ? createLegalFileStorageAdapter({
+                fileQueryPort: fileCenter.fileQueryPort,
+                fileStore: createPgFileStore(dbHandle.db),
+                storageRegistry: fileCenter.storageRegistry,
+                logger,
+              })
+            : undefined,
+          llm: modelRuntimeCenter
+            ? createLegalLlmAdapter({ modelRuntime: modelRuntimeCenter.client, logger })
+            : undefined,
+          kbFallback: kbCenter
+            ? createLegalOfficialKbFallbackAdapter({
+                logger,
+                async search({ tenantId, query, topK }) {
+                  const res = await kbCenter.searchService.search(
+                    {
+                      tenantId,
+                      userId: 'usr_system_legal' as import('@lingshu/shared').UserId,
+                      role: 'tenant_owner',
+                      traceId: `legal_kb_${Date.now()}` as import('@lingshu/shared').TraceId,
+                    },
+                    { query, topK, callerSource: 'agent_chat' },
+                  );
+                  return res.hits.map((h) => ({ title: h.documentTitle, content: h.content }));
+                },
+              })
+            : undefined,
+          compliancePort: complianceCenter
+            ? {
+                async checkText({ ctx, text, platform }) {
+                  const channel =
+                    platform === 'XHS' || platform === 'XIAOHONGSHU'
+                      ? 'XIAOHONGSHU'
+                      : platform === 'DOUYIN'
+                        ? 'DOUYIN'
+                        : platform === 'WECHAT'
+                          ? 'WECHAT_MOMENTS'
+                          : 'GENERAL';
+                  const res = await complianceCenter.guardService.checkFields(ctx, {
+                    text,
+                    channel,
+                  });
+                  return res.fields.flatMap((fr) =>
+                    fr.hits.map((h) => ({
+                      word: h.word,
+                      level: h.severity,
+                      category: h.category ?? undefined,
+                    })),
+                  );
+                },
+                async batchAddBlacklistWords(ctx, words) {
+                  let addedCount = 0;
+                  const skippedWords: string[] = [];
+                  for (const word of words) {
+                    try {
+                      await complianceCenter.merchantService.createEntry(ctx, {
+                        layer: 'TENANT_BLACKLIST',
+                        word,
+                        matchMode: 'CONTAINS',
+                        safePhrases: [],
+                        severity: 'BLOCK',
+                        category: 'LEGAL_AUDIT',
+                        suggestedReplacement: '',
+                      });
+                      addedCount += 1;
+                    } catch {
+                      skippedWords.push(word);
+                    }
+                  }
+                  return { addedCount, skippedWords };
+                },
+              }
+            : undefined,
+          queueRegistry: ownedQueueRegistry,
+          logger,
+        });
+        registerMerchantLegalRoutes(merchantApp, { guards, legal: merchantLegal });
         const agentDossierService = createAgentDossierService({
           db: dbHandle.db,
           connectorService: merchantCapability.connectorService,

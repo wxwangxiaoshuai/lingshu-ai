@@ -8,6 +8,7 @@ import {
   type ConnectorService,
   type CredentialVaultService,
   type OAuth21Service,
+  type ResilienceExecutor,
 } from '@lingshu/capability-hub';
 import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
@@ -25,6 +26,8 @@ export interface CapabilityModule {
   readonly connectorService: ConnectorService;
   readonly credentialVault: CredentialVaultService;
   readonly oauth21Service: OAuth21Service;
+  readonly resilienceExecutor: ResilienceExecutor;
+  readonly fetchImpl: typeof fetch;
 }
 
 /** 组装 API 进程的能力中台模块（含 OAuth 回调实时 SSE 广播与 Auth Resume 跨实例派发） */
@@ -116,5 +119,5 @@ export function createCapabilityModule(deps: {
     },
   });
 
-  return { connectorService, credentialVault, oauth21Service };
+  return { connectorService, credentialVault, oauth21Service, resilienceExecutor, fetchImpl };
 }

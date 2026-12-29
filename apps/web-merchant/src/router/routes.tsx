@@ -8,6 +8,7 @@ import {
   Compass,
   MessageSquare,
   PenTool,
+  Scale,
   Settings,
   Sparkles,
   Users,
@@ -148,6 +149,16 @@ export const MERCHANT_PRIMARY_ROUTES: readonly MerchantNavRouteMeta[] = [
     canvasMode: 'standard',
   },
   {
+    id: 'legal',
+    group: 'tools',
+    label: '法务合规',
+    path: '/legal',
+    description: '合同深度审查与终版防篡改、签约主体背调、营销图文合规体检与企业红线词库。',
+    icon: <Scale className="h-[18px] w-[18px]" strokeWidth={1.75} />,
+    requiredPermissions: ['legal.marketing.audit', 'legal.contract.review'],
+    canvasMode: 'standard',
+  },
+  {
     id: 'settings',
     group: 'settings',
     label: '设置',
@@ -200,13 +211,6 @@ export const MERCHANT_SETTINGS_ROUTES: readonly MerchantSettingsSubRouteMeta[] =
     label: '订单与账单',
     description: '查询订单、支付状态和账单',
     permission: 'billing.view',
-  },
-  {
-    id: 'compliance',
-    path: '/settings/compliance',
-    label: '合规与词库',
-    description: '管理企业词库与 AI 触达规范',
-    permission: 'compliance.manage',
   },
   {
     id: 'desktop',

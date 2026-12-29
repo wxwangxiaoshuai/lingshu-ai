@@ -12,7 +12,10 @@ import {
   FilePenLine,
   FileVideo,
   FolderOpen,
+  Gavel,
   Globe,
+  Building2,
+  Scale,
   Image,
   Images,
   Link,
@@ -96,6 +99,9 @@ const A2UI_CARD_GLYPHS: Readonly<Record<A2UIBusinessComponentName, LucideIcon>> 
   map_lead_radar: Compass,
   map_poi_competitor_radar: Activity,
   desktop_asset_sync_card: FolderOpen,
+  legal_contract_review_card: Scale,
+  legal_company_risk_card: Building2,
+  legal_dispute_playbook_card: Gavel,
 };
 
 const A2uiCardNameContext = createContext<A2UIBusinessComponentName | null>(null);

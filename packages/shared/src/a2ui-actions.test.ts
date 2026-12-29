@@ -53,6 +53,12 @@ describe('a2ui-actions & agent-labels', () => {
       'comment_mining.prefill_reply',
       'comment_mining.update_reply_mode',
       'map.batch_import_leads',
+      'billing.check_credits',
+      'legal.export_docx',
+      'legal.export_case_docx',
+      'legal.export_lawyer_pack',
+      'legal.company_refresh',
+      'legal.marketing_push_words',
     ]);
   });
 

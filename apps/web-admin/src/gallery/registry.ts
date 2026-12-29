@@ -247,6 +247,13 @@ export const covers: readonly string[] = [
   'CockpitOnboardingGrid',
   'CockpitRankRow',
   'CockpitPanel',
+  'ContractRedlineClause',
+  'LegalFindingCard',
+  'LegalElementStrip',
+  'OffPaperPitfallStrip',
+  'LegalContractReviewCard',
+  'LegalCompanyRiskCard',
+  'LegalDisputePlaybookCard',
 ];
 
 export const exempt: Readonly<Record<string, string>> = {

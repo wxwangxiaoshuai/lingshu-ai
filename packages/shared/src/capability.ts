@@ -13,6 +13,16 @@ export const CONNECTOR_OWNER_SCOPES = ['PLATFORM', 'TENANT', 'USER'] as const;
 export const ConnectorOwnerScopeSchema = z.enum(CONNECTOR_OWNER_SCOPES);
 export type ConnectorOwnerScope = z.infer<typeof ConnectorOwnerScopeSchema>;
 
+/** 905 连接器可见范围：MARKETPLACE 面向商家展示，SYSTEM_INTERNAL 仅限平台内部业务域服务端调度 */
+export const CONNECTOR_VISIBILITIES = ['MARKETPLACE', 'SYSTEM_INTERNAL'] as const;
+export const ConnectorVisibilitySchema = z.enum(CONNECTOR_VISIBILITIES);
+export type ConnectorVisibility = z.infer<typeof ConnectorVisibilitySchema>;
+
+export const CONNECTOR_VISIBILITY_LABELS: Readonly<Record<ConnectorVisibility, string>> = {
+  MARKETPLACE: '商家市场可见',
+  SYSTEM_INTERNAL: '平台内部底座',
+};
+
 /** 云端严禁 stdio（BR-05），MCP 仅支持 Streamable HTTP（官方已废弃 SSE），DESKTOP_BRIDGE 本期仅预留不可创建 */
 export const CONNECTOR_TRANSPORT_TYPES = [
   'MCP_STREAMABLE_HTTP',
@@ -155,6 +165,7 @@ export interface ConnectorToolOverrideItem {
 export interface ConnectorDto {
   readonly id: ConnectorId;
   readonly ownerScope: ConnectorOwnerScope;
+  readonly visibility?: ConnectorVisibility;
   readonly ownerUserId: UserId | null;
   readonly slug: string;
   readonly name: string;
@@ -234,8 +245,27 @@ export interface ConnectorAuditDto {
   readonly responseTruncated: boolean;
   readonly meterKey: string | null;
   readonly chargedPoints: number;
+  readonly cacheHit?: boolean;
+  readonly estimatedCostMicros?: number;
   readonly errorCode: string | null;
   readonly createdAt: string;
+}
+
+/** 905 管理端连接器近 7 天调用、缓存命中率与上游成本观测 DTO */
+export interface ConnectorMetrics7dDto {
+  readonly connectorId: ConnectorId;
+  readonly days: number;
+  readonly totalCalls: number;
+  readonly successCalls: number;
+  readonly failedCalls: number;
+  readonly timeoutCalls: number;
+  readonly circuitOpenCalls: number;
+  readonly cacheHitCalls: number;
+  readonly cacheHitRateBps: number;
+  readonly avgDurationMs: number;
+  readonly failureRateBps: number;
+  readonly estimatedCostMicros: number;
+  readonly circuitOpen: boolean;
 }
 
 /** 连接器归属范围人话中文标签（SSOT，禁止前端重复硬编码或暴露裸枚举） */

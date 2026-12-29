@@ -16,6 +16,7 @@ import { CashierPage } from './pages/orders/CashierPage';
 import { MerchantOrdersPage } from './pages/orders/MerchantOrdersPage';
 import { MerchantBillingPage } from './pages/billing/MerchantBillingPage';
 import { MerchantCompliancePage } from './pages/compliance/MerchantCompliancePage';
+import { MerchantLegalPage } from './pages/legal/MerchantLegalPage';
 import { MerchantKnowledgePage } from './pages/knowledge/MerchantKnowledgePage';
 import { ApprovalsPage } from './pages/approvals/ApprovalsPage';
 import { LeadCenterPage } from './pages/crm/LeadCenterPage';
@@ -68,7 +69,8 @@ export function App() {
       route.id !== 'scrm' &&
       route.id !== 'growth' &&
       route.id !== 'viral' &&
-      route.id !== 'dashboard',
+      route.id !== 'dashboard' &&
+      route.id !== 'legal',
   );
 
   return (
@@ -146,6 +148,19 @@ export function App() {
               </MerchantRouteGuard>
             }
           />
+
+          <Route
+            path="/legal"
+            element={
+              <MerchantRouteGuard requiredPermissions={['legal.marketing.audit', 'legal.contract.review']}>
+                <MerchantLegalPage />
+              </MerchantRouteGuard>
+            }
+          />
+
+          {/* 905 兼容旧书签：/settings/compliance 自动单跳至 /legal?tab=rules */}
+          <Route path="/settings/compliance" element={<Navigate to="/legal?tab=rules" replace />} />
+          <Route path="/settings/compliance/*" element={<Navigate to="/legal?tab=rules" replace />} />
 
           {/* 907 入口级收口：旧书签直访 /reach 与 /settings/kyb 单跳重定向回工作台 */}
           <Route path="/reach" element={<Navigate to="/workbench" replace />} />

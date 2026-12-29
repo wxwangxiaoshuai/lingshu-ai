@@ -13,6 +13,7 @@
   "dependencies": {
     "@lingshu/agent-runtime": "workspace:*",
     "@lingshu/billing": "workspace:*",
+    "@lingshu/capability-hub": "workspace:*",
     "@lingshu/core-domains": "workspace:*",
     "@lingshu/db": "workspace:*",
     "@lingshu/kb": "workspace:*",

@@ -83,6 +83,10 @@
     "./map-radar": {
       "types": "./dist/map-radar/index.d.ts",
       "import": "./dist/map-radar/index.js"
+    },
+    "./legal": {
+      "types": "./dist/legal/index.d.ts",
+      "import": "./dist/legal/index.js"
     }
   },
   "scripts": {
@@ -97,7 +101,14 @@
     "@lingshu/redis": "workspace:*",
     "@lingshu/shared": "workspace:*",
     "@resvg/resvg-js": "^2.6.2",
+    "diff": "^10.0.1",
     "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
     "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/diff": "^8.0.0"
   }
 }

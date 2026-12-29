@@ -22,6 +22,7 @@ export const SYSTEM_CAPABILITY_PACK_CODES = [
   'sys_viral',
   'sys_wecom',
   'sys_map',
+  'sys_legal',
   // Phase 4A 开放式执行能力包（Phase 4B open_sandbox / Phase 4C open_desktop 后续拆分）
   'open_web',
   'open_media',
@@ -144,6 +145,9 @@ export const MERCHANT_DEEP_LINK_PAGE_KEYS = [
   'scrm_hosting',
   'scrm_codes',
   'scrm_settings',
+  'legal_contracts',
+  'legal_marketing',
+  'legal_rules',
 ] as const;
 export const MerchantDeepLinkPageKeySchema = z.enum(MERCHANT_DEEP_LINK_PAGE_KEYS);
 export type MerchantDeepLinkPageKey = z.infer<typeof MerchantDeepLinkPageKeySchema>;
@@ -234,11 +238,11 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
   },
   settings_compliance: {
     pageKey: 'settings_compliance',
-    routePath: '/settings/compliance',
-    label: '合规与敏感词',
-    requiredPermissions: ['compliance.manage'],
+    routePath: '/legal',
+    label: '法务合规 · 词库与红线',
+    requiredPermissions: ['compliance.manage', 'legal.marketing.audit'],
     suggestedRole: '店长或老板',
-    allowedQueryKeys: [],
+    allowedQueryKeys: ['tab'],
   },
   settings_billing: {
     pageKey: 'settings_billing',
@@ -328,6 +332,30 @@ export const MERCHANT_DEEP_LINK_REGISTRY: Readonly<
     suggestedRole: '店长或老板',
     allowedQueryKeys: ['tab'],
   },
+  legal_contracts: {
+    pageKey: 'legal_contracts',
+    routePath: '/legal',
+    label: '法务合规 · 合同审查与比对',
+    requiredPermissions: ['legal.contract.review'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['tab', 'subTab', 'reviewId', 'diffId', 'checkId'],
+  },
+  legal_marketing: {
+    pageKey: 'legal_marketing',
+    routePath: '/legal',
+    label: '法务合规 · 营销合规留痕',
+    requiredPermissions: ['legal.marketing.audit'],
+    suggestedRole: '运营、店长或老板',
+    allowedQueryKeys: ['tab', 'auditId'],
+  },
+  legal_rules: {
+    pageKey: 'legal_rules',
+    routePath: '/legal',
+    label: '法务合规 · 词库与红线',
+    requiredPermissions: ['compliance.manage', 'legal.marketing.audit'],
+    suggestedRole: '店长或老板',
+    allowedQueryKeys: ['tab'],
+  },
 };
 
 /** 预设页面对应的默认固定 query（确保不同逻辑键落位到正确子视图） */
@@ -344,6 +372,10 @@ const DEFAULT_PAGE_QUERY: Partial<Record<MerchantDeepLinkPageKey, Readonly<Recor
   scrm_hosting: { tab: 'hosting' },
   scrm_codes: { tab: 'codes' },
   scrm_settings: { tab: 'settings' },
+  settings_compliance: { tab: 'rules' },
+  legal_contracts: { tab: 'contracts' },
+  legal_marketing: { tab: 'marketing' },
+  legal_rules: { tab: 'rules' },
 };
 
 /**

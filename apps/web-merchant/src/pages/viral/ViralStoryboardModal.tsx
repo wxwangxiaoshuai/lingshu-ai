@@ -3,6 +3,7 @@ import {
   VIRAL_BGM_MANIFEST,
   VIRAL_CONTENT_FORMAT_LABELS,
   VIRAL_PLATFORM_LABELS,
+  type LegalMarketingPlatform,
   type ViralPlatform,
 } from '@lingshu/shared';
 import {
@@ -16,6 +17,7 @@ import {
   type ViralPhoneRenderStatus,
 } from '@lingshu/ui';
 import type { ViralTaskDetailResponse, ViralTaskSummaryView } from '../../api/viral';
+import { LegalAuditInlinePane } from '../legal/LegalAuditInlinePane';
 import { ViralMatrixPublishPane } from './ViralMatrixPublishPane';
 import { ViralImagePane, ViralScriptPane } from './ViralStoryboardPanes';
 import { ViralVideoPane } from './ViralVideoPane';
@@ -35,9 +37,16 @@ export interface ViralStoryboardModalProps {
   readonly onNavigate: (path: string) => void;
 }
 
+function mapViralPlatformToLegal(platform: string): LegalMarketingPlatform {
+  if (platform === 'DOUYIN') return 'DOUYIN';
+  if (platform === 'XIAOHONGSHU') return 'XHS';
+  if (platform === 'WECHAT_CHANNELS') return 'WECHAT';
+  return 'OFFLINE';
+}
+
 /** 创作预览与同窗矩阵发布大弹窗（闭环 P1-2 关窗自动保存脏态 & P1-5 ≤300 行） */
 export function ViralStoryboardModal(props: ViralStoryboardModalProps) {
-  const [view, setView] = useState<'edit' | 'publish'>('edit');
+  const [view, setView] = useState<'edit' | 'publish' | 'legal_audit'>('edit');
   const [pickerIdx, setPickerIdx] = useState<number | null>(null);
   const editor = useViralStoryboardEditor({
     taskId: props.task?.id ?? null,
@@ -83,7 +92,7 @@ export function ViralStoryboardModal(props: ViralStoryboardModalProps) {
   };
 
   const footer =
-    view === 'publish' ? null : (
+    view !== 'edit' ? null : (
       <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Text size="label" tone="muted">合规检查</Text>
@@ -93,6 +102,16 @@ export function ViralStoryboardModal(props: ViralStoryboardModalProps) {
           {editor.dirty ? <Tag tone="orange">有未保存修改</Tag> : null}
         </div>
         <div className="flex flex-wrap gap-2">
+          <ViralButton
+            variant="secondary"
+            disabled={props.readOnly || !draft}
+            onClick={() => {
+              setPickerIdx(null);
+              setView('legal_audit');
+            }}
+          >
+            法务深度体检
+          </ViralButton>
           <ViralButton variant="secondary" loading={editor.saving} disabled={props.readOnly || !draft} onClick={() => void editor.saveCurrentDraft(false)}>
             保存修改
           </ViralButton>
@@ -119,6 +138,28 @@ export function ViralStoryboardModal(props: ViralStoryboardModalProps) {
         </div>
       ) : !draft || !props.task ? (
         <EmptyState title="当前任务尚未生成草稿" description="请先完成爆款拆解并生成多平台草稿后再编辑。" />
+      ) : view === 'legal_audit' ? (
+        <LegalAuditInlinePane
+          sourceChannel="VIRAL"
+          sourceRefId={draft.id}
+          platform={mapViralPlatformToLegal(draft.platform)}
+          initialText={
+            draft.contentFormat === 'LIGHT_VIDEO'
+              ? editor.segments.map((s) => s.spokenText).filter(Boolean).join('\n') || editor.bodyText
+              : editor.bodyText
+          }
+          onBack={() => setView('edit')}
+          onApplyText={(nextText) => {
+            if (draft.contentFormat === 'LIGHT_VIDEO' && editor.segments.length > 0) {
+              const lines = nextText.split('\n');
+              editor.setSegments((prev) =>
+                prev.map((it, idx) => ({ ...it, spokenText: lines[idx] ?? (idx === 0 ? nextText : it.spokenText) })),
+              );
+            } else {
+              editor.setBodyText(nextText);
+            }
+          }}
+        />
       ) : view === 'publish' ? (
         <ViralMatrixPublishPane
           taskId={props.task.id}

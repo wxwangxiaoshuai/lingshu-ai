@@ -15,3 +15,4 @@ export * from './services/credential-vault.service.js';
 export * from './services/oauth21.service.js';
 export * from './services/connector.service.js';
 export * from './services/runtime-bridge.service.js';
+export * from './services/platform-connector-invoker.service.js';

@@ -31,6 +31,9 @@ export const PERMISSION_CODES = [
   'team.manage',
   'store.manage',
   'compliance.manage',
+  'legal.marketing.audit',
+  'legal.contract.review',
+  'legal.sensitive.manage',
   // AI 工作台与经营动作
   'workspace.chat',
   'content.generate',
@@ -79,6 +82,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
     'team.manage',
     'store.manage',
     'compliance.manage',
+    'legal.marketing.audit',
+    'legal.contract.review',
+    'legal.sensitive.manage',
     'workspace.chat',
     'content.generate',
     'content.publish',
@@ -98,6 +104,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
   store_manager: [
     'billing.view',
     'compliance.manage',
+    'legal.marketing.audit',
+    'legal.contract.review',
     'workspace.chat',
     'content.generate',
     'content.publish',
@@ -115,6 +123,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly PermissionCode[]> = {
 
   /** 门店执行专员：一线日常操作与线索跟进，内容发布必须提交上级 HITL 审批 */
   store_operator: [
+    'legal.marketing.audit',
     'workspace.chat',
     'content.generate',
     'lead.view',

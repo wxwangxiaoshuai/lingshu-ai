@@ -15,12 +15,14 @@ import {
   type ConnectorCapabilityCategory,
   type ConnectorDto,
   type ConnectorId,
+  type ConnectorMetrics7dDto,
   type ConnectorOwnerScope,
   type ConnectorStatus,
   type ConnectorSandboxResultDto,
   type ConnectorToolOverrideItem,
   type ConnectorToolSnapshot,
   type ConnectorTransportType,
+  type ConnectorVisibility,
   type Logger,
   type TenantContext,
   type TenantId,
@@ -81,6 +83,7 @@ export interface ConnectorServiceDeps {
 
 export interface CreateConnectorParams {
   readonly ownerScope: ConnectorOwnerScope;
+  readonly visibility?: ConnectorVisibility;
   readonly slug: string;
   readonly name: string;
   readonly description?: string;
@@ -97,6 +100,7 @@ export interface CreateConnectorParams {
 }
 
 export interface UpdateConnectorParams {
+  readonly visibility?: ConnectorVisibility;
   readonly name?: string;
   readonly description?: string;
   readonly icon?: string | null;
@@ -127,6 +131,7 @@ function toConnectorDto(
   return {
     id: row.id as ConnectorId,
     ownerScope: row.ownerScope,
+    visibility: row.visibility,
     ownerUserId: row.ownerUserId as UserId | null,
     slug: row.slug,
     name: row.name,
@@ -203,9 +208,11 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       return { row: local, storageTenantId: ctx.tenantId };
     }
     const official = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
-      capabilityConnectorRepository.findById(tx, PLATFORM_TENANT_ID, connectorId),
+      capabilityConnectorRepository.findById(tx, PLATFORM_TENANT_ID, connectorId, {
+        includeSystemInternal: ctx.tenantId === PLATFORM_TENANT_ID,
+      }),
     );
-    if (!official) {
+    if (!official || (ctx.tenantId !== PLATFORM_TENANT_ID && official.visibility === 'SYSTEM_INTERNAL')) {
       throw AppError.of({ code: 'CONNECTOR_NOT_FOUND', httpStatus: 404, message: '连接器不存在' });
     }
     return { row: official, storageTenantId: PLATFORM_TENANT_ID };
@@ -321,6 +328,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           capabilityConnectorRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
             ownerScope: 'PLATFORM',
             status: 'ACTIVE',
+            visibility: 'MARKETPLACE',
           }),
         ),
         withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -379,6 +387,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       ctx: TenantContext,
       filter: {
         readonly status?: ConnectorStatus;
+        readonly visibility?: ConnectorVisibility;
         readonly keyword?: string;
         readonly page?: number;
         readonly pageSize?: number;
@@ -400,6 +409,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         withPlatformAdminTransaction(deps.db, (tx) =>
           capabilityConnectorRepository.listPlatformConnectorsPagedPlatform(tx, {
             status: filter.status,
+            visibility: filter.visibility,
             keyword: filter.keyword,
             page,
             pageSize,
@@ -527,6 +537,10 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         return capabilityConnectorRepository.create(tx, storageTenantId, {
           id: connectorId,
           ownerScope: params.ownerScope,
+          visibility:
+            params.ownerScope === 'PLATFORM' && opts?.isAdminApi
+              ? (params.visibility ?? 'MARKETPLACE')
+              : 'MARKETPLACE',
           ownerUserId: params.ownerScope === 'USER' ? ctx.userId : null,
           slug,
           name: params.name.trim(),
@@ -1196,10 +1210,63 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           responseTruncated: r.responseTruncated,
           meterKey: r.meterKey,
           chargedPoints: r.chargedPoints,
+          cacheHit: r.cacheHit,
+          estimatedCostMicros: r.estimatedCostMicros,
           errorCode: r.errorCode,
           createdAt: r.createdAt.toISOString(),
         })),
       };
+    },
+
+    /** 905 管理端：聚合单连接器近 N 天调用量、缓存命中率、失败率、平均延迟、预估成本与当前熔断状态 */
+    async getPlatformConnectorMetrics(
+      ctx: TenantContext,
+      connectorId: ConnectorId,
+      days = 7,
+    ): Promise<ConnectorMetrics7dDto> {
+      assertPermission(ctx, 'admin.agent.read');
+      const [agg, circuitVal] = await Promise.all([
+        withPlatformAdminTransaction(deps.db, (tx) =>
+          capabilityAuditRepository.aggregateMetricsPlatform(tx, connectorId, days),
+        ),
+        deps.redis
+          .get(`${RedisKeys.capabilityCircuitBreaker(PLATFORM_TENANT_ID, connectorId)}:open`)
+          .catch(() => null),
+      ]);
+      const failedTotal = agg.failedCalls + agg.timeoutCalls + agg.circuitOpenCalls;
+      return {
+        connectorId,
+        days,
+        totalCalls: agg.totalCalls,
+        successCalls: agg.successCalls,
+        failedCalls: agg.failedCalls,
+        timeoutCalls: agg.timeoutCalls,
+        circuitOpenCalls: agg.circuitOpenCalls,
+        cacheHitCalls: agg.cacheHitCalls,
+        cacheHitRateBps: agg.totalCalls > 0 ? Math.round((agg.cacheHitCalls * 10_000) / agg.totalCalls) : 0,
+        avgDurationMs: agg.avgDurationMs,
+        failureRateBps: agg.totalCalls > 0 ? Math.round((failedTotal * 10_000) / agg.totalCalls) : 0,
+        estimatedCostMicros: agg.estimatedCostMicros,
+        circuitOpen: Boolean(circuitVal),
+      };
+    },
+
+    /** 905 管理端：一键开启或解除平台连接器手动熔断开关（与 ResilienceExecutor 共用同一 Redis 键） */
+    async setPlatformConnectorCircuitBreaker(
+      ctx: TenantContext,
+      connectorId: ConnectorId,
+      open: boolean,
+    ): Promise<{ readonly connectorId: ConnectorId; readonly circuitOpen: boolean }> {
+      assertPermission(ctx, 'admin.agent.manage');
+      const cbKey = RedisKeys.capabilityCircuitBreaker(PLATFORM_TENANT_ID, connectorId);
+      const openKey = `${cbKey}:open`;
+      if (open) {
+        // 手动熔断保持 24 小时或直至管理员手动恢复
+        await deps.redis.set(openKey, 'manual', 'EX', 86_400);
+      } else {
+        await deps.redis.del(openKey, cbKey);
+      }
+      return { connectorId, circuitOpen: open };
     },
   };
 }

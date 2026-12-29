@@ -710,3 +710,31 @@ export {
   type CockpitRankRowProps,
   type CockpitPanelProps,
 } from './cockpit-stage.js';
+export {
+  ContractRedlineClause,
+  type ContractRedlineClauseProps,
+} from './legal/contract-redline-clause.js';
+export {
+  LegalFindingCard,
+  type LegalFindingCardProps,
+} from './legal/legal-finding-card.js';
+export {
+  LegalElementStrip,
+  type LegalElementStripProps,
+} from './legal/legal-element-strip.js';
+export {
+  OffPaperPitfallStrip,
+  type OffPaperPitfallStripProps,
+} from './legal/off-paper-pitfall-strip.js';
+export {
+  LegalContractReviewCard,
+  type LegalContractReviewCardComponentProps,
+} from './ai/legal-contract-review-card.js';
+export {
+  LegalCompanyRiskCard,
+  type LegalCompanyRiskCardComponentProps,
+} from './ai/legal-company-risk-card.js';
+export {
+  LegalDisputePlaybookCard,
+  type LegalDisputePlaybookCardComponentProps,
+} from './ai/legal-dispute-playbook-card.js';

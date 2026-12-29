@@ -586,45 +586,110 @@ export const OFFICIAL_AGENT_SKILL_SEEDS: readonly OfficialSkillSeedSpec[] = [
     ],
   },
 
-  // 8. AI 法务官（legal，保留既有 3 个技能，深度法务留待 905）
+  // 8. AI 法务官（legal，905 全面重构 8 大实战技能）
   {
     skillCode: 'legal_copy_audit',
     category: 'compliance_risk',
-    title: '文案审校',
-    summary: '对照广告法与社媒平台规范逐句排查推广文案违禁词与夸大承诺',
+    title: '营销图文深审',
+    summary: '结合广告法、真实市监罚单与平台规则排查文案和海报违禁风险',
     content:
-      '1. 识别绝对化用语（第一/最/顶级/100%）、医疗功效暗示与价格误导。\n2. 逐条标注风险等级（高/中/低）并给出风险依据。',
-    sampleOutputTitle: '推广文案合规风险逐句审校报告',
+      '1. 调用 980 词库初筛并结合北大法宝检索广告法现行法条与真实市监行政处罚案例。\n2. 区分严格拦截（BLOCK）与提醒（WARN），同步提炼原子高危短词供一键反哺企业词库。',
+    sampleOutputTitle: '推广文案与海报合规深审报告',
     sampleOutputContent:
-      '【高风险 1 处】“全城效果最好、一次根治”→ 违反广告法绝对化及疗效承诺规范。\n【中风险 1 处】“原价 999 限时 99”→ 需保留历史成交价格凭证，建议改为“日常门市价”。\n【结论】修改上述 2 处后即可安全发布。',
-    starterPrompt: '请帮我逐句审校下面这段推广文案，标出广告法和平台违禁风险点。',
-    requiredSystemPacks: ['sys_compliance'],
+      '【红线拦截】“全网最低、三天根治”违反《广告法》绝对化及疗效承诺禁令。\n【合规改写】已提供稳妥版与种草版 2 选 1，并附配套活动免责细则。',
+    starterPrompt: '请帮我深度体检下面这段推广文案和海报卖点，标出广告法违禁点与真实市监罚单风险。',
+    requiredSystemPacks: ['sys_legal', 'sys_compliance'],
   },
   {
     skillCode: 'legal_contract_review',
     category: 'compliance_risk',
-    title: '合同初审',
-    summary: '快速梳理商业合作、达人探店或采购合同中的关键风险条款',
+    title: '合同深度审查',
+    summary: '结合企查查主体背调、纸面外防坑与北大法宝法条输出 Redline 改稿方案',
     content:
-      '1. 重点核查付款条件、违约责任、知识产权归属、解约与退款条款。\n2. 明确提示缺失保护条款与建议补充措辞（并注明不替代执业律师正式意见）。',
-    sampleOutputTitle: '达人探店合作协议初审要点',
+      '1. 先明确我方立场与签约相对方，核查私户收款、空白待填项与缺失附件。\n2. 按红线必改/可谈筹码/缺失条款分层给出直接可替换措辞与微信协商话术。',
+    sampleOutputTitle: '门店租赁与商业合作合同深审报告',
     sampleOutputContent:
-      '【高关注条款 1】未约定内容保留时长，建议补充“视频发布后至少保留 90 天不隐藏/删除”。\n【高关注条款 2】肖像与素材二次授权未明确，建议写明门店官号可免费转发剪辑。\n【提示】以上为经营合规初审建议，重大金额合同请由执业律师最终复核。',
-    starterPrompt: '帮我初审一下这份门店合作/达人探店合同，列出重点风险条款和建议修改表述。',
-    requiredSystemPacks: ['sys_compliance'],
+      '【主体风控】已完成签约对方工商司法背调。\n【红线必改】修改单方不退押金与超高违约金条款，补充消防办证责任划分。',
+    starterPrompt: '请帮我深度审查这份商业/租赁合同，排查霸王条款、纸面外防坑点并给出可直接发对方的修改建议。',
+    requiredSystemPacks: ['sys_legal'],
+  },
+  {
+    skillCode: 'legal_contract_diff',
+    category: 'compliance_risk',
+    title: '终版防篡改比对',
+    summary: '去除版式与页码噪声，精准揪出对方发回终版合同中偷改的数字与违约金',
+    content:
+      '1. 对比我方确认净稿 V1 与对方发回待签稿 V2，过滤页眉页脚与排版差异。\n2. 高亮实质篡改项并定级法律影响，无实质差异时给出可安心用印绿标。',
+    sampleOutputTitle: '合同终版防篡改验货报告',
+    sampleOutputContent:
+      '【高危篡改 1 处】违约金比例由 10% 被改为 30%，付款账期由 7 日改为 45 日，请立即退回修改。',
+    starterPrompt: '对方把最终盖章版合同发回来了，帮我做一次防篡改比对，看看有没有偷改条款。',
+    requiredSystemPacks: ['sys_legal'],
+  },
+  {
+    skillCode: 'legal_company_risk_check',
+    category: 'compliance_risk',
+    title: '合作方风控背调',
+    summary: '一键排查签约对象老赖失信、空壳异常及加盟品牌商标 3 维授权风险',
+    content:
+      '1. 识别企业与自然人（自然人跳过企查查并输出身份证/产权核对清单）。\n2. 防小微误杀组合评级，加盟/品牌授权场景自动触发商标状态、类别与权利人一致性核验。',
+    sampleOutputTitle: '签约合作方工商司法风控报告',
+    sampleOutputContent:
+      '【风控评级】黄灯提醒：成立不足 1 年且零参保，建议首期预付款控制在 30% 以内。',
+    starterPrompt: '帮我背调一下这家准备合作的供应商/品牌方，看看有没有失信、空壳或商标授权隐患。',
+    requiredSystemPacks: ['sys_legal'],
   },
   {
     skillCode: 'legal_safe_rewrite',
     category: 'compliance_risk',
-    title: '改写建议',
-    summary: '在保留营销吸引力的前提下，将高风险表述改写为自然合规版本',
+    title: '双版合规改写',
+    summary: '保留种草转化力的同时输出「稳妥版 / 种草版」双稿及配套促销细则',
     content:
-      '1. 给出「原句—风险说明—合规改写版（2 选 1）」对照表。\n2. 保持原有人话口吻，避免改写后生硬失去转化力。',
-    sampleOutputTitle: '高风险营销文案合规改写对照表',
+      '1. 输出「稳妥版」与「种草版」两种风格，保持门店自然口吻。\n2. 涉及满减、赠品、限时价时自动补齐防 12315 纠纷的合规活动细则。',
+    sampleOutputTitle: '高风险营销文案双版合规改写',
     sampleOutputContent:
-      '【原句】“全网最划算，立竿见影见效！”\n【改写版 A（稳妥）】“门店高性价比招牌体验，许多老客反馈体验感很棒。”\n【改写版 B（种草）】“周边回头客常点的招牌项目，首次体验即可感受细致服务流程。”',
-    starterPrompt: '把下面几句容易踩雷的宣传语，在保留吸引力的前提下改写成合规可发布的版本。',
-    requiredSystemPacks: ['sys_compliance'],
+      '【稳妥版】门店招牌人气项目，口碑老客常点推荐。\n【种草版】周边回头客高频打卡的宝藏项目，首次到店即可体验细致服务。',
+    starterPrompt: '把下面几句容易踩雷的宣传语改写成合规可发布的稳妥版与种草版。',
+    requiredSystemPacks: ['sys_legal', 'sys_compliance'],
+  },
+  {
+    skillCode: 'legal_labor_advisor',
+    category: 'compliance_risk',
+    title: '用工与辞退顾问',
+    summary: '分城市口径测算 N/N+1/2N 成本，输出谈话安全话术、禁说雷区与取证清单',
+    content:
+      '1. 先确认门店所在城市、工龄、是否签合同与买社保等关键事实。\n2. 仅老板角色开放辞退赔付测算与解除协议起草，附带微信/面谈禁说雷区与落袋文书。',
+    sampleOutputTitle: '门店员工协商解除用工研判与话术',
+    sampleOutputContent:
+      '【赔付测算】协商一致解除参考 N 方案；严禁口头说“明天别来了”构成违法辞退触发 2N。',
+    starterPrompt: '门店有员工长期消极怠工想沟通离职，请帮我按本市口径评估合法方案、成本与沟通话术。',
+    requiredSystemPacks: ['sys_legal'],
+  },
+  {
+    skillCode: 'legal_dispute_emergency',
+    category: 'compliance_risk',
+    title: '12315 与职业打假应对',
+    summary: '拆解消费者投诉与职业打假索赔诉求，生成留证清单与市场监管沟通应答稿',
+    content:
+      '1. 区分真实消费售后与恶意职业打假，核对是否存在标签/广告法/消保法实质瑕疵。\n2. 输出第一时间止损动作、证据固定清单与书面情况说明草稿。',
+    sampleOutputTitle: '12315 投诉与职业打假应急处理方案',
+    sampleOutputContent:
+      '【应对策略】先下架争议宣传页并保留整改截图，按市场监管要求提交书面说明与进货查验凭证。',
+    starterPrompt: '门店刚收到一条 12315 投诉/职业打假索赔，帮我快速评估风险并给出应对步骤与回复稿。',
+    requiredSystemPacks: ['sys_legal'],
+  },
+  {
+    skillCode: 'legal_debt_and_ipr_defense',
+    category: 'compliance_risk',
+    title: '尾款催收与侵权维权',
+    summary: '梳理对账单与聊天证据链，生成梯度催款函、律师函草稿或探店/抄袭维权函',
+    content:
+      '1. 盘点合同、送货单、发票与微信催款记录等诉讼时效与关键证据。\n2. 区分友好提醒、正式催告函与维权警告函三档措辞，落库并支持导出 Word。',
+    sampleOutputTitle: 'B2B 逾期尾款催告与证据固定方案',
+    sampleOutputContent:
+      '【取证清单】补全带公章的对账确认单并固定微信催告截图；已生成正式《逾期付款催告函》草稿。',
+    starterPrompt: '合作方拖欠尾款一直不付（或同行抄袭我门店素材），帮我梳理证据清单并起草正式催告/维权函。',
+    requiredSystemPacks: ['sys_legal'],
   },
 ];
 

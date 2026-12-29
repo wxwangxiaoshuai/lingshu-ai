@@ -61,6 +61,11 @@ export const A2UI_DIRECT_API_KEYS = [
   'comment_mining.update_reply_mode',
   'map.batch_import_leads',
   'billing.check_credits',
+  'legal.export_docx',
+  'legal.export_case_docx',
+  'legal.export_lawyer_pack',
+  'legal.company_refresh',
+  'legal.marketing_push_words',
 ] as const;
 export const A2UIDirectApiKeySchema = z.enum(A2UI_DIRECT_API_KEYS);
 export type A2UIDirectApiKey = z.infer<typeof A2UIDirectApiKeySchema>;
@@ -77,6 +82,7 @@ export const ALLOWED_MERCHANT_ROUTE_PREFIXES = [
   '/geo',
   '/viral',
   '/scrm',
+  '/legal',
 ] as const;
 
 /** 校验目标路径是否在商家端站内白名单内 */
@@ -114,6 +120,10 @@ export const LIQUID_INSPECT_MODAL_KINDS = [
   'wecom_group_code_poster',
   'comment_prefill_risk_confirm',
   'map_route_planner',
+  'legal_contract_review',
+  'legal_company_risk',
+  'legal_citation_detail',
+  'legal_push_words_confirm',
 ] as const;
 export const LiquidInspectModalKindSchema = z.enum(LIQUID_INSPECT_MODAL_KINDS);
 export type LiquidInspectModalKind = z.infer<typeof LiquidInspectModalKindSchema>;
