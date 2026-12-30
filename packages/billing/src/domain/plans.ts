@@ -1,5 +1,7 @@
 import {
   ACTIVE_OFFICIAL_AI_AGENT_CODES,
+  DEFAULT_KB_INGEST_PLAN_CONCURRENCY,
+  DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY,
   type BillingCycle,
   type CatalogPurchaseChannel,
   type DesktopAssetSyncPlanEntitlements,
@@ -35,10 +37,16 @@ export interface PlanSpec {
   /** 以下两项为防滥用软上限，降级绝不冻结门店或禁用子账号 */
   readonly maxDesktopNodes: number;
   readonly maxSocialAccounts: number;
-  /** 免费素材空间额度（GB，超额按 storage.overage 日扣而非硬拦截） */
+  /** 免费素材空间额度（GB；超额时提示清理回收站或升级扩容） */
   readonly freeStorageGb: number;
   /** 云端 AI 任务并发上限 */
   readonly cloudConcurrencyLimit: number;
+  /** 租户知识库数量上限 */
+  readonly kbLimitPerTenant: number;
+  /** 知识库文档解析并发上限 */
+  readonly kbIngestConcurrency: number;
+  /** 异步媒体生成/处理并发上限 */
+  readonly mediaAsyncConcurrency: number;
   /** 算力加油包档位折扣基点（10000=原价，8500=85折） */
   readonly creditPackDiscountBps: number;
   /** 原始月赠能量点单周期结转比例基点（5000=50%，0=不结转） */
@@ -73,6 +81,9 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     maxSocialAccounts: 3,
     freeStorageGb: 2,
     cloudConcurrencyLimit: 1,
+    kbLimitPerTenant: 5,
+    kbIngestConcurrency: DEFAULT_KB_INGEST_PLAN_CONCURRENCY.TRIAL,
+    mediaAsyncConcurrency: DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY.TRIAL,
     creditPackDiscountBps: 10_000,
     carryoverRateBps: 0,
     allowTempHire: false,
@@ -82,6 +93,8 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxIndexedStores: 0,
       maxIntentKeywords: 5,
       monthlyDesktopProbeWords: 0,
+      impromptuDesktopProbeLimit: 3,
+      impromptuDesktopProbeWindow: 'TRIAL_LIFETIME',
       trialDiagnosisLimit: 1,
       trialDraftLimit: 1,
       poiAuditScope: 'NONE',
@@ -110,7 +123,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       monthlyMomentsTaskLimit: 0,
       allowAutoMomentsSchedule: false,
       allowStaffNudge: false,
-      allowCrossStoreRanking: false,
       allowDynamicMemoryWelcome: false,
       feedbackInsightScope: 'SANDBOX',
       allowSidebarRealUse: false,
@@ -148,6 +160,9 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     maxSocialAccounts: 15,
     freeStorageGb: 20,
     cloudConcurrencyLimit: 3,
+    kbLimitPerTenant: 15,
+    kbIngestConcurrency: DEFAULT_KB_INGEST_PLAN_CONCURRENCY.LITE,
+    mediaAsyncConcurrency: DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY.LITE,
     creditPackDiscountBps: 10_000,
     carryoverRateBps: 5_000,
     allowTempHire: false,
@@ -157,6 +172,8 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxIndexedStores: 1,
       maxIntentKeywords: 15,
       monthlyDesktopProbeWords: 30,
+      impromptuDesktopProbeLimit: 10,
+      impromptuDesktopProbeWindow: 'DAILY_CST',
       trialDiagnosisLimit: 0,
       trialDraftLimit: 0,
       poiAuditScope: 'PRIMARY_STORE',
@@ -185,7 +202,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       monthlyMomentsTaskLimit: 4,
       allowAutoMomentsSchedule: false,
       allowStaffNudge: false,
-      allowCrossStoreRanking: false,
       allowDynamicMemoryWelcome: false,
       feedbackInsightScope: 'TOP3_READONLY',
       allowSidebarRealUse: true,
@@ -223,6 +239,9 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     maxSocialAccounts: 60,
     freeStorageGb: 100,
     cloudConcurrencyLimit: 10,
+    kbLimitPerTenant: 50,
+    kbIngestConcurrency: DEFAULT_KB_INGEST_PLAN_CONCURRENCY.PRO,
+    mediaAsyncConcurrency: DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY.PRO,
     creditPackDiscountBps: 8_500,
     carryoverRateBps: 5_000,
     allowTempHire: false,
@@ -232,6 +251,8 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxIndexedStores: 10,
       maxIntentKeywords: 60,
       monthlyDesktopProbeWords: 300,
+      impromptuDesktopProbeLimit: 30,
+      impromptuDesktopProbeWindow: 'DAILY_CST',
       trialDiagnosisLimit: 0,
       trialDraftLimit: 0,
       poiAuditScope: 'ALL_STORES',
@@ -260,7 +281,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       monthlyMomentsTaskLimit: 30,
       allowAutoMomentsSchedule: true,
       allowStaffNudge: true,
-      allowCrossStoreRanking: false,
       allowDynamicMemoryWelcome: true,
       feedbackInsightScope: 'FULL_WITH_FEEDBACK',
       allowSidebarRealUse: true,
@@ -298,6 +318,9 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
     maxSocialAccounts: 300,
     freeStorageGb: 500,
     cloudConcurrencyLimit: 30,
+    kbLimitPerTenant: 200,
+    kbIngestConcurrency: DEFAULT_KB_INGEST_PLAN_CONCURRENCY.ENTERPRISE,
+    mediaAsyncConcurrency: DEFAULT_MEDIA_ASYNC_PLAN_CONCURRENCY.ENTERPRISE,
     creditPackDiscountBps: 8_500,
     carryoverRateBps: 5_000,
     allowTempHire: false,
@@ -307,6 +330,8 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       maxIndexedStores: 1000,
       maxIntentKeywords: 300,
       monthlyDesktopProbeWords: 2000,
+      impromptuDesktopProbeLimit: 100,
+      impromptuDesktopProbeWindow: 'DAILY_CST',
       trialDiagnosisLimit: 0,
       trialDraftLimit: 0,
       poiAuditScope: 'ALL_STORES',
@@ -335,7 +360,6 @@ export const PLAN_CATALOG: Record<PlanCode, PlanSpec> = {
       monthlyMomentsTaskLimit: 200,
       allowAutoMomentsSchedule: true,
       allowStaffNudge: true,
-      allowCrossStoreRanking: true,
       allowDynamicMemoryWelcome: true,
       feedbackInsightScope: 'FULL_WITH_FEEDBACK',
       allowSidebarRealUse: true,

@@ -9,7 +9,6 @@ import {
   AppError,
   IdFactory,
   LEGAL_COPY,
-  LEGAL_QUICK_SCAN_DAILY_LIMIT,
   LEGAL_REVIEW_LIMITS,
   RedisKeys,
   type FileId,
@@ -59,14 +58,6 @@ export interface LegalPlaybookQueryPort {
     ctx: TenantContext,
     contractType: LegalContractType,
   ): Promise<readonly ActivePlaybookRuleItem[]>;
-}
-
-function formatYmdBeijing(now = new Date()): string {
-  const bj = new Date(now.getTime() + 8 * 3_600_000);
-  const y = bj.getUTCFullYear();
-  const m = String(bj.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(bj.getUTCDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
 }
 
 /** 确定性检查合同正文是否明显违背已启用的企业法务底线（LLM 未装配或未覆盖时的可靠兜底） */
@@ -240,7 +231,7 @@ export function createContractReviewService(deps: {
   readonly llm?: LegalLlmPort;
 }) {
   return {
-    /** 1. 合同 3 秒快扫（0 积分、日频防刷、严禁调任何付费 MCP） */
+    /** 1. 合同 3 秒快扫（全套餐不限次、0 积分本地解析，严禁调任何付费 MCP） */
     async quickScan(
       ctx: TenantContext,
       input: {
@@ -252,23 +243,6 @@ export function createContractReviewService(deps: {
         readonly sourceChannel?: 'LEGAL_PAGE' | 'WORKBENCH';
       },
     ) {
-      const dailyKey = RedisKeys.legalQuickScanDaily(ctx.tenantId, formatYmdBeijing());
-      const limit =
-        ctx.entitlements?.planCode === 'TRIAL'
-          ? LEGAL_QUICK_SCAN_DAILY_LIMIT.TRIAL
-          : LEGAL_QUICK_SCAN_DAILY_LIMIT.PAID;
-      const usedToday = await deps.redis.incr(dailyKey);
-      if (usedToday === 1) {
-        await deps.redis.expire(dailyKey, 48 * 3_600);
-      }
-      if (usedToday > limit) {
-        throw AppError.of({
-          code: 'PLAN_QUOTA_EXCEEDED',
-          httpStatus: 429,
-          message: `今日免费快扫次数已达上限（${limit} 次/日），请明日再试或升级套餐`,
-        });
-      }
-
       if (input.sourceFileIds.length > 20) {
         throw AppError.validation({ sourceFileIds: ['单次最多上传 20 张合同图片或文件'] });
       }
@@ -332,7 +306,7 @@ export function createContractReviewService(deps: {
         coreElements: row.coreElements,
         preliminaryPitfalls: row.offPaperPitfalls,
         defaultChecklist: parsed.defaultChecklist,
-        dailyQuotaRemaining: Math.max(0, limit - usedToday),
+        dailyQuotaRemaining: null,
         pricingNotice: '按模型与数据工具实际消耗扣分',
       };
     },
@@ -394,7 +368,6 @@ export function createContractReviewService(deps: {
           billingHoldId: null,
           heldPoints: 0,
           qccStagePoints: 0,
-          isTrialFree: false,
           cancelRequestedAt: null,
           errorMessage: null,
         }),

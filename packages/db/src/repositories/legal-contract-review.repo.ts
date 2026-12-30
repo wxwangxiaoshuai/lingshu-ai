@@ -195,7 +195,6 @@ export const legalContractReviewRepository = {
       heldPoints: number;
       qccStagePoints: number;
       chargedPoints: number;
-      isTrialFree: boolean;
       authorityDegraded: boolean;
       companyCheckId: string | null;
       counterpartyCandidates: Array<{ name: string; creditCode?: string; regStatus?: string; legalRep?: string }>;

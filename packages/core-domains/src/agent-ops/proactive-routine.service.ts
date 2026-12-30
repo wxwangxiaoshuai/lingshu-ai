@@ -19,6 +19,7 @@ import {
   getRoutineKindByType,
   hasPermission,
   type CreateProactiveRoutineInput,
+  type PlanCode,
   type ProactiveBroadcastItemDto,
   type ProactiveBroadcastItemId,
   type ProactiveBroadcastKind,
@@ -108,6 +109,39 @@ export interface RoutineMutationResult {
 }
 
 /** 主动托管领域服务：双轨建管、权限剪枝、同类去重、播报收件箱与人事/门店同事务联动 */
+/**
+ * 主动托管任务创建/恢复时的商业化套餐门禁校验（SSOT 对齐 PLAN_CATALOG）：
+ * 防止低档位绕过模块入口直接通过 /agent/routines 创建或恢复高阶自动巡检任务。
+ */
+function assertRoutinePlanEligibility(
+  routineType: RoutineType,
+  effectivePlan: PlanCode,
+  actionVerb: '启用' | '恢复',
+): void {
+  const spec = PLAN_CATALOG[effectivePlan];
+  if (routineType === 'PUBLIC_COMMENT_PATROL' && effectivePlan !== 'PRO' && effectivePlan !== 'ENTERPRISE') {
+    throw AppError.forbidden(`每日自动公域评论巡检仅限全能增长小队或企业定制版使用，升级后即可${actionVerb}`);
+  }
+  if (routineType === 'MAP_DISTRICT_PATROL' && !spec.mapRadar.allowDistrictPatrolRoutine) {
+    throw AppError.forbidden(`定期商圈门店竞品巡检仅限全能增长小队或企业定制版使用，升级后即可${actionVerb}`);
+  }
+  if (routineType === 'GEO_PERIODIC_PROBE' && !spec.geo.allowAutoRoutine) {
+    throw AppError.forbidden(`AI 搜店周期自动巡检仅限全能增长小队或企业定制版使用，升级后即可${actionVerb}`);
+  }
+  if (routineType === 'WECOM_WAKEUP_SCAN' && !spec.wecom.allowAutoWakeupRoutine) {
+    throw AppError.forbidden(`企微自动沉默唤醒巡检仅限全能增长小队或企业定制版使用，升级后即可${actionVerb}`);
+  }
+  if (routineType === 'WECOM_MOMENTS_SCHEDULE' && !spec.wecom.allowAutoMomentsSchedule) {
+    throw AppError.forbidden(`企微朋友圈自动周排期仅限全能增长小队或企业定制版使用，升级后即可${actionVerb}`);
+  }
+  if (routineType === 'WECOM_GROUP_HEALTH_PATROL' && !spec.wecom.allowGroupHealthRoutine) {
+    throw AppError.forbidden(`客户群健康自动巡检仅限全能增长小队或企业定制版使用，升级后即可${actionVerb}`);
+  }
+  if (routineType === 'WECOM_FEEDBACK_CLUSTER' && spec.wecom.feedbackInsightScope !== 'FULL_WITH_FEEDBACK') {
+    throw AppError.forbidden(`私域盲区自动聚类复盘仅限全能增长小队或企业定制版使用，升级后即可${actionVerb}`);
+  }
+}
+
 export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps) {
   async function getReachWindowInTx(
     tx: TenantTx,
@@ -365,18 +399,10 @@ export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps)
       });
 
       return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        // 924/923/946 商业化门禁：每日自动公域评论巡检与定期商圈竞品巡检仅限 PRO / ENTERPRISE 套餐创建
-        if (input.routineType === 'PUBLIC_COMMENT_PATROL' || input.routineType === 'MAP_DISTRICT_PATROL') {
-          const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
-          const effectivePlan = sub?.planCode ?? ctx.entitlements?.planCode ?? 'TRIAL';
-          if (effectivePlan !== 'PRO' && effectivePlan !== 'ENTERPRISE') {
-            const label =
-              input.routineType === 'MAP_DISTRICT_PATROL'
-                ? '定期商圈门店竞品巡检'
-                : '每日自动公域评论巡检';
-            throw AppError.forbidden(`${label}仅限专业版或企业版套餐使用，升级后即可启用`);
-          }
-        }
+        // 统一商业化套餐门禁：按 PLAN_CATALOG 拦截不具备对应自动巡检权益的套餐
+        const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
+        const effectivePlan: PlanCode = sub?.planCode ?? ctx.entitlements?.planCode ?? 'TRIAL';
+        assertRoutinePlanEligibility(input.routineType, effectivePlan, '启用');
         if (normalized.storeId) {
           const store = await storeRepository.findById(tx, ctx.tenantId, normalized.storeId);
           if (!store || store.status !== 'ACTIVE') {
@@ -596,17 +622,9 @@ export function createProactiveRoutineService(deps: ProactiveRoutineServiceDeps)
         if (!authCheck.valid) {
           throw AppError.forbidden(`暂无法恢复该托管任务：${authCheck.reason}`);
         }
-        if (existing.routineType === 'PUBLIC_COMMENT_PATROL' || existing.routineType === 'MAP_DISTRICT_PATROL') {
-          const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
-          const effectivePlan = sub?.planCode ?? ctx.entitlements?.planCode ?? 'TRIAL';
-          if (effectivePlan !== 'PRO' && effectivePlan !== 'ENTERPRISE') {
-            const label =
-              existing.routineType === 'MAP_DISTRICT_PATROL'
-                ? '定期商圈门店竞品巡检'
-                : '每日自动公域评论巡检';
-            throw AppError.forbidden(`${label}仅限专业版或企业版套餐使用，升级后即可恢复`);
-          }
-        }
+        const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
+        const effectivePlan: PlanCode = sub?.planCode ?? ctx.entitlements?.planCode ?? 'TRIAL';
+        assertRoutinePlanEligibility(existing.routineType as RoutineType, effectivePlan, '恢复');
         const [reachWindow, lookups] = await Promise.all([
           getReachWindowInTx(tx, ctx.tenantId),
           loadLookupsInTx(tx, ctx.tenantId),

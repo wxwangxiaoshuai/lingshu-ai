@@ -1,3 +1,4 @@
+import { getGeoPlanEntitlements } from '@lingshu/billing';
 import type { DesktopHandsGatewayPort } from '@lingshu/agent-runtime';
 import {
   createDesktopSlotSelector,
@@ -32,15 +33,6 @@ const OFFLINE_QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
 const OFFLINE_QUEUE_MAX_PER_DEVICE = 20;
 const RUNNING_TIMEOUT_MS = 15 * 60 * 1000;
 
-const GEO_PROBE_QUOTA_BY_PLAN: Readonly<
-  Record<PlanCode, { readonly mode: 'TRIAL_TOTAL' | 'DAILY'; readonly limit: number }>
-> = {
-  TRIAL: { mode: 'TRIAL_TOTAL', limit: 3 },
-  LITE: { mode: 'DAILY', limit: 10 },
-  PRO: { mode: 'DAILY', limit: 30 },
-  ENTERPRISE: { mode: 'DAILY', limit: 100 },
-};
-
 /** 北京时间自然日 YYYY-MM-DD（避免 UTC 00:00 导致北京时间 08:00 才重置） */
 export function formatShanghaiYmd(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -61,20 +53,21 @@ export async function reserveRealtimeGeoProbeQuota(
   | { readonly allowed: false; readonly limit: number; readonly isTrial: boolean }
 > {
   const planCode: PlanCode = rawPlanCode ?? 'TRIAL';
-  const rule = GEO_PROBE_QUOTA_BY_PLAN[planCode] ?? GEO_PROBE_QUOTA_BY_PLAN.TRIAL;
-  const key =
-    rule.mode === 'TRIAL_TOTAL'
-      ? RedisKeys.desktopGeoProbeTrialQuota(tenantId)
-      : RedisKeys.desktopGeoProbeDailyQuota(tenantId, formatShanghaiYmd(now));
-  const ttlSec = rule.mode === 'TRIAL_TOTAL' ? 90 * 86_400 : 48 * 3_600;
+  const geoEnt = getGeoPlanEntitlements(planCode);
+  const isTrialWindow = geoEnt.impromptuDesktopProbeWindow === 'TRIAL_LIFETIME';
+  const limit = geoEnt.impromptuDesktopProbeLimit;
+  const key = isTrialWindow
+    ? RedisKeys.desktopGeoProbeTrialQuota(tenantId)
+    : RedisKeys.desktopGeoProbeDailyQuota(tenantId, formatShanghaiYmd(now));
+  const ttlSec = isTrialWindow ? 90 * 86_400 : 48 * 3_600;
 
   const used = await redis.incr(key);
   if (used === 1) {
     await redis.expire(key, ttlSec);
   }
-  if (used > rule.limit) {
+  if (used > limit) {
     await redis.decr(key);
-    return { allowed: false, limit: rule.limit, isTrial: rule.mode === 'TRIAL_TOTAL' };
+    return { allowed: false, limit, isTrial: isTrialWindow };
   }
   return { allowed: true, key };
 }

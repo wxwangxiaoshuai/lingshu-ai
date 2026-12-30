@@ -93,6 +93,18 @@ export function createSubscriptionManualService(deps: SubscriptionManualServiceD
               ...(override.maxSocialAccounts !== undefined
                 ? { maxSocialAccounts: override.maxSocialAccounts }
                 : {}),
+              ...(override.kbLimitPerTenant !== undefined
+                ? { kbLimitPerTenant: override.kbLimitPerTenant }
+                : {}),
+              ...(override.kbIngestConcurrency !== undefined
+                ? { kbIngestConcurrency: override.kbIngestConcurrency }
+                : {}),
+              ...(override.mediaAsyncConcurrency !== undefined
+                ? { mediaAsyncConcurrency: override.mediaAsyncConcurrency }
+                : {}),
+              ...(override.viral && Object.keys(override.viral).length > 0
+                ? { viral: { ...override.viral } }
+                : {}),
             }
           : {}),
       };

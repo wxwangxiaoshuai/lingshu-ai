@@ -205,7 +205,7 @@ export function createConnectorTemplateService(deps: ConnectorTemplateServiceDep
       throw AppError.of({
         code: 'CONNECTOR_PLAN_UPGRADE_REQUIRED',
         httpStatus: 403,
-        message: `「${tpl.name}」属于系统桥接范本，升级至专业版或企业版后即可使用`,
+        message: `「${tpl.name}」属于系统桥接范本，升级至全能增长小队或企业定制版后即可使用`,
         meta: { requiredPlanCode: tpl.minPlanCode, currentPlanCode: planCode },
       });
     }

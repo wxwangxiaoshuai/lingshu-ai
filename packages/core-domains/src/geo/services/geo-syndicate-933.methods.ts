@@ -309,7 +309,7 @@ export function createGeoSyndicate933Methods(deps: GeoSyndicate933Deps) {
         throw AppError.of({
           code: 'GEO_PLAN_UPGRADE_REQUIRED',
           httpStatus: 403,
-          message: '多词批量矩阵与竞品跟写仅限专业版/企业版',
+          message: '多词批量矩阵与竞品跟写仅限全能增长小队或企业定制版',
         });
       }
       if (uniqueKeywords.length > MAX_PRO_KEYWORDS_PER_BATCH) {

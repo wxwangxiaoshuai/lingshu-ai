@@ -391,7 +391,7 @@ export function ConnectorsTab({
                         </div>
                         <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
                           {tpl.isIndustryRecommended ? <Tag tone="blue">本行业推荐</Tag> : null}
-                          {tpl.tier === 'L3' ? <Tag tone="gray">专业版及以上</Tag> : null}
+                          {tpl.tier === 'L3' ? <Tag tone="gray">全能增长小队及以上</Tag> : null}
                         </div>
                       </div>
                       <Text as="p" size="label" tone="muted">{tpl.description}</Text>

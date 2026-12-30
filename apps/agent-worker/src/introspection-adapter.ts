@@ -43,7 +43,7 @@ export function createWorkerIntrospectionPort(deps: {
 }): OrchestratorIntrospectionPort {
   return {
     async collect(ctx: TenantContext) {
-      const planCode = ctx.entitlements?.planCode ?? 'LITE';
+      const planCode = ctx.entitlements?.planCode ?? 'TRIAL';
       const canViewBilling = hasPermission(ctx.role, 'billing.view');
       const canManageKb = hasPermission(ctx.role, 'kb.manage');
       const canApprove =

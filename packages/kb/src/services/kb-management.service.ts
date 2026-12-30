@@ -361,7 +361,7 @@ export function createKbManagementService(deps: KbManagementServiceDeps) {
           throw AppError.of({
             code: 'KB_QUOTA_EXCEEDED',
             httpStatus: 403,
-            message: `知识库数量已达当前上限（${softLimit} 个），请联系客服或升级企业版扩容`,
+            message: `知识库数量已达当前上限（${softLimit} 个），请联系客服或升级套餐扩容`,
             action: 'UPGRADE_PLAN',
           });
         }

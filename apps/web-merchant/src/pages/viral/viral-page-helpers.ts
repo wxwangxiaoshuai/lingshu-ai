@@ -203,7 +203,7 @@ export function recommendIndustryKeywords(industry: string | null | undefined): 
 }
 
 export const PLAN_NAME: Record<string, string> = {
-  TRIAL: '体验版',
+  TRIAL: '面试体验版',
   LITE: '轻量获客组',
   PRO: '全能增长小队',
   ENTERPRISE: '企业定制版',

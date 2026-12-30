@@ -272,6 +272,9 @@ export interface GeoPlanEntitlements {
   readonly maxIndexedStores: number;
   readonly maxIntentKeywords: number;
   readonly monthlyDesktopProbeWords: number;
+  /** 工作台即兴桌面端 AI 搜店真机实测频控上限（TRIAL 为体验期总计，正式档为每日自然日上限） */
+  readonly impromptuDesktopProbeLimit: number;
+  readonly impromptuDesktopProbeWindow: 'TRIAL_LIFETIME' | 'DAILY_CST';
   readonly trialDiagnosisLimit: number;
   readonly trialDraftLimit: number;
   readonly poiAuditScope: GeoPoiAuditScope;

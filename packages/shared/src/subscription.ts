@@ -129,6 +129,9 @@ export const CustomEntitlementsOverrideSchema = z.object({
   enabledAgents: z.array(z.string().trim().min(1).max(64)).min(1).max(64).optional(),
   maxDesktopNodes: z.number().int().min(1).max(100_000).optional(),
   maxSocialAccounts: z.number().int().min(1).max(100_000).optional(),
+  kbLimitPerTenant: z.number().int().min(1).max(1_000).optional(),
+  kbIngestConcurrency: z.number().int().min(1).max(100).optional(),
+  mediaAsyncConcurrency: z.number().int().min(1).max(100).optional(),
   viral: ViralPlanEntitlementsSchema.partial().optional(),
 });
 export type CustomEntitlementsOverride = z.infer<typeof CustomEntitlementsOverrideSchema>;

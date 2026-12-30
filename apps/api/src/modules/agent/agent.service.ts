@@ -179,7 +179,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         });
       }
       const effective = await deps.modelRuntime.resolveEffectiveCapabilities(profileKey);
-      const tenantPlanCode: PlanCode = ctx.entitlements?.planCode ?? 'LITE';
+      const tenantPlanCode: PlanCode = ctx.entitlements?.planCode ?? 'TRIAL';
       const hasChatPerm = hasPermission(ctx.role, 'workspace.chat');
       const hasContentPerm = hasPermission(ctx.role, 'content.generate');
       const webPlanOk = PLAN_CODE_RANKS[tenantPlanCode] >= PLAN_CODE_RANKS[OPEN_WEB_MIN_PLAN];
@@ -198,7 +198,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
               : { enabled: true, defaultMode: 'AUTO' };
 
       const resolveMediaKindCap = async (mediaKind: 'image' | 'video' | 'speech') => {
-        if (!mediaPlanOk) return { enabled: false, unavailableReason: '升级至轻享版及以上套餐即可使用素材生成' };
+        if (!mediaPlanOk) return { enabled: false, unavailableReason: '升级至轻量获客组及以上套餐即可使用素材生成' };
         if (!hasContentPerm) return { enabled: false, unavailableReason: '当前账号角色暂无素材生成权限' };
         if (!deps.modelRuntime?.estimateMediaRoute) return { enabled: false, unavailableReason: '暂未配置素材生成服务' };
         const est = await deps.modelRuntime.estimateMediaRoute(ctx, { mediaKind });
@@ -296,7 +296,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
             ? 'DEEP'
             : 'AUTO'
           : (input.thinkingMode ?? 'AUTO');
-        const tenantPlanForWeb: PlanCode = ctx.entitlements?.planCode ?? 'LITE';
+        const tenantPlanForWeb: PlanCode = ctx.entitlements?.planCode ?? 'TRIAL';
         const canUseWebSearch =
           deps.webSearchEnabled === true &&
           PLAN_CODE_RANKS[tenantPlanForWeb] >= PLAN_CODE_RANKS[OPEN_WEB_MIN_PLAN] &&
@@ -606,7 +606,7 @@ export function createMerchantAgentService(deps: MerchantAgentServiceDeps) {
         }
 
         // 若租户无联网权限或平台未开启联网搜索而前端误传 ON，静默降级为 OFF，不阻断主对话
-        const tenantPlanForWeb: PlanCode = ctx.entitlements?.planCode ?? 'LITE';
+        const tenantPlanForWeb: PlanCode = ctx.entitlements?.planCode ?? 'TRIAL';
         const canUseWebSearch =
           deps.webSearchEnabled === true &&
           PLAN_CODE_RANKS[tenantPlanForWeb] >= PLAN_CODE_RANKS[OPEN_WEB_MIN_PLAN] &&

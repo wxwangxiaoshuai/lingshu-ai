@@ -49,8 +49,8 @@ export function ConnectorUpgradeGuideModal({
         <Text as="p" size="body">{template.description}</Text>
         <InlineCallout tone="info">
           {canViewBilling
-            ? '系统桥接范本面向专业版与企业版开放，升级后即可直接配置企业自建系统接口并授权给数字员工调用。'
-            : '系统桥接范本面向专业版与企业版开放，请联系企业管理员升级套餐后即可使用。'}
+            ? '系统桥接范本面向全能增长小队与企业定制版开放，升级后即可直接配置企业自建系统接口并授权给数字员工调用。'
+            : '系统桥接范本面向全能增长小队与企业定制版开放，请联系企业管理员升级套餐后即可使用。'}
         </InlineCallout>
       </div>
     </Modal>

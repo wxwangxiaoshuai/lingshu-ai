@@ -795,7 +795,7 @@ export function createWecomWakeupService(deps: WecomWakeupServiceDeps) {
     );
     const ent = getWecomPlanEntitlements(sub?.planCode ?? 'TRIAL');
     if (!ent.allowStaffNudge) {
-      throw AppError.of({ code: 'WECOM_PLAN_REQUIRED', httpStatus: 403, message: '员工超时轻催需专业版及以上套餐。', action: 'UPGRADE_PLAN' });
+      throw AppError.of({ code: 'WECOM_PLAN_REQUIRED', httpStatus: 403, message: '员工超时轻催需全能增长小队及以上套餐。', action: 'UPGRADE_PLAN' });
     }
     const { camp, dispatches, creds } = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
       const c = await wecomNurtureRepository.findCampaignById(tx, ctx.tenantId, campaignId);

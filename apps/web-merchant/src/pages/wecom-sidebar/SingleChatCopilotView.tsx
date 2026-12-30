@@ -339,7 +339,7 @@ export function SingleChatCopilotView({
         <InlineCallout tone="warn">
           <Text size="label">
             本月侧边栏 AI 助攻免费额度已用完（{brief.aiQuotaState.used}/{brief.aiQuotaState.limit}），
-            {brief.aiQuotaState.canUpgradeHint ? '请前往工作台升级标准版解锁不限量助攻。' : '请联系店长或老板升级套餐。'}
+            {brief.aiQuotaState.canUpgradeHint ? '请前往工作台升级全能增长小队解锁不限量助攻。' : '请联系店长或老板升级套餐。'}
           </Text>
         </InlineCallout>
       ) : quotaLow ? (

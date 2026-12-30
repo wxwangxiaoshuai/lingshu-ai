@@ -5,6 +5,7 @@ import {microsToYuanString} from '@lingshu/shared/money';
 import {AgentMechaAvatar, BillingOfferCard, BillingOffersGrid, BillingShopBuyBar, BillingShopTitle,
   Button, Modal, SegmentedControl, Skeleton, Text} from '@lingshu/ui';
 import {merchantSubscriptionApi} from '../../api/subscription-api';
+import {buildPlanOfferPerks} from './plan-perks';
 import {PLAN_DISPLAY_NAMES, SUBSCRIPTION_STATUS_META} from '../../layout/subscription-banner';
 import {formatDateOnly} from './credit-labels';
 import {usePlanQuote} from './use-plan-quote';
@@ -48,15 +49,7 @@ function PlanCard({sku, current, selected, select, busy}: {
 }) {
   const sales = sku.purchaseChannel === 'CONTACT_SALES' || sku.planCode === 'ENTERPRISE';
   const pro = sku.planCode === 'PRO';
-  const p = sku.payload;
-  const bps = p.creditPackDiscountBps ?? 10000;
-  const perks = sales ? ['专属配额定制', '多店协同部署', '阶梯折扣配置', '对公签约', '专属顾问服务'] : [
-    pro ? '高阶员工在编' : '3 位核心员工',
-    '每月 ' + (p.monthlyGrantPoints ?? 0).toLocaleString() + ' 点',
-    p.freeStorageGb + ' GB 素材空间',
-    p.cloudConcurrencyLimit + ' 路云端并发',
-    bps < 10000 ? '加油包 ' + bps / 1000 + ' 折' : '加油包标准价',
-  ];
+  const perks = buildPlanOfferPerks(sku);
   return (
     <BillingOfferCard name={sku.displayName} disabled={busy} selected={selected}
       description={sales ? '多店与专属部署' : pro ? '多渠道协同经营' : '日常内容与获客'}

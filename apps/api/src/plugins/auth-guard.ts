@@ -245,11 +245,6 @@ export function createAuthGuards(deps: {
         req.authStores = activeStores;
         const quota = resolveTenantQuota(identity.tenant.entitlementsSnapshot);
         const snap = (identity.tenant.entitlementsSnapshot ?? {}) as Record<string, unknown>;
-        const rawKbIngestConc = snap.kbIngestConcurrency;
-        const kbIngestConcurrency =
-          typeof rawKbIngestConc === 'number' && Number.isInteger(rawKbIngestConc) && rawKbIngestConc >= 1
-            ? rawKbIngestConc
-            : undefined;
         const fallbackEnabledAgents = PLAN_CATALOG[quota.planCode].enabledAgents;
         const enabledAgents = Array.isArray(snap.enabledAgents)
           ? snap.enabledAgents.filter((x): x is string => typeof x === 'string')
@@ -265,11 +260,13 @@ export function createAuthGuards(deps: {
           entitlements: {
             planCode: quota.planCode,
             cloudConcurrencyLimit: quota.cloudConcurrencyLimit,
+            kbLimitPerTenant: quota.kbLimitPerTenant,
+            kbIngestConcurrency: quota.kbIngestConcurrency,
+            mediaAsyncConcurrency: quota.mediaAsyncConcurrency,
             canExecuteActiveAiTasks: snap.canExecuteActiveAiTasks === true,
             allowTempHire: typeof snap.allowTempHire === 'boolean' ? snap.allowTempHire : quota.allowTempHire,
             enabledAgents,
             ...(snap.customEnabledAgentsOverride === true ? { customEnabledAgentsOverride: true } : {}),
-            ...(kbIngestConcurrency !== undefined ? { kbIngestConcurrency } : {}),
           },
         };
       };

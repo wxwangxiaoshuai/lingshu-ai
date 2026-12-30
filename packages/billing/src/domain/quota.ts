@@ -1,4 +1,9 @@
-import { PlanCodeSchema, type PlanCode, type SubscriptionStatus } from '@lingshu/shared';
+import {
+  PlanCodeSchema,
+  type PlanCode,
+  type SubscriptionStatus,
+  type ViralPlanEntitlements,
+} from '@lingshu/shared';
 import { PLAN_CATALOG } from './plans.js';
 import { canExecuteActiveAiTasks } from './state-machine.js';
 
@@ -16,6 +21,9 @@ export interface ResolvedTenantQuota {
   /** 免费素材空间额度（GB） */
   readonly freeStorageGb: number;
   readonly cloudConcurrencyLimit: number;
+  readonly kbLimitPerTenant: number;
+  readonly kbIngestConcurrency: number;
+  readonly mediaAsyncConcurrency: number;
   readonly creditPackDiscountBps: number;
   readonly carryoverRateBps: number;
   readonly allowTempHire: boolean;
@@ -27,15 +35,20 @@ export interface TenantEntitlementsSnapshot {
   /** 以下两项为防滥用软上限，降级不冻结 */
   readonly maxDesktopNodes: number;
   readonly maxSocialAccounts: number;
-  /** 免费素材空间额度（GB，超额按 storage.overage 日扣而非硬拦截） */
+  /** 免费素材空间额度（GB；超额时提示清理回收站或升级扩容） */
   readonly freeStorageGb: number;
   readonly cloudConcurrencyLimit: number;
+  readonly kbLimitPerTenant: number;
+  readonly kbIngestConcurrency: number;
+  readonly mediaAsyncConcurrency: number;
   readonly creditPackDiscountBps: number;
   readonly carryoverRateBps: number;
   readonly allowTempHire: boolean;
   readonly enabledAgents: readonly string[];
   /** 企业版单租户显式定制过员工清单时为 true，定制覆写优先于 985 套餐正向配置 */
   readonly customEnabledAgentsOverride?: boolean;
+  /** 大客户按租户定制覆写的追爆配额（未定制时按 PLAN_CATALOG[planCode].viral 基准生效） */
+  readonly viral?: Partial<ViralPlanEntitlements>;
   readonly canExecuteActiveAiTasks: boolean;
   readonly updatedAt: string;
 }
@@ -71,6 +84,9 @@ export function buildDefaultTrialEntitlementsSnapshot(): Record<string, unknown>
     maxSocialAccounts: trial.maxSocialAccounts,
     freeStorageGb: trial.freeStorageGb,
     cloudConcurrencyLimit: trial.cloudConcurrencyLimit,
+    kbLimitPerTenant: trial.kbLimitPerTenant,
+    kbIngestConcurrency: trial.kbIngestConcurrency,
+    mediaAsyncConcurrency: trial.mediaAsyncConcurrency,
     creditPackDiscountBps: trial.creditPackDiscountBps,
     carryoverRateBps: trial.carryoverRateBps,
     allowTempHire: trial.allowTempHire,
@@ -90,11 +106,15 @@ export function buildTenantEntitlementsSnapshot(input: {
     maxSocialAccounts: number;
     freeStorageGb: number;
     cloudConcurrencyLimit: number;
+    kbLimitPerTenant: number;
+    kbIngestConcurrency: number;
+    mediaAsyncConcurrency: number;
     creditPackDiscountBps: number;
     carryoverRateBps: number;
     allowTempHire: boolean;
     enabledAgents: readonly string[];
     customEnabledAgentsOverride: boolean;
+    viral: Partial<ViralPlanEntitlements>;
   }>;
   readonly now: Date;
 }): TenantEntitlementsSnapshot {
@@ -108,11 +128,15 @@ export function buildTenantEntitlementsSnapshot(input: {
     maxSocialAccounts: o?.maxSocialAccounts ?? base.maxSocialAccounts,
     freeStorageGb: o?.freeStorageGb ?? base.freeStorageGb,
     cloudConcurrencyLimit: o?.cloudConcurrencyLimit ?? base.cloudConcurrencyLimit,
+    kbLimitPerTenant: o?.kbLimitPerTenant ?? base.kbLimitPerTenant,
+    kbIngestConcurrency: o?.kbIngestConcurrency ?? base.kbIngestConcurrency,
+    mediaAsyncConcurrency: o?.mediaAsyncConcurrency ?? base.mediaAsyncConcurrency,
     creditPackDiscountBps: o?.creditPackDiscountBps ?? base.creditPackDiscountBps,
     carryoverRateBps: o?.carryoverRateBps ?? base.carryoverRateBps,
     allowTempHire: o?.allowTempHire ?? base.allowTempHire,
     enabledAgents: [...(o?.enabledAgents ?? base.enabledAgents)],
     ...(o?.customEnabledAgentsOverride ? { customEnabledAgentsOverride: true } : {}),
+    ...(o?.viral && Object.keys(o.viral).length > 0 ? { viral: { ...o.viral } } : {}),
     canExecuteActiveAiTasks: canExecuteActiveAiTasks(input.subscriptionStatus),
     updatedAt: input.now.toISOString(),
   };
@@ -144,6 +168,9 @@ export function resolveTenantQuota(snapshot: Record<string, unknown> | null | un
     maxSocialAccounts: readPositiveInt(raw.maxSocialAccounts, spec.maxSocialAccounts),
     freeStorageGb: readNonNegInt(raw.freeStorageGb, spec.freeStorageGb),
     cloudConcurrencyLimit: readPositiveInt(raw.cloudConcurrencyLimit, spec.cloudConcurrencyLimit),
+    kbLimitPerTenant: readPositiveInt(raw.kbLimitPerTenant, spec.kbLimitPerTenant),
+    kbIngestConcurrency: readPositiveInt(raw.kbIngestConcurrency, spec.kbIngestConcurrency),
+    mediaAsyncConcurrency: readPositiveInt(raw.mediaAsyncConcurrency, spec.mediaAsyncConcurrency),
     creditPackDiscountBps: readPositiveInt(raw.creditPackDiscountBps, spec.creditPackDiscountBps),
     carryoverRateBps: readNonNegInt(raw.carryoverRateBps, spec.carryoverRateBps),
     allowTempHire: typeof raw.allowTempHire === 'boolean' ? raw.allowTempHire : spec.allowTempHire,

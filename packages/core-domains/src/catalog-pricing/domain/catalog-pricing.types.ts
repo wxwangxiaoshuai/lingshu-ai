@@ -36,7 +36,7 @@ export interface TenantAccessGuardPort {
   getTenantAccessState(tenantId: TenantId): Promise<TenantAccessState | null>;
 }
 
-/** 将完整 SKU 实体脱敏为商家端公开 DTO（严格剔除内部审计字段；CONTACT_SALES 强制置空指导价与周期折扣） */
+/** 将完整 SKU 实体脱敏为商家端公开 DTO（严格剔除内部审计字段；CONTACT_SALES 强制置空指导价、周期折扣与内部默认配额） */
 export function toPublicCatalogSkuDto(sku: CatalogSkuEntity): PublicCatalogSkuDto {
   const isContactSales = sku.purchaseChannel === 'CONTACT_SALES';
   return {
@@ -52,7 +52,7 @@ export function toPublicCatalogSkuDto(sku: CatalogSkuEntity): PublicCatalogSkuDt
     version: sku.version,
     basePriceMicros: isContactSales ? null : sku.basePriceMicros,
     cycleDiscounts: isContactSales ? {} : sku.cycleDiscounts,
-    payload: sku.payload,
+    payload: isContactSales ? {} : sku.payload,
     eligibilityRule: sku.eligibilityRule,
   };
 }

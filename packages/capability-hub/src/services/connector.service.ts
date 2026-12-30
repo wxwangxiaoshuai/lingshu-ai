@@ -255,7 +255,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       throw AppError.of({
         code: 'CONNECTOR_PLAN_UPGRADE_REQUIRED',
         httpStatus: 403,
-        message: `当前套餐暂不支持编辑、启用或试跑「${tpl.name}」，升级至专业版或企业版后恢复可用`,
+        message: `当前套餐暂不支持编辑、启用或试跑「${tpl.name}」，升级至全能增长小队或企业定制版后恢复可用`,
         meta: { requiredPlanCode: tpl.minPlanCode, currentPlanCode: planCode },
       });
     }

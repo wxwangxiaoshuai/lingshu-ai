@@ -263,8 +263,8 @@ describe('DashboardPage（908 液态经营驾驶舱）', () => {
 
     expect(await screen.findByText('效能排行')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: '门店' }));
-    expect(await screen.findByText('按门店对比排行需升级企业版')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '了解并升级企业版' }));
+    expect(await screen.findByText('按门店对比排行需升级企业定制版')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '了解并升级企业定制版' }));
     expect(mockNavigate).toHaveBeenCalledWith('/settings/billing');
     unmount();
 

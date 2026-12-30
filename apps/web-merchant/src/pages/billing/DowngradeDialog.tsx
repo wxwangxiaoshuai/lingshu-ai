@@ -60,31 +60,44 @@ export function DowngradeDialog(props: DowngradeDialogProps) {
     >
       <div className="space-y-4">
         <InlineCallout tone="info">
-          下周期切换为「轻量获客组」后，您的门店、员工账号、桌面端与全部历史数据均不受任何影响（零冻结、零删除），全员 8 位专业数字员工继续保持随时待命；仅月赠积分、免费素材空间（超额部分按天从积分灵活抵扣，清理即停）与部分业务配额按新方案调整。
+          下周期切换为「轻量获客组」后，您的门店、员工账号、桌面端与全部历史数据均不受任何影响（零冻结、零删除），全员 8 位专业数字员工继续保持随时待命；仅月赠积分、免费素材空间（超额时请清理回收站或升级扩容）及部分高阶自动化配额按新方案调整。
         </InlineCallout>
 
         <Surface tone="subtle" radius="md" padding="md" className="space-y-2.5">
           <Text size="label" weight="semibold">下周期权益变化对照</Text>
           <Divider />
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <Text size="label" tone="muted">数字员工团队</Text>
             <Text size="label">全员 8 位专业数字员工随时待命</Text>
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <Text size="label" tone="muted">月赠积分（均享 50% 结转）</Text>
             <Text size="label" mono>55,000 → 15,000 积分/月</Text>
           </div>
-          <div className="flex items-center justify-between">
-            <Text size="label" tone="muted">免费素材空间</Text>
-            <Text size="label" mono>100 GB → 20 GB</Text>
+          <div className="flex items-center justify-between gap-3">
+            <Text size="label" tone="muted">免费素材空间与云端并发</Text>
+            <Text size="label" mono>100 GB / 10 路 → 20 GB / 3 路</Text>
           </div>
-          <div className="flex items-center justify-between">
-            <Text size="label" tone="muted">云端并发上限</Text>
-            <Text size="label" mono>10 路 → 3 路</Text>
+          <div className="flex items-center justify-between gap-3">
+            <Text size="label" tone="muted">电脑助手与社媒账号</Text>
+            <Text size="label" mono>15 台 / 60 号 → 3 台 / 15 号</Text>
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <Text size="label" tone="muted">加油包折扣</Text>
             <Text size="label">8.5 折 → 标准阶梯价</Text>
+          </div>
+          <Divider />
+          <div className="flex items-center justify-between gap-3">
+            <Text size="label" tone="muted">AI 搜店（GEO）</Text>
+            <Text size="label">10 店收录 → 1 店收录；暂停周期探针、多词矩阵与完整归因</Text>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <Text size="label" tone="muted">企微私域与社群</Text>
+            <Text size="label">侧边栏不限次 → 20 次/月；暂停自动唤醒、周排期、群发与反哺</Text>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <Text size="label" tone="muted">自动巡检与系统桥接</Text>
+            <Text size="label">暂停评论/商圈自动巡检与 L3 系统桥接范本</Text>
           </div>
         </Surface>
       </div>

@@ -1,0 +1,1316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>畅营家（CYJHUB.COM）— 企业级 AI-Native 数字经营团队</title>
+  <meta name="description" content="畅营家：8 位 AI 数字员工协同运转，一站打通 AI 搜店（GEO）、追爆矩阵、评论找客、企微私域与法务风控。" />
+  <link rel="stylesheet" href="fonts/harmonyos-sans-sc.css" />
+  <style>
+    :root {
+      --brand: #0073eb;
+      --signal: #0085ff;
+      --action: #0065ce;
+      --pressed: #0054af;
+      --selected: #e5f4ff;
+      --accent: #00d6b9;
+      --jade-fg: #047857;
+
+      --paper: #ffffff;
+      --wash: #f5f9fe;
+      --ink: #12335e;
+      --ink-body: #172438;
+      --secondary: #475b74;
+      --muted: #64748b;
+      --line: #e4edf6;
+      --edge: #cfe0f2;
+
+      --ai-text: linear-gradient(118deg, #0073eb 0%, #0a7fd6 52%, #00a08f 100%);
+      --edge-light: linear-gradient(112deg, #91d6ff, #468fff 32%, #91d6ff 66%, #36e0d0);
+      --shadow-glass: 0 24px 60px -24px rgba(18, 51, 94, 0.16), 0 2px 8px rgba(18, 51, 94, 0.04);
+      --shadow-pill: 0 12px 32px -12px rgba(0, 115, 235, 0.22), 0 2px 6px rgba(18, 51, 94, 0.05);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      font-family: "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      color: var(--ink-body);
+      background: var(--paper);
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      overflow-x: hidden;
+      background: #ffffff;
+      line-height: 1.5;
+    }
+
+    h1, h2, h3, h4, p { margin: 0; }
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; }
+    img, svg { display: block; }
+
+    .container {
+      width: 100%;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 28px;
+    }
+
+    /* 极简玻璃顶栏 */
+    .mast-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(255, 255, 255, 0.80);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border-bottom: 1px solid rgba(207, 224, 242, 0.48);
+    }
+
+    .mast {
+      height: 62px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-tag {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      padding-left: 10px;
+      border-left: 1px solid var(--line);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--secondary);
+    }
+    .nav-links a:hover { color: var(--brand); }
+
+    .nav-cta { display: flex; align-items: center; gap: 10px; }
+
+    /* 纯明亮科技蓝按钮体系 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 16px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.18s var(--ease);
+    }
+    .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(0, 133, 255, 0.22); }
+    .btn-primary { background: var(--brand); color: #ffffff; box-shadow: 0 8px 20px -8px rgba(0, 115, 235, 0.5); }
+    .btn-primary:hover { background: var(--action); transform: translateY(-1px); }
+    .btn-secondary { background: #ffffff; color: var(--ink); border-color: var(--edge); }
+    .btn-secondary:hover { background: var(--wash); border-color: #9dc8f8; color: var(--brand); }
+    .btn-ghost { background: transparent; color: var(--secondary); }
+    .btn-ghost:hover { color: var(--ink); background: var(--wash); }
+    .btn-lg { height: 46px; padding: 0 24px; font-size: 14.5px; }
+
+    /* ================= 1. HERO：纯白呼吸空间 × 3D 水晶雕塑主视觉 ================= */
+    .hero {
+      position: relative;
+      isolation: isolate;
+      min-height: calc(100svh - 62px);
+      display: flex;
+      align-items: center;
+      padding: 44px 0 64px;
+      overflow: hidden;
+      background:
+        radial-gradient(52% 64% at 72% 48%, rgba(214, 245, 255, 0.65) 0%, rgba(212, 252, 246, 0.25) 45%, transparent 78%),
+        #ffffff;
+    }
+
+    .hero-tide {
+      position: absolute;
+      inset: auto 0 6% 0;
+      width: 100%;
+      height: 220px;
+      z-index: -1;
+      opacity: 0.5;
+      pointer-events: none;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 32px;
+      align-items: center;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px 6px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--edge);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 24px;
+      box-shadow: 0 6px 20px -10px rgba(18, 51, 94, 0.16);
+    }
+
+    .hero-title {
+      font-size: clamp(38px, 4.9vw, 62px);
+      font-weight: 700;
+      line-height: 1.12;
+      letter-spacing: -0.032em;
+      color: var(--ink);
+      margin-bottom: 20px;
+    }
+
+    .hero-title .ai-grad {
+      background: var(--ai-text);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-sub {
+      font-size: 18px;
+      font-weight: 400;
+      color: var(--secondary);
+      margin-bottom: 34px;
+      letter-spacing: 0.01em;
+    }
+
+    .hero-cta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+
+    .hero-proof {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .hero-proof span { display: inline-flex; align-items: center; gap: 6px; }
+    .hero-proof i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
+    /* 右侧 3D 水晶雕塑舞台 */
+    .hero-art {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 460px;
+    }
+
+    .orb-wrap {
+      position: relative;
+      width: min(460px, 92%);
+      aspect-ratio: 1;
+      display: grid;
+      place-items: center;
+      animation: floatY 6.5s ease-in-out infinite;
+    }
+
+    .orb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      mix-blend-mode: multiply;
+      -webkit-mask-image: radial-gradient(circle, #000 62%, transparent 94%);
+      mask-image: radial-gradient(circle, #000 62%, transparent 94%);
+    }
+
+    @keyframes floatY {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-9px); }
+    }
+
+    /* 漂浮玻璃胶囊（不遮挡核心，只给高级呼吸感） */
+    .float-pill {
+      position: absolute;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 15px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      box-shadow: var(--shadow-pill);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: transform 0.2s var(--ease), border-color 0.2s ease;
+    }
+    .float-pill:hover { transform: translateY(-2px); border-color: #93c5fd; }
+    .float-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+    .float-pill .dot.mint { background: var(--accent); }
+    .float-pill small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+
+    .p-top { top: 8%; left: -4%; }
+    .p-right { top: 24%; right: -5%; }
+    .p-bot { bottom: 10%; left: 4%; }
+
+    /* ================= 2. 核心闭环：Apple Bento 视觉大图画廊 ================= */
+    .section { padding: 92px 0; border-top: 1px solid var(--line); }
+
+    .head-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 40px;
+      flex-wrap: wrap;
+    }
+
+    .eyebrow {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--brand);
+      margin-bottom: 10px;
+    }
+
+    .sec-title {
+      font-size: clamp(28px, 3.3vw, 40px);
+      font-weight: 700;
+      letter-spacing: -0.028em;
+      line-height: 1.18;
+      color: var(--ink);
+    }
+
+    .sec-note { font-size: 15px; color: var(--muted); }
+
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 18px;
+    }
+
+    .bento-card {
+      position: relative;
+      border-radius: 24px;
+      border: 1px solid var(--line);
+      background: var(--wash);
+      overflow: hidden;
+      min-height: 390px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      box-shadow: var(--shadow-glass);
+      transition: transform 0.25s var(--ease), border-color 0.25s ease;
+    }
+    .bento-card:hover { transform: translateY(-3px); border-color: #b7d7fb; }
+
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+
+    .bento-bg-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 26%;
+      transition: transform 0.5s var(--ease);
+    }
+    .bento-card:hover .bento-bg-img { transform: scale(1.03); }
+
+    .bento-scrim {
+      position: relative;
+      z-index: 2;
+      padding: 44px 30px 26px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.88) 46%, rgba(255, 255, 255, 0.98) 100%);
+    }
+
+    .bento-chip {
+      position: absolute;
+      top: 22px;
+      left: 24px;
+      z-index: 3;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .bento-card h3 { font-size: 21px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+    .bento-card p { font-size: 14px; color: var(--secondary); }
+
+    /* Bento 纯图形微交互画布（无大段文字，只有视觉符号） */
+    .bento-pure {
+      background:
+        radial-gradient(80% 70% at 80% 10%, rgba(210, 253, 250, 0.55), transparent 60%),
+        radial-gradient(80% 70% at 15% 85%, rgba(229, 244, 255, 0.72), transparent 60%),
+        #ffffff;
+      justify-content: space-between;
+      padding: 26px 28px 28px;
+    }
+
+    .visual-canvas {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+      padding: 16px 0;
+    }
+
+    /* 合规改写视觉块 */
+    .redline-pill {
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: #ffffff;
+      border: 1px solid var(--line);
+      box-shadow: 0 12px 28px -18px rgba(18, 51, 94, 0.14);
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .tag-bad { padding: 3px 9px; border-radius: 6px; background: #fef1f1; color: #bd2d29; text-decoration: line-through; font-size: 13px; }
+    .tag-ok { padding: 3px 9px; border-radius: 6px; background: #e7faf3; color: #047857; font-weight: 600; font-size: 13px; }
+
+    /* 企微极简聊天气泡视觉 */
+    .chat-visual {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bubble-q {
+      align-self: flex-start;
+      padding: 11px 15px;
+      border-radius: 14px 14px 14px 4px;
+      background: var(--wash);
+      border: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--ink);
+    }
+    .bubble-a {
+      align-self: flex-end;
+      padding: 12px 15px;
+      border-radius: 14px 14px 4px 14px;
+      background: #ffffff;
+      border: 1px solid #a8d2ff;
+      box-shadow: 0 10px 26px -14px rgba(0, 115, 235, 0.25);
+      font-size: 13px;
+      color: var(--ink);
+      max-width: 90%;
+    }
+    .bubble-a small { display: block; font-size: 11px; font-weight: 700; color: var(--brand); margin-bottom: 3px; }
+
+    /* 漏斗条视觉 */
+    .funnel-stage {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      align-items: end;
+      height: 180px;
+      padding: 16px 18px 14px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--line);
+    }
+    .f-col { display: flex; flex-direction: column; align-items: center; gap: 7px; height: 100%; justify-content: flex-end; }
+    .f-bar { width: 100%; border-radius: 10px 10px 6px 6px; background: linear-gradient(180deg, #559dff 0%, #0073eb 100%); }
+    .f-col:nth-child(2) .f-bar { background: linear-gradient(180deg, #38bdf8 0%, #0085ff 100%); }
+    .f-col:nth-child(3) .f-bar { background: linear-gradient(180deg, #24dbc3 0%, #00a695 100%); }
+    .f-col:nth-child(4) .f-bar { background: linear-gradient(180deg, #00d6b9 0%, #047857 100%); }
+    .f-col strong { font-size: 16px; color: var(--ink); }
+    .f-col span { font-size: 11.5px; color: var(--muted); }
+
+    /* ================= 3. 8 位珠光机甲数字员工（极简少字画廊） ================= */
+    .team-sec {
+      padding: 96px 0;
+      border-top: 1px solid var(--line);
+      background:
+        radial-gradient(65% 55% at 50% 10%, rgba(229, 244, 255, 0.62), transparent 68%),
+        #ffffff;
+    }
+
+    .spotlight {
+      margin-top: 36px;
+      border-radius: 26px;
+      border: 1px solid var(--edge);
+      background:
+        radial-gradient(60% 80% at 22% 50%, rgba(229, 244, 255, 0.72), transparent 66%),
+        radial-gradient(50% 70% at 88% 75%, rgba(210, 253, 250, 0.52), transparent 60%),
+        #ffffff;
+      box-shadow: var(--shadow-glass);
+      padding: 32px 42px;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 40px;
+      align-items: center;
+    }
+
+    .spot-stage {
+      position: relative;
+      height: 244px;
+      display: grid;
+      place-items: center;
+    }
+    .spot-disc {
+      position: absolute;
+      bottom: 10px;
+      width: 184px;
+      height: 42px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse, rgba(124, 170, 247, 0.45) 6%, #def4ff 56%, #ffffff 74%);
+      border: 2px solid #ffffff;
+      box-shadow: 0 7px 0 #d2e9fa, 0 18px 24px rgba(29, 116, 174, 0.16);
+    }
+    .spot-stage canvas { position: relative; z-index: 2; width: 196px; height: 196px; animation: floatY 4.8s ease-in-out infinite; }
+
+    .spot-copy h3 { font-size: 30px; font-weight: 700; color: var(--ink); margin-bottom: 8px; }
+    .spot-tagline { font-size: 16px; color: var(--secondary); margin-bottom: 18px; }
+    .spot-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .spot-tags span {
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--edge);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .spot-cmd {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px dashed #a8d2ff;
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    .roster {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 10px;
+    }
+
+    .r-btn {
+      padding: 12px 6px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: #ffffff;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s var(--ease);
+    }
+    .r-btn canvas { width: 54px; height: 54px; transition: transform 0.2s var(--ease); }
+    .r-btn strong { font-size: 12.5px; color: var(--ink); }
+    .r-btn:hover { border-color: #9dc8f8; transform: translateY(-2px); }
+    .r-btn:hover canvas { transform: scale(1.08); }
+    .r-btn.active { border-color: var(--brand); background: linear-gradient(180deg, #eef6ff 0%, #ffffff 70%); box-shadow: 0 10px 22px -14px rgba(0, 115, 235, 0.35); }
+    .r-btn.active strong { color: var(--brand); }
+
+    /* ================= 4. 远景雕塑屏（图大字少，海报级留白） ================= */
+    .vision-sec {
+      padding: 104px 0;
+      border-top: 1px solid var(--line);
+      background: #ffffff;
+    }
+
+    .vision-grid {
+      display: grid;
+      grid-template-columns: 0.92fr 1.08fr;
+      gap: 56px;
+      align-items: center;
+    }
+
+    .vision-art {
+      display: grid;
+      place-items: center;
+    }
+    .vision-art img {
+      width: min(440px, 100%);
+      aspect-ratio: 1;
+      object-fit: contain;
+      mix-blend-mode: multiply;
+      -webkit-mask-image: radial-gradient(circle, #000 58%, transparent 94%);
+      mask-image: radial-gradient(circle, #000 58%, transparent 94%);
+    }
+
+    .vision-title {
+      font-size: clamp(28px, 3.5vw, 44px);
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: -0.028em;
+      color: var(--ink);
+      margin-bottom: 28px;
+    }
+    .vision-title span { background: var(--ai-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+    .vision-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      padding-top: 26px;
+      border-top: 1px solid var(--line);
+    }
+    .vision-stats strong { display: block; font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -0.03em; margin-bottom: 4px; }
+    .vision-stats span { font-size: 13px; color: var(--muted); }
+
+    /* ================= 5. 极简定价 & 种子官 & 收口 ================= */
+    .pricing-grid {
+      margin-top: 38px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .plan {
+      position: relative;
+      padding: 26px 22px 22px;
+      border-radius: 20px;
+      border: 1px solid var(--line);
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+      transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+    }
+    .plan:hover { transform: translateY(-3px); box-shadow: var(--shadow-glass); }
+    .plan.hot {
+      border-color: transparent;
+      background: linear-gradient(#ffffff, #ffffff) padding-box, var(--edge-light) border-box;
+      border-width: 1.5px;
+      box-shadow: var(--shadow-pill);
+    }
+    .hot-tag {
+      position: absolute;
+      top: -11px;
+      left: 20px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--brand);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .plan h3 { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 12px; }
+    .plan-price { display: flex; align-items: baseline; gap: 4px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+    .plan-price strong { font-size: 32px; font-weight: 700; color: var(--ink); letter-spacing: -0.03em; }
+    .plan-price span { font-size: 12.5px; color: var(--muted); }
+    .plan ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 13px; color: var(--secondary); }
+    .plan li { display: flex; align-items: center; gap: 8px; }
+    .plan li::before { content: "✓"; color: var(--brand); font-weight: 700; }
+
+    .seed-bar {
+      margin-top: 20px;
+      padding: 22px 26px;
+      border-radius: 20px;
+      background:
+        radial-gradient(60% 100% at 90% 50%, rgba(210, 253, 250, 0.68), transparent 70%),
+        radial-gradient(60% 100% at 10% 50%, rgba(229, 244, 255, 0.78), transparent 70%),
+        #ffffff;
+      border: 1px solid #b7d7fb;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .seed-bar h4 { font-size: 16px; font-weight: 700; color: var(--ink); margin-bottom: 3px; }
+    .seed-bar p { font-size: 13.5px; color: var(--secondary); }
+
+    /* 默认全折叠 FAQ（零视觉负担） */
+    .faq-box { max-width: 820px; margin: 40px auto 0; border-top: 1px solid var(--line); }
+    .faq-item { border-bottom: 1px solid var(--line); }
+    .faq-q {
+      width: 100%;
+      padding: 18px 2px;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .faq-q:hover { color: var(--brand); }
+    .faq-plus { font-size: 18px; color: var(--muted); transition: transform 0.2s ease; }
+    .faq-item.open .faq-plus { transform: rotate(45deg); color: var(--brand); }
+    .faq-a { display: none; padding: 0 2px 18px; font-size: 13.5px; line-height: 1.72; color: var(--secondary); }
+    .faq-item.open .faq-a { display: block; }
+
+    /* 页脚 */
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 32px 0 44px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .foot-links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .foot-links a:hover { color: var(--brand); }
+
+    /* 居中弹窗 */
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(18, 51, 94, 0.28);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-mask.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 420px;
+      background: #ffffff;
+      border-radius: 22px;
+      border: 1px solid var(--edge);
+      box-shadow: var(--shadow-glass);
+      padding: 28px;
+      position: relative;
+    }
+    .modal-x {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .qr-box {
+      width: 172px;
+      height: 172px;
+      margin: 18px auto;
+      border-radius: 16px;
+      border: 1px dashed #93c5fd;
+      background: var(--wash);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--brand);
+    }
+
+    @media (max-width: 1024px) {
+      .hero-grid, .vision-grid, .spotlight { grid-template-columns: 1fr; }
+      .span-7, .span-5 { grid-column: span 12; }
+      .roster { grid-template-columns: repeat(4, 1fr); }
+      .pricing-grid { grid-template-columns: repeat(2, 1fr); }
+      .p-top, .p-right, .p-bot { position: static; margin-top: 8px; }
+    }
+    @media (max-width: 680px) {
+      .nav-links, .brand-tag { display: none; }
+      .roster, .pricing-grid, .vision-stats { grid-template-columns: 1fr; }
+      .roster { grid-template-columns: repeat(2, 1fr); }
+      .section { padding: 64px 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <svg id="svg-defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+
+  <!-- 极简顶栏 -->
+  <header class="mast-wrap">
+    <div class="container mast">
+      <a class="brand" href="#">
+        <svg width="26" height="26" aria-hidden="true"><use href="#swallow-mark"/></svg>
+        <span>畅营家</span>
+        <span class="brand-tag">CYJHUB.COM</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#capabilities">核心闭环</a>
+        <a href="#team">数字团队</a>
+        <a href="#vision">远景理念</a>
+        <a href="#pricing">版本方案</a>
+      </nav>
+      <div class="nav-cta">
+        <button class="btn btn-ghost" type="button" onclick="openModal('login')">登录</button>
+        <button class="btn btn-primary" type="button" onclick="openModal('geo')">免费 GEO 体检</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== 1. HERO：纯白呼吸空间 × 3D 水晶核心 ==================== -->
+    <section class="hero">
+      <div class="hero-tide" id="hero-tide" aria-hidden="true"></div>
+
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-badge">
+            <svg width="18" height="18" aria-hidden="true"><use href="#swallow-mark"/></svg>
+            <span>AI-Native 经营操作系统</span>
+          </div>
+
+          <h1 class="hero-title">
+            让 8 位 AI 员工，<br />
+            <span class="ai-grad">替你跑通生意增长</span>
+          </h1>
+
+          <p class="hero-sub">
+            AI 搜店 · 追爆矩阵 · 评论找客 · 企微私域 · 合同风控，一句话交付。
+          </p>
+
+          <div class="hero-cta">
+            <button class="btn btn-primary btn-lg" type="button" onclick="openModal('geo')">
+              免费测 AI 搜店排名
+            </button>
+            <button class="btn btn-secondary btn-lg" type="button" onclick="openModal('trial')">
+              9.9 元面试团队
+            </button>
+          </div>
+
+          <div class="hero-proof">
+            <span><i></i>本地电脑助手安全执行</span>
+            <span><i></i>企业资料零幻觉溯源</span>
+            <span><i></i>任务异常 100% 退积分</span>
+          </div>
+        </div>
+
+        <div class="hero-art">
+          <div class="orb-wrap">
+            <img src="website-assets/vision-orb.jpg" alt="畅营家 AI-Native 核心矩阵雕塑" />
+            <button class="float-pill p-top" type="button" onclick="openModal('geo')">
+              <span class="dot"></span>
+              <div>豆包 / DeepSeek 搜店<small>实时探测推荐排名</small></div>
+            </button>
+            <button class="float-pill p-right" type="button" onclick="openModal('trial')">
+              <span class="dot mint"></span>
+              <div>评论区高意向雷达<small>精准捞客进线索池</small></div>
+            </button>
+            <button class="float-pill p-bot" type="button" onclick="openModal('trial')">
+              <span class="dot"></span>
+              <div>企微侧边栏 3 秒救急<small>带实拍图专业回复</small></div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. 核心闭环：Apple Bento 视觉大图画廊 ==================== -->
+    <section class="section" id="capabilities">
+      <div class="container">
+        <div class="head-row">
+          <div>
+            <div class="eyebrow">CAPABILITIES</div>
+            <h2 class="sec-title">四大闭环，只看结果</h2>
+          </div>
+          <span class="sec-note">砍掉复杂菜单，让技术隐身在画布之后</span>
+        </div>
+
+        <div class="bento">
+          <!-- 卡 1：3D 定制视觉大片（GEO 搜店与地图） -->
+          <article class="bento-card span-7">
+            <span class="bento-chip">豆包 · DeepSeek · 元宝 · 官方地图</span>
+            <img class="bento-bg-img" src="website-assets/cap-geo.jpg" alt="AI 搜店获客与门店雷达 3D 视觉图" />
+            <div class="bento-scrim">
+              <h3>AI 搜店获客与全域雷达</h3>
+              <p>抢占主流 AI 推荐位，自动扫评论区与官方地图捞高意向客户。</p>
+            </div>
+          </article>
+
+          <!-- 卡 2：纯视觉合规改写演示 -->
+          <article class="bento-card bento-pure span-5">
+            <div style="font-size:12px;font-weight:700;color:var(--brand);">追爆与合规闸门</div>
+            <div class="visual-canvas">
+              <div class="redline-pill">
+                <span>效果 <span class="tag-bad">全网第一 · 根治</span></span>
+                <span>→</span>
+                <span class="tag-ok">资深专业定制</span>
+              </div>
+              <div class="redline-pill" style="font-size:13.5px;color:var(--secondary);">
+                <span>抖音 / 小红书 / 视频号多平台同步</span>
+                <span style="color:var(--jade-fg);font-weight:700;">0 违规</span>
+              </div>
+            </div>
+            <div>
+              <h3>同城追爆与多平台发布</h3>
+              <p>拆爆款基因自动改写，发前原位扫雷并回采 7 天带客。</p>
+            </div>
+          </article>
+
+          <!-- 卡 3：纯视觉企微侧边栏对话 -->
+          <article class="bento-card bento-pure span-5">
+            <div style="font-size:12px;font-weight:700;color:var(--brand);">企微私域承接</div>
+            <div class="visual-canvas chat-visual">
+              <div class="bubble-q">“三家门店怎么收费？能接企微吗？”</div>
+              <div class="bubble-a">
+                <small>✦ AI 销冠 3 秒生成回复 + 门店实拍图</small>
+                “599/月全能增长小队即可支持多门店协同，先开 9.9 元体验看看～”
+              </div>
+            </div>
+            <div>
+              <h3>企微侧边栏与销冠赋能</h3>
+              <p>暗号活码自动归因，3 秒带图救急、老客定时唤醒。</p>
+            </div>
+          </article>
+
+          <!-- 卡 4：纯视觉四阶漏斗与法务 -->
+          <article class="bento-card bento-pure span-7">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:12px;font-weight:700;color:var(--brand);">液态驾驶舱 · AI 法务官</span>
+              <span style="font-size:12px;font-weight:600;color:var(--warn-fg);background:var(--warn-bg);padding:4px 10px;border-radius:999px;">合同 3 秒快扫 0 积分</span>
+            </div>
+            <div class="visual-canvas">
+              <div class="funnel-stage">
+                <div class="f-col"><strong>4.8万</strong><div class="f-bar" style="height:88%;"></div><span>全网曝光</span></div>
+                <div class="f-col"><strong>63</strong><div class="f-bar" style="height:64%;"></div><span>精准线索</span></div>
+                <div class="f-col"><strong>41</strong><div class="f-bar" style="height:46%;"></div><span>企微加微</span></div>
+                <div class="f-col"><strong>12</strong><div class="f-bar" style="height:28%;"></div><span>成交转化</span></div>
+              </div>
+            </div>
+            <div>
+              <h3>早 8:30 经营早报与合同风控</h3>
+              <p>自然语言问数生图，合同快扫修订留痕、到期台账自动预警。</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 8 位珠光机甲数字员工（全息短句展陈） ==================== -->
+    <section class="team-sec" id="team">
+      <div class="container">
+        <div class="head-row">
+          <div>
+            <div class="eyebrow">DIGITAL WORKFORCE</div>
+            <h2 class="sec-title">8 位全职待命的珠光数字员工</h2>
+          </div>
+          <span class="sec-note">全部套餐完整开放，包括 9.9 元面试体验版</span>
+        </div>
+
+        <div class="spotlight">
+          <div class="spot-stage">
+            <div class="spot-disc" aria-hidden="true"></div>
+            <canvas id="spot-canvas" aria-label="选中数字员工形象"></canvas>
+          </div>
+          <div class="spot-copy" id="spot-copy"></div>
+        </div>
+
+        <div class="roster" id="roster" role="tablist" aria-label="切换数字员工"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 远景雕塑屏 ==================== -->
+    <section class="vision-sec" id="vision">
+      <div class="container vision-grid">
+        <div class="vision-art">
+          <img src="website-assets/vision-spiral.jpg" alt="畅营家 AI-Native 螺旋晶体核心" />
+        </div>
+        <div>
+          <div class="eyebrow">OUR VISION</div>
+          <h2 class="vision-title">
+            让每一家十人以下的小微企业，<br />
+            拥有<span>世界五百强级</span>的数字经营团队。
+          </h2>
+          <div class="vision-stats">
+            <div><strong>8 位</strong><span>全链路协同数字员工</span></div>
+            <div><strong>0 托管</strong><span>本机电脑助手安全运行</span></div>
+            <div><strong>1/20</strong><span>传统团队的月度用人成本</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. 极简定价 & 种子官 ==================== -->
+    <section class="section" id="pricing">
+      <div class="container">
+        <div class="head-row">
+          <div>
+            <div class="eyebrow">PRICING</div>
+            <h2 class="sec-title">先花 9.9 元面试，好用再留任</h2>
+          </div>
+          <span class="sec-note">全版本开放 8 位员工 · 任务失败 100% 退分</span>
+        </div>
+
+        <div class="pricing-grid">
+          <article class="plan">
+            <div>
+              <h3>面试体验版</h3>
+              <div class="plan-price"><strong>¥9.9</strong><span>/ 一次性</span></div>
+              <ul>
+                <li>全部 8 位数字员工</li>
+                <li>5,000 体验积分 · 2GB</li>
+                <li>1 电脑助手 · 3 社媒号</li>
+              </ul>
+            </div>
+            <button class="btn btn-secondary" type="button" onclick="openModal('trial')">立即面试</button>
+          </article>
+
+          <article class="plan">
+            <div>
+              <h3>轻量获客组</h3>
+              <div class="plan-price"><strong>¥199</strong><span>/ 月</span></div>
+              <ul>
+                <li>每月 15,000 积分</li>
+                <li>接入真实企业微信</li>
+                <li>3 电脑助手 · 15 社媒号</li>
+              </ul>
+            </div>
+            <button class="btn btn-secondary" type="button" onclick="openModal('trial')">选择轻量组</button>
+          </article>
+
+          <article class="plan hot">
+            <span class="hot-tag">成长推荐</span>
+            <div>
+              <h3>全能增长小队</h3>
+              <div class="plan-price"><strong>¥599</strong><span>/ 月</span></div>
+              <ul>
+                <li>每月 55,000 积分</li>
+                <li>GEO 10 店收录与多店路由</li>
+                <li>老客唤醒 · 150 次找客</li>
+              </ul>
+            </div>
+            <button class="btn btn-primary" type="button" onclick="openModal('trial')">开启全能小队</button>
+          </article>
+
+          <article class="plan">
+            <div>
+              <h3>企业定制版</h3>
+              <div class="plan-price"><strong>定制</strong><span>/ 专属顾问</span></div>
+              <ul>
+                <li>200,000 积分起 · 500GB</li>
+                <li>50 电脑助手 · 300 社媒号</li>
+                <li>千店排行与定制连接器</li>
+              </ul>
+            </div>
+            <button class="btn btn-secondary" type="button" onclick="openModal('geo')">预约顾问</button>
+          </article>
+        </div>
+
+        <div class="seed-bar">
+          <div>
+            <h4>「小帅AI研习社」首批 30 位种子体验官招募中</h4>
+            <p>加企微免费领 <strong>14 天完整试用 + 1v1 协助搭建知识库 +《AI 搜店体检报告》</strong>。</p>
+          </div>
+          <button class="btn btn-primary" type="button" onclick="openModal('geo')">扫码领名额</button>
+        </div>
+
+        <!-- 默认折叠的极简 FAQ -->
+        <div class="faq-box">
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span>9.9 元体验版会阉割员工能力吗？</span><span class="faq-plus">+</span></button>
+            <div class="faq-a">不会。全部 8 位正式数字员工完整开放，仅账号数与积分配额轻量化，方便先跑通真实闭环。</div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span>发抖音、小红书、知乎会封号吗？</span><span class="faq-plus">+</span></button>
+            <div class="faq-a">无需云端托管账密，全部通过你本地电脑的「电脑助手」正常登录态执行，并前置广告法敏感词闸门扫雷。</div>
+          </div>
+          <div class="faq-item">
+            <button class="faq-q" type="button" aria-expanded="false"><span>还没有企业微信，可以先用吗？</span><span class="faq-plus">+</span></button>
+            <div class="faq-a">完全可以。GEO 搜店、追爆矩阵、评论找客、知识库与 AI 法务均可独立使用，企微随时按 3 步向导接入。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <svg width="20" height="20" aria-hidden="true"><use href="#swallow-mark"/></svg>
+        <span>© 2026 畅营家（CYJHUB.COM）</span>
+      </div>
+      <div class="foot-links">
+        <a href="#capabilities">核心闭环</a>
+        <a href="#team">数字团队</a>
+        <a href="#vision">远景</a>
+        <a href="#pricing">方案</a>
+        <a href="#" onclick="openModal('download');return false;">下载电脑助手</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- 居中弹窗 -->
+  <div class="modal-mask" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <div class="modal-card">
+      <button class="modal-x" type="button" aria-label="关闭" onclick="closeModal()">×</button>
+      <h3 id="m-title" style="font-size:18px;font-weight:700;color:var(--ink);margin-bottom:8px;"></h3>
+      <p id="m-desc" style="font-size:13.5px;color:var(--secondary);line-height:1.65;"></p>
+      <div class="qr-box">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg>
+        <span>替换为畅营家<br/>企微获客活码</span>
+      </div>
+      <div id="m-tip" style="font-size:12px;color:var(--muted);text-align:center;margin-bottom:16px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-secondary" type="button" onclick="closeModal()">稍后</button>
+        <button class="btn btn-primary" type="button" id="m-ok" onclick="closeModal()">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* 1. 飞燕品标 + 天际丝绸光流 */
+    const silk = (n, fn) => Array.from({ length: n }, (_, i) => fn(i / (n - 1), i)).join('');
+    document.getElementById('svg-defs').insertAdjacentHTML('beforeend', `
+      <defs>
+        <linearGradient id="waveGrad" x2="1" y2="0">
+          <stop offset="0" stop-color="#559dff"/><stop offset=".4" stop-color="#0085ff"/>
+          <stop offset=".75" stop-color="#64dafa"/><stop offset="1" stop-color="#04d6bf"/>
+        </linearGradient>
+      </defs>
+      <symbol id="swallow-mark" viewBox="0 0 48 48">
+        <defs>
+          <linearGradient id="sw0" x2="25%" y2="100%"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#53e5ff"/></linearGradient>
+          <linearGradient id="sw1" x2="25%" y2="100%"><stop stop-color="#249bff"/><stop offset="1" stop-color="#1a66ff"/></linearGradient>
+          <linearGradient id="sw2" x2="25%" y2="100%"><stop stop-color="#1a66ff"/><stop offset="1" stop-color="#249bff"/></linearGradient>
+          <linearGradient id="sw3" x2="25%" y2="100%"><stop stop-color="#003dbd"/><stop offset="1" stop-color="#1a66ff"/></linearGradient>
+        </defs>
+        <path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#sw0)"/>
+        <path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#sw1)"/>
+        <path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#sw2)"/>
+        <path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#sw3)"/>
+        <path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#ffffff" stroke-width="0.9"/>
+      </symbol>
+    `);
+
+    const beam = silk(40, (t, i) => `<path stroke="url(#waveGrad)" opacity="${(0.14 + t * 0.28).toFixed(3)}" stroke-width="${i % 8 ? 0.6 : 1}"
+      d="M-5 ${106 + 42 * t} C 206 ${68 - 180 * t} 281 ${283 - 130 * t} 487 ${105 + 20 * t}
+       C 577 ${61 + 59 * t} 617 ${82 + 64 * t} 697 ${103 + 21 * t} S 843 ${217 - 217 * t} 1011 ${94 - 54 * t} S 1225 ${40 + 195 * t} 1332 ${119 - 23 * t}"/>`);
+    document.getElementById('hero-tide').innerHTML = `<svg viewBox="0 0 1320 220" width="100%" height="100%" fill="none" preserveAspectRatio="none">${beam}</svg>`;
+
+    /* 2. 8 位珠光机甲数字员工（精炼短句版） */
+    const MECHA = [
+      { k: 0, name: 'AI 经营总管家', blue: '#176af4', light: '#63eeff',
+        tag: '一句话拆解经营目标，自动调度团队闭环交付。',
+        caps: ['跨任务编排', '审批卡片确认', '企业记忆进化'],
+        cmd: '“帮我看看本周同城爆款，顺便改写成两篇小红书”' },
+      { k: 1, name: '获客官', blue: '#086cec', light: '#61eaff',
+        tag: '自动拆解对标爆款，配实拍图改写并合规发布。',
+        caps: ['爆款基因拆解', '多平台矩阵', '7 天带客回采'],
+        cmd: '“用素材库新照片，出一条今晚 19:30 的抖音引流稿”' },
+      { k: 4, name: 'GEO 专员', blue: '#2665bf', light: '#78d8ff',
+        tag: '让豆包、DeepSeek、腾讯元宝优先推荐你家门店。',
+        caps: ['AI 排名实测', '官方门店名片', '知乎头条派发'],
+        cmd: '“测一下杭州滨江口腔诊所在三大 AI 的推荐排名”' },
+      { k: 3, name: '企微私域管家', blue: '#00a695', light: '#58ffdc',
+        tag: '多渠道活码归因，企微侧边栏 3 秒带图专业回复。',
+        caps: ['暗号活码', '3 秒侧边栏', '沉默老客唤醒'],
+        cmd: '“给 15 天没来店的老客写条亲切的回访消息”' },
+      { k: 5, name: '全域拓客雷达', blue: '#0385ba', light: '#65ffea',
+        tag: '扫公域评论区与官方地图，把高意向客户捞进池。',
+        caps: ['评论区捞客', '防吞评话术', 'B2B 地图找客'],
+        cmd: '“扫一下今天热门视频评论区问价格的客户”' },
+      { k: 10, name: 'AI 销冠教练', blue: '#b86920', light: '#ffe595',
+        tag: '萃取本店销冠成交话术，新人聊单救急与实战对练。',
+        caps: ['销冠话术萃取', '聊单 3 秒救急', '新人模拟对练'],
+        cmd: '“客户嫌 599 贵还在犹豫，给我一版不降价促单话术”' },
+      { k: 9, name: '经营分析大脑', blue: '#165bd6', light: '#a7efff',
+        tag: '早 8:30 主动发早报，自然语言问数与多店对比。',
+        caps: ['早 8:30 早报', '四阶漏斗体检', '问数自动生图'],
+        cmd: '“对比本月小红书与抖音哪条渠道带客转化更高”' },
+      { k: 2, name: 'AI 法务官', blue: '#176092', light: '#6cf2eb',
+        tag: '合同 3 秒免费快扫防坑，到期履约台账主动预警。',
+        caps: ['3 秒免费快扫', 'Word 修订留痕', '合同到期预警'],
+        cmd: '“帮我快扫这份场地租赁协议里的违约霸王条款”' }
+    ];
+
+    const TILTS = [-0.065, 0.09, -0.04, 0.08, -0.08, -0.04, 0.1];
+    function paintMecha(canvas, k, blue, light, blink = 0, lift = 0) {
+      if (!canvas || typeof Path2D === 'undefined') return;
+      const c = canvas.getContext('2d');
+      if (!c || typeof c.roundRect !== 'function') return;
+      canvas.width = 480; canvas.height = 480;
+      c.save(); c.scale(2.4, 2.4);
+      const grad = (x, y, u, v, ...cols) => { const g = c.createLinearGradient(x, y, u, v); cols.forEach((col, i) => g.addColorStop(i / (cols.length - 1), col)); return g; };
+      const pearl = (x, y, r) => { const g = c.createRadialGradient(x, y, 0, x, y, r); ['#ffffff', '#f7fcff', '#e2efff', '#a6c2e1', '#e2f2ff'].forEach((col, i) => g.addColorStop([0, 0.4, 0.68, 0.94, 1][i], col)); return g; };
+      const fill = (s, e, w) => { c.fillStyle = s; c.fill(); if (e) { c.strokeStyle = e; c.lineWidth = w || 1; c.stroke(); } };
+      const oval = (x, y, a, b, s, e, w) => { c.beginPath(); c.ellipse(x, y, a, b, 0, 0, Math.PI * 2); fill(s, e, w); };
+      const box = (x, y, w, h, r, s, e, l) => { c.beginPath(); c.roundRect(x, y, w, h, r); fill(s, e, l); };
+      const line = (p, s, w) => { c.strokeStyle = s; c.lineWidth = w; c.lineJoin = c.lineCap = 'round'; c.stroke(new Path2D(p)); };
+      const shape = (p, s, e, w) => { c.beginPath(); const path = new Path2D(p); c.fillStyle = s; c.fill(path); if (e) { c.lineWidth = w || 1; c.strokeStyle = e; c.stroke(path); } };
+      const rot = (x, y, t, fn) => { c.save(); c.translate(x, y); c.rotate(t); fn(); c.restore(); };
+      const enamel = grad(60, 30, 134, 125, light, blue, '#134991');
+
+      c.save(); c.filter = 'blur(5px)'; oval(100, 181, 46, 7, '#23468834'); c.restore();
+      for (const j of [-1, 1]) rot(99 + j * 42, 143, j === 1 && k === 0 ? -1.24 : -j * 0.42, () => {
+        box(-12, -9, 25, 41, 13, grad(-13, 0, 14, 0, '#92b1d4', '#f6fcff', '#bdd4ee'), '#93b6d655');
+        line('M-11 9 L-6 13 H7 L12 9', '#658bac', 1); box(-9, 15, 18, 3, 1, '#345779');
+        box(-4, 15, 8, 2, 1, light); box(-10, 20, 21, 7, 4, enamel); oval(0, 31, 9, 8, pearl(-3, 27, 14));
+      });
+      shape('M66 127 Q101 110 136 127 L132 162 Q128 183 100 183 Q72 182 68 164 Z', pearl(88, 145, 51), '#c8dbec');
+      oval(100, 137, 33, 9, '#436a9566'); box(84, 149, 33, 15, 7, grad(80, 148, 103, 167, '#7c9dc6', '#fafdff'));
+      line('M69 147 L80 158 L87 173 H113 L120 158 L131 147', '#94b6d8', 1.2);
+      oval(100, 158, 12, 12, enamel, '#ffffff', 1.5); oval(100, 158, 8, 8, '#123e79', light, 1.6); oval(100, 158, 4, 4, light);
+      for (const j of [-1, 1]) for (let n = 0; n < 3; n++) box(98 + j * (17 + n * 3), 150, 2, 5, 1, '#527aaf');
+
+      const baseTilt = TILTS[k] ?? 0;
+      rot(100, 91 - 3.5 * lift, baseTilt * (1 - 0.55 * lift) - 0.03 * lift, () => {
+        c.translate(-100, -91);
+        if (k === 0) { line('M100 36 L100 19', '#6b9bcb', 4); oval(100, 15, 8, 8, grad(94, 9, 106, 21, '#aaffff', blue)); oval(98, 12, 3, 2, '#ffffffbc'); }
+        for (const j of [-1, 1]) {
+          const x = 100 + 66 * j;
+          box(x - 14, 63, 28, 50, 13, grad(0, 64, 0, 116, '#ffffff', '#c0d6ec', '#6e96c3'));
+          box(x - 12 + j * 4, 68, 24, 39, 11, enamel); box(x - 3 + j * 7, 77, 6, 21, 3, light);
+        }
+        c.shadowColor = '#23446642'; c.shadowBlur = 14; c.shadowOffsetY = 7;
+        const shell = k === 2 ? 'M35 73 Q36 34 83 31 L119 31 Q162 33 165 72 L163 106 Q159 136 115 138 L80 137 Q39 133 35 101 Z' : 'M34 84 C34 39 65 29 101 29 C145 29 166 46 166 85 C166 124 148 139 100 139 C53 139 34 124 34 84 Z';
+        shape(shell, pearl(76, 50, 101), '#b6d1e8', 1.3);
+        c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+        line('M48 54 Q65 26 116 33', '#ffffffdc', 3);
+        shape('M48 83 C49 59 68 52 107 52 C145 52 158 64 157 90 C156 117 141 124 106 124 C65 124 46 118 48 83Z', grad(0, 55, 0, 123, '#6887ac', '#e7f3ff', '#ffffff'), '#a4bfd6', 1);
+        box(51, 56, 103, 65, [30, 29, 28, 30], grad(52, 55, 69, 120, '#436389', '#0b2443', '#061a35', '#174264'), '#6586a5', 1.5);
+        shape('M56 81 Q57 57 90 58 L118 58 Q133 58 141 65 Q92 60 56 81', '#ffffff23');
+        line('M54 66 L42 63 M150 66 L160 61 M63 121 L56 128 M141 120 L148 129 M75 32 L84 43 H116 L125 32', '#829fbe', 1);
+        box(91, 38, 18, 3, 1.5, '#185fa9'); box(95, 38, 10, 2, 1, light);
+        line('M65 64 Q71 59 83 59 H124 Q139 59 145 69 M56 101 Q61 117 80 118 H126 Q143 118 150 101', '#51edffb0', 1.3);
+        for (let n = 0; n < 4; n++) for (const x of [59, 144]) box(x, 84 + n * 3, 4, 1, 0.5, '#68eaff99');
+
+        c.shadowColor = light; c.shadowBlur = 14;
+        for (const x of [84, 125]) {
+          if (k === 3) line(`M${x - 8} ${91 - 2 * blink} q8 ${-14 * (1 - blink)} 16 0`, light, Math.max(2.5, 6 - 2.5 * blink));
+          else if (k === 2) box(x - 7, 83 + 4 * blink, 15, Math.max(2, 9 - 7 * blink), 4, light);
+          else box(x - 5, 77 + 9 * blink, 11, 21 - 18 * blink, 6, grad(0, 77, 0, 98, '#edffff', light));
+        }
+        if (k === 0 || k === 3) line('M99 101 q6 6 12 0', light, 3);
+        c.shadowColor = 'transparent'; c.shadowBlur = 0;
+
+        if (k === 1) { shape('M31 65 C40 12 139 14 164 60 Q111 40 31 65', grad(66, 20, 81, 58, '#95ceff', blue)); shape('M38 61 Q110 32 174 55 Q183 61 165 65 Q120 54 38 68Z', enamel, '#75baff'); line('M93 41 L102 34 L111 39', '#f2fcff', 3); }
+        else if (k === 2) { for (const x of [83, 126]) box(x - 19, 73, 38, 29, 10, '#8bdcff20', '#8deaff', 2); line('M102 82 L107 82', '#8deaff', 2); shape('M91 34 L102 31 L113 34 Q113 47 102 51 Q91 47 91 34', enamel); line('M98 40 l3 3 6 -7', '#ffffff', 2); }
+        else if (k === 3) { line('M26 91 C18 3 174 2 175 83', blue, 8); line('M25 89 Q18 132 80 119', '#294664', 5); box(68, 113, 24, 12, 7, enamel); }
+        else if (k === 4) { box(45, 68, 118, 38, 15, grad(45, 68, 140, 98, '#2077c4a3', '#81ffff24', '#1688ef72'), '#66d2ff', 2); line('M60 74 h31', '#d3ffff', 2); line('M47 51 Q74 22 119 36', blue, 5); }
+        else if (k === 5) { line('M48 52 L31 23', blue, 5); oval(30, 21, 7, 7, enamel); oval(126, 87, 22, 22, '#24ccee30', light, 3); oval(126, 87, 16, 16, 'transparent', '#92ffff77'); line('M142 103 l16 15', blue, 6); }
+        else if (k === 9) { for (const x of [68, 100, 132]) { line(`M100 46 L${x} 24`, blue, 3); oval(x, 22, 7, 7, enamel); oval(x - 1, 20, 2, 2, '#ffffff'); } line('M62 107 L76 100 L93 109 L112 96 L134 106', light, 1.6); }
+        else if (k === 10) { shape('M68 19 L86 34 L100 12 L116 34 L134 19 L125 48 L76 48Z', enamel, '#fbce77', 2); oval(100, 35, 4, 4, '#ffffff'); }
+      });
+      c.restore();
+    }
+
+    const spotCanvas = document.getElementById('spot-canvas');
+    const spotCopy = document.getElementById('spot-copy');
+    const roster = document.getElementById('roster');
+    let cur = 0;
+
+    function selectEmp(i, lift = false) {
+      cur = i;
+      const m = MECHA[i];
+      paintMecha(spotCanvas, m.k, m.blue, m.light, 0, lift ? 1 : 0);
+      if (lift) setTimeout(() => paintMecha(spotCanvas, m.k, m.blue, m.light, 0, 0), 300);
+      spotCopy.innerHTML = `
+        <h3>${m.name}</h3>
+        <p class="spot-tagline">${m.tag}</p>
+        <div class="spot-tags">${m.caps.map(c => `<span>${c}</span>`).join('')}</div>
+        <div class="spot-cmd"><span>${m.cmd}</span></div>
+      `;
+      roster.querySelectorAll('.r-btn').forEach((b, idx) => {
+        b.classList.toggle('active', idx === i);
+        b.setAttribute('aria-selected', String(idx === i));
+      });
+    }
+
+    roster.innerHTML = MECHA.map((m, i) => `
+      <button class="r-btn ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-i="${i}">
+        <canvas id="mc-${i}" aria-hidden="true"></canvas>
+        <strong>${m.name}</strong>
+      </button>
+    `).join('');
+    MECHA.forEach((m, i) => paintMecha(document.getElementById(`mc-${i}`), m.k, m.blue, m.light, 0, 0));
+    roster.querySelectorAll('.r-btn').forEach(b => b.addEventListener('click', () => selectEmp(Number(b.dataset.i), true)));
+    selectEmp(0);
+
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setInterval(() => {
+        if (document.hidden) return;
+        const t0 = performance.now(), m = MECHA[cur];
+        function frame(t) {
+          const e = t - t0, p = Math.min(1, e / 400);
+          paintMecha(spotCanvas, m.k, m.blue, m.light, p < 0.5 ? p * 2 : (1 - p) * 2, 0);
+          if (e < 400) requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }, 4800);
+    }
+
+    /* 3. FAQ & 弹窗 */
+    document.querySelectorAll('.faq-q').forEach(b => b.addEventListener('click', () => {
+      const item = b.closest('.faq-item');
+      b.setAttribute('aria-expanded', String(item.classList.toggle('open')));
+    }));
+
+    const MODALS = {
+      geo: ['免费测一次 AI 搜店排名（GEO 体检）', '扫码加「小帅AI研习社」企微，发【城市 + 行业 + 店名】，3 分钟实测豆包、DeepSeek、腾讯元宝对你的推荐现状。', '备注【官网GEO】优先安排，附赠《AI 获客实战手册》', '知道了'],
+      trial: ['9.9 元面试全部 8 位 AI 员工', '内测期间扫码加企微，直接申领「首批 30 位种子体验官」14 天完整试用 + 1v1 帮你搭好门店知识库。', '限前 30 位商家，满额恢复标准价', '好的'],
+      login: ['登录畅营家工作台', '部署上线后此处直跳商家端登录页（app.cyjhub.com/login）。', '支持手机号密码 / 验证码登录', '知道了'],
+      download: ['下载畅营家电脑助手', '支持 macOS 与 Windows，本机同步门店素材并安全执行多平台发布与巡检。', '上线后提供官方签名直链与校验码', '关闭']
+    };
+    const modal = document.getElementById('modal');
+    function openModal(k) {
+      const [t, d, tip, ok] = MODALS[k] || MODALS.geo;
+      document.getElementById('m-title').textContent = t;
+      document.getElementById('m-desc').textContent = d;
+      document.getElementById('m-tip').textContent = tip;
+      document.getElementById('m-ok').textContent = ok;
+      modal.classList.add('open');
+    }
+    function closeModal() { modal.classList.remove('open'); }
+    modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+  </script>
+</body>
+</html>

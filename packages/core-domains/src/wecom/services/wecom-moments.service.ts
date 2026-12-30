@@ -115,6 +115,14 @@ export function createWecomMomentsService(deps: WecomMomentsServiceDeps) {
       if (e.monthlyMomentsTaskLimit <= 0) {
         throw AppError.of({ code: 'WECOM_PLAN_REQUIRED', httpStatus: 403, message: '当前套餐不支持合规朋友圈养熟，请升级套餐。', action: 'UPGRADE_PLAN' });
       }
+      if (input.mode === 'WEEKLY' && !e.allowAutoMomentsSchedule) {
+        throw AppError.of({
+          code: 'WECOM_PLAN_REQUIRED',
+          httpStatus: 403,
+          message: '朋友圈一周自动排期仅限全能增长小队或企业定制版使用，请升级套餐。',
+          action: 'UPGRADE_PLAN',
+        });
+      }
       const c = await wecomConnectionRepository.findActiveByTenant(tx, ctx.tenantId);
       if (!c || c.status !== 'ACTIVE') {
         throw AppError.of({ code: 'WECOM_CONNECTION_INACTIVE', httpStatus: 409, message: '企业微信连接已失效，请先检测连接。' });
@@ -622,7 +630,7 @@ export function createWecomMomentsService(deps: WecomMomentsServiceDeps) {
       const sub = await subscriptionRepository.findByTenant(tx, ctx.tenantId);
       const ent = getWecomPlanEntitlements(sub?.planCode ?? 'TRIAL');
       if (!ent.allowStaffNudge) {
-        throw AppError.of({ code: 'WECOM_PLAN_REQUIRED', httpStatus: 403, message: '员工超时轻催需专业版及以上套餐。', action: 'UPGRADE_PLAN' });
+        throw AppError.of({ code: 'WECOM_PLAN_REQUIRED', httpStatus: 403, message: '员工超时轻催需全能增长小队及以上套餐。', action: 'UPGRADE_PLAN' });
       }
       const t = await wecomNurtureRepository.findMomentsTaskById(tx, ctx.tenantId, taskId);
       if (!t) throw AppError.notFound('朋友圈任务不存在');

@@ -82,7 +82,7 @@ export async function executeControlledMetricTool(
     if (scope.planCode !== 'ENTERPRISE' || ctx.role !== 'tenant_owner') {
       return {
         status: 'DEGRADED',
-        degradedReason: '跨门店对比仅对企业版老板开放，当前权限或套餐暂不可查看',
+        degradedReason: '跨门店对比仅对企业定制版老板开放，当前权限或套餐暂不可查看',
       };
     }
   }

@@ -1,7 +1,8 @@
 import type { ResolvedTenantQuota } from '@lingshu/billing';
-import type {
-  BillingCycle,
-  CatalogSkuType,
+import {
+  ViralPlanEntitlementsSchema,
+  type BillingCycle,
+  type CatalogSkuType,
   OrderId,
   PlanCode,
   RefundOrderId,
@@ -213,16 +214,26 @@ export function extractPlanQuotaOverride(planSnapshot: Record<string, unknown> |
     : Array.isArray(planSnapshot.features)
       ? planSnapshot.features.filter((x): x is string => typeof x === 'string')
       : undefined;
+  const viralParsed =
+    planSnapshot.viral && typeof planSnapshot.viral === 'object'
+      ? ViralPlanEntitlementsSchema.partial().safeParse(planSnapshot.viral)
+      : null;
+  const viral =
+    viralParsed?.success && Object.keys(viralParsed.data).length > 0 ? viralParsed.data : undefined;
   return {
     maxDesktopNodes: readNum('maxDesktopNodes'),
     maxSocialAccounts: readNum('maxSocialAccounts'),
     freeStorageGb: readNum('freeStorageGb'),
     cloudConcurrencyLimit: readNum('cloudConcurrencyLimit'),
+    kbLimitPerTenant: readNum('kbLimitPerTenant'),
+    kbIngestConcurrency: readNum('kbIngestConcurrency'),
+    mediaAsyncConcurrency: readNum('mediaAsyncConcurrency'),
     creditPackDiscountBps: readNum('creditPackDiscountBps'),
     carryoverRateBps: readNum('carryoverRateBps'),
     allowTempHire: readBool('allowTempHire'),
     customEnabledAgentsOverride: readBool('_customEnabledAgentsOverride'),
     ...(enabledAgents && enabledAgents.length > 0 ? { enabledAgents } : {}),
+    ...(viral ? { viral } : {}),
   };
 }
 

@@ -29,7 +29,6 @@ export const legalContractDiffRepository = {
       readonly v1TextSnapshot: string[];
       readonly v2FileIds: LegalSourceFileItem[];
       readonly billingHoldId?: string | null;
-      readonly isTrialFree?: boolean;
     },
   ): Promise<LegalContractDiffRow> {
     const scope = createTenantScope(tx, tenantId);
@@ -49,7 +48,6 @@ export const legalContractDiffRepository = {
         v2FileIds: input.v2FileIds,
         status: 'QUEUED',
         billingHoldId: input.billingHoldId ?? null,
-        isTrialFree: input.isTrialFree ?? false,
         createdAt: now,
         updatedAt: now,
       })

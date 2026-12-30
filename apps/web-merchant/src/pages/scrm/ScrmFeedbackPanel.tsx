@@ -54,10 +54,10 @@ export function ScrmFeedbackPanel(props: ScrmFeedbackPanelProps) {
         <InlineCallout tone="info">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Text size="label">
-              轻量版仅支持预览前 3 条高频盲区，升级专业版可解锁全量分析与一键沉淀至知识库、品牌页及追爆选题。
+              轻量获客组仅支持预览前 3 条高频盲区，升级全能增长小队可解锁全量分析与一键沉淀至知识库、品牌页及追爆选题。
             </Text>
             <Link to="/settings/billing" className={buttonVariants({ variant: 'primary', size: 'sm' })}>
-              升级专业版
+              升级全能增长小队
             </Link>
           </div>
         </InlineCallout>

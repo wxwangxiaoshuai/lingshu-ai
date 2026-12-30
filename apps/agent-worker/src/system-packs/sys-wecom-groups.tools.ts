@@ -171,7 +171,7 @@ export function createSysWecomGroupTools(deps: SysWecomGroupToolDeps): readonly 
           throw AppError.of({
             code: 'WECOM_PLAN_REQUIRED',
             httpStatus: 403,
-            message: '当前套餐暂不支持客户群群发，请升级标准版或以上套餐。',
+            message: '当前套餐暂不支持客户群群发，请升级全能增长小队或企业定制版。',
           });
         }
       });

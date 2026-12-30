@@ -680,7 +680,7 @@ export function createCommentMiningService(deps: CommentMiningServiceDeps) {
       }
       const planCode = await deps.entitlementPort.getActivePlanCode(ctx.tenantId);
       if (!COMMENT_MINING_PLAN_QUOTAS[planCode].allowDesktopPrefill) {
-        throw AppError.forbidden('体验版暂不支持桌面端辅助定位预填，升级轻享版及以上即可解锁');
+        throw AppError.forbidden('面试体验版暂不支持桌面端辅助定位预填，升级轻量获客组及以上即可解锁');
       }
       if (!input.riskAcknowledged) {
         throw AppError.validation({ riskAcknowledged: ['开启桌面端辅助定位前必须先确认风险提示'] });
@@ -701,7 +701,7 @@ export function createCommentMiningService(deps: CommentMiningServiceDeps) {
     const planCode = await deps.entitlementPort.getActivePlanCode(ctx.tenantId);
     const maxAllowed = getMaxPatrolAccounts(planCode);
     if (maxAllowed <= 0) {
-      throw AppError.forbidden('每日自动评论巡检需专业版或企业版套餐支持');
+      throw AppError.forbidden('每日自动评论巡检需全能增长小队或企业定制版支持');
     }
     const dedup = Array.from(new Set(slotIds));
     if (dedup.length > maxAllowed) {

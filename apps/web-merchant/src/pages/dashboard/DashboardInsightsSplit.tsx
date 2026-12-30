@@ -177,8 +177,8 @@ export function DashboardInsightsSplit({
           )
         ) : !canCompareStores ? (
           <EmptyState
-            title="按门店对比排行需升级企业版"
-            description="当前套餐支持在顶栏切换单店或全店汇总；升级企业版即可解锁跨门店效能排行与跨门店问数对比。"
+            title="按门店对比排行需升级企业定制版"
+            description="当前套餐支持在顶栏切换单店或全店汇总；升级企业定制版即可解锁跨门店效能排行与跨门店问数对比。"
             action={
               <Button
                 type="button"
@@ -186,7 +186,7 @@ export function DashboardInsightsSplit({
                 variant="primary"
                 onClick={() => onNavigate('/settings/billing')}
               >
-                了解并升级企业版
+                了解并升级企业定制版
               </Button>
             }
           />

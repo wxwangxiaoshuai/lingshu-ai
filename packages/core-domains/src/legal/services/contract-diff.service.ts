@@ -114,7 +114,6 @@ export function createContractDiffService(deps: {
           v1TextSnapshot: v1Lines,
           v2FileIds: input.v2FileIds ?? [],
           billingHoldId: null,
-          isTrialFree: false,
         }),
       );
 

@@ -515,7 +515,7 @@ export function createMapLeadProspectService(deps: MapLeadProspectServiceDeps) {
         throw AppError.of({
           code: 'MAP_TRIAL_IMPORT_LOCKED',
           httpStatus: 403,
-          message: '体验版不支持批量导入线索池，升级轻量版及以上套餐后即可一键入池跟进',
+          message: '面试体验版不支持批量导入线索池，升级轻量获客组及以上套餐后即可一键入池跟进',
         });
       }
 

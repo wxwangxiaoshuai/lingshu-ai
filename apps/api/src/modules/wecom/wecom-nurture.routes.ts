@@ -339,7 +339,7 @@ export function registerWecomNurtureRoutes(app: FastifyInstance, deps: WecomNurt
         throw AppError.of({
           code: 'WECOM_PLAN_REQUIRED',
           httpStatus: 403,
-          message: '自动沉默巡检与朋友圈周排期需专业版及以上套餐。',
+          message: '自动沉默巡检与朋友圈周排期需全能增长小队及以上套餐。',
           action: 'UPGRADE_PLAN',
         });
       }

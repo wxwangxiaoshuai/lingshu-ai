@@ -444,10 +444,6 @@ export const RedisKeys = {
   legalConnectorCache(slug: string, toolName: string, argsHash: string): string {
     return RedisKeys.system('legal_conn_cache', `${slug}:${toolName}:${argsHash}`);
   },
-  /** 905 合同 3 秒快扫（0 积分）租户日频防刷计数（ls:{tenantId}:legal:quick_scan_daily:{YYYYMMDD}） */
-  legalQuickScanDaily(tenantId: TenantId, yyyyMMdd: string): string {
-    return RedisKeys.tenant(tenantId, 'legal', `quick_scan_daily:${yyyyMMdd}`);
-  },
   /** 905 合同解析原文短期热缓存（ls:{tenantId}:legal:parsed_doc:{reviewId}，删除记录同步 DEL） */
   legalParsedDoc(tenantId: TenantId, reviewId: string): string {
     return RedisKeys.tenant(tenantId, 'legal', `parsed_doc:${reviewId}`);
@@ -455,10 +451,6 @@ export const RedisKeys = {
   /** 905 AI 法务官单轮对话外部 MCP 调用次数上限计数（≤6 次） */
   legalAgentTurnMcpCount(tenantId: TenantId, turnId: string): string {
     return RedisKeys.tenant(tenantId, 'legal', `agent_mcp_turn:${turnId}`);
-  },
-  /** 903 模板标准填表版（0 积分）单租户每日防刷计数（ls:{tenantId}:legal:tpl_std_daily:{YYYY-MM-DD}） */
-  legalTemplateStandardDailyLimit(tenantId: TenantId, dateCn: string): string {
-    return RedisKeys.tenant(tenantId, 'legal', `tpl_std_daily:${dateCn}`);
   },
   /** 903 企微侧边栏客诉上报老板 10 分钟防重复上报锁（ls:{tenantId}:legal:complaint_escalate:{externalUserId}） */
   legalComplaintEscalateDedup(tenantId: TenantId, externalUserId: string): string {

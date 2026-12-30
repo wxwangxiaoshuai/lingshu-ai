@@ -32,10 +32,10 @@ export interface OrchestratorIntrospectionPort {
 }
 
 const PLAN_DISPLAY_LABELS: Readonly<Record<PlanCode, string>> = {
-  TRIAL: '体验版（TRIAL）',
-  LITE: '启航版（LITE）',
-  PRO: '专业版（PRO）',
-  ENTERPRISE: '企业版（ENTERPRISE）',
+  TRIAL: '面试体验版（TRIAL）',
+  LITE: '轻量获客组（LITE）',
+  PRO: '全能增长小队（PRO）',
+  ENTERPRISE: '企业定制版（ENTERPRISE）',
 };
 
 /** 构造静态自省文本块（Layer 3，字节稳定，严格受 MAX_STATIC_INTROSPECTION_CHARS 预算约束） */

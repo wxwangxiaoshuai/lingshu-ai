@@ -13,6 +13,7 @@ import {canStartPlan} from './subscription-routing';
 import {YearlyRefundNotice} from './YearlyRefundNotice';
 import {MerchantApiError} from '../../api-client';
 import {merchantSubscriptionApi, type PurchaseQuoteDto} from '../../api/subscription-api';
+import {buildPlanOfferPerks} from './plan-perks';
 
 export interface PricingCatalogModalProps {
   readonly open: boolean;
@@ -288,15 +289,7 @@ export function PricingCatalogModal(props: PricingCatalogModalProps) {
                 ? sku.cycleDiscounts.firstMonthPromoPriceMicros!
                 : sku.basePriceMicros;
               const planCode = sku.planCode ?? 'LITE';
-              const perks = [
-                '全员 8 位专业数字员工随时待命',
-                `每月 ${(sku.payload.monthlyGrantPoints ?? 0).toLocaleString()} 积分`,
-                `${sku.payload.freeStorageGb ?? 0} GB 素材空间`,
-                `${sku.payload.cloudConcurrencyLimit ?? 1} 路云端并发`,
-                (sku.payload.creditPackDiscountBps ?? 10000) < 10000
-                  ? `加油包 ${(sku.payload.creditPackDiscountBps! / 1000)} 折`
-                  : '加油包标准价',
-              ];
+              const perks = buildPlanOfferPerks(sku);
 
               return (
                 <BillingOfferCard

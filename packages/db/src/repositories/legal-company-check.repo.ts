@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type {
   LegalCompanyCheckId,
   LegalCompanyRiskLevel,
@@ -37,7 +37,6 @@ export const legalCompanyCheckRepository = {
       readonly suggestedTerms: string[];
       readonly degraded?: boolean;
       readonly chargedPoints?: number;
-      readonly cacheFreeUntil: Date;
     },
   ): Promise<LegalCompanyCheckRow> {
     const scope = createTenantScope(tx, tenantId);
@@ -61,7 +60,6 @@ export const legalCompanyCheckRepository = {
         degraded: input.degraded ?? false,
         chargedPoints: input.chargedPoints ?? 0,
         checkedAt: now,
-        cacheFreeUntil: input.cacheFreeUntil,
         createdAt: now,
         updatedAt: now,
       })
@@ -77,26 +75,6 @@ export const legalCompanyCheckRepository = {
     const scope = createTenantScope(tx, tenantId);
     const rows = await scope
       .selectFrom(legalCompanyChecks, eq(legalCompanyChecks.id, checkId), isNull(legalCompanyChecks.deletedAt))
-      .limit(1);
-    return rows[0] ?? null;
-  },
-
-  /** 查找同租户 24 小时免费回看窗口内的有效背调记录 */
-  async findRecentFreeCache(
-    tx: AnyDbTx,
-    tenantId: TenantId,
-    companyName: string,
-    now = new Date(),
-  ): Promise<LegalCompanyCheckRow | null> {
-    const scope = createTenantScope(tx, tenantId);
-    const rows = await scope
-      .selectFrom(
-        legalCompanyChecks,
-        eq(legalCompanyChecks.companyName, companyName),
-        gte(legalCompanyChecks.cacheFreeUntil, now),
-        isNull(legalCompanyChecks.deletedAt),
-      )
-      .orderBy(desc(legalCompanyChecks.checkedAt))
       .limit(1);
     return rows[0] ?? null;
   },

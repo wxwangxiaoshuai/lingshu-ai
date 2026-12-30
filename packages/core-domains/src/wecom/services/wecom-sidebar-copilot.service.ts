@@ -418,7 +418,7 @@ export function createWecomSidebarCopilotService(deps: WecomSidebarCopilotServic
                     summaryText:
                       claimed === '100'
                         ? '一线销售本月已高频使用 20 次 AI 销冠帮回与合规体检。升级至全能增长小队即可解锁不限次侧边栏 AI 与客户群精准群发。'
-                        : '一线销售正在高频使用企微侧边栏 AI 帮回，即将达到轻量版每月 20 次体验上限，建议提前升级避免谈单中断。',
+                        : '一线销售正在高频使用企微侧边栏 AI 帮回，即将达到轻量获客组每月 20 次体验上限，建议提前升级避免谈单中断。',
                     primaryNavPath: '/settings/billing',
                     primaryNavLabel: '去升级套餐',
                   },
@@ -1465,7 +1465,7 @@ export function createWecomSidebarCopilotService(deps: WecomSidebarCopilotServic
             wecomSidebarRepository.listEventsSinceDateKey(tx, ctx.tenantId, sinceDateKey, scopeStoreId),
             storeRepository.listByTenant(tx, ctx.tenantId),
           ]);
-          const planCode = ctx.entitlements?.planCode ?? 'LITE';
+          const planCode = ctx.entitlements?.planCode ?? 'TRIAL';
           const ent = getWecomPlanEntitlements(planCode);
           return {
             events: evRows,

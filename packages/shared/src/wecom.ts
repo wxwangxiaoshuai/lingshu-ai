@@ -110,8 +110,6 @@ export const WecomPlanEntitlementsSchema = z
     allowAutoMomentsSchedule: z.boolean(),
     /** 是否允许员工超时轻催与逐人明细查看 */
     allowStaffNudge: z.boolean(),
-    /** 是否允许多店差异化排期与跨门店执行排行 */
-    allowCrossStoreRanking: z.boolean(),
     /** 是否允许 AI 动态记忆欢迎语预生成 */
     allowDynamicMemoryWelcome: z.boolean(),
     /** 私域盲区与流失抗拒点复盘权限范围 */

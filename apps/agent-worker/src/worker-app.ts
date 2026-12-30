@@ -1859,7 +1859,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     toolPlane,
     capabilityProvider: runtimeBridge.capabilityProvider,
     resolveSystemPackTool: async (ctx, packCode, toolName, agentCode, presetVersion) => {
-      const planCode = ctx.entitlements?.planCode ?? 'LITE';
+      const planCode = ctx.entitlements?.planCode ?? 'TRIAL';
       if (!agentCode || agentCode === 'orchestrator') {
         return systemPackRegistry.resolveToolForContext(ctx, planCode, packCode, toolName);
       }

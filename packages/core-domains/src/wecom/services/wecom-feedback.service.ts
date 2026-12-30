@@ -151,7 +151,7 @@ export function createWecomFeedbackService(deps: WecomFeedbackServiceDeps) {
       throw AppError.of({
         code: 'WECOM_PLAN_REQUIRED',
         httpStatus: 403,
-        message: '手动全量聚类复盘需专业版及以上套餐，请升级后使用。',
+        message: '手动全量聚类复盘需全能增长小队及以上套餐，请升级后使用。',
         action: 'UPGRADE_PLAN',
       });
     }
@@ -298,7 +298,7 @@ export function createWecomFeedbackService(deps: WecomFeedbackServiceDeps) {
       throw AppError.of({
         code: 'WECOM_PLAN_REQUIRED',
         httpStatus: 403,
-        message: '一键反哺写入需专业版及以上套餐，请升级后使用。',
+        message: '一键反哺写入需全能增长小队及以上套餐，请升级后使用。',
         action: 'UPGRADE_PLAN',
       });
     }

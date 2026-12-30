@@ -123,7 +123,6 @@ export function createCounterpartyRiskService(deps: {
       }
 
       const isNaturalPerson = input.isNaturalPersonHint || isLikelyNaturalPerson(normalizedName);
-      const cacheFreeUntil = new Date();
 
       // 1. 自然人直接跳过企查查（0 误报、0 积分）
       if (isNaturalPerson) {
@@ -140,7 +139,6 @@ export function createCounterpartyRiskService(deps: {
             suggestedTerms: [...NATURAL_PERSON_CHECKLIST],
             degraded: false,
             chargedPoints: 0,
-            cacheFreeUntil,
           }),
         );
         return { status: 'RESOLVED', record, autoClauseAdvices: [], cacheFreeHit: false, chargedPoints: 0 };
@@ -179,7 +177,6 @@ export function createCounterpartyRiskService(deps: {
             suggestedTerms: ['上游工商核验服务暂时繁忙，建议先在国家企业信用信息公示系统人工核对对方营业执照与失信状态。'],
             degraded: true,
             chargedPoints: 0,
-            cacheFreeUntil,
           }),
         );
         return { status: 'RESOLVED', record: degradedRow, autoClauseAdvices: [], cacheFreeHit: false, chargedPoints: 0 };
@@ -242,7 +239,6 @@ export function createCounterpartyRiskService(deps: {
           suggestedTerms: evalRes.suggestedTerms,
           degraded: false,
           chargedPoints,
-          cacheFreeUntil,
         }),
       );
 

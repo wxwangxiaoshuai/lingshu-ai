@@ -54,7 +54,6 @@ export interface LegalContractReviewDto {
   readonly billingStage: 'NONE' | 'QCC_DONE' | 'REVIEW_STARTED';
   readonly heldPoints: number;
   readonly chargedPoints: number;
-  readonly isTrialFree: boolean;
   readonly authorityDegraded: boolean;
   readonly companyCheckId: string | null;
   readonly counterpartyCandidates: Array<{ name: string; creditCode?: string; regStatus?: string; legalRep?: string }>;
@@ -170,7 +169,7 @@ export const merchantLegalApi = {
       coreElements: LegalCoreElements;
       preliminaryPitfalls: LegalOffPaperPitfall[];
       defaultChecklist: string[];
-      dailyQuotaRemaining: number;
+      dailyQuotaRemaining: number | null;
       pricingNotice?: string;
     }>(`${BASE}/contracts/quick-scan`, {
       method: 'POST',

@@ -510,7 +510,7 @@ export async function prepareRunContext(deps: {
   const webSearchMode = input.webSearchMode ?? 'AUTO';
   const effectiveBindings = isOrchestrator ? undefined : preset.harnessPolicy?.systemPackBindings;
   if (deps.systemPackRegistry && (isOrchestrator || (effectiveBindings && effectiveBindings.length > 0))) {
-    const tenantPlanCode = input.ctx.entitlements?.planCode ?? 'LITE';
+    const tenantPlanCode = input.ctx.entitlements?.planCode ?? 'TRIAL';
     const prunedView = deps.systemPackRegistry.pruneForContext(input.ctx, tenantPlanCode, {
       unattendedReadOnlyMode,
       ...(webSearchMode === 'OFF' ? { excludePackCodes: ['open_web'] } : {}),

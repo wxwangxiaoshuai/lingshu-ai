@@ -3,8 +3,6 @@ import {
   AppError,
   IdFactory,
   LEGAL_COPY,
-  LEGAL_TEMPLATE_STANDARD_DAILY_LIMIT,
-  RedisKeys,
   hasPermission,
   validateTemplateHardRules,
   type CreateLegalTemplateDraftBody,
@@ -27,7 +25,6 @@ import {
 } from '@lingshu/db';
 import type { CreditQueryPort } from '../../credit/credit-query.port.js';
 import { assertLegalPrecheckCredits } from '../domain/credit-precheck.js';
-import { formatShanghaiDateKey } from '../domain/ledger-status.js';
 import {
   findLegalTemplateByCode,
   listLegalTemplateMetas,
@@ -148,20 +145,8 @@ export function createLegalTemplateDraftService(deps: {
       let customSummary: string | null = null;
       let chargedPoints = 0;
 
-      if (input.mode === 'STANDARD') {
-        // 标准填表版（0 积分）：Redis 日防刷限额 30 份/日
-        const dailyKey = RedisKeys.legalTemplateStandardDailyLimit(ctx.tenantId, formatShanghaiDateKey());
-        const count = await deps.redis.incr(dailyKey);
-        if (count === 1) await deps.redis.expire(dailyKey, 25 * 3_600);
-        if (count > LEGAL_TEMPLATE_STANDARD_DAILY_LIMIT) {
-          throw AppError.of({
-            code: 'PLAN_QUOTA_EXCEEDED',
-            httpStatus: 429,
-            message: `今日免费标准版起草已达上限（${LEGAL_TEMPLATE_STANDARD_DAILY_LIMIT} 份/日），请明日再试`,
-          });
-        }
-      } else {
-        // AI 定制版：最前置只读积分余额预检 + 加载本企业生效 Playbook + LLM_TOKEN 实耗
+      if (input.mode !== 'STANDARD') {
+        // AI 定制版：全套餐放开，仅通过最前置只读积分余额预检 + LLM_TOKEN 实际消耗结算
         await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
         const activePlaybooks = await deps.playbookQuery.listActiveForContractType(ctx, tpl.contractType);
         appliedPlaybookIds = activePlaybooks.map((p) => p.id);

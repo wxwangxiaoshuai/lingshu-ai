@@ -53,7 +53,6 @@ export const legalContractReviews = pgTable('legal_contract_reviews', {
   heldPoints: integer('held_points').notNull().default(0),
   qccStagePoints: integer('qcc_stage_points').notNull().default(0),
   chargedPoints: integer('charged_points').notNull().default(0),
-  isTrialFree: boolean('is_trial_free').notNull().default(false),
   authorityDegraded: boolean('authority_degraded').notNull().default(false),
   companyCheckId: text('company_check_id'),
   counterpartyCandidates: jsonb('counterparty_candidates')
@@ -111,7 +110,6 @@ export const legalContractDiffs = pgTable('legal_contract_diffs', {
   summary: text('summary'),
   billingHoldId: text('billing_hold_id'),
   chargedPoints: integer('charged_points').notNull().default(0),
-  isTrialFree: boolean('is_trial_free').notNull().default(false),
   errorMessage: text('error_message'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -141,7 +139,6 @@ export const legalCompanyChecks = pgTable('legal_company_checks', {
   degraded: boolean('degraded').notNull().default(false),
   chargedPoints: integer('charged_points').notNull().default(0),
   checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
-  cacheFreeUntil: timestamp('cache_free_until', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),

@@ -221,7 +221,7 @@ export function registerMerchantLegalRoutes(
     return ApiResult.ok(data, req.traceId);
   });
 
-  // 10. 单条风险免费追问（每份合同上限 5 次）
+  // 10. 单条风险深度追问（全套餐放开，按模型实际消耗结算）
   app.post('/legal/contracts/:id/findings/:findingId/followup', { preHandler: [contractWrite] }, async (req) => {
     const params = parseOrThrow(
       z.object({ id: LegalContractReviewIdSchema, findingId: z.string().min(1).max(64) }),

@@ -225,16 +225,7 @@ export const LEGAL_MCP_METER_KEYS = {
 } as const;
 export type LegalMcpMeterKey = (typeof LEGAL_MCP_METER_KEYS)[keyof typeof LEGAL_MCP_METER_KEYS];
 
-/** 3 秒快扫（0 积分）单租户每日防刷上限 */
-export const LEGAL_QUICK_SCAN_DAILY_LIMIT = {
-  TRIAL: 5,
-  PAID: 30,
-} as const;
-
-/** 903 标准填表模板导出（0 积分）单租户每日防刷上限 */
-export const LEGAL_TEMPLATE_STANDARD_DAILY_LIMIT = 30;
-
-/** 合同审查简称重试与单轮 MCP 调用上限（已移除 5 次免费追问计数特例） */
+/** 合同审查简称重试与单轮 MCP 调用上限（AI 法务能力全套餐放开，仅通过算力积分结算） */
 export const LEGAL_REVIEW_LIMITS = {
   MAX_COUNTERPARTY_RETRIES: 1,
   MAX_MCP_CALLS_PER_AGENT_TURN: 6,

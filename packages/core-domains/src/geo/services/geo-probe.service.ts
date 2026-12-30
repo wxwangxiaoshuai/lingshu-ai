@@ -80,6 +80,13 @@ export function createGeoProbeService(deps: GeoProbeServiceDeps) {
     }
 
     const entitlements = getGeoPlanEntitlements(input.planCode);
+    if (input.triggerSource === 'PROACTIVE_ROUTINE' && !entitlements.allowAutoRoutine) {
+      throw new AppError({
+        code: 'GEO_DESKTOP_PROBE_PLAN_REQUIRED',
+        httpStatus: 403,
+        message: 'AI 搜店周期自动巡检仅限全能增长小队或企业定制版使用，请升级套餐',
+      });
+    }
     if (entitlements.monthlyDesktopProbeWords <= 0) {
       throw new AppError({ code: 'GEO_DESKTOP_PROBE_PLAN_REQUIRED', httpStatus: 403, message: '当前套餐不支持桌面端真探针，请升级至轻量获客组' });
     }

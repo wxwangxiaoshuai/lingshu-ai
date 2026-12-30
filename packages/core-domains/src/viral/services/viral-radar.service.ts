@@ -9,6 +9,7 @@ import {
 } from '@lingshu/shared';
 import { viralRepository, withTenantTransaction } from '@lingshu/db';
 import type { ViralCoreDeps } from '../ports.js';
+import { syncViralSweepRoutinesInTx } from './viral-sweep-routine.sync.js';
 
 function resolveEffectiveStoreId(ctx: TenantContext, requestedStoreId?: StoreId | null): StoreId {
   if (ctx.role === 'tenant_owner') {
@@ -103,6 +104,13 @@ export function createViralRadarService(deps: Pick<ViralCoreDeps, 'db' | 'entitl
             'PLAN_QUOTA_EXCEEDED',
           );
         }
+
+        await syncViralSweepRoutinesInTx(
+          tx,
+          ctx,
+          ent.viral.sweepCadence,
+          activeKeywords + activeAccounts > 0,
+        );
 
         const items = await viralRepository.listMonitors(tx, ctx.tenantId, storeId);
         return {

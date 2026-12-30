@@ -111,7 +111,7 @@ export function createSysWecomNurtureTools(deps: SysWecomNurtureToolDeps): ToolS
         return {
           data: {
             ok: true,
-            output: '当前体验版暂未开通私域盲区与反哺复盘，升级轻量版及以上即可查看近 7/30 天私域盲区与侧边栏推荐好问答。',
+            output: '当前面试体验版暂未开通私域盲区与反哺复盘，升级轻量获客组及以上即可查看近 7/30 天私域盲区与侧边栏推荐好问答。',
           },
         };
       }
