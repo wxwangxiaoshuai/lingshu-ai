@@ -83,6 +83,10 @@ export const EnvSchema = z
     WECOM_SIDEBAR_STATE_SECRET: z.string().trim().optional(),
     WECOM_PUBLIC_MEDIA_SECRET: z.string().trim().optional(),
     WECOM_PUBLIC_MEDIA_BASE_URL: z.string().trim().default('http://localhost:5173'),
+    /** 桌面执行端安装包与 latest.json 的 CDN/COS 公共基准地址 */
+    DESKTOP_RELEASE_BASE_URL: z.string().trim().url().default('https://cdn.cyjhub.com/desktop-releases'),
+    /** 桌面端版本清单在 Redis 中的短缓存秒数（防穿透且保证发版 1 分钟内生效） */
+    DESKTOP_RELEASE_CACHE_TTL_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
   })
   .superRefine((data, ctx) => {
     // 任意 NODE_ENV 下只要配置 WECHAT_PAY_MODE=prod 即强制 fail-fast 校验全部 8 项凭证（严禁回退 mock）

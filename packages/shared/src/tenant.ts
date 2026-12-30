@@ -464,6 +464,10 @@ export const RedisKeys = {
   legalComplaintEscalateDedup(tenantId: TenantId, externalUserId: string): string {
     return RedisKeys.tenant(tenantId, 'legal', `complaint_escalate:${externalUserId}`);
   },
+  /** 桌面执行端最新发布清单缓存键（平台级只读，TTL 60s） */
+  desktopReleaseLatest(): string {
+    return 'ls:platform:desktop:release:latest';
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

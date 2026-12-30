@@ -12,6 +12,7 @@ import {
 } from '@lingshu/shared';
 import type { DesktopService } from './desktop.service.js';
 import type { DesktopAssetSyncService } from './desktop-asset-sync.service.js';
+import type { DesktopReleaseService } from './desktop-release.service.js';
 import { registerPublicDesktopAssetSyncRoutes } from './public-desktop-asset-sync.routes.js';
 
 const GEO_ALLOWED_DEVICE_DOWNLOAD_SCENES = new Set([
@@ -79,15 +80,22 @@ export interface PublicDesktopRoutesDeps {
   readonly signCode?:(objectKey:string,bytes:number)=>Promise<{uploadUrl:string;headers:Record<string,string>}>;
   readonly desktopService: DesktopService;
   readonly desktopAssetSyncService?: DesktopAssetSyncService;
+  readonly desktopReleaseService?: DesktopReleaseService;
   readonly fileService?: FileService;
   readonly fileQueryPort?: FileQueryPort;
 }
 
-/** 桌面端免登录配对与设备签名协议路由（/api/v1/public/desktop/*） */
+/** 桌面端免登录配对、版本清单与设备签名协议路由（/api/v1/public/desktop/*） */
 export async function registerPublicDesktopRoutes(
   app: FastifyInstance,
   deps: PublicDesktopRoutesDeps,
 ): Promise<void> {
+  if (deps.desktopReleaseService) {
+    const releaseService = deps.desktopReleaseService;
+    app.get('/api/v1/public/desktop/releases/latest', async () => {
+      return ApiResult.ok(await releaseService.getLatestRelease(), IdFactory.trace());
+    });
+  }
   app.post('/api/v1/public/desktop/pair/claim', async (req) => {
     const body = ClaimBodySchema.safeParse(req.body ?? {});
     if (!body.success) throw AppError.validation({}, '配对信息格式无效');

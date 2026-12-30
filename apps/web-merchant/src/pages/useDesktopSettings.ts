@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { toast } from '@lingshu/ui';
 import { formatLastSeen, HEALTH_META, PLATFORM_LABELS, PURPOSE_LABELS,
   type OverviewSlotDto, type OverviewResponseDto, type PairStatusDto, type ViewMode, type FilterTab } from './desktop-overview';
-import { hasPermission } from '@lingshu/shared';
+import { hasPermission, type DesktopReleaseLatestDto } from '@lingshu/shared';
 import { merchantFetch } from '../api-client';
 import { useMerchantSession } from '../session/merchant-session';
 import type { DesktopBindStep, DesktopNodeItem } from './SettingsDesktopDialogs';
@@ -33,6 +33,7 @@ export function useDesktopSettings() {
   const [pendingDeviceName, setPendingDeviceName] = useState<string | undefined>(undefined);
   const [confirmingBind, setConfirmingBind] = useState(false);
   const [inspectNode, setInspectNode] = useState<DesktopNodeItem | null>(null);
+  const [desktopRelease, setDesktopRelease] = useState<DesktopReleaseLatestDto | null>(null);
 
   const loadData = useCallback(async () => {
     setLoadError(null);
@@ -68,6 +69,25 @@ export function useDesktopSettings() {
       window.removeEventListener('focus', onFocus);
     };
   }, [loadData]);
+
+  // 公开只读接口拉取桌面端最新版本清单（挂载时拉一次，失败静默降级不阻断配对与状态查看）
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/v1/public/desktop/releases/latest', { headers: { accept: 'application/json' } })
+      .then((res) => (res.ok ? (res.json() as Promise<{ ok?: boolean; data?: DesktopReleaseLatestDto }>) : null))
+      .then((payload) => {
+        if (active && payload?.ok && payload.data && typeof payload.data.available === 'boolean') {
+          setDesktopRelease(payload.data);
+        }
+      })
+      .catch(() => {
+        // 版本清单不可用时显式降级为 null，界面展示「安装包准备中」且不阻断配对与状态查看
+        if (active) setDesktopRelease(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // 配对码展示期间每 2 秒轮询 /pair-codes/:code/status，认领后自动流转至确认弹窗
   useEffect(() => {
@@ -255,7 +275,7 @@ export function useDesktopSettings() {
     pollError, tenant, canBind, overview, slots, loading, loadError, viewMode, setViewMode, filter, setFilter,
     storeFilter, setStoreFilter, platformFilter, setPlatformFilter, purposeFilter, setPurposeFilter,
     healthFilter, setHealthFilter, bindStep, setBindStep, pairCode, setPairCode, pendingFingerprint,
-    pendingDeviceName, confirmingBind, inspectNode, setInspectNode, loadData, subscriptionInactive,
+    pendingDeviceName, confirmingBind, inspectNode, setInspectNode, desktopRelease, loadData, subscriptionInactive,
     startBind, handleConfirmBind, handleSlotPatch, handleDeleteSlot, handleUnbind, nodes, storeOptions, storeIdOptions,
     filteredNodes, filteredSlots, navigate, canManage, clearFilters,
   };

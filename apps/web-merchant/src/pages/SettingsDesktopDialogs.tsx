@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CheckCircle2, RefreshCw, Unplug, MonitorOff, Power, Wifi, AppWindow } from 'lucide-react';
+import type { DesktopReleaseLatestDto } from '@lingshu/shared';
 import {
   AlertDialog,
   Button,
@@ -13,6 +14,7 @@ import {
   Surface,
   Text,
 } from '@lingshu/ui';
+import { DesktopDownloadAction } from './DesktopDownloadAction';
 
 export interface DesktopNodeSlotItem {
   readonly id: string;
@@ -53,6 +55,7 @@ export function DesktopBindModal(props: {
   readonly confirming?: boolean;
   readonly tenantName?: string;
   readonly maxQuota: number;
+  readonly desktopRelease?: DesktopReleaseLatestDto | null;
   readonly onClose: () => void;
   readonly onConfirmBind: () => void;
   readonly onOpenBilling: () => void;
@@ -73,11 +76,12 @@ export function DesktopBindModal(props: {
   return (
     <Modal open={props.step !== 'closed'} onOpenChange={(o) => !o && !props.confirming && props.onClose()} title={title} size="md">
       {props.step === 'code' ? (
-        <div className="space-y-2 text-center">
+        <div className="space-y-3 text-center">
           <Text as="p" weight="semibold">在目标电脑打开桌面执行端</Text>
           <Text as="p" size="label" tone="muted">请在 5 分钟内输入配对码，再回到这里确认连接。</Text>
           <DesktopPairCode code={formattedCode} />
           {props.pollError && <Text role="status" tone="danger">暂时无法获取配对状态，正在自动重试…</Text>}
+          <DesktopDownloadAction release={props.desktopRelease ?? null} variant="inline-guide" />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={props.onClose}>关闭</Button>
           </div>

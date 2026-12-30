@@ -269,6 +269,7 @@ import { registerAdminMembersRoutes } from './modules/auth/admin-members.routes.
 import { registerDesktopWssGateway } from './modules/desktop/desktop-wss.gateway.js';
 import { registerMerchantDesktopRoutes } from './modules/desktop/merchant-desktop.routes.js';
 import { registerPublicDesktopRoutes } from './modules/desktop/public-desktop.routes.js';
+import { createDesktopReleaseService } from './modules/desktop/desktop-release.service.js';
 import { createDesktopAssetSyncService, type DesktopAssetSyncService } from './modules/desktop/desktop-asset-sync.service.js';
 import type { ProactiveRoutineRevocationPort } from '@lingshu/core-domains/org';
 import { registerMerchantAgentGovernanceRoutes } from './modules/agent/merchant-agent-governance.routes.js';
@@ -1541,10 +1542,17 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       });
     }
     desktopAssetSyncServiceRef = desktopAssetSyncService;
+    const desktopReleaseService = createDesktopReleaseService({
+      baseUrl: env.DESKTOP_RELEASE_BASE_URL,
+      cacheTtlSeconds: env.DESKTOP_RELEASE_CACHE_TTL_SECONDS,
+      allowHttpDownloadUrl: env.NODE_ENV !== 'production',
+      redis: redisHandle.client,
+    });
     await registerPublicDesktopRoutes(app, {
       signCode:(objectKey,contentLength)=>storageRegistry.getDefault().presignUpload({objectKey,contentLength,contentType:'image/png',expiresInSeconds:120}),
       desktopService,
       desktopAssetSyncService,
+      desktopReleaseService,
       fileService: fileCenter?.fileService,
       fileQueryPort: fileCenter?.fileQueryPort,
     });

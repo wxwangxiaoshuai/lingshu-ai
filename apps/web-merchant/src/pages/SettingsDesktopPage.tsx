@@ -18,6 +18,7 @@ import {
   Text,
 } from '@lingshu/ui';
 import { DesktopBindModal, DesktopInspectModal } from './SettingsDesktopDialogs';
+import { DesktopDownloadAction } from './DesktopDownloadAction';
 import { HEALTH_META, PLATFORM_LABELS, PURPOSE_LABELS, PURPOSE_OPTIONS, type ViewMode, type FilterTab } from './desktop-overview';
 import { useDesktopSettings } from './useDesktopSettings';
 
@@ -31,7 +32,7 @@ export function DesktopSettingsView(props: ReturnType<typeof useDesktopSettings>
     tenant, canBind, overview, slots, loading, loadError, viewMode, setViewMode, filter, setFilter,
     storeFilter, setStoreFilter, platformFilter, setPlatformFilter, purposeFilter, setPurposeFilter,
     healthFilter, setHealthFilter, bindStep, setBindStep, pairCode, setPairCode, pendingFingerprint,
-    pendingDeviceName, confirmingBind, inspectNode, setInspectNode, loadData, subscriptionInactive,
+    pendingDeviceName, confirmingBind, inspectNode, setInspectNode, desktopRelease, loadData, subscriptionInactive,
     startBind, handleConfirmBind, handleSlotPatch, handleDeleteSlot, handleUnbind, nodes, storeOptions, storeIdOptions,
     filteredNodes, filteredSlots, navigate, canManage, clearFilters,
   } = props;
@@ -53,7 +54,10 @@ export function DesktopSettingsView(props: ReturnType<typeof useDesktopSettings>
           <Heading level={1}>桌面执行端</Heading>
           <Text size="label" tone="muted">管理门店电脑与平台账号，登录凭据仅保存在对应电脑。</Text>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {overview && nodes.length > 0 && !subscriptionInactive && (
+            <DesktopDownloadAction release={desktopRelease} variant="toolbar" />
+          )}
           {canBind && overview && nodes.length > 0 && !subscriptionInactive && (
             <Button variant="primary" size="sm" onClick={() => void startBind()}>
               <Plus className="h-4 w-4" aria-hidden />绑定新电脑
@@ -126,8 +130,13 @@ export function DesktopSettingsView(props: ReturnType<typeof useDesktopSettings>
         <Surface tone="plan" radius="lg" padding="lg">
           <EmptyState icon={<Monitor aria-hidden size={40} />}
             title="连接第一台电脑"
-            description="在电脑上打开桌面执行端并输入配对码，再回到这里核对设备指纹，确认连接。"
-            action={canBind ? <Button variant="primary" onClick={() => void startBind()}>获取配对码</Button> : undefined} />
+            description="先在门店电脑下载并打开畅营家桌面端，输入配对码后回到这里核对设备指纹即可完成连接。"
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {canBind ? <Button variant="primary" onClick={() => void startBind()}>获取配对码</Button> : null}
+                <DesktopDownloadAction release={desktopRelease} variant="toolbar" />
+              </div>
+            } />
         </Surface>
       )}
       {overview && nodes.length > 0 && <>
@@ -312,6 +321,7 @@ export function DesktopSettingsView(props: ReturnType<typeof useDesktopSettings>
           confirming={confirmingBind}
           tenantName={tenant?.name}
           maxQuota={overview?.quota.maxDesktopNodes ?? 1}
+          desktopRelease={desktopRelease}
           onClose={() => {
             setBindStep('closed');
             setPairCode(null);

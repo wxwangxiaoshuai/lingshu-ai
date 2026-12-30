@@ -1,0 +1,46 @@
+# 畅营家桌面执行端（@lingshu/desktop-agent）跨平台打包配置
+# 产物输出至 apps/desktop-agent/release/，再由 scripts/publish-desktop-release.mjs 上传至 COS/CDN
+appId: com.cyjhub.desktop-agent
+productName: 畅营家桌面端
+copyright: Copyright © 2026 畅营家 (cyjhub.com)
+asar: true
+
+directories:
+  output: release
+
+files:
+  - dist/main/**/*
+  - dist/renderer/**/*
+  - dist/preload/**/*
+  - package.json
+  - "!node_modules/**/*"
+  - "node_modules/playwright-core/**/*"
+
+mac:
+  category: public.app-category.business
+  artifactName: ChangYingJia-${version}-${arch}.${ext}
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  # 内测阶段未配置 Apple Developer 签名证书时跳过自动公证；正式公测阶段通过 CSC_LINK 环境变量开启
+  identity: null
+
+dmg:
+  title: 畅营家桌面端 ${version}
+
+win:
+  artifactName: ChangYingJia-${version}-${arch}.${ext}
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 畅营家桌面端
