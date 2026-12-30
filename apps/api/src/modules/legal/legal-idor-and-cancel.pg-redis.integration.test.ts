@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import {
   authRepository,
   createDbPool,
+  creditAccounts,
+  creditBuckets,
   legalDisputeCaseRepository,
   storeRepository,
   userRepository,
@@ -89,8 +91,9 @@ describe('法务合规工作台 API 多门店 IDOR 防越权与 980 DFA 真机�
         await client.query('DELETE FROM legal_company_checks WHERE tenant_id = ANY($1)', [createdTenantIds]);
         await client.query('DELETE FROM legal_marketing_audits WHERE tenant_id = ANY($1)', [createdTenantIds]);
         await client.query('DELETE FROM legal_dispute_cases WHERE tenant_id = ANY($1)', [createdTenantIds]);
-        await client.query('DELETE FROM legal_trial_quotas WHERE tenant_id = ANY($1)', [createdTenantIds]);
         await client.query('DELETE FROM proactive_broadcast_items WHERE tenant_id = ANY($1)', [createdTenantIds]);
+        await client.query('DELETE FROM credit_buckets WHERE tenant_id = ANY($1)', [createdTenantIds]);
+        await client.query('DELETE FROM credit_accounts WHERE tenant_id = ANY($1)', [createdTenantIds]);
         await client.query('DELETE FROM users WHERE tenant_id = ANY($1)', [createdTenantIds]);
         await client.query('DELETE FROM stores WHERE tenant_id = ANY($1)', [createdTenantIds]);
         await client.query('DELETE FROM tenants WHERE id = ANY($1)', [createdTenantIds]);
@@ -340,7 +343,40 @@ describe('法务合规工作台 API 多门店 IDOR 防越权与 980 DFA 真机�
     // 确认 managerUser 正常用于多角色测试
     expect(managerUser.role).toBe('store_manager');
 
-    // 4. P0-1 回归验证：营销深审通过真实 980 ComplianceGuardService.checkFields 执行不报错
+    // 4. Feature 903 统一余额预校验：零积分租户调用营销深审必须被前置拦截返回 402
+    const mktNoCreditRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/merchant/legal/marketing-audits',
+      headers: { cookie: operatorCookie },
+      payload: {
+        text: '全网最低价！三天根治敏感肌，最终解释权归本店所有。',
+        platform: 'XHS',
+        sourceChannel: 'LEGAL_PAGE',
+        idempotencyKey: `api_it_mkt_nocredit_${seedSuffix}`,
+      },
+    });
+    expect(mktNoCreditRes.statusCode).toBe(402);
+
+    // 发放测试积分后，P0-1 回归验证：营销深审通过真实 980 ComplianceGuardService.checkFields 执行不报错
+    await withTenantTransaction(dbHandle.db, tenantId, async (tx) => {
+      await tx
+        .insert(creditAccounts)
+        .values({ tenantId, status: 'ACTIVE', totalRemainingPoints: 10_000, heldPoints: 0, overdraftPoints: 0, version: 1 })
+        .onConflictDoNothing();
+      await tx.insert(creditBuckets).values({
+        id: `bkt_test_${seedSuffix}`,
+        tenantId,
+        bucketCategory: 'GIFT',
+        priority: 1,
+        totalPoints: 10_000,
+        remainingPoints: 10_000,
+        status: 'ACTIVE',
+        sourceDomain: 'admin_adjust',
+        sourceType: 'test_grant',
+        sourceRefId: `test_grant_${seedSuffix}`,
+      });
+    });
+
     const mktRes = await app.inject({
       method: 'POST',
       url: '/api/v1/merchant/legal/marketing-audits',

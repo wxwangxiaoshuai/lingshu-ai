@@ -12,7 +12,8 @@ export interface LegalFindingCardProps {
   readonly finding: LegalContractFinding;
   readonly citations: readonly VerifiedLegalCitation[];
   readonly active?: boolean;
-  readonly followupRemaining: number;
+  /** 仅当存在显式次数上限时传入；缺省为按量计费无限次追问 */
+  readonly followupRemaining?: number;
   readonly onSelect?: () => void;
   readonly onDecision: (action: 'ACCEPT' | 'UNDO' | 'EDIT' | 'IGNORE', editedText?: string) => void;
   readonly onFollowup?: (question: string) => Promise<{ candidateText: string; diffSummary: string } | null>;
@@ -70,8 +71,10 @@ export function LegalFindingCard({
     });
   });
 
+  const followupExhausted = followupRemaining !== undefined && followupRemaining <= 0;
+
   async function handleAsk(prompt: string) {
-    if (!onFollowup || !prompt.trim() || asking || followupRemaining <= 0) return;
+    if (!onFollowup || !prompt.trim() || asking || followupExhausted) return;
     setAsking(true);
     try {
       const res = await onFollowup(prompt.trim());
@@ -200,11 +203,11 @@ export function LegalFindingCard({
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={followupRemaining <= 0}
+                disabled={followupExhausted}
                 onClick={() => setShowFollowup((v) => !v)}
               >
                 <MessageSquareText size={13} aria-hidden="true" />
-                追问这条（余 {followupRemaining}）
+                {followupRemaining === undefined ? '追问这条（按量扣分）' : `追问这条（余 ${followupRemaining}）`}
               </Button>
             )}
             <Button variant="ghost" size="sm" onClick={() => onDecision('IGNORE')}>
@@ -221,7 +224,7 @@ export function LegalFindingCard({
                     key={q}
                     variant="secondary"
                     size="sm"
-                    disabled={asking || followupRemaining <= 0}
+                    disabled={asking || followupExhausted}
                     onClick={() => void handleAsk(q)}
                   >
                     {q}
@@ -239,7 +242,7 @@ export function LegalFindingCard({
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={asking || !question.trim() || followupRemaining <= 0}
+                  disabled={asking || !question.trim() || followupExhausted}
                   onClick={() => void handleAsk(question)}
                 >
                   {asking ? '生成中…' : '发送'}

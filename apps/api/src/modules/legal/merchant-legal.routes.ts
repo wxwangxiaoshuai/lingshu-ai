@@ -3,23 +3,38 @@ import { z } from 'zod';
 import {
   ApiResult,
   AppError,
+  CreateLegalLedgerBodySchema,
+  CreateLegalPlaybookBodySchema,
+  CreateLegalTemplateDraftBodySchema,
+  ExtractLegalLedgerBodySchema,
   LEGAL_COPY,
   LegalArchiveFilterSchema,
   LegalCompanyCheckIdSchema,
   LegalContractDiffIdSchema,
+  LegalContractLedgerIdSchema,
   LegalContractReviewIdSchema,
   LegalContractTypeSchema,
   LegalCoreElementsSchema,
   LegalDealStatusSchema,
   LegalDisputeCaseIdSchema,
   LegalFileFormatSchema,
+  LegalLedgerNodeIdSchema,
   LegalMarketingAuditIdSchema,
   LegalMarketingChannelSchema,
   LegalMarketingPlatformSchema,
+  LegalPlaybookRuleIdSchema,
   LegalSourceFileItemSchema,
   LegalStrictnessSchema,
+  LegalTemplateCategorySchema,
+  LegalTemplateDraftIdSchema,
+  ListLegalLedgersQuerySchema,
   PagedResult,
+  PatchLegalTemplateDraftBodySchema,
+  ResolveLegalDisputeBodySchema,
+  ResolveLegalLedgerNodeBodySchema,
   StoreIdSchema,
+  UpdateLegalLedgerBodySchema,
+  UpdateLegalPlaybookBodySchema,
   type StoreId,
 } from '@lingshu/shared';
 import {
@@ -63,6 +78,10 @@ export function registerMerchantLegalRoutes(
   const marketingRead = deps.guards.requireMerchantAuth({ permission: 'legal.marketing.audit' });
   const marketingWrite = deps.guards.requireMerchantAuth({
     permission: 'legal.marketing.audit',
+    isWriteAction: true,
+  });
+  const sensitiveWrite = deps.guards.requireMerchantAuth({
+    permission: 'legal.sensitive.manage',
     isWriteAction: true,
   });
   const complianceWrite = deps.guards.requireMerchantAuth({
@@ -327,10 +346,7 @@ export function registerMerchantLegalRoutes(
       }),
       req.body ?? {},
     );
-    const data = await deps.legal.counterpartyService.checkCounterparty(req.tenantContext!, {
-      ...body,
-      billingMode: 'INDEPENDENT',
-    });
+    const data = await deps.legal.counterpartyService.checkCounterparty(req.tenantContext!, body);
     return reply.code(201).send(ApiResult.ok(data, req.traceId));
   });
 
@@ -345,7 +361,6 @@ export function registerMerchantLegalRoutes(
       storeId: (existing.storeId as StoreId | null) ?? null,
       enableTrademarkCheck: existing.trademarkChecked,
       forceRefresh: true,
-      billingMode: 'INDEPENDENT',
     });
     return ApiResult.ok(data, req.traceId);
   });
@@ -475,5 +490,141 @@ export function registerMerchantLegalRoutes(
       },
       req.traceId,
     );
+  });
+
+  // =========================================================================
+  // Feature 903：合同履约台账、15 套模板起草、企业法务底线与 PC 端客诉弹窗闭环
+  // =========================================================================
+
+  // 18. 合同履约台账列表（含顶部 3 格实时摘要计数）
+  app.get('/legal/ledgers', { preHandler: [contractRead] }, async (req) => {
+    const query = parseOrThrow(ListLegalLedgersQuerySchema, req.query ?? {});
+    const data = await deps.legal.ledgerService.listLedgers(req.tenantContext!, query);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.get('/legal/ledgers/:id', { preHandler: [contractRead] }, async (req) => {
+    const { id } = parseOrThrow(z.object({ id: LegalContractLedgerIdSchema }), req.params);
+    const data = await deps.legal.ledgerService.getLedgerDetail(req.tenantContext!, id);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/legal/ledgers', { preHandler: [contractWrite] }, async (req, reply) => {
+    const body = parseOrThrow(CreateLegalLedgerBodySchema, req.body ?? {});
+    const data = await deps.legal.ledgerService.createLedger(req.tenantContext!, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post('/legal/ledgers/extract', { preHandler: [contractWrite] }, async (req) => {
+    const body = parseOrThrow(ExtractLegalLedgerBodySchema, req.body ?? {});
+    const data = await deps.legal.ledgerService.extractFromFiles(req.tenantContext!, body);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.patch('/legal/ledgers/:id', { preHandler: [contractWrite] }, async (req) => {
+    const { id } = parseOrThrow(z.object({ id: LegalContractLedgerIdSchema }), req.params);
+    const body = parseOrThrow(UpdateLegalLedgerBodySchema, req.body ?? {});
+    const data = await deps.legal.ledgerService.updateLedger(req.tenantContext!, id, body);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/legal/ledgers/:id/nodes/:nodeId/resolve', { preHandler: [contractWrite] }, async (req) => {
+    const { id, nodeId } = parseOrThrow(
+      z.object({ id: LegalContractLedgerIdSchema, nodeId: LegalLedgerNodeIdSchema }),
+      req.params,
+    );
+    const body = parseOrThrow(ResolveLegalLedgerNodeBodySchema, req.body ?? {});
+    const data = await deps.legal.ledgerService.resolveNode(req.tenantContext!, id, nodeId, body);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.delete('/legal/ledgers/:id', { preHandler: [contractWrite] }, async (req) => {
+    const { id } = parseOrThrow(z.object({ id: LegalContractLedgerIdSchema }), req.params);
+    const data = await deps.legal.ledgerService.softDeleteLedger(req.tenantContext!, id);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  // 19. 15 套高频合同与经营文书模板库 & 双模式问答起草
+  app.get('/legal/templates', { preHandler: [contractRead] }, async (req) => {
+    const q = parseOrThrow(
+      z.object({
+        category: LegalTemplateCategorySchema.optional(),
+        keyword: z.string().trim().max(80).optional(),
+      }),
+      req.query ?? {},
+    );
+    const items = await deps.legal.templateDraftService.listTemplates(req.tenantContext!, q);
+    return ApiResult.ok({ items }, req.traceId);
+  });
+
+  app.get('/legal/templates/drafts', { preHandler: [contractRead] }, async (req) => {
+    const q = parseOrThrow(
+      z.object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(50).default(20),
+      }),
+      req.query ?? {},
+    );
+    const data = await deps.legal.templateDraftService.listDrafts(req.tenantContext!, q.page, q.pageSize);
+    return ApiResult.ok(PagedResult.of(data.items, { page: q.page, pageSize: q.pageSize, total: data.total }), req.traceId);
+  });
+
+  app.post('/legal/templates/:code/drafts', { preHandler: [contractWrite] }, async (req, reply) => {
+    const { code } = parseOrThrow(z.object({ code: z.string().trim().min(1).max(64) }), req.params);
+    const body = parseOrThrow(CreateLegalTemplateDraftBodySchema, req.body ?? {});
+    const data = await deps.legal.templateDraftService.createDraft(req.tenantContext!, code, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.patch('/legal/templates/drafts/:draftId', { preHandler: [contractWrite] }, async (req) => {
+    const { draftId } = parseOrThrow(z.object({ draftId: LegalTemplateDraftIdSchema }), req.params);
+    const body = parseOrThrow(PatchLegalTemplateDraftBodySchema, req.body ?? {});
+    const data = await deps.legal.templateDraftService.patchDraftClauses(req.tenantContext!, draftId, body);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/legal/templates/drafts/:draftId/export-docx', { preHandler: [contractWrite] }, async (req) => {
+    const { draftId } = parseOrThrow(z.object({ draftId: LegalTemplateDraftIdSchema }), req.params);
+    const data = await deps.legal.templateDraftService.exportDraftDocx(req.tenantContext!, draftId);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  // 20. 企业法务底线记忆（Playbook，老板可维护，店长只读，运营 403）
+  app.get('/legal/playbooks', { preHandler: [contractRead] }, async (req) => {
+    const data = await deps.legal.playbookService.listPlaybooks(req.tenantContext!);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.post('/legal/playbooks', { preHandler: [sensitiveWrite] }, async (req, reply) => {
+    const body = parseOrThrow(CreateLegalPlaybookBodySchema, req.body ?? {});
+    const data = await deps.legal.playbookService.createCustomRule(req.tenantContext!, body);
+    return reply.code(201).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.patch('/legal/playbooks/:id', { preHandler: [sensitiveWrite] }, async (req) => {
+    const { id } = parseOrThrow(z.object({ id: z.string().trim().min(1).max(80) }), req.params);
+    const body = parseOrThrow(UpdateLegalPlaybookBodySchema, req.body ?? {});
+    const data = await deps.legal.playbookService.updateRule(req.tenantContext!, id, body);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.delete('/legal/playbooks/:id', { preHandler: [sensitiveWrite] }, async (req) => {
+    const { id } = parseOrThrow(z.object({ id: LegalPlaybookRuleIdSchema }), req.params);
+    const data = await deps.legal.playbookService.deleteCustomRule(req.tenantContext!, id);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  // 21. PC 端客诉急救与研判详情弹窗查询与标记已妥善处理
+  app.get('/legal/disputes/:id', { preHandler: [contractRead] }, async (req) => {
+    const { id } = parseOrThrow(z.object({ id: LegalDisputeCaseIdSchema }), req.params);
+    const data = await deps.legal.ledgerService.getDisputeDetail(req.tenantContext!, id);
+    return ApiResult.ok(data, req.traceId);
+  });
+
+  app.patch('/legal/disputes/:id/resolve', { preHandler: [contractWrite] }, async (req) => {
+    const { id } = parseOrThrow(z.object({ id: LegalDisputeCaseIdSchema }), req.params);
+    const body = parseOrThrow(ResolveLegalDisputeBodySchema, req.body ?? {});
+    const data = await deps.legal.ledgerService.resolveDispute(req.tenantContext!, id, body);
+    return ApiResult.ok(data, req.traceId);
   });
 }

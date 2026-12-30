@@ -4,11 +4,11 @@ export interface LegalRedisLike {
   set(key: string, value: string, mode: 'EX', seconds: number): Promise<unknown>;
   del(key: string): Promise<number>;
 }
+
 import {
   AppError,
   IdFactory,
   LEGAL_COPY,
-  LEGAL_METER_KEYS,
   LEGAL_QUICK_SCAN_DAILY_LIMIT,
   LEGAL_REVIEW_LIMITS,
   RedisKeys,
@@ -29,17 +29,17 @@ import {
   legalCompanyCheckRepository,
   legalContractDiffRepository,
   legalContractReviewRepository,
-  legalTrialQuotaRepository,
+  legalLedgerRepository,
   proactiveBroadcastRepository,
   withTenantTransaction,
   type LegalCompanyCheckRow,
   type LegalContractReviewRow,
   type LingShuDb,
 } from '@lingshu/db';
-import type { MeteringService } from '../../catalog-pricing/index.js';
+import type { CreditQueryPort } from '../../credit/credit-query.port.js';
 import { assertLegalRecordAccess } from '../domain/access-guard.js';
-import { computeCancelledPoints, computeQccStageCapPoints } from '../domain/cancel-billing.js';
 import { sanitizeFindingCitations, type RawModelFinding } from '../domain/citation-sanitizer.js';
+import { assertLegalPrecheckCredits } from '../domain/credit-precheck.js';
 import { getDefaultChecklistByContractType, isLikelyNaturalPerson } from '../domain/entity-classifier.js';
 import { buildPreSignChecklist, detectOffPaperPitfalls } from '../domain/off-paper-pitfalls.js';
 import type { LegalAsyncJobPort, LegalFileStoragePort, LegalLlmPort } from '../ports.js';
@@ -47,6 +47,19 @@ import type { CounterpartyRiskService } from './counterparty-risk.service.js';
 import { parseContractBuffer } from './document-parser.service.js';
 import { exportContractDocxBuffer } from './docx-redline-exporter.service.js';
 import type { LegalAuthorityService } from './legal-authority.service.js';
+
+export interface ActivePlaybookRuleItem {
+  readonly id: string;
+  readonly title: string;
+  readonly ruleText: string;
+}
+
+export interface LegalPlaybookQueryPort {
+  listActiveForContractType(
+    ctx: TenantContext,
+    contractType: LegalContractType,
+  ): Promise<readonly ActivePlaybookRuleItem[]>;
+}
 
 function formatYmdBeijing(now = new Date()): string {
   const bj = new Date(now.getTime() + 8 * 3_600_000);
@@ -56,15 +69,65 @@ function formatYmdBeijing(now = new Date()): string {
   return `${y}${m}${d}`;
 }
 
+/** 确定性检查合同正文是否明显违背已启用的企业法务底线（LLM 未装配或未覆盖时的可靠兜底） */
+function matchPlaybookViolationsRuleBased(
+  review: LegalContractReviewRow,
+  activePlaybooks: readonly ActivePlaybookRuleItem[],
+  startSeq: number,
+): LegalContractFinding[] {
+  const matched: LegalContractFinding[] = [];
+  let seq = startSeq;
+  for (const pb of activePlaybooks) {
+    for (const clause of review.clauses) {
+      const t = clause.text;
+      let triggered = false;
+      if (/账期|付款/.test(pb.title + pb.ruleText) && /(?:60|90|120)\s*(?:日|天)/.test(t)) {
+        triggered = true;
+      } else if (/自动续约/.test(pb.title + pb.ruleText) && /自动续约|自动顺延/.test(t)) {
+        triggered = true;
+      } else if (/公对私|个人银行卡/.test(pb.title + pb.ruleText) && /个人账户|个人银行卡|微信转账/.test(t)) {
+        triggered = true;
+      } else if (/违约金/.test(pb.title + pb.ruleText) && /违约金/.test(t) && /(?:30%|40%|50%|双倍)/.test(t)) {
+        triggered = true;
+      }
+      if (triggered) {
+        matched.push({
+          findingId: `fnd_${seq++}`,
+          clauseId: clause.clauseId,
+          severity: 'REDLINE',
+          title: `触发企业底线：${pb.title}`,
+          explanation: `该条款涉嫌违背贵司预设的法务底线「${pb.title}」（${pb.ruleText}），建议严格按公司底线口径修订。`,
+          evidenceLevel: 'PRACTICE_SUGGESTION',
+          citationKeys: [],
+          originalText: t,
+          suggestedText: `请按企业底线修订：${pb.ruleText}`,
+          negotiationScript: `您好，我们公司内控明确要求「${pb.ruleText}」，这一条需要按标准口径微调一下，感谢配合。`,
+          decision: 'PENDING',
+          playbookRuleId: pb.id,
+          playbookRuleTitle: pb.title,
+        });
+        break;
+      }
+    }
+  }
+  return matched;
+}
+
 /** 根据合同文本与条款做确定性基线风险审查（未配 LLM 或 LLM 失败时的可靠兜底） */
 function buildRuleBasedFindings(
   review: LegalContractReviewRow,
   autoClauseAdvices: readonly string[],
   verifiedCitations: readonly VerifiedLegalCitation[],
+  activePlaybooks: readonly ActivePlaybookRuleItem[],
 ): LegalContractFinding[] {
   const findings: LegalContractFinding[] = [];
   const citationKeys = verifiedCitations.slice(0, 2).map((c) => c.key);
   let seq = 1;
+
+  // 先检查企业法务底线命中项（固化快照 ID 与标题，BR-03 历史不可变）
+  const pbHits = matchPlaybookViolationsRuleBased(review, activePlaybooks, seq);
+  findings.push(...pbHits);
+  seq += pbHits.length;
 
   for (const clause of review.clauses) {
     const t = clause.text;
@@ -163,14 +226,15 @@ function buildRuleBasedFindings(
 }
 
 /**
- * 905 合同审查全生命周期核心服务
+ * 905/903 合同审查全生命周期核心服务（全站统一按量计费收口 + Playbook 底线注入）
  */
 export function createContractReviewService(deps: {
   readonly db: LingShuDb;
   readonly redis: LegalRedisLike;
   readonly authorityService: LegalAuthorityService;
   readonly counterpartyService: CounterpartyRiskService;
-  readonly meteringService?: MeteringService;
+  readonly creditQuery?: Pick<CreditQueryPort, 'getSpendableSummary'>;
+  readonly playbookQuery?: LegalPlaybookQueryPort;
   readonly fileStorage?: LegalFileStoragePort;
   readonly asyncJobs?: LegalAsyncJobPort;
   readonly llm?: LegalLlmPort;
@@ -188,7 +252,6 @@ export function createContractReviewService(deps: {
         readonly sourceChannel?: 'LEGAL_PAGE' | 'WORKBENCH';
       },
     ) {
-      // Redis 日频防刷（TRIAL ≤ 5 次/日，付费版 ≤ 30 次/日）
       const dailyKey = RedisKeys.legalQuickScanDaily(ctx.tenantId, formatYmdBeijing());
       const limit =
         ctx.entitlements?.planCode === 'TRIAL'
@@ -255,7 +318,6 @@ export function createContractReviewService(deps: {
         }),
       );
 
-      // 缓存解析原文供后续步骤读取（TTL 24h，删除记录时同步 DEL）
       await deps.redis
         .set(RedisKeys.legalParsedDoc(ctx.tenantId, reviewId), parsed.fullText, 'EX', 86_400)
         .catch(() => undefined);
@@ -271,11 +333,11 @@ export function createContractReviewService(deps: {
         preliminaryPitfalls: row.offPaperPitfalls,
         defaultChecklist: parsed.defaultChecklist,
         dailyQuotaRemaining: Math.max(0, limit - usedToday),
-        estimatedPoints: ctx.entitlements?.planCode === 'TRIAL' ? 0 : 30,
+        pricingNotice: '按模型与数据工具实际消耗扣分',
       };
     },
 
-    /** 2. 发起异步深度审查（最前置预检 + 预冻结 Hold 落库 heldPoints/qccStagePoints + 入队） */
+    /** 2. 发起异步深度审查（最前置只读积分余额预检 + 零大额锁分 + 入队） */
     async startDeepReview(
       ctx: TenantContext & { readonly storeIds?: readonly StoreId[] },
       reviewId: LegalContractReviewId,
@@ -302,41 +364,8 @@ export function createContractReviewService(deps: {
         return { reviewId: existing.id, status: existing.status, jobId: existing.id };
       }
 
-      // 最前置余额 / TRIAL 配额检查与预冻结
-      let billingHoldId: string | null = null;
-      let heldPoints = 0;
-      let qccStagePoints = 0;
-      let isTrialFree = false;
-
-      if (ctx.entitlements?.planCode === 'TRIAL') {
-        const trialRes = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          legalTrialQuotaRepository.tryConsumeOne(tx, ctx.tenantId, LEGAL_METER_KEYS.CONTRACT_REVIEW),
-        );
-        isTrialFree = trialRes.consumed;
-      }
-
-      if (!isTrialFree && deps.meteringService) {
-        try {
-          const hold = await deps.meteringService.estimateAndHold(ctx, {
-            meterKey: LEGAL_METER_KEYS.CONTRACT_REVIEW,
-            estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
-            idempotencyKey: input.idempotencyKey,
-            bizRefId: reviewId,
-          });
-          billingHoldId = hold.holdId;
-          heldPoints = hold.estimatedPoints;
-          qccStagePoints = computeQccStageCapPoints(hold.estimatedPoints);
-        } catch (err) {
-          if (err instanceof AppError && (err.code === 'BILLING_INSUFFICIENT_CREDITS' || err.httpStatus === 402)) {
-            throw AppError.of({
-              code: 'BILLING_INSUFFICIENT_CREDITS',
-              httpStatus: 402,
-              message: LEGAL_COPY.INSUFFICIENT_CREDITS,
-            });
-          }
-          throw err;
-        }
-      }
+      // 最前置只读积分余额预检（不再使用旧打包固定价 Hold 或 legal_trial_quotas）
+      await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
 
       const nextCounterparty = input.counterpartyName?.trim() ?? existing.counterpartyName;
       const nextIsNatural =
@@ -362,10 +391,10 @@ export function createContractReviewService(deps: {
           status: 'QUEUED',
           currentStep: 1,
           billingStage: 'NONE',
-          billingHoldId,
-          heldPoints,
-          qccStagePoints,
-          isTrialFree,
+          billingHoldId: null,
+          heldPoints: 0,
+          qccStagePoints: 0,
+          isTrialFree: false,
           cancelRequestedAt: null,
           errorMessage: null,
         }),
@@ -382,92 +411,42 @@ export function createContractReviewService(deps: {
           enableCompanyCheck: input.enableCompanyCheck ?? true,
         });
       } else {
-        // 无独立 Worker 装配时（如单测或同步环境），直接执行核心处理器
         await this.executeReviewPipeline(ctx, reviewId, {
           enableCompanyCheck: input.enableCompanyCheck ?? true,
         });
       }
 
-      return { reviewId, jobId, status: 'QUEUED' as const, heldPoints, isTrialFree };
+      return { reviewId, jobId, status: 'QUEUED' as const };
     },
 
-    /** 3. 异步 Worker 执行管道（4 步进度 + 行锁取消检查 + 简称暂挂 + 双核审查 + 985 结算） */
+    /** 3. 异步 Worker 执行管道（按已实际发生的 MCP + LLM_TOKEN 实耗累计 + Playbook 注入） */
     async executeReviewPipeline(
       ctx: TenantContext,
       reviewId: LegalContractReviewId,
       opts: { readonly enableCompanyCheck: boolean },
     ): Promise<void> {
-      let accumulatedCostMicros = 0;
+      let actualChargedPoints = 0;
 
       const checkCancelledWithLock = async (): Promise<boolean> => {
-        const decision = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        const cancelled = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const row = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
-          if (!row) return { cancelled: true as const, alreadySettled: true as const };
-          // 若 cancelReview 已将状态封口为 CANCELLED，直接退出，严禁二次结算或重复回滚 TRIAL 配额
-          if (row.status === 'CANCELLED') {
-            return { cancelled: true as const, alreadySettled: true as const };
-          }
-          if (!row.cancelRequestedAt) return { cancelled: false as const };
-          const settledPoints = computeCancelledPoints({
-            isTrialFree: row.isTrialFree,
-            billingStage: row.billingStage,
-            heldPoints: row.heldPoints,
-            qccStagePoints: row.qccStagePoints,
-          });
+          if (!row || row.status === 'CANCELLED') return true;
+          if (!row.cancelRequestedAt) return false;
           await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
             status: 'CANCELLED',
-            chargedPoints: settledPoints,
+            chargedPoints: Math.max(row.chargedPoints, actualChargedPoints),
           });
-          return {
-            cancelled: true as const,
-            alreadySettled: false as const,
-            holdId: row.billingHoldId,
-            isTrialFree: row.isTrialFree,
-            billingStage: row.billingStage,
-            settledPoints,
-          };
+          return true;
         });
-
-        if (!decision.cancelled) return false;
-        if (decision.alreadySettled) return true;
-
-        if (!decision.isTrialFree && decision.holdId && deps.meteringService) {
-          if (decision.settledPoints === 0) {
-            await deps.meteringService.releaseHold(ctx, {
-              holdId: decision.holdId as never,
-              failureReason: 'USER_CANCELLED_IN_QUEUE',
-              forceCancel: true,
-            });
-          } else {
-            await deps.meteringService.settleAggregatedCommit(ctx, {
-              holdId: decision.holdId as never,
-              actualPoints: decision.settledPoints,
-              costCnyMicros: accumulatedCostMicros,
-              breakdown: [
-                {
-                  invocationId: `${reviewId}:${decision.billingStage}`,
-                  modelKey: decision.billingStage === 'QCC_DONE' ? 'qcc_mcp' : 'legal_contract_review',
-                  capabilityFamily: 'legal',
-                  points: decision.settledPoints,
-                  costCnyMicros: accumulatedCostMicros,
-                },
-              ],
-              meta: { reason: `USER_CANCELLED_AT_${decision.billingStage}` },
-            });
-          }
-        } else if (decision.isTrialFree && decision.billingStage === 'NONE') {
-          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-            legalTrialQuotaRepository.rollbackOne(tx, ctx.tenantId, LEGAL_METER_KEYS.CONTRACT_REVIEW),
-          );
-        }
-        return true;
+        return cancelled;
       };
 
       try {
-        // 阶段 1：原子行锁校验并跃迁 RUNNING（防止覆盖并发 CANCELLED）
+        // 阶段 1：原子行锁校验并跃迁 RUNNING
         const review = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const locked = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
           if (!locked || locked.status !== 'QUEUED' || locked.cancelRequestedAt) return null;
+          actualChargedPoints = locked.chargedPoints;
           return legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
             status: 'RUNNING',
             currentStep: 1,
@@ -478,7 +457,7 @@ export function createContractReviewService(deps: {
           return;
         }
 
-        // 阶段 2：企查查相对方背调（非自然人且勾选背调）
+        // 阶段 2：企查查相对方背调（按工具 meterKey 独立实时扣分）
         let companyCheckRow: LegalCompanyCheckRow | null = null;
         let autoClauseAdvices: string[] = [];
 
@@ -490,7 +469,6 @@ export function createContractReviewService(deps: {
             storeId: (review.storeId as StoreId | null) ?? null,
             isNaturalPersonHint: review.isNaturalPerson,
             enableTrademarkCheck: isFranchise,
-            billingMode: 'SKIP_BY_PARENT',
           });
 
           if (qccOutcome.status === 'AMBIGUOUS') {
@@ -502,6 +480,7 @@ export function createContractReviewService(deps: {
                 currentStep: 2,
                 counterpartyCandidates: [...qccOutcome.candidates],
                 awaitingConfirmUntil: until,
+                chargedPoints: actualChargedPoints,
               }),
             );
             if (deps.asyncJobs) {
@@ -517,17 +496,17 @@ export function createContractReviewService(deps: {
 
           companyCheckRow = qccOutcome.record;
           autoClauseAdvices = qccOutcome.autoClauseAdvices;
-          accumulatedCostMicros += 120_000;
+          actualChargedPoints += qccOutcome.chargedPoints;
           await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
             legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
               companyCheckId: companyCheckRow!.id,
               billingStage: 'QCC_DONE',
               currentStep: 2,
+              chargedPoints: actualChargedPoints,
             }),
           );
         }
 
-        // 阶段 3 启动前二次检锁：若用户在 QCC_DONE 期间取消，则仅按企查查折后上限结算并保留背调档案
         if (await checkCancelledWithLock()) return;
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
@@ -536,7 +515,12 @@ export function createContractReviewService(deps: {
           }),
         );
 
-        // 阶段 3 & 4：纸面外防坑复核 + 北大法宝法规核验 + 条款深度审查
+        // 阶段 3 & 4：加载企业法务底线 + 纸面外防坑复核 + 北大法宝法规核验 + 条款深度审查
+        const activePlaybooks = deps.playbookQuery
+          ? await deps.playbookQuery.listActiveForContractType(ctx, review.contractType).catch(() => [])
+          : [];
+        const playbookById = new Map(activePlaybooks.map((p) => [p.id, p]));
+
         const fullText = review.clauses.map((c) => c.text).join('\n');
         const offPaperPitfalls = detectOffPaperPitfalls({
           fullText,
@@ -549,35 +533,52 @@ export function createContractReviewService(deps: {
           `${review.contractType} ${review.title} 违约金 解除 押金`,
           5,
         );
+        actualChargedPoints += lawSearchRes.chargedPoints;
         const verifiedCitations = lawSearchRes.citations;
 
         let findings: LegalContractFinding[] | null = null;
         if (deps.llm) {
-          const llmRes = await deps.llm
-            .generateJson<{ readonly findings?: RawModelFinding[]; readonly summary?: string }>({
+          const invokeLlm = async () => {
+            const payload = {
               ctx,
               systemPrompt:
-                '你是畅营家 AI 法务官。请按 JSON 返回 { summary, findings }，正文 explanation 严禁内嵌 [法:N] 标记，法源键仅放 citationKeys。',
+                '你是畅营家 AI 法务官。请按 JSON 返回 { summary, findings }，正文 explanation 严禁内嵌 [法:N] 标记，法源键仅放 citationKeys。若条款违背企业法务底线(companyPlaybooks)，请将该项 severity 置为 REDLINE 并填入对应 playbookRuleId 与 playbookRuleTitle；若企业底线与国家强制性法律冲突，以国家强制法为准并在 explanation 中温和提示。',
               userPrompt: JSON.stringify({
                 contractType: review.contractType,
                 myPartyRole: review.myPartyRole,
                 strictness: review.strictness,
                 checklist: review.enabledChecklist,
                 customFocus: review.customFocus,
+                companyPlaybooks: activePlaybooks,
                 clauses: review.clauses.slice(0, 80),
                 availableCitationKeys: verifiedCitations.map((c) => ({ key: c.key, title: c.title })),
               }),
-            })
-            .catch(() => null);
+            };
+            if (deps.llm!.generateJsonWithUsage) {
+              const res = await deps.llm!.generateJsonWithUsage<{
+                readonly findings?: Array<RawModelFinding & { readonly playbookRuleId?: string; readonly playbookRuleTitle?: string }>;
+                readonly summary?: string;
+              }>(payload);
+              if (!res) return null;
+              actualChargedPoints += res.chargedPoints;
+              return res.data;
+            }
+            return deps.llm!.generateJson<{
+              readonly findings?: Array<RawModelFinding & { readonly playbookRuleId?: string; readonly playbookRuleTitle?: string }>;
+              readonly summary?: string;
+            }>(payload);
+          };
 
+          const llmRes = await invokeLlm();
           if (llmRes?.findings && llmRes.findings.length > 0) {
             const registry = new Map(verifiedCitations.map((c) => [c.key, c]));
             findings = llmRes.findings.map((raw, idx) => {
               const s = sanitizeFindingCitations(raw, registry);
+              const pbHit = raw.playbookRuleId ? playbookById.get(raw.playbookRuleId) : undefined;
               return {
                 findingId: `fnd_${idx + 1}`,
                 clauseId: s.clauseId,
-                severity: s.severity,
+                severity: pbHit ? 'REDLINE' : s.severity,
                 title: s.title,
                 explanation: s.explanation,
                 evidenceLevel: s.evidenceLevel,
@@ -586,13 +587,14 @@ export function createContractReviewService(deps: {
                 suggestedText: s.suggestedText,
                 negotiationScript: s.negotiationScript,
                 decision: 'PENDING' as const,
+                ...(pbHit ? { playbookRuleId: pbHit.id, playbookRuleTitle: pbHit.title } : {}),
               };
             });
           }
         }
 
         if (!findings) {
-          findings = buildRuleBasedFindings(review, autoClauseAdvices, verifiedCitations);
+          findings = buildRuleBasedFindings(review, autoClauseAdvices, verifiedCitations, activePlaybooks);
         }
 
         const redCount = findings.filter((f) => f.severity === 'REDLINE').length;
@@ -600,7 +602,6 @@ export function createContractReviewService(deps: {
         const missCount = findings.filter((f) => f.severity === 'MISSING').length;
         const summary = `审查完成：共识别 ${redCount} 项红线必改、${negCount} 项可谈筹码、${missCount} 项缺失建议条款，及 ${offPaperPitfalls.length} 项纸面外防坑提示。`;
 
-        // 阶段 4 封口前强制行锁校验：与 cancelReview 互斥，严禁在已 CANCELLED 后二次扣费或覆写状态
         const claim = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const locked = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
           if (!locked || locked.status !== 'RUNNING' || locked.cancelRequestedAt) {
@@ -614,30 +615,12 @@ export function createContractReviewService(deps: {
             findings,
             citations: verifiedCitations,
             summary,
+            chargedPoints: actualChargedPoints,
           });
-          return {
-            claimed: true as const,
-            isTrialFree: locked.isTrialFree,
-            billingHoldId: locked.billingHoldId,
-            title: locked.title,
-          };
+          return { claimed: true as const, title: locked.title };
         });
         if (!claim.claimed) return;
 
-        // 结算积分（仅由抢占 COMPLETED 封口权的一方执行一次）
-        if (!claim.isTrialFree && claim.billingHoldId && deps.meteringService) {
-          const settled = await deps.meteringService.settleCommit(ctx, {
-            holdId: claim.billingHoldId as never,
-            actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
-          });
-          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-            legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
-              chargedPoints: settled.actualPoints,
-            }),
-          );
-        }
-
-        // 离页完成通知：写入管家播报收件箱（proactive_broadcast_items），失败不阻塞主流程
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           proactiveBroadcastRepository.insertMany(tx, ctx.tenantId, [
             {
@@ -657,8 +640,7 @@ export function createContractReviewService(deps: {
           ]),
         ).catch(() => undefined);
       } catch (err) {
-        // 系统异常失败：先加行锁确认仍处于非终态（避免将并发 CANCELLED 覆写为 FAILED 或二次释放 Hold）
-        const failClaim = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
           const locked = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
           if (
             !locked ||
@@ -666,37 +648,19 @@ export function createContractReviewService(deps: {
             locked.status === 'COMPLETED' ||
             locked.status === 'FAILED'
           ) {
-            return null;
+            return;
           }
           await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
             status: 'FAILED',
+            chargedPoints: Math.max(locked.chargedPoints, actualChargedPoints),
             errorMessage: err instanceof Error ? err.message.slice(0, 300) : '合同审查执行异常',
           });
-          return {
-            isTrialFree: locked.isTrialFree,
-            billingHoldId: locked.billingHoldId,
-          };
-        }).catch(() => null);
-
-        if (failClaim) {
-          if (!failClaim.isTrialFree && failClaim.billingHoldId && deps.meteringService) {
-            await deps.meteringService
-              .releaseHold(ctx, {
-                holdId: failClaim.billingHoldId as never,
-                failureReason: 'SYSTEM_ERROR',
-              })
-              .catch(() => undefined);
-          } else if (failClaim.isTrialFree) {
-            await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-              legalTrialQuotaRepository.rollbackOne(tx, ctx.tenantId, LEGAL_METER_KEYS.CONTRACT_REVIEW),
-            ).catch(() => undefined);
-          }
-        }
+        }).catch(() => undefined);
         throw err;
       }
     },
 
-    /** 4. 简称未命中 3 选 1 确认续跑（限 1 次免费重试，不二次扣费） */
+    /** 4. 简称未命中 3 选 1 确认续跑（限 1 次重试） */
     async confirmCounterpartyAndResume(
       ctx: TenantContext & { readonly storeIds?: readonly StoreId[] },
       reviewId: LegalContractReviewId,
@@ -712,7 +676,7 @@ export function createContractReviewService(deps: {
         throw AppError.validation({ status: ['当前审查任务不在等待相对方确认状态'] });
       }
       if (existing.retryCompanyCount >= LEGAL_REVIEW_LIMITS.MAX_COUNTERPARTY_RETRIES) {
-        throw AppError.validation({ retryCompanyCount: ['免费重试相对方核验次数已达上限（1 次）'] });
+        throw AppError.validation({ retryCompanyCount: ['重试相对方核验次数已达上限（1 次）'] });
       }
 
       await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -741,37 +705,20 @@ export function createContractReviewService(deps: {
       return { reviewId, status: 'QUEUED' as const };
     },
 
-    /** 5. 暂挂 30 分钟超时自动取消并全额释放 Hold（由延迟任务触发） */
+    /** 5. 暂挂 30 分钟超时自动取消（自然按已实际发生消耗留存） */
     async handleAwaitingConfirmTimeout(ctx: TenantContext, reviewId: LegalContractReviewId): Promise<boolean> {
-      const decision = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+      return withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
         const row = await legalContractReviewRepository.lockByIdForUpdate(tx, ctx.tenantId, reviewId);
-        if (!row || row.status !== 'AWAITING_COUNTERPARTY_CONFIRM') return null;
+        if (!row || row.status !== 'AWAITING_COUNTERPARTY_CONFIRM') return false;
         await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
           status: 'CANCELLED',
-          chargedPoints: 0,
-          errorMessage: '相对方企业简称确认超时（30 分钟），已自动取消并释放预冻结积分',
+          errorMessage: '相对方企业简称确认超时（30 分钟），已自动取消',
         });
-        return { holdId: row.billingHoldId, isTrialFree: row.isTrialFree };
+        return true;
       });
-      if (!decision) return false;
-
-      if (!decision.isTrialFree && decision.holdId && deps.meteringService) {
-        await deps.meteringService
-          .releaseHold(ctx, {
-            holdId: decision.holdId as never,
-            failureReason: 'COUNTERPARTY_CONFIRM_TIMEOUT',
-            forceCancel: true,
-          })
-          .catch(() => undefined);
-      } else if (decision.isTrialFree) {
-        await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          legalTrialQuotaRepository.rollbackOne(tx, ctx.tenantId, LEGAL_METER_KEYS.CONTRACT_REVIEW),
-        ).catch(() => undefined);
-      }
-      return true;
     },
 
-    /** 6. 用户主动取消审查（排队中立即释放 0 扣分；运行中写入 cancelRequestedAt 按折后阶段实耗结算） */
+    /** 6. 用户主动取消审查（自然按已实际发生的 MCP / LLM 调用实耗结算，零大额锁分折算） */
     async cancelReview(
       ctx: TenantContext & { readonly storeIds?: readonly StoreId[] },
       reviewId: LegalContractReviewId,
@@ -782,80 +729,25 @@ export function createContractReviewService(deps: {
         assertLegalRecordAccess(ctx, row, 'WRITE');
 
         if (row.status === 'COMPLETED' || row.status === 'FAILED' || row.status === 'CANCELLED') {
-          return { immediate: true as const, row, settledPoints: row.chargedPoints, alreadyTerminal: true };
+          return { row, settledPoints: row.chargedPoints };
         }
 
-        // 排队中或暂挂态：直接原子转 CANCELLED 并 0 扣分释放
-        if (row.status === 'QUEUED' || row.status === 'AWAITING_COUNTERPARTY_CONFIRM') {
-          const updated = await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
-            status: 'CANCELLED',
-            cancelRequestedAt: new Date(),
-            chargedPoints: 0,
-          });
-          return { immediate: true as const, row: updated!, settledPoints: 0, alreadyTerminal: false };
-        }
-
-        // RUNNING 态：立即按当前 billingStage 计算折后实耗并封口
-        const settledPoints = computeCancelledPoints({
-          isTrialFree: row.isTrialFree,
-          billingStage: row.billingStage,
-          heldPoints: row.heldPoints,
-          qccStagePoints: row.qccStagePoints,
-        });
         const updated = await legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
           status: 'CANCELLED',
           cancelRequestedAt: new Date(),
-          chargedPoints: settledPoints,
         });
-        return { immediate: true as const, row: updated!, settledPoints, alreadyTerminal: false };
+        return { row: updated!, settledPoints: updated!.chargedPoints };
       });
-
-      if (!outcome.alreadyTerminal) {
-        const row = outcome.row;
-        if (!row.isTrialFree && row.billingHoldId && deps.meteringService) {
-          if (outcome.settledPoints === 0) {
-            await deps.meteringService
-              .releaseHold(ctx, {
-                holdId: row.billingHoldId as never,
-                failureReason: 'USER_CANCELLED_IN_QUEUE',
-                forceCancel: true,
-              })
-              .catch(() => undefined);
-          } else {
-            await deps.meteringService
-              .settleAggregatedCommit(ctx, {
-                holdId: row.billingHoldId as never,
-                actualPoints: outcome.settledPoints,
-                costCnyMicros: 120_000,
-                breakdown: [
-                  {
-                    invocationId: `${reviewId}:${row.billingStage}`,
-                    modelKey: row.billingStage === 'QCC_DONE' ? 'qcc_mcp' : 'legal_contract_review',
-                    capabilityFamily: 'legal',
-                    points: outcome.settledPoints,
-                    costCnyMicros: 120_000,
-                  },
-                ],
-                meta: { reason: `USER_CANCELLED_AT_${row.billingStage}` },
-              })
-              .catch(() => undefined);
-          }
-        } else if (row.isTrialFree && row.billingStage === 'NONE') {
-          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-            legalTrialQuotaRepository.rollbackOne(tx, ctx.tenantId, LEGAL_METER_KEYS.CONTRACT_REVIEW),
-          ).catch(() => undefined);
-        }
-      }
 
       return {
         status: 'CANCELLED' as const,
         settledPoints: outcome.settledPoints,
-        refundedPoints: Math.max(0, outcome.row.heldPoints - outcome.settledPoints),
+        refundedPoints: 0,
         preservedCompanyCheckId: outcome.row.companyCheckId,
       };
     },
 
-    /** 7. 查单条详情（含防剧透守卫：RUNNING/QUEUED 结算前不暴露企查查风险明细） */
+    /** 7. 查单条详情（含防剧透守卫 + 903 已关联履约台账 ID） */
     async getReviewDetail(
       ctx: TenantContext & { readonly storeIds?: readonly StoreId[] },
       reviewId: LegalContractReviewId,
@@ -874,13 +766,14 @@ export function createContractReviewService(deps: {
         );
       }
 
+      const linkedLedger = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+        legalLedgerRepository.findBySourceReviewId(tx, ctx.tenantId, reviewId),
+      );
+
       return {
         ...row,
         companyCheck,
-        followupRemaining: Math.max(
-          0,
-          LEGAL_REVIEW_LIMITS.MAX_FOLLOWUPS_PER_REVIEW - row.followupUsedCount,
-        ),
+        linkedLedgerId: linkedLedger?.id ?? null,
         preSignChecklist: buildPreSignChecklist({
           contractType: row.contractType,
           offPaperPitfalls: row.offPaperPitfalls,
@@ -967,7 +860,7 @@ export function createContractReviewService(deps: {
       );
     },
 
-    /** 11. 单条风险免费追问（每份合同上限 5 次，DB 持久化） */
+    /** 11. 单条风险追问（已移除 5 次免费计数特例，统一走最前置预检 + LLM_TOKEN 实耗结算） */
     async followupFinding(
       ctx: TenantContext & { readonly storeIds?: readonly StoreId[] },
       reviewId: LegalContractReviewId,
@@ -980,24 +873,42 @@ export function createContractReviewService(deps: {
       if (!existing) throw AppError.notFound('合同审查记录不存在');
       assertLegalRecordAccess(ctx, existing, 'WRITE');
 
-      if (existing.followupUsedCount >= LEGAL_REVIEW_LIMITS.MAX_FOLLOWUPS_PER_REVIEW) {
-        throw AppError.validation({
-          followup: [`本合同免费追问次数已用完（上限 ${LEGAL_REVIEW_LIMITS.MAX_FOLLOWUPS_PER_REVIEW} 次）`],
-        });
-      }
-
       const target = existing.findings.find((f) => f.findingId === findingId);
       if (!target) throw AppError.notFound('未找到对应风险批注');
 
-      const candidateText = `${target.suggestedText}（已按您的要求调整：${input.question.trim()}，并补充双向对等书面确认机制）`;
-      const diffSummary = `结合追问「${input.question.trim().slice(0, 40)}」生成的缓和/备选折中表述，点击「应用新建议」即可覆盖原修订稿。`;
+      await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
+
+      let candidateText = `${target.suggestedText}（已按您的要求调整：${input.question.trim()}，并补充双向对等书面确认机制）`;
+      let diffSummary = `结合追问「${input.question.trim().slice(0, 40)}」生成的折中修订表述，点击「应用新建议」即可覆盖原修订稿。`;
+      let chargedPoints = 0;
+
+      if (deps.llm?.generateJsonWithUsage) {
+        const llmRes = await deps.llm.generateJsonWithUsage<{
+          readonly candidateText?: string;
+          readonly diffSummary?: string;
+        }>({
+          ctx,
+          systemPrompt: '你是畅营家 AI 法务官。请按用户追问重写该合同条款建议稿，返回 JSON { "candidateText": "...", "diffSummary": "..." }。',
+          userPrompt: JSON.stringify({
+            findingTitle: target.title,
+            originalText: target.originalText,
+            currentSuggestedText: target.suggestedText,
+            userQuestion: input.question.trim(),
+          }),
+        });
+        if (llmRes) {
+          chargedPoints = llmRes.chargedPoints;
+          if (llmRes.data.candidateText?.trim()) candidateText = llmRes.data.candidateText.trim();
+          if (llmRes.data.diffSummary?.trim()) diffSummary = llmRes.data.diffSummary.trim();
+        }
+      }
 
       const nextFindings = existing.findings.map((f) =>
         f.findingId === findingId
           ? {
               ...f,
               followups: [
-                ...(f.followups ?? []),
+                ...(f.followups ?? []).slice(-19),
                 {
                   question: input.question.trim(),
                   candidateText,
@@ -1009,18 +920,18 @@ export function createContractReviewService(deps: {
           : f,
       );
 
-      const nextCount = existing.followupUsedCount + 1;
       await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
         legalContractReviewRepository.updateFields(tx, ctx.tenantId, reviewId, {
           findings: nextFindings,
-          followupUsedCount: nextCount,
+          followupUsedCount: existing.followupUsedCount + 1,
+          chargedPoints: existing.chargedPoints + chargedPoints,
         }),
       );
 
       return {
         candidateText,
         diffSummary,
-        followupRemaining: Math.max(0, LEGAL_REVIEW_LIMITS.MAX_FOLLOWUPS_PER_REVIEW - nextCount),
+        chargedPoints,
       };
     },
 
@@ -1162,7 +1073,6 @@ export function createContractReviewService(deps: {
         legalContractReviewRepository.softDelete(tx, ctx.tenantId, reviewId),
       );
 
-      // 立即清理 Redis 原文解析缓存
       await deps.redis.del(RedisKeys.legalParsedDoc(ctx.tenantId, reviewId)).catch(() => undefined);
 
       const fileIds = existing.sourceFileIds.map((f) => f.fileId as FileId);
@@ -1171,6 +1081,7 @@ export function createContractReviewService(deps: {
           await deps.asyncJobs.enqueueFilePurge({
             tenantId: ctx.tenantId,
             traceId: ctx.traceId,
+            entityId: reviewId,
             reviewId,
             fileIds,
           });

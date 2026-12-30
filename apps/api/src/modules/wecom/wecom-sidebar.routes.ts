@@ -9,6 +9,8 @@ import {
   SidebarArchiveContactBodySchema,
   SidebarAssetsQuerySchema,
   SidebarAuthorizeQuerySchema,
+  SidebarComplaintEscalateBodySchema,
+  SidebarComplaintFirstAidBodySchema,
   SidebarExchangeBodySchema,
   SidebarGroupAiAssistBodySchema,
   SidebarGroupKbCandidateBodySchema,
@@ -147,6 +149,36 @@ export function registerWecomSidebarRoutes(
     async (req) => {
       const body = SidebarAiAdoptBodySchema.parse(req.body);
       const res = await deps.copilotService.recordAiAdopt(req.wecomSidebarPrincipal!, body);
+      return ApiResult.ok(res, req.traceId);
+    },
+  );
+
+  /** Feature 903：927 企微侧边栏（340px）单聊客诉一键急救 */
+  app.post(
+    '/api/v1/wecom-sidebar/single-chat/complaint-first-aid',
+    { preHandler: [requireSidebarAuth({ isWriteAction: true })] },
+    async (req) => {
+      const body = SidebarComplaintFirstAidBodySchema.parse(req.body);
+      const res = await deps.copilotService.runSingleChatComplaintFirstAid(
+        req.wecomSidebarPrincipal!,
+        req.traceId,
+        body,
+      );
+      return ApiResult.ok(res, req.traceId);
+    },
+  );
+
+  /** Feature 903：927 企微侧边栏高危客诉一键上报老板并留档 */
+  app.post(
+    '/api/v1/wecom-sidebar/single-chat/complaint-escalate',
+    { preHandler: [requireSidebarAuth({ isWriteAction: true })] },
+    async (req) => {
+      const body = SidebarComplaintEscalateBodySchema.parse(req.body);
+      const res = await deps.copilotService.escalateSingleChatComplaint(
+        req.wecomSidebarPrincipal!,
+        req.traceId,
+        body,
+      );
       return ApiResult.ok(res, req.traceId);
     },
   );

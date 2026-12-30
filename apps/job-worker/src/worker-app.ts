@@ -46,6 +46,7 @@ import {
   createLegalFileStorageAdapter,
   createLegalLlmAdapter,
   createLegalOfficialKbFallbackAdapter,
+  createLegalPlaybookService,
   type LegalAsyncJobPort,
 } from '@lingshu/core-domains/legal';
 import {
@@ -159,6 +160,7 @@ import { createLeadSlaSweepHandler } from './handlers/lead-sla-sweep.handler.js'
 import { createGeoMaintenanceHandlers } from './handlers/geo/geo-maintenance.handlers.js';
 import { createGeoAsyncHandlers } from './handlers/geo/geo-async.handlers.js';
 import { createViralMaintenanceHandlers } from './handlers/viral-maintenance.handlers.js';
+import { createLegalLedgerAlertSweepHandler } from './handlers/legal-ledger-alert-sweep.handler.js';
 import { executeViralVideoRenderJob } from './handlers/viral-video-render.handler.js';
 import { createAssetDistribution } from '@lingshu/core-domains/assets';
 import { createLeadAttributionRuleSyncService } from '@lingshu/core-domains/lead';
@@ -1427,6 +1429,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     [MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_SCHEDULE_SWEEP, () => viralMaintenanceHandlers.runScheduledPublishSweep()],
     [MAINTENANCE_JOB_NAMES.VIRAL_PUBLISH_TIMEOUT_SWEEP, () => viralMaintenanceHandlers.runPublishTimeoutSweep()],
     [MAINTENANCE_JOB_NAMES.VIRAL_ATTRIBUTION_RETRY_SWEEP, () => viralMaintenanceHandlers.runAttributionRetrySweep()],
+    [
+      MAINTENANCE_JOB_NAMES.LEGAL_LEDGER_ALERT_SWEEP,
+      () => createLegalLedgerAlertSweepHandler({ db: dbPool.db, logger })(),
+    ],
   ]);
 
   const asyncWorkloadHandlers = new Map<string, JobHandler>([
@@ -1551,6 +1557,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           redis: redisGeneral.client,
           credentialVault,
           resilienceExecutor: createResilienceExecutor(redisGeneral.client),
+          meteringService,
           fetchImpl,
           logger,
         });
@@ -1593,10 +1600,11 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           },
           async enqueueFilePurge(input) {
             const q = queueRegistry.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+            const entityId = input.entityId || input.reviewId || 'unknown';
             const job = await q.add(ASYNC_WORKLOAD_JOB_NAMES.LEGAL_FILE_PURGE, input, {
-              jobId: `legal_purge_${input.reviewId}`,
+              jobId: `legal_purge_${entityId}`,
             });
-            return String(job.id ?? input.reviewId);
+            return String(job.id ?? entityId);
           },
           async enqueueAwaitingConfirmTimeout(input) {
             const q = queueRegistry.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
@@ -1615,17 +1623,19 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
             counterpartyService: createCounterpartyRiskService({
               db: dbPool.db,
               invoker,
-              meteringService,
+              creditQuery: creditQueryPort,
             }),
-            meteringService,
+            creditQuery: creditQueryPort,
+            playbookQuery: createLegalPlaybookService({ db: dbPool.db }),
             fileStorage: legalFileStorage,
             llm: legalLlm,
             asyncJobs: legalAsyncJobs,
           }),
           contractDiffService: createContractDiffService({
             db: dbPool.db,
-            meteringService,
+            creditQuery: creditQueryPort,
             fileStorage: legalFileStorage,
+            llm: legalLlm,
             asyncJobs: legalAsyncJobs,
           }),
           logger,
@@ -1645,7 +1655,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         });
         const diffService = createContractDiffService({
           db: dbPool.db,
-          meteringService,
+          creditQuery: creditQueryPort,
           fileStorage: legalFileStorage,
         });
         await diffService.executeDiff(
@@ -1672,7 +1682,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         });
         await legalFileStorage.purgeFiles(payload.tenantId, payload.fileIds);
         logger.info(
-          { reviewId: payload.reviewId, tenantId: payload.tenantId, count: payload.fileIds.length },
+          { entityId: payload.entityId ?? payload.reviewId, tenantId: payload.tenantId, count: payload.fileIds.length },
           '法务原件 COS 异步物理销毁任务已完成',
         );
         return { ok: true };
@@ -1695,6 +1705,7 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
             logger,
           }),
           resilienceExecutor: createResilienceExecutor(redisGeneral.client),
+          meteringService,
           fetchImpl,
           logger,
         });
@@ -1702,8 +1713,9 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
           db: dbPool.db,
           redis: redisGeneral.client,
           authorityService: createLegalAuthorityService({ invoker }),
-          counterpartyService: createCounterpartyRiskService({ db: dbPool.db, invoker, meteringService }),
-          meteringService,
+          counterpartyService: createCounterpartyRiskService({ db: dbPool.db, invoker, creditQuery: creditQueryPort }),
+          creditQuery: creditQueryPort,
+          playbookQuery: createLegalPlaybookService({ db: dbPool.db }),
         });
         await service.handleAwaitingConfirmTimeout(
           {

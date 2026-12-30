@@ -11,6 +11,7 @@ export interface LegalAuthoritySearchResult {
   readonly citations: VerifiedLegalCitation[];
   readonly degraded: boolean;
   readonly fallbackNotes: string[];
+  readonly chargedPoints: number;
 }
 
 interface RawPkulawItem {
@@ -60,7 +61,6 @@ export function createLegalAuthorityService(deps: {
       args,
       cacheTtlSeconds: 86_400,
       timeoutMs: 10_000,
-      billingMode: 'SKIP_BY_PARENT',
     });
 
     if (res.ok) {
@@ -85,7 +85,7 @@ export function createLegalAuthorityService(deps: {
         });
         seq += 1;
       }
-      return { citations, degraded: false, fallbackNotes: [] };
+      return { citations, degraded: false, fallbackNotes: [], chargedPoints: res.chargedPoints ?? 0 };
     }
 
     // 上游未配置/熔断/超时：无缝降级至 906 官方合规知识库
@@ -99,7 +99,7 @@ export function createLegalAuthorityService(deps: {
         fallbackNotes.push(`${hit.title}：${hit.content.slice(0, 300)}`);
       }
     }
-    return { citations: [], degraded: true, fallbackNotes };
+    return { citations: [], degraded: true, fallbackNotes, chargedPoints: 0 };
   }
 
   return {

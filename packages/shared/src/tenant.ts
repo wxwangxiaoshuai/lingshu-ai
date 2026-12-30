@@ -452,6 +452,14 @@ export const RedisKeys = {
   legalAgentTurnMcpCount(tenantId: TenantId, turnId: string): string {
     return RedisKeys.tenant(tenantId, 'legal', `agent_mcp_turn:${turnId}`);
   },
+  /** 903 模板标准填表版（0 积分）单租户每日防刷计数（ls:{tenantId}:legal:tpl_std_daily:{YYYY-MM-DD}） */
+  legalTemplateStandardDailyLimit(tenantId: TenantId, dateCn: string): string {
+    return RedisKeys.tenant(tenantId, 'legal', `tpl_std_daily:${dateCn}`);
+  },
+  /** 903 企微侧边栏客诉上报老板 10 分钟防重复上报锁（ls:{tenantId}:legal:complaint_escalate:{externalUserId}） */
+  legalComplaintEscalateDedup(tenantId: TenantId, externalUserId: string): string {
+    return RedisKeys.tenant(tenantId, 'legal', `complaint_escalate:${externalUserId}`);
+  },
 } as const;
 
 /** 对象存储租户物理隔离路径构造器（业务无关） */

@@ -470,6 +470,24 @@ export interface WecomModelPort extends WecomModelNurturePort {
     readonly contentText: string;
     readonly usage: WecomModelUsageResult;
   }>;
+
+  /** Feature 903：927 企微侧边栏单聊客诉急救（支持 8s AbortSignal 透传防孤儿成本） */
+  generateComplaintFirstAid?(
+    ctx: TenantContext,
+    input: {
+      readonly scene: 'REFUND_DEMAND' | 'THREAT_12315' | 'QUALITY_DOUBT' | 'SUSPECTED_FRAUD';
+      readonly customerMessage: string;
+      readonly customerContext: string;
+      readonly policySnippets: readonly string[];
+      readonly billingContext: WecomAggregatedBillingRef;
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<{
+    readonly forbiddenPhrases: readonly string[];
+    readonly safeScripts: ReadonlyArray<{ readonly styleLabel: string; readonly text: string }>;
+    readonly evidenceTips: readonly string[];
+    readonly usage: WecomModelUsageResult;
+  }>;
 }
 
 /** 根据真实 MIME 类型推导合规文件名后缀（R4-P1-6 三端共享纯函数） */

@@ -1,7 +1,9 @@
 import {
   IdFactory,
+  LEGAL_MCP_METER_KEYS,
   PLATFORM_TENANT_ID,
   SYSTEM_CREDIT_ACTOR_ID,
+  type ConnectorId,
   type ConnectorToolSnapshot,
 } from '@lingshu/shared';
 import type { LingShuDb } from '../client.js';
@@ -31,7 +33,7 @@ export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
         isWriteExternal: false,
         hitlLevel: 'L1_AUTO',
         inferenceSource: 'PROTOCOL_ANNOTATION',
-        meterKey: null,
+        meterKey: LEGAL_MCP_METER_KEYS.PKULAW_SEARCH_LAWS,
       },
       {
         rawToolName: 'search_cases',
@@ -42,7 +44,7 @@ export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
         isWriteExternal: false,
         hitlLevel: 'L1_AUTO',
         inferenceSource: 'PROTOCOL_ANNOTATION',
-        meterKey: null,
+        meterKey: LEGAL_MCP_METER_KEYS.PKULAW_SEARCH_CASES,
       },
       {
         rawToolName: 'search_admin_penalties',
@@ -53,7 +55,7 @@ export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
         isWriteExternal: false,
         hitlLevel: 'L1_AUTO',
         inferenceSource: 'PROTOCOL_ANNOTATION',
-        meterKey: null,
+        meterKey: LEGAL_MCP_METER_KEYS.PKULAW_SEARCH_ADMIN_PENALTIES,
       },
     ],
   },
@@ -72,7 +74,7 @@ export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
         isWriteExternal: false,
         hitlLevel: 'L1_AUTO',
         inferenceSource: 'PROTOCOL_ANNOTATION',
-        meterKey: null,
+        meterKey: LEGAL_MCP_METER_KEYS.QCC_SEARCH_COMPANY,
       },
       {
         rawToolName: 'get_company_risk',
@@ -83,7 +85,7 @@ export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
         isWriteExternal: false,
         hitlLevel: 'L1_AUTO',
         inferenceSource: 'PROTOCOL_ANNOTATION',
-        meterKey: null,
+        meterKey: LEGAL_MCP_METER_KEYS.QCC_GET_COMPANY_RISK,
       },
       {
         rawToolName: 'qcc-ipr',
@@ -94,18 +96,38 @@ export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
         isWriteExternal: false,
         hitlLevel: 'L1_AUTO',
         inferenceSource: 'PROTOCOL_ANNOTATION',
-        meterKey: null,
+        meterKey: LEGAL_MCP_METER_KEYS.QCC_IPR,
       },
     ],
   },
 ];
 
-/** 幂等初始化 905 平台内置付费连接器（不覆盖管理员已配置状态与密钥） */
+/** 幂等初始化 905/903 平台内置付费连接器（对存量连接器增量回填 meterKey === null，不覆盖管理员已改配置） */
 export async function seedSystemInternalConnectors(db: LingShuDb): Promise<void> {
   await withPlatformAdminTransaction(db, async (tx) => {
     for (const item of DEFAULT_SYSTEM_INTERNAL_CONNECTORS) {
       const existing = await capabilityConnectorRepository.findSystemInternalBySlugPlatform(tx, item.slug);
-      if (existing) continue;
+      if (existing) {
+        const defaultMeterByRawName = new Map(
+          item.toolsSnapshot.map((t) => [t.rawToolName, t.meterKey ?? null]),
+        );
+        let mutated = false;
+        const patchedSnapshot = existing.toolsSnapshot.map((t) => {
+          const defaultKey = defaultMeterByRawName.get(t.rawToolName) ?? null;
+          if ((t.meterKey === null || t.meterKey === undefined) && defaultKey !== null) {
+            mutated = true;
+            return { ...t, meterKey: defaultKey };
+          }
+          return t;
+        });
+        if (mutated) {
+          await capabilityConnectorRepository.update(tx, PLATFORM_TENANT_ID, existing.id as ConnectorId, {
+            toolsSnapshot: patchedSnapshot,
+            actorUserId: SYSTEM_CREDIT_ACTOR_ID,
+          });
+        }
+        continue;
+      }
       await capabilityConnectorRepository.create(tx, PLATFORM_TENANT_ID, {
         id: IdFactory.connector(),
         ownerScope: 'PLATFORM',

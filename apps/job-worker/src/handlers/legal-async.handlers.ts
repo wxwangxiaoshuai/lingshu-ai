@@ -34,7 +34,10 @@ export interface LegalContractDiffJobPayload {
 export interface LegalFilePurgeJobPayload {
   readonly tenantId: TenantId;
   readonly traceId: TraceId;
-  readonly reviewId: LegalContractReviewId;
+  /** 903 泛化主键（可为 LegalContractReviewId 或 LegalContractLedgerId） */
+  readonly entityId?: string;
+  /** 向后兼容存量在途消息字段 */
+  readonly reviewId?: LegalContractReviewId;
   readonly fileIds: readonly FileId[];
 }
 
@@ -78,8 +81,9 @@ export function createLegalAsyncHandlers(deps: {
       if (deps.fileStorage && payload.fileIds.length > 0) {
         await deps.fileStorage.purgeFiles(payload.tenantId, payload.fileIds);
       }
+      const entityId = payload.entityId ?? payload.reviewId ?? 'unknown';
       deps.logger.info(
-        { tenantId: payload.tenantId, traceId: payload.traceId, reviewId: payload.reviewId, count: payload.fileIds.length },
+        { tenantId: payload.tenantId, traceId: payload.traceId, entityId, count: payload.fileIds.length },
         '已完成合同原件 COS 异步物理销毁',
       );
     },

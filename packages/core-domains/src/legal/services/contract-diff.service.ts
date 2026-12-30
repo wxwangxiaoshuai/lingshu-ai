@@ -1,8 +1,6 @@
 import {
   AppError,
   IdFactory,
-  LEGAL_COPY,
-  LEGAL_METER_KEYS,
   type LegalContractDiffId,
   type LegalContractReviewId,
   type LegalSourceFileItem,
@@ -12,14 +10,14 @@ import {
 import {
   legalContractDiffRepository,
   legalContractReviewRepository,
-  legalTrialQuotaRepository,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
-import type { MeteringService } from '../../catalog-pricing/index.js';
+import type { CreditQueryPort } from '../../credit/credit-query.port.js';
 import { assertLegalRecordAccess } from '../domain/access-guard.js';
 import { computeContractSemanticDiff } from '../domain/contract-diff-engine.js';
-import type { LegalAsyncJobPort, LegalFileStoragePort } from '../ports.js';
+import { assertLegalPrecheckCredits } from '../domain/credit-precheck.js';
+import type { LegalAsyncJobPort, LegalFileStoragePort, LegalLlmPort } from '../ports.js';
 import { parseContractBuffer } from './document-parser.service.js';
 
 /** 从审查记录构造 V1 文本快照（支持 CLEAN_SNAPSHOT 采纳净稿版 或 ORIGINAL 原稿） */
@@ -47,16 +45,16 @@ function buildV1SnapshotFromReview(
 }
 
 /**
- * 905 合同终版防篡改语义比对服务
+ * 905/903 合同终版防篡改语义比对服务（统一按量计费收口：纯确定性比对 0 积分，若触发 LLM 语义研判按 LLM_TOKEN 实耗结算）
  */
 export function createContractDiffService(deps: {
   readonly db: LingShuDb;
-  readonly meteringService?: MeteringService;
+  readonly creditQuery?: Pick<CreditQueryPort, 'getSpendableSummary'>;
   readonly fileStorage?: LegalFileStoragePort;
   readonly asyncJobs?: LegalAsyncJobPort;
+  readonly llm?: LegalLlmPort;
 }) {
   return {
-    /** 创建并执行防篡改比对（支持一键串联预置 V1 净稿快照，固化 v1TextSnapshot 不受原件销毁影响） */
     async createDiff(
       ctx: TenantContext & { readonly storeIds?: readonly StoreId[] },
       input: {
@@ -100,34 +98,8 @@ export function createContractDiffService(deps: {
         v1Lines = parsed.clauses.map((c) => c.text);
       }
 
-      // 最前置余额 / TRIAL 配额检查与预冻结
-      let billingHoldId: string | null = null;
-      let isTrialFree = false;
-      if (ctx.entitlements?.planCode === 'TRIAL') {
-        const trialRes = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          legalTrialQuotaRepository.tryConsumeOne(tx, ctx.tenantId, LEGAL_METER_KEYS.CONTRACT_DIFF),
-        );
-        isTrialFree = trialRes.consumed;
-      }
-      if (!isTrialFree && deps.meteringService) {
-        try {
-          const hold = await deps.meteringService.estimateAndHold(ctx, {
-            meterKey: LEGAL_METER_KEYS.CONTRACT_DIFF,
-            estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
-            idempotencyKey: input.idempotencyKey,
-          });
-          billingHoldId = hold.holdId;
-        } catch (err) {
-          if (err instanceof AppError && (err.code === 'BILLING_INSUFFICIENT_CREDITS' || err.httpStatus === 402)) {
-            throw AppError.of({
-              code: 'BILLING_INSUFFICIENT_CREDITS',
-              httpStatus: 402,
-              message: LEGAL_COPY.INSUFFICIENT_CREDITS,
-            });
-          }
-          throw err;
-        }
-      }
+      // 最前置只读积分余额预检
+      await assertLegalPrecheckCredits(deps.creditQuery, ctx, 1);
 
       const diffId = IdFactory.legalContractDiff();
       const row = await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -141,12 +113,11 @@ export function createContractDiffService(deps: {
           v1FileIds: input.v1FileIds ?? [],
           v1TextSnapshot: v1Lines,
           v2FileIds: input.v2FileIds ?? [],
-          billingHoldId,
-          isTrialFree,
+          billingHoldId: null,
+          isTrialFree: false,
         }),
       );
 
-      // 若已直接提供 v2RawText 或无独立队列时，立即执行计算并结算
       if (input.v2RawText !== undefined || !deps.asyncJobs) {
         return this.executeDiff(ctx, diffId, { v2RawText: input.v2RawText });
       }
@@ -188,14 +159,20 @@ export function createContractDiffService(deps: {
         }
 
         const result = computeContractSemanticDiff(row.v1TextSnapshot, v2Lines);
-
+        let summary = result.summary;
         let chargedPoints = 0;
-        if (!row.isTrialFree && row.billingHoldId && deps.meteringService) {
-          const settled = await deps.meteringService.settleCommit(ctx, {
-            holdId: row.billingHoldId as never,
-            actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+
+        // 若装配了 LLM 且存在差异，按 LLM_TOKEN 实耗补充业务影响摘要
+        if (deps.llm?.generateJsonWithUsage && result.diffItems.length > 0) {
+          const llmRes = await deps.llm.generateJsonWithUsage<{ readonly summary?: string }>({
+            ctx,
+            systemPrompt: '你是畅营家 AI 法务官。请根据合同版本差异输出 1 句简明核心风险结论，返回 JSON { "summary": "..." }。',
+            userPrompt: JSON.stringify(result.diffItems.slice(0, 12)),
           });
-          chargedPoints = settled.actualPoints;
+          if (llmRes) {
+            chargedPoints += llmRes.chargedPoints;
+            if (llmRes.data.summary?.trim()) summary = llmRes.data.summary.trim();
+          }
         }
 
         return withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
@@ -204,20 +181,11 @@ export function createContractDiffService(deps: {
             isSubstantivelySame: result.isSubstantivelySame,
             highRiskCount: result.highRiskCount,
             diffItems: result.diffItems,
-            summary: result.summary,
+            summary,
             chargedPoints,
           }),
         );
       } catch (err) {
-        if (!row.isTrialFree && row.billingHoldId && deps.meteringService) {
-          await deps.meteringService
-            .releaseHold(ctx, { holdId: row.billingHoldId as never, failureReason: 'DIFF_FAILED' })
-            .catch(() => undefined);
-        } else if (row.isTrialFree) {
-          await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-            legalTrialQuotaRepository.rollbackOne(tx, ctx.tenantId, LEGAL_METER_KEYS.CONTRACT_DIFF),
-          ).catch(() => undefined);
-        }
         await withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
           legalContractDiffRepository.updateFields(tx, ctx.tenantId, diffId, {
             status: 'FAILED',

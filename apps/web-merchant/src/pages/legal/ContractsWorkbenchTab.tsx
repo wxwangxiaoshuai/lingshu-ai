@@ -71,7 +71,7 @@ export function ContractsWorkbenchTab() {
     strictness: LegalStrictness;
     checklist: string[];
     customFocus: string;
-    estimatedPoints: number;
+    pricingNotice: string;
   } | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -161,7 +161,7 @@ export function ContractsWorkbenchTab() {
         strictness: 'BALANCED',
         checklist: res.defaultChecklist,
         customFocus: '',
-        estimatedPoints: res.estimatedPoints,
+        pricingNotice: res.pricingNotice ?? '按模型与数据工具实际消耗扣分',
       });
       toast.success('3 秒快扫完成（0 积分），请确认我方立场与相对方后开始深度审查');
     } catch (err) {
@@ -476,9 +476,7 @@ export function ContractsWorkbenchTab() {
                 <Button variant="ghost" onClick={() => setScanConfirm(null)}>返回重传</Button>
                 <Button variant="primary" disabled={starting} onClick={() => void handleStartDeepReview()}>
                   <Sparkles size={14} aria-hidden="true" />
-                  {starting
-                    ? '正在启动…'
-                    : `开始深度审查（${scanConfirm.estimatedPoints === 0 ? '体验免费' : `预计 ${scanConfirm.estimatedPoints} 积分`}）`}
+                  {starting ? '正在启动…' : `开始深度审查（${scanConfirm.pricingNotice}）`}
                 </Button>
               </div>
             </Surface>
@@ -527,7 +525,7 @@ export function ContractsWorkbenchTab() {
       {subTab === 'diff' && (
         <div className="space-y-4">
           <Surface className="space-y-3 p-4">
-            <Heading level={4}>终版防篡改语义验货（15 积分，体验版含 1 次免费）</Heading>
+            <Heading level={4}>终版防篡改语义验货（按模型实际消耗扣分）</Heading>
             {diffV1ReviewId && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <StatusBadge tone="blue">已自动预置合同档案基准稿 V1</StatusBadge>
@@ -595,7 +593,7 @@ export function ContractsWorkbenchTab() {
       {subTab === 'company' && (
         <div className="space-y-4">
           <Surface className="space-y-3 p-4">
-            <Heading level={4}>签约合作方工商司法背调（10 积分，同租户 24h 免费回看）</Heading>
+            <Heading level={4}>签约合作方工商司法背调（按工具实际调用扣分，历史档案免费回看）</Heading>
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-64 flex-1">
                 <TextInput

@@ -123,6 +123,16 @@ export const LEGAL_DISPUTE_CASE_TYPES = [
 export const LegalDisputeCaseTypeSchema = z.enum(LEGAL_DISPUTE_CASE_TYPES);
 export type LegalDisputeCaseType = z.infer<typeof LegalDisputeCaseTypeSchema>;
 
+/** 纠纷与用工研判状态（903 扩展） */
+export const LEGAL_DISPUTE_STATUSES = ['OPEN', 'RESOLVED'] as const;
+export const LegalDisputeStatusSchema = z.enum(LEGAL_DISPUTE_STATUSES);
+export type LegalDisputeStatus = z.infer<typeof LegalDisputeStatusSchema>;
+
+/** 纠纷与用工研判来源渠道（903 扩展） */
+export const LEGAL_DISPUTE_SOURCE_CHANNELS = ['WORKBENCH', 'WECOM_SIDEBAR', 'LEGAL_PAGE'] as const;
+export const LegalDisputeSourceChannelSchema = z.enum(LEGAL_DISPUTE_SOURCE_CHANNELS);
+export type LegalDisputeSourceChannel = z.infer<typeof LegalDisputeSourceChannelSchema>;
+
 /** 4 类法务句内溯源类型 */
 export const LEGAL_CITATION_KINDS = ['law', 'case', 'penalty', 'company'] as const;
 export const LegalCitationKindSchema = z.enum(LEGAL_CITATION_KINDS);
@@ -187,6 +197,9 @@ export const LegalContractFindingSchema = z.object({
   negotiationScript: z.string().max(600),
   decision: LegalFindingDecisionSchema.default('PENDING'),
   editedText: z.string().max(2000).optional(),
+  /** 903：若本风险项由企业法务底线（Playbook）触发，固化快照 ID 与标题（历史不可变） */
+  playbookRuleId: z.string().max(64).optional(),
+  playbookRuleTitle: z.string().max(120).optional(),
   followups: z
     .array(
       z.object({
@@ -196,27 +209,21 @@ export const LegalContractFindingSchema = z.object({
         createdAt: z.string(),
       }),
     )
-    .max(5)
+    .max(20)
     .optional(),
 });
 export type LegalContractFinding = z.infer<typeof LegalContractFindingSchema>;
 
-/** 985 计量计价键（SSOT） */
-export const LEGAL_METER_KEYS = {
-  CONTRACT_REVIEW: 'legal.contract_review',
-  CONTRACT_DIFF: 'legal.contract_diff',
-  COMPANY_RISK_CHECK: 'legal.company_risk_check',
-  MARKETING_AUDIT: 'legal.marketing_audit',
+/** 903/905 全站统一按量计费：北大法宝与企查查 MCP 具体工具计价键（SSOT） */
+export const LEGAL_MCP_METER_KEYS = {
+  PKULAW_SEARCH_LAWS: 'mcp.pkulaw.search_laws',
+  PKULAW_SEARCH_CASES: 'mcp.pkulaw.search_cases',
+  PKULAW_SEARCH_ADMIN_PENALTIES: 'mcp.pkulaw.search_admin_penalties',
+  QCC_SEARCH_COMPANY: 'mcp.qcc.search_company',
+  QCC_GET_COMPANY_RISK: 'mcp.qcc.get_company_risk',
+  QCC_IPR: 'mcp.qcc.qcc_ipr',
 } as const;
-export type LegalMeterKey = (typeof LEGAL_METER_KEYS)[keyof typeof LEGAL_METER_KEYS];
-
-/** TRIAL 套餐生命周期一次性免费体验配额（PRD BR-05） */
-export const LEGAL_TRIAL_FREE_QUOTAS: Readonly<Record<LegalMeterKey, number>> = {
-  'legal.contract_review': 1,
-  'legal.contract_diff': 1,
-  'legal.company_risk_check': 2,
-  'legal.marketing_audit': 3,
-};
+export type LegalMcpMeterKey = (typeof LEGAL_MCP_METER_KEYS)[keyof typeof LEGAL_MCP_METER_KEYS];
 
 /** 3 秒快扫（0 积分）单租户每日防刷上限 */
 export const LEGAL_QUICK_SCAN_DAILY_LIMIT = {
@@ -224,9 +231,11 @@ export const LEGAL_QUICK_SCAN_DAILY_LIMIT = {
   PAID: 30,
 } as const;
 
-/** 单份合同免费追问上限与简称重试上限 */
+/** 903 标准填表模板导出（0 积分）单租户每日防刷上限 */
+export const LEGAL_TEMPLATE_STANDARD_DAILY_LIMIT = 30;
+
+/** 合同审查简称重试与单轮 MCP 调用上限（已移除 5 次免费追问计数特例） */
 export const LEGAL_REVIEW_LIMITS = {
-  MAX_FOLLOWUPS_PER_REVIEW: 5,
   MAX_COUNTERPARTY_RETRIES: 1,
   MAX_MCP_CALLS_PER_AGENT_TURN: 6,
   AWAITING_CONFIRM_TIMEOUT_MS: 30 * 60 * 1000,
@@ -235,7 +244,7 @@ export const LEGAL_REVIEW_LIMITS = {
 /** PRD 关键统一文案常量（SSOT，禁止前端散落硬编码） */
 export const LEGAL_COPY = {
   DISCLAIMER_INLINE:
-    '以上审查意见基于公开法规与商业实务由 AI 辅助生成，不构成执业律师正式法律意见；涉及大额交易、诉讼仲裁或复杂股权架构请咨询执业律师。',
+    '以上内容由 AI 法务官基于公开法规与企业配置辅助生成，仅供参考，不构成执业律师正式法律意见；重大签约或争议请咨询执业律师。',
   PRIVACY_ASSURANCE:
     '合同原件采用租户物理隔离加密存储，仅用于本次审查；您可随时在档案列表中一键删除并彻底销毁原件。',
   AUTHORITY_DEGRADED:
@@ -243,11 +252,25 @@ export const LEGAL_COPY = {
   COMPANY_DEGRADED:
     '企业工商风控服务暂时繁忙，未能自动核验对方主体风险；合同条款审查已完整生成，您可稍后点击重试核验。',
   INSUFFICIENT_CREDITS:
-    '当前可用积分不足以发起本次深度审查，请先补充积分加油包或升级套餐后再试（本次操作未扣除任何积分）。',
+    '当前积分余额不足以启动本次 AI / 数据服务，请充值后重试。',
   ROLE_DENIED:
-    '当前账号角色无权使用该法务能力，请联系门店店长或老板处理。',
+    '当前角色无权查看合同台账或企业法务底线，请联系企业管理员。',
   RED_COMPANY_WARNING:
     '高危主体预警：对方企业存在重大工商或司法失信风险，强烈建议暂缓预付款或追加实控人连带担保。',
+  LEDGER_EMPTY:
+    '还没有履约中的合同台账。可从已审合同转入、上传历史合同自动提取，或用模板起草一份新合同。',
+  TEMPLATE_AI_CUSTOM_HINT:
+    '开启后将融合公司法务底线并由 AI 定制条款，按模型实际消耗扣分（预计约 2–4 积分），失败不扣分。',
+  LEDGER_EXTRACT_HINT:
+    '自动识别双方、金额、到期日与关键节点，按模型实际消耗扣分（预计约 1–2 积分），识别后可先核对再入账。',
+  PLAYBOOK_LIMIT_REACHED:
+    '已达 20 条上限，请停用或删除不需要的底线后再新增。',
+  SIDEBAR_FORBIDDEN_TITLE:
+    '千万别在聊天里这样说（防书面自认）',
+  SIDEBAR_DEGRADED_NOTICE:
+    '网络波动，已为您切换本地急救防线，请先避开以下自认雷区并稳住顾客情绪。',
+  SIDEBAR_ESCALATE_SUCCESS:
+    '已紧急上报老板并归档，可在电脑端法务合规查看或生成调解协议。',
 } as const;
 
 /** A2UI 业务卡 1：合同审查结果卡（lingshu.business） */

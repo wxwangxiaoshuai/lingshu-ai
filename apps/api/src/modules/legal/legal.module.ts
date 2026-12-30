@@ -10,12 +10,16 @@ import {
   type CredentialVaultService,
   type ResilienceExecutor,
 } from '@lingshu/capability-hub';
+import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import {
   createContractDiffService,
+  createContractLedgerService,
   createContractReviewService,
   createCounterpartyRiskService,
   createLegalAuthorityService,
+  createLegalPlaybookService,
+  createLegalTemplateDraftService,
   createMarketingAuditService,
   type ComplianceDfaPort,
   type LegalAsyncJobPort,
@@ -31,6 +35,7 @@ export interface LegalApiModuleDeps {
   readonly resilienceExecutor: ResilienceExecutor;
   readonly fetchImpl: typeof fetch;
   readonly meteringService?: MeteringService;
+  readonly creditQuery?: Pick<CreditQueryPort, 'getSpendableSummary'>;
   readonly compliancePort?: ComplianceDfaPort;
   readonly fileStorage?: LegalFileStoragePort;
   readonly llm?: LegalLlmPort;
@@ -46,6 +51,7 @@ export function createLegalApiModule(deps: LegalApiModuleDeps) {
     redis: deps.redis,
     credentialVault: deps.credentialVault,
     resilienceExecutor: deps.resilienceExecutor,
+    meteringService: deps.meteringService,
     fetchImpl: deps.fetchImpl,
     logger: deps.logger,
   });
@@ -58,7 +64,7 @@ export function createLegalApiModule(deps: LegalApiModuleDeps) {
   const counterpartyService = createCounterpartyRiskService({
     db: deps.db,
     invoker: platformInvoker,
-    meteringService: deps.meteringService,
+    creditQuery: deps.creditQuery,
   });
 
   const asyncJobs: LegalAsyncJobPort | undefined = deps.queueRegistry
@@ -79,10 +85,11 @@ export function createLegalApiModule(deps: LegalApiModuleDeps) {
         },
         async enqueueFilePurge(input) {
           const q = deps.queueRegistry!.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
+          const entityId = input.entityId || input.reviewId || 'unknown';
           const job = await q.add(ASYNC_WORKLOAD_JOB_NAMES.LEGAL_FILE_PURGE, input, {
-            jobId: `legal_purge_${input.reviewId}`,
+            jobId: `legal_purge_${entityId}`,
           });
-          return String(job.id ?? input.reviewId);
+          return String(job.id ?? entityId);
         },
         async enqueueAwaitingConfirmTimeout(input) {
           const q = deps.queueRegistry!.getQueue(JOB_QUEUES.ASYNC_WORKLOAD);
@@ -95,21 +102,43 @@ export function createLegalApiModule(deps: LegalApiModuleDeps) {
       }
     : undefined;
 
+  const playbookService = createLegalPlaybookService({ db: deps.db });
+
   const contractReviewService = createContractReviewService({
     db: deps.db,
     redis: deps.redis,
     authorityService,
     counterpartyService,
-    meteringService: deps.meteringService,
+    creditQuery: deps.creditQuery,
+    playbookQuery: playbookService,
     fileStorage: deps.fileStorage,
     llm: deps.llm,
     asyncJobs,
   });
 
+  const ledgerService = createContractLedgerService({
+    db: deps.db,
+    redis: deps.redis,
+    creditQuery: deps.creditQuery,
+    fileStorage: deps.fileStorage,
+    asyncJobs,
+    llm: deps.llm,
+  });
+
+  const templateDraftService = createLegalTemplateDraftService({
+    db: deps.db,
+    redis: deps.redis,
+    playbookQuery: playbookService,
+    creditQuery: deps.creditQuery,
+    fileStorage: deps.fileStorage,
+    llm: deps.llm,
+  });
+
   const contractDiffService = createContractDiffService({
     db: deps.db,
-    meteringService: deps.meteringService,
+    creditQuery: deps.creditQuery,
     fileStorage: deps.fileStorage,
+    llm: deps.llm,
     asyncJobs,
   });
 
@@ -117,7 +146,7 @@ export function createLegalApiModule(deps: LegalApiModuleDeps) {
     db: deps.db,
     authorityService,
     compliancePort: deps.compliancePort,
-    meteringService: deps.meteringService,
+    creditQuery: deps.creditQuery,
   });
 
   return {
@@ -128,6 +157,9 @@ export function createLegalApiModule(deps: LegalApiModuleDeps) {
     contractReviewService,
     contractDiffService,
     marketingAuditService,
+    playbookService,
+    ledgerService,
+    templateDraftService,
   };
 }
 

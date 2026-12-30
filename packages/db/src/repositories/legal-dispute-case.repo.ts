@@ -2,6 +2,8 @@ import { and, desc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm
 import type {
   LegalDisputeCaseId,
   LegalDisputeCaseType,
+  LegalDisputeSourceChannel,
+  LegalDisputeStatus,
   StoreId,
   TenantId,
   UserId,
@@ -23,6 +25,10 @@ export const legalDisputeCaseRepository = {
       readonly storeId?: StoreId | null;
       readonly createdBy: UserId;
       readonly caseType: LegalDisputeCaseType;
+      readonly status?: LegalDisputeStatus;
+      readonly sourceChannel?: LegalDisputeSourceChannel;
+      readonly customerName?: string | null;
+      readonly externalUserId?: string | null;
       readonly title: string;
       readonly city?: string | null;
       readonly facts: Record<string, unknown>;
@@ -40,6 +46,10 @@ export const legalDisputeCaseRepository = {
         storeId: input.storeId ?? null,
         createdBy: input.createdBy,
         caseType: input.caseType,
+        status: input.status ?? 'OPEN',
+        sourceChannel: input.sourceChannel ?? 'WORKBENCH',
+        customerName: input.customerName ?? null,
+        externalUserId: input.externalUserId ?? null,
         title: input.title,
         city: input.city ?? null,
         facts: input.facts,
@@ -50,6 +60,38 @@ export const legalDisputeCaseRepository = {
       })
       .returning();
     return rows[0]!;
+  },
+
+  /** 标记客诉/纠纷研判为已妥善处理（903 PC 端弹窗闭环） */
+  async markResolved(
+    tx: AnyDbTx,
+    tenantId: TenantId,
+    caseId: LegalDisputeCaseId,
+    resolvedBy: UserId,
+    resolutionNote?: string,
+  ): Promise<LegalDisputeCaseRow | null> {
+    const scope = createTenantScope(tx, tenantId);
+    const existing = await this.findById(tx, tenantId, caseId);
+    if (!existing) return null;
+    const now = new Date();
+    const nextFacts = resolutionNote
+      ? { ...existing.facts, resolutionNote }
+      : existing.facts;
+    const rows = await scope
+      .update(
+        legalDisputeCases,
+        {
+          status: 'RESOLVED',
+          facts: nextFacts,
+          resolvedAt: now,
+          resolvedBy,
+          updatedAt: now,
+        },
+        eq(legalDisputeCases.id, caseId),
+        isNull(legalDisputeCases.deletedAt),
+      )
+      .returning();
+    return rows[0] ?? null;
   },
 
   async findById(

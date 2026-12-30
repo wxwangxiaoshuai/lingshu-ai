@@ -39,7 +39,17 @@ describe('packages/billing dynamic catalog pricing & eligibility (v2)', () => {
     expect(enterprise.basePriceMicros).toBe(1_999_000_000);
     const lite = DEFAULT_CATALOG_SKUS.find((s) => s.skuCode === 'PLAN_LITE')!;
     expect(lite.cycleDiscounts.firstMonthPromoPriceMicros).toBe(99_000_000);
-    expect(DEFAULT_PRICING_METERS).toHaveLength(17);
+    expect(DEFAULT_PRICING_METERS).toHaveLength(26);
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('mcp.pkulaw.search_laws');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('mcp.pkulaw.search_cases');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('mcp.pkulaw.search_admin_penalties');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('mcp.qcc.search_company');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('mcp.qcc.get_company_risk');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).toContain('mcp.qcc.qcc_ipr');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).not.toContain('legal.contract_review');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).not.toContain('legal.contract_diff');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).not.toContain('legal.company_risk_check');
+    expect(DEFAULT_PRICING_METERS.map((m) => m.meterKey)).not.toContain('legal.marketing_audit');
     expect(DEFAULT_PRICING_METERS.find(m=>m.meterKey==='asset.understand')).toMatchObject({
       mode:'FLAT_UNIT',chargeConfig:{pointsPerUnit:1},freeOnFailure:true,
     });

@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>903 法务合同台账主动预警、高频模板引导起草与企微客诉直通 · 技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#architecture">整体架构</a>
+        <a href="#database">数据结构</a>
+        <a href="#flows">核心流程</a>
+        <a href="#modules">接口与边界</a>
+        <a href="#code">变更与代码</a>
+        <a href="#summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">法务合同台账主动预警、高频模板引导起草与企微客诉直通</h1>
+          <p class="hero-lead">承接一期法务合规底座，构建反 ERP 的合同履约台账与 30/15/7 天幂等主动预警、5 大类 × 15 套中小企业高频模板问答起草、20 条上限企业法务底线（Playbook）、企微 340px 侧边栏客诉一键急救，并将全站法务计费统一收口至模型实耗与 MCP 工具按量体系。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" height="100%" role="img" aria-label="903 法务二期核心闭环架构图">
+              <defs>
+                <marker id="arrow-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <!-- 左侧四大入口 -->
+              <rect x="16" y="20" width="150" height="42" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="91" y="45" text-anchor="middle" font-size="12" fill="var(--doc-text)" font-weight="600">/legal 4 Tab 工作台</text>
+
+              <rect x="16" y="76" width="150" height="42" rx="8" fill="none" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="91" y="101" text-anchor="middle" font-size="12" fill="var(--doc-text)" font-weight="600">企微 340px 客诉急救</text>
+
+              <rect x="16" y="132" width="150" height="42" rx="8" fill="none" stroke="var(--doc-border, #cbd5e1)" stroke-width="1.5"/>
+              <text x="91" y="157" text-anchor="middle" font-size="12" fill="var(--doc-text)">经营驾驶舱 2 新探针</text>
+
+              <rect x="16" y="186" width="150" height="36" rx="8" fill="none" stroke="var(--doc-border, #cbd5e1)" stroke-width="1.5"/>
+              <text x="91" y="208" text-anchor="middle" font-size="11" fill="var(--doc-text)">AI 法务官 sys_legal +3</text>
+
+              <!-- 中央核心域 -->
+              <rect x="220" y="24" width="186" height="114" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="313" y="48" text-anchor="middle" font-size="13" fill="var(--doc-brand)" font-weight="700">Legal 核心域 &amp; 定时巡检</text>
+              <text x="313" y="72" text-anchor="middle" font-size="11" fill="var(--doc-text)">履约台账 · 4类节点 · 30/15/7天</text>
+              <text x="313" y="94" text-anchor="middle" font-size="11" fill="var(--doc-text)">15套模板 · 法定红线 · 0分/AI双模</text>
+              <text x="313" y="116" text-anchor="middle" font-size="11" fill="var(--doc-text)">企业底线 Playbook (8+12≤20)</text>
+
+              <rect x="220" y="154" width="186" height="68" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <text x="313" y="178" text-anchor="middle" font-size="12" fill="var(--doc-brand)" font-weight="600">全站统一按量计费收口</text>
+              <text x="313" y="200" text-anchor="middle" font-size="11" fill="var(--doc-text)">LLM_TOKEN + 6 MCP meterKey</text>
+
+              <!-- 右侧数据与播报 -->
+              <rect x="462" y="24" width="162" height="54" rx="8" fill="none" stroke="var(--doc-border, #cbd5e1)" stroke-width="1.5"/>
+              <text x="543" y="47" text-anchor="middle" font-size="12" fill="var(--doc-text)" font-weight="600">PG 16（4 新表 + RLS）</text>
+              <text x="543" y="65" text-anchor="middle" font-size="10" fill="var(--doc-text)">零物理外键 · 删 trial_quotas</text>
+
+              <rect x="462" y="94" width="162" height="54" rx="8" fill="none" stroke="var(--doc-border, #cbd5e1)" stroke-width="1.5"/>
+              <text x="543" y="117" text-anchor="middle" font-size="12" fill="var(--doc-text)" font-weight="600">946 管家播报（按人隔离）</text>
+              <text x="543" y="135" text-anchor="middle" font-size="10" fill="var(--doc-text)">总部仅老板 · 门店限本店</text>
+
+              <rect x="462" y="164" width="162" height="54" rx="8" fill="none" stroke="var(--doc-border, #cbd5e1)" stroke-width="1.5"/>
+              <text x="543" y="187" text-anchor="middle" font-size="12" fill="var(--doc-text)" font-weight="600">Redis 缓存与防重</text>
+              <text x="543" y="205" text-anchor="middle" font-size="10" fill="var(--doc-text)">24h MCP · 10m 防重 · 日频控</text>
+
+              <!-- 连线 -->
+              <line x1="166" y1="41" x2="216" y2="60" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="166" y1="97" x2="216" y2="97" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="166" y1="153" x2="216" y2="115" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="166" y1="204" x2="216" y2="188" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="406" y1="54" x2="458" y2="51" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="406" y1="96" x2="458" y2="120" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="406" y1="188" x2="458" y2="191" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+            </svg>
+          </div>
+          <figcaption>903 法务二期：四端协同、核心域扩展与全站统一按量计费收口全景</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="architecture">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>复用优先与 MVP 减法</strong>：15 套高频模板元数据沉淀为类型安全静态 Registry（不额外建模板配置表）；30/15/7 天预警幂等戳直接内嵌于 <code>legal_ledger_nodes</code>，避免多余日志表与跨表 JOIN；复用既有 OOXML 内存导出、COS 原件物理销毁与企微侧边栏零透支引擎。</li>
+            <li><strong>全站统一按量计费（零特例）</strong>：彻底删除 4 个孤立打包固定价 <code>legal.*</code>、<code>legal_trial_quotas</code>、5 次免费追问计数与 24h 背调免费重查跳过；所有 LLM 推理走 <code>model-runtime</code> 按 <code>LLM_TOKEN</code> 实耗结算，北大法宝与企查查 6 个 MCP 工具在 <code>PlatformConnectorInvoker</code> 按工具快照 <code>meterKey</code> 统一预冻结结算（缓存命中正常扣分，仅降级/失败 0 扣分）。</li>
+            <li><strong>四重多租户与三角色 × 多门店物理隔离</strong>：全表零物理外键、全逻辑外键建复合索引、全中文 <code>COMMENT</code>、强制 <code>FORCE RLS</code> 与显式 <code>tenantId</code>；总部级合同（<code>store_id IS NULL</code>）仅限老板，门店级合同限定老板 + 本店有效店长，运营在 PC 端 API 403、946 零投递、908 物理不查表，仅在企微侧边栏享有客诉急救与上报权限。</li>
+            <li><strong>V4 视觉红线</strong>：零紫色、零原生表单控件、零侧滑抽屉（全部采用居中 <code>Modal</code>）、全站 AI 按钮纯明亮科技蓝（<code>bg-brand</code> + <code>Sparkles</code>）、列表主行严禁裸 ID。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模块职责与单向依赖边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 903 模块职责与单向依赖
+  subgraph FE["多端视图"]
+    WM["web-merchant /legal 4 Tab"]
+    WS["web-merchant 企微侧边栏 340px"]
+    WD["web-merchant 经营驾驶舱"]
+    WA["web-admin 计价配置中心"]
+  end
+  subgraph API["apps/api 物理分域入口"]
+    MR["/api/v1/merchant/legal/*"]
+    SR["/api/v1/wecom-sidebar/single-chat/*"]
+    DR["/api/v1/merchant/dashboard/snapshot"]
+  end
+  subgraph CORE["core-domains &amp; capability-hub"]
+    LS["legal 域：台账 / 15套模板 / Playbook / 905收口"]
+    WCS["wecom 域：客诉急救 (8s降级) + 10m防重上报"]
+    PCI["PlatformConnectorInvoker：MCP meterKey 结算"]
+  end
+  subgraph WORKERS["job-worker &amp; agent-worker"]
+    CRON["08:30 CST 幂等巡检"]
+    PACK["sys_legal +3 受控工具"]
+  end
+  WM --&gt; MR --&gt; LS
+  WS --&gt; SR --&gt; WCS
+  WD --&gt; DR
+  LS --&gt; PCI
+  CRON --&gt; LS
+  PACK --&gt; LS
+  WA -.-&gt; PCI</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="database">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构设计（Migration 0071）</h2>
+          <p>新增 4 张强租户表（均无物理外键、全表全字段中文 <code>COMMENT</code>、启用 <code>FORCE ROW LEVEL SECURITY</code>），扩展 <code>legal_dispute_cases</code> 承接企微客诉上报与 PC 端弹窗闭环、扩展 <code>wecom_sidebar_ai_usage_monthly.complaint_aid_count</code> 支撑客诉急救计数，存量归档旧 4 条 <code>legal.*</code> 计价规则，并彻底 <code>DROP TABLE legal_trial_quotas</code>。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>新增 4 张法务业务表与既有表扩展关系（逻辑外键 + 部分唯一索引）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+  accTitle: 903 数据库 ER 关系图
+  legal_contract_ledgers ||--o{ legal_ledger_nodes : "1:N 最多12节点"
+  legal_contract_reviews ||--o| legal_contract_ledgers : "0..1 source_review_id部分唯一"
+  legal_template_drafts ||--o| legal_contract_ledgers : "0..1 source_draft_id部分唯一"
+
+  legal_contract_ledgers {
+    text id PK "lcl_xxx"
+    text tenant_id "租户ID"
+    text store_id "门店ID 空=总部级"
+    varchar source_type "REVIEW_905|TEMPLATE_903|UPLOAD_AI|MANUAL"
+    text source_review_id UK "905来源ID"
+    text source_draft_id UK "903来源ID"
+    text renewed_from_ledger_id "续约前序台账ID"
+    varchar title "合同名称"
+    varchar counterparty_name "相对方名称"
+    bigint amount_cents "合同金额 分"
+    date effective_date "生效日"
+    date expiry_date "到期日"
+    varchar status "ACTIVE|EXPIRING_SOON|PENDING_DATE|RENEWED|TERMINATED"
+  }
+
+  legal_ledger_nodes {
+    text id PK "lln_xxx"
+    text tenant_id "租户ID"
+    text ledger_id FK "所属台账ID"
+    varchar node_type "CONTRACT_EXPIRY|AUTO_RENEW_NOTICE|PAYMENT_DUE|WARRANTY_OR_PROBATION"
+    date due_date "目标自然日"
+    varchar status "PENDING|DONE|IGNORED"
+    timestamptz alert_d30_sent_at "30天档幂等戳"
+    timestamptz alert_d15_sent_at "15天档幂等戳"
+    timestamptz alert_d7_sent_at "7天档幂等戳"
+  }
+
+  legal_template_drafts {
+    text id PK "ltd_xxx"
+    text tenant_id "租户ID"
+    varchar template_code "15套模板编码"
+    varchar mode "STANDARD|AI_CUSTOM"
+    jsonb rendered_clauses_json "结构化条款 支持0分微调重导"
+    int charged_points "实耗积分"
+    text linked_ledger_id "已转入台账ID"
+  }
+
+  legal_playbook_rules {
+    text id PK "lpb_xxx"
+    text tenant_id "租户ID"
+    varchar preset_code UK "8条预置编码 自定义NULL"
+    varchar title "底线标题"
+    text rule_text "底线规则正文"
+    jsonb contract_types "适用合同类型"
+    boolean enabled "是否启用"
+  }
+
+  legal_dispute_cases {
+    text id PK "既有表扩展"
+    varchar status "OPEN|RESOLVED"
+    varchar source_channel "WORKBENCH|WECOM_SIDEBAR|LEGAL_PAGE"
+    varchar customer_name "客户可读昵称"
+    varchar external_user_id "企微外部联系人ID"
+  }</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="flows">
+          <h2><span data-icon="flow" aria-hidden="true"></span>核心业务与计费数据流</h2>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>全站统一按量计费链路：最前置只读预检 + LLM_TOKEN + MCP 工具 meterKey（缓存命中扣分、降级 0 扣分）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 905 与 903 统一按量计费时序
+  participant Biz as 法务业务服务
+  participant CQ as CreditQueryPort
+  participant MR as model-runtime
+  participant PCI as PlatformConnectorInvoker
+  participant Meter as MeteringService
+  participant Redis as Redis 24h缓存
+  participant MCP as 北大法宝/企查查 MCP
+
+  Biz-&gt;&gt;CQ: 1. 最前置只读积分预检 (availablePoints &gt;= 1)
+  Biz-&gt;&gt;MR: 2. LLM 推理 (自动按实际 LLM_TOKEN 结算，CREDIT_INSUFFICIENT 透出)
+  Biz-&gt;&gt;PCI: 3. 调用外部付费 MCP 工具 (全仓4处生产装配必注 meteringService)
+  PCI-&gt;&gt;Redis: 查 24h 平台脱敏缓存
+  alt 缓存命中
+    PCI-&gt;&gt;Meter: estimateAndHold + settleCommit(qty=1) 正常扣分 (cacheHit=true, 上游成本=0)
+  else 缓存未命中
+    PCI-&gt;&gt;PCI: 前置校验 resolveRuntimeAuth (未配凭证直接降级，0 Hold)
+    PCI-&gt;&gt;Meter: estimateAndHold(toolSnap.meterKey, qty=1)
+    PCI-&gt;&gt;MCP: 经 ResilienceExecutor 限时 10s 调用
+    alt 上游成功
+      PCI-&gt;&gt;Redis: 回写 24h 脱敏缓存
+      PCI-&gt;&gt;Meter: settleCommit(holdId) 正常扣分
+    else 熔断 / 超时 / 失败 (try/finally 兜底)
+      PCI-&gt;&gt;Meter: releaseHold(holdId) 100% 退还 (0 扣分，零泄漏)
+    end
+  end</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>每日 08:30 CST 履约节点幂等巡检与 946 按人/多门店隔离投递</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+  accTitle: 合同履约主动预警巡检流程
+  A["08:30 Asia/Shanghai Cron"] --&gt; B["PlatformTx 分页扫到期租户"]
+  B --&gt; C["TenantTx 查 due_date &lt;= todayCN+30d 的 PENDING 节点"]
+  C --&gt; D["按 daysLeft 匹配 D7/D15/D30"]
+  D --&gt; E["条件原子 UPDATE WHERE alert_dXX_sent_at IS NULL RETURNING"]
+  E --&gt;|已发送| F["静默幂等跳过"]
+  E --&gt;|占位成功| G["同步推进 ACTIVE-&gt;EXPIRING_SOON + 按权限路由"]
+  G --&gt; H["总部仅老板 / 门店限老板+本店店长 / 运营0投递"]
+  H --&gt; I["按人合并同日多条写入 proactive_broadcast_items"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>关键接口、权限与降级边界</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>能力域</th>
+                  <th>入口 / 调度</th>
+                  <th>权限与隔离不变量</th>
+                  <th>失败恢复 / 降级</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>合同履约台账</strong></td>
+                  <td><code>/api/v1/merchant/legal/ledgers*</code></td>
+                  <td><code>legal.contract.review</code>（运营 403）；店长限本门店且禁看总部级；<code>filter=expiring</code> 按节点实时动态计算</td>
+                  <td>AI 抽要素失败保留手工填写；软删入队泛化 <code>LEGAL_FILE_PURGE(entityId)</code> 销毁 COS 原件；消警调 <code>invalidateDashboardSnapshotCache</code></td>
+                </tr>
+                <tr>
+                  <td><strong>15 套模板起草</strong></td>
+                  <td><code>/api/v1/merchant/legal/templates*</code></td>
+                  <td><code>legal.contract.review</code>；法定硬红线前后端同源 0 分拦截；标准版日限 30 份（0 积分）</td>
+                  <td>AI 定制积分不足原位拦截且保留表单允许切回 0 分标准版；生成后微调与重导 0 积分不重跑 LLM</td>
+                </tr>
+                <tr>
+                  <td><strong>企业法务底线</strong></td>
+                  <td><code>/api/v1/merchant/legal/playbooks*</code></td>
+                  <td>老板读写（<code>legal.sensitive.manage</code>），店长只读，运营 403；8 预置不可删 + 最多 12 自定义 ≤ 20</td>
+                  <td>停用或修改底线仅影响后续新任务，严禁回溯改写历史已审合同结论</td>
+                </tr>
+                <tr>
+                  <td><strong>企微客诉急救</strong></td>
+                  <td><code>/api/v1/wecom-sidebar/single-chat/complaint-*</code></td>
+                  <td>全角色含运营可用；复用侧边栏既有 AI 额度（扩展 <code>complaint_aid_count</code>）；全部话术强制过 980 合规闸门</td>
+                  <td>8s <code>AbortController</code> 超时立即中止底层请求并释冻 Hold，降级返回本地确定性禁说雷区；10 分钟防重上报老板</td>
+                </tr>
+                <tr>
+                  <td><strong>经营驾驶舱探针</strong></td>
+                  <td><code>/api/v1/merchant/dashboard/snapshot</code></td>
+                  <td><code>store_operator</code> 物理不查表；店长仅查授权门店；<code>LEGAL_CONTRACT_EXPIRING</code> 不强切整屏救火态</td>
+                  <td>复用 60s 租户缓存，台账消警与客诉上报/处理主动清理租户快照缓存</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更清单与核心代码设计</h2>
+          <pre><code class="language-diff">+ packages/db/migrations/0071_legal_ledger_templates_playbook.sql  # 4新表 + 扩展dispute/wecom_usage + 归档旧4条legal.* + 删trial_quotas
++ packages/shared/src/legal-ledger.ts                              # 台账/节点/客诉急救 SSOT Zod 契约
++ packages/shared/src/legal-playbook.ts                            # 8条预置企业法务底线与容量常量
++ packages/shared/src/legal-template-rules.ts                      # 法定硬红线校验纯函数（前后端同源）
+! packages/billing/src/domain/catalog-seed-data.ts                 # 删4个旧legal.*，增6个MCP工具meterKey（同步改catalog-pricing.test.ts）
+! packages/db/src/seeds/capability-connectors.seed.ts              # 存量增量回填6工具meterKey（严格匹配qcc-ipr）
+! packages/capability-hub/src/services/platform-connector-invoker.service.ts  # 前置凭证检查+try/finally防Hold泄漏+删除billingMode
+! packages/core-domains/src/legal/adapters.ts                      # CREDIT_INSUFFICIENT显式rethrow + 回传chargedPoints
+! apps/{api,job-worker,agent-worker}                               # 全仓4处必注meteringService + 3处必注creditQuery + WecomModelPort适配
+- packages/db/src/repositories/legal-trial-quota.repo.ts           # 彻底移除体验次数特例仓储
+- packages/core-domains/src/legal/domain/cancel-billing.ts         # 移除分段取消折算特例
++ packages/core-domains/src/legal/domain/template-registry.ts      # 5大类×15套模板静态Registry
++ packages/core-domains/src/legal/domain/alert-recipient-router.ts # 按人/多门店零越权投递纯函数
++ packages/core-domains/src/legal/services/contract-ledger.service.ts
++ packages/core-domains/src/legal/services/template-draft.service.ts
++ packages/core-domains/src/legal/services/playbook.service.ts
++ packages/core-domains/src/wecom/domain/complaint-first-aid.ts    # 4场景本地确定性禁说雷区兜底库
+! packages/core-domains/src/wecom/services/wecom-sidebar-copilot.service.ts # 客诉急救(980合规闸门+8s AbortSignal)+10m防重上报
++ apps/job-worker/src/handlers/legal-ledger-alert-sweep.handler.ts # 每日08:30 CST幂等巡检 + 推进EXPIRING_SOON
+! apps/api/src/modules/dashboard/dashboard-snapshot.service.ts     # 2法务探针 + 非救火态边界 + invalidateDashboardSnapshotCache
+! apps/agent-worker/src/system-packs/sys-legal.pack.ts             # +3受控工具(台账/模板/底线)
+! apps/web-merchant/src/pages/legal/MerchantLegalPage.tsx          # 升级4 Tab + 零抽屉居中Modal矩阵
+! apps/web-merchant/src/pages/wecom-sidebar/SingleChatCopilotView.tsx # 340px 第3模式「客诉急救」</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段">
+              <button type="button" role="tab" aria-selected="true" data-tab="mcp-billing">MCP 按量结算</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="recipient-router">按人隔离投递</button>
+              <button type="button" role="tab" aria-selected="false" data-tab="hard-rules">法定硬红线校验</button>
+            </div>
+            <div role="tabpanel" data-panel="mcp-billing">
+              <pre><code class="language-ts">// 拟议代码：PlatformConnectorInvoker（前置凭证防Hold泄漏 + 缓存命中扣分 + try/finally兜底）
+if (ttl &gt; 0) {
+  const cached = await deps.redis.get(cacheKey).catch(() =&gt; null);
+  if (cached) {
+    await acquireHoldIfMetered(); // 命中 24h 平台缓存仍正常扣分，仅省上游采购成本
+    try {
+      const chargedPoints = await commitIfHeld();
+      await writeAuditSafe(connector, input, { status: 'SUCCESS', cacheHit: true, meterKey, chargedPoints, estimatedCostMicros: 0 });
+      return { ok: true, data: parseJsonOrText(cached), cacheHit: true, chargedPoints, estimatedCostMicros: 0 };
+    } finally {
+      await releaseIfHeld('CACHE_COMMIT_ABORTED');
+    }
+  }
+}
+// 未命中缓存：先检查 resolveRuntimeAuth（未配凭证直接降级返回，0 Hold）；就绪后再 acquireHoldIfMetered + try/finally releaseIfHeld</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="recipient-router" hidden>
+              <pre><code class="language-ts">// 拟议代码：resolveLegalAlertRecipients（946 播报零越权投递不变量）
+export function resolveLegalAlertRecipients(
+  users: readonly ActiveTenantUser[],
+  targetStoreId: StoreId | null,
+): UserId[] {
+  const recipients: UserId[] = [];
+  for (const u of users) {
+    if (u.status !== 'ACTIVE') continue;
+    if (u.role === 'tenant_owner') {
+      recipients.push(u.userId);
+      continue;
+    }
+    // 总部级合同 (targetStoreId === null) 严禁投递店长；运营全场景物理排除
+    if (u.role === 'store_manager' &amp;&amp; targetStoreId !== null &amp;&amp; u.storeId === targetStoreId) {
+      recipients.push(u.userId);
+    }
+  }
+  return recipients;
+}</code></pre>
+            </div>
+            <div role="tabpanel" data-panel="hard-rules" hidden>
+              <pre><code class="language-ts">// 拟议代码：validateTemplateHardRules（《劳动合同法》第 19 条等 0 积分硬红线）
+if (templateCode === 'tpl_fulltime_labor') {
+  const termMonths = Number(vars.contractTermMonths ?? 0);
+  const probationMonths = Number(vars.probationMonths ?? 0);
+  if (probationMonths &gt; 0 &amp;&amp; termMonths &gt; 0) {
+    const maxProbation = termMonths &lt; 3 ? 0 : termMonths &lt; 12 ? 1 : termMonths &lt; 36 ? 2 : 6;
+    if (probationMonths &gt; maxProbation) {
+      issues.push({
+        field: 'probationMonths',
+        severity: 'BLOCK',
+        message: `依据《劳动合同法》第 19 条，${termMonths} 个月期限合同试用期不得超过 ${maxProbation} 个月`,
+      });
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案在最小必要复杂度内完成 903 全部闭环：以 4 张强租户表 + 15 套静态模板 Registry + 内嵌 3 档幂等时间戳替代重型配置与日志表；通过统一收口 905/903 至全站 <code>LLM_TOKEN</code> + 6 个 MCP <code>meterKey</code> 彻底清零历史计费特例债；并以纯函数路由、8 秒本地降级兜底与 V4 零抽屉居中弹窗保障多门店安全隔离与一线实战体验。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

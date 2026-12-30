@@ -20,6 +20,7 @@ export interface WecomNurtureChatClient {
           readonly parentBizKey: string;
           readonly parentHoldId: import('@lingshu/shared').HoldId;
         };
+        readonly signal?: AbortSignal;
       },
     ): Promise<{
       readonly text: string;
@@ -315,6 +316,53 @@ export function createWecomModelNurtureAdapter(client: WecomNurtureChatClient): 
         candidates: list.length > 0 ? list : [{ styleLabel: '合规润色版', text: input.draftText.slice(0, 500) }],
         usage: {
           invocationId: res.meta.invocationId ?? 'wecom_sidebar_polish',
+          modelKey: res.meta.modelKey ?? 'chat.fast',
+          capabilityFamily: 'LLM',
+          points: res.meta.chargedPoints ?? 1,
+          costCnyMicros: res.meta.costCnyMicros ?? 0,
+        },
+      };
+    },
+
+    async generateComplaintFirstAid(ctx, input) {
+      const policyDesc =
+        input.policySnippets.length > 0 ? input.policySnippets.slice(0, 2).join('\n---\n') : '无补充退费政策';
+      const invokePromise = client.chat.invoke(ctx, {
+        target: { mode: 'profile', profileKey: 'chat.fast' },
+        idempotencyKey: `${input.billingContext.parentBizKey}:complaint_aid`,
+        maxOutputTokens: 700,
+        billingContext: input.billingContext,
+        signal: input.signal,
+        messages: [
+          {
+            role: 'system',
+            content:
+              '你是畅营家 AI 法务官与门店客诉急救专家。请针对一线企微单聊客诉现场，输出：① forbiddenPhrases（2-3条红字绝对禁说自认雷区）；② safeScripts（2条安全降火话术：稳妥降温版、转线下核实版，严禁自认违约/质量缺陷、严禁霸王条款及广告法极限词）；③ evidenceTips（2条现场取证要点）。仅输出严格 JSON：{"forbiddenPhrases":[string],"safeScripts":[{"styleLabel":string,"text":string}],"evidenceTips":[string]}。',
+          },
+          {
+            role: 'user',
+            content: `场景：${input.scene}\n客户背景：${input.customerContext}\n顾客原话：${input.customerMessage}\n门店退费/售后政策：\n${policyDesc}`,
+          },
+        ],
+      });
+      const res = await invokePromise;
+      const parsed = parseJsonObject<{
+        forbiddenPhrases?: string[];
+        safeScripts?: Array<{ styleLabel?: string; text?: string }>;
+        evidenceTips?: string[];
+      }>(res.text);
+      return {
+        forbiddenPhrases: (parsed?.forbiddenPhrases ?? []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 3),
+        safeScripts: (parsed?.safeScripts ?? [])
+          .filter((s): s is { styleLabel?: string; text: string } => typeof s?.text === 'string' && s.text.trim().length > 0)
+          .slice(0, 2)
+          .map((s, idx) => ({
+            styleLabel: s.styleLabel?.trim() || (idx === 0 ? '稳妥降温版' : '转线下核实版'),
+            text: s.text.trim().slice(0, 500),
+          })),
+        evidenceTips: (parsed?.evidenceTips ?? []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 2),
+        usage: {
+          invocationId: res.meta.invocationId ?? 'wecom_sidebar_complaint_aid',
           modelKey: res.meta.modelKey ?? 'chat.fast',
           capabilityFamily: 'LLM',
           points: res.meta.chargedPoints ?? 1,

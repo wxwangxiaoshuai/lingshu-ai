@@ -172,3 +172,31 @@ export async function exportContractDocxBuffer(params: {
   const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   return { buffer, degradedAnchorsCount: unmatched.length };
 }
+
+/**
+ * 903 模板起草结构化 .docx 导出引擎（0 积分，内存构建含标题、编号条款、签字盖章栏与固定免责）
+ */
+export async function buildStructuredDocxBuffer(params: {
+  readonly title: string;
+  readonly clauses: readonly { readonly heading: string; readonly body: string }[];
+  readonly customSummary?: string | null;
+  readonly disclaimer: string;
+}): Promise<Buffer> {
+  const parts: string[] = [buildParagraphXml(params.title, { bold: true })];
+  if (params.customSummary?.trim()) {
+    parts.push(buildParagraphXml(`【AI 定制与企业底线落地摘要】${params.customSummary.trim()}`));
+  }
+  for (const clause of params.clauses) {
+    if (clause.heading.trim()) {
+      parts.push(buildParagraphXml(clause.heading.trim(), { bold: true }));
+    }
+    for (const line of clause.body.split('\n')) {
+      if (line.trim()) parts.push(buildParagraphXml(line.trim()));
+    }
+  }
+  parts.push(buildParagraphXml('【签字盖章栏】', { bold: true }));
+  parts.push(buildParagraphXml('甲方（签字/盖章）：____________________    签署日期：____年____月____日'));
+  parts.push(buildParagraphXml('乙方（签字/盖章）：____________________    签署日期：____年____月____日'));
+  parts.push(buildParagraphXml(`【免责声明】${params.disclaimer}`));
+  return buildMinimalDocxBuffer(parts.join(''));
+}

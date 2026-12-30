@@ -74,3 +74,6 @@ export * from './audit-log.js';
 export * from './admin-members.js';
 export * from './dashboard.js';
 export * from './legal.js';
+export * from './legal-ledger.js';
+export * from './legal-playbook.js';
+export * from './legal-template-rules.js';

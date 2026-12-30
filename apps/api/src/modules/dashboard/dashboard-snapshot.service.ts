@@ -275,7 +275,11 @@ export function createDashboardSnapshotService(deps: DashboardSnapshotServiceDep
         ),
       ),
       withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const probe = await dashboardAlertsRepository.probeAlerts(tx, ctx.tenantId, effectiveStoreIds, now);
+        const probe = await dashboardAlertsRepository.probeAlerts(tx, ctx.tenantId, effectiveStoreIds, now, {
+          includeLegalProbes: ctx.role !== 'store_operator',
+          isOwner: ctx.role === 'tenant_owner',
+          isPartialStoreScope,
+        });
         const onboarding = await dashboardAlertsRepository.probeOnboardingState(tx, ctx.tenantId, effectiveStoreIds);
         const latestBriefRaw = await dashboardAlertsRepository.getLatestBriefForUser(tx, ctx.tenantId, ctx.userId);
         return { probe, onboarding, latestBriefRaw };
@@ -518,8 +522,10 @@ export function createDashboardSnapshotService(deps: DashboardSnapshotServiceDep
         }),
       );
 
-      // 5. 经营态自适应判定：红灯救火态优先于冷启动，冷启动需同时满足零业务数据且无任何异常
-      const hasCriticalAlert = alerts.some((a) => a.severity === 'CRITICAL');
+      // 5. 经营态自适应判定：LEGAL_CONTRACT_EXPIRING 不强制整屏切入救火态（PRD FR-C02）
+      const hasCriticalAlert = alerts.some(
+        (a) => a.severity === 'CRITICAL' && a.code !== 'LEGAL_CONTRACT_EXPIRING',
+      );
       const isColdStart = core.isColdStart && alerts.length === 0;
       const viewMode: DashboardViewMode = hasCriticalAlert
         ? 'FIREFIGHT'

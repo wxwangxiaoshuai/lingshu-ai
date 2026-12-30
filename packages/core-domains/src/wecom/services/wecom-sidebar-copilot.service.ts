@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getWecomPlanEntitlements } from '@lingshu/billing';
 import {
+  legalDisputeCaseRepository,
   proactiveBroadcastRepository,
   storeRepository,
   userRepository,
@@ -13,14 +14,16 @@ import {
   type LingShuDb,
   type TenantTx,
 } from '@lingshu/db';
-import type { DistributedLockPort, RedisHandle } from '@lingshu/redis';
+import { invalidateDashboardSnapshotCache, type DistributedLockPort, type RedisHandle } from '@lingshu/redis';
 import {
   AppError,
   ASYNC_WORKLOAD_JOB_NAMES,
   getLeadSourceChannelLabel,
   IdFactory,
   JOB_QUEUES,
+  LEGAL_COPY,
   RedisKeys,
+  WECOM_COMPLAINT_SCENE_LABELS,
   type AssetId,
   type ComplianceAnnotationItem,
   type JobQueuePort,
@@ -33,14 +36,21 @@ import {
   type SidebarAiAssistResultDto,
   type SidebarAssetItemDto,
   type SidebarBrandCardDto,
+  type SidebarComplaintEscalateBody,
+  type SidebarComplaintEscalateResultDto,
+  type SidebarComplaintFirstAidBody,
+  type SidebarComplaintFirstAidResultDto,
   type SidebarPresetCapsuleDto,
   type SidebarSingleBriefDto,
   type StoreId,
   type TenantContext,
   type TenantId,
   type TraceId,
+  type UserId,
   type WecomSidebarProgressAction,
 } from '@lingshu/shared';
+import { resolveLegalAlertRecipients } from '../../legal/domain/alert-recipient-router.js';
+import { getLocalComplaintFallback } from '../domain/complaint-first-aid.js';
 import type { MeteringService } from '../../catalog-pricing/metering.service.js';
 import type { CreditQueryPort } from '../../credit/credit-query.port.js';
 import type { LeadSidebarPort } from '../../lead/lead-sidebar.port.js';
@@ -271,7 +281,7 @@ export function createWecomSidebarCopilotService(deps: WecomSidebarCopilotServic
     principal: WecomSidebarPrincipal,
     ctx: TenantContext,
     input: {
-      readonly kind: 'REPLY' | 'POLISH' | 'NOTE';
+      readonly kind: 'REPLY' | 'POLISH' | 'NOTE' | 'COMPLAINT_AID';
       readonly idempotencyKey: string;
       readonly runLlmAndCompliance: (billingRef: {
         readonly mode: 'AGGREGATE_TO_PARENT';
@@ -1538,6 +1548,255 @@ export function createWecomSidebarCopilotService(deps: WecomSidebarCopilotServic
                 })),
             }
           : {}),
+      };
+    },
+
+    /** Feature 903：企微单聊侧边栏（340px）客诉急救（复用侧边栏日额度 + 8s AbortSignal 超时降级 + 980 合规闸门） */
+    async runSingleChatComplaintFirstAid(
+      principal: WecomSidebarPrincipal,
+      traceId: TraceId,
+      input: SidebarComplaintFirstAidBody,
+    ): Promise<SidebarComplaintFirstAidResultDto> {
+      const ctx = buildSidebarTenantContext(principal, traceId);
+      const brief = await this.getSingleChatBrief(principal, input.externalUserId);
+      const fallback = getLocalComplaintFallback(input.scene);
+
+      try {
+        const exec = await executeSidebarAiWithZeroOverdraft(principal, ctx, {
+          kind: 'COMPLAINT_AID',
+          idempotencyKey:
+            input.idempotencyKey ?? `sidebar:aid:${principal.tenantId}:${principal.wecomMemberId}:${Date.now()}`,
+          runLlmAndCompliance: async (billingRef) => {
+            const policySnippets = deps.kbSearchPort
+              ? (
+                  await deps.kbSearchPort
+                    .search(ctx, {
+                      query: '退费 售后 客诉 退款政策',
+                      storeId: principal.storeScope.resolvedStoreId ?? undefined,
+                      topK: 2,
+                    })
+                    .catch(() => [])
+                ).map((s) => `${s.title}：${s.content.slice(0, 200)}`)
+              : [];
+
+            if (!deps.modelPort.generateComplaintFirstAid) {
+              throw new Error('COMPLAINT_AID_MODEL_NOT_CONFIGURED');
+            }
+
+            const ac = new AbortController();
+            const timer = setTimeout(() => ac.abort(new Error('COMPLAINT_AID_TIMEOUT')), 8_000);
+            let generated;
+            try {
+              generated = await deps.modelPort.generateComplaintFirstAid(ctx, {
+                scene: input.scene,
+                customerMessage: input.customerMessage,
+                customerContext: `客户：${brief.contact.displayName}；门店：${brief.contact.storeName ?? '默认门店'}；阶段：${brief.stage ?? '未建档'}；近况：${brief.briefLines.slice(0, 2).join('；')}`,
+                policySnippets,
+                billingContext: billingRef,
+                signal: ac.signal,
+              });
+            } finally {
+              clearTimeout(timer);
+            }
+
+            const candidateScripts =
+              generated.safeScripts.length > 0 ? generated.safeScripts.slice(0, 2) : fallback.safeScripts;
+            const safeScripts: Array<{ readonly styleLabel: string; readonly text: string; readonly compliancePassed: boolean }> = [];
+            for (const [idx, script] of candidateScripts.entries()) {
+              const chk = await deps.complianceGuard.checkFields(ctx, {
+                text: script.text,
+                channel: 'WECHAT_PRIVATE',
+                scene: 'private_assist',
+                aiDisclosureIncluded: true,
+              });
+              if (chk.decision === 'PASS') {
+                safeScripts.push({ styleLabel: script.styleLabel, text: script.text, compliancePassed: true });
+              } else {
+                const rw = await deps.complianceGuard.rewriteFields(ctx, {
+                  text: script.text,
+                  mode: 'auto',
+                  channel: 'WECHAT_PRIVATE',
+                });
+                const candidateText = rw.rewrittenText?.trim();
+                const recheck = candidateText
+                  ? await deps.complianceGuard.checkFields(ctx, {
+                      text: candidateText,
+                      channel: 'WECHAT_PRIVATE',
+                      scene: 'private_assist',
+                      aiDisclosureIncluded: true,
+                    })
+                  : null;
+                safeScripts.push(
+                  recheck?.decision === 'PASS' && candidateText
+                    ? { styleLabel: script.styleLabel, text: candidateText, compliancePassed: true }
+                    : { ...fallback.safeScripts[idx % fallback.safeScripts.length]!, compliancePassed: true },
+                );
+              }
+            }
+
+            return {
+              result: {
+                degraded: false,
+                forbiddenPhrases:
+                  generated.forbiddenPhrases.length > 0 ? generated.forbiddenPhrases.slice(0, 3) : fallback.forbiddenPhrases,
+                safeScripts,
+                evidenceTips:
+                  generated.evidenceTips.length > 0 ? generated.evidenceTips.slice(0, 2) : fallback.evidenceTips,
+                disclaimer: LEGAL_COPY.DISCLAIMER_INLINE,
+              },
+              actualPoints: generated.usage.points,
+              costCnyMicros: generated.usage.costCnyMicros,
+              breakdown: [generated.usage],
+            };
+          },
+        });
+        return { ...exec.data, quotaRemaining: exec.quotaRemaining };
+      } catch (err) {
+        if (
+          err instanceof AppError &&
+          ['WECOM_SIDEBAR_AI_QUOTA_EXCEEDED', 'BILLING_INSUFFICIENT_CREDITS', 'CREDIT_ACCOUNT_FROZEN'].includes(err.code)
+        ) {
+          throw err;
+        }
+        deps.logger.warn(
+          { err, traceId, tenantId: principal.tenantId },
+          '企微客诉急救模型超时/异常，已自动切换本地急救防线',
+        );
+        return {
+          degraded: true,
+          degradedNotice: LEGAL_COPY.SIDEBAR_DEGRADED_NOTICE,
+          forbiddenPhrases: fallback.forbiddenPhrases,
+          safeScripts: fallback.safeScripts,
+          evidenceTips: fallback.evidenceTips,
+          disclaimer: LEGAL_COPY.DISCLAIMER_INLINE,
+          quotaRemaining: brief.aiQuotaState.remaining,
+        };
+      }
+    },
+
+    /** Feature 903：企微侧边栏高危客诉一键上报老板并留档（10m 防重 + 946 按门店投递 + 失效 908 缓存） */
+    async escalateSingleChatComplaint(
+      principal: WecomSidebarPrincipal,
+      traceId: TraceId,
+      input: SidebarComplaintEscalateBody,
+    ): Promise<SidebarComplaintEscalateResultDto> {
+      const brief = await this.getSingleChatBrief(principal, input.externalUserId);
+      // 严禁非老板信任客户端请求体 input.storeId，防止篡改归属门店并越权通知他店店长
+      const authoritativeStoreId = (brief.contact.storeId ?? principal.storeScope.resolvedStoreId ?? null) as StoreId | null;
+      if (
+        principal.boundRole !== 'tenant_owner' &&
+        input.storeId &&
+        input.storeId !== authoritativeStoreId
+      ) {
+        throw AppError.forbidden('当前账号仅可上报所属门店的客户客诉');
+      }
+      const targetStoreId = (
+        principal.boundRole === 'tenant_owner'
+          ? (input.storeId ?? authoritativeStoreId)
+          : authoritativeStoreId
+      ) as StoreId | null;
+
+      const dedupKey = RedisKeys.legalComplaintEscalateDedup(principal.tenantId, input.externalUserId);
+      const existingCaseId = await deps.redis.get(dedupKey).catch(() => null);
+      if (existingCaseId) {
+        return {
+          caseId: existingCaseId,
+          deduplicated: true,
+          message: '该客户 10 分钟内已上报老板并留档，无需重复提交',
+        };
+      }
+
+      const caseId = IdFactory.legalDisputeCase();
+      const acquired = await deps.redis.set(dedupKey, caseId, 'EX', 600, 'NX').catch(() => 'OK');
+      if (!acquired) {
+        const hit = await deps.redis.get(dedupKey).catch(() => null);
+        return {
+          caseId: hit ?? caseId,
+          deduplicated: true,
+          message: '该客户 10 分钟内已上报老板并留档，无需重复提交',
+        };
+      }
+
+      const fallback = getLocalComplaintFallback(input.scene);
+      const sceneLabel = WECOM_COMPLAINT_SCENE_LABELS[input.scene];
+      const customerName = brief.contact.displayName || '企微客户';
+      const title = `企微一线高危客诉：${customerName}（${sceneLabel}）`;
+      const payload = input.firstAidPayload;
+
+      try {
+        await withTenantTransaction(deps.db, principal.tenantId, async (tx) => {
+          await legalDisputeCaseRepository.create(tx, principal.tenantId, {
+            id: caseId,
+            storeId: targetStoreId,
+            createdBy: (principal.boundUserId ?? ('usr_wecom_sidebar' as UserId)) as UserId,
+            caseType: 'COMPLAINT_12315',
+            status: 'OPEN',
+            sourceChannel: 'WECOM_SIDEBAR',
+            customerName,
+            externalUserId: input.externalUserId,
+            title,
+            facts: {
+              scene: input.scene,
+              sceneLabel,
+              customerMessage: input.customerMessage,
+              reportedByMemberName: principal.memberName,
+              storeName: brief.contact.storeName,
+            },
+            playbookPayload: {
+              riskAssessment: `一线员工 ${principal.memberName} 在企微单聊触发「${sceneLabel}」紧急上报，请尽快跟进处理并在电脑端生成和解协议或标记已处理。`,
+              safeScripts: (payload?.safeScripts ?? fallback.safeScripts).map((s) => s.text),
+              forbiddenPhrases: [...(payload?.forbiddenPhrases ?? fallback.forbiddenPhrases)],
+              evidenceChecklist: [...(payload?.evidenceTips ?? fallback.evidenceTips)],
+            },
+            citations: [],
+          });
+
+          const users = await userRepository.listByTenant(tx, principal.tenantId);
+          const recipients = resolveLegalAlertRecipients(
+            users.map((u) => ({
+              userId: u.id as UserId,
+              role: u.role,
+              storeId: (u.storeId as StoreId | null) ?? null,
+              status: u.status,
+            })),
+            targetStoreId,
+          );
+          if (recipients.length > 0) {
+            await proactiveBroadcastRepository.insertMany(
+              tx,
+              principal.tenantId,
+              recipients.map((userId) => ({
+                userId,
+                broadcastKind: 'THRESHOLD_ALERT' as const,
+                title,
+                cardPayload: {
+                  broadcastKind: 'THRESHOLD_ALERT' as const,
+                  title,
+                  timestampLabel: '紧急上报',
+                  tone: 'danger' as const,
+                  summaryText: `顾客「${customerName}」：${input.customerMessage.slice(0, 80)}`,
+                  primaryNavPath: `/legal?tab=ledger&disputeId=${caseId}`,
+                  primaryNavLabel: '查看客诉详情',
+                },
+              })),
+            );
+          }
+        });
+      } catch (err) {
+        // DB 事务失败必须回滚删除防重锁，严禁锁死一线员工 10 分钟导致高危客诉静默丢失
+        await deps.redis.del(dedupKey).catch(() => undefined);
+        throw err;
+      }
+
+      await invalidateDashboardSnapshotCache(deps.redis, principal.tenantId).catch(() => undefined);
+      deps.logger.info(
+        { traceId, tenantId: principal.tenantId, caseId, storeId: targetStoreId },
+        '企微侧边栏高危客诉已落库并推送老板/店长 946 播报',
+      );
+      return {
+        caseId,
+        deduplicated: false,
+        message: LEGAL_COPY.SIDEBAR_ESCALATE_SUCCESS,
       };
     },
   };

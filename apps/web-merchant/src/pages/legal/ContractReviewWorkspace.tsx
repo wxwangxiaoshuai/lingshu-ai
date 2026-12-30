@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   LEGAL_COPY,
   LEGAL_DEAL_STATUS_LABELS,
+  type LegalContractReviewId,
   type LegalDealStatus,
   type VerifiedLegalCitation,
 } from '@lingshu/shared';
@@ -21,8 +22,10 @@ import {
   Text,
   toast,
 } from '@lingshu/ui';
-import { ArrowLeft, CheckCheck, Copy, Download, FileDiff, MessageSquare } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { ArrowLeft, BookCheck, BookmarkPlus, CheckCheck, Copy, Download, FileDiff, MessageSquare } from 'lucide-react';
 import { merchantLegalApi, type LegalContractReviewDto } from '../../api/legal-api';
+import { useMerchantSession } from '../../session/merchant-session';
 
 export interface ContractReviewWorkspaceProps {
   readonly review: LegalContractReviewDto;
@@ -38,7 +41,11 @@ export function ContractReviewWorkspace({
   onRefresh,
   onJumpDiff,
 }: ContractReviewWorkspaceProps) {
+  const navigate = useNavigate();
+  const session = useMerchantSession();
+  const isOwner = session.status === 'authenticated' && session.user?.role === 'tenant_owner';
   const [severityFilter, setSeverityFilter] = useState<'ALL' | 'REDLINE' | 'NEGOTIABLE' | 'MISSING'>('ALL');
+  const [convertingLedger, setConvertingLedger] = useState(false);
   const [activeClauseId, setActiveClauseId] = useState<string | null>(null);
   const [scriptModal, setScriptModal] = useState<string | null>(null);
   const [exportModal, setExportModal] = useState<{
@@ -122,6 +129,48 @@ export function ContractReviewWorkspace({
             <FileDiff size={14} aria-hidden="true" />
             对方发回新版？防篡改比对
           </Button>
+          {review.linkedLedgerId ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate(`/legal?tab=ledger&ledgerId=${review.linkedLedgerId}`)}
+            >
+              <BookCheck size={14} aria-hidden="true" />
+              已在台账 · 查看
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              loading={convertingLedger}
+              onClick={() => {
+                setConvertingLedger(true);
+                void merchantLegalApi
+                  .createLedger({
+                    sourceType: 'REVIEW_905',
+                    sourceReviewId: review.id as LegalContractReviewId,
+                    title: review.title,
+                    contractType: review.contractType,
+                    counterpartyName: review.counterpartyName || '待核对相对方',
+                    amountText: review.coreElements.amount ?? null,
+                    expiryDate:
+                      review.coreElements.expiryDate && /^\d{4}-\d{2}-\d{2}$/.test(review.coreElements.expiryDate)
+                        ? review.coreElements.expiryDate
+                        : null,
+                    autoRenew: false,
+                  })
+                  .then(() => {
+                    toast.success('已一键转入履约台账（0 积分），到期前将自动提醒');
+                    return onRefresh();
+                  })
+                  .catch((err) => toast.error(err instanceof Error ? err.message : '转入台账失败'))
+                  .finally(() => setConvertingLedger(false));
+              }}
+            >
+              <BookCheck size={14} aria-hidden="true" />
+              转入履约台账
+            </Button>
+          )}
         </div>
       </div>
 
@@ -225,28 +274,56 @@ export function ContractReviewWorkspace({
 
           <div className="space-y-2.5">
             {filteredFindings.map((finding) => (
-              <LegalFindingCard
-                key={finding.findingId}
-                finding={finding}
-                citations={review.citations}
-                active={activeClauseId === finding.clauseId}
-                followupRemaining={review.followupRemaining ?? 5}
-                onSelect={() => setActiveClauseId(finding.clauseId)}
-                onInspectCitation={(key) => {
-                  const hit = review.citations.find((c) => c.key === key);
-                  if (hit) setCitationModal(hit);
-                }}
-                onDecision={(action, editedText) => {
-                  void merchantLegalApi
+              <div key={finding.findingId} className="space-y-1">
+                {finding.playbookRuleTitle && (
+                  <div className="flex items-center gap-1.5">
+                    <StatusBadge tone="red">触发企业底线：{finding.playbookRuleTitle}</StatusBadge>
+                  </div>
+                )}
+                <LegalFindingCard
+                  finding={finding}
+                  citations={review.citations}
+                  active={activeClauseId === finding.clauseId}
+                  onSelect={() => setActiveClauseId(finding.clauseId)}
+                  onInspectCitation={(key) => {
+                    const hit = review.citations.find((c) => c.key === key);
+                    if (hit) setCitationModal(hit);
+                  }}
+                  onDecision={(action, editedText) => {
+                    void merchantLegalApi
                     .updateFinding(review.id, finding.findingId, { action, editedText })
                     .then(() => onRefresh());
                 }}
-                onFollowup={async (question) => {
-                  const res = await merchantLegalApi.followupFinding(review.id, finding.findingId, question);
-                  await onRefresh();
-                  return { candidateText: res.candidateText, diffSummary: res.diffSummary };
-                }}
-              />
+                  onFollowup={async (question) => {
+                    const res = await merchantLegalApi.followupFinding(review.id, finding.findingId, question);
+                    await onRefresh();
+                    return { candidateText: res.candidateText, diffSummary: res.diffSummary };
+                  }}
+                />
+                {isOwner && (finding.decision === 'ACCEPTED' || finding.decision === 'EDITED') && (
+                  <div className="flex justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        void merchantLegalApi
+                          .createPlaybook({
+                            title: finding.title.slice(0, 60),
+                            ruleText: (finding.editedText || finding.suggestedText).slice(0, 500),
+                            contractTypes: [review.contractType],
+                            source: 'REVIEW_PROMOTED',
+                            sourceReviewId: review.id as LegalContractReviewId,
+                          })
+                          .then(() => toast.success('已沉淀至企业法务底线，后续合同审查与模板起草将自动把关'))
+                          .catch((err) => toast.error(err instanceof Error ? err.message : '记住为公司底线失败'));
+                      }}
+                    >
+                      <BookmarkPlus size={14} aria-hidden="true" />
+                      记住为公司底线
+                    </Button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         </div>

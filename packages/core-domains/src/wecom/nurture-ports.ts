@@ -288,4 +288,21 @@ export interface WecomModelNurturePort {
     readonly contentText: string;
     readonly usage: WecomModelUsageResult;
   }>;
+
+  generateComplaintFirstAid?(
+    ctx: TenantContext,
+    input: {
+      readonly scene: 'REFUND_DEMAND' | 'THREAT_12315' | 'QUALITY_DOUBT' | 'SUSPECTED_FRAUD';
+      readonly customerMessage: string;
+      readonly customerContext: string;
+      readonly policySnippets: readonly string[];
+      readonly billingContext: WecomAggregatedBillingRef;
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<{
+    readonly forbiddenPhrases: readonly string[];
+    readonly safeScripts: ReadonlyArray<{ readonly styleLabel: string; readonly text: string }>;
+    readonly evidenceTips: readonly string[];
+    readonly usage: WecomModelUsageResult;
+  }>;
 }

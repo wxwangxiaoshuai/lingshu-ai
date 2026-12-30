@@ -11,6 +11,8 @@ import {
   type WecomSidebarAiUsageId,
   type WecomSidebarEventKind,
 } from '@lingshu/shared';
+
+export type SidebarAiUsageKind = 'REPLY' | 'POLISH' | 'NOTE' | 'COMPLAINT_AID';
 import type { PlatformTx, TenantTx } from '../client.js';
 import { tenantWhere } from '../tenant-scope.js';
 import { wecomConnections } from '../schema/wecom.js';
@@ -151,7 +153,7 @@ export const wecomSidebarRepository = {
     input: {
       readonly monthKey: string;
       readonly limit: number;
-      readonly kind: 'REPLY' | 'POLISH' | 'NOTE';
+      readonly kind: SidebarAiUsageKind;
       readonly now?: Date;
     },
   ): Promise<WecomSidebarAiUsageMonthlyRow | null> {
@@ -159,6 +161,7 @@ export const wecomSidebarRepository = {
     const replyInc = input.kind === 'REPLY' ? 1 : 0;
     const polishInc = input.kind === 'POLISH' ? 1 : 0;
     const noteInc = input.kind === 'NOTE' ? 1 : 0;
+    const complaintAidInc = input.kind === 'COMPLAINT_AID' ? 1 : 0;
 
     await tx
       .insert(wecomSidebarAiUsageMonthly)
@@ -170,6 +173,7 @@ export const wecomSidebarRepository = {
         replyCount: 0,
         polishCount: 0,
         noteCount: 0,
+        complaintAidCount: 0,
         createdAt: now,
         updatedAt: now,
       })
@@ -182,6 +186,7 @@ export const wecomSidebarRepository = {
         replyCount: sql`${wecomSidebarAiUsageMonthly.replyCount} + ${replyInc}`,
         polishCount: sql`${wecomSidebarAiUsageMonthly.polishCount} + ${polishInc}`,
         noteCount: sql`${wecomSidebarAiUsageMonthly.noteCount} + ${noteInc}`,
+        complaintAidCount: sql`${wecomSidebarAiUsageMonthly.complaintAidCount} + ${complaintAidInc}`,
         updatedAt: now,
       })
       .where(
@@ -202,7 +207,7 @@ export const wecomSidebarRepository = {
     tenantId: TenantId,
     input: {
       readonly monthKey: string;
-      readonly kind: 'REPLY' | 'POLISH' | 'NOTE';
+      readonly kind: SidebarAiUsageKind;
       readonly now?: Date;
     },
   ): Promise<void> {
@@ -210,6 +215,7 @@ export const wecomSidebarRepository = {
     const replyDec = input.kind === 'REPLY' ? 1 : 0;
     const polishDec = input.kind === 'POLISH' ? 1 : 0;
     const noteDec = input.kind === 'NOTE' ? 1 : 0;
+    const complaintAidDec = input.kind === 'COMPLAINT_AID' ? 1 : 0;
     await tx
       .update(wecomSidebarAiUsageMonthly)
       .set({
@@ -217,6 +223,7 @@ export const wecomSidebarRepository = {
         replyCount: sql`GREATEST(0, ${wecomSidebarAiUsageMonthly.replyCount} - ${replyDec})`,
         polishCount: sql`GREATEST(0, ${wecomSidebarAiUsageMonthly.polishCount} - ${polishDec})`,
         noteCount: sql`GREATEST(0, ${wecomSidebarAiUsageMonthly.noteCount} - ${noteDec})`,
+        complaintAidCount: sql`GREATEST(0, ${wecomSidebarAiUsageMonthly.complaintAidCount} - ${complaintAidDec})`,
         updatedAt: now,
       })
       .where(

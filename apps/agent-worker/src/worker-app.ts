@@ -29,12 +29,15 @@ import {
 } from '@lingshu/core-domains/agent-ops';
 import { createAssetDistribution } from '@lingshu/core-domains/assets';
 import {
+  createContractLedgerService,
   createContractReviewService,
   createCounterpartyRiskService,
   createLegalAuthorityService,
   createLegalFileStorageAdapter,
   createLegalLlmAdapter,
   createLegalOfficialKbFallbackAdapter,
+  createLegalPlaybookService,
+  createLegalTemplateDraftService,
   createMarketingAuditService,
 } from '@lingshu/core-domains/legal';
 import {
@@ -1476,11 +1479,13 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       getTenantPlanCode: getWecomTenantPlanCode,
     },
     legalPackDeps: (() => {
+      const legalCreditQuery = opts.creditQueryPort ?? createCreditQueryPort(createPgCreditStore(dbHandle.db));
       const legalInvoker = createPlatformConnectorInvoker({
         db: dbHandle.db,
         redis: redisHandle.client,
         credentialVault,
         resilienceExecutor,
+        meteringService: opts.meteringService,
         fetchImpl: capabilityFetch,
         logger,
       });
@@ -1508,7 +1513,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       const counterpartyService = createCounterpartyRiskService({
         db: dbHandle.db,
         invoker: legalInvoker,
-        meteringService: opts.meteringService,
+        creditQuery: legalCreditQuery,
       });
       const fileStorage = createLegalFileStorageAdapter({
         fileQueryPort,
@@ -1519,19 +1524,36 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
       const llm = opts.modelRuntime
         ? createLegalLlmAdapter({ modelRuntime: opts.modelRuntime, logger })
         : undefined;
+      const playbookService = createLegalPlaybookService({ db: dbHandle.db });
       const contractReviewService = createContractReviewService({
         db: dbHandle.db,
         redis: redisHandle.client,
         authorityService,
         counterpartyService,
-        meteringService: opts.meteringService,
+        creditQuery: legalCreditQuery,
+        playbookQuery: playbookService,
+        fileStorage,
+        llm,
+      });
+      const ledgerService = createContractLedgerService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        creditQuery: legalCreditQuery,
+        fileStorage,
+        llm,
+      });
+      const templateDraftService = createLegalTemplateDraftService({
+        db: dbHandle.db,
+        redis: redisHandle.client,
+        playbookQuery: playbookService,
+        creditQuery: legalCreditQuery,
         fileStorage,
         llm,
       });
       const marketingAuditService = createMarketingAuditService({
         db: dbHandle.db,
         authorityService,
-        meteringService: opts.meteringService,
+        creditQuery: legalCreditQuery,
         compliancePort: {
           async checkText({ ctx, text, platform }) {
             const channel =
@@ -1579,6 +1601,9 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
         counterpartyService,
         contractReviewService,
         marketingAuditService,
+        ledgerService,
+        templateDraftService,
+        playbookService,
       };
     })(),
   });

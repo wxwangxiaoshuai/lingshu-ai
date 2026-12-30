@@ -6,6 +6,7 @@ import {
   LegalContractTypeSchema,
   LegalDisputeCaseTypeSchema,
   LegalMarketingPlatformSchema,
+  LegalTemplateCategorySchema,
   hasPermission,
   type SystemCapabilityPackCode,
 } from '@lingshu/shared';
@@ -18,9 +19,12 @@ import {
 } from '@lingshu/db';
 import type { SystemCapabilityPack, ToolSpec } from '@lingshu/agent-runtime';
 import type {
+  ContractLedgerService,
   ContractReviewService,
   CounterpartyRiskService,
   LegalAuthorityService,
+  LegalPlaybookService,
+  LegalTemplateDraftService,
   MarketingAuditService,
 } from '@lingshu/core-domains/legal';
 
@@ -30,6 +34,9 @@ export interface SysLegalPackDeps {
   readonly counterpartyService?: CounterpartyRiskService;
   readonly contractReviewService?: ContractReviewService;
   readonly marketingAuditService?: MarketingAuditService;
+  readonly ledgerService?: ContractLedgerService;
+  readonly templateDraftService?: LegalTemplateDraftService;
+  readonly playbookService?: LegalPlaybookService;
 }
 
 /**
@@ -67,7 +74,7 @@ export function createSysLegalPack(deps: SysLegalPackDeps): SystemCapabilityPack
     },
     {
       name: 'legal_check_company',
-      description: '调用企查查 MCP 核验签约合作方工商与司法失信风险（自然人自动跳过；同租户 24h 免费回看；与工作台同价 10 积分）',
+      description: '调用企查查 MCP 核验签约合作方工商与司法失信风险（自然人自动跳过；按企查查工具实际调用计费，查看历史已落库档案 0 积分）',
       isReadOnly: true,
       requiredPermission: 'legal.contract.review',
       parameters: z.object({
@@ -87,7 +94,6 @@ export function createSysLegalPack(deps: SysLegalPackDeps): SystemCapabilityPack
           companyName: args.companyName,
           enableTrademarkCheck: args.enableTrademarkCheck,
           brandName: args.brandName,
-          billingMode: 'INDEPENDENT',
         });
         return { ok: true, data: outcome };
       },
@@ -148,7 +154,7 @@ export function createSysLegalPack(deps: SysLegalPackDeps): SystemCapabilityPack
     },
     {
       name: 'legal_audit_marketing',
-      description: '对营销推广文案执行合规深审并自动落库留痕（与工作台同价 5 积分，附双版改写与法条罚单）',
+      description: '对营销推广文案执行合规深审并自动落库留痕（按模型与法规工具实际消耗扣分，附双版改写与法条罚单）',
       isReadOnly: false,
       requiredPermission: 'legal.marketing.audit',
       parameters: z.object({
@@ -281,18 +287,129 @@ export function createSysLegalPack(deps: SysLegalPackDeps): SystemCapabilityPack
         };
       },
     },
+    // Feature 903 新增 3 个受控只读/引导工具（严守角色与门店权限）
+    {
+      name: 'legal_ledger_query',
+      description: '查询本企业（店长限本门店）合同履约台账与 30 天内即将到期节点，返回摘要与直达 /legal?tab=ledger 链接',
+      isReadOnly: true,
+      requiredPermission: 'legal.contract.review',
+      parameters: z.object({
+        expiringOnly: z.boolean().default(true),
+        keyword: z.string().trim().max(80).optional(),
+      }),
+      async execute(ctx, rawArgs) {
+        if (!hasPermission(ctx.role, 'legal.contract.review')) {
+          return { ok: false, error: LEGAL_COPY.ROLE_DENIED };
+        }
+        if (!deps.ledgerService) {
+          return { ok: false, error: '合同履约台账服务暂未装配' };
+        }
+        const args = rawArgs as { expiringOnly?: boolean; keyword?: string };
+        const res = await deps.ledgerService.listLedgers(ctx, {
+          expiringOnly: args.expiringOnly ?? true,
+          keyword: args.keyword,
+          page: 1,
+          pageSize: 10,
+        });
+        return {
+          ok: true,
+          data: {
+            summary: res.summary,
+            items: res.items.map((item) => ({
+              ledgerId: item.id,
+              title: item.title,
+              counterpartyName: item.counterpartyName,
+              storeName: item.storeName,
+              status: item.status,
+              nextNode: item.nextNode
+                ? { label: item.nextNode.label, dueDate: item.nextNode.dueDate, daysLeft: item.nextNode.daysLeft }
+                : null,
+              deepLink: `/legal?tab=ledger&ledgerId=${item.id}`,
+            })),
+            workbenchPath: '/legal?tab=ledger',
+            disclaimer: LEGAL_COPY.DISCLAIMER_INLINE,
+          },
+        };
+      },
+    },
+    {
+      name: 'legal_template_recommend',
+      description: '按租户行业与关键词匹配 15 套预置高频合同/经营文书模板，返回所需核心变量清单与直达起草入口',
+      isReadOnly: true,
+      requiredPermission: 'legal.contract.review',
+      parameters: z.object({
+        category: LegalTemplateCategorySchema.optional(),
+        keyword: z.string().trim().max(80).optional(),
+      }),
+      async execute(ctx, rawArgs) {
+        if (!hasPermission(ctx.role, 'legal.contract.review')) {
+          return { ok: false, error: LEGAL_COPY.ROLE_DENIED };
+        }
+        if (!deps.templateDraftService) {
+          return { ok: false, error: '合同模板起草服务暂未装配' };
+        }
+        const args = rawArgs as { category?: z.infer<typeof LegalTemplateCategorySchema>; keyword?: string };
+        const templates = await deps.templateDraftService.listTemplates(ctx, args);
+        return {
+          ok: true,
+          data: {
+            templates: templates.slice(0, 5).map((t) => ({
+              code: t.code,
+              name: t.name,
+              categoryLabel: t.categoryLabel,
+              recommended: t.recommended,
+              pitfallSummary: t.pitfallSummary,
+              requiredFields: t.fields.filter((f) => f.required).map((f) => f.label),
+              deepLink: `/legal?tab=ledger&subTab=templates&templateCode=${t.code}`,
+            })),
+            disclaimer: LEGAL_COPY.DISCLAIMER_INLINE,
+          },
+        };
+      },
+    },
+    {
+      name: 'legal_playbook_list',
+      description: '读取本企业当前生效中的法务底线记忆（Playbook）清单，供对话流核对与谈判把关',
+      isReadOnly: true,
+      requiredPermission: 'legal.contract.review',
+      parameters: z.object({}),
+      async execute(ctx) {
+        if (!hasPermission(ctx.role, 'legal.contract.review')) {
+          return { ok: false, error: LEGAL_COPY.ROLE_DENIED };
+        }
+        if (!deps.playbookService) {
+          return { ok: false, error: '企业法务底线服务暂未装配' };
+        }
+        const res = await deps.playbookService.listPlaybooks(ctx);
+        const enabledRules = [...res.presets, ...res.customRules].filter((r) => r.enabled);
+        return {
+          ok: true,
+          data: {
+            enabledCount: enabledRules.length,
+            totalConfigured: res.usedCount,
+            maxTotal: res.maxTotalCount,
+            rules: enabledRules.map((r) => ({
+              title: r.title,
+              ruleText: r.ruleText,
+              contractTypes: r.contractTypes,
+            })),
+            managePath: '/legal?tab=rules',
+          },
+        };
+      },
+    },
   ];
 
   return {
     packCode,
     displayName: 'AI 法务合规实战包',
-    description: '提供法规类案检索、签约主体背调、合同深审、营销合规体检与纠纷研判落库能力',
+    description: '提供法规类案检索、签约主体背调、合同深审、履约台账查询、15套高频模板推荐、企业底线查询、营销合规体检与纠纷研判落库能力',
     executionMode: 'sync',
     preload: false,
     requiredPermissions: ['legal.marketing.audit'],
     minPlanCode: 'TRIAL',
     usageGuide:
-      '涉及中国法规判例核验调用 legal_search_authority；签约主体风控背调调用 legal_check_company；营销文案合规深审调用 legal_audit_marketing；合同深审调用 legal_start_contract_review；纠纷与用工研判落库调用 legal_save_dispute_playbook（辞退测算仅限老板角色）。',
+      '涉及中国法规判例核验调用 legal_search_authority；签约主体风控背调调用 legal_check_company；营销文案合规深审调用 legal_audit_marketing；合同深审调用 legal_start_contract_review；查询即将到期合同台账调用 legal_ledger_query；起草标准合同/文书先调 legal_template_recommend；核对企业法务底线调用 legal_playbook_list；纠纷与用工研判落库调用 legal_save_dispute_playbook（辞退测算仅限老板角色）。',
     tools,
   };
 }

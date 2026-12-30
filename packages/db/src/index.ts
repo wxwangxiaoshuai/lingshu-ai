@@ -131,4 +131,6 @@ export * from './repositories/legal-contract-diff.repo.js';
 export * from './repositories/legal-company-check.repo.js';
 export * from './repositories/legal-marketing-audit.repo.js';
 export * from './repositories/legal-dispute-case.repo.js';
-export * from './repositories/legal-trial-quota.repo.js';
+export * from './repositories/legal-ledger.repo.js';
+export * from './repositories/legal-template-draft.repo.js';
+export * from './repositories/legal-playbook.repo.js';

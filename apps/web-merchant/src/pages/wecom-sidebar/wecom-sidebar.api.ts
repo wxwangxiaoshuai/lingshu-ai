@@ -6,6 +6,11 @@ import type {
   SidebarAiNoteCommitBodySchema,
   SidebarAiNoteExtractBodySchema,
   SidebarArchiveContactBodySchema,
+  SidebarAssetsQuerySchema,
+  SidebarComplaintEscalateBody,
+  SidebarComplaintEscalateResultDto,
+  SidebarComplaintFirstAidBody,
+  SidebarComplaintFirstAidResultDto,
   SidebarExchangeBodySchema,
   SidebarGroupAiAssistBodySchema,
   SidebarGroupKbCandidateBodySchema,
@@ -209,6 +214,24 @@ export const wecomSidebarApi = {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  },
+  runSingleComplaintFirstAid(body: SidebarComplaintFirstAidBody) {
+    return sidebarFetch<SidebarComplaintFirstAidResultDto>(
+      '/api/v1/wecom-sidebar/single-chat/complaint-first-aid',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
+  },
+  escalateSingleComplaint(body: SidebarComplaintEscalateBody) {
+    return sidebarFetch<SidebarComplaintEscalateResultDto>(
+      '/api/v1/wecom-sidebar/single-chat/complaint-escalate',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
   },
   searchAssets(params: { readonly q?: string; readonly externalUserId?: string; readonly chatId?: string; readonly limit?: number }) {
     const qs = new URLSearchParams();

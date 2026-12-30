@@ -7,7 +7,9 @@ import {
   RedisKeys,
   type ConnectorAuditStatus,
   type ConnectorId,
+  type HoldId,
   type Logger,
+  type TenantContext,
   type TenantId,
   type TraceId,
   type UserId,
@@ -20,6 +22,7 @@ import {
   type ConnectorRow,
   type LingShuDb,
 } from '@lingshu/db';
+import type { MeteringService } from '@lingshu/core-domains/catalog-pricing';
 import { executeHttpBridgeTool } from '../adapters/http-bridge.adapter.js';
 import { callMcpTool } from '../adapters/mcp-client.adapter.js';
 import type { ResilienceExecutor } from '../adapters/resilience-executor.js';
@@ -29,7 +32,7 @@ import {
 } from '../domain/audit-redactor.js';
 import type { CredentialVaultService } from './credential-vault.service.js';
 
-/** 与 core-domains/src/legal/ports.ts 保持结构等价的平台内部连接器调用契约 */
+/** 与 core-domains/src/legal/ports.ts 保持结构等价的平台内部连接器调用契约（903 已废弃 billingMode） */
 export interface PlatformConnectorInvokeInput {
   readonly tenantId: TenantId;
   readonly userId: UserId;
@@ -41,7 +44,6 @@ export interface PlatformConnectorInvokeInput {
   readonly cacheTtlSeconds?: number;
   /** 单次调用超时毫秒数（默认 10_000ms） */
   readonly timeoutMs?: number;
-  readonly billingMode: 'SKIP_BY_PARENT' | 'INDEPENDENT';
 }
 
 export type PlatformConnectorInvokeResult<T = unknown> =
@@ -51,6 +53,7 @@ export type PlatformConnectorInvokeResult<T = unknown> =
       readonly cacheHit: boolean;
       readonly durationMs: number;
       readonly estimatedCostMicros: number;
+      readonly chargedPoints: number;
     }
   | {
       readonly ok: false;
@@ -68,6 +71,8 @@ export interface PlatformConnectorInvokerDeps {
   readonly redis: Redis;
   readonly credentialVault: CredentialVaultService;
   readonly resilienceExecutor: ResilienceExecutor;
+  /** 生产 4 处装配点（api/job-worker*2/agent-worker）必传；仅单测离线沙箱允许省略 */
+  readonly meteringService?: MeteringService;
   readonly fetchImpl: typeof fetch;
   readonly logger: Logger;
   /** 可选：自动化测试或本地离线沙箱注入器（生产不传，走真实 MCP/HTTP 通道） */
@@ -132,10 +137,10 @@ function parseJsonOrText<T>(rawText: string): T {
 }
 
 /**
- * 905 平台内置付费连接器（SYSTEM_INTERNAL）统一服务端调用通道：
- * 1. 优先命中 24h 平台级脱敏缓存（0 上游成本，写 cacheHit=true 审计）；
- * 2. 复用既有 ResilienceExecutor（PLATFORM_TENANT_ID + connectorId）共享熔断状态；
- * 3. 未配置密钥/停用/熔断/超时一律返回标准 degraded 结果，保障上层法务主流程 100% 优雅降级。
+ * 905/903 平台内置付费连接器（SYSTEM_INTERNAL）统一服务端调用与按工具 meterKey 计费通道：
+ * 1. 按 connector.toolsSnapshot 中工具绑定的 meterKey 走 Hold -> Execute/Cache -> Commit/Release；
+ * 2. 命中 24h 平台脱敏缓存仍正常扣分（缓存仅省平台采购成本并提速，审计记 cacheHit=true, estimatedCostMicros=0）；
+ * 3. 未命中缓存时前置校验凭证就绪（未配凭证直接降级返回 0 Hold），经 try/finally 保证异常/超时/熔断 100% 释放 Hold（0 扣分、零泄漏）。
  */
 export function createPlatformConnectorInvoker(
   deps: PlatformConnectorInvokerDeps,
@@ -146,6 +151,8 @@ export function createPlatformConnectorInvoker(
     result: {
       readonly status: ConnectorAuditStatus;
       readonly cacheHit: boolean;
+      readonly meterKey: string | null;
+      readonly chargedPoints: number;
       readonly estimatedCostMicros: number;
       readonly durationMs: number;
       readonly responseBytes?: number;
@@ -171,8 +178,8 @@ export function createPlatformConnectorInvoker(
         requestPayload: redactAuditRequestPayload(input.args),
         responsePreview: result.responsePreview ?? null,
         responseTruncated: result.responseTruncated ?? false,
-        meterKey: null,
-        chargedPoints: 0,
+        meterKey: result.meterKey,
+        chargedPoints: result.chargedPoints,
         cacheHit: result.cacheHit,
         estimatedCostMicros: result.estimatedCostMicros,
         errorCode: result.errorCode ?? null,
@@ -205,57 +212,112 @@ export function createPlatformConnectorInvoker(
         };
       }
 
+      const toolSnap = connector.toolsSnapshot.find((t) => t.rawToolName === input.toolName);
+      const meterKey = toolSnap?.meterKey ?? null;
+      const meteringCtx: TenantContext = {
+        tenantId: input.tenantId,
+        userId: input.userId,
+        role: 'tenant_owner',
+        traceId: input.traceId,
+      };
+      const argsHash = createHash('sha256').update(cacheKey).digest('hex').slice(0, 12);
+
+      let holdId: HoldId | null = null;
+      const acquireHoldIfMetered = async (): Promise<void> => {
+        if (!meterKey || !deps.meteringService) return;
+        const hold = await deps.meteringService.estimateAndHold(meteringCtx, {
+          meterKey,
+          estimatedUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+          idempotencyKey: `mcp_tool:${input.traceId}:${input.connectorSlug}:${input.toolName}:${argsHash}:${Date.now()}`,
+        });
+        holdId = hold.holdId;
+      };
+
+      const commitIfHeld = async (): Promise<number> => {
+        if (!holdId || !deps.meteringService) return 0;
+        const currentHoldId = holdId;
+        holdId = null;
+        const settled = await deps.meteringService.settleCommit(meteringCtx, {
+          holdId: currentHoldId,
+          actualUsage: { mode: 'FLAT_UNIT', quantity: 1 },
+        });
+        return settled.actualPoints;
+      };
+
+      const releaseIfHeld = async (reason: string): Promise<void> => {
+        if (!holdId || !deps.meteringService) return;
+        const currentHoldId = holdId;
+        holdId = null;
+        await deps.meteringService
+          .releaseHold(meteringCtx, { holdId: currentHoldId, failureReason: reason })
+          .catch(() => undefined);
+      };
+
+      // 1. 命中 24h 平台缓存：仍正常 Hold + Commit 扣分（缓存仅省平台采购成本并提速）
       if (ttl > 0) {
         const cached = await deps.redis.get(cacheKey).catch(() => null);
         if (cached) {
-          const durationMs = Date.now() - startedAt;
-          await writeAuditSafe(connector, input, {
-            status: 'SUCCESS',
-            cacheHit: true,
-            estimatedCostMicros: 0,
-            durationMs,
-            responseBytes: Buffer.byteLength(cached, 'utf8'),
-          });
-          return {
-            ok: true,
-            data: parseJsonOrText<T>(cached),
-            cacheHit: true,
-            durationMs,
-            estimatedCostMicros: 0,
-          };
+          await acquireHoldIfMetered();
+          try {
+            const chargedPoints = await commitIfHeld();
+            const durationMs = Date.now() - startedAt;
+            await writeAuditSafe(connector, input, {
+              status: 'SUCCESS',
+              cacheHit: true,
+              meterKey,
+              chargedPoints,
+              estimatedCostMicros: 0,
+              durationMs,
+              responseBytes: Buffer.byteLength(cached, 'utf8'),
+            });
+            return {
+              ok: true,
+              data: parseJsonOrText<T>(cached),
+              cacheHit: true,
+              durationMs,
+              estimatedCostMicros: 0,
+              chargedPoints,
+            };
+          } finally {
+            await releaseIfHeld('CACHE_COMMIT_ABORTED');
+          }
         }
       }
 
-      try {
-        let authHeaders: Record<string, string> = {};
-        let authQuery: Record<string, string> = {};
-        if (connector.authScope === 'PLATFORM_SHARED' && connector.authType !== 'NONE' && !deps.transportOverride) {
-          const resolved = await deps.credentialVault.resolveRuntimeAuth(
-            {
-              tenantId: PLATFORM_TENANT_ID,
-              userId: input.userId,
-              role: 'platform_admin',
-              traceId: input.traceId,
-            },
-            {
-              connectorId: connector.id as ConnectorId,
-              authScope: 'PLATFORM_SHARED',
-              authType: connector.authType,
-              authConfig: connector.authConfig,
-            },
-          );
-          if (!resolved) {
-            return {
-              ok: false,
-              degraded: true,
-              reason: 'NOT_CONFIGURED',
-              message: `平台内置连接器 ${input.connectorSlug} 尚未配置 API 凭证`,
-            };
-          }
-          authHeaders = resolved.headers;
-          authQuery = resolved.query;
+      // 2. 未命中缓存：前置校验运行时凭证（未配凭证直接降级返回，绝不建 Hold 防泄漏）
+      let authHeaders: Record<string, string> = {};
+      let authQuery: Record<string, string> = {};
+      if (connector.authScope === 'PLATFORM_SHARED' && connector.authType !== 'NONE' && !deps.transportOverride) {
+        const resolved = await deps.credentialVault.resolveRuntimeAuth(
+          {
+            tenantId: PLATFORM_TENANT_ID,
+            userId: input.userId,
+            role: 'platform_admin',
+            traceId: input.traceId,
+          },
+          {
+            connectorId: connector.id as ConnectorId,
+            authScope: 'PLATFORM_SHARED',
+            authType: connector.authType,
+            authConfig: connector.authConfig,
+          },
+        );
+        if (!resolved) {
+          return {
+            ok: false,
+            degraded: true,
+            reason: 'NOT_CONFIGURED',
+            message: `平台内置连接器 ${input.connectorSlug} 尚未配置 API 凭证`,
+          };
         }
+        authHeaders = resolved.headers;
+        authQuery = resolved.query;
+      }
 
+      // 3. 凭证就绪后再预冻结，经 try/finally 确保任何非 Commit 出口 100% 释放 Hold
+      await acquireHoldIfMetered();
+      let releaseReason = 'UNEXPECTED_EXIT';
+      try {
         const execRes = await deps.resilienceExecutor.execute({
           tenantId: PLATFORM_TENANT_ID,
           connectorId: connector.id,
@@ -286,7 +348,6 @@ export function createPlatformConnectorInvoker(
                 args: input.args,
               });
             }
-            const toolSnap = connector.toolsSnapshot.find((t) => t.rawToolName === input.toolName);
             if (!toolSnap?.httpSpec) {
               throw AppError.of({
                 code: 'CONNECTOR_TOOL_NOT_FOUND',
@@ -308,12 +369,15 @@ export function createPlatformConnectorInvoker(
         if (ttl > 0) {
           await deps.redis.set(cacheKey, execRes.text, 'EX', ttl).catch(() => undefined);
         }
+        const chargedPoints = await commitIfHeld();
         const durationMs = Date.now() - startedAt;
         const estimatedCostMicros = resolveToolCostMicros(connector.slug, input.toolName);
         const preview = buildAuditedResponsePreview(execRes.text);
         await writeAuditSafe(connector, input, {
           status: 'SUCCESS',
           cacheHit: false,
+          meterKey,
+          chargedPoints,
           estimatedCostMicros,
           durationMs,
           responseBytes: execRes.bytes,
@@ -326,6 +390,7 @@ export function createPlatformConnectorInvoker(
           cacheHit: false,
           durationMs,
           estimatedCostMicros,
+          chargedPoints,
         };
       } catch (err) {
         const durationMs = Date.now() - startedAt;
@@ -337,9 +402,13 @@ export function createPlatformConnectorInvoker(
           : isTimeout
             ? 'TIMEOUT'
             : 'FAILED';
+        releaseReason = auditStatus;
+        await releaseIfHeld(releaseReason);
         await writeAuditSafe(connector, input, {
           status: auditStatus,
           cacheHit: false,
+          meterKey,
+          chargedPoints: 0,
           estimatedCostMicros: 0,
           durationMs,
           errorCode: code,
@@ -356,11 +425,13 @@ export function createPlatformConnectorInvoker(
                 ? 'NOT_CONFIGURED'
                 : 'UPSTREAM_ERROR',
           message: isCircuitOpen
-            ? '上游通道熔断中，已自动降级'
+            ? '上游通道熔断中，已自动降级（0 扣分）'
             : isTimeout
-              ? '上游服务响应超时，已自动降级'
-              : '上游服务暂不可用，已自动降级',
+              ? '上游服务响应超时，已自动降级（0 扣分）'
+              : '上游服务暂不可用，已自动降级（0 扣分）',
         };
+      } finally {
+        await releaseIfHeld(releaseReason);
       }
     },
   };

@@ -1,10 +1,17 @@
 import { Readable } from 'node:stream';
-import type { FileId, Logger, TenantContext, TenantId } from '@lingshu/shared';
+import { AppError, type FileId, type Logger, type TenantContext, type TenantId } from '@lingshu/shared';
 import type { FileQueryPort, FileStore } from '../file/index.js';
 import type { StorageProviderRegistry } from '../infra/storage/storage-provider.port.js';
-import type { LegalFileStoragePort, LegalLlmPort, LegalOfficialKbFallbackPort } from './ports.js';
+import type { LegalFileStoragePort, LegalLlmJsonResult, LegalLlmPort, LegalOfficialKbFallbackPort } from './ports.js';
 
-/** 905 合同原件读取、导出产物 COS 上传签名与物理销毁适配器 */
+const NON_DEGRADABLE_APP_ERROR_CODES = new Set<string>([
+  'BILLING_INSUFFICIENT_CREDITS',
+  'CREDIT_ACCOUNT_FROZEN',
+  'PLAN_QUOTA_EXCEEDED',
+  'COMPLIANCE_BLOCKED',
+]);
+
+/** 905/903 合同原件读取、导出产物 COS 上传签名与物理销毁适配器 */
 export function createLegalFileStorageAdapter(deps: {
   readonly fileQueryPort: FileQueryPort;
   readonly fileStore: FileStore;
@@ -60,7 +67,7 @@ export function createLegalFileStorageAdapter(deps: {
   };
 }
 
-/** 905 可插拔法务 LLM 结构化 JSON 推理适配器（失败返回 null，由上层优雅降级至确定性规则引擎） */
+/** 905/903 可插拔法务 LLM 结构化 JSON 推理适配器（计费/风控错误显式透传，仅网络/超时/解析失败降级返回 null） */
 export function createLegalLlmAdapter(deps: {
   readonly modelRuntime: {
     readonly chat: {
@@ -72,40 +79,64 @@ export function createLegalLlmAdapter(deps: {
           readonly temperature?: number;
           readonly messages: ReadonlyArray<{ readonly role: 'system' | 'user'; readonly content: string }>;
         },
-      ): Promise<{ readonly text?: string }>;
+      ): Promise<{
+        readonly text?: string;
+        readonly data?: { readonly text?: string };
+        readonly meta?: { readonly chargedPoints?: number };
+      }>;
     };
   };
   readonly logger: Logger;
   readonly profileKey?: string;
 }): LegalLlmPort {
-  const profileKey = deps.profileKey ?? 'chat.fast';
+  const defaultProfileKey = deps.profileKey ?? 'chat.fast';
+
+  async function invokeWithUsage<T>(input: {
+    readonly ctx: TenantContext;
+    readonly systemPrompt: string;
+    readonly userPrompt: string;
+    readonly temperature?: number;
+    readonly modelProfileKey?: string;
+  }): Promise<LegalLlmJsonResult<T> | null> {
+    try {
+      const res = await deps.modelRuntime.chat.invoke(input.ctx, {
+        target: { mode: 'profile', profileKey: input.modelProfileKey ?? defaultProfileKey },
+        idempotencyKey: `legal_llm:${input.ctx.traceId}:${Date.now()}`,
+        temperature: input.temperature ?? 0.2,
+        messages: [
+          { role: 'system', content: input.systemPrompt },
+          { role: 'user', content: input.userPrompt },
+        ],
+      });
+      const raw = (res.data?.text ?? res.text ?? '').trim();
+      if (!raw) return null;
+      const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      const jsonText = (fenced ? fenced[1] : raw)?.trim() ?? '';
+      return {
+        data: JSON.parse(jsonText) as T,
+        chargedPoints: Number(res.meta?.chargedPoints ?? 0),
+      };
+    } catch (err) {
+      if (err instanceof AppError && NON_DEGRADABLE_APP_ERROR_CODES.has(err.code)) {
+        throw err;
+      }
+      deps.logger.warn({ err, traceId: input.ctx.traceId }, '法务 LLM 结构化推理降级为确定性规则引擎');
+      return null;
+    }
+  }
+
   return {
     async generateJson<T>(input: {
       readonly ctx: TenantContext;
       readonly systemPrompt: string;
       readonly userPrompt: string;
       readonly temperature?: number;
+      readonly modelProfileKey?: string;
     }): Promise<T | null> {
-      try {
-        const res = await deps.modelRuntime.chat.invoke(input.ctx, {
-          target: { mode: 'profile', profileKey },
-          idempotencyKey: `legal_llm:${input.ctx.traceId}:${Date.now()}`,
-          temperature: input.temperature ?? 0.2,
-          messages: [
-            { role: 'system', content: input.systemPrompt },
-            { role: 'user', content: input.userPrompt },
-          ],
-        });
-        const raw = (res.text ?? '').trim();
-        if (!raw) return null;
-        const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
-        const jsonText = (fenced ? fenced[1] : raw)?.trim() ?? '';
-        return JSON.parse(jsonText) as T;
-      } catch (err) {
-        deps.logger.warn({ err, traceId: input.ctx.traceId }, '法务 LLM 结构化推理降级为确定性规则引擎');
-        return null;
-      }
+      const res = await invokeWithUsage<T>(input);
+      return res ? res.data : null;
     },
+    generateJsonWithUsage: invokeWithUsage,
   };
 }
 

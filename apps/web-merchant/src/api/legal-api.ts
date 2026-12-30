@@ -1,18 +1,35 @@
 import type {
+  CreateLegalLedgerBody,
+  CreateLegalPlaybookBody,
+  CreateLegalTemplateDraftBody,
+  ExtractLegalLedgerBody,
   LegalCompanyRiskLevel,
   LegalContractClause,
   LegalContractFinding,
+  LegalContractLedgerDto,
   LegalContractReviewStatus,
   LegalContractType,
   LegalCoreElements,
   LegalDealStatus,
+  LegalDisputeDetailDto,
   LegalFileFormat,
+  LegalLedgerExtractResultDto,
+  LegalLedgerStatus,
+  LegalLedgerSummaryCountsDto,
   LegalMarketingChannel,
   LegalMarketingPlatform,
   LegalMarketingVerdict,
   LegalOffPaperPitfall,
+  LegalPlaybookListDto,
+  LegalPlaybookRuleDto,
   LegalStrictness,
+  LegalTemplateCategory,
+  LegalTemplateDraftDto,
+  LegalTemplateMetaDto,
   PagedResult,
+  PatchLegalTemplateDraftBody,
+  UpdateLegalLedgerBody,
+  UpdateLegalPlaybookBody,
   VerifiedLegalCitation,
 } from '@lingshu/shared';
 import { merchantFetch } from '../api-client';
@@ -49,6 +66,7 @@ export interface LegalContractReviewDto {
   readonly summary: string | null;
   readonly errorMessage: string | null;
   readonly followupRemaining?: number;
+  readonly linkedLedgerId?: string | null;
   readonly preSignChecklist?: string[];
   readonly companyCheck?: LegalCompanyCheckDto | null;
   readonly createdAt: string;
@@ -153,7 +171,7 @@ export const merchantLegalApi = {
       preliminaryPitfalls: LegalOffPaperPitfall[];
       defaultChecklist: string[];
       dailyQuotaRemaining: number;
-      estimatedPoints: number;
+      pricingNotice?: string;
     }>(`${BASE}/contracts/quick-scan`, {
       method: 'POST',
       body: JSON.stringify(body),
@@ -220,7 +238,7 @@ export const merchantLegalApi = {
   },
 
   followupFinding(reviewId: string, findingId: string, question: string) {
-    return merchantFetch<{ candidateText: string; diffSummary: string; followupRemaining: number }>(
+    return merchantFetch<{ candidateText: string; diffSummary: string; chargedPoints?: number }>(
       `${BASE}/contracts/${reviewId}/findings/${findingId}/followup`,
       { method: 'POST', body: JSON.stringify({ question }) },
     );
@@ -322,6 +340,131 @@ export const merchantLegalApi = {
     return merchantFetch<{ fileName: string; downloadUrl: string }>(`${BASE}/cases/${caseId}/export`, {
       method: 'POST',
       body: JSON.stringify({ format }),
+    });
+  },
+
+  // --- Feature 903：合同履约台账、15 套模板起草、企业法务底线与 PC 端客诉详情 ---
+
+  listLedgers(params?: {
+    status?: LegalLedgerStatus;
+    storeId?: string;
+    expiringOnly?: boolean;
+    keyword?: string;
+    page?: number;
+    pageSize?: number;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.storeId) qs.set('storeId', params.storeId);
+    if (params?.expiringOnly) qs.set('expiringOnly', 'true');
+    if (params?.keyword) qs.set('keyword', params.keyword);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
+    const q = qs.toString();
+    return merchantFetch<{
+      readonly items: LegalContractLedgerDto[];
+      readonly total: number;
+      readonly summary: LegalLedgerSummaryCountsDto;
+    }>(`${BASE}/ledgers${q ? `?${q}` : ''}`);
+  },
+
+  getLedgerDetail(id: string) {
+    return merchantFetch<LegalContractLedgerDto>(`${BASE}/ledgers/${id}`);
+  },
+
+  createLedger(body: Partial<CreateLegalLedgerBody> & { title: string; counterpartyName: string }) {
+    return merchantFetch<LegalContractLedgerDto>(`${BASE}/ledgers`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  extractLedgerFromFiles(body: ExtractLegalLedgerBody) {
+    return merchantFetch<LegalLedgerExtractResultDto>(`${BASE}/ledgers/extract`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updateLedger(id: string, body: UpdateLegalLedgerBody) {
+    return merchantFetch<{ readonly ledger: LegalContractLedgerDto; readonly renewedCopy?: LegalContractLedgerDto }>(
+      `${BASE}/ledgers/${id}`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+    );
+  },
+
+  resolveLedgerNode(ledgerId: string, nodeId: string, action: 'DONE' | 'IGNORED') {
+    return merchantFetch<LegalContractLedgerDto>(`${BASE}/ledgers/${ledgerId}/nodes/${nodeId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+  },
+
+  deleteLedger(id: string) {
+    return merchantFetch<{ readonly deleted: true }>(`${BASE}/ledgers/${id}`, { method: 'DELETE' });
+  },
+
+  listTemplates(params?: { category?: LegalTemplateCategory; keyword?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.category) qs.set('category', params.category);
+    if (params?.keyword) qs.set('keyword', params.keyword);
+    const q = qs.toString();
+    return merchantFetch<{ readonly items: LegalTemplateMetaDto[] }>(`${BASE}/templates${q ? `?${q}` : ''}`);
+  },
+
+  createTemplateDraft(code: string, body: Partial<CreateLegalTemplateDraftBody>) {
+    return merchantFetch<LegalTemplateDraftDto>(`${BASE}/templates/${encodeURIComponent(code)}/drafts`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  patchTemplateDraft(draftId: string, body: PatchLegalTemplateDraftBody) {
+    return merchantFetch<LegalTemplateDraftDto>(`${BASE}/templates/drafts/${draftId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  exportTemplateDraftDocx(draftId: string) {
+    return merchantFetch<{ readonly downloadUrl: string; readonly fileName: string; readonly bufferBytes: number }>(
+      `${BASE}/templates/drafts/${draftId}/export-docx`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+
+  listPlaybooks() {
+    return merchantFetch<LegalPlaybookListDto>(`${BASE}/playbooks`);
+  },
+
+  createPlaybook(body: Partial<CreateLegalPlaybookBody> & { title: string; ruleText: string }) {
+    return merchantFetch<LegalPlaybookRuleDto>(`${BASE}/playbooks`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  updatePlaybook(id: string, body: UpdateLegalPlaybookBody) {
+    return merchantFetch<LegalPlaybookRuleDto>(`${BASE}/playbooks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deletePlaybook(id: string) {
+    return merchantFetch<{ readonly deleted: true }>(`${BASE}/playbooks/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getDisputeDetail(id: string) {
+    return merchantFetch<LegalDisputeDetailDto>(`${BASE}/disputes/${id}`);
+  },
+
+  resolveDispute(id: string, resolutionNote?: string) {
+    return merchantFetch<LegalDisputeDetailDto>(`${BASE}/disputes/${id}/resolve`, {
+      method: 'PATCH',
+      body: JSON.stringify({ resolutionNote }),
     });
   },
 };

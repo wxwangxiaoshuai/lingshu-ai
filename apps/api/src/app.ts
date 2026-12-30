@@ -775,6 +775,22 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     requiredPermission: 'compliance.manage',
     readPermission: 'compliance.manage',
   });
+  // 903/905 法务合同原件私有直传场景（支持 PDF / Word / 拍照图片，单文件 <= 20MB）
+  filePolicyRegistry.register({
+    bizDomain: 'legal',
+    bizScene: 'contract_doc',
+    allowedMimeTypes: [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ],
+    maxSizeBytes: 20 * 1024 * 1024,
+    accessLevel: 'PRIVATE',
+    requiredPermission: 'legal.contract.review',
+    readPermission: 'legal.contract.review',
+  });
 
   let fileCenter: FileCenterRuntime | undefined;
   let kybCenter: KybCenterRuntime | undefined;
@@ -1729,6 +1745,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           resilienceExecutor: merchantCapability.resilienceExecutor,
           fetchImpl: merchantCapability.fetchImpl,
           meteringService: catalogPricingCenter?.meteringService,
+          creditQuery: creditQueryPort,
           fileStorage: fileCenter
             ? createLegalFileStorageAdapter({
                 fileQueryPort: fileCenter.fileQueryPort,

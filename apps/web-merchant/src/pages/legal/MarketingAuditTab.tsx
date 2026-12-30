@@ -208,7 +208,7 @@ export function MarketingAuditTab({ canPushWords }: { readonly canPushWords: boo
           />
           <div className="flex items-center justify-between gap-2">
             <Text size="label" tone="muted">
-              每次深审含法条罚单与双版改写（5 积分，体验版含 3 次免费）
+              每次深审含法条罚单与双版改写（按模型与法规工具实际消耗扣分）
             </Text>
             <Button variant="primary" disabled={running} onClick={() => void handleRunAudit()}>
               <Sparkles size={14} aria-hidden="true" />

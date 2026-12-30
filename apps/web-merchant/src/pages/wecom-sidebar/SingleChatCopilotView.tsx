@@ -19,6 +19,7 @@ import {
 } from '@lingshu/ui';
 import { CommentSoftAttributionBanner } from '../crm/CommentSoftAttributionBanner';
 import { SidebarAssetPickerPanel, SidebarProgressPanel } from './SidebarSinglePanels';
+import { SidebarComplaintFirstAidPanel } from './SidebarComplaintFirstAidPanel';
 import { sendWecomChatMessage } from './wecom-jssdk';
 import { wecomSidebarApi } from './wecom-sidebar.api';
 
@@ -36,7 +37,7 @@ export function SingleChatCopilotView({
   mockMode = false,
   onRefreshBrief,
 }: SingleChatCopilotViewProps) {
-  const [aiMode, setAiMode] = useState<'REPLY' | 'POLISH'>('REPLY');
+  const [aiMode, setAiMode] = useState<'REPLY' | 'POLISH' | 'COMPLAINT_AID'>('REPLY');
   const [inputText, setInputText] = useState('');
   const [activeCapsuleKey, setActiveCapsuleKey] = useState<string | undefined>(undefined);
   const [aiLoading, setAiLoading] = useState(false);
@@ -136,7 +137,7 @@ export function SingleChatCopilotView({
       const res = await wecomSidebarApi.runSingleAiAssist({
         externalUserId,
         ...(brief.contact.storeId ? { storeId: brief.contact.storeId } : {}),
-        mode: capsuleKey ? 'REPLY' : aiMode,
+        mode: capsuleKey ? 'REPLY' : aiMode === 'POLISH' ? 'POLISH' : 'REPLY',
         ...(capsuleKey ? { capsuleKey } : {}),
         ...(aiMode === 'POLISH' && !capsuleKey
           ? { draftText: trimmed }
@@ -162,7 +163,7 @@ export function SingleChatCopilotView({
         void wecomSidebarApi
           .recordAiAdopt({
             externalUserId,
-            mode: aiMode,
+            mode: aiMode === 'POLISH' ? 'POLISH' : 'REPLY',
             ...(activeCapsuleKey ? { capsuleKey: activeCapsuleKey } : {}),
             candidateIndex,
           })
@@ -353,61 +354,75 @@ export function SingleChatCopilotView({
             <Text size="body" weight="semibold">AI 聊单副驾</Text>
             <div className="flex items-center gap-1" role="group" aria-label="切换 AI 辅助模式">
               <Button variant={aiMode === 'REPLY' ? 'primary' : 'ghost'} size="sm" aria-pressed={aiMode === 'REPLY'} onClick={() => setAiMode('REPLY')}>
-                AI 帮回
+                帮回
               </Button>
               <Button variant={aiMode === 'POLISH' ? 'primary' : 'ghost'} size="sm" aria-pressed={aiMode === 'POLISH'} onClick={() => setAiMode('POLISH')}>
-                帮我改写
+                改写
+              </Button>
+              <Button variant={aiMode === 'COMPLAINT_AID' ? 'primary' : 'ghost'} size="sm" aria-pressed={aiMode === 'COMPLAINT_AID'} onClick={() => setAiMode('COMPLAINT_AID')}>
+                客诉急救
               </Button>
             </div>
           </div>
 
-          {aiMode === 'REPLY' && brief.presetCapsules.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {brief.presetCapsules.map((cap) => (
-                <Button key={cap.key} variant="secondary" size="sm" disabled={aiLoading || quotaExhausted} onClick={() => void handleAiAssist(cap.key)}>
-                  {cap.label}
-                </Button>
-              ))}
-            </div>
-          )}
-
-          <Textarea
-            name="sidebarAiInput"
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            rows={3}
-            aria-label={aiMode === 'REPLY' ? '客户提问内容' : '待润色回复草稿'}
-            placeholder={
-              aiMode === 'REPLY'
-                ? '粘贴客户刚才问的问题，AI 结合知识库生成合规回复…'
-                : '输入您的回复草稿，AI 帮您润色并做合规复核…'
-            }
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Button variant="secondary" size="sm" aria-expanded={assetPickerOpen} onClick={() => setAssetPickerOpen((v) => !v)}>
-                发实拍图
-              </Button>
-              <Button variant="secondary" size="sm" loading={mediaBusy} onClick={() => void handleSendBrandCard()}>
-                发名片
-              </Button>
-            </div>
-            <Button variant="primary" size="sm" loading={aiLoading} disabled={quotaExhausted} onClick={() => void handleAiAssist()}>
-              {aiMode === 'REPLY' ? '生成合规回复' : '一键合规润色'}
-            </Button>
-          </div>
-          {assetPickerOpen && (
-            <SidebarAssetPickerPanel
+          {aiMode === 'COMPLAINT_AID' ? (
+            <SidebarComplaintFirstAidPanel
               externalUserId={externalUserId}
               storeId={brief.contact.storeId}
+              quotaExhausted={quotaExhausted}
               mockMode={mockMode}
-              onClose={() => setAssetPickerOpen(false)}
             />
+          ) : (
+            <>
+              {aiMode === 'REPLY' && brief.presetCapsules.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {brief.presetCapsules.map((cap) => (
+                    <Button key={cap.key} variant="secondary" size="sm" disabled={aiLoading || quotaExhausted} onClick={() => void handleAiAssist(cap.key)}>
+                      {cap.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
+              <Textarea
+                name="sidebarAiInput"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                rows={3}
+                aria-label={aiMode === 'REPLY' ? '客户提问内容' : '待润色回复草稿'}
+                placeholder={
+                  aiMode === 'REPLY'
+                    ? '粘贴客户刚才问的问题，AI 结合知识库生成合规回复…'
+                    : '输入您的回复草稿，AI 帮您润色并做合规复核…'
+                }
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Button variant="secondary" size="sm" aria-expanded={assetPickerOpen} onClick={() => setAssetPickerOpen((v) => !v)}>
+                    发实拍图
+                  </Button>
+                  <Button variant="secondary" size="sm" loading={mediaBusy} onClick={() => void handleSendBrandCard()}>
+                    发名片
+                  </Button>
+                </div>
+                <Button variant="primary" size="sm" loading={aiLoading} disabled={quotaExhausted} onClick={() => void handleAiAssist()}>
+                  {aiMode === 'REPLY' ? '生成合规回复' : '一键合规润色'}
+                </Button>
+              </div>
+              {assetPickerOpen && (
+                <SidebarAssetPickerPanel
+                  externalUserId={externalUserId}
+                  storeId={brief.contact.storeId}
+                  mockMode={mockMode}
+                  onClose={() => setAssetPickerOpen(false)}
+                />
+              )}
+            </>
           )}
         </div>
       </Surface>
 
-      {aiResult && (
+      {aiMode !== 'COMPLAINT_AID' && aiResult && (
         <div className="flex flex-col gap-2" aria-live="polite">
           <div className="flex items-center justify-between gap-2">
             <Text size="label" tone="muted">推荐合规回复</Text>

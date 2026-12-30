@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, gte, inArray, isNull, lt, or, sql, type AnyColumn } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql, type AnyColumn } from 'drizzle-orm';
 import type { ProactiveBriefProps, StoreId, TenantId, UserId } from '@lingshu/shared';
 import type { TenantTx } from '../client.js';
 import { createTenantScope } from '../tenant-scope.js';
@@ -6,10 +6,12 @@ import { hitlApprovals } from '../schema/agent.js';
 import { desktopDevices, desktopSlots } from '../schema/desktop.js';
 import { geoSyndicateContents } from '../schema/geo.js';
 import { leads } from '../schema/lead.js';
+import { legalContractLedgers, legalDisputeCases, legalLedgerNodes } from '../schema/legal.js';
 import { proactiveBroadcastItems, proactiveRoutines } from '../schema/proactive-routine.js';
 import { stores } from '../schema/tenant.js';
 import { viralDrafts, viralPublishItems, viralRenderJobs } from '../schema/viral.js';
 import { wecomConnections, wecomSessions } from '../schema/wecom.js';
+import { addDaysToDateKey } from './legal-ledger.repo.js';
 
 export interface DashboardAlertProbeRaw {
   readonly creditLowThreshold: number;
@@ -26,6 +28,26 @@ export interface DashboardAlertProbeRaw {
   readonly pendingApprovalsOver24h: number;
   readonly failedPublishOrRenderCount: number;
   readonly complianceBlockedCount: number;
+  /** 903 新增法务异常探针读数（store_operator 物理不查表恒为 0） */
+  readonly legalExpiringTotal: number;
+  readonly legalExpiringCritical: number;
+  readonly legalEscalatedOpenCount: number;
+  readonly legalEscalatedOver24hCount: number;
+  readonly legalEscalatedLatestId: string | null;
+}
+
+export interface DashboardAlertProbeOptions {
+  /** 是否允许探测法务合同与高危客诉（store_operator 传 false 物理不查表） */
+  readonly includeLegalProbes?: boolean;
+  /** 当前访问者是否为 tenant_owner（仅老板全店视角包含总部级 store_id IS NULL） */
+  readonly isOwner?: boolean;
+  /** 当前是否筛选了部分门店（如选中单店） */
+  readonly isPartialStoreScope?: boolean;
+}
+
+function formatShanghaiDateKey(d: Date): string {
+  const cst = new Date(d.getTime() + 8 * 60 * 60_000);
+  return cst.toISOString().slice(0, 10);
 }
 
 export interface DashboardOnboardingRaw {
@@ -70,12 +92,13 @@ export const dashboardAlertsRepository = {
     return rows.map((r) => ({ id: r.id as StoreId, name: r.name }));
   },
 
-  /** 顺序探测 6 类核心异常原始读数（BR-06，单事务内避免 PoolClient 重叠查询并按授权门店隔离） */
+  /** 顺序探测 8 类核心异常原始读数（含 903 新增 2 类法务异常探针，按授权门店严格隔离） */
   async probeAlerts(
     tx: TenantTx,
     tenantId: TenantId,
     storeIds: readonly StoreId[],
     now: Date,
+    opts: DashboardAlertProbeOptions = {},
   ): Promise<DashboardAlertProbeRaw> {
     const scope = createTenantScope(tx, tenantId);
     const onlineCutoff = new Date(now.getTime() - DEVICE_ONLINE_WINDOW_MS);
@@ -266,6 +289,77 @@ export const dashboardAlertsRepository = {
       if (overdueStoreNames.length < 3) overdueStoreNames.push(r.storeName);
     }
 
+    let legalExpiringTotal = 0;
+    let legalExpiringCritical = 0;
+    let legalEscalatedOpenCount = 0;
+    let legalEscalatedOver24hCount = 0;
+    let legalEscalatedLatestId: string | null = null;
+
+    if (opts.includeLegalProbes) {
+      // 老板全店视角包含总部级(storeId IS NULL)，店长或单店筛选仅严格匹配 storeList
+      const legalStoreFilter =
+        opts.isOwner && !opts.isPartialStoreScope
+          ? undefined
+          : storeList.length > 0
+            ? inArray(legalContractLedgers.storeId, storeList)
+            : sql`FALSE`;
+
+      const todayCn = formatShanghaiDateKey(now);
+      const cutoff15d = addDaysToDateKey(todayCn, 15);
+      const cutoff7d = addDaysToDateKey(todayCn, 7);
+
+      const [expRow] = await tx
+        .select({
+          total: sql<number>`COUNT(DISTINCT ${legalContractLedgers.id})::int`,
+          critical: sql<number>`COUNT(DISTINCT ${legalContractLedgers.id}) FILTER (WHERE ${legalLedgerNodes.dueDate} <= ${cutoff7d})::int`,
+        })
+        .from(legalLedgerNodes)
+        .innerJoin(
+          legalContractLedgers,
+          and(eq(legalContractLedgers.tenantId, tenantId), eq(legalContractLedgers.id, legalLedgerNodes.ledgerId)),
+        )
+        .where(
+          scope.where(
+            legalLedgerNodes,
+            eq(legalLedgerNodes.status, 'PENDING'),
+            lte(legalLedgerNodes.dueDate, cutoff15d),
+            isNull(legalContractLedgers.deletedAt),
+            inArray(legalContractLedgers.status, ['ACTIVE', 'EXPIRING_SOON']),
+            ...(legalStoreFilter ? [legalStoreFilter] : []),
+          ),
+        );
+      legalExpiringTotal = Number(expRow?.total ?? 0);
+      legalExpiringCritical = Number(expRow?.critical ?? 0);
+
+      const disputeStoreFilter =
+        opts.isOwner && !opts.isPartialStoreScope
+          ? undefined
+          : storeList.length > 0
+            ? inArray(legalDisputeCases.storeId, storeList)
+            : sql`FALSE`;
+
+      const [dispRow] = await tx
+        .select({
+          total: sql<number>`COUNT(*)::int`,
+          over24h: sql<number>`COUNT(*) FILTER (WHERE ${legalDisputeCases.createdAt} < ${approval24hCutoff})::int`,
+          latestId: sql<string | null>`(ARRAY_AGG(${legalDisputeCases.id} ORDER BY ${legalDisputeCases.createdAt} DESC))[1]`,
+        })
+        .from(legalDisputeCases)
+        .where(
+          scope.where(
+            legalDisputeCases,
+            isNull(legalDisputeCases.deletedAt),
+            eq(legalDisputeCases.caseType, 'COMPLAINT_12315'),
+            eq(legalDisputeCases.sourceChannel, 'WECOM_SIDEBAR'),
+            eq(legalDisputeCases.status, 'OPEN'),
+            ...(disputeStoreFilter ? [disputeStoreFilter] : []),
+          ),
+        );
+      legalEscalatedOpenCount = Number(dispRow?.total ?? 0);
+      legalEscalatedOver24hCount = Number(dispRow?.over24h ?? 0);
+      legalEscalatedLatestId = dispRow?.latestId ?? null;
+    }
+
     return {
       creditLowThreshold,
       totalActiveDevices: deviceRows.length,
@@ -282,6 +376,11 @@ export const dashboardAlertsRepository = {
       failedPublishOrRenderCount:
         Number(viralPubFailRow?.total ?? 0) + Number(viralRenderFailRow?.total ?? 0),
       complianceBlockedCount: Number(viralBlockRow?.total ?? 0) + Number(geoBlockRow?.total ?? 0),
+      legalExpiringTotal,
+      legalExpiringCritical,
+      legalEscalatedOpenCount,
+      legalEscalatedOver24hCount,
+      legalEscalatedLatestId,
     };
   },
 

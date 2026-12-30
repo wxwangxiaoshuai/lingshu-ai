@@ -36,7 +36,7 @@ export type DashboardChartType = (typeof DASHBOARD_CHART_TYPES)[number];
 export const DASHBOARD_METRIC_UNITS = ['COUNT', 'CNY_CENTS', 'HOURS', 'POINTS', 'PERCENT'] as const;
 export type DashboardMetricUnit = (typeof DASHBOARD_METRIC_UNITS)[number];
 
-/** 6 类实时异常预警编码 */
+/** 8 类实时异常预警编码（含 903 新增 2 类法务异常探针） */
 export const DASHBOARD_ALERT_CODES = [
   'CREDIT_LOW',
   'DESKTOP_OFFLINE',
@@ -44,6 +44,8 @@ export const DASHBOARD_ALERT_CODES = [
   'LEAD_OVERDUE',
   'APPROVAL_BACKLOG',
   'PUBLISH_OR_COMPLIANCE_FAILED',
+  'LEGAL_CONTRACT_EXPIRING',
+  'LEGAL_COMPLAINT_ESCALATED',
 ] as const;
 export type DashboardAlertCode = (typeof DASHBOARD_ALERT_CODES)[number];
 

@@ -4,9 +4,7 @@ import type { StoreId, TenantId, TraceId, UserId, VerifiedLegalCitation } from '
 import {
   assertLegalRecordAccess,
   buildPreSignChecklist,
-  computeCancelledPoints,
   computeContractSemanticDiff,
-  computeQccStageCapPoints,
   detectOffPaperPitfalls,
   evaluateCompanyRisk,
   exportContractDocxBuffer,
@@ -158,16 +156,6 @@ describe('905 法务纯领域核心算法（零 I/O）', () => {
       companyRiskLevel: 'RED',
     });
     expect(checklist).toHaveLength(3);
-  });
-
-  it('取消审查折后阶段实耗结算：严格受 heldPoints 封顶，不击穿套餐折扣', () => {
-    // 假设 PRO 享 8 折：heldPoints = 24，qccStagePoints = 8
-    const qccCap = computeQccStageCapPoints(24);
-    expect(qccCap).toBe(8);
-    expect(computeCancelledPoints({ isTrialFree: false, billingStage: 'NONE', heldPoints: 24, qccStagePoints: qccCap })).toBe(0);
-    expect(computeCancelledPoints({ isTrialFree: false, billingStage: 'QCC_DONE', heldPoints: 24, qccStagePoints: qccCap })).toBe(8);
-    expect(computeCancelledPoints({ isTrialFree: false, billingStage: 'REVIEW_STARTED', heldPoints: 24, qccStagePoints: qccCap })).toBe(24);
-    expect(computeCancelledPoints({ isTrialFree: true, billingStage: 'REVIEW_STARTED', heldPoints: 0, qccStagePoints: 0 })).toBe(0);
   });
 
   it('防篡改语义比对：版式去噪实质一致判绿标，篡改违约金判高危', () => {

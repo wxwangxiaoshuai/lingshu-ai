@@ -116,6 +116,7 @@ export const MAINTENANCE_JOB_NAMES = {
   WECOM_CONTACT_SYNC_DAILY: 'wecom.contact_sync_daily',
   WECOM_GROUP_RECEIPT_POLL: 'wecom.group_receipt_poll',
   WECOM_MEMBER_STATUS_RECONCILE: 'wecom.member_status_reconcile',
+  LEGAL_LEDGER_ALERT_SWEEP: 'legal.ledger-alert-sweep',
 } as const;
 
 /** 企微实时客服队列任务名（SSOT） */
@@ -258,6 +259,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.WECOM_CONTACT_SYNC_DAILY,
   MAINTENANCE_JOB_NAMES.WECOM_GROUP_RECEIPT_POLL,
   MAINTENANCE_JOB_NAMES.WECOM_MEMBER_STATUS_RECONCILE,
+  MAINTENANCE_JOB_NAMES.LEGAL_LEDGER_ALERT_SWEEP,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -610,6 +612,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '0 4 * * *',
     tz: 'Asia/Shanghai',
     description: '每日对账企微在职成员状态、实时驱逐离职侧边栏会话并清理超 180 天侧边栏事件',
+  },
+  {
+    schedulerId: 'sched_legal_ledger_alert_sweep',
+    jobName: MAINTENANCE_JOB_NAMES.LEGAL_LEDGER_ALERT_SWEEP,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '30 8 * * *',
+    tz: 'Asia/Shanghai',
+    description: '每日 08:30 巡检合同履约关键节点（30/15/7 天幂等主动预警与按人隔离 946 播报）',
   },
 ] as const;
 

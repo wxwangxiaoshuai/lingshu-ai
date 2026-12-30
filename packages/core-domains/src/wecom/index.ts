@@ -1,4 +1,5 @@
 export * from './ports.js';
+export * from './domain/complaint-first-aid.js';
 export * from './crypto/wecom-xml-cipher.js';
 export * from './adapters/wecom-prod.gateway.js';
 export * from './adapters/wecom-mock.gateway.js';

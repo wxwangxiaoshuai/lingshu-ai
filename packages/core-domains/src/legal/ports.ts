@@ -8,7 +8,7 @@ import type {
   UserId,
 } from '@lingshu/shared';
 
-/** 平台内置付费连接器调用入参（与 capability-hub PlatformConnectorInvoker 结构等价，零反向依赖） */
+/** 平台内置付费连接器调用入参（与 capability-hub PlatformConnectorInvoker 结构等价，903 已废弃 billingMode） */
 export interface PlatformInvokeInput {
   readonly tenantId: TenantId;
   readonly userId: UserId;
@@ -18,7 +18,6 @@ export interface PlatformInvokeInput {
   readonly args: Record<string, unknown>;
   readonly cacheTtlSeconds?: number;
   readonly timeoutMs?: number;
-  readonly billingMode: 'SKIP_BY_PARENT' | 'INDEPENDENT';
 }
 
 export type PlatformInvokeResult<T = unknown> =
@@ -28,6 +27,7 @@ export type PlatformInvokeResult<T = unknown> =
       readonly cacheHit: boolean;
       readonly durationMs: number;
       readonly estimatedCostMicros: number;
+      readonly chargedPoints?: number;
     }
   | {
       readonly ok: false;
@@ -85,7 +85,10 @@ export interface LegalAsyncJobPort {
   enqueueFilePurge(input: {
     readonly tenantId: TenantId;
     readonly traceId: TraceId;
-    readonly reviewId: LegalContractReviewId;
+    /** 903 泛化主键（兼容 LegalContractReviewId 与 LegalContractLedgerId） */
+    readonly entityId: string;
+    /** 向后兼容存量在途消息字段 */
+    readonly reviewId?: LegalContractReviewId;
     readonly fileIds: readonly FileId[];
   }): Promise<string>;
   enqueueAwaitingConfirmTimeout(input: {
@@ -96,12 +99,25 @@ export interface LegalAsyncJobPort {
   }): Promise<string>;
 }
 
-/** 可插拔法务 LLM 推理端口（未装配模型网关时可安全降级至确定性规则引擎） */
+export interface LegalLlmJsonResult<T> {
+  readonly data: T;
+  readonly chargedPoints: number;
+}
+
+/** 可插拔法务 LLM 推理端口（未装配模型网关时可安全降级至确定性规则引擎；计费/风控错误严禁吞咽） */
 export interface LegalLlmPort {
   generateJson<T>(input: {
     readonly ctx: TenantContext;
     readonly systemPrompt: string;
     readonly userPrompt: string;
     readonly temperature?: number;
+    readonly modelProfileKey?: string;
   }): Promise<T | null>;
+  generateJsonWithUsage?<T>(input: {
+    readonly ctx: TenantContext;
+    readonly systemPrompt: string;
+    readonly userPrompt: string;
+    readonly temperature?: number;
+    readonly modelProfileKey?: string;
+  }): Promise<LegalLlmJsonResult<T> | null>;
 }

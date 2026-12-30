@@ -348,6 +348,42 @@ export function buildAlertItems(
     });
   }
 
+  // Feature 903：合同履约到期预警探针（<=7天/已逾期标 CRITICAL 红灯但不强制切入整屏救火态）
+  if (probe.legalExpiringTotal > 0) {
+    items.push({
+      code: 'LEGAL_CONTRACT_EXPIRING',
+      severity: probe.legalExpiringCritical > 0 ? 'CRITICAL' : 'WARNING',
+      title: `${probe.legalExpiringTotal} 份合同 15 天内到期或待续约处理`,
+      detail:
+        probe.legalExpiringCritical > 0
+          ? `其中 ${probe.legalExpiringCritical} 份距今不足 7 天或已逾期，建议尽快处理续约或发解约通知`
+          : '合同关键履约期限临近，点击直达履约台账处理',
+      count: probe.legalExpiringTotal,
+      actionType: 'INSPECT_NAV',
+      actionLabel: '查看履约台账',
+      targetPath: '/legal?tab=ledger&filter=expiring',
+    });
+  }
+
+  // Feature 903：927 企微一线高危客诉上报待跟进探针（超 24h 升 CRITICAL 红灯）
+  if (probe.legalEscalatedOpenCount > 0) {
+    items.push({
+      code: 'LEGAL_COMPLAINT_ESCALATED',
+      severity: probe.legalEscalatedOver24hCount > 0 ? 'CRITICAL' : 'WARNING',
+      title: `${probe.legalEscalatedOpenCount} 条一线高危客诉待跟进`,
+      detail:
+        probe.legalEscalatedOver24hCount > 0
+          ? `其中 ${probe.legalEscalatedOver24hCount} 条已超过 24 小时未处理，请尽快介入并生成和解方案`
+          : '门店一线在企微侧边栏紧急上报了高危客诉，点击查看详情并处理',
+      count: probe.legalEscalatedOpenCount,
+      actionType: 'INSPECT_NAV',
+      actionLabel: '查看客诉详情',
+      targetPath: probe.legalEscalatedLatestId
+        ? `/legal?tab=ledger&disputeId=${probe.legalEscalatedLatestId}`
+        : '/legal?tab=ledger',
+    });
+  }
+
   // 严格红灯优先，同级别保持业务优先级顺序
   return items.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'CRITICAL' ? -1 : 1));
 }

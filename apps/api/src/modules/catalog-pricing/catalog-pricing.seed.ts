@@ -15,6 +15,12 @@ export interface SeedCatalogPricingResult {
 }
 
 const SEED_ACTOR_ID = 'usr_system_seed';
+const LEGACY_LEGAL_PACKAGED_METER_KEYS = [
+  'legal.contract_review',
+  'legal.contract_diff',
+  'legal.company_risk_check',
+  'legal.marketing_audit',
+] as const;
 const PLAN_SKU_CODES = new Set(['TRIAL_PACK_990', 'PLAN_LITE', 'PLAN_PRO', 'PLAN_ENTERPRISE']);
 const CREDIT_PACK_SKU_CODES = new Set(['CREDIT_PACK_100', 'CREDIT_PACK_500', 'CREDIT_PACK_2000']);
 
@@ -42,7 +48,7 @@ function stableJson(value: unknown): string {
 export async function seedCatalogAndPricing(
   db: LingShuDb,
   logger: Logger,
-  cache?: Pick<CatalogPricingCachePort, 'invalidateSku'>,
+  cache?: Partial<Pick<CatalogPricingCachePort, 'invalidateSku' | 'invalidateMeter'>>,
 ): Promise<SeedCatalogPricingResult> {
   const store = createPgCatalogPricingStore(db);
   let insertedSkus = 0;
@@ -192,13 +198,49 @@ export async function seedCatalogAndPricing(
     insertedMeters += 1;
   }
 
-  if (mutatedSkuCodes.length > 0 && cache) {
+  // 903 存量库平滑归档旧 4 条打包固定价法务计价规则并失效缓存（保留历史流水外键语义，不物理删除）
+  const archivedMeterKeys: string[] = [];
+  for (const legacyKey of LEGACY_LEGAL_PACKAGED_METER_KEYS) {
+    const existing = await store.findMeterByKey(legacyKey);
+    if (existing && existing.status !== 'ARCHIVED') {
+      await store.updateMeterWithSnapshot(legacyKey, (prev) => ({
+        next: {
+          displayName: prev.displayName,
+          status: 'ARCHIVED',
+          costConfig: prev.costConfig,
+          chargeConfig: prev.chargeConfig,
+          freeOnFailure: prev.freeOnFailure,
+          planDiscountBps: prev.planDiscountBps,
+          updatedBy: SEED_ACTOR_ID,
+          changeNote: 'Feature 903：全站统一按量计费收口，归档旧打包固定价规则',
+        },
+        changeNote: 'Feature 903：全站统一按量计费收口，归档旧打包固定价规则',
+        actorId: SEED_ACTOR_ID,
+      }));
+      archivedMeterKeys.push(legacyKey);
+    }
+  }
+
+  if (mutatedSkuCodes.length > 0 && cache?.invalidateSku) {
     await Promise.all(
       mutatedSkuCodes.map((skuCode) =>
-        cache.invalidateSku(skuCode).catch((err: unknown) => {
+        cache.invalidateSku!(skuCode).catch((err: unknown) => {
           logger.warn(
             { skuCode, err: err instanceof Error ? err.message : String(err) },
             'seedCatalogAndPricing 主动失效 Redis SKU 缓存失败，将等待 TTL 自然过期',
+          );
+        }),
+      ),
+    );
+  }
+
+  if (archivedMeterKeys.length > 0 && cache?.invalidateMeter) {
+    await Promise.all(
+      archivedMeterKeys.map((meterKey) =>
+        cache.invalidateMeter!(meterKey).catch((err: unknown) => {
+          logger.warn(
+            { meterKey, err: err instanceof Error ? err.message : String(err) },
+            'seedCatalogAndPricing 主动失效旧法务计价项缓存失败，将等待 TTL 自然过期',
           );
         }),
       ),

@@ -69,6 +69,7 @@ export const wecomSidebarAiUsageMonthly = pgTable(
     replyCount: integer('reply_count').notNull().default(0),
     polishCount: integer('polish_count').notNull().default(0),
     noteCount: integer('note_count').notNull().default(0),
+    complaintAidCount: integer('complaint_aid_count').notNull().default(0),
     notified80At: timestamp('notified_80_at', { withTimezone: true }),
     notified100At: timestamp('notified_100_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -84,7 +84,6 @@ describeReal('905 法务合规全链路真机 PG + Redis 集成测试', () => {
       await client.query('DELETE FROM legal_company_checks WHERE tenant_id = ANY($1)', [testTenants]);
       await client.query('DELETE FROM legal_marketing_audits WHERE tenant_id = ANY($1)', [testTenants]);
       await client.query('DELETE FROM legal_dispute_cases WHERE tenant_id = ANY($1)', [testTenants]);
-      await client.query('DELETE FROM legal_trial_quotas WHERE tenant_id = ANY($1)', [testTenants]);
       await client.query('DELETE FROM proactive_broadcast_items WHERE tenant_id = ANY($1)', [testTenants]);
     } finally {
       client.release();
@@ -230,45 +229,12 @@ describeReal('905 法务合规全链路真机 PG + Redis 集成测试', () => {
       },
     };
 
-    const meteringCalls = {
-      estimateAndHold: 0,
-      settleCommit: 0,
-      settleAggregatedCommit: 0,
-      releaseHold: 0,
-      settledPointsHistory: [] as number[],
-    };
-
-    const spyMetering = {
-      async estimateAndHold() {
-        meteringCalls.estimateAndHold += 1;
-        return {
-          holdId: `hold_${Date.now()}` as never,
-          heldPoints: 40,
-          estimatedPoints: 40,
-        };
-      },
-      async settleCommit() {
-        meteringCalls.settleCommit += 1;
-        meteringCalls.settledPointsHistory.push(40);
-        return { actualPoints: 40 };
-      },
-      async settleAggregatedCommit(_ctx: unknown, input: { actualPoints: number }) {
-        meteringCalls.settleAggregatedCommit += 1;
-        meteringCalls.settledPointsHistory.push(input.actualPoints);
-        return { actualPoints: input.actualPoints };
-      },
-      async releaseHold() {
-        meteringCalls.releaseHold += 1;
-      },
-    };
-
     const counterpartyService = createCounterpartyRiskService({ db: dbHandle.db, invoker: degradedInvoker });
     const reviewService = createContractReviewService({
       db: dbHandle.db,
       redis: redisHandle.client,
       authorityService: slowAuthority as never,
       counterpartyService,
-      meteringService: spyMetering as never,
     });
 
     const scan = await reviewService.quickScan(ctxA, {
@@ -289,14 +255,11 @@ describeReal('905 法务合规全链路真机 PG + Redis 集成测试', () => {
     const cancelRes = await reviewService.cancelReview(ctxA, scan.reviewId as never);
     expect(cancelRes.status).toBe('CANCELLED');
 
-    // 放行执行管道，验证其检测到 CANCELLED 后直接退出，既不调用 settleCommit 也不覆写状态
+    // 放行执行管道，验证其检测到 CANCELLED 后直接退出，不覆写状态
     resumeLawSearch();
     await pipelinePromise;
 
     const finalDetail = await reviewService.getReviewDetail(ctxA, scan.reviewId as never);
     expect(finalDetail.status).toBe('CANCELLED');
-    expect(meteringCalls.estimateAndHold).toBe(1);
-    expect(meteringCalls.settleCommit).toBe(0);
-    expect(meteringCalls.settleAggregatedCommit + meteringCalls.releaseHold).toBe(1);
   });
 });

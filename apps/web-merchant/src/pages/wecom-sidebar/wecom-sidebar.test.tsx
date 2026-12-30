@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   IdFactory,
+  LEGAL_COPY,
   SidebarAiAdoptBodySchema,
   SidebarAiAssistBodySchema,
   SidebarArchiveContactBodySchema,
   SidebarGroupAiAssistBodySchema,
   SidebarProgressBodySchema,
+  WECOM_COMPLAINT_SCENE_LABELS,
   type LeadActivityId,
   type LeadId,
   type SidebarSingleBriefDto,
@@ -176,5 +178,38 @@ describe('Feature 927 WeCom Sidebar Copilot UI & Schema Contracts', () => {
         idempotencyKey: 'sb_grp_123456',
       }).success,
     ).toBe(true);
+  });
+
+  it('Feature 903 AC-06: SingleChatCopilotView 340px 客诉急救模式支持生成急救方案、填入输入框与一键上报老板', async () => {
+    const view = render(
+      <SingleChatCopilotView
+        externalUserId="ext_001"
+        brief={makeBrief()}
+        mockMode
+        onRefreshBrief={vi.fn()}
+      />,
+    );
+    const ui = within(view.container);
+
+    // 切换至第 3 模式「客诉急救」
+    fireEvent.click(ui.getByRole('button', { name: '客诉急救' }));
+    expect(ui.getByRole('group', { name: '选择客诉场景' })).toBeTruthy();
+
+    // 选择场景并输入顾客原话
+    fireEvent.click(ui.getByRole('button', { name: WECOM_COMPLAINT_SCENE_LABELS.THREAT_12315 }));
+    fireEvent.change(ui.getByLabelText('顾客客诉原话'), {
+      target: { value: '不给我退钱我就打 12315 举报你们！' },
+    });
+
+    // 生成急救方案：展示禁说红线、安全话术与上报按钮
+    fireEvent.click(ui.getByRole('button', { name: '生成急救方案' }));
+    expect(await ui.findByText(LEGAL_COPY.SIDEBAR_FORBIDDEN_TITLE)).toBeTruthy();
+    expect(ui.getByText('稳妥降温版')).toBeTruthy();
+    expect(ui.getAllByRole('button', { name: '一键填入输入框' }).length).toBeGreaterThanOrEqual(1);
+
+    // 一键上报老板并进入 10 分钟防重状态
+    const escalateBtn = ui.getByRole('button', { name: '严重？一键上报老板并留档' });
+    fireEvent.click(escalateBtn);
+    expect(await ui.findByRole('button', { name: /已上报老板/ })).toBeTruthy();
   });
 });

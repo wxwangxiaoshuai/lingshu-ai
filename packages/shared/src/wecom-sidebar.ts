@@ -323,6 +323,59 @@ export const SidebarGroupKbCandidateBodySchema = z
   })
   .strict();
 
+/** 903：企微侧边栏单聊客诉急救 4 大高频场景枚举 */
+export const WECOM_COMPLAINT_SCENES = [
+  'REFUND_DEMAND',
+  'THREAT_12315',
+  'QUALITY_DOUBT',
+  'SUSPECTED_FRAUD',
+] as const;
+export const WecomComplaintSceneSchema = z.enum(WECOM_COMPLAINT_SCENES);
+export type WecomComplaintScene = z.infer<typeof WecomComplaintSceneSchema>;
+
+export const WECOM_COMPLAINT_SCENE_LABELS: Readonly<Record<WecomComplaintScene, string>> = {
+  REFUND_DEMAND: '要求退费',
+  THREAT_12315: '扬言12315',
+  QUALITY_DOUBT: '质疑质量/效果',
+  SUSPECTED_FRAUD: '疑似打假',
+};
+
+export const SidebarComplaintFirstAidBodySchema = z
+  .object({
+    externalUserId: z.string().trim().min(1).max(128),
+    storeId: StoreIdSchema.optional(),
+    scene: WecomComplaintSceneSchema,
+    customerMessage: z.string().trim().min(1, '请输入或带入顾客原话').max(1500),
+    idempotencyKey: z.string().trim().min(6).max(128).optional(),
+  })
+  .strict();
+export type SidebarComplaintFirstAidBody = z.infer<typeof SidebarComplaintFirstAidBodySchema>;
+
+export const SidebarComplaintSafeScriptSchema = z.object({
+  styleLabel: z.string().min(1).max(40),
+  text: z.string().min(1).max(1000),
+  compliancePassed: z.boolean(),
+});
+export type SidebarComplaintSafeScript = z.infer<typeof SidebarComplaintSafeScriptSchema>;
+
+export const SidebarComplaintEscalateBodySchema = z
+  .object({
+    externalUserId: z.string().trim().min(1).max(128),
+    storeId: StoreIdSchema.optional(),
+    scene: WecomComplaintSceneSchema,
+    customerMessage: z.string().trim().min(1).max(1500),
+    firstAidPayload: z
+      .object({
+        forbiddenPhrases: z.array(z.string().max(300)).max(6),
+        safeScripts: z.array(SidebarComplaintSafeScriptSchema).max(4),
+        evidenceTips: z.array(z.string().max(300)).max(6),
+        degraded: z.boolean().optional(),
+      })
+      .optional(),
+  })
+  .strict();
+export type SidebarComplaintEscalateBody = z.infer<typeof SidebarComplaintEscalateBodySchema>;
+
 /** 商家端 PC /scrm 侧边栏与客户群增量 API 入参 Schema */
 export const UpdateScrmSidebarConfigBodySchema = z
   .object({
@@ -504,6 +557,22 @@ export interface SidebarAiAssistResultDto {
   readonly candidates: readonly SidebarAiCandidateDto[];
   readonly complianceHighlights?: readonly ComplianceAnnotationItem[];
   readonly quotaRemaining: number | null;
+}
+
+export interface SidebarComplaintFirstAidResultDto {
+  readonly degraded: boolean;
+  readonly degradedNotice?: string;
+  readonly forbiddenPhrases: readonly string[];
+  readonly safeScripts: readonly SidebarComplaintSafeScript[];
+  readonly evidenceTips: readonly string[];
+  readonly disclaimer: string;
+  readonly quotaRemaining: number | null;
+}
+
+export interface SidebarComplaintEscalateResultDto {
+  readonly caseId: string;
+  readonly deduplicated: boolean;
+  readonly message: string;
 }
 
 export interface SidebarAssetItemDto {

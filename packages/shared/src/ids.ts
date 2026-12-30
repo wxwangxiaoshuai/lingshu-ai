@@ -163,7 +163,10 @@ export type LegalContractDiffId = Brand<string, 'LegalContractDiffId'>;
 export type LegalCompanyCheckId = Brand<string, 'LegalCompanyCheckId'>;
 export type LegalMarketingAuditId = Brand<string, 'LegalMarketingAuditId'>;
 export type LegalDisputeCaseId = Brand<string, 'LegalDisputeCaseId'>;
-export type LegalTrialQuotaId = Brand<string, 'LegalTrialQuotaId'>;
+export type LegalContractLedgerId = Brand<string, 'LegalContractLedgerId'>;
+export type LegalLedgerNodeId = Brand<string, 'LegalLedgerNodeId'>;
+export type LegalTemplateDraftId = Brand<string, 'LegalTemplateDraftId'>;
+export type LegalPlaybookRuleId = Brand<string, 'LegalPlaybookRuleId'>;
 
 /** 平台级合规审计与内部模型调用统一使用的平台租户 ID 常量 */
 export const PLATFORM_TENANT_ID = 'tn_platform' as TenantId;
@@ -309,7 +312,10 @@ export const LegalContractDiffIdSchema = brandedIdSchema<LegalContractDiffId>('l
 export const LegalCompanyCheckIdSchema = brandedIdSchema<LegalCompanyCheckId>('lcc', '合作方背调 ID');
 export const LegalMarketingAuditIdSchema = brandedIdSchema<LegalMarketingAuditId>('lma', '营销合规留痕 ID');
 export const LegalDisputeCaseIdSchema = brandedIdSchema<LegalDisputeCaseId>('ldc', '法务研判档案 ID');
-export const LegalTrialQuotaIdSchema = brandedIdSchema<LegalTrialQuotaId>('ltq', '法务体验配额 ID');
+export const LegalContractLedgerIdSchema = brandedIdSchema<LegalContractLedgerId>('lcl', '合同履约台账 ID');
+export const LegalLedgerNodeIdSchema = brandedIdSchema<LegalLedgerNodeId>('lln', '合同履约节点 ID');
+export const LegalTemplateDraftIdSchema = brandedIdSchema<LegalTemplateDraftId>('ltd', '模板起草档案 ID');
+export const LegalPlaybookRuleIdSchema = brandedIdSchema<LegalPlaybookRuleId>('lpb', '企业法务底线 ID');
 export const ViralMetricsSyncBaselineIdSchema = brandedIdSchema<ViralMetricsSyncBaselineId>('vmsb', '追爆指标冲正基线 ID');
 export const ViralReconcileAuditIdSchema = brandedIdSchema<ViralReconcileAuditId>('vrec', '追爆核实审计 ID');
 export const ViralWorkIdSchema = brandedIdSchema<ViralWorkId>('vwrk', '追爆归因作品 ID');
@@ -525,5 +531,8 @@ export const IdFactory = {
   legalCompanyCheck: () => createPrefixedId<LegalCompanyCheckId>('lcc'),
   legalMarketingAudit: () => createPrefixedId<LegalMarketingAuditId>('lma'),
   legalDisputeCase: () => createPrefixedId<LegalDisputeCaseId>('ldc'),
-  legalTrialQuota: () => createPrefixedId<LegalTrialQuotaId>('ltq'),
+  legalContractLedger: () => createPrefixedId<LegalContractLedgerId>('lcl'),
+  legalLedgerNode: () => createPrefixedId<LegalLedgerNodeId>('lln'),
+  legalTemplateDraft: () => createPrefixedId<LegalTemplateDraftId>('ltd'),
+  legalPlaybookRule: () => createPrefixedId<LegalPlaybookRuleId>('lpb'),
 } as const;
