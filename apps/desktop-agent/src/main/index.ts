@@ -1,10 +1,13 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, Tray } from 'electron';
-import { DesktopFolderSyncDispatchArgsSchema } from '@lingshu/shared';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Notification, safeStorage, Tray } from 'electron';
+import { DesktopFolderSyncDispatchArgsSchema, type DesktopPreprocessBinStatus } from '@lingshu/shared';
 import { createDefaultDriverRegistry } from '../drivers/registry.js';
 import { createLadderScreenshotCompressor } from '../drivers/screenshot-compressor.js';
+import { PreprocessBinaryManager, type BinaryManagerStatusEvent } from '../preprocess/binary-manager.js';
+import { DesktopMediaProcessor } from '../preprocess/media-processor.js';
+import { DesktopPreprocessStore } from '../preprocess/preprocess-store.js';
 import type { DesktopAssetFolderSnapshot, DesktopSyncQueueSnapshot } from '../preload/types.js';
 import { NativeFolderWatcherManager } from '../sync/folder-watcher.js';
 import { DesktopSyncEngine } from '../sync/sync-engine.js';
@@ -46,6 +49,8 @@ let syncQueue: DesktopSyncQueueSnapshot | undefined;
 let wssClient: DesktopWssClient | null = null;
 let folderWatcher: NativeFolderWatcherManager | null = null;
 let whitelistStoreRef: LocalFolderWhitelistStore | null = null;
+let preprocessStoreRef: DesktopPreprocessStore | null = null;
+let preprocessBinStatus: BinaryManagerStatusEvent = { status: 'NOT_INSTALLED' as DesktopPreprocessBinStatus };
 
 function getAuthHeader(): string | null {
   if (!credentials) return null;
@@ -67,6 +72,10 @@ function buildStatePayload(slotManager: ReturnType<typeof createDesktopSlotManag
     assetQuota,
     folders,
     syncQueue,
+    preprocessPrefs: preprocessStoreRef?.getPreferences() ?? { compressVideo: true, compressImage: false },
+    preprocessStats: { totalSavedBytes: preprocessStoreRef?.getTotalSavedBytes() ?? 0 },
+    preprocessBinStatus,
+    pendingDecisions: preprocessStoreRef?.getRendererPendingSnapshot() ?? { videos: [], images: [] },
     stores,
     slots,
     activeExecutions: slotManager.listActiveExecutions(),
@@ -154,6 +163,11 @@ async function bootstrapElectronApp() {
   const whitelistStore = new LocalFolderWhitelistStore(userDataDir);
   await whitelistStore.load();
   whitelistStoreRef = whitelistStore;
+  const preprocessStore = new DesktopPreprocessStore(userDataDir);
+  await preprocessStore.load();
+  await preprocessStore.pruneInvalidPending((fid) => whitelistStore.get(fid)?.realPath);
+  preprocessStoreRef = preprocessStore;
+  const mediaProcessor = new DesktopMediaProcessor(userDataDir);
   const registry = createDefaultDriverRegistry();
   const compressScreenshot = createLadderScreenshotCompressor((buf) => nativeImage.createFromBuffer(buf));
 
@@ -193,13 +207,45 @@ async function bootstrapElectronApp() {
     },
   });
 
+  const binaryManager = new PreprocessBinaryManager({
+    userDataDir,
+    onStatusChanged: (state) => {
+      preprocessBinStatus = state;
+      broadcastState(slotManager);
+    },
+  });
+  void binaryManager.probeInstalledStatus();
+
   syncEngine = new DesktopSyncEngine({
     apiBaseUrl: API_BASE_URL,
     getAuthHeader,
     whitelistStore,
+    getPlanCode: () => planCode,
+    getAssetQuota: () => assetQuota,
+    getFolderScope: (fid) => {
+      const f = folders.find((item) => item.folderId === fid);
+      return f ? { scope: f.scope, storeId: f.storeId } : undefined;
+    },
+    preprocessStore,
+    binaryManager,
+    mediaProcessor,
     onQueueChanged: (snap) => {
       syncQueue = snap;
       broadcastState(slotManager);
+    },
+    onPendingDecisionAdded: ({ triggerSource, addedCount }) => {
+      broadcastState(slotManager);
+      if ((triggerSource === 'AUTO_WATCH' || triggerSource === 'WEB_REMOTE' || triggerSource === 'AGENT_CHAT') && Notification.isSupported()) {
+        const notice = new Notification({
+          title: '畅营家素材投递有待确认项',
+          body: `有 ${addedCount} 份超长视频或超大/HEIC 图片待您确认处理方式，点击打开桌面助手查看。`,
+        });
+        notice.on('click', () => {
+          mainWindow?.show();
+          mainWindow?.focus();
+        });
+        notice.show();
+      }
     },
     onRemoteResult: (payload) => {
       const executionId = String(payload['executionId'] ?? '');
@@ -211,6 +257,10 @@ async function bootstrapElectronApp() {
     onSyncFinished: () => {
       void fetchBootstrap(slotManager);
     },
+  });
+
+  app.on('before-quit', () => {
+    syncEngine.cancelCurrent();
   });
 
   folderWatcher = new NativeFolderWatcherManager({
@@ -297,6 +347,7 @@ async function bootstrapElectronApp() {
       folderWatcher?.closeAll();
       syncEngine.cancelCurrent();
       void whitelistStore.clearAll();
+      void preprocessStore.clearAll();
       void credStore.clear();
       broadcastState(slotManager);
     },
@@ -348,6 +399,9 @@ async function bootstrapElectronApp() {
     getDeviceStoreId: () => deviceStoreId ?? (stores.length === 1 ? stores[0]!.id : null),
     whitelistStore,
     syncEngine,
+    preprocessStore,
+    binaryManager,
+    broadcastState: () => broadcastState(slotManager),
     refreshBootstrap: () => fetchBootstrap(slotManager),
   });
 
@@ -395,6 +449,9 @@ async function bootstrapElectronApp() {
 
   ipcMain.handle('desktop:set-paused', (_ev, nextPaused: boolean) => {
     paused = Boolean(nextPaused);
+    if (paused) {
+      syncEngine.cancelCurrent();
+    }
     refreshWatchers();
     wssClient?.sendPauseChanged(paused);
     broadcastState(slotManager);

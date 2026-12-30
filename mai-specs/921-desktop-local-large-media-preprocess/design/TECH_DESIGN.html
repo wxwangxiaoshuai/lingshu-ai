@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>桌面端本机大文件预处理（视频/图片智能压缩与超长截取） — 畅营家技术方案审阅</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构与存储</a>
+        <a href="#sec-flow">预处理与上传链路</a>
+        <a href="#sec-modules">核心模块与契约</a>
+        <a href="#sec-code">变更文件与核心代码</a>
+        <a href="#sec-risks">风险与兼容性</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">桌面端本机大文件预处理</h1>
+          <p class="hero-lead">在零后端接口改动与原件绝对只读前提下，于桌面端同步引擎前置按需 LGPL 精简转码层，实现 4K 大视频无感 1080p 压缩、商家可控大图/HEIC 压缩、超长视频非阻塞截取确认与流式防 OOM 上传。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 230" width="100%" role="img" aria-label="桌面端本机大文件预处理架构示意">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0 1 L8 5 L0 9 z" fill="var(--doc-brand)" />
+                </marker>
+              </defs>
+              <!-- 原件只读区 -->
+              <rect x="14" y="34" width="132" height="156" rx="12" fill="none" stroke="var(--doc-text)" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="5 4" />
+              <text x="80" y="60" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">本地授权目录</text>
+              <text x="80" y="80" text-anchor="middle" font-size="11" fill="var(--doc-text)" opacity="0.7">原件绝对只读</text>
+              <rect x="28" y="98" width="104" height="28" rx="6" fill="var(--doc-brand)" fill-opacity="0.1" stroke="var(--doc-brand)" stroke-opacity="0.4" />
+              <text x="80" y="116" text-anchor="middle" font-size="11" fill="var(--doc-text)">4K / MOV 视频</text>
+              <rect x="28" y="136" width="104" height="28" rx="6" fill="var(--doc-brand)" fill-opacity="0.1" stroke="var(--doc-brand)" stroke-opacity="0.4" />
+              <text x="80" y="154" text-anchor="middle" font-size="11" fill="var(--doc-text)">大图 / HEIC</text>
+
+              <!-- 预处理管道 -->
+              <rect x="184" y="20" width="268" height="186" rx="14" fill="var(--doc-brand)" fill-opacity="0.06" stroke="var(--doc-brand)" stroke-width="1.6" />
+              <text x="318" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="var(--doc-brand)">本机预处理管道（单并发低优）</text>
+              <rect x="200" y="58" width="110" height="44" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.25" />
+              <text x="255" y="77" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">配额 &amp; 缓存查重</text>
+              <text x="255" y="93" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">命中即 0 转码</text>
+
+              <rect x="326" y="58" width="110" height="44" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.25" />
+              <text x="381" y="77" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">按需 LGPL 组件</text>
+              <text x="381" y="93" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">SHA-256 强校验</text>
+
+              <rect x="200" y="114" width="110" height="44" rx="8" fill="none" stroke="var(--doc-brand)" stroke-opacity="0.55" />
+              <text x="255" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">硬编优先转码</text>
+              <text x="255" y="149" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">动态控体积 / 截取</text>
+
+              <rect x="326" y="114" width="110" height="44" rx="8" fill="none" stroke="var(--doc-text)" stroke-opacity="0.25" />
+              <text x="381" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="var(--doc-text)">独立待确认队列</text>
+              <text x="381" y="149" text-anchor="middle" font-size="10" fill="var(--doc-text)" opacity="0.7">超长 / 超限非阻塞</text>
+
+              <text x="318" y="186" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.75">临时产物 userData/preprocess-tmp/ · 上传后即删 · 退出强杀回收</text>
+
+              <!-- 云端流式入库 -->
+              <rect x="490" y="34" width="136" height="156" rx="12" fill="none" stroke="var(--doc-text)" stroke-opacity="0.28" stroke-width="1.5" />
+              <text x="558" y="60" text-anchor="middle" font-size="12" font-weight="600" fill="var(--doc-text)">既有云端链路</text>
+              <text x="558" y="80" text-anchor="middle" font-size="10.5" fill="var(--doc-text)" opacity="0.7">零接口与库表改动</text>
+              <rect x="504" y="98" width="108" height="28" rx="6" fill="var(--doc-brand)" fill-opacity="0.12" stroke="var(--doc-brand)" />
+              <text x="558" y="116" text-anchor="middle" font-size="11" fill="var(--doc-text)">2 并发流式 PUT</text>
+              <rect x="504" y="136" width="108" height="28" rx="6" fill="none" stroke="var(--doc-text)" stroke-opacity="0.25" />
+              <text x="558" y="154" text-anchor="middle" font-size="11" fill="var(--doc-text)">precheck &amp; confirm</text>
+
+              <!-- 连接箭头 -->
+              <line x1="146" y1="112" x2="180" y2="112" stroke="var(--doc-brand)" stroke-width="2" marker-end="url(#arr)" />
+              <line x1="452" y1="112" x2="486" y2="112" stroke="var(--doc-brand)" stroke-width="2" marker-end="url(#arr)" />
+            </svg>
+          </div>
+          <figcaption>核心边界：本地原件只读、本机单并发受控预处理、既有云端契约零侵入流式入库</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <p>本方案遵循 MVP 最小复杂度与高内聚分层，所有变更收口在 <code>packages/shared</code> 与 <code>apps/desktop-agent</code>，后端 API 与数据库 Schema 保持零改动：</p>
+          <ul>
+            <li><strong>单一限额真源</strong>：复用 <code>packages/shared/src/assets.ts</code> 的 <code>assetMediaLimits(type, isTrial)</code>，由 <code>bootstrap</code> 下发 <code>planCode</code> 与 <code>assetQuota</code>，杜绝桌面端硬编码分叉。</li>
+            <li><strong>许可合规与零膨胀</strong>：按需从自有受信任源下载 LGPL 精简版 FFmpeg 7.x（<code>--disable-gpl --disable-nonfree</code>），强校验 SHA-256；优先系统硬件编码，软编兜底采用 BSD 许可的 <code>libopenh264</code>，同步复用其处理 HEIC/HEIF 与大图，不引入 <code>sharp</code>。</li>
+            <li><strong>非阻塞结批</strong>：超长视频与未开启压缩时的超限/HEIC 图片记入独立待确认队列，绝不锁死同步引擎与远程 <code>hands.result</code> 回执；同批合规文件照常入库。</li>
+            <li><strong>原件只读与全生命周期清理</strong>：临时产物限定在 <code>userData/preprocess-tmp/</code>，上传确认/失败后即删；取消/暂停/退出立即 <code>SIGTERM</code> 并在 2 秒后 <code>SIGKILL</code> 回收子进程；冷启动清扫残留。</li>
+            <li><strong>桌面 UI 门禁</strong>：严格复用 <code>@lingshu/ui</code> 现有组件，居中 <code>Modal</code> 承载待确认决策（零 <code>Drawer</code>、零原生表单控件、零紫色、纯明亮科技蓝主按钮）。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>模块依赖与边界：共享契约、主进程预处理子域、同步引擎与渲染层单向收敛</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>flowchart LR
+  accTitle: 桌面端本机大文件预处理模块架构
+  subgraph Shared["packages/shared (SSOT)"]
+    Limits["assetMediaLimits"]
+    PreSchema["Preprocess Schemas"]
+  end
+  subgraph Main["apps/desktop-agent (Main)"]
+    IPC["asset-sync-ipc.ts"]
+    Engine["sync-engine.ts"]
+    subgraph Preprocess["src/preprocess/ (新增)"]
+      Policy["preprocess-policy.ts\n纯领域规则/动态码率"]
+      BinMgr["binary-manager.ts\n单飞下载/SHA256校验"]
+      Proc["media-processor.ts\n单并发转码/子进程回收"]
+      Store["preprocess-store.ts\n偏好/映射/待确认队列"]
+    end
+    Whitelist["whitelist-store.ts"]
+    BootGC["terminal-receipt-queue.ts"]
+  end
+  subgraph Renderer["apps/desktop-agent (Renderer)"]
+    Bar["DesktopPreprocessBar"]
+    FirstModal["DesktopFirstSyncModal"]
+    Queue["DesktopSyncQueuePane"]
+    DecModal["DesktopPendingDecisionModal"]
+  end
+  subgraph Cloud["apps/api (既有零改动)"]
+    SyncAPI["preview-dedup / precheck / confirm / complete"]
+    COS["COS Presigned PUT"]
+  end
+  Renderer &lt;--&gt;|"IPC / desktop:state"| IPC
+  IPC --&gt; Engine
+  IPC --&gt; Store
+  Engine --&gt; Whitelist
+  Engine --&gt; Policy
+  Engine --&gt; BinMgr
+  Engine --&gt; Proc
+  Engine --&gt; Store
+  Policy --&gt; Limits
+  Engine --&gt;|"流式 PUT"| COS
+  Engine --&gt;|"既有契约"| SyncAPI</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-data" aria-labelledby="h-data">
+          <h2 id="h-data"><span data-icon="database" aria-hidden="true"></span>数据结构与本机持久化</h2>
+          <p>本次不修改 PostgreSQL 表结构。共享契约仅在 <code>packages/shared/src/desktop.ts</code> 增量定义预处理枚举与偏好 Schema；本机运行态采用 3 个轻量 JSON 文件存于 Electron <code>userData</code>（串行写锁 + 临时文件原子 <code>rename</code>，绝对路径绝不上云）：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>存储载体</th><th>核心字段</th><th>一致性与安全约束</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>userData/preprocess-prefs.json</code></td>
+                  <td><code>compressVideo</code>（默认 <code>true</code>）、<code>compressImage</code>（默认 <code>false</code>）、<code>totalSavedBytes</code></td>
+                  <td>主区设置条、首次授权弹窗与超限图片确认弹窗共享同一全局真源</td>
+                </tr>
+                <tr>
+                  <td><code>userData/preprocess-cache.json</code></td>
+                  <td>键：<code>${sourceSha256}:v${profileVer}:t${trimBucket}</code><br>值：<code>processedSha256</code>、<code>processedSizeBytes</code>、<code>originalSizeBytes</code>、<code>outputFileName</code>、<code>outputMimeType</code>、<code>trimSeconds</code>、<code>updatedAtMs</code></td>
+                  <td>仅在云端 <code>confirm</code> 成功后写入；上限 5,000 条按最久未更新淘汰；缓存命中先经 <code>preview-dedup</code> 零写入核验，云端已删时失效缓存并自动重压刷新</td>
+                </tr>
+                <tr>
+                  <td><code>userData/preprocess-pending-decisions.json</code></td>
+                  <td><code>videos[]</code>（<code>id</code>、<code>folderId</code>、<code>filePath</code>、<code>fileName</code>、<code>sizeBytes</code>、<code>durationSec</code>、<code>maxDurationSec</code>、<code>maxMinutes</code>）<br><code>images[]</code>（<code>id</code>、<code>folderId</code>、<code>filePath</code>、<code>fileName</code>、<code>sizeBytes</code>、<code>mimeType</code>、<code>isHeic</code>）</td>
+                  <td>按 <code>folderId + filePath</code> 去重；执行前二次校验 <code>assertWithinAuthorizedRoot</code>；下发渲染层隐藏 <code>filePath</code>；仅单条入库/跳过/永久失败后移除，解绑目录与设备吊销时联动清理</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>预处理、流式上传与异常恢复链路</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>主链路与失败路径：空间满最前置拦截 → 缓存去重 → 按需组件 → 非阻塞挂起/压缩 → 流式上传 → 即时清理</figcaption>
+            <details><summary>查看图源</summary><pre data-mermaid>sequenceDiagram
+  accTitle: 桌面端大文件预处理与流式上传时序
+  autonumber
+  participant Trigger as 商家/监听/远程WSS
+  participant Engine as DesktopSyncEngine
+  participant Policy as PreprocessPolicy
+  participant Store as PreprocessStore
+  participant Bin as BinaryManager
+  participant Proc as MediaProcessor
+  participant Cloud as 922 API &amp; COS
+
+  Trigger-&gt;&gt;Engine: 触发目录同步（支持串行排队）
+  Engine-&gt;&gt;Store: 批量查缓存映射 (sourceSha256 → processedSha256)
+  opt 存在缓存命中项
+    Engine-&gt;&gt;Cloud: preview-dedup(processedSha256[], scope, storeId)
+    Note over Engine,Cloud: 零写入核验：命中直接 0 秒跳过，未命中失效缓存；同步刷新 assetQuota
+  end
+  Engine-&gt;&gt;Policy: isAssetQuotaFull(assetQuota)
+  alt 空间已满
+    Policy--&gt;&gt;Engine: true（最前置拦截，零转码）
+    Engine-&gt;&gt;Cloud: batches/:batchId/complete (PARTIAL_BLOCKED) + 可选 hands.result
+    Engine--&gt;&gt;Trigger: 提示清理素材库
+  else 空间未满
+    loop 逐个待处理稳定文件（预处理单并发）
+      Engine-&gt;&gt;Policy: routeCandidateBeforeProbe(file, prefs, limits, binReady)
+      alt 图片开关关且超限/HEIC
+        Engine-&gt;&gt;Store: addPendingImage（非阻塞）
+      else 需探测或压缩
+        Engine-&gt;&gt;Bin: ensureReady（单飞下载 + 首次 SHA-256 完整性校验）
+        alt 下载失败
+          Note over Engine: 原件合规则降级直传并轻提示；否则记 failed
+        else 组件就绪
+          Engine-&gt;&gt;Proc: probeMedia（含 vStream.duration 回退）
+          Engine-&gt;&gt;Policy: decideAfterVideoProbe
+          alt 超出套餐时长且未授权截取
+            Engine-&gt;&gt;Store: addPendingVideo（非阻塞）
+          else 关闭压缩且超体积上限
+            Note over Engine: 记入 skipReasons 提示开启压缩，不静默压损
+          else 需压缩或已授权截取
+            Engine-&gt;&gt;Proc: compressVideo / compressImage（statfs预检 + 输出 -t + -map + 动态码率）
+            Proc--&gt;&gt;Engine: 临时产物路径与改写后元信息
+          end
+        end
+      end
+    end
+    opt 存在可上传项
+      Engine-&gt;&gt;Cloud: precheck（提交最终 SHA-256 与改写后缀/MIME）
+      par 2 并发流式 PUT
+        Engine-&gt;&gt;Cloud: PUT COS（createReadStream + Content-Length）
+        Engine-&gt;&gt;Cloud: confirm
+        Engine-&gt;&gt;Store: saveCacheMapping + addSavedBytes + removePendingIfTargeted
+        Engine-&gt;&gt;Proc: unlink(tempFilePath)
+      end
+    end
+    Engine-&gt;&gt;Cloud: batches/:batchId/complete（含远程 pendingDecisionCount 与中文摘要）
+  end</pre></details>
+          </figure>
+        </section>
+
+        <section id="sec-modules" aria-labelledby="h-modules">
+          <h2 id="h-modules"><span data-icon="module" aria-hidden="true"></span>核心模块抽象与关键取舍</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>决策点</th><th>选定方案</th><th>取舍依据与边界</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>编码器选型</td>
+                  <td>macOS <code>h264_videotoolbox</code> / Windows <code>h264_mf → h264_qsv → h264_nvenc</code>，兜底 <code>libopenh264</code></td>
+                  <td>严禁 GPL <code>libx264</code>；首次成功硬件编码器在会话内缓存，驱动不兼容自动回退</td>
+                </tr>
+                <tr>
+                  <td>动态控体积策略</td>
+                  <td>按 <code>maxBytes * safetyFactor * 8 / durationSec</code> 预计算码率（首压 <code>0.88</code>，极端画面自动静默降档 <code>0.68</code> 重压 1 次）</td>
+                  <td>从源头保障一次压入 100/200 MB 上限内，避免向商家暴露码率/CRF 专业术语；若压缩后体积反增且原件合规，自动改传原件</td>
+                </tr>
+                <tr>
+                  <td>超长截取裕度与流映射</td>
+                  <td>输出侧 <code>-t</code> 截取 <code>maxDurationMs / 1000 - 0.5</code> 秒（179.5s / 299.5s）+ <code>-map 0:v:0 -map 0:a:0?</code> + <code>ffprobe</code> 复检</td>
+                  <td>兼容 VFR / edit-list 与 iPhone <code>tmcd</code>/<code>mebx</code> 附加轨，防止 MP4 封装失败或云端向上取整超 1 秒被拒</td>
+                </tr>
+                <tr>
+                  <td>流式上传防 OOM</td>
+                  <td><code>fs.createReadStream</code> + <code>Readable.toWeb</code> + 显式 <code>Content-Length</code> + <code>duplex: 'half'</code></td>
+                  <td>零新增 npm 依赖，每次退避重试重建读流；2 并发 200 MB 上传主进程 RSS 增量 ≤ 64 MB</td>
+                </tr>
+                <tr>
+                  <td>子进程与磁盘治理</td>
+                  <td>单并发串行锁 + <code>stderr</code> 4 KB 有界消费 + 受控超时 + <code>-threads 2</code> + <code>PRIORITY_BELOW_NORMAL</code> + <code>statfs</code>（≥ 2× 原件）+ <code>activeChildren</code> 回收</td>
+                  <td>杜绝管道死锁与卡死；取消/暂停/退出 2 秒内强制终止全部子进程；冷启动清扫 <code>preprocess-tmp/</code> 孤儿文件</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/desktop.ts                          # 新增预处理阶段/决策/组件状态/偏好 Zod Schema
+! packages/shared/src/index.ts                            # 重导出新增预处理类型与 Schema
++ apps/desktop-agent/src/preprocess/preprocess-policy.ts  # 纯函数领域策略：命中路由、动态码率、后缀改写、缓存键
++ apps/desktop-agent/src/preprocess/binary-manager.ts     # 按需单飞下载 LGPL FFmpeg/FFprobe 与 SHA-256 强校验
++ apps/desktop-agent/src/preprocess/media-processor.ts    # 单并发低优转码、硬件回退、statfs 预检与子进程强杀回收
++ apps/desktop-agent/src/preprocess/preprocess-store.ts   # 偏好、5000 条去重映射与独立待确认队列原子持久化
+! apps/desktop-agent/src/sync/sync-engine.ts              # 接入预处理管道、非阻塞结批与流式 PUT 上传
+! apps/desktop-agent/src/sync/scanner.ts                  # 阶段 1 预览顺带统计超大/HEIC 图片数（零额外 I/O）
+! apps/desktop-agent/src/main/asset-sync-ipc.ts           # 新增偏好/待确认决策/组件重试 IPC 通道
+! apps/desktop-agent/src/main/index.ts                    # 接入 paused / before-quit 子进程回收与状态广播
+! apps/desktop-agent/src/main/terminal-receipt-queue.ts   # 冷启动同步清理 userData/preprocess-tmp/
+! apps/desktop-agent/src/preload/{index.cts,types.ts}     # 暴露预处理桥接方法与快照增量类型
++ apps/desktop-agent/src/renderer/DesktopPreprocessBar.tsx          # 主区精简压缩控制条（零专业参数）
++ apps/desktop-agent/src/renderer/DesktopPendingDecisionModal.tsx   # 超长视频截取与大图确认居中 Modal
+! apps/desktop-agent/src/renderer/{App,DesktopAssetDropPane,DesktopFirstSyncModal,DesktopSyncQueuePane}.tsx</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心代码设计片段">
+              <button type="button" role="tab" aria-selected="true">策略与动态码率（拟议代码）</button>
+              <button type="button" role="tab" aria-selected="false">流式上传与取消回收（局部变更）</button>
+              <button type="button" role="tab" aria-selected="false">子进程与空间预检（拟议代码）</button>
+            </div>
+            <div role="tabpanel">
+              <pre><code class="language-typescript">// [拟议代码 — apps/desktop-agent/src/preprocess/preprocess-policy.ts]
+export function computeVideoBitratePlan(input: {
+  readonly durationSec: number;
+  readonly maxBytes: number;
+  readonly attempt: 1 | 2;
+}) {
+  const audioBitrateKbps = 128;
+  const safetyFactor = input.attempt === 1 ? 0.88 : 0.68;
+  const safeDuration = Math.max(1, input.durationSec);
+  const totalKbps = Math.floor((input.maxBytes * safetyFactor * 8) / safeDuration / 1000);
+  const videoBitrateKbps = Math.max(400, Math.min(6000, totalKbps - audioBitrateKbps));
+  return {
+    videoBitrateKbps,
+    maxrateKbps: Math.round(videoBitrateKbps * 1.2),
+    bufsizeKbps: Math.round(videoBitrateKbps * 2),
+    audioBitrateKbps,
+  };
+}
+
+export function rewriteProcessedFileMeta(
+  originalFileName: string,
+  target: 'VIDEO_MP4' | 'IMAGE_JPEG' | 'IMAGE_PNG',
+) {
+  const ext = path.extname(originalFileName);
+  const stem = ext ? originalFileName.slice(0, -ext.length) : originalFileName;
+  if (target === 'VIDEO_MP4') return { fileName: `${stem}.mp4`, mimeType: 'video/mp4' };
+  if (target === 'IMAGE_PNG') return { fileName: `${stem}.png`, mimeType: 'image/png' };
+  return { fileName: `${stem}.jpg`, mimeType: 'image/jpeg' };
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [局部变更 — apps/desktop-agent/src/sync/sync-engine.ts]
+cancelCurrent(): void {
+  this.cancelled = true;
+  this.runAbortController?.abort();
+  this.deps.binaryManager?.abortDownload();
+  this.deps.mediaProcessor?.abortAll();
+}
+
+private async uploadWithRetry(
+  url: string,
+  headers: Record&lt;string, string&gt;,
+  filePath: string,
+  mimeType: string,
+  sizeBytes: number,
+  signal?: AbortSignal,
+): Promise&lt;boolean&gt; {
+  for (let attempt = 0; attempt &lt; 3; attempt++) {
+    if (signal?.aborted) return false;
+    const nodeStream = fs.createReadStream(filePath);
+    try {
+      const webBody = Readable.toWeb(nodeStream) as unknown as BodyInit;
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': mimeType, 'Content-Length': String(sizeBytes), ...headers },
+        body: webBody,
+        duplex: 'half',
+        signal,
+      } as RequestInit);
+      if (res.ok) return true;
+    } catch {
+      // 指数退避重试，每次循环重建新流
+    } finally {
+      nodeStream.destroy();
+    }
+    if (attempt &lt; 2 &amp;&amp; !signal?.aborted) {
+      await new Promise((r) =&gt; setTimeout(r, 500 * (attempt + 1)));
+    }
+  }
+  return false;
+}</code></pre>
+            </div>
+            <div role="tabpanel" hidden>
+              <pre><code class="language-typescript">// [拟议代码 — apps/desktop-agent/src/preprocess/media-processor.ts]
+abortAll(): void {
+  for (const child of this.activeChildren) {
+    try {
+      child.kill('SIGTERM');
+      const timer = setTimeout(() =&gt; {
+        if (!child.killed) {
+          try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
+        }
+      }, 2_000);
+      timer.unref();
+    } catch { /* 已退出 */ }
+  }
+}
+
+private async assertDiskSpace(sourceSizeBytes: number): Promise&lt;void&gt; {
+  const requiredBytes = sourceSizeBytes * 2;
+  await fsp.mkdir(this.tmpDir, { recursive: true });
+  const stat = await fsp.statfs(this.tmpDir);
+  if (Number(stat.bavail) * Number(stat.bsize) &lt; requiredBytes) {
+    throw new DiskSpaceInsufficientError(requiredBytes);
+  }
+}</code></pre>
+            </div>
+          </div>
+          <p>完整多模块代码骨架见同目录附录 <a href="CODE_DESIGN.md">CODE_DESIGN.md</a>。</p>
+        </section>
+
+        <section id="sec-risks" aria-labelledby="h-risks">
+          <h2 id="h-risks"><span data-icon="metrics" aria-hidden="true"></span>风险、兼容性与待补齐前置项</h2>
+          <div class="gap-note">发版前置待补齐：运维/发布侧需构建并托管多平台（<code>darwin-arm64</code> / <code>darwin-x64</code> / <code>win32-x64</code>）精简 LGPL 版 FFmpeg 7.x（含 <code>libopenh264</code>，禁 GPL）压缩包至自有 CDN，并回填精确 SHA-256 至 <code>binary-manager.ts</code> 清单（研发阶段通过 <code>DESKTOP_FFMPEG_MANIFEST_BASE_URL</code> 指向本地测试源先行全链路验证）。</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>风险/兼容项</th><th>影响与缓解</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>与现网后端兼容性</td>
+                  <td>100% 向后兼容，零数据库迁移、零接口改动、无需配套发版顺序。</td>
+                </tr>
+                <tr>
+                  <td>老旧核显硬件编码初始化失败</td>
+                  <td>编码器候选链自动回退至 <code>libopenh264</code>，单文件异常且原件合规时自动降级直传原件。</td>
+                </tr>
+                <tr>
+                  <td>COS 预签名 PUT 校验 <code>Content-Length</code></td>
+                  <td>流式上传前通过 <code>fsp.stat</code> 传入精确 <code>Content-Length</code> 与 <code>duplex: 'half'</code>，避免 411 拒收。</td>
+                </tr>
+                <tr>
+                  <td>取消/强退残留僵尸进程或大临时文件</td>
+                  <td><code>SIGTERM → 2s SIGKILL</code> 强回收 + <code>finally</code> 删单文件 + 冷启动清扫 <code>preprocess-tmp/</code>。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案以零后端改造与零安装包膨胀为底线，在桌面端同步引擎前新增纯领域策略、按需 LGPL 验签组件管理器、单并发低优媒体执行器与原子持久化待确认队列，并顺带将大文件上传升级为流式传输。商家在“大视频默认自动压、大图自主可控、超长视频原位选截取”的极简体验下即可顺畅完成 4K 原片入库，同时完整守住原件只读、多端兼容与云端合规计费真源。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>畅营家桌面端 · 本机大文件预处理高保真原型</title>
+  <link rel="stylesheet" href="../../../_ui/base.css">
+  <style>
+    :root {
+      --signal: #0085ff;
+      --brand: #0073eb;
+      --brand-action: #0065ce;
+      --brand-subtle: #eaf4ff;
+      --accent: #00d6b9;
+      --canvas: #f3f6fa;
+      --surface: #ffffff;
+      --surface-subtle: #f7f9fc;
+      --hairline: #eaeef4;
+      --outline: #dce2ec;
+      --control-outline: #cfd7e3;
+      --content: #161b22;
+      --muted: #57606a;
+      --subtle: #768390;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 16px 76px;
+      background: radial-gradient(circle at top left, #eef6ff 0%, #f4f7fb 52%, #f1f5f9 100%);
+    }
+
+    /* 780x560 桌面执行端模拟窗体 */
+    .desktop-shell {
+      position: relative;
+      width: 780px;
+      max-width: 100%;
+      height: 580px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 16px;
+      box-shadow: 0 18px 48px rgba(0, 56, 128, 0.10), 0 2px 8px rgba(15, 23, 42, 0.04);
+      display: grid;
+      grid-template-columns: 208px 1fr;
+      grid-template-rows: 1fr 56px;
+      overflow: hidden;
+    }
+
+    /* 左侧极简导航栏 */
+    .sidebar {
+      grid-row: 1 / 3;
+      background: #fbfcfe;
+      border-right: 1px solid var(--hairline);
+      padding: 18px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 4px;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--brand);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--content);
+      line-height: 1.2;
+    }
+
+    .device-meta {
+      font-size: 12px;
+      color: var(--subtle);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 4px;
+    }
+
+    .dot-online {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #1a9f57;
+      box-shadow: 0 0 0 3px rgba(26, 159, 87, 0.15);
+      flex-shrink: 0;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-item {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .nav-item:hover {
+      background: #f0f4f9;
+      color: var(--content);
+    }
+
+    .nav-item[aria-current="page"] {
+      background: var(--brand-subtle);
+      color: var(--brand-action);
+    }
+
+    .capacity-box {
+      margin-top: auto;
+      padding: 12px 10px 4px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .capacity-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .bar-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #e9eef5;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--brand);
+      transition: width 0.25s ease;
+    }
+
+    .bar-fill.accent {
+      background: var(--signal);
+    }
+
+    /* 右侧主内容区 */
+    .main-pane {
+      padding: 18px 22px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: var(--surface);
+    }
+
+    /* 拖放区 */
+    .drop-zone {
+      border: 1.5px dashed #bfd5f3;
+      background: #f8fbff;
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .drop-zone:hover {
+      border-color: var(--brand);
+      background: #f1f7ff;
+    }
+
+    .drop-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .drop-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: var(--brand-subtle);
+      color: var(--brand);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    /* 921 新增：极简本机预处理设置条（白底轻边框，零参数堆砌） */
+    .preprocess-strip {
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .toggle-group {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .switch-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--content);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .switch {
+      position: relative;
+      width: 34px;
+      height: 19px;
+      border-radius: 999px;
+      border: 0;
+      background: #cfd7e3;
+      padding: 0;
+      cursor: pointer;
+      transition: background 0.18s ease;
+      flex-shrink: 0;
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+      transition: transform 0.18s ease;
+    }
+
+    .switch[aria-checked="true"] {
+      background: var(--brand);
+    }
+
+    .switch[aria-checked="true"]::after {
+      transform: translateX(15px);
+    }
+
+    .switch:focus-visible,
+    .btn:focus-visible,
+    .nav-item:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(0, 115, 235, 0.20);
+    }
+
+    .engine-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--subtle);
+    }
+
+    /* 提示条 */
+    .callout {
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border: 1px solid transparent;
+    }
+
+    .callout.info {
+      background: var(--brand-subtle);
+      border-color: #d3e6ff;
+      color: #0b4a97;
+    }
+
+    .callout.warn {
+      background: #fff6e8;
+      border-color: #f8deb3;
+      color: #8a4b00;
+    }
+
+    .callout.danger {
+      background: #fff1f0;
+      border-color: #f7cbc8;
+      color: #a62620;
+    }
+
+    /* 文件夹列表 */
+    .section-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-head h2 {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0;
+    }
+
+    .folder-card {
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--surface);
+    }
+
+    .folder-top {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .folder-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--brand-subtle);
+      color: var(--brand);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .folder-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .folder-name-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .folder-foot {
+      padding-top: 9px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* 底部同步队列栏 */
+    .queue-bar {
+      grid-column: 2 / 3;
+      border-top: 1px solid var(--hairline);
+      background: #fbfcfe;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .queue-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .queue-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+
+    .truncate {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* 按钮 V4 轻盈化 */
+    .btn {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      border: 1px solid var(--control-outline);
+      background: var(--surface);
+      color: var(--content);
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fff;
+    }
+
+    .btn.primary:hover {
+      background: var(--brand-action);
+      border-color: var(--brand-action);
+    }
+
+    .btn.text {
+      border-color: transparent;
+      background: transparent;
+      color: var(--brand);
+      padding: 0 8px;
+    }
+
+    .btn.text:hover {
+      background: var(--brand-subtle);
+    }
+
+    .btn.subtle {
+      border-color: transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 0 8px;
+    }
+
+    .btn.subtle:hover {
+      background: #eef2f7;
+      color: var(--content);
+    }
+
+    /* 居中 Modal（严禁抽屉） */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.34);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      z-index: 20;
+    }
+
+    .modal-card {
+      width: 500px;
+      max-width: 100%;
+      background: var(--surface);
+      border-radius: 16px;
+      border: 1px solid var(--hairline);
+      box-shadow: 0 20px 48px rgba(10, 42, 110, 0.18);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .modal-head {
+      padding: 16px 20px 12px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-head h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .modal-body {
+      padding: 14px 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 340px;
+      overflow-y: auto;
+    }
+
+    .modal-foot {
+      padding: 12px 20px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      background: #fbfcfe;
+    }
+
+    .media-item {
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .media-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .media-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .saved-badge {
+      display: inline-flex;
+      align-items: center;
+      height: 20px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      background: #e6f9f6;
+      color: #0b7a6b;
+    }
+  </style>
+</head>
+<body>
+  <div class="desktop-shell" role="application" aria-label="畅营家桌面执行端原型">
+    <!-- 左侧导航栏 -->
+    <aside class="sidebar">
+      <div class="brand-row">
+        <div class="brand-mark">畅</div>
+        <div>
+          <div class="brand-title">畅营家助手</div>
+        </div>
+      </div>
+      <div class="device-meta">
+        <span class="dot-online" aria-hidden="true"></span>
+        <span class="truncate">总店前台电脑 · 已连接</span>
+      </div>
+
+      <nav class="nav-list" aria-label="主导航">
+        <button type="button" class="nav-item" aria-current="page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          素材投递
+        </button>
+        <button type="button" class="nav-item">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="18" x2="12" y2="21"/></svg>
+          平台账号
+        </button>
+      </nav>
+
+      <section class="capacity-box" aria-label="创意素材库空间">
+        <div class="capacity-head">
+          <span style="font-weight:500;">素材库空间</span>
+          <span class="mono subtle" id="cap-pct">38%</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" id="cap-bar" style="width:38%"></div>
+        </div>
+        <div class="label mono"><strong style="color:var(--content)">7.6 GB</strong> / 20 GB</div>
+      </section>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <main class="main-pane">
+      <!-- 拖放投递区 -->
+      <section class="drop-zone" aria-label="拖放素材投递区">
+        <div class="drop-left">
+          <div class="drop-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4"/><polyline points="7 9 12 4 17 9"/><path d="M20 16.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5"/></svg>
+          </div>
+          <div>
+            <div style="font-weight:600; font-size:13.5px;">拖放素材到这里</div>
+            <div class="label">支持 4K 视频、照片与音频，按设置自动压缩去重入库</div>
+          </div>
+        </div>
+        <button type="button" class="btn primary">选择文件</button>
+      </section>
+
+      <!-- 921 新增：极简预处理开关条 -->
+      <section class="preprocess-strip" aria-label="本机压缩设置">
+        <div class="toggle-group">
+          <label class="switch-label">
+            <button type="button" role="switch" class="switch" id="sw-video" aria-checked="true" aria-label="大视频自动高清压缩"></button>
+            <span>大视频自动高清压缩</span>
+          </label>
+          <label class="switch-label">
+            <button type="button" role="switch" class="switch" id="sw-image" aria-checked="false" aria-label="高清大图自动压缩"></button>
+            <span>高清大图自动压缩</span>
+          </label>
+        </div>
+        <div class="engine-meta">
+          <span id="engine-status">组件已就绪</span>
+          <span class="saved-badge mono" id="total-saved">累计省 1.4 GB</span>
+        </div>
+      </section>
+
+      <!-- 动态降级/反馈提示条 -->
+      <div class="callout warn" id="banner-degrade" hidden>
+        <span><strong>招牌菜特写.mov</strong> 压缩未完成，已自动改传原件。</span>
+        <button type="button" class="btn text" onclick="document.getElementById('banner-degrade').hidden=true">知道了</button>
+      </div>
+      <div class="callout danger" id="banner-disk" hidden>
+        <span><strong>门店探店4K原片.mov</strong> 同步失败：本机可用磁盘空间不足，请至少预留 <span class="mono">680 MB</span> 后重试。</span>
+        <button type="button" class="btn primary" style="height:26px;">重试</button>
+      </div>
+
+      <!-- 同步文件夹列表 -->
+      <section style="display:flex; flex-direction:column; gap:10px;">
+        <div class="section-head">
+          <h2>同步文件夹</h2>
+          <span class="label mono">2 / 5</span>
+          <button type="button" class="btn text" style="margin-left:auto;">+ 添加文件夹</button>
+        </div>
+
+        <article class="folder-card">
+          <div class="folder-top">
+            <div class="folder-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <div class="folder-info">
+              <div class="folder-name-row">
+                <span style="font-weight:600; font-size:13.5px;" class="truncate">畅营家素材箱</span>
+                <span class="pill info">默认投递箱</span>
+              </div>
+              <div class="label truncate">桌面 / 畅营家素材箱 · 静安总店</div>
+            </div>
+            <button type="button" class="btn subtle">打开</button>
+          </div>
+          <div class="folder-foot">
+            <label class="switch-label" style="font-size:12.5px; color:var(--muted);">
+              <button type="button" role="switch" class="switch" aria-checked="true" aria-label="畅营家素材箱 新文件自动同步"></button>
+              <span>新文件自动同步</span>
+            </label>
+            <button type="button" class="btn text" id="btn-sync-now">立即同步</button>
+          </div>
+        </article>
+
+        <article class="folder-card">
+          <div class="folder-top">
+            <div class="folder-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <div class="folder-info">
+              <div class="folder-name-row">
+                <span style="font-weight:600; font-size:13.5px;" class="truncate">秋季新品实拍</span>
+              </div>
+              <div class="label truncate">文稿 / 门店素材 / 秋季新品实拍 · 全品牌通用</div>
+            </div>
+            <button type="button" class="btn subtle">打开</button>
+          </div>
+          <div class="folder-foot">
+            <label class="switch-label" style="font-size:12.5px; color:var(--muted);">
+              <button type="button" role="switch" class="switch" aria-checked="false" aria-label="秋季新品实拍 新文件自动同步"></button>
+              <span>新文件自动同步</span>
+            </label>
+            <button type="button" class="btn text">立即同步</button>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- 底部同步队列栏 -->
+    <footer class="queue-bar" role="status" aria-live="polite">
+      <div class="queue-body" id="queue-idle">
+        <div class="queue-top">
+          <span style="font-weight:600; color:var(--muted);">同步队列</span>
+          <span class="label mono" style="margin-left:auto;">上次同步 · 入库 12 · 重复 4 · 已省 412 MB</span>
+        </div>
+      </div>
+
+      <div class="queue-body" id="queue-downloading" hidden>
+        <div class="queue-top">
+          <span class="pill info">准备组件</span>
+          <span class="truncate">首次遇到大视频，正在准备压缩组件…</span>
+          <span class="mono" style="margin-left:auto; font-weight:600;">64%</span>
+          <button type="button" class="btn subtle" style="height:24px;">取消同步</button>
+        </div>
+        <div class="bar-track"><div class="bar-fill accent" style="width:64%"></div></div>
+      </div>
+
+      <div class="queue-body" id="queue-compressing" hidden>
+        <div class="queue-top">
+          <span class="pill info">压缩中</span>
+          <span class="truncate" title="手切鲜牛肉4K实拍.mov">手切鲜牛肉4K实拍.mov（342 MB → 预计 48 MB）</span>
+          <span class="mono" style="margin-left:auto; color:var(--muted);">入库 3 · 已省 628 MB · 待处理 2</span>
+          <button type="button" class="btn subtle" style="height:24px;">取消同步</button>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:72%"></div></div>
+      </div>
+
+      <div class="queue-body" id="queue-pending-decision" hidden>
+        <div class="queue-top">
+          <span class="pill warn">待确认</span>
+          <span class="truncate">其余 8 份已入库（已省 510 MB），另有 2 条视频超过 5 分钟上限</span>
+          <button type="button" class="btn primary" style="margin-left:auto; height:26px;" onclick="setState('overlength')">处理待确认 (2)</button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- 居中弹窗 1：超长视频截取确认（严禁抽屉） -->
+    <div class="modal-backdrop" id="modal-overlength" hidden role="dialog" aria-modal="true" aria-labelledby="overlength-title">
+      <div class="modal-card">
+        <header class="modal-head">
+          <h3 id="overlength-title">视频超过时长上限</h3>
+          <button type="button" class="btn subtle" onclick="closeModals()" aria-label="关闭弹窗">关闭</button>
+        </header>
+        <div class="modal-body">
+          <div class="callout info">
+            <span>当前套餐支持最长 <strong class="mono">5 分钟</strong>视频。选择截取入库时，电脑上的原件不会被修改。</span>
+          </div>
+
+          <div class="media-item" data-row="v1">
+            <div class="media-meta">
+              <div style="font-weight:600; font-size:13px;" class="truncate" title="店长新品试吃完整访谈.mov">店长新品试吃完整访谈.mov</div>
+              <div class="label mono">原时长 08:24 · 612 MB</div>
+            </div>
+            <div class="media-actions">
+              <button type="button" class="btn subtle" onclick="decideRow(this, '已跳过')">跳过</button>
+              <button type="button" class="btn primary" onclick="decideRow(this, '将截取前 5 分钟')">截取前 5 分钟</button>
+            </div>
+          </div>
+
+          <div class="media-item" data-row="v2">
+            <div class="media-meta">
+              <div style="font-weight:600; font-size:13px;" class="truncate" title="周末晚市排队盛况实拍.mp4">周末晚市排队盛况实拍.mp4</div>
+              <div class="label mono">原时长 06:15 · 388 MB</div>
+            </div>
+            <div class="media-actions">
+              <button type="button" class="btn subtle" onclick="decideRow(this, '已跳过')">跳过</button>
+              <button type="button" class="btn primary" onclick="decideRow(this, '将截取前 5 分钟')">截取前 5 分钟</button>
+            </div>
+          </div>
+        </div>
+        <footer class="modal-foot">
+          <button type="button" class="btn" onclick="closeModals()">全部跳过</button>
+          <button type="button" class="btn primary" onclick="confirmOverlengthAll()">全部截取前 5 分钟入库</button>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 居中弹窗 2：超大/HEIC 图片压缩确认 -->
+    <div class="modal-backdrop" id="modal-image-confirm" hidden role="dialog" aria-modal="true" aria-labelledby="img-title">
+      <div class="modal-card">
+        <header class="modal-head">
+          <h3 id="img-title">检测到超大或 HEIC 图片</h3>
+          <button type="button" class="btn subtle" onclick="closeModals()" aria-label="关闭弹窗">关闭</button>
+        </header>
+        <div class="modal-body">
+          <div style="font-size:13px; color:var(--muted); line-height:1.6;">
+            有 <strong class="mono" style="color:var(--content);">3 张</strong>图片超过 <span class="mono">20 MB</span> 或为 iPhone HEIC 格式。当前「高清大图自动压缩」未开启，开启后将自动转为高清轻量图入库，电脑原图保持不变。
+          </div>
+          <div class="media-item">
+            <div class="media-meta">
+              <div style="font-weight:500; font-size:13px;" class="truncate">门头夜景精修图.png · 招牌锅底特写.heic 等 3 张</div>
+              <div class="label mono">总计 74.6 MB → 压缩后预计约 4.2 MB</div>
+            </div>
+          </div>
+        </div>
+        <footer class="modal-foot">
+          <button type="button" class="btn" onclick="closeModals()">保持原图（跳过超限项）</button>
+          <button type="button" class="btn primary" onclick="enableImageCompress()">开启图片压缩并入库</button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部评审态切换栏（与业务 UI 隔离） -->
+  <div class="proto-bar" role="region" aria-label="原型状态切换栏">
+    <span>静态演示，未接真实接口</span>
+    <span class="sep">|</span>
+    <button type="button" data-state="ready" aria-pressed="true">1. 默认就绪</button>
+    <button type="button" data-state="downloading" aria-pressed="false">2. 首次下载组件</button>
+    <button type="button" data-state="compressing" aria-pressed="false">3. 压缩与上传中</button>
+    <button type="button" data-state="overlength" aria-pressed="false">4. 超长视频确认弹窗</button>
+    <button type="button" data-state="imageConfirm" aria-pressed="false">5. 大图压缩确认弹窗</button>
+    <button type="button" data-state="degrade" aria-pressed="false">6. 异常降级与重试</button>
+  </div>
+
+  <script>
+    const swVideo = document.getElementById('sw-video');
+    const swImage = document.getElementById('sw-image');
+    const engineStatus = document.getElementById('engine-status');
+    const totalSaved = document.getElementById('total-saved');
+    const bannerDegrade = document.getElementById('banner-degrade');
+    const bannerDisk = document.getElementById('banner-disk');
+    const qIdle = document.getElementById('queue-idle');
+    const qDown = document.getElementById('queue-downloading');
+    const qComp = document.getElementById('queue-compressing');
+    const qPend = document.getElementById('queue-pending-decision');
+    const modalOver = document.getElementById('modal-overlength');
+    const modalImg = document.getElementById('modal-image-confirm');
+
+    document.querySelectorAll('.switch').forEach((el) => {
+      el.addEventListener('click', () => {
+        const next = el.getAttribute('aria-checked') !== 'true';
+        el.setAttribute('aria-checked', String(next));
+      });
+    });
+
+    function closeModals() {
+      modalOver.hidden = true;
+      modalImg.hidden = true;
+    }
+
+    function decideRow(btn, label) {
+      const box = btn.parentElement;
+      box.innerHTML = '<span class="pill info">' + label + '</span>';
+    }
+
+    function confirmOverlengthAll() {
+      closeModals();
+      setState('compressing');
+    }
+
+    function enableImageCompress() {
+      swImage.setAttribute('aria-checked', 'true');
+      closeModals();
+      setState('compressing');
+    }
+
+    function setState(mode) {
+      document.querySelectorAll('.proto-bar button[data-state]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.state === mode));
+      });
+      qIdle.hidden = true;
+      qDown.hidden = true;
+      qComp.hidden = true;
+      qPend.hidden = true;
+      bannerDegrade.hidden = true;
+      bannerDisk.hidden = true;
+      closeModals();
+
+      if (mode === 'ready') {
+        engineStatus.textContent = '组件已就绪';
+        totalSaved.hidden = false;
+        qIdle.hidden = false;
+      } else if (mode === 'downloading') {
+        engineStatus.textContent = '准备组件中…';
+        totalSaved.hidden = true;
+        qDown.hidden = false;
+      } else if (mode === 'compressing') {
+        engineStatus.textContent = '组件已就绪';
+        totalSaved.hidden = false;
+        qComp.hidden = false;
+      } else if (mode === 'overlength') {
+        engineStatus.textContent = '组件已就绪';
+        totalSaved.hidden = false;
+        qPend.hidden = false;
+        modalOver.hidden = false;
+      } else if (mode === 'imageConfirm') {
+        swImage.setAttribute('aria-checked', 'false');
+        engineStatus.textContent = '组件已就绪';
+        totalSaved.hidden = false;
+        qIdle.hidden = false;
+        modalImg.hidden = false;
+      } else if (mode === 'degrade') {
+        engineStatus.textContent = '组件已就绪';
+        totalSaved.hidden = false;
+        bannerDegrade.hidden = false;
+        bannerDisk.hidden = false;
+        qIdle.hidden = false;
+      }
+    }
+
+    document.querySelectorAll('.proto-bar button[data-state]').forEach((b) => {
+      b.addEventListener('click', () => setState(b.dataset.state));
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModals();
+    });
+  </script>
+</body>
+</html>

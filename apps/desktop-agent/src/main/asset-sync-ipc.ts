@@ -1,6 +1,10 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { app, dialog, ipcMain, shell } from 'electron';
+import type { OverlengthVideoDecision, PreprocessPreferences } from '@lingshu/shared';
+import type { PreprocessBinaryManager } from '../preprocess/binary-manager.js';
+import { computeSafeTrimSeconds } from '../preprocess/preprocess-policy.js';
+import type { DesktopPreprocessStore } from '../preprocess/preprocess-store.js';
 import { buildSafeLocationHint, validateAuthorizableFolder } from '../sync/path-guard.js';
 import { scanFolderStageOne } from '../sync/scanner.js';
 import type { DesktopSyncEngine } from '../sync/sync-engine.js';
@@ -12,6 +16,9 @@ export interface AssetSyncIpcDeps {
   readonly getDeviceStoreId?: () => string | null;
   readonly whitelistStore: LocalFolderWhitelistStore;
   readonly syncEngine: DesktopSyncEngine;
+  readonly preprocessStore: DesktopPreprocessStore;
+  readonly binaryManager: PreprocessBinaryManager;
+  readonly broadcastState: () => void;
   readonly refreshBootstrap: () => Promise<void>;
 }
 
@@ -79,6 +86,7 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
         totalBytes: scan.totalBytes,
         recent30dBytes: scan.recent30dBytes,
         truncated: scan.truncated,
+        oversizeOrHeicImageCount: scan.oversizeOrHeicImageCount,
       },
     };
   });
@@ -96,6 +104,7 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
         autoWatchEnabled: boolean;
         onlyRecent30d: boolean;
         understandMode: 'LATEST_20' | 'ALL' | 'STORED_ONLY';
+        preprocessPrefs?: Partial<PreprocessPreferences>;
       },
     ) => {
       const authHeader = deps.getAuthHeader();
@@ -129,8 +138,11 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
         locationHint: input.locationHint,
         isDefaultDropBox: deps.whitelistStore.list().length === 0,
       });
+      if (input.preprocessPrefs) {
+        await deps.preprocessStore.updatePreferences(input.preprocessPrefs);
+      }
       await deps.refreshBootstrap();
-      void deps.syncEngine.runFolderSync({
+      deps.syncEngine.enqueueFolderSync({
         folderId,
         triggerSource: 'MANUAL',
         understandMode: input.understandMode,
@@ -172,12 +184,13 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
       throw new Error(json.error?.message ?? '解除目录授权失败');
     }
     await deps.whitelistStore.remove(folderId);
+    await deps.preprocessStore.removePendingByFolder(folderId);
     await deps.refreshBootstrap();
     return { ok: true };
   });
 
   ipcMain.handle('desktop:sync-folder-now', async (_ev, folderId: string) => {
-    void deps.syncEngine.runFolderSync({
+    deps.syncEngine.enqueueFolderSync({
       folderId,
       triggerSource: 'MANUAL',
       understandMode: 'LATEST_20',
@@ -244,7 +257,7 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
     }
     const { copied, skipped } = await deps.whitelistStore.copyDroppedFilesToFolder(target.realPath, input.filePaths);
     if (copied.length > 0) {
-      void deps.syncEngine.runFolderSync({
+      deps.syncEngine.enqueueFolderSync({
         folderId: target.folderId,
         triggerSource: 'DRAG_DROP',
         understandMode: 'LATEST_20',
@@ -252,5 +265,92 @@ export function registerAssetSyncIpcHandlers(deps: AssetSyncIpcDeps): void {
       });
     }
     return { ok: true, copiedCount: copied.length, skippedCount: skipped };
+  });
+
+  // 921 本机大文件预处理 IPC 通道
+  ipcMain.handle('desktop:set-preprocess-prefs', async (_ev, patch: Partial<PreprocessPreferences>) => {
+    const prefs = await deps.preprocessStore.updatePreferences(patch);
+    deps.broadcastState();
+    return { ok: true, prefs };
+  });
+
+  ipcMain.handle(
+    'desktop:resolve-pending-videos',
+    async (_ev, input: { decisions: ReadonlyArray<{ id: string; decision: OverlengthVideoDecision }> }) => {
+      const pendingById = new Map(deps.preprocessStore.getPendingVideos().map((v) => [v.id, v]));
+      const groupedByFolder = new Map<string, Array<{ pendingId: string; filePath: string; trimSeconds: number }>>();
+      let skippedCount = 0;
+      let queuedCount = 0;
+
+      for (const item of input.decisions) {
+        const target = pendingById.get(item.id);
+        if (!target) continue;
+        if (item.decision === 'SKIP') {
+          await deps.preprocessStore.removePendingById(item.id);
+          skippedCount += 1;
+          continue;
+        }
+        // TRIM_HEAD：按 folderId 分组排入串行队列，不提前移出待确认项，待单条结清后再精准移除（F-03）
+        const safeTrimSec = computeSafeTrimSeconds(target.maxDurationSec * 1000);
+        const list = groupedByFolder.get(target.folderId) ?? [];
+        list.push({ pendingId: target.id, filePath: target.filePath, trimSeconds: safeTrimSec });
+        groupedByFolder.set(target.folderId, list);
+        queuedCount += 1;
+      }
+
+      for (const [folderId, targetedFiles] of groupedByFolder.entries()) {
+        deps.syncEngine.enqueueFolderSync({
+          folderId,
+          triggerSource: 'MANUAL',
+          understandMode: 'LATEST_20',
+          onlyRecent30d: false,
+          targetedFiles,
+        });
+      }
+      deps.broadcastState();
+      return { ok: true, queuedCount, skippedCount };
+    },
+  );
+
+  ipcMain.handle(
+    'desktop:resolve-pending-images',
+    async (_ev, input: { decision: 'ENABLE_AND_SYNC' | 'KEEP_ORIGINAL_SKIP' }) => {
+      const pending = deps.preprocessStore.getPendingImages();
+      if (input.decision === 'KEEP_ORIGINAL_SKIP') {
+        const skippedCount = pending.length;
+        await deps.preprocessStore.clearPendingImages();
+        deps.broadcastState();
+        return { ok: true, queuedCount: 0, skippedCount };
+      }
+
+      await deps.preprocessStore.updatePreferences({ compressImage: true });
+      const groupedByFolder = new Map<string, Array<{ pendingId: string; filePath: string }>>();
+      for (const img of pending) {
+        const list = groupedByFolder.get(img.folderId) ?? [];
+        list.push({ pendingId: img.id, filePath: img.filePath });
+        groupedByFolder.set(img.folderId, list);
+      }
+      for (const [folderId, targetedFiles] of groupedByFolder.entries()) {
+        deps.syncEngine.enqueueFolderSync({
+          folderId,
+          triggerSource: 'MANUAL',
+          understandMode: 'LATEST_20',
+          onlyRecent30d: false,
+          targetedFiles,
+        });
+      }
+      deps.broadcastState();
+      return { ok: true, queuedCount: pending.length, skippedCount: 0 };
+    },
+  );
+
+  ipcMain.handle('desktop:retry-preprocess-bin', async () => {
+    try {
+      await deps.binaryManager.ensureReady();
+    } catch {
+      // 错误状态已通过 onStatusChanged 广播至前端
+    }
+    deps.broadcastState();
+    return { ok: true, status: deps.binaryManager.getStatus() };
   });
 }

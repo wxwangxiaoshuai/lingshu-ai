@@ -1,3 +1,33 @@
+import type {
+  DesktopPreprocessBinStatus,
+  DesktopPreprocessStage,
+  OverlengthVideoDecision,
+  PreprocessPreferences,
+} from '@lingshu/shared';
+
+export interface DesktopPendingVideoSnapshot {
+  readonly id: string;
+  readonly folderId: string;
+  readonly fileName: string;
+  readonly sizeBytes: number;
+  readonly durationSec: number;
+  readonly maxDurationSec: number;
+  readonly maxMinutes: number;
+  readonly createdAtIso: string;
+}
+
+export interface DesktopPendingImageSnapshot {
+  readonly id: string;
+  readonly folderId: string;
+  readonly fileName: string;
+  readonly sizeBytes: number;
+  readonly mimeType: string;
+  readonly isHeic: boolean;
+  readonly createdAtIso: string;
+}
+
+export type DesktopOverlengthDecisionAction = OverlengthVideoDecision;
+
 export interface DesktopAssetFolderSnapshot {
   readonly folderId: string;
   readonly deviceId: string;
@@ -31,6 +61,10 @@ export interface DesktopSyncQueueSnapshot {
   readonly quotaBlocked: number;
   readonly failed: number;
   readonly currentFileName: string | null;
+  readonly stage?: DesktopPreprocessStage;
+  readonly stagePercent?: number | null;
+  readonly batchSavedBytes?: number;
+  readonly degradedNotices?: readonly string[];
 }
 
 export interface FolderStageOnePreview {
@@ -42,6 +76,7 @@ export interface FolderStageOnePreview {
   readonly totalBytes: number;
   readonly recent30dBytes: number;
   readonly truncated: boolean;
+  readonly oversizeOrHeicImageCount?: number;
 }
 
 export interface DesktopStateSnapshot {
@@ -65,6 +100,19 @@ export interface DesktopStateSnapshot {
   };
   readonly folders?: ReadonlyArray<DesktopAssetFolderSnapshot>;
   readonly syncQueue?: DesktopSyncQueueSnapshot;
+  readonly preprocessPrefs?: PreprocessPreferences;
+  readonly preprocessStats?: {
+    readonly totalSavedBytes: number;
+  };
+  readonly preprocessBinStatus?: {
+    readonly status: DesktopPreprocessBinStatus;
+    readonly percent?: number;
+    readonly errorZh?: string;
+  };
+  readonly pendingDecisions?: {
+    readonly videos: readonly DesktopPendingVideoSnapshot[];
+    readonly images: readonly DesktopPendingImageSnapshot[];
+  };
   readonly stores: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly slots: ReadonlyArray<{
     readonly slotId: string;

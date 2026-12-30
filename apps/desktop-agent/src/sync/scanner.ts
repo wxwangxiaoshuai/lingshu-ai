@@ -26,6 +26,8 @@ export interface StageOneScanResult {
   readonly recent30dBytes: number;
   readonly totalBytes: number;
   readonly truncated: boolean;
+  /** 921：预览阶段顺带统计 > 20 MB 或 HEIC/HEIF 图片数（零额外 I/O） */
+  readonly oversizeOrHeicImageCount: number;
 }
 
 /**
@@ -79,17 +81,22 @@ export async function scanFolderStageOne(
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   const cutoff30d = nowMs - 30 * 86_400_000;
+  const imageMaxBytes = 20 * 1024 * 1024;
   let recent30dCount = 0;
   let recent30dBytes = 0;
   let totalBytes = 0;
+  let oversizeOrHeicImageCount = 0;
   for (const c of candidates) {
     totalBytes += c.sizeBytes;
     if (c.mtimeMs >= cutoff30d) {
       recent30dCount += 1;
       recent30dBytes += c.sizeBytes;
     }
+    if (c.mimeType === 'image/heic' || c.mimeType === 'image/heif' || (c.mimeType.startsWith('image/') && c.sizeBytes > imageMaxBytes)) {
+      oversizeOrHeicImageCount += 1;
+    }
   }
-  return { allCandidates: candidates, recent30dCount, recent30dBytes, totalBytes, truncated };
+  return { allCandidates: candidates, recent30dCount, recent30dBytes, totalBytes, truncated, oversizeOrHeicImageCount };
 }
 
 /** 流式计算文件 SHA-256（不将大视频一次性读入内存） */

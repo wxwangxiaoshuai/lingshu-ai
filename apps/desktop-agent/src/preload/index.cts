@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('lingshuDesktop', {
     autoWatchEnabled: boolean;
     onlyRecent30d: boolean;
     understandMode: 'LATEST_20' | 'ALL' | 'STORED_ONLY';
+    preprocessPrefs?: { compressVideo?: boolean; compressImage?: boolean };
   }) => ipcRenderer.invoke('desktop:bind-folder', input),
   updateFolder: (input: { folderId: string; autoWatchEnabled?: boolean; isDefaultDropBox?: boolean }) =>
     ipcRenderer.invoke('desktop:update-folder', input),
@@ -43,4 +44,13 @@ contextBridge.exposeInMainWorld('lingshuDesktop', {
   cancelSync: () => ipcRenderer.invoke('desktop:cancel-sync'),
   openFolderInExplorer: (folderId: string) => ipcRenderer.invoke('desktop:open-folder', folderId),
   rebuildMissingFolder: (folderId: string) => ipcRenderer.invoke('desktop:rebuild-folder', folderId),
+
+  // 921 本机大文件预处理 IPC 桥接
+  setPreprocessPrefs: (patch: { compressVideo?: boolean; compressImage?: boolean }) =>
+    ipcRenderer.invoke('desktop:set-preprocess-prefs', patch),
+  resolvePendingVideos: (decisions: ReadonlyArray<{ id: string; decision: 'TRIM_HEAD' | 'SKIP' }>) =>
+    ipcRenderer.invoke('desktop:resolve-pending-videos', { decisions }),
+  resolvePendingImages: (decision: 'ENABLE_AND_SYNC' | 'KEEP_ORIGINAL_SKIP') =>
+    ipcRenderer.invoke('desktop:resolve-pending-images', { decision }),
+  retryPreprocessBin: () => ipcRenderer.invoke('desktop:retry-preprocess-bin'),
 });

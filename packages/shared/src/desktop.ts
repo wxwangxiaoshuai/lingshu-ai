@@ -254,3 +254,39 @@ export interface DesktopAssetSyncCardPatch {
   readonly passAssetIds?: readonly AssetId[];
   readonly summaryZh?: string;
 }
+
+/** 921 桌面端本机预处理阶段枚举（仅本机队列快照展示） */
+export const DESKTOP_PREPROCESS_STAGES = [
+  'IDLE',
+  'DOWNLOADING_BIN',
+  'PROBING',
+  'COMPRESSING',
+  'WAITING_DECISION',
+  'UPLOADING',
+] as const;
+export const DesktopPreprocessStageSchema = z.enum(DESKTOP_PREPROCESS_STAGES);
+export type DesktopPreprocessStage = z.infer<typeof DesktopPreprocessStageSchema>;
+
+/** 921 超长视频商家决策动作 */
+export const OVERLENGTH_VIDEO_DECISIONS = ['TRIM_HEAD', 'SKIP'] as const;
+export const OverlengthVideoDecisionSchema = z.enum(OVERLENGTH_VIDEO_DECISIONS);
+export type OverlengthVideoDecision = z.infer<typeof OverlengthVideoDecisionSchema>;
+
+/** 921 按需转码组件本地状态 */
+export const DESKTOP_PREPROCESS_BIN_STATUSES = [
+  'NOT_INSTALLED',
+  'DOWNLOADING',
+  'READY',
+  'ERROR',
+] as const;
+export const DesktopPreprocessBinStatusSchema = z.enum(DESKTOP_PREPROCESS_BIN_STATUSES);
+export type DesktopPreprocessBinStatus = z.infer<typeof DesktopPreprocessBinStatusSchema>;
+
+/** 921 桌面端本机预处理全局偏好（视频默认开，图片默认关由商家自主确认） */
+export const PreprocessPreferencesSchema = z
+  .object({
+    compressVideo: z.boolean().default(true),
+    compressImage: z.boolean().default(false),
+  })
+  .strict();
+export type PreprocessPreferences = z.infer<typeof PreprocessPreferencesSchema>;

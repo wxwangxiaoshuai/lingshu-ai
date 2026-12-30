@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { DesktopSyncUnderstandModeSchema, type DesktopSyncUnderstandMode } from '@lingshu/shared';
+import {
+  DesktopSyncUnderstandModeSchema,
+  type DesktopSyncUnderstandMode,
+  type PreprocessPreferences,
+} from '@lingshu/shared';
 import { Button, Checkbox, FormField, InlineCallout, Modal, SelectInput, Surface, Text } from '@lingshu/ui';
 import type { FolderStageOnePreview } from '../preload/types.js';
 import { formatBytes } from './DesktopSyncQueuePane.js';
@@ -9,6 +13,7 @@ export interface DesktopFirstSyncModalProps {
   readonly stores: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly deviceStoreId?: string | null;
   readonly allowAutoWatch: boolean;
+  readonly initialPreprocessPrefs: PreprocessPreferences;
   readonly submitting: boolean;
   readonly connected: boolean;
   readonly error?: string;
@@ -19,6 +24,7 @@ export interface DesktopFirstSyncModalProps {
     readonly autoWatchEnabled: boolean;
     readonly onlyRecent30d: boolean;
     readonly understandMode: DesktopSyncUnderstandMode;
+    readonly preprocessPrefs: PreprocessPreferences;
   }) => void;
 }
 
@@ -54,12 +60,18 @@ export function DesktopFirstSyncModal(props: DesktopFirstSyncModalProps) {
   const [recent, setRecent] = useState(true);
   const [mode, changeMode] = useState<DesktopSyncUnderstandMode>('LATEST_20');
   const [watch, setWatch] = useState(allowAutoWatch);
+  const [compressVideo, setCompressVideo] = useState(props.initialPreprocessPrefs.compressVideo);
+  const [compressImage, setCompressImage] = useState(props.initialPreprocessPrefs.compressImage);
   const count = recent ? preview.recent30dCount : preview.totalCount;
   const bytes = recent ? preview.recent30dBytes : preview.totalBytes;
+  const oversizeImageCount = preview.oversizeOrHeicImageCount ?? 0;
   const confirm = () => props.onConfirm({
     scope: store === '__BRAND__' ? 'BRAND_SHARED' : 'STORE_ONLY',
     storeId: store === '__BRAND__' ? null : store,
-    autoWatchEnabled: allowAutoWatch && watch, onlyRecent30d: recent, understandMode: mode,
+    autoWatchEnabled: allowAutoWatch && watch,
+    onlyRecent30d: recent,
+    understandMode: mode,
+    preprocessPrefs: { compressVideo, compressImage },
   });
   return <Modal open title="授权并同步文件夹" onOpenChange={open => { if (!open && !submitting) onClose(); }}
     footer={<>
@@ -81,6 +93,19 @@ export function DesktopFirstSyncModal(props: DesktopFirstSyncModalProps) {
           label={`仅同步近 30 天（${preview.recent30dCount} 份）`} />
         {allowAutoWatch && <Checkbox checked={watch} disabled={submitting} onCheckedChange={v => setWatch(v === true)}
           label="新文件自动同步" />}
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <Checkbox checked={compressVideo} disabled={submitting} onCheckedChange={v => setCompressVideo(v === true)}
+          label="大视频自动高清压缩（推荐）" />
+        <div className="flex items-center gap-2">
+          <Checkbox checked={compressImage} disabled={submitting} onCheckedChange={v => setCompressImage(v === true)}
+            label="高清大图自动压缩" />
+          {oversizeImageCount > 0 && (
+            <Text size="label" tone="warning" className="tabular-nums">
+              含 {oversizeImageCount} 张超大/HEIC 图片
+            </Text>
+          )}
+        </div>
       </div>
       <SyncOptions {...props} {...{store, changeStore, mode, changeMode}} />
       {!props.connected && <InlineCallout tone="warn">网络已断开，恢复后即可继续授权。</InlineCallout>}

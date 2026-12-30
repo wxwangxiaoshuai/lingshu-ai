@@ -7,8 +7,12 @@ import {
   DesktopAssetSyncBatchIdSchema,
   DesktopAssetSyncCardPropsSchema,
   DesktopFolderSyncDispatchArgsSchema,
+  DesktopPreprocessBinStatusSchema,
+  DesktopPreprocessStageSchema,
   DraftChatPayloadSchema,
   IdFactory,
+  OverlengthVideoDecisionSchema,
+  PreprocessPreferencesSchema,
   ProactiveBriefPropsSchema,
   RedisKeys,
   validateA2UIMessage,
@@ -98,5 +102,20 @@ describe('922 桌面素材同步共享契约（SSOT）', () => {
       draftPrompt: '帮我用刚入库的视频生成同城追爆内容',
     });
     expect(brief.draftChatLabel).toBe('一键生成追爆内容');
+  });
+
+  it('921 本机大文件预处理共享契约校验与默认值正确', () => {
+    expect(DesktopPreprocessStageSchema.parse('COMPRESSING')).toBe('COMPRESSING');
+    expect(DesktopPreprocessStageSchema.safeParse('UNKNOWN').success).toBe(false);
+    expect(OverlengthVideoDecisionSchema.parse('TRIM_HEAD')).toBe('TRIM_HEAD');
+    expect(OverlengthVideoDecisionSchema.parse('SKIP')).toBe('SKIP');
+    expect(DesktopPreprocessBinStatusSchema.parse('READY')).toBe('READY');
+
+    // 默认偏好：视频压缩开，图片压缩关（严格遵守 BR-03）
+    const defaults = PreprocessPreferencesSchema.parse({});
+    expect(defaults).toEqual({ compressVideo: true, compressImage: false });
+
+    // 严格模式拒绝未知字段
+    expect(PreprocessPreferencesSchema.safeParse({ compressVideo: true, crf: 23 }).success).toBe(false);
   });
 });

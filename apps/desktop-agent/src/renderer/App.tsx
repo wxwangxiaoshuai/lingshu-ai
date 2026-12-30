@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
+import type { OverlengthVideoDecision, PreprocessPreferences } from '@lingshu/shared';
 import {
   AlertDialog, BrandLogo, Button, DesktopIdentity, DesktopRunState, DesktopWorkspace, InlineCallout,
   Surface, Tag, Text,
@@ -8,6 +9,7 @@ import { DesktopAccounts } from './DesktopAccounts.js';
 import { DesktopAssetDropPane } from './DesktopAssetDropPane.js';
 import { DesktopFirstSyncModal } from './DesktopFirstSyncModal.js';
 import { DesktopPairing } from './DesktopPairing.js';
+import { DesktopPendingDecisionModal } from './DesktopPendingDecisionModal.js';
 import { DesktopCapacity, DesktopSyncQueuePane } from './DesktopSyncQueuePane.js';
 import { formatDesktopError } from './format-error.js';
 
@@ -34,6 +36,7 @@ export interface LingshuDesktopBridge {
     autoWatchEnabled: boolean;
     onlyRecent30d: boolean;
     understandMode: 'LATEST_20' | 'ALL' | 'STORED_ONLY';
+    preprocessPrefs?: Partial<PreprocessPreferences>;
   }): Promise<{ ok: boolean }>;
   updateFolder?(input: { folderId: string; autoWatchEnabled?: boolean; isDefaultDropBox?: boolean }): Promise<{ ok: boolean }>;
   removeFolder?(folderId: string): Promise<{ ok: boolean }>;
@@ -41,10 +44,23 @@ export interface LingshuDesktopBridge {
   cancelSync?(): Promise<{ ok: boolean }>;
   openFolderInExplorer?(folderId: string): Promise<{ ok: boolean }>;
   rebuildMissingFolder?(folderId: string): Promise<{ ok: boolean }>;
+  setPreprocessPrefs?(patch: Partial<PreprocessPreferences>): Promise<{ ok: boolean; prefs: PreprocessPreferences }>;
+  resolvePendingVideos?(decisions: ReadonlyArray<{ id: string; decision: OverlengthVideoDecision }>): Promise<{ ok: boolean }>;
+  resolvePendingImages?(decision: 'ENABLE_AND_SYNC' | 'KEEP_ORIGINAL_SKIP'): Promise<{ ok: boolean }>;
+  retryPreprocessBin?(): Promise<{ ok: boolean }>;
 }
 
 type ScreenProps = { state: DesktopStateSnapshot; bridge: LingshuDesktopBridge };
 type Command = Promise<{ ok?: boolean; paused?: boolean }> | undefined;
+
+/** 单条处理后若仍有剩余待确认视频或待确认图片，保持弹窗打开以便继续处理（C-04） */
+export function shouldClosePendingModalAfterVideoResolve(
+  resolvedCount: number,
+  totalVideos: number,
+  totalImages: number,
+): boolean {
+  return resolvedCount >= totalVideos && totalImages === 0;
+}
 
 export function DesktopTrayApp() {
   const bridge = (globalThis as { lingshuDesktop?: LingshuDesktopBridge }).lingshuDesktop;
@@ -78,7 +94,23 @@ function useDesktopActions({ bridge, state }: ScreenProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<FolderStageOnePreview>();
+  const [pendingModalOpen, setPendingModalOpen] = useState(false);
   const [tab, setTab] = useState<'assets' | 'accounts'>('assets');
+  const prevPendingCountRef = useRef(0);
+
+  const pendingVideos = state.pendingDecisions?.videos ?? [];
+  const pendingImages = state.pendingDecisions?.images ?? [];
+  const pendingTotal = pendingVideos.length + pendingImages.length;
+
+  useEffect(() => {
+    if (pendingTotal > prevPendingCountRef.current && pendingTotal > 0 && !preview) {
+      setPendingModalOpen(true);
+    }
+    if (pendingTotal === 0) {
+      setPendingModalOpen(false);
+    }
+    prevPendingCountRef.current = pendingTotal;
+  }, [pendingTotal, preview]);
 
   useEffect(() => {
     if (!notice) return;
@@ -111,12 +143,27 @@ function useDesktopActions({ bridge, state }: ScreenProps) {
   }), 'pick');
 
   function deliver(files: File[]) {
-    if (!files.length || pending || preview || !state.connected) return;
+    if (!files.length || pending || preview || pendingModalOpen || !state.connected) return;
     setTab('assets');
     void run(deliverFiles(bridge, files, setNotice), 'upload');
   }
 
-  return { tab, setTab, pending, error, notice, run, pick, deliver, preview, setPreview, setError };
+  return {
+    tab,
+    setTab,
+    pending,
+    error,
+    notice,
+    run,
+    pick,
+    deliver,
+    preview,
+    setPreview,
+    setError,
+    pendingModalOpen,
+    setPendingModalOpen,
+    pendingTotal,
+  };
 }
 type Actions = ReturnType<typeof useDesktopActions>;
 
@@ -183,9 +230,13 @@ function Assets({ state, bridge, actions }: ScreenProps & { actions: Actions }) 
         folderId: folder.folderId, autoWatchEnabled: !folder.autoWatchEnabled,
       }))}
       onRebuildFolder={id => void run(bridge.rebuildMissingFolder?.(id))}
-      onRemoveFolder={folder => void run(bridge.removeFolder?.(folder.folderId))} />
+      onRemoveFolder={folder => void run(bridge.removeFolder?.(folder.folderId))}
+      onChangePreprocessPrefs={patch => void run(bridge.setPreprocessPrefs?.(patch), 'prefs')}
+      onRetryPreprocessBin={() => void run(bridge.retryPreprocessBin?.(), 'bin')} />
     {preview && <DesktopFirstSyncModal preview={preview} stores={state.stores} deviceStoreId={state.deviceStoreId}
-      allowAutoWatch={state.syncEntitlements?.allowAutoWatch ?? false} submitting={pending === 'bind'}
+      allowAutoWatch={state.syncEntitlements?.allowAutoWatch ?? false}
+      initialPreprocessPrefs={state.preprocessPrefs ?? { compressVideo: true, compressImage: false }}
+      submitting={pending === 'bind'}
       connected={state.connected} error={actions.error} onClose={() => { actions.setError(''); setPreview(undefined); }}
       onConfirm={opts => {
         const { displayName, locationHint, realPath } = preview;
@@ -206,8 +257,8 @@ function DesktopConsole(props: ScreenProps) {
   function dragOver(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     if (!event.dataTransfer.types.includes('Files')) return;
-    // 弹窗通过 Portal 渲染。阻止拖入弹窗触发后台投递，避免切页丢失正在编辑的表单。
-    const allowed = state.connected && !pending && !actions.preview && inWindow(event);
+    // 弹窗通过 Portal 渲染。阻止拖入弹窗触发后台投递，避免切页丢失正在编辑的表单（F-10）。
+    const allowed = state.connected && !pending && !actions.preview && !actions.pendingModalOpen && inWindow(event);
     event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
     setDragging(allowed);
   }
@@ -232,7 +283,37 @@ function DesktopConsole(props: ScreenProps) {
       alerts={<TaskList {...props} actions={actions} />}
       assets={<Assets {...props} actions={actions} />}
       accounts={<DesktopAccounts {...props} />}
-      queue={<DesktopSyncQueuePane queue={state.syncQueue} onCancelSync={() => void run(bridge.cancelSync?.())} />}
+      queue={<DesktopSyncQueuePane
+        queue={state.syncQueue}
+        pendingCount={actions.pendingTotal}
+        onCancelSync={() => void run(bridge.cancelSync?.())}
+        onOpenPendingDecisions={() => actions.setPendingModalOpen(true)}
+      />}
+    />
+    {/* 挂载在工作台顶层，保证在账号管理 Tab 点击底部“处理待确认”同样可打开弹窗（C-04） */}
+    <DesktopPendingDecisionModal
+      open={actions.pendingModalOpen}
+      videos={state.pendingDecisions?.videos ?? []}
+      images={state.pendingDecisions?.images ?? []}
+      submitting={pending === 'pending-decision'}
+      onClose={() => actions.setPendingModalOpen(false)}
+      onResolveVideos={decisions => {
+        const currentVideos = state.pendingDecisions?.videos ?? [];
+        const currentImages = state.pendingDecisions?.images ?? [];
+        void run(bridge.resolvePendingVideos?.(decisions), 'pending-decision')
+          .then(ok => {
+            if (ok && shouldClosePendingModalAfterVideoResolve(decisions.length, currentVideos.length, currentImages.length)) {
+              actions.setPendingModalOpen(false);
+            }
+          });
+      }}
+      onResolveImages={decision => {
+        const currentVideos = state.pendingDecisions?.videos ?? [];
+        void run(bridge.resolvePendingImages?.(decision), 'pending-decision')
+          .then(ok => {
+            if (ok && currentVideos.length === 0) actions.setPendingModalOpen(false);
+          });
+      }}
     />
   </div>;
 }

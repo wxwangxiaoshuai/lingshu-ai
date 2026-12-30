@@ -1,4 +1,5 @@
-import { Button, DesktopIcon, Icon, Progress, Text } from '@lingshu/ui';
+import type { DesktopPreprocessStage } from '@lingshu/shared';
+import { Button, DesktopIcon, Icon, Progress, Tag, Text } from '@lingshu/ui';
 import type { DesktopStateSnapshot, DesktopSyncQueueSnapshot } from '../preload/types.js';
 
 const quantity = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
@@ -36,39 +37,91 @@ export function DesktopCapacity({ quota }: { quota: DesktopStateSnapshot['assetQ
 }
 
 function syncSummary(queue: DesktopSyncQueueSnapshot) {
-  const { uploaded, dedupSkipped, quotaBlocked, failed } = queue;
+  const { uploaded, dedupSkipped, quotaBlocked, failed, batchSavedBytes } = queue;
   return [
-    `入库 ${uploaded}`, `重复 ${dedupSkipped}`,
-    quotaBlocked ? `空间不足 ${quotaBlocked}` : '', failed ? `失败 ${failed}` : '',
+    `入库 ${uploaded}`,
+    `重复 ${dedupSkipped}`,
+    batchSavedBytes && batchSavedBytes > 0 ? `已省 ${formatBytes(batchSavedBytes)}` : '',
+    quotaBlocked ? `空间不足 ${quotaBlocked}` : '',
+    failed ? `失败 ${failed}` : '',
   ].filter(Boolean).join(' · ');
+}
+
+function stageLabel(stage?: DesktopPreprocessStage): string {
+  switch (stage) {
+    case 'DOWNLOADING_BIN':
+      return '下载组件';
+    case 'PROBING':
+      return '探测中';
+    case 'COMPRESSING':
+      return '压缩中';
+    case 'UPLOADING':
+      return '上传中';
+    default:
+      return '同步中';
+  }
 }
 
 interface QueueProps {
   queue?: DesktopSyncQueueSnapshot;
+  pendingCount?: number;
   onCancelSync: () => void;
+  onOpenPendingDecisions?: () => void;
 }
 
-export function DesktopSyncQueuePane({ queue, onCancelSync }: QueueProps) {
+export function DesktopSyncQueuePane({ queue, pendingCount = 0, onCancelSync, onOpenPendingDecisions }: QueueProps) {
   if (!queue?.running) {
     const warning = queue && (queue.failed > 0 || queue.quotaBlocked > 0);
-    return <div className="flex items-center gap-2" role="status">
-      <Icon tone="muted"><DesktopIcon name="queue" size={17} /></Icon>
-      <Text size="label" tone="muted" weight="medium" className="shrink-0">同步队列</Text>
-      <Text size="label" tone={warning ? 'warning' : 'subtle'} className="ml-auto">
-        {queue?.total ? `上次同步 · ${syncSummary(queue)}` : '暂无同步任务'}
-      </Text>
+    const notice = queue?.degradedNotices?.[0];
+    return <div className="space-y-1">
+      <div className="flex items-center gap-2" role="status" aria-live="polite">
+        <Icon tone="muted"><DesktopIcon name="queue" size={17} /></Icon>
+        <Text size="label" tone="muted" weight="medium" className="shrink-0">同步队列</Text>
+        <Text size="label" tone={warning ? 'warning' : 'subtle'} className="ml-auto tabular-nums">
+          {queue?.total ? `上次同步 · ${syncSummary(queue)}` : '暂无同步任务'}
+        </Text>
+        {pendingCount > 0 && onOpenPendingDecisions && (
+          <Button size="sm" variant="primary" className="shrink-0 tabular-nums" onClick={onOpenPendingDecisions}>
+            处理待确认 ({pendingCount})
+          </Button>
+        )}
+      </div>
+      {notice && <Text as="p" size="label" tone="muted" truncate title={notice}>{notice}</Text>}
     </div>;
   }
   const processed = queue.uploaded + queue.dedupSkipped + queue.quotaBlocked + queue.failed;
   const remaining = Math.max(0, queue.total - processed);
+  const progressValue =
+    (queue.stage === 'DOWNLOADING_BIN' || queue.stage === 'COMPRESSING') && typeof queue.stagePercent === 'number'
+      ? queue.stagePercent
+      : queue.total
+        ? (processed / queue.total) * 100
+        : undefined;
+
+  const activeHeadline =
+    queue.stage === 'DOWNLOADING_BIN'
+      ? `正在准备压缩组件… ${typeof queue.stagePercent === 'number' ? `${queue.stagePercent}%` : ''}`
+      : queue.stage === 'COMPRESSING' && queue.currentFileName
+        ? `压缩中 · ${queue.currentFileName}${typeof queue.stagePercent === 'number' ? ` ${queue.stagePercent}%` : ''}`
+        : queue.currentFileName || '正在扫描文件…';
+
   return <section className="min-w-0 space-y-2" aria-label="同步队列">
     <div className="flex items-center gap-2">
       <Icon tone="brand"><DesktopIcon name="sync" /></Icon>
-      <Text size="label" weight="medium" className="shrink-0">同步中</Text>
-      <Text size="label" truncate title={queue.currentFileName ?? undefined}>{queue.currentFileName || '正在扫描文件…'}</Text>
-      <Button variant="text" size="sm" className="ml-auto" onClick={onCancelSync}>取消同步</Button>
+      <Tag tone="blue" className="shrink-0">{stageLabel(queue.stage)}</Tag>
+      <Text size="label" truncate title={activeHeadline} className="min-w-0 flex-1 tabular-nums">
+        {activeHeadline}
+      </Text>
+      {pendingCount > 0 && onOpenPendingDecisions && (
+        <Button size="sm" variant="primary" className="shrink-0 tabular-nums" onClick={onOpenPendingDecisions}>
+          处理待确认 ({pendingCount})
+        </Button>
+      )}
+      <Button variant="text" size="sm" className="shrink-0" onClick={onCancelSync}>取消同步</Button>
     </div>
-    <Progress value={queue.total ? processed / queue.total * 100 : undefined} aria-label="文件处理进度" />
-    <Text as="p" size="label" tone="muted" role="status">{syncSummary(queue)} · 待处理 {remaining}</Text>
+    <Progress value={progressValue} aria-label="文件处理进度" />
+    <Text as="p" size="label" tone="muted" role="status" aria-live="polite" className="tabular-nums">
+      {syncSummary(queue)} · 待处理 {remaining}
+    </Text>
   </section>;
 }

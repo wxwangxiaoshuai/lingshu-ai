@@ -1,7 +1,9 @@
+import type { PreprocessPreferences } from '@lingshu/shared';
 import {
   AppIcon, Button, DesktopAction, DesktopIcon, DesktopRemoveMenu, Heading, InlineCallout, Surface, Switch, Tag, Text,
 } from '@lingshu/ui';
 import type { DesktopAssetFolderSnapshot, DesktopStateSnapshot } from '../preload/types.js';
+import { DesktopPreprocessBar } from './DesktopPreprocessBar.js';
 
 export interface DesktopAssetDropPaneProps {
   readonly state: DesktopStateSnapshot;
@@ -15,6 +17,8 @@ export interface DesktopAssetDropPaneProps {
   readonly onToggleAutoWatch: (folder: DesktopAssetFolderSnapshot) => void;
   readonly onRebuildFolder: (folderId: string) => void;
   readonly onRemoveFolder: (folder: DesktopAssetFolderSnapshot) => void;
+  readonly onChangePreprocessPrefs: (patch: Partial<PreprocessPreferences>) => void;
+  readonly onRetryPreprocessBin: () => void;
 }
 
 type FolderProps = DesktopAssetDropPaneProps & { folder: DesktopAssetFolderSnapshot };
@@ -110,6 +114,14 @@ export function DesktopAssetDropPane(props: DesktopAssetDropPaneProps) {
     <DesktopAction kind="assets" compact={compact} title="拖放素材到这里"
       hint={state.folders?.length ? '支持图片、视频和音频，自动去重入库' : '首次投递会自动创建桌面素材箱'}
       disabled={busy || !state.connected} loading={uploading} onPick={props.onPickFiles} />
+    <DesktopPreprocessBar
+      prefs={state.preprocessPrefs ?? { compressVideo: true, compressImage: false }}
+      totalSavedBytes={state.preprocessStats?.totalSavedBytes ?? 0}
+      binStatus={state.preprocessBinStatus}
+      busy={busy}
+      onChangePrefs={props.onChangePreprocessPrefs}
+      onRetryBin={props.onRetryPreprocessBin}
+    />
     {state.paused && <InlineCallout tone="info">接单已暂停，已开启的自动同步也会暂停。</InlineCallout>}
     <FolderList {...props} />
   </div>;

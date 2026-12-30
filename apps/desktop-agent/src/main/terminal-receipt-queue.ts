@@ -63,10 +63,14 @@ export class TerminalReceiptQueue {
   }
 }
 
-/** 启动时双清 os.tmpdir()/lingshu-exec-* 与 {userData}/tmp-viral/ 防止崩溃残留大视频（P1-6） */
+/** 启动时清 os.tmpdir()/lingshu-exec-*、{userData}/tmp-viral/ 与 {userData}/preprocess-tmp/ 防止崩溃残留大视频 */
 export async function cleanupDesktopTempDirsOnBoot(osTmpDir: string, userDataDir: string): Promise<void> {
   const viralTmp = path.join(userDataDir, 'tmp-viral');
-  await fs.rm(viralTmp, { recursive: true, force: true }).catch(() => {});
+  const preprocessTmp = path.join(userDataDir, 'preprocess-tmp');
+  await Promise.all([
+    fs.rm(viralTmp, { recursive: true, force: true }).catch(() => {}),
+    fs.rm(preprocessTmp, { recursive: true, force: true }).catch(() => {}),
+  ]);
   try {
     const entries = await fs.readdir(osTmpDir);
     await Promise.all(
