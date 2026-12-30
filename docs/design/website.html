@@ -3,1172 +3,1887 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>畅营家（CYJHUB.COM）— 企业级 AI-Native 数字经营团队</title>
-  <meta name="description" content="畅营家：8 位 AI 数字员工协同运转，一站打通 AI 搜店（GEO）、追爆矩阵、评论找客、企微私域与法务风控。" />
+  <title>畅营家（CYJHUB.COM）— 一句话，调动 8 位 AI 员工替你获客</title>
+  <meta name="description" content="畅营家：面向中国中小企业与实体门店的 AI-Native 经营操作系统。搜店霸屏、追爆矩阵、评论截流、企微秒回，24 小时全自动闭环。" />
   <link rel="stylesheet" href="fonts/harmonyos-sans-sc.css" />
   <style>
     :root {
+      /* 畅营家 V4 科技蓝 + 翡翠青（零紫色） */
       --brand: #0073eb;
       --signal: #0085ff;
       --action: #0065ce;
-      --pressed: #0054af;
-      --selected: #e5f4ff;
-      --accent: #00d6b9;
-      --jade-fg: #047857;
+      --cyan: #00b8d9;
+      --mint: #00d6b9;
+      --mint-hi: #7efce0;
 
-      --paper: #ffffff;
-      --wash: #f5f9fe;
-      --ink: #12335e;
-      --ink-body: #172438;
-      --secondary: #475b74;
-      --muted: #64748b;
-      --line: #e4edf6;
-      --edge: #cfe0f2;
+      /* 深海暗场 */
+      --dark-0: #030c18;
+      --dark-1: #07192e;
+      --dark-card: rgba(10, 28, 52, 0.72);
+      --dark-line: rgba(125, 200, 255, 0.16);
+      --dark-ink: #f2f8ff;
+      --dark-sub: #8eaac8;
 
-      --ai-text: linear-gradient(118deg, #0073eb 0%, #0a7fd6 52%, #00a08f 100%);
-      --edge-light: linear-gradient(112deg, #91d6ff, #468fff 32%, #91d6ff 66%, #36e0d0);
-      --shadow-glass: 0 24px 60px -24px rgba(18, 51, 94, 0.16), 0 2px 8px rgba(18, 51, 94, 0.04);
-      --shadow-pill: 0 12px 32px -12px rgba(0, 115, 235, 0.22), 0 2px 6px rgba(18, 51, 94, 0.05);
-      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      /* 明亮日间画布 */
+      --white: #ffffff;
+      --ice: #f1f8ff;
+      --soft: #f7fafe;
+      --ink: #0d213a;
+      --ink-2: #425670;
+      --ink-3: #71839b;
+      --line: #e4edf7;
+      --line-hi: #c7def5;
+
+      --ok-bg: #e6faf2;
+      --ok-fg: #047857;
+      --warn-bg: #fff7e6;
+      --warn-fg: #b45309;
+      --err-bg: #fef1f2;
+      --err-fg: #dc2626;
+
+      --shadow-card: 0 1px 2px rgba(10, 32, 66, 0.04), 0 16px 40px -16px rgba(10, 38, 78, 0.10);
+      --shadow-stage: 0 2px 6px rgba(10, 32, 66, 0.04), 0 28px 68px -20px rgba(0, 92, 196, 0.16);
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
+      --spring: cubic-bezier(0.34, 1.45, 0.64, 1);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
 
     html {
       scroll-behavior: smooth;
-      font-family: "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-      color: var(--ink-body);
-      background: var(--paper);
+      font-family: "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--white);
       font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
     }
 
-    body {
-      margin: 0;
-      overflow-x: hidden;
-      background: #ffffff;
-      line-height: 1.5;
-    }
-
-    h1, h2, h3, h4, p { margin: 0; }
+    body { margin: 0; overflow-x: hidden; background: var(--white); line-height: 1.5; }
+    h1, h2, h3, h4, p, ul { margin: 0; padding: 0; }
+    ul { list-style: none; }
     a { color: inherit; text-decoration: none; }
-    button { font-family: inherit; }
-    img, svg { display: block; }
+    button { font-family: inherit; cursor: pointer; }
+    img, svg, canvas { display: block; }
 
-    .container {
-      width: 100%;
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 0 28px;
+    .container { width: 100%; max-width: 1220px; margin: 0 auto; padding: 0 28px; }
+
+    /* ================= 顶部玻璃导航 + 精装下拉矩阵 ================= */
+    .site-header {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 66px;
+      z-index: 100;
+      background: rgba(3, 12, 24, 0.52);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border-bottom: 1px solid rgba(125, 200, 255, 0.10);
+      color: var(--dark-ink);
+      transition: background-color 0.24s var(--ease), border-color 0.24s var(--ease), box-shadow 0.24s var(--ease);
     }
-
-    /* 极简玻璃顶栏 */
-    .mast-wrap {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      background: rgba(255, 255, 255, 0.80);
-      backdrop-filter: blur(22px) saturate(160%);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
-      border-bottom: 1px solid rgba(207, 224, 242, 0.48);
-    }
-
-    .mast {
-      height: 62px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 24px;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
+    .site-header.is-light {
+      background: rgba(255, 255, 255, 0.94);
+      border-bottom: 1px solid var(--line);
       color: var(--ink);
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
+      box-shadow: 0 8px 28px -18px rgba(10, 32, 66, 0.14);
     }
 
-    .brand-tag {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.14em;
-      color: var(--muted);
-      padding-left: 10px;
-      border-left: 1px solid var(--line);
+    .nav-bar { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .brand-lockup { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand-domain { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; opacity: 0.6; padding-left: 10px; border-left: 1px solid currentColor; }
+
+    .nav-menu { display: flex; align-items: center; gap: 32px; height: 100%; font-size: 14px; font-weight: 500; }
+    .nav-item { position: relative; height: 100%; display: inline-flex; align-items: center; gap: 5px; opacity: 0.86; transition: opacity 0.18s, color 0.18s; }
+    .nav-item:hover { opacity: 1; }
+    .site-header.is-light .nav-item:hover { color: var(--brand); }
+    .nav-item::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px;
+      background: var(--signal); transform: scaleX(0); transition: transform 0.22s var(--ease);
     }
+    .nav-item:hover::after { transform: scaleX(1); }
 
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 32px;
-      font-size: 13.5px;
-      font-weight: 500;
-      color: var(--secondary);
+    .mega-panel {
+      position: fixed; top: 66px; left: 0; right: 0;
+      background: #ffffff; border-bottom: 1px solid var(--line);
+      box-shadow: 0 28px 64px -16px rgba(8, 28, 58, 0.22);
+      color: var(--ink); padding: 26px 0 30px;
+      opacity: 0; visibility: hidden; transform: translateY(-8px);
+      transition: all 0.2s var(--ease); pointer-events: none;
     }
-    .nav-links a:hover { color: var(--brand); }
+    .has-mega:hover .mega-panel, .has-mega:focus-within .mega-panel {
+      opacity: 1; visibility: visible; transform: translateY(0); pointer-events: auto;
+    }
+    .mega-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+    .mega-cat { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--brand); padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+    .mega-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin: 0 -10px; border-radius: 10px; transition: background 0.15s; }
+    .mega-item:hover { background: var(--ice); }
+    .mega-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); flex: none; }
+    .mega-item strong { display: block; font-size: 13.5px; color: var(--ink); }
+    .mega-item span { display: block; font-size: 11.5px; color: var(--ink-3); }
 
-    .nav-cta { display: flex; align-items: center; gap: 10px; }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
 
-    /* 纯明亮科技蓝按钮体系 */
+    /* 按钮 */
     .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      height: 36px;
-      padding: 0 16px;
-      border-radius: 999px;
-      font-size: 13.5px;
-      font-weight: 600;
-      border: 1px solid transparent;
-      cursor: pointer;
-      white-space: nowrap;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      height: 38px; padding: 0 18px; border-radius: 999px;
+      font-size: 13.5px; font-weight: 600; border: 1px solid transparent; white-space: nowrap;
       transition: all 0.18s var(--ease);
     }
-    .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(0, 133, 255, 0.22); }
-    .btn-primary { background: var(--brand); color: #ffffff; box-shadow: 0 8px 20px -8px rgba(0, 115, 235, 0.5); }
-    .btn-primary:hover { background: var(--action); transform: translateY(-1px); }
-    .btn-secondary { background: #ffffff; color: var(--ink); border-color: var(--edge); }
-    .btn-secondary:hover { background: var(--wash); border-color: #9dc8f8; color: var(--brand); }
-    .btn-ghost { background: transparent; color: var(--secondary); }
-    .btn-ghost:hover { color: var(--ink); background: var(--wash); }
-    .btn-lg { height: 46px; padding: 0 24px; font-size: 14.5px; }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--brand); color: #ffffff; box-shadow: 0 8px 22px -6px rgba(0, 115, 235, 0.52); }
+    .btn-primary:hover { background: var(--action); transform: translateY(-1px); box-shadow: 0 12px 26px -6px rgba(0, 101, 206, 0.62); }
+    .btn-nav-ghost { background: transparent; border-color: rgba(148, 210, 255, 0.35); color: inherit; }
+    .btn-nav-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(148, 210, 255, 0.75); }
+    .site-header.is-light .btn-nav-ghost { border-color: var(--line-hi); color: var(--ink); }
+    .site-header.is-light .btn-nav-ghost:hover { border-color: var(--brand); color: var(--brand); background: var(--ice); }
+    .btn-dark-glass { background: rgba(255, 255, 255, 0.04); border-color: rgba(148, 216, 255, 0.32); color: var(--dark-ink); }
+    .btn-dark-glass:hover { background: rgba(0, 133, 255, 0.14); border-color: var(--mint-hi); }
+    .btn-light { background: #ffffff; border-color: var(--line-hi); color: var(--ink); }
+    .btn-light:hover { background: var(--ice); border-color: var(--signal); color: var(--brand); }
+    .btn-lg { height: 48px; padding: 0 26px; font-size: 15px; }
 
-    /* ================= 1. HERO：纯白呼吸空间 × 3D 水晶雕塑主视觉 ================= */
-    .hero {
+    /* ================= 1. HERO：HDR 丝绒光纤散景（零过曝 · 颗粒通透） ================= */
+    .hero-stage {
       position: relative;
       isolation: isolate;
-      min-height: calc(100svh - 62px);
+      min-height: 100svh;
+      padding: 120px 0 60px;
       display: flex;
       align-items: center;
-      padding: 44px 0 64px;
+      background: var(--dark-0);
+      color: var(--dark-ink);
       overflow: hidden;
-      background:
-        radial-gradient(52% 64% at 72% 48%, rgba(214, 245, 255, 0.65) 0%, rgba(212, 252, 246, 0.25) 45%, transparent 78%),
-        #ffffff;
     }
 
-    .hero-tide {
+    .hero-ambient {
       position: absolute;
-      inset: auto 0 6% 0;
-      width: 100%;
-      height: 220px;
+      inset: 0;
+      z-index: -3;
+      background:
+        radial-gradient(48% 54% at 75% 48%, #072642 0%, #041325 52%, #030c18 85%),
+        radial-gradient(28% 32% at 82% 34%, rgba(0, 196, 175, 0.10) 0%, transparent 72%);
+    }
+
+    .hero-webgl-wrap { position: absolute; inset: 0; z-index: -2; }
+    .hero-webgl-wrap canvas { width: 100%; height: 100%; }
+
+    .hero-vignette {
+      position: absolute;
+      inset: 0;
       z-index: -1;
-      opacity: 0.5;
       pointer-events: none;
+      background:
+        linear-gradient(90deg, rgba(3, 12, 24, 0.94) 0%, rgba(3, 12, 24, 0.72) 38%, rgba(3, 12, 24, 0.12) 64%, rgba(3, 12, 24, 0) 82%),
+        linear-gradient(180deg, rgba(3, 12, 24, 0.40) 0%, transparent 20%, transparent 78%, #030c18 100%);
     }
 
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 32px;
-      align-items: center;
-    }
+    .hero-copy { max-width: 780px; position: relative; z-index: 2; }
 
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 14px 6px 9px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.92);
-      border: 1px solid var(--edge);
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--ink);
+    .hero-pill {
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 5px 14px 5px 10px; border-radius: 999px;
+      background: rgba(12, 36, 68, 0.55);
+      border: 1px solid rgba(126, 252, 224, 0.24);
+      font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: var(--mint-hi);
       margin-bottom: 24px;
-      box-shadow: 0 6px 20px -10px rgba(18, 51, 94, 0.16);
     }
+    .hero-pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
 
-    .hero-title {
-      font-size: clamp(38px, 4.9vw, 62px);
+    .hero-h1 {
+      font-size: clamp(44px, 5.4vw, 72px);
       font-weight: 700;
-      line-height: 1.12;
-      letter-spacing: -0.032em;
-      color: var(--ink);
+      line-height: 1.15;
+      letter-spacing: -0.035em;
+      color: #ffffff;
       margin-bottom: 20px;
     }
-
-    .hero-title .ai-grad {
-      background: var(--ai-text);
+    .hero-h1 em {
+      font-style: normal;
+      background: linear-gradient(96deg, #5ccbff 0%, #73f7d9 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
 
-    .hero-sub {
-      font-size: 18px;
+    .hero-lead {
+      font-size: clamp(17px, 1.55vw, 20px);
+      color: var(--dark-sub);
+      margin-bottom: 38px;
       font-weight: 400;
-      color: var(--secondary);
-      margin-bottom: 34px;
       letter-spacing: 0.01em;
     }
 
-    .hero-cta {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 28px;
-    }
+    .hero-ctas { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 58px; }
 
-    .hero-proof {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-      flex-wrap: wrap;
-      font-size: 12.5px;
-      color: var(--muted);
-    }
-    .hero-proof span { display: inline-flex; align-items: center; gap: 6px; }
-    .hero-proof i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-
-    /* 右侧 3D 水晶雕塑舞台 */
-    .hero-art {
-      position: relative;
+    /* 首屏底部：大数字震撼锚点（零碎字） */
+    .hero-metrics {
       display: grid;
-      place-items: center;
-      min-height: 460px;
+      grid-template-columns: repeat(3, minmax(0, 180px));
+      gap: 36px;
+      padding-top: 24px;
+      border-top: 1px solid rgba(138, 198, 255, 0.16);
     }
-
-    .orb-wrap {
-      position: relative;
-      width: min(460px, 92%);
-      aspect-ratio: 1;
-      display: grid;
-      place-items: center;
-      animation: floatY 6.5s ease-in-out infinite;
-    }
-
-    .orb-wrap img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      mix-blend-mode: multiply;
-      -webkit-mask-image: radial-gradient(circle, #000 62%, transparent 94%);
-      mask-image: radial-gradient(circle, #000 62%, transparent 94%);
-    }
-
-    @keyframes floatY {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-9px); }
-    }
-
-    /* 漂浮玻璃胶囊（不遮挡核心，只给高级呼吸感） */
-    .float-pill {
-      position: absolute;
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 10px 15px;
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.95);
-      box-shadow: var(--shadow-pill);
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--ink);
-      white-space: nowrap;
-      cursor: pointer;
-      transition: transform 0.2s var(--ease), border-color 0.2s ease;
-    }
-    .float-pill:hover { transform: translateY(-2px); border-color: #93c5fd; }
-    .float-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
-    .float-pill .dot.mint { background: var(--accent); }
-    .float-pill small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
-
-    .p-top { top: 8%; left: -4%; }
-    .p-right { top: 24%; right: -5%; }
-    .p-bot { bottom: 10%; left: 4%; }
-
-    /* ================= 2. 核心闭环：Apple Bento 视觉大图画廊 ================= */
-    .section { padding: 92px 0; border-top: 1px solid var(--line); }
-
-    .head-row {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 24px;
-      margin-bottom: 40px;
-      flex-wrap: wrap;
-    }
-
-    .eyebrow {
-      font-size: 11.5px;
+    .hero-metrics strong {
+      display: block;
+      font-size: 26px;
       font-weight: 700;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--brand);
-      margin-bottom: 10px;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+      margin-bottom: 2px;
     }
+    .hero-metrics strong small { font-size: 14px; font-weight: 600; color: var(--mint-hi); margin-left: 2px; }
+    .hero-metrics span { font-size: 12.5px; color: var(--dark-sub); }
 
+    .motion-toggle {
+      position: absolute; right: 28px; bottom: 24px; z-index: 5;
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 1px solid rgba(148, 210, 255, 0.25);
+      background: rgba(3, 12, 24, 0.55); color: var(--dark-sub);
+      display: grid; place-items: center; transition: all 0.18s;
+    }
+    .motion-toggle:hover { color: #ffffff; border-color: var(--mint-hi); }
+
+    /* ================= 章节通用标题（短促震撼 · 拒绝堆字） ================= */
+    .band-white { background: var(--white); padding: 96px 0; }
+    .band-ice { background: var(--ice); padding: 96px 0; }
+
+    .sec-head { text-align: center; margin-bottom: 50px; }
+    .sec-tag {
+      display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: 0.16em;
+      color: var(--brand); text-transform: uppercase; margin-bottom: 10px;
+    }
     .sec-title {
-      font-size: clamp(28px, 3.3vw, 40px);
+      font-size: clamp(32px, 3.5vw, 46px);
       font-weight: 700;
-      letter-spacing: -0.028em;
+      letter-spacing: -0.03em;
       line-height: 1.18;
       color: var(--ink);
     }
+    .hi-mark { position: relative; display: inline-block; z-index: 1; }
+    .hi-mark::after {
+      content: ""; position: absolute; left: -3px; right: -3px; bottom: 3px; height: 12px; z-index: -1;
+      border-radius: 6px; background: linear-gradient(90deg, rgba(0, 133, 255, 0.22), rgba(0, 214, 185, 0.34));
+      transform: skewX(-10deg);
+    }
+    .sec-sub { font-size: 16.5px; color: var(--ink-3); margin-top: 10px; }
 
-    .sec-note { font-size: 15px; color: var(--muted); }
+    /* ================= 2. 精装修交互指挥舱：一句话 → 4 幕实景 UI 交付 ================= */
+    .studio-frame {
+      border-radius: 26px;
+      padding: 10px;
+      background: linear-gradient(135deg, #d7ebff 0%, #eef7ff 50%, #d4f7f0 100%);
+      box-shadow: var(--shadow-stage);
+    }
 
-    .bento {
+    .studio-window {
+      background: #ffffff;
+      border-radius: 19px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      overflow: hidden;
+    }
+
+    /* 顶部指令胶囊切换轨 */
+    .studio-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 24px;
+      background: #f8fbff;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+
+    .studio-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .st-tab {
+      display: inline-flex; align-items: center; gap: 7px;
+      height: 38px; padding: 0 16px; border-radius: 999px;
+      border: 1px solid var(--line-hi); background: #ffffff;
+      font-size: 13.5px; font-weight: 600; color: var(--ink-2);
+      transition: all 0.18s var(--ease);
+    }
+    .st-tab small { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; opacity: 0.65; }
+    .st-tab:hover { border-color: var(--signal); color: var(--brand); }
+    .st-tab.active {
+      background: var(--brand); border-color: var(--brand); color: #ffffff;
+      box-shadow: 0 6px 18px -4px rgba(0, 115, 235, 0.48);
+    }
+    .st-tab.active small { opacity: 0.9; }
+
+    .live-indicator {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-size: 12px; font-weight: 600; color: var(--ok-fg);
+      background: var(--ok-bg); padding: 5px 12px; border-radius: 999px;
+    }
+    .live-indicator i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok-fg); }
+
+    /* 指挥舱内部：左极简大数结论 + 右精装仿真 UI 舞台 */
+    .studio-canvas {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      min-height: 390px;
+    }
+
+    .studio-summary {
+      padding: 36px 32px;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: linear-gradient(180deg, #ffffff 0%, #f9fcff 100%);
+    }
+    .cmd-quote {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 7px 12px; border-radius: 10px;
+      background: var(--ice); color: var(--brand);
+      font-size: 12.5px; font-weight: 600; margin-bottom: 20px;
+    }
+    .sum-headline { font-size: 24px; font-weight: 700; color: var(--ink); line-height: 1.28; margin-bottom: 18px; }
+    .sum-big-kpi strong {
+      display: block; font-size: 52px; font-weight: 700; letter-spacing: -0.04em;
+      line-height: 1; color: var(--brand); margin-bottom: 6px;
+    }
+    .sum-big-kpi span { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+
+    .studio-ui-stage {
+      padding: 30px 34px;
+      background:
+        radial-gradient(circle at 85% 15%, rgba(0, 214, 185, 0.08), transparent 45%),
+        radial-gradient(circle at 15% 85%, rgba(0, 115, 235, 0.08), transparent 50%),
+        #f4f9ff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 精装仿真组件样式库 */
+    .crafted-grid-2 { width: 100%; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 18px; align-items: stretch; animation: popIn 0.26s var(--ease); }
+    .crafted-stack { width: 100%; display: flex; flex-direction: column; gap: 12px; animation: popIn 0.26s var(--ease); }
+    @keyframes popIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    .glass-panel {
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid var(--line-hi);
+      box-shadow: var(--shadow-card);
+      padding: 18px 20px;
+    }
+
+    .ai-engine-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 13px; border-radius: 11px; background: var(--soft);
+      border: 1px solid var(--line); margin-bottom: 9px;
+    }
+    .ai-engine-row:last-child { margin-bottom: 0; }
+    .eng-badge {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: var(--ink);
+    }
+    .eng-dot { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+    .rank-top { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--ok-bg); color: var(--ok-fg); }
+
+    /* 9:16 竖屏手机真机框 */
+    .phone-mockup {
+      background: #0b192c;
+      border-radius: 20px;
+      padding: 14px;
+      color: #ffffff;
+      box-shadow: 0 18px 36px -12px rgba(11, 25, 44, 0.35);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 250px;
+      position: relative;
+      overflow: hidden;
+    }
+    .phone-mockup::before {
+      content: ""; position: absolute; inset: 0;
+      background: radial-gradient(circle at 80% 20%, rgba(0, 214, 185, 0.28), transparent 55%),
+                  radial-gradient(circle at 20% 80%, rgba(0, 133, 255, 0.32), transparent 60%);
+      pointer-events: none;
+    }
+
+    /* 评论截流线索高定条 */
+    .lead-card {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 14px;
+      padding: 13px 16px;
+      border-radius: 14px;
+      background: #ffffff;
+      border: 1px solid var(--line-hi);
+      box-shadow: var(--shadow-card);
+    }
+    .plat-pill {
+      padding: 4px 9px; border-radius: 7px; font-size: 11.5px; font-weight: 700; color: #ffffff;
+    }
+    .score-ring {
+      padding: 5px 11px; border-radius: 99px; background: #eff6ff; border: 1px solid #93c5fd;
+      color: var(--brand); font-size: 12px; font-weight: 700;
+    }
+
+    /* ================= 3. 六大杀手锏 · 精装修 Bento 视觉画廊（全图化 · 极少字） ================= */
+    .bento-12 {
       display: grid;
       grid-template-columns: repeat(12, 1fr);
-      gap: 18px;
+      gap: 20px;
     }
 
-    .bento-card {
+    .b-card {
       position: relative;
       border-radius: 24px;
-      border: 1px solid var(--line);
-      background: var(--wash);
+      background: #ffffff;
+      border: 1px solid var(--line-hi);
+      box-shadow: var(--shadow-card);
       overflow: hidden;
-      min-height: 390px;
       display: flex;
       flex-direction: column;
-      justify-content: flex-end;
-      box-shadow: var(--shadow-glass);
-      transition: transform 0.25s var(--ease), border-color 0.25s ease;
-    }
-    .bento-card:hover { transform: translateY(-3px); border-color: #b7d7fb; }
-
-    .span-7 { grid-column: span 7; }
-    .span-5 { grid-column: span 5; }
-
-    .bento-bg-img {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center 26%;
-      transition: transform 0.5s var(--ease);
-    }
-    .bento-card:hover .bento-bg-img { transform: scale(1.03); }
-
-    .bento-scrim {
-      position: relative;
-      z-index: 2;
-      padding: 44px 30px 26px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.88) 46%, rgba(255, 255, 255, 0.98) 100%);
-    }
-
-    .bento-chip {
-      position: absolute;
-      top: 22px;
-      left: 24px;
-      z-index: 3;
-      padding: 5px 12px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.88);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.95);
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--ink);
-    }
-
-    .bento-card h3 { font-size: 21px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
-    .bento-card p { font-size: 14px; color: var(--secondary); }
-
-    /* Bento 纯图形微交互画布（无大段文字，只有视觉符号） */
-    .bento-pure {
-      background:
-        radial-gradient(80% 70% at 80% 10%, rgba(210, 253, 250, 0.55), transparent 60%),
-        radial-gradient(80% 70% at 15% 85%, rgba(229, 244, 255, 0.72), transparent 60%),
-        #ffffff;
       justify-content: space-between;
-      padding: 26px 28px 28px;
+      transition: transform 0.26s var(--ease), box-shadow 0.26s var(--ease), border-color 0.26s;
+    }
+    .b-card:hover {
+      transform: translateY(-5px);
+      box-shadow: var(--shadow-stage);
+      border-color: #8cc2f8;
     }
 
-    .visual-canvas {
+    .c-5 { grid-column: span 5; min-height: 330px; }
+    .c-7 { grid-column: span 7; min-height: 330px; }
+    .c-4 { grid-column: span 4; min-height: 310px; }
+
+    .b-visual {
+      position: relative;
       flex: 1;
       display: flex;
-      flex-direction: column;
+      align-items: center;
       justify-content: center;
-      gap: 12px;
-      padding: 16px 0;
+      padding: 24px 24px 10px;
+      overflow: hidden;
     }
 
-    /* 合规改写视觉块 */
-    .redline-pill {
-      padding: 16px 18px;
-      border-radius: 16px;
-      background: #ffffff;
-      border: 1px solid var(--line);
-      box-shadow: 0 12px 28px -18px rgba(18, 51, 94, 0.14);
-      font-size: 15px;
-      font-weight: 500;
-      color: var(--ink);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .tag-bad { padding: 3px 9px; border-radius: 6px; background: #fef1f1; color: #bd2d29; text-decoration: line-through; font-size: 13px; }
-    .tag-ok { padding: 3px 9px; border-radius: 6px; background: #e7faf3; color: #047857; font-weight: 600; font-size: 13px; }
-
-    /* 企微极简聊天气泡视觉 */
-    .chat-visual {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .bubble-q {
-      align-self: flex-start;
-      padding: 11px 15px;
-      border-radius: 14px 14px 14px 4px;
-      background: var(--wash);
-      border: 1px solid var(--line);
-      font-size: 13px;
-      color: var(--ink);
-    }
-    .bubble-a {
-      align-self: flex-end;
-      padding: 12px 15px;
-      border-radius: 14px 14px 4px 14px;
-      background: #ffffff;
-      border: 1px solid #a8d2ff;
-      box-shadow: 0 10px 26px -14px rgba(0, 115, 235, 0.25);
-      font-size: 13px;
-      color: var(--ink);
-      max-width: 90%;
-    }
-    .bubble-a small { display: block; font-size: 11px; font-weight: 700; color: var(--brand); margin-bottom: 3px; }
-
-    /* 漏斗条视觉 */
-    .funnel-stage {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-      align-items: end;
-      height: 180px;
-      padding: 16px 18px 14px;
-      border-radius: 18px;
-      background: rgba(255, 255, 255, 0.92);
-      border: 1px solid var(--line);
-    }
-    .f-col { display: flex; flex-direction: column; align-items: center; gap: 7px; height: 100%; justify-content: flex-end; }
-    .f-bar { width: 100%; border-radius: 10px 10px 6px 6px; background: linear-gradient(180deg, #559dff 0%, #0073eb 100%); }
-    .f-col:nth-child(2) .f-bar { background: linear-gradient(180deg, #38bdf8 0%, #0085ff 100%); }
-    .f-col:nth-child(3) .f-bar { background: linear-gradient(180deg, #24dbc3 0%, #00a695 100%); }
-    .f-col:nth-child(4) .f-bar { background: linear-gradient(180deg, #00d6b9 0%, #047857 100%); }
-    .f-col strong { font-size: 16px; color: var(--ink); }
-    .f-col span { font-size: 11.5px; color: var(--muted); }
-
-    /* ================= 3. 8 位珠光机甲数字员工（极简少字画廊） ================= */
-    .team-sec {
-      padding: 96px 0;
-      border-top: 1px solid var(--line);
-      background:
-        radial-gradient(65% 55% at 50% 10%, rgba(229, 244, 255, 0.62), transparent 68%),
-        #ffffff;
-    }
-
-    .spotlight {
-      margin-top: 36px;
-      border-radius: 26px;
-      border: 1px solid var(--edge);
-      background:
-        radial-gradient(60% 80% at 22% 50%, rgba(229, 244, 255, 0.72), transparent 66%),
-        radial-gradient(50% 70% at 88% 75%, rgba(210, 253, 250, 0.52), transparent 60%),
-        #ffffff;
-      box-shadow: var(--shadow-glass);
-      padding: 32px 42px;
-      display: grid;
-      grid-template-columns: 280px 1fr;
-      gap: 40px;
-      align-items: center;
-    }
-
-    .spot-stage {
+    .b-foot {
+      padding: 16px 26px 24px;
       position: relative;
-      height: 244px;
+      z-index: 2;
+    }
+    .b-foot h3 { font-size: 21px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; margin-bottom: 4px; }
+    .b-foot p { font-size: 14px; color: var(--ink-3); }
+
+    /* 卡 1：3D 瓷白门店搜店图 */
+    .b-geo-img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%;
+      transition: transform 0.5s var(--ease);
+    }
+    .b-card:hover .b-geo-img { transform: scale(1.04); }
+    .b-geo-overlay {
+      position: relative; z-index: 2; margin-top: auto;
+      padding: 46px 26px 24px;
+      background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.92) 48%, #ffffff 100%);
+    }
+    .floating-ranks {
+      position: absolute; top: 18px; left: 20px; right: 20px; z-index: 3;
+      display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    .f-rank {
+      padding: 5px 11px; border-radius: 99px;
+      background: rgba(255, 255, 255, 0.90); backdrop-filter: blur(12px);
+      border: 1px solid #ffffff; box-shadow: 0 6px 16px rgba(10, 32, 66, 0.08);
+      font-size: 11.5px; font-weight: 700; color: var(--ink);
+    }
+    .f-rank b { color: var(--ok-fg); }
+
+    /* 卡 2：深色玻璃多平台带客增长曲线舞台 */
+    .dark-chart-card {
+      width: 100%;
+      border-radius: 18px;
+      background: linear-gradient(135deg, #07192f 0%, #0d2a4d 100%);
+      padding: 18px 20px 14px;
+      color: #ffffff;
+      box-shadow: 0 16px 34px -14px rgba(7, 25, 47, 0.4);
+    }
+
+    /* 卡 3：动态声呐雷达扫描盘 */
+    .radar-dial {
+      position: relative;
+      width: 176px;
+      height: 176px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 133, 255, 0.12) 0%, rgba(0, 214, 185, 0.04) 70%);
+      border: 1px solid rgba(0, 133, 255, 0.25);
       display: grid;
       place-items: center;
     }
-    .spot-disc {
-      position: absolute;
-      bottom: 10px;
-      width: 184px;
-      height: 42px;
-      border-radius: 50%;
-      background: radial-gradient(ellipse, rgba(124, 170, 247, 0.45) 6%, #def4ff 56%, #ffffff 74%);
-      border: 2px solid #ffffff;
-      box-shadow: 0 7px 0 #d2e9fa, 0 18px 24px rgba(29, 116, 174, 0.16);
+    .radar-dial::before, .radar-dial::after {
+      content: ""; position: absolute; border-radius: 50%; border: 1px dashed rgba(0, 133, 255, 0.24);
     }
-    .spot-stage canvas { position: relative; z-index: 2; width: 196px; height: 196px; animation: floatY 4.8s ease-in-out infinite; }
+    .radar-dial::before { inset: 24px; }
+    .radar-dial::after { inset: 52px; }
+    .radar-sweep {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: conic-gradient(from 0deg, transparent 0deg, rgba(0, 133, 255, 0.26) 65deg, transparent 70deg);
+      animation: spinRadar 4s linear infinite;
+    }
+    @keyframes spinRadar { to { transform: rotate(360deg); } }
+    .radar-blip {
+      position: absolute; width: 9px; height: 9px; border-radius: 50%;
+      background: var(--mint); box-shadow: 0 0 0 5px rgba(0, 214, 185, 0.22);
+    }
 
-    .spot-copy h3 { font-size: 30px; font-weight: 700; color: var(--ink); margin-bottom: 8px; }
-    .spot-tagline { font-size: 16px; color: var(--secondary); margin-bottom: 18px; }
-    .spot-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
-    .spot-tags span {
-      padding: 6px 13px;
-      border-radius: 999px;
-      background: #ffffff;
-      border: 1px solid var(--edge);
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--ink);
-    }
-    .spot-cmd {
-      display: inline-flex;
+    /* ================= 4. 8 位 3D 珠光数字员工高定藏品卡（零长文 · 3 格战力指标） ================= */
+    .collector-card {
+      border-radius: 26px;
+      background: linear-gradient(135deg, #06162b 0%, #0b2545 58%, #093049 100%);
+      color: #ffffff;
+      padding: 34px 42px;
+      box-shadow: var(--shadow-stage);
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 40px;
       align-items: center;
-      gap: 10px;
-      padding: 10px 16px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.85);
-      border: 1px dashed #a8d2ff;
-      font-size: 13px;
-      color: var(--ink);
+      position: relative;
+      overflow: hidden;
+    }
+    .collector-card::before {
+      content: ""; position: absolute; right: -80px; top: -80px; width: 340px; height: 340px;
+      border-radius: 50%; background: radial-gradient(circle, rgba(0, 214, 185, 0.18), transparent 70%);
+      pointer-events: none;
     }
 
-    .roster {
+    .holo-pedestal { position: relative; height: 226px; display: grid; place-items: center; }
+    .holo-ring {
+      position: absolute; bottom: 8px; width: 176px; height: 38px; border-radius: 50%;
+      background: radial-gradient(ellipse, rgba(56, 189, 248, 0.5) 10%, rgba(0, 214, 185, 0.18) 60%, transparent 78%);
+      border: 1.5px solid rgba(126, 252, 224, 0.55);
+      box-shadow: 0 0 28px rgba(0, 195, 255, 0.45);
+    }
+    .holo-pedestal canvas {
+      position: relative; z-index: 2; width: 192px; height: 192px;
+      animation: floatY 4.6s ease-in-out infinite;
+    }
+    @keyframes floatY { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+
+    .emp-power-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 20px 0 24px;
+    }
+    .power-tile {
+      padding: 13px 15px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 216, 255, 0.18);
+      backdrop-filter: blur(8px);
+    }
+    .power-tile strong { display: block; font-size: 14.5px; color: #ffffff; margin-bottom: 3px; }
+    .power-tile span { display: block; font-size: 12px; color: var(--mint-hi); }
+
+    .squad-dock {
       margin-top: 16px;
       display: grid;
       grid-template-columns: repeat(8, 1fr);
       gap: 10px;
     }
-
-    .r-btn {
-      padding: 12px 6px;
-      border-radius: 16px;
-      border: 1px solid var(--line);
-      background: #ffffff;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.2s var(--ease);
+    .dock-item {
+      padding: 11px 6px; border-radius: 15px; border: 1px solid var(--line-hi);
+      background: #ffffff; display: flex; flex-direction: column; align-items: center; gap: 6px;
+      transition: all 0.18s var(--ease);
     }
-    .r-btn canvas { width: 54px; height: 54px; transition: transform 0.2s var(--ease); }
-    .r-btn strong { font-size: 12.5px; color: var(--ink); }
-    .r-btn:hover { border-color: #9dc8f8; transform: translateY(-2px); }
-    .r-btn:hover canvas { transform: scale(1.08); }
-    .r-btn.active { border-color: var(--brand); background: linear-gradient(180deg, #eef6ff 0%, #ffffff 70%); box-shadow: 0 10px 22px -14px rgba(0, 115, 235, 0.35); }
-    .r-btn.active strong { color: var(--brand); }
+    .dock-item canvas { width: 50px; height: 50px; transition: transform 0.2s var(--spring); }
+    .dock-item strong { font-size: 12px; color: var(--ink); }
+    .dock-item:hover { border-color: var(--signal); transform: translateY(-2px); }
+    .dock-item:hover canvas { transform: scale(1.1); }
+    .dock-item.active {
+      border-color: var(--brand); background: var(--ice);
+      box-shadow: 0 8px 20px -10px rgba(0, 115, 235, 0.38);
+    }
+    .dock-item.active strong { color: var(--brand); }
 
-    /* ================= 4. 远景雕塑屏（图大字少，海报级留白） ================= */
-    .vision-sec {
+    /* ================= 5. 八大行业：旧痛点 vs 畅营家 视觉蜕变卡（零段落） ================= */
+    .ind-bar {
+      display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 28px;
+    }
+    .ind-pill-btn {
+      height: 40px; padding: 0 20px; border-radius: 999px;
+      border: 1px solid var(--line-hi); background: #ffffff;
+      font-size: 14px; font-weight: 600; color: var(--ink-2); transition: all 0.18s;
+    }
+    .ind-pill-btn:hover { border-color: var(--signal); color: var(--brand); }
+    .ind-pill-btn.active {
+      background: var(--brand); border-color: var(--brand); color: #ffffff;
+      box-shadow: 0 8px 20px -6px rgba(0, 115, 235, 0.45);
+    }
+
+    .transform-card {
+      background: #ffffff;
+      border-radius: 24px;
+      border: 1px solid var(--line-hi);
+      box-shadow: var(--shadow-card);
+      padding: 32px 36px;
+      display: grid;
+      grid-template-columns: 0.78fr auto 1.22fr;
+      gap: 28px;
+      align-items: center;
+    }
+
+    .old-box {
+      padding: 22px;
+      border-radius: 18px;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+    }
+    .old-tag {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 12px; border-radius: 10px; background: #ffffff;
+      border: 1px solid #e2e8f0; font-size: 13.5px; color: var(--ink-3);
+      margin-top: 9px;
+    }
+    .old-tag b { color: #ef4444; font-weight: 700; }
+
+    .bridge-arrow {
+      width: 48px; height: 48px; border-radius: 50%;
+      background: var(--ice); border: 1px solid var(--line-hi);
+      color: var(--brand); display: grid; place-items: center; font-weight: 700;
+    }
+
+    .new-box {
+      padding: 24px 26px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, #eef7ff 0%, #edfdf9 100%);
+      border: 1.5px solid #93c5fd;
+    }
+    .win-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 16px 0 20px;
+    }
+    .win-chip {
+      padding: 10px 13px; border-radius: 11px; background: #ffffff;
+      border: 1px solid #bae6fd; font-size: 13.5px; font-weight: 600; color: var(--ink);
+      display: flex; align-items: center; gap: 7px;
+    }
+    .win-chip b { color: var(--ok-fg); }
+
+    /* ================= 6. 暗场远景宣言 & 银行级护栏（大字金句 · 4 枚勋章） ================= */
+    .vision-dark {
+      background:
+        radial-gradient(50% 60% at 50% 0%, #0b2e52 0%, #030c18 72%),
+        var(--dark-0);
+      color: var(--dark-ink);
       padding: 104px 0;
-      border-top: 1px solid var(--line);
-      background: #ffffff;
+      text-align: center;
     }
-
-    .vision-grid {
-      display: grid;
-      grid-template-columns: 0.92fr 1.08fr;
-      gap: 56px;
-      align-items: center;
-    }
-
-    .vision-art {
-      display: grid;
-      place-items: center;
-    }
-    .vision-art img {
-      width: min(440px, 100%);
-      aspect-ratio: 1;
-      object-fit: contain;
-      mix-blend-mode: multiply;
-      -webkit-mask-image: radial-gradient(circle, #000 58%, transparent 94%);
-      mask-image: radial-gradient(circle, #000 58%, transparent 94%);
-    }
-
-    .vision-title {
-      font-size: clamp(28px, 3.5vw, 44px);
+    .vision-quote {
+      font-size: clamp(30px, 4vw, 52px);
       font-weight: 700;
       line-height: 1.24;
-      letter-spacing: -0.028em;
-      color: var(--ink);
-      margin-bottom: 28px;
+      letter-spacing: -0.032em;
+      max-width: 920px;
+      margin: 16px auto 18px;
+      color: #ffffff;
     }
-    .vision-title span { background: var(--ai-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
-
-    .vision-stats {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 20px;
-      padding-top: 26px;
-      border-top: 1px solid var(--line);
+    .vision-quote em {
+      font-style: normal;
+      background: linear-gradient(95deg, #5ccbff, #7efce0);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
     }
-    .vision-stats strong { display: block; font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -0.03em; margin-bottom: 4px; }
-    .vision-stats span { font-size: 13px; color: var(--muted); }
+    .vision-sub { font-size: 17px; color: var(--dark-sub); margin-bottom: 52px; }
 
-    /* ================= 5. 极简定价 & 种子官 & 收口 ================= */
-    .pricing-grid {
-      margin-top: 38px;
+    .shield-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 16px;
+      gap: 18px;
+      text-align: left;
     }
+    .shield-tile {
+      padding: 24px 22px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--dark-line);
+      backdrop-filter: blur(10px);
+    }
+    .shield-ic {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: rgba(0, 133, 255, 0.18); color: var(--mint-hi);
+      display: grid; place-items: center; margin-bottom: 14px;
+    }
+    .shield-tile strong { display: block; font-size: 16px; color: #ffffff; margin-bottom: 5px; }
+    .shield-tile span { font-size: 13px; color: var(--dark-sub); }
 
-    .plan {
-      position: relative;
-      padding: 26px 22px 22px;
-      border-radius: 20px;
-      border: 1px solid var(--line);
-      background: #ffffff;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 20px;
-      transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+    /* ================= 7. 极简透明定价 & VIP 种子通行证 ================= */
+    .price-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+    .p-card {
+      position: relative; background: #ffffff; border-radius: 22px;
+      border: 1px solid var(--line-hi); padding: 28px 24px 24px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 22px;
+      transition: transform 0.22s var(--ease), box-shadow 0.22s var(--ease);
     }
-    .plan:hover { transform: translateY(-3px); box-shadow: var(--shadow-glass); }
-    .plan.hot {
-      border-color: transparent;
-      background: linear-gradient(#ffffff, #ffffff) padding-box, var(--edge-light) border-box;
-      border-width: 1.5px;
-      box-shadow: var(--shadow-pill);
+    .p-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-stage); }
+    .p-card.pop { border: 2px solid var(--brand); box-shadow: var(--shadow-stage); }
+    .pop-tag {
+      position: absolute; top: -12px; left: 22px; padding: 3px 12px; border-radius: 99px;
+      background: var(--brand); color: #ffffff; font-size: 11.5px; font-weight: 700;
     }
-    .hot-tag {
-      position: absolute;
-      top: -11px;
-      left: 20px;
-      padding: 3px 10px;
-      border-radius: 999px;
-      background: var(--brand);
+    .p-card h3 { font-size: 18px; font-weight: 700; color: var(--ink); margin-bottom: 10px; }
+    .p-val { display: flex; align-items: baseline; gap: 4px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+    .p-val strong { font-size: 36px; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); }
+    .p-val span { font-size: 12.5px; color: var(--ink-3); }
+    .p-list { display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
+    .p-list li { display: flex; align-items: center; gap: 8px; }
+    .p-list li::before { content: "✓"; color: var(--brand); font-weight: 700; }
+
+    .vip-pass {
+      margin-top: 24px;
+      padding: 24px 32px;
+      border-radius: 22px;
+      background: linear-gradient(100deg, #06182e 0%, #0b2f57 60%, #083c4e 100%);
       color: #ffffff;
-      font-size: 11px;
-      font-weight: 600;
-    }
-    .plan h3 { font-size: 17px; font-weight: 700; color: var(--ink); margin-bottom: 12px; }
-    .plan-price { display: flex; align-items: baseline; gap: 4px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-    .plan-price strong { font-size: 32px; font-weight: 700; color: var(--ink); letter-spacing: -0.03em; }
-    .plan-price span { font-size: 12.5px; color: var(--muted); }
-    .plan ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 13px; color: var(--secondary); }
-    .plan li { display: flex; align-items: center; gap: 8px; }
-    .plan li::before { content: "✓"; color: var(--brand); font-weight: 700; }
-
-    .seed-bar {
-      margin-top: 20px;
-      padding: 22px 26px;
-      border-radius: 20px;
-      background:
-        radial-gradient(60% 100% at 90% 50%, rgba(210, 253, 250, 0.68), transparent 70%),
-        radial-gradient(60% 100% at 10% 50%, rgba(229, 244, 255, 0.78), transparent 70%),
-        #ffffff;
-      border: 1px solid #b7d7fb;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 20px;
       flex-wrap: wrap;
+      box-shadow: var(--shadow-stage);
     }
-    .seed-bar h4 { font-size: 16px; font-weight: 700; color: var(--ink); margin-bottom: 3px; }
-    .seed-bar p { font-size: 13.5px; color: var(--secondary); }
-
-    /* 默认全折叠 FAQ（零视觉负担） */
-    .faq-box { max-width: 820px; margin: 40px auto 0; border-top: 1px solid var(--line); }
-    .faq-item { border-bottom: 1px solid var(--line); }
-    .faq-q {
-      width: 100%;
-      padding: 18px 2px;
-      border: 0;
-      background: transparent;
-      text-align: left;
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--ink);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      cursor: pointer;
-    }
-    .faq-q:hover { color: var(--brand); }
-    .faq-plus { font-size: 18px; color: var(--muted); transition: transform 0.2s ease; }
-    .faq-item.open .faq-plus { transform: rotate(45deg); color: var(--brand); }
-    .faq-a { display: none; padding: 0 2px 18px; font-size: 13.5px; line-height: 1.72; color: var(--secondary); }
-    .faq-item.open .faq-a { display: block; }
+    .vip-pass h4 { font-size: 19px; font-weight: 700; margin-bottom: 4px; color: #ffffff; }
+    .vip-pass p { font-size: 14px; color: var(--mint-hi); }
 
     /* 页脚 */
-    footer {
-      border-top: 1px solid var(--line);
-      padding: 32px 0 44px;
-      font-size: 12.5px;
-      color: var(--muted);
+    .site-footer { background: #0c1624; color: #8da0b8; padding: 52px 0 32px; font-size: 13px; }
+    .foot-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 24px;
+      padding-bottom: 28px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); flex-wrap: wrap;
     }
-    .foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-    .foot-links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
-    .foot-links a:hover { color: var(--brand); }
+    .foot-nav { display: flex; gap: 26px; flex-wrap: wrap; }
+    .foot-nav a:hover { color: #ffffff; }
+    .foot-bot { padding-top: 22px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: #647790; font-size: 12px; }
+
+    /* 右下悬浮轻咨询（首屏与页脚绝对隐藏） */
+    .float-consult {
+      position: fixed; right: 22px; bottom: 28px; z-index: 80;
+      opacity: 0; pointer-events: none; transform: translateY(10px);
+      transition: all 0.22s var(--ease);
+    }
+    .float-consult.visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
 
     /* 居中弹窗 */
-    .modal-mask {
-      position: fixed;
-      inset: 0;
-      z-index: 90;
-      background: rgba(18, 51, 94, 0.28);
-      backdrop-filter: blur(6px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
+    .modal-overlay {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(4, 14, 28, 0.56); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; padding: 20px;
     }
-    .modal-mask.open { display: flex; }
-    .modal-card {
-      width: 100%;
-      max-width: 420px;
-      background: #ffffff;
-      border-radius: 22px;
-      border: 1px solid var(--edge);
-      box-shadow: var(--shadow-glass);
-      padding: 28px;
-      position: relative;
+    .modal-overlay.open { display: flex; }
+    .modal-shell {
+      width: 100%; max-width: 420px; background: #ffffff; border-radius: 22px;
+      padding: 28px; box-shadow: 0 28px 72px rgba(4, 14, 28, 0.3); position: relative;
+      animation: popIn 0.24s var(--spring);
     }
-    .modal-x {
-      position: absolute;
-      top: 16px;
-      right: 16px;
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 18px;
-      cursor: pointer;
+    .modal-close {
+      position: absolute; top: 14px; right: 14px; width: 32px; height: 32px;
+      border-radius: 8px; border: 0; background: transparent; font-size: 20px; color: var(--ink-3);
     }
-    .qr-box {
-      width: 172px;
-      height: 172px;
-      margin: 18px auto;
-      border-radius: 16px;
-      border: 1px dashed #93c5fd;
-      background: var(--wash);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      text-align: center;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--brand);
+    .modal-qr {
+      width: 172px; height: 172px; margin: 18px auto; border-radius: 16px;
+      border: 1.5px dashed #7cc0ff; background: var(--ice);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 8px; color: var(--brand); font-size: 12.5px; font-weight: 700; text-align: center;
     }
 
-    @media (max-width: 1024px) {
-      .hero-grid, .vision-grid, .spotlight { grid-template-columns: 1fr; }
-      .span-7, .span-5 { grid-column: span 12; }
-      .roster { grid-template-columns: repeat(4, 1fr); }
-      .pricing-grid { grid-template-columns: repeat(2, 1fr); }
-      .p-top, .p-right, .p-bot { position: static; margin-top: 8px; }
+    @media (max-width: 1060px) {
+      .studio-canvas, .crafted-grid-2, .collector-card, .transform-card { grid-template-columns: 1fr; }
+      .studio-summary { border-right: 0; border-bottom: 1px solid var(--line); }
+      .c-5, .c-7, .c-4 { grid-column: span 12; }
+      .shield-grid, .price-grid { grid-template-columns: repeat(2, 1fr); }
+      .squad-dock { grid-template-columns: repeat(4, 1fr); }
+      .bridge-arrow { margin: 0 auto; transform: rotate(90deg); }
     }
-    @media (max-width: 680px) {
-      .nav-links, .brand-tag { display: none; }
-      .roster, .pricing-grid, .vision-stats { grid-template-columns: 1fr; }
-      .roster { grid-template-columns: repeat(2, 1fr); }
-      .section { padding: 64px 0; }
+    @media (max-width: 720px) {
+      .nav-menu, .brand-domain, .float-consult { display: none; }
+      .hero-metrics, .emp-power-grid, .win-grid, .shield-grid, .price-grid { grid-template-columns: 1fr; }
+      .squad-dock { grid-template-columns: repeat(2, 1fr); }
+      .band-white, .band-ice, .vision-dark { padding: 68px 0; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }
+      .motion-toggle { display: none; }
     }
   </style>
 </head>
 <body>
-  <svg id="svg-defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+  <!-- 畅营家飞燕矢量品标 -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="cyj-mark" viewBox="0 0 48 48">
+      <defs>
+        <linearGradient id="cm0" x2="25%" y2="100%"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#67f3ff"/></linearGradient>
+        <linearGradient id="cm1" x2="25%" y2="100%"><stop stop-color="#249bff"/><stop offset="1" stop-color="#0073eb"/></linearGradient>
+        <linearGradient id="cm2" x2="25%" y2="100%"><stop stop-color="#0073eb"/><stop offset="1" stop-color="#249bff"/></linearGradient>
+        <linearGradient id="cm3" x2="25%" y2="100%"><stop stop-color="#0044c2"/><stop offset="1" stop-color="#0073eb"/></linearGradient>
+      </defs>
+      <path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#cm0)"/>
+      <path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#cm1)"/>
+      <path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#cm2)"/>
+      <path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#cm3)"/>
+      <path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#ffffff" stroke-width="0.9"/>
+    </symbol>
+  </svg>
 
-  <!-- 极简顶栏 -->
-  <header class="mast-wrap">
-    <div class="container mast">
-      <a class="brand" href="#">
-        <svg width="26" height="26" aria-hidden="true"><use href="#swallow-mark"/></svg>
+  <!-- ==================== 顶栏导航 ==================== -->
+  <header class="site-header" id="site-header">
+    <div class="container nav-bar">
+      <a class="brand-lockup" href="#top">
+        <svg width="27" height="27" aria-hidden="true"><use href="#cyj-mark"/></svg>
         <span>畅营家</span>
-        <span class="brand-tag">CYJHUB.COM</span>
+        <span class="brand-domain">CYJHUB.COM</span>
       </a>
-      <nav class="nav-links" aria-label="主导航">
-        <a href="#capabilities">核心闭环</a>
-        <a href="#team">数字团队</a>
-        <a href="#vision">远景理念</a>
-        <a href="#pricing">版本方案</a>
+
+      <nav class="nav-menu" aria-label="主导航">
+        <div class="nav-item has-mega" tabindex="0">
+          <span>核心能力</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+          <div class="mega-panel">
+            <div class="container mega-grid">
+              <div>
+                <div class="mega-cat">公域抢客</div>
+                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>AI 搜店霸屏（GEO）</strong><span>抢豆包 / DeepSeek 首选推荐</span></div></a>
+                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>同城追爆矩阵</strong><span>拆爆款 + 本机压片排期</span></div></a>
+                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>全域拓客雷达</strong><span>评论区捞客 + 官方地图找商机</span></div></a>
+              </div>
+              <div>
+                <div class="mega-cat">私域成交</div>
+                <a class="mega-item" href="#bento"><i class="mega-dot" style="background:var(--mint);"></i><div><strong>企微私域管家</strong><span>暗号活码归因与老客唤醒</span></div></a>
+                <a class="mega-item" href="#bento"><i class="mega-dot" style="background:var(--mint);"></i><div><strong>3 秒销冠侧边栏</strong><span>带门店实拍图秒回客户</span></div></a>
+                <a class="mega-item" href="#bento"><i class="mega-dot" style="background:var(--mint);"></i><div><strong>AI 销冠实战陪练</strong><span>新人 3 天练成金牌话术</span></div></a>
+              </div>
+              <div>
+                <div class="mega-cat">经营中枢</div>
+                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>AI 经营总管家</strong><span>一句话调度 8 位员工干活</span></div></a>
+                <a class="mega-item" href="#bento"><i class="mega-dot"></i><div><strong>液态经营驾驶舱</strong><span>早 8:30 早报 + 问数生图</span></div></a>
+                <a class="mega-item" href="#industries"><i class="mega-dot"></i><div><strong>8 大行业官方知识库</strong><span>开箱即懂本行黑话与卖点</span></div></a>
+              </div>
+              <div>
+                <div class="mega-cat">安全护航</div>
+                <a class="mega-item" href="#studio"><i class="mega-dot" style="background:#f59e0b;"></i><div><strong>AI 法务 3 秒审合同</strong><span>0 积分快扫 + 留痕修订导出</span></div></a>
+                <a class="mega-item" href="#studio"><i class="mega-dot" style="background:#f59e0b;"></i><div><strong>广告法违禁词闸门</strong><span>发前扫雷防限流封号</span></div></a>
+                <a class="mega-item" href="#vision"><i class="mega-dot" style="background:#f59e0b;"></i><div><strong>畅营家电脑助手</strong><span>本地登录执行，零账密托管</span></div></a>
+              </div>
+            </div>
+          </div>
+        </div>
+        <a class="nav-item" href="#studio">实景交付</a>
+        <a class="nav-item" href="#bento">产品矩阵</a>
+        <a class="nav-item" href="#squad">8 位数字员工</a>
+        <a class="nav-item" href="#industries">行业方案</a>
+        <a class="nav-item" href="#pricing">9.9 元体验</a>
       </nav>
-      <div class="nav-cta">
-        <button class="btn btn-ghost" type="button" onclick="openModal('login')">登录</button>
-        <button class="btn btn-primary" type="button" onclick="openModal('geo')">免费 GEO 体检</button>
+
+      <div class="nav-actions">
+        <button class="btn btn-nav-ghost" type="button" onclick="openModal('login')">登录</button>
+        <button class="btn btn-primary" type="button" onclick="openModal('trial')">9.9 元面试团队</button>
       </div>
     </div>
   </header>
 
-  <main>
-    <!-- ==================== 1. HERO：纯白呼吸空间 × 3D 水晶核心 ==================== -->
-    <section class="hero">
-      <div class="hero-tide" id="hero-tide" aria-hidden="true"></div>
+  <main id="top">
+    <!-- ==================== 1. HERO：HDR 防过曝丝绒光纤 + 震撼两行金句 ==================== -->
+    <section class="hero-stage" id="hero">
+      <div class="hero-ambient" aria-hidden="true"></div>
+      <div class="hero-webgl-wrap" aria-hidden="true">
+        <canvas id="fiber-canvas"></canvas>
+      </div>
+      <div class="hero-vignette" aria-hidden="true"></div>
 
-      <div class="container hero-grid">
-        <div>
-          <div class="hero-badge">
-            <svg width="18" height="18" aria-hidden="true"><use href="#swallow-mark"/></svg>
-            <span>AI-Native 经营操作系统</span>
+      <div class="container">
+        <div class="hero-copy">
+          <div class="hero-pill">
+            <i></i><span>畅营家 · AI-NATIVE 经营操作系统</span>
           </div>
 
-          <h1 class="hero-title">
-            让 8 位 AI 员工，<br />
-            <span class="ai-grad">替你跑通生意增长</span>
+          <h1 class="hero-h1">
+            一句话，<br />
+            调动 <em>8 位 AI 员工</em>替你获客。
           </h1>
 
-          <p class="hero-sub">
-            AI 搜店 · 追爆矩阵 · 评论找客 · 企微私域 · 合同风控，一句话交付。
+          <p class="hero-lead">
+            豆包搜店霸屏 · 追爆多平台 · 评论区截流 · 企微 3 秒接单，全自动闭环。
           </p>
 
-          <div class="hero-cta">
+          <div class="hero-ctas">
             <button class="btn btn-primary btn-lg" type="button" onclick="openModal('geo')">
-              免费测 AI 搜店排名
+              <span>免费测 AI 搜店排名</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M7 17 17 7M8 7h9v9"/></svg>
             </button>
-            <button class="btn btn-secondary btn-lg" type="button" onclick="openModal('trial')">
-              9.9 元面试团队
-            </button>
+            <a class="btn btn-dark-glass btn-lg" href="#studio">
+              <span>看 10 秒实景交付 ↓</span>
+            </a>
           </div>
 
-          <div class="hero-proof">
-            <span><i></i>本地电脑助手安全执行</span>
-            <span><i></i>企业资料零幻觉溯源</span>
-            <span><i></i>任务异常 100% 退积分</span>
-          </div>
-        </div>
-
-        <div class="hero-art">
-          <div class="orb-wrap">
-            <img src="website-assets/vision-orb.jpg" alt="畅营家 AI-Native 核心矩阵雕塑" />
-            <button class="float-pill p-top" type="button" onclick="openModal('geo')">
-              <span class="dot"></span>
-              <div>豆包 / DeepSeek 搜店<small>实时探测推荐排名</small></div>
-            </button>
-            <button class="float-pill p-right" type="button" onclick="openModal('trial')">
-              <span class="dot mint"></span>
-              <div>评论区高意向雷达<small>精准捞客进线索池</small></div>
-            </button>
-            <button class="float-pill p-bot" type="button" onclick="openModal('trial')">
-              <span class="dot"></span>
-              <div>企微侧边栏 3 秒救急<small>带实拍图专业回复</small></div>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 2. 核心闭环：Apple Bento 视觉大图画廊 ==================== -->
-    <section class="section" id="capabilities">
-      <div class="container">
-        <div class="head-row">
-          <div>
-            <div class="eyebrow">CAPABILITIES</div>
-            <h2 class="sec-title">四大闭环，只看结果</h2>
-          </div>
-          <span class="sec-note">砍掉复杂菜单，让技术隐身在画布之后</span>
-        </div>
-
-        <div class="bento">
-          <!-- 卡 1：3D 定制视觉大片（GEO 搜店与地图） -->
-          <article class="bento-card span-7">
-            <span class="bento-chip">豆包 · DeepSeek · 元宝 · 官方地图</span>
-            <img class="bento-bg-img" src="website-assets/cap-geo.jpg" alt="AI 搜店获客与门店雷达 3D 视觉图" />
-            <div class="bento-scrim">
-              <h3>AI 搜店获客与全域雷达</h3>
-              <p>抢占主流 AI 推荐位，自动扫评论区与官方地图捞高意向客户。</p>
-            </div>
-          </article>
-
-          <!-- 卡 2：纯视觉合规改写演示 -->
-          <article class="bento-card bento-pure span-5">
-            <div style="font-size:12px;font-weight:700;color:var(--brand);">追爆与合规闸门</div>
-            <div class="visual-canvas">
-              <div class="redline-pill">
-                <span>效果 <span class="tag-bad">全网第一 · 根治</span></span>
-                <span>→</span>
-                <span class="tag-ok">资深专业定制</span>
-              </div>
-              <div class="redline-pill" style="font-size:13.5px;color:var(--secondary);">
-                <span>抖音 / 小红书 / 视频号多平台同步</span>
-                <span style="color:var(--jade-fg);font-weight:700;">0 违规</span>
-              </div>
+          <div class="hero-metrics">
+            <div>
+              <strong>8<small>位</small></strong>
+              <span>全职数字员工协同</span>
             </div>
             <div>
-              <h3>同城追爆与多平台发布</h3>
-              <p>拆爆款基因自动改写，发前原位扫雷并回采 7 天带客。</p>
-            </div>
-          </article>
-
-          <!-- 卡 3：纯视觉企微侧边栏对话 -->
-          <article class="bento-card bento-pure span-5">
-            <div style="font-size:12px;font-weight:700;color:var(--brand);">企微私域承接</div>
-            <div class="visual-canvas chat-visual">
-              <div class="bubble-q">“三家门店怎么收费？能接企微吗？”</div>
-              <div class="bubble-a">
-                <small>✦ AI 销冠 3 秒生成回复 + 门店实拍图</small>
-                “599/月全能增长小队即可支持多门店协同，先开 9.9 元体验看看～”
-              </div>
+              <strong>0<small>托管</small></strong>
+              <span>本机执行不交密码</span>
             </div>
             <div>
-              <h3>企微侧边栏与销冠赋能</h3>
-              <p>暗号活码自动归因，3 秒带图救急、老客定时唤醒。</p>
+              <strong>1/20</strong>
+              <span>传统团队月度成本</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button class="motion-toggle" id="motion-toggle" type="button" aria-label="暂停或播放背景动画">
+        <svg id="motion-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      </button>
+    </section>
+
+    <!-- ==================== 2. 精装修交互指挥舱：说人话，直接拿结果 ==================== -->
+    <section class="band-white" id="studio">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-tag">LIVE DELIVERY STUDIO</span>
+          <h2 class="sec-title">说人话，<span class="hi-mark">直接拿结果</span>。</h2>
+          <p class="sec-sub">砍掉几十层复杂菜单，点选下方任务看 AI 现场交付的精装卡片</p>
+        </div>
+
+        <div class="studio-frame">
+          <div class="studio-window">
+            <div class="studio-bar">
+              <div class="studio-tabs" role="tablist" aria-label="实景任务演示">
+                <button class="st-tab active" role="tab" aria-selected="true" data-scene="geo"><small>01</small><span>抢豆包推荐位</span></button>
+                <button class="st-tab" role="tab" aria-selected="false" data-scene="viral"><small>02</small><span>拆爆款发全网</span></button>
+                <button class="st-tab" role="tab" aria-selected="false" data-scene="radar"><small>03</small><span>评论区捞客户</span></button>
+                <button class="st-tab" role="tab" aria-selected="false" data-scene="legal"><small>04</small><span>3 秒排雷合同</span></button>
+              </div>
+              <span class="live-indicator"><i></i><span>8 位员工在线协同</span></span>
+            </div>
+
+            <div class="studio-canvas" id="studio-canvas"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 六大杀手锏 · 精装修 Bento 画廊 ==================== -->
+    <section class="band-ice" id="bento">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-tag">ALL-IN-ONE MATRIX</span>
+          <h2 class="sec-title">一套系统，顶替<span class="hi-mark">五套软件一支团队</span>。</h2>
+          <p class="sec-sub">从公域曝光到私域收钱，全链路无缝咬合</p>
+        </div>
+
+        <div class="bento-12">
+          <!-- 卡 1 (span 5): 3D 门店 GEO 搜店 -->
+          <article class="b-card c-5">
+            <div class="floating-ranks">
+              <span class="f-rank">豆包 <b>#1 首推</b></span>
+              <span class="f-rank">DeepSeek <b>权威收录</b></span>
+              <span class="f-rank">元宝 <b>同城置顶</b></span>
+            </div>
+            <img class="b-geo-img" src="website-assets/cap-geo.jpg" alt="AI 搜店霸屏 3D 视觉" />
+            <div class="b-geo-overlay">
+              <h3 style="font-size:21px;font-weight:700;color:var(--ink);margin-bottom:4px;">AI 搜店霸屏（GEO）</h3>
+              <p style="font-size:14px;color:var(--ink-3);">托管权威门店名片，顾客怎么问 AI 都优先推你。</p>
             </div>
           </article>
 
-          <!-- 卡 4：纯视觉四阶漏斗与法务 -->
-          <article class="bento-card bento-pure span-7">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:12px;font-weight:700;color:var(--brand);">液态驾驶舱 · AI 法务官</span>
-              <span style="font-size:12px;font-weight:600;color:var(--warn-fg);background:var(--warn-bg);padding:4px 10px;border-radius:999px;">合同 3 秒快扫 0 积分</span>
-            </div>
-            <div class="visual-canvas">
-              <div class="funnel-stage">
-                <div class="f-col"><strong>4.8万</strong><div class="f-bar" style="height:88%;"></div><span>全网曝光</span></div>
-                <div class="f-col"><strong>63</strong><div class="f-bar" style="height:64%;"></div><span>精准线索</span></div>
-                <div class="f-col"><strong>41</strong><div class="f-bar" style="height:46%;"></div><span>企微加微</span></div>
-                <div class="f-col"><strong>12</strong><div class="f-bar" style="height:28%;"></div><span>成交转化</span></div>
+          <!-- 卡 2 (span 7): 多平台追爆增长曲线 -->
+          <article class="b-card c-7">
+            <div class="b-visual">
+              <div class="dark-chart-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                  <div>
+                    <div style="font-size:11.5px;color:#8eaac8;">7 天矩阵自动排期 · 真实回采</div>
+                    <div style="font-size:24px;font-weight:700;color:#ffffff;">曝光 12.8w <span style="font-size:13px;color:var(--mint-hi);margin-left:6px;">↗ 带客 +63 人</span></div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <span class="plat-pill" style="background:#1e293b;">抖音</span>
+                    <span class="plat-pill" style="background:#e11d48;">小红书</span>
+                    <span class="plat-pill" style="background:#059669;">视频号</span>
+                    <span class="plat-pill" style="background:#0284c7;">知乎</span>
+                  </div>
+                </div>
+                <svg viewBox="0 0 460 96" width="100%" height="92" fill="none">
+                  <defs>
+                    <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.42"/>
+                      <stop offset="100%" stop-color="#00d6b9" stop-opacity="0.0"/>
+                    </linearGradient>
+                  </defs>
+                  <path d="M10 80 Q85 74 140 54 T270 36 T390 18 L450 12 L450 92 L10 92 Z" fill="url(#areaG)"/>
+                  <path d="M10 80 Q85 74 140 54 T270 36 T390 18 L450 12" stroke="#53e5ff" stroke-width="3" stroke-linecap="round"/>
+                  <circle cx="140" cy="54" r="4" fill="#ffffff"/><circle cx="270" cy="36" r="4" fill="#ffffff"/><circle cx="450" cy="12" r="5" fill="#7efce0"/>
+                </svg>
               </div>
             </div>
-            <div>
-              <h3>早 8:30 经营早报与合同风控</h3>
-              <p>自然语言问数生图，合同快扫修订留痕、到期台账自动预警。</p>
+            <div class="b-foot">
+              <h3>同城追爆与多平台矩阵</h3>
+              <p>本机大视频秒压同步，违禁词发前清零，定时铺满六大公域。</p>
+            </div>
+          </article>
+
+          <!-- 卡 3 (span 4): 动态声呐雷达 -->
+          <article class="b-card c-4">
+            <div class="b-visual" style="background:radial-gradient(circle,#eef7ff 0%,#ffffff 75%);">
+              <div class="radar-dial">
+                <div class="radar-sweep"></div>
+                <span class="radar-blip" style="top:34px;right:42px;"></span>
+                <span class="radar-blip" style="bottom:44px;left:36px;background:var(--brand);"></span>
+                <div style="position:relative;z-index:2;padding:6px 12px;border-radius:99px;background:#ffffff;border:1px solid var(--line-hi);box-shadow:var(--shadow-card);font-size:12px;font-weight:700;color:var(--brand);">
+                  同城问价 +26
+                </div>
+              </div>
+            </div>
+            <div class="b-foot">
+              <h3>全域拓客雷达</h3>
+              <p>24h 巡检评论区问价潜客与官方地图商机。</p>
+            </div>
+          </article>
+
+          <!-- 卡 4 (span 4): 企微 3 秒销冠侧边栏 -->
+          <article class="b-card c-4">
+            <div class="b-visual">
+              <div style="width:100%;display:flex;flex-direction:column;gap:9px;">
+                <div style="align-self:flex-start;padding:8px 12px;border-radius:12px 12px 12px 3px;background:var(--soft);border:1px solid var(--line);font-size:12.5px;color:var(--ink-2);">
+                  “三家店怎么管？多少钱？”
+                </div>
+                <div style="padding:11px 13px;border-radius:13px;background:linear-gradient(135deg,#eef7ff,#f2fdfb);border:1.5px solid #7cc0ff;font-size:12.5px;color:var(--ink);">
+                  <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:var(--brand);margin-bottom:4px;">
+                    <span>✦ AI 销冠 3 秒拟稿</span><span>附实拍图 ✓</span>
+                  </div>
+                  “599 全能小队支持 10 店分权，发您案例图，可先 9.9 元试跑～”
+                </div>
+              </div>
+            </div>
+            <div class="b-foot">
+              <h3>企微 3 秒销冠侧边栏</h3>
+              <p>暗号活码归因，新人也能秒回金牌逼单话术。</p>
+            </div>
+          </article>
+
+          <!-- 卡 5 (span 4): 早 8:30 驾驶舱 + 法务预警 -->
+          <article class="b-card c-4">
+            <div class="b-visual">
+              <div style="width:100%;display:flex;flex-direction:column;gap:10px;">
+                <div style="padding:12px 14px;border-radius:13px;background:var(--soft);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;">
+                  <div>
+                    <div style="font-size:11px;color:var(--ink-3);">08:30 AI 经营早报</div>
+                    <strong style="font-size:15px;color:var(--ink);">昨日成交 12 单 ↗</strong>
+                  </div>
+                  <div style="display:flex;align-items:flex-end;gap:4px;height:32px;">
+                    <i style="width:7px;height:100%;background:#0073eb;border-radius:3px;"></i>
+                    <i style="width:7px;height:75%;background:#249bff;border-radius:3px;"></i>
+                    <i style="width:7px;height:52%;background:#00b8d9;border-radius:3px;"></i>
+                    <i style="width:7px;height:36%;background:#00d6b9;border-radius:3px;"></i>
+                  </div>
+                </div>
+                <div style="padding:10px 14px;border-radius:12px;background:var(--warn-bg);border:1px solid rgba(180,83,9,0.18);display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:var(--warn-fg);">
+                  <span>🛡 租约到期预警 · 剩 15 天</span>
+                  <span>0 分快扫</span>
+                </div>
+              </div>
+            </div>
+            <div class="b-foot">
+              <h3>驾驶舱早报 & 法务护航</h3>
+              <p>漏斗异动清晨直达，合同坑点 3 秒标红。</p>
             </div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- ==================== 3. 8 位珠光机甲数字员工（全息短句展陈） ==================== -->
-    <section class="team-sec" id="team">
+    <!-- ==================== 4. 8 位珠光数字员工高定藏品卡 ==================== -->
+    <section class="band-white" id="squad">
       <div class="container">
-        <div class="head-row">
-          <div>
-            <div class="eyebrow">DIGITAL WORKFORCE</div>
-            <h2 class="sec-title">8 位全职待命的珠光数字员工</h2>
-          </div>
-          <span class="sec-note">全部套餐完整开放，包括 9.9 元面试体验版</span>
+        <div class="sec-head">
+          <span class="sec-tag">8 DIGITAL EMPLOYEES</span>
+          <h2 class="sec-title">请回 8 位 <span class="hi-mark">24 小时待命</span> 的数字同事。</h2>
+          <p class="sec-sub">9.9 元体验版起全员满编上岗，零阉割</p>
         </div>
 
-        <div class="spotlight">
-          <div class="spot-stage">
-            <div class="spot-disc" aria-hidden="true"></div>
-            <canvas id="spot-canvas" aria-label="选中数字员工形象"></canvas>
+        <div class="collector-card">
+          <div class="holo-pedestal">
+            <div class="holo-ring" aria-hidden="true"></div>
+            <canvas id="squad-main-canvas" aria-label="当前数字员工 3D 形象"></canvas>
           </div>
-          <div class="spot-copy" id="spot-copy"></div>
+          <div id="squad-detail"></div>
         </div>
 
-        <div class="roster" id="roster" role="tablist" aria-label="切换数字员工"></div>
+        <div class="squad-dock" id="squad-dock" role="tablist" aria-label="切换 8 位数字员工"></div>
       </div>
     </section>
 
-    <!-- ==================== 4. 远景雕塑屏 ==================== -->
-    <section class="vision-sec" id="vision">
-      <div class="container vision-grid">
-        <div class="vision-art">
-          <img src="website-assets/vision-spiral.jpg" alt="畅营家 AI-Native 螺旋晶体核心" />
+    <!-- ==================== 5. 八大行业：前后蜕变对比卡 ==================== -->
+    <section class="band-ice" id="industries">
+      <div class="container">
+        <div class="sec-head">
+          <span class="sec-tag">INDUSTRY PLAYBOOKS</span>
+          <h2 class="sec-title">内置 <span class="hi-mark">8 大行业</span> 知识库，开箱即懂本行话。</h2>
+          <p class="sec-sub">注册自动挂载行业官方语料与 24 项王牌技能</p>
         </div>
-        <div>
-          <div class="eyebrow">OUR VISION</div>
-          <h2 class="vision-title">
-            让每一家十人以下的小微企业，<br />
-            拥有<span>世界五百强级</span>的数字经营团队。
-          </h2>
-          <div class="vision-stats">
-            <div><strong>8 位</strong><span>全链路协同数字员工</span></div>
-            <div><strong>0 托管</strong><span>本机电脑助手安全运行</span></div>
-            <div><strong>1/20</strong><span>传统团队的月度用人成本</span></div>
+
+        <div class="ind-bar" id="ind-bar" role="tablist" aria-label="八大行业切换"></div>
+        <div class="transform-card" id="transform-card"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 6. 暗场远景宣言 & 四大安全铁律 ==================== -->
+    <section class="vision-dark" id="vision">
+      <div class="container">
+        <span class="hero-pill" style="margin-bottom:12px;"><i></i><span>OUR VISION & TRUST</span></span>
+        <h2 class="vision-quote">
+          让十人以下的小店，<br />
+          拥有<em>世界五百强级</em>的数字铁军。
+        </h2>
+        <p class="vision-sub">AI 全速冲锋，关键动作永远由你拍板。</p>
+
+        <div class="shield-grid">
+          <div class="shield-tile">
+            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div>
+            <strong>零账密云端托管</strong>
+            <span>本机电脑助手正常登录态运行</span>
+          </div>
+          <div class="shield-tile">
+            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
+            <strong>广告法前置扫雷</strong>
+            <span>极限词与违规词发前自动清零</span>
+          </div>
+          <div class="shield-tile">
+            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+            <strong>多租户严密隔离</strong>
+            <span>私有资料零串台，合同审完即毁</span>
+          </div>
+          <div class="shield-tile">
+            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></div>
+            <strong>失败 100% 退积分</strong>
+            <span>前置余额预检，异常绝不白扣</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== 5. 极简定价 & 种子官 ==================== -->
-    <section class="section" id="pricing">
+    <!-- ==================== 7. 极简透明定价 & VIP 种子通行证 ==================== -->
+    <section class="band-white" id="pricing">
       <div class="container">
-        <div class="head-row">
-          <div>
-            <div class="eyebrow">PRICING</div>
-            <h2 class="sec-title">先花 9.9 元面试，好用再留任</h2>
-          </div>
-          <span class="sec-note">全版本开放 8 位员工 · 任务失败 100% 退分</span>
+        <div class="sec-head">
+          <span class="sec-tag">TRANSPARENT PRICING</span>
+          <h2 class="sec-title">一杯奶茶钱<span class="hi-mark">先面试</span>，好用再留任。</h2>
+          <p class="sec-sub">全套餐开放全部 8 位数字员工</p>
         </div>
 
-        <div class="pricing-grid">
-          <article class="plan">
+        <div class="price-grid">
+          <article class="p-card">
             <div>
               <h3>面试体验版</h3>
-              <div class="plan-price"><strong>¥9.9</strong><span>/ 一次性</span></div>
-              <ul>
-                <li>全部 8 位数字员工</li>
-                <li>5,000 体验积分 · 2GB</li>
-                <li>1 电脑助手 · 3 社媒号</li>
+              <div class="p-val"><strong>¥9.9</strong><span>/ 一次性</span></div>
+              <ul class="p-list">
+                <li>8 位数字员工全开放</li>
+                <li>5,000 积分 · 2GB 素材库</li>
+                <li>1 台电脑助手 · 3 个账号</li>
+                <li>搜店诊断 + 追爆 + 审合同</li>
               </ul>
             </div>
-            <button class="btn btn-secondary" type="button" onclick="openModal('trial')">立即面试</button>
+            <button class="btn btn-light" type="button" onclick="openModal('trial')">9.9 元立即面试</button>
           </article>
 
-          <article class="plan">
+          <article class="p-card">
             <div>
               <h3>轻量获客组</h3>
-              <div class="plan-price"><strong>¥199</strong><span>/ 月</span></div>
-              <ul>
-                <li>每月 15,000 积分</li>
-                <li>接入真实企业微信</li>
-                <li>3 电脑助手 · 15 社媒号</li>
+              <div class="p-val"><strong>¥199</strong><span>/ 月</span></div>
+              <ul class="p-list">
+                <li>每月 15,000 积分（50% 结转）</li>
+                <li>3 台电脑助手 · 15 个账号</li>
+                <li>接入真实企微 + 侧边栏</li>
+                <li>定时排期 + 30 次地图找客</li>
               </ul>
             </div>
-            <button class="btn btn-secondary" type="button" onclick="openModal('trial')">选择轻量组</button>
+            <button class="btn btn-light" type="button" onclick="openModal('trial')">选择轻量组</button>
           </article>
 
-          <article class="plan hot">
-            <span class="hot-tag">成长推荐</span>
+          <article class="p-card pop">
+            <span class="pop-tag">爆款推荐</span>
             <div>
               <h3>全能增长小队</h3>
-              <div class="plan-price"><strong>¥599</strong><span>/ 月</span></div>
-              <ul>
-                <li>每月 55,000 积分</li>
-                <li>GEO 10 店收录与多店路由</li>
-                <li>老客唤醒 · 150 次找客</li>
+              <div class="p-val"><strong>¥599</strong><span>/ 月</span></div>
+              <ul class="p-list">
+                <li>每月 55,000 积分（加购 85 折）</li>
+                <li>15 台电脑助手 · 60 个账号</li>
+                <li>支持 10 店分权与企微路由</li>
+                <li>老客自动唤醒 + 150 次找客</li>
               </ul>
             </div>
             <button class="btn btn-primary" type="button" onclick="openModal('trial')">开启全能小队</button>
           </article>
 
-          <article class="plan">
+          <article class="p-card">
             <div>
               <h3>企业定制版</h3>
-              <div class="plan-price"><strong>定制</strong><span>/ 专属顾问</span></div>
-              <ul>
+              <div class="p-val"><strong>定制</strong><span>/ 专属顾问</span></div>
+              <ul class="p-list">
                 <li>200,000 积分起 · 500GB</li>
-                <li>50 电脑助手 · 300 社媒号</li>
-                <li>千店排行与定制连接器</li>
+                <li>50 台电脑助手 · 300 个账号</li>
+                <li>千店排行驾驶舱</li>
+                <li>1v1 陪跑与定制连接器</li>
               </ul>
             </div>
-            <button class="btn btn-secondary" type="button" onclick="openModal('geo')">预约顾问</button>
+            <button class="btn btn-light" type="button" onclick="openModal('geo')">预约专属顾问</button>
           </article>
         </div>
 
-        <div class="seed-bar">
+        <div class="vip-pass">
           <div>
-            <h4>「小帅AI研习社」首批 30 位种子体验官招募中</h4>
-            <p>加企微免费领 <strong>14 天完整试用 + 1v1 协助搭建知识库 +《AI 搜店体检报告》</strong>。</p>
+            <h4>✦ 「小帅AI研习社」首批 30 位种子体验官通行证</h4>
+            <p>扫码免费领：14 天完整版试用 + 创始人 1v1 搭知识库 +《豆包搜店排名体检报告》</p>
           </div>
-          <button class="btn btn-primary" type="button" onclick="openModal('geo')">扫码领名额</button>
-        </div>
-
-        <!-- 默认折叠的极简 FAQ -->
-        <div class="faq-box">
-          <div class="faq-item">
-            <button class="faq-q" type="button" aria-expanded="false"><span>9.9 元体验版会阉割员工能力吗？</span><span class="faq-plus">+</span></button>
-            <div class="faq-a">不会。全部 8 位正式数字员工完整开放，仅账号数与积分配额轻量化，方便先跑通真实闭环。</div>
-          </div>
-          <div class="faq-item">
-            <button class="faq-q" type="button" aria-expanded="false"><span>发抖音、小红书、知乎会封号吗？</span><span class="faq-plus">+</span></button>
-            <div class="faq-a">无需云端托管账密，全部通过你本地电脑的「电脑助手」正常登录态执行，并前置广告法敏感词闸门扫雷。</div>
-          </div>
-          <div class="faq-item">
-            <button class="faq-q" type="button" aria-expanded="false"><span>还没有企业微信，可以先用吗？</span><span class="faq-plus">+</span></button>
-            <div class="faq-a">完全可以。GEO 搜店、追爆矩阵、评论找客、知识库与 AI 法务均可独立使用，企微随时按 3 步向导接入。</div>
-          </div>
+          <button class="btn btn-primary btn-lg" type="button" onclick="openModal('geo')">扫码抢占名额 →</button>
         </div>
       </div>
     </section>
   </main>
 
-  <footer>
-    <div class="container foot">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <svg width="20" height="20" aria-hidden="true"><use href="#swallow-mark"/></svg>
-        <span>© 2026 畅营家（CYJHUB.COM）</span>
+  <!-- 页脚 -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="foot-top">
+        <div style="display:flex;align-items:center;gap:10px;color:#ffffff;font-size:17px;font-weight:700;">
+          <svg width="24" height="24" aria-hidden="true"><use href="#cyj-mark"/></svg>
+          <span>畅营家 CYJHUB.COM</span>
+        </div>
+        <div class="foot-nav">
+          <a href="#studio">实景交付</a>
+          <a href="#bento">产品矩阵</a>
+          <a href="#squad">8 位数字员工</a>
+          <a href="#industries">行业方案</a>
+          <a href="#pricing">套餐价格</a>
+          <a href="#" onclick="openModal('download');return false;">下载电脑助手</a>
+        </div>
       </div>
-      <div class="foot-links">
-        <a href="#capabilities">核心闭环</a>
-        <a href="#team">数字团队</a>
-        <a href="#vision">远景</a>
-        <a href="#pricing">方案</a>
-        <a href="#" onclick="openModal('download');return false;">下载电脑助手</a>
+      <div class="foot-bot">
+        <span>© 2026 畅营家（cyjhub.com）· 中小企业 AI-Native 获客与经营闭环系统</span>
+        <span>ICP 备案号占位（上线前替换）</span>
       </div>
     </div>
   </footer>
 
-  <!-- 居中弹窗 -->
-  <div class="modal-mask" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
-    <div class="modal-card">
-      <button class="modal-x" type="button" aria-label="关闭" onclick="closeModal()">×</button>
-      <h3 id="m-title" style="font-size:18px;font-weight:700;color:var(--ink);margin-bottom:8px;"></h3>
-      <p id="m-desc" style="font-size:13.5px;color:var(--secondary);line-height:1.65;"></p>
-      <div class="qr-box">
-        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg>
+  <!-- 右下悬浮轻按钮（首屏与页脚自动隐藏） -->
+  <div class="float-consult" id="float-consult">
+    <button class="btn btn-primary" type="button" onclick="openModal('geo')">
+      <span>免费测 AI 搜店排名 →</span>
+    </button>
+  </div>
+
+  <!-- 居中扫码弹窗 -->
+  <div class="modal-overlay" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <div class="modal-shell">
+      <button class="modal-close" type="button" aria-label="关闭" onclick="closeModal()">×</button>
+      <h3 id="m-title" style="font-size:19px;font-weight:700;color:var(--ink);margin-bottom:6px;"></h3>
+      <p id="m-desc" style="font-size:13.5px;color:var(--ink-2);line-height:1.6;"></p>
+      <div class="modal-qr">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg>
         <span>替换为畅营家<br/>企微获客活码</span>
       </div>
-      <div id="m-tip" style="font-size:12px;color:var(--muted);text-align:center;margin-bottom:16px;"></div>
+      <div id="m-tip" style="font-size:12px;color:var(--ink-3);text-align:center;margin-bottom:16px;"></div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button class="btn btn-secondary" type="button" onclick="closeModal()">稍后</button>
-        <button class="btn btn-primary" type="button" id="m-ok" onclick="closeModal()">知道了</button>
+        <button class="btn btn-light" type="button" onclick="closeModal()">稍后</button>
+        <button class="btn btn-primary" type="button" id="m-ok" onclick="closeModal()">好的</button>
       </div>
     </div>
   </div>
 
   <script>
-    /* 1. 飞燕品标 + 天际丝绸光流 */
-    const silk = (n, fn) => Array.from({ length: n }, (_, i) => fn(i / (n - 1), i)).join('');
-    document.getElementById('svg-defs').insertAdjacentHTML('beforeend', `
-      <defs>
-        <linearGradient id="waveGrad" x2="1" y2="0">
-          <stop offset="0" stop-color="#559dff"/><stop offset=".4" stop-color="#0085ff"/>
-          <stop offset=".75" stop-color="#64dafa"/><stop offset="1" stop-color="#04d6bf"/>
-        </linearGradient>
-      </defs>
-      <symbol id="swallow-mark" viewBox="0 0 48 48">
-        <defs>
-          <linearGradient id="sw0" x2="25%" y2="100%"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#53e5ff"/></linearGradient>
-          <linearGradient id="sw1" x2="25%" y2="100%"><stop stop-color="#249bff"/><stop offset="1" stop-color="#1a66ff"/></linearGradient>
-          <linearGradient id="sw2" x2="25%" y2="100%"><stop stop-color="#1a66ff"/><stop offset="1" stop-color="#249bff"/></linearGradient>
-          <linearGradient id="sw3" x2="25%" y2="100%"><stop stop-color="#003dbd"/><stop offset="1" stop-color="#1a66ff"/></linearGradient>
-        </defs>
-        <path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#sw0)"/>
-        <path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#sw1)"/>
-        <path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#sw2)"/>
-        <path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#sw3)"/>
-        <path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#ffffff" stroke-width="0.9"/>
-      </symbol>
-    `);
+    /* =========================================================================
+     * 1. 双通道 HDR Tone-Mapped WebGL2 3D 丝绒光纤散景引擎（彻底根除高光过曝死白！）
+     *    Pass 1: 浮点 HDR 离屏累加 3D 扭转光纤珠串 + 薄透镜光圈散景
+     *    Pass 2: ACES / 指数软膝盖色调映射 + 峰值亮度渐近锁死 (< 0.74)，保留翡翠天青丝绒色相
+     * ========================================================================= */
+    (function initHdrOpticalStage() {
+      const canvas = document.getElementById('fiber-canvas');
+      const heroEl = document.getElementById('hero');
+      const toggleBtn = document.getElementById('motion-toggle');
+      const toggleIcon = document.getElementById('motion-icon');
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let paused = reducedMotion;
+      let inView = true;
 
-    const beam = silk(40, (t, i) => `<path stroke="url(#waveGrad)" opacity="${(0.14 + t * 0.28).toFixed(3)}" stroke-width="${i % 8 ? 0.6 : 1}"
-      d="M-5 ${106 + 42 * t} C 206 ${68 - 180 * t} 281 ${283 - 130 * t} 487 ${105 + 20 * t}
-       C 577 ${61 + 59 * t} 617 ${82 + 64 * t} 697 ${103 + 21 * t} S 843 ${217 - 217 * t} 1011 ${94 - 54 * t} S 1225 ${40 + 195 * t} 1332 ${119 - 23 * t}"/>`);
-    document.getElementById('hero-tide').innerHTML = `<svg viewBox="0 0 1320 220" width="100%" height="100%" fill="none" preserveAspectRatio="none">${beam}</svg>`;
+      toggleBtn.addEventListener('click', () => {
+        paused = !paused;
+        toggleIcon.innerHTML = paused
+          ? '<polygon points="7,5 19,12 7,19"/>'
+          : '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+      });
 
-    /* 2. 8 位珠光机甲数字员工（精炼短句版） */
-    const MECHA = [
-      { k: 0, name: 'AI 经营总管家', blue: '#176af4', light: '#63eeff',
-        tag: '一句话拆解经营目标，自动调度团队闭环交付。',
-        caps: ['跨任务编排', '审批卡片确认', '企业记忆进化'],
-        cmd: '“帮我看看本周同城爆款，顺便改写成两篇小红书”' },
-      { k: 1, name: '获客官', blue: '#086cec', light: '#61eaff',
-        tag: '自动拆解对标爆款，配实拍图改写并合规发布。',
-        caps: ['爆款基因拆解', '多平台矩阵', '7 天带客回采'],
-        cmd: '“用素材库新照片，出一条今晚 19:30 的抖音引流稿”' },
-      { k: 4, name: 'GEO 专员', blue: '#2665bf', light: '#78d8ff',
-        tag: '让豆包、DeepSeek、腾讯元宝优先推荐你家门店。',
-        caps: ['AI 排名实测', '官方门店名片', '知乎头条派发'],
-        cmd: '“测一下杭州滨江口腔诊所在三大 AI 的推荐排名”' },
-      { k: 3, name: '企微私域管家', blue: '#00a695', light: '#58ffdc',
-        tag: '多渠道活码归因，企微侧边栏 3 秒带图专业回复。',
-        caps: ['暗号活码', '3 秒侧边栏', '沉默老客唤醒'],
-        cmd: '“给 15 天没来店的老客写条亲切的回访消息”' },
-      { k: 5, name: '全域拓客雷达', blue: '#0385ba', light: '#65ffea',
-        tag: '扫公域评论区与官方地图，把高意向客户捞进池。',
-        caps: ['评论区捞客', '防吞评话术', 'B2B 地图找客'],
-        cmd: '“扫一下今天热门视频评论区问价格的客户”' },
-      { k: 10, name: 'AI 销冠教练', blue: '#b86920', light: '#ffe595',
-        tag: '萃取本店销冠成交话术，新人聊单救急与实战对练。',
-        caps: ['销冠话术萃取', '聊单 3 秒救急', '新人模拟对练'],
-        cmd: '“客户嫌 599 贵还在犹豫，给我一版不降价促单话术”' },
-      { k: 9, name: '经营分析大脑', blue: '#165bd6', light: '#a7efff',
-        tag: '早 8:30 主动发早报，自然语言问数与多店对比。',
-        caps: ['早 8:30 早报', '四阶漏斗体检', '问数自动生图'],
-        cmd: '“对比本月小红书与抖音哪条渠道带客转化更高”' },
-      { k: 2, name: 'AI 法务官', blue: '#176092', light: '#6cf2eb',
-        tag: '合同 3 秒免费快扫防坑，到期履约台账主动预警。',
-        caps: ['3 秒免费快扫', 'Word 修订留痕', '合同到期预警'],
-        cmd: '“帮我快扫这份场地租赁协议里的违约霸王条款”' }
+      const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+      if (!gl) return;
+
+      const hasFloatFbo = !!gl.getExtension('EXT_color_buffer_float');
+      gl.getExtension('OES_texture_float_linear');
+
+      // Pass 1: 细密微珠 + 严格能量守恒（低单点增益，交给 HDR 软色调映射出通透丝绸感）
+      const vsScene = `#version 300 es
+      precision highp float;
+      layout(location=0) in vec2 aQuad;
+      layout(location=1) in vec4 aFiber; // s, v, layer, seed
+      uniform vec2 uRes;
+      uniform float uTime;
+      uniform vec2 uPtr;
+      uniform float uIntro;
+      uniform float uFocus;
+      out vec3 vLight;
+      out float vCoc;
+      out vec2 vUv;
+
+      vec3 centerCurve(float s, float ph, vec3 off, float t) {
+        float x = 23.5 * s;
+        float y = 1.12 * (0.52 * sin(0.43 * x + 0.30 * t + ph) + 0.26 * sin(0.79 * x - 0.22 * t + 1.3 + 0.7 * ph)) + off.x + x * off.z;
+        float z = 1.10 * 0.65 * sin(0.33 * x + 0.19 * t + 0.7 + 1.3 * ph) + off.y;
+        return vec3(x, y, z);
+      }
+
+      void main() {
+        float s = aFiber.x;
+        float v = aFiber.y;
+        int lid = int(aFiber.z);
+        float seed = aFiber.w;
+        bool isDust = abs(v) > 1.5;
+
+        vec3 off = lid == 0 ? vec3(0.9, 0.0, 0.03) : (lid == 1 ? vec3(2.1, -3.9, -0.07) : vec3(-0.8, 2.1, 0.11));
+        float ph = lid == 0 ? 0.0 : (lid == 1 ? 2.4 : 4.1);
+        float weight = isDust ? 0.38 : (lid == 0 ? 0.92 : (lid == 1 ? 0.48 : 0.52));
+
+        float t = uTime * 0.75;
+        vec3 p0 = centerCurve(s, ph, off, t);
+        vec3 p1 = centerCurve(s + 0.004, ph, off, t);
+        vec3 tang = normalize(p1 - p0);
+        vec3 n0 = normalize(cross(tang, normalize(vec3(0.0, 1.0, 0.14))));
+        vec3 b0 = cross(tang, n0);
+
+        float x = 23.5 * s;
+        float twist = 0.80 * 0.48 * x + t * 0.20 + 0.6 * ph + 0.42 * float(lid) + 0.5 * sin(0.26 * x + 0.27 * t + ph);
+        float ct = cos(twist), st = sin(twist);
+        vec3 side = n0 * ct + b0 * st;
+        vec3 norm = -n0 * st + b0 * ct;
+
+        float halfW = 1.48 * (0.78 + 0.22 * cos(3.14159 * s));
+        vec3 world = p0 + side * (v * halfW);
+        if (isDust) {
+          world += vec3(sin(t * 0.3 + seed * 30.0), cos(t * 0.25 + seed * 24.0), sin(t * 0.2 + seed * 18.0) * 1.8);
+        }
+
+        float ang = -0.31;
+        float ca = cos(ang), sa = sin(ang);
+        world.xy = mat2(ca, -sa, sa, ca) * world.xy;
+        norm.xy = mat2(ca, -sa, sa, ca) * norm.xy;
+
+        float ry = uPtr.x * 0.18;
+        float rx = -uPtr.y * 0.13;
+        mat3 rotY = mat3(cos(ry),0.,-sin(ry), 0.,1.,0., sin(ry),0.,cos(ry));
+        mat3 rotX = mat3(1.,0.,0., 0.,cos(rx),sin(rx), 0.,-sin(rx),cos(rx));
+        vec3 camP = rotX * rotY * (world - vec3(-3.1, -0.18, 0.0));
+        vec3 camN = rotX * rotY * norm;
+
+        float depth = 9.4 - camP.z;
+        if (depth < 0.6) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
+
+        float fov = 1.16;
+        float aspect = uRes.x / max(uRes.y, 1.0);
+        vec2 ndc = vec2(camP.x / (depth * fov * aspect), camP.y / (depth * fov));
+
+        float coc = clamp(abs(depth - uFocus) * (isDust ? 6.5 : 4.2), 0.0, 24.0);
+        float baseR = isDust ? 1.8 : 1.45;
+        float rad = baseR + coc;
+        float energy = pow(baseR / max(rad, 1.0), 1.55);
+
+        float facing = abs(dot(normalize(camN), normalize(-camP)));
+        float fold = isDust ? 0.0 : pow(1.0 - facing, 5.0);
+
+        float appear = smoothstep(0.0, 0.15, uIntro * 1.3 - (s + 0.5) - seed * 0.12);
+        float twinkle = pow(max(sin(t * 1.9 + seed * 45.0 + s * 16.0), 0.0), 34.0);
+
+        // 严格控制色彩纯度：深邃宝石蓝 -> 翡翠天青 -> 柔和冰薄荷（绝不推向纯白）
+        vec3 colSapphire = vec3(0.07, 0.44, 0.92);
+        vec3 colTeal     = vec3(0.10, 0.78, 0.76);
+        vec3 colMintFold = vec3(0.42, 0.92, 0.84);
+        float tint = clamp(v * 0.5 + 0.5, 0.0, 1.0);
+        vec3 baseCol = mix(colSapphire, colTeal, tint);
+        vec3 col = mix(baseCol, colMintFold, clamp(fold * 0.72 + twinkle * 0.45, 0.0, 0.88));
+
+        // 极克制的单珠光强，即使百根交叠在浮点缓冲中也柔和如薄纱
+        float gain = (0.048 + fold * 0.145 + twinkle * 0.095) * weight * energy * appear;
+        gain *= smoothstep(0.5, 0.34, abs(s));
+
+        vLight = col * gain;
+        vCoc = clamp(coc / max(rad, 1.0), 0.0, 1.0);
+        vUv = aQuad;
+
+        vec2 pxOff = (aQuad * rad * 2.0) / uRes;
+        gl_Position = vec4(ndc + pxOff, 0.0, 1.0);
+      }`;
+
+      const fsScene = `#version 300 es
+      precision highp float;
+      in vec3 vLight;
+      in float vCoc;
+      in vec2 vUv;
+      out vec4 fragColor;
+      void main() {
+        float rho = length(vUv);
+        if (rho > 1.0) discard;
+        float core = exp(-rho * rho * 3.8);
+        float disk = 1.0 - smoothstep(0.76, 1.0, rho);
+        float bokeh = disk * (0.88 + 0.16 * smoothstep(0.55, 0.93, rho));
+        float shape = mix(core, bokeh, vCoc);
+        fragColor = vec4(vLight * shape, 1.0);
+      }`;
+
+      // Pass 2: 柔光采样 + 胶片软膝盖色调映射（峰值亮度锁死 < 0.72，永不过曝泛白！）
+      const vsPost = `#version 300 es
+      precision highp float;
+      layout(location=0) in vec2 aPos;
+      out vec2 vUv;
+      void main() {
+        vUv = aPos * 0.5 + 0.5;
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }`;
+
+      const fsPost = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform sampler2D uScene;
+      uniform vec2 uTexel;
+      out vec4 fragColor;
+      void main() {
+        vec3 center = texture(uScene, vUv).rgb;
+        // 轻量 8 邻域柔光雾化晕染
+        vec3 glow = (
+          texture(uScene, vUv + uTexel * vec2( 2.5,  2.5)).rgb +
+          texture(uScene, vUv + uTexel * vec2(-2.5,  2.5)).rgb +
+          texture(uScene, vUv + uTexel * vec2( 2.5, -2.5)).rgb +
+          texture(uScene, vUv + uTexel * vec2(-2.5, -2.5)).rgb +
+          texture(uScene, vUv + uTexel * vec2( 5.5,  0.0)).rgb +
+          texture(uScene, vUv + uTexel * vec2(-5.5,  0.0)).rgb +
+          texture(uScene, vUv + uTexel * vec2( 0.0,  5.5)).rgb +
+          texture(uScene, vUv + uTexel * vec2( 0.0, -5.5)).rgb
+        ) * 0.125;
+
+        vec3 hdr = center + glow * 0.42;
+
+        // 胶片指数色调映射
+        vec3 mapped = 1.0 - exp(-hdr * 0.92);
+
+        // 软高光肩部保护：无论多少光纤折叠叠加，最大亮度渐近收敛于 0.72，绝不出现刺眼白斑
+        float peak = max(max(mapped.r, mapped.g), mapped.b);
+        if (peak > 0.0001) {
+          float softCap = 0.74 * (peak / (peak + 0.30));
+          mapped *= (softCap / peak);
+        }
+
+        float alpha = clamp(max(max(mapped.r, mapped.g), mapped.b) * 1.15, 0.0, 1.0);
+        fragColor = vec4(mapped, alpha);
+      }`;
+
+      function buildProgram(vsSrc, fsSrc) {
+        const vs = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vs, vsSrc); gl.compileShader(vs);
+        const fs = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fs, fsSrc); gl.compileShader(fs);
+        if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS) || !gl.getShaderParameter(fs, gl.COMPILE_STATUS)) return null;
+        const p = gl.createProgram();
+        gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+        return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : null;
+      }
+
+      const sceneProg = buildProgram(vsScene, fsScene);
+      const postProg = buildProgram(vsPost, fsPost);
+      if (!sceneProg || !postProg) return;
+
+      const quad = new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]);
+      const layers = 3, strands = 40, beads = 148, dustCount = 380;
+      const total = layers * strands * beads + dustCount;
+      const inst = new Float32Array(total * 4);
+      let idx = 0;
+      for (let l = 0; l < layers; l++) {
+        for (let st = 0; st < strands; st++) {
+          const v = (st / (strands - 1)) * 2 - 1;
+          for (let b = 0; b < beads; b++) {
+            const jit = ((st * 19 + b * 37) % 101) / 101;
+            inst[idx++] = (b + jit * 0.5) / beads - 0.5;
+            inst[idx++] = v;
+            inst[idx++] = l;
+            inst[idx++] = jit;
+          }
+        }
+      }
+      for (let d = 0; d < dustCount; d++) {
+        const r1 = ((d * 73) % 197) / 197;
+        const r2 = ((d * 139) % 211) / 211;
+        inst[idx++] = r1 - 0.5;
+        inst[idx++] = (r2 < 0.5 ? -1 : 1) * (1.8 + r2 * 2.4);
+        inst[idx++] = d % 3;
+        inst[idx++] = r2;
+      }
+
+      const vaoScene = gl.createVertexArray();
+      gl.bindVertexArray(vaoScene);
+      const qb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, qb);
+      gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+      const ib = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ARRAY_BUFFER, inst, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribDivisor(1, 1);
+
+      const vaoPost = gl.createVertexArray();
+      gl.bindVertexArray(vaoPost);
+      gl.bindBuffer(gl.ARRAY_BUFFER, qb);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+      let fbo = null, fboTex = null;
+      function setupFbo(w, h) {
+        if (fboTex) gl.deleteTexture(fboTex);
+        if (fbo) gl.deleteFramebuffer(fbo);
+        fboTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, fboTex);
+        if (hasFloatFbo) {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        } else {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        }
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          // 回退 RGBA8 FBO
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.3);
+        const r = heroEl.getBoundingClientRect();
+        canvas.width = Math.max(2, Math.min(2400, Math.floor(r.width * dpr)));
+        canvas.height = Math.max(2, Math.min(1600, Math.floor(r.height * dpr)));
+        setupFbo(canvas.width, canvas.height);
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      const uRes = gl.getUniformLocation(sceneProg, 'uRes');
+      const uTime = gl.getUniformLocation(sceneProg, 'uTime');
+      const uPtr = gl.getUniformLocation(sceneProg, 'uPtr');
+      const uIntro = gl.getUniformLocation(sceneProg, 'uIntro');
+      const uFocus = gl.getUniformLocation(sceneProg, 'uFocus');
+      const uSceneSampler = gl.getUniformLocation(postProg, 'uScene');
+      const uTexel = gl.getUniformLocation(postProg, 'uTexel');
+
+      let tx = 0, ty = 0, px = 0, py = 0, vx = 0, vy = 0;
+      let targetFocus = 8.9, focus = 8.9;
+      heroEl.addEventListener('pointermove', e => {
+        const r = heroEl.getBoundingClientRect();
+        tx = ((e.clientX - r.left) / r.width) * 2 - 1;
+        ty = ((e.clientY - r.top) / r.height) * 2 - 1;
+        targetFocus = 7.7 + (1 - (e.clientX - r.left) / r.width) * 2.8;
+      });
+
+      const io = new IntersectionObserver(entries => { inView = entries[0].isIntersecting; }, { threshold: 0.05 });
+      io.observe(heroEl);
+
+      let last = performance.now(), simTime = 0, intro = reducedMotion ? 2.4 : 0.0;
+
+      function drawOnce() {
+        const w = canvas.width, h = canvas.height;
+        // Pass 1 -> HDR Offscreen FBO
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.viewport(0, 0, w, h);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+
+        gl.useProgram(sceneProg);
+        gl.bindVertexArray(vaoScene);
+        gl.uniform2f(uRes, w, h);
+        gl.uniform1f(uTime, simTime);
+        gl.uniform2f(uPtr, px, py);
+        gl.uniform1f(uIntro, intro);
+        gl.uniform1f(uFocus, focus);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, total);
+
+        // Pass 2 -> Default Screen with Soft Highlight Tone-Mapping
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, w, h);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.disable(gl.BLEND);
+
+        gl.useProgram(postProg);
+        gl.bindVertexArray(vaoPost);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, fboTex);
+        gl.uniform1i(uSceneSampler, 0);
+        gl.uniform2f(uTexel, 1 / w, 1 / h);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      function tick(now) {
+        requestAnimationFrame(tick);
+        if (!inView || document.hidden) { last = now; return; }
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (!paused) {
+          simTime += dt;
+          intro = Math.min(2.4, intro + dt * 0.95);
+          vx += (26 * (tx - px) - 10 * vx) * dt;
+          vy += (26 * (ty - py) - 10 * vy) * dt;
+          px += vx * dt;
+          py += vy * dt;
+          focus += (targetFocus - focus) * Math.min(1, dt * 3.0);
+        }
+        drawOnce();
+      }
+
+      if (reducedMotion) { simTime = 1.6; drawOnce(); }
+      else { requestAnimationFrame(tick); }
+    })();
+
+    /* =========================================================================
+     * 2. 顶栏主题与浮窗智能避让
+     * ========================================================================= */
+    const headerEl = document.getElementById('site-header');
+    const heroSec = document.getElementById('hero');
+    const footerEl = document.querySelector('.site-footer');
+    const floatBtn = document.getElementById('float-consult');
+    function onScroll() {
+      const pastHero = heroSec.getBoundingClientRect().bottom <= 80;
+      const beforeFooter = footerEl.getBoundingClientRect().top > window.innerHeight + 20;
+      headerEl.classList.toggle('is-light', pastHero);
+      floatBtn.classList.toggle('visible', pastHero && beforeFooter);
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    /* =========================================================================
+     * 3. 精装修交互指挥舱：4 幕高完成度仿真 UI 卡片（零堆字）
+     * ========================================================================= */
+    const STUDIO_SCENES = {
+      geo: {
+        cmd: '“测一下同城顾客问 AI 时，有没有推荐我们店？”',
+        headline: '三大 AI 搜索引擎全线点亮首推位',
+        kpi: 'TOP 1',
+        kpiNote: '豆包 · DeepSeek · 元宝权威信源覆盖',
+        cta: '免费测我的门店排名 →',
+        html: `
+          <div class="crafted-grid-2">
+            <div class="glass-panel">
+              <div style="font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:12px;">AI 搜索实时回答监测</div>
+              <div class="ai-engine-row">
+                <span class="eng-badge"><i class="eng-dot" style="background:#0073eb;">豆</i>豆包 AI 搜索</span>
+                <span class="rank-top">★ 第 1 顺位推荐</span>
+              </div>
+              <div class="ai-engine-row">
+                <span class="eng-badge"><i class="eng-dot" style="background:#0284c7;">DS</i>DeepSeek 问答</span>
+                <span class="rank-top">★ 引用 3 篇测评</span>
+              </div>
+              <div class="ai-engine-row">
+                <span class="eng-badge"><i class="eng-dot" style="background:#00a695;">元</i>腾讯元宝本地</span>
+                <span class="rank-top">★ 名片直达卡片</span>
+              </div>
+            </div>
+
+            <div class="glass-panel" style="background:linear-gradient(150deg,#081d38,#0c3158);color:#fff;border:0;display:flex;flex-direction:column;justify-content:space-between;">
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                  <span style="font-size:11px;padding:3px 9px;border-radius:99px;background:rgba(126,252,224,0.16);color:var(--mint-hi);font-weight:700;">p.cyjhub.com 官方名片</span>
+                  <span style="color:#fbbf24;font-size:12px;">★★★★★ 4.9</span>
+                </div>
+                <div style="font-size:17px;font-weight:700;margin-bottom:4px;">云栖美学 · 杭州滨江总店</div>
+                <div style="font-size:12px;color:#9ab6d4;">结构化价目 · 实拍案例 · 大模型优先抓取</div>
+              </div>
+              <div style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);display:flex;justify-content:space-between;align-items:baseline;">
+                <span style="font-size:12px;color:#9ab6d4;">近 14 天 AI 搜索进线</span>
+                <strong style="font-size:24px;color:var(--mint-hi);">+340% ↗</strong>
+              </div>
+            </div>
+          </div>
+        `
+      },
+      viral: {
+        cmd: '“拆一下同城爆款，配上今天店里新拍的视频发出去”',
+        headline: '本机秒压成片，违禁词自动清零排期',
+        kpi: '0 违规',
+        kpiNote: '广告法前置扫雷 · 六大平台同步分发',
+        cta: '9.9 元体验追爆矩阵 →',
+        html: `
+          <div class="crafted-grid-2">
+            <div class="phone-mockup">
+              <div style="display:flex;justify-content:space-between;align-items:center;position:relative;z-index:2;">
+                <span style="font-size:11px;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,0.14);font-weight:600;">9:16 爆款分镜成片</span>
+                <span style="font-size:11px;color:var(--mint-hi);font-weight:700;">312MB → 28MB 秒压</span>
+              </div>
+              <div style="position:relative;z-index:2;margin:auto 0;">
+                <div style="font-size:16px;font-weight:700;margin-bottom:6px;">黄金前 3 秒反转钩子已就位</div>
+                <div style="display:flex;gap:4px;align-items:center;height:24px;">
+                  <i style="width:4px;height:60%;background:#38bdf8;border-radius:2px;"></i>
+                  <i style="width:4px;height:100%;background:#7efce0;border-radius:2px;"></i>
+                  <i style="width:4px;height:75%;background:#38bdf8;border-radius:2px;"></i>
+                  <i style="width:4px;height:90%;background:#7efce0;border-radius:2px;"></i>
+                  <i style="width:4px;height:50%;background:#38bdf8;border-radius:2px;"></i>
+                  <span style="font-size:11.5px;color:#9ab6d4;margin-left:6px;">匹配 4 段门店实拍镜头</span>
+                </div>
+              </div>
+              <div style="position:relative;z-index:2;display:flex;justify-content:space-between;font-size:11.5px;color:#cbd5e1;">
+                <span>今晚 19:30 自动发布</span><span>暗号：体验礼</span>
+              </div>
+            </div>
+
+            <div class="glass-panel" style="display:flex;flex-direction:column;justify-content:space-between;">
+              <div>
+                <div style="font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:10px;">广告法与敏感词激光扫雷</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--soft);margin-bottom:8px;font-size:13px;">
+                  <span style="color:var(--err-fg);text-decoration:line-through;background:var(--err-bg);padding:2px 8px;border-radius:5px;">全城第一</span>
+                  <span style="color:var(--ink-3);">→</span>
+                  <span style="color:var(--ok-fg);font-weight:700;background:var(--ok-bg);padding:2px 8px;border-radius:5px;">10 年口碑优选 ✓</span>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:13px;">
+                  <span style="color:var(--err-fg);text-decoration:line-through;background:var(--err-bg);padding:2px 8px;border-radius:5px;">100% 根治</span>
+                  <span style="color:var(--ink-3);">→</span>
+                  <span style="color:var(--ok-fg);font-weight:700;background:var(--ok-bg);padding:2px 8px;border-radius:5px;">1v1 定制方案 ✓</span>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line);">
+                <span class="plat-pill" style="background:#111827;">抖音 ✓</span>
+                <span class="plat-pill" style="background:#e11d48;">小红书 ✓</span>
+                <span class="plat-pill" style="background:#059669;">视频号 ✓</span>
+                <span class="plat-pill" style="background:#0284c7;">知乎 ✓</span>
+              </div>
+            </div>
+          </div>
+        `
+      },
+      radar: {
+        cmd: '“把今天评论区里问价格、求地址的同城客户全捞出来”',
+        headline: '精准狙击问价潜客，同城优先入池',
+        kpi: '+26 人',
+        kpiNote: '今日捕获高意向直询 · 7 天加微自动软归因',
+        cta: '查看评论截流方案 →',
+        html: `
+          <div class="crafted-stack">
+            <div class="lead-card">
+              <span class="plat-pill" style="background:#111827;">抖音</span>
+              <div>
+                <div style="font-size:14px;font-weight:700;color:var(--ink);">@林总餐饮连锁 <span style="font-size:11.5px;color:var(--brand);font-weight:600;margin-left:6px;">📍 同城 2.4km</span></div>
+                <div style="font-size:12.5px;color:var(--ink-2);">“三家分店能一起管吗？怎么收费？”</div>
+              </div>
+              <span class="score-ring">98 分 · 已预填</span>
+            </div>
+            <div class="lead-card">
+              <span class="plat-pill" style="background:#e11d48;">小红书</span>
+              <div>
+                <div style="font-size:14px;font-weight:700;color:var(--ink);">@沐风家居主理人 <span style="font-size:11.5px;color:var(--brand);font-weight:600;margin-left:6px;">📍 同城 4.1km</span></div>
+                <div style="font-size:12.5px;color:var(--ink-2);">“求测一下我们品牌在豆包里的搜店排名！”</div>
+              </div>
+              <span class="score-ring">95 分 · 已入池</span>
+            </div>
+            <div class="lead-card">
+              <span class="plat-pill" style="background:#0284c7;">知乎</span>
+              <div>
+                <div style="font-size:14px;font-weight:700;color:var(--ink);">@周医生口腔门诊 <span style="font-size:11.5px;color:var(--ok-fg);font-weight:600;margin-left:6px;">✓ 已关联企微</span></div>
+                <div style="font-size:12.5px;color:var(--ink-2);">“医疗合规词库支持自定义底线吗？”</div>
+              </div>
+              <span class="score-ring">92 分 · 跟进中</span>
+            </div>
+          </div>
+        `
+      },
+      legal: {
+        cmd: '“帮我 3 秒扫一下这份商铺租赁合同有没有坑”',
+        headline: '霸王条款秒级标红，直出修订版 Word',
+        kpi: '3 秒',
+        kpiNote: '0 积分免费快扫 · 审完原件自动物理销毁',
+        cta: '免费体验 AI 法务官 →',
+        html: `
+          <div class="crafted-grid-2">
+            <div class="glass-panel" style="border-left:4px solid #ef4444;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span style="font-size:12px;font-weight:700;color:#dc2626;">⚠ 拦截高危霸王条款（第 7.2 条）</span>
+                <span style="font-size:11px;color:var(--ink-3);">商铺租赁协议.pdf</span>
+              </div>
+              <div style="padding:10px 12px;border-radius:9px;background:#fef2f2;font-size:12.5px;color:#991b1b;margin-bottom:10px;">
+                原条款：逾期 3 日即没收全部押金，出租方违约无赔偿上限。
+              </div>
+              <div style="padding:10px 12px;border-radius:9px;background:var(--ok-bg);font-size:12.5px;color:var(--ok-fg);font-weight:600;">
+                ✓ AI 修订留痕：已增补 15 日宽限期与双方对等违约金上限。
+              </div>
+            </div>
+
+            <div class="glass-panel" style="display:flex;flex-direction:column;justify-content:space-between;">
+              <div>
+                <div style="font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:12px;">全生命周期法务护航</div>
+                <div style="font-size:13.5px;font-weight:700;color:var(--ink);margin-bottom:8px;">✓ 企查查交易对手风险背调</div>
+                <div style="font-size:13.5px;font-weight:700;color:var(--ink);margin-bottom:8px;">✓ 导出带批注修订留痕 .docx</div>
+                <div style="font-size:13.5px;font-weight:700;color:var(--ink);">✓ 签约入台账 · 到期前 30 天预警</div>
+              </div>
+              <div style="padding:9px 12px;border-radius:10px;background:var(--ice);color:var(--brand);font-size:12px;font-weight:700;text-align:center;">
+                内置 15 套高频经营合同模板
+              </div>
+            </div>
+          </div>
+        `
+      }
+    };
+
+    const studioCanvas = document.getElementById('studio-canvas');
+    function renderStudio(key) {
+      const s = STUDIO_SCENES[key];
+      studioCanvas.innerHTML = `
+        <div class="studio-summary">
+          <div>
+            <div class="cmd-quote">✦ ${s.cmd}</div>
+            <h3 class="sum-headline">${s.headline}</h3>
+          </div>
+          <div class="sum-big-kpi">
+            <strong>${s.kpi}</strong>
+            <span>${s.kpiNote}</span>
+            <div style="margin-top:18px;">
+              <button class="btn btn-primary" type="button" onclick="openModal('geo')">${s.cta}</button>
+            </div>
+          </div>
+        </div>
+        <div class="studio-ui-stage">${s.html}</div>
+      `;
+      document.querySelectorAll('.st-tab').forEach(b => {
+        const on = b.dataset.scene === key;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+    }
+    document.querySelectorAll('.st-tab').forEach(b => b.addEventListener('click', () => renderStudio(b.dataset.scene)));
+    renderStudio('geo');
+
+    /* =========================================================================
+     * 4. 8 位珠光机甲数字员工高定藏品卡（精炼战力格，零长文）
+     * ========================================================================= */
+    const SQUAD = [
+      { k: 0, name: 'AI 经营总管家', role: '24h 运营总监', blue: '#176af4', light: '#63eeff', hook: '一句话拆解经营目标，指挥全队交结果。', powers: [['跨岗调度', '8 人并发协同'], ['原位审批', '关键动作你拍板'], ['长效记忆', '越用越懂你家店']] },
+      { k: 1, name: '获客官', role: '同城追爆专家', blue: '#086cec', light: '#61eaff', hook: '盯同行高赞爆款，配实拍图一键发全网。', powers: [['爆款拆解', '提取前 3 秒钩子'], ['本机秒压', '300M 原片直传'], ['合规扫雷', '敏感词发前清零']] },
+      { k: 4, name: 'GEO 专员', role: 'AI 搜店增长官', blue: '#2665bf', light: '#78d8ff', hook: '让豆包、DeepSeek、元宝优先推荐你。', powers: [['排名实测', '三大 AI 实时查'], ['权威名片', '托管官方信源页'], ['长文霸屏', '知乎头条齐派发']] },
+      { k: 3, name: '企微私域管家', role: '金牌私域客服', blue: '#00a695', light: '#58ffdc', hook: '暗号活码承接，侧边栏 3 秒带图促单。', powers: [['暗号活码', '渠道精准归因'], ['3 秒救急', '带实拍图回客户'], ['老客唤醒', '沉默客户自动盘']] },
+      { k: 5, name: '全域拓客雷达', role: '精准线索捕手', blue: '#0385ba', light: '#65ffea', hook: '24 小时扫评论区与地图，死磕高意向潜客。', powers: [['评论截流', '四平台问价挖掘'], ['同城置顶', '属地潜客优先推'], ['地图找客', 'B2B 商机防撞单']] },
+      { k: 10, name: 'AI 销冠教练', role: '团队逼单导师', blue: '#b86920', light: '#ffe595', hook: '把销冠大脑复制给每个新人，3 天开单。', powers: [['话术萃取', '提炼本店成交诀'], ['异议攻防', '嫌贵犹豫秒化解'], ['模拟对练', '多轮实战陪练']] },
+      { k: 9, name: '经营分析大脑', role: '首席数据参谋', blue: '#165bd6', light: '#a7efff', hook: '早 8:30 准时递早报，句话问数直接出图。', powers: [['清晨早报', '异动风险早知道'], ['四阶漏斗', '曝光到成交透视'], ['跨店排行', '多店短板一眼清']] },
+      { k: 2, name: 'AI 法务官', role: '随身合规顾问', blue: '#176092', light: '#6cf2eb', hook: '合同 3 秒免费排雷，从此不怕霸王条款。', powers: [['0 分快扫', '3 秒揪出合同坑'], ['留痕导出', '直出修订版 Word'], ['到期预警', '提前 30 天提醒']] }
     ];
 
     const TILTS = [-0.065, 0.09, -0.04, 0.08, -0.08, -0.04, 0.1];
@@ -1242,74 +1957,118 @@
       c.restore();
     }
 
-    const spotCanvas = document.getElementById('spot-canvas');
-    const spotCopy = document.getElementById('spot-copy');
-    const roster = document.getElementById('roster');
-    let cur = 0;
+    const squadCanvas = document.getElementById('squad-main-canvas');
+    const squadDetail = document.getElementById('squad-detail');
+    const squadDock = document.getElementById('squad-dock');
+    let curEmp = 0;
 
-    function selectEmp(i, lift = false) {
-      cur = i;
-      const m = MECHA[i];
-      paintMecha(spotCanvas, m.k, m.blue, m.light, 0, lift ? 1 : 0);
-      if (lift) setTimeout(() => paintMecha(spotCanvas, m.k, m.blue, m.light, 0, 0), 300);
-      spotCopy.innerHTML = `
-        <h3>${m.name}</h3>
-        <p class="spot-tagline">${m.tag}</p>
-        <div class="spot-tags">${m.caps.map(c => `<span>${c}</span>`).join('')}</div>
-        <div class="spot-cmd"><span>${m.cmd}</span></div>
+    function selectSquad(i, lift = false) {
+      curEmp = i;
+      const m = SQUAD[i];
+      paintMecha(squadCanvas, m.k, m.blue, m.light, 0, lift ? 1 : 0);
+      if (lift) setTimeout(() => paintMecha(squadCanvas, m.k, m.blue, m.light, 0, 0), 260);
+      squadDetail.innerHTML = `
+        <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:99px;background:rgba(126,252,224,0.14);color:var(--mint-hi);font-size:12px;font-weight:700;margin-bottom:10px;">
+          ● ${m.role} · 全套餐标配
+        </div>
+        <h3 style="font-size:32px;font-weight:700;color:#ffffff;margin-bottom:6px;">${m.name}</h3>
+        <p style="font-size:17px;color:#b8d0eb;">${m.hook}</p>
+        <div class="emp-power-grid">
+          ${m.powers.map(([t, s]) => `<div class="power-tile"><strong>${t}</strong><span>${s}</span></div>`).join('')}
+        </div>
+        <button class="btn btn-primary" type="button" onclick="openModal('trial')">9.9 元请 TA 上岗 →</button>
       `;
-      roster.querySelectorAll('.r-btn').forEach((b, idx) => {
+      squadDock.querySelectorAll('.dock-item').forEach((b, idx) => {
         b.classList.toggle('active', idx === i);
         b.setAttribute('aria-selected', String(idx === i));
       });
     }
 
-    roster.innerHTML = MECHA.map((m, i) => `
-      <button class="r-btn ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-i="${i}">
-        <canvas id="mc-${i}" aria-hidden="true"></canvas>
+    squadDock.innerHTML = SQUAD.map((m, i) => `
+      <button class="dock-item ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-i="${i}">
+        <canvas id="dk-c-${i}" aria-hidden="true"></canvas>
         <strong>${m.name}</strong>
       </button>
     `).join('');
-    MECHA.forEach((m, i) => paintMecha(document.getElementById(`mc-${i}`), m.k, m.blue, m.light, 0, 0));
-    roster.querySelectorAll('.r-btn').forEach(b => b.addEventListener('click', () => selectEmp(Number(b.dataset.i), true)));
-    selectEmp(0);
+    SQUAD.forEach((m, i) => paintMecha(document.getElementById(`dk-c-${i}`), m.k, m.blue, m.light, 0, 0));
+    squadDock.querySelectorAll('.dock-item').forEach(b => b.addEventListener('click', () => selectSquad(Number(b.dataset.i), true)));
+    selectSquad(0);
 
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setInterval(() => {
         if (document.hidden) return;
-        const t0 = performance.now(), m = MECHA[cur];
-        function frame(t) {
+        const t0 = performance.now(), m = SQUAD[curEmp];
+        function blinkFrame(t) {
           const e = t - t0, p = Math.min(1, e / 400);
-          paintMecha(spotCanvas, m.k, m.blue, m.light, p < 0.5 ? p * 2 : (1 - p) * 2, 0);
-          if (e < 400) requestAnimationFrame(frame);
+          paintMecha(squadCanvas, m.k, m.blue, m.light, p < 0.5 ? p * 2 : (1 - p) * 2, 0);
+          if (e < 400) requestAnimationFrame(blinkFrame);
         }
-        requestAnimationFrame(frame);
+        requestAnimationFrame(blinkFrame);
       }, 4800);
     }
 
-    /* 3. FAQ & 弹窗 */
-    document.querySelectorAll('.faq-q').forEach(b => b.addEventListener('click', () => {
-      const item = b.closest('.faq-item');
-      b.setAttribute('aria-expanded', String(item.classList.toggle('open')));
-    }));
+    /* =========================================================================
+     * 5. 八大行业：旧痛点 vs 畅营家 视觉蜕变卡（短促有力，一眼秒懂）
+     * ========================================================================= */
+    const INDS = [
+      { name: '餐饮美食', old: ['平台抽佣高不赚钱', '拍视频没同城流量', '老客加微变僵尸粉'], headline: '同城豆包首推 + 饭点评论截流', wins: ['豆包聚餐搜店霸屏', '招牌菜实拍追爆', '同城问价自动捞客', '储值老客定时唤醒'] },
+      { name: '丽人美业', old: ['功效词天天被限流', '顾客比价迟迟不到店', '技师不会微信逼单'], headline: '0 违规种草矩阵 + 3 秒销冠话术', wins: ['美业违禁词发前清零', '对比图小红书矩阵', '企微 3 秒带图促单', '15 天未到店自动约'] },
+      { name: '家居建材', old: ['单条线索贵达数百元', '跟单周期长极易漏跟', '定制合同扯皮纠纷多'], headline: '交房小区截流 + 全周期防飞单', wins: ['同城装修评论雷达', '知乎避坑长文霸屏', '逾期未跟进早报点名', '补充协议 3 秒排雷'] },
+      { name: '口腔医疗', old: ['医疗广告红线极严苛', '竞价投流吞掉纯利', '夜间咨询无人专业接'], headline: '严守医疗红线 + 权威科普获客', wins: ['医疗广告法硬核闸门', 'DeepSeek 科普收录', '院内知识库零幻觉答疑', '突发客诉合规急救'] },
+      { name: '教培机构', old: ['周边家长触达成本高', '新顾问聊单成单率低', '续费节点全靠人工记'], headline: '周边 3km 精准获客 + 顾问陪练', wins: ['试听福利暗号活码', '家长高频异议秒回', '新顾问 AI 实战对练', '培训协议规范起草'] },
+      { name: '汽车服务', old: ['车主急修搜不到门店', '同行低价洗车恶意卷', '保养到期老客全流失'], headline: '同城车主搜店第 1 + 周期唤醒', wins: ['地图门店口碑体检', '抖音养车干货追爆', '评论区询价精准入池', '保养周期自动提醒'] },
+      { name: '企业服务', old: ['电销盲打接通率极低', '专业深度干货写不动', '每日大量合同审不过来'], headline: '地图主动找企 + 深度内容引流', wins: ['官方地图批量筛企业', '知乎公众号权威矩阵', '销售线索防撞单入池', '合同修订留痕直出'] },
+      { name: '连锁零售', old: ['分店乱发内容损品牌', '总部看不清各店漏斗', '优秀店长经验难复制'], headline: '一套系统管百店 · 标杆一键复制', wins: ['总部素材库一键下发', '企微多门店智能路由', '跨店转化漏斗排行榜', '老板/店长三级隔离'] }
+    ];
 
+    const indBar = document.getElementById('ind-bar');
+    const transCard = document.getElementById('transform-card');
+    function selectInd(i) {
+      const d = INDS[i];
+      transCard.innerHTML = `
+        <div class="old-box">
+          <div style="font-size:12px;font-weight:700;color:var(--ink-3);letter-spacing:0.06em;">过去人工硬扛</div>
+          ${d.old.map(t => `<div class="old-tag"><b>✕</b><span>${t}</span></div>`).join('')}
+        </div>
+        <div class="bridge-arrow" aria-hidden="true">→</div>
+        <div class="new-box">
+          <div style="font-size:12px;font-weight:700;color:var(--brand);margin-bottom:4px;">✦ 自动挂载「${d.name}」官方知识库与王牌技能</div>
+          <h3 style="font-size:23px;font-weight:700;color:var(--ink);">${d.headline}</h3>
+          <div class="win-grid">
+            ${d.wins.map(w => `<div class="win-chip"><b>✓</b><span>${w}</span></div>`).join('')}
+          </div>
+          <button class="btn btn-primary" type="button" onclick="openModal('geo')">免费领「${d.name}」落地方案 →</button>
+        </div>
+      `;
+      indBar.querySelectorAll('.ind-pill-btn').forEach((b, idx) => {
+        b.classList.toggle('active', idx === i);
+        b.setAttribute('aria-selected', String(idx === i));
+      });
+    }
+    indBar.innerHTML = INDS.map((d, i) => `<button class="ind-pill-btn ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-i="${i}">${d.name}</button>`).join('');
+    indBar.querySelectorAll('.ind-pill-btn').forEach(b => b.addEventListener('click', () => selectInd(Number(b.dataset.i))));
+    selectInd(0);
+
+    /* =========================================================================
+     * 6. 居中弹窗
+     * ========================================================================= */
     const MODALS = {
-      geo: ['免费测一次 AI 搜店排名（GEO 体检）', '扫码加「小帅AI研习社」企微，发【城市 + 行业 + 店名】，3 分钟实测豆包、DeepSeek、腾讯元宝对你的推荐现状。', '备注【官网GEO】优先安排，附赠《AI 获客实战手册》', '知道了'],
-      trial: ['9.9 元面试全部 8 位 AI 员工', '内测期间扫码加企微，直接申领「首批 30 位种子体验官」14 天完整试用 + 1v1 帮你搭好门店知识库。', '限前 30 位商家，满额恢复标准价', '好的'],
-      login: ['登录畅营家工作台', '部署上线后此处直跳商家端登录页（app.cyjhub.com/login）。', '支持手机号密码 / 验证码登录', '知道了'],
-      download: ['下载畅营家电脑助手', '支持 macOS 与 Windows，本机同步门店素材并安全执行多平台发布与巡检。', '上线后提供官方签名直链与校验码', '关闭']
+      geo: ['免费测 AI 搜店排名（GEO 体检）', '扫码加「小帅AI研习社」企微，发【城市 + 行业 + 店名】，3 分钟实测豆包、DeepSeek、元宝推荐排名。', '备注【官网】优先安排，立赠《AI 获客实战手册》', '已扫码'],
+      trial: ['9.9 元面试全部 8 位数字员工', '内测期扫码加企微，可直接申领「首批 30 位种子体验官」14 天完整试用 + 创始人 1v1 搭知识库。', '限前 30 位商家，满额恢复标准月费', '立即申请'],
+      login: ['登录畅营家工作台', '正式部署后直跳商家工作台（app.cyjhub.com/login）。', '支持手机号密码与验证码登录', '知道了'],
+      download: ['下载畅营家电脑助手', '支持 macOS 与 Windows，本机秒压大视频并安全执行多平台发布与巡检。', '上线后挂载官方签名安装包直链', '关闭']
     };
-    const modal = document.getElementById('modal');
+    const modalEl = document.getElementById('modal');
     function openModal(k) {
       const [t, d, tip, ok] = MODALS[k] || MODALS.geo;
       document.getElementById('m-title').textContent = t;
       document.getElementById('m-desc').textContent = d;
       document.getElementById('m-tip').textContent = tip;
       document.getElementById('m-ok').textContent = ok;
-      modal.classList.add('open');
+      modalEl.classList.add('open');
     }
-    function closeModal() { modal.classList.remove('open'); }
-    modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+    function closeModal() { modalEl.classList.remove('open'); }
+    modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
   </script>
 </body>
