@@ -18,6 +18,7 @@ import {
 export interface PricingMeterBasicFieldsProps {
   readonly form: PricingMeterFormState;
   readonly isLockedModel: boolean;
+  readonly lockFreeOnFailure?: boolean;
   readonly currentModeLabel: string;
   readonly visibleModeOptions: readonly { readonly value: string; readonly label: string }[];
   readonly isMeterModeLocked: boolean;
@@ -225,12 +226,20 @@ export function PricingMeterBasicFields(props: PricingMeterBasicFieldsProps) {
       )}
 
       {!isPlatformAbsorbed ? (
-        <div className="flex items-center justify-between">
-          <Text size="label" weight="medium">
-            任务失败免扣能量点
-          </Text>
+        <div className="flex items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <Text size="label" weight="medium">
+              任务失败免扣能量点
+            </Text>
+            {props.lockFreeOnFailure ? (
+              <Text as="p" size="label" tone="muted">
+                连接器工具调用失败/超时强制退还预冻结积分
+              </Text>
+            ) : null}
+          </div>
           <Switch
-            checked={form.freeOnFailure}
+            checked={props.lockFreeOnFailure ? true : form.freeOnFailure}
+            disabled={props.lockFreeOnFailure}
             onCheckedChange={(freeOnFailure) => props.onPatch({ freeOnFailure })}
             aria-label="任务失败免扣能量点"
           />

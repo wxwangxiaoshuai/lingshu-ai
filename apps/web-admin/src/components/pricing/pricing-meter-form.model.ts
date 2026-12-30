@@ -1,12 +1,14 @@
 import type {
   BenefitAllocationMode,
   ChargingStrategy,
+  ConnectorDto,
   ModelType,
   ModelWireProtocol,
   PlanCode,
   PricingMeterEntity,
   PricingMeterMode,
 } from '@lingshu/shared';
+import { buildConnectorToolMeterKey } from '@lingshu/shared';
 import {
   MODEL_TYPE_MANIFEST,
   resolveRecommendedMeterMode,
@@ -34,6 +36,53 @@ export interface LockedPricingModel {
   readonly displayName: string;
   readonly modelType?: ModelType;
   readonly protocol?: ModelWireProtocol;
+}
+
+/** 锁定官方连接器工具上下文（从连接器管理原位唤起时传入，1:1 唯一确定 meterKey） */
+export interface LockedPricingConnectorTool {
+  readonly connectorId: string;
+  readonly connectorSlug: string;
+  readonly connectorName: string;
+  readonly rawToolName: string;
+  readonly toolDisplayName: string;
+  readonly meterKey: string;
+}
+
+/** 计价规则新建时可关联的官方连接器工具资源项 */
+export interface ConnectorToolPricingOption {
+  readonly meterKey: string;
+  readonly connectorId: string;
+  readonly connectorName: string;
+  readonly rawToolName: string;
+  readonly toolDisplayName: string;
+  readonly displayName: string;
+  readonly alreadyPriced: boolean;
+}
+
+/** 将官方连接器列表展平为「计价规则正向关联」可选连接器工具清单 */
+export function buildConnectorToolPricingOptions(
+  connectors: readonly ConnectorDto[],
+  existingMeterKeys: ReadonlySet<string>,
+): ConnectorToolPricingOption[] {
+  const out: ConnectorToolPricingOption[] = [];
+  for (const conn of connectors) {
+    if (conn.ownerScope !== 'PLATFORM') continue;
+    for (const tool of conn.toolsSnapshot) {
+      const meterKey = tool.meterKey || buildConnectorToolMeterKey(conn.slug, tool.rawToolName);
+      const toolDisplayName = tool.displayName || tool.rawToolName;
+      const displayName = `${conn.name} · ${toolDisplayName}`.slice(0, 64);
+      out.push({
+        meterKey,
+        connectorId: conn.id,
+        connectorName: conn.name,
+        rawToolName: tool.rawToolName,
+        toolDisplayName,
+        displayName,
+        alreadyPriced: existingMeterKeys.has(meterKey),
+      });
+    }
+  }
+  return out;
 }
 
 /** 计价规则表单完整状态 */
@@ -112,13 +161,40 @@ export function resolveRecommendedPricingPreset(
   };
 }
 
-/** 根据编辑实体或锁定模型生成计价表单初始态 */
+/** 根据编辑实体、锁定模型或锁定连接器工具生成计价表单初始态 */
 export function createInitialPricingMeterFormState(
   editingMeter: PricingMeterEntity | null,
   lockedModel?: LockedPricingModel | null,
+  lockedConnectorTool?: LockedPricingConnectorTool | null,
 ): PricingMeterFormState {
   if (editingMeter) {
     return buildStateFromEditingMeter(editingMeter);
+  }
+  if (lockedConnectorTool) {
+    const title = `${lockedConnectorTool.connectorName} · ${lockedConnectorTool.toolDisplayName}`.slice(0, 64);
+    return {
+      meterKey: lockedConnectorTool.meterKey,
+      displayName: title,
+      mode: 'FLAT_UNIT',
+      strategy: 'FIXED_POINTS',
+      freeOnFailure: true,
+      unitName: '次',
+      unitCostYuan: '',
+      priceBasisText: '1',
+      inputUncachedYuan: '',
+      inputCachedYuan: '0',
+      cacheWriteYuan: '0',
+      outputYuan: '',
+      multiplierText: '2.5',
+      pointsPerUnit: '1',
+      offPeakBenefitMode: 'PLATFORM_ARBITRAGE',
+      offPeakEnabled: false,
+      peakWindows: [],
+      offPeakDiscountText: '',
+      holidayDatesText: '',
+      planDiscountTexts: { ...EMPTY_PLAN_DISCOUNTS },
+      changeNote: '连接器工具原位配价',
+    };
   }
   if (lockedModel) {
     const preset = resolveRecommendedPricingPreset(

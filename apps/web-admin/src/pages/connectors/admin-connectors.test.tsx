@@ -1,5 +1,5 @@
 import type { ConnectorDto, ConnectorId, PermissionCode } from '@lingshu/shared';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminBillingApi } from '../../api/billing-api';
@@ -63,6 +63,7 @@ const MOCK_OFFICIAL: ConnectorDto = {
 
 describe('AdminConnectorsPage (T6)', () => {
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
     mockPermissions = ['admin.agent.read', 'admin.agent.manage'];
   });
@@ -150,7 +151,7 @@ describe('AdminConnectorsPage (T6)', () => {
     expect(screen.queryByRole('button', { name: '紧急下线' })).toBeNull();
   });
 
-  it('degrades meterKey selector to manual input on 403 (R-03) and runs 720px sandbox + emergency suspend', async () => {
+  it('shows read-only pricing without manual meterKey input when lacking pricing permission and runs 720px sandbox + emergency suspend', async () => {
     mockPermissions = ['admin.agent.read', 'admin.agent.manage'];
     setupMocks();
     vi.spyOn(adminBillingApi, 'listMeters').mockRejectedValue({ httpStatus: 403, message: 'Forbidden' });
@@ -182,10 +183,11 @@ describe('AdminConnectorsPage (T6)', () => {
       expect(screen.getByText('工商企查官方连接器')).toBeTruthy();
     });
 
-    // 1. 编辑弹窗：listMeters 403 降级为手动输入
+    // 1. 编辑弹窗：无定价权限时只读展示，不暴露手填 meterKey 输入框或跨规则下拉框
     fireEvent.click(screen.getByRole('button', { name: '编辑' }));
-    expect(await screen.findByText(/当前账号无计费目录读取权限/)).toBeTruthy();
-    expect(screen.getByLabelText('query_company计费项标识')).toBeTruthy();
+    expect(await screen.findByText('仅计费管理员可调价')).toBeTruthy();
+    expect(screen.queryByLabelText('query_company计费项标识')).toBeNull();
+    expect(screen.queryByLabelText('query_company计费项')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
 
     // 2. 720px 沙箱试跑弹窗：填入示例 + 运行试跑
@@ -220,6 +222,79 @@ describe('AdminConnectorsPage (T6)', () => {
 
     // 4. 界面文案不包含内部需求编号 985 或 Skill 2.0
     expect(document.body.textContent).not.toMatch(/985|Skill 2\.0/);
+  });
+
+  it('hides HITL/auth dropdowns for SYSTEM_INTERNAL connectors and opens locked inline pricing modal', async () => {
+    mockPermissions = ['admin.agent.read', 'admin.agent.manage', 'admin.pricing.manage'];
+    const internalConnector: ConnectorDto = {
+      ...MOCK_OFFICIAL,
+      id: 'conn_pkulaw_internal' as ConnectorId,
+      visibility: 'SYSTEM_INTERNAL',
+      slug: 'pkulaw_mcp',
+      name: '北大法宝 MCP（平台内部底座）',
+      toolsSnapshot: [
+        {
+          ...MOCK_OFFICIAL.toolsSnapshot[0]!,
+          rawToolName: 'search_laws',
+          namespacedToolName: 'pkulaw_mcp__search_laws',
+          displayName: '法规检索',
+          meterKey: 'mcp.pkulaw.search_laws',
+        },
+      ],
+    };
+    vi.spyOn(adminCapabilityApi, 'listConnectors').mockResolvedValue({ items: [internalConnector] });
+    vi.spyOn(adminCapabilityApi, 'listSkills').mockResolvedValue({ items: [] });
+    vi.spyOn(adminBillingApi, 'listMeters').mockResolvedValue({
+      items: [
+        {
+          id: 'pm_pkulaw_laws' as never,
+          meterKey: 'mcp.pkulaw.search_laws',
+          displayName: '北大法宝 MCP · 现行有效法规检索',
+          mode: 'FLAT_UNIT',
+          status: 'ACTIVE',
+          version: 1,
+          costConfig: {
+            mode: 'FLAT_UNIT',
+            unitName: '次',
+            unitStep: 1,
+            roundingMode: 'CEIL',
+            unitCostMicros: 30_000,
+          },
+          chargeConfig: { strategy: 'FIXED_POINTS', pointsPerUnit: 1 },
+          freeOnFailure: true,
+          planDiscountBps: {},
+          updatedBy: 'usr_admin_1' as never,
+          changeNote: '初始定价',
+          createdAt: new Date('2026-12-10T00:00:00.000Z'),
+          updatedAt: new Date('2026-12-10T00:00:00.000Z'),
+        },
+      ],
+      pagination: { page: 1, pageSize: 200, total: 1, totalPages: 1, hasMore: false },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/connectors']}>
+        <Routes>
+          <Route path="/connectors" element={<AdminConnectorsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('北大法宝 MCP（平台内部底座）')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+
+    // 平台内部底座隐藏无效的确认级别与认证归属下拉，直接展示 1:1 计价摘要与改价入口
+    expect(await screen.findByText('1 点 / 次')).toBeTruthy();
+    expect(screen.queryByLabelText('search_laws默认确认级别')).toBeNull();
+    expect(screen.queryByLabelText('search_laws计费项')).toBeNull();
+
+    // 点击「改价」唤起锁定该工具的共享配价弹窗
+    fireEvent.click(screen.getByRole('button', { name: '法规检索改价' }));
+    expect(await screen.findByText('配置工具单价 · 法规检索')).toBeTruthy();
+    expect(screen.getByText('mcp.pkulaw.search_laws')).toBeTruthy();
+    expect(screen.getByText('连接器工具')).toBeTruthy();
   });
 
   it('supports character-by-character editing for array/object fields and empty-property schema in SchemaArgsForm', async () => {

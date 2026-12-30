@@ -212,4 +212,19 @@ describe('capability shared contracts (T1)', () => {
     );
     expect(withOptionalDegrade.ok).toBe(true);
   });
+
+  it('derives deterministic 1:1 connector tool meterKey compatible with seeded legal MCP keys', async () => {
+    const { buildConnectorToolMeterKey } = await import('./capability.js');
+    expect(buildConnectorToolMeterKey('pkulaw_mcp', 'search_laws')).toBe('mcp.pkulaw.search_laws');
+    expect(buildConnectorToolMeterKey('pkulaw_mcp', 'search_cases')).toBe('mcp.pkulaw.search_cases');
+    expect(buildConnectorToolMeterKey('pkulaw_mcp', 'search_admin_penalties')).toBe('mcp.pkulaw.search_admin_penalties');
+    expect(buildConnectorToolMeterKey('qcc_mcp', 'search_company')).toBe('mcp.qcc.search_company');
+    expect(buildConnectorToolMeterKey('qcc_mcp', 'get_company_risk')).toBe('mcp.qcc.get_company_risk');
+    expect(buildConnectorToolMeterKey('qcc_mcp', 'qcc-ipr')).toBe('mcp.qcc.qcc_ipr');
+    expect(buildConnectorToolMeterKey('weather_intel', 'get_city_weather')).toBe('mcp.weather_intel.get_city_weather');
+
+    const longKey = buildConnectorToolMeterKey('very_long_official_slug', 'a'.repeat(80));
+    expect(longKey.length).toBeLessThanOrEqual(64);
+    expect(/^[a-z0-9][a-z0-9._-]{1,63}$/.test(longKey)).toBe(true);
+  });
 });

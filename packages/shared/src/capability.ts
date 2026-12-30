@@ -101,6 +101,40 @@ export const ConnectorSlugSchema = z
   .trim()
   .regex(/^[a-z0-9_]{2,24}$/, '连接器标识仅支持 2-24 位小写字母、数字和下划线');
 
+/** 32 位 FNV-1a 短哈希，用于超长工具名截断时避免 meterKey 碰撞 */
+function shortStableHexHash(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * 为平台官方连接器下的单个工具派生 1:1 唯一确定的计费规则标识（meterKey）：
+ * - 统一格式：`mcp.<connectorKey>.<toolKey>`（自动去除尾部 `_mcp` 避免 `mcp.pkulaw_mcp.*` 冗余，
+ *   100% 兼容既有种子键 `mcp.pkulaw.search_laws` / `mcp.qcc.qcc_ipr`）；
+ * - 严格满足 `METER_KEY_PATTERN`（小写字母/数字/点/下划线/短横线，最长 64 字符）。
+ */
+export function buildConnectorToolMeterKey(connectorSlug: string, rawToolName: string): string {
+  const normalizedSlug = connectorSlug
+    .trim()
+    .toLowerCase()
+    .replace(/_mcp$/, '')
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'connector';
+  const normalizedTool = rawToolName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'tool';
+  const full = `mcp.${normalizedSlug}.${normalizedTool}`;
+  if (full.length <= 64) return full;
+  const suffix = `_${shortStableHexHash(full)}`;
+  return `${full.slice(0, 64 - suffix.length)}${suffix}`;
+}
+
 /** 校验 ownerScope / authScope / authType 正交组合不变量（BR-01, BR-03） */
 export function validateConnectorAuthCombination(input: {
   readonly ownerScope: ConnectorOwnerScope;

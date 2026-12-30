@@ -21,6 +21,7 @@ import {
 } from '@lingshu/db';
 import { acquireBatchWalkSerialLock, BATCH_WALK_SERIAL_HOOK_TIMEOUT_MS, createRedisClient, createRedisLock, type BatchWalkSerialLock } from '@lingshu/redis';
 import {
+  buildConnectorToolMeterKey,
   createLogger,
   IdFactory,
   PLATFORM_TENANT_ID,
@@ -52,7 +53,8 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
   const userOwner: UserId = IdFactory.user();
   const userOp: UserId = IdFactory.user();
   const adminUser: UserId = IdFactory.user();
-  const testMeterKey = `tool_official_969_${Date.now().toString(36)}`;
+  const paidConnectorSlug = `plat_paid_${Date.now().toString(36)}`;
+  const testMeterKey = buildConnectorToolMeterKey(paidConnectorSlug, 'fetch_report');
   const createdPlatformConnIds: string[] = [];
 
   const ownerCtx: TenantContext = {
@@ -615,11 +617,37 @@ describe('capability-hub real PG + Redis billing, OAuth concurrency & security i
   });
 
   it('P0-2 & P1-1 & AC-08 & AC-11: enforces real 985 billing pre-check, sandbox charge/refund, and ToolBillingGate hold/commit/release', async () => {
+    // 0. 严禁跨资源串绑其他计价规则（1:1 单向确定关联防呆）
+    await expect(
+      connectorService.createConnector(
+        adminCtx,
+        {
+          ownerScope: 'PLATFORM',
+          slug: `bad_bind_${Date.now().toString(36)}`,
+          name: '非法串绑测试连接器',
+          transportType: 'HTTP_BRIDGE',
+          endpointConfig: {},
+          authScope: 'NONE',
+          authType: 'NONE',
+          httpTools: [
+            {
+              rawToolName: 'fetch_report',
+              displayName: '获取行业报告',
+              description: '试图串绑其他计费规则',
+              meterKey: testMeterKey,
+              httpSpec: { method: 'GET', urlTemplate: `${mockBaseUrl}/api/official-paid` },
+            },
+          ],
+        },
+        { isAdminApi: true },
+      ),
+    ).rejects.toMatchObject({ code: 'CONNECTOR_METER_INVALID', httpStatus: 422 });
+
     const paidConn = await connectorService.createConnector(
       adminCtx,
       {
         ownerScope: 'PLATFORM',
-        slug: `plat_paid_${Date.now().toString(36)}`,
+        slug: paidConnectorSlug,
         name: '官方付费数据服务',
         transportType: 'HTTP_BRIDGE',
         endpointConfig: {},

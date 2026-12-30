@@ -3,6 +3,7 @@ import { calculateUsageMetering } from '@lingshu/billing';
 import {
   AppError,
   assertPermission,
+  buildConnectorToolMeterKey,
   ConnectorSlugSchema,
   findOfficialConnectorTemplate,
   hasPermission,
@@ -261,11 +262,34 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
     }
   }
 
-  async function validatePlatformMeterKeys(tools: readonly ConnectorToolSnapshot[]): Promise<void> {
-    const meterKeys = Array.from(
-      new Set(tools.map((t) => t.meterKey).filter((k): k is string => Boolean(k))),
+  /**
+   * 平台官方连接器工具计费项防串绑与有效性校验：
+   * 1. 单向确定关联：每个工具仅允许绑定其唯一派生的 `mcp.<slug>.<tool>`（或保留既有历史已绑键），严禁串绑到 `geo.*` / `kb.*` / 其他工具规则；
+   * 2. 强校验对应规则处于 ACTIVE、FLAT_UNIT 且 freeOnFailure === true，确保失败/401 退费不被计费中心拦截。
+   */
+  async function validatePlatformMeterKeys(
+    connectorSlug: string,
+    tools: readonly ConnectorToolSnapshot[],
+    existingTools?: readonly ConnectorToolSnapshot[],
+  ): Promise<void> {
+    const existingMeterByTool = new Map(
+      (existingTools ?? []).map((t) => [t.rawToolName, t.meterKey ?? null]),
     );
-    if (meterKeys.length === 0) return;
+    const meterKeys = new Set<string>();
+    for (const tool of tools) {
+      if (!tool.meterKey) continue;
+      const expectedKey = buildConnectorToolMeterKey(connectorSlug, tool.rawToolName);
+      const preservedLegacyKey = existingMeterByTool.get(tool.rawToolName) ?? null;
+      if (tool.meterKey !== expectedKey && tool.meterKey !== preservedLegacyKey) {
+        throw AppError.of({
+          code: 'CONNECTOR_METER_INVALID',
+          httpStatus: 422,
+          message: `工具「${tool.displayName || tool.rawToolName}」仅允许绑定唯一专属计费项 ${expectedKey}，不可关联其他计价规则`,
+        });
+      }
+      meterKeys.add(tool.meterKey);
+    }
+    if (meterKeys.size === 0) return;
     if (!deps.pricingService) {
       throw AppError.of({
         code: 'CONNECTOR_METER_INVALID',
@@ -652,7 +676,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       const connectorId = IdFactory.connector();
       const toolsSnapshot = await discoverInitialTools(ctx, connectorId, params);
       if (params.ownerScope === 'PLATFORM') {
-        await validatePlatformMeterKeys(toolsSnapshot);
+        await validatePlatformMeterKeys(slug, toolsSnapshot);
       }
 
       const created = await withTenantTransaction(deps.db, storageTenantId, async (tx) => {
@@ -742,7 +766,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
           );
         }
         if (row.ownerScope === 'PLATFORM') {
-          await validatePlatformMeterKeys(normalizedToolsSnapshot);
+          await validatePlatformMeterKeys(row.slug, normalizedToolsSnapshot, row.toolsSnapshot);
         } else if (normalizedToolsSnapshot.some((t) => Boolean(t.meterKey))) {
           throw AppError.of({
             code: 'CONNECTOR_METER_INVALID',

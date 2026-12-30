@@ -12,6 +12,8 @@ import {
 import type { AdminModelAssetDto } from '../../api/model-gateway-api';
 import {
   resolveRecommendedPricingPreset,
+  type ConnectorToolPricingOption,
+  type LockedPricingConnectorTool,
   type LockedPricingModel,
   type PricingMeterFormState,
 } from './pricing-meter-form.model';
@@ -21,8 +23,10 @@ export interface PricingMeterIdentityFieldsProps {
   readonly isEdit: boolean;
   readonly isLockedModel: boolean;
   readonly lockedModel?: LockedPricingModel | null;
+  readonly lockedConnectorTool?: LockedPricingConnectorTool | null;
   readonly editingMeter: PricingMeterEntity | null;
   readonly modelAssets: readonly AdminModelAssetDto[];
+  readonly connectorToolOptions: readonly ConnectorToolPricingOption[];
   readonly typeLabel: string;
   readonly currentModeLabel: string;
   readonly allowedMeterModes: readonly PricingMeterMode[];
@@ -31,19 +35,32 @@ export interface PricingMeterIdentityFieldsProps {
   readonly onPatch: (patch: Partial<PricingMeterFormState>) => void;
 }
 
-/** 计价规则身份区：锁定模型概览卡、提示条、模型资产下拉与规则标识/名称 */
+/** 计价规则身份区：锁定模型/连接器工具概览卡、提示条、正向关联资源下拉与规则标识/名称 */
 export function PricingMeterIdentityFields(props: PricingMeterIdentityFieldsProps) {
-  const { form, isEdit, isLockedModel, editingMeter } = props;
+  const { form, isEdit, isLockedModel, lockedConnectorTool, editingMeter } = props;
+  const isLockedConnectorTool = Boolean(lockedConnectorTool);
+  const isLockedResource = isLockedModel || isLockedConnectorTool;
+
   const selectableModelOptions = props.modelAssets.map((a) => ({
     value: a.modelKey,
     label:
       a.meterStatus === 'UNPRICED'
-        ? `${a.displayName}（${a.modelKey}）`
-        : `${a.displayName}（已配价）`,
+        ? `【模型】${a.displayName}（${a.modelKey}）`
+        : `【模型】${a.displayName}（已配价）`,
     disabled: a.meterStatus !== 'UNPRICED',
   }));
 
-  function handleModelAssetSelect(val: string) {
+  const selectableConnectorOptions = props.connectorToolOptions.map((c) => ({
+    value: c.meterKey,
+    label: c.alreadyPriced
+      ? `【连接器工具】${c.displayName}（已配价）`
+      : `【连接器工具】${c.displayName}`,
+    disabled: c.alreadyPriced,
+  }));
+
+  const selectableResourceOptions = [...selectableModelOptions, ...selectableConnectorOptions];
+
+  function handleResourceSelect(val: string) {
     if (val === '__manual__') {
       props.onPatch({
         meterKey: '',
@@ -53,19 +70,31 @@ export function PricingMeterIdentityFields(props: PricingMeterIdentityFieldsProp
       });
       return;
     }
-    const found = props.modelAssets.find((a) => a.modelKey === val);
-    if (!found) {
-      props.onPatch({ meterKey: val });
+    const foundModel = props.modelAssets.find((a) => a.modelKey === val);
+    if (foundModel) {
+      const preset = resolveRecommendedPricingPreset(foundModel.modelType, foundModel.protocol);
+      props.onPatch({
+        meterKey: val,
+        ...(form.displayName ? {} : { displayName: foundModel.displayName }),
+        mode: preset.mode,
+        strategy: preset.mode === 'FLAT_UNIT' ? 'FIXED_POINTS' : 'COST_MARKUP',
+        unitName: preset.unitName,
+      });
       return;
     }
-    const preset = resolveRecommendedPricingPreset(found.modelType, found.protocol);
-    props.onPatch({
-      meterKey: val,
-      ...(form.displayName ? {} : { displayName: found.displayName }),
-      mode: preset.mode,
-      strategy: preset.mode === 'FLAT_UNIT' ? 'FIXED_POINTS' : 'COST_MARKUP',
-      unitName: preset.unitName,
-    });
+    const foundTool = props.connectorToolOptions.find((t) => t.meterKey === val);
+    if (foundTool) {
+      props.onPatch({
+        meterKey: foundTool.meterKey,
+        displayName: foundTool.displayName,
+        mode: 'FLAT_UNIT',
+        strategy: 'FIXED_POINTS',
+        unitName: '次',
+        freeOnFailure: true,
+      });
+      return;
+    }
+    props.onPatch({ meterKey: val });
   }
 
   return (
@@ -97,6 +126,31 @@ export function PricingMeterIdentityFields(props: PricingMeterIdentityFieldsProp
         </Surface>
       ) : null}
 
+      {isLockedConnectorTool && lockedConnectorTool ? (
+        <Surface tone="subtle" border="hairline" radius="md" padding="sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Text size="body" weight="semibold">
+                  {lockedConnectorTool.connectorName} · {lockedConnectorTool.toolDisplayName}
+                </Text>
+                <Tag tone="wathet">连接器工具</Tag>
+              </div>
+              <Text as="div" size="label" tone="muted" mono>
+                {lockedConnectorTool.meterKey}
+              </Text>
+              {editingMeter?.status === 'ACTIVE' && editingMeter.costConfig.mode === 'FLAT_UNIT' ? (
+                <Text as="div" size="label" tone="muted">
+                  当前生效 · 采购 ¥{microsToYuanString(editingMeter.costConfig.unitCostMicros)} /{' '}
+                  {editingMeter.costConfig.priceBasisUnits ?? 1} {editingMeter.costConfig.unitName}
+                </Text>
+              ) : null}
+            </div>
+            <Tag tone="gray">{props.currentModeLabel}</Tag>
+          </div>
+        </Surface>
+      ) : null}
+
       {!isEdit && isLockedModel ? (
         <InlineCallout tone="info">
           {form.mode === 'LLM_TOKEN'
@@ -109,33 +163,35 @@ export function PricingMeterIdentityFields(props: PricingMeterIdentityFieldsProp
         </InlineCallout>
       ) : null}
 
-      {!isLockedModel ? (
+      {!isEdit && isLockedConnectorTool ? (
+        <InlineCallout tone="info">
+          已锁定该工具唯一计费标识，按量计费且调用失败自动免扣。请填写上游采购成本与对外扣分策略。
+        </InlineCallout>
+      ) : null}
+
+      {!isLockedResource ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {!isEdit && selectableModelOptions.length > 0 ? (
+          {!isEdit && selectableResourceOptions.length > 0 ? (
             <>
-              <FormField
-                label={form.mode === 'LLM_TOKEN' ? '关联模型资产' : '关联模型资产（可选）'}
-                id="meter-model-select"
-              >
+              <FormField label="关联计费资源（模型 / 连接器工具）" id="meter-model-select">
                 {(c) => (
                   <SelectInput
                     {...c}
                     value={
-                      selectableModelOptions.some((opt) => opt.value === form.meterKey)
+                      selectableResourceOptions.some((opt) => opt.value === form.meterKey)
                         ? form.meterKey
                         : '__manual__'
                     }
-                    onValueChange={handleModelAssetSelect}
+                    onValueChange={handleResourceSelect}
                     options={[
-                      { value: '__manual__', label: '手工填写规则标识（非模型类）' },
-                      ...selectableModelOptions,
+                      { value: '__manual__', label: '手工填写规则标识（系统内置业务项）' },
+                      ...selectableResourceOptions,
                     ]}
-                    placeholder="请选择待配价模型"
+                    placeholder="请选择待配价资源"
                   />
                 )}
               </FormField>
-              {form.mode === 'FLAT_UNIT' &&
-              !selectableModelOptions.some((opt) => opt.value === form.meterKey) ? (
+              {!selectableResourceOptions.some((opt) => opt.value === form.meterKey) ? (
                 <FormField label="规则唯一标识" id="meter-key">
                   {(c) => (
                     <TextInput
@@ -145,7 +201,7 @@ export function PricingMeterIdentityFields(props: PricingMeterIdentityFieldsProp
                       spellCheck={false}
                       value={form.meterKey}
                       onChange={(e) => props.onPatch({ meterKey: e.target.value })}
-                      placeholder="如 kb.ingest / ocr.local.mineru…"
+                      placeholder="如 kb.ingest / geo.probe…"
                     />
                   )}
                 </FormField>
