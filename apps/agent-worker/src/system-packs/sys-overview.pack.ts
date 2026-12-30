@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { DesktopSlotSelector, DesktopStatusQueryPort } from '@lingshu/core-domains/agent-ops';
+import type {
+  DesktopSlotSelector,
+  DesktopStatusQueryPort,
+  WeatherIntelService,
+} from '@lingshu/core-domains/agent-ops';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   desktopRepository,
@@ -33,7 +37,13 @@ export interface SysOverviewPackDeps {
   readonly skillCatalog?: DbSkillCatalogAdapter;
   readonly desktopStatusPort?: DesktopStatusQueryPort;
   readonly slotSelector?: DesktopSlotSelector;
+  readonly weatherIntelService?: WeatherIntelService;
 }
+
+const SYS_WEATHER_FORECAST_PARAMS = z.object({
+  city: z.string().trim().max(40).optional(),
+  storeId: z.string().trim().max(64).optional(),
+});
 
 async function queryKbOverview(db: LingShuDb, ctx: TenantContext) {
   return withTenantTransaction(db, ctx.tenantId, async (tx) => {
@@ -229,15 +239,56 @@ export function createSysOverviewPack(deps: SysOverviewPackDeps): SystemCapabili
     },
   };
 
+  const weatherForecastTool: ToolSpec<typeof SYS_WEATHER_FORECAST_PARAMS> = {
+    name: 'sys_weather_forecast',
+    displayName: '查询城市天气与气象预警',
+    description:
+      '只读查询目标城市或当前门店所在城市的未来 3~4 天天气预报与恶劣天气预警（0 额外工具积分），用于经营早报、排班与营销活动策划。',
+    parameters: SYS_WEATHER_FORECAST_PARAMS,
+    requiredPermission: 'workspace.chat',
+    isReadOnly: true,
+    timeoutMs: 3_500,
+    retryable: true,
+    async execute(ctx, args) {
+      if (!deps.weatherIntelService) {
+        return { ok: false, degraded: true, reason: 'NOT_CONFIGURED', message: '天气服务暂未启用，已跳过天气建议' };
+      }
+      const targetCity = await deps.weatherIntelService.resolveTargetCity(ctx, {
+        explicitCity: args.city,
+        storeId: args.storeId ?? null,
+      });
+      if (!targetCity) {
+        return {
+          ok: false,
+          code: 'CITY_REQUIRED',
+          message: '当前门店尚未维护所在城市，请向用户询问要查询的城市名称',
+        };
+      }
+      const snap = await deps.weatherIntelService.getWeatherForContext(ctx, {
+        explicitCity: targetCity,
+        storeId: args.storeId ?? null,
+      });
+      if (!snap) {
+        return {
+          ok: false,
+          degraded: true,
+          city: targetCity,
+          message: '天气接口暂不可用，请先基于常规经验给出经营或活动建议，无需报错',
+        };
+      }
+      return { ok: true, ...snap };
+    },
+  };
+
   return {
     packCode: 'sys_overview' satisfies SystemCapabilityPackCode,
     displayName: '全域只读自省',
-    description: '按权限查询知识库概况、门店组织、可用技能与积分健康态',
+    description: '按权限查询知识库概况、门店组织、可用技能、天气预警与积分健康态',
     executionMode: 'sync',
     preload: true,
     requiredPermissions: ['workspace.chat'],
     minPlanCode: 'TRIAL',
-    usageGuide: '回答企业现状、知识库失败文档、门店概况或积分余额时优先调用 sys_overview_snapshot，严禁编造数据。',
-    tools: [snapshotTool, desktopListSlotsTool],
+    usageGuide: '回答企业现状、知识库失败文档、门店概况、城市天气或积分余额时优先调用对应工具，严禁编造数据。',
+    tools: [snapshotTool, desktopListSlotsTool, weatherForecastTool],
   };
 }

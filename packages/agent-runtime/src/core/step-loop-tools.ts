@@ -186,11 +186,15 @@ async function maybeMountToolsFromMetaOutput(
           '当前数字员工岗位权限禁止接入外部系统，已跳过外部工具挂载；请基于已有资料直接产出草稿或建议。',
       });
     }
+    const agentConnectorScope = pluginCtx.state.get('agentConnectorScope') as
+      | { readonly isOrchestrator: boolean; readonly boundConnectorIds: readonly string[] | null }
+      | undefined;
     const resolved = await capabilityProvider.resolveConnectorTools(
       pluginCtx.scope.tenantContext,
       ids,
       pluginCtx.input.selectedConnectorIds,
       connectorPolicy,
+      agentConnectorScope,
     );
     const mounted = mountDynamicToolsIntoRun(pluginCtx, resolved.tools);
     const blocked = resolved.blockedByPolicyConnectors ?? [];
@@ -225,12 +229,16 @@ async function maybeMountToolsFromMetaOutput(
         '当前数字员工岗位权限禁止接入外部系统，已跳过外部工具挂载；请基于已有资料直接产出草稿或建议。',
     });
   }
+  const agentConnectorScope = pluginCtx.state.get('agentConnectorScope') as
+    | { readonly isOrchestrator: boolean; readonly boundConnectorIds: readonly string[] | null }
+    | undefined;
   const resolved = await capabilityProvider.resolveToolsForSkill(
     pluginCtx.scope.tenantContext,
     reqConns,
     reqTools,
     pluginCtx.input.selectedConnectorIds,
     connectorPolicy,
+    agentConnectorScope,
   );
   const mounted = mountDynamicToolsIntoRun(pluginCtx, resolved.tools);
   const blocked = resolved.blockedByPolicyConnectors ?? [];

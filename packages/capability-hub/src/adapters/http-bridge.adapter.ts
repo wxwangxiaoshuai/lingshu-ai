@@ -1,5 +1,6 @@
 import { AppError, type ConnectorHttpToolSpec } from '@lingshu/shared';
 import { compileHttpRequest } from '../domain/http-compiler.js';
+import { applyHttpSigning } from '../domain/http-signer.js';
 import { extractByJsonPath } from '../domain/jsonpath-lite.js';
 import { MAX_TOOL_RESPONSE_BYTES, readResponseWithByteLimit } from '../security/ssrf-fetch.js';
 import { ConnectorAuthRequiredError, parseWwwAuthenticateHeader } from './errors.js';
@@ -9,6 +10,8 @@ export interface HttpBridgeCallParams {
   readonly args: Record<string, unknown>;
   readonly authHeaders?: Readonly<Record<string, string>>;
   readonly authQuery?: Readonly<Record<string, string>>;
+  readonly signingSecret?: string;
+  readonly signingMeta?: Readonly<Record<string, string>>;
   readonly fetchImpl: typeof fetch;
   readonly signal?: AbortSignal;
 }
@@ -32,10 +35,21 @@ export async function executeHttpBridgeTool(
     ...(params.authHeaders ?? {}),
   };
 
-  const res = await params.fetchImpl(urlObj.toString(), {
+  const finalReq =
+    params.httpSpec.signingStrategy && params.httpSpec.signingStrategy !== 'NONE'
+      ? applyHttpSigning({
+          strategy: params.httpSpec.signingStrategy,
+          request: { url: urlObj.toString(), headers, body: compiled.body },
+          args: params.args,
+          signingSecret: params.signingSecret,
+          signingMeta: params.signingMeta,
+        })
+      : { url: urlObj.toString(), headers, body: compiled.body };
+
+  const res = await params.fetchImpl(finalReq.url, {
     method: compiled.method,
-    headers,
-    body: compiled.body,
+    headers: finalReq.headers,
+    body: finalReq.body,
     signal: params.signal,
   });
 

@@ -1,0 +1,353 @@
+[
+  {
+    "templateCode": "webhook_group_card",
+    "slugPrefix": "wh_card",
+    "tier": "L1",
+    "tierLabel": "通用协同",
+    "name": "飞书群机器人",
+    "description": "把高意向线索、客诉急救和每日经营早报实时推送到团队飞书群",
+    "icon": "bell",
+    "category": "office_general",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "TRIAL",
+    "targetIndustries": ["ALL"],
+    "recommendedAgentCodes": ["orchestrator", "radar", "multi_store_brain", "legal"],
+    "testMode": "SAFE_WEBHOOK_PING",
+    "testModeDescription": "向该群发送一条带【畅营家】测试标识的安全验证消息",
+    "fields": [
+      {
+        "key": "webhookUrl",
+        "label": "群机器人 Webhook 地址",
+        "placeholder": "https://open.feishu.cn/open-apis/bot/v2/hook/…",
+        "kind": "url",
+        "required": true,
+        "helperText": "在飞书群设置 → 群机器人 → 添加自定义机器人后复制 Webhook 地址"
+      },
+      {
+        "key": "secret",
+        "label": "签名校验密钥（可选）",
+        "placeholder": "若机器人开启了签名校验，请粘贴密钥",
+        "kind": "secret",
+        "required": false,
+        "helperText": "开启签名校验可提升安全性，密钥将加密托管"
+      }
+    ]
+  },
+  {
+    "templateCode": "webhook_group_markdown",
+    "slugPrefix": "wh_md",
+    "tier": "L1",
+    "tierLabel": "通用协同",
+    "name": "钉钉群机器人",
+    "description": "把商机提醒、门店异常预警和早报摘要自动推送到团队钉钉群",
+    "icon": "bell",
+    "category": "office_general",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "TRIAL",
+    "targetIndustries": ["ALL"],
+    "recommendedAgentCodes": ["orchestrator", "radar", "multi_store_brain", "legal"],
+    "testMode": "SAFE_WEBHOOK_PING",
+    "testModeDescription": "向该群发送一条带【畅营家】测试标识的安全验证消息",
+    "fields": [
+      {
+        "key": "webhookUrl",
+        "label": "群机器人 Webhook 地址",
+        "placeholder": "https://oapi.dingtalk.com/robot/send?access_token=…",
+        "kind": "url",
+        "required": true,
+        "helperText": "在钉钉群设置 → 机器人 → 自定义机器人后复制 Webhook 地址"
+      },
+      {
+        "key": "secret",
+        "label": "加签密钥（可选）",
+        "placeholder": "以 SEC 开头的加签密钥（若启用加签则必填）",
+        "kind": "secret",
+        "required": false,
+        "helperText": "若机器人在安全设置中选择加签，请粘贴 SEC 密钥"
+      }
+    ]
+  },
+  {
+    "templateCode": "webhook_group_internal",
+    "slugPrefix": "wh_int",
+    "tier": "L1",
+    "tierLabel": "通用协同",
+    "name": "企微内部群机器人",
+    "description": "向企业微信内部工作群实时播报高意向线索、群异常和经营日报",
+    "icon": "message-square",
+    "category": "office_general",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "TRIAL",
+    "targetIndustries": ["ALL"],
+    "recommendedAgentCodes": ["orchestrator", "radar", "wecom_basic", "multi_store_brain"],
+    "testMode": "SAFE_WEBHOOK_PING",
+    "testModeDescription": "向该内部群发送一条带【畅营家】测试标识的安全验证消息",
+    "fields": [
+      {
+        "key": "webhookUrl",
+        "label": "内部群机器人 Webhook 地址",
+        "placeholder": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…",
+        "kind": "url",
+        "required": true,
+        "helperText": "在企业微信内部群右上角 → 添加群机器人后复制 Webhook 地址"
+      }
+    ]
+  },
+  {
+    "templateCode": "cloud_table_multi_base",
+    "slugPrefix": "tbl_mbase",
+    "tier": "L1",
+    "tierLabel": "通用协同",
+    "name": "飞书多维表格",
+    "description": "让数字员工直接查询与同步线索台账、排期表和履约清单到飞书多维表格",
+    "icon": "table",
+    "category": "office_general",
+    "transportType": "MCP_STREAMABLE_HTTP",
+    "minPlanCode": "TRIAL",
+    "targetIndustries": ["ALL"],
+    "recommendedAgentCodes": ["orchestrator", "radar", "multi_store_brain", "legal"],
+    "testMode": "READONLY_DISCOVERY",
+    "testModeDescription": "仅执行只读工具探测，不修改或写入任何表格记录",
+    "fields": [
+      {
+        "key": "mcpUrl",
+        "label": "多维表格 MCP 连接地址",
+        "placeholder": "https://mcp.example.com/base/mcp",
+        "kind": "url",
+        "required": true,
+        "helperText": "在飞书多维表格开启官方 MCP 服务或填入企业云端 MCP 网关地址"
+      },
+      {
+        "key": "secret",
+        "label": "访问令牌（可选）",
+        "placeholder": "Bearer Token 或 API Key（如需鉴权）",
+        "kind": "secret",
+        "required": false,
+        "helperText": "若 MCP 地址需要 Bearer 令牌鉴权，请在此填写"
+      }
+    ]
+  },
+  {
+    "templateCode": "cloud_table_smart_sheet",
+    "slugPrefix": "tbl_smart",
+    "tier": "L1",
+    "tierLabel": "通用协同",
+    "name": "钉钉 AI 表格",
+    "description": "让数字员工自动读写钉钉 AI 表格中的客户跟进表、活动排期与合同台账",
+    "icon": "table",
+    "category": "office_general",
+    "transportType": "MCP_STREAMABLE_HTTP",
+    "minPlanCode": "TRIAL",
+    "targetIndustries": ["ALL"],
+    "recommendedAgentCodes": ["orchestrator", "radar", "multi_store_brain", "legal"],
+    "testMode": "READONLY_DISCOVERY",
+    "testModeDescription": "仅执行只读工具探测，不修改或写入任何表格记录",
+    "fields": [
+      {
+        "key": "mcpUrl",
+        "label": "AI 表格 MCP 连接地址",
+        "placeholder": "https://mcp.example.com/aitable/mcp",
+        "kind": "url",
+        "required": true,
+        "helperText": "在钉钉 AI 表格开启官方 MCP 服务或填入企业云端 MCP 网关地址"
+      },
+      {
+        "key": "secret",
+        "label": "访问令牌（可选）",
+        "placeholder": "Bearer Token 或 API Key（如需鉴权）",
+        "kind": "secret",
+        "required": false,
+        "helperText": "若 MCP 地址需要 Bearer 令牌鉴权，请在此填写"
+      }
+    ]
+  },
+  {
+    "templateCode": "form_workflow_table",
+    "slugPrefix": "form_wf",
+    "tier": "L2",
+    "tierLabel": "行业专享",
+    "name": "简道云业务表",
+    "description": "直连简道云派单、报名与服务工单表，支持员工查询记录与写入新线索",
+    "icon": "clipboard-list",
+    "category": "office_general",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "TRIAL",
+    "targetIndustries": ["home_service", "education", "b2b_service"],
+    "recommendedAgentCodes": ["orchestrator", "radar", "multi_store_brain"],
+    "testMode": "READONLY_QUERY",
+    "testModeDescription": "仅读取 1 条表单记录验证接口与密钥连通性，不写入任何数据",
+    "fields": [
+      {
+        "key": "baseUrl",
+        "label": "API 服务域名",
+        "placeholder": "https://api.jiandaoyun.com",
+        "kind": "url",
+        "required": true,
+        "defaultValue": "https://api.jiandaoyun.com",
+        "helperText": "默认使用公有云地址，私有化部署可改为企业自有 HTTPS 域名"
+      },
+      {
+        "key": "appId",
+        "label": "应用 ID（app_id）",
+        "placeholder": "如 65f0a1b2c3d4e5f6",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "key": "entryId",
+        "label": "表单 ID（entry_id）",
+        "placeholder": "如 65f0a1b2c3d4e5f7",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "key": "secret",
+        "label": "API Key",
+        "placeholder": "粘贴简道云开放平台 API Key",
+        "kind": "secret",
+        "required": true,
+        "helperText": "在简道云开放平台 → API 密钥中生成并复制"
+      }
+    ]
+  },
+  {
+    "templateCode": "express_logistics_query",
+    "slugPrefix": "exp_query",
+    "tier": "L2",
+    "tierLabel": "行业专享",
+    "name": "快递 100 物流查询",
+    "description": "私域接待或售后查单时，按快递单号实时查询包裹物流轨迹",
+    "icon": "truck",
+    "category": "ecommerce_live",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "TRIAL",
+    "targetIndustries": ["retail", "local_food"],
+    "recommendedAgentCodes": ["wecom_basic", "orchestrator"],
+    "testMode": "READONLY_QUERY",
+    "testModeDescription": "使用只读哨兵单号验证商户编号与签名密钥有效性",
+    "fields": [
+      {
+        "key": "customer",
+        "label": "商户编号（Customer）",
+        "placeholder": "如 8F3A1B2C…",
+        "kind": "text",
+        "required": true,
+        "helperText": "在快递 100 企业管理后台 → 账户信息中获取 Customer"
+      },
+      {
+        "key": "secret",
+        "label": "授权密钥（Key）",
+        "placeholder": "粘贴快递 100 实时查询授权 Key",
+        "kind": "secret",
+        "required": true
+      }
+    ]
+  },
+  {
+    "templateCode": "bridge_store_sales",
+    "slugPrefix": "br_sales",
+    "tier": "L3",
+    "tierLabel": "系统桥接范本",
+    "name": "门店业绩与热销品查询",
+    "description": "对接企业自建收银/POS/ERP 接口，按门店与日期查询营收与热销品排行",
+    "icon": "bar-chart-3",
+    "category": "data_bi",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "PRO",
+    "targetIndustries": ["local_food", "retail", "beauty_health", "culture_tourism"],
+    "recommendedAgentCodes": ["multi_store_brain", "orchestrator"],
+    "testMode": "READONLY_QUERY",
+    "testModeDescription": "向查询接口发起只读探测请求，验证地址可达与鉴权有效",
+    "fields": [
+      {
+        "key": "endpointUrl",
+        "label": "业绩查询接口地址（HTTPS）",
+        "placeholder": "https://api.your-company.com/cyj/store-sales",
+        "kind": "url",
+        "required": true,
+        "helperText": "需支持 GET 查询参数 storeCode、startDate、endDate 并返回 JSON"
+      },
+      {
+        "key": "secret",
+        "label": "Bearer 访问令牌（可选）",
+        "placeholder": "若自建接口需 Bearer Token 鉴权请填写",
+        "kind": "secret",
+        "required": false
+      }
+    ]
+  },
+  {
+    "templateCode": "bridge_member_booking",
+    "slugPrefix": "br_member",
+    "tier": "L3",
+    "tierLabel": "系统桥接范本",
+    "name": "会员余额与预约档期查询",
+    "description": "对接自建会员/预约系统，接待客户时实时查询储值卡次余额与可约档期",
+    "icon": "calendar-check",
+    "category": "crm_im",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "PRO",
+    "targetIndustries": ["beauty_health", "education", "culture_tourism"],
+    "recommendedAgentCodes": ["wecom_basic", "orchestrator"],
+    "testMode": "READONLY_QUERY",
+    "testModeDescription": "向会员查询接口发起只读探测请求，验证地址可达与鉴权有效",
+    "fields": [
+      {
+        "key": "memberBalanceUrl",
+        "label": "会员余额查询地址（HTTPS）",
+        "placeholder": "https://api.your-company.com/cyj/member-balance",
+        "kind": "url",
+        "required": true,
+        "helperText": "需支持 GET 参数 phone 或 memberId 返回卡次余额 JSON"
+      },
+      {
+        "key": "bookingSlotsUrl",
+        "label": "可约档期查询地址（HTTPS，可选）",
+        "placeholder": "https://api.your-company.com/cyj/booking-slots",
+        "kind": "url",
+        "required": false,
+        "helperText": "不填则默认复用会员接口同域 /booking-slots 路径"
+      },
+      {
+        "key": "secret",
+        "label": "Bearer 访问令牌（可选）",
+        "placeholder": "若自建接口需 Bearer Token 鉴权请填写",
+        "kind": "secret",
+        "required": false
+      }
+    ]
+  },
+  {
+    "templateCode": "bridge_lead_ticket",
+    "slugPrefix": "br_ticket",
+    "tier": "L3",
+    "tierLabel": "系统桥接范本",
+    "name": "商机回传与业务工单写入",
+    "description": "将高意向商机与客户工单自动写入企业自建 CRM 或售后派单系统",
+    "icon": "send",
+    "category": "crm_im",
+    "transportType": "HTTP_BRIDGE",
+    "minPlanCode": "PRO",
+    "targetIndustries": ["home_service", "b2b_service", "ALL"],
+    "recommendedAgentCodes": ["radar", "orchestrator", "wecom_basic"],
+    "testMode": "DRY_RUN_PREFLIGHT",
+    "testModeDescription": "发送带 X-CYJ-Dry-Run: true 预检头的测试载荷，不写入生产工单",
+    "fields": [
+      {
+        "key": "endpointUrl",
+        "label": "工单写入接口地址（HTTPS）",
+        "placeholder": "https://api.your-company.com/cyj/lead-tickets",
+        "kind": "url",
+        "required": true,
+        "helperText": "需支持 POST JSON 载荷，并对 X-CYJ-Dry-Run: true 返回 2xx 预检成功"
+      },
+      {
+        "key": "secret",
+        "label": "Bearer 访问令牌（可选）",
+        "placeholder": "若自建接口需 Bearer Token 鉴权请填写",
+        "kind": "secret",
+        "required": false
+      }
+    ]
+  }
+]

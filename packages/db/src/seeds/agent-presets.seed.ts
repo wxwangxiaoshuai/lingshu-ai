@@ -175,7 +175,11 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     ],
     featuredSkillCodes: ['acq_viral_clone', 'acq_campaign_plan', 'acq_promo_copy'],
     boundSkillCodes: ['acq_viral_clone', 'acq_campaign_plan', 'acq_promo_copy', 'acq_invite_script'],
-    connectorPolicy: { mode: 'ALLOWLIST', allowedCategories: ['social_media'], allowedConnectorIds: [] },
+    connectorPolicy: {
+      mode: 'ALLOWLIST',
+      allowedCategories: ['social_media', 'office_general'],
+      allowedConnectorIds: [],
+    },
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['brand_product', 'marketing_campaign'],
@@ -200,6 +204,12 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
       },
       { packCode: 'open_web', access: 'FULL', preload: false },
       { packCode: 'sys_compliance', access: 'FULL', preload: false },
+      {
+        packCode: 'sys_overview',
+        access: 'TOOL_ALLOWLIST',
+        allowedToolNames: ['sys_weather_forecast'],
+        preload: true,
+      },
       { packCode: 'sys_nav', access: 'FULL', preload: true },
     ],
   },
@@ -236,7 +246,11 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
       'geo_intent_keyword_strategy',
       'geo_poi_consistency_audit',
     ],
-    connectorPolicy: { mode: 'ALLOWLIST', allowedCategories: ['local_life'], allowedConnectorIds: [] },
+    connectorPolicy: {
+      mode: 'ALLOWLIST',
+      allowedCategories: ['local_life', 'office_general'],
+      allowedConnectorIds: [],
+    },
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['brand_product', 'service_faq'],
@@ -296,7 +310,11 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
       'wecom_silence_wakeup',
       'wecom_moments_nurture',
     ],
-    connectorPolicy: { mode: 'ALLOWLIST', allowedCategories: ['crm_im'], allowedConnectorIds: [] },
+    connectorPolicy: {
+      mode: 'ALLOWLIST',
+      allowedCategories: ['crm_im', 'office_general', 'ecommerce_live'],
+      allowedConnectorIds: [],
+    },
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['service_faq', 'brand_product'],
@@ -340,7 +358,11 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     ],
     featuredSkillCodes: ['radar_comment_mining', 'radar_map_prospecting', 'radar_competitor_scout'],
     boundSkillCodes: ['radar_comment_mining', 'radar_map_prospecting', 'radar_competitor_scout'],
-    connectorPolicy: { mode: 'ALLOWLIST', allowedCategories: ['social_media'], allowedConnectorIds: [] },
+    connectorPolicy: {
+      mode: 'ALLOWLIST',
+      allowedCategories: ['social_media', 'office_general', 'crm_im'],
+      allowedConnectorIds: [],
+    },
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['brand_product', 'service_faq'],
@@ -441,7 +463,11 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
     ],
     featuredSkillCodes: ['bi_business_health_check', 'bi_trend_anomaly_alert', 'bi_periodic_review'],
     boundSkillCodes: ['bi_business_health_check', 'bi_trend_anomaly_alert', 'bi_periodic_review'],
-    connectorPolicy: { mode: 'ALLOWLIST', allowedCategories: ['data_bi'], allowedConnectorIds: [] },
+    connectorPolicy: {
+      mode: 'ALLOWLIST',
+      allowedCategories: ['data_bi', 'office_general'],
+      allowedConnectorIds: [],
+    },
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['store_operations'],
@@ -482,6 +508,7 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
       'skill_load',
       'compliance_check',
       'compliance_rewrite',
+      'connector_load',
       'handoff_to_agent',
     ],
     featuredSkillCodes: [
@@ -500,7 +527,11 @@ export const OFFICIAL_PRESET_SEEDS: readonly OfficialPresetSeedSpec[] = [
       'legal_dispute_emergency',
       'legal_debt_and_ipr_defense',
     ],
-    connectorPolicy: { mode: 'NONE', allowedCategories: [], allowedConnectorIds: [] },
+    connectorPolicy: {
+      mode: 'ALLOWLIST',
+      allowedCategories: ['office_general'],
+      allowedConnectorIds: [],
+    },
     kbPolicy: {
       mode: 'SCOPED',
       recommendedBizScopes: ['compliance_legal'],

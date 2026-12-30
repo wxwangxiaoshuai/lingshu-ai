@@ -15,6 +15,51 @@ export interface CompiledHttpToolDraft {
 
 const VALID_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const PLACEHOLDER_RE = /\{\{([a-zA-Z0-9_.-]+)\}\}/g;
+const EXACT_PLACEHOLDER_RE = /^\{\{([a-zA-Z0-9_.-]+)\}\}$/;
+
+/** 递归插值嵌套 bodyTemplate（整值占位符保留原始类型，内联占位符转为字符串） */
+function interpolateBodyValue(
+  node: unknown,
+  args: Record<string, unknown>,
+  consumedKeys: Set<string>,
+): { readonly value: unknown; readonly hadPlaceholder: boolean } {
+  if (typeof node === 'string') {
+    const exact = EXACT_PLACEHOLDER_RE.exec(node);
+    if (exact) {
+      const key = exact[1]!;
+      consumedKeys.add(key);
+      return { value: args[key] ?? null, hadPlaceholder: true };
+    }
+    let replaced = false;
+    const interpolated = node.replace(PLACEHOLDER_RE, (_m, key: string) => {
+      consumedKeys.add(key);
+      replaced = true;
+      const val = args[key];
+      return val === undefined || val === null ? '' : String(val);
+    });
+    return { value: interpolated, hadPlaceholder: replaced };
+  }
+  if (Array.isArray(node)) {
+    let hasAny = false;
+    const mapped = node.map((item) => {
+      const res = interpolateBodyValue(item, args, consumedKeys);
+      if (res.hadPlaceholder) hasAny = true;
+      return res.value;
+    });
+    return { value: mapped, hadPlaceholder: hasAny };
+  }
+  if (node && typeof node === 'object') {
+    let hasAny = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      const res = interpolateBodyValue(v, args, consumedKeys);
+      if (res.hadPlaceholder) hasAny = true;
+      out[k] = res.value;
+    }
+    return { value: out, hadPlaceholder: hasAny };
+  }
+  return { value: node, hadPlaceholder: false };
+}
 
 function sanitizeToolName(raw: string): string {
   return (
@@ -276,17 +321,52 @@ export function compileHttpRequest(
       urlObj.searchParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
     }
   } else {
-    const remaining: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(args)) {
-      if (!consumedKeys.has(k) && v !== undefined) remaining[k] = v;
-    }
-    if (spec.bodyTemplate && typeof spec.bodyTemplate === 'object' && !Array.isArray(spec.bodyTemplate)) {
-      body = JSON.stringify({ ...(spec.bodyTemplate as Record<string, unknown>), ...remaining });
-    } else if (Object.keys(remaining).length > 0) {
-      body = JSON.stringify(remaining);
-    }
-    if (body !== undefined && !headers['Content-Type'] && !headers['content-type']) {
-      headers['Content-Type'] = 'application/json';
+    if (spec.contentType === 'application/x-www-form-urlencoded') {
+      const formParams = new URLSearchParams();
+      for (const [k, v] of Object.entries(args)) {
+        if (consumedKeys.has(k) || v === undefined || v === null) continue;
+        formParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      }
+      body = formParams.toString();
+      if (!headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      }
+    } else if (spec.bodyTemplate !== undefined) {
+      const interpolated = interpolateBodyValue(spec.bodyTemplate, args, consumedKeys);
+      if (interpolated.hadPlaceholder) {
+        body =
+          typeof interpolated.value === 'string'
+            ? interpolated.value
+            : JSON.stringify(interpolated.value);
+      } else {
+        const remaining: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(args)) {
+          if (!consumedKeys.has(k) && v !== undefined) remaining[k] = v;
+        }
+        if (
+          spec.bodyTemplate &&
+          typeof spec.bodyTemplate === 'object' &&
+          !Array.isArray(spec.bodyTemplate)
+        ) {
+          body = JSON.stringify({ ...(spec.bodyTemplate as Record<string, unknown>), ...remaining });
+        } else if (Object.keys(remaining).length > 0) {
+          body = JSON.stringify(remaining);
+        }
+      }
+      if (body !== undefined && !headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+    } else {
+      const remaining: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(args)) {
+        if (!consumedKeys.has(k) && v !== undefined) remaining[k] = v;
+      }
+      if (Object.keys(remaining).length > 0) {
+        body = JSON.stringify(remaining);
+      }
+      if (body !== undefined && !headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/json';
+      }
     }
   }
 

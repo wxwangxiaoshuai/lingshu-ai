@@ -23,6 +23,8 @@ export const connectors = pgTable('connectors', {
   /** 连接器可见范围：MARKETPLACE 对商家可见；SYSTEM_INTERNAL 仅限平台内部服务端调度 */
   visibility: text('visibility').$type<ConnectorVisibility>().notNull().default('MARKETPLACE'),
   ownerUserId: text('owner_user_id'),
+  /** 官方轻量连接器模板编码（基于官方模板实例化创建时非空） */
+  templateCode: text('template_code'),
   slug: text('slug').notNull(),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),

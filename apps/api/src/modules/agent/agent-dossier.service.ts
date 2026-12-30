@@ -3,6 +3,7 @@ import type { ConnectorService } from '@lingshu/capability-hub';
 import {
   agentPresetRepository,
   agentSkillRepository,
+  capabilityConnectorRepository,
   kbRepository,
   storeRepository,
   tenantAgentBindingRepository,
@@ -26,6 +27,7 @@ import {
   isSkillVisibleToAgent,
   KB_BIZ_SCOPE_CATEGORY_LABELS,
   PLATFORM_TENANT_ID,
+  projectNativeAbilitiesForAgent,
   SKILL_CATEGORY_LABELS,
   TenantIndustrySchema,
   type AgentDossierDto,
@@ -42,7 +44,7 @@ import {
   buildKbPolicySummary,
   buildTab4BoundariesAndBilling,
   mergeVisibleSkillsForTenant,
-  projectDossierConnectors,
+  projectDossierExternalTools,
   resolveFeaturedSkillsForDossier,
 } from './agent-dossier.helpers.js';
 
@@ -296,10 +298,19 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
       const availableKbIdSet = new Set(availableKbs.map((kb) => kb.id));
       const visibleBoundKbIds = boundKbIdList.filter((id) => availableKbIdSet.has(id));
 
-      const connectorProjection = projectDossierConnectors({
-        ctx,
+      const nativeAbilities = projectNativeAbilitiesForAgent({
+        isOrchestrator,
+        systemPackBindings: version.harnessPolicy?.systemPackBindings,
+        allowedTools: version.allowedTools,
+      });
+
+      const externalTools = projectDossierExternalTools({
+        agentCode: target.agentCode,
+        isOrchestrator,
+        industry: parsedIndustry.success ? parsedIndustry.data : null,
+        planCode,
         policy: version.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY,
-        masteredSkills,
+        boundConnectorIds: tenantData.binding?.boundConnectorIds ?? null,
         visibleConnectors,
       });
 
@@ -358,6 +369,7 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
           }),
         },
         tab2_skillsAndData: {
+          nativeAbilities,
           skills: dossierSkills,
           kbPolicyMode: kbPolicy.mode,
           kbPolicySummary: buildKbPolicySummary(kbPolicy, isOrchestrator),
@@ -365,10 +377,11 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
           canAdjustKbBinding: !isOrchestrator && canManageConfig,
           boundKbIds: visibleBoundKbIds,
           availableKbs,
-          connectorPolicyMode: (version.connectorPolicy ?? DEFAULT_AGENT_CONNECTOR_POLICY).mode,
-          connectorPolicySummary: connectorProjection.summary,
-          allowedCategoryLabels: connectorProjection.allowedCategoryLabels,
-          connectors: connectorProjection.connectors,
+          canAdjustConnectorBinding: !isOrchestrator && canManageConfig,
+          boundConnectorIds: externalTools.boundConnectorIds,
+          tenantConnectors: externalTools.tenantConnectors,
+          personalConnectors: externalTools.personalConnectors,
+          recommendedTemplates: externalTools.recommendedTemplates,
         },
         tab3_collaboration: collab,
         tab4_permissionsAndBilling: {
@@ -380,12 +393,19 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
       };
     },
 
-    /** 商家端 Tab 2：更新单员工精准知识库绑定（空数组 = 回退平台默认 kbPolicy；总管家锁定禁止修改） */
-    async updateAgentKbBindingForMerchant(
+    /** 商家端 Tab 2：更新单员工知识库绑定与/或团队共享外部工具三态绑定（总管家锁定禁止修改） */
+    async updateAgentBindingForMerchant(
       ctx: TenantContext,
       agentCode: string,
-      boundKbIds: readonly string[],
-    ): Promise<{ readonly agentCode: string; readonly boundKbIds: readonly string[] }> {
+      input: {
+        readonly boundKbIds?: readonly string[];
+        readonly boundConnectorIds?: readonly string[] | null;
+      },
+    ): Promise<{
+      readonly agentCode: string;
+      readonly boundKbIds?: readonly string[];
+      readonly boundConnectorIds?: readonly string[] | null;
+    }> {
       const preset = await withPlatformAdminTransaction(deps.db, (tx) =>
         agentPresetRepository.findByCodePlatform(tx, agentCode),
       );
@@ -404,59 +424,98 @@ export function createAgentDossierService(deps: AgentDossierServiceDeps) {
         throw AppError.of({
           code: 'AGENT_ORCHESTRATOR_LOCKED',
           httpStatus: 422,
-          message: 'AI 经营总管家全局视野已锁定，不支持单独调整知识库绑定',
+          message: 'AI 经营总管家全局视野已锁定，不支持单独调整知识库或外部工具绑定',
         });
       }
 
-      const deduped = Array.from(new Set(boundKbIds));
-      const resultBoundKbIds = await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
-        const isOwner = ctx.role === 'tenant_owner';
-        const needsKbLookup = deduped.length > 0 || !isOwner;
-        let otherStoreKbIdSet = new Set<string>();
-        let preservedOtherStoreKbIds: string[] = [];
+      let resultBoundKbIds: string[] | undefined;
+      let resultBoundConnectorIds: string[] | null | undefined;
 
-        if (needsKbLookup) {
-          const [ownKbs, mountedKbIds, existingBinding] = await Promise.all([
-            kbRepository.listByTenant(tx, ctx.tenantId, { status: 'ACTIVE' }),
-            kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
-            isOwner
-              ? Promise.resolve(null)
-              : tenantAgentBindingRepository.findByAgentCode(tx, ctx.tenantId, agentCode),
-          ]);
-          const allowedIds = new Set<string>(mountedKbIds);
-          for (const kb of ownKbs) {
-            if (isOwner || kb.scope !== 'STORE_SCOPED' || kb.storeId === ctx.storeId) {
-              allowedIds.add(kb.id);
-            } else {
-              otherStoreKbIdSet.add(kb.id);
+      await withTenantTransaction(deps.db, ctx.tenantId, async (tx) => {
+        if (input.boundKbIds !== undefined) {
+          const deduped = Array.from(new Set(input.boundKbIds));
+          const isOwner = ctx.role === 'tenant_owner';
+          const needsKbLookup = deduped.length > 0 || !isOwner;
+          let otherStoreKbIdSet = new Set<string>();
+          let preservedOtherStoreKbIds: string[] = [];
+
+          if (needsKbLookup) {
+            const [ownKbs, mountedKbIds, existingBinding] = await Promise.all([
+              kbRepository.listByTenant(tx, ctx.tenantId, { status: 'ACTIVE' }),
+              kbRepository.listActiveMountedPlatformKbIds(tx, ctx.tenantId),
+              isOwner
+                ? Promise.resolve(null)
+                : tenantAgentBindingRepository.findByAgentCode(tx, ctx.tenantId, agentCode),
+            ]);
+            const allowedIds = new Set<string>(mountedKbIds);
+            for (const kb of ownKbs) {
+              if (isOwner || kb.scope !== 'STORE_SCOPED' || kb.storeId === ctx.storeId) {
+                allowedIds.add(kb.id);
+              } else {
+                otherStoreKbIdSet.add(kb.id);
+              }
+            }
+            if (deduped.length > 0) {
+              const invalidIds = deduped.filter((id) => !allowedIds.has(id));
+              if (invalidIds.length > 0) {
+                throw AppError.forbidden('包含无权访问、未挂载或已停用的知识库，无法绑定');
+              }
+            }
+            if (!isOwner && existingBinding) {
+              preservedOtherStoreKbIds = existingBinding.boundKbIds.filter((id) =>
+                otherStoreKbIdSet.has(id),
+              );
             }
           }
-          if (deduped.length > 0) {
-            const invalidIds = deduped.filter((id) => !allowedIds.has(id));
-            if (invalidIds.length > 0) {
-              throw AppError.forbidden('包含无权访问、未挂载或已停用的知识库，无法绑定');
-            }
-          }
-          // 店长仅可见本门店私域库与租户/官方库，保存时必须保留他店已绑定的 STORE_SCOPED 知识库
-          if (!isOwner && existingBinding) {
-            preservedOtherStoreKbIds = existingBinding.boundKbIds.filter((id) =>
-              otherStoreKbIdSet.has(id),
-            );
-          }
+
+          const mergedBoundKbIds = Array.from(new Set([...preservedOtherStoreKbIds, ...deduped]));
+          const updated = await tenantAgentBindingRepository.upsertBoundKbIds(tx, ctx.tenantId, {
+            agentCode,
+            boundKbIds: mergedBoundKbIds,
+            actorUserId: ctx.userId,
+          });
+          resultBoundKbIds = isOwner
+            ? updated.boundKbIds
+            : updated.boundKbIds.filter((id) => !otherStoreKbIdSet.has(id));
         }
 
-        const mergedBoundKbIds = Array.from(new Set([...preservedOtherStoreKbIds, ...deduped]));
-        const updated = await tenantAgentBindingRepository.upsertBoundKbIds(tx, ctx.tenantId, {
-          agentCode,
-          boundKbIds: mergedBoundKbIds,
-          actorUserId: ctx.userId,
-        });
-        return isOwner
-          ? updated.boundKbIds
-          : updated.boundKbIds.filter((id) => !otherStoreKbIdSet.has(id));
+        if (input.boundConnectorIds !== undefined) {
+          if (input.boundConnectorIds !== null && input.boundConnectorIds.length > 0) {
+            const dedupedConns = Array.from(new Set(input.boundConnectorIds));
+            const tenantMarketConns = await capabilityConnectorRepository.listByTenant(tx, ctx.tenantId, {
+              ownerScope: 'TENANT',
+              visibility: 'MARKETPLACE',
+            });
+            const allowedConnIds = new Set(tenantMarketConns.map((c) => c.id));
+            const invalidConnIds = dedupedConns.filter((id) => !allowedConnIds.has(id));
+            if (invalidConnIds.length > 0) {
+              throw AppError.forbidden('仅允许绑定本企业已创建的团队共享外部工具');
+            }
+          }
+          const updated = await tenantAgentBindingRepository.upsertBoundConnectorIds(tx, ctx.tenantId, {
+            agentCode,
+            boundConnectorIds: input.boundConnectorIds,
+            actorUserId: ctx.userId,
+          });
+          resultBoundConnectorIds = updated.boundConnectorIds ?? null;
+        }
       });
 
-      return { agentCode, boundKbIds: resultBoundKbIds };
+      return {
+        agentCode,
+        ...(resultBoundKbIds !== undefined ? { boundKbIds: resultBoundKbIds } : {}),
+        ...(resultBoundConnectorIds !== undefined ? { boundConnectorIds: resultBoundConnectorIds } : {}),
+      };
+    },
+
+    /** 向后兼容包装：仅更新知识库绑定 */
+    async updateAgentKbBindingForMerchant(
+      ctx: TenantContext,
+      agentCode: string,
+      boundKbIds: readonly string[],
+    ): Promise<{ readonly agentCode: string; readonly boundKbIds: readonly string[] }> {
+      const res = await this.updateAgentBindingForMerchant(ctx, agentCode, { boundKbIds });
+      return { agentCode, boundKbIds: res.boundKbIds ?? [] };
     },
   };
 }

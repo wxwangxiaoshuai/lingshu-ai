@@ -27,6 +27,7 @@ export interface CreateConnectorInput {
   readonly ownerScope: ConnectorOwnerScope;
   readonly visibility?: ConnectorVisibility;
   readonly ownerUserId?: UserId | null;
+  readonly templateCode?: string | null;
   readonly slug: string;
   readonly name: string;
   readonly description?: string;
@@ -195,6 +196,7 @@ export const capabilityConnectorRepository = {
         ownerScope: input.ownerScope,
         visibility: input.visibility ?? 'MARKETPLACE',
         ownerUserId: input.ownerScope === 'USER' ? (input.ownerUserId ?? input.actorUserId) : null,
+        templateCode: input.templateCode ?? null,
         slug: input.slug,
         name: input.name,
         description: input.description ?? '',

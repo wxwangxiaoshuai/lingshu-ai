@@ -9,6 +9,7 @@ import {
   ApiResult,
   AppError,
   BUSINESS_PROFILE_KEYS,
+  ConnectorIdSchema,
   HitlApprovalIdSchema,
   HitlApprovalStatusSchema,
   KbIdSchema,
@@ -93,9 +94,14 @@ const UpdateTenantSkillBodySchema = z.object({
   enabled: z.boolean().optional(),
 });
 
-const UpdateAgentBindingBodySchema = z.object({
-  boundKbIds: z.array(KbIdSchema).max(100),
-});
+const UpdateAgentBindingBodySchema = z
+  .object({
+    boundKbIds: z.array(KbIdSchema).max(100).optional(),
+    boundConnectorIds: z.array(ConnectorIdSchema).max(100).nullable().optional(),
+  })
+  .refine((v) => v.boundKbIds !== undefined || v.boundConnectorIds !== undefined, {
+    message: '至少提供 boundKbIds 或 boundConnectorIds 之一',
+  });
 
 const CreateMemoryBodySchema = z.object({
   scope: TenantAgentMemoryScopeSchema,
@@ -160,10 +166,10 @@ export function registerMerchantAgentGovernanceRoutes(
     }
     const { agentCode } = parseOrThrow(z.object({ agentCode: AiAgentCodeSchema }), req.params);
     const body = parseOrThrow(UpdateAgentBindingBodySchema, req.body ?? {});
-    const data = await deps.dossierService.updateAgentKbBindingForMerchant(
+    const data = await deps.dossierService.updateAgentBindingForMerchant(
       req.tenantContext!,
       agentCode,
-      body.boundKbIds,
+      body,
     );
     return reply.code(200).send(ApiResult.ok(data, req.traceId));
   });

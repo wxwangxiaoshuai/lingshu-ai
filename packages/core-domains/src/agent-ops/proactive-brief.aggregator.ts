@@ -14,6 +14,7 @@ import {
 import type { DesktopStatusQueryPort } from './desktop-status.port.js';
 import type { ProactiveCreditQueryPort } from './proactive-routine.service.js';
 import { computeBriefNaturalPeriodRange } from './proactive-schedule.domain.js';
+import type { WeatherIntelService } from './weather-intel.service.js';
 
 /** 经营简报单轮只读总结模型窄端口（供 apps/api 与 apps/job-worker 注入各自 modelRuntime） */
 export interface BriefSummaryModelPort {
@@ -34,6 +35,7 @@ export interface BusinessBriefAggregatorDeps {
   readonly creditQueryPort: ProactiveCreditQueryPort;
   readonly desktopStatusPort: DesktopStatusQueryPort;
   readonly briefModelPort?: BriefSummaryModelPort;
+  readonly weatherIntelService?: WeatherIntelService;
 }
 
 export interface BusinessBriefRunOutput {
@@ -63,7 +65,7 @@ export function createProactiveBriefAggregator(deps: BusinessBriefAggregatorDeps
       const storeId = routine.scope === 'STORE' ? routine.storeId : null;
       const filterUserId = routine.scope === 'USER' ? ownerCtx.userId : undefined;
 
-      const [stats, creditSummary, desktopStatus] = await Promise.all([
+      const [stats, creditSummary, desktopStatus, weatherSnapshot] = await Promise.all([
         withTenantTransaction(deps.db, ownerCtx.tenantId, (tx) =>
           proactiveMetricsRepository.getPeriodBriefStats(tx, ownerCtx.tenantId, {
             startUtc,
@@ -81,6 +83,9 @@ export function createProactiveBriefAggregator(deps: BusinessBriefAggregatorDeps
           storeId,
           userId: filterUserId,
         }),
+        deps.weatherIntelService
+          ? deps.weatherIntelService.getWeatherForContext(ownerCtx, { storeId }).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       const desktopMetricValue =
@@ -161,6 +166,7 @@ export function createProactiveBriefAggregator(deps: BusinessBriefAggregatorDeps
         `当前待办审批：${stats.pendingApprovalsCount} 项`,
         `本周期知识库更新文档：${stats.kbUpdatedCount} 篇`,
         `桌面端状态：${desktopMetricValue}`,
+        ...(weatherSnapshot ? [`门店天气与预警：${weatherSnapshot.businessTip}`] : []),
       ];
 
       let bullets: string[];
@@ -188,6 +194,7 @@ export function createProactiveBriefAggregator(deps: BusinessBriefAggregatorDeps
           stats.kbUpdatedCount > 0
             ? `本周期更新了 ${stats.kbUpdatedCount} 篇知识库资料，沉淀进度良好`
             : '本周期暂无知识库更新，可定期补充最新活动与话术',
+          ...(weatherSnapshot ? [weatherSnapshot.businessTip] : []),
         ];
         summaryText = `${periodLabel}经营简报已生成：待处理审批 ${stats.pendingApprovalsCount} 项，知识库更新 ${stats.kbUpdatedCount} 篇。`;
       }

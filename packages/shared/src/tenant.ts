@@ -436,6 +436,10 @@ export const RedisKeys = {
   ): string {
     return RedisKeys.tenant(tenantId, 'dashboard', `snap:${scopeHash}:${range}:${roleBucket}`);
   },
+  /** 平台级内置连接器脱敏响应缓存（ls:sys:platform_conn_cache:{slug}:{tool}:{argsHash}） */
+  platformConnectorCache(slug: string, toolName: string, argsHash: string): string {
+    return RedisKeys.system('platform_conn_cache', `${slug}:${toolName}:${argsHash}`);
+  },
   /** 905 平台级内置连接器 24h 脱敏响应缓存（ls:sys:legal_conn_cache:{slug}:{tool}:{argsHash}） */
   legalConnectorCache(slug: string, toolName: string, argsHash: string): string {
     return RedisKeys.system('legal_conn_cache', `${slug}:${toolName}:${argsHash}`);

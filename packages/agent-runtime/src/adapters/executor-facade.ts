@@ -152,6 +152,7 @@ export function createAgentRunExecutor(deps: AgentRunExecutorDeps) {
       if (!row) return null;
       return {
         boundKbIds: row.boundKbIds ?? [],
+        boundConnectorIds: row.boundConnectorIds ?? null,
         assignedSkillCodes: row.assignedSkillCodes ?? [],
         pinnedSkillCodes: row.pinnedSkillCodes ?? [],
       };

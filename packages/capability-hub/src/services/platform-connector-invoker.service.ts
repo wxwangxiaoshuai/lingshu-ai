@@ -105,11 +105,14 @@ export function buildCanonicalConnectorCacheKey(
 ): string {
   const canonical = JSON.stringify(canonicalizeValue(args));
   const hash = createHash('sha256').update(canonical).digest('hex').slice(0, 32);
-  return RedisKeys.legalConnectorCache(connectorSlug, toolName, hash);
+  return RedisKeys.platformConnectorCache(connectorSlug, toolName, hash);
 }
 
 /** 默认单次上游采购预估成本（微元整数，供管理端 7 天成本大盘观测） */
 function resolveToolCostMicros(connectorSlug: string, toolName: string): number {
+  if (connectorSlug === 'weather_intel') {
+    return 0;
+  }
   if (connectorSlug === 'qcc_mcp') {
     return toolName === 'qcc-ipr' ? 80_000 : 120_000;
   }

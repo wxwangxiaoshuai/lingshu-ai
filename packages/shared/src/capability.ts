@@ -122,12 +122,24 @@ export function validateConnectorAuthCombination(input: {
   return null;
 }
 
+/** HTTP-to-MCP 受控内置签名策略（封闭枚举，零外部脚本执行） */
+export const HTTP_SIGNING_STRATEGIES = [
+  'NONE',
+  'HMAC_SHA256_BODY_TIMESTAMP',
+  'HMAC_SHA256_QUERY_TIMESTAMP',
+  'MD5_FORM_PARAM_KEY_CUSTOMER',
+] as const;
+export const HttpSigningStrategySchema = z.enum(HTTP_SIGNING_STRATEGIES);
+export type HttpSigningStrategy = z.infer<typeof HttpSigningStrategySchema>;
+
 /** HTTP-to-MCP 单工具声明式请求规范 */
 export interface ConnectorHttpToolSpec {
   readonly method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   readonly urlTemplate: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly bodyTemplate?: unknown;
+  readonly contentType?: 'application/json' | 'application/x-www-form-urlencoded';
+  readonly signingStrategy?: HttpSigningStrategy;
   readonly jsonPathFilter?: string;
   readonly timeoutMs?: number;
 }
@@ -167,6 +179,9 @@ export interface ConnectorDto {
   readonly ownerScope: ConnectorOwnerScope;
   readonly visibility?: ConnectorVisibility;
   readonly ownerUserId: UserId | null;
+  readonly templateCode?: string | null;
+  readonly templateName?: string | null;
+  readonly equippedAgentCount?: number;
   readonly slug: string;
   readonly name: string;
   readonly description: string;

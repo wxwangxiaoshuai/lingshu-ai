@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>官方轻量协同连接器模板与员工能力展示简化 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">设计原则与架构</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">核心流程</a>
+        <a href="#sec-module">模块与决策</a>
+        <a href="#sec-code">变更与核心代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">官方轻量协同连接器模板与员工能力展示简化</h1>
+          <p class="hero-lead">
+            以零新建表、仅 2 个增量列的最小复杂度，沉淀 10 套可多实例一键复用的官方协同/行业/桥接模板与 1 项 0 积分平台天气底座，重构商家端数字员工「开箱即用本领 + 外部工具三态装备 + 原位去连接」闭环。
+          </p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 640 240" width="100%" role="img" aria-label="官方模板编译、三态员工装备与天气内置底座架构关系图">
+              <defs>
+                <marker id="arr-904" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--doc-brand)"/>
+                </marker>
+              </defs>
+              <!-- 左列：双资产入口 -->
+              <rect x="16" y="20" width="178" height="86" rx="10" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="105" y="45" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">10 套官方只读模板</text>
+              <text x="105" y="66" text-anchor="middle" font-size="11" fill="var(--doc-text)">L1 协同(5) · L2 行业(2)</text>
+              <text x="105" y="84" text-anchor="middle" font-size="11" fill="var(--doc-muted)">L3 桥接范本(3 · PRO+)</text>
+
+              <rect x="16" y="132" width="178" height="86" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border)" stroke-width="1.5" stroke-dasharray="5 3"/>
+              <text x="105" y="158" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">平台内置天气底座</text>
+              <text x="105" y="178" text-anchor="middle" font-size="11" fill="var(--doc-muted)">SYSTEM_INTERNAL · 0 积分</text>
+              <text x="105" y="196" text-anchor="middle" font-size="11" fill="var(--doc-muted)">90min 缓存 · 3s 静默降级</text>
+
+              <!-- 中列：编译/签名/安全测试 与 运行期三态桥接 -->
+              <rect x="234" y="20" width="174" height="86" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="321" y="45" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">安全编译与受控签名</text>
+              <text x="321" y="66" text-anchor="middle" font-size="11" fill="var(--doc-muted)">HMAC-SHA256 / MD5 枚举</text>
+              <text x="321" y="84" text-anchor="middle" font-size="11" fill="var(--doc-muted)">SSRF 防护 · 0 脏数据测试</text>
+
+              <rect x="234" y="132" width="174" height="86" rx="10" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="1.5"/>
+              <text x="321" y="158" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-brand)">运行期三态工具装配</text>
+              <text x="321" y="178" text-anchor="middle" font-size="11" fill="var(--doc-text)">NULL 默认 / [] 禁用 / 列表</text>
+              <text x="321" y="196" text-anchor="middle" font-size="11" fill="var(--doc-muted)">TENANT 隔离 USER 私有</text>
+
+              <!-- 右列：商家端双区与员工档案闭环 -->
+              <rect x="448" y="20" width="176" height="86" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="536" y="45" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">连接器中心双区视图</text>
+              <text x="536" y="66" text-anchor="middle" font-size="11" fill="var(--doc-muted)">已接入多实例 + 行业置顶库</text>
+              <text x="536" y="84" text-anchor="middle" font-size="11" fill="var(--doc-muted)">居中 Modal 配置 · 零抽屉</text>
+
+              <rect x="448" y="132" width="176" height="86" rx="10" fill="var(--doc-surface)" stroke="var(--doc-border)" stroke-width="1.5"/>
+              <text x="536" y="158" text-anchor="middle" font-size="13" font-weight="600" fill="var(--doc-text)">员工档案 · 本领与工具</text>
+              <text x="536" y="178" text-anchor="middle" font-size="11" fill="var(--doc-muted)">开箱即用本领 · 去技术噪音</text>
+              <text x="536" y="196" text-anchor="middle" font-size="11" fill="var(--doc-muted)">勾选装备 + 原位去连接</text>
+
+              <!-- 连线 -->
+              <line x1="194" y1="63" x2="230" y2="63" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-904)"/>
+              <line x1="408" y1="63" x2="444" y2="63" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-904)"/>
+              <line x1="321" y1="106" x2="321" y2="128" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-904)"/>
+              <line x1="194" y1="175" x2="230" y2="175" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-904)"/>
+              <line x1="448" y1="175" x2="412" y2="175" stroke="var(--doc-brand)" stroke-width="1.5" marker-end="url(#arr-904)"/>
+            </svg>
+          </div>
+          <figcaption>双形态官方连接器资产经受控编译、加密托管与三态绑定直连商家端与运行期</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch" aria-labelledby="h-arch">
+          <h2 id="h-arch"><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零新建表与最大复用</strong>：10 套官方只读模板作为强类型目录沉淀于共享契约包，实例化落库至既有 <code>connectors</code> 表（增量 1 列 <code>template_code</code>）；员工绑定复用 <code>tenant_agent_bindings</code> 表（增量 1 列可空 JSONB <code>bound_connector_ids</code>）；天气底座复刻 <code>SYSTEM_INTERNAL</code> 通道，直接复用管理端健康大盘、熔断器与凭证保险箱。</li>
+            <li><strong>事务外 I/O 与安全内建</strong>：MCP 工具发现、Webhook 连通探测与天气拉取全部位于数据库事务之外；所有密钥与加签密钥进入 AES-256-GCM 凭证保险箱，运行期与沙箱试跑统一经 <code>executeHttpBridgeTool</code> 在内存注入受控签名；面向运营角色输出 <code>TENANT</code> 连接器 DTO（列表与详情）时全量脱敏 <code>endpointConfig</code> 与 <code>toolsSnapshot</code> 的 Webhook 敏感令牌；<code>loadEnabledConnectors</code> 显式按 <code>visibility: 'MARKETPLACE'</code> 过滤以阻断 <code>SYSTEM_INTERNAL</code> 底座泄漏。</li>
+            <li><strong>三态隔离与隐私边界</strong>：<code>bound_connector_ids</code> 严格区分 <code>NULL</code>（默认推荐）、<code>[]</code>（明确禁止全部团队共享工具）与显式数组；仅允许写入本租户 <code>TENANT + MARKETPLACE</code> 连接器，<code>USER</code> 个人私有连接器绝不跨成员共享。</li>
+            <li><strong>源码去外部品牌化与 UI 门禁</strong>：全部源码标识符、文件名、模板编码与签名策略枚举采用中立技术/业务语义命名，中文产品名仅出现于面向用户的展示文案数据；前端严守零紫色、零原生表单控件、零抽屉居中 Modal 与业务层仅写布局类约束。</li>
+          </ul>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>跨端模块职责与单向依赖关系</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+    accTitle: 904 跨模块职责与依赖架构图
+    subgraph UI["商家端与共享组件 (apps/web-merchant + packages/ui)"]
+      CTab["ConnectorsTab 双区视图"]
+      TModal["ConnectorTemplateConfigModal 居中配置弹窗"]
+      DModal["AgentDossierModal Tab 2 本领与工具"]
+    end
+    subgraph Shared["契约与目录 SSOT (packages/shared)"]
+      TplCat["OFFICIAL_CONNECTOR_TEMPLATES (10套)"]
+      NatCat["NATIVE_ABILITY_CATALOG (15包 + 总管家6摘要)"]
+    end
+    subgraph CapHub["能力中台 (packages/capability-hub)"]
+      Compiler["template-compiler + http-signer"]
+      TplSvc["ConnectorTemplateService"]
+      Bridge["RuntimeBridgeService (三态过滤)"]
+      PlatInv["PlatformConnectorInvoker (weather_intel)"]
+    end
+    subgraph Core["API 与运行期 (apps/api + core-domains + workers)"]
+      Routes["merchant-capability &amp; governance routes"]
+      DossierSvc["AgentDossierService"]
+      WeatherSvc["WeatherIntelService"]
+      AgentRT["agent-runtime + proactive-brief + sys_overview"]
+    end
+    subgraph Store["持久化与缓存"]
+      PG[("PostgreSQL 16&lt;br/&gt;connectors / tenant_agent_bindings")]
+      Redis[("Redis&lt;br/&gt;90min天气缓存 / 熔断器")]
+    end
+
+    CTab --&gt; Routes
+    TModal --&gt; Routes
+    DModal --&gt; Routes
+    DModal -.-&gt;|原位去连接| TModal
+    Routes --&gt; TplSvc
+    Routes --&gt; DossierSvc
+    TplSvc --&gt; Compiler
+    TplSvc --&gt; PG
+    DossierSvc --&gt; Shared
+    DossierSvc --&gt; PG
+    AgentRT --&gt; Bridge
+    AgentRT --&gt; WeatherSvc
+    Bridge --&gt; Compiler
+    Bridge --&gt; PG
+    WeatherSvc --&gt; PlatInv
+    PlatInv --&gt; PG
+    PlatInv --&gt; Redis</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data" aria-labelledby="h-data">
+          <h2 id="h-data"><span data-icon="database" aria-hidden="true"></span>数据结构变更</h2>
+          <p>全库零新建表、零物理外键 DDL，仅在既有 <code>connectors</code> 与 <code>tenant_agent_bindings</code> 各新增 1 个带中文注释与部分索引的增量列，保持原有 FORCE RLS 与四重多租户隔离不变。</p>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>连接器主表、凭证保险箱与租户员工三态绑定逻辑关系（逻辑外键，零物理 FK）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>erDiagram
+    accTitle: 连接器实例与租户员工三态绑定 ER 图
+    connectors {
+      text id PK "连接器主键 conn_xxx"
+      text tenant_id "租户ID (平台行固定 tn_platform)"
+      text owner_scope "PLATFORM | TENANT | USER"
+      text visibility "MARKETPLACE | SYSTEM_INTERNAL"
+      text owner_user_id "USER归属用户ID"
+      text slug UK "作用域内唯一短标识"
+      text template_code "新增: 官方模板编码(自定义/内置为NULL)"
+      text transport_type "HTTP_BRIDGE | MCP_STREAMABLE_HTTP"
+      jsonb tools_snapshot "标准化工具快照与HITL级别"
+      text status "ACTIVE | DISABLED | SUSPENDED_BY_PLATFORM"
+    }
+    connector_credentials {
+      text id PK "凭证主键"
+      text tenant_id "租户ID"
+      text connector_id "逻辑外键 -&gt; connectors.id"
+      text auth_scope "PLATFORM_SHARED | TENANT_SHARED | USER_PERSONAL"
+      text auth_type "API_KEY | BEARER | BASIC | OAUTH_2_1"
+      text encrypted_payload "AES-256-GCM 密文(含可选签名密钥)"
+      text status "ACTIVE | REVOKED | EXPIRED"
+    }
+    tenant_agent_bindings {
+      text id PK "绑定主键 abind_xxx"
+      text tenant_id UK "租户ID (与 agent_code 联合唯一)"
+      text agent_code UK "专项数字员工编码"
+      jsonb bound_kb_ids "精准绑定知识库ID列表"
+      jsonb bound_connector_ids "新增可空三态: NULL默认 | []禁用 | 显式TENANT列表"
+      jsonb assigned_skill_codes "归属门店私有技能编码"
+      jsonb pinned_skill_codes "置顶私有技能编码(上限2席)"
+    }
+    connectors ||--o{ connector_credentials : "1:N 加密凭证(逻辑关联)"
+    tenant_agent_bindings }o--o{ connectors : "bound_connector_ids 仅引用 TENANT 实例"</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-flow" aria-labelledby="h-flow">
+          <h2 id="h-flow"><span data-icon="flow" aria-hidden="true"></span>核心数据流与失败恢复</h2>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>官方模板保存前安全测试与多实例实例化（含员工档案原位自动装备）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+    accTitle: 官方模板安全测试与多实例实例化时序图
+    actor User as 老板/店长/运营
+    participant Modal as 模板配置居中 Modal
+    participant Api as merchant-capability.routes
+    participant Svc as ConnectorTemplateService
+    participant Ext as 外部目标服务 (HTTPS)
+    participant PG as PostgreSQL (TenantTx)
+
+    User-&gt;&gt;Modal: 填写实例名、可见范围、地址与可选密钥
+    opt 点击「测试连通性」(硬超时 8s, 零写库)
+      Modal-&gt;&gt;Api: POST /connectors/templates/:code/test
+      Api-&gt;&gt;Svc: 校验 L3 套餐门禁 + SSRF + 编译探测载荷
+      Svc-&gt;&gt;Ext: 群发带测试标识消息 / MCP只读发现 / 只读查询 / dry-run预检
+      Ext--&gt;&gt;Svc: 返回 HTTP 状态与 JSON 业务码
+      Svc--&gt;&gt;Modal: 200 { ok, mode, durationMs, message }
+    end
+
+    User-&gt;&gt;Modal: 点击「保存并启用」
+    Modal-&gt;&gt;Api: POST /connectors/templates/:code/instantiate (+ bindAgentCode?)
+    Api-&gt;&gt;Svc: 校验角色权限(TENANT需connector.manage) / L3套餐 / 数量上限 / SSRF / bindAgentCode合法性
+    opt MCP 模板 (事务外执行外部 I/O)
+      Svc-&gt;&gt;Ext: discoverMcpTools (8s超时, 失败可跳过后续同步)
+    end
+    Svc-&gt;&gt;PG: 事务内写入 connectors(+template_code)
+    opt 携带静态凭证或加签密钥 (失败补偿软删新建实例)
+      Svc-&gt;&gt;PG: CredentialVault.upsertStaticCredential (AES-256-GCM)
+    end
+    opt 来自员工档案 bindAgentCode 且 ownerScope=TENANT 且有管理权限
+      Svc-&gt;&gt;PG: FOR UPDATE 原子更新 tenant_agent_bindings.bound_connector_ids
+    end
+    Svc--&gt;&gt;Modal: { connector, autoEquipped, equipNotice? }</pre>
+            </details>
+          </figure>
+
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>运行期外部工具装配优先级（三态绑定 ∩ 个人私有 ∩ L3 降级保护 ∩ 工作台单轮覆写）</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TD
+    accTitle: 运行期三态外部工具过滤与优先级流程图
+    S["运行期装配员工外部工具"] --&gt; P0{"connectorPolicy.mode === NONE?"}
+    P0 --&gt;|是| E0["返回空集 []"]
+    P0 --&gt;|否| P1{"工作台单轮全部屏蔽?&lt;br/&gt;selectedConnectorIds.length === 0"}
+    P1 --&gt;|是| E0
+    P1 --&gt;|否| L["读取 ACTIVE + installedEnabled 连接器&lt;br/&gt;PLATFORM 仅限 visibility=MARKETPLACE&lt;br/&gt;过滤套餐降级后无权的 L3 模板实例"]
+    L --&gt; Split{"按 ownerScope 分流"}
+    Split --&gt;|USER 个人私有| U["仅 ownerUserId === ctx.userId&lt;br/&gt;∩ isConnectorAllowedByPolicy"]
+    Split --&gt;|TENANT / PLATFORM| O{"是否总管家?"}
+    O --&gt;|是| OAll["全量通过"]
+    O --&gt;|否 专项员工| Tri{"boundConnectorIds 三态"}
+    Tri --&gt;|null 默认推荐| Pol["isConnectorAllowedByPolicy"]
+    Tri --&gt;|空数组 明确禁用| TEmp["TENANT 集为空 []&lt;br/&gt;绝不回退默认推荐"]
+    Tri --&gt;|非空数组| Exp["仅保留 boundConnectorIds 列表内实例"]
+    U --&gt; Union["合并 TENANT 集 ∪ USER 集"]
+    OAll --&gt; Union
+    Pol --&gt; Union
+    TEmp --&gt; Union
+    Exp --&gt; Union
+    Union --&gt; Wb{"工作台单轮指定 selectedConnectorIds?"}
+    Wb --&gt;|是| Final1["取交集 ∩ selectedConnectorIds"]
+    Wb --&gt;|否| Final2["按 connectorId ASCII 排序输出"]</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-module" aria-labelledby="h-module">
+          <h2 id="h-module"><span data-icon="module" aria-hidden="true"></span>模块契约与关键技术决策</h2>
+
+          <h3>核心技术取舍</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>决策项</th>
+                  <th>推荐方案与依据</th>
+                  <th>备选与代价</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>官方模板存储形态</td>
+                  <td>代码级只读目录（<code>packages/shared</code>）+ <code>connectors.template_code</code> 增量列；不混入 <code>PLATFORM</code> 运行行、不建模板 CRUD 表。</td>
+                  <td>新增模板随发版上线；备选建独立表与管理端 CRUD 属本期过度设计。</td>
+                  <td>已收敛</td>
+                </tr>
+                <tr>
+                  <td>在线多维表格协议定案</td>
+                  <td>飞书多维表格与钉钉 AI 表格统一采用 <code>MCP_STREAMABLE_HTTP</code>（粘贴连接地址 + 可选访问令牌，弹窗附获取指引），纯只读 <code>tools/list</code> 探测，免商家配应用与换票。</td>
+                  <td>依赖开启官方/云端 MCP；直连 REST 换票可作为后续增强演进。</td>
+                  <td>已确认定案</td>
+                </tr>
+                <tr>
+                  <td>群机器人加签与物流 MD5</td>
+                  <td>扩展封闭枚举 <code>HttpSigningStrategy</code>（3 种受控密码学协议）+ <code>authConfig.apiKeyIn='signing'</code> + <code>authConfig.signingMeta</code>，密钥走加密保险箱、内存签名、零新 npm 依赖。</td>
+                  <td>新签名协议需补枚举项；禁用任意脚本执行，避免割裂既有 <code>HTTP_BRIDGE</code> 审计与熔断。</td>
+                  <td>已确认定案</td>
+                </tr>
+                <tr>
+                  <td>天气底座挂载点与单供应商</td>
+                  <td>入 <code>connectors(SYSTEM_INTERNAL)</code>（<code>meterKey=null</code> 0 积分），一期收敛为高德天气单供应商实现，经 <code>PlatformConnectorInvokerPort</code> 窄端口解耦避免循环依赖，工具 <code>sys_weather_forecast</code> 挂入 <code>sys_overview</code>（获客官以 <code>TOOL_ALLOWLIST</code> 精确挂载）。</td>
+                  <td>不扩 <code>SystemCapabilityPackCode</code> 枚举；后续如需切换和风天气再配套补充端点模板与 LocationID 映射。</td>
+                  <td>已收敛</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>10 + 1 官方连接器资产技术矩阵</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>中立编码</th>
+                  <th>面向商家名称</th>
+                  <th>形态 / 分层 / 套餐</th>
+                  <th>协议与签名</th>
+                  <th>安全测试方式（≤ 8s）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>webhook_group_card</code></td>
+                  <td>飞书群机器人</td>
+                  <td>模板 · L1 · 全档位</td>
+                  <td><code>HTTP_BRIDGE</code> + 可选 <code>HMAC_SHA256_BODY_TIMESTAMP</code></td>
+                  <td>发测试标识消息，验 HTTP 2xx + <code>code===0</code></td>
+                </tr>
+                <tr>
+                  <td><code>webhook_group_markdown</code></td>
+                  <td>钉钉群机器人</td>
+                  <td>模板 · L1 · 全档位</td>
+                  <td><code>HTTP_BRIDGE</code> + 可选 <code>HMAC_SHA256_QUERY_TIMESTAMP</code></td>
+                  <td>发 Markdown 测试消息，验 HTTP 2xx + <code>errcode===0</code></td>
+                </tr>
+                <tr>
+                  <td><code>webhook_group_internal</code></td>
+                  <td>企微内部群机器人</td>
+                  <td>模板 · L1 · 全档位</td>
+                  <td><code>HTTP_BRIDGE</code> · 无加签</td>
+                  <td>发测试标识消息，验 HTTP 2xx + <code>errcode===0</code></td>
+                </tr>
+                <tr>
+                  <td><code>cloud_table_multi_base</code></td>
+                  <td>飞书多维表格</td>
+                  <td>模板 · L1 · 全档位</td>
+                  <td><code>MCP_STREAMABLE_HTTP</code> + 可选 <code>BEARER</code></td>
+                  <td>只读 <code>discoverMcpTools</code>（工具数 ≥ 1）</td>
+                </tr>
+                <tr>
+                  <td><code>cloud_table_smart_sheet</code></td>
+                  <td>钉钉 AI 表格</td>
+                  <td>模板 · L1 · 全档位</td>
+                  <td><code>MCP_STREAMABLE_HTTP</code> + 可选 <code>BEARER</code></td>
+                  <td>只读 <code>discoverMcpTools</code>（工具数 ≥ 1）</td>
+                </tr>
+                <tr>
+                  <td><code>form_workflow_table</code></td>
+                  <td>简道云业务表</td>
+                  <td>模板 · L2 · 全档位</td>
+                  <td><code>HTTP_BRIDGE</code> + <code>BEARER</code></td>
+                  <td>只读查询 <code>limit: 1</code>（0 写入）</td>
+                </tr>
+                <tr>
+                  <td><code>express_logistics_query</code></td>
+                  <td>快递 100 物流查询</td>
+                  <td>模板 · L2 · 全档位</td>
+                  <td><code>HTTP_BRIDGE</code> + <code>MD5_FORM_PARAM_KEY_CUSTOMER</code></td>
+                  <td>只读签名探测（验非鉴权/签名失败）</td>
+                </tr>
+                <tr>
+                  <td><code>bridge_store_sales</code></td>
+                  <td>门店业绩与热销品查询</td>
+                  <td>模板 · L3 · PRO+</td>
+                  <td><code>HTTP_BRIDGE</code> + 可选 <code>BEARER</code></td>
+                  <td>只读 <code>GET</code>/<code>HEAD</code> 探测</td>
+                </tr>
+                <tr>
+                  <td><code>bridge_member_booking</code></td>
+                  <td>会员余额与预约档期查询</td>
+                  <td>模板 · L3 · PRO+</td>
+                  <td><code>HTTP_BRIDGE</code> + 可选 <code>BEARER</code></td>
+                  <td>只读 <code>GET</code>/<code>HEAD</code> 探测</td>
+                </tr>
+                <tr>
+                  <td><code>bridge_lead_ticket</code></td>
+                  <td>商机回传与业务工单写入</td>
+                  <td>模板 · L3 · PRO+</td>
+                  <td><code>HTTP_BRIDGE</code> + 可选 <code>BEARER</code></td>
+                  <td>带 <code>X-CYJ-Dry-Run: true</code> 与 <code>isTest: true</code> 预检</td>
+                </tr>
+                <tr>
+                  <td><code>weather_intel</code></td>
+                  <td>天气与气象预警</td>
+                  <td>内置 · L2 · 全档位 0 积分</td>
+                  <td><code>SYSTEM_INTERNAL</code> / <code>PLATFORM_SHARED</code></td>
+                  <td>复用管理端沙箱与 7 天健康/熔断面板</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>新增与变更接口清单</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>接口</th>
+                  <th>权限与安全约束</th>
+                  <th>行为与返回要点</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>GET /api/v1/merchant/connectors/templates</code></td>
+                  <td><code>workspace.chat</code>（允许冻结只读）</td>
+                  <td>返回按租户行业置顶的 10 套官方模板目录、<code>requiresUpgrade</code> 与每模板已建实例数。</td>
+                </tr>
+                <tr>
+                  <td><code>POST /api/v1/merchant/connectors/templates/:code/test</code></td>
+                  <td><code>workspace.chat</code> + L3 套餐门禁 + SSRF</td>
+                  <td>8 秒硬超时安全探测，零写库零明文日志，返回脱敏可读测试结果。</td>
+                </tr>
+                <tr>
+                  <td><code>POST /api/v1/merchant/connectors/templates/:code/instantiate</code></td>
+                  <td><code>TENANT</code> 需 <code>connector.manage</code>；L3 需 PRO+</td>
+                  <td>事务外 MCP 发现，事务内创建实例 + 加密入库凭证 + 可选原子装备至专项员工。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/merchant/connectors</code></td>
+                  <td><code>workspace.chat</code> + 运营脱敏</td>
+                  <td>扩展 <code>templateCode</code>、<code>templateName</code>、<code>equippedAgentCount</code>；无管理权时脱敏 <code>TENANT</code> URL 令牌。</td>
+                </tr>
+                <tr>
+                  <td><code>GET /api/v1/merchant/agent/presets/:agentCode/dossier</code></td>
+                  <td><code>workspace.chat</code></td>
+                  <td>Tab 2 返回 <code>nativeAbilities</code>、三态 <code>boundConnectorIds</code>、<code>tenantConnectors</code>、<code>personalConnectors</code> 与最多 3 条 <code>recommendedTemplates</code>，移除底层策略黑话。</td>
+                </tr>
+                <tr>
+                  <td><code>PUT /api/v1/merchant/agent/presets/:agentCode/binding</code></td>
+                  <td><code>agent.config.manage</code>；禁总管家</td>
+                  <td>支持按需更新 <code>boundKbIds</code> 或三态 <code>boundConnectorIds</code>（校验仅允许本租户 <code>TENANT + MARKETPLACE</code> ID）。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code" aria-labelledby="h-code">
+          <h2 id="h-code"><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+
+          <pre><code class="language-diff">+ packages/shared/src/connector-templates.ts                   # 10套官方只读模板目录、行业置顶与岗位推荐纯函数
++ packages/shared/src/native-ability-catalog.ts                # 15业务包+总管家6摘要「开箱即用本领」映射目录
+! packages/shared/src/capability.ts                            # 新增 HttpSigningStrategy 枚举、ConnectorDto 模板/装备字段
+! packages/shared/src/agent-team.ts                            # AgentDossierDto Tab 2 重构(移除底层策略噪音)
++ packages/db/migrations/0072_connector_templates_and_agent_binding.sql  # connectors.template_code + bound_connector_ids 可空三态列
+! packages/db/src/repositories/tenant-agent-binding.repo.ts    # 三态写入、原位装备行锁追加与软删保 NULL 清理
+! packages/db/src/seeds/capability-connectors.seed.ts          # 预置 weather_intel SYSTEM_INTERNAL 0积分天气底座
+! packages/db/src/seeds/agent-presets.seed.ts                  # 升级 8 位官方员工默认 connectorPolicy 与获客官天气工具挂载
++ packages/capability-hub/src/domain/http-signer.ts            # 受控 HMAC-SHA256 / MD5 签名纯函数(node:crypto)
++ packages/capability-hub/src/domain/template-compiler.ts      # 10套官方蓝图编译与 SSRF/字段校验
++ packages/capability-hub/src/services/connector-template.service.ts # 套餐门禁、安全测试与多实例实例化
+! packages/capability-hub/src/domain/http-compiler.ts          # 嵌套 bodyTemplate 递归插值与表单编码
+! packages/capability-hub/src/services/runtime-bridge.service.ts # filterScopedConnectors 三态+USER+L3降级+929覆写
+! packages/agent-runtime/src/core/engine-prepare.ts            # 透传 tenantBinding.boundConnectorIds 至 capabilityProvider
++ packages/core-domains/src/agent-ops/weather-intel.service.ts # 三级城市解析、90min缓存、3s超时与静默降级
+! packages/core-domains/src/agent-ops/proactive-brief.aggregator.ts # 经营早报融入天气预警
+! apps/api/src/modules/capability/merchant-capability.routes.ts # 模板目录/测试/实例化路由(位于 :id 之前)
+! apps/api/src/modules/agent/agent-dossier.service.ts          # 原生本领投影、三态绑定写入与原位推荐
+! packages/ui/src/ai/agent-dossier-modal.tsx                   # Tab 2「本领与工具」三态草稿与原位去连接回调
++ apps/web-merchant/src/pages/agents/ConnectorTemplateConfigModal.tsx # 居中配置弹窗(零抽屉、仅布局类)
++ apps/web-merchant/src/pages/agents/ConnectorUpgradeGuideModal.tsx   # L3 套餐温和升级引导弹窗
+! apps/web-merchant/src/pages/agents/ConnectorsTab.tsx         # 已接入外部工具 + 行业置顶官方模板库双区</code></pre>
+
+          <div data-tabs>
+            <div role="tablist" aria-label="核心拟议代码片段切换">
+              <button type="button" role="tab" aria-selected="true">SQL 增量迁移</button>
+              <button type="button" role="tab" aria-selected="false">受控签名器</button>
+              <button type="button" role="tab" aria-selected="false">运行期三态过滤</button>
+              <button type="button" role="tab" aria-selected="false">天气底座服务</button>
+            </div>
+
+            <div role="tabpanel">
+              <p><strong>拟议代码</strong> · <code>packages/db/migrations/0072_connector_templates_and_agent_binding.sql</code></p>
+              <pre><code class="language-sql">ALTER TABLE connectors
+  ADD COLUMN IF NOT EXISTS template_code TEXT;
+
+COMMENT ON COLUMN connectors.template_code IS
+  '官方轻量连接器模板编码（基于官方模板实例化创建时非空，自定义与平台内置连接器为 NULL）';
+
+CREATE INDEX IF NOT EXISTS idx_connectors_tenant_template
+  ON connectors (tenant_id, template_code)
+  WHERE deleted_at IS NULL AND template_code IS NOT NULL;
+
+ALTER TABLE tenant_agent_bindings
+  ADD COLUMN IF NOT EXISTS bound_connector_ids JSONB DEFAULT NULL;
+
+COMMENT ON COLUMN tenant_agent_bindings.bound_connector_ids IS
+  '专项数字员工装备的团队共享连接器三态数组：NULL=默认推荐，[]=明确禁用，非空=仅允许所选 TENANT 实例';
+
+CREATE INDEX IF NOT EXISTS idx_tenant_agent_bindings_bound_connectors_gin
+  ON tenant_agent_bindings USING GIN (bound_connector_ids jsonb_path_ops)
+  WHERE bound_connector_ids IS NOT NULL;</code></pre>
+            </div>
+
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong> · <code>packages/capability-hub/src/domain/http-signer.ts</code></p>
+              <pre><code class="language-typescript">export function applyHttpSigning(input: HttpSigningInput): SignableHttpRequest {
+  if (input.strategy === 'NONE') return input.request;
+  const secret = input.signingSecret?.trim();
+  if (!secret) {
+    throw AppError.of({
+      code: 'CONNECTOR_AUTH_REQUIRED',
+      httpStatus: 401,
+      message: '缺少接口签名密钥，请检查连接器凭证配置',
+    });
+  }
+  const nowMs = input.nowMs ?? Date.now();
+
+  if (input.strategy === 'HMAC_SHA256_BODY_TIMESTAMP') {
+    const timestamp = String(Math.floor(nowMs / 1000));
+    const sign = createHmac('sha256', `${timestamp}\n${secret}`).update('').digest('base64');
+    const parsedBody = input.request.body ? JSON.parse(input.request.body) : {};
+    return {
+      url: input.request.url,
+      headers: { ...input.request.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...parsedBody, timestamp, sign }),
+    };
+  }
+
+  if (input.strategy === 'HMAC_SHA256_QUERY_TIMESTAMP') {
+    const timestamp = String(nowMs);
+    const sign = createHmac('sha256', secret).update(`${timestamp}\n${secret}`).digest('base64');
+    const urlObj = new URL(input.request.url);
+    urlObj.searchParams.set('timestamp', timestamp);
+    urlObj.searchParams.set('sign', sign);
+    return { url: urlObj.toString(), headers: { ...input.request.headers }, body: input.request.body };
+  }
+
+  if (input.strategy === 'MD5_FORM_PARAM_KEY_CUSTOMER') {
+    const customer = input.signingMeta?.customer?.trim();
+    if (!customer) throw AppError.validation({ customer: ['缺少物流接口商户编号（customer）配置'] });
+    const paramJson = JSON.stringify(input.args);
+    const sign = createHash('md5').update(`${paramJson}${secret}${customer}`, 'utf8').digest('hex').toUpperCase();
+    const formBody = new URLSearchParams({ customer, sign, param: paramJson }).toString();
+    return {
+      url: input.request.url,
+      headers: { ...input.request.headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: formBody,
+    };
+  }
+  return input.request;
+}</code></pre>
+            </div>
+
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong> · <code>packages/capability-hub/src/services/runtime-bridge.service.ts</code></p>
+              <pre><code class="language-typescript">// P0-1 隔离修复：仅加载 MARKETPLACE 平台官方连接器，严禁泄漏 SYSTEM_INTERNAL
+const officialRows = await withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =&gt;
+  capabilityConnectorRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
+    ownerScope: 'PLATFORM', visibility: 'MARKETPLACE', status: 'ACTIVE',
+  }),
+);
+
+export function filterScopedConnectors&lt;T extends { readonly row: ConnectorRow }&gt;(
+  enabled: readonly T[],
+  opts: {
+    readonly selectedConnectorIds?: readonly string[];
+    readonly connectorPolicy?: AgentConnectorPolicy;
+    readonly agentScope?: { readonly isOrchestrator: boolean; readonly boundConnectorIds: readonly string[] | null };
+    readonly planCode?: PlanCode;
+  },
+): T[] {
+  if (opts.connectorPolicy?.mode === 'NONE') return [];
+  if (opts.selectedConnectorIds !== undefined &amp;&amp; opts.selectedConnectorIds.length === 0) return [];
+
+  const selectedSet = opts.selectedConnectorIds ? new Set(opts.selectedConnectorIds) : null;
+  const boundSet =
+    opts.agentScope &amp;&amp; !opts.agentScope.isOrchestrator &amp;&amp; opts.agentScope.boundConnectorIds !== null
+      ? new Set(opts.agentScope.boundConnectorIds)
+      : null;
+
+  return enabled.filter(({ row }) =&gt; {
+    if (isRowBlockedByTemplatePlan(row, opts.planCode)) return false;
+    if (selectedSet &amp;&amp; !selectedSet.has(row.id)) return false;
+    if (row.ownerScope === 'USER') {
+      return !opts.connectorPolicy || isConnectorAllowedByPolicy(row, opts.connectorPolicy);
+    }
+    if (boundSet !== null) return boundSet.has(row.id);
+    return !opts.connectorPolicy || isConnectorAllowedByPolicy(row, opts.connectorPolicy);
+  });
+}
+// resolveConnectorTools / resolveToolsForSkill 均复用 filterScopedConnectors，
+// resolveSingleTool 同步校验 isRowBlockedByTemplatePlan(hit.row, ctx.entitlements?.planCode)</code></pre>
+            </div>
+
+            <div role="tabpanel" hidden>
+              <p><strong>拟议代码</strong> · <code>packages/core-domains/src/agent-ops/weather-intel.service.ts</code></p>
+              <pre><code class="language-typescript">const WEATHER_CACHE_TTL_SECONDS = 5_400; // 90 分钟平台级缓存
+const WEATHER_TIMEOUT_MS = 3_000;        // 3 秒硬超时
+
+async function getWeatherForContext(
+  ctx: TenantContext,
+  opts?: { readonly explicitCity?: string; readonly storeId?: string | null },
+): Promise&lt;WeatherForecastSnapshot | null&gt; {
+  const city = await resolveTargetCity(ctx, opts); // 提问城市 &gt; 选中门店城市 &gt; 租户默认门店城市
+  if (!city) return null;
+  try {
+    let cityCode = lookupStaticCityAdcode(city);
+    if (!cityCode) {
+      const district = await platformInvoker.invoke&lt;Record&lt;string, unknown&gt;&gt;({
+        tenantId: ctx.tenantId, userId: ctx.userId, traceId: ctx.traceId,
+        connectorSlug: 'weather_intel', toolName: 'resolve_city_adcode',
+        args: { city }, cacheTtlSeconds: 86_400, timeoutMs: WEATHER_TIMEOUT_MS,
+      });
+      if (!district.ok) return null;
+      cityCode = extractAdcodeFromDistrictResponse(district.data) ?? city;
+    }
+    const res = await platformInvoker.invoke&lt;Record&lt;string, unknown&gt;&gt;({
+      tenantId: ctx.tenantId, userId: ctx.userId, traceId: ctx.traceId,
+      connectorSlug: 'weather_intel', toolName: 'get_city_weather',
+      args: { cityCode }, cacheTtlSeconds: WEATHER_CACHE_TTL_SECONDS, timeoutMs: WEATHER_TIMEOUT_MS,
+    });
+    return res.ok ? normalizeWeatherPayload(city, res.data, res.cacheHit) : null;
+  } catch {
+    return null; // 未配凭证/超时/熔断/异常均静默降级，绝不阻塞主流程
+  }
+}</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="sec-summary" aria-labelledby="h-summary">
+          <h2 id="h-summary"><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>
+            本方案以零新建表、仅 2 个数据库增量列和代码级只读模板目录完成 904 全部 11 项官方连接器资产与员工能力展示升级，充分复用既有加密凭证保险箱、SSRF 守卫、MCP/HTTP 桥接与管理端 7 天熔断观测体系。核心取舍在于：在线多维表格采用 <code>MCP_STREAMABLE_HTTP</code> 免除商家开放平台换票门槛、以封闭密码学签名枚举覆盖群机器人加签与物流 MD5、以及用可空 JSONB <code>bound_connector_ids</code> 精准表达员工装备三态并与个人私有/工作台单轮覆写正交解耦。
+          </p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

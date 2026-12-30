@@ -283,6 +283,8 @@ export const tenantAgentBindings = pgTable(
     tenantId: text('tenant_id').notNull(),
     agentCode: text('agent_code').notNull(),
     boundKbIds: jsonb('bound_kb_ids').$type<string[]>().notNull().default([]),
+    /** 专项员工外部工具三态绑定：null=跟随岗位默认推荐，[]=明确禁用，非空=显式列表 */
+    boundConnectorIds: jsonb('bound_connector_ids').$type<string[] | null>().default(null),
     assignedSkillCodes: jsonb('assigned_skill_codes').$type<string[]>().notNull().default([]),
     pinnedSkillCodes: jsonb('pinned_skill_codes').$type<string[]>().notNull().default([]),
     updatedBy: text('updated_by'),

@@ -1,7 +1,7 @@
 import type {
   AgentDossierDto,
-  DossierConnectorItemDto,
   DossierProgressiveTrustItemDto,
+  DossierRecommendedTemplateDto,
   FeaturedSkillCardDto,
 } from '@lingshu/shared';
 import { ArrowUpRight } from 'lucide-react';
@@ -33,7 +33,14 @@ export interface AgentDossierModalProps {
   readonly onPrimaryAction?: (dossier: AgentDossierDto) => void;
   readonly onUpgrade?: (dossier: AgentDossierDto) => void;
   readonly onSaveKbBinding?: (agentCode: string, boundKbIds: readonly string[]) => Promise<void> | void;
-  readonly onConnectConnector?: (connector: DossierConnectorItemDto) => void;
+  readonly onSaveConnectorBinding?: (
+    agentCode: string,
+    boundConnectorIds: readonly string[] | null,
+  ) => Promise<void> | void;
+  readonly onConnectTemplate?: (
+    template: DossierRecommendedTemplateDto,
+    dossier: AgentDossierDto,
+  ) => void;
   readonly onRevokeTrust?: (item: DossierProgressiveTrustItemDto, dossier: AgentDossierDto) => Promise<void> | void;
   readonly revokingTrustId?: string | null;
 }
@@ -43,6 +50,31 @@ const ACCESS_TAG_META = {
   TEMP_HIRE_ALLOWED: { tone: 'blue' as const, label: '按次雇佣' },
   DENIED: { tone: 'gray' as const, label: '未包含' },
 };
+
+/** 三态绑定严格相等比较：明确区分 null（默认推荐）与 []（明确禁用） */
+function areTriStateBindingsEqual(
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  if (a.length !== b.length) return false;
+  const setA = new Set(a);
+  return b.every((id) => setA.has(id));
+}
+
+function toggleConnectorTriState(input: {
+  readonly draft: readonly string[] | null;
+  readonly defaultRecommendedIds: readonly string[];
+  readonly connectorId: string;
+  readonly checked: boolean;
+}): string[] {
+  const base = input.draft === null ? [...input.defaultRecommendedIds] : [...input.draft];
+  if (input.checked) {
+    return base.includes(input.connectorId) ? base : [...base, input.connectorId];
+  }
+  return base.filter((id) => id !== input.connectorId);
+}
 
 /** 4 Tab 固定视口数字员工职业档案弹窗（951 stable viewport + 自然唤醒眨眼 + 动态 Footer 主按钮） */
 export function AgentDossierModal({
@@ -56,7 +88,8 @@ export function AgentDossierModal({
   onPrimaryAction,
   onUpgrade,
   onSaveKbBinding,
-  onConnectConnector,
+  onSaveConnectorBinding,
+  onConnectTemplate,
   onRevokeTrust,
   revokingTrustId,
 }: AgentDossierModalProps) {
@@ -65,6 +98,8 @@ export function AgentDossierModal({
   const [wakeToken, setWakeToken] = useState(0);
   const [draftBoundKbIds, setDraftBoundKbIds] = useState<string[]>([]);
   const [kbSaving, setKbSaving] = useState(false);
+  const [draftBoundConnectorIds, setDraftBoundConnectorIds] = useState<string[] | null>(null);
+  const [connectorSaving, setConnectorSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -78,12 +113,30 @@ export function AgentDossierModal({
     setDraftBoundKbIds([...(dossier?.tab2_skillsAndData.boundKbIds ?? [])]);
   }, [dossier?.header.agentCode, dossier?.tab2_skillsAndData.boundKbIds]);
 
+  useEffect(() => {
+    const raw = dossier?.tab2_skillsAndData.boundConnectorIds;
+    setDraftBoundConnectorIds(raw === undefined || raw === null ? null : [...raw]);
+  }, [dossier?.header.agentCode, dossier?.tab2_skillsAndData.boundConnectorIds]);
+
   const kbDirty = useMemo(() => {
     const orig = dossier?.tab2_skillsAndData.boundKbIds ?? [];
     if (orig.length !== draftBoundKbIds.length) return true;
     const origSet = new Set(orig);
     return draftBoundKbIds.some((id) => !origSet.has(id));
   }, [dossier?.tab2_skillsAndData.boundKbIds, draftBoundKbIds]);
+
+  const connectorDirty = useMemo(() => {
+    const orig = dossier?.tab2_skillsAndData.boundConnectorIds ?? null;
+    return !areTriStateBindingsEqual(orig, draftBoundConnectorIds);
+  }, [dossier?.tab2_skillsAndData.boundConnectorIds, draftBoundConnectorIds]);
+
+  const defaultRecommendedConnectorIds = useMemo(
+    () =>
+      (dossier?.tab2_skillsAndData.tenantConnectors ?? [])
+        .filter((c) => c.isRecommendedByDefault)
+        .map((c) => c.id),
+    [dossier?.tab2_skillsAndData.tenantConnectors],
+  );
 
   const skills = dossier?.tab1_capabilities.featuredSkills ?? [];
   const activeIndex = Math.max(0, Math.min(selectedSkillIdx, skills.length - 1));
@@ -96,6 +149,16 @@ export function AgentDossierModal({
       await onSaveKbBinding(dossier.header.agentCode, draftBoundKbIds);
     } finally {
       setKbSaving(false);
+    }
+  };
+
+  const handleSaveConnectorBinding = async () => {
+    if (!dossier || !onSaveConnectorBinding) return;
+    setConnectorSaving(true);
+    try {
+      await onSaveConnectorBinding(dossier.header.agentCode, draftBoundConnectorIds);
+    } finally {
+      setConnectorSaving(false);
     }
   };
 
@@ -232,7 +295,7 @@ export function AgentDossierModal({
               },
               {
                 value: 'skillsAndData',
-                label: '技能与资料',
+                label: '本领与工具',
                 content: (
                   <DossierSkillsAndDataTab
                     dossier={dossier}
@@ -246,7 +309,24 @@ export function AgentDossierModal({
                     }}
                     onResetKbDefault={() => setDraftBoundKbIds([])}
                     onSaveKbBinding={handleSaveKb}
-                    onConnectConnector={onConnectConnector}
+                    draftBoundConnectorIds={draftBoundConnectorIds}
+                    connectorDirty={connectorDirty}
+                    connectorSaving={connectorSaving}
+                    onToggleConnector={(connectorId, checked) => {
+                      setDraftBoundConnectorIds((prev) =>
+                        toggleConnectorTriState({
+                          draft: prev,
+                          defaultRecommendedIds: defaultRecommendedConnectorIds,
+                          connectorId,
+                          checked,
+                        }),
+                      );
+                    }}
+                    onResetConnectorDefault={() => setDraftBoundConnectorIds(null)}
+                    onSaveConnectorBinding={handleSaveConnectorBinding}
+                    onConnectTemplate={
+                      onConnectTemplate ? (tpl) => onConnectTemplate(tpl, dossier) : undefined
+                    }
                   />
                 ),
               },

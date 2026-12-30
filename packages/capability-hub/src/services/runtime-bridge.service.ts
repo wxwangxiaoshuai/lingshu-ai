@@ -3,8 +3,10 @@ import { calculateUsageMetering } from '@lingshu/billing';
 import {
   AppError,
   connectorFailure,
+  findOfficialConnectorTemplate,
   hasPermission,
   IdFactory,
+  isTemplateAllowedByPlan,
   PLATFORM_TENANT_ID,
   type A2UIV1Message,
   type AgentConnectorPolicy,
@@ -16,6 +18,7 @@ import {
   type HitlLevel,
   type Logger,
   type PermissionCode,
+  type PlanCode,
   type SessionId,
   type SurfaceId,
   type TenantContext,
@@ -146,6 +149,13 @@ function buildCreditInsufficientCard(requiredPoints: number, availablePoints: nu
   };
 }
 
+/** 运行期数字员工外部工具三态装配上下文 */
+export interface RuntimeAgentConnectorScope {
+  readonly isOrchestrator: boolean;
+  /** 三态：null=跟随岗位默认推荐；[]=明确禁止所有 TENANT 连接器；非空=显式允许列表 */
+  readonly boundConnectorIds: readonly string[] | null;
+}
+
 /** 判定连接器是否在员工连接器权限上界策略（connectorPolicy）允许范围内（P0-1） */
 export function isConnectorAllowedByPolicy(
   connector: { readonly id: string; readonly slug: string; readonly category: string },
@@ -159,6 +169,63 @@ export function isConnectorAllowedByPolicy(
   return policy.allowedCategories.includes(connector.category as ConnectorCapabilityCategory);
 }
 
+/** L3 模板降级运行期拦截判定（BR-02） */
+export function isRowBlockedByTemplatePlan(row: Pick<ConnectorRow, 'templateCode'>, planCode?: PlanCode): boolean {
+  if (!row.templateCode || !planCode) return false;
+  const tpl = findOfficialConnectorTemplate(row.templateCode);
+  return Boolean(tpl && !isTemplateAllowedByPlan(tpl, planCode));
+}
+
+/**
+ * 运行期外部连接器三态过滤纯函数（FR-06 / BR-04）：
+ * 1. connectorPolicy.mode === 'NONE' -> []
+ * 2. 工作台 929 单轮屏蔽 selectedConnectorIds=[] -> []
+ * 3. L3 模板套餐降级拦截
+ * 4. 工作台 929 单轮显式点选交集（最高优先级）
+ * 5. USER 个人私有连接器不受租户 boundConnectorIds 影响，仅受岗位上界约束
+ * 6. TENANT / PLATFORM：总管家或 boundConnectorIds===null 走默认策略；专项员工显式绑定（含 []）严格按绑定列表
+ */
+export function filterScopedConnectors<T extends { readonly row: ConnectorRow }>(
+  enabled: readonly T[],
+  opts: {
+    readonly selectedConnectorIds?: readonly string[];
+    readonly connectorPolicy?: AgentConnectorPolicy;
+    readonly agentScope?: RuntimeAgentConnectorScope;
+    readonly planCode?: PlanCode;
+  },
+): T[] {
+  if (opts.connectorPolicy?.mode === 'NONE') return [];
+  if (opts.selectedConnectorIds !== undefined && opts.selectedConnectorIds.length === 0) return [];
+
+  const selectedSet = opts.selectedConnectorIds ? new Set(opts.selectedConnectorIds) : null;
+  const boundSet =
+    opts.agentScope && !opts.agentScope.isOrchestrator && opts.agentScope.boundConnectorIds !== null
+      ? new Set(opts.agentScope.boundConnectorIds)
+      : null;
+
+  return enabled.filter(({ row }) => {
+    if (isRowBlockedByTemplatePlan(row, opts.planCode)) return false;
+    if (selectedSet && !selectedSet.has(row.id)) return false;
+    if (row.ownerScope === 'USER') {
+      return !opts.connectorPolicy || isConnectorAllowedByPolicy(row, opts.connectorPolicy);
+    }
+    if (boundSet !== null) {
+      return boundSet.has(row.id);
+    }
+    return !opts.connectorPolicy || isConnectorAllowedByPolicy(row, opts.connectorPolicy);
+  });
+}
+
+function readSigningMeta(authConfig: Record<string, unknown>): Record<string, string> | undefined {
+  const raw = authConfig.signingMeta;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /**
  * 面向 @lingshu/agent-runtime 的三窄 Port 统一适配器（CapabilityProvider / ToolAuthGate / ToolBillingGate）
  */
@@ -170,6 +237,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
       withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
         capabilityConnectorRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
           ownerScope: 'PLATFORM',
+          visibility: 'MARKETPLACE',
           status: 'ACTIVE',
         }),
       ),
@@ -276,6 +344,8 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
                   args,
                   authHeaders: auth.headers,
                   authQuery: auth.query,
+                  signingSecret: auth.signingSecret,
+                  signingMeta: readSigningMeta(row.authConfig),
                   fetchImpl: deps.fetchImpl,
                   signal: combinedSignal,
                 });
@@ -358,16 +428,17 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
     ctx: TenantContext,
     allowedIds?: readonly string[],
     connectorPolicy?: AgentConnectorPolicy,
+    agentScope?: RuntimeAgentConnectorScope,
   ) {
     if (connectorPolicy?.mode === 'NONE') return [];
     if (allowedIds?.length === 0) return [];
     const enabled = await loadEnabledConnectors(ctx);
-    const policyFiltered = connectorPolicy
-      ? enabled.filter(({ row }) => isConnectorAllowedByPolicy(row, connectorPolicy))
-      : enabled;
-    if (!allowedIds) return policyFiltered;
-    const allowed = new Set(allowedIds);
-    return policyFiltered.filter(({ row }) => allowed.has(row.id));
+    return filterScopedConnectors(enabled, {
+      selectedConnectorIds: allowedIds,
+      connectorPolicy,
+      agentScope,
+      planCode: ctx.entitlements?.planCode,
+    });
   }
 
   return {
@@ -377,8 +448,9 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         ctx: TenantContext,
         allowedIds?: readonly string[],
         connectorPolicy?: AgentConnectorPolicy,
+        agentScope?: RuntimeAgentConnectorScope,
       ): Promise<string> {
-        const items = await loadScopedConnectors(ctx, allowedIds, connectorPolicy);
+        const items = await loadScopedConnectors(ctx, allowedIds, connectorPolicy, agentScope);
         if (items.length === 0) return '';
         const lines = items.map(
           ({ row }) =>
@@ -392,12 +464,13 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         connectorIdsOrSlugs: readonly string[],
         allowedIds?: readonly string[],
         connectorPolicy?: AgentConnectorPolicy,
+        agentScope?: RuntimeAgentConnectorScope,
       ): Promise<{
         readonly tools: DynamicResolvedToolSpec[];
         readonly missingConnectors: string[];
         readonly blockedByPolicyConnectors: string[];
       }> {
-        if (connectorPolicy?.mode === 'NONE') {
+        if (connectorPolicy?.mode === 'NONE' || (allowedIds !== undefined && allowedIds.length === 0)) {
           return {
             tools: [],
             missingConnectors: [],
@@ -409,6 +482,13 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         const tenantScoped = allowedSet
           ? enabled.filter(({ row }) => allowedSet.has(row.id))
           : enabled;
+        const scopedItems = filterScopedConnectors(tenantScoped, {
+          selectedConnectorIds: allowedIds,
+          connectorPolicy,
+          agentScope,
+          planCode: ctx.entitlements?.planCode,
+        });
+        const scopedIdSet = new Set(scopedItems.map((x) => x.row.id));
         const byId = new Map(tenantScoped.map((x) => [x.row.id, x]));
         const bySlug = new Map(tenantScoped.map((x) => [x.row.slug, x]));
         const tools: DynamicResolvedToolSpec[] = [];
@@ -421,7 +501,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
             missingConnectors.push(ref);
             continue;
           }
-          if (connectorPolicy && !isConnectorAllowedByPolicy(hit.row, connectorPolicy)) {
+          if (!scopedIdSet.has(hit.row.id)) {
             blockedByPolicyConnectors.push(ref);
             continue;
           }
@@ -439,6 +519,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
         requiredTools: readonly string[],
         allowedIds?: readonly string[],
         connectorPolicy?: AgentConnectorPolicy,
+        agentScope?: RuntimeAgentConnectorScope,
       ): Promise<{
         readonly tools: DynamicResolvedToolSpec[];
         readonly missingConnectors: string[];
@@ -449,6 +530,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
           requiredConnectors,
           allowedIds,
           connectorPolicy,
+          agentScope,
         );
         if (requiredTools.length === 0) return { tools, missingConnectors, blockedByPolicyConnectors };
         const allowSet = new Set(requiredTools);
@@ -465,7 +547,7 @@ export function createRuntimeBridgeService(deps: RuntimeBridgeDeps) {
       ): Promise<DynamicResolvedToolSpec | null> {
         const enabled = await loadEnabledConnectors(ctx);
         const hit = enabled.find((x) => x.row.id === connectorId);
-        if (!hit) return null;
+        if (!hit || isRowBlockedByTemplatePlan(hit.row, ctx.entitlements?.planCode)) return null;
         const snap = hit.row.toolsSnapshot.find((t) => t.rawToolName === rawToolName);
         if (!snap) return null;
         return buildToolSpec(ctx, hit.row, hit.install, snap);

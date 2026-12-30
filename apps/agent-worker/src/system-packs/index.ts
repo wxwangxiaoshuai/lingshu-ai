@@ -10,6 +10,7 @@ import type {
   DesktopStatusQueryPort,
   ProactiveRoutineExecutor,
   ProactiveRoutineService,
+  WeatherIntelService,
 } from '@lingshu/core-domains/agent-ops';
 import type { ComplianceMerchantService } from '@lingshu/core-domains/compliance';
 import type { CreditQueryPort } from '@lingshu/core-domains/credit';
@@ -100,6 +101,7 @@ export interface AssembleSystemPacksDeps {
   readonly wecomPackDeps?: Omit<SysWecomPackDeps, 'db'>;
   readonly mapPackDeps?: SysMapPackDeps;
   readonly legalPackDeps?: Omit<SysLegalPackDeps, 'db'>;
+  readonly weatherIntelService?: WeatherIntelService;
 }
 
 /** 统一装配商家端 AI 总管家全量 8 个系统能力包与自定义 HITL 卡片构建器 */
@@ -114,6 +116,7 @@ export function assembleWorkerSystemPacks(deps: AssembleSystemPacksDeps): {
       skillCatalog: deps.skillCatalog,
       desktopStatusPort: deps.desktopStatusPort,
       slotSelector: deps.desktopSlotSelector,
+      weatherIntelService: deps.weatherIntelService,
     }),
     createSysNavPack(),
     ...(deps.assetVersion?[createSysAssetsPack(createAssetDistribution({db:deps.db,version:deps.assetVersion,

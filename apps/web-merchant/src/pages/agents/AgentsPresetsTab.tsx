@@ -1,14 +1,16 @@
 import { MerchantApiError } from '../../api-client.js';
 import {
   AGENT_ROLE_CATEGORY_LABELS,
+  findOfficialConnectorTemplate,
   MERCHANT_FILTERABLE_AGENT_ROLE_CATEGORIES,
   type AgentDossierDto,
   type AgentRoleCategory,
   type ConnectorDto,
-  type DossierConnectorItemDto,
   type DossierProgressiveTrustItemDto,
+  type DossierRecommendedTemplateDto,
   type FeaturedSkillCardDto,
   type MerchantAgentTeamItemDto,
+  type OfficialConnectorTemplateSpec,
   type StoreId,
 } from '@lingshu/shared';
 import {
@@ -27,12 +29,15 @@ import { Bot } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { merchantAgentApi, type AgentSkillItemDto } from '../../api/agent-api';
+import { ConnectorTemplateConfigModal } from './ConnectorTemplateConfigModal';
+import { ConnectorUpgradeGuideModal } from './ConnectorUpgradeGuideModal';
 import { resolveTeamCardAction } from './team-card-rules';
 
 interface AgentsPresetsTabProps {
   readonly presets: readonly MerchantAgentTeamItemDto[];
   readonly skills: readonly AgentSkillItemDto[];
   readonly connectors: readonly ConnectorDto[];
+  readonly canManageTeam?: boolean;
   readonly canViewBilling: boolean;
   readonly onJumpConnector?: (connectorId: string) => void;
   readonly onRefresh?: () => void;
@@ -43,8 +48,8 @@ type RoleFilterValue = 'ALL' | AgentRoleCategory;
 /** 商家端「数字员工」Tab：总管家 Hero + 职责筛选/搜索 + Top 3 招式卡片 + 4 Tab 真数据职业档案弹窗 */
 export function AgentsPresetsTab({
   presets,
+  canManageTeam = false,
   canViewBilling,
-  onJumpConnector,
   onRefresh,
 }: AgentsPresetsTabProps) {
   const navigate = useNavigate();
@@ -62,6 +67,12 @@ export function AgentsPresetsTab({
     readonly agentCode: string;
   } | null>(null);
   const [revokingBusy, setRevokingBusy] = useState(false);
+  const [templateConnectTarget, setTemplateConnectTarget] = useState<{
+    readonly template: OfficialConnectorTemplateSpec;
+    readonly agentCode: string;
+    readonly agentName: string;
+  } | null>(null);
+  const [upgradeTemplate, setUpgradeTemplate] = useState<DossierRecommendedTemplateDto | null>(null);
 
   const currentAgent = useRef('');
   const generation = useRef(0);
@@ -168,9 +179,35 @@ export function AgentsPresetsTab({
     }
   };
 
-  const handleConnectConnector = (connector: DossierConnectorItemDto) => {
-    setDossierOpen(false);
-    onJumpConnector?.(connector.id);
+  const handleSaveConnectorBinding = async (
+    agentCode: string,
+    boundConnectorIds: readonly string[] | null,
+  ) => {
+    try {
+      await merchantAgentApi.updatePresetBinding(agentCode, { boundConnectorIds });
+      toast.success('已更新数字员工外部工具装备');
+      await loadDossier(agentCode);
+      onRefresh?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存外部工具装备失败');
+    }
+  };
+
+  const handleConnectTemplate = (
+    tpl: DossierRecommendedTemplateDto,
+    currentDossier: AgentDossierDto,
+  ) => {
+    if (tpl.requiresUpgrade) {
+      setUpgradeTemplate(tpl);
+      return;
+    }
+    const spec = findOfficialConnectorTemplate(tpl.templateCode);
+    if (!spec) return;
+    setTemplateConnectTarget({
+      template: spec,
+      agentCode: currentDossier.header.agentCode,
+      agentName: currentDossier.header.name,
+    });
   };
 
   const handleConfirmRevokeTrust = async () => {
@@ -318,9 +355,39 @@ export function AgentsPresetsTab({
             : undefined
         }
         onSaveKbBinding={handleSaveKbBinding}
-        onConnectConnector={handleConnectConnector}
+        onSaveConnectorBinding={handleSaveConnectorBinding}
+        onConnectTemplate={handleConnectTemplate}
         onRevokeTrust={(item, data) => setRevokingTarget({ item, agentCode: data.header.agentCode })}
         revokingTrustId={revokingBusy ? revokingTarget?.item.id ?? null : null}
+      />
+
+      <ConnectorTemplateConfigModal
+        open={Boolean(templateConnectTarget)}
+        onOpenChange={(open) => {
+          if (!open) setTemplateConnectTarget(null);
+        }}
+        template={templateConnectTarget?.template ?? null}
+        canManageTeam={canManageTeam}
+        bindAgentCode={templateConnectTarget?.agentCode}
+        bindAgentName={templateConnectTarget?.agentName}
+        onCreated={() => {
+          const code = templateConnectTarget?.agentCode;
+          if (code) void loadDossier(code);
+          onRefresh?.();
+        }}
+      />
+
+      <ConnectorUpgradeGuideModal
+        open={Boolean(upgradeTemplate)}
+        onOpenChange={(open) => {
+          if (!open) setUpgradeTemplate(null);
+        }}
+        template={upgradeTemplate}
+        canViewBilling={canViewBilling}
+        onGoBilling={() => {
+          setDossierOpen(false);
+          void navigate('/settings/billing');
+        }}
       />
 
       <AlertDialog

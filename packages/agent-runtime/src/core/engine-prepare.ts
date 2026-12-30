@@ -650,6 +650,12 @@ export async function prepareRunContext(deps: {
     pluginCtx.runToolSession.set('kb_search', createScopedKbSearchTool(deps.kbSearchPort, kbScope));
   }
 
+  const agentConnectorScope = {
+    isOrchestrator,
+    boundConnectorIds: tenantBinding?.boundConnectorIds ?? null,
+  };
+  pluginCtx.state.set('agentConnectorScope', agentConnectorScope);
+
   const [skillSummary, memorySummary, connectorCatalogSummary, kbRosterResult] = await Promise.all([
     deps.skillCatalog.buildCatalogSummary(input.ctx, agentCode, skillResolveOpts),
     scope.policy.memoryEnabled === false
@@ -657,7 +663,12 @@ export async function prepareRunContext(deps: {
       : deps.memorySlot.buildMemorySummary(input.ctx, agentCode),
     allowExternal && deps.capabilityProvider
       ? deps.capabilityProvider
-          .buildCatalogSummary(input.ctx, input.selectedConnectorIds, connectorPolicy)
+          .buildCatalogSummary(
+            input.ctx,
+            input.selectedConnectorIds,
+            connectorPolicy,
+            agentConnectorScope,
+          )
           .catch(() => '')
       : Promise.resolve(''),
     kbScope.mode !== 'NONE' && deps.kbRosterPort
@@ -788,6 +799,7 @@ export async function prepareRunContext(deps: {
         input.selectedConnectorIds,
         input.selectedConnectorIds,
         connectorPolicy,
+        agentConnectorScope,
       )
       .catch(() => ({ tools: [], missingConnectors: [], blockedByPolicyConnectors: [] }));
     if (preMounted.tools.length > 0) {

@@ -263,4 +263,77 @@ describeDb('tenantAgentBindingRepository & 0036 PG integration', () => {
     expect(secondRun.presets.upgradedCount).toBe(0);
     expect(secondRun.presets.skippedCount).toBe(10);
   });
+
+  it('904 bound_connector_ids 三态持久化、原位装备与软删不污染 NULL 行', async () => {
+    const connA = IdFactory.connector();
+    const connB = IdFactory.connector();
+
+    await withTenantTransaction(handle.db, tenantA, async (tx) => {
+      // 1. 写入知识库绑定时，boundConnectorIds 保持 NULL
+      const kbRow = await tenantAgentBindingRepository.upsertBoundKbIds(tx, tenantA, {
+        agentCode: 'radar',
+        boundKbIds: ['kb_1'],
+        actorUserId: actorA,
+      });
+      expect(kbRow.boundConnectorIds).toBeNull();
+
+      // 2. 写入显式空数组 []（明确禁用）不冲掉 boundKbIds
+      const disabledRow = await tenantAgentBindingRepository.upsertBoundConnectorIds(tx, tenantA, {
+        agentCode: 'radar',
+        boundConnectorIds: [],
+        actorUserId: actorA,
+      });
+      expect(disabledRow.boundConnectorIds).toEqual([]);
+      expect(disabledRow.boundKbIds).toEqual(['kb_1']);
+
+      // 3. 原位装备：[] 态追加 connA
+      const equippedFromEmpty = await tenantAgentBindingRepository.equipConnectorOnAgent(tx, tenantA, {
+        agentCode: 'radar',
+        connectorId: connA,
+        policyIncludesNew: true,
+        currentDefaultMatchedIds: [],
+        actorUserId: actorA,
+      });
+      expect(equippedFromEmpty?.boundConnectorIds).toEqual([connA]);
+
+      // 4. NULL 态且新连接器命中默认策略：保持 NULL
+      const geoEquippedNull = await tenantAgentBindingRepository.equipConnectorOnAgent(tx, tenantA, {
+        agentCode: 'geo',
+        connectorId: connA,
+        policyIncludesNew: true,
+        currentDefaultMatchedIds: [connA],
+        actorUserId: actorA,
+      });
+      expect(geoEquippedNull?.boundConnectorIds).toBeNull();
+
+      // 5. NULL 态但新连接器未命中默认策略：固化 [默认集合 + 新连接器]
+      const acqEquipped = await tenantAgentBindingRepository.equipConnectorOnAgent(tx, tenantA, {
+        agentCode: 'acquisition',
+        connectorId: connB,
+        policyIncludesNew: false,
+        currentDefaultMatchedIds: [connA],
+        actorUserId: actorA,
+      });
+      expect(acqEquipped?.boundConnectorIds).toEqual([connA, connB]);
+
+      // 6. 软删除 connA：仅清理非 NULL 引用行，绝不把 geo 的 NULL 改为 []
+      const affected = await tenantAgentBindingRepository.removeConnectorIdReferences(tx, tenantA, connA, actorA);
+      expect(affected).toBe(2);
+
+      const radarAfter = await tenantAgentBindingRepository.findByAgentCode(tx, tenantA, 'radar');
+      const geoAfter = await tenantAgentBindingRepository.findByAgentCode(tx, tenantA, 'geo');
+      const acqAfter = await tenantAgentBindingRepository.findByAgentCode(tx, tenantA, 'acquisition');
+      expect(radarAfter?.boundConnectorIds).toEqual([]);
+      expect(geoAfter?.boundConnectorIds).toBeNull();
+      expect(acqAfter?.boundConnectorIds).toEqual([connB]);
+
+      // 7. 重置回 NULL（恢复默认推荐）
+      const resetRow = await tenantAgentBindingRepository.upsertBoundConnectorIds(tx, tenantA, {
+        agentCode: 'acquisition',
+        boundConnectorIds: null,
+        actorUserId: actorA,
+      });
+      expect(resetRow.boundConnectorIds).toBeNull();
+    });
+  });
 });

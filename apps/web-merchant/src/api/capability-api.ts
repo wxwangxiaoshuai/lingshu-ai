@@ -9,6 +9,10 @@ import type {
   ConnectorId,
   ConnectorSandboxResultDto,
   ConnectorStatus,
+  ConnectorTemplateCatalogResponseDto,
+  ConnectorTemplateCode,
+  ConnectorTemplateInstantiateResultDto,
+  ConnectorTemplateTestResultDto,
   ConnectorTransportType,
   PagedResult,
 } from '@lingshu/shared';
@@ -57,6 +61,41 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 export const merchantCapabilityApi = {
   listConnectors(): Promise<{ readonly items: ConnectorDto[] }> {
     return merchantFetch('/api/v1/merchant/connectors');
+  },
+
+  listTemplates(): Promise<ConnectorTemplateCatalogResponseDto> {
+    return merchantFetch('/api/v1/merchant/connectors/templates');
+  },
+
+  testTemplateConnection(
+    templateCode: ConnectorTemplateCode,
+    body: { readonly fields: Record<string, string>; readonly secret?: string },
+  ): Promise<ConnectorTemplateTestResultDto> {
+    return merchantFetch(`/api/v1/merchant/connectors/templates/${encodeURIComponent(templateCode)}/test`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      skipAuthRedirect: true,
+    });
+  },
+
+  instantiateTemplate(
+    templateCode: ConnectorTemplateCode,
+    body: {
+      readonly name: string;
+      readonly ownerScope: 'TENANT' | 'USER';
+      readonly fields: Record<string, string>;
+      readonly secret?: string;
+      readonly bindAgentCode?: string;
+    },
+  ): Promise<ConnectorTemplateInstantiateResultDto> {
+    return merchantFetch(
+      `/api/v1/merchant/connectors/templates/${encodeURIComponent(templateCode)}/instantiate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+        skipAuthRedirect: true,
+      },
+    );
   },
 
   getConnectorDetail(id: ConnectorId): Promise<ConnectorDto> {

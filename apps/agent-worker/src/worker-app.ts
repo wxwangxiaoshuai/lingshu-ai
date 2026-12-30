@@ -21,6 +21,7 @@ import {
   createRedisDesktopStatusPort,
   createPgCustomRoutineTurnDispatchAdapter,
   createProactiveBriefAggregator,
+  createWeatherIntelService,
   createProactiveCreditQueryAdapter,
   createProactiveProbeRunner,
   createProactiveRoutineExecutor,
@@ -499,10 +500,34 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     db: dbHandle.db,
     redis: redisHandle.client,
   });
+  const weatherFetch = createSsrfSafeFetch({
+    allowLocalhostDev: process.env.CAPABILITY_ALLOW_LOCALHOST_DEV === 'true',
+  });
+  const weatherPlatformInvoker = createPlatformConnectorInvoker({
+    db: dbHandle.db,
+    redis: redisHandle.client,
+    credentialVault: createCredentialVaultService({
+      db: dbHandle.db,
+      redis: redisHandle.client,
+      keyRing: resolveCredentialKeyRing(process.env),
+      fetchImpl: weatherFetch,
+      logger,
+    }),
+    resilienceExecutor: createResilienceExecutor(redisHandle.client),
+    meteringService: opts.meteringService,
+    fetchImpl: weatherFetch,
+    logger,
+  });
+  const weatherIntelService = createWeatherIntelService({
+    db: dbHandle.db,
+    platformInvoker: weatherPlatformInvoker,
+    logger,
+  });
   const proactiveBriefAggregator = createProactiveBriefAggregator({
     db: dbHandle.db,
     creditQueryPort: proactiveCreditQueryAdapter,
     desktopStatusPort,
+    weatherIntelService,
   });
   const proactiveProbeRunner = createProactiveProbeRunner({
     db: dbHandle.db,
@@ -1213,6 +1238,7 @@ export async function buildAgentWorkerApp(opts: BuildAgentWorkerAppOptions): Pro
     desktopStatusPort,
     desktopSlotSelector,
     commentMiningService,
+    weatherIntelService,
     toolBillingGate: runtimeBridge.toolBillingGate,
     geoPackDeps: {
       publicBaseUrl:geoPublicBaseUrl,

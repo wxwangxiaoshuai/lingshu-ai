@@ -182,11 +182,18 @@ export interface SkillCatalogPort {
   ): Promise<LoadedAgentSkillContent | null>;
 }
 
-/** 租户级员工能力绑定查询窄端口（供运行时获取 boundKbIds 与 assignedSkillCodes） */
+/** 租户级员工能力绑定查询窄端口（供运行时获取 boundKbIds、boundConnectorIds 与 assignedSkillCodes） */
 export interface TenantAgentBindingSnapshot {
   readonly boundKbIds: readonly string[];
+  readonly boundConnectorIds?: readonly string[] | null;
   readonly assignedSkillCodes: readonly string[];
   readonly pinnedSkillCodes: readonly string[];
+}
+
+/** 运行期员工外部连接器三态作用域 */
+export interface AgentConnectorScope {
+  readonly isOrchestrator: boolean;
+  readonly boundConnectorIds: readonly string[] | null;
 }
 
 export interface TenantAgentBindingPort {
@@ -217,12 +224,14 @@ export interface CapabilityProviderPort {
     ctx: TenantContext,
     allowedConnectorIds?: readonly string[],
     connectorPolicy?: AgentConnectorPolicy,
+    agentScope?: AgentConnectorScope,
   ): Promise<string>;
   resolveConnectorTools(
     ctx: TenantContext,
     connectorIdsOrSlugs: readonly string[],
     allowedConnectorIds?: readonly string[],
     connectorPolicy?: AgentConnectorPolicy,
+    agentScope?: AgentConnectorScope,
   ): Promise<{
     readonly tools: readonly ToolSpec[];
     readonly missingConnectors: readonly string[];
@@ -234,6 +243,7 @@ export interface CapabilityProviderPort {
     requiredTools: readonly string[],
     allowedConnectorIds?: readonly string[],
     connectorPolicy?: AgentConnectorPolicy,
+    agentScope?: AgentConnectorScope,
   ): Promise<{
     readonly tools: readonly ToolSpec[];
     readonly missingConnectors: readonly string[];

@@ -4,7 +4,10 @@ import {
   AppError,
   assertPermission,
   ConnectorSlugSchema,
+  findOfficialConnectorTemplate,
+  hasPermission,
   IdFactory,
+  isTemplateAllowedByPlan,
   PLATFORM_TENANT_ID,
   RedisKeys,
   validateConnectorAuthCombination,
@@ -24,6 +27,7 @@ import {
   type ConnectorTransportType,
   type ConnectorVisibility,
   type Logger,
+  type PlanCode,
   type TenantContext,
   type TenantId,
   type UserId,
@@ -35,6 +39,7 @@ import {
   capabilityAuthRequestRepository,
   capabilityConnectorRepository,
   capabilityCredentialRepository,
+  tenantAgentBindingRepository,
   withPlatformAdminTransaction,
   withTenantTransaction,
   type ConnectorCredentialRow,
@@ -61,6 +66,62 @@ import { callMcpTool, discoverMcpTools } from '../adapters/mcp-client.adapter.js
 import type { ResilienceExecutor } from '../adapters/resilience-executor.js';
 import type { CredentialVaultService } from './credential-vault.service.js';
 
+import { isConnectorAllowedByPolicy } from './runtime-bridge.service.js';
+
+const SENSITIVE_QUERY_KEYS = new Set(['access_token', 'key', 'token', 'secret', 'sign']);
+
+/** 对无 connector.manage 权限的角色脱敏 Webhook 路径尾段与敏感查询参数 */
+export function redactSensitiveUrlForViewer(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    for (const k of [...u.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_KEYS.has(k.toLowerCase())) {
+        u.searchParams.set(k, '***');
+      }
+    }
+    u.pathname = u.pathname.replace(/(\/(?:hook|webhook|send)\/)([^/]+)$/i, '$1***');
+    return u.toString();
+  } catch {
+    return '***';
+  }
+}
+
+function redactEndpointConfigForViewer(cfg: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...cfg };
+  for (const [k, v] of Object.entries(out)) {
+    if (typeof v === 'string' && /^https?:\/\//i.test(v)) {
+      out[k] = redactSensitiveUrlForViewer(v);
+    }
+  }
+  return out;
+}
+
+function redactToolsSnapshotForViewer(
+  tools: readonly ConnectorToolSnapshot[],
+): ConnectorToolSnapshot[] {
+  return tools.map((t) =>
+    t.httpSpec?.urlTemplate
+      ? {
+          ...t,
+          httpSpec: {
+            ...t.httpSpec,
+            urlTemplate: redactSensitiveUrlForViewer(t.httpSpec.urlTemplate),
+          },
+        }
+      : t,
+  );
+}
+
+function readSigningMeta(authConfig: Record<string, unknown>): Record<string, string> | undefined {
+  const raw = authConfig.signingMeta;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export interface ConnectorServiceLimits {
   readonly tenantMaxConnectors: number;
   readonly userMaxConnectors: number;
@@ -77,6 +138,7 @@ export interface ConnectorServiceDeps {
   readonly pricingService?: PricingService;
   readonly meteringService?: MeteringService;
   readonly creditQueryPort?: CreditQueryPort;
+  readonly resolvePlanCode?: (tenantId: TenantId) => Promise<PlanCode>;
   readonly limits?: Partial<ConnectorServiceLimits>;
   readonly logger: Logger;
 }
@@ -117,6 +179,7 @@ function toConnectorDto(
   row: ConnectorRow,
   install: ConnectorInstallationRow | undefined,
   cred: ConnectorCredentialRow | undefined,
+  opts?: { readonly redactTenantUrls?: boolean; readonly equippedAgentCount?: number },
 ): ConnectorDto {
   let credentialStatus: ConnectorDto['credentialStatus'] = 'NONE';
   if (row.authScope !== 'NONE') {
@@ -128,23 +191,31 @@ function toConnectorDto(
       credentialStatus = 'CONFIGURED';
     }
   }
+  const tpl = findOfficialConnectorTemplate(row.templateCode);
   return {
     id: row.id as ConnectorId,
     ownerScope: row.ownerScope,
     visibility: row.visibility,
     ownerUserId: row.ownerUserId as UserId | null,
+    templateCode: row.templateCode ?? null,
+    templateName: tpl?.name ?? null,
+    equippedAgentCount: row.ownerScope === 'TENANT' ? (opts?.equippedAgentCount ?? 0) : 0,
     slug: row.slug,
     name: row.name,
     description: row.description,
     icon: row.icon,
     category: row.category,
     transportType: row.transportType,
-    endpointConfig: row.endpointConfig,
+    endpointConfig: opts?.redactTenantUrls
+      ? redactEndpointConfigForViewer(row.endpointConfig)
+      : row.endpointConfig,
     authScope: row.authScope,
     authType: row.authType,
     authConfig: row.authConfig,
     status: row.status,
-    toolsSnapshot: row.toolsSnapshot,
+    toolsSnapshot: opts?.redactTenantUrls
+      ? redactToolsSnapshotForViewer(row.toolsSnapshot)
+      : row.toolsSnapshot,
     toolCount: row.toolCount,
     toolsSyncedAt: row.toolsSyncedAt ? row.toolsSyncedAt.toISOString() : null,
     installedEnabled: install ? install.enabled : true,
@@ -166,6 +237,28 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
 
   async function invalidateCache(tenantId: TenantId): Promise<void> {
     await deps.redis.incr(RedisKeys.capabilityConnectorCache(tenantId)).catch(() => undefined);
+  }
+
+  /** L3 模板套餐降级写操作与沙箱试跑保护（放行只读查看、停用与删除） */
+  async function assertTemplatePlanAllowedForMutation(
+    ctx: TenantContext,
+    row: ConnectorRow,
+    opts?: { readonly isAdminApi?: boolean },
+  ): Promise<void> {
+    if (opts?.isAdminApi || !row.templateCode) return;
+    const tpl = findOfficialConnectorTemplate(row.templateCode);
+    if (!tpl) return;
+    const planCode =
+      ctx.entitlements?.planCode ??
+      (deps.resolvePlanCode ? await deps.resolvePlanCode(ctx.tenantId) : undefined);
+    if (planCode && !isTemplateAllowedByPlan(tpl, planCode)) {
+      throw AppError.of({
+        code: 'CONNECTOR_PLAN_UPGRADE_REQUIRED',
+        httpStatus: 403,
+        message: `当前套餐暂不支持编辑、启用或试跑「${tpl.name}」，升级至专业版或企业版后恢复可用`,
+        meta: { requiredPlanCode: tpl.minPlanCode, currentPlanCode: planCode },
+      });
+    }
   }
 
   async function validatePlatformMeterKeys(tools: readonly ConnectorToolSnapshot[]): Promise<void> {
@@ -323,29 +416,49 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
   return {
     /** 商家端查询当前用户可见连接器（双事务合并 PLATFORM + TENANT + 本人 USER） */
     async listVisibleConnectors(ctx: TenantContext): Promise<ConnectorDto[]> {
-      const [officialRows, tenantRows, installations, tenantCreds, platformCreds] = await Promise.all([
-        withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
-          capabilityConnectorRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
-            ownerScope: 'PLATFORM',
-            status: 'ACTIVE',
-            visibility: 'MARKETPLACE',
-          }),
-        ),
-        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          capabilityConnectorRepository.listVisibleInTenant(tx, ctx.tenantId, ctx.userId, {
-            includeDisabled: true,
-          }),
-        ),
-        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          capabilityConnectorRepository.listInstallations(tx, ctx.tenantId, ctx.userId),
-        ),
-        withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
-          capabilityCredentialRepository.listActiveForUser(tx, ctx.tenantId, ctx.userId),
-        ),
-        withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
-          capabilityCredentialRepository.listActiveForUser(tx, PLATFORM_TENANT_ID, ctx.userId),
-        ),
-      ]);
+      const [officialRows, tenantRows, installations, tenantCreds, platformCreds, bindings, activePresets] =
+        await Promise.all([
+          withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+            capabilityConnectorRepository.listByTenant(tx, PLATFORM_TENANT_ID, {
+              ownerScope: 'PLATFORM',
+              status: 'ACTIVE',
+              visibility: 'MARKETPLACE',
+            }),
+          ),
+          withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            capabilityConnectorRepository.listVisibleInTenant(tx, ctx.tenantId, ctx.userId, {
+              includeDisabled: true,
+            }),
+          ),
+          withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            capabilityConnectorRepository.listInstallations(tx, ctx.tenantId, ctx.userId),
+          ),
+          withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            capabilityCredentialRepository.listActiveForUser(tx, ctx.tenantId, ctx.userId),
+          ),
+          withTenantTransaction(deps.db, PLATFORM_TENANT_ID, (tx) =>
+            capabilityCredentialRepository.listActiveForUser(tx, PLATFORM_TENANT_ID, ctx.userId),
+          ),
+          withTenantTransaction(deps.db, ctx.tenantId, (tx) =>
+            tenantAgentBindingRepository.listByTenant(tx, ctx.tenantId),
+          ),
+          withPlatformAdminTransaction(deps.db, async (ptx) => {
+            // 同事务内串行批量查预设与已发布版本，避免单 PG 连接并发查询告警与 N+1 往返
+            const presets = await agentPresetRepository.listPresetsPlatform(ptx, { status: 'ACTIVE' });
+            const versions = await agentPresetRepository.listVersionsByStatusPlatform(ptx, 'PUBLISHED');
+            const versionByKey = new Map(versions.map((v) => [`${v.agentCode}:${v.version}`, v]));
+            return presets
+              .filter((p) => p.publishedVersion !== null && !p.deletedAt)
+              .map((p) => ({
+                agentCode: p.agentCode,
+                isOrchestrator:
+                  p.isProtected ||
+                  p.interactionMode === 'orchestrator_hub' ||
+                  p.agentCode === 'orchestrator',
+                connectorPolicy: versionByKey.get(`${p.agentCode}:${p.publishedVersion}`)?.connectorPolicy,
+              }));
+          }).catch(() => []),
+        ]);
 
       const installMap = new Map<string, ConnectorInstallationRow>();
       for (const inst of installations) {
@@ -355,13 +468,33 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       for (const c of [...platformCreds, ...tenantCreds]) {
         credMap.set(`${c.connectorId}:${c.authScope}`, c);
       }
+      const bindingByAgent = new Map(bindings.map((b) => [b.agentCode, b.boundConnectorIds ?? null]));
+      const canManageTenant = hasPermission(ctx.role, 'connector.manage');
 
       const merged = [...officialRows, ...tenantRows];
       return merged.map((row) => {
         const scopeType = row.ownerScope === 'USER' ? 'USER' : 'TENANT';
         const install = installMap.get(`${row.id}:${scopeType}`);
         const cred = row.authScope !== 'NONE' ? credMap.get(`${row.id}:${row.authScope}`) : undefined;
-        return toConnectorDto(row, install, cred);
+        let equippedAgentCount = 0;
+        if (row.ownerScope === 'TENANT' && row.status === 'ACTIVE' && (install ? install.enabled : true)) {
+          for (const agent of activePresets) {
+            if (agent.isOrchestrator) {
+              equippedAgentCount += 1;
+              continue;
+            }
+            const bound = bindingByAgent.get(agent.agentCode) ?? null;
+            if (bound !== null) {
+              if (bound.includes(row.id)) equippedAgentCount += 1;
+            } else if (!agent.connectorPolicy || isConnectorAllowedByPolicy(row, agent.connectorPolicy)) {
+              equippedAgentCount += 1;
+            }
+          }
+        }
+        return toConnectorDto(row, install, cred, {
+          redactTenantUrls: row.ownerScope === 'TENANT' && !canManageTenant,
+          equippedAgentCount,
+        });
       });
     },
 
@@ -454,7 +587,10 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
             )
           : Promise.resolve(null),
       ]);
-      return toConnectorDto(row, install ?? undefined, cred ?? undefined);
+      return toConnectorDto(row, install ?? undefined, cred ?? undefined, {
+        redactTenantUrls:
+          row.ownerScope === 'TENANT' && !hasPermission(ctx.role, 'connector.manage'),
+      });
     },
 
     async createConnector(
@@ -571,6 +707,16 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
     ): Promise<ConnectorDto> {
       const { row, storageTenantId } = await loadVisibleRow(ctx, connectorId);
       assertManagePermission(ctx, row, opts?.isAdminApi ?? false);
+      // 仅当不是单纯停用时，校验 L3 模板套餐降级保护
+      const isDeactivatingOnly =
+        params.status === 'DISABLED' &&
+        params.name === undefined &&
+        params.endpointConfig === undefined &&
+        params.authConfig === undefined &&
+        params.toolsSnapshot === undefined;
+      if (!isDeactivatingOnly) {
+        await assertTemplatePlanAllowedForMutation(ctx, row, opts);
+      }
 
       const nextAuthScope = params.authScope ?? row.authScope;
       const nextAuthType = params.authType ?? row.authType;
@@ -701,6 +847,14 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       } else {
         await withTenantTransaction(deps.db, storageTenantId, async (tx) => {
           await capabilityConnectorRepository.softDelete(tx, storageTenantId, connectorId, ctx.userId);
+          if (row.ownerScope === 'TENANT') {
+            await tenantAgentBindingRepository.removeConnectorIdReferences(
+              tx,
+              storageTenantId,
+              connectorId,
+              ctx.userId,
+            );
+          }
           await capabilityAuthRequestRepository.expirePendingByConnector(
             tx,
             storageTenantId,
@@ -780,6 +934,9 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
         assertPermission(ctx, 'connector.manage', '仅老板或店长可修改租户连接器启停与审批覆写');
       } else if (row.ownerUserId !== ctx.userId) {
         throw AppError.forbidden('仅本人可修改个人私有连接器设置');
+      }
+      if (input.enabled === true) {
+        await assertTemplatePlanAllowedForMutation(ctx, row);
       }
 
       const toolMap = new Map(row.toolsSnapshot.map((t) => [t.rawToolName, t]));
@@ -929,6 +1086,7 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
       },
     ): Promise<ConnectorSandboxResultDto & { readonly output: string }> {
       const { row } = await loadVisibleRow(ctx, connectorId);
+      await assertTemplatePlanAllowedForMutation(ctx, row);
       const snap = row.toolsSnapshot.find((t) => t.rawToolName === input.rawToolName);
       if (!snap) {
         throw AppError.of({
@@ -1056,6 +1214,8 @@ export function createConnectorService(deps: ConnectorServiceDeps) {
                 args: input.args,
                 authHeaders: auth.headers,
                 authQuery: auth.query,
+                signingSecret: auth.signingSecret,
+                signingMeta: readSigningMeta(row.authConfig),
                 fetchImpl: deps.fetchImpl,
                 signal,
               });

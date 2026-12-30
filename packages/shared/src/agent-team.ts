@@ -1,13 +1,15 @@
 import type { PreparationGuide } from './skill-preparation.js';
 import { z } from 'zod';
 import type {
-  AgentConnectorPolicyMode,
   AgentKbPolicyMode,
   AgentRoleCategory,
   ConnectorCapabilityCategory,
   KbBizScopeCategory,
   SkillCategory,
 } from './agent-capability-catalog.js';
+import type { ConnectorTemplateCode } from './connector-templates.js';
+import type { PlanCode } from './enums.js';
+import type { DossierNativeAbilityDto } from './native-ability-catalog.js';
 import type { AgentSkillScope } from './agent.js';
 import type { HitlLevel, OfficialAiAgentCode } from './hitl-handoff.js';
 import type { KbScope } from './kb.js';
@@ -107,17 +109,40 @@ export interface DossierKbItemDto {
   readonly isRecommendedByPolicy: boolean;
 }
 
-/** 档案 Tab 2 所需连接器项 DTO（仅真实连接器，严禁伪造） */
-export interface DossierConnectorItemDto {
+/** 档案 Tab 2 团队共享外部工具项 DTO（用于按员工勾选装备） */
+export interface DossierTenantConnectorItemDto {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
+  readonly templateCode: string | null;
+  readonly templateName: string | null;
   readonly category: ConnectorCapabilityCategory;
-  readonly categoryLabel: string;
-  readonly authType: string;
   readonly status: 'READY' | 'NEEDS_AUTH' | 'DISABLED';
   readonly degradedHint: string | null;
-  readonly canConnect: boolean;
+  readonly isRecommendedByDefault: boolean;
+  readonly isEquipped: boolean;
+}
+
+/** 档案 Tab 2 当前用户个人私有外部工具项 DTO（仅只读展示，不进入租户级绑定） */
+export interface DossierPersonalConnectorItemDto {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly templateCode: string | null;
+  readonly templateName: string | null;
+  readonly status: 'READY' | 'NEEDS_AUTH' | 'DISABLED';
+}
+
+/** 档案 Tab 2 推荐未连接官方模板 DTO（最多 3 条，支持原位「去连接」） */
+export interface DossierRecommendedTemplateDto {
+  readonly templateCode: ConnectorTemplateCode;
+  readonly name: string;
+  readonly description: string;
+  readonly icon: string;
+  readonly tierLabel: string;
+  readonly minPlanCode: PlanCode;
+  readonly isIndustryRecommended: boolean;
+  readonly requiresUpgrade: boolean;
 }
 
 /** 档案 Tab 3 协作链路节点 DTO */
@@ -169,6 +194,7 @@ export interface AgentDossierDto {
     readonly featuredSkills: readonly FeaturedSkillCardDto[];
   };
   readonly tab2_skillsAndData: {
+    readonly nativeAbilities: readonly DossierNativeAbilityDto[];
     readonly skills: readonly DossierSkillItemDto[];
     readonly kbPolicyMode: AgentKbPolicyMode;
     readonly kbPolicySummary: string;
@@ -176,10 +202,12 @@ export interface AgentDossierDto {
     readonly canAdjustKbBinding: boolean;
     readonly boundKbIds: readonly string[];
     readonly availableKbs: readonly DossierKbItemDto[];
-    readonly connectorPolicyMode: AgentConnectorPolicyMode;
-    readonly connectorPolicySummary: string;
-    readonly allowedCategoryLabels: readonly string[];
-    readonly connectors: readonly DossierConnectorItemDto[];
+    readonly canAdjustConnectorBinding: boolean;
+    /** 三态：null=跟随岗位默认推荐；[]=明确禁止任何团队共享外部工具；非空=显式允许列表 */
+    readonly boundConnectorIds: readonly string[] | null;
+    readonly tenantConnectors: readonly DossierTenantConnectorItemDto[];
+    readonly personalConnectors: readonly DossierPersonalConnectorItemDto[];
+    readonly recommendedTemplates: readonly DossierRecommendedTemplateDto[];
   };
   readonly tab3_collaboration: {
     readonly summary: string;

@@ -252,6 +252,7 @@ import {
   createPgCustomRoutineTurnDispatchAdapter,
   createPgDesktopHandsGatewayStore,
   createProactiveBriefAggregator,
+  createWeatherIntelService,
   createProactiveCreditQueryAdapter,
   createProactiveProbeRunner,
   createProactiveRoutineExecutor,
@@ -1881,10 +1882,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           db: dbHandle.db,
           redis: redisHandle.client,
         });
+        const weatherIntelService = createWeatherIntelService({
+          db: dbHandle.db,
+          platformInvoker: merchantCapability.platformConnectorInvoker,
+          logger,
+        });
         const proactiveBriefAggregator = createProactiveBriefAggregator({
           db: dbHandle.db,
           creditQueryPort: proactiveCreditAdapter,
           desktopStatusPort: proactiveDesktopPort,
+          weatherIntelService,
         });
         const proactiveProbeRunner = createProactiveProbeRunner({
           db: dbHandle.db,

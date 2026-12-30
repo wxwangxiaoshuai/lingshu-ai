@@ -55,6 +55,18 @@ const SAMPLE_DOSSIER: AgentDossierDto = {
     ],
   },
   tab2_skillsAndData: {
+    nativeAbilities: [
+      {
+        code: 'sys_viral',
+        title: '爆款拆解与脚本创作',
+        summary: '拆解同行爆款结构并生成多平台图文与短视频脚本',
+      },
+      {
+        code: 'sys_compliance',
+        title: '广告法与违禁词把关',
+        summary: '自动排查营销文案与话术中的合规风险词',
+      },
+    ],
     skills: [
       {
         id: 'askl_1',
@@ -88,10 +100,35 @@ const SAMPLE_DOSSIER: AgentDossierDto = {
         isRecommendedByPolicy: true,
       },
     ],
-    connectorPolicyMode: 'ALLOWLIST',
-    connectorPolicySummary: '允许按需接入「社媒与内容平台」类外部工具',
-    allowedCategoryLabels: ['社媒与内容平台'],
-    connectors: [],
+    canAdjustConnectorBinding: true,
+    boundConnectorIds: null,
+    tenantConnectors: [
+      {
+        id: 'conn_1',
+        slug: 'wh_card_1',
+        name: '销售高意向线索群',
+        templateCode: 'webhook_group_card',
+        templateName: '群卡片机器人',
+        category: 'office_general',
+        status: 'READY',
+        degradedHint: null,
+        isRecommendedByDefault: true,
+        isEquipped: true,
+      },
+    ],
+    personalConnectors: [],
+    recommendedTemplates: [
+      {
+        templateCode: 'webhook_group_internal',
+        name: '企微内部群机器人',
+        description: '向企业微信内部工作群实时播报高意向线索',
+        icon: 'message-square',
+        tierLabel: '通用协同',
+        minPlanCode: 'TRIAL',
+        isIndustryRecommended: false,
+        requiresUpgrade: false,
+      },
+    ],
   },
   tab3_collaboration: {
     summary: '由 AI 经营总管家统筹派单并回收成果。',
@@ -207,8 +244,10 @@ describe('AgentDossierModal 与机甲自然眨眼曲线', () => {
     expect(onUpgrade).toHaveBeenCalledTimes(1);
   });
 
-  it('支持切换至 Tab 2 调整知识库绑定与 Tab 4 收回渐进授权', () => {
+  it('支持切换至 Tab 2 本领与工具（开箱本领/知识库/外部工具三态保存与去连接）与 Tab 4 收回渐进授权', () => {
     const onSaveKbBinding = vi.fn();
+    const onSaveConnectorBinding = vi.fn();
+    const onConnectTemplate = vi.fn();
     const onRevokeTrust = vi.fn();
     render(
       <AgentDossierModal
@@ -216,17 +255,32 @@ describe('AgentDossierModal 与机甲自然眨眼曲线', () => {
         onOpenChange={() => {}}
         dossier={SAMPLE_DOSSIER}
         onSaveKbBinding={onSaveKbBinding}
+        onSaveConnectorBinding={onSaveConnectorBinding}
+        onConnectTemplate={onConnectTemplate}
         onRevokeTrust={onRevokeTrust}
       />,
     );
 
-    const tab2 = screen.getByRole('tab', { name: '技能与资料' });
+    const tab2 = screen.getByRole('tab', { name: '本领与工具' });
     fireEvent.mouseDown(tab2);
     fireEvent.click(tab2);
+    expect(screen.getByText('开箱即用本领')).toBeTruthy();
+    expect(screen.getByText('爆款拆解与脚本创作')).toBeTruthy();
+
     const checkbox = screen.getByRole('checkbox', { name: '绑定知识库 门店产品价目表' });
     fireEvent.click(checkbox);
     fireEvent.click(screen.getByRole('button', { name: '保存绑定' }));
     expect(onSaveKbBinding).toHaveBeenCalledWith('acquisition', ['kb_1']);
+
+    // 取消勾选默认推荐的团队共享外部工具，保存为明确禁用 []
+    const connCheckbox = screen.getByRole('checkbox', { name: '为该员工装备外部工具 销售高意向线索群' });
+    fireEvent.click(connCheckbox);
+    fireEvent.click(screen.getByRole('button', { name: '保存装备' }));
+    expect(onSaveConnectorBinding).toHaveBeenCalledWith('acquisition', []);
+
+    // 点击推荐扩展「去连接」
+    fireEvent.click(screen.getByRole('button', { name: '去连接' }));
+    expect(onConnectTemplate).toHaveBeenCalledTimes(1);
 
     const tab4 = screen.getByRole('tab', { name: '权限与计费' });
     fireEvent.mouseDown(tab4);

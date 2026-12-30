@@ -34,6 +34,8 @@ export * from './agent-durable.js';
 export * from './agent-collab.js';
 export * from './agent-labels.js';
 export * from './capability.js';
+export * from './connector-templates.js';
+export * from './native-ability-catalog.js';
 export * from './asset-icon.js';
 export * from './trace-context.js';
 export * from './kyb-material.js';

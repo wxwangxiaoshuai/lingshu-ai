@@ -15,3 +15,5 @@ export * from './proactive-routine.executor.js';
 export * from './proactive-turn-dispatch.adapter.js';
 
 export * from './handoff-expiry.js';
+export * from './china-city-adcodes.js';
+export * from './weather-intel.service.js';

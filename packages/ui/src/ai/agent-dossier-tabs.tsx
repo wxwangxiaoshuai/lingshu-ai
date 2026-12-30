@@ -2,8 +2,8 @@ import { preparationLabels } from '@lingshu/shared';
 import { SkillSample } from './skill-preparation-editor.js';
 import type {
   AgentDossierDto,
-  DossierConnectorItemDto,
   DossierProgressiveTrustItemDto,
+  DossierRecommendedTemplateDto,
   FeaturedSkillCardDto,
 } from '@lingshu/shared';
 import {
@@ -193,7 +193,13 @@ export function DossierSkillsAndDataTab({
   onToggleKb,
   onResetKbDefault,
   onSaveKbBinding,
-  onConnectConnector,
+  draftBoundConnectorIds,
+  connectorDirty,
+  connectorSaving,
+  onToggleConnector,
+  onResetConnectorDefault,
+  onSaveConnectorBinding,
+  onConnectTemplate,
 }: {
   readonly dossier: AgentDossierDto;
   readonly draftBoundKbIds: readonly string[];
@@ -202,21 +208,49 @@ export function DossierSkillsAndDataTab({
   readonly onToggleKb: (kbId: string, checked: boolean) => void;
   readonly onResetKbDefault: () => void;
   readonly onSaveKbBinding: () => void;
-  readonly onConnectConnector?: (connector: DossierConnectorItemDto) => void;
+  readonly draftBoundConnectorIds: readonly string[] | null;
+  readonly connectorDirty: boolean;
+  readonly connectorSaving: boolean;
+  readonly onToggleConnector: (connectorId: string, checked: boolean) => void;
+  readonly onResetConnectorDefault: () => void;
+  readonly onSaveConnectorBinding: () => void;
+  readonly onConnectTemplate?: (template: DossierRecommendedTemplateDto) => void;
 }) {
   const {
+    nativeAbilities,
     skills,
     kbPolicySummary,
     canAdjustKbBinding,
     availableKbs,
-    connectorPolicySummary,
-    allowedCategoryLabels,
-    connectors,
+    canAdjustConnectorBinding,
+    tenantConnectors,
+    personalConnectors,
+    recommendedTemplates,
   } = dossier.tab2_skillsAndData;
   const draftSet = new Set(draftBoundKbIds);
+  const draftConnSet = draftBoundConnectorIds === null ? null : new Set(draftBoundConnectorIds);
+  const hasAnyExternal =
+    tenantConnectors.length > 0 || personalConnectors.length > 0 || recommendedTemplates.length > 0;
 
   return (
     <div className="space-y-5">
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Heading level={4} size="section">开箱即用本领</Heading>
+          <Tag tone="green">内置 · 开箱即用</Tag>
+        </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {nativeAbilities.map((ability) => (
+            <Surface key={ability.code} tone="plain" border="hairline" radius="md" padding="sm" className="space-y-1">
+              <Text as="div" size="body" weight="medium">{ability.title}</Text>
+              <Text as="p" size="label" tone="muted">{ability.summary}</Text>
+            </Surface>
+          ))}
+        </div>
+      </section>
+
+      <Divider />
+
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <Heading level={4} size="section">已掌握技能（{skills.length}）</Heading>
@@ -310,45 +344,165 @@ export function DossierSkillsAndDataTab({
 
       <Divider />
 
-      <section className="space-y-2">
-        <div className="flex items-center gap-1.5">
-          <Link2 className="h-4 w-4 text-content-muted" aria-hidden="true" />
-          <Heading level={4} size="section">外部系统连接器</Heading>
-        </div>
-        <Text as="p" size="label" tone="muted">{connectorPolicySummary}</Text>
-        {connectors.length === 0 ? (
-          allowedCategoryLabels.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {allowedCategoryLabels.map((label) => (
-                <Tag key={label} tone="gray">{label}（按需接入）</Tag>
-              ))}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Link2 className="h-4 w-4 text-content-muted" aria-hidden="true" />
+            <Heading level={4} size="section">外部工具装备</Heading>
+          </div>
+          {canAdjustConnectorBinding ? (
+            <div className="flex items-center gap-2">
+              {draftBoundConnectorIds !== null ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={connectorSaving}
+                  onClick={onResetConnectorDefault}
+                >
+                  恢复默认推荐
+                </Button>
+              ) : null}
+              {connectorDirty ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  loading={connectorSaving}
+                  onClick={onSaveConnectorBinding}
+                >
+                  保存装备
+                </Button>
+              ) : null}
             </div>
-          ) : null
+          ) : null}
+        </div>
+
+        {dossier.header.isOrchestrator ? (
+          <Text as="p" size="label" tone="muted">
+            AI 经营总管家默认统筹全企业已启用的外部工具，无需单独勾选。
+          </Text>
+        ) : null}
+
+        {!hasAnyExternal ? (
+          <Surface tone="subtle" radius="md" padding="sm">
+            <Text size="label" tone="muted">
+              已具备全套原生本领，按需可在连接器中心扩展外部系统。
+            </Text>
+          </Surface>
         ) : (
-          <div className="space-y-2">
-            {connectors.map((conn) => (
-              <Surface key={conn.id} tone="plain" border="hairline" radius="md" padding="sm">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Text size="body" weight="medium">{conn.name}</Text>
-                      <Tag tone="gray">{conn.categoryLabel}</Tag>
-                      <Tag tone={conn.status === 'READY' ? 'green' : conn.status === 'NEEDS_AUTH' ? 'yellow' : 'gray'}>
-                        {conn.status === 'READY' ? '已就绪' : conn.status === 'NEEDS_AUTH' ? '待授权' : '未启用'}
-                      </Tag>
-                    </div>
-                    {conn.degradedHint ? (
-                      <Text as="p" size="label" tone="muted">{conn.degradedHint}</Text>
-                    ) : null}
-                  </div>
-                  {conn.canConnect && onConnectConnector ? (
-                    <Button type="button" variant="secondary" size="sm" onClick={() => onConnectConnector(conn)}>
-                      去连接
-                    </Button>
-                  ) : null}
+          <div className="space-y-3">
+            {tenantConnectors.length > 0 ? (
+              <div className="space-y-2">
+                <Text as="div" size="label" tone="muted">团队共享已接入工具</Text>
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                  {tenantConnectors.map((conn) => {
+                    const checked = dossier.header.isOrchestrator
+                      ? conn.status !== 'DISABLED'
+                      : draftConnSet !== null
+                        ? draftConnSet.has(conn.id)
+                        : conn.isRecommendedByDefault;
+                      const content = (
+                        <>
+                          {canAdjustConnectorBinding ? (
+                            <Checkbox
+                              checked={checked}
+                              aria-label={`为该员工装备外部工具 ${conn.name}`}
+                              onCheckedChange={(v) => onToggleConnector(conn.id, v === true)}
+                            />
+                          ) : null}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Text size="body" weight="medium" truncate>{conn.name}</Text>
+                              {conn.templateName ? <Tag tone="gray">{conn.templateName}</Tag> : null}
+                              <Tag tone={conn.status === 'READY' ? 'green' : conn.status === 'NEEDS_AUTH' ? 'yellow' : 'gray'}>
+                                {conn.status === 'READY' ? '已连接' : conn.status === 'NEEDS_AUTH' ? '待配置' : '已停用'}
+                              </Tag>
+                              {!canAdjustConnectorBinding && checked ? <Tag tone="blue">已装备</Tag> : null}
+                              {canAdjustConnectorBinding && draftBoundConnectorIds === null && conn.isRecommendedByDefault ? (
+                                <Tag tone="green">默认推荐</Tag>
+                              ) : null}
+                            </div>
+                            {conn.degradedHint ? (
+                              <Text as="p" size="label" tone="muted">{conn.degradedHint}</Text>
+                            ) : null}
+                          </div>
+                        </>
+                      );
+                      return (
+                        <Surface
+                          key={conn.id}
+                          tone={checked && canAdjustConnectorBinding ? 'selected' : 'plain'}
+                          border="hairline"
+                          radius="md"
+                          padding="sm"
+                        >
+                          {canAdjustConnectorBinding ? (
+                            <label className="flex items-start gap-2 min-w-0 cursor-pointer">
+                              {content}
+                            </label>
+                          ) : (
+                            <div className="flex items-start gap-2 min-w-0">{content}</div>
+                          )}
+                        </Surface>
+                      );
+                  })}
                 </div>
-              </Surface>
-            ))}
+              </div>
+            ) : null}
+
+            {personalConnectors.length > 0 ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Text as="div" size="label" tone="muted">我的个人私有工具</Text>
+                  <Tag tone="blue">仅你本人可用 · 自动生效</Tag>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {personalConnectors.map((conn) => (
+                    <Surface key={conn.id} tone="plain" border="hairline" radius="md" padding="sm">
+                      <div className="flex items-center gap-1.5">
+                        <Text size="label" weight="medium">{conn.name}</Text>
+                        <Tag tone={conn.status === 'READY' ? 'green' : 'gray'}>
+                          {conn.status === 'READY' ? '已连接' : '待配置'}
+                        </Tag>
+                      </div>
+                    </Surface>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {recommendedTemplates.length > 0 ? (
+              <div className="space-y-2">
+                <Text as="div" size="label" tone="muted">推荐扩展（未连接）</Text>
+                <div className="space-y-2">
+                  {recommendedTemplates.map((tpl) => (
+                    <Surface key={tpl.templateCode} tone="plain" border="hairline" radius="md" padding="sm">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Text size="body" weight="medium">{tpl.name}</Text>
+                            {tpl.isIndustryRecommended ? <Tag tone="blue">本行业推荐</Tag> : null}
+                            {tpl.requiresUpgrade ? <Tag tone="gray">专业版及以上</Tag> : null}
+                          </div>
+                          <Text as="p" size="label" tone="muted">{tpl.description}</Text>
+                        </div>
+                        {onConnectTemplate ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => onConnectTemplate(tpl)}
+                          >
+                            {tpl.requiresUpgrade ? '查看升级' : '去连接'}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </Surface>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </section>

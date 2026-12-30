@@ -1,4 +1,8 @@
-import { hasPermission, type ConnectorDto } from '@lingshu/shared';
+import {
+  hasPermission,
+  type ConnectorDto,
+  type ConnectorTemplateCatalogResponseDto,
+} from '@lingshu/shared';
 import { Button, InlineCallout, PageContainer, PageSkeleton, Tabs, TeamPageFrame } from '@lingshu/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -35,6 +39,8 @@ function Workspace() {
   const [presets, setPresets] = useState<readonly AgentPresetItemDto[]>([]);
   const [skills, setSkills] = useState<readonly AgentSkillItemDto[]>([]);
   const [connectors, setConnectors] = useState<readonly ConnectorDto[]>([]);
+  const [templateCatalog, setTemplateCatalog] =
+    useState<ConnectorTemplateCatalogResponseDto | null>(null);
   const [skillCreateTrigger, setSkillCreateTrigger] = useState(0);
   const scope = tenant && user ? JSON.stringify([tenant.id, user.id]) : null;
   const [skillLayout, setSkillLayout] = useLibraryLayout(scope, 'skills');
@@ -49,14 +55,16 @@ function Workspace() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [presetsRes, skillsRes, connectorsRes] = await Promise.all([
+      const [presetsRes, skillsRes, connectorsRes, templatesRes] = await Promise.all([
         merchantAgentApi.listPresets(),
         merchantAgentApi.listSkills({ includeOfficial: true }),
         merchantCapabilityApi.listConnectors(),
+        merchantCapabilityApi.listTemplates().catch(() => null),
       ]);
       setPresets(presetsRes.items);
       setSkills(skillsRes.items);
       setConnectors(connectorsRes.items);
+      setTemplateCatalog(templatesRes);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '加载数字员工与能力数据失败');
     } finally {
@@ -88,7 +96,7 @@ function Workspace() {
         新建技能
       </Button>
     ) : activeTab === 'connectors' ? (
-      <Button type="button" variant="primary" onClick={() => setWizardTrigger((n) => n + 1)}>
+      <Button type="button" variant="secondary" onClick={() => setWizardTrigger((n) => n + 1)}>
         接入自定义系统
       </Button>
     ) : undefined;
@@ -130,6 +138,7 @@ function Workspace() {
               presets={presets}
               skills={skills}
               connectors={connectors}
+              canManageTeam={canManageConnectors}
               canViewBilling={canViewBilling}
               onJumpConnector={handleJumpConnector}
               onRefresh={() => void loadAll()}
@@ -153,7 +162,9 @@ function Workspace() {
             layout={connectorLayout}
             onLayoutChange={setConnectorLayout}
             connectors={connectors}
+            templateCatalog={templateCatalog}
             canManageTeam={canManageConnectors}
+            canViewBilling={canViewBilling}
             wizardTriggerCount={wizardTrigger}
             initialOpenId={openId}
             onRefresh={() => void loadAll()}

@@ -1,13 +1,17 @@
 import {
   createConnectorService,
+  createConnectorTemplateService,
   createCredentialVaultService,
   createOAuth21Service,
+  createPlatformConnectorInvoker,
   createResilienceExecutor,
   createSsrfSafeFetch,
   resolveCredentialKeyRing,
   type ConnectorService,
+  type ConnectorTemplateService,
   type CredentialVaultService,
   type OAuth21Service,
+  type PlatformConnectorInvoker,
   type ResilienceExecutor,
 } from '@lingshu/capability-hub';
 import type { MeteringService, PricingService } from '@lingshu/core-domains/catalog-pricing';
@@ -15,17 +19,28 @@ import type { CreditQueryPort } from '@lingshu/core-domains/credit';
 import {
   agentEventRepository,
   agentThreadRepository,
+  tenantRepository,
   withTenantTransaction,
   type LingShuDb,
 } from '@lingshu/db';
 import type { RedisHandle } from '@lingshu/redis';
-import { RedisKeys, type Logger } from '@lingshu/shared';
+import {
+  PlanCodeSchema,
+  RedisKeys,
+  TenantIndustrySchema,
+  type Logger,
+  type PlanCode,
+  type TenantId,
+  type TenantIndustry,
+} from '@lingshu/shared';
 import type { AgentWorkerClient } from '../agent/agent-worker.client.js';
 
 export interface CapabilityModule {
   readonly connectorService: ConnectorService;
+  readonly connectorTemplateService: ConnectorTemplateService;
   readonly credentialVault: CredentialVaultService;
   readonly oauth21Service: OAuth21Service;
+  readonly platformConnectorInvoker: PlatformConnectorInvoker;
   readonly resilienceExecutor: ResilienceExecutor;
   readonly fetchImpl: typeof fetch;
 }
@@ -54,6 +69,21 @@ export function createCapabilityModule(deps: {
     logger: deps.logger,
   });
   const resilienceExecutor = createResilienceExecutor(deps.redis);
+  const resolveTenantMeta = async (
+    tenantId: TenantId,
+  ): Promise<{ readonly industry: TenantIndustry | null; readonly planCode: PlanCode }> => {
+    const tenant = await withTenantTransaction(deps.db, tenantId, (tx) =>
+      tenantRepository.findById(tx, tenantId),
+    ).catch(() => null);
+    const parsedInd = TenantIndustrySchema.safeParse(tenant?.industry);
+    const snap = tenant?.entitlementsSnapshot as { planCode?: unknown } | null | undefined;
+    const parsedPlan = PlanCodeSchema.safeParse(snap?.planCode);
+    return {
+      industry: parsedInd.success ? parsedInd.data : null,
+      planCode: parsedPlan.success ? parsedPlan.data : 'TRIAL',
+    };
+  };
+
   const connectorService = createConnectorService({
     db: deps.db,
     redis: deps.redis,
@@ -64,11 +94,38 @@ export function createCapabilityModule(deps: {
     pricingService: deps.pricingService,
     meteringService: deps.meteringService,
     creditQueryPort: deps.creditQueryPort,
+    resolvePlanCode: async (tenantId) => (await resolveTenantMeta(tenantId)).planCode,
     limits: {
       tenantMaxConnectors: Number(env.CAPABILITY_LIMIT_TENANT_CONNECTORS) || 100,
       userMaxConnectors: Number(env.CAPABILITY_LIMIT_USER_CONNECTORS) || 30,
       maxToolsPerConnector: Number(env.CAPABILITY_LIMIT_TOOLS_PER_CONNECTOR) || 100,
     },
+    logger: deps.logger,
+  });
+
+  const connectorTemplateService = createConnectorTemplateService({
+    db: deps.db,
+    redis: deps.redis,
+    credentialVault,
+    connectorService,
+    fetchImpl,
+    allowLocalhostDev,
+    resolveTenantMeta,
+    limits: {
+      tenantMaxConnectors: Number(env.CAPABILITY_LIMIT_TENANT_CONNECTORS) || 100,
+      userMaxConnectors: Number(env.CAPABILITY_LIMIT_USER_CONNECTORS) || 30,
+      maxToolsPerConnector: Number(env.CAPABILITY_LIMIT_TOOLS_PER_CONNECTOR) || 100,
+    },
+    logger: deps.logger,
+  });
+
+  const platformConnectorInvoker = createPlatformConnectorInvoker({
+    db: deps.db,
+    redis: deps.redis,
+    credentialVault,
+    resilienceExecutor,
+    meteringService: deps.meteringService,
+    fetchImpl,
     logger: deps.logger,
   });
 
@@ -119,5 +176,13 @@ export function createCapabilityModule(deps: {
     },
   });
 
-  return { connectorService, credentialVault, oauth21Service, resilienceExecutor, fetchImpl };
+  return {
+    connectorService,
+    connectorTemplateService,
+    credentialVault,
+    oauth21Service,
+    platformConnectorInvoker,
+    resilienceExecutor,
+    fetchImpl,
+  };
 }

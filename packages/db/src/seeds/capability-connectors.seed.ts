@@ -5,17 +5,20 @@ import {
   SYSTEM_CREDIT_ACTOR_ID,
   type ConnectorId,
   type ConnectorToolSnapshot,
+  type ConnectorTransportType,
 } from '@lingshu/shared';
 import type { LingShuDb } from '../client.js';
 import { withPlatformAdminTransaction } from '../client.js';
 import { capabilityConnectorRepository } from '../repositories/capability-connector.repo.js';
 
-/** 905 预置的平台内置付费连接器（SYSTEM_INTERNAL，默认 DISABLED，管理端配齐 API Key 后启用） */
+/** 平台内置连接器（SYSTEM_INTERNAL，默认 DISABLED，管理端配齐 API Key 后启用） */
 export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
-  readonly slug: 'pkulaw_mcp' | 'qcc_mcp';
+  readonly slug: 'pkulaw_mcp' | 'qcc_mcp' | 'weather_intel';
   readonly name: string;
   readonly description: string;
   readonly endpointUrl: string;
+  readonly transportType?: ConnectorTransportType;
+  readonly authConfig?: Record<string, unknown>;
   readonly toolsSnapshot: readonly ConnectorToolSnapshot[];
 }[] = [
   {
@@ -100,6 +103,56 @@ export const DEFAULT_SYSTEM_INTERNAL_CONNECTORS: readonly {
       },
     ],
   },
+  {
+    slug: 'weather_intel',
+    name: '天气与气象预警（平台内部底座）',
+    description: '基于高德天气 Web API 提供全国城市实时天气、未来 3~4 天预报与灾害预警，0 额外工具积分，供早报与营销策划静默赋能。',
+    endpointUrl: 'https://restapi.amap.com/v3/weather/weatherInfo',
+    transportType: 'HTTP_BRIDGE',
+    authConfig: { apiKeyIn: 'query', apiKeyName: 'key' },
+    toolsSnapshot: [
+      {
+        rawToolName: 'get_city_weather',
+        namespacedToolName: 'weather_intel__get_city_weather',
+        displayName: '查询城市未来天气预报',
+        description: '按城市行政区编码查询未来 3~4 天天气与温度预报',
+        inputJsonSchema: {
+          type: 'object',
+          properties: { cityCode: { type: 'string' } },
+          required: ['cityCode'],
+        },
+        isWriteExternal: false,
+        hitlLevel: 'L1_AUTO',
+        inferenceSource: 'PROTOCOL_ANNOTATION',
+        meterKey: null,
+        httpSpec: {
+          method: 'GET',
+          urlTemplate: 'https://restapi.amap.com/v3/weather/weatherInfo?city={{cityCode}}&extensions=all',
+          timeoutMs: 3000,
+        },
+      },
+      {
+        rawToolName: 'resolve_city_adcode',
+        namespacedToolName: 'weather_intel__resolve_city_adcode',
+        displayName: '解析城市行政区码',
+        description: '按城市中文名称解析 6 位行政区编码',
+        inputJsonSchema: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+          required: ['city'],
+        },
+        isWriteExternal: false,
+        hitlLevel: 'L1_AUTO',
+        inferenceSource: 'PROTOCOL_ANNOTATION',
+        meterKey: null,
+        httpSpec: {
+          method: 'GET',
+          urlTemplate: 'https://restapi.amap.com/v3/config/district?keywords={{city}}&subdistrict=0',
+          timeoutMs: 3000,
+        },
+      },
+    ],
+  },
 ];
 
 /** 幂等初始化 905/903 平台内置付费连接器（对存量连接器增量回填 meterKey === null，不覆盖管理员已改配置） */
@@ -136,11 +189,11 @@ export async function seedSystemInternalConnectors(db: LingShuDb): Promise<void>
         name: item.name,
         description: item.description,
         category: 'data_bi',
-        transportType: 'MCP_STREAMABLE_HTTP',
+        transportType: item.transportType ?? 'MCP_STREAMABLE_HTTP',
         endpointConfig: { url: item.endpointUrl },
         authScope: 'PLATFORM_SHARED',
         authType: 'API_KEY',
-        authConfig: { headerName: 'Authorization', prefix: 'Bearer ' },
+        authConfig: item.authConfig ?? { headerName: 'Authorization', prefix: 'Bearer ' },
         status: 'DISABLED',
         toolsSnapshot: item.toolsSnapshot,
         toolsSyncedAt: new Date(),

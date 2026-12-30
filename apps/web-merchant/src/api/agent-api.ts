@@ -384,8 +384,15 @@ export const merchantAgentApi = {
 
   updatePresetBinding(
     agentCode: string,
-    body: { readonly boundKbIds: readonly string[] },
-  ): Promise<{ readonly agentCode: string; readonly boundKbIds: readonly string[] }> {
+    body: {
+      readonly boundKbIds?: readonly string[];
+      readonly boundConnectorIds?: readonly string[] | null;
+    },
+  ): Promise<{
+    readonly agentCode: string;
+    readonly boundKbIds?: readonly string[];
+    readonly boundConnectorIds?: readonly string[] | null;
+  }> {
     return merchantFetch(`/api/v1/merchant/agent/presets/${encodeURIComponent(agentCode)}/binding`, {
       method: 'PUT',
       body: JSON.stringify(body),

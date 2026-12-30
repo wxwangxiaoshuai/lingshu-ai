@@ -41,6 +41,8 @@ export interface ResolvedAuthHeaders {
   readonly headers: Record<string, string>;
   readonly query: Record<string, string>;
   readonly grantedScopes: readonly string[];
+  /** 仅当 authConfig.apiKeyIn === 'signing' 时在内存瞬时传递签名密钥，绝不写入日志或请求头 */
+  readonly signingSecret?: string;
 }
 
 export interface CredentialVaultDeps {
@@ -67,6 +69,9 @@ function buildAuthTransport(
   const query: Record<string, string> = {};
   if (authType === 'API_KEY') {
     const keyVal = secret.apiKey ?? '';
+    if (authConfig.apiKeyIn === 'signing') {
+      return { headers, query, grantedScopes, signingSecret: keyVal };
+    }
     const location = authConfig.apiKeyIn === 'query' ? 'query' : 'header';
     const keyName =
       typeof authConfig.apiKeyName === 'string' && authConfig.apiKeyName.trim()

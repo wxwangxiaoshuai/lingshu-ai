@@ -1,23 +1,26 @@
 import { boundFeaturedCodes } from '@lingshu/shared';
 import type { AgentPresetRow, AgentPresetVersionRow, AgentSkillRow } from '@lingshu/db';
 import {
-  AGENT_CONNECTOR_POLICY_MODE_LABELS,
   AGENT_KB_POLICY_MODE_LABELS,
-  CONNECTOR_CAPABILITY_CATEGORY_LABELS,
   HITL_LEVEL_HUMAN_LABELS,
   KB_BIZ_SCOPE_CATEGORY_LABELS,
   TENANT_AGENT_PINNED_SKILL_MAX,
   formatHitlActionTypeLabel,
-  hasPermission,
+  isIndustryMatchedForTemplate,
+  isTemplateAllowedByPlan,
+  pickRecommendedTemplatesForAgent,
   type AgentConnectorPolicy,
   type AgentKbPolicy,
   type ConnectorDto,
   type DossierCollabStepDto,
-  type DossierConnectorItemDto,
   type DossierHitlBoundaryDto,
+  type DossierPersonalConnectorItemDto,
+  type DossierRecommendedTemplateDto,
+  type DossierTenantConnectorItemDto,
   type FeaturedSkillCardDto,
   type MerchantAgentAccessDecision,
-  type TenantContext,
+  type PlanCode,
+  type TenantIndustry,
 } from '@lingshu/shared';
 
 /** 商家端团队卡片与档案 Tab 1 精选招式排序投影（BR-02：置顶 ≤2 席 → 官方 featured → 非空 bound 兜底） */
@@ -103,77 +106,124 @@ export function mergeVisibleSkillsForTenant(
   return merged;
 }
 
-/** 计算档案 Tab 2 所需连接器列表（ALLOWLIST ∪ 技能 requiredConnectors，绝不伪造未实现连接器） */
-export function projectDossierConnectors(input: {
-  readonly ctx: TenantContext;
+function resolveConnectorReadinessStatus(c: ConnectorDto): 'READY' | 'NEEDS_AUTH' | 'DISABLED' {
+  const isDisabled = c.status !== 'ACTIVE' || !c.installedEnabled;
+  const needsAuth =
+    !isDisabled &&
+    c.authType !== 'NONE' &&
+    c.credentialStatus !== 'CONFIGURED' &&
+    c.credentialStatus !== 'NONE';
+  return isDisabled ? 'DISABLED' : needsAuth ? 'NEEDS_AUTH' : 'READY';
+}
+
+function isConnectorMatchedByDefaultPolicy(
+  c: Pick<ConnectorDto, 'id' | 'slug' | 'category'>,
+  policy: AgentConnectorPolicy,
+): boolean {
+  if (policy.mode === 'ALL') return true;
+  if (policy.mode === 'NONE') return false;
+  return (
+    policy.allowedConnectorIds.includes(c.id) ||
+    policy.allowedConnectorIds.includes(c.slug) ||
+    policy.allowedCategories.includes(c.category)
+  );
+}
+
+/** 计算档案 Tab 2 外部工具装备视图：拆分团队共享、当前用户私有与最多 3 条推荐未连接官方模板 */
+export function projectDossierExternalTools(input: {
+  readonly agentCode: string;
+  readonly isOrchestrator: boolean;
+  readonly industry: TenantIndustry | null;
+  readonly planCode: PlanCode;
   readonly policy: AgentConnectorPolicy;
-  readonly masteredSkills: readonly AgentSkillRow[];
+  readonly boundConnectorIds: readonly string[] | null;
   readonly visibleConnectors: readonly ConnectorDto[];
 }): {
-  readonly summary: string;
-  readonly allowedCategoryLabels: readonly string[];
-  readonly connectors: readonly DossierConnectorItemDto[];
+  readonly boundConnectorIds: readonly string[] | null;
+  readonly tenantConnectors: readonly DossierTenantConnectorItemDto[];
+  readonly personalConnectors: readonly DossierPersonalConnectorItemDto[];
+  readonly recommendedTemplates: readonly DossierRecommendedTemplateDto[];
 } {
-  const canConnect = hasPermission(input.ctx.role, 'connector.manage');
-  const allowedCategoryLabels = input.policy.allowedCategories.map(
-    (c) => CONNECTOR_CAPABILITY_CATEGORY_LABELS[c],
-  );
-  if (input.policy.mode === 'NONE') {
-    return {
-      summary: '该岗位不连接外部系统，仅基于企业资料与对话上下文产出方案或草稿。',
-      allowedCategoryLabels: [],
-      connectors: [],
-    };
-  }
+  const tenantRows = input.visibleConnectors.filter((c) => c.ownerScope === 'TENANT');
+  const personalRows = input.visibleConnectors.filter((c) => c.ownerScope === 'USER');
 
-  const skillRequired = new Set<string>();
-  for (const s of input.masteredSkills) {
-    for (const ref of s.requiredConnectors ?? []) skillRequired.add(ref);
-  }
+  const explicitBoundSet =
+    !input.isOrchestrator && input.boundConnectorIds !== null
+      ? new Set(input.boundConnectorIds)
+      : null;
 
-  const matched = input.visibleConnectors.filter((c) => {
-    if (input.policy.mode === 'ALL') {
-      return skillRequired.size === 0 ? true : skillRequired.has(c.id) || skillRequired.has(c.slug);
-    }
-    const inPolicy =
-      input.policy.allowedConnectorIds.includes(c.id) ||
-      input.policy.allowedConnectorIds.includes(c.slug) ||
-      input.policy.allowedCategories.includes(c.category);
-    return inPolicy || skillRequired.has(c.id) || skillRequired.has(c.slug);
-  });
-
-  const connectors: DossierConnectorItemDto[] = matched.map((c) => {
-    const isDisabled = c.status !== 'ACTIVE' || !c.installedEnabled;
-    const needsAuth =
-      !isDisabled &&
-      c.authType !== 'NONE' &&
-      c.credentialStatus !== 'CONFIGURED' &&
-      c.credentialStatus !== 'NONE';
-    const status = isDisabled ? 'DISABLED' : needsAuth ? 'NEEDS_AUTH' : 'READY';
+  const tenantConnectors: DossierTenantConnectorItemDto[] = tenantRows.map((c) => {
+    const status = resolveConnectorReadinessStatus(c);
+    const isRecommendedByDefault = input.isOrchestrator
+      ? true
+      : isConnectorMatchedByDefaultPolicy(c, input.policy);
+    const isEquipped = input.isOrchestrator
+      ? status !== 'DISABLED'
+      : explicitBoundSet !== null
+        ? explicitBoundSet.has(c.id)
+        : isRecommendedByDefault;
     return {
       id: c.id,
       slug: c.slug,
       name: c.name,
+      templateCode: c.templateCode ?? null,
+      templateName: c.templateName ?? null,
       category: c.category,
-      categoryLabel: CONNECTOR_CAPABILITY_CATEGORY_LABELS[c.category],
-      authType: c.authType,
       status,
       degradedHint:
         status === 'READY'
           ? null
-          : '未连接时将自动降级为生成草稿或操作建议，授权后可直接执行。',
-      canConnect: canConnect && status !== 'READY',
+          : status === 'DISABLED'
+            ? '当前已停用，启用后即可由该员工调用'
+            : '尚未完成授权或密钥配置，配置后即可直接调用',
+      isRecommendedByDefault,
+      isEquipped,
     };
   });
 
-  const summary =
-    input.policy.mode === 'ALL'
-      ? AGENT_CONNECTOR_POLICY_MODE_LABELS.ALL
-      : allowedCategoryLabels.length > 0
-        ? `允许按需接入「${allowedCategoryLabels.join('、')}」类外部工具`
-        : AGENT_CONNECTOR_POLICY_MODE_LABELS.ALLOWLIST;
+  const personalConnectors: DossierPersonalConnectorItemDto[] = personalRows.map((c) => ({
+    id: c.id,
+    slug: c.slug,
+    name: c.name,
+    templateCode: c.templateCode ?? null,
+    templateName: c.templateName ?? null,
+    status: resolveConnectorReadinessStatus(c),
+  }));
 
-  return { summary, allowedCategoryLabels, connectors };
+  const installedTemplateCodes = new Set<string>();
+  for (const c of tenantRows) {
+    if (c.templateCode) installedTemplateCodes.add(c.templateCode);
+  }
+  const recommendedSpecs = pickRecommendedTemplatesForAgent({
+    agentCode: input.agentCode,
+    industry: input.industry,
+    planCode: input.planCode,
+    installedTemplateCodes,
+    limit: 3,
+  });
+  const recommendedTemplates: DossierRecommendedTemplateDto[] = recommendedSpecs.map((tpl) => ({
+    templateCode: tpl.templateCode,
+    name: tpl.name,
+    description: tpl.description,
+    icon: tpl.icon,
+    tierLabel: tpl.tierLabel,
+    minPlanCode: tpl.minPlanCode,
+    isIndustryRecommended: isIndustryMatchedForTemplate(tpl, input.industry),
+    requiresUpgrade: !isTemplateAllowedByPlan(tpl, input.planCode),
+  }));
+
+  const visibleTenantIdSet = new Set<string>(tenantRows.map((c) => c.id));
+  const sanitizedBoundConnectorIds =
+    input.isOrchestrator || input.boundConnectorIds === null
+      ? null
+      : input.boundConnectorIds.filter((id) => visibleTenantIdSet.has(id));
+
+  return {
+    boundConnectorIds: sanitizedBoundConnectorIds,
+    tenantConnectors,
+    personalConnectors,
+    recommendedTemplates,
+  };
 }
 
 /** 构造档案 Tab 2 知识库默认策略中文摘要 */

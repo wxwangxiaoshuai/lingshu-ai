@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>904 原型 · 官方轻量连接器模板与员工能力展示简化（畅营家）</title>
+  <link rel="stylesheet" href="../../../_ui/base.css" />
+  <style>
+    :root {
+      --brand: #0073eb;
+      --brand-hover: #0085ff;
+      --brand-action: #0065ce;
+      --brand-subtle: #eaf3ff;
+    }
+    body { padding-bottom: 64px; }
+    .shell { max-width: 1120px; margin: 24px auto; padding: 0 20px; }
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+    .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--hairline); margin-bottom: 20px; }
+    .tab { padding: 10px 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--muted); cursor: pointer; position: relative; }
+    .tab[aria-selected="true"] { color: var(--brand); }
+    .tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--brand); border-radius: 2px; }
+    .canvas-body { padding: 24px; }
+    .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .section-title-group { display: flex; align-items: center; gap: 8px; }
+    .divider { height: 1px; background: var(--hairline); margin: 24px 0; }
+    .filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .seg { display: inline-flex; padding: 3px; border-radius: var(--r-md); background: var(--surface-subtle); gap: 2px; }
+    .seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+    .seg button[aria-pressed="true"] { background: var(--surface); color: var(--content); font-weight: 500; box-shadow: var(--shadow-1); }
+    .search-box { width: 240px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 900px) { .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .grid-3, .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--outline); border-radius: var(--r-xl); padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; transition: border-color .15s; }
+    .card:hover { border-color: #b7d4ff; }
+    .card.selected { border-color: var(--brand); background: #f7fbff; }
+    .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .card-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .icon-badge { width: 36px; height: 36px; border-radius: 8px; background: var(--brand-subtle); color: var(--brand); display: grid; place-items: center; font-weight: 600; font-size: 13px; flex-shrink: 0; }
+    .icon-badge.teal { background: #e3f9f5; color: #0a7f6d; }
+    .icon-badge.slate { background: var(--surface-subtle); color: var(--muted); }
+    .card-title { font-size: 14px; font-weight: 600; color: var(--content); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-desc { font-size: 12px; color: var(--muted); line-height: 1.55; margin: 0; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+    .dot.ok { background: #1ea83c; }
+    .dot.mute { background: var(--disabled); }
+    .empty-strip { padding: 14px 16px; border: 1px dashed var(--outline); border-radius: var(--r-lg); background: var(--workspace); display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+    .btn { transition: background .15s, border-color .15s; }
+    .btn.primary { background: var(--brand); border-color: var(--brand); }
+    .btn.primary:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+    .btn.sm { height: 28px; padding: 0 11px; font-size: 12px; }
+    .input:focus-visible, .btn:focus-visible { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0, 115, 235, .14); }
+    /* 居中弹窗 Modal（严格零抽屉） */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .38); display: grid; place-items: center; z-index: 50; padding: 20px; }
+    .modal { width: 100%; max-width: 560px; max-height: calc(100vh - 88px); background: var(--surface); border-radius: var(--r-2xl); box-shadow: var(--shadow-3); display: flex; flex-direction: column; overflow: hidden; }
+    .modal.lg { max-width: 820px; }
+    .modal-head { padding: 18px 22px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .modal-body { padding: 20px 22px; overflow: auto; flex: 1; display: grid; gap: 18px; }
+    .modal-foot { padding: 14px 22px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); }
+    .foot-right { display: flex; align-items: center; gap: 8px; }
+    .radio-row { display: flex; gap: 14px; }
+    .radio-opt { flex: 1; padding: 10px 12px; border: 1px solid var(--outline); border-radius: var(--r-lg); display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+    .radio-opt.active { border-color: var(--brand); background: #f7fbff; }
+    .radio-opt.disabled { opacity: .55; cursor: not-allowed; background: var(--surface-subtle); }
+    .feedback { padding: 10px 12px; border-radius: var(--r-md); font-size: 12px; line-height: 1.5; }
+    .feedback.ok { background: var(--success-bg); color: var(--success); }
+    .feedback.bad { background: var(--danger-bg); color: var(--danger); }
+    .feedback.info { background: var(--brand-subtle); color: var(--brand-action); }
+    .ability-card { border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 10px 12px; background: var(--workspace); display: flex; flex-direction: column; gap: 4px; }
+    .rec-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--outline); border-radius: var(--r-lg); background: var(--surface); }
+    .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 80; background: #1f2329; color: #fff; padding: 9px 16px; border-radius: 8px; font-size: 13px; box-shadow: var(--shadow-3); }
+    .chk-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+    .chk-row input { margin-top: 3px; accent-color: var(--brand); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="page-head">
+      <div>
+        <h1 class="h1">数字员工</h1>
+        <div class="label" id="tenant-meta">当前企业行业：零售商超 · 专业版</div>
+      </div>
+      <div class="foot-right">
+        <button type="button" class="btn" id="btn-open-dossier">预览员工档案</button>
+        <button type="button" class="btn" id="btn-custom-wizard">接入自定义系统</button>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="数字员工导航">
+      <button type="button" class="tab" role="tab" aria-selected="false">我的数字员工</button>
+      <button type="button" class="tab" role="tab" aria-selected="false">专业技能</button>
+      <button type="button" class="tab" role="tab" aria-selected="true">连接器</button>
+    </div>
+
+    <div class="canvas-card canvas-body">
+      <!-- 区域一：已接入的外部工具 -->
+      <section aria-labelledby="sec-installed">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="h2" id="sec-installed">已接入的外部工具</h2>
+            <span class="pill mute mono" id="installed-count">2</span>
+          </div>
+          <div class="seg" role="group" aria-label="筛选已接入工具">
+            <button type="button" aria-pressed="true" data-inst-filter="all">全部</button>
+            <button type="button" aria-pressed="false" data-inst-filter="connected">已连接</button>
+            <button type="button" aria-pressed="false" data-inst-filter="personal">仅我可用</button>
+          </div>
+        </div>
+
+        <div id="installed-list" class="grid-3"></div>
+        <div id="installed-empty" class="empty-strip" hidden>
+          <span>还没有接入外部工具，可从下方官方模板快速开始。</span>
+          <span class="label">18 项原生经营本领已开箱即用</span>
+        </div>
+      </section>
+
+      <div class="divider"></div>
+
+      <!-- 区域二：官方连接器模板库 -->
+      <section aria-labelledby="sec-templates">
+        <div class="section-head">
+          <div class="section-title-group">
+            <h2 class="h2" id="sec-templates">官方连接器模板库</h2>
+            <span class="pill info" id="industry-hint">已按「零售商超」智能置顶</span>
+          </div>
+          <input type="search" class="input search-box" id="tpl-search" placeholder="搜索模板名称或业务场景…" aria-label="搜索官方连接器模板" />
+        </div>
+
+        <div class="filter-row">
+          <div class="seg" role="group" aria-label="按模板类型筛选">
+            <button type="button" aria-pressed="true" data-tpl-cat="ALL">全部 (10)</button>
+            <button type="button" aria-pressed="false" data-tpl-cat="L1">通用协同 (5)</button>
+            <button type="button" aria-pressed="false" data-tpl-cat="L2">行业专享 (2)</button>
+            <button type="button" aria-pressed="false" data-tpl-cat="L3">系统桥接范本 (3)</button>
+          </div>
+          <span class="label">同一模板可多次配置，如分别接入销售群与店长群</span>
+        </div>
+
+        <div id="template-list" class="grid-3"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 居中弹窗 1：官方模板一键配置 Modal -->
+  <div class="modal-backdrop" id="modal-template" hidden role="dialog" aria-modal="true" aria-labelledby="tpl-modal-title">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 class="h2" id="tpl-modal-title">配置飞书群机器人</h2>
+          <div class="label" id="tpl-modal-sub">填写基础信息即可启用，无需手写接口配置</div>
+        </div>
+        <button type="button" class="btn sm ghost" data-close="modal-template" aria-label="关闭弹窗">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label class="label" for="f-name">实例名称（用于区分多个同类工具）</label>
+          <input class="input" id="f-name" value="销售高意向线索群" />
+        </div>
+        <div class="field">
+          <span class="label">可见范围</span>
+          <div class="radio-row">
+            <div class="radio-opt active" id="opt-tenant">
+              <input type="radio" name="scope" checked />
+              <div>
+                <div style="font-weight:500;font-size:13px;">团队共享</div>
+                <div class="label">全店数字员工均可按授权调用</div>
+              </div>
+            </div>
+            <div class="radio-opt" id="opt-user">
+              <input type="radio" name="scope" />
+              <div>
+                <div style="font-weight:500;font-size:13px;">仅我可用</div>
+                <div class="label">仅本人会话与个人任务可用</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="f-endpoint" id="f-endpoint-label">Webhook 地址</label>
+          <input class="input" id="f-endpoint" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." value="https://open.feishu.cn/open-apis/bot/v2/hook/demo-sales-group" />
+        </div>
+        <div class="field">
+          <label class="label" for="f-secret" id="f-secret-label">加签密钥（可选，加密保存）</label>
+          <input type="password" class="input" id="f-secret" placeholder="如群机器人开启了签名校验请填写" />
+        </div>
+        <div class="feedback ok" id="test-feedback" hidden>连接测试通过，已验证目标地址可达，可以保存并启用。</div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="btn-test-conn">测试连通性</button>
+        <div class="foot-right">
+          <button type="button" class="btn" data-close="modal-template">取消</button>
+          <button type="button" class="btn primary" id="btn-save-conn">保存并启用</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中弹窗 2：套餐升级温和引导 Modal -->
+  <div class="modal-backdrop" id="modal-upgrade" hidden role="dialog" aria-modal="true" aria-labelledby="upg-title">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 class="h2" id="upg-title">系统桥接范本需专业版及以上套餐</h2>
+        <button type="button" class="btn sm ghost" data-close="modal-upgrade">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="feedback info">「门店业绩与热销品查询」属于企业自建系统桥接范本，升级至专业版或企业版即可一键复用标准接口模板并接入自有 POS / ERP / 预约系统。</div>
+        <div class="label">当前套餐：轻量版 · 通用协同（飞书/钉钉/企微群、表格）与轻量行业模板已全部开放使用。</div>
+      </div>
+      <div class="modal-foot">
+        <span class="label">升级后立即可用，不丢失现有数据</span>
+        <div class="foot-right">
+          <button type="button" class="btn" data-close="modal-upgrade">暂不升级</button>
+          <button type="button" class="btn primary" id="btn-go-upgrade">前往套餐升级</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 居中弹窗 3：数字员工职业档案（Tab 2 本领与工具） -->
+  <div class="modal-backdrop" id="modal-dossier" hidden role="dialog" aria-modal="true" aria-labelledby="dos-title">
+    <div class="modal lg">
+      <div class="modal-head">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div class="icon-badge">雷达</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <h2 class="h2" id="dos-title">全域拓客雷达</h2>
+              <span class="pill ok">随时待命</span>
+            </div>
+            <div class="label">自动扫描周边潜客、挖掘公域评论高意向并跟进转化</div>
+          </div>
+        </div>
+        <button type="button" class="btn sm ghost" data-close="modal-dossier">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="tabs" style="margin-bottom:4px;">
+          <button type="button" class="tab" aria-selected="false">常用招式</button>
+          <button type="button" class="tab" aria-selected="true">本领与工具</button>
+          <button type="button" class="tab" aria-selected="false">团队协作</button>
+          <button type="button" class="tab" aria-selected="false">权限与审批</button>
+        </div>
+
+        <!-- 1. 开箱即用本领 -->
+        <section>
+          <div class="section-head" style="margin-bottom:10px;">
+            <div class="section-title-group">
+              <h3 class="h2" style="font-size:14px;">开箱即用本领</h3>
+              <span class="pill ok">内置 · 开箱即用</span>
+            </div>
+            <span class="label">无需配置任何外部系统即可直接执行</span>
+          </div>
+          <div class="grid-2">
+            <div class="ability-card">
+              <div class="card-title">地图找客与周边竞品雷达</div>
+              <div class="label">按区域扫描潜在客户与门店周边同行评价动态</div>
+            </div>
+            <div class="ability-card">
+              <div class="card-title">电脑助手公域采集与发布</div>
+              <div class="label">联动本机电脑助手站内搜爆款、挖评论高意向线索</div>
+            </div>
+            <div class="ability-card">
+              <div class="card-title">线索池管理与跟进</div>
+              <div class="label">自动入池去重、分层跟进并生成破冰话术</div>
+            </div>
+            <div class="ability-card">
+              <div class="card-title">实时联网资料检索</div>
+              <div class="label">搜索全网最新行业动态、客户背景与公开信息</div>
+            </div>
+          </div>
+        </section>
+
+        <div class="divider" style="margin:4px 0;"></div>
+
+        <!-- 1.5 既有技能与知识库（保留示意） -->
+        <section>
+          <div class="section-head" style="margin-bottom:8px;">
+            <div class="section-title-group">
+              <h3 class="h2" style="font-size:14px;">已掌握技能 &amp; 参考知识库</h3>
+              <span class="pill mute">沿用既有配置</span>
+            </div>
+            <span class="label">已掌握 6 项官方/行业技能 · 已关联 3 个企业与行业知识库</span>
+          </div>
+        </section>
+
+        <div class="divider" style="margin:4px 0;"></div>
+
+        <!-- 2. 外部工具装备 -->
+        <section>
+          <div class="section-head" style="margin-bottom:10px;">
+            <div class="section-title-group">
+              <h3 class="h2" style="font-size:14px;">外部工具装备（团队共享）</h3>
+              <span class="label" id="dos-perm-note">勾选即可授权该员工调用团队共享外部工具（支持全不勾选明确禁用）</span>
+            </div>
+            <div class="foot-right" id="dos-save-bar">
+              <button type="button" class="btn sm ghost" id="btn-reset-bind">恢复默认推荐</button>
+              <button type="button" class="btn sm primary" id="btn-save-bind" hidden>保存装备</button>
+            </div>
+          </div>
+
+          <div class="grid-2" id="dos-installed-grid"></div>
+          <div id="dos-personal-wrap" style="margin-top:10px;" hidden>
+            <div class="label" style="margin-bottom:6px;font-weight:500;color:var(--content);">我的个人私有工具（仅你本人对话时自动生效，不共享给其他成员）</div>
+            <div class="grid-2" id="dos-personal-grid"></div>
+          </div>
+
+          <div style="margin-top:14px;">
+            <div class="label" style="margin-bottom:8px;font-weight:500;color:var(--content);">推荐扩展（未连接 · 点击即可原位配置）</div>
+            <div style="display:grid;gap:8px;" id="dos-rec-list"></div>
+          </div>
+        </section>
+      </div>
+      <div class="modal-foot">
+        <span class="label">所有外部写入操作均受分级确认保护，放心使用</span>
+        <div class="foot-right">
+          <button type="button" class="btn" data-close="modal-dossier">关闭</button>
+          <button type="button" class="btn primary" data-close="modal-dossier">让总管家安排</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <!-- 原型状态切换栏 -->
+  <div class="proto-bar" role="region" aria-label="原型演示状态切换">
+    <span>904 静态演示（未接真实接口）</span>
+    <span class="sep">|</span>
+    <button type="button" aria-pressed="true" data-scene="pro_retail">连接器中心 · 零售/专业版</button>
+    <button type="button" aria-pressed="false" data-scene="lite_gate">连接器中心 · 轻量版门禁</button>
+    <button type="button" aria-pressed="false" data-scene="empty_inst">连接器中心 · 空接入态</button>
+    <button type="button" aria-pressed="false" data-scene="dossier_owner">员工档案 · 老板可装备</button>
+    <button type="button" aria-pressed="false" data-scene="dossier_op">员工档案 · 运营只读态</button>
+  </div>
+
+  <script>
+    const TEMPLATES = [
+      { id: 'tpl_kuaidi100', name: '快递 100 物流查询', tier: 'L2', tag: '行业专享', industries: ['retail', 'local_food'], desc: '私域接待老客时按单号秒查实时物流轨迹，自动安抚异常件。', badge: '物流', hue: 'teal', endpointLabel: 'API 网关地址', secretLabel: '授权 Key（加密保存）' },
+      { id: 'tpl_store_sales', name: '门店业绩与热销品查询', tier: 'L3', tag: '系统桥接范本', industries: ['retail', 'local_food', 'beauty_health'], desc: '预置营收与热销 SKU 查询模板，替换企业自有接口地址与密钥即连。', badge: '营收', hue: 'slate', endpointLabel: '企业业绩查询接口 URL', secretLabel: '接口鉴权 Token / API Key' },
+      { id: 'tpl_feishu_bot', name: '飞书群机器人', tier: 'L1', tag: '通用协同', industries: ['ALL'], desc: '高意向线索、客诉急救与每日早报秒推团队飞书群，支持多群分推。', badge: '飞书', hue: 'blue', endpointLabel: '飞书群机器人 Webhook 地址', secretLabel: '加签密钥（可选）' },
+      { id: 'tpl_dingtalk_bot', name: '钉钉群机器人', tier: 'L1', tag: '通用协同', industries: ['ALL'], desc: '将线索预警、合同到期提醒与经营简报自动推送到钉钉内部群。', badge: '钉钉', hue: 'blue', endpointLabel: '钉钉群机器人 Webhook 地址', secretLabel: '加签密钥（可选）' },
+      { id: 'tpl_wecom_bot', name: '企微内部群机器人', tier: 'L1', tag: '通用协同', industries: ['ALL'], desc: '零复杂配置，粘贴企微内部群 Webhook 即可给销售与店长群发通知。', badge: '企微', hue: 'blue', endpointLabel: '企微内部群 Webhook 地址', secretLabel: '无需密钥（可留空）' },
+      { id: 'tpl_feishu_base', name: '飞书多维表格', tier: 'L1', tag: '通用协同', industries: ['ALL'], desc: '读写飞书多维表格记录，实现线索台账、活动排期与合同清单双向协同。', badge: '多维', hue: 'blue', endpointLabel: '多维表格连接地址', secretLabel: '访问令牌（API Key）' },
+      { id: 'tpl_dingtalk_table', name: '钉钉 AI 表格', tier: 'L1', tag: '通用协同', industries: ['ALL'], desc: '连接钉钉 AI 表格，自动归档商机数据与读取门店价目排期表。', badge: 'AI表', hue: 'blue', endpointLabel: 'AI 表格连接地址', secretLabel: '访问令牌（API Key）' },
+      { id: 'tpl_jdy', name: '简道云业务表', tier: 'L2', tag: '行业专享', industries: ['home_service', 'education', 'b2b_service'], desc: '对接简道云自建工单、量房登记、试听预约与客户审批台账。', badge: '表单', hue: 'teal', endpointLabel: '简道云表单接口地址', secretLabel: 'API Key（Bearer）' },
+      { id: 'tpl_member_book', name: '会员余额与预约档期查询', tier: 'L3', tag: '系统桥接范本', industries: ['beauty_health', 'education', 'culture_tourism'], desc: '预置会员卡次余额与可约时段接口模板，赋能私域管家精准答复。', badge: '预约', hue: 'slate', endpointLabel: '会员与档期接口 URL', secretLabel: '接口鉴权 Token' },
+      { id: 'tpl_lead_ticket', name: '商机回传与业务工单写入', tier: 'L3', tag: '系统桥接范本', industries: ['home_service', 'b2b_service', 'ALL'], desc: '将畅营家挖掘的高意向线索自动推送到企业自建 CRM 或派单系统。', badge: '工单', hue: 'slate', endpointLabel: '工单写入接口 URL', secretLabel: '接口鉴权 Token' }
+    ];
+
+    let state = {
+      scene: 'pro_retail',
+      plan: 'PRO',
+      role: 'owner',
+      industry: 'retail',
+      instFilter: 'all',
+      tplCat: 'ALL',
+      keyword: '',
+      activeTemplate: null,
+      fromDossier: false,
+      installed: [
+        { id: 'conn_1', tplId: 'tpl_feishu_bot', name: '销售高意向线索群', source: '飞书群机器人', scope: 'TENANT', status: 'READY', agents: 3 },
+        { id: 'conn_2', tplId: 'tpl_feishu_base', name: '2026 线索跟进总表', source: '飞书多维表格', scope: 'TENANT', status: 'READY', agents: 2 }
+      ],
+      boundIds: ['conn_1'],
+      draftBoundIds: ['conn_1']
+    };
+
+    const $ = (s) => document.querySelector(s);
+    const $$ = (s) => Array.from(document.querySelectorAll(s));
+    function showToast(msg) {
+      const el = $('#toast');
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.hidden = true; }, 2400);
+    }
+
+    function renderInstalled() {
+      const list = $('#installed-list');
+      const empty = $('#installed-empty');
+      const items = state.scene === 'empty_inst' ? [] : state.installed.filter(i => {
+        if (state.instFilter === 'personal') return i.scope === 'USER';
+        if (state.instFilter === 'connected') return i.status === 'READY';
+        return true;
+      });
+      $('#installed-count').textContent = String(items.length);
+      if (items.length === 0) {
+        list.innerHTML = '';
+        empty.hidden = false;
+        return;
+      }
+      empty.hidden = true;
+      list.innerHTML = items.map(item => `
+        <article class="card">
+          <div>
+            <div class="card-top">
+              <div class="card-title-wrap">
+                <div class="icon-badge">${item.source.slice(0,2)}</div>
+                <div style="min-width:0;">
+                  <div class="card-title">${item.name}</div>
+                  <div class="label">${item.source}</div>
+                </div>
+              </div>
+              <span class="pill mute">${item.scope === 'TENANT' ? '团队共享' : '仅我可用'}</span>
+            </div>
+          </div>
+          <div class="card-foot">
+            <span class="label"><span class="dot ok"></span>已连接 · 已装备 ${item.agents} 位员工</span>
+            <button type="button" class="btn sm" onclick="showToast('已打开「${item.name}」管理弹窗')">管理</button>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    function renderTemplates() {
+      const kw = state.keyword.trim().toLowerCase();
+      const sorted = [...TEMPLATES].filter(t => {
+        if (state.tplCat !== 'ALL' && t.tier !== state.tplCat) return false;
+        if (kw && !t.name.toLowerCase().includes(kw) && !t.desc.toLowerCase().includes(kw)) return false;
+        return true;
+      }).sort((a, b) => {
+        const am = a.industries.includes(state.industry) ? 0 : 1;
+        const bm = b.industries.includes(state.industry) ? 0 : 1;
+        return am - bm;
+      });
+      $('#template-list').innerHTML = sorted.map(t => {
+        const isRec = t.industries.includes(state.industry);
+        const locked = t.tier === 'L3' && state.plan === 'LITE';
+        return `
+          <article class="card">
+            <div style="display:grid;gap:10px;">
+              <div class="card-top">
+                <div class="card-title-wrap">
+                  <div class="icon-badge ${t.hue === 'teal' ? 'teal' : t.hue === 'slate' ? 'slate' : ''}">${t.badge}</div>
+                  <div style="min-width:0;">
+                    <div class="card-title">${t.name}</div>
+                    <div class="tags" style="margin-top:4px;">
+                      <span class="pill mute">${t.tag}</span>
+                      ${isRec ? '<span class="pill info">本行业推荐</span>' : ''}
+                      ${t.tier === 'L3' ? '<span class="pill warn">专业版及以上</span>' : ''}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p class="card-desc">${t.desc}</p>
+            </div>
+            <div class="card-foot">
+              <span class="label">${locked ? '升级后可用' : '可复用多实例'}</span>
+              <button type="button" class="btn sm ${locked ? '' : 'primary'}" onclick="openTemplate('${t.id}', false)">
+                ${locked ? '查看升级' : '使用模板'}
+              </button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderDossier() {
+      const canEdit = state.role === 'owner';
+      $('#dos-perm-note').textContent = canEdit
+        ? '勾选即可授权该员工调用团队共享外部工具（全部取消将明确禁用，点击恢复默认回到岗位推荐）'
+        : '当前角色仅支持查看团队装备；点击下方「去连接」可创建仅你本人可用的个人私有工具';
+      $('#dos-save-bar').hidden = !canEdit;
+      const dirty = JSON.stringify(state.boundIds === null ? null : [...state.boundIds].sort()) !== JSON.stringify(state.draftBoundIds === null ? null : [...state.draftBoundIds].sort());
+      $('#btn-save-bind').hidden = !dirty;
+
+      const tenantItems = state.installed.filter(i => i.scope === 'TENANT');
+      const personalItems = state.installed.filter(i => i.scope === 'USER');
+      const effectiveIds = state.draftBoundIds === null ? tenantItems.map(i => i.id) : state.draftBoundIds;
+
+      $('#dos-installed-grid').innerHTML = tenantItems.map(item => {
+        const checked = effectiveIds.includes(item.id);
+        return `
+          <div class="card ${checked ? 'selected' : ''}" style="padding:12px;">
+            <label class="chk-row">
+              ${canEdit ? `<input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleBind('${item.id}', this.checked)" />` : ''}
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span class="card-title">${item.name}</span>
+                  <span class="pill ${checked ? 'ok' : 'mute'}">${checked ? (state.draftBoundIds === null ? '默认推荐' : '已装备') : '未勾选'}</span>
+                </div>
+                <div class="label" style="margin-top:2px;">${item.source} · 团队共享</div>
+              </div>
+            </label>
+          </div>
+        `;
+      }).join('');
+
+      $('#dos-personal-wrap').hidden = personalItems.length === 0;
+      $('#dos-personal-grid').innerHTML = personalItems.map(item => `
+        <div class="card" style="padding:12px;background:var(--workspace);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span class="card-title">${item.name}</span>
+            <span class="pill info">仅你本人 · 自动生效</span>
+          </div>
+          <div class="label" style="margin-top:2px;">${item.source} · 个人私有</div>
+        </div>
+      `).join('');
+
+      const installedTplIds = new Set(state.installed.map(i => i.tplId));
+      const recs = TEMPLATES.filter(t => !installedTplIds.has(t.id) && ['tpl_wecom_bot', 'tpl_jdy', 'tpl_lead_ticket'].includes(t.id)).slice(0, 3);
+      $('#dos-rec-list').innerHTML = recs.map(t => `
+        <div class="rec-row">
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="card-title">${t.name}</span>
+              <span class="pill mute">${t.tag}</span>
+            </div>
+            <div class="label">${t.desc}</div>
+          </div>
+          <button type="button" class="btn sm" onclick="openTemplate('${t.id}', true)">去连接</button>
+        </div>
+      `).join('');
+    }
+
+    window.toggleBind = (id, checked) => {
+      const tenantIds = state.installed.filter(i => i.scope === 'TENANT').map(i => i.id);
+      const base = state.draftBoundIds === null ? tenantIds : state.draftBoundIds;
+      state.draftBoundIds = checked
+        ? [...new Set([...base, id])]
+        : base.filter(x => x !== id);
+      renderDossier();
+    };
+
+    window.openTemplate = (tplId, fromDossier) => {
+      const tpl = TEMPLATES.find(t => t.id === tplId);
+      if (!tpl) return;
+      if (tpl.tier === 'L3' && state.plan === 'LITE') {
+        $('#modal-upgrade').hidden = false;
+        return;
+      }
+      state.activeTemplate = tpl;
+      state.fromDossier = fromDossier;
+      $('#tpl-modal-title').textContent = `配置${tpl.name}`;
+      $('#f-name').value = `${tpl.name} · 门店默认`;
+      $('#f-endpoint-label').textContent = tpl.endpointLabel;
+      $('#f-secret-label').textContent = tpl.secretLabel;
+      $('#test-feedback').hidden = true;
+      const opOnly = state.role !== 'owner';
+      state.modalScope = opOnly ? 'USER' : 'TENANT';
+      $('#opt-tenant').classList.toggle('disabled', opOnly);
+      $('#opt-tenant').classList.toggle('active', !opOnly);
+      $('#opt-tenant input').checked = !opOnly;
+      $('#opt-tenant input').disabled = opOnly;
+      $('#opt-user').classList.toggle('active', opOnly);
+      $('#opt-user input').checked = opOnly;
+      $('#modal-template').hidden = false;
+    };
+
+    $('#opt-tenant').addEventListener('click', () => {
+      if (state.role !== 'owner') return;
+      state.modalScope = 'TENANT';
+      $('#opt-tenant').classList.add('active');
+      $('#opt-tenant input').checked = true;
+      $('#opt-user').classList.remove('active');
+    });
+    $('#opt-user').addEventListener('click', () => {
+      state.modalScope = 'USER';
+      $('#opt-user').classList.add('active');
+      $('#opt-user input').checked = true;
+      $('#opt-tenant').classList.remove('active');
+    });
+
+    $('#btn-test-conn').addEventListener('click', () => {
+      const val = $('#f-endpoint').value.trim();
+      const fb = $('#test-feedback');
+      const tpl = state.activeTemplate;
+      fb.hidden = false;
+      if (!val.startsWith('https://')) {
+        fb.className = 'feedback bad';
+        fb.textContent = '连接测试未通过：仅允许合法的 HTTPS 公网地址。请检查地址后重试。';
+      } else if (tpl && tpl.id.includes('_bot')) {
+        fb.className = 'feedback ok';
+        fb.textContent = '连接测试通过：已向目标群发送「【畅营家】连接测试成功」安全测试消息，可以保存并启用。';
+      } else if (tpl && tpl.id === 'tpl_lead_ticket') {
+        fb.className = 'feedback ok';
+        fb.textContent = '连接测试通过：已完成 dry-run 连通与鉴权预检（未写入生产工单），可以保存并启用。';
+      } else {
+        fb.className = 'feedback ok';
+        fb.textContent = '连接测试通过：已完成只读探测且凭证有效，可以保存并启用。';
+      }
+    });
+
+    $('#btn-save-conn').addEventListener('click', () => {
+      const tpl = state.activeTemplate;
+      const newId = 'conn_' + (state.installed.length + 1);
+      const scope = state.role === 'owner' ? (state.modalScope || 'TENANT') : 'USER';
+      state.installed.unshift({
+        id: newId,
+        tplId: tpl.id,
+        name: $('#f-name').value.trim() || tpl.name,
+        source: tpl.name,
+        scope,
+        status: 'READY',
+        agents: state.fromDossier && scope === 'TENANT' ? 1 : 0
+      });
+      if (state.fromDossier && scope === 'TENANT') {
+        const base = state.boundIds === null ? state.installed.filter(i => i.scope === 'TENANT' && i.id !== newId).map(i => i.id) : state.boundIds;
+        state.boundIds = [...base, newId];
+        state.draftBoundIds = [...state.boundIds];
+      }
+      $('#modal-template').hidden = true;
+      renderInstalled();
+      if (state.fromDossier) renderDossier();
+      const msg = state.fromDossier
+        ? (scope === 'TENANT'
+          ? `已连接「${tpl.name}」并自动装备给全域拓客雷达`
+          : `已创建为个人私有工具，仅你在工作台与该员工对话时生效`)
+        : `已创建并启用「${$('#f-name').value.trim()}」`;
+      showToast(msg);
+    });
+
+    $('#btn-save-bind').addEventListener('click', () => {
+      state.boundIds = state.draftBoundIds === null ? null : [...state.draftBoundIds];
+      renderDossier();
+      showToast(state.boundIds && state.boundIds.length === 0 ? '已保存：当前员工已禁止调用团队共享外部工具' : '已更新数字员工外部工具装备');
+    });
+    $('#btn-reset-bind').addEventListener('click', () => {
+      state.boundIds = null;
+      state.draftBoundIds = null;
+      renderDossier();
+      showToast('已恢复岗位默认外部工具推荐');
+    });
+    $('#btn-open-dossier').addEventListener('click', () => { renderDossier(); $('#modal-dossier').hidden = false; });
+    $('#btn-custom-wizard').addEventListener('click', () => showToast('打开既有「接入自定义系统（cURL / OpenAPI / MCP）」居中弹窗'));
+    $('#btn-go-upgrade').addEventListener('click', () => { $('#modal-upgrade').hidden = true; showToast('前往订阅与套餐升级页'); });
+
+    $$('[data-close]').forEach(b => b.addEventListener('click', () => { $('#' + b.dataset.close).hidden = true; }));
+    $$('[data-inst-filter]').forEach(b => b.addEventListener('click', () => {
+      $$('[data-inst-filter]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+      b.setAttribute('aria-pressed', 'true');
+      state.instFilter = b.dataset.instFilter;
+      renderInstalled();
+    }));
+    $$('[data-tpl-cat]').forEach(b => b.addEventListener('click', () => {
+      $$('[data-tpl-cat]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+      b.setAttribute('aria-pressed', 'true');
+      state.tplCat = b.dataset.tplCat;
+      renderTemplates();
+    }));
+    $('#tpl-search').addEventListener('input', (e) => { state.keyword = e.target.value; renderTemplates(); });
+
+    function applyScene(scene) {
+      state.scene = scene;
+      $('#modal-template').hidden = true;
+      $('#modal-upgrade').hidden = true;
+      $('#modal-dossier').hidden = true;
+      if (scene === 'pro_retail') {
+        state.plan = 'PRO'; state.role = 'owner';
+        $('#tenant-meta').textContent = '当前企业行业：零售商超 · 专业版';
+      } else if (scene === 'lite_gate') {
+        state.plan = 'LITE'; state.role = 'owner';
+        $('#tenant-meta').textContent = '当前企业行业：零售商超 · 轻量版（L3 桥接范本受套餐门禁保护）';
+      } else if (scene === 'empty_inst') {
+        state.plan = 'PRO'; state.role = 'owner';
+        $('#tenant-meta').textContent = '当前企业行业：零售商超 · 专业版（尚未接入外部工具）';
+      } else if (scene === 'dossier_owner') {
+        state.plan = 'PRO'; state.role = 'owner';
+        renderDossier(); $('#modal-dossier').hidden = false;
+      } else if (scene === 'dossier_op') {
+        state.plan = 'PRO'; state.role = 'operator';
+        renderDossier(); $('#modal-dossier').hidden = false;
+      }
+      renderInstalled();
+      renderTemplates();
+    }
+
+    $$('[data-scene]').forEach(b => b.addEventListener('click', () => {
+      $$('[data-scene]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+      b.setAttribute('aria-pressed', 'true');
+      applyScene(b.dataset.scene);
+    }));
+
+    applyScene('pro_retail');
+  </script>
+</body>
+</html>

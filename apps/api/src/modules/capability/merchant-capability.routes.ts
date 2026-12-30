@@ -8,6 +8,7 @@ import {
   type LingShuDb,
 } from '@lingshu/db';
 import {
+  AiAgentCodeSchema,
   ApiResult,
   AppError,
   assertPermission,
@@ -19,6 +20,7 @@ import {
   ConnectorIdSchema,
   ConnectorSlugSchema,
   ConnectorStatusSchema,
+  ConnectorTemplateCodeSchema,
   ConnectorTransportTypeSchema,
 } from '@lingshu/shared';
 import type { AuthGuards } from '../../plugins/auth-guard.js';
@@ -99,6 +101,19 @@ const SandboxRunSchema = z.object({
   dryRun: z.boolean().optional(),
 });
 
+const TestTemplateBodySchema = z.object({
+  fields: z.record(z.string()).default({}),
+  secret: z.string().max(1024).optional(),
+});
+
+const InstantiateTemplateBodySchema = z.object({
+  name: z.string().trim().min(1, '请输入实例名称').max(60, '实例名称不超过 60 字'),
+  ownerScope: z.enum(['TENANT', 'USER']),
+  fields: z.record(z.string()).default({}),
+  secret: z.string().max(1024).optional(),
+  bindAgentCode: AiAgentCodeSchema.optional(),
+});
+
 /** 注册商家端连接器、凭证保险箱、同域 OAuth 2.1 回调、待授权列表、沙箱试跑与审计路由 */
 export function registerMerchantCapabilityRoutes(
   app: FastifyInstance,
@@ -115,6 +130,48 @@ export function registerMerchantCapabilityRoutes(
     const items = await deps.capability.connectorService.listVisibleConnectors(req.tenantContext!);
     return reply.code(200).send(ApiResult.ok({ items }, req.traceId));
   });
+
+  // 官方轻量连接器模板目录、安全连通测试与多实例创建（必须注册在 /connectors/:id 参数路由之前）
+  app.get('/connectors/templates', { preHandler: [chatReadAuth] }, async (req, reply) => {
+    const data = await deps.capability.connectorTemplateService.listTemplates(req.tenantContext!);
+    return reply.code(200).send(ApiResult.ok(data, req.traceId));
+  });
+
+  app.post(
+    '/connectors/templates/:templateCode/test',
+    { preHandler: [chatWriteAuth] },
+    async (req, reply) => {
+      const { templateCode } = parseOrThrow(
+        z.object({ templateCode: ConnectorTemplateCodeSchema }),
+        req.params,
+      );
+      const body = parseOrThrow(TestTemplateBodySchema, req.body ?? {});
+      const data = await deps.capability.connectorTemplateService.testTemplateConnection(
+        req.tenantContext!,
+        templateCode,
+        body,
+      );
+      return reply.code(200).send(ApiResult.ok(data, req.traceId));
+    },
+  );
+
+  app.post(
+    '/connectors/templates/:templateCode/instantiate',
+    { preHandler: [chatWriteAuth] },
+    async (req, reply) => {
+      const { templateCode } = parseOrThrow(
+        z.object({ templateCode: ConnectorTemplateCodeSchema }),
+        req.params,
+      );
+      const body = parseOrThrow(InstantiateTemplateBodySchema, req.body ?? {});
+      const data = await deps.capability.connectorTemplateService.instantiateTemplate(
+        req.tenantContext!,
+        templateCode,
+        body,
+      );
+      return reply.code(201).send(ApiResult.ok(data, req.traceId));
+    },
+  );
 
   app.post('/connectors', { preHandler: [chatWriteAuth] }, async (req, reply) => {
     const body = parseOrThrow(CreateMerchantConnectorSchema, req.body ?? {});
