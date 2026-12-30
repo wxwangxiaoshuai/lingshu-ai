@@ -76,6 +76,7 @@ export const MAINTENANCE_JOB_LABELS: Readonly<Record<MaintenanceJobName, string>
   'wecom.group_receipt_poll': '企微客户群精准群发回执回采与暂存箱补偿巡检',
   'wecom.member_status_reconcile': '企微在职成员状态每日对账与侧边栏事件清理',
   'legal.ledger-alert-sweep': '合同履约关键节点 30/15/7 天幂等主动预警巡检',
+  'ops.health-watchdog': '运维健康状态、DLQ 增量与超时冻结巡检',
 };
 
 export const ASYNC_WORKLOAD_JOB_LABELS: Readonly<Record<AsyncWorkloadJobName, string>> = {

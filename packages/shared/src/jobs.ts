@@ -117,6 +117,7 @@ export const MAINTENANCE_JOB_NAMES = {
   WECOM_GROUP_RECEIPT_POLL: 'wecom.group_receipt_poll',
   WECOM_MEMBER_STATUS_RECONCILE: 'wecom.member_status_reconcile',
   LEGAL_LEDGER_ALERT_SWEEP: 'legal.ledger-alert-sweep',
+  OPS_HEALTH_WATCHDOG: 'ops.health-watchdog',
 } as const;
 
 /** 企微实时客服队列任务名（SSOT） */
@@ -260,6 +261,7 @@ export const MAINTENANCE_JOB_NAME_VALUES: readonly [MaintenanceJobName, ...Maint
   MAINTENANCE_JOB_NAMES.WECOM_GROUP_RECEIPT_POLL,
   MAINTENANCE_JOB_NAMES.WECOM_MEMBER_STATUS_RECONCILE,
   MAINTENANCE_JOB_NAMES.LEGAL_LEDGER_ALERT_SWEEP,
+  MAINTENANCE_JOB_NAMES.OPS_HEALTH_WATCHDOG,
 ];
 
 export const MaintenanceJobNameSchema = z.enum(MAINTENANCE_JOB_NAME_VALUES);
@@ -620,6 +622,14 @@ export const MAINTENANCE_JOB_DEFINITIONS: readonly MaintenanceJobDefinition[] = 
     defaultCron: '30 8 * * *',
     tz: 'Asia/Shanghai',
     description: '每日 08:30 巡检合同履约关键节点（30/15/7 天幂等主动预警与按人隔离 946 播报）',
+  },
+  {
+    schedulerId: 'sched_ops_health_watchdog',
+    jobName: MAINTENANCE_JOB_NAMES.OPS_HEALTH_WATCHDOG,
+    queueName: JOB_QUEUES.SYSTEM_MAINTENANCE,
+    defaultCron: '*/5 * * * *',
+    tz: 'Asia/Shanghai',
+    description: '每 5 分钟巡检 PG/Redis、服务 /readyz、BullMQ DLQ 增量与超时 HELD 积分冻结并推送企微告警',
   },
 ] as const;
 

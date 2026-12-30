@@ -272,6 +272,9 @@ export type ErrorCode =
   | 'THREAD_BUSY'
   | 'MEDIA_DURATION_EXCEEDED'
   | 'ATTACHMENT_MATERIALIZE_FAILED'
+  | 'ASSET_NOT_ACCESSIBLE'
+  | 'ASSET_UNAVAILABLE'
+  | 'ASSET_COMPLIANCE_BLOCKED'
   | 'HITL_APPROVAL_NOT_FOUND'
   | 'HITL_APPROVAL_ALREADY_DECIDED'
   | 'HITL_APPROVAL_EXPIRED'
@@ -308,6 +311,7 @@ export type ErrorCode =
   | 'LEASE_UNAVAILABLE'
   | 'LEASE_CLOSED'
   | 'RESOURCE_CONFLICT'
+  | 'RATE_LIMITED'
   | 'SYS_INTERNAL_ERROR';
 
 export type ErrorAction =
@@ -489,6 +493,19 @@ export class AppError extends Error {
       message,
       retryable: true,
       action: 'RECONNECT_DESKTOP',
+    });
+  }
+
+  static rateLimited(
+    message = '请求过于频繁，请稍后再试',
+    detail?: Record<string, unknown>,
+  ): AppError {
+    return new AppError({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      message,
+      retryable: true,
+      detail,
     });
   }
 

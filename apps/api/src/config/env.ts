@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidWecomWebhookUrl } from '@lingshu/shared';
 
 const DEV_COOKIE_SECRET = 'lingshu-dev-cookie-secret-change-me';
 const DEV_KYB_ID_HASH_SALT = 'lingshu-dev-kyb-id-hash-salt';
@@ -83,6 +84,17 @@ export const EnvSchema = z
     WECOM_SIDEBAR_STATE_SECRET: z.string().trim().optional(),
     WECOM_PUBLIC_MEDIA_SECRET: z.string().trim().optional(),
     WECOM_PUBLIC_MEDIA_BASE_URL: z.string().trim().default('http://localhost:5173'),
+    /** Fastify trustProxy 配置：'false'|'0' / 跳数正整数如 '1' / 逗号分隔可信网段；生产默认 1，非生产默认 false */
+    API_TRUST_PROXY: z.string().trim().optional(),
+    /** 企业微信运维群机器人 Webhook URL（可选；配置时强校验官方域名白名单） */
+    OPS_ALERT_WECOM_WEBHOOK_URL: z.string().trim().optional(),
+    OPS_ALERT_DEDUP_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    OPS_5XX_ALERT_THRESHOLD: z.coerce.number().int().min(1).max(1000).default(10),
+    OPS_ALERT_ENV_LABEL: z.string().trim().min(1).optional(),
+    RATE_LIMIT_ENABLED: z.preprocess(
+      (val) => (val === 'true' || val === true || val === '1' ? true : val === 'false' || val === false || val === '0' ? false : undefined),
+      z.boolean().optional(),
+    ),
     /** 桌面执行端安装包与 latest.json 的 CDN/COS 公共基准地址 */
     DESKTOP_RELEASE_BASE_URL: z.string().trim().url().default('https://cdn.cyjhub.com/desktop-releases'),
     /** 桌面端版本清单在 Redis 中的短缓存秒数（防穿透且保证发版 1 分钟内生效） */
@@ -195,7 +207,77 @@ export const EnvSchema = z
       }
     }
 
+    if (data.OPS_ALERT_WECOM_WEBHOOK_URL && !isValidWecomWebhookUrl(data.OPS_ALERT_WECOM_WEBHOOK_URL)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['OPS_ALERT_WECOM_WEBHOOK_URL'],
+        message: 'OPS_ALERT_WECOM_WEBHOOK_URL 必须为合法的企业微信群机器人地址（https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...）',
+      });
+    }
+
     if (data.NODE_ENV !== 'production') return;
+
+    // 生产环境强制校验 CORS_ALLOWED_ORIGINS 非空、合法且不含通配 * 或 localhost/127.0.0.1
+    const corsOrigins = (data.CORS_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (corsOrigins.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CORS_ALLOWED_ORIGINS'],
+        message: '生产环境必须显式配置 CORS_ALLOWED_ORIGINS 白名单（如 https://app.cyjhub.com,https://admin.cyjhub.com）',
+      });
+    } else {
+      for (const origin of corsOrigins) {
+        if (origin === '*' || origin.includes('*')) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['CORS_ALLOWED_ORIGINS'],
+            message: '生产环境 CORS_ALLOWED_ORIGINS 严禁包含通配符 *',
+          });
+          break;
+        }
+        try {
+          const parsedOrigin = new URL(origin);
+          if (
+            (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') ||
+            parsedOrigin.hostname === 'localhost' ||
+            parsedOrigin.hostname === '127.0.0.1' ||
+            parsedOrigin.hostname.endsWith('.localhost')
+          ) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['CORS_ALLOWED_ORIGINS'],
+              message: `生产环境 CORS_ALLOWED_ORIGINS 严禁包含 localhost 或非法来源: ${origin}`,
+            });
+            break;
+          }
+        } catch {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['CORS_ALLOWED_ORIGINS'],
+            message: `生产环境 CORS_ALLOWED_ORIGINS 包含非法 URL: ${origin}`,
+          });
+          break;
+        }
+      }
+    }
+
+    if (!data.WECOM_SIDEBAR_STATE_SECRET || data.WECOM_SIDEBAR_STATE_SECRET.length < 32) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['WECOM_SIDEBAR_STATE_SECRET'],
+        message: '生产环境必须配置不少于 32 位的 WECOM_SIDEBAR_STATE_SECRET',
+      });
+    }
+    if (!data.WECOM_PUBLIC_MEDIA_SECRET || data.WECOM_PUBLIC_MEDIA_SECRET.length < 32) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['WECOM_PUBLIC_MEDIA_SECRET'],
+        message: '生产环境必须配置不少于 32 位的 WECOM_PUBLIC_MEDIA_SECRET',
+      });
+    }
 
     if (data.KYB_ID_HASH_SALT === DEV_KYB_ID_HASH_SALT || data.KYB_ID_HASH_SALT.length < 16) {
       ctx.addIssue({
@@ -313,6 +395,40 @@ export type ApiEnv = z.infer<typeof EnvSchema>;
 
 export function resolveCookieSecure(env: ApiEnv): boolean {
   return env.COOKIE_SECURE ?? env.NODE_ENV === 'production';
+}
+
+export function resolveRateLimitEnabled(env: ApiEnv): boolean {
+  if (env.RATE_LIMIT_ENABLED !== undefined) return env.RATE_LIMIT_ENABLED;
+  return env.NODE_ENV !== 'test';
+}
+
+export type FastifyTrustProxyValue =
+  | boolean
+  | string[]
+  | ((address: string, hop: number) => boolean);
+
+/**
+ * 解析受控 Fastify trustProxy 配置：
+ * - production 默认信任最近 1 跳（单机单层 Nginx 反代）；非 production 默认 false；
+ * - 支持显式指定 'false'/'0'、正整数跳数如 '1'（转为 hop < N 函数以兼容 Fastify v5）、
+ *   或逗号分隔的可信网段（如 'loopback,172.16.0.0/12'）。
+ */
+export function resolveTrustProxy(env: ApiEnv): FastifyTrustProxyValue {
+  const raw = env.API_TRUST_PROXY?.trim();
+  if (!raw) {
+    return env.NODE_ENV === 'production' ? (_addr: string, hop: number) => hop < 1 : false;
+  }
+  const lower = raw.toLowerCase();
+  if (lower === 'false' || lower === '0') return false;
+  if (/^\d+$/.test(raw)) {
+    const hops = Number.parseInt(raw, 10);
+    return hops > 0 ? (_addr: string, hop: number) => hop < hops : false;
+  }
+  const cidrs = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return cidrs.length > 0 ? cidrs : false;
 }
 
 export function loadEnv(source: Record<string, string | undefined> = process.env): ApiEnv {

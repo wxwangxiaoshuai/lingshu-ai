@@ -186,6 +186,7 @@ import {
   createLeadSlaSweepService,
 } from '@lingshu/core-domains/lead';
 import { createModelDriftSweepJob } from './handlers/model-drift-sweep.handler.js';
+import { createOpsHealthWatchdogHandler } from './handlers/ops-health-watchdog.handler.js';
 import { createRecoveryScanJob } from './handlers/recovery-scan.job.js';
 import {
   createProactiveMorningFlushHandler,
@@ -205,6 +206,7 @@ import {
   createBullMqWorkerHost,
   createRedisClient,
   createRedisLock,
+  createRedisOpsAlertDedupStore,
   type BullMqQueueRegistry,
   type JobHandler,
 } from '@lingshu/redis';
@@ -212,6 +214,7 @@ import {
   ASYNC_WORKLOAD_JOB_NAMES,
   buildFreshDeliveryId,
   createLogger,
+  createWecomOpsAlertClient,
   IdFactory,
   JOB_QUEUES,
   MAINTENANCE_JOB_DEFINITIONS,
@@ -765,6 +768,25 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
     modelRuntime: modelRuntime.client,
     logger,
   });
+  const opsAlertClient = createWecomOpsAlertClient({
+    webhookUrl: env.OPS_ALERT_WECOM_WEBHOOK_URL,
+    envLabel: env.OPS_ALERT_ENV_LABEL ?? env.NODE_ENV,
+    defaultDedupSeconds: env.OPS_ALERT_DEDUP_SECONDS,
+    dedupStore: createRedisOpsAlertDedupStore(redisGeneral.client),
+    logger,
+  });
+  const opsHealthWatchdog = createOpsHealthWatchdogHandler({
+    db: dbPool.db,
+    pingDb: () => dbPool.ping(),
+    redis: redisGeneral.client,
+    pingRedis: () => redisGeneral.ping(),
+    jobControl: queueRegistry,
+    opsAlertClient,
+    logger,
+    apiHealthUrl: env.API_INTERNAL_HEALTH_URL,
+    agentWorkerHealthUrl: env.AGENT_WORKER_INTERNAL_HEALTH_URL,
+  });
+
   const recoveryScanJob = createRecoveryScanJob({
     db: dbPool.db,
     logger,
@@ -1358,6 +1380,10 @@ export async function buildJobWorkerApp(opts: BuildJobWorkerAppOptions): Promise
         const p = extractMaintenancePayload(ctx.envelope.payload);
         return recoveryScanJob.runOnce({ batchSize: p.batchSize });
       },
+    ],
+    [
+      MAINTENANCE_JOB_NAMES.OPS_HEALTH_WATCHDOG,
+      () => opsHealthWatchdog.runOnce(),
     ],
     [MAINTENANCE_JOB_NAMES.PROACTIVE_ROUTINE_SWEEP, proactiveSweepHandler],
     [MAINTENANCE_JOB_NAMES.PROACTIVE_THRESHOLD_PROBE, proactiveProbeHandler],

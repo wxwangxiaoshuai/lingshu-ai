@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1.7
+# 畅营家（cyjhub.com）前端多站点静态镜像（web-merchant + web-admin + Nginx 二级域名分发）
+#
+# 构建方式（仓库根目录执行）：
+#   docker build -f docker/Dockerfile.web -t lingshu/web:latest .
+
+FROM node:24-slim AS builder
+ENV CI="true"
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+ENV TZ="Asia/Shanghai"
+RUN corepack enable && corepack prepare pnpm@10.5.2 --activate
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/job-worker/package.json apps/job-worker/package.json
+COPY apps/agent-worker/package.json apps/agent-worker/package.json
+COPY apps/web-merchant/package.json apps/web-merchant/package.json
+COPY apps/web-admin/package.json apps/web-admin/package.json
+COPY apps/desktop-agent/package.json apps/desktop-agent/package.json
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/redis/package.json packages/redis/package.json
+COPY packages/billing/package.json packages/billing/package.json
+COPY packages/compliance/package.json packages/compliance/package.json
+COPY packages/capability-hub/package.json packages/capability-hub/package.json
+COPY packages/kb/package.json packages/kb/package.json
+COPY packages/model-runtime/package.json packages/model-runtime/package.json
+COPY packages/agent-runtime/package.json packages/agent-runtime/package.json
+COPY packages/core-domains/package.json packages/core-domains/package.json
+COPY packages/ui/package.json packages/ui/package.json
+
+RUN --mount=type=cache,id=lingshu-pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts
+
+COPY packages ./packages
+COPY apps/web-merchant ./apps/web-merchant
+COPY apps/web-admin ./apps/web-admin
+
+RUN pnpm --filter @lingshu/web-merchant... --filter @lingshu/web-admin... build
+
+FROM nginx:1.27-alpine AS runtime
+RUN rm -rf /usr/share/nginx/html/*
+COPY --from=builder /app/apps/web-merchant/dist /usr/share/nginx/html/merchant
+COPY --from=builder /app/apps/web-admin/dist /usr/share/nginx/html/admin
+COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+
+EXPOSE 80 443
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1/nginx-health >/dev/null 2>&1 || exit 1

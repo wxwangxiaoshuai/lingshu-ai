@@ -80,3 +80,4 @@ export * from './legal.js';
 export * from './legal-ledger.js';
 export * from './legal-playbook.js';
 export * from './legal-template-rules.js';
+export * from './ops/wecom-ops-alert.js';

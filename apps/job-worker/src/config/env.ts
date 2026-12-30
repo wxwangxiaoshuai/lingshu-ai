@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidWecomWebhookUrl } from '@lingshu/shared';
 
 const DEV_MODEL_CREDENTIAL_SECRET = 'lingshu-dev-model-credential-secret-32chars!';
 
@@ -48,6 +49,12 @@ export const JobWorkerEnvSchema = z
     MODEL_RUNTIME_WEBHOOK_BASE_URL: z.string().trim().optional(),
     /** 任务进程回源控制面的内部地址。本地 mock 存储签发的是相对路径，必须补成这个源站才能下载文档。 */
     API_INTERNAL_BASE_URL: z.string().trim().url().optional(),
+    /** 902 企业微信运维告警配置与巡检探活目标 */
+    OPS_ALERT_WECOM_WEBHOOK_URL: z.string().trim().optional(),
+    OPS_ALERT_DEDUP_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    OPS_ALERT_ENV_LABEL: z.string().trim().min(1).optional(),
+    API_INTERNAL_HEALTH_URL: z.string().trim().url().optional(),
+    AGENT_WORKER_INTERNAL_HEALTH_URL: z.string().trim().url().optional(),
   })
   .superRefine((data, ctx) => {
     const requireNonEmpty = (key: keyof typeof data, scopeLabel: string) => {
@@ -68,11 +75,23 @@ export const JobWorkerEnvSchema = z
       requireNonEmpty('TENCENT_COS_REGION', 'TENCENT_COS_MODE=prod');
     }
 
-    if (data.NODE_ENV === 'production' && data.MODEL_CREDENTIAL_SECRET === DEV_MODEL_CREDENTIAL_SECRET) {
+    if (data.OPS_ALERT_WECOM_WEBHOOK_URL && !isValidWecomWebhookUrl(data.OPS_ALERT_WECOM_WEBHOOK_URL)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['OPS_ALERT_WECOM_WEBHOOK_URL'],
+        message: 'OPS_ALERT_WECOM_WEBHOOK_URL 必须为合法的企业微信群机器人地址（https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...）',
+      });
+    }
+
+    if (
+      data.NODE_ENV === 'production' &&
+      (data.MODEL_CREDENTIAL_SECRET === DEV_MODEL_CREDENTIAL_SECRET ||
+        data.MODEL_CREDENTIAL_SECRET.length < 32)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['MODEL_CREDENTIAL_SECRET'],
-        message: '生产环境严禁使用默认 MODEL_CREDENTIAL_SECRET',
+        message: '生产环境严禁使用默认或短于 32 位的 MODEL_CREDENTIAL_SECRET',
       });
     }
 

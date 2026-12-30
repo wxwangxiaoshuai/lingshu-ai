@@ -12,3 +12,4 @@ export * from './model-slot.js';
 export * from './cache/redis-timeout.js';
 export * from './cache/managed-versioned-cache.js';
 export * from './cache/dashboard-snapshot-invalidation.js';
+export * from './rate-limit.js';

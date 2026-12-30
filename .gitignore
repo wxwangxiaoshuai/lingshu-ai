@@ -13,6 +13,7 @@ build/
 .env
 .env.*
 !.env.example
+!docker/.env.prod.example
 
 # OS & Editor
 .DS_Store

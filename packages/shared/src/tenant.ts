@@ -464,6 +464,22 @@ export const RedisKeys = {
   legalComplaintEscalateDedup(tenantId: TenantId, externalUserId: string): string {
     return RedisKeys.tenant(tenantId, 'legal', `complaint_escalate:${externalUserId}`);
   },
+  /** 902 平台公开入口固定窗口限流计数键（ls:platform:ratelimit:{scope}:{subject}:{bucket}） */
+  platformRateLimit(scope: string, subject: string, bucket: string | number): string {
+    return `ls:platform:ratelimit:${scope}:${subject}:${bucket}`;
+  },
+  /** 902 企业微信运维告警指纹静默去重键（ls:platform:ops:alert:dedup:{fingerprint}） */
+  opsAlertDedup(fingerprint: string): string {
+    return `ls:platform:ops:alert:dedup:${fingerprint}`;
+  },
+  /** 902 API 1 分钟 5xx 滑窗计数键（ls:platform:ops:5xx:{minuteBucket}） */
+  ops5xxMinute(minuteBucket: string | number): string {
+    return `ls:platform:ops:5xx:${minuteBucket}`;
+  },
+  /** 902 BullMQ DLQ 上次巡检失败数基线快照 Hash（ls:platform:ops:dlq:snapshot） */
+  opsDlqSnapshot(): string {
+    return 'ls:platform:ops:dlq:snapshot';
+  },
   /** 桌面执行端最新发布清单缓存键（平台级只读，TTL 60s） */
   desktopReleaseLatest(): string {
     return 'ls:platform:desktop:release:latest';

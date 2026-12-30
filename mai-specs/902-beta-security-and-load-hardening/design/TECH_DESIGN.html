@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>发版前多租户安全加固、并发压测防穿仓与内测发版 · 技术方案</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="sidebar">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <span>畅营家 · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">整体架构</a>
+        <a href="#sec-redis">数据结构</a>
+        <a href="#sec-modules">模块设计</a>
+        <a href="#sec-code">核心代码</a>
+        <a href="#sec-risk">风险与兼容</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">发版前多租户安全加固、并发压测防穿仓与内测发版</h1>
+          <p class="hero-lead">面向单机 Docker Compose（PG 16 + Redis 7）与独立二级域名托管的首批种子商家内测发版，交付生产安全基线（受控 trustProxy + 双实例安全头 + 真实路由限流）、企微运维告警闭环、全站多租户越权渗透套件、高并发防穿仓与桌面端槽位压测验证及一键回滚 Runbook。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 220" width="100%" height="auto" role="img" aria-label="单机安全加固、压测防穿仓与企微告警架构示意">
+              <rect x="14" y="18" width="132" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="80" y="42" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">Nginx 二级域名</text>
+              <text x="80" y="61" text-anchor="middle" fill="var(--doc-muted)" font-size="11">app · admin · p</text>
+
+              <rect x="176" y="18" width="194" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="2"/>
+              <text x="273" y="42" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">api(:3000/:3010) / workers</text>
+              <text x="273" y="61" text-anchor="middle" fill="var(--doc-muted)" font-size="11">trustProxy · 安全头 · 限流</text>
+
+              <rect x="402" y="18" width="144" height="58" rx="10" fill="none" stroke="var(--doc-brand)" stroke-width="1.8"/>
+              <text x="474" y="42" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">企业微信告警</text>
+              <text x="474" y="61" text-anchor="middle" fill="var(--doc-muted)" font-size="11">Webhook + 指纹去重</text>
+
+              <rect x="64" y="132" width="196" height="62" rx="10" fill="none" stroke="var(--doc-text)" stroke-opacity="0.35" stroke-width="1.5"/>
+              <text x="162" y="158" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">PG 16 + Redis 7（内网）</text>
+              <text x="162" y="177" text-anchor="middle" fill="var(--doc-muted)" font-size="11">FORCE RLS · Lua · DLQ 快照</text>
+
+              <rect x="296" y="132" width="224" height="62" rx="10" fill="none" stroke="var(--doc-brand)" stroke-dasharray="5 3" stroke-width="1.6"/>
+              <text x="408" y="158" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">渗透 + 并发/桌面槽压测</text>
+              <text x="408" y="177" text-anchor="middle" fill="var(--doc-muted)" font-size="11">0 越权 · 0 穿仓 · 0 脏数据</text>
+
+              <line x1="146" y1="47" x2="176" y2="47" stroke="var(--doc-brand)" stroke-width="1.6"/>
+              <line x1="370" y1="47" x2="402" y2="47" stroke="var(--doc-brand)" stroke-width="1.6" stroke-dasharray="4 3"/>
+              <line x1="220" y1="76" x2="180" y2="132" stroke="var(--doc-text)" stroke-opacity="0.45" stroke-width="1.5"/>
+              <line x1="315" y1="76" x2="365" y2="132" stroke="var(--doc-brand)" stroke-width="1.5" stroke-dasharray="4 3"/>
+            </svg>
+          </div>
+          <figcaption>单机 Docker Compose 二级域名拓扑、限流防御与真机渗透/压测验收闭环</figcaption>
+        </figure>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>零新表、零 Schema 变更</strong>：复用既有 PG 16 / Redis 7 与 3 进程架构（直接复用现有 <code>docker/Dockerfile</code> 三 target），不新增 SQL 迁移。</li>
+            <li><strong>零前端 UI 与路由改造</strong>：Nginx 按二级域名 <code>app.cyjhub.com</code> / <code>admin.cyjhub.com</code> / <code>p.cyjhub.com</code> 分站点托管，规避 <code>web-admin</code> 子路径改造与 GEO SSR 根路径冲突。</li>
+            <li><strong>最小必要运维栈与无状态</strong>：单机 Docker Compose + Nginx + 企业微信群机器人 Webhook；所有巡检基线（含 DLQ 快照）外置 Redis，严禁进程内状态。</li>
+            <li><strong>发现即修与零残留</strong>：真机渗透/压测中发现任何越权或穿仓缺口当场修复，所有测试在 <code>finally</code> 彻底清理 PG 与 Redis 临时数据。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>单机 Docker Compose 二级域名生产编排、受控 trustProxy 限流与企微告警拓扑</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart TB
+  accTitle: 单机生产编排与企微告警架构
+  U["外部流量 (app · admin · p.cyjhub.com)"] --> NGX_APP["app.cyjhub.com<br/>web-merchant 静态 + /api /ws /WW_verify_"]
+  U --> NGX_ADM["admin.cyjhub.com<br/>web-admin 静态 + /api"]
+  U --> NGX_GEO["p.cyjhub.com<br/>全路径反代 → api:3010 (GEO SSR)"]
+  NGX_APP -->|"覆写 X-Forwarded-For=$remote_addr"| API["apps/api (:3000 + :3010)<br/>trustProxy + 双实例安全头 + Redis 限流"]
+  NGX_ADM -->|"覆写 X-Forwarded-For=$remote_addr"| API
+  NGX_GEO -->|"覆写 X-Forwarded-For=$remote_addr"| API
+  API --> PG["PostgreSQL 16 (FORCE RLS · 仅内网)"]
+  API --> RD["Redis 7 (Lua 限流 / 去重 / DLQ 快照 · 仅内网)"]
+  API &lt;--&gt; AW["apps/agent-worker (:4102, HOST=0.0.0.0)"]
+  JW["apps/job-worker (5min 巡检)"] --> PG
+  JW --> RD
+  JW -.->|"/readyz 探活"| API
+  JW -.->|"/readyz 探活"| AW
+  API -.->|"RLS 越权即报 / onResponse 5xx 突增"| WC["企业微信群机器人 Webhook"]
+  JW -.->|"健康异常 / DLQ 增量 / PlatformTx HELD 超时"| WC</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-redis">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与 Redis Key 契约</h2>
+          <p>本次不新增数据库表，仅在 <code>@lingshu/shared</code> 登记 4 组平台级 Redis Key（<code>ls:platform:*</code>），与租户业务命名空间物理隔离并消除所有进程内存状态：</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Redis Key 模式</th><th>类型</th><th>TTL</th><th>用途</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>ls:platform:ratelimit:{scope}:{subject}:{bucket}</code></td><td>STRING (INCR)</td><td>windowSeconds</td><td>公开入口按真实客户端 IP / 路由桶固定窗口限流计数</td></tr>
+                <tr><td><code>ls:platform:ops:alert:dedup:{fingerprint}</code></td><td>STRING (SET NX)</td><td>300–600s</td><td>企微运维告警指纹静默去重，防止告警风暴</td></tr>
+                <tr><td><code>ls:platform:ops:5xx:{minuteBucket}</code></td><td>STRING (INCR)</td><td>180s</td><td><code>apps/api</code> <code>onResponse</code> 分钟级 5xx 滑窗计数</td></tr>
+                <tr><td><code>ls:platform:ops:dlq:snapshot</code></td><td>HASH</td><td>86400s</td><td><code>ops-health-watchdog</code> 存储各 BullMQ 队列上次巡检 <code>failed</code> 基线，计算增量积压</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-modules">
+          <h2><span data-icon="module" aria-hidden="true"></span>四大模块与核心验收边界</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>模块</th><th>核心能力</th><th>硬约束与验收底线</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>1. 生产基线加固</strong></td>
+                  <td>三进程 <code>env.ts</code> Fail-Fast + <code>API_TRUST_PROXY</code>；主 API 与 <code>geoPublicSsrApp</code> 双实例 <code>security-headers.ts</code>；<code>rate-limit.ts</code> 覆盖短信、登录、公开 GEO、<code>/api/v1/public/wecom-media/*</code>、<code>/api/v1/public/payments/*</code>、<code>/api/v1/webhooks/*</code></td>
+                  <td>生产禁通配 CORS 与 <code>localhost</code>；主 API 豁免 <code>/api/v1/wecom-sidebar/*</code> &amp; <code>/api/v1/public/wecom-media/*</code>，Nginx 豁免 <code>/wecom-sidebar</code> &amp; <code>/p/wecom-media/</code>；限流返回 <code>AppError.rateLimited</code>，Redis 异常 fail-open</td>
+                </tr>
+                <tr>
+                  <td><strong>2. 企微运维告警</strong></td>
+                  <td><code>WecomOpsAlertClient</code>（脱敏 + Redis 去重 + 3s fail-open）；API <code>setErrorHandler</code> RLS 越权即报（不依赖 Redis）+ <code>onResponse</code> 5xx 滑窗；<code>job-worker</code> 5 分钟巡检（含 Redis DLQ 快照与 <code>PlatformTx</code> <code>status='HELD'</code> 超时统计）</td>
+                  <td>强校验 <code>qyapi.weixin.qq.com</code> 防 SSRF；覆盖路由直返 500 场景；遵守多租户 T1/T2 静态门禁，告警失败永不阻塞主流程</td>
+                </tr>
+                <tr>
+                  <td><strong>3. 多租户渗透套件</strong></td>
+                  <td>跨租户 10+ 域 IDOR、跨门店与三角色提权、SSE/WSS 隔离、Webhook 伪造签名拦截、PG FORCE RLS + 运行时 SQL 守卫、<code>trustProxy</code> 限流与安全头实测</td>
+                  <td>0 跨租户泄漏、0 提权、0 Webhook 伪造穿透、0 脏数据残留</td>
+                </tr>
+                <tr>
+                  <td><strong>4. 并发压测与单机部署</strong></td>
+                  <td>单租户 20–50 / 全站 50–100 并发压测（积分防穿仓、支付幂等、并发槽与配额、<strong>桌面端多槽位并发抢占与断连重连</strong>、全站混合水位）；复用 <code>docker/Dockerfile</code> + <code>Dockerfile.web</code> + 二级域名 Nginx + Runbook</td>
+                  <td>0 账本穿仓、0 重复履约、0 并发槽/桌面槽双分；<code>agent-worker</code> 监听 <code>0.0.0.0</code>；PG/Redis 仅内网可达；hosts 映射二级域名完成迁移与回滚演练</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-code">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码设计</h2>
+          <pre><code class="language-diff">! packages/shared/src/errors.ts                                  # 新增 RATE_LIMITED 错误码与 AppError.rateLimited()
++ packages/shared/src/ops/wecom-ops-alert.ts                     # 企微运维群机器人告警客户端（脱敏 + 去重 + 3s fail-open）
++ packages/redis/src/rate-limit.ts                               # 原子 Lua 固定窗口限流原语（含无 TTL 兜底）
+! packages/db/src/repositories/recovery-audit.repository.ts      # 新增 countOverdueCreditHoldsPlatform(PlatformTx, status='HELD')
+! apps/api/src/config/env.ts                                     # 生产 CORS/企微密钥/告警 URL 强校验 + API_TRUST_PROXY
+! apps/api/src/app.ts                                            # 主实例与 geoPublicSsrApp 注入 trustProxy 与安全头
++ apps/api/src/plugins/security-headers.ts                       # 双实例安全响应头插件（豁免 /api/v1/wecom-sidebar/*）
++ apps/api/src/plugins/rate-limit.ts                             # 真实公开高危路由 Redis 限流插件（返回 AppError.rateLimited）
+! apps/api/src/plugins/error-handler.ts                          # setErrorHandler RLS 即报 + onResponse 5xx 滑窗（无 Redis 降级）
++ apps/job-worker/src/handlers/ops-health-watchdog.handler.ts    # 5 分钟健康 / Redis DLQ 快照 / PlatformTx HELD 超时巡检
++ apps/api/src/security/multi-tenant-pentest.pg-redis.integration.test.ts  # 全站多租户越权渗透套件
++ apps/api/src/security/concurrency-load.pg-redis.integration.test.ts      # 并发防穿仓 + 桌面端多槽位并发抢占压测套件
++ scripts/load-test-beta.mjs                                     # 单机水位压测脚本（输出 P50/P95/P99）
++ docker/docker-compose.prod.yml                                 # 复用 docker/Dockerfile 三 target，agent-worker 设 0.0.0.0
++ docker/Dockerfile.web                                          # web-merchant + web-admin Nginx 静态托管镜像
++ docker/nginx/default.conf                                      # app/admin/p 三域名反代 + ^~ /WW_verify_ + 覆写 X-Forwarded-For
++ docker/.env.prod.example                                       # 脱敏生产环境配置模板
++ docs/ops/beta-release-runbook.md                               # 内测发版 Checklist、hosts 演练口径与回滚手册</code></pre>
+
+          <p><strong>拟议代码 · Redis 原子固定窗口限流与通用 429 工厂</strong></p>
+          <pre><code class="language-typescript">// packages/redis/src/rate-limit.ts
+const FIXED_WINDOW_LUA = `
+local current = redis.call('INCR', KEYS[1])
+local ttlMs = redis.call('PTTL', KEYS[1])
+if current == 1 or ttlMs &lt; 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  ttlMs = tonumber(ARGV[1])
+end
+return { current, ttlMs }
+`;
+
+// packages/shared/src/errors.ts
+static rateLimited(
+  message = '请求过于频繁，请稍后再试',
+  detail?: Record&lt;string, unknown&gt;,
+): AppError {
+  return new AppError('RATE_LIMITED', message, 429, detail);
+}</code></pre>
+
+          <p><strong>拟议代码 · <code>error-handler.ts</code> 告警与 <code>onResponse</code> 5xx 接入 + <code>PlatformTx</code> HELD 统计</strong></p>
+          <pre><code class="language-typescript">// apps/api/src/plugins/error-handler.ts
+export interface RegisterErrorAndTraceHooksOptions {
+  readonly otelTracer?: OtelGenAiTracer;
+  readonly opsAlertClient?: OpsAlertClient;
+  readonly onServerErrorStatus?: (info: {
+    readonly statusCode: number;
+    readonly route: string;
+    readonly traceId: TraceId;
+  }) =&gt; Promise&lt;void&gt; | void;
+}
+
+// packages/db/src/repositories/recovery-audit.repository.ts
+async countOverdueCreditHoldsPlatform(tx: PlatformTx, expiresBefore: Date): Promise&lt;number&gt; {
+  const [row] = await tx
+    .select({ count: sql&lt;number&gt;`count(*)::int` })
+    .from(creditHolds)
+    .where(and(eq(creditHolds.status, 'HELD'), lt(creditHolds.expiresAt, expiresBefore)));
+  return row?.count ?? 0;
+}</code></pre>
+        </section>
+
+        <section id="sec-risk">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>风险与兼容性考量</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>风险点</th><th>影响</th><th>缓解与验证方式</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>X-Frame-Options: DENY</code> 误杀企微侧边栏或素材预览页</td><td>侧边栏白屏不可用</td><td>API 豁免 <code>/api/v1/wecom-sidebar/*</code> &amp; <code>/api/v1/public/wecom-media/*</code>，Nginx 豁免 <code>/wecom-sidebar</code> &amp; <code>/p/wecom-media/</code>，GEO SSR 设 <code>SAMEORIGIN</code></td></tr>
+                <tr><td>单机 Nginx 反代导致 IP 折叠或外部伪造 <code>X-Forwarded-For</code></td><td>全站误 429 或绕过限流</td><td>Fastify 启用 <code>API_TRUST_PROXY=1</code>，Nginx 强制 <code>proxy_set_header X-Forwarded-For $remote_addr</code></td></tr>
+                <tr><td>公开入口限流误伤测试或内测正常用户</td><td>偶发 429</td><td>阈值宽松且 <code>NODE_ENV=test</code> 默认关闭；Redis 抖动 fail-open</td></tr>
+                <tr><td>渗透/压测产生测试脏数据残留</td><td>污染本地共享库</td><td>独立随机租户 ID + <code>try/finally</code> 物理清理 PG 与 Redis Key</td></tr>
+                <tr><td>生产配置新增必填项破坏旧单测</td><td>CI 红灯</td><td>仅在 <code>NODE_ENV=production</code> 强制，同步更新 <code>env.test.ts</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>本方案已完成全部评审意见修订（R-01 ~ R-09）：以独立二级域名 Nginx 拓扑实现零前端改造，补齐受控 <code>trustProxy</code>、双实例安全头、真实公开高危路由限流（<code>AppError.rateLimited</code>）、<code>onResponse</code> 5xx 与无 Redis 降级 RLS 告警、基于 Redis 快照的 DLQ 巡检与 <code>PlatformTx</code> 超时 <code>HELD</code> 统计，以及桌面端多槽位并发抢占与断连重连压测，零新表稳妥护航首批种子商家内测发版。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

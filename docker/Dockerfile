@@ -11,6 +11,7 @@
 # - agent-worker 继承 runtime-base，不安装 ffmpeg，保持镜像精简。
 
 FROM node:24-slim AS base
+ENV CI="true"
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 ENV TZ="Asia/Shanghai"
@@ -56,8 +57,9 @@ RUN pnpm --filter @lingshu/api... \
          --filter @lingshu/agent-worker... \
          build
 
-# 裁剪 devDependencies，仅保留生产运行依赖
-RUN pnpm prune --prod --ignore-scripts
+# 裁剪 devDependencies，仅保留全部 workspace 成员的生产运行依赖（pnpm prune --prod 在 monorepo 根目录会清空子包依赖）
+RUN --mount=type=cache,id=lingshu-pnpm-store,target=/pnpm/store \
+    pnpm install --prod --frozen-lockfile --ignore-scripts --offline
 
 # 整理最小运行产物目录，使用 cp -a 保留 pnpm symlink，并保留非 TS 运行时静态资源（字体、SQL 迁移）
 RUN mkdir -p /prod/packages /prod/apps \
@@ -94,7 +96,7 @@ WORKDIR /app
 # ==============================================================================
 FROM runtime-base AS runtime-media
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends -o Acquire::Retries=3 ffmpeg \
  && rm -rf /var/lib/apt/lists/* \
  && ffmpeg -version | head -n 1 \
  && ffprobe -version | head -n 1

@@ -9,6 +9,7 @@
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
+    "test:security": "vitest run src/security/",
     "admin:seed": "tsx scripts/seed-admin.ts",
     "seed:catalog": "tsx scripts/seed-catalog.ts",
     "official:seed": "tsx scripts/official-seed.ts",

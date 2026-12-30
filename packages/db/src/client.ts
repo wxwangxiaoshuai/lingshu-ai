@@ -18,9 +18,15 @@ import * as modelRuntimeSchema from './schema/model-runtime.js';
 import * as kbSchema from './schema/kb.js';
 import * as kbReplaySchema from './schema/kb-replay.js';
 import * as agentSchema from './schema/agent.js';
+import * as agentDurableSchema from './schema/agent-durable.js';
 import * as capabilitySchema from './schema/capability.js';
 import * as desktopSchema from './schema/desktop.js';
 import * as geoSchema from './schema/geo.js';
+import * as leadSchema from './schema/lead.js';
+import * as legalSchema from './schema/legal.js';
+import * as mapRadarSchema from './schema/map-radar.js';
+import * as proactiveRoutineSchema from './schema/proactive-routine.js';
+import * as viralSchema from './schema/viral.js';
 import * as wecomSchema from './schema/wecom.js';
 import * as wecomNurtureSchema from './schema/wecom-nurture.js';
 import * as wecomSidebarGroupsSchema from './schema/wecom-sidebar-groups.js';
@@ -61,8 +67,22 @@ export const schema = {
 };
 export type LingShuDb = NodePgDatabase<typeof schema>;
 
+/**
+ * 902 安全加固：运行时租户表注册表汇总全站所有 Drizzle Schema（含后续新增的 lead/legal/viral/map-radar/proactive-routine/agent-durable），
+ * 避免因 export const schema 触发 TS7056 而出现运行时 SQL 守卫盲区。
+ */
+const GUARD_SCHEMA_TABLES: Record<string, unknown> = {
+  ...schema,
+  ...agentDurableSchema,
+  ...leadSchema,
+  ...legalSchema,
+  ...mapRadarSchema,
+  ...proactiveRoutineSchema,
+  ...viralSchema,
+};
+
 /** 从 Drizzle Schema 自动推导的租户表注册表（供运行时守卫与测试共用） */
-export const TENANT_TABLE_REGISTRY = buildTenantTableRegistry(schema);
+export const TENANT_TABLE_REGISTRY = buildTenantTableRegistry(GUARD_SCHEMA_TABLES);
 
 declare const TX_SCOPE_BRAND: unique symbol;
 

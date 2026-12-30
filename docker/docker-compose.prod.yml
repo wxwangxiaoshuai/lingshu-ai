@@ -1,0 +1,179 @@
+# 畅营家（cyjhub.com）首批种子商家内测单机生产编排
+#
+# 使用方式（仓库根目录执行）：
+#   1. cp docker/.env.prod.example docker/.env.prod && 编辑强密钥与域名
+#   2. docker compose -f docker/docker-compose.prod.yml --env-file docker/.env.prod config
+#   3. docker compose -f docker/docker-compose.prod.yml --env-file docker/.env.prod up -d --build
+#
+# 安全与运维约束：
+# - postgres 与 redis 仅在内部 Docker 网络监听，严禁暴露公网端口；
+# - 后端三服务直接复用既有 docker/Dockerfile 的 api / agent-worker / job-worker target；
+# - 通过 APP_VERSION 标签支持一键发布与回滚。
+
+name: lingshu-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lingshu_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?必须在 .env.prod 中配置强 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-lingshu_ai}
+      TZ: Asia/Shanghai
+    volumes:
+      - lingshu_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 2g
+    logging: *default-logging
+    networks:
+      - lingshu_internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必须在 .env.prod 中配置强 REDIS_PASSWORD}
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?必须在 .env.prod 中配置强 REDIS_PASSWORD}
+      - --maxmemory
+      - 512mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - lingshu_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$${REDIS_PASSWORD} redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 768m
+    logging: *default-logging
+    networks:
+      - lingshu_internal
+
+  api:
+    image: lingshu/api:${APP_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: api
+    restart: unless-stopped
+    env_file:
+      - path: ${PROD_ENV_FILE:-.env.prod}
+        required: false
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: 3000
+      GEO_PUBLIC_PORT: 3010
+      API_TRUST_PROXY: ${API_TRUST_PROXY:-1}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lingshu_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lingshu_ai}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      AGENT_WORKER_INTERNAL_URL: http://agent-worker:4102
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 1536m
+    logging: *default-logging
+    networks:
+      - lingshu_internal
+
+  agent-worker:
+    image: lingshu/agent-worker:${APP_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: agent-worker
+    restart: unless-stopped
+    env_file:
+      - path: ${PROD_ENV_FILE:-.env.prod}
+        required: false
+    environment:
+      NODE_ENV: production
+      # 关键：代码默认 127.0.0.1，容器内必须显式监听 0.0.0.0 供 api / job-worker 内部访问与探活
+      AGENT_WORKER_HOST: 0.0.0.0
+      AGENT_WORKER_PORT: 4102
+      AGENT_WORKER_INTERNAL_URL: http://agent-worker:4102
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lingshu_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lingshu_ai}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 1536m
+    logging: *default-logging
+    networks:
+      - lingshu_internal
+
+  job-worker:
+    image: lingshu/job-worker:${APP_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: job-worker
+    restart: unless-stopped
+    env_file:
+      - path: ${PROD_ENV_FILE:-.env.prod}
+        required: false
+    environment:
+      NODE_ENV: production
+      JOB_WORKER_HEALTH_HOST: 0.0.0.0
+      JOB_WORKER_HEALTH_PORT: 3100
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lingshu_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lingshu_ai}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      API_INTERNAL_BASE_URL: http://api:3000
+      API_INTERNAL_HEALTH_URL: http://api:3000/readyz
+      AGENT_WORKER_INTERNAL_HEALTH_URL: http://agent-worker:4102/readyz
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 1536m
+    logging: *default-logging
+    networks:
+      - lingshu_internal
+
+  web:
+    image: lingshu/web:${APP_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    restart: unless-stopped
+    ports:
+      - "${WEB_HTTP_PORT:-80}:80"
+      - "${WEB_HTTPS_PORT:-443}:443"
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 256m
+    logging: *default-logging
+    networks:
+      - lingshu_internal
+
+volumes:
+  lingshu_pg_data:
+  lingshu_redis_data:
+
+networks:
+  lingshu_internal:
+    driver: bridge

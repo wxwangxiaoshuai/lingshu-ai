@@ -52,6 +52,7 @@ export interface GeoModuleDeps {
   readonly infoCardService?: GeoInfoCardServicePort;
   readonly fileQueryPort?: FileQueryPort;
   readonly assetPort?: GeoAssetIntegrationPort;
+  readonly trustProxy?: boolean | string[] | ((address: string, hop: number) => boolean);
 }
 
 export interface GeoModule {
@@ -130,6 +131,7 @@ export function createGeoModule(deps: GeoModuleDeps): GeoModule {
     publicBaseUrl: deps.publicBaseUrl,
     leadApiBaseUrl: deps.leadApiBaseUrl,
     publicCache,
+    trustProxy: deps.trustProxy,
   });
 
   return {

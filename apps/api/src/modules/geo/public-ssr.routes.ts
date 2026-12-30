@@ -41,13 +41,15 @@ export interface BuildGeoPublicSsrAppDeps {
   readonly publicBaseUrl: string;
   readonly leadApiBaseUrl: string;
   readonly publicCache: GeoPublicCachePort;
+  /** 902 R-10：透传受控 trustProxy，确保经 Nginx 反代后 req.ip 为真实客户端 IP */
+  readonly trustProxy?: boolean | string[] | ((address: string, hop: number) => boolean);
 }
 
 /**
  * 构建独立公开托管 SSR Fastify 实例（监听 GEO_PUBLIC_PORT，全环境无 /p/ 前缀）
  */
 export function buildGeoPublicSsrApp(deps: BuildGeoPublicSsrAppDeps): FastifyInstance {
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, trustProxy: deps.trustProxy ?? false });
 
   async function readIndexVersion(): Promise<string> {
     return (await deps.redis.get(RedisKeys.geoIndexVersion())) ?? '0';

@@ -55,6 +55,8 @@ import {
   createBullMqQueueRegistry,
   createRedisClient,
   createRedisLock,
+  createRedisOpsAlertDedupStore,
+  createRedisRateLimiter,
   type BullMqQueueRegistry,
   type DistributedLockPort,
   type RedisHandle,
@@ -68,11 +70,18 @@ import {
   RedisKeys,
   createLogger,
   createOtelGenAiTracer,
+  createWecomOpsAlertClient,
   type JobControlPort,
 } from '@lingshu/shared';
 import { registerRecoveryRoutes } from './modules/job-control/recovery.routes.js';
 import { registerAdminJobRoutes } from './modules/job-control/admin-job.routes.js';
-import { loadEnv, resolveCookieSecure, type ApiEnv } from './config/env.js';
+import {
+  loadEnv,
+  resolveCookieSecure,
+  resolveRateLimitEnabled,
+  resolveTrustProxy,
+  type ApiEnv,
+} from './config/env.js';
 import {
   createRedisSessionStore,
   type SessionStorePort,
@@ -325,6 +334,8 @@ import { createTenantService } from './modules/tenant/tenant.service.js';
 import { createPgTenantStore, type TenantStorePort } from './modules/tenant/tenant.store.js';
 import { createAuthGuards } from './plugins/auth-guard.js';
 import { registerErrorAndTraceHooks } from './plugins/error-handler.js';
+import { registerPublicRateLimit } from './plugins/rate-limit.js';
+import { registerSecurityHeaders } from './plugins/security-headers.js';
 import { registerAdminComplianceRoutes } from './modules/compliance/admin-compliance.routes.js';
 import { createGeoModule, type GeoModule } from './modules/geo/geo.module.js';
 import { registerMerchantGeoRoutes } from './modules/geo/merchant-geo.routes.js';
@@ -1235,9 +1246,21 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     };
   }
 
+  const trustProxy = resolveTrustProxy(env);
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
+    trustProxy,
   });
+
+  const opsAlertClient = createWecomOpsAlertClient({
+    webhookUrl: env.OPS_ALERT_WECOM_WEBHOOK_URL,
+    envLabel: env.OPS_ALERT_ENV_LABEL ?? env.NODE_ENV,
+    defaultDedupSeconds: env.OPS_ALERT_DEDUP_SECONDS,
+    dedupStore: redisHandle ? createRedisOpsAlertDedupStore(redisHandle.client) : undefined,
+    logger,
+  });
+  const publicRateLimiter = redisHandle ? createRedisRateLimiter(redisHandle.client) : undefined;
+  const publicRateLimitEnabled = resolveRateLimitEnabled(env);
 
   app.decorate('orderCenter', {
     orderService,
@@ -1561,7 +1584,41 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     serviceName: env.OTEL_SERVICE_NAME ?? 'lingshu-api',
     endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
   });
-  registerErrorAndTraceHooks(app, { otelTracer });
+  registerSecurityHeaders(app, {
+    defaultFrameOptions: 'DENY',
+    isProduction: env.NODE_ENV === 'production',
+  });
+  registerPublicRateLimit(app, {
+    limiter: publicRateLimiter,
+    enabled: publicRateLimitEnabled,
+    logger,
+  });
+  registerErrorAndTraceHooks(app, {
+    otelTracer,
+    opsAlertClient,
+    onServerErrorStatus: redisHandle
+      ? async ({ statusCode, route, method, traceId }) => {
+          const minuteBucket = Math.floor(Date.now() / 60_000);
+          const key = RedisKeys.ops5xxMinute(minuteBucket);
+          const count = await redisHandle.client.incr(key);
+          if (count === 1) {
+            await redisHandle.client.expire(key, 180);
+          }
+          if (count >= env.OPS_5XX_ALERT_THRESHOLD) {
+            await opsAlertClient.notify({
+              severity: 'WARN',
+              fingerprint: 'api:5xx_spike',
+              title: 'API 1 分钟 5xx 响应突增',
+              module: 'apps/api',
+              summary: `当前分钟窗口已累计 ${count} 次 5xx（阈值 ${env.OPS_5XX_ALERT_THRESHOLD}），最新触发：${method} ${route} (${statusCode})`,
+              details: { count, threshold: env.OPS_5XX_ALERT_THRESHOLD, route, traceId },
+              suggestion: '立即检索 api 错误日志并核查 PG/Redis 与外部上游依赖状态',
+              dedupSeconds: env.OPS_ALERT_DEDUP_SECONDS,
+            });
+          }
+        }
+      : undefined,
+  });
 
   // 健康探针：/healthz 与 /readyz
   app.get('/healthz', async (req) => ApiResult.ok({ status: 'ok' }, req.traceId));
@@ -2201,6 +2258,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
           logger,
           publicBaseUrl: env.GEO_PUBLIC_BASE_URL,
           leadApiBaseUrl: env.GEO_PUBLIC_BASE_URL,
+          trustProxy,
           leadAttributionQueryPort,
           complianceCheck: geoComplianceCheck,
           creditPrecheck: geoCreditPrecheck,creditDeduct:createGeoCreditDeductAdapter(creditService),
@@ -2883,6 +2941,16 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       if (dbHandle && redisHandle && geoLeadIngestPort) {
         // 托管站点只挂载匿名转化端口，避免为访客放宽商家接口的跨域凭据策略。
         if (geoModule) {
+          registerSecurityHeaders(geoModule.publicSsrApp, {
+            defaultFrameOptions: 'SAMEORIGIN',
+            isProduction: env.NODE_ENV === 'production',
+            frameExemptPrefixes: [],
+          });
+          registerPublicRateLimit(geoModule.publicSsrApp, {
+            limiter: publicRateLimiter,
+            enabled: publicRateLimitEnabled,
+            logger,
+          });
           const publicDeps = { db: dbHandle.db, redis: redisHandle.client, leadIngestPort: geoLeadIngestPort };
           await geoModule.publicSsrApp.register(async (site) => registerPublicGeoRoutes(site, publicDeps), {
             prefix: '/api/v1/public',

@@ -350,6 +350,18 @@ export const recoveryAuditRepository = {
     return out;
   },
 
+  /**
+   * 902 运维健康巡检：跨租户只读统计已超期仍滞留 HELD 状态的积分预冻结数。
+   * 严格使用 PlatformTx 与 *Platform 命名以遵守多租户静态门禁 T1/T2。
+   */
+  async countOverdueCreditHoldsPlatform(tx: PlatformTx, expiresBefore: Date): Promise<number> {
+    const [row] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(creditHolds)
+      .where(and(eq(creditHolds.status, 'HELD'), lt(creditHolds.expiresAt, expiresBefore)));
+    return row?.count ?? 0;
+  },
+
   /** 复核消费者重读真实领域凭据，判断异常是否仍然存在；返回 false 才允许关闭案件 */
   async isAnomalyStillPresent(
     tx: TenantTx,
