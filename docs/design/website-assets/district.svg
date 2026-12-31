@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300" viewBox="0 0 800 300">
+  <defs>
+    <linearGradient id="cool" x2=".3" y2="1"><stop stop-color="#bde6ff"/><stop offset="1" stop-color="#89bdef"/></linearGradient>
+    <linearGradient id="lit" x2="0" y2="1"><stop stop-color="#faffff"/><stop offset="1" stop-color="#b4defb"/></linearGradient>
+    <linearGradient id="deep" x2="0" y2="1"><stop stop-color="#61bef8"/><stop offset="1" stop-color="#4283d9"/></linearGradient>
+    <linearGradient id="roof" x2=".8" y2=".5"><stop stop-color="#69edff"/><stop offset=".54" stop-color="#1bb1ff"/><stop offset="1" stop-color="#0073eb"/></linearGradient>
+    <radialGradient id="leaf" cx=".72" cy=".24" r=".8"><stop stop-color="#a0ffdf"/><stop offset=".7" stop-color="#3edabe"/><stop offset="1" stop-color="#18a7b5"/></radialGradient>
+    <radialGradient id="fog"><stop offset=".34" stop-color="#eeffff" stop-opacity="0"/><stop offset="1" stop-color="#e2f4ff" stop-opacity=".66"/></radialGradient>
+    <pattern id="street" width="190" height="190" patternUnits="userSpaceOnUse" patternTransform="matrix(1 .44 -1 .44 400 98.4)">
+      <rect width="190" height="190" fill="#92caff"/>
+      <rect x="12" y="12" width="166" height="166" rx="12" fill="#dcf4ff" stroke="white" stroke-width="4"/>
+      <path d="M0 0H190M0 0V190" fill="none" stroke="white" stroke-width="3" stroke-dasharray="8 6"/>
+    </pattern>
+    <g id="tree">
+      <ellipse cx="3" rx="10" ry="4" fill="#428ee5" opacity=".25"/>
+      <path d="M0 0V-14" stroke="#218899" stroke-width="2"/>
+      <ellipse cy="-16" rx="9" ry="13" fill="url(#leaf)"/>
+    </g>
+    <g id="tower">
+      <path fill="#78adde" opacity=".28" d="M0 22.88l52 -22.88 36 8 -52 22.88Z"/>
+      <path fill="url(#deep)" d="M-52 -93L0 -70.12V22.88L-52 0Z"/>
+      <path fill="url(#lit)" d="M0 -70.12L52 -93V0L0 22.88Z"/>
+      <path fill="white" stroke="#effaff" d="M0 -70.12L-52 -93 0 -115.88 52 -93Z"/>
+      <path fill="#dbf1ff" d="M0 -74.12L-42 -93 0 -111.88 42 -93Z"/>
+      <path d="M-47 -84.8l42 18.5 M-47 -71.8l42 18.5 M-47 -58.8l42 18.5 M-47 -45.8l42 18.5 M-47 -32.8l42 18.5 M-47 -19.8l42 18.5" stroke="#c1edff" stroke-width="5" stroke-dasharray="100 0"/>
+      <path d="M-47 -84.8l42 18.5 M-47 -71.8l42 18.5 M-47 -58.8l42 18.5 M-47 -45.8l42 18.5 M-47 -32.8l42 18.5 M-47 -19.8l42 18.5" transform="scale(-1 1)" stroke="#9fcdeb" stroke-width="4" stroke-dasharray="7 3" opacity=".62"/>
+    </g>
+    <g id="office">
+      <path fill="#78adde" opacity=".28" d="M0 27.28l62 -27.28 36 8 -62 27.28Z"/>
+      <path fill="url(#cool)" d="M-62 -58L0 -30.72V27.28L-62 0Z"/>
+      <path fill="url(#lit)" d="M0 -30.72L62 -58V0L0 27.28Z"/>
+      <path fill="white" stroke="#effaff" d="M0 -30.72L-62 -58 0 -85.28 62 -58Z"/>
+      <path fill="#dbf1ff" d="M0 -34.72L-52 -58 0 -81.28 52 -58Z"/>
+      <path d="M-57 -49.8l52 22.9 M-57 -36.8l52 22.9 M-57 -23.8l52 22.9 M-57 -10.8l52 22.9" stroke="#9ecaf3" stroke-width="5" stroke-dasharray="7 3"/>
+      <path d="M-57 -49.8l52 22.9 M-57 -36.8l52 22.9 M-57 -23.8l52 22.9 M-57 -10.8l52 22.9" transform="scale(-1 1)" stroke="#9fcdeb" stroke-width="4" stroke-dasharray="7 3" opacity=".62"/>
+    </g>
+    <g id="loft">
+      <path fill="#78adde" opacity=".28" d="M0 22l50 -22 36 8 -50 22Z"/>
+      <path fill="url(#cool)" d="M-50 -28L0 -6V22L-50 0Z"/>
+      <path fill="url(#lit)" d="M0 -6L50 -28V0L0 22Z"/>
+      <path fill="white" stroke="#effaff" d="M0 -6L-50 -28 0 -50 50 -28Z"/>
+      <path fill="#dbf1ff" d="M0 -10L-40 -28 0 -46 40 -28Z"/>
+      <path d="M-45 -19.8l40 17.6" stroke="#9ecaf3" stroke-width="5" stroke-dasharray="7 3"/>
+      <path d="M-45 -19.8l40 17.6" transform="scale(-1 1)" stroke="#9fcdeb" stroke-width="4" stroke-dasharray="7 3" opacity=".62"/>
+    </g>
+    <g id="shop">
+      <ellipse rx="128" ry="56" fill="#1abfff" opacity=".28"/>
+      <ellipse rx="110" ry="48.4" fill="#bbeeff" stroke="white" stroke-width="2"/>
+      <path d="M-72 0L2 33L76 0V-48L-72 -48Z" fill="url(#deep)" stroke="white" stroke-width="2"/>
+      <path d="M2 33V-42L76 -48V0Z" fill="url(#lit)"/>
+      <path d="M-65 -5v-31l28 12v31zM-28 12v-32l23 10v32zM9 23v-34l60-27v34z" fill="#1253ba" stroke="#f3ffff" stroke-width="3"/>
+      <path d="M-53 0v-28M20 18v-33M47 6v-33" stroke="#9bfbff" stroke-width="4"/>
+      <path d="M-84 -42L-70 -56L0 -25L70 -56L84 -42L0 -5Z" fill="#0073eb" stroke="white" stroke-width="2"/>
+      <path d="M-74 -45l10 -10m6 17l10 -10m6 17l9 -10m8 17l8 -10m8 17l7 -10M74 -45l-10 -10m-6 17l-10 -10m-6 17l-9 -10m-8 17l-8 -10m-8 17l-7 -10" stroke="white" stroke-width="7"/>
+      <path d="M-75 -56v-8l75 24 75-24v8L0 -23Z" fill="#006bdc" stroke="white" stroke-width="2"/>
+      <path d="M-75 -64L0 -97L75 -64L0 -31Z" fill="url(#roof)" stroke="white" stroke-width="3"/>
+    </g>
+  </defs>
+  <rect width="800" height="300" fill="url(#street)"/>
+  <path d="M-22 80L212 183L400 266L600 178L831 76" fill="none" stroke="#00bfeb" stroke-width="5"/>
+    <use href="#office" transform="translate(16 -13.4) scale(1)"/>
+    <use href="#office" transform="translate(396 -13.4) scale(1)"/>
+    <use href="#office" transform="translate(776 -13.4) scale(1)"/>
+    <use href="#tree" transform="translate(-96 12.2) scale(1.1)"/>
+    <use href="#tree" transform="translate(284 12.2) scale(1.1)"/>
+    <use href="#tree" transform="translate(664 12.2) scale(1.1)"/>
+    <use href="#loft" transform="translate(-50 19.2) scale(1.15)"/>
+    <use href="#loft" transform="translate(330 19.2) scale(1.15)"/>
+    <use href="#loft" transform="translate(710 19.2) scale(1.15)"/>
+    <use href="#tower" transform="translate(89 19.6) scale(0.94)"/>
+    <use href="#tower" transform="translate(469 19.6) scale(0.94)"/>
+    <use href="#tower" transform="translate(849 19.6) scale(0.94)"/>
+    <use href="#office" transform="translate(20 48.2) scale(0.9)"/>
+    <use href="#office" transform="translate(400 48.2) scale(0.9)"/>
+    <use href="#office" transform="translate(780 48.2) scale(0.9)"/>
+    <use href="#tree" transform="translate(41 60.1) scale(1)"/>
+    <use href="#tree" transform="translate(421 60.1) scale(1)"/>
+    <use href="#tree" transform="translate(801 60.1) scale(1)"/>
+    <use href="#loft" transform="translate(206 70.2) scale(1)"/>
+    <use href="#loft" transform="translate(586 70.2) scale(1)"/>
+    <use href="#tree" transform="translate(19 72.4) scale(0.85)"/>
+    <use href="#tree" transform="translate(399 72.4) scale(0.85)"/>
+    <use href="#tree" transform="translate(779 72.4) scale(0.85)"/>
+    <use href="#tree" transform="translate(94 95.8) scale(1.1)"/>
+    <use href="#tree" transform="translate(474 95.8) scale(1.1)"/>
+    <use href="#loft" transform="translate(140 102.8) scale(1.15)"/>
+    <use href="#loft" transform="translate(520 102.8) scale(1.15)"/>
+    <use href="#office" transform="translate(279 103.2) scale(0.94)"/>
+    <use href="#office" transform="translate(659 103.2) scale(0.94)"/>
+    <use href="#loft" transform="translate(210 131.8) scale(0.9)"/>
+    <use href="#loft" transform="translate(590 131.8) scale(0.9)"/>
+    <use href="#tree" transform="translate(363 139.3) scale(0.9)"/>
+    <use href="#tree" transform="translate(231 143.7) scale(1)"/>
+    <use href="#tree" transform="translate(611 143.7) scale(1)"/>
+    <use href="#tower" transform="translate(16 153.8) scale(1)"/>
+    <use href="#tower" transform="translate(776 153.8) scale(1)"/>
+    <use href="#tree" transform="translate(209 156.0) scale(0.85)"/>
+    <use href="#tree" transform="translate(589 156.0) scale(0.85)"/>
+    <use href="#tree" transform="translate(300 169.7) scale(1.35)"/>
+    <use href="#tree" transform="translate(-96 179.4) scale(1.1)"/>
+    <use href="#tree" transform="translate(664 179.4) scale(1.1)"/>
+    <use href="#shop" transform="translate(400 182.0) scale(1)"/>
+    <use href="#tree" transform="translate(512 185.5) scale(1.25)"/>
+    <use href="#loft" transform="translate(-50 186.4) scale(1.15)"/>
+    <use href="#loft" transform="translate(710 186.4) scale(1.15)"/>
+    <use href="#tree" transform="translate(284 186.4) scale(0.8)"/>
+    <use href="#loft" transform="translate(89 186.8) scale(0.94)"/>
+    <use href="#loft" transform="translate(849 186.8) scale(0.94)"/>
+    <use href="#tree" transform="translate(498 200.5) scale(0.75)"/>
+    <use href="#loft" transform="translate(20 215.4) scale(0.9)"/>
+    <use href="#loft" transform="translate(780 215.4) scale(0.9)"/>
+    <use href="#tree" transform="translate(341 217.6) scale(0.84)"/>
+    <use href="#tree" transform="translate(41 227.3) scale(1)"/>
+    <use href="#tree" transform="translate(801 227.3) scale(1)"/>
+    <use href="#tree" transform="translate(389 228.2) scale(0.7)"/>
+    <use href="#office" transform="translate(206 237.4) scale(1)"/>
+    <use href="#office" transform="translate(586 237.4) scale(1)"/>
+    <use href="#tree" transform="translate(19 239.6) scale(0.85)"/>
+    <use href="#tree" transform="translate(779 239.6) scale(0.85)"/>
+    <use href="#tree" transform="translate(94 263.0) scale(1.1)"/>
+    <use href="#tree" transform="translate(474 263.0) scale(1.1)"/>
+    <use href="#loft" transform="translate(140 270.0) scale(1.15)"/>
+    <use href="#loft" transform="translate(520 270.0) scale(1.15)"/>
+    <use href="#tower" transform="translate(279 270.4) scale(0.94)"/>
+    <use href="#tower" transform="translate(659 270.4) scale(0.94)"/>
+    <use href="#office" transform="translate(210 299.0) scale(0.9)"/>
+    <use href="#office" transform="translate(590 299.0) scale(0.9)"/>
+    <use href="#tree" transform="translate(231 310.9) scale(1)"/>
+    <use href="#tree" transform="translate(611 310.9) scale(1)"/>
+    <use href="#loft" transform="translate(16 321.0) scale(1)"/>
+    <use href="#loft" transform="translate(396 321.0) scale(1)"/>
+    <use href="#loft" transform="translate(776 321.0) scale(1)"/>
+    <use href="#tree" transform="translate(209 323.2) scale(0.85)"/>
+    <use href="#tree" transform="translate(589 323.2) scale(0.85)"/>
+    <use href="#tree" transform="translate(-96 346.6) scale(1.1)"/>
+    <use href="#tree" transform="translate(284 346.6) scale(1.1)"/>
+    <use href="#tree" transform="translate(664 346.6) scale(1.1)"/>
+    <use href="#loft" transform="translate(-50 353.6) scale(1.15)"/>
+    <use href="#loft" transform="translate(330 353.6) scale(1.15)"/>
+    <use href="#loft" transform="translate(710 353.6) scale(1.15)"/>
+    <use href="#office" transform="translate(89 354.0) scale(0.94)"/>
+    <use href="#office" transform="translate(469 354.0) scale(0.94)"/>
+    <use href="#office" transform="translate(849 354.0) scale(0.94)"/>
+    <use href="#loft" transform="translate(20 382.6) scale(0.9)"/>
+    <use href="#loft" transform="translate(400 382.6) scale(0.9)"/>
+    <use href="#loft" transform="translate(780 382.6) scale(0.9)"/>
+    <use href="#tree" transform="translate(41 394.5) scale(1)"/>
+    <use href="#tree" transform="translate(421 394.5) scale(1)"/>
+    <use href="#tree" transform="translate(801 394.5) scale(1)"/>
+    <use href="#tree" transform="translate(19 406.8) scale(0.85)"/>
+    <use href="#tree" transform="translate(399 406.8) scale(0.85)"/>
+    <use href="#tree" transform="translate(779 406.8) scale(0.85)"/>
+  <rect width="800" height="300" fill="url(#fog)"/>
+</svg>

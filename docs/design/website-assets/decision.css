@@ -1,0 +1,185 @@
+/* 确认范例和执行条件相邻，窄屏先操作再阅读。 */
+#vision {display:grid;align-content:center;grid-template-columns:40% 57%;grid-template-areas:"copy review" "steps review";column-gap:3%;align-items:center;text-align:left}
+#vision .copy {grid-area:copy;align-self:end}
+.safeguards {grid-area:steps;align-self:start}
+.safety-pillars {display:grid;gap:18px;margin:26px 0 14px}
+.safety-pillars li {display:flex;position:relative;gap:14px}
+.safety-pillars li+li:before {content:"";position:absolute;bottom:100%;left:18px;height:26px;border-left:1px dashed #9dcfff}
+.safety-pillars svg {width:36px;height:36px;color:var(--brand);background:var(--selected);padding:8px;border-radius:50%}
+.safety-pillars svg,.safety-pillars strong {transition:background-color .22s,color .22s,box-shadow .22s}
+.safety-pillars [aria-current] svg {background:var(--brand);color:white;box-shadow:0 0 0 5px var(--selected)}
+.safety-pillars [aria-current] strong {color:var(--action)}
+.safety-pillars strong {display:block;font-size:16px}
+.safety-pillars span {display:block;color:var(--secondary);font-size:14px}
+.download {margin-left:50px}
+.review {grid-area:review;border-radius:16px;padding:7%;isolation:isolate;
+  background:radial-gradient(#b0d7f6 .8px,transparent 1px) 0 0/16px 16px,linear-gradient(140deg,#eaf8ff,#d6edff)}
+.sheet {position:relative;padding:clamp(22px,2.2vw,30px)}
+.sheet:before {content:"";position:absolute;inset:0;z-index:-1;background:#ffffffbf;transform:rotate(2.2deg);border-radius:12px;box-shadow:0 4px 20px #0073eb0d}
+.sheet h3 {font-size:18px}
+.sheet .by svg {margin:0;width:22px;height:22px}
+.meta,.source,.advice,.meta span,.review-actions,#progress {display:flex;align-items:center}
+.meta,.source {color:var(--muted);font-size:13px;gap:14px}
+.meta {margin:18px 0 12px;flex-wrap:wrap;row-gap:6px}
+.meta span,.source {gap:6px}
+#ad {max-width:22em;min-height:2lh;font-size:clamp(18px,1.55vw,22px);font-weight:600;color:var(--ink);line-height:1.65;text-wrap:balance}
+#ad span {white-space:nowrap}
+mark {color:inherit;background:linear-gradient(transparent 68%,#ffda918f 68%,#ffda918f 90%,transparent 90%);box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#ad:not(.revised) mark {white-space:nowrap;position:relative}
+#ad:not(.revised) mark:after {content:"";position:absolute;bottom:-.12em;left:-2%;width:104%;height:5px;border-top:2px solid #de8125;border-radius:50%;transform-origin:left;animation:ink .24s ease-out}
+@keyframes ink {from {transform:scaleX(.05)}to {transform:scaleX(1)}}
+.revised mark {background:linear-gradient(transparent 86%,#76caff 86% 95%,transparent 95%);color:var(--action)}
+.sheet:has(.revised) .source span {color:var(--action)}
+.sheet .by small {margin-left:auto;white-space:nowrap}
+.advice {gap:9px;align-items:flex-start;margin:18px 0}
+.advice svg {color:var(--brand);margin-top:3px}
+.advice p {max-width:30em;min-height:2lh;text-wrap:balance;font-size:14px;line-height:1.65}
+[data-phase="2"] .advice svg {background:var(--green);color:white;border-radius:50%}
+.source {border-block:1px solid var(--line);padding:12px 0;font-size:13px}
+.source span {color:var(--secondary);padding-left:10px;border-left:1px solid var(--edge)}
+.review-actions {margin-top:20px;gap:12px}
+#progress {gap:4px}
+#progress i {width:12px;height:4px;background:var(--edge);border-radius:3px}
+#progress i:first-child,.sheet:not([data-phase="0"]) #progress i:nth-child(2) {background:var(--brand)}
+.sheet[data-phase="2"] #progress i {background:var(--accent)}
+#progress small {margin-left:4px;font-size:12px}
+#original,#seePlans {margin-left:auto;white-space:nowrap;font-size:14px}
+#seePlans svg {width:16px}
+.sheet[data-phase="0"] #approve {margin-left:auto}
+.sheet[data-phase="1"]:has(.revised) .source span {animation:verify-field .46s ease-out}
+.sheet[data-phase="1"] .revised mark {animation:verify-field .55s ease-out .18s}
+@keyframes verify-field {
+  0% {background-color:#c4edff;box-shadow:0 0 0 4px #c4edff}
+  100% {background-color:transparent;box-shadow:0 0 0 6px transparent}
+}
+#approve:disabled {background:var(--selected);color:var(--muted);cursor:default}
+
+
+#pricing {border-top:1px solid var(--line)}
+#pricing .section-sub {margin-bottom:32px}
+.plan-cards {display:grid;grid-template-columns:repeat(3,1fr);gap:20px;text-align:left}
+.plan-card {padding:28px clamp(18px,2vw,30px) 24px;position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.plan-card.featured {border-color:var(--signal);box-shadow:var(--shadow)}
+@media(hover:hover) and (min-width:961px) {
+  .plan-card {transition:border-color .24s,box-shadow .24s}
+  .plan-card:is(:hover,:focus-within) {border-color:var(--signal);box-shadow:0 17px 50px -26px #0073eb55}
+}
+.plan-head {position:relative;isolation:isolate}
+.plan-head:before {content:"";position:absolute;z-index:-1;pointer-events:none}
+.plan-head:before {inset:-36px -36px 0;background:linear-gradient(162deg,#eff7ff,transparent 73%)}
+.featured .plan-head:before {background:linear-gradient(162deg,#dbedff,#f3fbff 57%,transparent)}
+.intent {font-size:13px;font-weight:600;color:var(--action)}
+.plan-head h3 {font-size:21px;margin:6px 0}
+.price {font-size:clamp(32px,2.8vw,40px);color:var(--ink);font-weight:700;letter-spacing:-.04em;margin-bottom:12px}
+.featured .price {color:var(--brand)}
+.price small {font-size:14px;font-weight:400;letter-spacing:0}
+.plan-features {display:grid;gap:14px;padding:20px 0 24px;border-top:1px solid var(--line)}
+.plan-features li {display:flex;align-items:flex-start;gap:10px;font-size:14px;color:var(--secondary);line-height:1.6}
+.plan-features svg {color:var(--brand);width:17px;height:17px;margin-top:3px}
+.plan-features strong {font-weight:600;white-space:nowrap;color:var(--ink)}
+.perks small {display:block;text-align:center;margin-top:10px;font-size:12px}
+.pricing-note {display:block;margin-top:clamp(16px,3vh,36px)}
+.outro {display:flex;flex-direction:column;justify-content:center;min-height:var(--page);padding-block:clamp(16px,calc(12vh - 75px),64px);gap:clamp(22px,calc(12vh - 66px),78px)}
+.outro .wrap {margin-block:0}
+.faq-wrap {display:grid;grid-template-columns:34% 62%;gap:4%}
+.ask {width:100px;position:relative}
+.ask canvas {width:100%;display:block;filter:drop-shadow(0 8px 10px #0f85e638)}
+.ask:after {content:"?";display:grid;place-items:center;position:absolute;left:94%;top:0;font-size:24px;font-weight:700;color:var(--action);background:var(--selected);height:40px;width:46px;border-radius:16px 16px 16px 2px;transform:rotate(9deg)}
+.faq-list details {border-bottom:1px solid var(--line)}
+.faq-list summary {display:flex;align-items:center;justify-content:space-between;gap:14px;padding:20px 0;font-size:17px;font-weight:600;color:var(--ink);cursor:pointer;list-style:none}
+.faq-list summary::-webkit-details-marker {display:none}
+.faq-list summary:hover,.faq-list details[open] summary {color:var(--action)}
+.faq-list p {padding:0 4% 20px 0;font-size:15px}
+.faq-list summary:after,.plan-head button:after {content:"";display:block;width:18px;height:18px;flex:none;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}
+.faq-list [open] summary:after,.plan-head [aria-expanded=true]:after {background-size:100% 2px,0 0}
+@media(min-width:1140px) and (min-height:790px) {
+  .review {padding-block:clamp(46px,7.5vh,88px)}
+  .sheet {padding:clamp(26px,4vh,48px)}
+  .meta,.source {font-size:14px}
+  .meta {margin-block:24px 18px}
+  #ad {font-size:clamp(22px,1.8vw,26px);max-width:18em}
+  .advice p {font-size:15px}
+  .source {padding-block:16px}
+  .safety-pillars {gap:24px;margin-block:32px 20px}
+  .safety-pillars li {gap:18px}
+  .safety-pillars strong {font-size:17px;margin-bottom:3px}
+  .safety-pillars span {font-size:15px}
+  .safety-pillars svg {width:42px;height:42px;padding:10px}
+  .safety-pillars li+li:before {left:21px;height:37px}
+  .download {margin-left:60px}
+}
+@media(min-width:961px) {
+  .plan-cards {grid-template-rows:repeat(8,auto)}
+  .plan-card,.perks,.plan-features {display:grid;grid-template-rows:subgrid;row-gap:0}
+  .plan-card {grid-row:span 8}
+  .perks {grid-row:span 7}
+  .plan-features {grid-row:span 5}
+  .plan-features li+li {margin-top:17px}
+}
+@media(min-width:961px) and (max-width:1290px) {
+  .plan-features li {font-size:13px;gap:7px}
+  .sheet {padding:20px}
+  #progress i {display:none}
+}
+@media(min-width:961px) and (max-aspect-ratio:1/1) and (min-height:1100px) {
+  #vision {grid-template-columns:1fr;grid-template-areas:"copy" "review" "steps";max-width:750px;gap:clamp(24px,calc(10vh - 88px),40px);padding-block:24px}
+  #vision .review {padding:40px}
+  #vision .copy {text-align:center}
+  #vision .eyebrow {justify-content:center}
+  #vision .copy p {max-width:none}
+  #vision br {display:none}
+  .safety-pillars {margin-top:0;gap:24px}
+  .safety-pillars span,.advice p {font-size:16px}
+  .sheet {padding:38px}
+  #ad {font-size:24px}
+  .plan-card {padding-block:36px}
+  .plan-features li+li {margin-top:24px}
+}
+@media(max-width:960px) {
+  #vision {grid-template-columns:1fr;grid-template-areas:"copy" "review" "steps";max-width:600px;gap:24px}
+  #vision .copy {text-align:center}
+  #vision .eyebrow {justify-content:center}
+  #vision .copy p {max-width:none;margin:0}
+  #vision br,.faq-wrap br {display:none}
+  .safety-pillars {margin:0 0 10px}
+  .plan-cards {grid-template-columns:1fr;width:100%;max-width:600px;margin:0 auto;gap:14px}
+  #pricing .section-sub {margin-bottom:24px}
+  .plan-card {padding:0 20px}
+  .plan-head {display:flex;align-items:center;justify-content:space-between;padding:16px 30px 16px 0}
+  .plan-head h3 {font-size:18px;margin:3px 0 0}
+  .plan-head button {position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;color:var(--action)}
+  .plan-head button:focus-visible {outline-offset:-3px}
+  .price {margin:0;font-size:26px}
+  .price small {font-size:12px}
+  .perks {padding-bottom:18px}
+  .pricing-note {max-width:600px;margin-inline:auto;text-align:center;text-wrap:balance}
+  .faq-wrap {display:block;max-width:600px}
+  .faq-wrap .copy {position:relative}
+  .ask {position:absolute;width:58px;right:26px;top:5px}
+  .ask:after {font-size:15px;height:24px;width:27px;border-radius:9px 9px 9px 2px}
+  .faq-list summary {font-size:16px;padding:16px 0}
+  .faq-list p {font-size:14px}
+}
+@media(max-width:580px) {
+  .review {padding:18px 12px}
+  .sheet {padding:16px}
+  .sheet h3 {font-size:16px}
+  .sheet .by {gap:5px}
+  .sheet .by small {font-size:12px}
+  .meta,.source {font-size:12px}
+  .source {flex-wrap:wrap}
+  .review-actions {flex-wrap:wrap;margin-top:14px;row-gap:6px}
+  #approve {width:100%}
+  #seePlans {min-height:44px}
+  .plan-card {padding-inline:16px}
+  .safety-pillars li {gap:9px}
+  .download {margin-left:45px}
+  .faq-list summary {font-size:15px}
+}
+@media(max-width:370px) {
+  #vision br {display:block}
+  .plan-head h3 {font-size:16px}
+  .price {font-size:23px}
+  .source svg,.sheet .by svg {display:none}
+  .source span {padding-left:6px}
+}

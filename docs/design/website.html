@@ -1,2075 +1,294 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>畅营家（CYJHUB.COM）— 一句话，调动 8 位 AI 员工替你获客</title>
-  <meta name="description" content="畅营家：面向中国中小企业与实体门店的 AI-Native 经营操作系统。搜店霸屏、追爆矩阵、评论截流、企微秒回，24 小时全自动闭环。" />
-  <link rel="stylesheet" href="fonts/harmonyos-sans-sc.css" />
-  <style>
-    :root {
-      /* 畅营家 V4 科技蓝 + 翡翠青（零紫色） */
-      --brand: #0073eb;
-      --signal: #0085ff;
-      --action: #0065ce;
-      --cyan: #00b8d9;
-      --mint: #00d6b9;
-      --mint-hi: #7efce0;
-
-      /* 深海暗场 */
-      --dark-0: #030c18;
-      --dark-1: #07192e;
-      --dark-card: rgba(10, 28, 52, 0.72);
-      --dark-line: rgba(125, 200, 255, 0.16);
-      --dark-ink: #f2f8ff;
-      --dark-sub: #8eaac8;
-
-      /* 明亮日间画布 */
-      --white: #ffffff;
-      --ice: #f1f8ff;
-      --soft: #f7fafe;
-      --ink: #0d213a;
-      --ink-2: #425670;
-      --ink-3: #71839b;
-      --line: #e4edf7;
-      --line-hi: #c7def5;
-
-      --ok-bg: #e6faf2;
-      --ok-fg: #047857;
-      --warn-bg: #fff7e6;
-      --warn-fg: #b45309;
-      --err-bg: #fef1f2;
-      --err-fg: #dc2626;
-
-      --shadow-card: 0 1px 2px rgba(10, 32, 66, 0.04), 0 16px 40px -16px rgba(10, 38, 78, 0.10);
-      --shadow-stage: 0 2px 6px rgba(10, 32, 66, 0.04), 0 28px 68px -20px rgba(0, 92, 196, 0.16);
-      --ease: cubic-bezier(0.16, 1, 0.3, 1);
-      --spring: cubic-bezier(0.34, 1.45, 0.64, 1);
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-
-    html {
-      scroll-behavior: smooth;
-      font-family: "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-      color: var(--ink);
-      background: var(--white);
-      font-variant-numeric: tabular-nums;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    body { margin: 0; overflow-x: hidden; background: var(--white); line-height: 1.5; }
-    h1, h2, h3, h4, p, ul { margin: 0; padding: 0; }
-    ul { list-style: none; }
-    a { color: inherit; text-decoration: none; }
-    button { font-family: inherit; cursor: pointer; }
-    img, svg, canvas { display: block; }
-
-    .container { width: 100%; max-width: 1220px; margin: 0 auto; padding: 0 28px; }
-
-    /* ================= 顶部玻璃导航 + 精装下拉矩阵 ================= */
-    .site-header {
-      position: fixed;
-      inset: 0 0 auto 0;
-      height: 66px;
-      z-index: 100;
-      background: rgba(3, 12, 24, 0.52);
-      backdrop-filter: blur(18px) saturate(160%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      border-bottom: 1px solid rgba(125, 200, 255, 0.10);
-      color: var(--dark-ink);
-      transition: background-color 0.24s var(--ease), border-color 0.24s var(--ease), box-shadow 0.24s var(--ease);
-    }
-    .site-header.is-light {
-      background: rgba(255, 255, 255, 0.94);
-      border-bottom: 1px solid var(--line);
-      color: var(--ink);
-      box-shadow: 0 8px 28px -18px rgba(10, 32, 66, 0.14);
-    }
-
-    .nav-bar { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-    .brand-lockup { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
-    .brand-domain { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; opacity: 0.6; padding-left: 10px; border-left: 1px solid currentColor; }
-
-    .nav-menu { display: flex; align-items: center; gap: 32px; height: 100%; font-size: 14px; font-weight: 500; }
-    .nav-item { position: relative; height: 100%; display: inline-flex; align-items: center; gap: 5px; opacity: 0.86; transition: opacity 0.18s, color 0.18s; }
-    .nav-item:hover { opacity: 1; }
-    .site-header.is-light .nav-item:hover { color: var(--brand); }
-    .nav-item::after {
-      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px;
-      background: var(--signal); transform: scaleX(0); transition: transform 0.22s var(--ease);
-    }
-    .nav-item:hover::after { transform: scaleX(1); }
-
-    .mega-panel {
-      position: fixed; top: 66px; left: 0; right: 0;
-      background: #ffffff; border-bottom: 1px solid var(--line);
-      box-shadow: 0 28px 64px -16px rgba(8, 28, 58, 0.22);
-      color: var(--ink); padding: 26px 0 30px;
-      opacity: 0; visibility: hidden; transform: translateY(-8px);
-      transition: all 0.2s var(--ease); pointer-events: none;
-    }
-    .has-mega:hover .mega-panel, .has-mega:focus-within .mega-panel {
-      opacity: 1; visibility: visible; transform: translateY(0); pointer-events: auto;
-    }
-    .mega-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
-    .mega-cat { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--brand); padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
-    .mega-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin: 0 -10px; border-radius: 10px; transition: background 0.15s; }
-    .mega-item:hover { background: var(--ice); }
-    .mega-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); flex: none; }
-    .mega-item strong { display: block; font-size: 13.5px; color: var(--ink); }
-    .mega-item span { display: block; font-size: 11.5px; color: var(--ink-3); }
-
-    .nav-actions { display: flex; align-items: center; gap: 10px; }
-
-    /* 按钮 */
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      height: 38px; padding: 0 18px; border-radius: 999px;
-      font-size: 13.5px; font-weight: 600; border: 1px solid transparent; white-space: nowrap;
-      transition: all 0.18s var(--ease);
-    }
-    .btn:active { transform: scale(0.98); }
-    .btn-primary { background: var(--brand); color: #ffffff; box-shadow: 0 8px 22px -6px rgba(0, 115, 235, 0.52); }
-    .btn-primary:hover { background: var(--action); transform: translateY(-1px); box-shadow: 0 12px 26px -6px rgba(0, 101, 206, 0.62); }
-    .btn-nav-ghost { background: transparent; border-color: rgba(148, 210, 255, 0.35); color: inherit; }
-    .btn-nav-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(148, 210, 255, 0.75); }
-    .site-header.is-light .btn-nav-ghost { border-color: var(--line-hi); color: var(--ink); }
-    .site-header.is-light .btn-nav-ghost:hover { border-color: var(--brand); color: var(--brand); background: var(--ice); }
-    .btn-dark-glass { background: rgba(255, 255, 255, 0.04); border-color: rgba(148, 216, 255, 0.32); color: var(--dark-ink); }
-    .btn-dark-glass:hover { background: rgba(0, 133, 255, 0.14); border-color: var(--mint-hi); }
-    .btn-light { background: #ffffff; border-color: var(--line-hi); color: var(--ink); }
-    .btn-light:hover { background: var(--ice); border-color: var(--signal); color: var(--brand); }
-    .btn-lg { height: 48px; padding: 0 26px; font-size: 15px; }
-
-    /* ================= 1. HERO：HDR 丝绒光纤散景（零过曝 · 颗粒通透） ================= */
-    .hero-stage {
-      position: relative;
-      isolation: isolate;
-      min-height: 100svh;
-      padding: 120px 0 60px;
-      display: flex;
-      align-items: center;
-      background: var(--dark-0);
-      color: var(--dark-ink);
-      overflow: hidden;
-    }
-
-    .hero-ambient {
-      position: absolute;
-      inset: 0;
-      z-index: -3;
-      background:
-        radial-gradient(48% 54% at 75% 48%, #072642 0%, #041325 52%, #030c18 85%),
-        radial-gradient(28% 32% at 82% 34%, rgba(0, 196, 175, 0.10) 0%, transparent 72%);
-    }
-
-    .hero-webgl-wrap { position: absolute; inset: 0; z-index: -2; }
-    .hero-webgl-wrap canvas { width: 100%; height: 100%; }
-
-    .hero-vignette {
-      position: absolute;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      background:
-        linear-gradient(90deg, rgba(3, 12, 24, 0.94) 0%, rgba(3, 12, 24, 0.72) 38%, rgba(3, 12, 24, 0.12) 64%, rgba(3, 12, 24, 0) 82%),
-        linear-gradient(180deg, rgba(3, 12, 24, 0.40) 0%, transparent 20%, transparent 78%, #030c18 100%);
-    }
-
-    .hero-copy { max-width: 780px; position: relative; z-index: 2; }
-
-    .hero-pill {
-      display: inline-flex; align-items: center; gap: 9px;
-      padding: 5px 14px 5px 10px; border-radius: 999px;
-      background: rgba(12, 36, 68, 0.55);
-      border: 1px solid rgba(126, 252, 224, 0.24);
-      font-size: 12px; font-weight: 600; letter-spacing: 0.12em; color: var(--mint-hi);
-      margin-bottom: 24px;
-    }
-    .hero-pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 10px var(--mint); }
-
-    .hero-h1 {
-      font-size: clamp(44px, 5.4vw, 72px);
-      font-weight: 700;
-      line-height: 1.15;
-      letter-spacing: -0.035em;
-      color: #ffffff;
-      margin-bottom: 20px;
-    }
-    .hero-h1 em {
-      font-style: normal;
-      background: linear-gradient(96deg, #5ccbff 0%, #73f7d9 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-
-    .hero-lead {
-      font-size: clamp(17px, 1.55vw, 20px);
-      color: var(--dark-sub);
-      margin-bottom: 38px;
-      font-weight: 400;
-      letter-spacing: 0.01em;
-    }
-
-    .hero-ctas { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 58px; }
-
-    /* 首屏底部：大数字震撼锚点（零碎字） */
-    .hero-metrics {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 180px));
-      gap: 36px;
-      padding-top: 24px;
-      border-top: 1px solid rgba(138, 198, 255, 0.16);
-    }
-    .hero-metrics strong {
-      display: block;
-      font-size: 26px;
-      font-weight: 700;
-      letter-spacing: -0.03em;
-      color: #ffffff;
-      margin-bottom: 2px;
-    }
-    .hero-metrics strong small { font-size: 14px; font-weight: 600; color: var(--mint-hi); margin-left: 2px; }
-    .hero-metrics span { font-size: 12.5px; color: var(--dark-sub); }
-
-    .motion-toggle {
-      position: absolute; right: 28px; bottom: 24px; z-index: 5;
-      width: 36px; height: 36px; border-radius: 50%;
-      border: 1px solid rgba(148, 210, 255, 0.25);
-      background: rgba(3, 12, 24, 0.55); color: var(--dark-sub);
-      display: grid; place-items: center; transition: all 0.18s;
-    }
-    .motion-toggle:hover { color: #ffffff; border-color: var(--mint-hi); }
-
-    /* ================= 章节通用标题（短促震撼 · 拒绝堆字） ================= */
-    .band-white { background: var(--white); padding: 96px 0; }
-    .band-ice { background: var(--ice); padding: 96px 0; }
-
-    .sec-head { text-align: center; margin-bottom: 50px; }
-    .sec-tag {
-      display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: 0.16em;
-      color: var(--brand); text-transform: uppercase; margin-bottom: 10px;
-    }
-    .sec-title {
-      font-size: clamp(32px, 3.5vw, 46px);
-      font-weight: 700;
-      letter-spacing: -0.03em;
-      line-height: 1.18;
-      color: var(--ink);
-    }
-    .hi-mark { position: relative; display: inline-block; z-index: 1; }
-    .hi-mark::after {
-      content: ""; position: absolute; left: -3px; right: -3px; bottom: 3px; height: 12px; z-index: -1;
-      border-radius: 6px; background: linear-gradient(90deg, rgba(0, 133, 255, 0.22), rgba(0, 214, 185, 0.34));
-      transform: skewX(-10deg);
-    }
-    .sec-sub { font-size: 16.5px; color: var(--ink-3); margin-top: 10px; }
-
-    /* ================= 2. 精装修交互指挥舱：一句话 → 4 幕实景 UI 交付 ================= */
-    .studio-frame {
-      border-radius: 26px;
-      padding: 10px;
-      background: linear-gradient(135deg, #d7ebff 0%, #eef7ff 50%, #d4f7f0 100%);
-      box-shadow: var(--shadow-stage);
-    }
-
-    .studio-window {
-      background: #ffffff;
-      border-radius: 19px;
-      border: 1px solid rgba(255, 255, 255, 0.9);
-      overflow: hidden;
-    }
-
-    /* 顶部指令胶囊切换轨 */
-    .studio-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 16px 24px;
-      background: #f8fbff;
-      border-bottom: 1px solid var(--line);
-      flex-wrap: wrap;
-    }
-
-    .studio-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .st-tab {
-      display: inline-flex; align-items: center; gap: 7px;
-      height: 38px; padding: 0 16px; border-radius: 999px;
-      border: 1px solid var(--line-hi); background: #ffffff;
-      font-size: 13.5px; font-weight: 600; color: var(--ink-2);
-      transition: all 0.18s var(--ease);
-    }
-    .st-tab small { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; opacity: 0.65; }
-    .st-tab:hover { border-color: var(--signal); color: var(--brand); }
-    .st-tab.active {
-      background: var(--brand); border-color: var(--brand); color: #ffffff;
-      box-shadow: 0 6px 18px -4px rgba(0, 115, 235, 0.48);
-    }
-    .st-tab.active small { opacity: 0.9; }
-
-    .live-indicator {
-      display: inline-flex; align-items: center; gap: 7px;
-      font-size: 12px; font-weight: 600; color: var(--ok-fg);
-      background: var(--ok-bg); padding: 5px 12px; border-radius: 999px;
-    }
-    .live-indicator i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok-fg); }
-
-    /* 指挥舱内部：左极简大数结论 + 右精装仿真 UI 舞台 */
-    .studio-canvas {
-      display: grid;
-      grid-template-columns: 320px 1fr;
-      min-height: 390px;
-    }
-
-    .studio-summary {
-      padding: 36px 32px;
-      border-right: 1px solid var(--line);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      background: linear-gradient(180deg, #ffffff 0%, #f9fcff 100%);
-    }
-    .cmd-quote {
-      display: inline-flex; align-items: center; gap: 7px;
-      padding: 7px 12px; border-radius: 10px;
-      background: var(--ice); color: var(--brand);
-      font-size: 12.5px; font-weight: 600; margin-bottom: 20px;
-    }
-    .sum-headline { font-size: 24px; font-weight: 700; color: var(--ink); line-height: 1.28; margin-bottom: 18px; }
-    .sum-big-kpi strong {
-      display: block; font-size: 52px; font-weight: 700; letter-spacing: -0.04em;
-      line-height: 1; color: var(--brand); margin-bottom: 6px;
-    }
-    .sum-big-kpi span { font-size: 13px; font-weight: 600; color: var(--ink-3); }
-
-    .studio-ui-stage {
-      padding: 30px 34px;
-      background:
-        radial-gradient(circle at 85% 15%, rgba(0, 214, 185, 0.08), transparent 45%),
-        radial-gradient(circle at 15% 85%, rgba(0, 115, 235, 0.08), transparent 50%),
-        #f4f9ff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    /* 精装仿真组件样式库 */
-    .crafted-grid-2 { width: 100%; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 18px; align-items: stretch; animation: popIn 0.26s var(--ease); }
-    .crafted-stack { width: 100%; display: flex; flex-direction: column; gap: 12px; animation: popIn 0.26s var(--ease); }
-    @keyframes popIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-
-    .glass-panel {
-      background: #ffffff;
-      border-radius: 16px;
-      border: 1px solid var(--line-hi);
-      box-shadow: var(--shadow-card);
-      padding: 18px 20px;
-    }
-
-    .ai-engine-row {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 11px 13px; border-radius: 11px; background: var(--soft);
-      border: 1px solid var(--line); margin-bottom: 9px;
-    }
-    .ai-engine-row:last-child { margin-bottom: 0; }
-    .eng-badge {
-      display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: var(--ink);
-    }
-    .eng-dot { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
-    .rank-top { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--ok-bg); color: var(--ok-fg); }
-
-    /* 9:16 竖屏手机真机框 */
-    .phone-mockup {
-      background: #0b192c;
-      border-radius: 20px;
-      padding: 14px;
-      color: #ffffff;
-      box-shadow: 0 18px 36px -12px rgba(11, 25, 44, 0.35);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 250px;
-      position: relative;
-      overflow: hidden;
-    }
-    .phone-mockup::before {
-      content: ""; position: absolute; inset: 0;
-      background: radial-gradient(circle at 80% 20%, rgba(0, 214, 185, 0.28), transparent 55%),
-                  radial-gradient(circle at 20% 80%, rgba(0, 133, 255, 0.32), transparent 60%);
-      pointer-events: none;
-    }
-
-    /* 评论截流线索高定条 */
-    .lead-card {
-      display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: center;
-      gap: 14px;
-      padding: 13px 16px;
-      border-radius: 14px;
-      background: #ffffff;
-      border: 1px solid var(--line-hi);
-      box-shadow: var(--shadow-card);
-    }
-    .plat-pill {
-      padding: 4px 9px; border-radius: 7px; font-size: 11.5px; font-weight: 700; color: #ffffff;
-    }
-    .score-ring {
-      padding: 5px 11px; border-radius: 99px; background: #eff6ff; border: 1px solid #93c5fd;
-      color: var(--brand); font-size: 12px; font-weight: 700;
-    }
-
-    /* ================= 3. 六大杀手锏 · 精装修 Bento 视觉画廊（全图化 · 极少字） ================= */
-    .bento-12 {
-      display: grid;
-      grid-template-columns: repeat(12, 1fr);
-      gap: 20px;
-    }
-
-    .b-card {
-      position: relative;
-      border-radius: 24px;
-      background: #ffffff;
-      border: 1px solid var(--line-hi);
-      box-shadow: var(--shadow-card);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      transition: transform 0.26s var(--ease), box-shadow 0.26s var(--ease), border-color 0.26s;
-    }
-    .b-card:hover {
-      transform: translateY(-5px);
-      box-shadow: var(--shadow-stage);
-      border-color: #8cc2f8;
-    }
-
-    .c-5 { grid-column: span 5; min-height: 330px; }
-    .c-7 { grid-column: span 7; min-height: 330px; }
-    .c-4 { grid-column: span 4; min-height: 310px; }
-
-    .b-visual {
-      position: relative;
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 24px 10px;
-      overflow: hidden;
-    }
-
-    .b-foot {
-      padding: 16px 26px 24px;
-      position: relative;
-      z-index: 2;
-    }
-    .b-foot h3 { font-size: 21px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; margin-bottom: 4px; }
-    .b-foot p { font-size: 14px; color: var(--ink-3); }
-
-    /* 卡 1：3D 瓷白门店搜店图 */
-    .b-geo-img {
-      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%;
-      transition: transform 0.5s var(--ease);
-    }
-    .b-card:hover .b-geo-img { transform: scale(1.04); }
-    .b-geo-overlay {
-      position: relative; z-index: 2; margin-top: auto;
-      padding: 46px 26px 24px;
-      background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.92) 48%, #ffffff 100%);
-    }
-    .floating-ranks {
-      position: absolute; top: 18px; left: 20px; right: 20px; z-index: 3;
-      display: flex; gap: 8px; flex-wrap: wrap;
-    }
-    .f-rank {
-      padding: 5px 11px; border-radius: 99px;
-      background: rgba(255, 255, 255, 0.90); backdrop-filter: blur(12px);
-      border: 1px solid #ffffff; box-shadow: 0 6px 16px rgba(10, 32, 66, 0.08);
-      font-size: 11.5px; font-weight: 700; color: var(--ink);
-    }
-    .f-rank b { color: var(--ok-fg); }
-
-    /* 卡 2：深色玻璃多平台带客增长曲线舞台 */
-    .dark-chart-card {
-      width: 100%;
-      border-radius: 18px;
-      background: linear-gradient(135deg, #07192f 0%, #0d2a4d 100%);
-      padding: 18px 20px 14px;
-      color: #ffffff;
-      box-shadow: 0 16px 34px -14px rgba(7, 25, 47, 0.4);
-    }
-
-    /* 卡 3：动态声呐雷达扫描盘 */
-    .radar-dial {
-      position: relative;
-      width: 176px;
-      height: 176px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(0, 133, 255, 0.12) 0%, rgba(0, 214, 185, 0.04) 70%);
-      border: 1px solid rgba(0, 133, 255, 0.25);
-      display: grid;
-      place-items: center;
-    }
-    .radar-dial::before, .radar-dial::after {
-      content: ""; position: absolute; border-radius: 50%; border: 1px dashed rgba(0, 133, 255, 0.24);
-    }
-    .radar-dial::before { inset: 24px; }
-    .radar-dial::after { inset: 52px; }
-    .radar-sweep {
-      position: absolute; inset: 0; border-radius: 50%;
-      background: conic-gradient(from 0deg, transparent 0deg, rgba(0, 133, 255, 0.26) 65deg, transparent 70deg);
-      animation: spinRadar 4s linear infinite;
-    }
-    @keyframes spinRadar { to { transform: rotate(360deg); } }
-    .radar-blip {
-      position: absolute; width: 9px; height: 9px; border-radius: 50%;
-      background: var(--mint); box-shadow: 0 0 0 5px rgba(0, 214, 185, 0.22);
-    }
-
-    /* ================= 4. 8 位 3D 珠光数字员工高定藏品卡（零长文 · 3 格战力指标） ================= */
-    .collector-card {
-      border-radius: 26px;
-      background: linear-gradient(135deg, #06162b 0%, #0b2545 58%, #093049 100%);
-      color: #ffffff;
-      padding: 34px 42px;
-      box-shadow: var(--shadow-stage);
-      display: grid;
-      grid-template-columns: 260px 1fr;
-      gap: 40px;
-      align-items: center;
-      position: relative;
-      overflow: hidden;
-    }
-    .collector-card::before {
-      content: ""; position: absolute; right: -80px; top: -80px; width: 340px; height: 340px;
-      border-radius: 50%; background: radial-gradient(circle, rgba(0, 214, 185, 0.18), transparent 70%);
-      pointer-events: none;
-    }
-
-    .holo-pedestal { position: relative; height: 226px; display: grid; place-items: center; }
-    .holo-ring {
-      position: absolute; bottom: 8px; width: 176px; height: 38px; border-radius: 50%;
-      background: radial-gradient(ellipse, rgba(56, 189, 248, 0.5) 10%, rgba(0, 214, 185, 0.18) 60%, transparent 78%);
-      border: 1.5px solid rgba(126, 252, 224, 0.55);
-      box-shadow: 0 0 28px rgba(0, 195, 255, 0.45);
-    }
-    .holo-pedestal canvas {
-      position: relative; z-index: 2; width: 192px; height: 192px;
-      animation: floatY 4.6s ease-in-out infinite;
-    }
-    @keyframes floatY { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
-
-    .emp-power-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin: 20px 0 24px;
-    }
-    .power-tile {
-      padding: 13px 15px;
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(148, 216, 255, 0.18);
-      backdrop-filter: blur(8px);
-    }
-    .power-tile strong { display: block; font-size: 14.5px; color: #ffffff; margin-bottom: 3px; }
-    .power-tile span { display: block; font-size: 12px; color: var(--mint-hi); }
-
-    .squad-dock {
-      margin-top: 16px;
-      display: grid;
-      grid-template-columns: repeat(8, 1fr);
-      gap: 10px;
-    }
-    .dock-item {
-      padding: 11px 6px; border-radius: 15px; border: 1px solid var(--line-hi);
-      background: #ffffff; display: flex; flex-direction: column; align-items: center; gap: 6px;
-      transition: all 0.18s var(--ease);
-    }
-    .dock-item canvas { width: 50px; height: 50px; transition: transform 0.2s var(--spring); }
-    .dock-item strong { font-size: 12px; color: var(--ink); }
-    .dock-item:hover { border-color: var(--signal); transform: translateY(-2px); }
-    .dock-item:hover canvas { transform: scale(1.1); }
-    .dock-item.active {
-      border-color: var(--brand); background: var(--ice);
-      box-shadow: 0 8px 20px -10px rgba(0, 115, 235, 0.38);
-    }
-    .dock-item.active strong { color: var(--brand); }
-
-    /* ================= 5. 八大行业：旧痛点 vs 畅营家 视觉蜕变卡（零段落） ================= */
-    .ind-bar {
-      display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 28px;
-    }
-    .ind-pill-btn {
-      height: 40px; padding: 0 20px; border-radius: 999px;
-      border: 1px solid var(--line-hi); background: #ffffff;
-      font-size: 14px; font-weight: 600; color: var(--ink-2); transition: all 0.18s;
-    }
-    .ind-pill-btn:hover { border-color: var(--signal); color: var(--brand); }
-    .ind-pill-btn.active {
-      background: var(--brand); border-color: var(--brand); color: #ffffff;
-      box-shadow: 0 8px 20px -6px rgba(0, 115, 235, 0.45);
-    }
-
-    .transform-card {
-      background: #ffffff;
-      border-radius: 24px;
-      border: 1px solid var(--line-hi);
-      box-shadow: var(--shadow-card);
-      padding: 32px 36px;
-      display: grid;
-      grid-template-columns: 0.78fr auto 1.22fr;
-      gap: 28px;
-      align-items: center;
-    }
-
-    .old-box {
-      padding: 22px;
-      border-radius: 18px;
-      background: #f8fafc;
-      border: 1px dashed #cbd5e1;
-    }
-    .old-tag {
-      display: flex; align-items: center; gap: 8px;
-      padding: 9px 12px; border-radius: 10px; background: #ffffff;
-      border: 1px solid #e2e8f0; font-size: 13.5px; color: var(--ink-3);
-      margin-top: 9px;
-    }
-    .old-tag b { color: #ef4444; font-weight: 700; }
-
-    .bridge-arrow {
-      width: 48px; height: 48px; border-radius: 50%;
-      background: var(--ice); border: 1px solid var(--line-hi);
-      color: var(--brand); display: grid; place-items: center; font-weight: 700;
-    }
-
-    .new-box {
-      padding: 24px 26px;
-      border-radius: 18px;
-      background: linear-gradient(135deg, #eef7ff 0%, #edfdf9 100%);
-      border: 1.5px solid #93c5fd;
-    }
-    .win-grid {
-      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 16px 0 20px;
-    }
-    .win-chip {
-      padding: 10px 13px; border-radius: 11px; background: #ffffff;
-      border: 1px solid #bae6fd; font-size: 13.5px; font-weight: 600; color: var(--ink);
-      display: flex; align-items: center; gap: 7px;
-    }
-    .win-chip b { color: var(--ok-fg); }
-
-    /* ================= 6. 暗场远景宣言 & 银行级护栏（大字金句 · 4 枚勋章） ================= */
-    .vision-dark {
-      background:
-        radial-gradient(50% 60% at 50% 0%, #0b2e52 0%, #030c18 72%),
-        var(--dark-0);
-      color: var(--dark-ink);
-      padding: 104px 0;
-      text-align: center;
-    }
-    .vision-quote {
-      font-size: clamp(30px, 4vw, 52px);
-      font-weight: 700;
-      line-height: 1.24;
-      letter-spacing: -0.032em;
-      max-width: 920px;
-      margin: 16px auto 18px;
-      color: #ffffff;
-    }
-    .vision-quote em {
-      font-style: normal;
-      background: linear-gradient(95deg, #5ccbff, #7efce0);
-      -webkit-background-clip: text; background-clip: text; color: transparent;
-    }
-    .vision-sub { font-size: 17px; color: var(--dark-sub); margin-bottom: 52px; }
-
-    .shield-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 18px;
-      text-align: left;
-    }
-    .shield-tile {
-      padding: 24px 22px;
-      border-radius: 18px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid var(--dark-line);
-      backdrop-filter: blur(10px);
-    }
-    .shield-ic {
-      width: 38px; height: 38px; border-radius: 11px;
-      background: rgba(0, 133, 255, 0.18); color: var(--mint-hi);
-      display: grid; place-items: center; margin-bottom: 14px;
-    }
-    .shield-tile strong { display: block; font-size: 16px; color: #ffffff; margin-bottom: 5px; }
-    .shield-tile span { font-size: 13px; color: var(--dark-sub); }
-
-    /* ================= 7. 极简透明定价 & VIP 种子通行证 ================= */
-    .price-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
-    .p-card {
-      position: relative; background: #ffffff; border-radius: 22px;
-      border: 1px solid var(--line-hi); padding: 28px 24px 24px;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 22px;
-      transition: transform 0.22s var(--ease), box-shadow 0.22s var(--ease);
-    }
-    .p-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-stage); }
-    .p-card.pop { border: 2px solid var(--brand); box-shadow: var(--shadow-stage); }
-    .pop-tag {
-      position: absolute; top: -12px; left: 22px; padding: 3px 12px; border-radius: 99px;
-      background: var(--brand); color: #ffffff; font-size: 11.5px; font-weight: 700;
-    }
-    .p-card h3 { font-size: 18px; font-weight: 700; color: var(--ink); margin-bottom: 10px; }
-    .p-val { display: flex; align-items: baseline; gap: 4px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-    .p-val strong { font-size: 36px; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); }
-    .p-val span { font-size: 12.5px; color: var(--ink-3); }
-    .p-list { display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
-    .p-list li { display: flex; align-items: center; gap: 8px; }
-    .p-list li::before { content: "✓"; color: var(--brand); font-weight: 700; }
-
-    .vip-pass {
-      margin-top: 24px;
-      padding: 24px 32px;
-      border-radius: 22px;
-      background: linear-gradient(100deg, #06182e 0%, #0b2f57 60%, #083c4e 100%);
-      color: #ffffff;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      flex-wrap: wrap;
-      box-shadow: var(--shadow-stage);
-    }
-    .vip-pass h4 { font-size: 19px; font-weight: 700; margin-bottom: 4px; color: #ffffff; }
-    .vip-pass p { font-size: 14px; color: var(--mint-hi); }
-
-    /* 页脚 */
-    .site-footer { background: #0c1624; color: #8da0b8; padding: 52px 0 32px; font-size: 13px; }
-    .foot-top {
-      display: flex; align-items: center; justify-content: space-between; gap: 24px;
-      padding-bottom: 28px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); flex-wrap: wrap;
-    }
-    .foot-nav { display: flex; gap: 26px; flex-wrap: wrap; }
-    .foot-nav a:hover { color: #ffffff; }
-    .foot-bot { padding-top: 22px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: #647790; font-size: 12px; }
-
-    /* 右下悬浮轻咨询（首屏与页脚绝对隐藏） */
-    .float-consult {
-      position: fixed; right: 22px; bottom: 28px; z-index: 80;
-      opacity: 0; pointer-events: none; transform: translateY(10px);
-      transition: all 0.22s var(--ease);
-    }
-    .float-consult.visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
-
-    /* 居中弹窗 */
-    .modal-overlay {
-      position: fixed; inset: 0; z-index: 200;
-      background: rgba(4, 14, 28, 0.56); backdrop-filter: blur(6px);
-      display: none; align-items: center; justify-content: center; padding: 20px;
-    }
-    .modal-overlay.open { display: flex; }
-    .modal-shell {
-      width: 100%; max-width: 420px; background: #ffffff; border-radius: 22px;
-      padding: 28px; box-shadow: 0 28px 72px rgba(4, 14, 28, 0.3); position: relative;
-      animation: popIn 0.24s var(--spring);
-    }
-    .modal-close {
-      position: absolute; top: 14px; right: 14px; width: 32px; height: 32px;
-      border-radius: 8px; border: 0; background: transparent; font-size: 20px; color: var(--ink-3);
-    }
-    .modal-qr {
-      width: 172px; height: 172px; margin: 18px auto; border-radius: 16px;
-      border: 1.5px dashed #7cc0ff; background: var(--ice);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 8px; color: var(--brand); font-size: 12.5px; font-weight: 700; text-align: center;
-    }
-
-    @media (max-width: 1060px) {
-      .studio-canvas, .crafted-grid-2, .collector-card, .transform-card { grid-template-columns: 1fr; }
-      .studio-summary { border-right: 0; border-bottom: 1px solid var(--line); }
-      .c-5, .c-7, .c-4 { grid-column: span 12; }
-      .shield-grid, .price-grid { grid-template-columns: repeat(2, 1fr); }
-      .squad-dock { grid-template-columns: repeat(4, 1fr); }
-      .bridge-arrow { margin: 0 auto; transform: rotate(90deg); }
-    }
-    @media (max-width: 720px) {
-      .nav-menu, .brand-domain, .float-consult { display: none; }
-      .hero-metrics, .emp-power-grid, .win-grid, .shield-grid, .price-grid { grid-template-columns: 1fr; }
-      .squad-dock { grid-template-columns: repeat(2, 1fr); }
-      .band-white, .band-ice, .vision-dark { padding: 68px 0; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; }
-      .motion-toggle { display: none; }
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>畅营家 · 你专心做生意，AI 帮你找新客</title>
+  <meta name="description" content="畅营家帮门店和小企业查看顾客在 AI 里能否搜到自己的店，准备推广文案和咨询回复，整理待跟进的顾客名单。内容发布前，由你确认。">
+  <link rel="stylesheet" href="../../packages/ui/src/fonts/harmonyos-sans-sc/harmonyos-sans-sc.css">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="website-assets/home.css">
+  <link rel="stylesheet" href="website-assets/sections.css">
+  <link rel="stylesheet" href="website-assets/decision.css">
+  <link rel="stylesheet" href="website-assets/hero.css">
+  <link rel="stylesheet" href="website-assets/channels.css">
+  <link rel="stylesheet" href="website-assets/motion.css">
+  <link rel="stylesheet" href="website-assets/viewport.css">
+  <script defer src="scenes/team-art.js"></script>
+  <script defer src="website-assets/examples.js"></script>
+  <script defer src="website-assets/home.js"></script>
+  <script defer src="website-assets/decision.js"></script>
+  <script defer src="website-assets/orbit.js"></script>
+  <script defer src="website-assets/channels.js"></script>
+  <script defer src="website-assets/motion.js"></script>
 </head>
-<body>
-  <!-- 畅营家飞燕矢量品标 -->
+<body id="top">
+  <a class="skip" href="#hero">跳至正文</a>
+  <!-- 公共矢量图标符号库（全内联，零外部请求） -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="cyj-mark" viewBox="0 0 48 48">
-      <defs>
+    <symbol id="cyj-mark" viewBox="0 0 48 48"><defs>
         <linearGradient id="cm0" x2="25%" y2="100%"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#67f3ff"/></linearGradient>
         <linearGradient id="cm1" x2="25%" y2="100%"><stop stop-color="#249bff"/><stop offset="1" stop-color="#0073eb"/></linearGradient>
         <linearGradient id="cm2" x2="25%" y2="100%"><stop stop-color="#0073eb"/><stop offset="1" stop-color="#249bff"/></linearGradient>
-        <linearGradient id="cm3" x2="25%" y2="100%"><stop stop-color="#0044c2"/><stop offset="1" stop-color="#0073eb"/></linearGradient>
-      </defs>
+        <linearGradient id="cm3" x2="25%" y2="100%"><stop stop-color="#0044c2"/><stop offset="1" stop-color="#0073eb"/></linearGradient></defs>
       <path d="M2 13L20 9Q22 8.6 24 9.2L37 14Q34 18 20 22Q26 16 2 13Z" fill="url(#cm0)"/>
       <path d="M2 13Q26 16 20 22Q26 20.3 30 18.3Q18 14 2 13Z" fill="url(#cm1)"/>
       <path d="M5 33Q11 25 27 20Q35 18 38 13Q41 9 46 12Q43 12 41 17Q38 24 30 28L9 38L23 26Q16 27 5 33Z" fill="url(#cm2)"/>
       <path d="M16 34.6L29 24Q35 23 38 21Q35 25.5 30 28Z" fill="url(#cm3)"/>
       <path d="M21 22.9Q35 18.6 37.6 13.8" fill="none" stroke="#ffffff" stroke-width="0.9"/>
     </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3ZM19 1v7m-3.5-3.5h7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M7 4v16l13-8z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="3"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5"/></symbol>
+    <symbol id="store" viewBox="0 0 24 24"><path d="M4 12v9h16v-9M3 9l2-6h14l2 6q-3 6-6 0-3 6-6 0-3 6-6 0zM9 21v-6h6v6"/></symbol>
+    <symbol id="time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="document" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 5h5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" stroke-width="2.4"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-8 8H3l2-4a9 9 0 1 1 15-4ZM8 10h8m-8 4h5"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="credits" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></symbol>
   </svg>
-
-  <!-- ==================== 顶栏导航 ==================== -->
-  <header class="site-header" id="site-header">
-    <div class="container nav-bar">
-      <a class="brand-lockup" href="#top">
-        <svg width="27" height="27" aria-hidden="true"><use href="#cyj-mark"/></svg>
-        <span>畅营家</span>
-        <span class="brand-domain">CYJHUB.COM</span>
-      </a>
-
-      <nav class="nav-menu" aria-label="主导航">
-        <div class="nav-item has-mega" tabindex="0">
-          <span>核心能力</span>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
-          <div class="mega-panel">
-            <div class="container mega-grid">
-              <div>
-                <div class="mega-cat">公域抢客</div>
-                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>AI 搜店霸屏（GEO）</strong><span>抢豆包 / DeepSeek 首选推荐</span></div></a>
-                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>同城追爆矩阵</strong><span>拆爆款 + 本机压片排期</span></div></a>
-                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>全域拓客雷达</strong><span>评论区捞客 + 官方地图找商机</span></div></a>
-              </div>
-              <div>
-                <div class="mega-cat">私域成交</div>
-                <a class="mega-item" href="#bento"><i class="mega-dot" style="background:var(--mint);"></i><div><strong>企微私域管家</strong><span>暗号活码归因与老客唤醒</span></div></a>
-                <a class="mega-item" href="#bento"><i class="mega-dot" style="background:var(--mint);"></i><div><strong>3 秒销冠侧边栏</strong><span>带门店实拍图秒回客户</span></div></a>
-                <a class="mega-item" href="#bento"><i class="mega-dot" style="background:var(--mint);"></i><div><strong>AI 销冠实战陪练</strong><span>新人 3 天练成金牌话术</span></div></a>
-              </div>
-              <div>
-                <div class="mega-cat">经营中枢</div>
-                <a class="mega-item" href="#studio"><i class="mega-dot"></i><div><strong>AI 经营总管家</strong><span>一句话调度 8 位员工干活</span></div></a>
-                <a class="mega-item" href="#bento"><i class="mega-dot"></i><div><strong>液态经营驾驶舱</strong><span>早 8:30 早报 + 问数生图</span></div></a>
-                <a class="mega-item" href="#industries"><i class="mega-dot"></i><div><strong>8 大行业官方知识库</strong><span>开箱即懂本行黑话与卖点</span></div></a>
-              </div>
-              <div>
-                <div class="mega-cat">安全护航</div>
-                <a class="mega-item" href="#studio"><i class="mega-dot" style="background:#f59e0b;"></i><div><strong>AI 法务 3 秒审合同</strong><span>0 积分快扫 + 留痕修订导出</span></div></a>
-                <a class="mega-item" href="#studio"><i class="mega-dot" style="background:#f59e0b;"></i><div><strong>广告法违禁词闸门</strong><span>发前扫雷防限流封号</span></div></a>
-                <a class="mega-item" href="#vision"><i class="mega-dot" style="background:#f59e0b;"></i><div><strong>畅营家电脑助手</strong><span>本地登录执行，零账密托管</span></div></a>
-              </div>
-            </div>
-          </div>
+  <header>
+    <div class="wrap bar">
+      <a class="logo" href="#top" translate="no"><svg aria-hidden="true"><use href="#cyj-mark"/></svg>畅营家</a>
+      <nav id="links" aria-label="主导航"><a href="#channels">渠道能力</a><a href="#compare">经营对比</a><a href="#studio">行业演示</a><a href="#discover">AI 搜店</a>
+        <a href="#squad">数字员工</a><a href="#vision">发布确认</a><a href="#pricing">套餐价格</a></nav>
+      <div class="actions">
+        <a class="login-link" href="https://app.cyjhub.com/login">登录</a>
+        <a class="btn primary" href="https://app.cyjhub.com/register">免费注册 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+        <button id="menu" aria-label="导航菜单" aria-controls="links" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18"/><path d="M3 16h18"/></svg>
+        </button></div></div></header>
+  <main>
+    <section id="hero"><div class="wrap stage">
+        <div class="intro">
+          <div class="kicker"><svg aria-hidden="true"><use href="#spark"/></svg> 专为门店和小企业打造</div>
+          <h1 aria-label="你专心做生意，AI 帮你找新客">你专心做生意<br><em>AI 帮你找新客</em></h1>
+          <p class="example">“这周想多接几单，帮我安排一下。”</p>
+          <p class="lead">推广稿、咨询回复、跟进名单，交给 AI 准备。<span>发什么、什么时候发，由你决定。</span></p>
+          <div class="actions">
+            <a class="btn primary" href="https://app.cyjhub.com/geo"><svg aria-hidden="true"><use href="#spark"/></svg> AI 能搜到我的店吗？</a>
+            <a class="btn secondary" id="start" href="#studio">看行业演示 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a></div>
+          <small class="hero-proof">首次诊断免费，需登录并拥有门店管理权限</small></div>
+        <div class="art">
+          <div class="sculpture" aria-hidden="true">
+            <canvas width="900" height="760"></canvas>
+            <div class="hub"><svg><use href="#cyj-mark"/></svg></div></div>
+          <button id="motion" aria-label="暂停星轨动画" hidden><svg aria-hidden="true"><use href="#pause"/></svg></button></div>
+        <a class="explore" href="#channels">看看支持哪些平台<svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a></div></section>
+    <section id="channels" aria-labelledby="channelTitle">
+      <div class="wrap coverage"><div class="copy">
+          <div class="eyebrow" id="reach">渠道能力</div>
+          <h2 id="channelTitle">你常用的平台，<br><span>AI 能做什么？</span></h2>
+          <p>选择任务，点亮支持的渠道。<br>点开平台图标，查看具体用法。</p>
+          <a class="textlink" href="#compare">看 AI 如何分担日常工作 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
-        <a class="nav-item" href="#studio">实景交付</a>
-        <a class="nav-item" href="#bento">产品矩阵</a>
-        <a class="nav-item" href="#squad">8 位数字员工</a>
-        <a class="nav-item" href="#industries">行业方案</a>
-        <a class="nav-item" href="#pricing">9.9 元体验</a>
-      </nav>
-
-      <div class="nav-actions">
-        <button class="btn btn-nav-ghost" type="button" onclick="openModal('login')">登录</button>
-        <button class="btn btn-primary" type="button" onclick="openModal('trial')">9.9 元面试团队</button>
+        <div class="network"><div id="purposes" role="group" aria-label="按经营任务点亮平台"></div>
+          <div id="destinations" role="group" aria-label="选择渠道查看支持的操作"></div>
+          <div class="explain" role="status" aria-atomic="true">
+            <svg aria-hidden="true"><use href="#spark"/></svg><strong id="sourceName"></strong><span id="capability"></span>
+          </div>
+        </div></div></section>
+    <section class="wrap block" id="compare">
+      <div class="eyebrow">日常经营</div><h2>忙了一天，<span>哪些事能交给 AI？</span></h2>
+      <p class="section-sub">点开任一时段的任务，看看 AI 交给你什么。</p><div class="day">
+        <div class="day-heading"><span>过去要自己做</span><span><svg aria-hidden="true"><use href="#cyj-mark"/></svg>畅营家帮你做</span></div>
+        <div class="moment"><time datetime="09:00"><i aria-hidden="true"></i>09:00</time>
+          <p>翻相册、挑素材，琢磨推广标题</p>
+          <a class="day-task" href="#studio"><canvas width="96" height="96" aria-hidden="true" data-crew="1"></canvas><div><strong>获客官</strong>根据门店素材，写好推广稿</div><span>看推广稿</span><svg aria-hidden="true"><use href="#arrow"/></svg></a></div>
+        <div class="moment"><time datetime="14:00"><i aria-hidden="true"></i>14:00</time>
+          <p>反复查价格、翻记录，回复相似问题</p>
+          <a class="day-task" href="#studio"><canvas width="96" height="96" aria-hidden="true" data-crew="3"></canvas><div><strong>企微私域管家</strong>查门店资料，拟好顾客回复</div><span>看回复</span><svg aria-hidden="true"><use href="#arrow"/></svg></a></div>
+        <div class="moment"><time datetime="21:00"><i aria-hidden="true"></i>21:00</time>
+          <p>逐条翻聊天记录，查找遗漏的咨询</p>
+          <a class="day-task" href="#studio"><canvas width="96" height="96" aria-hidden="true" data-crew="6"></canvas><div><strong>经营分析大脑</strong>汇总咨询，列出跟进名单</div><span>看复盘</span><svg aria-hidden="true"><use href="#arrow"/></svg></a></div>
+      </div></section>
+    <section class="wrap block" id="studio">
+      <div class="eyebrow">行业演示</div><h2>从一句话，到<span id="outcome">新客预约</span></h2>
+      <p class="section-sub">选个行业，试试改文案、回咨询、看复盘。</p>
+      <div id="industries" role="tablist" aria-label="选择行业"></div>
+      <div class="workbench" id="preview" role="tabpanel">
+        <div class="wb-chrome">
+          <div class="wb-dots"><i></i><i></i><i></i></div>
+          <div class="wb-title"><svg aria-hidden="true"><use href="#cyj-mark"/></svg><span id="wbStore"></span></div>
+          <span class="wb-pill"><i></i>互动演示</span></div>
+        <div class="demo">
+          <svg class="dispatch" aria-hidden="true"><path/><path/><circle r="4"/></svg>
+          <div class="brief">
+            <div class="goal-bubble"><small>老板说</small><h3 id="goal"></h3></div>
+            <div class="rail-label">总管家这样分工</div>
+            <div id="steps" role="tablist" aria-label="切换任务阶段"></div></div>
+          <div class="desk" id="task" role="tabpanel">
+            <div class="by">
+              <canvas aria-hidden="true" id="avatar" width="96" height="96"></canvas>
+              <div><strong id="author"></strong><small id="kind"></small></div>
+              <span class="channel-badge" id="channelBadge"></span></div>
+            <div id="delivery" aria-live="polite" aria-atomic="true">
+              <div class="headline"><h3 id="subject"></h3>
+                <div class="artwork" aria-hidden="true"><svg viewBox="0 0 64 52"><path id="sketch"/></svg></div></div>
+              <div id="graph" aria-hidden="true" hidden></div>
+              <p id="result"></p>
+              <div class="note"><svg aria-hidden="true"><use href="#spark"/></svg><span id="note"></span></div></div>
+            <div class="desk-bar">
+              <button class="btn secondary" id="revise"></button>
+              <button class="btn primary" id="next"></button>
+              <a href="#discover" id="toSearch" class="btn primary" hidden>看顾客怎么搜店 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a>
+            </div></div>
+        </div></div>
+      <small class="demo-hint">示例数据仅供体验，不会发布内容或联系顾客</small></section>
+    <section class="geo-band" id="discover"><div class="wrap block geo-grid">
+        <div class="copy">
+          <div class="eyebrow">AI 搜店诊断</div><h2>顾客问 AI，<br>能找到<span>你的店</span>吗？</h2>
+          <p>换成顾客的问法，看看 AI 有没有提到你，哪些门店信息还没说清。</p>
+          <ul class="engines" aria-label="支持搜店诊断的平台"></ul></div>
+        <div class="geo-card" id="geoCard" data-state="after">
+          <div class="street">
+            <div class="district" aria-hidden="true"></div>
+            <div class="radar" aria-hidden="true"><i></i><i></i><div><b></b></div></div>
+            <div class="geo-switch" role="group" aria-label="对比补齐资料前后的回答示例">
+              <button id="geoBefore" aria-pressed="false">补齐前</button><button id="geoAfter" aria-pressed="true">补齐后</button></div>
+            <span id="geoPin"><svg aria-hidden="true"><use href="#pin"/></svg><strong id="geoBadge"></strong></span></div>
+          <div class="geo-body" aria-live="polite">
+            <h3><svg aria-hidden="true"><use href="#search"/></svg><span id="geoQuery"></span></h3>
+            <p id="geoSnippet"></p>
+            <ul id="geoChecks"></ul>
+            <small>回答示例，实际推荐因平台、位置和提问而异</small></div>
+          <a id="geoCrew" href="#squad"><canvas width="80" height="80" aria-hidden="true" data-crew="2"></canvas>谁来帮我补齐这些信息？<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div class="geo-actions">
+          <a class="btn primary" href="https://app.cyjhub.com/geo"><svg aria-hidden="true"><use href="#spark"/></svg> 免费诊断我的店</a>
+          <small>首次诊断免费，需登录并有门店管理权限</small>
+        </div></div></section>
+    <section id="squad"><div class="wrap block">
+        <div class="eyebrow">数字员工</div><h2>总管家分工，<span>专业搭档接力</span></h2>
+        <p class="section-sub">点选一位员工，看工作示例和协作搭档。</p>
+        <div id="people" role="tablist" aria-label="选择数字员工"></div>
+        <div class="profile" id="roleIntro" role="tabpanel" aria-live="polite" aria-atomic="true">
+          <div class="portrait" aria-hidden="true">
+            <div class="platform"><i></i></div>
+            <div class="projection"></div>
+            <svg viewBox="0 0 440 320" class="traces">
+              <ellipse cx="220" cy="168" rx="211" ry="78" transform="rotate(-19 220 168)"/>
+              <ellipse cx="220" cy="168" rx="210" ry="75" transform="rotate(21 220 168)"/>
+              <path d="M28 241Q-11 108 122 56M340 55Q454 128 412 229M45 188Q42 112 106 76"/>
+              <circle cx="50" cy="109" r="6"/><circle cx="413" cy="139" r="7"/><circle cx="45" cy="185" r="4"/>
+            </svg>
+            <canvas id="face" width="480" height="480"></canvas></div>
+          <svg class="relay" aria-hidden="true"><path/><path/><circle r="4"/></svg>
+          <div class="bio">
+            <span class="role-group-tag" id="roleGroup"></span>
+            <h3 id="name"></h3>
+            <p id="job"></p>
+            <div class="prompt" id="request"></div>
+            <div class="answer"><svg aria-hidden="true"><use href="#spark"/></svg><span id="answer"></span></div>
+            <div class="handoff">常用搭档<span id="partners"></span></div></div>
+        </div></div></section>
+    <section id="vision" class="wrap block">
+      <div class="copy">
+        <div class="eyebrow">发布确认</div><h2>文案交给 AI，<br>发布由<span>你</span>拍板</h2>
+        <p>给顾客看的每句话，<span class="keep">你都能先过目。</span></p></div>
+      <div class="review"><div class="sheet" data-phase="0">
+          <div class="by"><svg aria-hidden="true"><use href="#shield"/></svg><h3>发布前确认</h3><small>演示 · 不会发布</small></div>
+          <div class="meta">
+            <span><svg aria-hidden="true"><use href="#store"/></svg>星桥门店 · 推广示例</span>
+            <span><svg aria-hidden="true"><use href="#time"/></svg>周五 17:30 · 小红书</span></div>
+          <p id="ad" aria-live="polite">周末来店体验<mark>全城最好的服务</mark>，<span>欢迎提前预约。</span></p>
+          <div class="advice"><svg aria-hidden="true"><use id="statusIcon" href="#spark"/></svg>
+            <p id="reviewStatus" role="status"></p></div>
+          <div class="source"><svg aria-hidden="true"><use href="#document"/></svg>门店资料 <span>周末营业至 21:00，可提前预约</span></div>
+          <div class="review-actions">
+            <div id="progress"><i></i><i></i><i></i><small id="phase"></small></div>
+            <button id="original" class="textlink" aria-pressed="false" hidden>对照原稿</button>
+            <a class="textlink" id="seePlans" href="#pricing" hidden>看套餐 <svg class="down" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <button class="btn primary" id="approve">查看 AI 改写</button>
+          </div></div></div><div class="safeguards"><ul class="safety-pillars">
+          <li><svg aria-hidden="true"><use href="#document"/></svg><div><strong>先查用词</strong><span>标出夸大的说法，用门店资料改写。</span></div></li>
+          <li><svg aria-hidden="true"><use href="#shield"/></svg><div><strong>你来确认</strong><span>核对文案、账号和发布时间。</span></div></li>
+          <li><svg aria-hidden="true"><use href="#laptop"/></svg><div><strong>本机发布</strong><span>电脑助手用已登录的账号发布，记录可查。</span></div></li>
+        </ul>
+        <a class="textlink download" href="https://app.cyjhub.com/settings/desktop">去工作台下载电脑助手 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div></section>
+    <section id="pricing" class="wrap block">
+      <div class="eyebrow">套餐价格</div><h2>从 <span>¥9.9 体验</span>到多店协作</h2>
+      <p class="section-sub">同一支 AI 团队，按门店数和用量选。</p>
+      <div class="plan-cards">
+        <article class="plan-card"><div class="plan-head">
+            <div><span class="intent">先体验</span><h3>面试体验礼包</h3></div>
+            <div class="price">¥9.9 <small>一次性</small></div>
+            <button aria-expanded="true" aria-label="面试体验礼包权益" aria-controls="plan0" hidden></button></div>
+          <div class="perks" id="plan0"><ul class="plan-features">
+              <li><svg aria-hidden="true"><use href="#credits"/></svg><span><strong>5,000 积分</strong>，30 天有效</span></li>
+              <li><svg aria-hidden="true"><use href="#laptop"/></svg><span><strong>1 台电脑</strong> · <strong>3 个账号</strong> · <strong>2 GB</strong> 素材</span></li>
+              <li><svg aria-hidden="true"><use href="#search"/></svg><span>1 次搜店诊断，1 份优化草稿</span></li>
+              <li><svg aria-hidden="true"><use href="#pin"/></svg><span>地图找客累计 <strong>2 次</strong>，不按月重置</span></li>
+              <li><svg aria-hidden="true"><use href="#chat"/></svg><span>企微模拟接待，体验回复流程</span></li>
+            </ul>
+            <a class="btn secondary" href="https://app.cyjhub.com/register" aria-label="注册后选购面试体验礼包">注册后选购 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <small>注册 30 天内未付费商家限购 1 次</small></div></article>
+        <article class="plan-card featured"><div class="plan-head">
+            <div><span class="intent">单店推荐</span><h3>轻量获客组</h3></div>
+            <div class="price">¥199 <small>/ 月</small></div>
+            <button aria-expanded="true" aria-label="轻量获客组权益" aria-controls="plan1" hidden></button></div>
+          <div class="perks" id="plan1"><ul class="plan-features">
+              <li><svg aria-hidden="true"><use href="#credits"/></svg><span>每月 <strong>15,000 积分</strong></span></li>
+              <li><svg aria-hidden="true"><use href="#laptop"/></svg><span><strong>3 台电脑</strong> · <strong>15 个账号</strong> · <strong>20 GB</strong> 素材</span></li>
+              <li><svg aria-hidden="true"><use href="#search"/></svg><span>AI 搜店收录 <strong>1 家</strong>，手动巡检</span></li>
+              <li><svg aria-hidden="true"><use href="#pin"/></svg><span>地图找客 <strong>30 次/月</strong>，支持竞品巡店</span></li>
+              <li><svg aria-hidden="true"><use href="#chat"/></svg><span>企微绑定、客服接待与老客唤醒</span></li>
+            </ul>
+            <a class="btn primary" href="https://app.cyjhub.com/register" aria-label="注册后选购轻量获客组">注册后选购 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <small>升级套餐时按剩余天数折算</small></div></article>
+        <article class="plan-card"><div class="plan-head">
+            <div><span class="intent">多店协作</span><h3>全能增长小队</h3></div>
+            <div class="price">¥599 <small>/ 月</small></div>
+            <button aria-expanded="true" aria-label="全能增长小队权益" aria-controls="plan2" hidden></button></div>
+          <div class="perks" id="plan2"><ul class="plan-features">
+              <li><svg aria-hidden="true"><use href="#credits"/></svg><span>每月 <strong>55,000 积分</strong>，购买加油包 85 折</span></li>
+              <li><svg aria-hidden="true"><use href="#laptop"/></svg><span><strong>15 台电脑</strong> · <strong>60 个账号</strong> · <strong>100 GB</strong> 素材</span></li>
+              <li><svg aria-hidden="true"><use href="#search"/></svg><span>AI 搜店收录 <strong>10 家</strong>，定期巡检</span></li>
+              <li><svg aria-hidden="true"><use href="#pin"/></svg><span>地图找客 <strong>150 次/月</strong>，支持商圈巡检</span></li>
+              <li><svg aria-hidden="true"><use href="#chat"/></svg><span>企微多店分流，侧边栏不限次数</span></li>
+            </ul>
+            <a class="btn secondary" href="https://app.cyjhub.com/register" aria-label="注册后选购全能增长小队">注册后选购 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <small>支持按老板、店长和运营分配权限</small></div></article>
       </div>
-    </div>
-  </header>
-
-  <main id="top">
-    <!-- ==================== 1. HERO：HDR 防过曝丝绒光纤 + 震撼两行金句 ==================== -->
-    <section class="hero-stage" id="hero">
-      <div class="hero-ambient" aria-hidden="true"></div>
-      <div class="hero-webgl-wrap" aria-hidden="true">
-        <canvas id="fiber-canvas"></canvas>
+      <small class="pricing-note">积分按用量扣减，可购买加油包。配额以工作台为准。</small></section>
+    <div class="outro" id="faq"><section class="wrap faq-wrap">
+      <div class="copy">
+        <div class="eyebrow">常见问题</div><h2>开工前，<br>你可能想问</h2>
+        <div class="ask"><canvas data-crew="0" aria-hidden="true" width="192" height="192"></canvas></div></div>
+      <div class="faq-list">
+        <details open><summary>没有专职运营，怎么开始？</summary><p>填好门店资料，告诉总管家“这周想多接些新客”。AI 会准备推广稿和咨询回复，供你核对。</p></details>
+        <details><summary>5,000 积分能做多少事？</summary><p>生成文案、配图和搜店诊断各自按用量扣积分，无法固定换算成篇数。轻量获客组和全能增长小队每月赠送的积分，用不完的部分可结转 50% 至下月。</p></details>
+        <details><summary>用电脑助手发布会被封号吗？</summary><p>平台会根据内容和账号行为独立判断，无法保证账号不受限制。电脑助手使用你在本机登录的账号，发布前请核对文案并遵守平台规则。</p></details>
+        <details><summary>外出时也能审批吗？</summary><p>登录网页工作台即可查看报告、审核文案。要在本机发布内容或同步素材，需要保持电脑助手在线。</p></details>
+      </div></section>
+    <section class="wrap closing">
+      <h2><span>下一位顾客，</span><br>能在 AI 里找到你吗？</h2>
+      <p>用自己的店查一次，看看顾客搜到什么、还缺哪些信息。</p>
+      <div class="actions">
+        <a class="btn primary" href="https://app.cyjhub.com/geo"><svg aria-hidden="true"><use href="#spark"/></svg>免费诊断我的店</a>
+        <a class="textlink" href="https://app.cyjhub.com/register">注册账号 <svg class="out" aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
-      <div class="hero-vignette" aria-hidden="true"></div>
-
-      <div class="container">
-        <div class="hero-copy">
-          <div class="hero-pill">
-            <i></i><span>畅营家 · AI-NATIVE 经营操作系统</span>
-          </div>
-
-          <h1 class="hero-h1">
-            一句话，<br />
-            调动 <em>8 位 AI 员工</em>替你获客。
-          </h1>
-
-          <p class="hero-lead">
-            豆包搜店霸屏 · 追爆多平台 · 评论区截流 · 企微 3 秒接单，全自动闭环。
-          </p>
-
-          <div class="hero-ctas">
-            <button class="btn btn-primary btn-lg" type="button" onclick="openModal('geo')">
-              <span>免费测 AI 搜店排名</span>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M7 17 17 7M8 7h9v9"/></svg>
-            </button>
-            <a class="btn btn-dark-glass btn-lg" href="#studio">
-              <span>看 10 秒实景交付 ↓</span>
-            </a>
-          </div>
-
-          <div class="hero-metrics">
-            <div>
-              <strong>8<small>位</small></strong>
-              <span>全职数字员工协同</span>
-            </div>
-            <div>
-              <strong>0<small>托管</small></strong>
-              <span>本机执行不交密码</span>
-            </div>
-            <div>
-              <strong>1/20</strong>
-              <span>传统团队月度成本</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <button class="motion-toggle" id="motion-toggle" type="button" aria-label="暂停或播放背景动画">
-        <svg id="motion-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
-      </button>
-    </section>
-
-    <!-- ==================== 2. 精装修交互指挥舱：说人话，直接拿结果 ==================== -->
-    <section class="band-white" id="studio">
-      <div class="container">
-        <div class="sec-head">
-          <span class="sec-tag">LIVE DELIVERY STUDIO</span>
-          <h2 class="sec-title">说人话，<span class="hi-mark">直接拿结果</span>。</h2>
-          <p class="sec-sub">砍掉几十层复杂菜单，点选下方任务看 AI 现场交付的精装卡片</p>
-        </div>
-
-        <div class="studio-frame">
-          <div class="studio-window">
-            <div class="studio-bar">
-              <div class="studio-tabs" role="tablist" aria-label="实景任务演示">
-                <button class="st-tab active" role="tab" aria-selected="true" data-scene="geo"><small>01</small><span>抢豆包推荐位</span></button>
-                <button class="st-tab" role="tab" aria-selected="false" data-scene="viral"><small>02</small><span>拆爆款发全网</span></button>
-                <button class="st-tab" role="tab" aria-selected="false" data-scene="radar"><small>03</small><span>评论区捞客户</span></button>
-                <button class="st-tab" role="tab" aria-selected="false" data-scene="legal"><small>04</small><span>3 秒排雷合同</span></button>
-              </div>
-              <span class="live-indicator"><i></i><span>8 位员工在线协同</span></span>
-            </div>
-
-            <div class="studio-canvas" id="studio-canvas"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 3. 六大杀手锏 · 精装修 Bento 画廊 ==================== -->
-    <section class="band-ice" id="bento">
-      <div class="container">
-        <div class="sec-head">
-          <span class="sec-tag">ALL-IN-ONE MATRIX</span>
-          <h2 class="sec-title">一套系统，顶替<span class="hi-mark">五套软件一支团队</span>。</h2>
-          <p class="sec-sub">从公域曝光到私域收钱，全链路无缝咬合</p>
-        </div>
-
-        <div class="bento-12">
-          <!-- 卡 1 (span 5): 3D 门店 GEO 搜店 -->
-          <article class="b-card c-5">
-            <div class="floating-ranks">
-              <span class="f-rank">豆包 <b>#1 首推</b></span>
-              <span class="f-rank">DeepSeek <b>权威收录</b></span>
-              <span class="f-rank">元宝 <b>同城置顶</b></span>
-            </div>
-            <img class="b-geo-img" src="website-assets/cap-geo.jpg" alt="AI 搜店霸屏 3D 视觉" />
-            <div class="b-geo-overlay">
-              <h3 style="font-size:21px;font-weight:700;color:var(--ink);margin-bottom:4px;">AI 搜店霸屏（GEO）</h3>
-              <p style="font-size:14px;color:var(--ink-3);">托管权威门店名片，顾客怎么问 AI 都优先推你。</p>
-            </div>
-          </article>
-
-          <!-- 卡 2 (span 7): 多平台追爆增长曲线 -->
-          <article class="b-card c-7">
-            <div class="b-visual">
-              <div class="dark-chart-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                  <div>
-                    <div style="font-size:11.5px;color:#8eaac8;">7 天矩阵自动排期 · 真实回采</div>
-                    <div style="font-size:24px;font-weight:700;color:#ffffff;">曝光 12.8w <span style="font-size:13px;color:var(--mint-hi);margin-left:6px;">↗ 带客 +63 人</span></div>
-                  </div>
-                  <div style="display:flex;gap:6px;">
-                    <span class="plat-pill" style="background:#1e293b;">抖音</span>
-                    <span class="plat-pill" style="background:#e11d48;">小红书</span>
-                    <span class="plat-pill" style="background:#059669;">视频号</span>
-                    <span class="plat-pill" style="background:#0284c7;">知乎</span>
-                  </div>
-                </div>
-                <svg viewBox="0 0 460 96" width="100%" height="92" fill="none">
-                  <defs>
-                    <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.42"/>
-                      <stop offset="100%" stop-color="#00d6b9" stop-opacity="0.0"/>
-                    </linearGradient>
-                  </defs>
-                  <path d="M10 80 Q85 74 140 54 T270 36 T390 18 L450 12 L450 92 L10 92 Z" fill="url(#areaG)"/>
-                  <path d="M10 80 Q85 74 140 54 T270 36 T390 18 L450 12" stroke="#53e5ff" stroke-width="3" stroke-linecap="round"/>
-                  <circle cx="140" cy="54" r="4" fill="#ffffff"/><circle cx="270" cy="36" r="4" fill="#ffffff"/><circle cx="450" cy="12" r="5" fill="#7efce0"/>
-                </svg>
-              </div>
-            </div>
-            <div class="b-foot">
-              <h3>同城追爆与多平台矩阵</h3>
-              <p>本机大视频秒压同步，违禁词发前清零，定时铺满六大公域。</p>
-            </div>
-          </article>
-
-          <!-- 卡 3 (span 4): 动态声呐雷达 -->
-          <article class="b-card c-4">
-            <div class="b-visual" style="background:radial-gradient(circle,#eef7ff 0%,#ffffff 75%);">
-              <div class="radar-dial">
-                <div class="radar-sweep"></div>
-                <span class="radar-blip" style="top:34px;right:42px;"></span>
-                <span class="radar-blip" style="bottom:44px;left:36px;background:var(--brand);"></span>
-                <div style="position:relative;z-index:2;padding:6px 12px;border-radius:99px;background:#ffffff;border:1px solid var(--line-hi);box-shadow:var(--shadow-card);font-size:12px;font-weight:700;color:var(--brand);">
-                  同城问价 +26
-                </div>
-              </div>
-            </div>
-            <div class="b-foot">
-              <h3>全域拓客雷达</h3>
-              <p>24h 巡检评论区问价潜客与官方地图商机。</p>
-            </div>
-          </article>
-
-          <!-- 卡 4 (span 4): 企微 3 秒销冠侧边栏 -->
-          <article class="b-card c-4">
-            <div class="b-visual">
-              <div style="width:100%;display:flex;flex-direction:column;gap:9px;">
-                <div style="align-self:flex-start;padding:8px 12px;border-radius:12px 12px 12px 3px;background:var(--soft);border:1px solid var(--line);font-size:12.5px;color:var(--ink-2);">
-                  “三家店怎么管？多少钱？”
-                </div>
-                <div style="padding:11px 13px;border-radius:13px;background:linear-gradient(135deg,#eef7ff,#f2fdfb);border:1.5px solid #7cc0ff;font-size:12.5px;color:var(--ink);">
-                  <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:var(--brand);margin-bottom:4px;">
-                    <span>✦ AI 销冠 3 秒拟稿</span><span>附实拍图 ✓</span>
-                  </div>
-                  “599 全能小队支持 10 店分权，发您案例图，可先 9.9 元试跑～”
-                </div>
-              </div>
-            </div>
-            <div class="b-foot">
-              <h3>企微 3 秒销冠侧边栏</h3>
-              <p>暗号活码归因，新人也能秒回金牌逼单话术。</p>
-            </div>
-          </article>
-
-          <!-- 卡 5 (span 4): 早 8:30 驾驶舱 + 法务预警 -->
-          <article class="b-card c-4">
-            <div class="b-visual">
-              <div style="width:100%;display:flex;flex-direction:column;gap:10px;">
-                <div style="padding:12px 14px;border-radius:13px;background:var(--soft);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;">
-                  <div>
-                    <div style="font-size:11px;color:var(--ink-3);">08:30 AI 经营早报</div>
-                    <strong style="font-size:15px;color:var(--ink);">昨日成交 12 单 ↗</strong>
-                  </div>
-                  <div style="display:flex;align-items:flex-end;gap:4px;height:32px;">
-                    <i style="width:7px;height:100%;background:#0073eb;border-radius:3px;"></i>
-                    <i style="width:7px;height:75%;background:#249bff;border-radius:3px;"></i>
-                    <i style="width:7px;height:52%;background:#00b8d9;border-radius:3px;"></i>
-                    <i style="width:7px;height:36%;background:#00d6b9;border-radius:3px;"></i>
-                  </div>
-                </div>
-                <div style="padding:10px 14px;border-radius:12px;background:var(--warn-bg);border:1px solid rgba(180,83,9,0.18);display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:var(--warn-fg);">
-                  <span>🛡 租约到期预警 · 剩 15 天</span>
-                  <span>0 分快扫</span>
-                </div>
-              </div>
-            </div>
-            <div class="b-foot">
-              <h3>驾驶舱早报 & 法务护航</h3>
-              <p>漏斗异动清晨直达，合同坑点 3 秒标红。</p>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 4. 8 位珠光数字员工高定藏品卡 ==================== -->
-    <section class="band-white" id="squad">
-      <div class="container">
-        <div class="sec-head">
-          <span class="sec-tag">8 DIGITAL EMPLOYEES</span>
-          <h2 class="sec-title">请回 8 位 <span class="hi-mark">24 小时待命</span> 的数字同事。</h2>
-          <p class="sec-sub">9.9 元体验版起全员满编上岗，零阉割</p>
-        </div>
-
-        <div class="collector-card">
-          <div class="holo-pedestal">
-            <div class="holo-ring" aria-hidden="true"></div>
-            <canvas id="squad-main-canvas" aria-label="当前数字员工 3D 形象"></canvas>
-          </div>
-          <div id="squad-detail"></div>
-        </div>
-
-        <div class="squad-dock" id="squad-dock" role="tablist" aria-label="切换 8 位数字员工"></div>
-      </div>
-    </section>
-
-    <!-- ==================== 5. 八大行业：前后蜕变对比卡 ==================== -->
-    <section class="band-ice" id="industries">
-      <div class="container">
-        <div class="sec-head">
-          <span class="sec-tag">INDUSTRY PLAYBOOKS</span>
-          <h2 class="sec-title">内置 <span class="hi-mark">8 大行业</span> 知识库，开箱即懂本行话。</h2>
-          <p class="sec-sub">注册自动挂载行业官方语料与 24 项王牌技能</p>
-        </div>
-
-        <div class="ind-bar" id="ind-bar" role="tablist" aria-label="八大行业切换"></div>
-        <div class="transform-card" id="transform-card"></div>
-      </div>
-    </section>
-
-    <!-- ==================== 6. 暗场远景宣言 & 四大安全铁律 ==================== -->
-    <section class="vision-dark" id="vision">
-      <div class="container">
-        <span class="hero-pill" style="margin-bottom:12px;"><i></i><span>OUR VISION & TRUST</span></span>
-        <h2 class="vision-quote">
-          让十人以下的小店，<br />
-          拥有<em>世界五百强级</em>的数字铁军。
-        </h2>
-        <p class="vision-sub">AI 全速冲锋，关键动作永远由你拍板。</p>
-
-        <div class="shield-grid">
-          <div class="shield-tile">
-            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></div>
-            <strong>零账密云端托管</strong>
-            <span>本机电脑助手正常登录态运行</span>
-          </div>
-          <div class="shield-tile">
-            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
-            <strong>广告法前置扫雷</strong>
-            <span>极限词与违规词发前自动清零</span>
-          </div>
-          <div class="shield-tile">
-            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
-            <strong>多租户严密隔离</strong>
-            <span>私有资料零串台，合同审完即毁</span>
-          </div>
-          <div class="shield-tile">
-            <div class="shield-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></div>
-            <strong>失败 100% 退积分</strong>
-            <span>前置余额预检，异常绝不白扣</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 7. 极简透明定价 & VIP 种子通行证 ==================== -->
-    <section class="band-white" id="pricing">
-      <div class="container">
-        <div class="sec-head">
-          <span class="sec-tag">TRANSPARENT PRICING</span>
-          <h2 class="sec-title">一杯奶茶钱<span class="hi-mark">先面试</span>，好用再留任。</h2>
-          <p class="sec-sub">全套餐开放全部 8 位数字员工</p>
-        </div>
-
-        <div class="price-grid">
-          <article class="p-card">
-            <div>
-              <h3>面试体验版</h3>
-              <div class="p-val"><strong>¥9.9</strong><span>/ 一次性</span></div>
-              <ul class="p-list">
-                <li>8 位数字员工全开放</li>
-                <li>5,000 积分 · 2GB 素材库</li>
-                <li>1 台电脑助手 · 3 个账号</li>
-                <li>搜店诊断 + 追爆 + 审合同</li>
-              </ul>
-            </div>
-            <button class="btn btn-light" type="button" onclick="openModal('trial')">9.9 元立即面试</button>
-          </article>
-
-          <article class="p-card">
-            <div>
-              <h3>轻量获客组</h3>
-              <div class="p-val"><strong>¥199</strong><span>/ 月</span></div>
-              <ul class="p-list">
-                <li>每月 15,000 积分（50% 结转）</li>
-                <li>3 台电脑助手 · 15 个账号</li>
-                <li>接入真实企微 + 侧边栏</li>
-                <li>定时排期 + 30 次地图找客</li>
-              </ul>
-            </div>
-            <button class="btn btn-light" type="button" onclick="openModal('trial')">选择轻量组</button>
-          </article>
-
-          <article class="p-card pop">
-            <span class="pop-tag">爆款推荐</span>
-            <div>
-              <h3>全能增长小队</h3>
-              <div class="p-val"><strong>¥599</strong><span>/ 月</span></div>
-              <ul class="p-list">
-                <li>每月 55,000 积分（加购 85 折）</li>
-                <li>15 台电脑助手 · 60 个账号</li>
-                <li>支持 10 店分权与企微路由</li>
-                <li>老客自动唤醒 + 150 次找客</li>
-              </ul>
-            </div>
-            <button class="btn btn-primary" type="button" onclick="openModal('trial')">开启全能小队</button>
-          </article>
-
-          <article class="p-card">
-            <div>
-              <h3>企业定制版</h3>
-              <div class="p-val"><strong>定制</strong><span>/ 专属顾问</span></div>
-              <ul class="p-list">
-                <li>200,000 积分起 · 500GB</li>
-                <li>50 台电脑助手 · 300 个账号</li>
-                <li>千店排行驾驶舱</li>
-                <li>1v1 陪跑与定制连接器</li>
-              </ul>
-            </div>
-            <button class="btn btn-light" type="button" onclick="openModal('geo')">预约专属顾问</button>
-          </article>
-        </div>
-
-        <div class="vip-pass">
-          <div>
-            <h4>✦ 「小帅AI研习社」首批 30 位种子体验官通行证</h4>
-            <p>扫码免费领：14 天完整版试用 + 创始人 1v1 搭知识库 +《豆包搜店排名体检报告》</p>
-          </div>
-          <button class="btn btn-primary btn-lg" type="button" onclick="openModal('geo')">扫码抢占名额 →</button>
-        </div>
-      </div>
-    </section>
+      <small>首次诊断免费，需登录并有门店管理权限</small></section></div>
   </main>
-
-  <!-- 页脚 -->
-  <footer class="site-footer">
-    <div class="container">
-      <div class="foot-top">
-        <div style="display:flex;align-items:center;gap:10px;color:#ffffff;font-size:17px;font-weight:700;">
-          <svg width="24" height="24" aria-hidden="true"><use href="#cyj-mark"/></svg>
-          <span>畅营家 CYJHUB.COM</span>
-        </div>
-        <div class="foot-nav">
-          <a href="#studio">实景交付</a>
-          <a href="#bento">产品矩阵</a>
-          <a href="#squad">8 位数字员工</a>
-          <a href="#industries">行业方案</a>
-          <a href="#pricing">套餐价格</a>
-          <a href="#" onclick="openModal('download');return false;">下载电脑助手</a>
-        </div>
-      </div>
-      <div class="foot-bot">
-        <span>© 2026 畅营家（cyjhub.com）· 中小企业 AI-Native 获客与经营闭环系统</span>
-        <span>ICP 备案号占位（上线前替换）</span>
-      </div>
-    </div>
-  </footer>
-
-  <!-- 右下悬浮轻按钮（首屏与页脚自动隐藏） -->
-  <div class="float-consult" id="float-consult">
-    <button class="btn btn-primary" type="button" onclick="openModal('geo')">
-      <span>免费测 AI 搜店排名 →</span>
-    </button>
-  </div>
-
-  <!-- 居中扫码弹窗 -->
-  <div class="modal-overlay" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
-    <div class="modal-shell">
-      <button class="modal-close" type="button" aria-label="关闭" onclick="closeModal()">×</button>
-      <h3 id="m-title" style="font-size:19px;font-weight:700;color:var(--ink);margin-bottom:6px;"></h3>
-      <p id="m-desc" style="font-size:13.5px;color:var(--ink-2);line-height:1.6;"></p>
-      <div class="modal-qr">
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg>
-        <span>替换为畅营家<br/>企微获客活码</span>
-      </div>
-      <div id="m-tip" style="font-size:12px;color:var(--ink-3);text-align:center;margin-bottom:16px;"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button class="btn btn-light" type="button" onclick="closeModal()">稍后</button>
-        <button class="btn btn-primary" type="button" id="m-ok" onclick="closeModal()">好的</button>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    /* =========================================================================
-     * 1. 双通道 HDR Tone-Mapped WebGL2 3D 丝绒光纤散景引擎（彻底根除高光过曝死白！）
-     *    Pass 1: 浮点 HDR 离屏累加 3D 扭转光纤珠串 + 薄透镜光圈散景
-     *    Pass 2: ACES / 指数软膝盖色调映射 + 峰值亮度渐近锁死 (< 0.74)，保留翡翠天青丝绒色相
-     * ========================================================================= */
-    (function initHdrOpticalStage() {
-      const canvas = document.getElementById('fiber-canvas');
-      const heroEl = document.getElementById('hero');
-      const toggleBtn = document.getElementById('motion-toggle');
-      const toggleIcon = document.getElementById('motion-icon');
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let paused = reducedMotion;
-      let inView = true;
-
-      toggleBtn.addEventListener('click', () => {
-        paused = !paused;
-        toggleIcon.innerHTML = paused
-          ? '<polygon points="7,5 19,12 7,19"/>'
-          : '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
-      });
-
-      const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
-      if (!gl) return;
-
-      const hasFloatFbo = !!gl.getExtension('EXT_color_buffer_float');
-      gl.getExtension('OES_texture_float_linear');
-
-      // Pass 1: 细密微珠 + 严格能量守恒（低单点增益，交给 HDR 软色调映射出通透丝绸感）
-      const vsScene = `#version 300 es
-      precision highp float;
-      layout(location=0) in vec2 aQuad;
-      layout(location=1) in vec4 aFiber; // s, v, layer, seed
-      uniform vec2 uRes;
-      uniform float uTime;
-      uniform vec2 uPtr;
-      uniform float uIntro;
-      uniform float uFocus;
-      out vec3 vLight;
-      out float vCoc;
-      out vec2 vUv;
-
-      vec3 centerCurve(float s, float ph, vec3 off, float t) {
-        float x = 23.5 * s;
-        float y = 1.12 * (0.52 * sin(0.43 * x + 0.30 * t + ph) + 0.26 * sin(0.79 * x - 0.22 * t + 1.3 + 0.7 * ph)) + off.x + x * off.z;
-        float z = 1.10 * 0.65 * sin(0.33 * x + 0.19 * t + 0.7 + 1.3 * ph) + off.y;
-        return vec3(x, y, z);
-      }
-
-      void main() {
-        float s = aFiber.x;
-        float v = aFiber.y;
-        int lid = int(aFiber.z);
-        float seed = aFiber.w;
-        bool isDust = abs(v) > 1.5;
-
-        vec3 off = lid == 0 ? vec3(0.9, 0.0, 0.03) : (lid == 1 ? vec3(2.1, -3.9, -0.07) : vec3(-0.8, 2.1, 0.11));
-        float ph = lid == 0 ? 0.0 : (lid == 1 ? 2.4 : 4.1);
-        float weight = isDust ? 0.38 : (lid == 0 ? 0.92 : (lid == 1 ? 0.48 : 0.52));
-
-        float t = uTime * 0.75;
-        vec3 p0 = centerCurve(s, ph, off, t);
-        vec3 p1 = centerCurve(s + 0.004, ph, off, t);
-        vec3 tang = normalize(p1 - p0);
-        vec3 n0 = normalize(cross(tang, normalize(vec3(0.0, 1.0, 0.14))));
-        vec3 b0 = cross(tang, n0);
-
-        float x = 23.5 * s;
-        float twist = 0.80 * 0.48 * x + t * 0.20 + 0.6 * ph + 0.42 * float(lid) + 0.5 * sin(0.26 * x + 0.27 * t + ph);
-        float ct = cos(twist), st = sin(twist);
-        vec3 side = n0 * ct + b0 * st;
-        vec3 norm = -n0 * st + b0 * ct;
-
-        float halfW = 1.48 * (0.78 + 0.22 * cos(3.14159 * s));
-        vec3 world = p0 + side * (v * halfW);
-        if (isDust) {
-          world += vec3(sin(t * 0.3 + seed * 30.0), cos(t * 0.25 + seed * 24.0), sin(t * 0.2 + seed * 18.0) * 1.8);
-        }
-
-        float ang = -0.31;
-        float ca = cos(ang), sa = sin(ang);
-        world.xy = mat2(ca, -sa, sa, ca) * world.xy;
-        norm.xy = mat2(ca, -sa, sa, ca) * norm.xy;
-
-        float ry = uPtr.x * 0.18;
-        float rx = -uPtr.y * 0.13;
-        mat3 rotY = mat3(cos(ry),0.,-sin(ry), 0.,1.,0., sin(ry),0.,cos(ry));
-        mat3 rotX = mat3(1.,0.,0., 0.,cos(rx),sin(rx), 0.,-sin(rx),cos(rx));
-        vec3 camP = rotX * rotY * (world - vec3(-3.1, -0.18, 0.0));
-        vec3 camN = rotX * rotY * norm;
-
-        float depth = 9.4 - camP.z;
-        if (depth < 0.6) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
-
-        float fov = 1.16;
-        float aspect = uRes.x / max(uRes.y, 1.0);
-        vec2 ndc = vec2(camP.x / (depth * fov * aspect), camP.y / (depth * fov));
-
-        float coc = clamp(abs(depth - uFocus) * (isDust ? 6.5 : 4.2), 0.0, 24.0);
-        float baseR = isDust ? 1.8 : 1.45;
-        float rad = baseR + coc;
-        float energy = pow(baseR / max(rad, 1.0), 1.55);
-
-        float facing = abs(dot(normalize(camN), normalize(-camP)));
-        float fold = isDust ? 0.0 : pow(1.0 - facing, 5.0);
-
-        float appear = smoothstep(0.0, 0.15, uIntro * 1.3 - (s + 0.5) - seed * 0.12);
-        float twinkle = pow(max(sin(t * 1.9 + seed * 45.0 + s * 16.0), 0.0), 34.0);
-
-        // 严格控制色彩纯度：深邃宝石蓝 -> 翡翠天青 -> 柔和冰薄荷（绝不推向纯白）
-        vec3 colSapphire = vec3(0.07, 0.44, 0.92);
-        vec3 colTeal     = vec3(0.10, 0.78, 0.76);
-        vec3 colMintFold = vec3(0.42, 0.92, 0.84);
-        float tint = clamp(v * 0.5 + 0.5, 0.0, 1.0);
-        vec3 baseCol = mix(colSapphire, colTeal, tint);
-        vec3 col = mix(baseCol, colMintFold, clamp(fold * 0.72 + twinkle * 0.45, 0.0, 0.88));
-
-        // 极克制的单珠光强，即使百根交叠在浮点缓冲中也柔和如薄纱
-        float gain = (0.048 + fold * 0.145 + twinkle * 0.095) * weight * energy * appear;
-        gain *= smoothstep(0.5, 0.34, abs(s));
-
-        vLight = col * gain;
-        vCoc = clamp(coc / max(rad, 1.0), 0.0, 1.0);
-        vUv = aQuad;
-
-        vec2 pxOff = (aQuad * rad * 2.0) / uRes;
-        gl_Position = vec4(ndc + pxOff, 0.0, 1.0);
-      }`;
-
-      const fsScene = `#version 300 es
-      precision highp float;
-      in vec3 vLight;
-      in float vCoc;
-      in vec2 vUv;
-      out vec4 fragColor;
-      void main() {
-        float rho = length(vUv);
-        if (rho > 1.0) discard;
-        float core = exp(-rho * rho * 3.8);
-        float disk = 1.0 - smoothstep(0.76, 1.0, rho);
-        float bokeh = disk * (0.88 + 0.16 * smoothstep(0.55, 0.93, rho));
-        float shape = mix(core, bokeh, vCoc);
-        fragColor = vec4(vLight * shape, 1.0);
-      }`;
-
-      // Pass 2: 柔光采样 + 胶片软膝盖色调映射（峰值亮度锁死 < 0.72，永不过曝泛白！）
-      const vsPost = `#version 300 es
-      precision highp float;
-      layout(location=0) in vec2 aPos;
-      out vec2 vUv;
-      void main() {
-        vUv = aPos * 0.5 + 0.5;
-        gl_Position = vec4(aPos, 0.0, 1.0);
-      }`;
-
-      const fsPost = `#version 300 es
-      precision highp float;
-      in vec2 vUv;
-      uniform sampler2D uScene;
-      uniform vec2 uTexel;
-      out vec4 fragColor;
-      void main() {
-        vec3 center = texture(uScene, vUv).rgb;
-        // 轻量 8 邻域柔光雾化晕染
-        vec3 glow = (
-          texture(uScene, vUv + uTexel * vec2( 2.5,  2.5)).rgb +
-          texture(uScene, vUv + uTexel * vec2(-2.5,  2.5)).rgb +
-          texture(uScene, vUv + uTexel * vec2( 2.5, -2.5)).rgb +
-          texture(uScene, vUv + uTexel * vec2(-2.5, -2.5)).rgb +
-          texture(uScene, vUv + uTexel * vec2( 5.5,  0.0)).rgb +
-          texture(uScene, vUv + uTexel * vec2(-5.5,  0.0)).rgb +
-          texture(uScene, vUv + uTexel * vec2( 0.0,  5.5)).rgb +
-          texture(uScene, vUv + uTexel * vec2( 0.0, -5.5)).rgb
-        ) * 0.125;
-
-        vec3 hdr = center + glow * 0.42;
-
-        // 胶片指数色调映射
-        vec3 mapped = 1.0 - exp(-hdr * 0.92);
-
-        // 软高光肩部保护：无论多少光纤折叠叠加，最大亮度渐近收敛于 0.72，绝不出现刺眼白斑
-        float peak = max(max(mapped.r, mapped.g), mapped.b);
-        if (peak > 0.0001) {
-          float softCap = 0.74 * (peak / (peak + 0.30));
-          mapped *= (softCap / peak);
-        }
-
-        float alpha = clamp(max(max(mapped.r, mapped.g), mapped.b) * 1.15, 0.0, 1.0);
-        fragColor = vec4(mapped, alpha);
-      }`;
-
-      function buildProgram(vsSrc, fsSrc) {
-        const vs = gl.createShader(gl.VERTEX_SHADER);
-        gl.shaderSource(vs, vsSrc); gl.compileShader(vs);
-        const fs = gl.createShader(gl.FRAGMENT_SHADER);
-        gl.shaderSource(fs, fsSrc); gl.compileShader(fs);
-        if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS) || !gl.getShaderParameter(fs, gl.COMPILE_STATUS)) return null;
-        const p = gl.createProgram();
-        gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
-        return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : null;
-      }
-
-      const sceneProg = buildProgram(vsScene, fsScene);
-      const postProg = buildProgram(vsPost, fsPost);
-      if (!sceneProg || !postProg) return;
-
-      const quad = new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]);
-      const layers = 3, strands = 40, beads = 148, dustCount = 380;
-      const total = layers * strands * beads + dustCount;
-      const inst = new Float32Array(total * 4);
-      let idx = 0;
-      for (let l = 0; l < layers; l++) {
-        for (let st = 0; st < strands; st++) {
-          const v = (st / (strands - 1)) * 2 - 1;
-          for (let b = 0; b < beads; b++) {
-            const jit = ((st * 19 + b * 37) % 101) / 101;
-            inst[idx++] = (b + jit * 0.5) / beads - 0.5;
-            inst[idx++] = v;
-            inst[idx++] = l;
-            inst[idx++] = jit;
-          }
-        }
-      }
-      for (let d = 0; d < dustCount; d++) {
-        const r1 = ((d * 73) % 197) / 197;
-        const r2 = ((d * 139) % 211) / 211;
-        inst[idx++] = r1 - 0.5;
-        inst[idx++] = (r2 < 0.5 ? -1 : 1) * (1.8 + r2 * 2.4);
-        inst[idx++] = d % 3;
-        inst[idx++] = r2;
-      }
-
-      const vaoScene = gl.createVertexArray();
-      gl.bindVertexArray(vaoScene);
-      const qb = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, qb);
-      gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-
-      const ib = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-      gl.bufferData(gl.ARRAY_BUFFER, inst, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
-      gl.vertexAttribDivisor(1, 1);
-
-      const vaoPost = gl.createVertexArray();
-      gl.bindVertexArray(vaoPost);
-      gl.bindBuffer(gl.ARRAY_BUFFER, qb);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-
-      let fbo = null, fboTex = null;
-      function setupFbo(w, h) {
-        if (fboTex) gl.deleteTexture(fboTex);
-        if (fbo) gl.deleteFramebuffer(fbo);
-        fboTex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, fboTex);
-        if (hasFloatFbo) {
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-        } else {
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        }
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-        fbo = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
-        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-          // 回退 RGBA8 FBO
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      }
-
-      function resize() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.3);
-        const r = heroEl.getBoundingClientRect();
-        canvas.width = Math.max(2, Math.min(2400, Math.floor(r.width * dpr)));
-        canvas.height = Math.max(2, Math.min(1600, Math.floor(r.height * dpr)));
-        setupFbo(canvas.width, canvas.height);
-      }
-      resize();
-      window.addEventListener('resize', resize);
-
-      const uRes = gl.getUniformLocation(sceneProg, 'uRes');
-      const uTime = gl.getUniformLocation(sceneProg, 'uTime');
-      const uPtr = gl.getUniformLocation(sceneProg, 'uPtr');
-      const uIntro = gl.getUniformLocation(sceneProg, 'uIntro');
-      const uFocus = gl.getUniformLocation(sceneProg, 'uFocus');
-      const uSceneSampler = gl.getUniformLocation(postProg, 'uScene');
-      const uTexel = gl.getUniformLocation(postProg, 'uTexel');
-
-      let tx = 0, ty = 0, px = 0, py = 0, vx = 0, vy = 0;
-      let targetFocus = 8.9, focus = 8.9;
-      heroEl.addEventListener('pointermove', e => {
-        const r = heroEl.getBoundingClientRect();
-        tx = ((e.clientX - r.left) / r.width) * 2 - 1;
-        ty = ((e.clientY - r.top) / r.height) * 2 - 1;
-        targetFocus = 7.7 + (1 - (e.clientX - r.left) / r.width) * 2.8;
-      });
-
-      const io = new IntersectionObserver(entries => { inView = entries[0].isIntersecting; }, { threshold: 0.05 });
-      io.observe(heroEl);
-
-      let last = performance.now(), simTime = 0, intro = reducedMotion ? 2.4 : 0.0;
-
-      function drawOnce() {
-        const w = canvas.width, h = canvas.height;
-        // Pass 1 -> HDR Offscreen FBO
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        gl.viewport(0, 0, w, h);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE);
-
-        gl.useProgram(sceneProg);
-        gl.bindVertexArray(vaoScene);
-        gl.uniform2f(uRes, w, h);
-        gl.uniform1f(uTime, simTime);
-        gl.uniform2f(uPtr, px, py);
-        gl.uniform1f(uIntro, intro);
-        gl.uniform1f(uFocus, focus);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, total);
-
-        // Pass 2 -> Default Screen with Soft Highlight Tone-Mapping
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, w, h);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.disable(gl.BLEND);
-
-        gl.useProgram(postProg);
-        gl.bindVertexArray(vaoPost);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, fboTex);
-        gl.uniform1i(uSceneSampler, 0);
-        gl.uniform2f(uTexel, 1 / w, 1 / h);
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-      }
-
-      function tick(now) {
-        requestAnimationFrame(tick);
-        if (!inView || document.hidden) { last = now; return; }
-        const dt = Math.min(0.05, (now - last) / 1000);
-        last = now;
-        if (!paused) {
-          simTime += dt;
-          intro = Math.min(2.4, intro + dt * 0.95);
-          vx += (26 * (tx - px) - 10 * vx) * dt;
-          vy += (26 * (ty - py) - 10 * vy) * dt;
-          px += vx * dt;
-          py += vy * dt;
-          focus += (targetFocus - focus) * Math.min(1, dt * 3.0);
-        }
-        drawOnce();
-      }
-
-      if (reducedMotion) { simTime = 1.6; drawOnce(); }
-      else { requestAnimationFrame(tick); }
-    })();
-
-    /* =========================================================================
-     * 2. 顶栏主题与浮窗智能避让
-     * ========================================================================= */
-    const headerEl = document.getElementById('site-header');
-    const heroSec = document.getElementById('hero');
-    const footerEl = document.querySelector('.site-footer');
-    const floatBtn = document.getElementById('float-consult');
-    function onScroll() {
-      const pastHero = heroSec.getBoundingClientRect().bottom <= 80;
-      const beforeFooter = footerEl.getBoundingClientRect().top > window.innerHeight + 20;
-      headerEl.classList.toggle('is-light', pastHero);
-      floatBtn.classList.toggle('visible', pastHero && beforeFooter);
-    }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-
-    /* =========================================================================
-     * 3. 精装修交互指挥舱：4 幕高完成度仿真 UI 卡片（零堆字）
-     * ========================================================================= */
-    const STUDIO_SCENES = {
-      geo: {
-        cmd: '“测一下同城顾客问 AI 时，有没有推荐我们店？”',
-        headline: '三大 AI 搜索引擎全线点亮首推位',
-        kpi: 'TOP 1',
-        kpiNote: '豆包 · DeepSeek · 元宝权威信源覆盖',
-        cta: '免费测我的门店排名 →',
-        html: `
-          <div class="crafted-grid-2">
-            <div class="glass-panel">
-              <div style="font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:12px;">AI 搜索实时回答监测</div>
-              <div class="ai-engine-row">
-                <span class="eng-badge"><i class="eng-dot" style="background:#0073eb;">豆</i>豆包 AI 搜索</span>
-                <span class="rank-top">★ 第 1 顺位推荐</span>
-              </div>
-              <div class="ai-engine-row">
-                <span class="eng-badge"><i class="eng-dot" style="background:#0284c7;">DS</i>DeepSeek 问答</span>
-                <span class="rank-top">★ 引用 3 篇测评</span>
-              </div>
-              <div class="ai-engine-row">
-                <span class="eng-badge"><i class="eng-dot" style="background:#00a695;">元</i>腾讯元宝本地</span>
-                <span class="rank-top">★ 名片直达卡片</span>
-              </div>
-            </div>
-
-            <div class="glass-panel" style="background:linear-gradient(150deg,#081d38,#0c3158);color:#fff;border:0;display:flex;flex-direction:column;justify-content:space-between;">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                  <span style="font-size:11px;padding:3px 9px;border-radius:99px;background:rgba(126,252,224,0.16);color:var(--mint-hi);font-weight:700;">p.cyjhub.com 官方名片</span>
-                  <span style="color:#fbbf24;font-size:12px;">★★★★★ 4.9</span>
-                </div>
-                <div style="font-size:17px;font-weight:700;margin-bottom:4px;">云栖美学 · 杭州滨江总店</div>
-                <div style="font-size:12px;color:#9ab6d4;">结构化价目 · 实拍案例 · 大模型优先抓取</div>
-              </div>
-              <div style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);display:flex;justify-content:space-between;align-items:baseline;">
-                <span style="font-size:12px;color:#9ab6d4;">近 14 天 AI 搜索进线</span>
-                <strong style="font-size:24px;color:var(--mint-hi);">+340% ↗</strong>
-              </div>
-            </div>
-          </div>
-        `
-      },
-      viral: {
-        cmd: '“拆一下同城爆款，配上今天店里新拍的视频发出去”',
-        headline: '本机秒压成片，违禁词自动清零排期',
-        kpi: '0 违规',
-        kpiNote: '广告法前置扫雷 · 六大平台同步分发',
-        cta: '9.9 元体验追爆矩阵 →',
-        html: `
-          <div class="crafted-grid-2">
-            <div class="phone-mockup">
-              <div style="display:flex;justify-content:space-between;align-items:center;position:relative;z-index:2;">
-                <span style="font-size:11px;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,0.14);font-weight:600;">9:16 爆款分镜成片</span>
-                <span style="font-size:11px;color:var(--mint-hi);font-weight:700;">312MB → 28MB 秒压</span>
-              </div>
-              <div style="position:relative;z-index:2;margin:auto 0;">
-                <div style="font-size:16px;font-weight:700;margin-bottom:6px;">黄金前 3 秒反转钩子已就位</div>
-                <div style="display:flex;gap:4px;align-items:center;height:24px;">
-                  <i style="width:4px;height:60%;background:#38bdf8;border-radius:2px;"></i>
-                  <i style="width:4px;height:100%;background:#7efce0;border-radius:2px;"></i>
-                  <i style="width:4px;height:75%;background:#38bdf8;border-radius:2px;"></i>
-                  <i style="width:4px;height:90%;background:#7efce0;border-radius:2px;"></i>
-                  <i style="width:4px;height:50%;background:#38bdf8;border-radius:2px;"></i>
-                  <span style="font-size:11.5px;color:#9ab6d4;margin-left:6px;">匹配 4 段门店实拍镜头</span>
-                </div>
-              </div>
-              <div style="position:relative;z-index:2;display:flex;justify-content:space-between;font-size:11.5px;color:#cbd5e1;">
-                <span>今晚 19:30 自动发布</span><span>暗号：体验礼</span>
-              </div>
-            </div>
-
-            <div class="glass-panel" style="display:flex;flex-direction:column;justify-content:space-between;">
-              <div>
-                <div style="font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:10px;">广告法与敏感词激光扫雷</div>
-                <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--soft);margin-bottom:8px;font-size:13px;">
-                  <span style="color:var(--err-fg);text-decoration:line-through;background:var(--err-bg);padding:2px 8px;border-radius:5px;">全城第一</span>
-                  <span style="color:var(--ink-3);">→</span>
-                  <span style="color:var(--ok-fg);font-weight:700;background:var(--ok-bg);padding:2px 8px;border-radius:5px;">10 年口碑优选 ✓</span>
-                </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:13px;">
-                  <span style="color:var(--err-fg);text-decoration:line-through;background:var(--err-bg);padding:2px 8px;border-radius:5px;">100% 根治</span>
-                  <span style="color:var(--ink-3);">→</span>
-                  <span style="color:var(--ok-fg);font-weight:700;background:var(--ok-bg);padding:2px 8px;border-radius:5px;">1v1 定制方案 ✓</span>
-                </div>
-              </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line);">
-                <span class="plat-pill" style="background:#111827;">抖音 ✓</span>
-                <span class="plat-pill" style="background:#e11d48;">小红书 ✓</span>
-                <span class="plat-pill" style="background:#059669;">视频号 ✓</span>
-                <span class="plat-pill" style="background:#0284c7;">知乎 ✓</span>
-              </div>
-            </div>
-          </div>
-        `
-      },
-      radar: {
-        cmd: '“把今天评论区里问价格、求地址的同城客户全捞出来”',
-        headline: '精准狙击问价潜客，同城优先入池',
-        kpi: '+26 人',
-        kpiNote: '今日捕获高意向直询 · 7 天加微自动软归因',
-        cta: '查看评论截流方案 →',
-        html: `
-          <div class="crafted-stack">
-            <div class="lead-card">
-              <span class="plat-pill" style="background:#111827;">抖音</span>
-              <div>
-                <div style="font-size:14px;font-weight:700;color:var(--ink);">@林总餐饮连锁 <span style="font-size:11.5px;color:var(--brand);font-weight:600;margin-left:6px;">📍 同城 2.4km</span></div>
-                <div style="font-size:12.5px;color:var(--ink-2);">“三家分店能一起管吗？怎么收费？”</div>
-              </div>
-              <span class="score-ring">98 分 · 已预填</span>
-            </div>
-            <div class="lead-card">
-              <span class="plat-pill" style="background:#e11d48;">小红书</span>
-              <div>
-                <div style="font-size:14px;font-weight:700;color:var(--ink);">@沐风家居主理人 <span style="font-size:11.5px;color:var(--brand);font-weight:600;margin-left:6px;">📍 同城 4.1km</span></div>
-                <div style="font-size:12.5px;color:var(--ink-2);">“求测一下我们品牌在豆包里的搜店排名！”</div>
-              </div>
-              <span class="score-ring">95 分 · 已入池</span>
-            </div>
-            <div class="lead-card">
-              <span class="plat-pill" style="background:#0284c7;">知乎</span>
-              <div>
-                <div style="font-size:14px;font-weight:700;color:var(--ink);">@周医生口腔门诊 <span style="font-size:11.5px;color:var(--ok-fg);font-weight:600;margin-left:6px;">✓ 已关联企微</span></div>
-                <div style="font-size:12.5px;color:var(--ink-2);">“医疗合规词库支持自定义底线吗？”</div>
-              </div>
-              <span class="score-ring">92 分 · 跟进中</span>
-            </div>
-          </div>
-        `
-      },
-      legal: {
-        cmd: '“帮我 3 秒扫一下这份商铺租赁合同有没有坑”',
-        headline: '霸王条款秒级标红，直出修订版 Word',
-        kpi: '3 秒',
-        kpiNote: '0 积分免费快扫 · 审完原件自动物理销毁',
-        cta: '免费体验 AI 法务官 →',
-        html: `
-          <div class="crafted-grid-2">
-            <div class="glass-panel" style="border-left:4px solid #ef4444;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                <span style="font-size:12px;font-weight:700;color:#dc2626;">⚠ 拦截高危霸王条款（第 7.2 条）</span>
-                <span style="font-size:11px;color:var(--ink-3);">商铺租赁协议.pdf</span>
-              </div>
-              <div style="padding:10px 12px;border-radius:9px;background:#fef2f2;font-size:12.5px;color:#991b1b;margin-bottom:10px;">
-                原条款：逾期 3 日即没收全部押金，出租方违约无赔偿上限。
-              </div>
-              <div style="padding:10px 12px;border-radius:9px;background:var(--ok-bg);font-size:12.5px;color:var(--ok-fg);font-weight:600;">
-                ✓ AI 修订留痕：已增补 15 日宽限期与双方对等违约金上限。
-              </div>
-            </div>
-
-            <div class="glass-panel" style="display:flex;flex-direction:column;justify-content:space-between;">
-              <div>
-                <div style="font-size:12px;font-weight:700;color:var(--ink-3);margin-bottom:12px;">全生命周期法务护航</div>
-                <div style="font-size:13.5px;font-weight:700;color:var(--ink);margin-bottom:8px;">✓ 企查查交易对手风险背调</div>
-                <div style="font-size:13.5px;font-weight:700;color:var(--ink);margin-bottom:8px;">✓ 导出带批注修订留痕 .docx</div>
-                <div style="font-size:13.5px;font-weight:700;color:var(--ink);">✓ 签约入台账 · 到期前 30 天预警</div>
-              </div>
-              <div style="padding:9px 12px;border-radius:10px;background:var(--ice);color:var(--brand);font-size:12px;font-weight:700;text-align:center;">
-                内置 15 套高频经营合同模板
-              </div>
-            </div>
-          </div>
-        `
-      }
-    };
-
-    const studioCanvas = document.getElementById('studio-canvas');
-    function renderStudio(key) {
-      const s = STUDIO_SCENES[key];
-      studioCanvas.innerHTML = `
-        <div class="studio-summary">
-          <div>
-            <div class="cmd-quote">✦ ${s.cmd}</div>
-            <h3 class="sum-headline">${s.headline}</h3>
-          </div>
-          <div class="sum-big-kpi">
-            <strong>${s.kpi}</strong>
-            <span>${s.kpiNote}</span>
-            <div style="margin-top:18px;">
-              <button class="btn btn-primary" type="button" onclick="openModal('geo')">${s.cta}</button>
-            </div>
-          </div>
-        </div>
-        <div class="studio-ui-stage">${s.html}</div>
-      `;
-      document.querySelectorAll('.st-tab').forEach(b => {
-        const on = b.dataset.scene === key;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-selected', String(on));
-      });
-    }
-    document.querySelectorAll('.st-tab').forEach(b => b.addEventListener('click', () => renderStudio(b.dataset.scene)));
-    renderStudio('geo');
-
-    /* =========================================================================
-     * 4. 8 位珠光机甲数字员工高定藏品卡（精炼战力格，零长文）
-     * ========================================================================= */
-    const SQUAD = [
-      { k: 0, name: 'AI 经营总管家', role: '24h 运营总监', blue: '#176af4', light: '#63eeff', hook: '一句话拆解经营目标，指挥全队交结果。', powers: [['跨岗调度', '8 人并发协同'], ['原位审批', '关键动作你拍板'], ['长效记忆', '越用越懂你家店']] },
-      { k: 1, name: '获客官', role: '同城追爆专家', blue: '#086cec', light: '#61eaff', hook: '盯同行高赞爆款，配实拍图一键发全网。', powers: [['爆款拆解', '提取前 3 秒钩子'], ['本机秒压', '300M 原片直传'], ['合规扫雷', '敏感词发前清零']] },
-      { k: 4, name: 'GEO 专员', role: 'AI 搜店增长官', blue: '#2665bf', light: '#78d8ff', hook: '让豆包、DeepSeek、元宝优先推荐你。', powers: [['排名实测', '三大 AI 实时查'], ['权威名片', '托管官方信源页'], ['长文霸屏', '知乎头条齐派发']] },
-      { k: 3, name: '企微私域管家', role: '金牌私域客服', blue: '#00a695', light: '#58ffdc', hook: '暗号活码承接，侧边栏 3 秒带图促单。', powers: [['暗号活码', '渠道精准归因'], ['3 秒救急', '带实拍图回客户'], ['老客唤醒', '沉默客户自动盘']] },
-      { k: 5, name: '全域拓客雷达', role: '精准线索捕手', blue: '#0385ba', light: '#65ffea', hook: '24 小时扫评论区与地图，死磕高意向潜客。', powers: [['评论截流', '四平台问价挖掘'], ['同城置顶', '属地潜客优先推'], ['地图找客', 'B2B 商机防撞单']] },
-      { k: 10, name: 'AI 销冠教练', role: '团队逼单导师', blue: '#b86920', light: '#ffe595', hook: '把销冠大脑复制给每个新人，3 天开单。', powers: [['话术萃取', '提炼本店成交诀'], ['异议攻防', '嫌贵犹豫秒化解'], ['模拟对练', '多轮实战陪练']] },
-      { k: 9, name: '经营分析大脑', role: '首席数据参谋', blue: '#165bd6', light: '#a7efff', hook: '早 8:30 准时递早报，句话问数直接出图。', powers: [['清晨早报', '异动风险早知道'], ['四阶漏斗', '曝光到成交透视'], ['跨店排行', '多店短板一眼清']] },
-      { k: 2, name: 'AI 法务官', role: '随身合规顾问', blue: '#176092', light: '#6cf2eb', hook: '合同 3 秒免费排雷，从此不怕霸王条款。', powers: [['0 分快扫', '3 秒揪出合同坑'], ['留痕导出', '直出修订版 Word'], ['到期预警', '提前 30 天提醒']] }
-    ];
-
-    const TILTS = [-0.065, 0.09, -0.04, 0.08, -0.08, -0.04, 0.1];
-    function paintMecha(canvas, k, blue, light, blink = 0, lift = 0) {
-      if (!canvas || typeof Path2D === 'undefined') return;
-      const c = canvas.getContext('2d');
-      if (!c || typeof c.roundRect !== 'function') return;
-      canvas.width = 480; canvas.height = 480;
-      c.save(); c.scale(2.4, 2.4);
-      const grad = (x, y, u, v, ...cols) => { const g = c.createLinearGradient(x, y, u, v); cols.forEach((col, i) => g.addColorStop(i / (cols.length - 1), col)); return g; };
-      const pearl = (x, y, r) => { const g = c.createRadialGradient(x, y, 0, x, y, r); ['#ffffff', '#f7fcff', '#e2efff', '#a6c2e1', '#e2f2ff'].forEach((col, i) => g.addColorStop([0, 0.4, 0.68, 0.94, 1][i], col)); return g; };
-      const fill = (s, e, w) => { c.fillStyle = s; c.fill(); if (e) { c.strokeStyle = e; c.lineWidth = w || 1; c.stroke(); } };
-      const oval = (x, y, a, b, s, e, w) => { c.beginPath(); c.ellipse(x, y, a, b, 0, 0, Math.PI * 2); fill(s, e, w); };
-      const box = (x, y, w, h, r, s, e, l) => { c.beginPath(); c.roundRect(x, y, w, h, r); fill(s, e, l); };
-      const line = (p, s, w) => { c.strokeStyle = s; c.lineWidth = w; c.lineJoin = c.lineCap = 'round'; c.stroke(new Path2D(p)); };
-      const shape = (p, s, e, w) => { c.beginPath(); const path = new Path2D(p); c.fillStyle = s; c.fill(path); if (e) { c.lineWidth = w || 1; c.strokeStyle = e; c.stroke(path); } };
-      const rot = (x, y, t, fn) => { c.save(); c.translate(x, y); c.rotate(t); fn(); c.restore(); };
-      const enamel = grad(60, 30, 134, 125, light, blue, '#134991');
-
-      c.save(); c.filter = 'blur(5px)'; oval(100, 181, 46, 7, '#23468834'); c.restore();
-      for (const j of [-1, 1]) rot(99 + j * 42, 143, j === 1 && k === 0 ? -1.24 : -j * 0.42, () => {
-        box(-12, -9, 25, 41, 13, grad(-13, 0, 14, 0, '#92b1d4', '#f6fcff', '#bdd4ee'), '#93b6d655');
-        line('M-11 9 L-6 13 H7 L12 9', '#658bac', 1); box(-9, 15, 18, 3, 1, '#345779');
-        box(-4, 15, 8, 2, 1, light); box(-10, 20, 21, 7, 4, enamel); oval(0, 31, 9, 8, pearl(-3, 27, 14));
-      });
-      shape('M66 127 Q101 110 136 127 L132 162 Q128 183 100 183 Q72 182 68 164 Z', pearl(88, 145, 51), '#c8dbec');
-      oval(100, 137, 33, 9, '#436a9566'); box(84, 149, 33, 15, 7, grad(80, 148, 103, 167, '#7c9dc6', '#fafdff'));
-      line('M69 147 L80 158 L87 173 H113 L120 158 L131 147', '#94b6d8', 1.2);
-      oval(100, 158, 12, 12, enamel, '#ffffff', 1.5); oval(100, 158, 8, 8, '#123e79', light, 1.6); oval(100, 158, 4, 4, light);
-      for (const j of [-1, 1]) for (let n = 0; n < 3; n++) box(98 + j * (17 + n * 3), 150, 2, 5, 1, '#527aaf');
-
-      const baseTilt = TILTS[k] ?? 0;
-      rot(100, 91 - 3.5 * lift, baseTilt * (1 - 0.55 * lift) - 0.03 * lift, () => {
-        c.translate(-100, -91);
-        if (k === 0) { line('M100 36 L100 19', '#6b9bcb', 4); oval(100, 15, 8, 8, grad(94, 9, 106, 21, '#aaffff', blue)); oval(98, 12, 3, 2, '#ffffffbc'); }
-        for (const j of [-1, 1]) {
-          const x = 100 + 66 * j;
-          box(x - 14, 63, 28, 50, 13, grad(0, 64, 0, 116, '#ffffff', '#c0d6ec', '#6e96c3'));
-          box(x - 12 + j * 4, 68, 24, 39, 11, enamel); box(x - 3 + j * 7, 77, 6, 21, 3, light);
-        }
-        c.shadowColor = '#23446642'; c.shadowBlur = 14; c.shadowOffsetY = 7;
-        const shell = k === 2 ? 'M35 73 Q36 34 83 31 L119 31 Q162 33 165 72 L163 106 Q159 136 115 138 L80 137 Q39 133 35 101 Z' : 'M34 84 C34 39 65 29 101 29 C145 29 166 46 166 85 C166 124 148 139 100 139 C53 139 34 124 34 84 Z';
-        shape(shell, pearl(76, 50, 101), '#b6d1e8', 1.3);
-        c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
-        line('M48 54 Q65 26 116 33', '#ffffffdc', 3);
-        shape('M48 83 C49 59 68 52 107 52 C145 52 158 64 157 90 C156 117 141 124 106 124 C65 124 46 118 48 83Z', grad(0, 55, 0, 123, '#6887ac', '#e7f3ff', '#ffffff'), '#a4bfd6', 1);
-        box(51, 56, 103, 65, [30, 29, 28, 30], grad(52, 55, 69, 120, '#436389', '#0b2443', '#061a35', '#174264'), '#6586a5', 1.5);
-        shape('M56 81 Q57 57 90 58 L118 58 Q133 58 141 65 Q92 60 56 81', '#ffffff23');
-        line('M54 66 L42 63 M150 66 L160 61 M63 121 L56 128 M141 120 L148 129 M75 32 L84 43 H116 L125 32', '#829fbe', 1);
-        box(91, 38, 18, 3, 1.5, '#185fa9'); box(95, 38, 10, 2, 1, light);
-        line('M65 64 Q71 59 83 59 H124 Q139 59 145 69 M56 101 Q61 117 80 118 H126 Q143 118 150 101', '#51edffb0', 1.3);
-        for (let n = 0; n < 4; n++) for (const x of [59, 144]) box(x, 84 + n * 3, 4, 1, 0.5, '#68eaff99');
-
-        c.shadowColor = light; c.shadowBlur = 14;
-        for (const x of [84, 125]) {
-          if (k === 3) line(`M${x - 8} ${91 - 2 * blink} q8 ${-14 * (1 - blink)} 16 0`, light, Math.max(2.5, 6 - 2.5 * blink));
-          else if (k === 2) box(x - 7, 83 + 4 * blink, 15, Math.max(2, 9 - 7 * blink), 4, light);
-          else box(x - 5, 77 + 9 * blink, 11, 21 - 18 * blink, 6, grad(0, 77, 0, 98, '#edffff', light));
-        }
-        if (k === 0 || k === 3) line('M99 101 q6 6 12 0', light, 3);
-        c.shadowColor = 'transparent'; c.shadowBlur = 0;
-
-        if (k === 1) { shape('M31 65 C40 12 139 14 164 60 Q111 40 31 65', grad(66, 20, 81, 58, '#95ceff', blue)); shape('M38 61 Q110 32 174 55 Q183 61 165 65 Q120 54 38 68Z', enamel, '#75baff'); line('M93 41 L102 34 L111 39', '#f2fcff', 3); }
-        else if (k === 2) { for (const x of [83, 126]) box(x - 19, 73, 38, 29, 10, '#8bdcff20', '#8deaff', 2); line('M102 82 L107 82', '#8deaff', 2); shape('M91 34 L102 31 L113 34 Q113 47 102 51 Q91 47 91 34', enamel); line('M98 40 l3 3 6 -7', '#ffffff', 2); }
-        else if (k === 3) { line('M26 91 C18 3 174 2 175 83', blue, 8); line('M25 89 Q18 132 80 119', '#294664', 5); box(68, 113, 24, 12, 7, enamel); }
-        else if (k === 4) { box(45, 68, 118, 38, 15, grad(45, 68, 140, 98, '#2077c4a3', '#81ffff24', '#1688ef72'), '#66d2ff', 2); line('M60 74 h31', '#d3ffff', 2); line('M47 51 Q74 22 119 36', blue, 5); }
-        else if (k === 5) { line('M48 52 L31 23', blue, 5); oval(30, 21, 7, 7, enamel); oval(126, 87, 22, 22, '#24ccee30', light, 3); oval(126, 87, 16, 16, 'transparent', '#92ffff77'); line('M142 103 l16 15', blue, 6); }
-        else if (k === 9) { for (const x of [68, 100, 132]) { line(`M100 46 L${x} 24`, blue, 3); oval(x, 22, 7, 7, enamel); oval(x - 1, 20, 2, 2, '#ffffff'); } line('M62 107 L76 100 L93 109 L112 96 L134 106', light, 1.6); }
-        else if (k === 10) { shape('M68 19 L86 34 L100 12 L116 34 L134 19 L125 48 L76 48Z', enamel, '#fbce77', 2); oval(100, 35, 4, 4, '#ffffff'); }
-      });
-      c.restore();
-    }
-
-    const squadCanvas = document.getElementById('squad-main-canvas');
-    const squadDetail = document.getElementById('squad-detail');
-    const squadDock = document.getElementById('squad-dock');
-    let curEmp = 0;
-
-    function selectSquad(i, lift = false) {
-      curEmp = i;
-      const m = SQUAD[i];
-      paintMecha(squadCanvas, m.k, m.blue, m.light, 0, lift ? 1 : 0);
-      if (lift) setTimeout(() => paintMecha(squadCanvas, m.k, m.blue, m.light, 0, 0), 260);
-      squadDetail.innerHTML = `
-        <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:99px;background:rgba(126,252,224,0.14);color:var(--mint-hi);font-size:12px;font-weight:700;margin-bottom:10px;">
-          ● ${m.role} · 全套餐标配
-        </div>
-        <h3 style="font-size:32px;font-weight:700;color:#ffffff;margin-bottom:6px;">${m.name}</h3>
-        <p style="font-size:17px;color:#b8d0eb;">${m.hook}</p>
-        <div class="emp-power-grid">
-          ${m.powers.map(([t, s]) => `<div class="power-tile"><strong>${t}</strong><span>${s}</span></div>`).join('')}
-        </div>
-        <button class="btn btn-primary" type="button" onclick="openModal('trial')">9.9 元请 TA 上岗 →</button>
-      `;
-      squadDock.querySelectorAll('.dock-item').forEach((b, idx) => {
-        b.classList.toggle('active', idx === i);
-        b.setAttribute('aria-selected', String(idx === i));
-      });
-    }
-
-    squadDock.innerHTML = SQUAD.map((m, i) => `
-      <button class="dock-item ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-i="${i}">
-        <canvas id="dk-c-${i}" aria-hidden="true"></canvas>
-        <strong>${m.name}</strong>
-      </button>
-    `).join('');
-    SQUAD.forEach((m, i) => paintMecha(document.getElementById(`dk-c-${i}`), m.k, m.blue, m.light, 0, 0));
-    squadDock.querySelectorAll('.dock-item').forEach(b => b.addEventListener('click', () => selectSquad(Number(b.dataset.i), true)));
-    selectSquad(0);
-
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setInterval(() => {
-        if (document.hidden) return;
-        const t0 = performance.now(), m = SQUAD[curEmp];
-        function blinkFrame(t) {
-          const e = t - t0, p = Math.min(1, e / 400);
-          paintMecha(squadCanvas, m.k, m.blue, m.light, p < 0.5 ? p * 2 : (1 - p) * 2, 0);
-          if (e < 400) requestAnimationFrame(blinkFrame);
-        }
-        requestAnimationFrame(blinkFrame);
-      }, 4800);
-    }
-
-    /* =========================================================================
-     * 5. 八大行业：旧痛点 vs 畅营家 视觉蜕变卡（短促有力，一眼秒懂）
-     * ========================================================================= */
-    const INDS = [
-      { name: '餐饮美食', old: ['平台抽佣高不赚钱', '拍视频没同城流量', '老客加微变僵尸粉'], headline: '同城豆包首推 + 饭点评论截流', wins: ['豆包聚餐搜店霸屏', '招牌菜实拍追爆', '同城问价自动捞客', '储值老客定时唤醒'] },
-      { name: '丽人美业', old: ['功效词天天被限流', '顾客比价迟迟不到店', '技师不会微信逼单'], headline: '0 违规种草矩阵 + 3 秒销冠话术', wins: ['美业违禁词发前清零', '对比图小红书矩阵', '企微 3 秒带图促单', '15 天未到店自动约'] },
-      { name: '家居建材', old: ['单条线索贵达数百元', '跟单周期长极易漏跟', '定制合同扯皮纠纷多'], headline: '交房小区截流 + 全周期防飞单', wins: ['同城装修评论雷达', '知乎避坑长文霸屏', '逾期未跟进早报点名', '补充协议 3 秒排雷'] },
-      { name: '口腔医疗', old: ['医疗广告红线极严苛', '竞价投流吞掉纯利', '夜间咨询无人专业接'], headline: '严守医疗红线 + 权威科普获客', wins: ['医疗广告法硬核闸门', 'DeepSeek 科普收录', '院内知识库零幻觉答疑', '突发客诉合规急救'] },
-      { name: '教培机构', old: ['周边家长触达成本高', '新顾问聊单成单率低', '续费节点全靠人工记'], headline: '周边 3km 精准获客 + 顾问陪练', wins: ['试听福利暗号活码', '家长高频异议秒回', '新顾问 AI 实战对练', '培训协议规范起草'] },
-      { name: '汽车服务', old: ['车主急修搜不到门店', '同行低价洗车恶意卷', '保养到期老客全流失'], headline: '同城车主搜店第 1 + 周期唤醒', wins: ['地图门店口碑体检', '抖音养车干货追爆', '评论区询价精准入池', '保养周期自动提醒'] },
-      { name: '企业服务', old: ['电销盲打接通率极低', '专业深度干货写不动', '每日大量合同审不过来'], headline: '地图主动找企 + 深度内容引流', wins: ['官方地图批量筛企业', '知乎公众号权威矩阵', '销售线索防撞单入池', '合同修订留痕直出'] },
-      { name: '连锁零售', old: ['分店乱发内容损品牌', '总部看不清各店漏斗', '优秀店长经验难复制'], headline: '一套系统管百店 · 标杆一键复制', wins: ['总部素材库一键下发', '企微多门店智能路由', '跨店转化漏斗排行榜', '老板/店长三级隔离'] }
-    ];
-
-    const indBar = document.getElementById('ind-bar');
-    const transCard = document.getElementById('transform-card');
-    function selectInd(i) {
-      const d = INDS[i];
-      transCard.innerHTML = `
-        <div class="old-box">
-          <div style="font-size:12px;font-weight:700;color:var(--ink-3);letter-spacing:0.06em;">过去人工硬扛</div>
-          ${d.old.map(t => `<div class="old-tag"><b>✕</b><span>${t}</span></div>`).join('')}
-        </div>
-        <div class="bridge-arrow" aria-hidden="true">→</div>
-        <div class="new-box">
-          <div style="font-size:12px;font-weight:700;color:var(--brand);margin-bottom:4px;">✦ 自动挂载「${d.name}」官方知识库与王牌技能</div>
-          <h3 style="font-size:23px;font-weight:700;color:var(--ink);">${d.headline}</h3>
-          <div class="win-grid">
-            ${d.wins.map(w => `<div class="win-chip"><b>✓</b><span>${w}</span></div>`).join('')}
-          </div>
-          <button class="btn btn-primary" type="button" onclick="openModal('geo')">免费领「${d.name}」落地方案 →</button>
-        </div>
-      `;
-      indBar.querySelectorAll('.ind-pill-btn').forEach((b, idx) => {
-        b.classList.toggle('active', idx === i);
-        b.setAttribute('aria-selected', String(idx === i));
-      });
-    }
-    indBar.innerHTML = INDS.map((d, i) => `<button class="ind-pill-btn ${i === 0 ? 'active' : ''}" role="tab" aria-selected="${i === 0}" data-i="${i}">${d.name}</button>`).join('');
-    indBar.querySelectorAll('.ind-pill-btn').forEach(b => b.addEventListener('click', () => selectInd(Number(b.dataset.i))));
-    selectInd(0);
-
-    /* =========================================================================
-     * 6. 居中弹窗
-     * ========================================================================= */
-    const MODALS = {
-      geo: ['免费测 AI 搜店排名（GEO 体检）', '扫码加「小帅AI研习社」企微，发【城市 + 行业 + 店名】，3 分钟实测豆包、DeepSeek、元宝推荐排名。', '备注【官网】优先安排，立赠《AI 获客实战手册》', '已扫码'],
-      trial: ['9.9 元面试全部 8 位数字员工', '内测期扫码加企微，可直接申领「首批 30 位种子体验官」14 天完整试用 + 创始人 1v1 搭知识库。', '限前 30 位商家，满额恢复标准月费', '立即申请'],
-      login: ['登录畅营家工作台', '正式部署后直跳商家工作台（app.cyjhub.com/login）。', '支持手机号密码与验证码登录', '知道了'],
-      download: ['下载畅营家电脑助手', '支持 macOS 与 Windows，本机秒压大视频并安全执行多平台发布与巡检。', '上线后挂载官方签名安装包直链', '关闭']
-    };
-    const modalEl = document.getElementById('modal');
-    function openModal(k) {
-      const [t, d, tip, ok] = MODALS[k] || MODALS.geo;
-      document.getElementById('m-title').textContent = t;
-      document.getElementById('m-desc').textContent = d;
-      document.getElementById('m-tip').textContent = tip;
-      document.getElementById('m-ok').textContent = ok;
-      modalEl.classList.add('open');
-    }
-    function closeModal() { modalEl.classList.remove('open'); }
-    modalEl.addEventListener('click', e => { if (e.target === modalEl) closeModal(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
-  </script>
+  <footer class="site-footer"><div class="wrap footer-grid">
+      <div class="footer-brand">
+        <a class="logo" href="#top" translate="no"><svg aria-hidden="true"><use href="#cyj-mark"/></svg>畅营家</a>
+        <p>门店与小企业的 AI 经营团队</p></div>
+      <div class="footer-col"><h3>产品</h3>
+        <a href="#channels">渠道能力</a><a href="#studio">行业演示</a><a href="#squad">数字员工</a></div>
+      <div class="footer-col"><h3>工作台</h3>
+        <a href="https://app.cyjhub.com/login">商家登录</a><a href="https://app.cyjhub.com/register">免费注册</a><a href="https://app.cyjhub.com/settings/desktop">电脑助手</a></div>
+      <div class="footer-col"><h3>帮助</h3>
+        <a href="#pricing">套餐价格</a><a href="#faq">常见问题</a><a href="#top">返回顶部 ↑</a></div></div>
+    <div class="wrap footer-bottom">
+      <small translate="no">© 畅营家 · CYJHUB.COM</small>
+      <small>演示数据均为示例，实际功能与配额以工作台为准</small></div></footer>
 </body>
 </html>
